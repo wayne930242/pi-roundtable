@@ -9,6 +9,8 @@ import { shrinkTally } from "./attachment-tally.ts";
 export interface UsedRecord {
 	name: string;
 	contentType: string;
+	/** This upload was an image claimed with modelImages: 0. Older records omit the flag. */
+	modelImageHidden?: true;
 	/** The owner's directory segment (a hash, never the id), when the core recorded it. */
 	principal?: string;
 	/** When the turn took the file, in epoch milliseconds. */
@@ -47,6 +49,16 @@ const isUsedRecord = (value: unknown): value is UsedRecord =>
 	value !== null &&
 	!isExpiredMark(value) &&
 	typeof (value as UsedRecord).name === "string";
+
+/** Whether this file's upload was kept for tools but not shown as a model image. */
+export async function wasModelImageHidden(
+	dir: string,
+	file: string,
+): Promise<boolean> {
+	if (!isAttachmentName(file)) return false;
+	const record = await readRecord(recordPath(dir, file));
+	return isUsedRecord(record) && record.modelImageHidden === true;
+}
 
 /** Whether the file's retention period ended and the core removed it. */
 export async function wasExpired(dir: string, file: string): Promise<boolean> {

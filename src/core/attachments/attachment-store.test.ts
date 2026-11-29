@@ -180,6 +180,24 @@ describe("AttachmentStore.turnAttachments", () => {
 		},
 	);
 
+	test("read_attachment gives the image guidance for the turn that took the file", async () => {
+		const { store: attachments, dataDir } = store();
+		const image = { ...(await png()), name: "drawing" };
+		const hidden = await attachments.save(CHANNEL, ADA, image);
+		const shown = await attachments.save(CHANNEL, ADA, image);
+		await attachments.turnAttachments(CHANNEL, ADA, [hidden.file], {
+			modelImages: 0,
+		});
+		await attachments.turnAttachments(CHANNEL, ADA, [shown.file]);
+		const dir = ownerAttachmentDir(dataDir, CHANNEL);
+		await expect(readAttachment(dir, hidden.file)).rejects.toThrow(
+			"This image is not shown to you; use a document tool that reads image files.",
+		);
+		await expect(readAttachment(dir, shown.file)).rejects.toThrow(
+			"Images are shown to you directly; audio or video can go to a tool that takes files.",
+		);
+	});
+
 	test("invalid image limits leave staged files available", async () => {
 		const { store: attachments } = store();
 		const file = await attachments.save(CHANNEL, ADA, await png());

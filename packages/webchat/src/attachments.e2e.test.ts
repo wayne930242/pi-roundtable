@@ -322,6 +322,7 @@ function attachmentSuite(modelImages?: number) {
 			script.setResponses([
 				step({ tool: "file_probe", args: { file: shot.file } }),
 				capture,
+				step({ tool: "read_attachment", args: { file: shot.file } }),
 				capture,
 			]);
 			const client = await browser(ada.token);
@@ -350,6 +351,7 @@ function attachmentSuite(modelImages?: number) {
 				await client.until(
 					(frames) => frames.filter((f) => f.type === "reply").length === 2,
 				);
+				expect(seen[3]?.results.at(-1)).toContain("not shown to you");
 				expect(history).toHaveLength(2);
 				for (const messages of history) {
 					expect(messages).toContain(shot.file);

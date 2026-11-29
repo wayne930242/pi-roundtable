@@ -1,10 +1,14 @@
 import { join } from "node:path";
-import { wasExpired } from "../attachments/attachment-expiry.ts";
+import {
+	wasExpired,
+	wasModelImageHidden,
+} from "../attachments/attachment-expiry.ts";
 import { MAX_ATTACHMENT_BYTES } from "../attachments/attachment-fetcher.ts";
 import { isAttachmentName, plainText } from "../attachments/attachment-name.ts";
 import { AttachmentExpiredError } from "../attachments/tool-attachment.ts";
 import {
 	ATTACHMENT_TEXT_LIMIT,
+	AttachmentTextError,
 	readAttachmentText,
 } from "./attachment-text.ts";
 
@@ -36,6 +40,11 @@ export async function readAttachment(
 			throw new AttachmentExpiredError(plainText(file));
 		throw new Error(`no attachment named "${file}" in this channel`);
 	}
+	if (await wasModelImageHidden(dir, file))
+		throw new AttachmentTextError(
+			"unsupported",
+			`"${plainText(file)}": This image is not shown to you; use a document tool that reads image files.`,
+		);
 	// A file a surface took past the default limit is for tools that take files, not for reading whole.
 	if (handle.size > MAX_ATTACHMENT_BYTES)
 		throw new Error(

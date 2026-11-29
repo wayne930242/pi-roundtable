@@ -28,7 +28,7 @@ import {
 } from "./attachment-dir.ts";
 import { expireUsedFiles, type UsedRecord } from "./attachment-expiry.ts";
 import { MAX_ATTACHMENT_BYTES, safeFileName } from "./attachment-fetcher.ts";
-import { isAttachmentName } from "./attachment-name.ts";
+import { isAttachmentName, plainContentType } from "./attachment-name.ts";
 import { principalSegment, readTally, writeTally } from "./attachment-tally.ts";
 import { modelImagesOf } from "./model-images.ts";
 
@@ -167,7 +167,7 @@ export class AttachmentStore implements AttachmentPort {
 			);
 		await this.#admit(channel, principalId);
 		const found = await this.#exclusive(principalSegment(principalId), () =>
-			this.#claim(channel, principalId, files, options),
+			this.#claim(channel, principalId, files, { ...options, modelImages }),
 		);
 		const { images, failures } = await modelImagesOf(
 			found,
@@ -229,6 +229,10 @@ export class AttachmentStore implements AttachmentPort {
 				const used: UsedRecord = {
 					name: stored.name,
 					contentType: stored.contentType,
+					...(options.modelImages === 0 &&
+					plainContentType(stored.contentType).startsWith("image/")
+						? ({ modelImageHidden: true } as const)
+						: {}),
 					principal: principalSegment(principalId),
 					usedAt: (this.#options.now ?? Date.now)(),
 					size: stored.size,
