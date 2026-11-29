@@ -118,6 +118,8 @@ export type ClientCancelReason = "turn_stopped" | "timeout" | "turn_ended";
 
 /** What the server tells a client about the calls it may be asked to run. */
 export interface ClientCallsAdvertised {
+	/** Largest JSON `args` in UTF-8 bytes. Servers before 0.53.6 omit it and allow 16 KiB. */
+	maxArgsBytes?: number;
 	/** How long a call waits for an answer unless it names a time, in milliseconds. */
 	timeoutMs: number;
 	/** The longest a call waits, in milliseconds. */

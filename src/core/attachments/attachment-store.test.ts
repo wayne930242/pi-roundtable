@@ -161,6 +161,37 @@ describe("AttachmentStore.turnAttachments", () => {
 		expect(existsSync(image.path)).toBe(false);
 	});
 
+	test.each([undefined, 0, 1, 3, 4])(
+		"keeps all five files with modelImages %s",
+		async (limit) => {
+			const { store: attachments } = store();
+			const image = await png();
+			const files = await Promise.all(
+				Array.from({ length: 5 }, () => attachments.save(CHANNEL, ADA, image)),
+			);
+			const turn = await attachments.turnAttachments(
+				CHANNEL,
+				ADA,
+				files.map((f) => f.file),
+				limit === undefined ? {} : { modelImages: limit },
+			);
+			expect(turn.images).toHaveLength(limit ?? 4);
+			expect(turn.files).toHaveLength(5);
+		},
+	);
+
+	test("invalid image limits leave staged files available", async () => {
+		const { store: attachments } = store();
+		const file = await attachments.save(CHANNEL, ADA, await png());
+		for (const modelImages of [-1, 0.5, 5, NaN])
+			await expect(
+				attachments.turnAttachments(CHANNEL, ADA, [file.file], { modelImages }),
+			).rejects.toThrow("modelImages");
+		expect(
+			(await attachments.turnAttachments(CHANNEL, ADA, [file.file])).images,
+		).toHaveLength(1);
+	});
+
 	test("reports an image that cannot be decoded instead of dropping the turn", async () => {
 		const { store: attachments } = store();
 		const bad = await attachments.save(CHANNEL, ADA, {

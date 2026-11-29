@@ -19,7 +19,10 @@ import {
 	type WebChatLimits,
 	type WebPersona,
 } from "./chat.ts";
-import type { ClientCallLimits } from "./client-calls.ts";
+import {
+	type ClientCallLimits,
+	DEFAULT_MAX_ARGS_BYTES,
+} from "./client-calls.ts";
 import type { Connection } from "./connections.ts";
 import { webDirectChannel } from "./direct-channel.ts";
 import { PgNotices } from "./notices.ts";
@@ -86,12 +89,14 @@ const DEFAULT_LIMITS: WebChatLimits & WebChatRouteLimits = {
 		timeoutMs: 30_000,
 		maxTimeoutMs: 60_000,
 		maxValueBytes: 48 * 1024,
+		maxArgsBytes: DEFAULT_MAX_ARGS_BYTES,
 		maxParts: 2,
 		maxPartBytes: 2 * 1024 * 1024,
 		perMinute: 60,
 	},
 	attachmentBytes: 10 * 1024 * 1024,
 	attachmentsPerMessage: 8,
+	modelImagesPerMessage: 4,
 	uploadsPerHour: 60,
 	unsentUploadBytesPerPrincipal: 64 * 1024 * 1024,
 	usedAttachmentBytesPerPrincipal: 1024 * 1024 * 1024,
@@ -155,6 +160,15 @@ function checkAttachmentLimits(limits: WebChatLimits): void {
 			throw new Error(
 				`webChat: limits.${key} must be a positive whole number; got ${String(limits[key])}`,
 			);
+	const { modelImagesPerMessage = 4 } = limits;
+	if (
+		!Number.isInteger(modelImagesPerMessage) ||
+		modelImagesPerMessage < 0 ||
+		modelImagesPerMessage > 4
+	)
+		throw new Error(
+			"webChat: limits.modelImagesPerMessage must be an integer from 0 to 4",
+		);
 	if (limits.attachmentBytes > CORE_ATTACHMENT_BYTES)
 		throw new Error(
 			`webChat: limits.attachmentBytes may be at most ${CORE_ATTACHMENT_BYTES} (25 MiB), the most the core keeps; got ${limits.attachmentBytes}`,
@@ -198,6 +212,15 @@ function checkClientCallLimits(
 	if (limits.timeoutMs > limits.maxTimeoutMs)
 		throw new Error(
 			`webChat: limits.clientCalls.timeoutMs (${limits.timeoutMs}) may be at most maxTimeoutMs (${limits.maxTimeoutMs})`,
+		);
+	const { maxArgsBytes = DEFAULT_MAX_ARGS_BYTES } = limits;
+	if (
+		!Number.isSafeInteger(maxArgsBytes) ||
+		maxArgsBytes < 1 ||
+		!(maxArgsBytes < maxMessageBytes)
+	)
+		throw new Error(
+			`webChat: limits.clientCalls.maxArgsBytes (${maxArgsBytes}) must be a positive whole number under maxMessageBytes (${maxMessageBytes})`,
 		);
 	if (limits.maxValueBytes >= maxMessageBytes)
 		throw new Error(

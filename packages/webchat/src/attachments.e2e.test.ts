@@ -31,6 +31,7 @@ import {
 	TICKET_PROTOCOL_PREFIX,
 	WEBCHAT_PROTOCOL,
 } from "./protocol.ts";
+import { freePort } from "./testing/free-port.ts";
 import { type TestIssuer, testIssuer } from "./testing/issuer.ts";
 
 const ORIGIN = "https://chat.example.test";
@@ -52,17 +53,6 @@ let dataDir = "";
 let script: ReturnType<typeof createFauxCore>;
 /** What the model saw of the turn's user message and of the tool results, in request order. */
 const seen: { user: unknown; results: string[] }[] = [];
-
-function freePort(): number {
-	const probe = Bun.serve({
-		hostname: "127.0.0.1",
-		port: 0,
-		fetch: () => new Response(),
-	});
-	const found = probe.port ?? 0;
-	probe.stop(true);
-	return found;
-}
 
 async function fauxModel(dir: string): Promise<ModelRuntime> {
 	script = createFauxCore({ provider: "faux", models: [{ id: "faux-1" }] });
@@ -158,7 +148,7 @@ const probe = definePlugin({
 	}),
 });
 
-describeDb("web chat attachments over a real host", () => {
+function attachmentSuite(modelImages?: number) {
 	beforeAll(async () => {
 		idp = await testIssuer();
 		dataDir = mkdtempSync(join(tmpdir(), "webchat-att-"));
@@ -198,6 +188,9 @@ describeDb("web chat attachments over a real host", () => {
 						limits: {
 							attachmentBytes: 2048,
 							attachmentsPerMessage: 3,
+							...(modelImages === undefined
+								? {}
+								: { modelImagesPerMessage: modelImages }),
 							uploadsPerHour: 8,
 							unsentUploadBytesPerPrincipal: 20_000,
 							unsentUploadTtlMs: 400,
@@ -311,6 +304,62 @@ describeDb("web chat attachments over a real host", () => {
 			until,
 			send: (frame: object) => socket.send(JSON.stringify(frame)),
 		};
+	}
+
+	if (modelImages === 0) {
+		test("the tool reads the listed image, but neither this request nor the next turn's history has image parts", async () => {
+			const ada = await person("Ada");
+			const conversation = await ada.open();
+			const shot = await uploaded(
+				await upload(ada.token, conversation, PNG, "image/png", "shot.png"),
+			);
+			const history: string[] = [];
+			const capture = (request: TranscriptContext) => {
+				history.push(JSON.stringify(request.messages));
+				return step()(request);
+			};
+			seen.length = 0;
+			script.setResponses([
+				step({ tool: "file_probe", args: { file: shot.file } }),
+				capture,
+				capture,
+			]);
+			const client = await browser(ada.token);
+			try {
+				client.send({
+					type: "send",
+					id: "a",
+					conversation,
+					text: "Check the file.",
+					attachments: [shot.file],
+				});
+				await client.until((frames) => frames.some((f) => f.type === "reply"));
+				const first = JSON.stringify(seen[0]?.user);
+				expect(first).toContain("## Attachments");
+				expect(first).toContain(shot.file);
+				expect(first).not.toContain('"type":"image"');
+				expect(seen[1]?.results.join("")).toContain(
+					`shot.png|image/png|${PNG.length}|${new TextDecoder().decode(PNG)}`,
+				);
+				client.send({
+					type: "send",
+					id: "b",
+					conversation,
+					text: "What was the filename?",
+				});
+				await client.until(
+					(frames) => frames.filter((f) => f.type === "reply").length === 2,
+				);
+				expect(history).toHaveLength(2);
+				for (const messages of history) {
+					expect(messages).toContain(shot.file);
+					expect(messages).not.toContain('"type":"image"');
+				}
+			} finally {
+				client.socket.close();
+			}
+		});
+		return;
 	}
 
 	test("an uploaded screenshot and recording reach the turn: the model sees the image and the listing, and read_attachment reads the JSON", async () => {
@@ -643,4 +692,7 @@ describeDb("web chat attachments over a real host", () => {
 		);
 		socket.socket.close();
 	});
-});
+}
+
+describeDb("web chat attachments over a real host", () => attachmentSuite());
+describeDb("web chat without model images", () => attachmentSuite(0));

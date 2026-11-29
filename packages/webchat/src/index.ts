@@ -1,5 +1,8 @@
 export type { WebChatLimits, WebPersona } from "./chat.ts";
-export type { ClientCallLimits } from "./client-calls.ts";
+export {
+	type ClientCallLimits,
+	DEFAULT_MAX_ARGS_BYTES,
+} from "./client-calls.ts";
 export { parseClientFrame } from "./client-frame.ts";
 export type { Notice } from "./notices.ts";
 export type {

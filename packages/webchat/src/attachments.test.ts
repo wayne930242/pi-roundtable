@@ -6,6 +6,7 @@ import type {
 } from "pi-roundtable";
 import { Refusal } from "./chat.ts";
 import { speakerOf, TEST_LIMITS, testChat } from "./testing/fakes.ts";
+import { memoryAttachments } from "./testing/memory-attachments.ts";
 
 /** A chat whose turns are recorded and answered at once, with its claim and surface linked. */
 async function linked(overrides: Parameters<typeof testChat>[0] = {}) {
@@ -103,6 +104,37 @@ test("a message that references an upload runs its turn with the file as an atta
 		},
 	]);
 	expect(ada.frames.at(-1)).toMatchObject({ type: "reply", text: "done" });
+});
+
+test("an older port that ignores modelImages cannot forward suppressed images", async () => {
+	const old = memoryAttachments();
+	const claim = old.turnAttachments;
+	old.turnAttachments = async (...args) => ({
+		...(await claim(...args)),
+		images: [{ data: "AA==", mimeType: "image/png" }],
+	});
+	const { chat, connect, say, turns, settled } = await linked({
+		attachments: () => old,
+		limits: { ...TEST_LIMITS, modelImagesPerMessage: 0 },
+	});
+	const ada = connect("ada");
+	const conversation = chat.open(speakerOf("ada"), "helper");
+	const file = await chat.upload(
+		speakerOf("ada"),
+		conversation,
+		upload("text"),
+		"one.txt",
+	);
+	await say(ada, {
+		type: "send",
+		id: "m",
+		conversation,
+		text: "Read",
+		attachments: [file.file],
+	});
+	await settled();
+	expect(turns[0]?.attachments?.images).toEqual([]);
+	expect(turns[0]?.attachments?.files[0]?.file).toBe(file.file);
 });
 
 test("a message without attachments runs a turn that carries none", async () => {

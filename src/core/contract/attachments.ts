@@ -36,6 +36,8 @@ export class AttachmentRefusal extends Error {
 
 /** What a plugin asks of `turnAttachments` besides the files. */
 export interface TurnAttachmentOptions {
+	/** Number of images to prepare for the model (0–4; default 4). Every file is still listed and readable. */
+	modelImages?: number;
 	/**
 	 * The most bytes the principal may have used in turns across all their conversations, these
 	 * files included. A call that would pass it is refused with `quota_exceeded` and moves nothing.

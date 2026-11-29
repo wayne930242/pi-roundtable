@@ -10,9 +10,10 @@ import {
 	type TurnAttachmentOptions,
 } from "../contract/attachments.ts";
 import type { ConversationRegistry } from "../conversations/conversation-registry.ts";
-import type {
-	StoredAttachment,
-	TurnAttachments,
+import {
+	MAX_TURN_IMAGES,
+	type StoredAttachment,
+	type TurnAttachments,
 } from "../domain/attachment.ts";
 import type { ChannelKey } from "../domain/sessions.ts";
 import type { Logger } from "../kernel/log.ts";
@@ -155,6 +156,15 @@ export class AttachmentStore implements AttachmentPort {
 		files: readonly string[],
 		options: TurnAttachmentOptions = {},
 	): Promise<TurnAttachments> {
+		const { modelImages = MAX_TURN_IMAGES } = options;
+		if (
+			!Number.isInteger(modelImages) ||
+			modelImages < 0 ||
+			modelImages > MAX_TURN_IMAGES
+		)
+			throw new RangeError(
+				`modelImages must be an integer from 0 to ${MAX_TURN_IMAGES}`,
+			);
 		await this.#admit(channel, principalId);
 		const found = await this.#exclusive(principalSegment(principalId), () =>
 			this.#claim(channel, principalId, files, options),
@@ -162,6 +172,7 @@ export class AttachmentStore implements AttachmentPort {
 		const { images, failures } = await modelImagesOf(
 			found,
 			this.#options.logger,
+			modelImages,
 		);
 		return { files: found, images, failures };
 	}

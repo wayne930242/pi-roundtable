@@ -22,6 +22,7 @@ import {
 	testDatabaseUrl,
 } from "pi-roundtable/testing";
 import { Type } from "typebox";
+import { DEFAULT_MAX_ARGS_BYTES } from "./index.ts";
 import { oidcJwtVerifier } from "./oidc.ts";
 import { webChat } from "./plugin.ts";
 import {
@@ -29,6 +30,7 @@ import {
 	TICKET_PROTOCOL_PREFIX,
 	WEBCHAT_PROTOCOL,
 } from "./protocol.ts";
+import { freePort } from "./testing/free-port.ts";
 import { type TestIssuer, testIssuer } from "./testing/issuer.ts";
 
 const ORIGIN = "https://chat.example.test";
@@ -53,17 +55,6 @@ let faux: ReturnType<typeof createFauxCore>;
 const outcomes: Outcome[] = [];
 /** The content of each tool result the model was given. */
 const results: unknown[] = [];
-
-function freePort(): number {
-	const probe = Bun.serve({
-		hostname: "127.0.0.1",
-		port: 0,
-		fetch: () => new Response(),
-	});
-	const found = probe.port ?? 0;
-	probe.stop(true);
-	return found;
-}
 
 /**
  * The faux model: a message "peek <function> [<timeout ms>] [image]" makes it call the peek tool
@@ -351,6 +342,7 @@ describeDb(
 		};
 
 		test("ready tells the client what a call may take", async () => {
+			expect(DEFAULT_MAX_ARGS_BYTES).toBe(16_384);
 			const { token } = await person("Ada");
 			const ada = await client(token);
 			expect(ada.frames[0]).toMatchObject({
@@ -358,6 +350,7 @@ describeDb(
 				clientCalls: {
 					timeoutMs: 30_000,
 					maxTimeoutMs: 60_000,
+					maxArgsBytes: DEFAULT_MAX_ARGS_BYTES,
 					maxValueBytes: 48 * 1024,
 					maxParts: 2,
 					maxPartBytes: 2 * 1024 * 1024,

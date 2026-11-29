@@ -125,6 +125,31 @@ describe("a call that names the approval it acts on", () => {
 });
 
 describe("the port of a turn", () => {
+	test.each([8, 32 * 1024])(
+		"advertises and enforces maxArgsBytes=%i on UTF-8 JSON, and returns the wire id",
+		async (maxArgsBytes) => {
+			const { desk, calls } = setup({ maxArgsBytes });
+			const started = connection("ada");
+			const port = desk.portFor(started, "c1");
+			expect(desk.advertised.maxArgsBytes).toBe(maxArgsBytes);
+			const fits = "é".repeat((maxArgsBytes - 2) / 2);
+			const refused = await port?.call("page_status", `${fits}x`);
+			expect(refused).toMatchObject({ ok: false, error: "failed" });
+			expect(refused?.callId).toBeUndefined();
+			expect(calls()).toHaveLength(0);
+			const pending = port?.call("page_status", fits);
+			const id = calls()[0]?.call;
+			expect(id).toBeString();
+			desk.result(started, ok(id ?? ""));
+			expect((await pending)?.callId).toBe(id);
+			const next = port?.call("page_status", null);
+			const other = calls()[1]?.call;
+			expect(other).not.toBe(id);
+			desk.closed(started);
+			expect((await next)?.callId).toBe(other);
+		},
+	);
+
 	test("exists only for a connection that declared functions", () => {
 		const { desk } = setup();
 		expect(desk.portFor(connection("ada", null), "c1")).toBeUndefined();

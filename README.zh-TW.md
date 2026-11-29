@@ -129,6 +129,10 @@ test("hello greets", async () => {
 `pi-roundtable/discord` 提供斜線指令註冊器、擁有者指令與面板的輔助函式，以及智慧體面板；它是會用到 discord.js 型別的入口（`pi-roundtable/testing` 也透過 `testHost` 組合出的指令用到少數幾個）。
 這兩個入口的版本規則與主入口相同：1.0 之前，不相容的變更會放在次版本（minor）發佈，並列在變更記錄中。
 
+外掛如果要自己處理上傳的圖片，可以在呼叫 `context.attachments.turnAttachments` 時將第四個參數設為 `{ modelImages: 0 }`。
+提示詞仍會列出檔案，工具也能用 `turn.attachment(file)` 讀取內容，但對話模型不會收到這些附件的影像。
+`TurnAttachmentOptions.modelImages` 接受 0 到 4 的整數，預設為 4。
+
 ## 網頁聊天
 
 套件 [pi-roundtable-webchat](packages/webchat) 是以外掛形式提供的聊天管道：在主機的 listener 上的 `/chat` 底下提供 WebSocket 和 REST API。
@@ -140,6 +144,10 @@ npx pi-roundtable init my-desk --adapter web
 ```
 
 它的 README（英文）說明協定、存取對照、各項上限，以及讓同一個人只有一個身分的[供應商設定](packages/webchat/README.md#provider-settings)，例如使用穩定的 subject claim、固定租戶。
+
+網頁聊天用 `limits.modelImagesPerMessage` 設定每則訊息送給模型的圖片張數。
+`limits.clientCalls.maxArgsBytes` 限制傳給瀏覽器的呼叫參數大小，以 UTF-8 編碼的 JSON 計算，預設為 16 KiB；瀏覽器從 `ready.clientCalls.maxArgsBytes` 取得上限。
+工具可將 `turn.client.call(...)` 回傳的 `result.callId` 寫入稽核紀錄，用來比對瀏覽器收到的呼叫。
 
 ## MCP connector
 

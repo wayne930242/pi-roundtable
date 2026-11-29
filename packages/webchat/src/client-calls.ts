@@ -26,8 +26,8 @@ export interface ClientCallLimits extends ClientCallsAdvertised {
 
 /** The types a binary part may be: the images a model reads, as a screenshot is. */
 const PART_TYPES = ["image/jpeg", "image/png", "image/webp"];
-/** The most bytes of the arguments a call carries (UTF-8, as JSON). */
-const MAX_ARGS_BYTES = 16 * 1024;
+/** Default limit on the arguments of one client call (UTF-8 JSON bytes). */
+export const DEFAULT_MAX_ARGS_BYTES = 16 * 1024;
 /** The most characters of a client's failure message a tool sees. */
 const MESSAGE_CHARS = 300;
 const MINUTE_MS = 60_000;
@@ -149,7 +149,18 @@ export class ClientDesk {
 	get advertised(): ClientCallsAdvertised {
 		const { timeoutMs, maxTimeoutMs, maxValueBytes, maxParts, maxPartBytes } =
 			this.#limits;
-		return { timeoutMs, maxTimeoutMs, maxValueBytes, maxParts, maxPartBytes };
+		return {
+			timeoutMs,
+			maxTimeoutMs,
+			maxArgsBytes: this.#maxArgsBytes,
+			maxValueBytes,
+			maxParts,
+			maxPartBytes,
+		};
+	}
+
+	get #maxArgsBytes(): number {
+		return this.#limits.maxArgsBytes ?? DEFAULT_MAX_ARGS_BYTES;
 	}
 
 	/**
@@ -212,10 +223,10 @@ export class ClientDesk {
 		} catch {
 			return refuse("failed", "the arguments are not JSON");
 		}
-		if (argsJson === undefined || bytesOf(argsJson) > MAX_ARGS_BYTES)
+		if (argsJson === undefined || bytesOf(argsJson) > this.#maxArgsBytes)
 			return refuse(
 				"failed",
-				`the arguments must be JSON of at most ${MAX_ARGS_BYTES} bytes`,
+				`the arguments must be JSON of at most ${this.#maxArgsBytes} bytes`,
 			);
 		const approval = options?.approval;
 		if (
@@ -281,7 +292,8 @@ export class ClientDesk {
 							call: id,
 							reason: cancel,
 						});
-					resolve(result);
+					// Audit metadata stays out of a tool's JSON result unless the tool chooses to include it.
+					resolve(Object.defineProperty(result, "callId", { value: id }));
 				},
 			};
 			this.#open.set(id, open);

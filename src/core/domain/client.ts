@@ -24,9 +24,13 @@ export type ClientCallError =
 	| "failed";
 
 /** What a client call comes to: the value the client answered with and its binary parts, or why not. */
-export type ClientCallResult =
+export type ClientCallResult = (
 	| { ok: true; value: unknown; parts: readonly ClientPart[] }
-	| { ok: false; error: ClientCallError; message: string };
+	| { ok: false; error: ClientCallError; message: string }
+) & {
+	/** Transport id of the dispatched call, if available. Absent when the call was never sent. */
+	readonly callId?: string;
+};
 
 /** How one client call is bounded. */
 export interface ClientCallOptions {

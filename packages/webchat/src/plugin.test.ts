@@ -97,6 +97,17 @@ test("limits it cannot honour stop the configuration", () => {
 		expect(() => webChat({ ...base, limits })).toThrow("webChat: limits.");
 });
 
+test("refuses invalid model-image and client argument limits before startup", () => {
+	for (const modelImagesPerMessage of [-1, 0.5, 5, NaN])
+		expect(() =>
+			webChat({ ...base, limits: { modelImagesPerMessage } }),
+		).toThrow("modelImagesPerMessage");
+	for (const maxArgsBytes of [0, -1, 1.5, NaN, 65_536, 65_537])
+		expect(() =>
+			webChat({ ...base, limits: { clientCalls: { maxArgsBytes } } }),
+		).toThrow("maxArgsBytes");
+});
+
 test("a client-call rate that reaches the frame rate stops the configuration, since answers are frames", () => {
 	expect(() =>
 		webChat({

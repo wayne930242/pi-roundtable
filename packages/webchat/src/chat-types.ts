@@ -41,6 +41,8 @@ export interface WebPersona {
 
 /** The limits of one web chat, those of uploads and attachments included. */
 export interface WebChatLimits extends UploadLimits {
+	/** Uploaded images prepared for the model per message (0–4; default 4). */
+	modelImagesPerMessage?: number;
 	/** Connections one person may hold open at once; default 5. */
 	connectionsPerPrincipal: number;
 	/** New conversations one person may hold before writing in them; default 20. */

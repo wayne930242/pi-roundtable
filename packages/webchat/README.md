@@ -320,7 +320,9 @@ JSON, plain text and other types have no such check, since any bytes may be labe
 The default types are `image/png`, `image/jpeg`, `image/webp`, `image/gif`, `application/json`, `text/plain` and `application/pdf`; an entry ending in `/*` admits every type under it.
 An rrweb recording is an ordinary `application/json` file.
 
-A `send` that names files runs the turn with them: the core moves each file into the conversation's attachment directory, shows up to four images to the model, lists every file under `## Attachments` in the turn's prompt, and lets the model read text, JSON and PDF files with `read_attachment`.
+A `send` that names files runs the turn with them: the core moves each file into the conversation's attachment directory, shows up to `limits.modelImagesPerMessage` images to the model (0–4, default 4), lists every file under `## Attachments` in the turn's prompt, and lets the model read text, JSON and PDF files with `read_attachment`.
+Set `limits.modelImagesPerMessage: 0` when only a tool should process new uploads: their image parts never enter the conversation history, though the file listing does.
+Changing the limit does not remove images from messages already in history.
 A plugin's tool passes a file on with `turn.attachment(file)`, which returns the bytes (see the core's [plugin guide](https://github.com/wayne930242/pi-roundtable/blob/master/docs/plugins.md)).
 A message may name at most `attachmentsPerMessage` files, a file belongs to one message, and a message that names a file that is not waiting for the person is refused whole with `unknown_attachment`.
 A message that would take the files its person's messages keep, across all their conversations, past `usedAttachmentBytesPerPrincipal` is refused whole with `attachment_quota` and its files stay waiting.
@@ -360,6 +362,9 @@ A client that can says so, and the assistant's tools then call it:
 3. The client runs the function and answers with `client_result` on the same connection. A binary result, such as a screenshot, does not fit a frame: it `PUT`s each part to `<path>/conversations/<conversation>/client-calls/<call>/parts/<n>` first (see the [REST API](#rest-api)), then names the count in `parts`.
 4. The tool gets `{ ok: true, value, parts }`, or `{ ok: false, error }`: `refused` or `failed` as the client reported, `timeout` (no answer in time; the client gets `client_cancel`), `cancelled` (the turn was stopped, or the client reported `stopped`; the client gets `client_cancel`), `disconnected` (the connection closed first), `too_large` (the `value` passed `maxValueBytes`), `busy` (a call is already open on this connection, or the connection was asked `perMinute` calls in the last minute), `no_client`, or `failed` for a bad argument or a part that did not arrive.
 
+For a call the server sent, `result.callId` is the `call` id from the `client_call` frame, whether the call succeeded or failed.
+Read it directly for the audit record; it is not included when a tool serializes the result as JSON. A call refused before dispatch has no `callId`.
+
 A call may carry `approval: { prompt }`: a tool that acts on something the person approved on an approval card (`turn.approvedPrompt` in the core) passes that card's id, and the server writes it into the frame unchanged, after checking only that it is a text of 1 to 128 characters (otherwise the tool's call fails). The client, not the server, decides what it is worth: it compares `prompt` with the `prompt` frames it showed and the `approval` frames it sent, and refuses a function that needs an approval when the id is absent or is not one it sent as approved. A call whose tool names none has no `approval` field.
 
 This is the opposite of an approval card: a card goes to every connection of the person and survives a reconnect, a call goes to one connection, ends when it closes, and is never sent again after a reconnect. Only the connection a call was sent to may answer it, and only as the same person; an answer from another connection, even the same person's, gets `error` `unknown_call`. A part is accepted for an open call of that person and conversation, whose id only the right connection received.
@@ -368,7 +373,8 @@ Stopping the conversation, or the turn ending, cancels the call in flight.
 
 Client calls need pi-roundtable 0.9.11 or later: the source of this package uses types that release adds, so type-check both together and upgrade them together.
 
-`ready.clientCalls` is `{ timeoutMs, maxTimeoutMs, maxValueBytes, maxParts, maxPartBytes }`; `limits.clientCalls` sets them and `perMinute` (below).
+`ready.clientCalls` is `{ timeoutMs, maxTimeoutMs, maxArgsBytes, maxValueBytes, maxParts, maxPartBytes }`; `limits.clientCalls` sets them and `perMinute` (below).
+Servers before 0.53.6 omit `maxArgsBytes` and use a fixed 16 KiB limit. The package exports that default as `DEFAULT_MAX_ARGS_BYTES`.
 
 ## Security model
 
@@ -410,6 +416,7 @@ Client calls need pi-roundtable 0.9.11 or later: the source of this package uses
 | `rate` | 120 frames a minute per socket |
 | `clientCalls.timeoutMs` | 30 seconds a [client call](#client-calls) waits for its answer unless the tool names a time |
 | `clientCalls.maxTimeoutMs` | 60 seconds, the longest any call waits |
+| `clientCalls.maxArgsBytes` | 16 KiB (16,384 bytes) of UTF-8 JSON in a call's `args`; must be a positive integer strictly below `maxMessageBytes` or startup fails |
 | `clientCalls.maxValueBytes` | 48 KiB of JSON in an answer's `value`, under `maxMessageBytes` |
 | `clientCalls.maxParts` | 2 binary parts per answer (at most 16) |
 | `clientCalls.maxPartBytes` | 2 MiB per part (at most 16 MiB) |
@@ -418,6 +425,7 @@ Client calls need pi-roundtable 0.9.11 or later: the source of this package uses
 | `ticketTtlMs` | 30 seconds |
 | `attachmentBytes` | 10 MiB per uploaded file; never above the core's 25 MiB |
 | `attachmentsPerMessage` | 8 files named by one message |
+| `modelImagesPerMessage` | 4 uploaded images shown to the model per message; 0 keeps only the file listing in the prompt |
 | `uploadsPerHour` | 60 uploads per person in any hour |
 | `unsentUploadBytesPerPrincipal` | 64 MiB per person uploaded and not yet used by a message; uploads arriving together are counted per web chat plugin instance, so two web chats on one host each hold a person to it separately |
 | `usedAttachmentBytesPerPrincipal` | 1 GiB per person kept by their messages across all conversations until a conversation is deleted or the host's `attachments.retention` removes the files; needs pi-roundtable 0.9.3 to be enforced |

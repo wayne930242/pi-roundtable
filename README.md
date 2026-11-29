@@ -134,6 +134,10 @@ A plugin can also listen without owning a channel: `context.observe` hears guild
 It is the entry that names discord.js types (`pi-roundtable/testing` names a few, through `testHost`'s composed commands).
 Both follow the main entry's versioning: before 1.0, breaking changes come in minor releases and are listed in the changelog.
 
+A plugin that handles uploaded images itself can call `context.attachments.turnAttachments(channel, principalId, files, { modelImages: 0 })`.
+The prompt still lists the files and tools can read them with `turn.attachment(file)`, but the model receives no image parts from those uploads.
+`TurnAttachmentOptions.modelImages` accepts integers from 0 to 4; the default is 4.
+
 ## Web chat
 
 The package [pi-roundtable-webchat](packages/webchat) is a chat network that comes as a plugin: a WebSocket and a REST API under `/chat` on the host's listener.
@@ -145,6 +149,10 @@ npx pi-roundtable init my-desk --adapter web
 ```
 
 Its README describes the protocol, core access rules, the private notice inbox, the limits, and the [provider settings](packages/webchat/README.md#provider-settings) that keep one person one identity, such as a stable subject claim and a pinned tenant.
+
+Web chat exposes the same image limit as `limits.modelImagesPerMessage`.
+For browser calls, `limits.clientCalls.maxArgsBytes` bounds the UTF-8 JSON arguments (default 16 KiB); the client receives the limit in `ready.clientCalls.maxArgsBytes`.
+A tool can record `result.callId` from `turn.client.call(...)` to match its audit entry to the browser's call.
 
 ## MCP connectors
 

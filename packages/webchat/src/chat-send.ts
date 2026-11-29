@@ -35,6 +35,7 @@ export async function acceptMessage(
 	let attachments: TurnAttachments | undefined;
 	if (files.length > 0) {
 		try {
+			const { modelImagesPerMessage: modelImages = 4 } = chat.deps.limits;
 			attachments = await chat.deps
 				.attachments()
 				.turnAttachments(
@@ -42,9 +43,16 @@ export async function acceptMessage(
 					speaker.principalId,
 					files,
 					{
+						modelImages,
 						usedBytesLimit: chat.deps.limits.usedAttachmentBytesPerPrincipal,
 					},
 				);
+			// Older compatible core versions ignore modelImages. Never forward more images than requested.
+			if (attachments.images.length > modelImages)
+				attachments = {
+					...attachments,
+					images: attachments.images.slice(0, modelImages),
+				};
 		} catch (error) {
 			// The refused message holds no place and opens no conversation.
 			release();
