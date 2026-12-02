@@ -31,6 +31,45 @@ export interface EmuMessage {
 	allowedMentions?: { parse: string[]; users: string[] };
 	type: number;
 	referencedMessageId?: string;
+	/** The poll the message holds; see `discord-api-emulator-polls.ts`. */
+	poll?: EmuPoll;
+}
+
+/** A native poll: its answers with their voters, and when it closes. */
+export interface EmuPoll {
+	question: string;
+	answers: {
+		id: number;
+		text: string;
+		voters: { id: string; username: string; global_name?: string }[];
+	}[];
+	multi: boolean;
+	/** Epoch milliseconds. */
+	expiry: number;
+	/** Ended and counted: by its expiry, or early. */
+	finalized: boolean;
+}
+
+/** A poll in Discord's wire form, with its count. */
+export function pollJson(poll: EmuPoll) {
+	return {
+		question: { text: poll.question },
+		answers: poll.answers.map((answer) => ({
+			answer_id: answer.id,
+			poll_media: { text: answer.text },
+		})),
+		expiry: new Date(poll.expiry).toISOString(),
+		allow_multiselect: poll.multi,
+		layout_type: 1,
+		results: {
+			is_finalized: poll.finalized || poll.expiry <= Date.now(),
+			answer_counts: poll.answers.map((answer) => ({
+				id: answer.id,
+				count: answer.voters.length,
+				me_voted: false,
+			})),
+		},
+	};
 }
 
 export interface EmuThread {
@@ -139,6 +178,8 @@ export interface EmuState {
 	/** The seconds a third rename is told to wait. */
 	renameRetryAfter: number;
 	next: bigint;
+	/** Channels where the bot lacks Send Polls. */
+	pollsRefused?: Set<string>;
 }
 
 /** What a route answers: JSON, or nothing (204). */
@@ -220,6 +261,7 @@ export function messageJson(message: EmuMessage) {
 		attachments: message.attachments,
 		...(message.components ? { components: message.components } : {}),
 		embeds: message.embeds ?? [],
+		...(message.poll ? { poll: pollJson(message.poll) } : {}),
 		...(message.referencedMessageId
 			? {
 					message_reference: {

@@ -10,8 +10,16 @@ import type {
 } from "../interactions/questionnaire.ts";
 import { APPROVAL_CHECKS } from "./surface-contract-approvals.ts";
 import { BLOCK_CHECKS } from "./surface-contract-blocks.ts";
+import {
+	POLL_CHECKS,
+	type PollsContractSubject,
+} from "./surface-contract-polls.ts";
 
 export { describeBlocksContract } from "./surface-contract-blocks.ts";
+export {
+	describePollsContract,
+	type PollsContractSubject,
+} from "./surface-contract-polls.ts";
 
 import { QUESTIONNAIRE_CHECKS } from "./surface-contract-questionnaire.ts";
 import {
@@ -92,6 +100,12 @@ export interface SurfaceContractSubject {
 	 * check and keeps the one that its person alone answers a private conversation's.
 	 */
 	privateOnly?: boolean;
+	/**
+	 * The hands of the people in `channel` on the surface's polls: they delete a poll's message,
+	 * and vote where the subject can make them. With it, a surface that has `polls` keeps the poll
+	 * checks; without it they are skipped.
+	 */
+	polls?: Pick<PollsContractSubject, "vote" | "remove">;
 	close?(): Promise<void>;
 }
 
@@ -243,6 +257,18 @@ const CHECKS: readonly SurfaceCheck[] = [
 	},
 	...APPROVAL_CHECKS,
 	...BLOCK_CHECKS,
+	...POLL_CHECKS.map(
+		(check): SurfaceCheck => ({
+			name: `polls: ${check.name}`,
+			applies: (subject) =>
+				subject.surface.polls !== undefined && subject.polls !== undefined,
+			run: async ({ subject }) => {
+				const { polls } = subject.surface;
+				if (!polls || !subject.polls) return;
+				await check.run({ polls, channel: subject.channel, ...subject.polls });
+			},
+		}),
+	),
 	...QUESTIONNAIRE_CHECKS,
 ];
 
@@ -278,6 +304,8 @@ export async function checkSurfaceContract(
  * its person alone, whoever the call names besides them. A subject that gives
  * `answerQuestionnaire` must declare `asks`, and then questionnaires keep the same rules. Each
  * check gets a fresh subject from `make`; a check for an optional part the surface lacks passes.
+ * A surface with `polls`, whose subject gives the people's hands on them (`polls`), keeps the poll
+ * checks too (see `describePollsContract`).
  */
 export function describeSurfaceContract(
 	name: string,

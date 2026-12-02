@@ -76,7 +76,7 @@ function markedText(value: unknown, seen = new Set<unknown>()): string[] {
 afterEach(() => useTestLocale());
 
 describe("defineRoundtable", () => {
-	test("returns the built-in plugins in their fixed order, the operator's, then the scheduler", async () => {
+	test("returns the built-in plugins in their fixed order, the operator's, then the scheduler and the polls", async () => {
 		const { plugins } = await defineRoundtable({ ...config, plugins: [mine] });
 		expect(plugins.map((plugin) => plugin.name)).toEqual([
 			"identity",
@@ -97,6 +97,7 @@ describe("defineRoundtable", () => {
 			"agent-server",
 			"mine",
 			"schedules",
+			"polls",
 		]);
 	});
 
@@ -144,6 +145,7 @@ describe("defineRoundtable", () => {
 			"runtime",
 			"mine",
 			"schedules",
+			"polls",
 		]);
 		expect(options.listeners).toEqual([]);
 		expect(options.environment?.rootCommand).toBe("roundtable");
@@ -204,6 +206,7 @@ describe("defineRoundtable", () => {
 			"runtime",
 			"agent-server",
 			"schedules",
+			"polls",
 		]);
 		expect(
 			plugins.flatMap((plugin) => (plugin.provides ?? []).map((key) => key.id)),
@@ -303,6 +306,7 @@ describe("defineRoundtable", () => {
 			"runtime",
 			"agent-server",
 			"schedules",
+			"polls",
 		]);
 		// The modules plugin is one feature: its background turns and its delegation are replaced together or not at all.
 		expect(() =>
@@ -609,7 +613,7 @@ describeDb("the built-in plugins' tables", () => {
 				SELECT to_regclass(t.name)::text AS name FROM (VALUES
 					('owner_memory'), ('schedules'), ('held_actions'), ('agents'),
 					('agent_groups'), ('skills'), ('prompt_overrides'),
-					('prompt_history')) AS t(name)`;
+					('prompt_history'), ('roundtable_polls')) AS t(name)`;
 			expect(tables.map((table) => table.name).sort()).toEqual([
 				"agent_groups",
 				"agents",
@@ -617,6 +621,7 @@ describeDb("the built-in plugins' tables", () => {
 				"owner_memory",
 				"prompt_history",
 				"prompt_overrides",
+				"roundtable_polls",
 				"schedules",
 				"skills",
 			]);

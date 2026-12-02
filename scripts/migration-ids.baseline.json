@@ -39,6 +39,7 @@
 		"agent-server/agents-helper-preset",
 		"agent-server/helper-presets-shared",
 		"agent-server/agent-places",
+		"polls/roundtable-polls",
 		"coding/settings",
 		"line/inbox",
 		"line/messages",

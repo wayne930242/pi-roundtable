@@ -8,6 +8,7 @@ import { discordFormerChannelOps, discordPlugin } from "../builtin/discord.ts";
 import { discordAdminPlugin } from "../builtin/discord-admin.ts";
 import { identityPlugin } from "../builtin/identity.ts";
 import { modulesPlugin, schedulerPlugin } from "../builtin/modules.ts";
+import { pollsPlugin } from "../builtin/polls.ts";
 import { promptsPlugin } from "../builtin/prompts.ts";
 import { runnerPlugin } from "../builtin/runner.ts";
 import { seedsPlugin } from "../builtin/seeds.ts";
@@ -439,6 +440,8 @@ export async function defineRoundtable(
 				: []),
 			...config.plugins,
 			schedulerPlugin(),
+			// After everything a poll's result turn reaches, as the scheduler is.
+			pollsPlugin(),
 		],
 	};
 }

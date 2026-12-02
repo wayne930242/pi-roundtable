@@ -15,6 +15,7 @@ import type {
 	ChannelContext,
 	ChannelContextOptions,
 } from "../contract/channel-context.ts";
+import type { SurfacePolls } from "../contract/polls.ts";
 import type {
 	ChatSurface,
 	SurfaceMessageEvents,
@@ -42,6 +43,7 @@ import type { ChannelExecutor } from "./channel-operations.ts";
 import type { ComposedCommands } from "./compose-commands.ts";
 import type { ChannelInfo, DiscordConnection } from "./connection.ts";
 import { readMessagesBefore, readThreadStarter } from "./context-reading.ts";
+import { discordPolls } from "./discord-polls.ts";
 import {
 	DISCORD_PREFIX as PREFIX,
 	sendableChannel,
@@ -119,6 +121,8 @@ export class DiscordSurface
 		send: (threadId, text) => this.threadHost().send(threadId, text),
 		close: (threadId) => this.threadHost().close(threadId),
 	});
+	/** Native polls in its channels; the bot needs Send Polls and Read Message History. */
+	readonly polls: SurfacePolls = discordPolls(() => this.#client);
 	readonly #options: DiscordSurfaceOptions;
 	readonly #client: Client;
 

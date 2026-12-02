@@ -22,6 +22,7 @@ import { answersAuthor } from "../routing/peer-bots.ts";
 import { outcome } from "../routing/settle-turn.ts";
 import { systemTurn } from "../routing/system-turns.ts";
 import { PERSONAL_TARGET } from "../shared/personal-target.ts";
+import { POLL_TARGET } from "../shared/poll-target.ts";
 import type { AgentServerTeam } from "./agent-team.ts";
 
 /**
@@ -133,10 +134,12 @@ export function agentClaim(options: AgentClaimOptions): ChannelClaim {
 	const backgroundRefusal = (
 		turn: BackgroundTurn & { speaker: Speaker },
 	): string | undefined => {
-		// Fail closed: a turn for any target but the owner's never reaches the owner's tools.
-		if (turn.target !== PERSONAL_TARGET.name)
-			return `the agent server answers only "${PERSONAL_TARGET.name}" background turns`;
-		if (team.owns(turn.channel) === "group") return "groups have no schedules";
+		// Fail closed: a turn for any target but the owner's, or a poll's results, never reaches the owner's tools.
+		const poll = turn.target === POLL_TARGET.name;
+		if (turn.target !== PERSONAL_TARGET.name && !poll)
+			return `the agent server answers only "${PERSONAL_TARGET.name}" and "${POLL_TARGET.name}" background turns`;
+		if (team.owns(turn.channel) === "group")
+			return poll ? "groups take no poll results" : "groups have no schedules";
 		if (options.speakers === "owners" && turn.speaker.tier !== "owner")
 			return 'the agent server answers owners only (speakers: "owners")';
 		return undefined;

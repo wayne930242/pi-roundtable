@@ -6,6 +6,7 @@ import {
 	type Route,
 } from "./discord-api-emulator-guild.ts";
 import { messageRoutes } from "./discord-api-emulator-messages.ts";
+import { pollRoutes, votePoll } from "./discord-api-emulator-polls.ts";
 import {
 	auditId,
 	BOT_TOKEN,
@@ -70,6 +71,7 @@ export class DiscordEmulator {
 			...guildRoutes(this.state),
 			...forumRoutes(this.state),
 			...messageRoutes(this.state, this.#pins),
+			...pollRoutes(this.state),
 		];
 	}
 
@@ -174,6 +176,22 @@ export class DiscordEmulator {
 		if (!thread) throw new Error("that channel is not a thread");
 		thread.archived = true;
 		thread.archiveTimestamp = Date.now();
+	}
+
+	/** Someone votes for answer `answerId` (from 1) of the poll a message holds. */
+	vote(
+		channelId: string,
+		messageId: string,
+		answerId: number,
+		user: { id: string; username: string; global_name?: string },
+	): void {
+		votePoll(this.state, channelId, messageId, answerId, user);
+	}
+
+	/** The bot loses Send Polls in a channel: a poll posted there is refused with 50013. */
+	refusePolls(channelId: string): void {
+		this.state.pollsRefused ??= new Set();
+		this.state.pollsRefused.add(channelId);
 	}
 
 	/** What a message was allowed to ping, as the request that made it said. */

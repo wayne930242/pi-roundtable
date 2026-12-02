@@ -91,6 +91,11 @@ export type {
 } from "./core/testing/fake-discord.ts";
 export { fakeDiscord } from "./core/testing/fake-discord.ts";
 export type {
+	FakePoll,
+	FakeSurfacePolls,
+} from "./core/testing/fake-polls.ts";
+export { fakeSurfacePolls } from "./core/testing/fake-polls.ts";
+export type {
 	FakeDiscordPoster,
 	FakeForum,
 	FakePosterChannel,
@@ -137,6 +142,7 @@ export { recordingLogger } from "./core/testing/recording-logger.ts";
 export type { ServicePair } from "./core/testing/service-pair.ts";
 export { servicePair } from "./core/testing/service-pair.ts";
 export type {
+	PollsContractSubject,
 	SurfaceContractAnswerer,
 	SurfaceContractFailure,
 	SurfaceContractSubject,
@@ -145,6 +151,7 @@ export type {
 export {
 	checkSurfaceContract,
 	describeBlocksContract,
+	describePollsContract,
 	describeSurfaceContract,
 } from "./core/testing/surface-contract.ts";
 export type { TestHost, TestHostOptions } from "./core/testing/test-host.ts";

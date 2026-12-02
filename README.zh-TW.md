@@ -7,6 +7,7 @@
 
 一個建立在 [Pi](https://github.com/earendil-works/pi) 上的智慧體（agent）伺服器，可以透過 Discord 或網頁聊天跟它對話。
 在 Discord 裡，每個 AI 智慧體在你的伺服器有自己的頻道和對話，共用工具與記憶。
+智慧體可以在頻道裡發 Discord 投票，投票結束後會開一個新回合接手結果。
 在網頁上，經你的 OpenID Connect 供應商登入的人，透過 [pi-roundtable-webchat](packages/webchat) 在各自的私人對話裡跟騎士聊天。
 想加功能，就用 TypeScript 寫外掛（plugin）。
 
@@ -278,7 +279,7 @@ pi-roundtable 為一位擁有者執行騎士。
 - **記憶隔離。** 記憶依 principal 分開，不依擁有者 tier 判斷。私人對話讀本人的，共用對話讀當輪發言者的；連結 Discord 與網頁身分後，同一個人共用一份記憶。在共用對話送給模型的請求和摘要裡，記憶工具與載入記憶的 worker 的呼叫（參數和結果成對）會對其他發言者隱藏，先前回合的 reasoning 則依 provider 清除。其他工具的參數和公開的騎士回覆仍是公開內容，即使模型在裡面重述私人記憶；這不是一般的秘密流向防護。第三方摘要器必須先使用 `privateCompaction`，才能摘要共用歷史。`claude-bridge` 的共用回合只在原始讀者紀錄（含已壓縮的回合）顯示另一位讀者的私人記憶（連只放進 prompt 的記憶與其 reasoning 也算），或某個呼叫已對當前讀者隱藏時才被拒絕。沒有私人記憶的回合不會擋其他讀者，關掉之後的記憶也繞不過先前的私人歷史；開放其他人進來只會在開機和 doctor 裡警告。SYSTEM 只在這項核心防護裡算作主要擁有者，所以它能讀取並公開重述擁有者保留的呼叫與 reasoning；0.9 之前、第一筆範圍紀錄之前未標記的內建記憶結果，仍歸屬擁有者。沙盒的全場共用 prompt 區塊必須明確使用 `memory.visibility: "shared"`，私人回合需要 worker 能力。Bridge 會在這些投影之外重播未過濾的歷史；見[確切規則與剩餘風險](docs/migration-0.9.md#claude-bridge-guard)。
 - **主機上的 shell。** 智慧體的 shell 以主機的使用者身分執行。暫緩只是把有風險的指令擋在卡片後面，不是沙箱。shell 只拿到主機環境變數的一部分（路徑、使用者、語系、終端機、`TMPDIR`、proxy，加上 `shellEnv` 額外給的），所以主機持有的 `GH_TOKEN`、bot token、模型登入、`DATABASE_URL` 和金鑰都留在主機行程裡；印出環境變數、讀取 `.env` 或 `~/.ssh/*` 這類秘密檔案、`gh auth token` 會以 `shell.secret-read` 暫緩，yolo 模式一律出卡片；工具輸出裡的秘密值會換成 `****`。這擋得住隨手和意外的外洩，擋不住以同一個使用者刻意執行的指令：它讀得到 `/proc/<主機 pid>/environ`，也讀得到那個使用者能讀的任何檔案。要讓智慧體碰不到秘密，請讓它們的 shell 以不在 `docker` 群組裡的專用帳號執行（加入這個群組等同 root），或改用 [pi-roundtable-sandbox](packages/sandbox)。設定 [`runner`](docs/plugins.md#runner-a-container-for-the-shell-and-files-of-conversations-with-other-people) 之後，除了主人自己的對話，其餘對話都改在容器裡執行這些工具：不連網、沒有憑證、拿不到主機的任何環境變數，每個對話有自己的帳號和工作區，呼叫結束後不留任何行程。runner 限制的是指令碰得到什麼，不是模型能要求什麼；其他工具仍在主機行程裡執行。
 - **模型憑證。** 每一輪不論誰發言，都用主機的模型登入執行、由它計費。每個人自己的憑證預計在之後的版本加入。
-- **資料。** 對話、記憶和排程以未加密的形式存在 PostgreSQL 和資料目錄裡。
+- **資料。** 對話、記憶、排程和投票（含投票者的顯示名稱，投票結束後保留 30 天）以未加密的形式存在 PostgreSQL 和資料目錄裡。
 
 ## 升級
 
