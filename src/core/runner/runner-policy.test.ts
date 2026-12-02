@@ -8,7 +8,7 @@ import { ConfirmationGate } from "../runtime/extensions/confirmation-gate.ts";
 import { toolsForTier, toolTiers } from "../runtime/tool-tiers.ts";
 import { FakeRunner } from "../testing/fake-runner.ts";
 import { useTestLocale } from "../testing/locale.ts";
-import { TEST_OWNER } from "../testing/owner.ts";
+import { OWNER_SPEAKER, TEST_OWNER } from "../testing/owner.ts";
 import { runnerHoldContext, runnerShellRule } from "./runner-holds.ts";
 import { runnerPromptExtension, runnerPromptLine } from "./runner-prompt.ts";
 import { runnerBinding, runnerGate } from "./runner-session.ts";
@@ -112,6 +112,20 @@ describe("the runner-shell hold rule", () => {
 		expect(asked[0]?.options?.speakerOnly).toBe(true);
 		expect(asked[0]?.tier).toBe("member");
 		expect(decision.reason).toBeUndefined();
+	});
+
+	test("an owner's held command keeps the card every owner may answer, as a host shell hold does", async () => {
+		const context = runnerGate(binding, toolTiers()).context;
+		const input = { command: "rm -rf /data" };
+		const as = (speaker: Speaker | undefined) =>
+			runnerShellRule.describeInTurn?.("bash", input, context, {
+				speaker,
+			} as unknown as ToolTurn);
+		expect(await as(OWNER_SPEAKER)).toEqual({
+			text: runnerShellRule.describe("bash", input, context) as string,
+		});
+		expect(await as(SAM)).toMatchObject({ approval: "speaker" });
+		expect(await as(undefined)).toMatchObject({ approval: "speaker" });
 	});
 });
 

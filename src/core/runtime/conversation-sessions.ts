@@ -211,7 +211,7 @@ export class ConversationSessions {
 					await this.gate(
 						key,
 						agent !== undefined,
-						this.#factory.runnerFor({ agent: agent !== undefined, kind }, home),
+						this.#factory.runnerFor(agent, kind, home),
 					),
 					this.slot(key),
 					ownerAttachmentDir(this.#options.dataDir, channel),

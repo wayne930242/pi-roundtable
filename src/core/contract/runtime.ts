@@ -104,6 +104,12 @@ export interface AgentSessions {
 	/** The channel the scope's turns run in: the group's for a seat in one, else the agent's own. */
 	turnChannel(scope: AgentTurnScope): ChannelKey;
 	/**
+	 * The home whose workspace the scope's turns use when the runner serves them: a temp knight's
+	 * origin's, so it shares its parent's files as it shares the workspace on the host; left out,
+	 * the scope's own home.
+	 */
+	runnerHome?(scope: AgentTurnScope): ChannelKey;
+	/**
 	 * Whose turns in an agent's conversation load memory: `"everyone"` (the default) lets each
 	 * speaker read their own, `"owners"` only the owners, so a speaker below the owner tier gets no
 	 * memory in their prompt and no memory tools, and their turn never carries private memory into

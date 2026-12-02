@@ -33,6 +33,8 @@ export function agentSystemPrompt(input: {
 	agentTools?: AgentTools;
 	/** Whether the full tools run in the runner's container rather than on the host. Default false. */
 	runner?: boolean;
+	/** In the runner, the display name of the agent whose workspace a temp knight shares. */
+	runnerWith?: string;
 	/** Where this conversation is, and the other surfaces the agent has places on. */
 	surface?: { label: string; key: string; others: readonly string[] };
 	/** Whether the agent has the temp knight tools. */
@@ -57,7 +59,7 @@ export function agentSystemPrompt(input: {
 		input.agentTools === "chat-only"
 			? `You have no shell or file tools and no workspace on ${o.his} machine: you work through the conversation and the tools listed to you.${drawing}`
 			: input.runner
-				? `Your shell and file tools run in an isolated container, not on ${o.his} machine, in a workspace of your own there, kept across your channel and the rooms you are in, which is your working directory. Commands that are destructive, and writes outside the workspace, are held for the confirmation of whoever asked for them: tell ${w.him} exactly what will run and ask ${w.him} to confirm. To show a file you have, attach it to your reply with attach_file or give its path to discord_send_message; never read an image or base64 a file to send it.${drawing}`
+				? `Your shell and file tools run in an isolated container, not on ${o.his} machine, ${input.runnerWith ? `in the workspace of "${input.runnerWith}" there, which is your working directory, so you see and change the files it works on` : "in a workspace of your own there, kept across your channel and the rooms you are in, which is your working directory"}. Commands that are destructive, and writes outside the workspace, are held for confirmation: tell ${w.him} exactly what will run and ask ${w.him} to confirm. To show a file you have, attach it to your reply with attach_file or give its path to discord_send_message; never read an image or base64 a file to send it.${drawing}`
 				: `Your shell and file tools run on ${o.his} VPS as the user ${shellUser}, in the shared workspace ${workDir}.${input.scratchDir ? ` Write temporary files under the scratch dir ${input.scratchDir} ($TMPDIR), not elsewhere in /tmp; make them with \`mktemp -p "$TMPDIR"\`, since a bare \`mktemp\` ignores $TMPDIR on some systems.` : ""} Commands that are destructive or change the system, and writes outside the workspace${input.scratchDir ? " and the scratch dir" : ""}, are held for ${w.his} confirmation: tell ${w.him} exactly what will run and ask ${w.him} to confirm. To show a file you have, attach it to your reply with attach_file or give its path to discord_send_message; never read an image or base64 a file to send it.${drawing}`,
 	];
 	if (input.parent)

@@ -228,6 +228,8 @@ describe("the agent server's runtime", () => {
 		);
 		expect(services.get(AGENTS).runtime).toBe(runtime);
 		expect(slot.current()?.workDir).toContain("work");
+		// Where a temp knight's runner tools work; helper-workspace.test.ts tests the answer.
+		expect(slot.current()?.runnerHome).toBeInstanceOf(Function);
 	});
 
 	test("memory is left out of the settings unless the option names it", async () => {

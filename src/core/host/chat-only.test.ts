@@ -246,4 +246,16 @@ describe("the agent's prompt", () => {
 			agentSystemPrompt({ ...input, agentTools: "chat-only", runner: true }),
 		).toBe(agentSystemPrompt({ ...input, agentTools: "chat-only" }));
 	});
+
+	test("tells a temp knight that shares its parent's workspace in the runner whose files it sees", () => {
+		const knight = agentSystemPrompt({
+			...input,
+			runner: true,
+			runnerWith: "Infra",
+		});
+		expect(knight).toContain(
+			'in the workspace of "Infra" there, which is your working directory',
+		);
+		expect(knight).not.toContain("a workspace of your own");
+	});
 });

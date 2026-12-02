@@ -7,6 +7,7 @@ import { type Autonomy, DEFAULT_AUTONOMY } from "../../modes/autonomy.ts";
 import type { ConversationModes } from "../../modes/conversation-modes.ts";
 import { YOLO_CARDED_SHELL_CLASSES } from "../../modules/host-shell/shell-policy.ts";
 import { YOLO_NEVER_CLASS } from "../../plugin-api/holds.ts";
+import { shellClassOf } from "../../runner/runner-holds.ts";
 import type { PiAgentRuntimeOptions } from "../runtime-types.ts";
 import type { AutoApprover } from "./confirmation-gate.ts";
 import type { SpeakerRef } from "./gate-refusals.ts";
@@ -29,6 +30,12 @@ export interface YoloSeams {
 function ruleOf(id: string): string {
 	const dot = id.indexOf(".");
 	return dot === -1 ? id : id.slice(0, dot);
+}
+
+/** The ids a class is judged as: itself, and for a runner-shell class the shell class too. */
+function judgedAs(id: string): string[] {
+	const shell = shellClassOf(id);
+	return shell === undefined ? [id] : [id, shell];
 }
 
 /**
@@ -65,7 +72,9 @@ export function turnYolo(
  * - the call has classes (a call without them is unknown, so a person decides), and none of them
  *   is carded: not `autonomy.yolo.card`, not one of its rules named there, not a class in
  *   `YOLO_CARDED_SHELL_CLASSES` that `autonomy.yolo.allow` leaves out, and not a rule's bare name
- *   (its call is unclassed) that `autonomy.yolo.allow` leaves out.
+ *   (its call is unclassed) that `autonomy.yolo.allow` leaves out. A runner-shell class is also
+ *   judged as the shell class it stands for, so `runner-shell.rm` is carded as `shell.rm` is, and
+ *   the config's shell ids and rule name reach it.
  * It reports who approved as the speaker, marked `auto: "yolo"`, and tells the modes, which log it.
  */
 export function yoloApprover(seams: YoloSeams): AutoApprover {
@@ -76,10 +85,15 @@ export function yoloApprover(seams: YoloSeams): AutoApprover {
 	const approves = (id: string) => {
 		// A `yolo: "never"` rule's call, which no configuration lets through.
 		if (id.endsWith(`.${YOLO_NEVER_CLASS}`)) return false;
-		if (card.has(id) || card.has(ruleOf(id))) return false;
+		const ids = judgedAs(id);
+		if (ids.some((each) => card.has(each) || card.has(ruleOf(each))))
+			return false;
 		// A rule that reports classes has opted in; one that reports none is approved only by name.
 		if (unclassed(id)) return allow.has(id);
-		return !carded.has(id) || allow.has(id);
+		return (
+			!ids.some((each) => carded.has(each)) ||
+			ids.some((each) => allow.has(each))
+		);
 	};
 	return (call: HeldCall, { speakerOnly }): ApprovedBy | undefined => {
 		if (!modes.peek(channel).yolo) return undefined;

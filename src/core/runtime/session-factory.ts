@@ -24,7 +24,7 @@ import { type Speaker, THE_SPEAKER } from "../identity/speakers.ts";
 import type { LinkedSessions } from "../plugin-api/plugin.ts";
 import { toolTurn } from "../plugin-api/tool-turn.ts";
 import { runnerPromptExtension } from "../runner/runner-prompt.ts";
-import { runnerBinding, runnerServes } from "../runner/runner-session.ts";
+import { runnerPlace } from "../runner/runner-session.ts";
 import type { RunnerBinding } from "../runner/runner-tools.ts";
 import { activeToolsExtension } from "../shared/active-tools.ts";
 import { attachFileExtension } from "../shared/attach-file-tool.ts";
@@ -169,18 +169,14 @@ export class SessionFactory {
 		);
 	}
 
-	/**
-	 * Where the runner runs the tools of a session of `kind`, an agent's or not, whose conversation's
-	 * home is `home`; undefined without a runner or for a session it does not serve.
-	 */
+	/** Where the runner runs a session's tools, or undefined; see `runnerPlace`. */
 	runnerFor(
-		session: { agent: boolean; kind: string },
+		agent: AgentTurnScope | undefined,
+		kind: string,
 		home: ChannelKey,
 	): RunnerBinding | undefined {
-		const { runner } = this.#options;
-		return runner && runnerServes(session, this.chatOnly)
-			? runnerBinding(runner, home)
-			: undefined;
+		const { runner, agents } = this.#options;
+		return runnerPlace(runner, { agent, kind, home }, this.chatOnly, agents);
 	}
 
 	/** Every tool startup refuses to run without: the plugins', the core's, and the session tools'. */
@@ -313,7 +309,7 @@ export class SessionFactory {
 		const turnKey = worker?.turn ?? agent?.session ?? channel;
 		const runner = worker
 			? worker.runner
-			: this.runnerFor({ agent: agent !== undefined, kind }, channel);
+			: this.runnerFor(agent, kind, channel);
 		const deps = this.#deps;
 		const state = {
 			tools: [] as readonly string[],

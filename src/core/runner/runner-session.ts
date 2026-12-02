@@ -1,4 +1,6 @@
+import type { AgentSessions } from "../contract/runtime.ts";
 import type { ChannelKey } from "../domain/conversation.ts";
+import type { AgentTurnScope } from "../domain/sessions.ts";
 import type { Logger } from "../kernel/log.ts";
 import type { HoldContext } from "../plugin-api/holds.ts";
 import type { ToolTiers } from "../runtime/tool-tiers.ts";
@@ -33,6 +35,27 @@ export function runnerServes(
 	chatOnly: boolean,
 ): boolean {
 	return session.agent ? !chatOnly : session.kind !== "owner";
+}
+
+/**
+ * Where the runner runs the tools of a session of `kind`, an agent's or not, whose conversation's
+ * home is `home`; undefined without a runner or for a session it does not serve. An agent's turns
+ * work in the home `agents.runnerHome` names (a temp knight's origin's), else in `home`.
+ */
+export function runnerPlace(
+	runner: RunnerSessions | undefined,
+	session: {
+		agent: AgentTurnScope | undefined;
+		kind: string;
+		home: ChannelKey;
+	},
+	chatOnly: boolean,
+	agents: Pick<AgentSessions, "runnerHome"> | undefined,
+): RunnerBinding | undefined {
+	const { agent, kind, home } = session;
+	if (!runner || !runnerServes({ agent: agent !== undefined, kind }, chatOnly))
+		return undefined;
+	return runnerBinding(runner, (agent && agents?.runnerHome?.(agent)) ?? home);
 }
 
 /** The runner's place for the conversation whose home channel is `home`. */
