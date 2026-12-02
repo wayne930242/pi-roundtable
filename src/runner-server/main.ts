@@ -58,6 +58,8 @@ async function serve(socket: string, workspaces: string): Promise<void> {
 		workspaces,
 		host: setprivHost(),
 		token,
+		// A conversation running as the socket directory's owner could read the token beside it.
+		reservedUids: [owner],
 	});
 	const listener = await listenSocket(server, socket, owner);
 	process.stderr.write(`roundtable-runner listening on ${socket}\n`);

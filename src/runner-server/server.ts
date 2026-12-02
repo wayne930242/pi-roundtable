@@ -24,6 +24,8 @@ export interface RunnerServerOptions {
 	now?: () => number;
 	/** The file helper's argv; the default runs `file-helper.ts` with this Bun. */
 	helper?: readonly string[];
+	/** Uids no conversation may run as: the socket directory owner's, who can read the token. */
+	reservedUids?: readonly number[];
 }
 
 /** Where a connection's frames go. */
@@ -93,6 +95,7 @@ export class RunnerServer {
 			root: options.workspaces,
 			host: options.host,
 			now: options.now,
+			reservedUids: options.reservedUids,
 		});
 		return new RunnerServer(options, state);
 	}

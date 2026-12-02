@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { chown } from "node:fs/promises";
+import { chown, lstat } from "node:fs/promises";
 
 /** What the runner server needs of the machine beyond plain files: dropping to a uid, and its powers as root. */
 export interface RunnerHost {
@@ -7,6 +7,8 @@ export interface RunnerHost {
 	asUser(uid: number, argv: readonly string[]): string[];
 	/** Gives `path` (never a symlink the runner did not make) to `uid`. */
 	chown(path: string, uid: number): Promise<void>;
+	/** The uid that owns `path` itself, not what a symlink there points to. */
+	ownerOf(path: string): Promise<number>;
 	/** Kills every process running as `uid`. */
 	killUser(uid: number): Promise<void>;
 }
@@ -47,6 +49,7 @@ export function setprivHost(): RunnerHost {
 	return {
 		asUser: (uid, argv) => [...setprivArgs(uid), ...argv],
 		chown: (path, uid) => chown(path, uid, uid),
+		ownerOf: async (path) => (await lstat(path)).uid,
 		// kill(-1) as the uid reaches exactly that uid's processes, except the killer itself, and
 		// is atomic against fork, so nothing it misses can start again.
 		killUser: async (uid) => {
