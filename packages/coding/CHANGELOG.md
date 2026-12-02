@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.54.0] - 2026-12-03
+
+- Release in lockstep with pi-roundtable 0.54.0 (runner container, per-selection image tool, Discord polls, shared preset); no package-specific behavior changes.
+
 ## [0.53.6] - 2026-11-29
 
 - Release in lockstep with pi-roundtable 0.53.6 (model image limits and client call auditing); no package-specific behavior changes.
