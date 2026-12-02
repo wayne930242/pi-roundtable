@@ -196,7 +196,7 @@ export const ITEMS_1: readonly Item[] = [
 				["describeSurfaceContract", "the web chat surface"],
 			),
 			t(
-				"src/core/testing/surface-contract.ts",
+				"src/core/testing/surface-contract-approvals.ts",
 				"another principal cannot answer for the person in their private conversation, even an owner",
 			),
 			t(
