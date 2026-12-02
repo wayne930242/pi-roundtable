@@ -470,12 +470,28 @@ describe("shutdown", () => {
 		const roundtable = host([withServices("a", service("a1", log))], {
 			exit: (code) => void exits.push(code),
 		});
-		roundtable.listen();
-		await roundtable.run();
-		process.emit("SIGTERM");
-		process.emit("SIGINT");
-		while (exits.length === 0) await Bun.sleep(1);
-		await Bun.sleep(20);
+		// The emitted signals reach every listener of the process. Without DATABASE_URL the test
+		// PostgreSQL helper listens too and exits the run on them, so only the host's listeners may
+		// hear these; the others come back afterwards.
+		const others = {
+			SIGTERM: process.listeners("SIGTERM"),
+			SIGINT: process.listeners("SIGINT"),
+		};
+		for (const signal of ["SIGTERM", "SIGINT"] as const)
+			process.removeAllListeners(signal);
+		try {
+			roundtable.listen();
+			await roundtable.run();
+			process.emit("SIGTERM");
+			process.emit("SIGINT");
+			while (exits.length === 0) await Bun.sleep(1);
+			await Bun.sleep(20);
+		} finally {
+			for (const signal of ["SIGTERM", "SIGINT"] as const) {
+				process.removeAllListeners(signal);
+				for (const listener of others[signal]) process.on(signal, listener);
+			}
+		}
 		expect(exits).toEqual([0]);
 		expect(log).toEqual(["start a1", "stop a1"]);
 	});
