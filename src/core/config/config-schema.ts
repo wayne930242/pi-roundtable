@@ -119,6 +119,7 @@ export const configSchema = shape({
 			),
 		}),
 	),
+	preset: optional(oneOf("shared")),
 	imageTool: optional(oneOf("every-selection", "selected")),
 	runner: optional(runnerField),
 	toolTiers: optional(record(oneOf<Tier>("owner", "admin", "member"))),

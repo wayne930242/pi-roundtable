@@ -68,6 +68,15 @@ export interface RoundtableConfig extends LimitsConfig, ShellEnvConfig {
 	/** The assistant's display name; default "Roundtable". */
 	name?: string;
 	/**
+	 * Defaults for one kind of host, under every key the configuration writes itself. `"shared"`
+	 * is a host many people talk to: it requires `runner`, so every conversation but the owner's
+	 * own runs `bash`, `read`, `edit` and `write` in the runner's container (and a persona's
+	 * selection may name them on a chat-only host), sets `imageTool: "selected"`, and gives
+	 * `generate_image`, `poll_create` and `poll_end` the `member` tier in `toolTiers`. A selection
+	 * still has to name each tool. Left out, nothing is preset.
+	 */
+	preset?: "shared";
+	/**
 	 * The one owner, as 0.8 wrote it: their id, which is both their principal and their Discord
 	 * user id, their name, and pronouns. Deprecated, going away in 0.10: write `access` instead,
 	 * never both; `roundtable upgrade` rewrites it.
@@ -260,6 +269,15 @@ export interface RoundtableConfig extends LimitsConfig, ShellEnvConfig {
 /** The configuration with every default filled in. */
 export interface ResolvedConfig extends ResolvedLimits {
 	name: string;
+	/**
+	 * The preset the configuration chose, and each setting it filled in as `key: value`, such as
+	 * `imageTool: "selected"`; a setting the configuration wrote itself is not listed, since it
+	 * wins. Undefined without `preset`.
+	 */
+	preset?: {
+		name: NonNullable<RoundtableConfig["preset"]>;
+		set: readonly string[];
+	};
 	/**
 	 * The process's short name: the logger's and the scratch dir's, and the root slash command's
 	 * with Discord. `discord.rootCommand` when Discord is on, else the lowercase assistant name.

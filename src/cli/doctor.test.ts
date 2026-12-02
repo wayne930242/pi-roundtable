@@ -52,6 +52,7 @@ describe("doctor", () => {
 			"configuration",
 			"plugins",
 			"access",
+			"preset",
 			"agent tools",
 			"image provider",
 			"characters",
@@ -103,6 +104,29 @@ describe("doctor", () => {
 			status: "fail",
 			problem:
 				"socket /s/runner.sock: not reachable (no socket at /s/runner.sock)",
+		});
+	});
+
+	test("prints the preset and each setting it filled in", async () => {
+		const presetOf = async (config: unknown) =>
+			(await doctor(inputs({ ports: fakePorts(config) }))).outcomes.find(
+				({ name }) => name === "preset",
+			)?.result;
+		expect(await presetOf(validConfig)).toEqual({
+			status: "ok",
+			detail: "none",
+		});
+		expect(
+			await presetOf({
+				...validConfig,
+				preset: "shared",
+				runner: { driver: "socket", socket: "/s/runner.sock" },
+				toolTiers: { poll_end: "admin" },
+			}),
+		).toEqual({
+			status: "ok",
+			detail:
+				'shared; it set imageTool: "selected", toolTiers.generate_image: "member", toolTiers.poll_create: "member"; bash, read, edit and write run in the runner for every conversation but the owner\'s own',
 		});
 	});
 
@@ -298,6 +322,7 @@ describe("start", () => {
 			"configuration",
 			"plugins",
 			"access",
+			"preset",
 			"agent tools",
 			"image provider",
 			"characters",

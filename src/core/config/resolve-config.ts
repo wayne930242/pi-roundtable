@@ -17,6 +17,7 @@ import { configSchema, DRAIN_LIMIT_MS } from "./config-schema.ts";
 import { helpersOf } from "./helpers.ts";
 import { limitsOf } from "./limits.ts";
 import { opsOf, opsOfPlace } from "./ops.ts";
+import { presetValues } from "./preset.ts";
 import { profileRulesOf } from "./profiles.ts";
 import { routingOf } from "./routing.ts";
 import { teamOf } from "./team.ts";
@@ -69,9 +70,11 @@ export function resolveConfig(input: unknown): ResolvedConfig {
 	const ops = opsOf(config.ops, agentGuild) ?? opsOfPlace(routing?.places.ops);
 	const access = accessOf(config, discord !== undefined);
 	const { primaryOwner } = access;
+	const { imageTool, toolTiers, preset } = presetValues(config);
 	return {
 		name,
 		slug,
+		...(preset ? { preset } : {}),
 		...access,
 		profiles: profileRulesOf(config.profiles),
 		deprecations: [
@@ -119,9 +122,9 @@ export function resolveConfig(input: unknown): ResolvedConfig {
 			...(config.speakers?.members ? { members: config.speakers.members } : {}),
 		},
 		background: { perPrincipal: { ...config.background?.perPrincipal } },
-		imageTool: config.imageTool ?? "every-selection",
+		imageTool,
 		...(config.runner ? { runner: runnerSettings(config.runner) } : {}),
-		toolTiers: config.toolTiers ?? {},
+		toolTiers,
 		prompts: config.prompts ?? {},
 		agents: config.agents ?? [],
 		agentServer:

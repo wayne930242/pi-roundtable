@@ -14,6 +14,7 @@ import { checkEnvironment } from "./checks/environment.ts";
 import { checkAccess, checkPrincipals } from "./checks/identity.ts";
 import { checkImageProvider } from "./checks/images.ts";
 import { checkModelLogin } from "./checks/model.ts";
+import { checkPreset } from "./checks/preset.ts";
 import { checkPublicUrl } from "./checks/public-url.ts";
 import { checkRunner, type RunnerProbe } from "./checks/runner.ts";
 import type { Http } from "./http.ts";
@@ -71,6 +72,7 @@ export function buildChecks(
 		},
 		{ name: "plugins", offline: true, run: () => checkPlugins(project) },
 		{ name: "access", offline: true, run: () => checkAccess(project) },
+		{ name: "preset", offline: true, run: () => checkPreset(project) },
 		{
 			name: "agent tools",
 			offline: true,

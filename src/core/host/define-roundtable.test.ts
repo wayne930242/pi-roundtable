@@ -184,6 +184,23 @@ describe("defineRoundtable", () => {
 		);
 	});
 
+	test('preset: "shared" opens the image and poll tools to members, and the operator\'s tier wins', async () => {
+		const runner = { driver: "socket", socket: "/run/r/runner.sock" } as const;
+		const { options } = await defineRoundtable({
+			...config,
+			preset: "shared",
+			runner,
+			toolTiers: { poll_end: "owner" },
+		});
+		const tiers = options.toolTiers;
+		expect(tiers?.minTier("generate_image")).toBe("member");
+		expect(tiers?.minTier("poll_create")).toBe("member");
+		expect(tiers?.minTier("poll_end")).toBe("owner");
+		expect(options.environment?.runner).toMatchObject(runner);
+		const without = await defineRoundtable(config);
+		expect(without.options.toolTiers?.minTier("generate_image")).toBe("owner");
+	});
+
 	test("an addon is left out when its switch is off, and its services with it", async () => {
 		const { plugins } = await defineRoundtable({
 			...config,

@@ -2357,6 +2357,55 @@ Plugins read the setting, its defaults filled in, as `context.env.runner` (`Runn
 pi-roundtable-webchat reads it to let a persona's `selection` name the four tools on a chat-only host.
 The runner covers these four tools and the core's file tools only: a plugin whose own tools reach the host, such as pi-roundtable-coding (`hostAccess: true`), still runs them on the host.
 
+### Shared hosts: `preset: "shared"`
+
+A host many people talk to, each in conversations of their own, such as a company bot on Discord, needs the same handful of settings every time.
+`preset: "shared"` gives them in one key, so such a host writes only what is its own: the runner, and which tools each persona's selection names.
+
+```ts
+export default defineRoundtable({
+	// ...
+	agentServer: { tools: "chat-only" },
+	preset: "shared",
+	runner: { driver: "socket", socket: "/run/roundtable-runner/runner.sock" },
+});
+```
+
+It does this:
+
+| What | Why |
+| --- | --- |
+| Requires [`runner`](#runner-a-container-for-the-shell-and-files-of-conversations-with-other-people); the host stops at start with a `ConfigError` naming `runner` and `preset: "shared"` without it | Other people's commands must never run on the host. With the runner, every conversation but the owner's own runs `bash`, `read`, `edit` and `write` there, and on a chat-only host a persona's `selection` may name them (`runner.minTier`, default `member`, is the tier they need) |
+| Sets `imageTool: "selected"` | `generate_image` is offered only where a selection names it, so a host opens it to one persona and not to every turn |
+| Sets `toolTiers` of `generate_image`, `poll_create` and `poll_end` to `"member"` | The people a persona serves may draw and post [polls](#native-polls-polls) when its selection names those tools; `generate_image` otherwise needs the owner |
+
+A setting the configuration writes itself always wins: `imageTool: "every-selection"` or `toolTiers: { generate_image: "admin" }` beside the preset keeps that value, and the preset fills in only what is left out.
+The preset opens no tool by itself: a selection still has to name each one, and the agent team's selection on a chat-only host is still refused the shell and file tools.
+Without `preset` nothing changes.
+`ResolvedConfig.preset` is `{ name, set }`, `set` listing each setting the preset filled in as `key: value`, and `roundtable doctor` prints it: `preset: shared; it set imageTool: "selected", toolTiers.generate_image: "member", ...`.
+
+The key is `preset` rather than `mode` because a mode in this guide is a conversation's ([`MODES`](#conversation-modes-modes): yolo, long-running) or `agentServer.tools`; a preset fills in defaults that explicit settings override, which is exactly what this key does.
+
+**Poll results in a plugin's own claim.** The agent server's claim answers a poll's result turn (`POLL_TARGET`) in agents' channels. A plugin whose own claim serves people, such as a company assistant in direct messages and threads, answers them with `pollResultTurns` from `pi-roundtable/kit`, spread into the claim:
+
+```ts
+import { pollResultTurns } from "pi-roundtable/kit";
+
+const claim: ChannelClaim = {
+	// ... name, priority, owns, admit, startFresh
+	...pollResultTurns({
+		turns: context.turns,
+		conversations: () => context.services.find(CONVERSATIONS),
+		answer: (channel) => ({ kind: "assistant", selection: selectionFor(channel) }),
+	}),
+};
+```
+
+It gives the claim `background` and `backgroundRefusal` for `POLL_TARGET` alone (`PollResultTurns`).
+Each result turn runs as the poll's starter, as the router checked them, in the conversation's kind with the `selection` (and the optional `origin`) that `answer(channel)` returns as a `PollResultAnswer`; nobody waits on it, and it is never a message: no `byMessage`, no `confirmed`, so a poll approves no held action.
+It skips every other target, a turn the router did not run as the starter, a channel `answer` returns undefined for, a conversation that is gone or now private to someone else, and every turn on a host that records no conversations (`PollResultTurnsOptions.conversations` returns undefined), since whose conversation it is cannot be checked there.
+A claim that answers another target too writes its own `background` and calls these for `POLL_TARGET`.
+
 ### Conversation retention: `conversations.keepDays`
 
 The conversations run through `context.turns` are recorded (`CONVERSATIONS`).
@@ -3467,7 +3516,7 @@ That turn is a background turn for `POLL_TARGET` (name `"poll"`), not a message,
 
 `poll_create` refuses, with a sentence the model reads, on a surface without `polls` (naming the surface's `label`), in a conversation whose claim takes no background turns or would skip the starter's (`backgroundRefusal`), in a turn nobody is named for, and past the limits above.
 The host stores each step, so a restart picks up where it was: a poll whose deadline passed while the process was down ends at the next start, and a claim on its row keeps two processes from reporting it twice.
-The agent server's claim answers `POLL_TARGET` in agents' channels (not in groups); a plugin's own claim that should hear its polls' results answers it in its `background` beside its own target.
+The agent server's claim answers `POLL_TARGET` in agents' channels (not in groups); a plugin's own claim that should hear its polls' results answers it in its `background` beside its own target, or spreads in [`pollResultTurns`](#shared-hosts-preset-shared) from `pi-roundtable/kit` when poll results are all it answers there.
 
 On Discord the bot needs the Send Polls and Read Message History permissions in the channel; Discord keeps a poll open for whole hours, so the host ends it at the deadline itself.
 A surface of your own implements `SurfacePolls`: `limits` (`PollLimits`), `post(channel, poll)` resolving to the poll's own id, `end(channel, pollId)` (harmless when it ended or is gone), and `results(channel, pollId)` resolving to `PollResults`, or `"gone"` when the poll's message was deleted; a rejection is retried.
@@ -5339,6 +5388,10 @@ Import from the entries listed below; source area files are internal.
 | `outcome` | `pi-roundtable/kit` | value |
 | `ownerAttachmentDir` | `pi-roundtable/kit` | value |
 | `parseModelRef` | `pi-roundtable/kit` | value |
+| `pollResultTurns` | `pi-roundtable/kit` | value |
+| `PollResultAnswer` | `pi-roundtable/kit` | type |
+| `PollResultTurns` | `pi-roundtable/kit` | type |
+| `PollResultTurnsOptions` | `pi-roundtable/kit` | type |
 | `promptSlot` | `pi-roundtable/kit` | value |
 | `quietLinks` | `pi-roundtable/kit` | value |
 | `readAttachmentExtension` | `pi-roundtable/kit` | value |

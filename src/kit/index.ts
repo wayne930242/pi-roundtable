@@ -132,6 +132,12 @@ export type {
 	OpsSink,
 } from "./ops-alerts.ts";
 export { OpsAlerts } from "./ops-alerts.ts";
+export type {
+	PollResultAnswer,
+	PollResultTurns,
+	PollResultTurnsOptions,
+} from "./polls.ts";
+export { pollResultTurns } from "./polls.ts";
 export {
 	type BlockSupport,
 	type ChannelSupport,
