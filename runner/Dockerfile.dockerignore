@@ -1,0 +1,5 @@
+# The image needs only the runner server's source and the protocol it shares with the core.
+*
+!src/core/runner/protocol.ts
+!src/runner-server/*.ts
+src/runner-server/*.test.ts

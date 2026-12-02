@@ -39,6 +39,8 @@
 		"!src/fixtures",
 		"!src/prompt-text.snapshot.json",
 		"!src/cli/testing",
+		"!src/runner-server/testing",
+		"runner",
 		"templates",
 		"docs",
 		"examples",

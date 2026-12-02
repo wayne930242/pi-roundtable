@@ -42,6 +42,14 @@ jobs:
         run: test -n "$ROUNDTABLE_TEST_DATABASE_URL"
       - run: bun run test
       - run: bun run --workspaces --sequential test
+      - name: Run the opt-in runner Docker integration on native Linux
+        env:
+          RUNNER_DOCKER_TEST: "1"
+        run: |
+          [[ "$RUNNER_DOCKER_TEST" == 1 ]]
+          [[ "$(uname -s)" == Linux ]]
+          [[ "$(id -u)" != 0 ]]
+          bun test src/runner-server/docker.integration.test.ts
       - name: Run the opt-in sandbox Docker integration on native Linux
         working-directory: packages/sandbox
         env:

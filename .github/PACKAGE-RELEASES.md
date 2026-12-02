@@ -32,6 +32,15 @@ CI and the core publication gate both run this test and require the native Linux
 The test keeps the production isolation flags and credential broker intact.
 Docker Desktop on macOS is not an execution substitute because it does not share host Unix sockets into Linux containers.
 
+The core's runner image (`runner/Dockerfile`, server in `src/runner-server/`) has its own opt-in Docker integration under the same conditions, run from the repository root:
+
+```sh
+RUNNER_DOCKER_TEST=1 bun test src/runner-server/docker.integration.test.ts
+```
+
+It builds the image, runs it with the production flags (no network, the six capabilities, read-only root), and checks that conversations cannot read each other's files, that a command sees no host variable and no network, that nothing a command started outlives its call, that a sweep removes idle workspaces, and that the socket a sidecar shares with the bot needs the per-boot token.
+Like browser, the core ships the Dockerfile but not an image.
+
 ## First publication and trust
 
 These are owner actions, not part of a routine release.
