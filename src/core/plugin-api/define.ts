@@ -20,6 +20,7 @@ import {
 	toolError,
 	toolOutput,
 } from "../shared/tool-result.ts";
+import type { WorkspaceFiles } from "../shared/workspace-files.ts";
 import { type HoldDescription, type HoldRule, isPromise } from "./holds.ts";
 import { type RoundtablePlugin, refuseRemovedFields } from "./plugin.ts";
 import { ToolRefusal, toolTurn } from "./tool-turn.ts";
@@ -78,9 +79,15 @@ export interface ToolTurn {
 	client?: ClientPort;
 	/**
 	 * The session's shared workspace and scratch dir, where a tool may save a file for the model to
-	 * pass on by path; undefined for a session without a workspace.
+	 * pass on by path; undefined for a session without a workspace. With `files` they are not on
+	 * the host's disk but in the runner, and a file there is found, read and written through
+	 * `files`, never through a host path.
 	 */
-	workspace?: { workspace: string; scratchDir?: string };
+	workspace?: {
+		workspace: string;
+		scratchDir?: string;
+		files?: WorkspaceFiles;
+	};
 	/** Queues a file for this turn's successful reply; throws ReplyFileError when refused. */
 	attachFile(file: ReplyFile): void;
 	/**

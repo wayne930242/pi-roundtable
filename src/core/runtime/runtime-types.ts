@@ -28,6 +28,8 @@ import type { Logger } from "../kernel/log.ts";
 import type { Autonomy } from "../modes/autonomy.ts";
 import type { ConversationModes } from "../modes/conversation-modes.ts";
 import type { AgentTools, LinkedSessions } from "../plugin-api/plugin.ts";
+import type { RunnerSessions } from "../runner/runner-session.ts";
+import type { RunnerBinding } from "../runner/runner-tools.ts";
 import type { ShellEnv } from "../shared/child-env.ts";
 import { secretMaskExtension } from "../shared/secret-mask.ts";
 import type { MemoryDraws } from "./extensions/private-memory.ts";
@@ -81,9 +83,16 @@ export interface PiAgentRuntimeOptions {
 	sessions: () => LinkedSessions;
 	/** The agent server's sessions: their shared workspace, model, and skills. */
 	agents?: AgentSessions;
-	/** "chat-only": no turn carries the shell and file tools, and agent sessions have no workspace; default "full". */
+	/** "selected": only a selection that names `generate_image` offers it; default "every-selection". */
 	imageTool?: "every-selection" | "selected";
+	/** "chat-only": no turn carries the shell and file tools, and agent sessions have no workspace; default "full". */
 	agentTools?: AgentTools;
+	/**
+	 * The runner, when the host configures one: every session but the owner's own conversations
+	 * then runs `bash`, `read`, `edit` and `write` in it, agents' included unless `agentTools` is
+	 * "chat-only" (see `runnerServes`), and works in its workspace there.
+	 */
+	runner?: RunnerSessions;
 	/** What the sessions' shell gets of the host's environment besides `SHELL_ENV_NAMES`; see `HostEnvironment.shellEnv`. */
 	shellEnv?: ShellEnv;
 	/**
@@ -179,6 +188,8 @@ export interface CoreExtensions {
 	privateMemory: ExtensionFactory;
 	/** The formatting guidance of the surface the turn replies on, appended after the persona. */
 	surfaceFormatting: ExtensionFactory;
+	/** Where a session the runner serves has its files and tools, appended after the formatting guidance. */
+	runnerPrompt?: ExtensionFactory;
 	activeTools: ExtensionFactory;
 }
 
@@ -186,7 +197,8 @@ export interface CoreExtensions {
  * A session's extensions in load order: the tools phase, the core's attachment, gate, ask-user,
  * and compact guard, the compactor, the MCP phase, the memory projection, so each request is
  * projected after every other extension changed it, the surface's formatting guidance, so it follows
- * the persona and everything appended before it, the secret mask, and active-tools last, so its
+ * the persona and everything appended before it, the runner's line for a session it serves, the
+ * secret mask, and active-tools last, so its
  * before_agent_start handler runs after every other extension's.
  */
 export function sessionExtensions(
@@ -217,10 +229,23 @@ export function sessionExtensions(
 		...contributed(plan.mcp),
 		{ name: "private-memory", factory: core.privateMemory },
 		{ name: "surface-formatting", factory: core.surfaceFormatting },
+		...(core.runnerPrompt
+			? [{ name: "runner-prompt", factory: core.runnerPrompt }]
+			: []),
 		// After every other tool_result handler, so what they add is masked too.
 		{ name: "secret-mask", factory: secretMaskExtension() },
 		{ name: "active-tools", factory: core.activeTools },
 	];
+}
+
+/**
+ * What a worker session keeps of the conversation whose running turn it acts in, rather than
+ * taking its own kind's: that turn, the conversation's memory policy, and its place in the runner.
+ */
+export interface WorkerScope {
+	turn: ChannelKey;
+	memory: SessionContext["memory"];
+	runner?: RunnerBinding;
 }
 
 export interface ChannelSession {
@@ -239,4 +264,6 @@ export interface ChannelSession {
 	memory: SessionContext["memory"];
 	/** Its tool calls running now, which a task that reads the reader's memory marks as drawing on it. */
 	draws: MemoryDraws;
+	/** Where the runner runs its shell and file tools, for a session the runner serves; a worker beside it keeps the same. */
+	runner?: RunnerBinding;
 }

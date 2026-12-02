@@ -15,6 +15,7 @@ import { checkAccess, checkPrincipals } from "./checks/identity.ts";
 import { checkImageProvider } from "./checks/images.ts";
 import { checkModelLogin } from "./checks/model.ts";
 import { checkPublicUrl } from "./checks/public-url.ts";
+import { checkRunner, type RunnerProbe } from "./checks/runner.ts";
 import type { Http } from "./http.ts";
 import { type Ports, Project } from "./project.ts";
 import {
@@ -35,6 +36,8 @@ export interface DoctorInputs {
 	http: Http;
 	/** Also ask the public address to answer, which is only true while the bot runs. */
 	reachable: boolean;
+	/** Looks for the configured runner; default the docker CLI or the socket. */
+	runner?: RunnerProbe;
 }
 
 export interface DoctorReport {
@@ -47,7 +50,7 @@ export function buildChecks(
 	inputs: DoctorInputs,
 	project = new Project(inputs.cwd, inputs.ports),
 ): Check[] {
-	const { cwd, env, bun, ports, database, http, reachable } = inputs;
+	const { cwd, env, bun, ports, database, http, reachable, runner } = inputs;
 	const discord = new Discord(project, http);
 	// A project without Discord asks Discord nothing.
 	const ifDiscord = (run: () => Promise<Result>) => async (): Promise<Result> =>
@@ -79,6 +82,7 @@ export function buildChecks(
 			run: () => checkImageProvider(project),
 		},
 		{ name: "characters", offline: true, run: () => checkCharacters() },
+		{ name: "runner", offline: false, run: () => checkRunner(project, runner) },
 		{
 			name: "PostgreSQL",
 			offline: false,

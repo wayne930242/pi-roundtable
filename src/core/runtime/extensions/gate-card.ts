@@ -4,7 +4,11 @@ import type { OwnerIdentity } from "../../identity/owner-identity.ts";
 import type { Prompts } from "../../interactions/prompts.ts";
 import { higherTier } from "../../plugin-api/holds.ts";
 import type { ToolTiers } from "../tool-tiers.ts";
-import { approvalCard, approvalDetails } from "./approval-card.ts";
+import {
+	approvalCardSized,
+	approvalDetailsSized,
+	type FileSizeOf,
+} from "./approval-card.ts";
 import { askOnCard, type CardAnswer } from "./card-ask.ts";
 import {
 	approverOf,
@@ -28,14 +32,14 @@ export function openGateCard(
 	needing: Held,
 	watch: Watch | undefined,
 	parameters: unknown,
-	fileRoot: string | undefined,
+	sizeOf: FileSizeOf,
 	tiers: ToolTiers | undefined,
 	releases: LateReleases,
 ): Promise<CardAnswer> {
 	const call = needing.held;
 	return askOnCard(ask.prompts, {
 		title: messages().confirmTitle(ask.asker),
-		message: approvalCard(call, fileRoot, {}, parameters),
+		message: approvalCardSized(call, sizeOf, {}, parameters),
 		signal: ask.signal,
 		minTier: higherTier(tiers?.minTier(call.tool), call.minTier),
 		wait: {
@@ -46,7 +50,7 @@ export function openGateCard(
 				return outcome?.text;
 			},
 		},
-		details: approvalDetails(call, fileRoot, needing.copy),
+		details: approvalDetailsSized(call, sizeOf, needing.copy),
 		approvers: call.approverIds,
 		speakerOnly: needing.speakerOnly === true,
 		watch,

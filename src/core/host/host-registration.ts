@@ -7,6 +7,7 @@ import {
 } from "../../characters/index.ts";
 import { attachmentPort } from "../attachments/attachment-port.ts";
 import { retentionServices } from "../attachments/attachment-retention.ts";
+import { runnerField } from "../config/runner-config.ts";
 import type { AttachmentPort } from "../contract/attachments.ts";
 import type { ConversationPort } from "../contract/channels.ts";
 import type { ResolvedProviders } from "../contract/providers.ts";
@@ -43,6 +44,7 @@ import {
 import { MessageObservers } from "../routing/message-observers.ts";
 import { PeerBots } from "../routing/peer-bots.ts";
 import { surfacePort } from "../routing/surface-port.ts";
+import { runnerSettings } from "../runner/settings.ts";
 import { refuseHostAccess } from "../runtime/chat-only.ts";
 import { type ToolTierTable, toolTiers } from "../runtime/tool-tiers.ts";
 import { frozenShellEnv } from "../shared/child-env.ts";
@@ -136,9 +138,13 @@ export class Linkage {
 			characterSkins,
 			agentTools = "full",
 			shellEnv,
+			runner,
 		} = this.#options.environment ?? {};
 		// Checked before anything is applied, so a bad set stops the start with the process untouched.
 		const skins = characterSkinsOf(characterSkins);
+		const settings = runner
+			? runnerSettings(runnerField.check(runner, "runner"))
+			: undefined;
 		setLocale(locale, { assistant, root: rootCommand });
 		setTimeZone(timeZone);
 		// Pi packages such as pi-web-access read their config from the Pi agent directory.
@@ -151,6 +157,7 @@ export class Linkage {
 			characterSkins: skins,
 			agentTools,
 			...(shellEnv ? { shellEnv: frozenShellEnv(shellEnv) } : {}),
+			...(settings ? { runner: settings } : {}),
 		};
 	}
 

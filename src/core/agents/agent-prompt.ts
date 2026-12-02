@@ -31,6 +31,8 @@ export function agentSystemPrompt(input: {
 	images?: boolean;
 	/** "chat-only": the agent has no shell, file tools or workspace, and the prompt says so. Default "full". */
 	agentTools?: AgentTools;
+	/** Whether the full tools run in the runner's container rather than on the host. Default false. */
+	runner?: boolean;
 	/** Where this conversation is, and the other surfaces the agent has places on. */
 	surface?: { label: string; key: string; others: readonly string[] };
 	/** Whether the agent has the temp knight tools. */
@@ -44,14 +46,19 @@ export function agentSystemPrompt(input: {
 	const o = ownerWords(owner);
 	const w = ownerWords(who);
 	const guest = input.speaker && input.speaker.tier !== "owner";
+	const drawing = input.images
+		? " To make a new picture, describe it to generate_image, which saves it and attaches it to your reply."
+		: "";
 	const parts = [
 		(guest && input.guestShared) || shared,
 		`You are "${agent.displayName}" (agent name \`${agent.name}\`), one of ${o.name}'s agents in ${o.his} agent server.${placeText(input.surface)} Each agent owns one channel and one conversation; you all share ${o.his} tools and ${o.his} memory.`,
 		roleText(agent, coordinator, who),
 		`The team: agent_list shows every agent and group; agent_get and agent_update read and improve any agent's prompt, display name, model, and thinking level, yours included; agent_create adds an agent with its own channel; agent_avatar changes an agent's look (class, colors, parts); schedule_list with agent reads another agent's schedules. A message marked as coming from another agent is that agent speaking, not ${w.name}; only ${w.name} approves held actions.`,
 		input.agentTools === "chat-only"
-			? `You have no shell or file tools and no workspace on ${o.his} machine: you work through the conversation and the tools listed to you.${input.images ? " To make a new picture, describe it to generate_image, which saves it and attaches it to your reply." : ""}`
-			: `Your shell and file tools run on ${o.his} VPS as the user ${shellUser}, in the shared workspace ${workDir}.${input.scratchDir ? ` Write temporary files under the scratch dir ${input.scratchDir} ($TMPDIR), not elsewhere in /tmp; make them with \`mktemp -p "$TMPDIR"\`, since a bare \`mktemp\` ignores $TMPDIR on some systems.` : ""} Commands that are destructive or change the system, and writes outside the workspace${input.scratchDir ? " and the scratch dir" : ""}, are held for ${w.his} confirmation: tell ${w.him} exactly what will run and ask ${w.him} to confirm. To show a file you have, attach it to your reply with attach_file or give its path to discord_send_message; never read an image or base64 a file to send it.${input.images ? " To make a new picture, describe it to generate_image, which saves it and attaches it to your reply." : ""}`,
+			? `You have no shell or file tools and no workspace on ${o.his} machine: you work through the conversation and the tools listed to you.${drawing}`
+			: input.runner
+				? `Your shell and file tools run in an isolated container, not on ${o.his} machine, in a workspace of your own there, kept across your channel and the rooms you are in, which is your working directory. Commands that are destructive, and writes outside the workspace, are held for the confirmation of whoever asked for them: tell ${w.him} exactly what will run and ask ${w.him} to confirm. To show a file you have, attach it to your reply with attach_file or give its path to discord_send_message; never read an image or base64 a file to send it.${drawing}`
+				: `Your shell and file tools run on ${o.his} VPS as the user ${shellUser}, in the shared workspace ${workDir}.${input.scratchDir ? ` Write temporary files under the scratch dir ${input.scratchDir} ($TMPDIR), not elsewhere in /tmp; make them with \`mktemp -p "$TMPDIR"\`, since a bare \`mktemp\` ignores $TMPDIR on some systems.` : ""} Commands that are destructive or change the system, and writes outside the workspace${input.scratchDir ? " and the scratch dir" : ""}, are held for ${w.his} confirmation: tell ${w.him} exactly what will run and ask ${w.him} to confirm. To show a file you have, attach it to your reply with attach_file or give its path to discord_send_message; never read an image or base64 a file to send it.${drawing}`,
 	];
 	if (input.parent)
 		parts.push(

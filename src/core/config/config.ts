@@ -12,6 +12,7 @@ import type { OwnerIdentity } from "../identity/owner-identity.ts";
 import type { ProfileRules } from "../identity/profiles.ts";
 import type { Tier, TierMembers } from "../identity/speakers.ts";
 import type { AgentTools, RoundtablePlugin } from "../plugin-api/plugin.ts";
+import type { RunnerConfig, RunnerSettings } from "../runner/settings.ts";
 import type { ShellEnvConfig } from "../shared/child-env.ts";
 import type { PerPrincipalLimits } from "../shared/personal-target.ts";
 import type { AccessConfig } from "./access.ts";
@@ -146,6 +147,14 @@ export interface RoundtableConfig extends LimitsConfig, ShellEnvConfig {
 	 */
 	background?: BackgroundConfig;
 	imageTool?: "every-selection" | "selected";
+	/**
+	 * The runner container where multi-user conversations' `bash`, `read`, `edit` and `write` run:
+	 * `{ driver: "docker", image }` for a container the host runs with the docker CLI, or
+	 * `{ driver: "socket", socket }` for a sidecar's socket. Every conversation but the owner's own
+	 * then uses it, agents' included unless `agentServer.tools` is "chat-only"; it holds no
+	 * credential and reaches no network. Without it every tool runs as before. See `RunnerConfig`.
+	 */
+	runner?: RunnerConfig;
 	toolTiers?: Record<string, Tier>;
 	/** Prompt files, read once at start; `shared` starts every agent's prompt. */
 	prompts?: { shared: string; guest?: string };
@@ -297,6 +306,8 @@ export interface ResolvedConfig extends ResolvedLimits {
 	/** Each person's limits across their conversations; a limit left out is unset. */
 	background: { perPrincipal: PerPrincipalLimits };
 	imageTool: NonNullable<RoundtableConfig["imageTool"]>;
+	/** The runner with its defaults; undefined when none is configured. */
+	runner?: RunnerSettings;
 	toolTiers: Record<string, Tier>;
 	prompts: { shared?: string; guest?: string };
 	agents: AgentSeed[];

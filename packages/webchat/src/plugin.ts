@@ -286,7 +286,8 @@ export function webChat(options: WebChatOptions): RoundtablePlugin {
 					"webChat: this version keeps uploaded files with context.attachments, which pi-roundtable 0.9.2 added. Update pi-roundtable to 0.9.2 or later.",
 				);
 			// A chat-only host (pi-roundtable 0.26) withholds the shell from every turn; say so at start, not at the first turn.
-			if (context.env?.agentTools === "chat-only")
+			// With a runner its personas' shell and file tools run in the runner's container instead.
+			if (context.env?.agentTools === "chat-only" && !context.env.runner)
 				refuseShellPersonas(options.personas);
 			const chat = new WebChat({
 				surface,
@@ -438,7 +439,7 @@ export function webChat(options: WebChatOptions): RoundtablePlugin {
 	});
 }
 
-/** Refuses a persona whose own selection names a shell or file tool, which a chat-only host withholds. */
+/** Refuses a persona whose own selection names a shell or file tool, which a chat-only host without a runner withholds. */
 function refuseShellPersonas(personas: readonly WebPersona[]): void {
 	for (const persona of personas) {
 		const shell = (persona.selection?.tools ?? []).filter((tool) =>
@@ -446,7 +447,7 @@ function refuseShellPersonas(personas: readonly WebPersona[]): void {
 		);
 		if (shell.length > 0)
 			throw new ConfigError(
-				`webChat: persona "${persona.kind}" selects ${shell.join(", ")}, which agentServer: { tools: "chat-only" } withholds from every turn. Take the tool out of the persona's selection.`,
+				`webChat: persona "${persona.kind}" selects ${shell.join(", ")}, which agentServer: { tools: "chat-only" } withholds from every turn. Take the tool out of the persona's selection, or configure runner so the personas' shell and file tools run in its container.`,
 			);
 	}
 }

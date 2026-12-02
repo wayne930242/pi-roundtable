@@ -1,4 +1,3 @@
-import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -14,6 +13,7 @@ import {
 	readWorkspaceFile,
 	WorkspaceFileError,
 	type WorkspaceRoots,
+	writeWorkspaceFile,
 } from "./workspace-files.ts";
 
 export const GENERATE_IMAGE_TOOL = "generate_image";
@@ -85,7 +85,8 @@ async function readReferences(
 
 /**
  * Registers `generate_image`, which draws a new picture with the host's image provider, saves it
- * under `<scratch dir or workspace>/drawings`, and attaches it to the turn's reply.
+ * under `<scratch dir or workspace>/drawings`, and attaches it to the turn's reply. Roots with
+ * `files`, such as a runner's workspace, are read and written there alone.
  */
 export function generateImageExtension(
 	draw: ImageDrawer,
@@ -148,10 +149,9 @@ export function generateImageExtension(
 						"The image provider returned something that is not a PNG, JPEG, WebP or GIF image.",
 					);
 				const dir = join(roots.scratchDir ?? roots.workspace, "drawings");
-				await mkdir(dir, { recursive: true });
 				const name = `generated-${new Date().toISOString().replace(/[:.]/g, "-")}.${type.ext}`;
 				const path = join(dir, name);
-				await writeFile(path, data);
+				await writeWorkspaceFile(path, data, roots);
 				try {
 					if (data.byteLength > REPLY_FILE_LIMITS.maxFileBytes)
 						throw new ReplyFileError(

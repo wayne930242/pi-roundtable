@@ -377,6 +377,34 @@ describe("approvalDetails", () => {
 		expect(message).toContain("[5000 chars]");
 		expect(message).not.toContain(body);
 	});
+
+	test("in a session the runner serves, the card names each file without reading the host's disk", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "gate-runner-"));
+		const onHost = join(dir, "a.png");
+		writeFileSync(onHost, new Uint8Array(2048));
+		const cards: { message: string; details: ApprovalDetails | undefined }[] =
+			[];
+		const prompts: Prompts = {
+			confirm: async (_title, message, _signal, _tier, _wait, details) => {
+				cards.push({ message, details });
+				return "approved";
+			},
+			ask: async () => undefined,
+		};
+		const input = { to: "a@b.c", subject: "hi", files: [{ path: onHost }] };
+		for (const context of [
+			{ workspace: dir },
+			{ workspace: dir, runner: true as const },
+		]) {
+			const gate = new ConfirmationGate(holds, OWNER, undefined, context);
+			gate.beginTurn("workspace", false);
+			await gate.decide(MAIL, input, { prompts, asker: "infra" });
+		}
+		rmSync(dir, { recursive: true, force: true });
+		expect(cards[0]?.details?.files).toEqual([{ path: onHost, bytes: 2048 }]);
+		expect(cards[1]?.details?.files).toEqual([{ path: onHost }]);
+		expect(cards[1]?.message).toContain(messages().cardFile(onHost, undefined));
+	});
 });
 
 describe("ConfirmationGate with a card that outlives its turn", () => {

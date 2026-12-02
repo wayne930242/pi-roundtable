@@ -159,15 +159,41 @@ describe("the formatting guidance of the web chat surface", () => {
 });
 
 describe("on a chat-only host", () => {
-	const chatOnly = (personas: Parameters<typeof webChat>[0]["personas"]) =>
+	const chatOnly = (
+		personas: Parameters<typeof webChat>[0]["personas"],
+		runner?: PluginContext["env"]["runner"],
+	) =>
 		webChat({ ...base, personas }).setup(
 			partial<PluginContext>({
 				logger: silentLogger(),
 				database: () => partial<SQL>({}),
 				attachments: memoryAttachments(),
-				env: partial<PluginContext["env"]>({ agentTools: "chat-only" }),
+				env: partial<PluginContext["env"]>({ agentTools: "chat-only", runner }),
 			}),
 		);
+
+	test("with a runner, a persona that selects bash sets up: its shell runs in the runner", async () => {
+		const ops = [
+			{
+				kind: "ops",
+				prompt: () => "Ops.",
+				selection: { tools: ["bash", "read", "edit", "write"], groups: [] },
+			},
+		];
+		const contribution = await chatOnly(ops, {
+			driver: "socket",
+			socket: "/run/roundtable-runner/runner.sock",
+			commandTimeoutMs: 120_000,
+			maxOutputBytes: 1_048_576,
+			maxFileBytes: 10_485_760,
+			keepDays: 30,
+			minTier: "member",
+		});
+		expect(contribution.services?.length).toBeGreaterThan(0);
+		await expect(Promise.resolve().then(() => chatOnly(ops))).rejects.toThrow(
+			/persona "ops" selects bash, read, edit, write/,
+		);
+	});
 
 	test("a persona that selects a shell or file tool stops setup, naming the persona and the tool", async () => {
 		await expect(

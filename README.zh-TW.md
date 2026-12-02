@@ -208,6 +208,7 @@ export default {
 | `team.id`、`team.formerIds` | `discord.guild` 的 id，否則 `local`；無 | 團隊資料列存放用的 id（與 guild 無關），以及先前用過的 id：其資料列每次啟動時搬到新 id，沒有 Discord 頻道時一併清掉頻道 id |
 | `skills` | 有 `agents` 時開啟 | 技能 addon；沒有 `discord` 時，只有 `agents` 列了 agent 才會開 |
 | `imageTool` | `"every-selection"` | 設為 `"selected"` 時，只有在 `tools` 列出 `generate_image` 的選擇才提供它。仍須設定圖片供應者，且發言者須有使用權限。 |
+| `runner` | 無 | 除了主人自己的對話，其餘對話的 `bash`、`read`、`edit`、`write` 都改在一個不連網、不帶任何憑證的容器裡執行：一般主機用 `{ driver: "docker", image }`，搭配 sidecar 時用 `{ driver: "socket", socket }`，限制可另外設定。在容器裡這四個工具需要 `minTier`（預設 `member`），被暫緩的指令只有提出的人能核准；見[外掛指南](docs/plugins.md#runner-a-container-for-the-shell-and-files-of-conversations-with-other-people) |
 | `helpers` | 每位騎士 4 位、全站 12 位，結束 24 小時後封存 | 臨時騎士：騎士用 `helper_create` 為單一任務做出、完成後用 `helper_end` 清掉的幫手。設定為 `{ perParent, perHost, archiveFinishedAfterHours }`；`false` 兩個工具都不提供 |
 
 沒有人在等的工作（外部 webhook 在 agent 頻道的貼文、沒指定對話的 `message_agent` 呼叫、agent 的開場任務、錯誤回報）照舊落在原本的地方，除非選填的 `routing` 區塊另有指定。
@@ -275,7 +276,7 @@ pi-roundtable 為一位擁有者執行騎士。
 - **核准。** 暫緩的呼叫只由當輪暫緩它的發言者核准，而且當下 tier 仍要足夠；在共用對話裡，擁有者也可以在卡片上或用確認訊息核准。私人對話裡別人都不能核准，高於發言者 tier 的呼叫在那裡也不會被核准。
 - **對話。** Discord 裡智慧體的頻道和群組房間是共用的：在那裡發言的每個人，都會寫進智慧體讀取的同一段對話。網頁聊天的對話屬於開啟它的人：在網頁聊天裡只有開啟者本人能讀、能發言、能回答它的提問，但擁有者可以透過擁有者主控台（[pi-roundtable-web](packages/web)）讀取，營運者也能從資料庫和資料目錄讀到。
 - **記憶隔離。** 記憶依 principal 分開，不依擁有者 tier 判斷。私人對話讀本人的，共用對話讀當輪發言者的；連結 Discord 與網頁身分後，同一個人共用一份記憶。在共用對話送給模型的請求和摘要裡，記憶工具與載入記憶的 worker 的呼叫（參數和結果成對）會對其他發言者隱藏，先前回合的 reasoning 則依 provider 清除。其他工具的參數和公開的騎士回覆仍是公開內容，即使模型在裡面重述私人記憶；這不是一般的秘密流向防護。第三方摘要器必須先使用 `privateCompaction`，才能摘要共用歷史。`claude-bridge` 的共用回合只在原始讀者紀錄（含已壓縮的回合）顯示另一位讀者的私人記憶（連只放進 prompt 的記憶與其 reasoning 也算），或某個呼叫已對當前讀者隱藏時才被拒絕。沒有私人記憶的回合不會擋其他讀者，關掉之後的記憶也繞不過先前的私人歷史；開放其他人進來只會在開機和 doctor 裡警告。SYSTEM 只在這項核心防護裡算作主要擁有者，所以它能讀取並公開重述擁有者保留的呼叫與 reasoning；0.9 之前、第一筆範圍紀錄之前未標記的內建記憶結果，仍歸屬擁有者。沙盒的全場共用 prompt 區塊必須明確使用 `memory.visibility: "shared"`，私人回合需要 worker 能力。Bridge 會在這些投影之外重播未過濾的歷史；見[確切規則與剩餘風險](docs/migration-0.9.md#claude-bridge-guard)。
-- **主機上的 shell。** 智慧體的 shell 以主機的使用者身分執行。暫緩只是把有風險的指令擋在卡片後面，不是沙箱。shell 只拿到主機環境變數的一部分（路徑、使用者、語系、終端機、`TMPDIR`、proxy，加上 `shellEnv` 額外給的），所以主機持有的 `GH_TOKEN`、bot token、模型登入、`DATABASE_URL` 和金鑰都留在主機行程裡；印出環境變數、讀取 `.env` 或 `~/.ssh/*` 這類秘密檔案、`gh auth token` 會以 `shell.secret-read` 暫緩，yolo 模式一律出卡片；工具輸出裡的秘密值會換成 `****`。這擋得住隨手和意外的外洩，擋不住以同一個使用者刻意執行的指令：它讀得到 `/proc/<主機 pid>/environ`，也讀得到那個使用者能讀的任何檔案。要讓智慧體碰不到秘密，請讓它們的 shell 以不在 `docker` 群組裡的專用帳號執行（加入這個群組等同 root），或改用 [pi-roundtable-sandbox](packages/sandbox)。
+- **主機上的 shell。** 智慧體的 shell 以主機的使用者身分執行。暫緩只是把有風險的指令擋在卡片後面，不是沙箱。shell 只拿到主機環境變數的一部分（路徑、使用者、語系、終端機、`TMPDIR`、proxy，加上 `shellEnv` 額外給的），所以主機持有的 `GH_TOKEN`、bot token、模型登入、`DATABASE_URL` 和金鑰都留在主機行程裡；印出環境變數、讀取 `.env` 或 `~/.ssh/*` 這類秘密檔案、`gh auth token` 會以 `shell.secret-read` 暫緩，yolo 模式一律出卡片；工具輸出裡的秘密值會換成 `****`。這擋得住隨手和意外的外洩，擋不住以同一個使用者刻意執行的指令：它讀得到 `/proc/<主機 pid>/environ`，也讀得到那個使用者能讀的任何檔案。要讓智慧體碰不到秘密，請讓它們的 shell 以不在 `docker` 群組裡的專用帳號執行（加入這個群組等同 root），或改用 [pi-roundtable-sandbox](packages/sandbox)。設定 [`runner`](docs/plugins.md#runner-a-container-for-the-shell-and-files-of-conversations-with-other-people) 之後，除了主人自己的對話，其餘對話都改在容器裡執行這些工具：不連網、沒有憑證、拿不到主機的任何環境變數，每個對話有自己的帳號和工作區，呼叫結束後不留任何行程。runner 限制的是指令碰得到什麼，不是模型能要求什麼；其他工具仍在主機行程裡執行。
 - **模型憑證。** 每一輪不論誰發言，都用主機的模型登入執行、由它計費。每個人自己的憑證預計在之後的版本加入。
 - **資料。** 對話、記憶和排程以未加密的形式存在 PostgreSQL 和資料目錄裡。
 

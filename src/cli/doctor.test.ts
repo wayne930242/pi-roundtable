@@ -55,6 +55,7 @@ describe("doctor", () => {
 			"agent tools",
 			"image provider",
 			"characters",
+			"runner",
 			"PostgreSQL",
 			"principals",
 			"Discord token",
@@ -64,6 +65,45 @@ describe("doctor", () => {
 			"model login",
 			"public URL",
 		]);
+	});
+
+	test("prints where the runner runs and whether it answers, and fails when it does not", async () => {
+		const status = async (runner: unknown, reachable: boolean) => {
+			const asked: unknown[] = [];
+			const report = await doctor(
+				inputs({
+					ports: fakePorts(runner ? { ...validConfig, runner } : validConfig),
+					runner: async (settings) => {
+						asked.push(settings);
+						return reachable
+							? { reachable: true, detail: "protocol 1" }
+							: { reachable: false, reason: "no socket at /s/runner.sock" };
+					},
+				}),
+			);
+			const result = report.outcomes.find(
+				({ name }) => name === "runner",
+			)?.result;
+			return { result, asked };
+		};
+		const none = await status(undefined, true);
+		expect(none.result).toMatchObject({ status: "ok" });
+		expect(JSON.stringify(none.result)).toContain("none;");
+		expect(none.asked).toEqual([]);
+		const up = await status({ driver: "docker", image: "rt-runner" }, true);
+		expect(up.result).toEqual({
+			status: "ok",
+			detail: "docker, image rt-runner: reachable (protocol 1); minTier member",
+		});
+		const down = await status(
+			{ driver: "socket", socket: "/s/runner.sock" },
+			false,
+		);
+		expect(down.result).toMatchObject({
+			status: "fail",
+			problem:
+				"socket /s/runner.sock: not reachable (no socket at /s/runner.sock)",
+		});
 	});
 
 	test("passes on a healthy setup", async () => {

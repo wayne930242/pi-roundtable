@@ -24,6 +24,8 @@ export interface AgentTeamOptions
 	promptSections?: () => readonly PromptSection[];
 	/** "chat-only": agent turns carry no shell or file tools, and the prompt says so; default "full". */
 	agentTools?: AgentTools;
+	/** Whether a full-tools host's agents run their shell and file tools in the runner, as the prompt then says. */
+	runner?: boolean;
 	/** The tools plugins defined for agents, read before each agent turn. */
 	pluginTools?: () => readonly string[];
 	/** Those of `pluginTools` a temp knight's turns leave out. */

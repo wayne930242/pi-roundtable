@@ -27,6 +27,7 @@ import {
 	MODES,
 	RUNTIME,
 } from "../plugin-api/services.ts";
+import { RUNNER } from "../runner/runner-port.ts";
 import {
 	BRIDGE_MEMORY_FIX,
 	bridgeMemoryProblem,
@@ -162,6 +163,11 @@ export function runtimePlugin(
 		setup: async (context) => {
 			const { logger, providers, services } = context;
 			identity = services.find(IDENTITY);
+			// A configured runner that no plugin provides stops the boot, naming the runner plugin.
+			const runner = context.env.runner && {
+				settings: context.env.runner,
+				port: services.lazy(RUNNER),
+			};
 			warn = (message) => logger.warn({}, message);
 			const heldActions = await openHeldActions(context);
 			const prompts = (channel: ChannelKey, scope?: PromptScope | Speaker) =>
@@ -208,6 +214,7 @@ export function runtimePlugin(
 						sessions: context.sessions,
 						imageTool: options.imageTool ?? "every-selection",
 						agentTools: context.env.agentTools,
+						...(runner ? { runner } : {}),
 						...(context.env.shellEnv ? { shellEnv: context.env.shellEnv } : {}),
 						agentDir: options.agentDir,
 						modelRuntime: options.modelRuntime,

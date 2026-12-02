@@ -336,6 +336,45 @@ describe("refusals", () => {
 		rmSync(root, { recursive: true, force: true });
 	});
 
+	test("in a session the runner serves, the picture is saved through its files, never on the host's disk", async () => {
+		const written: { path: string; data: Uint8Array }[] = [];
+		const root = mkdtempSync(join(tmpdir(), "drawing-runner-"));
+		const scratchDir = join(root, "ws", ".tmp");
+		const { harness } = await open({ random: seededRandom(1) });
+		const text = await harness.runTool(
+			"sigil_generate",
+			{ intention: "home", method: "chaos" },
+			{
+				workspace: {
+					workspace: join(root, "ws"),
+					scratchDir,
+					files: {
+						find: async () => {
+							throw new Error("not read");
+						},
+						read: async () => new Uint8Array(),
+						write: async (path, data) => {
+							written.push({ path, data });
+						},
+					},
+				},
+			},
+		);
+		expect(written).toHaveLength(1);
+		expect(written[0]?.path).toMatch(
+			new RegExp(`^${scratchDir}/drawings/sigil_generate-.+\\.png$`),
+		);
+		expect(
+			Buffer.from(written[0]?.data ?? []).equals(
+				Buffer.from(harness.files[0]?.file.data ?? []),
+			),
+		).toBe(true);
+		expect(text).toContain(written[0]?.path ?? "?");
+		expect(existsSync(join(scratchDir, "drawings"))).toBe(false);
+		await harness.stop();
+		rmSync(root, { recursive: true, force: true });
+	});
+
 	test("without a scratch dir the picture is saved in the workspace", async () => {
 		const workspace = mkdtempSync(join(tmpdir(), "drawing-save-"));
 		const { harness } = await open({ random: seededRandom(1) });

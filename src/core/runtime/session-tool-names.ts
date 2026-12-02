@@ -11,14 +11,19 @@ import { ASK_USER_TOOL } from "./extensions/ask-user.ts";
 import { COMPACT_TOOL } from "./extensions/self-compact-guard.ts";
 import { currentToolNames } from "./tool-tiers.ts";
 
-/** A chat-only host refuses shell and file tools before resolving the session's plan. */
+/**
+ * A chat-only host refuses shell and file tools before resolving the session's plan, except for a
+ * session the runner serves (`runnerServed`), whose shell and file tools run in the runner.
+ */
 export function toolsFor(
 	selection: ToolSelection,
 	source: { readonly chatOnly: boolean; readonly plan: SessionPlan },
 	logger: Logger,
 	selectedImages: boolean,
+	runnerServed = false,
 ): string[] {
-	if (source.chatOnly) refuseShellTools(selection.tools, "a tool selection");
+	if (source.chatOnly && !runnerServed)
+		refuseShellTools(selection.tools, "a tool selection");
 	const groups = planOrder(source.plan).flatMap(
 		(tool) => tool.snapshot().groups ?? [],
 	);

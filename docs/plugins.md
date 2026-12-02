@@ -1139,6 +1139,7 @@ The mode is read when the card is asked for, so a toggle applies to the next car
 #### The shell rule
 
 `shellHoldRule` in `pi-roundtable/kit` judges the agents' `bash`, `write`, `edit` and `read` calls (a `read` only for a secret file); the agent server links it, and a session without a workspace has no shell.
+A session the [runner](#runner-a-container-for-the-shell-and-files-of-conversations-with-other-people) serves is judged first by the core's `runner-shell` rule: the same judgement with the runner's workspace and scratch dir as the roots, under classes named `runner-shell.<class>`, on a card that is the speaker's alone. What follows describes the host's shell; the scratch dir below is not the runner's.
 Its scratch roots are the shared workspace (`HoldContext.workspace`) and the scratch dir (`HoldContext.scratchDir`).
 The scratch dir is the config's `scratchDir`, by default `<os temp dir>/<discord.rootCommand>-scratch` (such as `/tmp/roundtable-scratch`); the agent server creates it with mode 0700 at startup and refuses one that is a symlink or another user's, and the agents' `bash` runs with `TMPDIR` pointing to it, so tools that read `TMPDIR` and GNU `mktemp` write there. macOS's BSD `mktemp` ignores `TMPDIR` for a bare `mktemp`; `mktemp -p "$TMPDIR"` works with both, and the agents' prompt tells them to use it.
 `AgentSessions.scratchDir` carries it to a runtime, and the agents' prompt tells them to write temporary files there, and to show a file with `attach_file` or a `discord_send_message` file `path` rather than reading an image or base64-encoding it.
@@ -1228,7 +1229,7 @@ A host composed by hand sets the same object as `RoundtableOptions.environment.s
 
 Before a tool's result enters the model's context, `maskSecrets` replaces each value of a host variable whose name `SECRET_NAME` matches (`TOKEN`, `SECRET`, `KEY`, `PASS`, `PASSWORD`, `DATABASE_URL`, `JWT`, `CREDENTIAL`, any case) and that is at least 8 characters with `****`; every session runs `secretMaskExtension()` after the other extensions' `tool_result` handlers.
 
-None of this is a sandbox. The shell runs as the host's user, so a determined command reads what that user can: `/proc/<host pid>/environ`, a file the rule does not know, a token in a program's memory. The whitelist, the `shell.secret-read` hold and the mask stop casual and accidental leaks. To keep secrets from the agents, run their shells under a dedicated account without the `docker` group (membership in it equals root), or use the sandbox package.
+None of this is a sandbox. The shell runs as the host's user, so a determined command reads what that user can: `/proc/<host pid>/environ`, a file the rule does not know, a token in a program's memory. The whitelist, the `shell.secret-read` hold and the mask stop casual and accidental leaks. To keep secrets from the agents, run their shells under a dedicated account without the `docker` group (membership in it equals root), use the sandbox package, or set [`runner`](#runner-a-container-for-the-shell-and-files-of-conversations-with-other-people), whose commands get none of this environment: only `PATH`, `HOME`, `TMPDIR`, `LANG` and `TERM`, in a container with no network, and `shellEnv` does not reach them. The owner's own conversations still run on the host.
 
 ### `PROMPTS`: prompt texts the owner edits
 
@@ -2277,13 +2278,83 @@ The agent server stays, with its team, rooms, memory, schedules and the tools pl
 Plugins read the mode as `context.env.agentTools` (`"full"` or `"chat-only"`), and `ResolvedConfig.agentTools` and `RoundtableOptions.environment.agentTools` carry it for a host that builds its own options.
 With `"chat-only"`:
 
-- No turn is offered `bash`, `read`, `edit` or `write`: the agent team's selection leaves them out, an agent's system prompt says it has no shell, file tools or workspace, its sessions get no workspace (no `attach_file`, no shell scratch dir) and its held-action gate judges none.
+- No turn on the host is offered `bash`, `read`, `edit` or `write`: the agent team's selection leaves them out, an agent's system prompt says it has no shell, file tools or workspace, its sessions get no workspace (no `attach_file`, no shell scratch dir) and its held-action gate judges none. With [`runner`](#runner-a-container-for-the-shell-and-files-of-conversations-with-other-people) set, a persona's turns are the exception: a `selection` that names the four tools runs them in the runner.
 - The host refuses to start with a plugin that declares `hostAccess: true` (`pi-roundtable-coding` does), with a `ConfigError` that names the plugin, and with a plugin whose `agentSelection` names one of the four tools. `roundtable doctor` prints `agent tools: chat-only (no shell, file or workspace tools)` and fails for a registered `hostAccess` plugin; with the full tools it prints `full`.
-- A selection that names one of the four tools anyway, whatever built it (a turn run through `context.turns` with its own `selection`, a plugin that grants tools at run time), is refused at the one place where `SessionFactory` turns a selection into active tools (`toolsFor` and `taskTools`): the turn fails closed with a `ConfigError`, which is logged as the turn's failure, and no session runs it.
-- `pi-roundtable-webchat` stops at start when a persona's own `selection` names one of the four tools.
+- A selection that names one of the four tools anyway, whatever built it (a turn run through `context.turns` with its own `selection`, a plugin that grants tools at run time), is refused at the one place where `SessionFactory` turns a selection into active tools (`toolsFor` and `taskTools`): the turn fails closed with a `ConfigError`, which is logged as the turn's failure, and no session runs it. A session the runner serves is not refused there; an agent's never is one on a chat-only host.
+- `pi-roundtable-webchat` stops at start when a persona's own `selection` names one of the four tools, unless `runner` is set.
 
 The mode is the host's decision, not a permission: it does not change who may use which tool (`toolTiers`), and an MCP server or other plugin that reaches the machine in a way it does not declare is outside what it can see.
 A plugin whose tools reach the host declares `hostAccess`, so that the one flag decides.
+
+### Runner: a container for the shell and files of conversations with other people
+
+By default the shell and file tools (`bash`, `read`, `edit`, `write`) run on the host, as the host's user.
+That suits a host only its owner talks to; once other people speak with the agents, their requests would run commands on the owner's machine.
+`runner` moves those tools into a container that holds no credential and reaches no network:
+
+```ts
+export default defineRoundtable({
+	// ...
+	runner: { driver: "docker", image: "pi-roundtable-runner" },
+});
+```
+
+**Which sessions it serves.** With `runner` set, every session runs its four tools in the runner except the owner's own conversations (kind `"owner"`, the owner's direct messages), which keep running them on the host.
+On a full-tools host that includes the agents' sessions, in their channels and in rooms with other people.
+On a chat-only host (`agentServer: { tools: "chat-only" }`) the agents keep no shell, and the start-time refusal of an `agentSelection` that names one of the four tools stays; a persona's `selection` may name them, and its turns run them in the runner.
+Without `runner` nothing changes.
+
+**What such a session gets.**
+
+- `bash`, `read`, `edit` and `write` built from Pi's own tools, with every operation sent to the runner. The working directory is the conversation's workspace, `/roundtable-runner/ws/<conversation id>`, the id taken from the conversation's home channel: an agent's own channel for all of its conversations, the room for anyone else's. A task the turn hands to a worker uses the same workspace.
+- Each command runs as the conversation's own account in the container, with only `PATH`, `HOME`, `TMPDIR` (the workspace's `.tmp`), `LANG` and `TERM` set, and stops at `commandTimeoutMs` or at `maxOutputBytes` of output; whatever it left running is killed when the call returns. A tool call's own `timeout` is capped by `commandTimeoutMs`.
+- `SessionContext.workspace` and `ToolTurn.workspace` carry the runner's paths and `files` (`WorkspaceFiles`), through which the core's `attach_file`, `generate_image` (its saved picture and its `reference_paths`), the Discord tools' file `path` and pi-roundtable-drawing's saved pictures find, read and write files. Nothing reads or writes a runner path on the host's disk, and the bot never mounts the workspaces. A plugin tool that saves a file for the model does the same: with `files` set, write through `files.write(path, data)`.
+- A held call's card names the files it sends without their sizes, since the host's disk knows nothing of them.
+- In those sessions the four tools need `minTier` (default `"member"`), whatever `toolTiers` says of them on the host; the turn's tools and the held-action gate read the same tiers, so a member who may run a command may also approve its held call. Every other tool keeps its tier.
+- A line at the end of the system prompt says where the tools run, where the workspace and the scratch dir are, that there is no network, how long a command may run, and how long files are kept. The agents' own prompt says their tools run in an isolated container rather than on the host as its user.
+
+**Holds.** The runner's plugin links the core's `runner-shell` rule, which judges only the calls of sessions the runner serves (`HoldContext.runner`).
+It holds what [the shell rule](#the-shell-rule) (`shellHoldRuleFor()`, every push held) holds, with the runner's workspace and scratch dir as the scratch roots, worded "in the runner" rather than "on the host", under classes of its own name (`runner-shell.rm`, `runner-shell.write`, ...).
+Its card is the speaker's alone (`approval: "speaker"`): in a room with several people only whoever asked for the command answers it, and so yolo mode never approves these calls.
+A host's own shell rules still see a call that `runner-shell` lets through.
+
+**Settings.**
+
+| Key | Default | What it is |
+| --- | --- | --- |
+| `driver` | none | `"docker"`: the host runs the container itself. `"socket"`: a sidecar runs it and the host reaches it through a unix socket |
+| `image` | none | With `"docker"`, the runner image, built once from the installed package (below) |
+| `name` | `roundtable-runner-<hash of dataDir>` | With `"docker"`, the container's name; its workspaces live in the volume `<name>-ws` |
+| `memoryMb`, `cpus`, `pids` | `1024`, `1`, `256` | With `"docker"`, the container's limits |
+| `socket` | none | With `"socket"`, the absolute path of the runner's socket |
+| `commandTimeoutMs` | `120000` | A command's time limit, at most 900,000 |
+| `maxOutputBytes` | 1 MiB | A command's output limit; past it the command is stopped and the result says it was cut |
+| `maxFileBytes` | 10 MiB | A file operation's limit |
+| `keepDays` | `30` | Days a workspace is kept after its last use |
+| `minTier` | `"member"` | The tier the four tools need in a session the runner serves |
+
+**The docker driver** suits a plain host, macOS with Docker Desktop included.
+Build the image once from the installed package (the release publishes none; `runner/Dockerfile` lists what it preinstalls, such as bash, git, jq and Python with pandas and matplotlib):
+
+```sh
+docker build -t pi-roundtable-runner -f node_modules/pi-roundtable/runner/Dockerfile node_modules/pi-roundtable
+```
+
+At start the host refuses to run, with a `ConfigError` naming `runner.image`, without the `docker` CLI or the image.
+It then runs the container unless one of its name already runs that image (`docker run -d --network none --cap-drop ALL` plus the six capabilities the server needs, `--security-opt no-new-privileges`, `--read-only`, tmpfs for `/tmp` and the socket directory, the workspace volume, and the limits), and talks to it through `docker exec -i <container> roundtable-runner serve --stdio`; when that ends, the next call starts another.
+Docker access is the authentication: no socket or token leaves the container.
+
+**The socket driver** suits a host that is itself a container, where the runner runs beside it as a second container with no network.
+Both mount one directory at `/run/roundtable-runner`, owned by the bot's account with mode 0700 so the conversations' accounts cannot reach it; the runner listens on `runner.sock` there and writes a per-boot token beside it, which the bot reads on each connection.
+The two may start in either order: the host waits up to 30 seconds for the socket, then starts anyway and logs an error, and until the runner answers each call to its tools fails with "the runner is not reachable".
+
+**Retention.** At start and once a day the runner removes the workspaces unused for `keepDays`.
+When [conversation retention](#conversation-retention-conversationskeepdays) deletes a conversation, its workspace goes with it; starting a conversation over keeps its files.
+
+`roundtable doctor` prints where the runner runs and whether it answers (`runner: docker, image pi-roundtable-runner: reachable (protocol 1); minTier member`), and fails when it does not.
+Plugins read the setting, its defaults filled in, as `context.env.runner` (`RunnerSettings`; `RunnerConfig` is the configuration's form), and `RoundtableOptions.environment.runner` carries it for a host that builds its own options.
+pi-roundtable-webchat reads it to let a persona's `selection` name the four tools on a chat-only host.
+The runner covers these four tools and the core's file tools only: a plugin whose own tools reach the host, such as pi-roundtable-coding (`hostAccess: true`), still runs them on the host.
 
 ### Conversation retention: `conversations.keepDays`
 
@@ -4890,6 +4961,9 @@ Import from the entries listed below; source area files are internal.
 | `RouteSocket` | `pi-roundtable` | type |
 | `RoutingConfig` | `pi-roundtable` | type |
 | `RoutingTable` | `pi-roundtable` | type |
+| `RunnerConfig` | `pi-roundtable` | type |
+| `RunnerDriverConfig` | `pi-roundtable` | type |
+| `RunnerSettings` | `pi-roundtable` | type |
 | `RuntimeDeps` | `pi-roundtable` | type |
 | `RuntimeFactory` | `pi-roundtable` | type |
 | `SCHEDULES` | `pi-roundtable` | value |
@@ -4997,6 +5071,8 @@ Import from the entries listed below; source area files are internal.
 | `validateQuestionnaire` | `pi-roundtable` | value |
 | `withReplyFiles` | `pi-roundtable` | value |
 | `withdrawalNote` | `pi-roundtable` | value |
+| `WorkspaceFile` | `pi-roundtable` | type |
+| `WorkspaceFiles` | `pi-roundtable` | type |
 | `prepareImageBytes` | `pi-roundtable/kit` | value |
 | `ImagePreparationError` | `pi-roundtable/kit` | value |
 | `squarePng` | `pi-roundtable/kit` | value |

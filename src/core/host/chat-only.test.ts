@@ -233,4 +233,17 @@ describe("the agent's prompt", () => {
 		expect(full).toContain("Your shell and file tools run on");
 		expect(agentSystemPrompt({ ...input, agentTools: "full" })).toBe(full);
 	});
+
+	test("tells an agent whose tools the runner runs that they run in a container, not on the host as its user", () => {
+		const inRunner = agentSystemPrompt({ ...input, runner: true });
+		expect(inRunner).toContain(
+			"Your shell and file tools run in an isolated container, not on her machine",
+		);
+		expect(inRunner).not.toContain("alice-bot");
+		expect(inRunner).not.toContain("/w");
+		expect(inRunner).toContain("attach_file");
+		expect(
+			agentSystemPrompt({ ...input, agentTools: "chat-only", runner: true }),
+		).toBe(agentSystemPrompt({ ...input, agentTools: "chat-only" }));
+	});
 });

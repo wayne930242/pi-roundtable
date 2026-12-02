@@ -4,6 +4,7 @@ import type { Principal } from "../identity/principal-store.ts";
 import type { Speaker } from "../identity/speakers.ts";
 import type { ApprovedBy } from "../interactions/prompts.ts";
 import { PluginError } from "../kernel/errors.ts";
+import type { WorkspaceFiles } from "../shared/workspace-files.ts";
 import type { ClientPort } from "./client.ts";
 
 /** `<surface>:<channel id>`, for example `discord:1234`. A DM is one channel. */
@@ -88,8 +89,14 @@ export interface SessionContext {
 	/**
 	 * The shared workspace of a session with a shell, and its scratch dir: the roots its shell writes
 	 * in without a hold, and where its tools may read a file by path. Absent for a session without one.
+	 * In a session the runner serves they are the runner's paths, not the host's, and `files` reaches
+	 * them: a tool reads and writes a file there through it, never through the host's disk.
 	 */
-	workspace?: { workspace: string; scratchDir?: string };
+	workspace?: {
+		workspace: string;
+		scratchDir?: string;
+		files?: WorkspaceFiles;
+	};
 	/** Where the session's conversation keeps the files people attached; absent when the session keeps none. */
 	attachmentDir?: string;
 	/** The person the session's running turn is for; undefined between turns. */

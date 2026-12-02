@@ -33,6 +33,7 @@ import type {
 	DirectChannels,
 } from "../presence/direct-channels.ts";
 import type { ConversationTurns } from "../routing/conversation-turns.ts";
+import type { RunnerSettings } from "../runner/settings.ts";
 import type { ToolTiers } from "../runtime/tool-tiers.ts";
 import type { ShellEnv } from "../shared/child-env.ts";
 import type { ToolContribution } from "./define.ts";
@@ -338,6 +339,13 @@ export interface HostEnv {
 	readonly agentTools: AgentTools;
 	/** What the agents' shell gets of the host's environment besides `SHELL_ENV_NAMES`; plugins that run shells of their own (coding workers) give them the same. */
 	readonly shellEnv?: ShellEnv;
+	/**
+	 * The runner, with its defaults, when the host configures one: every conversation but the
+	 * owner's own then runs `bash`, `read`, `edit` and `write` in it, so a plugin that checks its
+	 * conversations' selections against `agentTools` lets those tools through for a persona the
+	 * runner serves, as the web chat does.
+	 */
+	readonly runner?: RunnerSettings;
 }
 
 /** What the host gives every plugin. */

@@ -26,6 +26,7 @@ export function teamSystemPrompt(
 		shellUser,
 		scratchDir,
 		agentTools,
+		runner,
 		surfaces,
 		places,
 	} = options;
@@ -51,6 +52,7 @@ export function teamSystemPrompt(
 		...(agent.parent ? { parent: store.agent(agent.parent) } : {}),
 		helpers: options.helpers !== false,
 		...(agentTools ? { agentTools } : {}),
+		...(runner ? { runner } : {}),
 		...placeOf(turns.turnChannel(scope), surfaces, places.surfaces()),
 		...(group
 			? {

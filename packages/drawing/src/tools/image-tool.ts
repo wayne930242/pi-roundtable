@@ -68,7 +68,8 @@ function checkArguments<Schema extends TObject>(
 
 /**
  * Saves a picture under the session's scratch dir, or its workspace without one, so the model can
- * send it on by path; says where, or why not. A session with neither saves nothing.
+ * send it on by path; says where, or why not. A session with neither saves nothing. A workspace
+ * with `files` (the runner's) is written through them, never on the host's disk.
  */
 async function saveDrawing(
 	tool: string,
@@ -80,9 +81,13 @@ async function saveDrawing(
 	const dir = join(root, "drawings");
 	const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 	const path = join(dir, `${tool}-${stamp}.png`);
+	const files = turn.workspace?.files;
 	try {
-		await mkdir(dir, { recursive: true });
-		await writeFile(path, image, { flag: "wx" });
+		if (files) await files.write(path, image);
+		else {
+			await mkdir(dir, { recursive: true });
+			await writeFile(path, image, { flag: "wx" });
+		}
 	} catch (error) {
 		return `It was not saved to a file (${error instanceof Error ? error.message : String(error)}).`;
 	}

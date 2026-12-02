@@ -18,6 +18,7 @@ import type {
 	Service,
 } from "../plugin-api/plugin.ts";
 import { RUNTIME } from "../plugin-api/services.ts";
+import type { RunnerConfig } from "../runner/settings.ts";
 import type { ToolTierTable } from "../runtime/tool-tiers.ts";
 import type { ShellEnvConfig } from "../shared/child-env.ts";
 import {
@@ -52,6 +53,13 @@ export interface HostEnvironment extends ShellEnvConfig {
 	characterSkins?: readonly Hex[];
 	/** What the agents' turns may use of the machine, which plugins read as `env.agentTools`; default "full". */
 	agentTools?: AgentTools;
+	/**
+	 * The runner where every conversation but the owner's own runs its shell and file tools (what
+	 * the configuration's `runner` sets), which plugins read, with its defaults, as `env.runner`. A
+	 * host composed by hand also adds the runner plugin, which `defineRoundtable` does. Checked as
+	 * the configuration is; a bad value stops the start.
+	 */
+	runner?: RunnerConfig;
 }
 
 export interface RoundtableOptions {

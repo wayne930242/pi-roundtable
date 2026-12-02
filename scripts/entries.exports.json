@@ -304,6 +304,9 @@
 			"RouteSocket",
 			"RoutingConfig",
 			"RoutingTable",
+			"RunnerConfig",
+			"RunnerDriverConfig",
+			"RunnerSettings",
 			"RuntimeDeps",
 			"RuntimeFactory",
 			"Schedule",
@@ -376,7 +379,9 @@
 			"WebSocketSendResult",
 			"Weekday",
 			"WorkerSessionRequest",
-			"WorkerSessions"
+			"WorkerSessions",
+			"WorkspaceFile",
+			"WorkspaceFiles"
 		]
 	},
 	"testing": {

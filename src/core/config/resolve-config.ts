@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { CATALOG, type Hex } from "../../characters/index.ts";
 import { ConfigError } from "../domain/errors.ts";
 import { type ModelRef, parseModelRef } from "../domain/models.ts";
+import { runnerSettings } from "../runner/settings.ts";
 import { PRIMARY_CHARS } from "../runtime/interim-text.ts";
 import { accessOf } from "./access.ts";
 import { liftAdapters, resolvedDiscord } from "./adapters.ts";
@@ -119,6 +120,7 @@ export function resolveConfig(input: unknown): ResolvedConfig {
 		},
 		background: { perPrincipal: { ...config.background?.perPrincipal } },
 		imageTool: config.imageTool ?? "every-selection",
+		...(config.runner ? { runner: runnerSettings(config.runner) } : {}),
 		toolTiers: config.toolTiers ?? {},
 		prompts: config.prompts ?? {},
 		agents: config.agents ?? [],

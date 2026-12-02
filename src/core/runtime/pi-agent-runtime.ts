@@ -22,6 +22,8 @@ import type { TransientTask } from "../domain/sessions.ts";
 import { assistantName } from "../i18n/index.ts";
 import { promptScopeOf } from "../interactions/prompts.ts";
 import { HostStoppingError } from "../kernel/errors.ts";
+import { removeRunnerWorkspace } from "../runner/runner-session.ts";
+import { runnerTiers } from "../runner/runner-tiers.ts";
 import { withoutReplyFiles } from "../shared/reply-files.ts";
 import { AbortGuard } from "./abort-guard.ts";
 import { bridgeTurnRefusal, chosenAgentModel } from "./bridge-guard.ts";
@@ -34,7 +36,11 @@ import { preflightTools } from "./preflight-tools.ts";
 import { PromptSlot } from "./prompt-slot.ts";
 import { carriesMemory } from "./reader-history.ts";
 import { type RunningTurn, runningTurn } from "./running-turn.ts";
-import type { PiAgentRuntimeOptions, TurnMessage } from "./runtime-types.ts";
+import type {
+	ChannelSession,
+	PiAgentRuntimeOptions,
+	TurnMessage,
+} from "./runtime-types.ts";
 import { archiveSessions } from "./session-archive.ts";
 import {
 	memoryReader,
@@ -166,14 +172,18 @@ export class PiAgentRuntime implements AgentRuntime {
 			agentModel,
 		);
 		if (session.thinkingLevel !== level) session.setThinkingLevel(level);
-		const gate = await this.#sessions.gate(key, request.agent !== undefined);
+		const gate = await this.#sessions.gate(
+			key,
+			request.agent !== undefined,
+			channelSession.runner,
+		);
 		const { pending, tier, withheld, markPrivateMemory, activate } = selectTurn(
 			request,
 			conversation,
 			channelSession,
 			gate,
 			this.#factory,
-			this.#tiers,
+			this.#tiersOf(channelSession),
 			this.#options,
 		);
 		this.#memoryTurns.set(key, markPrivateMemory);
@@ -346,19 +356,19 @@ export class PiAgentRuntime implements AgentRuntime {
 			throw new AgentRunError(
 				`a task runs beside a turn of its conversation, at that turn's tier, and ${scope.turn} has no turn running`,
 			);
-		// A worker inherits the starting turn's conversation and memory policy, without asking.
+		// A worker inherits the starting turn's conversation, memory policy and runner, without asking.
 		const parent = await this.#sessions.session(scope.turn);
-		const { conversation, memory } = parent;
+		const { conversation, memory, runner } = parent;
 		const worker = await this.#factory.create(
 			scope.home,
 			SessionManager.inMemory(this.#factory.workDir()),
-			await this.#sessions.gate(scope.home, false),
+			await this.#sessions.gate(scope.home, false, runner),
 			new PromptSlot(),
 			ownerAttachmentDir(dataDir, scope.home),
 			undefined,
 			"owner",
 			conversation,
-			{ turn: scope.turn, memory },
+			{ turn: scope.turn, memory, ...(runner ? { runner } : {}) },
 		);
 		const { session } = worker;
 		const toolCalls: string[] = [];
@@ -380,11 +390,10 @@ export class PiAgentRuntime implements AgentRuntime {
 				this.#memoryTurns.get(scope.turn)?.();
 			}
 			const { tier } = turn;
+			const tiers = this.#tiersOf(parent);
 			worker.tools = this.#factory
-				.taskTools(task.selection, task.exclude)
-				.filter(
-					(name) => registered.has(name) && this.#tiers.allows(tier, name),
-				);
+				.taskTools(task.selection, task.exclude, runner !== undefined)
+				.filter((name) => registered.has(name) && tiers.allows(tier, name));
 			session.setActiveToolsByName([...worker.tools]);
 			const prompted = withoutReplyFiles(() => promptTask(session, task.text));
 			prompted.catch(() => undefined);
@@ -416,7 +425,15 @@ export class PiAgentRuntime implements AgentRuntime {
 		await this.#sessions.forget(channel);
 		rmSync(this.#factory.sessionDir(channel), { recursive: true, force: true });
 		await discardConversationFiles(this.#options.dataDir, channel);
+		await removeRunnerWorkspace(this.#options, channel);
 		this.#options.logger.info({ channel }, "conversation deleted");
+	}
+
+	/** The tiers of a session's tools: the runner's view for one the runner serves. */
+	#tiersOf(session: ChannelSession): ToolTiers {
+		return session.runner
+			? runnerTiers(this.#tiers, session.runner.settings.minTier)
+			: this.#tiers;
 	}
 
 	/** Undefined until the conversation has run a turn since startup. */

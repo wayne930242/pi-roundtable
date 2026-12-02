@@ -12,6 +12,7 @@ import { helpersField } from "./helpers.ts";
 import { limitsShape } from "./limits.ts";
 import { profilesShape } from "./profiles.ts";
 import { routingShape } from "./routing.ts";
+import { runnerField } from "./runner-config.ts";
 import {
 	bool,
 	characterInput,
@@ -119,6 +120,7 @@ export const configSchema = shape({
 		}),
 	),
 	imageTool: optional(oneOf("every-selection", "selected")),
+	runner: optional(runnerField),
 	toolTiers: optional(record(oneOf<Tier>("owner", "admin", "member"))),
 	prompts: optional(shape({ shared: text, guest: optional(text) })),
 	agents: optional(

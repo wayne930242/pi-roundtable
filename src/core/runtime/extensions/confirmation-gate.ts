@@ -11,6 +11,7 @@ import {
 	isPromise,
 } from "../../plugin-api/holds.ts";
 import type { ToolTiers } from "../tool-tiers.ts";
+import { type FileSizeOf, hostFileSizes } from "./approval-card.ts";
 import { gateCardDecision, openGateCard } from "./gate-card.ts";
 import {
 	type AutoApprover,
@@ -85,7 +86,8 @@ export class ConfirmationGate {
 	readonly #context: HoldContext;
 	readonly #tiers: ToolTiers | undefined;
 	/** Where the session's relative file paths resolve, for the sizes a card shows. */
-	readonly #fileRoot: string | undefined;
+	/** The sizes a card shows of the files a call sends; none for a session the runner serves. */
+	readonly #fileSizes: FileSizeOf;
 	/** The name a principal goes by, for telling a speaker who may approve a call; undefined when unknown. */
 	readonly #nameOf:
 		| ((principalId: string) => Promise<string | undefined>)
@@ -106,7 +108,8 @@ export class ConfirmationGate {
 	 * `holds` decides which calls wait for the owner. With a workspace, the session has a shell,
 	 * and its writes outside the workspace and the context's scratch dir are held too.
 	 * `fileRoot` is the session's working directory, where a card resolves relative file paths;
-	 * it defaults to the workspace. A hold that looks things up gets `describeTimeoutMs` to answer
+	 * it defaults to the workspace. A session the runner serves (`context.runner`) has its files
+	 * in the runner, so its cards name them without a size. A hold that looks things up gets `describeTimeoutMs` to answer
 	 * (`HOLD_DESCRIBE_TIMEOUT_MS` by default) before its call is held under a generic description.
 	 * `nameOf` gives the name of a principal a call names as an approver, which the text a speaker
 	 * who cannot approve it is given lists.
@@ -124,7 +127,10 @@ export class ConfirmationGate {
 		this.#describer = new HoldDescriber(holds, context, describeTimeoutMs);
 		this.#nameOf = nameOf;
 		this.#tiers = tiers;
-		this.#fileRoot = fileRoot ?? context.workspace;
+		// A session the runner serves has its files in the runner: the host's disk says nothing of them.
+		this.#fileSizes = context.runner
+			? () => undefined
+			: hostFileSizes(fileRoot ?? context.workspace);
 		this.#holds = holds;
 		this.#owner = owner;
 		this.#addressee = owner;
@@ -329,7 +335,7 @@ export class ConfirmationGate {
 			needing,
 			watch,
 			parameters,
-			this.#fileRoot,
+			this.#fileSizes,
 			this.#tiers,
 			this.#late,
 		);

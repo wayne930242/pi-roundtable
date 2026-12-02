@@ -7,9 +7,16 @@ import type {
 } from "../domain/conversation.ts";
 import type { ThinkingLevel } from "../domain/models.ts";
 import type { TurnConversation, TurnRequest } from "../domain/ports.ts";
+import type { HoldContext } from "../plugin-api/holds.ts";
+import { runnerGate } from "../runner/runner-session.ts";
+import type { RunnerBinding } from "../runner/runner-tools.ts";
 import { ConfirmationGate, unexpired } from "./extensions/confirmation-gate.ts";
 import { PromptSlot } from "./prompt-slot.ts";
-import type { ChannelSession, PiAgentRuntimeOptions } from "./runtime-types.ts";
+import type {
+	AgentSessions,
+	ChannelSession,
+	PiAgentRuntimeOptions,
+} from "./runtime-types.ts";
 import { revisionsKey, skillsKey } from "./runtime-types.ts";
 import {
 	conversationChanged,
@@ -92,26 +99,27 @@ export class ConversationSessions {
 
 	/**
 	 * One gate per conversation, restored from the store the first time it is used. An agent's
-	 * gate also judges its shell and file tools against the shared workspace.
+	 * gate also judges its shell and file tools against the shared workspace; the gate of a
+	 * conversation the runner serves judges them against its workspace there, at the runner's tiers.
 	 */
-	async gate(key: ChannelKey, agent: boolean): Promise<ConfirmationGate> {
+	async gate(
+		key: ChannelKey,
+		agent: boolean,
+		runner?: RunnerBinding,
+	): Promise<ConfirmationGate> {
 		let gate = this.#gates.get(key);
 		if (!gate) {
 			const agents = agent ? this.#options.agents : undefined;
+			const inRunner = runner ? runnerGate(runner, this.#tiers) : undefined;
 			gate = new ConfirmationGate(
 				this.#factory.link().holds,
 				this.#options.owner,
 				await this.#options.confirmations.load(key),
-				// A chat-only host's agents have no shell, so their gate judges no workspace.
-				agents && this.#options.agentTools !== "chat-only"
-					? {
-							workspace: agents.workDir,
-							...(agents.scratchDir ? { scratchDir: agents.scratchDir } : {}),
-						}
-					: {},
-				this.#tiers,
+				inRunner?.context ?? this.#hostContext(agents),
+				inRunner?.tiers ?? this.#tiers,
 				// Owner sessions have no shell workspace but still send files from their own directory.
-				agents ? agents.workDir : this.#factory.cwd(undefined),
+				runner?.workspace ??
+					(agents ? agents.workDir : this.#factory.cwd(undefined)),
 				undefined,
 				// A disabled principal cannot approve, so it is not named as one who can.
 				async (id) => {
@@ -138,6 +146,16 @@ export class ConversationSessions {
 			this.#restored.delete(key);
 		}
 		return gate;
+	}
+
+	/** What an agent's gate judges on the host; a chat-only host's agents have no shell, so none. */
+	#hostContext(agents: AgentSessions | undefined): HoldContext {
+		return agents && this.#options.agentTools !== "chat-only"
+			? {
+					workspace: agents.workDir,
+					...(agents.scratchDir ? { scratchDir: agents.scratchDir } : {}),
+				}
+			: {};
 	}
 
 	slot(key: ChannelKey): PromptSlot {
@@ -185,14 +203,20 @@ export class ConversationSessions {
 					this.#restored.delete(key);
 					await this.#options.confirmations.save(key, undefined);
 				}
+				const home = agent?.home ?? channel;
+				const kind = request?.kind ?? "owner";
 				return this.#factory.create(
-					agent?.home ?? channel,
+					home,
 					history,
-					await this.gate(key, agent !== undefined),
+					await this.gate(
+						key,
+						agent !== undefined,
+						this.#factory.runnerFor({ agent: agent !== undefined, kind }, home),
+					),
 					this.slot(key),
 					ownerAttachmentDir(this.#options.dataDir, channel),
 					agent,
-					request?.kind ?? "owner",
+					kind,
 					conversation,
 				);
 			})();

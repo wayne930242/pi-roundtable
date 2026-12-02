@@ -166,6 +166,22 @@ describe("defineRoundtable", () => {
 		).rejects.toBeInstanceOf(ConfigError);
 	});
 
+	test("a configured runner reaches the environment, and its plugin joins before the runtime and the agent server", async () => {
+		const runner = { driver: "docker", image: "pi-roundtable-runner" } as const;
+		const { options, plugins } = await defineRoundtable({ ...config, runner });
+		expect(options.environment?.runner).toMatchObject({
+			...runner,
+			minTier: "member",
+		});
+		const names = plugins.map((plugin) => plugin.name);
+		expect(names.indexOf("runner")).toBe(names.indexOf("runtime") - 1);
+		const without = await defineRoundtable(config);
+		expect(without.options.environment?.runner).toBeUndefined();
+		expect(without.plugins.map((plugin) => plugin.name)).not.toContain(
+			"runner",
+		);
+	});
+
 	test("an addon is left out when its switch is off, and its services with it", async () => {
 		const { plugins } = await defineRoundtable({
 			...config,

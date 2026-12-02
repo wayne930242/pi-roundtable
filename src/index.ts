@@ -456,6 +456,11 @@ export type {
 	ConversationTurnInput,
 	ConversationTurns,
 } from "./core/routing/conversation-turns.ts";
+export type {
+	RunnerConfig,
+	RunnerDriverConfig,
+	RunnerSettings,
+} from "./core/runner/settings.ts";
 export type { ToolTiers, ToolTierTable } from "./core/runtime/tool-tiers.ts";
 export type { ShellEnv, ShellEnvConfig } from "./core/shared/child-env.ts";
 export {
@@ -468,3 +473,7 @@ export {
 	ReplyFileError,
 	withReplyFiles,
 } from "./core/shared/reply-files.ts";
+export type {
+	WorkspaceFile,
+	WorkspaceFiles,
+} from "./core/shared/workspace-files.ts";

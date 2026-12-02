@@ -15,6 +15,8 @@ export interface HoldContext {
 	workspace?: string;
 	/** The session's scratch dir, where its shell's TMPDIR points; writes and removals inside it run. */
 	scratchDir?: string;
+	/** Set when the session's tools run in the runner: `workspace` and `scratchDir` are its paths. */
+	runner?: true;
 }
 
 /**

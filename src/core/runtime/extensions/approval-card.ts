@@ -17,6 +17,14 @@ const CARD_INPUT_CHARS = 1_500;
 const CARD_HIDDEN_KEYS = 20;
 const CARD_KEY_CHARS = 40;
 
+/** The size of a file a held call sends by path, or undefined when it cannot be told. */
+export type FileSizeOf = (path: string) => number | undefined;
+
+/** Sizes read from the host's disk, relative paths against `workspace`. */
+export function hostFileSizes(workspace: string | undefined): FileSizeOf {
+	return (path) => fileSize(path, workspace);
+}
+
 /** What an approval card shows of a call's input; see `approvalCard`. */
 export interface CardLimits {
 	/**
@@ -49,6 +57,16 @@ export function approvalCard(
 	limits: CardLimits = {},
 	parameters?: unknown,
 ): string {
+	return approvalCardSized(call, hostFileSizes(workspace), limits, parameters);
+}
+
+/** `approvalCard` with the files' sizes told by `sizeOf`, as the gate of a session the runner serves tells none. */
+export function approvalCardSized(
+	call: HeldCall,
+	sizeOf: FileSizeOf,
+	limits: CardLimits = {},
+	parameters?: unknown,
+): string {
 	const valueChars = limits.valueChars ?? CARD_VALUE_CHARS;
 	const totalChars = limits.totalChars ?? CARD_INPUT_CHARS;
 	const fields = schemaFields(objectInput(call.input), parameters);
@@ -56,7 +74,7 @@ export function approvalCard(
 		? fieldList(fields, { valueChars, totalChars })
 		: `\`\`\`json\n${shownInput(call.input, valueChars, totalChars).replaceAll("```", "`\u200b``")}\n\`\`\``;
 	const files = pathFiles(call.input).map(
-		(path) => `\n-# ${messages().cardFile(path, fileSize(path, workspace))}`,
+		(path) => `\n-# ${messages().cardFile(path, sizeOf(path))}`,
 	);
 	return `**${call.action}**\n-# \`${call.tool}\`\n${body}${files.join("")}`;
 }
@@ -142,8 +160,17 @@ export function approvalDetails(
 	workspace?: string,
 	copy?: ApprovalDetails["copy"],
 ): ApprovalDetails {
+	return approvalDetailsSized(call, hostFileSizes(workspace), copy);
+}
+
+/** `approvalDetails` with the files' sizes told by `sizeOf`; see `approvalCardSized`. */
+export function approvalDetailsSized(
+	call: HeldCall,
+	sizeOf: FileSizeOf,
+	copy?: ApprovalDetails["copy"],
+): ApprovalDetails {
 	const files = pathFiles(call.input).map((path) => {
-		const bytes = fileSize(path, workspace);
+		const bytes = sizeOf(path);
 		return bytes === undefined ? { path } : { path, bytes };
 	});
 	return {

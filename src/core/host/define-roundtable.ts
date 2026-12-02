@@ -9,6 +9,7 @@ import { discordAdminPlugin } from "../builtin/discord-admin.ts";
 import { identityPlugin } from "../builtin/identity.ts";
 import { modulesPlugin, schedulerPlugin } from "../builtin/modules.ts";
 import { promptsPlugin } from "../builtin/prompts.ts";
+import { runnerPlugin } from "../builtin/runner.ts";
 import { seedsPlugin } from "../builtin/seeds.ts";
 import { skillsPlugin } from "../builtin/skills.ts";
 import {
@@ -347,6 +348,7 @@ export async function defineRoundtable(
 				...(input.shellEnv ? { shellEnv: input.shellEnv } : {}),
 				characterSkins: config.characters.skins,
 				agentTools: config.agentTools,
+				...(config.runner ? { runner: config.runner } : {}),
 			},
 			database: { url: config.databaseUrl },
 			dataDir: config.dataDir,
@@ -410,6 +412,8 @@ export async function defineRoundtable(
 				config.conversations.keep,
 			),
 			modesPlugin(),
+			// Before the runtime and the agent server, whose sessions run their shells in it.
+			...(config.runner ? [runnerPlugin({ dataDir: config.dataDir })] : []),
 			runtimePlugin({
 				imageTool: config.imageTool,
 				owner,

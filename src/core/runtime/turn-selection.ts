@@ -36,7 +36,10 @@ export function selectTurn(
 		tier !== "owner";
 	const wanted = turnTools(
 		{
-			selected: factory.toolsFor(request.selection),
+			selected: factory.toolsFor(
+				request.selection,
+				channelSession.runner !== undefined,
+			),
 			held: request.confirmed && pending ? pending.calls : [],
 			tier,
 			withheld,

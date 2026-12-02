@@ -23,6 +23,9 @@ import {
 import { type Speaker, THE_SPEAKER } from "../identity/speakers.ts";
 import type { LinkedSessions } from "../plugin-api/plugin.ts";
 import { toolTurn } from "../plugin-api/tool-turn.ts";
+import { runnerPromptExtension } from "../runner/runner-prompt.ts";
+import { runnerBinding, runnerServes } from "../runner/runner-session.ts";
+import type { RunnerBinding } from "../runner/runner-tools.ts";
 import { activeToolsExtension } from "../shared/active-tools.ts";
 import { attachFileExtension } from "../shared/attach-file-tool.ts";
 import { packageDir } from "../shared/package-dir.ts";
@@ -50,6 +53,7 @@ import type {
 	ChannelSession,
 	CompactionEnd,
 	PiAgentRuntimeOptions,
+	WorkerScope,
 } from "./runtime-types.ts";
 import {
 	type LoadedSkill,
@@ -140,24 +144,43 @@ export class SessionFactory {
 	/**
 	 * The tools a selection turns into. A chat-only host refuses a selection that names a shell or
 	 * file tool, whatever built it (the agent team, `context.turns`, a plugin), so the turn fails
-	 * closed before any session runs it.
+	 * closed before any session runs it, unless the runner serves the session (`runnerServed`).
 	 */
-	toolsFor(selection: ToolSelection): string[] {
+	toolsFor(selection: ToolSelection, runnerServed = false): string[] {
 		return toolsFor(
 			selection,
 			this,
 			this.#options.logger,
 			this.#options.imageTool === "selected",
+			runnerServed,
 		);
 	}
 
 	/** The tools of a task beside a turn: its selection without what it excludes, and it never asks. */
-	taskTools(selection: ToolSelection, exclude: readonly string[]): string[] {
+	taskTools(
+		selection: ToolSelection,
+		exclude: readonly string[],
+		runnerServed = false,
+	): string[] {
 		return taskTools(
-			() => this.toolsFor(selection),
+			() => this.toolsFor(selection, runnerServed),
 			exclude,
 			this.#options.logger,
 		);
+	}
+
+	/**
+	 * Where the runner runs the tools of a session of `kind`, an agent's or not, whose conversation's
+	 * home is `home`; undefined without a runner or for a session it does not serve.
+	 */
+	runnerFor(
+		session: { agent: boolean; kind: string },
+		home: ChannelKey,
+	): RunnerBinding | undefined {
+		const { runner } = this.#options;
+		return runner && runnerServes(session, this.chatOnly)
+			? runnerBinding(runner, home)
+			: undefined;
 	}
 
 	/** Every tool startup refuses to run without: the plugins', the core's, and the session tools'. */
@@ -270,11 +293,8 @@ export class SessionFactory {
 		kind: string,
 		/** Whom the conversation serves, fixed for the session's life. */
 		conversation: SessionConversation,
-		/**
-		 * A worker's: the conversation whose running turn it acts in, and that conversation's memory
-		 * policy, which it keeps rather than reading its own kind's.
-		 */
-		worker?: { turn: ChannelKey; memory: SessionContext["memory"] },
+		/** A worker's: the turn it acts in, and that conversation's memory policy and runner place. */
+		worker?: WorkerScope,
 	): Promise<ChannelSession> {
 		const { agentDir, model, thinking, logger } = this.#options;
 		// An agent's prompt is set before each run; the other kinds are refused here, before a session is built.
@@ -291,6 +311,9 @@ export class SessionFactory {
 		// The running turn is the conversation's: an agent's seat in a group, or its own channel; a
 		// worker's is the turn that started it.
 		const turnKey = worker?.turn ?? agent?.session ?? channel;
+		const runner = worker
+			? worker.runner
+			: this.runnerFor({ agent: agent !== undefined, kind }, channel);
 		const deps = this.#deps;
 		const state = {
 			tools: [] as readonly string[],
@@ -303,6 +326,7 @@ export class SessionFactory {
 				return deps.withholdsMemory(turnKey) ? "none" : memory;
 			},
 			draws: new MemoryDraws(),
+			...(runner ? { runner } : {}),
 		};
 		const awaited = planOrder(this.plan).flatMap(
 			(tool) => tool.snapshot().awaitTools ?? [],
@@ -344,7 +368,7 @@ export class SessionFactory {
 			},
 			conversation,
 			addressee,
-			...sessionWorkspace(cwd, agents, this.chatOnly),
+			...sessionWorkspace(cwd, agents, this.chatOnly, runner),
 			attachmentDir,
 			get memory() {
 				return state.memory;
@@ -420,6 +444,9 @@ export class SessionFactory {
 						// A worker writes a report for the turn, not a reply on its surface.
 						worker ? undefined : deps.formatting(turnKey),
 					),
+					...(runner
+						? { runnerPrompt: runnerPromptExtension(runner, () => state.tools) }
+						: {}),
 					activeTools: activeToolsExtension(() => state.tools),
 				}),
 			],
@@ -436,6 +463,7 @@ export class SessionFactory {
 				agents,
 				this.chatOnly,
 				this.#options.shellEnv,
+				runner,
 			),
 			thinkingLevel: thinking,
 			modelRuntime: this.#modelRuntime,
