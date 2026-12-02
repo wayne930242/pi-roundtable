@@ -3511,11 +3511,11 @@ That turn is a background turn for `POLL_TARGET` (name `"poll"`), not a message,
 | Duration | 1 minute to 7 days, and no longer than the surface's `limits.maxDurationMs` |
 | Answers | 2 to the surface's `limits.answers` (10 on Discord), each different; question and answer lengths as the surface's `limits` say (300 and 55 on Discord) |
 | Open polls | at most 3 at once in one conversation |
-| Results that cannot be read | tried again for an hour after the end; then the turn says they could not be read |
+| Results that cannot be read | tried again for an hour after the end, or after the restart that picked the poll up; then the turn says they could not be read |
 | Kept | each poll is a row of `roundtable_polls` (question, answers, starter, results with voter names), deleted 30 days after its result turn ran |
 
 `poll_create` refuses, with a sentence the model reads, on a surface without `polls` (naming the surface's `label`), in a conversation whose claim takes no background turns or would skip the starter's (`backgroundRefusal`), in a turn nobody is named for, and past the limits above.
-The host stores each step, so a restart picks up where it was: a poll whose deadline passed while the process was down ends at the next start, and a claim on its row keeps two processes from reporting it twice.
+The host stores each step, so a restart picks up where it was: a poll whose deadline passed while the process was down ends at the next start, and a claim on its row keeps two processes from reporting it twice. A process that starts while another is posting a poll, or running its result turn, leaves it to that process for a while (2 minutes for a post, 3 hours for a result turn) and takes it over only if it is still unfinished then. A host that is shutting down starts no poll.
 The agent server's claim answers `POLL_TARGET` in agents' channels (not in groups); a plugin's own claim that should hear its polls' results answers it in its `background` beside its own target, or spreads in [`pollResultTurns`](#shared-hosts-preset-shared) from `pi-roundtable/kit` when poll results are all it answers there.
 
 On Discord the bot needs the Send Polls and Read Message History permissions in the channel; Discord keeps a poll open for whole hours, so the host ends it at the deadline itself.

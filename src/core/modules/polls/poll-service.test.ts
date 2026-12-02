@@ -49,7 +49,7 @@ const OWEN: Speaker = {
 let sql: SQL;
 let pg: PgPollStore;
 beforeAll(async () => {
-	sql = await migratedPool(PgPollStore.migration);
+	sql = await migratedPool(...PgPollStore.migrations());
 	pg = PgPollStore.attach(sql);
 });
 afterAll(async () => {
@@ -62,7 +62,7 @@ afterAll(async () => {
 /** The store, seeing only the channel's polls when a service starts, as if no other test left any. */
 function scoped(channel: ChannelKey): PollStore {
 	return {
-		create: (poll, max) => pg.create(poll, max),
+		create: (poll, max, unpostedBefore) => pg.create(poll, max, unpostedBefore),
 		posted: (id, surfaceId) => pg.posted(id, surfaceId),
 		discard: (id) => pg.discard(id),
 		get: (id) => pg.get(id),
@@ -70,8 +70,10 @@ function scoped(channel: ChannelKey): PollStore {
 		unfinished: async () =>
 			(await pg.unfinished()).filter((poll) => poll.channel === channel),
 		claimEnd: (id, reason, now) => pg.claimEnd(id, reason, now),
-		resume: (poll) => pg.resume(poll),
+		resume: (poll, staleBefore) => pg.resume(poll, staleBefore),
 		finish: (poll, finding) => pg.finish(poll, finding),
+		claimReport: (poll, now) => pg.claimReport(poll, now),
+		releaseReport: (poll) => pg.releaseReport(poll),
 		report: (poll, outcome) => pg.report(poll, outcome),
 		prune: async () => 0,
 	};
@@ -124,6 +126,8 @@ function world(
 		runsAs?: (turn: BackgroundTurn) => Promise<BackgroundRunsAs>;
 		background?: (turn: BackgroundTurn) => Promise<ScheduledOutcome>;
 		channel?: ChannelKey;
+		/** Changes the store the service sees, such as one call of it. */
+		store?: (store: PollStore) => PollStore;
 	} = {},
 ): World {
 	const polls = options.polls ?? fakeSurfacePolls();
@@ -144,7 +148,7 @@ function world(
 		sendReply: async () => undefined,
 	};
 	const service = new PollService({
-		store: scoped(channel),
+		store: options.store ? options.store(scoped(channel)) : scoped(channel),
 		surfaces: {
 			of: (channel) =>
 				channel.startsWith("fake:")
@@ -178,6 +182,24 @@ function world(
 			await service.idle();
 		},
 	};
+}
+
+/** A promise a test opens when it chooses. */
+function gate() {
+	let open = () => {};
+	const wait = new Promise<void>((resolve) => {
+		open = resolve;
+	});
+	return { wait, open: () => open() };
+}
+
+/** Waits, in real time, until the check holds. */
+async function until(done: () => boolean | Promise<boolean>): Promise<void> {
+	const deadline = Date.now() + 3_000;
+	while (!(await done())) {
+		if (Date.now() > deadline) throw new Error("timed out");
+		await Bun.sleep(2);
+	}
 }
 
 const ASK = {
@@ -374,6 +396,136 @@ describeDb("polls", () => {
 		await after.service.idle();
 		expect(after.turns.map((turn) => turn.turnId)).toEqual([`poll-${poll.id}`]);
 		expect((await pg.get(poll.id))?.status).toBe("reported");
+		await after.service.stop();
+	});
+
+	test("a process that starts while another posts keeps the poll, which is then ended and reported once", async () => {
+		const time = manualTime();
+		const polls = fakeSurfacePolls();
+		const posting = gate();
+		const slow: FakeSurfacePolls = {
+			...polls,
+			post: async (channel, poll) => {
+				await posting.wait;
+				return polls.post(channel, poll);
+			},
+		};
+		const a = world({ time, polls: slow });
+		await a.service.start();
+		const made = a.service.create(a.channel, ANN, ASK);
+		await until(async () =>
+			(await pg.unfinished()).some((poll) => poll.channel === a.channel),
+		);
+		const b = world({ time, polls, channel: a.channel });
+		await b.service.start();
+		await b.service.idle();
+		posting.open();
+		const poll = await made;
+		expect((await pg.get(poll.id))?.surfacePollId).toBe("fake-poll-1");
+		time.advance(30 * 60_000);
+		await a.service.idle();
+		await b.service.idle();
+		expect([...a.turns, ...b.turns].map((turn) => turn.turnId)).toEqual([
+			`poll-${poll.id}`,
+		]);
+		await a.service.stop();
+		await b.service.stop();
+	});
+
+	test("a post whose row is gone when it is recorded is closed on the surface and refused", async () => {
+		const w = world({
+			store: (store) => ({ ...store, posted: async () => false }),
+		});
+		await w.service.start();
+		const made = w.service.create(w.channel, ANN, ASK);
+		await expect(made).rejects.toBeInstanceOf(PollError);
+		await expect(made).rejects.toThrow(
+			"The poll was posted, but another process cleared it meanwhile",
+		);
+		expect(w.polls.posted[0]?.ended).toBe(true);
+		await w.service.stop();
+	});
+
+	test("once the host drains, no poll is started", async () => {
+		const w = world();
+		await w.service.start();
+		w.service.beginDrain();
+		await expect(w.service.create(w.channel, ANN, ASK)).rejects.toThrow(
+			"The host is shutting down, so no poll can be started now",
+		);
+		expect(w.polls.posted).toEqual([]);
+		await w.service.stop();
+	});
+
+	test("a process that starts while another runs a poll's result turn runs none of its own", async () => {
+		const time = manualTime();
+		const polls = fakeSurfacePolls();
+		const answering = gate();
+		const asked: BackgroundTurn[] = [];
+		const a = world({
+			time,
+			polls,
+			background: async (turn) => {
+				asked.push(turn);
+				await answering.wait;
+				return { status: "ran" };
+			},
+		});
+		await a.service.start();
+		const poll = await a.service.create(a.channel, ANN, ASK);
+		time.advance(30 * 60_000);
+		await until(() => asked.length === 1);
+		const b = world({ time, polls, channel: a.channel });
+		await b.service.start();
+		await b.service.idle();
+		answering.open();
+		await a.service.idle();
+		expect((await pg.get(poll.id))?.status).toBe("reported");
+		// Past the lease, the other process looks again and finds it reported.
+		time.advance(4 * 3_600_000);
+		await b.service.idle();
+		expect(b.turns).toEqual([]);
+		expect(asked).toHaveLength(1);
+		await a.service.stop();
+		await b.service.stop();
+	});
+
+	test("a result turn whose process died while running it is run again once its claim is old", async () => {
+		const time = manualTime();
+		const before = world({ time });
+		await before.service.start();
+		const poll = await before.service.create(before.channel, ANN, ASK);
+		await before.service.stop();
+		const claimed = await pg.claimEnd(poll.id, "deadline", time.now());
+		const ended = claimed && (await pg.finish(claimed, { kind: "gone" }));
+		if (!ended) throw new Error("not ended");
+		expect(await pg.claimReport(ended, time.now())).toBeDefined();
+		const after = world({ time, channel: before.channel });
+		await after.service.start();
+		await after.service.idle();
+		expect(after.turns).toEqual([]);
+		await after.pass(4 * 3_600_000);
+		expect(after.turns.map((turn) => turn.turnId)).toEqual([`poll-${poll.id}`]);
+		await after.service.stop();
+	});
+
+	test("a poll left ending through a long downtime gets the full hour of tries after the restart", async () => {
+		const time = manualTime();
+		const polls = fakeSurfacePolls();
+		const before = world({ time, polls });
+		await before.service.start();
+		const poll = await before.service.create(before.channel, ANN, ASK);
+		await before.service.stop();
+		await pg.claimEnd(poll.id, "deadline", time.now());
+		time.advance(2 * 3_600_000);
+		polls.failNext(1);
+		const after = world({ time, polls, channel: before.channel });
+		await after.service.start();
+		await after.service.idle();
+		expect(after.turns).toEqual([]);
+		await after.pass(60_000);
+		expect(after.turns.map((turn) => turn.turnId)).toEqual([`poll-${poll.id}`]);
+		expect(after.turns[0]?.text).toContain("```json");
 		await after.service.stop();
 	});
 

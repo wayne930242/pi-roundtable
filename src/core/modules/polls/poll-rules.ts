@@ -9,13 +9,23 @@ export interface PollRules {
 	maxOpen: number;
 	minDurationMs: number;
 	maxDurationMs: number;
-	/** How long the results of an ended poll are tried, from the first try. */
+	/** How long the results of an ended poll are tried, from the first try or a restart. */
 	readForMs: number;
 	/** The first wait between tries, doubled each time up to `retryMaxMs`. */
 	retryFirstMs: number;
 	retryMaxMs: number;
 	/** How long a reported poll's row is kept. */
 	keepDays: number;
+	/**
+	 * How long a poll stored but not yet posted is left to the process posting it; after that
+	 * another process takes it for one whose process stopped, and discards it.
+	 */
+	postGraceMs: number;
+	/**
+	 * How long a result turn one process claimed is left to it; after that another process takes
+	 * it for one whose process stopped, and runs it. Longer than any result turn runs.
+	 */
+	reportLeaseMs: number;
 }
 
 export const POLL_RULES: PollRules = {
@@ -26,6 +36,8 @@ export const POLL_RULES: PollRules = {
 	retryFirstMs: 60_000,
 	retryMaxMs: 15 * 60_000,
 	keepDays: 30,
+	postGraceMs: 2 * 60_000,
+	reportLeaseMs: 3 * 3_600_000,
 };
 
 /** At least two answers, as every poll needs. */

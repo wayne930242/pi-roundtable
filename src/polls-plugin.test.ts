@@ -30,7 +30,7 @@ const OWNER: Speaker = {
 let sql: SQL;
 let host: TestPluginResult | undefined;
 beforeAll(async () => {
-	sql = await migratedPool(PgPollStore.migration);
+	sql = await migratedPool(...PgPollStore.migrations());
 });
 afterEach(async () => {
 	await host?.stop();

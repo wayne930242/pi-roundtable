@@ -109,27 +109,66 @@ export class PollService {
 			});
 		};
 		daily();
-		for (const poll of await this.#options.store.unfinished()) {
-			if (poll.status === "open") {
-				if (poll.surfacePollId) this.#arm(poll);
-				else {
-					// Never posted: the process stopped between storing and posting it.
-					await this.#options.store.discard(poll.id);
-					this.#options.logger.warn(
-						{ poll: poll.id },
-						"poll never posted; discarded",
-					);
-				}
-				continue;
+		for (const poll of await this.#options.store.unfinished())
+			await this.#pickUp(poll);
+	}
+
+	/**
+	 * Takes up a poll another process may have left: arms one open and posted; leaves one being
+	 * posted, or whose result turn runs, to its process for a while and looks again then; discards
+	 * one never posted; and finishes or reports the rest, as a new claim.
+	 */
+	async #pickUp(poll: Poll): Promise<void> {
+		const { store, logger } = this.#options;
+		const now = this.#now().getTime();
+		if (poll.status === "open") {
+			if (poll.surfacePollId) {
+				this.#arm(poll);
+				return;
 			}
-			const resumed = await this.#options.store.resume(poll);
-			if (!resumed) continue;
-			this.#track(
-				resumed.status === "ending"
-					? this.#finish(resumed, 0)
-					: this.#report(resumed),
-			);
+			const posting = poll.createdAt.getTime() + this.#rules.postGraceMs;
+			if (posting > now) {
+				this.#later(poll.id, posting - now);
+				return;
+			}
+			// Never posted: the process stopped between storing and posting it.
+			await store.discard(poll.id);
+			logger.warn({ poll: poll.id }, "poll never posted; discarded");
+			return;
 		}
+		const lease = this.#rules.reportLeaseMs;
+		if (poll.status === "ended" && poll.reportingAt) {
+			const held = poll.reportingAt.getTime() + lease;
+			if (held > now) {
+				this.#later(poll.id, held - now);
+				return;
+			}
+		}
+		const resumed = await store.resume(poll, new Date(now - lease));
+		if (!resumed) return;
+		this.#track(
+			resumed.status === "ending"
+				? this.#finish(resumed, 0, new Date(now))
+				: this.#report(resumed),
+		);
+	}
+
+	/** Reads the poll again after `ms` and takes it up then, unless it was reported meanwhile. */
+	#later(id: number, ms: number): void {
+		this.#armed.get(id)?.();
+		this.#armed.set(
+			id,
+			this.#timer(ms, () => {
+				this.#armed.delete(id);
+				if (this.#stopped) return;
+				this.#track(
+					(async () => {
+						const poll = await this.#options.store.get(id);
+						if (poll && poll.status !== "reported") await this.#pickUp(poll);
+					})(),
+				);
+			}),
+		);
 	}
 
 	/** Starts no new work; what is stored is picked up at the next start. */
@@ -165,6 +204,10 @@ export class PollService {
 		request: PollRequest,
 	): Promise<Poll> {
 		const { store } = this.#options;
+		if (this.#stopped)
+			throw new PollError(
+				"The host is shutting down, so no poll can be started now; start it again once the host is back.",
+			);
 		const polls = pollsOf(this.#options.surfaces, channel);
 		const asked = checked(request, polls.limits, this.#rules);
 		const starter = {
@@ -174,7 +217,8 @@ export class PollService {
 			tier: speaker.tier,
 		};
 		await this.#comesBack(channel, starter);
-		const closesAt = new Date(this.#now().getTime() + asked.durationMs);
+		const now = this.#now();
+		const closesAt = new Date(now.getTime() + asked.durationMs);
 		const made = await store.create(
 			{
 				channel,
@@ -183,8 +227,10 @@ export class PollService {
 				answers: asked.answers,
 				multi: asked.multi,
 				closesAt,
+				createdAt: now,
 			},
 			this.#rules.maxOpen,
+			new Date(now.getTime() - this.#rules.postGraceMs),
 		);
 		if ("reached" in made)
 			throw new PollError(
@@ -203,13 +249,20 @@ export class PollService {
 			await store.discard(poll.id);
 			throw new PollError(`The poll could not be posted: ${messageOf(error)}`);
 		}
+		let kept: boolean;
 		try {
-			await store.posted(poll.id, pollId);
+			kept = await store.posted(poll.id, pollId);
 		} catch (error) {
 			// A poll the host cannot keep is closed again rather than left open with no one to read it.
 			await polls.end(channel, pollId).catch(() => undefined);
 			await store.discard(poll.id).catch(() => undefined);
 			throw error;
+		}
+		if (!kept) {
+			await polls.end(channel, pollId).catch(() => undefined);
+			throw new PollError(
+				"The poll was posted, but another process cleared it meanwhile, so it was closed again; start it again.",
+			);
 		}
 		const posted = { ...poll, surfacePollId: pollId };
 		this.#arm(posted);
@@ -329,7 +382,7 @@ export class PollService {
 		if (!claimed) return undefined;
 		this.#armed.get(id)?.();
 		this.#armed.delete(id);
-		this.#track(this.#finish(claimed, 0));
+		this.#track(this.#finish(claimed, 0, claimed.endingSince ?? this.#now()));
 		return claimed;
 	}
 
@@ -342,8 +395,11 @@ export class PollService {
 		this.#running.add(tracked);
 	}
 
-	/** Ends the poll on its surface and reads it, trying again for a while; then stores it and reports. */
-	async #finish(poll: Poll, tries: number): Promise<void> {
+	/**
+	 * Ends the poll on its surface and reads it, trying again for `readForMs` from `since` (when
+	 * this process took the poll, as it ended or at a restart); then stores it and reports.
+	 */
+	async #finish(poll: Poll, tries: number, since: Date): Promise<void> {
 		if (this.#stopped) return;
 		const { logger, store } = this.#options;
 		let finding: PollFinding;
@@ -356,8 +412,8 @@ export class PollService {
 			finding =
 				results === "gone" ? { kind: "gone" } : { kind: "results", results };
 		} catch (error) {
-			const since = (poll.endingSince ?? this.#now()).getTime();
-			const left = since + this.#rules.readForMs - this.#now().getTime();
+			const left =
+				since.getTime() + this.#rules.readForMs - this.#now().getTime();
 			if (left > 0) {
 				const wait = Math.min(
 					this.#rules.retryFirstMs * 2 ** tries,
@@ -372,7 +428,7 @@ export class PollService {
 					poll.id,
 					this.#timer(wait, () => {
 						this.#armed.delete(poll.id);
-						this.#track(this.#finish(poll, tries + 1));
+						this.#track(this.#finish(poll, tries + 1, since));
 					}),
 				);
 				return;
@@ -385,13 +441,21 @@ export class PollService {
 		await this.#report(ended);
 	}
 
-	/** Runs the result turn as the starter and records how it went; left for the next start while stopping. */
-	async #report(poll: Poll): Promise<void> {
+	/**
+	 * Claims the result turn, runs it as the starter, and records how it went; while stopping, it is
+	 * left for the next start. The claim keeps a process that starts meanwhile from running it too.
+	 */
+	async #report(ended: Poll): Promise<void> {
 		if (this.#stopped) return;
 		const { conversations, store, logger } = this.#options;
+		const poll = await store.claimReport(ended, this.#now());
+		if (!poll) return;
 		const outcome = await conversations.background(this.#turn(poll));
-		// A turn the stopping host refused is reported by the next process instead.
-		if (outcome.status !== "ran" && this.#stopped) return;
+		// A turn the stopping host refused is reported by the next process instead, at once.
+		if (outcome.status !== "ran" && this.#stopped) {
+			await store.releaseReport(poll);
+			return;
+		}
 		if (outcome.status !== "ran")
 			logger.warn(
 				{ poll: poll.id, channel: poll.channel, outcome },

@@ -34,6 +34,8 @@ export interface NewPoll {
 	answers: readonly string[];
 	multi: boolean;
 	closesAt: Date;
+	/** When it was started, by the clock of the process that started it. */
+	createdAt: Date;
 }
 
 export interface Poll extends NewPoll {
@@ -47,21 +49,26 @@ export interface Poll extends NewPoll {
 	outcome?: string;
 	/** Raised by every claim of an unfinished poll; a write by an older claim is refused. */
 	attempt: number;
-	createdAt: Date;
 	/** When ending began, from which reading its results is retried for a while. */
 	endingSince?: Date;
+	/** When a process began running its result turn; another leaves it to that one for a while. */
+	reportingAt?: Date;
 }
 
 /** The polls, as the poll service keeps them. */
 export interface PollStore {
-	/** Stores an open poll, unless the channel has `maxOpen` open or ending already: then that count. */
+	/**
+	 * Stores an open poll, unless the channel has `maxOpen` open or ending already: then that count.
+	 * A poll never posted and started before `unpostedBefore` is not counted: its process stopped.
+	 */
 	create(
 		poll: NewPoll,
 		maxOpen: number,
+		unpostedBefore: Date,
 	): Promise<{ created: Poll } | { reached: number }>;
-	/** Records the surface's id once the poll is posted. */
-	posted(id: number, surfacePollId: string): Promise<void>;
-	/** Deletes an open poll that was never posted. */
+	/** Records the surface's id once the poll is posted; false when its row is no longer open and unposted. */
+	posted(id: number, surfacePollId: string): Promise<boolean>;
+	/** Deletes an open poll that was never posted; one posted meanwhile stays. */
 	discard(id: number): Promise<void>;
 	get(id: number): Promise<Poll | undefined>;
 	/** The channel's posted polls still open, oldest first. */
@@ -74,10 +81,17 @@ export interface PollStore {
 		reason: PollEndReason,
 		now: Date,
 	): Promise<Poll | undefined>;
-	/** Takes an ending or ended poll again, as seen; undefined when another claim took it meanwhile. */
-	resume(poll: Poll): Promise<Poll | undefined>;
+	/**
+	 * Takes an ending or ended poll again, as seen; undefined when another claim took it meanwhile,
+	 * or when it is ended and its result turn was claimed at or after `staleBefore`.
+	 */
+	resume(poll: Poll, staleBefore: Date): Promise<Poll | undefined>;
 	/** Stores what ending found, for the claim that holds it; undefined when it no longer does. */
 	finish(poll: Poll, finding: PollFinding): Promise<Poll | undefined>;
+	/** Marks the ended poll's result turn as running from `now`; undefined when the claim no longer holds it. */
+	claimReport(poll: Poll, now: Date): Promise<Poll | undefined>;
+	/** Takes that mark off again, for a turn the stopping host did not run. */
+	releaseReport(poll: Poll): Promise<void>;
 	/** Records how the result turn ended, for the claim that holds it; false when it no longer does. */
 	report(poll: Poll, outcome: string): Promise<boolean>;
 	/** Deletes the polls reported before `before`; resolves how many. */
@@ -103,6 +117,7 @@ interface Row {
 	attempt: number;
 	created_at: Date;
 	ending_since: Date | null;
+	reporting_at: Date | null;
 }
 
 function toPoll(row: Row): Poll {
@@ -131,6 +146,7 @@ function toPoll(row: Row): Poll {
 			: {}),
 		...(row.outcome ? { outcome: row.outcome } : {}),
 		...(row.ending_since ? { endingSince: row.ending_since } : {}),
+		...(row.reporting_at ? { reportingAt: row.reporting_at } : {}),
 	};
 }
 
@@ -176,7 +192,16 @@ export class PgPollStore implements PollStore {
 	};
 
 	static migrations(): Migration[] {
-		return [PgPollStore.migration];
+		return [
+			PgPollStore.migration,
+			{
+				// Polls stored before have no running result turn marked: one ended is reported at once.
+				name: "roundtable-polls-reporting",
+				up: async (sql) => {
+					await sql`ALTER TABLE roundtable_polls ADD COLUMN IF NOT EXISTS reporting_at timestamptz`;
+				},
+			},
+		];
 	}
 
 	/** The store over the host's migrated pool. */
@@ -188,21 +213,23 @@ export class PgPollStore implements PollStore {
 	async create(
 		poll: NewPoll,
 		maxOpen: number,
+		unpostedBefore: Date,
 	): Promise<{ created: Poll } | { reached: number }> {
 		return this.#sql.begin(async (tx) => {
 			await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`roundtable-polls/channel:${poll.channel}`}, 0))`;
 			const [count]: { count: string | number }[] = await tx`
 				SELECT count(*) AS count FROM roundtable_polls
-				WHERE channel_key = ${poll.channel} AND status IN ('open', 'ending')`;
+				WHERE channel_key = ${poll.channel} AND status IN ('open', 'ending')
+					AND NOT (surface_poll_id IS NULL AND created_at < ${unpostedBefore})`;
 			const open = Number(count?.count ?? 0);
 			if (open >= maxOpen) return { reached: open };
 			const { starter } = poll;
 			const rows: Row[] = await tx`
 				INSERT INTO roundtable_polls (channel_key, starter_principal_id, starter_id, starter_name,
-					starter_tier, question, answers, multi, closes_at)
+					starter_tier, question, answers, multi, closes_at, created_at)
 				VALUES (${poll.channel}, ${starter.principalId}, ${starter.id}, ${starter.name},
 					${starter.tier}, ${poll.question}, ${JSON.stringify(poll.answers)}, ${poll.multi},
-					${poll.closesAt})
+					${poll.closesAt}, ${poll.createdAt})
 				RETURNING *`;
 			const [row] = rows;
 			if (!row) throw new Error("the poll insert returned no row");
@@ -210,15 +237,18 @@ export class PgPollStore implements PollStore {
 		});
 	}
 
-	async posted(id: number, surfacePollId: string): Promise<void> {
-		await this.#sql`
+	async posted(id: number, surfacePollId: string): Promise<boolean> {
+		const rows: unknown[] = await this.#sql`
 			UPDATE roundtable_polls SET surface_poll_id = ${surfacePollId}
-			WHERE id = ${id} AND status = 'open'`;
+			WHERE id = ${id} AND status = 'open' AND surface_poll_id IS NULL
+			RETURNING id`;
+		return rows.length > 0;
 	}
 
 	async discard(id: number): Promise<void> {
 		await this.#sql`
-			DELETE FROM roundtable_polls WHERE id = ${id} AND status = 'open'`;
+			DELETE FROM roundtable_polls
+			WHERE id = ${id} AND status = 'open' AND surface_poll_id IS NULL`;
 	}
 
 	async get(id: number): Promise<Poll | undefined> {
@@ -254,12 +284,28 @@ export class PgPollStore implements PollStore {
 		return rows[0] ? toPoll(rows[0]) : undefined;
 	}
 
-	async resume(poll: Poll): Promise<Poll | undefined> {
+	async resume(poll: Poll, staleBefore: Date): Promise<Poll | undefined> {
 		const rows: Row[] = await this.#sql`
-			UPDATE roundtable_polls SET attempt = attempt + 1
-			WHERE id = ${poll.id} AND status IN ('ending', 'ended') AND attempt = ${poll.attempt}
+			UPDATE roundtable_polls SET attempt = attempt + 1, reporting_at = NULL
+			WHERE id = ${poll.id} AND attempt = ${poll.attempt}
+				AND (status = 'ending' OR (status = 'ended'
+					AND (reporting_at IS NULL OR reporting_at < ${staleBefore})))
 			RETURNING *`;
 		return rows[0] ? toPoll(rows[0]) : undefined;
+	}
+
+	async claimReport(poll: Poll, now: Date): Promise<Poll | undefined> {
+		const rows: Row[] = await this.#sql`
+			UPDATE roundtable_polls SET reporting_at = ${now}
+			WHERE id = ${poll.id} AND status = 'ended' AND attempt = ${poll.attempt}
+			RETURNING *`;
+		return rows[0] ? toPoll(rows[0]) : undefined;
+	}
+
+	async releaseReport(poll: Poll): Promise<void> {
+		await this.#sql`
+			UPDATE roundtable_polls SET reporting_at = NULL
+			WHERE id = ${poll.id} AND status = 'ended' AND attempt = ${poll.attempt}`;
 	}
 
 	async finish(poll: Poll, finding: PollFinding): Promise<Poll | undefined> {
