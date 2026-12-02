@@ -103,6 +103,14 @@ test("a directory the state does not know is idle by its modification time", asy
 	expect(await state.remove("stray")).toBe(true);
 });
 
+test("first uses at once get uids in the order they were asked for", async () => {
+	const { open } = setup();
+	const state = await open();
+	const ids = Array.from({ length: 12 }, (_, i) => `conv-${i}`);
+	const got = await Promise.all(ids.map((id) => state.workspace(id)));
+	expect(got.map((w) => w.uid)).toEqual(ids.map((_, i) => FIRST_UID + i));
+});
+
 test("a lost state file hands out no uid a workspace holds: each keeps the uid that owns it", async () => {
 	const { root, open } = setup();
 	const first = await open();

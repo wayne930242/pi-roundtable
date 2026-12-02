@@ -1,3 +1,4 @@
+import { lstatSync, type Stats } from "node:fs";
 import {
 	chmod,
 	lstat,
@@ -83,7 +84,7 @@ async function rebuiltState(
 	for (const item of await readdir(root, { withFileTypes: true })) {
 		if (!isConversationId(item.name) || !item.isDirectory()) continue;
 		const path = join(root, item.name);
-		const uid = await host.ownerOf(path);
+		const uid = host.ownerOf(path);
 		highest = Math.max(highest, uid);
 		if (uid < FIRST_UID || reserved.has(uid)) continue;
 		const lastUsedMs = (await lstat(path)).mtimeMs;
@@ -177,8 +178,9 @@ export class WorkspaceState {
 			throw new Error(`${conversation} is not a conversation id`);
 		const dir = join(this.root, conversation);
 		const scratch = join(dir, ".tmp");
-		const owner = await this.#ownerOf(dir);
-		// Read after the await, so two first uses at once do not both take a uid.
+		// Read at once with the entry and the uid it may take, so first uses get uids in the order
+		// they were asked for, and two at once never take one each for the same conversation.
+		const owner = this.#ownerOf(dir);
 		let entry = this.state.conversations[conversation];
 		if (entry !== undefined && this.reserved.has(entry.uid))
 			throw new Error(
@@ -212,9 +214,14 @@ export class WorkspaceState {
 	}
 
 	/** Who owns the conversation's directory; undefined when there is none. */
-	async #ownerOf(dir: string): Promise<number | undefined> {
-		const info = await lstat(dir).catch(() => undefined);
-		if (info === undefined) return undefined;
+	#ownerOf(dir: string): number | undefined {
+		let info: Stats;
+		try {
+			info = lstatSync(dir);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+			throw error;
+		}
 		if (!info.isDirectory() || info.isSymbolicLink())
 			throw new Error(`${dir} is not a directory`);
 		return this.host.ownerOf(dir);
