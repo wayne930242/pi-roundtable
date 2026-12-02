@@ -84,6 +84,7 @@ describe("core boundary", () => {
 			"src/core/config/config.ts",
 			"src/core/config/profiles.test.ts",
 			"src/core/config/profiles.ts",
+			"src/core/config/resolve-config.ts",
 			"src/core/host/define-roundtable.test.ts",
 			"src/core/host/define-roundtable.ts",
 			"src/core/host/host-services.test.ts",
