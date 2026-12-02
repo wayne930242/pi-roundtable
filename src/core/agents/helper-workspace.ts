@@ -1,3 +1,4 @@
+import type { SurfacePort } from "../contract/surface.ts";
 import type { AgentTurnScope } from "../domain/ports.ts";
 import type { ChannelKey } from "../domain/sessions.ts";
 import type { AgentDirectory } from "../plugin-api/services.ts";
@@ -36,12 +37,13 @@ export function runnerHomeOf(
 
 /**
  * Whether only the owners reach an agent's conversation (`AgentSessions.ownersOnly`), so its turns
- * keep the host's shell on a host with a runner: the agent's own room on a surface whose places
- * are rooms, which serves them to the owners alone (the web app refuses anyone else a room). A
- * temp knight's own room too, unless the conversation it was made in, while that is there, is not
- * its parent's room: made in a group's place or a Discord channel, it works for the people there.
- * Not a Discord channel or its threads, whose readers and writers are the server's to say, nor a
- * group's room or seats, a room of several.
+ * keep the host's shell on a host with a runner: the agent's own room on a surface that declares
+ * its rooms the owners' alone (`ChatSurface.agentRoomsOwnersOnly`, as the web app does). A room of
+ * any other surface, or of one `surfaces` does not know, is not. A temp knight's own room too,
+ * unless the conversation it was made in, while that is there, is not its parent's room: made in a
+ * group's place or a Discord channel, it works for the people there. Not a Discord channel or its
+ * threads, whose readers and writers are the server's to say, nor a group's room or seats, a room
+ * of several.
  */
 export function ownersOnlyConversation(
 	store: Pick<AgentDirectory, "agent">,
@@ -49,9 +51,14 @@ export function ownersOnlyConversation(
 		TeamPlaces,
 		"rooms" | "ownerKind" | "groupOf" | "scopeOf" | "groupScope"
 	>,
+	surfaces: Pick<SurfacePort, "of"> | undefined,
 	scope: AgentTurnScope,
 ): boolean {
-	const rooms = places.rooms();
+	const rooms = places
+		.rooms()
+		.filter(
+			(surface) => surfaces?.of(`${surface}:`)?.agentRoomsOwnersOnly === true,
+		);
 	const ownRoom = (key: ChannelKey, name: string) => {
 		const room = roomOf(key, rooms);
 		return room?.kind === "agent" && room.name === name;

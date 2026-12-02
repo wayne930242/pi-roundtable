@@ -345,7 +345,8 @@ export function agentServerPlugin(
 				skills: (name) => built.skillsOf(name),
 				turnChannel: (scope) => built.turnChannel(scope),
 				runnerHome: (scope) => runnerHomeOf(store, places, scope),
-				ownersOnly: (scope) => ownersOnlyConversation(store, places, scope),
+				ownersOnly: (scope) =>
+					ownersOnlyConversation(store, places, surfaces, scope),
 				...(options.memory ? { memory: options.memory } : {}),
 			};
 			options.agents?.bind(agentSessions);

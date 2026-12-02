@@ -40,7 +40,8 @@ export function teamSystemPrompt(
 	const coordinator = coordinatorOf(store, places, options);
 	const speaker = turns.speakerOf(scope);
 	// A conversation only the owners reach keeps the host's shell on a host with a runner.
-	const inRunner = runner && !ownersOnlyConversation(store, places, scope);
+	const inRunner =
+		runner && !ownersOnlyConversation(store, places, surfaces, scope);
 	// A temp knight that shares its parent's workspace in the runner is told whose files it sees.
 	const parent = agent.parent ? store.agent(agent.parent) : undefined;
 	const shares =

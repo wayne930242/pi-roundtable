@@ -2304,8 +2304,9 @@ On a full-tools host the agents' sessions are served too, all but those the owne
 
 | An agent's conversation | Where its tools run |
 | --- | --- |
-| Its own room on a surface of rooms (`<surface>:agent.<name>`, such as the web app's, which serves agent rooms to the owners alone) | the host |
-| A temp knight's room, while the conversation it was made in is its parent's room | the host |
+| Its own room (`<surface>:agent.<name>`) on a surface that declares its agent rooms the owners' alone (`agentRoomsOwnersOnly: true`), such as the web app, with one owner or several | the host |
+| A temp knight's room on such a surface, while the conversation it was made in is its parent's room there | the host |
+| Its room on any other surface of rooms, which may let others in | the runner |
 | Its Discord channel and threads there (who else reads and writes in them is the server's to say) | the runner |
 | A group's room or seat, where several agents talk | the runner |
 | A temp knight's room when it was made in a Discord channel or a group's place, and every Discord thread of a temp knight | the runner |
@@ -3399,6 +3400,7 @@ The agent server claims `discord:` keys, and, only on a surface that declares `a
 | `sendReply(channel, reply)` | Posts an `OutboundReply`: a thinking line, a card, text chunks, then files; a reply with `intercom` is a message between agents, which a surface may draw as a small card in place of its chunks | (required) |
 | `stop()` | Disconnects when the host stops | nothing to stop |
 | `agentRooms` | `true` makes the surface host [agent rooms](#agent-rooms-on-any-surface): a conversation with each agent and group of the team, as `<surface>:agent.<name>` and `<surface>:group.<name>` | no rooms; the agent team answers only in Discord |
+| `agentRoomsOwnersOnly` | `true` says only the owners enter the surface's agent and group rooms: it serves them, their messages and their cards to owners alone and refuses anyone else. On a host with a [`runner`](#runner-a-container-for-the-shell-and-files-of-conversations-with-other-people), an agent's own room there then keeps the host's shell | others may be in the rooms, and the runner serves them |
 | `threads` | A `SurfaceThreads` that hosts [dispatch threads](#dispatch-threads-on-any-surface): a background dispatch started in one of the surface's channels opens its thread there, and the thread is the conversation `<surface>:<id>` | the dispatch posts in the channel as before |
 | `polls` | A `SurfacePolls`: [native polls](#native-polls-polls) an agent posts with `poll_create`, whose results come back to it in a turn of their own | the poll tools refuse here |
 | `readAttachment(channel, ref)` | Returns the content of an attachment this surface made, such as an upload to a room, as `Promise<AttachmentContent>`: the bytes, `{ path }` of a file on the host, or a stream, the last two stored without holding them whole; the agent server's claim reads the refs of the surface's messages here and never fetches them over the network, and a rejection fails that file. A claim of your own passes the same function as `read` to `attachmentsOf`, or its refs are downloaded | the refs' URLs are downloaded, up to 25 MB each |

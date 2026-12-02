@@ -113,6 +113,13 @@ export interface ChatSurface {
 	 */
 	readonly agentRooms?: boolean;
 	/**
+	 * Only the owners enter this surface's agent and group rooms: it serves them, their messages and
+	 * their cards to owners alone and refuses anyone else, as the web app does. Declared, an agent's
+	 * own room here is a conversation only the owners reach, which keeps the host's shell on a host
+	 * with a runner. Absent or false = others may be there too, and the runner serves those rooms.
+	 */
+	readonly agentRoomsOwnersOnly?: boolean;
+	/**
 	 * Hosts dispatch threads: a background dispatch started in one of this surface's channels
 	 * opens its thread here, and the thread is the conversation `<surface>:<id>`. Absent = the
 	 * dispatch posts in the channel as before.

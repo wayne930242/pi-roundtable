@@ -27,6 +27,12 @@ function surfaceAt(clock: { now: number }) {
 
 const reply = (text: string) => ({ chunks: [text] }) as never;
 
+test("declares its agent and group rooms the owners' alone, so a host with a runner keeps an agent's room on the host", () => {
+	const { surface } = surfaceAt({ now: 0 });
+	expect(surface.agentRooms).toBe(true);
+	expect(surface.agentRoomsOwnersOnly).toBe(true);
+});
+
 test("a reply to a page's message is not unprompted; a turn long after one is", async () => {
 	const clock = { now: 1_000_000 };
 	const { surface, heard } = surfaceAt(clock);

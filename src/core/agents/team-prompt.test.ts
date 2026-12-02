@@ -33,10 +33,16 @@ describe("an agent's prompt on a host with a runner", () => {
 			rows: () => legacyRows(agents),
 			rooms: () => ["app"],
 		});
+		// The web app's surface says its agent rooms are the owners' alone.
+		const declared = { surface: "app", agentRoomsOwnersOnly: true };
+		const surfaces = {
+			of: (key: ChannelKey) => (key.startsWith("app:") ? declared : undefined),
+		};
 		// SAFETY: the prompt reads only these options for an agent outside a group.
 		const options = {
 			store,
 			places,
+			surfaces,
 			workDir: "/srv/work",
 			sharedPrompt: "Shared rules.",
 			owner: TEST_OWNER,
@@ -53,5 +59,18 @@ describe("an agent's prompt on a host with a runner", () => {
 		const room = teamSystemPrompt(options, turns, false, at("app:agent.infra"));
 		expect(room).not.toContain(container);
 		expect(room).toContain("/srv/work");
+		// A room surface that does not say so is taken to let others in.
+		const undeclared = {
+			...options,
+			surfaces: { of: () => ({ surface: "app" }) },
+		};
+		expect(
+			teamSystemPrompt(
+				undeclared as unknown as AgentTeamOptions,
+				turns,
+				false,
+				at("app:agent.infra"),
+			),
+		).toContain(container);
 	});
 });

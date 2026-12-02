@@ -107,6 +107,8 @@ export interface RoomActivity {
 export class AppSurface implements ChatSurface {
 	readonly surface: string;
 	readonly agentRooms = true;
+	/** Its agent and group rooms are the owners' alone (see `authz.ts`), so a host with a runner keeps an agent's room on the host. */
+	readonly agentRoomsOwnersOnly = true;
 	readonly label = "the web app";
 	readonly supportsFiles = true;
 	readonly formatting = APP_FORMATTING;
