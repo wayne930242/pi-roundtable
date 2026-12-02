@@ -8,7 +8,10 @@ import { AGENT_TOOLS } from "../agents/agent-tools.ts";
 import { FileAvatarStudio } from "../agents/avatar-studio.ts";
 import { RelevanceScorer } from "../agents/group-round.ts";
 import { modeOrigins } from "../agents/helper-modes.ts";
-import { runnerHomeOf } from "../agents/helper-workspace.ts";
+import {
+	ownersOnlyConversation,
+	runnerHomeOf,
+} from "../agents/helper-workspace.ts";
 import { Routes } from "../agents/routes.ts";
 import { TeamPlaces } from "../agents/team-places.ts";
 import { ownerAttachmentDir } from "../attachments/attachment-dir.ts";
@@ -342,6 +345,8 @@ export function agentServerPlugin(
 				skills: (name) => built.skillsOf(name),
 				turnChannel: (scope) => built.turnChannel(scope),
 				runnerHome: (scope) => runnerHomeOf(store, places, scope),
+				ownersOnly: (scope) =>
+					ownersOnlyConversation(store, places, surfaces, scope),
 				...(options.memory ? { memory: options.memory } : {}),
 			};
 			options.agents?.bind(agentSessions);

@@ -6,7 +6,6 @@ import {
 	type ChatSurface,
 	type InboundMessage,
 	type InterimPosts,
-	type Logger,
 	type OutboundReply,
 	PluginError,
 	type PostAuthor,
@@ -23,51 +22,16 @@ import {
 	START_OVER_TEXT,
 } from "../api-types.ts";
 import { APP_FORMATTING, HOST_FORMATTING } from "./app-formatting.ts";
-import type { OwnerDesk } from "./desk.ts";
-import { type FileBinding, type FileDir, typeByName } from "./files.ts";
+import { typeByName } from "./files.ts";
 import { QueuedDelivery } from "./queued-delivery.ts";
-import type { NewRoomMessage, RoomLog } from "./room-log.ts";
-import type { AppSocket, Audience, Sockets } from "./sockets.ts";
+import type { NewRoomMessage } from "./room-log.ts";
+import type { AppSocket } from "./sockets.ts";
+import type { AppSurfaceOptions } from "./surface-options.ts";
 import { AppSurfaceThreads } from "./surface-threads.ts";
-import type { WebThreads } from "./threads.ts";
-import { keptType, type Uploads } from "./uploads.ts";
+import { keptType } from "./uploads.ts";
 
 /** The name a reply shows when its sender names none. */
 const ASSISTANT = "Knight";
-
-export interface AppSurfaceOptions {
-	/** The key prefix of the rooms, such as `app`. */
-	surface: string;
-	sockets: Sockets;
-	desk: OwnerDesk;
-	log: RoomLog;
-	/** Where the files agents attach to replies are kept. */
-	files: FileDir;
-	uploads: Uploads;
-	threads: Pick<WebThreads, "open" | "close">;
-	/** Whether a room can host a thread: an agent's or group's room that exists. */
-	canHost(parent: ChannelKey): Promise<boolean>;
-	/** Who has a room's frames: the owners' sockets for an agent room, a host room's readers for a host room. */
-	audienceOf(room: string): Audience;
-	/** Whether the room is a host's (its frames are the `host_*` ones). */
-	isHostRoom(room: string): boolean;
-	/** What binds a file an agent attaches in a host room, so its readers are served it. */
-	fileBinding?(room: string): FileBinding | undefined;
-	/** Tells the sockets the room list differs, once changes settle. */
-	changed(): void;
-	/**
-	 * Hears of an agent's reply in a room that no message from a page started, such as a
-	 * schedule's, a report's or a late answer's. Never throws into the turn.
-	 */
-	unprompted?(room: ChannelKey, author: string, text: string): void;
-	/** Called when a room's activity changes, so the presence table can follow. */
-	activity?(): void;
-	/** What was said in a host room since the assistant last posted; the host rooms' reader. */
-	channelContext?: ChatSurface["channelContext"];
-	/** The clock, in milliseconds; default `Date.now`. */
-	now?: () => number;
-	logger: Logger;
-}
 
 /**
  * A turn that starts this soon after a page's message in its room is that message's. The core
@@ -107,6 +71,8 @@ export interface RoomActivity {
 export class AppSurface implements ChatSurface {
 	readonly surface: string;
 	readonly agentRooms = true;
+	/** Its agent and group rooms are the owners' alone (see `authz.ts`), so a host with a runner keeps an agent's room on the host. */
+	readonly agentRoomsOwnersOnly = true;
 	readonly label = "the web app";
 	readonly supportsFiles = true;
 	readonly formatting = APP_FORMATTING;

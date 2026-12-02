@@ -150,6 +150,25 @@ describe("a host with a runner", () => {
 		expect(runner.files.size).toBe(0);
 	});
 
+	test("a selection naming Pi's grep, find, ls or powershell is refused where the runner serves the session", async () => {
+		for (const agentTools of ["chat-only", "full"] as const)
+			for (const name of ["grep", "find", "ls", "powershell"]) {
+				const runtime = await runnerHost({
+					agentTools,
+					runner: new FakeRunner(),
+					steps: [fauxAssistantMessage([fauxText("Done.")])],
+				});
+				const refused = await runtime
+					.runTurn(turn(["bash", name]))
+					.catch((error: unknown) => error);
+				expect(refused).toBeInstanceOf(ConfigError);
+				expect((refused as Error).message).toContain(
+					`a tool selection names ${name}`,
+				);
+				expect((refused as Error).message).toContain("runner");
+			}
+	});
+
 	test("without a runner a chat-only host still refuses a persona that names bash", async () => {
 		const runtime = await runnerHost({
 			agentTools: "chat-only",
@@ -177,8 +196,12 @@ describe("a host with a runner", () => {
 	});
 });
 
-/** A factory over the options `runnerFor` and `toolsFor` read. */
-function factory(agentTools: AgentTools, runner?: RunnerSettings) {
+/** A factory over the options `runnerFor` and `toolsFor` read; `ownersOnly` names the agent conversations only the owners reach. */
+function factory(
+	agentTools: AgentTools,
+	runner?: RunnerSettings,
+	ownersOnly?: (scope: { session: string }) => boolean,
+) {
 	// SAFETY: runnerFor and toolsFor read only these options and the linked plan.
 	const options = {
 		agentTools,
@@ -190,6 +213,7 @@ function factory(agentTools: AgentTools, runner?: RunnerSettings) {
 				piPackages: [],
 				plan: { tools: [], mcp: [] },
 			}) as unknown as LinkedSessions,
+		...(ownersOnly ? { agents: { ownersOnly } } : {}),
 	} as unknown as PiAgentRuntimeOptions;
 	return new SessionFactory(options, {
 		speaker: () => undefined,
@@ -227,6 +251,23 @@ describe("which sessions the runner serves", () => {
 		expect(sessions.runnerFor(agent, "owner", "discord:42")?.conversation).toBe(
 			"discord_42",
 		);
+	});
+
+	test("not an agent's conversation only the owners reach, which keeps the host's shell", () => {
+		const room = {
+			name: "scout",
+			session: "app:agent.scout",
+			home: "app:agent.scout",
+		} as const;
+		const sessions = factory(
+			"full",
+			SETTINGS,
+			(scope) => scope.session === room.session,
+		);
+		expect(sessions.runnerFor(room, "owner", room.home)).toBeUndefined();
+		expect(sessions.runnerFor(agent, "owner", agent.home)).toBeDefined();
+		// A persona's conversation is not an agent's, whatever its key.
+		expect(sessions.runnerFor(undefined, "guest", room.home)).toBeDefined();
 	});
 
 	test("on a chat-only host, personas but not agents, whose selection naming bash stays refused", () => {

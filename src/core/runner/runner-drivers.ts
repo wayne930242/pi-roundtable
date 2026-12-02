@@ -136,10 +136,40 @@ export function runnerContainerName(
 	return `roundtable-runner-${digest.slice(0, 12)}`;
 }
 
+/** The label that marks a container as a runner this host may replace. */
+export const RUNNER_LABEL = "pi-roundtable.runner";
+
 /**
- * `docker run`'s arguments for the runner: no network, the six capabilities the server needs and
- * no other, no new privileges, a read-only root with tmpfs for `/tmp` and the socket directory,
- * the workspaces in a named volume, and the memory, CPU and process limits.
+ * The isolation every runner container needs, a sidecar's as well: no network, the six
+ * capabilities the server needs and no other, no new privileges, a read-only root, and no
+ * directory every uid may write, where one conversation could leave a file for another: `/tmp` is
+ * root's (each conversation's TMPDIR is its own `.tmp`), and `--ipc none` mounts no `/dev/shm`, so
+ * POSIX shared memory, and Python multiprocessing's locks with it, is not there. The server itself
+ * makes the message queue root (`/dev/mqueue`) root's at start, which no flag can, and refuses to
+ * start while `/tmp` or `/dev/shm` stays writable by every uid.
+ */
+export function runnerIsolationArgs(): string[] {
+	return [
+		"--network",
+		"none",
+		"--cap-drop",
+		"ALL",
+		...["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "KILL"].flatMap(
+			(cap) => ["--cap-add", cap],
+		),
+		"--security-opt",
+		"no-new-privileges",
+		"--read-only",
+		"--tmpfs",
+		"/tmp:mode=0755",
+		"--ipc",
+		"none",
+	];
+}
+
+/**
+ * `docker run`'s arguments for the runner: `runnerIsolationArgs`, a tmpfs for the socket
+ * directory, the workspaces in a named volume, and the memory, CPU and process limits.
  */
 export function dockerRunArgs(
 	settings: Extract<RunnerSettings, { driver: "docker" }>,
@@ -155,19 +185,8 @@ export function dockerRunArgs(
 		"--name",
 		name,
 		"--label",
-		"pi-roundtable.runner=1",
-		"--network",
-		"none",
-		"--cap-drop",
-		"ALL",
-		...["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "KILL"].flatMap(
-			(cap) => ["--cap-add", cap],
-		),
-		"--security-opt",
-		"no-new-privileges",
-		"--read-only",
-		"--tmpfs",
-		"/tmp",
+		`${RUNNER_LABEL}=1`,
+		...runnerIsolationArgs(),
 		"--tmpfs",
 		`${dirname(RUNNER_SOCKET)}:mode=0700`,
 		"--volume",
@@ -233,24 +252,30 @@ export class DockerDriver implements RunnerDriver {
 		await this.#imageId();
 	}
 
-	/** Whether the container runs the image now; changes nothing. */
+	/** Whether the container runs the image now, and is a runner; changes nothing. */
 	async running(): Promise<boolean> {
 		const found = await this.#container();
-		return found?.running === true && found.image === (await this.#imageId());
+		return (
+			found?.running === true &&
+			found.runner &&
+			found.image === (await this.#imageId())
+		);
 	}
 
-	async #container(): Promise<{ running: boolean; image: string } | undefined> {
+	async #container(): Promise<
+		{ running: boolean; image: string; runner: boolean } | undefined
+	> {
 		const found = await this.#run([
 			"docker",
 			"container",
 			"inspect",
 			"--format",
-			"{{.State.Running}} {{.Image}}",
+			`{{.State.Running}} {{.Image}} {{index .Config.Labels "${RUNNER_LABEL}"}}`,
 			this.name,
 		]);
 		if (found.code !== 0) return undefined;
-		const [running, image = ""] = found.stdout.split(" ");
-		return { running: running === "true", image };
+		const [running, image = "", label = ""] = found.stdout.trim().split(" ");
+		return { running: running === "true", image, runner: label === "1" };
 	}
 
 	async #imageId(): Promise<string> {
@@ -281,6 +306,11 @@ export class DockerDriver implements RunnerDriver {
 		const image = await this.#imageId();
 		const found = await this.#container();
 		if (found) {
+			// Only a container this host started as its runner is reused or replaced.
+			if (!found.runner)
+				throw new ConfigError(
+					`config runner.name: a container named ${this.name} is there and is not a runner (it has no label ${RUNNER_LABEL}=1), so it is neither used nor removed. Name another container in runner.name, or remove that one yourself.`,
+				);
 			if (found.running && found.image === image) return;
 			await this.#run(["docker", "rm", "-f", this.name]);
 		}

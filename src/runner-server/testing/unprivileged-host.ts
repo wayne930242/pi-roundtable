@@ -1,3 +1,4 @@
+import { lstatSync } from "node:fs";
 import type { RunnerHost } from "../host.ts";
 
 /**
@@ -23,6 +24,10 @@ export function unprivilegedHost(): RunnerHost & {
 		chown: async (path, uid) => {
 			chowned.push({ path, uid });
 		},
+		// The uid a chown last gave the path, else its real owner.
+		ownerOf: (path) =>
+			chowned.findLast((entry) => entry.path === path)?.uid ??
+			lstatSync(path).uid,
 		killUser: async (uid) => {
 			killed.push(uid);
 		},

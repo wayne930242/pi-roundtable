@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { constants } from "node:os";
 import { join } from "node:path";
+import type { Readable, Writable } from "node:stream";
 
 /** The search path every command gets; the image installs everything under it. */
 export const COMMAND_PATH =
@@ -28,8 +29,23 @@ export function commandEnv(
 	};
 }
 
+/**
+ * The argv that runs a command: bash reads the script from fd 3, closes it, and evaluates it, so
+ * the command's text is never an argument, which every uid could read in `/proc/<pid>/cmdline`
+ * while it runs. (The arguments of the programs the script starts, such as `python3 -c ...`, are
+ * theirs and stay readable there.) `/dev/fd/3` cannot be opened instead: Node's pipes are
+ * sockets, and a socket cannot be reopened by path.
+ */
+export const COMMAND_ARGV: readonly string[] = Object.freeze([
+	"bash",
+	"-c",
+	'IFS= read -r -d "" __roundtable_script <&3; exec 3<&-; eval "$__roundtable_script"',
+]);
+
 export interface CommandRun {
 	argv: readonly string[];
+	/** Written to the command's fd 3 and closed, for `COMMAND_ARGV` to read. */
+	script?: string;
 	cwd: string;
 	env: Record<string, string>;
 	timeoutMs: number;
@@ -76,8 +92,22 @@ export function runCommand(
 			cwd: run.cwd,
 			env: run.env,
 			detached: true,
-			stdio: ["ignore", "pipe", "pipe"],
+			stdio: [
+				"ignore",
+				"pipe",
+				"pipe",
+				run.script === undefined ? "ignore" : "pipe",
+			],
 		});
+		const scriptIn = child.stdio[3] as Writable | null;
+		if (scriptIn && run.script !== undefined) {
+			// A command that ended before reading its script makes this fail; its exit says why.
+			scriptIn.on("error", () => undefined);
+			scriptIn.end(run.script);
+		}
+		// Piped above; the fourth descriptor only widens what the types know of them.
+		const stdout = child.stdout as Readable;
+		const stderr = child.stderr as Readable;
 		const killGroup = () => {
 			if (child.pid === undefined) return;
 			try {
@@ -99,8 +129,8 @@ export function runCommand(
 			sent += chunk.length;
 			run.onData(new Uint8Array(chunk));
 		};
-		child.stdout.on("data", onData);
-		child.stderr.on("data", onData);
+		stdout.on("data", onData);
+		stderr.on("data", onData);
 		const timer = setTimeout(() => {
 			timedOut = true;
 			killGroup();
@@ -113,8 +143,8 @@ export function runCommand(
 			if (finished) return;
 			finished = true;
 			clearTimeout(drain);
-			child.stdout.destroy();
-			child.stderr.destroy();
+			stdout.destroy();
+			stderr.destroy();
 			resolve({ code: exitCode ?? 137, cut, timedOut });
 		};
 		let drain: ReturnType<typeof setTimeout> | undefined;

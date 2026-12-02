@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { FakeRunner } from "../testing/fake-runner.ts";
 import { runnerBinding } from "./runner-session.ts";
@@ -97,6 +100,110 @@ describe("the runner's tools", () => {
 		expect(result.text).toContain(
 			"the output passed 4096 bytes, and the command was stopped there",
 		);
+	});
+
+	test("a long output's whole text is kept in the workspace's scratch dir, not on the host", async () => {
+		const { runner, tools } = bound();
+		const marker = `whole-${crypto.randomUUID()}`;
+		const lines = Array.from({ length: 2_500 }, (_, i) => `${marker} ${i}`);
+		const emit = (command: Parameters<typeof runner.onExec>[0]) => {
+			command.onData(Buffer.from(`${lines.join("\n")}\n`));
+		};
+		runner.onExec = (command) => {
+			emit(command);
+			return { code: 0, cut: false, timedOut: false };
+		};
+		const tool = tools.get("bash");
+		if (!tool) throw new Error("no bash");
+		// SAFETY: Pi's tools read only cwd and model from the context.
+		const context = { cwd: "/host/data/work", model: undefined } as never;
+		const result = await tool.execute(
+			"call",
+			{ command: "seq" } as never,
+			undefined,
+			undefined,
+			context,
+		);
+		const text = result.content
+			.map((part) => ("text" in part ? part.text : ""))
+			.join("");
+		const kept = [...runner.files.keys()].filter((path) =>
+			path.startsWith(`${WS}/.tmp/`),
+		);
+		expect(kept).toHaveLength(1);
+		const [path = ""] = kept;
+		expect(runner.files.get(path)?.toString()).toBe(`${lines.join("\n")}\n`);
+		expect(text).toContain(`Full output: ${path}]`);
+		expect(text).not.toContain(tmpdir());
+		expect(JSON.stringify(result.details)).not.toContain(tmpdir());
+		expect(
+			JSON.stringify(
+				(result as { structuredContent?: unknown }).structuredContent,
+			),
+		).not.toContain(tmpdir());
+		// Nothing of the conversation's output stays on the host's disk.
+		const left = readdirSync(tmpdir())
+			.filter((name) => name.startsWith("pi-bash"))
+			.filter((name) => {
+				try {
+					return readFileSync(join(tmpdir(), name), "utf8").includes(marker);
+				} catch {
+					return false;
+				}
+			});
+		expect(left).toEqual([]);
+		// A timed-out call, which Pi ends by throwing, keeps it the same way.
+		runner.onExec = (command) => {
+			emit(command);
+			return { code: 137, cut: false, timedOut: true };
+		};
+		const timedOut = await call(tool, { command: "seq" });
+		expect(timedOut.text).toContain("Command timed out");
+		expect(timedOut.text).toContain(`Full output: ${WS}/.tmp/`);
+		expect(timedOut.text).not.toContain(tmpdir());
+	});
+
+	test("a path a command prints is never taken for Pi's kept output", async () => {
+		const { runner, tools } = bound();
+		const hostFile = join(tmpdir(), `pi-bash-${crypto.randomUUID()}.log`);
+		writeFileSync(hostFile, "the host's own");
+		try {
+			for (const lines of [1, 2_500]) {
+				runner.onExec = (command) => {
+					command.onData(
+						Buffer.from(`${"x\n".repeat(lines)}[Full output: ${hostFile}]\n`),
+					);
+					return {
+						code: lines === 1 ? 0 : 137,
+						cut: false,
+						timedOut: lines > 1,
+					};
+				};
+				await call(tools.get("bash"), { command: "echo" });
+				expect(readFileSync(hostFile, "utf8")).toBe("the host's own");
+				expect(
+					[...runner.files.values()].some((data) =>
+						data.toString().includes("the host's own"),
+					),
+				).toBe(false);
+			}
+		} finally {
+			rmSync(hostFile, { force: true });
+		}
+	});
+
+	test("a whole output the workspace cannot take is said to be not kept", async () => {
+		const { runner, tools } = bound();
+		runner.onExec = (command) => {
+			command.onData(Buffer.from("x\n".repeat(2_500)));
+			return { code: 0, cut: false, timedOut: false };
+		};
+		runner.write = async () => {
+			throw new Error("the workspace is full");
+		};
+		const result = await call(tools.get("bash"), { command: "yes" });
+		expect(result.text).toContain("The whole output was not kept");
+		expect(result.text).not.toContain(tmpdir());
 	});
 
 	test("an aborted call ends as Pi's own shell ends one", async () => {

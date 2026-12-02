@@ -1,3 +1,4 @@
+import { lstatSync, type Stats } from "node:fs";
 import {
 	chmod,
 	lstat,
@@ -39,7 +40,7 @@ export interface Workspace {
 function parseState(text: string, file: string): StateFile {
 	const fail = (): never => {
 		throw new Error(
-			`${file} is not the runner's state file; move it away to start over (every workspace then gets a new uid)`,
+			`${file} is not the runner's state file; move it away to start over (each workspace then keeps the uid that owns its directory, and new ones get uids above every uid there)`,
 		);
 	};
 	let value: unknown;
@@ -69,10 +70,39 @@ function parseState(text: string, file: string): StateFile {
 }
 
 /**
+ * The state of a root whose state file is gone: each conversation directory keeps the uid that owns
+ * it, unless that uid is reserved, below the first, or owns another directory too; and uids go on
+ * above every uid a directory there holds, so none is handed out a second time.
+ */
+async function rebuiltState(
+	root: string,
+	host: RunnerHost,
+	reserved: ReadonlySet<number>,
+): Promise<StateFile> {
+	let highest = FIRST_UID - 1;
+	const found = new Map<number, { id: string; lastUsedMs: number }[]>();
+	for (const item of await readdir(root, { withFileTypes: true })) {
+		if (!isConversationId(item.name) || !item.isDirectory()) continue;
+		const path = join(root, item.name);
+		const uid = host.ownerOf(path);
+		highest = Math.max(highest, uid);
+		if (uid < FIRST_UID || reserved.has(uid)) continue;
+		const lastUsedMs = (await lstat(path)).mtimeMs;
+		found.set(uid, [...(found.get(uid) ?? []), { id: item.name, lastUsedMs }]);
+	}
+	const conversations: Record<string, Entry> = {};
+	for (const [uid, dirs] of found)
+		if (dirs.length === 1 && dirs[0])
+			conversations[dirs[0].id] = { uid, lastUsedMs: dirs[0].lastUsedMs };
+	return { version: 1, nextUid: highest + 1, conversations };
+}
+
+/**
  * The conversations' uids and last uses, in `<root>/.state/uids.json` (root only), and their
  * directories `<root>/<conversation>`, each 0700 and owned by its uid. The root is 0711, so a uid
  * reaches its own directory but cannot list the others. One server process owns the state; its
- * writes are serialized and atomic (a temp file renamed over the old one).
+ * writes are serialized and atomic (a temp file renamed over the old one). A reserved uid, such as
+ * the socket directory owner's, is never a conversation's.
  */
 export class WorkspaceState {
 	#writing: Promise<void> = Promise.resolve();
@@ -83,14 +113,18 @@ export class WorkspaceState {
 		private readonly now: () => number,
 		private readonly file: string,
 		private state: StateFile,
+		private readonly reserved: ReadonlySet<number>,
 	) {}
 
 	static async open(options: {
 		root: string;
 		host: RunnerHost;
 		now?: () => number;
+		/** Uids no conversation may run as: the socket directory owner's, who reads the token. */
+		reservedUids?: readonly number[];
 	}): Promise<WorkspaceState> {
 		const { root, host } = options;
+		const reserved = new Set(options.reservedUids ?? []);
 		await mkdir(root, { recursive: true });
 		await chmod(root, 0o711);
 		const stateDir = join(root, ".state");
@@ -103,7 +137,7 @@ export class WorkspaceState {
 		});
 		const state =
 			text === undefined
-				? { version: 1 as const, nextUid: FIRST_UID, conversations: {} }
+				? await rebuiltState(root, host, reserved)
 				: parseState(text, file);
 		const opened = new WorkspaceState(
 			root,
@@ -111,6 +145,7 @@ export class WorkspaceState {
 			options.now ?? Date.now,
 			file,
 			state,
+			reserved,
 		);
 		if (text === undefined) await opened.#save();
 		return opened;
@@ -133,16 +168,32 @@ export class WorkspaceState {
 		return this.state.conversations[conversation]?.uid;
 	}
 
-	/** The conversation's workspace, made on first use, its last use set to now. */
+	/**
+	 * The conversation's workspace, made on first use, its last use set to now. A directory is
+	 * handed only to the uid that owns it, and never to a reserved uid; one that is there without
+	 * being the conversation's (the state lost it, or another uid owns it) is refused until removed.
+	 */
 	async workspace(conversation: string): Promise<Workspace> {
 		if (!isConversationId(conversation))
 			throw new Error(`${conversation} is not a conversation id`);
-		const now = this.now();
+		const dir = join(this.root, conversation);
+		const scratch = join(dir, ".tmp");
+		// Read at once with the entry and the uid it may take, so first uses get uids in the order
+		// they were asked for, and two at once never take one each for the same conversation.
+		const owner = this.#ownerOf(dir);
 		let entry = this.state.conversations[conversation];
+		if (entry !== undefined && this.reserved.has(entry.uid))
+			throw new Error(
+				`${dir} runs as uid ${entry.uid}, which is reserved for the runner's socket; remove the workspace (remove-workspace) to start it anew`,
+			);
+		if (owner !== undefined && owner !== entry?.uid)
+			throw new Error(
+				`${dir} is owned by uid ${owner}, not by its conversation's uid${entry ? ` ${entry.uid}` : ""}; remove the workspace (remove-workspace) to start it anew`,
+			);
+		const now = this.now();
 		let changed = false;
 		if (entry === undefined) {
-			entry = { uid: this.state.nextUid, lastUsedMs: now };
-			this.state.nextUid += 1;
+			entry = { uid: this.#takeUid(), lastUsedMs: now };
 			this.state.conversations[conversation] = entry;
 			changed = true;
 		} else if (Math.abs(now - entry.lastUsedMs) >= TOUCH_MS) {
@@ -150,10 +201,30 @@ export class WorkspaceState {
 			changed = true;
 		}
 		if (changed) await this.#save();
-		const dir = join(this.root, conversation);
-		const scratch = join(dir, ".tmp");
 		await this.#ensure(entry.uid, dir, scratch);
 		return { uid: entry.uid, dir, scratch };
+	}
+
+	/** The next uid no one has had, skipping the reserved ones. */
+	#takeUid(): number {
+		while (this.reserved.has(this.state.nextUid)) this.state.nextUid += 1;
+		const uid = this.state.nextUid;
+		this.state.nextUid += 1;
+		return uid;
+	}
+
+	/** Who owns the conversation's directory; undefined when there is none. */
+	#ownerOf(dir: string): number | undefined {
+		let info: Stats;
+		try {
+			info = lstatSync(dir);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+			throw error;
+		}
+		if (!info.isDirectory() || info.isSymbolicLink())
+			throw new Error(`${dir} is not a directory`);
+		return this.host.ownerOf(dir);
 	}
 
 	async #ensure(uid: number, dir: string, scratch: string): Promise<void> {

@@ -87,6 +87,35 @@ describe("a temp knight's workspace in the runner", () => {
 		]);
 	});
 
+	test("once its origin is gone, its next turn works in its own, though its session was open", async () => {
+		const runner = new FakeRunner();
+		runner.files.set(
+			"/roundtable-runner/ws/app_agent_infra/notes.txt",
+			Buffer.from("the plan"),
+		);
+		let following = true;
+		const runtime = await runnerHost({
+			agentTools: "full",
+			runner,
+			agents: {
+				runnerHome: (turn) =>
+					turn.name === KNIGHT.name && following ? INFRA.home : turn.home,
+			},
+			steps: [
+				...toolTurn("read", { path: "notes.txt" }),
+				...toolTurn("read", { path: "notes.txt" }),
+			],
+		});
+		expect(await run(runtime, KNIGHT)).toMatchObject({
+			ok: true,
+			text: "the plan",
+		});
+		following = false;
+		const after = await run(runtime, KNIGHT);
+		expect(after.ok && after.text).toContain("ENOENT");
+		expect(runner.calls.at(-1)?.conversation).toBe("app_agent_infra-1");
+	});
+
 	test("without an origin to follow, it works in its own and does not see the origin's files", async () => {
 		const runner = new FakeRunner();
 		runner.files.set(
@@ -104,5 +133,28 @@ describe("a temp knight's workspace in the runner", () => {
 		expect(runner.calls.map((call) => call.conversation)).toEqual([
 			"app_agent_infra-1",
 		]);
+	});
+});
+
+describe("an agent's conversation only the owners reach", () => {
+	test("keeps the host's shell and files on a host with a runner, and others' go to the runner", async () => {
+		const runner = new FakeRunner();
+		const runtime = await runnerHost({
+			agentTools: "full",
+			runner,
+			agents: { ownersOnly: (turn) => turn.session === INFRA.session },
+			steps: [
+				...toolTurn("write", { path: "notes.txt", content: "on the host" }),
+				...toolTurn("write", { path: "notes.txt", content: "in the runner" }),
+			],
+		});
+		const own = await run(runtime, INFRA);
+		expect(own).toMatchObject({ ok: true });
+		expect(own.ok && own.text).toContain("notes.txt");
+		expect(runner.calls).toEqual([]);
+		expect(await run(runtime, OTHER)).toMatchObject({ ok: true });
+		expect(runner.calls.map((call) => call.conversation)).toContain(
+			"app_agent_other",
+		);
 	});
 });

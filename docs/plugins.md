@@ -1229,7 +1229,7 @@ A host composed by hand sets the same object as `RoundtableOptions.environment.s
 
 Before a tool's result enters the model's context, `maskSecrets` replaces each value of a host variable whose name `SECRET_NAME` matches (`TOKEN`, `SECRET`, `KEY`, `PASS`, `PASSWORD`, `DATABASE_URL`, `JWT`, `CREDENTIAL`, any case) and that is at least 8 characters with `****`; every session runs `secretMaskExtension()` after the other extensions' `tool_result` handlers.
 
-None of this is a sandbox. The shell runs as the host's user, so a determined command reads what that user can: `/proc/<host pid>/environ`, a file the rule does not know, a token in a program's memory. The whitelist, the `shell.secret-read` hold and the mask stop casual and accidental leaks. To keep secrets from the agents, run their shells under a dedicated account without the `docker` group (membership in it equals root), use the sandbox package, or set [`runner`](#runner-a-container-for-the-shell-and-files-of-conversations-with-other-people), whose commands get none of this environment: only `PATH`, `HOME`, `TMPDIR`, `LANG` and `TERM`, in a container with no network, and `shellEnv` does not reach them. The owner's own conversations still run on the host.
+None of this is a sandbox. The shell runs as the host's user, so a determined command reads what that user can: `/proc/<host pid>/environ`, a file the rule does not know, a token in a program's memory. The whitelist, the `shell.secret-read` hold and the mask stop casual and accidental leaks. To keep secrets from the agents, run their shells under a dedicated account without the `docker` group (membership in it equals root), use the sandbox package, or set [`runner`](#runner-a-container-for-the-shell-and-files-of-conversations-with-other-people), whose commands get none of this environment: only `PATH`, `HOME`, `TMPDIR`, `LANG` and `TERM`, in a container with no network, and `shellEnv` does not reach them. The owners' own conversations (direct messages, and agent rooms only owners reach) still run on the host.
 
 ### `PROMPTS`: prompt texts the owner edits
 
@@ -2299,15 +2299,31 @@ export default defineRoundtable({
 });
 ```
 
-**Which sessions it serves.** With `runner` set, every session runs its four tools in the runner except the owner's own conversations (kind `"owner"`, the owner's direct messages), which keep running them on the host.
-On a full-tools host that includes the agents' sessions, in their channels and in rooms with other people.
+**Which sessions it serves.** With `runner` set, every session runs its four tools in the runner except the owners' own conversations, which keep running them on the host: the owner's direct messages (kind `"owner"`), and an agent's conversation only the owners reach (`AgentSessions.ownersOnly`).
+On a full-tools host the agents' sessions are served too, all but those the owners alone reach:
+
+| An agent's conversation | Where its tools run |
+| --- | --- |
+| Its own room (`<surface>:agent.<name>`) on a surface that declares its agent rooms the owners' alone (`agentRoomsOwnersOnly: true`), such as the web app, with one owner or several | the host |
+| A temp knight's room on such a surface, while the conversation it was made in is its parent's room there | the host |
+| Its room on any other surface of rooms, which may let others in | the runner |
+| Its Discord channel and threads there (who else reads and writes in them is the server's to say) | the runner |
+| A group's room or seat, where several agents talk | the runner |
+| A temp knight's room when it was made in a Discord channel or a group's place, and every Discord thread of a temp knight | the runner |
+
+An agent's prompt says where its tools run in each of them.
+On the host a speaker below the owner still gets none of the four tools, as `toolTiers` gives them to owners.
 On a chat-only host (`agentServer: { tools: "chat-only" }`) the agents keep no shell, and the start-time refusal of an `agentSelection` that names one of the four tools stays; a persona's `selection` may name them, and its turns run them in the runner.
 Without `runner` nothing changes.
 
 **What such a session gets.**
 
-- `bash`, `read`, `edit` and `write` built from Pi's own tools, with every operation sent to the runner. The working directory is the conversation's workspace, `/roundtable-runner/ws/<conversation id>`, the id taken from the conversation's home channel: an agent's own channel for all of its conversations, the room for anyone else's. A task the turn hands to a worker uses the same workspace. A temp knight shares its parent's, as it shares the workspace on the host: in its thread, its room and every other conversation of its own it works in the workspace of the parent's turn that made it (`AgentSessions.runnerHome`), so it sees and changes the files that turn left. Once that origin is gone (the agent or group whose conversation it is, else the parent, is archived or deleted) its sessions built from then on work in a workspace of its own. Other conversations never see these files.
+- `bash`, `read`, `edit` and `write` built from Pi's own tools, with every operation sent to the runner. The working directory is the conversation's workspace, `/roundtable-runner/ws/<conversation id>`, the id taken from the conversation's home channel: an agent's own channel for all of its conversations, the room for anyone else's. A task the turn hands to a worker uses the same workspace. A temp knight shares its parent's, as it shares the workspace on the host: in its thread, its room and every other conversation of its own it works in the workspace of the parent's turn that made it (`AgentSessions.runnerHome`), so it sees and changes the files that turn left. Once that origin is gone (the agent or group whose conversation it is, or the parent, is archived or deleted, though a Discord channel's row is kept) it works in a workspace of its own from its next turn on: a session already open is made anew there with its history, and what it held in the old workspace is dropped. Other conversations never see these files.
 - Each command runs as the conversation's own account in the container, with only `PATH`, `HOME`, `TMPDIR` (the workspace's `.tmp`), `LANG` and `TERM` set, and stops at `commandTimeoutMs` or at `maxOutputBytes` of output; whatever it left running is killed when the call returns. A tool call's own `timeout` is capped by `commandTimeoutMs`.
+- The command's text reaches `bash` through a pipe, never as an argument, so no other account reads it in `/proc/<pid>/cmdline` while it runs. The programs it starts are another matter: the arguments of `python3 -c '...'` or `grep secret` are theirs, and every account can read them there while they run.
+- No directory in the container is writable by every account, where one conversation could leave something for another: `/tmp` is root's (each conversation's `TMPDIR` is its own), there is no `/dev/shm`, and the message queues are root's. So POSIX shared memory is not there, and Python's `multiprocessing` cannot make its locks.
+- An output too long to show in full (Pi shows its last 2,000 lines or 50 KB) is kept whole in the workspace's `.tmp`, and the result names that path, which `read` reaches; when the workspace cannot take it, the result says it was not kept. Nothing of it stays on the host.
+- Pi's `grep`, `find`, `ls` and `powershell` would read the host's disk or run its shell, so such a session does not have them: a selection that names one is refused with a `ConfigError`. `bash` runs `grep`, `find` and `ls` in the runner.
 - `SessionContext.workspace` and `ToolTurn.workspace` carry the runner's paths and `files` (`WorkspaceFiles`), through which the core's `attach_file`, `generate_image` (its saved picture and its `reference_paths`), the Discord tools' file `path` and pi-roundtable-drawing's saved pictures find, read and write files. Nothing reads or writes a runner path on the host's disk, and the bot never mounts the workspaces. A plugin tool that saves a file for the model does the same: with `files` set, write through `files.write(path, data)`.
 - A held call's card names the files it sends without their sizes, since the host's disk knows nothing of them.
 - In those sessions the four tools need `minTier` (default `"member"`), whatever `toolTiers` says of them on the host; the turn's tools and the held-action gate read the same tiers, so a member who may run a command may also approve its held call. Every other tool keeps its tier.
@@ -2342,12 +2358,16 @@ docker build -t pi-roundtable-runner -f node_modules/pi-roundtable/runner/Docker
 ```
 
 At start the host refuses to run, with a `ConfigError` naming `runner.image`, without the `docker` CLI or the image.
-It then runs the container unless one of its name already runs that image (`docker run -d --network none --cap-drop ALL` plus the six capabilities the server needs, `--security-opt no-new-privileges`, `--read-only`, tmpfs for `/tmp` and the socket directory, the workspace volume, and the limits), and talks to it through `docker exec -i <container> roundtable-runner serve --stdio`; when that ends, the next call starts another.
+It then runs the container unless one of its name already runs that image (`docker run -d --network none --cap-drop ALL` plus the six capabilities the server needs, `--security-opt no-new-privileges`, `--read-only`, `--tmpfs /tmp:mode=0755`, `--ipc none`, a tmpfs for the socket directory, the workspace volume, and the limits), and talks to it through `docker exec -i <container> roundtable-runner serve --stdio`; when that ends, the next call starts another.
+It reuses or replaces only a container it labelled `pi-roundtable.runner=1`: a container of that name without the label is neither used nor removed, and the start stops with a `ConfigError` naming `runner.name`.
 Docker access is the authentication: no socket or token leaves the container.
 
 **The socket driver** suits a host that is itself a container, where the runner runs beside it as a second container with no network.
-Both mount one directory at `/run/roundtable-runner`, owned by the bot's account with mode 0700 so the conversations' accounts cannot reach it; the runner listens on `runner.sock` there and writes a per-boot token beside it, which the bot reads on each connection.
+Both mount one directory at `/run/roundtable-runner`, owned by the bot's account with mode 0700 so the conversations' accounts cannot reach it; the runner listens on `runner.sock` there and writes a per-boot token beside it, which the bot reads on each connection. No conversation is ever given the uid of that directory's owner.
+Run the sidecar with the docker driver's flags, `--tmpfs /tmp:mode=0755 --ipc none` included; without them the server makes `/tmp` and `/dev/shm` root's itself at start, and stops when it cannot.
 The two may start in either order: the host waits up to 30 seconds for the socket, then starts anyway and logs an error, and until the runner answers each call to its tools fails with "the runner is not reachable".
+
+**Accounts.** Each conversation's account is a uid of its own, from 20000 up, never handed out twice: should the runner's state file (`.state/uids.json` in the workspace volume) be lost, each workspace keeps the uid that owns its directory and new ones start above every uid there. A workspace owned by another uid is refused rather than handed over.
 
 **Retention.** At start and once a day the runner removes the workspaces unused for `keepDays`.
 When [conversation retention](#conversation-retention-conversationskeepdays) deletes a conversation, its workspace goes with it; starting a conversation over keeps its files.
@@ -2375,7 +2395,7 @@ It does this:
 
 | What | Why |
 | --- | --- |
-| Requires [`runner`](#runner-a-container-for-the-shell-and-files-of-conversations-with-other-people); the host stops at start with a `ConfigError` naming `runner` and `preset: "shared"` without it | Other people's commands must never run on the host. With the runner, every conversation but the owner's own runs `bash`, `read`, `edit` and `write` there, and on a chat-only host a persona's `selection` may name them (`runner.minTier`, default `member`, is the tier they need) |
+| Requires [`runner`](#runner-a-container-for-the-shell-and-files-of-conversations-with-other-people); the host stops at start with a `ConfigError` naming `runner` and `preset: "shared"` without it | Other people's commands must never run on the host. With the runner, every conversation but the owners' own runs `bash`, `read`, `edit` and `write` there, and on a chat-only host a persona's `selection` may name them (`runner.minTier`, default `member`, is the tier they need) |
 | Sets `imageTool: "selected"` | `generate_image` is offered only where a selection names it, so a host opens it to one persona and not to every turn |
 | Sets `toolTiers` of `generate_image`, `poll_create` and `poll_end` to `"member"` | The people a persona serves may draw and post [polls](#native-polls-polls) when its selection names those tools; `generate_image` otherwise needs the owner |
 
@@ -3380,6 +3400,7 @@ The agent server claims `discord:` keys, and, only on a surface that declares `a
 | `sendReply(channel, reply)` | Posts an `OutboundReply`: a thinking line, a card, text chunks, then files; a reply with `intercom` is a message between agents, which a surface may draw as a small card in place of its chunks | (required) |
 | `stop()` | Disconnects when the host stops | nothing to stop |
 | `agentRooms` | `true` makes the surface host [agent rooms](#agent-rooms-on-any-surface): a conversation with each agent and group of the team, as `<surface>:agent.<name>` and `<surface>:group.<name>` | no rooms; the agent team answers only in Discord |
+| `agentRoomsOwnersOnly` | `true` says only the owners enter the surface's agent and group rooms: it serves them, their messages and their cards to owners alone and refuses anyone else. On a host with a [`runner`](#runner-a-container-for-the-shell-and-files-of-conversations-with-other-people), an agent's own room there then keeps the host's shell | others may be in the rooms, and the runner serves them |
 | `threads` | A `SurfaceThreads` that hosts [dispatch threads](#dispatch-threads-on-any-surface): a background dispatch started in one of the surface's channels opens its thread there, and the thread is the conversation `<surface>:<id>` | the dispatch posts in the channel as before |
 | `polls` | A `SurfacePolls`: [native polls](#native-polls-polls) an agent posts with `poll_create`, whose results come back to it in a turn of their own | the poll tools refuse here |
 | `readAttachment(channel, ref)` | Returns the content of an attachment this surface made, such as an upload to a room, as `Promise<AttachmentContent>`: the bytes, `{ path }` of a file on the host, or a stream, the last two stored without holding them whole; the agent server's claim reads the refs of the surface's messages here and never fetches them over the network, and a rejection fails that file. A claim of your own passes the same function as `read` to `attachmentsOf`, or its refs are downloaded | the refs' URLs are downloaded, up to 25 MB each |

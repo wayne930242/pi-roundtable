@@ -25,7 +25,7 @@ import type { LinkedSessions } from "../plugin-api/plugin.ts";
 import { toolTurn } from "../plugin-api/tool-turn.ts";
 import { runnerPromptExtension } from "../runner/runner-prompt.ts";
 import { runnerPlace } from "../runner/runner-session.ts";
-import type { RunnerBinding } from "../runner/runner-tools.ts";
+import { HOST_ONLY_TOOLS, type RunnerBinding } from "../runner/runner-tools.ts";
 import { activeToolsExtension } from "../shared/active-tools.ts";
 import { attachFileExtension } from "../shared/attach-file-tool.ts";
 import { packageDir } from "../shared/package-dir.ts";
@@ -461,6 +461,8 @@ export class SessionFactory {
 				this.#options.shellEnv,
 				runner,
 			),
+			// Pi's own tools that would reach the bot's disk or shell are not there to activate.
+			...(runner ? { excludeTools: [...HOST_ONLY_TOOLS] } : {}),
 			thinkingLevel: thinking,
 			modelRuntime: this.#modelRuntime,
 			resourceLoader,

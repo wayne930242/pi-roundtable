@@ -3,6 +3,7 @@ import {
 	existsSync,
 	mkdtempSync,
 	readFileSync,
+	rmSync,
 	statSync,
 	writeFileSync,
 } from "node:fs";
@@ -23,7 +24,8 @@ function setup() {
 			now += ms;
 		},
 	};
-	const open = () => WorkspaceState.open({ root, host, now: clock.now });
+	const open = (reservedUids?: readonly number[]) =>
+		WorkspaceState.open({ root, host, now: clock.now, reservedUids });
 	return { root, host, clock, open };
 }
 
@@ -99,6 +101,54 @@ test("a directory the state does not know is idle by its modification time", asy
 	clock.advance(31 * DAY);
 	expect(await state.idle(30)).toEqual(["stray"]);
 	expect(await state.remove("stray")).toBe(true);
+});
+
+test("first uses at once get uids in the order they were asked for", async () => {
+	const { open } = setup();
+	const state = await open();
+	const ids = Array.from({ length: 12 }, (_, i) => `conv-${i}`);
+	const got = await Promise.all(ids.map((id) => state.workspace(id)));
+	expect(got.map((w) => w.uid)).toEqual(ids.map((_, i) => FIRST_UID + i));
+});
+
+test("a lost state file hands out no uid a workspace holds: each keeps the uid that owns it", async () => {
+	const { root, open } = setup();
+	const first = await open();
+	const a = await first.workspace("conv-a");
+	await first.workspace("conv-b");
+	const c = await first.workspace("conv-c");
+	await first.remove("conv-b");
+	rmSync(join(root, ".state", "uids.json"));
+	const second = await open();
+	expect((await second.workspace("conv-a")).uid).toBe(a.uid);
+	expect((await second.workspace("conv-c")).uid).toBe(c.uid);
+	expect((await second.workspace("conv-new")).uid).toBe(c.uid + 1);
+});
+
+test("a workspace another uid owns is refused, not handed over", async () => {
+	const { host, open } = setup();
+	const state = await open();
+	const a = await state.workspace("conv-a");
+	await host.chown(a.dir, 31_337);
+	await expect(state.workspace("conv-a")).rejects.toThrow(/owned by uid 31337/);
+});
+
+test("no conversation gets a reserved uid, such as the socket directory owner's", async () => {
+	const { root, host, open } = setup();
+	const first = await open();
+	const a = await first.workspace("conv-a");
+	expect(a.uid).toBe(FIRST_UID);
+	const second = await open([FIRST_UID, FIRST_UID + 1]);
+	expect((await second.workspace("conv-b")).uid).toBe(FIRST_UID + 2);
+	// One that already holds it, from before the uid was reserved, is refused.
+	await expect(second.workspace("conv-a")).rejects.toThrow(/reserved/);
+	// Nor is a directory a reserved uid owns adopted when the state is rebuilt.
+	rmSync(join(root, ".state", "uids.json"));
+	await host.chown(join(root, "conv-b"), FIRST_UID + 2);
+	const third = await open([FIRST_UID]);
+	await expect(third.workspace("conv-a")).rejects.toThrow(/owned by uid/);
+	expect((await third.workspace("conv-b")).uid).toBe(FIRST_UID + 2);
+	expect((await third.workspace("conv-c")).uid).toBe(FIRST_UID + 3);
 });
 
 test("a state file that is not the runner's is refused rather than overwritten", async () => {
