@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, realpathSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ServerFrame } from "../core/runner/protocol.ts";
@@ -182,6 +182,25 @@ test("exec streams output and ends with exit; a cwd outside the workspace is ref
 	expect(outside.end).toMatchObject({ type: "error", code: "outside" });
 });
 
+test("a command's text never reaches the argv of what runs it, and runs as written", async () => {
+	const { server, root, host } = await setup();
+	const c = await hello(server);
+	const command = [
+		"X='TOPSECRET-A'; echo \"$X\"",
+		"cat <<'EOF'",
+		"a $literal line \\",
+		"EOF",
+		"read -r got || echo no-stdin",
+		"exit 5",
+	].join("\n");
+	const ran = await c.request(exec(1, "conv-a", command, root));
+	expect(ran.output).toBe("TOPSECRET-A\na $literal line \\\nno-stdin\n");
+	expect(ran.end).toMatchObject({ type: "exit", code: 5 });
+	const argv = host.ran.at(-1)?.argv ?? [];
+	expect(argv.join(" ")).not.toContain("TOPSECRET");
+	expect(argv[0]).toBe("bash");
+});
+
 test("abort drops a queued request and kills a running one", async () => {
 	const { server, root } = await setup();
 	const c = await hello(server);
@@ -256,6 +275,35 @@ test("files go through the helper: write, read, stat, and refusals by path", asy
 				})
 			).end,
 		).toMatchObject({ type: "error", code: "outside" });
+});
+
+test("a file operation runs none of the conversation's files, and kills what the uid left running", async () => {
+	const { server, root, host } = await setup();
+	const c = await hello(server);
+	const dir = join(root, "conv-a");
+	await c.request(exec(1, "conv-a", "true", root));
+	const marker = join(root, "preload-ran");
+	// What a conversation could plant to have the helper run its code: a config with a preload, and an env file.
+	writeFileSync(join(dir, "bunfig.toml"), 'preload = ["./evil.ts"]\n');
+	writeFileSync(
+		join(dir, "evil.ts"),
+		`require("node:fs").writeFileSync(${JSON.stringify(marker)}, "ran");\n`,
+	);
+	writeFileSync(join(dir, ".env"), "BUN_CONFIG_VERBOSE_FETCH=curl\n");
+	writeFileSync(join(dir, "note.txt"), "hi");
+	const killedBefore = host.killed.length;
+	const read = await c.request({
+		type: "read",
+		id: 2,
+		conversation: "conv-a",
+		path: join(dir, "note.txt"),
+		maxBytes: 100,
+	});
+	expect(read.end).toMatchObject({ type: "ok" });
+	expect(existsSync(marker)).toBe(false);
+	expect(host.killed.slice(killedBefore)).toEqual([FIRST_UID]);
+	const helper = host.ran.at(-1)?.argv ?? [];
+	expect(helper).toContain("--no-env-file");
 });
 
 test("sweep removes workspaces idle past the days given, and remove-workspace removes one", async () => {

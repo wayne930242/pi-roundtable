@@ -2,7 +2,12 @@ import { expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { COMMAND_ENV_NAMES, commandEnv, runCommand } from "./exec.ts";
+import {
+	COMMAND_ARGV,
+	COMMAND_ENV_NAMES,
+	commandEnv,
+	runCommand,
+} from "./exec.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "runner-exec-"));
 
@@ -53,6 +58,29 @@ test("stdout and stderr stream together, and the exit code comes back", async ()
 	expect(result.output).toContain("err\n");
 	expect(result).toMatchObject({ code: 3, cut: false, timedOut: false });
 	expect(result.cleaned).toBe(1);
+});
+
+test("a script reaches bash on fd 3, which its commands do not inherit, and keeps its exit code", async () => {
+	const chunks: Uint8Array[] = [];
+	const result = await runCommand(
+		{
+			argv: COMMAND_ARGV,
+			script:
+				"echo \"from fd 3: $0\"; { : <&3; } 2>/dev/null && echo fd3-open || echo fd3-closed; bash -c ': <&3' 2>/dev/null || echo child-closed; exit 7",
+			cwd: dir,
+			env: commandEnv(dir),
+			timeoutMs: 10_000,
+			maxOutputBytes: 1024 * 1024,
+			signal: new AbortController().signal,
+			onData: (chunk) => chunks.push(chunk),
+		},
+		async () => undefined,
+	);
+	expect(Buffer.concat(chunks).toString()).toBe(
+		"from fd 3: bash\nfd3-closed\nchild-closed\n",
+	);
+	expect(result).toMatchObject({ code: 7, cut: false, timedOut: false });
+	expect(COMMAND_ARGV.join(" ")).not.toContain("echo");
 });
 
 test("the environment is exactly the five names, whatever the server's own holds", async () => {

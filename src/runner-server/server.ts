@@ -9,7 +9,7 @@ import {
 	type RunnerRequest,
 	type ServerFrame,
 } from "../core/runner/protocol.ts";
-import { commandEnv, runCommand } from "./exec.ts";
+import { COMMAND_ARGV, commandEnv, runCommand } from "./exec.ts";
 import type { FileOpRequest } from "./file-helper.ts";
 import { DEFAULT_HELPER, runFileOp } from "./files.ts";
 import type { RunnerHost } from "./host.ts";
@@ -267,7 +267,8 @@ export class RunnerServer {
 					const host = this.options.host;
 					const result = await runCommand(
 						{
-							argv: host.asUser(workspace.uid, ["bash", "-c", request.command]),
+							argv: host.asUser(workspace.uid, COMMAND_ARGV),
+							script: request.command,
 							cwd: request.cwd,
 							env: commandEnv(workspace.dir),
 							timeoutMs: request.timeoutMs,
@@ -293,12 +294,19 @@ export class RunnerServer {
 							`${request.path} is outside the workspace`,
 						);
 					const { type, id: _id, conversation: _c, ...fields } = request;
-					const reply = await runFileOp(
-						this.options.host,
-						workspace.uid,
-						{ ...fields, op: type, dir: workspace.dir } as FileOpRequest,
-						this.options.helper ?? DEFAULT_HELPER,
-					);
+					const host = this.options.host;
+					let reply: Awaited<ReturnType<typeof runFileOp>>;
+					try {
+						reply = await runFileOp(
+							host,
+							workspace.uid,
+							{ ...fields, op: type, dir: workspace.dir } as FileOpRequest,
+							this.options.helper ?? DEFAULT_HELPER,
+						);
+					} finally {
+						// As after a command: nothing the uid started outlives the operation.
+						await host.killUser(workspace.uid);
+					}
 					if (!reply.ok) throw new Refused(reply.code, reply.message);
 					ok(reply.result);
 				});

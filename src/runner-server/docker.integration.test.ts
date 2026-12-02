@@ -302,6 +302,63 @@ test.skipIf(!enabled)(
 );
 
 test.skipIf(!enabled)(
+	"another conversation cannot read a running command's script in /proc",
+	async () => {
+		const marker = `TOPSECRET-${suffix}`;
+		const ready = `ready-${suffix}`;
+		const running = exec(
+			"conv-a",
+			`X=${marker}; echo ${ready}; sleep 5; echo "$X" >/dev/null`,
+		);
+		const said = (text: string) =>
+			client.frames.some(
+				(f) =>
+					f.type === "data" &&
+					Buffer.from(f.data, "base64").toString().includes(text),
+			);
+		while (!said(ready)) await Bun.sleep(50);
+		const scan = await exec(
+			"conv-b",
+			"for f in /proc/[0-9]*/cmdline; do tr '\\0' ' ' < \"$f\"; echo; done 2>/dev/null",
+		);
+		// conv-a's processes are visible (no hidepid), so the scan did see them; the script is not.
+		expect(scan.output).toContain("sleep 5");
+		expect(scan.output).not.toContain(marker);
+		expect((await running).end).toMatchObject({ type: "exit", code: 0 });
+	},
+	60_000,
+);
+
+test.skipIf(!enabled)(
+	"a file operation runs no config the conversation planted, and leaves nothing running",
+	async () => {
+		const dir = workspaceDirOf("conv-d");
+		const uid = Number((await exec("conv-d", "id -u")).output.trim());
+		const planted = await exec(
+			"conv-d",
+			[
+				"printf 'preload = [\"./evil.ts\"]\\n' > bunfig.toml",
+				"cp bunfig.toml .bunfig.toml",
+				`printf 'require("node:fs").writeFileSync("${dir}/PRELOAD-RAN", "x");\\n' > evil.ts`,
+				"printf 'BUN_CONFIG_PRELOAD=./evil.ts\\n' > .env",
+				"echo hi > note.txt",
+			].join("; "),
+		);
+		expect(planted.end).toMatchObject({ code: 0 });
+		const read = await client.request({
+			type: "read",
+			conversation: "conv-d",
+			path: `${dir}/note.txt`,
+			maxBytes: 100,
+		});
+		expect(read.end).toMatchObject({ type: "ok" });
+		expect(await processesOf(uid)).toBe("");
+		expect((await exec("conv-d", "ls -A")).output).not.toContain("PRELOAD-RAN");
+	},
+	60_000,
+);
+
+test.skipIf(!enabled)(
 	"the network is unreachable",
 	async () => {
 		expect((await exec("conv-a", "ls /sys/class/net")).output.trim()).toBe(
