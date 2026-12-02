@@ -1,0 +1,101 @@
+import type { HeldCall } from "../../domain/conversation.ts";
+import { messages } from "../../i18n/index.ts";
+import type { OwnerIdentity } from "../../identity/owner-identity.ts";
+import type { Prompts } from "../../interactions/prompts.ts";
+import { higherTier } from "../../plugin-api/holds.ts";
+import type { ToolTiers } from "../tool-tiers.ts";
+import { approvalCard, approvalDetails } from "./approval-card.ts";
+import { askOnCard, type CardAnswer } from "./card-ask.ts";
+import {
+	approverOf,
+	awaitingText,
+	declinedRefusal,
+	type GateDecision,
+	type Needing,
+	type SpeakerRef,
+	withdrawn,
+} from "./gate-refusals.ts";
+import { namedApprover } from "./held-calls.ts";
+import { lateOutcome } from "./late-answer.ts";
+import type { LateReleases } from "./late-releases.ts";
+import type { Watch } from "./withdrawals.ts";
+
+type Held = Extract<Needing, { held: HeldCall }>;
+
+/** Open the held call's card and record any release that arrives after this turn. */
+export function openGateCard(
+	ask: { prompts: Prompts; asker: string; signal?: AbortSignal },
+	needing: Held,
+	watch: Watch | undefined,
+	parameters: unknown,
+	fileRoot: string | undefined,
+	tiers: ToolTiers | undefined,
+	releases: LateReleases,
+): Promise<CardAnswer> {
+	const call = needing.held;
+	return askOnCard(ask.prompts, {
+		title: messages().confirmTitle(ask.asker),
+		message: approvalCard(call, fileRoot, {}, parameters),
+		signal: ask.signal,
+		minTier: higherTier(tiers?.minTier(call.tool), call.minTier),
+		wait: {
+			// A late answer on the card: the text of the turn that tells the model, and the release it earned.
+			late: (late) => {
+				const outcome = lateOutcome(call, late, watch, needing.onDeclined);
+				if (outcome?.release) releases.add(outcome.release);
+				return outcome?.text;
+			},
+		},
+		details: approvalDetails(call, fileRoot, needing.copy),
+		approvers: call.approverIds,
+		speakerOnly: needing.speakerOnly === true,
+		watch,
+	});
+}
+
+/** Interpret the answer against the conversation as it is when the answer arrives. */
+export function gateCardDecision(
+	{ answer, approvedBy, approvedPrompt }: CardAnswer,
+	needing: Held,
+	watch: Watch | undefined,
+	turn: {
+		isPrivate: boolean;
+		speaker: SpeakerRef | undefined;
+		addressee: OwnerIdentity;
+		held(refused: "held" | "expired"): Promise<GateDecision>;
+	},
+): GateDecision | Promise<GateDecision> {
+	const call = needing.held;
+	// Whatever the card then reports, a call the plugin withdrew is refused, never held again.
+	if (answer === "withdrawn" || (watch?.withdrawn && answer !== "approved"))
+		return withdrawn(call);
+	if (answer === "approved") {
+		// A private conversation's answer to a call that names approvers is its person's, whom a surface need not name.
+		const by =
+			approvedBy ??
+			(turn.isPrivate && call.approverIds
+				? approverOf(turn.speaker)
+				: undefined);
+		// A call that names approvers runs only on the word of one of them, or an owner.
+		if (!namedApprover(call, by)) return turn.held("held");
+		watch?.end();
+		return {
+			approvedOnCard: true,
+			...(by ? { approvedBy: by } : {}),
+			...(approvedPrompt ? { approvedPrompt } : {}),
+		};
+	}
+	if (answer === "pending")
+		return {
+			reason: awaitingText(turn.addressee, call),
+			refused: "pending",
+		};
+	if (answer === "declined")
+		return declinedRefusal(turn.addressee, call, watch, needing.onDeclined);
+	if (answer === "cancelled") {
+		watch?.end();
+		return { reason: "The turn was stopped." };
+	}
+	// No card was shown, or it went unanswered: the call is held for a message, and stays withdrawable.
+	return turn.held(answer === "unavailable" ? "held" : "expired");
+}

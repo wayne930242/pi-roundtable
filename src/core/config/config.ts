@@ -1,14 +1,10 @@
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { CATALOG, type Hex } from "../../characters/index.ts";
+import type { Hex } from "../../characters/index.ts";
 import type { AgentSeed } from "../agents/agent-rules.ts";
-import { ConfigError } from "../domain/errors.ts";
 import type { InterimTextMode } from "../domain/interim.ts";
-import {
-	type EffortPolicy,
-	type ModelRef,
-	parseModelRef,
-	type ThinkingLevel,
+import type {
+	EffortPolicy,
+	ModelRef,
+	ThinkingLevel,
 } from "../domain/models.ts";
 import type { Locale } from "../i18n/index.ts";
 import type { AccessRules } from "../identity/access-policy.ts";
@@ -16,40 +12,25 @@ import type { OwnerIdentity } from "../identity/owner-identity.ts";
 import type { ProfileRules } from "../identity/profiles.ts";
 import type { Tier, TierMembers } from "../identity/speakers.ts";
 import type { AgentTools, RoundtablePlugin } from "../plugin-api/plugin.ts";
-import { PRIMARY_CHARS } from "../runtime/interim-text.ts";
 import type { ShellEnvConfig } from "../shared/child-env.ts";
 import type { PerPrincipalLimits } from "../shared/personal-target.ts";
-import { type AccessConfig, accessOf } from "./access.ts";
-import {
-	type DiscordConfig,
-	liftAdapters,
-	type ResolvedDiscord,
-	resolvedDiscord,
-} from "./adapters.ts";
-import {
-	checkAgentGuild,
-	checkAgentServerOff,
-	checkAgentTeamKeys,
-} from "./agent-team.ts";
+import type { AccessConfig } from "./access.ts";
+import type { DiscordConfig, ResolvedDiscord } from "./adapters.ts";
 import type { AttachmentsConfig } from "./attachments.ts";
-import { configSchema, DRAIN_LIMIT_MS } from "./config-schema.ts";
 import type { ConversationsConfig } from "./conversations.ts";
-import {
-	type HelpersConfig,
-	helpersOf,
-	type ResolvedHelpers,
-} from "./helpers.ts";
-import { type LimitsConfig, limitsOf, type ResolvedLimits } from "./limits.ts";
-import { opsOf, opsOfPlace, type ResolvedOps } from "./ops.ts";
-import { type ProfilesConfig, profileRulesOf } from "./profiles.ts";
-import {
-	type ResolvedRouting,
-	type RoutingConfig,
-	routingOf,
-} from "./routing.ts";
+import type { HelpersConfig, ResolvedHelpers } from "./helpers.ts";
+import type { LimitsConfig, ResolvedLimits } from "./limits.ts";
+import type { ResolvedOps } from "./ops.ts";
+import type { ProfilesConfig } from "./profiles.ts";
+import type { ResolvedRouting, RoutingConfig } from "./routing.ts";
 import type { SkillsConfig } from "./skills-config.ts";
-import { type ResolvedTeam, type TeamConfig, teamOf } from "./team.ts";
+import type { ResolvedTeam, TeamConfig } from "./team.ts";
 
+export {
+	AVATAR_DEPRECATION,
+	OPS_DEPRECATION,
+	resolveConfig,
+} from "./resolve-config.ts";
 export type { DiscordConfig };
 
 /** How prompts refer back to the owner. */
@@ -266,14 +247,6 @@ export interface RoundtableConfig extends LimitsConfig, ShellEnvConfig {
 	plugins?: RoundtablePlugin[];
 }
 
-/** Logged once when the top-level `ops` is set: it is an alias of the `ops` place. */
-export const OPS_DEPRECATION =
-	"`ops` is an alias of `routing.places.ops` since 0.27 and goes away in 1.0; move it there";
-
-/** Logged once when `avatar` is set: agents are composed characters and no picture is drawn from it. */
-export const AVATAR_DEPRECATION =
-	"agents are composed characters since 0.23; `avatar` is ignored";
-
 /** The configuration with every default filled in. */
 export interface ResolvedConfig extends ResolvedLimits {
 	name: string;
@@ -356,144 +329,4 @@ export interface ResolvedConfig extends ResolvedLimits {
 	interimText: InterimTextMode;
 	interimPrimaryChars: number;
 	plugins: RoundtablePlugin[];
-}
-
-function modelOf(value: string, path: string): ModelRef {
-	const parsed = parseModelRef(value);
-	if (!parsed)
-		throw new ConfigError(
-			`config ${path}: expected <provider>/<id>, got ${JSON.stringify(value)}. Write it like anthropic/claude-sonnet-5-5.`,
-		);
-	return parsed;
-}
-
-/** The skin tones the configuration chose, or the package's own. */
-function skinsOf(skins: readonly string[] | undefined): readonly Hex[] {
-	return (skins as readonly Hex[] | undefined) ?? CATALOG.skins;
-}
-
-/** The configuration checked against its schema, defaults filled; throws a ConfigError naming the key and the fix. */
-export function resolveConfig(input: unknown): ResolvedConfig {
-	const config = configSchema.check(
-		liftAdapters(input),
-		"",
-	) as RoundtableConfig;
-	const name = config.name ?? "Roundtable";
-	const model = modelOf(config.model, "model");
-	const thinking = config.thinking ?? "medium";
-	const { discord, http } = config;
-	const agentServer = config.agentServer !== false;
-	if (!agentServer) checkAgentServerOff(config);
-	// Whether the agents have Discord channels: with `discord.guild`, else they live in the app's rooms.
-	const agentGuild = checkAgentGuild(config, agentServer);
-	checkAgentTeamKeys(config, agentGuild);
-	const slug =
-		discord?.rootCommand ?? name.toLowerCase().replace(/[^a-z0-9-]+/g, "-");
-	const routing = routingOf(config.routing, {
-		withDiscord: agentGuild,
-		agentServer:
-			agentServer && (agentGuild || (config.agents?.length ?? 0) > 0),
-		topLevelOps: config.ops !== undefined,
-	});
-	const ops = opsOf(config.ops, agentGuild) ?? opsOfPlace(routing?.places.ops);
-	const access = accessOf(config, discord !== undefined);
-	const { primaryOwner } = access;
-	return {
-		name,
-		slug,
-		...access,
-		profiles: profileRulesOf(config.profiles),
-		deprecations: [
-			...access.deprecations,
-			...(config.avatar ? [AVATAR_DEPRECATION] : []),
-			...(config.ops ? [OPS_DEPRECATION] : []),
-		],
-		owner: {
-			id: primaryOwner.id,
-			name: primaryOwner.name,
-			pronouns: primaryOwner.pronouns,
-		},
-		...(discord ? { discord: resolvedDiscord(discord, slug) } : {}),
-		databaseUrl: config.database.url,
-		dataDir: config.dataDir,
-		attachments: config.attachments?.retention
-			? { retention: config.attachments.retention }
-			: {},
-		conversations: {
-			keepDays: { ...config.conversations?.keepDays },
-			...(config.conversations?.keep
-				? { keep: config.conversations.keep }
-				: {}),
-		},
-		agentDir: config.agentDir ?? `${config.dataDir}/pi`,
-		model,
-		thinking,
-		judge: {
-			model: config.judge?.model
-				? modelOf(config.judge.model, "judge.model")
-				: model,
-			threshold: config.judge?.threshold ?? 0.6,
-		},
-		...(config.effortPolicy ? { effortPolicy: config.effortPolicy } : {}),
-		delegation: {
-			model: config.delegation?.model
-				? modelOf(config.delegation.model, "delegation.model")
-				: model,
-			thinking: config.delegation?.thinking ?? "medium",
-		},
-		locale: config.locale ?? "en",
-		timeZone: config.timeZone ?? "UTC",
-		speakers: {
-			...(config.speakers?.admins ? { admins: config.speakers.admins } : {}),
-			...(config.speakers?.members ? { members: config.speakers.members } : {}),
-		},
-		background: { perPrincipal: { ...config.background?.perPrincipal } },
-		toolTiers: config.toolTiers ?? {},
-		prompts: config.prompts ?? {},
-		agents: config.agents ?? [],
-		agentServer:
-			agentServer && (agentGuild || (config.agents?.length ?? 0) > 0),
-		agentTools:
-			typeof config.agentServer === "object"
-				? config.agentServer.tools
-				: "full",
-		...(!agentGuild && config.agents?.[0]
-			? { coordinator: config.coordinator ?? config.agents[0].name }
-			: {}),
-		team: teamOf(config.team),
-		characters: {
-			skins: skinsOf(config.characters?.skins),
-			refreshAvatars: config.characters?.refreshAvatars ?? false,
-		},
-		...(http
-			? {
-					http: {
-						...(http.publicUrl ? { publicUrl: http.publicUrl } : {}),
-						port: http.port ?? 3000,
-						...(http.hostname ? { hostname: http.hostname } : {}),
-						...(http.socketPath ? { socketPath: http.socketPath } : {}),
-						...(http.socketMode === undefined
-							? {}
-							: { socketMode: http.socketMode }),
-					},
-				}
-			: {}),
-		...(config.avatar ? { avatar: config.avatar } : {}),
-		workDir: config.workDir ?? `${config.dataDir}/work`,
-		scratchDir: config.scratchDir ?? join(tmpdir(), `${slug}-scratch`),
-		// Without Discord and without agents there is no one to carry skills, so the addon is off.
-		skills: agentServer
-			? (config.skills ?? (discord || config.agents?.length ? {} : false))
-			: false,
-		memory: config.memory ?? true,
-		...(ops ? { ops } : {}),
-		opsKey: config.ops ? "ops" : "routing.places.ops",
-		...(routing ? { routing } : {}),
-		helpers: agentServer ? helpersOf(config.helpers) : false,
-		drainMs: (config.drainSeconds ?? DRAIN_LIMIT_MS / 1_000) * 1_000,
-		...limitsOf(config),
-		interimText: config.interimText ?? "on",
-		interimPrimaryChars: config.interimPrimaryChars ?? PRIMARY_CHARS,
-		plugins: config.plugins ?? [],
-	};
 }

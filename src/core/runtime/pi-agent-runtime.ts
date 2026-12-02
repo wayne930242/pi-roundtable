@@ -29,11 +29,10 @@ import { ConversationSessions } from "./conversation-sessions.ts";
 import { confirmedTurnText } from "./extensions/confirmation-gate.ts";
 import { loadsMemory } from "./extensions/private-memory.ts";
 import { missingToolsError } from "./extensions/self-compact-guard.ts";
-import { turnYolo } from "./extensions/yolo.ts";
 import { interimPoster } from "./interim-text.ts";
 import { preflightTools } from "./preflight-tools.ts";
 import { PromptSlot } from "./prompt-slot.ts";
-import { carriesMemory, recordMemoryTurn } from "./reader-history.ts";
+import { carriesMemory } from "./reader-history.ts";
 import { type RunningTurn, runningTurn } from "./running-turn.ts";
 import type { PiAgentRuntimeOptions, TurnMessage } from "./runtime-types.ts";
 import { archiveSessions } from "./session-archive.ts";
@@ -51,7 +50,7 @@ import { transcriptOf, turnAnswer, unspokenTurn } from "./turn-answer.ts";
 import type { TurnBudget } from "./turn-budget.ts";
 import { promptFailed, turnLimits } from "./turn-limits.ts";
 import { progressReporter } from "./turn-progress.ts";
-import { turnTools } from "./turn-tools.ts";
+import { selectTurn } from "./turn-selection.ts";
 import { wrapUpTurn } from "./turn-wrapup.ts";
 import { promptTask, workerReport } from "./worker-task.ts";
 
@@ -168,65 +167,18 @@ export class PiAgentRuntime implements AgentRuntime {
 		);
 		if (session.thinkingLevel !== level) session.setThinkingLevel(level);
 		const gate = await this.#sessions.gate(key, request.agent !== undefined);
-		// What this turn's message may release: a held call that named approvers is theirs alone.
-		const pending = request.confirmed
-			? gate.releasable(request.speaker)
-			: gate.pending();
-		const registered = new Set(session.getAllTools().map((tool) => tool.name));
-		// The speaker's tier limits the tools.
-		const { tier } = request.speaker;
-		// An approving turn also has the held calls' tools, which a dispatched worker may have used.
-		// The agent server may keep a speaker below the owner tier out of memory: no tools, no block.
-		const withheld =
-			request.agent !== undefined &&
-			this.#options.agents?.memory === "owners" &&
-			tier !== "owner";
-		const wanted = turnTools(
-			{
-				selected: this.#factory.toolsFor(request.selection),
-				held: request.confirmed && pending ? pending.calls : [],
-				tier,
-				withheld,
-			},
+		const { pending, tier, withheld, markPrivateMemory, activate } = selectTurn(
+			request,
+			conversation,
+			channelSession,
+			gate,
+			this.#factory,
 			this.#tiers,
-		);
-		const markPrivateMemory = recordMemoryTurn(
-			session.sessionManager,
-			request.speaker.principalId,
-			!withheld &&
-				channelSession.memory !== "none" &&
-				memoryReader(conversation, request.speaker) !== undefined &&
-				loadsMemory(registered),
+			this.#options,
 		);
 		this.#memoryTurns.set(key, markPrivateMemory);
 		this.#turns.set(key, runningTurn(request, tier, withheld));
-		const missing = wanted.filter((name) => !registered.has(name));
-		if (missing.length > 0) {
-			logger.warn(
-				{ channel: request.channel, selection: request.selection.id, missing },
-				"selected tools missing; running without them",
-			);
-		}
-		channelSession.tools = wanted.filter((name) => registered.has(name));
-		session.setActiveToolsByName([...channelSession.tools]);
-		gate.beginTurn(
-			request.selection.id,
-			request.confirmed === true,
-			who,
-			request.speaker,
-			conversation.visibility === "private",
-			turnYolo(this.#options, request),
-			request.byMessage === true,
-		);
-		if (request.confirmed && pending && pending.calls.length > 0) {
-			logger.info(
-				{
-					channel: request.channel,
-					tools: pending.calls.map((call) => call.tool),
-				},
-				"confirmed actions released",
-			);
-		}
+		activate(who);
 		// Collected as they end: a compaction during the turn shortens session.messages.
 		const turnMessages: TurnMessage[] = [];
 		const toolCalls: string[] = [];

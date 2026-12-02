@@ -24,20 +24,15 @@ import { type Speaker, THE_SPEAKER } from "../identity/speakers.ts";
 import type { LinkedSessions } from "../plugin-api/plugin.ts";
 import { toolTurn } from "../plugin-api/tool-turn.ts";
 import { activeToolsExtension } from "../shared/active-tools.ts";
-import {
-	ATTACH_FILE_TOOL,
-	attachFileExtension,
-} from "../shared/attach-file-tool.ts";
-import { GENERATE_IMAGE_TOOL } from "../shared/generate-image-tool.ts";
+import { attachFileExtension } from "../shared/attach-file-tool.ts";
 import { packageDir } from "../shared/package-dir.ts";
 import { readAttachmentExtension } from "../shared/read-attachment-tool.ts";
-import { refuseShellTools } from "./chat-only.ts";
 import {
 	CompactionTiers,
 	compactionEngine,
 	HARD_COMPACT_TOKENS,
 } from "./compaction-tiers.ts";
-import { ASK_USER_TOOL, askUserExtension } from "./extensions/ask-user.ts";
+import { askUserExtension } from "./extensions/ask-user.ts";
 import {
 	type ConfirmationGate,
 	confirmationGateExtension,
@@ -48,10 +43,7 @@ import {
 	privateCompaction,
 	privateMemoryExtension,
 } from "./extensions/private-memory.ts";
-import {
-	COMPACT_TOOL,
-	selfCompactGuardExtension,
-} from "./extensions/self-compact-guard.ts";
+import { selfCompactGuardExtension } from "./extensions/self-compact-guard.ts";
 import { surfaceFormattingExtension } from "./extensions/surface-formatting.ts";
 import type { PromptSlot } from "./prompt-slot.ts";
 import type {
@@ -71,7 +63,8 @@ import {
 	turnAddressee,
 } from "./session-conversation.ts";
 import { imageTools, scratchBash } from "./session-helpers.ts";
-import { currentToolNames } from "./tool-tiers.ts";
+import { sessionCustomTools, sessionWorkspace } from "./session-shell.ts";
+import { requiredTools, taskTools, toolsFor } from "./session-tool-names.ts";
 
 export { imageTools, scratchBash };
 
@@ -150,44 +143,23 @@ export class SessionFactory {
 	 * closed before any session runs it.
 	 */
 	toolsFor(selection: ToolSelection): string[] {
-		if (this.chatOnly) refuseShellTools(selection.tools, "a tool selection");
-		const groups = planOrder(this.plan).flatMap(
-			(tool) => tool.snapshot().groups ?? [],
-		);
-		return [
-			...currentToolNames(selection.tools, this.#options.logger),
-			COMPACT_TOOL,
-			ASK_USER_TOOL,
-			// Registered only by a session with a workspace.
-			ATTACH_FILE_TOOL,
-			// Registered only with an image provider.
-			GENERATE_IMAGE_TOOL,
-			...groups
-				.filter((group) => selection.groups.includes(group.name))
-				.flatMap((group) => group.tools),
-		];
+		return toolsFor(selection, this, this.#options.logger);
 	}
 
 	/** The tools of a task beside a turn: its selection without what it excludes, and it never asks. */
 	taskTools(selection: ToolSelection, exclude: readonly string[]): string[] {
-		const excluded = new Set([
-			...currentToolNames(exclude, this.#options.logger),
-			ASK_USER_TOOL,
-		]);
-		return this.toolsFor(selection).filter((name) => !excluded.has(name));
+		return taskTools(
+			() => this.toolsFor(selection),
+			exclude,
+			this.#options.logger,
+		);
 	}
 
 	/** Every tool startup refuses to run without: the plugins', the core's, and the session tools'. */
 	requiredTools(): string[] {
-		return currentToolNames(
-			[
-				...this.link().requiredTools,
-				COMPACT_TOOL,
-				ASK_USER_TOOL,
-				...planOrder(this.plan).flatMap(
-					(tool) => tool.snapshot().requiredTools ?? [],
-				),
-			],
+		return requiredTools(
+			this.link().requiredTools,
+			this.plan,
 			this.#options.logger,
 		);
 	}
@@ -367,15 +339,7 @@ export class SessionFactory {
 			},
 			conversation,
 			addressee,
-			// A chat-only host's agents work in no workspace.
-			...(agents && !this.chatOnly
-				? {
-						workspace: {
-							workspace: cwd,
-							...(agents.scratchDir ? { scratchDir: agents.scratchDir } : {}),
-						},
-					}
-				: {}),
+			...sessionWorkspace(cwd, agents, this.chatOnly),
 			attachmentDir,
 			get memory() {
 				return state.memory;
@@ -462,10 +426,12 @@ export class SessionFactory {
 		const { session } = await createAgentSession({
 			cwd,
 			agentDir,
-			// Pi's bash under its own name, with the shell's environment and TMPDIR at the agents' scratch dir.
-			customTools: this.chatOnly
-				? []
-				: [scratchBash(cwd, agents?.scratchDir, this.#options.shellEnv)],
+			customTools: sessionCustomTools(
+				cwd,
+				agents,
+				this.chatOnly,
+				this.#options.shellEnv,
+			),
 			thinkingLevel: thinking,
 			modelRuntime: this.#modelRuntime,
 			resourceLoader,

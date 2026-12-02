@@ -1,0 +1,94 @@
+import type { TurnConversation, TurnRequest } from "../domain/ports.ts";
+import type { OwnerIdentity } from "../identity/owner-identity.ts";
+import type { ConfirmationGate } from "./extensions/confirmation-gate.ts";
+import { loadsMemory } from "./extensions/private-memory.ts";
+import { turnYolo } from "./extensions/yolo.ts";
+import { recordMemoryTurn } from "./reader-history.ts";
+import type { ChannelSession, PiAgentRuntimeOptions } from "./runtime-types.ts";
+import { memoryReader } from "./session-conversation.ts";
+import type { SessionFactory } from "./session-factory.ts";
+import type { ToolTiers } from "./tool-tiers.ts";
+import { turnTools } from "./turn-tools.ts";
+
+/** Select at the speaker's tier and record memory use before the runtime publishes the turn. */
+export function selectTurn(
+	request: TurnRequest,
+	conversation: TurnConversation,
+	channelSession: ChannelSession,
+	gate: ConfirmationGate,
+	factory: SessionFactory,
+	tiers: ToolTiers,
+	options: PiAgentRuntimeOptions,
+) {
+	const { session } = channelSession;
+	// What this turn's message may release: a held call that named approvers is theirs alone.
+	const pending = request.confirmed
+		? gate.releasable(request.speaker)
+		: gate.pending();
+	const registered = new Set(session.getAllTools().map((tool) => tool.name));
+	// The speaker's tier limits the tools.
+	const { tier } = request.speaker;
+	// An approving turn also has the held calls' tools, which a dispatched worker may have used.
+	// The agent server may keep a speaker below the owner tier out of memory: no tools, no block.
+	const withheld =
+		request.agent !== undefined &&
+		options.agents?.memory === "owners" &&
+		tier !== "owner";
+	const wanted = turnTools(
+		{
+			selected: factory.toolsFor(request.selection),
+			held: request.confirmed && pending ? pending.calls : [],
+			tier,
+			withheld,
+		},
+		tiers,
+	);
+	const markPrivateMemory = recordMemoryTurn(
+		session.sessionManager,
+		request.speaker.principalId,
+		!withheld &&
+			channelSession.memory !== "none" &&
+			memoryReader(conversation, request.speaker) !== undefined &&
+			loadsMemory(registered),
+	);
+	return {
+		pending,
+		tier,
+		withheld,
+		markPrivateMemory,
+		// Activate only after the running turn and its memory marker are visible to tools.
+		activate(who: OwnerIdentity) {
+			const missing = wanted.filter((name) => !registered.has(name));
+			if (missing.length > 0) {
+				options.logger.warn(
+					{
+						channel: request.channel,
+						selection: request.selection.id,
+						missing,
+					},
+					"selected tools missing; running without them",
+				);
+			}
+			channelSession.tools = wanted.filter((name) => registered.has(name));
+			session.setActiveToolsByName([...channelSession.tools]);
+			gate.beginTurn(
+				request.selection.id,
+				request.confirmed === true,
+				who,
+				request.speaker,
+				conversation.visibility === "private",
+				turnYolo(options, request),
+				request.byMessage === true,
+			);
+			if (request.confirmed && pending && pending.calls.length > 0) {
+				options.logger.info(
+					{
+						channel: request.channel,
+						tools: pending.calls.map((call) => call.tool),
+					},
+					"confirmed actions released",
+				);
+			}
+		},
+	};
+}

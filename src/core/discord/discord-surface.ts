@@ -1,5 +1,4 @@
 import {
-	AttachmentBuilder,
 	Client,
 	Events,
 	GatewayIntentBits,
@@ -43,6 +42,11 @@ import type { ChannelExecutor } from "./channel-operations.ts";
 import type { ComposedCommands } from "./compose-commands.ts";
 import type { ChannelInfo, DiscordConnection } from "./connection.ts";
 import { readMessagesBefore, readThreadStarter } from "./context-reading.ts";
+import {
+	DISCORD_PREFIX as PREFIX,
+	sendableChannel,
+	sendDiscordReply,
+} from "./discord-replies.ts";
 import { DiscordThreadHost } from "./dispatch-thread-host.ts";
 import { DISCORD_FORMATTING, pickFormatting } from "./formatting.ts";
 import { DEFAULT_FRESH_MARKER, postFreshMarker } from "./fresh-marker.ts";
@@ -63,7 +67,6 @@ import { DiscordOwnerOps } from "./owner-discord.ts";
 import { showStopPanel } from "./stop-button.ts";
 import { voiceIntents } from "./voice/voice-discord.ts";
 
-const PREFIX = "discord:";
 const TYPING_REFRESH_MS = 8_000;
 
 export interface DiscordSurfaceOptions {
@@ -312,38 +315,8 @@ export class DiscordSurface
 		);
 	}
 
-	/**
-	 * Discord draws attachments below a message's text, so the card goes out as its own message
-	 * first and produced files last, each on its own. Replies may mention people but never everyone or a role. A card
-	 * Discord refuses (a channel without Attach Files) is logged, and the text still goes out. */
-	async sendReply(channel: ChannelKey, reply: OutboundReply): Promise<void> {
-		const target = await this.#sendable(channel);
-		const allowedMentions = { parse: ["users" as const] };
-		if (reply.thinking) {
-			await target.send({ content: reply.thinking, allowedMentions });
-		}
-		if (reply.card) {
-			const card = new AttachmentBuilder(Buffer.from(reply.card), {
-				name: "card.png",
-			});
-			await target.send({ files: [card] }).catch((err: unknown) => {
-				this.#options.logger.warn(
-					{ channel, err },
-					"reply card not posted; sending the text alone",
-				);
-			});
-		}
-		for (const chunk of reply.chunks) {
-			await target.send({ content: chunk, allowedMentions });
-		}
-		// One file per message: Discord crops several images in one message into a grid.
-		for (const file of reply.files ?? []) {
-			await target.send({
-				files: [
-					new AttachmentBuilder(Buffer.from(file.data), { name: file.name }),
-				],
-			});
-		}
+	sendReply(channel: ChannelKey, reply: OutboundReply): Promise<void> {
+		return sendDiscordReply(this.#client, channel, reply, this.#options.logger);
 	}
 
 	/** The divider that ends channel context's window; see `postFreshMarker`. */
@@ -486,14 +459,7 @@ export class DiscordSurface
 		}
 	}
 
-	async #sendable(channel: ChannelKey) {
-		if (!channel.startsWith(PREFIX))
-			throw new Error(`not a Discord channel: ${channel}`);
-		const target = await this.#client.channels.fetch(
-			channel.slice(PREFIX.length),
-		);
-		if (!target?.isSendable())
-			throw new Error(`channel ${channel} cannot receive messages`);
-		return target;
+	#sendable(channel: ChannelKey) {
+		return sendableChannel(this.#client, channel);
 	}
 }

@@ -2,25 +2,20 @@ import type {
 	HeldCall,
 	PendingConfirmation,
 } from "../../domain/conversation.ts";
-import { messages } from "../../i18n/index.ts";
 import type { OwnerIdentity } from "../../identity/owner-identity.ts";
 import type { ApprovedBy, Prompts } from "../../interactions/prompts.ts";
 import {
 	HOLD_DESCRIBE_TIMEOUT_MS,
 	type HoldCheck,
 	type HoldContext,
-	higherTier,
 	isPromise,
 } from "../../plugin-api/holds.ts";
 import type { ToolTiers } from "../tool-tiers.ts";
-import { approvalCard, approvalDetails } from "./approval-card.ts";
-import { askOnCard } from "./card-ask.ts";
+import { gateCardDecision, openGateCard } from "./gate-card.ts";
 import {
 	type AutoApprover,
 	approverOf,
 	askSpeaker,
-	awaitingText,
-	declinedRefusal,
 	type GateDecision,
 	type Needing,
 	namesOf,
@@ -34,7 +29,6 @@ import { type Grant, Grants } from "./grants.ts";
 import {
 	canonicalJson,
 	mayApproveNamed,
-	namedApprover,
 	sameCall,
 	spendApproval,
 	unexpired,
@@ -46,7 +40,6 @@ import {
 	type Judgment,
 	STOPPED,
 } from "./hold-lookups.ts";
-import { lateOutcome } from "./late-answer.ts";
 import { LateReleases } from "./late-releases.ts";
 
 export { confirmationGateExtension } from "./confirmation-gate-extension.ts";
@@ -331,59 +324,21 @@ export class ConfirmationGate {
 		// In a private conversation only its person answers: a call that names others is not theirs.
 		if (this.#private && !mayApproveNamed(this.#speaker, call))
 			return held("held");
-		const { answer, approvedBy, approvedPrompt } = await askOnCard(
-			ask.prompts,
-			{
-				title: messages().confirmTitle(ask.asker),
-				message: approvalCard(call, this.#fileRoot, {}, parameters),
-				signal: ask.signal,
-				minTier: higherTier(this.#tiers?.minTier(call.tool), call.minTier),
-				wait: {
-					// A late answer on the card: the text of the turn that tells the model, and the release it earned.
-					late: (late) => {
-						const outcome = lateOutcome(call, late, watch, needing.onDeclined);
-						if (outcome?.release) this.#late.add(outcome.release);
-						return outcome?.text;
-					},
-				},
-				details: approvalDetails(call, this.#fileRoot, needing.copy),
-				approvers: call.approverIds,
-				speakerOnly: needing.speakerOnly === true,
-				watch,
-			},
+		const answer = await openGateCard(
+			ask,
+			needing,
+			watch,
+			parameters,
+			this.#fileRoot,
+			this.#tiers,
+			this.#late,
 		);
-		// Whatever the card then reports, a call the plugin withdrew is refused, never held again.
-		if (answer === "withdrawn" || (watch?.withdrawn && answer !== "approved"))
-			return withdrawn(call);
-		if (answer === "approved") {
-			// A private conversation's answer to a call that names approvers is its person's, whom a surface need not name.
-			const by =
-				approvedBy ??
-				(this.#private && call.approverIds
-					? approverOf(this.#speaker)
-					: undefined);
-			// A call that names approvers runs only on the word of one of them, or an owner.
-			if (!namedApprover(call, by)) return held("held");
-			watch?.end();
-			return {
-				approvedOnCard: true,
-				...(by ? { approvedBy: by } : {}),
-				...(approvedPrompt ? { approvedPrompt } : {}),
-			};
-		}
-		if (answer === "pending")
-			return {
-				reason: awaitingText(this.#addressee, call),
-				refused: "pending",
-			};
-		if (answer === "declined")
-			return declinedRefusal(this.#addressee, call, watch, needing.onDeclined);
-		if (answer === "cancelled") {
-			watch?.end();
-			return { reason: "The turn was stopped." };
-		}
-		// No card was shown, or it went unanswered: the call is held for a message, and stays withdrawable.
-		return held(answer === "unavailable" ? "held" : "expired");
+		return gateCardDecision(answer, needing, watch, {
+			isPrivate: this.#private,
+			speaker: this.#speaker,
+			addressee: this.#addressee,
+			held,
+		});
 	}
 
 	/** What a call needs when a rule holds it; undefined when none does. */
