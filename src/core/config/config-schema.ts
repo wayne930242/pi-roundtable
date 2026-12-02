@@ -118,6 +118,7 @@ export const configSchema = shape({
 			),
 		}),
 	),
+	imageTool: optional(oneOf("every-selection", "selected")),
 	toolTiers: optional(record(oneOf<Tier>("owner", "admin", "member"))),
 	prompts: optional(shape({ shared: text, guest: optional(text) })),
 	agents: optional(

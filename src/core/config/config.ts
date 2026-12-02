@@ -145,6 +145,7 @@ export interface RoundtableConfig extends LimitsConfig, ShellEnvConfig {
 	 * `perPrincipal.delegations` running at once. Unset, only each conversation's, as in 0.8.
 	 */
 	background?: BackgroundConfig;
+	imageTool?: "every-selection" | "selected";
 	toolTiers?: Record<string, Tier>;
 	/** Prompt files, read once at start; `shared` starts every agent's prompt. */
 	prompts?: { shared: string; guest?: string };
@@ -295,6 +296,7 @@ export interface ResolvedConfig extends ResolvedLimits {
 	speakers: { admins?: TierMembers; members?: TierMembers };
 	/** Each person's limits across their conversations; a limit left out is unset. */
 	background: { perPrincipal: PerPrincipalLimits };
+	imageTool: NonNullable<RoundtableConfig["imageTool"]>;
 	toolTiers: Record<string, Tier>;
 	prompts: { shared?: string; guest?: string };
 	agents: AgentSeed[];

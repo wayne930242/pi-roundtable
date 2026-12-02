@@ -11,11 +11,12 @@ export async function checkImageProvider(project: Project): Promise<Result> {
 	const assembled = await project.assembled();
 	if (!assembled.ok)
 		return { status: "skipped", reason: "the configuration is not valid yet" };
+	const mode = `imageTool: ${assembled.value.config.imageTool}`;
 	return fillsImages(assembled.value.defined.plugins)
 		? ok(
-				"a plugin fills the images slot, used for agents' generate_image; the agent server no longer draws their avatars with it",
+				`${mode}; a plugin fills the images slot, used for agents' generate_image; the agent server no longer draws their avatars with it`,
 			)
 		: ok(
-				`none; agents are composed characters, and the agent server no longer draws with the images slot. To let agents make pictures with generate_image, fill the slot, as the plugin guide shows: ${GUIDE}`,
+				`none; ${mode}; agents are composed characters, and the agent server no longer draws with the images slot. To let agents make pictures with generate_image, fill the slot, as the plugin guide shows: ${GUIDE}`,
 			);
 }

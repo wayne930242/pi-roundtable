@@ -411,6 +411,7 @@ export async function defineRoundtable(
 			),
 			modesPlugin(),
 			runtimePlugin({
+				imageTool: config.imageTool,
 				owner,
 				modelRuntime,
 				agentDir: config.agentDir,

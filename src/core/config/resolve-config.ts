@@ -118,6 +118,7 @@ export function resolveConfig(input: unknown): ResolvedConfig {
 			...(config.speakers?.members ? { members: config.speakers.members } : {}),
 		},
 		background: { perPrincipal: { ...config.background?.perPrincipal } },
+		imageTool: config.imageTool ?? "every-selection",
 		toolTiers: config.toolTiers ?? {},
 		prompts: config.prompts ?? {},
 		agents: config.agents ?? [],

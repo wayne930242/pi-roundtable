@@ -207,6 +207,7 @@ export default {
 | `coordinator` | `agents` 的第一位 | 沒有 `discord.guild` 時，接手主人一般請求的 agent，不能被封存。有 `discord.guild` 時設它會出錯：由入口頻道的 agent 協調 |
 | `team.id`、`team.formerIds` | `discord.guild` 的 id，否則 `local`；無 | 團隊資料列存放用的 id（與 guild 無關），以及先前用過的 id：其資料列每次啟動時搬到新 id，沒有 Discord 頻道時一併清掉頻道 id |
 | `skills` | 有 `agents` 時開啟 | 技能 addon；沒有 `discord` 時，只有 `agents` 列了 agent 才會開 |
+| `imageTool` | `"every-selection"` | 設為 `"selected"` 時，只有在 `tools` 列出 `generate_image` 的選擇才提供它。仍須設定圖片供應者，且發言者須有使用權限。 |
 | `helpers` | 每位騎士 4 位、全站 12 位，結束 24 小時後封存 | 臨時騎士：騎士用 `helper_create` 為單一任務做出、完成後用 `helper_end` 清掉的幫手。設定為 `{ perParent, perHost, archiveFinishedAfterHours }`；`false` 兩個工具都不提供 |
 
 沒有人在等的工作（外部 webhook 在 agent 頻道的貼文、沒指定對話的 `message_agent` 呼叫、agent 的開場任務、錯誤回報）照舊落在原本的地方，除非選填的 `routing` 區塊另有指定。
