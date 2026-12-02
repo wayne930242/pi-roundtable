@@ -211,7 +211,7 @@ export class ConversationSessions {
 					await this.gate(
 						key,
 						agent !== undefined,
-						this.#factory.runnerFor(agent, kind, home),
+						this.#placeOf(key, request),
 					),
 					this.slot(key),
 					ownerAttachmentDir(this.#options.dataDir, channel),
@@ -268,6 +268,27 @@ export class ConversationSessions {
 			await this.forget(key);
 			return this.session(key, request);
 		}
+		// Where the runner runs an agent's tools moved (a temp knight's origin is gone, say): the
+		// session and its gate are made anew there, keeping the history; what was held is dropped,
+		// as it was judged, and would run, in the place it left. Another kind's place is its kind's,
+		// fixed with the session.
+		if (
+			request.agent !== undefined &&
+			channelSession.runner?.conversation !==
+				this.#placeOf(key, request)?.conversation
+		) {
+			this.#options.logger.info(
+				{ channel: key },
+				"the conversation's place in the runner changed; starting its session there",
+			);
+			channelSession.session.dispose();
+			this.#sessions.delete(key);
+			this.#gates.get(key)?.abandon();
+			this.#gates.delete(key);
+			this.#restored.delete(key);
+			await this.#options.confirmations.save(key, undefined);
+			return this.session(key, request);
+		}
 		const stale = this.#staleReason(channelSession, request);
 		if (!stale) return channelSession;
 		this.#options.logger.info(
@@ -277,6 +298,19 @@ export class ConversationSessions {
 		channelSession.session.dispose();
 		this.#sessions.delete(key);
 		return this.session(key, request);
+	}
+
+	/** Where the runner runs the tools of the conversation's session for this request; undefined on the host. */
+	#placeOf(
+		key: ChannelKey,
+		request?: Pick<TurnRequest, "channel" | "agent" | "kind">,
+	): RunnerBinding | undefined {
+		const agent = request?.agent;
+		return this.#factory.runnerFor(
+			agent,
+			request?.kind ?? "owner",
+			agent?.home ?? request?.channel ?? key,
+		);
 	}
 
 	/** Why a cached session must be rebuilt, keeping its history, before this turn; undefined when it is current. */

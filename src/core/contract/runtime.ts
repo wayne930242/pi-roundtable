@@ -110,6 +110,12 @@ export interface AgentSessions {
 	 */
 	runnerHome?(scope: AgentTurnScope): ChannelKey;
 	/**
+	 * Whether only the owners reach the agent's conversation, such as its room on the web app, so
+	 * its turns keep the host's shell and files on a host with a runner, as the owner's own
+	 * conversations do. Left out, none is: every agent conversation the runner may serve, it serves.
+	 */
+	ownersOnly?(scope: AgentTurnScope): boolean;
+	/**
 	 * Whose turns in an agent's conversation load memory: `"everyone"` (the default) lets each
 	 * speaker read their own, `"owners"` only the owners, so a speaker below the owner tier gets no
 	 * memory in their prompt and no memory tools, and their turn never carries private memory into

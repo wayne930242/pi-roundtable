@@ -2,7 +2,7 @@ import { AgentError } from "../domain/errors.ts";
 import type { AgentTurnScope } from "../domain/ports.ts";
 import { agentSystemPrompt, placeOf } from "./agent-prompt.ts";
 import type { Agent } from "./agent-store.ts";
-import { runnerHomeOf } from "./helper-workspace.ts";
+import { ownersOnlyConversation, runnerHomeOf } from "./helper-workspace.ts";
 import { coordinatorOf } from "./team-keys.ts";
 import type { AgentTeamOptions } from "./team-options.ts";
 import type { TeamTurns } from "./team-turns.ts";
@@ -39,10 +39,12 @@ export function teamSystemPrompt(
 	const group = scope.group ? store.group(scope.group) : undefined;
 	const coordinator = coordinatorOf(store, places, options);
 	const speaker = turns.speakerOf(scope);
+	// A conversation only the owners reach keeps the host's shell on a host with a runner.
+	const inRunner = runner && !ownersOnlyConversation(store, places, scope);
 	// A temp knight that shares its parent's workspace in the runner is told whose files it sees.
 	const parent = agent.parent ? store.agent(agent.parent) : undefined;
 	const shares =
-		runner && parent && runnerHomeOf(store, places, scope) !== scope.home;
+		inRunner && parent && runnerHomeOf(store, places, scope) !== scope.home;
 	const base = agentSystemPrompt({
 		agent,
 		...(speaker ? { speaker } : {}),
@@ -58,7 +60,7 @@ export function teamSystemPrompt(
 		...(shares ? { runnerWith: parent.displayName } : {}),
 		helpers: options.helpers !== false,
 		...(agentTools ? { agentTools } : {}),
-		...(runner ? { runner } : {}),
+		...(inRunner ? { runner } : {}),
 		...placeOf(turns.turnChannel(scope), surfaces, places.surfaces()),
 		...(group
 			? {

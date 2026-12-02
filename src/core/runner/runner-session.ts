@@ -27,20 +27,24 @@ export interface RunnerSessions {
 }
 
 /**
- * Whether the runner serves a session: every session but the owner's own conversations (kind
- * `"owner"`), agents' included, except an agent's on a chat-only host, which has no shell at all.
+ * Whether the runner serves a session: every session but the owners' own, which keep the host's
+ * shell: the owner's conversations (kind `"owner"`), and an agent's conversation only the owners
+ * reach (`ownersOnly`, such as its room on the web app). Not an agent's on a chat-only host, which
+ * has no shell at all.
  */
 export function runnerServes(
-	session: { agent: boolean; kind: string },
+	session: { agent: boolean; kind: string; ownersOnly?: boolean },
 	chatOnly: boolean,
 ): boolean {
-	return session.agent ? !chatOnly : session.kind !== "owner";
+	if (!session.agent) return session.kind !== "owner";
+	return !chatOnly && session.ownersOnly !== true;
 }
 
 /**
  * Where the runner runs the tools of a session of `kind`, an agent's or not, whose conversation's
  * home is `home`; undefined without a runner or for a session it does not serve. An agent's turns
- * work in the home `agents.runnerHome` names (a temp knight's origin's), else in `home`.
+ * work in the home `agents.runnerHome` names (a temp knight's origin's), else in `home`; an agent
+ * conversation `agents.ownersOnly` names is the host's.
  */
 export function runnerPlace(
 	runner: RunnerSessions | undefined,
@@ -50,10 +54,15 @@ export function runnerPlace(
 		home: ChannelKey;
 	},
 	chatOnly: boolean,
-	agents: Pick<AgentSessions, "runnerHome"> | undefined,
+	agents: Pick<AgentSessions, "runnerHome" | "ownersOnly"> | undefined,
 ): RunnerBinding | undefined {
 	const { agent, kind, home } = session;
-	if (!runner || !runnerServes({ agent: agent !== undefined, kind }, chatOnly))
+	const ownersOnly =
+		agent !== undefined && agents?.ownersOnly?.(agent) === true;
+	if (
+		!runner ||
+		!runnerServes({ agent: agent !== undefined, kind, ownersOnly }, chatOnly)
+	)
 		return undefined;
 	return runnerBinding(runner, (agent && agents?.runnerHome?.(agent)) ?? home);
 }
