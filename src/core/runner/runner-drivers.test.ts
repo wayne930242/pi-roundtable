@@ -49,10 +49,12 @@ describe("the docker driver", () => {
 		]);
 		expect(pairs("--security-opt")).toEqual(["no-new-privileges"]);
 		expect(args).toContain("--read-only");
+		// No directory every uid may write: /tmp is root's, and there is no shm.
 		expect(pairs("--tmpfs")).toEqual([
-			"/tmp",
+			"/tmp:mode=0755",
 			"/run/roundtable-runner:mode=0700",
 		]);
+		expect(pairs("--ipc")).toEqual(["none"]);
 		expect(pairs("--volume")).toEqual(["rt-runner-ws:/roundtable-runner/ws"]);
 		expect(pairs("--memory")).toEqual(["1024m"]);
 		expect(pairs("--cpus")).toEqual(["1"]);
@@ -101,7 +103,7 @@ describe("the docker driver", () => {
 		const name = runnerContainerName(docker, "/srv/a");
 		const same = fakeDocker({
 			"docker image inspect": { stdout: "sha256:new" },
-			"docker container inspect": { stdout: "true sha256:new" },
+			"docker container inspect": { stdout: "true sha256:new 1" },
 		});
 		await new DockerDriver(docker, "/srv/a", same.run).check();
 		expect(same.calls.some((call) => call.startsWith("docker run"))).toBe(
@@ -109,7 +111,7 @@ describe("the docker driver", () => {
 		);
 		const stale = fakeDocker({
 			"docker image inspect": { stdout: "sha256:new" },
-			"docker container inspect": { stdout: "true sha256:old" },
+			"docker container inspect": { stdout: "true sha256:old 1" },
 		});
 		await new DockerDriver(docker, "/srv/a", stale.run).check();
 		const order = stale.calls.map((call) =>
@@ -122,6 +124,27 @@ describe("the docker driver", () => {
 		expect(stale.calls).toContain(
 			`docker exec ${name} test -S /run/roundtable-runner/runner.sock`,
 		);
+	});
+
+	test("refuses to touch a container of the runner's name that is not a runner, naming runner.name", async () => {
+		const mine = { ...docker, name: "my-database" };
+		for (const answer of ["true sha256:old <no value>", "false sha256:new "]) {
+			const other = fakeDocker({
+				"docker image inspect": { stdout: "sha256:new" },
+				"docker container inspect": { stdout: answer },
+			});
+			const error = await new DockerDriver(mine, "/srv/a", other.run)
+				.check()
+				.catch((e: unknown) => e);
+			expect(error).toBeInstanceOf(ConfigError);
+			expect((error as Error).message).toContain("config runner.name");
+			expect(
+				other.calls.some(
+					(call) =>
+						call.startsWith("docker rm") || call.startsWith("docker run"),
+				),
+			).toBe(false);
+		}
 	});
 
 	test("the doctor's probe looks without starting anything", async () => {

@@ -12,6 +12,7 @@ import {
 	type ServerFrame,
 	workspaceDirOf,
 } from "../core/runner/protocol.ts";
+import { runnerIsolationArgs } from "../core/runner/runner-drivers.ts";
 import { FIRST_UID } from "./state.ts";
 
 /**
@@ -40,25 +41,32 @@ async function docker(...args: string[]) {
 	return { stdout: stdout.trim(), stderr: stderr.trim(), code };
 }
 
-/** The production flags a host runs the runner with (runner/Dockerfile). */
+/** The production flags a host runs the runner with (runner/Dockerfile), as the docker driver does. */
 const RUN_FLAGS = [
-	"--network",
-	"none",
-	"--cap-drop",
-	"ALL",
-	...["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "KILL"].flatMap(
-		(cap) => ["--cap-add", cap],
-	),
-	"--security-opt",
-	"no-new-privileges",
-	"--read-only",
-	"--tmpfs",
-	"/tmp",
+	...runnerIsolationArgs(),
 	"--memory",
 	"1g",
 	"--pids-limit",
 	"256",
 ];
+
+/**
+ * A sidecar run without the flags that close the directories every uid may write: a plain
+ * `--tmpfs /tmp` and Docker's own IPC namespace with its `/dev/shm`. The server closes them itself.
+ */
+const LOOSE_FLAGS = RUN_FLAGS.flatMap((flag, i, all) =>
+	flag === "--ipc" || all[i - 1] === "--ipc"
+		? []
+		: flag === "/tmp:mode=0755"
+			? ["/tmp"]
+			: [flag],
+);
+
+/** As a conversation's uid: whether it can create anything in /tmp, /dev/shm, or the message queues. */
+const SHARED_WRITES = [
+	'for d in /tmp /dev/shm /dev/mqueue; do touch $d/probe 2>/dev/null && echo "wrote $d"; done',
+	`python3 -c 'import ctypes, os; c = ctypes.CDLL(None, use_errno=True); r = c.mq_open(b"/rt-probe", os.O_CREAT | os.O_RDWR, 0o600, None); print("mq", r, ctypes.get_errno())'`,
+].join("; ");
 
 /** A protocol client over any byte stream, enough for the test. */
 function frameClient(write: (text: string) => void) {
@@ -359,6 +367,17 @@ test.skipIf(!enabled)(
 );
 
 test.skipIf(!enabled)(
+	"no directory is writable by every uid: /tmp, /dev/shm, and the message queues are closed",
+	async () => {
+		const tried = await exec("conv-a", SHARED_WRITES);
+		expect(tried.output).not.toContain("wrote");
+		// mq_open fails with EACCES (13): the queue root is root's.
+		expect(tried.output).toContain("mq -1 13");
+	},
+	60_000,
+);
+
+test.skipIf(!enabled)(
 	"the network is unreachable",
 	async () => {
 		expect((await exec("conv-a", "ls /sys/class/net")).output.trim()).toBe(
@@ -440,7 +459,7 @@ test.skipIf(!enabled)(
 			"-d",
 			"--name",
 			SOCKET_CONTAINER,
-			...RUN_FLAGS,
+			...LOOSE_FLAGS,
 			"--tmpfs",
 			"/roundtable-runner/ws",
 			"--volume",
@@ -490,6 +509,17 @@ test.skipIf(!enabled)(
 		});
 		expect(peek.output).not.toContain(token);
 		expect(peek.output).toContain("Permission denied");
+		// Started without the flags that close them, the server closed the shared directories itself.
+		const closed = await bot.client.request({
+			type: "exec",
+			conversation: "conv-s",
+			command: SHARED_WRITES,
+			cwd: workspaceDirOf("conv-s"),
+			timeoutMs: 30_000,
+			maxOutputBytes: 4096,
+		});
+		expect(closed.output).not.toContain("wrote");
+		expect(closed.output).toContain("mq -1 13");
 		bot.close();
 	},
 	120_000,

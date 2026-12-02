@@ -6,8 +6,11 @@
 #   --network none --cap-drop ALL
 #   --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add SETUID --cap-add SETGID --cap-add KILL
 #   --security-opt no-new-privileges --read-only
-#   --tmpfs /tmp --tmpfs /run/roundtable-runner:mode=0700
+#   --tmpfs /tmp:mode=0755 --ipc none --tmpfs /run/roundtable-runner:mode=0700
 #   --volume <workspaces>:/roundtable-runner/ws --memory 1g --cpus 1 --pids-limit 256
+# /tmp is root's and --ipc none leaves no /dev/shm, so no directory is writable by every uid
+# (each conversation's TMPDIR is its own); the server makes /dev/mqueue root's at start, and
+# makes /tmp and /dev/shm root's too when a container is run without these two flags.
 # A sidecar mounts a directory owned by the bot's account (mode 0700) at /run/roundtable-runner
 # instead of the tmpfs, and the bot reaches runner.sock with the token beside it.
 FROM oven/bun:1.4.4-slim

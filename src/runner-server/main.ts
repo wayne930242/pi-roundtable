@@ -7,6 +7,7 @@ import {
 } from "../core/runner/protocol.ts";
 import { setprivHost } from "./host.ts";
 import { RunnerServer } from "./server.ts";
+import { lockSharedDirs } from "./shared-dirs.ts";
 import {
 	listenSocket,
 	prepareSocketDir,
@@ -48,6 +49,8 @@ async function serve(socket: string, workspaces: string): Promise<void> {
 		);
 	// Whatever a command or the file helper creates is private to its uid unless it says otherwise.
 	process.umask(0o077);
+	// No directory every uid may write, where one conversation could leave something for another.
+	lockSharedDirs();
 	const dir = dirname(socket);
 	const owner = await prepareSocketDir(dir);
 	const token = await writeBootToken(dir, owner);
