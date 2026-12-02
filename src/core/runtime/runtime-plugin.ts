@@ -69,6 +69,7 @@ export function agentSessionsSlot(): AgentSessionsSlot {
 }
 
 export interface RuntimePluginOptions {
+	imageTool?: NonNullable<PiAgentRuntimeOptions["imageTool"]>;
 	/** Who the conversations serve, as prompts and tool results name them. */
 	owner: OwnerIdentity & { id: string };
 	/** Shared with the rest of the host, so logins refresh in one place. */
@@ -205,6 +206,7 @@ export function runtimePlugin(
 						},
 						...turnPolicy(options),
 						sessions: context.sessions,
+						imageTool: options.imageTool ?? "every-selection",
 						agentTools: context.env.agentTools,
 						...(context.env.shellEnv ? { shellEnv: context.env.shellEnv } : {}),
 						agentDir: options.agentDir,

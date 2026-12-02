@@ -213,6 +213,7 @@ Without `discord`, or with `discord` but no `discord.guild`, the agents still ru
 | `coordinator` | the first of `agents` | Without `discord.guild`, the agent the owner's general requests come to; it cannot be archived. With `discord.guild` it is an error: the entry channel's agent coordinates |
 | `team.id`, `team.formerIds` | the `discord.guild` id, else `local`; none | The id the team's rows are stored under, independent of the guild, and the ids it was stored under before: their rows move to it at every boot, and without Discord channels lose their channel ids |
 | `skills` | on with `agents` | The skills addon; without `discord` it is on only when `agents` lists some |
+| `imageTool` | `"every-selection"` | Only selections listing `generate_image` in `tools` offer it in `"selected"` mode. The image provider and speaker tier still apply. |
 | `helpers` | 4 per knight, 12 in all, archived 24 hours after finishing | Temp knights, the helpers a knight makes with `helper_create` for one task and clears with `helper_end`: `{ perParent, perHost, archiveFinishedAfterHours }`; `false` offers neither tool |
 
 Work no person is waiting on (a foreign webhook's post in an agent's channel, a `message_agent` call that names no conversation, an agent's opening task, the error reports) lands where it always did, unless the optional `routing` block says otherwise.

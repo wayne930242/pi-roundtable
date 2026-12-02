@@ -82,6 +82,7 @@ export interface PiAgentRuntimeOptions {
 	/** The agent server's sessions: their shared workspace, model, and skills. */
 	agents?: AgentSessions;
 	/** "chat-only": no turn carries the shell and file tools, and agent sessions have no workspace; default "full". */
+	imageTool?: "every-selection" | "selected";
 	agentTools?: AgentTools;
 	/** What the sessions' shell gets of the host's environment besides `SHELL_ENV_NAMES`; see `HostEnvironment.shellEnv`. */
 	shellEnv?: ShellEnv;

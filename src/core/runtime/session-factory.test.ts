@@ -14,6 +14,7 @@ import type { LinkedSessions } from "../plugin-api/plugin.ts";
 import { SHELL_ENV_NAMES, type ShellEnv } from "../shared/child-env.ts";
 import type { PiAgentRuntimeOptions } from "./runtime-types.ts";
 import { SessionFactory, scratchBash } from "./session-factory.ts";
+import { toolsForTier, toolTiers } from "./tool-tiers.ts";
 
 /** A factory over the part `personaOf` reads: the plugins' personas. */
 function factory(personas: Record<string, string>): SessionFactory {
@@ -96,9 +97,10 @@ describe("the tools of a selection", () => {
 
 describe("the tools of a task and of startup, by their names before 0.9 too", () => {
 	// SAFETY: these read only the linked plan and the plugins' required tools.
-	const factoryOf = (requiredTools: string[]) =>
+	const factoryOf = (requiredTools: string[], imageTool?: "selected") =>
 		new SessionFactory(
 			{
+				imageTool,
 				sessions: () =>
 					({
 						piPackages: [],
@@ -115,6 +117,23 @@ describe("the tools of a task and of startup, by their names before 0.9 too", ()
 				runTask: async () => "",
 			},
 		);
+
+	test("image selection is opt-in only in selected mode and still requires the speaker tier", () => {
+		const selection = { tools: [], groups: [] };
+		expect(factoryOf([]).toolsFor(selection)).toContain("generate_image");
+		const sessions = factoryOf([], "selected");
+		expect(sessions.toolsFor(selection)).not.toContain("generate_image");
+		const names = sessions.toolsFor({
+			...selection,
+			tools: ["generate_image"],
+		});
+		expect(toolsForTier(names, "owner", toolTiers())).toContain(
+			"generate_image",
+		);
+		expect(toolsForTier(names, "member", toolTiers())).not.toContain(
+			"generate_image",
+		);
+	});
 
 	test("a task excluding notify_owner excludes notify, and never asks", () => {
 		const tools = factoryOf([]).taskTools(

@@ -16,6 +16,7 @@ export function toolsFor(
 	selection: ToolSelection,
 	source: { readonly chatOnly: boolean; readonly plan: SessionPlan },
 	logger: Logger,
+	selectedImages: boolean,
 ): string[] {
 	if (source.chatOnly) refuseShellTools(selection.tools, "a tool selection");
 	const groups = planOrder(source.plan).flatMap(
@@ -28,10 +29,13 @@ export function toolsFor(
 		// Registered only by a session with a workspace.
 		ATTACH_FILE_TOOL,
 		// Registered only with an image provider.
-		GENERATE_IMAGE_TOOL,
+		...(!selectedImages && !selection.tools.includes(GENERATE_IMAGE_TOOL)
+			? [GENERATE_IMAGE_TOOL]
+			: []),
 		...groups
 			.filter((group) => selection.groups.includes(group.name))
-			.flatMap((group) => group.tools),
+			.flatMap((group) => group.tools)
+			.filter((tool) => !selectedImages || tool !== GENERATE_IMAGE_TOOL),
 	];
 }
 

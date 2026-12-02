@@ -143,7 +143,12 @@ export class SessionFactory {
 	 * closed before any session runs it.
 	 */
 	toolsFor(selection: ToolSelection): string[] {
-		return toolsFor(selection, this, this.#options.logger);
+		return toolsFor(
+			selection,
+			this,
+			this.#options.logger,
+			this.#options.imageTool === "selected",
+		);
 	}
 
 	/** The tools of a task beside a turn: its selection without what it excludes, and it never asks. */
