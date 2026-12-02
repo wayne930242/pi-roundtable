@@ -4,6 +4,7 @@ import type { ChatSurface } from "../contract/surface.ts";
 import { type Tier, tierAtLeast } from "../identity/speakers.ts";
 import type { Approval, ApprovedBy } from "../interactions/prompts.ts";
 import type { QuestionnaireAnswer } from "../interactions/questionnaire.ts";
+import { type FakeSurfacePolls, fakeSurfacePolls } from "./fake-polls.ts";
 import {
 	checkSurfaceContract,
 	describeSurfaceContract,
@@ -38,6 +39,8 @@ function memoryChat(
 		silentApprovers?: boolean;
 		/** Lets an owner answer an approval that is the speaker's alone, as any approval. */
 		ignoresSpeakerOnly?: boolean;
+		/** Native polls, which its people vote in and delete. */
+		polls?: FakeSurfacePolls;
 	} = {},
 ): SurfaceContractSubject {
 	const seen: SurfaceObservation[] = [];
@@ -74,6 +77,7 @@ function memoryChat(
 		surface: "memory",
 		...(options.files ? { supportsFiles: true } : {}),
 		...(options.blocks ? { blocks: ["table"] as const } : {}),
+		...(options.polls ? { polls: options.polls } : {}),
 		start: async (given) => {
 			deliver = given;
 		},
@@ -171,6 +175,15 @@ function memoryChat(
 			principalId: "3",
 			answer: async (id, approved) => answerAs("3", id, approved),
 		},
+		...(options.polls
+			? {
+					polls: {
+						vote: async (id, index, voter) =>
+							options.polls?.vote(id, index, voter),
+						remove: async (id) => options.polls?.remove(id),
+					},
+				}
+			: {}),
 	};
 }
 
@@ -184,6 +197,37 @@ describeSurfaceContract("an in-memory chat that draws tables", async () =>
 describeSurfaceContract("an in-memory chat for a member", async () =>
 	memoryChat({ tier: "member" }),
 );
+describeSurfaceContract("an in-memory chat with polls", async () =>
+	memoryChat({ polls: fakeSurfacePolls() }),
+);
+
+test("the contract catches polls that lose an ended poll's results, or fail a second end", async () => {
+	const lost = await checkSurfaceContract(async () =>
+		memoryChat({
+			polls: { ...fakeSurfacePolls(), results: async () => "gone" },
+		}),
+	);
+	expect(lost.map((failure) => failure.name)).toEqual([
+		"polls: reads the results after the end: every answer in order, with its votes and voters",
+	]);
+	const strict = fakeSurfacePolls();
+	const once = new Set<string>();
+	const twice = await checkSurfaceContract(async () =>
+		memoryChat({
+			polls: {
+				...strict,
+				end: async (channel, id) => {
+					if (once.has(id)) throw new Error("the poll has ended already");
+					once.add(id);
+					await strict.end(channel, id);
+				},
+			},
+		}),
+	);
+	expect(twice.map((failure) => failure.name)).toEqual([
+		"polls: posts a poll, and ends it twice without failing",
+	]);
+});
 
 test("the contract catches a surface that cuts a block it says it draws", async () => {
 	const failures = await checkSurfaceContract(async () =>

@@ -12,6 +12,7 @@ import { silentLogger } from "../kernel/log.ts";
 import { ChannelQueue } from "../routing/channel-queue.ts";
 import { ChannelRouter } from "../routing/channel-router.ts";
 import { isSystemTurn } from "../routing/system-turns.ts";
+import { POLL_TARGET } from "../shared/poll-target.ts";
 import { useTestLocale } from "../testing/locale.ts";
 import { TEST_OWNER } from "../testing/owner.ts";
 import { discordSpaceOf } from "../testing/team-places.ts";
@@ -300,9 +301,36 @@ test("the agent server answers only the owner target, and skips any other", asyn
 	for (const target of ["support", "", "Owner"])
 		expect(await claim.background?.({ ...turn, target })).toEqual({
 			status: "skipped",
-			reason: 'the agent server answers only "owner" background turns',
+			reason:
+				'the agent server answers only "owner" and "poll" background turns',
 		});
 	expect(answered).toEqual([]);
+});
+
+test("a poll's results reach an agent as a turn nobody wrote, never as a message that could approve a held action", async () => {
+	const { claim, answered } = setup();
+	const speaker = {
+		id: ADMIN,
+		name: "n",
+		tier: "admin" as const,
+		principalId: ADMIN,
+	};
+	const turn = {
+		channel: "discord:10" as const,
+		target: POLL_TARGET.name,
+		author: { principalId: ADMIN, id: ADMIN, name: "n" },
+		tier: "admin" as const,
+		speaker,
+		turnId: "poll-1",
+		text: "Yes",
+	};
+	expect(await claim.background?.(turn)).toEqual({ status: "ran" });
+	// The owner's reply path, where a message's text may approve held actions, is never taken.
+	expect(answered).toEqual([{ kind: "background", speaker, text: "Yes" }]);
+	expect(await claim.background?.({ ...turn, channel: "discord:20" })).toEqual({
+		status: "skipped",
+		reason: "groups take no poll results",
+	});
 });
 
 test("only the speaker the router resolved is answered: a message from the owner's id without one is no one's", () => {

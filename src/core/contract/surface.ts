@@ -20,6 +20,7 @@ import type {
 	AttachmentRef,
 	InboundMessage,
 } from "./channels.ts";
+import type { SurfacePolls } from "./polls.ts";
 
 /**
  * Splits a channel key, `<surface>:<id>`, at its first colon: the surface names the chat network
@@ -117,6 +118,11 @@ export interface ChatSurface {
 	 * dispatch posts in the channel as before.
 	 */
 	readonly threads?: SurfaceThreads;
+	/**
+	 * Native polls an agent may post in this surface's channels (`poll_create`); their results come
+	 * back to the agent in a turn of its own once they end. Absent = the poll tools refuse here.
+	 */
+	readonly polls?: SurfacePolls;
 	/**
 	 * What was said in the message's channel since the assistant last posted there, before the
 	 * message that addressed it: public text around the message, for a claim to append to its turn

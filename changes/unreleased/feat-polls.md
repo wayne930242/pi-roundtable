@@ -1,0 +1,7 @@
+---
+type: Added
+packages: [core]
+---
+Agents can post native polls: `poll_create` (`question`, `answers`, `multi?`, `closes_in_minutes`) posts one in the conversation the turn runs in and returns at once, and `poll_end` ends an open poll early, by its starter or an owner. When a poll ends, at its deadline or through `poll_end`, a new turn runs in the same conversation as the person who started it, with the results as data: each answer's votes and up to 100 voters' names. That turn is a background turn for the new `POLL_TARGET`, never a message, so a poll approves nothing. Polls run from 1 minute to 7 days, at most 3 open per conversation, both tools need the `member` tier, and polls survive a restart in the new `roundtable_polls` table, whose rows are deleted 30 days after a poll is reported. Discord's surface supports them (the bot needs Send Polls and Read Message History); a surface without polls makes `poll_create` refuse, naming it. The agent server's claim answers `POLL_TARGET` in agents' channels.
+
+A chat surface can offer native polls as `ChatSurface.polls`, a `SurfacePolls` (`limits` as `PollLimits`, `post` taking a `SurfacePoll`, `end`, and `results` resolving to `PollResults` with each answer's `PollVoter`s, or `"gone"`). `describeSurfaceContract` checks a subject that gives `polls`, and `describePollsContract` with a `PollsContractSubject` checks a surface's polls alone; `fakeSurfacePolls` (a `FakeSurfacePolls` holding each `FakePoll`) is an in-memory one for tests.

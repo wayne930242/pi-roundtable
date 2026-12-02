@@ -3,6 +3,7 @@ import {
 	channelOf,
 	type Route,
 } from "./discord-api-emulator-guild.ts";
+import { postPoll } from "./discord-api-emulator-polls.ts";
 import {
 	BOT_ID,
 	COMPONENTS_V2,
@@ -348,6 +349,8 @@ export function messageRoutes(state: EmuState, pins: { at: number }): Route[] {
 						throw new HttpError(403, 50013, "Missing Permissions");
 					channel.thread.archived = false;
 				}
+				if (body.poll !== undefined)
+					return messageJson(postPoll(state, channel, body));
 				checkCard(body);
 				if (
 					!str(body.content) &&

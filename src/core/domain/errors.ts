@@ -25,6 +25,11 @@ export class DelegationError extends Error {
 	override name = "DelegationError";
 }
 
+/** A poll that cannot be posted or ended; its message is the tool's answer to the model. */
+export class PollError extends Error {
+	override name = "PollError";
+}
+
 /** A request about agents or groups that cannot be met; its message is shown to whoever asked. */
 export class AgentError extends Error {
 	override name = "AgentError";

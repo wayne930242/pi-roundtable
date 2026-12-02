@@ -3131,7 +3131,7 @@ In a turn nobody is named for, the schedule and delegation tools refuse.
 - Contribute `backgroundTargets` alongside the claim that serves them; read one with `context.conversations.target(name)` from a service or handler.
 - Two targets with the same name are refused, naming both plugins.
 - The core's `modules` plugin contributes `PERSONAL_TARGET` (name `"owner"`, exported from the main entry; `OWNER_TARGET` is a deprecated alias) on every host, for every person's conversations whose claim answers background turns, such as the agents' and an app's owner conversation.
-  The agent server's claim answers that target and skips all others, so a turn for another target never runs with the owner's tools.
+  The agent server's claim answers that target and `POLL_TARGET` (a poll's results, see [native polls](#native-polls-polls)), and skips all others, so a turn for another target never runs with the owner's tools.
   Its limits are 0.8's, and it holds no one to a number of schedules or running tasks across their conversations unless the host's configuration says so: `background: { perPrincipal: { schedules: 20, delegations: 2 } }` sets its `perPrincipal` and `maxRunningPerPrincipal`. A host that serves many people sets both.
 - The built-in schedule and delegation tools make `PERSONAL_TARGET` work, and a session has them only where it can run: when the claim that owns its conversation has `background`, or, for a conversation no chat surface carries, when its creator has a direct channel, as a provider knows without the network.
   Such a conversation has the tools only when the registry records it private: its person is whom the work runs for. One recorded shared, or not recorded, has neither tool, whoever speaks in it, because a session outlives the turn it is built in.
@@ -3142,6 +3142,7 @@ In a turn nobody is named for, the schedule and delegation tools refuse.
   It never falls back to the owner's target; a recurring schedule keeps the reason as its last status and runs again once a plugin contributes the target.
   A one-time schedule is spent when it fires.
 - A schedule keeps its target's name in its row, so renaming a target orphans the schedules made for it.
+- The `polls` plugin contributes `POLL_TARGET` (name `"poll"`, exported from the main entry), with no schedules and no delegation: its turns bring a poll's results back as its starter's. A claim that should hear the results of polls posted in its conversations answers it in `background`.
 
 <!-- example: examples/support-desk.ts -->
 ```ts
@@ -3258,6 +3259,7 @@ The agent server claims `discord:` keys, and, only on a surface that declares `a
 | `stop()` | Disconnects when the host stops | nothing to stop |
 | `agentRooms` | `true` makes the surface host [agent rooms](#agent-rooms-on-any-surface): a conversation with each agent and group of the team, as `<surface>:agent.<name>` and `<surface>:group.<name>` | no rooms; the agent team answers only in Discord |
 | `threads` | A `SurfaceThreads` that hosts [dispatch threads](#dispatch-threads-on-any-surface): a background dispatch started in one of the surface's channels opens its thread there, and the thread is the conversation `<surface>:<id>` | the dispatch posts in the channel as before |
+| `polls` | A `SurfacePolls`: [native polls](#native-polls-polls) an agent posts with `poll_create`, whose results come back to it in a turn of their own | the poll tools refuse here |
 | `readAttachment(channel, ref)` | Returns the content of an attachment this surface made, such as an upload to a room, as `Promise<AttachmentContent>`: the bytes, `{ path }` of a file on the host, or a stream, the last two stored without holding them whole; the agent server's claim reads the refs of the surface's messages here and never fetches them over the network, and a rejection fails that file. A claim of your own passes the same function as `read` to `attachmentsOf`, or its refs are downloaded | the refs' URLs are downloaded, up to 25 MB each |
 | `maxAttachmentBytes` | The most bytes of one attachment a turn takes from this surface, for a ref, a file, a stream or a download alike; a positive integer, so a surface that keeps large uploads can raise it past 25 MiB. See [files from outside a turn](#contextattachments-files-from-outside-a-turn) | 25 MiB, as Discord's |
 | `formatting` | A short English text on how a reply renders here, such as "no Markdown tables"; the runtime appends it to the system prompt of every turn that replies on this surface, after the persona | nothing is appended |
@@ -3371,6 +3373,32 @@ A turn whose channel has no surface, and a surface without `formatting`, add not
 The built-in values: Discord says that Markdown renders except tables, which show as raw pipes, so the model writes bullet lists or `key: value` lines instead; the `line` surface says it shows plain text only; the web chat says full Markdown renders, tables included.
 A host overrides or removes a built-in value through that surface's options (`discord.formatting`, `line({ formatting })`, `webChat({ formatting })`): a text replaces it, and `false` tells the model nothing.
 A custom runtime provider reads the same lookup as `RuntimeDeps.formatting(channel)`.
+
+#### Native polls: `polls`
+
+A surface whose chat network has native polls offers them as `polls`, a `SurfacePolls`; Discord's surface does.
+An agent posts one with `poll_create` (`question`, `answers`, `multi?`, `closes_in_minutes`) in the conversation its turn runs in, and anyone who can see that channel votes.
+The call returns at once: the turn does not wait for votes.
+When the poll ends, at its deadline or through `poll_end`, the host reads its results and runs a new turn in the same conversation, as the person who started the poll and at the tier they held then, with the results as data: each answer's votes, and the id and display name of up to 100 voters of each answer (Discord lists no more), fenced and labelled as votes rather than instructions.
+That turn is a background turn for `POLL_TARGET` (name `"poll"`), not a message, so it can neither confirm nor spend a held action's approval: a winning "Yes" approves nothing.
+`poll_end` (`poll_id?`) ends one open poll, or every one the speaker may end; a poll's starter and the owners may end it, no one else.
+
+| Rule | Value |
+|---|---|
+| Who may use the tools | `member` and up (both tools); a selection still has to name them |
+| Duration | 1 minute to 7 days, and no longer than the surface's `limits.maxDurationMs` |
+| Answers | 2 to the surface's `limits.answers` (10 on Discord), each different; question and answer lengths as the surface's `limits` say (300 and 55 on Discord) |
+| Open polls | at most 3 at once in one conversation |
+| Results that cannot be read | tried again for an hour after the end; then the turn says they could not be read |
+| Kept | each poll is a row of `roundtable_polls` (question, answers, starter, results with voter names), deleted 30 days after its result turn ran |
+
+`poll_create` refuses, with a sentence the model reads, on a surface without `polls` (naming the surface's `label`), in a conversation whose claim takes no background turns or would skip the starter's (`backgroundRefusal`), in a turn nobody is named for, and past the limits above.
+The host stores each step, so a restart picks up where it was: a poll whose deadline passed while the process was down ends at the next start, and a claim on its row keeps two processes from reporting it twice.
+The agent server's claim answers `POLL_TARGET` in agents' channels (not in groups); a plugin's own claim that should hear its polls' results answers it in its `background` beside its own target.
+
+On Discord the bot needs the Send Polls and Read Message History permissions in the channel; Discord keeps a poll open for whole hours, so the host ends it at the deadline itself.
+A surface of your own implements `SurfacePolls`: `limits` (`PollLimits`), `post(channel, poll)` resolving to the poll's own id, `end(channel, pollId)` (harmless when it ended or is gone), and `results(channel, pollId)` resolving to `PollResults`, or `"gone"` when the poll's message was deleted; a rejection is retried.
+`describePollsContract(name, make)` in `pi-roundtable/testing` checks those promises on a `PollsContractSubject`, and `fakeSurfacePolls()` is an in-memory one for tests.
 
 ### `places`: where the agents are spoken to on a surface
 
@@ -4390,6 +4418,7 @@ It checks that the surface names a prefix and owns its channel, delivers what th
 A check for a part the surface does not offer passes.
 The contract has no check for `ApprovalDetails.copy`: a surface that shows it keeps it informational, so using it never resolves, approves or declines the prompt, whoever uses it.
 A subject that gives `answerQuestionnaire` (and a `stranger` that gives its own) must declare `asks` and also keeps the questionnaire checks.
+A surface with `polls` whose subject gives `polls` (the hands of the people in the channel: `remove(pollId)` deletes a poll's message, and `vote(pollId, index, voter)`, when given, votes) also keeps the poll checks: a poll is posted and ended twice without failing, read after the end with every answer in order and, with `vote`, its votes and voters, read `"gone"` once deleted, and taken at the surface's own `limits`. `describePollsContract(name, make)` registers those checks alone, for a surface's `polls` tested apart from the surface, on a `PollsContractSubject` (`polls`, `channel`, `remove`, `vote?`, `close?`).
 `checkSurfaceContract(make)` runs the same checks and returns the ones that failed, as `SurfaceContractFailure`s.
 
 ## What happens when the bot starts and stops
@@ -4813,6 +4842,7 @@ Import from the entries listed below; source area files are internal.
 | `NotLinkedError` | `pi-roundtable` | value |
 | `OWNER_TARGET` | `pi-roundtable` | value |
 | `PERSONAL_TARGET` | `pi-roundtable` | value |
+| `POLL_TARGET` | `pi-roundtable` | value |
 | `OutboundReply` | `pi-roundtable` | type |
 | `PostAuthor` | `pi-roundtable` | type |
 | `OwnerAnswer` | `pi-roundtable` | type |
@@ -4941,6 +4971,11 @@ Import from the entries listed below; source area files are internal.
 | `SpeakerMemory` | `pi-roundtable` | type |
 | `StoredAttachment` | `pi-roundtable` | type |
 | `SurfacePort` | `pi-roundtable` | type |
+| `SurfacePolls` | `pi-roundtable` | type |
+| `SurfacePoll` | `pi-roundtable` | type |
+| `PollLimits` | `pi-roundtable` | type |
+| `PollResults` | `pi-roundtable` | type |
+| `PollVoter` | `pi-roundtable` | type |
 | `SurfaceRouting` | `pi-roundtable` | type |
 | `SurfaceThreads` | `pi-roundtable` | type |
 | `SurfaceMessageEvents` | `pi-roundtable` | type |
@@ -5031,6 +5066,8 @@ Import from the entries listed below; source area files are internal.
 | `describeDb` | `pi-roundtable/testing` | value |
 | `describeBlocksContract` | `pi-roundtable/testing` | value |
 | `describeSurfaceContract` | `pi-roundtable/testing` | value |
+| `describePollsContract` | `pi-roundtable/testing` | value |
+| `PollsContractSubject` | `pi-roundtable/testing` | type |
 | `checkSurfaceContract` | `pi-roundtable/testing` | value |
 | `checkPlaceProviderContract` | `pi-roundtable/testing` | value |
 | `placeProviderContract` | `pi-roundtable/testing` | value |
@@ -5059,6 +5096,9 @@ Import from the entries listed below; source area files are internal.
 | `FakeScriptAnswer` | `pi-roundtable/testing` | type |
 | `FakeScriptRunner` | `pi-roundtable/testing` | type |
 | `fakeThreads` | `pi-roundtable/testing` | value |
+| `fakeSurfacePolls` | `pi-roundtable/testing` | value |
+| `FakeSurfacePolls` | `pi-roundtable/testing` | type |
+| `FakePoll` | `pi-roundtable/testing` | type |
 | `openTestStore` | `pi-roundtable/testing` | value |
 | `servicePair` | `pi-roundtable/testing` | value |
 | `partial` | `pi-roundtable/testing` | value |

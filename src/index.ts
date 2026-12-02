@@ -127,6 +127,13 @@ export type {
 	ToolArgument,
 } from "./core/contract/places.ts";
 export type {
+	PollLimits,
+	PollResults,
+	PollVoter,
+	SurfacePoll,
+	SurfacePolls,
+} from "./core/contract/polls.ts";
+export type {
 	ImageDrawer,
 	Judge,
 	Providers,
@@ -462,6 +469,7 @@ export {
 	PERSONAL_TARGET,
 	type PerPrincipalLimits,
 } from "./core/shared/personal-target.ts";
+export { POLL_TARGET } from "./core/shared/poll-target.ts";
 export {
 	attachReplyFile,
 	REPLY_FILE_LIMITS,
