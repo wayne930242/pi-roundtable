@@ -141,7 +141,7 @@ export type ErrorCode =
 	| "unknown_prompt"
 	| "too_many_conversations"
 	| "busy"
-	/** A `client_result` named a call that is not open on this connection. */
+	/** A `client_result` named neither an open nor a recently settled call on this connection. */
 	| "unknown_call"
 	/** A `send` named a file that is not waiting for this person in this conversation; the whole message is refused. */
 	| "unknown_attachment"
@@ -295,7 +295,7 @@ export type ServerFrame =
 			 */
 			approval?: { prompt: string };
 	  }
-	/** The call is no longer wanted: stop running it; any answer is dropped. */
+	/** Stop running this call. Late answers are ignored while the connection remembers its id. */
 	| { type: "client_cancel"; call: string; reason: ClientCancelReason }
 	/** A frame was refused; `ref` is the `send` id, prompt id or call id it was about. */
 	| { type: "error"; code: ErrorCode; ref?: string };
