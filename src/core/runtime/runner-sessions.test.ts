@@ -150,6 +150,25 @@ describe("a host with a runner", () => {
 		expect(runner.files.size).toBe(0);
 	});
 
+	test("a selection naming Pi's grep, find, ls or powershell is refused where the runner serves the session", async () => {
+		for (const agentTools of ["chat-only", "full"] as const)
+			for (const name of ["grep", "find", "ls", "powershell"]) {
+				const runtime = await runnerHost({
+					agentTools,
+					runner: new FakeRunner(),
+					steps: [fauxAssistantMessage([fauxText("Done.")])],
+				});
+				const refused = await runtime
+					.runTurn(turn(["bash", name]))
+					.catch((error: unknown) => error);
+				expect(refused).toBeInstanceOf(ConfigError);
+				expect((refused as Error).message).toContain(
+					`a tool selection names ${name}`,
+				);
+				expect((refused as Error).message).toContain("runner");
+			}
+	});
+
 	test("without a runner a chat-only host still refuses a persona that names bash", async () => {
 		const runtime = await runnerHost({
 			agentTools: "chat-only",

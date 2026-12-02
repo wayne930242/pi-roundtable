@@ -4,6 +4,7 @@ import {
 	type ToolSelection,
 } from "../domain/sessions.ts";
 import type { Logger } from "../kernel/log.ts";
+import { refuseHostOnlyTools } from "../runner/runner-tools.ts";
 import { ATTACH_FILE_TOOL } from "../shared/attach-file-tool.ts";
 import { GENERATE_IMAGE_TOOL } from "../shared/generate-image-tool.ts";
 import { refuseShellTools } from "./chat-only.ts";
@@ -13,7 +14,8 @@ import { currentToolNames } from "./tool-tiers.ts";
 
 /**
  * A chat-only host refuses shell and file tools before resolving the session's plan, except for a
- * session the runner serves (`runnerServed`), whose shell and file tools run in the runner.
+ * session the runner serves (`runnerServed`), whose shell and file tools run in the runner; such a
+ * session refuses Pi's tools the runner does not run, on any host.
  */
 export function toolsFor(
 	selection: ToolSelection,
@@ -24,6 +26,7 @@ export function toolsFor(
 ): string[] {
 	if (source.chatOnly && !runnerServed)
 		refuseShellTools(selection.tools, "a tool selection");
+	if (runnerServed) refuseHostOnlyTools(selection.tools, "a tool selection");
 	const groups = planOrder(source.plan).flatMap(
 		(tool) => tool.snapshot().groups ?? [],
 	);
