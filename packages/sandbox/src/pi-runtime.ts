@@ -26,6 +26,7 @@ import {
 	type PiContainerDriver,
 	type PiContainerStatus,
 	PiDockerContainerDriver,
+	piContainerAccess,
 } from "./pi-container-driver.ts";
 import {
 	PI_BROKER_SOCKET,
@@ -91,6 +92,11 @@ export interface PiSandboxRuntimeOptions
 	};
 	logger: Logger;
 	timeZone?: string;
+	/**
+	 * A Docker network the channel containers join, for a shell that reaches the internet; the
+	 * host filters private ranges on it. `"none"` (the default) keeps them without a network.
+	 */
+	network?: string;
 	containerPrefix?: string;
 	labelChannel?: string;
 	labelProfile?: string;
@@ -136,6 +142,11 @@ export class PiSandboxRuntime {
 			)
 		)
 			throw new Error("Invalid container prefix");
+		piContainerAccess(options);
+		if (options.shell && options.memory.visibility !== "shared")
+			throw new Error(
+				'A sandbox shell needs memory.visibility "shared": every guest in a shell channel can read its workspace',
+			);
 		const turnTimeoutMs = options.turnTimeoutMs ?? 600_000;
 		for (const timeout of [turnTimeoutMs, options.startTimeoutMs ?? 90_000])
 			if (!Number.isSafeInteger(timeout) || timeout < 1000 || timeout > 600_000)
@@ -266,7 +277,9 @@ export class PiSandboxRuntime {
 		const recreate =
 			state.state !== "running" ||
 			(state.image !== undefined && state.image !== this.#options.image) ||
-			(state.profile !== undefined && state.profile !== profile);
+			(state.profile !== undefined && state.profile !== profile) ||
+			(state.access !== undefined &&
+				state.access !== piContainerAccess(this.#options));
 		if (current?.profile !== profile || recreate) {
 			if (current && recreate) await this.#driver.remove(this.#name(channel));
 			await current?.stop();
@@ -300,6 +313,8 @@ export class PiSandboxRuntime {
 			timeZone: this.#options.timeZone,
 			labelChannel: this.#options.labelChannel,
 			labelProfile: this.#options.labelProfile,
+			...(this.#options.shell ? { shell: true } : {}),
+			...(this.#options.network ? { network: this.#options.network } : {}),
 		});
 		const deadline = Date.now() + (this.#options.startTimeoutMs ?? 90_000);
 		while (Date.now() < deadline) {

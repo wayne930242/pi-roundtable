@@ -51,6 +51,12 @@ export interface PiBrokerOptions {
 	model: string;
 	/** Actual configured image, named in capability failures so the operator can rebuild it. */
 	workerImage?: string;
+	/**
+	 * Gives the worker Pi's bash, read, edit and write tools in its container. The worker must
+	 * report the shell in its ready handshake, and no private prompt, history or tool result may
+	 * reach a shell channel: every guest there can read the whole workspace.
+	 */
+	shell?: boolean;
 	/** Host-only, read before each model call for its channel and speaker; a zero-argument function still works. Return `undefined` or an empty string when the scope has no token: the call fails rather than using another credential. Never sent to the worker. */
 	oauthToken: (
 		scope: SandboxCredentialScope,

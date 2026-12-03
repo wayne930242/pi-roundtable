@@ -8,7 +8,7 @@ export interface PiWorkerContent {
 	prompt?: readonly string[];
 	skillsDir?: string;
 	brokerTools?: readonly PiWorkerToolSpec[];
-	/** Explicit local tool allow-list. Built-in shell/read/write/edit remain disabled. */
+	/** Explicit local tool allow-list. Built-in bash/read/edit/write stay off unless the host turns on a shell. */
 	toolNames?: readonly string[];
 	extensions?: (
 		turn: () => PiTurnContext,

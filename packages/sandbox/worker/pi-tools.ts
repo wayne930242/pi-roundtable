@@ -1,10 +1,12 @@
 import {
 	closeSync,
 	constants,
+	existsSync,
 	fstatSync,
 	openSync,
 	readdirSync,
 	readSync,
+	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { basename, extname, join } from "node:path";
@@ -19,6 +21,7 @@ import { toolText } from "pi-roundtable/kit";
 import type { TSchema } from "typebox";
 import {
 	PI_MEDIA_LIMITS,
+	type PiReplyFile,
 	type PiToolResponse,
 	type PiTurnContext,
 	safeFileName,
@@ -72,6 +75,27 @@ export function boundedFile(path: string, limit: number): Uint8Array {
 	} finally {
 		closeSync(fd);
 	}
+}
+/**
+ * The files a turn left in its outbox, from tools or a shell, as reply files; undefined when
+ * there are too many or one has an unsafe name. Throws past the byte budgets.
+ */
+export function outboxFiles(outbox: string): PiReplyFile[] | undefined {
+	const files = existsSync(outbox) ? readdirSync(outbox) : [];
+	if (
+		files.length > PI_MEDIA_LIMITS.files ||
+		files.some((name) => !safeFileName(name))
+	)
+		return undefined;
+	if (files.length === 0) rmSync(outbox, { recursive: true, force: true });
+	let total = 0;
+	return files.map((name) => {
+		const data = boundedFile(join(outbox, name), PI_MEDIA_LIMITS.fileBytes);
+		total += data.byteLength;
+		if (total > PI_MEDIA_LIMITS.totalFileBytes)
+			throw new Error("Reply byte budget exceeded");
+		return { name, data: Buffer.from(data).toString("base64") };
+	});
 }
 const IMAGE_TYPES: Record<string, string> = {
 	".png": "image/png",

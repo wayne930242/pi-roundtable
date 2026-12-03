@@ -75,7 +75,9 @@ export {
 	type PiContainerSpec,
 	type PiContainerStatus,
 	PiDockerContainerDriver,
+	piContainerAccess,
 	piContainerCreateBody,
+	piContainerNetwork,
 } from "./pi-container-driver.ts";
 export {
 	isPiThinkingLevel,

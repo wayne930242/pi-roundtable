@@ -16,6 +16,10 @@ export interface PiContainerSpec {
 	gid: number;
 	/** Docker's log driver for the container; journald tagged `sandbox/<channel>` by default. */
 	log?: PiContainerLog;
+	/** The worker turns on Pi's bash, read, edit and write tools (`SANDBOX_SHELL=1`). */
+	shell?: boolean;
+	/** A Docker network the container joins; `"none"` (the default) leaves it without one. */
+	network?: string;
 }
 
 /** A Docker log driver and its options, as `docker run --log-driver/--log-opt` takes them. */
@@ -30,6 +34,8 @@ export interface PiContainerStatus {
 	state: PiContainerState;
 	image?: string;
 	profile?: string;
+	/** What the container was created with beyond the sealed default (see `piContainerAccess`); "" when sealed. */
+	access?: string;
 }
 
 /** Runs one container per sandbox channel; a fake replaces it in tests. */
@@ -52,10 +58,38 @@ export function defaultContainerLog(channel: string): PiContainerLog {
 
 export const PI_LABEL_CHANNEL = "roundtable.sandbox.channel";
 export const PI_LABEL_PROFILE = "roundtable.sandbox.profile";
+/** Present only on a container created with a shell or a network, so a sealed one is unchanged. */
+export const PI_LABEL_ACCESS = "roundtable.sandbox.access";
+
+/**
+ * The Docker network a sandbox container may join: `"none"` when unset, otherwise a plain network
+ * name. `host` and `container:<name>` would share another namespace, so they are refused.
+ */
+export function piContainerNetwork(network: string | undefined): string {
+	if (network === undefined) return "none";
+	if (
+		!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(network) ||
+		network.toLowerCase() === "host"
+	)
+		throw new Error(`Invalid sandbox network ${JSON.stringify(network)}`);
+	return network;
+}
+
+/** The label value naming a shell and a network, "" for the sealed default. */
+export function piContainerAccess(
+	spec: Pick<PiContainerSpec, "shell" | "network">,
+): string {
+	const network = piContainerNetwork(spec.network);
+	return [
+		...(spec.shell ? ["shell"] : []),
+		...(network === "none" ? [] : [`network=${network}`]),
+	].join(",");
+}
 
 /**
  * The Docker Engine API body for a sealed sandbox container: no network, no capabilities,
- * a read-only root, and only the channel's two directories mounted.
+ * a read-only root, and only the channel's two directories mounted. A shell or a network adds
+ * only its flag, label and network mode; every other setting stays.
  */
 export function piContainerCreateBody(spec: PiContainerSpec): object {
 	if (
@@ -88,6 +122,8 @@ export function piContainerCreateBody(spec: PiContainerSpec): object {
 		)
 	)
 		throw new Error("Invalid container log driver");
+	const network = piContainerNetwork(spec.network);
+	const access = piContainerAccess(spec);
 	return {
 		Image: spec.image,
 		User: `${spec.uid}:${spec.gid}`,
@@ -103,13 +139,16 @@ export function piContainerCreateBody(spec: PiContainerSpec): object {
 			"HOME=/tmp/home",
 			"PI_CODING_AGENT_DIR=/tmp/pi-agent",
 			`CLAUDE_CONFIG_DIR=${PI_WORKSPACE}/claude`,
+			...(spec.shell ? ["SANDBOX_SHELL=1"] : []),
+			...(network === "none" ? [] : ["SANDBOX_NETWORK=1"]),
 		],
 		Labels: {
 			[spec.labelChannel ?? PI_LABEL_CHANNEL]: spec.channel,
 			[spec.labelProfile ?? PI_LABEL_PROFILE]: spec.profile,
+			...(access ? { [PI_LABEL_ACCESS]: access } : {}),
 		},
 		HostConfig: {
-			NetworkMode: "none",
+			NetworkMode: network,
 			ReadonlyRootfs: true,
 			Tmpfs: { "/tmp": "rw,nosuid,nodev,size=512m,mode=1777" },
 			MemorySwap: 1536 * 1024 * 1024,
@@ -182,7 +221,8 @@ export class PiDockerContainerDriver implements PiContainerDriver {
 		if (
 			current.state === "running" &&
 			current.image === spec.image &&
-			current.profile === spec.profile
+			current.profile === spec.profile &&
+			current.access === piContainerAccess(spec)
 		) {
 			return;
 		}
@@ -235,6 +275,7 @@ export class PiDockerContainerDriver implements PiContainerDriver {
 			...(body.Config?.Labels?.[this.labelProfile]
 				? { profile: body.Config.Labels[this.labelProfile] }
 				: {}),
+			access: body.Config?.Labels?.[PI_LABEL_ACCESS] ?? "",
 		};
 	}
 
