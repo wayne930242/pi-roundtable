@@ -209,7 +209,7 @@ describe("the port of a turn", () => {
 		expect(await pending).toMatchObject({ ok: true, value: 1 });
 	});
 
-	test("refuses an answer to a call that is not open, or was answered already", async () => {
+	test("drops a duplicate only on the connection that answered, until it closes", async () => {
 		const { desk, calls } = setup();
 		const started = connection("ada");
 		expect(desk.result(started, ok("nope"))).toBe("unknown_call");
@@ -218,7 +218,25 @@ describe("the port of a turn", () => {
 		const id = calls()[0]?.call ?? "";
 		desk.result(started, ok(id));
 		await pending;
+		expect(desk.result(started, ok(id))).toBeUndefined();
+		expect(desk.result(connection("ada"), ok(id))).toBe("unknown_call");
+		desk.closed(started);
 		expect(desk.result(started, ok(id))).toBe("unknown_call");
+	});
+
+	test("recognizes only the last 64 settled calls on a connection", async () => {
+		const { desk, calls } = setup({ perMinute: 65 });
+		const started = connection("ada");
+		const port = desk.portFor(started, "c1");
+		for (let n = 0; n < 65; n++) {
+			const pending = port?.call("page_status", {});
+			expect(desk.result(started, ok(calls()[n]?.call ?? ""))).toBeUndefined();
+			expect(await pending).toMatchObject({ ok: true });
+		}
+		const [oldest, ...recent] = calls();
+		expect(desk.result(started, ok(oldest?.call ?? ""))).toBe("unknown_call");
+		for (const { call } of recent)
+			expect(desk.result(started, ok(call))).toBeUndefined();
 	});
 
 	test("turns a failure the client reports into the matching error, its message made plain and short", async () => {
@@ -254,7 +272,8 @@ describe("the port of a turn", () => {
 
 	test("ends a call the client does not answer in time as a timeout, and tells the client to stop", async () => {
 		const { desk, calls, cancels } = setup();
-		const port = desk.portFor(connection("ada"), "c1");
+		const started = connection("ada");
+		const port = desk.portFor(started, "c1");
 		const result = await port?.call("page_status", {}, { timeoutMs: 20 });
 		expect(result).toMatchObject({ ok: false, error: "timeout" });
 		expect(cancels()).toEqual([
@@ -264,6 +283,7 @@ describe("the port of a turn", () => {
 				reason: "timeout",
 			},
 		]);
+		expect(desk.result(started, ok(calls()[0]?.call ?? ""))).toBeUndefined();
 	});
 
 	test("waits the default time and never past the longest the server allows", async () => {
@@ -287,7 +307,8 @@ describe("the port of a turn", () => {
 
 	test("cancels a call in flight when its signal aborts, and tells the client; an aborted signal sends nothing", async () => {
 		const { desk, sent, calls, cancels } = setup();
-		const port = desk.portFor(connection("ada"), "c1");
+		const started = connection("ada");
+		const port = desk.portFor(started, "c1");
 		const stop = new AbortController();
 		const pending = port?.call("page_status", {}, { signal: stop.signal });
 		await tick();
@@ -305,7 +326,15 @@ describe("the port of a turn", () => {
 			await port?.call("page_status", {}, { signal: stop.signal }),
 		).toMatchObject({ ok: false, error: "cancelled" });
 		expect(sent).toHaveLength(before);
-		// The call is closed: a late answer finds nothing.
+		expect(
+			desk.result(started, {
+				type: "client_result",
+				call: calls()[0]?.call ?? "",
+				ok: false,
+				code: "stopped",
+			}),
+		).toBeUndefined();
+		// A new connection for the same person still cannot answer the old call.
 		expect(desk.result(connection("ada"), ok(calls()[0]?.call ?? ""))).toBe(
 			"unknown_call",
 		);

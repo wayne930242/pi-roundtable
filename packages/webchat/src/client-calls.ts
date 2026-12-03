@@ -31,6 +31,8 @@ export const DEFAULT_MAX_ARGS_BYTES = 16 * 1024;
 /** The most characters of a client's failure message a tool sees. */
 const MESSAGE_CHARS = 300;
 const MINUTE_MS = 60_000;
+/** How many settled call ids one connection remembers for late answers. */
+const SETTLED_CALLS = 64;
 
 /** Control characters, line and paragraph separators, and bidi controls: none reaches a tool as it is. */
 const UNSAFE_CHARS =
@@ -136,6 +138,7 @@ export class ClientDesk {
 	readonly #now: () => number;
 	readonly #open = new Map<string, Open>();
 	readonly #byConnection = new Map<Connection, Open>();
+	readonly #settled = new WeakMap<Connection, string[]>();
 	readonly #gone = new WeakSet<Connection>();
 	readonly #rates = new WeakMap<Connection, RateWindow>();
 
@@ -284,6 +287,7 @@ export class ClientDesk {
 					if (this.#open.get(id) !== open) return;
 					this.#open.delete(id);
 					this.#byConnection.delete(connection);
+					this.#remember(connection, id);
 					clearTimeout(timer);
 					signal?.removeEventListener("abort", onAbort);
 					if (cancel)
@@ -311,17 +315,26 @@ export class ClientDesk {
 		});
 	}
 
-	/**
-	 * Takes a client's answer; `unknown_call` unless the call is open on exactly this connection and
-	 * this person's, so another connection of the same person, or anyone else's, cannot answer it.
-	 */
+	#remember(connection: Connection, id: string): void {
+		const recent = this.#settled.get(connection);
+		if (!recent) this.#settled.set(connection, [id]);
+		else {
+			if (recent.length === SETTLED_CALLS) recent.shift();
+			recent.push(id);
+		}
+	}
+
+	/** Takes an open call's answer, or drops a late answer from the connection it was sent to. */
 	result(
 		connection: Connection,
 		frame: Extract<ClientFrame, { type: "client_result" }>,
 	): ErrorCode | undefined {
 		const open = this.#open.get(frame.call);
+		if (!open)
+			return this.#settled.get(connection)?.includes(frame.call)
+				? undefined
+				: "unknown_call";
 		if (
-			!open ||
 			open.connection !== connection ||
 			open.principal !== connection.speaker.principalId
 		)
@@ -426,6 +439,7 @@ export class ClientDesk {
 		this.#byConnection
 			.get(connection)
 			?.settle(failure("disconnected", "the client's connection closed"));
+		this.#settled.delete(connection);
 	}
 }
 

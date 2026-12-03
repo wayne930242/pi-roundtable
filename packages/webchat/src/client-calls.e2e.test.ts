@@ -320,6 +320,23 @@ describeDb(
 			};
 		}
 
+		/** Send a never-issued id after the late answer; only that id gets an error. */
+		async function expectOnlyUnknownId(
+			ada: Awaited<ReturnType<typeof client>>,
+		) {
+			ada.send({
+				type: "client_result",
+				call: "never-issued",
+				ok: true,
+				value: 1,
+			});
+			expect(await ada.frame("error")).toEqual({
+				type: "error",
+				code: "unknown_call",
+				ref: "never-issued",
+			});
+		}
+
 		const person = async (name: string) => ({
 			token: await idp.sign({
 				claims: { sub: `${name}-${crypto.randomUUID()}`, name },
@@ -538,15 +555,13 @@ describeDb(
 			});
 			expect(await outcome()).toEqual({ ok: false, error: "cancelled" });
 			expect(await ada.frame("failed")).toMatchObject({ stopped: true });
-			// The call is closed: a late answer is refused.
-			ada.send({ type: "client_result", call: call.call, ok: true, value: 1 });
-			expect(
-				await ada.until((f) =>
-					f.find(
-						(frame) => frame.type === "error" && frame.code === "unknown_call",
-					),
-				),
-			).toMatchObject({ ref: call.call });
+			ada.send({
+				type: "client_result",
+				call: call.call,
+				ok: false,
+				code: "stopped",
+			});
+			await expectOnlyUnknownId(ada);
 			ada.socket.close();
 		});
 
@@ -584,6 +599,8 @@ describeDb(
 			});
 			expect(await outcome()).toEqual({ ok: false, error: "timeout" });
 			expect((await ada.frame("reply")).text).toBe("peeked");
+			ada.send({ type: "client_result", call: call.call, ok: true, value: 1 });
+			await expectOnlyUnknownId(ada);
 			ada.socket.close();
 		});
 
