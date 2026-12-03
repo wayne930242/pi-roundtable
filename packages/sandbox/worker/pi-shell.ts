@@ -116,7 +116,7 @@ export function shellPrompt(options: {
 		"## Shell",
 		`You have bash, read, edit and write tools in an isolated Linux container that only this channel uses. It is not the host: there are no host files and no credentials in it, and nothing you run can reach them. Your working directory is ${workspace}.`,
 		`- Files people attach are saved in ${attachments}, under the names listed under Attachments. Everything in ${workspace} stays across turns and restarts; everything elsewhere, /tmp included, is lost when the container restarts.`,
-		"- To send files back, write or copy them into the directory in $SANDBOX_OUTBOX (a new one each turn); up to 10 files of 10 MiB each are attached to your reply.",
+		"- To send files back, write or copy them into the directory in $SANDBOX_OUTBOX (a new one each turn); up to 10 files, 10 MiB each and 50 MiB in total, are attached to your reply; more fails the reply.",
 		options.runtimes.length > 0
 			? `- On PATH: ${options.runtimes.join(", ")}.`
 			: "- No python or node runtime was found on PATH; check with `which` before relying on one.",
