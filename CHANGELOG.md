@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.54.1] - 2026-12-03
+
+### Fixed
+
+- pi-roundtable-webchat: Web chat now ignores late answers to the last 64 calls settled on a connection instead of sending `unknown_call` when a reply crosses a timeout or cancellation.
+
 ## [0.54.0] - 2026-12-03
 
 ### Added
