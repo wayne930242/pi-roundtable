@@ -614,7 +614,7 @@ A host that wants Python, Node or office tooling (LibreOffice, fonts, Python lib
 `network: "<name>"` attaches the containers to that Docker network and sets `SANDBOX_NETWORK=1`, so the prompt tells the model it can download and install.
 It applies to Pi containers only; precheck scripts and the research worker stay sealed.
 The name must be a plain Docker network name; `host`, `container:<name>` and names with other characters are refused at construction.
-This package does not filter traffic: the host must create a network that blocks private, link-local and metadata ranges (the host's own services, the Docker daemon, other containers, the LAN, `169.254.169.254`) and allows only public egress.
+This package does not filter traffic: the host must create a network that blocks private, link-local and metadata ranges (the host's own services, the Docker daemon, other containers, the LAN, the cloud metadata address) and allows only public egress.
 
 A container records a shell or network in its `roundtable.sandbox.access` label; a running container whose label differs from the runtime's options is recreated on the next start, and a sealed container carries no such label.
 

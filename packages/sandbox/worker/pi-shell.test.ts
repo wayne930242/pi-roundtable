@@ -268,18 +268,18 @@ test("a file bash edits from an attachment into $SANDBOX_OUTBOX comes back as a 
 	const outbox = join(workspace, "outbox", "turn-1");
 	mkdirSync(attachments, { recursive: true });
 	mkdirSync(outbox, { recursive: true });
-	writeFileSync(join(attachments, "計算盤數.xlsx"), "original");
+	writeFileSync(join(attachments, "plates.xlsx"), "original");
 	process.env.SANDBOX_OUTBOX = outbox;
 	const seen: TranscriptContext[] = [];
 	const shell = await session(
 		workerToolNames({}, true),
 		seen,
-		`cd "${attachments}" && { cat 計算盤數.xlsx; printf ' edited'; } > "$SANDBOX_OUTBOX/計算盤數.xlsx"`,
+		`cd "${attachments}" && { cat plates.xlsx; printf ' edited'; } > "$SANDBOX_OUTBOX/plates.xlsx"`,
 	);
 	await shell.prompt("edit it and send it back");
 	expect(outboxFiles(outbox)).toEqual([
 		{
-			name: "計算盤數.xlsx",
+			name: "plates.xlsx",
 			data: Buffer.from("original edited").toString("base64"),
 		},
 	]);
