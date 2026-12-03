@@ -13,10 +13,10 @@ import {
 	type PiTurnRequest,
 	type PiTurnResponse,
 	type PiWorkerConfig,
-	type PiWorkerReady,
 	validateImages,
 	validateReplyFiles,
 } from "./pi-protocol.ts";
+import { PiWorkerCapabilities } from "./pi-worker-capabilities.ts";
 import { boundedText, isRecord } from "./protocol.ts";
 
 export {
@@ -45,16 +45,7 @@ export class PiSandboxBroker {
 	readonly #options: PiBrokerOptions;
 	readonly #compaction: BrokerCompaction;
 	#ready = false;
-	#capabilities: NonNullable<PiWorkerReady["capabilities"]> = {};
-	#requiresPrivacy = false;
-	#capabilityProblem(): string | undefined {
-		const missing = (["privateTo", "readerRecords"] as const).filter(
-			(name) => this.#capabilities[name] !== true,
-		);
-		return missing.length === 0
-			? undefined
-			: `Sandbox worker image ${this.#options.workerImage ?? "(configured image)"} lacks ${missing.join(", ")}; rebuild this image with the installed core and sandbox packages`;
-	}
+	readonly #capabilities: PiWorkerCapabilities;
 	#receivingResult = false;
 	#next: ((turn: PiTurnRequest) => void) | undefined;
 	#pending:
@@ -76,11 +67,11 @@ export class PiSandboxBroker {
 		if (this.#pending) return Promise.reject(new Error("Worker is busy"));
 		const privatePrompt =
 			request.memory.length > 0 && request.memoryVisibility !== "shared";
-		if (this.#requiresPrivacy || privatePrompt) {
-			const problem = this.#capabilityProblem();
-			if (problem) return Promise.reject(new Error(problem));
-			this.#requiresPrivacy = true;
-		}
+		const problem = this.#capabilities.problem(
+			this.#capabilities.requiresPrivacy || privatePrompt,
+		);
+		if (problem) return Promise.reject(new Error(problem));
+		if (privatePrompt) this.#capabilities.requirePrivacy();
 		return new Promise((resolve, reject) => {
 			const abort = () => {
 				this.#pending = undefined;
@@ -113,31 +104,9 @@ export class PiSandboxBroker {
 		if (path === "/worker/ready" && request.method === "POST") {
 			try {
 				const text = await boundedText(request.body, 16_384, request.signal);
-				const value: unknown = text.trim() ? JSON.parse(text) : {};
-				if (
-					!isRecord(value) ||
-					(value.privateHistory !== undefined &&
-						typeof value.privateHistory !== "boolean")
-				)
-					throw new Error("Invalid ready handshake");
-				const caps = value.capabilities;
-				if (
-					caps !== undefined &&
-					(!isRecord(caps) ||
-						[caps.privateTo, caps.readerRecords].some(
-							(flag) => flag !== undefined && typeof flag !== "boolean",
-						))
-				)
-					throw new Error("Invalid capabilities");
-				this.#capabilities = isRecord(caps)
-					? {
-							privateTo: caps.privateTo === true,
-							readerRecords: caps.readerRecords === true,
-						}
-					: {};
-				if (value.privateHistory === true) this.#requiresPrivacy = true;
-				if (this.#requiresPrivacy && this.#pending) {
-					const problem = this.#capabilityProblem();
+				this.#capabilities.announce(text.trim() ? JSON.parse(text) : {});
+				if (this.#pending) {
+					const problem = this.#capabilities.problem();
 					if (problem) {
 						if (this.#turn) this.#turn.failed = true;
 						this.#pending.reject(new Error(problem));
@@ -276,6 +245,10 @@ export class PiSandboxBroker {
 	constructor(options: PiBrokerOptions) {
 		validateBrokerOptions(options);
 		this.#options = options;
+		this.#capabilities = new PiWorkerCapabilities(
+			options.workerImage,
+			options.shell === true,
+		);
 		this.#compaction = new BrokerCompaction(options);
 	}
 	bind(context: PiHostContext): () => void {
@@ -332,13 +305,11 @@ export class PiSandboxBroker {
 			("failed" in turn && turn.failed)
 		)
 			return new Response("Turn ended", { status: 410 });
-		if (this.#requiresPrivacy) {
-			const problem = this.#capabilityProblem();
-			if (problem) {
-				if (this.#turn) this.#turn.failed = true;
-				this.#pending?.reject(new Error(problem));
-				return new Response(problem, { status: 410 });
-			}
+		const problem = this.#capabilities.problem();
+		if (problem) {
+			if (this.#turn) this.#turn.failed = true;
+			this.#pending?.reject(new Error(problem));
+			return new Response(problem, { status: 410 });
 		}
 		const toolName = url.pathname.startsWith("/tools/")
 			? url.pathname.slice(7)
@@ -393,8 +364,8 @@ export class PiSandboxBroker {
 				)
 					throw new Error("Invalid tool output");
 				if (result.privateTo !== undefined) {
-					this.#requiresPrivacy = true;
-					const problem = this.#capabilityProblem();
+					this.#capabilities.requirePrivacy();
+					const problem = this.#capabilities.problem();
 					if (problem) {
 						// Do not release private bytes to an old worker, even when it catches tool errors.
 						if (this.#turn === turn) {

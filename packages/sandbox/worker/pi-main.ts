@@ -1,7 +1,8 @@
 /**
- * Opt-in Pi worker: one session per isolated channel, no network or host credentials.
+ * Opt-in Pi worker: one session per isolated channel, no host credentials, and no network or
+ * shell unless the host turns them on for the container.
  */
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
 	type AgentSession,
@@ -29,9 +30,7 @@ import {
 	type PiMcpDiscovery as McpToolsResponse,
 	type PiTurnRequest as PartyTurnRequest,
 	type PiTurnResponse as PartyTurnResponse,
-	PI_MEDIA_LIMITS,
 	type PiWorkerConfig,
-	safeFileName,
 	type PiTurnContext as TurnContext,
 	validatePiTurn,
 	PI_ATTACHMENTS as WORKSPACE_ATTACHMENTS,
@@ -46,16 +45,24 @@ import {
 	speakerMemoryExtension,
 } from "./pi-memory.ts";
 import {
+	readyCapabilities,
+	shellMode,
+	startShell,
+	workerToolNames,
+} from "./pi-shell.ts";
+import {
 	loadSkillIndex,
 	skillsExtension,
 	skillsPromptBlock,
 } from "./pi-skills.ts";
-import { boundedFile, brokerToolsExtension } from "./pi-tools.ts";
+import { brokerToolsExtension, outboxFiles } from "./pi-tools.ts";
 
 let content: PiWorkerContent;
 /** The session's compaction, whose reports must reach the host before the turn's result. */
 let workerCompaction: WorkerCompaction | undefined;
 let baseTools: string[] = [];
+/** The shell's system prompt block, set only when the host turned the shell on. */
+let shellPrompt: string | undefined;
 const THINKING = "low";
 const MCP_CONNECT_TIMEOUT_MS = 45_000;
 /** The tools every run may use: the base set plus the profile's MCP tools, fixed at startup. */
@@ -263,7 +270,11 @@ async function createSession(
 				factory: activeToolsExtension(() => activeTools),
 			},
 		],
-		appendSystemPrompt: [...(content.prompt ?? []), skillsPromptBlock(SKILLS)],
+		appendSystemPrompt: [
+			...(content.prompt ?? []),
+			skillsPromptBlock(SKILLS),
+			...(shellPrompt ? [shellPrompt] : []),
+		],
 	});
 	await resourceLoader.reload();
 	const { session } = await createAgentSession({
@@ -316,6 +327,7 @@ async function runTurn(
 		return { ok: false, error: `unknown thinking level ${turn.thinking}` };
 	const outbox = join(CONTAINER_WORKSPACE, WORKSPACE_OUTBOX, turn.turnId);
 	mkdirSync(outbox, { recursive: true });
+	if (shellPrompt) process.env.SANDBOX_OUTBOX = outbox;
 	turnContext.authorId = turn.author.id;
 	turnContext.authorName = turn.author.name;
 	turnContext.authorPrincipalId = turn.author.principalId;
@@ -381,22 +393,9 @@ async function runTurn(
 	const text = textOf(last.message.content).trim();
 	if (!text || text.length > 100_000)
 		return { ok: false, error: "Final text bounds exceeded" };
-	const files = existsSync(outbox) ? readdirSync(outbox) : [];
-	if (
-		files.length > PI_MEDIA_LIMITS.files ||
-		files.some((name) => !safeFileName(name))
-	)
-		return { ok: false, error: "Output file bounds exceeded" };
-	if (files.length === 0) rmSync(outbox, { recursive: true, force: true });
-	let total = 0;
-	const replies = files.map((name) => {
-		const data = boundedFile(join(outbox, name), PI_MEDIA_LIMITS.fileBytes);
-		total += data.byteLength;
-		if (total > PI_MEDIA_LIMITS.totalFileBytes)
-			throw new Error("Reply byte budget exceeded");
-		return { name, data: Buffer.from(data).toString("base64") };
-	});
-	return { ok: true, text, files: replies };
+	const files = outboxFiles(outbox);
+	if (!files) return { ok: false, error: "Output file bounds exceeded" };
+	return { ok: true, text, files };
 }
 
 async function main(): Promise<void> {
@@ -406,12 +405,9 @@ async function main(): Promise<void> {
 		workerContent(profile: string): PiWorkerContent | Promise<PiWorkerContent>;
 	};
 	content = await loaded.workerContent(profile);
-	baseTools = [
-		"read_attachment",
-		...(content.skillsDir ? ["read_skill"] : []),
-		...(content.brokerTools ?? []).map((tool) => tool.name),
-		...(content.toolNames ?? []),
-	];
+	const shell = shellMode(process.env);
+	if (shell) shellPrompt = startShell(shell, CONTAINER_WORKSPACE, process.env);
+	baseTools = workerToolNames(content, shell !== undefined);
 	activeTools = baseTools;
 	mkdirSync(process.env.HOME ?? "/tmp/home", { recursive: true });
 
@@ -432,7 +428,7 @@ async function main(): Promise<void> {
 				method: "POST",
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify({
-					capabilities: { privateTo: true, readerRecords: true },
+					capabilities: readyCapabilities(shellPrompt !== undefined),
 					privateHistory: bridgeHistoryHidesMemory(
 						session.sessionManager.getBranch(),
 						undefined,

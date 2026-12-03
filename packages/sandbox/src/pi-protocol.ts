@@ -87,7 +87,12 @@ export interface PiMcpDiscovery {
 }
 /** Protocol guarantees declared by the trusted image; missing fields mean an older worker. */
 export interface PiWorkerReady {
-	capabilities?: { privateTo?: boolean; readerRecords?: boolean };
+	capabilities?: {
+		privateTo?: boolean;
+		readerRecords?: boolean;
+		/** The worker turned on Pi's bash, read, edit and write tools because the host asked. */
+		shell?: boolean;
+	};
 	/** Raw retained branch has private memory, even if the current turn's prompt is public. */
 	privateHistory?: boolean;
 }

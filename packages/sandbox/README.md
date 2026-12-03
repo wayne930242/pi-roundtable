@@ -416,6 +416,8 @@ Other model transports are not implicitly proxied by this broker.
 | `upstream`, `fetchImpl` | Trusted Anthropic endpoint and test transport override, not guest inputs. |
 | `allowHttpMcp` | Opt-in cleartext trusted MCP endpoints; avoid it unless your deployment protects that network. |
 | `timeZone` | Explicit worker time zone; default UTC. |
+| `shell` | `true` gives the worker Pi's bash, read, edit and write tools in its container; requires `memory.visibility: "shared"`. Off by default. See [Shell and network](#shell-and-network). |
+| `network` | A Docker network name the containers join; `"none"` (the default) keeps them without one. `host` and `container:<name>` are refused. See [Shell and network](#shell-and-network). |
 | `containerPrefix`, `labelChannel`, `labelProfile` | Operator compatibility names for existing containers, not guest data. |
 | `driver` | Trusted local Docker driver or offline fixture; no remote bind mounts. |
 | `logger` | Host logger: failed turns with their cause, upstream failures (channel, status, latency, error body cut to 2,000 characters with credentials masked), a timed-out worker's last 200 log lines, and every compaction. |
@@ -476,7 +478,7 @@ Do not put confidential data in the guest workspace.
 
 ### Worker capability handshake
 
-The trusted Pi worker sends `POST /worker/ready` with `{ capabilities: { privateTo: true, readerRecords: true }, privateHistory: <boolean> }`.
+The trusted Pi worker sends `POST /worker/ready` with `{ capabilities: { privateTo: true, readerRecords: true }, privateHistory: <boolean> }`, and `shell: true` among the capabilities when it turned on a shell.
 `privateTo` declares tagged call/result request projection and private compaction support; `readerRecords` declares persisted per-turn readers, prompt privacy, and raw-branch bridge refusal.
 `privateHistory` reports retained private history, including compacted turns, when a worker reconnects to a restarted host.
 A missing or empty ready body means an older worker, not implicit support; malformed capability declarations are refused.
@@ -527,7 +529,7 @@ The trusted image exports `workerContent(profile): PiWorkerContent` from `/app/w
 Its `model: { provider, id }` selects the installed Pi model; align it with the host profile's Anthropic model.
 Optional `prompt` supplies persona/profile text, `skillsDir` loads a skill index and bounded `read_skill`, `brokerTools` supplies tool descriptions/schemas, and `toolNames` plus `extensions(turn)` declares local operator extensions.
 Skill tool gates remain active until the corresponding skill is read; reads are confined to the baked-in skills tree, at most 256 KiB per file and 40,000 returned characters.
-Automatic extensions, context files, prompt-template discovery and built-in shell/read/write/edit tools are disabled.
+Automatic extensions, context files and prompt-template discovery are disabled, and so are the built-in bash/read/edit/write tools unless the host turns on [`shell`](#shell-and-network).
 App dice/TRPG tools belong in `extensions`, not in a sandbox fork.
 `contributionExtension` wraps public core `ToolContribution`s, collects their `ToolTurn.attachFile` output through `withReplyFiles`, and writes bounded worker outbox files.
 Use official drawing contributions this way instead of copied renderers; content and assets stay operator-owned.
@@ -550,7 +552,7 @@ Never include real auth files or host source in those content directories.
 
 ### Pi isolation and continuity
 
-Pi containers remain network-none, non-root, read-only-root, capability-free and `no-new-privileges`.
+Pi containers remain non-root, read-only-root, capability-free and `no-new-privileges`, and network-none unless the host names a [`network`](#shell-and-network).
 They have 1.5 GiB RAM with no additional swap, one CPU, 256 PIDs, and a 512 MiB temporary filesystem.
 Their logs go to journald tagged `sandbox/<channel>`, so they outlive the container; the Docker daemon must then run under systemd with journald, or containers fail to start.
 journald bounds the lines through its own rate limit and `SystemMaxUse`, not per container; `PiDockerContainerDriver`'s third argument, `{ log: { driver, options } }` (or a function of the channel), names another Docker log driver.
@@ -582,6 +584,47 @@ Keep the complete broker socket path within 100 characters.
 `startFresh` archives top-level plain `.jsonl` session files after the container is removed, replacing any symlink the guest planted at `sessions`, `sessions/archive` or `attachments` instead of following it; database memory stays intact.
 Profiles, database tables, migration receipts, quotas and ingress routing remain the application's trusted adapters.
 All guests in a channel share that channel's session/workspace; speaker hooks prevent tool identity spoofing, not confidentiality against compromised code in the same channel.
+
+### Shell and network
+
+Two runtime options open the container for a party that should write and run scripts, reach the internet and install packages.
+Both are off by default, and without them the container and tool set are exactly the sealed ones above.
+
+```ts
+new PiSandboxRuntime({
+  // ...
+  memory: { promptBlock, visibility: "shared" }, // required with shell
+  shell: true,
+  network: "sandbox-egress", // a Docker network the host created and filters
+});
+```
+
+`shell: true` sets `SANDBOX_SHELL=1` in the container, and the worker turns on Pi's built-in `bash`, `read`, `edit` and `write` tools with `/workspace` as their working directory.
+`grep` and `find` stay off, as they fetch ripgrep and fd at run time; bash covers them.
+The worker reports `shell: true` in its ready handshake; a host with `shell` refuses every turn from an image that does not, naming the image to rebuild, and a host without `shell` refuses a worker that reports one.
+User-level installs land in the workspace and survive container restarts: `PYTHONUSERBASE` and `npm_config_prefix` point at `/workspace/.local`, `BUN_INSTALL` at `/workspace/.bun`, the uv tool, Python and cache directories under `/workspace/.local` and `/workspace/.cache`, and `PIP_BREAK_SYSTEM_PACKAGES=1` lets pip install to the user site of a distribution Python.
+`/workspace/.local/bin` and `/workspace/.bun/bin` come first on `PATH`; `HOME` and `TMPDIR` stay on the 512 MiB `/tmp`.
+There is still no root, no apt and no writable system directory: the root filesystem stays read-only, every capability is dropped, and `no-new-privileges` holds.
+Each turn sets `SANDBOX_OUTBOX` to that turn's outbox, so a file the model copies there is attached to the reply within the usual reply-file limits.
+The model's system prompt gains a block that names the workspace, the attachments directory, the outbox, the runtimes it finds on `PATH` (python3, pip, uv, node, npm, bun), whether the network is reachable, and that office and data files (xlsx, docx, pptx, csv, pdf) are handled with bash and python or node in the workspace, installing a missing library when needed.
+
+The shipped `Dockerfile.pi` stays bun-only.
+A host that wants Python, Node or office tooling (LibreOffice, fonts, Python libraries) adds them in its own image layer on top of it, as root at build time; the worker names whatever it finds on `PATH`.
+
+`network: "<name>"` attaches the containers to that Docker network and sets `SANDBOX_NETWORK=1`, so the prompt tells the model it can download and install.
+It applies to Pi containers only; precheck scripts and the research worker stay sealed.
+The name must be a plain Docker network name; `host`, `container:<name>` and names with other characters are refused at construction.
+This package does not filter traffic: the host must create a network that blocks private, link-local and metadata ranges (the host's own services, the Docker daemon, other containers, the LAN, `169.254.169.254`) and allows only public egress.
+
+A container records a shell or network in its `roundtable.sandbox.access` label; a running container whose label differs from the runtime's options is recreated on the next start, and a sealed container carries no such label.
+
+Risks the host accepts by turning these on:
+
+- A guest gets code execution in the container through the model. The container, not the tools, is the boundary: anything in the image, `/workspace` and `/run/sandbox` is readable, including the operator's prompt and skills under `/app`.
+- Every guest in a shell channel can read the whole workspace: attachments, reply files and the session history of every speaker. So `shell` requires `memory.visibility: "shared"`, and the broker fails a turn rather than let a private prompt block, retained private history or a host tool result tagged `privateTo` into a shell channel; that payload never reaches the container. Turning on a shell for a channel that once held private history exposes it, archived sessions included: give such a channel a new workspace.
+- Code in the container can speak the worker's protocol: it can call the broker's model, MCP and host-tool routes within the bound turn's budget and identity, and can fake the worker's handshake. Credentials still never enter the container; the broker swaps the dummy token on the way out, and host tools still take the speaker the host bound.
+- With a network, a guest can download anything and send workspace contents anywhere it can reach. The host's network filter is the only egress control.
+- Installs consume the workspace's disk with no quota from this package; apply a filesystem quota. The 256 open-file and 256-process limits also bound large `npm install` runs.
 
 ### Controlled fetch and scoped delegation
 
