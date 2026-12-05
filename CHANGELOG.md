@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.55.1] - 2026-12-05
+
+### Fixed
+
+- pi-roundtable-web: In an `options` block, the Other comments box's focus ring is no longer hidden under the option cards (pi-better-show 0.10.4).
+
 ## [0.55.0] - 2026-12-03
 
 ### Added

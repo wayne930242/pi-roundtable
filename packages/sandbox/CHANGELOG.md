@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.55.1] - 2026-12-05
+
+- Release in lockstep with pi-roundtable 0.55.1; no package-specific behavior changes.
+
 ## [0.55.0] - 2026-12-03
 
 ### Added
