@@ -71,6 +71,7 @@ export async function acceptMessage(
 	chat.pending.set(messageId, {
 		speaker,
 		connection,
+		send: frame.id,
 		...(connection.origin ? { origin: connection.origin } : {}),
 		persona,
 		title: minted?.title ?? titleOf(text),

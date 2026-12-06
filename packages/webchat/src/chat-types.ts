@@ -102,6 +102,8 @@ export interface Pending {
 	speaker: Speaker;
 	/** The connection the message arrived on, which a call the turn makes to its client goes to. */
 	connection: Connection;
+	/** The client's `send` id, which `accepted` echoed and every call the turn makes to its client carries. */
+	send: string;
 	/** The origin of the connection the message arrived on. */
 	origin?: string;
 	persona: WebPersona;

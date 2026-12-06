@@ -88,7 +88,7 @@ describe("a call that names the approval it acts on", () => {
 		const { desk, calls } = setup();
 		const started = connection("ada");
 		const pending = desk
-			.portFor(started, "c1")
+			.portFor(started, "c1", "s1")
 			?.call("page_status", {}, { approval: { prompt: "card-1" } });
 		await tick();
 		expect(calls()[0]?.approval).toEqual({ prompt: "card-1" });
@@ -98,7 +98,7 @@ describe("a call that names the approval it acts on", () => {
 
 	test("a prompt id that is not a text of 1 to 128 characters fails the call without sending it", async () => {
 		const { desk, calls } = setup();
-		const port = desk.portFor(connection("ada"), "c1");
+		const port = desk.portFor(connection("ada"), "c1", "s1");
 		for (const prompt of ["", "x".repeat(129), 5 as unknown as string]) {
 			const result = await port?.call(
 				"page_status",
@@ -118,19 +118,27 @@ describe("a call that names the approval it acts on", () => {
 
 	test("an approval the tool does not pass adds nothing", async () => {
 		const { desk, calls } = setup();
-		void desk.portFor(connection("ada"), "c1")?.call("page_status", {});
+		void desk.portFor(connection("ada"), "c1", "s1")?.call("page_status", {});
 		await tick();
 		expect("approval" in (calls()[0] ?? {})).toBe(false);
 	});
 });
 
 describe("the port of a turn", () => {
+	test("stamps each call with the id of the send whose turn made it", async () => {
+		const { desk, calls } = setup();
+		const started = connection("ada");
+		void desk.portFor(started, "c1", "send-1")?.call("page_status", {});
+		await tick();
+		expect(calls()[0]?.send).toBe("send-1");
+	});
+
 	test.each([8, 32 * 1024])(
 		"advertises and enforces maxArgsBytes=%i on UTF-8 JSON, and returns the wire id",
 		async (maxArgsBytes) => {
 			const { desk, calls } = setup({ maxArgsBytes });
 			const started = connection("ada");
-			const port = desk.portFor(started, "c1");
+			const port = desk.portFor(started, "c1", "s1");
 			expect(desk.advertised.maxArgsBytes).toBe(maxArgsBytes);
 			const fits = "é".repeat((maxArgsBytes - 2) / 2);
 			const refused = await port?.call("page_status", `${fits}x`);
@@ -152,9 +160,9 @@ describe("the port of a turn", () => {
 
 	test("exists only for a connection that declared functions", () => {
 		const { desk } = setup();
-		expect(desk.portFor(connection("ada", null), "c1")).toBeUndefined();
-		expect(desk.portFor(connection("ada", []), "c1")).toBeUndefined();
-		expect(desk.portFor(connection("ada"), "c1")?.names).toEqual([
+		expect(desk.portFor(connection("ada", null), "c1", "s1")).toBeUndefined();
+		expect(desk.portFor(connection("ada", []), "c1", "s1")).toBeUndefined();
+		expect(desk.portFor(connection("ada"), "c1", "s1")?.names).toEqual([
 			"page_status",
 		]);
 	});
@@ -163,8 +171,8 @@ describe("the port of a turn", () => {
 		const { desk, sent, calls } = setup();
 		const started = connection("ada");
 		const other = connection("ada", ["page_status"]);
-		desk.portFor(other, "c9");
-		const port = desk.portFor(started, "c1");
+		desk.portFor(other, "c9", "s1");
+		const port = desk.portFor(started, "c1", "s1");
 		const pending = port?.call("page_status", { a: 1 });
 		await tick();
 		expect(sent).toHaveLength(1);
@@ -194,7 +202,7 @@ describe("the port of a turn", () => {
 		const sameAda = connection("ada");
 		const eve = connection("eve", ["page_status"], "ada");
 		const bob = connection("bob");
-		const pending = desk.portFor(started, "c1")?.call("page_status", {});
+		const pending = desk.portFor(started, "c1", "s1")?.call("page_status", {});
 		await tick();
 		const id = calls()[0]?.call ?? "";
 		for (const intruder of [sameAda, eve, bob])
@@ -213,7 +221,7 @@ describe("the port of a turn", () => {
 		const { desk, calls } = setup();
 		const started = connection("ada");
 		expect(desk.result(started, ok("nope"))).toBe("unknown_call");
-		const pending = desk.portFor(started, "c1")?.call("page_status", {});
+		const pending = desk.portFor(started, "c1", "s1")?.call("page_status", {});
 		await tick();
 		const id = calls()[0]?.call ?? "";
 		desk.result(started, ok(id));
@@ -227,7 +235,7 @@ describe("the port of a turn", () => {
 	test("recognizes only the last 64 settled calls on a connection", async () => {
 		const { desk, calls } = setup({ perMinute: 65 });
 		const started = connection("ada");
-		const port = desk.portFor(started, "c1");
+		const port = desk.portFor(started, "c1", "s1");
 		for (let n = 0; n < 65; n++) {
 			const pending = port?.call("page_status", {});
 			expect(desk.result(started, ok(calls()[n]?.call ?? ""))).toBeUndefined();
@@ -242,7 +250,7 @@ describe("the port of a turn", () => {
 	test("turns a failure the client reports into the matching error, its message made plain and short", async () => {
 		const { desk, calls } = setup();
 		const started = connection("ada");
-		const port = desk.portFor(started, "c1");
+		const port = desk.portFor(started, "c1", "s1");
 		const expected: [string, string][] = [
 			["refused", "refused"],
 			["failed", "failed"],
@@ -273,7 +281,7 @@ describe("the port of a turn", () => {
 	test("ends a call the client does not answer in time as a timeout, and tells the client to stop", async () => {
 		const { desk, calls, cancels } = setup();
 		const started = connection("ada");
-		const port = desk.portFor(started, "c1");
+		const port = desk.portFor(started, "c1", "s1");
 		const result = await port?.call("page_status", {}, { timeoutMs: 20 });
 		expect(result).toMatchObject({ ok: false, error: "timeout" });
 		expect(cancels()).toEqual([
@@ -289,7 +297,7 @@ describe("the port of a turn", () => {
 	test("waits the default time and never past the longest the server allows", async () => {
 		const { desk, calls } = setup({ timeoutMs: 700, maxTimeoutMs: 900 });
 		const started = connection("ada");
-		const port = desk.portFor(started, "c1");
+		const port = desk.portFor(started, "c1", "s1");
 		const answers: Promise<ClientCallResult>[] = [];
 		for (const options of [
 			undefined,
@@ -308,7 +316,7 @@ describe("the port of a turn", () => {
 	test("cancels a call in flight when its signal aborts, and tells the client; an aborted signal sends nothing", async () => {
 		const { desk, sent, calls, cancels } = setup();
 		const started = connection("ada");
-		const port = desk.portFor(started, "c1");
+		const port = desk.portFor(started, "c1", "s1");
 		const stop = new AbortController();
 		const pending = port?.call("page_status", {}, { signal: stop.signal });
 		await tick();
@@ -343,7 +351,7 @@ describe("the port of a turn", () => {
 	test("ends a call whose answer passes the byte limit as too_large, the call's own limit counting when lower", async () => {
 		const { desk, calls } = setup();
 		const started = connection("ada");
-		const port = desk.portFor(started, "c1");
+		const port = desk.portFor(started, "c1", "s1");
 		const big = { text: "y".repeat(300) };
 		const first = port?.call("page_status", {});
 		await tick();
@@ -367,7 +375,7 @@ describe("the port of a turn", () => {
 	test("ends the open call as disconnected when the connection closes, and every later call too", async () => {
 		const { desk } = setup();
 		const started = connection("ada");
-		const port = desk.portFor(started, "c1");
+		const port = desk.portFor(started, "c1", "s1");
 		const pending = port?.call("page_status", {});
 		await tick();
 		desk.closed(started);
@@ -378,7 +386,7 @@ describe("the port of a turn", () => {
 		});
 		// A turn that starts on a connection already closed gets the same.
 		expect(
-			await desk.portFor(started, "c2")?.call("page_status", {}),
+			await desk.portFor(started, "c2", "s1")?.call("page_status", {}),
 		).toMatchObject({ ok: false, error: "disconnected" });
 	});
 
@@ -386,14 +394,14 @@ describe("the port of a turn", () => {
 		const { desk, calls } = setup();
 		const a = connection("ada");
 		const b = connection("ada");
-		const portA = desk.portFor(a, "c1");
+		const portA = desk.portFor(a, "c1", "s1");
 		const first = portA?.call("page_status", {});
 		await tick();
 		expect(await portA?.call("page_status", {})).toMatchObject({
 			ok: false,
 			error: "busy",
 		});
-		const other = desk.portFor(b, "c2")?.call("page_status", {});
+		const other = desk.portFor(b, "c2", "s1")?.call("page_status", {});
 		await tick();
 		expect(calls()).toHaveLength(2);
 		desk.result(a, ok(calls()[0]?.call ?? ""));
@@ -411,7 +419,7 @@ describe("the port of a turn", () => {
 		let clock = 0;
 		const { desk, calls } = setup({ perMinute: 3 }, () => clock);
 		const started = connection("ada");
-		const port = desk.portFor(started, "c1");
+		const port = desk.portFor(started, "c1", "s1");
 		for (let n = 0; n < 3; n++) {
 			const pending = port?.call("page_status", {});
 			await tick();
@@ -431,7 +439,7 @@ describe("the port of a turn", () => {
 
 	test("refuses a function the client did not declare without sending it, and arguments that are not JSON or are too large", async () => {
 		const { desk, sent } = setup();
-		const port = desk.portFor(connection("ada"), "c1");
+		const port = desk.portFor(connection("ada"), "c1", "s1");
 		expect(await port?.call("page_eval", {})).toMatchObject({
 			ok: false,
 			error: "refused",
@@ -450,7 +458,7 @@ describe("the port of a turn", () => {
 
 	test("ends the open call when the turn ends, and answers no_client after", async () => {
 		const { desk, calls, cancels } = setup();
-		const port = desk.portFor(connection("ada"), "c1");
+		const port = desk.portFor(connection("ada"), "c1", "s1");
 		const pending = port?.call("page_status", {});
 		await tick();
 		port?.end();
@@ -470,7 +478,9 @@ describe("the binary parts of an answer", () => {
 	async function open() {
 		const state = setup();
 		const started = connection("ada");
-		const pending = state.desk.portFor(started, "c1")?.call("page_status", {});
+		const pending = state.desk
+			.portFor(started, "c1", "s1")
+			?.call("page_status", {});
 		await tick();
 		const call = state.calls()[0]?.call ?? "";
 		return { ...state, started, pending, call };

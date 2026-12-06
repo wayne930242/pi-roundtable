@@ -158,3 +158,40 @@ test("a declaration that does not fit is refused, and a connection that declares
 		ref: "ghost",
 	});
 });
+
+test("a call carries the id of the send whose turn made it, even when a later send was accepted first", async () => {
+	const late = Promise.withResolvers<void>();
+	const ctx = await linked("done", async (input) => {
+		if (input.text === "first") await late.promise;
+		await input.client?.call("page_status", { from: input.text });
+	});
+	const { connect, say, settled } = ctx;
+	const ada = connect("ada");
+	await say(ada, { type: "client_hello", version: 1, tools: ["page_status"] });
+	const calls = () =>
+		ada.frames.flatMap((f) => (f.type === "client_call" ? [f] : []));
+	const answer = async (n: number) => {
+		for (let i = 0; i < 100 && calls().length <= n; i++) await Bun.sleep(5);
+		const call = calls()[n];
+		if (!call) throw new Error("no call was sent");
+		await say(ada, {
+			type: "client_result",
+			call: call.call,
+			ok: true,
+			value: n,
+		});
+	};
+	await say(ada, { type: "send", id: "s1", persona: "helper", text: "first" });
+	await say(ada, { type: "send", id: "s2", persona: "helper", text: "second" });
+	await answer(0);
+	expect(
+		ada.frames.flatMap((f) => (f.type === "accepted" ? [f.id] : [])),
+	).toEqual(["s1", "s2"]);
+	late.resolve();
+	await answer(1);
+	await settled();
+	expect(calls().map((call) => [call.args, call.send])).toEqual([
+		[{ from: "second" }, "s2"],
+		[{ from: "first" }, "s1"],
+	]);
+});
