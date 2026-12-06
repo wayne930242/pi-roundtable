@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-06
+
+### Added
+
+- pi-roundtable-webchat: Every `client_call` frame carries `send`, the `id` of the `send` frame whose turn made the call, the same id `accepted` echoed. A client binds each call to the message it is waiting on and refuses one from another message's turn, such as a late call of an earlier turn that is still running after a later message was accepted.
+
 ## [0.55.1] - 2026-12-05
 
 ### Fixed

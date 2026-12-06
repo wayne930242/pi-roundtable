@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-06
+
+- Release in lockstep with pi-roundtable 0.56.0 (web chat stamps client calls with their send id); no package-specific behavior changes.
+
 ## [0.55.1] - 2026-12-05
 
 - Release in lockstep with pi-roundtable 0.55.1; no package-specific behavior changes.
