@@ -245,7 +245,7 @@ The TypeScript types are `ClientFrame` and `ServerFrame`.
 | `{ type: "prompt_closed", conversation, prompt, outcome, note? }` | The prompt closed: `approved`, `declined`, `answered`, `expired`, `cancelled` (the turn stopped), or `withdrawn` (the plugin that asked took the approval back; `note` may carry its reason in a few words). |
 | `{ type: "notice", notice: { id, text, createdAt, readAt } }` | A durable private inbox entry; `readAt` is `null` until read. Fetch the REST inbox to recover entries missed while offline. |
 | `{ type: "reauth", expiresAt }` | Your token expires soon: send `auth` with a fresh one. |
-| `{ type: "client_call", conversation, call, name, args, timeoutMs, approval? }` | The assistant asks this connection, and no other, to run the function `name` it declared and to answer with `client_result` within `timeoutMs`. `approval` (`{ prompt }`) is present only when the tool that made the call named the approval it acts on: `prompt` is the `id` of the `prompt` frame (an approval card) the person approved. See [Client calls](#client-calls). |
+| `{ type: "client_call", conversation, send, call, name, args, timeoutMs, approval? }` | The assistant asks this connection, and no other, to run the function `name` it declared and to answer with `client_result` within `timeoutMs`. `send` is the `id` of the `send` frame whose turn made the call, as `accepted` echoed it (absent from a server before 0.56.0). `approval` (`{ prompt }`) is present only when the tool that made the call named the approval it acts on: `prompt` is the `id` of the `prompt` frame (an approval card) the person approved. See [Client calls](#client-calls). |
 | `{ type: "client_cancel", call, reason }` | The call is no longer wanted (`turn_stopped`, `timeout`, or `turn_ended`): stop running it. Late answers to any of this connection's last 64 settled calls are ignored. |
 | `{ type: "error", code, ref? }` | A frame was refused. `ref` is the `send` id, prompt id or call id it was about. |
 
@@ -364,6 +364,8 @@ A client that can says so, and the assistant's tools then call it:
 
 For a call the server sent, `result.callId` is the `call` id from the `client_call` frame, whether the call succeeded or failed.
 Read it directly for the audit record; it is not included when a tool serializes the result as JSON. A call refused before dispatch has no `callId`.
+
+Every call carries `send`: the `id` of the `send` frame whose turn made it, the same id `accepted` echoed. A turn of a person's earlier message can still be running when a later message is accepted (`turnsPerPrincipal` above 1), so a client binds a call to the message it is waiting on by `send`, not by the order of frames, and refuses a call whose `send` is not that message's id. A server before 0.56.0 sends no `send`; a client that has seen it on a connection can refuse a call without it there, since a server stamps every call or none.
 
 A call may carry `approval: { prompt }`: a tool that acts on something the person approved on an approval card (`turn.approvedPrompt` in the core) passes that card's id, and the server writes it into the frame unchanged, after checking only that it is a text of 1 to 128 characters (otherwise the tool's call fails). The client, not the server, decides what it is worth: it compares `prompt` with the `prompt` frames it showed and the `approval` frames it sent, and refuses a function that needs an approval when the id is absent or is not one it sent as approved. A call whose tool names none has no `approval` field.
 

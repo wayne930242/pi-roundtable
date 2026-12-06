@@ -43,7 +43,11 @@ export async function runChatTurn(
 		}
 		chat.registered.add(channel);
 		// What the connection that sent the message can do for the turn's tools, until the turn ends.
-		const client = chat.clients.portFor(pending.connection, conversation);
+		const client = chat.clients.portFor(
+			pending.connection,
+			conversation,
+			pending.send,
+		);
 		try {
 			await chat.deps.turns().run({
 				channel,

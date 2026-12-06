@@ -285,6 +285,11 @@ export type ServerFrame =
 	| {
 			type: "client_call";
 			conversation: string;
+			/**
+			 * The `id` of the `send` whose turn made this call, as `accepted` echoed it: a client
+			 * answers only a call of the send it has pending. Absent from servers before 0.56.0.
+			 */
+			send: string;
 			call: string;
 			name: string;
 			args: unknown;

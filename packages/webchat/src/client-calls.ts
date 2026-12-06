@@ -168,11 +168,13 @@ export class ClientDesk {
 
 	/**
 	 * The port of a turn that started on `connection` in `conversation`, naming the functions the
-	 * connection declared; undefined when it declared none, so the turn carries no client.
+	 * connection declared; undefined when it declared none, so the turn carries no client. `send` is
+	 * the id of the client's `send` frame that started the turn, stamped on each of its calls.
 	 */
 	portFor(
 		connection: Connection,
 		conversation: string,
+		send: string,
 	): TurnClient | undefined {
 		const names = connection.clientTools;
 		if (!names || names.length === 0) return undefined;
@@ -185,7 +187,7 @@ export class ClientDesk {
 				if (ended)
 					return Promise.resolve(failure("no_client", "the turn has ended"));
 				return this.#call(
-					{ connection, conversation, declared, owner },
+					{ connection, conversation, send, declared, owner },
 					name,
 					args,
 					options,
@@ -204,6 +206,7 @@ export class ClientDesk {
 		turn: {
 			connection: Connection;
 			conversation: string;
+			send: string;
 			declared: readonly string[];
 			owner: object;
 		},
@@ -306,6 +309,7 @@ export class ClientDesk {
 			this.#send(connection, {
 				type: "client_call",
 				conversation: turn.conversation,
+				send: turn.send,
 				call: id,
 				name,
 				args: JSON.parse(argsJson),
