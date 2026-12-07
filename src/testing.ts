@@ -369,12 +369,12 @@ export async function testPlugin(
 							attachmentDir: () => attachmentDir,
 							logger,
 							// As on a host: the given DISCORD's channel context, when the test gives one.
-							channelContext: async (message) =>
+							channelContext: async (message, read) =>
 								(
 									given.get(DISCORD.id)?.given as
 										| Partial<DiscordServices>
 										| undefined
-								)?.channelContext?.(message),
+								)?.channelContext?.(message, read),
 						}),
 					]
 				: []),

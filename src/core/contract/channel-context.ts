@@ -305,6 +305,38 @@ const CONTEXT_IMAGES_NOTE =
 	"Pictures posted in the channel messages above are shown to you among this turn's images, the newest first.";
 
 /**
+ * The turn's text, then its channel context when there is one, and the pictures note when the
+ * turn carries `imagesKept` of the context's images. The core's turn assembly and
+ * `withChannelContext` share it; no entry exports it.
+ */
+export function appendChannelContext(
+	text: string,
+	context: ChannelContext | undefined,
+	imagesKept: number,
+): string {
+	if (!context) return text;
+	return `${text}\n\n${context.text}${imagesKept > 0 ? `\n${CONTEXT_IMAGES_NOTE}` : ""}`;
+}
+
+/**
+ * The turn's attachments with the context's images after its own, at most `MAX_TURN_IMAGES`, and
+ * how many of the context's made it. The core's turn assembly and `withChannelContextImages` share
+ * it; no entry exports it.
+ */
+export function mergeContextImages(
+	attachments: TurnAttachments,
+	context: ChannelContext | undefined,
+): { attachments: TurnAttachments; kept: number } {
+	const more = context?.images ?? [];
+	if (more.length === 0) return { attachments, kept: 0 };
+	const images = [...attachments.images, ...more].slice(0, MAX_TURN_IMAGES);
+	return {
+		attachments: { ...attachments, images },
+		kept: Math.max(0, images.length - attachments.images.length),
+	};
+}
+
+/**
  * The turn's text, then its channel context when there is one, as `withReference` adds a replied-to
  * message. `imagesKept` is how many of the context's images the turn carries, as
  * `withChannelContextImages` reports; above zero the block says so, and it never does otherwise.
@@ -314,8 +346,7 @@ export function withChannelContext(
 	context: ChannelContext | undefined,
 	imagesKept = 0,
 ): string {
-	if (!context) return text;
-	return `${text}\n\n${context.text}${imagesKept > 0 ? `\n${CONTEXT_IMAGES_NOTE}` : ""}`;
+	return appendChannelContext(text, context, imagesKept);
 }
 
 /**
@@ -329,11 +360,5 @@ export function withChannelContextImages(
 	attachments: TurnAttachments,
 	context: ChannelContext | undefined,
 ): { attachments: TurnAttachments; kept: number } {
-	const more = context?.images ?? [];
-	if (more.length === 0) return { attachments, kept: 0 };
-	const images = [...attachments.images, ...more].slice(0, MAX_TURN_IMAGES);
-	return {
-		attachments: { ...attachments, images },
-		kept: Math.max(0, images.length - attachments.images.length),
-	};
+	return mergeContextImages(attachments, context);
 }

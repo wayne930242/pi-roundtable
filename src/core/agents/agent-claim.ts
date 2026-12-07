@@ -1,9 +1,3 @@
-import { attachmentsOf } from "../attachments/turn-attachments.ts";
-import {
-	type ChannelContext,
-	withChannelContext,
-	withChannelContextImages,
-} from "../contract/channel-context.ts";
 import type {
 	Admission,
 	BackgroundTarget,
@@ -17,10 +11,13 @@ import type { ChannelKey } from "../domain/conversation.ts";
 import type { OwnerIdentity } from "../identity/owner-identity.ts";
 import { addressee, attributed, type Speaker } from "../identity/speakers.ts";
 import type { Logger } from "../kernel/log.ts";
-import { withReference } from "../routing/message-text.ts";
 import { answersAuthor } from "../routing/peer-bots.ts";
 import { outcome } from "../routing/settle-turn.ts";
 import { systemTurn } from "../routing/system-turns.ts";
+import {
+	type TurnContextReader,
+	turnAssembly,
+} from "../routing/turn-assembly.ts";
 import { PERSONAL_TARGET } from "../shared/personal-target.ts";
 import { POLL_TARGET } from "../shared/poll-target.ts";
 import type { AgentServerTeam } from "./agent-team.ts";
@@ -85,9 +82,7 @@ export interface AgentClaimOptions {
 	 * What was said in an agent's channel since its last post, `DISCORD.channelContext`; without it
 	 * the turns carry none. A group's round carries what was said since its last turn already.
 	 */
-	channelContext?: (
-		message: InboundMessage,
-	) => Promise<ChannelContext | undefined>;
+	channelContext?: TurnContextReader;
 }
 
 /**
@@ -96,39 +91,18 @@ export interface AgentClaimOptions {
  * failure notice, is a labelled report turn for the agent.
  */
 export function agentClaim(options: AgentClaimOptions): ChannelClaim {
-	const { team, runtime, surface, attachmentDir, logger, fetchImpl } = options;
-	const attachments = (message: InboundMessage) => {
+	const { team, runtime, surface, logger } = options;
+	const assembly = turnAssembly({
+		attachmentDir: options.attachmentDir,
+		logger,
 		// A surface that made a message's attachments reads them itself; they are never fetched.
-		const surfaceOf = surface.of?.(message.channel);
-		const reader = surfaceOf?.readAttachment?.bind(surfaceOf);
-		return attachmentsOf(
-			message,
-			attachmentDir(message.channel),
-			logger,
-			fetchImpl,
-			{
-				...options.attachmentDownload,
-				...(surfaceOf?.maxAttachmentBytes === undefined
-					? {}
-					: { maxBytes: surfaceOf.maxAttachmentBytes }),
-				...(reader ? { read: (ref) => reader(message.channel, ref) } : {}),
-			},
-		);
-	};
-	/** The channel context of a message in an agent's channel; none, logged, when it cannot be read. */
-	const around = async (
-		message: InboundMessage,
-	): Promise<ChannelContext | undefined> => {
-		try {
-			return await options.channelContext?.(message);
-		} catch (error) {
-			logger.warn(
-				{ channel: message.channel, err: error },
-				"channel context not read; the turn runs without it",
-			);
-			return undefined;
-		}
-	};
+		surfaces: surface,
+		...(options.attachmentDownload
+			? { download: options.attachmentDownload }
+			: {}),
+		...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+		context: options.channelContext ? { read: options.channelContext } : false,
+	});
 
 	/** Why the agent server would skip a background turn for its checked speaker; the turn's own skips. */
 	const backgroundRefusal = (
@@ -206,43 +180,41 @@ export function agentClaim(options: AgentClaimOptions): ChannelClaim {
 					// A group's round is not steered; its messages wait their turn.
 					...(owned === "agent"
 						? {
-								steer: async () =>
-									runtime.steer(
+								steer: async () => {
+									const turn = await assembly.steer(message, { forwarder });
+									return runtime.steer(
 										channel,
-										attributed(speaker, withReference(message, forwarder)),
-										await attachments(message),
+										attributed(speaker, turn.text),
+										turn.attachments,
 										speaker.id,
-									),
+									);
+								},
 							}
 						: {}),
 					react: (emoji) => surface.react(channel, messageId, emoji),
 					unreact: (emoji) => surface.unreact(channel, messageId, emoji),
 				},
 				run: async () => {
-					const saved = await attachments(message);
-					const text = withReference(message, forwarder);
-					// A group's history already names each author.
-					if (owned === "agent") {
-						const context = await around(message);
-						// The turn's own images first; the block mentions the context's only if they fit.
-						const { attachments: carried, kept } = withChannelContextImages(
-							saved,
-							context,
-						);
+					// A group's history already names each author, so its round reads no channel context.
+					const turn = await assembly.turn(message, {
+						forwarder,
+						context: owned === "agent",
+					});
+					if (owned === "agent")
 						await team.answerOwner(
 							channel,
 							speaker,
-							attributed(speaker, withChannelContext(text, context, kept)),
+							attributed(speaker, turn.text),
 							message.text,
-							carried,
+							turn.attachments,
 						);
-					} else
+					else
 						await team.answerGroup(
 							channel,
 							speaker,
-							text,
+							turn.text,
 							message.text,
-							saved,
+							turn.attachments,
 							message.reference?.webhookName,
 						);
 				},

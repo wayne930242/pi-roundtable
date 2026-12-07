@@ -416,8 +416,8 @@ export function agentServerPlugin(
 							: {}),
 						logger,
 						// Read from the surface that holds the message's channel, when one reads context.
-						channelContext: async (message) =>
-							context.services.find(CHANNEL_CONTEXT)?.read(message),
+						channelContext: async (message, read) =>
+							context.services.find(CHANNEL_CONTEXT)?.read(message, read),
 					}),
 				],
 				// The pictures are public on a listener only where a public address reaches it.
