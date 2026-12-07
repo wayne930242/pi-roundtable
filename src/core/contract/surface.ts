@@ -137,7 +137,7 @@ export interface ChatSurface {
 	/**
 	 * What was said in the message's channel since the assistant last posted there, before the
 	 * message that addressed it: public text around the message, for a claim to append to its turn
-	 * with `withChannelContext`. The host reads it through `CHANNEL_CONTEXT`, which picks the surface
+	 * with `turnAssembly`. The host reads it through `CHANNEL_CONTEXT`, which picks the surface
 	 * by the message's channel key. Resolve to undefined when there is nothing new, when the
 	 * surface cannot read the channel, or for a channel that is not shared (a direct message);
 	 * never fail the turn over a read. Absent = this surface has no channel context.

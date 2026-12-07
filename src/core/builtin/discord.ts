@@ -67,7 +67,7 @@ export interface DiscordServices {
 	poster: DiscordPoster;
 	/**
 	 * What was said in a server channel since the assistant last posted there, before `message`:
-	 * for a claim that answers it, to append to its turn's text with `withChannelContext`. Call it
+	 * for a claim that answers it, to give `turnAssembly` as its context reader. Call it
 	 * once per answered message, inside the turn's `run`: the messages it returns, and `message`,
 	 * are remembered per channel and not returned again. Undefined in a direct message, on another
 	 * surface, when the host's `discord.channelContext` is `false`, when nothing new was said, and

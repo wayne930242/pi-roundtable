@@ -191,13 +191,13 @@ export interface ChannelContextMessage {
 export interface ChannelContext {
 	/** Oldest first; never empty. */
 	readonly messages: readonly ChannelContextMessage[];
-	/** The delimited block `withChannelContext` appends to a turn's text; it says nothing of images, `withChannelContext` adds that. */
+	/** The delimited block `turnAssembly` appends to a turn's text; it says nothing of images, `turnAssembly` adds that. */
 	readonly text: string;
 	/**
 	 * The images of the messages, newest first, as `TurnAttachments.images`: fetched for the call
 	 * unless `ChannelContextOptions.attachments.images` is 0 (by default up to 4), prepared as a
 	 * turn's own images are, and never stored or logged; absent or empty otherwise. Pass them to the
-	 * turn with `withChannelContextImages`; a caller that drops them downloads them for nothing, so
+	 * turn with `turnAssembly`; a caller that drops them downloads them for nothing, so
 	 * it asks for `attachments: { images: 0 }`.
 	 */
 	readonly images?: readonly ModelImage[];
@@ -283,7 +283,7 @@ export function formatChannelContext(
 
 /**
  * The `CHANNEL_CONTEXT` service: a claim that wants the messages around the one that addressed the
- * assistant reads them here, whatever the surface, and appends them with `withChannelContext`.
+ * assistant reads them here, whatever the surface, or hands this reader to `turnAssembly`.
  * `DISCORD.channelContext` answers the same for Discord.
  */
 export interface ChannelContexts {
@@ -341,6 +341,7 @@ export function mergeContextImages(
  * The turn's text, then its channel context when there is one, as `withReference` adds a replied-to
  * message. `imagesKept` is how many of the context's images the turn carries, as
  * `withChannelContextImages` reports; above zero the block says so, and it never does otherwise.
+ * @deprecated Since 0.57: use `turnAssembly` from `pi-roundtable/kit`, which wires the text and the images together; goes away in 1.0.
  */
 export function withChannelContext(
 	text: string,
@@ -356,6 +357,7 @@ export function withChannelContext(
  * carries four takes none, and an image crowded out is not noted anywhere. `kept` is how many of
  * the context's images made it, the newest first; give it to `withChannelContext` so the block says
  * so only for images the turn has. The attachments are untouched without a context or images.
+ * @deprecated Since 0.57: use `turnAssembly` from `pi-roundtable/kit`, which wires the text and the images together; goes away in 1.0.
  */
 export function withChannelContextImages(
 	attachments: TurnAttachments,
