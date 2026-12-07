@@ -320,7 +320,7 @@ JSON, plain text and other types have no such check, since any bytes may be labe
 The default types are `image/png`, `image/jpeg`, `image/webp`, `image/gif`, `application/json`, `text/plain` and `application/pdf`; an entry ending in `/*` admits every type under it.
 An rrweb recording is an ordinary `application/json` file.
 
-A `send` that names files runs the turn with them: the core moves each file into the conversation's attachment directory, shows up to `limits.modelImagesPerMessage` images to the model (0–4, default 4), lists every file under `## Attachments` in the turn's prompt, and lets the model read text, JSON and PDF files with `read_attachment`.
+A `send` that names files runs the turn with them: the core moves each file into the conversation's attachment directory, shows up to `limits.modelImagesPerMessage` images to the model (0–4, default 4), lists every file under `## Attachments` in the turn's prompt, and lets the model read text, JSON and PDF files, and images, with `read_attachment`.
 Set `limits.modelImagesPerMessage: 0` when only a tool should process new uploads: their image parts never enter the conversation history, though the file listing does.
 Changing the limit does not remove images from messages already in history.
 A plugin's tool passes a file on with `turn.attachment(file)`, which returns the bytes (see the core's [plugin guide](https://github.com/wayne930242/pi-roundtable/blob/master/docs/plugins.md)).

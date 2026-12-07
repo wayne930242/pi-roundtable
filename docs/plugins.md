@@ -743,7 +743,7 @@ Deleting a conversation (`runtime.deleteConversation`) also removes its attachme
 The calls reject with `AttachmentRefusal`, and throw a `PluginError` when the host has no `dataDir` (a host built by `defineRoundtable` always has one).
 The core limits only the size; the types a plugin accepts, the number of files, and the rate are its own to limit.
 
-Once a turn has used a file, the model reads it with `read_attachment`, and a tool reads it with `turn.attachment(file)` (see [`tools`](#tools-what-agents-can-call)).
+Once a turn has used a file, the model reads it with `read_attachment` (an image the model takes comes back as an image, prepared as a turn's images are; a text or PDF file as text; an upload a turn kept from the model with `modelImages: 0` stays refused), and a tool reads it with `turn.attachment(file)` (see [`tools`](#tools-what-agents-can-call)).
 
 #### Retention: removing used files after a period
 

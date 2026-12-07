@@ -112,11 +112,12 @@ describe("readAttachment", () => {
 	test("reads text in pieces and refuses paths and binaries", async () => {
 		await Bun.write(join(dir, "a.txt"), "x".repeat(70_000));
 		const first = await readAttachment(dir, "a.txt");
+		if (first.kind !== "text") throw new Error("expected text");
 		expect(first.text).toHaveLength(60_000);
 		expect(first.total).toBe(70_000);
-		expect((await readAttachment(dir, "a.txt", 60_000)).text).toHaveLength(
-			10_000,
-		);
+		expect(await readAttachment(dir, "a.txt", 60_000)).toMatchObject({
+			text: "x".repeat(10_000),
+		});
 		await expect(readAttachment(dir, "../a.txt")).rejects.toThrow(
 			"not an attachment name",
 		);
