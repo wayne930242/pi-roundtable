@@ -1,7 +1,8 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { withAttachmentsBlock } from "../attachments/prompt-block.ts";
 import type {
 	ChannelContext,
 	ChannelContextOptions,
@@ -246,4 +247,82 @@ test("a surface that made a message's files reads them itself, within its byte c
 	expect(fetched).toEqual([]);
 	expect(turn.attachments.files.map((f) => f.name)).toEqual(["a.txt"]);
 	expect(turn.attachments.failures.map((f) => f.name)).toEqual(["b.txt"]);
+});
+
+test("context files: an image and a PDF of the channel messages are saved through the given collector, the image is not carried, and the block names both as from the channel messages", async () => {
+	const store = mkdtempSync(join(dir, "ctx-"));
+	const collected: string[] = [];
+	const collect = async (m: InboundMessage, into: string) => {
+		const files = m.attachments.map((ref, index) => {
+			const file = `${m.messageId}-${index}-${ref.name}`;
+			writeFileSync(join(into, file), "bytes");
+			collected.push(file);
+			return {
+				name: ref.name,
+				file,
+				path: join(into, file),
+				contentType: ref.contentType ?? "application/octet-stream",
+				size: 5,
+				fromReference: false,
+			};
+		});
+		// A collector that prepares images, as the sandbox's does: the turn still carries none of them.
+		const images = files
+			.filter((f) => f.contentType.startsWith("image/"))
+			.map((f) => image(f.file));
+		return { files, images, failures: [] };
+	};
+	const context: ChannelContext = {
+		messages: [
+			{
+				id: "c1",
+				authorId: "2",
+				authorName: "Bo",
+				bot: false,
+				owner: false,
+				text: "here",
+				at: new Date(1),
+				attachments: [
+					{
+						id: "a1",
+						name: "map.png",
+						contentType: "image/png",
+						size: 5,
+						url: "https://files.test/map.png",
+						messageId: "c1",
+					},
+					{
+						id: "a2",
+						name: "rules.pdf",
+						contentType: "application/pdf",
+						size: 5,
+						url: "https://files.test/rules.pdf",
+						messageId: "c1",
+					},
+				],
+			},
+		],
+		text: "BLOCK",
+	};
+	const assembly = turnAssembly({
+		attachmentDir: () => store,
+		logger: recordingLogger([]),
+		collect,
+		context: {
+			read: async () => context,
+			files: { max: 5, maxBytes: 10 * 1024 * 1024, images: 4 },
+		},
+	});
+	const turn = await assembly.turn(message(), { forwarder: TEST_OWNER });
+	expect(collected.sort()).toEqual(["ctx-a1-0-map.png", "ctx-a2-0-rules.pdf"]);
+	expect(turn.attachments.images).toEqual([]);
+	expect(turn.text).not.toContain("Pictures posted");
+	const block = withAttachmentsBlock(turn.text, turn.attachments);
+	for (const name of ["ctx-a1-0-map.png", "ctx-a2-0-rules.pdf"])
+		expect(block).toContain(name);
+	expect(
+		block.match(
+			/from the channel messages; not shown, read it with read_attachment/g,
+		),
+	).toHaveLength(2);
 });

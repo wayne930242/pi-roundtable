@@ -1,3 +1,9 @@
+import {
+	type CollectAttachments,
+	type ContextFileOptions,
+	checkContextFileOptions,
+	saveContextFiles,
+} from "../attachments/context-files.ts";
 import { attachmentsOf } from "../attachments/turn-attachments.ts";
 import {
 	appendChannelContext,
@@ -31,17 +37,19 @@ export type TurnContextReader = (
 	options?: ChannelContextOptions,
 ) => Promise<ChannelContext | undefined>;
 
-/** Saves a message's files into `dir` and prepares its images. */
-export type CollectAttachments = (
-	message: InboundMessage,
-	dir: string,
-) => Promise<TurnAttachments>;
+export type { CollectAttachments, ContextFileOptions };
 
 /** How a turn reads the channel around its message. */
 export interface TurnContextPolicy {
 	read: TurnContextReader;
 	/** Options for every read, such as `authors`; the host's settings fill the rest. */
 	options?: ChannelContextOptions;
+	/**
+	 * Saves the context's files into the attachment store, for `read_attachment` and tools: at most
+	 * `max` newest files that are not images, each at most `maxBytes`, and apart from them up to
+	 * `images` newest images (default 0). The turn carries none of them as images. Absent: none.
+	 */
+	files?: ContextFileOptions;
 }
 
 export interface TurnAssemblyOptions {
@@ -54,6 +62,11 @@ export interface TurnAssemblyOptions {
 	download?: { deadlineMs?: number; idleMs?: number };
 	/** Replaceable in tests. */
 	fetchImpl?: typeof fetch;
+	/**
+	 * Replaces the core collector, such as the sandbox's `collectPiAttachments` for a store a guest
+	 * can write; the context's files are saved through it too.
+	 */
+	collect?: CollectAttachments;
 	/** Required: how the turn reads its channel context, or `false` for none. */
 	context: TurnContextPolicy | false;
 }
@@ -79,13 +92,17 @@ export interface TurnAssembly {
 }
 
 /** The core collector: a surface that made a message's files reads them itself, and they are never fetched. */
-function coreCollector(options: TurnAssemblyOptions): CollectAttachments {
+function coreCollector(
+	options: TurnAssemblyOptions,
+	prepareImages: boolean,
+): CollectAttachments {
 	const { surfaces, logger, fetchImpl } = options;
 	return (message, dir) => {
 		const surface = surfaces?.of?.(message.channel);
 		const reader = surface?.readAttachment?.bind(surface);
 		return attachmentsOf(message, dir, logger, fetchImpl, {
 			...options.download,
+			...(prepareImages ? {} : { prepareImages: false }),
 			...(surface?.maxAttachmentBytes === undefined
 				? {}
 				: { maxBytes: surface.maxAttachmentBytes }),
@@ -97,13 +114,38 @@ function coreCollector(options: TurnAssemblyOptions): CollectAttachments {
 /**
  * The one way a chat turn is built: the message text with its reply quote and forward, its own
  * files and images, and, for `turn`, the channel context's text and images, the turn's own images
- * first. A context that cannot be read is logged and the turn runs without it.
+ * first. A context that cannot be read is logged and the turn runs without it. Options that could
+ * never work throw here, when the assembly is built.
  */
 export function turnAssembly(options: TurnAssemblyOptions): TurnAssembly {
 	const { logger, context: policy } = options;
-	const collect = coreCollector(options);
+	const contextFiles = policy ? policy.files : undefined;
+	if (contextFiles) checkContextFileOptions(contextFiles);
+	const collect = options.collect ?? coreCollector(options, true);
+	// The core collector saves context files without decoding their images, which the turn never shows.
+	const collectFiles = options.collect ?? coreCollector(options, false);
 	const own = (message: InboundMessage) =>
 		collect(message, options.attachmentDir(message.channel));
+	/** The turn's own attachments, then the context's saved files; the images stay the turn's own. */
+	const withContextFiles = async (
+		message: InboundMessage,
+		saved: TurnAttachments,
+		context: ChannelContext | undefined,
+	): Promise<TurnAttachments> => {
+		if (!contextFiles || !context) return saved;
+		const files = await saveContextFiles(
+			context,
+			message.channel,
+			options.attachmentDir(message.channel),
+			collectFiles,
+			contextFiles,
+		);
+		return {
+			files: [...saved.files, ...files.files],
+			images: saved.images,
+			failures: [...saved.failures, ...files.failures],
+		};
+	};
 	const around = async (
 		message: InboundMessage,
 	): Promise<ChannelContext | undefined> => {
@@ -124,8 +166,9 @@ export function turnAssembly(options: TurnAssemblyOptions): TurnAssembly {
 			const text = withReference(message, call.forwarder);
 			const context =
 				call.context === false ? undefined : await around(message);
+			const stored = await withContextFiles(message, saved, context);
 			// The turn's own images first; the block mentions the context's only if they fit.
-			const { attachments, kept } = mergeContextImages(saved, context);
+			const { attachments, kept } = mergeContextImages(stored, context);
 			return { text: appendChannelContext(text, context, kept), attachments };
 		},
 		async steer(message, call) {
