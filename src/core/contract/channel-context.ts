@@ -89,7 +89,7 @@ export interface ChannelContextOptions {
 	 * as `undefined`. Default: none, every turn of a channel is one conversation's.
 	 */
 	conversation?: (message: InboundMessage) => string | undefined;
-	/** Which attachments of the kept messages are fetched for the turn; none by default. */
+	/** Which attachments of the kept messages are fetched for the turn; by default up to 4 images. */
 	attachments?: ChannelContextAttachmentOptions;
 }
 
@@ -132,8 +132,8 @@ export interface ChannelContextSource {
 /** What `ChannelContextOptions.attachments` asks of the images in the kept messages. */
 export interface ChannelContextAttachmentOptions {
 	/**
-	 * How many images are fetched, at most, the newest first; default 0, none. At most 4, as many
-	 * as a turn carries. A PNG, JPEG, GIF or WebP that cannot be fetched, is larger than
+	 * How many images are fetched, at most, the newest first; default 4, as many as a turn carries,
+	 * and at most that; 0 fetches none. A PNG, JPEG, GIF or WebP that cannot be fetched, is larger than
 	 * `maxBytes`, or cannot be decoded is skipped and named in its message's text.
 	 */
 	images?: number;
@@ -195,9 +195,10 @@ export interface ChannelContext {
 	readonly text: string;
 	/**
 	 * The images of the messages, newest first, as `TurnAttachments.images`: fetched for the call
-	 * when `ChannelContextOptions.attachments.images` asked for some, prepared as a turn's own
-	 * images are, and never stored or logged; absent or empty otherwise. Pass them to the turn with
-	 * `withChannelContextImages`.
+	 * unless `ChannelContextOptions.attachments.images` is 0 (by default up to 4), prepared as a
+	 * turn's own images are, and never stored or logged; absent or empty otherwise. Pass them to the
+	 * turn with `withChannelContextImages`; a caller that drops them downloads them for nothing, so
+	 * it asks for `attachments: { images: 0 }`.
 	 */
 	readonly images?: readonly ModelImage[];
 }

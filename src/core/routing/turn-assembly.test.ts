@@ -326,3 +326,44 @@ test("context files: an image and a PDF of the channel messages are saved throug
 		),
 	).toHaveLength(2);
 });
+
+test("images unset leaves the reader to the host's setting; a policy's images are passed as attachments.images over its options", async () => {
+	const unset = reader(undefined);
+	await turnAssembly({
+		attachmentDir: () => dir,
+		logger: recordingLogger([]),
+		context: { read: unset.read, options: { keep: 3 } },
+	}).turn(message(), { forwarder: TEST_OWNER });
+	expect(unset.calls).toEqual([{ keep: 3 }]);
+	const none = reader(undefined);
+	await turnAssembly({
+		attachmentDir: () => dir,
+		logger: recordingLogger([]),
+		context: { read: none.read, images: 0 },
+	}).turn(message(), { forwarder: TEST_OWNER });
+	expect(none.calls).toEqual([{ attachments: { images: 0 } }]);
+	const two = reader(undefined);
+	await turnAssembly({
+		attachmentDir: () => dir,
+		logger: recordingLogger([]),
+		context: {
+			read: two.read,
+			options: { keep: 3, attachments: { maxBytes: 5_000 } },
+			images: 2,
+		},
+	}).turn(message(), { forwarder: TEST_OWNER });
+	expect(two.calls).toEqual([
+		{ keep: 3, attachments: { maxBytes: 5_000, images: 2 } },
+	]);
+});
+
+test("a policy's images outside 0 to 4 are refused when the assembly is built", () => {
+	for (const images of [-1, 5, 1.5])
+		expect(() =>
+			turnAssembly({
+				attachmentDir: () => dir,
+				logger: recordingLogger([]),
+				context: { read: async () => undefined, images },
+			}),
+		).toThrow(/images/);
+});

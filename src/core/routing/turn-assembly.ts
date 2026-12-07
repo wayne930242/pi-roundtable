@@ -13,9 +13,10 @@ import {
 } from "../contract/channel-context.ts";
 import type { InboundMessage } from "../contract/channels.ts";
 import type { SurfacePort } from "../contract/surface.ts";
-import type { TurnAttachments } from "../domain/attachment.ts";
+import { MAX_TURN_IMAGES, type TurnAttachments } from "../domain/attachment.ts";
 import type { ChannelKey } from "../domain/conversation.ts";
 import type { OwnerIdentity } from "../identity/owner-identity.ts";
+import { PluginError } from "../kernel/errors.ts";
 import type { Logger } from "../kernel/log.ts";
 import { withReference } from "./message-text.ts";
 
@@ -44,6 +45,12 @@ export interface TurnContextPolicy {
 	read: TurnContextReader;
 	/** Options for every read, such as `authors`; the host's settings fill the rest. */
 	options?: ChannelContextOptions;
+	/**
+	 * How many of the context's images the turn carries, 0 to 4, after its own. Absent: the host's
+	 * `attachments.images` of its channel context settings (4 unless the host says otherwise); 0
+	 * fetches none.
+	 */
+	images?: number;
 	/**
 	 * Saves the context's files into the attachment store, for `read_attachment` and tools: at most
 	 * `max` newest files that are not images, each at most `maxBytes`, and apart from them up to
@@ -91,6 +98,20 @@ export interface TurnAssembly {
 	): Promise<AssembledTurn>;
 }
 
+/** The options of every read: the policy's, with its `images` as `attachments.images` when it sets them. */
+function readOptions(
+	policy: TurnContextPolicy,
+): ChannelContextOptions | undefined {
+	const { images } = policy;
+	if (images === undefined) return policy.options;
+	if (!Number.isInteger(images) || images < 0 || images > MAX_TURN_IMAGES)
+		throw new PluginError(
+			`turn assembly: context images must be a whole number from 0 to ${MAX_TURN_IMAGES}, not ${images}`,
+		);
+	const options = policy.options ?? {};
+	return { ...options, attachments: { ...options.attachments, images } };
+}
+
 /** The core collector: a surface that made a message's files reads them itself, and they are never fetched. */
 function coreCollector(
 	options: TurnAssemblyOptions,
@@ -119,6 +140,7 @@ function coreCollector(
  */
 export function turnAssembly(options: TurnAssemblyOptions): TurnAssembly {
 	const { logger, context: policy } = options;
+	const read = policy ? readOptions(policy) : undefined;
 	const contextFiles = policy ? policy.files : undefined;
 	if (contextFiles) checkContextFileOptions(contextFiles);
 	const collect = options.collect ?? coreCollector(options, true);
@@ -151,7 +173,7 @@ export function turnAssembly(options: TurnAssemblyOptions): TurnAssembly {
 	): Promise<ChannelContext | undefined> => {
 		if (!policy) return undefined;
 		try {
-			return await policy.read(message, policy.options);
+			return await policy.read(message, read);
 		} catch (error) {
 			logger.warn(
 				{ channel: message.channel, err: error },

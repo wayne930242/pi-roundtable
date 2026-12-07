@@ -362,12 +362,16 @@ function bodies(table: Record<string, Uint8Array | number>) {
 	return { asked, fetchImpl };
 }
 
-test("metadata of the attachments is always there; images are fetched only when asked for", async () => {
+test("metadata of the attachments is always there; images are fetched only when the settings ask for some", async () => {
 	const messages = [
 		source("10", "a picture", { attachments: [file("a.png")] }),
 	];
 	const none = bodies({ "a.png": png() });
-	const { reader: r } = reader(async () => messages, {}, none.fetchImpl);
+	const { reader: r } = reader(
+		async () => messages,
+		{ attachments: { images: 0 } },
+		none.fetchImpl,
+	);
 	const got = await r.of(inbound());
 	expect(got?.messages[0]?.attachments).toEqual([
 		{ ...file("a.png"), messageId: "10" },
@@ -566,9 +570,9 @@ test("the defaults cannot be changed from outside, the attachments' included", (
 	expect(Object.isFrozen(CHANNEL_CONTEXT_DEFAULTS)).toBe(true);
 	expect(Object.isFrozen(CHANNEL_CONTEXT_DEFAULTS.attachments)).toBe(true);
 	expect(() => {
-		(CHANNEL_CONTEXT_DEFAULTS.attachments as { images: number }).images = 4;
+		(CHANNEL_CONTEXT_DEFAULTS.attachments as { images: number }).images = 0;
 	}).toThrow();
-	expect(CHANNEL_CONTEXT_DEFAULTS.attachments.images).toBe(0);
+	expect(CHANNEL_CONTEXT_DEFAULTS.attachments.images).toBe(4);
 });
 
 /** JPEG bytes of a few pixels. */

@@ -1,9 +1,13 @@
 import { expect, test } from "bun:test";
+import { createCanvas } from "canvas";
 import {
 	type ChannelContextSourceAttachment,
 	CONTEXT_ATTACHMENT_LINES,
 } from "../contract/channel-context.ts";
+import type { InboundMessage } from "../contract/channels.ts";
+import { silentLogger } from "../kernel/log.ts";
 import {
+	ChannelContextReader,
 	type ContextSourceMessage,
 	formatChannelContext,
 	selectChannelContext,
@@ -131,4 +135,70 @@ test("two posts of one author with other files are not near repeats; the same fi
 			source("m2", "here it is!", [file(1, { id: "a9" })]),
 		]).map((m) => m.id),
 	).toEqual(["m2"]);
+});
+
+function png(): Uint8Array {
+	const canvas = createCanvas(4, 4);
+	const context = canvas.getContext("2d");
+	context.fillStyle = "#336699";
+	context.fillRect(0, 0, 4, 4);
+	return new Uint8Array(canvas.toBuffer("image/png"));
+}
+
+/** A reader over five messages with a PNG each, under the host's settings; it records what it fetched. */
+function pictures(
+	settings: ConstructorParameters<typeof ChannelContextReader>[0]["settings"],
+) {
+	const asked: string[] = [];
+	const body = png();
+	const messages = [1, 2, 3, 4, 5].map((n) =>
+		source(`m${n}`, `picture ${n}`, [
+			file(n, {
+				name: `p${n}.png`,
+				contentType: "image/png",
+				size: body.length,
+				url: `https://cdn.example/p${n}.png`,
+			}),
+		]),
+	);
+	const reader = new ChannelContextReader({
+		read: async () => messages,
+		owners: async () => [],
+		settings,
+		logger: silentLogger(),
+		fetchImpl: (async (url: string) => {
+			asked.push(url);
+			return new Response(body);
+		}) as unknown as typeof fetch,
+	});
+	const inbound: InboundMessage = {
+		channel: "discord:77",
+		messageId: "50",
+		authorId: "100",
+		authorName: "Ada",
+		authorIsBot: false,
+		isDirect: false,
+		space: "g1",
+		mentionsBot: true,
+		repliesToBot: false,
+		text: "what do you think?",
+		attachments: [],
+	};
+	return { asked, read: () => reader.of(inbound) };
+}
+
+test("by default a read fetches the newest four images of the context, as many as a turn carries", async () => {
+	const { asked, read } = pictures({});
+	const got = await read();
+	expect(got?.images).toHaveLength(4);
+	expect(asked).toEqual(
+		[5, 4, 3, 2].map((n) => `https://cdn.example/p${n}.png`),
+	);
+});
+
+test("the host's attachments.images: 0 turns the context's images off", async () => {
+	const { asked, read } = pictures({ attachments: { images: 0 } });
+	const got = await read();
+	expect(got?.images).toBeUndefined();
+	expect(asked).toEqual([]);
 });
