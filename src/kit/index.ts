@@ -1,6 +1,15 @@
 // Helpers for owner commands, claims, and naming existing core parts; versioned like the main entry.
 
-export type { ChannelQueue } from "./channels.ts";
+export type {
+	AssembledTurn,
+	ChannelQueue,
+	CollectAttachments,
+	ContextFileOptions,
+	TurnAssembly,
+	TurnAssemblyOptions,
+	TurnContextPolicy,
+	TurnContextReader,
+} from "./channels.ts";
 export {
 	answersAuthor,
 	attachmentsOf,
@@ -15,6 +24,7 @@ export {
 	type SquarePngOptions,
 	settleTurn,
 	squarePng,
+	turnAssembly,
 	withAttachmentsBlock,
 	withReference,
 } from "./channels.ts";

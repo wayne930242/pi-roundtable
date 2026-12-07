@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import type { ChannelAttachmentRequest } from "../contract/channel-attachment.ts";
+import { silentLogger } from "../kernel/log.ts";
 import { fakeDiscord } from "../testing/fake-discord.ts";
 import {
 	type AttachmentFacts,
@@ -7,6 +9,7 @@ import {
 	discordAttachmentSource,
 	readAttachment,
 } from "./attachment-read.ts";
+import { DiscordSurface } from "./discord-surface.ts";
 
 const CDN =
 	"https://cdn.discordapp.com/attachments/7/11/report.pdf?ex=1&hm=sig";
@@ -340,5 +343,63 @@ describe("fakeDiscord's readAttachment", () => {
 		expect(
 			new TextDecoder().decode((await roomy.readAttachment(request)).bytes),
 		).toBe("hi");
+	});
+});
+
+describe("DiscordSurface.readChannelAttachment", () => {
+	const surface = (
+		files: AttachmentFacts[] | "none",
+		attachmentReadMaxBytes?: number,
+	) => {
+		const { src, asked } = source(files);
+		return {
+			asked,
+			surface: new DiscordSurface({
+				token: "token",
+				ownerId: "100",
+				ownerName: "Ada",
+				prompts: () => undefined,
+				logger: silentLogger(),
+				attachmentSource: src,
+				...(attachmentReadMaxBytes === undefined
+					? {}
+					: { attachmentReadMaxBytes }),
+			}),
+		};
+	};
+
+	test("reads the message in the key's own channel, whatever else the request carries", async () => {
+		const { surface: s, asked } = surface("none");
+		const sneaky = {
+			messageId: "9",
+			attachmentId: "11",
+			channelId: "8",
+		} as ChannelAttachmentRequest;
+		expect(await code(s.readChannelAttachment("discord:7", sneaky))).toBe(
+			"not-found",
+		);
+		expect(asked).toEqual(["7/9"]);
+	});
+
+	test("holds a file to the host's cap, 10 MiB unless the host sets another", async () => {
+		const big = surface([facts({ size: 150 })], 100);
+		expect(
+			await code(
+				big.surface.readChannelAttachment("discord:7", {
+					messageId: "9",
+					attachmentId: "11",
+				}),
+			),
+		).toBe("too-large");
+		const fallback = surface([facts({ size: 10 * 1024 * 1024 + 1 })]);
+		expect(
+			await code(
+				fallback.surface.readChannelAttachment("discord:7", {
+					messageId: "9",
+					attachmentId: "11",
+					maxBytes: 25 * 1024 * 1024,
+				}),
+			),
+		).toBe("too-large");
 	});
 });

@@ -31,6 +31,7 @@ function factory(personas: Record<string, string>): SessionFactory {
 		origin: () => undefined,
 		client: () => undefined,
 		formatting: () => undefined,
+		channelAttachment: () => () => undefined,
 		withholdsMemory: () => false,
 		runTask: async () => "",
 	});
@@ -82,6 +83,7 @@ describe("the tools of a selection", () => {
 			origin: () => undefined,
 			client: () => undefined,
 			formatting: () => undefined,
+			channelAttachment: () => () => undefined,
 			withholdsMemory: () => false,
 			runTask: async () => "",
 		}).toolsFor({
@@ -113,6 +115,7 @@ describe("the tools of a task and of startup, by their names before 0.9 too", ()
 				origin: () => undefined,
 				client: () => undefined,
 				formatting: () => undefined,
+				channelAttachment: () => () => undefined,
 				withholdsMemory: () => false,
 				runTask: async () => "",
 			},

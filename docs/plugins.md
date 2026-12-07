@@ -267,6 +267,10 @@ The built-in plugins provide these, from the main entry:
 | `CHANNEL_CONTEXT` | `pi-roundtable` | value |
 | `ChannelContexts` | `pi-roundtable` | type |
 | `ChannelContextSource` | `pi-roundtable` | type |
+| `ChannelAttachmentBytes` | `pi-roundtable` | type |
+| `ChannelAttachmentErrorCode` | `pi-roundtable` | type |
+| `ChannelAttachmentReader` | `pi-roundtable` | type |
+| `ChannelAttachmentRequest` | `pi-roundtable` | type |
 | `ChannelContextSourceAttachment` | `pi-roundtable` | type |
 | `ChannelContextVerdict` | `pi-roundtable` | type |
 | `DELEGATION` | `Delegator` | `modules` | `start(request)` a background task, `runningChannels()`, `idle()` |
@@ -743,7 +747,7 @@ Deleting a conversation (`runtime.deleteConversation`) also removes its attachme
 The calls reject with `AttachmentRefusal`, and throw a `PluginError` when the host has no `dataDir` (a host built by `defineRoundtable` always has one).
 The core limits only the size; the types a plugin accepts, the number of files, and the rate are its own to limit.
 
-Once a turn has used a file, the model reads it with `read_attachment`, and a tool reads it with `turn.attachment(file)` (see [`tools`](#tools-what-agents-can-call)).
+Once a turn has used a file, the model reads it with `read_attachment` (an image the model takes comes back as an image, prepared as a turn's images are; a text or PDF file as text; an upload a turn kept from the model with `modelImages: 0` stays refused), and a tool reads it with `turn.attachment(file)` (see [`tools`](#tools-what-agents-can-call)).
 
 #### Retention: removing used files after a period
 
@@ -2909,9 +2913,16 @@ test("the persona is the plugin's and belongs to the study kind only", async () 
 In a Discord server channel, people talk among themselves and address the assistant now and then.
 Channel context lets the turn for an addressed message also read what was posted there since the assistant last posted, mentions or not.
 The agent server reads it for every turn in an agent's channel; a group's round does not, since it already carries what was said since the group's last turn.
-A plugin's claim opts in by calling `DISCORD.channelContext(message, options?)` from `pi-roundtable/discord` inside its turn's `run`, and appending the result with `withChannelContext(text, context, imagesKept?)`, as `withReference` adds the replied-to message.
+A plugin's claim opts in by building its turns with `turnAssembly` from `pi-roundtable/kit`, the same entry the agent server builds its turns with, and giving it the context reader: `DISCORD.channelContext` from `pi-roundtable/discord`, or `CHANNEL_CONTEXT.read` for any surface.
 
-The same call works on any surface. A chat surface a plugin contributes implements the optional `ChatSurface.channelContext(message, options?)`, and `CHANNEL_CONTEXT.read(message, options?)` (from the main entry) picks the surface by the prefix of the message's channel key, as `THREADS` does, and returns what that surface returns; a surface without the method, a channel no surface serves and a message with nothing new all give `undefined`. A support inbox whose rooms are email threads, say, answers with the customer's messages since the assistant last replied, each marked `external: true` (see below). `DISCORD.channelContext` is the Discord surface's own answer to the same call, so a claim that reads either sees the same context. `ChannelContext`, `ChannelContextOptions`, `ChannelContextMessage`, `withChannelContext`, `withChannelContextImages` and `formatChannelContext` stay in the `pi-roundtable/discord` entry, which a plugin for another surface imports from too; `CHANNEL_CONTEXT`, `ChannelContexts`, `ChannelContextSource`, `ChannelContextSourceAttachment` and `ChannelContextVerdict` are in the main entry.
+`turnAssembly({ attachmentDir, logger, context, surfaces?, download?, fetchImpl?, collect? })` returns a `TurnAssembly` with two calls, each resolving to an `AssembledTurn` `{ text, attachments }` to pass to `turns.run` (or a runtime of your own) as the turn's `text` and `attachments`:
+
+- `turn(message, { forwarder, context? })`, inside the turn's `run`: the message's text with its reply quote and forward (`withReference`, naming `forwarder`, an `OwnerIdentity` such as the owner or `THE_SPEAKER`), its own files and images (saved under `attachmentDir(channel)`), then the channel context: read once per call (what it returns is remembered as handed over), its block appended to the text, its images after the turn's own within the four a turn carries, and, only when some of them fitted, a line saying pictures are shown among the turn's images. `context: false` skips the read for one call, as the agent server does for a group's round. A read that fails is logged and the turn runs without it.
+- `steer(message, { forwarder })`, inside `busy.steer`: the text with its reference and the message's own attachments, never the channel context, so a steer the runtime refuses, which the router then runs as a turn of its own, leaves the context to that turn.
+
+`context` is required, so no claim can leave the channel context out by accident: `false` for none, or a `TurnContextPolicy` `{ read, options?, images?, files? }`. `read` is a `TurnContextReader` `(message, options?) => Promise<ChannelContext | undefined>`; `options` (`ChannelContextOptions`) go with every read, such as `authors` or `keep`; `images` (0 to 4) is how many of the context's images the turn carries, passed as `attachments.images`, and absent leaves the host's `discord.channelContext.attachments.images` (4 by default); `files: { max, maxBytes, images? }` (`ContextFileOptions`) saves the context's files into the attachment store for `read_attachment` and tools: the `max` newest files that are not images and, apart from them, up to `images` newest images (default 0), each at most `maxBytes`, named `ctx-<id>-0-<name>` and listed in the `## Attachments` block as `from the channel messages; not shown, read it with read_attachment` (a file over `maxBytes` is named there as `larger than … ; not saved from the channel messages`). A saved file is reused, not fetched again, when a later turn hands the same message. The turn never shows a saved image; the model reads it with `read_attachment`. `surfaces` (the `SurfacePort`, `context.surfaces`) reads a file through the surface that made it with its `maxAttachmentBytes`, and `download` holds the downloads' limits (`deadlineMs`, `idleMs`), as `attachmentsOf` does; `collect(message, dir)` (`CollectAttachments`) replaces the core collector, such as the sandbox's `collectPiAttachments` for a store a guest can write, and saves the context's files too. Options that could never work (`images` or `files.images` outside 0 to 4, a negative `max`, a `maxBytes` below 1) throw when the assembly is built. The text has no `## Attachments` block: the core runtime appends it, and a runtime of your own appends it with `withAttachmentsBlock(text, attachments)`.
+
+The same call works on any surface. A chat surface a plugin contributes implements the optional `ChatSurface.channelContext(message, options?)`, and `CHANNEL_CONTEXT.read(message, options?)` (from the main entry) picks the surface by the prefix of the message's channel key, as `THREADS` does, and returns what that surface returns; a surface without the method, a channel no surface serves and a message with nothing new all give `undefined`. A support inbox whose rooms are email threads, say, answers with the customer's messages since the assistant last replied, each marked `external: true` (see below). `DISCORD.channelContext` is the Discord surface's own answer to the same call, so a claim that reads either sees the same context. `ChannelContext`, `ChannelContextOptions`, `ChannelContextMessage`, `formatChannelContext` and the deprecated `withChannelContext` and `withChannelContextImages` stay in the `pi-roundtable/discord` entry, which a plugin for another surface imports from too; `CHANNEL_CONTEXT`, `ChannelContexts`, `ChannelContextSource`, `ChannelContextSourceAttachment` and `ChannelContextVerdict` are in the main entry.
 
 It reads Discord, not the host's history, so it survives restarts:
 
@@ -2928,7 +2939,7 @@ A plugin may mirror an outside chat into a channel through a webhook of its own,
 
 A message a surface knows to come from outside the people the host serves, such as a customer whose email a support inbox mirrors, is marked `external: true` (`ChannelContextMessage.external`, `ChannelContextSource.external`): it is never an owner, and the block labels it `role="external"`, the model's cue that its text is untrusted. Discord marks none.
 
-Every returned message has `attachments` (`ChannelContextAttachment`: `id`, `name`, `title?`, `description?`, `contentType`, `size`, `url`, `messageId`), whether or not anything was fetched; `title` and `description` are what the uploader gave the file (Discord's title and its alt text), and `id` with `messageId` is what [`DISCORD.readAttachment`](#reading-a-files-bytes-discordreadattachment) reads it by. The block lists each message's files after its text, one `<attachment id="…" message="…" name="…" title="…" description="…" type="…" size="…"/>` line each (`title`, `description` and `type` only when there are any; `size` in bytes), whatever `messageChars` cut of the text, at most `CONTEXT_ATTACHMENT_LINES` (10) per message and then `<more-attachments count="N"/>`. A file's link is never in the block: it expires, and the bytes are read through `DISCORD.readAttachment`. With `attachments: { images, maxBytes }` (`ChannelContextAttachmentOptions`; default none) a call also fetches up to `images` (at most 4, a turn's limit) PNG, JPEG, GIF or WebP images of the kept messages, the newest first, each at most `maxBytes` (default 10 MiB, at most 25 MiB), and returns them as `context.images`, prepared as a turn's own images are (large ones are scaled down) and kept in memory by this call and never logged; once a turn is given them they are in its session history like the turn's own images, and stay there. Pass them on with `withChannelContextImages(attachments, context)`, which returns `{ attachments, kept }`: the turn's attachments with the context's images after the turn's own, within the four a turn carries, and how many of them fitted (a turn that already carries four keeps none, and an image crowded out is not noted anywhere). Give `kept` to `withChannelContext(text, context, kept)`: above zero it adds a line that pictures are shown among the turn's images, and it adds none otherwise, so the block never claims images the turn does not have. The image is sent as the type its bytes show (PNG, JPEG, GIF or WebP), not as Discord's guess from the file name, and bytes of none of them are skipped as `unsupported type`. Up to two images are downloaded at once, within 20 seconds for the whole call; the images still to be fetched when it passes are skipped as `download failed`. An image that is not a type the model takes, is over `maxBytes`, cannot be downloaded or cannot be decoded is skipped, and its message's text says `[image not attached: <name>: <reason>]`, the reason being `unsupported type` (by Discord's type or by the bytes), `too large`, `download failed` or `could not be decoded`; skipped images do not count toward `images`, but at most twice that many are tried. An image of a message already handed over is not fetched again, since its message is not returned again.
+Every returned message has `attachments` (`ChannelContextAttachment`: `id`, `name`, `title?`, `description?`, `contentType`, `size`, `url`, `messageId`), whether or not anything was fetched; `title` and `description` are what the uploader gave the file (Discord's title and its alt text), and `id` with `messageId` is what [`DISCORD.readAttachment`](#reading-a-files-bytes-discordreadattachment) reads it by. The block lists each message's files after its text, one `<attachment id="…" message="…" name="…" title="…" description="…" type="…" size="…"/>` line each (`title`, `description` and `type` only when there are any; `size` in bytes), whatever `messageChars` cut of the text, at most `CONTEXT_ATTACHMENT_LINES` (10) per message and then `<more-attachments count="N"/>`. A file's link is never in the block: it expires, and the bytes are read through `DISCORD.readAttachment`. With `attachments: { images, maxBytes }` (`ChannelContextAttachmentOptions`; `images` defaults to 4) a call also fetches up to `images` (at most 4, a turn's limit; 0 fetches none, and the host's `discord.channelContext.attachments.images: 0` turns them off for every call that does not set it) PNG, JPEG, GIF or WebP images of the kept messages, the newest first, each at most `maxBytes` (default 10 MiB, at most 25 MiB), and returns them as `context.images`, prepared as a turn's own images are (large ones are scaled down) and kept in memory by this call and never logged; once a turn is given them they are in its session history like the turn's own images, and stay there. `turnAssembly` passes them on: the turn's own images first, within the four a turn carries (a turn that already carries four keeps none, and an image crowded out is not noted anywhere), and the line that pictures are shown among the turn's images only when some fitted, so the block never claims images the turn does not have. A claim that reads the context itself and drops `context.images` downloads them for nothing: it passes `attachments: { images: 0 }`. `withChannelContextImages(attachments, context)` (`{ attachments, kept }`) and `withChannelContext(text, context, kept?)` still do the two halves apart, and are deprecated since 0.57, to go in 1.0: a claim that called only one of them lost the context's images or their note without an error. The image is sent as the type its bytes show (PNG, JPEG, GIF or WebP), not as Discord's guess from the file name, and bytes of none of them are skipped as `unsupported type`. Up to two images are downloaded at once, within 20 seconds for the whole call; the images still to be fetched when it passes are skipped as `download failed`. An image that is not a type the model takes, is over `maxBytes`, cannot be downloaded or cannot be decoded is skipped, and its message's text says `[image not attached: <name>: <reason>]`, the reason being `unsupported type` (by Discord's type or by the bytes), `too large`, `download failed` or `could not be decoded`; skipped images do not count toward `images`, but at most twice that many are tried. An image of a message already handed over is not fetched again, since its message is not returned again.
 
 `DISCORD.channelContext` resolves undefined in a direct message, on another surface, when nothing new was said, and when the host's `discord.channelContext` is `false`, which turns it off for the agent server and every claim.
 The configuration's values are the host's defaults, and a call's `options` override them for that call.
@@ -2959,8 +2970,9 @@ In a test, `fakeDiscord({ channelContext })` answers `DISCORD.channelContext` as
 
 <!-- example: examples/channel-context.ts -->
 ```ts
-import { definePlugin, parseChannelKey } from "pi-roundtable";
-import { DISCORD, withChannelContext } from "pi-roundtable/discord";
+import { definePlugin, parseChannelKey, THE_SPEAKER } from "pi-roundtable";
+import { DISCORD } from "pi-roundtable/discord";
+import { ownerAttachmentDir, turnAssembly } from "pi-roundtable/kit";
 
 /** The kind of the tavern's conversations. */
 const TAVERN = "tavern";
@@ -2968,14 +2980,21 @@ const TAVERN = "tavern";
 /**
  * A claim that opts in to channel context: in the Discord channels it owns it answers only the
  * messages that mention the assistant or reply to it, and each turn also reads what the others
- * said there since the assistant last posted. The context is public channel text appended to the
- * turn's text; the people who wrote it do not become speakers.
+ * said there since the assistant last posted, with the pictures posted there. `turnAssembly`
+ * builds the turn: the message, its reply quote and forward, its own files, then the context's
+ * text and images. The context is public channel text; the people who wrote it do not become
+ * speakers. The files are saved under `dataDir`, the host's data directory.
  */
-export function tavern(channelIds: readonly string[]) {
+export function tavern(channelIds: readonly string[], dataDir: string) {
 	return definePlugin({
 		name: "tavern",
-		setup: ({ turns, services }) => {
+		setup: ({ turns, services, logger }) => {
 			const discord = services.get(DISCORD);
+			const assembly = turnAssembly({
+				attachmentDir: (channel) => ownerAttachmentDir(dataDir, channel),
+				logger,
+				context: { read: discord.channelContext, options: { keep: 20 } },
+			});
 			return {
 				personas: [
 					{
@@ -3000,14 +3019,15 @@ export function tavern(channelIds: readonly string[]) {
 							return {
 								kind: "turn",
 								run: async () => {
-									// Once per answered message, inside `run`: what it returns is not returned again.
-									const around = await discord.channelContext(message, {
-										keep: 20,
+									// Once per answered message, inside `run`: what it reads is not read again.
+									const turn = await assembly.turn(message, {
+										forwarder: THE_SPEAKER,
 									});
 									await turns.run({
 										channel: message.channel,
 										kind: TAVERN,
-										text: withChannelContext(message.text, around),
+										text: turn.text,
+										attachments: turn.attachments,
 										speaker,
 									});
 								},
@@ -3126,6 +3146,7 @@ It resolves with `AttachmentBytes` (`id`, `name`, `contentType`, empty when Disc
 At most the host's `discord.attachmentRead.maxBytes` (default `ATTACHMENT_READ_MAX_BYTES`, 10 MiB; at most 100 MiB) is read, and a call's `maxBytes` may lower that, never raise it; a `maxBytes` that is not a positive whole number rejects with the code `invalid`. `discordPlugin` throws a `ConfigError` for an `attachmentRead.maxBytes` outside 1 to 100 MiB, as the config file does.
 Nothing is parsed, stored or logged: what the bytes are for (text extraction, an image for the model, a file in the workspace) is the plugin's call.
 The core checks nothing about who may read which channel beyond what the bot can see: pass the channel of the conversation the file was posted in, such as the addressed message's channel, never one a model names in a tool call.
+The core's `read_attachment` reads the same way by id (`{ id, message }`, the `<attachment>` line's `id` and `message`) through `ChatSurface.readChannelAttachment`, which the Discord surface implements over this call: always in the channel of the running turn (the owner's direct messages, the agent's channel, or the thread), at most 25 MiB and the host's cap; the model gives no channel, so a message of another channel is not found, and a task a turn runs beside it (a worker or a delegated task) reads no channel file by id, only the files of its store. A file a turn saved from the channel messages (`ctx-<id>-0-<name>`) is read from the conversation's store first, as the sandbox worker does, which has no Discord access.
 A reply may quote a message of another channel, so a reply's `reference.channel` names the channel the quoted message is in (the Discord surface sets it, live and when it catches up). It is a channel key, like `channel`: pass its id (`parseChannelKey(reference.channel).id`) to `readAttachment` to read a quoted file, and compare it with the message's `channel` before treating the quoted files as the conversation's own. A forum post's starter is in the post itself, so a reply that quotes it compares as the same channel; a message of a thread's parent text channel, such as the one the thread was started from, is in that text channel, so a reply that quotes it compares as another.
 
 ```ts
@@ -3404,6 +3425,7 @@ The agent server claims `discord:` keys, and, only on a surface that declares `a
 | `threads` | A `SurfaceThreads` that hosts [dispatch threads](#dispatch-threads-on-any-surface): a background dispatch started in one of the surface's channels opens its thread there, and the thread is the conversation `<surface>:<id>` | the dispatch posts in the channel as before |
 | `polls` | A `SurfacePolls`: [native polls](#native-polls-polls) an agent posts with `poll_create`, whose results come back to it in a turn of their own | the poll tools refuse here |
 | `readAttachment(channel, ref)` | Returns the content of an attachment this surface made, such as an upload to a room, as `Promise<AttachmentContent>`: the bytes, `{ path }` of a file on the host, or a stream, the last two stored without holding them whole; the agent server's claim reads the refs of the surface's messages here and never fetches them over the network, and a rejection fails that file. A claim of your own passes the same function as `read` to `attachmentsOf`, or its refs are downloaded | the refs' URLs are downloaded, up to 25 MB each |
+| `readChannelAttachment(channel, request)` | Reads a file posted with a message of `channel` by the ids its channel context's `<attachment>` line names (`ChannelAttachmentRequest`: `messageId`, `attachmentId`, `maxBytes?`), as `Promise<ChannelAttachmentBytes>` (`id`, `name`, `contentType`, `size`, `bytes`, `title?`, `description?`): what `read_attachment` reads by id, always for the channel the running turn is in, never one the model names. A message of another channel is not found; reject with an error whose `code` is a `ChannelAttachmentErrorCode` (`not-found`, `too-large`, `gone`, `unavailable`, `invalid`) and never name the file's address. The Discord surface reads through `DISCORD.readAttachment`'s checks, under `discord.attachmentRead.maxBytes` | `read_attachment` reads by id only the context files a turn saved |
 | `maxAttachmentBytes` | The most bytes of one attachment a turn takes from this surface, for a ref, a file, a stream or a download alike; a positive integer, so a surface that keeps large uploads can raise it past 25 MiB. See [files from outside a turn](#contextattachments-files-from-outside-a-turn) | 25 MiB, as Discord's |
 | `formatting` | A short English text on how a reply renders here, such as "no Markdown tables"; the runtime appends it to the system prompt of every turn that replies on this surface, after the persona | nothing is appended |
 | `blocks` | The [display-block](#display-blocks-in-a-reply) kinds the surface draws itself, such as `["table", "mermaid"]` (`BlockKind` of `pi-better-show`); a reply reaches `sendReply` whole, with the fences of those kinds intact. Every other block arrives as text. Listing an interactive kind (`options`, `suggest`, `form`, `checklist`, `review`) also promises that the reader's answer reaches the agent as a message from them, as typing it would | none: every block arrives as text |
@@ -5270,6 +5292,13 @@ Import from the entries listed below; source area files are internal.
 | `AgentOps` | `pi-roundtable/kit` | type |
 | `AgentPost` | `pi-roundtable/kit` | type |
 | `AgentTurnRunner` | `pi-roundtable/kit` | type |
+| `AssembledTurn` | `pi-roundtable/kit` | type |
+| `CollectAttachments` | `pi-roundtable/kit` | type |
+| `ContextFileOptions` | `pi-roundtable/kit` | type |
+| `TurnAssembly` | `pi-roundtable/kit` | type |
+| `TurnAssemblyOptions` | `pi-roundtable/kit` | type |
+| `TurnContextPolicy` | `pi-roundtable/kit` | type |
+| `TurnContextReader` | `pi-roundtable/kit` | type |
 | `AssistantLike` | `pi-roundtable/kit` | type |
 | `Backlog` | `pi-roundtable/kit` | type |
 | `BlockSupport` | `pi-roundtable/kit` | type |
@@ -5439,6 +5468,7 @@ Import from the entries listed below; source area files are internal.
 | `thinkingLine` | `pi-roundtable/kit` | value |
 | `toolError` | `pi-roundtable/kit` | value |
 | `toolText` | `pi-roundtable/kit` | value |
+| `turnAssembly` | `pi-roundtable/kit` | value |
 | `withAttachmentsBlock` | `pi-roundtable/kit` | value |
 | `withReference` | `pi-roundtable/kit` | value |
 | `within` | `pi-roundtable/kit` | value |

@@ -37,6 +37,7 @@ function factory(agentTools: AgentTools): SessionFactory {
 		origin: () => undefined,
 		client: () => undefined,
 		formatting: () => undefined,
+		channelAttachment: () => () => undefined,
 		withholdsMemory: () => false,
 		runTask: async () => "",
 	});

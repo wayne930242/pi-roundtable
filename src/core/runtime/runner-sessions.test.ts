@@ -220,6 +220,7 @@ function factory(
 		origin: () => undefined,
 		client: () => undefined,
 		formatting: () => undefined,
+		channelAttachment: () => () => undefined,
 		withholdsMemory: () => false,
 		runTask: async () => "",
 	});

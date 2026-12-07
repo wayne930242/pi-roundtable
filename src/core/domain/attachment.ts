@@ -11,6 +11,11 @@ export interface StoredAttachment {
 	size: number;
 	/** True for files from the message this one replies to. */
 	fromReference: boolean;
+	/**
+	 * True for a file saved from the channel messages around the turn's message, not attached to it:
+	 * the turn never shows it as an image, and the `## Attachments` block says to read it.
+	 */
+	fromContext?: boolean;
 }
 
 export interface AttachmentFailure {

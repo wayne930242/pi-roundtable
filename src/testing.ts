@@ -250,6 +250,8 @@ export async function testPlugin(
 			toolTiers: tiers,
 			prompts: (channel, speaker) => surfaces.prompts(channel, speaker),
 			formatting: (c) => supportOf(surfaces.of(c), c).formatting,
+			channelAttachment: (c, request) =>
+				surfaces.of(c)?.readChannelAttachment?.(c, request),
 			agents: {
 				workDir: tmpdir(),
 				skills: () => [],
@@ -369,12 +371,12 @@ export async function testPlugin(
 							attachmentDir: () => attachmentDir,
 							logger,
 							// As on a host: the given DISCORD's channel context, when the test gives one.
-							channelContext: async (message) =>
+							channelContext: async (message, read) =>
 								(
 									given.get(DISCORD.id)?.given as
 										| Partial<DiscordServices>
 										| undefined
-								)?.channelContext?.(message),
+								)?.channelContext?.(message, read),
 						}),
 					]
 				: []),
