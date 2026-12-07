@@ -54,6 +54,26 @@ describe("a PDF's text, read in a worker", () => {
 		});
 	});
 
+	test("cuts an oversized page at its own text budget, not the larger document budget", async () => {
+		const limits = { ...PDF_LIMITS, pageChars: 5 };
+		expect(await pdfText(pdf(["abcdefgh", "later"]), limits)).toEqual({
+			totalPages: 2,
+			pagesRead: 1,
+			text: "abcde",
+			cut: true,
+		});
+		expect(await pdfText(pdf(["abcde"]), limits)).toMatchObject({
+			text: "abcde",
+			cut: false,
+		});
+	});
+
+	test("counts page separators in the total budget before reading another page", async () => {
+		expect(
+			await pdfText(pdf(["abc", "def", "g"]), { ...PDF_LIMITS, chars: 7 }),
+		).toEqual({ totalPages: 3, pagesRead: 2, text: "abc\ndef", cut: true });
+	});
+
 	test("refuses a parse that outlasts its time, and a file pdf.js cannot parse", async () => {
 		const slow = await rejection(
 			pdfText(pdf(["late"]), { ...PDF_LIMITS, ms: 1 }),

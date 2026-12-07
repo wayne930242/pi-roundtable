@@ -190,8 +190,6 @@ describe("the form submit", () => {
 		await write(OWNER, { t0: "OWNER-TEXT" });
 		// SECOND's form opened empty (they wrote nothing yet); they send only a note.
 		await write(SECOND, { note: "just a note" });
-		// OWNER's form still shows their text; sending it unchanged keeps it.
-		await write(OWNER, { t0: "OWNER-TEXT" });
 		await submit();
 		expect(await answer).toEqual({
 			answers: [{ choices: [], text: "OWNER-TEXT" }, undefined],
@@ -199,15 +197,16 @@ describe("the form submit", () => {
 		});
 	});
 
-	test("a field a user changes, or clears from what they wrote, is the draft's latest", async () => {
+	test("resubmitting one's visible prefill restores it after another person changes the draft", async () => {
 		const { answer, write, submit } = await twoOwners();
-		await write(OWNER, { t0: "first", t1: "keep", note: "n" });
-		await write(SECOND, { t0: "second" });
-		// OWNER clears the note and their t1, and leaves t0 as their form showed it.
-		await write(OWNER, { t0: "first" });
+		await write(OWNER, { t0: "first", t1: "clear me", note: "first note" });
+		await write(SECOND, { t0: "second", note: "second note" });
+		// OWNER resubmits their own text and note unchanged, and clears their t1.
+		await write(OWNER, { t0: "first", note: "first note" });
 		await submit();
 		expect(await answer).toEqual({
-			answers: [{ choices: [], text: "second" }, undefined],
+			answers: [{ choices: [], text: "first" }, undefined],
+			note: "first note",
 		});
 	});
 });
