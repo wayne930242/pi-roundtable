@@ -55,10 +55,19 @@ export function checkContextFileOptions(options: ContextFileOptions): void {
 		);
 }
 
-/** Where a context file is saved: by the surface's id of it, which no other file shares. */
-function prefixOf(file: ChannelContextAttachment, index: number): string {
-	const id = file.id ?? `${file.messageId}-${index}`;
+/** The prefix of a context file saved under `id`, a surface's id of it, which no other file shares. */
+function prefixFor(id: string): string {
 	return `ctx-${id}`.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 160);
+}
+
+/** Where a context file is saved: by the surface's id of it, else its message and place there. */
+function prefixOf(file: ChannelContextAttachment, index: number): string {
+	return prefixFor(file.id ?? `${file.messageId}-${index}`);
+}
+
+/** How the store's name of the context file with this id starts, as `read_attachment` finds it. */
+export function contextFileStart(id: string): string {
+	return `${prefixFor(id)}-0-`;
 }
 
 /**

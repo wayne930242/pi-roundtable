@@ -6,6 +6,10 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { createCanvas } from "canvas";
 import { RECORDS } from "../attachments/attachment-dir.ts";
 import { recordPath } from "../attachments/attachment-expiry.ts";
+import type {
+	ChannelAttachmentReader,
+	ChannelAttachmentRequest,
+} from "../contract/channel-attachment.ts";
 import { readAttachmentExtension } from "./read-attachment-tool.ts";
 
 let dir = "";
@@ -19,9 +23,14 @@ type Part =
 	| { type: "image"; data: string; mimeType: string };
 type Result = { content: Part[]; isError?: boolean };
 
-function readTool(): (params: Record<string, unknown>) => Promise<Result> {
+function readTool(
+	reader?: ChannelAttachmentReader,
+): (params: Record<string, unknown>) => Promise<Result> {
 	let execute: ((id: string, params: unknown) => Promise<Result>) | undefined;
-	readAttachmentExtension(dir)({
+	readAttachmentExtension(
+		dir,
+		reader,
+	)({
 		registerTool: (definition: { execute: typeof execute }) => {
 			execute = definition.execute;
 		},
@@ -154,4 +163,125 @@ test("a file that is neither an image nor text is refused", async () => {
 	expect(result.content[0]).toMatchObject({
 		text: expect.stringContaining("not a text or PDF file"),
 	});
+});
+
+/** A reader of the conversation's channel that serves `files` by message and id, recording each request. */
+function channelReader(
+	files: Record<string, { name: string; bytes: Uint8Array }>,
+	failure?: string,
+) {
+	const asked: ChannelAttachmentRequest[] = [];
+	const read: ChannelAttachmentReader = (request) => {
+		asked.push(request);
+		const file = files[`${request.messageId}/${request.attachmentId}`];
+		if (failure || !file)
+			return Promise.reject(
+				Object.assign(
+					new Error(
+						"attachment 1 of message 2 in channel 3: https://cdn.example/secret",
+					),
+					{ code: failure ?? "not-found" },
+				),
+			);
+		return Promise.resolve({
+			id: request.attachmentId,
+			name: file.name,
+			contentType: "",
+			size: file.bytes.byteLength,
+			bytes: file.bytes,
+		});
+	};
+	return { asked, read };
+}
+
+test("by id and message, a file of the conversation's channel is read through its reader; an image comes back as an image", async () => {
+	const bytes = picture("image/png");
+	const reader = channelReader({ "20/30": { name: "IMG_6658.png", bytes } });
+	const result = await readTool(reader.read)({ id: "30", message: "20" });
+	expect(result.isError).toBeFalsy();
+	expect(reader.asked).toEqual([
+		{ messageId: "20", attachmentId: "30", maxBytes: 25 * 1024 * 1024 },
+	]);
+	expect(result.content[0]).toEqual({
+		type: "text",
+		text: `"IMG_6658.png" (image/png, ${bytes.length} bytes) is shown below.`,
+	});
+	expect(result.content[1]).toMatchObject({
+		type: "image",
+		mimeType: "image/png",
+	});
+});
+
+test("by id, a text file of the channel reads as text, in pieces", async () => {
+	const reader = channelReader({
+		"20/31": {
+			name: "notes.txt",
+			bytes: new TextEncoder().encode("b".repeat(70_000)),
+		},
+	});
+	const first = await readTool(reader.read)({ id: "31", message: "20" });
+	expect(first.content[0]).toMatchObject({
+		text: expect.stringContaining("call again with offset 60000"),
+	});
+	const rest = await readTool(reader.read)({
+		id: "31",
+		message: "20",
+		offset: 60_000,
+	});
+	expect(rest.content[0]).toEqual({ type: "text", text: "b".repeat(10_000) });
+});
+
+test("a context file the store already holds is read from it, and the reader is not asked", async () => {
+	const bytes = picture("image/png");
+	writeFileSync(join(dir, "ctx-77-0-map.png"), bytes);
+	const reader = channelReader({});
+	const result = await readTool(reader.read)({ id: "77" });
+	expect(reader.asked).toEqual([]);
+	expect(result.content[1]).toMatchObject({ type: "image" });
+	expect(result.content[0]).toMatchObject({
+		text: expect.stringContaining('"ctx-77-0-map.png"'),
+	});
+});
+
+test("file and id together, or neither, is an error the model can read", async () => {
+	const reader = channelReader({});
+	for (const params of [{ file: "m-0-map.png", id: "30" }, {}]) {
+		const result = await readTool(reader.read)(params);
+		expect(result.isError).toBe(true);
+		expect(result.content[0]).toMatchObject({
+			text: expect.stringContaining("one of file or id"),
+		});
+	}
+	expect(reader.asked).toEqual([]);
+});
+
+test("without a channel reader, an id the store does not hold cannot be read", async () => {
+	const result = await readTool()({ id: "30", message: "20" });
+	expect(result.isError).toBe(true);
+	expect(result.content[0]).toMatchObject({
+		text: expect.stringContaining("cannot read channel files by id"),
+	});
+	const none = await readTool(() => undefined)({ id: "30", message: "20" });
+	expect(none.content[0]).toMatchObject({
+		text: expect.stringContaining("cannot read channel files by id"),
+	});
+});
+
+test("a read that fails says why in short words, never with an address", async () => {
+	for (const [code, words] of [
+		["not-found", "no such file in this channel"],
+		["too-large", "too large"],
+		["gone", "ask for it to be posted again"],
+		["unavailable", "try again later"],
+	] as const) {
+		const result = await readTool(channelReader({}, code).read)({
+			id: "30",
+			message: "20",
+		});
+		expect(result.isError).toBe(true);
+		const text =
+			result.content[0]?.type === "text" ? result.content[0].text : "";
+		expect(text).toContain(words);
+		expect(text).not.toContain("https://");
+	}
 });

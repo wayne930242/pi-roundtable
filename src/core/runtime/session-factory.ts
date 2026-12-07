@@ -8,7 +8,6 @@ import {
 	type SessionManager,
 } from "@earendil-works/pi-coding-agent";
 import { channelSegment } from "../attachments/attachment-dir.ts";
-import type { ClientPort } from "../domain/client.ts";
 import type { ChannelKey } from "../domain/conversation.ts";
 import { ConfigError } from "../domain/errors.ts";
 import type { AgentTurnScope } from "../domain/ports.ts";
@@ -18,9 +17,8 @@ import {
 	type SessionConversation,
 	type SessionPlan,
 	type ToolSelection,
-	type TransientTask,
 } from "../domain/sessions.ts";
-import { type Speaker, THE_SPEAKER } from "../identity/speakers.ts";
+import { THE_SPEAKER } from "../identity/speakers.ts";
 import type { LinkedSessions } from "../plugin-api/plugin.ts";
 import { toolTurn } from "../plugin-api/tool-turn.ts";
 import { runnerPromptExtension } from "../runner/runner-prompt.ts";
@@ -66,33 +64,12 @@ import {
 	sessionAddressee,
 	turnAddressee,
 } from "./session-conversation.ts";
+import type { SessionFactoryDeps } from "./session-factory-deps.ts";
 import { imageTools, scratchBash } from "./session-helpers.ts";
 import { sessionCustomTools, sessionWorkspace } from "./session-shell.ts";
 import { requiredTools, taskTools, toolsFor } from "./session-tool-names.ts";
 
 export { imageTools, scratchBash };
-
-/** What a session factory asks of the runtime that owns the turns. */
-export interface SessionFactoryDeps {
-	/** The person the conversation's running turn is for. */
-	speaker(channel: ChannelKey): Speaker | undefined;
-	/** Where the conversation's running turn came from, as its transport reported it. */
-	origin(channel: ChannelKey): string | undefined;
-	/** What the client that started the conversation's running turn can do for its tools. */
-	client(channel: ChannelKey): ClientPort | undefined;
-	/** The formatting guidance of the surface the conversation's running turn replies on. */
-	formatting(channel: ChannelKey): string | undefined;
-	/** Whether the conversation's running turn loads no memory, as the agent server's option keeps a speaker out of it. */
-	withholdsMemory(channel: ChannelKey): boolean;
-	/**
-	 * Runs a task beside the conversation of `home`, under its gate, at the tier of the running
-	 * turn of `turn`: the conversation's own channel, or an agent's seat in a group.
-	 */
-	runTask(
-		scope: { turn: ChannelKey; home: ChannelKey },
-		task: TransientTask,
-	): Promise<string>;
-}
 
 /** Builds Pi sessions for the runtime: one resource loader per session, its extensions in order. */
 export class SessionFactory {
@@ -403,7 +380,10 @@ export class SessionFactory {
 							},
 						]),
 				...sessionExtensions(this.plan, context, {
-					readAttachment: readAttachmentExtension(attachmentDir),
+					readAttachment: readAttachmentExtension(
+						attachmentDir,
+						deps.channelAttachment(turnKey),
+					),
 					...(context.workspace
 						? { attachFile: attachFileExtension(context.workspace) }
 						: {}),

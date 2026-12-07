@@ -1,4 +1,5 @@
 ---
-type: none
+type: Added
+packages: [core]
 ---
-The agent server builds its turns through one core entry, `turnAssembly`, which combines the message text, its reference, its own attachments and the channel context; no behaviour changes.
+`read_attachment` reads a file of the channel messages by id: `{ id, message }`, the `id` and `message` of an `<attachment>` line in a turn's channel context, instead of a `file` name (give exactly one of them). A file a turn saved from the channel messages (`ctx-<id>-0-<name>`) is read from the conversation's store; any other is read through the new optional `ChatSurface.readChannelAttachment(channel, request)` (`ChannelAttachmentRequest`, `ChannelAttachmentBytes`, `ChannelAttachmentErrorCode`, from the main entry), always in the channel the running turn is in: the model names no channel, and a message of another channel is not found. The Discord surface implements it over `DISCORD.readAttachment`, under `discord.attachmentRead.maxBytes` and at most 25 MiB. `RuntimeDeps.channelAttachment` and `PiAgentRuntimeOptions.channelAttachment` hand the reader to a runtime of your own, and `readAttachmentExtension(dir, reader?)` from `pi-roundtable/kit` takes it as a `ChannelAttachmentReader` bound to the conversation's channel. `AttachmentBytes` and `AttachmentReadErrorCode` of `pi-roundtable/discord` are now aliases of `ChannelAttachmentBytes` and `ChannelAttachmentErrorCode`, the same shapes. The tool's tier is unchanged (member), and an upload kept from the model stays refused.

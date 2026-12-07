@@ -250,6 +250,8 @@ export async function testPlugin(
 			toolTiers: tiers,
 			prompts: (channel, speaker) => surfaces.prompts(channel, speaker),
 			formatting: (c) => supportOf(surfaces.of(c), c).formatting,
+			channelAttachment: (c, request) =>
+				surfaces.of(c)?.readChannelAttachment?.(c, request),
 			agents: {
 				workDir: tmpdir(),
 				skills: () => [],

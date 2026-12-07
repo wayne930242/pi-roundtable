@@ -13,6 +13,10 @@ import type { PromptScope, Prompts } from "../interactions/prompts.ts";
 import type { Logger } from "../kernel/log.ts";
 import type { HostEnv, LinkedSessions } from "../plugin-api/plugin.ts";
 import type { ToolTiers } from "../runtime/tool-tiers.ts";
+import type {
+	ChannelAttachmentBytes,
+	ChannelAttachmentRequest,
+} from "./channel-attachment.ts";
 import type { Judge } from "./providers.ts";
 
 /** A conversation's context use after its latest turn. */
@@ -166,6 +170,16 @@ export interface RuntimeDeps {
 	 * that predates 0.17 still type-checks.
 	 */
 	formatting?(channel: ChannelKey): string | undefined;
+	/**
+	 * Reads a file posted in a channel by its ids, through the chat surface that serves it
+	 * (`ChatSurface.readChannelAttachment`); undefined when that surface cannot. A runtime that
+	 * offers `read_attachment` by id passes it the channel its running turn is in, never one the
+	 * model names.
+	 */
+	channelAttachment?(
+		channel: ChannelKey,
+		request: ChannelAttachmentRequest,
+	): Promise<ChannelAttachmentBytes> | undefined;
 	/**
 	 * The agent server's per-agent settings, for agent turns. The runtime is built before the agent
 	 * server, so read this when a turn runs, not in the factory; it stays undefined on a host without

@@ -12,6 +12,10 @@ import type { Speaker } from "../identity/speakers.ts";
 import type { PromptScope, Prompts } from "../interactions/prompts.ts";
 import { PluginError } from "../kernel/errors.ts";
 import type {
+	ChannelAttachmentBytes,
+	ChannelAttachmentRequest,
+} from "./channel-attachment.ts";
+import type {
 	ChannelContext,
 	ChannelContextOptions,
 } from "./channel-context.ts";
@@ -245,6 +249,17 @@ export interface ChatSurface {
 		channel: ChannelKey,
 		ref: AttachmentRef,
 	): Promise<AttachmentContent>;
+	/**
+	 * A file posted with a message of `channel`, by the ids its channel context's `<attachment>`
+	 * line names: what `read_attachment` reads by id, always for the channel the running turn is
+	 * in, never one the model names. A message of another channel is not found. Reject with an
+	 * error whose `code` is a `ChannelAttachmentErrorCode`, and never name the file's address in it.
+	 * Absent = files of this surface's channels are read only when attached to a turn.
+	 */
+	readChannelAttachment?(
+		channel: ChannelKey,
+		request: ChannelAttachmentRequest,
+	): Promise<ChannelAttachmentBytes>;
 	/**
 	 * The most bytes of one attachment a turn takes from this surface, for a ref, a file, a stream
 	 * or a download alike; default 25 MiB (`MAX_ATTACHMENT_BYTES`), which Discord keeps. A larger

@@ -98,6 +98,13 @@ export class PiAgentRuntime implements AgentRuntime {
 				const reply = this.#turns.get(channel)?.channel;
 				return reply === undefined ? undefined : options.formatting?.(reply);
 			},
+			// The running turn's own channel, looked up when the model asks; no turn, no reader.
+			channelAttachment: (channel) => (request) => {
+				const reply = this.#turns.get(channel)?.channel;
+				return reply === undefined
+					? undefined
+					: options.channelAttachment?.(reply, request);
+			},
 			withholdsMemory: (channel) => this.#turns.get(channel)?.withheld === true,
 			runTask: (scope, task) => this.#runTask(scope, task),
 		});

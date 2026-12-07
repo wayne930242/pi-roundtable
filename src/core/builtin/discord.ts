@@ -299,6 +299,7 @@ export function discordPlugin(options: DiscordOptions): RoundtablePlugin {
 				intercomTexts,
 				// Built below, once the surface can read messages; called only after setup.
 				channelContext: (message, given) => context.of(message, given),
+				...(readCap === undefined ? {} : { attachmentReadMaxBytes: readCap }),
 				logger,
 				...(options.freshMarker === undefined
 					? {}
