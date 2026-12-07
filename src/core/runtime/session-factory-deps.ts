@@ -17,6 +17,7 @@ export interface SessionFactoryDeps {
 	/**
 	 * Reads a file of the channel the conversation's running turn is in, by its ids, asked when the
 	 * model calls; it answers undefined when no turn runs or that channel's surface cannot read one.
+	 * A worker's session (a task beside the turn) gets none.
 	 */
 	channelAttachment(channel: ChannelKey): ChannelAttachmentReader;
 	/** Whether the conversation's running turn loads no memory, as the agent server's option keeps a speaker out of it. */

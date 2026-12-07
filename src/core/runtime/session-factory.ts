@@ -380,9 +380,10 @@ export class SessionFactory {
 							},
 						]),
 				...sessionExtensions(this.plan, context, {
+					// A task reads the files of its store only, never its channel's by id.
 					readAttachment: readAttachmentExtension(
 						attachmentDir,
-						deps.channelAttachment(turnKey),
+						worker ? undefined : deps.channelAttachment(turnKey),
 					),
 					...(context.workspace
 						? { attachFile: attachFileExtension(context.workspace) }

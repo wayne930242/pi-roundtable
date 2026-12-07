@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -11,6 +11,7 @@ import {
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { createCanvas } from "canvas";
 import { Type } from "typebox";
+import { ownerAttachmentDir } from "./core/attachments/attachment-dir.ts";
 import type {
 	ChannelAttachmentBytes,
 	ChannelAttachmentRequest,
@@ -100,6 +101,34 @@ async function fixture(steps: FauxResponseStep[]) {
 			setup: () => ({
 				sessionTools: [
 					{
+						name: "probe",
+						phase: "tools",
+						snapshot: () => ({
+							revision: 0,
+							factory: (session) => (pi) => {
+								// Runs a task beside the conversation that may read attachments, as a worker does.
+								pi.registerTool({
+									name: "probe_task",
+									label: "probe_task",
+									description: "Run a task beside this conversation.",
+									parameters: Type.Object({}),
+									execute: async () => {
+										const report = await session.runTask({
+											selection: { tools: ["read_attachment"], groups: [] },
+											text: "read the picture",
+											timeoutMs: 10_000,
+											exclude: [],
+										});
+										return {
+											content: [{ type: "text", text: report }],
+											details: undefined,
+										};
+									},
+								});
+							},
+						}),
+					},
+					{
 						name: "compactor",
 						phase: "tools",
 						snapshot: () => ({
@@ -153,19 +182,39 @@ async function fixture(steps: FauxResponseStep[]) {
 	);
 	return {
 		asked,
+		dir,
 		run: () =>
 			harness.turns.run({
 				channel: "fake:10",
 				kind: "owner",
 				text: "what is in the picture?",
 				speaker: OWNER_SPEAKER,
-				selection: { id: "read", tools: ["read_attachment"], groups: [] },
+				selection: {
+					id: "read",
+					tools: ["read_attachment", "probe_task"],
+					groups: [],
+				},
 			}),
 		close: async () => {
 			await harness.stop();
 			rmSync(dir, { recursive: true, force: true });
 		},
 	};
+}
+
+type Context = {
+	messages: readonly { role: string; isError?: boolean; content?: unknown }[];
+};
+
+/** Records the last tool result the model got. */
+function record(context: Context, seen: ToolSeen[]): void {
+	const result = context.messages.findLast((m) => m.role === "toolResult");
+	const parts = (result?.content ?? []) as { type: string; text?: string }[];
+	seen.push({
+		text: parts.map((p) => p.text ?? "").join(""),
+		images: parts.filter((p) => p.type === "image").length,
+		isError: result?.isError === true,
+	});
 }
 
 /** Calls read_attachment, then records what came back before answering. */
@@ -228,6 +277,58 @@ test("a file posted in another channel is not found from fake:10", async () => {
 				images: 0,
 				isError: true,
 			},
+		]);
+	} finally {
+		await f.close();
+	}
+});
+
+test("a task beside a turn of fake:10 reads no channel file by id; its store's files, saved context files too, it still reads", async () => {
+	const seen: ToolSeen[] = [];
+	const call = (args: Record<string, string>) =>
+		fauxAssistantMessage(fauxToolCall("read_attachment", args), {
+			stopReason: "toolUse",
+		});
+	const f = await fixture([
+		fauxAssistantMessage(fauxToolCall("probe_task", {}), {
+			stopReason: "toolUse",
+		}),
+		// The task's session.
+		call({ id: "30", message: "20" }),
+		(context: Context) => {
+			record(context, seen);
+			return call({ id: "40" });
+		},
+		(context: Context) => {
+			record(context, seen);
+			return call({ file: "m-0-notes.txt" });
+		},
+		(context: Context) => {
+			record(context, seen);
+			return fauxAssistantMessage("Task done.");
+		},
+		// The turn again.
+		fauxAssistantMessage("Done."),
+	]);
+	try {
+		const store = ownerAttachmentDir(f.dir, "fake:10");
+		mkdirSync(store, { recursive: true });
+		writeFileSync(join(store, "ctx-40-0-map.png"), png());
+		writeFileSync(join(store, "m-0-notes.txt"), "the notes");
+		expect((await f.run()).ok).toBe(true);
+		expect(f.asked).toEqual([]);
+		expect(seen).toEqual([
+			{
+				text: expect.stringContaining("cannot read channel files by id"),
+				images: 0,
+				isError: true,
+			},
+			{
+				text: expect.stringContaining('"ctx-40-0-map.png" (image/png'),
+				images: 1,
+				isError: false,
+			},
+			{ text: "the notes", images: 0, isError: false },
 		]);
 	} finally {
 		await f.close();
