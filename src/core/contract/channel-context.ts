@@ -89,7 +89,7 @@ export interface ChannelContextOptions {
 	 * as `undefined`. Default: none, every turn of a channel is one conversation's.
 	 */
 	conversation?: (message: InboundMessage) => string | undefined;
-	/** Which attachments of the kept messages are fetched for the turn; none by default. */
+	/** Which attachments of the kept messages are fetched for the turn; by default up to 4 images. */
 	attachments?: ChannelContextAttachmentOptions;
 }
 
@@ -132,8 +132,8 @@ export interface ChannelContextSource {
 /** What `ChannelContextOptions.attachments` asks of the images in the kept messages. */
 export interface ChannelContextAttachmentOptions {
 	/**
-	 * How many images are fetched, at most, the newest first; default 0, none. At most 4, as many
-	 * as a turn carries. A PNG, JPEG, GIF or WebP that cannot be fetched, is larger than
+	 * How many images are fetched, at most, the newest first; default 4, as many as a turn carries,
+	 * and at most that; 0 fetches none. A PNG, JPEG, GIF or WebP that cannot be fetched, is larger than
 	 * `maxBytes`, or cannot be decoded is skipped and named in its message's text.
 	 */
 	images?: number;
@@ -191,13 +191,14 @@ export interface ChannelContextMessage {
 export interface ChannelContext {
 	/** Oldest first; never empty. */
 	readonly messages: readonly ChannelContextMessage[];
-	/** The delimited block `withChannelContext` appends to a turn's text; it says nothing of images, `withChannelContext` adds that. */
+	/** The delimited block `turnAssembly` appends to a turn's text; it says nothing of images, `turnAssembly` adds that. */
 	readonly text: string;
 	/**
 	 * The images of the messages, newest first, as `TurnAttachments.images`: fetched for the call
-	 * when `ChannelContextOptions.attachments.images` asked for some, prepared as a turn's own
-	 * images are, and never stored or logged; absent or empty otherwise. Pass them to the turn with
-	 * `withChannelContextImages`.
+	 * unless `ChannelContextOptions.attachments.images` is 0 (by default up to 4), prepared as a
+	 * turn's own images are, and never stored or logged; absent or empty otherwise. Pass them to the
+	 * turn with `turnAssembly`; a caller that drops them downloads them for nothing, so
+	 * it asks for `attachments: { images: 0 }`.
 	 */
 	readonly images?: readonly ModelImage[];
 }
@@ -282,7 +283,7 @@ export function formatChannelContext(
 
 /**
  * The `CHANNEL_CONTEXT` service: a claim that wants the messages around the one that addressed the
- * assistant reads them here, whatever the surface, and appends them with `withChannelContext`.
+ * assistant reads them here, whatever the surface, or hands this reader to `turnAssembly`.
  * `DISCORD.channelContext` answers the same for Discord.
  */
 export interface ChannelContexts {
@@ -305,27 +306,25 @@ const CONTEXT_IMAGES_NOTE =
 	"Pictures posted in the channel messages above are shown to you among this turn's images, the newest first.";
 
 /**
- * The turn's text, then its channel context when there is one, as `withReference` adds a replied-to
- * message. `imagesKept` is how many of the context's images the turn carries, as
- * `withChannelContextImages` reports; above zero the block says so, and it never does otherwise.
+ * The turn's text, then its channel context when there is one, and the pictures note when the
+ * turn carries `imagesKept` of the context's images. The core's turn assembly and
+ * `withChannelContext` share it; no entry exports it.
  */
-export function withChannelContext(
+export function appendChannelContext(
 	text: string,
 	context: ChannelContext | undefined,
-	imagesKept = 0,
+	imagesKept: number,
 ): string {
 	if (!context) return text;
 	return `${text}\n\n${context.text}${imagesKept > 0 ? `\n${CONTEXT_IMAGES_NOTE}` : ""}`;
 }
 
 /**
- * The turn's attachments with the context's images after its own, at most as many images as a turn
- * carries (4); the turn's own images come first and are never displaced, so a turn that already
- * carries four takes none, and an image crowded out is not noted anywhere. `kept` is how many of
- * the context's images made it, the newest first; give it to `withChannelContext` so the block says
- * so only for images the turn has. The attachments are untouched without a context or images.
+ * The turn's attachments with the context's images after its own, at most `MAX_TURN_IMAGES`, and
+ * how many of the context's made it. The core's turn assembly and `withChannelContextImages` share
+ * it; no entry exports it.
  */
-export function withChannelContextImages(
+export function mergeContextImages(
 	attachments: TurnAttachments,
 	context: ChannelContext | undefined,
 ): { attachments: TurnAttachments; kept: number } {
@@ -336,4 +335,33 @@ export function withChannelContextImages(
 		attachments: { ...attachments, images },
 		kept: Math.max(0, images.length - attachments.images.length),
 	};
+}
+
+/**
+ * The turn's text, then its channel context when there is one, as `withReference` adds a replied-to
+ * message. `imagesKept` is how many of the context's images the turn carries, as
+ * `withChannelContextImages` reports; above zero the block says so, and it never does otherwise.
+ * @deprecated Since 0.57: use `turnAssembly` from `pi-roundtable/kit`, which wires the text and the images together; goes away in 1.0.
+ */
+export function withChannelContext(
+	text: string,
+	context: ChannelContext | undefined,
+	imagesKept = 0,
+): string {
+	return appendChannelContext(text, context, imagesKept);
+}
+
+/**
+ * The turn's attachments with the context's images after its own, at most as many images as a turn
+ * carries (4); the turn's own images come first and are never displaced, so a turn that already
+ * carries four takes none, and an image crowded out is not noted anywhere. `kept` is how many of
+ * the context's images made it, the newest first; give it to `withChannelContext` so the block says
+ * so only for images the turn has. The attachments are untouched without a context or images.
+ * @deprecated Since 0.57: use `turnAssembly` from `pi-roundtable/kit`, which wires the text and the images together; goes away in 1.0.
+ */
+export function withChannelContextImages(
+	attachments: TurnAttachments,
+	context: ChannelContext | undefined,
+): { attachments: TurnAttachments; kept: number } {
+	return mergeContextImages(attachments, context);
 }

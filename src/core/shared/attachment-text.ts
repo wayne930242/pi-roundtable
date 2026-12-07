@@ -87,7 +87,7 @@ export interface AttachmentText {
 	/**
 	 * The characters from `offset`, at most `limit` of them; a PDF's text starts with
 	 * `[PDF, <n> pages]`, or `[PDF, <n> pages; text of the first <m> only]` when it stopped after
-	 * 2,000 pages or 5,000,000 characters.
+	 * 2,000 pages, 250,000 characters on one page, or 5,000,000 characters in total.
 	 */
 	text: string;
 	/** Where this piece starts. */

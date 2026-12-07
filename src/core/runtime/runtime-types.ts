@@ -4,6 +4,10 @@ import type {
 	ExtensionFactory,
 	ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
+import type {
+	ChannelAttachmentBytes,
+	ChannelAttachmentRequest,
+} from "../contract/channel-attachment.ts";
 import type { ImageDrawer } from "../contract/providers.ts";
 import type { AgentSessions, LoadedSkill } from "../contract/runtime.ts";
 import type { ChannelKey } from "../domain/conversation.ts";
@@ -108,6 +112,14 @@ export interface PiAgentRuntimeOptions {
 	 * persona.
 	 */
 	formatting?: (channel: ChannelKey) => string | undefined;
+	/**
+	 * Reads a file posted in a channel by its ids, as `RuntimeDeps.channelAttachment`: what
+	 * `read_attachment` reads by id, for the channel the conversation's running turn is in.
+	 */
+	channelAttachment?: (
+		channel: ChannelKey,
+		request: ChannelAttachmentRequest,
+	) => Promise<ChannelAttachmentBytes> | undefined;
 	/** The lowest tier that may use each tool; the default names the core's tools and leaves the rest to the owner. */
 	toolTiers?: ToolTiers;
 	/**

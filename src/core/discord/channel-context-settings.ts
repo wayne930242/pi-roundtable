@@ -28,7 +28,10 @@ export const CHANNEL_CONTEXT_DEFAULTS: Readonly<
 	authors: () => undefined,
 	starter: false,
 	conversation: () => undefined,
-	attachments: Object.freeze({ images: 0, maxBytes: 10 * 1024 * 1024 }),
+	attachments: Object.freeze({
+		images: MAX_TURN_IMAGES,
+		maxBytes: 10 * 1024 * 1024,
+	}),
 });
 
 /** The host's options, then the call's, over the defaults; the attachments' members merge one by one. */

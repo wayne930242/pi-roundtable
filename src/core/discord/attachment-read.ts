@@ -1,4 +1,11 @@
 import type { Client } from "discord.js";
+import type {
+	ChannelAttachmentBytes,
+	ChannelAttachmentErrorCode,
+	ChannelAttachmentRequest,
+} from "../contract/channel-attachment.ts";
+import { parseChannelKey } from "../contract/surface.ts";
+import type { ChannelKey } from "../domain/conversation.ts";
 import { boundedBody } from "./context-images.ts";
 
 /** Which file `DISCORD.readAttachment` reads: one attachment of one message in a channel the caller names. */
@@ -13,21 +20,8 @@ export interface AttachmentReadRequest {
 	maxBytes?: number;
 }
 
-/** One file's bytes, read from Discord as it is now. */
-export interface AttachmentBytes {
-	/** The file's id, as asked for. */
-	id: string;
-	name: string;
-	/** Empty when Discord does not say. */
-	contentType: string;
-	/** The number of bytes read, which is `bytes.byteLength`. */
-	size: number;
-	bytes: Uint8Array;
-	/** The title the uploader gave it, when there is one. */
-	title?: string;
-	/** The description the uploader gave it, such as its alt text, when there is one. */
-	description?: string;
-}
+/** One file's bytes, read from Discord as it is now: the surface-neutral `ChannelAttachmentBytes`. */
+export type AttachmentBytes = ChannelAttachmentBytes;
 
 /**
  * Why a file was not read: `not-found` (no such channel, message, or file on the message, or one
@@ -36,12 +30,7 @@ export interface AttachmentBytes {
  * time, or answered with another error; trying later may work), `invalid` (the call's `maxBytes` is
  * not a positive whole number).
  */
-export type AttachmentReadErrorCode =
-	| "invalid"
-	| "not-found"
-	| "too-large"
-	| "gone"
-	| "unavailable";
+export type AttachmentReadErrorCode = ChannelAttachmentErrorCode;
 
 /** What `DISCORD.readAttachment` rejects with; `message` names the request, never the file's URL. */
 export class AttachmentReadError extends Error {
@@ -177,6 +166,29 @@ export async function readAttachment(
 		...(file.title ? { title: file.title } : {}),
 		...(file.description ? { description: file.description } : {}),
 	};
+}
+
+/**
+ * `ChatSurface.readChannelAttachment` for Discord: the message is looked up in the channel of the
+ * key only, whatever else the request carries, under the host's cap (default 10 MiB).
+ */
+export function readChannelFile(
+	source: AttachmentSource,
+	channel: ChannelKey,
+	request: ChannelAttachmentRequest,
+	hostCap = ATTACHMENT_READ_MAX_BYTES,
+): Promise<AttachmentBytes> {
+	const { messageId, attachmentId, maxBytes } = request;
+	return readAttachment(
+		source,
+		{
+			messageId,
+			attachmentId,
+			...(maxBytes === undefined ? {} : { maxBytes }),
+			channelId: parseChannelKey(channel).id,
+		},
+		{ maxBytes: hostCap },
+	);
 }
 
 function safeUrl(raw: string): string | undefined {

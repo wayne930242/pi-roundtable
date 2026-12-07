@@ -22,7 +22,11 @@ export function withAttachmentsBlock(
 ): string {
 	const lines: string[] = [];
 	for (const file of attachments.files) {
-		const origin = file.fromReference ? ", from the replied-to message" : "";
+		const origin = file.fromContext
+			? ", from the channel messages; not shown, read it with read_attachment"
+			: file.fromReference
+				? ", from the replied-to message"
+				: "";
 		// read_attachment reads no file over the size every surface takes; tools that take files can.
 		const large =
 			file.size > MAX_ATTACHMENT_BYTES

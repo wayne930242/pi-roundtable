@@ -1,4 +1,5 @@
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import type { ChannelAttachmentRequest } from "../contract/channel-attachment.ts";
 import type {
 	AgentRuntime,
 	AgentSessions,
@@ -175,6 +176,11 @@ export function runtimePlugin(
 			const agents = () => options.agents?.current();
 			const formatting = (channel: ChannelKey) =>
 				supportOf(context.surfaces.of(channel), channel).formatting;
+			const channelAttachment = (
+				channel: ChannelKey,
+				request: ChannelAttachmentRequest,
+			) =>
+				context.surfaces.of(channel)?.readChannelAttachment?.(channel, request);
 			const running: AgentRuntime = providers.filled.has("runtime")
 				? providers.runtime(
 						runtimeDeps({
@@ -185,6 +191,7 @@ export function runtimePlugin(
 							toolTiers: context.toolTiers,
 							prompts,
 							formatting,
+							channelAttachment,
 							agents,
 							confirmations: heldActions,
 							judge: providers.judge,
@@ -243,6 +250,7 @@ export function runtimePlugin(
 						},
 						prompts,
 						formatting,
+						channelAttachment,
 						logger,
 						...(options.interimText
 							? { interimText: options.interimText }

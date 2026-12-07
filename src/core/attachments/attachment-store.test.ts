@@ -157,7 +157,9 @@ describe("AttachmentStore.turnAttachments", () => {
 			expect(file.path).toBe(join(dir, file.file));
 			expect(existsSync(file.path)).toBe(true);
 		}
-		expect((await readAttachment(dir, data.file)).text).toBe('{"a":1}');
+		expect(await readAttachment(dir, data.file)).toMatchObject({
+			text: '{"a":1}',
+		});
 		expect(existsSync(image.path)).toBe(false);
 	});
 
@@ -180,7 +182,7 @@ describe("AttachmentStore.turnAttachments", () => {
 		},
 	);
 
-	test("read_attachment gives the image guidance for the turn that took the file", async () => {
+	test("read_attachment refuses an image a turn kept from the model, and reads one it showed as an image", async () => {
 		const { store: attachments, dataDir } = store();
 		const image = { ...(await png()), name: "drawing" };
 		const hidden = await attachments.save(CHANNEL, ADA, image);
@@ -193,9 +195,10 @@ describe("AttachmentStore.turnAttachments", () => {
 		await expect(readAttachment(dir, hidden.file)).rejects.toThrow(
 			"This image is not shown to you; use a document tool that reads image files.",
 		);
-		await expect(readAttachment(dir, shown.file)).rejects.toThrow(
-			"Images are shown to you directly; audio or video can go to a tool that takes files.",
-		);
+		expect(await readAttachment(dir, shown.file)).toMatchObject({
+			kind: "image",
+			mimeType: "image/png",
+		});
 	});
 
 	test("invalid image limits leave staged files available", async () => {

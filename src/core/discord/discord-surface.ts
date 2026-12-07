@@ -11,6 +11,7 @@ import type {
 	AgentChannels,
 	DashboardBoard,
 } from "../contract/agent-channels.ts";
+import type { ChannelAttachmentRequest } from "../contract/channel-attachment.ts";
 import type {
 	ChannelContext,
 	ChannelContextOptions,
@@ -36,6 +37,11 @@ import type { MemberJoinedEvent } from "../plugin-api/event-types.ts";
 import { chunksFor } from "../presentation/reply-chunks.ts";
 import { threadsOfHost } from "../threads/host-threads.ts";
 import { DiscordAgentChannels, DiscordDashboard } from "./agent-discord.ts";
+import {
+	type AttachmentSource,
+	discordAttachmentSource,
+	readChannelFile,
+} from "./attachment-read.ts";
 import type { ContextSourceMessage } from "./channel-context.ts";
 import { discordChannelExecutor } from "./channel-executor.ts";
 import { channelInfoOf } from "./channel-info.ts";
@@ -94,6 +100,10 @@ export interface DiscordSurfaceOptions {
 	inboundGate?: InboundGate;
 	/** `ChatSurface.refuseStopping`, such as catch-up's; without it routing tells the channel. */
 	refuseStopping?: (message: InboundMessage) => Promise<boolean>;
+	/** The host's cap on one file `readChannelAttachment` reads (`discord.attachmentRead.maxBytes`); default 10 MiB. */
+	attachmentReadMaxBytes?: number;
+	/** Where `readChannelAttachment` looks a message up; the client's messages unless a test gives another. */
+	attachmentSource?: AttachmentSource;
 	/** Reads the channel context of an addressed message; without it the surface has none. */
 	channelContext?: (
 		message: InboundMessage,
@@ -157,6 +167,18 @@ export class DiscordSurface
 		options?: ChannelContextOptions,
 	): Promise<ChannelContext | undefined> =>
 		this.#options.channelContext?.(message, options);
+
+	/** See `ChatSurface.readChannelAttachment`. */
+	readChannelAttachment = (
+		channel: ChannelKey,
+		request: ChannelAttachmentRequest,
+	) =>
+		readChannelFile(
+			this.#options.attachmentSource ?? discordAttachmentSource(this.#client),
+			channel,
+			request,
+			this.#options.attachmentReadMaxBytes,
+		);
 
 	/** The discord.js client, with which the agent guild's place provider checks its stored channels. */
 	client(): Client {

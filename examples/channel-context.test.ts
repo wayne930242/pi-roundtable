@@ -1,9 +1,19 @@
 import { expect, test } from "bun:test";
-import type { ChatSurface, InboundMessage } from "pi-roundtable";
+import type {
+	ChatSurface,
+	InboundMessage,
+	RuntimeDeps,
+	TurnRequest,
+} from "pi-roundtable";
 import type { ChannelContext } from "pi-roundtable/discord";
 import { fakeDiscord, testPlugin } from "pi-roundtable/testing";
 import { tavern } from "./channel-context.ts";
-import { createEchoRuntime } from "./echo-runtime.ts";
+import { EchoRuntime } from "./echo-runtime.ts";
+
+// The tavern's messages here carry no files, so nothing is saved under it.
+const dataDir = "/nonexistent/tavern-data";
+
+const PICTURE = { data: "iVBORw0KGgo=", mimeType: "image/png" };
 
 const AROUND: ChannelContext = {
 	messages: [
@@ -38,9 +48,10 @@ function addressed(extra: Partial<InboundMessage> = {}): InboundMessage {
 	};
 }
 
-async function serving() {
+async function serving(around: ChannelContext = AROUND) {
 	const asked: { message: InboundMessage; keep?: number }[] = [];
 	const replies: string[] = [];
+	const requests: TurnRequest[] = [];
 	// The Discord surface as far as the turn's reply goes: `context.turns` posts through it.
 	const surface: ChatSurface = {
 		surface: "discord",
@@ -49,9 +60,19 @@ async function serving() {
 			replies.push(reply.chunks.join(""));
 		},
 	};
-	const harness = await testPlugin(tavern(["500"]), {
+	// The echo runtime, recording each turn it is asked to run.
+	const runtime = (deps: RuntimeDeps) => {
+		const echo = new EchoRuntime(deps);
+		const runTurn = echo.runTurn.bind(echo);
+		echo.runTurn = (request) => {
+			requests.push(request);
+			return runTurn(request);
+		};
+		return echo;
+	};
+	const harness = await testPlugin(tavern(["500"], dataDir), {
 		surfaces: [surface],
-		providers: { runtime: createEchoRuntime },
+		providers: { runtime },
 		services: [
 			fakeDiscord({
 				channelContext: async (message, options) => {
@@ -59,12 +80,12 @@ async function serving() {
 						message,
 						...(options?.keep ? { keep: options.keep } : {}),
 					});
-					return AROUND;
+					return around;
 				},
 			}).service,
 		],
 	});
-	return { asked, replies, harness };
+	return { asked, replies, requests, harness };
 }
 
 test("an addressed message's turn carries the channel context after its text", async () => {
@@ -84,5 +105,15 @@ test("a message that does not address the assistant gets no turn and reads nothi
 	await harness.conversations.handle(addressed({ mentionsBot: false }));
 	expect(asked).toEqual([]);
 	expect(replies).toEqual([]);
+	await harness.stop();
+});
+
+test("the context's pictures come with the turn, and its text says so", async () => {
+	const { requests, harness } = await serving({ ...AROUND, images: [PICTURE] });
+	await harness.conversations.handle(addressed());
+	expect(requests[0]?.attachments?.images).toEqual([PICTURE]);
+	expect(requests[0]?.text).toContain(
+		"Pictures posted in the channel messages above are shown to you",
+	);
 	await harness.stop();
 });

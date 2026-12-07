@@ -5,6 +5,7 @@ import {
 } from "../attachments/attachment-expiry.ts";
 import { MAX_ATTACHMENT_BYTES } from "../attachments/attachment-fetcher.ts";
 import { isAttachmentName, plainText } from "../attachments/attachment-name.ts";
+import { sniffImageType } from "../attachments/image-prep.ts";
 import { AttachmentExpiredError } from "../attachments/tool-attachment.ts";
 import {
 	ATTACHMENT_TEXT_LIMIT,
@@ -15,16 +16,29 @@ import {
 /** Characters returned per read; the model can ask for a later offset. */
 export const READ_LIMIT = ATTACHMENT_TEXT_LIMIT;
 
-export interface ReadResult {
+/** A file read as text: one piece of it. */
+export interface TextRead {
+	kind: "text";
 	text: string;
 	/** Characters in the whole extracted text. */
 	total: number;
 }
 
+/** A file whose bytes are an image the model reads (PNG, JPEG, GIF or WebP), as stored. */
+export interface ImageRead {
+	kind: "image";
+	/** The type its bytes show. */
+	mimeType: string;
+	bytes: Uint8Array;
+}
+
+export type ReadResult = TextRead | ImageRead;
+
 /**
- * Reads a stored attachment as text: plain text files directly, PDFs through unpdf.
- * Other files are refused with a message naming what can take them.
- * `file` must be a name inside `dir`; paths are rejected.
+ * Reads a stored attachment: an image the model reads, judged by its bytes, as its bytes; plain
+ * text files directly and PDFs through unpdf, as text. Other files are refused with a message
+ * naming what can take them, and so is an upload kept from the model. `file` must be a name
+ * inside `dir`; paths are rejected.
  */
 export async function readAttachment(
 	dir: string,
@@ -57,11 +71,24 @@ export async function readAttachment(
 		// A file system error names the path on the host; the model sees only the attachment's name.
 		throw new Error(`"${plainText(file)}" could not be read`);
 	}
+	return readBytes(file, bytes, offset);
+}
+
+/** The bytes of a file named `name`: an image the model reads as it is, anything else as text. */
+export async function readBytes(
+	name: string,
+	bytes: Uint8Array,
+	offset = 0,
+	contentType?: string,
+): Promise<ReadResult> {
+	const mimeType = sniffImageType(bytes);
+	if (mimeType) return { kind: "image", mimeType, bytes };
 	const { text, total } = await readAttachmentText({
-		name: file,
+		name,
+		...(contentType ? { contentType } : {}),
 		bytes,
 		offset: Math.max(0, Math.floor(offset)),
 		limit: READ_LIMIT,
 	});
-	return { text, total };
+	return { kind: "text", text, total };
 }

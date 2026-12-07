@@ -88,6 +88,12 @@ export type {
 } from "./core/contract/attachments.ts";
 export { AttachmentRefusal } from "./core/contract/attachments.ts";
 export type {
+	ChannelAttachmentBytes,
+	ChannelAttachmentErrorCode,
+	ChannelAttachmentReader,
+	ChannelAttachmentRequest,
+} from "./core/contract/channel-attachment.ts";
+export type {
 	ChannelContextSource,
 	ChannelContextSourceAttachment,
 	ChannelContexts,

@@ -125,6 +125,15 @@ const endedFooter = (card: OpenCard) => {
 	return note ? messages().cardNoteLine(note) : "";
 };
 
+/** An untouched blank is not an answer. Clearing one's own prefill, or resubmitting it, is. */
+function changesDraft(
+	value: string | undefined,
+	prefill: string | undefined,
+	draft: string | undefined,
+): boolean {
+	return value !== draft && (value !== undefined || prefill !== undefined);
+}
+
 /**
  * A menu pick, Submit or the submitted form of a questionnaire card. The press is deferred first
  * (the audience lookup may take a while), then the audience and the card are checked: a refusal
@@ -168,16 +177,16 @@ export async function answerDeferred(
 		const { texts, note } = formFields(form, (field) =>
 			interaction.fields.getTextInputValue(field),
 		);
-		// The form opened with what this user wrote before, not the shared draft; a field they left as
-		// it was is no change of theirs, so it must not overwrite what another wrote there since.
 		const before = form.written.get(by.user.id);
 		const own: Written = { texts: [] };
 		for (const [i, value] of texts) {
 			own.texts[i] = value.trim() || undefined;
-			if (own.texts[i] !== before?.texts[i]) form.draft.texts[i] = own.texts[i];
+			if (changesDraft(own.texts[i], before?.texts[i], form.draft.texts[i]))
+				form.draft.texts[i] = own.texts[i];
 		}
 		own.note = note.trim() || undefined;
-		if (own.note !== before?.note) form.draft.note = own.note;
+		if (changesDraft(own.note, before?.note, form.draft.note))
+			form.draft.note = own.note;
 		form.written.set(by.user.id, own);
 	}
 	if (!submits) {

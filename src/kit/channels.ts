@@ -19,3 +19,13 @@ export { channelQueue } from "../core/routing/channel-queue.ts";
 export { withReference } from "../core/routing/message-text.ts";
 export { answersAuthor } from "../core/routing/peer-bots.ts";
 export { outcome, settleTurn } from "../core/routing/settle-turn.ts";
+export type {
+	AssembledTurn,
+	CollectAttachments,
+	ContextFileOptions,
+	TurnAssembly,
+	TurnAssemblyOptions,
+	TurnContextPolicy,
+	TurnContextReader,
+} from "../core/routing/turn-assembly.ts";
+export { turnAssembly } from "../core/routing/turn-assembly.ts";
