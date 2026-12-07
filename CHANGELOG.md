@@ -5,6 +5,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-08
+
+### Added
+
+- `turnAssembly` in `pi-roundtable/kit` builds a chat turn's `{ text, attachments }` (`AssembledTurn`) from every piece it has: the message's text with its reply quote and forward, its own files and images, and the channel context's text and images, the turn's own images first, within the four a turn carries, with the pictures note only when some fitted. `turn(message, { forwarder, context? })` reads the context once; `steer(message, { forwarder })` never reads it. The `context` policy is required (`TurnContextPolicy` or `false`), so a claim cannot leave the context out by accident; `images` sets how many of the context's images the turn carries, and `files` (`ContextFileOptions`) saves the context's files into the attachment store as `ctx-<id>-0-<name>`, images apart from documents, for `read_attachment` and tools; a saved file is listed in `## Attachments` as from the channel messages and not shown (`StoredAttachment.fromContext`). `collect` (`CollectAttachments`) replaces the core collector, such as the sandbox's `collectPiAttachments`. A context read that fails is logged and the turn runs without it; options that could never work throw when the assembly is built. Types: `TurnAssembly`, `TurnAssemblyOptions`, `TurnContextPolicy`, `TurnContextReader`. The agent server builds its turns through it.
+- `read_attachment` reads a file of the channel messages by id: `{ id, message }`, the `id` and `message` of an `<attachment>` line in a turn's channel context, instead of a `file` name (give exactly one of them). A file a turn saved from the channel messages (`ctx-<id>-0-<name>`) is read from the conversation's store; any other is read through the new optional `ChatSurface.readChannelAttachment(channel, request)` (`ChannelAttachmentRequest`, `ChannelAttachmentBytes`, `ChannelAttachmentErrorCode`, from the main entry), always in the channel the running turn is in: the model names no channel, a message of another channel is not found, and a task a turn runs beside it reads no channel file by id, only its store's. The Discord surface implements it over `DISCORD.readAttachment`, under `discord.attachmentRead.maxBytes` and at most 25 MiB. `RuntimeDeps.channelAttachment` and `PiAgentRuntimeOptions.channelAttachment` hand the reader to a runtime of your own, and `readAttachmentExtension(dir, reader?)` from `pi-roundtable/kit` takes it as a `ChannelAttachmentReader` bound to the conversation's channel. `AttachmentBytes` and `AttachmentReadErrorCode` of `pi-roundtable/discord` are now aliases of `ChannelAttachmentBytes` and `ChannelAttachmentErrorCode`, the same shapes. The tool's tier is unchanged (member), and an upload kept from the model stays refused.
+
+### Changed
+
+- Channel context images are on by default: `ChannelContextAttachmentOptions.images` defaults to 4 (it was 0), so a turn in an agent's channel now carries up to four of the newest images posted in the channel messages, after its own. A host turns this off with `discord.channelContext.attachments.images: 0`. A plugin that calls `DISCORD.channelContext` or `CHANNEL_CONTEXT.read` itself and drops `context.images` now downloads them for nothing: pass `attachments: { images: 0 }`, or build the turn with `turnAssembly`, which carries them. The sandbox's channel context still reads no images.
+- `read_attachment` reads images: a stored PNG, JPEG, GIF or WebP (judged by its bytes) comes back as a text line and one image part, prepared (scaled down) as a turn's images are, instead of being refused. An upload a turn kept from the model (`modelImages: 0`) is still refused, and text and PDF files read as before. The sandbox worker's `read_attachment` reads its stored images the same way.
+
+### Deprecated
+
+- `withChannelContext` and `withChannelContextImages` from `pi-roundtable/discord` are deprecated since 0.57 and go away in 1.0: use `turnAssembly` from `pi-roundtable/kit`, which wires the context's text and images together. A claim that called only one of them lost the context's images, or their note, without an error. Both still work as before.
+
+### Fixed
+
+- Resubmitting your text or note on a shared Discord questionnaire restores it if someone else changed the draft.
+- PDF text extraction now stops at 250,000 characters on a single page or 5,000,000 across the document without collecting the entire oversized page first.
+
 ## [0.56.0] - 2026-12-06
 
 ### Added
