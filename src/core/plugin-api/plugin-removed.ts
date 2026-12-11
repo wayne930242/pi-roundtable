@@ -36,15 +36,35 @@ const REMOVED_EVENT = {
 		"hear serviceStarted instead, which names the plugin and service whose background start ended",
 } as const;
 
+/** The fields a plugin has; what it adds (tools, services, channels and so on) setup returns. */
+const PLUGIN_FIELDS = [
+	"name",
+	"migrations",
+	"identities",
+	"providers",
+	"provides",
+	"requires",
+	"replaces",
+	"hostAccess",
+	"setup",
+	"preflight",
+] as const satisfies readonly (keyof RoundtablePlugin)[];
+
 /**
- * Refuses a plugin that still has a field of 0.1.0 that is gone, naming what replaces it, so it
- * fails where it is written or when the host links it instead of being ignored.
+ * Refuses a plugin that still has a field of 0.1.0 that is gone, naming what replaces it, or a
+ * field a plugin does not have, such as a part setup should return, so it fails where it is
+ * written or when the host links it instead of being ignored.
  */
 export function refuseRemovedFields(plugin: RoundtablePlugin): void {
 	for (const [field, replacement] of Object.entries(REMOVED_PLUGIN_FIELDS))
 		if (field in plugin)
 			throw new PluginError(
 				`plugin ${plugin.name}: "${field}" was removed in 0.2.0; ${replacement}.`,
+			);
+	for (const field of Object.keys(plugin))
+		if (!(PLUGIN_FIELDS as readonly string[]).includes(field))
+			throw new PluginError(
+				`plugin ${plugin.name}: a plugin has no field "${field}". Its fields are ${PLUGIN_FIELDS.join(", ")}; return what it adds, such as tools or services, from setup.`,
 			);
 }
 

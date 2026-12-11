@@ -67,7 +67,7 @@ export function webConsole(options: WebConsoleOptions): RoundtablePlugin {
 	const { auth } = settings;
 	const rooms = settings.panes.includes("rooms");
 	const schedules = settings.panes.includes("schedules");
-	// The agents' webhook tools are defined with the plugin; they reach the webhooks once it is set up.
+	// The agents' webhook tools, which setup contributes, reach the webhooks once it has made them.
 	const slot: WebhooksSlot = {};
 	const migrations = [
 		...(rooms
@@ -87,7 +87,6 @@ export function webConsole(options: WebConsoleOptions): RoundtablePlugin {
 		provides: rooms
 			? [WEB_APP, ROOM_LAYOUT, CONNECTOR_ADD_REQUESTS]
 			: [WEB_APP],
-		...(rooms ? { tools: webhookTools(slot) } : {}),
 		// `none` and `password` speak for one principal through this identity; a verifier or a sign-in brings its own.
 		...(auth.mode !== "none" && auth.mode !== "password"
 			? {}
@@ -456,6 +455,7 @@ async function build(
 		logger,
 	});
 	return {
+		...(rooms ? { tools: webhookTools(slot) } : {}),
 		services: [
 			{
 				name: "web-console",

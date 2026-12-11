@@ -264,6 +264,24 @@ describe("the host's lifecycle hooks", () => {
 			expect(setUp).toBe(false);
 		});
 
+		test("a field a plugin does not have, such as a part setup returns, is refused before set up", async () => {
+			let setUp = false;
+			const error = await refused({
+				name: "misplaced",
+				tools: [],
+				setup: () => {
+					setUp = true;
+					return { services: [recorded("a1", [])] };
+				},
+			});
+			expect(error).toBeInstanceOf(PluginError);
+			expect((error as Error).message).toContain(
+				'plugin misplaced: a plugin has no field "tools"',
+			);
+			expect((error as Error).message).toContain("from setup");
+			expect(setUp).toBe(false);
+		});
+
 		test("is refused for the interactions part, naming the Discord registrar", async () => {
 			const error = await refused({
 				name: "old",

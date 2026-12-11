@@ -197,6 +197,12 @@ describeDb("making, archiving and grouping agents over a real host", () => {
 		await forgetMadeRows();
 	});
 
+	test("the knights carry the webhook tools of their rooms", () => {
+		const { agentTools } = app.host.context.sessions();
+		for (const tool of ["webhook_create", "webhook_list", "webhook_revoke"])
+			expect(agentTools).toContain(tool);
+	});
+
 	test("an owner makes an agent through the agent server, and its room appears; a member cannot", async () => {
 		const body = {
 			name: "notes",
