@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.57.1] - 2026-12-11
+
+### Fixed
+
+- The knights' `webhook_create`, `webhook_list` and `webhook_revoke` tools reach their turns: `webConsole` put them on the plugin object, where the host never read them, so no agent had them since they were added in 0.39.0. Setup now contributes them while the `rooms` pane is on.
+
 ## [0.57.0] - 2026-12-08
 
 - Release in lockstep with pi-roundtable 0.57.0 (Unified turn assembly: channel-context images reach the turn, read_attachment reads images and channel files by id); no package-specific behavior changes.
