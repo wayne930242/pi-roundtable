@@ -28,7 +28,7 @@ import {
 } from "pi-roundtable/testing";
 import { Type } from "typebox";
 import { oidcJwtVerifier, oidcSpeakerId } from "./oidc.ts";
-import { webChat } from "./plugin.ts";
+import { type WebChatOptions, webChat } from "./plugin.ts";
 import { type ServerFrame, WEBCHAT_PROTOCOL } from "./protocol.ts";
 import { testIssuer } from "./testing/issuer.ts";
 
@@ -39,7 +39,7 @@ const tool = (
 ): FauxResponseStep =>
 	fauxAssistantMessage(fauxToolCall(name, args), { stopReason: "toolUse" });
 
-async function fixture() {
+async function fixture(rendering: Pick<WebChatOptions, "blocks"> = {}) {
 	const idp = await testIssuer();
 	const dir = mkdtempSync(join(tmpdir(), "webchat-principals-"));
 	const core = createFauxCore({ provider: "faux", models: [{ id: "faux-1" }] });
@@ -88,6 +88,7 @@ async function fixture() {
 			toolTiers: { notify: "member", schedule_create: "member" },
 			plugins: [
 				webChat({
+					...rendering,
 					verifier: oidcJwtVerifier({
 						jwksUrl: idp.jwksUrl,
 						issuers: [idp.issuer],
@@ -207,6 +208,73 @@ async function fixture() {
 }
 
 describeDb("webchat core principals with a self-built JWKS", () => {
+	test("a block client sees the same long reply live and in history and sends its choice as the next message", async () => {
+		const h = await fixture({
+			blocks: ["table", "options", "form", "suggest", "checklist", "review"],
+		});
+		try {
+			const token = await h.idp.sign({ claims: { sub: crypto.randomUUID() } });
+			const client = await h.browser(token);
+			const text = [
+				"```table",
+				"columns: [name]",
+				"rows:",
+				...Array.from({ length: 100 }, (_, i) => `  - [item ${i}]`),
+				"```",
+				"",
+				"```options",
+				"- title: Save",
+				"- title: Discard",
+				"```",
+			].join("\n");
+			let prompt = "";
+			let next = "";
+			h.core.setResponses([
+				({ messages }) => {
+					prompt = JSON.stringify(messages.filter((m) => m.role === "system"));
+					return fauxAssistantMessage(text);
+				},
+				({ messages }) => {
+					next = JSON.stringify(messages.findLast((m) => m.role === "user"));
+					return fauxAssistantMessage("Saved.");
+				},
+			]);
+			client.send({
+				type: "send",
+				id: "show",
+				persona: "helper",
+				text: "Show items",
+			});
+			await client.until((frames) => frames.some((f) => f.type === "reply"));
+			const reply = client.frames.find((f) => f.type === "reply");
+			if (reply?.type !== "reply") throw new Error("no reply");
+			expect(reply.text).toBe(text);
+			expect(prompt).toContain("pi-better-show");
+			expect(prompt).toContain("options");
+			expect(prompt).not.toContain("not drawn in this chat");
+			const { conversation } = reply;
+			const history = await h.api(
+				token,
+				`conversations/${conversation}/messages`,
+			);
+			expect(await history.json()).toMatchObject({
+				messages: [{ role: "user" }, { role: "assistant", text }],
+			});
+			client.send({
+				type: "send",
+				id: "pick",
+				conversation,
+				text: "I choose Save",
+			});
+			await client.until((frames) =>
+				frames.some((f) => f.type === "reply" && f.text === "Saved."),
+			);
+			expect(next).toContain("I choose Save");
+		} finally {
+			await h.stop();
+		}
+	}, 30_000);
+
 	test("A/B have separate memory, schedules and inboxes, and scheduled replies reach only their owner", async () => {
 		const h = await fixture();
 		try {

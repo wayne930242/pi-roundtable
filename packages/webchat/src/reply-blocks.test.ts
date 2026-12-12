@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import type { ConversationTurns, InboundMessage } from "pi-roundtable";
+import type {
+	AgentRuntime,
+	ConversationTurns,
+	InboundMessage,
+} from "pi-roundtable";
+import { partial } from "pi-roundtable/testing";
 import { speakerOf, testChat } from "./testing/fakes.ts";
 
 const table = [
@@ -48,6 +53,41 @@ test("a reply with a display block reaches the person as text, not as the block'
 	expect(reply.text).not.toContain("```table");
 	expect(reply.text).toContain("• name: row 0 · size: 0");
 	expect(reply.text.startsWith("Here.")).toBe(true);
+});
+
+test("history renders only assistant blocks, with the same fallback as a reply", async () => {
+	const text =
+		"```table\ncolumns: [name]\nrows: [[alpha]]\n```\n\n```suggest\n- More\n```";
+	const { chat, registry } = testChat({
+		runtime: () =>
+			partial<AgentRuntime>({
+				recentTranscript: async () => [
+					{ role: "user", text },
+					{ role: "assistant", text },
+				],
+			}),
+	});
+	await registry.register({
+		key: "web:c1",
+		kind: "helper",
+		visibility: "private",
+		principalId: "ada",
+	});
+	const history = await chat.transcript(speakerOf("ada"), "c1", 2);
+	expect(history[0]?.text).toBe(text);
+	expect(history[1]?.text).toBe(chat.surface.readable(text));
+	expect(history[1]?.text).not.toContain("```");
+	expect(history[1]?.text).toContain("More");
+});
+
+test("a partial renderer keeps only the kinds it draws", () => {
+	const { chat } = testChat({ blocks: ["table"] });
+	const shown = chat.surface.readable(
+		[table, "", "```suggest", "- More", "```"].join("\n"),
+	);
+	expect(shown).toContain("```table");
+	expect(shown).not.toContain("```suggest");
+	expect(shown).toContain("More");
 });
 
 test("a long reply is not cut: a code fence stays in one piece", async () => {

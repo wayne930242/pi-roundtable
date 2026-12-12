@@ -31,10 +31,11 @@ export function unspokenTurn(): TurnResult {
 	};
 }
 
-/** The last `limit` user and assistant messages as transcript entries, each cut to its first characters. */
+/** The last `limit` user and assistant previews, optionally keeping assistant replies whole. */
 export function transcriptOf(
 	messages: readonly (Message & { content?: unknown })[],
 	limit: number,
+	options?: { fullReplies?: boolean },
 ): TranscriptEntry[] {
 	const entries: TranscriptEntry[] = [];
 	for (const message of messages) {
@@ -43,7 +44,10 @@ export function transcriptOf(
 		if (text)
 			entries.push({
 				role: message.role,
-				text: text.slice(0, TRANSCRIPT_ENTRY_CHARS),
+				text:
+					message.role === "assistant" && options?.fullReplies
+						? text
+						: text.slice(0, TRANSCRIPT_ENTRY_CHARS),
 			});
 	}
 	return entries.slice(-limit);

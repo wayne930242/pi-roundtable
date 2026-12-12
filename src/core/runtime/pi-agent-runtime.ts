@@ -465,9 +465,10 @@ export class PiAgentRuntime implements AgentRuntime {
 	async recentTranscript(
 		channel: ChannelKey,
 		limit: number,
+		options?: { fullReplies?: boolean },
 	): Promise<TranscriptEntry[]> {
 		await this.#sessions.held(channel);
-		return transcriptOf(await this.#sessions.messages(channel), limit);
+		return transcriptOf(await this.#sessions.messages(channel), limit, options);
 	}
 
 	dispose(): void {

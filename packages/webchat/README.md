@@ -78,8 +78,21 @@ Every mistake in these options throws when the configuration loads, so `roundtab
 | `listener` | The configured listener the route attaches to; default `public`, the one `http` names. |
 | `path` | Where the API and the socket live; default `/chat`. |
 | `surface` | The key prefix of the conversations; default `web`. Two web chats on one host need two prefixes, and two paths. |
-| `formatting` | What the model is told about how a reply shows, appended to the system prompt of every turn that replies here, after the persona. The default says full Markdown renders, tables included; a text replaces it, for a client that renders less, and `false` tells the model nothing. |
+| `blocks` | The pi-better-show block kinds every client of this chat draws, such as `["table", "options"]`. By default the chat converts all blocks to text. |
+| `formatting` | Guidance the host adds to the system prompt after the persona. The default describes full Markdown and the block kinds listed in `blocks`. A string replaces that guidance and `false` omits it. The host still tells the model which interactive kinds the client cannot draw. |
 | `limits` | Overrides of the limits below. |
+
+### Display and interactive blocks
+
+If every client renders all [pi-better-show](https://www.npmjs.com/package/pi-better-show) blocks, import `DISPLAY_KINDS` and `INTERACTIVE_KINDS` from `pi-better-show` and set `blocks: [...DISPLAY_KINDS, ...INTERACTIVE_KINDS]` in `webChat`.
+Otherwise list only the kinds all clients support.
+The chat keeps those blocks in `reply.text`, assistant messages from `GET <path>/conversations/<conversation>/messages`, and new inbox notices.
+With a nonempty list, the built-in runtime returns whole assistant replies in history so that a preview cannot cut a fence in two.
+A custom runtime must honor `recentTranscript`'s `fullReplies` option for the same result.
+
+For an interactive block, send the person's answer as an ordinary message in the same conversation, for example `{ type: "send", id: "pick-1", conversation, text: "I choose Save" }`.
+The answer starts the next turn; `answer` and `answers` are for pending tool prompts.
+The client decides whether to disable the controls after submission.
 
 ### Personas
 

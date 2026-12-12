@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { lastReply, thinkingOf, turnAnswer } from "./turn-answer.ts";
+import {
+	lastReply,
+	thinkingOf,
+	transcriptOf,
+	turnAnswer,
+} from "./turn-answer.ts";
 
 const assistant = (
 	text: string,
@@ -75,6 +80,20 @@ describe("turnAnswer", () => {
 });
 
 describe("session helpers", () => {
+	test("full replies opt out of transcript clipping for assistant text only", () => {
+		const prefix = "a".repeat(1000);
+		const text = [prefix, "", "```suggest", "- More", "```"].join("\n");
+		const messages = [user, { ...user, content: text }, assistant(text)];
+		expect(transcriptOf(messages, 2)).toEqual([
+			{ role: "user", text: prefix },
+			{ role: "assistant", text: prefix },
+		]);
+		expect(transcriptOf(messages, 2, { fullReplies: true })).toEqual([
+			{ role: "user", text: prefix },
+			{ role: "assistant", text },
+		]);
+	});
+
 	test("lastReply is the last answer's text, or undefined", () => {
 		expect(lastReply([assistant("a"), user, assistant(" b ")])).toBe("b");
 		expect(lastReply([user])).toBeUndefined();

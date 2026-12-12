@@ -19,7 +19,7 @@ import type { ClientCallLimits, ClientDesk } from "./client-calls.ts";
 import type { Connection, Connections } from "./connections.ts";
 import type { TokenVerifier, WebIdentity } from "./oidc.ts";
 import type { ErrorCode } from "./protocol.ts";
-import type { WebSurface } from "./surface.ts";
+import type { WebSurface, WebSurfaceOptions } from "./surface.ts";
 import type { UploadLimits } from "./uploads.ts";
 
 /** A conversation kind a client may open. */
@@ -64,7 +64,8 @@ export interface WebChatLimits extends UploadLimits {
 	clientCalls: ClientCallLimits;
 }
 
-export interface WebChatDeps {
+export interface WebChatDeps
+	extends Pick<WebSurfaceOptions, "formatting" | "blocks"> {
 	surface: string;
 	/** How long a questionnaire no connection can show waits for one before it expires; default 60 seconds. */
 	promptGraceMs?: number;
@@ -80,8 +81,6 @@ export interface WebChatDeps {
 	attachments(): AttachmentPort;
 	turns(): ConversationTurns;
 	runtime(): AgentRuntime;
-	/** What the model is told about how replies render; see `WebChatOptions.formatting`. */
-	formatting?: string | false;
 	/** The clock, in milliseconds; default `Date.now`. */
 	now?(): number;
 }

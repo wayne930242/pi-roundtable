@@ -60,7 +60,7 @@ export function webDirectChannel(
 		},
 		deliver: async (principalId, text) => {
 			if (!(await knows(principalId))) throw new Refusal("forbidden");
-			// The inbox draws no display block, so a block in a notice reads as text.
+			// Store the same rendering the live inbox receives.
 			const notice = await notices.add(
 				principalId,
 				chat.surface.readable(text),
