@@ -120,6 +120,7 @@ export class WebChat {
 			principalOf: (conversation) => this.#owners.get(conversation),
 			send,
 			prompts: this.desk,
+			...(deps.blocks ? { blocks: deps.blocks } : {}),
 			...(deps.formatting === undefined ? {} : { formatting: deps.formatting }),
 		});
 		this.#internals = {
@@ -293,7 +294,7 @@ export class WebChat {
 	): Promise<TranscriptEntry[]> {
 		const { record } = await this.own(speaker, conversation);
 		if (!record) return [];
-		return this.#deps.runtime().recentTranscript(record.key, limit);
+		return this.surface.transcript(this.#deps.runtime(), record.key, limit);
 	}
 
 	// The WebSocket side.

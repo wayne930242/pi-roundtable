@@ -151,6 +151,13 @@ describe("the formatting guidance of the web chat surface", () => {
 		expect(await surfaceOf(false)).toBeUndefined();
 	});
 
+	test("rejects an invalid block list in a JavaScript configuration", () => {
+		for (const blocks of [true, ["tables"], ["constructor"]]) {
+			// @ts-expect-error JavaScript callers do not get the block kind union.
+			expect(() => webChat({ ...base, blocks })).toThrow("webChat: blocks");
+		}
+	});
+
 	test("refuses a text with nothing in it when the plugin is made", () => {
 		expect(() => webChat({ ...base, formatting: " " })).toThrow(
 			"webChat: formatting is empty",

@@ -70,9 +70,11 @@ export interface AgentRuntime {
 	heldActions(
 		conversation: ChannelKey,
 	): Promise<PendingConfirmation | undefined>;
+	/** Set `fullReplies` when a surface needs whole assistant messages rather than previews. */
 	recentTranscript(
 		conversation: ChannelKey,
 		limit: number,
+		options?: { fullReplies?: boolean },
 	): Promise<TranscriptEntry[]>;
 	/** Undefined when unknown; the team status shows no context bar for the conversation then. */
 	contextUsage?(conversation: ChannelKey): ContextUse | undefined;

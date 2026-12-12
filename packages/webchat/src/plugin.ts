@@ -1,4 +1,5 @@
 import {
+	type ChatSurface,
 	CONVERSATIONS,
 	ConfigError,
 	definePlugin,
@@ -30,6 +31,7 @@ import { TokenRefused, type TokenVerifier } from "./oidc.ts";
 import { normalizeOrigin } from "./origin.ts";
 import { TICKET_PROTOCOL_PREFIX, WEBCHAT_PROTOCOL } from "./protocol.ts";
 import { restHandler } from "./rest.ts";
+import { checkBlocks } from "./surface.ts";
 import { TicketBook } from "./tickets.ts";
 import { DEFAULT_ATTACHMENT_TYPES } from "./uploads.ts";
 
@@ -67,11 +69,17 @@ export interface WebChatOptions {
 	surface?: string;
 	/**
 	 * What the model is told, English, about how a reply shows in this chat, appended to the system
-	 * prompt of every turn that replies here, after the persona. The default says full Markdown
-	 * renders, tables included. A text replaces it, for a client that renders less; `false` tells
-	 * the model nothing.
+	 * prompt of every turn that replies here, after the persona. The default describes full Markdown
+	 * and the kinds listed in `blocks`. A string replaces it; `false` omits it. Core still notes
+	 * any interactive blocks the chat does not draw.
 	 */
 	formatting?: string | false;
+	/**
+	 * The pi-better-show kinds every client of this chat draws, e.g. `["table", "options"]`.
+	 * Replies keep those blocks intact. Omit the list to receive text instead. For an interactive
+	 * kind, send the person's answer as their next message in the same conversation.
+	 */
+	blocks?: NonNullable<ChatSurface["blocks"]>;
 	limits?: Partial<Omit<WebChatLimits & WebChatRouteLimits, "clientCalls">> & {
 		clientCalls?: Partial<ClientCallLimits>;
 	};
@@ -138,6 +146,7 @@ function checkOptions(options: WebChatOptions): {
 		throw new Error(
 			"webChat: formatting is empty; write the guidance, or false to give the model none",
 		);
+	checkBlocks(options.blocks);
 	return { path, surface };
 }
 
@@ -291,6 +300,7 @@ export function webChat(options: WebChatOptions): RoundtablePlugin {
 				refuseShellPersonas(options.personas);
 			const chat = new WebChat({
 				surface,
+				...(options.blocks ? { blocks: options.blocks } : {}),
 				...(options.formatting === undefined
 					? {}
 					: { formatting: options.formatting }),
