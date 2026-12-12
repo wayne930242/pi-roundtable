@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-13
+
+### Added
+
+- `webChat` accepts a `blocks` list of pi-better-show kinds to keep in replies, conversation history and new notices. The default formatting guidance tells the model which kinds the client draws. The built-in runtime accepts `{ fullReplies: true }` in `recentTranscript` so a long reply keeps its closing fence.
+- Conversation history now shows an assistant reply as live replies show it: without `blocks`, a pi-better-show fence in a past reply reads as text, where history used to return the raw fence.
+
 ## [0.57.1] - 2026-12-11
 
 - Release in lockstep with pi-roundtable 0.57.1; no package-specific behavior changes.

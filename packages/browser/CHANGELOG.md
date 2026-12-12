@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-13
+
+- Release in lockstep with pi-roundtable 0.58.0 (webchat pi-better-show blocks); no package-specific behavior changes.
+
 ## [0.57.1] - 2026-12-11
 
 - Release in lockstep with pi-roundtable 0.57.1; no package-specific behavior changes.
