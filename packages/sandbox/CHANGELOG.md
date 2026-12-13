@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-13
+
+### Added
+
+- Pi sandbox turns can report live tool starts and finishes without exposing arguments or results. Older workers still return the final reply without tool updates.
+
 ## [0.58.0] - 2026-12-13
 
 - Release in lockstep with pi-roundtable 0.58.0 (webchat pi-better-show blocks); no package-specific behavior changes.

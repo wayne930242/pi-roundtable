@@ -5,6 +5,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-13
+
+### Added
+
+- Long Discord turns now show the current activity, elapsed time and completed task count on the Stop panel. Hosts can pass the verified requester in `StopOptions` to let that person stop their own turn alongside owners. The returned `StopHandle` accepts progress for that panel only.
+- pi-roundtable-sandbox: Pi sandbox turns can report live tool starts and finishes without exposing arguments or results. Older workers still return the final reply without tool updates.
+- Transient tasks can opt in with `reportToolProgress` to show tool names and completion status in the starting turn’s progress without sharing task text, arguments or results.
+
+### Fixed
+
+- Sessions without a workspace no longer warn that `attach_file` is missing unless it was explicitly selected.
+
 ## [0.58.0] - 2026-12-13
 
 ### Added

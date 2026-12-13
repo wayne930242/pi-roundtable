@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-13
+
+- Release in lockstep with pi-roundtable 0.59.0 (Discord progress and scoped stop controls); no package-specific behavior changes.
+
 ## [0.58.0] - 2026-12-13
 
 - Release in lockstep with pi-roundtable 0.58.0 (webchat pi-better-show blocks); no package-specific behavior changes.
