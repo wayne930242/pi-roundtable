@@ -6,6 +6,7 @@ import {
 	createFauxCore,
 	type FauxResponseStep,
 	fauxAssistantMessage,
+	fauxText,
 	fauxToolCall,
 } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
@@ -17,6 +18,8 @@ import type {
 	ChannelAttachmentRequest,
 } from "./core/contract/channel-attachment.ts";
 import type { ChannelKey } from "./core/domain/conversation.ts";
+import type { TurnProgress } from "./core/domain/progress.ts";
+import type { TransientTask } from "./core/domain/sessions.ts";
 import { definePlugin } from "./core/plugin-api/define.ts";
 import { PiAgentRuntime } from "./core/runtime/pi-agent-runtime.ts";
 import { OWNER_SPEAKER, testPlugin } from "./testing.ts";
@@ -42,7 +45,12 @@ interface ToolSeen {
 	isError: boolean;
 }
 
-async function fixture(steps: FauxResponseStep[]) {
+async function fixture(
+	steps: FauxResponseStep[],
+	options: Partial<TransientTask> = {},
+	onProgress?: (event: TurnProgress) => void,
+) {
+	const events: TurnProgress[] = [];
 	const dir = mkdtempSync(join(tmpdir(), "roundtable-read-attachment-"));
 	const core = createFauxCore({ provider: "faux", models: [{ id: "faux-1" }] });
 	core.setResponses(steps);
@@ -118,6 +126,7 @@ async function fixture(steps: FauxResponseStep[]) {
 											text: "read the picture",
 											timeoutMs: 10_000,
 											exclude: [],
+											...options,
 										});
 										return {
 											content: [{ type: "text", text: report }],
@@ -154,6 +163,10 @@ async function fixture(steps: FauxResponseStep[]) {
 			surfaces: [
 				{
 					surface: "fake",
+					progress: (_channel, event) => {
+						events.push(event);
+						onProgress?.(event);
+					},
 					start: async () => undefined,
 					sendReply: async () => undefined,
 					// The surface serves a file only with a message of the channel it is asked about.
@@ -182,6 +195,7 @@ async function fixture(steps: FauxResponseStep[]) {
 	);
 	return {
 		asked,
+		events,
 		dir,
 		run: () =>
 			harness.turns.run({
@@ -243,6 +257,98 @@ function reading(args: Record<string, string>, seen: ToolSeen[]) {
 			return fauxAssistantMessage("Done.");
 		},
 	] as FauxResponseStep[];
+}
+
+for (const preAborted of [true, false]) {
+	test(`cancellation closes worker tools and still calls onFinished (pre-aborted: ${preAborted})`, async () => {
+		const controller = new AbortController();
+		if (preAborted) controller.abort();
+		const finished: string[][] = [];
+		const f = await fixture(
+			[
+				fauxAssistantMessage(fauxToolCall("probe_task", {}), {
+					stopReason: "toolUse",
+				}),
+				...(preAborted
+					? []
+					: [
+							fauxAssistantMessage(
+								fauxToolCall("read_attachment", { file: "notes.txt" }),
+								{ stopReason: "toolUse" },
+							),
+						]),
+				fauxAssistantMessage("Done."),
+			],
+			{
+				signal: controller.signal,
+				reportToolProgress: true,
+				onFinished: (calls) => finished.push([...calls]),
+			},
+			(event) => {
+				if (event.type === "tool_start" && event.tool === "read_attachment")
+					controller.abort();
+			},
+		);
+		try {
+			expect((await f.run()).ok).toBe(true);
+			expect(finished).toEqual([preAborted ? [] : ["read_attachment"]]);
+			const child = f.events.filter(
+				(e) => e.type !== "text" && e.tool === "read_attachment",
+			);
+			expect(child).toHaveLength(preAborted ? 0 : 2);
+			if (!preAborted)
+				expect(child[1]).toMatchObject({ type: "tool_end", ok: false });
+		} finally {
+			await f.close();
+		}
+	});
+}
+
+for (const optIn of [true, false]) {
+	test(`a worker shares only tool status with its turn (opt-in: ${optIn})`, async () => {
+		const f = await fixture(
+			[
+				fauxAssistantMessage(fauxToolCall("probe_task", {}, { id: "same" }), {
+					stopReason: "toolUse",
+				}),
+				fauxAssistantMessage(
+					[
+						fauxText("private delta"),
+						fauxToolCall(
+							"read_attachment",
+							{ file: "private.txt" },
+							{ id: "same" },
+						),
+					],
+					{ stopReason: "toolUse" },
+				),
+				fauxAssistantMessage("private report"),
+				fauxAssistantMessage("Done."),
+			],
+			optIn ? { reportToolProgress: true } : {},
+		);
+		try {
+			expect((await f.run()).ok).toBe(true);
+			const tools = f.events.filter((e) => e.type !== "text");
+			expect(tools.map((e) => e.tool)).toEqual(
+				optIn
+					? ["probe_task", "read_attachment", "read_attachment", "probe_task"]
+					: ["probe_task", "probe_task"],
+			);
+			expect(JSON.stringify(f.events)).not.toContain("private");
+			if (optIn) {
+				const id = tools[1]?.id;
+				if (!id) throw new Error("missing worker call id");
+				expect(id).not.toBe(tools[0]?.id);
+				expect(tools.slice(1, 3)).toEqual([
+					{ type: "tool_start", tool: "read_attachment", id },
+					{ type: "tool_end", tool: "read_attachment", id, ok: false },
+				]);
+			}
+		} finally {
+			await f.close();
+		}
+	});
 }
 
 test("in a turn of fake:10, read_attachment by id reaches the surface with fake:10 and the model gets the image", async () => {

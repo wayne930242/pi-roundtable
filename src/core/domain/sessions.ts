@@ -40,6 +40,8 @@ export interface TransientTask {
 	/** Aborted after this long. */
 	timeoutMs: number;
 	signal?: AbortSignal;
+	/** Report tool names and completion status to the starting turn, never arguments or output. */
+	reportToolProgress?: boolean;
 	/** Tools of the selection the task may not use. */
 	exclude: readonly string[];
 	/** Called after the session is disposed, whether the task succeeded or failed. */

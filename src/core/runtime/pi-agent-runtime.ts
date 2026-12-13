@@ -49,6 +49,7 @@ import {
 } from "./session-conversation.ts";
 import { SessionFactory } from "./session-factory.ts";
 import { promptImages, SteerableRun } from "./steerable-run.ts";
+import { taskProgress } from "./task-progress.ts";
 import { thinkingLevel } from "./thinking-level.ts";
 import { runningCalls } from "./tool-call-scope.ts";
 import { type ToolTiers, toolTiers } from "./tool-tiers.ts";
@@ -194,7 +195,8 @@ export class PiAgentRuntime implements AgentRuntime {
 			this.#options,
 		);
 		this.#memoryTurns.set(key, markPrivateMemory);
-		this.#turns.set(key, runningTurn(request, tier, withheld));
+		const turn = runningTurn(request, tier, withheld);
+		this.#turns.set(key, turn);
 		activate(who);
 		// Collected as they end: a compaction during the turn shortens session.messages.
 		const turnMessages: TurnMessage[] = [];
@@ -281,7 +283,7 @@ export class PiAgentRuntime implements AgentRuntime {
 		} finally {
 			this.#running.delete(key);
 			this.#budgets.delete(key);
-			this.#turns.delete(key);
+			if (this.#turns.get(key) === turn) this.#turns.delete(key);
 			this.#memoryTurns.delete(key);
 			budget.cancel();
 			guard.release();
@@ -363,6 +365,10 @@ export class PiAgentRuntime implements AgentRuntime {
 			throw new AgentRunError(
 				`a task runs beside a turn of its conversation, at that turn's tier, and ${scope.turn} has no turn running`,
 			);
+		const progress =
+			task.reportToolProgress && turn.progress
+				? taskProgress(turn, () => this.#turns.get(scope.turn))
+				: undefined;
 		// A worker inherits the starting turn's conversation, memory policy and runner, without asking.
 		const parent = await this.#sessions.session(scope.turn);
 		const { conversation, memory, runner } = parent;
@@ -381,15 +387,21 @@ export class PiAgentRuntime implements AgentRuntime {
 		const toolCalls: string[] = [];
 		const unsubscribe = session.subscribe((event) => {
 			if (event.type === "tool_execution_start") toolCalls.push(event.toolName);
+			progress?.observe(event);
 		});
 		// A worker whose model ignores the abort is given up on, like a turn's.
 		const guard = new AbortGuard(session, {
 			graceMs: this.#options.turnAbortGraceMs,
 		});
-		const abort = () => guard.abort();
+		const abort = () => {
+			progress?.close();
+			guard.abort();
+		};
 		signal?.addEventListener("abort", abort, { once: true });
 		const timer = setTimeout(abort, task.timeoutMs);
 		try {
+			// Cancellation may have happened while the worker session was being built.
+			signal?.throwIfAborted();
 			const registered = new Set(session.getAllTools().map((t) => t.name));
 			// A worker that loaded the reader's memory: its starting call and the calls within it report as the reader's.
 			if (memoryReader(conversation, turn.speaker) && loadsMemory(registered)) {
@@ -414,13 +426,20 @@ export class PiAgentRuntime implements AgentRuntime {
 			guard.release();
 			signal?.removeEventListener("abort", abort);
 			unsubscribe();
+			progress?.close();
 			session.dispose();
 			task.onFinished?.(toolCalls);
 		}
 	}
 
+	#forget(channel: ChannelKey): Promise<void> {
+		const turn = this.#turns.get(channel);
+		if (turn) turn.progress = undefined;
+		return this.#sessions.forget(channel);
+	}
+
 	async startFresh(channel: ChannelKey): Promise<void> {
-		await this.#sessions.forget(channel);
+		await this.#forget(channel);
 		const archived = archiveSessions(this.#factory.sessionDir(channel));
 		this.#options.logger.info(
 			{ channel, archived },
@@ -429,7 +448,7 @@ export class PiAgentRuntime implements AgentRuntime {
 	}
 
 	async deleteConversation(channel: ChannelKey): Promise<void> {
-		await this.#sessions.forget(channel);
+		await this.#forget(channel);
 		rmSync(this.#factory.sessionDir(channel), { recursive: true, force: true });
 		await discardConversationFiles(this.#options.dataDir, channel);
 		await removeRunnerWorkspace(this.#options, channel);
@@ -472,6 +491,7 @@ export class PiAgentRuntime implements AgentRuntime {
 	}
 
 	dispose(): void {
+		for (const turn of this.#turns.values()) turn.progress = undefined;
 		this.#sessions.dispose();
 	}
 }

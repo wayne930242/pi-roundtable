@@ -6,6 +6,7 @@ import type { Speaker, Tier } from "../identity/speakers.ts";
 export interface RunningTurn {
 	/** The channel the turn replies in, as `TurnRequest.channel` says; its surface formats the reply. */
 	channel: TurnRequest["channel"];
+	progress?: TurnRequest["progress"];
 	tier: Tier;
 	speaker: Speaker;
 	/** Where the turn's request came from, as `TurnRequest.origin` says. */
@@ -24,6 +25,7 @@ export function runningTurn(
 ): RunningTurn {
 	return {
 		channel: request.channel,
+		progress: request.progress,
 		tier,
 		speaker: request.speaker,
 		...(request.origin === undefined ? {} : { origin: request.origin }),
