@@ -4,7 +4,7 @@ import type { ActorFacts } from "../identity/actor-facts.ts";
 import { silentLogger } from "../kernel/log.ts";
 import { mapIdentity } from "../testing/map-identity.ts";
 import { commandGuard, ownerCommandModule } from "./owner-command.ts";
-import { STOP_BUTTON_ID, stopButtonModule } from "./stop-button.ts";
+import { STOP_BUTTON_ID, StopPanels, stopButtonModule } from "./stop-button.ts";
 
 const OWNER = "100000000000000001";
 const SECOND_OWNER = "100000000000000006";
@@ -153,7 +153,29 @@ describe("the owner's commands with more than one owner", () => {
 	test("a second owner stops a channel's turn with the stop button; a member may not", async () => {
 		const { identity } = twoOwners();
 		const stopped: string[] = [];
+		let tick = async () => {};
+		const panels = new StopPanels({
+			now: () => 5000,
+			schedule: (fn) => {
+				tick = fn;
+				return () => {};
+			},
+		});
+		panels.show(
+			"discord:555",
+			{},
+			async () => ({
+				send: async () => ({
+					id: "123",
+					edit: async () => {},
+					delete: async () => {},
+				}),
+			}),
+			() => {},
+		);
+		await tick();
 		const module = stopButtonModule({
+			panels,
 			guard: guardOf(identity),
 			conversations: {
 				stop: (channel) => {
@@ -168,6 +190,7 @@ describe("the owner's commands with more than one owner", () => {
 			const interaction = {
 				isButton: () => true,
 				customId: STOP_BUTTON_ID,
+				message: { id: "123" },
 				channelId: "555",
 				user: { id: user },
 				reply: async (answer: { content: string }) => {

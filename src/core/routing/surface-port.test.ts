@@ -4,6 +4,17 @@ import { promptScope } from "../interactions/prompts.ts";
 import { PluginError } from "../kernel/errors.ts";
 import { surfacePort } from "./surface-port.ts";
 
+test("showStop forwards the trusted requester and returns the same panel handle", () => {
+	const surface = recording("a", []);
+	const options = { requesterId: "person", stop: () => true };
+	const handle = Object.assign(() => {}, { progress: () => {} });
+	surface.showStop = (_, received) => {
+		expect(received).toBe(options);
+		return handle;
+	};
+	expect(surfacePort(() => [surface]).showStop("a:1", options)).toBe(handle);
+});
+
 /** A surface that records every call; `with` gives it only some of the optional methods. */
 function recording(prefix: string, log: string[], only?: readonly string[]) {
 	const surface: ChatSurface = {

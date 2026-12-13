@@ -19,6 +19,8 @@ import type {
 import type { SurfacePolls } from "../contract/polls.ts";
 import type {
 	ChatSurface,
+	StopHandle,
+	StopOptions,
 	SurfaceMessageEvents,
 	SurfaceThreads,
 } from "../contract/surface.ts";
@@ -72,7 +74,7 @@ import {
 } from "./message-changes.ts";
 import type { CardChannel, LateTurn } from "./owner-cards.ts";
 import { DiscordOwnerOps } from "./owner-discord.ts";
-import { showStopPanel } from "./stop-button.ts";
+import { StopPanels } from "./stop-button.ts";
 import { voiceIntents } from "./voice/voice-discord.ts";
 
 const TYPING_REFRESH_MS = 8_000;
@@ -159,6 +161,7 @@ export class DiscordSurface
 		this.formatting = pickFormatting(options.formatting, DISCORD_FORMATTING);
 		// REST works before the gateway logs in; `login` sets the same token again.
 		this.#client.rest.setToken(options.token);
+		this.panels.listen(this.#client);
 	}
 
 	/** See `ChatSurface.channelContext`. */
@@ -380,10 +383,14 @@ export class DiscordSurface
 		};
 	}
 
-	showStop(channel: ChannelKey): () => void {
-		// An outside agent's conversation has no Discord channel to show a button in.
+	readonly panels = new StopPanels();
+	readonly progress = this.panels.progress.bind(this.panels);
+
+	showStop(channel: ChannelKey, options: StopOptions = {}): StopHandle {
 		if (!channel.startsWith(PREFIX)) return () => undefined;
-		return showStopPanel(
+		return this.panels.show(
+			channel,
+			options,
 			() => this.#sendable(channel),
 			(error, what) => this.#options.logger.warn({ channel, err: error }, what),
 		);
@@ -459,6 +466,7 @@ export class DiscordSurface
 	}
 
 	async stop(): Promise<void> {
+		this.panels.close();
 		await this.#client.destroy();
 	}
 

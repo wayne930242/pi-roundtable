@@ -343,7 +343,11 @@ export function discordPlugin(options: DiscordOptions): RoundtablePlugin {
 			// core answers both; they come first, as they always have.
 			collection.registrar.add({ module: cards });
 			collection.registrar.add({
-				module: stopButtonModule({ guard, conversations }),
+				module: stopButtonModule({
+					guard,
+					conversations,
+					panels: connected.panels,
+				}),
 			});
 			collection.registrar.add({ module: intercomButtonModule(intercomTexts) });
 			// Marks the owners in channel context: the primary owner, and every other owner's Discord identities.

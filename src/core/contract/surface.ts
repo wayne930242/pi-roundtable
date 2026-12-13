@@ -43,6 +43,17 @@ export function parseChannelKey(key: ChannelKey): {
 	return { surface: key.slice(0, at), id: key.slice(at + 1) };
 }
 
+export interface StopOptions {
+	/** Only the verified human author of a direct request; omit on background turns. */
+	requesterId?: string;
+	/** Stops only this run. A false result never falls back to channel stop. */
+	stop?: () => boolean;
+}
+
+export type StopHandle = (() => void) & {
+	progress?: (event: TurnProgress) => void;
+};
+
 /** The key of a channel on a surface; the inverse of `parseChannelKey`. */
 export function channelKey(surface: string, id: string): ChannelKey {
 	if (surface === "" || surface.includes(":"))
@@ -207,10 +218,10 @@ export interface ChatSurface {
 	/** Shows a typing indicator until the returned function is called; absent = none shown. */
 	startTyping?(channel: ChannelKey): () => void;
 	/**
-	 * Shows the owner a stop control until the returned function is called; it calls
-	 * `conversations.stop(channel)` when used. Absent = none shown.
+	 * Shows a stop control for owners and an optional trusted requester. The returned
+	 * function hides it; its optional progress callback targets only this panel.
 	 */
-	showStop?(channel: ChannelKey): () => void;
+	showStop?(channel: ChannelKey, options?: StopOptions): StopHandle;
 	/**
 	 * Marks in the channel, publicly, that its conversation just started over, so what a reader of
 	 * the channel's history would take for the conversation's context ends there; called after the
@@ -298,7 +309,7 @@ export interface SurfacePort {
 	/** A no-op when no surface serves the channel or its surface shows none. */
 	startTyping(channel: ChannelKey): () => void;
 	/** A no-op when no surface serves the channel or its surface shows none. */
-	showStop(channel: ChannelKey): () => void;
+	showStop(channel: ChannelKey, options?: StopOptions): StopHandle;
 	react(channel: ChannelKey, messageId: string, emoji: string): Promise<void>;
 	unreact(channel: ChannelKey, messageId: string, emoji: string): Promise<void>;
 	/**
