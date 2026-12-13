@@ -123,13 +123,18 @@ export class SessionFactory {
 	 * file tool, whatever built it (the agent team, `context.turns`, a plugin), so the turn fails
 	 * closed before any session runs it, unless the runner serves the session (`runnerServed`).
 	 */
-	toolsFor(selection: ToolSelection, runnerServed = false): string[] {
+	toolsFor(
+		selection: ToolSelection,
+		runnerServed = false,
+		hasWorkspace = runnerServed,
+	): string[] {
 		return toolsFor(
 			selection,
 			this,
 			this.#options.logger,
 			this.#options.imageTool === "selected",
 			runnerServed,
+			hasWorkspace,
 		);
 	}
 
@@ -470,6 +475,6 @@ export class SessionFactory {
 			if (event.type === "compaction_end")
 				this.#logCompaction(channel, event, session, tiers);
 		});
-		return Object.assign(state, { session });
+		return Object.assign(state, { session, hasWorkspace: !!context.workspace });
 	}
 }

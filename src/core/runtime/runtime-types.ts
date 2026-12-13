@@ -261,6 +261,8 @@ export interface WorkerScope {
 }
 
 export interface ChannelSession {
+	/** Whether the session was built with the workspace used by attach_file. */
+	hasWorkspace: boolean;
 	session: AgentSession;
 	/** Read by the active-tools extension at the start of every run. */
 	tools: readonly string[];

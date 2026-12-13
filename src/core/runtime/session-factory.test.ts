@@ -14,6 +14,7 @@ import type { LinkedSessions } from "../plugin-api/plugin.ts";
 import { SHELL_ENV_NAMES, type ShellEnv } from "../shared/child-env.ts";
 import type { PiAgentRuntimeOptions } from "./runtime-types.ts";
 import { SessionFactory, scratchBash } from "./session-factory.ts";
+import { sessionWorkspace } from "./session-shell.ts";
 import { toolsForTier, toolTiers } from "./tool-tiers.ts";
 
 /** A factory over the part `personaOf` reads: the plugins' personas. */
@@ -99,10 +100,15 @@ describe("the tools of a selection", () => {
 
 describe("the tools of a task and of startup, by their names before 0.9 too", () => {
 	// SAFETY: these read only the linked plan and the plugins' required tools.
-	const factoryOf = (requiredTools: string[], imageTool?: "selected") =>
+	const factoryOf = (
+		requiredTools: string[],
+		imageTool?: "selected",
+		agentTools?: "chat-only",
+	) =>
 		new SessionFactory(
 			{
 				imageTool,
+				agentTools,
 				sessions: () =>
 					({
 						piPackages: [],
@@ -120,6 +126,37 @@ describe("the tools of a task and of startup, by their names before 0.9 too", ()
 				runTask: async () => "",
 			},
 		);
+
+	test("general owner and task selections only request attach_file with a workspace", () => {
+		const selection = { tools: ["read_attachment"], groups: [] };
+		const host = factoryOf([], "selected");
+		const chat = factoryOf([], "selected", "chat-only");
+		for (const sessions of [host, chat]) {
+			expect(sessions.toolsFor(selection)).not.toContain("attach_file");
+			expect(sessions.toolsFor(selection)).toContain("read_attachment");
+			expect(sessions.taskTools(selection, [])).not.toContain("attach_file");
+			expect(sessions.taskTools(selection, [], true)).toContain("attach_file");
+			expect(sessions.toolsFor(selection, true)).toContain("attach_file");
+		}
+		const agentTools = (sessions: SessionFactory) => {
+			const { workspace } = sessionWorkspace(
+				"/work",
+				{
+					workDir: "/work",
+					skills: () => [],
+					modelOf: () => ({ model: "test", thinking: "off" }),
+					turnChannel: (scope) => scope.session,
+				},
+				sessions.chatOnly,
+			);
+			return sessions.toolsFor(selection, false, !!workspace);
+		};
+		expect(agentTools(host)).toContain("attach_file");
+		expect(agentTools(chat)).not.toContain("attach_file");
+		expect(
+			host.toolsFor({ tools: ["attach_file", "typo"], groups: [] }),
+		).toEqual(expect.arrayContaining(["attach_file", "typo"]));
+	});
 
 	test("image selection is opt-in only in selected mode and still requires the speaker tier", () => {
 		const selection = { tools: [], groups: [] };

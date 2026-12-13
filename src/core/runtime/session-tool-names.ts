@@ -23,6 +23,7 @@ export function toolsFor(
 	logger: Logger,
 	selectedImages: boolean,
 	runnerServed = false,
+	hasWorkspace = runnerServed,
 ): string[] {
 	if (source.chatOnly && !runnerServed)
 		refuseShellTools(selection.tools, "a tool selection");
@@ -35,7 +36,9 @@ export function toolsFor(
 		COMPACT_TOOL,
 		ASK_USER_TOOL,
 		// Registered only by a session with a workspace.
-		ATTACH_FILE_TOOL,
+		...(hasWorkspace && !selection.tools.includes(ATTACH_FILE_TOOL)
+			? [ATTACH_FILE_TOOL]
+			: []),
 		// Registered only with an image provider.
 		...(!selectedImages && !selection.tools.includes(GENERATE_IMAGE_TOOL)
 			? [GENERATE_IMAGE_TOOL]

@@ -39,6 +39,7 @@ export function selectTurn(
 			selected: factory.toolsFor(
 				request.selection,
 				channelSession.runner !== undefined,
+				channelSession.hasWorkspace,
 			),
 			held: request.confirmed && pending ? pending.calls : [],
 			tier,
