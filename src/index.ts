@@ -164,6 +164,8 @@ export type { ServiceKey, Services } from "./core/contract/services.ts";
 export { serviceKey } from "./core/contract/services.ts";
 export type {
 	ChatSurface,
+	StopHandle,
+	StopOptions,
 	SurfaceMessageEvents,
 	SurfacePort,
 	SurfaceThreads,

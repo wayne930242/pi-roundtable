@@ -168,7 +168,7 @@ test("delayed single message coalesces parallel tools, omits private data and re
 			id,
 			ok: false,
 		});
-	start("SECRET parent", "dispatch_to_profile");
+	start("SECRET parent", "subtask");
 	start("SECRET child", "web_search");
 	start("2", "get_search_content");
 	await f.advance(4999);
@@ -202,7 +202,7 @@ test("delayed single message coalesces parallel tools, omits private data and re
 	expect(f.edits[4]).toContain("40s elapsed");
 	expect(f.sends).toHaveLength(1);
 	expect([...f.sends, ...f.edits].join("")).not.toMatch(
-		/SECRET|web_search|dispatch_to_profile|get_search_content|%/,
+		/SECRET|web_search|get_search_content|%/,
 	);
 	hide();
 	hide();
@@ -220,7 +220,7 @@ test("only exact allowlisted names select an activity", async () => {
 		[["gif_search", "youtube_search"], "Looking for media"],
 		[["read_attachment"], "Reading an attachment"],
 		[["bash", "read", "write", "edit"], "Processing"],
-		[["dispatch_to_profile"], "Running a subtask"],
+		[["subtask"], "Running a subtask"],
 		[["constructor", "__proto__", "web_search SECRET", "unknown"], "Working"],
 	];
 	for (const [names, label] of cases)

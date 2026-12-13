@@ -50,7 +50,7 @@ const categories = new Map<string, Action>([
 	["read", "processing"],
 	["write", "processing"],
 	["edit", "processing"],
-	["dispatch_to_profile", "subtask"],
+	["subtask", "subtask"],
 ]);
 
 function status(

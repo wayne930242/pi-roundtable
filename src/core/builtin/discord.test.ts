@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, jest, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -282,11 +282,12 @@ test("the guard carries the refusal hint it was given", async () => {
 });
 
 /** A press of a button by a user in channel 555, recording how it was answered. */
-function press(userId: string, customId: string) {
+function press(userId: string, customId: string, id = "panel") {
 	const replies: string[] = [];
 	const interaction = {
 		isButton: () => true,
 		customId,
+		message: { id },
 		user: { id: userId },
 		channelId: "555",
 		reply: async (answer: { content: string }) => {
@@ -308,30 +309,58 @@ async function answered(
 
 test("the stop button core posts is answered by the Discord built-in, for the owner only", async () => {
 	const stopped: string[] = [];
-	let running = true;
-	const { modules: composedModules, preflight } = await setUp({
+	const {
+		modules: composedModules,
+		preflight,
+		surface,
+	} = await setUp({
 		stop: (channel) => {
 			stopped.push(channel);
-			return running;
+			return true;
 		},
 	});
 	await preflight();
 	const modules = composedModules();
 
-	const owner = press("1", STOP_BUTTON_ID);
-	expect(await answered(modules, owner.interaction)).toBe(true);
-	expect(stopped).toEqual(["discord:555"]);
-	expect(owner.replies).toEqual(["Stopped."]);
+	if (!(surface instanceof DiscordSurface)) throw new Error("missing surface");
+	jest.useFakeTimers();
+	try {
+		surface.panels.show(
+			"discord:555",
+			{},
+			async () => ({
+				send: async () => ({
+					id: "panel",
+					edit: async () => {},
+					delete: async () => {},
+				}),
+			}),
+			() => {},
+		);
+		jest.advanceTimersByTime(5000);
+		await Promise.resolve();
+		await Promise.resolve();
+		const stranger = press("2", STOP_BUTTON_ID);
+		await answered(modules, stranger.interaction);
+		expect(stranger.replies).toEqual([messages().stopOwnerOnly]);
+		const stale = press("1", STOP_BUTTON_ID, "old");
+		await answered(modules, stale.interaction);
+		expect(stale.replies).toEqual([messages().stopIdle]);
+		expect(stopped).toEqual([]);
+		const owner = press("1", STOP_BUTTON_ID);
+		expect(await answered(modules, owner.interaction)).toBe(true);
+		expect(stopped).toEqual(["discord:555"]);
+		expect(owner.replies).toEqual(["Stopped."]);
 
-	running = false;
-	const again = press("1", STOP_BUTTON_ID);
-	await answered(modules, again.interaction);
-	expect(again.replies).toEqual(["Nothing is running right now."]);
+		const again = press("1", STOP_BUTTON_ID);
+		await answered(modules, again.interaction);
+		expect(again.replies).toEqual(["Nothing is running right now."]);
 
-	const stranger = press("2", STOP_BUTTON_ID);
-	await answered(modules, stranger.interaction);
-	expect(stopped).toHaveLength(2);
-	expect(stranger.replies).toEqual(["Only Roundtable's owner can stop it."]);
+		expect(stopped).toHaveLength(1);
+	} finally {
+		surface.panels.close();
+		jest.useRealTimers();
+	}
 });
 
 test("another button is not the stop button's", async () => {

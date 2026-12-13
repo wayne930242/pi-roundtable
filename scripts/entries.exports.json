@@ -344,6 +344,8 @@
 			"SkillsConfig",
 			"Speaker",
 			"SpeakerMemory",
+			"StopHandle",
+			"StopOptions",
 			"StoredAttachment",
 			"SurfaceMessageEvents",
 			"SurfacePoll",
