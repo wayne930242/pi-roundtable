@@ -3,8 +3,12 @@ const categories = new Map([
 	["fetch_content", "fetch"],
 	["image_generate", "image"],
 	["gif_search", "gif"],
+	["youtube_search", "gif"],
 	["read_attachment", "attachment"],
 	["bash", "shell"],
+	["read", "shell"],
+	["edit", "shell"],
+	["write", "shell"],
 ]);
 
 type ToolEvent = { toolCallId: string; toolName: string } & (

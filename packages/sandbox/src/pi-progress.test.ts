@@ -71,6 +71,10 @@ test("worker sends only fixed categories and counters over the socket, matching 
 			"image_generate",
 			"gif_search",
 			"read_attachment",
+			"youtube_search",
+			"read",
+			"edit",
+			"write",
 			"constructor",
 			"__proto__",
 			"private name",
@@ -82,6 +86,10 @@ test("worker sends only fixed categories and counters over the socket, matching 
 			"image",
 			"gif",
 			"attachment",
+			"gif",
+			"shell",
+			"shell",
+			"shell",
 			"other",
 			"other",
 			"other",
@@ -118,7 +126,9 @@ test("worker sends only fixed categories and counters over the socket, matching 
 			const event = events[i];
 			if (event?.type !== "tool_start") throw new Error("missing start");
 			ids.add(event.id);
-			const tool = i < 6 ? (names[i] ?? "") : "unknown";
+			const tool =
+				[...names.slice(0, 6), "gif_search", "bash", "bash", "bash"][i] ??
+				"unknown";
 			expect(event).toEqual({ type: "tool_start", id: event.id, tool });
 			expect(events[end]).toEqual({
 				type: "tool_end",
