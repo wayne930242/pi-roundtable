@@ -44,6 +44,7 @@ import {
 	sandboxBridgeRefusal,
 	speakerMemoryExtension,
 } from "./pi-memory.ts";
+import { workerProgress } from "./pi-progress.ts";
 import {
 	readyCapabilities,
 	shellMode,
@@ -344,7 +345,16 @@ async function runTurn(
 	session.setThinkingLevel(turn.thinking);
 	const timer = setTimeout(() => void session.abort(), TURN_TIMEOUT_MS);
 	const toolCalls: string[] = [];
+	const progress =
+		turn.progress === true
+			? workerProgress(turn.turnId, join(CONTAINER_RUN_DIR, BROKER_SOCKET))
+			: undefined;
 	const unsubscribe = session.subscribe((event) => {
+		if (
+			event.type === "tool_execution_start" ||
+			event.type === "tool_execution_end"
+		)
+			progress?.record(event);
 		if (event.type === "message_end" && carriesMemory(event.message))
 			markPrivateMemory();
 		if (event.type === "tool_execution_start") toolCalls.push(event.toolName);
@@ -381,6 +391,7 @@ async function runTurn(
 		return { ok: false, error: `prompt failed: ${String(error)}` };
 	} finally {
 		clearTimeout(timer);
+		progress?.close();
 		unsubscribe();
 		log("turn finished", {
 			turnId: turn.turnId,

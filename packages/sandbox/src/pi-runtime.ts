@@ -13,7 +13,12 @@ import {
 	writeSync,
 } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { AgentRunError, type ChannelKey, type Logger } from "pi-roundtable";
+import {
+	AgentRunError,
+	type ChannelKey,
+	type Logger,
+	type TurnProgress,
+} from "pi-roundtable";
 import { channelSegment, scrubDiagnostic } from "pi-roundtable/kit";
 import { ownDirectory } from "./directory-file.ts";
 import {
@@ -111,6 +116,7 @@ export interface PiSandboxTurn {
 	text: string;
 	images: PiImage[];
 	signal?: AbortSignal;
+	progress?: (event: TurnProgress) => void;
 }
 export type PiSandboxTurnResult =
 	| { ok: true; text: string; files: { name: string; data: Uint8Array }[] }
@@ -435,7 +441,7 @@ export class PiSandboxRuntime {
 				signal,
 				deadline,
 			});
-			const body = await entry.broker.execute(request, signal);
+			const body = await entry.broker.execute(request, signal, turn.progress);
 			signal.throwIfAborted();
 			if (!body.ok) throw new Error(`Worker turn failed: ${body.error}`);
 			validateReplyFiles(body.files);

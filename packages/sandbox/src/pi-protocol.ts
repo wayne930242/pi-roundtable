@@ -23,6 +23,8 @@ export interface PiImage {
 }
 export interface PiTurnRequest {
 	turnId: string;
+	/** Opt in per turn; absent on older hosts, ignored by older workers. */
+	progress?: true;
 	author: { id: string; name: string; principalId?: string };
 	text: string;
 	memory: string;

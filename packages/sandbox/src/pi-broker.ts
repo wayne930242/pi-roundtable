@@ -1,4 +1,4 @@
-import type { ChannelKey } from "pi-roundtable";
+import type { ChannelKey, TurnProgress } from "pi-roundtable";
 import { type BrokerListener, listenBroker } from "./broker.ts";
 import { BrokerCompaction } from "./pi-broker-compaction.ts";
 import {
@@ -8,6 +8,7 @@ import {
 } from "./pi-broker-options.ts";
 import { failureLog, forwardUpstream } from "./pi-broker-upstream.ts";
 import { piModelInput } from "./pi-model-input.ts";
+import { PiProgress } from "./pi-progress.ts";
 import {
 	PI_MEDIA_LIMITS,
 	type PiTurnRequest,
@@ -55,6 +56,7 @@ export class PiSandboxBroker {
 				resolve(result: PiTurnResponse): void;
 				reject(error: Error): void;
 				delivered: boolean;
+				progress?: PiProgress;
 		  }
 		| undefined;
 	isReady(): boolean {
@@ -63,6 +65,7 @@ export class PiSandboxBroker {
 	execute(
 		request: PiTurnRequest,
 		signal: AbortSignal,
+		onProgress?: (event: TurnProgress) => void,
 	): Promise<PiTurnResponse> {
 		if (this.#pending) return Promise.reject(new Error("Worker is busy"));
 		const privatePrompt =
@@ -73,8 +76,18 @@ export class PiSandboxBroker {
 		if (problem) return Promise.reject(new Error(problem));
 		if (privatePrompt) this.#capabilities.requirePrivacy();
 		return new Promise((resolve, reject) => {
-			const abort = () => {
+			const progress =
+				onProgress && this.#turn
+					? new PiProgress(onProgress, this.#turn.context.signal)
+					: undefined;
+			request = { ...request, progress: progress ? true : undefined };
+			const finish = () => {
+				signal.removeEventListener("abort", abort);
 				this.#pending = undefined;
+				progress?.close();
+			};
+			const abort = () => {
+				finish();
 				reject(new Error("Turn cancelled"));
 			};
 			if (signal.aborted) {
@@ -86,14 +99,13 @@ export class PiSandboxBroker {
 				request,
 				signal,
 				delivered: false,
+				progress,
 				resolve: (result) => {
-					signal.removeEventListener("abort", abort);
-					this.#pending = undefined;
+					finish();
 					resolve(result);
 				},
 				reject: (error) => {
-					signal.removeEventListener("abort", abort);
-					this.#pending = undefined;
+					finish();
 					reject(error);
 				},
 			};
@@ -146,6 +158,12 @@ export class PiSandboxBroker {
 					finish(Response.json(turn));
 				};
 			});
+		}
+		if (path === "/worker/progress" && request.method === "POST") {
+			const pending = this.#pending;
+			if (!pending?.delivered || !pending.progress || pending.signal.aborted)
+				return new Response(null, { status: 409 });
+			return pending.progress.receive(request, pending.request.turnId);
 		}
 		if (path === "/worker/result" && request.method === "POST") {
 			const pending = this.#pending;
@@ -261,7 +279,10 @@ export class PiSandboxBroker {
 		this.#startup = undefined;
 		this.#turn = bound;
 		return () => {
-			if (this.#turn === bound) this.#turn = undefined;
+			if (this.#turn === bound) {
+				this.#turn = undefined;
+				this.#pending?.progress?.close();
+			}
 		};
 	}
 	listen(socket: string): Promise<BrokerListener> {

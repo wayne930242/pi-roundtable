@@ -139,8 +139,11 @@ test("rich runtime retains JSONL/session/workspace paths, thinking and DB hook i
 	writeFileSync(join(sessions, "existing.jsonl"), "existing session\n");
 	try {
 		expect(f.runtime.sessionsDir(channel)).toBe(sessions);
+		// An older worker ignores progress and still delivers its terminal response.
+		const events: unknown[] = [];
 		for (const id of ["a", "b"]) {
 			const result = await f.runtime.runTurn({
+				progress: id === "a" ? (event) => events.push(event) : undefined,
 				channel,
 				profile: "profile",
 				turnId: id,
@@ -154,6 +157,9 @@ test("rich runtime retains JSONL/session/workspace paths, thinking and DB hook i
 				files: [{ name: "art.png", data: new Uint8Array([1, 2, 3]) }],
 			});
 		}
+		expect(events).toEqual([]);
+		expect(f.workerTurns[0]).toHaveProperty("progress", true);
+		expect(f.workerTurns[1]).not.toHaveProperty("progress");
 		expect(f.workerTurns).toEqual(
 			expect.arrayContaining([
 				expect.objectContaining({
