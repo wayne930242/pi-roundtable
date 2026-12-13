@@ -96,8 +96,9 @@ describeDb("the outbox: results, logs and stop", () => {
 		fake.pushDelayMs = 0;
 		build({ coalesceMs: 20, pollMs: 10 });
 		await worker.start();
-		for (let i = 0; i < 200 && (await rows())[0]?.status !== "sent"; i++)
-			await Bun.sleep(10);
+		// The push commits before the loop notifies the subscriber. Stopping on
+		// the sent row alone can abort the notification this test expects.
+		for (let i = 0; i < 200 && results.length === 0; i++) await Bun.sleep(10);
 		await worker.stop();
 		clearInterval(ticker);
 		expect((await rows())[0]?.status).toBe("sent");
