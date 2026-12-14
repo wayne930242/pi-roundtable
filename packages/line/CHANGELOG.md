@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-15
+
+- Release in lockstep with pi-roundtable 0.60.0 (Agent inbox for handoffs and sandbox reports); no package-specific behavior changes.
+
 ## [0.59.0] - 2026-12-13
 
 - Release in lockstep with pi-roundtable 0.59.0 (Discord progress and scoped stop controls); no package-specific behavior changes.
