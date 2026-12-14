@@ -1,9 +1,9 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { describeDb } from "./core/testing/database.ts";
 import { BLOCK_SAMPLES } from "./core/testing/fixtures/all-blocks.ts";
 import { testHost } from "./core/testing/test-host.ts";
 import * as core from "./index.ts";
-import { partial, servicePair, testPlugin } from "./testing.ts";
+import { partial, servicePair, testPlugin, useTestLocale } from "./testing.ts";
 
 const speaker = {
 	principalId: "owner",
@@ -179,6 +179,8 @@ test("only visible text is rendered for the resolved room, leaving private turn 
 });
 
 describeDb("inbox on a localized host", () => {
+	afterEach(useTestLocale);
+
 	test("visible options inherit the host language when the room has none", async () => {
 		const posted: string[] = [];
 		const host = await testHost({
