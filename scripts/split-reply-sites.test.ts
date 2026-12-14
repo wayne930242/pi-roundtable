@@ -15,7 +15,7 @@ const REVIEWED: Record<string, string> = {
 	"src/core/presentation/reply-chunks.ts":
 		"chunksFor, the one cut for agent text",
 	"src/core/modules/background/inbox-delivery.ts":
-		"errorInbox posts literal host errors only; agentInbox renders visible text with chunksFor",
+		"errorInbox posts only literal host errors",
 };
 
 function sources(dir: string): string[] {

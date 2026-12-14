@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { describeDb } from "./core/testing/database.ts";
+import { BLOCK_SAMPLES } from "./core/testing/fixtures/all-blocks.ts";
+import { testHost } from "./core/testing/test-host.ts";
 import * as core from "./index.ts";
 import { partial, servicePair, testPlugin } from "./testing.ts";
 
@@ -173,6 +176,62 @@ test("only visible text is rendered for the resolved room, leaving private turn 
 			await h.stop();
 		}
 	}
+});
+
+describeDb("inbox on a localized host", () => {
+	test("visible options inherit the host language when the room has none", async () => {
+		const posted: string[] = [];
+		const host = await testHost({
+			discord: false,
+			config: {
+				locale: "zh-TW",
+				agents: [
+					{
+						name: "guide",
+						displayName: "Guide",
+						prompt: "Guide the owner.",
+						avatarPrompt: "A guide",
+					},
+				],
+			},
+			plugins: [
+				{
+					name: "app",
+					setup: () => ({
+						surfaces: [
+							{
+								surface: "app",
+								agentRooms: true,
+								start: async () => undefined,
+								sendReply: async (_, reply) =>
+									void posted.push(reply.chunks.join("")),
+							},
+						],
+					}),
+				},
+			],
+		});
+		try {
+			const { services } = host.context;
+			const { team } = services.get(core.AGENTS);
+			const deadline = Date.now() + 3000;
+			while (team.coordinator() !== "guide" && Date.now() < deadline)
+				await Bun.sleep(10);
+			const result = await services.get(core.AGENT_INBOX).deliver("guide", {
+				kind: "report",
+				from: "Visitor",
+				guidance: "Check first.",
+				text: "Read this",
+				visible: BLOCK_SAMPLES.options,
+			});
+			if (result.status !== "accepted") throw new Error(result.message);
+			await result.outcome;
+			expect(posted[0]).toContain("\u8acb\u56de\u8986\u7de8\u865f\u3002");
+			expect(posted[0]).not.toContain("```options");
+		} finally {
+			await host.stop();
+		}
+	});
 });
 
 test("reports start with the core warning, then host guidance and untrusted data; no visible post by default", async () => {

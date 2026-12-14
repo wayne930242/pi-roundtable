@@ -1,6 +1,7 @@
 import { isHelper } from "../agents/agent-rules.ts";
 import type { BackgroundTurn, ConversationPort } from "../contract/channels.ts";
 import type { SurfacePort } from "../contract/surface.ts";
+import { supportOf } from "../domain/block-support.ts";
 import { ScheduleError } from "../domain/errors.ts";
 import type { ChannelKey } from "../domain/sessions.ts";
 import type { Logger } from "../kernel/log.ts";
@@ -20,7 +21,7 @@ import { PERSONAL_TARGET } from "../shared/personal-target.ts";
 
 interface InboxOptions {
 	server(): AgentServer | undefined;
-	surfaces: Pick<SurfacePort, "of" | "sendReply">;
+	surfaces: Pick<SurfacePort, "of" | "sendReply" | "lang">;
 	conversations: Pick<ConversationPort, "background" | "runsAs">;
 	assistant: string;
 	logger: Logger;
@@ -136,7 +137,10 @@ export function agentInbox(options: InboxOptions): AgentInbox {
 				{
 					post: (channel, text) =>
 						surfaces.sendReply(channel, {
-							chunks: chunksFor(surfaces.of(channel), text),
+							chunks: chunksFor(
+								supportOf(surfaces.of(channel), channel, surfaces.lang),
+								text,
+							),
 						}),
 					logger,
 					turn: () => conversations.background(turn),
