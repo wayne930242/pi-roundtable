@@ -46,6 +46,7 @@ export function toolTurn(
 	toolCallId?: string,
 ): ToolTurn {
 	const origin = context.origin?.();
+	const provenance = context.provenance?.();
 	const approvedBy =
 		toolCallId === undefined ? undefined : context.approvedBy?.(toolCallId);
 	const approvedPrompt =
@@ -53,6 +54,7 @@ export function toolTurn(
 	const client = context.client?.();
 	return {
 		speaker: context.speaker(),
+		...(provenance ? { provenance } : {}),
 		channel: context.turnChannel,
 		agent: context.agent,
 		signal,

@@ -103,7 +103,9 @@ export interface SessionContext {
 	attachmentDir?: string;
 	/** The person the session's running turn is for; undefined between turns. */
 	speaker(): Speaker | undefined;
-	/** Whether a person's message started this turn. False between turns; older contexts omit it. */
+	/** A running handoff and work it starts must not use the receiving room's yolo mode. */
+	provenance?(): "handoff" | undefined;
+	/** Direct speech here, not TurnRequest.byMessage's late approval eligibility. False between turns. */
 	byMessage?(): boolean;
 	/** The current message's source label, when its producer supplied one. */
 	messageSource?(): { label: string } | undefined;

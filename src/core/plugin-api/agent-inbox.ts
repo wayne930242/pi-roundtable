@@ -16,7 +16,7 @@ export type InboxMessage = (
 	visible?: string;
 };
 
-/** Acceptance means posted (if requested) and submitted, not that the turn ran. */
+/** A refused handoff posts nothing. An accepted one may still be skipped when the queue rechecks it. */
 export type InboxReceipt =
 	| {
 			status: "accepted";

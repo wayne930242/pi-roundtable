@@ -2549,13 +2549,16 @@ The factory gets the session's `SessionContext`, fixed when the session is made:
 - `addressee` is whom tool descriptions should name: the primary owner exactly as configured in their own private conversation, another person by their name and pronouns (their name alone when they gave none), and `THE_SPEAKER` in a shared conversation, or a private one of someone the host knows by no name yet.
 - `memory` is `"none"` for a persona that declares it, and `"speaker"` otherwise; a memory tool of your own loads nothing for `"none"`. A task the session runs with `runTask` keeps its conversation's `memory`.
 - `speaker()` is the running turn's speaker, undefined between turns; a tool reads it when it runs, never when the session is made, since a session outlives the turn it is built in.
-- `byMessage()` tells a tool whether a person wrote the message that started this turn here.
+- `SessionContext.byMessage()` tells a tool whether the person spoke directly in this conversation.
   It returns false between turns, in transient tasks, and for schedules, delegated results and inbox deliveries, even if the speaker is the owner or the turn can ask questions.
   `messageSource()` returns the source label when the host supplied one, for example `{ label: "Chat DM" }`.
   Older contexts can omit both methods.
   On `TurnRequest` and `ConversationTurnInput`, set `messageSource` to that object for chat or `false` for a relay.
-  Omit it to keep the existing `byMessage` flag as the source of truth.
-  Only that flag can make the turn eligible to spend a late approval; the label grants no approval.
+  Without `messageSource`, the method falls back to `TurnRequest.byMessage`.
+  That flag decides whether a turn can spend a late approval, independently of what the tool sees.
+  For example, a remote MCP turn can set `byMessage: true` and `messageSource: false`: it can spend a late approval, but `session.byMessage()` returns false.
+- `provenance()` returns `"handoff"` for a request handed to an agent and for tasks running beside it.
+  Tools that start work with its own approval checks receive the same value as `ToolTurn.provenance`.
 - `client()` is what the client that started the running turn can do for its tools, as `TurnRequest.client` says, and undefined between turns and for a turn whose transport gives none; it is optional on the type so a context built before 0.9.11 still type-checks.
 - `origin()` is where the running turn's request came from, as `TurnRequest.origin` says, and undefined between turns and for a turn whose transport gives none; read it when the tool runs, like `speaker()`. It is optional on the type so a context built before 0.9.10 still type-checks.
 
@@ -3486,16 +3489,25 @@ if (receipt.status === "refused") throw new Error(receipt.message);
 return `Posted in ${receipt.room}.`;
 ```
 
-The router checks the principal again when the turn starts and caps the requested tier at the person's current tier.
-The request does not count as a new message or confirmation in the agent's room.
+A handoff runs as the sender, at no more than the sender's current tier.
+The inbox marks the `BackgroundTurn` with `provenance: "handoff"`.
+If a custom claim handles the request, pass that field through to `ConversationTurnInput` or `TurnRequest`.
+The built-in runtime ignores the receiving room's yolo mode for this turn, even for an owner.
+The agent can still ask for approval on a card, but the handoff itself cannot confirm a call, spend a late approval or count as a message the person wrote in the room.
+
 For a report, use `{ kind: "report", from, text, guidance }` instead.
 The turn runs as the system principal at the owner tier and starts with the core's warning to treat the sender and body as data.
 Put the host's own instructions in `guidance`, never in the report body.
 
 Both forms of `InboxMessage` go to the first place whose surface declares `agentRoomsOwnersOnly`, or to `team.channelOf(name)` if none does.
 The `InboxReceipt` refuses a group, temp knight, archived or unknown agent before posting, or reports `unavailable` if there is no agent server or no channel.
-If you supply `visible`, the inbox posts it once in the chosen room and rejects on a posting error without starting a turn.
+Before posting or submitting a handoff, the inbox checks the sender and the room's rules with `conversations.runsAs`.
+If the check returns `skipped`, `deliver` returns `refused` with reason `unavailable` and an explanation, without posting or submitting the turn.
+If you supply `visible`, the inbox waits for the post to succeed before it submits the turn.
+A posting error rejects `deliver`.
 An accepted receipt means the inbox submitted the turn, not that the agent answered.
+The router checks the sender again when the turn reaches the front of the queue.
+If access changed in the meantime, `receipt.outcome` can resolve to `skipped` even though the post is already visible.
 The core logs failures and skips; `receipt.outcome` resolves to the eventual `ScheduledOutcome`.
 Do not await it inside the sending tool: the receiving turn may be waiting for that same channel's queue.
 

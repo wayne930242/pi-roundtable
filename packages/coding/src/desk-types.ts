@@ -23,6 +23,8 @@ export interface CodingSpeaker {
 export interface CodingStarter {
 	channel: ChannelKey;
 	speaker: CodingSpeaker;
+	/** A handoff follows long-running mode but never yolo. */
+	provenance?: "handoff";
 }
 export interface CodingJob {
 	id: number;

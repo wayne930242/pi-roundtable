@@ -102,6 +102,8 @@ export interface TurnExtra {
 	attachments?: TurnAttachments;
 	confirmed?: boolean;
 	steerable?: boolean;
+	/** A request handed to this agent, not a message in its room. */
+	provenance?: "handoff";
 	/** A person's message started it. */
 	byMessage?: boolean;
 	/** The owner started it by writing, or it delivers a report, so it may ask them on cards. */
@@ -119,6 +121,7 @@ export function turnFlags(extra: TurnExtra) {
 		...(extra.confirmed ? { confirmed: true } : {}),
 		...(extra.steerable ? { steerable: true } : {}),
 		...(extra.byMessage ? { byMessage: true } : {}),
+		...(extra.provenance ? { provenance: extra.provenance } : {}),
 		...(extra.interactive ? { interactive: true } : {}),
 		...(extra.unattended ? { unattended: true } : {}),
 		...(extra.timeLimitMs === undefined

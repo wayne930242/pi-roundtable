@@ -225,7 +225,9 @@ export interface BackgroundTurn {
 	tier: Tier;
 	turnId: string;
 	text: string;
-	/** It delivers a report the owner is waiting for, so it may ask them on cards. */
+	/** A person's inbox request. Pass this on to the runtime: the room's yolo mode does not apply. */
+	provenance?: "handoff";
+	/** It delivers a report or a handoff the owner is waiting for, so it may ask them on cards. */
 	report?: boolean;
 	/**
 	 * How long the turn may work, in ms, in place of the runtime's default time limit: a

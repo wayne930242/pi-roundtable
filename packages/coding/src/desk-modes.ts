@@ -55,7 +55,10 @@ export class DeskModes {
 		)
 			return { yolo: false, longRunning: false };
 		const mode = modes.peek(job.starter.channel);
-		return { yolo: mode.yolo === true, longRunning: mode.longRunning === true };
+		return {
+			yolo: job.starter.provenance !== "handoff" && mode.yolo === true,
+			longRunning: mode.longRunning === true,
+		};
 	}
 	/** Whether the starter's yolo mode approves the call now, as it would in that conversation. */
 	yolo(job: CodingJob, call: HeldCall): boolean {

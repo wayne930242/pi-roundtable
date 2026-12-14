@@ -23,7 +23,7 @@ import { PERSONAL_TARGET } from "../shared/personal-target.ts";
 interface InboxOptions {
 	server(): AgentServer | undefined;
 	surfaces: Pick<SurfacePort, "of" | "sendReply">;
-	conversations: Pick<ConversationPort, "background">;
+	conversations: Pick<ConversationPort, "background" | "runsAs">;
 	assistant: string;
 	logger: Logger;
 }
@@ -108,13 +108,14 @@ function inboxTurn(
 	return {
 		...turn,
 		target: PERSONAL_TARGET.name,
+		provenance: "handoff",
 		report: true,
 		author: { id, name, principalId },
 		tier,
 	};
 }
 
-/** Resolve and snapshot the message before posting. The router checks the principal inside the queue. */
+/** Snapshot before the first check. The router checks again inside the destination queue. */
 export function agentInbox(options: InboxOptions): AgentInbox {
 	const { surfaces, conversations, logger, assistant } = options;
 	const post = roomPost(surfaces);
@@ -124,15 +125,23 @@ export function agentInbox(options: InboxOptions): AgentInbox {
 			if (target.status === "refused") return target;
 			const { agent, room } = target;
 			const turn = inboxTurn(room, message, assistant);
+			const { visible } = message;
+			if (turn.provenance === "handoff") {
+				const check = await conversations.runsAs(turn);
+				if ("skipped" in check)
+					return {
+						status: "refused",
+						reason: "unavailable",
+						message: `Cannot hand off to ${agent.displayName}: ${check.skipped}. Check the sender's access before trying again.`,
+					};
+			}
 			const { outcome } = await deliverToRoom(
 				{ post, logger, turn: () => conversations.background(turn) },
 				room,
 				{
 					kind: "inbox",
 					text: turn.text,
-					...(message.visible === undefined
-						? {}
-						: { visible: message.visible }),
+					...(visible === undefined ? {} : { visible }),
 				},
 			);
 			return { status: "accepted", agent, room, outcome };

@@ -158,8 +158,9 @@ async function fixture(options: { yolo: boolean; questionGraceMs?: number }) {
 	return {
 		waits,
 		seen,
-		run: () =>
+		run: (provenance?: "handoff") =>
 			harness.turns.run({
+				...(provenance ? { provenance } : {}),
 				channel: "fake:room",
 				kind: "owner",
 				text: "plan the trip",
@@ -182,6 +183,18 @@ test("in a yolo conversation ask_user waits 30 seconds and tells the turn to kee
 		expect(f.seen.result).toContain("yolo mode is on in this conversation");
 		expect(f.seen.result).not.toContain("End your turn now");
 		expect(f.seen.system).toContain("Yolo mode is on in this conversation");
+	} finally {
+		await f.close();
+	}
+});
+
+test("a handoff in a yolo room still waits for the person's answer", async () => {
+	const f = await fixture({ yolo: true });
+	try {
+		await f.run("handoff");
+		expect(f.waits.map((w) => w.graceMs)).toEqual([undefined]);
+		expect(f.seen.result).toContain("End your turn now");
+		expect(f.seen.system).not.toContain("Yolo mode is on");
 	} finally {
 		await f.close();
 	}

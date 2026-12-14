@@ -49,6 +49,8 @@ export interface ConversationTurnInput {
 	attachments?: TurnAttachments;
 	/** The turn's tools; by default the plugins' `agentSelection`, read at the turn. */
 	selection?: TurnSelection;
+	/** Forward a background handoff's provenance so the runtime excludes the room's yolo mode. */
+	provenance?: "handoff";
 	/** The owner's own chat turn, which their next messages may steer. */
 	steerable?: boolean;
 	/** The speaker's message started the turn (not a schedule or report): it may spend a late approval. */
@@ -225,6 +227,7 @@ export function conversationTurns(
 							...(input.confirmed ? { confirmed: true } : {}),
 							...(input.steerable ? { steerable: true } : {}),
 							...(input.byMessage ? { byMessage: true } : {}),
+							...(input.provenance ? { provenance: input.provenance } : {}),
 							...(input.messageSource === undefined
 								? {}
 								: { messageSource: input.messageSource }),

@@ -240,6 +240,7 @@ export function agentClaim(options: AgentClaimOptions): ChannelClaim {
 					turn.text,
 					turn.report === true,
 					turn.timeLimitMs,
+					turn.provenance,
 				),
 			);
 		},

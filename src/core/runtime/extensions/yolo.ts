@@ -46,20 +46,23 @@ function unclassed(id: string): boolean {
 	return !id.includes(".");
 }
 
-/** The auto-approver of a turn on a runtime built with `options.modes`; undefined without them. */
+/** Held calls, questions and timeout cards share the same turn-level eligibility for yolo. */
 export function turnYolo(
 	options: Pick<PiAgentRuntimeOptions, "modes" | "autonomy">,
-	request: Pick<TurnRequest, "channel" | "speaker">,
-): AutoApprover | undefined {
+	request: Pick<TurnRequest, "channel" | "speaker" | "provenance">,
+) {
 	const { modes } = options;
-	return modes
-		? yoloApprover({
-				modes,
-				autonomy: options.autonomy ?? DEFAULT_AUTONOMY,
-				channel: request.channel,
-				speaker: request.speaker,
-			})
-		: undefined;
+	if (!modes || request.provenance === "handoff") return undefined;
+	const { channel, speaker } = request;
+	return {
+		enabled: () => modes.peek(channel).yolo === true,
+		approve: yoloApprover({
+			modes,
+			autonomy: options.autonomy ?? DEFAULT_AUTONOMY,
+			channel,
+			speaker,
+		}),
+	};
 }
 
 /**

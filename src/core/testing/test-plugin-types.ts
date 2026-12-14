@@ -98,6 +98,7 @@ export interface TestPluginResult {
 		/** `workspace` gives the session a workspace and scratch dir, as an agent's session has. */
 		options?: {
 			speaker?: Speaker;
+			provenance?: "handoff";
 			/** Where the turn's request came from, as `ToolTurn.origin` shows it to the tool. */
 			origin?: string;
 			/** What the side that started the turn can do for the tool, as `ToolTurn.client` shows it. */

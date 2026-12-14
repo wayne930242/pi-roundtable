@@ -43,7 +43,7 @@ export function timeoutMessage(timeout: TurnTimeout): string {
 export function turnLimits(
 	options: Parameters<typeof runtimeTurnBudget>[0] &
 		Pick<PiAgentRuntimeOptions, "modes" | "autonomy">,
-	slot: Pick<PromptSlot, "waitedMs" | "cards">,
+	slot: Pick<PromptSlot, "waitedMs" | "cards" | "yolo">,
 	channel: ChannelKey,
 	abort: () => void,
 	timeLimitMs?: number,
@@ -74,7 +74,7 @@ export function turnLimits(
 			activity,
 			keepGoing,
 			ceilingMs: longRunningMaxMs,
-			yolo: () => options.modes?.peek(channel).yolo === true,
+			yolo: () => slot.yolo,
 			...(yolo.timeoutCardGraceMs === undefined
 				? {}
 				: { yoloCardMs: yolo.timeoutCardGraceMs }),

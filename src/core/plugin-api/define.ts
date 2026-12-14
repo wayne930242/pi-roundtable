@@ -38,6 +38,8 @@ const RESERVED_TOOLS = ["bash", "read", "edit", "write"];
 export interface ToolTurn {
 	/** Who the turn is for; undefined for a turn nobody spoke in. */
 	speaker: Speaker | undefined;
+	/** Work started by a handoff cannot use the room's yolo mode, even for an owner. */
+	provenance?: "handoff";
 	/** The channel the turn runs in. */
 	channel: ChannelKey;
 	/** The agent whose turn it is. */

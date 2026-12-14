@@ -170,6 +170,7 @@ The thread's cards come after the text written before them, the final report is 
 
 With `modes` (the host's `MODES` service, `context.services.find(MODES)`) and `autonomy` (the same values as the host's `autonomy` config), a worker follows the yolo and long-running modes of the conversation whose turn started it, read live: switching a mode in that conversation applies to its running workers at once.
 They act only when an owner other than the host's own principal spoke that turn, so a worker gains nothing its starter could not turn on.
+When an inbox handoff starts `repo_task`, the worker keeps the sender's identity and follows long-running mode, but the room's yolo mode cannot approve its calls.
 In yolo mode a held call is approved without a card exactly as in the conversation: it needs hold classes, and none of them may be carded by `autonomy.yolo.card`, by `YOLO_CARDED_SHELL_CLASSES` unless `autonomy.yolo.allow` names it, or be an unclassed rule `allow` leaves out; push-class holds that the host cards still stop on a card.
 The worker reports the classes of every check that holds a call: the shell rule's and the host hold check's `classesOf`; a check that holds a call without classes leaves it unclassed, so a card decides.
 Each approval is told to `modes.autoApproved` with the starter's channel and listed under "Approved by yolo mode" in the report.

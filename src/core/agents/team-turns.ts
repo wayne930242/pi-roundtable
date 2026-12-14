@@ -141,6 +141,7 @@ export class TeamTurns {
 		text: string,
 		interactive = false,
 		timeLimitMs?: number,
+		provenance?: TurnExtra["provenance"],
 	): Promise<TurnResult> {
 		const agent = this.#agentOf(channel);
 		return this.#turn(
@@ -151,6 +152,7 @@ export class TeamTurns {
 			{ messages: 0, speaker },
 			{
 				...(interactive ? { interactive: true } : { unattended: true }),
+				...(provenance ? { provenance } : {}),
 				...(timeLimitMs === undefined ? {} : { timeLimitMs }),
 			},
 		);

@@ -423,7 +423,7 @@ export function coding(options: CodingOptions) {
 									throw new AgentError(
 										"A report or push is in progress for this repository.",
 									);
-								const { speaker } = turn;
+								const { speaker, provenance } = turn;
 								const job = await desk.start({
 									...run,
 									...(turn.agent ? { agent: turn.agent.name } : {}),
@@ -432,6 +432,7 @@ export function coding(options: CodingOptions) {
 										? {
 												starter: {
 													channel: turn.channel,
+													...(provenance ? { provenance } : {}),
 													speaker: {
 														id: speaker.id,
 														principalId: speaker.principalId,

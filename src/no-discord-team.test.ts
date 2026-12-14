@@ -150,6 +150,7 @@ describeDb("an agent team on a host without Discord", () => {
 		expect(requests[0]).toMatchObject({
 			channel: "app:agent.guide",
 			speaker,
+			provenance: "handoff",
 			interactive: true,
 		});
 		expect(requests[0]?.confirmed).not.toBe(true);

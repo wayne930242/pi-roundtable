@@ -369,6 +369,45 @@ test("the coding service reports the channels it is working for, so a shutdown c
 	release.resolve("done");
 });
 
+test("repo_task keeps the handoff owner but not the room's yolo approval", async () => {
+	const { shelf } = await fixture();
+	await shelf.add("sample/project");
+	const delivered = gate<CodingResult>();
+	const chat = surface({
+		confirm: async () => "declined",
+		ask: async () => undefined,
+	});
+	const harness = await testPlugin(
+		coding({
+			shelfDir: shelf.dir,
+			model: "faux/worker",
+			modes: { peek: () => ({ yolo: true, longRunning: true }) },
+			worker: {
+				run: async (_job, _signal, review) =>
+					review({
+						tool: "write",
+						input: "{}",
+						action: "write file",
+						holdClasses: ["shell.write"],
+					}),
+			},
+			onResult: async (result) => delivered.resolve(result),
+		}),
+		{ surfaces: [chat] },
+	);
+	stops.push(() => harness.stop());
+	await harness.runTool(
+		"repo_task",
+		{ repo: "sample/project", task: "Do it" },
+		{ channel: "test:room", speaker: OWNER_SPEAKER, provenance: "handoff" },
+	);
+	const result = await delivered.promise;
+	expect(result.job.starter?.speaker.principalId).toBe(
+		OWNER_SPEAKER.principalId,
+	);
+	expect(result.outcome).toEqual({ ok: true, report: "declined" });
+});
+
 test("repo_task records the starting conversation and says when a task waits in the queue", async () => {
 	const { shelf } = await fixture();
 	await shelf.add("sample/project");

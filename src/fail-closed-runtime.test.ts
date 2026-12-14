@@ -227,6 +227,11 @@ test("one session sees this turn's message provenance only, independent of late 
 	const turns = [
 		{ messageSource: { label: "Chat DM" } },
 		{ interactive: true },
+		{
+			provenance: "handoff" as const,
+			byMessage: true,
+			messageSource: { label: "copied" },
+		},
 		{ byMessage: true },
 		{ byMessage: true, messageSource: false as const },
 		{},
@@ -238,6 +243,7 @@ test("one session sees this turn's message provenance only, independent of late 
 			observed.push([
 				session?.byMessage?.(),
 				session?.messageSource?.()?.label,
+				session?.provenance?.(),
 			]);
 			return fauxAssistantMessage([fauxText("Done.")]);
 		}),
@@ -255,11 +261,12 @@ test("one session sees this turn's message provenance only, independent of late 
 			expect(result.ok).toBe(true);
 		}
 		expect(observed).toEqual([
-			[true, "Chat DM"],
-			[false, undefined],
-			[true, undefined],
-			[false, undefined],
-			[false, undefined],
+			[true, "Chat DM", undefined],
+			[false, undefined, undefined],
+			[false, undefined, "handoff"],
+			[true, undefined, undefined],
+			[false, undefined, undefined],
+			[false, undefined, undefined],
 		]);
 		expect(host.sessions.at(-1)?.byMessage?.()).toBe(false);
 		expect(host.sessions.at(-1)?.messageSource?.()).toBeUndefined();

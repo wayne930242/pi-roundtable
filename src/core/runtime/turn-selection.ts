@@ -21,6 +21,7 @@ export function selectTurn(
 	options: PiAgentRuntimeOptions,
 ) {
 	const { session } = channelSession;
+	const yolo = turnYolo(options, request);
 	// What this turn's message may release: a held call that named approvers is theirs alone.
 	const pending = request.confirmed
 		? gate.releasable(request.speaker)
@@ -60,6 +61,7 @@ export function selectTurn(
 		tier,
 		withheld,
 		markPrivateMemory,
+		yoloEnabled: yolo?.enabled,
 		// Activate only after the running turn and its memory marker are visible to tools.
 		activate(who: OwnerIdentity) {
 			const missing = wanted.filter((name) => !registered.has(name));
@@ -81,7 +83,7 @@ export function selectTurn(
 				who,
 				request.speaker,
 				conversation.visibility === "private",
-				turnYolo(options, request),
+				yolo?.approve,
 				request.byMessage === true,
 			);
 			if (request.confirmed && pending && pending.calls.length > 0) {

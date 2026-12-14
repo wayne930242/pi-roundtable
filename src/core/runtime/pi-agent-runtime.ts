@@ -35,7 +35,7 @@ import { interimPoster } from "./interim-text.ts";
 import { preflightTools } from "./preflight-tools.ts";
 import { PromptSlot } from "./prompt-slot.ts";
 import { carriesMemory } from "./reader-history.ts";
-import { type RunningTurn, runningTurn } from "./running-turn.ts";
+import { type RunningTurn, runningTurn, turnInput } from "./running-turn.ts";
 import type {
 	ChannelSession,
 	PiAgentRuntimeOptions,
@@ -127,7 +127,8 @@ export class PiAgentRuntime implements AgentRuntime {
 	}
 
 	// pi-lens-ignore: high-complexity, high-fan-out, mixed-async-styles — one turn's lifecycle end to end; batch 4 splits it with the channel router
-	async runTurn(request: TurnRequest): Promise<TurnResult> {
+	async runTurn(input: TurnRequest): Promise<TurnResult> {
+		const request = turnInput(input);
 		const { logger } = this.#options;
 		if (!request.speaker) return unspokenTurn();
 		// A turn that is only asked for now, such as a group's next member, starts nothing.
@@ -183,7 +184,7 @@ export class PiAgentRuntime implements AgentRuntime {
 			request.agent !== undefined,
 			channelSession.runner,
 		);
-		const { pending, tier, withheld, markPrivateMemory, activate } = selectTurn(
+		const selection = selectTurn(
 			request,
 			conversation,
 			channelSession,
@@ -192,10 +193,11 @@ export class PiAgentRuntime implements AgentRuntime {
 			this.#tiersOf(channelSession),
 			this.#options,
 		);
+		const { pending, tier, withheld, markPrivateMemory } = selection;
 		this.#memoryTurns.set(key, markPrivateMemory);
 		const turn = runningTurn(request, tier, withheld);
 		this.#turns.set(key, turn);
-		activate(who);
+		selection.activate(who);
 		// Collected as they end: a compaction during the turn shortens session.messages.
 		const turnMessages: TurnMessage[] = [];
 		const toolCalls: string[] = [];
@@ -235,7 +237,7 @@ export class PiAgentRuntime implements AgentRuntime {
 				: undefined,
 			request.agent?.name ?? assistantName(),
 			interim ? () => interim.flush() : undefined,
-			() => this.#options.modes?.peek(request.channel).yolo === true,
+			selection.yoloEnabled,
 		);
 		// A model that ignores the abort must not hold the turn: its session is disposed of instead.
 		const guard = new AbortGuard(session, {

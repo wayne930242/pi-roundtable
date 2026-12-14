@@ -58,6 +58,8 @@ export interface TurnRequest {
 	 * returns, which picks the persona of a non-agent conversation. "owner" when absent.
 	 */
 	kind?: string;
+	/** A request handed to an agent, not speech or confirmation here. Never uses the room's yolo mode. */
+	provenance?: "handoff";
 	/** The owner's own chat turn, which their next messages may steer. */
 	steerable?: boolean;
 	/**

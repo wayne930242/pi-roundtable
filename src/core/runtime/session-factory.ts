@@ -355,6 +355,7 @@ export class SessionFactory {
 				return state.memory;
 			},
 			speaker: () => current()?.speaker,
+			provenance: () => current()?.provenance,
 			byMessage: () => Boolean(source()),
 			messageSource: () => {
 				const value = source();

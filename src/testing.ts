@@ -460,6 +460,7 @@ export async function testPlugin(
 				...(runOptions?.workspace ? { workspace: runOptions.workspace } : {}),
 				attachmentDir: ownerAttachmentDir(attachmentDir, channel),
 				speaker: () => runOptions?.speaker,
+				provenance: () => runOptions?.provenance,
 				byMessage: () => false,
 				messageSource: () => undefined,
 				origin: () => runOptions?.origin,

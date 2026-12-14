@@ -524,6 +524,17 @@ test("a late release is spent in a turn its approver's message started", async (
 	).toBe(true);
 });
 
+test("handoff provenance overrides a copied message flag for late approvals", async () => {
+	expect(
+		await lateReleaseSpentBy({
+			speaker: BETH,
+			interactive: true,
+			byMessage: true,
+			provenance: "handoff",
+		}),
+	).toBe(false);
+});
+
 test("a late release is not spent in the approver's schedule turn", async () => {
 	expect(await lateReleaseSpentBy({ speaker: BETH, unattended: true })).toBe(
 		false,

@@ -30,6 +30,7 @@ async function setup(
 		background?: core.ConversationPort["background"];
 		legacy?: boolean;
 		identity?: core.IdentityService;
+		claim?: core.ChannelClaim;
 	} = {},
 ) {
 	const agents = [
@@ -75,13 +76,18 @@ async function setup(
 		},
 	};
 	let inbox: core.AgentInbox | undefined;
+	let queue: core.QueuePort | undefined;
 	const harness = await testPlugin(
 		{
 			name: "mail",
 			requires: [core.AGENT_INBOX],
-			setup: ({ services }) => {
-				inbox = services.get(core.AGENT_INBOX);
-				return { services: [{ name: "mail" }] };
+			setup: (context) => {
+				queue = context.queue;
+				inbox = context.services.get(core.AGENT_INBOX);
+				return {
+					services: [{ name: "mail" }],
+					channels: options.claim ? [options.claim] : [],
+				};
 			},
 		},
 		{
@@ -109,8 +115,15 @@ async function setup(
 				: {}),
 		},
 	);
-	if (!inbox) throw new Error("no inbox");
-	return { inbox, posted, ran, lookups: () => lookups, stop: harness.stop };
+	if (!inbox || !queue) throw new Error("no inbox or queue");
+	return {
+		inbox,
+		queue,
+		posted,
+		ran,
+		lookups: () => lookups,
+		stop: harness.stop,
+	};
 }
 
 test("the public inbox delivers to the first existing owners-only room, once for post and turn", async () => {
@@ -232,9 +245,83 @@ test("the receipt waits for the post, not the queued turn; a rejection becomes a
 	}
 });
 
-test("the router, not the inbox, rechecks the handoff principal and caps the tier at execution", async () => {
+test("a disabled handoff is refused before a visible or silent submission", async () => {
+	let submitted = 0;
+	const h = await setup({
+		identity: partial<core.IdentityService>({
+			speakerFor: async () => {
+				throw new core.IdentityError("disabled");
+			},
+		}),
+		background: async () => {
+			submitted++;
+			return { status: "ran" };
+		},
+	});
+	try {
+		const { visible: _visible, ...silent } = handoff;
+		for (const message of [handoff, silent]) {
+			expect(await h.inbox.deliver("guide", message)).toMatchObject({
+				status: "refused",
+				message: expect.stringContaining("disabled"),
+			});
+		}
+		expect(h.posted).toEqual([]);
+		expect(submitted).toBe(0);
+	} finally {
+		await h.stop();
+	}
+});
+
+test("the room can refuse the checked handoff speaker before a post", async () => {
+	const h = await setup({
+		identity: partial<core.IdentityService>({
+			speakerFor: async () => ({ ...speaker, tier: "member" }),
+		}),
+		claim: {
+			name: "restricted",
+			priority: 200,
+			owns: () => true,
+			admit: () => undefined,
+			startFresh: async () => "restricted",
+			backgroundRefusal: (turn) =>
+				turn.speaker.tier === "owner" ? undefined : "owners only",
+			background: async () => ({ status: "ran" }),
+		},
+	});
+	try {
+		expect(await h.inbox.deliver("guide", handoff)).toMatchObject({
+			status: "refused",
+			message: expect.stringContaining("owners only"),
+		});
+		expect(h.posted).toEqual([]);
+	} finally {
+		await h.stop();
+	}
+});
+
+test("a handoff snapshots the speaker and both texts before checking eligibility", async () => {
+	const h = await setup();
+	try {
+		const message = { ...handoff, speaker: { ...speaker } };
+		const delivery = h.inbox.deliver("guide", message);
+		Object.assign(message, { visible: "changed", text: "changed" });
+		Object.assign(message.speaker, { principalId: "changed" });
+		const result = await delivery;
+		if (result.status !== "accepted") throw new Error(result.message);
+		expect(await result.outcome).toEqual({ status: "ran" });
+		expect(h.posted).toEqual([["app:3", handoff.visible]]);
+		expect(h.ran[0]?.speaker).toEqual(speaker);
+		expect(h.ran[0]?.text).toEndWith(handoff.text);
+	} finally {
+		await h.stop();
+	}
+});
+
+test("the router rechecks an accepted handoff inside the queue and caps its tier", async () => {
 	let enabled = true;
 	const h = await setup({
+		legacy: true,
 		identity: partial<core.IdentityService>({
 			speakerFor: async (id) => {
 				if (!enabled) throw new core.IdentityError("disabled");
@@ -243,12 +330,23 @@ test("the router, not the inbox, rechecks the handoff principal and caps the tie
 		}),
 	});
 	try {
-		for (const status of ["ran", "skipped"] as const) {
-			const result = await h.inbox.deliver("guide", handoff);
-			if (result.status !== "accepted") throw new Error(result.message);
-			expect((await result.outcome).status).toBe(status);
+		const first = await h.inbox.deliver("guide", handoff);
+		if (first.status !== "accepted") throw new Error(first.message);
+		expect(await first.outcome).toEqual({ status: "ran" });
+		const result = await h.queue.run("main:1", async () => {
+			const accepted = await h.inbox.deliver("guide", handoff);
 			enabled = false;
-		}
+			return accepted;
+		});
+		if (result.status !== "accepted") throw new Error(result.message);
+		expect(await result.outcome).toEqual({
+			status: "skipped",
+			reason: "disabled",
+		});
+		expect(h.posted).toEqual([
+			["main:1", handoff.visible],
+			["main:1", handoff.visible],
+		]);
 		expect(h.ran.map((turn) => turn.speaker)).toEqual([
 			{ ...speaker, tier: "member" },
 		]);

@@ -190,12 +190,16 @@ async function fixture(options: {
 		get asked() {
 			return asked;
 		},
-		run: (speaker: Speaker = OWNER_SPEAKER): Promise<TurnResult> =>
+		run: (
+			speaker: Speaker = OWNER_SPEAKER,
+			flags: { provenance?: "handoff"; byMessage?: boolean } = {},
+		): Promise<TurnResult> =>
 			harness.turns.run({
 				channel: "fake:room",
 				kind: "owner",
 				text: "deploy",
 				speaker,
+				...flags,
 				selection: { id: "deploy", tools: ["deploy_it"], groups: [] },
 				interactive: true,
 			}),
@@ -222,6 +226,24 @@ test("in a yolo conversation an owner's held call runs without a card and is rep
 		});
 	} finally {
 		await f.close();
+	}
+});
+
+test("an owner handoff needs a card where the owner's direct message uses yolo", async () => {
+	for (const handoff of [true, false]) {
+		const f = await fixture({ yolo: true });
+		try {
+			const result = await f.run(
+				OWNER_SPEAKER,
+				handoff ? { provenance: "handoff" } : { byMessage: true },
+			);
+			expect(result.ok).toBe(true);
+			expect(f.asked).toBe(handoff ? 1 : 0);
+			expect(f.ran).toEqual(handoff ? [] : ["ran"]);
+			expect(f.approvals).toHaveLength(handoff ? 0 : 1);
+		} finally {
+			await f.close();
+		}
 	}
 });
 
