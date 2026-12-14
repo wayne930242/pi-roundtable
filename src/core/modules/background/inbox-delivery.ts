@@ -46,7 +46,10 @@ export async function deliverToRoom(
 		try {
 			await delivery.post(channel, visible);
 		} catch (error) {
-			if (message.kind !== "error") throw error;
+			if (message.kind !== "error") {
+				logger.warn({ channel, err: error }, "inbox message not posted");
+				throw error;
+			}
 			logger.error({ channel, err: error }, "error report not posted");
 		}
 	}
