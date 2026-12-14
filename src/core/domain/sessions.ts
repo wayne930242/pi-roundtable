@@ -103,6 +103,10 @@ export interface SessionContext {
 	attachmentDir?: string;
 	/** The person the session's running turn is for; undefined between turns. */
 	speaker(): Speaker | undefined;
+	/** Whether a person's message started this turn. False between turns; older contexts omit it. */
+	byMessage?(): boolean;
+	/** The current message's source label, when its producer supplied one. */
+	messageSource?(): { label: string } | undefined;
 	/**
 	 * Where the running turn's request came from, as `TurnRequest.origin` says; undefined between
 	 * turns and for a turn whose transport gives none. A context built before 0.9.10 has no such

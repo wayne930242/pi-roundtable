@@ -10,7 +10,12 @@ test("a remote turn asked for while the host shuts down does not run, and fails 
 	const conversation = defaultConversation({
 		queue,
 		turns: {
-			run: async () => {
+			run: async (request) => {
+				// Relayed, not a direct chat message, but still eligible for late approvals.
+				expect(request).toMatchObject({
+					byMessage: true,
+					messageSource: false,
+				});
 				ran.push("turn");
 				return { ok: true, text: "answer" };
 			},

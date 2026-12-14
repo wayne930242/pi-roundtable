@@ -43,7 +43,7 @@ export interface TestPluginOptions {
 	 * `RUNTIME` is given. Without either, a plugin that fills the `runtime` slot gets the runtime its
 	 * provider builds, under both keys. A service
 	 * not given here reads as absent to `find`, and `get` names this option, except for what the
-	 * host supplies anyway: `BACKGROUND_TURNS`, the real background turns over the test's router,
+	 * host supplies anyway: `BACKGROUND_TURNS` and `AGENT_INBOX` over the test's router,
 	 * and, once `AGENTS` is given, its `approvals` (the real confirmation judge over
 	 * `providers.judge`, when the test gives a judge). Giving `AGENTS` a `team` adds the agent
 	 * server's own claim to the router, answering as the host's would for the `owner`. The router

@@ -433,6 +433,38 @@ Callbacks must still validate input and enforce per-person quotas, memory author
 Optional person/notes/moments tools can use an existing PostgreSQL store without copying the connection, schema, migration ledger or owner memory into the image.
 Schedules can be host tools with a declared channel-local background target and host-bound author; no scheduler is enabled automatically.
 
+### Report an environment problem to an agent
+
+To offer a report tool in Pi mode, construct `SandboxReports` once per host tool set, outside the broker factory.
+The host picks the target and wording in `SandboxReportOptions`:
+
+```ts
+import { AGENT_INBOX } from "pi-roundtable";
+import { SandboxReports } from "pi-roundtable-sandbox";
+
+const reports = new SandboxReports({
+  inbox: services.get(AGENT_INBOX),
+  target: "ops",
+  from: ({ channel, profile, author }) => `${profile} in ${channel} for ${author.name}`,
+  visible: ({ channel, summary, details }) => `${channel}: ${summary}\n${details}`,
+  guidance: "Investigate the problem and ask the operator before changing the image.",
+  sent: "Posted to Ops.",
+  duplicate: "Ops already has this report.",
+  limit: "This channel has reached its report limit. Contact the operator.",
+});
+```
+
+Keep the worker's tool name in `tools.names` and its declaration in the worker.
+It takes two required strings: `summary` (up to 200 characters) and `details` (up to 4,000).
+In `tools.call`, after checking the admitted author, return `reports.report(channel, profile, author, input)` for that name.
+The inbox posts the visible text and submits an untrusted system report without waiting for the agent's reply.
+
+Each channel can send 20 reports per rolling 24 hours, across profiles.
+The same trimmed details and single-line summary count as a duplicate for 10 minutes.
+A pending post holds a slot, and an overlapping duplicate gets an error until delivery is confirmed.
+A refusal or posting failure frees the slot for a retry.
+The counts live in memory and reset when the host restarts.
+
 ### Principal migration in 0.9
 
 Follow [Migrating to 0.9](../../docs/migration-0.9.md) for the core upgrade.

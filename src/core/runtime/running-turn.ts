@@ -9,6 +9,8 @@ export interface RunningTurn {
 	progress?: TurnRequest["progress"];
 	tier: Tier;
 	speaker: Speaker;
+	/** True for a message without a label, false for a turn nobody wrote here. */
+	messageSource: boolean | { label: string };
 	/** Where the turn's request came from, as `TurnRequest.origin` says. */
 	origin?: string;
 	/** What the client that started the turn can do, as `TurnRequest.client` says. */
@@ -28,6 +30,7 @@ export function runningTurn(
 		progress: request.progress,
 		tier,
 		speaker: request.speaker,
+		messageSource: request.messageSource ?? request.byMessage === true,
 		...(request.origin === undefined ? {} : { origin: request.origin }),
 		...(request.client === undefined ? {} : { client: request.client }),
 		withheld,

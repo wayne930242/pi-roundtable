@@ -164,6 +164,10 @@ export {
 	UnsafeUrlError,
 } from "./safe-fetch.ts";
 export {
+	type SandboxReportOptions,
+	SandboxReports,
+} from "./sandbox-reports.ts";
+export {
 	type ScopedDelegatorOptions,
 	ScopedSandboxDelegator,
 } from "./scoped-delegator.ts";

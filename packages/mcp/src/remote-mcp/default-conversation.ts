@@ -89,7 +89,9 @@ export function defaultConversation({
 							speaker,
 							conversation: { visibility: "private" },
 							confirmed,
+							// The relay can spend a late approval, but is not a direct chat message.
 							byMessage: true,
+							messageSource: false,
 							// The outside agent polls for the answer; no surface posts it.
 							reply: async () => undefined,
 						});

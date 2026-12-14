@@ -19,6 +19,20 @@ import type { PrecheckFinding } from "../schedules/prechecks.ts";
 import type { Schedule } from "../schedules/schedule-store.ts";
 import { scheduledTurnText } from "../schedules/schedule-tools.ts";
 
+/** Logged errors and untrusted reports are the host's own turns, never the sender's. */
+export function systemReportTurn(
+	author: { id: string; name: string },
+	request: Pick<BackgroundTurn, "channel" | "text" | "turnId">,
+): BackgroundTurn {
+	return systemTurn({
+		...request,
+		target: PERSONAL_TARGET.name,
+		author,
+		tier: "owner",
+		report: true,
+	});
+}
+
 export interface BackgroundTurnsOptions {
 	conversations: Pick<ConversationPort, "background" | "runsAs">;
 	/** Who a turn the process itself starts, such as a logged error's report, is written by. */
@@ -113,14 +127,10 @@ export class ConversationBackgroundTurns implements BackgroundTurns {
 	 */
 	runErrorReport(channel: ChannelKey, text: string): Promise<ScheduledOutcome> {
 		return this.#options.conversations.background(
-			systemTurn({
+			systemReportTurn(this.#options.system, {
 				channel,
-				target: PERSONAL_TARGET.name,
-				author: this.#options.system,
-				tier: "owner",
 				turnId: `error-${Date.now()}`,
 				text,
-				report: true,
 			}),
 		);
 	}

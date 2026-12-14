@@ -319,6 +319,9 @@ export class SessionFactory {
 				this.#modelRuntime.getModel(provider, id)?.contextWindow,
 			this.plan.compaction?.engine,
 		);
+		const current = () => deps.turn(turnKey);
+		// A transient worker acts for the speaker, but was not itself addressed by a person.
+		const source = () => !worker && current()?.messageSource;
 		const context: SessionContext = {
 			kind: agent ? "agent" : kind,
 			homeChannel: channel,
@@ -351,11 +354,16 @@ export class SessionFactory {
 			get memory() {
 				return state.memory;
 			},
-			speaker: () => this.#deps.speaker(turnKey),
-			origin: () => this.#deps.origin(turnKey),
+			speaker: () => current()?.speaker,
+			byMessage: () => Boolean(source()),
+			messageSource: () => {
+				const value = source();
+				return typeof value === "object" ? value : undefined;
+			},
+			origin: () => current()?.origin,
 			approvedBy: (toolCallId) => gate.approvedBy(toolCallId),
 			approvedPrompt: (toolCallId) => gate.approvedPrompt(toolCallId),
-			client: () => this.#deps.client(turnKey),
+			client: () => current()?.client,
 			runTask: (task) =>
 				this.#deps.runTask({ turn: turnKey, home: channel }, task),
 		};
@@ -403,12 +411,7 @@ export class SessionFactory {
 					askUser: askUserExtension(
 						slot,
 						addressee,
-						() =>
-							turnAddressee(
-								this.#deps.speaker(turnKey),
-								state,
-								this.#options.owner,
-							),
+						() => turnAddressee(current()?.speaker, state, this.#options.owner),
 						this.#options.stopping,
 						this.#options.autonomy?.yolo.questionGraceMs,
 					),
@@ -419,7 +422,7 @@ export class SessionFactory {
 						() =>
 							deps.withholdsMemory(turnKey)
 								? undefined
-								: memoryReader(conversation, deps.speaker(turnKey)),
+								: memoryReader(conversation, current()?.speaker),
 						state.draws,
 					),
 					surfaceFormatting: surfaceFormattingExtension(() =>

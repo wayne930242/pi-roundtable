@@ -27,6 +27,7 @@ import type { SessionTool } from "../domain/sessions.ts";
 import type { Tier } from "../identity/speakers.ts";
 import { ConfirmationJudge } from "../judging/confirmation-judge.ts";
 import type { Logger } from "../kernel/log.ts";
+import { errorInbox } from "../modules/background/inbox-delivery.ts";
 import {
 	AGENT_SERVER_PLUGIN,
 	AGENT_TEAM_SERVICE,
@@ -43,7 +44,6 @@ import {
 	SCHEDULES,
 	SKILLS,
 } from "../plugin-api/services.ts";
-import { splitReply } from "../presentation/reply-splitter.ts";
 import { agentPromptExtension } from "../runtime/extensions/agent-prompt.ts";
 import { agentOnly } from "./session-tool.ts";
 
@@ -372,13 +372,11 @@ export function agentServerPlugin(
 						store.agent(name)?.status === "active"
 							? routes.primary(name)
 							: undefined,
-					post: (channel, text) =>
-						surfaces.sendReply(channel, { chunks: splitReply(text) }),
-					turn: (channel, text) =>
-						context.services
-							.get(BACKGROUND_TURNS)
-							.runErrorReport(channel, text),
-					logger,
+					...errorInbox(
+						surfaces,
+						context.services.get(BACKGROUND_TURNS),
+						logger,
+					),
 				});
 			return {
 				services: [

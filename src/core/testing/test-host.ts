@@ -396,6 +396,8 @@ export async function testHost(
 			addressee: THE_SPEAKER,
 			memory: "speaker",
 			speaker: () => undefined,
+			byMessage: () => false,
+			messageSource: () => undefined,
 			runTask: async () => {
 				throw new Error("a test host session cannot run tasks");
 			},

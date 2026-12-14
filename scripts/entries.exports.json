@@ -2,6 +2,7 @@
 	"main": {
 		"values": [
 			"AGENTS",
+			"AGENT_INBOX",
 			"AGENT_SERVER_PLUGIN",
 			"AGENT_SERVER_PRIORITY",
 			"AGENT_TEAM_SERVICE",
@@ -97,6 +98,7 @@
 			"AgentChange",
 			"AgentDirectory",
 			"AgentGroup",
+			"AgentInbox",
 			"AgentRoutes",
 			"AgentRuntime",
 			"AgentSeed",
@@ -200,6 +202,8 @@
 			"IdentityService",
 			"ImageDrawer",
 			"InboundMessage",
+			"InboxMessage",
+			"InboxReceipt",
 			"IntercomCard",
 			"InterimMessage",
 			"InterimPosts",

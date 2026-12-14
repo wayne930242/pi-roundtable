@@ -20,7 +20,6 @@ import { THE_SPEAKER } from "./core/identity/speakers.ts";
 import { ConfirmationJudge } from "./core/judging/confirmation-judge.ts";
 import { PluginError } from "./core/kernel/errors.ts";
 import { silentLogger } from "./core/kernel/log.ts";
-import { ConversationBackgroundTurns } from "./core/modules/background/background-turns.ts";
 import type {
 	Contribution,
 	HostEnv,
@@ -30,7 +29,6 @@ import type {
 import {
 	AGENTS,
 	type AgentServer,
-	BACKGROUND_TURNS,
 	CONVERSATIONS,
 	IDENTITY,
 	RUNTIME,
@@ -53,6 +51,7 @@ import { PeerBots } from "./core/routing/peer-bots.ts";
 import { surfacePort } from "./core/routing/surface-port.ts";
 import { toolTiers } from "./core/runtime/tool-tiers.ts";
 import { PERSONAL_TARGET } from "./core/shared/personal-target.ts";
+import { presetBackground } from "./core/testing/background.ts";
 import { mapIdentity } from "./core/testing/map-identity.ts";
 import { memberOf } from "./core/testing/partial.ts";
 import {
@@ -291,19 +290,14 @@ export async function testPlugin(
 			key,
 			key.id === RUNTIME.id ? members : partialService(key, members),
 		);
-	// The turns nobody wrote run through the same router, unless the test gave others or the plugin provides them.
-	if (
-		!given.has(BACKGROUND_TURNS.id) &&
-		!plugin.provides?.some((key) => key.id === BACKGROUND_TURNS.id)
-	)
-		services.preset(
-			BACKGROUND_TURNS,
-			new ConversationBackgroundTurns({
-				conversations,
-				system: { id: "assistant", name: "Assistant" },
-				logger,
-			}),
-		);
+	presetBackground({
+		plugin,
+		given,
+		services,
+		conversations,
+		surfaces,
+		logger,
+	});
 	services.checkRequires();
 	const attachmentDir = mkdtempSync(join(tmpdir(), "roundtable-test-plugin-"));
 	const context: ContributionBase = {
@@ -466,6 +460,8 @@ export async function testPlugin(
 				...(runOptions?.workspace ? { workspace: runOptions.workspace } : {}),
 				attachmentDir: ownerAttachmentDir(attachmentDir, channel),
 				speaker: () => runOptions?.speaker,
+				byMessage: () => false,
+				messageSource: () => undefined,
 				origin: () => runOptions?.origin,
 				client: () => runOptions?.client,
 				runTask: async () => {

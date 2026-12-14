@@ -11,6 +11,7 @@ import { discord as discordAdapter } from "../discord/discord-adapter.ts";
 import { silentLogger } from "../kernel/log.ts";
 import type { RoundtablePlugin } from "../plugin-api/plugin.ts";
 import {
+	AGENT_INBOX,
 	AGENTS,
 	BACKGROUND_TURNS,
 	DELEGATION,
@@ -174,6 +175,7 @@ function hasWebAccess(): boolean {
 						.get(SKILLS)
 						.catalog()
 						.map((skill) => skill.name);
+					seen.inbox = typeof services.get(AGENT_INBOX).deliver;
 					seen.background = typeof services.get(BACKGROUND_TURNS).runScheduled;
 					seen.delegation = services.get(DELEGATION).runningChannels();
 					seen.team = agents.team.guildId;
@@ -191,6 +193,7 @@ function hasWebAccess(): boolean {
 				memory: expect.any(Array),
 				agents: expect.any(Array),
 				skills: expect.arrayContaining(["writing-skills"]),
+				inbox: "function",
 				background: "function",
 				delegation: [],
 				team: config.discord.guild,

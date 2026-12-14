@@ -66,6 +66,11 @@ export interface TurnRequest {
 	 */
 	byMessage?: boolean;
 	/**
+	 * Direct message provenance, independent of eligibility to spend a late approval. Give the
+	 * source label for a chat message, false for a relay. When omitted, tools see `byMessage`.
+	 */
+	messageSource?: { label: string } | false;
+	/**
 	 * The owner started the turn by writing in its channel, or it delivers a dispatch's report,
 	 * so it may ask them there on cards: approvals of held actions and ask_user questions. A
 	 * schedule's turn is not.

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { ModelRegistry, ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { agentInboxPlugin } from "../builtin/agent-inbox.ts";
 import { agentServerPlugin, LOCAL_TEAM_ID } from "../builtin/agent-server.ts";
 import { channelContextPlugin } from "../builtin/channel-context.ts";
 import { discordFormerChannelOps, discordPlugin } from "../builtin/discord.ts";
@@ -438,6 +439,7 @@ export async function defineRoundtable(
 			...(agentTeam
 				? [agentTeam.agentServer, ...(agentTeam.seeds ? [agentTeam.seeds] : [])]
 				: []),
+			agentInboxPlugin(name),
 			...config.plugins,
 			schedulerPlugin(),
 			// After everything a poll's result turn reaches, as the scheduler is.

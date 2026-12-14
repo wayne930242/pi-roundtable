@@ -263,7 +263,8 @@ The built-in plugins provide these, from the main entry:
 | `SCHEDULES` | `ScheduleStore` | `schedule-store` | The stored schedules: `create`, `createWithin`, `get`, `forChannel`, `all`, `update`, `remove`, `due`, `claim`, `recordStatus` |
 | `PRECHECKS` | `PrecheckRegistry` | `prechecks` | The host's named [prechecks](#prechecks-wake-a-schedule-only-when-it-has-work): `register`, `get`, `list`; and the runner of agents' precheck scripts: `useScriptRunner`, `scriptRunner` |
 | `MEMORY` | `MemoryStore` | `memory` (an addon) | `forSpeaker(principalId)` gives that principal's `SpeakerMemory`: `list`, `forPrompt`, `add`, `search`, `update`, `removeById`, `remove`; `MEMORY_KINDS` is `core`, `note`, `event` |
-| `BACKGROUND_TURNS` | `BackgroundTurns` | `modules` | Turns nobody wrote: `runScheduled`, `runDelegated`, `runErrorReport` |
+| `AGENT_INBOX` | `AgentInbox` | `agent-inbox` | [Hand a request or report to an agent](#hand-a-request-or-report-to-an-agent) |
+| `BACKGROUND_TURNS` | `BackgroundTurns` | `modules` | `runScheduled`, `runDelegated`, and `runErrorReport` for the process's own logged errors |
 | `CHANNEL_CONTEXT` | `pi-roundtable` | value |
 | `ChannelContexts` | `pi-roundtable` | type |
 | `ChannelContextSource` | `pi-roundtable` | type |
@@ -2548,6 +2549,13 @@ The factory gets the session's `SessionContext`, fixed when the session is made:
 - `addressee` is whom tool descriptions should name: the primary owner exactly as configured in their own private conversation, another person by their name and pronouns (their name alone when they gave none), and `THE_SPEAKER` in a shared conversation, or a private one of someone the host knows by no name yet.
 - `memory` is `"none"` for a persona that declares it, and `"speaker"` otherwise; a memory tool of your own loads nothing for `"none"`. A task the session runs with `runTask` keeps its conversation's `memory`.
 - `speaker()` is the running turn's speaker, undefined between turns; a tool reads it when it runs, never when the session is made, since a session outlives the turn it is built in.
+- `byMessage()` tells a tool whether a person wrote the message that started this turn here.
+  It returns false between turns, in transient tasks, and for schedules, delegated results and inbox deliveries, even if the speaker is the owner or the turn can ask questions.
+  `messageSource()` returns the source label when the host supplied one, for example `{ label: "Chat DM" }`.
+  Older contexts can omit both methods.
+  On `TurnRequest` and `ConversationTurnInput`, set `messageSource` to that object for chat or `false` for a relay.
+  Omit it to keep the existing `byMessage` flag as the source of truth.
+  Only that flag can make the turn eligible to spend a late approval; the label grants no approval.
 - `client()` is what the client that started the running turn can do for its tools, as `TurnRequest.client` says, and undefined between turns and for a turn whose transport gives none; it is optional on the type so a context built before 0.9.11 still type-checks.
 - `origin()` is where the running turn's request came from, as `TurnRequest.origin` says, and undefined between turns and for a turn whose transport gives none; read it when the tool runs, like `speaker()`. It is optional on the type so a context built before 0.9.10 still type-checks.
 
@@ -3461,6 +3469,35 @@ A surface shows the author as it likes; Discord's own surface ignores `author`.
 Messages in a room are admitted by the agent server's claim like those in a Discord channel: an owner's message runs a turn, a group's round follows, and `speakers: "owners"` still applies.
 The claim reads the attachments of a room's message through the surface's `readAttachment`, so a ref the surface made is never fetched over the network; a surface without it has its refs downloaded from their URLs.
 `AGENTS.team.owns(key)` answers for a room too, only while its agent or group is active, and `AGENTS.team.coordinator()` names the coordinator, the agent in the entry channel, or on a host without Discord the one `coordinator` names.
+
+#### Hand a request or report to an agent
+
+Get `AGENT_INBOX` from `services` during setup and call `deliver` when the tool runs.
+For a request from a person's own message, pass the current speaker, not a name or tier from the tool arguments:
+
+```ts
+const speaker = session.speaker();
+if (!speaker || !session.byMessage?.()) throw new Error("Ask in chat first.");
+const from = `${speaker.name} via ${session.messageSource?.()?.label ?? session.turnChannel}`;
+const receipt = await inbox.deliver("guide", {
+  kind: "handoff", speaker, from, text, visible: `${from}: ${text}`,
+});
+if (receipt.status === "refused") throw new Error(receipt.message);
+return `Posted in ${receipt.room}.`;
+```
+
+The router checks the principal again when the turn starts and caps the requested tier at the person's current tier.
+The request does not count as a new message or confirmation in the agent's room.
+For a report, use `{ kind: "report", from, text, guidance }` instead.
+The turn runs as the system principal at the owner tier and starts with the core's warning to treat the sender and body as data.
+Put the host's own instructions in `guidance`, never in the report body.
+
+Both forms of `InboxMessage` go to the first place whose surface declares `agentRoomsOwnersOnly`, or to `team.channelOf(name)` if none does.
+The `InboxReceipt` refuses a group, temp knight, archived or unknown agent before posting, or reports `unavailable` if there is no agent server or no channel.
+If you supply `visible`, the inbox posts it once in the chosen room and rejects on a posting error without starting a turn.
+An accepted receipt means the inbox submitted the turn, not that the agent answered.
+The core logs failures and skips; `receipt.outcome` resolves to the eventual `ScheduledOutcome`.
+Do not await it inside the sending tool: the receiving turn may be waiting for that same channel's queue.
 
 #### Routing: where work no person started lands
 
@@ -4428,6 +4465,7 @@ After setup, `conversations` routes to the plugin's claims, `surfaces` contains 
 
 The harness supplies what the host would, so a claim or a background turn behaves as it does there:
 
+- `AGENT_INBOX` uses the harness's router and surfaces. Give `AGENTS` a directory and team, or supply `servicePair(AGENT_INBOX, { deliver })`.
 - `BACKGROUND_TURNS` runs real background turns over the harness's router, so scheduled and delegated turns reach the plugin's claims.
   Supply your own with `servicePair(BACKGROUND_TURNS, { ... })`.
 - When you give `AGENTS` and a `providers.judge`, its `approvals` uses the real confirmation judge to approve or decline held actions as the agent server does.
@@ -4840,6 +4878,7 @@ Import from the entries listed below; source area files are internal.
 | `ActionEvent` | `pi-roundtable` | type |
 | `ActorFacts` | `pi-roundtable` | type |
 | `AGENTS` | `pi-roundtable` | value |
+| `AGENT_INBOX` | `pi-roundtable` | value |
 | `AGENT_SERVER_PLUGIN` | `pi-roundtable` | value |
 | `AGENT_SERVER_PRIORITY` | `pi-roundtable` | value |
 | `AGENT_TEAM_SERVICE` | `pi-roundtable` | value |
@@ -4849,6 +4888,7 @@ Import from the entries listed below; source area files are internal.
 | `AgentChange` | `pi-roundtable` | type |
 | `AgentDirectory` | `pi-roundtable` | type |
 | `AgentGroup` | `pi-roundtable` | type |
+| `AgentInbox` | `pi-roundtable` | type |
 | `AgentRoutes` | `pi-roundtable` | type |
 | `AgentRunError` | `pi-roundtable` | value |
 | `AgentRuntime` | `pi-roundtable` | type |
@@ -4967,6 +5007,8 @@ Import from the entries listed below; source area files are internal.
 | `IdentityService` | `pi-roundtable` | type |
 | `ImageDrawer` | `pi-roundtable` | type |
 | `InboundMessage` | `pi-roundtable` | type |
+| `InboxMessage` | `pi-roundtable` | type |
+| `InboxReceipt` | `pi-roundtable` | type |
 | `IntercomCard` | `pi-roundtable` | type |
 | `InterimMessage` | `pi-roundtable` | type |
 | `InterimPosts` | `pi-roundtable` | type |

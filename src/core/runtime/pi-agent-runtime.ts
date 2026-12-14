@@ -92,9 +92,7 @@ export class PiAgentRuntime implements AgentRuntime {
 		this.#modelRuntime = options.modelRuntime;
 		this.#tiers = options.toolTiers ?? toolTiers();
 		this.#factory = new SessionFactory(options, {
-			speaker: (channel) => this.#turns.get(channel)?.speaker,
-			origin: (channel) => this.#turns.get(channel)?.origin,
-			client: (channel) => this.#turns.get(channel)?.client,
+			turn: (channel) => this.#turns.get(channel),
 			formatting: (channel) => {
 				const reply = this.#turns.get(channel)?.channel;
 				return reply === undefined ? undefined : options.formatting?.(reply);

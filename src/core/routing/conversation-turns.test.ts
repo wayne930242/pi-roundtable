@@ -126,6 +126,18 @@ describe("conversation turns", () => {
 		]);
 	});
 
+	test("message provenance is independent of a late approval release", async () => {
+		const { turns, requests } = setup(async () => ({ ok: true, text: "ok" }));
+		await turns.run({ ...input, messageSource: { label: "Direct" } });
+		await turns.run({ ...input, byMessage: true, messageSource: false });
+		expect(requests[0]?.messageSource).toEqual({ label: "Direct" });
+		expect(requests[0]).not.toHaveProperty("byMessage");
+		expect(requests[1]).toMatchObject({
+			byMessage: true,
+			messageSource: false,
+		});
+	});
+
 	test("the origin a claim gives reaches the runtime's request, and none is made up", async () => {
 		const { turns, requests } = setup(async () => ({ ok: true, text: "ok" }));
 		await turns.run({ ...input, origin: "https://chat.example.com" });

@@ -1,7 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { ScheduledOutcome } from "../contract/channels.ts";
 import type { ChannelKey } from "../domain/sessions.ts";
-import type { LogEntry, Logger } from "../kernel/log.ts";
+import type { LogEntry } from "../kernel/log.ts";
+import {
+	deliverToRoom,
+	type RoomDelivery,
+} from "../modules/background/inbox-delivery.ts";
 import { AlertThrottle } from "./alert-throttle.ts";
 
 /** Errors that are expected and never reported, matched against the message and the error's. */
@@ -28,17 +31,12 @@ export type ErrorReportDestination =
 	| { conversation: ChannelKey };
 
 /** How the reports are delivered, known once the surfaces, and for an agent the team, are up. */
-export interface ErrorReportDelivery {
+export interface ErrorReportDelivery extends RoomDelivery {
 	/**
 	 * The agent's channel while it is active; undefined for an archived or unknown agent. Asked
 	 * only for an agent's reports.
 	 */
 	channelOf?(agent: string): ChannelKey | undefined;
-	/** The visible message in the channel. */
-	post(channel: ChannelKey, text: string): Promise<void>;
-	/** The report turn; resolves when it has run. */
-	turn(channel: ChannelKey, text: string): Promise<ScheduledOutcome>;
-	logger: Logger;
 }
 
 export interface ErrorReporterOptions {
@@ -198,29 +196,20 @@ export class ErrorReporter {
 					? destination.conversation
 					: delivery.channelOf?.(destination.agent);
 			if (!channel) return;
+			const receipt = await deliverToRoom(
+				{
+					logger: delivery.logger,
+					post: (room, body) => delivery.post(room, body),
+					turn: (room, body) => {
+						this.#turns += 1;
+						return delivery.turn(room, body);
+					},
+				},
+				channel,
+				{ kind: "error", text },
+			);
 			try {
-				await delivery.post(channel, text);
-				// pi-lens-ignore: missing-error-propagation — a report never throws back into the logger
-			} catch (error) {
-				delivery.logger.error(
-					{ channel, err: error },
-					"error report not posted",
-				);
-			}
-			this.#turns += 1;
-			try {
-				const outcome = await delivery.turn(channel, text);
-				if (outcome.status !== "ran")
-					delivery.logger.warn(
-						{ channel, outcome },
-						"error report not answered",
-					);
-				// pi-lens-ignore: missing-error-propagation — a report never throws back into the logger
-			} catch (error) {
-				delivery.logger.error(
-					{ channel, err: error },
-					"error report turn failed",
-				);
+				await receipt.outcome;
 			} finally {
 				this.#turns -= 1;
 				if (this.#turns === 0 && this.#suppressed.size > 0) this.#summarize();

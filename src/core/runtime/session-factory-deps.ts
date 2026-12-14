@@ -1,17 +1,12 @@
 import type { ChannelAttachmentReader } from "../contract/channel-attachment.ts";
-import type { ClientPort } from "../domain/client.ts";
 import type { ChannelKey } from "../domain/conversation.ts";
 import type { TransientTask } from "../domain/sessions.ts";
-import type { Speaker } from "../identity/speakers.ts";
+import type { RunningTurn } from "./running-turn.ts";
 
 /** What a session factory asks of the runtime that owns the turns. */
 export interface SessionFactoryDeps {
-	/** The person the conversation's running turn is for. */
-	speaker(channel: ChannelKey): Speaker | undefined;
-	/** Where the conversation's running turn came from, as its transport reported it. */
-	origin(channel: ChannelKey): string | undefined;
-	/** What the client that started the conversation's running turn can do for its tools. */
-	client(channel: ChannelKey): ClientPort | undefined;
+	/** Read afresh for each tool call: one session serves many turns. */
+	turn(channel: ChannelKey): RunningTurn | undefined;
 	/** The formatting guidance of the surface the conversation's running turn replies on. */
 	formatting(channel: ChannelKey): string | undefined;
 	/**

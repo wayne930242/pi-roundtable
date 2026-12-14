@@ -216,9 +216,7 @@ function factory(
 		...(ownersOnly ? { agents: { ownersOnly } } : {}),
 	} as unknown as PiAgentRuntimeOptions;
 	return new SessionFactory(options, {
-		speaker: () => undefined,
-		origin: () => undefined,
-		client: () => undefined,
+		turn: () => undefined,
 		formatting: () => undefined,
 		channelAttachment: () => () => undefined,
 		withholdsMemory: () => false,

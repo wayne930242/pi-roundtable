@@ -17,6 +17,7 @@ import { legacyPrincipalsOf } from "../identity/identity-view.ts";
 import type { OwnerIdentity } from "../identity/owner-identity.ts";
 import type { Tier } from "../identity/speakers.ts";
 import { ConversationBackgroundTurns } from "../modules/background/background-turns.ts";
+import { errorInbox } from "../modules/background/inbox-delivery.ts";
 import { delegateExtension } from "../modules/delegation/delegate.ts";
 import {
 	DefaultDelegator,
@@ -39,7 +40,6 @@ import {
 	THREADS,
 } from "../plugin-api/services.ts";
 import { runChannelFor } from "../presence/delivery-router.ts";
-import { splitReply } from "../presentation/reply-splitter.ts";
 import { DELEGATE_TOOL } from "../shared/delegate-tool.ts";
 import {
 	type PerPrincipalLimits,
@@ -260,15 +260,7 @@ export function modulesPlugin(options: ModulesOptions): RoundtablePlugin {
 								{
 									name: "error-reports",
 									start: () =>
-										reporter.connect({
-											post: (channel, text) =>
-												surfaces.sendReply(channel, {
-													chunks: splitReply(text),
-												}),
-											turn: (channel, text) =>
-												background.runErrorReport(channel, text),
-											logger,
-										}),
+										reporter.connect(errorInbox(surfaces, background, logger)),
 								},
 							]
 						: []),

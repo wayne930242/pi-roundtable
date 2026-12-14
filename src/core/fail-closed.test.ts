@@ -49,7 +49,7 @@ const ALLOWED: Record<string, string> = {
 	'src/core/agents/agent-claim.ts: tier: "owner"':
 		"a Discord webhook's report is the host's own turn at the owner tier (OD-5)",
 	'src/core/modules/background/background-turns.ts: tier: "owner"':
-		"a logged error's report is the host's own turn at the owner tier (OD-5)",
+		"logged errors and untrusted inbox reports run as the host at the owner tier (OD-5), never as a person",
 	'packages/web/src/testing/app-fixture.ts: tier: "owner"':
 		"the app suites' owner scope, a test fixture",
 	'packages/mcp/src/remote-mcp/default-conversation.ts: tier: "owner"':

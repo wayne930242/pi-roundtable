@@ -46,6 +46,7 @@ import type {
 import type { SkillRegistry } from "../modules/skills/skill-contract.ts";
 import type { DispatchThreads } from "../threads/dispatch-threads.ts";
 import type { AgentWorkspace, AvatarStudio } from "./agent-assets.ts";
+import type { AgentInbox } from "./agent-inbox.ts";
 
 // The services the built-in plugins provide, and the ports they keep to. Each port is an
 // interface, so an object with the same methods satisfies it without being one of the built-in
@@ -110,6 +111,10 @@ export const AGENTS: ServiceKey<AgentServer> = serviceKey<AgentServer>(
 		absent:
 			"This host has no agent server: its configuration says agentServer: false, or it has neither discord nor agents. Remove agentServer: false and configure discord or agents, or drop the plugin that needs the agent server.",
 	},
+);
+/** Direct handoffs and system reports for permanent agents. Provided by the `agent-inbox` plugin. */
+export const AGENT_INBOX: ServiceKey<AgentInbox> = serviceKey<AgentInbox>(
+	"roundtable.agent-inbox",
 );
 /** Scheduled turns, stored. Provided by the `schedule-store` plugin. */
 export const SCHEDULES: ServiceKey<ScheduleStore> = serviceKey<ScheduleStore>(
@@ -484,3 +489,4 @@ export interface SpeakerMemory {
 
 export type { SkillRegistry } from "../modules/skills/skill-contract.ts";
 export type { AgentWorkspace, AvatarStudio } from "./agent-assets.ts";
+export type { AgentInbox, InboxMessage, InboxReceipt } from "./agent-inbox.ts";

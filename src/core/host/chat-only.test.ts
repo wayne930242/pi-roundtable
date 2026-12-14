@@ -33,9 +33,7 @@ function factory(agentTools: AgentTools): SessionFactory {
 			}) as unknown as LinkedSessions,
 	} as unknown as PiAgentRuntimeOptions;
 	return new SessionFactory(options, {
-		speaker: () => undefined,
-		origin: () => undefined,
-		client: () => undefined,
+		turn: () => undefined,
 		formatting: () => undefined,
 		channelAttachment: () => () => undefined,
 		withholdsMemory: () => false,

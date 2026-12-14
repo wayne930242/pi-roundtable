@@ -428,6 +428,7 @@ export type {
 export type {
 	AgentChange,
 	AgentDirectory,
+	AgentInbox,
 	AgentServer,
 	AgentTeam,
 	AgentWorkspace,
@@ -435,6 +436,8 @@ export type {
 	BackgroundTurns,
 	DelegationRequest,
 	Delegator,
+	InboxMessage,
+	InboxReceipt,
 	MemoryStore,
 	NewAgent,
 	ScheduleStore,
@@ -444,6 +447,7 @@ export type {
 	WorkerSessions,
 } from "./core/plugin-api/services.ts";
 export {
+	AGENT_INBOX,
 	AGENTS,
 	BACKGROUND_TURNS,
 	CHANNEL_CONTEXT,

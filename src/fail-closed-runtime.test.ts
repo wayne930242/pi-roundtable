@@ -222,6 +222,52 @@ test("a turn without a speaker is refused before the model is asked, naming the 
 	}
 });
 
+test("one session sees this turn's message provenance only, independent of late releases or interaction", async () => {
+	const observed: unknown[] = [];
+	const turns = [
+		{ messageSource: { label: "Chat DM" } },
+		{ interactive: true },
+		{ byMessage: true },
+		{ byMessage: true, messageSource: false as const },
+		{},
+	];
+	let host: Awaited<ReturnType<typeof probeHost>>;
+	host = await probeHost(
+		turns.map(() => () => {
+			const session = host.sessions.at(-1);
+			observed.push([
+				session?.byMessage?.(),
+				session?.messageSource?.()?.label,
+			]);
+			return fauxAssistantMessage([fauxText("Done.")]);
+		}),
+	);
+	try {
+		for (const flags of turns) {
+			const result = await host.runtime.runTurn({
+				channel: "fake:source",
+				selection: SELECTION,
+				text: "hi",
+				speaker: MEMBER,
+				kind: "helper",
+				...flags,
+			});
+			expect(result.ok).toBe(true);
+		}
+		expect(observed).toEqual([
+			[true, "Chat DM"],
+			[false, undefined],
+			[true, undefined],
+			[false, undefined],
+			[false, undefined],
+		]);
+		expect(host.sessions.at(-1)?.byMessage?.()).toBe(false);
+		expect(host.sessions.at(-1)?.messageSource?.()).toBeUndefined();
+	} finally {
+		await host.done();
+	}
+});
+
 test("a task beside a group seat's turn runs as that turn's speaker, whose tier it takes", async () => {
 	const host = await probeHost(PROBE_TURN());
 	try {

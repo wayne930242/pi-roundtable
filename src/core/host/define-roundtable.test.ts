@@ -95,6 +95,7 @@ describe("defineRoundtable", () => {
 			"modes",
 			"runtime",
 			"agent-server",
+			"agent-inbox",
 			"mine",
 			"schedules",
 			"polls",
@@ -143,6 +144,7 @@ describe("defineRoundtable", () => {
 			"conversations",
 			"modes",
 			"runtime",
+			"agent-inbox",
 			"mine",
 			"schedules",
 			"polls",
@@ -222,6 +224,7 @@ describe("defineRoundtable", () => {
 			"modes",
 			"runtime",
 			"agent-server",
+			"agent-inbox",
 			"schedules",
 			"polls",
 		]);
@@ -292,6 +295,7 @@ describe("defineRoundtable", () => {
 			"roundtable.modes": "modes",
 			"roundtable.runtime": "runtime",
 			"roundtable.agents": "agent-server",
+			"roundtable.agent-inbox": "agent-inbox",
 			"roundtable.skills": "skills",
 		});
 		const mine: RoundtablePlugin = {
@@ -322,6 +326,7 @@ describe("defineRoundtable", () => {
 			"modes",
 			"runtime",
 			"agent-server",
+			"agent-inbox",
 			"schedules",
 			"polls",
 		]);

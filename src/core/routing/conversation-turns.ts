@@ -53,6 +53,8 @@ export interface ConversationTurnInput {
 	steerable?: boolean;
 	/** The speaker's message started the turn (not a schedule or report): it may spend a late approval. */
 	byMessage?: boolean;
+	/** A chat message's source label, or false for a relay, independent of late approvals. */
+	messageSource?: { label: string } | false;
 	/** The turn may ask the owner on the surface's prompts, such as approvals of held actions. */
 	interactive?: boolean;
 	/**
@@ -223,6 +225,9 @@ export function conversationTurns(
 							...(input.confirmed ? { confirmed: true } : {}),
 							...(input.steerable ? { steerable: true } : {}),
 							...(input.byMessage ? { byMessage: true } : {}),
+							...(input.messageSource === undefined
+								? {}
+								: { messageSource: input.messageSource }),
 							...(input.interactive ? { interactive: true } : {}),
 							...(input.unattended ? { unattended: true } : {}),
 							...(input.timeLimitMs === undefined
