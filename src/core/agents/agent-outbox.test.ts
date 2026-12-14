@@ -13,6 +13,7 @@ import {
 	settle,
 	useTeamFixture,
 } from "./agent-team-fixture.ts";
+import { SCOUT } from "./helper-test-kit.ts";
 
 /** Waits until the outbox holds `count` entries; the write to it is not part of the turn. */
 async function keptCount(count: number): Promise<void> {
@@ -59,6 +60,43 @@ const coordinator = () => ({
 // Runs against a real PostgreSQL, only when ROUNDTABLE_TEST_DATABASE_URL is set.
 describeDb("agent messages that survive a stop", () => {
 	useTeamFixture();
+
+	for (const kind of ["message", "reply"] as const) {
+		test(`a handoff keeps its provenance across a queued ${kind} and restart`, async () => {
+			fx.runtime.during = async (request) => {
+				if (request.agent?.name === "coordinator") {
+					if (kind === "message") {
+						fx.queue.close();
+						fx.team.message(coordinator(), "infra", "check the disk");
+					} else await fx.team.helperCreate(coordinator(), SCOUT);
+				} else fx.queue.close();
+			};
+			await fx.team.answerBackground(
+				agentChannel("coordinator"),
+				OWNER_SPEAKER,
+				"go",
+				true,
+				undefined,
+				"handoff",
+			);
+			await keptCount(1);
+			const before = fx.runtime.turns;
+			const [kept] = await fx.store.outbox.pending();
+			await restart();
+			expect(kept).toMatchObject({ kind, provenance: "handoff" });
+			const chain = [...before, ...fx.runtime.turns];
+			expect(chain.map((turn) => turn.agent?.name)).toEqual([
+				"coordinator",
+				kind === "message" ? "infra" : "coordinator-1",
+				"coordinator",
+			]);
+			for (const turn of chain)
+				expect(turn).toMatchObject({
+					speaker: OWNER_SPEAKER,
+					provenance: "handoff",
+				});
+		});
+	}
 
 	test("a follow-up the stopping host refused is kept, and the sender hears the answer after the restart", async () => {
 		fx.runtime.reply = (r) =>

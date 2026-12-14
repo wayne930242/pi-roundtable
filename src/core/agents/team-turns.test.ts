@@ -12,6 +12,7 @@ import type { AgentTurnScope, TurnRequest } from "../domain/ports.ts";
 import { messages } from "../i18n/index.ts";
 import { silentLogger } from "../kernel/log.ts";
 import { ChannelQueue } from "../routing/channel-queue.ts";
+import { turnYolo } from "../runtime/extensions/yolo.ts";
 import { toolTiers } from "../runtime/tool-tiers.ts";
 import { attachReplyFile } from "../shared/reply-files.ts";
 import { TEST_OWNER as OWNER, OWNER_SPEAKER } from "../testing/owner.ts";
@@ -332,6 +333,44 @@ describe("unattended turns", () => {
 });
 
 describe("speakers", () => {
+	test("a handoff gives neither message_agent nor its interactive follow-up a yolo approver", async () => {
+		const modes = {
+			peek: () => ({ yolo: true, longRunning: false }),
+			autoApproved: () => undefined,
+		};
+		for (const provenance of ["handoff", undefined] as const) {
+			const answered = Promise.withResolvers<void>();
+			const { team, turns } = setup(() => {
+				if (turns.length === 1)
+					team.message(coordinator, "infra", "check the disk");
+				if (turns.length === 3) answered.resolve();
+				return { ok: true, text: "ok" };
+			});
+			await team.answerBackground(
+				coordinator.home,
+				OWNER_SPEAKER,
+				"go",
+				true,
+				undefined,
+				provenance,
+			);
+			await answered.promise;
+			expect(turns.map((t) => t.interactive)).toEqual([true, undefined, true]);
+			for (const turn of turns) {
+				const approval = turnYolo({ modes }, turn)?.approve(
+					{
+						tool: "deploy",
+						input: "{}",
+						action: "deploy",
+						holdClasses: ["deploy.run"],
+					},
+					{ speakerOnly: false },
+				);
+				expect(approval?.auto).toBe(provenance ? undefined : "yolo");
+			}
+		}
+	});
+
 	test("a message chain keeps the speaker who started it through every hop", async () => {
 		const admin = {
 			id: "2",

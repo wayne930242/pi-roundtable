@@ -141,7 +141,7 @@ export class TeamTurns {
 		text: string,
 		interactive = false,
 		timeLimitMs?: number,
-		provenance?: TurnExtra["provenance"],
+		provenance?: Chain["provenance"],
 	): Promise<TurnResult> {
 		const agent = this.#agentOf(channel);
 		return this.#turn(
@@ -149,10 +149,9 @@ export class TeamTurns {
 			this.#options.places.scopeOf(agent, channel),
 			channel,
 			text,
-			{ messages: 0, speaker },
+			{ messages: 0, speaker, provenance },
 			{
 				...(interactive ? { interactive: true } : { unattended: true }),
-				...(provenance ? { provenance } : {}),
 				...(timeLimitMs === undefined ? {} : { timeLimitMs }),
 			},
 		);
@@ -219,6 +218,7 @@ export class TeamTurns {
 							...turnFlags(extra),
 							agent: scope,
 							speaker: chain.speaker,
+							...(chain.provenance ? { provenance: chain.provenance } : {}),
 							...(interim ? { interim } : {}),
 							...(progress ? { progress } : {}),
 						}),

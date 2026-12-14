@@ -21,6 +21,8 @@ export interface OutboxEntry {
 	/** For a `message`, the sender's conversation, where the answer returns. */
 	origin?: ChannelKey;
 	speaker: Speaker;
+	/** A handoff remains one after a restart. Older entries have no provenance. */
+	provenance?: "handoff";
 	/** The messages the chain had sent when the entry was stored. */
 	messages: number;
 }

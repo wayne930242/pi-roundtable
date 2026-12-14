@@ -3493,6 +3493,7 @@ A handoff runs as the sender, at no more than the sender's current tier.
 The inbox marks the `BackgroundTurn` with `provenance: "handoff"`.
 If a custom claim handles the request, pass that field through to `ConversationTurnInput` or `TurnRequest`.
 The built-in runtime ignores the receiving room's yolo mode for this turn, even for an owner.
+The same rule follows the request through `message_agent`, temp knights and their replies, including messages replayed after a restart.
 The agent can still ask for approval on a card, but the handoff itself cannot confirm a call, spend a late approval or count as a message the person wrote in the room.
 
 For a report, use `{ kind: "report", from, text, guidance }` instead.
@@ -3503,6 +3504,7 @@ Both forms of `InboxMessage` go to the first place whose surface declares `agent
 The `InboxReceipt` refuses a group, temp knight, archived or unknown agent before posting, or reports `unavailable` if there is no agent server or no channel.
 Before posting or submitting a handoff, the inbox checks the sender and the room's rules with `conversations.runsAs`.
 If the check returns `skipped`, `deliver` returns `refused` with reason `unavailable` and an explanation, without posting or submitting the turn.
+If the identity service throws because it cannot check the sender, `deliver` rejects before posting or submitting.
 If you supply `visible`, the inbox waits for the post to succeed before it submits the turn.
 A posting error rejects `deliver`.
 An accepted receipt means the inbox submitted the turn, not that the agent answered.

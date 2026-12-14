@@ -31,6 +31,11 @@ import {
 	type TurnHost,
 } from "./team-turn-types.ts";
 
+/** The same chain fields travel with a kept request and its reply, in both directions. */
+function savedChain({ messages, speaker, provenance }: Chain): Chain {
+	return { messages, speaker, provenance };
+}
+
 /** Messages between agents: each runs the target's turn, then wakes the sender with the answer. */
 export class AgentMessages {
 	readonly #host: TurnHost;
@@ -135,8 +140,7 @@ export class AgentMessages {
 						channel: targetChannel,
 						text,
 						origin: parent,
-						speaker: chain.speaker,
-						messages: chain.messages,
+						...savedChain(chain),
 					});
 					return;
 				}
@@ -254,8 +258,7 @@ export class AgentMessages {
 						target: target.name,
 						channel: senderChannel,
 						text: followUp,
-						speaker: chain.speaker,
-						messages: chain.messages,
+						...savedChain(chain),
 					});
 					return;
 				}
@@ -411,7 +414,7 @@ export class AgentMessages {
 			);
 			return;
 		}
-		const chain: Chain = { messages: entry.messages, speaker };
+		const chain: Chain = { ...savedChain(entry), speaker };
 		if (entry.kind === "reply") {
 			await this.#followUp(sender, entry.channel, entry.text, chain);
 			return;
