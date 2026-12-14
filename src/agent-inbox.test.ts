@@ -102,6 +102,7 @@ async function setup(
 			],
 			surfaces: ["main", "app", "other"].map((surface) => ({
 				surface,
+				blocks: surface === "app" ? (["table"] as const) : [],
 				agentRoomsOwnersOnly: surface !== "main",
 				agentRooms: true,
 				start: async () => undefined,
@@ -148,6 +149,29 @@ test("the public inbox delivers to the first existing owners-only room, once for
 		expect(h.lookups()).toBe(1);
 	} finally {
 		await h.stop();
+	}
+});
+
+test("only visible text is rendered for the resolved room, leaving private turn blocks intact", async () => {
+	const visible = "```table\ncolumns: [name, size]\nrows: [[guide, 7]]\n```";
+	const text = visible.replace("guide", "private");
+	for (const legacy of [true, false]) {
+		const h = await setup({ legacy });
+		try {
+			const result = await h.inbox.deliver("guide", {
+				...handoff,
+				text,
+				visible,
+			});
+			if (result.status !== "accepted") throw new Error(result.message);
+			expect(await result.outcome).toEqual({ status: "ran" });
+			expect(h.posted).toEqual([
+				legacy ? ["main:1", "• name: guide · size: 7"] : ["app:3", visible],
+			]);
+			expect(h.ran[0]?.text).toEndWith(text);
+		} finally {
+			await h.stop();
+		}
 	}
 });
 

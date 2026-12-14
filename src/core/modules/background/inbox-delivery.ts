@@ -12,13 +12,6 @@ export interface RoomDelivery {
 	logger: Logger;
 }
 
-export function roomPost(
-	surfaces: Pick<SurfacePort, "sendReply">,
-): RoomDelivery["post"] {
-	return (channel, text) =>
-		surfaces.sendReply(channel, { chunks: splitReply(text) });
-}
-
 /** The process's own errors keep the configured conversation or primary place, never the app preference. */
 export function errorInbox(
 	surfaces: Pick<SurfacePort, "sendReply">,
@@ -26,7 +19,8 @@ export function errorInbox(
 	logger: Logger,
 ): RoomDelivery {
 	return {
-		post: roomPost(surfaces),
+		post: (channel, text) =>
+			surfaces.sendReply(channel, { chunks: splitReply(text) }),
 		turn: (channel, text) => background.runErrorReport(channel, text),
 		logger,
 	};

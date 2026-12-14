@@ -14,8 +14,8 @@ const root = resolve(import.meta.dir, "..");
 const REVIEWED: Record<string, string> = {
 	"src/core/presentation/reply-chunks.ts":
 		"chunksFor, the one cut for agent text",
-	"src/core/builtin/modules.ts": "an error report from the host",
-	"src/core/builtin/agent-server.ts": "an error report from the host",
+	"src/core/modules/background/inbox-delivery.ts":
+		"errorInbox posts literal host errors only; agentInbox renders visible text with chunksFor",
 };
 
 function sources(dir: string): string[] {

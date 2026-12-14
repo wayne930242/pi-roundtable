@@ -5,10 +5,7 @@ import { ScheduleError } from "../domain/errors.ts";
 import type { ChannelKey } from "../domain/sessions.ts";
 import type { Logger } from "../kernel/log.ts";
 import { systemReportTurn } from "../modules/background/background-turns.ts";
-import {
-	deliverToRoom,
-	roomPost,
-} from "../modules/background/inbox-delivery.ts";
+import { deliverToRoom } from "../modules/background/inbox-delivery.ts";
 import type { RoundtablePlugin } from "../plugin-api/plugin.ts";
 import {
 	AGENT_INBOX,
@@ -18,6 +15,7 @@ import {
 	type InboxMessage,
 	type InboxReceipt,
 } from "../plugin-api/services.ts";
+import { chunksFor } from "../presentation/reply-chunks.ts";
 import { PERSONAL_TARGET } from "../shared/personal-target.ts";
 
 interface InboxOptions {
@@ -118,7 +116,6 @@ function inboxTurn(
 /** Snapshot before the first check. The router checks again inside the destination queue. */
 export function agentInbox(options: InboxOptions): AgentInbox {
 	const { surfaces, conversations, logger, assistant } = options;
-	const post = roomPost(surfaces);
 	return {
 		async deliver(name, message) {
 			const target = resolveAgent(name, options);
@@ -136,7 +133,14 @@ export function agentInbox(options: InboxOptions): AgentInbox {
 					};
 			}
 			const { outcome } = await deliverToRoom(
-				{ post, logger, turn: () => conversations.background(turn) },
+				{
+					post: (channel, text) =>
+						surfaces.sendReply(channel, {
+							chunks: chunksFor(surfaces.of(channel), text),
+						}),
+					logger,
+					turn: () => conversations.background(turn),
+				},
 				room,
 				{
 					kind: "inbox",
