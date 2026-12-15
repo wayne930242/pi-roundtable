@@ -1,0 +1,79 @@
+import type { CharacterSpec } from "pi-roundtable/characters";
+
+export interface TaskTarget {
+	taskId: string;
+	assignmentVersion: number;
+	conversationId: string;
+}
+
+export type TaskSelection = TaskTarget | { taskId: string } | null;
+
+export interface TaskAgent {
+	name: string;
+	spec?: CharacterSpec;
+}
+
+export interface TaskConversation extends TaskTarget {
+	agent: TaskAgent;
+	title: string;
+	state: "working" | "waiting" | "paused";
+	updated: string;
+	preview: string;
+	messageCount: number;
+	fileName?: string;
+}
+
+/** Index order and the formatted timestamps come from the host. Newest conversation first. */
+export interface WorkspaceTask {
+	id: string;
+	assignmentVersion: number;
+	assignee: TaskAgent | null;
+	title: string;
+	status: "open" | "completed" | "archived";
+	updated: string;
+	description?: string;
+	progress?: string;
+	handoff?: string;
+	conversations: readonly TaskConversation[];
+}
+
+export interface TaskMessage {
+	id: string;
+	from: "you" | "knight";
+	text: string;
+}
+
+/** Pass the target the response belongs to, not the target selected when it arrives. */
+export type TaskHistory = TaskTarget &
+	({ messages: readonly TaskMessage[] } | { error: string });
+
+export type TaskAction =
+	| { kind: "main" | "back" | "blank" }
+	| { kind: "open"; selection: NonNullable<TaskSelection> }
+	| { kind: "switch"; selection: TaskTarget }
+	| { kind: "menu"; taskId: string; anchor: HTMLButtonElement }
+	| {
+			kind: "assign" | "start" | "new";
+			taskId: string;
+			assignmentVersion: number;
+	  };
+
+export interface TaskSend extends TaskTarget {
+	kind: "send" | "resume";
+	text: string;
+}
+
+export interface TaskWorkspaceProps {
+	mainLabel: string;
+	viewer: "manager" | "assignee";
+	tasks: readonly WorkspaceTask[];
+	/** Null shows the index. Pass back the selection from open/switch for route navigation. */
+	selection: TaskSelection;
+	history?: TaskHistory;
+	/** Optional ledger matches (including past revisions), in addition to local search. */
+	search?: { query: string; taskIds: readonly string[] };
+	onSearch?(query: string): void;
+	onAction(action: TaskAction): void;
+	/** Return true only once accepted. False or rejection keeps this conversation's draft. */
+	onSend(action: TaskSend): boolean | Promise<boolean>;
+}

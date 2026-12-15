@@ -1,0 +1,121 @@
+import { plural, translate as t } from "./messages.ts";
+import type {
+	TaskConversation,
+	TaskTarget,
+	TaskWorkspaceProps,
+	WorkspaceTask,
+} from "./task-workspace.ts";
+
+export const targetOf = ({
+	taskId,
+	assignmentVersion,
+	conversationId,
+}: TaskTarget): TaskTarget => ({ taskId, assignmentVersion, conversationId });
+export const targetKey = (target: TaskTarget) =>
+	JSON.stringify(targetOf(target));
+export const matchesTarget = (left: TaskTarget, right: TaskTarget) =>
+	left.taskId === right.taskId &&
+	left.assignmentVersion === right.assignmentVersion &&
+	left.conversationId === right.conversationId;
+
+type TaskState =
+	| TaskConversation["state"]
+	| "unassigned"
+	| "ready"
+	| "completed"
+	| "archived";
+
+export function stateLabel(state: TaskState): string {
+	switch (state) {
+		case "waiting":
+			return t("Waiting for your answer");
+		case "working":
+			return t("In progress");
+		case "paused":
+			return t("Paused");
+		case "ready":
+			return t("Not started");
+		case "unassigned":
+			return t("Unassigned");
+		case "completed":
+			return t("Completed");
+		case "archived":
+			return t("Archived");
+	}
+}
+
+export const groupLabel = (group: TaskView["group"]) =>
+	({
+		active: t("In progress"),
+		deferred: t("Set aside"),
+		past: t("Past tasks"),
+	})[group];
+export const conversationCount = (count: number) =>
+	plural(count, "{count} conversation", "{count} conversations");
+
+export interface TaskView {
+	task: WorkspaceTask;
+	title: string;
+	group: "active" | "deferred" | "past";
+	state: TaskState;
+	current: TaskConversation[];
+	previous: TaskConversation[];
+}
+
+/** Only this assignment contributes to status, previews, counts, search and default selection. */
+export function taskView(
+	task: WorkspaceTask,
+	viewer: TaskWorkspaceProps["viewer"],
+): TaskView {
+	const current: TaskConversation[] = [];
+	const previous: TaskConversation[] = [];
+	for (const chat of task.conversations) {
+		if (chat.taskId !== task.id) continue;
+		if (chat.assignmentVersion === task.assignmentVersion && task.assignee)
+			current.push(chat);
+		else if (
+			viewer === "manager" &&
+			chat.assignmentVersion < task.assignmentVersion
+		)
+			previous.push(chat);
+	}
+	const state: TaskState =
+		task.status !== "open"
+			? task.status
+			: current.some((c) => c.state === "waiting")
+				? "waiting"
+				: current.some((c) => c.state === "working")
+					? "working"
+					: current.length
+						? "paused"
+						: task.assignee
+							? "ready"
+							: "unassigned";
+	return {
+		task,
+		current,
+		previous,
+		state,
+		title: task.title.trim() || t("Untitled task"),
+		group:
+			task.status !== "open"
+				? "past"
+				: state === "waiting" || state === "working"
+					? "active"
+					: "deferred",
+	};
+}
+
+export function includesQuery(
+	{ task, title, current }: TaskView,
+	query: string,
+): boolean {
+	return [
+		title,
+		task.description,
+		task.progress,
+		task.handoff,
+		task.assignee?.name,
+		...current.flatMap((c) => [c.title, c.preview, c.fileName]),
+	].some((value) => value?.toLowerCase().includes(query));
+}

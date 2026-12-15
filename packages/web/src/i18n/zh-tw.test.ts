@@ -120,6 +120,12 @@ describe("the built-in zh-TW catalog", () => {
 
 	test("words the boss's terms as decided", () => {
 		expect(ZH_TW.Knights).toBe("騎士");
+		expect(ZH_TW["Rule: {name}"]).toBe("守則：{name}");
+		expect(ZH_TW["Knight: {name}"]).toBe("騎士：{name}");
+		expect(ZH_TW["Assign rule"]).toBe("指定守則");
+		expect(ZH_TW["Start knight"]).toBe("啟動騎士");
+		expect(ZH_TW["Untitled task"]).toBe("未命名任務");
+		expect(ZH_TW["Wake and send"]).toBe("喚醒並送出");
 		expect(ZH_TW.Rooms).toBe("聊天室");
 		expect(ZH_TW["Round table"]).toBe("圓桌");
 		expect(ZH_TW.More).toBe("更多");
