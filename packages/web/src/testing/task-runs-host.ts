@@ -11,14 +11,14 @@ import {
 } from "pi-roundtable";
 import { testHost } from "pi-roundtable/testing";
 import { admitAs, refuse } from "../verifier.ts";
-import { WEB_APP } from "../web-app.ts";
+import { type LinkProver, WEB_APP } from "../web-app.ts";
 import { webConsole } from "../web-plugin.ts";
 import { until } from "./app-fixture.ts";
 import { ORIGIN } from "./e-host.ts";
 
 export const principal = (name: string) => `task-runs-${name}`;
 
-export async function boot(locale?: string) {
+export async function boot(locale?: string, link?: LinkProver) {
 	const dataDir = mkdtempSync(join(tmpdir(), "task-runs-"));
 	const socket = join(dataDir, "app.sock");
 	const assetDir = join(dataDir, "assets");
@@ -102,6 +102,7 @@ export async function boot(locale?: string) {
 				assetDir,
 				origin: ORIGIN,
 				admission: "access",
+				...(link && { onboarding: { links: { [link.provider]: "required" } } }),
 				panes: { owner: ["rooms", "profile"], member: ["profile"] },
 				appearance: { openCoordinator: true },
 				...(locale && { presentation: { locale } }),
@@ -119,6 +120,7 @@ export async function boot(locale?: string) {
 				name: "task-proof",
 				requires: [WEB_APP],
 				setup({ services }) {
+					if (link) services.get(WEB_APP).registerLinkProver(link);
 					services.get(WEB_APP).registerStep({
 						id: "ready",
 						label: "Ready",
@@ -152,6 +154,7 @@ export async function boot(locale?: string) {
 		pending,
 		speaker,
 		team,
+		ledger,
 		book: ledger.forOwner(speaker),
 		switchBook: ledger.forOwner(
 			await services.get(IDENTITY).speakerFor(principal("switch")),

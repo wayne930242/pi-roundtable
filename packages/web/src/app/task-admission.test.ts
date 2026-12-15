@@ -1,0 +1,337 @@
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import type { LedgerTask, TaskLedger, TaskLedgerView } from "pi-roundtable";
+import { describeDb } from "pi-roundtable/testing";
+import { until } from "../testing/app-fixture.ts";
+import { rest } from "../testing/e-host.ts";
+import { boot, principal } from "../testing/task-runs-host.ts";
+
+const post = (body: unknown) => ({
+	method: "POST",
+	body: JSON.stringify(body),
+});
+const revision = ({ version, assignmentVersion }: LedgerTask) => ({
+	version,
+	assignmentVersion,
+});
+const owner = principal("owner");
+const secret = "private task contents";
+
+async function unexpectedProof(): Promise<never> {
+	throw new Error("The fixture starts with a linked account");
+}
+
+describeDb("task admission after an account is unlinked", () => {
+	let app: Awaited<ReturnType<typeof boot>>;
+	let forOwner: TaskLedger["forOwner"];
+	const linked = new Set([owner, principal("other")]);
+	beforeAll(async () => {
+		app = await boot(undefined, {
+			provider: "crm",
+			label: "CRM",
+			status: async (id) =>
+				linked.has(id)
+					? { linked: { subject: id, linkedAt: new Date(0) } }
+					: {},
+			unlink: async (id) => {
+				linked.delete(id);
+			},
+			issue: unexpectedProof,
+			confirm: unexpectedProof,
+			cancel: unexpectedProof,
+		});
+		forOwner = app.ledger.forOwner;
+	}, 30_000);
+	afterEach(() => {
+		app.ledger.forOwner = forOwner;
+		for (const id of [owner, principal("other")]) {
+			linked.add(id);
+			app.onboarding.changed(id);
+		}
+	});
+	afterAll(async () => app?.stop());
+
+	function loseLink() {
+		linked.delete(owner);
+		app.onboarding.changed(owner);
+	}
+
+	// Keep the real view object: the history writer is bound to its identity.
+	function onBook(interrupt: (book: TaskLedgerView) => void) {
+		app.ledger.forOwner = (speaker) => {
+			const book = forOwner(speaker);
+			interrupt(book);
+			return book;
+		};
+	}
+
+	function after<A extends unknown[], T>(
+		operation: (...args: A) => Promise<T>,
+		interrupt = loseLink,
+	) {
+		return async (...args: A) => {
+			const result = await operation(...args);
+			interrupt();
+			return result;
+		};
+	}
+
+	async function refused(response: Response) {
+		expect(linked.has(owner)).toBe(false);
+		expect(response.status).toBe(404);
+		expect(await response.json()).toEqual({ error: "There is no such API." });
+	}
+
+	async function prepared() {
+		const task = await app.book.change(
+			await app.book.create({ title: secret, assignee: "scout" }),
+			{ kind: "newSession" },
+		);
+		const id = task.sessions[0]?.conversationId;
+		if (!id) throw new Error("missing task session");
+		return {
+			task,
+			id,
+			path: `tasks/${task.id}/sessions/${id}`,
+			channel: `agenttask:${id}` as const,
+		};
+	}
+
+	for (const action of ["start", "send", "resume"] as const) {
+		for (const who of ["owner", "other"]) {
+			test(`${action} waits while ${who} unlinks a required account`, async () => {
+				const { task, id, path, channel } = await prepared();
+				const input =
+					action === "resume"
+						? await app.book.change(task, { kind: "complete" })
+						: task;
+				const before = app.turns.length;
+				const release = Promise.withResolvers<void>();
+				// Handoffs wait on the queue, never on a confirmation check.
+				const blocker =
+					action === "start"
+						? app.queue.run(channel, () => release.promise)
+						: undefined;
+				if (!blocker) app.checks.set(channel, release.promise);
+				const request = rest(
+					app,
+					`${path}/${action}`,
+					post({
+						...revision(input),
+						...(action !== "start" && { text: "yes" }),
+					}),
+				);
+				try {
+					await until(
+						async () =>
+							(blocker
+								? app.queue.size(channel) === 2
+								: app.holds.includes(channel)) || undefined,
+					);
+					const live = await app.book.get(task.id);
+					expect(live?.status).toBe("open");
+					const unlink = await rest(app, "links/crm", {
+						method: "DELETE",
+						who,
+					});
+					expect(unlink.status).toBe(200);
+					const fresh = await rest(app, "tasks", { who });
+					expect(fresh.status).toBe(403);
+					expect(await fresh.json()).toMatchObject({ gate: true });
+					release.resolve();
+					const response = await request;
+					expect(await app.book.get(task.id)).toEqual(live);
+					const page = await app.book.history(id);
+					if (who === "owner") {
+						expect(app.turns.length).toBe(before);
+						expect(page?.messages).toEqual([]);
+						expect(
+							(await app.book.statusCards()).some(
+								(c) => c.conversationId === id,
+							),
+						).toBe(false);
+						await refused(response);
+					} else {
+						expect(response.status).toBe(200);
+						expect(app.turns.length).toBe(before + 1);
+						expect(app.turns[before]?.speaker?.principalId).toBe(owner);
+						expect(app.turns[before]?.confirmed).not.toBe(true);
+						expect(page?.messages[0]?.role).toBe(
+							action === "start" ? "handoff" : "user",
+						);
+					}
+				} finally {
+					release.resolve();
+					await Promise.allSettled([request, blocker]);
+					app.checks.delete(channel);
+				}
+			});
+		}
+	}
+
+	test("losing the link during the queued revision read prevents recording the message", async () => {
+		const { task, id, path, channel } = await prepared();
+		const before = app.turns.length;
+		onBook((book) => {
+			book.get = after(book.get, () => {
+				if (app.holds.includes(channel)) loseLink();
+			});
+		});
+		const response = await rest(
+			app,
+			`${path}/send`,
+			post({ ...revision(task), text: "yes" }),
+		);
+		expect((await app.book.history(id))?.messages).toEqual([]);
+		expect(app.turns.length).toBe(before);
+		await refused(response);
+	});
+
+	test("losing the link as the run is published vetoes dispatch and settles the lease", async () => {
+		const { task, id, path } = await prepared();
+		const before = app.turns.length;
+		const off = await app.book.onStatusChange(loseLink);
+		try {
+			const response = await rest(
+				app,
+				`${path}/send`,
+				post({ ...revision(task), text: "go" }),
+			);
+			expect(app.turns.length).toBe(before);
+			expect((await app.book.history(id))?.messages.map((m) => m.text)).toEqual(
+				["go"],
+			);
+			expect(
+				(await app.book.statusCards()).find(
+					(card) => card.conversationId === id,
+				)?.status,
+			).toBe("blocked");
+			await refused(response);
+		} finally {
+			off();
+		}
+	});
+
+	test("a turn that already started cannot return its receipt after unlinking", async () => {
+		const { task, path, channel } = await prepared();
+		const request = rest(
+			app,
+			`${path}/send`,
+			post({ ...revision(task), text: "hold-open" }),
+		);
+		try {
+			const finish = await until(async () => app.pending.get(channel));
+			loseLink();
+			finish({ ok: true, text: secret });
+			await refused(await request);
+		} finally {
+			app.pending.get(channel)?.({ ok: true, text: "cleanup" });
+			app.pending.delete(channel);
+			await request;
+		}
+	});
+
+	for (const read of [
+		"list",
+		"previews",
+		"detail",
+		"history",
+		"file",
+	] as const) {
+		test(`withholds ${read} when the required link disappears during the read`, async () => {
+			const { task, id, path } = await prepared();
+			const answer = "private conversation contents";
+			const bytes = "private attachment contents";
+			await app.seedTaskTurn(owner, id, "request", {
+				ok: true,
+				text: answer,
+				files: [{ name: "notes.txt", data: new TextEncoder().encode(bytes) }],
+			});
+			const file = (await app.book.history(id))?.messages.at(-1)?.files[0]?.id;
+			if (!file) throw new Error("missing task attachment");
+			const routes = {
+				list: ["tasks", secret],
+				previews: ["tasks?previews=1", answer],
+				detail: [`tasks/${task.id}`, secret],
+				history: [`${path}/history`, answer],
+				file: [`${path}/files/${file}`, bytes],
+			} as const;
+			const [url, canary] = routes[read];
+			const control = await rest(app, url);
+			expect(control.status).toBe(200);
+			expect(await control.text()).toContain(canary);
+			onBook((book) => {
+				if (read === "detail") book.get = after(book.get);
+				else if (read === "history") book.history = after(book.history);
+				else if (read === "file") book.historyFile = after(book.historyFile);
+				else book.list = after(book.list);
+			});
+			await refused(await rest(app, url));
+		});
+	}
+
+	for (const write of [
+		"create",
+		"edit",
+		"prepare",
+		"resume",
+		"stop",
+	] as const) {
+		test(`a newly required link prevents ${write} before its side effect`, async () => {
+			const { task, path } = await prepared();
+			const before = app.turns.length;
+			const stops = app.stops.length;
+			const input =
+				write === "resume"
+					? await app.book.change(task, { kind: "complete" })
+					: task;
+			const title = `not created ${task.id}`;
+			const routes = {
+				create: ["tasks", { title }],
+				edit: [
+					`tasks/${task.id}`,
+					{ version: task.version, change: { kind: "complete" } },
+				],
+				prepare: [`tasks/${task.id}/sessions`, revision(task)],
+				resume: [`${path}/resume`, { ...revision(input), text: "yes" }],
+				stop: [`${path}/stop`, { assignmentVersion: task.assignmentVersion }],
+			} as const;
+			const [url, body] = routes[write];
+			onBook((book) => {
+				// Metadata reads the body after binding its owner; sessions also await the task.
+				if (write === "create" || write === "edit") loseLink();
+				else book.get = after(book.get);
+			});
+			const response = await rest(app, url, post(body));
+			expect(await app.book.list({ query: title })).toEqual([]);
+			expect(await app.book.get(task.id)).toEqual(input);
+			expect(app.stops.length).toBe(stops);
+			expect(app.turns.length).toBe(before);
+			await refused(response);
+		});
+	}
+
+	for (const write of ["create", "edit", "prepare"] as const) {
+		test(`withholds the private ${write} receipt if the link disappears as the write commits`, async () => {
+			const { task } = await prepared();
+			onBook((book) => {
+				if (write === "create") book.create = after(book.create);
+				else book.change = after(book.change);
+			});
+			const routes = {
+				create: ["tasks", { title: "written once" }],
+				edit: [
+					`tasks/${task.id}`,
+					{ version: task.version, change: { kind: "complete" } },
+				],
+				prepare: [`tasks/${task.id}/sessions`, revision(task)],
+			} as const;
+			const [url, body] = routes[write];
+			const response = await rest(app, url, post(body));
+			if (write === "create")
+				expect(await app.book.list({ query: "written once" })).toHaveLength(1);
+			else
+				expect((await app.book.get(task.id))?.version).toBe(task.version + 1);
+			await refused(response);
+		});
+	}
+});
