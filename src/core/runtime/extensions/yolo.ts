@@ -49,10 +49,11 @@ function unclassed(id: string): boolean {
 /** Held calls, questions and timeout cards share the same turn-level eligibility for yolo. */
 export function turnYolo(
 	options: Pick<PiAgentRuntimeOptions, "modes" | "autonomy">,
-	request: Pick<TurnRequest, "channel" | "speaker" | "provenance">,
+	request: Pick<TurnRequest, "channel" | "speaker" | "provenance" | "agent">,
 ) {
 	const { modes } = options;
-	if (!modes || request.provenance === "handoff") return undefined;
+	if (!modes || request.provenance === "handoff" || request.agent?.task)
+		return undefined;
 	const { channel, speaker } = request;
 	return {
 		enabled: () => modes.peek(channel).yolo === true,

@@ -460,6 +460,7 @@ export {
 	THREADS,
 	WORKER_SESSIONS,
 } from "./core/plugin-api/services.ts";
+export type { TaskConversation } from "./core/plugin-api/task-conversation.ts";
 export type {
 	DirectChannelProvider,
 	DirectChannels,

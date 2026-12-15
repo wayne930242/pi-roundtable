@@ -2,6 +2,7 @@ import type { ContextUse } from "../contract/runtime.ts";
 import type {
 	ChannelKey,
 	PendingConfirmation,
+	TranscriptEntry,
 	TurnResult,
 } from "../domain/conversation.ts";
 import { AgentRunError } from "../domain/errors.ts";
@@ -33,6 +34,20 @@ export class FakeRuntime implements AgentTurnRunner {
 	}
 	async heldActions(session: ChannelKey) {
 		return this.held.get(session);
+	}
+	stops: ChannelKey[] = [];
+	stop(session: ChannelKey): boolean {
+		this.stops.push(session);
+		return false;
+	}
+	async recentTranscript(
+		session: ChannelKey,
+		limit: number,
+	): Promise<TranscriptEntry[]> {
+		return this.turns
+			.filter((t) => t.agent?.session === session)
+			.slice(-limit)
+			.map(({ text }) => ({ role: "user", text }));
 	}
 	async startFresh(session: ChannelKey) {
 		this.fresh.push(session);

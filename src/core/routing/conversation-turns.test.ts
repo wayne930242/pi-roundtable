@@ -96,6 +96,14 @@ const input = {
 } as const;
 
 describe("conversation turns", () => {
+	test("a generic claim cannot open an agent's task history as a room", async () => {
+		const { turns, log } = setup(async () => ({ ok: true, text: "not here" }));
+		await expect(
+			turns.run({ ...input, channel: `agenttask:${crypto.randomUUID()}` }),
+		).rejects.toThrow(PluginError);
+		expect(log).toEqual([]);
+	});
+
 	test("shows typing and stop, runs the turn as its kind, and posts the answer through the surface", async () => {
 		const { turns, log, requests } = setup(async () => ({
 			ok: true,

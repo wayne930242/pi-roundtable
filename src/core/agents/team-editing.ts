@@ -136,13 +136,13 @@ export class TeamEditing {
 		// A caller written before `hints` gives a provider's argument as a field of its own.
 		const given = providerHints(extras, hints);
 		// The opening task starts on the surface the caller's turn runs on, as the web form's does.
-		const working = this.#ctx.turns.workingIn(caller.name);
+		const working = this.#ctx.turns.turnChannel(caller);
 		const made = await this.#create(
 			{
 				speaker,
 				by: caller.name,
 				creator: this.#ctx.options.store.agent(caller.name),
-				openIn: working ? parseChannelKey(working).surface : undefined,
+				openIn: parseChannelKey(working).surface,
 			},
 			{
 				name,

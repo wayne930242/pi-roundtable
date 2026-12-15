@@ -14,12 +14,14 @@ export type ChannelKey = `${string}:${string}`;
 export interface AgentTurnScope {
 	/** The agent's name. */
 	name: string;
-	/** The conversation and its held actions: the agent's channel, or its seat in a group. */
+	/** The conversation and its held actions: a place, group seat or task conversation. */
 	session: ChannelKey;
 	/** The agent's own channel, where its schedules and delegated reports belong. */
 	home: ChannelKey;
 	/** The group, for a member's conversation in one. */
 	group?: string;
+	/** A task conversation admitted by its manager; both session and home are its dedicated key. */
+	task?: { taskId: string | number; conversationId: string };
 }
 
 /** The tools a turn or a transient task may use: named tools, plus every tool of each named group. */

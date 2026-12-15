@@ -6,7 +6,7 @@ import type {
 } from "../domain/conversation.ts";
 import { AgentError } from "../domain/errors.ts";
 import type { AgentTurnScope } from "../domain/ports.ts";
-import type { Speaker } from "../identity/speakers.ts";
+import { attributed, type Speaker } from "../identity/speakers.ts";
 import { isQuiet, replyBody } from "../presentation/reply-body.ts";
 import { endOf, settleTurnIn } from "../routing/settle-turn.ts";
 import { toolTiers } from "../runtime/tool-tiers.ts";
@@ -42,10 +42,11 @@ export class TeamTurns {
 	readonly helpers: HelperWork;
 	/** The chain of each running turn, by session key, read by message_agent. */
 	readonly #chains = new Map<ChannelKey, Chain>();
-	/** The channel each working agent's turn posts in. */
-	readonly #working = new Map<string, ChannelKey>();
-	/** The channel each running turn posts in, by session key; a seat's turns run in its group's room. */
-	readonly #posting = new Map<ChannelKey, ChannelKey>();
+	/** One entry per running session. A knight may be working in several conversations. */
+	readonly #working = new Map<
+		ChannelKey,
+		{ agent: string; channel: ChannelKey }
+	>();
 	/** When each agent or group (by `group:<name>`) last started or ended a turn. */
 	readonly #lastActive = new Map<string, Date>();
 
@@ -82,9 +83,12 @@ export class TeamTurns {
 		this.#groups = new GroupTurns(host);
 	}
 
-	/** The channel of the agent's running turn, if it has one. */
+	/** The legacy board shows one place, never a task conversation. */
 	workingIn(agent: string): ChannelKey | undefined {
-		return this.#working.get(agent);
+		let place: ChannelKey | undefined;
+		for (const turn of this.#working.values())
+			if (turn.agent === agent) place = turn.channel;
+		return place;
 	}
 
 	/** Whoever started the run the agent's session is in; undefined outside a turn. */
@@ -113,11 +117,7 @@ export class TeamTurns {
 	): Promise<TurnResult> {
 		const agent = this.#agentOf(channel);
 		const scope = this.#options.places.scopeOf(agent, channel);
-		const pending = await this.#options.runtime().heldActions(scope.session);
-		const confirmed =
-			pending !== undefined &&
-			this.#mayApprove(speaker, pending) &&
-			(await this.#options.confirmations.approves(pending, replyText));
+		const confirmed = await this.approves(scope.session, speaker, replyText);
 		return this.#turn(
 			agent,
 			scope,
@@ -131,6 +131,38 @@ export class TeamTurns {
 				byMessage: true,
 				interactive: true,
 			},
+		);
+	}
+
+	/** Only the message in this session can confirm the actions it holds. */
+	async approves(
+		session: ChannelKey,
+		speaker: Speaker,
+		text: string,
+	): Promise<boolean> {
+		const pending = await this.#options.runtime().heldActions(session);
+		return (
+			pending !== undefined &&
+			this.#mayApprove(speaker, pending) &&
+			this.#options.confirmations.approves(pending, text)
+		);
+	}
+
+	/** The task claim owns delivery and stop. Nothing is posted to a place of the knight. */
+	answerTask(
+		agent: Agent,
+		scope: AgentTurnScope & { task: NonNullable<AgentTurnScope["task"]> },
+		chain: Chain,
+		text: string,
+		confirmed: boolean,
+	): Promise<TurnResult> {
+		return this.#turn(
+			agent,
+			scope,
+			scope.session,
+			chain.provenance ? text : attributed(chain.speaker, text),
+			chain,
+			chain.provenance ? {} : { byMessage: true, confirmed },
 		);
 	}
 
@@ -182,16 +214,15 @@ export class TeamTurns {
 		extra: TurnExtra = {},
 	): Promise<TurnResult> {
 		const { logger, startTyping, showStop } = this.#options;
-		const stopTyping = startTyping(postTo);
+		const stopTyping = scope.task ? undefined : startTyping(postTo);
 		// A temp knight is working for as long as a turn of it runs.
 		this.helpers.begin(agent.name);
-		// A group round has several sessions; only an agent's own channel maps to one.
-		const hideStop = scope.group ? undefined : showStop(postTo);
+		const hideStop = scope.group || scope.task ? undefined : showStop(postTo);
 		this.#chains.set(scope.session, chain);
-		this.#posting.set(scope.session, postTo);
-		this.#working.set(agent.name, postTo);
-		// A message to the agent lands where it last ran a turn; a group round is none.
-		if (!scope.group)
+		if (!scope.task)
+			this.#working.set(scope.session, { agent: agent.name, channel: postTo });
+		// Only a turn in an ordinary place can change where a message to this knight lands.
+		if (!scope.group && !scope.task)
 			this.#options.store.conversations.keep(agent.name, postTo, logger);
 		this.#active(agent.name, scope.group);
 		const turn = {
@@ -202,15 +233,17 @@ export class TeamTurns {
 			...(scope.group ? { group: scope.group } : {}),
 		};
 		this.#options.events?.turnStarted(turn);
-		const interim = this.#posts.interim(postTo, agent);
-		const progress = roomProgress(this.#options, postTo);
+		const interim = scope.task ? undefined : this.#posts.interim(postTo, agent);
+		const progress = scope.task
+			? undefined
+			: roomProgress(this.#options, postTo);
 		let result: TurnResult;
 		try {
 			// Named for a turn outside a queue task too; inside one, the task's channel is the same.
 			result = await settleTurnIn(
 				postTo,
 				() =>
-					withReplyFiles(this.#posts.carriesFiles(postTo), () =>
+					withReplyFiles(!scope.task && this.#posts.carriesFiles(postTo), () =>
 						this.#options.runtime().runTurn({
 							channel: postTo,
 							selection: this.#options.selection(scope),
@@ -228,8 +261,7 @@ export class TeamTurns {
 		} finally {
 			hideStop?.();
 			this.#chains.delete(scope.session);
-			this.#posting.delete(scope.session);
-			this.#working.delete(agent.name);
+			this.#working.delete(scope.session);
 			this.#active(agent.name, scope.group);
 			this.helpers.end(agent.name);
 		}
@@ -237,6 +269,7 @@ export class TeamTurns {
 			...turn,
 			result: endOf(result),
 		});
+		if (scope.task) return result;
 		try {
 			if (!result.ok && !result.stopped) {
 				logger.error(
@@ -256,7 +289,7 @@ export class TeamTurns {
 		} catch (error) {
 			logger.error({ agent: agent.name, err: error }, "agent reply not posted");
 		} finally {
-			stopTyping();
+			stopTyping?.();
 		}
 		return result;
 	}
@@ -292,7 +325,7 @@ export class TeamTurns {
 		if (!group) return scope.home;
 		// A seat of a room's group runs in that room; its running turn knows which.
 		return (
-			this.#posting.get(scope.session) ??
+			this.#working.get(scope.session)?.channel ??
 			this.#options.places.seatChannel(group, scope)
 		);
 	}

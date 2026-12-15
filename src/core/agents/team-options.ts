@@ -1,5 +1,6 @@
 import type { ResolvedHelpers } from "../config/helpers.ts";
 import type { RoomLayoutService } from "../contract/room-layout.ts";
+import type { AgentRuntime } from "../contract/runtime.ts";
 import type { ChannelKey } from "../domain/conversation.ts";
 import type { ThinkingSetting } from "../domain/models.ts";
 import type { ToolSelection } from "../domain/sessions.ts";
@@ -13,6 +14,11 @@ import type { TeamTurns, TeamTurnsOptions } from "./team-turns.ts";
 
 export interface AgentTeamOptions
 	extends Omit<TeamTurnsOptions, "selection" | "changed"> {
+	/** Task turns use the same runtime for scoped stop and history as for the team's turns. */
+	runtime: () => ReturnType<TeamTurnsOptions["runtime"]> &
+		Pick<AgentRuntime, "stop" | "recentTranscript">;
+	/** The agent server's speaker policy also covers task conversations. */
+	speakers?: "everyone" | "owners";
 	/**
 	 * The team's id: the agent guild of the host, or `LOCAL_TEAM_ID` on a host without one. It
 	 * scopes the rows the team keeps.

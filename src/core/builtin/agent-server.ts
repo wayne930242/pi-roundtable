@@ -263,6 +263,7 @@ export function agentServerPlugin(
 			// The surfaces the rules name are registered by the time every plugin has set up.
 			linkRoutes = () => routes.validate({ names: surfaces.names?.() ?? [] });
 			const built: AgentServerTeam = new AgentServerTeam({
+				...(options.speakers ? { speakers: options.speakers } : {}),
 				routes,
 				places,
 				teamId,

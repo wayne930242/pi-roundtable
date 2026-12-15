@@ -15,6 +15,7 @@ import type {
 	ToolSelection,
 	TurnSelection,
 } from "../domain/sessions.ts";
+import { isTaskChannel } from "../domain/task-channel.ts";
 import { SYSTEM_PRINCIPAL } from "../identity/principal-store.ts";
 import type { Speaker } from "../identity/speakers.ts";
 import { HostStoppingError, PluginError } from "../kernel/errors.ts";
@@ -177,6 +178,10 @@ export function conversationTurns(
 	const runOne = async (input: ConversationTurnInput): Promise<TurnResult> => {
 		const { channel, kind, speaker } = input;
 		options.linked();
+		if (isTaskChannel(channel))
+			throw new PluginError(
+				"Task conversations require the agent team's task claim.",
+			);
 		// Refused before anything is shown or recorded, like a turn the host cannot run.
 		if (options.stopping?.()) {
 			// The message whose admission asked for it is left with the cut turns.
