@@ -19,8 +19,8 @@ stateDiagram-v2
   s6: Runtime registered
   s7: Stop without an identified turn
   s8: Helper running
-  s9: Wrong turn acknowledges Stop
-  s10: Wrong parent and helper interrupted
+  s9: Runtime accepts Stop without a target id
+  s10: Parent and helper accept Stop without a target id
   [*] --> s0
   s0 --> s1: record the input
   s1 --> s2: publish the run

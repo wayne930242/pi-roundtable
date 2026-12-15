@@ -4,7 +4,7 @@ export const rules = [
 	"DispatchCurrent",
 	"LiveRevision",
 	"KeepApproval",
-	"HoldUntilApproved",
+	"HeldDisposition",
 	"NoFalseVeto",
 	"StopBound",
 	"HelperBound",
@@ -65,26 +65,24 @@ function witness(name, settings, witnesses, ...violations) {
 	return { name, settings, broken: [...violations, ...witnesses], witnesses };
 }
 
+function trace(...args) {
+	return { ...witness(...args), snapshot: true };
+}
+
 export const cases = [
 	family("small", {}),
 	family("archive", archive, stale),
 	family("takeover", takeover, stale),
-	{
-		...witness("restart", { Restart: true }, ["StrandedAfterMiss"], stuck),
-		snapshot: true,
-	},
+	trace("restart", { Restart: true }, ["StrandedAfterMiss"], stuck),
 	family("controls", { ...controls, ...decided }),
 	family("current", all, stale, stuck, ...oldStop),
-	{
-		...witness(
-			"current-stop-witnesses",
-			stopRace,
-			["EarlyStop", "DelayedStop", "HelperRace", "MissThenRun"],
-			stale,
-			...oldStop,
-		),
-		snapshot: true,
-	},
+	trace(
+		"current-stop-witnesses",
+		stopRace,
+		["EarlyStop", "DelayedStop", "HelperRace", "MissThenRun"],
+		stale,
+		...oldStop,
+	),
 	family("proposed", { ...all, Design: "proposal" }, ...oldStop),
 	family("decided", full),
 	family("without-veto", { ...full, Fault: "veto" }, stale),
@@ -94,7 +92,7 @@ export const cases = [
 	family("without-prepublish", { ...full, Fault: "prepublish" }, stale),
 	...[
 		["handoff", []],
-		["confirmed", ["HoldUntilApproved"]],
+		["confirmed", ["HeldDisposition"]],
 	].flatMap(([Input, extra]) => [
 		family(`archive-${Input}`, { ...archive, Input }, stale, ...extra),
 		family(`decided-${Input}`, { ...full, Input }),
@@ -127,13 +125,15 @@ export const cases = [
 			"FreshAfterRestore",
 		],
 	),
-	witness("approval-controls", { ...confirmed, ...stopRace, ...decided }, [
+	trace("approval-controls", { ...confirmed, ...stopRace, ...decided }, [
 		"ApprovalVetoed",
 		"ApprovalCancelled",
 		"ApproveOnce",
 		"ApproveAgain",
 		"NoImplicitApproval",
+		"RefusalDismissed",
 	]),
+	trace("restart-stop-controls", { ...restart, ...decided }, ["RestartMiss"]),
 	witness(
 		"restart-controls",
 		{ ...restart, ...takeover, Outcomes: true, ...decided },
@@ -156,16 +156,18 @@ export const cases = [
 		],
 	),
 	mutation("earlyCheck", stopRace, ...unbound),
+	mutation("restartChannel", restart, ...unbound),
 	mutation("channelHelper", { Stop: true }, "HelperBound"),
 	mutation(
 		"runCancelled",
 		{ Stop: true, ...confirmed },
 		"NoCancelledRun",
-		"HoldUntilApproved",
+		"HeldDisposition",
 	),
 	mutation("forgetInput", { Stop: true }, "KeepInput"),
-	mutation("dropHeld", { ...archive, ...confirmed }, "HoldUntilApproved"),
-	mutation("reuseApproval", { ...stopRace, ...confirmed }, "HoldUntilApproved"),
+	mutation("dropHeld", { ...archive, ...confirmed }, "HeldDisposition"),
+	mutation("ignoreDecline", { ...archive, ...confirmed }, "HeldDisposition"),
+	mutation("reuseApproval", { ...stopRace, ...confirmed }, "HeldDisposition"),
 	mutation("skipRevision", { Edits: true }, "LiveRevision"),
 	mutation("grantHandoff", { Input: "handoff" }, "KeepApproval"),
 	mutation("rejectLabel", { Edits: true }, "NoFalseVeto"),

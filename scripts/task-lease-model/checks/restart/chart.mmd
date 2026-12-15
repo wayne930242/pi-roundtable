@@ -44,6 +44,8 @@ stateDiagram-v2
   s7 --> s11: check ownership evidence
   s8 --> s12: begin execution
   s8 --> s3: lose the process
+  s9 --> s10: check ownership evidence
+  s9 --> s11: check ownership evidence
   s9 --> s13: Stop returns false
   s5 --> s1: send fresh input
   s10 --> s14: refresh the original link
@@ -55,6 +57,7 @@ stateDiagram-v2
   s13 --> s11: check ownership evidence
   s15 --> s16: settle the turn
   s15 --> s3: lose the process
+  s14 --> s2: Stop returns false
   s16 --> s3: lose the process
   s16 --> s1: send fresh input
   s3 --> s17: restart and load the card

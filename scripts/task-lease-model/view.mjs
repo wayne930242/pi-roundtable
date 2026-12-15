@@ -30,7 +30,10 @@ export function state(v) {
 	if (v.host === "down") return "Host lost";
 	if (v.agent === "away") return "Agent archived";
 	if (v.host === "back" && ["active", "writing"].includes(v.card)) {
-		if (v.stop.startsWith("asked")) return "Stop requested by observer";
+		if (v.stop.startsWith("asked"))
+			return v.target === "first"
+				? "Earlier Stop in transit"
+				: "Stop requested by observer";
 		if (v.stop === "miss") return "No local runtime to stop";
 		return "Observer sees a working card";
 	}
@@ -68,13 +71,16 @@ export function state(v) {
 	}
 	if (v.stop === "cancel") return "Request cancelled";
 	if (v.stage === "running" && v.stop === "ack") {
-		if (v.helper)
-			return v.target === v.turn
-				? "Parent and helper interrupted"
-				: "Wrong parent and helper interrupted";
-		return v.target === v.turn && !v.revoked
-			? "Stop acknowledged"
-			: "Wrong turn acknowledges Stop";
+		if (v.target === "unknown")
+			return v.helper
+				? "Parent and helper accept Stop without a target id"
+				: "Runtime accepts Stop without a target id";
+		if (v.target !== v.turn)
+			return v.helper
+				? "Fresh parent and helper accept earlier Stop"
+				: "Fresh turn accepts earlier Stop";
+		if (v.revoked) return "Revoked turn accepts Stop";
+		return v.helper ? "Parent and helper accept Stop" : "Stop acknowledged";
 	}
 	if (v.helper)
 		return v.turn === "fresh" ? "Fresh helper running" : "Helper running";
@@ -110,12 +116,17 @@ export function step(action, from, to) {
 	switch (action) {
 		case "Record":
 			if (to.turn === "first") return "record the input";
-			return to.mode === "confirmed" ? "approve again" : "send fresh input";
+			if (to.mode === "confirmed") return "approve again";
+			return from.approval === "held"
+				? "decline the held action"
+				: "send fresh input";
 		case "Publish":
 			return from.stage === "recorded"
 				? "publish the run"
 				: "replay saved input";
 		case "Dispatch":
+			if (to.approval === "dismissed" && from.approval === "held")
+				return "dispatch without releasing the held action";
 			return to.event.op === "refuse"
 				? "reject the request"
 				: `dispatch ${to.event.op}`;

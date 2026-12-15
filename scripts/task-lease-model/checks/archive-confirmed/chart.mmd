@@ -3,8 +3,8 @@ title: "One turn on the original task link"
 ---
 stateDiagram-v2
   state "Legend" as legend {
-    lg0: Breaks DispatchCurrent or HoldUntilApproved
-    lg1: Path to the DispatchCurrent or HoldUntilApproved bug
+    lg0: Breaks DispatchCurrent or HeldDisposition
+    lg1: Path to the DispatchCurrent or HeldDisposition bug
   }
   class lg0 breaks
   class lg1 bugPath
@@ -23,15 +23,13 @@ stateDiagram-v2
   s12: Revoked approval spent
   s13: Reply and files saved
   s14: Idle
-  s15: Approval needed
-  s16: Waiting for approval
   [*] --> s0
   s0 --> s1: record the input
   s1 --> s2: publish the run
   s2 --> s3: recheck the request
   s2 --> s4: archive the agent
   s3 --> s4: archive the agent
-  s3 --> s6: dispatch confirmed or dispatch run
+  s3 --> s6: dispatch confirmed or dispatch without releasing the held action or dispatch run
   s4 --> s5: restore the same agent
   s4 --> s7: restore the same agent
   s5 --> s7: recheck the request
@@ -44,7 +42,7 @@ stateDiagram-v2
   s9 --> s11: runtime returns
   s9 --> s4: archive the agent
   s4 --> s6: restore the same agent
-  s10 --> s1: approve again or send fresh input
+  s10 --> s1: approve again or decline the held action or send fresh input
   s11 --> s13: settle the turn
   s11 --> s4: archive the agent
   s4 --> s9: restore the same agent
@@ -55,8 +53,6 @@ stateDiagram-v2
   s4 --> s14: restore the same agent
   s11 --> s10: reject the stale result
   s14 --> s1: send fresh input
-  s9 --> s15: runtime returns
-  s15 --> s16: settle the turn
   classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
   class s0 bugPath
   class s1 bugPath

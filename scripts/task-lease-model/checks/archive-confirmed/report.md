@@ -1,6 +1,6 @@
 # TaskLease
 
-TLC reached 65 states and 78 steps. The chart draws 17 states and 31 arrows.
+TLC reached 65 states and 78 steps. The chart draws 15 states and 29 arrows.
 The chart does not draw 9 steps that stay in one chart state.
 
 ## DispatchCurrent breaks
@@ -13,7 +13,7 @@ The shortest path has 6 steps:
 5. recheck the request: Restored without lease - checking assignment
 6. dispatch confirmed: Revoked approval spent
 
-## HoldUntilApproved breaks
+## HeldDisposition breaks
 The shortest path has 6 steps:
 0. Approval received
 1. record the input: Request saved

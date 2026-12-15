@@ -22,7 +22,7 @@ The default executable is `~/.agents/skills/statechart/scripts/statechart`.
 For another installation, set `STATECHART` to the absolute executable path, `TLA2TOOLS` to the local `tla2tools.jar` and `JAVA` to the Java executable.
 Use a preconfigured wrapper or set these variables before running upstream `statechart` to avoid its automatic installer.
 
-[check.mjs](check.mjs) runs the [48 configurations](cases.mjs) in a fresh directory under `/tmp`, compares the exact sets of broken and satisfied rules, checks the family snapshots and removes the temporary files.
+[check.mjs](check.mjs) runs the [51 configurations](cases.mjs) in a fresh directory under `/tmp`, compares the exact sets of broken and satisfied rules, checks the family snapshots and removes the temporary files.
 It rejects a missing counterexample, unchecked rule, unexpected violation, incomplete drawing, duplicate case name or family above 70,000 states.
 Use `--write` to regenerate the snapshots after changing the model.
 To keep the raw output for one case, run this from the repository root with the variables above:
@@ -56,6 +56,7 @@ Above 500 states the tool draws only counterexamples and writes no chart when ev
 `target` records the request the owner identified at the press, or `unknown`.
 The model can delay delivery before the handler starts or pause it inside the lookup.
 The latter trace pauses `resolveSession` in the first Stop, archives the agent, rejects the old request, restores the agent and starts a helper on the fresh turn before resuming the lookup.
+An undelivered Stop can outlive the original host; a lookup running inside that process cannot.
 The final check and both signals share one step.
 A request id does not grant access and is not the lease.
 The baseline [Stop payload](../../packages/web/web/lib/task-board-writes.ts#L187) names the assignment and link but carries no such id.
@@ -77,8 +78,9 @@ An asynchronous read followed by another wait would not establish this ordering.
 `confirmed` starts with one held operation and a positive judgment on the recorded input.
 The model counts invoking that operation at dispatch, the earliest effect the guard must prevent.
 A veto must neither execute nor discard it.
-Fresh text does not inherit the old judgment; a fresh, explicit approval can execute the operation once.
-A generated handoff is never an approval.
+Fresh text does not inherit the old judgment.
+Once a new human message passes admission, the [confirmation gate](../../src/core/runtime/extensions/confirmation-gate.ts#L188) releases the held action on approval or dismisses it without execution on a [non-confirming reply](../../src/core/runtime/extensions/confirmation-gate.test.ts#L92).
+A generated handoff is not an answer and leaves a held action alone.
 
 ### Recovery after a confirmed exit
 
@@ -105,13 +107,13 @@ The archive cases pause `startRun` after the card commits; the takeover case pau
 | --- | --- |
 | [small](checks/small/report.md), [controls](checks/controls/report.md) | None |
 | [archive](checks/archive/report.md), [archive-handoff](checks/archive-handoff/report.md), [takeover](checks/takeover/report.md) | `DispatchCurrent` |
-| [archive-confirmed](checks/archive-confirmed/report.md) | `DispatchCurrent`, `HoldUntilApproved` |
+| [archive-confirmed](checks/archive-confirmed/report.md) | `DispatchCurrent`, `HeldDisposition` |
 | [restart](checks/restart/report.md) | `NoStrandedCard` |
 | [current](checks/current/report.md) | `DispatchCurrent`, `NoStrandedCard`, `CancelPending`, `StopBound`, `HelperBound` |
 | [current-stop-witnesses](checks/current-stop-witnesses/report.md) | `DispatchCurrent`, `CancelPending`, `StopBound`, `HelperBound` |
 | [proposed](checks/proposed/report.md): only the earlier lease and recovery checks | `CancelPending`, `StopBound`, `HelperBound` |
-| [decided](checks/decided/report.md) and [decided-handoff](checks/decided-handoff/report.md), 24,631 states each | None |
-| [decided-confirmed](checks/decided-confirmed/report.md), 46,456 states | None |
+| [decided](checks/decided/report.md) and [decided-handoff](checks/decided-handoff/report.md), 23,536 states each | None |
+| [decided-confirmed](checks/decided-confirmed/report.md), 41,217 states | None |
 | [without-bind](checks/without-bind/report.md) | `StopBound`, `HelperBound` |
 | [without-cancel](checks/without-cancel/report.md) | `CancelPending` |
 | [without-prepublish](checks/without-prepublish/report.md), [without-veto](checks/without-veto/report.md) | `DispatchCurrent` |
@@ -119,7 +121,7 @@ The archive cases pause `startRun` after the card commits; the takeover case pau
 
 ## Reachability and deliberate faults
 
-The checker also requires 41 concrete paths.
+The checker also requires 43 concrete paths.
 Each witness negates a reachable outcome so TLC must break it.
 In `current-stop-witnesses`, `EarlyStop` and `MissThenRun` show a miss before publication followed by dispatch.
 `DelayedStop` follows a Stop into the next turn and `HelperRace` pauses the handler itself until a fresh helper is running.
@@ -129,15 +131,17 @@ In `restart`, `StrandedAfterMiss` retains the original eight-step path with Stop
 | --- | --- |
 | `stop-controls` | Cancellation on either side of publication, an unknown id, a late or unregistered target, a fresh answer, a delayed lookup with a fresh helper, a valid Stop after progress and renaming, and dispatch after renaming. |
 | `dispatch-controls` | Rejection of stale abort, failure, reply and progress, including old progress reaching a fresh turn; a restored assignment refuses the old invocation and accepts fresh input. |
-| `approval-controls` | Veto and cancellation preserve the held action; original and renewed approvals can run, but fresh text cannot spend the original approval. |
+| [approval-controls](checks/approval-controls/report.md) | Veto and cancellation preserve the held action. Approval can release it once. A fresh refusal dismisses it without execution and the turn can settle idle. |
+| [restart-stop-controls](checks/restart-stop-controls/report.md) | Exit verification and recovery overtake a Stop in transit. When it arrives, the fresh parent and helper keep running. |
 | `restart-controls` | Loss before publication, in the runtime and before commit; restart after commit; waiting, blocked, live and unknown cases; recovery with or without a missed Stop, both replacement orders, repeat recovery and a fresh answer. |
 
 | Deliberate fault | Required violations |
 | --- | --- |
-| `veto-handoff`, `veto-confirmed` | Both break `DispatchCurrent`; the latter also breaks `HoldUntilApproved`. |
-| `earlyCheck`, `channelHelper` | An early-only check breaks `StopBound` and `HelperBound`; a helper-only channel lookup breaks `HelperBound`. |
-| `runCancelled`, `forgetInput` | The first breaks `NoCancelledRun` and `HoldUntilApproved`; the second breaks `KeepInput`. |
-| `dropHeld`, `reuseApproval` | `HoldUntilApproved` |
+| `veto-handoff`, `veto-confirmed` | Both break `DispatchCurrent`; the latter also breaks `HeldDisposition`. |
+| `earlyCheck`, `restartChannel` | `StopBound`, `HelperBound` for checking only before a wait or falling back to the channel after recovery |
+| `channelHelper` | `HelperBound` |
+| `runCancelled`, `forgetInput` | The first breaks `NoCancelledRun` and `HeldDisposition`; the second breaks `KeepInput`. |
+| `dropHeld`, `ignoreDecline`, `reuseApproval` | `HeldDisposition` |
 | `skipRevision`, `grantHandoff` | `LiveRevision`, `KeepApproval`, respectively |
 | `rejectLabel`, `cancelOnMiss` | `NoFalseVeto` |
 | `falseAck` | `StopBound`, `HonestStop`, `StoppedNoReply` |
@@ -154,6 +158,8 @@ In `restart`, `StrandedAfterMiss` retains the original eight-step path with Stop
 
 The model fixes one authorized owner, one open task, one assignment and one agent generation.
 It allows two submissions, one representative helper at a time, one rival publisher, one archive and restore, one loss or live observation and one repeated recovery attempt.
+Only the first submission can lose its host.
+The next submission retains any Stop in transit but no longer needs the first runner's exit evidence.
 One outstanding progress update represents a delayed write; the model omits sequence numbers.
 Running and tool use share one active label; writing is a separate active label.
 The model assumes a unique runner association per lease and does not implement a failure detector.

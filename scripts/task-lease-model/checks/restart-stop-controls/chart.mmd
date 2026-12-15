@@ -1,0 +1,55 @@
+---
+title: "One turn on the original task link"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks RestartMiss in some cases
+    lg1: Path to the RestartMiss bug
+  }
+  class lg0 mayBreak
+  class lg1 bugPath
+  s0: Input available
+  s1: Request saved
+  s2: Card working
+  s3: Stop requested
+  s4: Host lost
+  s5: Earlier Stop in transit
+  s6: Runner confirmed dead
+  s7: Stopped
+  s8: Request saved - earlier Stop pending
+  s9: Card working - earlier Stop pending
+  s10: Checking assignment - earlier Stop pending
+  s11: Turn dispatched - earlier Stop pending
+  s12: Runtime registered - earlier Stop pending
+  s13: Fresh helper running
+  [*] --> s0
+  s0 --> s1: record the input
+  s1 --> s2: publish the run
+  s2 --> s3: press Stop
+  s3 --> s4: lose the process
+  s4 --> s5: restart and load the card
+  s5 --> s6: check ownership evidence
+  s6 --> s7: edit the card in place
+  s7 --> s8: send fresh input
+  s8 --> s9: publish the run
+  s9 --> s10: recheck the request
+  s10 --> s11: dispatch run
+  s11 --> s12: begin execution
+  s12 --> s13: start a helper for this turn
+  s13 --> s13: Stop returns false
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s4 bugPath
+  class s5 bugPath
+  class s6 bugPath
+  class s7 bugPath
+  class s8 bugPath
+  class s9 bugPath
+  class s10 bugPath
+  class s11 bugPath
+  class s12 bugPath
+  class s13 mayBreak
+  class s13 bugPath

@@ -46,7 +46,7 @@ Emit(op) == event' = Effect(op)
 Emitted(op) == event.op = op
 
 \* Record includes an independent approval judgment. A new submission can
-\* be ordinary text or a new, explicit approval of the still-held action.
+\* decline the held action (an unconfirmed human message) or approve it anew.
 Record ==
     /\ stage = "ready" \/ CanRetry
     /\ stage' = "recorded" /\ turn' = IF stage = "ready" THEN "first" ELSE "fresh"
@@ -55,8 +55,11 @@ Record ==
     /\ saved' = TRUE /\ versionOK' = TRUE /\ revoked' = FALSE
     /\ stop' = IF PendingStop THEN stop ELSE "none"
     /\ target' = IF PendingStop THEN target ELSE "unknown"
-    /\ event' = Quiet
-    /\ UNCHANGED <<approval, agent, renamed, lease, card, helper, progress, host, lost, proof>>
+    \* Only the first turn can be inspected. A second submission still needs
+    \* the in-flight Stop, but not the old evidence or the number of refreshes.
+    /\ host' = IF host = "again" THEN "recovered" ELSE host
+    /\ lost' = "none" /\ proof' = "none" /\ event' = Quiet
+    /\ UNCHANGED <<approval, agent, renamed, lease, card, helper, progress>>
 
 Cancelled == stop = "cancel" /\ Fault # "runCancelled"
 Withdrawn == Cancelled \/ ("prepublish" \in Fixes /\ revoked)
@@ -97,6 +100,7 @@ Dispatch ==
     /\ approval' = CASE approval # "held" -> approval
                        [] ~Admit -> IF Fault = "dropHeld" THEN "discarded" ELSE approval
                        [] DispatchMode = "confirmed" \/ Fault = "reuseApproval" -> "executed"
+                       [] DispatchMode = "run" /\ Fault # "ignoreDecline" -> "dismissed"
                        [] OTHER -> approval
     /\ Emit(IF Admit THEN DispatchMode ELSE "refuse")
     /\ UNCHANGED <<turn, mode, saved, agent, renamed, versionOK, lease, card, revoked,
@@ -216,7 +220,8 @@ BeginStop ==
 
 BeforeDispatch(s) == s \in {"recorded", "published", "checking"}
 CorrectTarget == target = turn /\ ~revoked /\ (stage = "recorded" \/ lease = turn)
-Bound == "bind" \notin Fixes \/ CorrectTarget \/ (Fault = "earlyCheck" /\ Looking)
+Bound == \/ "bind" \notin Fixes \/ CorrectTarget \/ (Fault = "earlyCheck" /\ Looking)
+         \/ Fault = "restartChannel" /\ host = "recovered" /\ target = "first" /\ turn = "fresh"
 Cancel == "cancel" \in Fixes /\ Bound /\ BeforeDispatch(stage)
 Signal == Bound /\ stage = "running" /\ ~(Fault = "pinDisplay" /\ renamed /\ card = "writing")
 HandleStop ==
@@ -238,7 +243,10 @@ HandleStop ==
 Crash ==
     /\ Restart /\ host = "local" /\ turn = "first" /\ stage # "ready"
     /\ host' = "down" /\ lost' = IF lease = "first" THEN "first" ELSE "none"
-    /\ stop' = "none" /\ target' = "unknown" /\ helper' = FALSE /\ progress' = "none"
+    \* An undelivered Stop is still in transit. A lookup in this process dies with it.
+    /\ stop' = IF Requested THEN stop ELSE "none"
+    /\ target' = IF Requested THEN target ELSE "unknown"
+    /\ helper' = FALSE /\ progress' = "none"
     /\ event' = Quiet
     /\ UNCHANGED <<stage, turn, mode, saved, approval, agent, renamed, versionOK, lease,
                    card, revoked, proof>>
@@ -257,7 +265,7 @@ ObserveLive ==
                    revoked, lost, proof>>
 
 Inspect ==
-    /\ host = "back" /\ Available /\ ~PendingStop
+    /\ host = "back" /\ Available
     /\ host' = "observed" /\ event' = Quiet
     /\ proof' \in IF lost = "first" /\ lease = lost THEN {"none", "first"}
                  ELSE IF Working THEN {"none", "unrelated"} ELSE {"none"}
@@ -279,7 +287,7 @@ Reclaim == /\ "recover" \in Fixes
               \/ Fault = "wrongRunner" /\ proof = "unrelated"
 Refresh ==
     /\ (host = "observed" \/ (host = "recovered" /\ turn = "first"))
-    /\ Available /\ ~PendingStop
+    /\ Available
     /\ host' = IF host = "recovered" THEN "again" ELSE IF Reclaim THEN "recovered" ELSE "checked"
     /\ Emit(IF ~Reclaim THEN "refresh" ELSE IF Fault = "repost" THEN "replace" ELSE "edit")
     /\ lease' = IF Reclaim THEN "none" ELSE lease
@@ -297,9 +305,12 @@ Sent == event.op \in {"run", "confirmed", "handoff"}
 DispatchCurrent == Sent => event.token = turn /\ ~revoked
 LiveRevision == Sent => Available /\ versionOK
 KeepApproval == Sent => event.op = mode
-ValidApproval == Sent /\ mode = "confirmed" /\ event.token = turn /\ ~revoked
+ValidDecision == Sent /\ mode # "handoff" /\ event.token = turn /\ ~revoked
                  /\ event.priorStop # "cancel" /\ versionOK /\ Available
-HoldUntilApproved == event.held => approval = IF ValidApproval THEN "executed" ELSE "held"
+HeldDisposition == event.held =>
+    approval = CASE ~ValidDecision -> "held"
+                  [] mode = "confirmed" -> "executed"
+                  [] OTHER -> "dismissed"
 NoFalseVeto == /\ Emitted("withdraw") => revoked \/ stop = "cancel"
                /\ Emitted("refuse") => ~(Available /\ versionOK /\ event.token = turn
                                           /\ ~revoked /\ event.priorStop # "cancel")
@@ -378,7 +389,12 @@ ApprovalVetoed == ~(Emitted("refuse") /\ mode = "confirmed" /\ agent = "restored
 ApprovalCancelled == ~(Emitted("withdraw") /\ mode = "confirmed" /\ stop = "cancel" /\ approval = "held")
 ApproveOnce == ~(Sent /\ turn = "first" /\ event.held /\ approval = "executed")
 ApproveAgain == ~(Sent /\ turn = "fresh" /\ mode = "confirmed" /\ event.held /\ approval = "executed")
-NoImplicitApproval == ~(Sent /\ turn = "fresh" /\ mode = "run" /\ approval = "held")
+NoImplicitApproval == ~(Sent /\ turn = "fresh" /\ mode = "run" /\ event.held /\ approval # "executed")
+RefusalDismissed == ~(Emitted("append") /\ turn = "fresh" /\ mode = "run" /\ agent = "restored"
+                      /\ approval = "dismissed" /\ card = "idle")
+RestartMiss == ~(Emitted("stop") /\ event.priorStop = "askedOnFirst" /\ target = "first"
+                 /\ host = "recovered" /\ turn = "fresh" /\ helper /\ stop = "miss"
+                 /\ event.runner = "none" /\ event.child = "none")
 UnknownExit == ~(Emitted("refresh") /\ lost = "first" /\ Working /\ lease = lost /\ proof = "none")
 StrandedAfterMiss == ~(Emitted("refresh") /\ KnownDead /\ stop = "miss" /\ Working)
 RecoverWithoutStop == ~(Emitted("edit") /\ stop = "none" /\ CanRetry)

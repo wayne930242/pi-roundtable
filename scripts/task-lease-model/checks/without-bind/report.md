@@ -1,6 +1,6 @@
 # TaskLease
 
-TLC reached 23,365 states, more than the chart budget of 500, so the chart draws only the bug paths: 10 states and 10 arrows.
+TLC reached 22,540 states, more than the chart budget of 500, so the chart draws only the bug paths: 10 states and 10 arrows.
 
 ## StopBound breaks
 The shortest path has 3 steps:
@@ -19,7 +19,7 @@ The shortest path has 8 steps:
 5. begin execution: Runtime registered
 6. start a helper for this turn: Helper running
 7. press Stop without a target id: Helper running
-8. runtime accepts Stop: Wrong parent and helper interrupted
+8. runtime accepts Stop: Parent and helper accept Stop without a target id
 
 ## Rules that hold
-DispatchCurrent, LiveRevision, KeepApproval, HoldUntilApproved, NoFalseVeto, HonestStop, AckNotExit, CancelPending, NoCancelledRun, StoppedNoReply, KeepInput, ReplyAndFilesCurrent, SettlementFenced, ProtectReplacement, ProgressFenced, NoReplay, PreserveSettled, NoUnsafeRecovery, NoStrandedCard, EditInPlace
+DispatchCurrent, LiveRevision, KeepApproval, HeldDisposition, NoFalseVeto, HonestStop, AckNotExit, CancelPending, NoCancelledRun, StoppedNoReply, KeepInput, ReplyAndFilesCurrent, SettlementFenced, ProtectReplacement, ProgressFenced, NoReplay, PreserveSettled, NoUnsafeRecovery, NoStrandedCard, EditInPlace
