@@ -155,7 +155,7 @@ export class TeamTurns {
 		scope: AgentTurnScope & { task: NonNullable<AgentTurnScope["task"]> },
 		chain: Chain,
 		text: string,
-		confirmed: boolean,
+		{ confirmed, taskFiles }: { confirmed: boolean; taskFiles: boolean },
 	): Promise<TurnResult> {
 		return this.#turn(
 			agent,
@@ -165,7 +165,7 @@ export class TeamTurns {
 				? taskHandoffText(text)
 				: attributed(chain.speaker, text),
 			chain,
-			chain.provenance ? {} : { byMessage: true, confirmed },
+			{ taskFiles, ...(!chain.provenance && { byMessage: true, confirmed }) },
 		);
 	}
 
@@ -242,11 +242,14 @@ export class TeamTurns {
 			: roomProgress(this.#options, postTo);
 		let result: TurnResult;
 		try {
+			const files = scope.task
+				? extra.taskFiles === true
+				: this.#posts.carriesFiles(postTo);
 			// Named for a turn outside a queue task too; inside one, the task's channel is the same.
 			result = await settleTurnIn(
 				postTo,
 				() =>
-					withReplyFiles(!scope.task && this.#posts.carriesFiles(postTo), () =>
+					withReplyFiles(files, () =>
 						this.#options.runtime().runTurn({
 							channel: postTo,
 							selection: this.#options.selection(scope),

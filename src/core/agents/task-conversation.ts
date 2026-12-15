@@ -1,5 +1,6 @@
 import { AgentError } from "../domain/errors.ts";
 import { taskChannel } from "../domain/task-channel.ts";
+import { taskHistoryWriter } from "../domain/task-history.ts";
 import { SYSTEM_PRINCIPAL } from "../identity/principal-store.ts";
 import { type Speaker, tierAtLeast } from "../identity/speakers.ts";
 import type {
@@ -42,15 +43,16 @@ export async function openTaskConversation(
 		if (!session || session.conversationId !== conversationId) throw refused();
 		const agent = options.store.agent(session.agent);
 		if (agent?.status !== "active" || isHelper(agent)) throw refused();
-		return { agent, speaker: { ...current, id }, taskId: session.taskId };
+		return { agent, speaker: { ...current, id }, session };
 	};
 	const {
 		agent: { name },
-		taskId,
+		session: { taskId },
 	} = await resolve();
 	const check = async () => {
 		const live = await resolve();
-		if (live.agent.name !== name || live.taskId !== taskId) throw refused();
+		if (live.agent.name !== name || live.session.taskId !== taskId)
+			throw refused();
 		return live;
 	};
 	const send = (text: string, provenance?: "handoff") =>
@@ -61,7 +63,16 @@ export async function openTaskConversation(
 				!provenance && (await turns.approves(channel, speaker, text));
 			// The judge can take time. Recheck before any turn starts, and never transfer approval
 			// to a speaker whose tier changed while it was judging the message.
-			const live = await check();
+			const checked = await check();
+			const finish = await taskHistoryWriter(manager)?.({
+				principalId: checked.speaker.principalId,
+				channel,
+				session: checked.session,
+				turnId: crypto.randomUUID(),
+				role: provenance ?? "user",
+				text,
+			});
+			const live = finish ? await check() : checked;
 			const result = await turns.answerTask(
 				live.agent,
 				{
@@ -72,9 +83,13 @@ export async function openTaskConversation(
 				},
 				{ messages: 0, speaker: live.speaker, provenance },
 				text,
-				approved && live.speaker.tier === speaker.tier,
+				{
+					confirmed: approved && live.speaker.tier === speaker.tier,
+					taskFiles: finish !== undefined,
+				},
 			);
-			// A reply produced under an expired assignment stays in its original history.
+			// The writer checks the same assignment and its reopen version before saving.
+			await finish?.(result);
 			await check();
 			return result;
 		});
