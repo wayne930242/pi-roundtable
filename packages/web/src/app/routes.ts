@@ -284,13 +284,21 @@ export class AppApi {
 			return await this.#files.file(id, admission, request);
 		if (area === "workspace")
 			return this.#workspaceApi.handle(request, parts, admission);
-		if (area === "tasks" && this.#options.tasks)
-			return this.#options.tasks.handle(
-				request,
-				parts,
-				admission,
-				await this.#owner(admission),
-			);
+		if (area === "tasks" && this.#options.tasks) {
+			const owner = await this.#owner(admission);
+			// A second tab can replace the login before this tab's socket reconnects.
+			// The ready principal is a precondition, never a source of authority.
+			const expected = request.headers.get("x-task-principal");
+			if (
+				expected !== null &&
+				expected !== encodeURIComponent(admission.visitor.principal.id)
+			)
+				throw new HttpError(
+					403,
+					"The request was refused. Reload the page to sign in again.",
+				);
+			return this.#options.tasks.handle(request, parts, admission, owner);
+		}
 		if (area === "schedules")
 			return this.#scheduleApi.schedules(method, id, admission);
 		const owner = () => this.#owner(admission);
