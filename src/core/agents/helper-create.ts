@@ -103,6 +103,20 @@ function nextName(ctx: TeamContext, parent: string): string {
 	throw new AgentError(`No free name for a temp knight of "${parent}".`);
 }
 
+/** The limits cover both stored temp knights and helpers still running inside task calls. */
+export function helperCounts(ctx: TeamContext, parent: string) {
+	const { store } = ctx.options;
+	const mine = store.helpersOf(parent, "active");
+	const onHost = store
+		.agents()
+		.filter((agent) => isHelper(agent) && agent.status === "active").length;
+	return {
+		mine,
+		parentCount: mine.length + ctx.turns.taskHelpers.count(parent),
+		hostCount: onHost + ctx.turns.taskHelpers.count(),
+	};
+}
+
 /**
  * Holds the caps: when the parent or the host is full, archives the parent's oldest finished temp
  * knight and says so; with none finished, refuses and says what to wait for.
@@ -112,16 +126,12 @@ async function makeRoom(
 	parent: Agent,
 	limits: { perParent: number; perHost: number },
 ): Promise<string> {
-	const { store } = ctx.options;
-	const mine = store.helpersOf(parent.name, "active");
-	const onHost = store
-		.agents()
-		.filter((agent) => isHelper(agent) && agent.status === "active").length;
+	const { mine, parentCount, hostCount } = helperCounts(ctx, parent.name);
 	const full =
-		mine.length >= limits.perParent
-			? `${mine.length} temp knights of yours are still working`
-			: onHost >= limits.perHost
-				? `The host's ${onHost} temp knights are all in use`
+		parentCount >= limits.perParent
+			? `${parentCount} temp knights of yours are still working`
+			: hostCount >= limits.perHost
+				? `The host's ${hostCount} temp knights are all in use`
 				: undefined;
 	if (!full) return "";
 	const oldest = mine

@@ -18,6 +18,7 @@ import { GroupTurns } from "./group-turns.ts";
 import { HelperWork } from "./helper-work.ts";
 import { roomProgress } from "./room-progress.ts";
 import { type Routes, routesOf } from "./routes.ts";
+import { TaskHelpers } from "./task-helpers.ts";
 import { mayApprove } from "./team-approval.ts";
 import { coordinatorOf, entryChannelOf } from "./team-keys.ts";
 import { TeamPosts } from "./team-posts.ts";
@@ -41,6 +42,7 @@ export class TeamTurns {
 	readonly routes: Routes;
 	/** What keeps each temp knight working, and so when it is finished. */
 	readonly helpers: HelperWork;
+	readonly taskHelpers = new TaskHelpers();
 	/** The chain of each running turn, by session key, read by message_agent. */
 	readonly #chains = new Map<ChannelKey, Chain>();
 	/** One entry per running session. A knight may be working in several conversations. */

@@ -14,7 +14,8 @@ import type { TeamTurns } from "./team-turns.ts";
  */
 export function teamSystemPrompt(
 	options: AgentTeamOptions,
-	turns: Pick<TeamTurns, "speakerOf" | "turnChannel">,
+	turns: Pick<TeamTurns, "speakerOf" | "turnChannel"> &
+		Partial<Pick<TeamTurns, "taskHelpers">>,
 	images: boolean,
 	scope: AgentTurnScope,
 ): string {
@@ -31,6 +32,10 @@ export function teamSystemPrompt(
 		surfaces,
 		places,
 	} = options;
+	if (scope.session === scope.name && scope.home === scope.session) {
+		const child = turns.taskHelpers?.child(scope.session);
+		if (child) return child.prompt;
+	}
 	const agent = store.agent(scope.name);
 	if (!agent) throw new AgentError(`no agent ${scope.name}`);
 	const shared =
@@ -59,7 +64,7 @@ export function teamSystemPrompt(
 		images,
 		...(agent.parent ? { parent } : {}),
 		...(shares ? { runnerWith: parent.displayName } : {}),
-		helpers: !scope.task && options.helpers !== false,
+		helpers: options.helpers !== false,
 		...(scope.task ? { taskConversation: true } : {}),
 		...(agentTools ? { agentTools } : {}),
 		...(inRunner ? { runner } : {}),

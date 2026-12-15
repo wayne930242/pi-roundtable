@@ -13,6 +13,7 @@ import type {
 	AgentSessions,
 	HeldActionStore,
 } from "../../contract/runtime.ts";
+import type { SessionTool } from "../../domain/sessions.ts";
 import type { Speaker } from "../../identity/speakers.ts";
 import type { Prompts } from "../../interactions/prompts.ts";
 import { silentLogger } from "../../kernel/log.ts";
@@ -84,12 +85,14 @@ export function offered(context: TranscriptContext): string[] {
 function plugins(
 	runner: FakeRunner | undefined,
 	modes: RunnerHostOptions["modes"],
+	sessionTools: readonly SessionTool[] = [],
 ): RoundtablePlugin[] {
 	const guest: RoundtablePlugin = {
 		name: "guest",
 		setup: () => ({
 			personas: [{ kind: "guest", prompt: () => "You help guests." }],
 			sessionTools: [
+				...sessionTools,
 				{
 					name: "probe",
 					phase: "tools",
@@ -153,6 +156,7 @@ export interface RunnerHostOptions {
 	modes?: Pick<ConversationModes, "peek" | "autoApproved">;
 	/** The agent server's settings for agent turns; a stand-in gives what is left out. */
 	agents?: Partial<AgentSessions>;
+	sessionTools?: readonly SessionTool[];
 }
 
 /**
@@ -212,7 +216,10 @@ export async function runnerHost(options: RunnerHostOptions) {
 		},
 		async () => held,
 	);
-	const all = [...plugins(options.runner, options.modes), plugin];
+	const all = [
+		...plugins(options.runner, options.modes, options.sessionTools),
+		plugin,
+	];
 	const services = new ServiceRegistry(all);
 	let linked: LinkedSessions | undefined;
 	// The host lowers attach_file, as a host whose members send files does.

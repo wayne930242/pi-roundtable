@@ -62,17 +62,24 @@ export async function openTaskConversation(
 			// The judge can take time. Recheck before any turn starts, and never transfer approval
 			// to a speaker whose tier changed while it was judging the message.
 			const live = await check();
-			const result = await turns.answerTask(
-				live.agent,
-				{
-					name,
-					session: channel,
-					home: channel,
-					task: { taskId, conversationId },
-				},
-				{ messages: 0, speaker: live.speaker, provenance },
-				text,
-				approved && live.speaker.tier === speaker.tier,
+			const scope = {
+				name,
+				session: channel,
+				home: channel,
+				task: { taskId, conversationId },
+			};
+			const result = await turns.taskHelpers.during(
+				scope,
+				live.speaker,
+				check,
+				() =>
+					turns.answerTask(
+						live.agent,
+						scope,
+						{ messages: 0, speaker: live.speaker, provenance },
+						text,
+						approved && live.speaker.tier === speaker.tier,
+					),
 			);
 			// A reply produced under an expired assignment stays in its original history.
 			await check();
@@ -84,6 +91,7 @@ export async function openTaskConversation(
 		handoff: (text) => send(text, "handoff"),
 		async stop() {
 			await check();
+			turns.taskHelpers.stop(channel);
 			return options.runtime().stop(channel);
 		},
 		async recentTranscript(limit) {

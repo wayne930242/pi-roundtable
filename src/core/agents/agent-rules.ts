@@ -5,6 +5,8 @@ import {
 } from "../../characters/index.ts";
 import { AgentError } from "../domain/errors.ts";
 import { THINKING_LEVELS, type ThinkingLevel } from "../domain/models.ts";
+import type { AgentTurnScope } from "../domain/sessions.ts";
+import { isTaskChannel } from "../domain/task-channel.ts";
 
 export const MAX_PROMPT_CHARS = 4_000;
 export const MAX_AVATAR_PROMPT_CHARS = 1_000;
@@ -12,6 +14,13 @@ export const MIN_GROUP_MEMBERS = 2;
 export const MAX_GROUP_MEMBERS = 8;
 
 export type AgentStatus = "active" | "archived";
+
+/** Dropping the task metadata must not turn a reserved session into a room. */
+export function isTaskScope(scope: AgentTurnScope): boolean {
+	return (
+		!!scope.task || isTaskChannel(scope.session) || isTaskChannel(scope.home)
+	);
+}
 
 /** One agent of the agent server. `name` never changes; `displayName` is what Discord shows. */
 export interface Agent {
