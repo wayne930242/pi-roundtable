@@ -36,6 +36,18 @@ export function attachReplyFile(file: ReplyFile): void {
 		throw new ReplyFileError(
 			"this turn's chat surface does not support reply files.",
 		);
+	append(turn, file);
+}
+
+/** Apply the same limits to a complete successful reply outside the live collector. */
+export function copyReplyFiles(files: readonly ReplyFile[]): ReplyFile[] {
+	const batch: Pick<ReplyFiles, "files" | "bytes"> = { files: [], bytes: 0 };
+	for (const file of files)
+		append(batch, { name: file?.name, data: file?.data });
+	return batch.files;
+}
+
+function append(turn: Pick<ReplyFiles, "files" | "bytes">, file: ReplyFile) {
 	if (
 		!file ||
 		typeof file.name !== "string" ||
