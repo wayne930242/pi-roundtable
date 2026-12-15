@@ -174,6 +174,7 @@ beforeAll(async () => {
 	page = await openPage();
 	await Promise.all([
 		loadKit(),
+		import("./pages/task-board.tsx"),
 		import("./pages/room.tsx"),
 		import("./components/host-ui.tsx"),
 	]);

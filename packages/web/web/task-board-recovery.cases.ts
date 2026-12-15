@@ -60,7 +60,7 @@ export function recoveryCases(fixture: () => BoardFixture) {
 			delayed.resolve(json({ session: link("new"), version: 6 })),
 		);
 		expect(posts).toHaveLength(1);
-		expect(find(".task-workspace")).toBeNull();
+		expect(find(".task-workspace") !== null).toBe(false);
 		expect(page.container.textContent).toContain("Task unavailable.");
 		await changed();
 		expect(posts).toHaveLength(1);
@@ -73,7 +73,7 @@ export function recoveryCases(fixture: () => BoardFixture) {
 		switchLogin("another");
 		await click("Create");
 		expect(posts).toHaveLength(0);
-		expect(find("dialog")).toBeNull();
+		expect(find("dialog") !== null).toBe(false);
 		expect(page.container.textContent).toContain("Task unavailable.");
 	});
 	test("another tab changes the login before search, without a new ready frame", async () => {
@@ -83,7 +83,7 @@ export function recoveryCases(fixture: () => BoardFixture) {
 		switchLogin("another");
 		setBook([task({ title: "Different private task" })]);
 		await type("search", ".task-index input");
-		expect(find(".task-workspace")).toBeNull();
+		expect(find(".task-workspace") !== null).toBe(false);
 		expect(page.container.textContent).not.toContain("Reply B");
 		expect(page.container.textContent).not.toContain("Different private task");
 	});
