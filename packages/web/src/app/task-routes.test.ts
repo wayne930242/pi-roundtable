@@ -309,7 +309,13 @@ describeDb("task metadata in the owner app", () => {
 			change: { kind: "assign", agent: "guide" },
 		});
 		expect(next.sessions).toEqual([
-			{ ...old, createdAt: old.createdAt.toISOString() },
+			{
+				conversationId: old.conversationId,
+				taskId: first.id,
+				agent: "scout",
+				assignmentVersion: linked.assignmentVersion,
+				createdAt: old.createdAt.toISOString(),
+			},
 		]);
 		expect(next.history[1]?.change).toEqual({ kind: "newSession" });
 		expect((await list("Old assignment")).tasks[0]?.sessions).toEqual(
@@ -405,14 +411,14 @@ describeDb("task metadata in the owner app", () => {
 		await chat.run("Check the answers.");
 		const page = await book.history(link.conversationId);
 		const last = page?.messages.at(-1);
-		if (!last) throw new Error("missing conversation history");
+		if (!page || !last) throw new Error("missing conversation history");
 		const before = app.turns();
 		const path = "tasks?previews=1&query=Board%20preview";
 		const result = (await (await rest(app, path)).json()) as TasksView;
 		expect(result.tasks[0]?.sessions[0]?.preview).toEqual({
 			text: last.text,
 			at: last.at.toISOString(),
-			count: page?.messages.length,
+			count: page.messages.length,
 		});
 		expect(
 			(await list("Board preview")).tasks[0]?.sessions[0]?.preview,
