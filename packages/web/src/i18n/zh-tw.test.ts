@@ -123,6 +123,12 @@ describe("the built-in zh-TW catalog", () => {
 		expect(ZH_TW["Rule: {name}"]).toBe("守則：{name}");
 		expect(ZH_TW["Knight: {name}"]).toBe("騎士：{name}");
 		expect(ZH_TW["Assign rule"]).toBe("指定守則");
+		expect(ZH_TW["Let {name} decide"]).toBe("讓 {name} 決定");
+		expect(
+			ZH_TW[
+				"Choosing a rule does not start work. Start the knight or send the first message when you’re ready."
+			],
+		).toContain("不會自動開始");
 		expect(ZH_TW["Start knight"]).toBe("啟動騎士");
 		expect(ZH_TW["Untitled task"]).toBe("未命名任務");
 		expect(ZH_TW["Wake and send"]).toBe("喚醒並送出");

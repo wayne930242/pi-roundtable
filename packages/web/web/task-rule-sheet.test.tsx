@@ -6,7 +6,7 @@ import {
 	type TaskRuleSubmission,
 } from "./components/task-rule-sheet.tsx";
 import { openPage, releaseDom, type TestPage } from "./dom.ts";
-import { loadBuiltInMessages } from "./lib/messages.ts";
+import { loadBuiltInMessages, translate as t } from "./lib/messages.ts";
 
 const rules = [
 	{
@@ -47,7 +47,7 @@ beforeEach(async () => {
 	submissions = [];
 	cancels = 0;
 	props = {
-		mainLabel: "Merlin",
+		mainLabel: "Robin",
 		mode: "create",
 		rules,
 		onCancel: () => {
@@ -69,8 +69,14 @@ test("a blank task needs neither title nor rule; creating never starts work", as
 	await loadBuiltInMessages("zh-TW");
 	await render({ rules: [] });
 	expect(page.container.querySelector("dialog")?.open).toBe(true);
-	expect(page.container.textContent).toContain("讓 Merlin 決定");
-	expect(page.container.textContent).toContain("不會自動開始");
+	expect(page.container.textContent).toContain(
+		t("Let {name} decide", { name: "Robin" }),
+	);
+	expect(page.container.textContent).toContain(
+		t(
+			"Choosing a rule does not start work. Start the knight or send the first message when you’re ready.",
+		),
+	);
 	expect(radios().map((el) => el.checked)).toEqual([true]);
 	expect(field()?.value).toBe("");
 	expect(submit()?.disabled).toBe(false);
