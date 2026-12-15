@@ -3,6 +3,7 @@ import { suggestCharacter } from "../../characters/index.ts";
 import type { TurnResult } from "../domain/conversation.ts";
 import { AgentError } from "../domain/errors.ts";
 import type { AgentTurnScope, ChannelKey } from "../domain/sessions.ts";
+import { taskHelperChannel } from "../domain/task-channel.ts";
 import type { Speaker } from "../identity/speakers.ts";
 import type { ResolvedSkill } from "../modules/skills/skill-rules.ts";
 import { toolTiers } from "../runtime/tool-tiers.ts";
@@ -189,7 +190,7 @@ export class TaskHelpers {
 			hostCount >= limits.perHost
 		)
 			throw new AgentError("Temp knight limit reached.");
-		const key: ChannelKey = `agenttask:helper-${crypto.randomUUID()}`;
+		const key = taskHelperChannel();
 		const settings = {
 			model:
 				(model === undefined ? live.agent.model : model) ??

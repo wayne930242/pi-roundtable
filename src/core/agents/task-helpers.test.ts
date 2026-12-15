@@ -5,6 +5,7 @@ import {
 	type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import { agentSessionTools } from "../builtin/agent-server.ts";
+import { memorySessionTool } from "../builtin/stores.ts";
 import { AgentError } from "../domain/errors.ts";
 import type { AgentTurnScope, TurnRequest } from "../domain/ports.ts";
 import type { Speaker } from "../identity/speakers.ts";
@@ -16,7 +17,7 @@ import {
 	offered,
 	runnerHost,
 } from "../testing/fixtures/runner-host.ts";
-import { OWNER_SPEAKER } from "../testing/owner.ts";
+import { OWNER_SPEAKER, TEST_OWNER } from "../testing/owner.ts";
 import { registeredTools, toolNamed } from "../testing/run-tool.ts";
 import {
 	eventLog,
@@ -59,6 +60,7 @@ function tasks(speaker = OWNER_SPEAKER) {
 async function pi(
 	steps: Parameters<typeof runnerHost>[0]["steps"],
 	runner?: FakeRunner,
+	memory?: ReturnType<typeof memorySessionTool>,
 ) {
 	const runtime = await runnerHost({
 		agentTools: "full",
@@ -68,7 +70,10 @@ async function pi(
 			peek: () => ({ yolo: true, longRunning: false }),
 			autoApproved: () => undefined,
 		},
-		sessionTools: agentSessionTools(fx.team, silentLogger()),
+		sessionTools: [
+			...agentSessionTools(fx.team, silentLogger()),
+			...(memory ? [memory] : []),
+		],
 	});
 	fx.runtime.runTurn = (request) => {
 		fx.runtime.turns.push(request);
@@ -145,6 +150,54 @@ describeDb("task helpers switched off", () => {
 describeDb("helpers joined to the invoking task turn", () => {
 	useTeamFixture({ local: true });
 	afterEach(disposeRunnerHosts);
+
+	test("a one-call helper receives the brief, never the parent's private prompt memory", async () => {
+		const a = await tasks().open();
+		const fact = "only-in-the-speakers-private-memory";
+		const unused = async (): Promise<never> => {
+			throw new Error("unexpected memory operation");
+		};
+		const reads: string[] = [];
+		const memory = memorySessionTool(
+			{
+				forSpeaker: (id) => ({
+					forPrompt: async () => {
+						reads.push(id);
+						return {
+							core: [{ id: 1, kind: "core", fact, eventDate: null }],
+							events: [],
+						};
+					},
+					list: unused,
+					add: unused,
+					search: unused,
+					update: unused,
+					removeById: unused,
+					remove: unused,
+				}),
+			},
+			TEST_OWNER,
+		);
+		const parent: TranscriptContext[] = [];
+		const child: TranscriptContext[] = [];
+		await pi(
+			[
+				(context) => {
+					parent.push(context);
+					return ask("brief only");
+				},
+				capture(child, "report"),
+				fauxAssistantMessage("done"),
+			],
+			undefined,
+			memory,
+		);
+		expect(await a.run("question")).toMatchObject({ ok: true, text: "done" });
+		expect(JSON.stringify(parent[0]?.messages)).toContain(fact);
+		expect(JSON.stringify(child[0]?.messages)).toContain("brief only");
+		expect(JSON.stringify(child[0]?.messages).includes(fact)).toBe(false);
+		expect(reads).toEqual([OWNER_SPEAKER.principalId]);
+	}, 20000);
 
 	for (const changed of [
 		"expired",
