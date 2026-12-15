@@ -25,6 +25,8 @@ import {
 	runnerHost,
 } from "../testing/fixtures/runner-host.ts";
 import { taskIdentityCases } from "../testing/fixtures/task-identity-cases.ts";
+import { restartHelperCase } from "../testing/fixtures/task-restart-helper.ts";
+import { exitedChild } from "../testing/fixtures/task-runner.ts";
 import { taskStopCases } from "../testing/fixtures/task-stop-cases.ts";
 import { testHost } from "../testing/test-host.ts";
 import { AgentServerTeam } from "./agent-team.ts";
@@ -32,15 +34,19 @@ import { AgentServerTeam } from "./agent-team.ts";
 export type HistoryHost = Awaited<ReturnType<typeof boot>>;
 export type HistoryBarrier = ReturnType<typeof barrier>;
 
-async function boot(judge?: Judge) {
+async function boot(
+	judge?: Judge,
+	resume?: { principal: string; team: string },
+) {
 	let run: AgentRuntime["runTurn"] = async () => ({ ok: true, text: "ok" });
 	let deliveries = 0;
-	const principal = judge ? crypto.randomUUID() : "ada";
+	const principal = resume?.principal ?? (judge ? crypto.randomUUID() : "ada");
+	const team = resume?.team ?? crypto.randomUUID();
 	const identity = { provider: "task-test", subject: principal };
 	const host = await testHost({
 		discord: false,
 		config: {
-			team: { id: crypto.randomUUID() },
+			team: { id: team },
 			access: {
 				owners: [
 					{ name: "Ada", principal, identities: [`task-test:${principal}`] },
@@ -108,6 +114,14 @@ async function boot(judge?: Judge) {
 		}
 		return {
 			book,
+			config: { principal, team },
+			async lose(id: string) {
+				const sql = host.context.database();
+				const [row] =
+					await sql`SELECT * FROM ledger_status_cards WHERE conversation_id = ${id}`;
+				expect(row.runner_pid).toBe(process.pid);
+				await sql`UPDATE ledger_status_cards SET runner_pid = ${await exitedChild()} WHERE conversation_id = ${id}`;
+			},
 			queue: host.context.queue,
 			anotherBook: () => services.get(TASK_LEDGER).forOwner(speaker),
 			server,
@@ -406,8 +420,8 @@ describeDb("task ownership across publication and dispatch", () => {
 		return { pi, turns, stops, aborted };
 	}
 
-	for (const revoke of [false, true]) {
-		test(`confirmed input ${revoke ? "cannot dispatch after archive and restore" : "runs once on its own lease"}`, async () => {
+	for (const revoke of [false, "archive and restore", "runner exit"]) {
+		test(`confirmed input ${revoke ? `cannot dispatch after ${revoke}` : "runs once on its own lease"}`, async () => {
 			const { handle, task, id } = session;
 			const runner = new FakeRunner();
 			const attempt = () => [
@@ -440,7 +454,10 @@ describeDb("task ownership across publication and dispatch", () => {
 				expect((await card())?.status).toBe("running");
 				const recorded = (await h.book.history(id))?.messages;
 				expect(recorded?.at(-1)).toMatchObject({ role: "user", text: "yes" });
-				if (revoke) {
+				if (revoke === "runner exit") {
+					await h.lose(id);
+					expect((await card())?.status).toBe("stopped");
+				} else if (revoke) {
 					await h.server.team.archive(undefined, name);
 					await h.server.team.restore(name);
 				}
@@ -474,7 +491,7 @@ describeDb("task ownership across publication and dispatch", () => {
 	}
 
 	for (const result of ["failure", "abort", "reply with files"]) {
-		for (const change of ["none", "restore", "takeover"]) {
+		for (const change of ["none", "restore", "takeover", "runner exit"]) {
 			test(`settling a dispatched ${result} after ownership change: ${change}`, async () => {
 				const { handle, id } = session;
 				const gate = barrier();
@@ -499,12 +516,18 @@ describeDb("task ownership across publication and dispatch", () => {
 						await h.server.team.archive(undefined, name);
 						await h.server.team.restore(name);
 					}
+					if (change === "runner exit") {
+						await h.lose(id);
+						expect((await card())?.status).toBe("stopped");
+					}
 					const replacement =
-						change === "takeover"
+						change === "takeover" || change === "runner exit"
 							? await h.anotherBook().startRun(id)
 							: undefined;
 					const live = await card();
 					if (change === "restore") expect(live?.status).toBe("stopped");
+					else if (change === "runner exit")
+						expect(live?.status).toBe("running");
 					else expect(live).toEqual(initial);
 					gate.resume();
 					if (change === "none") {
@@ -543,6 +566,17 @@ describeDb("task ownership across publication and dispatch", () => {
 		}
 	}
 
+	restartHelperCase(() => ({
+		h,
+		session,
+		withPi,
+		barrier,
+		restart: async () => {
+			await h.stop();
+			h = await boot(undefined, h.config);
+			return h;
+		},
+	}));
 	taskIdentityCases(() => ({ h, session, barrier }));
 	taskStopCases(() => ({ h, session, name, judged, card, withPi, barrier }));
 

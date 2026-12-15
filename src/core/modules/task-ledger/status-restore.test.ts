@@ -5,9 +5,11 @@ import type { ChannelKey } from "../../domain/sessions.ts";
 import { AGENTS, IDENTITY } from "../../plugin-api/services.ts";
 import { attachReplyFile } from "../../shared/reply-files.ts";
 import { describeDb } from "../../testing/database.ts";
+import { exitedChild } from "../../testing/fixtures/task-runner.ts";
 import { appRooms } from "../../testing/prompt-capture-rooms.ts";
 import { type TestHost, testHost } from "../../testing/test-host.ts";
-import type { LedgerTask, TaskLedgerView } from "./ledger.ts";
+import type { LedgerTask, TaskLedgerView, TaskStatusCard } from "./ledger.ts";
+import { project } from "./status-store.ts";
 
 class Runtime extends FakeRuntime {
 	async steer() {
@@ -115,6 +117,193 @@ describeDb("task conversations across a knight's archive and restore", () => {
 			expect(await run.update(2, "writing")).toBe(false);
 			expect(await run.finish(3, "idle")).toBe(false);
 			expect(await card(id)).toEqual(restored);
+		});
+	}
+
+	// Keep the genuine lease, sequence and publishing scope. Only the exited PID is
+	// substituted for these storage races. The HTTP tests kill the publisher itself.
+	async function lost(id: string) {
+		const sql = host.context.database();
+		const [row] =
+			await sql`SELECT * FROM ledger_status_cards WHERE conversation_id = ${id}`;
+		expect(row).toMatchObject({
+			runner_pid: process.pid,
+			runner_scope: expect.stringMatching(/^[a-f0-9]{64}$/),
+			runner_lease: row.lease,
+		});
+		const pid = await exitedChild();
+		await sql`UPDATE ledger_status_cards SET runner_pid = ${pid} WHERE conversation_id = ${id}`;
+		return pid;
+	}
+
+	for (const status of ["running", "writing", "using-tool"] as const) {
+		test(`one committed hint for concurrent observers of a lost ${status} turn; takeover afterwards wins`, async () => {
+			const { id, task } = await session();
+			const run = await book.startRun(id);
+			await run.update(Number.MAX_SAFE_INTEGER, status);
+			await book.change(task, {
+				kind: "edit",
+				title: "New label",
+				description: "",
+			});
+			const before = await card(id);
+			const hints: Promise<TaskStatusCard>[] = [];
+			const off = await book.onStatusChange(() => hints.push(card(id)));
+			let unrelated = 0;
+			const ignore = await other.onStatusChange(() => unrelated++);
+			try {
+				await lost(id);
+				const [one, two] = await Promise.all([card(id), card(id)]);
+				expect(one).toMatchObject({
+					...before,
+					updatedAt: expect.any(Date),
+					status: "stopped",
+					revision: before.revision + 1,
+				});
+				expect(two).toEqual(one);
+				expect(await card(id)).toEqual(one);
+				expect(await Promise.all(hints)).toEqual([one]);
+				expect(unrelated).toBe(0);
+			} finally {
+				off();
+				ignore();
+			}
+			const fresh = await book.startRun(id);
+			expect(await run.finish(1, "blocked")).toBe(false);
+			expect(await fresh.finish(1, "idle")).toBe(true);
+		});
+	}
+
+	test("old age, unbound or foreign evidence, waiting and blocked leases never imply an exit", async () => {
+		const sql = host.context.database();
+		for (const reason of [
+			"age",
+			"legacy",
+			"foreign",
+			"wrong lease",
+			"waiting",
+			"blocked",
+		]) {
+			const { id } = await session();
+			const run = await book.startRun(id);
+			if (reason === "waiting" || reason === "blocked")
+				await run.update(1, reason);
+			await sql`UPDATE ledger_status_cards SET updated_at = '2000-01-01' WHERE conversation_id = ${id}`;
+			const before = await card(id);
+			if (reason !== "age") await lost(id);
+			if (reason === "legacy")
+				await sql`UPDATE ledger_status_cards SET runner_scope = NULL, runner_pid = NULL, runner_lease = NULL WHERE conversation_id = ${id}`;
+			if (reason === "foreign")
+				await sql`UPDATE ledger_status_cards SET runner_scope = ${"f".repeat(64)} WHERE conversation_id = ${id}`;
+			if (reason === "wrong lease")
+				await sql`UPDATE ledger_status_cards SET runner_lease = ${crypto.randomUUID()} WHERE conversation_id = ${id}`;
+			expect(await card(id)).toEqual(before);
+			expect(await run.finish(2, "idle")).toBe(true);
+		}
+	});
+
+	test("a reused PID and ambiguous process checks both keep the lease until actual absence", async () => {
+		const { id } = await session();
+		await book.startRun(id);
+		const before = await card(id);
+		const pid = await lost(id);
+		const original = process.kill;
+		try {
+			for (const outcome of ["live", "EPERM", "EACCES", "EINVAL", "unknown"]) {
+				const signals: unknown[] = [];
+				process.kill = (target, signal) => {
+					if (target !== pid) return original(target, signal);
+					signals.push(signal);
+					if (outcome === "live") return true;
+					throw Object.assign(new Error("probe failed"), { code: outcome });
+				};
+				expect(await card(id)).toEqual(before);
+				expect(signals).toEqual([0]);
+			}
+		} finally {
+			process.kill = original;
+		}
+		expect((await card(id)).status).toBe("stopped");
+	});
+
+	for (const change of [
+		"ABA",
+		"runner",
+		"scope",
+		"definition",
+		"assignment",
+		"waiting",
+		"finish",
+	] as const) {
+		test(`exit observed before the task lock cannot override a concurrent ${change}`, async () => {
+			const { task, id } = await session();
+			const sql = host.context.database();
+			await book.startRun(id);
+			const before = await card(id);
+			const dead = await lost(id);
+			let reading: Promise<TaskStatusCard> | undefined;
+			try {
+				await sql.begin(async (tx) => {
+					const [lock] =
+						await tx`SELECT pg_backend_pid() AS pid, team_id AS team, owner_id AS owner FROM ledger_tasks WHERE id = ${task.id} FOR UPDATE`;
+					reading = card(id);
+					const deadline = Date.now() + 3000;
+					for (;;) {
+						const [waiting] =
+							await sql`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND ${lock.pid} = ANY(pg_blocking_pids(pid))`;
+						if (waiting) break;
+						if (Date.now() > deadline)
+							throw new Error("recovery did not lock the task");
+						await Bun.sleep(10);
+					}
+					const [old] =
+						await tx`SELECT lease FROM ledger_status_cards WHERE conversation_id = ${id}`;
+					if (change === "ABA") {
+						// Even the same PID can own a *different* lease at the same revision.
+						await project(tx, lock, id, {
+							kind: "start",
+							lease: crypto.randomUUID(),
+						});
+						await tx`UPDATE ledger_status_cards SET runner_pid = ${dead} WHERE conversation_id = ${id}`;
+					} else if (change === "runner")
+						await tx`UPDATE ledger_status_cards SET runner_pid = ${process.pid} WHERE conversation_id = ${id}`;
+					else if (change === "scope")
+						await tx`UPDATE ledger_status_cards SET runner_scope = ${"e".repeat(64)} WHERE conversation_id = ${id}`;
+					else if (change === "assignment")
+						await tx`UPDATE ledger_tasks SET assignment_version = version WHERE id = ${task.id}`;
+					else if (change === "definition")
+						await tx`UPDATE ledger_tasks SET assignee_generation = 'replaced' WHERE id = ${task.id}`;
+					else if (change === "waiting")
+						await project(tx, lock, id, {
+							kind: "update",
+							status: "waiting",
+							sequence: 1,
+							lease: old.lease,
+						});
+					else
+						await project(tx, lock, id, {
+							kind: "finish",
+							status: "idle",
+							sequence: 1,
+							lease: old.lease,
+						});
+				});
+				const expected =
+					change === "finish"
+						? "idle"
+						: change === "waiting"
+							? "waiting"
+							: "running";
+				expect(await reading).toMatchObject({
+					status: expected,
+					revision: before.revision + Number(expected !== "running"),
+					placement:
+						change === "waiting" ? expect.any(Number) : before.placement,
+				});
+				if (change === "ABA") expect((await card(id)).status).toBe("stopped");
+			} finally {
+				await reading;
+			}
 		});
 	}
 

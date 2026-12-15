@@ -65,6 +65,18 @@ export const requestsMigration: Migration = {
 	},
 };
 
+export const runnersMigration: Migration = {
+	name: "turn-runners",
+	async up(sql) {
+		// No backfill: neither the migration host nor a request id proves who ran
+		// a legacy lease. An older writer can replace lease without these columns.
+		await sql`ALTER TABLE ledger_status_cards
+			ADD COLUMN IF NOT EXISTS runner_lease uuid,
+			ADD COLUMN IF NOT EXISTS runner_scope text,
+			ADD COLUMN IF NOT EXISTS runner_pid integer`;
+	},
+};
+
 export const statusMigration: Migration = {
 	name: "conversation-status",
 	async up(sql) {

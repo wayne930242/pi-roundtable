@@ -8,6 +8,7 @@ import type {
 } from "../api-types.ts";
 import { until } from "../testing/app-fixture.ts";
 import { rest } from "../testing/e-host.ts";
+import { taskRestartCases } from "../testing/task-restart-cases.ts";
 import { boot, principal } from "../testing/task-runs-host.ts";
 import { stopInput, taskStopCases } from "../testing/task-stop-cases.ts";
 
@@ -646,6 +647,8 @@ describeDb("the owner's task conversations over HTTP", () => {
 		expect(app.turns.length).toBe(before);
 	});
 });
+
+describeDb("task conversations across hosts", taskRestartCases);
 
 describeDb("localized task conversations", () => {
 	test("handoff labels use the host locale without translating stored values or accepting an approval", async () => {

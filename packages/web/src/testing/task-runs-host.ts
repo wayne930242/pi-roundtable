@@ -18,8 +18,12 @@ import { ORIGIN } from "./e-host.ts";
 
 export const principal = (name: string) => `task-runs-${name}`;
 
-export async function boot(locale?: string, link?: LinkProver) {
-	const dataDir = mkdtempSync(join(tmpdir(), "task-runs-"));
+export async function boot(
+	locale?: string,
+	link?: LinkProver,
+	isolated?: { team: string; database: string; root: string },
+) {
+	const dataDir = mkdtempSync(join(isolated?.root ?? tmpdir(), "task-runs-"));
 	const socket = join(dataDir, "app.sock");
 	const assetDir = join(dataDir, "assets");
 	mkdirSync(assetDir);
@@ -37,7 +41,11 @@ export async function boot(locale?: string, link?: LinkProver) {
 		discord: false,
 		config: {
 			dataDir,
-			team: { id: crypto.randomUUID() },
+			team: { id: isolated?.team ?? crypto.randomUUID() },
+			...(isolated && {
+				database: { url: isolated.database },
+				scratchDir: join(dataDir, "scratch"),
+			}),
 			http: { publicUrl: ORIGIN, socketPath: socket },
 			access: {
 				owners: ["owner", "other", "gated", "switch"].map((name) => ({

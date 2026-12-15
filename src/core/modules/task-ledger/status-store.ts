@@ -2,6 +2,7 @@ import type { TransactionSQL } from "bun";
 import type { Actor, Book } from "./access.ts";
 import { TaskLedgerError, type TaskStatusCard } from "./ledger.ts";
 import { visible } from "./reads.ts";
+import { runnerScope } from "./runner.ts";
 import {
 	advance,
 	type CardEvent,
@@ -70,6 +71,14 @@ function rename(previous: CardState | undefined) {
 	};
 }
 
+interface StoredCard extends CardState {
+	revision: number;
+	placement: string;
+	runner_scope: string | null;
+	runner_pid: number | null;
+	runner_lease: string | null;
+}
+
 /** Run and task writers lock the task then share-lock its definition. The definition writer
  * already holds its exclusive lock and must never lock a task in the opposite order. */
 export async function project(
@@ -78,9 +87,9 @@ export async function project(
 	id: string,
 	event: CardEvent | { kind: "rename" },
 ) {
-	const [previous]: (CardState & { revision: number; placement: string })[] =
-		await tx`
-		SELECT status, revision, placement, lease, last_sequence FROM ledger_status_cards WHERE conversation_id = ${id}`;
+	const [previous]: StoredCard[] = await tx`
+		SELECT status, revision, placement, lease, last_sequence, runner_scope, runner_pid, runner_lease
+		FROM ledger_status_cards WHERE conversation_id = ${id}`;
 	const next =
 		event.kind === "rename" ? rename(previous) : advance(previous, event);
 	if (!next) return "stale";
@@ -90,14 +99,32 @@ export async function project(
 	const revision = (previous?.revision ?? 0) + Number(next.changed);
 	// The archive heartbeat reads updated_at as activity, not as a caption change.
 	const activity = next.changed && event.kind !== "rename";
+	// Publication and the runner binding are one write, including same-revision takeover.
+	// Renames and progress preserve the binding; settlement and revocation drop it.
+	const scope = event.kind === "start" ? runnerScope() : null;
+	const runner =
+		event.kind === "start"
+			? scope
+				? {
+						runner_scope: scope,
+						runner_pid: process.pid,
+						runner_lease: event.lease,
+					}
+				: undefined
+			: next.lease
+				? previous
+				: undefined;
 	const [written] = await tx`
-		INSERT INTO ledger_status_cards AS c (conversation_id, status, revision, updated_at, placement, lease, last_sequence)
-		VALUES (${id}, ${next.status}, ${revision}, clock_timestamp(), ${position}, ${next.lease}, ${next.sequence})
+		INSERT INTO ledger_status_cards AS c (conversation_id, status, revision, updated_at, placement, lease, last_sequence,
+			runner_scope, runner_pid, runner_lease)
+		VALUES (${id}, ${next.status}, ${revision}, clock_timestamp(), ${position}, ${next.lease}, ${next.sequence},
+			${runner?.runner_scope ?? null}, ${runner?.runner_pid ?? null}, ${runner?.runner_lease ?? null})
 		ON CONFLICT (conversation_id) DO UPDATE SET
 			status = excluded.status, revision = excluded.revision, placement = excluded.placement,
 			updated_at = CASE WHEN ${activity} THEN excluded.updated_at ELSE c.updated_at END,
-			lease = excluded.lease, last_sequence = excluded.last_sequence
-		WHERE c.revision = ${previous?.revision ?? 0}
+			lease = excluded.lease, last_sequence = excluded.last_sequence,
+			runner_scope = excluded.runner_scope, runner_pid = excluded.runner_pid, runner_lease = excluded.runner_lease
+		WHERE c.revision = ${previous?.revision ?? 0} AND c.lease IS NOT DISTINCT FROM ${previous?.lease ?? null}
 		RETURNING revision`;
 	if (!written) throw new TaskLedgerError("conflict");
 	return next.changed ? "changed" : "unchanged";
