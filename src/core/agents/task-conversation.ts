@@ -58,14 +58,18 @@ export async function openTaskConversation(
 			throw refused();
 		return live;
 	};
-	const send = (text: string, provenance?: "handoff") =>
+	const send = (
+		text: string,
+		beforeDispatch?: () => Promise<void>,
+		provenance?: "handoff",
+	) =>
 		options.queue.run(channel, async () => {
 			if (typeof text !== "string") throw refused();
 			const { speaker } = await check();
 			const approved =
 				!provenance && (await turns.approves(channel, speaker, text));
-			// The judge can take time. Recheck before any turn starts, and never transfer approval
-			// to a speaker whose tier changed while it was judging the message.
+			// The queue and judge can outlive the caller's credential or task revision.
+			if (beforeDispatch) await beforeDispatch();
 			const checked = await check();
 			const finish = await taskHistoryWriter(manager)?.({
 				principalId: checked.speaker.principalId,
@@ -118,8 +122,8 @@ export async function openTaskConversation(
 		});
 	return {
 		channel,
-		run: (text) => send(text),
-		handoff: (text) => send(text, "handoff"),
+		run: (text, beforeDispatch) => send(text, beforeDispatch),
+		handoff: (text, beforeDispatch) => send(text, beforeDispatch, "handoff"),
 		async stop() {
 			await check();
 			turns.taskHelpers.stop(channel);

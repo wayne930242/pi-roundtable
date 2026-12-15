@@ -17,14 +17,16 @@ import type {
 } from "../api-types.ts";
 import type { Authenticated, Authenticator } from "../auth/authenticator.ts";
 import { json } from "../http.ts";
-import { bad, bodyOf, HttpError, optionalText } from "./api-http.ts";
-
-const missing = () => new HttpError(404, "There is no such API.");
-const invalid = () => bad("Invalid task request.");
-
-function only(body: object, ...fields: string[]) {
-	if (Object.keys(body).some((key) => !fields.includes(key))) throw invalid();
-}
+import { bodyOf, HttpError, optionalText } from "./api-http.ts";
+import type { TaskConversations } from "./task-conversations.ts";
+import {
+	conflict,
+	invalid,
+	missing,
+	only,
+	revision,
+	sessionView,
+} from "./task-http.ts";
 
 function creation(body: Record<string, unknown>): TaskCreateInput {
 	only(body, "title", "description", "assignee");
@@ -70,14 +72,7 @@ function changeOf(input: unknown): TaskUpdateInput["change"] {
 
 function update(body: Record<string, unknown>): TaskUpdateInput {
 	only(body, "version", "change");
-	const { version } = body;
-	if (
-		typeof version !== "number" ||
-		!Number.isSafeInteger(version) ||
-		version < 1
-	)
-		throw invalid();
-	return { version, change: changeOf(body.change) };
+	return { version: revision(body.version), change: changeOf(body.change) };
 }
 
 function summary(task: TaskSummary): TaskSummaryView {
@@ -93,25 +88,7 @@ function summary(task: TaskSummary): TaskSummaryView {
 		progress: task.progress,
 		createdAt: task.createdAt.toISOString(),
 		updatedAt: task.updatedAt.toISOString(),
-		sessions: task.sessions.map(
-			({
-				conversationId,
-				taskId,
-				agent,
-				createdAt,
-				assignmentVersion,
-				preview,
-			}) => ({
-				conversationId,
-				taskId,
-				agent,
-				createdAt: createdAt.toISOString(),
-				assignmentVersion,
-				...(preview && {
-					preview: { ...preview, at: preview.at.toISOString() },
-				}),
-			}),
-		),
+		sessions: task.sessions.map(sessionView),
 	};
 }
 
@@ -127,13 +104,26 @@ function detail(task: LedgerTask): TaskDetailView {
 	};
 }
 
-/** Only the owner's book and the definitions it can use. No room or turn port. */
+/** Metadata never starts a turn. Only the session routes have a task execution port. */
 export class TaskApi {
 	constructor(
 		private readonly ledger: TaskLedger,
 		private readonly directory: Pick<AgentDirectory, "agents">,
 		private readonly auth: Pick<Authenticator, "recheck">,
+		private readonly conversations: TaskConversations,
 	) {}
+
+	async #recheck({ actor, session, expiresAt }: Authenticated, owner: Speaker) {
+		const checked = await this.auth.recheck({ actor, session });
+		if (
+			"refusal" in checked ||
+			checked.visitor.tier !== "owner" ||
+			checked.visitor.principal.id !== owner.principalId ||
+			checked.visitor.speakerId !== owner.id ||
+			(expiresAt && expiresAt.getTime() <= Date.now())
+		)
+			throw missing();
+	}
 
 	async handle(
 		request: Request,
@@ -142,9 +132,17 @@ export class TaskApi {
 		owner: Speaker,
 	): Promise<Response> {
 		const id = parts[2];
-		if (parts.length > 3 || id === "status") throw missing();
+		if (id === "status") throw missing();
 		try {
 			const book = this.ledger.forOwner(owner);
+			if (parts.length > 3) {
+				if (!id || parts[3] !== "sessions") throw missing();
+				return await this.conversations.handle(request, id, parts.slice(4), {
+					owner,
+					book,
+					recheck: () => this.#recheck(admission, owner),
+				});
+			}
 			if (request.method === "GET") {
 				if (id !== undefined) {
 					const task = await book.get(id);
@@ -172,15 +170,7 @@ export class TaskApi {
 				throw new HttpError(405, "Method not allowed.");
 			const body = await bodyOf(request);
 			// Reading the body may take time. Never switch books under an admitted write.
-			const { actor, session, expiresAt } = admission;
-			const checked = await this.auth.recheck({ actor, session });
-			if (
-				"refusal" in checked ||
-				checked.visitor.tier !== "owner" ||
-				checked.visitor.principal.id !== owner.principalId ||
-				(expiresAt && expiresAt.getTime() <= Date.now())
-			)
-				throw missing();
+			await this.#recheck(admission, owner);
 			if (id === undefined)
 				return json(detail(await book.create(creation(body))));
 			const { version, change } = update(body);
@@ -194,10 +184,7 @@ export class TaskApi {
 				case "invalid":
 					throw invalid();
 				case "conflict":
-					throw new HttpError(
-						409,
-						"This task has changed. Reload it and try again.",
-					);
+					throw conflict();
 				case "transition":
 					throw new HttpError(
 						409,

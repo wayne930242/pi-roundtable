@@ -63,3 +63,47 @@ export interface TaskEventView {
 export interface TaskDetailView extends TaskSummaryView {
 	history: TaskEventView[];
 }
+
+/** POST tasks/:id/sessions allocates a link, not a turn. Use the returned version for /start or /send. */
+export interface TaskSessionInput {
+	version: number;
+	assignmentVersion: number;
+}
+
+export interface TaskSessionReceipt {
+	version: number;
+	session: TaskSessionView;
+}
+
+/** POST …/sessions/:conversationId/start takes only the revision. The server supplies the handoff. */
+export type TaskStartInput = TaskSessionInput;
+
+/** POST …/send for an open task, …/resume to reopen a closed task on the same conversation. */
+export interface TaskSendInput extends TaskSessionInput {
+	text: string;
+}
+
+/** The revision admitted for this turn. Refetch history for replies and files, and the task for any progress. */
+export interface TaskTurnView extends TaskSessionReceipt {
+	status: "answered" | "stopped" | "failed";
+}
+
+/** POST …/stop stays usable if another session or a progress note changed the task revision. */
+export type TaskStopInput = Pick<TaskSessionInput, "assignmentVersion">;
+export interface TaskStopView {
+	stopped: boolean;
+}
+
+/** GET …/history?after=<next>&limit=25. Files download from …/files/:id under this same session. */
+export interface TaskHistoryView {
+	session: TaskSessionView;
+	messages: {
+		id: string;
+		turnId: string;
+		role: "user" | "handoff" | "assistant";
+		text: string;
+		at: string;
+		files: { id: string; name: string; size: number }[];
+	}[];
+	next?: string;
+}

@@ -329,6 +329,29 @@ describeDb("task conversations", () => {
 		expect(fx.runtime.turns.at(-1)?.confirmed).toBeUndefined();
 	});
 
+	test("a dispatch guard can reject an approval, never grant it or replace the live assignment check", async () => {
+		as();
+		const ledger = manager();
+		const a = await fx.team.taskConversation(OWNER_SPEAKER, ledger, A);
+		const pending = held(OWNER_SPEAKER.principalId);
+		fx.runtime.held.set(a.channel, pending);
+		await expect(
+			a.run("yes", async () => {
+				throw new Error("expired request");
+			}),
+		).rejects.toThrow("expired request");
+		expect(fx.runtime.turns).toHaveLength(0);
+		expect(fx.runtime.held.get(a.channel)).toBe(pending);
+		await a.run("yes");
+		expect(fx.runtime.turns[0]?.confirmed).toBe(true);
+		await expect(
+			a.handoff("yes", async () => {
+				ledger.sessions.delete(A);
+			}),
+		).rejects.toThrow(AgentError);
+		expect(fx.runtime.turns).toHaveLength(1);
+	});
+
 	test("a Pi task handoff neither spends nor cancels a held call before the human answers", async () => {
 		as();
 		const ledger = manager();

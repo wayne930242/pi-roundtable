@@ -38,14 +38,19 @@ export type OpenTaskConversation = (
 	conversationId: string,
 ) => Promise<TaskConversation>;
 
-/** A claim's handle to one conversation. Access and assignment are checked again on every operation. */
+/** A claim's handle to one conversation. Access and assignment are checked again on every operation.
+ * The optional beforeDispatch check runs inside the queue after any confirmation decision. It may
+ * run more than once before the turn starts. Throw to refuse a stale request. */
 export interface TaskConversation {
 	/** The queue and event key. Not a room, a message target or proof of access. */
 	readonly channel: ChannelKey;
 	/** Queue direct human speech. Only this caller receives the result; no room gets a copy. */
-	run(text: string): Promise<TurnResult>;
+	run(text: string, beforeDispatch?: () => Promise<void>): Promise<TurnResult>;
 	/** Queue a handoff, never a confirmation or direct speech in the new conversation. */
-	handoff(text: string): Promise<TurnResult>;
+	handoff(
+		text: string,
+		beforeDispatch?: () => Promise<void>,
+	): Promise<TurnResult>;
 	/** Stop only the running turn, without waiting behind it. */
 	stop(): Promise<boolean>;
 	recentTranscript(limit: number): Promise<TranscriptEntry[]>;

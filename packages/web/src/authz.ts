@@ -56,6 +56,13 @@ export const ROUTES: readonly Rule[] = [
 	// Each owner has a separate book, even where the agent rooms are shared.
 	row(["GET", "POST"], "api/tasks", "O", true),
 	row(["GET", "POST"], "api/tasks/:id", "O", true),
+	row(["POST"], "api/tasks/:id/sessions", "O", true),
+	row(["POST"], "api/tasks/:id/sessions/:session/start", "O", true),
+	row(["POST"], "api/tasks/:id/sessions/:session/send", "O", true),
+	row(["POST"], "api/tasks/:id/sessions/:session/resume", "O", true),
+	row(["POST"], "api/tasks/:id/sessions/:session/stop", "O", true),
+	row(["GET"], "api/tasks/:id/sessions/:session/history", "O", true),
+	row(["GET"], "api/tasks/:id/sessions/:session/files/:file", "O", true),
 	// The agent rooms are the owners'. The route says 404, not 403, to anyone else. Their threads are under
 	// it too: a thread's view and `…/dismiss`, and `…/dismiss-threads` of its parent.
 	row("*", "api/rooms", "O", true),
