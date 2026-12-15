@@ -1,3 +1,4 @@
+import type { TurnResult } from "../domain/conversation.ts";
 import { AgentError } from "../domain/errors.ts";
 import type { TurnRequest } from "../domain/ports.ts";
 import { taskChannel } from "../domain/task-channel.ts";
@@ -95,17 +96,20 @@ export async function openTaskConversation(
 					progress,
 				);
 			// Both lease writes can outlive the authority we checked before them.
-			const result = manager.startRun
-				? await withTaskRunStatus(
-						await manager.startRun(conversationId),
-						options.logger,
-						async (progress) => answer(await check(), progress),
-						() => options.runtime().heldActions(channel),
-					)
-				: await answer(finish ? await check() : checked);
-			if (!result) throw refused();
-			// The writer checks the same assignment and its reopen version before saving.
-			await finish?.(result);
+			let result: TurnResult | undefined;
+			if (manager.startRun) {
+				result = await withTaskRunStatus(
+					await manager.startRun(conversationId),
+					options.logger,
+					async (progress) => answer(await check(), progress),
+					() => options.runtime().heldActions(channel),
+					finish,
+				);
+				if (!result) throw refused();
+			} else {
+				result = await answer(finish ? await check() : checked);
+				await finish?.(result);
+			}
 			await check();
 			return result;
 		});

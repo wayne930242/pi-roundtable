@@ -190,6 +190,36 @@ describeDb("queued task history", () => {
 		expect(result?.files[0]?.name).toBe(file.name);
 	});
 
+	test("a failed history commit cannot leave an idle card", async () => {
+		const { handle, id } = await h.start();
+		h.answer(async () => ({ ok: true, text: "invalid\0reply" }));
+		await expect(handle.run("try")).rejects.toThrow();
+		const card = (await h.book.statusCards()).find(
+			(c) => c.conversationId === id,
+		);
+		expect(card?.status).toBe("blocked");
+		expect((await h.book.history(id))?.messages.map((m) => m.text)).toEqual([
+			"try",
+		]);
+	});
+
+	test("a replaced lease cannot append an answer or attachment to the current history", async () => {
+		const { handle, id } = await h.start();
+		h.answer(async () => {
+			const newer = await h.book.startRun(id);
+			await newer.update(1, "writing");
+			return { ok: true, text: "expired", files: [file] };
+		});
+		await expect(handle.run("first")).rejects.toThrow();
+		const card = (await h.book.statusCards()).find(
+			(c) => c.conversationId === id,
+		);
+		expect(card?.status).toBe("writing");
+		expect((await h.book.history(id))?.messages.map((m) => m.text)).toEqual([
+			"first",
+		]);
+	});
+
 	for (const change of ["assign", "reopen"] as const) {
 		test(`a late result cannot write or return after ${change}`, async () => {
 			const { task, handle, id } = await h.start();

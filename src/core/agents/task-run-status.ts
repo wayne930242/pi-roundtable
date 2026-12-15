@@ -3,6 +3,7 @@ import type {
 	TurnResult,
 } from "../domain/conversation.ts";
 import type { TurnProgress } from "../domain/progress.ts";
+import type { CommitTaskReply } from "../domain/task-history.ts";
 import type { Logger } from "../kernel/log.ts";
 import type { TaskTurnLease } from "../plugin-api/task-conversation.ts";
 
@@ -15,6 +16,7 @@ export async function withTaskRunStatus(
 	logger: Logger,
 	run: (progress: (event: TurnProgress) => void) => Promise<TurnResult>,
 	held: () => Promise<PendingConfirmation | undefined>,
+	commit?: CommitTaskReply,
 ): Promise<TurnResult | undefined> {
 	const tools = new Set<string>();
 	let sequence = 0;
@@ -44,16 +46,22 @@ export async function withTaskRunStatus(
 	}
 
 	let result: TurnResult;
-	let outcome: Outcome = "blocked";
-	let current: boolean;
+	let outcome: Outcome;
 	try {
 		result = await run(progress);
 		closed = true;
-		if (result.ok) outcome = (await held()) ? "waiting" : "idle";
-		else if (result.stopped) outcome = "stopped";
-	} finally {
+		if (result.ok) {
+			outcome = (await held()) ? "waiting" : "idle";
+			if (commit) {
+				await commit(result, { lease, sequence: ++sequence, status: outcome });
+				return result;
+			}
+		} else outcome = result.stopped ? "stopped" : "blocked";
+	} catch (error) {
 		closed = true;
-		current = await lease.finish(++sequence, outcome);
+		// A rejected history transaction leaves its lease open unless it was superseded.
+		await lease.finish(++sequence, "blocked");
+		throw error;
 	}
-	return current ? result : undefined;
+	return (await lease.finish(++sequence, outcome)) ? result : undefined;
 }

@@ -1,11 +1,15 @@
 import type { TransactionSQL } from "bun";
 import type { ReplyFile, TurnResult } from "../../domain/conversation.ts";
-import type { QueuedTaskRequest } from "../../domain/task-history.ts";
+import type {
+	QueuedTaskRequest,
+	TaskSettlement,
+} from "../../domain/task-history.ts";
 import { copyReplyFiles, ReplyFileError } from "../../shared/reply-files.ts";
 import type { Actor, LedgerHost } from "./access.ts";
 import { text } from "./commands.ts";
 import { TaskLedgerError } from "./ledger.ts";
 import { managerSession } from "./reads.ts";
+import { project } from "./status-store.ts";
 
 interface Message {
 	role: "user" | "handoff" | "assistant";
@@ -93,9 +97,13 @@ async function append(
  * Both commits recheck the manager and lock the live assignment against archive or reassignment. */
 export function historyWriter(
 	host: LedgerHost,
-	run: (
-		operation: (tx: TransactionSQL, actor: Actor) => Promise<void>,
+	write: (
+		operation: (
+			tx: TransactionSQL,
+			actor: Actor,
+		) => Promise<{ result: undefined; changed: boolean }>,
 	) => Promise<void>,
+	leases: WeakMap<object, string>,
 ) {
 	return async ({
 		principalId,
@@ -112,14 +120,20 @@ export function historyWriter(
 			turnId.length > 128
 		)
 			throw new TaskLedgerError("invalid");
-		const save = (message: Message) =>
-			run(async (tx, actor) => {
+		const save = (message: Message, settlement?: TaskSettlement) =>
+			write(async (tx, actor) => {
 				if (
 					actor.owner !== principalId ||
 					channel !== `agenttask:${text(conversationId)}`
 				)
 					throw new TaskLedgerError("denied");
-				const row = await managerSession(tx, host, actor, conversationId);
+				const row = await managerSession(
+					tx,
+					host,
+					actor,
+					conversationId,
+					settlement ? "write" : "read",
+				);
 				if (
 					!row ||
 					row.id !== taskId ||
@@ -127,16 +141,33 @@ export function historyWriter(
 					row.assignment_version !== assignmentVersion
 				)
 					throw new TaskLedgerError("denied");
+				let changed = false;
+				if (settlement) {
+					const lease = leases.get(settlement.lease);
+					if (!lease) throw new TaskLedgerError("denied");
+					const outcome = await project(tx, actor, conversationId, {
+						kind: "finish",
+						lease,
+						sequence: settlement.sequence,
+						status: settlement.status,
+					});
+					if (outcome === "stale") throw new TaskLedgerError("denied");
+					changed = outcome === "changed";
+				}
 				await append(tx, conversationId, turnId, message);
+				return { result: undefined, changed };
 			});
 		await save({ role, body: body(input), files: [] });
-		return async (result: TurnResult) => {
+		return async (result: TurnResult, settlement?: TaskSettlement) => {
 			if (result.ok !== true) return;
-			await save({
-				role: "assistant",
-				body: body(result.text),
-				files: snapshot(result.files ?? []),
-			});
+			await save(
+				{
+					role: "assistant",
+					body: body(result.text),
+					files: snapshot(result.files ?? []),
+				},
+				settlement,
+			);
 		};
 	};
 }

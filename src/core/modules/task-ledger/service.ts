@@ -59,6 +59,8 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 			if (changed) await publish(actor);
 			return result;
 		}
+		// Only the issuing view can settle a recorded reply with this exact lease.
+		const leases = new WeakMap<object, string>();
 		const scoped: TaskLedgerView = {
 			async create(input = {}) {
 				const values = {
@@ -136,12 +138,14 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 						};
 					});
 				await report({ kind: "start", lease });
-				return {
+				const handle: TaskRunLease = {
 					update: (sequence, status) =>
 						report({ kind: "update", lease, sequence, status }),
 					finish: (sequence, status) =>
 						report({ kind: "finish", lease, sequence, status }),
 				};
+				leases.set(handle, lease);
+				return handle;
 			},
 			statusCards: () => run(statusCards),
 			async onStatusChange(listener) {
@@ -169,7 +173,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				};
 			},
 		};
-		bindTaskHistory(scoped, historyWriter(host, run));
+		bindTaskHistory(scoped, historyWriter(host, write, leases));
 		return scoped;
 	}
 	const ledger: TaskLedger = {

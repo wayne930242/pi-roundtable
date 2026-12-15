@@ -17,9 +17,19 @@ export interface QueuedTaskRequest {
 	text: string;
 }
 
-type Writer = (
-	request: QueuedTaskRequest,
-) => Promise<(result: TurnResult) => Promise<void>>;
+/** A recorded reply and its successful terminal state commit together. */
+export interface TaskSettlement {
+	lease: object;
+	sequence: number;
+	status: "idle" | "waiting";
+}
+
+export type CommitTaskReply = (
+	result: TurnResult,
+	settlement?: TaskSettlement,
+) => Promise<void>;
+
+type Writer = (request: QueuedTaskRequest) => Promise<CommitTaskReply>;
 
 // The host CLI and the project's ledger can load separate copies of this module in one
 // realm. Share only the weak identity lookup, never a current manager or a default writer.
