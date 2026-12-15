@@ -70,10 +70,15 @@ export function recoveryCases(fixture: () => BoardFixture) {
 		await boot();
 		await click("Blank task");
 		await type("Private title", "dialog textarea");
+		const form = find("dialog[open] .task-rule-sheet");
+		expect(form?.querySelector("textarea")?.value).toBe("Private title");
 		switchLogin("another");
 		await click("Create");
 		expect(posts).toHaveLength(0);
-		expect(find("dialog") !== null).toBe(false);
+		expect(form?.isConnected).toBe(false);
+		expect(
+			find("dialog[open], .task-rule-sheet, .task-workspace") !== null,
+		).toBe(false);
 		expect(page.container.textContent).toContain("Task unavailable.");
 	});
 	test("another tab changes the login before search, without a new ready frame", async () => {
