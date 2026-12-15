@@ -118,6 +118,8 @@ let page: TestPage;
 let restore: () => void;
 let gets: string[];
 let posts: Post[];
+let login: string | undefined;
+let unscoped: string[];
 let post: (value: Post) => Response | Promise<Response>;
 let read: (url: string) => Response | Promise<Response> | undefined;
 function ready(principal = "owner") {
@@ -203,6 +205,8 @@ beforeEach(() => {
 	cards = [];
 	gets = [];
 	posts = [];
+	login = undefined;
+	unscoped = [];
 	read = () => undefined;
 	post = () => json({}, 409);
 	const rooms = spyOn(api, "rooms").mockResolvedValue({
@@ -224,6 +228,13 @@ beforeEach(() => {
 		init,
 	) => {
 		const url = String(input);
+		if (url.startsWith("api/tasks")) {
+			const expected = new Headers(init?.headers).get("x-task-principal");
+			if (expected !== encodeURIComponent(store.getState().principal?.id ?? ""))
+				unscoped.push(url);
+			if (login && expected && expected !== encodeURIComponent(login))
+				return json({}, 403);
+		}
 		if (init?.method === "POST") {
 			const write = { path: url, body: JSON.parse(String(init.body)) };
 			posts.push(write);
@@ -263,11 +274,18 @@ afterEach(async () => {
 	restore();
 	store.dispatch({ type: "rooms_loaded", rooms: [] });
 	await loadBuiltInMessages(undefined);
+	expect(unscoped).toEqual([]);
 });
 
 const fixture = () => ({
 	page,
 	posts,
+	gets,
+	button,
+	ready,
+	switchLogin: (name: string) => {
+		login = name;
+	},
 	task,
 	link,
 	message,
@@ -671,29 +689,4 @@ test("a refused metadata update keeps its fields through a newer revision", asyn
 	await click("Save");
 	expect(posts.at(-1)?.body.version).toBe(8);
 	expect(text()).toContain("Keep this");
-});
-
-test("an inconsistent exact link never exposes a start button, a file or the first-message composer", async () => {
-	book = [task({ sessions: [{ ...b, agent: "different" }] })];
-	await boot("B");
-	expect(text()).toContain("Task unavailable.");
-	expect(button("Start knight")).toBeNull();
-	expect(field()).toBeNull();
-	expect(gets.some((url) => url.includes("/history?"))).toBe(false);
-});
-
-test("an allocation finishing after a principal change cannot navigate or launch a turn", async () => {
-	book = [task({ sessions: [] })];
-	const late = Promise.withResolvers<Response>();
-	post = () => late.promise;
-	await boot("task:brief");
-	await click("Start knight");
-	book = [];
-	await page.act(() => ready("another"));
-	await page.act(() =>
-		late.resolve(json({ session: link("new"), version: 6 })),
-	);
-	expect(posts).toHaveLength(1);
-	expect(window.location.pathname).toBe("/app/tasks/task%3Abrief");
-	expect(text()).not.toContain("Write copy");
 });

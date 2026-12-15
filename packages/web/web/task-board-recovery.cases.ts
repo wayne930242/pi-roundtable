@@ -5,6 +5,88 @@ const json = (value: unknown, status = 200) => Response.json(value, { status });
 
 /** Same mounted App and wire stand-ins as task-board.test, with delays at the ledger boundary. */
 export function recoveryCases(fixture: () => BoardFixture) {
+	test("an inconsistent exact link never exposes a start button, a file or the first-message composer", async () => {
+		const { page, setBook, task, link, boot, button, field, gets } = fixture();
+		setBook([task({ sessions: [{ ...link("B"), agent: "different" }] })]);
+		await boot("B");
+		expect(page.container.textContent).toContain("Task unavailable.");
+		expect(button("Start knight")).toBeNull();
+		expect(field()).toBeNull();
+		expect(gets.some((url) => url.includes("/history?"))).toBe(false);
+	});
+	test("an allocation finishing after a principal change cannot navigate or launch a turn", async () => {
+		const { page, setBook, task, link, boot, click, setPost, posts, ready } =
+			fixture();
+		setBook([task({ sessions: [] })]);
+		const late = Promise.withResolvers<Response>();
+		setPost(() => late.promise);
+		await boot("task:brief");
+		await click("Start knight");
+		setBook([]);
+		await page.act(() => ready("another"));
+		await page.act(() =>
+			late.resolve(json({ session: link("new"), version: 6 })),
+		);
+		expect(posts).toHaveLength(1);
+		expect(window.location.pathname).toBe("/app/tasks/task%3Abrief");
+		expect(page.container.textContent).not.toContain("Write copy");
+	});
+	test("another tab changes the login before the first send, without a new ready frame", async () => {
+		const {
+			page,
+			setBook,
+			task,
+			link,
+			boot,
+			type,
+			click,
+			setPost,
+			posts,
+			switchLogin,
+			find,
+			changed,
+		} = fixture();
+		const delayed = Promise.withResolvers<Response>();
+		setBook([task({ title: "", description: "", handoff: "", sessions: [] })]);
+		setPost(({ path }) =>
+			path.endsWith("/sessions") ? delayed.promise : json({}, 409),
+		);
+		await boot("task:brief");
+		await type("First sentence");
+		await click("Send");
+		expect(posts).toHaveLength(1);
+		switchLogin("another");
+		await page.act(() =>
+			delayed.resolve(json({ session: link("new"), version: 6 })),
+		);
+		expect(posts).toHaveLength(1);
+		expect(find(".task-workspace")).toBeNull();
+		expect(page.container.textContent).toContain("Task unavailable.");
+		await changed();
+		expect(posts).toHaveLength(1);
+	});
+	test("another tab changes the login while a creation form is open", async () => {
+		const { page, boot, type, switchLogin, find, click, posts } = fixture();
+		await boot();
+		await click("Blank task");
+		await type("Private title", "dialog textarea");
+		switchLogin("another");
+		await click("Create");
+		expect(posts).toHaveLength(0);
+		expect(find("dialog")).toBeNull();
+		expect(page.container.textContent).toContain("Task unavailable.");
+	});
+	test("another tab changes the login before search, without a new ready frame", async () => {
+		const { page, boot, type, switchLogin, find, setBook, task } = fixture();
+		await boot("B");
+		expect(page.container.textContent).toContain("Reply B");
+		switchLogin("another");
+		setBook([task({ title: "Different private task" })]);
+		await type("search", ".task-index input");
+		expect(find(".task-workspace")).toBeNull();
+		expect(page.container.textContent).not.toContain("Reply B");
+		expect(page.container.textContent).not.toContain("Different private task");
+	});
 	for (const outcome of ["start", "conflict", "lost"]) {
 		test(`an unlinked draft survives ${outcome} without silently choosing a destination`, async () => {
 			const {
