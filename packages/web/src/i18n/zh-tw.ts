@@ -67,6 +67,7 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"View all {count} past tasks": "查看全部 {count} 個過往任務",
 	"Untitled task": "未命名任務",
 	"Task unavailable.": "無法查看這個任務。",
+	"Foreign origin.": "請從本站送出請求。",
 	"Invalid task request.": "任務請求的格式不正確。",
 	"This task has changed. Reload it and try again.":
 		"任務已更新，請重新載入後再試一次。",
