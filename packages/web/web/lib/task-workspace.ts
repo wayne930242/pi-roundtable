@@ -69,6 +69,9 @@ export interface TaskSend extends TaskTarget {
 	text: string;
 }
 
+/** A stopped turn with no saved input returns to editing, not failure or retry. */
+export type TaskSendResult = boolean | "unsaved";
+
 export interface TaskWorkspaceProps {
 	mainLabel: string;
 	viewer: "manager" | "assignee";
@@ -80,7 +83,7 @@ export interface TaskWorkspaceProps {
 	onFirst?(
 		text: string,
 		attach: (target: TaskTarget) => void,
-	): Promise<boolean>;
+	): Promise<TaskSendResult>;
 	busy?: ReadonlySet<string>;
 	onRetry?(): void;
 	/** Optional ledger matches (including past revisions), in addition to local search. */
@@ -88,5 +91,5 @@ export interface TaskWorkspaceProps {
 	onSearch?(query: string): void;
 	onAction(action: TaskAction): void;
 	/** Return true only once accepted. False or rejection keeps this conversation's draft. */
-	onSend(action: TaskSend): boolean | Promise<boolean>;
+	onSend(action: TaskSend): TaskSendResult | Promise<TaskSendResult>;
 }

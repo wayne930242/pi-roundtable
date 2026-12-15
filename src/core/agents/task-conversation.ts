@@ -121,7 +121,10 @@ export async function openTaskConversation(
 					// Keep the caller's authenticated revision-conflict response, but never
 					// send revoked queued input to the confirmation judge.
 					await beforeDispatch?.();
-					if (turn.cancelled) return cancelledTurn();
+					if (turn.cancelled)
+						return provenance
+							? cancelledTurn()
+							: { ...cancelledTurn(), unsaved: true as const };
 					throw refused();
 				}
 				const approved =

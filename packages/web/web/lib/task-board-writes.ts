@@ -23,7 +23,11 @@ import {
 } from "./task-board-model.ts";
 import type { useTaskBook } from "./task-board-reads.ts";
 import { canStart, keyForTask, matchesTarget, targetKey } from "./task-view.ts";
-import type { TaskTarget, TaskWorkspaceProps } from "./task-workspace.ts";
+import type {
+	TaskSendResult,
+	TaskTarget,
+	TaskWorkspaceProps,
+} from "./task-workspace.ts";
 
 type Book = ReturnType<typeof useTaskBook>;
 const revision = ({
@@ -57,7 +61,10 @@ export function useTaskWrites(
 		)
 			navigate("tasks", key);
 	}
-	async function once(key: string, write: () => Promise<boolean>) {
+	async function once<T extends TaskSendResult>(
+		key: string,
+		write: () => Promise<T>,
+	) {
 		if (!grant.active() || locks.current.has(key)) return false;
 		locks.current.add(key);
 		setBusy(new Set(locks.current));
@@ -135,10 +142,10 @@ export function useTaskWrites(
 					undefined,
 					{ ...revision(source), requestId, ...(!start && { text }) },
 				);
-				return (
-					sameLink(link, result.session) &&
-					(result.status === "answered" || result.status === "stopped")
-				);
+				if (!sameLink(link, result.session)) return false;
+				if (!start && result.status === "stopped" && result.unsaved === true)
+					return "unsaved";
+				return result.status === "answered" || result.status === "stopped";
 			} finally {
 				setPending((held) => {
 					const next = new Map(held);
@@ -160,7 +167,7 @@ export function useTaskWrites(
 			return false;
 		const source = task;
 		const requestId = kind === "new" ? undefined : crypto.randomUUID();
-		let started: Promise<boolean> | undefined;
+		let started: Promise<TaskSendResult> | undefined;
 		const linked = await once(`prepare:${task.id}`, async () => {
 			const receipt = await grant.access<TaskSessionReceipt>(
 				`${taskPath(source.id)}/sessions`,

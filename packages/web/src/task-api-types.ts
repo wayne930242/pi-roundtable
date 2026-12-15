@@ -88,6 +88,8 @@ export interface TaskSendInput extends TaskStartInput {
 /** The revision admitted for this turn. Refetch history for replies and files, and the task for any progress. */
 export interface TaskTurnView extends TaskSessionReceipt {
 	status: "answered" | "stopped" | "failed";
+	/** Only a stopped send or resume known not to have recorded its input. */
+	unsaved?: true;
 }
 
 /** POST …/stop stays usable if another session or a progress note changed the task revision. */

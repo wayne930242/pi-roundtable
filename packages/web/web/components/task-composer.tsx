@@ -5,6 +5,7 @@ import { signal } from "../lib/signal.ts";
 import { targetKey, targetOf } from "../lib/task-view.ts";
 import type {
 	TaskConversation,
+	TaskSendResult,
 	TaskTarget,
 	TaskWorkspaceProps,
 } from "../lib/task-workspace.ts";
@@ -14,6 +15,8 @@ import { Icon } from "./icons.tsx";
 interface Draft {
 	text: string;
 	status: "editing" | "sending" | "failed";
+	/** A late allocation found newer text in the destination composer. */
+	destination?: string;
 }
 
 /** Keep pending sends here, above both panes: switching or navigating back doesn't cancel an acknowledgement. */
@@ -43,11 +46,12 @@ export function useTaskDrafts(
 			const text = draft.text;
 			const pending: Draft = { text, status: "sending" };
 			setDraft(key, pending);
-			let accepted = false;
+			let result: TaskSendResult = false;
 			let sentKey = key;
+			let allocated: string | undefined;
 			try {
 				if (linked)
-					accepted = await onSend({
+					result = await onSend({
 						...targetOf(chat),
 						kind:
 							reopen || (!onFirst && chat.state === "paused")
@@ -56,20 +60,31 @@ export function useTaskDrafts(
 						text,
 					});
 				else if (onFirst)
-					accepted = await onFirst(text, (target) => {
+					result = await onFirst(text, (target) => {
 						// The list can reveal this conversation before allocation returns.
 						// If it already has a draft or send, settle only the unlinked draft.
-						const destination = targetKey(target);
-						if (read() !== pending || drafts.has(destination)) return;
-						sentKey = destination;
+						allocated = targetKey(target);
+						if (read() !== pending || drafts.has(allocated)) return;
+						sentKey = allocated;
 						drafts.delete(key);
 						setDraft(sentKey, pending);
 					});
 			} catch {
 				// A failed request and an explicit refusal both leave the original draft for retry.
 			} finally {
-				if (drafts.get(sentKey) === pending)
-					setDraft(sentKey, accepted ? undefined : { text, status: "failed" });
+				if (drafts.get(sentKey) === pending) {
+					if (result === "unsaved") {
+						const editing: Draft = { text, status: "editing" };
+						if (!allocated || allocated === sentKey) setDraft(sentKey, editing);
+						else if (drafts.has(allocated))
+							setDraft(sentKey, { ...editing, destination: allocated });
+						else {
+							drafts.delete(sentKey);
+							setDraft(allocated, editing);
+						}
+					} else
+						setDraft(sentKey, result ? undefined : { text, status: "failed" });
+				}
 			}
 		};
 		return {
@@ -110,7 +125,12 @@ export function FirstDraft({
 		destination.read,
 		destination.read,
 	);
-	if (!saved || saved.status === "sending") return null;
+	if (
+		!saved ||
+		saved.status === "sending" ||
+		(saved.destination && saved.destination !== targetKey(chat))
+	)
+		return null;
 	return (
 		<div className="task-unlinked">
 			<details>

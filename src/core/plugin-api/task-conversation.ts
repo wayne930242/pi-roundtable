@@ -69,13 +69,14 @@ export type OpenTaskConversation = {
 export interface TaskConversation {
 	/** The queue and event key. Not a room, a message target or proof of access. */
 	readonly channel: ChannelKey;
-	/** Queue direct human speech. Only this caller receives the result; no room gets a copy. */
+	/** Queue direct human speech. Only this caller receives the result; no room gets a copy.
+	 * `unsaved` is present only on a Stop before the ledger recorded this input. */
 	run(
 		text: string,
 		beforeDispatch?: () => Promise<void>,
 		veto?: (version: number | undefined) => boolean,
 		requestId?: string,
-	): Promise<TurnResult>;
+	): Promise<TurnResult & { unsaved?: true }>;
 	/** Queue a handoff, never a confirmation or direct speech in the new conversation. */
 	handoff(
 		text: string,

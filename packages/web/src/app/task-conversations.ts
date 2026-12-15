@@ -315,17 +315,22 @@ export class TaskConversations {
 		};
 		const text =
 			op.action === "start" ? handoff(task, this.presentation) : op.text;
-		const result = await this.#execute(() =>
-			op.action === "start"
-				? conversation.handoff(text, beforeDispatch, veto, op.requestId)
-				: conversation.run(text, beforeDispatch, veto, op.requestId),
-		);
+		const result: Awaited<ReturnType<typeof conversation.run>> =
+			await this.#execute(() =>
+				op.action === "start"
+					? conversation.handoff(text, beforeDispatch, veto, op.requestId)
+					: conversation.run(text, beforeDispatch, veto, op.requestId),
+			);
 		await recheck();
 		// Only the history API delivers content. Never serialize a runtime result or error.
 		return json({
 			session: sessionView(session),
 			version: admittedVersion,
 			status: result.ok ? "answered" : result.stopped ? "stopped" : "failed",
+			...(op.action !== "start" &&
+				!result.ok &&
+				result.stopped &&
+				result.unsaved === true && { unsaved: true }),
 		} satisfies TaskTurnView);
 	}
 
