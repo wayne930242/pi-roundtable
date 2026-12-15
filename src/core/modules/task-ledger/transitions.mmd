@@ -1,0 +1,11 @@
+stateDiagram-v2
+    [*] --> open: create (manager)
+    open --> open: edit (manager)
+    open --> open: assign (manager)
+    open --> open: progress (manager or assigned session)
+    open --> open: newSession (manager)
+    open --> completed: complete (manager)
+    open --> archived: archive (manager)
+    completed --> archived: archive (manager)
+    completed --> open: reopen (manager)
+    archived --> open: reopen (manager)

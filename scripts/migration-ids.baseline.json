@@ -41,6 +41,7 @@
 		"agent-server/agent-places",
 		"polls/roundtable-polls",
 		"polls/roundtable-polls-reporting",
+		"task-ledger/tasks",
 		"coding/settings",
 		"line/inbox",
 		"line/messages",

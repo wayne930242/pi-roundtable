@@ -49,6 +49,7 @@ export {
 	AGENT_TEAM_SERVICE,
 	LOCAL_TEAM_ID,
 } from "./core/builtin/agent-server.ts";
+export { TASK_LEDGER, taskLedger } from "./core/builtin/task-ledger.ts";
 export type {
 	AccessConfig,
 	AccessOwnerConfig,
@@ -333,58 +334,51 @@ export type {
 	ConversationModes,
 	ModeChange,
 } from "./core/modes/conversation-modes.ts";
-export type {
-	DelegationJob,
-	DelegationOutcome,
-} from "./core/modules/delegation/delegator.ts";
-export type {
-	Memory,
-	MemoryKind,
-	PromptMemory,
-} from "./core/modules/memory/owner-memory-store.ts";
-export { MEMORY_KINDS } from "./core/modules/memory/owner-memory-store.ts";
-export type {
-	PromptDocumentSpec,
-	PromptDocuments,
-	PromptDocumentView,
-	PromptHandle,
-	PromptVersion,
-} from "./core/modules/prompts/prompt-documents.ts";
-export { PromptConflictError } from "./core/modules/prompts/prompt-documents.ts";
-export type { PrecheckTool } from "./core/modules/schedules/precheck-tools.ts";
-export type {
-	Precheck,
-	PrecheckContext,
-	PrecheckFinding,
-	PrecheckRegistry,
-	PrecheckResult,
-	PrecheckScope,
-	PrecheckScriptContext,
-	PrecheckScriptRunner,
-} from "./core/modules/schedules/prechecks.ts";
 export {
+	type DelegationJob,
+	type DelegationOutcome,
+	type LedgerTask,
+	MEMORY_KINDS,
+	type Memory,
+	type MemoryKind,
+	type NewSchedule,
 	PRECHECK_SCRIPT_CHARS,
 	PRECHECK_TIMEOUT_MS,
-} from "./core/modules/schedules/prechecks.ts";
-export type {
-	Recurrence,
-	Weekday,
-} from "./core/modules/schedules/recurrence.ts";
-export type {
-	NewSchedule,
-	Schedule,
-	ScheduleChange,
-} from "./core/modules/schedules/schedule-store.ts";
-export type {
-	ResolvedSkill,
-	SkillCatalogEntry,
-	SkillDocument,
-	SkillSet,
-	SkillSource,
-	SkillVersion,
-} from "./core/modules/skills/skill-rules.ts";
-export { SkillConflictError } from "./core/modules/skills/skill-rules.ts";
-export type { SkillGroup } from "./core/modules/skills/skill-store.ts";
+	type Precheck,
+	type PrecheckContext,
+	type PrecheckFinding,
+	type PrecheckRegistry,
+	type PrecheckResult,
+	type PrecheckScope,
+	type PrecheckScriptContext,
+	type PrecheckScriptRunner,
+	type PrecheckTool,
+	PromptConflictError,
+	type PromptDocumentSpec,
+	type PromptDocuments,
+	type PromptDocumentView,
+	type PromptHandle,
+	type PromptMemory,
+	type PromptVersion,
+	type Recurrence,
+	type ResolvedSkill,
+	type Schedule,
+	type ScheduleChange,
+	type SkillCatalogEntry,
+	SkillConflictError,
+	type SkillDocument,
+	type SkillGroup,
+	type SkillSet,
+	type SkillSource,
+	type SkillVersion,
+	type TaskChange,
+	type TaskLedger,
+	TaskLedgerError,
+	type TaskLedgerView,
+	type TaskSession,
+	type TaskSummary,
+	type Weekday,
+} from "./core/modules/index.ts";
 export type {
 	ToolContribution,
 	ToolOutput,

@@ -1,0 +1,151 @@
+import type { TransactionSQL } from "bun";
+import type { Actor } from "./access.ts";
+import type { LedgerTask, TaskSession, TaskSummary } from "./ledger.ts";
+
+export interface TaskRow {
+	id: string;
+	version: number;
+	title: string;
+	description: string;
+	status: TaskSummary["status"];
+	assignee: string | null;
+	assignee_generation: string | null;
+	assignment_version: number;
+	handoff: string;
+	progress: string;
+	created_at: Date;
+	updated_at: Date;
+}
+
+interface LinkRow {
+	conversation_id: string;
+	session_agent: string;
+	at: Date;
+}
+
+type OptionalLink = LinkRow | { conversation_id: null; session_agent: null };
+
+export function link(
+	taskId: string,
+	row: LinkRow & { assignment_version: number },
+): TaskSession {
+	return {
+		taskId,
+		conversationId: row.conversation_id,
+		agent: row.session_agent,
+		assignmentVersion: row.assignment_version,
+		createdAt: row.at,
+	};
+}
+
+function summary(t: TaskRow, sessions: TaskSession[]) {
+	return {
+		id: t.id,
+		version: t.version,
+		status: t.status,
+		title: t.title,
+		description: t.description,
+		assignee: t.assignee,
+		assignmentVersion: t.assignment_version,
+		handoff: t.handoff,
+		progress: t.progress,
+		createdAt: t.created_at,
+		updatedAt: t.updated_at,
+		sessions,
+	};
+}
+
+/** Use the same predicate on a read and on the row that a change locks. PostgreSQL rechecks it
+ * after waiting on a concurrent assignment. An opaque id alone never confers access. */
+export function visible(tx: TransactionSQL, actor: Actor) {
+	const book = tx`t.team_id = ${actor.team} AND t.owner_id = ${actor.owner}`;
+	if (actor.manager) return book;
+	return tx`${book} AND t.id = ${actor.taskId}
+		AND t.assignee = ${actor.agent} AND t.assignee_generation = ${actor.generation}
+		AND EXISTS (SELECT 1 FROM ledger_events grant_event
+			WHERE grant_event.team_id = t.team_id AND grant_event.owner_id = t.owner_id
+			AND grant_event.task_id = t.id AND grant_event.assignment_version = t.assignment_version
+			AND grant_event.session_agent = t.assignee AND grant_event.conversation_id = ${actor.conversationId})`;
+}
+
+/** The task row is locked until this history is read, including on a write's return path. */
+export async function detail(
+	tx: TransactionSQL,
+	actor: Actor,
+	task: TaskRow,
+): Promise<LedgerTask> {
+	const rows: (LedgerTask["history"][number] &
+		OptionalLink & { assignment_version: number })[] = await tx`
+		SELECT version, at, agent, change, conversation_id, session_agent, assignment_version
+		FROM ledger_events
+		WHERE team_id = ${actor.team} AND owner_id = ${actor.owner} AND task_id = ${task.id}
+			AND (${actor.manager} OR (assignment_version = ${task.assignment_version}
+				AND (change->>'kind' = 'progress' OR conversation_id = ${actor.manager ? null : actor.conversationId})))
+		ORDER BY version`;
+	return {
+		...summary(
+			task,
+			rows.flatMap((row) => (row.conversation_id ? [link(task.id, row)] : [])),
+		),
+		history: rows
+			.filter((row) => actor.manager || row.change.kind === "progress")
+			.map(({ version, at, agent, change }) => ({
+				version,
+				at,
+				agent,
+				change,
+			})),
+	};
+}
+
+/** One snapshot for the task, search match and session links, even when an assignment races it. */
+export async function listTasks(
+	tx: TransactionSQL,
+	actor: Actor,
+	query: string,
+	status: TaskSummary["status"] | null,
+): Promise<TaskSummary[]> {
+	const rows: (TaskRow &
+		((LinkRow & { session_version: number }) | { conversation_id: null }))[] =
+		await tx`
+		SELECT t.*, s.conversation_id, s.session_agent, s.assignment_version AS session_version, s.at
+		FROM ledger_tasks t LEFT JOIN ledger_events s
+			ON s.team_id = t.team_id AND s.owner_id = t.owner_id AND s.task_id = t.id
+			AND s.conversation_id IS NOT NULL AND (${actor.manager} OR s.conversation_id = ${actor.manager ? null : actor.conversationId})
+		WHERE ${visible(tx, actor)} AND (${status}::text IS NULL OR t.status = ${status})
+			AND (strpos(lower(concat_ws(E'\n', t.title, t.description, t.handoff, t.progress, t.assignee)), lower(${query})) > 0
+				OR EXISTS (
+					SELECT 1 FROM ledger_events e WHERE e.team_id = t.team_id AND e.owner_id = t.owner_id AND e.task_id = t.id
+					AND (${actor.manager} OR (e.assignment_version = t.assignment_version AND e.change->>'kind' = 'progress'))
+					AND strpos(lower(concat_ws(E'\n', e.change->>'text', e.change->>'title', e.change->>'description', e.change->>'handoff')), lower(${query})) > 0
+				))
+		ORDER BY t.updated_at DESC, t.id, s.version`;
+	const tasks = new Map<string, ReturnType<typeof summary>>();
+	for (const row of rows) {
+		let item = tasks.get(row.id);
+		if (!item) {
+			item = summary(row, []);
+			tasks.set(row.id, item);
+		}
+		if (row.conversation_id)
+			item.sessions.push(
+				link(row.id, { ...row, assignment_version: row.session_version }),
+			);
+	}
+	return [...tasks.values()];
+}
+
+/** Execution lookup, not a way to browse old transcripts. Archive and reassignment both revoke it. */
+export async function currentSession(
+	tx: TransactionSQL,
+	actor: Actor,
+	id: string,
+) {
+	const [row]: (TaskRow & LinkRow)[] = await tx`
+		SELECT t.*, s.conversation_id, s.session_agent, s.at
+		FROM ledger_tasks t JOIN ledger_events s ON s.team_id = t.team_id AND s.owner_id = t.owner_id
+			AND s.task_id = t.id AND s.assignment_version = t.assignment_version AND s.session_agent = t.assignee
+		WHERE ${visible(tx, actor)} AND t.status = 'open' AND s.conversation_id = ${id}
+		FOR SHARE OF t`;
+	return row;
+}

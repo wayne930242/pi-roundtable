@@ -1,0 +1,117 @@
+import type { TransactionSQL } from "bun";
+import { isHelper } from "../../agents/agent-rules.ts";
+import type { AgentTurnScope, ChannelKey } from "../../domain/sessions.ts";
+import type { IdentityService } from "../../identity/identity-port.ts";
+import { SYSTEM_PRINCIPAL } from "../../identity/principal-store.ts";
+import type { Speaker } from "../../identity/speakers.ts";
+import type { AgentServer } from "../../plugin-api/services.ts";
+import { TaskLedgerError } from "./ledger.ts";
+
+export interface LedgerHost {
+	identity: IdentityService;
+	server: AgentServer;
+}
+
+interface TaskScope {
+	taskId: string;
+	conversationId: string;
+}
+
+export type Actor = { owner: string; team: string } & (
+	| { manager: true; agent: string | null }
+	| ({ manager: false; agent: string; generation: string } & TaskScope)
+);
+
+/** Snapshot the authenticated context before any await, but recheck its privileges on every call. */
+export function bindActor(
+	host: LedgerHost,
+	speaker: Speaker | undefined,
+	turn?: {
+		channel: ChannelKey;
+		agent: (AgentTurnScope & { task?: TaskScope }) | undefined;
+	},
+) {
+	const owner = speaker?.principalId;
+	const tier = speaker?.tier;
+	const scope = turn?.agent && { ...turn.agent };
+	const task = scope?.task && { ...scope.task };
+	const channel = turn?.channel;
+	const {
+		identity,
+		server: { team, directory },
+	} = host;
+	return async () => {
+		if (
+			!owner ||
+			owner === SYSTEM_PRINCIPAL ||
+			tier !== "owner" ||
+			(await identity.tierOf(owner)) !== "owner"
+		)
+			throw new TaskLedgerError("denied");
+		const teamId = team.teamId ?? team.guildId;
+		if (!teamId) throw new TaskLedgerError("denied");
+		const book = { owner, team: teamId };
+		return async (tx: TransactionSQL): Promise<Actor> => {
+			if (!turn) return { ...book, agent: null, manager: true };
+			if (
+				!scope ||
+				scope.group !== undefined ||
+				scope.session !== scope.home ||
+				channel !== scope.home
+			)
+				throw new TaskLedgerError("denied");
+			const agent = scope.name;
+			const current = await generation(tx, host, teamId, agent);
+			if (!current) throw new TaskLedgerError("denied");
+			// A delegated session remains a worker even when it runs the coordinator's definition.
+			if (scope.task !== undefined) {
+				if (
+					!task ||
+					typeof task.taskId !== "string" ||
+					typeof task.conversationId !== "string" ||
+					channel !== `agenttask:${task.conversationId}`
+				)
+					throw new TaskLedgerError("denied");
+				return {
+					...book,
+					agent,
+					manager: false,
+					generation: current,
+					taskId: task.taskId,
+					conversationId: task.conversationId,
+				};
+			}
+			const place = directory.placeOwner?.(scope.home);
+			if (
+				place?.kind !== "agent" ||
+				place.name !== agent ||
+				team.coordinator() !== agent
+			)
+				throw new TaskLedgerError("denied");
+			return { ...book, agent, manager: true };
+		};
+	};
+}
+
+/** A deleted name can be reused. Bind grants and session links to the definition that held it.
+ * Keep PostgreSQL's full timestamp precision; passing through a JS Date loses microseconds. */
+export async function generation(
+	tx: TransactionSQL,
+	host: LedgerHost,
+	team: string,
+	name: string,
+): Promise<string | undefined> {
+	const agent = host.server.directory.agent(name);
+	if (
+		!agent ||
+		agent.name !== name ||
+		agent.status !== "active" ||
+		isHelper(agent)
+	)
+		return undefined;
+	const [row]: { generation: string }[] = await tx`
+		SELECT extract(epoch FROM created_at)::text AS generation FROM agents
+		WHERE guild_id = ${team} AND name = ${name} AND status = 'active' AND parent IS NULL
+		FOR SHARE`;
+	return row?.generation;
+}

@@ -12,7 +12,11 @@ import { line } from "../packages/line/src/index.ts";
 import { mcpConnectors, remoteMcp } from "../packages/mcp/src/index.ts";
 import { webConsole } from "../packages/web/src/index.ts";
 import { webChat } from "../packages/webchat/src/index.ts";
-import { defineRoundtable, type RoundtablePlugin } from "../src/index.ts";
+import {
+	defineRoundtable,
+	type RoundtablePlugin,
+	taskLedger,
+} from "../src/index.ts";
 
 /**
  * The ledger ids a deployed database may already hold. A "once" migration is recorded as
@@ -115,6 +119,7 @@ export async function declaredMigrationIds(): Promise<MigrationIds> {
 		const ids: MigrationIds = { once: [], everyBoot: [] };
 		for (const plugin of [
 			...plugins,
+			taskLedger(),
 			...Object.values(packagePlugins()).flat(),
 		])
 			for (const migration of plugin.migrations ?? [])

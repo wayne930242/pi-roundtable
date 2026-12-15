@@ -264,6 +264,7 @@ The built-in plugins provide these, from the main entry:
 | `PRECHECKS` | `PrecheckRegistry` | `prechecks` | The host's named [prechecks](#prechecks-wake-a-schedule-only-when-it-has-work): `register`, `get`, `list`; and the runner of agents' precheck scripts: `useScriptRunner`, `scriptRunner` |
 | `MEMORY` | `MemoryStore` | `memory` (an addon) | `forSpeaker(principalId)` gives that principal's `SpeakerMemory`: `list`, `forPrompt`, `add`, `search`, `update`, `removeById`, `remove`; `MEMORY_KINDS` is `core`, `note`, `event` |
 | `AGENT_INBOX` | `AgentInbox` | `agent-inbox` | [Hand a request or report to an agent](#hand-a-request-or-report-to-an-agent) |
+| `TASK_LEDGER` | `TaskLedger` | `task-ledger` (opt in) | [Keep tasks and their session links](#keep-tasks-and-their-session-links) |
 | `BACKGROUND_TURNS` | `BackgroundTurns` | `modules` | `runScheduled`, `runDelegated`, and `runErrorReport` for the process's own logged errors |
 | `CHANNEL_CONTEXT` | `pi-roundtable` | value |
 | `ChannelContexts` | `pi-roundtable` | type |
@@ -3473,6 +3474,37 @@ Messages in a room are admitted by the agent server's claim like those in a Disc
 The claim reads the attachments of a room's message through the surface's `readAttachment`, so a ref the surface made is never fetched over the network; a surface without it has its refs downloaded from their URLs.
 `AGENTS.team.owns(key)` answers for a room too, only while its agent or group is active, and `AGENTS.team.coordinator()` names the coordinator, the agent in the entry channel, or on a host without Discord the one `coordinator` names.
 
+#### Keep tasks and their session links
+
+Register `taskLedger()` before the plugins that read `TASK_LEDGER` on a host with the built-in agent server and PostgreSQL.
+Each owner has a separate ledger on each team.
+For a signed-in owner, use the speaker the server authenticated:
+
+```ts
+const ledger = context.services.get(TASK_LEDGER);
+const book = ledger.forOwner(speaker);
+const draft = await book.create();
+const assigned = await book.change(draft, { kind: "assign", agent: "scout", handoff: "Check the figures." });
+const task = await book.change(assigned, { kind: "newSession" });
+```
+
+Assignment records a definition and an optional handoff summary.
+Each `newSession` adds a separate conversation ID to `task.sessions`, even for the same definition on the same task.
+Neither operation starts work.
+Before resuming a conversation, call `book.resolveSession(conversationId)` with the chosen ID.
+It returns `undefined` for a closed task or an earlier assignment, even if the same definition takes over again.
+`book.list({ query })` searches completed and archived tasks too, and `book.get(id)` includes their history.
+A `reopen` change keeps the same task and session links.
+Pass the version the caller saw to `change`; on `TaskLedgerError` with code `conflict`, read the task again.
+
+In a tool, call `ledger.forTurn(turn)` with the host's `ToolTurn`.
+Never pass the turn's speaker to `forOwner` or construct a turn from tool arguments.
+The coordinator in its own room can manage the owner's ledger.
+A delegated session can read its assigned task and record progress, even when it uses the coordinator's definition.
+Reassignment revokes the old sessions immediately.
+The next session sees the task and handoff summary, without the previous assignment's progress or conversation IDs.
+Only the owner and coordinator can look up those earlier links.
+
 #### Hand a request or report to an agent
 
 Get `AGENT_INBOX` from `services` during setup and call `deliver` when the tool runs.
@@ -5037,6 +5069,7 @@ Import from the entries listed below; source area files are internal.
 | `ListenerConfig` | `pi-roundtable` | type |
 | `LoadedSkill` | `pi-roundtable` | type |
 | `Locale` | `pi-roundtable` | type |
+| `LedgerTask` | `pi-roundtable` | type |
 | `LimitsConfig` | `pi-roundtable` | type |
 | `LogEntry` | `pi-roundtable` | type |
 | `LogFn` | `pi-roundtable` | type |
@@ -5208,6 +5241,14 @@ Import from the entries listed below; source area files are internal.
 | `ObserveFilter` | `pi-roundtable` | type |
 | `MessageObserver` | `pi-roundtable` | type |
 | `SYSTEM_PRINCIPAL` | `pi-roundtable` | value |
+| `TASK_LEDGER` | `pi-roundtable` | value |
+| `taskLedger` | `pi-roundtable` | value |
+| `TaskChange` | `pi-roundtable` | type |
+| `TaskLedger` | `pi-roundtable` | type |
+| `TaskLedgerError` | `pi-roundtable` | value |
+| `TaskLedgerView` | `pi-roundtable` | type |
+| `TaskSession` | `pi-roundtable` | type |
+| `TaskSummary` | `pi-roundtable` | type |
 | `THE_SPEAKER` | `pi-roundtable` | value |
 | `THREADS` | `pi-roundtable` | value |
 | `TIERS` | `pi-roundtable` | value |
