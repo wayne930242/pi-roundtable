@@ -8,6 +8,7 @@ import {
 	deferTask,
 	text,
 } from "./commands.ts";
+import { archiveSweep } from "./heartbeat.ts";
 import { history, historyFile } from "./history-reads.ts";
 import { historyWriter } from "./history-writes.ts";
 import {
@@ -27,8 +28,10 @@ import {
 import type { CardEvent } from "./status-flow.ts";
 import { project, statusCards } from "./status-store.ts";
 
-export function ledgerService(sql: SQL, host: LedgerHost): TaskLedger {
+export function ledgerService(sql: SQL, host: LedgerHost) {
 	const listeners = new Set<(book: Actor) => Promise<void>>();
+	const publish = (book: Actor) =>
+		Promise.allSettled([...listeners].map((notify) => notify(book)));
 	function view(authorize: ReturnType<typeof bindActor>): TaskLedgerView {
 		async function run<T>(
 			operation: (tx: TransactionSQL, actor: Actor) => Promise<T>,
@@ -48,8 +51,7 @@ export function ledgerService(sql: SQL, host: LedgerHost): TaskLedger {
 				actor,
 			}));
 			// Invalidate only after commit. A listener must not hold up a turn on network I/O.
-			if (changed)
-				await Promise.allSettled([...listeners].map((notify) => notify(actor)));
+			if (changed) await publish(actor);
 			return result;
 		}
 		const scoped: TaskLedgerView = {
@@ -165,8 +167,9 @@ export function ledgerService(sql: SQL, host: LedgerHost): TaskLedger {
 		bindTaskHistory(scoped, historyWriter(host, run));
 		return scoped;
 	}
-	return {
+	const ledger: TaskLedger = {
 		forOwner: (speaker) => view(bindActor(host, speaker)),
 		forTurn: (turn) => view(bindActor(host, turn.speaker, turn)),
 	};
+	return { ledger, sweep: archiveSweep(sql, host, publish) };
 }

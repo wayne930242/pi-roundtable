@@ -916,7 +916,7 @@
 		"src/core/builtin/discord.d.ts#DISCORD": "declare const DISCORD: ServiceKey<DiscordServices>;",
 		"src/core/builtin/discord.d.ts#DiscordServices": "interface DiscordServices {\n    connection: DiscordConnection;\n    \n    commands: CommandRegistrar;\n    \n    guard: CommandGuard;\n    \n    threads: DispatchThreads;\n    \n    poster: DiscordPoster;\n    \n    channelContext(message: InboundMessage, options?: ChannelContextOptions): Promise<ChannelContext | undefined>;\n    \n    readAttachment(request: AttachmentReadRequest): Promise<AttachmentBytes>;\n    \n    voice?: DiscordVoice;\n}",
 		"src/core/builtin/task-ledger.d.ts#TASK_LEDGER": "declare const TASK_LEDGER: ServiceKey<TaskLedger>;",
-		"src/core/builtin/task-ledger.d.ts#taskLedger": "declare function taskLedger(): RoundtablePlugin;",
+		"src/core/builtin/task-ledger.d.ts#taskLedger": "declare function taskLedger({ autoArchive, }?: {\n    autoArchive?: boolean;\n}): RoundtablePlugin;",
 		"src/core/config/access.d.ts#AccessConfig": "interface AccessConfig {\n    \n    owners: readonly AccessOwnerConfig[];\n    admins?: AccessTierConfig;\n    members?: AccessTierConfig;\n    \n    provisioning?: ProvisioningRule;\n    \n    backgroundStaleDays?: number;\n    \n    selfLink?: {\n        providers: readonly string[];\n    };\n}",
 		"src/core/config/access.d.ts#AccessOwnerConfig": "interface AccessOwnerConfig {\n    name: string;\n    pronouns?: Pronouns;\n    \n    principal?: string;\n    \n    identities?: readonly string[];\n}",
 		"src/core/config/access.d.ts#AccessTierConfig": "interface AccessTierConfig {\n    identities?: readonly string[];\n    roles?: readonly string[];\n    everyone?: boolean | readonly string[];\n}",

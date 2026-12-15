@@ -1,0 +1,220 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { TASK_LEDGER, taskLedger } from "../../builtin/task-ledger.ts";
+import { taskChannel } from "../../domain/task-channel.ts";
+import { AGENTS, IDENTITY, SCHEDULES } from "../../plugin-api/services.ts";
+import { describeDb } from "../../testing/database.ts";
+import { testHost } from "../../testing/test-host.ts";
+import type { LedgerTask } from "./ledger.ts";
+import { ledgerService } from "./service.ts";
+
+const day = 86_400_000;
+const now = new Date(Date.now() + 60 * day);
+const ago = (days: number, extra = 0) =>
+	new Date(now.getTime() - days * day + extra);
+
+async function boot(team: string, autoArchive = false) {
+	const host = await testHost({
+		discord: false,
+		config: {
+			access: { owners: [{ name: "Ada", principal: "ada" }] },
+			team: { id: team },
+			coordinator: "guide",
+			agents: [
+				{ name: "guide", displayName: "Guide", prompt: "Check the totals." },
+			],
+		},
+		plugins: [
+			taskLedger({ autoArchive }),
+			{
+				name: "desk",
+				setup: () => ({
+					surfaces: [
+						{
+							surface: "desk",
+							agentRooms: true,
+							agentRoomsOwnersOnly: true,
+							start: async () => undefined,
+							sendReply: async () => undefined,
+						},
+					],
+				}),
+			},
+		],
+	});
+	try {
+		const { services } = host.context;
+		const sql = host.context.database();
+		const server = services.get(AGENTS);
+		const identity = services.get(IDENTITY);
+		const schedules = services.get(SCHEDULES);
+		const speaker = await identity.speakerFor("ada");
+		const deadline = Date.now() + 3000;
+		while (!server.directory.agent("guide") && Date.now() < deadline)
+			await Bun.sleep(10);
+		const { ledger, sweep } = ledgerService(sql, { server, identity });
+		const book = ledger.forOwner(speaker);
+		return {
+			book,
+			server,
+			schedules,
+			sql,
+			stop: host.stop,
+			installed: services.get(TASK_LEDGER).forOwner(speaker),
+			sweep: () => sweep(schedules, now),
+			async age(task: LedgerTask, at: Date) {
+				await sql`UPDATE ledger_tasks SET updated_at = ${at} WHERE id = ${task.id} AND team_id = ${team}`;
+			},
+			async session(existing?: LedgerTask) {
+				const task = await book.change(
+					existing ?? (await book.create({ assignee: "guide" })),
+					{ kind: "newSession" },
+				);
+				const id = task.sessions.at(-1)?.conversationId;
+				if (!id) throw new Error("missing conversation");
+				return { task, id };
+			},
+		};
+	} catch (error) {
+		await host.stop();
+		throw error;
+	}
+}
+
+describeDb("task archive heartbeat", () => {
+	let h: Awaited<ReturnType<typeof boot>>;
+	beforeAll(async () => {
+		h = await boot(crypto.randomUUID());
+	});
+	afterAll(async () => {
+		await h?.stop();
+	});
+
+	test("the seventh and thirtieth day count, one millisecond early does not", async () => {
+		for (const days of [7, 30]) {
+			for (const extra of [1, 0]) {
+				let task = await h.book.create({ title: "Follow up" });
+				if (days === 7) task = await h.book.change(task, { kind: "complete" });
+				await h.age(task, ago(days, extra));
+				await h.sweep();
+				expect((await h.book.get(task.id))?.status).toBe(
+					extra ? task.status : "archived",
+				);
+			}
+		}
+	});
+
+	test("protect every live, waiting or blocked conversation, even if its sibling stopped", async () => {
+		for (const status of ["writing", "waiting", "blocked"] as const) {
+			const a = await h.session();
+			const b = await h.session(a.task);
+			const run = await h.book.startRun(a.id);
+			if (status === "writing") await run.update(1, status);
+			else await run.finish(1, status);
+			await (await h.book.startRun(b.id)).finish(1, "stopped");
+			await h.age(b.task, ago(31));
+			await h.sweep();
+			expect((await h.book.get(b.task.id))?.status).toBe("open");
+		}
+	});
+
+	test("use the last activity rather than the task edit; concurrent sweeps produce one change and one hint", async () => {
+		const { task, id } = await h.session();
+		await (await h.book.startRun(id)).finish(1, "idle");
+		await h.age(task, ago(45));
+		await h.sql`UPDATE ledger_status_cards SET updated_at = ${ago(30, 1)} WHERE conversation_id = ${id}`;
+		await h.sweep();
+		expect((await h.book.get(task.id))?.status).toBe("open");
+		await h.sql`UPDATE ledger_status_cards SET updated_at = ${ago(30)} WHERE conversation_id = ${id}`;
+		let hints = 0;
+		const unsubscribe = await h.book.onStatusChange(() => {
+			hints++;
+		});
+		try {
+			await Promise.all([h.sweep(), h.sweep()]);
+			expect(hints).toBe(1);
+		} finally {
+			unsubscribe();
+		}
+		const archived = await h.book.get(task.id);
+		if (!archived) throw new Error("missing archive");
+		expect(archived.status).toBe("archived");
+		expect(archived.version).toBe(task.version + 1);
+		expect(archived.history.at(-1)?.change).toEqual({ kind: "archive" });
+		expect((await h.book.history(id))?.session.conversationId).toBe(id);
+		await h.book.change(archived, { kind: "reopen" });
+		await h.age(archived, ago(0));
+		await h.sweep();
+		expect((await h.book.resolveSession(id))?.conversationId).toBe(id);
+	});
+
+	test("a scheduled turn protects only its task, including when completed", async () => {
+		const a = await h.session();
+		const b = await h.session();
+		await h.book.change(a.task, { kind: "complete" });
+		const channel = taskChannel(a.id);
+		const schedule = await h.schedules.create({
+			channel,
+			target: "guide",
+			title: "Check",
+			prompt: "Check.",
+			recurrence: { kind: "every", time: "09:00", everyDays: 1 },
+			nextRun: ago(-1),
+			createdById: "ada",
+			createdByName: "Ada",
+			createdTier: "owner",
+		});
+		try {
+			await h.sweep();
+			expect((await h.book.get(a.task.id))?.status).toBe("completed");
+			expect((await h.book.get(b.task.id))?.status).toBe("archived");
+		} finally {
+			await h.schedules.remove(schedule.id, channel);
+		}
+		await h.sweep();
+		expect((await h.book.get(a.task.id))?.status).toBe("archived");
+	});
+
+	test("a held action survives; a turn starting during the check wins", async () => {
+		const held = await h.session();
+		const race = await h.session();
+		const runtime = h.server.runtime;
+		const original = runtime.heldActions;
+		runtime.heldActions = async (key) => {
+			if (key === taskChannel(held.id))
+				return {
+					selectionId: "guide",
+					heldAt: now,
+					calls: [{ tool: "report", action: "send", input: "{}" }],
+				};
+			if (key === taskChannel(race.id)) await h.book.startRun(race.id);
+			return undefined;
+		};
+		try {
+			await h.sweep();
+			expect((await h.book.get(held.task.id))?.status).toBe("open");
+			expect((await h.book.get(race.task.id))?.status).toBe("open");
+		} finally {
+			runtime.heldActions = original;
+		}
+	});
+});
+
+describeDb("archive on restart", () => {
+	test("off by default; when enabled sweep on boot and preserve search", async () => {
+		const team = crypto.randomUUID();
+		const h = await boot(team);
+		const task = await h.book.create({ title: "Missing invoice" });
+		await h.age(task, new Date(Date.now() - 31 * day));
+		await h.stop();
+		for (const enabled of [false, true]) {
+			const restarted = await boot(team, enabled);
+			try {
+				const [item] = await restarted.installed.list({ query: "invoice" });
+				expect(item?.id).toBe(task.id);
+				expect(item?.status).toBe(enabled ? "archived" : "open");
+			} finally {
+				await restarted.stop();
+			}
+		}
+	});
+});

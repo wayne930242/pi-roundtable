@@ -2,6 +2,7 @@ import { Type } from "typebox";
 import { type ServiceKey, serviceKey } from "../contract/services.ts";
 import type { SessionTool } from "../domain/sessions.ts";
 import { TASK_TOOL_GROUP } from "../domain/task-channel.ts";
+import { archiveHeartbeat } from "../modules/task-ledger/heartbeat.ts";
 import { historyMigration } from "../modules/task-ledger/history-schema.ts";
 import {
 	type TaskLedger,
@@ -14,7 +15,7 @@ import {
 import { ledgerService } from "../modules/task-ledger/service.ts";
 import { defineTool, ToolRefusal } from "../plugin-api/define.ts";
 import type { RoundtablePlugin } from "../plugin-api/plugin.ts";
-import { AGENTS, IDENTITY } from "../plugin-api/services.ts";
+import { AGENTS, IDENTITY, SCHEDULES } from "../plugin-api/services.ts";
 
 export const TASK_LEDGER: ServiceKey<TaskLedger> = serviceKey<TaskLedger>(
 	"roundtable.task-ledger",
@@ -60,20 +61,32 @@ function followUp(ledger: TaskLedger): SessionTool {
 }
 
 /** Opt in before registering the plugins that read the ledger. Only task conversations can file follow-ups. */
-export function taskLedger(): RoundtablePlugin {
+export function taskLedger({
+	autoArchive = false,
+}: {
+	autoArchive?: boolean;
+} = {}): RoundtablePlugin {
 	return {
 		name: "task-ledger",
 		migrations: [ledgerMigration, statusMigration, historyMigration],
-		requires: [AGENTS, IDENTITY],
+		requires: autoArchive ? [AGENTS, IDENTITY, SCHEDULES] : [AGENTS, IDENTITY],
 		provides: [TASK_LEDGER],
 		setup(context) {
 			const { services } = context;
-			const ledger = ledgerService(context.database(), {
+			const { ledger, sweep } = ledgerService(context.database(), {
 				identity: services.get(IDENTITY),
 				server: services.get(AGENTS),
 			});
 			services.provide(TASK_LEDGER, ledger);
 			return {
+				services: autoArchive
+					? [
+							archiveHeartbeat(
+								() => sweep(services.get(SCHEDULES)),
+								context.logger,
+							),
+						]
+					: [],
 				sessionTools: [followUp(ledger)],
 				toolTiers: { task_defer: "owner" },
 			};

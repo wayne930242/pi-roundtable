@@ -3491,6 +3491,12 @@ The claim reads the attachments of a room's message through the surface's `readA
 
 Register `taskLedger()` before the plugins that read `TASK_LEDGER` on a host with the built-in agent server and PostgreSQL.
 Each owner has a separate ledger on each team.
+By default, only a manager can archive a task.
+With `taskLedger({ autoArchive: true })`, the host checks at startup and once an hour.
+It archives completed tasks after seven days and unstarted or paused tasks after thirty days without activity.
+A running turn, a request for an answer or approval, a blocked conversation or an outstanding schedule keeps the task out of the archive.
+Archiving keeps the conversations and their files.
+
 For a signed-in owner, use the speaker the server authenticated:
 
 ```ts
