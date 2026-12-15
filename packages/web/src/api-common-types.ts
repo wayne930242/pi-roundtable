@@ -34,6 +34,8 @@ export interface ConfigView {
 		modes?: false;
 		/** `chats` when the host opens the app on the chat list; absent for the arranged room list. */
 		home?: "chats";
+		/** On bare entry only, use the visible agent room marked `coordinator`, never the `home` fallback. */
+		openCoordinator?: true;
 	};
 	/** The visitor's tier. Sent only where the host admits more than its owners (`admission: "access"`). */
 	tier?: AppTier;

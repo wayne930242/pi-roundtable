@@ -281,6 +281,7 @@ async function build(
 						protocol: APP_PROTOCOL,
 						...(settings.modes ? {} : { modes: false as const }),
 						...(settings.home === "chats" ? { home: "chats" as const } : {}),
+						...(settings.openCoordinator && { openCoordinator: true as const }),
 					},
 				}
 			: {}),

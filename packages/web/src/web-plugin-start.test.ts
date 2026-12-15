@@ -195,6 +195,20 @@ describe("refuses to start", () => {
 		).toThrow("appearance.home must be rooms or chats");
 	});
 
+	test("coordinator entry requires explicit opt-in", () => {
+		expect(resolveOptions(base()).openCoordinator).toBe(false);
+		expect(
+			resolveOptions({ ...base(), appearance: { openCoordinator: false } })
+				.openCoordinator,
+		).toBe(false);
+		expect(() =>
+			webConsole({
+				...base(),
+				appearance: { openCoordinator: "false" },
+			} as never),
+		).toThrow("appearance.openCoordinator must be a boolean");
+	});
+
 	test("a notes-less console needs no owner id", () => {
 		expect(() =>
 			webConsole({ ...base(), ownerId: undefined, panes: ["conversations"] }),
