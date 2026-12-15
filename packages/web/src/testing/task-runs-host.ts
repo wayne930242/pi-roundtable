@@ -31,6 +31,7 @@ export async function boot(locale?: string, link?: LinkProver) {
 	const checks = new Map<string, Promise<void>>();
 	const expiresAt = new Date(Date.now() + 3_600_000);
 	const pending = new Map<string, (value: TurnResult) => void>();
+	const actor = { provider: "runs", subject: "owner", name: "owner" };
 	const switching = { provider: "runs", subject: "switch", name: "Switch" };
 	const host = await testHost({
 		discord: false,
@@ -109,6 +110,7 @@ export async function boot(locale?: string, link?: LinkProver) {
 				verifier(request) {
 					const name = request.headers.get("x-actor");
 					if (!name) return refuse("not signed in");
+					if (name === "owner") return admitAs(actor, expiresAt);
 					if (name === "switch") {
 						switching.subject = name;
 						return admitAs(switching);
@@ -148,6 +150,7 @@ export async function boot(locale?: string, link?: LinkProver) {
 		holds,
 		holdsAtDispatch,
 		checks,
+		actor,
 		expiresAt,
 		queue,
 		stops,

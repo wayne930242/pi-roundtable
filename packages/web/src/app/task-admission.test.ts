@@ -24,14 +24,19 @@ describeDb("task admission after an account is unlinked", () => {
 	let app: Awaited<ReturnType<typeof boot>>;
 	let forOwner: TaskLedger["forOwner"];
 	const linked = new Set([owner, principal("other")]);
+	let duringProof: (() => Promise<void>) | undefined;
 	beforeAll(async () => {
 		app = await boot(undefined, {
 			provider: "crm",
 			label: "CRM",
-			status: async (id) =>
-				linked.has(id)
+			status: async (id) => {
+				const interrupt = duringProof;
+				duringProof = undefined;
+				await interrupt?.();
+				return linked.has(id)
 					? { linked: { subject: id, linkedAt: new Date(0) } }
-					: {},
+					: {};
+			},
 			unlink: async (id) => {
 				linked.delete(id);
 			},
@@ -42,6 +47,8 @@ describeDb("task admission after an account is unlinked", () => {
 		forOwner = app.ledger.forOwner;
 	}, 30_000);
 	afterEach(() => {
+		duringProof = undefined;
+		app.actor.subject = "owner";
 		app.ledger.forOwner = forOwner;
 		for (const id of [owner, principal("other")]) {
 			linked.add(id);
@@ -75,10 +82,14 @@ describeDb("task admission after an account is unlinked", () => {
 		};
 	}
 
-	async function refused(response: Response) {
-		expect(linked.has(owner)).toBe(false);
+	async function hidden(response: Response) {
 		expect(response.status).toBe(404);
 		expect(await response.json()).toEqual({ error: "There is no such API." });
+	}
+
+	async function refused(response: Response) {
+		expect(linked.has(owner)).toBe(false);
+		await hidden(response);
 	}
 
 	async function prepared() {
@@ -210,6 +221,135 @@ describeDb("task admission after an account is unlinked", () => {
 			off();
 		}
 	});
+
+	for (const phase of ["history", "dispatch", "stop"]) {
+		test(`unlinking in the last live assignment lookup vetoes ${phase}`, async () => {
+			const { task, id, path, channel } = await prepared();
+			const before = app.turns.length;
+			const stops = app.stops.length;
+			let published = false;
+			const off = await app.book.onStatusChange(() => {
+				published = true;
+			});
+			onBook((book) => {
+				let lookups = 0;
+				book.resolveSession = after(book.resolveSession, () => {
+					// Stop resolves once in the route, once on open and once inside stop().
+					const atEffect =
+						phase === "stop"
+							? ++lookups === 3
+							: phase === "history"
+								? app.holds.includes(channel)
+								: published;
+					if (atEffect) loseLink();
+				});
+			});
+			try {
+				const response =
+					phase === "stop"
+						? await rest(
+								app,
+								`${path}/stop`,
+								post({ assignmentVersion: task.assignmentVersion }),
+							)
+						: await rest(
+								app,
+								`${path}/send`,
+								post({ ...revision(task), text: "go" }),
+							);
+				expect(linked.has(owner)).toBe(false);
+				expect(app.stops.length).toBe(stops);
+				expect(app.turns.length).toBe(before);
+				expect(
+					(await app.book.history(id))?.messages.map((m) => m.text),
+				).toEqual(phase === "dispatch" ? ["go"] : []);
+				if (phase === "dispatch")
+					expect(
+						(await app.book.statusCards()).find((c) => c.conversationId === id)
+							?.status,
+					).toBe("blocked");
+				await hidden(response);
+			} finally {
+				off();
+			}
+		});
+	}
+
+	for (const phase of ["history", "dispatch"]) {
+		test(`editing the task during the required link check vetoes ${phase}`, async () => {
+			const { task, id, path, channel } = await prepared();
+			const before = app.turns.length;
+			let armed = false;
+			function arm() {
+				if (armed) return;
+				armed = true;
+				app.onboarding.changed(owner);
+				duringProof = async () => {
+					await app.book.change(task, {
+						kind: "edit",
+						title: task.title,
+						description: "updated",
+					});
+				};
+			}
+			const release = Promise.withResolvers<void>();
+			const off =
+				phase === "dispatch" ? await app.book.onStatusChange(arm) : undefined;
+			if (phase === "history") app.checks.set(channel, release.promise);
+			const request = rest(
+				app,
+				`${path}/send`,
+				post({ ...revision(task), text: "go" }),
+			);
+			try {
+				if (phase === "history") {
+					await until(async () => app.holds.includes(channel) || undefined);
+					arm();
+					release.resolve();
+				}
+				const response = await request;
+				expect((await app.book.get(task.id))?.description).toBe("updated");
+				expect(
+					(await app.book.history(id))?.messages.map((m) => m.text),
+				).toEqual(phase === "dispatch" ? ["go"] : []);
+				expect(app.turns.length).toBe(before);
+				expect(response.status).toBe(409);
+			} finally {
+				release.resolve();
+				await request;
+				app.checks.delete(channel);
+				off?.();
+			}
+		});
+	}
+
+	for (const action of ["detail", "status", "write"]) {
+		test(`the original credential must still stand after a slow ${action} link check`, async () => {
+			const { task, id } = await prepared();
+			if (action === "status") await app.book.startRun(id);
+			function invalidate() {
+				app.onboarding.changed(owner);
+				duringProof = async () => {
+					app.actor.subject = "other";
+				};
+			}
+			onBook((book) => {
+				if (action === "write") invalidate();
+				else if (action === "detail") book.get = after(book.get, invalidate);
+				else book.statusCards = after(book.statusCards, invalidate);
+			});
+			const response = await rest(
+				app,
+				action === "status" ? "tasks/status" : `tasks/${task.id}`,
+				action === "write"
+					? post({ version: task.version, change: { kind: "complete" } })
+					: {},
+			);
+			expect(app.actor.subject).toBe("other");
+			expect(await app.book.get(task.id)).toEqual(task);
+			await hidden(response);
+		});
+	}
 
 	test("a turn that already started cannot return its receipt after unlinking", async () => {
 		const { task, path, channel } = await prepared();
