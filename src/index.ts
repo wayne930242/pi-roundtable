@@ -375,7 +375,9 @@ export {
 	type TaskLedger,
 	TaskLedgerError,
 	type TaskLedgerView,
+	type TaskRunLease,
 	type TaskSession,
+	type TaskStatusCard,
 	type TaskSummary,
 	type Weekday,
 } from "./core/modules/index.ts";

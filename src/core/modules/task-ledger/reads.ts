@@ -140,12 +140,13 @@ export async function currentSession(
 	tx: TransactionSQL,
 	actor: Actor,
 	id: string,
+	lock: "read" | "write" = "read",
 ) {
 	const [row]: (TaskRow & LinkRow)[] = await tx`
 		SELECT t.*, s.conversation_id, s.session_agent, s.at
 		FROM ledger_tasks t JOIN ledger_events s ON s.team_id = t.team_id AND s.owner_id = t.owner_id
 			AND s.task_id = t.id AND s.assignment_version = t.assignment_version AND s.session_agent = t.assignee
 		WHERE ${visible(tx, actor)} AND t.status = 'open' AND s.conversation_id = ${id}
-		FOR SHARE OF t`;
+		${lock === "write" ? tx`FOR UPDATE OF t` : tx`FOR SHARE OF t`}`;
 	return row;
 }

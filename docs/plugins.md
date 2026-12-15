@@ -3505,6 +3505,27 @@ Reassignment revokes the old sessions immediately.
 The next session sees the task and handoff summary, without the previous assignment's progress or conversation IDs.
 Only the owner and coordinator can look up those earlier links.
 
+#### Show the status of a task conversation
+
+Inside the conversation queue, call `await book.startRun(conversationId)` once when the verified turn starts.
+Opening a conversation or assigning a task creates no card.
+The returned `TaskRunLease` accepts activity labels, never tool arguments or reply text.
+Number events at the source, starting at one for each turn.
+For example, call `await lease.update(1, "writing")` and then `await lease.finish(2, "idle")` when the agent finishes its reply.
+A late event from an older turn returns `false`.
+Only `book.change(task, { kind: "complete" })` marks the task done.
+
+For a manager, `await book.statusCards()` returns one `TaskStatusCard` per started conversation, oldest placement first.
+Match cards by `conversationId` and apply newer `revision` values in place.
+Use `placedAt` to interleave cards with messages and `placement` to order cards within a millisecond.
+Only a change to `waiting`, `blocked` or `done` moves an existing card to the end.
+Earlier assignments remain visible and read-only.
+Check `book.resolveSession` again before resuming work.
+
+Subscribe with `const off = await book.onStatusChange(refresh)` before the first read and call `off()` on disconnect.
+The callback signals a committed change on this host and carries no data.
+Read the snapshot again on each signal and on reconnect.
+
 #### Hand a request or report to an agent
 
 Get `AGENT_INBOX` from `services` during setup and call `deliver` when the tool runs.
@@ -5247,7 +5268,9 @@ Import from the entries listed below; source area files are internal.
 | `TaskLedger` | `pi-roundtable` | type |
 | `TaskLedgerError` | `pi-roundtable` | value |
 | `TaskLedgerView` | `pi-roundtable` | type |
+| `TaskRunLease` | `pi-roundtable` | type |
 | `TaskSession` | `pi-roundtable` | type |
+| `TaskStatusCard` | `pi-roundtable` | type |
 | `TaskSummary` | `pi-roundtable` | type |
 | `THE_SPEAKER` | `pi-roundtable` | value |
 | `THREADS` | `pi-roundtable` | value |

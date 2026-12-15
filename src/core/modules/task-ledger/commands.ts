@@ -7,6 +7,7 @@ import {
 	type TaskSummary,
 } from "./ledger.ts";
 import { detail, type TaskRow, visible } from "./reads.ts";
+import { projectAssignment } from "./status-store.ts";
 import { transition } from "./transitions.ts";
 
 export function text(value: string): string {
@@ -108,6 +109,7 @@ export async function applyChange(
 	if (!task) throw new TaskLedgerError("not-found");
 	if (task.version !== version) throw new TaskLedgerError("conflict");
 	const status = transition(task.status, change.kind, actor.manager);
+	const assignmentVersion = task.assignment_version;
 	if (change.kind === "assign") {
 		task.assignee = change.agent;
 		task.assignee_generation = await assignment(
@@ -137,5 +139,13 @@ export async function applyChange(
 			handoff = ${task.handoff}, progress = ${task.progress}
 		WHERE ${visible(tx, actor)} AND t.id = ${id} AND t.version = ${version}
 		RETURNING *`;
-	return record(tx, actor, row, change);
+	const result = await record(tx, actor, row, change);
+	const kind = change.kind;
+	const changed =
+		(kind === "assign" ||
+			kind === "complete" ||
+			kind === "archive" ||
+			kind === "reopen") &&
+		(await projectAssignment(tx, actor, id, assignmentVersion, kind));
+	return { result, changed };
 }
