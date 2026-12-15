@@ -1,5 +1,6 @@
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import type { HoldRefusal, TurnProgress } from "../domain/progress.ts";
+import { isLedgerTool } from "../domain/task-tool-names.ts";
 
 /** How long text is joined before it is sent, so a fast stream costs a few events a second. */
 export const PROGRESS_INTERVAL_MS = 250;
@@ -98,7 +99,7 @@ export function progressReporter(
 		toolStart(id, tool, args) {
 			if (closed) return;
 			flush();
-			const preview = toolPreview(args);
+			const preview = isLedgerTool(tool) ? undefined : toolPreview(args);
 			send({
 				type: "tool_start",
 				id,

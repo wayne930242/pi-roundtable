@@ -234,6 +234,7 @@ export type {
 	TransientTask,
 	TurnSelection,
 } from "./core/domain/sessions.ts";
+export { isLedgerTool } from "./core/domain/task-tool-names.ts";
 export {
 	type TurnLimit,
 	type TurnTimeout,

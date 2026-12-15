@@ -15,3 +15,8 @@ export const LEDGER_TOOLS = [
 ] as const;
 
 export type LedgerToolName = (typeof LEDGER_TOOLS)[number];
+
+/** Ledger arguments and results are private even when a call ends before it gets an owner tag. */
+export function isLedgerTool(name: string): boolean {
+	return LEDGER_TOOLS.some((tool) => tool === name);
+}

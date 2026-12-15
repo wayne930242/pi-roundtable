@@ -75,6 +75,7 @@
 			"groupRoomKey",
 			"helperSurface",
 			"isHelper",
+			"isLedgerTool",
 			"migrateDatabase",
 			"parseChannelKey",
 			"promptScope",

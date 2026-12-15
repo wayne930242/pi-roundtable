@@ -12,6 +12,7 @@ import { join } from "node:path";
 import {
 	type ChannelKey,
 	type ConversationRecord,
+	isLedgerTool,
 	parseChannelKey,
 } from "pi-roundtable";
 import { channelSegment, textOf } from "pi-roundtable/kit";
@@ -364,7 +365,9 @@ function entryOf(
 		const text = textOf(content).trim();
 		const calls = Array.isArray(content)
 			? content.flatMap((part) =>
-					part?.type === "toolCall" && typeof part.name === "string"
+					part?.type === "toolCall" &&
+					typeof part.name === "string" &&
+					!isLedgerTool(part.name)
 						? [{ name: part.name, preview: callPreview(part.arguments) }]
 						: [],
 				)
@@ -377,16 +380,19 @@ function entryOf(
 			...(calls.length > 0 ? { calls } : {}),
 		};
 	}
-	if (role === "toolResult")
+	if (role === "toolResult") {
+		// A tail read may start after the call, and a failed result may have no owner tag.
+		const { toolName } = line.message;
+		if (typeof toolName === "string" && isLedgerTool(toolName))
+			return undefined;
 		return {
 			role: "tool",
 			...base,
 			text: clip(textOf(content), MAX_TOOL_TEXT_CHARS),
-			...(typeof line.message.toolName === "string"
-				? { tool: line.message.toolName }
-				: {}),
+			...(typeof toolName === "string" ? { tool: toolName } : {}),
 			...(line.message.isError === true ? { failed: true } : {}),
 		};
+	}
 	return undefined;
 }
 

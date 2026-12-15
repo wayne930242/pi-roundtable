@@ -3491,6 +3491,7 @@ The claim reads the attachments of a room's message through the surface's `readA
 
 Register `taskLedger()` before the plugins that read `TASK_LEDGER` on a host with the built-in agent server and PostgreSQL.
 Each owner has a separate ledger on each team.
+If your plugin shows progress or transcripts to other people, use `isLedgerTool(name)` to omit ledger arguments and results, even when a call failed or never finished.
 By default, only a manager can archive a task.
 With `taskLedger({ autoArchive: true })`, the host checks at startup and once an hour.
 It archives completed tasks after seven days and unstarted or paused tasks after thirty days without activity.
@@ -5316,6 +5317,7 @@ Import from the entries listed below; source area files are internal.
 | `SYSTEM_PRINCIPAL` | `pi-roundtable` | value |
 | `TASK_LEDGER` | `pi-roundtable` | value |
 | `taskLedger` | `pi-roundtable` | value |
+| `isLedgerTool` | `pi-roundtable` | value |
 | `OpenTaskConversation` | `pi-roundtable` | type |
 | `TaskChange` | `pi-roundtable` | type |
 | `TaskConversation` | `pi-roundtable` | type |
