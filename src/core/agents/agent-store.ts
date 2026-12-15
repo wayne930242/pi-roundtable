@@ -56,18 +56,20 @@ export {
 	MIN_GROUP_MEMBERS,
 } from "./agent-rules.ts";
 
+/** Write with a permanent agent's availability change, then notify after commit. */
+type AvailabilityProjection = (
+	tx: TransactionSQL,
+	team: string,
+	name: string,
+) => Promise<() => Promise<void>>;
+
 /**
  * Agents, groups, and group messages, in the database. Agents and groups are also held
  * in memory, because every inbound message asks and only this process changes them.
  */
 export class PgAgentStore extends AgentGroupStore implements AgentDirectory {
 	readonly #prompts: PromptHistory;
-	/** An optional projection of permanent agents' availability. Return the post-commit notifier. */
-	projectAvailability?: (
-		tx: TransactionSQL,
-		team: string,
-		name: string,
-	) => Promise<() => Promise<void>>;
+	#projectAvailability: AvailabilityProjection | undefined;
 	/** Agent messages the host stopped before delivering them. */
 	readonly outbox: AgentOutbox;
 	/** The conversation each agent last ran a turn in. */
@@ -131,6 +133,11 @@ export class PgAgentStore extends AgentGroupStore implements AgentDirectory {
 		this.dressed.clear();
 		for (const row of agents) this.keepAgentRow(row);
 		for (const row of groups) this.groupMap.set(row.name, toGroup(row));
+	}
+
+	/** A plugin may attach its projection during setup, before the team starts. */
+	projectAvailabilityWith(project: AvailabilityProjection): void {
+		this.#projectAvailability = project;
 	}
 
 	/** Lets `placeOwner` read keys the way the team does: through the host's place providers. */
@@ -333,7 +340,7 @@ export class PgAgentStore extends AgentGroupStore implements AgentDirectory {
 				? statements.archiveAgent(name)
 				: statements.restoreAgent(name, channelId ?? null));
 			if (rows[0]?.parent === null && this.agent(name)?.status !== status)
-				notify = await this.projectAvailability?.(tx, this.teamId, name);
+				notify = await this.#projectAvailability?.(tx, this.teamId, name);
 			return rows;
 		};
 		const rows =

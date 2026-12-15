@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import * as core from "../../../index.ts";
 import { testHost } from "../../../testing.ts";
+import { PgAgentStore } from "../../agents/agent-store.ts";
+import { ServiceRegistry } from "../../registry/services.ts";
 import { describeDb } from "../../testing/database.ts";
 import { statusFlow } from "./status-flow.ts";
 
@@ -57,6 +59,7 @@ async function boot(team: string) {
 		};
 		return {
 			ada,
+			context: host.context,
 			ledger,
 			server,
 			turn,
@@ -473,6 +476,45 @@ describeDb("status of a started ledger conversation", () => {
 });
 
 describeDb("agent availability on task cards", () => {
+	test("the host and the ledger may load separate copies of the agent store", async () => {
+		const team = crypto.randomUUID();
+		const { context, server, ada, stop } = await boot(team);
+		try {
+			// Bun evaluates a plain path with a new query as a distinct module.
+			const path = `${import.meta.dir}/../../agents/agent-store.ts?copy=host`;
+			const copy = (await import(
+				path
+			)) as typeof import("../../agents/agent-store.ts");
+			const directory = await copy.PgAgentStore.attach(
+				context.database(),
+				team,
+			);
+			expect(directory).not.toBeInstanceOf(PgAgentStore);
+			const plugin = core.taskLedger();
+			const services = new ServiceRegistry([plugin]);
+			services.preset(core.AGENTS, { ...server, directory });
+			services.preset(core.IDENTITY, context.services.get(core.IDENTITY));
+			await services.setUp(plugin, () =>
+				plugin.setup({ ...context, services: services.forPlugin(plugin) }),
+			);
+			const owner = services.get(core.TASK_LEDGER).forOwner(ada);
+			const { id } = await session(owner);
+			const lease = await owner.startRun(id);
+			let hints = 0;
+			const off = await owner.onStatusChange(() => hints++);
+			await directory.archiveAgent("scout");
+			await directory.restoreAgent("scout");
+			off();
+			expect({
+				hints,
+				revision: (await card(owner, id)).revision,
+				accepted: await lease.update(1, "blocked"),
+			}).toEqual({ hints: 2, revision: 3, accepted: false });
+		} finally {
+			await stop();
+		}
+	});
+
 	test("restore never revives a pre-archive lease, even one silent throughout the archive", async () => {
 		const { owner, guide, server, stop } = await boot(crypto.randomUUID());
 		try {
