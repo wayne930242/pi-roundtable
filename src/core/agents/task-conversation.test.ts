@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import {
 	fauxAssistantMessage,
+	fauxToolCall,
 	type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import { NO_ATTACHMENTS } from "../domain/attachment.ts";
@@ -10,6 +11,7 @@ import type { TurnRequest } from "../domain/ports.ts";
 import type { Speaker } from "../identity/speakers.ts";
 import { turnYolo } from "../runtime/extensions/yolo.ts";
 import { describeDb } from "../testing/database.ts";
+import { FakeRunner } from "../testing/fake-runner.ts";
 import {
 	disposeRunnerHosts,
 	runnerHost,
@@ -324,6 +326,54 @@ describeDb("task conversations", () => {
 		expect(fx.runtime.turns.at(-1)?.speaker.tier).toBe("member");
 		expect(fx.runtime.turns.at(-1)?.confirmed).toBeUndefined();
 	});
+
+	test("a Pi task handoff neither spends nor cancels a held call before the human answers", async () => {
+		as();
+		const ledger = manager();
+		const a = await fx.team.taskConversation(OWNER_SPEAKER, ledger, A);
+		const b = await fx.team.taskConversation(OWNER_SPEAKER, ledger, B);
+		const runner = new FakeRunner();
+		const command = "echo note > /outside.txt";
+		const attempt = () => [
+			fauxAssistantMessage([fauxToolCall("bash", { command })], {
+				stopReason: "toolUse",
+			}),
+			fauxAssistantMessage("noted"),
+		];
+		const runtime = await runnerHost({
+			agentTools: "full",
+			runner,
+			modes: {
+				peek: () => ({ yolo: true, longRunning: false }),
+				autoApproved: () => undefined,
+			},
+			steps: [
+				...attempt(),
+				...attempt(),
+				fauxAssistantMessage("summary received"),
+				...attempt(),
+				fauxAssistantMessage("cancelled"),
+			],
+		});
+		fx.runtime.runTurn = runtime.runTurn.bind(runtime);
+		fx.runtime.heldActions = runtime.heldActions.bind(runtime);
+		const executions = () => runner.calls.filter((call) => call.op === "exec");
+		expect(await a.run("write A")).toMatchObject({ ok: true });
+		expect(await b.run("write B")).toMatchObject({ ok: true });
+		const heldA = await runtime.heldActions(a.channel);
+		const heldB = await runtime.heldActions(b.channel);
+		expect(heldA?.calls).toHaveLength(1);
+		expect(heldB?.calls).toHaveLength(1);
+		expect(await a.handoff("yes")).toMatchObject({ ok: true });
+		expect(executions()).toEqual([]);
+		expect(await runtime.heldActions(a.channel)).toEqual(heldA);
+		expect(await a.run("yes")).toMatchObject({ ok: true });
+		expect(executions()).toHaveLength(1);
+		expect(await runtime.heldActions(a.channel)).toBeUndefined();
+		expect(await runtime.heldActions(b.channel)).toEqual(heldB);
+		expect(await b.run("cancel")).toMatchObject({ ok: true });
+		expect(await runtime.heldActions(b.channel)).toBeUndefined();
+	}, 15_000);
 
 	test("only the room selects, registers and advertises permanent agent creation", async () => {
 		as();
