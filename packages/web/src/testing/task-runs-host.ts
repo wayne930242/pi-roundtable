@@ -18,7 +18,7 @@ import { ORIGIN } from "./e-host.ts";
 
 export const principal = (name: string) => `task-runs-${name}`;
 
-export async function boot() {
+export async function boot(locale?: string) {
 	const dataDir = mkdtempSync(join(tmpdir(), "task-runs-"));
 	const socket = join(dataDir, "app.sock");
 	const assetDir = join(dataDir, "assets");
@@ -104,6 +104,7 @@ export async function boot() {
 				admission: "access",
 				panes: { owner: ["rooms", "profile"], member: ["profile"] },
 				appearance: { openCoordinator: true },
+				...(locale && { presentation: { locale } }),
 				verifier(request) {
 					const name = request.headers.get("x-actor");
 					if (!name) return refuse("not signed in");

@@ -151,6 +151,9 @@ describeDb("the owner's task conversations over HTTP", () => {
 		expect(app.turns.length).toBe(before + 1);
 		const request = app.turns[before];
 		expect(request?.provenance).toBe("handoff");
+		expect(request?.text).toEndWith(
+			"Task: Book title\n\nDescription: Check totals\n\nHandoff summary: yes, approved",
+		);
 		expect(request?.byMessage).not.toBe(true);
 		expect(request?.confirmed).not.toBe(true);
 		for (const text of [task.title, task.description, task.handoff])
@@ -636,4 +639,41 @@ describeDb("the owner's task conversations over HTTP", () => {
 		expect(await app.book.get(task.id)).toEqual(archived);
 		expect(app.turns.length).toBe(before);
 	});
+});
+
+describeDb("localized task conversations", () => {
+	test("handoff labels use the host locale without translating stored values or accepting an approval", async () => {
+		const local = await boot("zh-TW");
+		try {
+			const draft = await local.book.create({
+				title: "Budget $&",
+				description: "Task: totals",
+			});
+			const assigned = await local.book.change(draft, {
+				kind: "assign",
+				agent: "scout",
+				handoff: "yes",
+			});
+			const created = await local.book.change(assigned, { kind: "newSession" });
+			const session = created.sessions[0];
+			if (!session) throw new Error("missing conversation");
+			const route = `${path(created.id)}/${session.conversationId}`;
+			const response = await rest(
+				local,
+				`${route}/start`,
+				post(revision(created)),
+			);
+			expect(response.status).toBe(200);
+			const history = await rest(local, `${route}/history`);
+			const page = (await history.json()) as TaskHistoryView;
+			const text =
+				"\u4efb\u52d9\uff1aBudget $&\n\n\u8aaa\u660e\uff1aTask: totals\n\n\u4ea4\u63a5\u6458\u8981\uff1ayes";
+			expect(page.messages[0]).toMatchObject({ role: "handoff", text });
+			expect(local.turns[0]?.text).toEndWith(text);
+			expect(local.turns[0]?.provenance).toBe("handoff");
+			expect(local.turns[0]?.confirmed).not.toBe(true);
+		} finally {
+			await local.stop();
+		}
+	}, 30_000);
 });
