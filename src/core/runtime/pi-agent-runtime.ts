@@ -143,7 +143,8 @@ export class PiAgentRuntime implements AgentRuntime {
 		const refused = refusedSpeaker(conversation, request.speaker);
 		if (refused) return { ok: false, error: new AgentRunError(refused) };
 		const scoped = { ...request, conversation };
-		const channelSession = await this.#sessions.freshSession(key, scoped);
+		await using lease = this.#sessions.forTurn(key, scoped);
+		const channelSession = await lease.channelSession;
 		const who = turnAddressee(
 			request.speaker,
 			channelSession,
@@ -247,7 +248,7 @@ export class PiAgentRuntime implements AgentRuntime {
 					{ channel: request.channel },
 					"turn did not stop after its abort; disposing of its session",
 				);
-				this.#sessions.drop(key, channelSession);
+				lease.drop();
 			},
 		});
 		const { budget } = limits;
