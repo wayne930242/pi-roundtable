@@ -1,6 +1,6 @@
 import type { SQL, TransactionSQL } from "bun";
 import { bindTaskHistory } from "../../domain/task-history.ts";
-import { type Actor, bindActor, type LedgerHost } from "./access.ts";
+import { type Actor, type Book, bindActor, type LedgerHost } from "./access.ts";
 import {
 	applyChange,
 	command,
@@ -25,10 +25,18 @@ import {
 	visible,
 } from "./reads.ts";
 import type { CardEvent } from "./status-flow.ts";
-import { project, statusCards } from "./status-store.ts";
+import { project, projectAvailability, statusCards } from "./status-store.ts";
 
-export function ledgerService(sql: SQL, host: LedgerHost): TaskLedger {
-	const listeners = new Set<(book: Actor) => Promise<void>>();
+export function ledgerService(sql: SQL, host: LedgerHost) {
+	const listeners = new Set<(book: Book) => Promise<void>>();
+	const publish = (book: Book) =>
+		Promise.allSettled([...listeners].map((notify) => notify(book)));
+	async function availability(tx: TransactionSQL, team: string, name: string) {
+		const owners = await projectAvailability(tx, team, name);
+		return async () => {
+			await Promise.all([...owners].map((owner) => publish({ team, owner })));
+		};
+	}
 	function view(authorize: ReturnType<typeof bindActor>): TaskLedgerView {
 		async function run<T>(
 			operation: (tx: TransactionSQL, actor: Actor) => Promise<T>,
@@ -48,8 +56,7 @@ export function ledgerService(sql: SQL, host: LedgerHost): TaskLedger {
 				actor,
 			}));
 			// Invalidate only after commit. A listener must not hold up a turn on network I/O.
-			if (changed)
-				await Promise.allSettled([...listeners].map((notify) => notify(actor)));
+			if (changed) await publish(actor);
 			return result;
 		}
 		const scoped: TaskLedgerView = {
@@ -144,7 +151,7 @@ export function ledgerService(sql: SQL, host: LedgerHost): TaskLedger {
 						return actor;
 					});
 				const { owner, team } = await manager();
-				const notify = async (book: Actor) => {
+				const notify = async (book: Book) => {
 					if (book.owner !== owner || book.team !== team) return;
 					const current = await manager();
 					if (
@@ -165,8 +172,9 @@ export function ledgerService(sql: SQL, host: LedgerHost): TaskLedger {
 		bindTaskHistory(scoped, historyWriter(host, run));
 		return scoped;
 	}
-	return {
+	const ledger: TaskLedger = {
 		forOwner: (speaker) => view(bindActor(host, speaker)),
 		forTurn: (turn) => view(bindActor(host, turn.speaker, turn)),
 	};
+	return { ledger, availability };
 }

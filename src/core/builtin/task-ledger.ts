@@ -1,3 +1,4 @@
+import type { PgAgentStore } from "../agents/agent-store.ts";
 import { type ServiceKey, serviceKey } from "../contract/services.ts";
 import { historyMigration } from "../modules/task-ledger/history-schema.ts";
 import type { TaskLedger } from "../modules/task-ledger/ledger.ts";
@@ -24,10 +25,15 @@ export function taskLedger(): RoundtablePlugin {
 		setup(context) {
 			const { services } = context;
 			const server = services.get(AGENTS);
-			const ledger = ledgerService(context.database(), {
+			const { ledger, availability } = ledgerService(context.database(), {
 				identity: services.get(IDENTITY),
 				server,
 			});
+			// The CLI and a project's plugins may load different copies of the package.
+			const directory: typeof server.directory &
+				Partial<Pick<PgAgentStore, "projectAvailabilityWith">> =
+				server.directory;
+			directory.projectAvailabilityWith?.(availability);
 			services.provide(TASK_LEDGER, ledger);
 			return ledgerTools(ledger, server);
 		},

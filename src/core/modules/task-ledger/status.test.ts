@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { PgAgentStore } from "../../agents/agent-store.ts";
 import { agentRoomKey } from "../../agents/team-keys.ts";
 import { TASK_LEDGER, taskLedger } from "../../builtin/task-ledger.ts";
 import type { ChannelKey } from "../../domain/sessions.ts";
 import { AGENTS, IDENTITY } from "../../plugin-api/services.ts";
+import { ServiceRegistry } from "../../registry/services.ts";
 import { describeDb } from "../../testing/database.ts";
 import { testHost } from "../../testing/test-host.ts";
 import type { LedgerTask, TaskLedgerView, TaskStatusCard } from "./ledger.ts";
@@ -61,6 +63,7 @@ async function boot(team: string) {
 		};
 		return {
 			ada,
+			context: host.context,
 			ledger,
 			server,
 			turn,
@@ -397,7 +400,11 @@ describeDb("status of a started ledger conversation", () => {
 		await expect(owner.startRun(id)).rejects.toMatchObject({
 			code: "not-found",
 		});
-		expect((await card(owner, id)).readOnly).toBe(true);
+		const past = await card(owner, id);
+		expect(past.readOnly).toBe(true);
+		await server.team.archive(undefined, "clerk");
+		await server.team.restore("clerk");
+		expect(await card(owner, id)).toEqual(past);
 	});
 
 	test("only activity labels cross the projection; repeated or reordered input never moves a card twice (seed 83)", async () => {
@@ -468,6 +475,181 @@ describeDb("status of a started ledger conversation", () => {
 			if (!changed) expect(row).toEqual(previous);
 			expect(JSON.stringify(row)).not.toContain("private-");
 			previous = row;
+		}
+	});
+});
+
+describeDb("agent availability on task cards", () => {
+	test("the host and the ledger may load separate copies of the agent store", async () => {
+		const team = crypto.randomUUID();
+		const { context, server, ada, stop } = await boot(team);
+		try {
+			// Bun evaluates a plain path with a new query as a distinct module.
+			const path = `${import.meta.dir}/../../agents/agent-store.ts?copy=host`;
+			const copy = (await import(
+				path
+			)) as typeof import("../../agents/agent-store.ts");
+			const directory = await copy.PgAgentStore.attach(
+				context.database(),
+				team,
+			);
+			expect(directory).not.toBeInstanceOf(PgAgentStore);
+			const plugin = taskLedger();
+			const services = new ServiceRegistry([plugin]);
+			services.preset(AGENTS, { ...server, directory });
+			services.preset(IDENTITY, context.services.get(IDENTITY));
+			await services.setUp(plugin, () =>
+				plugin.setup({ ...context, services: services.forPlugin(plugin) }),
+			);
+			const owner = services.get(TASK_LEDGER).forOwner(ada);
+			const { id } = await session(owner);
+			const lease = await owner.startRun(id);
+			let hints = 0;
+			const off = await owner.onStatusChange(() => hints++);
+			await directory.archiveAgent("scout");
+			await directory.restoreAgent("scout");
+			off();
+			expect({
+				hints,
+				revision: (await card(owner, id)).revision,
+				accepted: await lease.update(1, "blocked"),
+			}).toEqual({ hints: 2, revision: 3, accepted: false });
+		} finally {
+			await stop();
+		}
+	});
+
+	test("restore never revives a pre-archive lease, even one silent throughout the archive", async () => {
+		const { owner, guide, server, stop } = await boot(crypto.randomUUID());
+		try {
+			const a = await session(owner);
+			const sibling = await session(owner, a.task);
+			const b = await session(owner, await owner.create({ assignee: "guide" }));
+			const run = await owner.startRun(a.id);
+			expect(await run.update(1, "writing")).toBe(true);
+			const silent = await guide.startRun(sibling.id);
+			const other = await guide.startRun(b.id);
+			const before = await owner.statusCards();
+			await server.team.archive(undefined, "scout");
+			expect(await run.finish(3, "idle")).toBe(false);
+			await expect(owner.startRun(a.id)).rejects.toMatchObject({
+				code: "not-found",
+			});
+			await server.team.restore("scout");
+			const restored = await owner.statusCards();
+			expect(
+				await Promise.all([
+					run.update(2, "blocked"),
+					silent.finish(1, "waiting"),
+				]),
+			).toEqual([false, false]);
+			expect(await owner.statusCards()).toEqual(restored);
+			expect(restored.map((c) => c.placement)).toEqual(
+				before.map((c) => c.placement),
+			);
+			expect(restored.at(-1)).toEqual(before.at(-1));
+			expect(await other.finish(1, "idle")).toBe(true);
+			expect(await owner.resolveSession(a.id)).toEqual(a.task.sessions[0]);
+			const fresh = await guide.startRun(a.id);
+			expect(await run.finish(99, "blocked")).toBe(false);
+			expect(await fresh.update(1, "writing")).toBe(true);
+			expect(await fresh.finish(2, "idle")).toBe(true);
+		} finally {
+			await stop();
+		}
+	});
+
+	test("archive and restore commit newer revisions in place and notify only affected books", async () => {
+		const team = crypto.randomUUID();
+		const { owner, guide, other, server, stop } = await boot(team);
+		let restored: TaskStatusCard[];
+		try {
+			const a = await session(owner);
+			const b = await session(owner, a.task);
+			const closed = await session(other);
+			await other.startRun(closed.id);
+			await other.change(closed.task, { kind: "complete" });
+			const settled = await other.statusCards();
+			await owner.change(b.task, { kind: "progress", text: "private notes" });
+			await (await owner.startRun(a.id)).update(1, "writing");
+			await (await owner.startRun(b.id)).finish(1, "waiting");
+			const before = await owner.statusCards();
+			const observed: Promise<TaskStatusCard[]>[] = [];
+			let unrelated = 0;
+			const off = await guide.onStatusChange((...args) => {
+				expect(args).toEqual([]);
+				observed.push(guide.statusCards());
+			});
+			const ignore = await other.onStatusChange(() => unrelated++);
+			await server.team.archive(undefined, "scout");
+			const archived = await owner.statusCards();
+			const hints = await Promise.all(observed);
+			await server.team.restore("scout");
+			restored = await owner.statusCards();
+			off();
+			ignore();
+			expect({
+				hints: observed.length,
+				archived: archived.map((c) => c.revision),
+				restored: restored.map((c) => c.revision),
+			}).toEqual({ hints: 2, archived: [3, 3], restored: [4, 4] });
+			expect(hints).toEqual([archived]);
+			expect(await Promise.all(observed)).toEqual([archived, restored]);
+			expect(JSON.stringify([archived, restored])).not.toContain(
+				"private notes",
+			);
+			for (const cards of [archived, restored])
+				expect(cards).toMatchObject(
+					before.map(({ conversationId, placement, placedAt, status }) => ({
+						conversationId,
+						placement,
+						placedAt,
+						status,
+						readOnly: cards === archived,
+					})),
+				);
+			expect(unrelated).toBe(0);
+			expect(await other.statusCards()).toEqual(settled);
+		} finally {
+			await stop();
+		}
+		const next = await boot(team);
+		try {
+			expect(await next.guide.statusCards()).toEqual(restored);
+		} finally {
+			await next.stop();
+		}
+	}, 20000);
+
+	test("a concurrent report and task close cannot undo the archive fence or revise a closed card on restore", async () => {
+		const { owner, server, stop } = await boot(crypto.randomUUID());
+		try {
+			const a = await session(owner);
+			const b = await session(owner);
+			const run = await owner.startRun(a.id);
+			await owner.startRun(b.id);
+			const [, updated, done] = await Promise.all([
+				server.team.archive(undefined, "scout"),
+				run.update(1, "writing"),
+				owner.change(b.task, { kind: "complete" }),
+			]);
+			const closed = await card(owner, b.id);
+			expect(closed).toMatchObject({ readOnly: true, status: "done" });
+			expect(await card(owner, a.id)).toMatchObject({
+				readOnly: true,
+				revision: updated ? 3 : 2,
+			});
+			await server.team.restore("scout");
+			expect(await card(owner, b.id)).toEqual(closed);
+			expect(await run.update(2, "blocked")).toBe(false);
+			await owner.change(done, { kind: "reopen" });
+			expect(await card(owner, b.id)).toMatchObject({
+				readOnly: false,
+				status: "idle",
+				revision: closed.revision + 1,
+			});
+		} finally {
+			await stop();
 		}
 	});
 });
