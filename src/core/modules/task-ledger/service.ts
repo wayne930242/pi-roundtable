@@ -1,10 +1,6 @@
 import type { SQL, TransactionSQL } from "bun";
-import {
-	type Actor,
-	bindActor,
-	generation,
-	type LedgerHost,
-} from "./access.ts";
+import { bindTaskHistory } from "../../domain/task-history.ts";
+import { type Actor, bindActor, type LedgerHost } from "./access.ts";
 import {
 	applyChange,
 	command,
@@ -12,6 +8,8 @@ import {
 	deferTask,
 	text,
 } from "./commands.ts";
+import { history, historyFile } from "./history-reads.ts";
+import { historyWriter } from "./history-writes.ts";
 import {
 	type TaskLedger,
 	TaskLedgerError,
@@ -19,10 +17,10 @@ import {
 	type TaskRunLease,
 } from "./ledger.ts";
 import {
-	currentSession,
 	detail,
 	link,
 	listTasks,
+	managerSession,
 	type TaskRow,
 	visible,
 } from "./reads.ts";
@@ -54,23 +52,7 @@ export function ledgerService(sql: SQL, host: LedgerHost): TaskLedger {
 				await Promise.allSettled([...listeners].map((notify) => notify(actor)));
 			return result;
 		}
-		async function resolve(
-			tx: TransactionSQL,
-			actor: Actor,
-			id: string,
-			lock: "read" | "write",
-		) {
-			if (!actor.manager) throw new TaskLedgerError("denied");
-			const row = await currentSession(tx, actor, id, lock);
-			if (
-				!row ||
-				(await generation(tx, host, actor.team, row.session_agent)) !==
-					row.assignee_generation
-			)
-				return undefined;
-			return link(row.id, row);
-		}
-		return {
+		const scoped: TaskLedgerView = {
 			async create(input = {}) {
 				const values = {
 					title: text(input.title ?? ""),
@@ -111,16 +93,31 @@ export function ledgerService(sql: SQL, host: LedgerHost): TaskLedger {
 					throw new TaskLedgerError("invalid");
 				return run((tx, actor) => listTasks(tx, actor, query, status ?? null));
 			},
+			history(conversationId, { after, limit = 25 } = {}) {
+				return run((tx, actor) =>
+					history(tx, actor, conversationId, after, limit),
+				);
+			},
+			historyFile(conversationId, fileId) {
+				return run((tx, actor) =>
+					historyFile(tx, actor, conversationId, fileId),
+				);
+			},
 			async resolveSession(conversationId) {
 				text(conversationId);
-				return run((tx, actor) => resolve(tx, actor, conversationId, "read"));
+				return run(async (tx, actor) => {
+					const row = await managerSession(tx, host, actor, conversationId);
+					return row && link(row.id, row);
+				});
 			},
 			async startRun(conversationId): Promise<TaskRunLease> {
 				text(conversationId);
 				const lease = crypto.randomUUID();
 				const report = (event: CardEvent) =>
 					write(async (tx, actor) => {
-						if (!(await resolve(tx, actor, conversationId, "write"))) {
+						if (
+							!(await managerSession(tx, host, actor, conversationId, "write"))
+						) {
 							if (event.kind === "start")
 								throw new TaskLedgerError("not-found");
 							return { result: false, changed: false };
@@ -165,6 +162,8 @@ export function ledgerService(sql: SQL, host: LedgerHost): TaskLedger {
 				};
 			},
 		};
+		bindTaskHistory(scoped, historyWriter(host, run));
+		return scoped;
 	}
 	return {
 		forOwner: (speaker) => view(bindActor(host, speaker)),

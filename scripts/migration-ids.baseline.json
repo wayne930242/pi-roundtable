@@ -43,6 +43,7 @@
 		"polls/roundtable-polls-reporting",
 		"task-ledger/tasks",
 		"task-ledger/conversation-status",
+		"task-ledger/workspace-history",
 		"coding/settings",
 		"line/inbox",
 		"line/messages",
