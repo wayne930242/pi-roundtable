@@ -39,10 +39,28 @@ async function append(
 	turnId: string,
 	{ role, body, files }: Message,
 ) {
-	await tx`SELECT 1 FROM ledger_events WHERE conversation_id = ${conversationId} FOR NO KEY UPDATE`;
-	const [saved]: { id: string; role: string; body: string }[] = await tx`
-		SELECT id, role, body FROM ledger_messages WHERE conversation_id = ${conversationId}
-			AND turn_id = ${turnId} AND (role = 'assistant') = ${role === "assistant"}`;
+	// Reopening preserves the link and assignment, not permission to complete an old turn.
+	// currentSession holds the task lock, so no change can advance this fence until commit.
+	const [open]: { version: number }[] = await tx`
+		SELECT coalesce((SELECT max(e.version) FROM ledger_events e
+			WHERE e.team_id = s.team_id AND e.owner_id = s.owner_id AND e.task_id = s.task_id
+			AND e.version > s.version AND e.change->>'kind' = 'reopen'), s.version) AS version
+		FROM ledger_events s WHERE s.conversation_id = ${conversationId} FOR NO KEY UPDATE OF s`;
+	if (!open) throw new TaskLedgerError("denied");
+	const turn: {
+		id: string;
+		role: string;
+		body: string;
+		open_version: number;
+	}[] = await tx`
+		SELECT id, role, body, open_version FROM ledger_messages
+		WHERE conversation_id = ${conversationId} AND turn_id = ${turnId}`;
+	if (turn.some((m) => m.open_version !== open.version))
+		throw new TaskLedgerError("denied");
+	const reply = role === "assistant";
+	if (reply && !turn.some((m) => m.role !== "assistant"))
+		throw new TaskLedgerError("denied");
+	const saved = turn.find((m) => (m.role === "assistant") === reply);
 	if (saved) {
 		if (saved.role !== role || saved.body !== body)
 			throw new TaskLedgerError("conflict");
@@ -63,8 +81,8 @@ async function append(
 		return;
 	}
 	const id = crypto.randomUUID();
-	await tx`INSERT INTO ledger_messages (id, conversation_id, turn_id, role, body)
-		VALUES (${id}, ${conversationId}, ${turnId}, ${role}, ${body})`;
+	await tx`INSERT INTO ledger_messages (id, conversation_id, turn_id, open_version, role, body)
+		VALUES (${id}, ${conversationId}, ${turnId}, ${open.version}, ${role}, ${body})`;
 	for (const [slot, file] of files.entries()) {
 		await tx`INSERT INTO ledger_result_files (id, message_id, slot, name, data)
 			VALUES (${crypto.randomUUID()}, ${id}, ${slot}, ${file.name}, ${file.data})`;

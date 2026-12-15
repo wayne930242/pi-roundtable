@@ -298,6 +298,42 @@ describeDb("task workspace history", () => {
 		expect(h.turns()).toBe(0);
 	});
 
+	for (const kind of ["archive", "complete"] as const) {
+		test(`reopening after ${kind} permits fresh turns, never stale completions or request retries`, async () => {
+			const task = await start(h.owner);
+			const session = latest(task);
+			const write = writer(h.owner);
+			const input = request(session, "pending before close");
+			const finish = await write(input);
+			const closed = await h.owner.change(task, { kind });
+			await expect(finish(reply())).rejects.toMatchObject({ code: "denied" });
+			const reopened = await h.owner.change(closed, { kind: "reopen" });
+			await expect(finish(reply())).rejects.toMatchObject({ code: "denied" });
+			await expect(write(input)).rejects.toMatchObject({ code: "denied" });
+			const fresh = request(session, "fresh after reopen");
+			const complete = await write(fresh);
+			const progress = await h.owner.change(reopened, {
+				kind: "progress",
+				text: "busy",
+			});
+			const edited = await h.owner.change(progress, {
+				kind: "edit",
+				title: "changed",
+				description: "",
+			});
+			await h.owner.change(edited, { kind: "newSession" });
+			await complete(reply());
+			await (await write(fresh))(reply());
+			const page = await h.owner.history(session.conversationId);
+			expect(page?.messages.map((m) => m.turnId)).toEqual([
+				input.turnId,
+				fresh.turnId,
+				fresh.turnId,
+			]);
+			expect(page?.messages.flatMap((m) => m.files)).toHaveLength(1);
+		});
+	}
+
 	test("the queue writer rejects mismatched claims, paths and unbounded files without partial replies", async () => {
 		const session = latest(await start(h.owner));
 		const write = writer(h.owner);

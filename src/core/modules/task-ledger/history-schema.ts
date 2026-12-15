@@ -12,6 +12,7 @@ export const historyMigration: Migration = {
 					DEFERRABLE INITIALLY DEFERRED,
 				ordinal bigint GENERATED ALWAYS AS IDENTITY,
 				turn_id text NOT NULL,
+				open_version integer NOT NULL CHECK (open_version > 0),
 				role text NOT NULL CHECK (role IN ('user', 'handoff', 'assistant')),
 				body text NOT NULL,
 				at timestamptz NOT NULL DEFAULT clock_timestamp(),
