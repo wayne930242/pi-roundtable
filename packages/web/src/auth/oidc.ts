@@ -418,7 +418,17 @@ export class OidcLogin {
 		)
 			return needsSignIn("the provider is due to vouch again");
 		const { claims: _kept, ...facts } = session.actor;
-		return { admitted: true, actor: facts, session: session.id };
+		const { id, expiresAt, verifiedAt } = session;
+		return {
+			admitted: true,
+			actor: facts,
+			session: id,
+			watchSession: () =>
+				this.#options.sessions.watch(
+					{ id, expiresAt, verifiedAt },
+					reauthHours,
+				),
+		};
 	};
 
 	/**

@@ -115,29 +115,23 @@ export class TaskApi {
 		private readonly auth: Pick<Authenticator, "recheck">,
 		private readonly gate: Pick<Gate, "required" | "onChanged">,
 		private readonly conversations: TaskConversations,
-		private readonly sessionEnds: Set<(id: string) => void>,
 	) {}
 
 	#watch(
-		{ actor, session, expiresAt }: Authenticated,
+		{ actor, session, expiresAt, watchSession }: Authenticated,
 		principalId: string,
 		speakerId: string | undefined,
 	) {
 		const provider = actor?.provider;
 		const subject = actor?.subject;
-		let ended = false;
-		const onEnd = (id: string) => {
-			if (id === session) ended = true;
-		};
-		if (session) this.sessionEnds.add(onEnd);
+		const login = watchSession?.();
 		let changed = false;
 		const off = this.gate.onChanged((id) => {
 			if (id === principalId) changed = true;
 		});
 		// Keep watching through the core's last speaker, assignment and revision reads.
-		const veto = () =>
-			changed ||
-			ended ||
+		const expired = () =>
+			login?.veto() ||
 			(expiresAt !== undefined && expiresAt.getTime() <= Date.now()) ||
 			(speakerId !== undefined &&
 				(actor?.provider !== provider || actor?.subject !== subject));
@@ -162,15 +156,15 @@ export class TaskApi {
 				// and revision afterwards, repeating only reads if the gate changed again.
 				visitor = await identify();
 				if (checkRevision) await checkRevision();
-			} while (changed && !ended);
-			if (veto()) throw missing();
+				if (expired()) throw missing();
+			} while (changed);
 		};
 		return {
 			recheck,
-			veto,
+			veto: () => changed || expired(),
 			close: () => {
 				off();
-				this.sessionEnds.delete(onEnd);
+				login?.close();
 			},
 		};
 	}

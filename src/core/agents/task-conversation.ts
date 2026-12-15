@@ -77,11 +77,19 @@ export async function openTaskConversation(
 		agent: { name },
 		session: { taskId },
 	} = await resolve();
-	const check = async (readVersion = false) => {
-		const live = await resolve(readVersion);
-		if (live.agent.name !== name || live.session.taskId !== taskId)
-			throw refused();
-		return live;
+	const check = async (effect?: "turn" | "stop") => {
+		// The directory replaces the object on every edit. If it changes during either
+		// lookup, resolve once more: only the manager can distinguish a rename of the
+		// display label from a new definition using the old name.
+		let expected = options.store.agent(name);
+		for (let attempt = 0; attempt < 2; attempt++) {
+			const live = await resolve(effect === "turn");
+			if (live.agent.name !== name || live.session.taskId !== taskId)
+				throw refused();
+			if (!effect || live.agent === expected) return live;
+			expected = live.agent;
+		}
+		throw refused();
 	};
 	const send = (
 		text: string,
@@ -97,11 +105,16 @@ export async function openTaskConversation(
 			// The caller can veto a stale request, never replace the live assignment check.
 			const admitted = async () => {
 				if (beforeDispatch) await beforeDispatch();
-				return check(veto !== undefined);
+				return check(veto ? "turn" : undefined);
 			};
 			// No await between a veto and the effect it protects, including an approved turn.
 			const guard = (live: Awaited<ReturnType<typeof check>>) => {
-				if (veto && veto(live.version) !== false) throw refused();
+				if (
+					veto &&
+					(veto(live.version) !== false ||
+						options.store.agent(name) !== live.agent)
+				)
+					throw refused();
 			};
 			const checked = await admitted();
 			if (writer) guard(checked);
@@ -165,8 +178,12 @@ export async function openTaskConversation(
 		handoff: (text, beforeDispatch, veto) =>
 			send(text, beforeDispatch, veto, "handoff"),
 		async stop(veto) {
-			await check();
-			if (veto && veto() !== false) throw refused();
+			const live = await check(veto ? "stop" : undefined);
+			if (
+				veto &&
+				(veto() !== false || options.store.agent(name) !== live.agent)
+			)
+				throw refused();
 			turns.taskHelpers.stop(channel);
 			return options.runtime().stop(channel);
 		},

@@ -63,7 +63,6 @@ export class OwnerApp {
 	/** The room groups the agent tools place rooms in, provided as `ROOM_LAYOUT`. */
 	readonly roomLayout: RoomLayoutService;
 	readonly #api: AppApi;
-	readonly #taskSessionEnds = new Set<(id: string) => void>();
 	readonly #push: PushApi;
 	readonly #mounted: NoticesMount;
 	readonly #sockets: Sockets;
@@ -358,7 +357,6 @@ export class OwnerApp {
 						options.origin,
 						options.presentation,
 					),
-					this.#taskSessionEnds,
 				),
 			}),
 			...(options.workspace ? { workspace: options.workspace } : {}),
@@ -425,9 +423,8 @@ export class OwnerApp {
 		return pushed ?? this.#api.handle(request, rest, admission);
 	}
 
-	/** Invalidate pending task requests and close sockets on this session. */
+	/** Closes the sockets that came in on a session that has ended. */
 	sessionEnded(id: string): void {
-		for (const notify of this.#taskSessionEnds) notify(id);
 		this.#sockets.closeWhere(
 			(connection) => connection.session === id,
 			APP_CLOSE_EXPIRED,

@@ -519,7 +519,6 @@ describeDb("signing in with an OpenID Connect provider", () => {
 						registry: { steps: () => [], waived: async () => false },
 					}),
 					new TaskConversations(app.team, ORIGIN),
-					new Set(),
 				);
 				const result = api.handle(
 					request,

@@ -416,7 +416,6 @@ describeDb("task admission after an account is unlinked", () => {
 				},
 				new Gate({ registry: { steps: () => [], waived: async () => false } }),
 				new TaskConversations(app.team, ORIGIN),
-				ended,
 			);
 			onBook((book) => {
 				let lookups = 0;
@@ -433,7 +432,23 @@ describeDb("task admission after an account is unlinked", () => {
 			const result = api.handle(
 				request,
 				`api/${path}/stop`.split("/"),
-				{ visitor, session: "current" },
+				{
+					visitor,
+					session: "current",
+					watchSession() {
+						let revoked = false;
+						const notify = (id: string) => {
+							if (id === "current") revoked = true;
+						};
+						ended.add(notify);
+						return {
+							veto: () => revoked,
+							close: () => {
+								ended.delete(notify);
+							},
+						};
+					},
+				},
 				app.speaker,
 			);
 			if (logout === "current")

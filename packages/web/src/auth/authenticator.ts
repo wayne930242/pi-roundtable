@@ -26,6 +26,8 @@ export interface Authenticated {
 	expiresAt?: Date;
 	/** The session the credential is, when it is one: what an open socket asks about again. */
 	session?: string;
+	/** A synchronous veto for requests that must act immediately after an async lookup. */
+	watchSession?(): ReturnType<WebSessions["watch"]>;
 }
 
 /** What a socket holds of the credential it came in on, to ask again whether it still stands. */
@@ -92,9 +94,8 @@ export interface AuthenticatorOptions {
 }
 
 /** A credential that admits: who it vouches for, and the session it is when it is one. */
-export type Admitted = Extract<Verdict, { admitted: true }> & {
-	session?: string;
-};
+export type Admitted = Extract<Verdict, { admitted: true }> &
+	Pick<Authenticated, "session" | "watchSession">;
 
 /** What a credential says about a request, before the person is identified. */
 export type Credential = (
@@ -206,7 +207,7 @@ export function createAuthenticator(
 				request.headers.get("origin") !== options.origin
 			)
 				return denied("foreign origin");
-			const { session } = checked as Admitted;
+			const { session, watchSession } = checked as Admitted;
 			if (session)
 				options.oidc?.login.verified(session, identified.visitor.principal.id);
 			return {
@@ -214,6 +215,7 @@ export function createAuthenticator(
 				...(checked.actor ? { actor: checked.actor } : {}),
 				...(checked.expiresAt ? { expiresAt: checked.expiresAt } : {}),
 				...(session ? { session } : {}),
+				...(auth.mode === "oidc" && watchSession ? { watchSession } : {}),
 			};
 		},
 		async recheck(held) {

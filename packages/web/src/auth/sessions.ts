@@ -79,6 +79,7 @@ export interface WebSessionsOptions {
 export class WebSessions {
 	readonly #sql: SQL;
 	readonly #options: WebSessionsOptions;
+	readonly #watches = new Map<string, Set<{ until: number }>>();
 
 	constructor(sql: SQL, options: WebSessionsOptions) {
 		this.#sql = sql;
@@ -116,6 +117,38 @@ export class WebSessions {
 
 	#limit(from: Date): Date {
 		return new Date(from.getTime() + this.#options.days * 86_400_000);
+	}
+
+	/** Observe a pending task's session across awaits without touching or extending it. */
+	watch(
+		{
+			id,
+			expiresAt,
+			verifiedAt,
+		}: Pick<Session, "id" | "expiresAt" | "verifiedAt">,
+		reauthHours?: number,
+	) {
+		const watches = this.#watches.get(id) ?? new Set<{ until: number }>();
+		this.#watches.set(id, watches);
+		const watch = { until: expiresAt.getTime() };
+		watches.add(watch);
+		const verified = verifiedAt.getTime();
+		return {
+			veto: () => {
+				const now = this.#now().getTime();
+				return (
+					this.#watches.get(id) !== watches ||
+					now >= watch.until ||
+					(reauthHours !== undefined &&
+						now - verified > reauthHours * 3_600_000)
+				);
+			},
+			close: () => {
+				watches.delete(watch);
+				if (!watches.size && this.#watches.get(id) === watches)
+					this.#watches.delete(id);
+			},
+		};
 	}
 
 	/** Starts a session for a person signed in as `actor`; returns the cookie's id. */
@@ -159,6 +192,8 @@ export class WebSessions {
 		await this.#sql`
 			UPDATE web_sessions SET last_seen_at = ${now}, expires_at = ${expires}
 			WHERE id_hash = ${hashOf(token)}`;
+		for (const watch of this.#watches.get(found.id) ?? [])
+			watch.until = expires.getTime();
 		return { ...found, lastSeenAt: now, expiresAt: expires };
 	}
 
@@ -181,7 +216,11 @@ export class WebSessions {
 	async end(token: string): Promise<string | undefined> {
 		const [row]: { id_hash: Buffer }[] = await this.#sql`
 			DELETE FROM web_sessions WHERE id_hash = ${hashOf(token)} RETURNING id_hash`;
-		return row ? Buffer.from(row.id_hash).toString("hex") : undefined;
+		if (!row) return undefined;
+		const id = Buffer.from(row.id_hash).toString("hex");
+		// Both logout and a successful replacement sign-in end the old session here.
+		this.#watches.delete(id);
+		return id;
 	}
 
 	/** Deletes the sessions past their limit; returns how many. */
