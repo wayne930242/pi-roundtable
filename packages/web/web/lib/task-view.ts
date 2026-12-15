@@ -1,6 +1,8 @@
+import type { TaskSummaryView } from "../../src/api-types.ts";
 import { plural, translate as t } from "./messages.ts";
 import type {
 	TaskConversation,
+	TaskSelection,
 	TaskTarget,
 	TaskWorkspaceProps,
 	WorkspaceTask,
@@ -11,6 +13,30 @@ export const targetOf = ({
 	assignmentVersion,
 	conversationId,
 }: TaskTarget): TaskTarget => ({ taskId, assignmentVersion, conversationId });
+export function keyForTask(selection: NonNullable<TaskSelection>): string {
+	return "conversationId" in selection
+		? selection.conversationId
+		: `task:${selection.taskId}`;
+}
+
+/** Only the index is null. A missing link must never open a different session. */
+export function selectTask(
+	tasks: readonly Pick<TaskSummaryView, "id" | "sessions">[],
+	key: string | undefined,
+): TaskSelection | undefined {
+	if (key === undefined) return null;
+	if (key.startsWith("task:")) {
+		const taskId = key.slice(5);
+		return tasks.some((task) => task.id === taskId) ? { taskId } : undefined;
+	}
+	for (const task of tasks) {
+		const session = task.sessions.find((s) => s.conversationId === key);
+		if (session)
+			return session.taskId === task.id ? targetOf(session) : undefined;
+	}
+	return undefined;
+}
+
 export const targetKey = (target: TaskTarget) =>
 	JSON.stringify(targetOf(target));
 export const matchesTarget = (left: TaskTarget, right: TaskTarget) =>
