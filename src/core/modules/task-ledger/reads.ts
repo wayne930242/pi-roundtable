@@ -1,6 +1,11 @@
 import type { TransactionSQL } from "bun";
-import type { Actor } from "./access.ts";
-import type { LedgerTask, TaskSession, TaskSummary } from "./ledger.ts";
+import { type Actor, generation, type LedgerHost } from "./access.ts";
+import {
+	type LedgerTask,
+	TaskLedgerError,
+	type TaskSession,
+	type TaskSummary,
+} from "./ledger.ts";
 
 export interface TaskRow {
 	id: string;
@@ -117,7 +122,14 @@ export async function listTasks(
 				OR EXISTS (
 					SELECT 1 FROM ledger_events e WHERE e.team_id = t.team_id AND e.owner_id = t.owner_id AND e.task_id = t.id
 					AND (${actor.manager} OR (e.assignment_version = t.assignment_version AND e.change->>'kind' = 'progress'))
-					AND strpos(lower(concat_ws(E'\n', e.change->>'text', e.change->>'title', e.change->>'description', e.change->>'handoff')), lower(${query})) > 0
+					AND (strpos(lower(concat_ws(E'\n', e.change->>'text', e.change->>'title', e.change->>'description', e.change->>'handoff')), lower(${query})) > 0
+						OR (${actor.manager} AND EXISTS (
+							SELECT 1 FROM ledger_messages m WHERE m.conversation_id = e.conversation_id
+							AND (strpos(lower(m.body), lower(${query})) > 0 OR EXISTS (
+								SELECT 1 FROM ledger_result_files f WHERE f.message_id = m.id
+								AND strpos(lower(f.name), lower(${query})) > 0
+							))
+						)))
 				))
 		ORDER BY t.updated_at DESC, t.id, s.version`;
 	const tasks = new Map<string, ReturnType<typeof summary>>();
@@ -138,14 +150,22 @@ export async function listTasks(
 /** Execution lookup, not a way to browse old transcripts. Archive and reassignment both revoke it. */
 export async function currentSession(
 	tx: TransactionSQL,
+	host: LedgerHost,
 	actor: Actor,
 	id: string,
 ) {
+	if (!actor.manager) throw new TaskLedgerError("denied");
 	const [row]: (TaskRow & LinkRow)[] = await tx`
 		SELECT t.*, s.conversation_id, s.session_agent, s.at
 		FROM ledger_tasks t JOIN ledger_events s ON s.team_id = t.team_id AND s.owner_id = t.owner_id
 			AND s.task_id = t.id AND s.assignment_version = t.assignment_version AND s.session_agent = t.assignee
 		WHERE ${visible(tx, actor)} AND t.status = 'open' AND s.conversation_id = ${id}
 		FOR SHARE OF t`;
+	if (
+		!row ||
+		(await generation(tx, host, actor.team, row.session_agent)) !==
+			row.assignee_generation
+	)
+		return undefined;
 	return row;
 }

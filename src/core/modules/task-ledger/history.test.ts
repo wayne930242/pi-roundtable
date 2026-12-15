@@ -1,0 +1,404 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import * as core from "../../../index.ts";
+import { testHost } from "../../../testing.ts";
+import { taskHistoryWriter } from "../../domain/task-history.ts";
+import { describeDb } from "../../testing/database.ts";
+
+async function boot(team: string, formerIds: string[] = []) {
+	let turns = 0;
+	const names = ["scout", "scribe"];
+	const host = await testHost({
+		discord: false,
+		config: {
+			team: { id: team, formerIds },
+			access: {
+				owners: [
+					{ name: "Ada", principal: "ada" },
+					{ name: "Bo", principal: "bo" },
+				],
+			},
+			coordinator: "scribe",
+			agents: names.map((name) => ({
+				name,
+				displayName: name,
+				prompt: "private prompt",
+			})),
+		},
+		plugins: [
+			core.taskLedger(),
+			{
+				name: "desk",
+				setup: () => ({
+					surfaces: [
+						{
+							surface: "desk",
+							agentRooms: true,
+							agentRoomsOwnersOnly: true,
+							start: async () => undefined,
+							sendReply: async () => undefined,
+						},
+					],
+					events: {
+						turnStarted: () => {
+							turns++;
+						},
+					},
+				}),
+			},
+		],
+	});
+	try {
+		const { services } = host.context;
+		const server = services.get(core.AGENTS);
+		const deadline = Date.now() + 3000;
+		while (
+			names.some((name) => !server.directory.agent(name)) &&
+			Date.now() < deadline
+		)
+			await Bun.sleep(10);
+		const ledger = services.get(core.TASK_LEDGER);
+		const identity = services.get(core.IDENTITY);
+		const ada = await identity.speakerFor("ada");
+		const bo = await identity.speakerFor("bo");
+		const home = core.agentRoomKey("desk", "scribe");
+		return {
+			owner: ledger.forOwner(ada),
+			other: ledger.forOwner(bo),
+			coordinator: ledger.forTurn({
+				speaker: ada,
+				channel: home,
+				agent: { name: "scribe", session: home, home },
+			}),
+			worker({ agent: name, taskId, conversationId }: core.TaskSession) {
+				const channel: core.ChannelKey = `agenttask:${conversationId}`;
+				return ledger.forTurn({
+					speaker: ada,
+					channel,
+					agent: {
+						name,
+						home: channel,
+						session: channel,
+						task: { taskId, conversationId },
+					},
+				});
+			},
+			turns: () => turns,
+			stop: host.stop,
+		};
+	} catch (error) {
+		await host.stop();
+		throw error;
+	}
+}
+
+function latest(task: core.TaskSummary) {
+	const session = task.sessions.at(-1);
+	if (!session) throw new Error("missing session");
+	return session;
+}
+
+function writer(view: core.TaskLedgerView) {
+	const write = taskHistoryWriter(view);
+	expect(write).toBeFunction();
+	if (!write) throw new Error("no ledger writer");
+	return write;
+}
+
+function request(session: core.TaskSession, text = "first request") {
+	return {
+		principalId: "ada",
+		channel: `agenttask:${session.conversationId}` as const,
+		session,
+		turnId: crypto.randomUUID(),
+		role: "user" as const,
+		text,
+	};
+}
+
+const file = () => ({
+	name: "Result_%25.pdf",
+	data: new Uint8Array([0, 255, 13, 10]),
+});
+const reply = () => ({
+	ok: true as const,
+	text: "visible response",
+	files: [file()],
+	thinking: "private thoughts",
+});
+
+async function start(view: core.TaskLedgerView) {
+	return view.change(await view.create({ assignee: "scout" }), {
+		kind: "newSession",
+	});
+}
+
+describeDb("task workspace history", () => {
+	let h: Awaited<ReturnType<typeof boot>>;
+	beforeAll(async () => {
+		h = await boot(crypto.randomUUID());
+	});
+	afterAll(async () => {
+		await h?.stop();
+	});
+
+	test("the opt-in service keeps visible requests, handoffs and successful replies only", async () => {
+		const session = latest(await start(h.owner));
+		const id = session.conversationId;
+		expect(await h.owner.history(id)).toEqual({ session, messages: [] });
+		const write = writer(h.owner);
+		const input = { ...request(session), toolOutput: "private tool output" };
+		const first = write(input);
+		input.text = "mutated";
+		const finish = await first;
+		const result = reply();
+		const saving = finish(result);
+		result.text = "changed";
+		result.files[0]?.data.fill(1);
+		await saving;
+		const handoff = {
+			...request(session, "not human speech"),
+			role: "handoff" as const,
+		};
+		await (await write(handoff))({
+			ok: false,
+			error: new Error("private failure"),
+		});
+		const page = await h.coordinator.history(id);
+		expect(
+			page?.messages.map(({ role, text, turnId }) => ({ role, text, turnId })),
+		).toEqual([
+			{ role: "user", text: "first request", turnId: input.turnId },
+			{ role: "assistant", text: "visible response", turnId: input.turnId },
+			{ role: "handoff", text: handoff.text, turnId: handoff.turnId },
+		]);
+		expect(JSON.stringify(page)).not.toContain("private");
+		expect(await h.owner.list({ query: "private" })).toEqual([]);
+		const item = page?.messages[1]?.files[0];
+		if (!item) throw new Error("missing file");
+		expect(item).toEqual({
+			id: expect.any(String),
+			name: file().name,
+			size: 4,
+		});
+		expect(await h.owner.historyFile(id, item.id)).toEqual(file());
+		expect(h.turns()).toBe(0);
+	});
+
+	test("one task, concurrent conversations, stable page cursors and idempotent retries", async () => {
+		const task = await start(h.owner);
+		const a = latest(task);
+		const b = latest(await h.owner.change(task, { kind: "newSession" }));
+		const write = writer(h.owner);
+		const input = request(a, "conversation one");
+		const second = request(b, "conversation two");
+		const [one, retry, two] = await Promise.all([
+			write(input),
+			write(input),
+			write(second),
+		]);
+		await Promise.all([
+			one(reply()),
+			retry(reply()),
+			two({ ok: true, text: "second result" }),
+		]);
+		const id = a.conversationId;
+		const full = await h.owner.history(id);
+		const page = await h.owner.history(id, { limit: 1 });
+		expect(page?.next).toBe(full?.messages[0]?.id);
+		expect(page?.messages).toEqual(full?.messages.slice(0, 1));
+		const end = await h.owner.history(id, { after: page?.next });
+		expect(end?.messages).toEqual(full?.messages.slice(1));
+		expect(end?.next).toBeUndefined();
+		expect(full?.messages).toHaveLength(2);
+		expect(
+			(await h.owner.history(b.conversationId))?.messages.map((m) => m.text),
+		).toEqual([second.text, "second result"]);
+		await expect(
+			h.owner.history(b.conversationId, { after: page?.next }),
+		).rejects.toMatchObject({ code: "invalid" });
+		for (const limit of [0, 1.5, 101])
+			await expect(h.owner.history(id, { limit })).rejects.toMatchObject({
+				code: "invalid",
+			});
+		for (const changed of [
+			{ ...input, text: "replacement" },
+			{ ...input, role: "handoff" as const },
+		])
+			await expect(write(changed)).rejects.toMatchObject({ code: "conflict" });
+		await expect(
+			one({ ...reply(), files: [{ ...file(), data: new Uint8Array([9]) }] }),
+		).rejects.toMatchObject({ code: "conflict" });
+		await expect(one({ ...reply(), text: "different" })).rejects.toMatchObject({
+			code: "conflict",
+		});
+		expect(await h.owner.history(id)).toEqual(full);
+		const fileId = full?.messages[1]?.files[0]?.id;
+		if (!fileId) throw new Error("missing file");
+		expect(await h.owner.historyFile(b.conversationId, fileId)).toBeUndefined();
+		expect(await h.owner.historyFile(id, "../result.pdf")).toBeUndefined();
+	});
+
+	test("only the manager of this book can search messages or read files, even after A to B to A", async () => {
+		const task = await start(h.owner);
+		const a = latest(task);
+		const id = a.conversationId;
+		const write = writer(h.owner);
+		const input = request(a, "old secret 71");
+		const finish = await write(input);
+		await finish(reply());
+		const before = await h.owner.history(id);
+		const fileId = before?.messages[1]?.files[0]?.id;
+		if (!fileId) throw new Error("missing file");
+		const next = await h.owner.change(task, {
+			kind: "assign",
+			agent: "scribe",
+			handoff: "summary only",
+		});
+		const b = await h.owner.change(next, { kind: "newSession" });
+		const back = await h.owner.change(b, { kind: "assign", agent: "scout" });
+		const again = await h.owner.change(back, { kind: "newSession" });
+		for (const worker of [
+			h.worker(a),
+			h.worker(latest(b)),
+			h.worker(latest(again)),
+		]) {
+			await expect(worker.history(id)).rejects.toMatchObject({
+				code: "denied",
+			});
+			await expect(worker.historyFile(id, fileId)).rejects.toMatchObject({
+				code: "denied",
+			});
+			await expect(writer(worker)(request(a))).rejects.toMatchObject({
+				code: "denied",
+			});
+			for (const query of [input.text, file().name])
+				expect(await worker.list({ query })).toEqual([]);
+		}
+		expect(await h.other.history(id)).toBeUndefined();
+		expect(await h.other.historyFile(id, fileId)).toBeUndefined();
+		expect(await h.other.list({ query: input.text })).toEqual([]);
+		for (const query of [input.text, "result_%25.pdf"])
+			expect((await h.coordinator.list({ query })).map((t) => t.id)).toContain(
+				task.id,
+			);
+		await expect(write(request(a))).rejects.toMatchObject({ code: "denied" });
+		await expect(finish(reply())).rejects.toMatchObject({ code: "denied" });
+		expect(await h.owner.history(id)).toEqual(before);
+		expect(await h.coordinator.historyFile(id, fileId)).toEqual(file());
+		expect(await h.owner.resolveSession(id)).toBeUndefined();
+		expect(h.turns()).toBe(0);
+	});
+
+	test("the queue writer rejects mismatched claims, paths and unbounded files without partial replies", async () => {
+		const session = latest(await start(h.owner));
+		const write = writer(h.owner);
+		const input = request(session);
+		expect(taskHistoryWriter({ ...h.owner })).toBeUndefined();
+		for (const other of [
+			{ agent: "scribe" },
+			{ taskId: "wrong" },
+			{ assignmentVersion: undefined },
+			{ assignmentVersion: session.assignmentVersion + 1 },
+			{ conversationId: crypto.randomUUID() },
+		])
+			await expect(
+				write({ ...input, session: { ...session, ...other } }),
+			).rejects.toMatchObject({ code: "denied" });
+		await expect(
+			write({ ...input, channel: core.agentRoomKey("desk", "scout") }),
+		).rejects.toMatchObject({ code: "denied" });
+		await expect(write({ ...input, principalId: "bo" })).rejects.toMatchObject({
+			code: "denied",
+		});
+		await expect(
+			writer(h.other)({ ...input, principalId: "bo" }),
+		).rejects.toMatchObject({ code: "denied" });
+		expect((await h.owner.history(session.conversationId))?.messages).toEqual(
+			[],
+		);
+		const finish = await write(input);
+		for (const name of [
+			"../private",
+			"..\\private",
+			"..",
+			"a\nb",
+			"",
+			"x".repeat(256),
+		])
+			await expect(
+				finish({ ...reply(), files: [file(), { ...file(), name }] }),
+			).rejects.toMatchObject({ code: "invalid" });
+		await expect(
+			finish({ ...reply(), files: Array.from({ length: 11 }, file) }),
+		).rejects.toMatchObject({ code: "invalid" });
+		expect(
+			(await h.owner.history(session.conversationId))?.messages,
+		).toHaveLength(1);
+		await finish({ ok: true, text: "", files: [file(), file()] });
+		const files = (await h.owner.history(session.conversationId))?.messages[1]
+			?.files;
+		expect(files).toHaveLength(2);
+		expect(files?.[0]?.id).not.toBe(files?.[1]?.id);
+	});
+});
+
+describeDb("workspace history at boot", () => {
+	test("archived requests and results follow a team move, survive restart, and stay read-only", async () => {
+		const from = crypto.randomUUID(),
+			to = crypto.randomUUID();
+		const first = await boot(from);
+		let task: core.LedgerTask;
+		let page: Awaited<ReturnType<core.TaskLedgerView["history"]>>;
+		try {
+			const open = await start(first.owner);
+			const session = latest(open);
+			const write = writer(first.owner);
+			await (await write(request(session, "archived text")))(reply());
+			const pending = await write(request(session, "unfinished request"));
+			task = await first.owner.change(open, { kind: "archive" });
+			await expect(pending(reply())).rejects.toMatchObject({ code: "denied" });
+			page = await first.owner.history(session.conversationId);
+			expect(page?.messages).toHaveLength(3);
+		} finally {
+			await first.stop();
+		}
+		const fileId = page?.messages[1]?.files[0]?.id;
+		if (!fileId) throw new Error("missing file");
+		const session = latest(task);
+		const id = session.conversationId;
+		const foreign = await boot(crypto.randomUUID());
+		try {
+			expect(await foreign.owner.history(id)).toBeUndefined();
+			expect(await foreign.owner.historyFile(id, fileId)).toBeUndefined();
+			expect(await foreign.owner.list({ query: "archived text" })).toEqual([]);
+		} finally {
+			await foreign.stop();
+		}
+		for (let run = 0; run < 2; run++) {
+			const moved = await boot(to, [from]);
+			try {
+				expect(await moved.owner.history(id)).toEqual(page);
+				expect(await moved.owner.historyFile(id, fileId)).toEqual(file());
+				for (const query of [
+					"archived text",
+					"visible response",
+					"Result_%25.pdf",
+				])
+					expect(
+						(await moved.owner.list({ query, status: "archived" })).map(
+							(t) => t.id,
+						),
+					).toEqual([task.id]);
+				expect(await moved.owner.list({ query: "ResultXX25.pdf" })).toEqual([]);
+				expect(await moved.owner.resolveSession(id)).toBeUndefined();
+				await expect(
+					writer(moved.owner)(request(session)),
+				).rejects.toMatchObject({ code: "denied" });
+				expect(await moved.owner.get(task.id)).toEqual(task);
+				expect(moved.turns()).toBe(0);
+			} finally {
+				await moved.stop();
+			}
+		}
+	}, 20000);
+});

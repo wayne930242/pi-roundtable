@@ -1,3 +1,4 @@
+import type { ReplyFile } from "../../domain/conversation.ts";
 import type { Speaker } from "../../identity/speakers.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
 
@@ -70,7 +71,7 @@ export interface TaskLedgerView {
 	create(
 		input?: Partial<Pick<TaskSummary, "title" | "description" | "assignee">>,
 	): Promise<LedgerTask>;
-	/** Literal search includes past progress, completed and archived tasks unless filtered. */
+	/** Literal search includes past progress and archived tasks. Managers also search messages and file names. */
 	list(filter?: {
 		query?: string;
 		status?: TaskSummary["status"];
@@ -81,6 +82,31 @@ export interface TaskLedgerView {
 		task: Pick<TaskSummary, "id" | "version">,
 		change: TaskChange,
 	): Promise<LedgerTask>;
+	/** Manager only. Oldest first, including archived and previous assignments. Pass next as after.
+	 * Returns up to 25 messages by default (limit 1–50). A visible message can be up to 1 MiB. */
+	history(
+		conversationId: string,
+		page?: { after?: string; limit?: number },
+	): Promise<
+		| {
+				session: TaskSession;
+				messages: {
+					id: string;
+					turnId: string;
+					role: "user" | "handoff" | "assistant";
+					text: string;
+					at: Date;
+					files: { id: string; name: string; size: number }[];
+				}[];
+				next?: string;
+		  }
+		| undefined
+	>;
+	/** Manager only. Use the file id on a message from this conversation, never its name. */
+	historyFile(
+		conversationId: string,
+		fileId: string,
+	): Promise<ReplyFile | undefined>;
 	/** For a manager to resume an open task on its current agent. Does not start a turn. */
 	resolveSession(conversationId: string): Promise<TaskSession | undefined>;
 }

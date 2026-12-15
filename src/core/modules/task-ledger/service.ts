@@ -1,11 +1,9 @@
 import type { SQL, TransactionSQL } from "bun";
-import {
-	type Actor,
-	bindActor,
-	generation,
-	type LedgerHost,
-} from "./access.ts";
+import { bindTaskHistory } from "../../domain/task-history.ts";
+import { type Actor, bindActor, type LedgerHost } from "./access.ts";
 import { applyChange, command, createTask, text } from "./commands.ts";
+import { history, historyFile } from "./history-reads.ts";
+import { historyWriter } from "./history-writes.ts";
 import {
 	type TaskLedger,
 	TaskLedgerError,
@@ -29,7 +27,7 @@ export function ledgerService(sql: SQL, host: LedgerHost): TaskLedger {
 			const verify = await authorize();
 			return sql.begin(async (tx) => operation(tx, await verify(tx)));
 		}
-		return {
+		const scoped: TaskLedgerView = {
 			async create(input = {}) {
 				const values = {
 					title: text(input.title ?? ""),
@@ -64,21 +62,26 @@ export function ledgerService(sql: SQL, host: LedgerHost): TaskLedger {
 					throw new TaskLedgerError("invalid");
 				return run((tx, actor) => listTasks(tx, actor, query, status ?? null));
 			},
+			history(conversationId, { after, limit = 25 } = {}) {
+				return run((tx, actor) =>
+					history(tx, actor, conversationId, after, limit),
+				);
+			},
+			historyFile(conversationId, fileId) {
+				return run((tx, actor) =>
+					historyFile(tx, actor, conversationId, fileId),
+				);
+			},
 			async resolveSession(conversationId) {
 				text(conversationId);
 				return run(async (tx, actor) => {
-					if (!actor.manager) throw new TaskLedgerError("denied");
-					const row = await currentSession(tx, actor, conversationId);
-					if (
-						!row ||
-						(await generation(tx, host, actor.team, row.session_agent)) !==
-							row.assignee_generation
-					)
-						return undefined;
-					return link(row.id, row);
+					const row = await currentSession(tx, host, actor, conversationId);
+					return row && link(row.id, row);
 				});
 			},
 		};
+		bindTaskHistory(scoped, historyWriter(host, run));
+		return scoped;
 	}
 	return {
 		forOwner: (speaker) => view(bindActor(host, speaker)),

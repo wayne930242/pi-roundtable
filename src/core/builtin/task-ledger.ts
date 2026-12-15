@@ -1,4 +1,5 @@
 import { type ServiceKey, serviceKey } from "../contract/services.ts";
+import { historyMigration } from "../modules/task-ledger/history-schema.ts";
 import type { TaskLedger } from "../modules/task-ledger/ledger.ts";
 import { ledgerMigration } from "../modules/task-ledger/schema.ts";
 import { ledgerService } from "../modules/task-ledger/service.ts";
@@ -13,7 +14,7 @@ export const TASK_LEDGER: ServiceKey<TaskLedger> = serviceKey<TaskLedger>(
 export function taskLedger(): RoundtablePlugin {
 	return {
 		name: "task-ledger",
-		migrations: [ledgerMigration],
+		migrations: [ledgerMigration, historyMigration],
 		requires: [AGENTS, IDENTITY],
 		provides: [TASK_LEDGER],
 		setup(context) {

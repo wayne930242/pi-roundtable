@@ -1,0 +1,124 @@
+import type { TransactionSQL } from "bun";
+import type { ReplyFile, TurnResult } from "../../domain/conversation.ts";
+import type { QueuedTaskRequest } from "../../domain/task-history.ts";
+import { copyReplyFiles, ReplyFileError } from "../../shared/reply-files.ts";
+import type { Actor, LedgerHost } from "./access.ts";
+import { text } from "./commands.ts";
+import { TaskLedgerError } from "./ledger.ts";
+import { currentSession } from "./reads.ts";
+
+interface Message {
+	role: "user" | "handoff" | "assistant";
+	body: string;
+	files: ReplyFile[];
+}
+
+function body(value: string) {
+	if (Buffer.byteLength(text(value)) > 1024 * 1024)
+		throw new TaskLedgerError("invalid");
+	return value;
+}
+
+function snapshot(files: ReplyFile[]): ReplyFile[] {
+	if (!Array.isArray(files)) throw new TaskLedgerError("invalid");
+	try {
+		const copies = copyReplyFiles(files);
+		for (const file of copies) text(file.name);
+		return copies;
+	} catch (error) {
+		if (error instanceof ReplyFileError) throw new TaskLedgerError("invalid");
+		throw error;
+	}
+}
+
+/** Serialize only appends to the same conversation. A cursor must never pass an uncommitted
+ * earlier message. Identical retries keep both the message id and the download ids. */
+async function append(
+	tx: TransactionSQL,
+	conversationId: string,
+	turnId: string,
+	{ role, body, files }: Message,
+) {
+	await tx`SELECT 1 FROM ledger_events WHERE conversation_id = ${conversationId} FOR NO KEY UPDATE`;
+	const [saved]: { id: string; role: string; body: string }[] = await tx`
+		SELECT id, role, body FROM ledger_messages WHERE conversation_id = ${conversationId}
+			AND turn_id = ${turnId} AND (role = 'assistant') = ${role === "assistant"}`;
+	if (saved) {
+		if (saved.role !== role || saved.body !== body)
+			throw new TaskLedgerError("conflict");
+		const previous: ReplyFile[] = await tx`
+			SELECT name, data FROM ledger_result_files WHERE message_id = ${saved.id} ORDER BY slot`;
+		if (
+			files.length !== previous.length ||
+			files.some((file, index) => {
+				const old = previous[index];
+				return (
+					!old ||
+					old.name !== file.name ||
+					Buffer.compare(old.data, file.data) !== 0
+				);
+			})
+		)
+			throw new TaskLedgerError("conflict");
+		return;
+	}
+	const id = crypto.randomUUID();
+	await tx`INSERT INTO ledger_messages (id, conversation_id, turn_id, role, body)
+		VALUES (${id}, ${conversationId}, ${turnId}, ${role}, ${body})`;
+	for (const [slot, file] of files.entries()) {
+		await tx`INSERT INTO ledger_result_files (id, message_id, slot, name, data)
+			VALUES (${crypto.randomUUID()}, ${id}, ${slot}, ${file.name}, ${file.data})`;
+	}
+}
+
+/** Commit the visible request before inference. The completion closure cannot change its scope.
+ * Both commits recheck the manager and lock the live assignment against archive or reassignment. */
+export function historyWriter(
+	host: LedgerHost,
+	run: (
+		operation: (tx: TransactionSQL, actor: Actor) => Promise<void>,
+	) => Promise<void>,
+) {
+	return async ({
+		principalId,
+		channel,
+		session,
+		role,
+		turnId,
+		text: input,
+	}: QueuedTaskRequest) => {
+		const { taskId, conversationId, assignmentVersion, agent } = session;
+		if (
+			(role !== "user" && role !== "handoff") ||
+			!text(turnId).trim() ||
+			turnId.length > 128
+		)
+			throw new TaskLedgerError("invalid");
+		const save = (message: Message) =>
+			run(async (tx, actor) => {
+				if (
+					actor.owner !== principalId ||
+					channel !== `agenttask:${text(conversationId)}`
+				)
+					throw new TaskLedgerError("denied");
+				const row = await currentSession(tx, host, actor, conversationId);
+				if (
+					!row ||
+					row.id !== taskId ||
+					row.session_agent !== agent ||
+					row.assignment_version !== assignmentVersion
+				)
+					throw new TaskLedgerError("denied");
+				await append(tx, conversationId, turnId, message);
+			});
+		await save({ role, body: body(input), files: [] });
+		return async (result: TurnResult) => {
+			if (result.ok !== true) return;
+			await save({
+				role: "assistant",
+				body: body(result.text),
+				files: snapshot(result.files ?? []),
+			});
+		};
+	};
+}
