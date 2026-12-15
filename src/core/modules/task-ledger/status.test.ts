@@ -604,7 +604,7 @@ describeDb("agent availability on task cards", () => {
 						conversationId,
 						placement,
 						placedAt,
-						status,
+						status: conversationId === a.id ? "stopped" : status,
 						readOnly: cards === archived,
 					})),
 				);
@@ -637,6 +637,7 @@ describeDb("agent availability on task cards", () => {
 			expect(closed).toMatchObject({ readOnly: true, status: "done" });
 			expect(await card(owner, a.id)).toMatchObject({
 				readOnly: true,
+				status: "stopped",
 				revision: updated ? 3 : 2,
 			});
 			await server.team.restore("scout");
