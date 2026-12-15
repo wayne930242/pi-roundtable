@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { TASK_LEDGER, taskLedger } from "../../builtin/task-ledger.ts";
 import { taskChannel } from "../../domain/task-channel.ts";
+import { taskHistoryWriter } from "../../domain/task-history.ts";
 import { AGENTS, IDENTITY, SCHEDULES } from "../../plugin-api/services.ts";
 import { describeDb } from "../../testing/database.ts";
 import { testHost } from "../../testing/test-host.ts";
@@ -55,12 +56,13 @@ async function boot(team: string, autoArchive = false) {
 		const book = ledger.forOwner(speaker);
 		return {
 			book,
+			queue: host.context.queue,
 			server,
 			schedules,
 			sql,
 			stop: host.stop,
 			installed: services.get(TASK_LEDGER).forOwner(speaker),
-			sweep: () => sweep(schedules, now),
+			sweep: () => sweep(schedules, host.context.queue, now),
 			async age(task: LedgerTask, at: Date) {
 				await sql`UPDATE ledger_tasks SET updated_at = ${at} WHERE id = ${task.id} AND team_id = ${team}`;
 			},
@@ -147,28 +149,83 @@ describeDb("task archive heartbeat", () => {
 		expect((await h.book.resolveSession(id))?.conversationId).toBe(id);
 	});
 
+	test("an admitted turn without a card protects all sibling conversations", async () => {
+		const a = await h.session();
+		const b = await h.session(a.task);
+		await h.queue.run(taskChannel(a.id), async () => {
+			await h.sweep();
+			expect((await h.book.get(b.task.id))?.status).toBe("open");
+		});
+	});
+
+	test("a reply resets inactivity; reopening keeps the conversation and file", async () => {
+		const { task, id } = await h.session();
+		const session = task.sessions.at(-1);
+		const write = taskHistoryWriter(h.book);
+		if (!session || !write) throw new Error("missing writer");
+		const finish = await write({
+			principalId: "ada",
+			channel: taskChannel(id),
+			session,
+			turnId: crypto.randomUUID(),
+			role: "user",
+			text: "Invoice",
+		});
+		const file = { name: "total.txt", data: new Uint8Array([49]) };
+		await finish({ ok: true, text: "Total", files: [file] });
+		await h.sql`UPDATE ledger_messages SET at = ${ago(30, 1)} WHERE conversation_id = ${id} AND role = 'assistant'`;
+		await h.sweep();
+		expect((await h.book.get(task.id))?.status).toBe("open");
+		await h.sql`UPDATE ledger_messages SET at = ${ago(30)} WHERE conversation_id = ${id} AND role = 'assistant'`;
+		await h.sweep();
+		const archived = await h.book.get(task.id);
+		if (archived?.status !== "archived") throw new Error("not archived");
+		const page = await h.book.history(id);
+		const saved = page?.messages[1]?.files[0];
+		if (!saved) throw new Error("missing result");
+		expect(await h.book.historyFile(id, saved.id)).toEqual(file);
+		await h.book.change(archived, { kind: "reopen" });
+		expect(await h.book.resolveSession(id)).toEqual(session);
+		expect(await h.book.history(id)).toEqual(page);
+	});
+
 	test("a scheduled turn protects only its task, including when completed", async () => {
 		const a = await h.session();
 		const b = await h.session();
 		await h.book.change(a.task, { kind: "complete" });
 		const channel = taskChannel(a.id);
-		const schedule = await h.schedules.create({
-			channel,
-			target: "guide",
-			title: "Check",
-			prompt: "Check.",
-			recurrence: { kind: "every", time: "09:00", everyDays: 1 },
-			nextRun: ago(-1),
-			createdById: "ada",
-			createdByName: "Ada",
-			createdTier: "owner",
-		});
+		const create = () =>
+			h.schedules.create({
+				channel,
+				target: "guide",
+				title: "Check",
+				prompt: "Check.",
+				recurrence: {
+					kind: "every",
+					time: "09:00",
+					everyDays: 1,
+					startDate: "2026-01-01",
+				},
+				nextRun: ago(-1),
+				createdById: "ada",
+				createdByName: "Ada",
+				createdTier: "owner",
+			});
+		const runtime = h.server.runtime;
+		const original = runtime.heldActions;
+		let schedule: Awaited<ReturnType<typeof create>> | undefined;
+		runtime.heldActions = async (key) => {
+			if (key === channel) schedule ??= await create();
+			return original.call(runtime, key);
+		};
 		try {
+			await h.sweep();
 			await h.sweep();
 			expect((await h.book.get(a.task.id))?.status).toBe("completed");
 			expect((await h.book.get(b.task.id))?.status).toBe("archived");
 		} finally {
-			await h.schedules.remove(schedule.id, channel);
+			runtime.heldActions = original;
+			if (schedule) await h.schedules.remove(schedule.id, channel);
 		}
 		await h.sweep();
 		expect((await h.book.get(a.task.id))?.status).toBe("archived");

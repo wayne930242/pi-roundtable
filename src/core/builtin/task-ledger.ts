@@ -82,7 +82,7 @@ export function taskLedger({
 				services: autoArchive
 					? [
 							archiveHeartbeat(
-								() => sweep(services.get(SCHEDULES)),
+								() => sweep(services.get(SCHEDULES), context.queue),
 								context.logger,
 							),
 						]

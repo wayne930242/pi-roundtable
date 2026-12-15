@@ -1,4 +1,5 @@
 import type { SQL, TransactionSQL } from "bun";
+import type { QueuePort } from "../../contract/channels.ts";
 import { taskChannel } from "../../domain/task-channel.ts";
 import type { Logger } from "../../kernel/log.ts";
 import type { Service } from "../../plugin-api/plugin.ts";
@@ -48,9 +49,11 @@ async function protectedTask(
 	task: Candidate,
 ) {
 	for (const id of task.conversations) {
-		const channel = taskChannel(id);
-		if ((await schedules.forChannel(channel)).length) return true;
-		if (await host.server.runtime.heldActions(channel)) return true;
+		if (await host.server.runtime.heldActions(taskChannel(id))) return true;
+	}
+	// Restoring holds may wait on storage. Read schedules only after all restores.
+	for (const id of task.conversations) {
+		if ((await schedules.forChannel(taskChannel(id))).length) return true;
 	}
 	return false;
 }
@@ -62,6 +65,7 @@ export function archiveSweep(
 ) {
 	return async (
 		schedules: Pick<ScheduleStore, "forChannel">,
+		queue: Pick<QueuePort, "size" | "closed">,
 		now = new Date(),
 	) => {
 		const { team } = host.server;
@@ -86,6 +90,9 @@ export function archiveSweep(
 				await host.identity.speakerFor(owner.id),
 			);
 			for (const task of tasks) {
+				if (queue.closed) return;
+				if (task.conversations.some((id) => queue.size(taskChannel(id))))
+					continue;
 				if (await protectedTask(host, schedules, task)) continue;
 				const verify = await authorize();
 				const changed = await sql.begin(async (tx) => {
@@ -93,6 +100,14 @@ export function archiveSweep(
 					if (actor.team !== teamId || actor.owner !== owner.id) return;
 					const cutoff = task.status === "completed" ? completed : inactive;
 					if (!(await stillQuiet(tx, actor, task, cutoff))) return;
+					// A turn is admitted before it can write a card. Recheck the live queue
+					// and any newly held actions under the same lock as the history fence.
+					if (queue.closed) return;
+					for (const id of task.conversations) {
+						const key = taskChannel(id);
+						if (queue.size(key) || host.server.runtime.pendingConfirmation(key))
+							return;
+					}
 					const archived = await applyChange(
 						tx,
 						host,
