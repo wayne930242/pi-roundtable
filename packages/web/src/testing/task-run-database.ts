@@ -8,13 +8,16 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { SQL } from "bun";
-import { requireDatabase, usePostgresForTests } from "pi-roundtable/testing";
+import {
+	requireDatabase,
+	usePostgresForTests as startPostgresForTests,
+} from "pi-roundtable/testing";
 
 // The normal preload adopts a configured URL and changes the process-wide test database.
 // Run it in a clean test process instead. Its afterAll owns shutdown, even on a failed case.
 export async function holdDatabase() {
 	assert(!Object.hasOwn(process.env, "ROUNDTABLE_TEST_DATABASE_URL"));
-	await usePostgresForTests({ require: true });
+	await startPostgresForTests({ require: true });
 	test("hold the task hosts' private PostgreSQL until disconnect", async () => {
 		assert(process.send && process.connected);
 		const done = Promise.withResolvers<void>();

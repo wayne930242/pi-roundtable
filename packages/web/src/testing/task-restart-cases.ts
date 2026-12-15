@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { ChannelKey } from "pi-roundtable";
 import type {
 	TaskHistoryView,
 	TaskStatusView,
@@ -138,7 +139,7 @@ async function continueOnLink(
 	app: Awaited<ReturnType<typeof boot>>,
 	path: string,
 	{ history, version }: Page,
-	channel: string,
+	channel: ChannelKey,
 ) {
 	expect(app.turns).toEqual([]);
 	const { session } = history;

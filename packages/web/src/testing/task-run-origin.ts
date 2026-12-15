@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import type { ChannelKey } from "pi-roundtable";
 import { requireDatabase } from "pi-roundtable/testing";
 import type { TaskTurnView } from "../api-types.ts";
 import { until } from "./app-fixture.ts";
@@ -16,7 +17,7 @@ interface Origin {
 	taskId: string;
 	conversationId: string;
 	assignmentVersion: number;
-	channel: string;
+	channel: ChannelKey;
 }
 
 export const route = ({ taskId, conversationId }: Origin) =>
@@ -37,6 +38,7 @@ if (import.meta.main) {
 	const app = await boot(undefined, undefined, {
 		team,
 		database: requireDatabase(),
+		root: tmpdir(),
 	});
 	const task = await app.book.change(
 		await app.book.create({ title: "Check totals", assignee: "scout" }),
@@ -45,7 +47,7 @@ if (import.meta.main) {
 	const conversationId = task.sessions[0]?.conversationId;
 	assert(conversationId && task.status === "open");
 	const { assignmentVersion, version } = task;
-	const channel = `agenttask:${conversationId}`;
+	const channel: ChannelKey = `agenttask:${conversationId}`;
 	const run: Origin = {
 		pid: process.pid,
 		team,
@@ -133,7 +135,12 @@ export async function withOrigin(
 							assert.equal(await child.exited, 0);
 						}
 					},
-					() => boot(undefined, undefined, { team, database: server.database }),
+					() =>
+						boot(undefined, undefined, {
+							team,
+							database: server.database,
+							root: temp,
+						}),
 				);
 			} finally {
 				if (child.exitCode === null && !child.signalCode) child.disconnect();
