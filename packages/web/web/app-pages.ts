@@ -29,6 +29,10 @@ export const GatePage = lazy(() =>
 export const AgentPage = lazy(() =>
 	import("./pages/agent.tsx").then((m) => ({ default: m.AgentPage })),
 );
+// The chat log, composer and task status live with the first room that needs them.
+export const RoomPage = lazy(() =>
+	import("./pages/room.tsx").then((m) => ({ default: m.RoomPage })),
+);
 // A host's rooms load when the first one opens.
 export const HostRoomPage = lazy(() =>
 	hostUi().then((ui) => ({ default: ui.HostRoomPage })),

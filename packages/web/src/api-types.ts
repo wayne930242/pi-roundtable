@@ -13,4 +13,5 @@ export * from "./room-types.ts";
 export type * from "./session-types.ts";
 export type * from "./skill-admin-types.ts";
 export type * from "./socket-types.ts";
+export type * from "./task-status-types.ts";
 export type * from "./workspace-types.ts";

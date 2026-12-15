@@ -23,9 +23,10 @@ function current(): Route {
 			: // A hash route carries its query after the path: `#/room/<key>?message=3`.
 				(window.location.hash.replace(/^#\/?/, "").split("?")[0] ?? "");
 		const [pane = "", key] = path.split("/").map(decodeURIComponent);
-		return { pane, ...(key ? { key } : {}) };
+		// Only a bare entry has an empty pane. Malformed links use the unknown-pane fallback.
+		return { pane: !pane && path ? "/" : pane, ...(key ? { key } : {}) };
 	} catch {
-		return { pane: "" };
+		return { pane: "/" };
 	}
 }
 

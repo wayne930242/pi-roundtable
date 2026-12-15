@@ -36,6 +36,8 @@ export interface ConfigView {
 		home?: "chats";
 		/** On bare entry only, use the visible agent room marked `coordinator`, never the `home` fallback. */
 		openCoordinator?: true;
+		/** The signed-in owner can open the task board and see conversation status. */
+		taskWorkspace?: true;
 	};
 	/** The visitor's tier. Sent only where the host admits more than its owners (`admission: "access"`). */
 	tier?: AppTier;

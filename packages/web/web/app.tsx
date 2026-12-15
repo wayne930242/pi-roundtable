@@ -1,11 +1,12 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import type { ConfigView, PaneName } from "../src/api-types.ts";
+import type { ConfigView } from "../src/api-types.ts";
 import { type NavItem, ThemeButton, useViewportSize } from "./app-chrome.tsx";
 import {
 	ActionMenuHost,
 	NoticeBell,
 	Palette,
 	RoomConfirmHost,
+	RoomPage,
 	SheetHosts,
 } from "./app-pages.ts";
 import { ErrorBoundary } from "./components/boundary.tsx";
@@ -27,7 +28,8 @@ import {
 	setPresentation,
 	translate as t,
 } from "./lib/messages.ts";
-import { GATE_ROUTES, knownPane, PAGE_ROUTES } from "./lib/page-routes.ts";
+import { GATE_ROUTES, knownPane } from "./lib/page-routes.ts";
+import { coordinatorHome, listedCoordinator } from "./lib/primary-chat.ts";
 import { useRoomsSync } from "./lib/rooms-sync.ts";
 import { hrefFor, pageKey, setRouting, useRoute } from "./lib/router.ts";
 import { isSearchKey } from "./lib/search-key.ts";
@@ -50,7 +52,11 @@ export function App() {
 				setPresentation(loaded);
 				initLook(loaded.look);
 				initSkins(loaded.characterSkins);
-				setRouting(loaded.mountPath, loaded.panes[0]);
+				// With a primary chat the list has its own URL, including when it is the first pane.
+				setRouting(
+					loaded.mountPath,
+					coordinatorHome(loaded) ? "" : loaded.panes[0],
+				);
 				setHomeMode(loaded.app?.home === "chats" ? "chats" : "rooms");
 				setPushSubscribe(loaded.push?.subscribe);
 				document.documentElement.lang = loaded.locale ?? "en";
@@ -111,7 +117,7 @@ function Console({ config }: { config: ConfigView }) {
 	const sideRail = useMedia("(min-width: 720px)");
 	const stage = useRef<HTMLDivElement>(null);
 	useViewportSize();
-	useRoomsSync(hasApp, live.version);
+	const listingFailed = useRoomsSync(hasApp, live.version);
 	// The icons a host names for its pages load once one does, and the navigation draws again with them.
 	const [, setHostIcons] = useState(false);
 	const namesIcon = (config.pages ?? []).some((page) => page.icon);
@@ -207,7 +213,20 @@ function Console({ config }: { config: ConfigView }) {
 		return gated ? all.filter((item) => GATE_ROUTES.has(item.pane)) : all;
 	}, [config.panes, config.pages, hasApp, gated]);
 
-	const first = config.panes[0] ?? "conversations";
+	const entry =
+		coordinatorHome(config) &&
+		!route.pane &&
+		!route.key &&
+		!gated &&
+		!forbidden;
+	const listed = useSelector((state) => state.listed);
+	const coordinator = useSelector(
+		(state) => (entry ? listedCoordinator(state) : undefined),
+		String(entry),
+	);
+	const primary =
+		entry && (coordinator !== undefined || (!listed && !listingFailed));
+	const first = entry ? "rooms" : (config.panes[0] ?? "conversations");
 	const known = (name: string) => knownPane(name, config.panes, hasApp, chats);
 	const pane = known(route.pane) ? route.pane : first;
 	// The pages that finish an owed step, besides the person's own.
@@ -217,6 +236,7 @@ function Console({ config }: { config: ConfigView }) {
 	const gateShown = gated && !GATE_ROUTES.has(pane) && !opensOwed;
 	// The room and the profile fill the screen; everything else is a page in a column.
 	const fill =
+		primary ||
 		(hasApp && (pane === "room" || pane === "agent") && Boolean(route.key)) ||
 		// The files fill the screen beside the rail, and a phone's file leaves the keyboard its room.
 		(pane === "workspace" &&
@@ -251,7 +271,13 @@ function Console({ config }: { config: ConfigView }) {
 		(item) => !tabs.some((tab) => tab.pane === item.pane),
 	);
 
-	const body = (
+	const body = primary ? (
+		coordinator ? (
+			<RoomPage key={coordinator} roomKey={coordinator} primary={items} />
+		) : (
+			<Loading />
+		)
+	) : (
 		<PaneBody
 			config={config}
 			pane={pane}
@@ -288,75 +314,79 @@ function Console({ config }: { config: ConfigView }) {
 			<div
 				className="app"
 				data-fill={fill || undefined}
-				data-home={chats ? "chats" : undefined}
+				data-home={chats || primary ? "chats" : undefined}
 				data-bar={bar || undefined}
 			>
-				<aside className="rail">
-					<div className="brand">
-						<BrandMark />
-						<h1>{config.title}</h1>
-					</div>
-					<nav className="rail-nav" aria-label={t("Panes")}>
-						{items.map((item) => (
-							<a
-								key={item.pane}
-								className="rail-link"
-								href={hrefFor(item.pane)}
-								aria-current={item.pane === current ? "page" : undefined}
-							>
-								<Icon name={item.icon} />
-								{item.label}
-								{item.pane === "rooms" && waiting ? (
-									<span className="tab-badge">{waiting}</span>
-								) : null}
-							</a>
-						))}
-					</nav>
-					<div className="rail-foot">
-						{chip}
-						<WaitingButton />
-						{bell}
-						{hasApp ? (
-							<button
-								type="button"
-								className="icon-button"
-								aria-label={t("Find a room")}
-								onClick={() => setPalette(true)}
-							>
-								<Icon name="search" />
-							</button>
-						) : null}
-						<ThemeButton />
-					</div>
-				</aside>
-				<div className="stage" ref={stage} data-fill={fill || undefined}>
-					<header className="topbar">
-						{chats ? (
-							<>
+				{primary ? null : (
+					<aside className="rail">
+						<div className="brand">
+							<BrandMark />
+							<h1>{config.title}</h1>
+						</div>
+						<nav className="rail-nav" aria-label={t("Panes")}>
+							{items.map((item) => (
 								<a
-									className="icon-button back-link"
-									href={hrefFor("rooms")}
-									aria-label={t("Back to rooms")}
+									key={item.pane}
+									className="rail-link"
+									href={hrefFor(item.pane)}
+									aria-current={item.pane === current ? "page" : undefined}
 								>
-									<Icon name="back" />
+									<Icon name={item.icon} />
+									{item.label}
+									{item.pane === "rooms" && waiting ? (
+										<span className="tab-badge">{waiting}</span>
+									) : null}
 								</a>
-								<h1>{barTitle(pane, items, current, config.title)}</h1>
-							</>
-						) : (
-							<>
-								<div className="brand">
-									<BrandMark />
-									<h1>{config.title}</h1>
-								</div>
-								<div className="topbar-end">
-									{chip}
-									<WaitingButton />
-									{bell}
-									<ThemeButton />
-								</div>
-							</>
-						)}
-					</header>
+							))}
+						</nav>
+						<div className="rail-foot">
+							{chip}
+							<WaitingButton />
+							{bell}
+							{hasApp ? (
+								<button
+									type="button"
+									className="icon-button"
+									aria-label={t("Find a room")}
+									onClick={() => setPalette(true)}
+								>
+									<Icon name="search" />
+								</button>
+							) : null}
+							<ThemeButton />
+						</div>
+					</aside>
+				)}
+				<div className="stage" ref={stage} data-fill={fill || undefined}>
+					{primary ? null : (
+						<header className="topbar">
+							{chats ? (
+								<>
+									<a
+										className="icon-button back-link"
+										href={hrefFor("rooms")}
+										aria-label={t("Back to rooms")}
+									>
+										<Icon name="back" />
+									</a>
+									<h1>{barTitle(pane, items, current, config.title)}</h1>
+								</>
+							) : (
+								<>
+									<div className="brand">
+										<BrandMark />
+										<h1>{config.title}</h1>
+									</div>
+									<div className="topbar-end">
+										{chip}
+										<WaitingButton />
+										{bell}
+										<ThemeButton />
+									</div>
+								</>
+							)}
+						</header>
+					)}
 					<main className="route" key={pageKey(pane, route.key, wide)}>
 						<ErrorBoundary resetKey={`${pane}/${route.key ?? ""}`}>
 							<Suspense
@@ -371,28 +401,30 @@ function Console({ config }: { config: ConfigView }) {
 						</ErrorBoundary>
 					</main>
 				</div>
-				<nav className="tabbar" aria-label={t("Panes")}>
-					{tabs.map((item) => (
-						<a
-							key={item.pane}
-							className="tab"
-							href={hrefFor(item.pane)}
-							aria-current={
-								item.pane === current ||
-								(item.pane === "more" &&
-									moreItems.some((m) => m.pane === current))
-									? "page"
-									: undefined
-							}
-						>
-							<Icon name={item.icon} size={22} />
-							<span>{item.label}</span>
-							{item.pane === "rooms" && waiting ? (
-								<span className="tab-badge">{waiting}</span>
-							) : null}
-						</a>
-					))}
-				</nav>
+				{primary ? null : (
+					<nav className="tabbar" aria-label={t("Panes")}>
+						{tabs.map((item) => (
+							<a
+								key={item.pane}
+								className="tab"
+								href={hrefFor(item.pane)}
+								aria-current={
+									item.pane === current ||
+									(item.pane === "more" &&
+										moreItems.some((m) => m.pane === current))
+										? "page"
+										: undefined
+								}
+							>
+								<Icon name={item.icon} size={22} />
+								<span>{item.label}</span>
+								{item.pane === "rooms" && waiting ? (
+									<span className="tab-badge">{waiting}</span>
+								) : null}
+							</a>
+						))}
+					</nav>
+				)}
 			</div>
 			<Toaster />
 			{hasApp ? (

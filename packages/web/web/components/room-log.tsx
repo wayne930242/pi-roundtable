@@ -1,15 +1,17 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import type { RoomMessage } from "../../src/api-types.ts";
+import type { RoomMessage, TaskStatusCardView } from "../../src/api-types.ts";
 import { api, messageOf } from "../lib/api.ts";
 import { store, useSelector } from "../lib/app-store.ts";
 import { useCharacters } from "../lib/characters.ts";
 import { useConfig } from "../lib/config.ts";
 import { dayKey, dayLabel } from "../lib/format.ts";
 import { useLive } from "../lib/live.ts";
-import { ROOM_PAGE, type TimelineItem, timeline } from "../lib/rooms.ts";
+import { ROOM_PAGE, timeline } from "../lib/rooms.ts";
+import { type ChatItem, withTaskStatus } from "../lib/task-status.ts";
 import { toast } from "../lib/toast.ts";
 import { LiveRow, MessageRow, PendingRow } from "./message-row.tsx";
 import { RoomCardBody } from "./room-card.tsx";
+import { TaskStatusCard } from "./task-status-card.tsx";
 
 /** A pause this long between two messages of one author shows the author again. */
 const PAUSE_MS = 5 * 60_000;
@@ -92,7 +94,7 @@ export interface RowDecor {
 }
 
 interface Row {
-	item: TimelineItem;
+	item: ChatItem;
 	header: boolean;
 	day: string | undefined;
 }
@@ -106,11 +108,20 @@ const headerOf = (message: RoomMessage, before: RoomMessage | undefined) =>
 	Date.parse(message.at) - Date.parse(before.at) > PAUSE_MS;
 
 /** The timeline with, for each stored message, whether it shows its author and whether a new day starts at it. */
-function useRows(items: TimelineItem[], timeZone: string, now: number): Row[] {
+function useRows(items: ChatItem[], timeZone: string, now: number): Row[] {
 	return useMemo(() => {
 		let before: RoomMessage | undefined;
 		let lastDay: string | undefined;
 		return items.map((item) => {
+			if (item.kind === "task") {
+				const at = item.task.placedAt;
+				const day = dayKey(at, timeZone);
+				const starts =
+					day !== lastDay ? dayLabel(at, now, timeZone) : undefined;
+				lastDay = day;
+				before = undefined;
+				return { item, header: true, day: starts };
+			}
 			if (item.kind !== "message")
 				return { item, header: true, day: undefined };
 			const day = dayKey(item.message.at, timeZone);
@@ -150,6 +161,7 @@ export function RoomLog(props: {
 	/** Messages with an id above this slide in; those present when the room opened do not. */
 	enterAfter: number | undefined;
 	quotable: boolean;
+	tasks?: readonly TaskStatusCardView[] | undefined;
 	decor?: RowDecor;
 }) {
 	const config = useConfig();
@@ -165,14 +177,27 @@ export function RoomLog(props: {
 		(state) => state.rooms[props.roomKey]?.view?.readOnly === false,
 	);
 	const items = useMemo(
-		() => timeline(parts, props.roomKey),
-		[parts, props.roomKey],
+		() => withTaskStatus(timeline(parts, props.roomKey), props.tasks ?? []),
+		[parts, props.roomKey, props.tasks],
 	);
 	const rows = useRows(items, config.timeZone, now);
 	return (
 		<ol className="messages">
 			{rows.map((row) => {
 				switch (row.item.kind) {
+					case "task":
+						return (
+							<RowFragment
+								key={`task:${row.item.task.conversationId}`}
+								day={row.day}
+							>
+								<TaskStatusCard
+									card={row.item.task}
+									timeZone={config.timeZone}
+									now={now}
+								/>
+							</RowFragment>
+						);
 					case "message":
 						return (
 							<RowFragment key={`m${row.item.message.id}`} day={row.day}>

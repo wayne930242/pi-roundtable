@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import type { RoomView } from "../src/api-types.ts";
+import { APP_PROTOCOL_VERSION, type RoomView } from "../src/api-types.ts";
 import { openPage, releaseDom, type TestPage } from "./dom.ts";
 import { api } from "./lib/api.ts";
 import { store } from "./lib/app-store.ts";
@@ -74,6 +74,26 @@ test("a run of changed frames that outpaces the fetch still shows the answers th
 		await settle();
 	});
 	expect(store.getState().order).toEqual(["app:agent.last"]);
+	spy.mockRestore();
+});
+
+test("a list requested by a previous socket cannot choose the new viewer's coordinator", async () => {
+	store.dispatch({ type: "rooms_loaded", rooms: [] });
+	const { pending, spy } = answers();
+	await page.render(<Sync enabled />);
+	await page.act(() =>
+		store.dispatch({
+			type: "ready",
+			principal: "next",
+			name: "Next",
+			protocol: APP_PROTOCOL_VERSION,
+			uploads: { perMessage: 2, maxBytes: 50 },
+		}),
+	);
+	await page.act(() => pending[0]?.([room("previous", { coordinator: true })]));
+	expect(store.getState().order).toEqual([]);
+	await page.act(() => pending[1]?.([room("current", { coordinator: true })]));
+	expect(store.getState().order).toEqual(["app:agent.current"]);
 	spy.mockRestore();
 });
 

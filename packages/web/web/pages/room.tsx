@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import type { NavItem } from "../app-chrome.tsx";
 import { PageCharacter } from "../components/character.tsx";
 import { Composer } from "../components/composer.tsx";
 import { HeaderPicture } from "../components/header-picture.tsx";
@@ -12,14 +13,17 @@ import { openAgentSheet } from "../lib/agent-sheet.ts";
 import { api } from "../lib/api.ts";
 import { store, useSelector } from "../lib/app-store.ts";
 import { useAccentStyle, useRoomState } from "../lib/characters.ts";
+import { useConfig } from "../lib/config.ts";
 import { chatsHome } from "../lib/home-mode.ts";
 import { useMedia } from "../lib/media.ts";
 import { withoutLeadingAiMention } from "../lib/mention.ts";
 import { translate as t } from "../lib/messages.ts";
+import { installPrimaryStyle } from "../lib/primary-style.ts";
 import { useRoomCommands } from "../lib/room-commands.ts";
 import { askRoomConfirm } from "../lib/room-confirm.ts";
 import { hrefFor, navigate } from "../lib/router.ts";
 import { useConnection } from "../lib/socket.ts";
+import { useTaskStatus } from "../lib/task-status.ts";
 
 // A group room is a council: its view, with the round table's drawing, is read only when one opens.
 const CouncilView = lazy(() =>
@@ -47,8 +51,18 @@ const RoomMenu = lazy(() =>
 	import("../components/room-menu.tsx").then((m) => ({ default: m.RoomMenu })),
 );
 
-export function RoomPage({ roomKey }: { roomKey: string }) {
+export function RoomPage({
+	roomKey,
+	primary,
+}: {
+	roomKey: string;
+	primary?: readonly NavItem[];
+}) {
 	const connection = useConnection();
+	const config = useConfig();
+	const workspace = !!primary && config.app?.taskWorkspace === true;
+	const tasks = useTaskStatus(workspace);
+	if (primary) installPrimaryStyle();
 	const room = useSelector((state) => state.rooms[roomKey]);
 	const listed = useSelector((state) => state.listed);
 	const open = useSelector((state) => state.connection === "open");
@@ -138,18 +152,20 @@ export function RoomPage({ roomKey }: { roomKey: string }) {
 	const note = toggled && noting === roomKey && !mentioned;
 	const lead = (
 		<>
-			<a
-				className="icon-button room-back"
-				href={hrefFor("rooms")}
-				aria-label={t("Back to rooms")}
-			>
-				<Icon name="back" />
-			</a>
+			{primary ? null : (
+				<a
+					className="icon-button room-back"
+					href={hrefFor("rooms")}
+					aria-label={t("Back to rooms")}
+				>
+					<Icon name="back" />
+				</a>
+			)}
 			<HeaderPicture open={switcher.enabled ? switcher.show : undefined}>
 				<PageCharacter
 					spec={character}
 					name={parentView?.name ?? view?.name ?? name}
-					size={44}
+					size={primary ? 36 : 44}
 					state={state}
 					label={name}
 				/>
@@ -213,6 +229,7 @@ export function RoomPage({ roomKey }: { roomKey: string }) {
 		// biome-ignore lint/a11y/noStaticElementInteractions: dropping files on the room attaches them; the paperclip is the keyboard path
 		<section
 			className="room"
+			data-primary={primary ? "" : undefined}
 			style={accent}
 			{...switcher.surface}
 			onDragOver={(event) => {
@@ -238,8 +255,14 @@ export function RoomPage({ roomKey }: { roomKey: string }) {
 				<>
 					<header className="room-head">
 						{lead}
-						<WaitingButton />
-						{chatsHome() ? (
+						{workspace ? (
+							<a className="task-board-link" href={hrefFor("tasks")}>
+								<Icon name="board" size={18} />
+								{t("Open task board")}
+							</a>
+						) : null}
+						{primary ? null : <WaitingButton />}
+						{!primary && chatsHome() ? (
 							<Suspense fallback={null}>
 								<RoomThreadsButton room={roomKey} />
 							</Suspense>
@@ -255,7 +278,7 @@ export function RoomPage({ roomKey }: { roomKey: string }) {
 								setMenu(true);
 							}}
 						>
-							<Icon name="menu" />
+							<Icon name={primary ? "more" : "menu"} />
 						</button>
 					</header>
 					{!open ? (
@@ -270,6 +293,7 @@ export function RoomPage({ roomKey }: { roomKey: string }) {
 						approved={room?.autoApproved ?? 0}
 					/>
 					<RoomChat
+						tasks={workspace ? tasks : undefined}
 						roomKey={roomKey}
 						name={name}
 						composer={(toEnd) =>
@@ -358,6 +382,7 @@ export function RoomPage({ roomKey }: { roomKey: string }) {
 			{menuOpened ? (
 				<Suspense fallback={null}>
 					<RoomMenu
+						primary={primary}
 						open={menu}
 						room={roomKey}
 						mode={mine}

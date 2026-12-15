@@ -83,6 +83,8 @@ export function useStickToEnd(scroller: RefObject<HTMLDivElement | null>) {
 			height.current = element.scrollHeight;
 			return;
 		}
+		// A compensation for a moved row is not a scroll back toward the end.
+		if (element.scrollTop === previous) return;
 		const left = distance(element);
 		if (element.scrollTop < previous) stuck.current = left <= AT_END;
 		else if (left < CATCH) stuck.current = true;
@@ -115,5 +117,21 @@ export function useStickToEnd(scroller: RefObject<HTMLDivElement | null>) {
 		[scroller],
 	);
 
-	return { away, onScroll, onGrow, toEnd };
+	const adjust = useCallback(
+		(delta: number) => {
+			const element = scroller.current;
+			if (!element) return;
+			if (stuck.current) {
+				// Native anchoring may shift a pinned chat even when the total height did not change.
+				if (distance(element) > AT_END) onGrow();
+				return;
+			}
+			element.scrollTop += delta;
+			top.current = element.scrollTop;
+			height.current = element.scrollHeight;
+		},
+		[scroller, onGrow],
+	);
+
+	return { away, onScroll, onGrow, toEnd, adjust };
 }
