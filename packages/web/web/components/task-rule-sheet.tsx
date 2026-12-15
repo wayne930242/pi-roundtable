@@ -26,6 +26,23 @@ export interface TaskRuleSheetProps {
 	onSubmit(draft: TaskRuleSubmission): Promise<boolean>;
 }
 
+/** Sheet closes the native dialog before calling onClose. Intercept dismissal at its source while saving. */
+function holdOpen(form: HTMLFormElement | null) {
+	const dialog = form?.closest("dialog");
+	if (!form || !dialog) return;
+	const guard = (event: Event) => {
+		if (event.target instanceof Node && form.contains(event.target)) return;
+		event.preventDefault();
+		event.stopImmediatePropagation();
+	};
+	// Escape, the backdrop, and the start of a handle drag, respectively.
+	const events = ["cancel", "click", "pointerdown"];
+	for (const event of events) dialog.addEventListener(event, guard, true);
+	return () => {
+		for (const event of events) dialog.removeEventListener(event, guard, true);
+	};
+}
+
 /** Mount for one task. Changing modes must not turn a title into a handoff. */
 export function TaskRuleSheet(props: TaskRuleSheetProps) {
 	installStyle("task-rule-sheet", css);
@@ -75,8 +92,12 @@ function RuleForm({
 		>
 			<form
 				className="task-rule-sheet"
+				ref={busy ? holdOpen : undefined}
 				onSubmit={(event) => {
 					event.preventDefault();
+					const sheet = event.currentTarget.closest("dialog");
+					if (sheet?.dataset.state === "closing" || sheet?.dataset.dragging)
+						return;
 					void submit();
 				}}
 			>

@@ -147,6 +147,42 @@ test("assignment allows an omitted summary, locks pending submissions and keeps 
 	expect(cancels).toBe(0);
 });
 
+for (const dismissal of ["Escape", "backdrop"]) {
+	test(`pending ${dismissal} cannot close the dialog or lose a refused summary`, async () => {
+		const ack = Promise.withResolvers<boolean>();
+		await render({
+			mode: "assign",
+			onSubmit: async (draft) => {
+				submissions.push(draft);
+				return submissions.length === 1 ? ack.promise : true;
+			},
+		});
+		await type("Keep my handoff");
+		await page.click(radios()[1] ?? null);
+		await page.click(submit());
+		const dialog = page.container.querySelector("dialog");
+		if (!dialog) throw new Error("Missing dialog");
+		if (dismissal === "Escape") {
+			await page.act(() => {
+				dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+			});
+		} else {
+			await page.click(dialog);
+		}
+		await page.act(() => ack.resolve(false));
+		// Wait past the shared sheet's closing transition, including its close event.
+		await page.act(() => new Promise((done) => setTimeout(done, 300)));
+		expect(dialog.open).toBe(true);
+		expect(cancels).toBe(0);
+		expect(field()?.value).toBe("Keep my handoff");
+		await page.click(submit());
+		expect(submissions).toEqual(
+			Array(2).fill({ title: "", agent: "writer", handoff: "Keep my handoff" }),
+		);
+		expect(page.container.querySelector("dialog")).toBeNull();
+	});
+}
+
 test("a removed rule cannot be submitted or silently changed, and cancel posts nothing", async () => {
 	await render();
 	await page.click(radios()[1] ?? null);
