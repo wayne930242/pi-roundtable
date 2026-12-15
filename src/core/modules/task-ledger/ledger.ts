@@ -160,7 +160,9 @@ export interface TaskLedgerView {
 	resolveSession(conversationId: string): Promise<TaskSession | undefined>;
 	/** Managers only. Call once inside the conversation queue when the verified turn starts. */
 	startRun(conversationId: string): Promise<TaskRunLease>;
-	/** Managers only. The entire snapshot, oldest placement first, including previous assignments. */
+	/** Managers only. The entire snapshot, oldest placement first, including previous assignments.
+	 * A read can stop an active turn after verifying that its local process exited.
+	 * Listeners receive a hint after that change commits. */
 	statusCards(options?: { requests?: boolean }): Promise<TaskStatusCard[]>;
 	/** Managers only. Local post-commit hints. Subscribe before reading, and reread on reconnect. */
 	onStatusChange(listener: () => void): Promise<() => void>;
