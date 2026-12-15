@@ -1,13 +1,29 @@
 import type { ChannelKey } from "../domain/conversation.ts";
 import type { TurnConversation, TurnRequest } from "../domain/ports.ts";
-import type { SessionConversation } from "../domain/sessions.ts";
+import type {
+	AgentTurnScope,
+	SessionContext,
+	SessionConversation,
+} from "../domain/sessions.ts";
+import { isTaskHelperChannel } from "../domain/task-channel.ts";
 import { addresseeOf, type OwnerIdentity } from "../identity/owner-identity.ts";
 import {
 	type Principal,
 	SYSTEM_PRINCIPAL,
 } from "../identity/principal-store.ts";
 import { addressee, type Speaker, THE_SPEAKER } from "../identity/speakers.ts";
-import type { PiAgentRuntimeOptions } from "./runtime-types.ts";
+import type { PiAgentRuntimeOptions, WorkerScope } from "./runtime-types.ts";
+
+/** A one-call helper reports into shared history. Its extensions must not load personal memory. */
+export function sessionMemory(
+	agent: AgentTurnScope | undefined,
+	worker: WorkerScope | undefined,
+	persona: () => SessionContext["memory"] | undefined,
+): SessionContext["memory"] {
+	if (agent && isTaskHelperChannel(agent.session)) return "none";
+	if (worker) return worker.memory;
+	return agent ? "speaker" : (persona() ?? "speaker");
+}
 
 /**
  * Whom a conversation serves as something says so: an agent's is shared; another is as the turn
