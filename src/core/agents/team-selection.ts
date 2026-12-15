@@ -1,5 +1,6 @@
 import type { AgentTurnScope } from "../domain/ports.ts";
 import type { TurnSelection } from "../domain/sessions.ts";
+import { TASK_TOOL_GROUP } from "../domain/task-channel.ts";
 import { SHELL_TOOLS } from "../modules/host-shell/shell-policy.ts";
 import { isHelper } from "./agent-rules.ts";
 import {
@@ -56,6 +57,9 @@ export function teamSelection(
 				].filter(kept),
 			),
 		],
-		groups: plugged.groups,
+		groups:
+			scope?.task && !scope.group && !helper
+				? [...plugged.groups, TASK_TOOL_GROUP]
+				: plugged.groups,
 	};
 }

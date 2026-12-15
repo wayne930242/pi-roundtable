@@ -6,7 +6,7 @@ import {
 	TaskLedgerError,
 	type TaskSummary,
 } from "./ledger.ts";
-import { detail, type TaskRow, visible } from "./reads.ts";
+import { currentSession, detail, type TaskRow, visible } from "./reads.ts";
 import { projectAssignment } from "./status-store.ts";
 import { transition } from "./transitions.ts";
 
@@ -50,7 +50,7 @@ export function command(input: TaskChange): TaskChange {
 
 type Change = LedgerTask["history"][number]["change"];
 
-async function record(
+async function appendEvent(
 	tx: TransactionSQL,
 	actor: Actor,
 	row: TaskRow | undefined,
@@ -64,7 +64,16 @@ async function record(
 		VALUES (${actor.team}, ${actor.owner}, ${row.id}, ${row.version},
 			${row.updated_at}, ${actor.agent}, ${change}::jsonb, ${row.assignment_version},
 			${session ? crypto.randomUUID() : null}, ${session ? row.assignee : null})`;
-	return detail(tx, actor, row);
+	return row;
+}
+
+async function record(
+	tx: TransactionSQL,
+	actor: Actor,
+	row: TaskRow | undefined,
+	change: Change,
+) {
+	return detail(tx, actor, await appendEvent(tx, actor, row, change));
 }
 
 async function assignment(
@@ -86,13 +95,40 @@ export async function createTask(
 	input: Pick<TaskSummary, "title" | "description" | "assignee">,
 ) {
 	if (!actor.manager) throw new TaskLedgerError("denied");
+	const assigned = await assignment(tx, host, actor.team, input.assignee);
+	return detail(tx, actor, await insertTask(tx, actor, input, assigned));
+}
+
+export async function deferTask(
+	tx: TransactionSQL,
+	actor: Actor,
+	title: string,
+	description: string,
+) {
+	// Keep the source locked through insertion. A reassignment that won the lock revokes this grant.
+	if (actor.manager || !(await currentSession(tx, actor, actor.conversationId)))
+		throw new TaskLedgerError("denied");
+	const draft = await insertTask(
+		tx,
+		actor,
+		{ title, description, assignee: null },
+		null,
+	);
+	return draft.id;
+}
+
+async function insertTask(
+	tx: TransactionSQL,
+	actor: Actor,
+	input: Pick<TaskSummary, "title" | "description" | "assignee">,
+	assigned: string | null,
+) {
 	const { title, description, assignee } = input;
-	const assigned = await assignment(tx, host, actor.team, assignee);
 	const [row]: TaskRow[] = await tx`
 		INSERT INTO ledger_tasks (team_id, owner_id, id, title, description, assignee, assignee_generation)
 		VALUES (${actor.team}, ${actor.owner}, ${crypto.randomUUID()}, ${title}, ${description}, ${assignee}, ${assigned})
 		RETURNING *`;
-	return record(tx, actor, row, { kind: "create", ...input });
+	return appendEvent(tx, actor, row, { kind: "create", ...input });
 }
 
 /** The only writer after creation. Authorization, version and the event are one transaction. */

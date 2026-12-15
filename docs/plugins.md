@@ -3493,6 +3493,10 @@ Each `newSession` adds a separate conversation ID to `task.sessions`, even for t
 Neither operation starts work.
 Before resuming a conversation, call `book.resolveSession(conversationId)` with the chosen ID.
 It returns `undefined` for a closed task or an earlier assignment, even if the same definition takes over again.
+To open that conversation, pass the authenticated speaker, their own `book` as the `TaskSessionResolver`, and the chosen ID to `team.taskConversation` (`OpenTaskConversation`).
+The returned `TaskConversation` checks the assignment again before each operation.
+Use `run(text)` for the person's message and `handoff(text)` for a handoff summary.
+
 `book.list({ query })` searches completed and archived tasks too, and `book.get(id)` includes their history.
 A `reopen` change keeps the same task and session links.
 Pass the version the caller saw to `change`; on `TaskLedgerError` with code `conflict`, read the task again.
@@ -3501,6 +3505,9 @@ In a tool, call `ledger.forTurn(turn)` with the host's `ToolTurn`.
 Never pass the turn's speaker to `forOwner` or construct a turn from tool arguments.
 The coordinator in its own room can manage the owner's ledger.
 A delegated session can read its assigned task and record progress, even when it uses the coordinator's definition.
+While that assignment is open, the session can use `task_defer` to file a separate task for later.
+The tool calls `await ledger.forTurn(turn).defer({ title, description })` and returns the new task ID.
+The task stays unassigned, and filing it gives the session no access to it.
 Reassignment revokes the old sessions immediately.
 The next session sees the task and handoff summary, without the previous assignment's progress or conversation IDs.
 Only the owner and coordinator can look up those earlier links.
@@ -5264,12 +5271,15 @@ Import from the entries listed below; source area files are internal.
 | `SYSTEM_PRINCIPAL` | `pi-roundtable` | value |
 | `TASK_LEDGER` | `pi-roundtable` | value |
 | `taskLedger` | `pi-roundtable` | value |
+| `OpenTaskConversation` | `pi-roundtable` | type |
 | `TaskChange` | `pi-roundtable` | type |
+| `TaskConversation` | `pi-roundtable` | type |
 | `TaskLedger` | `pi-roundtable` | type |
 | `TaskLedgerError` | `pi-roundtable` | value |
 | `TaskLedgerView` | `pi-roundtable` | type |
 | `TaskRunLease` | `pi-roundtable` | type |
 | `TaskSession` | `pi-roundtable` | type |
+| `TaskSessionResolver` | `pi-roundtable` | type |
 | `TaskStatusCard` | `pi-roundtable` | type |
 | `TaskSummary` | `pi-roundtable` | type |
 | `THE_SPEAKER` | `pi-roundtable` | value |
