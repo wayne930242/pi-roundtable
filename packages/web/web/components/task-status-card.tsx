@@ -1,0 +1,83 @@
+import type { TaskStatusCardView } from "../../src/api-types.ts";
+import { ago, when } from "../lib/format.ts";
+import { translate as t } from "../lib/messages.ts";
+import { hrefFor } from "../lib/router.ts";
+import { PageCharacter } from "./character.tsx";
+import { Icon, type IconName } from "./icons.tsx";
+
+function statusLabel(status: TaskStatusCardView["status"]): [IconName, string] {
+	switch (status) {
+		case "running":
+			return ["sparkle", t("In progress")];
+		case "using-tool":
+			return ["skills", t("Using a tool")];
+		case "writing":
+			return ["notes", t("Writing")];
+		case "waiting":
+			return ["rooms", t("Waiting for your answer")];
+		case "blocked":
+			return ["lock", t("Blocked")];
+		case "idle":
+			return ["schedules", t("Idle")];
+		case "stopped":
+			return ["stop", t("Stopped")];
+		case "done":
+			return ["check", t("Done")];
+		case "archived":
+			return ["archive", t("Archived")];
+		case "reassigned":
+			return ["refresh", t("Reassigned")];
+	}
+}
+
+export function TaskStatusCard({
+	card,
+	now,
+	timeZone,
+}: {
+	card: TaskStatusCardView;
+	now: number;
+	timeZone: string;
+}) {
+	const [icon, label] = statusLabel(card.status);
+	return (
+		<li
+			className="task-status"
+			data-task-conversation={card.conversationId}
+			data-status={card.status}
+		>
+			<a href={hrefFor("tasks", card.conversationId)}>
+				<PageCharacter
+					spec={card.character}
+					name={card.agent}
+					live={false}
+					size={38}
+				/>
+				<span className="task-copy">
+					<span className="task-heading">
+						<span className="task-title">
+							<strong>{card.title}</strong> · {card.agent}
+						</span>
+						<time
+							dateTime={card.updatedAt}
+							title={when(card.updatedAt, timeZone)}
+						>
+							{ago(card.updatedAt, now, timeZone)}
+						</time>
+					</span>
+					<span className="task-detail">
+						<span className="task-state">
+							<Icon name={icon} size={14} />
+							{label}
+						</span>
+						{card.detail ? <span> · {card.detail}</span> : null}
+						{card.readOnly ? (
+							<span className="visually-hidden">{t("Read-only")}</span>
+						) : null}
+					</span>
+				</span>
+				<Icon name="chevron" size={16} />
+			</a>
+		</li>
+	);
+}

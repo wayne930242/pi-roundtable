@@ -334,7 +334,13 @@ The service worker never caches `api/workspace`.
 
 ### The chat home
 
-`appearance.home: "chats"` makes the app open on the chat list instead of the arranged room list. Nothing stored changes: the pins, folders, mutes and read cursors are the ones the room list uses, and a host that leaves `appearance.home` out keeps the room list.
+`appearance.home: "chats"` replaces the arranged room list with the chat list.
+Both lists use the same pins, folders, mutes and read cursors.
+
+Set `appearance.openCoordinator` to `true` to open the coordinator’s chat at the app root when the owner’s room list includes it.
+The room menu still opens the list and the other panes.
+If the coordinator is unavailable, the app shows the configured list.
+Links to specific rooms and pages keep their destinations.
 
 - **Pins.** Home first, with a star, then the pinned rooms in the owners' order, as big figures with the name under each (three to a row on a phone, four in the desktop column). A figure stands free of any frame. One badge sits on its corner: the cards waiting there, else the unread messages, else a green dot while its agent works.
 - **Chips and the list.** The folders are chips above one list of the other rooms by latest activity (the pinned and hidden rooms are not in it); **All** shows everything, a folder's chip its rooms, **Other** the rooms in no folder, and a dot on a chip says one of its rooms has unread messages. There are no chips without a folder. A row has no card around it: the figure, the name, a mute icon, a group badge, the time, one line of the last message and, at the end of that line, the unread count, the waiting cards and how many dispatch threads run. Dispatch threads and temp knights are not rows; they are reached in their room, from a control in its header that lists them as cards.
@@ -739,7 +745,7 @@ Every option is checked when the plugin is created, so a bad setting stops the h
 | `uploads` | `{ keepDays: 30 }` | `uploads.keepDays`: how many days a stored file of the app's agent rooms is kept, a whole number from 1 to 3650. A host kind's own `retention.fileDays` decides for its rooms. |
 | `push` | on, with an `https` origin | Web Push; its keys are in the table below, and [Notifications](#notifications) describes the whole. |
 | `icons` | the package's own | `{ dir }`: a directory of the five install icons, see [Install on a device](#install-on-a-device). |
-| `appearance` | `{ look: "modern", home: "rooms" }` | `{ look, home }`. `appearance.look` is `modern` or `camelot`: the page's default look and the manifest's splash colors; the owner can switch it in the app. `appearance.home` is what the app opens on: `rooms` (the arranged room list, as before) or `chats` (the chat list, see [The chat home](#the-chat-home)). |
+| `appearance` | `{ look: "modern", home: "rooms", openCoordinator: false }` | `appearance.look` sets the default look and manifest splash colors (`modern` or `camelot`); the owner can switch looks in the app. `appearance.home` chooses the `rooms` or `chats` list. With `appearance.openCoordinator` on, the app root opens the coordinator’s chat if listed, otherwise the chosen list (see [The chat home](#the-chat-home)). |
 | `title` | `Roundtable` | The page's heading, `<title>` (set in the served HTML, so a tab and a search result have it before the script runs), `og:title` and the installed app's name. |
 | `description` | a line derived from `title` | The page's `<meta name="description">` and `og:description`, for search results and link previews. |
 | `presentation` | English | `{ locale, messages }`: locale controls dates and document language, and `zh-TW` also selects the [built-in Traditional Chinese wording](#presentation-and-built-in-zh-tw); English source strings are dictionary keys for labels, descriptions, confirmations, and API errors. |

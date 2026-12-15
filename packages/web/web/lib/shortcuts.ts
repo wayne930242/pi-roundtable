@@ -88,9 +88,17 @@ function atEdge(field: HTMLElement, up: boolean): boolean {
 	return side.toString() === "";
 }
 
+/** The coordinator at the app root focuses its room without rewriting the address. */
+function openRoom() {
+	const route = currentRoute();
+	return route.pane === "" && store.getState().focus
+		? { pane: "room", key: store.getState().focus }
+		: route;
+}
+
 /** The person's latest message in the open room that still waits for its turn. */
 function latestQueued() {
-	const route = currentRoute();
+	const route = openRoom();
 	if (route.pane !== "room" || route.key === undefined) return undefined;
 	const messages = store.getState().rooms[route.key]?.messages ?? [];
 	return messages.findLast(canEditQueued);
@@ -184,7 +192,7 @@ function homeList(state: ReturnType<typeof store.getState>): string[] {
 /** Goes to the room before or after the open one, as clicking its row would. */
 function stepRoom(direction: 1 | -1, unread: boolean): void {
 	const state = store.getState();
-	const route = currentRoute();
+	const route = openRoom();
 	const current = route.pane === "room" ? route.key : undefined;
 	const stops = roomStops(state, {
 		at: (key) => activityAt(state, key),

@@ -2,13 +2,13 @@ import {
 	lazy,
 	type ReactNode,
 	Suspense,
-	useCallback,
 	useEffect,
 	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
+import type { TaskStatusCardView } from "../../src/api-types.ts";
 import { useSelector } from "../lib/app-store.ts";
 import { hostUi } from "../lib/frame-taps.ts";
 import { translate as t } from "../lib/messages.ts";
@@ -17,6 +17,7 @@ import { timeline } from "../lib/rooms.ts";
 import { useStickToEnd } from "../lib/stick-to-end.ts";
 import { Icon } from "./icons.tsx";
 import { ProgressStrip } from "./progress-strip.tsx";
+import { ReadingPosition } from "./reading-position.tsx";
 import { loadOlderMessages, RoomLog, useRoomHistory } from "./room-log.tsx";
 import { Empty, Failure, Loading } from "./states.tsx";
 
@@ -34,6 +35,7 @@ const WaitingChip = lazy(() => import("./waiting-chip.tsx"));
  */
 export function RoomChat(props: {
 	roomKey: string;
+	tasks?: readonly TaskStatusCardView[] | undefined;
 	/** Who the progress strip names when no reply of an agent is there yet. */
 	name: string;
 	composer(toEnd: (smooth: boolean) => void): ReactNode;
@@ -53,7 +55,7 @@ export function RoomChat(props: {
 	const [loadingOlder, setLoadingOlder] = useState(false);
 	const scroller = useRef<HTMLDivElement>(null);
 	const content = useRef<HTMLDivElement>(null);
-	const { away, onScroll, onGrow, toEnd } = useStickToEnd(scroller);
+	const { away, onScroll, onGrow, toEnd, adjust } = useStickToEnd(scroller);
 	const mountedLast = useRef<number | undefined>(undefined);
 	const prepend = useRef<number | undefined>(undefined);
 
@@ -92,7 +94,8 @@ export function RoomChat(props: {
 		const first = room?.messages[0];
 		if (!first || loadingOlder) return;
 		setLoadingOlder(true);
-		prepend.current = scroller.current?.scrollHeight;
+		// The primary chat anchors the actual reading row even when a status changes during the fetch.
+		if (!props.tasks) prepend.current = scroller.current?.scrollHeight;
 		const done = await loadOlderMessages(roomKey);
 		if (!done) prepend.current = undefined;
 		setLoadingOlder(false);
@@ -100,6 +103,7 @@ export function RoomChat(props: {
 
 	const log = {
 		roomKey,
+		tasks: props.tasks,
 		enterAfter: mountedLast.current,
 		quotable: !room?.view?.readOnly,
 	};
@@ -127,12 +131,20 @@ export function RoomChat(props: {
 							{loadingOlder ? t("Loading…") : t("Load earlier messages")}
 						</button>
 					) : null}
-					{loaded && items.length === 0 ? (
+					{loaded && items.length === 0 && !props.tasks?.length ? (
 						<Empty>{t("No messages yet. Say hello.")}</Empty>
 					) : null}
-					<Suspense fallback={<RoomLog {...log} />}>
-						<ReadLog {...log} scroller={scroller} />
-					</Suspense>
+					<ReadingPosition
+						scroller={scroller}
+						cards={props.tasks}
+						first={room?.messages[0]?.id}
+						away={away}
+						adjust={adjust}
+					>
+						<Suspense fallback={<RoomLog {...log} />}>
+							<ReadLog {...log} scroller={scroller} />
+						</Suspense>
+					</ReadingPosition>
 					{room?.typing ? (
 						<ProgressStrip
 							name={lastAgent?.author ?? props.name}
@@ -144,7 +156,7 @@ export function RoomChat(props: {
 			{away ? (
 				<button type="button" className="to-end" onClick={() => toEnd(true)}>
 					<Icon name="send" size={16} style={{ transform: "rotate(180deg)" }} />
-					{t("Latest")}
+					{props.tasks ? t("Jump to latest progress") : t("Latest")}
 				</button>
 			) : null}
 			{props.composer(toEnd)}

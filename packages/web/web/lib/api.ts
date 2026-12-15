@@ -98,8 +98,10 @@ export async function request<T>(
 		response.status === 403 &&
 		typeof (body as { reason?: unknown } | undefined)?.reason !== "string"
 	)
-		throw new Error(
+		throw new ApiFailure(
 			t("The request was refused. Reload the page to sign in again."),
+			undefined,
+			response.status,
 		);
 	if (!response.ok)
 		throw new ApiFailure(

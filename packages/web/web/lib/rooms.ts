@@ -13,7 +13,7 @@ import {
 	withTurn,
 } from "./rooms-handlers.ts";
 import type { Action, RoomState, RoomsState } from "./rooms-types.ts";
-import { NO_PROGRESS } from "./rooms-types.ts";
+import { initialState, NO_PROGRESS } from "./rooms-types.ts";
 
 export * from "./rooms-selectors.ts";
 export * from "./rooms-types.ts";
@@ -27,12 +27,20 @@ export function reduce(state: RoomsState, action: Action): RoomsState {
 		case "forbidden":
 			return { ...state, forbidden: true, connection: "closed" };
 		case "ready": {
+			// Reconnects retain the reading position; another viewer gets no previous rooms or history.
+			const prior =
+				state.principal && state.principal.id !== action.principal
+					? initialState()
+					: state;
 			// The server sends every open card again right after `ready`, so the open ones go.
 			const gone = new Set(
-				state.cardOrder.filter((id) => !state.cards[id]?.outcome),
+				prior.cardOrder.filter((id) => !prior.cards[id]?.outcome),
 			);
 			return {
-				...state,
+				...prior,
+				// Focus belongs to the mounted route, like the socket's hello, not to the viewer.
+				focus: state.focus,
+				forbidden: state.forbidden,
 				connection: "open",
 				principal: {
 					id: action.principal,
@@ -42,9 +50,9 @@ export function reduce(state: RoomsState, action: Action): RoomsState {
 				limits: action.uploads,
 				connects: state.connects + 1,
 				gate: action.gate ?? [],
-				cardOrder: state.cardOrder.filter((id) => !gone.has(id)),
+				cardOrder: prior.cardOrder.filter((id) => !gone.has(id)),
 				cards: Object.fromEntries(
-					Object.entries(state.cards).filter(([id]) => !gone.has(id)),
+					Object.entries(prior.cards).filter(([id]) => !gone.has(id)),
 				),
 			};
 		}
@@ -288,6 +296,7 @@ export function reduce(state: RoomsState, action: Action): RoomsState {
 		case "gate":
 			return { ...state, gate: action.steps };
 		// The host cards, the notices and the read marks are handled by the pages that show them; a refused block answer by the block that sent it.
+		case "task_status_changed":
 		case "block_refused":
 		case "host_card":
 		case "room_changed":

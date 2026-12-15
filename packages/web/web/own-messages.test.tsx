@@ -77,7 +77,7 @@ async function openAs(
 		more: false,
 		cards: [],
 	});
-	store.dispatch({ type: "rooms_loaded", rooms: [room] });
+	await page.render(null);
 	store.dispatch({
 		type: "ready",
 		protocol: 1,
@@ -85,6 +85,8 @@ async function openAs(
 		name: me,
 		uploads: { perMessage: 4, maxBytes: 1000 },
 	} as never);
+	// Changing viewers discards the former viewer's list. This room belongs to the new one.
+	store.dispatch({ type: "rooms_loaded", rooms: [room] });
 	await page.render(
 		<ConfigContext.Provider value={config}>
 			<RoomPage roomKey={room.key} />

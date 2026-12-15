@@ -1,5 +1,9 @@
 import { type RefObject, useMemo, useRef, useState } from "react";
-import type { ReadMarkView, RoomMessage } from "../../src/api-types.ts";
+import type {
+	ReadMarkView,
+	RoomMessage,
+	TaskStatusCardView,
+} from "../../src/api-types.ts";
 import { useSelector } from "../lib/app-store.ts";
 import { noReads, useHost } from "../lib/host-state.ts";
 import { installHostStyle } from "../lib/host-style.ts";
@@ -50,6 +54,7 @@ export default function ReadLog(props: {
 	roomKey: string;
 	enterAfter: number | undefined;
 	quotable: boolean;
+	tasks?: readonly TaskStatusCardView[] | undefined;
 	scroller: RefObject<HTMLElement | null>;
 	/** A host room: its messages are drawn by author kind. */
 	host?: boolean;
@@ -133,6 +138,7 @@ export default function ReadLog(props: {
 			roomKey={roomKey}
 			enterAfter={props.enterAfter}
 			quotable={props.quotable}
+			tasks={props.tasks}
 			decor={decor}
 		/>
 	);

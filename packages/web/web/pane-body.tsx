@@ -12,6 +12,7 @@ import {
 	NotesPage,
 	OverviewPage,
 	PromptsPage,
+	RoomPage,
 	SchedulesPage,
 	SettingsPage,
 	SkillsPage,
@@ -23,7 +24,6 @@ import { Failure } from "./components/states.tsx";
 import { translate as t } from "./lib/messages.ts";
 import { PAGE_ROUTES } from "./lib/page-routes.ts";
 import { MorePage } from "./pages/more.tsx";
-import { RoomPage } from "./pages/room.tsx";
 import { RoomsPage } from "./pages/rooms.tsx";
 
 /** What the open pane shows in the column: the page the route names, the closed notice for an account that is no owner, or the step the gate owes. */

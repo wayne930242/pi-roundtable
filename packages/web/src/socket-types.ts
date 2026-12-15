@@ -172,6 +172,8 @@ export type ServerFrame =
 	| { type: "auto_approved"; room: string; tool: string; action: string }
 	/** The team or the room list may differ: refetch. */
 	| { type: "changed" }
+	/** Owner only: refresh the task status snapshot, not the room list. */
+	| { type: "task_status_changed" }
 	/** A host room's message, edit or removal, and its cards; sent to the sockets subscribed to the room. */
 	| { type: "host_message"; room: string; message: RoomMessage }
 	| { type: "host_edited"; room: string; message: RoomMessage }

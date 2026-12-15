@@ -18,6 +18,7 @@ import type {
 } from "../../src/api-types.ts";
 import { api, request } from "./api.ts";
 import { store } from "./app-store.ts";
+import { beginRoomListing } from "./rooms-sync.ts";
 
 const send = <T>(path: string, method: string, body?: unknown) =>
 	request<T>(path, {
@@ -73,6 +74,7 @@ export const teamApi = {
 
 /** Reads the room list again now, so a room just made, archived or restored is in the store before the page goes to it. */
 export async function refreshRooms(): Promise<void> {
+	const accept = beginRoomListing();
 	const view = await api.rooms();
-	store.dispatch({ type: "rooms_loaded", rooms: view.rooms });
+	if (accept()) store.dispatch({ type: "rooms_loaded", rooms: view.rooms });
 }

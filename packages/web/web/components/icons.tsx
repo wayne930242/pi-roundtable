@@ -9,6 +9,8 @@ const PATHS = {
 	schedules: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
 	home: "M4 10.5 12 4l8 6.5V20h-5v-6H9v6H4Z",
 	settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6",
+	board:
+		"M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3ZM9 3v18M15 3v18",
 	// Dots with a body: a zero-length stroke is a dot as thin as the lines, lighter than the plus beside it.
 	more: "M3.9 12a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0-2.2 0ZM10.9 12a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0-2.2 0ZM17.9 12a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0-2.2 0Z",
 	back: "M15 5l-7 7 7 7",

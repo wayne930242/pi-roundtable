@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { RoomMode } from "../../src/api-types.ts";
+import type { NavItem } from "../app-chrome.tsx";
 import { openAgentSheet } from "../lib/agent-sheet.ts";
 import { useSelector } from "../lib/app-store.ts";
 import { askFolderDialog } from "../lib/folder-dialogs.ts";
@@ -12,8 +13,10 @@ import { askRoomConfirm } from "../lib/room-confirm.ts";
 import { hrefFor } from "../lib/router.ts";
 import { openTeamSheet } from "../lib/team-sheet.ts";
 import { Icon } from "./icons.tsx";
+import { RoomThreadsButton } from "./room-threads.tsx";
 import { Sheet } from "./sheet.tsx";
 import { Switch } from "./switch.tsx";
+import { WaitingButton } from "./waiting-button.tsx";
 
 const YOLO_ID = "room-menu-yolo";
 const LONG_ID = "room-menu-long";
@@ -23,6 +26,8 @@ const MUTE_ID = "room-menu-mute";
 export function RoomMenu(props: {
 	open: boolean;
 	room: string;
+	/** The full-screen coordinator chat has no rail. Its menu also lists the available panes. */
+	primary?: readonly NavItem[] | undefined;
 	mode: RoomMode | undefined;
 	/** The owners muted this room's push. */
 	muted?: boolean;
@@ -66,6 +71,23 @@ export function RoomMenu(props: {
 	};
 	return (
 		<Sheet open={props.open} title={t("Room menu")} onClose={props.onClose}>
+			{props.primary ? (
+				<nav aria-label={t("Panes")} className="primary-menu">
+					{props.primary.map((item) => (
+						<a
+							key={item.pane}
+							className="menu-item menu-link"
+							href={hrefFor(item.pane)}
+							onClick={props.onClose}
+						>
+							<Icon name={item.icon} size={18} />
+							{item.pane === "rooms" ? t("Chat list") : item.label}
+						</a>
+					))}
+					<WaitingButton />
+					<RoomThreadsButton room={props.room} />
+				</nav>
+			) : null}
 			<ul className="menu">
 				{props.readOnly ? (
 					<li>
