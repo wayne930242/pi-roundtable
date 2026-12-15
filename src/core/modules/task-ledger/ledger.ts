@@ -85,6 +85,8 @@ export interface TaskRunLease {
 /** Key by conversationId, reconcile by revision, and interleave with chat by placedAt then placement. */
 export interface TaskStatusCard {
 	conversationId: string;
+	/** Only on request: a non-authorizing Stop target for this snapshot, never the lease. */
+	requestId?: string;
 	taskId: string;
 	agent: string;
 	assignmentVersion: number;
@@ -158,7 +160,7 @@ export interface TaskLedgerView {
 	/** Managers only. Call once inside the conversation queue when the verified turn starts. */
 	startRun(conversationId: string): Promise<TaskRunLease>;
 	/** Managers only. The entire snapshot, oldest placement first, including previous assignments. */
-	statusCards(): Promise<TaskStatusCard[]>;
+	statusCards(options?: { requests?: boolean }): Promise<TaskStatusCard[]>;
 	/** Managers only. Local post-commit hints. Subscribe before reading, and reread on reconnect. */
 	onStatusChange(listener: () => void): Promise<() => void>;
 }

@@ -5,6 +5,7 @@ import { historyMigration } from "../modules/task-ledger/history-schema.ts";
 import type { TaskLedger } from "../modules/task-ledger/ledger.ts";
 import {
 	ledgerMigration,
+	requestsMigration,
 	statusMigration,
 } from "../modules/task-ledger/schema.ts";
 import { ledgerService } from "../modules/task-ledger/service.ts";
@@ -24,7 +25,12 @@ export function taskLedger({
 } = {}): RoundtablePlugin {
 	return {
 		name: "task-ledger",
-		migrations: [ledgerMigration, statusMigration, historyMigration],
+		migrations: [
+			ledgerMigration,
+			statusMigration,
+			historyMigration,
+			requestsMigration,
+		],
 		requires: autoArchive ? [AGENTS, IDENTITY, SCHEDULES] : [AGENTS, IDENTITY],
 		provides: [TASK_LEDGER],
 		setup(context) {

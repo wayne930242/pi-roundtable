@@ -12,6 +12,7 @@ import type {
 	TaskSendInput,
 	TaskSessionInput,
 	TaskSessionReceipt,
+	TaskStartInput,
 	TaskStopInput,
 	TaskStopView,
 	TaskTurnView,
@@ -37,7 +38,7 @@ interface Claim {
 }
 
 type SessionAction =
-	| ({ action: "start" } & TaskSessionInput)
+	| ({ action: "start" } & TaskStartInput)
 	| ({ action: "send" | "resume" } & TaskSendInput)
 	| ({ action: "stop" } & TaskStopInput);
 
@@ -45,20 +46,33 @@ type Operation = ({ action: "prepare" } & TaskSessionInput) | SessionAction;
 
 function operation(action: string, body: Record<string, unknown>): Operation {
 	const assignmentVersion = revision(body.assignmentVersion);
+	const { requestId } = body;
+	if (
+		requestId !== undefined &&
+		(typeof requestId !== "string" ||
+			!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+				requestId,
+			))
+	)
+		throw invalid();
 	if (action === "stop") {
-		only(body, "assignmentVersion");
-		return { action, assignmentVersion };
+		only(body, "assignmentVersion", "requestId");
+		return { action, assignmentVersion, requestId };
 	}
 	const version = revision(body.version);
-	if (action === "prepare" || action === "start") {
+	if (action === "prepare") {
 		only(body, "version", "assignmentVersion");
 		return { action, version, assignmentVersion };
 	}
+	if (action === "start") {
+		only(body, "version", "assignmentVersion", "requestId");
+		return { action, version, assignmentVersion, requestId };
+	}
 	if (action !== "send" && action !== "resume") throw missing();
-	only(body, "version", "assignmentVersion", "text");
+	only(body, "version", "assignmentVersion", "text", "requestId");
 	const text = requiredText(body, "text");
 	if (text.includes("\0") || !text.isWellFormed()) throw invalid();
-	return { action, version, assignmentVersion, text };
+	return { action, version, assignmentVersion, text, requestId };
 }
 
 function link(task: LedgerTask, id: string) {
@@ -266,7 +280,10 @@ export class TaskConversations {
 		);
 		if (op.action === "stop") {
 			await recheck();
-			const stopped = await this.#execute(() => conversation.stop(claim.veto));
+			const stop = conversation.stopRequest?.bind(conversation);
+			const stopped = stop
+				? await this.#execute(() => stop(op.requestId ?? null, claim.veto))
+				: false;
 			await recheck();
 			return json({ stopped } satisfies TaskStopView);
 		}
@@ -287,8 +304,8 @@ export class TaskConversations {
 			op.action === "start" ? handoff(current, this.presentation) : op.text;
 		const result = await this.#execute(() =>
 			op.action === "start"
-				? conversation.handoff(text, beforeDispatch, veto)
-				: conversation.run(text, beforeDispatch, veto),
+				? conversation.handoff(text, beforeDispatch, veto, op.requestId)
+				: conversation.run(text, beforeDispatch, veto, op.requestId),
 		);
 		await recheck();
 		// Only the history API delivers content. Never serialize a runtime result or error.

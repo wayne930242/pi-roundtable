@@ -13,6 +13,8 @@ export interface QueuedTaskRequest {
 		assignmentVersion?: number;
 	};
 	turnId: string;
+	/** Last synchronous veto before committing input under the assignment lock. */
+	validate?(version: number): void;
 	role: "user" | "handoff";
 	text: string;
 }

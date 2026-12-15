@@ -48,6 +48,22 @@ export const ledgerMigration: Migration = {
 	},
 };
 
+export const requestsMigration: Migration = {
+	name: "turn-requests",
+	async up(sql) {
+		// Keep the id spent even after settlement. Legacy cards have no association and
+		// cannot be stopped by guessing from their status, revision or most recent message.
+		await sql`CREATE TABLE IF NOT EXISTS ledger_turn_requests (
+			conversation_id text NOT NULL REFERENCES ledger_events (conversation_id),
+			request_id uuid NOT NULL,
+			lease uuid NOT NULL UNIQUE,
+			pending boolean NOT NULL DEFAULT true,
+			PRIMARY KEY (conversation_id, request_id)
+		)`;
+		await sql`CREATE INDEX IF NOT EXISTS ledger_pending_turns ON ledger_turn_requests (conversation_id) WHERE pending`;
+	},
+};
+
 export const statusMigration: Migration = {
 	name: "conversation-status",
 	async up(sql) {

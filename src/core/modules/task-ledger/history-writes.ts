@@ -111,6 +111,7 @@ export function historyWriter(
 		session,
 		role,
 		turnId,
+		validate,
 		text: input,
 	}: QueuedTaskRequest) => {
 		const { taskId, conversationId, assignmentVersion, agent } = session;
@@ -155,6 +156,7 @@ export function historyWriter(
 					changed = outcome === "changed";
 				}
 				await append(tx, conversationId, turnId, message);
+				if (message.role !== "assistant") validate?.(row.version);
 				return { result: undefined, changed };
 			});
 		await save({ role, body: body(input), files: [] });

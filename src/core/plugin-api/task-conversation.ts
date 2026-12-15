@@ -43,7 +43,9 @@ export type OpenTaskConversation = (
  * run more than once before the turn starts. Throw to refuse a stale request.
  * After live resolution, veto runs synchronously before recording, dispatching or stopping.
  * Return true to refuse. Only false passes, and never replaces a core check. For a turn with
- * a ledger history writer, veto receives the task version read after resolving the assignment. */
+ * a ledger history writer, veto receives the task version read after resolving the assignment.
+ * Ledger-backed callers may correlate a submission with a fresh lowercase UUID v4 requestId.
+ * It neither grants access nor makes a retry safe: a spent id cannot submit a second turn. */
 export interface TaskConversation {
 	/** The queue and event key. Not a room, a message target or proof of access. */
 	readonly channel: ChannelKey;
@@ -52,14 +54,21 @@ export interface TaskConversation {
 		text: string,
 		beforeDispatch?: () => Promise<void>,
 		veto?: (version: number | undefined) => boolean,
+		requestId?: string,
 	): Promise<TurnResult>;
 	/** Queue a handoff, never a confirmation or direct speech in the new conversation. */
 	handoff(
 		text: string,
 		beforeDispatch?: () => Promise<void>,
 		veto?: (version: number | undefined) => boolean,
+		requestId?: string,
 	): Promise<TurnResult>;
-	/** Stop only the running turn, without waiting behind it. */
+	/** Capture the local turn at call time, before any wait. True is cancellation or a runtime acknowledgement, not exit. */
 	stop(veto?: () => boolean): Promise<boolean>;
+	/** For transported requests, never fall back to stop(). A missing or stale target returns false. */
+	stopRequest?(
+		requestId: string | null,
+		veto?: () => boolean,
+	): Promise<boolean>;
 	recentTranscript(limit: number): Promise<TranscriptEntry[]>;
 }

@@ -33,7 +33,7 @@ const revision = ({
 
 /** Locks are by exact conversation, not task. Preparing a link and stopping each have their own lock. */
 export function useTaskWrites(
-	{ grant, task, session, save, refresh }: Book,
+	{ grant, task, session, cards, save, refresh }: Book,
 	routeKey: string | undefined,
 	sheet: object | undefined,
 ) {
@@ -43,6 +43,9 @@ export function useTaskWrites(
 	}, [sheet]);
 	const locks = useRef(new Set<string>());
 	const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+	const [pending, setPending] = useState<ReadonlyMap<string, string>>(
+		new Map(),
+	);
 	const [error, setError] = useState<string>();
 	function select(key: string) {
 		const route = currentRoute();
@@ -110,6 +113,7 @@ export function useTaskWrites(
 		source: TaskSummaryView,
 		link: TaskSessionView,
 		text?: string,
+		requestId = crypto.randomUUID(),
 	) {
 		const start = text === undefined;
 		if (
@@ -122,19 +126,26 @@ export function useTaskWrites(
 			: source.status === "open"
 				? "send"
 				: "resume";
-		return once(targetKey(link), async () => {
-			const result = await grant.access<TaskTurnView>(
-				`${chatPath(link)}/${action}`,
-				undefined,
-				{
-					...revision(source),
-					...(!start && { text }),
-				},
-			);
-			return (
-				sameLink(link, result.session) &&
-				(result.status === "answered" || result.status === "stopped")
-			);
+		const key = targetKey(link);
+		return once(key, async () => {
+			setPending((held) => new Map(held).set(key, requestId));
+			try {
+				const result = await grant.access<TaskTurnView>(
+					`${chatPath(link)}/${action}`,
+					undefined,
+					{ ...revision(source), requestId, ...(!start && { text }) },
+				);
+				return (
+					sameLink(link, result.session) &&
+					(result.status === "answered" || result.status === "stopped")
+				);
+			} finally {
+				setPending((held) => {
+					const next = new Map(held);
+					next.delete(key);
+					return next;
+				});
+			}
 		});
 	}
 	async function allocate(
@@ -148,6 +159,7 @@ export function useTaskWrites(
 		)
 			return false;
 		const source = task;
+		const requestId = kind === "new" ? undefined : crypto.randomUUID();
 		let started: Promise<boolean> | undefined;
 		const linked = await once(`prepare:${task.id}`, async () => {
 			const receipt = await grant.access<TaskSessionReceipt>(
@@ -160,7 +172,8 @@ export function useTaskWrites(
 			save(next);
 			first?.attach(receipt.session);
 			select(receipt.session.conversationId);
-			if (kind !== "new") started = turn(next, receipt.session, first?.text);
+			if (requestId)
+				started = turn(next, receipt.session, first?.text, requestId);
 			return true;
 		});
 		return started ?? linked;
@@ -178,15 +191,25 @@ export function useTaskWrites(
 	};
 	function stop(target: TaskTarget) {
 		if (
-			task?.status !== "open" ||
+			!task ||
 			!session ||
 			!matchesTarget(session, target) ||
 			!currentAssignment(task, session)
 		)
 			return;
+		// Use this render's binding, not a lookup after transport or a newer status frame.
+		const local = pending.get(targetKey(target));
+		const card = cards.find(
+			(c) => matchesTarget(c, target) && c.agent === session.agent,
+		);
+		const requestId =
+			local ??
+			(task.status === "open" && !card?.readOnly ? card?.requestId : undefined);
 		void once(`stop:${targetKey(target)}`, async () => {
+			if (!requestId) return false;
 			const input: TaskStopInput = {
 				assignmentVersion: session.assignmentVersion,
+				requestId,
 			};
 			const result = await grant.access<TaskStopView>(
 				`${chatPath(target)}/stop`,

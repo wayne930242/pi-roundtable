@@ -59,13 +59,14 @@ export class TaskHelpers {
 		scope: Origin["scope"],
 		speaker: Speaker,
 		resolve: Origin["resolve"],
+		stop: AbortController,
 		run: () => Promise<TurnResult>,
 	): Promise<TurnResult> {
 		const origin: Origin = {
 			scope: { ...scope, task: { ...scope.task } },
 			speaker: { ...speaker },
 			resolve,
-			stop: new AbortController(),
+			stop,
 			pending: new Set(),
 			calls: 0,
 		};
@@ -77,10 +78,6 @@ export class TaskHelpers {
 			origin.stop.abort();
 			await Promise.allSettled(origin.pending);
 		}
-	}
-
-	stop(channel: ChannelKey): void {
-		this.#active.get(channel)?.stop.abort();
 	}
 
 	child(name: string): Child | undefined {

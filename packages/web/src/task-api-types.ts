@@ -75,11 +75,13 @@ export interface TaskSessionReceipt {
 	session: TaskSessionView;
 }
 
-/** POST …/sessions/:conversationId/start takes only the revision. The server supplies the handoff. */
-export type TaskStartInput = TaskSessionInput;
+/** The server supplies the handoff. A fresh UUID v4 identifies this submission, not its owner. */
+export interface TaskStartInput extends TaskSessionInput {
+	requestId?: string;
+}
 
 /** POST …/send for an open task, …/resume to reopen a closed task on the same conversation. */
-export interface TaskSendInput extends TaskSessionInput {
+export interface TaskSendInput extends TaskStartInput {
 	text: string;
 }
 
@@ -89,7 +91,10 @@ export interface TaskTurnView extends TaskSessionReceipt {
 }
 
 /** POST …/stop stays usable if another session or a progress note changed the task revision. */
-export type TaskStopInput = Pick<TaskSessionInput, "assignmentVersion">;
+export type TaskStopInput = Pick<
+	TaskStartInput,
+	"assignmentVersion" | "requestId"
+>;
 export interface TaskStopView {
 	stopped: boolean;
 }

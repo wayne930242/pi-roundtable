@@ -228,6 +228,12 @@ describeDb("queued task history", () => {
 		const copy = (await import(
 			path
 		)) as typeof import("../domain/task-history.ts");
+		const guards = (await import(
+			`${import.meta.dir}/../domain/task-turn-guard.ts?copy=host`
+		)) as typeof import("../domain/task-turn-guard.ts");
+		expect(guards.taskTurnGuard(h.book)).toBeDefined();
+		expect(guards.taskTurnGuard({ ...h.book })).toBeUndefined();
+		expect(guards.taskTurnGuard(Object.create(h.book))).toBeUndefined();
 		const { id, task } = await h.start();
 		const session = task.sessions[0];
 		if (!session) throw new Error("missing original session");

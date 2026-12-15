@@ -1,5 +1,6 @@
 import type { SQL, TransactionSQL } from "bun";
 import { bindTaskHistory } from "../../domain/task-history.ts";
+import { bindTaskTurnGuard } from "../../domain/task-turn-guard.ts";
 import { type Actor, type Book, bindActor, type LedgerHost } from "./access.ts";
 import {
 	applyChange,
@@ -27,6 +28,11 @@ import {
 } from "./reads.ts";
 import type { CardEvent } from "./status-flow.ts";
 import { project, projectAvailability, statusCards } from "./status-store.ts";
+import {
+	beginPublication,
+	claimPublication,
+	turnGuard,
+} from "./turn-requests.ts";
 
 function checkRevision(id: string, version: number) {
 	text(id);
@@ -151,20 +157,29 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 			},
 			async startRun(conversationId): Promise<TaskRunLease> {
 				text(conversationId);
-				const lease = crypto.randomUUID();
+				const issued = claimPublication(scoped, conversationId);
+				const lease = issued?.lease ?? crypto.randomUUID();
 				const report = (event: CardEvent) =>
 					write(async (tx, actor) => {
-						if (
-							!(await managerSession(tx, host, actor, conversationId, "write"))
-						) {
+						const row = await managerSession(
+							tx,
+							host,
+							actor,
+							conversationId,
+							"write",
+						);
+						if (!row) {
 							if (event.kind === "start")
 								throw new TaskLedgerError("not-found");
 							return { result: false, changed: false };
 						}
+						if (event.kind === "start")
+							await beginPublication(tx, conversationId, row.version, issued);
 						const outcome = await project(tx, actor, conversationId, event);
 						return {
 							result: outcome !== "stale",
-							changed: outcome === "changed",
+							// A running-to-running takeover can replace the Stop target at the same revision.
+							changed: outcome === "changed" || event.kind === "start",
 						};
 					});
 				await report({ kind: "start", lease });
@@ -177,7 +192,8 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				leases.set(handle, lease);
 				return handle;
 			},
-			statusCards: () => run(statusCards),
+			statusCards: (options) =>
+				run((tx, actor) => statusCards(tx, actor, options?.requests === true)),
 			async onStatusChange(listener) {
 				const manager = () =>
 					run(async (_tx, actor) => {
@@ -204,6 +220,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 			},
 		};
 		bindTaskHistory(scoped, historyWriter(host, write, leases));
+		bindTaskTurnGuard(scoped, turnGuard(host, ledger, scoped, leases, run));
 		return scoped;
 	}
 	const ledger: TaskLedger = {

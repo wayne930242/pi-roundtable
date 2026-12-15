@@ -139,6 +139,108 @@ export function taskStopCases(current: () => Fixture) {
 		});
 	}
 
+	test("an acknowledged Stop does not release a running lease, even when the runtime eventually returns files", async () => {
+		const {
+			h,
+			session: { handle, id },
+			card,
+			barrier,
+		} = current();
+		const gate = barrier();
+		const requestId = crypto.randomUUID();
+		let signals = 0;
+		h.server.runtime.stop = () => {
+			signals++;
+			return true;
+		};
+		h.answer(async () => {
+			await gate.pause();
+			return {
+				ok: true,
+				text: "late",
+				files: [{ name: "late.txt", data: new Uint8Array([42]) }],
+			};
+		});
+		const running = handle.run("save", undefined, undefined, requestId);
+		try {
+			await gate.reached(running);
+			const initial = await card();
+			expect(initial?.status).toBe("running");
+			expect(initial).not.toHaveProperty("requestId");
+			expect(
+				(await h.book.statusCards({ requests: true })).find(
+					(c) => c.conversationId === id,
+				)?.requestId,
+			).toBe(requestId);
+			const copy = await h.open(id, { ...h.book });
+			expect(await copy.stop()).toBe(false);
+			expect(await copy.stopRequest?.(requestId)).toBe(false);
+			expect(await handle.stopRequest?.(null)).toBe(false);
+			expect(await handle.stopRequest?.(crypto.randomUUID())).toBe(false);
+			await expect(
+				handle.stopRequest?.(requestId, () => true),
+			).rejects.toThrow();
+			expect(signals).toBe(0);
+			expect(await handle.stopRequest?.(requestId)).toBe(true);
+			expect(await handle.stopRequest?.(requestId)).toBe(false);
+			expect(signals).toBe(1);
+			expect(await card()).toEqual(initial);
+			gate.resume();
+			expect(await running).toMatchObject({ ok: false, stopped: true });
+			expect((await card())?.status).toBe("stopped");
+			expect(
+				(await h.book.history(id))?.messages.map((m) => [m.text, m.files]),
+			).toEqual([["save", []]]);
+		} finally {
+			gate.resume();
+			await Promise.allSettled([running]);
+		}
+	});
+
+	test("the locked dispatch compares the actual revision, not the value returned before a concurrent edit", async () => {
+		const {
+			h,
+			session: { handle, task, id },
+			card,
+		} = current();
+		let published = false;
+		let edited = false;
+		const { get, startRun } = h.book;
+		h.book.startRun = async (...args) => {
+			const lease = await startRun(...args);
+			published = true;
+			return lease;
+		};
+		h.book.get = async (key) => {
+			const before = await get(key);
+			if (published && !edited) {
+				edited = true;
+				await h
+					.anotherBook()
+					.change(task, {
+						kind: "edit",
+						title: "Updated",
+						description: "new text",
+					});
+			}
+			return before;
+		};
+		const turns: string[] = [];
+		h.answer(async (t) => {
+			turns.push(t.text);
+			return { ok: true, text: "stale" };
+		});
+		await expect(
+			handle.handoff("initial", undefined, (v) => v !== task.version),
+		).rejects.toThrow();
+		expect(edited).toBe(true);
+		expect(turns).toEqual([]);
+		expect((await h.book.history(id))?.messages.map((m) => m.text)).toEqual([
+			"initial",
+		]);
+		expect((await card())?.status).toBe("blocked");
+	});
+
 	for (const takeover of [false, true]) {
 		test(`Stop with a live helper after rename and progress: takeover=${takeover}`, async () => {
 			const f = current();

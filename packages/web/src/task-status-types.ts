@@ -3,6 +3,8 @@ import type { CharacterSpec } from "pi-roundtable/characters";
 /** One owner's task conversation as shown in the coordinator chat. Times use the server's ISO clock. */
 export interface TaskStatusCardView {
 	conversationId: string;
+	/** Only this snapshot's submission, independent of display revision. */
+	requestId?: string;
 	taskId: string;
 	agent: string;
 	agentDisplayName?: string;
