@@ -108,7 +108,17 @@ export async function applyChange(
 		SELECT t.* FROM ledger_tasks t WHERE ${visible(tx, actor)} AND t.id = ${id} FOR UPDATE`;
 	if (!task) throw new TaskLedgerError("not-found");
 	if (task.version !== version) throw new TaskLedgerError("conflict");
-	const status = transition(task.status, change.kind, actor.manager);
+	const kind = change.kind;
+	const status = transition(task.status, kind, actor.manager);
+	const projects =
+		kind === "assign" ||
+		kind === "complete" ||
+		kind === "archive" ||
+		kind === "reopen";
+	// Like a run's generation check, serialize card writes with archive/restore. Lock the
+	// outgoing definition even on reassignment; its absence must not prevent closing a task.
+	if (projects && task.assignee)
+		await tx`SELECT 1 FROM agents WHERE guild_id = ${actor.team} AND name = ${task.assignee} FOR SHARE`;
 	const assignmentVersion = task.assignment_version;
 	if (change.kind === "assign") {
 		task.assignee = change.agent;
@@ -140,12 +150,8 @@ export async function applyChange(
 		WHERE ${visible(tx, actor)} AND t.id = ${id} AND t.version = ${version}
 		RETURNING *`;
 	const result = await record(tx, actor, row, change);
-	const kind = change.kind;
 	const changed =
-		(kind === "assign" ||
-			kind === "complete" ||
-			kind === "archive" ||
-			kind === "reopen") &&
+		projects &&
 		(await projectAssignment(tx, actor, id, assignmentVersion, kind));
 	return { result, changed };
 }

@@ -1,4 +1,4 @@
-import type { SQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
 import type { CharacterSpec } from "../../characters/index.ts";
 import { isCheckDatabase } from "../db/check-database.ts";
 import type { Migration } from "../db/migrations.ts";
@@ -62,6 +62,12 @@ export {
  */
 export class PgAgentStore extends AgentGroupStore implements AgentDirectory {
 	readonly #prompts: PromptHistory;
+	/** An optional projection of permanent agents' availability. Return the post-commit notifier. */
+	projectAvailability?: (
+		tx: TransactionSQL,
+		team: string,
+		name: string,
+	) => Promise<() => Promise<void>>;
 	/** Agent messages the host stopped before delivering them. */
 	readonly outbox: AgentOutbox;
 	/** The conversation each agent last ran a turn in. */
@@ -279,7 +285,7 @@ export class PgAgentStore extends AgentGroupStore implements AgentDirectory {
 	 */
 	async archiveAgent(name: string): Promise<AgentGroup[]> {
 		return this.serial(async () => {
-			this.keepAgent((await this.statements.archiveAgent(name))[0]);
+			await this.#setAvailability(name, "archived");
 			const left: AgentGroup[] = [];
 			for (const group of this.groups()) {
 				if (group.status !== "active" || !group.members.includes(name))
@@ -306,14 +312,37 @@ export class PgAgentStore extends AgentGroupStore implements AgentDirectory {
 			if (!current) throw new AgentError(`There is no agent "${name}".`);
 			if (current.status === "active")
 				throw new AgentError(`"${name}" is not archived.`);
-			const rows = await this.places.legacy("agent", (tx) =>
-				this.statementsOn(tx).restoreAgent(
-					name,
-					channelId ?? current.channelId ?? null,
-				),
+			return this.#setAvailability(
+				name,
+				"active",
+				channelId ?? current.channelId,
 			);
-			return this.keepAgent(rows[0]);
 		});
+	}
+
+	/** Inside the write queue. Publish only after both the database and the directory agree. */
+	async #setAvailability(
+		name: string,
+		status: Agent["status"],
+		channelId?: string,
+	) {
+		let notify: (() => Promise<void>) | undefined;
+		const write = async (tx: TransactionSQL) => {
+			const statements = this.statementsOn(tx);
+			const rows = await (status === "archived"
+				? statements.archiveAgent(name)
+				: statements.restoreAgent(name, channelId ?? null));
+			if (rows[0]?.parent === null && this.agent(name)?.status !== status)
+				notify = await this.projectAvailability?.(tx, this.teamId, name);
+			return rows;
+		};
+		const rows =
+			status === "archived"
+				? await this.sql.begin(write)
+				: await this.places.legacy("agent", write);
+		const agent = this.keepAgent(rows[0]);
+		await notify?.();
+		return agent;
 	}
 
 	/**
