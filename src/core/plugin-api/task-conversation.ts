@@ -32,11 +32,31 @@ export interface TaskSessionResolver {
  * Pass neither a client-supplied speaker nor a manager scoped to another principal. Only the
  * conversation id comes from the client. A refused operation rejects before returning any text.
  */
-export type OpenTaskConversation = (
-	speaker: Speaker,
-	manager: TaskSessionResolver,
-	conversationId: string,
-) => Promise<TaskConversation>;
+export type OpenTaskConversation = {
+	(
+		speaker: Speaker,
+		manager: TaskSessionResolver,
+		conversationId: string,
+	): Promise<TaskConversation>;
+
+	/** Bind a transported task request before asynchronous preparation. The authenticated
+	 * ledger manager admits its revision and any reopen atomically. Within submit, open the
+	 * conversation on that same manager and pass the request id once to run or handoff. */
+	withSubmission?<T>(
+		speaker: Speaker,
+		manager: TaskSessionResolver,
+		request: {
+			taskId: string;
+			conversationId: string;
+			requestId: string;
+			version: number;
+			resume: boolean;
+			recheck(): Promise<void>;
+			veto(): boolean;
+		},
+		submit: (version: number) => Promise<T>,
+	): Promise<T>;
+};
 
 /** A claim's handle to one conversation. Access and assignment are checked again on every operation.
  * The optional beforeDispatch check runs inside the queue after any confirmation decision. It may

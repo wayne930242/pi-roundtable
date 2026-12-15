@@ -56,6 +56,7 @@ export const requestsMigration: Migration = {
 		await sql`CREATE TABLE IF NOT EXISTS ledger_turn_requests (
 			conversation_id text NOT NULL REFERENCES ledger_events (conversation_id),
 			request_id uuid NOT NULL,
+			admission bigint GENERATED ALWAYS AS IDENTITY,
 			lease uuid NOT NULL UNIQUE,
 			pending boolean NOT NULL DEFAULT true,
 			PRIMARY KEY (conversation_id, request_id)

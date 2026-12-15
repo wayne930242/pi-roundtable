@@ -1,6 +1,10 @@
 import type { SQL, TransactionSQL } from "bun";
 import { bindTaskHistory } from "../../domain/task-history.ts";
-import { bindTaskTurnGuard } from "../../domain/task-turn-guard.ts";
+import {
+	bindTaskTurnGuard,
+	markTaskLease,
+} from "../../domain/task-turn-guard.ts";
+import type { IdentityRef } from "../../identity/principal-types.ts";
 import { type Actor, type Book, bindActor, type LedgerHost } from "./access.ts";
 import {
 	applyChange,
@@ -31,6 +35,7 @@ import { project, projectAvailability, statusCards } from "./status-store.ts";
 import {
 	beginPublication,
 	claimPublication,
+	reopen,
 	turnGuard,
 } from "./turn-requests.ts";
 
@@ -50,7 +55,10 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 			await Promise.all([...owners].map((owner) => publish({ team, owner })));
 		};
 	}
-	function view(authorize: ReturnType<typeof bindActor>): TaskLedgerView {
+	function view(
+		authorize: ReturnType<typeof bindActor>,
+		identity?: IdentityRef,
+	): TaskLedgerView {
 		async function run<T>(
 			operation: (tx: TransactionSQL, actor: Actor) => Promise<T>,
 		): Promise<T> {
@@ -128,25 +136,9 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 			async reopenSession({ id, version }, conversationId) {
 				checkRevision(id, version);
 				text(conversationId);
-				return write(async (tx, actor) => {
-					if (!actor.manager) throw new TaskLedgerError("denied");
-					// Only this transaction sees the tentative reopen. The task remains locked
-					// while managerSession checks the exact link and locks the live definition.
-					// A refusal rolls back the revision, event and cards before any notification.
-					const change = await applyChange(tx, host, actor, id, version, {
-						kind: "reopen",
-					});
-					// Never lock a second task for a mismatched conversation.
-					if (
-						!change.result.sessions.some(
-							(s) => s.conversationId === conversationId,
-						)
-					)
-						throw new TaskLedgerError("conflict");
-					const live = await managerSession(tx, host, actor, conversationId);
-					if (live?.id !== id) throw new TaskLedgerError("conflict");
-					return change;
-				});
+				return write((tx, actor) =>
+					reopen(tx, host, actor, id, version, conversationId),
+				);
 			},
 			async resolveSession(conversationId) {
 				text(conversationId);
@@ -189,6 +181,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 					finish: (sequence, status) =>
 						report({ kind: "finish", lease, sequence, status }),
 				};
+				markTaskLease(handle);
 				leases.set(handle, lease);
 				return handle;
 			},
@@ -220,11 +213,18 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 			},
 		};
 		bindTaskHistory(scoped, historyWriter(host, write, leases));
-		bindTaskTurnGuard(scoped, turnGuard(host, ledger, scoped, leases, run));
+		bindTaskTurnGuard(
+			scoped,
+			turnGuard(host, ledger, scoped, leases, run, write, identity),
+		);
 		return scoped;
 	}
 	const ledger: TaskLedger = {
-		forOwner: (speaker) => view(bindActor(host, speaker)),
+		forOwner: (speaker) =>
+			view(
+				bindActor(host, speaker),
+				speaker?.identity && { ...speaker.identity },
+			),
 		forTurn: (turn) => view(bindActor(host, turn.speaker, turn)),
 	};
 	return { ledger, availability, sweep: archiveSweep(sql, host, publish) };

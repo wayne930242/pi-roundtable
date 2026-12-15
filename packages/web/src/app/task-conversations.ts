@@ -240,9 +240,26 @@ export class TaskConversations {
 			throw conflict();
 		if (op.action === "stop") return this.#run(open, claim, task, session, op);
 		if (this.#running.has(conversationId)) throw conflict();
+		const submit = this.team.taskConversation?.withSubmission;
+		if (!submit) throw missing();
+		const requestId = op.requestId ?? crypto.randomUUID();
 		this.#running.add(conversationId);
 		try {
-			return await this.#run(open, claim, task, session, op);
+			return await submit(
+				claim.owner,
+				book,
+				{
+					taskId: task.id,
+					conversationId,
+					requestId,
+					version: task.version,
+					resume: op.action === "resume",
+					recheck,
+					veto: claim.veto,
+				},
+				(version) =>
+					this.#run(open, claim, task, session, { ...op, requestId }, version),
+			);
 		} finally {
 			this.#running.delete(conversationId);
 		}
@@ -254,14 +271,10 @@ export class TaskConversations {
 		task: LedgerTask,
 		session: TaskSession,
 		op: SessionAction,
+		admittedVersion = task.version,
 	) {
 		const { book, recheck } = claim;
 		const { conversationId } = session;
-		let current = task;
-		if (op.action === "resume") {
-			await recheck();
-			current = await book.reopenSession(task, conversationId);
-		}
 		if (op.action === "start") {
 			const page = await book.history(conversationId, { limit: 1 });
 			if (page?.messages.length !== 0) throw conflict();
@@ -291,17 +304,17 @@ export class TaskConversations {
 		// reopen preserves the link, but not the revision that admitted this turn.
 		const beforeDispatch = () =>
 			recheck(async () => {
-				if ((await book.get(task.id))?.version !== current.version)
+				if ((await book.get(task.id))?.version !== admittedVersion)
 					throw new TaskLedgerError("conflict");
 			});
 		await beforeDispatch();
 		const veto = (version: number | undefined) => {
 			if (claim.veto()) return true;
-			if (version !== current.version) throw new TaskLedgerError("conflict");
+			if (version !== admittedVersion) throw new TaskLedgerError("conflict");
 			return false;
 		};
 		const text =
-			op.action === "start" ? handoff(current, this.presentation) : op.text;
+			op.action === "start" ? handoff(task, this.presentation) : op.text;
 		const result = await this.#execute(() =>
 			op.action === "start"
 				? conversation.handoff(text, beforeDispatch, veto, op.requestId)
@@ -311,7 +324,7 @@ export class TaskConversations {
 		// Only the history API delivers content. Never serialize a runtime result or error.
 		return json({
 			session: sessionView(session),
-			version: current.version,
+			version: admittedVersion,
 			status: result.ok ? "answered" : result.stopped ? "stopped" : "failed",
 		} satisfies TaskTurnView);
 	}

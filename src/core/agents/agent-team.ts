@@ -63,6 +63,7 @@ export class AgentServerTeam implements AgentOps, AgentTeam {
 			selection: (scope) => this.selection(scope),
 			changed: () => this.#changed(),
 		});
+		this.taskConversation.withSubmission = this.#turns.taskInvocations.submit;
 		this.#context = {
 			options: this.#options,
 			turns: this.#turns,

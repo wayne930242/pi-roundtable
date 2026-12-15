@@ -2,11 +2,19 @@ import type { QueuePort } from "../contract/channels.ts";
 import type { TurnResult } from "../domain/conversation.ts";
 import { AgentError } from "../domain/errors.ts";
 import type { ChannelKey } from "../domain/sessions.ts";
-import type {
-	TaskReservation,
-	TaskTurnGuard,
+import { taskChannel } from "../domain/task-channel.ts";
+import {
+	customPublication,
+	isLedgerLease,
+	type TaskAdmission,
+	type TaskReservation,
+	type TaskTurnGuard,
+	taskTurnGuard,
 } from "../domain/task-turn-guard.ts";
-import type { TaskTurnLease } from "../plugin-api/task-conversation.ts";
+import type {
+	OpenTaskConversation,
+	TaskTurnLease,
+} from "../plugin-api/task-conversation.ts";
 
 const refused = () => new AgentError("Task conversation unavailable.");
 export const cancelledTurn = (): TurnResult => ({
@@ -27,27 +35,36 @@ interface Binding {
  * original invocation, never a mutable pointer to the channel's next occupant. */
 class Invocation {
 	readonly helpers = new AbortController();
-	#claim?: Promise<TaskReservation>;
+	readonly claim?: Promise<TaskReservation>;
 	#reservation?: TaskReservation;
+	prepared = false;
 	#phase: "pending" | "running" | "stopped" | "returned" = "pending";
 	#signal?: () => boolean;
 
 	constructor(
 		readonly binding: Binding,
 		readonly id: string,
-	) {}
+		prior?: Promise<TaskReservation>,
+		admission?: TaskAdmission,
+	) {
+		const { guard, principal, taskId, conversationId } = binding;
+		if (!guard) return;
+		const reserve = () =>
+			guard.reserve(principal, taskId, conversationId, id, admission);
+		this.claim = prior ? prior.then(reserve, reserve) : reserve();
+	}
 
 	get cancelled() {
 		return this.#phase === "stopped";
 	}
 
-	/** Normally reserve on dequeue. A Stop for an explicitly queued submission can get
-	 * here first: spend the same id once before acknowledging it, even on that path. */
 	async reserve() {
-		const { guard, principal, taskId, conversationId } = this.binding;
-		if (!guard) return;
-		this.#claim ??= guard.reserve(principal, taskId, conversationId, this.id);
-		this.#reservation = await this.#claim;
+		this.#reservation = await this.claim;
+		return this.#reservation;
+	}
+
+	async pending() {
+		return !this.cancelled && this.#reservation?.pending();
 	}
 
 	async publish(
@@ -55,7 +72,11 @@ class Invocation {
 		check: (version: number) => void,
 	) {
 		if (this.#phase === "stopped") return;
-		if (!this.#reservation) return start();
+		if (!this.#reservation) {
+			const handle = await customPublication(start);
+			if (isLedgerLease(handle)) throw refused();
+			return handle;
+		}
 		const withdrawn = new AgentError("Task turn cancelled before publication.");
 		try {
 			return await this.#reservation.publish((version) => {
@@ -107,9 +128,9 @@ class Invocation {
 		return answer;
 	}
 
-	async stop(check: () => void) {
+	async stop(check: () => void, stopper?: TaskTurnGuard) {
 		if (this.#phase === "returned" || this.cancelled) return false;
-		if (this.binding.guard && !this.#reservation) await this.reserve();
+		if (this.claim && !this.#reservation) await this.reserve();
 		const effect = () => {
 			check();
 			if (this.#phase === "pending") {
@@ -127,7 +148,7 @@ class Invocation {
 			return true;
 		};
 		return this.#reservation
-			? this.#reservation.decide(undefined, effect)
+			? this.#reservation.decide(undefined, effect, stopper)
 			: effect();
 	}
 
@@ -140,11 +161,75 @@ class Invocation {
 export class TaskInvocations {
 	readonly #active = new Map<ChannelKey, Map<string, Invocation>>();
 
+	/** Register before the first asynchronous preparation step. Only the original view
+	 * can pass the same invocation to the queue; no authorization crosses the Web seam. */
+	readonly submit: NonNullable<OpenTaskConversation["withSubmission"]> = async (
+		speaker,
+		manager,
+		request,
+		submit,
+	) => {
+		const {
+			taskId,
+			conversationId,
+			requestId,
+			version,
+			resume,
+			recheck,
+			veto,
+		} = request;
+		const guard = taskTurnGuard(manager);
+		if (
+			!guard ||
+			speaker.tier !== "owner" ||
+			!Number.isSafeInteger(version) ||
+			version < 1
+		)
+			throw refused();
+		const binding = {
+			channel: taskChannel(conversationId),
+			principal: speaker.principalId,
+			taskId,
+			conversationId,
+			guard,
+		};
+		return this.#during(
+			binding,
+			requestId,
+			async (turn) => {
+				const reserved = await turn.reserve();
+				if (!reserved) throw refused();
+				turn.prepared = true;
+				return submit(reserved.version);
+			},
+			{ version, resume, recheck, veto },
+		);
+	};
+
 	async enqueue(
 		queue: QueuePort,
 		binding: Binding,
 		requestId: string | undefined,
 		run: (turn: Invocation) => Promise<TurnResult>,
+	) {
+		const enqueue = (turn: Invocation) =>
+			queue.run(binding.channel, () => run(turn));
+		const admitted = requestId ? this.capture(binding, requestId) : undefined;
+		if (admitted?.prepared && binding.guard === admitted.binding.guard) {
+			admitted.prepared = false;
+			return enqueue(admitted);
+		}
+		return this.#during(binding, requestId, async (turn) => {
+			if (turn.claim) await turn.reserve();
+			return enqueue(turn);
+		});
+	}
+
+	async #during<T>(
+		binding: Binding,
+		requestId: string | undefined,
+		run: (turn: Invocation) => Promise<T>,
+		admission?: TaskAdmission,
 	) {
 		const { channel, guard } = binding;
 		if (
@@ -159,11 +244,13 @@ export class TaskInvocations {
 		const id = requestId ?? crypto.randomUUID();
 		const turns = this.#active.get(channel) ?? new Map<string, Invocation>();
 		if (turns.has(id)) throw refused();
-		const turn = new Invocation(binding, id);
+		// Serialize only admission, never one model turn behind the next reservation.
+		const prior = Array.from(turns.values()).at(-1)?.claim;
+		const turn = new Invocation(binding, id, prior, admission);
 		turns.set(id, turn);
 		this.#active.set(channel, turns);
 		try {
-			return await queue.run(channel, () => run(turn));
+			return await run(turn);
 		} finally {
 			turn.close();
 			turns.delete(id);

@@ -96,7 +96,7 @@ export function earlyCases(current: () => Awaited<ReturnType<typeof boot>>) {
 	}
 
 	for (const change of ["archive and restore", "takeover"]) {
-		test(`early admission: queued turn cannot displace a ${change}`, async () => {
+		test(`early admission: queued turn loses authority after ${change}`, async () => {
 			const { app, id, path, channel, request, calls } = await prepare();
 			const release = Promise.withResolvers<void>();
 			const blocker = app.queue.run(channel, () => release.promise);
@@ -148,7 +148,13 @@ export function earlyCases(current: () => Awaited<ReturnType<typeof boot>>) {
 		expect(calls()).toEqual(["first"]);
 	});
 
-	for (const kind of ["spread", "inherited", "wrapped"]) {
+	for (const kind of [
+		"spread",
+		"inherited",
+		"wrapped",
+		"prior handle",
+		"copied handle",
+	]) {
 		test(`early admission: ${kind} ledger publisher cannot bypass lease authority`, async () => {
 			const { app, id, calls } = await prepare();
 			const { startRun, resolveSession } = app.book;
@@ -158,17 +164,20 @@ export function earlyCases(current: () => Awaited<ReturnType<typeof boot>>) {
 					: kind === "spread"
 						? { ...app.book }
 						: { resolveSession: (key) => resolveSession(key), startRun };
-			let successor: Awaited<ReturnType<typeof startRun>> | undefined;
+			const original = await startRun(id);
+			const successor = await startRun(id);
 			copy.startRun = async (key) => {
+				if (kind === "prior handle") return original;
+				if (kind === "copied handle") return { ...original };
 				const own = await startRun(key);
-				successor = await startRun(key);
+				await startRun(key);
 				return own;
 			};
 			const handle = await app.team.taskConversation?.(app.speaker, copy, id);
 			if (!handle) throw new Error("missing conversation");
 			await expect(handle.run("old")).rejects.toThrow();
 			expect(calls()).toEqual([]);
-			if (successor) expect(await successor.finish(1, "idle")).toBe(true);
+			expect(await successor.finish(1, "idle")).toBe(true);
 		});
 	}
 }

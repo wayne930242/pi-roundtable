@@ -117,7 +117,13 @@ export async function openTaskConversation(
 			async (turn) => {
 				if (typeof text !== "string") throw refused();
 				const { speaker } = await check();
-				await turn.reserve();
+				if (binding.guard && !(await turn.pending())) {
+					// Keep the caller's authenticated revision-conflict response, but never
+					// send revoked queued input to the confirmation judge.
+					await beforeDispatch?.();
+					if (turn.cancelled) return cancelledTurn();
+					throw refused();
+				}
 				const approved =
 					!turn.cancelled &&
 					!provenance &&
@@ -240,7 +246,7 @@ export async function openTaskConversation(
 				throw refused();
 		};
 		validate();
-		return turn ? turn.stop(validate) : false;
+		return turn ? turn.stop(validate, binding.guard) : false;
 	};
 	return {
 		channel,
