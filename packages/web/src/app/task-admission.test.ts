@@ -338,6 +338,63 @@ describeDb("task admission after an account is unlinked", () => {
 		}
 	}
 
+	for (const change of ["replace", "edit"]) {
+		test(`${change} the definition during the last revision read after publication`, async () => {
+			const name = `worker-${change}`;
+			const input = { name, displayName: "Worker", prompt: "Read the task." };
+			await app.team.createAgent(app.speaker, input);
+			const task = await app.book.change(
+				await app.book.create({ assignee: name }),
+				{ kind: "newSession" },
+			);
+			const id = task.sessions[0]?.conversationId;
+			if (!id) throw new Error("missing task session");
+			const before = app.turns.length;
+			let published = false;
+			let resolved = false;
+			let interrupted = false;
+			const off = await app.book.onStatusChange(() => {
+				published = true;
+			});
+			onBook((book) => {
+				book.resolveSession = after(book.resolveSession, () => {
+					if (published) resolved = true;
+				});
+				const get = book.get;
+				book.get = async (key) => {
+					if (resolved && !interrupted) {
+						interrupted = true;
+						if (change === "replace") {
+							await app.team.archive(undefined, name);
+							await app.team.remove(name);
+							await app.team.createAgent(app.speaker, input);
+						} else await app.team.update(name, { displayName: "New label" });
+					}
+					return get(key);
+				};
+			});
+			try {
+				const response = await rest(
+					app,
+					`tasks/${task.id}/sessions/${id}/send`,
+					post({ ...revision(task), text: "yes" }),
+				);
+				expect(interrupted).toBe(true);
+				expect(await app.book.get(task.id)).toEqual(task);
+				if (change === "replace") {
+					expect(await app.book.resolveSession(id)).toBeUndefined();
+					expect(app.turns.length).toBe(before);
+					await hidden(response);
+				} else {
+					expect(response.status).toBe(200);
+					expect(app.turns.length).toBe(before + 1);
+				}
+			} finally {
+				off();
+			}
+		});
+	}
+
 	for (const logout of ["current", "another"]) {
 		test(`logout during stop's final lookup: ${logout} session`, async () => {
 			const { task, path } = await prepared();
