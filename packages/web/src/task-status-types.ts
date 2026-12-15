@@ -5,6 +5,9 @@ export interface TaskStatusCardView {
 	conversationId: string;
 	taskId: string;
 	agent: string;
+	agentDisplayName?: string;
+	/** One-based position in a multi-conversation task, including unstarted sessions. */
+	conversationNumber?: number;
 	assignmentVersion: number;
 	status:
 		| "running"

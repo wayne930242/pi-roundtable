@@ -268,7 +268,34 @@ describeDb("task status in the coordinator chat", () => {
 		expect((await rest(app, "tasks/status")).status).toBe(403);
 	});
 
-	test("the ledger orders started sessions; only titles and display characters augment its public fields", async () => {
+	test("task captions use ledger order even when a conversation never started", async () => {
+		const owner = await app.book();
+		const first = await session(owner, "");
+		const second = await owner.change(first.task, { kind: "newSession" });
+		const third = await owner.change(second, { kind: "newSession" });
+		const id = third.sessions[2]?.conversationId;
+		if (!id) throw new Error("missing third session");
+		await owner.startRun(id);
+		await owner.startRun(first.id);
+		const cards = (await snapshot()).cards.filter((c) => c.taskId === third.id);
+		expect(cards).toHaveLength(2);
+		expect(cards[0]).toMatchObject({
+			conversationId: id,
+			conversationNumber: 3,
+			agent: "scout",
+			agentDisplayName: "Knight scout",
+			title: "",
+		});
+		expect(cards[1]).toMatchObject({
+			conversationId: first.id,
+			conversationNumber: 1,
+		});
+		expect(JSON.stringify(cards)).not.toContain(
+			JSON.stringify(secret).slice(1, -1),
+		);
+	});
+
+	test("the ledger orders started sessions; only display metadata augments its public fields", async () => {
 		const owner = await app.book();
 		const other = await app.book("other");
 		const a = await session(owner, "Résumé ✨");
@@ -304,6 +331,7 @@ describeDb("task status in the coordinator chat", () => {
 				placedAt: row.placedAt.toISOString(),
 				updatedAt: row.updatedAt.toISOString(),
 				title: row.taskId === a.task.id ? a.task.title : b.task.title,
+				agentDisplayName: "Knight scout",
 				character: app.character,
 			})),
 		);

@@ -25,18 +25,28 @@ export async function taskStatus(
 	const rows = await book.statusCards();
 	const tasks = rows.length ? await book.list() : [];
 	const titles = new Map(tasks.map(({ id, title }) => [id, title]));
+	// Match the board's session order, not the order in which cards appeared.
+	const numbers = new Map<string, number>();
+	for (const task of tasks) {
+		if (task.sessions.length < 2) continue;
+		for (const [index, session] of task.sessions.entries())
+			numbers.set(session.conversationId, index + 1);
+	}
 	const agents = new Map(
 		directory.agents().map((agent) => [agent.name, agent]),
 	);
 	// Never spread a row or an agent into the wire format, even when the ledger grows new fields.
 	const cards = rows.map((row): TaskStatusCardView => {
-		const agent = agents.get(row.agent);
-		const character =
-			agent && !isHelper(agent) && readCharacter(characterOf(agent));
+		const entry = agents.get(row.agent);
+		const agent = entry && !isHelper(entry) ? entry : undefined;
+		const character = agent && readCharacter(characterOf(agent));
+		const conversationNumber = numbers.get(row.conversationId);
 		return {
 			conversationId: row.conversationId,
 			taskId: row.taskId,
 			agent: row.agent,
+			...(agent?.displayName && { agentDisplayName: agent.displayName }),
+			...(conversationNumber && { conversationNumber }),
 			assignmentVersion: row.assignmentVersion,
 			status: row.status,
 			revision: row.revision,

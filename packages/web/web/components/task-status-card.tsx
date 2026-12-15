@@ -56,7 +56,8 @@ export function TaskStatusCard({
 				<span className="task-copy">
 					<span className="task-heading">
 						<span className="task-title">
-							<strong>{card.title}</strong> · {card.agent}
+							<strong>{card.title.trim() || t("Untitled task")}</strong> ·{" "}
+							{card.agentDisplayName || card.agent}
 						</span>
 						<time
 							dateTime={card.updatedAt}
@@ -70,6 +71,14 @@ export function TaskStatusCard({
 							<Icon name={icon} size={14} />
 							{label}
 						</span>
+						{card.conversationNumber ? (
+							<span>
+								{" · "}
+								{t("Conversation {number}", {
+									number: card.conversationNumber,
+								})}
+							</span>
+						) : null}
 						{card.detail ? <span> · {card.detail}</span> : null}
 						{card.readOnly ? (
 							<span className="visually-hidden">{t("Read-only")}</span>

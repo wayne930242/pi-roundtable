@@ -294,6 +294,27 @@ test("the board and its owner-only invalidations require a workspace, with no re
 	expect(requests).toHaveLength(0);
 });
 
+test("task captions identify blank tasks and their exact conversation without exposing messages", async () => {
+	await boot();
+	await answer(0, [
+		card({ title: "  ", agentDisplayName: "Scout", conversationNumber: 3 }),
+		{ ...second, title: "", agentDisplayName: "Scout", conversationNumber: 1 },
+	]);
+	const row = find("[data-task-conversation]");
+	expect(row?.querySelector("strong")?.textContent).toBe("Untitled task");
+	expect(row?.textContent).toContain("Scout");
+	expect(row?.textContent).toContain("Conversation 3");
+	expect(row?.textContent).not.toContain("helper");
+	expect(find('[data-task-conversation="talk2"]')?.textContent).toContain(
+		"Conversation 1",
+	);
+	await changed();
+	await answer(1, [card({ title: "", revision: 2 })]);
+	expect(row?.textContent).toContain("Untitled task");
+	expect(row?.textContent).toContain("helper");
+	expect(row?.textContent).not.toContain("Conversation");
+});
+
 test("snapshots revise a single keyed card in place, move only its new placement, drop absent rows and never add chat notifications", async () => {
 	await boot();
 	expect(requests).toHaveLength(1);
