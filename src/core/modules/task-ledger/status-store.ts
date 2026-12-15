@@ -118,6 +118,21 @@ export async function projectAvailability(
 	return owners;
 }
 
+/** Every assignment displays the same title. A rename is not activity: leave the
+ * archive clock, placement and turn lease alone. The caller holds the task lock. */
+export async function projectRename(
+	tx: TransactionSQL,
+	book: Book,
+	taskId: string,
+) {
+	const rows = await tx`
+		UPDATE ledger_status_cards c SET revision = c.revision + 1
+		FROM ledger_events e WHERE e.conversation_id = c.conversation_id
+			AND e.team_id = ${book.team} AND e.owner_id = ${book.owner} AND e.task_id = ${taskId}
+		RETURNING 1`;
+	return rows.length > 0;
+}
+
 /** The caller holds the task lock in the same transaction as its ledger change. */
 export async function projectAssignment(
 	tx: TransactionSQL,
