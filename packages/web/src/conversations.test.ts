@@ -9,6 +9,7 @@ import {
 } from "./conversations.ts";
 import { DEFAULT_RELAY_NOTE } from "./options.ts";
 import {
+	AGENT_CHANNEL,
 	fixtureSessions,
 	OUTSIDE_SESSION,
 	OWNER_CHANNEL,
@@ -136,6 +137,68 @@ test("a transcript shows messages, calls, and results, and leaves out the system
 	});
 	expect(JSON.stringify(entries)).not.toContain("SYSTEM PROMPT");
 	expect(JSON.stringify(entries)).not.toContain("private reasoning");
+});
+
+test("an interrupted ledger call leaves the text and ordinary calls beside it intact", () => {
+	const dir = join(fixtureSessions(), "sessions", `discord_${AGENT_CHANNEL}`);
+	writeFileSync(
+		join(dir, "a.jsonl"),
+		sessionFile([
+			{
+				role: "assistant",
+				content: [
+					{
+						type: "toolCall",
+						id: "a",
+						name: "task_edit",
+						arguments: { title: "PRIVATE_ARG" },
+					},
+					{ type: "text", text: "Checking." },
+					{
+						type: "toolCall",
+						id: "b",
+						name: "task_other",
+						arguments: { day: "today" },
+					},
+				],
+			},
+			{
+				role: "toolResult",
+				toolName: "task_other",
+				toolCallId: "b",
+				content: "public",
+				isError: true,
+			},
+		]),
+	);
+	const { entries } = readTranscript(dir, undefined, relayNotes);
+	expect(JSON.stringify(entries)).not.toContain("PRIVATE_ARG");
+	expect(entries[0]).toMatchObject({
+		text: "Checking.",
+		calls: [{ name: "task_other", preview: '{"day":"today"}' }],
+	});
+	expect(entries[1]).toMatchObject({
+		tool: "task_other",
+		text: "public",
+		failed: true,
+	});
+});
+
+test("a ledger result without a tag or a visible call stays private, even on error", () => {
+	const dir = join(fixtureSessions(), "sessions", `discord_${AGENT_CHANNEL}`);
+	writeFileSync(
+		join(dir, "a.jsonl"),
+		sessionFile([
+			{ role: "toolResult", toolName: "task_get", content: "PRIVATE_RESULT" },
+			{
+				role: "toolResult",
+				toolName: "task_search",
+				isError: true,
+				content: "validation: PRIVATE_QUERY",
+			},
+		]),
+	);
+	expect(readTranscript(dir, undefined, relayNotes).entries).toEqual([]);
 });
 
 test("an archive is read on its own, chosen from the folder's listing", () => {

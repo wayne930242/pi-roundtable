@@ -8,6 +8,7 @@ import {
 	AGENTS,
 	type TurnRequest,
 	type TurnResult,
+	taskLedger,
 } from "pi-roundtable";
 import { type TestHost, testHost } from "pi-roundtable/testing";
 import type { ServerFrame } from "../api-types.ts";
@@ -88,6 +89,8 @@ export async function boot(options: {
 	local?: boolean;
 	/** A second owner, so the agent rooms have two readers. */
 	secondOwner?: boolean;
+	ledger?: boolean;
+	conversations?: boolean;
 }): Promise<Booted> {
 	const dataDir = options.dataDir ?? mkdtempSync(join(tmpdir(), "app-socket-"));
 	const socket = join(dataDir, "public.sock");
@@ -177,6 +180,7 @@ export async function boot(options: {
 		},
 		runtime,
 		plugins: [
+			...(options.ledger ? [taskLedger()] : []),
 			webConsole({
 				...(options.auth === "none"
 					? { auth: { mode: "none" as const } }
@@ -188,7 +192,12 @@ export async function boot(options: {
 				...(options.uploadMaxBytes
 					? { uploadMaxBytes: options.uploadMaxBytes }
 					: {}),
-				panes: ["rooms", "schedules", "overview"],
+				panes: [
+					"rooms",
+					"schedules",
+					"overview",
+					...(options.conversations ? (["conversations"] as const) : []),
+				],
 			}),
 		],
 	});

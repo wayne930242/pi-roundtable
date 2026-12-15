@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { TurnProgress } from "../domain/progress.ts";
+import { LEDGER_TOOLS } from "../domain/task-tool-names.ts";
 import {
 	PROGRESS_PREVIEW_CHARS,
 	progressReporter,
@@ -93,6 +94,37 @@ describe("a tool the gate refused", () => {
 });
 
 describe("progressReporter", () => {
+	test("no ledger call previews its arguments, even before a refusal or interruption", () => {
+		const leaked: string[] = [];
+		for (const tool of LEDGER_TOOLS) {
+			const { sent, progress } = reporter();
+			for (const id of ["ok", "refused", "interrupted"]) {
+				progress.observe({
+					type: "tool_execution_start",
+					toolCallId: id,
+					toolName: tool,
+					args: { title: `PRIVATE_ARG_${id}\n雪`, text: "x".repeat(500) },
+				});
+				if (id !== "interrupted")
+					progress.observe({
+						type: "tool_execution_end",
+						toolCallId: id,
+						toolName: tool,
+						result: { content: "PRIVATE_RESULT" },
+						isError: id === "refused",
+					});
+			}
+			progress.close();
+			if (JSON.stringify(sent).includes("PRIVATE_")) leaked.push(tool);
+			expect(sent.filter((e) => e.type === "tool_start")).toHaveLength(3);
+			expect(sent.filter((e) => e.type === "tool_end")).toEqual([
+				{ type: "tool_end", id: "ok", tool, ok: true },
+				{ type: "tool_end", id: "refused", tool, ok: false },
+			]);
+		}
+		expect(leaked).toEqual([]);
+	});
+
 	test("text deltas are joined and sent at most once per interval", () => {
 		const { sent, progress, advance } = reporter();
 		progress.text("Hel");
