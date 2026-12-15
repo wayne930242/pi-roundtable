@@ -5,8 +5,8 @@ stateDiagram-v2
   s0: Input available
   s1: Request saved
   s2: Card working
-  s3: Checking assignment
-  s4: Stop requested
+  s3: Stop requested
+  s4: Checking assignment
   s5: Turn dispatched
   s6: Dispatch refused
   s7: Runtime registered
@@ -23,36 +23,38 @@ stateDiagram-v2
   [*] --> s0
   s0 --> s1: record the input
   s1 --> s2: publish the run
-  s2 --> s3: recheck the request
-  s2 --> s4: press Stop
-  s3 --> s4: press Stop
-  s3 --> s5: dispatch run
-  s4 --> s2: Stop returns false
-  s3 --> s6: reject the request
-  s4 --> s3: Stop returns false
+  s1 --> s3: press Stop
+  s2 --> s4: recheck the request
+  s2 --> s3: press Stop
+  s3 --> s1: Stop returns false
+  s4 --> s3: press Stop
+  s4 --> s5: dispatch run
+  s3 --> s2: Stop returns false
+  s4 --> s6: reject the request
+  s3 --> s4: Stop returns false
   s5 --> s7: begin execution
-  s5 --> s4: press Stop
+  s5 --> s3: press Stop
   s6 --> s8: settle the turn
-  s6 --> s4: press Stop
+  s6 --> s3: press Stop
   s7 --> s9: runtime returns
   s7 --> s10: runtime returns
   s7 --> s11: runtime returns
-  s7 --> s4: press Stop
-  s4 --> s5: Stop returns false
-  s4 --> s8: settle the turn
-  s4 --> s6: Stop returns false
+  s7 --> s3: press Stop
+  s3 --> s5: Stop returns false
+  s3 --> s8: settle the turn
+  s3 --> s6: Stop returns false
   s9 --> s8: settle the turn
-  s9 --> s4: press Stop
+  s9 --> s3: press Stop
   s10 --> s13: settle the turn
-  s10 --> s4: press Stop
+  s10 --> s3: press Stop
   s11 --> s12: settle the turn
-  s11 --> s4: press Stop
-  s4 --> s14: runtime accepts Stop
-  s4 --> s9: Stop returns false
-  s4 --> s13: settle the turn
-  s4 --> s10: Stop returns false
-  s4 --> s12: settle the turn
-  s4 --> s11: Stop returns false
+  s11 --> s3: press Stop
+  s3 --> s14: runtime accepts Stop
+  s3 --> s9: Stop returns false
+  s3 --> s13: settle the turn
+  s3 --> s10: Stop returns false
+  s3 --> s12: settle the turn
+  s3 --> s11: Stop returns false
   s14 --> s15: runtime returns
   s15 --> s16: settle the turn
   s12 --> s17: Stop returns false

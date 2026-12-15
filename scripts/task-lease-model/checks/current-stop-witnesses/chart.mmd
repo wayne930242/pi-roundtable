@@ -1,0 +1,129 @@
+---
+title: "One turn on the original task link"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks DispatchCurrent
+    lg1: Breaks DelayedStop or EarlyStop in some cases
+    lg2: Path to the DelayedStop or DispatchCurrent or EarlyStop bug
+  }
+  class lg0 breaks
+  class lg1 mayBreak
+  class lg2 bugPath
+  s0: Input available
+  s1: Request saved
+  s2: Card working
+  s3: Stop requested
+  s4: Checking assignment
+  s5: Agent archived
+  s6: Restored without lease - before lookup
+  s7: Turn dispatched
+  s8: Restored without lease - checking assignment
+  s9: Dispatch refused
+  s10: Runtime registered
+  s11: Stopped
+  s12: Reply ready
+  s13: Revoked turn dispatched
+  s14: Reply and files saved
+  s15: Stop acknowledged
+  s16: Turn aborted
+  s17: Request saved - earlier Stop pending
+  s18: Idle
+  s19: Card working - earlier Stop pending
+  s20: Checking assignment - earlier Stop pending
+  s21: Turn dispatched - earlier Stop pending
+  s22: Runtime registered - earlier Stop pending
+  s23: Reply ready - earlier Stop pending
+  s24: Fresh runtime acknowledges Stop
+  [*] --> s0
+  s0 --> s1: record the input
+  s1 --> s2: publish the run
+  s1 --> s3: press Stop
+  s2 --> s4: recheck the request
+  s2 --> s3: press Stop
+  s2 --> s5: archive the agent
+  s3 --> s1: Stop returns false
+  s4 --> s3: press Stop
+  s4 --> s5: archive the agent
+  s4 --> s7: dispatch run
+  s3 --> s5: archive the agent
+  s3 --> s2: Stop returns false
+  s5 --> s6: restore the same agent
+  s3 --> s4: Stop returns false
+  s5 --> s8: restore the same agent
+  s5 --> s5: reject the request or reject the stale result
+  s6 --> s8: recheck the request
+  s5 --> s9: restore the same agent
+  s7 --> s10: begin execution
+  s7 --> s3: press Stop
+  s7 --> s5: archive the agent
+  s8 --> s13: dispatch run
+  s5 --> s11: restore the same agent
+  s5 --> s3: restore the same agent
+  s9 --> s11: reject the stale result
+  s9 --> s3: press Stop
+  s10 --> s12: runtime returns
+  s10 --> s3: press Stop
+  s10 --> s5: archive the agent
+  s3 --> s7: Stop returns false
+  s5 --> s7: restore the same agent
+  s11 --> s1: send fresh input
+  s3 --> s11: reject the stale result
+  s3 --> s9: Stop returns false
+  s12 --> s14: settle the turn
+  s12 --> s3: press Stop
+  s12 --> s5: archive the agent
+  s3 --> s15: runtime accepts Stop
+  s5 --> s10: restore the same agent
+  s13 --> s10: begin execution
+  s13 --> s3: press Stop or begin execution
+  s11 --> s17: send fresh input
+  s14 --> s5: archive the agent
+  s3 --> s14: settle the turn
+  s3 --> s12: Stop returns false
+  s5 --> s12: restore the same agent
+  s15 --> s16: runtime returns
+  s15 --> s5: archive the agent
+  s13 --> s7: Stop returns false
+  s16 --> s5: archive the agent
+  s16 --> s11: settle the turn or reject the stale result
+  s14 --> s18: Stop returns false
+  s5 --> s18: restore the same agent
+  s17 --> s19: publish the run
+  s17 --> s1: Stop returns false
+  s12 --> s11: reject the stale result
+  s5 --> s15: restore the same agent
+  s5 --> s16: restore the same agent
+  s11 --> s5: archive the agent
+  s18 --> s5: archive the agent
+  s19 --> s20: recheck the request
+  s19 --> s2: Stop returns false
+  s20 --> s4: Stop returns false
+  s20 --> s21: dispatch run
+  s21 --> s22: begin execution
+  s21 --> s7: Stop returns false
+  s22 --> s23: runtime returns
+  s22 --> s24: new runtime accepts earlier Stop
+  s23 --> s14: settle the turn
+  s23 --> s12: Stop returns false
+  s24 --> s16: runtime returns
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 bugPath
+  class s1 mayBreak
+  class s1 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s5 bugPath
+  class s6 bugPath
+  class s8 bugPath
+  class s11 bugPath
+  class s13 breaks
+  class s13 bugPath
+  class s17 bugPath
+  class s19 bugPath
+  class s20 bugPath
+  class s21 bugPath
+  class s22 bugPath
+  class s24 mayBreak
+  class s24 bugPath

@@ -1,6 +1,6 @@
 # TaskLease
 
-TLC reached 1,669 states, more than the chart budget of 500, so the chart draws only the bug paths: 9 states and 8 arrows.
+TLC reached 2,350 states, more than the chart budget of 500, so the chart draws only the bug paths: 9 states and 8 arrows.
 
 ## NoStrandedCard breaks
 The shortest path has 8 steps:
@@ -15,4 +15,4 @@ The shortest path has 8 steps:
 8. refresh the original link: Only Stop remains
 
 ## Rules that hold
-DispatchCurrent, LiveRevision, KeepApproval, NoFalseVeto, HonestStop, StoppedNoReply, ReplyAndFilesCurrent, ProtectReplacement, NoReplay, PreserveSettled, NoUnsafeRecovery
+DispatchCurrent, LiveRevision, KeepApproval, NoFalseVeto, HonestStop, StoppedNoReply, ReplyAndFilesCurrent, SettlementFenced, ProtectReplacement, NoReplay, PreserveSettled, NoUnsafeRecovery

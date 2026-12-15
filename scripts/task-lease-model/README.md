@@ -49,8 +49,17 @@ The model allows one archive and restore, one rival, one process loss, one Stop 
 | `Archive`, `Restore`, `Relabel`, `EditTask` | [Archive runs outside the turn queue](../../src/core/agents/team-lifecycle.ts#L283). [Availability changes](../../src/core/agents/agent-store.ts#L331) [project onto current cards](../../src/core/modules/task-ledger/status-store.ts#L103) and [clear their leases](../../src/core/modules/task-ledger/status-flow.ts#L88). A display edit can force a lookup retry but leaves the lease intact. An actual task edit changes the revision the Web request saw. |
 | `TakeOver` | A second [startRun](../../src/core/modules/task-ledger/service.ts#L152) can replace a lease without a visible status change. The [history test](../../src/core/agents/task-run-history.test.ts#L238) uses that operation. |
 | `RequestStop`, `HandleStop`, `RegisterRuntime`, `Return` | [Stop](../../src/core/agents/task-conversation.ts#L180) targets a local channel. The [runtime](../../src/core/runtime/pi-agent-runtime.ts#L255) registers after dispatch. [Stop returns false](../../src/core/runtime/pi-agent-runtime.ts#L345) before registration or [after completion](../../src/core/runtime/steerable-run.ts#L136). Acknowledgement means the runtime accepted the abort, not that the card has settled. |
-| `Finish` | [Result handling](../../src/core/agents/task-run-status.ts#L51) finishes a refusal or failure as blocked and an acknowledged abort as stopped. A successful [history transaction](../../src/core/modules/task-ledger/history-writes.ts#L145) checks the lease and writes the reply and its files together. A stale finish cannot overwrite the replacement. |
+| `Finish` | [Result handling](../../src/core/agents/task-run-status.ts#L51) finishes a refusal or failure as blocked and an acknowledged abort as stopped. A successful [history transaction](../../src/core/modules/task-ledger/history-writes.ts#L145) checks the lease and writes the reply and its files together. [Every stale finish](../../src/core/modules/task-ledger/status.test.ts#L524) must be rejected without changing the card or lease, even if it would write stopped over stopped. |
 | `Crash`, `Reboot`, `Inspect`, `Refresh` | The [restart test](../../src/core/modules/task-ledger/status.test.ts#L660) retains the card. With history loaded and no local busy flag, [active statuses](../../packages/web/web/lib/task-board-model.ts#L105) hide the [composer](../../packages/web/web/components/task-detail.tsx#L357). On an active card the owner tries Stop first. Inspection adds external knowledge for the comparison; today a refresh just rereads the card. |
+
+### A delayed Stop can reach fresh input
+
+The [turn](../../packages/web/web/lib/task-board-writes.ts#L125) and [Stop](../../packages/web/web/lib/task-board-writes.ts#L187) use separate busy keys.
+The [turn key](../../packages/web/web/lib/task-board-model.ts#L180) makes Stop available even before publication.
+When the first request ends and the card is stopped, an outstanding Stop does not prevent the owner from sending fresh input.
+The Stop request identifies the assignment and conversation, not the lease.
+In the [13-step trace](checks/current-stop-witnesses/report.md), the new runtime accepts the earlier Stop after archive and restore.
+Both proposals below retain this channel behavior; the witness records what can happen without deciding which turn Stop should target.
 
 ## Two independent proposals
 
@@ -67,7 +76,7 @@ It does not promise that proof will arrive or the owner will act.
 
 ## Family results
 
-Every configuration checks the same twelve safety rules.
+Every configuration checks the same thirteen safety rules.
 Takeover produces a shorter dispatch trace than archive and restore, so the archive configurations disable the rival to expose the other cause.
 
 | Configuration | States | Violations (shortest steps) |
@@ -75,18 +84,20 @@ Takeover produces a shorter dispatch trace than archive and restore, so the arch
 | [small](checks/small/report.md) | 8 | None |
 | [archive](checks/archive/report.md), [archive-handoff](checks/archive-handoff/report.md), [archive-confirmed](checks/archive-confirmed/report.md) | 41 each | `DispatchCurrent` (6) |
 | [takeover](checks/takeover/report.md) | 15 | `DispatchCurrent` (5) |
-| [restart](checks/restart/report.md) | 70 | `NoStrandedCard` (8) |
-| [controls](checks/controls/report.md): Stop, edits and outcomes | 137 | None |
-| [current](checks/current/report.md): all actors | 1,647 | `DispatchCurrent` (5), `NoStrandedCard` (8) |
-| [proposed](checks/proposed/report.md), [proposed-handoff](checks/proposed-handoff/report.md), [proposed-confirmed](checks/proposed-confirmed/report.md) | 1,693 / 1,703 / 1,693 | None |
-| [without-veto](checks/without-veto/report.md) | 1,671 | `DispatchCurrent` (5) |
-| [without-recovery](checks/without-recovery/report.md) | 1,669 | `NoStrandedCard` (8) |
+| [restart](checks/restart/report.md) | 85 | `NoStrandedCard` (8) |
+| [controls](checks/controls/report.md): Stop, edits and outcomes | 190 | None |
+| [current](checks/current/report.md): all actors | 2,322 | `DispatchCurrent` (5), `NoStrandedCard` (8) |
+| [current-stop-witnesses](checks/current-stop-witnesses/report.md) | 226 | `DispatchCurrent` (6); two observations, `EarlyStop` (3) and `DelayedStop` (13) |
+| [proposed](checks/proposed/report.md), [proposed-handoff](checks/proposed-handoff/report.md), [proposed-confirmed](checks/proposed-confirmed/report.md) | 2,374 / 2,384 / 2,374 | None |
+| [without-veto](checks/without-veto/report.md) | 2,346 | `DispatchCurrent` (5) |
+| [without-recovery](checks/without-recovery/report.md) | 2,350 | `NoStrandedCard` (8) |
 
 ## Controls and limits
 
-The `witnesses` configuration adds thirteen negated reachability checks to the proposal.
+`EarlyStop` and `DelayedStop` are negated reachability checks, not safety rules.
 Each must break: the trace must exist.
-They cover dispatch after a missed Stop or a label edit, rejection after restoration or replacement, fresh replies after restoration or recovery, process loss before publication, during execution and before commit, restart after commit, and preservation of waiting, blocked and remotely active cards.
+The `witnesses` configuration checks both on the proposal and adds fourteen more.
+They cover dispatch after a missed Stop or a label edit, rejection of stale dispatch, reply and abort attempts, fresh replies after restoration or recovery, process loss before publication, during execution and before commit, restart after commit, and preservation of waiting, blocked and remotely active cards.
 
 | Deliberate fault | Required violations |
 | --- | --- |
@@ -94,7 +105,8 @@ They cover dispatch after a missed Stop or a label edit, rejection after restora
 | `rejectLabel`, `cancelOnMiss` | `NoFalseVeto` for each |
 | `falseAck` | `HonestStop` before registration; `StoppedNoReply` if Stop falsely succeeds after the runtime returned |
 | `ignoreStop` | `StoppedNoReply` |
-| `skipSettlementFence` | `ReplyAndFilesCurrent`, `ProtectReplacement` |
+| `skipSettlementFence` | `ReplyAndFilesCurrent`, `SettlementFenced`, `ProtectReplacement` |
+| `finishWithoutLease` | `SettlementFenced` for a stale finish without a reply or a rival |
 | `replay` | `NoReplay` |
 | `sweep` | `PreserveSettled` |
 | `trustAbsence`, `skipCompare` | `NoUnsafeRecovery` for unknown ownership and for a later replacement, respectively |

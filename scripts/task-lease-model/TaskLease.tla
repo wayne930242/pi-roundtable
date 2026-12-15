@@ -11,7 +11,7 @@ ASSUME /\ Input \in {"run", "handoff", "confirmed"}
 VARIABLES stage, turn, agent, renamed, versionOK, lease, card, stop,
           host, lost, proof, event
 
-Quiet == [op |-> "none", prior |-> "", token |-> "", status |-> "", stopped |-> FALSE]
+Quiet == [op |-> "none", prior |-> "", token |-> "", status |-> "", priorStop |-> ""]
 
 Init ==
     /\ stage = "ready" /\ turn = "first" /\ agent = "active"
@@ -29,11 +29,14 @@ Local == host \in {"local", "checked"}
 Mode == IF turn = "first" THEN Input ELSE "run"
 CanCompose == Online /\ Available /\ ~Working /\ stage = "done"
 CanRetry == CanCompose /\ Local /\ turn = "first" /\ card = "stopped"
-            /\ stop # "asked"
+\* The Web turn key and the Stop key are independent. The busy turn key
+\* already shows working before publication; the Stop key never hides input.
+Busy == Local /\ stage \notin {"ready", "done"}
+PendingStop == stop \in {"asked", "askedOnFirst"}
 
 \* Snapshot the fact at the effect, not the lease after some later action.
 Emit(op) == event' = [op |-> op, prior |-> stage, token |-> lease,
-                       status |-> card, stopped |-> stop = "ack"]
+                       status |-> card, priorStop |-> stop]
 Emitted(op) == event.op = op
 
 \* The entry is an already permitted message, a generated handoff, or a
@@ -41,7 +44,8 @@ Emitted(op) == event.op = op
 Record ==
     /\ stage = "ready" \/ CanRetry
     /\ stage' = "recorded" /\ turn' = IF stage = "ready" THEN "first" ELSE "fresh"
-    /\ versionOK' = TRUE /\ stop' = "none" /\ event' = Quiet
+    /\ versionOK' = TRUE /\ stop' = IF PendingStop THEN stop ELSE "none"
+    /\ event' = Quiet
     /\ UNCHANGED <<agent, renamed, lease, card, host, lost, proof>>
 
 Publish ==
@@ -88,7 +92,9 @@ Return ==
 \* The successful transaction appends the answer and its files together.
 \* A refusal, error or abort can finish the card but writes no answer.
 Answer == stage \in {"reply", "held"}
-Accept == Available /\ (lease = turn \/ Fault = "skipSettlementFence")
+Accept == /\ Available
+          /\ \/ lease = turn \/ Fault = "skipSettlementFence"
+             \/ Fault = "finishWithoutLease" /\ ~Answer /\ lease = "none"
 Finish ==
     /\ Local /\ stage \in {"reply", "held", "failed", "aborted", "refused"}
     /\ stage' = "done"
@@ -134,12 +140,14 @@ TakeOver ==
     /\ UNCHANGED <<stage, turn, agent, renamed, versionOK, stop, host, lost, proof>>
 
 RequestStop ==
-    /\ Stop /\ Online /\ Available /\ Working /\ stop = "none" /\ turn = "first"
-    /\ stop' = "asked" /\ event' = Quiet
+    /\ Stop /\ Online /\ Available /\ (Busy \/ Working) /\ stop = "none" /\ turn = "first"
+    \* Remember the original target for the witness only. Runtime Stop uses the channel.
+    /\ stop' = IF lease = "first" THEN "askedOnFirst" ELSE "asked"
+    /\ event' = Quiet
     /\ UNCHANGED <<stage, turn, agent, renamed, versionOK, lease, card, host, lost, proof>>
 
 HandleStop ==
-    /\ Online /\ stop = "asked" /\ Available
+    /\ Online /\ PendingStop /\ Available
     /\ stop' = IF stage = "running" \/ Fault = "falseAck" THEN "ack" ELSE "miss"
     /\ Emit("stop")
     /\ UNCHANGED <<stage, turn, agent, renamed, versionOK, lease, card, host, lost, proof>>
@@ -190,11 +198,14 @@ LiveRevision == Sent => Available /\ versionOK
 KeepApproval == Sent => event.op = Mode
 NoFalseVeto == Emitted("refuse") => ~(Available /\ versionOK /\ event.token = turn)
 HonestStop == Emitted("stop") => ((stop = "ack") = (event.prior = "running"))
-StoppedNoReply == Emitted("append") => ~event.stopped
+StoppedNoReply == Emitted("append") => event.priorStop # "ack"
 ReplyAndFilesCurrent == Emitted("append") => event.token = turn /\ Available
 UnchangedCard == lease = event.token /\ card = event.status
-ProtectReplacement == event.op \in {"append", "finish", "ignored"} /\ event.token = "other"
-                      => UnchangedCard
+Settlement == event.op \in {"append", "finish", "ignored"}
+\* Even a stale abort that would write the same status must be rejected.
+SettlementFenced == Settlement /\ (~Available \/ event.token # turn)
+                    => Emitted("ignored") /\ UnchangedCard
+ProtectReplacement == Settlement /\ event.token = "other" => UnchangedCard
 NoReplay == Emitted("publish") => event.prior = "recorded"
 PreserveSettled == event.op \in {"archive", "restore", "refresh"} /\ event.status # "active"
                    => card = event.status
@@ -203,10 +214,15 @@ NoUnsafeRecovery == Emitted("refresh") /\ event.status = "active" /\ ~KnownDead
                     => UnchangedCard
 NoStrandedCard == Emitted("refresh") /\ KnownDead => CanRetry /\ lease = "none"
 
-\* Negated reachability goals. Only the witness config asks TLC to break them.
+\* Negated reachability goals. Only witness configs ask TLC to break them.
+EarlyStop == ~(Emitted("stop") /\ stage = "recorded" /\ stop = "miss")
+DelayedStop == ~(Emitted("stop") /\ event.priorStop = "askedOnFirst" /\ stop = "ack"
+                 /\ agent = "restored" /\ turn = "fresh")
 MissThenRun == ~(Sent /\ stop = "miss")
 RenameThenRun == ~(Sent /\ renamed /\ turn = "first")
 LateReplyRejected == ~(Emitted("ignored") /\ event.prior = "reply" /\ event.token = "other")
+StaleAbortRejected == ~(Emitted("ignored") /\ event.prior = "aborted" /\ agent = "restored"
+                        /\ card = "stopped" /\ event.token = "none")
 VetoRestored == ~(Emitted("refuse") /\ versionOK /\ agent = "restored" /\ event.token = "none")
 FreshAfterRestore == ~(Emitted("append") /\ turn = "fresh" /\ agent = "restored")
 FreshAfterLoss == ~(Emitted("append") /\ turn = "fresh" /\ proof = "first" /\ agent = "active")

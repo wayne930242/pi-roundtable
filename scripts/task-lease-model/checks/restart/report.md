@@ -1,7 +1,7 @@
 # TaskLease
 
-TLC reached 70 states and 101 steps. The chart draws 22 states and 47 arrows.
-The chart does not draw 5 steps that stay in one chart state.
+TLC reached 85 states and 137 steps. The chart draws 22 states and 49 arrows.
+The chart does not draw 10 steps that stay in one chart state.
 
 ## NoStrandedCard breaks
 The shortest path has 8 steps:
@@ -16,4 +16,4 @@ The shortest path has 8 steps:
 8. refresh the original link: Only Stop remains
 
 ## Rules that hold
-DispatchCurrent, LiveRevision, KeepApproval, NoFalseVeto, HonestStop, StoppedNoReply, ReplyAndFilesCurrent, ProtectReplacement, NoReplay, PreserveSettled, NoUnsafeRecovery
+DispatchCurrent, LiveRevision, KeepApproval, NoFalseVeto, HonestStop, StoppedNoReply, ReplyAndFilesCurrent, SettlementFenced, ProtectReplacement, NoReplay, PreserveSettled, NoUnsafeRecovery

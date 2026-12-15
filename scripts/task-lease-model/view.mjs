@@ -29,7 +29,7 @@ export function state(v) {
 	if (v.host === "down") return "Host lost";
 	if (v.agent === "away") return "Agent archived";
 	if (v.host === "back" && v.card === "active") {
-		if (v.stop === "asked") return "Stop requested after restart";
+		if (v.stop.startsWith("asked")) return "Stop requested after restart";
 		if (v.stop === "miss") return "No local runtime to stop";
 		return "Restarted with a working card";
 	}
@@ -57,8 +57,14 @@ export function state(v) {
 			v.lease === "other" ? "Replacement working" : "Restored without lease";
 		return `${owner} - ${v.stage === "published" ? "before lookup" : "checking assignment"}`;
 	}
-	if (v.stage === "running" && v.stop === "ack") return "Stop acknowledged";
-	if (v.stop === "asked") return "Stop requested";
+	if (v.stage === "running" && v.stop === "ack")
+		return v.turn === "fresh"
+			? "Fresh runtime acknowledges Stop"
+			: "Stop acknowledged";
+	if (v.stop.startsWith("asked"))
+		return v.turn === "fresh"
+			? `${phases[v.stage]} - earlier Stop pending`
+			: "Stop requested";
 	return phases[v.stage];
 }
 
@@ -91,7 +97,10 @@ export function step(action, from, to) {
 				? "reject the request"
 				: `dispatch ${to.event.op}`;
 		case "HandleStop":
-			return to.stop === "ack" ? "runtime accepts Stop" : "Stop returns false";
+			if (to.stop !== "ack") return "Stop returns false";
+			return to.turn === "fresh"
+				? "new runtime accepts earlier Stop"
+				: "runtime accepts Stop";
 		case "Finish":
 			return to.event.op === "ignored"
 				? "reject the stale result"

@@ -8,6 +8,7 @@ export const rules = [
 	"HonestStop",
 	"StoppedNoReply",
 	"ReplyAndFilesCurrent",
+	"SettlementFenced",
 	"ProtectReplacement",
 	"NoReplay",
 	"PreserveSettled",
@@ -15,7 +16,10 @@ export const rules = [
 	"NoStrandedCard",
 ];
 
+const stopWitnesses = ["EarlyStop", "DelayedStop"];
 const witnesses = [
+	...stopWitnesses,
+	"StaleAbortRejected",
 	"MissThenRun",
 	"RenameThenRun",
 	"LateReplyRejected",
@@ -76,6 +80,13 @@ export const cases = [
 		family(`archive-${Input}`, { ...archive, Input }, stale),
 		family(`proposed-${Input}`, { ...proposed, Input }),
 	]),
+	{
+		name: "current-stop-witnesses",
+		settings: { ...archive, Stop: true },
+		broken: [stale, ...stopWitnesses],
+		witnesses: stopWitnesses,
+		snapshot: true,
+	},
 	{ name: "witnesses", settings: proposed, broken: witnesses, witnesses },
 	mutation("skipRevision", { Edits: true }, "LiveRevision"),
 	mutation("grantHandoff", { Input: "handoff" }, "KeepApproval"),
@@ -87,8 +98,10 @@ export const cases = [
 		"skipSettlementFence",
 		takeover,
 		"ReplyAndFilesCurrent",
+		"SettlementFenced",
 		"ProtectReplacement",
 	),
+	mutation("finishWithoutLease", archive, "SettlementFenced"),
 	mutation("replay", archive, "NoReplay"),
 	mutation("sweep", { ...restart, Outcomes: true }, "PreserveSettled"),
 	mutation("trustAbsence", restart, "NoUnsafeRecovery"),
