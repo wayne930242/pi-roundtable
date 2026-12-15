@@ -230,8 +230,8 @@ export class SocketRoute {
 		stream?.sync();
 		while (stream?.pending) await stream.pending;
 		if (stream?.stopped()) return undefined;
-		// Only announce the latest decision, once, after its watch is active.
-		if (options.announce && (!stream || connection.started)) {
+		// Until ready reports the latest steps, no gate frame may overtake it.
+		if (options.announce && connection.started) {
 			const current = this.#steps.get(connection) ?? [];
 			const owed = current.map((step) => step.id).join(",");
 			if (owed !== (this.#owed.get(connection) ?? "")) {
