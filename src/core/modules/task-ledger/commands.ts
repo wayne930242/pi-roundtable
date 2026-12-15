@@ -7,7 +7,7 @@ import {
 	type TaskSummary,
 } from "./ledger.ts";
 import { currentSession, detail, type TaskRow, visible } from "./reads.ts";
-import { projectAssignment, projectRename } from "./status-store.ts";
+import { projectTask, type TaskProjection } from "./status-store.ts";
 import { transition } from "./transitions.ts";
 
 export function text(value: string): string {
@@ -146,17 +146,20 @@ export async function applyChange(
 	if (task.version !== version) throw new TaskLedgerError("conflict");
 	const kind = change.kind;
 	const status = transition(task.status, kind, actor.manager);
-	const renamed = change.kind === "edit" && change.title !== task.title;
-	const projectsAssignment =
+	let projection: TaskProjection | undefined;
+	if (
 		kind === "assign" ||
 		kind === "complete" ||
 		kind === "archive" ||
-		kind === "reopen";
+		kind === "reopen"
+	)
+		projection = { kind, assignment: task.assignment_version };
+	else if (change.kind === "edit" && change.title !== task.title)
+		projection = { kind: "rename" };
 	// Like a run's generation check, serialize card writes with archive/restore. Lock the
 	// outgoing definition even on reassignment; its absence must not prevent closing a task.
-	if ((projectsAssignment || renamed) && task.assignee)
+	if (projection && task.assignee)
 		await tx`SELECT 1 FROM agents WHERE guild_id = ${actor.team} AND name = ${task.assignee} FOR SHARE`;
-	const assignmentVersion = task.assignment_version;
 	if (change.kind === "assign") {
 		task.assignee = change.agent;
 		task.assignee_generation = await assignment(
@@ -187,9 +190,8 @@ export async function applyChange(
 		WHERE ${visible(tx, actor)} AND t.id = ${id} AND t.version = ${version}
 		RETURNING *`;
 	const result = await record(tx, actor, row, change);
-	if (renamed) return { result, changed: await projectRename(tx, actor, id) };
-	const changed =
-		projectsAssignment &&
-		(await projectAssignment(tx, actor, id, assignmentVersion, kind));
+	const changed = projection
+		? await projectTask(tx, actor, id, projection)
+		: false;
 	return { result, changed };
 }
