@@ -1,6 +1,9 @@
 {
 	"name": "pi-roundtable-site",
 	"private": true,
+	"overrides": {
+		"vite": "8.4.3"
+	},
 	"type": "module",
 	"scripts": {
 		"dev": "astro dev",
