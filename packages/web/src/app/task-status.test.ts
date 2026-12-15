@@ -34,6 +34,7 @@ async function boot({ ledger = true, openCoordinator = true } = {}) {
 	const controls: {
 		expiresAt?: Date;
 		afterRead?: () => void;
+		afterStep?: () => Promise<void>;
 		beforeWatch?: () => Promise<void>;
 		watch?: () => Promise<void>;
 	} = {};
@@ -87,7 +88,11 @@ async function boot({ ledger = true, openCoordinator = true } = {}) {
 						label: "Ready",
 						required: true,
 						open: { page: "ready" },
-						done: async (viewer) => !gated.has(viewer.principalId),
+						done: async (viewer) => {
+							const done = !gated.has(viewer.principalId);
+							await controls.afterStep?.();
+							return done;
+						},
 					});
 					return {
 						events: {
@@ -183,6 +188,7 @@ async function boot({ ledger = true, openCoordinator = true } = {}) {
 			);
 			clients.clear();
 			delete controls.afterRead;
+			delete controls.afterStep;
 			delete controls.beforeWatch;
 			delete controls.watch;
 			delete controls.expiresAt;
@@ -372,6 +378,36 @@ describeDb("task status in the coordinator chat", () => {
 		await run.update(1, "writing");
 		for (const page of [client, gated]) await page.take(changed);
 	});
+
+	for (const closed of [true, false]) {
+		test(`a late step read cannot undo a gate ${closed ? "closure" : "opening"} for ready or the snapshot`, async () => {
+			app.gate(!closed);
+			const held = Promise.withResolvers<void>();
+			app.controls.afterStep = () => {
+				delete app.controls.afterStep;
+				return held.promise;
+			};
+			const client = await app.connect();
+			try {
+				await until(async () => !app.controls.afterStep || undefined);
+				await recheck(app, closed);
+			} finally {
+				held.resolve();
+			}
+			const ready = await client.take(ofType("ready"));
+			const response = await rest(app, "tasks/status");
+			expect({
+				owed: ready.gate?.map((step) => step.id),
+				watches: app.watches.size,
+				snapshot: response.status,
+			}).toEqual({
+				owed: closed ? ["ready"] : undefined,
+				watches: closed ? 0 : 1,
+				snapshot: closed ? 403 : 200,
+			});
+			expect(client.frames.filter(ofType("gate"))).toEqual([]);
+		});
+	}
 
 	test("ready waits for the new registration when the gate opens during the character lookup", async () => {
 		const character = Promise.withResolvers<void>();
