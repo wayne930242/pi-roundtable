@@ -38,6 +38,8 @@ export function reduce(state: RoomsState, action: Action): RoomsState {
 			);
 			return {
 				...prior,
+				// Focus belongs to the mounted route, like the socket's hello, not to the viewer.
+				focus: state.focus,
 				forbidden: state.forbidden,
 				connection: "open",
 				principal: {

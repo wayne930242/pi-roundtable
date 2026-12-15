@@ -375,6 +375,29 @@ test("reconnect, newer replies, viewer changes and refused snapshots exclude lat
 	expect(Boolean(find("[data-task-conversation]"))).toBe(false);
 });
 
+test("a mounted direct room keeps accepting progress for the new viewer without keeping the old viewer's data", async () => {
+	await boot(`/app/room/${encodeURIComponent(guide.key)}`, {
+		...config,
+		app: { surface: "app", protocol: "test" },
+	});
+	const progress = (delta: string) =>
+		page.act(() =>
+			store.dispatch({
+				type: "progress",
+				room: guide.key,
+				event: { type: "text", delta },
+			}),
+		);
+	await progress("old");
+	expect(store.getState().rooms[guide.key]?.progress.text).toBe("old");
+	await page.act(() => ready("other-viewer"));
+	expect(store.getState().order).toContain(guide.key);
+	await progress("current");
+	expect(store.getState().rooms[guide.key]?.progress.text).toBe("current");
+	expect(store.getState().focus).toBe(guide.key);
+	expect(requests).toHaveLength(0);
+});
+
 test("a viewer change hides the previous coordinator, history and task loader while the next list is pending or refused", async () => {
 	await boot();
 	await answer(0, [card()]);
@@ -383,6 +406,7 @@ test("a viewer change hides the previous coordinator, history and task loader wh
 	await page.act(() => ready("next"));
 	expect(Boolean(find("[data-primary]"))).toBe(false);
 	expect(store.getState().rooms[guide.key]).toBeUndefined();
+	expect(store.getState().focus).toBeUndefined();
 	await changed();
 	expect(requests).toHaveLength(1);
 	await page.act(() => next.reject(new Error("refused")));
