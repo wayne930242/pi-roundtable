@@ -163,6 +163,33 @@ describeDb("queued task history", () => {
 		]);
 	});
 
+	test("a second host copy can record files only on the original manager", async () => {
+		const path = `${import.meta.dir}/../domain/task-history.ts?copy=host`;
+		const copy = (await import(
+			path
+		)) as typeof import("../domain/task-history.ts");
+		const { id, task } = await h.start();
+		const session = task.sessions[0];
+		if (!session) throw new Error("missing original session");
+		expect(copy.taskHistoryWriter({ ...h.book })).toBeUndefined();
+		expect(copy.taskHistoryWriter(Object.create(h.book))).toBeUndefined();
+		const writer = copy.taskHistoryWriter(h.book);
+		expect(writer).toBeFunction();
+		if (!writer) throw new Error("missing history writer in host copy");
+		const finish = await writer({
+			principalId: "ada",
+			session,
+			channel: `agenttask:${id}`,
+			turnId: crypto.randomUUID(),
+			role: "user",
+			text: "export",
+		});
+		await finish({ ok: true, text: "saved", files: [file] });
+		const result = (await h.book.history(id))?.messages.at(-1);
+		expect(result?.text).toBe("saved");
+		expect(result?.files[0]?.name).toBe(file.name);
+	});
+
 	for (const change of ["assign", "reopen"] as const) {
 		test(`a late result cannot write or return after ${change}`, async () => {
 			const { task, handle, id } = await h.start();

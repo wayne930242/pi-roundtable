@@ -21,9 +21,14 @@ type Writer = (
 	request: QueuedTaskRequest,
 ) => Promise<(result: TurnResult) => Promise<void>>;
 
-// Only the original, authenticated ledger view carries this capability. Neither the public
-// resolver contract nor a copy of its fields lets a plugin inject messages into history.
-const writers = new WeakMap<object, Writer>();
+// The host CLI and the project's ledger can load separate copies of this module in one
+// realm. Share only the weak identity lookup, never a current manager or a default writer.
+// No writer is exposed on the public resolver, even if all its descriptors are copied.
+const key = Symbol.for("pi-roundtable.task-history.writers.v1");
+const realm: typeof globalThis & { [key]?: WeakMap<object, Writer> } =
+	globalThis;
+const writers = realm[key] ?? new WeakMap<object, Writer>();
+if (!realm[key]) Object.defineProperty(realm, key, { value: writers });
 
 export function bindTaskHistory(manager: object, write: Writer): void {
 	writers.set(manager, write);
