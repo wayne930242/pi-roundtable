@@ -10,6 +10,7 @@ stateDiagram-v2
     open --> open: finish as stopped (current lease, newer sequence)
     open --> open: finish as waiting (current lease, newer sequence)
     open --> open: finish as blocked (current lease, newer sequence)
+    open --> open: availability as stopped (only for running, using-tool, writing. Always revoke lease)
     open --> done: complete as done (manager)
     open --> archived: archive as archived (manager)
     open --> reassigned: assign as reassigned (manager)
