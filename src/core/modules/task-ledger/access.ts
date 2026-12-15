@@ -12,10 +12,7 @@ export interface LedgerHost {
 	server: AgentServer;
 }
 
-interface TaskScope {
-	taskId: string;
-	conversationId: string;
-}
+type TaskScope = NonNullable<AgentTurnScope["task"]>;
 
 export type Actor = { owner: string; team: string } & (
 	| { manager: true; agent: string | null }
@@ -28,7 +25,7 @@ export function bindActor(
 	speaker: Speaker | undefined,
 	turn?: {
 		channel: ChannelKey;
-		agent: (AgentTurnScope & { task?: TaskScope }) | undefined;
+		agent: AgentTurnScope | undefined;
 	},
 ) {
 	const owner = speaker?.principalId;

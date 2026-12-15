@@ -21,7 +21,7 @@ export interface AgentTurnScope {
 	/** The group, for a member's conversation in one. */
 	group?: string;
 	/** A task conversation admitted by its manager; both session and home are its dedicated key. */
-	task?: { taskId: string | number; conversationId: string };
+	task?: { taskId: string; conversationId: string };
 }
 
 /** The tools a turn or a transient task may use: named tools, plus every tool of each named group. */
