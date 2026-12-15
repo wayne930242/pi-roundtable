@@ -234,6 +234,31 @@ test("a held call cannot follow a sleeping session to a different runner workspa
 	expect(released).toHaveLength(2);
 });
 
+test("a failed helper cleanup cannot move its approval into the next workspace on retry", async () => {
+	const room: AgentTurnScope = {
+		name: "infra-1",
+		session: "app:agent.infra-1",
+		home: "app:agent.infra-1",
+	};
+	const { runtime, agents, runner } = await host([...attempt(), ...attempt()]);
+	agents.runnerHome = () => "app:agent.infra";
+	expect((await runtime.runTurn(turn(room, "write note"))).ok).toBe(true);
+	expect(runtime.pendingConfirmation(room.session)?.calls).toHaveLength(1);
+	agents.runnerHome = () => room.home;
+	const yes = { ...turn(room, "yes"), confirmed: true };
+	const unregister = registerSessionResourceCleanup(() => {
+		throw new Error("workspace cleanup failed");
+	});
+	try {
+		await expect(runtime.runTurn(yes)).rejects.toThrow(AggregateError);
+	} finally {
+		unregister();
+	}
+	expect((await runtime.runTurn(yes)).ok).toBe(true);
+	expect(runner.calls).toEqual([]);
+	expect(runtime.pendingConfirmation(room.session)?.calls).toHaveLength(1);
+});
+
 test("only the settled task sleeps, not another task or room of the same knight", async () => {
 	const a = task();
 	const b = task();

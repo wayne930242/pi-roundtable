@@ -295,8 +295,10 @@ export class ConversationSessions {
 				{ channel: key },
 				"the conversation's place in the runner changed; starting its session there",
 			);
+			// If disposal throws, keep the old place visible so a retry still resets its gate.
+			const closing = channelSession.dispose();
 			this.#sessions.delete(key);
-			await channelSession.dispose();
+			if (closing) await closing;
 			await this.#forgetGate(key);
 			return open();
 		}
@@ -306,8 +308,9 @@ export class ConversationSessions {
 			{ channel: key },
 			`${stale}; rebuilding the session`,
 		);
+		const closing = channelSession.dispose();
 		this.#sessions.delete(key);
-		await channelSession.dispose();
+		if (closing) await closing;
 		return open();
 	}
 
