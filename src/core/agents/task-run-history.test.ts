@@ -1,13 +1,33 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	expect,
+	test,
+} from "bun:test";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import { agentSessionTools } from "../builtin/agent-server.ts";
 import { TASK_LEDGER, taskLedger } from "../builtin/task-ledger.ts";
+import type { Judge } from "../contract/providers.ts";
 import type { AgentRuntime } from "../contract/runtime.ts";
+import type { TurnRequest } from "../domain/ports.ts";
+import { isTaskHelperChannel } from "../domain/task-channel.ts";
+import { silentLogger } from "../kernel/log.ts";
 import { AGENTS, IDENTITY } from "../plugin-api/services.ts";
 import type { TaskSessionResolver } from "../plugin-api/task-conversation.ts";
 import { attachReplyFile } from "../shared/reply-files.ts";
 import { describeDb } from "../testing/database.ts";
+import { FakeRunner } from "../testing/fake-runner.ts";
+import {
+	disposeRunnerHosts,
+	type RunnerHostOptions,
+	runnerHost,
+} from "../testing/fixtures/runner-host.ts";
 import { testHost } from "../testing/test-host.ts";
+import { AgentServerTeam } from "./agent-team.ts";
 
-async function boot() {
+async function boot(judge?: Judge) {
 	let run: AgentRuntime["runTurn"] = async () => ({ ok: true, text: "ok" });
 	let deliveries = 0;
 	const host = await testHost({
@@ -36,6 +56,7 @@ async function boot() {
 			taskLedger(),
 			{
 				name: "desk",
+				...(judge && { providers: { judge } }),
 				setup: () => ({
 					surfaces: [
 						{
@@ -65,8 +86,8 @@ async function boot() {
 				throw new Error("missing task support");
 			return server.team.taskConversation(speaker, manager, id);
 		};
-		async function start() {
-			const task = await book.change(await book.create({ assignee: "scout" }), {
+		async function start(assignee = "scout") {
+			const task = await book.change(await book.create({ assignee }), {
 				kind: "newSession",
 			});
 			const id = task.sessions[0]?.conversationId;
@@ -75,6 +96,9 @@ async function boot() {
 		}
 		return {
 			book,
+			anotherBook: () => services.get(TASK_LEDGER).forOwner(speaker),
+			server,
+			speaker,
 			open,
 			start,
 			stop: host.stop,
@@ -270,5 +294,376 @@ describeDb("queued task history", () => {
 			]);
 			expect(h.deliveries()).toBe(0);
 		});
+	}
+});
+
+function barrier() {
+	const entered = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	return {
+		pause() {
+			entered.resolve();
+			return release.promise;
+		},
+		reached(during: Promise<unknown>) {
+			return Promise.race([
+				entered.promise,
+				during.then(() => {
+					throw new Error("Operation completed before the barrier");
+				}),
+			]);
+		},
+		resume: release.resolve,
+	};
+}
+
+describeDb("task ownership across publication and dispatch", () => {
+	const name = "totals";
+	let h: Awaited<ReturnType<typeof boot>>;
+	let session: Awaited<ReturnType<typeof h.start>>;
+	let judged: unknown[];
+	beforeEach(async () => {
+		judged = [];
+		h = await boot({
+			askYesNo: async () => ({}),
+			askScore: async () => [],
+			askChoice: async ({ owner_reply }, question) => {
+				if (question === "confirmation") judged.push(owner_reply);
+				return {
+					choice: owner_reply === "yes" ? "approve" : "decline",
+					confidence: 1,
+				};
+			},
+		});
+		await h.server.team.createAgent(h.speaker, {
+			name,
+			displayName: "Totals",
+			prompt: "Check the totals.",
+		});
+		session = await h.start(name);
+	}, 30_000);
+	afterEach(async () => {
+		await h?.stop();
+		disposeRunnerHosts();
+	});
+
+	async function card() {
+		return (await h.book.statusCards()).find(
+			(c) => c.conversationId === session.id,
+		);
+	}
+
+	async function withPi(
+		steps: RunnerHostOptions["steps"],
+		runner?: FakeRunner,
+	) {
+		const { runtime, team } = h.server;
+		if (!(team instanceof AgentServerTeam))
+			throw new Error("missing built-in team");
+		const pi = await runnerHost({
+			agentTools: "full",
+			runner,
+			steps,
+			sessionTools: agentSessionTools(team, silentLogger()),
+		});
+		const turns: TurnRequest[] = [];
+		const stops: [string, boolean][] = [];
+		const aborted: string[] = [];
+		h.answer(async (request) => {
+			turns.push(request);
+			const result = await pi.runTurn(request);
+			if (!result.ok && result.stopped) aborted.push(request.channel);
+			return result;
+		});
+		runtime.heldActions = pi.heldActions.bind(pi);
+		runtime.pendingConfirmation = pi.pendingConfirmation.bind(pi);
+		runtime.startFresh = pi.startFresh.bind(pi);
+		runtime.deleteConversation = pi.deleteConversation.bind(pi);
+		runtime.stop = (key) => {
+			const stopped = pi.stop(key);
+			stops.push([key, stopped]);
+			return stopped;
+		};
+		return { pi, turns, stops, aborted };
+	}
+
+	for (const revoke of [false, true]) {
+		test(`confirmed input ${revoke ? "cannot dispatch after archive and restore" : "runs once on its own lease"}`, async () => {
+			const { handle, task, id } = session;
+			const runner = new FakeRunner();
+			const attempt = () => [
+				fauxAssistantMessage(
+					[fauxToolCall("bash", { command: "echo note > /outside.txt" })],
+					{ stopReason: "toolUse" },
+				),
+				fauxAssistantMessage("noted"),
+			];
+			const { pi, turns } = await withPi([...attempt(), ...attempt()], runner);
+			const executions = () =>
+				runner.calls.filter((c) => c.op === "exec").length;
+			expect(await handle.run("write a note")).toMatchObject({ ok: true });
+			const pending = await pi.heldActions(handle.channel);
+			expect(pending?.calls).toHaveLength(1);
+			expect(executions()).toBe(0);
+			expect((await card())?.status).toBe("waiting");
+			const gate = barrier();
+			const { startRun } = h.book;
+			h.book.startRun = async (key) => {
+				const lease = await startRun(key);
+				await gate.pause();
+				return lease;
+			};
+			const approval = handle.run("yes");
+			try {
+				await gate.reached(approval);
+				expect(judged).toEqual(["yes"]);
+				expect(turns).toHaveLength(1);
+				expect((await card())?.status).toBe("running");
+				const recorded = (await h.book.history(id))?.messages;
+				expect(recorded?.at(-1)).toMatchObject({ role: "user", text: "yes" });
+				if (revoke) {
+					await h.server.team.archive(undefined, name);
+					await h.server.team.restore(name);
+				}
+				expect(await h.book.get(task.id)).toEqual(task);
+				expect(await h.book.resolveSession(id)).toEqual(task.sessions[0]);
+				expect(await pi.heldActions(handle.channel)).toEqual(pending);
+				gate.resume();
+				if (!revoke) {
+					expect(await approval).toMatchObject({ ok: true });
+					expect(turns.slice(1).map((t) => [t.channel, t.confirmed])).toEqual([
+						[handle.channel, true],
+					]);
+					expect(executions()).toBe(1);
+					expect(await pi.heldActions(handle.channel)).toBeUndefined();
+					return;
+				}
+				await expect(approval).rejects.toThrow();
+				expect((await card())?.status).toBe("stopped");
+				expect((await h.book.history(id))?.messages).toEqual(recorded);
+				expect({
+					invoked: turns.slice(1).map((t) => [t.text, t.confirmed]),
+					executed: executions(),
+					stillHeld: (await pi.heldActions(handle.channel))?.calls.length ?? 0,
+				}).toEqual({ invoked: [], executed: 0, stillHeld: 1 });
+				expect(await pi.heldActions(handle.channel)).toEqual(pending);
+			} finally {
+				gate.resume();
+				await Promise.allSettled([approval]);
+			}
+		}, 15_000);
+	}
+
+	for (const result of ["failure", "abort", "reply with files"]) {
+		for (const change of ["none", "restore", "takeover"]) {
+			test(`settling a dispatched ${result} after ownership change: ${change}`, async () => {
+				const { handle, id } = session;
+				const gate = barrier();
+				h.answer(async () => {
+					await gate.pause();
+					if (result === "reply with files") {
+						attachReplyFile(file);
+						return { ok: true, text: "answer" };
+					}
+					return {
+						ok: false,
+						error: new Error(result),
+						...(result === "abort" && { stopped: true as const }),
+					};
+				});
+				const running = handle.run("request");
+				try {
+					await gate.reached(running);
+					const initial = await card();
+					expect(initial?.status).toBe("running");
+					if (change === "restore") {
+						await h.server.team.archive(undefined, name);
+						await h.server.team.restore(name);
+					}
+					const replacement =
+						change === "takeover"
+							? await h.anotherBook().startRun(id)
+							: undefined;
+					const live = await card();
+					if (change === "restore") expect(live?.status).toBe("stopped");
+					else expect(live).toEqual(initial);
+					gate.resume();
+					if (change === "none") {
+						const answer = await running;
+						if (result === "reply with files") {
+							expect(answer).toMatchObject({ ok: true, files: [file] });
+							expect(
+								(await h.book.history(id))?.messages.at(-1)?.files,
+							).toHaveLength(1);
+							expect((await card())?.status).toBe("idle");
+							return;
+						}
+						expect(answer.ok).toBe(false);
+						expect((await card())?.status).toBe(
+							result === "abort" ? "stopped" : "blocked",
+						);
+					} else {
+						// Even a duplicate stopped -> stopped finish must not be accepted.
+						await expect(running).rejects.toThrow();
+						expect(await card()).toEqual(live);
+						if (replacement)
+							expect(await replacement.finish(1, "idle")).toBe(true);
+					}
+					expect(
+						(await h.book.history(id))?.messages.map((m) => [
+							m.role,
+							m.text,
+							m.files,
+						]),
+					).toEqual([["user", "request", []]]);
+				} finally {
+					gate.resume();
+					await Promise.allSettled([running]);
+				}
+			});
+		}
+	}
+
+	test("Stop after recording but before publication finds no Pi run", async () => {
+		const { handle, id } = session;
+		const { turns, stops } = await withPi([fauxAssistantMessage("answer")]);
+		const { startRun } = h.book;
+		const gate = barrier();
+		h.book.startRun = async (key) => {
+			await gate.pause();
+			return startRun(key);
+		};
+		const running = handle.run("first");
+		try {
+			await gate.reached(running);
+			expect((await h.book.history(id))?.messages.map((m) => m.text)).toEqual([
+				"first",
+			]);
+			expect(await card()).toBeUndefined();
+			expect(await (await h.open(id, h.anotherBook())).stop()).toBe(false);
+			expect(stops).toEqual([[handle.channel, false]]);
+			expect(turns).toHaveLength(0);
+			gate.resume();
+			expect(await running).toMatchObject({ ok: true, text: "answer" });
+			expect(turns.map((t) => t.text)).toEqual(["first"]);
+		} finally {
+			gate.resume();
+			await Promise.allSettled([running]);
+		}
+	}, 15_000);
+
+	for (const delay of [false, true]) {
+		const when = delay ? "candidate: delayed" : "control: immediate";
+		test(`${when} Stop from before archive does not abort fresh input or its helper`, async () => {
+			const { handle, id, task } = session;
+			const publication = barrier();
+			const lookup = barrier();
+			const helper = barrier();
+			const { turns, stops, aborted } = await withPi([
+				fauxAssistantMessage(
+					[
+						fauxToolCall("helper_create", {
+							display_name: "Reader",
+							prompt: "Check the sum.",
+							task: "Read the totals.",
+						}),
+					],
+					{ stopReason: "toolUse" },
+				),
+				async () => {
+					await helper.pause();
+					return fauxAssistantMessage("checked");
+				},
+				fauxAssistantMessage("answer"),
+			]);
+			const { startRun } = h.book;
+			const finishes: [string, boolean][] = [];
+			h.book.startRun = async (key) => {
+				const lease = await startRun(key);
+				const finish = lease.finish.bind(lease);
+				lease.finish = async (sequence, status) => {
+					const accepted = await finish(sequence, status);
+					finishes.push([status, accepted]);
+					return accepted;
+				};
+				await publication.pause();
+				return lease;
+			};
+			const old = handle.run("old");
+			const jobs: Promise<unknown>[] = [old];
+			try {
+				await publication.reached(old);
+				expect((await card())?.status).toBe("running");
+				const other = h.anotherBook();
+				const controls = await h.open(id, other);
+				const { resolveSession } = other;
+				// Delay the real Stop lookup, never its answer or a fabricated admission.
+				other.resolveSession = async (key) => {
+					await lookup.pause();
+					return resolveSession(key);
+				};
+				const stop = controls.stop();
+				jobs.push(stop);
+				await lookup.reached(stop);
+				if (!delay) {
+					lookup.resume();
+					expect(await stop).toBe(false);
+				}
+				await h.server.team.archive(undefined, name);
+				publication.resume();
+				await expect(old).rejects.toThrow();
+				expect(turns).toHaveLength(0);
+				expect(finishes).toEqual([["blocked", false]]);
+				await h.server.team.restore(name);
+				expect(await card()).toMatchObject({
+					status: "stopped",
+					readOnly: false,
+				});
+				expect(await h.book.resolveSession(id)).toEqual(task.sessions[0]);
+				const fresh = (await h.open(id, h.anotherBook())).run("fresh");
+				jobs.push(fresh);
+				await helper.reached(fresh);
+				expect(turns).toHaveLength(2);
+				expect(turns[0]).toMatchObject({
+					channel: handle.channel,
+					text: "fresh",
+				});
+				const child = turns[1];
+				if (!child || !isTaskHelperChannel(child.channel))
+					throw new Error("missing task helper");
+				if (delay) expect(stops).toEqual([]);
+				lookup.resume();
+				const acknowledged = await stop;
+				helper.resume();
+				const answer = await fresh;
+				const label = (key: string) =>
+					key === handle.channel
+						? "fresh"
+						: key === child.channel
+							? "helper"
+							: key;
+				// This comparison is a policy candidate, not a requirement that Stop follow a lease.
+				expect({
+					acknowledged,
+					accepted: stops.filter(([, ok]) => ok).map(([key]) => label(key)),
+					aborted: aborted.map(label),
+					answered: answer.ok,
+					status: (await card())?.status,
+					history: (await h.book.history(id))?.messages.map((m) => m.text),
+				}).toEqual({
+					acknowledged: false,
+					accepted: [],
+					aborted: [],
+					answered: true,
+					status: "idle",
+					history: ["old", "fresh", "answer"],
+				});
+			} finally {
+				publication.resume();
+				lookup.resume();
+				helper.resume();
+				await Promise.allSettled(jobs);
+			}
+		}, 20_000);
 	}
 });

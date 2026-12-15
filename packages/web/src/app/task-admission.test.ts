@@ -4,6 +4,7 @@ import { describeDb } from "pi-roundtable/testing";
 import { Gate } from "../gate.ts";
 import { until } from "../testing/app-fixture.ts";
 import { ORIGIN, rest } from "../testing/e-host.ts";
+import { taskLeaseCases } from "../testing/task-lease-cases.ts";
 import { boot, principal } from "../testing/task-runs-host.ts";
 import { TaskConversations } from "./task-conversations.ts";
 import { TaskApi } from "./task-routes.ts";
@@ -73,6 +74,8 @@ describeDb("task admission after an account is unlinked", () => {
 			return book;
 		};
 	}
+
+	taskLeaseCases(() => app, onBook);
 
 	function after<A extends unknown[], T>(
 		operation: (...args: A) => Promise<T>,
