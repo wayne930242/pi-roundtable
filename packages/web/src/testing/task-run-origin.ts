@@ -10,8 +10,11 @@ import { rest } from "./e-host.ts";
 import { withTaskDatabase } from "./task-run-database.ts";
 import { boot } from "./task-runs-host.ts";
 
+type Stage = "published" | "registered" | "returned";
+
 interface Origin {
 	pid: number;
+	requestId: string;
 	team: string;
 	socket: string;
 	taskId: string;
@@ -29,8 +32,11 @@ export const post = (body: unknown) => ({
 
 // Run as a plain Bun script, never a nested test runner with its own database preload.
 if (import.meta.main) {
-	const team = process.argv[2];
+	const [, , team, stage] = process.argv;
 	assert(team && process.send && process.connected);
+	assert(
+		stage === "published" || stage === "registered" || stage === "returned",
+	);
 	process.once("disconnect", () => process.exit(71));
 	setTimeout(() => process.exit(72), 20_000).unref();
 	const stop = Promise.withResolvers<unknown>();
@@ -48,8 +54,10 @@ if (import.meta.main) {
 	assert(conversationId && task.status === "open");
 	const { assignmentVersion, version } = task;
 	const channel: ChannelKey = `agenttask:${conversationId}`;
+	const requestId = crypto.randomUUID();
 	const run: Origin = {
 		pid: process.pid,
+		requestId,
 		team,
 		socket: app.socket,
 		taskId: task.id,
@@ -57,23 +65,63 @@ if (import.meta.main) {
 		assignmentVersion,
 		channel,
 	};
+	const published = Promise.withResolvers<void>();
+	if (stage === "published") {
+		const { forOwner } = app.ledger;
+		app.ledger.forOwner = (...args) => {
+			app.ledger.forOwner = forOwner;
+			const book = forOwner(...args);
+			const { startRun } = book;
+			book.startRun = async (id) => {
+				const handle = await startRun(id);
+				published.resolve();
+				await stop.promise;
+				return handle;
+			};
+			return book;
+		};
+	}
 	const turn = rest(
 		app,
 		`${route(run)}/send`,
-		post({ version, assignmentVersion, text: "hold-open" }),
+		post({ version, assignmentVersion, requestId, text: "hold-open" }),
 	);
-	await until(async () => app.pending.get(channel));
-	assert.deepEqual(
-		app.turns.map((r) => r.channel),
-		[channel],
-	);
+	if (stage === "published") {
+		await published.promise;
+		assert.equal(app.turns.length, 0);
+	} else {
+		const complete = await until(async () => app.pending.get(channel));
+		assert.deepEqual(
+			app.turns.map((r) => r.channel),
+			[channel],
+		);
+		if (stage === "returned") {
+			// withTaskRunStatus checks for holds after the model returns, before commit.
+			const before = app.holds.length;
+			app.checks.set(
+				channel,
+				stop.promise.then(() => {}),
+			);
+			app.pending.delete(channel);
+			complete({ ok: true, text: "not committed" });
+			await until(async () => app.holds.length > before || undefined);
+			assert.equal(app.holds.at(-1), channel);
+		}
+	}
 	process.send(run);
 	assert.equal(await stop.promise, "stop");
+	assert(app.pending.has(channel));
+	const unknown = await rest(
+		app,
+		`${route(run)}/stop`,
+		post({ assignmentVersion }),
+	);
+	assert.deepEqual(await unknown.json(), { stopped: false });
 	assert(app.pending.has(channel));
 	const response = await rest(
 		app,
 		`${route(run)}/stop`,
-		post({ assignmentVersion }),
+		post({ assignmentVersion, requestId }),
 	);
 	assert.deepEqual(await response.json(), { stopped: true });
 	const receipt = (await (await turn).json()) as TaskTurnView;
@@ -88,7 +136,9 @@ export async function withOrigin(
 		run: Origin,
 		finish: (how: "crash" | "stop") => Promise<void>,
 		reopen: () => ReturnType<typeof boot>,
+		suspended: (check: () => Promise<void>) => Promise<void>,
 	) => Promise<void>,
+	stage: Stage = "registered",
 ) {
 	const team = crypto.randomUUID();
 	const temp = mkdtempSync(join(tmpdir(), "turn-"));
@@ -96,7 +146,7 @@ export async function withOrigin(
 		await withTaskDatabase(temp, async (server) => {
 			const ready = Promise.withResolvers<Origin>();
 			const child = Bun.spawn(
-				[process.execPath, "--no-env-file", import.meta.path, team],
+				[process.execPath, "--no-env-file", import.meta.path, team, stage],
 				{
 					cwd: temp,
 					env: {
@@ -141,6 +191,16 @@ export async function withOrigin(
 							database: server.database,
 							root: temp,
 						}),
+					async (check) => {
+						assert.equal(child.exitCode, null);
+						assert.equal(child.signalCode, null);
+						child.kill("SIGSTOP");
+						try {
+							await check();
+						} finally {
+							child.kill("SIGCONT");
+						}
+					},
 				);
 			} finally {
 				if (child.exitCode === null && !child.signalCode) child.disconnect();

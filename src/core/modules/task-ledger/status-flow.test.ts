@@ -18,11 +18,13 @@ test("the card chart follows every registered transition", () => {
 		...statusFlow.map((rule) => {
 			const { from, event, to } = rule;
 			const guard =
-				event === "availability"
-					? `only for ${rule.replace.join(", ")}. Always revoke lease`
-					: event === "update" || event === "finish"
-						? "current lease, newer sequence"
-						: "manager";
+				event === "exit"
+					? `verified runner exit, current lease, only for ${rule.replace.join(", ")}`
+					: event === "availability"
+						? `only for ${rule.replace.join(", ")}. Always revoke lease`
+						: event === "update" || event === "finish"
+							? "current lease, newer sequence"
+							: "manager";
 			return `    ${from === "absent" ? "[*]" : from} --> ${phase(to)}: ${event} as ${to} (${guard})`;
 		}),
 		"",
@@ -30,6 +32,25 @@ test("the card chart follows every registered transition", () => {
 	expect(readFileSync(join(import.meta.dir, "status-flow.mmd"), "utf8")).toBe(
 		chart.join("\n"),
 	);
+});
+
+test("only the exact active lease can exit; no synthetic progress sequence is needed", () => {
+	const event = { kind: "exit", lease: "run" } as const;
+	const running = {
+		status: "running",
+		lease: "run",
+		last_sequence: String(Number.MAX_SAFE_INTEGER),
+	} as const;
+	expect(advance(running, event)).toMatchObject({
+		status: "stopped",
+		lease: null,
+		move: false,
+		changed: true,
+	});
+	for (const lease of [null, "next"])
+		expect(advance({ ...running, lease }, event)).toBeUndefined();
+	for (const status of ["waiting", "blocked", "idle", "stopped"] as const)
+		expect(advance({ ...running, status }, event)).toBeUndefined();
 });
 
 test("only project writes ledger_status_cards", () => {
@@ -66,6 +87,8 @@ test("every unregistered event and state pair is rejected without changing the r
 		switch (rule.event) {
 			case "start":
 				return { kind: rule.event, lease: "next" };
+			case "exit":
+				return { kind: rule.event, lease: "run" };
 			case "update":
 				return { kind: rule.event, lease: "run", status: rule.to, sequence: 2 };
 			case "finish":

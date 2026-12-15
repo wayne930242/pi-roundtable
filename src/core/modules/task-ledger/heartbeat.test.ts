@@ -9,6 +9,7 @@ import {
 	type ScheduleStore,
 } from "../../plugin-api/services.ts";
 import { describeDb } from "../../testing/database.ts";
+import { exitedChild } from "../../testing/fixtures/task-runner.ts";
 import { testHost } from "../../testing/test-host.ts";
 import type { LedgerTask } from "./ledger.ts";
 import { ledgerService } from "./service.ts";
@@ -331,6 +332,67 @@ describeDb("task archive heartbeat", () => {
 });
 
 describeDb("archive on restart", () => {
+	for (const enabled of [false, true]) {
+		test(`boot recovers a lost runner before any observer, autoArchive=${enabled}`, async () => {
+			const team = crypto.randomUUID();
+			const first = await boot(team);
+			let id: string;
+			try {
+				const active = await first.session();
+				id = active.id;
+				await first.installed.startRun(id);
+				const [row] =
+					await first.sql`SELECT * FROM ledger_status_cards WHERE conversation_id = ${id}`;
+				expect(row.runner_pid).toBe(process.pid);
+				await first.sql`UPDATE ledger_status_cards SET runner_pid = ${await exitedChild()} WHERE conversation_id = ${id}`;
+				await first.age(active.task, new Date(Date.now() - 31 * day));
+			} finally {
+				await first.stop();
+			}
+			const second = await boot(team, enabled);
+			try {
+				const [card] =
+					await second.sql`SELECT * FROM ledger_status_cards WHERE conversation_id = ${id}`;
+				expect(card).toMatchObject({
+					status: "stopped",
+					revision: 2,
+					lease: null,
+					runner_pid: null,
+					runner_scope: null,
+					runner_lease: null,
+				});
+			} finally {
+				await second.stop();
+			}
+		}, 20000);
+	}
+
+	test("runner migration replays without attributing a legacy lease or changing a live one", async () => {
+		const first = await boot(crypto.randomUUID());
+		try {
+			const { sql } = first;
+			const { id } = await first.session();
+			const live = await first.session();
+			await first.book.startRun(id);
+			await first.book.startRun(live.id);
+			const migration = taskLedger().migrations?.find(
+				(m) => m.name === "turn-runners",
+			);
+			if (!migration) throw new Error("missing turn runner migration");
+			await sql`UPDATE ledger_status_cards SET runner_pid = NULL, runner_scope = NULL, runner_lease = NULL WHERE conversation_id = ${id}`;
+			const rows = () =>
+				sql`SELECT * FROM ledger_status_cards WHERE conversation_id IN (${id}, ${live.id}) ORDER BY placement`;
+			const before = await rows();
+			await migration.up(sql);
+			await migration.up(sql);
+			expect(await rows()).toEqual(before);
+			expect(
+				(await first.installed.statusCards()).map((c) => c.status),
+			).toEqual(["running", "running"]);
+		} finally {
+			await first.stop();
+		}
+	});
 	test("off by default; when enabled sweep on boot and preserve search", async () => {
 		const team = crypto.randomUUID();
 		const h = await boot(team);

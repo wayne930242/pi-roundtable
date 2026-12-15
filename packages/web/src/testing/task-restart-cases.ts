@@ -7,6 +7,7 @@ import type {
 	TasksView,
 	TaskTurnView,
 } from "../api-types.ts";
+import { until } from "./app-fixture.ts";
 import { rest } from "./e-host.ts";
 import { post, route, withOrigin } from "./task-run-origin.ts";
 import type { boot } from "./task-runs-host.ts";
@@ -57,64 +58,68 @@ async function load(app: { socket: string }, path: string) {
 }
 
 export function taskRestartCases() {
-	for (const crash of [false, true]) {
+	for (const stage of [
+		"stop",
+		"published",
+		"registered",
+		"returned",
+	] as const) {
 		test(
-			crash
-				? "after confirmed process loss the owner can type on the original link without replay"
-				: "a second host missing Stop leaves the live turn alone; its own host can stop it without replay on restart",
+			stage === "stop"
+				? "a second host missing Stop leaves the live turn alone; its own host can stop it without replay on restart"
+				: `${stage}: after confirmed process loss the owner can type on the original link without replay`,
 			() =>
-				withOrigin(async (origin, finish, reopen) => {
-					const path = route(origin);
-					const { assignmentVersion, channel } = origin;
-					const initial = await load(origin, path);
-					expect(initial.card.status).toBe("running");
-					expect(initial.controls).toEqual({ stop: true, canType: false });
-					expect(initial.history.messages).toHaveLength(1);
-					expect(initial.history.messages[0]).toMatchObject({
-						role: "user",
-						text: "hold-open",
-						files: [],
-					});
-					// Only this harness knows the exact origin exited without settling.
-					// The ledger has no durable runner detector. An empty local runtime
-					// and a missed Stop are identical in the live control.
-					if (crash) await finish("crash");
-					const observer = await reopen();
-					try {
-						const before = await load(observer, path);
-						expect(before.history).toEqual(initial.history);
-						const result = await read<TaskStopView>(observer, `${path}/stop`, {
-							assignmentVersion,
+				withOrigin(
+					async (origin, finish, reopen, suspended) => {
+						const path = route(origin);
+						const { assignmentVersion, channel, requestId } = origin;
+						const initial = await load(origin, path);
+						expect(initial.card.status).toBe("running");
+						expect(initial.controls).toEqual({ stop: true, canType: false });
+						expect(initial.history.messages).toHaveLength(1);
+						expect(initial.history.messages[0]).toMatchObject({
+							role: "user",
+							text: "hold-open",
+							files: [],
 						});
-						expect(result).toEqual({ stopped: false });
-						const refreshed = await load(observer, path);
-						expect(refreshed.history).toEqual(initial.history);
-						expect(observer.turns).toEqual([]);
-						if (crash) {
-							expectPaused(
-								refreshed,
-								initial,
-								`Restart: ${before.card.status}; Stop: ${result.stopped}; history: one request, no reply or replay`,
+						expect(initial.card.requestId).toBe(requestId);
+						const observer = await reopen();
+						try {
+							expect(await load(observer, path)).toEqual(initial);
+							const result = await read<TaskStopView>(
+								observer,
+								`${path}/stop`,
+								{ assignmentVersion, requestId },
 							);
-							await continueOnLink(observer, path, refreshed, channel);
-						} else {
-							expect(before).toEqual(initial);
-							expect(refreshed).toEqual(initial);
+							expect(result).toEqual({ stopped: false });
+							expect(await load(observer, path)).toEqual(initial);
+							expect(observer.turns).toEqual([]);
+							expect(observer.stops).toEqual([]);
+							if (stage === "registered") {
+								await suspended(async () => {
+									expect(await load(observer, path)).toEqual(initial);
+								});
+								await finish("crash");
+								const recovered = await load(observer, path);
+								expectPaused(recovered, initial, "Already running observer");
+								expect(await load(observer, path)).toEqual(recovered);
+							}
+						} finally {
+							await observer.stop();
 						}
-					} finally {
-						await observer.stop();
-					}
-					if (crash) return;
-					await finish("stop");
-					const restarted = await reopen();
-					try {
-						const after = await load(restarted, path);
-						expectPaused(after, initial, "Normal stop");
-						await continueOnLink(restarted, path, after, channel);
-					} finally {
-						await restarted.stop();
-					}
-				}),
+						if (stage !== "registered")
+							await finish(stage === "stop" ? "stop" : "crash");
+						const restarted = await reopen();
+						try {
+							const after = await load(restarted, path);
+							expectPaused(after, initial, stage);
+							await continueOnLink(restarted, path, after, channel, requestId);
+						} finally {
+							await restarted.stop();
+						}
+					},
+					stage === "stop" ? "registered" : stage,
+				),
 			40_000,
 		);
 	}
@@ -123,6 +128,7 @@ export function taskRestartCases() {
 type Page = Awaited<ReturnType<typeof load>>;
 function expectPaused(after: Page, initial: Page, reason: string) {
 	expect(after.history).toEqual(initial.history);
+	expect(after.card.requestId).toBeUndefined();
 	expect({ status: after.card.status, ...after.controls }, reason).toEqual({
 		status: "stopped",
 		stop: false,
@@ -140,22 +146,46 @@ async function continueOnLink(
 	path: string,
 	{ history, version }: Page,
 	channel: ChannelKey,
+	previousId: string,
 ) {
 	expect(app.turns).toEqual([]);
 	const { session } = history;
-	const response = await read<TaskTurnView>(app, `${path}/send`, {
-		assignmentVersion: session.assignmentVersion,
-		version,
-		text: "Continue here",
+	const { assignmentVersion } = session;
+	const input = { assignmentVersion, version, text: "Continue here hold-open" };
+	const duplicate = await rest(
+		app,
+		`${path}/send`,
+		post({ ...input, requestId: previousId }),
+	);
+	expect(duplicate.status).toBe(409);
+	const requestId = crypto.randomUUID();
+	const fresh = read<TaskTurnView>(app, `${path}/send`, {
+		...input,
+		requestId,
 	});
-	expect(response).toEqual({ session, version, status: "answered" });
+	try {
+		const finish = await until(async () => app.pending.get(channel));
+		expect((await load(app, path)).card.requestId).toBe(requestId);
+		const stale = await read<TaskStopView>(app, `${path}/stop`, {
+			assignmentVersion,
+			requestId: previousId,
+		});
+		expect(stale).toEqual({ stopped: false });
+		expect(app.stops).toEqual([]);
+		expect(app.pending.get(channel)).toBe(finish);
+	} finally {
+		app.pending.get(channel)?.({ ok: true, text: "visible answer" });
+		app.pending.delete(channel);
+		await fresh;
+	}
+	expect(await fresh).toEqual({ session, version, status: "answered" });
 	expect(app.turns.map((r) => r.channel)).toEqual([channel]);
 	const page = await read<TaskHistoryView>(app, `${path}/history`);
 	expect(page.messages).toHaveLength(3);
 	expect(page.messages[0]).toEqual(history.messages[0]);
 	expect(page.messages[1]).toMatchObject({
 		role: "user",
-		text: "Continue here",
+		text: input.text,
 	});
 	expect(page.messages[2]).toMatchObject({
 		role: "assistant",

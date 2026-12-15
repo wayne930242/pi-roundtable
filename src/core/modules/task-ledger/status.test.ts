@@ -6,6 +6,7 @@ import type { ChannelKey } from "../../domain/sessions.ts";
 import { AGENTS, IDENTITY } from "../../plugin-api/services.ts";
 import { ServiceRegistry } from "../../registry/services.ts";
 import { describeDb } from "../../testing/database.ts";
+import { exitedChild } from "../../testing/fixtures/task-runner.ts";
 import { testHost } from "../../testing/test-host.ts";
 import type { LedgerTask, TaskLedgerView, TaskStatusCard } from "./ledger.ts";
 import { statusFlow } from "./status-flow.ts";
@@ -56,11 +57,8 @@ async function boot(team: string) {
 		const ada = await identity.speakerFor("ada");
 		const ledger = services.get(TASK_LEDGER);
 		const home = agentRoomKey("desk", "guide");
-		const turn = {
-			speaker: ada,
-			channel: home,
-			agent: { name: "guide", home, session: home },
-		};
+		const agent = { name: "guide", home, session: home };
+		const turn = { speaker: ada, channel: home, agent };
 		return {
 			ada,
 			context: host.context,
@@ -253,7 +251,9 @@ describeDb("status of a started ledger conversation", () => {
 			const { owner } = h;
 			const { id, task } = await session(owner);
 			const run = await owner.startRun(id);
-			if (rule.event === "availability") {
+			if (rule.event === "exit") {
+				await h.context.database()`UPDATE ledger_status_cards SET runner_pid = ${await exitedChild()} WHERE conversation_id = ${id}`;
+			} else if (rule.event === "availability") {
 				await h.server.team.archive(undefined, "scout");
 				await h.server.team.restore("scout");
 			} else if (rule.from !== "absent") {
