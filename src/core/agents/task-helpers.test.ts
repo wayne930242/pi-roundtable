@@ -176,7 +176,7 @@ describeDb("helpers joined to the invoking task turn", () => {
 					remove: unused,
 				}),
 			},
-			TEST_OWNER,
+			{ ...TEST_OWNER, id: OWNER_SPEAKER.principalId },
 		);
 		const parent: TranscriptContext[] = [];
 		const child: TranscriptContext[] = [];
