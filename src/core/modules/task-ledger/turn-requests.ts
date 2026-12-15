@@ -37,9 +37,9 @@ export async function beginPublication(
 		await tx`UPDATE ledger_turn_requests SET pending = false
 		WHERE conversation_id = ${id} AND pending RETURNING lease`;
 	if (!issued) return;
+	issued.check(version);
 	if (!pending.some((row) => row.lease === issued.lease))
 		throw new TaskLedgerError("denied");
-	issued.check(version);
 }
 
 export function turnGuard(
@@ -68,20 +68,31 @@ export function turnGuard(
 				if (!inserted) throw new TaskLedgerError("conflict");
 			});
 			return {
-				publish: (check) =>
-					publication.run({ manager, id, lease, check, used: false }, () =>
-						manager.startRun(id),
-					),
+				async publish(check) {
+					const handle = await publication.run(
+						{ manager, id, lease, check, used: false },
+						() => manager.startRun(id),
+					);
+					// Never even attempt failure settlement through a substituted handle.
+					if (leases.get(handle) !== lease) throw new TaskLedgerError("denied");
+					return handle;
+				},
 				decide(handle, effect) {
 					return run(async (tx, actor) => {
 						const row = await lock(tx, actor);
 						if (!row || (handle && leases.get(handle) !== lease)) return false;
-						const [current] = await tx`SELECT 1 FROM ledger_turn_requests r
+						const [current]: { pending: boolean }[] =
+							await tx`SELECT r.pending FROM ledger_turn_requests r
 							LEFT JOIN ledger_status_cards c ON c.conversation_id = r.conversation_id
 							WHERE r.conversation_id = ${id} AND r.lease = ${lease}
 							AND (c.lease = r.lease OR (${!handle} AND r.pending))`;
 						// No await here. The callback commits to dispatch or signals only this invocation.
-						return !!current && effect(row.version);
+						if (!current || !effect(row.version)) return false;
+						// A successful prepublication Stop retires the reservation before its
+						// acknowledgement. A running Stop must leave the card and lease alone.
+						if (!handle && current.pending)
+							await tx`UPDATE ledger_turn_requests SET pending = false WHERE lease = ${lease}`;
+						return true;
 					});
 				},
 			};

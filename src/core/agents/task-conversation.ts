@@ -110,12 +110,18 @@ export async function openTaskConversation(
 		requestId?: string,
 		provenance?: "handoff",
 	) =>
-		options.queue.run(channel, async () => {
-			if (typeof text !== "string") throw refused();
-			const { speaker } = await check();
-			return turns.taskInvocations.during(binding, requestId, async (turn) => {
+		turns.taskInvocations.enqueue(
+			options.queue,
+			binding,
+			requestId,
+			async (turn) => {
+				if (typeof text !== "string") throw refused();
+				const { speaker } = await check();
+				await turn.reserve();
 				const approved =
-					!provenance && (await turns.approves(channel, speaker, text));
+					!turn.cancelled &&
+					!provenance &&
+					(await turns.approves(channel, speaker, text));
 				// The caller can veto a stale request, never replace the live assignment check.
 				const admitted = async () => {
 					if (beforeDispatch) await beforeDispatch();
@@ -218,8 +224,8 @@ export async function openTaskConversation(
 				}
 				await check();
 				return result;
-			});
-		});
+			},
+		);
 	const stop = async (veto?: () => boolean, requestId?: string | null) => {
 		const turn = turns.taskInvocations.capture(binding, requestId);
 		const live = await check("stop");

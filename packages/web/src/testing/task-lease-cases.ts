@@ -40,6 +40,74 @@ export function taskLeaseCases(
 	current: () => Awaited<ReturnType<typeof boot>>,
 	onBook: (visit: (book: TaskLedgerView) => void) => void,
 ) {
+	for (const published of [false, true]) {
+		test(`HTTP Stop cancels the saved request ${published ? "after" : "before"} publication without touching another owner`, async () => {
+			const app = current();
+			const task = await app.book.change(
+				await app.book.create({ assignee: "scout" }),
+				{ kind: "newSession" },
+			);
+			const id = task.sessions[0]?.conversationId;
+			if (!id) throw new Error("missing session");
+			const path = `tasks/${task.id}/sessions/${id}`;
+			const { assignmentVersion, version } = task;
+			const requestId = crypto.randomUUID();
+			const reached = Promise.withResolvers<void>();
+			const release = Promise.withResolvers<void>();
+			onBook((book) => {
+				const start = book.startRun;
+				book.startRun = async (key) => {
+					const lease = published ? await start(key) : undefined;
+					reached.resolve();
+					await release.promise;
+					return lease ?? start(key);
+				};
+			});
+			const before = app.turns.length;
+			const saved = rest(app, `${path}/send`, {
+				method: "POST",
+				body: JSON.stringify({
+					assignmentVersion,
+					version,
+					requestId,
+					text: "keep this",
+				}),
+			});
+			try {
+				await Promise.race([
+					reached.promise,
+					saved.then((r) => {
+						throw new Error(`early response ${r.status}`);
+					}),
+				]);
+				const stop = (target: string, who = "owner") =>
+					rest(app, `${path}/stop`, {
+						method: "POST",
+						who,
+						body: JSON.stringify({ assignmentVersion, requestId: target }),
+					});
+				expect((await stop(requestId, "other")).status).toBe(404);
+				expect(await (await stop(crypto.randomUUID())).json()).toEqual({
+					stopped: false,
+				});
+				expect(await (await stop(requestId)).json()).toEqual({ stopped: true });
+				release.resolve();
+				expect(await (await saved).json()).toMatchObject({ status: "stopped" });
+				expect(
+					(await app.book.history(id))?.messages.map((m) => m.text),
+				).toEqual(["keep this"]);
+				expect(app.turns).toHaveLength(before);
+				expect(
+					(await app.book.statusCards()).find((c) => c.conversationId === id)
+						?.status,
+				).toBe(published ? "stopped" : undefined);
+			} finally {
+				release.resolve();
+				await saved;
+			}
+		});
+	}
+
 	for (const [action, change] of [
 		["send", "restore"],
 		["start", "restore"],

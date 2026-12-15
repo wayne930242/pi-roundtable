@@ -197,6 +197,30 @@ export function taskStopCases(current: () => Fixture) {
 		}
 	});
 
+	test("even a substituted handle from the same manager cannot be dispatched or settled by the original request", async () => {
+		const {
+			h,
+			session: { handle },
+			card,
+		} = current();
+		const { startRun } = h.book;
+		let replacement: Awaited<ReturnType<typeof startRun>> | undefined;
+		h.book.startRun = async (key) => {
+			await startRun(key);
+			replacement = await startRun(key);
+			return replacement;
+		};
+		let invoked = false;
+		h.answer(async () => {
+			invoked = true;
+			return { ok: true, text: "late" };
+		});
+		await expect(handle.run("old")).rejects.toThrow();
+		expect(invoked).toBe(false);
+		expect((await card())?.status).toBe("running");
+		expect(await replacement?.finish(1, "idle")).toBe(true);
+	});
+
 	test("the locked dispatch compares the actual revision, not the value returned before a concurrent edit", async () => {
 		const {
 			h,
@@ -215,13 +239,11 @@ export function taskStopCases(current: () => Fixture) {
 			const before = await get(key);
 			if (published && !edited) {
 				edited = true;
-				await h
-					.anotherBook()
-					.change(task, {
-						kind: "edit",
-						title: "Updated",
-						description: "new text",
-					});
+				await h.anotherBook().change(task, {
+					kind: "edit",
+					title: "Updated",
+					description: "new text",
+				});
 			}
 			return before;
 		};
