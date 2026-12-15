@@ -156,6 +156,7 @@ export class TeamTurns {
 		chain: Chain,
 		text: string,
 		confirmed: boolean,
+		taskProgress?: TurnExtra["taskProgress"],
 	): Promise<TurnResult> {
 		return this.#turn(
 			agent,
@@ -165,7 +166,9 @@ export class TeamTurns {
 				? taskHandoffText(text)
 				: attributed(chain.speaker, text),
 			chain,
-			chain.provenance ? {} : { byMessage: true, confirmed },
+			chain.provenance
+				? { taskProgress }
+				: { taskProgress, byMessage: true, confirmed },
 		);
 	}
 
@@ -238,7 +241,7 @@ export class TeamTurns {
 		this.#options.events?.turnStarted(turn);
 		const interim = scope.task ? undefined : this.#posts.interim(postTo, agent);
 		const progress = scope.task
-			? undefined
+			? extra.taskProgress
 			: roomProgress(this.#options, postTo);
 		let result: TurnResult;
 		try {

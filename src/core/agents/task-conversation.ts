@@ -1,4 +1,5 @@
 import { AgentError } from "../domain/errors.ts";
+import type { TurnRequest } from "../domain/ports.ts";
 import { taskChannel } from "../domain/task-channel.ts";
 import { SYSTEM_PRINCIPAL } from "../identity/principal-store.ts";
 import { type Speaker, tierAtLeast } from "../identity/speakers.ts";
@@ -7,6 +8,7 @@ import type {
 	TaskSessionResolver,
 } from "../plugin-api/task-conversation.ts";
 import { isHelper } from "./agent-rules.ts";
+import { withTaskRunStatus } from "./task-run-status.ts";
 import type { TeamContext } from "./team-options.ts";
 
 const refused = () => new AgentError("Task conversation unavailable.");
@@ -61,19 +63,34 @@ export async function openTaskConversation(
 				!provenance && (await turns.approves(channel, speaker, text));
 			// The judge can take time. Recheck before any turn starts, and never transfer approval
 			// to a speaker whose tier changed while it was judging the message.
-			const live = await check();
-			const result = await turns.answerTask(
-				live.agent,
-				{
-					name,
-					session: channel,
-					home: channel,
-					task: { taskId, conversationId },
-				},
-				{ messages: 0, speaker: live.speaker, provenance },
-				text,
-				approved && live.speaker.tier === speaker.tier,
-			);
+			const verified = await check();
+			const answer = (
+				live: typeof verified,
+				progress?: TurnRequest["progress"],
+			) =>
+				turns.answerTask(
+					live.agent,
+					{
+						name,
+						session: channel,
+						home: channel,
+						task: { taskId, conversationId },
+					},
+					{ messages: 0, speaker: live.speaker, provenance },
+					text,
+					approved && live.speaker.tier === speaker.tier,
+					progress,
+				);
+			// Both lease writes can outlive the authority we checked before them.
+			const result = manager.startRun
+				? await withTaskRunStatus(
+						await manager.startRun(conversationId),
+						options.logger,
+						async (progress) => answer(await check(), progress),
+						() => options.runtime().heldActions(channel),
+					)
+				: await answer(verified);
+			if (!result) throw refused();
 			// A reply produced under an expired assignment stays in its original history.
 			await check();
 			return result;
