@@ -16,6 +16,7 @@ import type {
 	TaskUpdateInput,
 } from "../api-types.ts";
 import type { Authenticated, Authenticator } from "../auth/authenticator.ts";
+import type { Gate } from "../gate.ts";
 import { json } from "../http.ts";
 import { bodyOf, HttpError, optionalText } from "./api-http.ts";
 import type { TaskConversations } from "./task-conversations.ts";
@@ -27,6 +28,7 @@ import {
 	revision,
 	sessionView,
 } from "./task-http.ts";
+import { taskStatus } from "./task-status.ts";
 
 function creation(body: Record<string, unknown>): TaskCreateInput {
 	only(body, "title", "description", "assignee");
@@ -110,6 +112,7 @@ export class TaskApi {
 		private readonly ledger: TaskLedger,
 		private readonly directory: Pick<AgentDirectory, "agents">,
 		private readonly auth: Pick<Authenticator, "recheck">,
+		private readonly gate: Pick<Gate, "required">,
 		private readonly conversations: TaskConversations,
 	) {}
 
@@ -132,7 +135,8 @@ export class TaskApi {
 		owner: Speaker,
 	): Promise<Response> {
 		const id = parts[2];
-		if (id === "status") throw missing();
+		if (id === "status" && (parts.length !== 3 || request.method !== "GET"))
+			throw missing();
 		try {
 			const book = this.ledger.forOwner(owner);
 			if (parts.length > 3) {
@@ -144,6 +148,14 @@ export class TaskApi {
 				});
 			}
 			if (request.method === "GET") {
+				if (id === "status")
+					return await taskStatus(
+						book,
+						this.directory,
+						admission,
+						this.auth,
+						this.gate,
+					);
 				if (id !== undefined) {
 					const task = await book.get(id);
 					if (!task) throw missing();

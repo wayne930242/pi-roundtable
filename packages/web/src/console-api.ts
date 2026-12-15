@@ -17,6 +17,7 @@ import { ConversationViews } from "./conversation-views.ts";
 import { message, safeAdminUrl } from "./features.ts";
 import { NotesApi } from "./notes-api.ts";
 import type { Visitor } from "./visitors.ts";
+import { viewerOf } from "./web-app.ts";
 
 export type { AccessView, ConsolePorts } from "./console-ports.ts";
 
@@ -232,23 +233,30 @@ export class ConsoleApi {
 	 */
 	async configFor(visitor: Visitor): Promise<ConfigView> {
 		const view = this.config();
-		const { access } = this.#ports;
+		const { access, taskGate } = this.#ports;
 		const hosted = (await this.#ports.hosted?.(visitor)) ?? {
 			pages: [],
 			kinds: [],
 		};
+		const owed = await access?.gate(visitor);
+		if (
+			view.app?.openCoordinator &&
+			taskGate &&
+			visitor.tier === "owner" &&
+			!(owed ?? (await taskGate.required(viewerOf(visitor)))).length
+		)
+			view.app = { ...view.app, taskWorkspace: true };
 		if (!access)
 			return {
 				...view,
 				...(hosted.pages.length > 0 ? { pages: hosted.pages } : {}),
 				...(hosted.kinds.length > 0 ? { kinds: hosted.kinds } : {}),
 			};
-		const owed = await access.gate(visitor);
 		return {
 			...view,
 			panes: [...this.#panesOf(visitor)],
 			tier: visitor.tier,
-			...(owed.length > 0 ? { gate: owed } : {}),
+			...(owed?.length ? { gate: owed } : {}),
 			pages: hosted.pages,
 			kinds: hosted.kinds,
 			push: {

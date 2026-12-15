@@ -255,6 +255,7 @@ async function build(
 		panes,
 		tierPanes,
 		...(access ? { access } : {}),
+		...(taskLedger && { taskGate: gate }),
 		hosted,
 		sessionsDir: settings.sessionsDir,
 		...(team ? { team } : {}),

@@ -286,6 +286,7 @@ export class OwnerApp {
 			path: `${options.mount}/api/socket`,
 			origin: options.origin,
 			authenticator: options.authenticator,
+			...(options.taskLedger && { taskLedger: options.taskLedger }),
 			...(options.socketLifeMs === undefined
 				? {}
 				: { maxLifeMs: options.socketLifeMs }),
@@ -350,6 +351,7 @@ export class OwnerApp {
 					options.taskLedger,
 					agents.directory,
 					options.authenticator,
+					options.gate,
 					new TaskConversations(agents.team, options.origin),
 				),
 			}),

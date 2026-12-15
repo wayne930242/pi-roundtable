@@ -5,11 +5,11 @@ import type {
 	WebSocketRoute,
 } from "pi-roundtable";
 import {
-	APP_CLOSE_EXPIRED,
 	APP_CLOSE_FORBIDDEN,
 	APP_PROTOCOL,
 	APP_PROTOCOL_VERSION,
 	type ClientFrame,
+	type GateStepView,
 	MAX_MESSAGE_FILES,
 	type RefusalCode,
 	type RoomFile,
@@ -22,15 +22,17 @@ import { changeQueued } from "./queued-frames.ts";
 import { say } from "./say.ts";
 import { answerCard } from "./socket-cards.ts";
 import {
+	armExpiry,
 	MAX_FRAME_BYTES,
 	MAX_SOCKETS,
-	MAX_TIMER_MS,
 	RECHECK_MS,
+	recheckSocket,
 	type SocketRouteOptions,
 	viewerOfSocket,
 } from "./socket-options.ts";
 import { sendMessage } from "./socket-send.ts";
 import type { AppSocket } from "./sockets.ts";
+import { TaskStatusStream } from "./task-status-stream.ts";
 
 export { type SocketRouteOptions, viewerOfSocket } from "./socket-options.ts";
 
@@ -44,13 +46,12 @@ export { type SocketRouteOptions, viewerOfSocket } from "./socket-options.ts";
  */
 export class SocketRoute {
 	readonly #options: SocketRouteOptions;
-	readonly #now: () => number;
+	readonly #steps = new WeakMap<AppSocket, GateStepView[]>();
 	/** The steps each socket was last told it owes, so a change of them is announced. */
 	readonly #owed = new WeakMap<AppSocket, string>();
 
 	constructor(options: SocketRouteOptions) {
 		this.#options = options;
-		this.#now = options.now ?? Date.now;
 	}
 
 	route(): WebSocketRoute<AppSocket> {
@@ -110,26 +111,16 @@ export class SocketRoute {
 
 	#open(socket: RouteSocket<AppSocket>): void {
 		const connection = socket.data;
-		const { sockets } = this.#options;
+		const { sockets, taskLedger, maxLifeMs, now = Date.now } = this.#options;
 		sockets.add(connection, socket);
-		const now = this.#now();
-		const lapses = [
-			connection.expiresAt?.getTime(),
-			this.#options.maxLifeMs === undefined
-				? undefined
-				: now + this.#options.maxLifeMs,
-		].filter((at): at is number => at !== undefined);
-		if (lapses.length > 0) {
-			const wait = Math.min(...lapses) - now;
-			if (wait <= 0) {
-				socket.close(APP_CLOSE_EXPIRED, "expired");
-				return;
-			}
-			connection.expiry = setTimeout(
-				() => socket.close(APP_CLOSE_EXPIRED, "expired"),
-				Math.min(wait, MAX_TIMER_MS),
+		if (!armExpiry(socket, now(), maxLifeMs)) return;
+		if (taskLedger)
+			connection.taskStatus = new TaskStatusStream(
+				connection,
+				taskLedger,
+				this.#options,
+				() => this.#state(connection),
 			);
-		}
 		connection.recheck = setInterval(() => {
 			this.#state(connection).catch((error: unknown) =>
 				this.#options.logger.warn(
@@ -139,6 +130,7 @@ export class SocketRoute {
 			);
 		}, this.#options.recheckMs ?? RECHECK_MS);
 		this.#begin(connection).catch((error: unknown) => {
+			connection.taskStatus?.stop();
 			this.#options.logger.warn({ err: error }, "an app socket did not start");
 			socket.close(APP_CLOSE_FORBIDDEN, "forbidden");
 		});
@@ -152,8 +144,13 @@ export class SocketRoute {
 		const { sockets, uploads, characterOf } = this.#options;
 		const who = await this.#state(connection, { announce: false });
 		if (!who) return;
-		const owed = connection.gated ? await this.#steps(connection) : [];
 		const character = await characterOf?.(connection.principal.id);
+		// A gate change during character lookup can start or replace a subscription.
+		const stream = connection.taskStatus;
+		while (stream?.pending) await stream.pending;
+		if (stream?.stopped()) return;
+		const owed = this.#steps.get(connection) ?? [];
+		this.#owed.set(connection, owed.map((step) => step.id).join(","));
 		sockets.deliver(
 			{
 				type: "ready",
@@ -204,10 +201,6 @@ export class SocketRoute {
 		);
 	}
 
-	async #steps(connection: AppSocket) {
-		return this.#options.gate.required(viewerOfSocket(connection));
-	}
-
 	/**
 	 * Asks again whether the person behind a socket is still admitted and at which tier, and
 	 * whether a required step stands in the way. Loses the socket when they are not admitted; a
@@ -218,18 +211,8 @@ export class SocketRoute {
 		options: { announce: boolean } = { announce: true },
 	): Promise<Answerer | undefined> {
 		const { authenticator, sockets, gate } = this.#options;
-		const checked = await authenticator.recheck({
-			actor: connection.actor,
-			session: connection.session,
-		});
-		if ("refusal" in checked) {
-			connection.socket?.close(
-				checked.status === 401 ? APP_CLOSE_EXPIRED : APP_CLOSE_FORBIDDEN,
-				checked.status === 401 ? "expired" : "forbidden",
-			);
-			return undefined;
-		}
-		const { visitor } = checked;
+		const visitor = await recheckSocket(connection, authenticator);
+		if (!visitor) return undefined;
 		connection.tier = visitor.tier;
 		connection.roles = visitor.roles;
 		connection.speakerId = visitor.speakerId;
@@ -241,17 +224,20 @@ export class SocketRoute {
 		)
 			connection.focus = undefined;
 		const steps = await gate.required(viewerOfSocket(connection));
-		const gated = steps.length > 0;
-		// A change of which steps are owed is announced too, not only a change of whether any is.
-		const owed = steps.map((step) => step.id).join(",");
-		const listChanged = owed !== this.#owed.get(connection);
-		this.#owed.set(connection, owed);
-		if (gated !== connection.gated || (gated && listChanged)) {
-			const opens = connection.gated && !gated;
-			connection.gated = gated;
-			if (options.announce) {
-				sockets.deliver({ type: "gate", steps }, { connection });
-				if (opens) this.#replay(connection);
+		this.#steps.set(connection, steps);
+		connection.gated = steps.length > 0;
+		const stream = connection.taskStatus;
+		stream?.sync();
+		while (stream?.pending) await stream.pending;
+		if (stream?.stopped()) return undefined;
+		// Until ready reports the latest steps, no gate frame may overtake it.
+		if (options.announce && connection.started) {
+			const current = this.#steps.get(connection) ?? [];
+			const owed = current.map((step) => step.id).join(",");
+			if (owed !== (this.#owed.get(connection) ?? "")) {
+				this.#owed.set(connection, owed);
+				sockets.deliver({ type: "gate", steps: current }, { connection });
+				if (!connection.gated) this.#replay(connection);
 			}
 		}
 		return {

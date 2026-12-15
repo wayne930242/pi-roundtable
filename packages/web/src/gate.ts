@@ -11,8 +11,7 @@ export interface GateOptions {
 }
 
 interface Memo {
-	at: number;
-	steps: GateStepView[];
+	value?: { at: number; steps: GateStepView[] };
 }
 
 /**
@@ -36,8 +35,11 @@ export class Gate {
 
 	/** The steps this viewer still owes, required or not, in the order they were registered. */
 	async owed(viewer: Viewer): Promise<GateStepView[]> {
-		const found = this.#memo.get(viewer.principalId);
+		// Keep the slot through the awaits, so changed() invalidates unfinished reads too.
+		const memo: Memo = this.#memo.get(viewer.principalId) ?? {};
+		const found = memo.value;
 		if (found && this.#now() - found.at < MEMO_MS) return found.steps;
+		this.#memo.set(viewer.principalId, memo);
 		const steps: GateStepView[] = [];
 		for (const step of this.#options.registry.steps()) {
 			try {
@@ -67,7 +69,8 @@ export class Gate {
 				});
 			}
 		}
-		this.#memo.set(viewer.principalId, { at: this.#now(), steps });
+		if (this.#memo.get(viewer.principalId) !== memo) return this.owed(viewer);
+		memo.value = { at: this.#now(), steps };
 		return steps;
 	}
 
