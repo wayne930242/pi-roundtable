@@ -157,7 +157,8 @@ describeDb("task workspace history", () => {
 		const write = writer(h.owner);
 		const query = crypto.randomUUID();
 		await (await write(request(a, query)))(reply());
-		await write(request(b, "文".repeat(200)));
+		const glyph = "\u{1F30D}";
+		await write(request(b, glyph.repeat(200)));
 		const [task] = await h.owner.list({ query, previews: true });
 		expect(task?.sessions).toEqual([
 			{
@@ -171,7 +172,7 @@ describeDb("task workspace history", () => {
 			},
 			{
 				...b,
-				preview: { text: "文".repeat(160), at: expect.any(Date), count: 1 },
+				preview: { text: glyph.repeat(160), at: expect.any(Date), count: 1 },
 			},
 		]);
 		expect((await h.owner.list({ query }))[0]?.sessions).toEqual([a, b]);
