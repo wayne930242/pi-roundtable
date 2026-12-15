@@ -88,7 +88,7 @@ export function blockNavigation(ask: NavigationBlocker): () => void {
  */
 export function pageKey(pane: string, key: string | undefined, wide: boolean) {
 	if (wide && pane === "room") return "room";
-	if (pane === "workspace") return "workspace";
+	if (pane === "workspace" || pane === "tasks") return pane;
 	return `${pane}/${key ?? ""}`;
 }
 
