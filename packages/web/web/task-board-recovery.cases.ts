@@ -42,6 +42,91 @@ export function recoveryCases(fixture: () => BoardFixture) {
 			expect(posts.every((entry) => entry.body.text === undefined)).toBe(true);
 		});
 	}
+	for (const status of ["answered", "failed"]) {
+		test(`a late allocation and ${status} first turn preserve the next draft`, async () => {
+			const {
+				page,
+				task,
+				link,
+				boot,
+				click,
+				changed,
+				field,
+				type,
+				posts,
+				setBook,
+				setPost,
+				find,
+			} = fixture();
+			const allocation = Promise.withResolvers<Response>();
+			const turn = Promise.withResolvers<Response>();
+			const session = link("new");
+			setBook([task({ sessions: [] })]);
+			setPost(({ path }) =>
+				path.endsWith("/sessions") ? allocation.promise : turn.promise,
+			);
+			await boot("task:brief");
+			await type("First text");
+			await click("Send");
+			setBook([task({ version: 6, sessions: [session] })]);
+			await changed();
+			expect(field()?.value).toBe("");
+			await type("Next draft");
+			await page.act(() => allocation.resolve(json({ session, version: 6 })));
+			await page.act(() => turn.resolve(json({ session, version: 6, status })));
+			expect(posts.map(({ body }) => body.text)).toEqual([
+				undefined,
+				"First text",
+			]);
+			expect(field()?.value).toBe("Next draft");
+			if (status === "failed") {
+				expect(find(".task-unlinked")?.textContent).toContain("First text");
+				await type("");
+				await click("Restore draft");
+				expect(field()?.value).toBe("First text");
+			} else expect(find(".task-unlinked")).toBeNull();
+		});
+	}
+	test("a late allocation does not replace a send already pending on the published link", async () => {
+		const {
+			page,
+			task,
+			link,
+			boot,
+			click,
+			changed,
+			field,
+			type,
+			posts,
+			setBook,
+			setPost,
+		} = fixture();
+		const allocation = Promise.withResolvers<Response>();
+		const turn = Promise.withResolvers<Response>();
+		const session = link("new");
+		setBook([task({ sessions: [] })]);
+		setPost(({ path }) =>
+			path.endsWith("/sessions") ? allocation.promise : turn.promise,
+		);
+		await boot("task:brief");
+		await type("Unlinked text");
+		await click("Send");
+		setBook([task({ version: 6, sessions: [session] })]);
+		await changed();
+		await type("Linked text");
+		await click("Send");
+		await page.act(() => allocation.resolve(json({ session, version: 6 })));
+		await page.act(() =>
+			turn.resolve(json({ session, version: 6, status: "answered" })),
+		);
+		expect(posts.map(({ body }) => body.text)).toEqual([
+			undefined,
+			"Linked text",
+		]);
+		expect(field()?.value).toBe("");
+		await click("Restore draft");
+		expect(field()?.value).toBe("Unlinked text");
+	});
 	for (const width of [390, 1440]) {
 		test(`a previous assignment has a safe way back to its unstarted replacement at ${width}px`, async () => {
 			const { task, link, boot, click, field, setBook, posts, find } =
@@ -130,6 +215,54 @@ export function recoveryCases(fixture: () => BoardFixture) {
 			later.resolve(json({ session, messages: [message("Updated")] })),
 		);
 		expect(find(".task-history")?.textContent).toContain("Updated");
+	});
+	test("a list started before creation cannot drop the new task or its open draft", async () => {
+		const {
+			page,
+			boot,
+			task,
+			click,
+			changed,
+			type,
+			find,
+			setRead,
+			setBook,
+			setPost,
+		} = fixture();
+		const stale = Promise.withResolvers<Response>();
+		const fresh = Promise.withResolvers<Response>();
+		const entry = task({ title: "New entry", sessions: [] });
+		let lists = 0;
+		setBook([]);
+		await boot();
+		setRead((url) => {
+			if (url === "api/tasks?previews=1")
+				return ++lists === 1 ? stale.promise : fresh.promise;
+		});
+		setPost(() => {
+			setBook([entry]);
+			return json(entry);
+		});
+		await changed();
+		expect(lists).toBe(1);
+		await click("Blank task");
+		await type(entry.title, "dialog textarea");
+		await click("Create");
+		await click("Task actions");
+		await click("Edit task");
+		await type("Keep this edit", "dialog input");
+		const checkDraft = () => {
+			expect(find(".task-heading h2")?.textContent).toBe(entry.title);
+			expect((find("dialog input") as HTMLInputElement | null)?.value).toBe(
+				"Keep this edit",
+			);
+		};
+		checkDraft();
+		await page.act(() => stale.resolve(json({ tasks: [], rules: [] })));
+		expect(lists).toBe(2);
+		checkDraft();
+		await page.act(() => fresh.resolve(json({ tasks: [entry], rules: [] })));
+		checkDraft();
 	});
 	test("a late metadata response cannot close a newly opened draft on another task", async () => {
 		const { page, task, boot, go, click, type, setBook, setPost, find } =

@@ -23,8 +23,8 @@ export function useTaskDrafts(
 ) {
 	const [drafts] = useState(() => new Map<string, Draft>());
 	const [changed] = useState(signal);
-	function setDraft(key: string, text: string, status: Draft["status"]) {
-		if (text) drafts.set(key, { text, status });
+	function setDraft(key: string, draft?: Draft) {
+		if (draft?.text) drafts.set(key, draft);
 		else drafts.delete(key);
 		changed.emit();
 	}
@@ -41,7 +41,8 @@ export function useTaskDrafts(
 			const draft = read();
 			if (!draft?.text.trim() || draft.status === "sending") return;
 			const text = draft.text;
-			setDraft(key, text, "sending");
+			const pending: Draft = { text, status: "sending" };
+			setDraft(key, pending);
 			let accepted = false;
 			let sentKey = key;
 			try {
@@ -56,18 +57,19 @@ export function useTaskDrafts(
 					});
 				else if (onFirst)
 					accepted = await onFirst(text, (target) => {
-						sentKey = targetKey(target);
+						// The list can reveal this conversation before allocation returns.
+						// If it already has a draft or send, settle only the unlinked draft.
+						const destination = targetKey(target);
+						if (read() !== pending || drafts.has(destination)) return;
+						sentKey = destination;
 						drafts.delete(key);
-						setDraft(sentKey, text, "sending");
+						setDraft(sentKey, pending);
 					});
 			} catch {
 				// A failed request and an explicit refusal both leave the original draft for retry.
 			} finally {
-				setDraft(
-					sentKey,
-					accepted ? "" : text,
-					accepted ? "editing" : "failed",
-				);
+				if (drafts.get(sentKey) === pending)
+					setDraft(sentKey, accepted ? undefined : { text, status: "failed" });
 			}
 		};
 		return {
@@ -75,7 +77,8 @@ export function useTaskDrafts(
 			subscribe: changed.subscribe,
 			send,
 			edit: (value: string) => {
-				if (read()?.status !== "sending") setDraft(key, value, "editing");
+				if (read()?.status !== "sending")
+					setDraft(key, { text: value, status: "editing" });
 			},
 		};
 	};

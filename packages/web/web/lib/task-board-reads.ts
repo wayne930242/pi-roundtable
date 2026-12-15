@@ -204,16 +204,31 @@ export function useTaskBook(owner: string, routeKey: string | undefined) {
 		[cards, revision, version],
 	);
 	const [book, setBook] = useState<TasksView>();
-	const save = useCallback(
+	const record = useCallback(
 		(task: TaskSummaryView) => setBook((held) => replaceTask(held, task)),
 		[],
 	);
+	// A pre-create list can omit an acknowledged task entirely, so comparing
+	// task versions isn't enough. Each write also requests a fresh listing.
+	const writes = useRef(0);
+	const save = useCallback(
+		(task: TaskSummaryView) => {
+			writes.current++;
+			record(task);
+		},
+		[record],
+	);
 	const list = useCallback(
-		(signal: AbortSignal) => grant.access<TasksView>(listing, signal),
+		async (signal: AbortSignal) => ({
+			at: writes.current,
+			value: await grant.access<TasksView>(listing, signal),
+		}),
 		[grant],
 	);
 	const receive = useCallback(
-		(value: TasksView) => setBook((held) => mergeBook(held, value)),
+		({ at, value }: Awaited<ReturnType<typeof list>>) => {
+			if (at === writes.current) setBook((held) => mergeBook(held, value));
+		},
 		[],
 	);
 	const failed = useRead(grant, cause, list, receive);
@@ -263,9 +278,9 @@ export function useTaskBook(owner: string, routeKey: string | undefined) {
 			setDetail((held) =>
 				held?.id === value.id && held.version > value.version ? held : value,
 			);
-			save(value);
+			record(value);
 		},
-		[save],
+		[record],
 	);
 	const detailFailed = useRead(grant, cause, loadDetail, receiveDetail);
 	const history = useHistory(grant, cause, session);
