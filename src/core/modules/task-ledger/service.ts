@@ -8,6 +8,7 @@ import {
 	deferTask,
 	text,
 } from "./commands.ts";
+import { archiveSweep } from "./heartbeat.ts";
 import { history, historyFile } from "./history-reads.ts";
 import { historyWriter } from "./history-writes.ts";
 import {
@@ -182,5 +183,5 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		forOwner: (speaker) => view(bindActor(host, speaker)),
 		forTurn: (turn) => view(bindActor(host, turn.speaker, turn)),
 	};
-	return { ledger, availability };
+	return { ledger, availability, sweep: archiveSweep(sql, host, publish) };
 }

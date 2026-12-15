@@ -1,5 +1,6 @@
 import type { PgAgentStore } from "../agents/agent-store.ts";
 import { type ServiceKey, serviceKey } from "../contract/services.ts";
+import { archiveHeartbeat } from "../modules/task-ledger/heartbeat.ts";
 import { historyMigration } from "../modules/task-ledger/history-schema.ts";
 import type { TaskLedger } from "../modules/task-ledger/ledger.ts";
 import {
@@ -9,33 +10,50 @@ import {
 import { ledgerService } from "../modules/task-ledger/service.ts";
 import { ledgerTools } from "../modules/task-ledger/session-tools.ts";
 import type { RoundtablePlugin } from "../plugin-api/plugin.ts";
-import { AGENTS, IDENTITY } from "../plugin-api/services.ts";
+import { AGENTS, IDENTITY, SCHEDULES } from "../plugin-api/services.ts";
 
 export const TASK_LEDGER: ServiceKey<TaskLedger> = serviceKey<TaskLedger>(
 	"roundtable.task-ledger",
 );
 
 /** Opt in before registering the plugins that read the ledger. */
-export function taskLedger(): RoundtablePlugin {
+export function taskLedger({
+	autoArchive = false,
+}: {
+	autoArchive?: boolean;
+} = {}): RoundtablePlugin {
 	return {
 		name: "task-ledger",
 		migrations: [ledgerMigration, statusMigration, historyMigration],
-		requires: [AGENTS, IDENTITY],
+		requires: autoArchive ? [AGENTS, IDENTITY, SCHEDULES] : [AGENTS, IDENTITY],
 		provides: [TASK_LEDGER],
 		setup(context) {
 			const { services } = context;
 			const server = services.get(AGENTS);
-			const { ledger, availability } = ledgerService(context.database(), {
-				identity: services.get(IDENTITY),
-				server,
-			});
+			const { ledger, availability, sweep } = ledgerService(
+				context.database(),
+				{
+					identity: services.get(IDENTITY),
+					server,
+				},
+			);
 			// The CLI and a project's plugins may load different copies of the package.
 			const directory: typeof server.directory &
 				Partial<Pick<PgAgentStore, "projectAvailabilityWith">> =
 				server.directory;
 			directory.projectAvailabilityWith?.(availability);
 			services.provide(TASK_LEDGER, ledger);
-			return ledgerTools(ledger, server);
+			const tools = ledgerTools(ledger, server);
+			if (!autoArchive) return tools;
+			return {
+				...tools,
+				services: [
+					archiveHeartbeat(
+						() => sweep(services.get(SCHEDULES), context.queue),
+						context.logger,
+					),
+				],
+			};
 		},
 	};
 }
