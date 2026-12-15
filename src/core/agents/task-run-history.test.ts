@@ -163,6 +163,63 @@ describeDb("queued task history", () => {
 		]);
 	});
 
+	test("a second host copy can record files only on the original manager", async () => {
+		const path = `${import.meta.dir}/../domain/task-history.ts?copy=host`;
+		const copy = (await import(
+			path
+		)) as typeof import("../domain/task-history.ts");
+		const { id, task } = await h.start();
+		const session = task.sessions[0];
+		if (!session) throw new Error("missing original session");
+		expect(copy.taskHistoryWriter({ ...h.book })).toBeUndefined();
+		expect(copy.taskHistoryWriter(Object.create(h.book))).toBeUndefined();
+		const writer = copy.taskHistoryWriter(h.book);
+		expect(writer).toBeFunction();
+		if (!writer) throw new Error("missing history writer in host copy");
+		const finish = await writer({
+			principalId: "ada",
+			session,
+			channel: `agenttask:${id}`,
+			turnId: crypto.randomUUID(),
+			role: "user",
+			text: "export",
+		});
+		await finish({ ok: true, text: "saved", files: [file] });
+		const result = (await h.book.history(id))?.messages.at(-1);
+		expect(result?.text).toBe("saved");
+		expect(result?.files[0]?.name).toBe(file.name);
+	});
+
+	test("a failed history commit cannot leave an idle card", async () => {
+		const { handle, id } = await h.start();
+		h.answer(async () => ({ ok: true, text: "invalid\0reply" }));
+		await expect(handle.run("try")).rejects.toThrow();
+		const card = (await h.book.statusCards()).find(
+			(c) => c.conversationId === id,
+		);
+		expect(card?.status).toBe("blocked");
+		expect((await h.book.history(id))?.messages.map((m) => m.text)).toEqual([
+			"try",
+		]);
+	});
+
+	test("a replaced lease cannot append an answer or attachment to the current history", async () => {
+		const { handle, id } = await h.start();
+		h.answer(async () => {
+			const newer = await h.book.startRun(id);
+			await newer.update(1, "writing");
+			return { ok: true, text: "expired", files: [file] };
+		});
+		await expect(handle.run("first")).rejects.toThrow();
+		const card = (await h.book.statusCards()).find(
+			(c) => c.conversationId === id,
+		);
+		expect(card?.status).toBe("writing");
+		expect((await h.book.history(id))?.messages.map((m) => m.text)).toEqual([
+			"first",
+		]);
+	});
+
 	for (const change of ["assign", "reopen"] as const) {
 		test(`a late result cannot write or return after ${change}`, async () => {
 			const { task, handle, id } = await h.start();

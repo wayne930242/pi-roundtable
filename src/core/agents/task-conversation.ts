@@ -1,4 +1,6 @@
+import type { TurnResult } from "../domain/conversation.ts";
 import { AgentError } from "../domain/errors.ts";
+import type { TurnRequest } from "../domain/ports.ts";
 import { taskChannel } from "../domain/task-channel.ts";
 import { taskHistoryWriter } from "../domain/task-history.ts";
 import { SYSTEM_PRINCIPAL } from "../identity/principal-store.ts";
@@ -8,6 +10,7 @@ import type {
 	TaskSessionResolver,
 } from "../plugin-api/task-conversation.ts";
 import { isHelper } from "./agent-rules.ts";
+import { withTaskRunStatus } from "./task-run-status.ts";
 import type { TeamContext } from "./team-options.ts";
 
 const refused = () => new AgentError("Task conversation unavailable.");
@@ -72,24 +75,41 @@ export async function openTaskConversation(
 				role: provenance ?? "user",
 				text,
 			});
-			const live = finish ? await check() : checked;
-			const result = await turns.answerTask(
-				live.agent,
-				{
-					name,
-					session: channel,
-					home: channel,
-					task: { taskId, conversationId },
-				},
-				{ messages: 0, speaker: live.speaker, provenance },
-				text,
-				{
-					confirmed: approved && live.speaker.tier === speaker.tier,
-					taskFiles: finish !== undefined,
-				},
-			);
-			// The writer checks the same assignment and its reopen version before saving.
-			await finish?.(result);
+			const answer = (
+				live: typeof checked,
+				progress?: TurnRequest["progress"],
+			) =>
+				turns.answerTask(
+					live.agent,
+					{
+						name,
+						session: channel,
+						home: channel,
+						task: { taskId, conversationId },
+					},
+					{ messages: 0, speaker: live.speaker, provenance },
+					text,
+					{
+						confirmed: approved && live.speaker.tier === speaker.tier,
+						taskFiles: finish !== undefined,
+					},
+					progress,
+				);
+			// Both lease writes can outlive the authority we checked before them.
+			let result: TurnResult | undefined;
+			if (manager.startRun) {
+				result = await withTaskRunStatus(
+					await manager.startRun(conversationId),
+					options.logger,
+					async (progress) => answer(await check(), progress),
+					() => options.runtime().heldActions(channel),
+					finish,
+				);
+				if (!result) throw refused();
+			} else {
+				result = await answer(finish ? await check() : checked);
+				await finish?.(result);
+			}
 			await check();
 			return result;
 		});

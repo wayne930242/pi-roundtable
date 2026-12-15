@@ -2,6 +2,19 @@ import type { TranscriptEntry, TurnResult } from "../domain/conversation.ts";
 import type { AgentTurnScope, ChannelKey } from "../domain/sessions.ts";
 import type { Speaker } from "../identity/speakers.ts";
 
+/** The part of a run lease that a task turn uses. Only its final result can signal a hold or failure. */
+export interface TaskTurnLease {
+	update(
+		sequence: number,
+		activity: "running" | "using-tool" | "writing",
+	): Promise<boolean>;
+	/** False when this turn no longer owns the conversation. */
+	finish(
+		sequence: number,
+		status: "idle" | "stopped" | "waiting" | "blocked",
+	): Promise<boolean>;
+}
+
 /** A trusted manager scoped to the authenticated speaker, never a request body. */
 export interface TaskSessionResolver {
 	/** Only a live, still assigned session. Never reuse a conversation id, even after reassignment. */
@@ -10,6 +23,8 @@ export interface TaskSessionResolver {
 	): Promise<
 		(NonNullable<AgentTurnScope["task"]> & { agent: string }) | undefined
 	>;
+	/** Called once per verified, dequeued turn. Omit for conversations without status cards. */
+	startRun?(conversationId: string): Promise<TaskTurnLease>;
 }
 
 /**

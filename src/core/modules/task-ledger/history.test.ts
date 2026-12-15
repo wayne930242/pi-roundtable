@@ -367,6 +367,40 @@ describeDb("task workspace history", () => {
 		});
 	}
 
+	test("a rejected append rolls back settlement and sends no notification", async () => {
+		const session = latest(await start(h.owner));
+		const id = session.conversationId;
+		const finish = await writer(h.owner)(request(session));
+		const lease = await h.owner.startRun(id);
+		await lease.update(1, "writing");
+		const settlement = { lease, sequence: 2, status: "idle" } as const;
+		let changes = 0;
+		const off = await h.owner.onStatusChange(() => {
+			changes++;
+		});
+		try {
+			await expect(
+				finish(reply(), { ...settlement, lease: { ...lease } }),
+			).rejects.toMatchObject({ code: "denied" });
+			expect((await h.owner.history(id))?.messages).toHaveLength(1);
+			await finish(reply());
+			await expect(
+				finish({ ...reply(), text: "different" }, settlement),
+			).rejects.toMatchObject({ code: "conflict" });
+			expect(changes).toBe(0);
+			expect(
+				(await h.owner.statusCards()).find((card) => card.conversationId === id)
+					?.status,
+			).toBe("writing");
+			await finish(reply(), settlement);
+			expect(changes).toBe(1);
+			expect(await lease.update(3, "writing")).toBe(false);
+			expect((await h.owner.history(id))?.messages).toHaveLength(2);
+		} finally {
+			off();
+		}
+	});
+
 	test("the queue writer rejects mismatched claims, paths and unbounded files without partial replies", async () => {
 		const session = latest(await start(h.owner));
 		const write = writer(h.owner);

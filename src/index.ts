@@ -381,16 +381,14 @@ export {
 	type TaskSummary,
 	type Weekday,
 } from "./core/modules/index.ts";
-export type {
-	ToolContribution,
-	ToolOutput,
-	ToolSpec,
-	ToolTurn,
-} from "./core/plugin-api/define.ts";
 export {
 	definePlugin,
 	defineTool,
+	type ToolContribution,
+	type ToolOutput,
 	ToolRefusal,
+	type ToolSpec,
+	type ToolTurn,
 } from "./core/plugin-api/define.ts";
 export type {
 	ClassedHold,
@@ -466,6 +464,7 @@ export type {
 	OpenTaskConversation,
 	TaskConversation,
 	TaskSessionResolver,
+	TaskTurnLease,
 } from "./core/plugin-api/task-conversation.ts";
 export type {
 	DirectChannelProvider,

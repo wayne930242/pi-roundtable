@@ -14,10 +14,16 @@ export interface LedgerHost {
 
 type TaskScope = NonNullable<AgentTurnScope["task"]>;
 
-export type Actor = { owner: string; team: string } & (
-	| { manager: true; agent: string | null }
-	| ({ manager: false; agent: string; generation: string } & TaskScope)
-);
+export interface Book {
+	owner: string;
+	team: string;
+}
+
+export type Actor = Book &
+	(
+		| { manager: true; agent: string | null }
+		| ({ manager: false; agent: string; generation: string } & TaskScope)
+	);
 
 /** Snapshot the authenticated context before any await, but recheck its privileges on every call. */
 export function bindActor(

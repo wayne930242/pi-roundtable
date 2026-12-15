@@ -7,7 +7,7 @@ import type {
 	PendingConfirmation,
 	TurnResult,
 } from "../domain/conversation.ts";
-import type { AgentTurnScope } from "../domain/ports.ts";
+import type { AgentTurnScope, TurnRequest } from "../domain/ports.ts";
 import type { TurnSelection } from "../domain/sessions.ts";
 import type { IdentityService } from "../identity/identity-port.ts";
 import type { OwnerIdentity } from "../identity/owner-identity.ts";
@@ -101,6 +101,8 @@ export interface TeamTurnsOptions {
 
 /** How a turn runs, beyond its text. */
 export interface TurnExtra {
+	/** Task progress belongs to the initiating turn, never to a room or the shared chain. */
+	taskProgress?: TurnRequest["progress"];
 	attachments?: TurnAttachments;
 	/** A task history writer, not a chat surface, will collect the reply files. */
 	taskFiles?: boolean;

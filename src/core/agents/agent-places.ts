@@ -1,4 +1,4 @@
-import type { SQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
 import {
 	LEGACY_CHANNEL_SURFACE,
 	warnSharedChannel,
@@ -106,7 +106,7 @@ export class AgentPlaces {
 	 */
 	async legacy<R extends LegacyRow>(
 		kind: PlaceOwnerKind,
-		write: (tx: SQL) => Promise<R[]>,
+		write: (tx: TransactionSQL) => Promise<R[]>,
 	): Promise<R[]> {
 		const applied: (() => void)[] = [];
 		const rows = await this.#sql.begin(async (tx) => {

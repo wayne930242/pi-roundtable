@@ -371,6 +371,7 @@
 			"TaskSessionResolver",
 			"TaskStatusCard",
 			"TaskSummary",
+			"TaskTurnLease",
 			"TeamAgentStatus",
 			"TeamPlace",
 			"TeamStatus",
