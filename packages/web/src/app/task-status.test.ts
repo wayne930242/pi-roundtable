@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	AGENTS,
-	characterOf,
 	IDENTITY,
 	TASK_LEDGER,
 	type TaskLedgerView,
@@ -20,7 +19,7 @@ import { webConsole } from "../web-plugin.ts";
 
 const principal = (who: string) => `web-status-${who}`;
 const changed = ofType("task_status_changed");
-const secret = 'private-"騎士"\n💡';
+const secret = 'private-"knight"\n💡';
 
 async function boot({ ledger = true, openCoordinator = true } = {}) {
 	const dataDir = mkdtempSync(join(tmpdir(), "web-status-"));
@@ -100,7 +99,10 @@ async function boot({ ledger = true, openCoordinator = true } = {}) {
 	});
 	const { services } = host.context;
 	const { directory } = services.get(AGENTS);
-	const scout = await until(async () => directory.agent("scout"));
+	// Startup assigns the team's palettes in the background, after seeding the agents.
+	const character = await until(
+		async () => directory.agent("scout")?.character,
+	);
 	const service = services.find(TASK_LEDGER);
 	const forOwner = service?.forOwner;
 	// Count real registrations and pause their return to exercise teardown during the await.
@@ -145,7 +147,7 @@ async function boot({ ledger = true, openCoordinator = true } = {}) {
 		controls,
 		gate,
 		watches,
-		character: characterOf(scout),
+		character,
 		turns: () => turns,
 		async book(who = "owner") {
 			if (!forOwner) throw new Error("missing ledger");
@@ -247,7 +249,7 @@ describeDb("task status in the coordinator chat", () => {
 	test("the ledger orders started sessions; only titles and display characters augment its public fields", async () => {
 		const owner = await app.book();
 		const other = await app.book("other");
-		const a = await session(owner, "初稿 ✨");
+		const a = await session(owner, "Résumé ✨");
 		const b = await session(owner, "");
 		const foreign = await session(other, "Other owner's title");
 		await other.startRun(foreign.id);
