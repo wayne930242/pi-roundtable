@@ -18,6 +18,7 @@ import type {
 import type { Authenticated, Authenticator } from "../auth/authenticator.ts";
 import type { Gate } from "../gate.ts";
 import { json } from "../http.ts";
+import { viewerOf } from "../web-app.ts";
 import { bodyOf, HttpError, optionalText } from "./api-http.ts";
 import type { TaskConversations } from "./task-conversations.ts";
 import {
@@ -123,6 +124,7 @@ export class TaskApi {
 			checked.visitor.tier !== "owner" ||
 			checked.visitor.principal.id !== owner.principalId ||
 			checked.visitor.speakerId !== owner.id ||
+			(await this.gate.required(viewerOf(checked.visitor))).length ||
 			(expiresAt && expiresAt.getTime() <= Date.now())
 		)
 			throw missing();
@@ -139,14 +141,20 @@ export class TaskApi {
 			throw missing();
 		try {
 			const book = this.ledger.forOwner(owner);
+			const recheck = () => this.#recheck(admission, owner);
 			if (parts.length > 3) {
 				if (!id || parts[3] !== "sessions") throw missing();
 				return await this.conversations.handle(request, id, parts.slice(4), {
 					owner,
 					book,
-					recheck: () => this.#recheck(admission, owner),
+					recheck,
 				});
 			}
+			// A write receipt also contains private history. The gate can close during commit.
+			const deliver = async (view: TaskDetailView | TasksView) => {
+				await recheck();
+				return json(view);
+			};
 			if (request.method === "GET") {
 				if (id === "status")
 					return await taskStatus(
@@ -159,14 +167,14 @@ export class TaskApi {
 				if (id !== undefined) {
 					const task = await book.get(id);
 					if (!task) throw missing();
-					return json(detail(task));
+					return await deliver(detail(task));
 				}
 				const params = new URL(request.url).searchParams;
 				const tasks = await book.list({
 					query: params.get("query") ?? "",
 					previews: params.get("previews") === "1",
 				});
-				return json({
+				return await deliver({
 					tasks: tasks.map(summary),
 					rules: this.directory
 						.agents()
@@ -182,11 +190,11 @@ export class TaskApi {
 				throw new HttpError(405, "Method not allowed.");
 			const body = await bodyOf(request);
 			// Reading the body may take time. Never switch books under an admitted write.
-			await this.#recheck(admission, owner);
+			await recheck();
 			if (id === undefined)
-				return json(detail(await book.create(creation(body))));
+				return await deliver(detail(await book.create(creation(body))));
 			const { version, change } = update(body);
-			return json(detail(await book.change({ id, version }, change)));
+			return await deliver(detail(await book.change({ id, version }, change)));
 		} catch (error) {
 			if (!(error instanceof TaskLedgerError)) throw error;
 			switch (error.code) {

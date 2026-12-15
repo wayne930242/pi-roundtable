@@ -272,8 +272,10 @@ export class TaskConversations {
 		// Check before queuing and again after any confirmation decision. A metadata
 		// reopen preserves the link, but not the revision that admitted this turn.
 		const beforeDispatch = async () => {
+			const latest = await book.get(task.id);
+			// The owner can unlink an account while the revision is being read.
 			await recheck();
-			if ((await book.get(task.id))?.version !== current.version)
+			if (latest?.version !== current.version)
 				throw new TaskLedgerError("conflict");
 		};
 		await beforeDispatch();
