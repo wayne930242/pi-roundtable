@@ -92,7 +92,7 @@ function editing(speaker: Speaker, modes: boolean) {
 				order.push("opening task");
 				opened.push(channel);
 			},
-			workingIn: () => undefined,
+			turnChannel: (scope: AgentTurnScope) => scope.home,
 		},
 		changed: () => undefined,
 	} as unknown as TeamContext;
