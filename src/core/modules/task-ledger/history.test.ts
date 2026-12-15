@@ -1,8 +1,17 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import * as core from "../../../index.ts";
-import { testHost } from "../../../testing.ts";
+import { agentRoomKey } from "../../agents/team-keys.ts";
+import { TASK_LEDGER, taskLedger } from "../../builtin/task-ledger.ts";
+import type { ChannelKey } from "../../domain/sessions.ts";
 import { taskHistoryWriter } from "../../domain/task-history.ts";
+import { AGENTS, IDENTITY } from "../../plugin-api/services.ts";
 import { describeDb } from "../../testing/database.ts";
+import { testHost } from "../../testing/test-host.ts";
+import type {
+	LedgerTask,
+	TaskLedgerView,
+	TaskSession,
+	TaskSummary,
+} from "./ledger.ts";
 
 async function boot(team: string, formerIds: string[] = []) {
 	let turns = 0;
@@ -25,7 +34,7 @@ async function boot(team: string, formerIds: string[] = []) {
 			})),
 		},
 		plugins: [
-			core.taskLedger(),
+			taskLedger(),
 			{
 				name: "desk",
 				setup: () => ({
@@ -49,18 +58,18 @@ async function boot(team: string, formerIds: string[] = []) {
 	});
 	try {
 		const { services } = host.context;
-		const server = services.get(core.AGENTS);
+		const server = services.get(AGENTS);
 		const deadline = Date.now() + 3000;
 		while (
 			names.some((name) => !server.directory.agent(name)) &&
 			Date.now() < deadline
 		)
 			await Bun.sleep(10);
-		const ledger = services.get(core.TASK_LEDGER);
-		const identity = services.get(core.IDENTITY);
+		const ledger = services.get(TASK_LEDGER);
+		const identity = services.get(IDENTITY);
 		const ada = await identity.speakerFor("ada");
 		const bo = await identity.speakerFor("bo");
-		const home = core.agentRoomKey("desk", "scribe");
+		const home = agentRoomKey("desk", "scribe");
 		return {
 			owner: ledger.forOwner(ada),
 			other: ledger.forOwner(bo),
@@ -69,8 +78,8 @@ async function boot(team: string, formerIds: string[] = []) {
 				channel: home,
 				agent: { name: "scribe", session: home, home },
 			}),
-			worker({ agent: name, taskId, conversationId }: core.TaskSession) {
-				const channel: core.ChannelKey = `agenttask:${conversationId}`;
+			worker({ agent: name, taskId, conversationId }: TaskSession) {
+				const channel: ChannelKey = `agenttask:${conversationId}`;
 				return ledger.forTurn({
 					speaker: ada,
 					channel,
@@ -91,20 +100,20 @@ async function boot(team: string, formerIds: string[] = []) {
 	}
 }
 
-function latest(task: core.TaskSummary) {
+function latest(task: TaskSummary) {
 	const session = task.sessions.at(-1);
 	if (!session) throw new Error("missing session");
 	return session;
 }
 
-function writer(view: core.TaskLedgerView) {
+function writer(view: TaskLedgerView) {
 	const write = taskHistoryWriter(view);
 	expect(write).toBeFunction();
 	if (!write) throw new Error("no ledger writer");
 	return write;
 }
 
-function request(session: core.TaskSession, text = "first request") {
+function request(session: TaskSession, text = "first request") {
 	return {
 		principalId: "ada",
 		channel: `agenttask:${session.conversationId}` as const,
@@ -126,7 +135,7 @@ const reply = () => ({
 	thinking: "private thoughts",
 });
 
-async function start(view: core.TaskLedgerView) {
+async function start(view: TaskLedgerView) {
 	return view.change(await view.create({ assignee: "scout" }), {
 		kind: "newSession",
 	});
@@ -305,7 +314,7 @@ describeDb("task workspace history", () => {
 				write({ ...input, session: { ...session, ...other } }),
 			).rejects.toMatchObject({ code: "denied" });
 		await expect(
-			write({ ...input, channel: core.agentRoomKey("desk", "scout") }),
+			write({ ...input, channel: agentRoomKey("desk", "scout") }),
 		).rejects.toMatchObject({ code: "denied" });
 		await expect(write({ ...input, principalId: "bo" })).rejects.toMatchObject({
 			code: "denied",
@@ -347,8 +356,8 @@ describeDb("workspace history at boot", () => {
 		const from = crypto.randomUUID(),
 			to = crypto.randomUUID();
 		const first = await boot(from);
-		let task: core.LedgerTask;
-		let page: Awaited<ReturnType<core.TaskLedgerView["history"]>>;
+		let task: LedgerTask;
+		let page: Awaited<ReturnType<TaskLedgerView["history"]>>;
 		try {
 			const open = await start(first.owner);
 			const session = latest(open);
