@@ -11,6 +11,7 @@ import {
 } from "pi-roundtable";
 import { describeDb, testHost } from "pi-roundtable/testing";
 import type { ConfigView, RoomsView, TaskStatusView } from "../api-types.ts";
+import { Gate } from "../gate.ts";
 import { PersonCharacters } from "../profile/characters.ts";
 import { until } from "../testing/app-fixture.ts";
 import { Client, ORIGIN, ofType, rest } from "../testing/e-host.ts";
@@ -195,6 +196,17 @@ async function boot({ ledger = true, openCoordinator = true } = {}) {
 	};
 }
 
+/** Await the socket's actual gate read, even when it should send no frame. */
+async function recheck(app: Awaited<ReturnType<typeof boot>>, closed: boolean) {
+	const required = spyOn(Gate.prototype, "required");
+	try {
+		app.gate(closed);
+		await until(async () => required.mock.results[0]?.value);
+	} finally {
+		required.mockRestore();
+	}
+}
+
 async function session(book: TaskLedgerView, title: string, agent = "scout") {
 	const task = await book.create({ title, description: secret });
 	const assigned = await book.change(task, {
@@ -365,7 +377,7 @@ describeDb("task status in the coordinator chat", () => {
 		const character = Promise.withResolvers<void>();
 		const register = Promise.withResolvers<void>();
 		let reading = false;
-		let registering = false;
+		let registrations = 0;
 		const lookup = spyOn(
 			PersonCharacters.prototype,
 			"of",
@@ -376,19 +388,25 @@ describeDb("task status in the coordinator chat", () => {
 		});
 		app.gate(true);
 		app.controls.beforeWatch = () => {
-			registering = true;
+			registrations++;
 			return register.promise;
 		};
 		try {
 			const client = await app.connect();
 			await until(async () => reading || undefined);
 			app.gate(false);
-			await until(async () => registering || undefined);
+			await until(async () => registrations === 1 || undefined);
+			// Replace the pending watch before either registration can finish.
+			await recheck(app, true);
+			app.gate(false);
+			await until(async () => registrations === 2 || undefined);
 			character.resolve();
 			expect(await client.sees(ofType("ready"), 100)).toBe(false);
 			expect(app.watches.size).toBe(0);
 			register.resolve();
 			expect((await client.take(ofType("ready"))).gate).toBeUndefined();
+			expect(client.frames[0]?.type).toBe("ready");
+			expect(client.frames.filter(ofType("gate"))).toEqual([]);
 			expect(app.watches.size).toBe(1);
 			const book = await app.book();
 			await book.startRun((await session(book, "Immediately after ready")).id);
@@ -485,6 +503,37 @@ describeDb("task status in the coordinator chat", () => {
 });
 
 describeDb("hosts without a task workspace", () => {
+	test("without a ledger, repeated gate checks during character lookup never overtake ready", async () => {
+		const app = await boot({ ledger: false });
+		const character = Promise.withResolvers<void>();
+		const lookup = spyOn(
+			PersonCharacters.prototype,
+			"of",
+		).mockImplementationOnce(async () => {
+			await character.promise;
+			return undefined;
+		});
+		try {
+			app.gate(true);
+			const client = await app.connect();
+			await until(async () => lookup.mock.calls.length || undefined);
+			await recheck(app, true);
+			character.resolve();
+			const ready = await client.take(ofType("ready"));
+			expect(client.frames[0]?.type).toBe("ready");
+			expect(ready.gate?.map((step) => step.id)).toEqual(["ready"]);
+			await recheck(app, true);
+			app.gate(false);
+			expect((await client.take(ofType("gate"))).steps).toEqual([]);
+			expect(client.frames.filter(ofType("gate"))).toHaveLength(1);
+			client.close();
+		} finally {
+			character.resolve();
+			lookup.mockRestore();
+			await app.stop();
+		}
+	}, 30_000);
+
 	for (const off of [{ ledger: false }, { openCoordinator: false }]) {
 		test(`${JSON.stringify(off)} keeps the old config, socket and rooms`, async () => {
 			const app = await boot(off);
