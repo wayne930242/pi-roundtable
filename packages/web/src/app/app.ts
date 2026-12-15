@@ -352,7 +352,11 @@ export class OwnerApp {
 					agents.directory,
 					options.authenticator,
 					options.gate,
-					new TaskConversations(agents.team, options.origin),
+					new TaskConversations(
+						agents.team,
+						options.origin,
+						options.presentation,
+					),
 				),
 			}),
 			...(options.workspace ? { workspace: options.workspace } : {}),

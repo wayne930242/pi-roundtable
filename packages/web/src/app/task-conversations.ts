@@ -16,6 +16,7 @@ import type {
 	TaskStopView,
 	TaskTurnView,
 } from "../api-types.ts";
+import { type ConsolePresentation, message } from "../features.ts";
 import { json } from "../http.ts";
 import { bodyOf, HttpError, requiredText } from "./api-http.ts";
 import { fileResponse, isFileId, safeName } from "./files.ts";
@@ -67,15 +68,18 @@ function link(task: LedgerTask, id: string) {
 	return session;
 }
 
-function handoff({ title, description, handoff }: LedgerTask) {
+function handoff(
+	{ title, description, handoff }: LedgerTask,
+	presentation: ConsolePresentation | undefined,
+) {
 	const fields = [
-		["Task", title],
-		["Description", description],
-		["Handoff summary", handoff],
+		[message(presentation, "Task: "), title],
+		[message(presentation, "Description: "), description],
+		[message(presentation, "Handoff summary: "), handoff],
 	] as const;
 	const text = fields
 		.filter(([, value]) => value.trim())
-		.map(([label, value]) => `${label}: ${value}`)
+		.map(([label, value]) => label + value)
 		.join("\n\n");
 	if (!text || Buffer.byteLength(text) > 1024 * 1024) throw invalid();
 	return text;
@@ -153,6 +157,7 @@ export class TaskConversations {
 	constructor(
 		private readonly team: Pick<AgentTeam, "taskConversation">,
 		private readonly origin: string,
+		private readonly presentation?: ConsolePresentation,
 	) {}
 
 	async handle(
@@ -272,7 +277,8 @@ export class TaskConversations {
 				throw new TaskLedgerError("conflict");
 		};
 		await beforeDispatch();
-		const text = op.action === "start" ? handoff(current) : op.text;
+		const text =
+			op.action === "start" ? handoff(current, this.presentation) : op.text;
 		const result = await this.#execute(() =>
 			op.action === "start"
 				? conversation.handoff(text, beforeDispatch)
