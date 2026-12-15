@@ -16,8 +16,10 @@ import type {
 	TaskUpdateInput,
 } from "../api-types.ts";
 import type { Authenticated, Authenticator } from "../auth/authenticator.ts";
+import type { Gate } from "../gate.ts";
 import { json } from "../http.ts";
 import { bad, bodyOf, HttpError, optionalText } from "./api-http.ts";
+import { taskStatus } from "./task-status.ts";
 
 const missing = () => new HttpError(404, "There is no such API.");
 const invalid = () => bad("Invalid task request.");
@@ -123,6 +125,7 @@ export class TaskApi {
 		private readonly ledger: TaskLedger,
 		private readonly directory: Pick<AgentDirectory, "agents">,
 		private readonly auth: Pick<Authenticator, "recheck">,
+		private readonly gate: Pick<Gate, "required">,
 	) {}
 
 	async handle(
@@ -132,10 +135,19 @@ export class TaskApi {
 		owner: Speaker,
 	): Promise<Response> {
 		const id = parts[2];
-		if (parts.length > 3 || id === "status") throw missing();
+		if (parts.length > 3 || (id === "status" && request.method !== "GET"))
+			throw missing();
 		try {
 			const book = this.ledger.forOwner(owner);
 			if (request.method === "GET") {
+				if (id === "status")
+					return await taskStatus(
+						book,
+						this.directory,
+						admission,
+						this.auth,
+						this.gate,
+					);
 				if (id !== undefined) {
 					const task = await book.get(id);
 					if (!task) throw missing();

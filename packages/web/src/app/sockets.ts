@@ -1,5 +1,6 @@
 import type { ActorFacts, Logger, RouteSocket, Tier } from "pi-roundtable";
 import type { ServerFrame } from "../api-types.ts";
+import type { TaskStatusStream } from "./task-status-stream.ts";
 
 /** One open WebSocket: who, what the page shows, and when its credential lapses. */
 export interface AppSocket {
@@ -25,6 +26,7 @@ export interface AppSocket {
 	subscriptions: Set<string>;
 	/** Set once `ready` and the replay went out: until then nothing but a frame addressed to the socket reaches it. */
 	started?: boolean;
+	taskStatus?: TaskStatusStream;
 	socket?: RouteSocket<AppSocket>;
 	/** Closes the socket when its credential lapses or the cap on its life is reached. */
 	expiry?: ReturnType<typeof setTimeout>;
@@ -80,6 +82,7 @@ export class Sockets {
 	}
 
 	remove(connection: AppSocket): void {
+		connection.taskStatus?.stop();
 		clearTimeout(connection.expiry);
 		connection.expiry = undefined;
 		clearInterval(connection.recheck);
@@ -157,8 +160,11 @@ export class Sockets {
 		code: number,
 		reason: string,
 	): void {
-		for (const connection of [...this.#open])
-			if (where(connection)) connection.socket?.close(code, reason);
+		for (const connection of [...this.#open]) {
+			if (!where(connection)) continue;
+			connection.taskStatus?.stop();
+			connection.socket?.close(code, reason);
+		}
 	}
 
 	/** Closes every socket, when the app stops. */

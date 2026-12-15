@@ -22,15 +22,16 @@ import { changeQueued } from "./queued-frames.ts";
 import { say } from "./say.ts";
 import { answerCard } from "./socket-cards.ts";
 import {
+	armExpiry,
 	MAX_FRAME_BYTES,
 	MAX_SOCKETS,
-	MAX_TIMER_MS,
 	RECHECK_MS,
 	type SocketRouteOptions,
 	viewerOfSocket,
 } from "./socket-options.ts";
 import { sendMessage } from "./socket-send.ts";
 import type { AppSocket } from "./sockets.ts";
+import { TaskStatusStream } from "./task-status-stream.ts";
 
 export { type SocketRouteOptions, viewerOfSocket } from "./socket-options.ts";
 
@@ -44,13 +45,11 @@ export { type SocketRouteOptions, viewerOfSocket } from "./socket-options.ts";
  */
 export class SocketRoute {
 	readonly #options: SocketRouteOptions;
-	readonly #now: () => number;
 	/** The steps each socket was last told it owes, so a change of them is announced. */
 	readonly #owed = new WeakMap<AppSocket, string>();
 
 	constructor(options: SocketRouteOptions) {
 		this.#options = options;
-		this.#now = options.now ?? Date.now;
 	}
 
 	route(): WebSocketRoute<AppSocket> {
@@ -110,26 +109,16 @@ export class SocketRoute {
 
 	#open(socket: RouteSocket<AppSocket>): void {
 		const connection = socket.data;
-		const { sockets } = this.#options;
+		const { sockets, taskLedger, maxLifeMs, now = Date.now } = this.#options;
 		sockets.add(connection, socket);
-		const now = this.#now();
-		const lapses = [
-			connection.expiresAt?.getTime(),
-			this.#options.maxLifeMs === undefined
-				? undefined
-				: now + this.#options.maxLifeMs,
-		].filter((at): at is number => at !== undefined);
-		if (lapses.length > 0) {
-			const wait = Math.min(...lapses) - now;
-			if (wait <= 0) {
-				socket.close(APP_CLOSE_EXPIRED, "expired");
-				return;
-			}
-			connection.expiry = setTimeout(
-				() => socket.close(APP_CLOSE_EXPIRED, "expired"),
-				Math.min(wait, MAX_TIMER_MS),
+		if (!armExpiry(socket, now(), maxLifeMs)) return;
+		if (taskLedger)
+			connection.taskStatus = new TaskStatusStream(
+				connection,
+				taskLedger,
+				this.#options,
+				() => this.#state(connection),
 			);
-		}
 		connection.recheck = setInterval(() => {
 			this.#state(connection).catch((error: unknown) =>
 				this.#options.logger.warn(
@@ -139,6 +128,7 @@ export class SocketRoute {
 			);
 		}, this.#options.recheckMs ?? RECHECK_MS);
 		this.#begin(connection).catch((error: unknown) => {
+			connection.taskStatus?.stop();
 			this.#options.logger.warn({ err: error }, "an app socket did not start");
 			socket.close(APP_CLOSE_FORBIDDEN, "forbidden");
 		});
@@ -152,8 +142,8 @@ export class SocketRoute {
 		const { sockets, uploads, characterOf } = this.#options;
 		const who = await this.#state(connection, { announce: false });
 		if (!who) return;
-		const owed = connection.gated ? await this.#steps(connection) : [];
 		const character = await characterOf?.(connection.principal.id);
+		const owed = connection.gated ? await this.#steps(connection) : [];
 		sockets.deliver(
 			{
 				type: "ready",
@@ -222,10 +212,16 @@ export class SocketRoute {
 			actor: connection.actor,
 			session: connection.session,
 		});
-		if ("refusal" in checked) {
+		if (
+			"refusal" in checked ||
+			(connection.taskStatus &&
+				checked.visitor.principal.id !== connection.principal.id)
+		) {
+			connection.taskStatus?.stop();
+			const expired = "refusal" in checked && checked.status === 401;
 			connection.socket?.close(
-				checked.status === 401 ? APP_CLOSE_EXPIRED : APP_CLOSE_FORBIDDEN,
-				checked.status === 401 ? "expired" : "forbidden",
+				expired ? APP_CLOSE_EXPIRED : APP_CLOSE_FORBIDDEN,
+				expired ? "expired" : "forbidden",
 			);
 			return undefined;
 		}
@@ -246,13 +242,17 @@ export class SocketRoute {
 		const owed = steps.map((step) => step.id).join(",");
 		const listChanged = owed !== this.#owed.get(connection);
 		this.#owed.set(connection, owed);
-		if (gated !== connection.gated || (gated && listChanged)) {
-			const opens = connection.gated && !gated;
-			connection.gated = gated;
-			if (options.announce) {
-				sockets.deliver({ type: "gate", steps }, { connection });
-				if (opens) this.#replay(connection);
-			}
+		const wasGated = connection.gated;
+		connection.gated = gated;
+		if (connection.taskStatus) await connection.taskStatus.sync();
+		if (
+			options.announce &&
+			(!connection.taskStatus || connection.started) &&
+			connection.gated === gated &&
+			(wasGated !== gated || (gated && listChanged))
+		) {
+			sockets.deliver({ type: "gate", steps }, { connection });
+			if (wasGated && !gated) this.#replay(connection);
 		}
 		return {
 			principalId: connection.principal.id,

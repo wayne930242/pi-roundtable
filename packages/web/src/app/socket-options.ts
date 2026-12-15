@@ -1,5 +1,11 @@
-import type { ConversationPort, Logger } from "pi-roundtable";
+import type {
+	ConversationPort,
+	Logger,
+	RouteSocket,
+	TaskLedger,
+} from "pi-roundtable";
 import type { CharacterSpec } from "pi-roundtable/characters";
+import { APP_CLOSE_EXPIRED } from "../api-types.ts";
 import type { Authenticator } from "../auth/authenticator.ts";
 import type { Gate } from "../gate.ts";
 import type { Viewer, WebAppRegistry } from "../web-app.ts";
@@ -27,6 +33,7 @@ export interface SocketRouteOptions {
 	/** The console's own origin, the only one a browser may open the socket from. */
 	origin: string;
 	authenticator: Pick<Authenticator, "authenticate" | "recheck">;
+	taskLedger?: TaskLedger;
 	sockets: Sockets;
 	surface: AppSurface;
 	desk: OwnerDesk;
@@ -61,6 +68,30 @@ export interface SocketRouteOptions {
 	recheckMs?: number;
 	/** The clock, in milliseconds; default `Date.now`. */
 	now?: () => number;
+}
+
+/** Stop listening as soon as the credential or socket lifetime lapses, before the close handshake. */
+export function armExpiry(
+	socket: RouteSocket<AppSocket>,
+	now: number,
+	maxLifeMs?: number,
+): boolean {
+	const connection = socket.data;
+	const wait = Math.min(
+		connection.expiresAt ? connection.expiresAt.getTime() - now : Infinity,
+		maxLifeMs ?? Infinity,
+	);
+	if (wait === Infinity) return true;
+	const expire = () => {
+		connection.taskStatus?.stop();
+		socket.close(APP_CLOSE_EXPIRED, "expired");
+	};
+	if (wait <= 0) {
+		expire();
+		return false;
+	}
+	connection.expiry = setTimeout(expire, Math.min(wait, MAX_TIMER_MS));
+	return true;
 }
 
 /** The viewer behind a socket, at the tier it holds now. */

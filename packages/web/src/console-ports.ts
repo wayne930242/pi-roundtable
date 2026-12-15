@@ -18,6 +18,7 @@ import type {
 } from "./api-types.ts";
 import type { ConnectorAddRequests } from "./connector-requests/requests.ts";
 import type { ConsoleFeatures, ConsolePresentation } from "./features.ts";
+import type { Gate } from "./gate.ts";
 import type { Visitor } from "./visitors.ts";
 
 /** What the app adds to the page's config for one visitor, where it admits more than the owners. */
@@ -37,6 +38,8 @@ export interface ConsolePorts {
 	tierPanes?: Readonly<Record<Tier, readonly PaneName[]>>;
 	/** Present when the host admits more than its owners (`admission: "access"`). */
 	access?: AccessView;
+	/** The task workspace's gate, only on hosts with the coordinator entry and the ledger. */
+	taskGate?: Pick<Gate, "required">;
 	/**
 	 * The pages and kinds of room the host registered, as far as this visitor may see them. The
 	 * config carries them whatever the admission, but only when there are any, so a host that
