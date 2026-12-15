@@ -258,22 +258,25 @@ export class TaskConversations {
 		const conversation = await this.#execute(() =>
 			open(claim.owner, book, conversationId),
 		);
-		if (
-			op.action !== "stop" &&
-			(await book.get(task.id))?.version !== current.version
-		)
-			throw conflict();
-		await recheck();
 		if (op.action === "stop") {
+			await recheck();
 			const stopped = await this.#execute(() => conversation.stop());
 			await recheck();
 			return json({ stopped } satisfies TaskStopView);
 		}
+		// Check before queuing and again after any confirmation decision. A metadata
+		// reopen preserves the link, but not the revision that admitted this turn.
+		const beforeDispatch = async () => {
+			await recheck();
+			if ((await book.get(task.id))?.version !== current.version)
+				throw new TaskLedgerError("conflict");
+		};
+		await beforeDispatch();
 		const text = op.action === "start" ? handoff(current) : op.text;
 		const result = await this.#execute(() =>
 			op.action === "start"
-				? conversation.handoff(text)
-				: conversation.run(text),
+				? conversation.handoff(text, beforeDispatch)
+				: conversation.run(text, beforeDispatch),
 		);
 		await recheck();
 		// Only the history API delivers content. Never serialize a runtime result or error.

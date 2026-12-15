@@ -3509,12 +3509,17 @@ It returns `undefined` for a closed task or an earlier assignment, even if the s
 To open that conversation, pass the authenticated speaker, their own `book` as the `TaskSessionResolver`, and the chosen ID to `team.taskConversation` (`OpenTaskConversation`).
 The returned `TaskConversation` checks the assignment again before each operation.
 Use `run(text)` for the person's message and `handoff(text)` for a handoff summary.
+A request can wait in the queue or for a decision on a pending confirmation.
+To recheck the original credential and task version after that wait, pass an async function as the second argument to `run` or `handoff`.
+The check may run more than once before the turn starts, so it should only read state.
+Throw to refuse the turn.
 
 `book.list({ query })` searches completed and archived tasks too, and `book.get(id)` includes their history.
 For a completed or archived task, a manager can call `await book.reopenSession({ id, version }, conversationId)` before continuing the chosen conversation.
 The ledger checks the revision, the link to this task, the current assignment and the original knight definition in the same transaction that reopens the task.
 If another knight took over, even if the old name was assigned again, the task stays closed.
 This call neither creates a conversation nor starts a turn.
+When you send the next message, check the version that `reopenSession` returned.
 To reopen the task without choosing a conversation, use `book.change({ id, version }, { kind: "reopen" })`; the existing links stay in its history.
 Pass the version the caller saw to either call; on `TaskLedgerError` with code `conflict`, read the task again.
 
