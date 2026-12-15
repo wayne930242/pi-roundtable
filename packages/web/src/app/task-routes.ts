@@ -113,21 +113,46 @@ export class TaskApi {
 		private readonly ledger: TaskLedger,
 		private readonly directory: Pick<AgentDirectory, "agents">,
 		private readonly auth: Pick<Authenticator, "recheck">,
-		private readonly gate: Pick<Gate, "required">,
+		private readonly gate: Pick<Gate, "required" | "onChanged">,
 		private readonly conversations: TaskConversations,
 	) {}
 
-	async #recheck({ actor, session, expiresAt }: Authenticated, owner: Speaker) {
-		const checked = await this.auth.recheck({ actor, session });
-		if (
-			"refusal" in checked ||
-			checked.visitor.tier !== "owner" ||
-			checked.visitor.principal.id !== owner.principalId ||
-			checked.visitor.speakerId !== owner.id ||
-			(await this.gate.required(viewerOf(checked.visitor))).length ||
-			(expiresAt && expiresAt.getTime() <= Date.now())
-		)
-			throw missing();
+	async #recheck(
+		{ actor, session, expiresAt }: Authenticated,
+		principalId: string,
+		speakerId: string | undefined,
+		checkRevision?: () => Promise<void>,
+	) {
+		const identify = async () => {
+			const checked = await this.auth.recheck({ actor, session });
+			if (
+				"refusal" in checked ||
+				checked.visitor.tier !== "owner" ||
+				checked.visitor.principal.id !== principalId ||
+				(speakerId !== undefined && checked.visitor.speakerId !== speakerId)
+			)
+				throw missing();
+			return checked.visitor;
+		};
+		let visitor = await identify();
+		let changed = false;
+		const off = this.gate.onChanged((id) => {
+			if (id === principalId) changed = true;
+		});
+		try {
+			do {
+				changed = false;
+				if ((await this.gate.required(viewerOf(visitor))).length)
+					throw missing();
+				// The link provider can wait on another service. Check the original login
+				// and revision afterwards, repeating only reads if the gate changed again.
+				visitor = await identify();
+				if (checkRevision) await checkRevision();
+				if (expiresAt && expiresAt.getTime() <= Date.now()) throw missing();
+			} while (changed);
+		} finally {
+			off();
+		}
 	}
 
 	async handle(
@@ -141,7 +166,10 @@ export class TaskApi {
 			throw missing();
 		try {
 			const book = this.ledger.forOwner(owner);
-			const recheck = () => this.#recheck(admission, owner);
+			// Status is scoped to the principal; the other routes also pin the original speaker.
+			const speakerId = id === "status" ? undefined : owner.id;
+			const recheck = (checkRevision?: () => Promise<void>) =>
+				this.#recheck(admission, owner.principalId, speakerId, checkRevision);
 			if (parts.length > 3) {
 				if (!id || parts[3] !== "sessions") throw missing();
 				return await this.conversations.handle(request, id, parts.slice(4), {
@@ -157,13 +185,7 @@ export class TaskApi {
 			};
 			if (request.method === "GET") {
 				if (id === "status")
-					return await taskStatus(
-						book,
-						this.directory,
-						admission,
-						this.auth,
-						this.gate,
-					);
+					return await taskStatus(book, this.directory, recheck);
 				if (id !== undefined) {
 					const task = await book.get(id);
 					if (!task) throw missing();

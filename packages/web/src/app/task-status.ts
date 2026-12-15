@@ -2,26 +2,18 @@ import {
 	type AgentDirectory,
 	characterOf,
 	isHelper,
-	TaskLedgerError,
 	type TaskLedgerView,
 } from "pi-roundtable";
 import { readCharacter } from "pi-roundtable/characters";
 import type { TaskStatusCardView, TaskStatusView } from "../api-types.ts";
-import type { Authenticated, Authenticator } from "../auth/authenticator.ts";
-import type { Gate } from "../gate.ts";
 import { json } from "../http.ts";
-import { viewerOf } from "../web-app.ts";
 
 /** Read the cards first: every task referenced by them already exists when we look up its title. */
 export async function taskStatus(
 	book: Pick<TaskLedgerView, "statusCards" | "list">,
 	directory: Pick<AgentDirectory, "agents">,
-	admission: Authenticated,
-	auth: Pick<Authenticator, "recheck">,
-	gate: Pick<Gate, "required">,
+	recheck: () => Promise<void>,
 ): Promise<Response> {
-	const { actor, session, expiresAt, visitor } = admission;
-	const principal = visitor.principal.id;
 	const rows = await book.statusCards();
 	const tasks = rows.length ? await book.list() : [];
 	const titles = new Map(tasks.map(({ id, title }) => [id, title]));
@@ -57,14 +49,6 @@ export async function taskStatus(
 			...(character ? { character } : {}),
 		};
 	});
-	const checked = await auth.recheck({ actor, session });
-	if (
-		"refusal" in checked ||
-		checked.visitor.tier !== "owner" ||
-		checked.visitor.principal.id !== principal ||
-		(await gate.required(viewerOf(checked.visitor))).length ||
-		(expiresAt && expiresAt.getTime() <= Date.now())
-	)
-		throw new TaskLedgerError("denied");
+	await recheck();
 	return json({ cards } satisfies TaskStatusView);
 }
