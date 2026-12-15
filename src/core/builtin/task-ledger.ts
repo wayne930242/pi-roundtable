@@ -6,6 +6,7 @@ import type { TaskLedger } from "../modules/task-ledger/ledger.ts";
 import {
 	ledgerMigration,
 	requestsMigration,
+	runnersMigration,
 	statusMigration,
 } from "../modules/task-ledger/schema.ts";
 import { ledgerService } from "../modules/task-ledger/service.ts";
@@ -30,13 +31,14 @@ export function taskLedger({
 			statusMigration,
 			historyMigration,
 			requestsMigration,
+			runnersMigration,
 		],
 		requires: autoArchive ? [AGENTS, IDENTITY, SCHEDULES] : [AGENTS, IDENTITY],
 		provides: [TASK_LEDGER],
 		setup(context) {
 			const { services } = context;
 			const server = services.get(AGENTS);
-			const { ledger, availability, sweep } = ledgerService(
+			const { ledger, availability, recover, sweep } = ledgerService(
 				context.database(),
 				{
 					identity: services.get(IDENTITY),
@@ -50,10 +52,12 @@ export function taskLedger({
 			directory.projectAvailabilityWith?.(availability);
 			services.provide(TASK_LEDGER, ledger);
 			const tools = ledgerTools(ledger, server);
-			if (!autoArchive) return tools;
+			const recovery = { name: "task-recovery", start: recover };
+			if (!autoArchive) return { ...tools, services: [recovery] };
 			return {
 				...tools,
 				services: [
+					recovery,
 					archiveHeartbeat(
 						() => sweep(services.get(SCHEDULES), context.queue),
 						context.logger,

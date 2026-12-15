@@ -17,7 +17,7 @@ type RunEvent = {
 }[keyof TaskRunLease];
 export type CardEvent =
 	| { kind: TaskEvent | "availability" }
-	| { kind: "start"; lease: string }
+	| { kind: "start" | "exit"; lease: string }
 	| RunEvent;
 
 interface Rule {
@@ -26,6 +26,8 @@ interface Rule {
 	to: Status;
 	replace?: readonly Status[];
 }
+
+export const activeStatuses = ["running", "using-tool", "writing"] as const;
 
 // Open includes both active and settled turns. Only a matching lease may report activity.
 export const statusFlow = [
@@ -40,10 +42,11 @@ export const statusFlow = [
 	{ from: "open", event: "finish", to: "stopped" },
 	{ from: "open", event: "finish", to: "waiting" },
 	{ from: "open", event: "finish", to: "blocked" },
+	{ from: "open", event: "exit", replace: activeStatuses, to: "stopped" },
 	{
 		from: "open",
 		event: "availability",
-		replace: ["running", "using-tool", "writing"],
+		replace: activeStatuses,
 		to: "stopped",
 	},
 	{ from: "open", event: "complete", to: "done" },
@@ -99,6 +102,13 @@ export function advance(previous: CardState | undefined, event: CardEvent) {
 		};
 	}
 	if (!rule) throw new TaskLedgerError("transition");
+	if (
+		event.kind === "exit" &&
+		(previous?.lease !== event.lease ||
+			rule.event !== "exit" ||
+			!rule.replace.some((s) => s === previous.status))
+	)
+		return undefined;
 	const status = rule.to;
 	const changed = status !== previous?.status;
 	return {

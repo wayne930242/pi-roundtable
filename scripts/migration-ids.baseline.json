@@ -45,6 +45,7 @@
 		"task-ledger/conversation-status",
 		"task-ledger/workspace-history",
 		"task-ledger/turn-requests",
+		"task-ledger/turn-runners",
 		"coding/settings",
 		"line/inbox",
 		"line/messages",

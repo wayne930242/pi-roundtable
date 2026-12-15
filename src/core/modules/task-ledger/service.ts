@@ -30,6 +30,7 @@ import {
 	type TaskRow,
 	visible,
 } from "./reads.ts";
+import { lostRuns, runnerRecovery } from "./recovery.ts";
 import type { CardEvent } from "./status-flow.ts";
 import { project, projectAvailability, statusCards } from "./status-store.ts";
 import {
@@ -49,6 +50,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 	const listeners = new Set<(book: Book) => Promise<void>>();
 	const publish = (book: Book) =>
 		Promise.allSettled([...listeners].map((notify) => notify(book)));
+	const recovery = runnerRecovery(sql, host, publish);
 	async function availability(tx: TransactionSQL, team: string, name: string) {
 		const owners = await projectAvailability(tx, team, name);
 		return async () => {
@@ -185,8 +187,19 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				leases.set(handle, lease);
 				return handle;
 			},
-			statusCards: (options) =>
-				run((tx, actor) => statusCards(tx, actor, options?.requests === true)),
+			async statusCards(options) {
+				const read = (tx: TransactionSQL, actor: Actor) =>
+					statusCards(tx, actor, options?.requests === true);
+				const snapshot = await run(async (tx, actor) => {
+					if (!actor.manager) throw new TaskLedgerError("denied");
+					const lost = await lostRuns(tx, actor.team, actor.owner);
+					return lost.length ? { lost } : { cards: await read(tx, actor) };
+				});
+				if (snapshot.cards) return snapshot.cards;
+				// Release the reader's locks and connection before taking any task lock.
+				await recovery.recover(snapshot.lost, identity);
+				return run(read);
+			},
 			async onStatusChange(listener) {
 				const manager = () =>
 					run(async (_tx, actor) => {
@@ -227,5 +240,10 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 			),
 		forTurn: (turn) => view(bindActor(host, turn.speaker, turn)),
 	};
-	return { ledger, availability, sweep: archiveSweep(sql, host, publish) };
+	return {
+		ledger,
+		availability,
+		recover: recovery.start,
+		sweep: archiveSweep(sql, host, publish),
+	};
 }
