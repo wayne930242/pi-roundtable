@@ -68,9 +68,12 @@ export async function openTaskConversation(
 			const { speaker } = await check();
 			const approved =
 				!provenance && (await turns.approves(channel, speaker, text));
-			// The queue and judge can outlive the caller's credential or task revision.
-			if (beforeDispatch) await beforeDispatch();
-			const checked = await check();
+			// The caller can veto a stale request, never replace the live assignment check.
+			const admitted = async () => {
+				if (beforeDispatch) await beforeDispatch();
+				return check();
+			};
+			const checked = await admitted();
 			const finish = await taskHistoryWriter(manager)?.({
 				principalId: checked.speaker.principalId,
 				channel,
@@ -102,19 +105,21 @@ export async function openTaskConversation(
 						progress,
 					),
 				);
-			// Both lease writes can outlive the authority we checked before them.
 			let result: TurnResult | undefined;
 			if (manager.startRun) {
+				// Don't publish a run if the request expired while recording its text.
+				if (finish && beforeDispatch) await beforeDispatch();
 				result = await withTaskRunStatus(
 					await manager.startRun(conversationId),
 					options.logger,
-					async (progress) => answer(await check(), progress),
+					// A refusal after publication must also settle the lease.
+					async (progress) => answer(await admitted(), progress),
 					() => options.runtime().heldActions(channel),
 					finish,
 				);
 				if (!result) throw refused();
 			} else {
-				result = await answer(finish ? await check() : checked);
+				result = await answer(finish ? await admitted() : checked);
 				await finish?.(result);
 			}
 			await check();
