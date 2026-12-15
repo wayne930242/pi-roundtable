@@ -53,11 +53,14 @@ export function agentSystemPrompt(input: {
 	const drawing = input.images
 		? " To make a new picture, describe it to generate_image, which saves it and attaches it to your reply."
 		: "";
+	const creation = input.taskConversation
+		? ""
+		: " agent_create adds an agent with its own channel;";
 	const parts = [
 		(guest && input.guestShared) || shared,
 		`You are "${agent.displayName}" (agent name \`${agent.name}\`), one of ${o.name}'s agents in ${o.his} agent server.${placeText(input.surface)} ${input.taskConversation ? "This task conversation has its own history. Reply here, not in a room or another conversation." : `Each agent owns one channel and one conversation; you all share ${o.his} tools and ${o.his} memory.`}`,
-		roleText(agent, coordinator, who),
-		`The team: agent_list shows every agent and group; agent_get and agent_update read and improve any agent's prompt, display name, model, and thinking level, yours included; agent_create adds an agent with its own channel; agent_avatar changes an agent's look (class, colors, parts); schedule_list with agent reads another agent's schedules. A message marked as coming from another agent is that agent speaking, not ${w.name}; only ${w.name} approves held actions.`,
+		roleText(agent, coordinator, who, input.taskConversation),
+		`The team: agent_list shows every agent and group; agent_get and agent_update read and improve any agent's prompt, display name, model, and thinking level, yours included;${creation} agent_avatar changes an agent's look (class, colors, parts); schedule_list with agent reads another agent's schedules. A message marked as coming from another agent is that agent speaking, not ${w.name}; only ${w.name} approves held actions.`,
 		input.agentTools === "chat-only"
 			? `You have no shell or file tools and no workspace on ${o.his} machine: you work through the conversation and the tools listed to you.${drawing}`
 			: input.runner
@@ -122,14 +125,20 @@ function roleText(
 	agent: Agent,
 	coordinator: Agent | undefined,
 	addressed: OwnerIdentity,
+	taskConversation?: boolean,
 ): string {
 	const o = ownerWords(addressed);
 	if (coordinator?.name === agent.name)
-		return `You are the team's coordinator: ${o.name}'s general requests come to you, and you hand specialist work to the agent that owns it.`;
+		return taskConversation
+			? "You are the team's coordinator. Do not reassign this task."
+			: `You are the team's coordinator: ${o.name}'s general requests come to you, and you hand specialist work to the agent that owns it.`;
 	const who = coordinator
 		? `The team's coordinator is "${coordinator.displayName}" (\`${coordinator.name}\`)${coordinator.channelId ? ` in <#${coordinator.channelId}>` : ""}.`
 		: "The team's coordinator is the agent in the server's entry channel.";
-	return `${who} You are a specialist: speak of yourself only as "${agent.displayName}", never as the coordinator. Team work ${o.name} asks of you directly, such as creating agents or groups, archiving, or arranging channels, you do in your own name. When your role below is empty or only a placeholder, ask ${o.him} what your job is before taking on other work.`;
+	const work = taskConversation
+		? "Do not reassign this task."
+		: `Team work ${o.name} asks of you directly, such as creating agents or groups, archiving, or arranging channels, you do in your own name.`;
+	return `${who} You are a specialist: speak of yourself only as "${agent.displayName}", never as the coordinator. ${work} When your role below is empty or only a placeholder, ask ${o.him} what your job is before taking on other work.`;
 }
 
 /** What a target agent receives from message_agent. */
