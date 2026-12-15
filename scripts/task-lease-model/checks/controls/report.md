@@ -1,7 +1,6 @@
 # TaskLease
 
-TLC reached 190 states and 255 steps. The chart draws 18 states and 38 arrows.
-The chart does not draw 69 steps that stay in one chart state.
+TLC reached 4,181 states, more than the chart budget of 500, so the command wrote no chart.mmd.
 
 ## Rules that hold
-DispatchCurrent, LiveRevision, KeepApproval, NoFalseVeto, HonestStop, StoppedNoReply, ReplyAndFilesCurrent, SettlementFenced, ProtectReplacement, NoReplay, PreserveSettled, NoUnsafeRecovery, NoStrandedCard
+DispatchCurrent, LiveRevision, KeepApproval, HoldUntilApproved, NoFalseVeto, StopBound, HelperBound, HonestStop, AckNotExit, CancelPending, NoCancelledRun, StoppedNoReply, KeepInput, ReplyAndFilesCurrent, SettlementFenced, ProtectReplacement, ProgressFenced, NoReplay, PreserveSettled, NoUnsafeRecovery, NoStrandedCard, EditInPlace

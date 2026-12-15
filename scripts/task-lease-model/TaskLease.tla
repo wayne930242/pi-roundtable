@@ -1,96 +1,139 @@
 ----------------------------- MODULE TaskLease -----------------------------
-\* One open task, one live assignment and one conversation. The two local
-\* attempts use distinct ids. A rival is a separate ledger publisher.
-CONSTANTS Input, Availability, Rival, Restart, Stop, Edits, Outcomes,
-          ExactVeto, Recover, Fault
+\* One open task, one assignment and one link. The request id exists before
+\* publication. The lease and the runner are distinct, one per invocation.
+CONSTANTS Input, Availability, Rival, Restart, Stop, Edits, Outcomes, Before,
+          Design, Fault
 
 ASSUME /\ Input \in {"run", "handoff", "confirmed"}
-       /\ {Availability, Rival, Restart, Stop, Edits, Outcomes, ExactVeto, Recover} \subseteq BOOLEAN
-       /\ Restart => Stop
+       /\ {Availability, Rival, Restart, Stop, Edits, Outcomes, Before} \subseteq BOOLEAN
+       /\ Design \in {"today", "proposal", "decided"}
 
-VARIABLES stage, turn, agent, renamed, versionOK, lease, card, stop,
+Fixes == CASE Design = "today" -> {}
+           [] Design = "proposal" -> {"veto", "recover"}
+           [] OTHER -> {"prepublish", "veto", "recover", "bind", "cancel"} \ {Fault}
+
+VARIABLES stage, turn, mode, saved, approval, agent, renamed, versionOK,
+          lease, card, revoked, stop, target, helper, progress,
           host, lost, proof, event
 
-Quiet == [op |-> "none", prior |-> "", token |-> "", status |-> "", priorStop |-> ""]
-
+Quiet == [op |-> "none", prior |-> "", token |-> "", status |-> "", priorStop |-> "",
+          held |-> FALSE, child |-> "none", runner |-> "none", source |-> "none"]
 Init ==
-    /\ stage = "ready" /\ turn = "first" /\ agent = "active"
-    /\ renamed = FALSE /\ versionOK = TRUE /\ lease = "none"
-    /\ card = CASE Input = "confirmed" -> "waiting"
-                  [] Input = "handoff" -> "absent"
-                  [] OTHER -> "idle"
-    /\ stop = "none" /\ host = "local" /\ lost = "none" /\ proof = "none"
-    /\ event = Quiet
+    /\ stage = "ready" /\ turn = "first" /\ mode = Input /\ saved = FALSE
+    /\ approval = IF Input = "confirmed" THEN "held" ELSE "none"
+    /\ agent = "active" /\ renamed = FALSE /\ versionOK = TRUE
+    /\ lease = "none" /\ revoked = FALSE
+    /\ card = IF Input = "confirmed" THEN "waiting" ELSE "absent"
+    /\ stop = "none" /\ target = "unknown" /\ helper = FALSE /\ progress = "none"
+    /\ host = "local" /\ lost = "none" /\ proof = "none" /\ event = Quiet
 
 Online == host # "down"
-Working == card = "active"   \* running, using-tool and writing
+Active(status) == status \in {"active", "writing"}
+Working == Active(card)
 Available == agent # "away"
-Local == host \in {"local", "checked"}
-Mode == IF turn = "first" THEN Input ELSE "run"
+Local == host \in {"local", "checked", "recovered", "again"}
 CanCompose == Online /\ Available /\ ~Working /\ stage = "done"
-CanRetry == CanCompose /\ Local /\ turn = "first" /\ card = "stopped"
-\* The Web turn key and the Stop key are independent. The busy turn key
-\* already shows working before publication; the Stop key never hides input.
+CanRetry == CanCompose /\ Local /\ turn = "first"
 Busy == Local /\ stage \notin {"ready", "done"}
-PendingStop == stop \in {"asked", "askedOnFirst"}
+Requested == stop \in {"asked", "askedOnFirst"}
+Looking == stop \in {"looking", "lookingOnFirst"}
+PendingStop == Requested \/ Looking
 
-\* Snapshot the fact at the effect, not the lease after some later action.
-Emit(op) == event' = [op |-> op, prior |-> stage, token |-> lease,
-                       status |-> card, priorStop |-> stop]
+\* Capture effects before any later step can obscure their preconditions.
+Effect(op) == [Quiet EXCEPT !.op = op, !.prior = stage, !.token = lease,
+               !.status = card, !.priorStop = stop, !.held = (approval = "held")]
+Emit(op) == event' = Effect(op)
 Emitted(op) == event.op = op
 
-\* The entry is an already permitted message, a generated handoff, or a
-\* message which actually matched a held approval. A retry is new text.
+\* Record includes an independent approval judgment. A new submission can
+\* be ordinary text or a new, explicit approval of the still-held action.
 Record ==
     /\ stage = "ready" \/ CanRetry
     /\ stage' = "recorded" /\ turn' = IF stage = "ready" THEN "first" ELSE "fresh"
-    /\ versionOK' = TRUE /\ stop' = IF PendingStop THEN stop ELSE "none"
+    /\ mode' \in IF stage = "ready" THEN {Input}
+                ELSE IF approval = "held" THEN {"run", "confirmed"} ELSE {"run"}
+    /\ saved' = TRUE /\ versionOK' = TRUE /\ revoked' = FALSE
+    /\ stop' = IF PendingStop THEN stop ELSE "none"
+    /\ target' = IF PendingStop THEN target ELSE "unknown"
     /\ event' = Quiet
-    /\ UNCHANGED <<agent, renamed, lease, card, host, lost, proof>>
+    /\ UNCHANGED <<approval, agent, renamed, lease, card, helper, progress, host, lost, proof>>
+
+Cancelled == stop = "cancel" /\ Fault # "runCancelled"
+Withdrawn == Cancelled \/ ("prepublish" \in Fixes /\ revoked)
+Withdraw ==
+    /\ Local /\ stage = "recorded" /\ Withdrawn
+    /\ stage' = "done" /\ saved' = (Fault # "forgetInput") /\ Emit("withdraw")
+    /\ UNCHANGED <<turn, mode, approval, agent, renamed, versionOK, lease, card, revoked,
+                   stop, target, helper, progress, host, lost, proof>>
 
 Publish ==
     /\ Local /\ Available
-    /\ stage = "recorded" \/ (Fault = "replay" /\ CanRetry)
+    /\ (stage = "recorded" /\ ~Withdrawn)
+       \/ (Fault = "replay" /\ CanRetry /\ (host = "recovered" \/ stop = "cancel"))
+    \* The replay fault assigns a new id to old text without a new submission.
     /\ turn' = IF stage = "recorded" THEN turn ELSE "fresh"
-    /\ stage' = "published" /\ card' = "active" /\ lease' = turn'
-    /\ Emit("publish")
-    /\ UNCHANGED <<agent, renamed, versionOK, stop, host, lost, proof>>
+    /\ revoked' = IF stage = "recorded" THEN revoked ELSE FALSE
+    /\ stage' = "published" /\ card' = "active" /\ lease' = turn' /\ Emit("publish")
+    /\ UNCHANGED <<mode, saved, approval, agent, renamed, versionOK,
+                   stop, target, helper, progress, host, lost, proof>>
 
-\* The post-publication callback awaits the Web recheck and core lookup.
 BeginLookup ==
     /\ Local /\ stage = "published" /\ Available
     /\ stage' = "checking" /\ event' = Quiet
-    /\ UNCHANGED <<turn, agent, renamed, versionOK, lease, card, stop, host, lost, proof>>
+    /\ UNCHANGED <<turn, mode, saved, approval, agent, renamed, versionOK, lease, card,
+                   revoked, stop, target, helper, progress, host, lost, proof>>
 
-\* ExactVeto is a proposed linearization point, not an earlier async read.
+\* No await between the final comparison and the invocation. A veto does
+\* not pass a previously judged confirmation to the runtime.
 Admit == /\ Available /\ (versionOK \/ Fault = "skipRevision")
-         /\ (~ExactVeto \/ lease = turn)
+         /\ ("veto" \notin Fixes \/ lease = turn) /\ ~Cancelled
          /\ ~(Fault = "rejectLabel" /\ renamed)
-         /\ ~(Fault = "cancelOnMiss" /\ stop = "miss")
-DispatchMode == IF Fault = "grantHandoff" /\ Mode = "handoff" THEN "confirmed" ELSE Mode
-
-\* Last successful live read, synchronous veto and invocation of answerTask.
-\* An unavailable assignment can also fail before the last read.
+         /\ ~(Fault = "cancelOnMiss" /\ stop \in {"miss", "earlyMiss"})
+DispatchMode == IF Fault = "grantHandoff" /\ mode = "handoff" THEN "confirmed" ELSE mode
 Dispatch ==
-    /\ Local /\ (stage = "checking" \/ (stage = "published" /\ ~Available))
-    /\ stage' = IF Admit THEN "sent" ELSE "refused"
+    /\ Local
+    /\ stage = "checking" \/ (stage = "published" /\ ~Available) \/ (Fault = "duplicate" /\ stage = "sent")
+    /\ stage' = IF Admit THEN "sent" ELSE IF stop = "cancel" THEN "aborted" ELSE "refused"
+    /\ approval' = CASE approval # "held" -> approval
+                       [] ~Admit -> IF Fault = "dropHeld" THEN "discarded" ELSE approval
+                       [] DispatchMode = "confirmed" \/ Fault = "reuseApproval" -> "executed"
+                       [] OTHER -> approval
     /\ Emit(IF Admit THEN DispatchMode ELSE "refuse")
-    /\ UNCHANGED <<turn, agent, renamed, versionOK, lease, card, stop, host, lost, proof>>
+    /\ UNCHANGED <<turn, mode, saved, agent, renamed, versionOK, lease, card, revoked,
+                   stop, target, helper, progress, host, lost, proof>>
 
 RegisterRuntime ==
     /\ Local /\ stage = "sent"
     /\ stage' = "running" /\ event' = Quiet
-    /\ UNCHANGED <<turn, agent, renamed, versionOK, lease, card, stop, host, lost, proof>>
+    /\ progress' \in IF ~Outcomes THEN {"none"} ELSE IF progress = "none" THEN {turn} ELSE {progress, turn}
+    /\ UNCHANGED <<turn, mode, saved, approval, agent, renamed, versionOK, lease, card,
+                   revoked, stop, target, helper, host, lost, proof>>
+
+StartHelper ==
+    /\ Stop /\ Local /\ stage = "running" /\ ~helper /\ stop # "ack"
+    /\ helper' = TRUE /\ event' = Quiet
+    /\ UNCHANGED <<stage, turn, mode, saved, approval, agent, renamed, versionOK, lease,
+                   card, revoked, stop, target, progress, host, lost, proof>>
+
+\* One advisory update can arrive after ownership changes or settlement.
+Progress ==
+    /\ Local /\ progress # "none"
+    /\ progress' = "none"
+    /\ LET write == Available /\ (lease = progress \/ Fault = "lateProgress")
+       IN /\ card' = IF write THEN "writing" ELSE card
+          /\ event' = [Effect(IF write THEN "progress" ELSE "ignoredProgress") EXCEPT !.source = progress]
+    /\ UNCHANGED <<stage, turn, mode, saved, approval, agent, renamed, versionOK, lease,
+                   revoked, stop, target, helper, host, lost, proof>>
 
 Return ==
     /\ Local /\ stage = "running"
     /\ stage' \in IF stop = "ack" /\ Fault # "ignoreStop" THEN {"aborted"}
-                 ELSE IF Outcomes THEN {"reply", "held", "failed"} ELSE {"reply"}
-    /\ event' = Quiet
-    /\ UNCHANGED <<turn, agent, renamed, versionOK, lease, card, stop, host, lost, proof>>
+                 ELSE IF approval = "held" THEN {"held"}
+                 ELSE IF Outcomes THEN {"reply", "held", "failed", "aborted"} ELSE {"reply"}
+    /\ helper' = FALSE /\ event' = Quiet
+    /\ UNCHANGED <<turn, mode, saved, approval, agent, renamed, versionOK, lease, card,
+                   revoked, stop, target, progress, host, lost, proof>>
 
-\* The successful transaction appends the answer and its files together.
-\* A refusal, error or abort can finish the card but writes no answer.
 Answer == stage \in {"reply", "held"}
 Accept == /\ Available
           /\ \/ lease = turn \/ Fault = "skipSettlementFence"
@@ -105,139 +148,242 @@ Finish ==
                     [] stage = "aborted" -> "stopped"
                     [] OTHER -> "blocked"
     /\ Emit(IF ~Accept THEN "ignored" ELSE IF Answer THEN "append" ELSE "finish")
-    /\ UNCHANGED <<turn, agent, renamed, versionOK, stop, host, lost, proof>>
+    /\ UNCHANGED <<turn, mode, saved, approval, agent, renamed, versionOK, revoked,
+                   stop, target, helper, progress, host, lost, proof>>
 
-\* A label edit is not a task revision or a change of generation.
 Relabel ==
-    /\ Edits /\ Local /\ stage = "checking" /\ Available /\ ~renamed
+    /\ Edits /\ Local /\ stage \in {"checking", "running"} /\ Available /\ ~renamed
     /\ renamed' = TRUE /\ event' = Quiet
-    /\ UNCHANGED <<stage, turn, agent, versionOK, lease, card, stop, host, lost, proof>>
+    /\ UNCHANGED <<stage, turn, mode, saved, approval, agent, versionOK, lease, card,
+                   revoked, stop, target, helper, progress, host, lost, proof>>
 
 EditTask ==
     /\ Edits /\ Local /\ stage = "checking" /\ versionOK
     /\ versionOK' = FALSE /\ event' = Quiet
-    /\ UNCHANGED <<stage, turn, agent, renamed, lease, card, stop, host, lost, proof>>
+    /\ UNCHANGED <<stage, turn, mode, saved, approval, agent, renamed, lease, card,
+                   revoked, stop, target, helper, progress, host, lost, proof>>
 
-\* Definition and affected cards commit together. No task version bump.
+\* An earlier revocation cannot be undone by restoring the same assignment
+\* or by publishing an already superseded request for the first time.
 Archive ==
-    /\ Availability /\ agent = "active" /\ turn = "first"
-    /\ stage \notin {"ready", "recorded"}
-    /\ agent' = "away" /\ lease' = "none"
+    /\ Availability /\ agent = "active" /\ turn = "first" /\ stage # "ready"
+    /\ Before \/ stage # "recorded"
+    /\ agent' = "away" /\ lease' = "none" /\ revoked' = TRUE
     /\ card' = IF Working THEN "stopped" ELSE card
     /\ Emit("archive")
-    /\ UNCHANGED <<stage, turn, renamed, versionOK, stop, host, lost, proof>>
+    /\ UNCHANGED <<stage, turn, mode, saved, approval, renamed, versionOK,
+                   stop, target, helper, progress, host, lost, proof>>
 
 Restore ==
     /\ agent = "away"
     /\ agent' = "restored" /\ lease' = "none"
     /\ card' = IF Working THEN "stopped" ELSE card
     /\ Emit("restore")
-    /\ UNCHANGED <<stage, turn, renamed, versionOK, stop, host, lost, proof>>
+    /\ UNCHANGED <<stage, turn, mode, saved, approval, renamed, versionOK, revoked,
+                   stop, target, helper, progress, host, lost, proof>>
 
 TakeOver ==
-    /\ Rival /\ lease = "first" /\ Available
-    /\ lease' = "other" /\ card' = "active" /\ event' = Quiet
-    /\ UNCHANGED <<stage, turn, agent, renamed, versionOK, stop, host, lost, proof>>
+    /\ Rival /\ Available /\ turn = "first" /\ ~revoked
+    /\ lease = "first" \/ (Before /\ stage = "recorded")
+       \/ (host = "recovered" /\ card = "stopped")
+    /\ lease' = "other" /\ card' = "active" /\ revoked' = TRUE /\ event' = Quiet
+    /\ UNCHANGED <<stage, turn, mode, saved, approval, agent, renamed, versionOK,
+                   stop, target, helper, progress, host, lost, proof>>
 
+OtherFinish ==
+    /\ Rival /\ Available /\ lease = "other" /\ stage = "done"
+    /\ lease' = "none" /\ card' = "idle" /\ event' = Quiet
+    /\ UNCHANGED <<stage, turn, mode, saved, approval, agent, renamed, versionOK, revoked,
+                   stop, target, helper, progress, host, lost, proof>>
+
+\* Press and delivery can be separated by a network wait. BeginStop marks
+\* entry to an asynchronous lookup; the effect can also be delayed inside it.
 RequestStop ==
-    /\ Stop /\ Online /\ Available /\ (Busy \/ Working) /\ stop = "none" /\ turn = "first"
-    \* Remember the original target for the witness only. Runtime Stop uses the channel.
-    /\ stop' = IF lease = "first" THEN "askedOnFirst" ELSE "asked"
+    /\ (Stop \/ (Restart /\ host = "back")) /\ Online /\ Available /\ (Busy \/ Working) /\ stop = "none"
+    /\ target' \in IF Busy THEN {turn, "unknown"} ELSE {"unknown"}
+    /\ stop' = IF target' = "first" /\ lease = target' /\ stage = "published"
+               THEN "askedOnFirst" ELSE "asked"
     /\ event' = Quiet
-    /\ UNCHANGED <<stage, turn, agent, renamed, versionOK, lease, card, host, lost, proof>>
+    /\ UNCHANGED <<stage, turn, mode, saved, approval, agent, renamed, versionOK, lease,
+                   card, revoked, helper, progress, host, lost, proof>>
 
+BeginStop ==
+    /\ Requested /\ Available /\ Local /\ target = turn /\ ~revoked /\ Busy
+    /\ stop' = IF stop = "askedOnFirst" THEN "lookingOnFirst" ELSE "looking"
+    /\ event' = Quiet
+    /\ UNCHANGED <<stage, turn, mode, saved, approval, agent, renamed, versionOK, lease,
+                   card, revoked, target, helper, progress, host, lost, proof>>
+
+BeforeDispatch(s) == s \in {"recorded", "published", "checking"}
+CorrectTarget == target = turn /\ ~revoked /\ (stage = "recorded" \/ lease = turn)
+Bound == "bind" \notin Fixes \/ CorrectTarget \/ (Fault = "earlyCheck" /\ Looking)
+Cancel == "cancel" \in Fixes /\ Bound /\ BeforeDispatch(stage)
+Signal == Bound /\ stage = "running" /\ ~(Fault = "pinDisplay" /\ renamed /\ card = "writing")
 HandleStop ==
     /\ Online /\ PendingStop /\ Available
-    /\ stop' = IF stage = "running" \/ Fault = "falseAck" THEN "ack" ELSE "miss"
-    /\ Emit("stop")
-    /\ UNCHANGED <<stage, turn, agent, renamed, versionOK, lease, card, host, lost, proof>>
+    /\ stop' = CASE Cancel -> "cancel"
+                    [] Signal \/ Fault = "falseAck" -> "ack"
+                    [] stage = "recorded" -> "earlyMiss"
+                    [] OTHER -> "miss"
+    /\ event' = [Effect("stop") EXCEPT
+                 !.runner = IF Signal THEN turn ELSE "none",
+                 !.child = IF helper /\ (Signal \/ Fault = "channelHelper") THEN turn ELSE "none"]
+    /\ lease' = IF Signal /\ Fault = "trustAck" THEN "none" ELSE lease
+    /\ card' = IF Signal /\ Fault = "trustAck" THEN "stopped" ELSE card
+    /\ UNCHANGED <<stage, turn, mode, saved, approval, agent, renamed, versionOK,
+                   revoked, target, helper, progress, host, lost, proof>>
 
-\* lost is ground truth for this execution, not a database field. A new
-\* process has no local runtime even if another publisher is still alive.
+\* lost is ground truth, not an input to the recovery decision. The observer
+\* has no local runtime in either branch, even when the origin is still live.
 Crash ==
     /\ Restart /\ host = "local" /\ turn = "first" /\ stage # "ready"
-    /\ host' = "down" /\ lost' = IF lease = "first" THEN lease ELSE "none"
-    /\ stop' = "none" /\ event' = Quiet
-    /\ UNCHANGED <<stage, turn, agent, renamed, versionOK, lease, card, proof>>
+    /\ host' = "down" /\ lost' = IF lease = "first" THEN "first" ELSE "none"
+    /\ stop' = "none" /\ target' = "unknown" /\ helper' = FALSE /\ progress' = "none"
+    /\ event' = Quiet
+    /\ UNCHANGED <<stage, turn, mode, saved, approval, agent, renamed, versionOK, lease,
+                   card, revoked, proof>>
 
 Reboot ==
     /\ host = "down"
     /\ host' = "back" /\ stage' = "done" /\ Emit("reboot")
-    /\ UNCHANGED <<turn, agent, renamed, versionOK, lease, card, stop, lost, proof>>
+    /\ UNCHANGED <<turn, mode, saved, approval, agent, renamed, versionOK, lease, card,
+                   revoked, stop, target, helper, progress, lost, proof>>
 
-\* Exercise the actual Stop route first on an active card. Confirmation is
-\* separate evidence about a particular dead runner, never inferred from Stop.
+ObserveLive ==
+    /\ Restart /\ host = "local" /\ turn = "first" /\ stage = "running" /\ lease = turn
+    /\ host' = "back" /\ stage' = "done" /\ stop' = "none" /\ target' = "unknown"
+    /\ helper' = FALSE /\ progress' = "none" /\ Emit("observe")
+    /\ UNCHANGED <<turn, mode, saved, approval, agent, renamed, versionOK, lease, card,
+                   revoked, lost, proof>>
+
 Inspect ==
-    /\ host = "back" /\ Available /\ (~Working \/ stop = "miss")
-    /\ host' = "observed"
-    /\ proof' \in IF lease = lost THEN {"none", lost} ELSE {"none"}
-    /\ event' = Quiet
-    /\ UNCHANGED <<stage, turn, agent, renamed, versionOK, lease, card, stop, lost>>
+    /\ host = "back" /\ Available /\ ~PendingStop
+    /\ host' = "observed" /\ event' = Quiet
+    /\ proof' \in IF lost = "first" /\ lease = lost THEN {"none", "first"}
+                 ELSE IF Working THEN {"none", "unrelated"} ELSE {"none"}
+    /\ UNCHANGED <<stage, turn, mode, saved, approval, agent, renamed, versionOK, lease,
+                   card, revoked, stop, target, helper, progress, lost>>
 
-\* Proposed recovery rechecks the exact lease at the write, not just when
-\* gathering evidence. A new publisher can interleave between the two.
-Reclaim == /\ Recover
-           /\ \/ Working /\ (Fault = "trustAbsence" \/
-                             (proof # "none" /\ (lease = proof \/ Fault = "skipCompare")))
-              \/ Fault = "sweep" /\ card \in {"waiting", "blocked"}
+\* The public lease update also accepts non-active labels without retiring
+\* the lease. A delayed update at this boundary tests the status comparison.
+LateStatus ==
+    /\ Outcomes /\ host = "observed" /\ proof = "first" /\ lease = proof /\ Working
+    /\ card' \in {"waiting", "blocked"} /\ event' = Quiet
+    /\ UNCHANGED <<stage, turn, mode, saved, approval, agent, renamed, versionOK, lease,
+                   revoked, stop, target, helper, progress, host, lost, proof>>
+
+Reclaim == /\ "recover" \in Fixes
+           /\ Working \/ Fault = "sweep"
+           /\ \/ proof = "first" /\ (lease = proof \/ Fault = "skipCompare")
+              \/ Fault = "trustAbsence" /\ stop = "miss"
+              \/ Fault = "wrongRunner" /\ proof = "unrelated"
 Refresh ==
-    /\ host = "observed" /\ Available
-    /\ host' = "checked" /\ Emit("refresh")
+    /\ (host = "observed" \/ (host = "recovered" /\ turn = "first"))
+    /\ Available /\ ~PendingStop
+    /\ host' = IF host = "recovered" THEN "again" ELSE IF Reclaim THEN "recovered" ELSE "checked"
+    /\ Emit(IF ~Reclaim THEN "refresh" ELSE IF Fault = "repost" THEN "replace" ELSE "edit")
     /\ lease' = IF Reclaim THEN "none" ELSE lease
     /\ card' = IF Reclaim THEN "stopped" ELSE card
-    /\ UNCHANGED <<stage, turn, agent, renamed, versionOK, stop, lost, proof>>
+    /\ UNCHANGED <<stage, turn, mode, saved, approval, agent, renamed, versionOK,
+                   revoked, stop, target, helper, progress, lost, proof>>
 
-Next == Record \/ Publish \/ BeginLookup \/ Dispatch \/ RegisterRuntime \/ Return \/ Finish
-        \/ Relabel \/ EditTask \/ Archive \/ Restore \/ TakeOver
-        \/ RequestStop \/ HandleStop \/ Crash \/ Reboot \/ Inspect \/ Refresh
+Next == Record \/ Withdraw \/ Publish \/ BeginLookup \/ Dispatch \/ RegisterRuntime
+        \/ StartHelper \/ Progress \/ Return \/ Finish \/ Relabel \/ EditTask
+        \/ Archive \/ Restore \/ TakeOver \/ OtherFinish \/ RequestStop \/ BeginStop
+        \/ HandleStop \/ Crash \/ Reboot \/ ObserveLive \/ Inspect \/ LateStatus \/ Refresh
 
-\* Rules read the last emitted effect before any later step can obscure it.
+\* Invariants and negated reachability goals use the same emitted facts.
 Sent == event.op \in {"run", "confirmed", "handoff"}
-DispatchCurrent == Sent => event.token = turn
+DispatchCurrent == Sent => event.token = turn /\ ~revoked
 LiveRevision == Sent => Available /\ versionOK
-KeepApproval == Sent => event.op = Mode
-NoFalseVeto == Emitted("refuse") => ~(Available /\ versionOK /\ event.token = turn)
-HonestStop == Emitted("stop") => ((stop = "ack") = (event.prior = "running"))
-\* Only the first submission can issue Stop in this model. Its identity
-\* exists at Record, even before the lease or a runtime is visible.
-StopBound == Emitted("stop") /\ stop = "ack" => turn = "first" /\ event.token = turn
-CancelPending == Emitted("stop") /\ turn = "first"
-                 /\ (event.prior = "recorded" \/
-                     (event.prior \in {"published", "checking"} /\ event.token = turn))
-                 => stop = "cancel"
+KeepApproval == Sent => event.op = mode
+ValidApproval == Sent /\ mode = "confirmed" /\ event.token = turn /\ ~revoked
+                 /\ event.priorStop # "cancel" /\ versionOK /\ Available
+HoldUntilApproved == event.held => approval = IF ValidApproval THEN "executed" ELSE "held"
+NoFalseVeto == /\ Emitted("withdraw") => revoked \/ stop = "cancel"
+               /\ Emitted("refuse") => ~(Available /\ versionOK /\ event.token = turn
+                                          /\ ~revoked /\ event.priorStop # "cancel")
+
+\* Judge against the identity at the press, not the id currently in a map.
+Intended == target = turn /\ ~revoked /\ (event.prior = "recorded" \/ event.token = turn)
+StopBound == Emitted("stop") /\ (stop \in {"ack", "cancel"} \/ event.runner # "none") => Intended
+HelperBound == Emitted("stop") =>
+               event.child = IF helper /\ Intended /\ event.prior = "running" THEN target ELSE "none"
+HonestStop == Emitted("stop") =>
+              /\ (stop = "ack") = (event.runner # "none")
+              /\ (Intended /\ event.prior = "running" => event.runner = target)
+              /\ (stop = "cancel" => BeforeDispatch(event.prior))
+CancelPending == Emitted("stop") /\ Intended /\ BeforeDispatch(event.prior) => stop = "cancel"
+NoCancelledRun == Sent => event.priorStop # "cancel"
 StoppedNoReply == Emitted("append") => event.priorStop # "ack"
+KeepInput == stage # "ready" => saved
+
 ReplyAndFilesCurrent == Emitted("append") => event.token = turn /\ Available
 UnchangedCard == lease = event.token /\ card = event.status
+AckNotExit == Emitted("stop") /\ stop = "ack" => UnchangedCard
 Settlement == event.op \in {"append", "finish", "ignored"}
-\* Even a stale abort that would write the same status must be rejected.
 SettlementFenced == Settlement /\ (~Available \/ event.token # turn)
                     => Emitted("ignored") /\ UnchangedCard
 ProtectReplacement == Settlement /\ event.token = "other" => UnchangedCard
-NoReplay == Emitted("publish") => event.prior = "recorded"
-PreserveSettled == event.op \in {"archive", "restore", "refresh"} /\ event.status # "active"
-                   => card = event.status
-KnownDead == proof # "none" /\ proof = lost /\ event.token = proof
-NoUnsafeRecovery == Emitted("refresh") /\ event.status = "active" /\ ~KnownDead
-                    => UnchangedCard
-NoStrandedCard == Emitted("refresh") /\ KnownDead => CanRetry /\ lease = "none"
+ProgressFenced == event.op \in {"progress", "ignoredProgress"} /\ (~Available \/ event.token # event.source)
+                  => Emitted("ignoredProgress") /\ UnchangedCard
+NoReplay == /\ Emitted("publish") => event.prior = "recorded"
+            /\ Sent => event.prior = "checking"
 
-\* Negated reachability goals. Only witness configs ask TLC to break them.
-EarlyStop == ~(Emitted("stop") /\ stage = "recorded" /\ stop = "miss")
+Checked == event.op \in {"refresh", "edit", "replace"}
+KnownDead == proof = "first" /\ proof = lost /\ event.token = proof /\ Active(event.status)
+PreserveSettled == (Checked \/ event.op \in {"archive", "restore"}) /\ ~Active(event.status)
+                   => card = event.status /\ (Checked => lease = event.token)
+NoUnsafeRecovery == Checked /\ ~KnownDead => Emitted("refresh") /\ UnchangedCard
+NoStrandedCard == Checked /\ KnownDead => CanRetry /\ card = "stopped" /\ lease = "none"
+EditInPlace == Checked => ~Emitted("replace") /\ (event.status # card => Emitted("edit"))
+
+\* Witnesses are negated so TLC must exhibit a concrete trace for each one.
+EarlyStop == ~(Emitted("stop") /\ target = turn /\ stage = "recorded" /\ stop = "earlyMiss")
 DelayedStop == ~(Emitted("stop") /\ event.priorStop = "askedOnFirst" /\ stop = "ack"
                  /\ agent = "restored" /\ turn = "fresh")
-MissThenRun == ~(Sent /\ stop = "miss")
+HelperRace == ~(Emitted("stop") /\ target = "first" /\ event.priorStop = "lookingOnFirst"
+                /\ event.child = "fresh" /\ agent = "restored" /\ stop = "ack")
+MissThenRun == ~(Sent /\ stop = "earlyMiss" /\ target = turn)
 RenameThenRun == ~(Sent /\ renamed /\ turn = "first")
 LateReplyRejected == ~(Emitted("ignored") /\ event.prior = "reply" /\ event.token = "other")
 StaleAbortRejected == ~(Emitted("ignored") /\ event.prior = "aborted" /\ agent = "restored"
                         /\ card = "stopped" /\ event.token = "none")
+StaleFailureRejected == ~(Emitted("ignored") /\ event.prior = "failed" /\ event.token = "other")
+LateProgressRejected == ~(Emitted("ignoredProgress") /\ event.token = "other")
+FreshProgressProtected == ~(Emitted("ignoredProgress") /\ event.source = "first" /\ event.token = "fresh")
 VetoRestored == ~(Emitted("refuse") /\ versionOK /\ agent = "restored" /\ event.token = "none")
 FreshAfterRestore == ~(Emitted("append") /\ turn = "fresh" /\ agent = "restored")
-FreshAfterLoss == ~(Emitted("append") /\ turn = "fresh" /\ proof = "first" /\ agent = "active")
+FreshAfterLoss == ~(Emitted("append") /\ turn = "fresh" /\ host = "recovered" /\ agent = "active")
 CrashBeforePublish == ~(host = "down" /\ stage = "recorded")
 CrashInRuntime == ~(host = "down" /\ stage = "running" /\ lost = "first")
 CrashBeforeCommit == ~(host = "down" /\ stage = "reply" /\ lost = "first")
 RestartAfterCommit == ~(Emitted("reboot") /\ card = "idle" /\ event.prior = "done")
-LiveElsewhere == ~(Emitted("refresh") /\ lease = "other" /\ lost = "none" /\ Working)
-KeepBlocked == ~(Emitted("refresh") /\ card = "blocked")
-KeepWaiting == ~(Emitted("refresh") /\ card = "waiting")
+LiveElsewhere == ~(Emitted("refresh") /\ lease = "first" /\ lost = "none" /\ stop = "miss" /\ Working)
+KeepBlocked == ~(Emitted("refresh") /\ card = "blocked" /\ lease = "none")
+KeepWaiting == ~(Emitted("refresh") /\ card = "waiting" /\ lease = "none")
+StatusChanged == ~(Emitted("refresh") /\ card \in {"waiting", "blocked"} /\ proof = lease /\ lease = "first")
+
+CancelSaved == ~(Emitted("withdraw") /\ saved /\ stop = "cancel" /\ ~revoked /\ card = "absent")
+CancelPublished == ~(Emitted("refuse") /\ stop = "cancel" /\ lease = turn /\ versionOK)
+BlindMiss == ~(Sent /\ stop = "earlyMiss" /\ target = "unknown" /\ ~revoked)
+TooLate == ~(Emitted("stop") /\ stage = "reply" /\ Intended /\ stop = "miss")
+BeforeRegistration == ~(Emitted("stop") /\ stage = "sent" /\ Intended /\ stop = "miss")
+FreshUnhurt == ~(Emitted("append") /\ turn = "fresh" /\ stop = "miss" /\ target = "first")
+HandlerMiss == ~(Emitted("stop") /\ event.priorStop = "lookingOnFirst" /\ target = "first"
+                 /\ turn = "fresh" /\ stop = "miss" /\ helper /\ agent = "restored")
+ValidStop == ~(Emitted("stop") /\ event.priorStop = "lookingOnFirst" /\ stop = "ack"
+               /\ helper /\ renamed /\ card = "writing")
+ApprovalVetoed == ~(Emitted("refuse") /\ mode = "confirmed" /\ agent = "restored" /\ approval = "held")
+ApprovalCancelled == ~(Emitted("withdraw") /\ mode = "confirmed" /\ stop = "cancel" /\ approval = "held")
+ApproveOnce == ~(Sent /\ turn = "first" /\ event.held /\ approval = "executed")
+ApproveAgain == ~(Sent /\ turn = "fresh" /\ mode = "confirmed" /\ event.held /\ approval = "executed")
+NoImplicitApproval == ~(Sent /\ turn = "fresh" /\ mode = "run" /\ approval = "held")
+UnknownExit == ~(Emitted("refresh") /\ lost = "first" /\ Working /\ lease = lost /\ proof = "none")
+StrandedAfterMiss == ~(Emitted("refresh") /\ KnownDead /\ stop = "miss" /\ Working)
+RecoverWithoutStop == ~(Emitted("edit") /\ stop = "none" /\ CanRetry)
+RecoverAfterMiss == ~(Emitted("edit") /\ stop = "miss" /\ CanRetry)
+ReplacementWins == ~(Emitted("refresh") /\ lease = "other" /\ proof = "first" /\ host = "checked")
+RecoveryWins == ~(Emitted("refresh") /\ lease = "other" /\ proof = "first" /\ host = "again")
+AlreadyRecovered == ~(Emitted("refresh") /\ host = "again" /\ card = "stopped" /\ ~revoked)
 =============================================================================

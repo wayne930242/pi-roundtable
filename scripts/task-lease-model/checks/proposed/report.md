@@ -1,6 +1,36 @@
 # TaskLease
 
-TLC reached 2,374 states, more than the chart budget of 500, so the command wrote no chart.mmd.
+TLC reached 26,534 states, more than the chart budget of 500, so the chart draws only the bug paths: 11 states and 12 arrows.
+
+## CancelPending breaks
+The shortest path has 3 steps:
+0. Input available
+1. record the input: Request saved
+2. press Stop: Stop requested
+3. Stop returns false: Request saved
+
+## StopBound breaks
+The shortest path has 7 steps:
+0. Input available
+1. record the input: Request saved
+2. publish the run: Card working
+3. recheck the request: Checking assignment
+4. dispatch run: Turn dispatched
+5. begin execution: Runtime registered
+6. press Stop without a target id: Stop without an identified turn
+7. runtime accepts Stop: Wrong turn acknowledges Stop
+
+## HelperBound breaks
+The shortest path has 8 steps:
+0. Input available
+1. record the input: Request saved
+2. publish the run: Card working
+3. recheck the request: Checking assignment
+4. dispatch run: Turn dispatched
+5. begin execution: Runtime registered
+6. start a helper for this turn: Helper running
+7. press Stop without a target id: Helper running
+8. runtime accepts Stop: Wrong parent and helper interrupted
 
 ## Rules that hold
-DispatchCurrent, LiveRevision, KeepApproval, NoFalseVeto, HonestStop, StoppedNoReply, ReplyAndFilesCurrent, SettlementFenced, ProtectReplacement, NoReplay, PreserveSettled, NoUnsafeRecovery, NoStrandedCard
+DispatchCurrent, LiveRevision, KeepApproval, HoldUntilApproved, NoFalseVeto, HonestStop, AckNotExit, NoCancelledRun, StoppedNoReply, KeepInput, ReplyAndFilesCurrent, SettlementFenced, ProtectReplacement, ProgressFenced, NoReplay, PreserveSettled, NoUnsafeRecovery, NoStrandedCard, EditInPlace

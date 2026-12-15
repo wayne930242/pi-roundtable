@@ -1,0 +1,22 @@
+---
+title: "One turn on the original task link"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks CancelPending in some cases
+    lg1: Path to the CancelPending bug
+  }
+  class lg0 mayBreak
+  class lg1 bugPath
+  s0: Input available
+  s1: Request saved
+  s2: Stop requested
+  [*] --> s0
+  s0 --> s1: record the input
+  s1 --> s2: press Stop
+  s2 --> s1: Stop returns false
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 bugPath
+  class s1 mayBreak
+  class s1 bugPath
+  class s2 bugPath

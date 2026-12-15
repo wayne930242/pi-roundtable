@@ -1,0 +1,44 @@
+---
+title: "One turn on the original task link"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks HelperBound or StopBound
+    lg1: Path to the HelperBound or StopBound bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Input available
+  s1: Request saved
+  s2: Card working
+  s3: Stop without an identified turn
+  s4: Checking assignment
+  s5: Request cancelled
+  s6: Turn dispatched
+  s7: Runtime registered
+  s8: Helper running
+  s9: Wrong parent and helper interrupted
+  [*] --> s0
+  s0 --> s1: record the input
+  s1 --> s2: publish the run
+  s1 --> s3: press Stop without a target id
+  s2 --> s4: recheck the request
+  s3 --> s5: cancel before dispatch
+  s4 --> s6: dispatch run
+  s6 --> s7: begin execution
+  s7 --> s8: start a helper for this turn
+  s8 --> s8: press Stop without a target id
+  s8 --> s9: runtime accepts Stop
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s4 bugPath
+  class s5 breaks
+  class s5 bugPath
+  class s6 bugPath
+  class s7 bugPath
+  class s8 bugPath
+  class s9 breaks
+  class s9 bugPath

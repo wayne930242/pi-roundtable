@@ -12,20 +12,16 @@ stateDiagram-v2
   s1: Request saved
   s2: Card working
   s3: Host lost
-  s4: Restarted with a working card
-  s5: Stop requested after restart
-  s6: No local runtime to stop
-  s7: Runner confirmed dead
-  s8: Only Stop remains
+  s4: Observer sees a working card
+  s5: Runner confirmed dead
+  s6: Only Stop remains
   [*] --> s0
   s0 --> s1: record the input
   s1 --> s2: publish the run
   s2 --> s3: lose the process
   s3 --> s4: restart and load the card
-  s4 --> s5: press Stop
-  s5 --> s6: Stop returns false
-  s6 --> s7: check ownership evidence
-  s7 --> s8: refresh the original link
+  s4 --> s5: check ownership evidence
+  s5 --> s6: refresh the original link
   classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
   class s0 bugPath
   class s1 bugPath
@@ -33,7 +29,5 @@ stateDiagram-v2
   class s3 bugPath
   class s4 bugPath
   class s5 bugPath
+  class s6 breaks
   class s6 bugPath
-  class s7 bugPath
-  class s8 breaks
-  class s8 bugPath

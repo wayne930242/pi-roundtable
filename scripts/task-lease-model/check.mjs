@@ -87,6 +87,10 @@ function run(test) {
 	equal(result.status, broken.length ? 1 : 0, report);
 	if (test.snapshot) snapshot(test, cfg, report, chart);
 	const size = report.match(/TLC reached ([\d,]+) states/)[1];
+	ok(
+		Number(size.replaceAll(",", "")) <= 70000,
+		`Split ${test.name}: ${size} states`,
+	);
 	console.log(
 		`${test.name}: ${size} states; ${broken.length ? `expected paths: ${broken.join(", ")}` : "all rules hold"}`,
 	);
@@ -95,6 +99,11 @@ function run(test) {
 let failed = false;
 try {
 	deepStrictEqual(process.argv.slice(2), update ? ["--write"] : []);
+	equal(
+		new Set(cases.map((test) => test.name)).size,
+		cases.length,
+		"Duplicate case name",
+	);
 	const challenged = new Set(cases.flatMap((test) => test.broken));
 	for (const rule of rules)
 		ok(challenged.has(rule), `No negative case: ${rule}`);

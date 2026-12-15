@@ -1,4 +1,5 @@
 ---
 type: none
 ---
-A TLA+ model checks task turn leases against archive, restore, Stop and process loss without changing the application.
+The TLA+ model checks which turn and helpers Stop can interrupt, when a held action can run, and when a confirmed exit restores input without replay.
+The application is unchanged.

@@ -48,9 +48,11 @@ stateDiagram-v2
   s4 --> s9: restore the same agent
   s12 --> s9: begin execution
   s13 --> s4: archive the agent
+  s13 --> s1: send fresh input
   s4 --> s11: restore the same agent
   s4 --> s14: restore the same agent
   s11 --> s10: reject the stale result
+  s14 --> s1: send fresh input
   classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
   class s0 bugPath
   class s1 bugPath

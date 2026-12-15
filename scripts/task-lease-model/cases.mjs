@@ -1,40 +1,28 @@
-// Every case checks the same safety rules. A witness is an additional,
-// deliberately negated goal: an absent counterexample fails the gate too.
+// Every case checks the same safety rules. Additional witnesses are negated
+// reachability goals: an absent counterexample also fails the gate.
 export const rules = [
 	"DispatchCurrent",
 	"LiveRevision",
 	"KeepApproval",
+	"HoldUntilApproved",
 	"NoFalseVeto",
-	"HonestStop",
 	"StopBound",
+	"HelperBound",
+	"HonestStop",
+	"AckNotExit",
 	"CancelPending",
+	"NoCancelledRun",
 	"StoppedNoReply",
+	"KeepInput",
 	"ReplyAndFilesCurrent",
 	"SettlementFenced",
 	"ProtectReplacement",
+	"ProgressFenced",
 	"NoReplay",
 	"PreserveSettled",
 	"NoUnsafeRecovery",
 	"NoStrandedCard",
-];
-
-const stopWitnesses = ["EarlyStop", "DelayedStop"];
-const witnesses = [
-	...stopWitnesses,
-	"StaleAbortRejected",
-	"MissThenRun",
-	"RenameThenRun",
-	"LateReplyRejected",
-	"VetoRestored",
-	"FreshAfterRestore",
-	"FreshAfterLoss",
-	"CrashBeforePublish",
-	"CrashInRuntime",
-	"CrashBeforeCommit",
-	"RestartAfterCommit",
-	"KeepBlocked",
-	"KeepWaiting",
-	"LiveElsewhere",
+	"EditInPlace",
 ];
 
 const defaults = {
@@ -45,8 +33,8 @@ const defaults = {
 	Stop: false,
 	Edits: false,
 	Outcomes: false,
-	ExactVeto: false,
-	Recover: false,
+	Before: false,
+	Design: "today",
 	Fault: "none",
 };
 
@@ -55,48 +43,143 @@ const takeover = { Rival: true };
 const restart = { Restart: true, Stop: true };
 const controls = { Stop: true, Edits: true, Outcomes: true };
 const all = { ...archive, ...takeover, ...restart, ...controls };
-const proposal = { ExactVeto: true, Recover: true };
-const proposed = { ...all, ...proposal };
+const decided = { Design: "decided" };
+const full = { ...all, ...decided, Before: true };
+const stopRace = { ...archive, Stop: true };
+const confirmed = { Input: "confirmed" };
 const stale = "DispatchCurrent";
 const stuck = "NoStrandedCard";
+const unsafe = "NoUnsafeRecovery";
+const unbound = ["StopBound", "HelperBound"];
+const oldStop = [...unbound, "CancelPending"];
 
 function family(name, settings, ...broken) {
 	return { name, settings, broken, snapshot: true };
 }
 
 function mutation(Fault, settings, ...broken) {
-	return { name: Fault, settings: { ...proposal, ...settings, Fault }, broken };
+	return { name: Fault, settings: { ...decided, ...settings, Fault }, broken };
+}
+
+function witness(name, settings, witnesses, ...violations) {
+	return { name, settings, broken: [...violations, ...witnesses], witnesses };
 }
 
 export const cases = [
-	family("decided", proposed),
 	family("small", {}),
 	family("archive", archive, stale),
 	family("takeover", takeover, stale),
-	family("restart", restart, stuck),
-	family("controls", controls),
-	family("current", all, stale, stuck, "StopBound", "CancelPending"),
-	family("proposed", proposed),
-	family("without-veto", { ...proposed, ExactVeto: false }, stale),
-	family("without-recovery", { ...proposed, Recover: false }, stuck),
-	...["handoff", "confirmed"].flatMap((Input) => [
-		family(`archive-${Input}`, { ...archive, Input }, stale),
-		family(`proposed-${Input}`, { ...proposed, Input }),
-	]),
 	{
-		name: "current-stop-witnesses",
-		settings: { ...archive, Stop: true },
-		broken: [stale, ...stopWitnesses],
-		witnesses: stopWitnesses,
+		...witness("restart", { Restart: true }, ["StrandedAfterMiss"], stuck),
 		snapshot: true,
 	},
-	{ name: "witnesses", settings: proposed, broken: witnesses, witnesses },
+	family("controls", { ...controls, ...decided }),
+	family("current", all, stale, stuck, ...oldStop),
+	{
+		...witness(
+			"current-stop-witnesses",
+			stopRace,
+			["EarlyStop", "DelayedStop", "HelperRace", "MissThenRun"],
+			stale,
+			...oldStop,
+		),
+		snapshot: true,
+	},
+	family("proposed", { ...all, Design: "proposal" }, ...oldStop),
+	family("decided", full),
+	family("without-veto", { ...full, Fault: "veto" }, stale),
+	family("without-recovery", { ...full, Fault: "recover" }, stuck),
+	family("without-bind", { ...full, Fault: "bind" }, ...unbound),
+	family("without-cancel", { ...full, Fault: "cancel" }, "CancelPending"),
+	family("without-prepublish", { ...full, Fault: "prepublish" }, stale),
+	...[
+		["handoff", []],
+		["confirmed", ["HoldUntilApproved"]],
+	].flatMap(([Input, extra]) => [
+		family(`archive-${Input}`, { ...archive, Input }, stale, ...extra),
+		family(`decided-${Input}`, { ...full, Input }),
+		{
+			...mutation("veto", { ...takeover, Input }, stale, ...extra),
+			name: `veto-${Input}`,
+		},
+	]),
+	witness("stop-controls", { ...controls, ...archive, ...decided }, [
+		"CancelSaved",
+		"CancelPublished",
+		"BlindMiss",
+		"TooLate",
+		"BeforeRegistration",
+		"FreshUnhurt",
+		"HandlerMiss",
+		"ValidStop",
+		"RenameThenRun",
+	]),
+	witness(
+		"dispatch-controls",
+		{ ...archive, ...takeover, Outcomes: true, ...decided },
+		[
+			"StaleAbortRejected",
+			"StaleFailureRejected",
+			"LateReplyRejected",
+			"LateProgressRejected",
+			"FreshProgressProtected",
+			"VetoRestored",
+			"FreshAfterRestore",
+		],
+	),
+	witness("approval-controls", { ...confirmed, ...stopRace, ...decided }, [
+		"ApprovalVetoed",
+		"ApprovalCancelled",
+		"ApproveOnce",
+		"ApproveAgain",
+		"NoImplicitApproval",
+	]),
+	witness(
+		"restart-controls",
+		{ ...restart, ...takeover, Outcomes: true, ...decided },
+		[
+			"FreshAfterLoss",
+			"CrashBeforePublish",
+			"CrashInRuntime",
+			"CrashBeforeCommit",
+			"RestartAfterCommit",
+			"KeepBlocked",
+			"KeepWaiting",
+			"StatusChanged",
+			"LiveElsewhere",
+			"UnknownExit",
+			"RecoverWithoutStop",
+			"RecoverAfterMiss",
+			"ReplacementWins",
+			"RecoveryWins",
+			"AlreadyRecovered",
+		],
+	),
+	mutation("earlyCheck", stopRace, ...unbound),
+	mutation("channelHelper", { Stop: true }, "HelperBound"),
+	mutation(
+		"runCancelled",
+		{ Stop: true, ...confirmed },
+		"NoCancelledRun",
+		"HoldUntilApproved",
+	),
+	mutation("forgetInput", { Stop: true }, "KeepInput"),
+	mutation("dropHeld", { ...archive, ...confirmed }, "HoldUntilApproved"),
+	mutation("reuseApproval", { ...stopRace, ...confirmed }, "HoldUntilApproved"),
 	mutation("skipRevision", { Edits: true }, "LiveRevision"),
 	mutation("grantHandoff", { Input: "handoff" }, "KeepApproval"),
 	mutation("rejectLabel", { Edits: true }, "NoFalseVeto"),
 	mutation("cancelOnMiss", { Stop: true }, "NoFalseVeto"),
-	mutation("falseAck", { Stop: true }, "HonestStop", "StoppedNoReply"),
+	mutation(
+		"falseAck",
+		{ Stop: true },
+		"StopBound",
+		"HonestStop",
+		"StoppedNoReply",
+	),
 	mutation("ignoreStop", { Stop: true }, "StoppedNoReply"),
+	mutation("trustAck", { Stop: true }, "AckNotExit"),
+	mutation("pinDisplay", controls, "HelperBound", "HonestStop"),
 	mutation(
 		"skipSettlementFence",
 		takeover,
@@ -105,10 +188,19 @@ export const cases = [
 		"ProtectReplacement",
 	),
 	mutation("finishWithoutLease", archive, "SettlementFenced"),
-	mutation("replay", archive, "NoReplay"),
-	mutation("sweep", { ...restart, Outcomes: true }, "PreserveSettled"),
-	mutation("trustAbsence", restart, "NoUnsafeRecovery"),
-	mutation("skipCompare", { ...restart, ...takeover }, "NoUnsafeRecovery"),
+	mutation("lateProgress", { ...takeover, Outcomes: true }, "ProgressFenced"),
+	mutation("replay", restart, "NoReplay"),
+	mutation("duplicate", confirmed, "NoReplay"),
+	mutation(
+		"sweep",
+		{ Restart: true, Outcomes: true },
+		"PreserveSettled",
+		unsafe,
+	),
+	mutation("trustAbsence", restart, unsafe),
+	mutation("wrongRunner", { Restart: true }, unsafe),
+	mutation("skipCompare", { Restart: true, ...takeover }, unsafe),
+	mutation("repost", { Restart: true }, "EditInPlace"),
 ];
 
 export function invariants(test) {

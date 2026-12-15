@@ -3,91 +3,72 @@ title: "One turn on the original task link"
 ---
 stateDiagram-v2
   state "Legend" as legend {
-    lg0: Breaks NoStrandedCard
-    lg1: Path to the NoStrandedCard bug
+    lg0: Breaks NoStrandedCard or StrandedAfterMiss
+    lg1: Path to the NoStrandedCard or StrandedAfterMiss bug
   }
   class lg0 breaks
   class lg1 bugPath
   s0: Input available
   s1: Request saved
   s2: Card working
-  s3: Stop requested
-  s4: Host lost
-  s5: Checking assignment
-  s6: Idle
-  s7: Restarted with a working card
-  s8: Checking - Idle
-  s9: Turn dispatched
-  s10: Stop requested after restart
-  s11: Runtime registered
-  s12: No local runtime to stop
-  s13: Reply ready
-  s14: Runner confirmed dead
-  s15: No proof of loss
+  s3: Host lost
+  s4: Checking assignment
+  s5: No card
+  s6: Checking - No card
+  s7: Observer sees a working card
+  s8: Turn dispatched
+  s9: Stop requested by observer
+  s10: Runner confirmed dead
+  s11: No proof of loss
+  s12: Runtime registered
+  s13: No local runtime to stop
+  s14: Only Stop remains
+  s15: Reply ready
   s16: Reply and files saved
-  s17: Stop acknowledged
-  s18: Turn aborted
-  s19: Only Stop remains
-  s20: Stopped
-  s21: Checking - Stopped
+  s17: Idle
+  s18: Checking - Idle
   [*] --> s0
   s0 --> s1: record the input
   s1 --> s2: publish the run
-  s1 --> s3: press Stop
-  s1 --> s4: lose the process
-  s2 --> s5: recheck the request
-  s2 --> s3: press Stop
-  s2 --> s4: lose the process
-  s3 --> s4: lose the process
-  s3 --> s1: Stop returns false
-  s4 --> s6: restart and load the card
-  s5 --> s3: press Stop
-  s5 --> s4: lose the process
-  s5 --> s9: dispatch run
-  s6 --> s8: check ownership evidence
-  s3 --> s2: Stop returns false
-  s4 --> s7: restart and load the card
-  s3 --> s5: Stop returns false
-  s7 --> s10: press Stop
-  s8 --> s6: refresh the original link
-  s9 --> s11: begin execution
-  s9 --> s3: press Stop
-  s9 --> s4: lose the process
-  s10 --> s12: Stop returns false
-  s11 --> s13: runtime returns
-  s11 --> s3: press Stop
-  s11 --> s4: lose the process
-  s3 --> s9: Stop returns false
-  s12 --> s14: check ownership evidence
-  s12 --> s15: check ownership evidence
-  s13 --> s16: settle the turn
-  s13 --> s3: press Stop
-  s13 --> s4: lose the process
-  s3 --> s17: runtime accepts Stop
-  s14 --> s19: refresh the original link
-  s15 --> s2: refresh the original link
-  s16 --> s4: lose the process
-  s3 --> s16: settle the turn
-  s3 --> s13: Stop returns false
-  s17 --> s4: lose the process
-  s17 --> s18: runtime returns
-  s18 --> s4: lose the process
-  s18 --> s20: settle the turn
-  s16 --> s6: Stop returns false
-  s20 --> s4: lose the process
-  s20 --> s1: send fresh input
-  s6 --> s4: lose the process
-  s4 --> s20: restart and load the card
-  s20 --> s21: check ownership evidence
-  s21 --> s20: refresh the original link
+  s1 --> s3: lose the process
+  s2 --> s4: recheck the request
+  s2 --> s3: lose the process
+  s3 --> s5: restart and load the card
+  s4 --> s3: lose the process
+  s4 --> s8: dispatch run
+  s5 --> s6: check ownership evidence
+  s3 --> s7: restart and load the card
+  s6 --> s5: refresh the original link
+  s7 --> s9: press Stop without a target id
+  s7 --> s10: check ownership evidence
+  s7 --> s11: check ownership evidence
+  s8 --> s12: begin execution
+  s8 --> s3: lose the process
+  s9 --> s13: Stop returns false
+  s5 --> s1: send fresh input
+  s10 --> s14: refresh the original link
+  s11 --> s2: refresh the original link
+  s12 --> s7: check a live run from another host
+  s12 --> s15: runtime returns
+  s12 --> s3: lose the process
+  s13 --> s10: check ownership evidence
+  s13 --> s11: check ownership evidence
+  s15 --> s16: settle the turn
+  s15 --> s3: lose the process
+  s16 --> s3: lose the process
+  s16 --> s1: send fresh input
+  s3 --> s17: restart and load the card
+  s17 --> s18: check ownership evidence
+  s18 --> s17: refresh the original link
+  s17 --> s1: send fresh input
   classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
   class s0 bugPath
   class s1 bugPath
   class s2 bugPath
-  class s4 bugPath
+  class s3 bugPath
   class s7 bugPath
+  class s9 bugPath
   class s10 bugPath
-  class s12 bugPath
+  class s13 bugPath
+  class s14 breaks
   class s14 bugPath
-  class s19 breaks
-  class s19 bugPath

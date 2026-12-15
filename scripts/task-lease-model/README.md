@@ -1,27 +1,31 @@
-# When may a task turn run or finish?
+# Which task turn does Stop target?
 
-The ledger can reject a reply after the runtime has already received a revoked turn.
-The [archive trace](checks/archive/report.md) isolates that gap: the owner restores the same agent before the final lookup, so the assignment still matches but the lease is gone.
-A separate [restart trace](checks/restart/report.md) leaves the owner with a working card and only a Stop button that returns false.
-These are counterexamples in a bounded model of `db75ab33`, not application test results.
+The owner presses Stop while the first request is still pending.
+By the time the server finishes looking up the conversation, a second turn and its helper are running on the same link.
+In the [15-step trace](checks/current-stop-witnesses/report.md#helperrace-breaks), both accept the old Stop.
+Checking the assignment again did not identify the turn.
+
+[TaskLease.tla](TaskLease.tla) compares the code at `db75ab33` (`today`), the earlier lease and recovery proposal (`proposal`), and the agreed behavior (`decided`).
+Only the last design binds Stop to the submission and cancels an identified request before dispatch.
+The reports are model results, not evidence that the application implements the design.
 
 ## Reproduce the checks
 
-From the repository root, with Bun and an offline `statechart` installation:
+Run from the repository root with Bun and an offline `statechart` installation:
 
 ```sh
 bun scripts/task-lease-model/check.mjs
 ```
 
-The reference run used Java 17, TLC 2.19 and the `statechart` script from `cursor-plugins` revision `a5539b15`.
+The reference run used Java 17, TLC 2.19 and `statechart` from `cursor-plugins` revision `a5539b15`.
 The default executable is `~/.agents/skills/statechart/scripts/statechart`.
 For another installation, set `STATECHART` to the absolute executable path, `TLA2TOOLS` to the local `tla2tools.jar` and `JAVA` to the Java executable.
 Use a preconfigured wrapper or set these variables before running upstream `statechart` to avoid its automatic installer.
 
-[check.mjs](check.mjs) runs [each configuration](cases.mjs) in a new directory under `/tmp`, checks the exact sets of broken and satisfied rules, compares the family snapshots and removes the temporary files.
-A missing expected counterexample, unchecked rule, unexpected violation, incomplete drawing or tool error fails the command.
-Use `--write` to regenerate the family snapshots after changing the model.
-To inspect one family with its raw TLC output, run this from the repository root with the variables above:
+[check.mjs](check.mjs) runs the [48 configurations](cases.mjs) in a fresh directory under `/tmp`, compares the exact sets of broken and satisfied rules, checks the family snapshots and removes the temporary files.
+It rejects a missing counterexample, unchecked rule, unexpected violation, incomplete drawing, duplicate case name or family above 70,000 states.
+Use `--write` to regenerate the snapshots after changing the model.
+To keep the raw output for one case, run this from the repository root with the variables above:
 
 ```sh
 model="$PWD/scripts/task-lease-model"
@@ -29,91 +33,131 @@ out=$(mktemp -d /tmp/task-lease.XXXXXX)
 cd "$out" && "$STATECHART" "$model/TaskLease.tla" --config "$model/checks/archive/TaskLease.cfg" --view "$model/view.mjs" --out result
 ```
 
-`statechart` exits 1 for this example because the archive trace violates `DispatchCurrent`.
-The [small chart](checks/small/chart.mmd) draws the whole uninterrupted turn.
-The [view](view.mjs) merges states with the same label, including some in-flight Stop requests and archived states.
-Steps within one label, such as a display edit, need not draw an arrow; follow a report's numbered steps for an actual path.
-Above 500 states the tool draws only counterexamples and writes no chart if every rule holds.
+`statechart` exits 1 here because the archive trace violates `DispatchCurrent`.
+The [small chart](checks/small/chart.mmd) shows an uninterrupted turn and how fresh input starts the next one.
+The [view](view.mjs) merges states with the same label, so a display edit or a pending Stop may not draw an arrow.
+The numbered steps in each report give the actual path.
+Above 500 states the tool draws only counterexamples and writes no chart when every rule holds.
 
-## What the model checks
+## Follow a request through the code
 
-The task owner needs the original conversation link to accept new input without replaying the previous request.
-[TaskLease.tla](TaskLease.tla) fixes one authorized owner, an open task, its current assignment and a permanent non-coordinator agent of one generation.
-Each local run gets a different lease; `other` denotes a separate live publisher, not a second submission past the same Web instance's busy check.
-The model allows one archive and restore, one rival, one process loss, one Stop request per process on the first turn, and one fresh turn after a stop.
-
-| Action | Boundary in the application |
+| Model step | Application boundary |
 | --- | --- |
-| `Record`, `Publish` | [Web admission](../../packages/web/src/app/task-conversations.ts#L227) separates Stop from the busy check. [Core](../../src/core/agents/task-conversation.ts#L121) records the request before [startRun](../../src/core/modules/task-ledger/service.ts#L152) commits a new lease. The publication notification can yield before the handle returns. |
-| `BeginLookup`, `Dispatch` | The [Web revision check](../../packages/web/src/app/task-conversations.ts#L275) and [live resolution](../../src/core/agents/task-conversation.ts#L80) run again after publication. Dispatch means invoking `answerTask`, including a [handoff or an already approved message](../../src/core/agents/team-turns.ts#L141). The [final veto and invocation](../../src/core/agents/task-conversation.ts#L139) share one step. |
-| `Archive`, `Restore`, `Relabel`, `EditTask` | [Archive runs outside the turn queue](../../src/core/agents/team-lifecycle.ts#L283). [Availability changes](../../src/core/agents/agent-store.ts#L331) [project onto current cards](../../src/core/modules/task-ledger/status-store.ts#L103) and [clear their leases](../../src/core/modules/task-ledger/status-flow.ts#L88). A display edit can force a lookup retry but leaves the lease intact. An actual task edit changes the revision the Web request saw. |
-| `TakeOver` | A second [startRun](../../src/core/modules/task-ledger/service.ts#L152) can replace a lease without a visible status change. The [history test](../../src/core/agents/task-run-history.test.ts#L238) uses that operation. |
-| `RequestStop`, `HandleStop`, `RegisterRuntime`, `Return` | [Stop](../../src/core/agents/task-conversation.ts#L180) targets a local channel. The [runtime](../../src/core/runtime/pi-agent-runtime.ts#L255) registers after dispatch. [Stop returns false](../../src/core/runtime/pi-agent-runtime.ts#L345) before registration or [after completion](../../src/core/runtime/steerable-run.ts#L136). Acknowledgement means the runtime accepted the abort, not that the card has settled. |
-| `Finish` | [Result handling](../../src/core/agents/task-run-status.ts#L51) finishes a refusal or failure as blocked and an acknowledged abort as stopped. A successful [history transaction](../../src/core/modules/task-ledger/history-writes.ts#L145) checks the lease and writes the reply and its files together. [Every stale finish](../../src/core/modules/task-ledger/status.test.ts#L524) must be rejected without changing the card or lease, even if it would write stopped over stopped. |
-| `Crash`, `Reboot`, `Inspect`, `Refresh` | The [restart test](../../src/core/modules/task-ledger/status.test.ts#L660) retains the card. With history loaded and no local busy flag, [active statuses](../../packages/web/web/lib/task-board-model.ts#L105) hide the [composer](../../packages/web/web/components/task-detail.tsx#L357). On an active card the owner tries Stop first. Inspection adds external knowledge for the comparison; today a refresh just rereads the card. |
+| `Record`, `Publish` | [Core](../../src/core/agents/task-conversation.ts#L100) judges an approval and commits the input before [startRun](../../src/core/modules/task-ledger/service.ts#L152) publishes a lease. The first message can exist without a card. Publication can commit before the handle returns. |
+| `RequestStop`, `BeginStop`, `HandleStop` | The [turn and Stop buttons](../../packages/web/web/lib/task-board-writes.ts#L125) have independent busy keys. [Web](../../packages/web/src/app/task-conversations.ts#L227) accepts Stop while the turn is busy. [Core](../../src/core/agents/task-conversation.ts#L180) awaits a live lookup before stopping the [helpers](../../src/core/agents/task-helpers.ts#L79) and [runtime](../../src/core/runtime/pi-agent-runtime.ts#L345) by channel. |
+| `BeginLookup`, `Dispatch` | [Web admission](../../packages/web/src/app/task-conversations.ts#L275) and [live resolution](../../src/core/agents/task-conversation.ts#L80) run again after publication. Dispatch is the invocation of [answerTask](../../src/core/agents/team-turns.ts#L154), even if a later check refuses the receipt. |
+| `Archive`, `Restore`, `TakeOver` | [Archiving the agent](../../src/core/agents/team-lifecycle.ts#L283) runs outside the turn queue. [Availability changes](../../src/core/modules/task-ledger/status-flow.ts#L88) clear the lease. Restoring the same agent does not restore that lease. A rival `startRun` can replace it without changing the visible status. |
+| `RegisterRuntime`, `StartHelper`, `Return` | The [runtime](../../src/core/runtime/pi-agent-runtime.ts#L255) registers after dispatch. [Stop can miss](../../src/core/runtime/steerable-run.ts#L136) before registration or after return. A helper belongs to the invoking turn. |
+| `Progress`, `Finish` | [Progress](../../src/core/agents/task-run-status.ts#L24) does not block settlement. The [history transaction](../../src/core/modules/task-ledger/history-writes.ts#L145) checks the lease and commits the reply and files together. A stale failure or abort must also be rejected, even if it would write stopped over stopped. |
+| `Crash`, `Reboot`, `ObserveLive` | On the original link with history loaded and no local busy flag, an [active card](../../packages/web/web/lib/task-board-model.ts#L105) hides the [composer](../../packages/web/web/components/task-detail.tsx#L357). A different host can see that same card while the runner is alive. |
 
-### A delayed Stop can reach fresh input
+### Stop before and after dispatch
 
-The [turn](../../packages/web/web/lib/task-board-writes.ts#L125) and [Stop](../../packages/web/web/lib/task-board-writes.ts#L187) use separate busy keys.
-The [turn key](../../packages/web/web/lib/task-board-model.ts#L180) makes Stop available even before publication.
-When the first request ends and the card is stopped, an outstanding Stop does not prevent the owner from sending fresh input.
-The Stop request identifies the assignment and conversation, not the lease.
-In the [13-step trace](checks/current-stop-witnesses/report.md), the new runtime accepts the earlier Stop after archive and restore.
-Both proposals below retain this channel behavior; the witness records what can happen without deciding which turn Stop should target.
+`target` records the request the owner identified at the press, or `unknown`.
+The model can delay delivery before the handler starts or pause it inside the lookup.
+The latter trace pauses `resolveSession` in the first Stop, archives the agent, rejects the old request, restores the agent and starts a helper on the fresh turn before resuming the lookup.
+The final check and both signals share one step.
+A request id does not grant access and is not the lease.
+The baseline [Stop payload](../../packages/web/web/lib/task-board-writes.ts#L187) names the assignment and link but carries no such id.
 
-## Two independent proposals
+At that final check, a revoked, replaced, completed or unidentified target gets no signal and no success response.
+An identified, undelivered request gets a cancellation, not a runtime acknowledgement.
+`Withdraw` keeps the saved input without publishing a run; after publication, `Dispatch` refuses the cancelled request and `Finish` settles only its own lease.
+A dispatched but unregistered runtime can still return a miss.
+A registered runtime can acknowledge a Stop without having exited, so that acknowledgement cannot release the lease.
+Renaming the agent or reporting progress does not change the target.
 
-`ExactVeto` requires the published lease to match at dispatch, in addition to the existing live checks.
-This assumes the comparison and dispatch have one effective instant; a database read followed by another await would not establish that guarantee.
-`Recover` changes the card to stopped only when the exact lease of a confirmed dead runner still owns an active card at the write.
-A replacement can arrive between inspection and that write.
+### Dispatch and approval
 
-`lost` records which lease actually lost its runner in the model.
-`proof` is either unknown or independent confirmation of that particular loss.
-The current ledger has no durable runner identity or failure detector; neither an empty local runtime map nor a failed Stop supplies proof.
-`NoStrandedCard` checks that after the recovery opportunity with such proof, fresh input is enabled on the same link and the old lease is gone.
-It does not promise that proof will arrive or the owner will act.
+The model distinguishes revocation before publication from loss of an existing lease.
+In the first case, issuing a new lease for the stale request would defeat a comparison at dispatch.
+In the second, the dispatch decision must compare the exact current lease, in addition to the live assignment and revision checks.
+An asynchronous read followed by another wait would not establish this ordering.
+
+`confirmed` starts with one held operation and a positive judgment on the recorded input.
+The model counts invoking that operation at dispatch, the earliest effect the guard must prevent.
+A veto must neither execute nor discard it.
+Fresh text does not inherit the old judgment; a fresh, explicit approval can execute the operation once.
+A generated handoff is never an approval.
+
+### Recovery after a confirmed exit
+
+`lost` records which runner actually exited in the modeled execution.
+`Inspect` can obtain independent proof about that runner, no proof, or a report about an unrelated process.
+The recovery decision reads `proof`, never `lost` or the Stop result.
+A live or suspended origin and a dead origin with no proof can all give the observer an empty runtime map and a missed Stop.
+
+`Refresh` compares the lease and active status again at the write.
+A replacement can arrive before that write, or after recovery but before a second attempt using the old evidence.
+`LateStatus` exercises the [ledger update](../../src/core/modules/task-ledger/status-flow.ts#L38) that can leave a matching lease on a waiting or blocked card.
+None of those cases authorizes a write.
+For a confirmed exit with a matching active lease, `edit` means stopping the card in its original position and updating the same private message.
+The owner can type on the same link without first trying Stop, and only a new submission can run.
 
 ## Family results
 
-Every configuration checks the same thirteen safety rules.
-Takeover produces a shorter dispatch trace than archive and restore, so the archive configurations disable the rival to expose the other cause.
+Every configuration checks the same 22 safety rules.
+The baseline families keep archive and takeover after publication to reproduce the original test boundaries.
+The archive cases pause `startRun` after the card commits; the takeover case pauses the revision read after the live session lookup.
+`Before` adds both races between recording and publication in the full design and its five single omissions.
 
-| Configuration | States | Violations (shortest steps) |
-| --- | ---: | --- |
-| [small](checks/small/report.md) | 8 | None |
-| [archive](checks/archive/report.md), [archive-handoff](checks/archive-handoff/report.md), [archive-confirmed](checks/archive-confirmed/report.md) | 41 each | `DispatchCurrent` (6) |
-| [takeover](checks/takeover/report.md) | 15 | `DispatchCurrent` (5) |
-| [restart](checks/restart/report.md) | 85 | `NoStrandedCard` (8) |
-| [controls](checks/controls/report.md): Stop, edits and outcomes | 190 | None |
-| [current](checks/current/report.md): all actors | 2,322 | `DispatchCurrent` (5), `NoStrandedCard` (8) |
-| [current-stop-witnesses](checks/current-stop-witnesses/report.md) | 226 | `DispatchCurrent` (6); two observations, `EarlyStop` (3) and `DelayedStop` (13) |
-| [proposed](checks/proposed/report.md), [proposed-handoff](checks/proposed-handoff/report.md), [proposed-confirmed](checks/proposed-confirmed/report.md) | 2,374 / 2,384 / 2,374 | None |
-| [without-veto](checks/without-veto/report.md) | 2,346 | `DispatchCurrent` (5) |
-| [without-recovery](checks/without-recovery/report.md) | 2,350 | `NoStrandedCard` (8) |
+| Configuration | Violated safety rules |
+| --- | --- |
+| [small](checks/small/report.md), [controls](checks/controls/report.md) | None |
+| [archive](checks/archive/report.md), [archive-handoff](checks/archive-handoff/report.md), [takeover](checks/takeover/report.md) | `DispatchCurrent` |
+| [archive-confirmed](checks/archive-confirmed/report.md) | `DispatchCurrent`, `HoldUntilApproved` |
+| [restart](checks/restart/report.md) | `NoStrandedCard` |
+| [current](checks/current/report.md) | `DispatchCurrent`, `NoStrandedCard`, `CancelPending`, `StopBound`, `HelperBound` |
+| [current-stop-witnesses](checks/current-stop-witnesses/report.md) | `DispatchCurrent`, `CancelPending`, `StopBound`, `HelperBound` |
+| [proposed](checks/proposed/report.md): only the earlier lease and recovery checks | `CancelPending`, `StopBound`, `HelperBound` |
+| [decided](checks/decided/report.md) and [decided-handoff](checks/decided-handoff/report.md), 24,631 states each | None |
+| [decided-confirmed](checks/decided-confirmed/report.md), 46,456 states | None |
+| [without-bind](checks/without-bind/report.md) | `StopBound`, `HelperBound` |
+| [without-cancel](checks/without-cancel/report.md) | `CancelPending` |
+| [without-prepublish](checks/without-prepublish/report.md), [without-veto](checks/without-veto/report.md) | `DispatchCurrent` |
+| [without-recovery](checks/without-recovery/report.md) | `NoStrandedCard` |
 
-## Controls and limits
+## Reachability and deliberate faults
 
-`EarlyStop` and `DelayedStop` are negated reachability checks, not safety rules.
-Each must break: the trace must exist.
-The `witnesses` configuration checks both on the proposal and adds fourteen more.
-They cover dispatch after a missed Stop or a label edit, rejection of stale dispatch, reply and abort attempts, fresh replies after restoration or recovery, process loss before publication, during execution and before commit, restart after commit, and preservation of waiting, blocked and remotely active cards.
+The checker also requires 41 concrete paths.
+Each witness negates a reachable outcome so TLC must break it.
+In `current-stop-witnesses`, `EarlyStop` and `MissThenRun` show a miss before publication followed by dispatch.
+`DelayedStop` follows a Stop into the next turn and `HelperRace` pauses the handler itself until a fresh helper is running.
+In `restart`, `StrandedAfterMiss` retains the original eight-step path with Stop, even though the failure also occurs without it.
+
+| Control configuration | Required paths, with no safety violations |
+| --- | --- |
+| `stop-controls` | Cancellation on either side of publication, an unknown id, a late or unregistered target, a fresh answer, a delayed lookup with a fresh helper, a valid Stop after progress and renaming, and dispatch after renaming. |
+| `dispatch-controls` | Rejection of stale abort, failure, reply and progress, including old progress reaching a fresh turn; a restored assignment refuses the old invocation and accepts fresh input. |
+| `approval-controls` | Veto and cancellation preserve the held action; original and renewed approvals can run, but fresh text cannot spend the original approval. |
+| `restart-controls` | Loss before publication, in the runtime and before commit; restart after commit; waiting, blocked, live and unknown cases; recovery with or without a missed Stop, both replacement orders, repeat recovery and a fresh answer. |
 
 | Deliberate fault | Required violations |
 | --- | --- |
+| `veto-handoff`, `veto-confirmed` | Both break `DispatchCurrent`; the latter also breaks `HoldUntilApproved`. |
+| `earlyCheck`, `channelHelper` | An early-only check breaks `StopBound` and `HelperBound`; a helper-only channel lookup breaks `HelperBound`. |
+| `runCancelled`, `forgetInput` | The first breaks `NoCancelledRun` and `HoldUntilApproved`; the second breaks `KeepInput`. |
+| `dropHeld`, `reuseApproval` | `HoldUntilApproved` |
 | `skipRevision`, `grantHandoff` | `LiveRevision`, `KeepApproval`, respectively |
-| `rejectLabel`, `cancelOnMiss` | `NoFalseVeto` for each |
-| `falseAck` | `HonestStop` before registration; `StoppedNoReply` if Stop falsely succeeds after the runtime returned |
-| `ignoreStop` | `StoppedNoReply` |
+| `rejectLabel`, `cancelOnMiss` | `NoFalseVeto` |
+| `falseAck` | `StopBound`, `HonestStop`, `StoppedNoReply` |
+| `ignoreStop`, `trustAck` | `StoppedNoReply`, `AckNotExit`, respectively |
+| `pinDisplay` | `HelperBound`, `HonestStop` |
 | `skipSettlementFence` | `ReplyAndFilesCurrent`, `SettlementFenced`, `ProtectReplacement` |
-| `finishWithoutLease` | `SettlementFenced` for a stale finish without a reply or a rival |
-| `replay` | `NoReplay` |
-| `sweep` | `PreserveSettled` |
-| `trustAbsence`, `skipCompare` | `NoUnsafeRecovery` for unknown ownership and for a later replacement, respectively |
+| `finishWithoutLease`, `lateProgress` | `SettlementFenced`, `ProgressFenced`, respectively |
+| `replay`, `duplicate` | `NoReplay` |
+| `sweep` | `PreserveSettled`, `NoUnsafeRecovery` |
+| `trustAbsence`, `wrongRunner`, `skipCompare` | `NoUnsafeRecovery` |
+| `repost` | `EditInPlace` |
 
-The model collapses running, tool use and writing into one active status.
-It treats approval as an input already checked by the application and groups the reply and files into one transaction.
-It does not check credentials, approval persistence, tool side effects, the SQL locking protocol, progress sequence numbers, snapshot delivery, task reassignment or task archive and reopen.
-Waiting and blocked refer to committed card statuses, not uncommitted runtime state.
-A process may disappear between steps, not inside a committed write.
-Stopping at any prefix is allowed (`CHECK_DEADLOCK FALSE`); the reports make no fairness or eventual-completion claim.
+## Limits
+
+The model fixes one authorized owner, one open task, one assignment and one agent generation.
+It allows two submissions, one representative helper at a time, one rival publisher, one archive and restore, one loss or live observation and one repeated recovery attempt.
+One outstanding progress update represents a delayed write; the model omits sequence numbers.
+Running and tool use share one active label; writing is a separate active label.
+The model assumes a unique runner association per lease and does not implement a failure detector.
+It checks the requested in-place edit, not delivery, database locks, actual message ids or client rendering.
+It does not test login, permissions, origin checks, tool filtering, task reassignment, task closure, crash durability of in-memory approvals or rollback of external effects.
+A crash can occur between steps, not inside a committed write.
+`CHECK_DEADLOCK FALSE` permits every prefix and makes no promise that evidence arrives, a handler runs or a turn eventually finishes.

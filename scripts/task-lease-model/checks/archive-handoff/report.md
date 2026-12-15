@@ -1,6 +1,6 @@
 # TaskLease
 
-TLC reached 41 states and 53 steps. The chart draws 15 states and 27 arrows.
+TLC reached 50 states and 63 steps. The chart draws 15 states and 29 arrows.
 The chart does not draw 9 steps that stay in one chart state.
 
 ## DispatchCurrent breaks
@@ -14,4 +14,4 @@ The shortest path has 6 steps:
 6. dispatch handoff: Revoked turn dispatched
 
 ## Rules that hold
-LiveRevision, KeepApproval, NoFalseVeto, HonestStop, StoppedNoReply, ReplyAndFilesCurrent, SettlementFenced, ProtectReplacement, NoReplay, PreserveSettled, NoUnsafeRecovery, NoStrandedCard
+LiveRevision, KeepApproval, HoldUntilApproved, NoFalseVeto, StopBound, HelperBound, HonestStop, AckNotExit, CancelPending, NoCancelledRun, StoppedNoReply, KeepInput, ReplyAndFilesCurrent, SettlementFenced, ProtectReplacement, ProgressFenced, NoReplay, PreserveSettled, NoUnsafeRecovery, NoStrandedCard, EditInPlace

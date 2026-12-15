@@ -21,24 +21,31 @@ const cards = {
 	blocked: "Blocked",
 	stopped: "Stopped",
 	active: "Card working",
+	writing: "Writing",
 };
 
 export function state(v) {
-	if (v.stage === "ready" && v.card === "absent") return "Handoff ready";
+	if (v.stage === "ready" && v.mode === "handoff") return "Handoff ready";
 	if (v.stage === "ready" && v.card === "waiting") return "Approval received";
 	if (v.host === "down") return "Host lost";
 	if (v.agent === "away") return "Agent archived";
-	if (v.host === "back" && v.card === "active") {
-		if (v.stop.startsWith("asked")) return "Stop requested after restart";
+	if (v.host === "back" && ["active", "writing"].includes(v.card)) {
+		if (v.stop.startsWith("asked")) return "Stop requested by observer";
 		if (v.stop === "miss") return "No local runtime to stop";
-		return "Restarted with a working card";
+		return "Observer sees a working card";
 	}
 	if (v.host === "observed") {
 		if (v.lease === "other") return "Another host owns the card";
-		if (v.card !== "active") return `Checking - ${cards[v.card]}`;
-		return v.proof === "none" ? "No proof of loss" : "Runner confirmed dead";
+		if (!["active", "writing"].includes(v.card))
+			return `Checking - ${cards[v.card]}`;
+		return v.proof === "first" ? "Runner confirmed dead" : "No proof of loss";
 	}
-	if (v.event.op === "refresh" && v.proof !== "none" && v.lease === v.proof)
+	if (
+		v.event.op === "refresh" &&
+		v.proof === "first" &&
+		v.lease === v.proof &&
+		v.card === "active"
+	)
 		return "Only Stop remains";
 	if (v.stage === "done") {
 		if (v.lease === "other") return "Replacement still working";
@@ -49,58 +56,87 @@ export function state(v) {
 	if (
 		v.stage === "sent" &&
 		["run", "handoff", "confirmed"].includes(v.event.op) &&
-		v.event.token !== v.turn
+		(v.event.token !== v.turn || v.revoked)
 	)
-		return "Revoked turn dispatched";
+		return v.approval === "executed"
+			? "Revoked approval spent"
+			: "Revoked turn dispatched";
 	if (["published", "checking"].includes(v.stage) && v.lease !== v.turn) {
 		const owner =
 			v.lease === "other" ? "Replacement working" : "Restored without lease";
 		return `${owner} - ${v.stage === "published" ? "before lookup" : "checking assignment"}`;
 	}
-	if (v.stage === "running" && v.stop === "ack")
-		return v.turn === "fresh"
-			? "Fresh runtime acknowledges Stop"
-			: "Stop acknowledged";
-	if (v.stop.startsWith("asked"))
-		return v.turn === "fresh"
-			? `${phases[v.stage]} - earlier Stop pending`
-			: "Stop requested";
+	if (v.stop === "cancel") return "Request cancelled";
+	if (v.stage === "running" && v.stop === "ack") {
+		if (v.helper)
+			return v.target === v.turn
+				? "Parent and helper interrupted"
+				: "Wrong parent and helper interrupted";
+		return v.target === v.turn && !v.revoked
+			? "Stop acknowledged"
+			: "Wrong turn acknowledges Stop";
+	}
+	if (v.helper)
+		return v.turn === "fresh" ? "Fresh helper running" : "Helper running";
+	if (v.stop.startsWith("asked") || v.stop.startsWith("looking")) {
+		if (v.target === "unknown") return "Stop without an identified turn";
+		if (v.target !== v.turn) return `${phases[v.stage]} - earlier Stop pending`;
+		return v.stop.startsWith("asked") ? "Stop requested" : "Checking Stop";
+	}
 	return phases[v.stage];
 }
 
 const labels = {
 	BeginLookup: "recheck the request",
 	RegisterRuntime: "begin execution",
+	StartHelper: "start a helper for this turn",
 	Return: "runtime returns",
 	Archive: "archive the agent",
 	Restore: "restore the same agent",
 	TakeOver: "another run takes over",
+	OtherFinish: "replacement finishes",
 	Relabel: "change the display name",
 	EditTask: "edit the task",
-	RequestStop: "press Stop",
+	BeginStop: "begin the Stop lookup",
+	Withdraw: "keep the saved input without publishing",
 	Crash: "lose the process",
 	Reboot: "restart and load the card",
+	ObserveLive: "check a live run from another host",
 	Inspect: "check ownership evidence",
-	Refresh: "refresh the original link",
+	LateStatus: "record a non-active status",
 };
 
 export function step(action, from, to) {
 	switch (action) {
 		case "Record":
-			return to.turn === "fresh" ? "send fresh input" : "record the input";
+			if (to.turn === "first") return "record the input";
+			return to.mode === "confirmed" ? "approve again" : "send fresh input";
 		case "Publish":
 			return from.stage === "recorded"
 				? "publish the run"
 				: "replay saved input";
 		case "Dispatch":
-			return to.stage === "refused"
+			return to.event.op === "refuse"
 				? "reject the request"
 				: `dispatch ${to.event.op}`;
+		case "RequestStop":
+			return to.target === "unknown"
+				? "press Stop without a target id"
+				: "press Stop";
 		case "HandleStop":
+			if (to.stop === "cancel") return "cancel before dispatch";
 			if (to.stop !== "ack") return "Stop returns false";
-			return to.turn === "fresh"
+			return to.turn === "fresh" && to.target === "first"
 				? "new runtime accepts earlier Stop"
 				: "runtime accepts Stop";
+		case "Progress":
+			return to.event.op === "progress"
+				? "report writing"
+				: "reject stale progress";
+		case "Refresh":
+			return to.event.op === "edit"
+				? "edit the card in place"
+				: "refresh the original link";
 		case "Finish":
 			return to.event.op === "ignored"
 				? "reject the stale result"
