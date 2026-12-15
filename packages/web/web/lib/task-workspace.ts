@@ -90,6 +90,9 @@ export interface TaskWorkspaceProps {
 	search?: { query: string; taskIds: readonly string[] };
 	onSearch?(query: string): void;
 	onAction(action: TaskAction): void;
-	/** Return true only once accepted. False or rejection keeps this conversation's draft. */
+	/**
+	 * Return `true` once the send is accepted. Returning `false` or rejecting marks the draft as failed.
+	 * Return `"unsaved"` when the send was stopped before its text was saved; the draft returns to editing.
+	 */
 	onSend(action: TaskSend): TaskSendResult | Promise<TaskSendResult>;
 }

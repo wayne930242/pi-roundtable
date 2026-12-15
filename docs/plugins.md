@@ -3516,6 +3516,11 @@ It returns `undefined` for a closed task or an earlier assignment, even if the s
 To open that conversation, pass the authenticated speaker, their own `book` as the `TaskSessionResolver`, and the chosen ID to `team.taskConversation` (`OpenTaskConversation`).
 The returned `TaskConversation` checks the assignment again before each operation.
 Use `run(text)` for the person's message and `handoff(text)` for a handoff summary.
+When a queued `run` is stopped before the task ledger records the person's message, the stopped result can include `unsaved: true`.
+On that receipt, keep the text as an editable draft in the same conversation and let the person decide whether to send it again.
+Do not retry automatically or infer from a missing or unrecognized `unsaved` value whether the message was recorded.
+`handoff` does not return this receipt.
+
 A request can wait in the queue or for a decision on a pending confirmation.
 To recheck the original credential and task version after that wait, pass an async function as the second argument to `run` or `handoff`.
 The check may run more than once before the turn starts, so it should only read state.
