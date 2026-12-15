@@ -152,7 +152,7 @@ describeDb("helpers joined to the invoking task turn", () => {
 		"identity",
 		"tier",
 	] as const) {
-		test(`discard a ${changed} helper result before returning to Pi`, async () => {
+		test(`discard the helper result before returning to Pi: ${changed}`, async () => {
 			const { open, sessions } = tasks();
 			const a = await open();
 			const results: unknown[] = [];
@@ -452,7 +452,10 @@ describeDb("helpers joined to the invoking task turn", () => {
 		try {
 			await entered(start.promise, running);
 			expect(await (await open()).stop()).toBe(true);
-			expect(fx.runtime.stops).toContain(fx.runtime.turns[1]?.channel);
+			const child = fx.runtime.turns[1];
+			if (!child || child.channel === a.channel)
+				throw new Error("missing child turn");
+			expect(fx.runtime.stops).toContain(child.channel);
 			expect(await b.run("second")).toMatchObject({ ok: true, text: "done-B" });
 		} finally {
 			finish.resolve();
