@@ -24,11 +24,13 @@ export function stopCases(fixture: () => BoardFixture) {
 		expect(posts).toHaveLength(2);
 		setPost(() => json({ session: fresh, version: 6, status: "answered" }));
 		await click("Send");
+		const original = posts[1];
+		if (!original) throw new Error("Missing first submission");
 		expect(posts[2]).toEqual({
-			...posts[1],
-			body: { ...posts[1]?.body, requestId: expect.any(String) },
+			path: original.path,
+			body: { ...original.body, requestId: expect.any(String) },
 		});
-		expect(posts[2]?.body.requestId).not.toBe(posts[1]?.body.requestId);
+		expect(posts[2]?.body.requestId).not.toBe(original.body.requestId);
 		expect(field()?.value).toBe("");
 	});
 
