@@ -244,7 +244,7 @@ function toolDefs(
 				);
 			},
 		},
-		...helperToolDefs(ops, scope, skillsOn),
+		...(scope.task ? [] : helperToolDefs(ops, scope, skillsOn)),
 		{
 			name: AVATAR_TOOL,
 			label: "Change look",
@@ -323,8 +323,8 @@ function toolDefs(
 		},
 		...roomToolDefs(rooms, o.name),
 	];
-	// In a group, members hand off by mentioning each other where everyone can see it.
-	if (!scope.group)
+	// A task has no place for a follow-up; group members hand off by mentioning each other.
+	if (!scope.group && !scope.task)
 		defs.push({
 			name: MESSAGE_AGENT_TOOL,
 			label: "Message agent",

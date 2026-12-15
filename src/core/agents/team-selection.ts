@@ -34,7 +34,7 @@ export function teamSelection(
 				options.pluginWithheldFromHelpers?.().includes(tool))
 		) &&
 		!(
-			(options.helpers === false || scope?.group) &&
+			(options.helpers === false || scope?.group || scope?.task) &&
 			(HELPER_TOOLS as readonly string[]).includes(tool)
 		);
 	return {
@@ -45,9 +45,10 @@ export function teamSelection(
 					...plugged.tools,
 					// A chat-only host's agents carry no shell and no file tools.
 					...(options.agentTools === "chat-only" ? [] : SHELL_TOOLS),
-					// Group members hand off by mentioning each other, so a group seat has no message_agent.
+					// Neither group seats nor task claims have a place for an agent-message follow-up.
 					...AGENT_TOOLS.filter(
-						(tool) => !(scope?.group && tool === MESSAGE_AGENT_TOOL),
+						(tool) =>
+							!((scope?.group || scope?.task) && tool === MESSAGE_AGENT_TOOL),
 					),
 					...(options.pluginTools?.() ?? []),
 				].filter(kept),

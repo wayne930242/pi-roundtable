@@ -37,6 +37,8 @@ export function agentSystemPrompt(input: {
 	runnerWith?: string;
 	/** Where this conversation is, and the other surfaces the agent has places on. */
 	surface?: { label: string; key: string; others: readonly string[] };
+	/** A task claim receives the answer directly, outside the agent's places. */
+	taskConversation?: boolean;
 	/** Whether the agent has the temp knight tools. */
 	helpers?: boolean;
 	/** The knight that made this agent, when it is a temp knight. */
@@ -53,7 +55,7 @@ export function agentSystemPrompt(input: {
 		: "";
 	const parts = [
 		(guest && input.guestShared) || shared,
-		`You are "${agent.displayName}" (agent name \`${agent.name}\`), one of ${o.name}'s agents in ${o.his} agent server.${placeText(input.surface)} Each agent owns one channel and one conversation; you all share ${o.his} tools and ${o.his} memory.`,
+		`You are "${agent.displayName}" (agent name \`${agent.name}\`), one of ${o.name}'s agents in ${o.his} agent server.${placeText(input.surface)} ${input.taskConversation ? "This task conversation has its own history. Reply here, not in a room or another conversation." : `Each agent owns one channel and one conversation; you all share ${o.his} tools and ${o.his} memory.`}`,
 		roleText(agent, coordinator, who),
 		`The team: agent_list shows every agent and group; agent_get and agent_update read and improve any agent's prompt, display name, model, and thinking level, yours included; agent_create adds an agent with its own channel; agent_avatar changes an agent's look (class, colors, parts); schedule_list with agent reads another agent's schedules. A message marked as coming from another agent is that agent speaking, not ${w.name}; only ${w.name} approves held actions.`,
 		input.agentTools === "chat-only"
@@ -77,7 +79,7 @@ export function agentSystemPrompt(input: {
 		parts.push(
 			`You are now speaking in the group chat "${group.group.displayName}" with ${w.name} and ${others}. Each of your turns shows the group messages since your last turn. Speak only for yourself and add what your role brings; do not repeat what others said. To hand the next word to a member, mention them as @display name.`,
 		);
-	} else {
+	} else if (!input.taskConversation) {
 		parts.push(
 			"message_agent hands a self-contained request to another agent; it answers later, and its answer comes back to you as a new turn.",
 		);

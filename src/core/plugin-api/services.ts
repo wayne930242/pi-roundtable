@@ -47,6 +47,7 @@ import type { SkillRegistry } from "../modules/skills/skill-contract.ts";
 import type { DispatchThreads } from "../threads/dispatch-threads.ts";
 import type { AgentWorkspace, AvatarStudio } from "./agent-assets.ts";
 import type { AgentInbox } from "./agent-inbox.ts";
+import type { OpenTaskConversation } from "./task-conversation.ts";
 
 // The services the built-in plugins provide, and the ports they keep to. Each port is an
 // interface, so an object with the same methods satisfies it without being one of the built-in
@@ -248,6 +249,8 @@ export interface AgentChange {
 
 /** The agent team as plugins use it: who is in it, what model they run, and their channels. */
 export interface AgentTeam extends HelperTeam {
+	/** The built-in team's authenticated task turns. Absent on teams without task conversations. */
+	readonly taskConversation?: OpenTaskConversation;
 	/** The team's id: what its rows are stored under, the Discord guild's id unless the host sets one, else `"local"`. Optional, because a team written before places were providers has only `guildId`. */
 	readonly teamId?: string;
 	/** @deprecated The team's id, which is not always a guild; read `teamId`. Removed in 1.0. */

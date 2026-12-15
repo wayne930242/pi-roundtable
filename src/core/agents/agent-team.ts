@@ -12,6 +12,7 @@ import type { PromptVersion } from "../modules/prompts/prompt-history.ts";
 import type { ResolvedSkill } from "../modules/skills/skill-rules.ts";
 import type { AgentOps, FormerChannelOps } from "../plugin-api/agent-ops.ts";
 import type { AgentChange, AgentTeam } from "../plugin-api/services.ts";
+import type { OpenTaskConversation } from "../plugin-api/task-conversation.ts";
 import type { Agent } from "./agent-store.ts";
 import {
 	type AgentToolOptions,
@@ -22,6 +23,7 @@ import type { HelperTeam } from "./helper-ops.ts";
 import { ownerPresets, presetAction } from "./helper-preset-ops.ts";
 import { allPresets, transferPreset } from "./helper-preset-overview.ts";
 import { type Routes, routesOf } from "./routes.ts";
+import { openTaskConversation } from "./task-conversation.ts";
 import { TeamEditing } from "./team-editing.ts";
 import type { TeamHelpers } from "./team-helpers.ts";
 import { coordinatorOf } from "./team-keys.ts";
@@ -39,7 +41,7 @@ export type { AgentTeamOptions } from "./team-options.ts";
 export type { AgentStatus, GroupStatus, TeamStatus } from "./team-status.ts";
 
 /**
- * The agent server: every agent is one channel and one conversation with every owner tool.
+ * The agent server: one definition per agent, with separate conversations in its places and tasks.
  * This team creates, changes, arranges, and archives agents and groups; its TeamTurns runs
  * their turns, group rounds, and messages between agents.
  */
@@ -252,6 +254,9 @@ export class AgentServerTeam implements AgentOps, AgentTeam {
 	}
 
 	// ── Turns, run by TeamTurns ────────────────────────────────────────────
+
+	readonly taskConversation: OpenTaskConversation = (speaker, manager, id) =>
+		openTaskConversation(this.#context, speaker, manager, id);
 
 	/** The owner's message in an agent's channel; call inside its queue. `text` has the reference, `replyText` what they typed. */
 	answerOwner(
