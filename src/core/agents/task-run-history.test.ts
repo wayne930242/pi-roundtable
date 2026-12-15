@@ -24,8 +24,12 @@ import {
 	type RunnerHostOptions,
 	runnerHost,
 } from "../testing/fixtures/runner-host.ts";
+import { taskStopCases } from "../testing/fixtures/task-stop-cases.ts";
 import { testHost } from "../testing/test-host.ts";
 import { AgentServerTeam } from "./agent-team.ts";
+
+export type HistoryHost = Awaited<ReturnType<typeof boot>>;
+export type HistoryBarrier = ReturnType<typeof barrier>;
 
 async function boot(judge?: Judge) {
 	let run: AgentRuntime["runTurn"] = async () => ({ ok: true, text: "ok" });
@@ -524,36 +528,10 @@ describeDb("task ownership across publication and dispatch", () => {
 		}
 	}
 
-	test("Stop after recording but before publication finds no Pi run", async () => {
-		const { handle, id } = session;
-		const { turns, stops } = await withPi([fauxAssistantMessage("answer")]);
-		const { startRun } = h.book;
-		const gate = barrier();
-		h.book.startRun = async (key) => {
-			await gate.pause();
-			return startRun(key);
-		};
-		const running = handle.run("first");
-		try {
-			await gate.reached(running);
-			expect((await h.book.history(id))?.messages.map((m) => m.text)).toEqual([
-				"first",
-			]);
-			expect(await card()).toBeUndefined();
-			expect(await (await h.open(id, h.anotherBook())).stop()).toBe(false);
-			expect(stops).toEqual([[handle.channel, false]]);
-			expect(turns).toHaveLength(0);
-			gate.resume();
-			expect(await running).toMatchObject({ ok: true, text: "answer" });
-			expect(turns.map((t) => t.text)).toEqual(["first"]);
-		} finally {
-			gate.resume();
-			await Promise.allSettled([running]);
-		}
-	}, 15_000);
+	taskStopCases(() => ({ h, session, name, judged, card, withPi, barrier }));
 
 	for (const delay of [false, true]) {
-		const when = delay ? "candidate: delayed" : "control: immediate";
+		const when = delay ? "delayed" : "immediate";
 		test(`${when} Stop from before archive does not abort fresh input or its helper`, async () => {
 			const { handle, id, task } = session;
 			const publication = barrier();
@@ -607,7 +585,7 @@ describeDb("task ownership across publication and dispatch", () => {
 				await lookup.reached(stop);
 				if (!delay) {
 					lookup.resume();
-					expect(await stop).toBe(false);
+					expect(await stop).toBe(true);
 				}
 				await h.server.team.archive(undefined, name);
 				publication.resume();
@@ -642,7 +620,6 @@ describeDb("task ownership across publication and dispatch", () => {
 						: key === child.channel
 							? "helper"
 							: key;
-				// This comparison is a policy candidate, not a requirement that Stop follow a lease.
 				expect({
 					acknowledged,
 					accepted: stops.filter(([, ok]) => ok).map(([key]) => label(key)),
@@ -651,7 +628,7 @@ describeDb("task ownership across publication and dispatch", () => {
 					status: (await card())?.status,
 					history: (await h.book.history(id))?.messages.map((m) => m.text),
 				}).toEqual({
-					acknowledged: false,
+					acknowledged: !delay,
 					accepted: [],
 					aborted: [],
 					answered: true,

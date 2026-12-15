@@ -62,7 +62,12 @@ export function recoveryCases(fixture: () => BoardFixture) {
 		expect(posts).toEqual([
 			{
 				path: "api/tasks/brief/sessions/first/send",
-				body: { version: 5, assignmentVersion: 3, text: "Continue here" },
+				body: {
+					version: 5,
+					assignmentVersion: 3,
+					text: "Continue here",
+					requestId: expect.any(String),
+				},
 			},
 		]);
 	});

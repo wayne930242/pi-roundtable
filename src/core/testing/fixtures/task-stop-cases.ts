@@ -1,0 +1,305 @@
+import { expect, test } from "bun:test";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import type {
+	HistoryBarrier,
+	HistoryHost,
+} from "../../agents/task-run-history.test.ts";
+import type { TurnRequest } from "../../domain/ports.ts";
+import type { TaskStatusCard } from "../../modules/task-ledger/ledger.ts";
+import { FakeRunner } from "../fake-runner.ts";
+import type { RunnerHostOptions, runnerHost } from "./runner-host.ts";
+
+interface Fixture {
+	h: HistoryHost;
+	session: Awaited<ReturnType<HistoryHost["start"]>>;
+	name: string;
+	judged: unknown[];
+	card(): Promise<TaskStatusCard | undefined>;
+	withPi(
+		steps: RunnerHostOptions["steps"],
+		runner?: FakeRunner,
+	): Promise<{
+		pi: Awaited<ReturnType<typeof runnerHost>>;
+		turns: TurnRequest[];
+		stops: [string, boolean][];
+	}>;
+	barrier(): HistoryBarrier;
+}
+
+function pauseStart({ h, barrier }: Fixture, published: boolean) {
+	const gate = barrier();
+	const { startRun } = h.book;
+	h.book.startRun = async (...args) => {
+		if (!published) await gate.pause();
+		const lease = await startRun(...args);
+		if (published) await gate.pause();
+		return lease;
+	};
+	return gate;
+}
+
+export function taskStopCases(current: () => Fixture) {
+	for (const published of [false, true]) {
+		test(`identified Stop after saving, ${published ? "after" : "before"} publication, cancels instead of invoking Pi`, async () => {
+			const f = current();
+			const {
+				h,
+				session: { handle, id },
+				card,
+			} = f;
+			const { turns, stops } = await f.withPi([fauxAssistantMessage("answer")]);
+			const gate = pauseStart(f, published);
+			const running = handle.run("first");
+			try {
+				await gate.reached(running);
+				const messages = async () =>
+					(await h.book.history(id))?.messages.map((m) => m.text);
+				expect(await messages()).toEqual(["first"]);
+				expect((await card())?.status).toBe(published ? "running" : undefined);
+				const controls = await h.open(id, h.anotherBook());
+				const accepted = await controls.stop();
+				expect(turns).toHaveLength(0);
+				gate.resume();
+				const result = await running;
+				expect({
+					accepted,
+					stops,
+					invoked: turns.map((t) => t.text),
+					stopped: !result.ok && result.stopped,
+					history: await messages(),
+					status: (await card())?.status,
+				}).toEqual({
+					accepted: true,
+					stops: [],
+					invoked: [],
+					stopped: true,
+					history: ["first"],
+					status: published ? "stopped" : undefined,
+				});
+				expect(await controls.stop()).toBe(false);
+				expect(await controls.run("fresh")).toMatchObject({ ok: true });
+				expect(await messages()).toEqual(["first", "fresh", "answer"]);
+				expect(turns.map((t) => t.text)).toEqual(["fresh"]);
+			} finally {
+				gate.resume();
+				await Promise.allSettled([running]);
+			}
+		}, 15_000);
+	}
+
+	for (const change of ["restore", "takeover", "rename"]) {
+		test(`no prior card: ${change} between record and publication`, async () => {
+			const f = current();
+			const {
+				h,
+				session: { handle, id },
+				name,
+				card,
+			} = f;
+			const invoked: string[] = [];
+			h.answer(async (t) => {
+				invoked.push(t.text);
+				return { ok: true, text: "reply" };
+			});
+			const gate = pauseStart(f, false);
+			const old = handle.run("old");
+			try {
+				await gate.reached(old);
+				expect(await card()).toBeUndefined();
+				expect((await h.book.history(id))?.messages.map((m) => m.text)).toEqual(
+					["old"],
+				);
+				if (change === "restore") {
+					await h.server.team.archive(undefined, name);
+					await h.server.team.restore(name);
+				} else if (change === "rename")
+					await h.server.team.update(name, { displayName: "New label" });
+				const other =
+					change === "takeover"
+						? await h.anotherBook().startRun(id)
+						: undefined;
+				const prior = await card();
+				gate.resume();
+				const outcome = await Promise.allSettled([old]);
+				if (change === "rename") {
+					expect(invoked).toEqual(["old"]);
+					expect((await old).ok).toBe(true);
+					return;
+				}
+				expect(invoked).toEqual([]);
+				expect(outcome[0].status).toBe("rejected");
+				expect(await card()).toEqual(prior);
+				if (other) expect(await other.finish(1, "idle")).toBe(true);
+				expect((await handle.run("fresh")).ok).toBe(true);
+				expect(invoked).toEqual(["fresh"]);
+			} finally {
+				gate.resume();
+				await Promise.allSettled([old]);
+			}
+		});
+	}
+
+	for (const takeover of [false, true]) {
+		test(`Stop with a live helper after rename and progress: takeover=${takeover}`, async () => {
+			const f = current();
+			const {
+				h,
+				session: { handle, id, task },
+				name,
+				card,
+			} = f;
+			const gate = f.barrier();
+			const { turns, stops } = await f.withPi([
+				fauxAssistantMessage(
+					[
+						fauxToolCall("helper_create", {
+							display_name: "Reader",
+							prompt: "Check the sum.",
+							task: "Check the totals.",
+						}),
+					],
+					{ stopReason: "toolUse" },
+				),
+				async () => {
+					await gate.pause();
+					return fauxAssistantMessage("checked");
+				},
+				fauxAssistantMessage("answer"),
+			]);
+			const running = handle.run("totals");
+			try {
+				await gate.reached(running);
+				expect(turns).toHaveLength(2);
+				await h.book.change(task, { kind: "progress", text: "add" });
+				await h.server.team.update(name, { displayName: "New label" });
+				const other = takeover ? await h.anotherBook().startRun(id) : undefined;
+				const before = await card();
+				const accepted = await (await h.open(id, h.anotherBook())).stop();
+				expect({
+					accepted,
+					signals: stops
+						.filter(([, ok]) => ok)
+						.map(([key]) => key)
+						.sort(),
+				}).toEqual({
+					accepted: !takeover,
+					signals: takeover ? [] : turns.map((t) => t.channel).sort(),
+				});
+				expect(await card()).toEqual(before);
+				gate.resume();
+				if (other) {
+					await expect(running).rejects.toThrow();
+					expect(await other.finish(1, "idle")).toBe(true);
+				} else
+					expect(await running).toMatchObject({ ok: false, stopped: true });
+			} finally {
+				gate.resume();
+				await Promise.allSettled([running]);
+			}
+		}, 15_000);
+	}
+
+	test("a runtime miss before registration is not a cancellation; a settled turn has no Stop target", async () => {
+		const {
+			h,
+			session: { handle },
+			barrier,
+		} = current();
+		const gate = barrier();
+		let signals = 0;
+		h.server.runtime.stop = () => {
+			signals++;
+			return false;
+		};
+		h.answer(async () => {
+			await gate.pause();
+			return { ok: true, text: "answer" };
+		});
+		const running = handle.run("first");
+		try {
+			await gate.reached(running);
+			expect(await handle.stop()).toBe(false);
+			expect(signals).toBe(1);
+			gate.resume();
+			expect(await running).toMatchObject({ ok: true, text: "answer" });
+			expect(await handle.stop()).toBe(false);
+			expect(signals).toBe(1);
+		} finally {
+			gate.resume();
+			await Promise.allSettled([running]);
+		}
+	});
+
+	for (const [first, fresh, cancel] of [
+		["yes", "yes", true],
+		["yes", "no", false],
+		["no", "yes", false],
+	] as const) {
+		test(`${cancel ? "cancel" : "revoke"} judged ${first}, then a fresh ${fresh} alone decides the held action`, async () => {
+			const f = current();
+			const {
+				h,
+				session: { handle, id },
+				name,
+				judged,
+				card,
+			} = f;
+			const runner = new FakeRunner();
+			const attempt = () => [
+				fauxAssistantMessage(
+					[fauxToolCall("bash", { command: "echo note > /outside.txt" })],
+					{ stopReason: "toolUse" },
+				),
+				fauxAssistantMessage("noted"),
+			];
+			const { pi, turns } = await f.withPi(
+				[
+					...attempt(),
+					fauxAssistantMessage("context"),
+					...(fresh === "yes" ? attempt() : [fauxAssistantMessage("declined")]),
+				],
+				runner,
+			);
+			const executions = () =>
+				runner.calls.filter((c) => c.op === "exec").length;
+			await handle.run("write a note");
+			const held = await pi.heldActions(handle.channel);
+			expect(held?.calls).toHaveLength(1);
+			const gate = pauseStart(f, !cancel);
+			const old = handle.run(first);
+			try {
+				await gate.reached(old);
+				expect(judged).toEqual([first]);
+				expect((await h.book.history(id))?.messages.at(-1)?.text).toBe(first);
+				if (cancel) await handle.stop();
+				else {
+					await h.server.team.archive(undefined, name);
+					await h.server.team.restore(name);
+				}
+				gate.resume();
+				await Promise.allSettled([old]);
+				expect({
+					invoked: turns.slice(1).map((t) => t.text),
+					calls: executions(),
+					pending: await pi.heldActions(handle.channel),
+				}).toEqual({ invoked: [], calls: 0, pending: held });
+				await handle.handoff("yes");
+				expect(await pi.heldActions(handle.channel)).toEqual(held);
+				expect(executions()).toBe(0);
+				expect((await handle.run(fresh)).ok).toBe(true);
+				expect(judged).toEqual([first, fresh]);
+				expect(turns.map((t) => t.confirmed)).toEqual([
+					undefined,
+					undefined,
+					fresh === "yes" ? true : undefined,
+				]);
+				expect(executions()).toBe(fresh === "yes" ? 1 : 0);
+				expect(await pi.heldActions(handle.channel)).toBeUndefined();
+				expect((await card())?.status).toBe("idle");
+			} finally {
+				gate.resume();
+				await Promise.allSettled([old]);
+			}
+		}, 15_000);
+	}
+}
