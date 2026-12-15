@@ -13,7 +13,7 @@ import type {
 	TaskSummaryView,
 	TasksView,
 } from "../../src/api-types.ts";
-import { ApiFailure, request } from "./api.ts";
+import { ApiFailure, taskRequest } from "./api.ts";
 import { store, useSelector } from "./app-store.ts";
 import { useLive } from "./live.ts";
 import { translate as t } from "./messages.ts";
@@ -65,7 +65,7 @@ function useGrant(owner: string) {
 		) {
 			if (!active()) throw new ApiFailure(t("Task unavailable."));
 			try {
-				const response = await request<T>(path, {
+				const response = await taskRequest<T>(owner, path, {
 					signal: signal ?? scope.current?.signal,
 					...(body !== undefined && {
 						method: "POST",
