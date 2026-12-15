@@ -50,7 +50,14 @@ afterEach(() => {
 });
 
 /** Observe real Pi resource cleanup separately from opening a session and reading its files. */
-async function host(steps: FauxResponseStep[]) {
+async function host(
+	steps: FauxResponseStep[],
+	hooks: {
+		loaded?: () => void;
+		shutdown?: () => Promise<void>;
+		revision?: (opened: number) => number;
+	} = {},
+) {
 	const dir = mkdtempSync(join(tmpdir(), "task-session-"));
 	cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
 	const core = createFauxCore({ provider: "faux", models: [{ id: "faux-1" }] });
@@ -72,8 +79,10 @@ async function host(steps: FauxResponseStep[]) {
 	const held = new Map<ChannelKey, PendingConfirmation | undefined>();
 	const opened: ChannelKey[] = [];
 	const released: string[] = [];
+	const lifecycle: string[] = [];
 	cleanups.push(
 		registerSessionResourceCleanup((id) => {
+			lifecycle.push("dispose");
 			if (id) released.push(id);
 		}),
 	);
@@ -110,7 +119,25 @@ async function host(steps: FauxResponseStep[]) {
 			sessions: () => ({
 				holds: holdChain([runnerShellRule]),
 				piPackages: [],
-				plan: { tools: [], mcp: [] },
+				chatCommands: { loaded: () => hooks.loaded?.() },
+				plan: {
+					tools: [],
+					mcp: [
+						{
+							name: "lifecycle",
+							phase: "mcp",
+							snapshot: () => ({
+								revision: hooks.revision?.(opened.length) ?? 0,
+								factory: () => (pi) => {
+									pi.on("session_shutdown", async () => {
+										lifecycle.push("shutdown");
+										await hooks.shutdown?.();
+									});
+								},
+							}),
+						},
+					],
+				},
 				seeds: [],
 				prompt: [],
 				persona: () => undefined,
@@ -127,6 +154,7 @@ async function host(steps: FauxResponseStep[]) {
 		boot,
 		opened,
 		released,
+		lifecycle,
 		agents,
 		runner,
 		held,
@@ -261,6 +289,45 @@ test("only the settled task sleeps, not another task or room of the same knight"
 	expect(released).toEqual([id(1), id(1), id(0)]);
 });
 
+test("every rebuilt task session stops its extensions before Pi invalidates it", async () => {
+	const a = task();
+	const { runtime, lifecycle, opened } = await host([ok], {
+		revision: (count) => Math.min(1, count),
+		shutdown: async () => {
+			await Promise.resolve();
+			lifecycle.push("closed");
+		},
+	});
+	expect((await runtime.runTurn(turn(a, "first"))).ok).toBe(true);
+	expect(opened).toEqual([a.session, a.session]);
+	expect(lifecycle).toEqual([
+		"shutdown",
+		"closed",
+		"dispose",
+		"shutdown",
+		"closed",
+		"dispose",
+	]);
+});
+
+test("failed factory setup closes the session even if cleanup throws, preserving the original error", async () => {
+	const a = task();
+	const { runtime, lifecycle } = await host([], {
+		loaded: () => {
+			throw new Error("command registration failed");
+		},
+	});
+	cleanups.push(
+		registerSessionResourceCleanup(() => {
+			throw new Error("cleanup failed");
+		}),
+	);
+	await expect(runtime.runTurn(turn(a, "first"))).rejects.toThrow(
+		"command registration failed",
+	);
+	expect(lifecycle).toEqual(["shutdown", "dispose"]);
+});
+
 test("a failed freshness check releases the task session it just opened", async () => {
 	const a = task();
 	const { runtime, opened, released, agents } = await host([ok]);
@@ -301,19 +368,23 @@ test("failure before or after prompting releases the session and leaves the next
 test("an abort that outlives its grace releases once, without waiting for the old prompt", async () => {
 	const a = task();
 	const finish = Promise.withResolvers<void>();
-	const { runtime, opened, released } = await host([
-		async () => {
-			await finish.promise;
-			return ok();
-		},
-		ok,
-	]);
+	const { runtime, opened, released, lifecycle } = await host(
+		[
+			async () => {
+				await finish.promise;
+				return ok();
+			},
+			ok,
+		],
+		{ shutdown: () => finish.promise },
+	);
 	try {
 		const result = await runtime.runTurn({
 			...turn(a, "late"),
 			timeLimitMs: 50,
 		});
 		expect(!result.ok && result.error).toBeInstanceOf(TurnTimeoutError);
+		expect(lifecycle).toEqual(["shutdown", "dispose"]);
 		expect(released).toHaveLength(1);
 		expect((await runtime.runTurn(turn(a, "next"))).ok).toBe(true);
 		expect(opened).toEqual([a.session, a.session]);

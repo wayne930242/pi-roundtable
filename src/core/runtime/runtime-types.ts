@@ -264,6 +264,8 @@ export interface ChannelSession {
 	/** Whether the session was built with the workspace used by attach_file. */
 	hasWorkspace: boolean;
 	session: AgentSession;
+	/** Closes a task's extensions before disposing of its Pi session. */
+	dispose(): void | Promise<void>;
 	/** Read by the active-tools extension at the start of every run. */
 	tools: readonly string[];
 	/** The session tools' revisions the session was built with, as revisionsKey. */

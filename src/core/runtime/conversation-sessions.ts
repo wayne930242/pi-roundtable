@@ -95,9 +95,7 @@ export class ConversationSessions {
 		// A withdrawal after this must not touch what a later runtime keeps for the same conversations.
 		for (const { gate } of this.#gates.values()) gate.abandon();
 		for (const pending of this.#sessions.values()) {
-			void pending
-				.then(({ session }) => session.dispose())
-				.catch(() => undefined);
+			void pending.then((current) => current.dispose()).catch(() => undefined);
 		}
 		this.#sessions.clear();
 	}
@@ -297,8 +295,8 @@ export class ConversationSessions {
 				{ channel: key },
 				"the conversation's place in the runner changed; starting its session there",
 			);
-			channelSession.session.dispose();
 			this.#sessions.delete(key);
+			await channelSession.dispose();
 			await this.#forgetGate(key);
 			return open();
 		}
@@ -308,8 +306,8 @@ export class ConversationSessions {
 			{ channel: key },
 			`${stale}; rebuilding the session`,
 		);
-		channelSession.session.dispose();
 		this.#sessions.delete(key);
+		await channelSession.dispose();
 		return open();
 	}
 
@@ -370,27 +368,28 @@ export class ConversationSessions {
 			entry = this.session(key, request);
 			return entry;
 		};
-		const drop = () => {
+		let closing: Promise<void> | undefined;
+		const dispose = () => {
 			if (!entry || this.#sessions.get(key) !== entry) return;
 			this.#sessions.delete(key);
-			return entry;
+			closing = entry
+				.then((current) => current.dispose())
+				.catch((error: unknown) => {
+					this.#options.logger.warn(
+						{ channel: key, err: error },
+						"session cleanup failed",
+					);
+				});
 		};
 		return {
 			channelSession: this.#freshSession(key, request, open),
-			drop,
+			abortable: (session: AgentSession) => ({
+				abort: () => session.abort(),
+				dispose,
+			}),
 			[Symbol.asyncDispose]: async () => {
-				if (!request.agent?.task) return;
-				const pending = drop();
-				if (!pending) return;
-				try {
-					const { session } = await pending;
-					session.dispose();
-				} catch (error) {
-					this.#options.logger.warn(
-						{ channel: key, err: error },
-						"task session cleanup failed",
-					);
-				}
+				if (request.agent?.task) dispose();
+				await closing;
 			},
 		};
 	}
@@ -407,9 +406,7 @@ export class ConversationSessions {
 	async forget(channel: ChannelKey): Promise<void> {
 		const pending = this.#sessions.get(channel);
 		this.#sessions.delete(channel);
-		await pending
-			?.then(({ session }) => session.dispose())
-			.catch(() => undefined);
+		await pending?.then((current) => current.dispose()).catch(() => undefined);
 		this.#slots.delete(channel);
 		this.usage.delete(channel);
 		this.judged.delete(channel);

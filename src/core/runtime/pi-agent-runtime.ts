@@ -241,14 +241,13 @@ export class PiAgentRuntime implements AgentRuntime {
 			selection.yoloEnabled,
 		);
 		// A model that ignores the abort must not hold the turn: its session is disposed of instead.
-		const guard = new AbortGuard(session, {
+		const guard = new AbortGuard(lease.abortable(session), {
 			graceMs: this.#options.turnAbortGraceMs,
 			onGiveUp: () => {
 				logger.error(
 					{ channel: request.channel },
 					"turn did not stop after its abort; disposing of its session",
 				);
-				lease.drop();
 			},
 		});
 		const { budget } = limits;
