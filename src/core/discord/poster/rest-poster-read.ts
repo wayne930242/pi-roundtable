@@ -1,8 +1,43 @@
-import { Routes } from "discord.js";
+import {
+	ButtonStyle,
+	ChannelType,
+	ComponentType,
+	MessageFlags,
+	MessageType,
+	Routes,
+} from "discord.js";
 import type { DiscordMessage, DiscordPoster, RecentMessage } from "./poster.ts";
+import {
+	checkDirectCardLookup,
+	DIRECT_CARD_WINDOW,
+	uniqueCard,
+} from "./poster-bot-card.ts";
 import { checkSnowflake } from "./poster-checks.ts";
 import { DiscordPosterError, failure } from "./poster-errors.ts";
-import { type DiscordRest, object, text } from "./rest-poster-core.ts";
+import { object, type RestCore, text } from "./rest-poster-core.ts";
+
+function children(value: unknown) {
+	const { components } = object(value);
+	return Array.isArray(components) ? components.map(object) : [];
+}
+
+/** Match the link button at the exact nesting cardBody emits, not URLs in text or media. */
+function hasLink(message: unknown, url: string): boolean {
+	const [container] = children(message);
+	return (
+		container?.type === ComponentType.Container &&
+		children(container).some(
+			(row) =>
+				row.type === ComponentType.ActionRow &&
+				children(row).some(
+					(button) =>
+						button.type === ComponentType.Button &&
+						button.style === ButtonStyle.Link &&
+						button.url === url,
+				),
+		)
+	);
+}
 
 /** How many pins Discord lists in a page, and how many pages the poster reads (250 pins, the most a channel keeps). */
 const PIN_PAGE = 50;
@@ -11,11 +46,59 @@ const PIN_PAGES = 5;
 /** The poster's pin calls and the reads of messages. */
 export type ReadOperations = Pick<
 	DiscordPoster,
-	"pin" | "unpin" | "pinnedIds" | "message" | "recentMessages"
+	| "pin"
+	| "unpin"
+	| "pinnedIds"
+	| "message"
+	| "recentMessages"
+	| "findDirectCard"
 >;
 
-export function readOperations(rest: DiscordRest): ReadOperations {
+export function readOperations({ rest, bot }: RestCore): ReadOperations {
 	return {
+		async findDirectCard(channelId, linkUrl) {
+			checkDirectCardLookup(channelId, linkUrl);
+			const channel = object(
+				await rest.get(Routes.channel(channelId)).catch((error: unknown) => {
+					throw failure("checking a direct channel", error);
+				}),
+			);
+			if (
+				channel.id !== channelId ||
+				channel.type !== ChannelType.DM ||
+				channel.guild_id !== undefined
+			)
+				throw new DiscordPosterError("rejected", "expected a direct channel");
+			const mine = await bot();
+			const listed = await rest
+				.get(Routes.channelMessages(channelId), {
+					query: new URLSearchParams({ limit: String(DIRECT_CARD_WINDOW) }),
+				})
+				.catch((error: unknown) => {
+					throw failure("finding a direct card", error);
+				});
+			if (!Array.isArray(listed))
+				throw new DiscordPosterError(
+					"rejected",
+					"Discord returned no message list",
+				);
+			const matches: string[] = [];
+			for (const entry of listed) {
+				const message = object(entry);
+				if (
+					message.channel_id !== channelId ||
+					message.type !== MessageType.Default ||
+					message.webhook_id !== undefined ||
+					object(message.author).id !== mine ||
+					typeof message.flags !== "number" ||
+					!(message.flags & MessageFlags.IsComponentsV2) ||
+					!hasLink(message, linkUrl)
+				)
+					continue;
+				matches.push(checkSnowflake("a message", text(message.id) ?? ""));
+			}
+			return uniqueCard(channelId, matches);
+		},
 		async pin(channelId, messageId) {
 			checkSnowflake("a channel", channelId);
 			checkSnowflake("a message", messageId);

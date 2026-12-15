@@ -369,14 +369,22 @@ export interface DiscordPoster extends MemberRoles {
 		channelId: string,
 		post: { content: string; mentions?: readonly string[] },
 	): Promise<PostedMessage>;
-	/** Posts a card as the bot, into a text channel or a thread; it pings nobody. */
-	sayCard(channelId: string, card: DiscordCard): Promise<PostedMessage>;
+	/** Posts as the bot without pings. `silent` suppresses push and desktop notifications. Reuse a bot-wide unique `nonce` (1–25 ASCII letters, digits, `_` or `-`) only for retries within a few minutes. */
+	sayCard(
+		channelId: string,
+		card: DiscordCard,
+		options?: { silent?: boolean; nonce?: string },
+	): Promise<PostedMessage>;
+	/** Searches the last 100 messages of a DM for this bot's V2 card with that exact link button. Rejects multiple matches. */
+	findDirectCard(
+		channelId: string,
+		linkUrl: string,
+	): Promise<PostedMessage | undefined>;
 	/**
-	 * Replaces a card the bot posted, keeping it a Components V2 message. A message posted without
-	 * the flag cannot become a card: `rejected` (delete it and post a new card). Discord refuses the
-	 * edit of any message in an archived thread (`rejected`, code 50083): call `setThreadArchived(id,
-	 * false)` first. The one exception is a forum post's first message (`messageId` equal to
-	 * `channelId`), where the poster opens the archived post again itself.
+	 * Replaces the bot's card without changing its kind. A plain message cannot become a card
+	 * (`rejected`): delete it and post a new one. In an archived thread call `setThreadArchived(id, false)`
+	 * first or the edit is `rejected` (50083). For a forum post's first message (`messageId` equal to
+	 * `channelId`) the poster reopens the post itself.
 	 */
 	editCard(
 		channelId: string,

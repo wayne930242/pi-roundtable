@@ -34,6 +34,8 @@ export interface FakePosterMessage {
 	at: number;
 	/** The card, for a message `sayCard` or `postCard` posted; `content` then holds its text. */
 	card?: DiscordCard;
+	/** The bot suppressed push and desktop notifications when it posted this card. */
+	silent?: true;
 	/** Discord's message type; absent for an ordinary message, 6 for the notice a pin makes. */
 	type?: number;
 	/** For a pin notice: the message that was pinned. */

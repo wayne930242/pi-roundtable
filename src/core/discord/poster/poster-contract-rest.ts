@@ -1,4 +1,4 @@
-import { REST } from "discord.js";
+import { MessageFlags, REST } from "discord.js";
 import { DiscordEmulator } from "../../testing/discord-api-emulator.ts";
 import {
 	BOT_ID,
@@ -37,6 +37,11 @@ export function restSubject(
 		world: {
 			guildId: GUILD,
 			channel: (id) => void emulator.addChannel(id, GUILD),
+			directChannel: (id) => void emulator.addChannel(id, "", { type: 1 }),
+			silent: (channelId, messageId) =>
+				((message(channelId, messageId)?.flags ?? 0) &
+					MessageFlags.SuppressNotifications) !==
+				0,
 			category: (id) => void emulator.addChannel(id, GUILD, { type: 4 }),
 			forum: (id) => void emulator.addChannel(id, GUILD, { type: 15 }),
 			member: (userId, names) =>

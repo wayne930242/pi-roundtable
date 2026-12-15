@@ -29,6 +29,8 @@ export interface PosterWorld {
 	/** The guild every channel of a scenario is in. */
 	readonly guildId: string;
 	channel(id: string): void;
+	directChannel(id: string): void;
+	silent(channelId: string, messageId: string): boolean;
 	category(id: string): void;
 	/** A forum channel with no tags. */
 	forum(id: string): void;
