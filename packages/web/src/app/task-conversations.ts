@@ -1,7 +1,5 @@
-import type { SQL } from "bun";
 import {
-	type AgentServer,
-	isHelper,
+	type AgentTeam,
 	type LedgerTask,
 	type OpenTaskConversation,
 	type Speaker,
@@ -153,8 +151,7 @@ export class TaskConversations {
 	readonly #running = new Set<string>();
 
 	constructor(
-		private readonly agents: Pick<AgentServer, "team" | "directory">,
-		private readonly sql: SQL,
+		private readonly team: Pick<AgentTeam, "taskConversation">,
 		private readonly origin: string,
 	) {}
 
@@ -183,8 +180,7 @@ export class TaskConversations {
 			await recheck();
 			return response;
 		}
-		const { team } = this.agents;
-		const open = team.taskConversation?.bind(team);
+		const open = this.team.taskConversation?.bind(this.team);
 		if (request.method !== "POST" || !open) throw missing();
 		if (
 			parts.length !== 0 &&
@@ -244,8 +240,7 @@ export class TaskConversations {
 		let current = task;
 		if (op.action === "resume") {
 			await recheck();
-			await this.#checkClosed(task, claim.owner);
-			current = await book.change(task, { kind: "reopen" });
+			current = await book.reopenSession(task, conversationId);
 		}
 		if (op.action === "start") {
 			const page = await book.history(conversationId, { limit: 1 });
@@ -287,20 +282,6 @@ export class TaskConversations {
 			version: current.version,
 			status: result.ok ? "answered" : result.stopped ? "stopped" : "failed",
 		} satisfies TaskTurnView);
-	}
-
-	/** A closed link never resolves. Reject a removed and recreated definition before the
-	 * version-checked reopen, not after changing the task. Only the ledger can grant execution. */
-	async #checkClosed(task: LedgerTask, owner: Speaker) {
-		const { team, directory } = this.agents;
-		const agent = task.assignee ? directory.agent(task.assignee) : undefined;
-		if (agent?.status !== "active" || isHelper(agent)) throw conflict();
-		const [current] = await this.sql`
-			SELECT 1 FROM ledger_tasks t JOIN agents a ON a.guild_id = t.team_id AND a.name = t.assignee
-			WHERE t.team_id = ${team.teamId ?? team.guildId} AND t.owner_id = ${owner.principalId}
-				AND t.id = ${task.id} AND t.version = ${task.version} AND a.status = 'active'
-				AND a.parent IS NULL AND extract(epoch FROM a.created_at)::text = t.assignee_generation`;
-		if (!current) throw conflict();
 	}
 
 	/** The app normally relays agent errors verbatim. A task must not disclose those details. */

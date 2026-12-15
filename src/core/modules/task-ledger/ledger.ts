@@ -143,6 +143,12 @@ export interface TaskLedgerView {
 		conversationId: string,
 		fileId: string,
 	): Promise<ReplyFile | undefined>;
+	/** Manager only. Reopen a closed task only if this exact conversation still belongs to its
+	 * current assignment and agent definition. No new link or turn. */
+	reopenSession(
+		task: Pick<TaskSummary, "id" | "version">,
+		conversationId: string,
+	): Promise<LedgerTask>;
 	/** For a manager to resume an open task on its current agent. Does not start a turn. */
 	resolveSession(conversationId: string): Promise<TaskSession | undefined>;
 	/** Managers only. Call once inside the conversation queue when the verified turn starts. */

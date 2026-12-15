@@ -27,6 +27,12 @@ import {
 import type { CardEvent } from "./status-flow.ts";
 import { project, statusCards } from "./status-store.ts";
 
+function checkRevision(id: string, version: number) {
+	text(id);
+	if (!Number.isSafeInteger(version) || version < 1)
+		throw new TaskLedgerError("invalid");
+}
+
 export function ledgerService(sql: SQL, host: LedgerHost): TaskLedger {
 	const listeners = new Set<(book: Actor) => Promise<void>>();
 	function view(authorize: ReturnType<typeof bindActor>): TaskLedgerView {
@@ -69,9 +75,7 @@ export function ledgerService(sql: SQL, host: LedgerHost): TaskLedger {
 			},
 			async change({ id, version }, input) {
 				const change = command(input);
-				text(id);
-				if (!Number.isSafeInteger(version) || version < 1)
-					throw new TaskLedgerError("invalid");
+				checkRevision(id, version);
 				return write((tx, actor) =>
 					applyChange(tx, host, actor, id, version, change),
 				);
@@ -102,6 +106,29 @@ export function ledgerService(sql: SQL, host: LedgerHost): TaskLedger {
 				return run((tx, actor) =>
 					historyFile(tx, actor, conversationId, fileId),
 				);
+			},
+			async reopenSession({ id, version }, conversationId) {
+				checkRevision(id, version);
+				text(conversationId);
+				return write(async (tx, actor) => {
+					if (!actor.manager) throw new TaskLedgerError("denied");
+					// Only this transaction sees the tentative reopen. The task remains locked
+					// while managerSession checks the exact link and locks the live definition.
+					// A refusal rolls back the revision, event and cards before any notification.
+					const change = await applyChange(tx, host, actor, id, version, {
+						kind: "reopen",
+					});
+					// Never lock a second task for a mismatched conversation.
+					if (
+						!change.result.sessions.some(
+							(s) => s.conversationId === conversationId,
+						)
+					)
+						throw new TaskLedgerError("conflict");
+					const live = await managerSession(tx, host, actor, conversationId);
+					if (live?.id !== id) throw new TaskLedgerError("conflict");
+					return change;
+				});
 			},
 			async resolveSession(conversationId) {
 				text(conversationId);

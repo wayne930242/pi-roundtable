@@ -7,6 +7,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { ownerAttachmentDir } from "../attachments/attachment-dir.ts";
 import { DISCORD, type DiscordServices } from "../builtin/discord.ts";
+import { TASK_LEDGER } from "../builtin/task-ledger.ts";
 import { type RoundtableConfig, resolveConfig } from "../config/config.ts";
 import type { ConversationPort } from "../contract/channels.ts";
 import type { AgentRuntime } from "../contract/runtime.ts";
@@ -23,11 +24,13 @@ import type {
 import { commandGuard, ownerRootCommand } from "../discord/owner-command.ts";
 import type { DiscordPoster } from "../discord/poster/poster.ts";
 import type { DiscordVoice } from "../discord/voice/voice.ts";
+import type { TurnResult } from "../domain/conversation.ts";
 import type {
 	AgentTurnScope,
 	ChannelKey,
 	SessionContext,
 } from "../domain/sessions.ts";
+import { taskHistoryWriter } from "../domain/task-history.ts";
 import { defineRoundtable, discordOwnerOf } from "../host/define-roundtable.ts";
 import { Roundtable } from "../host/host.ts";
 import { type Speaker, THE_SPEAKER } from "../identity/speakers.ts";
@@ -115,6 +118,13 @@ export interface TestHost {
 		args: Record<string, unknown>,
 		options?: { speaker?: Speaker; channel?: ChannelKey },
 	): Promise<HoldDescription | undefined>;
+	/** Seed a visible request and result on this test host's live task link without a model turn. */
+	seedTaskTurn(
+		principalId: string,
+		conversationId: string,
+		text: string,
+		result: TurnResult,
+	): Promise<void>;
 	/** Stops the host, services first-started last. */
 	stop(): Promise<void>;
 }
@@ -449,6 +459,25 @@ export async function testHost(
 			context
 				.sessions()
 				.holds.inTurn?.(name, args, {}, toolTurn(toolSession(call), undefined)),
+		async seedTaskTurn(principalId, conversationId, text, result) {
+			const speaker = await context.services
+				.get(IDENTITY)
+				.speakerFor(principalId);
+			const book = context.services.get(TASK_LEDGER).forOwner(speaker);
+			const session = await book.resolveSession(conversationId);
+			const write = taskHistoryWriter(book);
+			if (!session || !write)
+				throw new Error("No live task session on this test host");
+			const finish = await write({
+				principalId,
+				channel: `agenttask:${conversationId}`,
+				session,
+				turnId: crypto.randomUUID(),
+				role: "user",
+				text,
+			});
+			await finish(result);
+		},
 		stop: async () => {
 			await roundtable.shutdown("test");
 			if (tools) rmSync(tools, { recursive: true, force: true });

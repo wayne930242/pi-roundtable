@@ -350,7 +350,7 @@ export class OwnerApp {
 					options.taskLedger,
 					agents.directory,
 					options.authenticator,
-					new TaskConversations(agents, options.database, options.origin),
+					new TaskConversations(agents.team, options.origin),
 				),
 			}),
 			...(options.workspace ? { workspace: options.workspace } : {}),

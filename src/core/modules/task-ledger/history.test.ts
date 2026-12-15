@@ -298,6 +298,75 @@ describeDb("task workspace history", () => {
 		expect(h.turns()).toBe(0);
 	});
 
+	test("a guarded reopen commits only for this owner's exact current assignment, without cloning or starting", async () => {
+		const first = await start(h.owner);
+		const old = latest(first);
+		const away = await h.owner.change(first, {
+			kind: "assign",
+			agent: "scribe",
+		});
+		const back = await h.owner.change(away, { kind: "assign", agent: "scout" });
+		const task = await h.owner.change(back, { kind: "newSession" });
+		const current = latest(task);
+		const id = current.conversationId;
+		const sibling = await h.owner.change(task, { kind: "newSession" });
+		const foreign = latest(await start(h.owner));
+		const lease = await h.owner.startRun(id);
+		await lease.finish(1, "idle");
+		const closed = await h.owner.change(sibling, { kind: "archive" });
+		const cards = await h.owner.statusCards();
+		let notifications = 0;
+		const off = await h.owner.onStatusChange(() => {
+			notifications++;
+		});
+		try {
+			for (const wrong of [
+				old.conversationId,
+				foreign.conversationId,
+				crypto.randomUUID(),
+			]) {
+				await expect(
+					h.owner.reopenSession(closed, wrong),
+				).rejects.toMatchObject({ code: "conflict" });
+			}
+			await expect(h.owner.reopenSession(sibling, id)).rejects.toMatchObject({
+				code: "conflict",
+			});
+			await expect(h.other.reopenSession(closed, id)).rejects.toMatchObject({
+				code: "not-found",
+			});
+			await expect(
+				h.worker(current).reopenSession(closed, id),
+			).rejects.toMatchObject({ code: "denied" });
+			expect(await h.owner.get(task.id)).toEqual(closed);
+			expect(await h.owner.statusCards()).toEqual(cards);
+			expect(notifications).toBe(0);
+			const opened = await h.coordinator.reopenSession(closed, id);
+			expect(opened).toMatchObject({
+				id: task.id,
+				version: closed.version + 1,
+				status: "open",
+				sessions: sibling.sessions,
+			});
+			expect(opened.history.at(-1)?.change).toEqual({ kind: "reopen" });
+			expect(await h.owner.resolveSession(id)).toEqual(current);
+			expect(notifications).toBe(1);
+			await expect(h.owner.reopenSession(opened, id)).rejects.toMatchObject({
+				code: "transition",
+			});
+			const done = await h.owner.change(opened, { kind: "complete" });
+			const attempts = await Promise.allSettled([
+				h.owner.reopenSession(done, id),
+				h.coordinator.reopenSession(done, latest(sibling).conversationId),
+			]);
+			expect(attempts.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+			expect((await h.owner.get(task.id))?.version).toBe(done.version + 1);
+			expect(h.turns()).toBe(0);
+		} finally {
+			off();
+		}
+	});
+
 	for (const kind of ["archive", "complete"] as const) {
 		test(`reopening after ${kind} permits fresh turns, never stale completions or request retries`, async () => {
 			const task = await start(h.owner);

@@ -3511,8 +3511,12 @@ The returned `TaskConversation` checks the assignment again before each operatio
 Use `run(text)` for the person's message and `handoff(text)` for a handoff summary.
 
 `book.list({ query })` searches completed and archived tasks too, and `book.get(id)` includes their history.
-A `reopen` change keeps the same task and session links.
-Pass the version the caller saw to `change`; on `TaskLedgerError` with code `conflict`, read the task again.
+For a completed or archived task, a manager can call `await book.reopenSession({ id, version }, conversationId)` before continuing the chosen conversation.
+The ledger checks the revision, the link to this task, the current assignment and the original knight definition in the same transaction that reopens the task.
+If another knight took over, even if the old name was assigned again, the task stays closed.
+This call neither creates a conversation nor starts a turn.
+To reopen the task without choosing a conversation, use `book.change({ id, version }, { kind: "reopen" })`; the existing links stay in its history.
+Pass the version the caller saw to either call; on `TaskLedgerError` with code `conflict`, read the task again.
 
 In a tool, call `ledger.forTurn(turn)` with the host's `ToolTurn`.
 Never pass the turn's speaker to `forOwner` or construct a turn from tool arguments.
@@ -4656,6 +4660,7 @@ It returns:
 | `sessionContext(scope?)` | A `SessionContext` as the runtime builds it, with the real compaction wrapper |
 | `runTool(name, args, { speaker?, channel?, origin? })` | Runs a contributed tool in the owner's session as the speaker on the channel (the owner's channel by default), as `testPlugin`'s `runTool` does, and gives the text the model would read: a tool that throws throws, a refusal (`ToolRefusal`) comes back as its text, and a tool no plugin added throws a `PluginError` |
 | `hold(name, args, { speaker?, channel? })` | What the tool's hold shows for the call, asked as a turn of that speaker on that channel asks it, or `undefined` when the call runs without an approval |
+| `seedTaskTurn(principalId, conversationId, text, result)` | Records a request and its result on the test host through the task ledger, without running a turn. The owner needs a live session on this host. |
 | `stop()` | Stops the host; call it when the test ends |
 
 `useEagerCatalog()` sets a catalog that marks every text and uses a foreign time zone.

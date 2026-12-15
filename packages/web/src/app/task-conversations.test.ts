@@ -167,7 +167,8 @@ async function boot() {
 		switchBook: ledger.forOwner(
 			await services.get(IDENTITY).speakerFor(principal("switch")),
 		),
-		sql: host.context.database(),
+		seedTaskTurn: host.seedTaskTurn,
+		onboarding: services.get(WEB_APP).onboarding,
 		async stop() {
 			for (const finish of pending.values())
 				finish({ ok: true, text: "cleanup" });
@@ -185,6 +186,7 @@ describeDb("the owner's task conversations over HTTP", () => {
 	afterAll(async () => app?.stop());
 
 	async function prepare(task: LedgerTask) {
+		if (!task.assignee) throw new Error("expected an assigned fixture");
 		const response = await rest(app, path(task.id), post(revision(task)));
 		expect(response.status).toBe(200);
 		const receipt = (await response.json()) as TaskSessionReceipt;
@@ -559,6 +561,8 @@ describeDb("the owner's task conversations over HTTP", () => {
 		expect(
 			(await rest(app, `${switched}/history`, { who: "switch" })).status,
 		).toBe(404);
+		// Run the identity-switching gate step again, not its five-second memo.
+		app.onboarding.changed(principal("switch"));
 		expect(
 			(
 				await rest(app, `${switched}/send`, {
@@ -575,18 +579,25 @@ describeDb("the owner's task conversations over HTTP", () => {
 		const task = await app.book.create({ assignee: "scout" });
 		const { session, version } = await prepare(task);
 		const route = target(session);
-		const { sql } = app;
-		// Seed a stored result, including a legacy unsafe name, without invoking a runtime writer.
-		const turn = crypto.randomUUID();
-		const first = crypto.randomUUID();
-		const reply = crypto.randomUUID();
-		const file = crypto.randomUUID();
 		const bytes = new TextEncoder().encode("<svg onload='bad()'/>");
-		await sql`INSERT INTO ledger_messages (id, conversation_id, turn_id, open_version, role, body) VALUES
-			(${first}, ${session.conversationId}, ${turn}, ${version}, 'handoff', 'stored context'),
-			(${reply}, ${session.conversationId}, ${turn}, ${version}, 'assistant', 'saved answer')`;
-		await sql`INSERT INTO ledger_result_files (id, message_id, slot, name, data) VALUES
-			(${file}, ${reply}, 0, ${"/private/secret\\\u6587\u202e\u4ef6\r\n'(*).svg"}, ${bytes})`;
+		await app.seedTaskTurn(
+			principal("owner"),
+			session.conversationId,
+			"stored context",
+			{
+				ok: true,
+				text: "saved answer",
+				thinking: "private thoughts",
+				files: [{ name: "\u6587\u202e\u4ef6'(*).svg", data: bytes }],
+			},
+		);
+		const stored = await app.book.history(session.conversationId);
+		const [request, answer] = stored?.messages ?? [];
+		const file = answer?.files[0]?.id;
+		if (!request || !answer || !file)
+			throw new Error("missing task test fixture");
+		const { id: first, turnId: turn } = request;
+		const reply = answer.id;
 		const assigned = await app.book.change(
 			{ id: task.id, version },
 			{ kind: "assign", agent: "guide" },
@@ -606,7 +617,7 @@ describeDb("the owner's task conversations over HTTP", () => {
 				{
 					id: first,
 					turnId: turn,
-					role: "handoff",
+					role: "user",
 					text: "stored context",
 					at: expect.any(String),
 					files: [],
