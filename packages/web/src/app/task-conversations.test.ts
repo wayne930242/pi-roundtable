@@ -143,7 +143,11 @@ describeDb("the owner's task conversations over HTTP", () => {
 			version,
 			status: "answered",
 		});
-		expect(app.holds.length).toBe(checks);
+		// No approval check before dispatch. Only the final status reads the remaining hold.
+		expect(app.holdsAtDispatch[before]).toBe(checks);
+		expect(app.holds.slice(checks)).toEqual([
+			`agenttask:${session.conversationId}`,
+		]);
 		expect(app.turns.length).toBe(before + 1);
 		const request = app.turns[before];
 		expect(request?.provenance).toBe("handoff");

@@ -27,6 +27,7 @@ export async function boot() {
 	const turns: TurnRequest[] = [];
 	const stops: string[] = [];
 	const holds: string[] = [];
+	const holdsAtDispatch: number[] = [];
 	const checks = new Map<string, Promise<void>>();
 	const expiresAt = new Date(Date.now() + 3_600_000);
 	const pending = new Map<string, (value: TurnResult) => void>();
@@ -56,6 +57,7 @@ export async function boot() {
 		},
 		runtime: {
 			async runTurn(request) {
+				holdsAtDispatch.push(holds.length);
 				turns.push(request);
 				if (request.text.includes("hold-open"))
 					return new Promise<TurnResult>((resolve) =>
@@ -141,6 +143,7 @@ export async function boot() {
 		socket,
 		turns,
 		holds,
+		holdsAtDispatch,
 		checks,
 		expiresAt,
 		queue,

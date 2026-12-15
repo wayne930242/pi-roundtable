@@ -18,7 +18,6 @@ import {
 	type SessionPlan,
 	type ToolSelection,
 } from "../domain/sessions.ts";
-import { isTaskHelperChannel } from "../domain/task-channel.ts";
 import { THE_SPEAKER } from "../identity/speakers.ts";
 import type { LinkedSessions } from "../plugin-api/plugin.ts";
 import { toolTurn } from "../plugin-api/tool-turn.ts";
@@ -63,6 +62,7 @@ import {
 import {
 	memoryReader,
 	sessionAddressee,
+	sessionMemory,
 	turnAddressee,
 } from "./session-conversation.ts";
 import type { SessionFactoryDeps } from "./session-factory-deps.ts";
@@ -283,15 +283,9 @@ export class SessionFactory {
 		const addressee = agent
 			? THE_SPEAKER
 			: sessionAddressee(conversation, this.#options.owner);
-		// A one-call helper reports into shared history. Never load personal memory into its
-		// prompt, even if the memory addon registers independently of the selected tools.
-		const memory =
-			agent && isTaskHelperChannel(agent.session)
-				? "none"
-				: (worker?.memory ??
-					(agent
-						? "speaker"
-						: (this.link().personaMemory?.(kind) ?? "speaker")));
+		const memory = sessionMemory(agent, worker, () =>
+			this.link().personaMemory?.(kind),
+		);
 		// The running turn is the conversation's: an agent's seat in a group, or its own channel; a
 		// worker's is the turn that started it.
 		const turnKey = worker?.turn ?? agent?.session ?? channel;
