@@ -4,6 +4,7 @@ import { SHELL_TOOLS } from "../modules/host-shell/shell-policy.ts";
 import { isHelper } from "./agent-rules.ts";
 import {
 	AGENT_TOOLS,
+	CREATE_AGENT_TOOL,
 	HELPER_TOOLS,
 	MESSAGE_AGENT_TOOL,
 	WITHHELD_FROM_HELPERS,
@@ -28,6 +29,7 @@ export function teamSelection(
 	const helper =
 		scope !== undefined && isHelper(options.store?.agent(scope.name));
 	const kept = (tool: string): boolean =>
+		!(scope?.task && tool === CREATE_AGENT_TOOL) &&
 		!(
 			helper &&
 			(WITHHELD_FROM_HELPERS.includes(tool) ||

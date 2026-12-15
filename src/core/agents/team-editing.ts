@@ -5,6 +5,7 @@ import {
 import { parseChannelKey } from "../contract/surface.ts";
 import { AgentError } from "../domain/errors.ts";
 import type { AgentTurnScope } from "../domain/ports.ts";
+import { isTaskChannel } from "../domain/task-channel.ts";
 import { SYSTEM_PRINCIPAL } from "../identity/principal-store.ts";
 import { addressee, type Speaker } from "../identity/speakers.ts";
 import type { ConversationModes } from "../modes/conversation-modes.ts";
@@ -115,6 +116,11 @@ export class TeamEditing {
 			longRunning?: boolean;
 		},
 	): Promise<string> {
+		// The opening turn would fall back to a permanent room, outside the task's claim.
+		if (caller.task || isTaskChannel(caller.session))
+			throw new AgentError(
+				"agent_create is unavailable in a task conversation.",
+			);
 		this.#refuseSkillsOff(input.skills);
 		const speaker = this.#ctx.turns.speakerOf(caller);
 		if (!speaker)

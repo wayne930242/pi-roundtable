@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ResolvedRouting } from "../config/routing.ts";
 import type { InboundMessage } from "../contract/channels.ts";
 import { discordKey } from "../contract/discord-key.ts";
-import type { AgentTurnScope } from "../domain/sessions.ts";
+import type { AgentTurnScope, ChannelKey } from "../domain/sessions.ts";
 import type { Speaker } from "../identity/speakers.ts";
 import {
 	currentRecord,
@@ -38,7 +38,7 @@ const NEW_AGENT = {
  * A team editing over an in-memory store whose opening task is recorded: `working` is the channel
  * of the caller's turn, and `routing` the host's table, or none for the defaults.
  */
-function editing(working: string | undefined, routing?: ResolvedRouting) {
+function editing(working: ChannelKey, routing?: ResolvedRouting) {
 	const rows = new Map<string, Agent>();
 	const opened: string[] = [];
 	const records: (TurnRecord | undefined)[] = [];
@@ -85,7 +85,7 @@ function editing(working: string | undefined, routing?: ResolvedRouting) {
 				opened.push(channel);
 				records.push(currentRecord());
 			},
-			workingIn: () => working,
+			turnChannel: () => working,
 		},
 		changed: () => undefined,
 	} as unknown as TeamContext;
@@ -106,7 +106,9 @@ describe("the opening task's place (R8)", () => {
 		expect(await create(editing("discord:ch-coordinator"))).toEqual([
 			"discord:ch-scout",
 		]);
-		expect(await create(editing(undefined))).toEqual(["discord:ch-scout"]);
+		expect(await create(editing("other:request"))).toEqual([
+			"discord:ch-scout",
+		]);
 	});
 
 	test("by rule an opening task always runs in the primary place; by default the asking surface wins", async () => {
@@ -125,7 +127,7 @@ describe("the opening task's place (R8)", () => {
 		expect(await create(editing("discord:ch-coordinator", byOrigin))).toEqual([
 			"discord:ch-scout",
 		]);
-		expect(await create(editing(undefined, byOrigin))).toEqual([
+		expect(await create(editing("other:request", byOrigin))).toEqual([
 			"app:agent.scout",
 		]);
 	});
@@ -135,7 +137,7 @@ describe("the opening task's place (R8)", () => {
 			agents: { "*": { primary: "discord" } },
 			places: {},
 		};
-		const f = editing(undefined, routing);
+		const f = editing(SCOPE.home, routing);
 		await f.editing.createFor(OWNER, { ...NEW_AGENT, openIn: "app" });
 		await Bun.sleep(5);
 		expect(f.opened).toEqual(["app:agent.scout"]);

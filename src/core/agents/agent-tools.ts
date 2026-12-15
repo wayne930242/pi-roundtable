@@ -28,6 +28,9 @@ import { helperToolDefs } from "./helper-tools.ts";
 import { placedAfter, ROOM_GROUP, roomToolDefs } from "./room-tools.ts";
 import type { RoomOps } from "./team-rooms.ts";
 
+/** A permanent knight starts work in a room, never in a task conversation. */
+export const CREATE_AGENT_TOOL = "agent_create";
+
 /** The tool that hands a request to another agent; a group seat has none. */
 export const MESSAGE_AGENT_TOOL = "message_agent";
 
@@ -47,7 +50,7 @@ export const AGENT_TOOLS = [
 	"agent_list",
 	"agent_get",
 	"agent_update",
-	"agent_create",
+	CREATE_AGENT_TOOL,
 	...HELPER_TOOLS,
 	AVATAR_TOOL,
 	MESSAGE_AGENT_TOOL,
@@ -63,7 +66,7 @@ export const AGENT_TOOLS = [
  * plugin adds, such as a surface's arranging of its places, say so with `withheldFromHelpers`.
  */
 export const WITHHELD_FROM_HELPERS: readonly string[] = [
-	"agent_create",
+	CREATE_AGENT_TOOL,
 	...HELPER_TOOLS,
 	"group_create",
 	"group_update",
@@ -188,7 +191,7 @@ function toolDefs(
 			},
 		},
 		{
-			name: "agent_create",
+			name: CREATE_AGENT_TOOL,
 			label: "Create agent",
 			description:
 				"Create a new agent with its own channel and a character picture; its look follows its role unless class and color are given. It starts at once on the opening task in its channel, which is stopped after 10 minutes unless long_running is set. Its name is permanent.",
@@ -347,7 +350,9 @@ function toolDefs(
 				return ops.message(scope, to, requiredString(i, "text"), conversation);
 			},
 		});
-	return defs;
+	return scope.task
+		? defs.filter((tool) => tool.name !== CREATE_AGENT_TOOL)
+		: defs;
 }
 
 /** Registers the agent tools for one agent session. */
