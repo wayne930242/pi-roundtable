@@ -70,6 +70,8 @@ export interface TaskLedgerView {
 	create(
 		input?: Partial<Pick<TaskSummary, "title" | "description" | "assignee">>,
 	): Promise<LedgerTask>;
+	/** A currently assigned session may file an unassigned follow-up. The receipt grants no access. */
+	defer(input: { title: string; description?: string }): Promise<string>;
 	/** Literal search includes past progress, completed and archived tasks unless filtered. */
 	list(filter?: {
 		query?: string;

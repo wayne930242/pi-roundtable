@@ -1,7 +1,13 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import * as core from "../../../index.ts";
 import { testHost } from "../../../testing.ts";
+import { AgentServerTeam } from "../../agents/agent-team.ts";
 import { describeDb } from "../../testing/database.ts";
+import {
+	callRegisteredTool,
+	registeredTools,
+	toolNamed,
+} from "../../testing/run-tool.ts";
 import { transitions } from "./transitions.ts";
 
 const names = ["guide", "scout", "scribe"];
@@ -102,6 +108,7 @@ async function boot(
 			worker: (session: core.TaskSession) =>
 				ledger.forTurn(delegated(ada, session)),
 			turns: () => turns,
+			host,
 			stop: host.stop,
 		};
 	} catch (error) {
@@ -192,6 +199,98 @@ describeDb("the task ledger on a host", () => {
 		expect((await h.owner.get(task.id))?.history.slice(2)).toEqual([
 			...updated.history,
 		]);
+	});
+
+	test("only the current task session can file a follow-up, without a grant or a turn", async () => {
+		const source = await h.owner.create({ assignee: "scout" });
+		const active = await h.owner.change(source, { kind: "newSession" });
+		const session = latest(active);
+		const { agent } = delegated(h.ada, session);
+		const offered = await h.host.sessionTools(agent);
+		expect(offered.flatMap((entry) => entry.tools)).toContain("task_defer");
+		for (const scope of [
+			undefined,
+			turn(h.ada, "guide").agent,
+			{ ...agent, group: "party" },
+		]) {
+			const names = (await h.host.sessionTools(scope)).flatMap(
+				(entry) => entry.tools,
+			);
+			expect(names).not.toContain("task_defer");
+		}
+		const context = h.host.sessionContext(agent);
+		context.speaker = () => h.ada;
+		const extension = h.host.context
+			.sessions()
+			.plan.tools.find((tool) => tool.name === "tool:task_defer");
+		const team = h.server.team;
+		if (!(team instanceof AgentServerTeam))
+			throw new Error("expected agent team");
+		const snapshot = extension?.snapshot();
+		const selected = team.selection(agent).groups;
+		expect(
+			snapshot?.groups
+				?.filter((g) => selected.includes(g.name))
+				.flatMap((g) => g.tools),
+		).toContain("task_defer");
+		const tools = await registeredTools(snapshot?.factory(context));
+		const file = (title: string) =>
+			callRegisteredTool(
+				toolNamed(tools, "task_defer"),
+				{
+					title,
+					description: "Later",
+					assignee: "scout",
+					owner: "bo",
+					kind: "newSession",
+				},
+				false,
+			);
+		const before = h.turns();
+		for (const denied of [
+			h.owner,
+			h.guide,
+			h.worker({ ...session, agent: "guide" }),
+			h.ledger.forTurn(delegated(h.bo, session)),
+		]) {
+			await expect(
+				denied.defer({ title: "Reject stale follow-up" }),
+			).rejects.toMatchObject({ code: "denied" });
+		}
+		await expect(h.worker(session).defer({ title: " " })).rejects.toMatchObject(
+			{ code: "invalid" },
+		);
+		const { text: id } = await file("Review next week");
+		const draft = await h.guide.get(id);
+		expect(draft).toMatchObject({
+			title: "Review next week",
+			description: "Later",
+			version: 1,
+			status: "open",
+			assignee: null,
+			sessions: [],
+			history: [{ agent: "scout", change: { kind: "create", assignee: null } }],
+		});
+		expect(JSON.stringify(draft)).not.toContain('"bo"');
+		const worker = h.worker(session);
+		expect(await worker.get(id)).toBeUndefined();
+		expect(await worker.list({ query: "Review next week" })).toEqual([]);
+		expect(await h.other.get(id)).toBeUndefined();
+		await expect(
+			worker.change({ id, version: 1 }, { kind: "progress", text: "no" }),
+		).rejects.toMatchObject({ code: "not-found" });
+		expect(await h.owner.get(active.id)).toEqual(active);
+		expect(h.turns()).toBe(before);
+		const archived = await h.owner.change(active, { kind: "archive" });
+		await file("Reject stale follow-up");
+		const reopened = await h.owner.change(archived, { kind: "reopen" });
+		const next = await h.owner.change(reopened, {
+			kind: "assign",
+			agent: "scribe",
+		});
+		await h.owner.change(next, { kind: "assign", agent: "scout" });
+		await file("Reject stale follow-up");
+		expect(await h.owner.list({ query: "Reject stale follow-up" })).toEqual([]);
 	});
 
 	test("a role, name, mismatched place or missing agent does not establish a manager", async () => {

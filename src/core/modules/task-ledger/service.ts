@@ -5,7 +5,13 @@ import {
 	generation,
 	type LedgerHost,
 } from "./access.ts";
-import { applyChange, command, createTask, text } from "./commands.ts";
+import {
+	applyChange,
+	command,
+	createTask,
+	deferTask,
+	text,
+} from "./commands.ts";
 import {
 	type TaskLedger,
 	TaskLedgerError,
@@ -37,6 +43,12 @@ export function ledgerService(sql: SQL, host: LedgerHost): TaskLedger {
 					assignee: input.assignee == null ? null : text(input.assignee),
 				};
 				return run((tx, actor) => createTask(tx, host, actor, values));
+			},
+			async defer(input) {
+				const title = text(input?.title);
+				const description = text(input.description ?? "");
+				if (!title.trim()) throw new TaskLedgerError("invalid");
+				return run((tx, actor) => deferTask(tx, actor, title, description));
 			},
 			async change({ id, version }, input) {
 				const change = command(input);

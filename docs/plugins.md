@@ -3501,6 +3501,9 @@ In a tool, call `ledger.forTurn(turn)` with the host's `ToolTurn`.
 Never pass the turn's speaker to `forOwner` or construct a turn from tool arguments.
 The coordinator in its own room can manage the owner's ledger.
 A delegated session can read its assigned task and record progress, even when it uses the coordinator's definition.
+While that assignment is open, the session can use `task_defer` to file a separate task for later.
+The tool calls `await ledger.forTurn(turn).defer({ title, description })` and returns the new task ID.
+The task stays unassigned, and filing it gives the session no access to it.
 Reassignment revokes the old sessions immediately.
 The next session sees the task and handoff summary, without the previous assignment's progress or conversation IDs.
 Only the owner and coordinator can look up those earlier links.
