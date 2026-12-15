@@ -383,6 +383,46 @@ describeDb("task metadata in the owner app", () => {
 		expect(await detail(path)).toEqual(done);
 		expect(app.turns()).toBe(0);
 	});
+
+	test("the owner's board can preview the last message without another turn or exposing it to another owner", async () => {
+		const speaker = await app.services
+			.get(IDENTITY)
+			.speakerFor(principal("owner"));
+		const book = app.services.get(TASK_LEDGER).forOwner(speaker);
+		const task = await book.change(
+			await book.create({ title: "Board preview", assignee: "scout" }),
+			{ kind: "newSession" },
+		);
+		const link = task.sessions[0];
+		const team = app.services.get(AGENTS).team;
+		if (!link || !team.taskConversation)
+			throw new Error("missing task conversation");
+		const chat = await team.taskConversation(
+			speaker,
+			book,
+			link.conversationId,
+		);
+		await chat.run("Check the answers.");
+		const page = await book.history(link.conversationId);
+		const last = page?.messages.at(-1);
+		if (!last) throw new Error("missing conversation history");
+		const before = app.turns();
+		const path = "tasks?previews=1&query=Board%20preview";
+		const result = (await (await rest(app, path)).json()) as TasksView;
+		expect(result.tasks[0]?.sessions[0]?.preview).toEqual({
+			text: last.text,
+			at: last.at.toISOString(),
+			count: page?.messages.length,
+		});
+		expect(
+			(await list("Board preview")).tasks[0]?.sessions[0]?.preview,
+		).toBeUndefined();
+		const other = (await (
+			await rest(app, path, { who: "other" })
+		).json()) as TasksView;
+		expect(other.tasks).toEqual([]);
+		expect(app.turns()).toBe(before);
+	});
 });
 
 describeDb("the app without a task workspace", () => {

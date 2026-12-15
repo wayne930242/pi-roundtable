@@ -84,14 +84,16 @@ export function ledgerService(sql: SQL, host: LedgerHost): TaskLedger {
 					return row && detail(tx, actor, row);
 				});
 			},
-			async list({ query = "", status } = {}) {
+			async list({ query = "", status, previews } = {}) {
 				text(query);
 				if (
 					status !== undefined &&
 					!["open", "completed", "archived"].includes(status)
 				)
 					throw new TaskLedgerError("invalid");
-				return run((tx, actor) => listTasks(tx, actor, query, status ?? null));
+				return run((tx, actor) =>
+					listTasks(tx, actor, query, status ?? null, previews === true),
+				);
 			},
 			history(conversationId, { after, limit = 25 } = {}) {
 				return run((tx, actor) =>

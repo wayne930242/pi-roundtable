@@ -12,6 +12,7 @@ export interface TaskSessionView {
 	agent: string;
 	createdAt: string;
 	assignmentVersion: number;
+	preview?: { text: string; at: string; count: number; fileName?: string };
 }
 
 export interface TaskSummaryView {
