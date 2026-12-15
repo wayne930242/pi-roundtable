@@ -43,7 +43,7 @@ export function link(
 	};
 }
 
-function summary(t: TaskRow, sessions: TaskSession[]) {
+function summary(t: TaskRow, sessions: TaskSummary["sessions"][number][]) {
 	return {
 		id: t.id,
 		version: t.version,
@@ -109,14 +109,31 @@ export async function listTasks(
 	actor: Actor,
 	query: string,
 	status: TaskSummary["status"] | null,
+	previews: boolean,
 ): Promise<TaskSummary[]> {
+	const include = actor.manager && previews;
 	const rows: (TaskRow &
-		((LinkRow & { session_version: number }) | { conversation_id: null }))[] =
-		await tx`
-		SELECT t.*, s.conversation_id, s.session_agent, s.assignment_version AS session_version, s.at
+		((LinkRow & { session_version: number }) | { conversation_id: null }) &
+		(
+			| {
+					preview_at: Date;
+					excerpt: string;
+					messages: number;
+					file_name: string | null;
+			  }
+			| { preview_at: null }
+		))[] = await tx`
+		SELECT t.*, s.conversation_id, s.session_agent, s.assignment_version AS session_version, s.at, p.*
 		FROM ledger_tasks t LEFT JOIN ledger_events s
 			ON s.team_id = t.team_id AND s.owner_id = t.owner_id AND s.task_id = t.id
 			AND s.conversation_id IS NOT NULL AND (${actor.manager} OR s.conversation_id = ${actor.manager ? null : actor.conversationId})
+		LEFT JOIN LATERAL (
+			SELECT m.at AS preview_at, left(m.body, 160) AS excerpt,
+				(SELECT count(*)::int FROM ledger_messages n WHERE n.conversation_id = s.conversation_id) AS messages,
+				(SELECT f.name FROM ledger_result_files f WHERE f.message_id = m.id ORDER BY f.slot LIMIT 1) AS file_name
+			FROM ledger_messages m WHERE ${include} AND m.conversation_id = s.conversation_id
+			ORDER BY m.ordinal DESC LIMIT 1
+		) p ON true
 		WHERE ${visible(tx, actor)} AND (${status}::text IS NULL OR t.status = ${status})
 			AND (strpos(lower(concat_ws(E'\n', t.title, t.description, t.handoff, t.progress, t.assignee)), lower(${query})) > 0
 				OR EXISTS (
@@ -139,10 +156,22 @@ export async function listTasks(
 			item = summary(row, []);
 			tasks.set(row.id, item);
 		}
-		if (row.conversation_id)
-			item.sessions.push(
-				link(row.id, { ...row, assignment_version: row.session_version }),
-			);
+		if (!row.conversation_id) continue;
+		const session = link(row.id, {
+			...row,
+			assignment_version: row.session_version,
+		});
+		if (!include || !row.preview_at) item.sessions.push(session);
+		else
+			item.sessions.push({
+				...session,
+				preview: {
+					text: row.excerpt,
+					at: row.preview_at,
+					count: row.messages,
+					...(row.file_name !== null && { fileName: row.file_name }),
+				},
+			});
 	}
 	return [...tasks.values()];
 }

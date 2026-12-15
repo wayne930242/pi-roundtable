@@ -94,12 +94,22 @@ function summary(task: TaskSummary): TaskSummaryView {
 		createdAt: task.createdAt.toISOString(),
 		updatedAt: task.updatedAt.toISOString(),
 		sessions: task.sessions.map(
-			({ conversationId, taskId, agent, createdAt, assignmentVersion }) => ({
+			({
+				conversationId,
+				taskId,
+				agent,
+				createdAt,
+				assignmentVersion,
+				preview,
+			}) => ({
 				conversationId,
 				taskId,
 				agent,
 				createdAt: createdAt.toISOString(),
 				assignmentVersion,
+				...(preview && {
+					preview: { ...preview, at: preview.at.toISOString() },
+				}),
 			}),
 		),
 	};
@@ -141,8 +151,11 @@ export class TaskApi {
 					if (!task) throw missing();
 					return json(detail(task));
 				}
-				const query = URL.parse(request.url)?.searchParams.get("query") ?? "";
-				const tasks = await book.list({ query });
+				const params = new URL(request.url).searchParams;
+				const tasks = await book.list({
+					query: params.get("query") ?? "",
+					previews: params.get("previews") === "1",
+				});
 				return json({
 					tasks: tasks.map(summary),
 					rules: this.directory

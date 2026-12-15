@@ -24,8 +24,10 @@ export interface TaskSummary {
 	progress: string;
 	createdAt: Date;
 	updatedAt: Date;
-	/** Oldest first. Only managers see earlier assignments. */
-	sessions: readonly TaskSession[];
+	/** Oldest first. Only managers see earlier assignments or requested message previews. */
+	sessions: readonly (TaskSession & {
+		preview?: { text: string; at: Date; count: number; fileName?: string };
+	})[];
 }
 
 export type TaskChange =
@@ -111,6 +113,8 @@ export interface TaskLedgerView {
 	list(filter?: {
 		query?: string;
 		status?: TaskSummary["status"];
+		/** Include the first 160 characters of each conversation's last message for managers. */
+		previews?: boolean;
 	}): Promise<TaskSummary[]>;
 	get(id: string): Promise<LedgerTask | undefined>;
 	/** Pass the revision the caller saw. Only progress is available to a non-coordinator agent. */

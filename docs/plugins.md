@@ -3511,6 +3511,9 @@ The returned `TaskConversation` checks the assignment again before each operatio
 Use `run(text)` for the person's message and `handoff(text)` for a handoff summary.
 
 `book.list({ query })` searches completed and archived tasks too, and `book.get(id)` includes their history.
+For an owner or coordinator, `book.list({ previews: true })` adds a `preview` to each conversation that has messages.
+It gives the message count, the time and first 160 characters of the latest message, and the name of its first attachment, if any.
+Delegated sessions never receive previews.
 A `reopen` change keeps the same task and session links.
 Pass the version the caller saw to `change`; on `TaskLedgerError` with code `conflict`, read the task again.
 

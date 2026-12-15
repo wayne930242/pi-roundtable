@@ -150,6 +150,38 @@ describeDb("task workspace history", () => {
 		await h?.stop();
 	});
 
+	test("only a manager requesting previews gets each conversation's last line, count and result name", async () => {
+		const first = await start(h.owner);
+		const a = latest(first);
+		const b = latest(await h.owner.change(first, { kind: "newSession" }));
+		const write = writer(h.owner);
+		const query = crypto.randomUUID();
+		await (await write(request(a, query)))(reply());
+		await write(request(b, "文".repeat(200)));
+		const [task] = await h.owner.list({ query, previews: true });
+		expect(task?.sessions).toEqual([
+			{
+				...a,
+				preview: {
+					text: reply().text,
+					at: expect.any(Date),
+					count: 2,
+					fileName: file().name,
+				},
+			},
+			{
+				...b,
+				preview: { text: "文".repeat(160), at: expect.any(Date), count: 1 },
+			},
+		]);
+		expect((await h.owner.list({ query }))[0]?.sessions).toEqual([a, b]);
+		expect((await h.owner.get(first.id))?.sessions).toEqual([a, b]);
+		expect(await h.other.list({ query, previews: true })).toEqual([]);
+		const rows = await h.worker(a).list({ previews: true });
+		expect(rows.find((row) => row.id === first.id)?.sessions).toEqual([a]);
+		expect(JSON.stringify(rows)).not.toContain(reply().text);
+	});
+
 	test("the opt-in service keeps visible requests, handoffs and successful replies only", async () => {
 		const session = latest(await start(h.owner));
 		const id = session.conversationId;
