@@ -345,25 +345,24 @@ export function messageRoutes(state: EmuState, pins: { at: number }): Route[] {
 						50024,
 						"Cannot execute action on this channel type",
 					);
-				if (channel.thread?.archived) {
-					// The bot's post wakes an archived thread, unless it is locked.
-					if (channel.thread.locked)
-						throw new HttpError(403, 50013, "Missing Permissions");
-					channel.thread.archived = false;
-				}
-				if (body.poll !== undefined)
-					return messageJson(postPoll(state, channel, body));
-				checkCard(body);
-				if (
-					!str(body.content) &&
-					body.components === undefined &&
-					!hasEmbeds(body)
-				)
-					throw new HttpError(400, 50006, "Cannot send an empty message");
 				const nonce = body.enforce_nonce === true ? str(body.nonce) : undefined;
-				const post = recent.post(nonce, Date.now, () =>
-					add(state, channel, { authorId: BOT_ID }, body),
-				);
+				const post = recent.post(nonce, Date.now, () => {
+					if (channel.thread?.archived) {
+						// Only a new post wakes an archived thread.
+						if (channel.thread.locked)
+							throw new HttpError(403, 50013, "Missing Permissions");
+						channel.thread.archived = false;
+					}
+					if (body.poll !== undefined) return postPoll(state, channel, body);
+					checkCard(body);
+					if (
+						!str(body.content) &&
+						body.components === undefined &&
+						!hasEmbeds(body)
+					)
+						throw new HttpError(400, 50006, "Cannot send an empty message");
+					return add(state, channel, { authorId: BOT_ID }, body);
+				});
 				return messageJson(post);
 			},
 		],

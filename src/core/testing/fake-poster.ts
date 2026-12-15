@@ -414,7 +414,7 @@ class FakePosterImpl extends FakePosterRoles implements FakeDiscordPoster {
 				blobs: [],
 				mentions: [],
 				authorId: this.botId,
-				card,
+				card: structuredClone(card),
 				...(options?.silent ? { silent: true as const } : {}),
 				at: this.tick(),
 			});
@@ -452,7 +452,7 @@ class FakePosterImpl extends FakePosterRoles implements FakeDiscordPoster {
 				"editing a card failed: that message is not a card",
 				{ discordCode: 50035, status: 400 },
 			);
-		message.card = editedCard(message.card, card);
+		message.card = structuredClone(editedCard(message.card, card));
 		message.content = cardContent(message.card);
 	}
 

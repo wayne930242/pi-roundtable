@@ -182,4 +182,46 @@ export const cardScenarios: Scenario[] = [
 			expect(await poster.findDirectCard(dm, LINK)).not.toEqual(first);
 		},
 	},
+	{
+		name: "29. changing a caller's link after posting or editing does not edit the DM",
+		async run({ poster, world }) {
+			const dm = freshId();
+			world.directChannel(dm);
+			const link = { label: "Open", url: LINK };
+			const card = { ...CARD, links: [link] };
+			const post = await poster.sayCard(dm, card);
+			link.url = `${LINK}/new`;
+			const original = await poster.findDirectCard(dm, LINK);
+			await poster.editCard(dm, post.messageId, card);
+			link.url = LINK;
+			const edited = await poster.findDirectCard(dm, `${LINK}/new`);
+			expect([original, edited]).toEqual([post, post]);
+			expect(await poster.findDirectCard(dm, LINK)).toBeUndefined();
+		},
+	},
+	...[false, true].map(
+		(lock): Scenario => ({
+			name: `30. replaying a nonce leaves the thread archived (locked: ${lock})`,
+			async run({ poster, world }) {
+				const ch = freshId();
+				world.channel(ch);
+				const root = await poster.say(ch, { content: "root" });
+				const thread = await poster.startThread(ch, root.messageId, "talk");
+				const options = { nonce: freshId() };
+				const post = await poster.sayCard(thread, CARD, options);
+				world.personArchives(thread, freshId(), { lock });
+				expect(await poster.sayCard(thread, CARD, options)).toEqual(post);
+				expect(await poster.threadState(thread)).toMatchObject({
+					archived: true,
+					locked: lock,
+				});
+				if (lock)
+					await expectFailure(poster.sayCard(thread, CARD), "forbidden");
+				else {
+					await poster.sayCard(thread, CARD);
+					expect((await poster.threadState(thread)).archived).toBe(false);
+				}
+			},
+		}),
+	),
 ];
