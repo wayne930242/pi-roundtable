@@ -14,7 +14,7 @@ export async function taskStatus(
 	directory: Pick<AgentDirectory, "agents">,
 	recheck: () => Promise<void>,
 ): Promise<Response> {
-	const rows = await book.statusCards();
+	const rows = await book.statusCards({ requests: true });
 	const tasks = rows.length ? await book.list() : [];
 	const titles = new Map(tasks.map(({ id, title }) => [id, title]));
 	// Match the board's session order, not the order in which cards appeared.
@@ -34,6 +34,7 @@ export async function taskStatus(
 		const conversationNumber = numbers.get(row.conversationId);
 		return {
 			conversationId: row.conversationId,
+			...(row.requestId && { requestId: row.requestId }),
 			taskId: row.taskId,
 			agent: row.agent,
 			...(agent?.displayName && { agentDisplayName: agent.displayName }),

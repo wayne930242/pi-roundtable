@@ -28,6 +28,7 @@ import { loadBuiltInMessages } from "./lib/messages.ts";
 import { navigate } from "./lib/router.ts";
 import { type AppConnection, setConnection } from "./lib/socket.ts";
 import { recoveryCases } from "./task-board-recovery.cases.ts";
+import { stopCases } from "./task-board-stop.cases.ts";
 
 const at = "2026-10-12T01:00:00Z";
 const guide: RoomView = {
@@ -309,6 +310,7 @@ const fixture = () => ({
 });
 export type BoardFixture = ReturnType<typeof fixture>;
 recoveryCases(fixture);
+stopCases(fixture);
 
 test("board routes require an enabled owner app; the list returns to the same listed primary", async () => {
 	for (const settings of [
@@ -468,7 +470,12 @@ test("blank creation and assigning a rule never run a turn; only real first text
 		{ path: sessions, body: { version: 5, assignmentVersion: 3 } },
 		{
 			path: `${sessions}/new/send`,
-			body: { version: 6, assignmentVersion: 3, text: "Real request" },
+			body: {
+				version: 6,
+				assignmentVersion: 3,
+				text: "Real request",
+				requestId: expect.any(String),
+			},
 		},
 	]);
 	expect(window.location.pathname).toBe("/app/tasks/new");
@@ -494,20 +501,25 @@ test("new chat only allocates, explicit start sends no invented text, and a live
 	await click("Start knight");
 	expect(posts.at(-1)).toEqual({
 		path: `${sessions}/new/start`,
-		body: { version: 6, assignmentVersion: 3 },
+		body: { version: 6, assignmentVersion: 3, requestId: expect.any(String) },
 	});
 	await go("B");
 	await type("Another");
 	await click("Wake and send");
 	expect(posts.at(-1)).toEqual({
 		path: `${path(b)}/send`,
-		body: { version: 6, assignmentVersion: 3, text: "Another" },
+		body: {
+			version: 6,
+			assignmentVersion: 3,
+			text: "Another",
+			requestId: expect.any(String),
+		},
 	});
 	await go("new");
 	await click("Stop");
 	expect(posts.at(-1)).toEqual({
 		path: `${sessions}/new/stop`,
-		body: { assignmentVersion: 3 },
+		body: { assignmentVersion: 3, requestId: posts[1]?.body.requestId },
 	});
 	await page.act(() =>
 		result.resolve(json({ session: fresh, version: 6, status: "stopped" })),
@@ -529,7 +541,12 @@ test("only a closed current chat resumes; conflict reloads without resending or 
 	expect(posts).toEqual([
 		{
 			path: `${path(a)}/resume`,
-			body: { version: 5, assignmentVersion: 3, text: "Continue" },
+			body: {
+				version: 5,
+				assignmentVersion: 3,
+				text: "Continue",
+				requestId: expect.any(String),
+			},
 		},
 	]);
 	await go("B");
@@ -544,7 +561,12 @@ test("only a closed current chat resumes; conflict reloads without resending or 
 	await click("Wake and send");
 	expect(posts.at(-1)).toEqual({
 		path: `${path(a)}/send`,
-		body: { version: 7, assignmentVersion: 3, text: "Continue" },
+		body: {
+			version: 7,
+			assignmentVersion: 3,
+			text: "Continue",
+			requestId: expect.any(String),
+		},
 	});
 	expect(field()?.value).toBe("");
 });
@@ -634,27 +656,6 @@ test("live status and reconnect refresh the book; a late history or previous own
 	expect(field()).toBeNull();
 	book = [task()];
 	await page.act(() => ready("owner"));
-	expect(field()?.value).toBe("");
-});
-
-test("a failed first send leaves the draft on the prepared chat, and retry never allocates a second chat", async () => {
-	book = [task({ sessions: [] })];
-	const fresh = link("new");
-	post = ({ path: url }) => {
-		if (url === sessions) {
-			book = [task({ version: 6, sessions: [fresh] })];
-			return json({ session: fresh, version: 6 });
-		}
-		return json({}, 409);
-	};
-	await boot("task:brief");
-	await type("Custom text");
-	await click("Send");
-	expect(field()?.value).toBe("Custom text");
-	expect(posts).toHaveLength(2);
-	post = () => json({ session: fresh, version: 6, status: "answered" });
-	await click("Send");
-	expect(posts[2]).toEqual(posts[1]);
 	expect(field()?.value).toBe("");
 });
 

@@ -12,6 +12,7 @@ import type {
 	TaskSendInput,
 	TaskSessionInput,
 	TaskSessionReceipt,
+	TaskStartInput,
 	TaskStopInput,
 	TaskStopView,
 	TaskTurnView,
@@ -37,7 +38,7 @@ interface Claim {
 }
 
 type SessionAction =
-	| ({ action: "start" } & TaskSessionInput)
+	| ({ action: "start" } & TaskStartInput)
 	| ({ action: "send" | "resume" } & TaskSendInput)
 	| ({ action: "stop" } & TaskStopInput);
 
@@ -45,20 +46,33 @@ type Operation = ({ action: "prepare" } & TaskSessionInput) | SessionAction;
 
 function operation(action: string, body: Record<string, unknown>): Operation {
 	const assignmentVersion = revision(body.assignmentVersion);
+	const { requestId } = body;
+	if (
+		requestId !== undefined &&
+		(typeof requestId !== "string" ||
+			!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+				requestId,
+			))
+	)
+		throw invalid();
 	if (action === "stop") {
-		only(body, "assignmentVersion");
-		return { action, assignmentVersion };
+		only(body, "assignmentVersion", "requestId");
+		return { action, assignmentVersion, requestId };
 	}
 	const version = revision(body.version);
-	if (action === "prepare" || action === "start") {
+	if (action === "prepare") {
 		only(body, "version", "assignmentVersion");
 		return { action, version, assignmentVersion };
 	}
+	if (action === "start") {
+		only(body, "version", "assignmentVersion", "requestId");
+		return { action, version, assignmentVersion, requestId };
+	}
 	if (action !== "send" && action !== "resume") throw missing();
-	only(body, "version", "assignmentVersion", "text");
+	only(body, "version", "assignmentVersion", "text", "requestId");
 	const text = requiredText(body, "text");
 	if (text.includes("\0") || !text.isWellFormed()) throw invalid();
-	return { action, version, assignmentVersion, text };
+	return { action, version, assignmentVersion, text, requestId };
 }
 
 function link(task: LedgerTask, id: string) {
@@ -226,9 +240,26 @@ export class TaskConversations {
 			throw conflict();
 		if (op.action === "stop") return this.#run(open, claim, task, session, op);
 		if (this.#running.has(conversationId)) throw conflict();
+		const submit = this.team.taskConversation?.withSubmission;
+		if (!submit) throw missing();
+		const requestId = op.requestId ?? crypto.randomUUID();
 		this.#running.add(conversationId);
 		try {
-			return await this.#run(open, claim, task, session, op);
+			return await submit(
+				claim.owner,
+				book,
+				{
+					taskId: task.id,
+					conversationId,
+					requestId,
+					version: task.version,
+					resume: op.action === "resume",
+					recheck,
+					veto: claim.veto,
+				},
+				(version) =>
+					this.#run(open, claim, task, session, { ...op, requestId }, version),
+			);
 		} finally {
 			this.#running.delete(conversationId);
 		}
@@ -240,14 +271,10 @@ export class TaskConversations {
 		task: LedgerTask,
 		session: TaskSession,
 		op: SessionAction,
+		admittedVersion = task.version,
 	) {
 		const { book, recheck } = claim;
 		const { conversationId } = session;
-		let current = task;
-		if (op.action === "resume") {
-			await recheck();
-			current = await book.reopenSession(task, conversationId);
-		}
 		if (op.action === "start") {
 			const page = await book.history(conversationId, { limit: 1 });
 			if (page?.messages.length !== 0) throw conflict();
@@ -266,7 +293,10 @@ export class TaskConversations {
 		);
 		if (op.action === "stop") {
 			await recheck();
-			const stopped = await this.#execute(() => conversation.stop(claim.veto));
+			const stop = conversation.stopRequest?.bind(conversation);
+			const stopped = stop
+				? await this.#execute(() => stop(op.requestId ?? null, claim.veto))
+				: false;
 			await recheck();
 			return json({ stopped } satisfies TaskStopView);
 		}
@@ -274,27 +304,27 @@ export class TaskConversations {
 		// reopen preserves the link, but not the revision that admitted this turn.
 		const beforeDispatch = () =>
 			recheck(async () => {
-				if ((await book.get(task.id))?.version !== current.version)
+				if ((await book.get(task.id))?.version !== admittedVersion)
 					throw new TaskLedgerError("conflict");
 			});
 		await beforeDispatch();
 		const veto = (version: number | undefined) => {
 			if (claim.veto()) return true;
-			if (version !== current.version) throw new TaskLedgerError("conflict");
+			if (version !== admittedVersion) throw new TaskLedgerError("conflict");
 			return false;
 		};
 		const text =
-			op.action === "start" ? handoff(current, this.presentation) : op.text;
+			op.action === "start" ? handoff(task, this.presentation) : op.text;
 		const result = await this.#execute(() =>
 			op.action === "start"
-				? conversation.handoff(text, beforeDispatch, veto)
-				: conversation.run(text, beforeDispatch, veto),
+				? conversation.handoff(text, beforeDispatch, veto, op.requestId)
+				: conversation.run(text, beforeDispatch, veto, op.requestId),
 		);
 		await recheck();
 		// Only the history API delivers content. Never serialize a runtime result or error.
 		return json({
 			session: sessionView(session),
-			version: current.version,
+			version: admittedVersion,
 			status: result.ok ? "answered" : result.stopped ? "stopped" : "failed",
 		} satisfies TaskTurnView);
 	}

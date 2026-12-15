@@ -354,7 +354,7 @@ export function TaskDetail(props: DetailProps) {
 				)}
 				{selected && !writable && <p>{t("Read-only")}</p>}
 			</div>
-			{running && editable && (
+			{running && (editable || props.busy?.has(targetKey(selected))) && (
 				<button
 					className="task-stop"
 					type="button"

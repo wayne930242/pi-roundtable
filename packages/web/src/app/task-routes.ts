@@ -185,7 +185,15 @@ export class TaskApi {
 			id === "status" ? undefined : owner.id,
 		);
 		try {
-			const book = this.ledger.forOwner(owner);
+			const { actor } = admission;
+			const book = this.ledger.forOwner(
+				actor && owner.id === `${actor.provider}:${actor.subject}`
+					? {
+							...owner,
+							identity: { provider: actor.provider, subject: actor.subject },
+						}
+					: owner,
+			);
 			if (parts.length > 3) {
 				if (!id || parts[3] !== "sessions") throw missing();
 				return await this.conversations.handle(request, id, parts.slice(4), {

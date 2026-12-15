@@ -18,6 +18,7 @@ import { TaskConversations } from "../app/task-conversations.ts";
 import { TaskApi } from "../app/task-routes.ts";
 import { Gate } from "../gate.ts";
 import type { ResolvedOidc } from "../options.ts";
+import { until } from "../testing/app-fixture.ts";
 import { boot } from "../testing/task-runs-host.ts";
 import type { Identified, Visitor } from "../visitors.ts";
 import { createAuthenticator } from "./authenticator.ts";
@@ -457,6 +458,7 @@ describeDb("signing in with an OpenID Connect provider", () => {
 	] as const) {
 		test(`a task stop observes ${event} during the final assignment lookup`, async () => {
 			const app = await boot();
+			let running: Promise<unknown> | undefined;
 			try {
 				const visitor: Visitor = {
 					...ada(app.speaker.principalId),
@@ -482,12 +484,29 @@ describeDb("signing in with an OpenID Connect provider", () => {
 				);
 				const id = task.sessions[0]?.conversationId;
 				if (!id) throw new Error("missing task session");
+				const conversation = await app.team.taskConversation?.(
+					app.speaker,
+					app.book,
+					id,
+				);
+				if (!conversation) throw new Error("missing conversation");
+				const requestId = crypto.randomUUID();
+				running = conversation.run(
+					"hold-open",
+					undefined,
+					undefined,
+					requestId,
+				);
+				await until(async () => app.pending.get(conversation.channel));
 				const cookie = cookiesOf((await t.signIn()).callback);
 				const path = `api/tasks/${task.id}/sessions/${id}/stop`;
 				const request = new Request(`${ORIGIN}${MOUNT}/${path}`, {
 					method: "POST",
 					headers: { cookie, origin: ORIGIN },
-					body: JSON.stringify({ assignmentVersion: task.assignmentVersion }),
+					body: JSON.stringify({
+						assignmentVersion: task.assignmentVersion,
+						requestId,
+					}),
 				});
 				const admission = await auth.authenticate(request);
 				if ("refusal" in admission) throw new Error(admission.refusal);
@@ -532,6 +551,9 @@ describeDb("signing in with an OpenID Connect provider", () => {
 				expect("visitor" in (await auth.authenticate(request))).toBe(allowed);
 				expect(app.stops.length).toBe(allowed ? 1 : 0);
 			} finally {
+				for (const finish of app.pending.values())
+					finish({ ok: true, text: "cleanup" });
+				await Promise.allSettled([running]);
 				await app.stop();
 			}
 		}, 30_000);

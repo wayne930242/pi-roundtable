@@ -10,6 +10,7 @@ import { until } from "../testing/app-fixture.ts";
 import { rest } from "../testing/e-host.ts";
 import { taskRestartCases } from "../testing/task-restart-cases.ts";
 import { boot, principal } from "../testing/task-runs-host.ts";
+import { stopInput, taskStopCases } from "../testing/task-stop-cases.ts";
 
 const post = (body: unknown) => ({
 	method: "POST",
@@ -32,6 +33,7 @@ describeDb("the owner's task conversations over HTTP", () => {
 		app = await boot();
 	}, 30_000);
 	afterAll(async () => app?.stop());
+	taskStopCases(() => app);
 
 	async function prepare(task: LedgerTask) {
 		if (!task.assignee) throw new Error("expected an assigned fixture");
@@ -270,11 +272,18 @@ describeDb("the owner's task conversations over HTTP", () => {
 			version: second.version,
 			assignmentVersion: task.assignmentVersion,
 		};
-		const stop = post({ assignmentVersion: task.assignmentVersion });
+		const before = app.stops.length;
 		const channel = `agenttask:${first.session.conversationId}`;
 		const long = rest(app, `${a}/send`, post({ ...input, text: "hold-open" }));
 		try {
 			await until(async () => app.pending.get(channel));
+			const stop = post(
+				await stopInput(
+					app,
+					first.session.conversationId,
+					task.assignmentVersion,
+				),
+			);
 			expect((await rest(app, `${a}/start`, post(input))).status).toBe(409);
 			const fast = await rest(
 				app,
@@ -308,10 +317,7 @@ describeDb("the owner's task conversations over HTTP", () => {
 				version: second.version,
 				status: "stopped",
 			});
-			expect(app.stops.slice(-2)).toEqual([
-				`agenttask:${second.session.conversationId}`,
-				channel,
-			]);
+			expect(app.stops.slice(before)).toEqual([channel]);
 		} finally {
 			app.pending.get(channel)?.({ ok: true, text: "cleanup" });
 			app.pending.delete(channel);

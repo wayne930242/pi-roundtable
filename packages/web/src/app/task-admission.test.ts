@@ -4,7 +4,10 @@ import { describeDb } from "pi-roundtable/testing";
 import { Gate } from "../gate.ts";
 import { until } from "../testing/app-fixture.ts";
 import { ORIGIN, rest } from "../testing/e-host.ts";
+import { earlyCases } from "../testing/task-early-cases.ts";
+import { taskLeaseCases } from "../testing/task-lease-cases.ts";
 import { boot, principal } from "../testing/task-runs-host.ts";
+import { stopInput } from "../testing/task-stop-cases.ts";
 import { TaskConversations } from "./task-conversations.ts";
 import { TaskApi } from "./task-routes.ts";
 
@@ -73,6 +76,9 @@ describeDb("task admission after an account is unlinked", () => {
 			return book;
 		};
 	}
+
+	earlyCases(() => app);
+	taskLeaseCases(() => app, onBook);
 
 	function after<A extends unknown[], T>(
 		operation: (...args: A) => Promise<T>,
@@ -397,7 +403,14 @@ describeDb("task admission after an account is unlinked", () => {
 
 	for (const logout of ["current", "another"]) {
 		test(`logout during stop's final lookup: ${logout} session`, async () => {
-			const { task, path } = await prepared();
+			const { task, path, channel, id } = await prepared();
+			const running = rest(
+				app,
+				`${path}/send`,
+				post({ ...revision(task), text: "hold-open" }),
+			);
+			await until(async () => app.pending.get(channel));
+			const input = await stopInput(app, id, task.assignmentVersion);
 			const before = app.stops.length;
 			const ended = new Set<(session: string) => void>();
 			const visitor = {
@@ -426,7 +439,7 @@ describeDb("task admission after an account is unlinked", () => {
 				});
 			});
 			const request = new Request(`${ORIGIN}/${path}/stop`, {
-				...post({ assignmentVersion: task.assignmentVersion }),
+				...post(input),
 				headers: { origin: ORIGIN },
 			});
 			const result = api.handle(
@@ -451,11 +464,17 @@ describeDb("task admission after an account is unlinked", () => {
 				},
 				app.speaker,
 			);
-			if (logout === "current")
-				await expect(result).rejects.toMatchObject({ status: 404 });
-			else expect((await result).status).toBe(200);
-			expect(app.stops.length - before).toBe(logout === "current" ? 0 : 1);
-			expect(ended.size).toBe(0);
+			try {
+				if (logout === "current")
+					await expect(result).rejects.toMatchObject({ status: 404 });
+				else expect((await result).status).toBe(200);
+				expect(app.stops.length - before).toBe(logout === "current" ? 0 : 1);
+				expect(ended.size).toBe(0);
+			} finally {
+				app.pending.get(channel)?.({ ok: true, text: "cleanup" });
+				app.pending.delete(channel);
+				await running;
+			}
 		});
 	}
 

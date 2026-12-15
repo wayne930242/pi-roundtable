@@ -1,0 +1,171 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { TransactionSQL } from "bun";
+import {
+	inCustomPublication,
+	type TaskTurnGuard,
+} from "../../domain/task-turn-guard.ts";
+import { lockOwner } from "../../identity/owner-lock.ts";
+import type { IdentityRef } from "../../identity/principal-types.ts";
+import type { Actor, LedgerHost } from "./access.ts";
+import { applyChange } from "./commands.ts";
+import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
+import { managerSession } from "./reads.ts";
+
+interface Publication {
+	manager: TaskLedgerView;
+	id: string;
+	lease: string;
+	check(version: number): void;
+	used: boolean;
+}
+
+// Scope just the original view's call to startRun. Neither an unrelated publisher nor a
+// copied manager can supply a reservation. A nested start is always a separate takeover.
+const publication = new AsyncLocalStorage<Publication>();
+
+export function claimPublication(manager: TaskLedgerView, id: string) {
+	if (inCustomPublication()) throw new TaskLedgerError("denied");
+	const issued = publication.getStore();
+	if (!issued || issued.manager !== manager || issued.id !== id || issued.used)
+		return;
+	issued.used = true;
+	return issued;
+}
+
+/** All publishers lock the task before the definition. Direct startRun supersedes every
+ * pending request. A queued publisher must leave its later, already admitted successors
+ * alone: admission numbers are allocated under the very same task lock. */
+export async function beginPublication(
+	tx: TransactionSQL,
+	id: string,
+	version: number,
+	issued?: Publication,
+) {
+	if (!issued) {
+		await tx`UPDATE ledger_turn_requests SET pending = false WHERE conversation_id = ${id} AND pending`;
+		return;
+	}
+	const pending: { lease: string }[] =
+		await tx`UPDATE ledger_turn_requests SET pending = false
+		WHERE conversation_id = ${id} AND pending AND admission <= (
+			SELECT admission FROM ledger_turn_requests WHERE lease = ${issued.lease}
+		) RETURNING lease`;
+	issued.check(version);
+	if (!pending.some((row) => row.lease === issued.lease))
+		throw new TaskLedgerError("denied");
+}
+
+/** Only this transaction sees the tentative reopen. A refused link or duplicate admission
+ * rolls back the revision, event and cards before any notification. */
+export async function reopen(
+	tx: TransactionSQL,
+	host: LedgerHost,
+	actor: Actor,
+	taskId: string,
+	version: number,
+	id: string,
+) {
+	if (!actor.manager) throw new TaskLedgerError("denied");
+	const change = await applyChange(tx, host, actor, taskId, version, {
+		kind: "reopen",
+	});
+	// Never lock a second task for a mismatched conversation.
+	if (!change.result.sessions.some((s) => s.conversationId === id))
+		throw new TaskLedgerError("conflict");
+	const live = await managerSession(tx, host, actor, id);
+	if (live?.id !== taskId) throw new TaskLedgerError("conflict");
+	return change;
+}
+
+type Work<T> = (tx: TransactionSQL, actor: Actor) => Promise<T>;
+
+export function turnGuard(
+	host: LedgerHost,
+	ledger: object,
+	manager: TaskLedgerView,
+	leases: WeakMap<object, string>,
+	run: <T>(operation: Work<T>) => Promise<T>,
+	write: <T>(operation: Work<{ result: T; changed: boolean }>) => Promise<T>,
+	identity?: IdentityRef,
+): TaskTurnGuard {
+	return {
+		ledger,
+		identity,
+		async reserve(principal, taskId, id, requestId, admission) {
+			const lease = crypto.randomUUID();
+			const lock = async (
+				tx: TransactionSQL,
+				actor: Actor,
+				stopper?: TaskTurnGuard,
+			) => {
+				if (actor.owner !== principal) throw new TaskLedgerError("denied");
+				const row = await managerSession(tx, host, actor, id, "write");
+				if (row?.id !== taskId) return;
+				if (
+					!(await lockOwner(
+						tx,
+						principal,
+						stopper ? stopper.identity : identity,
+					))
+				)
+					throw new TaskLedgerError("denied");
+				return row;
+			};
+			if (admission?.resume) await admission.recheck();
+			const version = await write(async (tx, actor) => {
+				const change = admission?.resume
+					? await reopen(tx, host, actor, taskId, admission.version, id)
+					: undefined;
+				const row = await lock(tx, actor);
+				if (
+					!row ||
+					(admission &&
+						row.version !== (change?.result.version ?? admission.version))
+				)
+					throw new TaskLedgerError("conflict");
+				const [inserted] =
+					await tx`INSERT INTO ledger_turn_requests (conversation_id, request_id, lease)
+					VALUES (${id}, ${requestId}, ${lease}) ON CONFLICT DO NOTHING RETURNING 1`;
+				if (!inserted) throw new TaskLedgerError("conflict");
+				if (admission && admission.veto() !== false)
+					throw new TaskLedgerError("denied");
+				return { result: row.version, changed: change?.changed ?? false };
+			});
+			return {
+				version,
+				pending: () =>
+					run(async (tx, actor) => {
+						if (!(await lock(tx, actor))) return false;
+						const [row] =
+							await tx`SELECT 1 FROM ledger_turn_requests WHERE lease=${lease} AND pending`;
+						return !!row;
+					}),
+				async publish(check) {
+					const handle = await publication.run(
+						{ manager, id, lease, check, used: false },
+						() => manager.startRun(id),
+					);
+					// Never even attempt failure settlement through a substituted handle.
+					if (leases.get(handle) !== lease) throw new TaskLedgerError("denied");
+					return handle;
+				},
+				decide(handle, effect, stopper) {
+					return run(async (tx, actor) => {
+						const row = await lock(tx, actor, stopper);
+						if (!row || (handle && leases.get(handle) !== lease)) return false;
+						const [current]: { pending: boolean }[] =
+							await tx`SELECT r.pending FROM ledger_turn_requests r
+							LEFT JOIN ledger_status_cards c ON c.conversation_id = r.conversation_id
+							WHERE r.conversation_id = ${id} AND r.lease = ${lease}
+							AND (c.lease = r.lease OR (${!handle} AND r.pending))`;
+						// No await here. The callback commits to dispatch or signals only this invocation.
+						if (!current || !effect(row.version)) return false;
+						if (!handle && current.pending)
+							await tx`UPDATE ledger_turn_requests SET pending = false WHERE lease = ${lease}`;
+						return true;
+					});
+				},
+			};
+		},
+	};
+}

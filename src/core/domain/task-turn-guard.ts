@@ -1,0 +1,88 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { IdentityRef } from "../identity/principal-types.ts";
+import type { TaskTurnLease } from "../plugin-api/task-conversation.ts";
+
+/** A public request id can only narrow Stop. Publication and dispatch require this private
+ * reservation, issued by the original authenticated ledger view, never a copied resolver. */
+export interface TaskReservation {
+	readonly version: number;
+	/** A queued turn can have lost its right to start before it reaches the judge. */
+	pending(): Promise<boolean>;
+	publish(check: (version: number) => void): Promise<TaskTurnLease>;
+	/** A synchronous decision while task, definition and exact ownership are locked. A Stop
+	 * can race publication before the caller receives a handle; dispatch must present it. */
+	decide(
+		lease: TaskTurnLease | undefined,
+		effect: (version: number) => boolean,
+		stopper?: TaskTurnGuard,
+	): Promise<boolean>;
+}
+
+export interface TaskAdmission {
+	version: number;
+	resume: boolean;
+	recheck(): Promise<void>;
+	veto(): boolean;
+}
+
+export interface TaskTurnGuard {
+	readonly ledger: object;
+	readonly identity?: IdentityRef;
+	reserve(
+		principal: string,
+		taskId: string,
+		conversationId: string,
+		requestId: string,
+		admission?: TaskAdmission,
+	): Promise<TaskReservation>;
+}
+
+// As with the history writer, a host and a plugin may load two copies in the same realm.
+const key = Symbol.for("pi-roundtable.task-turn-guards.v1");
+const realm: typeof globalThis & { [key]?: WeakMap<object, TaskTurnGuard> } =
+	globalThis;
+const guards = realm[key] ?? new WeakMap<object, TaskTurnGuard>();
+if (!realm[key]) Object.defineProperty(realm, key, { value: guards });
+
+// A resolver can wrap startRun or return a copied lease. Neither the issuing handle
+// nor its reporting functions can cross into the non-ledger dispatch path.
+const issuedKey = Symbol.for("pi-roundtable.task-turn-leases.v1");
+const shared: typeof globalThis & {
+	[issuedKey]?: { issued: WeakSet<object>; custom: AsyncLocalStorage<boolean> };
+} = globalThis;
+const registry = shared[issuedKey] ?? {
+	issued: new WeakSet<object>(),
+	custom: new AsyncLocalStorage<boolean>(),
+};
+if (!shared[issuedKey])
+	Object.defineProperty(shared, issuedKey, { value: registry });
+const { issued } = registry;
+
+// A copied startRun must not displace the current ledger owner even provisionally.
+export function customPublication<T>(start: () => Promise<T>) {
+	return registry.custom.run(true, start);
+}
+
+export function inCustomPublication() {
+	return registry.custom.getStore() === true;
+}
+
+export function markTaskLease(lease: TaskTurnLease) {
+	issued.add(lease);
+	issued.add(lease.update);
+	issued.add(lease.finish);
+}
+
+export function isLedgerLease(lease: TaskTurnLease) {
+	return (
+		issued.has(lease) || issued.has(lease.update) || issued.has(lease.finish)
+	);
+}
+
+export function bindTaskTurnGuard(manager: object, guard: TaskTurnGuard) {
+	guards.set(manager, guard);
+}
+
+export function taskTurnGuard(manager: object) {
+	return guards.get(manager);
+}

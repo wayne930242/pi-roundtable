@@ -25,18 +25,22 @@ function current(tx: TransactionSQL) {
 export async function statusCards(
 	tx: TransactionSQL,
 	actor: Actor,
+	requests = false,
 ): Promise<TaskStatusCard[]> {
 	if (!actor.manager) throw new TaskLedgerError("denied");
-	const rows: (Omit<TaskStatusCard, "placement" | "placedAt"> & {
+	const rows: (Omit<TaskStatusCard, "placement" | "placedAt" | "requestId"> & {
 		placement: string;
+		requestId: string | null;
 	})[] = await tx`
 		SELECT e.conversation_id AS "conversationId", e.task_id AS "taskId", e.session_agent AS agent,
 			e.assignment_version AS "assignmentVersion", c.status, c.revision, c.updated_at AS "updatedAt", c.placement,
+			(SELECT r.request_id FROM ledger_turn_requests r WHERE ${requests} AND r.conversation_id = e.conversation_id AND r.lease = c.lease) AS "requestId",
 			(NOT (${current(tx)}) OR a.status IS DISTINCT FROM 'active') AS "readOnly"
 		${linkedCards(tx)}
 		WHERE ${visible(tx, actor)} ORDER BY c.placement, e.conversation_id`;
-	return rows.map((row) => ({
+	return rows.map(({ requestId, ...row }) => ({
 		...row,
+		...(requestId && { requestId }),
 		placement: Number(row.placement),
 		placedAt: new Date(Math.floor(Number(row.placement) / 1000)),
 	}));
@@ -105,6 +109,10 @@ export async function projectAvailability(
 	team: string,
 	name: string,
 ) {
+	// A first request can already be saved without any status card. The definition
+	// writer holds its exclusive lock and must not acquire a task lock in reverse.
+	await tx`UPDATE ledger_turn_requests r SET pending = false FROM ledger_events e
+		WHERE r.pending AND r.conversation_id = e.conversation_id AND e.team_id = ${team} AND e.session_agent = ${name}`;
 	const rows: { owner: string; id: string }[] = await tx`
 		SELECT t.owner_id AS owner, e.conversation_id AS id ${linkedCards(tx)}
 		WHERE t.team_id = ${team} AND a.name = ${name} AND ${current(tx)}`;
@@ -127,6 +135,10 @@ export async function projectTask(
 	taskId: string,
 	event: TaskProjection,
 ) {
+	if (event.kind !== "rename")
+		await tx`UPDATE ledger_turn_requests r SET pending = false FROM ledger_events e
+			WHERE r.pending AND r.conversation_id = e.conversation_id AND e.team_id = ${actor.team}
+			AND e.owner_id = ${actor.owner} AND e.task_id = ${taskId} AND e.assignment_version = ${event.assignment}`;
 	const scope =
 		event.kind === "rename"
 			? tx`true`

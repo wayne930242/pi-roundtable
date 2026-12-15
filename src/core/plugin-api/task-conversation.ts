@@ -32,18 +32,40 @@ export interface TaskSessionResolver {
  * Pass neither a client-supplied speaker nor a manager scoped to another principal. Only the
  * conversation id comes from the client. A refused operation rejects before returning any text.
  */
-export type OpenTaskConversation = (
-	speaker: Speaker,
-	manager: TaskSessionResolver,
-	conversationId: string,
-) => Promise<TaskConversation>;
+export type OpenTaskConversation = {
+	(
+		speaker: Speaker,
+		manager: TaskSessionResolver,
+		conversationId: string,
+	): Promise<TaskConversation>;
+
+	/** Bind a transported task request before asynchronous preparation. The authenticated
+	 * ledger manager admits its revision and any reopen atomically. Within submit, open the
+	 * conversation on that same manager and pass the request id once to run or handoff. */
+	withSubmission?<T>(
+		speaker: Speaker,
+		manager: TaskSessionResolver,
+		request: {
+			taskId: string;
+			conversationId: string;
+			requestId: string;
+			version: number;
+			resume: boolean;
+			recheck(): Promise<void>;
+			veto(): boolean;
+		},
+		submit: (version: number) => Promise<T>,
+	): Promise<T>;
+};
 
 /** A claim's handle to one conversation. Access and assignment are checked again on every operation.
  * The optional beforeDispatch check runs inside the queue after any confirmation decision. It may
  * run more than once before the turn starts. Throw to refuse a stale request.
  * After live resolution, veto runs synchronously before recording, dispatching or stopping.
  * Return true to refuse. Only false passes, and never replaces a core check. For a turn with
- * a ledger history writer, veto receives the task version read after resolving the assignment. */
+ * a ledger history writer, veto receives the task version read after resolving the assignment.
+ * Ledger-backed callers may correlate a submission with a fresh lowercase UUID v4 requestId.
+ * It neither grants access nor makes a retry safe: a spent id cannot submit a second turn. */
 export interface TaskConversation {
 	/** The queue and event key. Not a room, a message target or proof of access. */
 	readonly channel: ChannelKey;
@@ -52,14 +74,21 @@ export interface TaskConversation {
 		text: string,
 		beforeDispatch?: () => Promise<void>,
 		veto?: (version: number | undefined) => boolean,
+		requestId?: string,
 	): Promise<TurnResult>;
 	/** Queue a handoff, never a confirmation or direct speech in the new conversation. */
 	handoff(
 		text: string,
 		beforeDispatch?: () => Promise<void>,
 		veto?: (version: number | undefined) => boolean,
+		requestId?: string,
 	): Promise<TurnResult>;
-	/** Stop only the running turn, without waiting behind it. */
+	/** Capture the local turn at call time, before any wait. True is cancellation or a runtime acknowledgement, not exit. */
 	stop(veto?: () => boolean): Promise<boolean>;
+	/** For transported requests, never fall back to stop(). A missing or stale target returns false. */
+	stopRequest?(
+		requestId: string | null,
+		veto?: () => boolean,
+	): Promise<boolean>;
 	recentTranscript(limit: number): Promise<TranscriptEntry[]>;
 }

@@ -3,14 +3,17 @@ import { AgentError } from "../domain/errors.ts";
 import type { TurnRequest } from "../domain/ports.ts";
 import { taskChannel } from "../domain/task-channel.ts";
 import { taskHistoryWriter } from "../domain/task-history.ts";
+import { taskTurnGuard } from "../domain/task-turn-guard.ts";
 import { SYSTEM_PRINCIPAL } from "../identity/principal-store.ts";
 import { type Speaker, tierAtLeast } from "../identity/speakers.ts";
 import type { TaskLedgerView } from "../modules/task-ledger/ledger.ts";
 import type {
 	TaskConversation,
 	TaskSessionResolver,
+	TaskTurnLease,
 } from "../plugin-api/task-conversation.ts";
 import { isHelper } from "./agent-rules.ts";
+import { cancelledTurn } from "./task-invocations.ts";
 import { withTaskRunStatus } from "./task-run-status.ts";
 import type { TeamContext } from "./team-options.ts";
 
@@ -91,102 +94,168 @@ export async function openTaskConversation(
 		}
 		throw refused();
 	};
+	const binding = {
+		channel,
+		principal: principalId,
+		taskId,
+		conversationId,
+		guard: taskTurnGuard(manager),
+	};
+	if (!!writer !== !!binding.guard || (writer && !manager.startRun))
+		throw refused();
 	const send = (
 		text: string,
 		beforeDispatch?: () => Promise<void>,
 		veto?: (version: number | undefined) => boolean,
+		requestId?: string,
 		provenance?: "handoff",
 	) =>
-		options.queue.run(channel, async () => {
-			if (typeof text !== "string") throw refused();
-			const { speaker } = await check();
-			const approved =
-				!provenance && (await turns.approves(channel, speaker, text));
-			// The caller can veto a stale request, never replace the live assignment check.
-			const admitted = async () => {
-				if (beforeDispatch) await beforeDispatch();
-				return check(veto ? "turn" : undefined);
-			};
-			// No await between a veto and the effect it protects, including an approved turn.
-			const guard = (live: Awaited<ReturnType<typeof check>>) => {
-				if (
-					veto &&
-					(veto(live.version) !== false ||
-						options.store.agent(name) !== live.agent)
-				)
+		turns.taskInvocations.enqueue(
+			options.queue,
+			binding,
+			requestId,
+			async (turn) => {
+				if (typeof text !== "string") throw refused();
+				const { speaker } = await check();
+				if (binding.guard && !(await turn.pending())) {
+					// Keep the caller's authenticated revision-conflict response, but never
+					// send revoked queued input to the confirmation judge.
+					await beforeDispatch?.();
+					if (turn.cancelled) return cancelledTurn();
 					throw refused();
-			};
-			const checked = await admitted();
-			if (writer) guard(checked);
-			const finish = await writer?.({
-				principalId: checked.speaker.principalId,
-				channel,
-				session: checked.session,
-				turnId: crypto.randomUUID(),
-				role: provenance ?? "user",
-				text,
-			});
-			const scope = {
-				name,
-				session: channel,
-				home: channel,
-				task: { taskId, conversationId },
-			};
-			const answer = (
-				live: typeof checked,
-				progress?: TurnRequest["progress"],
-			) => {
-				guard(live);
-				return turns.taskHelpers.during(scope, live.speaker, check, () =>
-					turns.answerTask(
-						live.agent,
-						scope,
-						{ messages: 0, speaker: live.speaker, provenance },
-						text,
-						{
-							confirmed: approved && live.speaker.tier === speaker.tier,
-							taskFiles: finish !== undefined,
+				}
+				const approved =
+					!turn.cancelled &&
+					!provenance &&
+					(await turns.approves(channel, speaker, text));
+				// The caller can veto a stale request, never replace the live assignment check.
+				const admitted = async () => {
+					if (beforeDispatch) await beforeDispatch();
+					return check(veto ? "turn" : undefined);
+				};
+				// No await between a veto and the effect it protects, including an approved turn.
+				const guard = (
+					live: Awaited<ReturnType<typeof check>>,
+					lockedVersion?: number,
+				) => {
+					if (veto && veto(lockedVersion ?? live.version) !== false)
+						throw refused();
+					// Under the ledger's definition lock, an in-place edit can supply the latest label.
+					// Without that proof, an object change still requires fresh resolution.
+					const agent = options.store.agent(name);
+					if (
+						agent?.status !== "active" ||
+						isHelper(agent) ||
+						(lockedVersion === undefined && agent !== live.agent)
+					)
+						throw refused();
+					return agent;
+				};
+				const checked = await admitted();
+				if (writer) guard(checked);
+				const finish = await writer?.({
+					principalId: checked.speaker.principalId,
+					channel,
+					session: checked.session,
+					turnId: crypto.randomUUID(),
+					validate: (version) => {
+						guard(checked, version);
+					},
+					role: provenance ?? "user",
+					text,
+				});
+				const scope = {
+					name,
+					session: channel,
+					home: channel,
+					task: { taskId, conversationId },
+				};
+				const answer = (
+					live: typeof checked,
+					lease?: TaskTurnLease,
+					progress?: TurnRequest["progress"],
+				) => {
+					const runtime = options.runtime();
+					return turn.dispatch(
+						lease,
+						(version) => {
+							const agent = guard(live, version);
+							return turns.taskHelpers.during(
+								scope,
+								live.speaker,
+								check,
+								turn.helpers,
+								() =>
+									turns.answerTask(
+										agent,
+										scope,
+										{ messages: 0, speaker: live.speaker, provenance },
+										text,
+										{
+											confirmed: approved && live.speaker.tier === speaker.tier,
+											taskFiles: finish !== undefined,
+										},
+										progress,
+									),
+							);
 						},
-						progress,
-					),
-				);
-			};
-			let result: TurnResult | undefined;
-			if (manager.startRun) {
-				// Don't publish a run if the request expired while recording its text.
-				if (veto) guard(finish ? await admitted() : checked);
-				else if (finish && beforeDispatch) await beforeDispatch();
-				result = await withTaskRunStatus(
-					await manager.startRun(conversationId),
-					options.logger,
-					// A refusal after publication must also settle the lease.
-					async (progress) => answer(await admitted(), progress),
-					() => options.runtime().heldActions(channel),
-					finish,
-				);
-				if (!result) throw refused();
-			} else {
-				result = await answer(finish ? await admitted() : checked);
-				await finish?.(result);
-			}
-			await check();
-			return result;
-		});
-	return {
-		channel,
-		run: (text, beforeDispatch, veto) => send(text, beforeDispatch, veto),
-		handoff: (text, beforeDispatch, veto) =>
-			send(text, beforeDispatch, veto, "handoff"),
-		async stop(veto) {
-			const live = await check(veto ? "stop" : undefined);
+						() => runtime.stop(channel),
+					);
+				};
+				let result: TurnResult | undefined;
+				if (manager.startRun) {
+					// Don't publish a run if the request expired while recording its text.
+					const prior = veto && finish ? await admitted() : checked;
+					if (veto) guard(prior);
+					else if (finish && beforeDispatch) await beforeDispatch();
+					const lease = await turn.publish(
+						manager.startRun.bind(manager, conversationId),
+						(version) => {
+							guard(prior, version);
+						},
+					);
+					if (!lease) return cancelledTurn();
+					result = await withTaskRunStatus(
+						lease,
+						options.logger,
+						// A refusal after publication must also settle the lease.
+						async (progress) => answer(await admitted(), lease, progress),
+						() => options.runtime().heldActions(channel),
+						finish,
+					);
+					if (!result) throw refused();
+				} else {
+					result = await answer(finish ? await admitted() : checked);
+					await finish?.(result);
+				}
+				await check();
+				return result;
+			},
+		);
+	const stop = async (veto?: () => boolean, requestId?: string | null) => {
+		const turn = turns.taskInvocations.capture(binding, requestId);
+		const live = await check("stop");
+		const validate = () => {
+			if (veto && veto() !== false) throw refused();
+			const agent = options.store.agent(name);
 			if (
-				veto &&
-				(veto() !== false || options.store.agent(name) !== live.agent)
+				agent?.status !== "active" ||
+				isHelper(agent) ||
+				(!binding.guard && agent !== live.agent)
 			)
 				throw refused();
-			turns.taskHelpers.stop(channel);
-			return options.runtime().stop(channel);
-		},
+		};
+		validate();
+		return turn ? turn.stop(validate, binding.guard) : false;
+	};
+	return {
+		channel,
+		run: (text, beforeDispatch, veto, requestId) =>
+			send(text, beforeDispatch, veto, requestId),
+		handoff: (text, beforeDispatch, veto, requestId) =>
+			send(text, beforeDispatch, veto, requestId, "handoff"),
+		stop: (veto) => stop(veto),
+		stopRequest: (id, veto) => stop(veto, id ?? null),
 		async recentTranscript(limit) {
 			await check();
 			const entries = await options

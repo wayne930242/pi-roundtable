@@ -1,4 +1,5 @@
 import type { ReplyFile } from "../../domain/conversation.ts";
+import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Speaker } from "../../identity/speakers.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
 
@@ -85,6 +86,8 @@ export interface TaskRunLease {
 /** Key by conversationId, reconcile by revision, and interleave with chat by placedAt then placement. */
 export interface TaskStatusCard {
 	conversationId: string;
+	/** Only on request: a non-authorizing Stop target for this snapshot, never the lease. */
+	requestId?: string;
 	taskId: string;
 	agent: string;
 	assignmentVersion: number;
@@ -158,14 +161,15 @@ export interface TaskLedgerView {
 	/** Managers only. Call once inside the conversation queue when the verified turn starts. */
 	startRun(conversationId: string): Promise<TaskRunLease>;
 	/** Managers only. The entire snapshot, oldest placement first, including previous assignments. */
-	statusCards(): Promise<TaskStatusCard[]>;
+	statusCards(options?: { requests?: boolean }): Promise<TaskStatusCard[]>;
 	/** Managers only. Local post-commit hints. Subscribe before reading, and reread on reconnect. */
 	onStatusChange(listener: () => void): Promise<() => void>;
 }
 
 export interface TaskLedger {
-	/** Pass the signed-in owner's server-resolved speaker, never a tool's speaker. */
-	forOwner(speaker: Speaker): TaskLedgerView;
+	/** Pass the signed-in owner's server-resolved speaker, never a tool's speaker. When
+	 * authenticated by a linked account, pin that identity through the final turn decision. */
+	forOwner(speaker: Speaker & { identity?: IdentityRef }): TaskLedgerView;
 	/** Pass the actual host turn, not tool arguments. An agentless turn has no ledger access. */
 	forTurn(
 		turn: Pick<ToolTurn, "speaker" | "channel" | "agent">,
