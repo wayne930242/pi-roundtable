@@ -14,8 +14,13 @@ import {
 	recordingLogger,
 	testDatabaseUrl,
 } from "pi-roundtable/testing";
+import { TaskConversations } from "../app/task-conversations.ts";
+import { TaskApi } from "../app/task-routes.ts";
+import { Gate } from "../gate.ts";
 import type { ResolvedOidc } from "../options.ts";
+import { boot } from "../testing/task-runs-host.ts";
 import type { Identified, Visitor } from "../visitors.ts";
+import { createAuthenticator } from "./authenticator.ts";
 import { OidcLogin, type SignedIn } from "./oidc.ts";
 import { WebSessions } from "./sessions.ts";
 
@@ -441,6 +446,96 @@ describeDb("signing in with an OpenID Connect provider", () => {
 		expect(await sessions.alive(await liveId(), 12)).toBe(false);
 		expect(await sessions.alive(await liveId())).toBe(true);
 	});
+
+	for (const [event, allowed] of [
+		["replacement", false],
+		["other sign-in", true],
+		["reauth boundary", true],
+		["reauth expired", false],
+		["idle boundary", false],
+		["idle extended", true],
+	] as const) {
+		test(`a task stop observes ${event} during the final assignment lookup`, async () => {
+			const app = await boot();
+			try {
+				const visitor: Visitor = {
+					...ada(app.speaker.principalId),
+					speakerId: app.speaker.id,
+					tier: "owner",
+				};
+				const reauthHours = event.startsWith("reauth") ? 12 : undefined;
+				const t = await setup({ reauthHours }, () => ({ visitor }));
+				const auth = createAuthenticator({
+					auth: settings({ reauthHours }),
+					oidc: { login: t.login, sessions, reauthHours },
+					identify: async () => ({ visitor }),
+					origin: ORIGIN,
+					mount: MOUNT,
+					title: "Tasks",
+					dataDir: ".",
+					listener: { id: "test", address: undefined },
+					logger: t.logs.logger,
+				});
+				const task = await app.book.change(
+					await app.book.create({ assignee: "scout" }),
+					{ kind: "newSession" },
+				);
+				const id = task.sessions[0]?.conversationId;
+				if (!id) throw new Error("missing task session");
+				const cookie = cookiesOf((await t.signIn()).callback);
+				const path = `api/tasks/${task.id}/sessions/${id}/stop`;
+				const request = new Request(`${ORIGIN}${MOUNT}/${path}`, {
+					method: "POST",
+					headers: { cookie, origin: ORIGIN },
+					body: JSON.stringify({ assignmentVersion: task.assignmentVersion }),
+				});
+				const admission = await auth.authenticate(request);
+				if ("refusal" in admission) throw new Error(admission.refusal);
+				const forOwner = app.ledger.forOwner;
+				let lookups = 0;
+				app.ledger.forOwner = (owner) => {
+					const book = forOwner(owner);
+					const resolve = book.resolveSession;
+					book.resolveSession = async (key) => {
+						const live = await resolve(key);
+						if (++lookups !== 3) return live;
+						if (event === "replacement" || event === "other sign-in") {
+							await t.signIn(undefined, event === "replacement" ? cookie : "");
+						} else if (event === "idle extended") {
+							clock += 29 * DAY;
+							await auth.authenticate(request);
+							clock += DAY;
+						} else if (event === "idle boundary") clock += 30 * DAY;
+						else clock += 12 * 3_600_000 + Number(event === "reauth expired");
+						return live;
+					};
+					return book;
+				};
+				const api = new TaskApi(
+					app.ledger,
+					{ agents: () => [] },
+					auth,
+					new Gate({
+						registry: { steps: () => [], waived: async () => false },
+					}),
+					new TaskConversations(app.team, ORIGIN),
+				);
+				const result = api.handle(
+					request,
+					path.split("/"),
+					admission,
+					app.speaker,
+				);
+				if (allowed) expect((await result).status).toBe(200);
+				else await expect(result).rejects.toMatchObject({ status: 404 });
+				expect(lookups).toBe(3);
+				expect("visitor" in (await auth.authenticate(request))).toBe(allowed);
+				expect(app.stops.length).toBe(allowed ? 1 : 0);
+			} finally {
+				await app.stop();
+			}
+		}, 30_000);
+	}
 
 	test("storeClaims keeps only the named claims, replaced at each sign-in, and never logs them", async () => {
 		const t = await setup({ storeClaims: ["email"] });

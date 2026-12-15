@@ -18,6 +18,7 @@ import type {
 import type { Authenticated, Authenticator } from "../auth/authenticator.ts";
 import type { Gate } from "../gate.ts";
 import { json } from "../http.ts";
+import { viewerOf } from "../web-app.ts";
 import { bodyOf, HttpError, optionalText } from "./api-http.ts";
 import type { TaskConversations } from "./task-conversations.ts";
 import {
@@ -112,20 +113,60 @@ export class TaskApi {
 		private readonly ledger: TaskLedger,
 		private readonly directory: Pick<AgentDirectory, "agents">,
 		private readonly auth: Pick<Authenticator, "recheck">,
-		private readonly gate: Pick<Gate, "required">,
+		private readonly gate: Pick<Gate, "required" | "onChanged">,
 		private readonly conversations: TaskConversations,
 	) {}
 
-	async #recheck({ actor, session, expiresAt }: Authenticated, owner: Speaker) {
-		const checked = await this.auth.recheck({ actor, session });
-		if (
-			"refusal" in checked ||
-			checked.visitor.tier !== "owner" ||
-			checked.visitor.principal.id !== owner.principalId ||
-			checked.visitor.speakerId !== owner.id ||
-			(expiresAt && expiresAt.getTime() <= Date.now())
-		)
-			throw missing();
+	#watch(
+		{ actor, session, expiresAt, watchSession }: Authenticated,
+		principalId: string,
+		speakerId: string | undefined,
+	) {
+		const provider = actor?.provider;
+		const subject = actor?.subject;
+		const login = watchSession?.();
+		let changed = false;
+		const off = this.gate.onChanged((id) => {
+			if (id === principalId) changed = true;
+		});
+		// Keep watching through the core's last speaker, assignment and revision reads.
+		const expired = () =>
+			login?.veto() ||
+			(expiresAt !== undefined && expiresAt.getTime() <= Date.now()) ||
+			(speakerId !== undefined &&
+				(actor?.provider !== provider || actor?.subject !== subject));
+		const identify = async () => {
+			const checked = await this.auth.recheck({ actor, session });
+			if (
+				"refusal" in checked ||
+				checked.visitor.tier !== "owner" ||
+				checked.visitor.principal.id !== principalId ||
+				(speakerId !== undefined && checked.visitor.speakerId !== speakerId)
+			)
+				throw missing();
+			return checked.visitor;
+		};
+		const recheck = async (checkRevision?: () => Promise<void>) => {
+			let visitor = await identify();
+			do {
+				changed = false;
+				if ((await this.gate.required(viewerOf(visitor))).length)
+					throw missing();
+				// The link provider can wait on another service. Check the original login
+				// and revision afterwards, repeating only reads if the gate changed again.
+				visitor = await identify();
+				if (checkRevision) await checkRevision();
+				if (expired()) throw missing();
+			} while (changed);
+		};
+		return {
+			recheck,
+			veto: () => changed || expired(),
+			close: () => {
+				off();
+				login?.close();
+			},
+		};
 	}
 
 	async handle(
@@ -137,6 +178,12 @@ export class TaskApi {
 		const id = parts[2];
 		if (id === "status" && (parts.length !== 3 || request.method !== "GET"))
 			throw missing();
+		// Status is scoped to the principal; the other routes also pin the original speaker.
+		const { recheck, veto, close } = this.#watch(
+			admission,
+			owner.principalId,
+			id === "status" ? undefined : owner.id,
+		);
 		try {
 			const book = this.ledger.forOwner(owner);
 			if (parts.length > 3) {
@@ -144,29 +191,29 @@ export class TaskApi {
 				return await this.conversations.handle(request, id, parts.slice(4), {
 					owner,
 					book,
-					recheck: () => this.#recheck(admission, owner),
+					recheck,
+					veto,
 				});
 			}
+			// A write receipt also contains private history. The gate can close during commit.
+			const deliver = async (view: TaskDetailView | TasksView) => {
+				await recheck();
+				return json(view);
+			};
 			if (request.method === "GET") {
 				if (id === "status")
-					return await taskStatus(
-						book,
-						this.directory,
-						admission,
-						this.auth,
-						this.gate,
-					);
+					return await taskStatus(book, this.directory, recheck);
 				if (id !== undefined) {
 					const task = await book.get(id);
 					if (!task) throw missing();
-					return json(detail(task));
+					return await deliver(detail(task));
 				}
 				const params = new URL(request.url).searchParams;
 				const tasks = await book.list({
 					query: params.get("query") ?? "",
 					previews: params.get("previews") === "1",
 				});
-				return json({
+				return await deliver({
 					tasks: tasks.map(summary),
 					rules: this.directory
 						.agents()
@@ -182,11 +229,11 @@ export class TaskApi {
 				throw new HttpError(405, "Method not allowed.");
 			const body = await bodyOf(request);
 			// Reading the body may take time. Never switch books under an admitted write.
-			await this.#recheck(admission, owner);
+			await recheck();
 			if (id === undefined)
-				return json(detail(await book.create(creation(body))));
+				return await deliver(detail(await book.create(creation(body))));
 			const { version, change } = update(body);
-			return json(detail(await book.change({ id, version }, change)));
+			return await deliver(detail(await book.change({ id, version }, change)));
 		} catch (error) {
 			if (!(error instanceof TaskLedgerError)) throw error;
 			switch (error.code) {
@@ -203,6 +250,8 @@ export class TaskApi {
 						"The current task status does not allow this change.",
 					);
 			}
+		} finally {
+			close();
 		}
 	}
 }

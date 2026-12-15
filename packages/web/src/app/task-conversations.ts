@@ -32,7 +32,8 @@ import {
 interface Claim {
 	owner: Speaker;
 	book: TaskLedgerView;
-	recheck(): Promise<void>;
+	recheck(checkRevision?: () => Promise<void>): Promise<void>;
+	veto(): boolean;
 }
 
 type SessionAction =
@@ -265,24 +266,29 @@ export class TaskConversations {
 		);
 		if (op.action === "stop") {
 			await recheck();
-			const stopped = await this.#execute(() => conversation.stop());
+			const stopped = await this.#execute(() => conversation.stop(claim.veto));
 			await recheck();
 			return json({ stopped } satisfies TaskStopView);
 		}
 		// Check before queuing and again after any confirmation decision. A metadata
 		// reopen preserves the link, but not the revision that admitted this turn.
-		const beforeDispatch = async () => {
-			await recheck();
-			if ((await book.get(task.id))?.version !== current.version)
-				throw new TaskLedgerError("conflict");
-		};
+		const beforeDispatch = () =>
+			recheck(async () => {
+				if ((await book.get(task.id))?.version !== current.version)
+					throw new TaskLedgerError("conflict");
+			});
 		await beforeDispatch();
+		const veto = (version: number | undefined) => {
+			if (claim.veto()) return true;
+			if (version !== current.version) throw new TaskLedgerError("conflict");
+			return false;
+		};
 		const text =
 			op.action === "start" ? handoff(current, this.presentation) : op.text;
 		const result = await this.#execute(() =>
 			op.action === "start"
-				? conversation.handoff(text, beforeDispatch)
-				: conversation.run(text, beforeDispatch),
+				? conversation.handoff(text, beforeDispatch, veto)
+				: conversation.run(text, beforeDispatch, veto),
 		);
 		await recheck();
 		// Only the history API delivers content. Never serialize a runtime result or error.

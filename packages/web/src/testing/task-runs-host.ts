@@ -11,14 +11,14 @@ import {
 } from "pi-roundtable";
 import { testHost } from "pi-roundtable/testing";
 import { admitAs, refuse } from "../verifier.ts";
-import { WEB_APP } from "../web-app.ts";
+import { type LinkProver, WEB_APP } from "../web-app.ts";
 import { webConsole } from "../web-plugin.ts";
 import { until } from "./app-fixture.ts";
 import { ORIGIN } from "./e-host.ts";
 
 export const principal = (name: string) => `task-runs-${name}`;
 
-export async function boot(locale?: string) {
+export async function boot(locale?: string, link?: LinkProver) {
 	const dataDir = mkdtempSync(join(tmpdir(), "task-runs-"));
 	const socket = join(dataDir, "app.sock");
 	const assetDir = join(dataDir, "assets");
@@ -31,6 +31,7 @@ export async function boot(locale?: string) {
 	const checks = new Map<string, Promise<void>>();
 	const expiresAt = new Date(Date.now() + 3_600_000);
 	const pending = new Map<string, (value: TurnResult) => void>();
+	const actor = { provider: "runs", subject: "owner", name: "owner" };
 	const switching = { provider: "runs", subject: "switch", name: "Switch" };
 	const host = await testHost({
 		discord: false,
@@ -102,12 +103,14 @@ export async function boot(locale?: string) {
 				assetDir,
 				origin: ORIGIN,
 				admission: "access",
+				...(link && { onboarding: { links: { [link.provider]: "required" } } }),
 				panes: { owner: ["rooms", "profile"], member: ["profile"] },
 				appearance: { openCoordinator: true },
 				...(locale && { presentation: { locale } }),
 				verifier(request) {
 					const name = request.headers.get("x-actor");
 					if (!name) return refuse("not signed in");
+					if (name === "owner") return admitAs(actor, expiresAt);
 					if (name === "switch") {
 						switching.subject = name;
 						return admitAs(switching);
@@ -119,6 +122,7 @@ export async function boot(locale?: string) {
 				name: "task-proof",
 				requires: [WEB_APP],
 				setup({ services }) {
+					if (link) services.get(WEB_APP).registerLinkProver(link);
 					services.get(WEB_APP).registerStep({
 						id: "ready",
 						label: "Ready",
@@ -146,12 +150,14 @@ export async function boot(locale?: string) {
 		holds,
 		holdsAtDispatch,
 		checks,
+		actor,
 		expiresAt,
 		queue,
 		stops,
 		pending,
 		speaker,
 		team,
+		ledger,
 		book: ledger.forOwner(speaker),
 		switchBook: ledger.forOwner(
 			await services.get(IDENTITY).speakerFor(principal("switch")),
