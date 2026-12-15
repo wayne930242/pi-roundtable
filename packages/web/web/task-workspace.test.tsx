@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { openPage, releaseDom, type TestPage } from "./dom.ts";
-import { loadBuiltInMessages } from "./lib/messages.ts";
+import { loadBuiltInMessages, translate as t } from "./lib/messages.ts";
 import type {
 	TaskAction,
 	TaskConversation,
@@ -197,26 +197,26 @@ test("a reassignment to the same name starts fresh with only a handoff; a blank 
 	await loadBuiltInMessages("zh-TW");
 	const fresh = { ...task, assignmentVersion: 6, handoff: "Public summary" };
 	await render({ selection: { taskId: "copy" }, tasks: [fresh] });
-	expect(text()).toContain("守則");
+	expect(text()).toContain(t("Rule: {name}", { name: agent.name }));
 	expect(text()).toContain("Public summary");
 	expect(text()).not.toContain("Reply a");
 	expect(input()).toBeNull();
 	expect(actions).toEqual([]);
-	await page.click(button("啟動騎士"));
+	await page.click(button(t("Start knight")));
 	expect(actions).toEqual([
 		{ kind: "start", taskId: "copy", assignmentVersion: 6 },
 	]);
 	await render({ tasks: [{ ...fresh, assignee: null, title: "" }] });
-	expect(text()).toContain("未命名任務");
-	await page.click(button("指定守則"));
+	expect(text()).toContain(t("Untitled task"));
+	await page.click(button(t("Assign rule")));
 	expect(actions.at(-1)).toEqual({
 		kind: "assign",
 		taskId: "copy",
 		assignmentVersion: 6,
 	});
 	await render({ tasks: [task], selection: first });
-	expect(text()).toContain("騎士");
-	expect(text()).toContain("喚醒並送出");
+	expect(text()).toContain(t("Knight: {name}", { name: agent.name }));
+	expect(text()).toContain(t("Wake and send"));
 });
 
 test("task-only selection keeps the chosen conversation across reorder and a round trip to the index", async () => {
