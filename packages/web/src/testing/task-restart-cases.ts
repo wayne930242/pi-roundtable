@@ -128,12 +128,12 @@ export function taskRestartCases() {
 type Page = Awaited<ReturnType<typeof load>>;
 function expectPaused(after: Page, initial: Page, reason: string) {
 	expect(after.history).toEqual(initial.history);
-	expect(after.card.requestId).toBeUndefined();
 	expect({ status: after.card.status, ...after.controls }, reason).toEqual({
 		status: "stopped",
 		stop: false,
 		canType: true,
 	});
+	expect(after.card.requestId).toBeUndefined();
 	expect(after.card).toMatchObject({
 		placement: initial.card.placement,
 		placedAt: initial.card.placedAt,
