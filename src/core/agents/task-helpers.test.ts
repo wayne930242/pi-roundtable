@@ -47,7 +47,7 @@ function tasks(speaker = OWNER_SPEAKER) {
 	const sessions = new Map(
 		[A, B].map((id) => [
 			id,
-			{ conversationId: id, agent: "infra", taskId: 42 },
+			{ conversationId: id, agent: "infra", taskId: "42" },
 		]),
 	);
 	const manager = { resolveSession: async (id: string) => sessions.get(id) };
@@ -219,7 +219,7 @@ describeDb("helpers joined to the invoking task turn", () => {
 					);
 				} else if (changed === "expired") sessions.delete(A);
 				else if (changed === "reassigned")
-					sessions.set(A, { conversationId: A, agent: "doctor", taskId: 42 });
+					sessions.set(A, { conversationId: A, agent: "doctor", taskId: "42" });
 				else
 					identity.current = {
 						speakerFor: async () =>
