@@ -78,6 +78,7 @@ let rooms: RoomView[];
 let listing: typeof api.rooms;
 let more = false;
 let requests: Array<(cards: TaskStatusCardView[], status?: number) => void>;
+let expectedOwners: (string | null)[];
 let restore: () => void;
 const ready = (principal = "owner") =>
 	store.dispatch({
@@ -148,6 +149,7 @@ beforeEach(() => {
 	ready();
 	rooms = [other, guide];
 	requests = [];
+	expectedOwners = [];
 	more = false;
 	listing = async () => ({ rooms, hidden: [], folders: [], pins: [] });
 	const list = spyOn(api, "rooms").mockImplementation(() => listing());
@@ -170,9 +172,10 @@ beforeEach(() => {
 	const commands = spyOn(api, "roomCommands").mockResolvedValue({
 		commands: [],
 	});
-	const get = spyOn(globalThis, "fetch").mockImplementation(((url) => {
+	const get = spyOn(globalThis, "fetch").mockImplementation(((url, init) => {
 		if (String(url) !== "api/tasks/status")
 			return Promise.resolve(Response.json({}, { status: 404 }));
+		expectedOwners.push(new Headers(init?.headers).get("x-task-principal"));
 		return new Promise<Response>((resolve) =>
 			requests.push((cards, status = 200) =>
 				resolve(Response.json({ cards }, { status })),
@@ -346,6 +349,16 @@ test("microsecond placements break millisecond ties even when ids sort in the op
 		card({ conversationId: "z", placement: 10 }),
 	]);
 	expect(order()).toEqual(["1", "z", "a", "3", "5"]);
+});
+
+test("status requests name the owner of the ready frame, including after a new login", async () => {
+	await boot();
+	await answer(0, [card()]);
+	await changed();
+	await answer(1, [], 403);
+	expect(find("[data-task-conversation]")).toBeNull();
+	await page.act(() => ready("new/owner %"));
+	expect(expectedOwners).toEqual(["owner", "owner", "new%2Fowner%20%25"]);
 });
 
 test("reconnect, newer replies, viewer changes and refused snapshots exclude late owner data", async () => {

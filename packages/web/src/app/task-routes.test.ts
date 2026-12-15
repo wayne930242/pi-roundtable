@@ -150,6 +150,23 @@ describeDb("task metadata in the owner app", () => {
 		}
 	});
 
+	test("an old tab cannot read or write the newly signed-in owner's book", async () => {
+		const headers = { "x-task-principal": principal("other") };
+		const title = "Draft from a different tab";
+		const statuses = [];
+		for (const path of ["tasks?previews=1", "tasks/status"])
+			statuses.push((await rest(app, path, { headers })).status);
+		statuses.push(
+			(await rest(app, "tasks", { headers, ...post({ title }) })).status,
+		);
+		const current = await rest(app, "tasks", { who: "other", headers });
+		expect(current.status).toBe(200);
+		expect(statuses).toEqual([403, 403, 403]);
+		for (const who of ["owner", "other"])
+			expect((await list(title, who)).tasks).toEqual([]);
+		expect(app.turns()).toBe(0);
+	});
+
 	test("blank, edit, assign and record progress without opening a room, session or turn", async () => {
 		const rooms = async () =>
 			((await (await rest(app, "rooms")).json()) as RoomsView).rooms.map(
