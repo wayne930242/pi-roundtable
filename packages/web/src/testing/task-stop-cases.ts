@@ -70,10 +70,12 @@ export function taskStopCases(current: () => App) {
 					expect(await response.json()).toEqual({ stopped });
 				}
 				gate.resolve();
-				expect(await (await request).json()).toMatchObject({
-					status: "stopped",
-				});
+				const receipt = await (await request).json();
 				const history = (await app.book.history(id))?.messages;
+				expect(history).toEqual([]);
+				expect(receipt).toMatchObject({ status: "stopped" });
+				if (action === "start") expect(receipt).not.toHaveProperty("unsaved");
+				else expect(receipt).toHaveProperty("unsaved", true);
 				const input = {
 					assignmentVersion,
 					version: (await app.book.get(task.id))?.version,
@@ -146,7 +148,12 @@ export function taskStopCases(current: () => App) {
 				expect(
 					await (await rest(app, `${path}/stop`, post(right))).json(),
 				).toEqual({ stopped: true });
-				expect(await (await fresh).json()).toMatchObject({ status: "stopped" });
+				const receipt = await (await fresh).json();
+				expect(receipt).toMatchObject({ status: "stopped" });
+				expect(receipt).not.toHaveProperty("unsaved");
+				expect(
+					(await app.book.history(id))?.messages.map((m) => m.text),
+				).toContain("new hold-open");
 			} finally {
 				app.pending.get(channel)?.({ ok: true, text: "cleanup" });
 				app.pending.delete(channel);

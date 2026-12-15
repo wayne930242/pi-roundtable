@@ -186,7 +186,7 @@ export function recoveryCases(fixture: () => BoardFixture) {
 			expect(posts.every((entry) => entry.body.text === undefined)).toBe(true);
 		});
 	}
-	for (const status of ["answered", "failed"]) {
+	for (const status of ["answered", "failed", "stopped"]) {
 		test(`a late allocation and ${status} first turn preserve the next draft`, async () => {
 			const {
 				page,
@@ -201,6 +201,7 @@ export function recoveryCases(fixture: () => BoardFixture) {
 				setBook,
 				setPost,
 				find,
+				go,
 			} = fixture();
 			const allocation = Promise.withResolvers<Response>();
 			const turn = Promise.withResolvers<Response>();
@@ -217,13 +218,29 @@ export function recoveryCases(fixture: () => BoardFixture) {
 			expect(field()?.value).toBe("");
 			await type("Next draft");
 			await page.act(() => allocation.resolve(json({ session, version: 6 })));
-			await page.act(() => turn.resolve(json({ session, version: 6, status })));
+			await page.act(() =>
+				turn.resolve(
+					json({
+						session,
+						version: 6,
+						status,
+						...(status === "stopped" && { unsaved: true }),
+					}),
+				),
+			);
 			expect(posts.map(({ body }) => body.text)).toEqual([
 				undefined,
 				"First text",
 			]);
 			expect(field()?.value).toBe("Next draft");
-			if (status === "failed") {
+			if (status === "stopped") {
+				setBook([task({ version: 7, sessions: [session, link("B")] })]);
+				await changed();
+				await go("B");
+				expect(find(".task-unlinked")).toBeNull();
+				await go("new");
+			}
+			if (status !== "answered") {
 				expect(find(".task-unlinked")?.textContent).toContain("First text");
 				await type("");
 				await click("Restore draft");

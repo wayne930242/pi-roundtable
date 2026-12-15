@@ -96,6 +96,92 @@ export function stopCases(fixture: () => BoardFixture) {
 		});
 	}
 
+	for (const action of ["first", "send", "resume"]) {
+		test(`${action}: only an unsaved Stop restores editable text without retry`, async () => {
+			const {
+				boot,
+				task,
+				link,
+				setBook,
+				setPost,
+				type,
+				click,
+				posts,
+				field,
+				find,
+			} = fixture();
+			const session = link(action === "first" ? "new" : "B");
+			if (action === "first") setBook([task({ sessions: [] })]);
+			if (action === "resume") setBook([task({ status: "completed" })]);
+			setPost(({ path }) => {
+				setBook([task({ version: 6, sessions: [session] })]);
+				return path === sessions
+					? json({ session, version: 6 })
+					: json({ session, version: 6, status: "stopped", unsaved: true });
+			});
+			await boot(action === "first" ? "task:brief" : "B");
+			const text = "  Keep\nthis  ";
+			await type(text);
+			await click(
+				action === "first"
+					? "Send"
+					: action === "send"
+						? "Wake and send"
+						: "Reopen and send",
+			);
+			expect(field()?.value).toBe(text);
+			expect(field()?.readOnly).toBe(false);
+			expect(find('[role="alert"]')).toBeNull();
+			await type("Edited");
+			expect(field()?.value).toBe("Edited");
+			expect(posts).toHaveLength(action === "first" ? 2 : 1);
+			setPost(() => json({ session, version: 6, status: "stopped" }));
+			await click(action === "first" ? "Send" : "Wake and send");
+			expect(field()?.value).toBe("");
+			expect(posts.at(-1)?.body.text).toBe("Edited");
+		});
+	}
+
+	for (const switchOwner of [false, true]) {
+		test(`late unsaved Stop follows only its conversation (change owner: ${switchOwner})`, async () => {
+			const {
+				boot,
+				link,
+				setPost,
+				type,
+				click,
+				posts,
+				field,
+				ready,
+				go,
+				page,
+			} = fixture();
+			const pending = Promise.withResolvers<Response>();
+			setPost(() => pending.promise);
+			await boot("B");
+			await type("Private");
+			await click("Wake and send");
+			if (switchOwner) await page.act(() => ready("other"));
+			else await go("A /?#");
+			await type("Newer");
+			await page.act(() =>
+				pending.resolve(
+					json({
+						session: link("B"),
+						version: 5,
+						status: "stopped",
+						unsaved: true,
+					}),
+				),
+			);
+			expect(field()?.value).toBe("Newer");
+			if (switchOwner) await page.act(() => ready("owner"));
+			else await go("B");
+			expect(field()?.value).toBe(switchOwner ? "" : "Private");
+			expect(posts).toHaveLength(1);
+		});
+	}
+
 	test("a reloaded page uses the displayed request, even when its replacement has the same revision", async () => {
 		const { boot, link, posts, setRead, setPost, changed, click } = fixture();
 		const session = link("B");
