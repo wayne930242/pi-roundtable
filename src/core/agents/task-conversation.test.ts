@@ -304,7 +304,9 @@ describeDb("task conversations", () => {
 			expect(turn.speaker).toEqual(admin);
 			expect(turn.selection.id).toBe("agent");
 			expect(turn.selection.tools).not.toContain("message_agent");
-			expect(turn.selection.tools).not.toContain("helper_create");
+			expect(turn.selection.tools).toContain("helper_create");
+			expect(turn.selection.tools).toContain("helper_preset_list");
+			expect(turn.selection.tools).not.toContain("helper_end");
 			expect(
 				turnYolo(
 					{

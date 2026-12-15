@@ -75,25 +75,28 @@ export async function openTaskConversation(
 				role: provenance ?? "user",
 				text,
 			});
+			const scope = {
+				name,
+				session: channel,
+				home: channel,
+				task: { taskId, conversationId },
+			};
 			const answer = (
 				live: typeof checked,
 				progress?: TurnRequest["progress"],
 			) =>
-				turns.answerTask(
-					live.agent,
-					{
-						name,
-						session: channel,
-						home: channel,
-						task: { taskId, conversationId },
-					},
-					{ messages: 0, speaker: live.speaker, provenance },
-					text,
-					{
-						confirmed: approved && live.speaker.tier === speaker.tier,
-						taskFiles: finish !== undefined,
-					},
-					progress,
+				turns.taskHelpers.during(scope, live.speaker, check, () =>
+					turns.answerTask(
+						live.agent,
+						scope,
+						{ messages: 0, speaker: live.speaker, provenance },
+						text,
+						{
+							confirmed: approved && live.speaker.tier === speaker.tier,
+							taskFiles: finish !== undefined,
+						},
+						progress,
+					),
 				);
 			// Both lease writes can outlive the authority we checked before them.
 			let result: TurnResult | undefined;
@@ -119,6 +122,7 @@ export async function openTaskConversation(
 		handoff: (text) => send(text, "handoff"),
 		async stop() {
 			await check();
+			turns.taskHelpers.stop(channel);
 			return options.runtime().stop(channel);
 		},
 		async recentTranscript(limit) {

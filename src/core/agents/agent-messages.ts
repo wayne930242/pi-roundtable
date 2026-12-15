@@ -21,7 +21,7 @@ import {
 	deliveredMessagePost,
 	helperChainLimitReason,
 } from "./agent-prompt.ts";
-import { answersTo } from "./agent-rules.ts";
+import { answersTo, isTaskScope } from "./agent-rules.ts";
 import type { Agent } from "./agent-store.ts";
 import { conversationLabel, messageTarget } from "./message-target.ts";
 import {
@@ -59,6 +59,8 @@ export class AgentMessages {
 		text: string,
 		conversation?: string,
 	): string {
+		if (isTaskScope(caller))
+			throw new AgentError("A task cannot message another room.");
 		const { store, queue, logger, places } = this.#host.options;
 		if (to === caller.name)
 			throw new AgentError("message_agent is for other agents, not yourself.");

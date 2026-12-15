@@ -5,13 +5,13 @@ import {
 import { parseChannelKey } from "../contract/surface.ts";
 import { AgentError } from "../domain/errors.ts";
 import type { AgentTurnScope } from "../domain/ports.ts";
-import { isTaskChannel } from "../domain/task-channel.ts";
 import { SYSTEM_PRINCIPAL } from "../identity/principal-store.ts";
 import { addressee, type Speaker } from "../identity/speakers.ts";
 import type { ConversationModes } from "../modes/conversation-modes.ts";
 import type { AgentChange, NewAgent } from "../plugin-api/services.ts";
 import { underRecord } from "../routing/turn-records.ts";
 import { openingTaskText } from "./agent-prompt.ts";
+import { isTaskScope } from "./agent-rules.ts";
 import { modelSetting, thinkingSetting } from "./agent-settings.ts";
 import type { Agent } from "./agent-store.ts";
 import { createHelper } from "./helper-create.ts";
@@ -117,7 +117,7 @@ export class TeamEditing {
 		},
 	): Promise<string> {
 		// The opening turn would fall back to a permanent room, outside the task's claim.
-		if (caller.task || isTaskChannel(caller.session))
+		if (isTaskScope(caller))
 			throw new AgentError(
 				"agent_create is unavailable in a task conversation.",
 			);
@@ -170,21 +170,30 @@ export class TeamEditing {
 	createHelper(
 		caller: AgentTurnScope,
 		input: Parameters<typeof createHelper>[3],
+		signal?: AbortSignal,
 	): Promise<string> {
-		// One at a time: parallel calls cannot overshoot a cap or pick one name.
-		const run = this.#helperChain.then(() =>
-			createHelper(
+		// Serialize creation across rooms and tasks, but never wait here for a child's answer.
+		const run = this.#helperChain.then(async () => {
+			if (isTaskScope(caller))
+				return this.#ctx.turns.taskHelpers.start(
+					this.#ctx,
+					caller,
+					input,
+					signal,
+				);
+			const report = await createHelper(
 				this.#ctx,
 				(who, fields, settings) => this.#create(who, fields, settings),
 				caller,
 				input,
-			),
-		);
+			);
+			return { report };
+		});
 		this.#helperChain = run.then(
 			() => undefined,
 			() => undefined,
 		);
-		return run;
+		return run.then(({ report }) => report);
 	}
 
 	/**

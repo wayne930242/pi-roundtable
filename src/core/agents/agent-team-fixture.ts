@@ -132,7 +132,11 @@ export interface TeamFixture {
 
 /** The tool tiers the team reads; `deploy` is an admin's tool, so an admin may approve it. */
 const FIXTURE_TIERS = toolTiers();
-FIXTURE_TIERS.declare("test", { deploy: "admin" });
+FIXTURE_TIERS.declare("test", {
+	deploy: "admin",
+	helper_create: "member",
+	helper_preset_list: "member",
+});
 
 /** The fixture of the running test; set by `useTeamFixture` before each test. */
 export const fx = {} as TeamFixture;

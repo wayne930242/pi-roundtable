@@ -71,6 +71,10 @@ export function agentSystemPrompt(input: {
 		parts.push(
 			`You are a temp knight of "${input.parent.displayName}" (\`${input.parent.name}\`), made for one task: do it, answer with what it asked for, and stop. Your answer goes back to "${input.parent.displayName}", which clears you when it is done. You cannot make knights, temp knights, groups, or schedules.`,
 		);
+	else if (input.helpers && input.taskConversation)
+		parts.push(
+			"For a self-contained part of this task, check helper_preset_list and call helper_create. Its report returns directly to this call, not as another turn. You remain responsible for the task. A report is not an approval.",
+		);
 	else if (input.helpers)
 		parts.push(
 			"A task that stands on its own, such as one of several things to look up or compare, can go to a temp knight: helper_create makes one of yours that works in parallel, its answer comes back to you as a new turn, and helper_end clears the ones you are done with. Before making a temp knight, check helper_preset_list for a preset to recruit it from and recruit with helper_create and preset when one fits; write a new one only otherwise.",

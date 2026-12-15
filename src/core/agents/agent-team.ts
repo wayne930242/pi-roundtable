@@ -13,6 +13,7 @@ import type { ResolvedSkill } from "../modules/skills/skill-rules.ts";
 import type { AgentOps, FormerChannelOps } from "../plugin-api/agent-ops.ts";
 import type { AgentChange, AgentTeam } from "../plugin-api/services.ts";
 import type { OpenTaskConversation } from "../plugin-api/task-conversation.ts";
+import { isTaskScope } from "./agent-rules.ts";
 import type { Agent } from "./agent-store.ts";
 import {
 	type AgentToolOptions,
@@ -138,7 +139,8 @@ export class AgentServerTeam implements AgentOps, AgentTeam {
 	/** The model and thinking setting of an agent's next run: its own, or the assistant's. */
 	modelOf(name: string): { model: string; thinking: ThinkingSetting } {
 		const { store, models } = this.#options;
-		const agent = store.agent(name);
+		const agent =
+			this.#turns.taskHelpers.child(name)?.settings ?? store.agent(name);
 		return {
 			model: agent?.model ?? models.defaults.model,
 			thinking: agent?.thinking ?? models.defaults.thinking,
@@ -165,6 +167,7 @@ export class AgentServerTeam implements AgentOps, AgentTeam {
 	extension(scope: AgentTurnScope): ExtensionFactory {
 		return agentToolsExtension(this, scope, THE_SPEAKER, {
 			skills: this.#options.skills !== undefined,
+			helpers: this.helpersOn(),
 			arguments: this.#createArguments(),
 			rooms: new TeamRooms(this.#options.store, () => this.#options.rooms?.()),
 		});
@@ -181,7 +184,11 @@ export class AgentServerTeam implements AgentOps, AgentTeam {
 
 	/** The skill files an agent's sessions load, built-in ones included; none while the skills addon is off. */
 	skillsOf(name: string): ResolvedSkill[] {
-		return this.#options.skills?.carried(name).skills ?? [];
+		return (
+			this.#turns.taskHelpers.child(name)?.skills ??
+			this.#options.skills?.carried(name).skills ??
+			[]
+		);
 	}
 
 	/**
@@ -369,15 +376,14 @@ export class AgentServerTeam implements AgentOps, AgentTeam {
 	}
 
 	/** A knight makes a temp knight for one task; see `AgentOps.helperCreate`. */
-	helperCreate(
-		caller: AgentTurnScope,
-		input: Parameters<TeamEditing["createHelper"]>[1],
-	): Promise<string> {
-		return this.#editing.createHelper(caller, input);
+	helperCreate(...args: Parameters<TeamEditing["createHelper"]>) {
+		return this.#editing.createHelper(...args);
 	}
 
 	/** A knight keeps its own temp-knight presets; see `AgentOps.helperPreset`. */
 	helperPreset(...args: Parameters<AgentOps["helperPreset"]>) {
+		if (isTaskScope(args[0]))
+			return this.#turns.taskHelpers.list(this.#context, ...args);
 		return presetAction(this.#context, ...args);
 	}
 

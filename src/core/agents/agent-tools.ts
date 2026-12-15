@@ -14,6 +14,7 @@ import {
 	type TextToolDef,
 	textToolsExtension,
 } from "../runtime/text-tools.ts";
+import { isTaskScope } from "./agent-rules.ts";
 import { MAX_GROUP_MEMBERS, MIN_GROUP_MEMBERS } from "./agent-store.ts";
 import {
 	CLASS,
@@ -45,6 +46,17 @@ export const HELPER_TOOLS = [
 	"helper_preset_list",
 	"helper_preset_delete",
 ] as const;
+
+/** Tasks borrow a helper for one call. Only rooms create or manage lasting helpers and presets. */
+export function taskTool(tool: string): boolean {
+	return (
+		tool !== CREATE_AGENT_TOOL &&
+		tool !== MESSAGE_AGENT_TOOL &&
+		(!(HELPER_TOOLS as readonly string[]).includes(tool) ||
+			tool === "helper_create" ||
+			tool === "helper_preset_list")
+	);
+}
 
 export const AGENT_TOOLS = [
 	"agent_list",
@@ -96,6 +108,8 @@ type AgentToolDef = TextToolDef<(typeof AGENT_TOOLS)[number]>;
 export interface AgentToolOptions {
 	/** Whether the skills addon is on; without it agent_create takes no skills. */
 	skills: boolean;
+	/** Whether a task can recruit a helper. */
+	helpers?: boolean;
 	/** The app's room groups; without them `group` and room_arrange are refused. */
 	rooms?: RoomOps;
 	/**
@@ -126,8 +140,9 @@ function toolDefs(
 	ops: AgentOps,
 	scope: AgentTurnScope,
 	owner: OwnerIdentity,
-	{ skills: skillsOn, rooms, arguments: added }: AgentToolOptions,
+	{ skills: skillsOn, helpers, rooms, arguments: added }: AgentToolOptions,
 ): AgentToolDef[] {
+	if (isTaskScope(scope) && (!scope.task || scope.group)) return [];
 	const o = ownerWords(owner);
 	const defs: AgentToolDef[] = [
 		{
@@ -247,7 +262,9 @@ function toolDefs(
 				);
 			},
 		},
-		...(scope.task ? [] : helperToolDefs(ops, scope, skillsOn)),
+		...(scope.task && helpers === false
+			? []
+			: helperToolDefs(ops, scope, skillsOn)),
 		{
 			name: AVATAR_TOOL,
 			label: "Change look",
@@ -350,9 +367,7 @@ function toolDefs(
 				return ops.message(scope, to, requiredString(i, "text"), conversation);
 			},
 		});
-	return scope.task
-		? defs.filter((tool) => tool.name !== CREATE_AGENT_TOOL)
-		: defs;
+	return scope.task ? defs.filter((tool) => taskTool(tool.name)) : defs;
 }
 
 /** Registers the agent tools for one agent session. */

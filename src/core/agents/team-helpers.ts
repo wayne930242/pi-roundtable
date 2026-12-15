@@ -2,7 +2,12 @@ import { helpersOf } from "../config/helpers.ts";
 import { AgentError } from "../domain/errors.ts";
 import type { AgentTurnScope } from "../domain/ports.ts";
 import { surfaceOf } from "../presence/delivery-router.ts";
-import { answersTo, helperSurface, isHelper } from "./agent-rules.ts";
+import {
+	answersTo,
+	helperSurface,
+	isHelper,
+	isTaskScope,
+} from "./agent-rules.ts";
 import type { Agent } from "./agent-store.ts";
 import type { HelpersEnded } from "./helper-ops.ts";
 import type { TeamContext } from "./team-options.ts";
@@ -68,6 +73,8 @@ export class TeamHelpers {
 		caller: AgentTurnScope,
 		names: readonly string[] | "finished",
 	): Promise<string> {
+		if (isTaskScope(caller))
+			throw new AgentError("A task cannot archive room helpers.");
 		const mine = this.of(caller.name);
 		const wanted =
 			names === "finished"
@@ -155,6 +162,7 @@ export class TeamHelpers {
 		to: string,
 		conversation?: string,
 	): Promise<void> {
+		if (isTaskScope(caller)) return;
 		const { store, places } = this.#ctx.options;
 		const { turns } = this.#ctx;
 		const target = store.agent(to);
