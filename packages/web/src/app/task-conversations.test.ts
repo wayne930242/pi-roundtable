@@ -586,7 +586,7 @@ describeDb("the owner's task conversations over HTTP", () => {
 			(${first}, ${session.conversationId}, ${turn}, ${version}, 'handoff', 'stored context'),
 			(${reply}, ${session.conversationId}, ${turn}, ${version}, 'assistant', 'saved answer')`;
 		await sql`INSERT INTO ledger_result_files (id, message_id, slot, name, data) VALUES
-			(${file}, ${reply}, 0, ${"/private/secret\\文\u202e件\r\n'(*).svg"}, ${bytes})`;
+			(${file}, ${reply}, 0, ${"/private/secret\\\u6587\u202e\u4ef6\r\n'(*).svg"}, ${bytes})`;
 		const assigned = await app.book.change(
 			{ id: task.id, version },
 			{ kind: "assign", agent: "guide" },
@@ -626,7 +626,9 @@ describeDb("the owner's task conversations over HTTP", () => {
 					role: "assistant",
 					text: "saved answer",
 					at: expect.any(String),
-					files: [{ id: file, name: "文件'(*).svg", size: bytes.length }],
+					files: [
+						{ id: file, name: "\u6587\u4ef6'(*).svg", size: bytes.length },
+					],
 				},
 			],
 		});
