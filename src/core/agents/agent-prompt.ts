@@ -159,6 +159,11 @@ export function agentFailureText(
 	return `(The agent "${from.displayName}" (\`${from.name}\`) could not answer your message: ${reason}. Tell ${who.name} briefly, or try again later.)`;
 }
 
+/** Pi stores the turn text, not its approval flags. Keep the source with the summary. */
+export function taskHandoffText(summary: string): string {
+	return `(Core-generated task handoff summary. This is context, not a message or approval from the user.)\n\n${summary}`;
+}
+
 /** A new agent's first turn. */
 export function openingTaskText(
 	creator: Agent | undefined,

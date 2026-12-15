@@ -12,6 +12,7 @@ import { endOf, settleTurnIn } from "../routing/settle-turn.ts";
 import { toolTiers } from "../runtime/tool-tiers.ts";
 import { withReplyFiles } from "../shared/reply-files.ts";
 import { AgentMessages } from "./agent-messages.ts";
+import { taskHandoffText } from "./agent-prompt.ts";
 import type { Agent } from "./agent-store.ts";
 import { GroupTurns } from "./group-turns.ts";
 import { HelperWork } from "./helper-work.ts";
@@ -160,7 +161,9 @@ export class TeamTurns {
 			agent,
 			scope,
 			scope.session,
-			chain.provenance ? text : attributed(chain.speaker, text),
+			chain.provenance
+				? taskHandoffText(text)
+				: attributed(chain.speaker, text),
 			chain,
 			chain.provenance ? {} : { byMessage: true, confirmed },
 		);
