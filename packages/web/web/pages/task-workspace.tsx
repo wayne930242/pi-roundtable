@@ -1,0 +1,123 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import { useTaskDrafts } from "../components/task-composer.tsx";
+import { TaskDetail } from "../components/task-detail.tsx";
+import { TaskIndex } from "../components/task-index.tsx";
+import { installStyle } from "../lib/lazy-style.ts";
+import { useMedia } from "../lib/media.ts";
+import { translate as t } from "../lib/messages.ts";
+import {
+	matchesTarget,
+	type TaskView,
+	targetOf,
+	taskView,
+} from "../lib/task-view.ts";
+import type { TaskTarget, TaskWorkspaceProps } from "../lib/task-workspace.ts";
+import css from "../styles/task-workspace.css" with { type: "text" };
+
+interface Choice {
+	assignmentVersion: number;
+	target: TaskTarget;
+}
+
+function resolve(view: TaskView, target: TaskTarget) {
+	return [...view.current, ...view.previous].find((chat) =>
+		matchesTarget(chat, target),
+	);
+}
+
+/** Remember a manager's read-only selection too, but never carry it into a new assignment. */
+function remembered(view: TaskView, choices: Map<string, Choice>) {
+	const prior = choices.get(view.task.id);
+	if (prior && prior.assignmentVersion === view.task.assignmentVersion) {
+		return resolve(view, prior.target);
+	}
+	return view.current[0];
+}
+
+/** A route-controlled split view. Opening either pane or a conversation never starts a turn. */
+export function TaskWorkspace(props: TaskWorkspaceProps) {
+	installStyle("task-workspace", css);
+	const { viewer, selection, onAction } = props;
+	const phone = useMedia("(max-width: 799px)");
+	const [query, setQuery] = useState("");
+	const [expanded, setExpanded] = useState(false);
+	const [choices, setChoices] = useState(new Map<string, Choice>());
+	const [lastId, setLastId] = useState<string>();
+	const draft = useTaskDrafts(props.onSend);
+	const row = useRef<HTMLButtonElement>(null);
+	const back = useRef<HTMLButtonElement>(null);
+	const views = props.tasks.map((task) => taskView(task, viewer));
+	const taskId = selection?.taskId;
+	const view = views.find((item) => item.task.id === taskId);
+	const selected = !view
+		? undefined
+		: selection && "conversationId" in selection
+			? resolve(view, selection)
+			: remembered(view, choices);
+	useLayoutEffect(() => {
+		if (!selected || !view) return;
+		const prior = choices.get(selected.taskId);
+		if (prior && matchesTarget(selected, prior.target)) return;
+		setChoices(
+			new Map(choices).set(selected.taskId, {
+				assignmentVersion: view.task.assignmentVersion,
+				target: targetOf(selected),
+			}),
+		);
+	}, [selected, view, choices]);
+	useLayoutEffect(() => {
+		if (taskId !== undefined) setLastId(taskId);
+		if (!phone) return;
+		if (taskId !== undefined) back.current?.focus();
+		else row.current?.focus();
+	}, [taskId, phone]);
+	return (
+		<div className="task-workspace" data-phone={phone || undefined}>
+			{(!phone || !selection) && (
+				<TaskIndex
+					phone={phone}
+					mainLabel={props.mainLabel}
+					views={views}
+					viewer={viewer}
+					currentId={taskId ?? lastId}
+					rowRef={row}
+					onAction={onAction}
+					query={query}
+					search={props.search}
+					onQuery={(value) => {
+						setQuery(value);
+						props.onSearch?.(value);
+					}}
+					expanded={expanded}
+					showPast={() => setExpanded(true)}
+					open={(item) => {
+						const chat = remembered(item, choices);
+						onAction({
+							kind: "open",
+							selection: chat ? targetOf(chat) : { taskId: item.task.id },
+						});
+					}}
+				/>
+			)}
+			{selection ? (
+				<TaskDetail
+					key={taskId}
+					phone={phone}
+					backRef={back}
+					view={view}
+					selected={selected}
+					history={props.history}
+					viewer={viewer}
+					onAction={onAction}
+					draft={draft}
+				/>
+			) : (
+				!phone && (
+					<p className="task-choose">
+						{t("Select a task to see its conversations.")}
+					</p>
+				)
+			)}
+		</div>
+	);
+}

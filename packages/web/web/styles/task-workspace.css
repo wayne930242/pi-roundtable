@@ -1,0 +1,498 @@
+/* The task board fills its route. Only the index and the conversation column scroll. */
+.task-workspace {
+	--task-wash: var(--gold-wash, var(--accent-soft));
+	--task-rule: linear-gradient(
+		90deg,
+		var(--gold, var(--accent)),
+		transparent 72%
+	);
+	--task-line: linear-gradient(var(--border), var(--border));
+	display: grid;
+	grid-template-columns: clamp(20rem, 31vw, 27.5rem) minmax(0, 1fr);
+	grid-template-rows: minmax(0, 1fr);
+	flex: 1;
+	min-height: 0;
+	height: 100%;
+	color: var(--text);
+	overflow-wrap: anywhere;
+}
+.task-workspace button {
+	border-radius: var(--radius-full);
+}
+.task-workspace button svg {
+	flex: none;
+}
+.task-index,
+.task-content {
+	min-height: 0;
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+.task-index {
+	padding: calc(1.375rem + var(--safe-top)) var(--space-3)
+		calc(var(--space-4) + var(--safe-bottom));
+	background: var(--surface);
+}
+.task-index-head {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	margin: 0 var(--space-3) var(--space-3);
+}
+.task-index h1 {
+	grid-area: 2 / 1 / 3 / -1;
+	margin: var(--space-6) var(--space-2) 0;
+	padding-bottom: var(--space-2);
+	background: var(--task-rule) left bottom / 100% 1px no-repeat;
+}
+.task-index h2 {
+	font-size: var(--text-base);
+	margin: 0.875rem 0 0 1.25rem;
+	line-height: 1.5rem;
+}
+.task-count,
+.task-when,
+.task-note,
+.task-detail h3,
+.task-message > span,
+.task-footer p {
+	font: 400 var(--text-xs) / var(--leading) var(--font);
+	color: var(--muted);
+}
+.task-index p,
+.task-choose {
+	color: var(--muted);
+	text-align: center;
+}
+.task-choose {
+	align-self: center;
+}
+.task-return,
+.task-row,
+.task-chat {
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--text);
+	text-align: start;
+	justify-content: flex-start;
+	font-weight: 400;
+}
+.task-return:hover:not(:disabled),
+.task-row:hover:not(:disabled),
+.task-chat:hover:not(:disabled) {
+	background: var(--surface-2);
+}
+.task-return {
+	justify-self: start;
+	max-width: 100%;
+	gap: var(--space-1);
+	color: var(--muted);
+	font-size: var(--text-sm);
+}
+.task-blank,
+.task-return,
+.task-new,
+.task-menu {
+	min-height: 2rem;
+}
+.task-blank,
+.task-new {
+	gap: var(--space-1);
+	padding-inline: var(--space-3) 1.25rem;
+}
+.task-blank,
+.task-composer button {
+	font-weight: var(--weight-bold);
+}
+.task-workspace .task-menu {
+	min-width: 2rem;
+	width: 2rem;
+	height: 2rem;
+	background: var(--surface-2);
+	color: var(--text);
+}
+.task-workspace .task-menu:hover:not(:disabled) {
+	background: var(--surface-3);
+}
+.task-index .search-field,
+.task-composer {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-full);
+	color: var(--muted);
+	padding-inline: var(--space-3);
+	margin: 0 var(--space-3);
+	background: var(--bg);
+}
+.task-index .search-field input,
+.task-composer textarea {
+	flex: 1;
+	min-width: 0;
+	min-height: 2.125rem;
+	background: transparent;
+	color: var(--text);
+	border: 0;
+	padding: 0;
+	font-size: var(--text-md);
+}
+.task-index input::placeholder,
+.task-composer textarea::placeholder {
+	color: var(--muted);
+	opacity: 1;
+}
+.task-index .search-field:focus-within,
+.task-composer:has(textarea:focus-visible) {
+	outline: 2px solid var(--accent);
+}
+.task-index input:focus-visible,
+.task-composer textarea:focus-visible {
+	outline: none;
+}
+.task-workspace .task-row,
+.task-workspace .task-chat {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	gap: var(--space-2);
+	width: 100%;
+	min-height: 3.25rem;
+	border-radius: var(--radius);
+	padding: var(--space-1) var(--space-3);
+}
+.task-workspace .task-row[aria-current],
+.task-workspace .task-chat[aria-pressed="true"] {
+	background: var(--task-wash);
+}
+.task-vacant {
+	display: grid;
+	place-items: center;
+	border: 1px dashed var(--border-strong);
+	border-radius: 50%;
+	color: var(--control-border);
+}
+.task-label {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 1px;
+}
+.task-line,
+.task-state {
+	display: flex;
+	align-items: center;
+	gap: var(--space-1);
+}
+.task-line strong {
+	flex: 1;
+	font-weight: var(--weight-bold);
+	font-size: var(--text-base);
+	color: var(--text);
+}
+.task-line strong[data-empty] {
+	color: var(--muted);
+}
+.task-when {
+	max-width: 50%;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.task-clip {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.task-state {
+	flex: none;
+}
+.task-state[data-state="working"],
+.task-state[data-state="waiting"] {
+	color: var(--accent);
+}
+.task-state[data-state="completed"] {
+	color: var(--success);
+}
+.task-mark {
+	width: 0.75rem;
+	height: 0.75rem;
+	border: 1.5px solid var(--control-border);
+	border-radius: 50%;
+}
+.task-state[data-state="waiting"] .task-mark {
+	border-color: currentColor;
+	background: radial-gradient(currentColor 30%, transparent 35%);
+}
+.task-state[data-state="working"] .task-mark {
+	transform: rotate(45deg) scale(0.8);
+	background: currentColor;
+	border: 0;
+	border-radius: 0 65% 50% 65%;
+}
+.task-all {
+	margin: var(--space-2) var(--space-3) 0;
+	gap: var(--space-1);
+}
+
+.task-detail {
+	display: flex;
+	flex-direction: column;
+	width: min(100%, 55.5rem);
+	min-width: 0;
+	margin-inline: auto;
+	padding: calc(1.375rem + var(--safe-top)) var(--space-3)
+		calc(clamp(1rem, 6.3vh, 3.625rem) + var(--safe-bottom));
+}
+.task-toolbar {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: var(--space-3);
+	padding-inline: var(--space-5);
+}
+.task-content {
+	flex: 1;
+	padding: 1.125rem var(--space-3);
+}
+.task-heading {
+	display: flex;
+	gap: var(--space-4);
+	align-items: center;
+	padding-bottom: 1.25rem;
+	background: var(--task-rule) left bottom / 100% 1px no-repeat;
+}
+.task-heading h2 {
+	font-size: var(--text-2xl);
+	margin-bottom: var(--space-1);
+}
+.task-heading span,
+.task-chat .task-label,
+.task-content > p {
+	color: var(--muted);
+	font-size: var(--text-sm);
+}
+.task-content > p {
+	white-space: pre-wrap;
+}
+.task-start {
+	margin-top: var(--space-5);
+}
+.task-detail h3 {
+	margin: var(--space-5) 0 var(--space-2);
+	letter-spacing: 0.05em;
+}
+.task-workspace .task-chat {
+	align-items: start;
+	width: calc(100% + 1rem);
+	margin-inline: calc(-1 * var(--space-2));
+	gap: var(--space-3);
+	padding: 0.625rem var(--space-3);
+}
+.task-chats h3,
+.task-chats .task-chat {
+	background: var(--task-line) left bottom / 100% 1px no-repeat;
+}
+.task-chats h3 {
+	padding-bottom: var(--space-2);
+	margin-bottom: var(--space-1);
+}
+.task-chats .task-chat {
+	margin-bottom: var(--space-1);
+}
+.task-chat .task-label > .task-clip:last-child {
+	font-size: var(--text-xs);
+}
+.task-history h3 {
+	margin-top: var(--space-8);
+}
+.task-message {
+	display: grid;
+	grid-template-columns: 6.5rem minmax(0, 1fr);
+	gap: var(--space-4);
+	margin-top: var(--space-5);
+}
+.task-message > span {
+	display: grid;
+	grid-template-columns: 1.5rem minmax(0, 1fr);
+	align-content: start;
+	align-items: center;
+	gap: var(--space-2);
+	line-height: 1.5rem;
+}
+.task-message > span:not(:has(.av-host))::before {
+	content: "";
+}
+.task-footer {
+	padding: var(--space-2) var(--space-3) 0;
+}
+.task-footer p {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	margin: 0 0 var(--space-3);
+}
+.task-footer p svg {
+	flex: none;
+}
+.task-footer [role="alert"] {
+	color: var(--danger);
+}
+.task-composer {
+	border-color: var(--border-strong);
+	background: var(--surface);
+	margin: 0;
+	padding: var(--space-2) var(--space-2) var(--space-2) 1.625rem;
+	border-radius: 1.875rem;
+}
+.task-composer textarea {
+	resize: none;
+	field-sizing: content;
+	max-height: 20dvh;
+	min-height: 0;
+}
+.task-composer button {
+	padding-inline: var(--space-6);
+}
+.task-composer button:disabled {
+	opacity: 1;
+	background: var(--accent);
+}
+@media (min-width: 800px) {
+	.task-index .search-field input,
+	.task-composer textarea {
+		font-size: var(--text-sm);
+	}
+}
+
+.task-workspace[data-phone] {
+	grid-template-columns: minmax(0, 1fr);
+}
+[data-phone] .task-index {
+	padding: var(--safe-top) var(--space-2) var(--safe-bottom);
+	background: transparent;
+}
+[data-phone] .task-index-head {
+	grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+	margin-inline: var(--space-2);
+	margin-bottom: var(--space-2);
+	min-height: 3.5625rem;
+	background: var(--task-rule) left bottom / 100% 1px no-repeat;
+}
+[data-phone] .task-index h1 {
+	grid-area: 1 / 2;
+	margin: 0;
+	padding: 0 var(--space-1);
+	font-size: 1.0625rem;
+	background: none;
+}
+[data-phone] .task-blank,
+[data-phone] .task-menu {
+	justify-self: end;
+	width: var(--touch);
+	height: var(--touch);
+	padding: 0;
+}
+[data-phone] .task-blank {
+	margin-right: calc(-1 * var(--space-2));
+}
+[data-phone] .task-return,
+[data-phone] .task-new,
+[data-phone] .task-all,
+[data-phone] .task-start,
+[data-phone] .task-composer button {
+	min-height: var(--touch);
+}
+[data-phone] .task-return {
+	color: var(--text);
+	font-size: var(--text-base);
+	margin-left: -0.375rem;
+}
+[data-phone] .task-index .search-field {
+	margin: 0 var(--space-2);
+	background: var(--surface);
+	min-height: var(--touch);
+}
+[data-phone] .task-index h2 {
+	margin: var(--space-3) var(--space-2) var(--space-1);
+	font-size: var(--text-md);
+}
+[data-phone] .task-index section + section {
+	padding-top: var(--space-1);
+}
+[data-phone] .task-count {
+	margin-left: var(--space-1);
+}
+[data-phone] .task-row {
+	min-height: 3.875rem;
+	padding: var(--space-1) var(--space-2);
+	gap: var(--space-3);
+	background:
+		var(--task-line) right var(--space-2) bottom / calc(100% - 4rem) 1px
+		no-repeat;
+}
+[data-phone] .task-label {
+	gap: var(--space-1);
+}
+[data-phone] .task-note {
+	font-size: var(--text-sm);
+}
+[data-phone] .task-all {
+	margin: 0 0 0 3rem;
+	width: calc(100% - 3.5rem);
+	justify-content: space-between;
+}
+[data-phone] .task-detail {
+	padding: calc(0.375rem + var(--safe-top)) var(--space-2)
+		calc(var(--space-2) + var(--safe-bottom));
+}
+[data-phone] .task-toolbar {
+	padding-inline: var(--space-2);
+	gap: var(--space-1);
+}
+[data-phone] .task-toolbar .task-return {
+	margin-right: auto;
+}
+[data-phone] .task-new {
+	padding-inline: var(--space-2);
+	font-size: var(--text-sm);
+}
+[data-phone] .task-heading {
+	gap: var(--space-2);
+	padding-bottom: var(--space-3);
+}
+[data-phone] .task-heading h2 {
+	font-size: var(--text-xl);
+}
+[data-phone] .task-content {
+	padding: var(--space-3) var(--space-2);
+}
+[data-phone] .task-chat {
+	padding-inline: var(--space-2);
+	gap: var(--space-2);
+}
+[data-phone] .task-message {
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-1);
+	margin-top: var(--space-3);
+}
+[data-phone] .task-message > span {
+	grid-template-columns: auto 1fr;
+}
+[data-phone] .task-message > span:not(:has(.av-host))::before {
+	display: none;
+}
+[data-phone] .task-footer {
+	padding-inline: 0;
+}
+[data-phone] .task-footer p {
+	margin: 0 var(--space-2) var(--space-2);
+}
+[data-phone] .task-composer {
+	padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
+}
+[data-phone] .task-composer button {
+	font-size: var(--text-sm);
+	padding-inline: var(--space-3);
+	max-width: 50%;
+}
