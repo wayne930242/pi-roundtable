@@ -47,3 +47,22 @@ export const ledgerMigration: Migration = {
 			)`;
 	},
 };
+
+export const statusMigration: Migration = {
+	name: "conversation-status",
+	async up(sql) {
+		// The event owns the team, principal and assignment. Its conversation id survives team moves.
+		await sql`
+			CREATE TABLE IF NOT EXISTS ledger_status_cards (
+				conversation_id text PRIMARY KEY REFERENCES ledger_events (conversation_id),
+				status text NOT NULL CHECK (status IN ('running', 'using-tool', 'writing', 'waiting',
+					'blocked', 'idle', 'stopped', 'done', 'archived', 'reassigned')),
+				revision integer NOT NULL CHECK (revision > 0),
+				updated_at timestamptz NOT NULL,
+				placement bigint NOT NULL CHECK (placement BETWEEN 1 AND 9007199254740991),
+				lease uuid,
+				last_sequence bigint NOT NULL CHECK (last_sequence >= 0),
+				CHECK (lease IS NULL OR status IN ('running', 'using-tool', 'writing', 'waiting', 'blocked'))
+			)`;
+	},
+};

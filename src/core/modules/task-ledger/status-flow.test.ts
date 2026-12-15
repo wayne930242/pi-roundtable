@@ -1,0 +1,89 @@
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { TaskLedgerError } from "./ledger.ts";
+import {
+	advance,
+	type CardEvent,
+	type CardState,
+	phase,
+	statusFlow,
+} from "./status-flow.ts";
+
+const root = join(import.meta.dir, "../../../..");
+
+test("the card chart follows every registered transition", () => {
+	const chart = [
+		"stateDiagram-v2",
+		...statusFlow.map(({ from, event, to }) => {
+			const guard =
+				event === "update" || event === "finish"
+					? "current lease, newer sequence"
+					: "manager";
+			return `    ${from === "absent" ? "[*]" : from} --> ${phase(to)}: ${event} as ${to} (${guard})`;
+		}),
+		"",
+	];
+	expect(readFileSync(join(import.meta.dir, "status-flow.mmd"), "utf8")).toBe(
+		chart.join("\n"),
+	);
+});
+
+test("only project writes ledger_status_cards", () => {
+	const writers = [];
+	for (const file of new Bun.Glob("{src,packages}/**/*.ts").scanSync({
+		cwd: root,
+	})) {
+		if (file.endsWith(".test.ts") || file.includes("/node_modules/")) continue;
+		const source = readFileSync(join(root, file), "utf8");
+		for (const match of source.matchAll(
+			/\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO)\s+"?ledger_status_cards\b/gi,
+		)) {
+			const functions = source
+				.slice(0, match.index)
+				.matchAll(/function\s+(\w+)\(/g);
+			writers.push([file, [...functions].at(-1)?.[1]]);
+		}
+	}
+	expect(writers).toEqual([
+		["src/core/modules/task-ledger/status-store.ts", "project"],
+	]);
+});
+
+test("every unregistered event and state pair is rejected without changing the record", () => {
+	const states: (CardState | undefined)[] = [
+		undefined,
+		...statusFlow.map(({ to }) => ({
+			status: to,
+			lease: phase(to) === "open" ? "run" : null,
+			last_sequence: "1",
+		})),
+	];
+	const events: CardEvent[] = statusFlow.map((rule) => {
+		switch (rule.event) {
+			case "start":
+				return { kind: rule.event, lease: "next" };
+			case "update":
+				return { kind: rule.event, lease: "run", status: rule.to, sequence: 2 };
+			case "finish":
+				return { kind: rule.event, lease: "run", status: rule.to, sequence: 2 };
+			default:
+				return { kind: rule.event };
+		}
+	});
+	for (const state of states)
+		for (const event of events) {
+			if (
+				statusFlow.some(
+					(rule) =>
+						rule.from === phase(state?.status) &&
+						rule.event === event.kind &&
+						(!("status" in event) || rule.to === event.status),
+				)
+			)
+				continue;
+			const before = structuredClone(state);
+			expect(() => advance(state, event)).toThrow(TaskLedgerError);
+			expect(state).toEqual(before);
+		}
+});

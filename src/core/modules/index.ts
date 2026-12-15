@@ -52,6 +52,8 @@ export {
 	type TaskLedger,
 	TaskLedgerError,
 	type TaskLedgerView,
+	type TaskRunLease,
 	type TaskSession,
+	type TaskStatusCard,
 	type TaskSummary,
 } from "./task-ledger/ledger.ts";

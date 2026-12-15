@@ -65,6 +65,40 @@ export class TaskLedgerError extends Error {
 	}
 }
 
+/** A single turn. Number events at their source, starting at one, before any asynchronous delivery.
+ * False means a stale sequence, closed lease or revoked assignment. No free text crosses this seam. */
+export interface TaskRunLease {
+	update(
+		sequence: number,
+		status: "running" | "using-tool" | "writing" | "waiting" | "blocked",
+	): Promise<boolean>;
+	/** Close this turn, not the task. Only a ledger change can complete a task. */
+	finish(
+		sequence: number,
+		status: "idle" | "stopped" | "waiting" | "blocked",
+	): Promise<boolean>;
+}
+
+/** Key by conversationId, reconcile by revision, and interleave with chat by placedAt then placement. */
+export interface TaskStatusCard {
+	conversationId: string;
+	taskId: string;
+	agent: string;
+	assignmentVersion: number;
+	status:
+		| Parameters<TaskRunLease["update"]>[1]
+		| Parameters<TaskRunLease["finish"]>[1]
+		| "done"
+		| "archived"
+		| "reassigned";
+	revision: number;
+	updatedAt: Date;
+	placedAt: Date;
+	placement: number;
+	/** A hint, not a grant. Resolve the session again before opening it. */
+	readOnly: boolean;
+}
+
 /** Scoped to the authenticated owner's team and principal. Every operation rechecks access. */
 export interface TaskLedgerView {
 	create(
@@ -83,6 +117,12 @@ export interface TaskLedgerView {
 	): Promise<LedgerTask>;
 	/** For a manager to resume an open task on its current agent. Does not start a turn. */
 	resolveSession(conversationId: string): Promise<TaskSession | undefined>;
+	/** Managers only. Call once inside the conversation queue when the verified turn starts. */
+	startRun(conversationId: string): Promise<TaskRunLease>;
+	/** Managers only. The entire snapshot, oldest placement first, including previous assignments. */
+	statusCards(): Promise<TaskStatusCard[]>;
+	/** Managers only. Local post-commit hints. Subscribe before reading, and reread on reconnect. */
+	onStatusChange(listener: () => void): Promise<() => void>;
 }
 
 export interface TaskLedger {
