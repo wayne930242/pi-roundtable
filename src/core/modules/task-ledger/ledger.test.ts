@@ -185,9 +185,9 @@ describeDb("the task ledger on a host", () => {
 			change: { kind: "progress", text: "first" },
 		});
 		expect(JSON.stringify(updated)).not.toContain("forged");
-		expect((await h.owner.get(task.id))?.history.slice(2)).toEqual(
-			updated.history,
-		);
+		expect((await h.owner.get(task.id))?.history.slice(2)).toEqual([
+			...updated.history,
+		]);
 	});
 
 	test("a role, name, mismatched place or missing agent does not establish a manager", async () => {
