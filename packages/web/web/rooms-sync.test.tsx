@@ -78,6 +78,7 @@ test("a run of changed frames that outpaces the fetch still shows the answers th
 });
 
 test("a list requested by a previous socket cannot choose the new viewer's coordinator", async () => {
+	await page.render(null);
 	store.dispatch({ type: "rooms_loaded", rooms: [] });
 	const { pending, spy } = answers();
 	await page.render(<Sync enabled />);
@@ -90,6 +91,7 @@ test("a list requested by a previous socket cannot choose the new viewer's coord
 			uploads: { perMessage: 2, maxBytes: 50 },
 		}),
 	);
+	expect(pending).toHaveLength(2);
 	await page.act(() => pending[0]?.([room("previous", { coordinator: true })]));
 	expect(store.getState().order).toEqual([]);
 	await page.act(() => pending[1]?.([room("current", { coordinator: true })]));
