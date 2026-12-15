@@ -354,12 +354,39 @@ export function taskStopCases(current: () => Fixture) {
 		}
 	});
 
-	for (const [first, fresh, cancel] of [
-		["yes", "yes", true],
-		["yes", "no", false],
-		["no", "yes", false],
+	test("early admission: queued successors do not revoke their predecessor or each other", async () => {
+		const f = current();
+		const {
+			h,
+			session: { handle },
+		} = f;
+		const gate = pauseStart(f, false);
+		const invoked: string[] = [];
+		h.answer(async (request) => {
+			invoked.push(request.text);
+			return { ok: true, text: "done" };
+		});
+		const first = handle.run("one");
+		await gate.reached(first);
+		const all = [first, handle.run("two"), handle.run("three")];
+		try {
+			await waitQueued(h, handle.channel, 3);
+			gate.resume();
+			expect((await Promise.all(all)).every((r) => r.ok)).toBe(true);
+			expect(invoked).toEqual(["one", "two", "three"]);
+		} finally {
+			gate.resume();
+			await Promise.allSettled(all);
+		}
+	});
+
+	for (const [first, fresh, cancel, queued] of [
+		["yes", "yes", true, false],
+		["yes", "no", false, false],
+		["no", "yes", false, false],
+		["yes", "yes", false, true],
 	] as const) {
-		test(`${cancel ? "cancel" : "revoke"} judged ${first}, then a fresh ${fresh} alone decides the held action`, async () => {
+		test(`${queued ? "early admission: queued" : cancel ? "cancel" : "revoke"} judged ${first}, then a fresh ${fresh} alone decides the held action`, async () => {
 			const f = current();
 			const {
 				h,
@@ -389,12 +416,18 @@ export function taskStopCases(current: () => Fixture) {
 			await handle.run("write a note");
 			const held = await pi.heldActions(handle.channel);
 			expect(held?.calls).toHaveLength(1);
-			const gate = pauseStart(f, !cancel);
+			const gate = queued ? f.barrier() : pauseStart(f, !cancel);
+			const blocker = queued
+				? h.queue.run(handle.channel, () => gate.pause())
+				: undefined;
 			const old = handle.run(first);
 			try {
 				await gate.reached(old);
-				expect(judged).toEqual([first]);
-				expect((await h.book.history(id))?.messages.at(-1)?.text).toBe(first);
+				if (queued) await waitQueued(h, handle.channel, 2);
+				else {
+					expect(judged).toEqual([first]);
+					expect((await h.book.history(id))?.messages.at(-1)?.text).toBe(first);
+				}
 				if (cancel) await handle.stop();
 				else {
 					await h.server.team.archive(undefined, name);
@@ -411,7 +444,7 @@ export function taskStopCases(current: () => Fixture) {
 				expect(await pi.heldActions(handle.channel)).toEqual(held);
 				expect(executions()).toBe(0);
 				expect((await handle.run(fresh)).ok).toBe(true);
-				expect(judged).toEqual([first, fresh]);
+				expect(judged).toEqual(queued ? [fresh] : [first, fresh]);
 				expect(turns.map((t) => t.confirmed)).toEqual([
 					undefined,
 					undefined,
@@ -422,8 +455,21 @@ export function taskStopCases(current: () => Fixture) {
 				expect((await card())?.status).toBe("idle");
 			} finally {
 				gate.resume();
-				await Promise.allSettled([old]);
+				await Promise.allSettled([old, blocker]);
 			}
 		}, 15_000);
+	}
+}
+
+async function waitQueued(
+	h: HistoryHost,
+	channel: TurnRequest["channel"],
+	size: number,
+) {
+	const deadline = Date.now() + 3000;
+	while (h.queue.size(channel) !== size) {
+		if (Date.now() > deadline)
+			throw new Error("submission never entered the queue");
+		await Bun.sleep(10);
 	}
 }

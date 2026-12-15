@@ -24,6 +24,7 @@ import {
 	type RunnerHostOptions,
 	runnerHost,
 } from "../testing/fixtures/runner-host.ts";
+import { taskIdentityCases } from "../testing/fixtures/task-identity-cases.ts";
 import { taskStopCases } from "../testing/fixtures/task-stop-cases.ts";
 import { testHost } from "../testing/test-host.ts";
 import { AgentServerTeam } from "./agent-team.ts";
@@ -34,11 +35,17 @@ export type HistoryBarrier = ReturnType<typeof barrier>;
 async function boot(judge?: Judge) {
 	let run: AgentRuntime["runTurn"] = async () => ({ ok: true, text: "ok" });
 	let deliveries = 0;
+	const principal = judge ? crypto.randomUUID() : "ada";
+	const identity = { provider: "task-test", subject: principal };
 	const host = await testHost({
 		discord: false,
 		config: {
 			team: { id: crypto.randomUUID() },
-			access: { owners: [{ name: "Ada", principal: "ada" }] },
+			access: {
+				owners: [
+					{ name: "Ada", principal, identities: [`task-test:${principal}`] },
+				],
+			},
 			coordinator: "guide",
 			agents: ["guide", "scout"].map((name) => ({
 				name,
@@ -83,8 +90,9 @@ async function boot(judge?: Judge) {
 		const deadline = Date.now() + 3000;
 		while (!server.directory.agent("scout") && Date.now() < deadline)
 			await Bun.sleep(10);
-		const speaker = await services.get(IDENTITY).speakerFor("ada");
-		const book = services.get(TASK_LEDGER).forOwner(speaker);
+		const speaker = await services.get(IDENTITY).speakerFor(principal);
+		const login = { ...speaker, id: `task-test:${principal}`, identity };
+		const book = services.get(TASK_LEDGER).forOwner(login);
 		const open = (id: string, manager: TaskSessionResolver = book) => {
 			if (!server.team.taskConversation)
 				throw new Error("missing task support");
@@ -100,6 +108,7 @@ async function boot(judge?: Judge) {
 		}
 		return {
 			book,
+			queue: host.context.queue,
 			anotherBook: () => services.get(TASK_LEDGER).forOwner(speaker),
 			server,
 			speaker,
@@ -534,6 +543,7 @@ describeDb("task ownership across publication and dispatch", () => {
 		}
 	}
 
+	taskIdentityCases(() => ({ h, session, barrier }));
 	taskStopCases(() => ({ h, session, name, judged, card, withPi, barrier }));
 
 	for (const delay of [false, true]) {
