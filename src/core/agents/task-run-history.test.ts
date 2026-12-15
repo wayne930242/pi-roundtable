@@ -125,6 +125,38 @@ describeDb("queued task history", () => {
 		expect(h.deliveries()).toBe(0);
 	});
 
+	for (const method of ["run", "handoff"] as const) {
+		for (const stage of ["history", "lease"] as const) {
+			test(`${method} rejects stale admission after committing the ${stage}`, async () => {
+				const { handle, id } = await h.start();
+				let calls = 0;
+				h.answer(async () => {
+					calls++;
+					return { ok: true, text: "should not run" };
+				});
+				const card = async () =>
+					(await h.book.statusCards()).find((c) => c.conversationId === id);
+				const guard = async () => {
+					const stale =
+						stage === "history"
+							? (await h.book.history(id))?.messages.length
+							: await card();
+					if (stale) throw new Error("admission expired");
+				};
+				await expect(handle[method]("request", guard)).rejects.toThrow(
+					"admission expired",
+				);
+				expect(calls).toBe(0);
+				expect((await h.book.history(id))?.messages.map((m) => m.text)).toEqual(
+					["request"],
+				);
+				expect((await card())?.status).toBe(
+					stage === "lease" ? "blocked" : undefined,
+				);
+			});
+		}
+	}
+
 	test("a tool attachment is downloadable from its own conversation and nowhere else", async () => {
 		const { task, handle, id } = await h.start();
 		const next = await h.book.change(task, { kind: "newSession" });

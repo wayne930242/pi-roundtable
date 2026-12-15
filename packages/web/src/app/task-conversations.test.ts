@@ -220,6 +220,38 @@ describeDb("the owner's task conversations over HTTP", () => {
 		}
 	}
 
+	test("expiry as the lease is published prevents dispatch over HTTP", async () => {
+		const task = await app.book.create({ assignee: "scout" });
+		const { session, version } = await prepare(task);
+		const before = app.turns.length;
+		const expiry = app.expiresAt.getTime();
+		const unsubscribe = await app.book.onStatusChange(() => {
+			app.expiresAt.setTime(0);
+		});
+		try {
+			const response = await rest(
+				app,
+				`${target(session)}/send`,
+				post({
+					version,
+					assignmentVersion: session.assignmentVersion,
+					text: "go",
+				}),
+			);
+			expect(app.turns.length).toBe(before);
+			expect(response.status).toBe(404);
+			const page = await app.book.history(session.conversationId);
+			expect(page?.messages.map((m) => m.text)).toEqual(["go"]);
+			const cards = await app.book.statusCards();
+			expect(
+				cards.find((c) => c.conversationId === session.conversationId)?.status,
+			).toBe("blocked");
+		} finally {
+			unsubscribe();
+			app.expiresAt.setTime(expiry);
+		}
+	});
+
 	test("a long turn stops independently, not the knight's other session or its room", async () => {
 		const task = await app.book.create({ assignee: "scout" });
 		const first = await prepare(task);
