@@ -220,6 +220,7 @@ describeDb("the task ledger on a host", () => {
 		}
 		const context = h.host.sessionContext(agent);
 		context.speaker = () => h.ada;
+		context.byMessage = () => true;
 		const extension = h.host.context
 			.sessions()
 			.plan.tools.find((tool) => tool.name === "tool:task_defer");

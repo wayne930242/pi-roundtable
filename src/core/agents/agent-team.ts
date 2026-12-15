@@ -127,7 +127,7 @@ export class AgentServerTeam implements AgentOps, AgentTeam {
 
 	/** The tools every agent turn runs with: the plugins', plus the shell and agent tools. */
 	selection(scope?: AgentTurnScope): TurnSelection {
-		return teamSelection(this.#options, scope);
+		return teamSelection(this.#options, scope, () => this.coordinator());
 	}
 
 	/** The system prompt addition of an agent session, read before each of its runs. */
