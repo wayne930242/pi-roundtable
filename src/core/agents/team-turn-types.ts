@@ -102,6 +102,8 @@ export interface TeamTurnsOptions {
 /** How a turn runs, beyond its text. */
 export interface TurnExtra {
 	attachments?: TurnAttachments;
+	/** A task history writer, not a chat surface, will collect the reply files. */
+	taskFiles?: boolean;
 	confirmed?: boolean;
 	steerable?: boolean;
 	/** A person's message started it. */
