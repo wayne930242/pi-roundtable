@@ -45,6 +45,11 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"View all {count} past tasks": "查看全部 {count} 個過往任務",
 	"Untitled task": "未命名任務",
 	"Task unavailable.": "無法查看這個任務。",
+	"Invalid task request.": "任務請求的格式不正確。",
+	"This task has changed. Reload it and try again.":
+		"任務已更新，請重新載入後再試一次。",
+	"The current task status does not allow this change.":
+		"任務目前的狀態不允許這項變更。",
 	"Task actions": "任務選單",
 	"Select a task to see its conversations.": "選擇任務，查看對話。",
 	"Rule: {name} · No conversation yet": "已指定守則「{name}」，還沒有對話",
