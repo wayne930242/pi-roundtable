@@ -5,10 +5,15 @@ import type { AgentRuntime } from "../contract/runtime.ts";
 import type { ChannelKey } from "../domain/conversation.ts";
 import { AgentError } from "../domain/errors.ts";
 import type { TurnRequest } from "../domain/ports.ts";
-import type {
-	LedgerTask,
-	TaskLedgerView,
-	TaskRunLease,
+import {
+	bindTaskHistory,
+	type TaskSettlement,
+	taskHistoryWriter,
+} from "../domain/task-history.ts";
+import {
+	type LedgerTask,
+	TaskLedgerError,
+	type TaskLedgerView,
 } from "../modules/task-ledger/ledger.ts";
 import { AGENTS, IDENTITY } from "../plugin-api/services.ts";
 import { describeDb } from "../testing/database.ts";
@@ -91,7 +96,8 @@ async function boot() {
 	const server = await agentHost(true);
 	const { host, open, ada } = server;
 	try {
-		const book = host.context.services.get(TASK_LEDGER).forOwner(ada);
+		const view = () => host.context.services.get(TASK_LEDGER).forOwner(ada);
+		const book = view();
 		const session = async (parent?: LedgerTask) => {
 			const task = await book.change(
 				parent ?? (await book.create({ assignee: "scout" })),
@@ -109,37 +115,58 @@ async function boot() {
 			if (!rows[0]) throw new Error("no card");
 			return rows[0];
 		};
-		return { ...server, book, session, card };
+		return { ...server, book, session, card, view };
 	} catch (error) {
 		await host.stop();
 		throw error;
 	}
 }
 
-// Observe the calls at the public seam, including their entire payload, not just the final row.
-function traced(book: TaskLedgerView) {
+// Keep the real view and lease. Successful terminal reports are part of the reply
+// transaction; a separate resolver wrapping the ledger no longer has dispatch authority.
+function onCommit(
+	manager: TaskLedgerView,
+	observe: (
+		settlement: TaskSettlement,
+		save: () => Promise<void>,
+	) => Promise<void>,
+) {
+	const writer = taskHistoryWriter(manager);
+	if (!writer) throw new Error("missing history writer");
+	bindTaskHistory(manager, async (request) => {
+		const finish = await writer(request);
+		return (answer, settlement) => {
+			if (!settlement) throw new Error("missing terminal report");
+			return observe(settlement, () => finish(answer, settlement));
+		};
+	});
+}
+
+function traced(manager: TaskLedgerView) {
 	const starts: string[] = [];
 	const reports: (string | number)[][] = [];
 	const updates: Promise<boolean>[] = [];
-	const manager = {
-		resolveSession: book.resolveSession,
-		async startRun(id: string): Promise<TaskRunLease> {
-			starts.push(id);
-			const lease = await book.startRun(id);
-			return {
-				update(...args) {
-					reports.push([...args]);
-					const saved = lease.update(...args);
-					updates.push(saved);
-					return saved;
-				},
-				finish(...args) {
-					reports.push([...args]);
-					return lease.finish(...args);
-				},
-			};
-		},
+	const { startRun } = manager;
+	manager.startRun = async (id) => {
+		starts.push(id);
+		const lease = await startRun(id);
+		const { update, finish } = lease;
+		lease.update = (...args) => {
+			reports.push([...args]);
+			const saved = update(...args);
+			updates.push(saved);
+			return saved;
+		};
+		lease.finish = (...args) => {
+			reports.push([...args]);
+			return finish(...args);
+		};
+		return lease;
 	};
+	onCommit(manager, ({ sequence, status }, save) => {
+		reports.push([sequence, status]);
+		return save();
+	});
 	return { starts, reports, updates, manager };
 }
 
@@ -180,6 +207,28 @@ describeDb("a host without a ledger", () => {
 			runtime.during = (request) => request.progress?.(text);
 			expect(await plain.run("hello")).toMatchObject({ ok: true });
 			expect(runtime.turns[0]?.progress).toBeUndefined();
+			const labels: string[] = [];
+			const custom = await open(
+				ada,
+				{
+					...manager,
+					async startRun() {
+						return {
+							async update(sequence, label) {
+								labels.push(`${sequence}:${label}`);
+								return true;
+							},
+							async finish(sequence, label) {
+								labels.push(`${sequence}:${label}`);
+								return true;
+							},
+						};
+					},
+				},
+				crypto.randomUUID(),
+			);
+			expect(await custom.run("custom")).toMatchObject({ ok: true });
+			expect(labels).toEqual(["1:writing", "2:idle"]);
 			await roomTurn(host);
 			expect(roomTraffic).toEqual([room, room]);
 		} finally {
@@ -216,9 +265,9 @@ describeDb("task turns in the agent server", () => {
 	});
 
 	test("real Pi tool and text events publish only labels even if a tool fails before the answer", async () => {
-		const { book, ada, open, runtime, card, roomTraffic } = h;
+		const { ada, open, runtime, card, roomTraffic } = h;
 		const { id } = await h.session();
-		const { manager, reports, updates } = traced(book);
+		const { manager, reports, updates } = traced(h.view());
 		const runner = new FakeRunner();
 		const pi = await runnerHost({
 			agentTools: "full",
@@ -252,7 +301,7 @@ describeDb("task turns in the agent server", () => {
 		const { book, ada, open, runtime, queue, card } = h;
 		const a = await h.session();
 		const b = await h.session(a.task);
-		const { starts, manager, reports, updates } = traced(book);
+		const { starts, manager, reports, updates } = traced(h.view());
 		const first = await open(ada, manager, a.id);
 		const again = await open(ada, manager, a.id);
 		await first.recentTranscript(3);
@@ -270,6 +319,10 @@ describeDb("task turns in the agent server", () => {
 		const turn = await one.started;
 		const next = again.run(canary);
 		try {
+			// Admission precedes the queue, but never waits for the first model turn.
+			const deadline = Date.now() + 3000;
+			while (queue.size(first.channel) !== 2 && Date.now() < deadline)
+				await Bun.sleep(10);
 			expect(queue.size(first.channel)).toBe(2);
 			expect(starts).toEqual([a.id]);
 			expect(turn).toMatchObject({
@@ -399,7 +452,7 @@ describeDb("task turns in the agent server", () => {
 	test("reassignment revokes the current result and the next queued request before it can start a lease", async () => {
 		const { runtime, book, ada, open, card } = h;
 		const { id, task } = await h.session();
-		const { starts, manager } = traced(book);
+		const { starts, manager } = traced(h.view());
 		const conversation = await open(ada, manager, id);
 		const gate = pause();
 		runtime.during = gate.during;
@@ -426,19 +479,17 @@ describeDb("task turns in the agent server", () => {
 		const { id } = await h.session();
 		const delayed = Promise.withResolvers<void>();
 		const reports: Promise<boolean>[] = [];
-		const manager = {
-			resolveSession: book.resolveSession,
-			async startRun(key: string): Promise<TaskRunLease> {
-				const lease = await book.startRun(key);
-				return {
-					update(...args) {
-						const write = delayed.promise.then(() => lease.update(...args));
-						reports.push(write);
-						return write;
-					},
-					finish: lease.finish,
-				};
-			},
+		const manager = h.view();
+		const { startRun } = manager;
+		manager.startRun = async (key) => {
+			const lease = await startRun(key);
+			const { update } = lease;
+			lease.update = (...args) => {
+				const write = delayed.promise.then(() => update(...args));
+				reports.push(write);
+				return write;
+			};
+			return lease;
 		};
 		const first = await open(ada, manager, id);
 		runtime.during = async (request) => {
@@ -447,32 +498,29 @@ describeDb("task turns in the agent server", () => {
 			await newer.update(1, "using-tool");
 			delayed.resolve();
 		};
-		await expect(first.run(canary)).rejects.toThrow(AgentError);
+		await expect(first.run(canary)).rejects.toThrow(TaskLedgerError);
 		expect(await Promise.all(reports)).toEqual([false]);
 		expect(await card(id)).toMatchObject({ status: "using-tool", revision: 2 });
 	});
 
 	test("access is checked after both start and finish, including changes during either write", async () => {
-		const { book, runtime, ada, open, card } = h;
+		const { runtime, ada, open, card } = h;
 		for (const when of ["start", "finish"]) {
 			const { id } = await h.session();
 			let revoked = false;
-			const manager = {
-				resolveSession: async (key: string) =>
-					revoked ? undefined : book.resolveSession(key),
-				async startRun(key: string): Promise<TaskRunLease> {
-					const lease = await book.startRun(key);
-					revoked = when === "start";
-					return {
-						update: lease.update,
-						async finish(...args) {
-							const saved = await lease.finish(...args);
-							revoked = true;
-							return saved;
-						},
-					};
-				},
+			const manager = h.view();
+			const { resolveSession, startRun } = manager;
+			manager.resolveSession = async (key) =>
+				revoked ? undefined : resolveSession(key);
+			manager.startRun = async (key) => {
+				const lease = await startRun(key);
+				revoked = when === "start";
+				return lease;
 			};
+			onCommit(manager, async (_settlement, save) => {
+				await save();
+				revoked = true;
+			});
 			const conversation = await open(ada, manager, id);
 			await expect(conversation.run(canary)).rejects.toThrow(AgentError);
 			expect(runtime.turns).toHaveLength(when === "start" ? 0 : 1);
@@ -483,7 +531,7 @@ describeDb("task turns in the agent server", () => {
 	});
 
 	test("a failed hold lookup closes the lease; a failed live update cannot break the next turn", async () => {
-		const { book, runtime, ada, open, card } = h;
+		const { runtime, ada, open, card } = h;
 		const { id, conversation } = await h.session();
 		const held = runtime.heldActions.bind(runtime);
 		runtime.heldActions = async () => {
@@ -494,17 +542,14 @@ describeDb("task turns in the agent server", () => {
 		);
 		expect((await card(id)).status).toBe("blocked");
 		runtime.heldActions = held;
-		const manager = {
-			resolveSession: book.resolveSession,
-			async startRun(key: string): Promise<TaskRunLease> {
-				const lease = await book.startRun(key);
-				return {
-					update: async () => {
-						throw new Error("progress failed");
-					},
-					finish: lease.finish,
-				};
-			},
+		const manager = h.view();
+		const { startRun } = manager;
+		manager.startRun = async (key) => {
+			const lease = await startRun(key);
+			lease.update = async () => {
+				throw new Error("progress failed");
+			};
+			return lease;
 		};
 		runtime.during = (request) => request.progress?.(text);
 		const next = await open(ada, manager, id);
@@ -516,19 +561,15 @@ describeDb("task turns in the agent server", () => {
 		const { book, runtime, ada, open, card } = h;
 		const { id, conversation } = await h.session();
 		let failStart = true;
-		const manager = {
-			resolveSession: book.resolveSession,
-			async startRun(key: string): Promise<TaskRunLease> {
-				if (failStart) throw new Error("start failed");
-				const lease = await book.startRun(key);
-				return {
-					update: lease.update,
-					async finish() {
-						throw new Error("finish failed");
-					},
-				};
-			},
+		const manager = h.view();
+		const { startRun } = manager;
+		manager.startRun = async (key) => {
+			if (failStart) throw new Error("start failed");
+			return startRun(key);
 		};
+		onCommit(manager, async () => {
+			throw new Error("finish failed");
+		});
 		const faulty = await open(ada, manager, id);
 		await expect(faulty.run("one")).rejects.toThrow("start failed");
 		expect(runtime.turns).toHaveLength(0);
