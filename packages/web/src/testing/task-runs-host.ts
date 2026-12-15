@@ -21,7 +21,7 @@ export const principal = (name: string) => `task-runs-${name}`;
 export async function boot(
 	locale?: string,
 	link?: LinkProver,
-	teamId: string = crypto.randomUUID(),
+	isolated?: { team: string; database: string },
 ) {
 	const dataDir = mkdtempSync(join(tmpdir(), "task-runs-"));
 	const socket = join(dataDir, "app.sock");
@@ -41,7 +41,8 @@ export async function boot(
 		discord: false,
 		config: {
 			dataDir,
-			team: { id: teamId },
+			team: { id: isolated?.team ?? crypto.randomUUID() },
+			...(isolated && { database: { url: isolated.database } }),
 			http: { publicUrl: ORIGIN, socketPath: socket },
 			access: {
 				owners: ["owner", "other", "gated", "switch"].map((name) => ({

@@ -8,7 +8,7 @@ import type {
 } from "../api-types.ts";
 import { rest } from "./e-host.ts";
 import { post, route, withOrigin } from "./task-run-origin.ts";
-import { boot } from "./task-runs-host.ts";
+import type { boot } from "./task-runs-host.ts";
 
 async function read<T>(app: { socket: string }, path: string, body?: unknown) {
 	const response = await rest(app, path, {
@@ -62,9 +62,9 @@ export function taskRestartCases() {
 				? "after confirmed process loss the owner can type on the original link without replay"
 				: "a second host missing Stop leaves the live turn alone; its own host can stop it without replay on restart",
 			() =>
-				withOrigin(async (origin, finish) => {
+				withOrigin(async (origin, finish, reopen) => {
 					const path = route(origin);
-					const { team, assignmentVersion, channel } = origin;
+					const { assignmentVersion, channel } = origin;
 					const initial = await load(origin, path);
 					expect(initial.card.status).toBe("running");
 					expect(initial.controls).toEqual({ stop: true, canType: false });
@@ -78,7 +78,7 @@ export function taskRestartCases() {
 					// The ledger has no durable runner detector. An empty local runtime
 					// and a missed Stop are identical in the live control.
 					if (crash) await finish("crash");
-					const observer = await boot(undefined, undefined, team);
+					const observer = await reopen();
 					try {
 						const before = await load(observer, path);
 						expect(before.history).toEqual(initial.history);
@@ -105,7 +105,7 @@ export function taskRestartCases() {
 					}
 					if (crash) return;
 					await finish("stop");
-					const restarted = await boot(undefined, undefined, team);
+					const restarted = await reopen();
 					try {
 						const after = await load(restarted, path);
 						expectPaused(after, initial, "Normal stop");
