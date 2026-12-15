@@ -5,7 +5,7 @@ import type {
 	TaskLedger,
 } from "pi-roundtable";
 import type { CharacterSpec } from "pi-roundtable/characters";
-import { APP_CLOSE_EXPIRED } from "../api-types.ts";
+import { APP_CLOSE_EXPIRED, APP_CLOSE_FORBIDDEN } from "../api-types.ts";
 import type { Authenticator } from "../auth/authenticator.ts";
 import type { Gate } from "../gate.ts";
 import type { Viewer, WebAppRegistry } from "../web-app.ts";
@@ -68,6 +68,30 @@ export interface SocketRouteOptions {
 	recheckMs?: number;
 	/** The clock, in milliseconds; default `Date.now`. */
 	now?: () => number;
+}
+
+/** The socket cannot switch a subscription to a different owner's book. */
+export async function recheckSocket(
+	connection: AppSocket,
+	authenticator: Pick<Authenticator, "recheck">,
+) {
+	const checked = await authenticator.recheck({
+		actor: connection.actor,
+		session: connection.session,
+	});
+	if (
+		!("refusal" in checked) &&
+		(!connection.taskStatus ||
+			checked.visitor.principal.id === connection.principal.id)
+	)
+		return checked.visitor;
+	connection.taskStatus?.stop();
+	const expired = "refusal" in checked && checked.status === 401;
+	connection.socket?.close(
+		expired ? APP_CLOSE_EXPIRED : APP_CLOSE_FORBIDDEN,
+		expired ? "expired" : "forbidden",
+	);
+	return undefined;
 }
 
 /** Stop listening as soon as the credential or socket lifetime lapses, before the close handshake. */

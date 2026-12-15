@@ -5,11 +5,11 @@ import type {
 	WebSocketRoute,
 } from "pi-roundtable";
 import {
-	APP_CLOSE_EXPIRED,
 	APP_CLOSE_FORBIDDEN,
 	APP_PROTOCOL,
 	APP_PROTOCOL_VERSION,
 	type ClientFrame,
+	type GateStepView,
 	MAX_MESSAGE_FILES,
 	type RefusalCode,
 	type RoomFile,
@@ -26,6 +26,7 @@ import {
 	MAX_FRAME_BYTES,
 	MAX_SOCKETS,
 	RECHECK_MS,
+	recheckSocket,
 	type SocketRouteOptions,
 	viewerOfSocket,
 } from "./socket-options.ts";
@@ -45,6 +46,7 @@ export { type SocketRouteOptions, viewerOfSocket } from "./socket-options.ts";
  */
 export class SocketRoute {
 	readonly #options: SocketRouteOptions;
+	readonly #steps = new WeakMap<AppSocket, GateStepView[]>();
 	/** The steps each socket was last told it owes, so a change of them is announced. */
 	readonly #owed = new WeakMap<AppSocket, string>();
 
@@ -143,7 +145,12 @@ export class SocketRoute {
 		const who = await this.#state(connection, { announce: false });
 		if (!who) return;
 		const character = await characterOf?.(connection.principal.id);
-		const owed = connection.gated ? await this.#steps(connection) : [];
+		// A gate change during character lookup can start or replace a subscription.
+		const stream = connection.taskStatus;
+		while (stream?.pending) await stream.pending;
+		if (stream?.stopped()) return;
+		const owed = this.#steps.get(connection) ?? [];
+		this.#owed.set(connection, owed.map((step) => step.id).join(","));
 		sockets.deliver(
 			{
 				type: "ready",
@@ -194,10 +201,6 @@ export class SocketRoute {
 		);
 	}
 
-	async #steps(connection: AppSocket) {
-		return this.#options.gate.required(viewerOfSocket(connection));
-	}
-
 	/**
 	 * Asks again whether the person behind a socket is still admitted and at which tier, and
 	 * whether a required step stands in the way. Loses the socket when they are not admitted; a
@@ -208,24 +211,8 @@ export class SocketRoute {
 		options: { announce: boolean } = { announce: true },
 	): Promise<Answerer | undefined> {
 		const { authenticator, sockets, gate } = this.#options;
-		const checked = await authenticator.recheck({
-			actor: connection.actor,
-			session: connection.session,
-		});
-		if (
-			"refusal" in checked ||
-			(connection.taskStatus &&
-				checked.visitor.principal.id !== connection.principal.id)
-		) {
-			connection.taskStatus?.stop();
-			const expired = "refusal" in checked && checked.status === 401;
-			connection.socket?.close(
-				expired ? APP_CLOSE_EXPIRED : APP_CLOSE_FORBIDDEN,
-				expired ? "expired" : "forbidden",
-			);
-			return undefined;
-		}
-		const { visitor } = checked;
+		const visitor = await recheckSocket(connection, authenticator);
+		if (!visitor) return undefined;
 		connection.tier = visitor.tier;
 		connection.roles = visitor.roles;
 		connection.speakerId = visitor.speakerId;
@@ -237,22 +224,21 @@ export class SocketRoute {
 		)
 			connection.focus = undefined;
 		const steps = await gate.required(viewerOfSocket(connection));
-		const gated = steps.length > 0;
-		// A change of which steps are owed is announced too, not only a change of whether any is.
-		const owed = steps.map((step) => step.id).join(",");
-		const listChanged = owed !== this.#owed.get(connection);
-		this.#owed.set(connection, owed);
-		const wasGated = connection.gated;
-		connection.gated = gated;
-		if (connection.taskStatus) await connection.taskStatus.sync();
-		if (
-			options.announce &&
-			(!connection.taskStatus || connection.started) &&
-			connection.gated === gated &&
-			(wasGated !== gated || (gated && listChanged))
-		) {
-			sockets.deliver({ type: "gate", steps }, { connection });
-			if (wasGated && !gated) this.#replay(connection);
+		this.#steps.set(connection, steps);
+		connection.gated = steps.length > 0;
+		const stream = connection.taskStatus;
+		stream?.sync();
+		while (stream?.pending) await stream.pending;
+		if (stream?.stopped()) return undefined;
+		// Only announce the latest decision, once, after its watch is active.
+		if (options.announce && (!stream || connection.started)) {
+			const current = this.#steps.get(connection) ?? [];
+			const owed = current.map((step) => step.id).join(",");
+			if (owed !== (this.#owed.get(connection) ?? "")) {
+				this.#owed.set(connection, owed);
+				sockets.deliver({ type: "gate", steps: current }, { connection });
+				if (!connection.gated) this.#replay(connection);
+			}
 		}
 		return {
 			principalId: connection.principal.id,

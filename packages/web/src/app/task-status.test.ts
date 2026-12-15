@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +11,7 @@ import {
 } from "pi-roundtable";
 import { describeDb, testHost } from "pi-roundtable/testing";
 import type { ConfigView, RoomsView, TaskStatusView } from "../api-types.ts";
+import { PersonCharacters } from "../profile/characters.ts";
 import { until } from "../testing/app-fixture.ts";
 import { Client, ORIGIN, ofType, rest } from "../testing/e-host.ts";
 import { admitAs, refuse } from "../verifier.ts";
@@ -32,6 +33,7 @@ async function boot({ ledger = true, openCoordinator = true } = {}) {
 	const controls: {
 		expiresAt?: Date;
 		afterRead?: () => void;
+		beforeWatch?: () => Promise<void>;
 		watch?: () => Promise<void>;
 	} = {};
 	let turns = 0;
@@ -123,6 +125,7 @@ async function boot({ ledger = true, openCoordinator = true } = {}) {
 					}));
 				},
 				async onStatusChange(listener) {
+					await controls.beforeWatch?.();
 					const off = await book.onStatusChange(listener);
 					watches.add(off);
 					await controls.watch?.();
@@ -179,6 +182,7 @@ async function boot({ ledger = true, openCoordinator = true } = {}) {
 			);
 			clients.clear();
 			delete controls.afterRead;
+			delete controls.beforeWatch;
 			delete controls.watch;
 			delete controls.expiresAt;
 			actor.subject = "owner";
@@ -356,6 +360,76 @@ describeDb("task status in the coordinator chat", () => {
 		await run.update(1, "writing");
 		for (const page of [client, gated]) await page.take(changed);
 	});
+
+	test("ready waits for the new registration when the gate opens during the character lookup", async () => {
+		const character = Promise.withResolvers<void>();
+		const register = Promise.withResolvers<void>();
+		let reading = false;
+		let registering = false;
+		const lookup = spyOn(
+			PersonCharacters.prototype,
+			"of",
+		).mockImplementationOnce(async () => {
+			reading = true;
+			await character.promise;
+			return undefined;
+		});
+		app.gate(true);
+		app.controls.beforeWatch = () => {
+			registering = true;
+			return register.promise;
+		};
+		try {
+			const client = await app.connect();
+			await until(async () => reading || undefined);
+			app.gate(false);
+			await until(async () => registering || undefined);
+			character.resolve();
+			expect(await client.sees(ofType("ready"), 100)).toBe(false);
+			expect(app.watches.size).toBe(0);
+			register.resolve();
+			expect((await client.take(ofType("ready"))).gate).toBeUndefined();
+			expect(app.watches.size).toBe(1);
+			const book = await app.book();
+			await book.startRun((await session(book, "Immediately after ready")).id);
+			expect(await client.take(changed)).toEqual({
+				type: "task_status_changed",
+			});
+		} finally {
+			character.resolve();
+			register.resolve();
+			lookup.mockRestore();
+		}
+	});
+
+	for (const phase of ["connect", "unlock"]) {
+		test(`a temporary subscription failure on ${phase} allows a fresh connection and snapshot`, async () => {
+			let failed = false;
+			app.controls.beforeWatch = async () => {
+				failed = true;
+				throw new Error("temporary subscription failure");
+			};
+			app.gate(phase === "unlock");
+			const client = await app.connect();
+			if (phase === "unlock") {
+				expect((await client.take(ofType("ready"))).gate).toHaveLength(1);
+				app.gate(false);
+			}
+			await until(async () => failed || undefined);
+			expect((await until(async () => client.closed, 1500)).code).toBe(1011);
+			expect(client.frames.filter(ofType("gate"))).toEqual([]);
+			if (phase === "connect") expect(client.frames).toEqual([]);
+			expect(app.watches.size).toBe(0);
+			delete app.controls.beforeWatch;
+			const book = await app.book();
+			const { id } = await session(book, "Missed while reconnecting");
+			const run = await book.startRun(id);
+			const back = await app.ready();
+			expect((await snapshot()).cards.at(-1)?.conversationId).toBe(id);
+			await run.finish(1, "idle");
+			await back.take(changed);
+		});
+	}
 
 	test("a disconnect while the registration is returning cancels it without opening a snapshot gap", async () => {
 		const held = Promise.withResolvers<void>();
