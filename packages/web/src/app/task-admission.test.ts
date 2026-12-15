@@ -339,7 +339,7 @@ describeDb("task admission after an account is unlinked", () => {
 	}
 
 	for (const logout of ["current", "another"]) {
-		test(`the ${logout} session ends during stop's final lookup`, async () => {
+		test(`logout during stop's final lookup: ${logout} session`, async () => {
 			const { task, path } = await prepared();
 			const before = app.stops.length;
 			const ended = new Set<(session: string) => void>();

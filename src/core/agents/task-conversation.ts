@@ -5,6 +5,7 @@ import { taskChannel } from "../domain/task-channel.ts";
 import { taskHistoryWriter } from "../domain/task-history.ts";
 import { SYSTEM_PRINCIPAL } from "../identity/principal-store.ts";
 import { type Speaker, tierAtLeast } from "../identity/speakers.ts";
+import type { TaskLedgerView } from "../modules/task-ledger/ledger.ts";
 import type {
 	TaskConversation,
 	TaskSessionResolver,
@@ -14,6 +15,12 @@ import { withTaskRunStatus } from "./task-run-status.ts";
 import type { TeamContext } from "./team-options.ts";
 
 const refused = () => new AgentError("Task conversation unavailable.");
+
+function hasTaskReads(
+	manager: TaskSessionResolver,
+): manager is TaskSessionResolver & Pick<TaskLedgerView, "get"> {
+	return "get" in manager && typeof manager.get === "function";
+}
 
 /**
  * Bind the authenticated claim to the assignment it saw, not to a room or the knight's latest
@@ -32,7 +39,8 @@ export async function openTaskConversation(
 		!tierAtLeast(tier, "member")
 	)
 		throw refused();
-	const resolve = async () => {
+	const writer = taskHistoryWriter(manager);
+	const resolve = async (readVersion = false) => {
 		const identity = options.principals?.();
 		if (!identity) throw refused();
 		const current = await identity.speakerFor(principalId, tier);
@@ -44,16 +52,33 @@ export async function openTaskConversation(
 			throw refused();
 		const session = await manager.resolveSession(conversationId);
 		if (!session || session.conversationId !== conversationId) throw refused();
+		// An edit can keep the assignment alive while changing the text of a handoff.
+		// Read only through the original ledger view, never an unrelated resolver's get().
+		let version: number | undefined;
+		if (readVersion && writer && hasTaskReads(manager)) {
+			const task = await manager.get(session.taskId);
+			if (
+				task?.status !== "open" ||
+				task.assignee !== session.agent ||
+				!task.sessions.some(
+					(s) =>
+						s.conversationId === conversationId &&
+						s.assignmentVersion === task.assignmentVersion,
+				)
+			)
+				throw refused();
+			version = task.version;
+		}
 		const agent = options.store.agent(session.agent);
 		if (agent?.status !== "active" || isHelper(agent)) throw refused();
-		return { agent, speaker: { ...current, id }, session };
+		return { agent, speaker: { ...current, id }, session, version };
 	};
 	const {
 		agent: { name },
 		session: { taskId },
 	} = await resolve();
-	const check = async () => {
-		const live = await resolve();
+	const check = async (readVersion = false) => {
+		const live = await resolve(readVersion);
 		if (live.agent.name !== name || live.session.taskId !== taskId)
 			throw refused();
 		return live;
@@ -61,6 +86,7 @@ export async function openTaskConversation(
 	const send = (
 		text: string,
 		beforeDispatch?: () => Promise<void>,
+		veto?: (version: number | undefined) => boolean,
 		provenance?: "handoff",
 	) =>
 		options.queue.run(channel, async () => {
@@ -71,10 +97,15 @@ export async function openTaskConversation(
 			// The caller can veto a stale request, never replace the live assignment check.
 			const admitted = async () => {
 				if (beforeDispatch) await beforeDispatch();
-				return check();
+				return check(veto !== undefined);
+			};
+			// No await between a veto and the effect it protects, including an approved turn.
+			const guard = (live: Awaited<ReturnType<typeof check>>) => {
+				if (veto && veto(live.version) !== false) throw refused();
 			};
 			const checked = await admitted();
-			const finish = await taskHistoryWriter(manager)?.({
+			if (writer) guard(checked);
+			const finish = await writer?.({
 				principalId: checked.speaker.principalId,
 				channel,
 				session: checked.session,
@@ -91,8 +122,9 @@ export async function openTaskConversation(
 			const answer = (
 				live: typeof checked,
 				progress?: TurnRequest["progress"],
-			) =>
-				turns.taskHelpers.during(scope, live.speaker, check, () =>
+			) => {
+				guard(live);
+				return turns.taskHelpers.during(scope, live.speaker, check, () =>
 					turns.answerTask(
 						live.agent,
 						scope,
@@ -105,10 +137,12 @@ export async function openTaskConversation(
 						progress,
 					),
 				);
+			};
 			let result: TurnResult | undefined;
 			if (manager.startRun) {
 				// Don't publish a run if the request expired while recording its text.
-				if (finish && beforeDispatch) await beforeDispatch();
+				if (veto) guard(finish ? await admitted() : checked);
+				else if (finish && beforeDispatch) await beforeDispatch();
 				result = await withTaskRunStatus(
 					await manager.startRun(conversationId),
 					options.logger,
@@ -127,10 +161,12 @@ export async function openTaskConversation(
 		});
 	return {
 		channel,
-		run: (text, beforeDispatch) => send(text, beforeDispatch),
-		handoff: (text, beforeDispatch) => send(text, beforeDispatch, "handoff"),
-		async stop() {
+		run: (text, beforeDispatch, veto) => send(text, beforeDispatch, veto),
+		handoff: (text, beforeDispatch, veto) =>
+			send(text, beforeDispatch, veto, "handoff"),
+		async stop(veto) {
 			await check();
+			if (veto && veto() !== false) throw refused();
 			turns.taskHelpers.stop(channel);
 			return options.runtime().stop(channel);
 		},

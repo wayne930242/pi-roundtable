@@ -115,14 +115,32 @@ export class TaskApi {
 		private readonly auth: Pick<Authenticator, "recheck">,
 		private readonly gate: Pick<Gate, "required" | "onChanged">,
 		private readonly conversations: TaskConversations,
+		private readonly sessionEnds: Set<(id: string) => void>,
 	) {}
 
-	async #recheck(
+	#watch(
 		{ actor, session, expiresAt }: Authenticated,
 		principalId: string,
 		speakerId: string | undefined,
-		checkRevision?: () => Promise<void>,
 	) {
+		const provider = actor?.provider;
+		const subject = actor?.subject;
+		let ended = false;
+		const onEnd = (id: string) => {
+			if (id === session) ended = true;
+		};
+		if (session) this.sessionEnds.add(onEnd);
+		let changed = false;
+		const off = this.gate.onChanged((id) => {
+			if (id === principalId) changed = true;
+		});
+		// Keep watching through the core's last speaker, assignment and revision reads.
+		const veto = () =>
+			changed ||
+			ended ||
+			(expiresAt !== undefined && expiresAt.getTime() <= Date.now()) ||
+			(speakerId !== undefined &&
+				(actor?.provider !== provider || actor?.subject !== subject));
 		const identify = async () => {
 			const checked = await this.auth.recheck({ actor, session });
 			if (
@@ -134,12 +152,8 @@ export class TaskApi {
 				throw missing();
 			return checked.visitor;
 		};
-		let visitor = await identify();
-		let changed = false;
-		const off = this.gate.onChanged((id) => {
-			if (id === principalId) changed = true;
-		});
-		try {
+		const recheck = async (checkRevision?: () => Promise<void>) => {
+			let visitor = await identify();
 			do {
 				changed = false;
 				if ((await this.gate.required(viewerOf(visitor))).length)
@@ -148,11 +162,17 @@ export class TaskApi {
 				// and revision afterwards, repeating only reads if the gate changed again.
 				visitor = await identify();
 				if (checkRevision) await checkRevision();
-				if (expiresAt && expiresAt.getTime() <= Date.now()) throw missing();
-			} while (changed);
-		} finally {
-			off();
-		}
+			} while (changed && !ended);
+			if (veto()) throw missing();
+		};
+		return {
+			recheck,
+			veto,
+			close: () => {
+				off();
+				this.sessionEnds.delete(onEnd);
+			},
+		};
 	}
 
 	async handle(
@@ -164,18 +184,21 @@ export class TaskApi {
 		const id = parts[2];
 		if (id === "status" && (parts.length !== 3 || request.method !== "GET"))
 			throw missing();
+		// Status is scoped to the principal; the other routes also pin the original speaker.
+		const { recheck, veto, close } = this.#watch(
+			admission,
+			owner.principalId,
+			id === "status" ? undefined : owner.id,
+		);
 		try {
 			const book = this.ledger.forOwner(owner);
-			// Status is scoped to the principal; the other routes also pin the original speaker.
-			const speakerId = id === "status" ? undefined : owner.id;
-			const recheck = (checkRevision?: () => Promise<void>) =>
-				this.#recheck(admission, owner.principalId, speakerId, checkRevision);
 			if (parts.length > 3) {
 				if (!id || parts[3] !== "sessions") throw missing();
 				return await this.conversations.handle(request, id, parts.slice(4), {
 					owner,
 					book,
 					recheck,
+					veto,
 				});
 			}
 			// A write receipt also contains private history. The gate can close during commit.
@@ -233,6 +256,8 @@ export class TaskApi {
 						"The current task status does not allow this change.",
 					);
 			}
+		} finally {
+			close();
 		}
 	}
 }

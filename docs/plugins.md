@@ -3521,6 +3521,14 @@ To recheck the original credential and task version after that wait, pass an asy
 The check may run more than once before the turn starts, so it should only read state.
 Throw to refuse the turn.
 
+The session can end while the core checks the speaker and assignment.
+To catch that change, pass a synchronous `veto` as the third argument to `run` or `handoff`, or as the only argument to `stop`.
+For example, `await conversation.stop(() => signedOut)` refuses to stop the turn if a logout notification has set `signedOut`.
+Keep the listener registered until the call settles and remove it in `finally`.
+For `run` and `handoff`, the core calls `veto(version)` before recording the request, publishing a run and starting the turn.
+With the original ledger view, `version` is the task version read after the assignment lookup; with a custom resolver it is `undefined`.
+Only `false` lets the operation proceed, and the core still checks the assignment.
+
 `book.list({ query })` searches completed and archived tasks too, and `book.get(id)` includes their history.
 For an owner or coordinator, `book.list({ previews: true })` adds a `preview` to each conversation that has messages.
 It gives the message count, the time and first 160 characters of the latest message, and the name of its first attachment, if any.
