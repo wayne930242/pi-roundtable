@@ -53,7 +53,7 @@
 .task-count,
 .task-when,
 .task-note,
-.task-detail h3,
+:where(.task-workspace) .task-detail h3,
 .task-message > span,
 .task-footer p {
 	font: 400 var(--text-xs) / var(--leading) var(--font);
@@ -178,7 +178,7 @@
 	gap: 1px;
 }
 .task-line,
-.task-state {
+.task-workspace .task-state {
 	display: flex;
 	align-items: center;
 	gap: var(--space-1);
@@ -204,7 +204,7 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
-.task-state {
+.task-workspace .task-state {
 	flex: none;
 }
 .task-state[data-state="working"],
@@ -235,8 +235,9 @@
 	gap: var(--space-1);
 }
 
-.task-detail {
+.task-workspace .task-detail {
 	display: flex;
+	min-height: 0;
 	flex-direction: column;
 	width: min(100%, 55.5rem);
 	min-width: 0;
@@ -255,7 +256,7 @@
 	flex: 1;
 	padding: 1.125rem var(--space-3);
 }
-.task-heading {
+.task-workspace .task-heading {
 	display: flex;
 	gap: var(--space-4);
 	align-items: center;
@@ -266,7 +267,7 @@
 	font-size: var(--text-2xl);
 	margin-bottom: var(--space-1);
 }
-.task-heading span,
+:where(.task-workspace) .task-heading span,
 .task-chat .task-label,
 .task-content > p {
 	color: var(--muted);
@@ -278,7 +279,7 @@
 .task-start {
 	margin-top: var(--space-5);
 }
-.task-detail h3 {
+:where(.task-workspace) .task-detail h3 {
 	margin: var(--space-5) 0 var(--space-2);
 	letter-spacing: 0.05em;
 }

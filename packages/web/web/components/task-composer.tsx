@@ -5,6 +5,7 @@ import { signal } from "../lib/signal.ts";
 import { targetKey, targetOf } from "../lib/task-view.ts";
 import type {
 	TaskConversation,
+	TaskTarget,
 	TaskWorkspaceProps,
 } from "../lib/task-workspace.ts";
 import { TextArea } from "./fields.tsx";
@@ -16,7 +17,10 @@ interface Draft {
 }
 
 /** Keep pending sends here, above both panes: switching or navigating back doesn't cancel an acknowledgement. */
-export function useTaskDrafts(onSend: TaskWorkspaceProps["onSend"]) {
+export function useTaskDrafts(
+	onSend: TaskWorkspaceProps["onSend"],
+	onFirst: TaskWorkspaceProps["onFirst"],
+) {
 	const [drafts] = useState(() => new Map<string, Draft>());
 	const [changed] = useState(signal);
 	function setDraft(key: string, text: string, status: Draft["status"]) {
@@ -24,8 +28,14 @@ export function useTaskDrafts(onSend: TaskWorkspaceProps["onSend"]) {
 		else drafts.delete(key);
 		changed.emit();
 	}
-	return (chat: TaskConversation) => {
-		const key = targetKey(chat);
+	return (
+		chat: TaskConversation | Omit<TaskTarget, "conversationId">,
+		reopen: boolean,
+	) => {
+		const linked = "conversationId" in chat;
+		const key = linked
+			? targetKey(chat)
+			: JSON.stringify([chat.taskId, chat.assignmentVersion]);
 		const read = () => drafts.get(key);
 		const send = async () => {
 			const draft = read();
@@ -33,16 +43,31 @@ export function useTaskDrafts(onSend: TaskWorkspaceProps["onSend"]) {
 			const text = draft.text;
 			setDraft(key, text, "sending");
 			let accepted = false;
+			let sentKey = key;
 			try {
-				accepted = await onSend({
-					...targetOf(chat),
-					kind: chat.state === "paused" ? "resume" : "send",
-					text,
-				});
+				if (linked)
+					accepted = await onSend({
+						...targetOf(chat),
+						kind:
+							reopen || (!onFirst && chat.state === "paused")
+								? "resume"
+								: "send",
+						text,
+					});
+				else if (onFirst)
+					accepted = await onFirst(text, (target) => {
+						sentKey = targetKey(target);
+						drafts.delete(key);
+						setDraft(sentKey, text, "sending");
+					});
 			} catch {
 				// A failed request and an explicit refusal both leave the original draft for retry.
 			} finally {
-				setDraft(key, accepted ? "" : text, accepted ? "editing" : "failed");
+				setDraft(
+					sentKey,
+					accepted ? "" : text,
+					accepted ? "editing" : "failed",
+				);
 			}
 		};
 		return {
@@ -59,17 +84,24 @@ export function useTaskDrafts(onSend: TaskWorkspaceProps["onSend"]) {
 export function TaskComposer({
 	chat,
 	draft,
+	reopen = false,
+	disabled = false,
 }: {
-	chat: TaskConversation;
+	chat: TaskConversation | Omit<TaskTarget, "conversationId">;
+	reopen?: boolean;
+	disabled?: boolean;
 	draft: ReturnType<typeof useTaskDrafts>;
 }) {
-	const { subscribe, read, edit, send } = draft(chat);
+	const { subscribe, read, edit, send } = draft(chat, reopen);
 	const { text, status } = useSyncExternalStore(subscribe, read, read) ?? {
 		text: "",
 		status: "editing",
 	};
-	const paused = chat.state === "paused";
-	const label = t("Continue “{title}”…", { title: chat.title });
+	const started = "conversationId" in chat && chat.invoked !== false;
+	const paused = started && chat.state === "paused";
+	const label = started
+		? t("Continue “{title}”…", { title: chat.title })
+		: t("Send the first message…");
 	return (
 		<footer className="task-footer">
 			{status === "failed" ? (
@@ -89,7 +121,7 @@ export function TaskComposer({
 				className="task-composer"
 				onSubmit={(event) => {
 					event.preventDefault();
-					void send();
+					if (!disabled) void send();
 				}}
 			>
 				<TextArea
@@ -97,7 +129,7 @@ export function TaskComposer({
 					value={text}
 					aria-label={label}
 					placeholder={label}
-					readOnly={status === "sending"}
+					readOnly={status === "sending" || disabled}
 					onChange={(event) => edit(event.currentTarget.value)}
 					onKeyDown={(event) => {
 						if (
@@ -109,15 +141,20 @@ export function TaskComposer({
 						)
 							return;
 						event.preventDefault();
-						if (!event.repeat) void send();
+						if (!event.repeat && !disabled) void send();
 					}}
 				/>
-				<button type="submit" disabled={status === "sending" || !text.trim()}>
+				<button
+					type="submit"
+					disabled={disabled || status === "sending" || !text.trim()}
+				>
 					{status === "sending"
 						? t("Sending…")
-						: paused
-							? t("Wake and send")
-							: t("Send")}
+						: reopen
+							? t("Reopen and send")
+							: paused
+								? t("Wake and send")
+								: t("Send")}
 				</button>
 			</form>
 		</footer>

@@ -87,11 +87,11 @@ export function installPrimaryStyle() {
 }
 .task-status > a:hover, .task-board-link:hover { border-color: var(--accent); text-decoration: none; }
 .task-copy { flex: 1; min-width: 0; }
-.task-heading { display: flex; align-items: baseline; gap: var(--space-2); justify-content: space-between; }
+.task-status .task-heading { display: flex; align-items: baseline; gap: var(--space-2); justify-content: space-between; }
 .task-heading time { white-space: nowrap; font-size: var(--text-xs); }
-.task-title, .task-detail { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-title, .task-status .task-detail { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-title strong { color: var(--text); font-size: var(--text-base); }
-.task-state { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--accent-ink); vertical-align: bottom; }
+.task-status .task-state { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--accent-ink); vertical-align: bottom; }
 .task-status[data-status="done"] .task-state { color: var(--success); }
 .task-status[data-status="blocked"] .task-state { color: var(--danger); }
 @media (max-width: 719px) {

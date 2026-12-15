@@ -1,0 +1,52 @@
+.task-actions fieldset {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-3);
+	padding: var(--space-4) 0;
+	border: 0;
+	min-width: 0;
+	margin: 0;
+}
+.task-actions,
+.task-events,
+.task-warning {
+	overflow-wrap: anywhere;
+}
+.task-actions button,
+.task-stop {
+	min-height: var(--touch);
+}
+.task-stop {
+	align-self: flex-end;
+	margin: var(--space-2);
+}
+.task-events {
+	margin-top: var(--space-3);
+	font-size: var(--text-sm);
+}
+.task-events summary {
+	cursor: pointer;
+	color: var(--accent-ink);
+}
+.task-events small {
+	color: var(--muted);
+}
+.task-events li {
+	padding: var(--space-1);
+	white-space: pre-wrap;
+}
+.task-file {
+	display: block;
+	margin-top: var(--space-2);
+}
+.task-warning {
+	display: flex;
+	justify-content: center;
+	align-items: center;
+	gap: var(--space-3);
+	padding: calc(var(--safe-top) + var(--space-2)) var(--space-3) var(--space-2);
+}
+.task-warning,
+.task-actions [role="alert"] {
+	color: var(--danger);
+}

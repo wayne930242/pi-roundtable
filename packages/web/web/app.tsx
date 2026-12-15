@@ -227,16 +227,21 @@ function Console({ config }: { config: ConfigView }) {
 	const primary =
 		entry && (coordinator !== undefined || (!listed && !listingFailed));
 	const first = entry ? "rooms" : (config.panes[0] ?? "conversations");
-	const known = (name: string) => knownPane(name, config.panes, hasApp, chats);
+	const tasks = coordinatorHome(config) && app?.taskWorkspace === true;
+	const known = (name: string) =>
+		knownPane(name, config.panes, hasApp, chats, tasks);
 	const pane = known(route.pane) ? route.pane : first;
 	// The pages that finish an owed step, besides the person's own.
 	const opensOwed = owed.some(
 		(step) => step.open.page === (pane === "p" ? route.key : pane),
 	);
-	const gateShown = gated && !GATE_ROUTES.has(pane) && !opensOwed;
+	const gateShown =
+		gated && !GATE_ROUTES.has(pane) && (!opensOwed || pane === "tasks");
+	const standalone =
+		primary || (pane === "tasks" && tasks && !gated && !forbidden);
 	// The room and the profile fill the screen; everything else is a page in a column.
 	const fill =
-		primary ||
+		standalone ||
 		(hasApp && (pane === "room" || pane === "agent") && Boolean(route.key)) ||
 		// The files fill the screen beside the rail, and a phone's file leaves the keyboard its room.
 		(pane === "workspace" &&
@@ -314,10 +319,10 @@ function Console({ config }: { config: ConfigView }) {
 			<div
 				className="app"
 				data-fill={fill || undefined}
-				data-home={chats || primary ? "chats" : undefined}
+				data-home={chats || standalone ? "chats" : undefined}
 				data-bar={bar || undefined}
 			>
-				{primary ? null : (
+				{standalone ? null : (
 					<aside className="rail">
 						<div className="brand">
 							<BrandMark />
@@ -358,7 +363,7 @@ function Console({ config }: { config: ConfigView }) {
 					</aside>
 				)}
 				<div className="stage" ref={stage} data-fill={fill || undefined}>
-					{primary ? null : (
+					{standalone ? null : (
 						<header className="topbar">
 							{chats ? (
 								<>
@@ -401,7 +406,7 @@ function Console({ config }: { config: ConfigView }) {
 						</ErrorBoundary>
 					</main>
 				</div>
-				{primary ? null : (
+				{standalone ? null : (
 					<nav className="tabbar" aria-label={t("Panes")}>
 						{tabs.map((item) => (
 							<a

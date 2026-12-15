@@ -1,0 +1,250 @@
+import type {
+	TaskDetailView,
+	TaskEventView,
+	TaskHistoryView,
+	TaskRuleView,
+	TaskSessionReceipt,
+	TaskSessionView,
+	TaskStatusCardView,
+	TaskSummaryView,
+	TasksView,
+} from "../../src/api-types.ts";
+import { clock, dayKey, dayLabel, today, when } from "./format.ts";
+import { translate as t } from "./messages.ts";
+import { matchesTarget, targetKey, targetOf } from "./task-view.ts";
+import type {
+	TaskConversation,
+	TaskHistory,
+	TaskMessage,
+	TaskTarget,
+	WorkspaceTask,
+} from "./task-workspace.ts";
+
+export const taskPath = (id: string) => `tasks/${encodeURIComponent(id)}`;
+export const chatPath = (target: TaskTarget) =>
+	`${taskPath(target.taskId)}/sessions/${encodeURIComponent(target.conversationId)}`;
+export const currentAssignment = (
+	task: TaskSummaryView,
+	link: TaskSessionView,
+) =>
+	link.taskId === task.id &&
+	link.assignmentVersion === task.assignmentVersion &&
+	link.agent === task.assignee;
+export const sameLink = (a: TaskSessionView, b: TaskSessionView) =>
+	matchesTarget(a, b) && a.agent === b.agent;
+
+/** The list carries previews; detail and write receipts don't. Neither may roll back a newer revision. */
+function preserve(
+	held: TaskSummaryView | undefined,
+	next: TaskSummaryView,
+): TaskSummaryView {
+	if (held && held.version > next.version) return held;
+	const old = new Map(held?.sessions.map((s) => [s.conversationId, s]));
+	return {
+		...next,
+		// Filter before routing. A malformed exact link must not look like an unstarted task.
+		sessions: next.sessions
+			.filter(
+				(s) =>
+					s.taskId === next.id &&
+					(s.assignmentVersion < next.assignmentVersion ||
+						currentAssignment(next, s)),
+			)
+			.map((s) => {
+				const prior = old.get(s.conversationId);
+				return prior &&
+					sameLink(s, prior) &&
+					(prior.preview?.count ?? 0) >= (s.preview?.count ?? 0)
+					? prior
+					: s;
+			}),
+	};
+}
+export function mergeBook(
+	held: TasksView | undefined,
+	incoming: TasksView,
+): TasksView {
+	const prior = new Map(held?.tasks.map((task) => [task.id, task]));
+	return {
+		...incoming,
+		tasks: incoming.tasks.map((task) => preserve(prior.get(task.id), task)),
+	};
+}
+export function replaceTask(
+	held: TasksView | undefined,
+	next: TaskSummaryView,
+) {
+	if (!held) return;
+	const prior = held.tasks.find((item) => item.id === next.id);
+	if (prior && prior.version >= next.version) return held;
+	return {
+		...held,
+		tasks: [
+			preserve(prior, next),
+			...held.tasks.filter((item) => item.id !== next.id),
+		],
+	};
+}
+export function prepared(
+	task: TaskSummaryView,
+	receipt: TaskSessionReceipt,
+): TaskSummaryView | undefined {
+	const { session, version } = receipt;
+	if (
+		!currentAssignment(task, session) ||
+		!session.conversationId ||
+		version !== task.version + 1 ||
+		task.sessions.some((s) => s.conversationId === session.conversationId)
+	)
+		return;
+	return { ...task, version, sessions: [...task.sessions, session] };
+}
+
+function state(
+	status: TaskStatusCardView["status"] | undefined,
+): TaskConversation["state"] {
+	switch (status) {
+		case "running":
+		case "using-tool":
+		case "writing":
+			return "working";
+		case "waiting":
+		case "blocked":
+			return "waiting";
+		default:
+			return "paused";
+	}
+}
+
+function eventText(
+	{ change }: TaskEventView,
+	rules: Map<string, TaskRuleView>,
+) {
+	const rule = (agent: string | null) =>
+		agent
+			? t("Rule: {name}", { name: rules.get(agent)?.displayName || agent })
+			: t("Unassigned");
+	switch (change.kind) {
+		case "create":
+		case "edit":
+			return [
+				change.kind === "create" ? t("New task") : t("Edit task"),
+				change.title,
+				change.description,
+				change.kind === "create" && rule(change.assignee),
+			]
+				.filter(Boolean)
+				.join(" · ");
+		case "assign":
+			return [rule(change.agent), change.handoff].filter(Boolean).join(" · ");
+		case "progress":
+			return `${t("Progress")} · ${change.text}`;
+		case "complete":
+			return t("Completed");
+		case "archive":
+			return t("Archived");
+		case "reopen":
+			return t("Reopened");
+		case "newSession":
+			return t("New conversation");
+	}
+}
+
+export function workspaceTasks(
+	book: TasksView,
+	cards: readonly TaskStatusCardView[],
+	detail: TaskDetailView | undefined,
+	timeZone: string,
+	running: ReadonlySet<string>,
+	history?: TaskHistory,
+): WorkspaceTask[] {
+	const byName = new Map(book.rules.map((rule) => [rule.name, rule]));
+	const byId = new Map(cards.map((card) => [card.conversationId, card]));
+	const agent = (name: string) => ({
+		name: byName.get(name)?.displayName || name,
+		spec: byName.get(name)?.character,
+	});
+	const day = today(timeZone);
+	return book.tasks.map((task) => {
+		const conversations = task.sessions
+			.map((session, index): TaskConversation => {
+				const lookup = byId.get(session.conversationId);
+				const card =
+					lookup &&
+					matchesTarget(session, lookup) &&
+					lookup.agent === session.agent
+						? lookup
+						: undefined;
+				const activity = running.has(targetKey(session))
+					? "working"
+					: state(card?.status);
+				const { preview } = session;
+				const count = Math.max(
+					preview?.count ?? 0,
+					history && matchesTarget(session, history) && "messages" in history
+						? history.messages.length
+						: 0,
+				);
+				return {
+					...targetOf(session),
+					agent: agent(session.agent),
+					title: t("Conversation {number}", { number: index + 1 }),
+					state: activity,
+					invoked: !!(count || card || activity === "working"),
+					readOnly:
+						!byName.has(session.agent) ||
+						card?.status === "reassigned" ||
+						(task.status === "open" && card?.readOnly === true),
+					updated: when(preview?.at ?? session.createdAt, timeZone),
+					preview: preview?.text ?? "",
+					messageCount: count,
+					fileName: preview?.fileName,
+				};
+			})
+			.reverse();
+		return {
+			id: task.id,
+			assignmentVersion: task.assignmentVersion,
+			title: task.title,
+			status: task.status,
+			description: task.description,
+			handoff: task.handoff,
+			progress: task.progress,
+			updated:
+				dayKey(task.updatedAt, timeZone) === day
+					? clock(task.updatedAt, timeZone)
+					: dayLabel(task.updatedAt, Date.now(), timeZone),
+			assignee: task.assignee ? agent(task.assignee) : null,
+			conversations,
+			events:
+				detail?.id === task.id && detail.version === task.version
+					? detail.history.map((event) => ({
+							version: event.version,
+							at: when(event.at, timeZone),
+							by: event.agent ? agent(event.agent).name : t("You"),
+							text: eventText(event, byName),
+						}))
+					: undefined,
+		};
+	});
+}
+
+export function taskMessage(
+	target: TaskTarget,
+	message: TaskHistoryView["messages"][number],
+): TaskMessage {
+	return {
+		id: message.id,
+		text: message.text,
+		from:
+			message.role === "user"
+				? "you"
+				: message.role === "handoff"
+					? "handoff"
+					: "knight",
+		files: message.files.map((file) => ({
+			name: file.name,
+			href: `api/${chatPath(target)}/files/${encodeURIComponent(file.id)}`,
+		})),
+	};
+}

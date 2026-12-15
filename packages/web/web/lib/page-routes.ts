@@ -52,7 +52,9 @@ export function knownPane(
 	panes: readonly string[],
 	hasApp: boolean,
 	chats: boolean,
+	taskWorkspace = false,
 ): boolean {
+	if (name === "tasks") return hasApp && taskWorkspace;
 	if (CHAT_ROUTES.has(name)) return hasApp && chats;
 	return (
 		panes.includes(name) ||

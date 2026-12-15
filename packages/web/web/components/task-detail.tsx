@@ -1,6 +1,7 @@
 import type { Ref } from "react";
 import { plural, translate as t } from "../lib/messages.ts";
 import {
+	canStart,
 	conversationCount,
 	groupLabel,
 	matchesTarget,
@@ -20,7 +21,10 @@ import { TaskComposer, type useTaskDrafts } from "./task-composer.tsx";
 import { TaskPortrait } from "./task-index.tsx";
 
 interface DetailProps
-	extends Pick<TaskWorkspaceProps, "viewer" | "onAction" | "history"> {
+	extends Pick<
+		TaskWorkspaceProps,
+		"viewer" | "onAction" | "history" | "onFirst" | "busy" | "onRetry"
+	> {
 	phone: boolean;
 	backRef: Ref<HTMLButtonElement>;
 	view?: TaskView;
@@ -28,7 +32,15 @@ interface DetailProps
 	draft: ReturnType<typeof useTaskDrafts>;
 }
 
-function TaskHeader({ view, phone, onAction, viewer, backRef }: DetailProps) {
+function TaskHeader({
+	view,
+	phone,
+	onAction,
+	viewer,
+	backRef,
+	busy,
+	selected,
+}: DetailProps) {
 	const manage = viewer === "manager";
 	return (
 		<div className="task-toolbar">
@@ -46,22 +58,25 @@ function TaskHeader({ view, phone, onAction, viewer, backRef }: DetailProps) {
 			)}
 			{manage && view && (
 				<>
-					{view.task.status === "open" && view.current.length > 0 && (
-						<button
-							type="button"
-							className="secondary task-new"
-							onClick={() =>
-								onAction({
-									kind: "new",
-									taskId: view.task.id,
-									assignmentVersion: view.task.assignmentVersion,
-								})
-							}
-						>
-							<Icon name="plus" size={18} />
-							{t("New conversation")}
-						</button>
-					)}
+					{view.task.status === "open" &&
+						view.current.length > 0 &&
+						(!selected || view.current.includes(selected)) && (
+							<button
+								disabled={busy?.has(`prepare:${view.task.id}`)}
+								type="button"
+								className="secondary task-new"
+								onClick={() =>
+									onAction({
+										kind: "new",
+										taskId: view.task.id,
+										assignmentVersion: view.task.assignmentVersion,
+									})
+								}
+							>
+								<Icon name="plus" size={18} />
+								{t("New conversation")}
+							</button>
+						)}
 					<button
 						type="button"
 						className="icon-button task-menu"
@@ -114,8 +129,12 @@ function ConversationList({
 						<span className="task-line">
 							<strong className="task-clip">{chat.title}</strong>
 							<span className="task-when">
-								{previous ? chat.agent.name : stateLabel(chat.state)} ·{" "}
-								{chat.updated}
+								{previous
+									? chat.agent.name
+									: stateLabel(
+											chat.invoked === false ? "ready" : chat.state,
+										)}{" "}
+								· {chat.updated}
 							</span>
 						</span>
 						<span className="task-clip">
@@ -149,9 +168,25 @@ function TaskMessages({
 						{message.from === "knight" && (
 							<TaskPortrait agent={chat.agent} size={24} />
 						)}
-						{message.from === "knight" ? chat.agent.name : t("You")}
+						{message.from === "knight"
+							? chat.agent.name
+							: message.from === "handoff"
+								? t("Handoff")
+								: t("You")}
 					</span>
-					<MessageMarkdown source={message.text} />
+					<div>
+						<MessageMarkdown source={message.text} />
+						{message.files?.map((file) => (
+							<a
+								className="task-file"
+								href={file.href}
+								download={file.name}
+								key={file.href}
+							>
+								{file.name}
+							</a>
+						))}
+					</div>
 				</div>
 			))}
 		</section>
@@ -163,7 +198,7 @@ function heading(view: TaskView) {
 	const name = task.assignee?.name;
 	return [
 		name &&
-			(current.length
+			(view.invoked
 				? t("Knight: {name}", { name })
 				: t("Rule: {name}", { name })),
 		group === "deferred" && groupLabel(group),
@@ -191,7 +226,25 @@ export function TaskDetail(props: DetailProps) {
 			? props.history
 			: undefined;
 	const editable = viewer === "manager" && task.status === "open";
-	const writable = editable && selected && current.includes(selected);
+	const live = !!props.onFirst;
+	const writable =
+		viewer === "manager" &&
+		(live || editable) &&
+		selected &&
+		current.includes(selected) &&
+		!selected.readOnly;
+	const fresh = editable && !current.length && !selected;
+	const preparing = props.busy?.has(`prepare:${task.id}`) ?? false;
+	const running = writable && live && selected.state === "working";
+	const empty =
+		writable &&
+		editable &&
+		live &&
+		history &&
+		"messages" in history &&
+		!history.messages.length &&
+		!running;
+	const target = { taskId: task.id, assignmentVersion: task.assignmentVersion };
 	return (
 		<section className="task-detail" aria-label={view.title}>
 			<TaskHeader {...props} />
@@ -210,15 +263,31 @@ export function TaskDetail(props: DetailProps) {
 					</p>
 				)}
 				{task.progress && <p>{task.progress}</p>}
-				{!current.length && editable && (
+				{!!task.events?.length && (
+					<details className="task-events">
+						<summary>{t("Task history")}</summary>
+						<ol>
+							{task.events.map((event) => (
+								<li key={event.version}>
+									<small>
+										{event.at} · {event.by}
+									</small>
+									<div>{event.text}</div>
+								</li>
+							))}
+						</ol>
+					</details>
+				)}
+				{(fresh || empty) && (!task.assignee || canStart(task)) && (
 					<button
 						type="button"
 						className="task-start"
+						disabled={preparing}
 						onClick={() =>
 							onAction({
 								kind: task.assignee ? "start" : "assign",
-								taskId: task.id,
-								assignmentVersion: task.assignmentVersion,
+								...target,
+								...(selected && { target: targetOf(selected) }),
 							})
 						}
 					>
@@ -241,7 +310,14 @@ export function TaskDetail(props: DetailProps) {
 					(!history ? (
 						<p role="status">{t("Loading…")}</p>
 					) : "error" in history ? (
-						<p role="alert">{history.error}</p>
+						<p role="alert">
+							{history.error}{" "}
+							{props.onRetry && (
+								<button type="button" onClick={props.onRetry}>
+									{t("Try again")}
+								</button>
+							)}
+						</p>
 					) : (
 						<TaskMessages
 							key={targetKey(selected)}
@@ -254,8 +330,26 @@ export function TaskDetail(props: DetailProps) {
 				)}
 				{selected && !writable && <p>{t("Read-only")}</p>}
 			</div>
-			{writable && history && "messages" in history && (
-				<TaskComposer key={targetKey(selected)} chat={selected} draft={draft} />
+			{running && editable && (
+				<button
+					className="task-stop"
+					type="button"
+					disabled={props.busy?.has(`stop:${targetKey(selected)}`)}
+					onClick={() => onAction({ kind: "stop", target: targetOf(selected) })}
+				>
+					{t("Stop")}
+				</button>
+			)}
+			{writable && !running && history && "messages" in history && (
+				<TaskComposer
+					key={targetKey(selected)}
+					chat={selected}
+					draft={draft}
+					reopen={!editable}
+				/>
+			)}
+			{fresh && task.assignee && live && (
+				<TaskComposer chat={target} draft={draft} disabled={preparing} />
 			)}
 		</section>
 	);

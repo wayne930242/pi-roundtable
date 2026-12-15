@@ -16,6 +16,8 @@ export interface TaskRuleSubmission {
 
 export interface TaskRuleSheetProps {
 	mode: "create" | "assign";
+	requireChoice?: boolean;
+	warning?: string;
 	mainLabel: string;
 	rules: readonly {
 		name: string;
@@ -27,7 +29,7 @@ export interface TaskRuleSheetProps {
 }
 
 /** Sheet closes the native dialog before calling onClose. Intercept dismissal at its source while saving. */
-function holdOpen(form: HTMLFormElement | null) {
+export function holdOpen(form: HTMLFormElement | null) {
 	const dialog = form?.closest("dialog");
 	if (!form || !dialog) return;
 	const guard = (event: Event) => {
@@ -51,6 +53,8 @@ export function TaskRuleSheet(props: TaskRuleSheetProps) {
 
 function RuleForm({
 	mode,
+	requireChoice,
+	warning,
 	mainLabel,
 	rules,
 	onCancel,
@@ -60,15 +64,18 @@ function RuleForm({
 	const title = create ? t("New task") : t("Assign rule");
 	const kit = useKit();
 	const [text, setText] = useState("");
-	const [agent, setAgent] = useState<string | null>(null);
+	const [agent, setAgent] = useState<string | null | undefined>(
+		requireChoice ? undefined : null,
+	);
 	const [status, setStatus] = useState<
 		"editing" | "saving" | "failed" | "accepted"
 	>("editing");
 	const busy = status === "saving";
-	const missing = agent !== null && !rules.some((rule) => rule.name === agent);
+	const missing =
+		typeof agent === "string" && !rules.some((rule) => rule.name === agent);
 	if (status === "accepted") return null;
 	async function submit() {
-		if (busy || missing) return;
+		if (busy || missing || agent === undefined) return;
 		const value = text.trim();
 		setStatus("saving");
 		try {
@@ -114,7 +121,7 @@ function RuleForm({
 					<button
 						className="link-button"
 						type="submit"
-						disabled={busy || missing}
+						disabled={busy || missing || agent === undefined}
 					>
 						{busy ? t("Saving…") : create ? t("Create") : t("Assign")}
 					</button>
@@ -124,8 +131,8 @@ function RuleForm({
 						{t("That rule is no longer available. Choose another.")}
 					</p>
 				) : (
-					status === "failed" && (
-						<p role="alert">{t("Not saved. Try again.")}</p>
+					(warning || status === "failed") && (
+						<p role="alert">{warning ?? t("Not saved. Try again.")}</p>
 					)
 				)}
 				<label>

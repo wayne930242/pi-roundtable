@@ -17,6 +17,7 @@ import {
 	SettingsPage,
 	SkillsPage,
 	TablePage,
+	TaskBoardPage,
 	TranscriptPage,
 	WorkspacePage,
 } from "./app-pages.ts";
@@ -82,6 +83,10 @@ export function PaneBody(props: {
 			) : (
 				home()
 			);
+		case "tasks":
+			return app?.taskWorkspace && !owed.length ? (
+				<TaskBoardPage routeKey={route.key} />
+			) : null;
 		case "arrange":
 			return <ArrangePage onSearch={openPalette} />;
 		case "room": {

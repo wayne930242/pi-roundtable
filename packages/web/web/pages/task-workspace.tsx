@@ -43,7 +43,7 @@ export function TaskWorkspace(props: TaskWorkspaceProps) {
 	const [expanded, setExpanded] = useState(false);
 	const [choices, setChoices] = useState(new Map<string, Choice>());
 	const [lastId, setLastId] = useState<string>();
-	const draft = useTaskDrafts(props.onSend);
+	const draft = useTaskDrafts(props.onSend, props.onFirst);
 	const row = useRef<HTMLButtonElement>(null);
 	const back = useRef<HTMLButtonElement>(null);
 	const views = props.tasks.map((task) => taskView(task, viewer));
@@ -53,7 +53,9 @@ export function TaskWorkspace(props: TaskWorkspaceProps) {
 		? undefined
 		: selection && "conversationId" in selection
 			? resolve(view, selection)
-			: remembered(view, choices);
+			: props.onFirst
+				? undefined
+				: remembered(view, choices);
 	useLayoutEffect(() => {
 		if (!selected || !view) return;
 		const prior = choices.get(selected.taskId);
@@ -73,7 +75,7 @@ export function TaskWorkspace(props: TaskWorkspaceProps) {
 	}, [taskId, phone]);
 	return (
 		<div className="task-workspace" data-phone={phone || undefined}>
-			{(!phone || !selection) && (
+			{(!phone || selection === null) && (
 				<TaskIndex
 					phone={phone}
 					mainLabel={props.mainLabel}
@@ -99,7 +101,7 @@ export function TaskWorkspace(props: TaskWorkspaceProps) {
 					}}
 				/>
 			)}
-			{selection ? (
+			{selection !== null ? (
 				<TaskDetail
 					key={taskId}
 					phone={phone}
@@ -110,6 +112,9 @@ export function TaskWorkspace(props: TaskWorkspaceProps) {
 					viewer={viewer}
 					onAction={onAction}
 					draft={draft}
+					onFirst={props.onFirst}
+					busy={props.busy}
+					onRetry={props.onRetry}
 				/>
 			) : (
 				!phone && (

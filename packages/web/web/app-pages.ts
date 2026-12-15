@@ -33,6 +33,7 @@ export const AgentPage = lazy(() =>
 export const RoomPage = lazy(() =>
 	import("./pages/room.tsx").then((m) => ({ default: m.RoomPage })),
 );
+export const TaskBoardPage = lazy(() => import("./pages/task-board.tsx"));
 // A host's rooms load when the first one opens.
 export const HostRoomPage = lazy(() =>
 	hostUi().then((ui) => ({ default: ui.HostRoomPage })),

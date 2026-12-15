@@ -8,6 +8,10 @@ import type {
 	WorkspaceTask,
 } from "./task-workspace.ts";
 
+export const canStart = (
+	task: Pick<WorkspaceTask, "title" | "description" | "handoff">,
+) => !!(task.title.trim() || task.description?.trim() || task.handoff?.trim());
+
 export const targetOf = ({
 	taskId,
 	assignmentVersion,
@@ -86,6 +90,7 @@ export interface TaskView {
 	state: TaskState;
 	current: TaskConversation[];
 	previous: TaskConversation[];
+	invoked: boolean;
 }
 
 /** Only this assignment contributes to status, previews, counts, search and default selection. */
@@ -105,6 +110,7 @@ export function taskView(
 		)
 			previous.push(chat);
 	}
+	const invoked = current.some((c) => c.invoked ?? true);
 	const state: TaskState =
 		task.status !== "open"
 			? task.status
@@ -112,7 +118,7 @@ export function taskView(
 				? "waiting"
 				: current.some((c) => c.state === "working")
 					? "working"
-					: current.length
+					: invoked
 						? "paused"
 						: task.assignee
 							? "ready"
@@ -121,6 +127,7 @@ export function taskView(
 		task,
 		current,
 		previous,
+		invoked,
 		state,
 		title: task.title.trim() || t("Untitled task"),
 		group:

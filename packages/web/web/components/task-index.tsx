@@ -45,7 +45,7 @@ function StateMark({ state }: { state: TaskView["state"] }) {
 }
 
 function TaskLabel({ view, phone }: { view: TaskView; phone: boolean }) {
-	const { task, title, current, state } = view;
+	const { task, title, current, state, invoked } = view;
 	const preview =
 		current[0]?.preview ||
 		task.progress ||
@@ -56,7 +56,7 @@ function TaskLabel({ view, phone }: { view: TaskView; phone: boolean }) {
 				? t("Rule: {name} · No conversation yet", { name: task.assignee.name })
 				: t("No conversation yet"))
 		: [
-				task.assignee && !current.length
+				task.assignee && !invoked
 					? t("Rule: {name}", { name: task.assignee.name })
 					: task.assignee?.name,
 				current.length > 1 && conversationCount(current.length),

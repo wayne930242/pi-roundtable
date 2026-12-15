@@ -20,6 +20,8 @@ export interface TaskConversation extends TaskTarget {
 	updated: string;
 	preview: string;
 	messageCount: number;
+	invoked?: boolean;
+	readOnly?: boolean;
 	fileName?: string;
 }
 
@@ -35,11 +37,13 @@ export interface WorkspaceTask {
 	progress?: string;
 	handoff?: string;
 	conversations: readonly TaskConversation[];
+	events?: readonly { version: number; at: string; by: string; text: string }[];
 }
 
 export interface TaskMessage {
 	id: string;
-	from: "you" | "knight";
+	from: "you" | "knight" | "handoff";
+	files?: readonly { name: string; href: string }[];
 	text: string;
 }
 
@@ -52,8 +56,10 @@ export type TaskAction =
 	| { kind: "open"; selection: NonNullable<TaskSelection> }
 	| { kind: "switch"; selection: TaskTarget }
 	| { kind: "menu"; taskId: string; anchor: HTMLButtonElement }
+	| { kind: "stop"; target: TaskTarget }
 	| {
 			kind: "assign" | "start" | "new";
+			target?: TaskTarget;
 			taskId: string;
 			assignmentVersion: number;
 	  };
@@ -68,8 +74,15 @@ export interface TaskWorkspaceProps {
 	viewer: "manager" | "assignee";
 	tasks: readonly WorkspaceTask[];
 	/** Null shows the index. Pass back the selection from open/switch for route navigation. */
-	selection: TaskSelection;
+	selection: TaskSelection | undefined;
 	history?: TaskHistory;
+	/** An unlinked draft moves only to the session the server actually allocated. */
+	onFirst?(
+		text: string,
+		attach: (target: TaskTarget) => void,
+	): Promise<boolean>;
+	busy?: ReadonlySet<string>;
+	onRetry?(): void;
 	/** Optional ledger matches (including past revisions), in addition to local search. */
 	search?: { query: string; taskIds: readonly string[] };
 	onSearch?(query: string): void;
