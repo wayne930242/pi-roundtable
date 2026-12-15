@@ -1,7 +1,12 @@
 ----------------------------- MODULE TaskLease -----------------------------
 \* One open task, one live assignment and one conversation. The two local
 \* attempts use distinct ids. A rival is a separate ledger publisher.
-CONSTANTS Input, Availability, Rival, Restart, Stop, Edits, Outcomes
+CONSTANTS Input, Availability, Rival, Restart, Stop, Edits, Outcomes,
+          ExactVeto, Recover, Fault
+
+ASSUME /\ Input \in {"run", "handoff", "confirmed"}
+       /\ {Availability, Rival, Restart, Stop, Edits, Outcomes, ExactVeto, Recover} \subseteq BOOLEAN
+       /\ Restart => Stop
 
 VARIABLES stage, turn, agent, renamed, versionOK, lease, card, stop,
           host, lost, proof, event
@@ -40,10 +45,12 @@ Record ==
     /\ UNCHANGED <<agent, renamed, lease, card, host, lost, proof>>
 
 Publish ==
-    /\ Local /\ stage = "recorded" /\ Available
-    /\ stage' = "published" /\ card' = "active" /\ lease' = turn
+    /\ Local /\ Available
+    /\ stage = "recorded" \/ (Fault = "replay" /\ CanRetry)
+    /\ turn' = IF stage = "recorded" THEN turn ELSE "fresh"
+    /\ stage' = "published" /\ card' = "active" /\ lease' = turn'
     /\ Emit("publish")
-    /\ UNCHANGED <<turn, agent, renamed, versionOK, stop, host, lost, proof>>
+    /\ UNCHANGED <<agent, renamed, versionOK, stop, host, lost, proof>>
 
 \* The post-publication callback awaits the Web recheck and core lookup.
 BeginLookup ==
@@ -51,14 +58,19 @@ BeginLookup ==
     /\ stage' = "checking" /\ event' = Quiet
     /\ UNCHANGED <<turn, agent, renamed, versionOK, lease, card, stop, host, lost, proof>>
 
-Admit == Available /\ versionOK
+\* ExactVeto is a proposed linearization point, not an earlier async read.
+Admit == /\ Available /\ (versionOK \/ Fault = "skipRevision")
+         /\ (~ExactVeto \/ lease = turn)
+         /\ ~(Fault = "rejectLabel" /\ renamed)
+         /\ ~(Fault = "cancelOnMiss" /\ stop = "miss")
+DispatchMode == IF Fault = "grantHandoff" /\ Mode = "handoff" THEN "confirmed" ELSE Mode
 
 \* Last successful live read, synchronous veto and invocation of answerTask.
 \* An unavailable assignment can also fail before the last read.
 Dispatch ==
     /\ Local /\ (stage = "checking" \/ (stage = "published" /\ ~Available))
     /\ stage' = IF Admit THEN "sent" ELSE "refused"
-    /\ Emit(IF Admit THEN Mode ELSE "refuse")
+    /\ Emit(IF Admit THEN DispatchMode ELSE "refuse")
     /\ UNCHANGED <<turn, agent, renamed, versionOK, lease, card, stop, host, lost, proof>>
 
 RegisterRuntime ==
@@ -68,7 +80,7 @@ RegisterRuntime ==
 
 Return ==
     /\ Local /\ stage = "running"
-    /\ stage' \in IF stop = "ack" THEN {"aborted"}
+    /\ stage' \in IF stop = "ack" /\ Fault # "ignoreStop" THEN {"aborted"}
                  ELSE IF Outcomes THEN {"reply", "held", "failed"} ELSE {"reply"}
     /\ event' = Quiet
     /\ UNCHANGED <<turn, agent, renamed, versionOK, lease, card, stop, host, lost, proof>>
@@ -76,7 +88,7 @@ Return ==
 \* The successful transaction appends the answer and its files together.
 \* A refusal, error or abort can finish the card but writes no answer.
 Answer == stage \in {"reply", "held"}
-Accept == Available /\ lease = turn
+Accept == Available /\ (lease = turn \/ Fault = "skipSettlementFence")
 Finish ==
     /\ Local /\ stage \in {"reply", "held", "failed", "aborted", "refused"}
     /\ stage' = "done"
@@ -128,7 +140,7 @@ RequestStop ==
 
 HandleStop ==
     /\ Online /\ stop = "asked" /\ Available
-    /\ stop' = IF stage = "running" THEN "ack" ELSE "miss"
+    /\ stop' = IF stage = "running" \/ Fault = "falseAck" THEN "ack" ELSE "miss"
     /\ Emit("stop")
     /\ UNCHANGED <<stage, turn, agent, renamed, versionOK, lease, card, host, lost, proof>>
 
@@ -142,7 +154,7 @@ Crash ==
 
 Reboot ==
     /\ host = "down"
-    /\ host' = "back" /\ stage' = "done" /\ event' = Quiet
+    /\ host' = "back" /\ stage' = "done" /\ Emit("reboot")
     /\ UNCHANGED <<turn, agent, renamed, versionOK, lease, card, stop, lost, proof>>
 
 \* Exercise the actual Stop route first on an active card. Confirmation is
@@ -154,16 +166,55 @@ Inspect ==
     /\ event' = Quiet
     /\ UNCHANGED <<stage, turn, agent, renamed, versionOK, lease, card, stop, lost>>
 
+\* Proposed recovery rechecks the exact lease at the write, not just when
+\* gathering evidence. A new publisher can interleave between the two.
+Reclaim == /\ Recover
+           /\ \/ Working /\ (Fault = "trustAbsence" \/
+                             (proof # "none" /\ (lease = proof \/ Fault = "skipCompare")))
+              \/ Fault = "sweep" /\ card \in {"waiting", "blocked"}
 Refresh ==
     /\ host = "observed" /\ Available
     /\ host' = "checked" /\ Emit("refresh")
-    /\ UNCHANGED <<stage, turn, agent, renamed, versionOK, lease, card, stop, lost, proof>>
+    /\ lease' = IF Reclaim THEN "none" ELSE lease
+    /\ card' = IF Reclaim THEN "stopped" ELSE card
+    /\ UNCHANGED <<stage, turn, agent, renamed, versionOK, stop, lost, proof>>
 
 Next == Record \/ Publish \/ BeginLookup \/ Dispatch \/ RegisterRuntime \/ Return \/ Finish
         \/ Relabel \/ EditTask \/ Archive \/ Restore \/ TakeOver
         \/ RequestStop \/ HandleStop \/ Crash \/ Reboot \/ Inspect \/ Refresh
 
-DispatchCurrent == Emitted(Mode) => event.token = turn
-NoStrandedCard == Emitted("refresh") /\ proof # "none" /\ event.token = proof
-                  => CanCompose
+\* Rules read the last emitted effect before any later step can obscure it.
+Sent == event.op \in {"run", "confirmed", "handoff"}
+DispatchCurrent == Sent => event.token = turn
+LiveRevision == Sent => Available /\ versionOK
+KeepApproval == Sent => event.op = Mode
+NoFalseVeto == Emitted("refuse") => ~(Available /\ versionOK /\ event.token = turn)
+HonestStop == Emitted("stop") => ((stop = "ack") = (event.prior = "running"))
+StoppedNoReply == Emitted("append") => ~event.stopped
+ReplyAndFilesCurrent == Emitted("append") => event.token = turn /\ Available
+UnchangedCard == lease = event.token /\ card = event.status
+ProtectReplacement == event.op \in {"append", "finish", "ignored"} /\ event.token = "other"
+                      => UnchangedCard
+NoReplay == Emitted("publish") => event.prior = "recorded"
+PreserveSettled == event.op \in {"archive", "restore", "refresh"} /\ event.status # "active"
+                   => card = event.status
+KnownDead == proof # "none" /\ proof = lost /\ event.token = proof
+NoUnsafeRecovery == Emitted("refresh") /\ event.status = "active" /\ ~KnownDead
+                    => UnchangedCard
+NoStrandedCard == Emitted("refresh") /\ KnownDead => CanRetry /\ lease = "none"
+
+\* Negated reachability goals. Only the witness config asks TLC to break them.
+MissThenRun == ~(Sent /\ stop = "miss")
+RenameThenRun == ~(Sent /\ renamed /\ turn = "first")
+LateReplyRejected == ~(Emitted("ignored") /\ event.prior = "reply" /\ event.token = "other")
+VetoRestored == ~(Emitted("refuse") /\ versionOK /\ agent = "restored" /\ event.token = "none")
+FreshAfterRestore == ~(Emitted("append") /\ turn = "fresh" /\ agent = "restored")
+FreshAfterLoss == ~(Emitted("append") /\ turn = "fresh" /\ proof = "first" /\ agent = "active")
+CrashBeforePublish == ~(host = "down" /\ stage = "recorded")
+CrashInRuntime == ~(host = "down" /\ stage = "running" /\ lost = "first")
+CrashBeforeCommit == ~(host = "down" /\ stage = "reply" /\ lost = "first")
+RestartAfterCommit == ~(Emitted("reboot") /\ card = "idle" /\ event.prior = "done")
+LiveElsewhere == ~(Emitted("refresh") /\ lease = "other" /\ lost = "none" /\ Working)
+KeepBlocked == ~(Emitted("refresh") /\ card = "blocked")
+KeepWaiting == ~(Emitted("refresh") /\ card = "waiting")
 =============================================================================

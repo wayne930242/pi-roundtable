@@ -1,0 +1,62 @@
+---
+title: "One turn on the original task link"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks DispatchCurrent
+    lg1: Path to the DispatchCurrent bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Approval received
+  s1: Request saved
+  s2: Card working
+  s3: Checking assignment
+  s4: Agent archived
+  s5: Restored without lease - before lookup
+  s6: Turn dispatched
+  s7: Restored without lease - checking assignment
+  s8: Dispatch refused
+  s9: Runtime registered
+  s10: Stopped
+  s11: Reply ready
+  s12: Revoked turn dispatched
+  s13: Reply and files saved
+  s14: Idle
+  [*] --> s0
+  s0 --> s1: record the input
+  s1 --> s2: publish the run
+  s2 --> s3: recheck the request
+  s2 --> s4: archive the agent
+  s3 --> s4: archive the agent
+  s3 --> s6: dispatch confirmed or dispatch run
+  s4 --> s5: restore the same agent
+  s4 --> s7: restore the same agent
+  s5 --> s7: recheck the request
+  s4 --> s8: restore the same agent
+  s6 --> s9: begin execution
+  s6 --> s4: archive the agent
+  s7 --> s12: dispatch confirmed
+  s4 --> s10: restore the same agent
+  s8 --> s10: reject the stale result
+  s9 --> s11: runtime returns
+  s9 --> s4: archive the agent
+  s4 --> s6: restore the same agent
+  s10 --> s1: send fresh input
+  s11 --> s13: settle the turn
+  s11 --> s4: archive the agent
+  s4 --> s9: restore the same agent
+  s12 --> s9: begin execution
+  s13 --> s4: archive the agent
+  s4 --> s11: restore the same agent
+  s4 --> s14: restore the same agent
+  s11 --> s10: reject the stale result
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s4 bugPath
+  class s5 bugPath
+  class s7 bugPath
+  class s12 breaks
+  class s12 bugPath

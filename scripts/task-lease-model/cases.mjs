@@ -1,4 +1,35 @@
-export const rules = ["DispatchCurrent", "NoStrandedCard"];
+// Every case checks the same safety rules. A witness is an additional,
+// deliberately negated goal: an absent counterexample fails the gate too.
+export const rules = [
+	"DispatchCurrent",
+	"LiveRevision",
+	"KeepApproval",
+	"NoFalseVeto",
+	"HonestStop",
+	"StoppedNoReply",
+	"ReplyAndFilesCurrent",
+	"ProtectReplacement",
+	"NoReplay",
+	"PreserveSettled",
+	"NoUnsafeRecovery",
+	"NoStrandedCard",
+];
+
+const witnesses = [
+	"MissThenRun",
+	"RenameThenRun",
+	"LateReplyRejected",
+	"VetoRestored",
+	"FreshAfterRestore",
+	"FreshAfterLoss",
+	"CrashBeforePublish",
+	"CrashInRuntime",
+	"CrashBeforeCommit",
+	"RestartAfterCommit",
+	"KeepBlocked",
+	"KeepWaiting",
+	"LiveElsewhere",
+];
 
 const defaults = {
 	Input: "run",
@@ -8,17 +39,68 @@ const defaults = {
 	Stop: false,
 	Edits: false,
 	Outcomes: false,
+	ExactVeto: false,
+	Recover: false,
+	Fault: "none",
 };
 
+const archive = { Availability: true };
+const takeover = { Rival: true };
+const restart = { Restart: true, Stop: true };
+const controls = { Stop: true, Edits: true, Outcomes: true };
+const all = { ...archive, ...takeover, ...restart, ...controls };
+const proposal = { ExactVeto: true, Recover: true };
+const proposed = { ...all, ...proposal };
+const stale = "DispatchCurrent";
+const stuck = "NoStrandedCard";
+
+function family(name, settings, ...broken) {
+	return { name, settings, broken, snapshot: true };
+}
+
+function mutation(Fault, settings, ...broken) {
+	return { name: Fault, settings: { ...proposal, ...settings, Fault }, broken };
+}
+
 export const cases = [
-	{ name: "small", settings: {} },
-	{ name: "archive", settings: { Availability: true } },
-	{ name: "takeover", settings: { Rival: true } },
-	{ name: "restart", settings: { Restart: true, Stop: true } },
+	family("small", {}),
+	family("archive", archive, stale),
+	family("takeover", takeover, stale),
+	family("restart", restart, stuck),
+	family("controls", controls),
+	family("current", all, stale, stuck),
+	family("proposed", proposed),
+	family("without-veto", { ...proposed, ExactVeto: false }, stale),
+	family("without-recovery", { ...proposed, Recover: false }, stuck),
+	...["handoff", "confirmed"].flatMap((Input) => [
+		family(`archive-${Input}`, { ...archive, Input }, stale),
+		family(`proposed-${Input}`, { ...proposed, Input }),
+	]),
+	{ name: "witnesses", settings: proposed, broken: witnesses, witnesses },
+	mutation("skipRevision", { Edits: true }, "LiveRevision"),
+	mutation("grantHandoff", { Input: "handoff" }, "KeepApproval"),
+	mutation("rejectLabel", { Edits: true }, "NoFalseVeto"),
+	mutation("cancelOnMiss", { Stop: true }, "NoFalseVeto"),
+	mutation("falseAck", { Stop: true }, "HonestStop", "StoppedNoReply"),
+	mutation("ignoreStop", { Stop: true }, "StoppedNoReply"),
+	mutation(
+		"skipSettlementFence",
+		takeover,
+		"ReplyAndFilesCurrent",
+		"ProtectReplacement",
+	),
+	mutation("replay", archive, "NoReplay"),
+	mutation("sweep", { ...restart, Outcomes: true }, "PreserveSettled"),
+	mutation("trustAbsence", restart, "NoUnsafeRecovery"),
+	mutation("skipCompare", { ...restart, ...takeover }, "NoUnsafeRecovery"),
 ];
 
-export function config({ settings }) {
-	const constants = Object.entries({ ...defaults, ...settings }).map(
+export function invariants(test) {
+	return [...rules, ...(test.witnesses ?? [])];
+}
+
+export function config(test) {
+	const constants = Object.entries({ ...defaults, ...test.settings }).map(
 		([name, val]) =>
 			`    ${name} = ${typeof val === "boolean" ? (val ? "TRUE" : "FALSE") : JSON.stringify(val)}`,
 	);
@@ -28,7 +110,7 @@ export function config({ settings }) {
 		"CHECK_DEADLOCK FALSE",
 		"CONSTANTS",
 		...constants,
-		`INVARIANT ${rules.join(" ")}`,
+		...invariants(test).map((name) => `INVARIANT ${name}`),
 		"",
 	].join("\n");
 }

@@ -1,0 +1,20 @@
+---
+title: "One turn on the original task link"
+---
+stateDiagram-v2
+  s0: Input available
+  s1: Request saved
+  s2: Card working
+  s3: Checking assignment
+  s4: Turn dispatched
+  s5: Runtime registered
+  s6: Reply ready
+  s7: Reply and files saved
+  [*] --> s0
+  s0 --> s1: record the input
+  s1 --> s2: publish the run
+  s2 --> s3: recheck the request
+  s3 --> s4: dispatch run
+  s4 --> s5: begin execution
+  s5 --> s6: runtime returns
+  s6 --> s7: settle the turn

@@ -1,0 +1,59 @@
+---
+title: "One turn on the original task link"
+---
+stateDiagram-v2
+  s0: Input available
+  s1: Request saved
+  s2: Card working
+  s3: Checking assignment
+  s4: Stop requested
+  s5: Turn dispatched
+  s6: Dispatch refused
+  s7: Runtime registered
+  s8: Blocked
+  s9: Turn failed
+  s10: Approval needed
+  s11: Reply ready
+  s12: Reply and files saved
+  s13: Waiting for approval
+  s14: Stop acknowledged
+  s15: Turn aborted
+  s16: Stopped
+  s17: Idle
+  [*] --> s0
+  s0 --> s1: record the input
+  s1 --> s2: publish the run
+  s2 --> s3: recheck the request
+  s2 --> s4: press Stop
+  s3 --> s4: press Stop
+  s3 --> s5: dispatch run
+  s4 --> s2: Stop returns false
+  s3 --> s6: reject the request
+  s4 --> s3: Stop returns false
+  s5 --> s7: begin execution
+  s5 --> s4: press Stop
+  s6 --> s8: settle the turn
+  s6 --> s4: press Stop
+  s7 --> s9: runtime returns
+  s7 --> s10: runtime returns
+  s7 --> s11: runtime returns
+  s7 --> s4: press Stop
+  s4 --> s5: Stop returns false
+  s4 --> s8: settle the turn
+  s4 --> s6: Stop returns false
+  s9 --> s8: settle the turn
+  s9 --> s4: press Stop
+  s10 --> s13: settle the turn
+  s10 --> s4: press Stop
+  s11 --> s12: settle the turn
+  s11 --> s4: press Stop
+  s4 --> s14: runtime accepts Stop
+  s4 --> s9: Stop returns false
+  s4 --> s13: settle the turn
+  s4 --> s10: Stop returns false
+  s4 --> s12: settle the turn
+  s4 --> s11: Stop returns false
+  s14 --> s15: runtime returns
+  s15 --> s16: settle the turn
+  s12 --> s17: Stop returns false
+  s16 --> s1: send fresh input

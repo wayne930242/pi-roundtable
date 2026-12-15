@@ -1,0 +1,49 @@
+---
+title: "One turn on the original task link"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks DispatchCurrent or NoStrandedCard
+    lg1: Path to the DispatchCurrent or NoStrandedCard bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Input available
+  s1: Request saved
+  s2: Card working
+  s3: Checking assignment
+  s4: Host lost
+  s5: Replacement working - checking assignment
+  s6: Restarted with a working card
+  s7: Stop requested after restart
+  s8: Revoked turn dispatched
+  s9: No local runtime to stop
+  s10: Runner confirmed dead
+  s11: Only Stop remains
+  [*] --> s0
+  s0 --> s1: record the input
+  s1 --> s2: publish the run
+  s2 --> s3: recheck the request
+  s2 --> s4: lose the process
+  s3 --> s5: another run takes over
+  s4 --> s6: restart and load the card
+  s5 --> s8: dispatch run
+  s6 --> s7: press Stop
+  s7 --> s9: Stop returns false
+  s9 --> s10: check ownership evidence
+  s10 --> s11: refresh the original link
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s4 bugPath
+  class s5 bugPath
+  class s6 bugPath
+  class s7 bugPath
+  class s8 breaks
+  class s8 bugPath
+  class s9 bugPath
+  class s10 bugPath
+  class s11 breaks
+  class s11 bugPath
