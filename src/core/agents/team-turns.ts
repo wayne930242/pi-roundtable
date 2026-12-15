@@ -18,6 +18,7 @@ import { GroupTurns } from "./group-turns.ts";
 import { HelperWork } from "./helper-work.ts";
 import { roomProgress } from "./room-progress.ts";
 import { type Routes, routesOf } from "./routes.ts";
+import { forTaskToolTurn } from "./task-tool-scope.ts";
 import { mayApprove } from "./team-approval.ts";
 import { coordinatorOf, entryChannelOf } from "./team-keys.ts";
 import { TeamPosts } from "./team-posts.ts";
@@ -252,7 +253,13 @@ export class TeamTurns {
 					withReplyFiles(files, () =>
 						this.#options.runtime().runTurn({
 							channel: postTo,
-							selection: this.#options.selection(scope),
+							selection: forTaskToolTurn(
+								this.#options.selection(scope),
+								scope,
+								postTo,
+								chain,
+								extra.byMessage,
+							),
 							text,
 							...turnFlags(extra),
 							agent: scope,

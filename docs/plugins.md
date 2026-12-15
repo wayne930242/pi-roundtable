@@ -3516,8 +3516,15 @@ Pass the version the caller saw to `change`; on `TaskLedgerError` with code `con
 
 In a tool, call `ledger.forTurn(turn)` with the host's `ToolTurn`.
 Never pass the turn's speaker to `forOwner` or construct a turn from tool arguments.
-The coordinator in its own room can manage the owner's ledger.
-A delegated session can read its assigned task and record progress, even when it uses the coordinator's definition.
+
+When an owner writes directly to the coordinator in its own room, `task_search` searches that owner's ledger and `task_get` returns one task with its history.
+`task_create` accepts `{}` for a blank, unassigned task.
+`task_edit`, `task_assign`, `task_progress`, `task_complete`, `task_archive` and `task_reopen` take the task ID and the version the coordinator read.
+`task_assign` records the owner's choice of agent and handoff summary without opening a conversation or starting work.
+A schedule or a message forwarded to the coordinator does not grant these tools.
+
+In a task conversation, `task_current` reads the assignment and `task_report` takes its version and a progress note.
+The host supplies the task ID for both tools, even when the agent is the coordinator.
 While that assignment is open, the session can use `task_defer` to file a separate task for later.
 The tool calls `await ledger.forTurn(turn).defer({ title, description })` and returns the new task ID.
 The task stays unassigned, and filing it gives the session no access to it.

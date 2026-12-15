@@ -4,6 +4,7 @@ import type {
 	ExtensionFactory,
 	SessionBeforeCompactEvent,
 } from "@earendil-works/pi-coding-agent";
+import { LEDGER_TOOLS } from "../../domain/task-tool-names.ts";
 import { MEMORY_TOOLS } from "../../modules/memory/owner-memory.ts";
 
 type Messages = ContextWithSystemEvent["messages"];
@@ -14,7 +15,8 @@ export const HIDDEN_MEMORY = "(another person's private memory, hidden)";
 export const HIDDEN_UNRECORDED_MEMORY =
 	"(a private memory result that does not say whose it is, hidden)";
 
-const MEMORY = new Set<string>(MEMORY_TOOLS);
+// Validation errors and interrupted calls can precede the tool's privateTo tag.
+const PRIVATE_CALLS = new Set<string>([...MEMORY_TOOLS, ...LEDGER_TOOLS]);
 
 /** Whether a session with these tools registered loaded someone's memory: its memory tools, and its prompt's section with them. */
 export function loadsMemory(registered: ReadonlySet<string>): boolean {
@@ -200,7 +202,7 @@ function hiddenResult(result: ToolResult, view: GuardView): string | undefined {
 	if (whose !== undefined)
 		return whose === view.reader ? undefined : HIDDEN_MEMORY;
 	// A failed exchange too: its call's arguments are what the model wrote from someone's memory.
-	if (!view.shared || !MEMORY.has(result.toolName)) return undefined;
+	if (!view.shared || !PRIVATE_CALLS.has(result.toolName)) return undefined;
 	if (view.legacyOwner !== undefined && view.reader === view.legacyOwner)
 		return undefined;
 	return HIDDEN_UNRECORDED_MEMORY;
@@ -229,7 +231,7 @@ function hiddenExchanges(
 		for (const part of message.content)
 			if (
 				part.type === "toolCall" &&
-				MEMORY.has(part.name) &&
+				PRIVATE_CALLS.has(part.name) &&
 				!answered.has(part.id) &&
 				!(view.turnReader !== undefined && view.turnReader === view.reader)
 			)
