@@ -2,6 +2,7 @@ import { Type } from "typebox";
 import { type ServiceKey, serviceKey } from "../contract/services.ts";
 import type { SessionTool } from "../domain/sessions.ts";
 import { TASK_TOOL_GROUP } from "../domain/task-channel.ts";
+import { historyMigration } from "../modules/task-ledger/history-schema.ts";
 import {
 	type TaskLedger,
 	TaskLedgerError,
@@ -62,7 +63,7 @@ function followUp(ledger: TaskLedger): SessionTool {
 export function taskLedger(): RoundtablePlugin {
 	return {
 		name: "task-ledger",
-		migrations: [ledgerMigration, statusMigration],
+		migrations: [ledgerMigration, statusMigration, historyMigration],
 		requires: [AGENTS, IDENTITY],
 		provides: [TASK_LEDGER],
 		setup(context) {

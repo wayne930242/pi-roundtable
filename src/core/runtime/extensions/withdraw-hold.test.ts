@@ -16,7 +16,11 @@ import {
 import { useTestLocale } from "../../testing/locale.ts";
 import { TEST_OWNER as OWNER } from "../../testing/owner.ts";
 import { MAIL } from "./confirmation-fixture.ts";
-import { ConfirmationGate, canonicalJson } from "./confirmation-gate.ts";
+import {
+	CONFIRMATION_TTL_MS,
+	ConfirmationGate,
+	canonicalJson,
+} from "./confirmation-gate.ts";
 import { described } from "./hold-lookups.ts";
 
 useTestLocale();
@@ -93,6 +97,32 @@ const decide = (
 	gate.decide(MAIL, input, prompts ? { prompts, asker: "helper" } : undefined, {
 		toolTurn: turnOf,
 	});
+
+test("a task handoff keeps the original hold withdrawable without renewing, spending or adding to it", async () => {
+	const withdraw = new AbortController();
+	const { gate, saved } = setup(live(withdraw));
+	await decide(gate);
+	gate.endTurn();
+	const original = structuredClone(gate.pending());
+	if (!original) throw new Error("no initial hold");
+	gate.beginTurn("workspace", "task-handoff", undefined, {
+		id: "2",
+		principalId: "other",
+	});
+	expect(gate.pending()).toEqual(original);
+	expect((await decide(gate)).reason).toBeDefined();
+	expect(gate.hold(MAIL, { to: "elsewhere" })).toBeDefined();
+	gate.endTurn();
+	expect(gate.pending()).toEqual(original);
+	expect(
+		gate.pending(new Date(original.heldAt.getTime() + CONFIRMATION_TTL_MS + 1)),
+	).toBeUndefined();
+	expect(gate.watching).toBe(1);
+	withdraw.abort();
+	expect(gate.pending()).toBeUndefined();
+	expect(gate.watching).toBe(0);
+	expect(saved).toEqual([undefined]);
+});
 
 describe("a plugin withdrawing a call while its card waits in the turn", () => {
 	test("a surface that closes the card makes the turn read a withdrawal, and nothing stays watched", async () => {

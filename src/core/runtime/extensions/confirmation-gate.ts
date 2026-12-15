@@ -55,6 +55,9 @@ export {
 
 import { Withdrawals } from "./withdrawals.ts";
 
+const PRIOR_HOLD =
+	"This call did not run. A task handoff cannot change a pending confirmation. Do not ask for approval of this call.";
+
 export type { AutoApprover, GateDecision } from "./gate-refusals.ts";
 export type { HoldTurn } from "./hold-lookups.ts";
 
@@ -75,6 +78,8 @@ export class ConfirmationGate {
 	#private = false;
 	#auto: AutoApprover | undefined;
 	#pending: PendingConfirmation | undefined;
+	/** A task summary must not add calls to the batch awaiting a human answer. */
+	#preserving = false;
 	#approved: Release[] = [];
 	readonly #late = new LateReleases();
 	/** Who approved each call that is running, and on which card, by tool call id, until its result is back. */
@@ -162,7 +167,8 @@ export class ConfirmationGate {
 	/**
 	 * `addressee` is who the turn is for; without one, the owner. `speaker` is who spoke the turn,
 	 * recorded with what it holds by their id and principal; without one, only the owners may
-	 * approve them. When `confirmed`, the speaker's message approved the held calls, and they are
+	 * approve them. A task handoff is not an answer: it leaves a pending batch alone.
+	 * When `confirmed` is true, the speaker's message approved the held calls, and they are
 	 * the approver the calls' `run` sees; a call that named approvers is released only when the
 	 * speaker is one of them or an owner, and otherwise stays held. `isPrivate` says the turn's
 	 * conversation is private to its speaker: they alone then answer its cards. `auto` may approve
@@ -170,7 +176,7 @@ export class ConfirmationGate {
 	 */
 	beginTurn(
 		selectionId: string,
-		confirmed: boolean,
+		confirmed: boolean | "task-handoff",
 		addressee?: OwnerIdentity,
 		speaker?: SpeakerRef,
 		isPrivate = false,
@@ -179,19 +185,22 @@ export class ConfirmationGate {
 	): void {
 		this.#selectionId = selectionId;
 		this.#speaker = speaker;
-		this.#lateSpender = byMessage ? speaker : undefined;
+		const handoff = confirmed === "task-handoff";
+		this.#lateSpender = byMessage && !handoff ? speaker : undefined;
 		this.#private = isPrivate;
-		this.#auto = auto;
+		this.#auto = handoff ? undefined : auto;
 		this.#addressee = addressee ?? this.#owner;
 		const by = approverOf(speaker);
 		const held = this.pending();
-		const released = confirmed ? this.releasable(speaker) : undefined;
+		this.#preserving = handoff && held !== undefined;
+		const released = confirmed === true ? this.releasable(speaker) : undefined;
 		this.#approved = (released?.calls ?? []).map((call) => ({
 			call,
 			...(by ? { by } : {}),
 		}));
 		const kept = (held?.calls ?? []).filter(
-			(call) => confirmed && !released?.calls.includes(call),
+			(call) =>
+				handoff || (confirmed === true && !released?.calls.includes(call)),
 		);
 		this.#pending =
 			held && kept.length > 0 ? { ...held, calls: kept } : undefined;
@@ -262,9 +271,8 @@ export class ConfirmationGate {
 	/** Returns the reason a call is held, or undefined to let it run. */
 	hold(tool: string, input: Record<string, unknown>): string | undefined {
 		const needing = this.#needing(tool, input);
-		return needing && "held" in needing
-			? this.#record(needing.held)
-			: undefined;
+		if (!needing || !("held" in needing)) return undefined;
+		return this.#preserving ? PRIOR_HOLD : this.#record(needing.held);
 	}
 
 	/**
@@ -306,6 +314,7 @@ export class ConfirmationGate {
 				...(prompt ? { approvedPrompt: prompt } : {}),
 			};
 		}
+		if (this.#preserving) return { reason: PRIOR_HOLD, refused: "held" };
 		const call = needing.held;
 		const watch = needing.supersede
 			? this.#withdrawals.watch(call, needing.supersede)

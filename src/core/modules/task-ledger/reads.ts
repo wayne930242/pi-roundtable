@@ -1,6 +1,11 @@
 import type { TransactionSQL } from "bun";
-import type { Actor } from "./access.ts";
-import type { LedgerTask, TaskSession, TaskSummary } from "./ledger.ts";
+import { type Actor, generation, type LedgerHost } from "./access.ts";
+import {
+	type LedgerTask,
+	TaskLedgerError,
+	type TaskSession,
+	type TaskSummary,
+} from "./ledger.ts";
 
 export interface TaskRow {
 	id: string;
@@ -117,7 +122,14 @@ export async function listTasks(
 				OR EXISTS (
 					SELECT 1 FROM ledger_events e WHERE e.team_id = t.team_id AND e.owner_id = t.owner_id AND e.task_id = t.id
 					AND (${actor.manager} OR (e.assignment_version = t.assignment_version AND e.change->>'kind' = 'progress'))
-					AND strpos(lower(concat_ws(E'\n', e.change->>'text', e.change->>'title', e.change->>'description', e.change->>'handoff')), lower(${query})) > 0
+					AND (strpos(lower(concat_ws(E'\n', e.change->>'text', e.change->>'title', e.change->>'description', e.change->>'handoff')), lower(${query})) > 0
+						OR (${actor.manager} AND EXISTS (
+							SELECT 1 FROM ledger_messages m WHERE m.conversation_id = e.conversation_id
+							AND (strpos(lower(m.body), lower(${query})) > 0 OR EXISTS (
+								SELECT 1 FROM ledger_result_files f WHERE f.message_id = m.id
+								AND strpos(lower(f.name), lower(${query})) > 0
+							))
+						)))
 				))
 		ORDER BY t.updated_at DESC, t.id, s.version`;
 	const tasks = new Map<string, ReturnType<typeof summary>>();
@@ -148,5 +160,24 @@ export async function currentSession(
 			AND s.task_id = t.id AND s.assignment_version = t.assignment_version AND s.session_agent = t.assignee
 		WHERE ${visible(tx, actor)} AND t.status = 'open' AND s.conversation_id = ${id}
 		${lock === "write" ? tx`FOR UPDATE OF t` : tx`FOR SHARE OF t`}`;
+	return row;
+}
+
+/** A manager can see old links, but may run only the currently assigned generation. */
+export async function managerSession(
+	tx: TransactionSQL,
+	host: LedgerHost,
+	actor: Actor,
+	id: string,
+	lock: "read" | "write" = "read",
+) {
+	if (!actor.manager) throw new TaskLedgerError("denied");
+	const row = await currentSession(tx, actor, id, lock);
+	if (
+		!row ||
+		(await generation(tx, host, actor.team, row.session_agent)) !==
+			row.assignee_generation
+	)
+		return undefined;
 	return row;
 }
