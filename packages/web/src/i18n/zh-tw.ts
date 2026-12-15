@@ -19,6 +19,22 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"Task board": "任務板",
 	"Back to task board": "回到任務板",
 	"Blank task": "空白任務",
+	"New task": "新的工作",
+	Assign: "指定",
+	"What needs doing? (optional)": "要做什麼（可留空）",
+	"For example: Draft the year-end survey questions":
+		"例如：整理年終問卷的題目",
+	"Handoff summary (optional)": "交接摘要（可留空）",
+	"The new knight gets only this summary, not prior messages.":
+		"新騎士只會收到這份交接摘要，看不到先前的對話。",
+	"Which rule?": "用哪個守則",
+	"Let {name} decide": "讓 {name} 決定",
+	"Choose at start": "開工時再挑",
+	"Choosing a rule does not start work. Start the knight or send the first message when you’re ready.":
+		"選好守則後，工作不會自動開始。按「啟動騎士」或送出第一則訊息，騎士才會動手。",
+	"That rule is no longer available. Choose another.":
+		"這個守則已無法使用，請重新選擇。",
+	"Not saved. Try again.": "未能儲存，請再試一次。",
 	"Search tasks, including past tasks": "搜尋任務，含過往",
 	"Search tasks, including completed and archived":
 		"搜尋任務，含已完成與已封存",
