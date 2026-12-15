@@ -40,7 +40,9 @@ export function TaskActions({
 	const problem = stale
 		? t("This task changed. Check it before trying again.")
 		: failed
-			? t("Not saved. Try again.")
+			? t(
+					"Check the task list before trying again. Your changes may already be saved.",
+				)
 			: undefined;
 	async function submit(update: TaskUpdateInput["change"]) {
 		if (busy) return false;

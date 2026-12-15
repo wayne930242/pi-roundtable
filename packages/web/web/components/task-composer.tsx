@@ -81,6 +81,56 @@ export function useTaskDrafts(
 	};
 }
 
+/** Only a receipt binds a first send to a link. For a draft left behind by Start,
+ * a lost receipt, or someone else's allocation, the owner chooses the destination. */
+export function FirstDraft({
+	chat,
+	draft,
+	writable,
+}: {
+	chat: TaskConversation;
+	draft: ReturnType<typeof useTaskDrafts>;
+	writable: boolean;
+}) {
+	const source = draft(
+		{ taskId: chat.taskId, assignmentVersion: chat.assignmentVersion },
+		false,
+	);
+	const destination = draft(chat, false);
+	const saved = useSyncExternalStore(
+		source.subscribe,
+		source.read,
+		source.read,
+	);
+	const current = useSyncExternalStore(
+		destination.subscribe,
+		destination.read,
+		destination.read,
+	);
+	if (!saved || saved.status === "sending") return null;
+	return (
+		<div className="task-unlinked">
+			<details>
+				<summary>{t("First message draft")}</summary>
+				<p>{saved.text}</p>
+			</details>
+			{writable && !current && (
+				<button
+					type="button"
+					className="secondary"
+					onClick={() => {
+						if (destination.read() || source.read() !== saved) return;
+						destination.edit(saved.text);
+						source.edit("");
+					}}
+				>
+					{t("Restore draft")}
+				</button>
+			)}
+		</div>
+	);
+}
+
 export function TaskComposer({
 	chat,
 	draft,
@@ -105,7 +155,11 @@ export function TaskComposer({
 	return (
 		<footer className="task-footer">
 			{status === "failed" ? (
-				<p role="alert">{t("Message not sent. Your draft is here.")}</p>
+				<p role="alert">
+					{t(
+						"Check the conversation before trying again. If the message was not sent, you can use this draft.",
+					)}
+				</p>
 			) : (
 				paused && (
 					<p>

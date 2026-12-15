@@ -30,8 +30,10 @@ export const currentAssignment = (
 	link.taskId === task.id &&
 	link.assignmentVersion === task.assignmentVersion &&
 	link.agent === task.assignee;
-export const sameLink = (a: TaskSessionView, b: TaskSessionView) =>
-	matchesTarget(a, b) && a.agent === b.agent;
+export const sameLink = (
+	a: TaskTarget & { agent: string },
+	b: TaskSessionView,
+) => matchesTarget(a, b) && a.agent === b.agent;
 
 /** The list carries previews; detail and write receipts don't. Neither may roll back a newer revision. */
 function preserve(

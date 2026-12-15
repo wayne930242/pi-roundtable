@@ -93,7 +93,9 @@ export function TaskWorkspace(props: TaskWorkspaceProps) {
 					expanded={expanded}
 					showPast={() => setExpanded(true)}
 					open={(item) => {
-						const chat = remembered(item, choices);
+						const chat = item.current.length
+							? remembered(item, choices)
+							: undefined;
 						onAction({
 							kind: "open",
 							selection: chat ? targetOf(chat) : { taskId: item.task.id },

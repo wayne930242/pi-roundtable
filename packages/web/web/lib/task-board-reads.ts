@@ -104,21 +104,46 @@ function useRead<T>(
 	accept: (value: T) => void,
 ) {
 	const [error, setError] = useState(false);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: every invalidation refreshes even if the resource is unchanged
-	useEffect(() => {
+	const invalidate = useRef<() => void>(undefined);
+	// An unrelated status burst can outlast a history page. Finish a read for the same
+	// resource, then catch up once. Only a different grant or resource cancels it.
+	useLayoutEffect(() => {
 		setError(false);
 		if (!grant.connected || !load) return;
 		const controller = new AbortController();
 		const live = () => !controller.signal.aborted && grant.active();
-		load(controller.signal)
-			.then((value) => {
-				if (live()) accept(value);
-			})
-			.catch(() => {
-				if (live()) setError(true);
-			});
-		return () => controller.abort();
-	}, [grant, cause, load, accept]);
+		let pending = false;
+		let queued = false;
+		const run = async () => {
+			if (pending) {
+				queued = true;
+				return;
+			}
+			pending = true;
+			do {
+				queued = false;
+				try {
+					const value = await load(controller.signal);
+					if (!live()) return;
+					accept(value);
+					setError(false);
+				} catch {
+					if (!live()) return;
+					setError(true);
+				}
+			} while (queued);
+			pending = false;
+		};
+		invalidate.current = () => void run();
+		return () => {
+			invalidate.current = undefined;
+			controller.abort();
+		};
+	}, [grant, load, accept]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: start on a new resource and notify on every invalidation
+	useEffect(() => {
+		invalidate.current?.();
+	}, [grant, load, accept, cause]);
 	return error;
 }
 
@@ -129,12 +154,16 @@ function useHistory(
 	session: TaskSessionView | undefined,
 ) {
 	const [history, setHistory] = useState<TaskHistory>();
+	// A new preview is an invalidation, not a different conversation.
+	const { conversationId, taskId, assignmentVersion, agent } = session ?? {};
 	const load = useMemo(() => {
-		if (!session) return;
+		if (!conversationId || !taskId || assignmentVersion === undefined || !agent)
+			return;
+		const target = { conversationId, taskId, assignmentVersion, agent };
 		return async (signal: AbortSignal): Promise<TaskHistory> => {
 			const messages: TaskMessage[] = [];
 			const cursors = new Set<string>();
-			const path = `${chatPath(session)}/history?limit=25`;
+			const path = `${chatPath(target)}/history?limit=25`;
 			let after: string | undefined;
 			do {
 				const page: TaskHistoryView = await grant.access<TaskHistoryView>(
@@ -142,18 +171,18 @@ function useHistory(
 					signal,
 				);
 				if (
-					!sameLink(session, page.session) ||
+					!sameLink(target, page.session) ||
 					(page.next && cursors.has(page.next))
 				)
 					throw new ApiFailure(t("Task unavailable."));
 				for (const message of page.messages)
-					messages.push(taskMessage(session, message));
+					messages.push(taskMessage(target, message));
 				after = page.next;
 				if (after) cursors.add(after);
 			} while (after);
-			return { ...targetOf(session), messages };
+			return { ...targetOf(target), messages };
 		};
-	}, [session, grant]);
+	}, [conversationId, taskId, assignmentVersion, agent, grant]);
 	const error = useRead(grant, cause, load, setHistory);
 	if (!session) return;
 	if (error)

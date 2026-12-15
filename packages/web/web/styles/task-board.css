@@ -39,6 +39,22 @@
 	display: block;
 	margin-top: var(--space-2);
 }
+.task-unlinked {
+	margin-top: var(--space-3);
+	padding: var(--space-3);
+	background: var(--surface);
+	border-radius: var(--radius);
+}
+.task-unlinked summary {
+	cursor: pointer;
+}
+.task-unlinked p {
+	white-space: pre-wrap;
+}
+.task-unlinked button {
+	margin-top: var(--space-2);
+	min-height: var(--touch);
+}
 .task-warning {
 	display: flex;
 	justify-content: center;

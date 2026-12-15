@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type {
 	TaskCreateInput,
 	TaskDetailView,
@@ -35,13 +35,23 @@ const revision = ({
 export function useTaskWrites(
 	{ grant, task, session, save, refresh }: Book,
 	routeKey: string | undefined,
+	sheet: object | undefined,
 ) {
+	const activeSheet = useRef(sheet);
+	useLayoutEffect(() => {
+		activeSheet.current = sheet;
+	}, [sheet]);
 	const locks = useRef(new Set<string>());
 	const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
 	const [error, setError] = useState<string>();
 	function select(key: string) {
 		const route = currentRoute();
-		if (grant.active() && route.pane === "tasks" && route.key === routeKey)
+		if (
+			activeSheet.current === sheet &&
+			grant.active() &&
+			route.pane === "tasks" &&
+			route.key === routeKey
+		)
 			navigate("tasks", key);
 	}
 	async function once(key: string, write: () => Promise<boolean>) {

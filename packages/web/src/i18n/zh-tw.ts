@@ -52,7 +52,11 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 		"選好守則後，工作不會自動開始。按「啟動騎士」或送出第一則訊息，騎士才會動手。",
 	"That rule is no longer available. Choose another.":
 		"這個守則已無法使用，請重新選擇。",
-	"Not saved. Try again.": "未能儲存，請再試一次。",
+	"Check the task list before trying again. Your changes may already be saved.":
+		"這次變更可能已經儲存。請先確認任務清單，再決定是否重試。",
+	"Current assignment": "回到目前的指派",
+	"First message draft": "尚未指定對話的首則草稿",
+	"Restore draft": "將草稿帶入這段對話",
 	"Search tasks, including past tasks": "搜尋任務，含過往",
 	"Search tasks, including completed and archived":
 		"搜尋任務，含已完成與已封存",
@@ -90,7 +94,8 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"Viewing does not wake {name}. Send a message to resume this conversation.":
 		"只是查看不會喚醒；送出訊息，{name}才會接著這段對話做。",
 	"Wake and send": "喚醒並送出",
-	"Message not sent. Your draft is here.": "訊息未送出，已保留草稿。",
+	"Check the conversation before trying again. If the message was not sent, you can use this draft.":
+		"已保留草稿。請先查看對話，確認訊息未送出再重試。",
 	Paused: "暫停",
 	"All paused": "都暫停",
 	"Not started": "尚未開工",

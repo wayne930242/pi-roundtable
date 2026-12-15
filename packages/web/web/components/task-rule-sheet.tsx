@@ -132,7 +132,12 @@ function RuleForm({
 					</p>
 				) : (
 					(warning || status === "failed") && (
-						<p role="alert">{warning ?? t("Not saved. Try again.")}</p>
+						<p role="alert">
+							{warning ??
+								t(
+									"Check the task list before trying again. Your changes may already be saved.",
+								)}
+						</p>
 					)
 				)}
 				<label>

@@ -27,6 +27,7 @@ import { loadKit } from "./lib/kit.ts";
 import { loadBuiltInMessages } from "./lib/messages.ts";
 import { navigate } from "./lib/router.ts";
 import { type AppConnection, setConnection } from "./lib/socket.ts";
+import { recoveryCases } from "./task-board-recovery.cases.ts";
 
 const at = "2026-10-12T01:00:00Z";
 const guide: RoomView = {
@@ -263,6 +264,32 @@ afterEach(async () => {
 	store.dispatch({ type: "rooms_loaded", rooms: [] });
 	await loadBuiltInMessages(undefined);
 });
+
+const fixture = () => ({
+	page,
+	posts,
+	task,
+	link,
+	message,
+	boot,
+	go,
+	click,
+	find,
+	type,
+	field,
+	changed,
+	setBook: (value: TaskDetailView[]) => {
+		book = value;
+	},
+	setPost: (handler: typeof post) => {
+		post = handler;
+	},
+	setRead: (handler: typeof read) => {
+		read = handler;
+	},
+});
+export type BoardFixture = ReturnType<typeof fixture>;
+recoveryCases(fixture);
 
 test("board routes require an enabled owner app; the list returns to the same listed primary", async () => {
 	for (const settings of [

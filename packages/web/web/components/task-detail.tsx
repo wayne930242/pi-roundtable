@@ -17,7 +17,11 @@ import type {
 } from "../lib/task-workspace.ts";
 import { Icon } from "./icons.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
-import { TaskComposer, type useTaskDrafts } from "./task-composer.tsx";
+import {
+	FirstDraft,
+	TaskComposer,
+	type useTaskDrafts,
+} from "./task-composer.tsx";
 import { TaskPortrait } from "./task-index.tsx";
 
 interface DetailProps
@@ -278,6 +282,17 @@ export function TaskDetail(props: DetailProps) {
 						</ol>
 					</details>
 				)}
+				{selected && previous.includes(selected) && (
+					<button
+						className="secondary task-start"
+						type="button"
+						onClick={() =>
+							onAction({ kind: "open", selection: { taskId: task.id } })
+						}
+					>
+						{t("Current assignment")}
+					</button>
+				)}
 				{(fresh || empty) && (!task.assignee || canStart(task)) && (
 					<button
 						type="button"
@@ -306,6 +321,15 @@ export function TaskDetail(props: DetailProps) {
 					previous
 					onAction={onAction}
 				/>
+				{live && selected && current.includes(selected) && (
+					<FirstDraft
+						chat={selected}
+						draft={draft}
+						writable={
+							!!(writable && !running && history && "messages" in history)
+						}
+					/>
+				)}
 				{selected &&
 					(!history ? (
 						<p role="status">{t("Loading…")}</p>

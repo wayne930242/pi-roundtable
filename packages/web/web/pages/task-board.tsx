@@ -44,9 +44,10 @@ function OwnerBoard({ owner, routeKey }: BoardProps & { owner: string }) {
 	});
 	const data = useTaskBook(owner, routeKey);
 	const { book, task, history, selection } = data;
-	const writes = useTaskWrites(data, routeKey);
 	const [sheet, setSheet] = useState<Sheet>();
-	const close = () => setSheet(undefined);
+	const writes = useTaskWrites(data, routeKey, sheet);
+	// A delayed save or a sheet's closing animation can finish after another form opened.
+	const close = () => setSheet((held) => (held === sheet ? undefined : held));
 	if (
 		sheet &&
 		sheet.mode !== "create" &&
