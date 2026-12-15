@@ -214,6 +214,7 @@ export class DiscordEmulator {
 		const url = URL.parse(request.url);
 		if (!url) return new Response(null, { status: 400 });
 		const path = url.pathname.replace(/^\/api(\/v\d+)?/, "");
+		const index = this.log.length;
 		this.log.push({
 			method: request.method,
 			path,
@@ -230,6 +231,7 @@ export class DiscordEmulator {
 			)
 				throw new HttpError(401, 0, "401: Unauthorized");
 			const body = await this.#body(request);
+			this.bodies[index] = body;
 			for (const [method, pattern, handle] of this.#routes) {
 				const match = method === request.method ? pattern.exec(path) : null;
 				if (!match) continue;

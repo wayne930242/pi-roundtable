@@ -19,6 +19,7 @@ import {
 	str,
 	unknownMessage,
 } from "./discord-api-emulator-state.ts";
+import { RecentBotPosts } from "./recent-bot-posts.ts";
 
 /** The most pins a channel keeps. */
 const PIN_LIMIT = 250;
@@ -167,6 +168,7 @@ function webhookMessage(
 }
 
 export function messageRoutes(state: EmuState, pins: { at: number }): Route[] {
+	const recent = new RecentBotPosts<EmuMessage>();
 	return [
 		[
 			"GET",
@@ -358,7 +360,11 @@ export function messageRoutes(state: EmuState, pins: { at: number }): Route[] {
 					!hasEmbeds(body)
 				)
 					throw new HttpError(400, 50006, "Cannot send an empty message");
-				return messageJson(add(state, channel, { authorId: BOT_ID }, body));
+				const nonce = body.enforce_nonce === true ? str(body.nonce) : undefined;
+				const post = recent.post(nonce, Date.now, () =>
+					add(state, channel, { authorId: BOT_ID }, body),
+				);
+				return messageJson(post);
 			},
 		],
 		[

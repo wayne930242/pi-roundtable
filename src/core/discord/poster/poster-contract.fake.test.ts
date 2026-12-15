@@ -20,6 +20,10 @@ function fakeSubject(): PosterSubject {
 					pins: [],
 					avatars: new Map(),
 				}),
+			directChannel: (id) => void fake.directChannels.add(id),
+			silent: (channelId, messageId) =>
+				fake.messagesIn(channelId).find((message) => message.id === messageId)
+					?.silent === true,
 			category: (id) => void fake.categories.add(id),
 			forum: (id) => {
 				fake.channels.set(id, {

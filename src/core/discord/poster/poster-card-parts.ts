@@ -9,7 +9,7 @@ import { invalid } from "./poster-errors.ts";
 const AVATAR_URL_MAX = 2_048;
 
 /** The longest address Discord accepts on a link button. */
-const LINK_BUTTON_URL_MAX = 512;
+export const LINK_BUTTON_URL_MAX = 512;
 
 /** The longest alt text Discord takes for a thumbnail or a gallery item. */
 const PICTURE_DESCRIPTION_MAX = 1_024;

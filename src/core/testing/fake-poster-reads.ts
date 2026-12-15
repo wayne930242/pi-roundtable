@@ -1,14 +1,22 @@
 import {
 	DISCORD_LIMITS,
 	type DiscordMessage,
+	type PostedMessage,
 	type RecentMessage,
 } from "../discord/poster/poster.ts";
+import {
+	checkDirectCardLookup,
+	DIRECT_CARD_WINDOW,
+	uniqueCard,
+} from "../discord/poster/poster-bot-card.ts";
 import { checkSnowflake } from "../discord/poster/poster-checks.ts";
 import { DiscordPosterError } from "../discord/poster/poster-errors.ts";
 import { FakePosterForum } from "./fake-poster-forum.ts";
 
 /** The fake's pin calls and message reads, on top of its channel, thread and member calls. */
 export abstract class FakePosterReads extends FakePosterForum {
+	readonly directChannels = new Set<string>();
+
 	async pin(channelId: string, messageId: string): Promise<void> {
 		checkSnowflake("a channel", channelId);
 		checkSnowflake("a message", messageId);
@@ -73,6 +81,31 @@ export abstract class FakePosterReads extends FakePosterForum {
 					`https://cdn.test/${found.id}/${encodeURIComponent(file.name)}`,
 			})),
 		};
+	}
+
+	async findDirectCard(
+		channelId: string,
+		linkUrl: string,
+	): Promise<PostedMessage | undefined> {
+		checkDirectCardLookup(channelId, linkUrl);
+		this.sent("findDirectCard");
+		const channel = this.channel(channelId);
+		if (!this.directChannels.has(channelId))
+			throw new DiscordPosterError("rejected", "expected a direct channel");
+		const matches = channel.messages
+			.slice(-DIRECT_CARD_WINDOW)
+			.filter(
+				(message) =>
+					message.authorId === this.botId &&
+					message.webhookId === undefined &&
+					(message.type ?? 0) === 0 &&
+					message.card?.preview === undefined &&
+					message.card?.links?.some((link) => link.url === linkUrl),
+			);
+		return uniqueCard(
+			channelId,
+			matches.map((message) => message.id),
+		);
 	}
 
 	async recentMessages(

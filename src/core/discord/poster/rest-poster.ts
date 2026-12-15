@@ -1,5 +1,6 @@
 import { RESTJSONErrorCodes, Routes } from "discord.js";
 import type { DiscordCard, DiscordPoster, PosterFile } from "./poster.ts";
+import { botCardBody } from "./poster-bot-card.ts";
 import {
 	cardBody,
 	checkAvatar,
@@ -387,13 +388,28 @@ export function restPoster(
 				});
 			return { channelId, messageId: messageIdOf(sent) };
 		},
-		async sayCard(channelId, card) {
+		async sayCard(channelId, card, options) {
 			checkSnowflake("a channel", channelId);
-			const sent = await rest
-				.post(Routes.channelMessages(channelId), { body: cardBody(card) })
-				.catch((error: unknown) => {
-					throw failure("posting a card as the bot", error);
-				});
+			const body = botCardBody(card, options);
+			const bot = "nonce" in body ? await core.bot() : undefined;
+			const sent = object(
+				await rest
+					.post(Routes.channelMessages(channelId), { body })
+					.catch((error: unknown) => {
+						throw failure("posting a card as the bot", error);
+					}),
+			);
+			// A replay can return an earlier message by this author, even from another channel.
+			if (
+				bot &&
+				(sent.channel_id !== channelId ||
+					object(sent.author).id !== bot ||
+					sent.webhook_id !== undefined)
+			)
+				throw new DiscordPosterError(
+					"rejected",
+					"Discord returned a different post for that nonce",
+				);
 			return { channelId, messageId: messageIdOf(sent) };
 		},
 		async editCard(channelId, messageId, card) {
@@ -450,7 +466,7 @@ export function restPoster(
 				throw failure("sending a direct message", error);
 			}
 		},
-		...readOperations(rest),
+		...readOperations(core),
 		botUserId: () => core.bot(),
 	};
 }

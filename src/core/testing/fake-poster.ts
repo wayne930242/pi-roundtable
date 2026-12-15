@@ -4,6 +4,7 @@ import type {
 	GuildRole,
 	PostedMessage,
 } from "../discord/poster/poster.ts";
+import { botCardBody } from "../discord/poster/poster-bot-card.ts";
 import {
 	cardBody,
 	checkAvatar,
@@ -23,6 +24,7 @@ import type {
 	FakePosterMessage,
 } from "./fake-poster-guild.ts";
 import { FakePosterRoles, type FakeRoleChange } from "./fake-poster-roles.ts";
+import { RecentBotPosts } from "./recent-bot-posts.ts";
 
 export type { FakeForum } from "./fake-poster-forum.ts";
 export type {
@@ -43,6 +45,8 @@ function blobOf(file: { data: Uint8Array; contentType?: string }) {
 export interface FakeDiscordPoster extends DiscordPoster {
 	readonly channels: Map<string, FakePosterChannel>;
 	readonly directs: { userId: string; content: string }[];
+	/** One-to-one DM channel ids for findDirectCard. */
+	readonly directChannels: Set<string>;
 	/** People who take no direct message from the bot. */
 	readonly closedDirects: Set<string>;
 	/** Channels that do not exist (any more). */
@@ -125,6 +129,7 @@ export interface FakeDiscordPoster extends DiscordPoster {
  * against the real poster over an emulated Discord, so the two answer alike.
  */
 class FakePosterImpl extends FakePosterRoles implements FakeDiscordPoster {
+	readonly #recentCards = new RecentBotPosts<PostedMessage>();
 	readonly #webhooks = new Map<string, string>();
 	readonly #madeListeners = new Set<
 		(channelId: string, webhook: string) => Promise<void>
@@ -388,26 +393,39 @@ class FakePosterImpl extends FakePosterRoles implements FakeDiscordPoster {
 		return { channelId, messageId: this.next.toString() };
 	}
 
-	async sayCard(channelId: string, card: DiscordCard): Promise<PostedMessage> {
+	async sayCard(
+		channelId: string,
+		card: DiscordCard,
+		options?: Parameters<DiscordPoster["sayCard"]>[2],
+	): Promise<PostedMessage> {
 		checkSnowflake("a channel", channelId);
-		cardBody(card);
+		botCardBody(card, options);
 		this.sent("sayCard");
 		const channel = this.channel(channelId);
 		this.refuseForum(channelId);
-		this.wake(channel);
-		this.next += 1n;
-		channel.messages.push({
-			id: this.next.toString(),
-			username: "bot",
-			content: cardContent(card),
-			files: [],
-			blobs: [],
-			mentions: [],
-			authorId: this.botId,
-			card,
-			at: this.tick(),
+		const posted = this.#recentCards.post(options?.nonce, this.now, () => {
+			this.wake(channel);
+			this.next += 1n;
+			channel.messages.push({
+				id: this.next.toString(),
+				username: "bot",
+				content: cardContent(card),
+				files: [],
+				blobs: [],
+				mentions: [],
+				authorId: this.botId,
+				card,
+				...(options?.silent ? { silent: true as const } : {}),
+				at: this.tick(),
+			});
+			return { channelId, messageId: this.next.toString() };
 		});
-		return { channelId, messageId: this.next.toString() };
+		if (posted.channelId !== channelId)
+			throw new DiscordPosterError(
+				"rejected",
+				"Discord returned a different post for that nonce",
+			);
+		return { ...posted };
 	}
 
 	async editCard(
@@ -463,7 +481,7 @@ export function fakeDiscordPoster(
 	options: {
 		/** Moves every id it makes, so test files that share a database never meet the same id. */
 		idOffset?: bigint;
-		/** The clock of the rename limit; default `Date.now`. */
+		/** The clock of rename limits and nonce expiry; default `Date.now`. */
 		now?: () => number;
 	} = {},
 ): FakeDiscordPoster {
