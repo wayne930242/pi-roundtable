@@ -162,7 +162,7 @@
 	padding: var(--space-1) var(--space-3);
 }
 .task-workspace .task-row[aria-current],
-.task-workspace .task-chat[aria-pressed="true"] {
+.task-workspace .task-chat[aria-current] {
 	background: var(--task-wash);
 }
 .task-vacant {
@@ -354,10 +354,6 @@
 .task-composer button {
 	padding-inline: var(--space-6);
 }
-.task-composer button:disabled {
-	opacity: 1;
-	background: var(--accent);
-}
 @media (min-width: 800px) {
 	.task-index .search-field input,
 	.task-composer textarea {
@@ -388,6 +384,7 @@
 }
 [data-phone] .task-blank,
 [data-phone] .task-menu {
+	flex: none;
 	justify-self: end;
 	width: var(--touch);
 	height: var(--touch);
@@ -452,6 +449,16 @@
 }
 [data-phone] .task-toolbar .task-return {
 	margin-right: auto;
+}
+@media (max-width: 374px) {
+	.task-toolbar .task-return {
+		flex: none;
+		width: var(--touch);
+		justify-content: center;
+	}
+	.task-toolbar .task-return span {
+		display: none;
+	}
 }
 [data-phone] .task-new {
 	padding-inline: var(--space-2);

@@ -1,0 +1,176 @@
+import type { CharacterSpec } from "pi-roundtable/characters";
+import { useState } from "react";
+import { useKit } from "../lib/kit.ts";
+import { installStyle } from "../lib/lazy-style.ts";
+import { translate as t } from "../lib/messages.ts";
+import css from "../styles/task-rule-sheet.css" with { type: "text" };
+import { Dialog } from "./dialog.tsx";
+import { Radio, TextArea } from "./fields.tsx";
+import { TaskPortrait } from "./task-index.tsx";
+
+export interface TaskRuleSubmission {
+	title: string;
+	agent: string | null;
+	handoff?: string;
+}
+
+export interface TaskRuleSheetProps {
+	mode: "create" | "assign";
+	mainLabel: string;
+	rules: readonly {
+		name: string;
+		displayName: string;
+		character?: CharacterSpec;
+	}[];
+	onCancel(): void;
+	onSubmit(draft: TaskRuleSubmission): Promise<boolean>;
+}
+
+/** Mount for one task. Changing modes must not turn a title into a handoff. */
+export function TaskRuleSheet(props: TaskRuleSheetProps) {
+	installStyle("task-rule-sheet", css);
+	return <RuleForm key={props.mode} {...props} />;
+}
+
+function RuleForm({
+	mode,
+	mainLabel,
+	rules,
+	onCancel,
+	onSubmit,
+}: TaskRuleSheetProps) {
+	const create = mode === "create";
+	const title = create ? t("New task") : t("Assign rule");
+	const kit = useKit();
+	const [text, setText] = useState("");
+	const [agent, setAgent] = useState<string | null>(null);
+	const [status, setStatus] = useState<
+		"editing" | "saving" | "failed" | "accepted"
+	>("editing");
+	const busy = status === "saving";
+	const missing = agent !== null && !rules.some((rule) => rule.name === agent);
+	if (status === "accepted") return null;
+	async function submit() {
+		if (busy || missing) return;
+		const value = text.trim();
+		setStatus("saving");
+		try {
+			const accepted = await onSubmit({
+				title: create ? value : "",
+				agent,
+				...(!create && value ? { handoff: value } : {}),
+			});
+			setStatus(accepted ? "accepted" : "failed");
+		} catch {
+			setStatus("failed");
+		}
+	}
+	return (
+		<Dialog
+			open
+			title={title}
+			onClose={() => {
+				if (!busy) onCancel();
+			}}
+		>
+			<form
+				className="task-rule-sheet"
+				onSubmit={(event) => {
+					event.preventDefault();
+					void submit();
+				}}
+			>
+				<header>
+					<button
+						className="link-button"
+						type="button"
+						disabled={busy}
+						onClick={onCancel}
+					>
+						{t("Cancel")}
+					</button>
+					<h2>{title}</h2>
+					<button
+						className="link-button"
+						type="submit"
+						disabled={busy || missing}
+					>
+						{busy ? t("Saving…") : create ? t("Create") : t("Assign")}
+					</button>
+				</header>
+				{missing ? (
+					<p role="alert">
+						{t("That rule is no longer available. Choose another.")}
+					</p>
+				) : (
+					status === "failed" && (
+						<p role="alert">{t("Not saved. Try again.")}</p>
+					)
+				)}
+				<label>
+					{create
+						? t("What needs doing? (optional)")
+						: t("Handoff summary (optional)")}
+					<TextArea
+						rows={2}
+						autoComplete="off"
+						value={text}
+						readOnly={busy}
+						onChange={(event) => setText(event.currentTarget.value)}
+						placeholder={
+							create
+								? t("For example: Draft the year-end survey questions")
+								: undefined
+						}
+					/>
+				</label>
+				{!create && (
+					<p>
+						{t("The new knight gets only this summary, not prior messages.")}
+					</p>
+				)}
+				<fieldset disabled={busy}>
+					<legend>{t("Which rule?")}</legend>
+					<label>
+						<Radio
+							name="task-rule"
+							checked={agent === null}
+							onChange={() => setAgent(null)}
+						/>
+						<TaskPortrait
+							agent={{
+								name: mainLabel,
+								spec: kit?.resolveCharacter({ class: "wizard" }),
+							}}
+							size={32}
+						/>
+						<span>{t("Let {name} decide", { name: mainLabel })}</span>
+						<small>{t("Choose at start")}</small>
+					</label>
+					{rules.map((rule) => (
+						<label key={rule.name}>
+							<Radio
+								name="task-rule"
+								checked={agent === rule.name}
+								onChange={() => setAgent(rule.name)}
+							/>
+							<TaskPortrait
+								agent={{ name: rule.name, spec: rule.character }}
+								size={32}
+							/>
+							<span>{rule.displayName || rule.name}</span>
+							{rule.displayName && rule.displayName !== rule.name && (
+								<small>{rule.name}</small>
+							)}
+						</label>
+					))}
+				</fieldset>
+				<p>
+					{t(
+						"Choosing a rule does not start work. Start the knight or send the first message when you’re ready.",
+					)}
+				</p>
+			</form>
+		</Dialog>
+	);
+}

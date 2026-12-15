@@ -41,7 +41,7 @@ function TaskHeader({ view, phone, onAction, viewer, backRef }: DetailProps) {
 					onClick={() => onAction({ kind: "back" })}
 				>
 					<Icon name="back" />
-					{t("Task board")}
+					<span>{t("Task board")}</span>
 				</button>
 			)}
 			{manage && view && (
@@ -104,7 +104,7 @@ function ConversationList({
 					type="button"
 					className="task-chat"
 					key={targetKey(chat)}
-					aria-pressed={chat === selected}
+					aria-current={chat === selected ? "true" : undefined}
 					onClick={() =>
 						onAction({ kind: "switch", selection: targetOf(chat) })
 					}

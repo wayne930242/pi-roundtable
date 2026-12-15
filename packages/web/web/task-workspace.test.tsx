@@ -105,7 +105,9 @@ test("opening and switching only navigate; new and menu target this task, not a 
 	await page.click(button("Website"));
 	expect(actions).toEqual([{ kind: "open", selection: first }]);
 	await render({ selection: first });
-	expect(button("Front page")?.getAttribute("aria-pressed")).toBe("true");
+	expect(button("Front page")?.getAttribute("aria-current")).toBe("true");
+	expect(button("Front page")?.hasAttribute("aria-pressed")).toBe(false);
+	expect(button("Translation")?.hasAttribute("aria-current")).toBe(false);
 	await page.click(button("Translation"));
 	expect(actions.at(-1)).toEqual({ kind: "switch", selection: second });
 	await render({ selection: second, history: history(second) });
@@ -248,6 +250,46 @@ test("task-only selection keeps the chosen conversation across reorder and a rou
 		],
 	});
 	expect(input()?.value).toBe("");
+});
+
+test("only a vanished remembered choice falls back to the newest current chat, not a missing deep link", async () => {
+	await render({ selection: second, history: history(second) });
+	await type("Only for B");
+	const newest = { ...first, conversationId: "c" };
+	const tasks = [{ ...task, conversations: [old, chat(newest, "Latest"), a] }];
+	await render({ tasks, history: history(newest) });
+	expect(text()).toContain("Choose a conversation.");
+	expect(input()).toBeNull();
+	expect(actions).toEqual([]);
+	expect(sends).toEqual([]);
+	await render({ selection: null });
+	await page.click(button("Website"));
+	expect(actions).toEqual([{ kind: "open", selection: newest }]);
+	await render({ selection: { taskId: "copy" } });
+	expect(text()).toContain("Reply c");
+	expect(input()?.value).toBe("");
+	await render({
+		tasks: [{ ...task, conversations: [old] }],
+		history: history(older),
+	});
+	expect(text()).not.toContain("Reply old");
+	expect(input()).toBeNull();
+	expect(sends).toEqual([]);
+});
+
+test("send stays disabled for whitespace and while the submitted draft is pending", async () => {
+	const ack = Promise.withResolvers<boolean>();
+	await render({ onSend: () => ack.promise });
+	const send = button("Wake and send");
+	expect(send?.disabled).toBe(true);
+	await type("  ");
+	expect(send?.disabled).toBe(true);
+	await type("Draft");
+	expect(send?.disabled).toBe(false);
+	await page.click(send);
+	expect(send?.disabled).toBe(true);
+	await page.act(() => ack.resolve(false));
+	expect(send?.disabled).toBe(false);
 });
 
 test("keyboard sending ignores composition, shift and held Enter, and keeps a rejected draft", async () => {

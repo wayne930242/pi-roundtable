@@ -29,7 +29,7 @@ function resolve(view: TaskView, target: TaskTarget) {
 function remembered(view: TaskView, choices: Map<string, Choice>) {
 	const prior = choices.get(view.task.id);
 	if (prior && prior.assignmentVersion === view.task.assignmentVersion) {
-		return resolve(view, prior.target);
+		return resolve(view, prior.target) ?? view.current[0];
 	}
 	return view.current[0];
 }

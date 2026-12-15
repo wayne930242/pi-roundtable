@@ -1,0 +1,105 @@
+/* Keep the sheet's drag handle and use a single action header for this form. */
+dialog.sheet:has(.task-rule-sheet) {
+	background: var(--surface);
+}
+.sheet:has(.task-rule-sheet) > .sheet-head {
+	display: none;
+}
+.sheet-body:has(> .task-rule-sheet) {
+	padding: 0;
+}
+.task-rule-sheet {
+	flex: 1 0 auto;
+	overflow-wrap: anywhere;
+}
+.task-rule-sheet header {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	display: grid;
+	grid-template-columns: 1fr auto 1fr;
+	align-items: center;
+	min-height: 3.25rem;
+	padding-inline: var(--space-4);
+	background:
+		linear-gradient(90deg, var(--gold, var(--accent)), transparent 70%) left
+		bottom / 100% 1px no-repeat,
+		var(--surface);
+}
+.task-rule-sheet header button {
+	min-height: var(--touch);
+	min-width: var(--touch);
+}
+.task-rule-sheet header button:first-child {
+	justify-self: start;
+	color: var(--muted);
+}
+.task-rule-sheet header button:last-child {
+	justify-self: end;
+	font-weight: var(--weight-bold);
+}
+.task-rule-sheet > label,
+.task-rule-sheet fieldset,
+.task-rule-sheet p {
+	margin: var(--space-4) var(--space-5);
+}
+.task-rule-sheet > label,
+.task-rule-sheet legend {
+	gap: var(--space-2);
+	color: var(--muted);
+	font-size: var(--text-xs);
+	font-weight: var(--weight-bold);
+}
+.task-rule-sheet textarea {
+	background: var(--bg);
+	color: var(--text);
+	font-size: var(--text-md);
+	font-weight: 400;
+}
+.task-rule-sheet textarea::placeholder {
+	color: var(--muted);
+	opacity: 1;
+	font-size: var(--text-sm);
+}
+.task-rule-sheet fieldset label {
+	display: grid;
+	grid-template-columns: auto auto minmax(0, 1fr) fit-content(44%);
+	align-items: center;
+	gap: var(--space-3);
+	min-height: 3.25rem;
+	padding-block: var(--space-1);
+	font-size: var(--text-base);
+	color: var(--text);
+	cursor: pointer;
+}
+.task-rule-sheet fieldset label + label {
+	background:
+		linear-gradient(var(--border), var(--border)) top right / calc(100% - 2rem)
+		1px no-repeat;
+}
+.task-rule-sheet input {
+	margin: 0;
+}
+.task-rule-sheet input:checked ~ span {
+	font-weight: var(--weight-bold);
+}
+.task-rule-sheet small,
+.task-rule-sheet p {
+	font-size: var(--text-sm);
+	color: var(--muted);
+}
+.task-rule-sheet small {
+	text-align: end;
+}
+.task-rule-sheet p[role="alert"] {
+	color: var(--danger);
+}
+@media (max-width: 719px) {
+	dialog.sheet:has(.task-rule-sheet) {
+		border: none;
+		min-height: 69dvh;
+	}
+	.task-rule-sheet {
+		padding-bottom: var(--safe-bottom);
+	}
+}
