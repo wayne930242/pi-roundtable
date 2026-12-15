@@ -21,6 +21,7 @@ import { translate as t } from "../lib/messages.ts";
 import { installPrimaryStyle } from "../lib/primary-style.ts";
 import { useRoomCommands } from "../lib/room-commands.ts";
 import { askRoomConfirm } from "../lib/room-confirm.ts";
+import { beginRoomListing } from "../lib/rooms-sync.ts";
 import { hrefFor, navigate } from "../lib/router.ts";
 import { useConnection } from "../lib/socket.ts";
 import { useTaskStatus } from "../lib/task-status.ts";
@@ -98,37 +99,47 @@ export function RoomPage({
 	}, [connection, roomKey]);
 
 	// A thread's link can arrive before the room list does; ask for the list once before giving up.
-	const [rechecked, setRechecked] = useState(false);
+	const connects = useSelector((state) => state.connects);
+	const [checked, setChecked] = useState<number>();
+	const rechecked = checked === connects;
 	const unknown = listed && !view;
 	useEffect(() => {
 		if (!unknown || rechecked) return;
 		let current = true;
+		const accept = beginRoomListing(connects);
 		const recheck = async () => {
 			try {
 				const listing = await api.rooms();
-				store.dispatch({
-					type: "rooms_loaded",
-					rooms: listing.rooms,
-					pins: listing.pins,
-					hidden: chatsHome() ? listing.hidden : [],
-					folders: listing.folders,
-				});
-				// A thread dismissed from the list is not in it and still opens by its address.
-				if (!listing.rooms.some((one) => one.key === roomKey))
+				if (!current || store.getState().connects !== connects) return;
+				if (accept())
 					store.dispatch({
-						type: "room_viewed",
-						view: (await api.room(roomKey)).room,
+						type: "rooms_loaded",
+						rooms: listing.rooms,
+						pins: listing.pins,
+						hidden: chatsHome() ? listing.hidden : [],
+						folders: listing.folders,
 					});
+				// A thread dismissed from the list is not in it and still opens by its address.
+				if (!store.getState().rooms[roomKey]?.view) {
+					const { room: view } = await api.room(roomKey);
+					const state = store.getState();
+					if (
+						current &&
+						state.connects === connects &&
+						!state.rooms[roomKey]?.view
+					)
+						store.dispatch({ type: "room_viewed", view });
+				}
 			} catch {
 				// The room stays unavailable.
 			}
-			if (current) setRechecked(true);
+			if (current) setChecked(connects);
 		};
 		recheck();
 		return () => {
 			current = false;
 		};
-	}, [unknown, rechecked, roomKey]);
+	}, [unknown, rechecked, roomKey, connects]);
 
 	if (unknown && rechecked)
 		return (

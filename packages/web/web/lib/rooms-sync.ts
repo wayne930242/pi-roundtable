@@ -3,6 +3,20 @@ import { api } from "./api.ts";
 import { store, useSelector } from "./app-store.ts";
 import { chatsHome } from "./home-mode.ts";
 
+// All three sources (sync, deep links and team edits) write the same store. A late answer
+// must not undo a newer accepted listing or cross a socket boundary.
+let asked = 0;
+let taken = 0;
+export function beginRoomListing(connects = store.getState().connects) {
+	const sequence = ++asked;
+	return () => {
+		if (store.getState().connects !== connects || sequence < taken)
+			return false;
+		taken = sequence;
+		return true;
+	};
+}
+
 /**
  * Fetches the room list at the start, after every `changed`, after every reconnect and on `version`
  * (the live stream's count). An answer is taken unless the answer of a later request was taken
@@ -11,12 +25,10 @@ import { chatsHome } from "./home-mode.ts";
  */
 export function useRoomsSync(enabled: boolean, version: number): boolean {
 	// If the first fetch fails, the entry route must still offer the normal list and navigation.
-	const [failed, setFailed] = useState(false);
+	const [failed, setFailed] = useState<number>();
 	const revision = useSelector((state) => state.revision);
 	const connects = useSelector((state) => state.connects);
-	/** The newest request asked, and the newest whose answer the page took. */
-	const asked = useRef(0);
-	const taken = useRef(0);
+	const latest = useRef<() => boolean>(undefined);
 	const alive = useRef(false);
 	useEffect(() => {
 		alive.current = enabled;
@@ -27,14 +39,11 @@ export function useRoomsSync(enabled: boolean, version: number): boolean {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: revision and version trigger refreshes
 	useEffect(() => {
 		if (!enabled) return;
-		asked.current += 1;
-		const request = asked.current;
-		const current = () =>
-			alive.current && store.getState().connects === connects;
+		const accept = beginRoomListing(connects);
+		latest.current = accept;
 		api.rooms().then(
 			(view) => {
-				if (!current() || request < taken.current) return;
-				taken.current = request;
+				if (!alive.current || !accept()) return;
 				store.dispatch({
 					type: "rooms_loaded",
 					rooms: view.rooms,
@@ -45,9 +54,9 @@ export function useRoomsSync(enabled: boolean, version: number): boolean {
 				});
 			},
 			() => {
-				if (current() && request === asked.current) setFailed(true);
+				if (alive.current && accept === latest.current) setFailed(connects);
 			},
 		);
 	}, [enabled, revision, connects, version]);
-	return failed;
+	return failed === connects;
 }

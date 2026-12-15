@@ -75,6 +75,8 @@ const second = card({
 });
 let page: TestPage;
 let rooms: RoomView[];
+let listing: typeof api.rooms;
+let more = false;
 let requests: Array<(cards: TaskStatusCardView[], status?: number) => void>;
 let restore: () => void;
 const ready = (principal = "owner") =>
@@ -146,26 +148,25 @@ beforeEach(() => {
 	ready();
 	rooms = [other, guide];
 	requests = [];
-	const list = spyOn(api, "rooms").mockImplementation(async () => ({
-		rooms,
-		hidden: [],
-		folders: [],
-		pins: [],
-	}));
-	const history = spyOn(api, "messages").mockImplementation(async (room) => ({
-		messages: [1, 3, 5].map((id) => ({
-			id,
-			room,
-			kind: "agent" as const,
-			agent: "guide",
-			author: "Guide",
-			files: [],
-			text: `Reply ${id}`,
-			at: at(id),
-		})),
-		more: false,
-		cards: [],
-	}));
+	more = false;
+	listing = async () => ({ rooms, hidden: [], folders: [], pins: [] });
+	const list = spyOn(api, "rooms").mockImplementation(() => listing());
+	const history = spyOn(api, "messages").mockImplementation(
+		async (room, before) => ({
+			messages: (before ? [0] : [1, 3, 5]).map((id) => ({
+				id,
+				room,
+				kind: "agent" as const,
+				agent: "guide",
+				author: "Guide",
+				files: [],
+				text: `Reply ${id}`,
+				at: at(id),
+			})),
+			more: more && !before,
+			cards: [],
+		}),
+	);
 	const commands = spyOn(api, "roomCommands").mockResolvedValue({
 		commands: [],
 	});
@@ -368,8 +369,64 @@ test("reconnect, newer replies, viewer changes and refused snapshots exclude lat
 	expect(find("[data-task-conversation]")).toBeNull();
 	await answer(6, [second]);
 	await changed();
-	await answer(7, [], 403);
-	expect(find("[data-task-conversation]")).toBeNull();
+	await changed();
+	await answer(8, [], 403);
+	await answer(7, [card()]);
+	expect(Boolean(find("[data-task-conversation]"))).toBe(false);
+});
+
+test("a viewer change hides the previous coordinator, history and task loader while the next list is pending or refused", async () => {
+	await boot();
+	await answer(0, [card()]);
+	const next = Promise.withResolvers<Awaited<ReturnType<typeof api.rooms>>>();
+	listing = () => next.promise;
+	await page.act(() => ready("next"));
+	expect(Boolean(find("[data-primary]"))).toBe(false);
+	expect(store.getState().rooms[guide.key]).toBeUndefined();
+	await changed();
+	expect(requests).toHaveLength(1);
+	await page.act(() => next.reject(new Error("refused")));
+	expect(Boolean(find("[data-primary]"))).toBe(false);
+	expect(document.body.textContent).not.toContain("Reply 1");
+});
+
+test("a late recheck from a departed deep link cannot restore a removed coordinator on Back", async () => {
+	rooms = [other];
+	await boot();
+	const stale = Promise.withResolvers<Awaited<ReturnType<typeof api.rooms>>>();
+	let read = false;
+	listing = () => {
+		read = true;
+		return stale.promise;
+	};
+	await page.act(() => navigate("room", "app:agent.missing"));
+	await settle();
+	expect(read).toBe(true);
+	await page.act(() => navigate(""));
+	await page.act(() =>
+		stale.resolve({ rooms: [guide], pins: [], hidden: [], folders: [] }),
+	);
+	expect(store.getState().order).toEqual([other.key]);
+	expect(requests).toHaveLength(0);
+});
+
+test("a temporary failure retries on the same socket, keeping existing cards until an authoritative reply", async () => {
+	await boot();
+	await answer(0, [], 503);
+	await page.act(() => Bun.sleep(1100));
+	expect(requests).toHaveLength(2);
+	await answer(1, [card()]);
+	await changed();
+	await answer(2, [], 503);
+	expect(find(".task-detail")?.textContent).toContain("Slide five");
+	await page.act(() => Bun.sleep(1100));
+	await answer(3, [card({ revision: 2, status: "done" })]);
+	expect(find(".task-detail")?.textContent).toContain("Done");
+	await changed();
+	await answer(4, [], 503);
+	await page.render(null);
+	await Bun.sleep(1100);
+	expect(requests).toHaveLength(5);
 });
 
 test("a reader at the end still sees the moved card when native anchoring moves up without resizing the list", async () => {
@@ -408,8 +465,12 @@ test("moving a card from above the reading row to below it at equal log height p
 		if (typeof options === "object")
 			scroller.scrollTop = Math.min(options.top ?? 0, 1500);
 	};
-	const y = () => 900 + (order()[1] === "3" ? 0 : 76) - scroller.scrollTop;
-	reading.getBoundingClientRect = () => new DOMRect(0, y(), 300, 50);
+	const rowTop = () => 900 + (order()[1] === "3" ? 0 : 76) - scroller.scrollTop;
+	const y = () => rowTop() + (reading.querySelector(".message-meta") ? 20 : 0);
+	const bubble = reading.querySelector(".bubble");
+	if (!bubble) throw new Error("missing text");
+	reading.getBoundingClientRect = () => new DOMRect(0, rowTop(), 300, 50);
+	bubble.getBoundingClientRect = () => new DOMRect(0, y(), 300, 30);
 	const scroll = (top: number) =>
 		page.act(() => {
 			scroller.scrollTop = top;
@@ -417,12 +478,38 @@ test("moving a card from above the reading row to below it at equal log height p
 		});
 	await scroll(1500);
 	await scroll(960);
-	expect(y()).toBe(16);
-	await changed();
+	expect(y()).toBe(36);
+	await page.act(() => ready());
+	expect(find(".room-scroll") === scroller).toBe(true);
+	expect(y()).toBe(36);
 	await answer(1, [card({ revision: 2, placement: 2, placedAt: at(8) })]);
-	expect(y()).toBe(16);
+	expect(y()).toBe(36);
 	expect(find(".to-end")?.textContent).toContain("Jump to latest progress");
 	await page.click(find(".to-end"));
 	expect(scroller.scrollTop).toBe(1500);
 	expect(find(".to-end")).toBeNull();
+});
+
+test("prepending an older message keeps the first bubble fixed when its author header disappears", async () => {
+	more = true;
+	await boot();
+	const scroller = find(".room-scroll");
+	const row = find('[data-mid="1"]');
+	const bubble = row?.querySelector(".bubble");
+	if (!scroller || !row || !bubble) throw new Error("missing text");
+	Object.defineProperties(scroller, {
+		clientHeight: { value: 500 },
+		scrollHeight: { value: 2000 },
+	});
+	const top = () => (find('[data-mid="0"]') ? 92 : 20) - scroller.scrollTop;
+	const text = () => top() + (row.querySelector(".message-meta") ? 20 : 0);
+	row.getBoundingClientRect = () => new DOMRect(0, top(), 320, 60);
+	bubble.getBoundingClientRect = () => new DOMRect(0, text(), 320, 40);
+	await page.act(() => {
+		scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 }));
+	});
+	expect(text()).toBe(40);
+	await page.click(find(".older"));
+	expect(order()[0]).toBe("0");
+	expect(text()).toBe(40);
 });

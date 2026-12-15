@@ -27,12 +27,11 @@ export function useRoomHistory(roomKey: string): {
 	const connects = useSelector((state) => state.connects);
 	const [error, setError] = useState<string>();
 	const [loaded, setLoaded] = useState(false);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: the room and the connection count say when to fetch
 	useEffect(() => {
 		let current = true;
 		api.messages(roomKey, undefined, ROOM_PAGE).then(
 			(page) => {
-				if (!current) return;
+				if (!current || connects !== store.getState().connects) return;
 				store.dispatch({
 					type: "history_loaded",
 					room: roomKey,
@@ -57,10 +56,12 @@ export function useRoomHistory(roomKey: string): {
 
 /** Fetches the page of messages older than the room's first one. */
 export async function loadOlderMessages(roomKey: string): Promise<boolean> {
-	const first = store.getState().rooms[roomKey]?.messages[0];
+	const { rooms, connects } = store.getState();
+	const first = rooms[roomKey]?.messages[0];
 	if (!first) return false;
 	try {
 		const page = await api.messages(roomKey, first.id, ROOM_PAGE);
+		if (connects !== store.getState().connects) return false;
 		store.dispatch({
 			type: "history_loaded",
 			room: roomKey,

@@ -4,7 +4,7 @@ import type {
 	TaskStatusCardView,
 	TaskStatusView,
 } from "../../src/api-types.ts";
-import { request } from "./api.ts";
+import { ApiFailure, request } from "./api.ts";
 import { store, useSelector } from "./app-store.ts";
 import { frameListeners } from "./frame-taps.ts";
 import type { TimelineItem } from "./rooms.ts";
@@ -56,23 +56,40 @@ export function useTaskStatus(enabled: boolean): readonly Card[] {
 		const controller = new AbortController();
 		let asked = 0;
 		let taken = 0;
+		let retry: ReturnType<typeof setTimeout> | undefined;
+		let delay = 1000;
+		const current = () =>
+			!controller.signal.aborted && store.getState().connects === connects;
 		const refresh = async () => {
+			clearTimeout(retry);
 			const sequence = ++asked;
-			const result = await request<TaskStatusView>("tasks/status", {
-				signal: controller.signal,
-			}).catch(() => undefined);
-			if (
-				controller.signal.aborted ||
-				store.getState().connects !== connects ||
-				sequence < taken
-			)
-				return;
+			let incoming: readonly Card[];
+			try {
+				const result = await request<TaskStatusView>("tasks/status", {
+					signal: controller.signal,
+				});
+				incoming = result.cards;
+			} catch (failure) {
+				const status =
+					failure instanceof ApiFailure ? failure.status : undefined;
+				if (!status || status >= 500 || status === 408 || status === 429) {
+					// The last invalidation may be the only one. Keep the snapshot until a real answer.
+					if (current() && sequence === asked) {
+						retry = setTimeout(refresh, delay);
+						delay = Math.min(30_000, 2 * delay);
+					}
+					return;
+				}
+				incoming = EMPTY;
+			}
+			if (!current() || sequence < taken) return;
 			taken = sequence;
+			delay = 1000;
 			setSnapshot((held) => ({
 				owner,
 				cards: taskSnapshot(
 					held?.owner === owner ? held.cards : EMPTY,
-					result?.cards ?? EMPTY,
+					incoming,
 				),
 			}));
 		};
@@ -82,6 +99,7 @@ export function useTaskStatus(enabled: boolean): readonly Card[] {
 		frameListeners.add(listen);
 		void refresh();
 		return () => {
+			clearTimeout(retry);
 			controller.abort();
 			frameListeners.delete(listen);
 		};

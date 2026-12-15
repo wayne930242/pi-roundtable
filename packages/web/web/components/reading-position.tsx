@@ -37,7 +37,10 @@ export class ReadingPosition extends Component<
 			".messages > :is([data-mid], [data-card], .line)",
 		)) {
 			const rect = row.getBoundingClientRect();
-			if (rect.bottom > top) return { row, y: rect.top };
+			if (rect.bottom <= top) continue;
+			// A moved card or prepend can toggle the author line above the same text.
+			const content = row.querySelector<HTMLElement>(".bubble") ?? row;
+			return { row: content, y: content.getBoundingClientRect().top };
 		}
 		return null;
 	}

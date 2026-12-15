@@ -5,6 +5,7 @@ import { api } from "./lib/api.ts";
 import { store } from "./lib/app-store.ts";
 import { setHomeMode } from "./lib/home-mode.ts";
 import { useRoomsSync } from "./lib/rooms-sync.ts";
+import { refreshRooms } from "./lib/team-api.ts";
 
 const room = (name: string, over: Partial<RoomView> = {}): RoomView => ({
 	key: `app:agent.${name}`,
@@ -99,7 +100,23 @@ test("a list requested by a previous socket cannot choose the new viewer's coord
 	spy.mockRestore();
 });
 
+test("a late team refresh cannot undo a newer accepted sync", async () => {
+	await page.render(null);
+	const { pending, spy } = answers();
+	const refresh = refreshRooms();
+	await page.render(<Sync enabled />);
+	expect(pending).toHaveLength(2);
+	await page.act(() => pending[1]?.([room("current")]));
+	await page.act(async () => {
+		pending[0]?.([room("old", { coordinator: true })]);
+		await refresh;
+	});
+	expect(store.getState().order).toEqual(["app:agent.current"]);
+	spy.mockRestore();
+});
+
 test("nothing is taken once the page no longer syncs", async () => {
+	await page.render(null);
 	store.dispatch({ type: "rooms_loaded", rooms: [] });
 	const { pending, spy } = answers();
 	await page.render(<Sync enabled />);
