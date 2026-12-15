@@ -59,7 +59,6 @@ dialog.sheet:has(.task-rule-sheet) {
 .task-rule-sheet textarea::placeholder {
 	color: var(--muted);
 	opacity: 1;
-	font-size: var(--text-sm);
 }
 .task-rule-sheet fieldset label {
 	display: grid;
