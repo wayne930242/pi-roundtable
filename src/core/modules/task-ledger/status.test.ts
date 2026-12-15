@@ -252,10 +252,11 @@ describeDb("status of a started ledger conversation", () => {
 		test(`${rule.from}: ${rule.event} projects ${rule.to}`, async () => {
 			const { owner } = h;
 			const { id, task } = await session(owner);
-			if (rule.from === "absent") {
-				await owner.startRun(id);
-			} else {
-				const run = await owner.startRun(id);
+			const run = await owner.startRun(id);
+			if (rule.event === "availability") {
+				await h.server.team.archive(undefined, "scout");
+				await h.server.team.restore("scout");
+			} else if (rule.from !== "absent") {
 				let current = task;
 				if (rule.from !== "open")
 					current = await owner.change(task, {
@@ -604,7 +605,7 @@ describeDb("agent availability on task cards", () => {
 						conversationId,
 						placement,
 						placedAt,
-						status,
+						status: conversationId === a.id ? "stopped" : status,
 						readOnly: cards === archived,
 					})),
 				);
@@ -637,6 +638,7 @@ describeDb("agent availability on task cards", () => {
 			expect(closed).toMatchObject({ readOnly: true, status: "done" });
 			expect(await card(owner, a.id)).toMatchObject({
 				readOnly: true,
+				status: "stopped",
 				revision: updated ? 3 : 2,
 			});
 			await server.team.restore("scout");

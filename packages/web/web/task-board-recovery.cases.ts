@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { TaskStatusCardView } from "../src/api-types.ts";
 import type { BoardFixture } from "./task-board.test.tsx";
 
 const json = (value: unknown, status = 200) => Response.json(value, { status });
@@ -13,6 +14,57 @@ export function recoveryCases(fixture: () => BoardFixture) {
 		expect(button("Start knight")).toBeNull();
 		expect(field()).toBeNull();
 		expect(gets.some((url) => url.includes("/history?"))).toBe(false);
+	});
+	test("a restored knight waits for input and resumes the selected conversation, not the latest one", async () => {
+		const {
+			boot,
+			changed,
+			click,
+			field,
+			link,
+			posts,
+			setBook,
+			setPost,
+			setRead,
+			task,
+			type,
+		} = fixture();
+		const first = link("first");
+		setBook([task({ sessions: [first, link("latest")] })]);
+		const card: TaskStatusCardView = {
+			...first,
+			title: "Write copy",
+			placement: 1,
+			placedAt: first.createdAt,
+			updatedAt: first.createdAt,
+			status: "writing",
+			readOnly: false,
+			revision: 2,
+		};
+		setRead((url) =>
+			url === "api/tasks/status" ? json({ cards: [card] }) : undefined,
+		);
+		await boot("first");
+		expect(field()).toBeNull();
+		card.status = "stopped";
+		card.readOnly = true;
+		card.revision++;
+		await changed();
+		expect(field()).toBeNull();
+		card.readOnly = false;
+		card.revision++;
+		await changed();
+		expect(field()?.readOnly).toBe(false);
+		expect(posts).toEqual([]);
+		setPost(() => json({ session: first, version: 5, status: "answered" }));
+		await type("Continue here");
+		await click("Wake and send");
+		expect(posts).toEqual([
+			{
+				path: "api/tasks/brief/sessions/first/send",
+				body: { version: 5, assignmentVersion: 3, text: "Continue here" },
+			},
+		]);
 	});
 	test("an allocation finishing after a principal change cannot navigate or launch a turn", async () => {
 		const { page, setBook, task, link, boot, click, setPost, posts, ready } =

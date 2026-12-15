@@ -6,7 +6,6 @@ import {
 	advance,
 	type CardEvent,
 	type CardState,
-	phase,
 	type TaskEvent,
 } from "./status-flow.ts";
 
@@ -55,19 +54,15 @@ async function place(tx: TransactionSQL, actor: Book) {
 	return Number(row.position);
 }
 
-type Refresh = { kind: "availability" } | { kind: "rename" };
-
-/** Unlike an availability change, a rename also reaches past assignments and preserves leases. */
-function refresh(previous: CardState | undefined, event: Refresh) {
-	const revoke = event.kind === "availability";
-	if (!previous || (revoke && phase(previous.status) !== "open"))
-		throw new TaskLedgerError("conflict");
+/** A rename also reaches past assignments and preserves leases. */
+function rename(previous: CardState | undefined) {
+	if (!previous) throw new TaskLedgerError("conflict");
 	return {
 		status: previous.status,
 		changed: true,
 		move: false,
-		lease: revoke ? null : previous.lease,
-		sequence: revoke ? 0 : previous.last_sequence,
+		lease: previous.lease,
+		sequence: previous.last_sequence,
 	};
 }
 
@@ -77,15 +72,13 @@ export async function project(
 	tx: TransactionSQL,
 	actor: Book,
 	id: string,
-	event: CardEvent | Refresh,
+	event: CardEvent | { kind: "rename" },
 ) {
 	const [previous]: (CardState & { revision: number; placement: string })[] =
 		await tx`
 		SELECT status, revision, placement, lease, last_sequence FROM ledger_status_cards WHERE conversation_id = ${id}`;
 	const next =
-		event.kind === "availability" || event.kind === "rename"
-			? refresh(previous, event)
-			: advance(previous, event);
+		event.kind === "rename" ? rename(previous) : advance(previous, event);
 	if (!next) return "stale";
 	const position = next.move
 		? await place(tx, actor)

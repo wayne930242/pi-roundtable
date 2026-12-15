@@ -16,7 +16,7 @@ type RunEvent = {
 	};
 }[keyof TaskRunLease];
 export type CardEvent =
-	| { kind: TaskEvent }
+	| { kind: TaskEvent | "availability" }
 	| { kind: "start"; lease: string }
 	| RunEvent;
 
@@ -24,6 +24,7 @@ interface Rule {
 	from: Phase;
 	event: CardEvent["kind"];
 	to: Status;
+	replace?: readonly Status[];
 }
 
 // Open includes both active and settled turns. Only a matching lease may report activity.
@@ -39,6 +40,12 @@ export const statusFlow = [
 	{ from: "open", event: "finish", to: "stopped" },
 	{ from: "open", event: "finish", to: "waiting" },
 	{ from: "open", event: "finish", to: "blocked" },
+	{
+		from: "open",
+		event: "availability",
+		replace: ["running", "using-tool", "writing"],
+		to: "stopped",
+	},
 	{ from: "open", event: "complete", to: "done" },
 	{ from: "open", event: "archive", to: "archived" },
 	{ from: "open", event: "assign", to: "reassigned" },
@@ -77,6 +84,19 @@ export function advance(previous: CardState | undefined, event: CardEvent) {
 			event.sequence <= Number(previous.last_sequence)
 		)
 			return undefined;
+	}
+	if (event.kind === "availability") {
+		if (!previous || rule?.event !== "availability")
+			throw new TaskLedgerError("conflict");
+		// An older archive may have cleared the lease without stopping the activity.
+		const active = rule.replace.some((s) => s === previous.status);
+		return {
+			status: active ? rule.to : previous.status,
+			changed: true,
+			move: false,
+			lease: null,
+			sequence: 0,
+		};
 	}
 	if (!rule) throw new TaskLedgerError("transition");
 	const status = rule.to;

@@ -15,11 +15,14 @@ const root = join(import.meta.dir, "../../../..");
 test("the card chart follows every registered transition", () => {
 	const chart = [
 		"stateDiagram-v2",
-		...statusFlow.map(({ from, event, to }) => {
+		...statusFlow.map((rule) => {
+			const { from, event, to } = rule;
 			const guard =
-				event === "update" || event === "finish"
-					? "current lease, newer sequence"
-					: "manager";
+				event === "availability"
+					? `only for ${rule.replace.join(", ")}. Always revoke lease`
+					: event === "update" || event === "finish"
+						? "current lease, newer sequence"
+						: "manager";
 			return `    ${from === "absent" ? "[*]" : from} --> ${phase(to)}: ${event} as ${to} (${guard})`;
 		}),
 		"",
