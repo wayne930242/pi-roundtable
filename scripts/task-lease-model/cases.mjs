@@ -6,6 +6,8 @@ export const rules = [
 	"KeepApproval",
 	"NoFalseVeto",
 	"HonestStop",
+	"StopBound",
+	"CancelPending",
 	"StoppedNoReply",
 	"ReplyAndFilesCurrent",
 	"SettlementFenced",
@@ -67,12 +69,13 @@ function mutation(Fault, settings, ...broken) {
 }
 
 export const cases = [
+	family("decided", proposed),
 	family("small", {}),
 	family("archive", archive, stale),
 	family("takeover", takeover, stale),
 	family("restart", restart, stuck),
 	family("controls", controls),
-	family("current", all, stale, stuck),
+	family("current", all, stale, stuck, "StopBound", "CancelPending"),
 	family("proposed", proposed),
 	family("without-veto", { ...proposed, ExactVeto: false }, stale),
 	family("without-recovery", { ...proposed, Recover: false }, stuck),

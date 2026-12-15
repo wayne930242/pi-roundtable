@@ -198,6 +198,13 @@ LiveRevision == Sent => Available /\ versionOK
 KeepApproval == Sent => event.op = Mode
 NoFalseVeto == Emitted("refuse") => ~(Available /\ versionOK /\ event.token = turn)
 HonestStop == Emitted("stop") => ((stop = "ack") = (event.prior = "running"))
+\* Only the first submission can issue Stop in this model. Its identity
+\* exists at Record, even before the lease or a runtime is visible.
+StopBound == Emitted("stop") /\ stop = "ack" => turn = "first" /\ event.token = turn
+CancelPending == Emitted("stop") /\ turn = "first"
+                 /\ (event.prior = "recorded" \/
+                     (event.prior \in {"published", "checking"} /\ event.token = turn))
+                 => stop = "cancel"
 StoppedNoReply == Emitted("append") => event.priorStop # "ack"
 ReplyAndFilesCurrent == Emitted("append") => event.token = turn /\ Available
 UnchangedCard == lease = event.token /\ card = event.status
