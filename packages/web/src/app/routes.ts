@@ -189,6 +189,7 @@ export class AppApi {
 					"uploads",
 					"files",
 					"schedules",
+					"tasks",
 					"agents",
 					"groups",
 					"archive",
@@ -283,6 +284,13 @@ export class AppApi {
 			return await this.#files.file(id, admission, request);
 		if (area === "workspace")
 			return this.#workspaceApi.handle(request, parts, admission);
+		if (area === "tasks" && this.#options.tasks)
+			return this.#options.tasks.handle(
+				request,
+				parts,
+				admission,
+				await this.#owner(admission),
+			);
 		if (area === "schedules")
 			return this.#scheduleApi.schedules(method, id, admission);
 		const owner = () => this.#owner(admission);
