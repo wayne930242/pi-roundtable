@@ -37,6 +37,7 @@ import { AppApi, partsOf } from "./routes.ts";
 import { SocketRoute } from "./socket.ts";
 import { type AppSocket, type Audience, Sockets } from "./sockets.ts";
 import { AppSurface } from "./surface.ts";
+import { TaskApi } from "./task-routes.ts";
 import { WebThreads } from "./threads.ts";
 import { Uploads } from "./uploads.ts";
 
@@ -343,6 +344,13 @@ export class OwnerApp {
 			conversations: options.conversations,
 			identity,
 			...(options.schedules ? { schedules: options.schedules } : {}),
+			...(options.taskLedger && {
+				tasks: new TaskApi(
+					options.taskLedger,
+					agents.directory,
+					options.authenticator,
+				),
+			}),
 			...(options.workspace ? { workspace: options.workspace } : {}),
 			directory: agents.directory,
 			team: agents.team,

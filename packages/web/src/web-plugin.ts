@@ -13,6 +13,7 @@ import {
 	type RoundtablePlugin,
 	SCHEDULES,
 	SKILLS,
+	TASK_LEDGER,
 } from "pi-roundtable";
 import { DISCORD } from "pi-roundtable/discord";
 import type { PaneName } from "./api-types.ts";
@@ -120,6 +121,7 @@ async function build(
 	slot: WebhooksSlot,
 ) {
 	const { services, queue, logger, env } = context;
+	const { presentation } = settings;
 	// What the other plugins register their rooms, pages and steps in: sealed when the web service starts.
 	const webApp = new WebAppRegistry(settings.surface);
 	services.provide(WEB_APP, webApp);
@@ -148,6 +150,7 @@ async function build(
 			throw new Error(`web-console: the ${pane} pane needs its feature port`);
 	}
 	const rooms = settings.panes.includes("rooms");
+	const taskLedger = settings.openCoordinator && services.find(TASK_LEDGER);
 	const agents = services.find(AGENTS);
 	const team = agents?.team;
 	const guarded = protectedDirs(settings.dataDir);
@@ -285,7 +288,7 @@ async function build(
 					},
 				}
 			: {}),
-		...(settings.presentation ? { presentation: settings.presentation } : {}),
+		...(presentation && { presentation }),
 	});
 	const identify =
 		settings.admission === "access"
@@ -330,7 +333,7 @@ async function build(
 		origin: settings.origin,
 		mount: settings.mount,
 		title: settings.title,
-		...(settings.presentation ? { presentation: settings.presentation } : {}),
+		...(presentation && { presentation }),
 		logger,
 		dataDir: settings.dataDir,
 		listener: {
@@ -347,9 +350,7 @@ async function build(
 		rooms && (vapid || external)
 			? new OwnerApp({
 					timeZone: env.timeZone,
-					...(settings.presentation
-						? { presentation: settings.presentation }
-						: {}),
+					...(presentation && { presentation }),
 					extras: {
 						...(profiles ? { profiles } : {}),
 						routing: settings.routing,
@@ -404,6 +405,7 @@ async function build(
 					...(workspace ? { workspace } : {}),
 					modes: services.get(MODES),
 					identity,
+					...(taskLedger && { taskLedger }),
 					...(settings.panes.includes("schedules")
 						? { schedules: services.get(SCHEDULES) }
 						: {}),
@@ -427,7 +429,7 @@ async function build(
 		...(settings.description ? { description: settings.description } : {}),
 		...(settings.iconsDir ? { iconsDir: settings.iconsDir } : {}),
 		look: settings.look,
-		...(settings.presentation ? { presentation: settings.presentation } : {}),
+		...(presentation && { presentation }),
 		api,
 		...(app
 			? {
@@ -438,9 +440,7 @@ async function build(
 						surface: app.surface,
 						origin: settings.webhookOrigin,
 						mount: settings.mount,
-						...(settings.presentation
-							? { presentation: settings.presentation }
-							: {}),
+						...(presentation && { presentation }),
 						slot,
 						logger,
 					}),

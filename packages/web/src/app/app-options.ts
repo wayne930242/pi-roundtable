@@ -8,6 +8,7 @@ import type {
 	IdentityService,
 	Logger,
 	ScheduleStore,
+	TaskLedger,
 } from "pi-roundtable";
 import type { Authenticator } from "../auth/authenticator.ts";
 import type { ConsolePresentation } from "../features.ts";
@@ -97,6 +98,8 @@ export interface OwnerAppOptions {
 	identity: IdentityService;
 	/** Present when the schedules pane is served. */
 	schedules?: ScheduleStore;
+	/** Only when the coordinator entry and the task ledger are both enabled. */
+	taskLedger?: TaskLedger;
 	conversations: ConversationPort;
 	/** Called after a change the other pages should refetch. */
 	changed(): void;
