@@ -7,8 +7,11 @@ import {
 } from "../../agents/task-tool-scope.ts";
 import type { SessionContext, SessionTool } from "../../domain/sessions.ts";
 import { TASK_TOOL_GROUP } from "../../domain/task-channel.ts";
-import { defineTool, ToolRefusal } from "../../plugin-api/define.ts";
+import type { LedgerToolName } from "../../domain/task-tool-names.ts";
+import type { ToolTurn } from "../../plugin-api/define.ts";
 import type { AgentServer } from "../../plugin-api/services.ts";
+import { ToolRefusal, toolTurn } from "../../plugin-api/tool-turn.ts";
+import { toolError, toolText } from "../../shared/tool-result.ts";
 import {
 	type LedgerTask,
 	type TaskLedger,
@@ -71,13 +74,13 @@ export function ledgerTools(ledger: TaskLedger, server: AgentServer) {
 	const toolTiers: Record<string, "owner"> = {};
 	function tool<S extends TObject>(
 		group: TaskToolGroup,
-		name: string,
+		name: LedgerToolName,
 		description: string,
 		parameters: S,
 		invoke: (
 			book: TaskLedgerView,
 			input: Static<S>,
-			session: SessionContext,
+			turn: ToolTurn,
 		) => Promise<string>,
 	): SessionTool {
 		toolTiers[name] = "owner";
@@ -90,33 +93,46 @@ export function ledgerTools(ledger: TaskLedger, server: AgentServer) {
 				groups: [{ name: group, tools: [name] }],
 				factory(session) {
 					if (groupOf(session) !== group) return null;
-					return defineTool({
-						name,
-						description,
-						parameters,
-						minTier: "owner",
-						async run(input, turn) {
-							// The session may outlive a turn or a change of coordinator.
-							if (
-								groupOf(session) !== group ||
-								!allowsTaskTools(
-									group,
-									turn.speaker,
-									session.byMessage?.(),
-									turn.provenance,
-								)
-							)
-								throw new ToolRefusal(unavailable);
-							try {
-								return await invoke(ledger.forTurn(turn), input, session);
-							} catch (error) {
-								if (!(error instanceof TaskLedgerError)) throw error;
-								throw new ToolRefusal(refusals[error.code]);
-							}
-						},
-					})
-						.session.snapshot()
-						.factory(session);
+					return (pi) =>
+						pi.registerTool({
+							name,
+							label: name,
+							description,
+							parameters,
+							async execute(callId, input, signal) {
+								const turn = toolTurn(session, signal, callId);
+								// Capture the reader before any await. Even refused calls have private arguments.
+								const details = { privateTo: turn.speaker?.principalId };
+								try {
+									if (
+										groupOf(session) !== group ||
+										!allowsTaskTools(
+											group,
+											turn.speaker,
+											session.byMessage?.(),
+											turn.provenance,
+										)
+									)
+										throw new ToolRefusal(unavailable);
+									// Pi validates these arguments against the same schema it registered.
+									const text = await invoke(
+										ledger.forTurn(turn),
+										input as Static<S>,
+										turn,
+									);
+									return { ...toolText(text), details };
+								} catch (error) {
+									if (error instanceof TaskLedgerError)
+										return { ...toolError(refusals[error.code]), details };
+									if (error instanceof ToolRefusal)
+										return { ...toolError(error.message), details };
+									return {
+										...toolError("The task ledger could not finish this call."),
+										details,
+									};
+								}
+							},
+						});
 				},
 			}),
 		};
@@ -227,17 +243,17 @@ export function ledgerTools(ledger: TaskLedger, server: AgentServer) {
 			"task_current",
 			"Read this task's brief, handoff summary, progress and version.",
 			Type.Object({}, closed),
-			async (book, _, session) => current(await book.get(taskId(session))),
+			async (book, _, turn) => current(await book.get(taskId(turn))),
 		),
 		tool(
 			TASK_TOOL_GROUP,
 			"task_report",
 			"Record progress only on this assignment. Use the version from task_current.",
 			Type.Object({ version, text: Type.String() }, closed),
-			async (book, { version, text }, session) =>
+			async (book, { version, text }, turn) =>
 				current(
 					await book.change(
-						{ id: taskId(session), version },
+						{ id: taskId(turn), version },
 						{ kind: "progress", text },
 					),
 				),
@@ -259,8 +275,8 @@ export function ledgerTools(ledger: TaskLedger, server: AgentServer) {
 	return { sessionTools, toolTiers };
 }
 
-function taskId(session: SessionContext) {
-	const task = session.agent?.task;
+function taskId(turn: ToolTurn) {
+	const task = turn.agent?.task;
 	if (!task) throw new ToolRefusal(unavailable);
 	return task.taskId;
 }

@@ -1,9 +1,15 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import type { ContextWithSystemEvent } from "@earendil-works/pi-coding-agent";
 import * as core from "../../../index.ts";
 import { testHost } from "../../../testing.ts";
 import { PgAgentStore } from "../../agents/agent-store.ts";
 import { AgentServerTeam } from "../../agents/agent-team.ts";
 import { FakeRuntime } from "../../agents/agent-team-fake-runtime.ts";
+import {
+	memoryProjection,
+	summaryProjection,
+} from "../../runtime/extensions/private-memory.ts";
 import { requiredTools, toolsFor } from "../../runtime/session-tool-names.ts";
 import { describeDb } from "../../testing/database.ts";
 import {
@@ -124,7 +130,7 @@ async function boot() {
 			}
 			const call = async (name: string, input: Record<string, unknown> = {}) =>
 				(await callRegisteredTool(toolNamed(tools, name), input, false)).text;
-			return { context, names: tools.map((t) => t.name).sort(), call };
+			return { context, names: tools.map((t) => t.name).sort(), tools, call };
 		}
 		return {
 			host,
@@ -216,6 +222,85 @@ describeDb("opt-in ledger tools on agent turns", () => {
 		});
 		expect(await h.other.get(id)).toBeUndefined();
 		expect(h.runtime.turns.length).toBe(before);
+	});
+
+	test("only the speaker sees ledger arguments and results, including refusals, in a shared room", async () => {
+		const task = await h.book.create({
+			title: "ARG_SECRET",
+			description: "RESULT_SECRET",
+		});
+		await h.direct();
+		const { tools } = await h.session();
+		for (const [name, args, failed] of [
+			["task_search", { query: task.title }, false],
+			[
+				"task_edit",
+				{ title: task.title, description: "", id: task.id, version: 27 },
+				true,
+			],
+		] as const) {
+			const part = fauxToolCall(name, args);
+			const result = await toolNamed(tools, name).execute(part.id, args);
+			expect(!!result.isError).toBe(failed);
+			const details = "details" in result ? result.details : undefined;
+			const history: ContextWithSystemEvent["messages"] = [
+				fauxAssistantMessage(part, { stopReason: "toolUse" }),
+				{
+					role: "toolResult",
+					toolCallId: part.id,
+					toolName: name,
+					timestamp: 2,
+					isError: failed,
+					content: [{ type: "text", text: result.content[0]?.text ?? "" }],
+					// SAFETY: this is the actual JSON returned to Pi by the registered tool.
+					details: details as never,
+				},
+			];
+			const visible = (reader: string) =>
+				JSON.stringify(
+					memoryProjection(history, { shared: true, reader }) ?? history,
+				);
+			expect(visible(h.ada.principalId)).toContain(task.title);
+			if (!failed)
+				expect(visible(h.ada.principalId)).toContain(task.description);
+			for (const shown of [
+				visible(h.bo.principalId),
+				JSON.stringify(summaryProjection(history)),
+			]) {
+				expect(shown).not.toContain(task.title);
+				expect(shown).not.toContain(task.description);
+			}
+			expect(details).toEqual({ privateTo: h.ada.principalId });
+		}
+	});
+
+	test("an interrupted or invalid ledger call does not publish its unowned arguments", () => {
+		for (const name of [...managerNames, ...workerNames]) {
+			const part = fauxToolCall(name, { query: "ARG_SECRET" });
+			const history: ContextWithSystemEvent["messages"] = [
+				fauxAssistantMessage(part, { stopReason: "toolUse" }),
+			];
+			for (const interrupted of [true, false]) {
+				if (!interrupted)
+					history.push({
+						role: "toolResult",
+						toolCallId: part.id,
+						toolName: name,
+						timestamp: 2,
+						isError: true,
+						content: [{ type: "text", text: "validation: ARG_SECRET" }],
+						details: {},
+					});
+				const other = memoryProjection(history, {
+					shared: true,
+					reader: h.bo.principalId,
+				});
+				expect(JSON.stringify(other ?? history)).not.toContain("ARG_SECRET");
+				expect(JSON.stringify(summaryProjection(history))).not.toContain(
+					"ARG_SECRET",
+				);
+			}
+		}
 	});
 
 	test("a reused main session refuses indirect turns, forged principals and another owner's task", async () => {
