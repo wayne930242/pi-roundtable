@@ -344,7 +344,12 @@ export interface WebConsoleOptions {
 	 * `chats` the chat list: pinned rooms as big avatars, one list by latest activity, folders as
 	 * chips, hidden and archived rooms behind one row, and everything else behind a grid button.
 	 */
-	appearance?: { look?: "modern" | "camelot"; home?: "rooms" | "chats" };
+	appearance?: {
+		look?: "modern" | "camelot";
+		home?: "rooms" | "chats";
+		/** At the app root, open the listed coordinator's room if available; otherwise show `home`. */
+		openCoordinator?: boolean;
+	};
 	/** Text a relayed message begins with, taken off the owner's words; default the remote MCP note. */
 	relayNotes?: readonly string[];
 	/**
@@ -412,6 +417,7 @@ export interface ResolvedOptions {
 	iconsDir: string | undefined;
 	look: "modern" | "camelot";
 	home: "rooms" | "chats";
+	openCoordinator: boolean;
 	relayNotes: readonly string[];
 	exclude:
 		| ((key: ChannelKey, record?: ConversationRecord) => boolean)

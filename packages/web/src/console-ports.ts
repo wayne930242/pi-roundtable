@@ -90,5 +90,6 @@ export interface ConsolePorts {
 		protocol: string;
 		modes?: false;
 		home?: "chats";
+		openCoordinator?: true;
 	};
 }
