@@ -69,6 +69,7 @@ import type { SessionFactoryDeps } from "./session-factory-deps.ts";
 import { imageTools, scratchBash } from "./session-helpers.ts";
 import { sessionCustomTools, sessionWorkspace } from "./session-shell.ts";
 import { requiredTools, taskTools, toolsFor } from "./session-tool-names.ts";
+import { disposeTaskSession } from "./task-session-disposal.ts";
 
 export { imageTools, scratchBash };
 
@@ -467,23 +468,37 @@ export class SessionFactory {
 			settingsManager: tiers.settings(),
 		});
 
-		// Extension providers such as claude-bridge exist only after the session loads its extensions.
-		const resolved = this.#modelRuntime.getModel(model.provider, model.id);
-		if (!resolved) {
-			session.dispose();
-			throw new ConfigError(
-				`model ${model.provider}/${model.id} is not available`,
+		const task = agent?.task;
+		const dispose = task
+			? () => disposeTaskSession(session, this.#options)
+			: () => session.dispose();
+		try {
+			// Extension providers such as claude-bridge exist only after the session loads its extensions.
+			const resolved = this.#modelRuntime.getModel(model.provider, model.id);
+			if (!resolved) {
+				if (!task) session.dispose();
+				throw new ConfigError(
+					`model ${model.provider}/${model.id} is not available`,
+				);
+			}
+			await session.setModel(resolved);
+			await this.#awaitTools(session, awaited);
+			this.link().chatCommands?.loaded(
+				session.extensionRunner.getRegisteredCommands(),
 			);
+			session.subscribe((event) => {
+				if (event.type === "compaction_end")
+					this.#logCompaction(channel, event, session, tiers);
+			});
+			return Object.assign(state, {
+				session,
+				dispose,
+				hasWorkspace: !!context.workspace,
+			});
+		} catch (error) {
+			// A failed build never hands the session to its turn for cleanup.
+			if (task) await dispose();
+			throw error;
 		}
-		await session.setModel(resolved);
-		await this.#awaitTools(session, awaited);
-		this.link().chatCommands?.loaded(
-			session.extensionRunner.getRegisteredCommands(),
-		);
-		session.subscribe((event) => {
-			if (event.type === "compaction_end")
-				this.#logCompaction(channel, event, session, tiers);
-		});
-		return Object.assign(state, { session, hasWorkspace: !!context.workspace });
 	}
 }

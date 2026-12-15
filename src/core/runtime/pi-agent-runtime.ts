@@ -143,7 +143,8 @@ export class PiAgentRuntime implements AgentRuntime {
 		const refused = refusedSpeaker(conversation, request.speaker);
 		if (refused) return { ok: false, error: new AgentRunError(refused) };
 		const scoped = { ...request, conversation };
-		const channelSession = await this.#sessions.freshSession(key, scoped);
+		await using lease = this.#sessions.forTurn(key, scoped);
+		const channelSession = await lease.channelSession;
 		const who = turnAddressee(
 			request.speaker,
 			channelSession,
@@ -240,14 +241,13 @@ export class PiAgentRuntime implements AgentRuntime {
 			selection.yoloEnabled,
 		);
 		// A model that ignores the abort must not hold the turn: its session is disposed of instead.
-		const guard = new AbortGuard(session, {
+		const guard = new AbortGuard(lease.abortable(session), {
 			graceMs: this.#options.turnAbortGraceMs,
 			onGiveUp: () => {
 				logger.error(
 					{ channel: request.channel },
 					"turn did not stop after its abort; disposing of its session",
 				);
-				this.#sessions.drop(key, channelSession);
 			},
 		});
 		const { budget } = limits;

@@ -7,6 +7,7 @@ import type {
 } from "../domain/conversation.ts";
 import type { ThinkingLevel } from "../domain/models.ts";
 import type { TurnConversation, TurnRequest } from "../domain/ports.ts";
+import { isTaskChannel } from "../domain/task-channel.ts";
 import type { HoldContext } from "../plugin-api/holds.ts";
 import { runnerGate } from "../runner/runner-session.ts";
 import type { RunnerBinding } from "../runner/runner-tools.ts";
@@ -39,7 +40,11 @@ export class ConversationSessions {
 	readonly #factory: SessionFactory;
 	readonly #tiers: ToolTiers;
 	readonly #sessions = new Map<ChannelKey, Promise<ChannelSession>>();
-	readonly #gates = new Map<ChannelKey, ConfirmationGate>();
+	/** A gate can outlive its Pi session, but not the workspace it judged calls in. */
+	readonly #gates = new Map<
+		ChannelKey,
+		{ gate: ConfirmationGate; runner: string | undefined }
+	>();
 	/**
 	 * What the store held for a conversation that has no gate yet, once read: a host asks what is
 	 * pending before the conversation's first turn after a restart, which builds its gate.
@@ -67,7 +72,7 @@ export class ConversationSessions {
 
 	/** The held actions of a conversation whose gate is open, or that `held` has restored from the store. */
 	pending(channel: ChannelKey): PendingConfirmation | undefined {
-		const gate = this.#gates.get(channel);
+		const gate = this.#gates.get(channel)?.gate;
 		return gate ? gate.pending() : unexpired(this.#restored.get(channel));
 	}
 
@@ -88,11 +93,9 @@ export class ConversationSessions {
 	/** Disposes every open session. */
 	dispose(): void {
 		// A withdrawal after this must not touch what a later runtime keeps for the same conversations.
-		for (const gate of this.#gates.values()) gate.abandon();
+		for (const { gate } of this.#gates.values()) gate.abandon();
 		for (const pending of this.#sessions.values()) {
-			void pending
-				.then(({ session }) => session.dispose())
-				.catch(() => undefined);
+			void pending.then((current) => current.dispose()).catch(() => undefined);
 		}
 		this.#sessions.clear();
 	}
@@ -107,7 +110,7 @@ export class ConversationSessions {
 		agent: boolean,
 		runner?: RunnerBinding,
 	): Promise<ConfirmationGate> {
-		let gate = this.#gates.get(key);
+		let gate = this.#gates.get(key)?.gate;
 		if (!gate) {
 			const agents = agent ? this.#options.agents : undefined;
 			const inRunner = runner ? runnerGate(runner, this.#tiers) : undefined;
@@ -132,7 +135,7 @@ export class ConversationSessions {
 			// A plugin's withdrawal of a held call is kept across a restart, unless the conversation was dropped since.
 			const own = gate;
 			gate.onHeldChange = (held) => {
-				if (this.#gates.get(key) !== own) return;
+				if (this.#gates.get(key)?.gate !== own) return;
 				this.#options.confirmations
 					.save(key, held)
 					.catch((error: unknown) =>
@@ -142,7 +145,7 @@ export class ConversationSessions {
 						),
 					);
 			};
-			this.#gates.set(key, gate);
+			this.#gates.set(key, { gate, runner: runner?.conversation });
 			this.#restored.delete(key);
 		}
 		return gate;
@@ -205,14 +208,15 @@ export class ConversationSessions {
 				}
 				const home = agent?.home ?? channel;
 				const kind = request?.kind ?? "owner";
+				const runner = this.#placeOf(key, request);
+				// A sleeping task has no open session for the usual change-of-place check.
+				const cached = this.#gates.get(key);
+				if (agent?.task && cached && cached.runner !== runner?.conversation)
+					await this.#forgetGate(key);
 				return this.#factory.create(
 					home,
 					history,
-					await this.gate(
-						key,
-						agent !== undefined,
-						this.#placeOf(key, request),
-					),
+					await this.gate(key, agent !== undefined, runner),
 					this.slot(key),
 					ownerAttachmentDir(this.#options.dataDir, channel),
 					agent,
@@ -220,10 +224,20 @@ export class ConversationSessions {
 					conversation,
 				);
 			})();
-			pending.catch(() => this.#sessions.delete(key));
+			pending.catch(() => {
+				if (this.#sessions.get(key) === pending) this.#sessions.delete(key);
+			});
 			this.#sessions.set(key, pending);
 		}
 		return pending;
+	}
+
+	/** Pi filters even a dedicated session directory by cwd. Cold task reads have no turn scope. */
+	#historyCwd(key: ChannelKey): string {
+		const agents = this.#options.agents;
+		return isTaskChannel(key) && agents
+			? agents.workDir
+			: this.#factory.cwd(undefined);
 	}
 
 	/**
@@ -241,10 +255,9 @@ export class ConversationSessions {
 		const open = this.#sessions.get(key);
 		if (open) return (await open).conversation;
 		return (
-			historyScope(
-				this.#factory.sessionDir(key),
-				this.#factory.cwd(request.agent),
-			) ?? { visibility: "shared" }
+			historyScope(this.#factory.sessionDir(key), this.#historyCwd(key)) ?? {
+				visibility: "shared",
+			}
 		);
 	}
 
@@ -253,11 +266,12 @@ export class ConversationSessions {
 	 * skills changed, and made anew, with nothing held for it, when the conversation serves someone
 	 * else than it was made for, its history archived rather than replayed.
 	 */
-	async freshSession(
+	async #freshSession(
 		key: ChannelKey,
 		request: TurnRequest,
+		open: () => Promise<ChannelSession>,
 	): Promise<ChannelSession> {
-		const channelSession = await this.session(key, request);
+		const channelSession = await open();
 		if (
 			conversationChanged(channelSession.conversation, request.conversation)
 		) {
@@ -266,7 +280,7 @@ export class ConversationSessions {
 				"the conversation's scope changed; starting an isolated session",
 			);
 			await this.forget(key);
-			return this.session(key, request);
+			return open();
 		}
 		// Where the runner runs an agent's tools moved (a temp knight's origin is gone, say): the
 		// session and its gate are made anew there, keeping the history; what was held is dropped,
@@ -281,13 +295,12 @@ export class ConversationSessions {
 				{ channel: key },
 				"the conversation's place in the runner changed; starting its session there",
 			);
-			channelSession.session.dispose();
+			// If disposal throws, keep the old place visible so a retry still resets its gate.
+			const closing = channelSession.dispose();
 			this.#sessions.delete(key);
-			this.#gates.get(key)?.abandon();
-			this.#gates.delete(key);
-			this.#restored.delete(key);
-			await this.#options.confirmations.save(key, undefined);
-			return this.session(key, request);
+			if (closing) await closing;
+			await this.#forgetGate(key);
+			return open();
 		}
 		const stale = this.#staleReason(channelSession, request);
 		if (!stale) return channelSession;
@@ -295,9 +308,10 @@ export class ConversationSessions {
 			{ channel: key },
 			`${stale}; rebuilding the session`,
 		);
-		channelSession.session.dispose();
+		const closing = channelSession.dispose();
 		this.#sessions.delete(key);
-		return this.session(key, request);
+		if (closing) await closing;
+		return open();
 	}
 
 	/** Where the runner runs the tools of the conversation's session for this request; undefined on the host. */
@@ -341,24 +355,53 @@ export class ConversationSessions {
 		}
 		return historyMessages(
 			this.#factory.sessionDir(key),
-			this.#factory.cwd(undefined),
+			this.#historyCwd(key),
 			now,
 		);
 	}
 
 	/**
-	 * Forgets a session that was disposed of while its turn still ran, so the conversation's next
-	 * turn opens a new one from its files; a newer session of the conversation stays.
+	 * A turn borrows exactly one cache entry. Task turns return it on every exit, after wrap-up;
+	 * the abort guard can take it first when it has to dispose of a stuck session itself.
+	 * Neither path forgets the gate, usage, thinking choice or history.
 	 */
-	drop(key: ChannelKey, disposed: ChannelSession): void {
-		const open = this.#sessions.get(key);
-		if (!open) return;
-		void open
-			.then((current) => {
-				if (current === disposed && this.#sessions.get(key) === open)
-					this.#sessions.delete(key);
-			})
-			.catch(() => undefined);
+	forTurn(key: ChannelKey, request: TurnRequest) {
+		let entry: Promise<ChannelSession> | undefined;
+		const open = () => {
+			entry = this.session(key, request);
+			return entry;
+		};
+		let closing: Promise<void> | undefined;
+		const dispose = () => {
+			if (!entry || this.#sessions.get(key) !== entry) return;
+			this.#sessions.delete(key);
+			closing = entry
+				.then((current) => current.dispose())
+				.catch((error: unknown) => {
+					this.#options.logger.warn(
+						{ channel: key, err: error },
+						"session cleanup failed",
+					);
+				});
+		};
+		return {
+			channelSession: this.#freshSession(key, request, open),
+			abortable: (session: AgentSession) => ({
+				abort: () => session.abort(),
+				dispose,
+			}),
+			[Symbol.asyncDispose]: async () => {
+				if (request.agent?.task) dispose();
+				await closing;
+			},
+		};
+	}
+
+	async #forgetGate(key: ChannelKey): Promise<void> {
+		this.#gates.get(key)?.gate.abandon();
+		this.#gates.delete(key);
+		this.#restored.delete(key);
+		await this.#options.confirmations.save(key, undefined);
 	}
 
 	/** Drops the open session and everything held for the conversation, leaving its files. */
@@ -366,15 +409,10 @@ export class ConversationSessions {
 	async forget(channel: ChannelKey): Promise<void> {
 		const pending = this.#sessions.get(channel);
 		this.#sessions.delete(channel);
-		await pending
-			?.then(({ session }) => session.dispose())
-			.catch(() => undefined);
-		this.#gates.get(channel)?.abandon();
-		this.#gates.delete(channel);
-		this.#restored.delete(channel);
+		await pending?.then((current) => current.dispose()).catch(() => undefined);
 		this.#slots.delete(channel);
 		this.usage.delete(channel);
 		this.judged.delete(channel);
-		await this.#options.confirmations.save(channel, undefined);
+		await this.#forgetGate(channel);
 	}
 }
