@@ -79,7 +79,9 @@ export function selectTurn(
 			session.setActiveToolsByName([...channelSession.tools]);
 			gate.beginTurn(
 				request.selection.id,
-				request.confirmed === true,
+				request.agent?.task && request.provenance === "handoff"
+					? "task-handoff"
+					: request.confirmed === true,
 				who,
 				request.speaker,
 				conversation.visibility === "private",
