@@ -103,7 +103,7 @@ describe("progressReporter", () => {
 					type: "tool_execution_start",
 					toolCallId: id,
 					toolName: tool,
-					args: { title: `PRIVATE_ARG_${id}\n雪`, text: "x".repeat(500) },
+					args: { title: `PRIVATE_ARG_${id}\n\u96ea`, text: "x".repeat(500) },
 				});
 				if (id !== "interrupted")
 					progress.observe({
