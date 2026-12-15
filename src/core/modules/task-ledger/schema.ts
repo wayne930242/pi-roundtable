@@ -39,7 +39,9 @@ export const ledgerMigration: Migration = {
 				session_agent text,
 				assignment_version integer NOT NULL CHECK (assignment_version BETWEEN 1 AND version),
 				PRIMARY KEY (team_id, owner_id, task_id, version),
-				FOREIGN KEY (team_id, owner_id, task_id) REFERENCES ledger_tasks (team_id, owner_id, id),
+				-- The host moves a team's tables one at a time in the same transaction.
+				FOREIGN KEY (team_id, owner_id, task_id) REFERENCES ledger_tasks (team_id, owner_id, id)
+					DEFERRABLE INITIALLY DEFERRED,
 				CHECK (change ? 'kind' AND (change->>'kind' = 'newSession') = (conversation_id IS NOT NULL)),
 				CHECK ((conversation_id IS NULL) = (session_agent IS NULL))
 			)`;

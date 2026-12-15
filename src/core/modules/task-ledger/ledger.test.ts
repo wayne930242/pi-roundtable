@@ -29,7 +29,11 @@ function latest(task: core.TaskSummary) {
 	return session;
 }
 
-async function boot(teamId: string, primary = "guide") {
+async function boot(
+	teamId: string,
+	primary = "guide",
+	formerIds: string[] = [],
+) {
 	let turns = 0;
 	const host = await testHost({
 		discord: false,
@@ -40,7 +44,7 @@ async function boot(teamId: string, primary = "guide") {
 					{ name: "Bo", principal: "bo" },
 				],
 			},
-			team: { id: teamId },
+			team: { id: teamId, formerIds },
 			coordinator: primary,
 			agents: names.map((name) => ({
 				name,
@@ -467,6 +471,43 @@ describeDb("the task ledger on a host", () => {
 });
 
 describeDb("historical task sessions", () => {
+	test("a team move keeps tasks, history and grants together at boot", async () => {
+		const from = crypto.randomUUID();
+		const to = crypto.randomUUID();
+		const first = await boot(from);
+		let task: core.LedgerTask;
+		try {
+			const assigned = await first.owner.create({
+				title: "Move with team",
+				assignee: "scout",
+			});
+			const session = await first.owner.change(assigned, {
+				kind: "newSession",
+			});
+			task = await first.guide.change(session, {
+				kind: "progress",
+				text: "Saved",
+			});
+		} finally {
+			await first.stop();
+		}
+		for (let run = 0; run < 2; run++) {
+			const moved = await boot(to, "guide", [from]);
+			try {
+				expect(await moved.owner.get(task.id)).toEqual(task);
+				expect(await moved.other.get(task.id)).toBeUndefined();
+				expect((await moved.worker(latest(task)).get(task.id))?.progress).toBe(
+					"Saved",
+				);
+				expect(
+					await moved.owner.resolveSession(latest(task).conversationId),
+				).toEqual(latest(task));
+			} finally {
+				await moved.stop();
+			}
+		}
+	}, 20000);
+
 	test("two links on one definition survive completion, archive and a host restart, isolated by owner and team", async () => {
 		const team = crypto.randomUUID();
 		const first = await boot(team);
