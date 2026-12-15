@@ -28,7 +28,6 @@ export async function taskStatus(
 	// Match the board's session order, not the order in which cards appeared.
 	const numbers = new Map<string, number>();
 	for (const task of tasks) {
-		if (task.sessions.length < 2) continue;
 		for (const [index, session] of task.sessions.entries())
 			numbers.set(session.conversationId, index + 1);
 	}

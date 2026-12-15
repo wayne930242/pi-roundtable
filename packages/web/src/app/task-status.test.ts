@@ -268,6 +268,19 @@ describeDb("task status in the coordinator chat", () => {
 		expect((await rest(app, "tasks/status")).status).toBe(403);
 	});
 
+	test("the first card keeps its number when another tab prepares but never starts a second session", async () => {
+		const owner = await app.book();
+		const first = await session(owner, "");
+		await owner.startRun(first.id);
+		const cards = async () =>
+			(await snapshot()).cards.filter((c) => c.taskId === first.task.id);
+		const initial = await cards();
+		expect(initial).toHaveLength(1);
+		expect(initial[0]?.conversationNumber).toBe(1);
+		await owner.change(first.task, { kind: "newSession" });
+		expect(await cards()).toEqual(initial);
+	});
+
 	test("task captions use ledger order even when a conversation never started", async () => {
 		const owner = await app.book();
 		const first = await session(owner, "");
@@ -331,6 +344,7 @@ describeDb("task status in the coordinator chat", () => {
 				placedAt: row.placedAt.toISOString(),
 				updatedAt: row.updatedAt.toISOString(),
 				title: row.taskId === a.task.id ? a.task.title : b.task.title,
+				conversationNumber: 1,
 				agentDisplayName: "Knight scout",
 				character: app.character,
 			})),
