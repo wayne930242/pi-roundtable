@@ -1,0 +1,67 @@
+---
+title: "One turn on the original task link"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks ApprovalCancelled or ApprovalVetoed or RefusalDismissed
+    lg1: Breaks ApproveAgain or ApproveOnce or NoImplicitApproval in some cases
+    lg2: Path to the ApprovalCancelled or ApprovalVetoed or ApproveAgain or ApproveOnce or NoImplicitApproval or RefusalDismissed bug
+  }
+  class lg0 breaks
+  class lg1 mayBreak
+  class lg2 bugPath
+  s0: Approval received
+  s1: Request saved
+  s2: Card working
+  s3: Stop requested
+  s4: Checking assignment
+  s5: Agent archived
+  s6: Request cancelled
+  s7: Waiting for approval
+  s8: Turn dispatched
+  s9: Restored without lease - checking assignment
+  s10: Stopped
+  s11: Dispatch refused
+  s12: Runtime registered
+  s13: Reply ready
+  s14: Reply and files saved
+  [*] --> s0
+  s0 --> s1: record the input
+  s1 --> s2: publish the run
+  s1 --> s3: press Stop
+  s2 --> s4: recheck the request
+  s2 --> s5: archive the agent
+  s3 --> s6: cancel before dispatch
+  s4 --> s5: archive the agent
+  s4 --> s8: dispatch confirmed or dispatch without releasing the held action
+  s5 --> s5: reject the request or reject the stale result
+  s6 --> s7: keep the saved input without publishing
+  s5 --> s9: restore the same agent
+  s7 --> s1: approve again or decline the held action
+  s9 --> s11: reject the request
+  s5 --> s10: restore the same agent
+  s10 --> s1: decline the held action
+  s8 --> s12: begin execution
+  s12 --> s13: runtime returns
+  s13 --> s14: settle the turn
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s4 bugPath
+  class s5 bugPath
+  class s6 bugPath
+  class s7 breaks
+  class s7 bugPath
+  class s8 mayBreak
+  class s8 bugPath
+  class s9 bugPath
+  class s10 bugPath
+  class s11 breaks
+  class s11 bugPath
+  class s12 bugPath
+  class s13 bugPath
+  class s14 breaks
+  class s14 bugPath

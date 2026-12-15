@@ -1,0 +1,48 @@
+---
+title: "One turn on the original task link"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks DispatchCurrent
+    lg1: Path to the DispatchCurrent bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Input available
+  s1: Request saved
+  s2: Card working
+  s3: Checking assignment
+  s4: Replacement working - before lookup
+  s5: Replacement working - checking assignment
+  s6: Turn dispatched
+  s7: Runtime registered
+  s8: Revoked turn dispatched
+  s9: Reply ready
+  s10: Reply and files saved
+  s11: Replacement still working
+  s12: Idle
+  [*] --> s0
+  s0 --> s1: record the input
+  s1 --> s2: publish the run
+  s2 --> s3: recheck the request
+  s2 --> s4: another run takes over
+  s3 --> s5: another run takes over
+  s3 --> s6: dispatch run
+  s4 --> s5: recheck the request
+  s5 --> s8: dispatch run
+  s6 --> s7: begin execution
+  s7 --> s9: runtime returns
+  s8 --> s7: begin execution
+  s9 --> s10: settle the turn
+  s10 --> s1: send fresh input
+  s9 --> s11: reject the stale result
+  s11 --> s12: replacement finishes
+  s12 --> s1: send fresh input
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s5 bugPath
+  class s8 breaks
+  class s8 bugPath

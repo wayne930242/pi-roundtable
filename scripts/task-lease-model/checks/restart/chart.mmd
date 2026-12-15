@@ -1,0 +1,77 @@
+---
+title: "One turn on the original task link"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks NoStrandedCard or StrandedAfterMiss
+    lg1: Path to the NoStrandedCard or StrandedAfterMiss bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Input available
+  s1: Request saved
+  s2: Card working
+  s3: Host lost
+  s4: Checking assignment
+  s5: No card
+  s6: Checking - No card
+  s7: Observer sees a working card
+  s8: Turn dispatched
+  s9: Stop requested by observer
+  s10: Runner confirmed dead
+  s11: No proof of loss
+  s12: Runtime registered
+  s13: No local runtime to stop
+  s14: Only Stop remains
+  s15: Reply ready
+  s16: Reply and files saved
+  s17: Idle
+  s18: Checking - Idle
+  [*] --> s0
+  s0 --> s1: record the input
+  s1 --> s2: publish the run
+  s1 --> s3: lose the process
+  s2 --> s4: recheck the request
+  s2 --> s3: lose the process
+  s3 --> s5: restart and load the card
+  s4 --> s3: lose the process
+  s4 --> s8: dispatch run
+  s5 --> s6: check ownership evidence
+  s3 --> s7: restart and load the card
+  s6 --> s5: refresh the original link
+  s7 --> s9: press Stop without a target id
+  s7 --> s10: check ownership evidence
+  s7 --> s11: check ownership evidence
+  s8 --> s12: begin execution
+  s8 --> s3: lose the process
+  s9 --> s10: check ownership evidence
+  s9 --> s11: check ownership evidence
+  s9 --> s13: Stop returns false
+  s5 --> s1: send fresh input
+  s10 --> s14: refresh the original link
+  s11 --> s2: refresh the original link
+  s12 --> s7: check a live run from another host
+  s12 --> s15: runtime returns
+  s12 --> s3: lose the process
+  s13 --> s10: check ownership evidence
+  s13 --> s11: check ownership evidence
+  s15 --> s16: settle the turn
+  s15 --> s3: lose the process
+  s14 --> s2: Stop returns false
+  s16 --> s3: lose the process
+  s16 --> s1: send fresh input
+  s3 --> s17: restart and load the card
+  s17 --> s18: check ownership evidence
+  s18 --> s17: refresh the original link
+  s17 --> s1: send fresh input
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s7 bugPath
+  class s9 bugPath
+  class s10 bugPath
+  class s13 bugPath
+  class s14 breaks
+  class s14 bugPath

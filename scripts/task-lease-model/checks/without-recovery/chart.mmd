@@ -1,0 +1,33 @@
+---
+title: "One turn on the original task link"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks NoStrandedCard
+    lg1: Path to the NoStrandedCard bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Input available
+  s1: Request saved
+  s2: Card working
+  s3: Host lost
+  s4: Observer sees a working card
+  s5: Runner confirmed dead
+  s6: Only Stop remains
+  [*] --> s0
+  s0 --> s1: record the input
+  s1 --> s2: publish the run
+  s2 --> s3: lose the process
+  s3 --> s4: restart and load the card
+  s4 --> s5: check ownership evidence
+  s5 --> s6: refresh the original link
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s4 bugPath
+  class s5 bugPath
+  class s6 breaks
+  class s6 bugPath

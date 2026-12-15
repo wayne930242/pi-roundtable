@@ -1,0 +1,99 @@
+---
+title: "One turn on the original task link"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks DelayedStop or DispatchCurrent or HelperBound or HelperRace or StopBound
+    lg1: Breaks CancelPending or EarlyStop or MissThenRun in some cases
+    lg2: Path to the CancelPending or DelayedStop or DispatchCurrent or EarlyStop or HelperBound or HelperRace or MissThenRun or StopBound bug
+  }
+  class lg0 breaks
+  class lg1 mayBreak
+  class lg2 bugPath
+  s0: Input available
+  s1: Request saved
+  s2: Card working
+  s3: Stop requested
+  s4: Checking assignment
+  s5: Agent archived
+  s6: Checking Stop
+  s7: Turn dispatched
+  s8: Restored without lease - checking assignment
+  s9: Runtime registered
+  s10: Stop without an identified turn
+  s11: Helper running
+  s12: Revoked turn dispatched
+  s13: Stopped
+  s14: Runtime accepts Stop without a target id
+  s15: Request saved - earlier Stop pending
+  s16: Parent and helper accept Stop without a target id
+  s17: Card working - earlier Stop pending
+  s18: Checking assignment - earlier Stop pending
+  s19: Turn dispatched - earlier Stop pending
+  s20: Runtime registered - earlier Stop pending
+  s21: Fresh turn accepts earlier Stop
+  s22: Fresh helper running
+  s23: Fresh parent and helper accept earlier Stop
+  [*] --> s0
+  s0 --> s1: record the input
+  s1 --> s2: publish the run
+  s1 --> s3: press Stop
+  s2 --> s4: recheck the request
+  s2 --> s3: press Stop
+  s3 --> s1: Stop returns false
+  s4 --> s5: archive the agent
+  s4 --> s7: dispatch run
+  s3 --> s5: archive the agent
+  s3 --> s6: begin the Stop lookup
+  s5 --> s8: restore the same agent
+  s5 --> s5: reject the request or reject the stale result
+  s6 --> s5: archive the agent
+  s7 --> s9: begin execution
+  s8 --> s12: dispatch run
+  s9 --> s10: press Stop without a target id
+  s9 --> s11: start a helper for this turn
+  s5 --> s13: restore the same agent
+  s10 --> s14: runtime accepts Stop
+  s11 --> s11: press Stop without a target id
+  s13 --> s15: send fresh input
+  s11 --> s16: runtime accepts Stop
+  s15 --> s17: publish the run
+  s17 --> s18: recheck the request
+  s18 --> s19: dispatch run
+  s19 --> s20: begin execution
+  s20 --> s21: new runtime accepts earlier Stop
+  s20 --> s22: start a helper for this turn
+  s22 --> s23: new runtime accepts earlier Stop
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 bugPath
+  class s1 mayBreak
+  class s1 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s4 bugPath
+  class s5 bugPath
+  class s6 bugPath
+  class s7 mayBreak
+  class s7 bugPath
+  class s8 bugPath
+  class s9 bugPath
+  class s10 bugPath
+  class s11 bugPath
+  class s12 breaks
+  class s12 bugPath
+  class s13 bugPath
+  class s14 breaks
+  class s14 bugPath
+  class s15 bugPath
+  class s16 breaks
+  class s16 bugPath
+  class s17 bugPath
+  class s18 bugPath
+  class s19 bugPath
+  class s20 bugPath
+  class s21 breaks
+  class s21 bugPath
+  class s22 bugPath
+  class s23 breaks
+  class s23 bugPath
