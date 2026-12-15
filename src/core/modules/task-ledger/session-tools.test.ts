@@ -1,11 +1,15 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import type { ContextWithSystemEvent } from "@earendil-works/pi-coding-agent";
-import * as core from "../../../index.ts";
-import { testHost } from "../../../testing.ts";
 import { PgAgentStore } from "../../agents/agent-store.ts";
 import { AgentServerTeam } from "../../agents/agent-team.ts";
 import { FakeRuntime } from "../../agents/agent-team-fake-runtime.ts";
+import { agentRoomKey } from "../../agents/team-keys.ts";
+import { TASK_LEDGER, taskLedger } from "../../builtin/task-ledger.ts";
+import { NO_ATTACHMENTS } from "../../domain/attachment.ts";
+import type { ChannelKey } from "../../domain/sessions.ts";
+import { SYSTEM_PRINCIPAL } from "../../identity/principal-store.ts";
+import { AGENTS, IDENTITY } from "../../plugin-api/services.ts";
 import {
 	memoryProjection,
 	summaryProjection,
@@ -18,6 +22,7 @@ import {
 	registeredTools,
 	toolNamed,
 } from "../../testing/run-tool.ts";
+import { testHost } from "../../testing/test-host.ts";
 
 const managerNames = [
 	"task_archive",
@@ -31,7 +36,7 @@ const managerNames = [
 	"task_search",
 ];
 const workerNames = ["task_current", "task_defer", "task_report"];
-const room = (name: string) => core.agentRoomKey("desk", name);
+const room = (name: string) => agentRoomKey("desk", name);
 const home = (name: string) => ({
 	name,
 	session: room(name),
@@ -70,7 +75,7 @@ async function boot() {
 			},
 		},
 		plugins: [
-			core.taskLedger(),
+			taskLedger(),
 			{
 				name: "desk",
 				setup: () => ({
@@ -89,7 +94,7 @@ async function boot() {
 	});
 	try {
 		const { services, logger } = host.context;
-		const { team, directory } = services.get(core.AGENTS);
+		const { team, directory } = services.get(AGENTS);
 		if (!(team instanceof AgentServerTeam))
 			throw new Error("expected agent team");
 		const deadline = Date.now() + 3000;
@@ -99,14 +104,14 @@ async function boot() {
 		)
 			await Bun.sleep(10);
 		expect(team.coordinator()).toBe("guide");
-		const identity = services.get(core.IDENTITY);
+		const identity = services.get(IDENTITY);
 		const ada = await identity.speakerFor("ada");
 		const bo = await identity.speakerFor("bo");
-		const ledger = services.get(core.TASK_LEDGER);
+		const ledger = services.get(TASK_LEDGER);
 		const book = ledger.forOwner(ada);
 		const { plan } = host.context.sessions();
 		const direct = (speaker = ada, name = "guide") =>
-			team.answerOwner(room(name), speaker, "hi", "hi", core.NO_ATTACHMENTS);
+			team.answerOwner(room(name), speaker, "hi", "hi", NO_ATTACHMENTS);
 		const last = () => {
 			const turn = runtime.turns.at(-1);
 			if (!turn) throw new Error("expected an agent turn");
@@ -335,7 +340,7 @@ describeDb("opt-in ledger tools on agent turns", () => {
 		expect(await call("task_get", forged)).not.toContain(task.title);
 		for (const speaker of [
 			{ ...h.ada, tier: "member" as const },
-			{ ...h.ada, principalId: core.SYSTEM_PRINCIPAL },
+			{ ...h.ada, principalId: SYSTEM_PRINCIPAL },
 		]) {
 			await h.direct(speaker);
 			await denied();
@@ -449,14 +454,14 @@ describeDb("opt-in ledger tools on agent turns", () => {
 		expect(await h.book.get(a.id)).toEqual(back);
 	});
 
-	test("startup requires no conditional tools; ordinary places, party seats and false homes register none", async () => {
+	test("startup requires no conditional tools; ordinary places, group seats and false homes register none", async () => {
 		const { plan, requiredTools: required } = h.host.context.sessions();
 		expect(
 			requiredTools(required, plan, h.host.context.logger).filter(taskTool),
 		).toEqual([]);
 		await h.direct(h.ada, "scout");
 		expect(h.selected()).toEqual([]);
-		const { directory } = h.host.context.services.get(core.AGENTS);
+		const { directory } = h.host.context.services.get(AGENTS);
 		if (!(directory instanceof PgAgentStore))
 			throw new Error("expected host store");
 		await directory.createAgent({
@@ -466,7 +471,7 @@ describeDb("opt-in ledger tools on agent turns", () => {
 			parent: "guide",
 		});
 		const conversationId = crypto.randomUUID();
-		const channel: core.ChannelKey = `agenttask:${conversationId}`;
+		const channel: ChannelKey = `agenttask:${conversationId}`;
 		const taskScope = {
 			home: channel,
 			session: channel,
@@ -477,8 +482,8 @@ describeDb("opt-in ledger tools on agent turns", () => {
 			home("scout"),
 			home("helper"),
 			{ ...taskScope, name: "helper" },
-			{ ...taskScope, name: "guide", group: "party" },
-			{ ...home("guide"), group: "party" },
+			{ ...taskScope, name: "guide", group: "crew" },
+			{ ...home("guide"), group: "crew" },
 			{ ...home("scout"), name: "guide" },
 			{ ...home("guide"), session: room("scout") },
 		]) {
