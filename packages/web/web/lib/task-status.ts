@@ -4,7 +4,7 @@ import type {
 	TaskStatusCardView,
 	TaskStatusView,
 } from "../../src/api-types.ts";
-import { ApiFailure, request } from "./api.ts";
+import { ApiFailure, taskRequest } from "./api.ts";
 import { store, useSelector } from "./app-store.ts";
 import { frameListeners } from "./frame-taps.ts";
 import type { TimelineItem } from "./rooms.ts";
@@ -65,9 +65,13 @@ export function useTaskStatus(enabled: boolean): readonly Card[] {
 			const sequence = ++asked;
 			let incoming: readonly Card[];
 			try {
-				const result = await request<TaskStatusView>("tasks/status", {
-					signal: controller.signal,
-				});
+				const result = await taskRequest<TaskStatusView>(
+					owner,
+					"tasks/status",
+					{
+						signal: controller.signal,
+					},
+				);
 				incoming = result.cards;
 			} catch (failure) {
 				const status =

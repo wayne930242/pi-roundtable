@@ -150,6 +150,23 @@ describeDb("task metadata in the owner app", () => {
 		}
 	});
 
+	test("an old tab cannot read or write the newly signed-in owner's book", async () => {
+		const headers = { "x-task-principal": principal("other") };
+		const title = "Draft from a different tab";
+		const statuses = [];
+		for (const path of ["tasks?previews=1", "tasks/status"])
+			statuses.push((await rest(app, path, { headers })).status);
+		statuses.push(
+			(await rest(app, "tasks", { headers, ...post({ title }) })).status,
+		);
+		const current = await rest(app, "tasks", { who: "other", headers });
+		expect(current.status).toBe(200);
+		expect(statuses).toEqual([403, 403, 403]);
+		for (const who of ["owner", "other"])
+			expect((await list(title, who)).tasks).toEqual([]);
+		expect(app.turns()).toBe(0);
+	});
+
 	test("blank, edit, assign and record progress without opening a room, session or turn", async () => {
 		const rooms = async () =>
 			((await (await rest(app, "rooms")).json()) as RoomsView).rooms.map(
@@ -309,7 +326,13 @@ describeDb("task metadata in the owner app", () => {
 			change: { kind: "assign", agent: "guide" },
 		});
 		expect(next.sessions).toEqual([
-			{ ...old, createdAt: old.createdAt.toISOString() },
+			{
+				conversationId: old.conversationId,
+				taskId: first.id,
+				agent: "scout",
+				assignmentVersion: linked.assignmentVersion,
+				createdAt: old.createdAt.toISOString(),
+			},
 		]);
 		expect(next.history[1]?.change).toEqual({ kind: "newSession" });
 		expect((await list("Old assignment")).tasks[0]?.sessions).toEqual(
@@ -405,14 +428,14 @@ describeDb("task metadata in the owner app", () => {
 		await chat.run("Check the answers.");
 		const page = await book.history(link.conversationId);
 		const last = page?.messages.at(-1);
-		if (!last) throw new Error("missing conversation history");
+		if (!page || !last) throw new Error("missing conversation history");
 		const before = app.turns();
 		const path = "tasks?previews=1&query=Board%20preview";
 		const result = (await (await rest(app, path)).json()) as TasksView;
 		expect(result.tasks[0]?.sessions[0]?.preview).toEqual({
 			text: last.text,
 			at: last.at.toISOString(),
-			count: page?.messages.length,
+			count: page.messages.length,
 		});
 		expect(
 			(await list("Board preview")).tasks[0]?.sessions[0]?.preview,

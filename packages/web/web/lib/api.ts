@@ -115,6 +115,19 @@ export async function request<T>(
 	return body as T;
 }
 
+/** Use the owner captured when this view connected, not the current browser login. */
+export function taskRequest<T>(
+	owner: string,
+	path: string,
+	init: Omit<RequestInit, "headers"> = {},
+): Promise<T> {
+	return request<T>(path, {
+		...init,
+		mode: "same-origin",
+		headers: { "x-task-principal": encodeURIComponent(owner) },
+	});
+}
+
 export const api = {
 	config: () => request<ConfigView>("config"),
 	skills: () => request<SkillView[]>("skills"),
