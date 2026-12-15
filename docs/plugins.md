@@ -3534,8 +3534,11 @@ Only the owner and coordinator can look up those earlier links.
 
 #### Show the status of a task conversation
 
-Inside the conversation queue, call `await book.startRun(conversationId)` once when the verified turn starts.
+When `team.taskConversation` receives a ledger view, the team calls `book.startRun(conversationId)` once the queued turn passes its access checks.
 Opening a conversation or assigning a task creates no card.
+A custom `TaskSessionResolver` can omit `startRun` or return a `TaskTurnLease` for the team to update and finish.
+
+If a plugin runs its own queue instead, call `await book.startRun(conversationId)` once at the start of each verified turn.
 The returned `TaskRunLease` accepts activity labels, never tool arguments or reply text.
 Number events at the source, starting at one for each turn.
 For example, call `await lease.update(1, "writing")` and then `await lease.finish(2, "idle")` when the agent finishes its reply.
@@ -5304,6 +5307,7 @@ Import from the entries listed below; source area files are internal.
 | `TaskSessionResolver` | `pi-roundtable` | type |
 | `TaskStatusCard` | `pi-roundtable` | type |
 | `TaskSummary` | `pi-roundtable` | type |
+| `TaskTurnLease` | `pi-roundtable` | type |
 | `THE_SPEAKER` | `pi-roundtable` | value |
 | `THREADS` | `pi-roundtable` | value |
 | `TIERS` | `pi-roundtable` | value |

@@ -466,6 +466,7 @@ export type {
 	OpenTaskConversation,
 	TaskConversation,
 	TaskSessionResolver,
+	TaskTurnLease,
 } from "./core/plugin-api/task-conversation.ts";
 export type {
 	DirectChannelProvider,
