@@ -1,9 +1,12 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { LedgerTask, TaskLedger, TaskLedgerView } from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
+import { Gate } from "../gate.ts";
 import { until } from "../testing/app-fixture.ts";
-import { rest } from "../testing/e-host.ts";
+import { ORIGIN, rest } from "../testing/e-host.ts";
 import { boot, principal } from "../testing/task-runs-host.ts";
+import { TaskConversations } from "./task-conversations.ts";
+import { TaskApi } from "./task-routes.ts";
 
 const post = (body: unknown) => ({
 	method: "POST",
@@ -272,6 +275,115 @@ describeDb("task admission after an account is unlinked", () => {
 			} finally {
 				off();
 			}
+		});
+	}
+
+	for (const phase of ["history", "dispatch"]) {
+		for (const lost of ["link", "credential", "expiry", "revision"]) {
+			test(`losing ${lost} in the last live lookup vetoes handoff ${phase}`, async () => {
+				const { task, id, path } = await prepared();
+				const before = app.turns.length;
+				const expiry = app.expiresAt.getTime();
+				let published = false;
+				let interrupted = false;
+				const off = await app.book.onStatusChange(() => {
+					published = true;
+				});
+				onBook((book) => {
+					const resolve = book.resolveSession;
+					let lookups = 0;
+					book.resolveSession = async (key) => {
+						const live = await resolve(key);
+						// Route, open, dequeue, then the check before recording the handoff.
+						if (
+							interrupted ||
+							!(phase === "history" ? ++lookups === 4 : published)
+						)
+							return live;
+						interrupted = true;
+						if (lost === "link") loseLink();
+						else if (lost === "credential") app.actor.subject = "other";
+						else if (lost === "expiry") app.expiresAt.setTime(0);
+						else
+							await app.book.change(task, {
+								kind: "edit",
+								title: task.title,
+								description: "not the admitted handoff",
+							});
+						return live;
+					};
+				});
+				try {
+					const response = await rest(
+						app,
+						`${path}/start`,
+						post(revision(task)),
+					);
+					expect(interrupted).toBe(true);
+					expect(app.turns.length).toBe(before);
+					expect(
+						(await app.book.history(id))?.messages.map((m) => m.role),
+					).toEqual(phase === "dispatch" ? ["handoff"] : []);
+					expect(
+						(await app.book.statusCards()).find((c) => c.conversationId === id)
+							?.status,
+					).toBe(phase === "dispatch" ? "blocked" : undefined);
+					if (lost === "revision") expect(response.status).toBe(409);
+					else await hidden(response);
+				} finally {
+					off();
+					app.expiresAt.setTime(expiry);
+				}
+			});
+		}
+	}
+
+	for (const logout of ["current", "another"]) {
+		test(`the ${logout} session ends during stop's final lookup`, async () => {
+			const { task, path } = await prepared();
+			const before = app.stops.length;
+			const ended = new Set<(session: string) => void>();
+			const visitor = {
+				principal: { id: owner, displayName: "Owner", disabled: false },
+				speakerId: app.speaker.id,
+				tier: "owner" as const,
+				roles: [],
+			};
+			let active = true;
+			const api = new TaskApi(
+				app.ledger,
+				{ agents: () => [] },
+				{
+					recheck: async () =>
+						active ? { visitor } : { refusal: "signed out", status: 401 },
+				},
+				new Gate({ registry: { steps: () => [], waived: async () => false } }),
+				new TaskConversations(app.team, ORIGIN),
+				ended,
+			);
+			onBook((book) => {
+				let lookups = 0;
+				book.resolveSession = after(book.resolveSession, () => {
+					if (++lookups !== 3) return;
+					active = logout !== "current";
+					for (const notify of ended) notify(logout);
+				});
+			});
+			const request = new Request(`${ORIGIN}/${path}/stop`, {
+				...post({ assignmentVersion: task.assignmentVersion }),
+				headers: { origin: ORIGIN },
+			});
+			const result = api.handle(
+				request,
+				`api/${path}/stop`.split("/"),
+				{ visitor, session: "current" },
+				app.speaker,
+			);
+			if (logout === "current")
+				await expect(result).rejects.toMatchObject({ status: 404 });
+			else expect((await result).status).toBe(200);
+			expect(app.stops.length - before).toBe(logout === "current" ? 0 : 1);
+			expect(ended.size).toBe(0);
 		});
 	}
 

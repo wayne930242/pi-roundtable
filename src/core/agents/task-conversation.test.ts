@@ -352,6 +352,47 @@ describeDb("task conversations", () => {
 		expect(fx.runtime.turns).toHaveLength(1);
 	});
 
+	test("a late veto leaves a pending approval untouched even without a history writer or lease", async () => {
+		as();
+		const ledger = manager();
+		let armed = false;
+		let stale = false;
+		const a = await fx.team.taskConversation(
+			OWNER_SPEAKER,
+			{
+				async resolveSession(id) {
+					const live = await ledger.resolveSession(id);
+					if (armed) stale = true;
+					return live;
+				},
+			},
+			A,
+		);
+		const pending = held(OWNER_SPEAKER.principalId);
+		fx.runtime.held.set(a.channel, pending);
+		await expect(
+			a.run(
+				"yes",
+				async () => {
+					armed = true;
+				},
+				() => stale,
+			),
+		).rejects.toThrow(AgentError);
+		expect(stale).toBe(true);
+		expect(fx.runtime.turns).toHaveLength(0);
+		expect(fx.runtime.held.get(a.channel)).toBe(pending);
+		await a.handoff("yes", undefined, () => false);
+		expect(fx.runtime.turns[0]?.confirmed).not.toBe(true);
+		await a.run("yes", undefined, () => false);
+		expect(fx.runtime.turns[1]?.confirmed).toBe(true);
+		ledger.sessions.delete(A);
+		await expect(a.run("yes", undefined, () => false)).rejects.toThrow(
+			AgentError,
+		);
+		expect(fx.runtime.turns).toHaveLength(2);
+	});
+
 	test("a Pi task handoff neither spends nor cancels a held call before the human answers", async () => {
 		as();
 		const ledger = manager();
