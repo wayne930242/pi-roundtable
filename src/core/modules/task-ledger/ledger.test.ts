@@ -1,27 +1,33 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import * as core from "../../../index.ts";
-import { testHost } from "../../../testing.ts";
 import { AgentServerTeam } from "../../agents/agent-team.ts";
+import { agentRoomKey } from "../../agents/team-keys.ts";
+import { TASK_LEDGER, taskLedger } from "../../builtin/task-ledger.ts";
+import type { ChannelKey } from "../../domain/sessions.ts";
+import { SYSTEM_PRINCIPAL } from "../../identity/principal-store.ts";
+import type { Speaker } from "../../identity/speakers.ts";
+import { AGENTS, IDENTITY } from "../../plugin-api/services.ts";
 import { describeDb } from "../../testing/database.ts";
 import {
 	callRegisteredTool,
 	registeredTools,
 	toolNamed,
 } from "../../testing/run-tool.ts";
+import { testHost } from "../../testing/test-host.ts";
+import type * as tasks from "./ledger.ts";
 import { transitions } from "./transitions.ts";
 
 const names = ["guide", "scout", "scribe"];
-const room = (name: string) => core.agentRoomKey("desk", name);
-function turn(speaker: core.Speaker, name: string) {
+const room = (name: string) => agentRoomKey("desk", name);
+function turn(speaker: Speaker, name: string) {
 	const home = room(name);
 	return { speaker, channel: home, agent: { name, home, session: home } };
 }
 
 function delegated(
-	speaker: core.Speaker,
-	{ agent: name, conversationId, taskId }: core.TaskSession,
+	speaker: Speaker,
+	{ agent: name, conversationId, taskId }: tasks.TaskSession,
 ) {
-	const home: core.ChannelKey = `agenttask:${conversationId}`;
+	const home: ChannelKey = `agenttask:${conversationId}`;
 	return {
 		speaker,
 		channel: home,
@@ -29,7 +35,7 @@ function delegated(
 	};
 }
 
-function latest(task: core.TaskSummary) {
+function latest(task: tasks.TaskSummary) {
 	const session = task.sessions.at(-1);
 	if (!session) throw new Error("expected a new session");
 	return session;
@@ -59,7 +65,7 @@ async function boot(
 			})),
 		},
 		plugins: [
-			core.taskLedger(),
+			taskLedger(),
 			{
 				name: "desk",
 				setup: () => ({
@@ -83,7 +89,7 @@ async function boot(
 	});
 	try {
 		const { services } = host.context;
-		const server = services.get(core.AGENTS);
+		const server = services.get(AGENTS);
 		const deadline = Date.now() + 3000;
 		while (
 			names.some((name) => !server.directory.agent(name)) &&
@@ -91,11 +97,11 @@ async function boot(
 		)
 			await Bun.sleep(10);
 		expect(server.team.coordinator()).toBe(primary);
-		const identity = services.get(core.IDENTITY);
+		const identity = services.get(IDENTITY);
 		const ada = await identity.speakerFor("ada");
 		const bo = await identity.speakerFor("bo");
-		expect(core.TASK_LEDGER.id).toBe("roundtable.task-ledger");
-		const ledger = services.get(core.TASK_LEDGER);
+		expect(TASK_LEDGER.id).toBe("roundtable.task-ledger");
+		const ledger = services.get(TASK_LEDGER);
 		return {
 			ledger,
 			server,
@@ -105,7 +111,7 @@ async function boot(
 			other: ledger.forOwner(bo),
 			guide: ledger.forTurn(turn(ada, "guide")),
 			scout: ledger.forTurn(turn(ada, "scout")),
-			worker: (session: core.TaskSession) =>
+			worker: (session: tasks.TaskSession) =>
 				ledger.forTurn(delegated(ada, session)),
 			turns: () => turns,
 			host,
@@ -211,7 +217,7 @@ describeDb("the task ledger on a host", () => {
 		for (const scope of [
 			undefined,
 			turn(h.ada, "guide").agent,
-			{ ...agent, group: "party" },
+			{ ...agent, group: "shared" },
 		]) {
 			const names = (await h.host.sessionTools(scope)).flatMap(
 				(entry) => entry.tools,
@@ -303,7 +309,7 @@ describeDb("the task ledger on a host", () => {
 			h.ledger.forTurn({ ...worker, channel: room("guide") }),
 			h.ledger.forTurn(turn(h.ada, "absent")),
 			h.ledger.forTurn(turn({ ...h.ada, principalId: "nobody" }, "guide")),
-			h.ledger.forOwner({ ...h.ada, principalId: core.SYSTEM_PRINCIPAL }),
+			h.ledger.forOwner({ ...h.ada, principalId: SYSTEM_PRINCIPAL }),
 			h.ledger.forOwner({ ...h.ada, tier: "member" }),
 		])
 			await expect(view.list()).rejects.toMatchObject({ code: "denied" });
@@ -497,7 +503,7 @@ describeDb("the task ledger on a host", () => {
 		expect(task.history).toHaveLength(25);
 	});
 
-	const changes: Record<core.TaskChange["kind"], core.TaskChange> = {
+	const changes: Record<tasks.TaskChange["kind"], tasks.TaskChange> = {
 		assign: { kind: "assign", agent: "scribe" },
 		edit: { kind: "edit", title: "Changed", description: "New" },
 		progress: { kind: "progress", text: "More" },
@@ -506,7 +512,7 @@ describeDb("the task ledger on a host", () => {
 		archive: { kind: "archive" },
 		reopen: { kind: "reopen" },
 	};
-	async function at(status: core.TaskSummary["status"]) {
+	async function at(status: tasks.TaskSummary["status"]) {
 		const initial = await h.owner.create({ assignee: "scout" });
 		if (status === "open") return initial;
 		return h.owner.change(initial, {
@@ -574,7 +580,7 @@ describeDb("historical task sessions", () => {
 		const from = crypto.randomUUID();
 		const to = crypto.randomUUID();
 		const first = await boot(from);
-		let task: core.LedgerTask;
+		let task: tasks.LedgerTask;
 		try {
 			const assigned = await first.owner.create({
 				title: "Move with team",
@@ -610,7 +616,7 @@ describeDb("historical task sessions", () => {
 	test("two links on one definition survive completion, archive and a host restart, isolated by owner and team", async () => {
 		const team = crypto.randomUUID();
 		const first = await boot(team);
-		let archived: core.LedgerTask;
+		let archived: tasks.LedgerTask;
 		try {
 			const task = await first.owner.create({
 				title: "Original",

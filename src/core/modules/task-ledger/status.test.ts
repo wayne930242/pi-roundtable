@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import * as core from "../../../index.ts";
-import { testHost } from "../../../testing.ts";
+import { agentRoomKey } from "../../agents/team-keys.ts";
+import { TASK_LEDGER, taskLedger } from "../../builtin/task-ledger.ts";
+import type { ChannelKey } from "../../domain/sessions.ts";
+import { AGENTS, IDENTITY } from "../../plugin-api/services.ts";
 import { describeDb } from "../../testing/database.ts";
+import { testHost } from "../../testing/test-host.ts";
+import type { LedgerTask, TaskLedgerView, TaskStatusCard } from "./ledger.ts";
 import { statusFlow } from "./status-flow.ts";
 
 async function boot(team: string) {
@@ -23,7 +27,7 @@ async function boot(team: string) {
 			})),
 		},
 		plugins: [
-			core.taskLedger(),
+			taskLedger(),
 			{
 				name: "desk",
 				setup: () => ({
@@ -42,14 +46,14 @@ async function boot(team: string) {
 	});
 	try {
 		const { services } = host.context;
-		const server = services.get(core.AGENTS);
+		const server = services.get(AGENTS);
 		const deadline = Date.now() + 3000;
 		while (!server.directory.agent("scout") && Date.now() < deadline)
 			await Bun.sleep(10);
-		const identity = services.get(core.IDENTITY);
+		const identity = services.get(IDENTITY);
 		const ada = await identity.speakerFor("ada");
-		const ledger = services.get(core.TASK_LEDGER);
-		const home = core.agentRoomKey("desk", "guide");
+		const ledger = services.get(TASK_LEDGER);
+		const home = agentRoomKey("desk", "guide");
 		const turn = {
 			speaker: ada,
 			channel: home,
@@ -71,7 +75,7 @@ async function boot(team: string) {
 	}
 }
 
-async function session(book: core.TaskLedgerView, task?: core.LedgerTask) {
+async function session(book: TaskLedgerView, task?: LedgerTask) {
 	const next = await book.change(
 		task ?? (await book.create({ assignee: "scout" })),
 		{ kind: "newSession" },
@@ -81,7 +85,7 @@ async function session(book: core.TaskLedgerView, task?: core.LedgerTask) {
 	return { task: next, id: link.conversationId };
 }
 
-async function card(book: core.TaskLedgerView, id: string) {
+async function card(book: TaskLedgerView, id: string) {
 	const matches = (await book.statusCards()).filter(
 		(row) => row.conversationId === id,
 	);
@@ -291,10 +295,10 @@ describeDb("status of a started ledger conversation", () => {
 		expect((await card(owner, fresh)).status).toBe("running");
 	});
 
-	test("only managers of this ledger may start, list or subscribe; no Party, delegated session or forged owner", async () => {
+	test("only managers of this ledger may start, list or subscribe; no group, delegated session or forged owner", async () => {
 		const { owner, turn, ledger, ada } = h;
 		const { task, id } = await session(owner);
-		const home: core.ChannelKey = `agenttask:${id}`;
+		const home: ChannelKey = `agenttask:${id}`;
 		const worker = ledger.forTurn({
 			speaker: ada,
 			channel: home,
@@ -303,14 +307,14 @@ describeDb("status of a started ledger conversation", () => {
 				home,
 				session: home,
 				task: { taskId: task.id, conversationId: id },
-			} as core.AgentTurnScope,
+			},
 		});
 		expect((await worker.get(task.id))?.id).toBe(task.id);
-		const group = { ...turn.agent, group: "party" };
+		const group = { ...turn.agent, group: "shared" };
 		for (const view of [
 			worker,
 			ledger.forTurn({ ...turn, agent: group }),
-			ledger.forTurn({ ...turn, channel: "party:other" }),
+			ledger.forTurn({ ...turn, channel: "shared:other" }),
 			ledger.forOwner({ ...ada, principalId: "stranger" }),
 			ledger.forOwner({ ...ada, tier: "member" }),
 		]) {
@@ -322,7 +326,7 @@ describeDb("status of a started ledger conversation", () => {
 			});
 			await expect(view.startRun(id)).rejects.toMatchObject({ code: "denied" });
 		}
-		for (const invalid of ["party:other", home, crypto.randomUUID()])
+		for (const invalid of ["shared:other", home, crypto.randomUUID()])
 			await expect(owner.startRun(invalid)).rejects.toMatchObject({
 				code: "not-found",
 			});
@@ -336,7 +340,7 @@ describeDb("status of a started ledger conversation", () => {
 	test("notifications invalidate only the current book after commit; failed listeners do not roll it back", async () => {
 		const { owner, guide, other } = h;
 		const { id, task } = await session(owner);
-		const observed: Promise<core.TaskStatusCard>[] = [];
+		const observed: Promise<TaskStatusCard>[] = [];
 		const elsewhere: string[] = [];
 		const off = await guide.onStatusChange(() => {
 			observed.push(card(guide, id));
@@ -472,7 +476,7 @@ describeDb("recovering status after a disconnect", () => {
 	test("one snapshot restores both positions and revisions after restart, never on a different team", async () => {
 		const team = crypto.randomUUID();
 		const first = await boot(team);
-		let before: core.TaskStatusCard[];
+		let before: TaskStatusCard[];
 		let id: string;
 		try {
 			const a = await session(first.owner);
