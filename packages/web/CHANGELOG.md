@@ -5,6 +5,37 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.61.0] - 2026-12-16
+
+### Added
+
+- Owners can open the task board from the coordinator chat, assign a rule now and start work later. They can also reopen a completed or archived task in its original conversation and download files from earlier replies.
+- The coordinator chat opens full screen at the app root when `appearance.openCoordinator` is on and the room is listed. On hosts with a task board, each task conversation has one status card that opens that conversation. Routine updates stay in place, and a card that moves to the end leaves the message you’re reading in view.
+- Hosts can set `appearance.openCoordinator` to `true` to tell the web app to open the coordinator’s room on entry if the visitor can see it. The configured home list remains the fallback.
+- The owner's task list can show where each conversation left off without loading the full transcript. `book.list({ previews: true })` returns a short preview and message count for each conversation with messages. Assigned workers receive neither.
+- With `appearance.openCoordinator` on and `taskLedger()` registered before the web console, each owner can search and manage their own tasks through `api/tasks`. An owner can save a blank task or assign it to a knight without opening a session or starting a turn.
+- The task board lets you search past tasks and read a paused conversation without waking its knight. Each conversation keeps its own draft while you switch between tasks.
+- With `appearance.openCoordinator` and `taskLedger()` enabled, the coordinator chat refreshes each owner’s status cards from `GET api/tasks/status` on reconnect. The owner’s sockets receive a `task_status_changed` signal without task contents.
+- Owners can open separate conversations for the same task through `api/tasks/:id/sessions` and stop a turn in one without interrupting the others. They can resume a completed or archived task in its original conversation, or read earlier conversations and download their files without restarting work. If the task changes or the login expires while a request waits, the knight does not start that turn.
+- A task card opens the conversation it names, even after reassignment. Switching conversations on the task board keeps each draft with its own conversation.
+- You can create a blank task and choose a rule later without starting work. When you reassign a task, the new knight receives only the summary you write, not the previous conversation.
+
+### Fixed
+
+- If you stop a task message before it reaches the conversation history, the web app keeps your text as an editable draft in that conversation. It does not mark the draft as failed or resend it automatically. Messages already in the history stay there without a second copy in the composer. Plugins can check for `unsaved: true` on a stopped `TaskConversation.run` result to tell when the ledger never recorded the message.
+- Status cards in the coordinator chat show “Untitled task” for a blank title and use the knight’s display name when available. If a task has several conversations, each card shows the same conversation number as the task board.
+- Task cards show the conversation number from the first turn, so opening another conversation in a different tab no longer leaves the first card unnumbered.
+- New task handoffs use the web console’s language for the task, description and handoff labels.
+- Stop now applies only to the task turn shown when the owner pressed it, including that turn’s helpers. If the request has been saved but has not started, Stop cancels it and keeps the message in the conversation. Restoring a knight or starting another turn can no longer send a revoked request to the runtime. A pending action still needs a fresh decision from the owner.
+- Archiving a knight now marks interrupted task conversations as stopped. After restoring the knight, the owner can send a message in the same conversation without starting a new one.
+- When the host confirms that the process running a task turn has exited, the owner can type again in the same conversation. The card stays in place, and the host keeps the saved message without sending it again.
+- If another tab switches accounts, the old tab can no longer load the new account’s task cards or save a draft to its task list.
+
+### Security
+
+- Room progress no longer previews task ledger arguments, and the web console omits ledger calls and results from live and archived transcripts. Plugins can identify these tools with `isLedgerTool` from `pi-roundtable`.
+- The web console now rechecks required account links before saving changes or returning private task data. If an owner unlinks a required account or signs out of the current OIDC session while the core checks a task assignment, the console uses the new synchronous veto on `TaskConversation` to prevent the pending request from recording a message, starting a turn or stopping one.
+
 ## [0.60.0] - 2026-12-15
 
 - Release in lockstep with pi-roundtable 0.60.0 (Agent inbox for handoffs and sandbox reports); no package-specific behavior changes.
