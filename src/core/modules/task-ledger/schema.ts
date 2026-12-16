@@ -48,6 +48,16 @@ export const ledgerMigration: Migration = {
 	},
 };
 
+export const workDraftsMigration: Migration = {
+	name: "work-drafts",
+	async up(sql) {
+		// NULL keeps every existing task (including those with multiple links) on its
+		// original path. The locator and confirmed snapshot move with the owning task.
+		await sql`ALTER TABLE ledger_tasks ADD COLUMN IF NOT EXISTS work jsonb
+			CHECK (jsonb_typeof(work) = 'object')`;
+	},
+};
+
 export const requestsMigration: Migration = {
 	name: "turn-requests",
 	async up(sql) {

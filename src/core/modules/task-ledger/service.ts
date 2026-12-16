@@ -4,7 +4,9 @@ import {
 	bindTaskTurnGuard,
 	markTaskLease,
 } from "../../domain/task-turn-guard.ts";
+import { lockOwner } from "../../identity/owner-lock.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
+import type { Speaker } from "../../identity/speakers.ts";
 import { type Actor, type Book, bindActor, type LedgerHost } from "./access.ts";
 import {
 	applyChange,
@@ -39,6 +41,7 @@ import {
 	reopen,
 	turnGuard,
 } from "./turn-requests.ts";
+import { draft, draftStarter, type Opening } from "./work-drafts.ts";
 
 function checkRevision(id: string, version: number) {
 	text(id);
@@ -59,22 +62,31 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 	}
 	function view(
 		authorize: ReturnType<typeof bindActor>,
-		identity?: IdentityRef,
+		owner?: Speaker & { identity?: IdentityRef },
+		opening?: Opening,
 	): TaskLedgerView {
-		async function run<T>(
-			operation: (tx: TransactionSQL, actor: Actor) => Promise<T>,
-		): Promise<T> {
+		const identity = owner?.identity;
+		type Operation<T> = (tx: TransactionSQL, actor: Actor) => Promise<T>;
+		async function transaction<T>(operation: Operation<T>): Promise<T> {
 			// The identity service can need this same pool. Do not hold a connection waiting for it.
 			const verify = await authorize();
 			return sql.begin(async (tx) => operation(tx, await verify(tx)));
 		}
+		// Do not serve a stale linked login. Take this lock after the operation's
+		// task and definition locks, as at admission, and before returning any data.
+		function run<T>(operation: Operation<T>) {
+			return transaction(async (tx, actor) => {
+				const result = await operation(tx, actor);
+				if (owner && !(await lockOwner(tx, actor.owner, identity)))
+					throw new TaskLedgerError("denied");
+				return result;
+			});
+		}
 		async function write<T>(
-			operation: (
-				tx: TransactionSQL,
-				actor: Actor,
-			) => Promise<{ result: T; changed: boolean }>,
+			operation: Operation<{ result: T; changed: boolean }>,
+			execute = transaction,
 		) {
-			const { result, changed, actor } = await run(async (tx, actor) => ({
+			const { result, changed, actor } = await execute(async (tx, actor) => ({
 				...(await operation(tx, actor)),
 				actor,
 			}));
@@ -85,13 +97,17 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		// Only the issuing view can settle a recorded reply with this exact lease.
 		const leases = new WeakMap<object, string>();
 		const scoped: TaskLedgerView = {
+			startDraft: draftStarter(host, owner, (start) =>
+				view(authorize, owner, start),
+			),
 			async create(input = {}) {
 				const values = {
 					title: text(input.title ?? ""),
 					description: text(input.description ?? ""),
 					assignee: input.assignee == null ? null : text(input.assignee),
 				};
-				return run((tx, actor) => createTask(tx, host, actor, values));
+				const work = draft(input.work);
+				return run((tx, actor) => createTask(tx, host, actor, values, work));
 			},
 			async defer(input) {
 				const title = text(input?.title);
@@ -102,8 +118,9 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 			async change({ id, version }, input) {
 				const change = command(input);
 				checkRevision(id, version);
-				return write((tx, actor) =>
-					applyChange(tx, host, actor, id, version, change),
+				return write(
+					(tx, actor) => applyChange(tx, host, actor, id, version, change),
+					run,
 				);
 			},
 			async get(id) {
@@ -138,8 +155,9 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 			async reopenSession({ id, version }, conversationId) {
 				checkRevision(id, version);
 				text(conversationId);
-				return write((tx, actor) =>
-					reopen(tx, host, actor, id, version, conversationId),
+				return write(
+					(tx, actor) => reopen(tx, host, actor, id, version, conversationId),
+					run,
 				);
 			},
 			async resolveSession(conversationId) {
@@ -167,8 +185,11 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 								throw new TaskLedgerError("not-found");
 							return { result: false, changed: false };
 						}
-						if (event.kind === "start")
+						if (event.kind === "start") {
+							if (owner && !(await lockOwner(tx, actor.owner, identity)))
+								throw new TaskLedgerError("denied");
 							await beginPublication(tx, conversationId, row.version, issued);
+						}
 						const outcome = await project(tx, actor, conversationId, event);
 						return {
 							result: outcome !== "stale",
@@ -225,10 +246,22 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				};
 			},
 		};
-		bindTaskHistory(scoped, historyWriter(host, write, leases));
+		bindTaskHistory(
+			scoped,
+			historyWriter(host, write, leases, opening?.conversationId, identity),
+		);
 		bindTaskTurnGuard(
 			scoped,
-			turnGuard(host, ledger, scoped, leases, run, write, identity),
+			turnGuard(
+				host,
+				ledger,
+				scoped,
+				leases,
+				transaction,
+				write,
+				identity,
+				opening,
+			),
 		);
 		return scoped;
 	}
@@ -236,7 +269,10 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		forOwner: (speaker) =>
 			view(
 				bindActor(host, speaker),
-				speaker?.identity && { ...speaker.identity },
+				speaker && {
+					...speaker,
+					identity: speaker.identity && { ...speaker.identity },
+				},
 			),
 		forTurn: (turn) => view(bindActor(host, turn.speaker, turn)),
 	};

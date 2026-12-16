@@ -10,6 +10,7 @@ import type { Actor, LedgerHost } from "./access.ts";
 import { applyChange } from "./commands.ts";
 import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
 import { managerSession } from "./reads.ts";
+import type { Opening } from "./work-drafts.ts";
 
 interface Publication {
 	manager: TaskLedgerView;
@@ -87,6 +88,7 @@ export function turnGuard(
 	run: <T>(operation: Work<T>) => Promise<T>,
 	write: <T>(operation: Work<{ result: T; changed: boolean }>) => Promise<T>,
 	identity?: IdentityRef,
+	opening?: Opening,
 ): TaskTurnGuard {
 	return {
 		ledger,
@@ -111,11 +113,27 @@ export function turnGuard(
 					throw new TaskLedgerError("denied");
 				return row;
 			};
-			if (admission?.resume) await admission.recheck();
+			if (
+				opening &&
+				(!admission || admission.resume || opening.conversationId !== id)
+			)
+				throw new TaskLedgerError("denied");
+			if (admission && (admission.resume || opening)) await admission.recheck();
 			const version = await write(async (tx, actor) => {
-				const change = admission?.resume
-					? await reopen(tx, host, actor, taskId, admission.version, id)
-					: undefined;
+				const change =
+					opening && admission
+						? await applyChange(
+								tx,
+								host,
+								actor,
+								taskId,
+								admission.version,
+								{ kind: "newSession" },
+								opening,
+							)
+						: admission?.resume
+							? await reopen(tx, host, actor, taskId, admission.version, id)
+							: undefined;
 				const row = await lock(tx, actor);
 				if (
 					!row ||

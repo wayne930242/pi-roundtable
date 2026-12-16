@@ -8,6 +8,7 @@ import {
 	requestsMigration,
 	runnersMigration,
 	statusMigration,
+	workDraftsMigration,
 } from "../modules/task-ledger/schema.ts";
 import { ledgerService } from "../modules/task-ledger/service.ts";
 import { ledgerTools } from "../modules/task-ledger/session-tools.ts";
@@ -32,6 +33,7 @@ export function taskLedger({
 			historyMigration,
 			requestsMigration,
 			runnersMigration,
+			workDraftsMigration,
 		],
 		requires: autoArchive ? [AGENTS, IDENTITY, SCHEDULES] : [AGENTS, IDENTITY],
 		provides: [TASK_LEDGER],
