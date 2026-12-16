@@ -14,9 +14,9 @@ import {
 	type ArchivePolicy,
 	archiveAccess,
 } from "./archive-access.ts";
-import { ArchiveLog, type Search, type Selection } from "./archive-log.ts";
 import type { FileDir } from "./files.ts";
 import { PAGE_LIMIT, type RoomLog } from "./room-log.ts";
+import { type Search, SegmentLog, type Selection } from "./segment-log.ts";
 
 export function archiveOptions(
 	settings: ResolvedOptions,
@@ -34,7 +34,7 @@ export function archiveOptions(
 }
 
 const invalid = () => bad("Invalid archive request.");
-function parameters(
+export function segmentParameters(
 	request: Request,
 	room?: string,
 ): Search | (Selection & { room: string }) {
@@ -86,14 +86,14 @@ function parameters(
 
 /** A read-only alternative to room resolution, never a room a socket can join or write. */
 export class ArchivedHistory {
-	readonly #log: ArchiveLog;
+	readonly #log: SegmentLog;
 	constructor(
 		private readonly host: ArchiveHost,
 		private readonly policy: ArchivePolicy,
 		log: RoomLog,
 		private readonly files: FileDir,
 	) {
-		this.#log = new ArchiveLog(host.database, log);
+		this.#log = new SegmentLog(host.database, log);
 	}
 
 	async read(
@@ -103,7 +103,7 @@ export class ArchivedHistory {
 	): Promise<Response> {
 		const access = archiveAccess(this.host, this.policy, request, admission);
 		try {
-			const input = parameters(request, room);
+			const input = segmentParameters(request, room);
 			const rooms = await access.scope(room, false);
 			let result: ArchivedHistoryView | ArchivedMessagesView;
 			if ("room" in input) {

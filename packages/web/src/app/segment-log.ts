@@ -7,7 +7,7 @@ import { START_OVER_TEXT } from "../api-types.ts";
 import { notFound } from "./api-http.ts";
 import type { RoomLog, RoomMessageRow } from "./room-log.ts";
 
-export interface ArchiveRoom {
+export interface SegmentRoom {
 	name: string;
 	room: string;
 	displayName: string;
@@ -45,8 +45,8 @@ function messageId(id: string | number | bigint): number {
 	return n;
 }
 
-/** Only owner-visible, archived definitions enter these reads. Never resolve a live room. */
-export class ArchiveLog {
+/** Reads only the room generations already authorized by the caller. */
+export class SegmentLog {
 	constructor(
 		private readonly sql: SQL,
 		private readonly log: Pick<RoomLog, "decodePage">,
@@ -54,7 +54,7 @@ export class ArchiveLog {
 
 	/** The initial segment has no start line. Both it and later segments keep a stable id
 	 * without using the next divider (which does not yet exist for the last segment). */
-	#segments(rooms: ArchiveRoom[]) {
+	#segments(rooms: SegmentRoom[]) {
 		const scope = JSON.stringify(
 			rooms.map(({ room, born, name, displayName }) => ({
 				room,
@@ -78,7 +78,7 @@ export class ArchiveLog {
 	}
 
 	async search(
-		rooms: Map<string, ArchiveRoom>,
+		rooms: ReadonlyMap<string, SegmentRoom>,
 		{ query, before, limit }: Search,
 	): Promise<ArchivedHistoryView> {
 		const rows: Hit[] = await this.sql`
@@ -118,7 +118,7 @@ export class ArchiveLog {
 	}
 
 	async page(
-		source: ArchiveRoom,
+		source: SegmentRoom,
 		{ generation, segment, cursor, id, limit }: Selection,
 	): Promise<ArchivedMessagesView> {
 		if (generation !== source.generation) throw notFound();

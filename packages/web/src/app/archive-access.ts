@@ -9,7 +9,7 @@ import type { Visitor } from "../visitors.ts";
 import { viewerOf } from "../web-app.ts";
 import { notFound } from "./api-http.ts";
 import type { OwnerAppOptions } from "./app-options.ts";
-import type { ArchiveRoom } from "./archive-log.ts";
+import type { SegmentRoom } from "./segment-log.ts";
 
 export type ArchivePolicy = NonNullable<OwnerAppOptions["archivedHistory"]>;
 export type ArchiveHost = Pick<
@@ -120,7 +120,7 @@ export function archiveAccess(
 			});
 			if (sources?.teamId !== teamId || team.teamId !== teamId)
 				throw notFound();
-			const rooms = new Map<string, ArchiveRoom>();
+			const rooms = new Map<string, SegmentRoom>();
 			for (const {
 				name,
 				parent,
