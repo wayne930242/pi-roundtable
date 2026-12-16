@@ -61,7 +61,45 @@ describeDb("AGENTS.workSources", () => {
 					identity: { ...identity, subject: "wrong" },
 				}),
 			).toBeUndefined();
+			let records = 0;
+			const write = async (target: typeof input) =>
+				server.workSources?.({
+					...target,
+					record: async (_tx, snapshot) => {
+						records++;
+						expect([...snapshot.rooms]).toEqual([
+							{
+								kind: "agent",
+								name: agent,
+								displayName: "A",
+								generation: "1767225600.000123",
+								createdAt: "2026-01-01T00:00:00.000123Z",
+								parent: null,
+								origin: null,
+							},
+						]);
+						// Another connection cannot change the grant or replace the definition during the append.
+						expect(
+							await sql`SELECT 1 FROM principals WHERE id=${ownerId} FOR UPDATE SKIP LOCKED`,
+						).toHaveLength(0);
+						expect(
+							await sql`SELECT 1 FROM principal_roles WHERE principal_id=${ownerId} AND role='owner' FOR UPDATE SKIP LOCKED`,
+						).toHaveLength(0);
+						expect(
+							await sql`SELECT 1 FROM principal_identities WHERE provider=${identity.provider} AND subject=${identity.subject} FOR UPDATE SKIP LOCKED`,
+						).toHaveLength(0);
+						expect(
+							await sql`SELECT 1 FROM agents WHERE guild_id=${teamId} AND name=${agent} FOR UPDATE SKIP LOCKED`,
+						).toHaveLength(0);
+					},
+				});
+			expect(await write(input)).toBeUndefined();
+			const single = { ...input, groups: [] };
+			await write(single);
+			expect(records).toBe(1);
 			await sql`UPDATE agents SET status='archived' WHERE guild_id=${teamId} AND name=${agent}`;
+			await write(single);
+			expect(records).toBe(1);
 			await sql`INSERT INTO agent_groups (guild_id,name,display_name,members,host)
 				VALUES (${crypto.randomUUID()},${group},'G','[]',${agent})`;
 			expect(await read()).toEqual({ teamId, rooms: [] });

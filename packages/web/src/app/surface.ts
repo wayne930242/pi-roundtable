@@ -99,6 +99,8 @@ export class AppSurface implements ChatSurface {
 	readonly #activity = new Map<ChannelKey, Activity>();
 	/** The round each group room runs now; an ended round is dropped, since the page keeps what it was told. */
 	readonly #rounds = new Map<ChannelKey, RoundView>();
+	/** The runtime reset even if the surface could not persist its divider. */
+	readonly #unmarked = new Set<ChannelKey>();
 	/** When a page last sent a message to each room. */
 	readonly #askedAt = new Map<ChannelKey, number>();
 	/** The turns running in each room that a page's message started. */
@@ -151,14 +153,29 @@ export class AppSurface implements ChatSurface {
 	/** Stores a message of a room and shows it to the sockets that may have the room, except `except`. */
 	async publish(row: NewRoomMessage, except?: AppSocket): Promise<RoomMessage> {
 		const message = this.delivery.shown(await this.#options.log.append(row));
+		this.#show(message, except);
+		return message;
+	}
+
+	#show(message: RoomMessage, except?: AppSocket) {
+		const { room } = message;
 		this.#options.sockets.deliver(
-			this.#options.isHostRoom(row.room)
-				? { type: "host_message", room: row.room, message }
-				: { type: "message", room: row.room, message },
-			this.#options.audienceOf(row.room),
+			this.#options.isHostRoom(room)
+				? { type: "host_message", room, message }
+				: { type: "message", room, message },
+			this.#options.audienceOf(room),
 			except,
 		);
-		return message;
+	}
+
+	canResume(channel: ChannelKey) {
+		return this.started && !this.#unmarked.has(channel);
+	}
+
+	/** The guarded turn stored its owner's message in the authorization transaction. */
+	resumed(channel: ChannelKey, message: RoomMessage) {
+		this.#noteAsked(channel);
+		this.#show(message);
 	}
 
 	/** Changes the text of a stored message and shows the change to the sockets that may have the room. */
@@ -380,12 +397,14 @@ export class AppSurface implements ChatSurface {
 	}
 
 	async markFresh(channel: ChannelKey): Promise<void> {
+		this.#unmarked.add(channel);
 		await this.publish({
 			room: channel,
 			kind: "system",
 			author: ASSISTANT,
 			text: START_OVER_TEXT,
 		});
+		this.#unmarked.delete(channel);
 	}
 
 	prompts(channel: ChannelKey, scope?: PromptScope): Prompts | undefined {

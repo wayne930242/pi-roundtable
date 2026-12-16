@@ -48,6 +48,14 @@ export interface AgentServer {
 		agents: readonly string[];
 		groups: readonly string[];
 		checkSession?: ((tx: TransactionSQL) => Promise<boolean>) | undefined;
+		/** For one active room and a linked owner only. Store the surface message under the
+		 * same grant and definition locks. Throw on a stale generation to roll it back. */
+		record?(
+			tx: TransactionSQL,
+			snapshot: NonNullable<
+				Awaited<ReturnType<NonNullable<AgentServer["workSources"]>>>
+			>,
+		): Promise<void>;
 	}): Promise<
 		| {
 				teamId: string;

@@ -1,7 +1,6 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type { CharacterInput } from "../../characters/index.ts";
 import { helpersOf } from "../config/helpers.ts";
-import type { TurnAttachments } from "../domain/attachment.ts";
 import type { ChannelKey, TurnResult } from "../domain/conversation.ts";
 import { AgentError, ScheduleError } from "../domain/errors.ts";
 import type { ThinkingSetting } from "../domain/models.ts";
@@ -286,22 +285,8 @@ export class AgentServerTeam implements AgentOps, AgentTeam {
 	/** Ends the group channel's running round on Stop: the sessions to stop, or undefined when none runs. */
 	readonly stopRound = (channel: ChannelKey) => this.#turns.stopRound(channel);
 	/** One owner message in a group channel, answered by a round of members; call inside the queue. */
-	answerGroup(
-		channel: ChannelKey,
-		speaker: Speaker,
-		text: string,
-		replyText: string,
-		attachments: TurnAttachments,
-		repliedToName: string | undefined,
-	): Promise<void> {
-		return this.#turns.answerGroup(
-			channel,
-			speaker,
-			text,
-			replyText,
-			attachments,
-			repliedToName,
-		);
+	answerGroup(...args: Parameters<TeamTurns["answerGroup"]>): Promise<void> {
+		return this.#turns.answerGroup(...args);
 	}
 
 	/** Posts text under the caller's name in the channel of its turn. */

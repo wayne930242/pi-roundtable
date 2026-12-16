@@ -24,6 +24,7 @@ import { speakerOf } from "./background-speaker.ts";
 import type { ChannelQueue } from "./channel-queue.ts";
 import { tellDeleted, tellEdited } from "./claim-events.ts";
 import { ForwardJoin } from "./forward-join.ts";
+import { guardedMessage } from "./guarded-message.ts";
 import type { MessageObservers } from "./message-observers.ts";
 import { type PeerBots, peerFacts } from "./peer-bots.ts";
 import {
@@ -43,8 +44,9 @@ export interface ChannelRouterOptions {
 	logger: Logger;
 	/** Who the authors of messages are; without it, no message carries a speaker. */
 	contacts?: ContactAssessor;
-	/** Whom a background turn runs as; without it, only the host's own turns run. */
-	principals?: Pick<IdentityService, "speakerFor">;
+	/** Background turns use speakerFor; guarded turns need an already linked actor (peek). */
+	principals?: Pick<IdentityService, "speakerFor"> &
+		Partial<Pick<IdentityService, "peek">>;
 	/**
 	 * The surfaces, so a conversation started over is marked in a channel that shows one, and a
 	 * message that arrives while the host shuts down is told so; without it, neither is.
@@ -121,6 +123,18 @@ export class ChannelRouter implements ConversationPort {
 			this.#forwards.handle(message, (m) => this.#route(m)),
 		);
 	}
+
+	readonly handleGuarded: NonNullable<ConversationPort["handleGuarded"]> = (
+		message,
+		delivery,
+	) =>
+		underRecord(undefined, () =>
+			guardedMessage(message, delivery, {
+				...this.#options,
+				owner: () => this.#owner(message.channel, message.space),
+				turns: this.#turns,
+			}),
+		);
 
 	async #route(given: InboundMessage): Promise<void> {
 		// Only the router says a message is a peer bot's or who its speaker is.

@@ -11,6 +11,7 @@ import type { ChannelKey } from "../domain/conversation.ts";
 import type { OwnerIdentity } from "../identity/owner-identity.ts";
 import { addressee, attributed, type Speaker } from "../identity/speakers.ts";
 import type { Logger } from "../kernel/log.ts";
+import type { GuardedDelivery } from "../routing/guarded-message.ts";
 import { answersAuthor } from "../routing/peer-bots.ts";
 import { outcome } from "../routing/settle-turn.ts";
 import { systemTurn } from "../routing/system-turns.ts";
@@ -153,6 +154,72 @@ export function agentClaim(options: AgentClaimOptions): ChannelClaim {
 		};
 	};
 
+	const admit = (
+		message: InboundMessage,
+		delivery?: GuardedDelivery,
+	): Admission | undefined => {
+		const owned = team.owns(message.channel);
+		// The agent server's other channels are the owner's notes: nothing there is answered.
+		if (!owned) return undefined;
+		if (owned === "agent" && message.integration && !message.integration.own)
+			return webhookReport(message);
+		// Who may talk to the agents, and at which tier, the router resolved through the identity service.
+		const { speaker } = message;
+		if (!answersAuthor(message) || !speaker) return undefined;
+		if (options.speakers === "owners" && speaker.tier !== "owner")
+			return undefined;
+		const { channel, messageId } = message;
+		const forwarder = addressee(speaker, options.owner);
+		return {
+			kind: "turn",
+			busy: {
+				// A group's round is not steered; its messages wait their turn.
+				...(owned === "agent"
+					? {
+							steer: async () => {
+								const turn = await assembly.steer(message, { forwarder });
+								return runtime.steer(
+									channel,
+									attributed(speaker, turn.text),
+									turn.attachments,
+									speaker.id,
+								);
+							},
+						}
+					: {}),
+				react: (emoji) => surface.react(channel, messageId, emoji),
+				unreact: (emoji) => surface.unreact(channel, messageId, emoji),
+			},
+			run: async () => {
+				// A group's history already names each author, so its round reads no channel context.
+				const turn = await assembly.turn(message, {
+					forwarder,
+					context: owned === "agent",
+				});
+				if (owned === "agent")
+					await team.answerOwner(
+						channel,
+						speaker,
+						attributed(speaker, turn.text),
+						message.text,
+						turn.attachments,
+						delivery,
+					);
+				else
+					await team.answerGroup(
+						channel,
+						speaker,
+						turn.text,
+						message.text,
+						turn.attachments,
+						message.reference?.webhookName,
+						delivery,
+					);
+			},
+			failure: "agent message handling failed",
+		};
+	};
+
 	return {
 		name: "agent-server",
 		priority: AGENT_SERVER_PRIORITY,
@@ -161,66 +228,8 @@ export function agentClaim(options: AgentClaimOptions): ChannelClaim {
 		owns: (channel, space) =>
 			team.owns(channel) !== undefined ||
 			(space !== undefined && options.spaceOf?.(channel) === space),
-		admit: (message) => {
-			const owned = team.owns(message.channel);
-			// The agent server's other channels are the owner's notes: nothing there is answered.
-			if (!owned) return undefined;
-			if (owned === "agent" && message.integration && !message.integration.own)
-				return webhookReport(message);
-			// Who may talk to the agents, and at which tier, the router resolved through the identity service.
-			const { speaker } = message;
-			if (!answersAuthor(message) || !speaker) return undefined;
-			if (options.speakers === "owners" && speaker.tier !== "owner")
-				return undefined;
-			const { channel, messageId } = message;
-			const forwarder = addressee(speaker, options.owner);
-			return {
-				kind: "turn",
-				busy: {
-					// A group's round is not steered; its messages wait their turn.
-					...(owned === "agent"
-						? {
-								steer: async () => {
-									const turn = await assembly.steer(message, { forwarder });
-									return runtime.steer(
-										channel,
-										attributed(speaker, turn.text),
-										turn.attachments,
-										speaker.id,
-									);
-								},
-							}
-						: {}),
-					react: (emoji) => surface.react(channel, messageId, emoji),
-					unreact: (emoji) => surface.unreact(channel, messageId, emoji),
-				},
-				run: async () => {
-					// A group's history already names each author, so its round reads no channel context.
-					const turn = await assembly.turn(message, {
-						forwarder,
-						context: owned === "agent",
-					});
-					if (owned === "agent")
-						await team.answerOwner(
-							channel,
-							speaker,
-							attributed(speaker, turn.text),
-							message.text,
-							turn.attachments,
-						);
-					else
-						await team.answerGroup(
-							channel,
-							speaker,
-							turn.text,
-							message.text,
-							turn.attachments,
-							message.reference?.webhookName,
-						);
-				},
-				failure: "agent message handling failed",
-			};
-		},
+		admit: (message) => admit(message),
+		admitGuarded: (message, check, accept) => admit(message, { check, accept }),
 		backgroundRefusal,
 		background: async (turn) => {
 			// Who the turn runs as, checked by the router: its author's principal, at a tier they hold.

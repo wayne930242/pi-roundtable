@@ -28,6 +28,7 @@ import type { AppSurface } from "./surface.ts";
 import { invalid } from "./task-http.ts";
 import { workAccess } from "./work-access.ts";
 import { originsOf, workPositions } from "./work-origins.ts";
+import { resumeWork } from "./work-resume.ts";
 
 /** The same owner-only schedule store as the schedules pane. Do not send its prompt,
  * script, precheck tools, creator or last output to the work index. */
@@ -51,7 +52,7 @@ async function reports(host: OwnerAppOptions, keys: ReadonlySet<string>) {
 	return result;
 }
 
-/** An independent GET surface, not a ledger import, room opener or dispatch port. */
+/** Reading a source is independent of submitting a guarded turn. Neither imports ledger records. */
 export class WorkSources {
 	readonly #log: SegmentLog;
 	readonly #reads: RoomReads;
@@ -61,11 +62,25 @@ export class WorkSources {
 		private readonly rooms: Rooms,
 		log: RoomLog,
 		private readonly files: FileDir,
-		private readonly surface: Pick<AppSurface, "delivery">,
+		private readonly surface: Pick<
+			AppSurface,
+			"delivery" | "canResume" | "resumed"
+		>,
 	) {
 		this.#log = new SegmentLog(host.database, log);
 		this.#reads = new RoomReads(host.database);
 		this.#layout = new RoomLayout(host.database);
+	}
+
+	resume(request: Request, admission: Authenticated, room: string) {
+		return resumeWork(
+			this.host,
+			this.rooms,
+			this.surface,
+			request,
+			admission,
+			room,
+		);
 	}
 
 	async read(

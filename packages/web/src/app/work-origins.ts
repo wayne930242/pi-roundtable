@@ -86,8 +86,10 @@ export async function workPositions(
 				if (read) archived = await read(tx);
 				await locate(tx);
 			},
-			async () => {
-				read = await archive?.prepare(archiveKeys);
+			{
+				beforeSnapshot: async () => {
+					read = await archive?.prepare(archiveKeys);
+				},
 			},
 		);
 	} else if (archive) archived = await archive.scope(archiveKeys, locate);

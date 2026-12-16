@@ -296,6 +296,12 @@ export interface ChannelClaim {
 	owns(channel: ChannelKey, space?: string): boolean;
 	/** What to do with a message in an owned channel; undefined drops it. */
 	admit(message: InboundMessage): Admission | undefined;
+	/** Opt in to guarded turns. Recheck before judging input; await accept once, just before delivery. */
+	admitGuarded?(
+		message: InboundMessage,
+		check: () => Promise<void>,
+		accept: () => Promise<void>,
+	): Admission | undefined;
 	/** A background turn in an owned channel; a claim without one skips them. */
 	background?(turn: BackgroundTurn): Promise<ScheduledOutcome>;
 	/**
@@ -351,6 +357,17 @@ export interface ChannelClaim {
 export interface ConversationPort {
 	/** Never rejects; resolves when the message's turn is done or dropped. */
 	handle(message: InboundMessage): Promise<void>;
+	/** A scoped owner's turn. Wait in the channel queue without steering. A failed check or
+	 * an unsupported claim refuses it. Accept stores the message and returns its surface id;
+	 * the result reports acceptance, not the end of the turn. Never fall back to handle. */
+	handleGuarded?(
+		message: InboundMessage,
+		delivery: {
+			principalId: string;
+			check(): Promise<void>;
+			accept(): Promise<string>;
+		},
+	): Promise<boolean>;
 	/**
 	 * Runs a turn nobody wrote, as its author's principal at the lower of its tier and theirs; it
 	 * is skipped, with the reason, when the principal is unknown, disabled, holds no tier, or was

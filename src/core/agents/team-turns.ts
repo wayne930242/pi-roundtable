@@ -8,6 +8,7 @@ import { AgentError } from "../domain/errors.ts";
 import type { AgentTurnScope } from "../domain/ports.ts";
 import { attributed, type Speaker } from "../identity/speakers.ts";
 import { isQuiet, replyBody } from "../presentation/reply-body.ts";
+import type { GuardedDelivery } from "../routing/guarded-message.ts";
 import { endOf, settleTurnIn } from "../routing/settle-turn.ts";
 import { toolTiers } from "../runtime/tool-tiers.ts";
 import { withReplyFiles } from "../shared/reply-files.ts";
@@ -120,10 +121,17 @@ export class TeamTurns {
 		text: string,
 		replyText: string,
 		attachments: TurnAttachments,
+		delivery?: GuardedDelivery,
 	): Promise<TurnResult> {
 		const agent = this.#agentOf(channel);
 		const scope = this.#options.places.scopeOf(agent, channel);
-		const confirmed = await this.approves(scope.session, speaker, replyText);
+		const confirmed = await this.approves(
+			scope.session,
+			speaker,
+			replyText,
+			delivery,
+		);
+		if (delivery) await delivery.accept();
 		return this.#turn(
 			agent,
 			scope,
@@ -145,8 +153,10 @@ export class TeamTurns {
 		session: ChannelKey,
 		speaker: Speaker,
 		text: string,
+		delivery?: GuardedDelivery,
 	): Promise<boolean> {
 		const pending = await this.#options.runtime().heldActions(session);
+		if (pending && delivery) await delivery.check();
 		return (
 			pending !== undefined &&
 			this.#mayApprove(speaker, pending) &&
@@ -391,27 +401,11 @@ export class TeamTurns {
 		return this.#messages.busy();
 	}
 
-	/**
-	 * One owner message in a group channel: scored, then answered by the chosen members one at
-	 * a time, each seeing every group message since its last turn. Call inside the queue.
-	 */
 	/** Ends the group channel's running round on Stop: the sessions to stop, or undefined when none runs. */
 	readonly stopRound = (channel: ChannelKey) => this.#groups.stopRound(channel);
-	answerGroup(
-		channel: ChannelKey,
-		speaker: Speaker,
-		text: string,
-		replyText: string,
-		attachments: TurnAttachments,
-		repliedToName: string | undefined,
-	): Promise<void> {
-		return this.#groups.answerGroup(
-			channel,
-			speaker,
-			text,
-			replyText,
-			attachments,
-			repliedToName,
-		);
+
+	/** The group's members read the backlog in their own seats, inside the channel queue. */
+	answerGroup(...args: Parameters<GroupTurns["answerGroup"]>): Promise<void> {
+		return this.#groups.answerGroup(...args);
 	}
 }
