@@ -312,7 +312,7 @@ describeDb("starting work from an owner's saved document", () => {
 		let seed = 73;
 		const canaries = Array.from({ length: 8 }, (_, i) => {
 			seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-			return `secret-${seed}-${["\n", "'", "\t", "\\", "中", "%_", "🍀", "\u0301"][i]}`;
+			return `secret-${seed}-${["\n", "'", "\t", "\\", "\u4e2d", "%_", "🍀", "\u0301"][i]}`;
 		});
 		const secret = (n: number) => canaries[n] ?? "unexpected";
 		const source = await book.change(
