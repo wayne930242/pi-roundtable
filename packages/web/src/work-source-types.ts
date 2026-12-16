@@ -2,11 +2,31 @@ import type { ArchivedSegment } from "./archived-history-types.ts";
 import type { RoomKind, RoomMessage } from "./room-types.ts";
 import type { ScheduleView } from "./session-types.ts";
 
-/** Only a current, writable conversation receives schedule reports. */
+/** Only the current destination in a room receives schedule reports. */
 export type WorkSchedule = Pick<
 	ScheduleView,
 	"id" | "title" | "recurrence" | "nextRun"
 >;
+
+/** A scheduled room awaiting its first message, not a segment or a write target. */
+export interface WorkReceiver {
+	room: string;
+	generation: string;
+	kind: "agent" | "group";
+	name: string;
+	displayName: string;
+	helper: boolean;
+	readOnly: true;
+	schedules: WorkSchedule[];
+}
+
+/** GET tasks/receivers?query=…&limit=…; repeat the query with the returned cursor.
+ * Refresh alongside tasks/sources: the first message replaces the receiver with a segment. */
+export interface WorkReceiversView {
+	entries: WorkReceiver[];
+	more: boolean;
+	cursor?: string;
+}
 
 /** Shared owner rooms. An archived agent is never a source here. */
 export interface WorkSource extends ArchivedSegment {

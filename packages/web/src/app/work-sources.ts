@@ -4,7 +4,6 @@ import type {
 	ArchivedMessagesView,
 	ArchivedSegment,
 	WorkMessagesView,
-	WorkSchedule,
 	WorkSource,
 	WorkSourcesView,
 } from "../api-types.ts";
@@ -25,6 +24,8 @@ import { SegmentLog } from "./segment-log.ts";
 import type { AppSurface } from "./surface.ts";
 import { invalid } from "./task-http.ts";
 import { type WorkRoom, workAccess } from "./work-access.ts";
+import { WorkReceivers } from "./work-receivers.ts";
+import { workReports } from "./work-reports.ts";
 
 interface Position {
 	room: string;
@@ -49,6 +50,7 @@ async function positions(
 		return {
 			room,
 			born: source.opened ?? source.born,
+			log_born: source.born,
 			parent: parent?.room,
 			parent_born: parent?.born,
 		};
@@ -56,41 +58,20 @@ async function positions(
 	const rows: Position[] = await tx`
 		SELECT s.room,
 			(SELECT max(id) FROM web_room_messages WHERE room=s.room AND kind='system'
-				AND text=${START_OVER_TEXT}) AS divider,
+				AND created_at >= s.log_born AND text=${START_OVER_TEXT}) AS divider,
 			(SELECT min(m.id) FROM web_room_messages m WHERE m.room=s.parent
 				AND m.created_at >= s.parent_born AND m.created_at < s.born
 				AND NOT (m.kind='system' AND m.text=${START_OVER_TEXT})
 				AND m.id > COALESCE((SELECT max(id) FROM web_room_messages WHERE room=s.parent
 					AND kind='system' AND text=${START_OVER_TEXT} AND created_at<=s.born),0)) AS parent_segment
 		FROM jsonb_to_recordset(${JSON.stringify(selected)}::text::jsonb)
-			AS s(room text, born timestamptz, parent text, parent_born timestamptz)`;
+			AS s(room text, born timestamptz, log_born timestamptz, parent text, parent_born timestamptz)`;
 	return new Map(rows.map((row) => [row.room, row]));
-}
-
-/** The same owner-only schedule store as the schedules pane. Do not send its prompt,
- * script, precheck tools, creator or last output to the work index. */
-async function reports(host: OwnerAppOptions, keys: ReadonlySet<string>) {
-	const result = new Map<string, WorkSchedule[]>();
-	if (!host.schedules || !keys.size) return result;
-	for (const {
-		id,
-		title,
-		nextRun,
-		recurrence,
-		channel,
-	} of await host.schedules.all()) {
-		if (!keys.has(channel)) continue;
-		const list = result.get(channel) ?? [];
-		list.push({ id, title, nextRun: nextRun.toISOString(), recurrence });
-		result.set(channel, list);
-	}
-	for (const list of result.values())
-		list.sort((a, b) => a.nextRun.localeCompare(b.nextRun) || a.id - b.id);
-	return result;
 }
 
 /** An independent GET surface, not a ledger import, room opener or dispatch port. */
 export class WorkSources {
+	readonly receivers: WorkReceivers;
 	readonly #log: SegmentLog;
 	readonly #reads: RoomReads;
 	readonly #layout: RoomLayout;
@@ -101,6 +82,7 @@ export class WorkSources {
 		private readonly files: FileDir,
 		private readonly surface: Pick<AppSurface, "delivery">,
 	) {
+		this.receivers = new WorkReceivers(host, rooms);
 		this.#log = new SegmentLog(host.database, log);
 		this.#reads = new RoomReads(host.database);
 		this.#layout = new RoomLayout(host.database);
@@ -137,10 +119,7 @@ export class WorkSources {
 					),
 				// No baseline: unlike opening the room list, this must not initialize read cursors.
 				this.#reads.unread(admission.visitor.principal.id, keys),
-				reports(
-					this.host,
-					new Set(keys.filter((key) => scope.get(key)?.kind !== "thread")),
-				),
+				workReports(this.host, scope, new Set(keys)),
 			]);
 			let state = new Map<string, Position>();
 			const fresh = await access.scope(async (tx) => {
