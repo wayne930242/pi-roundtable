@@ -35,6 +35,30 @@ export interface AgentServer {
 		  }
 		| undefined
 	>;
+	/** Active room definitions unique to this team, in a live owner/session snapshot.
+	 * `null` identity is for an already authenticated actorless owner, never archive access.
+	 * Birth has the same precision and meaning as in archiveSources. */
+	workSources?(input: {
+		ownerId: string;
+		identity: IdentityRef | null;
+		agents: readonly string[];
+		groups: readonly string[];
+		checkSession?: ((tx: TransactionSQL) => Promise<boolean>) | undefined;
+	}): Promise<
+		| {
+				teamId: string;
+				rooms: {
+					kind: "agent" | "group";
+					name: string;
+					displayName: string;
+					parent: string | null;
+					origin: string | null;
+					createdAt: string;
+					generation: string;
+				}[];
+		  }
+		| undefined
+	>;
 	/** The runtime every agent-server turn runs on: the same one `RUNTIME` provides. */
 	runtime: AgentRuntime;
 	/** Decides whether the owner's reply approves the actions the assistant held for them. */

@@ -121,15 +121,13 @@ async function boot(dataDir: string, enabled: boolean) {
 				name: "work-probe",
 				requires: [WEB_APP],
 				setup({ services }) {
-					services
-						.get(WEB_APP)
-						.registerStep({
-							id: "ready",
-							label: "Ready",
-							required: true,
-							open: { page: "ready" },
-							done: async () => !controls.gate,
-						});
+					services.get(WEB_APP).registerStep({
+						id: "ready",
+						label: "Ready",
+						required: true,
+						open: { page: "ready" },
+						done: async () => !controls.gate,
+					});
 					return {
 						events: {
 							turnStarted: () => {

@@ -1,4 +1,4 @@
-import type { ConversationRegistry } from "pi-roundtable";
+import type { ChannelKey, ConversationRegistry } from "pi-roundtable";
 import type {
 	ArchivedHistoryView,
 	ArchivedMessagesView,
@@ -18,18 +18,18 @@ import type { FileDir } from "./files.ts";
 import { PAGE_LIMIT, type RoomLog } from "./room-log.ts";
 import { type Search, SegmentLog, type Selection } from "./segment-log.ts";
 
-export function archiveOptions(
+export function sourceOptions(
 	settings: ResolvedOptions,
 	features: ConsoleFeatures | undefined,
 	registry: Pick<ConversationRegistry, "get"> | undefined,
-): ArchivePolicy | undefined {
+) {
 	const { archivedHistoryOwnerId: owner, exclude } = settings;
-	if (!owner) return undefined;
+	const excluded = async (key: ChannelKey) =>
+		!!features?.party?.contains(key) ||
+		!!exclude?.(key, await registry?.get(key));
 	return {
-		owner,
-		excluded: async (key) =>
-			!!features?.party?.contains(key) ||
-			!!exclude?.(key, await registry?.get(key)),
+		archivedHistory: owner ? { owner, excluded } : undefined,
+		excluded,
 	};
 }
 
