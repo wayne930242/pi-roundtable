@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { SQL } from "bun";
 import { describeDb, testDatabaseUrl } from "pi-roundtable/testing";
 import { FileDir } from "../app/files.ts";
+import { APP_MIGRATIONS } from "../app/migrations.ts";
 import { RoomLog } from "../app/room-log.ts";
 import { HostCardLog } from "./cards.ts";
 import { RoomReads } from "./reads.ts";
@@ -23,12 +24,7 @@ describeDb("what the host rooms store", () => {
 	beforeAll(async () => {
 		// The tables are created if absent and never dropped: the host-migrated ledger would not recreate them.
 		sql = new SQL(testDatabaseUrl, { max: 2 });
-		await RoomLog.migration.up(sql);
-		await RoomLog.hostMigration.up(sql);
-		await RoomLog.noteMigration.up(sql);
-		await HostCardLog.migration.up(sql);
-		await HostCardLog.keepMigration.up(sql);
-		await RoomReads.migration.up(sql);
+		for (const migration of APP_MIGRATIONS) await migration.up(sql);
 		log = new RoomLog(sql);
 		cards = new HostCardLog(sql);
 		reads = new RoomReads(sql);

@@ -3,6 +3,7 @@ import { SQL } from "bun";
 import { describeDb, testDatabaseUrl } from "pi-roundtable/testing";
 import type { ClosedCard, PromptFrame } from "../api-types.ts";
 import { CardLog } from "./card-log.ts";
+import { APP_MIGRATIONS } from "./migrations.ts";
 import { RoomLog } from "./room-log.ts";
 
 const ROOM = "app:agent.cardlog";
@@ -37,8 +38,7 @@ describeDb("the cards kept for the app's rooms", () => {
 	beforeAll(async () => {
 		// The tables are created if absent and never dropped: the host-migrated ledger would not recreate them.
 		sql = new SQL(testDatabaseUrl, { max: 2 });
-		await RoomLog.migration.up(sql);
-		await CardLog.migration.up(sql);
+		for (const migration of APP_MIGRATIONS) await migration.up(sql);
 		cards = new CardLog(sql);
 		log = new RoomLog(sql);
 		await sql`DELETE FROM web_room_cards WHERE room IN ${sql([ROOM, OTHER])}`;

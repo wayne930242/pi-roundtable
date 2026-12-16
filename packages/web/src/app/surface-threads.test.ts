@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { SQL } from "bun";
 import { describeDb, testDatabaseUrl } from "pi-roundtable/testing";
 import type { RoomMessage } from "../api-types.ts";
+import { APP_MIGRATIONS } from "./migrations.ts";
 import { RoomLog } from "./room-log.ts";
 import { Rooms } from "./rooms.ts";
 import { AppSurfaceThreads } from "./surface-threads.ts";
@@ -20,8 +21,7 @@ describeDb("the app surface's dispatch threads", () => {
 	beforeAll(async () => {
 		// The tables are created if absent and never dropped: the host-migrated ledger would not recreate them.
 		sql = new SQL(testDatabaseUrl, { max: 2 });
-		await RoomLog.migration.up(sql);
-		await WebThreads.migration.up(sql);
+		for (const migration of APP_MIGRATIONS) await migration.up(sql);
 		log = new RoomLog(sql);
 		threads = new WebThreads(sql);
 		surface = new AppSurfaceThreads({
