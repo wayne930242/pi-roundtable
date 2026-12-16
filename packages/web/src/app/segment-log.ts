@@ -12,11 +12,14 @@ import {
 	SearchCursors,
 	type SearchPosition,
 	searchContext,
+	searchScope,
 } from "./search-cursor.ts";
 
 export interface SegmentRoom {
 	kind?: RoomKind;
 	origin?: string | null;
+	/** Threads keep their exact creation timestamp separate from the rounded log bound. */
+	opened?: string;
 	name: string;
 	room: string;
 	displayName: string;
@@ -33,6 +36,8 @@ interface Hit {
 	created_at: Date;
 	preview: string;
 	pending: string;
+	updating: string;
+	cutoff: string;
 }
 
 export interface Search {
@@ -76,12 +81,17 @@ export class SegmentLog {
 				label: displayName,
 			})),
 		);
-		return this.sql`WITH marked AS (
-			SELECT m.id, m.room, m.created_at, m.text, a.name, a.label,
+		return this.sql`WITH marked AS NOT MATERIALIZED (
+			SELECT m.id, m.room, m.created_at, m.text, m.xmax AS changing, a.name, a.label,
 				(m.kind = 'system' AND m.text = ${START_OVER_TEXT}) AS divider
 			FROM jsonb_to_recordset(${scope}::text::jsonb) AS a(room text, born timestamptz, name text, label text)
 			JOIN web_room_messages m ON m.room = a.room AND m.created_at >= a.born
-			${position ? this.sql`AND m.id <= ${position.high} AND m.xmin <> ALL(${position.pending}::xid[])` : this.sql``}
+			${
+				position
+					? this.sql`AND m.id <= ${position.high} AND
+				(m.xmin <> ALL(${position.pending}::xid[]) OR m.id = ANY(${position.updating}::bigint[]))`
+					: this.sql``
+			}
 		), divided AS (
 			SELECT *, count(*) FILTER (WHERE divider) OVER (PARTITION BY room ORDER BY id) AS part
 			FROM marked
@@ -96,15 +106,18 @@ export class SegmentLog {
 		{ query, before: legacy, cursor, limit }: Search,
 		admission: Authenticated,
 	): Promise<ArchivedHistoryView> {
-		const context = searchContext(admission, query, rooms);
+		const context = searchContext(admission, query);
 		const position =
 			cursor === null ? undefined : this.#cursors.read(context, cursor);
+		const { sources, scope } = searchScope(rooms, position);
 		const before = position?.before ?? legacy;
-		// Freeze the first page's highest authorized hit *before* segmentation and DISTINCT.
-		// A concurrent insert may already own a lower sequence id without having committed:
-		// also exclude transactions in flight in the same statement snapshot (xmin is 32-bit).
+		// Apply the original high-water mark before segmentation and DISTINCT. Also
+		// exclude pending inserts with lower sequence ids. A visible row being updated
+		// by such a transaction has its xid in xmax; keep that row even when its new
+		// version acquires the pending xmin. Sequence reservations without an assigned
+		// xid yet are not visible to pg_snapshot_xip. This is not a snapshot of edits.
 		const rows: Hit[] = await this.sql`
-			${this.#segments([...rooms.values()], position)}, hits AS (
+			${this.#segments(sources, position)}, hits AS (
 				SELECT *, strpos(lower(text), lower(${query})) AS pos FROM segments
 			), newest AS (
 				SELECT DISTINCT ON (segment) room, segment, id, created_at,
@@ -112,8 +125,15 @@ export class SegmentLog {
 				FROM hits WHERE pos > 0 OR strpos(lower(name), lower(${query})) > 0
 					OR strpos(lower(label), lower(${query})) > 0
 				ORDER BY segment, id DESC
+			), pending AS (
+				SELECT (x::text::bigint % 4294967296)::text::xid AS xid
+				FROM pg_snapshot_xip(pg_current_snapshot()) x WHERE ${before === undefined}
 			)
-			SELECT *, ARRAY(SELECT xid::text::bigint % 4294967296 FROM pg_snapshot_xip(pg_current_snapshot()) xid)::text AS pending
+			SELECT *, to_char(statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cutoff,
+				ARRAY(SELECT xid FROM pending)::text AS pending,
+				CASE WHEN EXISTS (SELECT 1 FROM pending) THEN
+					ARRAY(SELECT m.id FROM marked m JOIN pending p ON p.xid = m.changing)::text
+				ELSE '{}' END AS updating
 			FROM newest WHERE (${before ?? null}::bigint IS NULL OR id <= ${before ?? null})
 			ORDER BY id DESC LIMIT ${limit + 2}`;
 		// A cursor must itself be a hit in this authorized search, not an arbitrary id.
@@ -130,6 +150,9 @@ export class SegmentLog {
 						before: messageId(last.id),
 						high: position?.high ?? messageId(first.id),
 						pending: position?.pending ?? first.pending,
+						updating: position?.updating ?? first.updating,
+						cutoff: position?.cutoff ?? first.cutoff,
+						scope,
 						expires:
 							position?.expires ??
 							Math.min(

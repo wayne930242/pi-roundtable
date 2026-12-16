@@ -1,4 +1,9 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import {
+	createCipheriv,
+	createDecipheriv,
+	createHash,
+	randomBytes,
+} from "node:crypto";
 import type { Authenticated } from "../auth/authenticator.ts";
 import { notFound } from "./api-http.ts";
 import type { SegmentRoom } from "./segment-log.ts";
@@ -7,15 +12,16 @@ export interface SearchPosition {
 	before: number;
 	high: number;
 	pending: string;
+	updating: string;
+	cutoff: string;
+	scope: string;
 	expires: number;
 }
 
-/** Bind, but never put in the URL, the reader, exact query and authorized search inputs.
- * Directory order can change between reads even when the same grants still hold. */
+/** Bind the reader and exact query without putting either in the URL token. */
 export function searchContext(
 	{ visitor, actor, session }: Authenticated,
 	query: string,
-	rooms: ReadonlyMap<string, SegmentRoom>,
 ) {
 	return Buffer.from(
 		JSON.stringify([
@@ -24,32 +30,37 @@ export function searchContext(
 			actor?.subject,
 			session,
 			query,
-			[...rooms.values()]
-				.map(
-					({
-						room,
-						generation,
-						born,
-						name,
-						displayName,
-						helper,
-						kind,
-						origin,
-					}) =>
-						JSON.stringify([
-							room,
-							generation,
-							born,
-							name,
-							displayName,
-							helper,
-							kind,
-							origin,
-						]),
-				)
-				.sort(),
 		]),
 	);
+}
+
+/** A new helper or dispatch thread must neither enter nor invalidate an existing walk.
+ * Compare the database's exact UTC timestamps, not the rounded thread log stamp.
+ * Any change to a pre-existing room's grant, generation or search inputs still invalidates it. */
+export function searchScope(
+	rooms: ReadonlyMap<string, SegmentRoom>,
+	position?: SearchPosition,
+) {
+	const sources = [...rooms.values()].filter(
+		(one) => !position || (one.opened ?? one.born) <= position.cutoff,
+	);
+	const inputs = sources.map((one) =>
+		JSON.stringify([
+			one.room,
+			one.generation,
+			one.born,
+			one.name,
+			one.displayName,
+			one.helper,
+			one.kind,
+			one.origin,
+		]),
+	);
+	const scope = createHash("sha256")
+		.update(JSON.stringify(inputs.sort()))
+		.digest("base64url");
+	if (position && position.scope !== scope) throw notFound();
+	return { sources, scope };
 }
 
 /** One key per reader endpoint and host lifetime. No stored results, open transactions or
