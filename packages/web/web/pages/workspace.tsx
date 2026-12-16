@@ -17,6 +17,7 @@ import { useMedia } from "../lib/media.ts";
 import { translate as t } from "../lib/messages.ts";
 import { hrefFor, navigate, useRoute } from "../lib/router.ts";
 import { toast } from "../lib/toast.ts";
+import { useWorkVisit } from "../lib/work-return.ts";
 import { rawHref, workspaceApi } from "../lib/workspace-api.ts";
 import {
 	join,
@@ -56,6 +57,7 @@ export { forgetListings };
 
 export function WorkspacePage() {
 	const route = useRoute();
+	const work = !!useWorkVisit();
 	const phone = !useMedia("(min-width: 720px)");
 	const [rev, setRev] = useState(0);
 	const bump = useCallback(() => setRev((value) => value + 1), []);
@@ -165,7 +167,7 @@ export function WorkspacePage() {
 
 	const head = (
 		<header className="ws-head">
-			{phone ? (
+			{phone && work && !place.dir ? null : phone ? (
 				<a
 					className="icon-button"
 					aria-label={t("Back")}

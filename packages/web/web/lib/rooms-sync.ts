@@ -23,7 +23,15 @@ export function beginRoomListing(connects = store.getState().connects) {
  * already, so a run of `changed` frames that outpaces the fetch still lands the newest answer that
  * comes back, instead of dropping each one for the next and showing nothing until things go quiet.
  */
-export function useRoomsSync(enabled: boolean, version: number): boolean {
+export function useRoomsSync(
+	enabled: boolean,
+	version: number,
+	visit?: object,
+) {
+	const [accepted, setAccepted] = useState<{
+		visit: object | undefined;
+		connects: number;
+	}>();
 	// If the first fetch fails, the entry route must still offer the normal list and navigation.
 	const [failed, setFailed] = useState<number>();
 	const revision = useSelector((state) => state.revision);
@@ -52,11 +60,20 @@ export function useRoomsSync(enabled: boolean, version: number): boolean {
 					hidden: chatsHome() ? view.hidden : [],
 					folders: view.folders,
 				});
+				setAccepted({ visit, connects });
+				setFailed(undefined);
 			},
 			() => {
 				if (alive.current && accept === latest.current) setFailed(connects);
 			},
 		);
-	}, [enabled, revision, connects, version]);
-	return failed === connects;
+	}, [enabled, revision, connects, version, visit]);
+	return {
+		failed: failed === connects,
+		checked: accepted?.visit === visit,
+		fresh:
+			accepted?.visit === visit &&
+			accepted?.connects === connects &&
+			failed !== connects,
+	};
 }

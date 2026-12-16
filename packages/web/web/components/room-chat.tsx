@@ -15,6 +15,8 @@ import { translate as t } from "../lib/messages.ts";
 import { roomWaiting } from "../lib/room-surface.ts";
 import { timeline } from "../lib/rooms.ts";
 import { useStickToEnd } from "../lib/stick-to-end.ts";
+import { useWorkReading } from "../lib/work-reading.ts";
+import { useWorkVisit } from "../lib/work-return.ts";
 import { Icon } from "./icons.tsx";
 import { ProgressStrip } from "./progress-strip.tsx";
 import { ReadingPosition } from "./reading-position.tsx";
@@ -55,7 +57,9 @@ export function RoomChat(props: {
 	const [loadingOlder, setLoadingOlder] = useState(false);
 	const scroller = useRef<HTMLDivElement>(null);
 	const content = useRef<HTMLDivElement>(null);
-	const { away, onScroll, onGrow, toEnd, adjust } = useStickToEnd(scroller);
+	const { away, onScroll, onGrow, toEnd, adjust, restore } =
+		useStickToEnd(scroller);
+	const checking = !!useWorkVisit() && (!loaded || !!error);
 	const mountedLast = useRef<number | undefined>(undefined);
 	const prepend = useRef<number | undefined>(undefined);
 
@@ -70,6 +74,13 @@ export function RoomChat(props: {
 	useLayoutEffect(() => {
 		if (loaded) toEnd(false);
 	}, [loaded]);
+	useWorkReading(
+		roomKey,
+		loaded && !error,
+		scroller,
+		restore,
+		loadOlderMessages,
+	);
 
 	// Older messages added above must not move what the person reads.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the first message's id says older ones came
@@ -112,7 +123,7 @@ export function RoomChat(props: {
 		.find((m) => m.kind === "agent");
 	return (
 		<>
-			{waiting ? (
+			{waiting && !checking ? (
 				<Suspense fallback={null}>
 					<WaitingChip roomKey={roomKey} scroller={scroller} loaded={loaded} />
 				</Suspense>
@@ -121,7 +132,7 @@ export function RoomChat(props: {
 				<div className="room-content" ref={content}>
 					{error ? <Failure message={error} /> : null}
 					{!loaded && !error ? <Loading /> : null}
-					{room?.more ? (
+					{!checking && room?.more ? (
 						<button
 							type="button"
 							className="secondary older"
@@ -134,18 +145,20 @@ export function RoomChat(props: {
 					{loaded && items.length === 0 && !props.tasks?.length ? (
 						<Empty>{t("No messages yet. Say hello.")}</Empty>
 					) : null}
-					<ReadingPosition
-						scroller={scroller}
-						cards={props.tasks}
-						first={room?.messages[0]?.id}
-						away={away}
-						adjust={adjust}
-					>
-						<Suspense fallback={<RoomLog {...log} />}>
-							<ReadLog {...log} scroller={scroller} />
-						</Suspense>
-					</ReadingPosition>
-					{room?.typing ? (
+					{!checking && (
+						<ReadingPosition
+							scroller={scroller}
+							cards={props.tasks}
+							first={room?.messages[0]?.id}
+							away={away}
+							adjust={adjust}
+						>
+							<Suspense fallback={<RoomLog {...log} />}>
+								<ReadLog {...log} scroller={scroller} />
+							</Suspense>
+						</ReadingPosition>
+					)}
+					{!checking && room?.typing ? (
 						<ProgressStrip
 							name={lastAgent?.author ?? props.name}
 							progress={room.progress}
@@ -159,7 +172,7 @@ export function RoomChat(props: {
 					{props.tasks ? t("Jump to latest progress") : t("Latest")}
 				</button>
 			) : null}
-			{props.composer(toEnd)}
+			{!checking && props.composer(toEnd)}
 		</>
 	);
 }

@@ -54,13 +54,16 @@ let releaseGuard: (() => void) | undefined;
 export function blockNavigation(ask: NavigationBlocker): () => void {
 	blocker = ask;
 	const href = window.location.href;
-	window.history.pushState({ rtGuard: true }, "", href);
+	// Carry the entry's opaque work marker through Cancel, Save and repeated Back.
+	const original = window.history.state;
+	const guard = { ...original, rtGuard: true };
+	window.history.pushState(guard, "", href);
 	const onPop = (event: PopStateEvent) => {
 		// Landing on a sentinel (forward) is not leaving; only a step out of it is.
 		if ((event.state as { rtGuard?: boolean } | null)?.rtGuard) return;
 		event.stopImmediatePropagation();
 		// Stand back on the sentinel so the page stays where it is until the person decides.
-		window.history.pushState({ rtGuard: true }, "", href);
+		window.history.pushState(guard, "", href);
 		ask(() => {
 			release();
 			// The sentinel and the page's own entry are both behind the destination.
@@ -75,7 +78,7 @@ export function blockNavigation(ask: NavigationBlocker): () => void {
 		window.removeEventListener("popstate", onPop, true);
 		// The sentinel stays in the history as a copy of the page; it is no longer a guard.
 		if ((window.history.state as { rtGuard?: boolean } | null)?.rtGuard)
-			window.history.replaceState(null, "", window.location.href);
+			window.history.replaceState(original, "", window.location.href);
 	};
 	releaseGuard = release;
 	return release;

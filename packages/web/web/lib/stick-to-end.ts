@@ -133,5 +133,18 @@ export function useStickToEnd(scroller: RefObject<HTMLDivElement | null>) {
 		[scroller, onGrow],
 	);
 
-	return { away, onScroll, onGrow, toEnd, adjust };
+	const restore = useCallback(
+		(position: number) => {
+			const element = scroller.current;
+			if (!element) return;
+			element.scrollTop = position;
+			top.current = element.scrollTop;
+			height.current = element.scrollHeight;
+			stuck.current = distance(element) <= AT_END;
+			setAway(!stuck.current);
+		},
+		[scroller],
+	);
+
+	return { away, onScroll, onGrow, toEnd, adjust, restore };
 }

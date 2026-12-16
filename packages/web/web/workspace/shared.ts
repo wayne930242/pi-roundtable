@@ -7,6 +7,7 @@ import type {
 import { messageOf } from "../lib/api.ts";
 import { translate as t } from "../lib/messages.ts";
 import { hrefFor } from "../lib/router.ts";
+import { useWorkVisit } from "../lib/work-return.ts";
 import { workspaceApi } from "../lib/workspace-api.ts";
 import { join, type Place, placeKey } from "../lib/workspace-place.ts";
 /** A root's name as the pane shows it: the agents' two places are worded here, a host's own as given. */
@@ -80,6 +81,8 @@ export function useListing(
 	enabled = true,
 ): Listing {
 	const { rev } = useContext(SharedContext);
+	// A prior login's cached directory is not evidence of current access.
+	const cache = !useWorkVisit();
 	const [focus, setFocus] = useState(0);
 	const [state, setState] = useState<{
 		key: string;
@@ -100,7 +103,7 @@ export function useListing(
 		let current = true;
 		workspaceApi.list(root, path).then(
 			(data) => {
-				remember(key, data);
+				if (cache && current) remember(key, data);
 				if (current) setState({ key, root, path, data });
 			},
 			(failure) =>
@@ -109,10 +112,10 @@ export function useListing(
 		return () => {
 			current = false;
 		};
-	}, [root, path, enabled, rev, focus]);
+	}, [root, path, enabled, rev, focus, cache]);
 	if (state.key === key)
 		return { data: state.data, error: state.error, at: state };
-	const known = LISTED.get(key);
+	const known = cache && LISTED.get(key);
 	if (known) return { data: known, at: { root, path } };
 	// Not listed before: the last folder stays up, dimmed, rather than a blank that collapses the pane.
 	if (state.data) return { data: state.data, at: state, pending: true };

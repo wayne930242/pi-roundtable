@@ -29,6 +29,7 @@ import {
 import { useTaskStatus } from "./task-status.ts";
 import { matchesTarget, selectTask, targetOf } from "./task-view.ts";
 import type { TaskHistory, TaskMessage } from "./task-workspace.ts";
+import { useWorkVisit } from "./work-return.ts";
 
 const listing = "tasks?previews=1";
 
@@ -232,7 +233,8 @@ export function useTaskBook(owner: string, routeKey: string | undefined) {
 		[],
 	);
 	const failed = useRead(grant, cause, list, receive);
-	const [query, setQuery] = useState("");
+	const board = useWorkVisit()?.memory.board;
+	const [query, setQuery] = useState(board?.query ?? "");
 	const [search, setSearch] = useState<{ query: string; taskIds: string[] }>();
 	const lookup = useMemo(
 		() =>

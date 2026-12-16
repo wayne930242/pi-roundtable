@@ -255,6 +255,7 @@ test("a direct file bookmark ignores foreign sources and returns to the coordina
 		`workspace/${encodeURIComponent(file)}?from=https://example.invalid`,
 	);
 	await shown(".ws-file-title", "notes.txt");
+	expect(find(".app")?.hasAttribute("data-bar")).toBe(true);
 	await backTo(guide.displayName, "/app/");
 	await shown("[data-primary] .room-head", guide.displayName);
 });
@@ -335,6 +336,26 @@ test("losing a listed room while in Files cannot reveal its retained view or dra
 	expect(!!find("textarea")).toBe(false);
 });
 
+test("a room source keeps only its numeric message and survives a second trip to Files", async () => {
+	await boot(
+		`room/${encodeURIComponent(writer.key)}?message=81&to=https://example.invalid`,
+	);
+	await shown("[data-mid]", "Answer from writer");
+	await writeDraft();
+	(await shown(".room-scroll")).scrollTop = 93;
+	await go("workspace");
+	await shown(".ws-page");
+	await go("tasks", "history");
+	await shown(".task-content", "Page history");
+	await go("workspace");
+	await shown(".topbar .back-link", task.title);
+	await page.act(() => window.history.go(-2));
+	await backTo(writer.displayName, `${hrefFor("room", writer.key)}?message=81`);
+	await shown("[data-mid]", "Answer from writer");
+	expect((await shown(".room-scroll")).scrollTop).toBe(93);
+	expect(((await shown("textarea")) as HTMLTextAreaElement).value).toBe(draft);
+});
+
 test("the same room key cannot inherit a different viewer's draft", async () => {
 	await boot("");
 	await shown("[data-mid]");
@@ -345,6 +366,52 @@ test("the same room key cannot inherit a different viewer's draft", async () => 
 	await go("");
 	await shown("[data-mid]");
 	expect(((await shown("textarea")) as HTMLTextAreaElement).value).toBe("");
+});
+
+test("old list and table bookmarks offer the task board", async () => {
+	await boot("rooms");
+	await shown(".chat-list");
+	expect(
+		(await shown(".topbar .back-link", "Task board")).getAttribute("href"),
+	).toBe("/app/tasks");
+	await go("table");
+	await backTo("Task board", "/app/tasks");
+	await shown(".task-index");
+});
+
+test("an unsaved file blocks both the return link and browser Back", async () => {
+	await boot("tasks/last");
+	await shown(".task-content", "Page last");
+	await go("workspace", file);
+	await shown(".ws-file-title");
+	const { EditorView } = await import("@codemirror/view");
+	const host = await shown(".ws-editor");
+	for (let n = 0; n < 100 && !host.shadowRoot?.querySelector(".cm-editor"); n++)
+		await page.act(() => Bun.sleep(10));
+	const editor = EditorView.findFromDOM(
+		host.shadowRoot?.querySelector(".cm-editor") ?? host,
+	);
+	if (!editor) throw new Error("No editor");
+	await page.click(await shown(".ws-actions button", "Edit"));
+	await page.act(() =>
+		editor.dispatch({ changes: { from: 0, insert: "Edited " } }),
+	);
+	await shown(".ws-file-title", "•");
+	const answer = async (name: string) => {
+		const dialog = await shown("dialog[open]", "Unsaved changes, leave?");
+		await page.click(
+			[...dialog.querySelectorAll("button")].find(
+				(button) => button.textContent === name,
+			) ?? null,
+		);
+	};
+	await backTo(task.title, hrefFor("tasks", last.conversationId));
+	await answer("Keep editing");
+	await page.act(() => Bun.sleep(300));
+	expect(editor.state.doc.toString()).toBe("Edited Hello");
+	await page.act(() => window.history.back());
+	await answer("Discard");
+	await shown(".task-content", "Page last");
 });
 
 test("reconnect hides the old title until reauthorized; a later denial removes the target", async () => {

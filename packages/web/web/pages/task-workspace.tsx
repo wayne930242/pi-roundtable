@@ -8,10 +8,12 @@ import { translate as t } from "../lib/messages.ts";
 import {
 	matchesTarget,
 	type TaskView,
+	targetKey,
 	targetOf,
 	taskView,
 } from "../lib/task-view.ts";
 import type { TaskTarget, TaskWorkspaceProps } from "../lib/task-workspace.ts";
+import { useWorkVisit } from "../lib/work-return.ts";
 import css from "../styles/task-workspace.css" with { type: "text" };
 
 interface Choice {
@@ -39,9 +41,16 @@ export function TaskWorkspace(props: TaskWorkspaceProps) {
 	installStyle("task-workspace", css);
 	const { viewer, selection, onAction } = props;
 	const phone = useMedia("(max-width: 799px)");
-	const [query, setQuery] = useState("");
-	const [expanded, setExpanded] = useState(false);
-	const [choices, setChoices] = useState(new Map<string, Choice>());
+	const board = useWorkVisit()?.memory.board;
+	const root = useRef<HTMLDivElement>(null);
+	const [query, setQuery] = useState(board?.query ?? "");
+	const [expanded, setExpanded] = useState(board?.expanded ?? false);
+	const [choices, setChoices] = useState(
+		board?.choices ?? new Map<string, Choice>(),
+	);
+	useLayoutEffect(() => {
+		if (board) Object.assign(board, { choices, expanded, query });
+	}, [board, choices, expanded, query]);
 	const [lastId, setLastId] = useState<string>();
 	const draft = useTaskDrafts(props.onSend, props.onFirst);
 	const row = useRef<HTMLButtonElement>(null);
@@ -56,6 +65,29 @@ export function TaskWorkspace(props: TaskWorkspaceProps) {
 			: props.onFirst
 				? undefined
 				: remembered(view, choices);
+	const ready =
+		!selected ||
+		(props.history &&
+			matchesTarget(selected, props.history) &&
+			"messages" in props.history);
+	const key = selected ? targetKey(selected) : taskId;
+	useLayoutEffect(() => {
+		const box = root.current?.querySelector<HTMLElement>(".task-content");
+		if (!board || !box || !key || !ready) return;
+		box.scrollTop = board.position.get(key) ?? 0;
+		return () => {
+			board.position.set(key, box.scrollTop);
+		};
+	}, [board, key, ready]);
+	const indexShown = !phone || selection === null;
+	useLayoutEffect(() => {
+		const box = root.current?.querySelector<HTMLElement>(".task-index");
+		if (!board || !box || !indexShown) return;
+		box.scrollTop = board.index;
+		return () => {
+			board.index = box.scrollTop;
+		};
+	}, [board, indexShown]);
 	useLayoutEffect(() => {
 		if (!selected || !view) return;
 		const prior = choices.get(selected.taskId);
@@ -74,7 +106,7 @@ export function TaskWorkspace(props: TaskWorkspaceProps) {
 		else row.current?.focus();
 	}, [taskId, phone]);
 	return (
-		<div className="task-workspace" data-phone={phone || undefined}>
+		<div ref={root} className="task-workspace" data-phone={phone || undefined}>
 			{(!phone || selection === null) && (
 				<TaskIndex
 					phone={phone}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { Loading } from "../components/states.tsx";
 import { TaskActions } from "../components/task-actions.tsx";
 import { TaskRuleSheet } from "../components/task-rule-sheet.tsx";
@@ -13,6 +13,7 @@ import { useTaskBook } from "../lib/task-board-reads.ts";
 import { useTaskWrites } from "../lib/task-board-writes.ts";
 import { keyForTask } from "../lib/task-view.ts";
 import type { TaskAction } from "../lib/task-workspace.ts";
+import { taskMemory, useWorkVisit } from "../lib/work-return.ts";
 import css from "../styles/task-board.css" with { type: "text" };
 import { TaskWorkspace } from "./task-workspace.tsx";
 
@@ -22,9 +23,12 @@ interface BoardProps {
 
 /** Nothing in the workspace, including pending drafts and dialogs, outlives the socket owner. */
 export default function TaskBoardPage({ routeKey }: BoardProps) {
-	const owner = useSelector((state) => state.principal?.id);
+	const { owner, connects } = useSelector((state) => ({
+		owner: state.principal?.id,
+		connects: state.connects,
+	}));
 	return owner ? (
-		<OwnerBoard key={owner} owner={owner} routeKey={routeKey} />
+		<OwnerBoard key={connects} owner={owner} routeKey={routeKey} />
 	) : (
 		<Loading />
 	);
@@ -43,7 +47,28 @@ function OwnerBoard({ owner, routeKey }: BoardProps & { owner: string }) {
 		return view?.displayName || view?.name || t("Back");
 	});
 	const data = useTaskBook(owner, routeKey);
-	const { book, task, history, selection } = data;
+	const { book, task, history, selection, session, denied } = data;
+	const memory = useWorkVisit()?.memory;
+	useLayoutEffect(() => {
+		if (!memory) return;
+		if (denied) {
+			memory.board = taskMemory();
+			memory.last = { pane: "" };
+		} else if (task) {
+			memory.last = {
+				pane: "tasks",
+				taskId: task.id,
+				...(session && {
+					session: {
+						taskId: session.taskId,
+						conversationId: session.conversationId,
+						assignmentVersion: session.assignmentVersion,
+						agent: session.agent,
+					},
+				}),
+			};
+		} else memory.last = { pane: "tasks" };
+	}, [memory, denied, task, session]);
 	const [sheet, setSheet] = useState<Sheet>();
 	const writes = useTaskWrites(data, routeKey, sheet);
 	// A delayed save or a sheet's closing animation can finish after another form opened.

@@ -32,6 +32,8 @@ import { useConnection } from "../lib/socket.ts";
 import { useStickToEnd } from "../lib/stick-to-end.ts";
 import { toast } from "../lib/toast.ts";
 import { currentQuery } from "../lib/where.ts";
+import { useWorkReading } from "../lib/work-reading.ts";
+import { useWorkVisit } from "../lib/work-return.ts";
 
 installHostStyle();
 
@@ -153,7 +155,10 @@ export function HostRoomPage({ roomKey }: { roomKey: string }) {
 	const open = useSelector((state) => state.connection === "open");
 	const scroller = useRef<HTMLDivElement>(null);
 	const content = useRef<HTMLDivElement>(null);
-	const { away, onScroll, onGrow, toEnd } = useStickToEnd(scroller);
+	const { away, onScroll, onGrow, toEnd, restore } = useStickToEnd(scroller);
+	const work = useWorkVisit();
+	const back = hrefFor(work ? "tasks" : "rooms");
+	const label = work ? t("Back to task board") : t("Back to rooms");
 	const [loadingOlder, setLoadingOlder] = useState(false);
 	const [dropped, setDropped] = useState<File[]>();
 	const [mode, setMode] = useState<"note" | "turn" | undefined>(lastMode);
@@ -208,7 +213,9 @@ export function HostRoomPage({ roomKey }: { roomKey: string }) {
 	const loadOlder = useCallback(async (): Promise<boolean> => {
 		const first = store.getState().rooms[roomKey]?.messages[0];
 		if (!first) return false;
+		const grant = store.getState().connects;
 		const page = await hostApi.older(kind, id, first.id, ROOM_PAGE);
+		if (grant !== store.getState().connects) return false;
 		store.dispatch({
 			type: "history_loaded",
 			room: roomKey,
@@ -219,6 +226,7 @@ export function HostRoomPage({ roomKey }: { roomKey: string }) {
 		keepReads(roomKey, page.reads, undefined);
 		return page.more;
 	}, [roomKey, kind, id]);
+	useWorkReading(roomKey, loaded, scroller, restore, loadOlder);
 
 	// A link to a message (`?message=<id>`) scrolls to it and marks it, paging back to it if it is old.
 	const target = useRef<number | undefined>(undefined);
@@ -228,10 +236,10 @@ export function HostRoomPage({ roomKey }: { roomKey: string }) {
 			target.current =
 				Number.isSafeInteger(wanted) && wanted > 0 ? wanted : undefined;
 		};
-		read();
+		if (!work?.memory.positions.has(roomKey)) read();
 		window.addEventListener("popstate", read);
 		return () => window.removeEventListener("popstate", read);
-	}, []);
+	}, [work?.memory, roomKey]);
 	const first = room?.messages[0]?.id;
 	const more = room?.more === true;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a message arriving or an older page loading is when the target may be found
@@ -272,13 +280,15 @@ export function HostRoomPage({ roomKey }: { roomKey: string }) {
 		(action, input) =>
 			press(action, input, card);
 
+	if (work && where && !gone && !loaded)
+		return error ? <Failure message={error} /> : <Loading />;
 	if (gone || (!loaded && !error && !where))
 		return (
 			<section className="room">
 				<div className="page">
 					<Empty>{t("This room is not available.")}</Empty>
-					<a className="back" href={hrefFor("rooms")}>
-						{t("Back to rooms")}
+					<a className="back" href={back}>
+						{label}
 					</a>
 				</div>
 			</section>
@@ -316,11 +326,7 @@ export function HostRoomPage({ roomKey }: { roomKey: string }) {
 			}}
 		>
 			<header className="room-head">
-				<a
-					className="icon-button room-back"
-					href={hrefFor("rooms")}
-					aria-label={t("Back to rooms")}
-				>
+				<a className="icon-button room-back" href={back} aria-label={label}>
 					<Icon name="back" />
 				</a>
 				<HeaderPicture open={switcher.enabled ? switcher.show : undefined}>

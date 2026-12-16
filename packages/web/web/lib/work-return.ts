@@ -1,0 +1,179 @@
+import {
+	createContext,
+	useContext,
+	useLayoutEffect,
+	useMemo,
+	useReducer,
+} from "react";
+import type { TaskSessionView } from "../../src/api-types.ts";
+import { store, useSelector } from "./app-store.ts";
+import { clearDrafts } from "./drafts.ts";
+import { hrefFor, type Route } from "./router.ts";
+import { signal } from "./signal.ts";
+import type { TaskTarget } from "./task-workspace.ts";
+import { currentQuery } from "./where.ts";
+
+/** Only identifiers from an open work surface. Never interpret a URL as a return destination. */
+export type WorkSource =
+	| { pane: "" }
+	| { pane: "room"; key: string; message?: number }
+	| {
+			pane: "tasks";
+			taskId?: string;
+			session?: Pick<
+				TaskSessionView,
+				"taskId" | "assignmentVersion" | "conversationId" | "agent"
+			>;
+	  };
+
+export function workHref(source: WorkSource) {
+	if (source.pane === "room")
+		return (
+			hrefFor("room", source.key) +
+			(source.message ? `?message=${source.message}` : "")
+		);
+	if (source.pane === "tasks")
+		return hrefFor(
+			"tasks",
+			source.session?.conversationId ??
+				(source.taskId ? `task:${source.taskId}` : undefined),
+		);
+	return hrefFor("");
+}
+
+export interface RoomPosition {
+	top: number;
+	first: number | undefined;
+	anchor?: { id: string; offset: number };
+}
+
+export interface TaskDraft {
+	text: string;
+	status: "editing" | "sending" | "failed";
+	/** A late allocation found newer text in the destination composer. */
+	destination?: string;
+}
+
+export function taskMemory() {
+	return {
+		drafts: new Map<string, TaskDraft>(),
+		changed: signal(),
+		choices: new Map<
+			string,
+			{ assignmentVersion: number; target: TaskTarget }
+		>(),
+		query: "",
+		expanded: false,
+		index: 0,
+		position: new Map<string, number>(),
+	};
+}
+
+class WorkMemory {
+	constructor(
+		readonly owner: string,
+		readonly generation: number,
+	) {}
+	shared = false;
+	readonly entries = new Map<string, WorkSource>();
+	readonly positions = new Map<string, RoomPosition>();
+	board = taskMemory();
+	last: WorkSource = { pane: "" };
+}
+
+interface WorkVisit {
+	memory: WorkMemory;
+	source: WorkSource;
+	shared: boolean;
+	routeKey?: string;
+}
+export const WorkContext = createContext<WorkVisit | undefined>(undefined);
+export const useWorkVisit = () => useContext(WorkContext);
+
+function openVisit(memory: WorkMemory, route: Route): WorkVisit {
+	if (route.pane === "tasks") {
+		const prior = memory.last;
+		const session = memory.shared && prior.pane === "tasks" && prior.session;
+		return {
+			memory,
+			source: { pane: "tasks" },
+			shared: false,
+			...(session &&
+				route.key === `task:${session.taskId}` && {
+					routeKey: session.conversationId,
+				}),
+		};
+	}
+	if (route.pane === "room" && route.key) {
+		const message = Number(currentQuery().get("message"));
+		return {
+			memory,
+			shared: false,
+			source: {
+				pane: "room",
+				key: route.key,
+				...(Number.isSafeInteger(message) && message > 0 && { message }),
+			},
+		};
+	}
+	if (!route.pane) return { memory, shared: false, source: { pane: "" } };
+	// A Back/Forward traversal can enter the same file from two different conversations.
+	// After a reload or login the opaque marker no longer resolves, just like a bookmark.
+	const marker = window.history.state?.rtWork;
+	const source = marker
+		? (memory.entries.get(marker) ?? { pane: "" as const })
+		: memory.last;
+	return { memory, shared: true, source };
+}
+
+export function useWorkNavigation(enabled: boolean, route: Route) {
+	const owner = useSelector(
+		(state) => (enabled ? state.principal?.id : undefined),
+		String(enabled),
+	);
+	const [generation, reset] = useReducer((value: number) => value + 1, 0);
+	const memory = useMemo(
+		() => (owner ? new WorkMemory(owner, generation) : undefined),
+		[owner, generation],
+	);
+	const visit = useMemo(
+		() => memory && openVisit(memory, route),
+		[memory, route],
+	);
+	useLayoutEffect(() => {
+		if (!visit) return;
+		const { memory, source } = visit;
+		// The board registers the resolved session in its child layout effect.
+		if (visit.shared || source.pane !== "tasks") memory.last = source;
+		memory.shared = visit.shared;
+		if (!visit.shared) return;
+		const prior = window.history.state;
+		const marker =
+			prior?.rtWork ?? crypto.getRandomValues(new Uint32Array(4)).join("-");
+		memory.entries.set(marker, source);
+		if (!prior?.rtWork)
+			window.history.replaceState({ ...prior, rtWork: marker }, "");
+	}, [visit]);
+	// Clear the room composer's non-React cache before another viewer can mount it.
+	useLayoutEffect(() => {
+		if (!owner) return;
+		return store.subscribe(() => {
+			const state = store.getState();
+			if (
+				state.principal?.id !== owner ||
+				state.forbidden ||
+				state.gate?.length
+			) {
+				clearDrafts();
+				reset();
+			}
+		});
+	}, [owner]);
+	// Recheck the listing before mounting a room again. A reconnect in the open chat
+	// does not replace its DOM (or move the reader).
+	const listing = useMemo(
+		() => memory && { memory, shared: visit?.shared },
+		[memory, visit?.shared],
+	);
+	return visit && { ...visit, listing };
+}

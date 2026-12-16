@@ -4,6 +4,7 @@ import type { CouncilMode } from "../lib/council-mode.ts";
 import { translate as t } from "../lib/messages.ts";
 import { hrefFor } from "../lib/router.ts";
 import { openTeamSheet } from "../lib/team-sheet.ts";
+import { useWorkVisit } from "../lib/work-return.ts";
 import { HeaderPicture } from "./header-picture.tsx";
 import { Icon } from "./icons.tsx";
 import { RoomPicture } from "./room-picture.tsx";
@@ -69,6 +70,7 @@ export function CouncilHead(props: {
 	onMenu(): void;
 }) {
 	const { view, name, room } = props;
+	const work = useWorkVisit();
 	const group = view?.kind === "group" ? view.name : undefined;
 	const picture = view ? <RoomPicture view={view} size={36} /> : null;
 	return (
@@ -76,8 +78,8 @@ export function CouncilHead(props: {
 			{room ? (
 				<a
 					className="icon-button room-back"
-					href={hrefFor("rooms")}
-					aria-label={t("Back to rooms")}
+					href={hrefFor(work ? "tasks" : "rooms")}
+					aria-label={work ? t("Back to task board") : t("Back to rooms")}
 				>
 					<Icon name="back" />
 				</a>

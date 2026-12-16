@@ -36,6 +36,7 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"Could not load tasks.": "無法讀取任務。",
 	"Refresh tasks": "重新整理任務",
 	"Back to task board": "回到任務板",
+	"Back to {name}": "回到{name}",
 	"Blank task": "空白任務",
 	"New task": "新的工作",
 	Assign: "指定",

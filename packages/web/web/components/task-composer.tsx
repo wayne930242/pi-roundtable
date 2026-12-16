@@ -1,7 +1,6 @@
 import { useState, useSyncExternalStore } from "react";
 import { composingKey } from "../lib/ime.ts";
 import { translate as t } from "../lib/messages.ts";
-import { signal } from "../lib/signal.ts";
 import { targetKey, targetOf } from "../lib/task-view.ts";
 import type {
 	TaskConversation,
@@ -9,24 +8,24 @@ import type {
 	TaskTarget,
 	TaskWorkspaceProps,
 } from "../lib/task-workspace.ts";
+import {
+	type TaskDraft,
+	taskMemory,
+	useWorkVisit,
+} from "../lib/work-return.ts";
 import { TextArea } from "./fields.tsx";
 import { Icon } from "./icons.tsx";
-
-interface Draft {
-	text: string;
-	status: "editing" | "sending" | "failed";
-	/** A late allocation found newer text in the destination composer. */
-	destination?: string;
-}
 
 /** Keep pending sends here, above both panes: switching or navigating back doesn't cancel an acknowledgement. */
 export function useTaskDrafts(
 	onSend: TaskWorkspaceProps["onSend"],
 	onFirst: TaskWorkspaceProps["onFirst"],
 ) {
-	const [drafts] = useState(() => new Map<string, Draft>());
-	const [changed] = useState(signal);
-	function setDraft(key: string, draft?: Draft) {
+	const visit = useWorkVisit();
+	const [{ drafts, changed }] = useState(
+		() => visit?.memory.board ?? taskMemory(),
+	);
+	function setDraft(key: string, draft?: TaskDraft) {
 		if (draft?.text) drafts.set(key, draft);
 		else drafts.delete(key);
 		changed.emit();
@@ -44,7 +43,7 @@ export function useTaskDrafts(
 			const draft = read();
 			if (!draft?.text.trim() || draft.status === "sending") return;
 			const text = draft.text;
-			const pending: Draft = { text, status: "sending" };
+			const pending: TaskDraft = { text, status: "sending" };
 			setDraft(key, pending);
 			let result: TaskSendResult = false;
 			let sentKey = key;
@@ -74,7 +73,7 @@ export function useTaskDrafts(
 			} finally {
 				if (drafts.get(sentKey) === pending) {
 					if (result === "unsaved") {
-						const editing: Draft = { text, status: "editing" };
+						const editing: TaskDraft = { text, status: "editing" };
 						if (!allocated || allocated === sentKey) setDraft(sentKey, editing);
 						else if (drafts.has(allocated))
 							setDraft(sentKey, { ...editing, destination: allocated });

@@ -14,6 +14,7 @@ import { api } from "../lib/api.ts";
 import { store, useSelector } from "../lib/app-store.ts";
 import { useAccentStyle, useRoomState } from "../lib/characters.ts";
 import { useConfig } from "../lib/config.ts";
+import { keepDraft } from "../lib/drafts.ts";
 import { chatsHome } from "../lib/home-mode.ts";
 import { useMedia } from "../lib/media.ts";
 import { withoutLeadingAiMention } from "../lib/mention.ts";
@@ -25,6 +26,7 @@ import { beginRoomListing } from "../lib/rooms-sync.ts";
 import { hrefFor, navigate } from "../lib/router.ts";
 import { useConnection } from "../lib/socket.ts";
 import { useTaskStatus } from "../lib/task-status.ts";
+import { useWorkVisit } from "../lib/work-return.ts";
 
 // A group room is a council: its view, with the round table's drawing, is read only when one opens.
 const CouncilView = lazy(() =>
@@ -102,7 +104,10 @@ export function RoomPage({
 	const connects = useSelector((state) => state.connects);
 	const [checked, setChecked] = useState<number>();
 	const rechecked = checked === connects;
-	const unknown = listed && !view;
+	const work = !!useWorkVisit();
+	const inList = useSelector((state) => state.order.includes(roomKey), roomKey);
+	const [direct, setDirect] = useState<number>();
+	const unknown = listed && (!view || (work && !inList && direct !== connects));
 	useEffect(() => {
 		if (!unknown || rechecked) return;
 		let current = true;
@@ -120,18 +125,28 @@ export function RoomPage({
 						folders: listing.folders,
 					});
 				// A thread dismissed from the list is not in it and still opens by its address.
-				if (!store.getState().rooms[roomKey]?.view) {
+				if (
+					work
+						? !store.getState().order.includes(roomKey)
+						: !store.getState().rooms[roomKey]?.view
+				) {
 					const { room: view } = await api.room(roomKey);
 					const state = store.getState();
 					if (
 						current &&
 						state.connects === connects &&
-						!state.rooms[roomKey]?.view
-					)
+						view.key === roomKey &&
+						(work
+							? !state.order.includes(roomKey)
+							: !state.rooms[roomKey]?.view)
+					) {
 						store.dispatch({ type: "room_viewed", view });
+						setDirect(connects);
+					}
 				}
 			} catch {
-				// The room stays unavailable.
+				if (work && current && store.getState().connects === connects)
+					keepDraft(roomKey, "");
 			}
 			if (current) setChecked(connects);
 		};
@@ -139,15 +154,18 @@ export function RoomPage({
 		return () => {
 			current = false;
 		};
-	}, [unknown, rechecked, roomKey, connects]);
+	}, [unknown, rechecked, roomKey, connects, work]);
 
+	const back = hrefFor(work ? "tasks" : "rooms");
+	const label = work ? t("Back to task board") : t("Back to rooms");
+	if (work && (!listed || (unknown && !rechecked))) return <Loading />;
 	if (unknown && rechecked)
 		return (
 			<section className="room">
 				<div className="page">
 					<Empty>{t("This room is not available.")}</Empty>
-					<a className="back" href={hrefFor("rooms")}>
-						{t("Back to rooms")}
+					<a className="back" href={back}>
+						{label}
 					</a>
 				</div>
 			</section>
@@ -164,11 +182,7 @@ export function RoomPage({
 	const lead = (
 		<>
 			{primary ? null : (
-				<a
-					className="icon-button room-back"
-					href={hrefFor("rooms")}
-					aria-label={t("Back to rooms")}
-				>
+				<a className="icon-button room-back" href={back} aria-label={label}>
 					<Icon name="back" />
 				</a>
 			)}

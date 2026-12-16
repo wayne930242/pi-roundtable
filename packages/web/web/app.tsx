@@ -16,6 +16,7 @@ import { Icon, type IconName } from "./components/icons.tsx";
 import { Failure, Loading } from "./components/states.tsx";
 import { Toaster } from "./components/toaster.tsx";
 import { WaitingButton } from "./components/waiting-button.tsx";
+import { WorkBack } from "./components/work-back.tsx";
 import { api, messageOf, setPushSubscribe } from "./lib/api.ts";
 import { useSelector } from "./lib/app-store.ts";
 import { ConfigContext } from "./lib/config.ts";
@@ -35,6 +36,7 @@ import { hrefFor, pageKey, setRouting, useRoute } from "./lib/router.ts";
 import { isSearchKey } from "./lib/search-key.ts";
 import { initSkins } from "./lib/skins.ts";
 import { openCards, tabTitle, useTabUnread } from "./lib/tab-count.ts";
+import { useWorkNavigation, WorkContext } from "./lib/work-return.ts";
 import { PANE_ICONS, PANE_LABELS } from "./pages/more.tsx";
 import { PaneBody } from "./pane-body.tsx";
 
@@ -117,7 +119,7 @@ function Console({ config }: { config: ConfigView }) {
 	const sideRail = useMedia("(min-width: 720px)");
 	const stage = useRef<HTMLDivElement>(null);
 	useViewportSize();
-	const listingFailed = useRoomsSync(hasApp, live.version);
+
 	// The icons a host names for its pages load once one does, and the navigation draws again with them.
 	const [, setHostIcons] = useState(false);
 	const namesIcon = (config.pages ?? []).some((page) => page.icon);
@@ -131,6 +133,10 @@ function Console({ config }: { config: ConfigView }) {
 	const liveGate = useSelector((state) => state.gate);
 	const owed = liveGate ?? config.gate ?? [];
 	const gated = owed.length > 0;
+	const tasks = coordinatorHome(config) && app?.taskWorkspace === true;
+	const work = useWorkNavigation(tasks && !gated && !forbidden, route);
+	const listing = useRoomsSync(hasApp, live.version, work?.listing);
+	const listingFailed = listing.failed;
 	const wasGated = useRef(gated);
 	useEffect(() => {
 		// The last step was finished: load the page again, so it comes up with everything the person may now see.
@@ -227,7 +233,6 @@ function Console({ config }: { config: ConfigView }) {
 	const primary =
 		entry && (coordinator !== undefined || (!listed && !listingFailed));
 	const first = entry ? "rooms" : (config.panes[0] ?? "conversations");
-	const tasks = coordinatorHome(config) && app?.taskWorkspace === true;
 	const known = (name: string) =>
 		knownPane(name, config.panes, hasApp, chats, tasks);
 	const pane = known(route.pane) ? route.pane : first;
@@ -250,7 +255,9 @@ function Console({ config }: { config: ConfigView }) {
 		(chats && wide && (pane === "rooms" || pane === "room"));
 	const atHome = pane === "rooms" || (pane === "room" && !route.key);
 	// The page's own bar, with the way back to the chat home.
-	const bar = chats && !fill && !atHome;
+	const workBar =
+		work?.shared && !standalone && (pane !== "agent" || !route.key);
+	const bar = workBar || (chats && !fill && !atHome);
 	const current =
 		pane === "room" || pane === "agent"
 			? "rooms"
@@ -276,7 +283,14 @@ function Console({ config }: { config: ConfigView }) {
 		(item) => !tabs.some((tab) => tab.pane === item.pane),
 	);
 
-	const body = primary ? (
+	const checking = work && !work.shared && pane !== "tasks" && !listing.checked;
+	const body = checking ? (
+		listingFailed ? (
+			<Failure message={t("This room is not available.")} />
+		) : (
+			<Loading />
+		)
+	) : primary ? (
 		coordinator ? (
 			<RoomPage key={coordinator} roomKey={coordinator} primary={items} />
 		) : (
@@ -286,7 +300,7 @@ function Console({ config }: { config: ConfigView }) {
 		<PaneBody
 			config={config}
 			pane={pane}
-			routeKey={route.key}
+			routeKey={work?.routeKey ?? route.key}
 			forbidden={forbidden}
 			gateShown={gateShown}
 			owed={owed}
@@ -319,7 +333,7 @@ function Console({ config }: { config: ConfigView }) {
 			<div
 				className="app"
 				data-fill={fill || undefined}
-				data-home={chats || standalone ? "chats" : undefined}
+				data-home={chats || standalone || workBar ? "chats" : undefined}
 				data-bar={bar || undefined}
 			>
 				{standalone ? null : (
@@ -364,8 +378,18 @@ function Console({ config }: { config: ConfigView }) {
 				)}
 				<div className="stage" ref={stage} data-fill={fill || undefined}>
 					{standalone ? null : (
-						<header className="topbar">
-							{chats ? (
+						<header className="topbar" data-work={workBar || undefined}>
+							{workBar ? (
+								<>
+									<WorkContext.Provider value={work}>
+										<WorkBack
+											board={atHome || pane === "table"}
+											fresh={listing.fresh}
+										/>
+									</WorkContext.Provider>
+									<h1>{barTitle(pane, items, current, config.title)}</h1>
+								</>
+							) : chats ? (
 								<>
 									<a
 										className="icon-button back-link"
@@ -392,7 +416,14 @@ function Console({ config }: { config: ConfigView }) {
 							)}
 						</header>
 					)}
-					<main className="route" key={pageKey(pane, route.key, wide)}>
+					<main
+						className="route"
+						key={JSON.stringify([
+							work?.memory.owner,
+							work?.memory.generation,
+							pageKey(pane, route.key, wide),
+						])}
+					>
 						<ErrorBoundary resetKey={`${pane}/${route.key ?? ""}`}>
 							<Suspense
 								fallback={
@@ -401,7 +432,7 @@ function Console({ config }: { config: ConfigView }) {
 									</div>
 								}
 							>
-								{body}
+								<WorkContext.Provider value={work}>{body}</WorkContext.Provider>
 							</Suspense>
 						</ErrorBoundary>
 					</main>
