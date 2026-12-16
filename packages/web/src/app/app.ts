@@ -352,6 +352,7 @@ export class OwnerApp {
 				archivedHistory: new ArchivedHistory(
 					options,
 					options.archivedHistory,
+					rooms,
 					log,
 					stored,
 				),

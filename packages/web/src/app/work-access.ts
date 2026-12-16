@@ -126,7 +126,11 @@ export function workAccess(
 			.digest("hex");
 	return {
 		/** Pass true for a final permission check with no additional web rows to read. */
-		async scope(delivery?: true | ((tx: TransactionSQL) => Promise<void>)) {
+		async scope(
+			delivery?: true | ((tx: TransactionSQL) => Promise<void>),
+			// Run any other endpoint's grant checks after login, before reserving a connection.
+			beforeSnapshot?: () => Promise<void>,
+		) {
 			if (delivery && host.authMode !== "oidc") {
 				const latest = await host.authenticator.authenticate(request);
 				if ("refusal" in latest) throw notFound();
@@ -160,6 +164,7 @@ export function workAccess(
 				}
 			}
 			const threads = await threadRooms(host, rooms);
+			await beforeSnapshot?.();
 			veto();
 			const sources = await host.agents.workSources?.({
 				ownerId,
@@ -219,7 +224,7 @@ export function workAccess(
 				});
 			}
 			for (const [key, row] of threads) {
-				// Thread UUIDs are not reused. The log stamps the first reply with a JS millisecond clock.
+				// Thread UUIDs are never reused. Legacy replies have millisecond stamps; new ones default to microseconds.
 				found.set(key, {
 					room: key,
 					kind: "thread",

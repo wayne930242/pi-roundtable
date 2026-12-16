@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { TransactionSQL } from "bun";
 import { agentRoomKey, type ChannelKey } from "pi-roundtable";
 import {
 	type Authenticated,
@@ -69,54 +70,68 @@ export function archiveAccess(
 		check(visitor, expiresAt);
 		if (invalidated || login?.veto()) throw notFound();
 	};
-	return {
-		async scope(room: string | undefined, delivering: boolean) {
-			const { directory, team } = host.agents;
-			const teamId = team.teamId;
-			if (!teamId) throw notFound();
-			const candidates = new Map<string, ChannelKey>();
-			for (const agent of directory.agents()) {
-				if (agent.status !== "archived") continue;
-				const key = agentRoomKey(host.surface, agent.name);
-				if (room !== undefined && room !== key) continue;
-				if (!(await policy.excluded(key))) candidates.set(agent.name, key);
-			}
-			// Re-read the proxy assertion too: recheck alone only re-resolves its original actor.
-			let fresh = admission;
-			if (delivering && !oidc) {
-				const current = await host.authenticator.authenticate(request);
-				if (
-					"refusal" in current ||
-					current.actor?.provider !== provider ||
-					current.actor.subject !== subject
-				)
-					throw notFound();
-				fresh = current;
-				check(fresh.visitor, fresh.expiresAt);
-			}
-			const checked = await host.authenticator.recheck({ actor, session });
-			if ("refusal" in checked) throw notFound();
-			check(checked.visitor);
-			// Do not reuse the page's five-second gate memo for the delivery check.
-			const gate = new Gate({ registry: host.registry });
-			if ((await gate.required(viewerOf(checked.visitor))).length)
+	async function prepare(
+		roomsToCheck: string | ReadonlySet<string> | undefined,
+		delivery: boolean | ((tx: TransactionSQL) => Promise<void>) = false,
+	) {
+		const { directory, team } = host.agents;
+		const teamId = team.teamId;
+		if (!teamId) throw notFound();
+		// Re-read the proxy assertion too: recheck alone only re-resolves its original actor.
+		let fresh = admission;
+		if (delivery && !oidc) {
+			const current = await host.authenticator.authenticate(request);
+			if (
+				"refusal" in current ||
+				current.actor?.provider !== provider ||
+				current.actor.subject !== subject
+			)
 				throw notFound();
-			veto();
+			fresh = current;
+			check(fresh.visitor, fresh.expiresAt);
+		}
+		const candidates = new Map<string, ChannelKey>();
+		for (const agent of directory.agents()) {
+			if (agent.status !== "archived") continue;
+			const key = agentRoomKey(host.surface, agent.name);
+			if (
+				typeof roomsToCheck === "string"
+					? roomsToCheck !== key
+					: roomsToCheck && !roomsToCheck.has(key)
+			)
+				continue;
+			if (!(await policy.excluded(key))) candidates.set(agent.name, key);
+		}
+		const checked = await host.authenticator.recheck({ actor, session });
+		if ("refusal" in checked) throw notFound();
+		check(checked.visitor);
+		// Do not reuse the page's five-second gate memo for the delivery check.
+		const gate = new Gate({ registry: host.registry });
+		if ((await gate.required(viewerOf(checked.visitor))).length)
+			throw notFound();
+		veto();
+		return async (snapshot?: TransactionSQL) => {
 			// IDENTITY can cache a revoked link or role. Ask core for a live snapshot,
 			// pinning the web session to the same actor and account in that snapshot.
 			const sources = await host.agents.archiveSources?.({
 				ownerId: owner,
 				identity: { provider, subject },
 				names: [...candidates.keys()],
-				checkSession: session
-					? async (tx) => {
-							const [live] = await tx`
-								SELECT 1 FROM web_sessions WHERE id_hash = ${Buffer.from(session, "hex")}
-								AND principal_id = ${owner} AND expires_at > now()
-								AND actor->>'provider' = ${provider} AND actor->>'subject' = ${subject}`;
-							return !!live;
-						}
-					: undefined,
+				...(snapshot && { snapshot }),
+				checkSession:
+					session || typeof delivery === "function"
+						? async (tx) => {
+								if (session) {
+									const [live] = await tx`
+									SELECT 1 FROM web_sessions WHERE id_hash = ${Buffer.from(session, "hex")}
+									AND principal_id = ${owner} AND expires_at > now()
+									AND actor->>'provider' = ${provider} AND actor->>'subject' = ${subject}`;
+									if (!live) return false;
+								}
+								if (typeof delivery === "function") await delivery(tx);
+								return true;
+							}
+						: undefined,
 			});
 			if (sources?.teamId !== teamId || team.teamId !== teamId)
 				throw notFound();
@@ -124,6 +139,7 @@ export function archiveAccess(
 			for (const {
 				name,
 				parent,
+				origin,
 				createdAt: born,
 				generation: birth,
 			} of sources.agents) {
@@ -147,6 +163,7 @@ export function archiveAccess(
 					room: key,
 					displayName: agent.displayName,
 					helper: parent !== null,
+					origin: parent && origin && origin === agent.origin ? origin : null,
 					generation,
 					born,
 				});
@@ -154,6 +171,15 @@ export function archiveAccess(
 			veto();
 			check(fresh.visitor, fresh.expiresAt);
 			return rooms;
+		};
+	}
+	return {
+		prepare,
+		async scope(
+			rooms: string | ReadonlySet<string> | undefined,
+			delivery: boolean | ((tx: TransactionSQL) => Promise<void>),
+		) {
+			return (await prepare(rooms, delivery))();
 		},
 		veto,
 		close() {

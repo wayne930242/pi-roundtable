@@ -10,7 +10,7 @@ export function archiveSources(
 	database: () => SQL,
 	teamId: string,
 ): ReadSources {
-	return async ({ ownerId, identity, names, checkSession }) => {
+	return async ({ ownerId, identity, names, checkSession, snapshot }) => {
 		const { provider, subject } = identity;
 		if (!ownerId || ownerId === SYSTEM_PRINCIPAL || !provider || !subject)
 			return undefined;
@@ -18,7 +18,7 @@ export function archiveSources(
 		const read = async (sql: SQL) => {
 			// The left join distinguishes an authorized empty archive from a lost owner grant.
 			const rows: (Source | { name: null })[] = await sql`
-				SELECT a.name, a.parent,
+				SELECT a.name, a.parent, a.origin,
 					to_char(a.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",
 					extract(epoch FROM a.created_at)::text AS generation
 				FROM principals p JOIN principal_roles r ON r.principal_id = p.id AND r.role = 'owner'
@@ -31,6 +31,10 @@ export function archiveSources(
 			const agents = rows.filter((row): row is Source => row.name !== null);
 			return { teamId, agents };
 		};
+		if (snapshot)
+			return !checkSession || (await checkSession(snapshot))
+				? read(snapshot)
+				: undefined;
 		const sql = database();
 		if (!checkSession) return read(sql);
 		return sql.begin(

@@ -9,14 +9,14 @@ import { withExpiredFiles } from "../host/room-views.ts";
 import { json } from "../http.ts";
 import type { ResolvedOptions } from "../options.ts";
 import { bad, notFound } from "./api-http.ts";
-import {
-	type ArchiveHost,
-	type ArchivePolicy,
-	archiveAccess,
-} from "./archive-access.ts";
+import type { OwnerAppOptions } from "./app-options.ts";
+import { type ArchivePolicy, archiveAccess } from "./archive-access.ts";
 import type { FileDir } from "./files.ts";
 import { PAGE_LIMIT, type RoomLog } from "./room-log.ts";
+import type { Rooms } from "./rooms.ts";
 import { type Search, SegmentLog, type Selection } from "./segment-log.ts";
+import { workAccess } from "./work-access.ts";
+import { originsOf, workPositions } from "./work-origins.ts";
 
 export function sourceOptions(
 	settings: ResolvedOptions,
@@ -90,8 +90,9 @@ export function segmentParameters(
 export class ArchivedHistory {
 	readonly #log: SegmentLog;
 	constructor(
-		private readonly host: ArchiveHost,
+		private readonly host: OwnerAppOptions,
 		private readonly policy: ArchivePolicy,
+		private readonly activeRooms: Rooms,
 		log: RoomLog,
 		private readonly files: FileDir,
 	) {
@@ -104,6 +105,7 @@ export class ArchivedHistory {
 		room?: string,
 	): Promise<Response> {
 		const access = archiveAccess(this.host, this.policy, request, admission);
+		let work: ReturnType<typeof workAccess> | undefined;
 		try {
 			const input = segmentParameters(request, room);
 			const rooms = await access.scope(room, false);
@@ -113,16 +115,52 @@ export class ArchivedHistory {
 				if (!source) throw notFound();
 				result = await this.#log.page(source, input);
 			} else result = await this.#log.search(rooms, input, admission);
-			const current = await access.scope(room, true);
+			const entries = "entries" in result ? result.entries : [result];
+			const keys = [...new Set(entries.map((entry) => entry.room))];
+			const origins = originsOf(rooms, keys);
+			let current: typeof rooms;
+			if (origins.size) {
+				// A direct read initially authorized just the child. Resolve its origin
+				// separately; it need not be a search hit or even on this endpoint.
+				const scope = new Map(rooms);
+				if (room !== undefined) {
+					for (const [key, source] of await access.scope(origins, false))
+						scope.set(key, source);
+				}
+				if (
+					this.host.taskLedger &&
+					this.host.agents.workSources &&
+					[...origins].some((key) => !scope.has(key))
+				) {
+					work = workAccess(this.host, this.activeRooms, request, admission);
+					for (const [key, source] of await work.scope()) {
+						if (origins.has(key) && !scope.has(key)) scope.set(key, source);
+					}
+				}
+				const state = await workPositions(
+					scope,
+					keys,
+					work,
+					access,
+					room === undefined ? undefined : new Set([room, ...origins]),
+				);
+				current = state.archived;
+				for (const entry of entries) {
+					const { parent } = state.position(entry.room);
+					if (parent) entry.parent = parent;
+				}
+			} else current = await access.scope(room, true);
 			for (const original of rooms.values()) {
 				if (current.get(original.room)?.generation !== original.generation)
 					throw notFound();
 			}
-			access.veto();
 			if ("messages" in result)
 				result.messages = withExpiredFiles(result.messages, this.files);
+			work?.veto();
+			access.veto();
 			return json(result);
 		} finally {
+			work?.close();
 			access.close();
 		}
 	}

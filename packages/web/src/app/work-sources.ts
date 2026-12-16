@@ -1,4 +1,3 @@
-import type { TransactionSQL } from "bun";
 import type {
 	ArchivedHistoryView,
 	ArchivedMessagesView,
@@ -8,14 +7,17 @@ import type {
 	WorkSource,
 	WorkSourcesView,
 } from "../api-types.ts";
-import { START_OVER_TEXT } from "../api-types.ts";
-import type { Authenticated } from "../auth/authenticator.ts";
+import {
+	type Authenticated,
+	WEB_CONSOLE_IDENTITY,
+} from "../auth/authenticator.ts";
 import { RoomReads } from "../host/reads.ts";
 import { withExpiredFiles } from "../host/room-views.ts";
 import { json } from "../http.ts";
 import { shown } from "../layout-order.ts";
 import { notFound } from "./api-http.ts";
 import type { OwnerAppOptions } from "./app-options.ts";
+import { archiveAccess } from "./archive-access.ts";
 import { segmentParameters } from "./archived-history.ts";
 import type { FileDir } from "./files.ts";
 import { RoomLayout } from "./layout.ts";
@@ -24,48 +26,8 @@ import type { Rooms } from "./rooms.ts";
 import { SegmentLog } from "./segment-log.ts";
 import type { AppSurface } from "./surface.ts";
 import { invalid } from "./task-http.ts";
-import { type WorkRoom, workAccess } from "./work-access.ts";
-
-interface Position {
-	room: string;
-	divider: string | null;
-	parent_segment: string | null;
-}
-
-/** Check the actual last divider, not the last nonempty segment. A child belongs to the
- * conversation at its explicit origin when it was created, never to a later namesake. */
-async function positions(
-	tx: TransactionSQL,
-	scope: ReadonlyMap<string, WorkRoom>,
-	keys: string[],
-) {
-	const selected = keys.map((room) => {
-		const source = scope.get(room);
-		if (!source) throw notFound();
-		const parent =
-			source.origin && source.origin !== room
-				? scope.get(source.origin)
-				: undefined;
-		return {
-			room,
-			born: source.opened ?? source.born,
-			parent: parent?.room,
-			parent_born: parent?.born,
-		};
-	});
-	const rows: Position[] = await tx`
-		SELECT s.room,
-			(SELECT max(id) FROM web_room_messages WHERE room=s.room AND kind='system'
-				AND text=${START_OVER_TEXT}) AS divider,
-			(SELECT min(m.id) FROM web_room_messages m WHERE m.room=s.parent
-				AND m.created_at >= s.parent_born AND m.created_at < s.born
-				AND NOT (m.kind='system' AND m.text=${START_OVER_TEXT})
-				AND m.id > COALESCE((SELECT max(id) FROM web_room_messages WHERE room=s.parent
-					AND kind='system' AND text=${START_OVER_TEXT} AND created_at<=s.born),0)) AS parent_segment
-		FROM jsonb_to_recordset(${JSON.stringify(selected)}::text::jsonb)
-			AS s(room text, born timestamptz, parent text, parent_born timestamptz)`;
-	return new Map(rows.map((row) => [row.room, row]));
-}
+import { workAccess } from "./work-access.ts";
+import { originsOf, workPositions } from "./work-origins.ts";
 
 /** The same owner-only schedule store as the schedules pane. Do not send its prompt,
  * script, precheck tools, creator or last output to the work index. */
@@ -112,6 +74,7 @@ export class WorkSources {
 		room?: string,
 	): Promise<Response> {
 		const access = workAccess(this.host, this.rooms, request, admission);
+		let archive: ReturnType<typeof archiveAccess> | undefined;
 		try {
 			const input = segmentParameters(request, room, invalid);
 			const scope = await access.scope();
@@ -142,10 +105,25 @@ export class WorkSources {
 					new Set(keys.filter((key) => scope.get(key)?.kind !== "thread")),
 				),
 			]);
-			let state = new Map<string, Position>();
-			const fresh = await access.scope(async (tx) => {
-				state = await positions(tx, scope, keys);
-			});
+			const policy = this.host.archivedHistory;
+			const origins = originsOf(scope, keys);
+			for (const key of scope.keys()) origins.delete(key);
+			if (
+				origins.size &&
+				policy?.owner === admission.visitor.principal.id &&
+				this.host.agents.archiveSources &&
+				admission.actor &&
+				admission.visitor.speakerId !== WEB_CONSOLE_IDENTITY
+			)
+				archive = archiveAccess(this.host, policy, request, admission);
+			const extra = await archive?.scope(origins, false);
+			const { active: fresh, position } = await workPositions(
+				extra ? new Map([...scope, ...extra]) : scope,
+				keys,
+				access,
+				archive,
+				origins,
+			);
 			// A removed source could also have influenced pagination (including the more flag).
 			for (const original of scope.values()) {
 				const current = fresh.get(original.room);
@@ -162,16 +140,13 @@ export class WorkSources {
 				segment,
 			}: ArchivedSegment): WorkSource {
 				const found = fresh.get(room);
-				const position = state.get(room);
-				if (!found || !position) throw notFound();
-				const { kind, name, displayName, helper, closed, dismissed, origin } =
-					found;
-				const current = Number(position.divider) < segment;
+				if (!found) throw notFound();
+				const { divider, parent } = position(room);
+				const { kind, name, displayName, helper, closed, dismissed } = found;
+				const current = divider < segment;
 				const readOnly = !current || kind === "thread";
 				const pin = layout.pins.indexOf(room);
 				const folder = layout.folders.find((one) => one.rooms.includes(room));
-				const parent = origin ? fresh.get(origin) : undefined;
-				const parentSegment = Number(position.parent_segment);
 				return {
 					room,
 					generation,
@@ -184,15 +159,7 @@ export class WorkSources {
 					readOnly,
 					...(closed && { closed }),
 					...(dismissed && { dismissed }),
-					...(parent &&
-						parentSegment > 0 &&
-						Number.isSafeInteger(parentSegment) && {
-							parent: {
-								room: parent.room,
-								generation: parent.generation,
-								segment: parentSegment,
-							},
-						}),
+					...(parent && { parent }),
 					...(pin >= 0 && { pin }),
 					...(folder && { folder: { id: folder.id, name: folder.name } }),
 					...(layout.hidden.includes(room) && { hidden: true }),
@@ -221,8 +188,10 @@ export class WorkSources {
 							),
 						};
 			access.veto();
+			archive?.veto();
 			return json(view);
 		} finally {
+			archive?.close();
 			access.close();
 		}
 	}

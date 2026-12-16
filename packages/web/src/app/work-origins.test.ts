@@ -302,9 +302,16 @@ describeDb(
 						"hideChild",
 					]) {
 						let calls = 0;
+						const foreign = crypto.randomUUID();
 						app.controls.verify = async () => {
 							if (++calls === 1) return owner;
-							if (action === "hideParent") app.controls.excluded = key(parent);
+							if (action === "hideParent") {
+								// Excluding former also revokes the thread itself, invalidating the whole
+								// search. Instead revoke only the archive grant by making its name ambiguous.
+								if (parent === former)
+									await app.sql`INSERT INTO agents(guild_id,name,display_name,prompt,avatar_prompt) VALUES (${foreign},${parent},'Same','','') ON CONFLICT DO NOTHING`;
+								else app.controls.excluded = key(parent);
+							}
 							if (action === "hideChild") app.controls.excluded = key(name);
 							if (action === "revoke")
 								await app.sql`DELETE FROM principal_roles WHERE principal_id=${owner} AND role='owner'`;
@@ -326,6 +333,8 @@ describeDb(
 						} finally {
 							delete app.controls.verify;
 							delete app.controls.excluded;
+							if (action === "hideParent" && parent === former)
+								await app.sql`DELETE FROM agents WHERE guild_id=${foreign}`;
 							if (action === "revoke")
 								await app.sql`INSERT INTO principal_roles(principal_id,role,source) VALUES (${owner},'owner','config') ON CONFLICT DO NOTHING`;
 						}

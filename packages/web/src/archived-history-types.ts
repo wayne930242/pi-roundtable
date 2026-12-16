@@ -7,7 +7,12 @@ export interface ArchivedSegment {
 	segment: number;
 }
 
-export interface ArchivedHistoryEntry extends ArchivedSegment {
+interface ArchivedWork extends ArchivedSegment {
+	/** The exact, independently readable source segment of a helper, active or archived. */
+	parent?: ArchivedSegment;
+}
+
+export interface ArchivedHistoryEntry extends ArchivedWork {
 	name: string;
 	displayName: string;
 	helper: boolean;
@@ -27,7 +32,7 @@ export interface ArchivedHistoryView {
 }
 
 /** GET archive/history/:room?generation=…&segment=… with at most one of message, before or after. */
-export interface ArchivedMessagesView extends ArchivedSegment {
+export interface ArchivedMessagesView extends ArchivedWork {
 	readOnly: true;
 	messages: RoomMessage[];
 	/** Older messages remain. */

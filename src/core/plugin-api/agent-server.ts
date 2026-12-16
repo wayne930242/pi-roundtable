@@ -22,6 +22,8 @@ export interface AgentServer {
 		ownerId: string;
 		identity: IdentityRef;
 		names: readonly string[];
+		/** Share the read-only workSources session snapshot when resolving a mixed origin. */
+		snapshot?: TransactionSQL;
 		checkSession?: ((tx: TransactionSQL) => Promise<boolean>) | undefined;
 	}): Promise<
 		| {
@@ -29,6 +31,8 @@ export interface AgentServer {
 				agents: {
 					name: string;
 					parent: string | null;
+					/** Explicit source channel, not the creator's room. Absent on older hosts. */
+					origin?: string | null;
 					createdAt: string;
 					generation: string;
 				}[];

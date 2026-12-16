@@ -35,6 +35,7 @@ describeDb("AGENTS.archiveSources", () => {
 					(${other}, ${duplicate}, 'Elsewhere', '', '', 'active', NULL, now()),
 					(${teamId}, 'active', 'Active', '', '', 'active', NULL, now()),
 					(${other}, 'foreign', 'Foreign', '', '', 'archived', NULL, now())`;
+			await sql`UPDATE agents SET origin='app:group.research' WHERE guild_id=${teamId} AND name=${name}`;
 			const input = {
 				ownerId,
 				identity,
@@ -47,11 +48,31 @@ describeDb("AGENTS.archiveSources", () => {
 					{
 						name,
 						parent: "guide",
+						origin: "app:group.research",
 						createdAt: "2026-01-01T00:00:00.000123Z",
 						generation: "1767225600.000123",
 					},
 				],
 			});
+			await sql.begin(
+				"isolation level repeatable read, read only",
+				async (snapshot) => {
+					await snapshot`SELECT 1`;
+					await sql`UPDATE agents SET origin=NULL WHERE guild_id=${teamId} AND name=${name}`;
+					expect(
+						(await server.archiveSources?.({ ...input, snapshot }))?.agents[0]
+							?.origin,
+					).toBe("app:group.research");
+					expect(
+						await server.archiveSources?.({
+							...input,
+							snapshot,
+							checkSession: async () => false,
+						}),
+					).toBeUndefined();
+				},
+			);
+			expect((await read())?.agents[0]?.origin).toBeNull();
 			expect(await server.archiveSources?.({ ...input, names: [] })).toEqual({
 				teamId,
 				agents: [],
