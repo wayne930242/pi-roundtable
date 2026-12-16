@@ -42,6 +42,7 @@ import { TaskConversations } from "./task-conversations.ts";
 import { TaskApi } from "./task-routes.ts";
 import { WebThreads } from "./threads.ts";
 import { Uploads } from "./uploads.ts";
+import { WorkSources } from "./work-sources.ts";
 
 export { APP_MIGRATIONS } from "./migrations.ts";
 
@@ -356,6 +357,7 @@ export class OwnerApp {
 				),
 			}),
 			...(options.taskLedger && {
+				sources: new WorkSources(options, rooms, log, stored, surface),
 				tasks: new TaskApi(
 					options.taskLedger,
 					agents.directory,

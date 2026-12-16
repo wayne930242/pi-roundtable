@@ -18,7 +18,7 @@ import {
 import { DISCORD } from "pi-roundtable/discord";
 import type { PaneName } from "./api-types.ts";
 import { APP_MIGRATIONS, OwnerApp } from "./app/app.ts";
-import { archiveOptions } from "./app/archived-history.ts";
+import { sourceOptions } from "./app/archived-history.ts";
 import { APP_PROTOCOL } from "./app/protocol.ts";
 import { UPLOAD_FRAMING_BYTES } from "./app/uploads.ts";
 import { checkRoots, WorkspaceFiles } from "./app/workspace-files.ts";
@@ -391,7 +391,7 @@ async function build(
 					authenticator,
 					authMode: settings.auth.mode,
 					admission: settings.admission,
-					archivedHistory: archiveOptions(settings, features, registry),
+					...sourceOptions(settings, features, registry),
 					registry: webApp,
 					gate,
 					pushTiers: settings.push.tiers,

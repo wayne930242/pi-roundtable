@@ -297,6 +297,11 @@ export class AppApi {
 					403,
 					"The request was refused. Reload the page to sign in again.",
 				);
+			if (id === "sources") {
+				if (method !== "GET" || parts.length > 4 || !this.#options.sources)
+					throw notFound();
+				return this.#options.sources.read(request, admission, action);
+			}
 			return this.#options.tasks.handle(request, parts, admission, owner);
 		}
 		if (area === "schedules")

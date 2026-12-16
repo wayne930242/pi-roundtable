@@ -53,6 +53,8 @@ export interface OwnerAppOptions {
 	admission: ResolvedOptions["admission"];
 	/** What the pieces of the app plug in: the kinds of host room, their handlers, who reads them. */
 	registry: WebAppRegistry;
+	/** Host and Party exclusions for the work index, independent of archive opt-in. */
+	excluded?(room: ChannelKey): Promise<boolean>;
 	archivedHistory?:
 		| {
 				owner: string;

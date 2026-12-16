@@ -1,10 +1,8 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import type { TransactionSQL } from "bun";
 import type { CharacterInput } from "../../characters/index.ts";
 import type { Agent } from "../agents/agent-rules.ts";
 import type { AvatarMode } from "../agents/agent-tools.ts";
 import type { HelperTeam } from "../agents/helper-ops.ts";
-import type { RoutingTable } from "../agents/routes.ts";
 import type { TeamStatus } from "../agents/team-status.ts";
 import type { ChannelContexts } from "../contract/channel-context.ts";
 import type {
@@ -14,12 +12,10 @@ import type {
 import type { AgentRuntime } from "../contract/runtime.ts";
 import { type ServiceKey, serviceKey } from "../contract/services.ts";
 import type { ConversationRegistry } from "../conversations/conversation-registry.ts";
-import type { PendingConfirmation } from "../domain/conversation.ts";
 import type { ThinkingLevel, ThinkingSetting } from "../domain/models.ts";
 import type { AgentTurnScope, ChannelKey } from "../domain/sessions.ts";
 import type { IdentityLinks } from "../identity/identity-links.ts";
 import type { IdentityService } from "../identity/identity-service.ts";
-import type { IdentityRef } from "../identity/principal-store.ts";
 import type { PersonProfiles } from "../identity/profiles.ts";
 import type { Speaker } from "../identity/speakers.ts";
 import type { ConversationModes } from "../modes/conversation-modes.ts";
@@ -47,9 +43,8 @@ import type {
 } from "../modules/schedules/schedule-store.ts";
 import type { SkillRegistry } from "../modules/skills/skill-contract.ts";
 import type { DispatchThreads } from "../threads/dispatch-threads.ts";
-import type { AgentWorkspace, AvatarStudio } from "./agent-assets.ts";
-import type { AgentDirectory } from "./agent-directory.ts";
 import type { AgentInbox } from "./agent-inbox.ts";
+import type { AgentServer } from "./agent-server.ts";
 import type { OpenTaskConversation } from "./task-conversation.ts";
 
 // The services the built-in plugins provide, and the ports they keep to. Each port is an
@@ -177,46 +172,7 @@ export const SKILLS: ServiceKey<SkillRegistry> = serviceKey<SkillRegistry>(
 export const PROMPTS: ServiceKey<PromptDocuments> =
 	serviceKey<PromptDocuments>("roundtable.prompts");
 
-/** What the agent server builds, for the plugins set up after it. */
-export interface AgentServer {
-	team: AgentTeam;
-	/** Read-only lookups of agents and groups; edits go through the team. */
-	directory: AgentDirectory;
-	/**
-	 * The named archived definitions unique to this team, or undefined if the authenticated
-	 * identity no longer holds this owner account. A session check shares the read-only
-	 * snapshot. Recheck before delivery; no method means no archive access.
-	 * `createdAt` is UTC with microseconds; `generation` identifies that birth, not a restore.
-	 */
-	archiveSources?(input: {
-		ownerId: string;
-		identity: IdentityRef;
-		names: readonly string[];
-		checkSession?: ((tx: TransactionSQL) => Promise<boolean>) | undefined;
-	}): Promise<
-		| {
-				teamId: string;
-				agents: {
-					name: string;
-					parent: string | null;
-					createdAt: string;
-					generation: string;
-				}[];
-		  }
-		| undefined
-	>;
-	/** The runtime every agent-server turn runs on: the same one `RUNTIME` provides. */
-	runtime: AgentRuntime;
-	/** Decides whether the owner's reply approves the actions the assistant held for them. */
-	approvals: {
-		approves(pending: PendingConfirmation, reply: string): Promise<boolean>;
-	};
-	/** Agents' pictures. */
-	avatars: AvatarStudio;
-	/** Where the agents' files are: the directories their shell and file tools run in. */
-	workspace: AgentWorkspace;
-	routes?: RoutingTable; // where work no person started lands; the built-in server sets it
-}
+export type { AgentServer } from "./agent-server.ts";
 
 /** What an owner gives to create an agent: the fields of `agent_create`, with the settings `update` takes. */
 export interface NewAgent {

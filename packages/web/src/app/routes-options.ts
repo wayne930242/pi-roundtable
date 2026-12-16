@@ -31,6 +31,7 @@ import type { TaskApi } from "./task-routes.ts";
 import type { TeamApiOptions } from "./team-routes.ts";
 import type { WebThreads } from "./threads.ts";
 import type { Uploads } from "./uploads.ts";
+import type { WorkSources } from "./work-sources.ts";
 import type { WorkspaceFiles } from "./workspace-files.ts";
 
 export interface AppApiOptions {
@@ -66,6 +67,7 @@ export interface AppApiOptions {
 	/** Present when the schedules pane is served. */
 	schedules?: Pick<ScheduleStore, "all" | "get" | "remove">;
 	tasks?: TaskApi;
+	sources?: WorkSources;
 	archivedHistory?: ArchivedHistory;
 	directory: Pick<AgentDirectory, "agent" | "agents" | "group" | "groups">;
 	team: TeamApiOptions["team"] &

@@ -1,4 +1,4 @@
-import type { ConversationRegistry } from "pi-roundtable";
+import type { ChannelKey, ConversationRegistry } from "pi-roundtable";
 import type {
 	ArchivedHistoryView,
 	ArchivedMessagesView,
@@ -14,35 +14,35 @@ import {
 	type ArchivePolicy,
 	archiveAccess,
 } from "./archive-access.ts";
-import { ArchiveLog, type Search, type Selection } from "./archive-log.ts";
 import type { FileDir } from "./files.ts";
 import { PAGE_LIMIT, type RoomLog } from "./room-log.ts";
+import { type Search, SegmentLog, type Selection } from "./segment-log.ts";
 
-export function archiveOptions(
+export function sourceOptions(
 	settings: ResolvedOptions,
 	features: ConsoleFeatures | undefined,
 	registry: Pick<ConversationRegistry, "get"> | undefined,
-): ArchivePolicy | undefined {
+) {
 	const { archivedHistoryOwnerId: owner, exclude } = settings;
-	if (!owner) return undefined;
+	const excluded = async (key: ChannelKey) =>
+		!!features?.party?.contains(key) ||
+		!!exclude?.(key, await registry?.get(key));
 	return {
-		owner,
-		excluded: async (key) =>
-			!!features?.party?.contains(key) ||
-			!!exclude?.(key, await registry?.get(key)),
+		archivedHistory: owner ? { owner, excluded } : undefined,
+		excluded,
 	};
 }
 
-const invalid = () => bad("Invalid archive request.");
-function parameters(
+export function segmentParameters(
 	request: Request,
 	room?: string,
+	invalid = () => bad("Invalid archive request."),
 ): Search | (Selection & { room: string }) {
 	const params = new URL(request.url).searchParams;
 	const allowed =
 		room !== undefined
 			? ["generation", "segment", "message", "before", "after", "limit"]
-			: ["query", "before", "limit"];
+			: ["query", "before", "cursor", "limit"];
 	for (const key of params.keys()) {
 		if (!allowed.includes(key) || params.getAll(key).length !== 1)
 			throw invalid();
@@ -59,7 +59,9 @@ function parameters(
 	if (room === undefined) {
 		const query = params.get("query") ?? "";
 		if (query.length > 1000 || query.includes("\0")) throw invalid();
-		return { query, before: id("before"), limit };
+		const cursor = params.get("cursor");
+		if (cursor !== null && (!cursor || params.has("before"))) throw invalid();
+		return { query, before: id("before"), cursor, limit };
 	}
 	const generation = params.get("generation");
 	const segment = id("segment");
@@ -86,14 +88,14 @@ function parameters(
 
 /** A read-only alternative to room resolution, never a room a socket can join or write. */
 export class ArchivedHistory {
-	readonly #log: ArchiveLog;
+	readonly #log: SegmentLog;
 	constructor(
 		private readonly host: ArchiveHost,
 		private readonly policy: ArchivePolicy,
 		log: RoomLog,
 		private readonly files: FileDir,
 	) {
-		this.#log = new ArchiveLog(host.database, log);
+		this.#log = new SegmentLog(host.database, log);
 	}
 
 	async read(
@@ -103,14 +105,14 @@ export class ArchivedHistory {
 	): Promise<Response> {
 		const access = archiveAccess(this.host, this.policy, request, admission);
 		try {
-			const input = parameters(request, room);
+			const input = segmentParameters(request, room);
 			const rooms = await access.scope(room, false);
 			let result: ArchivedHistoryView | ArchivedMessagesView;
 			if ("room" in input) {
 				const source = rooms.get(input.room);
 				if (!source) throw notFound();
 				result = await this.#log.page(source, input);
-			} else result = await this.#log.search(rooms, input);
+			} else result = await this.#log.search(rooms, input, admission);
 			const current = await access.scope(room, true);
 			for (const original of rooms.values()) {
 				if (current.get(original.room)?.generation !== original.generation)
