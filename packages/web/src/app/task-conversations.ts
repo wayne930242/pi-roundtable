@@ -48,8 +48,8 @@ type Operation = ({ action: "prepare" } & TaskSessionInput) | SessionAction;
 
 function operation(action: string, body: Record<string, unknown>): Operation {
 	const assignmentVersion = revision(body.assignmentVersion);
-	const { requestId } = body;
-	if (requestId !== undefined) taskUuid(requestId);
+	const requestId =
+		body.requestId === undefined ? undefined : taskUuid(body.requestId);
 	if (action === "stop") {
 		only(body, "assignmentVersion", "requestId");
 		return { action, assignmentVersion, requestId };

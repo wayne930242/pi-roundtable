@@ -47,7 +47,7 @@ async function actions(host: TestHost, turn: TurnRequest, family: string) {
 		const factory = item.snapshot().factory(session);
 		if (!factory) continue;
 		await factory(
-			partial({
+			partial<Parameters<typeof factory>[0]>({
 				registerTool(definition) {
 					tools.set(definition.name, {
 						name: definition.name,
