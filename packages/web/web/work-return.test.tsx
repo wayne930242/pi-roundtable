@@ -16,7 +16,7 @@ import { tapFrame } from "./lib/frame-taps.ts";
 import { loadKit } from "./lib/kit.ts";
 import { hrefFor, navigate } from "./lib/router.ts";
 import { type AppConnection, setConnection } from "./lib/socket.ts";
-import { view, viewport } from "./workspace-fixture.tsx";
+import { deferEditorSelection, view, viewport } from "./workspace-fixture.tsx";
 
 const guide: RoomView = {
 	key: "app:agent.guide",
@@ -30,12 +30,12 @@ const guide: RoomView = {
 	stoppable: false,
 	mode: { yolo: false, longRunning: false },
 };
-const writer = {
-	...guide,
+const { coordinator: _coordinator, ...other } = guide;
+const writer: RoomView = {
+	...other,
 	key: "app:agent.writer",
 	name: "writer",
 	displayName: "Blue pen",
-	coordinator: false,
 	home: false,
 };
 const at = "2026-10-12T01:00:00Z";
@@ -51,6 +51,9 @@ const old = { ...first, conversationId: "history", assignmentVersion: 1 };
 const task: TaskDetailView = {
 	id: first.taskId,
 	title: "Copy for review",
+	description: "",
+	handoff: "",
+	progress: "",
 	version: 5,
 	status: "open",
 	assignmentVersion: 2,
@@ -80,6 +83,7 @@ const ready = (principal = "owner") =>
 	});
 beforeAll(async () => {
 	page = await openPage();
+	deferEditorSelection();
 	await Promise.all([
 		loadKit(),
 		import("./pages/room.tsx"),

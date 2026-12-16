@@ -46,9 +46,10 @@ function OwnerBoard({ owner, routeKey }: BoardProps & { owner: string }) {
 		const view = key ? state.rooms[key]?.view : undefined;
 		return view?.displayName || view?.name || t("Back");
 	});
-	const data = useTaskBook(owner, routeKey);
+	const visit = useWorkVisit();
+	const memory = visit?.memory;
+	const data = useTaskBook(owner, visit?.routeKey ?? routeKey);
 	const { book, task, history, selection, session, denied } = data;
-	const memory = useWorkVisit()?.memory;
 	useLayoutEffect(() => {
 		if (!memory) return;
 		if (denied) {

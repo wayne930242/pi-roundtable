@@ -133,9 +133,12 @@ export function useRoute(): Route {
 	useEffect(() => {
 		const onChange = () => {
 			const next = current();
-			// A history step that lands on the page already shown (the room switcher's own entry) moves nothing.
-			if (next.pane === shown.current.pane && next.key === shown.current.key)
+			// A history step can land on the very same file with a different work origin.
+			// Update the visit without moving the file itself or replaying its entrance.
+			if (next.pane === shown.current.pane && next.key === shown.current.key) {
+				if (window.history.state?.rtWork) setRoute(next);
 				return;
+			}
 			// A move inside the files pane changes what one pane lists; a cross-fade of the whole page would flash it.
 			if (next.pane === "workspace" && shown.current.pane === "workspace")
 				setRoute(next);

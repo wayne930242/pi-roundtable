@@ -283,7 +283,11 @@ function Console({ config }: { config: ConfigView }) {
 		(item) => !tabs.some((tab) => tab.pane === item.pane),
 	);
 
-	const checking = work && !work.shared && pane !== "tasks" && !listing.checked;
+	const checking =
+		tasks &&
+		!forbidden &&
+		!gated &&
+		(!work || (!work.shared && pane !== "tasks" && !listing.checked));
 	const body = checking ? (
 		listingFailed ? (
 			<Failure message={t("This room is not available.")} />
@@ -300,7 +304,7 @@ function Console({ config }: { config: ConfigView }) {
 		<PaneBody
 			config={config}
 			pane={pane}
-			routeKey={work?.routeKey ?? route.key}
+			routeKey={route.key}
 			forbidden={forbidden}
 			gateShown={gateShown}
 			owed={owed}
