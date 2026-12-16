@@ -53,10 +53,11 @@ async function prepare(app: Host, cookie?: string) {
 			...(signal && { signal }),
 		});
 	const quiet = () => until(async () => queue.size(room) === 0 || undefined);
-	const rows = (
-		text: string,
-	) => sql`SELECT id,room,principal_id,text,delivery FROM web_room_messages
-		WHERE kind='owner' AND starts_with(room,${`${surface}:`}) AND strpos(text,${text.trim()})>0`;
+	async function rows(text: string) {
+		const result = await sql`SELECT id,room,principal_id,text,delivery FROM web_room_messages
+			WHERE kind='owner' AND starts_with(room,${`${surface}:`}) AND strpos(text,${text.trim()})>0`;
+		return [...result];
+	}
 	async function messages(credentials = headers) {
 		const response = await rest(app, page, { headers: credentials });
 		expect(response.status).toBe(200);
