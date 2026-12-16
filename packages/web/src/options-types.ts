@@ -190,6 +190,8 @@ export interface WebConsoleOptions {
 	 * notes, and any principal's on request.
 	 */
 	ownerId?: string;
+	/** Opt one owner principal into read-only archived agent history. Requires an individual verifier or OIDC login and the built-in team and identity tables. */
+	archivedHistoryOwnerId?: string;
 	/** The host's data directory, whose `sessions/` holds the conversations; default `./data`. */
 	dataDir?: string;
 	/** The path the console is served under; default `/console`. */
@@ -367,6 +369,7 @@ export interface ResolvedOptions {
 	origin: string;
 	webhookOrigin: string;
 	ownerId: string | undefined;
+	archivedHistoryOwnerId: string | undefined;
 	dataDir: string;
 	sessionsDir: string;
 	mount: string;

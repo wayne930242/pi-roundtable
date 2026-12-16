@@ -304,6 +304,14 @@ export class AppApi {
 		const owner = () => this.#owner(admission);
 		if (area === "agents") return this.#team.agents(request, parts, owner);
 		if (area === "groups") return this.#team.groups(request, parts, owner);
+		if (
+			area === "archive" &&
+			id === "history" &&
+			method === "GET" &&
+			parts.length <= 4 &&
+			this.#options.archivedHistory
+		)
+			return this.#options.archivedHistory.read(request, admission, action);
 		if ((area === "archive" || area === "presets") && method === "GET" && !id)
 			return this.#team.listing(area, owner);
 		if (area === "prompts") {

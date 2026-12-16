@@ -18,6 +18,7 @@ import {
 import { DISCORD } from "pi-roundtable/discord";
 import type { PaneName } from "./api-types.ts";
 import { APP_MIGRATIONS, OwnerApp } from "./app/app.ts";
+import { archiveOptions } from "./app/archived-history.ts";
 import { APP_PROTOCOL } from "./app/protocol.ts";
 import { UPLOAD_FRAMING_BYTES } from "./app/uploads.ts";
 import { checkRoots, WorkspaceFiles } from "./app/workspace-files.ts";
@@ -52,7 +53,6 @@ import { showableRoots, workspaceRootsOf } from "./workspace-roots.ts";
 
 /** How often sessions past their limit are deleted: daily. */
 const SESSION_SWEEP_MS = 86_400_000;
-
 /** The longest a WebSocket stays open under `password` auth: the session cookie is looked at again after this. */
 const PASSWORD_SOCKET_LIFE_MS = 3_600_000;
 
@@ -150,6 +150,7 @@ async function build(
 			throw new Error(`web-console: the ${pane} pane needs its feature port`);
 	}
 	const rooms = settings.panes.includes("rooms");
+	const schedules = settings.panes.includes("schedules");
 	const taskLedger = settings.openCoordinator && services.find(TASK_LEDGER);
 	const agents = services.find(AGENTS);
 	const team = agents?.team;
@@ -390,6 +391,7 @@ async function build(
 					authenticator,
 					authMode: settings.auth.mode,
 					admission: settings.admission,
+					archivedHistory: archiveOptions(settings, features, registry),
 					registry: webApp,
 					gate,
 					pushTiers: settings.push.tiers,
@@ -407,9 +409,7 @@ async function build(
 					modes: services.get(MODES),
 					identity,
 					...(taskLedger && { taskLedger }),
-					...(settings.panes.includes("schedules")
-						? { schedules: services.get(SCHEDULES) }
-						: {}),
+					...(schedules && { schedules: services.get(SCHEDULES) }),
 					conversations: context.conversations,
 					changed,
 					logger,
