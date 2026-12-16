@@ -3521,6 +3521,21 @@ On that receipt, keep the text as an editable draft in the same conversation and
 Do not retry automatically or infer from a missing or unrecognized `unsaved` value whether the message was recorded.
 `handoff` does not return this receipt.
 
+If a client sends Stop separately, give each submission a fresh lowercase UUID v4 as its `requestId`.
+The ID grants no access and does not make a retry safe.
+To let the owner cancel during preparation, call the optional `team.taskConversation.withSubmission(speaker, book, request, submit)` before the first asynchronous preparation step.
+Include `taskId`, `conversationId`, `requestId`, the task `version` the owner saw, `resume`, `recheck` and `veto` in `request`.
+Set `resume: true` to reopen a closed task as part of registration instead of calling `reopenSession` separately.
+The core calls `submit(version)` with the task version to check from then on.
+In that callback, open the conversation with the same `book` and pass `requestId` once as the fourth argument to `run` or `handoff`.
+
+Bind the Stop button to the `requestId` of the turn it represents.
+When the owner presses Stop, send that ID to the host handling the submission and call `await conversation.stopRequest(requestId, veto)`.
+Pass `null` for a missing ID; a missing or stale target returns `false`.
+If `stopRequest` is unavailable, report that the request could not be stopped.
+Never fall back to `stop()`, which could select a newer turn by the time the command arrives.
+A `true` result means the core cancelled a pending request or the runtime acknowledged Stop, not that the process exited.
+
 A request can wait in the queue or for a decision on a pending confirmation.
 To recheck the original credential and task version after that wait, pass an async function as the second argument to `run` or `handoff`.
 The check may run more than once before the turn starts, so it should only read state.
@@ -3579,6 +3594,11 @@ A late event from an older turn returns `false`.
 Only `book.change(task, { kind: "complete" })` marks the task done.
 
 For a manager, `await book.statusCards()` returns one `TaskStatusCard` per started conversation, oldest placement first.
+To show a Stop button, use `await book.statusCards({ requests: true })` and keep the card's optional `requestId` with that snapshot.
+Even a plain `statusCards()` read can update the ledger.
+If the host confirms that the local process running the turn has exited and the same turn still owns the active card, it marks the card `stopped` in place without replaying the request.
+The host notifies local listeners after the change commits.
+
 Match cards by `conversationId` and apply newer `revision` values in place.
 Use `placedAt` to interleave cards with messages and `placement` to order cards within a millisecond.
 Only a change to `waiting`, `blocked` or `done` moves an existing card to the end.
