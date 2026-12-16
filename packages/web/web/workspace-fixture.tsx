@@ -255,27 +255,30 @@ export async function go(hash: string) {
 	await settle(60);
 }
 
+export function deferEditorSelection(): void {
+	// A browser reports a changed selection after the update that changed it; happy-dom reports it
+	// inside, which CodeMirror refuses. Handing the report on a tick later is what a browser does.
+	const original = document.addEventListener.bind(document);
+	document.addEventListener = ((
+		type: string,
+		listener: EventListenerOrEventListenerObject,
+		options?: boolean | AddEventListenerOptions,
+	) =>
+		original(
+			type,
+			type === "selectionchange" && typeof listener === "function"
+				? (event: Event) => queueMicrotask(() => listener.call(document, event))
+				: listener,
+			options,
+		)) as typeof document.addEventListener;
+}
+
 /** Registers the setup and cleanup hooks of the suites. */
 export function workspacePage(): void {
 	beforeAll(async () => {
 		page = await openPage();
 		globalThis.fetch = fakeFetch as typeof fetch;
-		// A browser reports a changed selection after the update that changed it; happy-dom reports it
-		// inside, which CodeMirror refuses. Handing the report on a tick later is what a browser does.
-		const original = document.addEventListener.bind(document);
-		document.addEventListener = ((
-			type: string,
-			listener: EventListenerOrEventListenerObject,
-			options?: boolean | AddEventListenerOptions,
-		) =>
-			original(
-				type,
-				type === "selectionchange" && typeof listener === "function"
-					? (event: Event) =>
-							queueMicrotask(() => listener.call(document, event))
-					: listener,
-				options,
-			)) as typeof document.addEventListener;
+		deferEditorSelection();
 	});
 	afterEach(async () => {
 		await page.render(<></>);
