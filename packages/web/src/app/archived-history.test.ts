@@ -25,7 +25,7 @@ const owner = principal("owner");
 const headers = { "x-task-principal": encodeURIComponent(owner) };
 const path = "archive/history";
 const hidden = "CANARY-private-🔒";
-const phrase = `Find 10%_Done '測試'`;
+const phrase = `Find 10%_Done '🧭'`;
 
 interface Entry {
 	room: string;
@@ -60,11 +60,15 @@ async function boot(dataDir: string, enabled: boolean) {
 					identities: [`archive:${name}`],
 				})),
 			},
-			agents: ["guide", knight, shadow].map((name) => ({
-				name,
-				displayName: "Same display name",
-				prompt: hidden,
-			})),
+			// Leave the archived knight in storage but not in the second boot's seed list,
+			// so the real delete/recreate operation is allowed.
+			agents: (enabled ? ["guide", shadow] : ["guide", knight, shadow]).map(
+				(name) => ({
+					name,
+					displayName: "Same display name",
+					prompt: hidden,
+				}),
+			),
 			coordinator: "guide",
 		},
 		plugins: [
@@ -195,7 +199,7 @@ describeDb("the configured owner's read-only archived agent history", () => {
 				text: START_OVER_TEXT,
 			});
 			second = await write(START_OVER_TEXT);
-			await write("Find 10xxDone '測試'");
+			await write("Find 10xxDone '🧭'");
 			await log.append({
 				room,
 				kind: "system",
@@ -316,7 +320,7 @@ describeDb("the configured owner's read-only archived agent history", () => {
 		).toEqual(["unrelated"]);
 		expect(
 			(await page(await find(second.id))).messages.map((m) => m.text),
-		).toEqual([START_OVER_TEXT, "Find 10xxDone '測試'"]);
+		).toEqual([START_OVER_TEXT, "Find 10xxDone '🧭'"]);
 		expect((await page(await find(helperHit.id))).messages).toEqual([
 			helperHit,
 		]);
@@ -361,12 +365,20 @@ describeDb("the configured owner's read-only archived agent history", () => {
 	test("checks the original credential, onboarding and current grant again before delivery", async () => {
 		const entry = await find(last.id);
 		for (const url of [path, detail(entry)]) {
-			for (const action of ["change", "logout", "gate", "expire", "revoke"]) {
+			for (const action of [
+				"change",
+				"logout",
+				"gate",
+				"expire",
+				"restore",
+				"revoke",
+			]) {
 				let checks = 0;
 				app.controls.reverify = async () => {
 					if (++checks === 1) return "owner";
 					if (action === "gate") app.gate(true);
 					if (action === "expire") app.controls.expired = true;
+					if (action === "restore") await app.team.restore(knight);
 					if (action === "revoke")
 						await app.sql`DELETE FROM principal_roles WHERE principal_id = ${owner} AND role = 'owner'`;
 					return action === "change"
@@ -382,6 +394,7 @@ describeDb("the configured owner's read-only archived agent history", () => {
 					delete app.controls.reverify;
 					delete app.controls.expired;
 					app.gate(false);
+					if (action === "restore") await app.team.archive(undefined, knight);
 					if (action === "revoke")
 						await app.sql`INSERT INTO principal_roles (principal_id,role,source) VALUES (${owner}, 'owner', 'config') ON CONFLICT DO NOTHING`;
 				}
@@ -400,7 +413,7 @@ describeDb("the configured owner's read-only archived agent history", () => {
 			"9007199254740992",
 			"'",
 			"\u0000",
-			"三",
+			"Ⅲ",
 			"-1",
 		];
 		const ids = [helperHit.id, second.id, last.id, line.id].map(String);
@@ -470,6 +483,7 @@ describeDb("the configured owner's read-only archived agent history", () => {
 			displayName: "Same display name",
 			prompt: hidden,
 		});
+		await until(async () => app.directory.agent(knight)?.character);
 		const replacement = await app.log.append({
 			room,
 			kind: "owner",
