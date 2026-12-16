@@ -1,6 +1,6 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type { CharacterInput } from "../../characters/index.ts";
-import type { Agent, AgentGroup } from "../agents/agent-rules.ts";
+import type { Agent } from "../agents/agent-rules.ts";
 import type { AvatarMode } from "../agents/agent-tools.ts";
 import type { HelperTeam } from "../agents/helper-ops.ts";
 import type { RoutingTable } from "../agents/routes.ts";
@@ -46,6 +46,7 @@ import type {
 import type { SkillRegistry } from "../modules/skills/skill-contract.ts";
 import type { DispatchThreads } from "../threads/dispatch-threads.ts";
 import type { AgentWorkspace, AvatarStudio } from "./agent-assets.ts";
+import type { AgentDirectory } from "./agent-directory.ts";
 import type { AgentInbox } from "./agent-inbox.ts";
 import type { OpenTaskConversation } from "./task-conversation.ts";
 
@@ -190,28 +191,6 @@ export interface AgentServer {
 	/** Where the agents' files are: the directories their shell and file tools run in. */
 	workspace: AgentWorkspace;
 	routes?: RoutingTable; // where work no person started lands; the built-in server sets it
-}
-
-/** The read half of the agent store: every inbound message asks, and only this process changes them. */
-export interface AgentDirectory {
-	agents(): Agent[];
-	agent(name: string): Agent | undefined;
-	/** The agent, or throws AgentError when it is unknown or archived. */
-	activeAgent(name: string): Agent;
-	/** @deprecated Finds an agent by its Discord channel only; read `placeOwner`, which takes a place of any surface. Removed in 1.0. */
-	agentByChannel(channelId: string): Agent | undefined;
-	groups(): AgentGroup[];
-	group(name: string): AgentGroup | undefined;
-	/** @deprecated Finds a group by its Discord channel only; read `placeOwner`, which takes a place of any surface. Removed in 1.0. */
-	groupByChannel(channelId: string): AgentGroup | undefined;
-	/**
-	 * The agent or group whose place the conversation key is, on any surface that holds places and
-	 * whatever the owner's status; undefined for a key that is nobody's place. Optional, because a
-	 * directory written before places were providers has none.
-	 */
-	placeOwner?(
-		key: ChannelKey,
-	): { kind: "agent" | "group"; name: string } | undefined;
 }
 
 /** What an owner gives to create an agent: the fields of `agent_create`, with the settings `update` takes. */
@@ -492,4 +471,5 @@ export interface SpeakerMemory {
 
 export type { SkillRegistry } from "../modules/skills/skill-contract.ts";
 export type { AgentWorkspace, AvatarStudio } from "./agent-assets.ts";
+export type { AgentDirectory } from "./agent-directory.ts";
 export type { AgentInbox, InboxMessage, InboxReceipt } from "./agent-inbox.ts";
