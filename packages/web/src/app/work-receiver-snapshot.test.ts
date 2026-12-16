@@ -72,13 +72,13 @@ describeDb("receiver snapshot", () => {
 		try {
 			const { services } = host.context;
 			const { team } = services.get(AGENTS);
-			// The schedule service uses the JS clock; PostgreSQL stamps room births.
+			// Boot provisions agents asynchronously. Earlier schedules belong to no live generation.
 			const sql = host.context.database();
-			async function afterBirth() {
-				const [row] = await sql`SELECT clock_timestamp() AS stamp`;
-				await until(async () => Date.now() > row.stamp.getTime());
-			}
-			await afterBirth();
+			await until(async () => {
+				const rows =
+					await sql`SELECT name FROM agents WHERE guild_id=${id} AND status='active'`;
+				return rows.length === members.length ? rows : undefined;
+			});
 			const schedule = (channel: ChannelKey) =>
 				services.get(SCHEDULES).create({
 					channel,
@@ -97,7 +97,6 @@ describeDb("receiver snapshot", () => {
 			recheck = async () => {
 				if (++reads !== 2) return;
 				await team.createGroup({ name, displayName: name, members });
-				await afterBirth();
 				await schedule(group);
 			};
 			async function page(params: string): Promise<WorkReceiversView> {
