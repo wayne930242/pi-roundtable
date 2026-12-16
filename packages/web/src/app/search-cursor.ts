@@ -39,7 +39,7 @@ export function searchContext(
  * Any change to a pre-existing room's grant, generation or search inputs still invalidates it. */
 export function searchScope(
 	rooms: ReadonlyMap<string, SegmentRoom>,
-	position?: SearchPosition,
+	position?: Pick<SearchPosition, "scope" | "cutoff">,
 ) {
 	const sources = [...rooms.values()].filter(
 		(one) => !position || (one.opened ?? one.born) <= position.cutoff,
@@ -65,10 +65,12 @@ export function searchScope(
 
 /** One key per reader endpoint and host lifetime. No stored results, open transactions or
  * persistent key. Encrypt the in-flight transaction ids too: they are not room data. */
-export class SearchCursors {
+export class SearchCursors<
+	Position extends { expires: number } = SearchPosition,
+> {
 	readonly #key = randomBytes(32);
 
-	issue(context: Buffer, position: SearchPosition) {
+	issue(context: Buffer, position: Position) {
 		const nonce = randomBytes(12);
 		const cipher = createCipheriv("aes-256-gcm", this.#key, nonce);
 		cipher.setAAD(context);
@@ -82,7 +84,7 @@ export class SearchCursors {
 		]).toString("base64url");
 	}
 
-	read(context: Buffer, token: string): SearchPosition {
+	read(context: Buffer, token: string): Position {
 		const data = Buffer.from(token, "base64url");
 		if (data.length < 28 || data.toString("base64url") !== token)
 			throw notFound();
@@ -99,7 +101,7 @@ export class SearchCursors {
 				decipher.final(),
 			]);
 			// Only issue() on this very instance can have written an authenticated payload.
-			const position: SearchPosition = JSON.parse(payload.toString());
+			const position: Position = JSON.parse(payload.toString());
 			if (position.expires > Date.now()) return position;
 		} catch {
 			// Do not distinguish a change in access, a malformed token, or a restart.

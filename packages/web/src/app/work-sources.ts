@@ -3,7 +3,6 @@ import type {
 	ArchivedMessagesView,
 	ArchivedSegment,
 	WorkMessagesView,
-	WorkSchedule,
 	WorkSource,
 	WorkSourcesView,
 } from "../api-types.ts";
@@ -28,32 +27,13 @@ import type { AppSurface } from "./surface.ts";
 import { invalid } from "./task-http.ts";
 import { workAccess } from "./work-access.ts";
 import { originsOf, workPositions } from "./work-origins.ts";
+import { WorkReceivers } from "./work-receivers.ts";
+import { workReports } from "./work-reports.ts";
 import { resumeWork } from "./work-resume.ts";
-
-/** The same owner-only schedule store as the schedules pane. Do not send its prompt,
- * script, precheck tools, creator or last output to the work index. */
-async function reports(host: OwnerAppOptions, keys: ReadonlySet<string>) {
-	const result = new Map<string, WorkSchedule[]>();
-	if (!host.schedules || !keys.size) return result;
-	for (const {
-		id,
-		title,
-		nextRun,
-		recurrence,
-		channel,
-	} of await host.schedules.all()) {
-		if (!keys.has(channel)) continue;
-		const list = result.get(channel) ?? [];
-		list.push({ id, title, nextRun: nextRun.toISOString(), recurrence });
-		result.set(channel, list);
-	}
-	for (const list of result.values())
-		list.sort((a, b) => a.nextRun.localeCompare(b.nextRun) || a.id - b.id);
-	return result;
-}
 
 /** Reading a source is independent of submitting a guarded turn. Neither imports ledger records. */
 export class WorkSources {
+	readonly receivers: WorkReceivers;
 	readonly #log: SegmentLog;
 	readonly #reads: RoomReads;
 	readonly #layout: RoomLayout;
@@ -67,6 +47,7 @@ export class WorkSources {
 			"delivery" | "canResume" | "resumed"
 		>,
 	) {
+		this.receivers = new WorkReceivers(host, rooms);
 		this.#log = new SegmentLog(host.database, log);
 		this.#reads = new RoomReads(host.database);
 		this.#layout = new RoomLayout(host.database);
@@ -115,10 +96,7 @@ export class WorkSources {
 					),
 				// No baseline: unlike opening the room list, this must not initialize read cursors.
 				this.#reads.unread(admission.visitor.principal.id, keys),
-				reports(
-					this.host,
-					new Set(keys.filter((key) => scope.get(key)?.kind !== "thread")),
-				),
+				workReports(this.host, scope, new Set(keys)),
 			]);
 			const policy = this.host.archivedHistory;
 			const origins = originsOf(scope, keys);
