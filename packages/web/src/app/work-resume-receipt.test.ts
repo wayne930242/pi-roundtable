@@ -54,7 +54,8 @@ async function prepare(app: Host, cookie?: string) {
 		});
 	const quiet = () => until(async () => queue.size(room) === 0 || undefined);
 	async function rows(text: string) {
-		const result = await sql`SELECT id,room,principal_id,text,delivery FROM web_room_messages
+		const result =
+			await sql`SELECT id,room,principal_id,text,delivery FROM web_room_messages
 			WHERE kind='owner' AND starts_with(room,${`${surface}:`}) AND strpos(text,${text.trim()})>0`;
 		return [...result];
 	}
@@ -250,9 +251,9 @@ describeDb("guarded work resume receipts", () => {
 				message: { id: message, text },
 			});
 			await source.quiet();
-			expect(
-				(await source.messages()).find((m) => m.id === message)?.delivery,
-			).toBeUndefined();
+			const saved = (await source.messages()).find((m) => m.id === message);
+			expect(saved).toMatchObject({ text, room, principalId: app.owner });
+			expect(saved?.delivery).toBeUndefined();
 			expect(await source.rows(text)).toMatchObject([{ text, delivery: null }]);
 			expect(app.turns.slice(before).map((t) => t.text)).toEqual([text]);
 			expect(source.observed.slice(heard)).toEqual([text]);
