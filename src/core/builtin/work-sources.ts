@@ -7,10 +7,18 @@ type Source = NonNullable<Awaited<ReturnType<ReadSources>>>["rooms"][number];
 
 /** A room key has no team id. A name used in another team is not evidence of ownership. */
 export function workSources(database: () => SQL, teamId: string): ReadSources {
-	return async ({ ownerId, identity, agents, groups, checkSession }) => {
+	return async ({
+		ownerId,
+		identity,
+		agents,
+		groups,
+		checkSession,
+		record,
+	}) => {
 		if (
 			!ownerId ||
 			ownerId === SYSTEM_PRINCIPAL ||
+			(record && (!identity || agents.length + groups.length !== 1)) ||
 			(identity !== null && (!identity?.provider || !identity.subject))
 		)
 			return undefined;
@@ -19,7 +27,9 @@ export function workSources(database: () => SQL, teamId: string): ReadSources {
 			...groups.map((name) => ({ kind: "group", name })),
 		]);
 		return database().begin(
-			"isolation level repeatable read, read only",
+			record
+				? "isolation level repeatable read"
+				: "isolation level repeatable read, read only",
 			async (sql) => {
 				if (checkSession && !(await checkSession(sql))) return undefined;
 				const [grant] = await sql`
@@ -29,9 +39,18 @@ export function workSources(database: () => SQL, teamId: string): ReadSources {
 					identity === null
 						? sql`true`
 						: sql`EXISTS (SELECT 1 FROM principal_identities i WHERE i.principal_id = p.id
-					AND i.provider = ${identity.provider} AND i.subject = ${identity.subject})`
-				}`;
+					AND i.provider = ${identity.provider} AND i.subject = ${identity.subject}
+					${record ? sql`FOR SHARE` : sql``})`
+				} ${record ? sql`FOR SHARE OF p, r` : sql``}`;
 				if (!grant) return undefined;
+				// Archive and removal can run outside the channel queue. Pin the exact definition
+				// through the write, without holding a lock while a turn waits or runs.
+				if (record) {
+					const [locked] = agents.length
+						? await sql`SELECT 1 FROM agents WHERE guild_id=${teamId} AND name=${agents[0]} AND status='active' FOR SHARE`
+						: await sql`SELECT 1 FROM agent_groups WHERE guild_id=${teamId} AND name=${groups[0]} AND status='active' FOR SHARE`;
+					if (!locked) return undefined;
+				}
 				const rooms: Source[] = await sql`
 				WITH wanted AS (SELECT DISTINCT kind, name FROM jsonb_to_recordset(${wanted}::text::jsonb) AS w(kind text, name text)),
 				definitions AS (
@@ -48,7 +67,9 @@ export function workSources(database: () => SQL, teamId: string): ReadSources {
 				SELECT kind, name, display_name AS "displayName", parent, origin,
 					to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",
 					extract(epoch FROM created_at)::text AS generation FROM definitions`;
-				return { teamId, rooms };
+				const snapshot = { teamId, rooms };
+				if (record && rooms.length === 1) await record(sql, snapshot);
+				return snapshot;
 			},
 		);
 	};

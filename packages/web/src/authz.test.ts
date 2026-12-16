@@ -82,6 +82,7 @@ const EXPECTED: [string, string, Record<string, Outcome>][] = [
 	["GET", "api/tasks/abc", HIDDEN],
 	["GET", "api/tasks/sources", HIDDEN],
 	["GET", "api/tasks/sources/app%3Aagent.guide", HIDDEN],
+	["POST", "api/tasks/sources/app%3Aagent.guide/resume", HIDDEN],
 	["POST", "api/tasks/abc", HIDDEN],
 	["POST", "api/tasks/abc/sessions", HIDDEN],
 	["POST", "api/tasks/abc/sessions/xyz/start", HIDDEN],

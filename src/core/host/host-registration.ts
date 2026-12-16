@@ -295,6 +295,8 @@ export class Linkage {
 		};
 		return {
 			handle: (message) => router().handle(message),
+			handleGuarded: (message, delivery) =>
+				router().handleGuarded(message, delivery),
 			messageDeleted: (channel, id, space) =>
 				router().messageDeleted(channel, id, space),
 			messageEdited: (message) => router().messageEdited(message),

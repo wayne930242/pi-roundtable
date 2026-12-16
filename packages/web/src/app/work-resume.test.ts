@@ -19,7 +19,14 @@ import {
 	type WorkMessagesView,
 	type WorkSourcesView,
 } from "../api-types.ts";
-import { admitAs, refuse, WEB_APP, webConsole } from "../index.ts";
+import { WebSessions } from "../auth/sessions.ts";
+import {
+	admitAs,
+	refuse,
+	WEB_APP,
+	type WebAuthOptions,
+	webConsole,
+} from "../index.ts";
 import { until } from "../testing/app-fixture.ts";
 import { Client, ORIGIN, ofType, rest } from "../testing/e-host.ts";
 import { RoomLog } from "./room-log.ts";
@@ -39,7 +46,7 @@ const headers = { "x-task-principal": encodeURIComponent(owner) };
 const path = (key: string) => `tasks/sources/${encodeURIComponent(key)}`;
 const secret = "this text must not escape";
 
-async function boot(enabled: boolean) {
+async function boot(enabled: boolean, auth?: WebAuthOptions) {
 	const dataDir = mkdtempSync(join(tmpdir(), "work-resume-"));
 	const socket = join(dataDir, "web.sock");
 	writeFileSync(join(dataDir, "index.html"), "<html></html>");
@@ -108,11 +115,14 @@ async function boot(enabled: boolean) {
 				},
 				appearance: { openCoordinator: enabled },
 				exclude: (id) => id === room && !!controls.hide,
-				verifier(request) {
-					const name = controls.as ?? request.headers.get("x-actor");
-					return name
-						? admitAs({ provider: "work", subject: principal(name), name })
-						: refuse("signed out");
+				auth: auth ?? {
+					mode: "verifier",
+					verifier(request) {
+						const name = controls.as ?? request.headers.get("x-actor");
+						return name
+							? admitAs({ provider: "work", subject: principal(name), name })
+							: refuse("signed out");
+					},
 				},
 			}),
 			{
@@ -178,7 +188,7 @@ describeDb("resume an exact owner work source", () => {
 	function send(
 		source: ArchivedSegment,
 		text = secret,
-		init: RequestInit & { who?: string } = {},
+		init: RequestInit & { who?: string; origin?: string | null } = {},
 	) {
 		return rest(app, `${path(source.room)}/resume`, {
 			method: "POST",
@@ -312,6 +322,8 @@ describeDb("resume an exact owner work source", () => {
 		for (const who of ["", "admin", "other"])
 			await denied(await send(now, secret, { who }));
 		await denied(await send(now, secret, { headers: {} }));
+		for (const origin of [null, "https://elsewhere.invalid"])
+			await denied(await send(now, secret, { origin }));
 		const thread = await app.threads.open(room, "Dispatch");
 		const discussion = await source(channelKey(surface, thread.id));
 		expect((await page(discussion)).readOnly).toBe(true);
@@ -449,11 +461,31 @@ describeDb("resume an exact owner work source", () => {
 		expect(replacement.generation).not.toBe(prior.generation);
 		await denied(await send({ ...replacement, generation: prior.generation }));
 		await noDelivery();
+		// The group has a second log: no member may see a refused draft in the next backlog.
+		const waiting = Promise.withResolvers<void>();
+		let looking = false;
+		app.controls.hold = () => {
+			looking = true;
+			return waiting.promise;
+		};
+		const held = send(replacement);
+		try {
+			await pending(held, () => looking);
+			app.controls.gate = true;
+			waiting.resolve();
+			await denied(await held);
+			await noDelivery();
+		} finally {
+			waiting.resolve();
+			delete app.controls.gate;
+			delete app.controls.hold;
+		}
 		const text = `@${main} resume this group`;
 		expect((await send(replacement, text)).status).toBe(200);
 		await quiet(pair);
 		expect(app.turns.at(-1)?.channel).toBe(pair);
 		expect(app.turns.at(-1)?.text).toContain(text);
+		await noDelivery();
 		expect((await page(replacement)).messages.map((m) => m.text)).toEqual([
 			"seed",
 			text,
@@ -515,4 +547,84 @@ describeDb("resume an exact owner work source", () => {
 		expect(await app.schedules.all()).toEqual(schedules);
 		await noDelivery();
 	});
+});
+
+describeDb("resume with an OIDC login", () => {
+	test("only the submitted session, actor and principal can authorize delivery", async () => {
+		const issuer = "https://login.example.com";
+		const discovery = Bun.serve({
+			hostname: "127.0.0.1",
+			port: 0,
+			fetch: () =>
+				Response.json({
+					issuer,
+					authorization_endpoint: `${issuer}/auth`,
+					token_endpoint: `${issuer}/token`,
+					jwks_uri: `${issuer}/keys`,
+				}),
+		});
+		const app = await boot(true, {
+			mode: "oidc",
+			issuer,
+			clientId: "resume",
+			discoveryUrl: discovery.url.href,
+		}).finally(() => discovery.stop(true));
+		try {
+			const { sql, queue } = app;
+			const sessions = new WebSessions(sql, { days: 1 });
+			const actor = { provider: "work", subject: owner, name: "owner" };
+			const login = async () => {
+				const { token, session } = await sessions.create(actor, owner);
+				return {
+					token,
+					id: Buffer.from(session.id, "hex"),
+					headers: { ...headers, cookie: `__Secure-rt_session=${token}` },
+				};
+			};
+			const valid = await login();
+			await sql`INSERT INTO web_room_messages (room,kind,author_name,text) VALUES (${room},'agent','Guide','OIDC seed')`;
+			const response = await rest(app, "tasks/sources", {
+				headers: valid.headers,
+			});
+			const { entries } = (await response.json()) as WorkSourcesView;
+			const current = entries.find((s) => s.room === room && s.current);
+			if (!current) throw new Error("no current work");
+			const send = (session: typeof valid, text = secret) =>
+				rest(app, `${path(room)}/resume`, {
+					method: "POST",
+					headers: session.headers,
+					body: JSON.stringify(input(current, text)),
+				});
+			for (const change of ["logout", "expire", "actor", "principal"]) {
+				const session = await login();
+				const release = Promise.withResolvers<void>();
+				const blocker = queue.run(room, () => release.promise);
+				const request = send(session);
+				try {
+					await until(async () => queue.size(room) === 2 || undefined);
+					if (change === "logout") await sessions.end(session.token);
+					if (change === "expire")
+						await sql`UPDATE web_sessions SET expires_at=now() WHERE id_hash=${session.id}`;
+					if (change === "actor")
+						await sql`UPDATE web_sessions SET actor=jsonb_set(actor,'{subject}','"wrong"') WHERE id_hash=${session.id}`;
+					if (change === "principal")
+						await sql`UPDATE web_sessions SET principal_id=${principal("other")} WHERE id_hash=${session.id}`;
+				} finally {
+					release.resolve();
+					await blocker;
+				}
+				await denied(await request);
+			}
+			expect(
+				await sql`SELECT id FROM web_room_messages WHERE room=${room} AND text=${secret}`,
+			).toHaveLength(0);
+			expect(app.turns).toHaveLength(0);
+			expect(app.observed).not.toContain(secret);
+			expect((await send(valid, "OIDC continuation")).status).toBe(200);
+			await until(async () => queue.size(room) === 0 || undefined);
+			expect(app.turns.map((t) => t.text)).toEqual(["OIDC continuation"]);
+		} finally {
+			await app.stop();
+		}
+	}, 20000);
 });

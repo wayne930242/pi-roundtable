@@ -35,6 +35,18 @@ export interface WorkSourceEntry extends WorkSource {
 	at: string;
 }
 
+/** POST tasks/sources/:room/resume. Send only this exact page's identity and the owner's text. */
+export interface WorkResumeInput {
+	generation: string;
+	segment: number;
+	text: string;
+}
+
+/** Accepted, not necessarily answered. Read the exact source again for the message and reply. */
+export interface WorkResumeReceipt extends ArchivedSegment {
+	message: number;
+}
+
 /** GET tasks/sources?query=…&limit=… */
 export interface WorkSourcesView {
 	entries: WorkSourceEntry[];

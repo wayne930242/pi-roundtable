@@ -298,9 +298,17 @@ export class AppApi {
 					"The request was refused. Reload the page to sign in again.",
 				);
 			if (id === "sources") {
-				if (method !== "GET" || parts.length > 4 || !this.#options.sources)
-					throw notFound();
-				return this.#options.sources.read(request, admission, action);
+				const { sources } = this.#options;
+				if (!sources) throw notFound();
+				if (
+					method === "POST" &&
+					action &&
+					parts.length === 5 &&
+					parts[4] === "resume"
+				)
+					return sources.resume(request, admission, action);
+				if (method !== "GET" || parts.length > 4) throw notFound();
+				return sources.read(request, admission, action);
 			}
 			return this.#options.tasks.handle(request, parts, admission, owner);
 		}

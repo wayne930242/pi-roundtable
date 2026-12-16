@@ -57,6 +57,7 @@ export const ROUTES: readonly Rule[] = [
 	row(["GET", "POST"], "api/tasks", "O", true),
 	row(["GET", "POST"], "api/tasks/:id", "O", true),
 	row(["GET"], "api/tasks/sources/:room", "O", true),
+	row(["POST"], "api/tasks/sources/:room/resume", "O", true),
 	row(["POST"], "api/tasks/:id/sessions", "O", true),
 	row(["POST"], "api/tasks/:id/sessions/:session/start", "O", true),
 	row(["POST"], "api/tasks/:id/sessions/:session/send", "O", true),

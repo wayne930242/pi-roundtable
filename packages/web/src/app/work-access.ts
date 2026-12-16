@@ -16,6 +16,10 @@ import type { OwnerAppOptions } from "./app-options.ts";
 import type { Rooms } from "./rooms.ts";
 import type { SegmentRoom } from "./segment-log.ts";
 
+type Snapshot = NonNullable<
+	Awaited<ReturnType<NonNullable<OwnerAppOptions["agents"]["workSources"]>>>
+>;
+
 export interface WorkRoom extends SegmentRoom {
 	kind: "agent" | "group" | "thread";
 	origin: string | null;
@@ -68,6 +72,7 @@ export function workAccess(
 	rooms: Rooms,
 	request: Request,
 	admission: Authenticated,
+	target?: ChannelKey,
 ) {
 	const { visitor, actor, session, expiresAt } = admission;
 	const ownerId = visitor.principal.id;
@@ -111,6 +116,7 @@ export function workAccess(
 		check(fresh.visitor, fresh.expiresAt);
 		if (
 			invalidated ||
+			(target && request.signal.aborted) ||
 			login?.veto() ||
 			team.teamId !== teamId ||
 			actor?.provider !== identity?.provider ||
@@ -125,8 +131,11 @@ export function workAccess(
 			.update(JSON.stringify([teamId, key, birth]))
 			.digest("hex");
 	return {
-		async scope(delivery?: (tx: TransactionSQL) => Promise<void>) {
-			if (delivery && host.authMode !== "oidc") {
+		async scope(
+			delivery?: (tx: TransactionSQL) => Promise<void>,
+			record?: (tx: TransactionSQL, generation: string) => Promise<void>,
+		) {
+			if ((delivery || target) && host.authMode !== "oidc") {
 				const latest = await host.authenticator.authenticate(request);
 				if ("refusal" in latest) throw notFound();
 				fresh = latest;
@@ -153,70 +162,86 @@ export function workAccess(
 				for (const item of items) {
 					if (item.status !== "active") continue;
 					const key = keyOf(host.surface, item.name);
+					if (target && key !== target) continue;
 					if (host.registry.isHostRoom(key) || (await host.excluded?.(key)))
 						continue;
 					if (await rooms.resolve(key)) names.push(item.name);
 				}
 			}
-			const threads = await threadRooms(host, rooms);
+			const threads = target ? [] : await threadRooms(host, rooms);
 			veto();
 			const sources = await host.agents.workSources?.({
 				ownerId,
 				identity,
 				agents,
 				groups,
+				...(target &&
+					record && {
+						record: async (tx: TransactionSQL, snapshot: Snapshot) => {
+							veto();
+							const source = active(snapshot).get(target);
+							if (!source) throw notFound();
+							await record(tx, source.generation);
+							veto();
+						},
+					}),
 				checkSession: async (tx) => {
 					if (session) {
 						if (!identity) return false;
 						const [live] =
 							await tx`SELECT 1 FROM web_sessions WHERE id_hash = ${Buffer.from(session, "hex")}
 							AND principal_id=${ownerId} AND expires_at>now()
-							AND actor->>'provider'=${identity.provider} AND actor->>'subject'=${identity.subject}`;
+							AND actor->>'provider'=${identity.provider} AND actor->>'subject'=${identity.subject}
+							${record ? tx`FOR SHARE` : tx``}`;
 						if (!live) return false;
 					}
 					await delivery?.(tx);
 					return true;
 				},
 			});
-			if (!sources || sources.teamId !== teamId) throw notFound();
-			const found = new Map<string, WorkRoom>();
-			for (const {
-				kind,
-				name,
-				parent,
-				origin,
-				createdAt,
-				displayName,
-				generation: birth,
-			} of sources.rooms) {
-				const key = (kind === "agent" ? agentRoomKey : groupRoomKey)(
-					host.surface,
-					name,
-				);
-				const owner = directory.placeOwner?.(key);
-				const agent = kind === "agent" ? directory.agent(name) : undefined;
-				const item = kind === "agent" ? agent : directory.group(name);
-				if (
-					owner?.kind !== kind ||
-					owner.name !== name ||
-					item?.status !== "active" ||
-					item.displayName !== displayName ||
-					(agent?.parent ?? null) !== parent ||
-					(agent?.origin ?? null) !== origin ||
-					!(kind === "agent" ? agents : groups).includes(name)
-				)
-					continue;
-				found.set(key, {
-					room: key,
+			function active(sources: Snapshot | undefined) {
+				if (!sources || sources.teamId !== teamId) throw notFound();
+				const found = new Map<string, WorkRoom>();
+				for (const {
 					kind,
 					name,
+					parent,
+					origin,
+					createdAt,
 					displayName,
-					born: createdAt,
-					generation: generation(key, birth),
-					helper: parent !== null,
-					origin: parent ? origin : null,
-				});
+					generation: birth,
+				} of sources.rooms) {
+					const key = (kind === "agent" ? agentRoomKey : groupRoomKey)(
+						host.surface,
+						name,
+					);
+					const owner = directory.placeOwner?.(key);
+					const agent = kind === "agent" ? directory.agent(name) : undefined;
+					const item = kind === "agent" ? agent : directory.group(name);
+					if (
+						owner?.kind !== kind ||
+						owner.name !== name ||
+						item?.status !== "active" ||
+						item.displayName !== displayName ||
+						(agent?.parent ?? null) !== parent ||
+						(agent?.origin ?? null) !== origin ||
+						!(kind === "agent" ? agents : groups).includes(name)
+					)
+						continue;
+					found.set(key, {
+						room: key,
+						kind,
+						name,
+						displayName,
+						born: createdAt,
+						generation: generation(key, birth),
+						helper: parent !== null,
+						origin: parent ? origin : null,
+					});
+				}
+				return found;
 			}
+			const found = active(sources);
 			for (const [key, row] of threads) {
 				// Thread UUIDs are not reused. The log stamps the first reply with a JS millisecond clock.
 				found.set(key, {
