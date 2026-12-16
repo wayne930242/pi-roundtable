@@ -16,7 +16,8 @@ export function draft(input: { source?: string } | undefined) {
 		throw new TaskLedgerError("invalid");
 	const { source } = input;
 	if (source === undefined) return {};
-	if (!text(source).trim()) throw new TaskLedgerError("invalid");
+	if (Buffer.byteLength(text(source)) > 8 * 1024 || !source.trim())
+		throw new TaskLedgerError("invalid");
 	return { source };
 }
 
