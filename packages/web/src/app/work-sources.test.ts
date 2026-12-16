@@ -299,7 +299,8 @@ describeDb("work sources in an opted-in owner workspace", () => {
 	const search = (
 		query = "",
 		who = "owner",
-	): Promise<{ entries: Entry[]; more: boolean }> => get(path + query, who);
+	): Promise<{ entries: Entry[]; more: boolean; cursor?: string }> =>
+		get(path + query, who);
 	async function find(id: number) {
 		const entry = (await search()).entries.find((one) => one.segment === id);
 		if (!entry) throw new Error(`missing ${id}`);

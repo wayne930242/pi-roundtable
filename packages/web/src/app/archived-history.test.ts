@@ -245,6 +245,7 @@ describeDb("the configured owner's read-only archived agent history", () => {
 		const result = (await response.json()) as {
 			entries: Entry[];
 			more: boolean;
+			cursor?: string;
 		};
 		expect(JSON.stringify(result)).not.toContain(hidden);
 		return result;
