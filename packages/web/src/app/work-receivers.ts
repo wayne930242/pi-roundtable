@@ -22,13 +22,16 @@ interface ReceiverPosition {
 	expires: number;
 }
 
-function destinations(scope: ReadonlyMap<string, WorkRoom>) {
-	return new Map([...scope].filter(([, source]) => source.kind !== "thread"));
+function destinations(scope: ReadonlyMap<string, WorkRoom>, cutoff: string) {
+	return new Map(
+		[...scope].filter(
+			([, source]) => source.kind !== "thread" && source.born <= cutoff,
+		),
+	);
 }
 
 interface EmptyRoom {
 	room: string;
-	cutoff: string;
 }
 
 /** Check the latest row in this generation, not the last nonempty segment. Use the
@@ -42,7 +45,7 @@ async function emptyRooms(
 ): Promise<EmptyRoom[]> {
 	if (!candidates.length) return [];
 	return tx`
-		SELECT r.room, to_char(statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cutoff
+		SELECT r.room
 		FROM jsonb_to_recordset(${JSON.stringify(candidates)}::text::jsonb) AS r(room text, born timestamptz)
 		WHERE r.room COLLATE "C" > ${after} AND COALESCE((
 			SELECT m.kind='system' AND m.text=${START_OVER_TEXT}
@@ -70,7 +73,14 @@ export class WorkReceivers {
 			const context = searchContext(admission, query);
 			const position =
 				cursor === null ? undefined : this.#cursors.read(context, cursor);
-			const original = destinations(await access.scope());
+			// Pin room births before either grant read, even when no empty room is returned.
+			const cutoff: string =
+				position?.cutoff ??
+				(
+					await this.host.database`
+				SELECT to_char(statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cutoff`
+				)[0].cutoff;
+			const original = destinations(await access.scope(), cutoff);
 			const { sources, scope } = searchScope(original, position);
 			const schedules = await workReports(
 				this.host,
@@ -99,6 +109,7 @@ export class WorkReceivers {
 				await access.scope(async (tx) => {
 					rows = await emptyRooms(tx, candidates, position?.after ?? "", limit);
 				}),
+				cutoff,
 			);
 			// Even an unreturned room may have affected the continuation.
 			if (searchScope(fresh, position).scope !== scope) throw notFound();
@@ -125,7 +136,7 @@ export class WorkReceivers {
 					? this.#cursors.issue(context, {
 							after: last.room,
 							scope,
-							cutoff: position?.cutoff ?? last.cutoff,
+							cutoff,
 							expires:
 								position?.expires ??
 								Math.min(
