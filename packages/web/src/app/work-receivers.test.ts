@@ -397,6 +397,23 @@ describeDb("empty work report destinations", () => {
 		).toEqual([]);
 	});
 
+	test("a delayed divider from before this generation cannot hide a live receiver", async () => {
+		const channel = key("bare");
+		const scheduled = await schedule(channel, "Active channel");
+		const first = await append(channel, "Current generation");
+		await app.log.append({
+			room: channel,
+			kind: "system",
+			author: "Desk",
+			text: START_OVER_TEXT,
+			at: new Date(0),
+		});
+		expect(
+			(await sources()).entries.find((entry) => entry.segment === first.id),
+		).toMatchObject({ current: true, schedules: [scheduled] });
+		expect((await list("?query=bare")).entries).toEqual([]);
+	});
+
 	test("workspace opt-out hides the route; no schedule pane returns no receivers", async () => {
 		await schedule(key("gamma"), "Unavailable schedule pane");
 		await app.stop();
