@@ -23,6 +23,18 @@ export interface TaskSummary {
 	assignmentVersion: number;
 	handoff: string;
 	progress: string;
+	/** Owner only. A source is an opaque locator, never authority to read it. The initial
+	 * document is the exact description confirmed at the given pre-start revision. */
+	work?: {
+		source?: string;
+		initial?: {
+			version: number;
+			assignmentVersion: number;
+			agent: string;
+			conversationId: string;
+			document: string;
+		};
+	};
 	createdAt: Date;
 	updatedAt: Date;
 	/** Oldest first. Only managers see earlier assignments or requested message previews. */
@@ -107,9 +119,28 @@ export interface TaskStatusCard {
 
 /** Scoped to the authenticated owner's team and principal. Every operation rechecks access. */
 export interface TaskLedgerView {
+	/** Pass work: {} for an editable draft. Only the owner can supply a source, after
+	 * verifying access and any selected text. Recheck the source before showing its link. */
 	create(
-		input?: Partial<Pick<TaskSummary, "title" | "description" | "assignee">>,
+		input?: Partial<Pick<TaskSummary, "title" | "description" | "assignee">> & {
+			work?: { source?: string };
+		},
 	): Promise<LedgerTask>;
+	/** Owner only. Confirm the saved description, not a client-supplied copy. Use a fresh
+	 * request UUID and the same login checks as withSubmission. After interruption read
+	 * the task again: if work.initial exists, continue that conversation; never restart. */
+	startDraft(
+		task: Pick<TaskSummary, "id" | "version" | "assignmentVersion">,
+		request: {
+			requestId: string;
+			recheck(): Promise<void>;
+			veto(): boolean;
+		},
+	): Promise<{
+		session: TaskSession;
+		version: number;
+		status: "answered" | "stopped" | "failed";
+	}>;
 	/** A currently assigned session may file an unassigned follow-up. The receipt grants no access. */
 	defer(input: { title: string; description?: string }): Promise<string>;
 	/** Literal search includes past progress, completed and archived tasks unless filtered. Managers also search messages and file names. */

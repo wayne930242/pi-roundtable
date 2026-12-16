@@ -4,10 +4,12 @@ import { archiveHeartbeat } from "../modules/task-ledger/heartbeat.ts";
 import { historyMigration } from "../modules/task-ledger/history-schema.ts";
 import type { TaskLedger } from "../modules/task-ledger/ledger.ts";
 import {
+	draftAdmissionMigration,
 	ledgerMigration,
 	requestsMigration,
 	runnersMigration,
 	statusMigration,
+	workDraftsMigration,
 } from "../modules/task-ledger/schema.ts";
 import { ledgerService } from "../modules/task-ledger/service.ts";
 import { ledgerTools } from "../modules/task-ledger/session-tools.ts";
@@ -32,6 +34,8 @@ export function taskLedger({
 			historyMigration,
 			requestsMigration,
 			runnersMigration,
+			workDraftsMigration,
+			draftAdmissionMigration,
 		],
 		requires: autoArchive ? [AGENTS, IDENTITY, SCHEDULES] : [AGENTS, IDENTITY],
 		provides: [TASK_LEDGER],

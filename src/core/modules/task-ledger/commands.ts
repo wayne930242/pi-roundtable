@@ -55,6 +55,7 @@ async function appendEvent(
 	actor: Actor,
 	row: TaskRow | undefined,
 	change: Change,
+	conversationId?: string,
 ) {
 	if (!row) throw new TaskLedgerError("conflict");
 	const session = change.kind === "newSession";
@@ -63,17 +64,8 @@ async function appendEvent(
 			assignment_version, conversation_id, session_agent)
 		VALUES (${actor.team}, ${actor.owner}, ${row.id}, ${row.version},
 			${row.updated_at}, ${actor.agent}, ${change}::jsonb, ${row.assignment_version},
-			${session ? crypto.randomUUID() : null}, ${session ? row.assignee : null})`;
+			${session ? (conversationId ?? crypto.randomUUID()) : null}, ${session ? row.assignee : null})`;
 	return row;
-}
-
-async function record(
-	tx: TransactionSQL,
-	actor: Actor,
-	row: TaskRow | undefined,
-	change: Change,
-) {
-	return detail(tx, actor, await appendEvent(tx, actor, row, change));
 }
 
 async function assignment(
@@ -93,10 +85,12 @@ export async function createTask(
 	host: LedgerHost,
 	actor: Actor,
 	input: Pick<TaskSummary, "title" | "description" | "assignee">,
+	work?: { source?: string },
 ) {
-	if (!actor.manager) throw new TaskLedgerError("denied");
+	if (!actor.manager || (work && actor.agent !== null))
+		throw new TaskLedgerError("denied");
 	const assigned = await assignment(tx, host, actor.team, input.assignee);
-	return detail(tx, actor, await insertTask(tx, actor, input, assigned));
+	return detail(tx, actor, await insertTask(tx, actor, input, assigned, work));
 }
 
 export async function deferTask(
@@ -122,11 +116,12 @@ async function insertTask(
 	actor: Actor,
 	input: Pick<TaskSummary, "title" | "description" | "assignee">,
 	assigned: string | null,
+	work?: { source?: string },
 ) {
 	const { title, description, assignee } = input;
 	const [row]: TaskRow[] = await tx`
-		INSERT INTO ledger_tasks (team_id, owner_id, id, title, description, assignee, assignee_generation)
-		VALUES (${actor.team}, ${actor.owner}, ${crypto.randomUUID()}, ${title}, ${description}, ${assignee}, ${assigned})
+		INSERT INTO ledger_tasks (team_id, owner_id, id, title, description, assignee, assignee_generation, work)
+		VALUES (${actor.team}, ${actor.owner}, ${crypto.randomUUID()}, ${title}, ${description}, ${assignee}, ${assigned}, ${work ?? null}::jsonb)
 		RETURNING *`;
 	return appendEvent(tx, actor, row, { kind: "create", ...input });
 }
@@ -139,12 +134,18 @@ export async function applyChange(
 	id: string,
 	version: number,
 	change: TaskChange,
+	opening?: { conversationId: string; assignmentVersion: number },
 ) {
 	const [task]: TaskRow[] = await tx`
 		SELECT t.* FROM ledger_tasks t WHERE ${visible(tx, actor)} AND t.id = ${id} FOR UPDATE`;
 	if (!task) throw new TaskLedgerError("not-found");
 	if (task.version !== version) throw new TaskLedgerError("conflict");
 	const kind = change.kind;
+	if (
+		opening &&
+		(kind !== "newSession" || !actor.manager || actor.agent !== null)
+	)
+		throw new TaskLedgerError("denied");
 	const status = transition(task.status, kind, actor.manager);
 	let projection: TaskProjection | undefined;
 	if (
@@ -172,12 +173,43 @@ export async function applyChange(
 		task.handoff = change.handoff ?? "";
 		task.progress = "";
 	} else if (change.kind === "newSession") {
+		// The initial assignment has exactly one link, created only by startDraft.
+		// A later assignment (even to the same name) can prepare links as usual.
+		const initial = task.work?.initial;
+		if (
+			opening
+				? !task.work ||
+					initial ||
+					task.assignment_version !== opening.assignmentVersion
+				: task.work &&
+					(!initial || initial.assignmentVersion === task.assignment_version)
+		)
+			throw new TaskLedgerError("conflict");
 		if (
 			!task.assignee ||
 			(await assignment(tx, host, actor.team, task.assignee)) !==
 				task.assignee_generation
 		)
 			throw new TaskLedgerError("invalid");
+		if (opening) {
+			if (
+				!task.description.trim() ||
+				Buffer.byteLength(task.description) > 1024 * 1024
+			)
+				throw new TaskLedgerError("invalid");
+			task.work = {
+				...task.work,
+				initial: {
+					conversationId: opening.conversationId,
+					assignmentVersion: opening.assignmentVersion,
+					agent: task.assignee,
+					version,
+					document: task.description,
+				},
+			};
+			// As at assignment, previous notes remain in manager history, not the worker brief.
+			task.progress = "";
+		}
 	} else if (change.kind === "edit") {
 		task.title = change.title;
 		task.description = change.description;
@@ -186,10 +218,18 @@ export async function applyChange(
 		UPDATE ledger_tasks t SET status = ${status}, version = version + 1, updated_at = clock_timestamp(),
 			title = ${task.title}, description = ${task.description}, assignee = ${task.assignee},
 			assignee_generation = ${task.assignee_generation}, assignment_version = ${task.assignment_version},
-			handoff = ${task.handoff}, progress = ${task.progress}
+			handoff = ${task.handoff}, progress = ${task.progress},
+			work = ${opening ? tx`${task.work}::jsonb` : tx`t.work`}
 		WHERE ${visible(tx, actor)} AND t.id = ${id} AND t.version = ${version}
 		RETURNING *`;
-	const result = await record(tx, actor, row, change);
+	const recorded = await appendEvent(
+		tx,
+		actor,
+		row,
+		change,
+		opening?.conversationId,
+	);
+	const result = await detail(tx, actor, recorded);
 	const changed = projection
 		? await projectTask(tx, actor, id, projection)
 		: false;

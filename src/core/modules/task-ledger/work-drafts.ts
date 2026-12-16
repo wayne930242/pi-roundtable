@@ -1,0 +1,102 @@
+import type { SQL } from "bun";
+import type { Speaker } from "../../identity/speakers.ts";
+import type { LedgerHost } from "./access.ts";
+import { text } from "./commands.ts";
+import { draftOpening, type Opening } from "./draft-admission.ts";
+import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
+
+/** A locator stays with this task. No source resolver, grant or approval enters the ledger. */
+export function draft(input: { source?: string } | undefined) {
+	if (input === undefined) return;
+	if (!input || typeof input !== "object" || Array.isArray(input))
+		throw new TaskLedgerError("invalid");
+	const { source } = input;
+	if (source === undefined) return {};
+	if (Buffer.byteLength(text(source)) > 8 * 1024 || !source.trim())
+		throw new TaskLedgerError("invalid");
+	return { source };
+}
+
+/** The private view can admit exactly this opening. The turn guard commits the new link,
+ * snapshot and spent request together, before the first asynchronous preparation step.
+ * No model result, task description or source is returned through the receipt. */
+export function draftStarter(
+	sql: SQL,
+	host: LedgerHost,
+	owner: Speaker | undefined,
+	view: (opening: Opening) => TaskLedgerView,
+): TaskLedgerView["startDraft"] {
+	return async (
+		{ id, version, assignmentVersion },
+		{ requestId, recheck, veto },
+	) => {
+		if (!owner) throw new TaskLedgerError("denied");
+		const open = host.server.team.taskConversation;
+		if (!open?.withSubmission) throw new TaskLedgerError("denied");
+		if (
+			!text(id) ||
+			!text(requestId) ||
+			!Number.isSafeInteger(version) ||
+			version < 1 ||
+			!Number.isSafeInteger(assignmentVersion) ||
+			assignmentVersion < 1 ||
+			typeof recheck !== "function" ||
+			typeof veto !== "function"
+		)
+			throw new TaskLedgerError("invalid");
+		await using opening = draftOpening(sql, assignmentVersion);
+		const { conversationId } = opening;
+		const manager = view(opening);
+		return await open.withSubmission(
+			owner,
+			manager,
+			{
+				taskId: id,
+				conversationId,
+				requestId,
+				version,
+				resume: false,
+				recheck,
+				veto,
+			},
+			async (admitted) => {
+				await recheck();
+				const task = await manager.get(id);
+				const initial = task?.work?.initial;
+				const session = task?.sessions.find(
+					(s) => s.conversationId === conversationId,
+				);
+				if (
+					!session ||
+					task?.version !== admitted ||
+					initial?.conversationId !== conversationId ||
+					initial.version !== version ||
+					session.assignmentVersion !== assignmentVersion
+				)
+					throw new TaskLedgerError("conflict");
+				const conversation = await open(owner, manager, conversationId);
+				const result = await conversation.handoff(
+					initial.document,
+					recheck,
+					(current) => {
+						if (veto() !== false) throw new TaskLedgerError("denied");
+						if (current !== admitted) throw new TaskLedgerError("conflict");
+						return false;
+					},
+					requestId,
+				);
+				await recheck();
+				if (veto() !== false) throw new TaskLedgerError("denied");
+				return {
+					session,
+					version: admitted,
+					status: result.ok
+						? "answered"
+						: result.stopped
+							? "stopped"
+							: "failed",
+				};
+			},
+		);
+	};
+}

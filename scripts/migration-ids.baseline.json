@@ -46,6 +46,8 @@
 		"task-ledger/workspace-history",
 		"task-ledger/turn-requests",
 		"task-ledger/turn-runners",
+		"task-ledger/work-drafts",
+		"task-ledger/draft-admission",
 		"coding/settings",
 		"line/inbox",
 		"line/messages",

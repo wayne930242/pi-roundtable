@@ -48,6 +48,16 @@ export const ledgerMigration: Migration = {
 	},
 };
 
+export const workDraftsMigration: Migration = {
+	name: "work-drafts",
+	async up(sql) {
+		// NULL keeps every existing task (including those with multiple links) on its
+		// original path. The locator and confirmed snapshot move with the owning task.
+		await sql`ALTER TABLE ledger_tasks ADD COLUMN IF NOT EXISTS work jsonb
+			CHECK (jsonb_typeof(work) = 'object')`;
+	},
+};
+
 export const requestsMigration: Migration = {
 	name: "turn-requests",
 	async up(sql) {
@@ -62,6 +72,19 @@ export const requestsMigration: Migration = {
 			PRIMARY KEY (conversation_id, request_id)
 		)`;
 		await sql`CREATE INDEX IF NOT EXISTS ledger_pending_turns ON ledger_turn_requests (conversation_id) WHERE pending`;
+	},
+};
+
+export const draftAdmissionMigration: Migration = {
+	name: "draft-admission",
+	async up(sql) {
+		// Existing requests (including interrupted openings) remain spent, never replayed.
+		await sql`ALTER TABLE ledger_turn_requests
+			ADD COLUMN IF NOT EXISTS opening_until timestamptz,
+			ADD COLUMN IF NOT EXISTS opening_scope text,
+			ADD COLUMN IF NOT EXISTS opening_pid integer`;
+		await sql`CREATE UNIQUE INDEX IF NOT EXISTS ledger_draft_opening
+			ON ledger_turn_requests (conversation_id) WHERE opening_until IS NOT NULL`;
 	},
 };
 

@@ -4,9 +4,12 @@ import type {
 	QueuedTaskRequest,
 	TaskSettlement,
 } from "../../domain/task-history.ts";
+import { lockOwner } from "../../identity/owner-lock.ts";
+import type { IdentityRef } from "../../identity/principal-types.ts";
 import { copyReplyFiles, ReplyFileError } from "../../shared/reply-files.ts";
 import type { Actor, LedgerHost } from "./access.ts";
 import { text } from "./commands.ts";
+import type { Opening } from "./draft-admission.ts";
 import { TaskLedgerError } from "./ledger.ts";
 import { managerSession } from "./reads.ts";
 import { project } from "./status-store.ts";
@@ -104,6 +107,8 @@ export function historyWriter(
 		) => Promise<{ result: undefined; changed: boolean }>,
 	) => Promise<void>,
 	leases: WeakMap<object, string>,
+	opening?: Opening,
+	identity?: IdentityRef,
 ) {
 	return async ({
 		principalId,
@@ -139,9 +144,29 @@ export function historyWriter(
 					!row ||
 					row.id !== taskId ||
 					row.session_agent !== agent ||
-					row.assignment_version !== assignmentVersion
+					row.assignment_version !== assignmentVersion ||
+					(identity && !(await lockOwner(tx, actor.owner, identity)))
 				)
 					throw new TaskLedgerError("denied");
+				// A cancelled first request may have no message. An empty history is never
+				// permission to replay that confirmation through a legacy handoff route.
+				const initial = row.work?.initial;
+				if (
+					message.role === "handoff" &&
+					initial?.assignmentVersion === row.assignment_version
+				) {
+					if (
+						initial.conversationId !== conversationId ||
+						opening?.conversationId !== conversationId ||
+						message.body !== initial.document
+					)
+						throw new TaskLedgerError("conflict");
+					// Stop and this append share the task lock. A cancellation after the
+					// queue check must not leave a message; publication still checks the lease.
+					const [pending] = await tx`SELECT 1 FROM ledger_turn_requests
+						WHERE lease = ${opening.lease} AND pending`;
+					if (!pending) return { result: undefined, changed: false };
+				}
 				let changed = false;
 				if (settlement) {
 					const lease = leases.get(settlement.lease);

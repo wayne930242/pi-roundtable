@@ -18,6 +18,7 @@ export interface TaskRow {
 	assignment_version: number;
 	handoff: string;
 	progress: string;
+	work: NonNullable<TaskSummary["work"]> | null;
 	created_at: Date;
 	updated_at: Date;
 }
@@ -43,17 +44,25 @@ export function link(
 	};
 }
 
-function summary(t: TaskRow, sessions: TaskSummary["sessions"][number][]) {
+function summary(
+	actor: Actor,
+	t: TaskRow,
+	sessions: TaskSummary["sessions"][number][],
+) {
+	const initial = t.work?.initial;
+	const receiving =
+		!actor.manager && initial?.assignmentVersion === t.assignment_version;
 	return {
 		id: t.id,
 		version: t.version,
 		status: t.status,
-		title: t.title,
-		description: t.description,
+		title: receiving ? "" : t.title,
+		description: receiving ? initial.document : t.description,
 		assignee: t.assignee,
 		assignmentVersion: t.assignment_version,
-		handoff: t.handoff,
+		handoff: receiving ? "" : t.handoff,
 		progress: t.progress,
+		...(actor.agent === null && t.work && { work: t.work }),
 		createdAt: t.created_at,
 		updatedAt: t.updated_at,
 		sessions,
@@ -85,10 +94,12 @@ export async function detail(
 		FROM ledger_events
 		WHERE team_id = ${actor.team} AND owner_id = ${actor.owner} AND task_id = ${task.id}
 			AND (${actor.manager} OR (assignment_version = ${task.assignment_version}
+				AND version > ${task.work?.initial?.version ?? 0}
 				AND (change->>'kind' = 'progress' OR conversation_id = ${actor.manager ? null : actor.conversationId})))
 		ORDER BY version`;
 	return {
 		...summary(
+			actor,
 			task,
 			rows.flatMap((row) => (row.conversation_id ? [link(task.id, row)] : [])),
 		),
@@ -112,6 +123,12 @@ export async function listTasks(
 	previews: boolean,
 ): Promise<TaskSummary[]> {
 	const include = actor.manager && previews;
+	// Match only the fields this actor may read, including through the search oracle.
+	const brief = actor.manager
+		? tx`concat_ws(E'\\n', t.title, t.description, t.handoff)`
+		: tx`CASE
+		WHEN (t.work->'initial'->>'assignmentVersion')::integer = t.assignment_version THEN t.work->'initial'->>'document'
+		ELSE concat_ws(E'\\n', t.title, t.description, t.handoff) END`;
 	const rows: (TaskRow &
 		((LinkRow & { session_version: number }) | { conversation_id: null }) &
 		(
@@ -135,10 +152,11 @@ export async function listTasks(
 			ORDER BY m.ordinal DESC LIMIT 1
 		) p ON true
 		WHERE ${visible(tx, actor)} AND (${status}::text IS NULL OR t.status = ${status})
-			AND (strpos(lower(concat_ws(E'\n', t.title, t.description, t.handoff, t.progress, t.assignee)), lower(${query})) > 0
+			AND (strpos(lower(concat_ws(E'\n', ${brief}, t.progress, t.assignee)), lower(${query})) > 0
 				OR EXISTS (
 					SELECT 1 FROM ledger_events e WHERE e.team_id = t.team_id AND e.owner_id = t.owner_id AND e.task_id = t.id
-					AND (${actor.manager} OR (e.assignment_version = t.assignment_version AND e.change->>'kind' = 'progress'))
+					AND (${actor.manager} OR (e.assignment_version = t.assignment_version AND e.change->>'kind' = 'progress'
+						AND e.version > coalesce((t.work->'initial'->>'version')::integer, 0)))
 					AND (strpos(lower(concat_ws(E'\n', e.change->>'text', e.change->>'title', e.change->>'description', e.change->>'handoff')), lower(${query})) > 0
 						OR (${actor.manager} AND EXISTS (
 							SELECT 1 FROM ledger_messages m WHERE m.conversation_id = e.conversation_id
@@ -153,7 +171,7 @@ export async function listTasks(
 	for (const row of rows) {
 		let item = tasks.get(row.id);
 		if (!item) {
-			item = summary(row, []);
+			item = summary(actor, row, []);
 			tasks.set(row.id, item);
 		}
 		if (!row.conversation_id) continue;

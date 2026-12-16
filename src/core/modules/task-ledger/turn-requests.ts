@@ -8,6 +8,11 @@ import { lockOwner } from "../../identity/owner-lock.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Actor, LedgerHost } from "./access.ts";
 import { applyChange } from "./commands.ts";
+import {
+	checkOpening,
+	type Opening,
+	protectRequest,
+} from "./draft-admission.ts";
 import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
 import { managerSession } from "./reads.ts";
 
@@ -87,12 +92,13 @@ export function turnGuard(
 	run: <T>(operation: Work<T>) => Promise<T>,
 	write: <T>(operation: Work<{ result: T; changed: boolean }>) => Promise<T>,
 	identity?: IdentityRef,
+	opening?: Opening,
 ): TaskTurnGuard {
 	return {
 		ledger,
 		identity,
 		async reserve(principal, taskId, id, requestId, admission) {
-			const lease = crypto.randomUUID();
+			const lease = opening?.lease ?? crypto.randomUUID();
 			const lock = async (
 				tx: TransactionSQL,
 				actor: Actor,
@@ -111,11 +117,27 @@ export function turnGuard(
 					throw new TaskLedgerError("denied");
 				return row;
 			};
-			if (admission?.resume) await admission.recheck();
+			if (
+				opening &&
+				(!admission || admission.resume || opening.conversationId !== id)
+			)
+				throw new TaskLedgerError("denied");
+			if (admission && (admission.resume || opening)) await admission.recheck();
 			const version = await write(async (tx, actor) => {
-				const change = admission?.resume
-					? await reopen(tx, host, actor, taskId, admission.version, id)
-					: undefined;
+				const change =
+					opening && admission
+						? await applyChange(
+								tx,
+								host,
+								actor,
+								taskId,
+								admission.version,
+								{ kind: "newSession" },
+								opening,
+							)
+						: admission?.resume
+							? await reopen(tx, host, actor, taskId, admission.version, id)
+							: undefined;
 				const row = await lock(tx, actor);
 				if (
 					!row ||
@@ -123,14 +145,18 @@ export function turnGuard(
 						row.version !== (change?.result.version ?? admission.version))
 				)
 					throw new TaskLedgerError("conflict");
+				if (!opening && row.work?.initial?.conversationId === id)
+					await checkOpening(tx, id);
 				const [inserted] =
 					await tx`INSERT INTO ledger_turn_requests (conversation_id, request_id, lease)
 					VALUES (${id}, ${requestId}, ${lease}) ON CONFLICT DO NOTHING RETURNING 1`;
 				if (!inserted) throw new TaskLedgerError("conflict");
+				if (opening) await protectRequest(tx, lease);
 				if (admission && admission.veto() !== false)
 					throw new TaskLedgerError("denied");
 				return { result: row.version, changed: change?.changed ?? false };
 			});
+			opening?.admitted();
 			return {
 				version,
 				pending: () =>
@@ -149,21 +175,24 @@ export function turnGuard(
 					if (leases.get(handle) !== lease) throw new TaskLedgerError("denied");
 					return handle;
 				},
-				decide(handle, effect, stopper) {
-					return run(async (tx, actor) => {
+				async decide(handle, effect, stopper) {
+					const accepted = await run(async (tx, actor) => {
 						const row = await lock(tx, actor, stopper);
 						if (!row || (handle && leases.get(handle) !== lease)) return false;
 						const [current]: { pending: boolean }[] =
 							await tx`SELECT r.pending FROM ledger_turn_requests r
 							LEFT JOIN ledger_status_cards c ON c.conversation_id = r.conversation_id
 							WHERE r.conversation_id = ${id} AND r.lease = ${lease}
-							AND (c.lease = r.lease OR (${!handle} AND r.pending))`;
+							AND (c.lease = r.lease OR (${!handle} AND r.pending))
+							AND (${!opening || !handle} OR r.opening_until IS NOT NULL)`;
 						// No await here. The callback commits to dispatch or signals only this invocation.
 						if (!current || !effect(row.version)) return false;
-						if (!handle && current.pending)
-							await tx`UPDATE ledger_turn_requests SET pending = false WHERE lease = ${lease}`;
+						if ((!handle && current.pending) || (opening && handle))
+							await tx`UPDATE ledger_turn_requests SET pending = false, opening_until = NULL WHERE lease = ${lease}`;
 						return true;
 					});
+					if (accepted && handle) opening?.released();
+					return accepted;
 				},
 			};
 		},
