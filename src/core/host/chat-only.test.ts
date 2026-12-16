@@ -50,10 +50,18 @@ describe("the agent team's selection", () => {
 	test("carries the shell and file tools by default, and none on a chat-only host", () => {
 		const full = teamSelection({ pluginSelection: plugged }).tools;
 		for (const tool of SHELL) expect(full).toContain(tool);
-		for (const scope of [undefined, { group: "g" }] as const) {
+		for (const scope of [
+			undefined,
+			{
+				name: "scout",
+				session: "agentgroup:app.group.g.scout",
+				home: "app:agent.scout",
+				group: "g",
+			},
+		] as const) {
 			const chatOnly = teamSelection(
 				{ pluginSelection: plugged, agentTools: "chat-only" },
-				scope as never,
+				scope,
 			).tools;
 			for (const tool of SHELL) expect(chatOnly).not.toContain(tool);
 			expect(chatOnly).toContain("note_add");

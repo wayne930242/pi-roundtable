@@ -13,9 +13,12 @@ function declared(): Map<string, string[]> {
 			parameters: { properties: Record<string, unknown> };
 		}) => names.set(tool.name, Object.keys(tool.parameters.properties)),
 	} as unknown as ExtensionAPI;
-	agentToolsExtension({} as AgentOps, { name: "scout" } as never, TEST_OWNER, {
-		skills: true,
-	})(pi);
+	agentToolsExtension(
+		{} as AgentOps,
+		{ name: "scout", session: "app:agent.scout", home: "app:agent.scout" },
+		TEST_OWNER,
+		{ skills: true },
+	)(pi);
 	return names;
 }
 
