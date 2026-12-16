@@ -11,6 +11,17 @@ export function only(body: object, ...fields: string[]) {
 	if (Object.keys(body).some((key) => !fields.includes(key))) throw invalid();
 }
 
+export function taskUuid(value: unknown): string {
+	if (
+		typeof value !== "string" ||
+		!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+			value,
+		)
+	)
+		throw invalid();
+	return value;
+}
+
 export function revision(value: unknown): number {
 	if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1)
 		throw invalid();

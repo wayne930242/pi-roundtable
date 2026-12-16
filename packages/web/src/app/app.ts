@@ -368,6 +368,7 @@ export class OwnerApp {
 						options.origin,
 						options.presentation,
 					),
+					{ host: options, rooms, log },
 				),
 			}),
 			...(options.workspace ? { workspace: options.workspace } : {}),

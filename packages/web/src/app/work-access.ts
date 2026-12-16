@@ -125,7 +125,8 @@ export function workAccess(
 			.update(JSON.stringify([teamId, key, birth]))
 			.digest("hex");
 	return {
-		async scope(delivery?: (tx: TransactionSQL) => Promise<void>) {
+		/** Pass true for a final permission check with no additional web rows to read. */
+		async scope(delivery?: true | ((tx: TransactionSQL) => Promise<void>)) {
 			if (delivery && host.authMode !== "oidc") {
 				const latest = await host.authenticator.authenticate(request);
 				if ("refusal" in latest) throw notFound();
@@ -174,7 +175,7 @@ export function workAccess(
 							AND actor->>'provider'=${identity.provider} AND actor->>'subject'=${identity.subject}`;
 						if (!live) return false;
 					}
-					await delivery?.(tx);
+					if (typeof delivery === "function") await delivery(tx);
 					return true;
 				},
 			});

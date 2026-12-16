@@ -28,6 +28,7 @@ import {
 	only,
 	revision,
 	sessionView,
+	taskUuid,
 } from "./task-http.ts";
 
 interface Claim {
@@ -35,6 +36,7 @@ interface Claim {
 	book: TaskLedgerView;
 	recheck(checkRevision?: () => Promise<void>): Promise<void>;
 	veto(): boolean;
+	watchWork(pin?: boolean): void;
 }
 
 type SessionAction =
@@ -47,14 +49,7 @@ type Operation = ({ action: "prepare" } & TaskSessionInput) | SessionAction;
 function operation(action: string, body: Record<string, unknown>): Operation {
 	const assignmentVersion = revision(body.assignmentVersion);
 	const { requestId } = body;
-	if (
-		requestId !== undefined &&
-		(typeof requestId !== "string" ||
-			!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
-				requestId,
-			))
-	)
-		throw invalid();
+	if (requestId !== undefined) taskUuid(requestId);
 	if (action === "stop") {
 		only(body, "assignmentVersion", "requestId");
 		return { action, assignmentVersion, requestId };
@@ -190,6 +185,8 @@ export class TaskConversations {
 			await recheck();
 			const task = await book.get(id);
 			if (!task) throw missing();
+			// A direct attachment link carries a cookie, not the board's custom header.
+			if (task.work) claim.watchWork(action !== "files");
 			const session = link(task, conversationId);
 			let response: Response;
 			if (action === "history" && parts.length === 2)
@@ -211,6 +208,16 @@ export class TaskConversations {
 		await recheck();
 		const task = await book.get(id);
 		if (!task) throw missing();
+		if (task.work) {
+			claim.watchWork();
+			await recheck();
+			// A stopped opening can have empty history. It is still spent.
+			if (
+				op.action === "start" &&
+				task.work.initial?.conversationId === conversationId
+			)
+				throw conflict();
+		}
 		if (
 			op.assignmentVersion !== task.assignmentVersion ||
 			(op.action !== "stop" && op.version !== task.version)

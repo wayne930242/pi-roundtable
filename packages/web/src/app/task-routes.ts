@@ -14,6 +14,7 @@ import type {
 	TaskSummaryView,
 	TasksView,
 	TaskUpdateInput,
+	TaskWorkView,
 } from "../api-types.ts";
 import type { Authenticated, Authenticator } from "../auth/authenticator.ts";
 import type { Gate } from "../gate.ts";
@@ -30,10 +31,13 @@ import {
 	sessionView,
 } from "./task-http.ts";
 import { taskStatus } from "./task-status.ts";
+import { type HandoffHost, WorkHandoff, workLogin } from "./work-handoff.ts";
+import { workInput } from "./work-reference.ts";
 
 function creation(body: Record<string, unknown>): TaskCreateInput {
-	only(body, "title", "description", "assignee");
+	only(body, "title", "description", "assignee", "work");
 	return {
+		...(body.work !== undefined && { work: workInput(body.work) }),
 		title: optionalText(body, "title") ?? "",
 		description: optionalText(body, "description") ?? "",
 		assignee:
@@ -78,8 +82,9 @@ function update(body: Record<string, unknown>): TaskUpdateInput {
 	return { version: revision(body.version), change: changeOf(body.change) };
 }
 
-function summary(task: TaskSummary): TaskSummaryView {
+function summary(task: TaskSummary, work?: TaskWorkView): TaskSummaryView {
 	return {
+		...(work && { work }),
 		id: task.id,
 		version: task.version,
 		title: task.title,
@@ -95,9 +100,9 @@ function summary(task: TaskSummary): TaskSummaryView {
 	};
 }
 
-function detail(task: LedgerTask): TaskDetailView {
+function detail(task: LedgerTask, work?: TaskWorkView): TaskDetailView {
 	return {
-		...summary(task),
+		...summary(task, work),
 		history: task.history.map(({ version, at, agent, change }) => ({
 			version,
 			at: at.toISOString(),
@@ -107,7 +112,7 @@ function detail(task: LedgerTask): TaskDetailView {
 	};
 }
 
-/** Metadata never starts a turn. Only the session routes have a task execution port. */
+/** Metadata never starts a turn. Draft confirmation and session actions are explicit POSTs. */
 export class TaskApi {
 	constructor(
 		private readonly ledger: TaskLedger,
@@ -115,13 +120,28 @@ export class TaskApi {
 		private readonly auth: Pick<Authenticator, "recheck">,
 		private readonly gate: Pick<Gate, "required" | "onChanged">,
 		private readonly conversations: TaskConversations,
+		private readonly handoff?: HandoffHost,
 	) {}
 
 	#watch(
-		{ actor, session, expiresAt, watchSession }: Authenticated,
+		request: Request,
+		admission: Authenticated,
 		principalId: string,
 		speakerId: string | undefined,
 	) {
+		const { actor, session, expiresAt, watchSession } = admission;
+		let work = false;
+		let freshExpiry: Date | undefined;
+		const watchWork = (pin = true) => {
+			if (
+				!this.handoff ||
+				(pin &&
+					request.headers.get("x-task-principal") !==
+						encodeURIComponent(principalId))
+			)
+				throw missing();
+			work = true;
+		};
 		const provider = actor?.provider;
 		const subject = actor?.subject;
 		const login = watchSession?.();
@@ -132,6 +152,7 @@ export class TaskApi {
 		// Keep watching through the core's last speaker, assignment and revision reads.
 		const expired = () =>
 			login?.veto() ||
+			(freshExpiry !== undefined && !(freshExpiry.getTime() > Date.now())) ||
 			(expiresAt !== undefined && expiresAt.getTime() <= Date.now()) ||
 			(speakerId !== undefined &&
 				(actor?.provider !== provider || actor?.subject !== subject));
@@ -154,6 +175,8 @@ export class TaskApi {
 					throw missing();
 				// The link provider can wait on another service. Check the original login
 				// and revision afterwards, repeating only reads if the gate changed again.
+				if (work && this.handoff)
+					freshExpiry = await workLogin(this.handoff.host, request, admission);
 				visitor = await identify();
 				if (checkRevision) await checkRevision();
 				if (expired()) throw missing();
@@ -161,6 +184,7 @@ export class TaskApi {
 		};
 		return {
 			recheck,
+			watchWork,
 			veto: () => changed || expired(),
 			close: () => {
 				off();
@@ -179,7 +203,8 @@ export class TaskApi {
 		if (id === "status" && (parts.length !== 3 || request.method !== "GET"))
 			throw missing();
 		// Status is scoped to the principal; the other routes also pin the original speaker.
-		const { recheck, veto, close } = this.#watch(
+		const { recheck, veto, close, watchWork } = this.#watch(
+			request,
 			admission,
 			owner.principalId,
 			id === "status" ? undefined : owner.id,
@@ -194,19 +219,36 @@ export class TaskApi {
 						}
 					: owner,
 			);
+			const handoffs = () => {
+				watchWork();
+				if (!this.handoff) throw missing();
+				return new WorkHandoff(this.handoff, request, admission, book);
+			};
 			if (parts.length > 3) {
+				if (
+					id &&
+					parts[3] === "start" &&
+					parts.length === 4 &&
+					request.method === "POST"
+				)
+					return await handoffs().start(id, { recheck, veto });
 				if (!id || parts[3] !== "sessions") throw missing();
 				return await this.conversations.handle(request, id, parts.slice(4), {
 					owner,
 					book,
 					recheck,
 					veto,
+					watchWork,
 				});
 			}
 			// A write receipt also contains private history. The gate can close during commit.
-			const deliver = async (view: TaskDetailView | TasksView) => {
-				await recheck();
-				return json(view);
+			const deliver = async (task: LedgerTask) => {
+				const drafts = task.work && handoffs();
+				let work: TaskWorkView | undefined;
+				await recheck(async () => {
+					if (drafts) work = await drafts.view(task);
+				});
+				return json(detail(task, work));
 			};
 			if (request.method === "GET") {
 				if (id === "status")
@@ -214,15 +256,23 @@ export class TaskApi {
 				if (id !== undefined) {
 					const task = await book.get(id);
 					if (!task) throw missing();
-					return await deliver(detail(task));
+					return await deliver(task);
 				}
 				const params = new URL(request.url).searchParams;
 				const tasks = await book.list({
 					query: params.get("query") ?? "",
 					previews: params.get("previews") === "1",
 				});
-				return await deliver({
-					tasks: tasks.map(summary),
+				const drafts = tasks.some((task) => task.work) ? handoffs() : undefined;
+				let work: Map<string, TaskWorkView> | undefined;
+				await recheck(async () => {
+					if (drafts) work = await drafts.views(tasks);
+				});
+				return json({
+					tasks: tasks.flatMap((task) => {
+						const view = work?.get(task.id);
+						return task.work && !view ? [] : [summary(task, view)];
+					}),
 					rules: this.directory
 						.agents()
 						.filter((agent) => agent.status === "active" && !isHelper(agent))
@@ -238,10 +288,25 @@ export class TaskApi {
 			const body = await bodyOf(request);
 			// Reading the body may take time. Never switch books under an admitted write.
 			await recheck();
-			if (id === undefined)
-				return await deliver(detail(await book.create(creation(body))));
+			if (id === undefined) {
+				const { work, ...fields } = creation(body);
+				if (!work) return await deliver(await book.create(fields));
+				const drafts = handoffs();
+				await recheck();
+				const saved = await drafts.draft(work);
+				if (veto()) throw missing();
+				return await deliver(await book.create({ ...fields, work: saved }));
+			}
 			const { version, change } = update(body);
-			return await deliver(detail(await book.change({ id, version }, change)));
+			const current = await book.get(id);
+			if (!current) throw missing();
+			if (current.work) {
+				const drafts = handoffs();
+				await recheck(async () => {
+					await drafts.view(current);
+				});
+			}
+			return await deliver(await book.change({ id, version }, change));
 		} catch (error) {
 			if (!(error instanceof TaskLedgerError)) throw error;
 			switch (error.code) {

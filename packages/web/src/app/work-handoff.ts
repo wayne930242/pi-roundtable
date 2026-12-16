@@ -1,0 +1,294 @@
+import {
+	TaskLedgerError,
+	type TaskLedgerView,
+	type TaskSummary,
+} from "pi-roundtable";
+import type {
+	ArchivedSegment,
+	TaskDraftStartInput,
+	TaskTurnView,
+	TaskWorkInput,
+	TaskWorkSource,
+	TaskWorkView,
+} from "../api-types.ts";
+import type { Authenticated } from "../auth/authenticator.ts";
+import { Gate } from "../gate.ts";
+import { json } from "../http.ts";
+import { viewerOf } from "../web-app.ts";
+import { bodyOf } from "./api-http.ts";
+import type { OwnerAppOptions } from "./app-options.ts";
+import { archiveAccess } from "./archive-access.ts";
+import type { RoomLog } from "./room-log.ts";
+import type { Rooms } from "./rooms.ts";
+import { SegmentLog, type SegmentRoom } from "./segment-log.ts";
+import {
+	conflict,
+	missing,
+	only,
+	revision,
+	sessionView,
+	taskUuid,
+} from "./task-http.ts";
+import { workAccess } from "./work-access.ts";
+import { storedSource } from "./work-reference.ts";
+
+export interface HandoffHost {
+	host: OwnerAppOptions;
+	rooms: Rooms;
+	log: RoomLog;
+}
+
+/** A recheck of the original speaker alone cannot catch a changed proxy assertion, or
+ * a different principal on a live web session. Do not reuse the console gate memo. */
+export async function workLogin(
+	host: OwnerAppOptions,
+	request: Request,
+	admission: Authenticated,
+) {
+	const { actor, session, visitor } = admission;
+	if (
+		(await new Gate({ registry: host.registry }).required(viewerOf(visitor)))
+			.length
+	)
+		throw missing();
+	if (host.authMode === "oidc") {
+		if (!actor || !session || !admission.watchSession) throw missing();
+		const [valid] = await host.database`SELECT 1 FROM web_sessions
+			WHERE id_hash=${Buffer.from(session, "hex")} AND expires_at>now()
+			AND principal_id=${visitor.principal.id} AND actor->>'provider'=${actor.provider}
+			AND actor->>'subject'=${actor.subject}`;
+		if (!valid) throw missing();
+	} else if (host.authMode === "verifier") {
+		const current = await host.authenticator.authenticate(request);
+		if (
+			"refusal" in current ||
+			current.visitor.tier !== "owner" ||
+			current.visitor.principal.disabled ||
+			current.visitor.principal.id !== visitor.principal.id ||
+			current.visitor.speakerId !== visitor.speakerId ||
+			current.actor?.provider !== actor?.provider ||
+			current.actor?.subject !== actor?.subject
+		)
+			throw missing();
+		return current.expiresAt;
+	}
+}
+
+type RoomLink = Extract<TaskWorkSource, ArchivedSegment>;
+type TaskLink = Exclude<TaskWorkSource, ArchivedSegment>;
+
+/** Scope all resolutions to a single admitted request. Never open a room or a task turn
+ * to check a reference. Each call gets fresh grants; no lookup survives a confirmation. */
+export class WorkHandoff {
+	constructor(
+		private readonly app: HandoffHost,
+		private readonly request: Request,
+		private readonly admission: Authenticated,
+		private readonly book: TaskLedgerView,
+	) {}
+
+	async #rooms(links: RoomLink[], selection?: TaskWorkInput["selection"]) {
+		const kind = links[0]?.kind;
+		if (!kind) return [];
+		const { host, rooms, log } = this.app;
+		const { request, admission } = this;
+		const policy = host.archivedHistory;
+		const active =
+			kind === "room" ? workAccess(host, rooms, request, admission) : undefined;
+		const archived =
+			kind === "archive" && policy?.owner === admission.visitor.principal.id
+				? archiveAccess(host, policy, request, admission)
+				: undefined;
+		const access = active ?? archived;
+		if (!access) return [];
+		const scope = async (
+			final: boolean,
+		): Promise<ReadonlyMap<string, SegmentRoom>> => {
+			if (active) return active.scope(final || undefined);
+			if (archived) return archived.scope(undefined, final);
+			throw missing();
+		};
+		try {
+			const original = await scope(false);
+			const logReader = new SegmentLog(host.database, log);
+			const found = await logReader.linked(
+				original,
+				links,
+				selection && typeof selection.message === "number"
+					? { message: selection.message, text: selection.text }
+					: undefined,
+			);
+			const current = await scope(true);
+			access.veto();
+			return links.filter(
+				({ room, segment, generation }) =>
+					found.get(segment) === room &&
+					original.get(room)?.generation === generation &&
+					current.get(room)?.generation === generation,
+			);
+		} finally {
+			access.close();
+		}
+	}
+
+	async #ledger(links: TaskLink[], selection?: TaskWorkInput["selection"]) {
+		const first = links[0];
+		if (!first) return [];
+		if (selection) {
+			let after: string | undefined;
+			do {
+				const page = await this.book.history(first.conversationId, {
+					limit: 50,
+					...(after && { after }),
+				});
+				if (
+					page?.session.taskId !== first.taskId ||
+					page.session.conversationId !== first.conversationId
+				)
+					return [];
+				const picked = page.messages.find(
+					(message) => message.id === selection.message,
+				);
+				if (picked) return picked.text.includes(selection.text) ? [first] : [];
+				after = page.next;
+			} while (after);
+			return [];
+		}
+		const tasks =
+			links.length === 1
+				? [await this.book.get(first.taskId)]
+				: await this.book.list();
+		const sources = new Map<string, string>();
+		for (const task of tasks) {
+			if (!task) continue;
+			for (const session of task.sessions)
+				if (task.id === session.taskId)
+					sources.set(session.conversationId, task.id);
+		}
+		return links.filter(
+			(link) => sources.get(link.conversationId) === link.taskId,
+		);
+	}
+
+	async #readable(
+		links: TaskWorkSource[],
+		selection?: TaskWorkInput["selection"],
+	) {
+		const ledger: TaskLink[] = [],
+			active: RoomLink[] = [],
+			archived: RoomLink[] = [];
+		for (const link of links) {
+			if (link.kind === "task") ledger.push(link);
+			else if (link.kind === "archive") archived.push(link);
+			else active.push(link);
+		}
+		return new Set<TaskWorkSource>([
+			...(await this.#ledger(ledger, selection)),
+			...(await this.#rooms(active, selection)),
+			...(await this.#rooms(archived, selection)),
+		]);
+	}
+
+	async draft({ source, selection }: TaskWorkInput) {
+		if (!source) return {};
+		if (!(await this.#readable([source], selection)).has(source))
+			throw missing();
+		return { source: JSON.stringify(source) };
+	}
+
+	/** A saved room can have moved in or out of the archive. Resolve only the same
+	 * generation and segment, through the corresponding current authorization path. */
+	async #link(encoded: string) {
+		const source = storedSource(encoded);
+		if (source && source.kind !== "task")
+			source.kind = (await this.app.rooms.resolve(source.room))
+				? "room"
+				: "archive";
+		return source;
+	}
+
+	async views(tasks: TaskSummary[]) {
+		const sources = new Map<string, TaskWorkSource>();
+		for (const task of tasks) {
+			if (task.work?.source === undefined) continue;
+			const source = await this.#link(task.work.source);
+			if (source) sources.set(task.id, source);
+		}
+		const allowed = await this.#readable([...sources.values()]);
+		const views = new Map<string, TaskWorkView>();
+		for (const { id, work } of tasks) {
+			if (!work) continue;
+			const view: TaskWorkView = {};
+			const source = sources.get(id);
+			if (source && allowed.has(source)) view.source = source;
+			// A draft still needs source access. Once started, the child is an independent task.
+			else if (work.source !== undefined && !work.initial) continue;
+			if (work.initial) {
+				const { version, assignmentVersion, agent, conversationId, document } =
+					work.initial;
+				view.initial = {
+					version,
+					assignmentVersion,
+					agent,
+					conversationId,
+					document,
+				};
+			}
+			views.set(id, view);
+		}
+		return views;
+	}
+
+	async view(task: TaskSummary) {
+		const work = (await this.views([task])).get(task.id);
+		if (!work) throw missing();
+		return work;
+	}
+
+	async start(
+		id: string,
+		guard: {
+			recheck(check?: () => Promise<void>): Promise<void>;
+			veto(): boolean;
+		},
+	) {
+		const body = await bodyOf(this.request);
+		only(body, "version", "assignmentVersion", "requestId");
+		const { version, assignmentVersion, requestId }: TaskDraftStartInput = {
+			version: revision(body.version),
+			assignmentVersion: revision(body.assignmentVersion),
+			requestId: taskUuid(body.requestId),
+		};
+		await guard.recheck();
+		const task = await this.book.get(id);
+		if (!task?.work) throw missing();
+		// Keep checking the pre-confirmation object even after the ledger has committed
+		// work.initial. No stale confirmation may turn into an implicit resume.
+		const recheck = () =>
+			guard.recheck(async () => {
+				await this.view(task);
+			});
+		await recheck();
+		if (
+			task.work.initial ||
+			version !== task.version ||
+			assignmentVersion !== task.assignmentVersion
+		)
+			throw conflict();
+		try {
+			const result = await this.book.startDraft(
+				{ id, version, assignmentVersion },
+				{ requestId, recheck, veto: guard.veto },
+			);
+			return json({
+				session: sessionView(result.session),
+				version: result.version,
+				status: result.status,
+			} satisfies TaskTurnView);
+		} catch (error) {
+			if (error instanceof TaskLedgerError) throw error;
+			// No runtime text or details in the receipt, including a late refusal.
+			throw missing();
+		}
+	}
+}

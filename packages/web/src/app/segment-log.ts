@@ -2,6 +2,7 @@ import type { SQL } from "bun";
 import type {
 	ArchivedHistoryView,
 	ArchivedMessagesView,
+	ArchivedSegment,
 	RoomKind,
 } from "../api-types.ts";
 import { START_OVER_TEXT } from "../api-types.ts";
@@ -99,6 +100,29 @@ export class SegmentLog {
 			SELECT *, min(id) OVER same AS segment, max(id) OVER same AS last_id
 			FROM divided WHERE NOT divider WINDOW same AS (PARTITION BY room, part)
 		)`;
+	}
+
+	/** Check all links on a board in one read. Never fetch file metadata, other messages
+	 * or even the selected body for a branch. A message id is unique across rooms. */
+	async linked(
+		rooms: ReadonlyMap<string, SegmentRoom>,
+		links: ArchivedSegment[],
+		selection?: { message: number; text: string },
+	) {
+		const used = new Map<string, SegmentRoom>();
+		for (const { room, generation } of links) {
+			const source = rooms.get(room);
+			if (source?.generation === generation) used.set(room, source);
+		}
+		const found = new Map<number, string>();
+		if (!used.size) return found;
+		const rows: { room: string; segment: string }[] = await this.sql`
+			${this.#segments([...used.values()])}
+			SELECT room, segment FROM segments
+			WHERE segment IN ${this.sql(links.map((link) => link.segment))}
+			AND ${selection ? this.sql`id=${selection.message} AND strpos(text,${selection.text})>0` : this.sql`id=segment`}`;
+		for (const row of rows) found.set(messageId(row.segment), row.room);
+		return found;
 	}
 
 	async search(

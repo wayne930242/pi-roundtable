@@ -1,4 +1,5 @@
 import type { CharacterSpec } from "pi-roundtable/characters";
+import type { ArchivedSegment } from "./archived-history-types.ts";
 
 export interface TaskRuleView {
 	name: string;
@@ -15,6 +16,21 @@ export interface TaskSessionView {
 	preview?: { text: string; at: string; count: number; fileName?: string };
 }
 
+export type TaskWorkSource =
+	| (ArchivedSegment & { kind: "room" | "archive" })
+	| { kind: "task"; taskId: string; conversationId: string };
+
+/** Owner-only. Follow the link through its usual read API; its presence grants no access. */
+export interface TaskWorkView {
+	source?: TaskWorkSource;
+	/** The confirmation, not evidence that a model ran. Read this session after an interruption. */
+	initial?: TaskSessionInput & {
+		conversationId: string;
+		agent: string;
+		document: string;
+	};
+}
+
 export interface TaskSummaryView {
 	id: string;
 	version: number;
@@ -25,6 +41,7 @@ export interface TaskSummaryView {
 	assignmentVersion: number;
 	handoff: string;
 	progress: string;
+	work?: TaskWorkView;
 	createdAt: string;
 	updatedAt: string;
 	sessions: TaskSessionView[];
@@ -36,7 +53,19 @@ export interface TasksView {
 }
 
 type TaskFields = Pick<TaskSummaryView, "title" | "description" | "assignee">;
-export type TaskCreateInput = Partial<TaskFields>;
+/** A selection proves where text was picked. Only the edited description becomes the document. */
+export type TaskWorkInput =
+	| { source?: TaskWorkSource; selection?: never }
+	| {
+			source: Extract<TaskWorkSource, ArchivedSegment>;
+			selection: { message: number; text: string };
+	  }
+	| {
+			source: Extract<TaskWorkSource, { kind: "task" }>;
+			selection: { message: string; text: string };
+	  };
+
+export type TaskCreateInput = Partial<TaskFields> & { work?: TaskWorkInput };
 
 /** A session can appear in history but can never be requested by a metadata write. */
 export interface TaskUpdateInput {
@@ -68,6 +97,11 @@ export interface TaskDetailView extends TaskSummaryView {
 export interface TaskSessionInput {
 	version: number;
 	assignmentVersion: number;
+}
+
+/** POST tasks/:id/start for a saved draft. Do not prepare a session or resend the document. */
+export interface TaskDraftStartInput extends TaskSessionInput {
+	requestId: string;
 }
 
 export interface TaskSessionReceipt {
