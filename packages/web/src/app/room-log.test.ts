@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { SQL } from "bun";
 import { describeDb, testDatabaseUrl } from "pi-roundtable/testing";
+import { APP_MIGRATIONS } from "./migrations.ts";
 import { RoomLog } from "./room-log.ts";
 
 const ROOM = "app:agent.roomlog-json";
@@ -12,10 +13,7 @@ describeDb("the room log's jsonb columns", () => {
 	beforeAll(async () => {
 		// The tables are created if absent and never dropped: the host-migrated ledger would not recreate them.
 		sql = new SQL(testDatabaseUrl, { max: 2 });
-		await RoomLog.migration.up(sql);
-		await RoomLog.hostMigration.up(sql);
-		await RoomLog.noteMigration.up(sql);
-		await RoomLog.intercomMigration.up(sql);
+		for (const migration of APP_MIGRATIONS) await migration.up(sql);
 		log = new RoomLog(sql);
 		await sql`DELETE FROM web_room_messages WHERE room = ${ROOM}`;
 	});
