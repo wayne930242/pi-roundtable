@@ -29,16 +29,18 @@ export interface WorkSource extends ArchivedSegment {
 }
 
 export interface WorkSourceEntry extends WorkSource {
-	/** Newest hit, also the exclusive search cursor. */
+	/** Newest hit. Legacy `before` pages use this id without a snapshot. */
 	message: number;
 	preview: string;
 	at: string;
 }
 
-/** GET tasks/sources?query=…&before=…&limit=… */
+/** GET tasks/sources?query=…&limit=… */
 export interface WorkSourcesView {
 	entries: WorkSourceEntry[];
 	more: boolean;
+	/** For the next page, repeat the query with this opaque `cursor` instead of `before`. */
+	cursor?: string;
 }
 
 /** GET tasks/sources/:room?generation=…&segment=… with at most one of message, before or after. */

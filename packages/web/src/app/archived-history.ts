@@ -33,16 +33,16 @@ export function sourceOptions(
 	};
 }
 
-const invalid = () => bad("Invalid archive request.");
 export function segmentParameters(
 	request: Request,
 	room?: string,
+	invalid = () => bad("Invalid archive request."),
 ): Search | (Selection & { room: string }) {
 	const params = new URL(request.url).searchParams;
 	const allowed =
 		room !== undefined
 			? ["generation", "segment", "message", "before", "after", "limit"]
-			: ["query", "before", "limit"];
+			: ["query", "before", "cursor", "limit"];
 	for (const key of params.keys()) {
 		if (!allowed.includes(key) || params.getAll(key).length !== 1)
 			throw invalid();
@@ -59,7 +59,9 @@ export function segmentParameters(
 	if (room === undefined) {
 		const query = params.get("query") ?? "";
 		if (query.length > 1000 || query.includes("\0")) throw invalid();
-		return { query, before: id("before"), limit };
+		const cursor = params.get("cursor");
+		if (cursor !== null && (!cursor || params.has("before"))) throw invalid();
+		return { query, before: id("before"), cursor, limit };
 	}
 	const generation = params.get("generation");
 	const segment = id("segment");
@@ -110,7 +112,7 @@ export class ArchivedHistory {
 				const source = rooms.get(input.room);
 				if (!source) throw notFound();
 				result = await this.#log.page(source, input);
-			} else result = await this.#log.search(rooms, input);
+			} else result = await this.#log.search(rooms, input, admission);
 			const current = await access.scope(room, true);
 			for (const original of rooms.values()) {
 				if (current.get(original.room)?.generation !== original.generation)

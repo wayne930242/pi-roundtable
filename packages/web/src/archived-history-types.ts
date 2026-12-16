@@ -12,16 +12,18 @@ export interface ArchivedHistoryEntry extends ArchivedSegment {
 	displayName: string;
 	helper: boolean;
 	readOnly: true;
-	/** Newest matching message. Also the exclusive `before` cursor for the next search page. */
+	/** Newest matching message. Legacy `before` pages use this id without a snapshot. */
 	message: number;
 	at: string;
 	preview: string;
 }
 
-/** GET archive/history?query=…&before=…&limit=… */
+/** GET archive/history?query=…&limit=… */
 export interface ArchivedHistoryView {
 	entries: ArchivedHistoryEntry[];
 	more: boolean;
+	/** For the next page, repeat the query with this opaque `cursor` instead of `before`. */
+	cursor?: string;
 }
 
 /** GET archive/history/:room?generation=…&segment=… with at most one of message, before or after. */

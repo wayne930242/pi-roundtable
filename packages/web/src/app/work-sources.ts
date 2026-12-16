@@ -23,6 +23,7 @@ import type { RoomLog } from "./room-log.ts";
 import type { Rooms } from "./rooms.ts";
 import { SegmentLog } from "./segment-log.ts";
 import type { AppSurface } from "./surface.ts";
+import { invalid } from "./task-http.ts";
 import { type WorkRoom, workAccess } from "./work-access.ts";
 
 interface Position {
@@ -112,14 +113,14 @@ export class WorkSources {
 	): Promise<Response> {
 		const access = workAccess(this.host, this.rooms, request, admission);
 		try {
-			const input = segmentParameters(request, room);
+			const input = segmentParameters(request, room, invalid);
 			const scope = await access.scope();
 			let result: ArchivedHistoryView | ArchivedMessagesView;
 			if ("room" in input) {
 				const source = scope.get(input.room);
 				if (!source) throw notFound();
 				result = await this.#log.page(source, input);
-			} else result = await this.#log.search(scope, input);
+			} else result = await this.#log.search(scope, input, admission);
 			const keys = [
 				...new Set(
 					"entries" in result
@@ -203,6 +204,7 @@ export class WorkSources {
 				"entries" in result
 					? {
 							more: result.more,
+							...(result.cursor && { cursor: result.cursor }),
 							entries: result.entries.map((entry) => ({
 								...entry,
 								...describe(entry),

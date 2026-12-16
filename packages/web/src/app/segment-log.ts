@@ -2,12 +2,21 @@ import type { SQL } from "bun";
 import type {
 	ArchivedHistoryView,
 	ArchivedMessagesView,
+	RoomKind,
 } from "../api-types.ts";
 import { START_OVER_TEXT } from "../api-types.ts";
+import type { Authenticated } from "../auth/authenticator.ts";
 import { notFound } from "./api-http.ts";
 import type { RoomLog, RoomMessageRow } from "./room-log.ts";
+import {
+	SearchCursors,
+	type SearchPosition,
+	searchContext,
+} from "./search-cursor.ts";
 
 export interface SegmentRoom {
+	kind?: RoomKind;
+	origin?: string | null;
 	name: string;
 	room: string;
 	displayName: string;
@@ -23,11 +32,13 @@ interface Hit {
 	id: string;
 	created_at: Date;
 	preview: string;
+	pending: string;
 }
 
 export interface Search {
 	query: string;
 	before: number | undefined;
+	cursor: string | null;
 	limit: number;
 }
 
@@ -47,6 +58,8 @@ function messageId(id: string | number | bigint): number {
 
 /** Reads only the room generations already authorized by the caller. */
 export class SegmentLog {
+	readonly #cursors = new SearchCursors();
+
 	constructor(
 		private readonly sql: SQL,
 		private readonly log: Pick<RoomLog, "decodePage">,
@@ -54,12 +67,12 @@ export class SegmentLog {
 
 	/** The initial segment has no start line. Both it and later segments keep a stable id
 	 * without using the next divider (which does not yet exist for the last segment). */
-	#segments(rooms: SegmentRoom[]) {
+	#segments(rooms: SegmentRoom[], position?: SearchPosition) {
 		const scope = JSON.stringify(
-			rooms.map(({ room, born, name, displayName }) => ({
+			rooms.map(({ room, born, name, displayName, kind }) => ({
 				room,
 				born,
-				name,
+				name: kind === "thread" ? null : name,
 				label: displayName,
 			})),
 		);
@@ -68,6 +81,7 @@ export class SegmentLog {
 				(m.kind = 'system' AND m.text = ${START_OVER_TEXT}) AS divider
 			FROM jsonb_to_recordset(${scope}::text::jsonb) AS a(room text, born timestamptz, name text, label text)
 			JOIN web_room_messages m ON m.room = a.room AND m.created_at >= a.born
+			${position ? this.sql`AND m.id <= ${position.high} AND m.xmin <> ALL(${position.pending}::xid[])` : this.sql``}
 		), divided AS (
 			SELECT *, count(*) FILTER (WHERE divider) OVER (PARTITION BY room ORDER BY id) AS part
 			FROM marked
@@ -79,10 +93,18 @@ export class SegmentLog {
 
 	async search(
 		rooms: ReadonlyMap<string, SegmentRoom>,
-		{ query, before, limit }: Search,
+		{ query, before: legacy, cursor, limit }: Search,
+		admission: Authenticated,
 	): Promise<ArchivedHistoryView> {
+		const context = searchContext(admission, query, rooms);
+		const position =
+			cursor === null ? undefined : this.#cursors.read(context, cursor);
+		const before = position?.before ?? legacy;
+		// Freeze the first page's highest authorized hit *before* segmentation and DISTINCT.
+		// A concurrent insert may already own a lower sequence id without having committed:
+		// also exclude transactions in flight in the same statement snapshot (xmin is 32-bit).
 		const rows: Hit[] = await this.sql`
-			${this.#segments([...rooms.values()])}, hits AS (
+			${this.#segments([...rooms.values()], position)}, hits AS (
 				SELECT *, strpos(lower(text), lower(${query})) AS pos FROM segments
 			), newest AS (
 				SELECT DISTINCT ON (segment) room, segment, id, created_at,
@@ -91,11 +113,31 @@ export class SegmentLog {
 					OR strpos(lower(label), lower(${query})) > 0
 				ORDER BY segment, id DESC
 			)
-			SELECT * FROM newest WHERE (${before ?? null}::bigint IS NULL OR id <= ${before ?? null})
+			SELECT *, ARRAY(SELECT xid::text::bigint % 4294967296 FROM pg_snapshot_xip(pg_current_snapshot()) xid)::text AS pending
+			FROM newest WHERE (${before ?? null}::bigint IS NULL OR id <= ${before ?? null})
 			ORDER BY id DESC LIMIT ${limit + 2}`;
 		// A cursor must itself be a hit in this authorized search, not an arbitrary id.
 		if (before !== undefined && Number(rows.shift()?.id) !== before)
 			throw notFound();
+		const first = rows[0];
+		const last = rows[limit - 1];
+		const more = rows.length > limit;
+		// A bare legacy before has no first-page bound. Never silently switch that walk
+		// to a different snapshot halfway through it.
+		const next =
+			legacy === undefined && more && first && last
+				? this.#cursors.issue(context, {
+						before: messageId(last.id),
+						high: position?.high ?? messageId(first.id),
+						pending: position?.pending ?? first.pending,
+						expires:
+							position?.expires ??
+							Math.min(
+								Date.now() + 15 * 60_000,
+								admission.expiresAt?.getTime() ?? Infinity,
+							),
+					})
+				: undefined;
 		return {
 			entries: rows.slice(0, limit).map((row) => {
 				const source = rooms.get(row.room);
@@ -113,7 +155,8 @@ export class SegmentLog {
 					at: row.created_at.toISOString(),
 				};
 			}),
-			more: rows.length > limit,
+			more,
+			...(next && { cursor: next }),
 		};
 	}
 
