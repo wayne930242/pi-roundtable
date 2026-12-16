@@ -63,6 +63,9 @@ export default {
 之後才給的答案，會在該房間開啟新的一輪。
 檔案不限類型，大小上限是 `uploadMaxBytes`（預設 100 MiB），以串流寫入磁碟再交給 agent；Cloudflare 免費方案限制 request body 為 100 MB。
 
+設定 `archivedHistoryOwnerId` 後，只有指定的 owner 本人能用 `GET api/archive/history?query=…` 搜尋，再用 `GET api/archive/history/<room>?generation=…&segment=…` 讀取其中一段對話。
+兩個請求都要把登入者的 principal ID 用 `encodeURIComponent` 編碼後放入 `X-Task-Principal` 標頭。
+
 ### Yolo 與長時間執行模式
 
 房間選單有兩個開關，按房間記錄，重啟後仍然有效。
@@ -117,6 +120,7 @@ Web Push 會在 owner 沒有任何頁面開著、看得到的時候喚醒裝置�
 | `origin` | 必填 | 瀏覽器看到的 scheme 和 host。寫入操作必須帶上完全相同的 `Origin`。 |
 | `webhookOrigin` | `origin` | 傳入 Webhook 網址開頭的 scheme 和 host，用於公開的 Webhook 主機名稱和主控台不同時。 |
 | `ownerId` | 主要 owner | 已棄用：沒有回報身分的 verifier 所代表的 principal。 |
+| `archivedHistoryOwnerId` | 關閉 | 指定一位 owner 的 principal ID，讓本人免還原就能唯讀查閱已封存騎士和小幫手的網頁對話。需要 `rooms`，並以 OIDC 或能辨識登入者的 verifier 驗證身分。 |
 | `dataDir` | `./data` | host 資料目錄，其中有 `sessions/` 和 `web/`。 |
 | `mountPath` | `/console` | route prefix。 |
 | `listener` | `public` | 提供 app 的 HTTP listener。 |

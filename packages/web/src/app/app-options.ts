@@ -53,6 +53,12 @@ export interface OwnerAppOptions {
 	admission: ResolvedOptions["admission"];
 	/** What the pieces of the app plug in: the kinds of host room, their handlers, who reads them. */
 	registry: WebAppRegistry;
+	archivedHistory?:
+		| {
+				owner: string;
+				excluded(room: ChannelKey): Promise<boolean>;
+		  }
+		| undefined;
 	/** The onboarding gate. */
 	gate: Gate;
 	/** The tiers whose people may use push. */

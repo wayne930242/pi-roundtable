@@ -3,6 +3,7 @@
 
 export type * from "./agent-admin-types.ts";
 export * from "./api-common-types.ts";
+export type * from "./archived-history-types.ts";
 export type * from "./block-answer-types.ts";
 export type * from "./console-types.ts";
 export type * from "./message-types.ts";

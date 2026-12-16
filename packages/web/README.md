@@ -731,6 +731,7 @@ Every option is checked when the plugin is created, so a bad setting stops the h
 | `origin` | none, required | The app's own origin as the browser sees it, such as `https://app.example.com`: scheme and host (and port), no path. Requests that change data must carry it as their `Origin`, the dashboard line links to it, and push derives its default contact from it. |
 | `webhookOrigin` | `origin` | The origin an incoming webhook's URL starts with, when the public hostname for webhooks is not the console's, such as a hostname a proxy serves without its sign-in. The path is still `<mountPath>/hooks/…`. |
 | `ownerId` | the primary owner | Deprecated. The owner's principal id that a request from a verifier reporting no actor stands for. The Notes pane no longer needs it: it shows each owner their own notes. |
+| `archivedHistoryOwnerId` | off | Set one owner's principal id to let that person search and read archived agents' and helpers' web conversations without restoring them. Requires `rooms` and either OIDC or a verifier that identifies the person. |
 | `dataDir` | `./data` | The host's data directory; the console reads `<dataDir>/sessions`, and the app keeps `web/` (the session key, the VAPID keys, uploaded and reply files) under it. Set it to the `dataDir` of your configuration. |
 | `mountPath` | `/console` | The path the app is served under: one or more segments of letters, digits, `.`, `_`, `~`, and `-`. |
 | `listener` | `public` | The id of the listener whose address serves the app. |
@@ -800,6 +801,8 @@ The `onboarding` keys (what a person owes before the app opens, see [The gate](#
 | `onboarding.pushWaiver` | `false` | Lets a person skip a `"required"` push step, which then counts as done and is recorded as waived. |
 
 The bad settings that stop the host at startup are: no `auth` or `verifier`, both of them, an unknown `auth.mode`, a password shorter than 12 characters, `none` on a listener that reaches beyond the machine, an `origin` with a path, a `mountPath` of `/` or with `..` in it, an unknown or repeated pane, `schedules`, `table` or `workspace` without `rooms`, a `workspace` pane with no place to show, a `workspace.roots` entry that is malformed, reuses an id, or is or contains `dataDir`, a `surface` that is not a lower-case word or is `discord`, an empty `ownerId`, a `uploadMaxBytes` out of range, and a `push.subject` that is neither a `mailto:` address nor an `https:` URL, and a `push.quietHours` that is neither `false` nor two different `HH:MM` times.
+
+Startup also fails if `archivedHistoryOwnerId` is empty, has surrounding whitespace, names the system principal, or is set without the owner's `rooms` pane or with `none` or `password` authentication.
 
 The plugin needs, for the panes you serve: the agent server (`AGENTS`) for Overview and Rooms (and for the files pane's default places), the modes service (`MODES`) for Rooms, the schedule store (`SCHEDULES`) for Schedules, and the memory addon for Notes.
 The host refuses to start with a message naming the missing service when one of them is absent.
@@ -935,6 +938,18 @@ A room's key is `<surface>:<kind>.<id>`, with an id of 8 to 64 letters, digits, 
 - **Read marks.** The page tells the app how far a person has read (the newest message in view, at most once a second, never while the page is hidden). The app keeps one cursor per person and room, for host rooms and agent rooms alike (among owners), and computes each room's `unread` from it; the list and the drawer show the count, an attention dot where the host sets `attention`, and the room opens with a "new messages" divider where the person stopped. Under each message the people who have read up to it are named: "Seen by 2", with their pictures; a person's own mark is not shown to them.
 - **Mark all as read.** The room list's menu and each folder's menu have **Mark all as read**, left out when nothing in its scope is unread (a folder's scope is its rooms and the threads under them). It reads every room the person may read, agent, group, thread and host rooms, up to the newest message in one call: `POST api/rooms/read-all` with `{ "rooms": [<keys>] }` (at most 500; left out, every room the list shows, host rooms excepted), owners only like the rest of `api/rooms`. Rooms the person may not read are passed over as if they were not named. The answer lists the cursors that moved, `{ "moved": [{ "room", "from", "to" }] }`; sending them back as `{ "restore": [...] }` to the same route puts each cursor back where it was, unless the person has read on since. The unread badges, the tab title's count and the tab icon's dot clear at once, the person's other pages and devices hear of it through the same `read` frames a single read sends (and a `changed` frame for the lists), and a notice offers Undo for five seconds. Nothing asks first.
 - **The page is lazy.** The room, the lists and the pages load as separate chunks when first opened, so the app's first load is the same size as before.
+
+## Reading archived conversations
+
+With `archivedHistoryOwnerId` set, only the named owner can use these two routes, even if another owner can list the archive.
+Both requests need `X-Task-Principal: <encodeURIComponent(principalId)>` for the signed-in account and a live identity link that `AGENTS.archiveSources` can verify.
+The header catches a change of account between tabs; it grants no access.
+
+- `GET api/archive/history?query=…&limit=…` returns the newest match in each conversation segment. Pass the last entry's `message` as `before` for the next page.
+- `GET api/archive/history/<room>?generation=…&segment=…` reads only that segment. URL-encode the entry's `room` and copy its `generation` and `segment`. Use `message` to end the page at a hit, or `before` or `after` to page from a message in that segment.
+
+Starting over separates segments, and a new agent with the same name cannot inherit an old link.
+Reading neither restores an agent nor marks messages as read, and files keep their usual access checks and expiry.
 
 ## App protocol
 

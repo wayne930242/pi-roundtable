@@ -34,7 +34,7 @@ export interface NewRoomMessage {
 	intercom?: RoomIntercom;
 }
 
-interface Row {
+export interface RoomMessageRow {
 	id: string | number | bigint;
 	room: string;
 	kind: RoomMessage["kind"];
@@ -52,6 +52,8 @@ interface Row {
 	intercom?: RoomIntercom | string | null;
 	delivery: "steered" | "cancelled" | null;
 }
+
+type Row = RoomMessageRow;
 
 /** The most messages one page of history holds. */
 export const PAGE_LIMIT = 100;
@@ -302,6 +304,11 @@ export class RoomLog {
 		return reply === undefined ? undefined : this.get(room, reply);
 	}
 
+	/** Decode an already scoped page from one room, including its recorded block answers. */
+	decodePage(rows: readonly RoomMessageRow[]): Promise<RoomMessage[]> {
+		return this.#answered(rows.map(messageOf));
+	}
+
 	/** The messages with the blocks the owner answered in each of them. */
 	async #answered(messages: RoomMessage[]): Promise<RoomMessage[]> {
 		const replies = messages.filter((one) => one.kind === "agent");
@@ -383,9 +390,7 @@ export class RoomLog {
 				AND (${below ?? null}::bigint IS NULL OR id < ${below ?? null}::bigint)
 			ORDER BY id DESC LIMIT ${count + 1}`;
 		return {
-			messages: await this.#answered(
-				rows.slice(0, count).map(messageOf).reverse(),
-			),
+			messages: await this.decodePage(rows.slice(0, count).reverse()),
 			more: rows.length > count,
 		};
 	}

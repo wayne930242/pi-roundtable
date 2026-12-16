@@ -45,6 +45,7 @@ import {
 	SKILLS,
 } from "../plugin-api/services.ts";
 import { agentPromptExtension } from "../runtime/extensions/agent-prompt.ts";
+import { archiveSources } from "./archive-sources.ts";
 import { agentOnly } from "./session-tool.ts";
 
 export {
@@ -354,6 +355,7 @@ export function agentServerPlugin(
 			context.services.provide(AGENTS, {
 				team: built,
 				directory: store,
+				archiveSources: archiveSources(() => context.database(), teamId),
 				runtime: running,
 				approvals: confirmations,
 				avatars: studio,

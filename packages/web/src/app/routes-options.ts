@@ -18,6 +18,7 @@ import type { RoomReads } from "../host/reads.ts";
 import type { ResolvedOptions } from "../options.ts";
 import type { PushMutes } from "../push/mutes.ts";
 import type { WebAppRegistry } from "../web-app.ts";
+import type { ArchivedHistory } from "./archived-history.ts";
 import type { CardLog } from "./card-log.ts";
 import type { FileDir } from "./files.ts";
 import type { HelperRoutesOptions } from "./helper-routes.ts";
@@ -65,6 +66,7 @@ export interface AppApiOptions {
 	/** Present when the schedules pane is served. */
 	schedules?: Pick<ScheduleStore, "all" | "get" | "remove">;
 	tasks?: TaskApi;
+	archivedHistory?: ArchivedHistory;
 	directory: Pick<AgentDirectory, "agent" | "agents" | "group" | "groups">;
 	team: TeamApiOptions["team"] &
 		HelperRoutesOptions["team"] &

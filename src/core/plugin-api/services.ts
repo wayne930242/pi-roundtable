@@ -1,6 +1,7 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import type { TransactionSQL } from "bun";
 import type { CharacterInput } from "../../characters/index.ts";
-import type { Agent, AgentGroup } from "../agents/agent-rules.ts";
+import type { Agent } from "../agents/agent-rules.ts";
 import type { AvatarMode } from "../agents/agent-tools.ts";
 import type { HelperTeam } from "../agents/helper-ops.ts";
 import type { RoutingTable } from "../agents/routes.ts";
@@ -18,6 +19,7 @@ import type { ThinkingLevel, ThinkingSetting } from "../domain/models.ts";
 import type { AgentTurnScope, ChannelKey } from "../domain/sessions.ts";
 import type { IdentityLinks } from "../identity/identity-links.ts";
 import type { IdentityService } from "../identity/identity-service.ts";
+import type { IdentityRef } from "../identity/principal-store.ts";
 import type { PersonProfiles } from "../identity/profiles.ts";
 import type { Speaker } from "../identity/speakers.ts";
 import type { ConversationModes } from "../modes/conversation-modes.ts";
@@ -46,6 +48,7 @@ import type {
 import type { SkillRegistry } from "../modules/skills/skill-contract.ts";
 import type { DispatchThreads } from "../threads/dispatch-threads.ts";
 import type { AgentWorkspace, AvatarStudio } from "./agent-assets.ts";
+import type { AgentDirectory } from "./agent-directory.ts";
 import type { AgentInbox } from "./agent-inbox.ts";
 import type { OpenTaskConversation } from "./task-conversation.ts";
 
@@ -179,6 +182,29 @@ export interface AgentServer {
 	team: AgentTeam;
 	/** Read-only lookups of agents and groups; edits go through the team. */
 	directory: AgentDirectory;
+	/**
+	 * The named archived definitions unique to this team, or undefined if the authenticated
+	 * identity no longer holds this owner account. A session check shares the read-only
+	 * snapshot. Recheck before delivery; no method means no archive access.
+	 * `createdAt` is UTC with microseconds; `generation` identifies that birth, not a restore.
+	 */
+	archiveSources?(input: {
+		ownerId: string;
+		identity: IdentityRef;
+		names: readonly string[];
+		checkSession?: ((tx: TransactionSQL) => Promise<boolean>) | undefined;
+	}): Promise<
+		| {
+				teamId: string;
+				agents: {
+					name: string;
+					parent: string | null;
+					createdAt: string;
+					generation: string;
+				}[];
+		  }
+		| undefined
+	>;
 	/** The runtime every agent-server turn runs on: the same one `RUNTIME` provides. */
 	runtime: AgentRuntime;
 	/** Decides whether the owner's reply approves the actions the assistant held for them. */
@@ -190,28 +216,6 @@ export interface AgentServer {
 	/** Where the agents' files are: the directories their shell and file tools run in. */
 	workspace: AgentWorkspace;
 	routes?: RoutingTable; // where work no person started lands; the built-in server sets it
-}
-
-/** The read half of the agent store: every inbound message asks, and only this process changes them. */
-export interface AgentDirectory {
-	agents(): Agent[];
-	agent(name: string): Agent | undefined;
-	/** The agent, or throws AgentError when it is unknown or archived. */
-	activeAgent(name: string): Agent;
-	/** @deprecated Finds an agent by its Discord channel only; read `placeOwner`, which takes a place of any surface. Removed in 1.0. */
-	agentByChannel(channelId: string): Agent | undefined;
-	groups(): AgentGroup[];
-	group(name: string): AgentGroup | undefined;
-	/** @deprecated Finds a group by its Discord channel only; read `placeOwner`, which takes a place of any surface. Removed in 1.0. */
-	groupByChannel(channelId: string): AgentGroup | undefined;
-	/**
-	 * The agent or group whose place the conversation key is, on any surface that holds places and
-	 * whatever the owner's status; undefined for a key that is nobody's place. Optional, because a
-	 * directory written before places were providers has none.
-	 */
-	placeOwner?(
-		key: ChannelKey,
-	): { kind: "agent" | "group"; name: string } | undefined;
 }
 
 /** What an owner gives to create an agent: the fields of `agent_create`, with the settings `update` takes. */
@@ -492,4 +496,5 @@ export interface SpeakerMemory {
 
 export type { SkillRegistry } from "../modules/skills/skill-contract.ts";
 export type { AgentWorkspace, AvatarStudio } from "./agent-assets.ts";
+export type { AgentDirectory } from "./agent-directory.ts";
 export type { AgentInbox, InboxMessage, InboxReceipt } from "./agent-inbox.ts";

@@ -23,6 +23,7 @@ import { PushSubscriptions } from "../push/subscriptions.ts";
 import { PushService } from "../push/triggers.ts";
 import type { OwnerAppOptions } from "./app-options.ts";
 import { sweepApp } from "./app-sweep.ts";
+import { ArchivedHistory } from "./archived-history.ts";
 import { BlockAnswering } from "./block-answering.ts";
 import { CardLog } from "./card-log.ts";
 import { OwnerDesk } from "./desk.ts";
@@ -346,6 +347,14 @@ export class OwnerApp {
 			conversations: options.conversations,
 			identity,
 			...(options.schedules ? { schedules: options.schedules } : {}),
+			...(options.archivedHistory && {
+				archivedHistory: new ArchivedHistory(
+					options,
+					options.archivedHistory,
+					log,
+					stored,
+				),
+			}),
 			...(options.taskLedger && {
 				tasks: new TaskApi(
 					options.taskLedger,

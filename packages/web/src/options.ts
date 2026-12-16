@@ -1,4 +1,5 @@
 import { join, resolve } from "node:path";
+import { SYSTEM_PRINCIPAL } from "pi-roundtable";
 import { checkRoots, type WorkspaceRoot } from "./app/workspace-files.ts";
 import { checkAuth } from "./options-auth.ts";
 import { fail } from "./options-common.ts";
@@ -162,6 +163,19 @@ export function resolveOptions(options: WebConsoleOptions): ResolvedOptions {
 	if (options.modes !== undefined && options.modes !== false)
 		fail("modes can only be false, to leave the mode switches out");
 	const panes = checkPanes(options.panes, admission);
+	const { archivedHistoryOwnerId } = options;
+	if (
+		archivedHistoryOwnerId !== undefined &&
+		(typeof archivedHistoryOwnerId !== "string" ||
+			!archivedHistoryOwnerId.trim() ||
+			archivedHistoryOwnerId !== archivedHistoryOwnerId.trim() ||
+			archivedHistoryOwnerId === SYSTEM_PRINCIPAL ||
+			!panes.owner.includes("rooms") ||
+			(auth.mode !== "oidc" && auth.mode !== "verifier"))
+	)
+		fail(
+			"archivedHistoryOwnerId needs one owner principal id, the rooms pane and an individual verifier or OIDC login",
+		);
 	const ownerId = options.ownerId?.trim();
 	if (options.ownerId !== undefined && !ownerId)
 		fail(
@@ -192,6 +206,7 @@ export function resolveOptions(options: WebConsoleOptions): ResolvedOptions {
 				? origin
 				: checkOrigin(options.webhookOrigin),
 		ownerId,
+		archivedHistoryOwnerId,
 		dataDir: options.dataDir ?? "data",
 		sessionsDir: join(options.dataDir ?? "data", "sessions"),
 		mount: checkMount(options.mountPath ?? "/console"),
