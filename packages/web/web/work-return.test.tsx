@@ -233,8 +233,8 @@ async function shown(selector: string, text = "") {
 		`Missing ${selector} ${text} at ${window.location.href}: ${page.container.textContent.slice(0, 320)}`,
 	);
 }
-async function writeDraft() {
-	const field = await shown("textarea");
+async function writeDraft(selector = "textarea") {
+	const field = await shown(selector);
 	await page.act(() => {
 		Object.getOwnPropertyDescriptor(
 			HTMLTextAreaElement.prototype,
@@ -416,6 +416,25 @@ test("an unsaved file blocks both the return link and browser Back", async () =>
 	await page.act(() => window.history.back());
 	await answer("Discard");
 	await shown(".task-content", "Page last");
+});
+
+test("a handoff sheet keeps unsaved text on same-owner reconnect but not on viewer switch", async () => {
+	await boot("tasks/last");
+	await shown(".task-content", "Page last");
+	await page.click(await shown('[aria-label="Task actions"]'));
+	const dialog = await shown("dialog[open]", "Assign rule");
+	await page.click(
+		[...dialog.querySelectorAll("button")].find(
+			(button) => button.textContent === "Assign rule",
+		) ?? null,
+	);
+	const selector = "dialog[open] textarea";
+	await writeDraft(selector);
+	await page.act(() => ready());
+	expect((find(selector) as HTMLTextAreaElement | null)?.value).toBe(draft);
+	await page.act(() => ready("another"));
+	expect(!!find(selector)).toBe(false);
+	expect(page.container.textContent).not.toContain(draft);
 });
 
 test("reconnect hides the old title until reauthorized; a later denial removes the target", async () => {
