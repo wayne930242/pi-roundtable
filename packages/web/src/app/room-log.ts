@@ -203,10 +203,17 @@ export class RoomLog {
 	}
 
 	async #insert(message: NewRoomMessage, once: boolean): Promise<Row[]> {
+		// Match PostgreSQL's room birth precision without rounding up into a new generation.
+		// Stamp before waiting for a connection: the room name may be reused while queued.
+		const at =
+			message.at ??
+			Temporal.Now.instant().toString({
+				smallestUnit: "microsecond",
+				roundingMode: "trunc",
+			});
 		const files = JSON.stringify(message.files ?? []);
 		const picture = message.picture ? JSON.stringify(message.picture) : null;
 		const intercom = message.intercom ? JSON.stringify(message.intercom) : null;
-		const at = message.at ?? new Date();
 		return once
 			? await this.#sql`
 				INSERT INTO web_room_messages (room, kind, principal_id, agent, author_name, text, files,
