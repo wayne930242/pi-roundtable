@@ -4,6 +4,7 @@ import { AgentError } from "../domain/errors.ts";
 import type { RoundEnd, RoundProgress } from "../domain/round.ts";
 import { messages } from "../i18n/index.ts";
 import type { Speaker } from "../identity/speakers.ts";
+import type { GuardedDelivery } from "../routing/guarded-message.ts";
 import { groupTurnText } from "./agent-prompt.ts";
 import type { Agent, AgentGroup } from "./agent-store.ts";
 import {
@@ -78,6 +79,7 @@ export class GroupTurns {
 		replyText: string,
 		attachments: TurnAttachments,
 		repliedToName: string | undefined,
+		delivery?: GuardedDelivery,
 	): Promise<void> {
 		const { store, places, scorer, confirmations, logger } = this.#host.options;
 		const runtime = this.#host.options.runtime();
@@ -89,13 +91,18 @@ export class GroupTurns {
 			.map((name) => store.agent(name))
 			.filter((m): m is Agent => m?.status === "active");
 		const recent = await store.recentGroupMessages(log, RECENT_FOR_SCORING);
-		const openedBy = await store.appendGroupMessage(log, {
-			author: speaker.tier === "owner" ? "owner" : `human:${speaker.id}`,
-			authorName:
-				speaker.tier === "owner" ? this.#host.options.owner.name : speaker.name,
-			text,
-		});
+		const append = () =>
+			store.appendGroupMessage(log, {
+				author: speaker.tier === "owner" ? "owner" : `human:${speaker.id}`,
+				authorName:
+					speaker.tier === "owner"
+						? this.#host.options.owner.name
+						: speaker.name,
+				text,
+			});
 
+		// A guarded draft must not enter the members' backlog while deciding whom to wake.
+		const recorded = delivery ? undefined : await append();
 		const named = mentionedMembers(replyText, members);
 		const forced = new Set(named);
 		const repliedTo = members.find((m) => m.displayName === repliedToName);
@@ -107,6 +114,7 @@ export class GroupTurns {
 			);
 			// Only a speaker whose tier holds the held tools may approve or wake a seat for them.
 			if (!pending || !this.#host.mayApprove(speaker, pending)) continue;
+			if (delivery) await delivery.check();
 			forced.add(member.name);
 			approvals.set(
 				member.name,
@@ -115,10 +123,13 @@ export class GroupTurns {
 		}
 		// A message that names members is answered by them alone (and by a seat forced by a held
 		// approval or a reply target), so nobody is scored.
+		if (delivery) await delivery.check();
 		const scores =
 			named.length > 0 || forced.size === members.length
 				? undefined
 				: await scorer.score(members, recent, text);
+		if (delivery) await delivery.accept();
+		const openedBy = recorded ?? (await append());
 		const order = planRound({
 			members: members.map((m) => m.name),
 			host: members.some((m) => m.name === group.host)
@@ -165,8 +176,9 @@ export class GroupTurns {
 					end = "stopped";
 					break;
 				}
-				// A member may archive the group during the round.
-				if (store.group(group.name)?.status !== "active") {
+				// A member may archive the group during the round. Never follow a replacement.
+				const current = store.group(group.name);
+				if (current?.status !== "active" || (delivery && current !== group)) {
 					queued.length = 0;
 					break;
 				}
@@ -178,6 +190,10 @@ export class GroupTurns {
 				// Delivered once the session has the text, so a message never comes twice.
 				if (backlog.lastId !== undefined)
 					await store.advanceCursor(log, name, backlog.lastId);
+				if (delivery && store.group(group.name) !== group) {
+					queued.length = 0;
+					break;
+				}
 				// Attachments and a confirmation belong to a member's first turn of the round only.
 				const extra: TurnExtra = { interactive: true, byMessage: true };
 				if (first) {
