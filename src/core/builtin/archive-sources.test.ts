@@ -59,7 +59,16 @@ describeDb("AGENTS.archiveSources", () => {
 			expect(
 				await server.archiveSources?.({
 					...input,
-					checkSession: async () => false,
+					checkSession: async (tx) => {
+						const [snapshot] =
+							await tx`SELECT current_setting('transaction_isolation') AS isolation,
+							current_setting('transaction_read_only') AS readonly`;
+						expect(snapshot).toEqual({
+							isolation: "repeatable read",
+							readonly: "on",
+						});
+						return false;
+					},
 				}),
 			).toBeUndefined();
 			expect(

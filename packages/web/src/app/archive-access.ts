@@ -23,13 +23,6 @@ export type ArchiveHost = Pick<
 	| "agents"
 >;
 
-interface SourceRow {
-	name: string | null;
-	parent: string | null;
-	born: string;
-	birth: string;
-}
-
 /** Keep the identity, login and gate pinned across all asynchronous work, including the
  * last source lookup. No owner-tier shortcut, shared console actor or principal fallback. */
 export function archiveAccess(
@@ -78,10 +71,7 @@ export function archiveAccess(
 	};
 	return {
 		async scope(room: string | undefined, delivering: boolean) {
-			const {
-				agents: { directory, team },
-				database: sql,
-			} = host;
+			const { directory, team } = host.agents;
 			const teamId = team.teamId;
 			if (!teamId) throw notFound();
 			const candidates = new Map<string, ChannelKey>();
@@ -112,29 +102,31 @@ export function archiveAccess(
 			if ((await gate.required(viewerOf(checked.visitor))).length)
 				throw notFound();
 			veto();
-			// IDENTITY may cache external changes. Require the live link, account and role
-			// in the same snapshot as the archive. Web room keys carry no team id; a name
-			// also held on another team cannot identify a unique source.
-			const names = [...candidates.keys()];
-			const rows: SourceRow[] = await sql`
-				SELECT a.name, a.parent, a.created_at::text AS born, extract(epoch FROM a.created_at)::text AS birth
-				FROM principals p JOIN principal_roles r ON r.principal_id = p.id AND r.role = 'owner'
-				JOIN principal_identities i ON i.principal_id = p.id AND i.provider = ${provider} AND i.subject = ${subject}
-				LEFT JOIN agents a ON a.guild_id = ${teamId} AND a.status = 'archived'
-					AND ${names.length ? sql`a.name IN ${sql(names)}` : sql`false`}
-					AND NOT EXISTS (SELECT 1 FROM agents b WHERE b.name = a.name AND b.guild_id <> a.guild_id)
-				WHERE p.id = ${owner} AND p.disabled_at IS NULL
-				${
-					session
-						? sql`AND EXISTS (SELECT 1 FROM web_sessions w WHERE w.id_hash = ${Buffer.from(session, "hex")}
-					AND w.principal_id = p.id AND w.expires_at > now()
-					AND w.actor->>'provider' = i.provider AND w.actor->>'subject' = i.subject)`
-						: sql``
-				}`;
-			if (!rows.length || team.teamId !== teamId) throw notFound();
+			// IDENTITY can cache a revoked link or role. Ask core for a live snapshot,
+			// pinning the web session to the same actor and account in that snapshot.
+			const sources = await host.agents.archiveSources?.({
+				ownerId: owner,
+				identity: { provider, subject },
+				names: [...candidates.keys()],
+				checkSession: session
+					? async (tx) => {
+							const [live] = await tx`
+								SELECT 1 FROM web_sessions WHERE id_hash = ${Buffer.from(session, "hex")}
+								AND principal_id = ${owner} AND expires_at > now()
+								AND actor->>'provider' = ${provider} AND actor->>'subject' = ${subject}`;
+							return !!live;
+						}
+					: undefined,
+			});
+			if (sources?.teamId !== teamId || team.teamId !== teamId)
+				throw notFound();
 			const rooms = new Map<string, ArchiveRoom>();
-			for (const { name, parent, born, birth } of rows) {
-				if (!name) continue;
+			for (const {
+				name,
+				parent,
+				createdAt: born,
+				generation: birth,
+			} of sources.agents) {
 				const key = candidates.get(name);
 				if (!key) continue;
 				const agent = directory.agent(name);

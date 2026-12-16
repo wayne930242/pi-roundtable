@@ -1,4 +1,5 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import type { TransactionSQL } from "bun";
 import type { CharacterInput } from "../../characters/index.ts";
 import type { Agent } from "../agents/agent-rules.ts";
 import type { AvatarMode } from "../agents/agent-tools.ts";
@@ -18,6 +19,7 @@ import type { ThinkingLevel, ThinkingSetting } from "../domain/models.ts";
 import type { AgentTurnScope, ChannelKey } from "../domain/sessions.ts";
 import type { IdentityLinks } from "../identity/identity-links.ts";
 import type { IdentityService } from "../identity/identity-service.ts";
+import type { IdentityRef } from "../identity/principal-store.ts";
 import type { PersonProfiles } from "../identity/profiles.ts";
 import type { Speaker } from "../identity/speakers.ts";
 import type { ConversationModes } from "../modes/conversation-modes.ts";
@@ -180,6 +182,29 @@ export interface AgentServer {
 	team: AgentTeam;
 	/** Read-only lookups of agents and groups; edits go through the team. */
 	directory: AgentDirectory;
+	/**
+	 * The named archived definitions unique to this team, or undefined if the authenticated
+	 * identity no longer holds this owner account. A session check shares the read-only
+	 * snapshot. Recheck before delivery; no method means no archive access.
+	 * `createdAt` is UTC with microseconds; `generation` identifies that birth, not a restore.
+	 */
+	archiveSources?(input: {
+		ownerId: string;
+		identity: IdentityRef;
+		names: readonly string[];
+		checkSession?: ((tx: TransactionSQL) => Promise<boolean>) | undefined;
+	}): Promise<
+		| {
+				teamId: string;
+				agents: {
+					name: string;
+					parent: string | null;
+					createdAt: string;
+					generation: string;
+				}[];
+		  }
+		| undefined
+	>;
 	/** The runtime every agent-server turn runs on: the same one `RUNTIME` provides. */
 	runtime: AgentRuntime;
 	/** Decides whether the owner's reply approves the actions the assistant held for them. */

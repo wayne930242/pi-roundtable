@@ -37,6 +37,7 @@ async function boot(auth: WebAuthOptions, subject: string) {
 		party?: boolean;
 		exclude?: boolean;
 		onGate?: () => Promise<void>;
+		selections?: number;
 	} = {};
 	const host = await testHost({
 		discord: false,
@@ -68,7 +69,11 @@ async function boot(auth: WebAuthOptions, subject: string) {
 				origin: ORIGIN,
 				panes: ["rooms"],
 				archivedHistoryOwnerId: owner,
-				exclude: (key) => !!controls.exclude && key === room,
+				exclude: (key) => {
+					if (key !== room) return false;
+					if (controls.selections !== undefined) controls.selections++;
+					return !!controls.exclude;
+				},
 				features: {
 					party: {
 						contains: (key) => !!controls.party && key === room,
@@ -232,14 +237,16 @@ describeDb("archive credentials", () => {
 				for (const { headers } of [valid, expired, mismatch])
 					await denied(await app.get(headers, url));
 				const changed = await make();
-				let checks = 0;
+				// Only the delivery gate follows the second selection, even if the outer gate's memo expired.
+				app.controls.selections = 0;
 				app.controls.onGate = async () => {
-					if (++checks === 2)
+					if (app.controls.selections === 2)
 						await sql`UPDATE web_sessions SET actor = jsonb_set(actor, '{subject}', '"changed"') WHERE id_hash = ${changed.id}`;
 				};
 				await denied(await app.get(changed.headers, url));
-				expect(checks).toBe(2);
+				expect(app.controls.selections).toBe(2);
 				delete app.controls.onGate;
+				delete app.controls.selections;
 			}
 		} finally {
 			await app.stop();
