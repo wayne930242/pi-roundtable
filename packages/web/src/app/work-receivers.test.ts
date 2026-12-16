@@ -202,7 +202,8 @@ describeDb("empty work report destinations", () => {
 			{ segment: prior.id, current: false, readOnly: true, schedules: [] },
 		]);
 		const generation = history.entries[0]?.generation;
-		const expected = {
+		if (!generation) throw new Error("missing prior generation");
+		const expected: WorkReceiversView = {
 			entries: [
 				{
 					room,
