@@ -105,7 +105,7 @@ describeDb("receiver snapshot", () => {
 					headers: { "x-task-principal": owner },
 				});
 				expect(response.status).toBe(200);
-				return response.json();
+				return JSON.parse(await response.text());
 			}
 			const first = await page("?limit=1");
 			expect(reads).toBe(2);
