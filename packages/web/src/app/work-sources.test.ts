@@ -260,6 +260,7 @@ describeDb("work sources in an opted-in owner workspace", () => {
 				target: main,
 				prompt: privateText,
 				precheckScript: privateText,
+				precheckTools: [],
 				recurrence: { kind: "weekly", weekdays: ["mon"], time: "09:00" },
 				nextRun: new Date(
 					nextRun.getTime() + (title === "Later" ? 3600000 : 0),
