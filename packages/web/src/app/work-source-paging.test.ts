@@ -2,8 +2,15 @@ import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGENTS, agentRoomKey, channelKey, taskLedger } from "pi-roundtable";
+import {
+	AGENTS,
+	agentRoomKey,
+	channelKey,
+	IDENTITY,
+	taskLedger,
+} from "pi-roundtable";
 import { describeDb, testHost } from "pi-roundtable/testing";
+import { START_OVER_TEXT } from "../api-types.ts";
 import { admitAs, refuse, webConsole } from "../index.ts";
 import { until } from "../testing/app-fixture.ts";
 import { ORIGIN, rest } from "../testing/e-host.ts";
@@ -101,6 +108,12 @@ async function boot(dataDir: string) {
 			sql,
 			log: new RoomLog(sql),
 			controls,
+			team,
+			async add(name: string) {
+				const by = await host.context.services.get(IDENTITY).speakerFor(owner);
+				await team.createAgent(by, { name, displayName: name, prompt: hidden });
+				await until(async () => directory.agent(name)?.character);
+			},
 			stop: () => host.stop(),
 		};
 	} catch (error) {
@@ -260,6 +273,82 @@ describeDb("paging a live source search", () => {
 			} finally {
 				setSystemTime();
 			}
+		});
+	}
+
+	test("a new dispatch thread and helper join only on refresh, without breaking the old walk", async () => {
+		const query = "dispatchwork";
+		const url = `${work}?query=${query}&limit=1`;
+		const older = await append(key(active[0]), query);
+		await append(key(active[1]), query);
+		const first = await search(url);
+		const next = `${url}&${continuation(first)}`;
+		expect(ids(await search(next))).toEqual([older.id]);
+		const parent = key(active[2]);
+		const thread = await new WebThreads(app.sql).open(parent, "Dispatch");
+		const discussion = await append(channelKey(surface, thread.id), query);
+		const name = `aide-${suffix}`;
+		await app.add(name);
+		// Populate the helper relationship without starting a turn. The display-name
+		// change reloads that agent in the live directory as well.
+		await app.sql`UPDATE agents SET parent=${active[2]}, origin=${parent} WHERE guild_id=${teamId} AND name=${name}`;
+		await app.team.update(name, { displayName: "Aide" });
+		const helper = await append(key(name), query);
+		const fresh = await search(`${work}?query=${query}`);
+		expect(fresh.entries[0]).toMatchObject({
+			message: helper.id,
+			helper: true,
+		});
+		expect(ids(fresh)[1]).toBe(discussion.id);
+		expect(ids(await search(next))).toEqual([older.id]);
+	});
+
+	test("a newly created archive source waits for refresh, a regrant of an old source invalidates the walk", async () => {
+		const query = "newarchive";
+		const url = `${archive}?query=${query}&limit=1`;
+		const older = await append(key(retired[0]), query);
+		await append(key(retired[1]), query);
+		const first = await search(url);
+		const name = `late-${suffix}`;
+		await app.add(name);
+		const late = await append(key(name), query);
+		await app.team.archive(undefined, name);
+		expect(ids(await search(url))).toEqual([late.id]);
+		expect(ids(await search(`${url}&${continuation(first)}`))).toEqual([
+			older.id,
+		]);
+		app.controls.exclude = key(retired[0]);
+		const reduced = await search(url).finally(() => {
+			delete app.controls.exclude;
+		});
+		await denied(`${url}&${continuation(reduced)}`);
+	});
+
+	for (const update of ["anchor", "unseen", "start"] as const) {
+		test(`a delivery update in flight at page one keeps the ${update} message`, async () => {
+			const query = `delivery-${update}`;
+			const url = `${work}?query=${query}&limit=2`;
+			const room = key(active[1]);
+			await app.log.append({
+				room,
+				author: "App",
+				kind: "system",
+				text: START_OVER_TEXT,
+			});
+			const start = await append(room, "opening");
+			const unseen = await append(room, query);
+			const anchor = await append(key(active[2]), query);
+			const changed = { anchor, unseen, start }[update];
+			const first = await app.sql.begin(async (tx) => {
+				await tx`UPDATE web_room_messages SET delivery='steered' WHERE id=${changed.id}`;
+				const newest = await append(key(active[3]), query);
+				const page = await search(url);
+				expect(ids(page)).toEqual([newest.id, anchor.id]);
+				return page;
+			});
+			const page = await search(`${url}&${continuation(first)}`);
+			expect(ids(page)).toEqual([unseen.id]);
+			expect(page.entries[0]?.segment).toBe(start.id);
 		});
 	}
 
