@@ -75,6 +75,19 @@ export const requestsMigration: Migration = {
 	},
 };
 
+export const draftAdmissionMigration: Migration = {
+	name: "draft-admission",
+	async up(sql) {
+		// Existing requests (including interrupted openings) remain spent, never replayed.
+		await sql`ALTER TABLE ledger_turn_requests
+			ADD COLUMN IF NOT EXISTS opening_until timestamptz,
+			ADD COLUMN IF NOT EXISTS opening_scope text,
+			ADD COLUMN IF NOT EXISTS opening_pid integer`;
+		await sql`CREATE UNIQUE INDEX IF NOT EXISTS ledger_draft_opening
+			ON ledger_turn_requests (conversation_id) WHERE opening_until IS NOT NULL`;
+	},
+};
+
 export const runnersMigration: Migration = {
 	name: "turn-runners",
 	async up(sql) {

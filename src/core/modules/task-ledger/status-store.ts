@@ -138,8 +138,9 @@ export async function projectAvailability(
 ) {
 	// A first request can already be saved without any status card. The definition
 	// writer holds its exclusive lock and must not acquire a task lock in reverse.
-	await tx`UPDATE ledger_turn_requests r SET pending = false FROM ledger_events e
-		WHERE r.pending AND r.conversation_id = e.conversation_id AND e.team_id = ${team} AND e.session_agent = ${name}`;
+	await tx`UPDATE ledger_turn_requests r SET pending = false, opening_until = NULL FROM ledger_events e
+		WHERE (r.pending OR r.opening_until IS NOT NULL)
+		AND r.conversation_id = e.conversation_id AND e.team_id = ${team} AND e.session_agent = ${name}`;
 	const rows: { owner: string; id: string }[] = await tx`
 		SELECT t.owner_id AS owner, e.conversation_id AS id ${linkedCards(tx)}
 		WHERE t.team_id = ${team} AND a.name = ${name} AND ${current(tx)}`;
@@ -163,8 +164,9 @@ export async function projectTask(
 	event: TaskProjection,
 ) {
 	if (event.kind !== "rename")
-		await tx`UPDATE ledger_turn_requests r SET pending = false FROM ledger_events e
-			WHERE r.pending AND r.conversation_id = e.conversation_id AND e.team_id = ${actor.team}
+		await tx`UPDATE ledger_turn_requests r SET pending = false, opening_until = NULL FROM ledger_events e
+			WHERE (r.pending OR r.opening_until IS NOT NULL)
+			AND r.conversation_id = e.conversation_id AND e.team_id = ${actor.team}
 			AND e.owner_id = ${actor.owner} AND e.task_id = ${taskId} AND e.assignment_version = ${event.assignment}`;
 	const scope =
 		event.kind === "rename"

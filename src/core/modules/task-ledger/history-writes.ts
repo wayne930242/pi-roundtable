@@ -9,6 +9,7 @@ import type { IdentityRef } from "../../identity/principal-types.ts";
 import { copyReplyFiles, ReplyFileError } from "../../shared/reply-files.ts";
 import type { Actor, LedgerHost } from "./access.ts";
 import { text } from "./commands.ts";
+import type { Opening } from "./draft-admission.ts";
 import { TaskLedgerError } from "./ledger.ts";
 import { managerSession } from "./reads.ts";
 import { project } from "./status-store.ts";
@@ -106,7 +107,7 @@ export function historyWriter(
 		) => Promise<{ result: undefined; changed: boolean }>,
 	) => Promise<void>,
 	leases: WeakMap<object, string>,
-	openingId?: string,
+	opening?: Opening,
 	identity?: IdentityRef,
 ) {
 	return async ({
@@ -152,12 +153,20 @@ export function historyWriter(
 				const initial = row.work?.initial;
 				if (
 					message.role === "handoff" &&
-					initial?.assignmentVersion === row.assignment_version &&
-					(initial.conversationId !== conversationId ||
-						openingId !== conversationId ||
-						message.body !== initial.document)
-				)
-					throw new TaskLedgerError("conflict");
+					initial?.assignmentVersion === row.assignment_version
+				) {
+					if (
+						initial.conversationId !== conversationId ||
+						opening?.conversationId !== conversationId ||
+						message.body !== initial.document
+					)
+						throw new TaskLedgerError("conflict");
+					// Stop and this append share the task lock. A cancellation after the
+					// queue check must not leave a message; publication still checks the lease.
+					const [pending] = await tx`SELECT 1 FROM ledger_turn_requests
+						WHERE lease = ${opening.lease} AND pending`;
+					if (!pending) return { result: undefined, changed: false };
+				}
 				let changed = false;
 				if (settlement) {
 					const lease = leases.get(settlement.lease);

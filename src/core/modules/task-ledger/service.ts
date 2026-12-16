@@ -15,6 +15,7 @@ import {
 	deferTask,
 	text,
 } from "./commands.ts";
+import { checkOpening, type Opening } from "./draft-admission.ts";
 import { archiveSweep } from "./heartbeat.ts";
 import { history, historyFile } from "./history-reads.ts";
 import { historyWriter } from "./history-writes.ts";
@@ -41,7 +42,7 @@ import {
 	reopen,
 	turnGuard,
 } from "./turn-requests.ts";
-import { draft, draftStarter, type Opening } from "./work-drafts.ts";
+import { draft, draftStarter } from "./work-drafts.ts";
 
 function checkRevision(id: string, version: number) {
 	text(id);
@@ -97,7 +98,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		// Only the issuing view can settle a recorded reply with this exact lease.
 		const leases = new WeakMap<object, string>();
 		const scoped: TaskLedgerView = {
-			startDraft: draftStarter(host, owner, (start) =>
+			startDraft: draftStarter(sql, host, owner, (start) =>
 				view(authorize, owner, start),
 			),
 			async create(input = {}) {
@@ -188,6 +189,11 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 						if (event.kind === "start") {
 							if (owner && !(await lockOwner(tx, actor.owner, identity)))
 								throw new TaskLedgerError("denied");
+							if (
+								!issued &&
+								row.work?.initial?.conversationId === conversationId
+							)
+								await checkOpening(tx, conversationId);
 							await beginPublication(tx, conversationId, row.version, issued);
 						}
 						const outcome = await project(tx, actor, conversationId, event);
@@ -248,7 +254,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		};
 		bindTaskHistory(
 			scoped,
-			historyWriter(host, write, leases, opening?.conversationId, identity),
+			historyWriter(host, write, leases, opening, identity),
 		);
 		bindTaskTurnGuard(
 			scoped,

@@ -200,7 +200,8 @@ export async function applyChange(
 			task.work = {
 				...task.work,
 				initial: {
-					...opening,
+					conversationId: opening.conversationId,
+					assignmentVersion: opening.assignmentVersion,
 					agent: task.assignee,
 					version,
 					document: task.description,

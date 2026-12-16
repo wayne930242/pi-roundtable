@@ -1,13 +1,9 @@
+import type { SQL } from "bun";
 import type { Speaker } from "../../identity/speakers.ts";
 import type { LedgerHost } from "./access.ts";
 import { text } from "./commands.ts";
-import {
-	TaskLedgerError,
-	type TaskLedgerView,
-	type TaskSession,
-} from "./ledger.ts";
-
-export type Opening = Pick<TaskSession, "conversationId" | "assignmentVersion">;
+import { draftOpening, type Opening } from "./draft-admission.ts";
+import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
 
 /** A locator stays with this task. No source resolver, grant or approval enters the ledger. */
 export function draft(input: { source?: string } | undefined) {
@@ -25,6 +21,7 @@ export function draft(input: { source?: string } | undefined) {
  * snapshot and spent request together, before the first asynchronous preparation step.
  * No model result, task description or source is returned through the receipt. */
 export function draftStarter(
+	sql: SQL,
 	host: LedgerHost,
 	owner: Speaker | undefined,
 	view: (opening: Opening) => TaskLedgerView,
@@ -47,9 +44,10 @@ export function draftStarter(
 			typeof veto !== "function"
 		)
 			throw new TaskLedgerError("invalid");
-		const conversationId = crypto.randomUUID();
-		const manager = view({ conversationId, assignmentVersion });
-		return open.withSubmission(
+		await using opening = draftOpening(sql, assignmentVersion);
+		const { conversationId } = opening;
+		const manager = view(opening);
+		return await open.withSubmission(
 			owner,
 			manager,
 			{
