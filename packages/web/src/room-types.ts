@@ -99,9 +99,10 @@ export interface RoomMessage {
 	/** A message between two agents, drawn as a small card that opens to `text`: the whole request or answer, or why none came. */
 	intercom?: RoomIntercom;
 	/**
-	 * An `owner` message sent while a turn ran: `steered` was added to that turn, `queued` waits for
-	 * its own (it can be edited or cancelled until the turn starts, and goes away when it does),
-	 * `cancelled` was cancelled while it waited and never runs. Absent on an ordinary message.
+	 * An `owner` message: `steered` was added to a running turn, `queued` waits for its own
+	 * and can be edited or cancelled until it starts. A `cancelled` message never runs: its
+	 * author cancelled it while queued or a guarded resume was refused after saving it.
+	 * Absent on an ordinary message.
 	 */
 	delivery?: "steered" | "queued" | "cancelled";
 	/** An `agent` message: the interactive blocks the owner has answered, which the page shows locked with what was sent. */

@@ -22,11 +22,11 @@ async function inputOf(request: Request): Promise<WorkResumeInput> {
 	const body = await bodyOf(request, 192 * 1024);
 	only(body, "generation", "segment", "text");
 	const { generation } = body;
-	const text = requiredText(body, "text").trim();
+	const text = requiredText(body, "text");
 	if (
 		typeof generation !== "string" ||
 		!/^[a-f0-9]{64}$/.test(generation) ||
-		text.length > MAX_MESSAGE_CHARS ||
+		text.trim().length > MAX_MESSAGE_CHARS ||
 		text.includes("\0") ||
 		!text.isWellFormed()
 	)
@@ -80,7 +80,8 @@ export async function resumeWork(
 	const original = definition();
 	const access = workAccess(host, rooms, request, admission, key);
 	try {
-		const { generation, segment, text } = await inputOf(request);
+		const { generation, segment, text: draft } = await inputOf(request);
+		const text = draft.trim();
 		const source = (await access.scope()).get(key);
 		if (source?.generation !== generation || source.kind !== kind)
 			throw notFound();
@@ -139,13 +140,23 @@ export async function resumeWork(
 				accept: async () => {
 					await verify(record);
 					if (!stored) throw notFound();
-					surface.resumed(key, stored);
+					// The grant and session locks ended at commit. Check a fresh snapshot
+					// before the router makes its final claim check.
+					await verify();
 					return coreMessageId(stored.id);
 				},
 			},
 		);
+		// Only a negative receipt proves non-delivery. A lost response or a later
+		// veto cannot undo acceptance. A rolled-back insert has no row to update.
+		if (accepted === false && stored) {
+			await host.database`UPDATE web_room_messages SET delivery='cancelled', text=${draft}
+				WHERE id=${stored.id} AND room=${key} AND kind='owner'
+				AND principal_id=${principalId} AND delivery IS NULL`;
+		}
 		if (!accepted || !stored) throw notFound();
 		veto();
+		surface.resumed(key, stored);
 		return json({
 			room: key,
 			generation,
