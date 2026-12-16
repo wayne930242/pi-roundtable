@@ -23,12 +23,9 @@ interface BoardProps {
 
 /** Nothing in the workspace, including pending drafts and dialogs, outlives the socket owner. */
 export default function TaskBoardPage({ routeKey }: BoardProps) {
-	const { owner, connects } = useSelector((state) => ({
-		owner: state.principal?.id,
-		connects: state.connects,
-	}));
+	const owner = useSelector((state) => state.principal?.id);
 	return owner ? (
-		<OwnerBoard key={connects} owner={owner} routeKey={routeKey} />
+		<OwnerBoard key={owner} owner={owner} routeKey={routeKey} />
 	) : (
 		<Loading />
 	);
