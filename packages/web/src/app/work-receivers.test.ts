@@ -12,7 +12,11 @@ import {
 	taskLedger,
 } from "pi-roundtable";
 import { describeDb, testHost } from "pi-roundtable/testing";
-import { START_OVER_TEXT, type WorkSourcesView } from "../api-types.ts";
+import {
+	START_OVER_TEXT,
+	type WorkReceiversView,
+	type WorkSourcesView,
+} from "../api-types.ts";
 import { admitAs, refuse, webConsole } from "../index.ts";
 import { until } from "../testing/app-fixture.ts";
 import { ORIGIN, rest } from "../testing/e-host.ts";
@@ -128,11 +132,6 @@ async function boot(enabled = true, schedules = true) {
 	};
 }
 
-interface Page {
-	entries: { room: string; generation: string; schedules: unknown[] }[];
-	more: boolean;
-	cursor?: string;
-}
 function read(url: string, who = owner) {
 	return rest({ socket }, url, {
 		who,
@@ -147,7 +146,8 @@ async function get(url: string, who = owner) {
 	expect(body).not.toContain(secret);
 	return JSON.parse(body);
 }
-const list = (query = "", who = owner): Promise<Page> => get(path + query, who);
+const list = (query = "", who = owner): Promise<WorkReceiversView> =>
+	get(path + query, who);
 const sources = (): Promise<WorkSourcesView> => get("tasks/sources");
 async function denied(response: Response) {
 	expect([400, 401, 403, 404]).toContain(response.status);
@@ -265,11 +265,8 @@ describeDb("empty work report destinations", () => {
 			await schedule(channel, "Monthly digest");
 		const start = "?query=DIGEST&limit=1";
 		const first = await list(start);
-		expect(first).toMatchObject({
-			entries: [{ room }],
-			more: true,
-			cursor: expect.any(String),
-		});
+		expect(first).toMatchObject({ entries: [{ room }], more: true });
+		expect(first.cursor).toBeString();
 		const next = `${start}&cursor=${first.cursor}`;
 		for (const query of [
 			next.replace("DIGEST", "month"),
@@ -297,8 +294,8 @@ describeDb("empty work report destinations", () => {
 		expect(second).toMatchObject({
 			entries: [{ room: key("beta") }],
 			more: true,
-			cursor: expect.any(String),
 		});
+		expect(second.cursor).toBeString();
 		expect(await list(`${start}&cursor=${second.cursor}`)).toEqual({
 			entries: [expect.objectContaining({ room: key("gamma") })],
 			more: false,
