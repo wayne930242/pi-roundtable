@@ -173,13 +173,16 @@ export async function applyChange(
 		task.handoff = change.handoff ?? "";
 		task.progress = "";
 	} else if (change.kind === "newSession") {
-		// Preparing a legacy link must not give a worker access to an unconfirmed draft.
+		// The initial assignment has exactly one link, created only by startDraft.
+		// A later assignment (even to the same name) can prepare links as usual.
+		const initial = task.work?.initial;
 		if (
 			opening
 				? !task.work ||
-					task.work.initial ||
+					initial ||
 					task.assignment_version !== opening.assignmentVersion
-				: task.work && !task.work.initial
+				: task.work &&
+					(!initial || initial.assignmentVersion === task.assignment_version)
 		)
 			throw new TaskLedgerError("conflict");
 		if (

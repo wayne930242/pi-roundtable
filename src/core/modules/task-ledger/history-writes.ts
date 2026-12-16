@@ -152,8 +152,10 @@ export function historyWriter(
 				const initial = row.work?.initial;
 				if (
 					message.role === "handoff" &&
-					initial?.conversationId === conversationId &&
-					(openingId !== conversationId || message.body !== initial.document)
+					initial?.assignmentVersion === row.assignment_version &&
+					(initial.conversationId !== conversationId ||
+						openingId !== conversationId ||
+						message.body !== initial.document)
 				)
 					throw new TaskLedgerError("conflict");
 				let changed = false;
