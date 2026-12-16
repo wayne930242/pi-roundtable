@@ -329,6 +329,7 @@ describeDb("work sources in an opted-in owner workspace", () => {
 		expect(await search("?limit=2")).toEqual({
 			entries: result.entries.slice(0, 2),
 			more: true,
+			cursor: expect.any(String),
 		});
 		expect(await search(`?limit=4&before=${thread.id}`)).toEqual({
 			entries: result.entries.slice(2),

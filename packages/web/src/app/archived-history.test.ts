@@ -283,7 +283,11 @@ describeDb("the configured owner's read-only archived agent history", () => {
 		});
 		expect(list.more).toBe(false);
 		const top = await search("?limit=2");
-		expect(top).toEqual({ entries: list.entries.slice(0, 2), more: true });
+		expect(top).toEqual({
+			entries: list.entries.slice(0, 2),
+			more: true,
+			cursor: expect.any(String),
+		});
 		expect(await search(`?before=${last.id}&limit=2`)).toEqual({
 			entries: list.entries.slice(2),
 			more: false,
