@@ -1,7 +1,8 @@
 import type { TaskRuleView } from "../../src/api-types.ts";
 import { characterJobs, characterLabel } from "../lib/character-labels.ts";
 import { translate as t } from "../lib/messages.ts";
-import { useHandoff } from "../lib/work-handoff.ts";
+import { documentOf, useHandoff } from "../lib/work-handoff.ts";
+import { useWorkVisit } from "../lib/work-return.ts";
 import { HandoffEditor } from "./handoff-editor.tsx";
 import { Icon } from "./icons.tsx";
 import { Sheet } from "./sheet.tsx";
@@ -15,7 +16,7 @@ export type NewWork =
 interface Props {
 	flow: string;
 	panel: NewWork;
-	show(panel: NewWork): void;
+	show(panel: NewWork, resume?: string): void;
 	close(): void;
 	ordinary(): void;
 }
@@ -98,8 +99,67 @@ function Blank({
 	);
 }
 
+/** Keep interrupted work behind an explicit choice, separate from starting fresh.
+ * A pending first send can still migrate to its real task while this list is open. */
+function Interrupted({
+	board,
+	flow,
+	show,
+	assignee,
+	busy,
+}: {
+	board: NonNullable<ReturnType<typeof useWorkVisit>>["memory"]["board"];
+	flow: string;
+	show: Props["show"];
+	assignee: string | null;
+	busy: boolean;
+}) {
+	const message = board.changed.use(() =>
+		board.drafts.get(JSON.stringify([flow, 0])),
+	);
+	const handoff = board.changed.use(() => board.handoffs.get(flow));
+	function resume(panel: NewWork, label: string, text: string, locked = false) {
+		return (
+			<button
+				type="button"
+				className="work-rule work-recovery"
+				disabled={busy || locked}
+				onClick={() => show(panel, flow)}
+			>
+				<Icon name="notes" />
+				<span>
+					<strong>
+						{t("Unsaved changes")} · {label}
+					</strong>
+					<small className="task-clip">{text}</small>
+				</span>
+				<Icon name="chevron" size={18} />
+			</button>
+		);
+	}
+	return (
+		<>
+			{message &&
+				assignee &&
+				resume(
+					{ kind: "direct", assignee },
+					assignee,
+					message.text,
+					message.status === "sending",
+				)}
+			{handoff &&
+				resume(
+					{ kind: "handoff" },
+					t("Handoff document"),
+					handoff.title || documentOf(handoff) || handoff.assignee || "",
+				)}
+		</>
+	);
+}
+
 export function NewTask({ flow, panel, show, close, ordinary }: Props) {
 	const ctx = useHandoff();
+	const board = useWorkVisit()?.memory.board;
 	if (!ctx) return null;
 	const { rules, phone } = ctx;
 	if (panel.kind === "handoff")
@@ -139,6 +199,21 @@ export function NewTask({ flow, panel, show, close, ordinary }: Props) {
 					</button>
 				</div>
 			)}
+			{board &&
+				Array.from(
+					board.newTasks,
+					([id, assignee]) =>
+						id !== flow && (
+							<Interrupted
+								key={id}
+								board={board}
+								flow={id}
+								assignee={assignee}
+								show={show}
+								busy={ctx.writes.busy.has("create")}
+							/>
+						),
+				)}
 			{panel.kind === "direct" && (
 				<p role="alert">
 					{t("That rule is no longer available. Choose another.")}

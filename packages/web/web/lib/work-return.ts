@@ -63,6 +63,8 @@ export function taskMemory() {
 	return {
 		drafts: new Map<string, TaskDraft>(),
 		handoffs: new Map<string, HandoffFields>(),
+		// New-task flows only. Never enumerate a source-bound draft in the chooser.
+		newTasks: new Map<string, string | null>(),
 		changed: signal(),
 		choices: new Map<
 			string,

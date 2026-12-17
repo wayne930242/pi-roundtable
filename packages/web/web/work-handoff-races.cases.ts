@@ -162,6 +162,22 @@ export function handoffRaces(f: HandoffFixture) {
 				);
 				expect(f.posts).toHaveLength(1);
 			});
+	test("a new login cannot recover an interrupted initial message or handoff", async () => {
+		await boot();
+		await click("New task");
+		await click("Reader");
+		await edit(first, "Original login");
+		await click("New task");
+		await click("Write a handoff first");
+		await edit(documentField, "Original document");
+		await click("New task");
+		expect(f.page.container.querySelectorAll(".work-recovery").length).toBe(2);
+		await f.page.act(() => ready("other"));
+		await f.page.act(() => ready());
+		await click("New task");
+		expect(f.page.container.querySelectorAll(".work-recovery").length).toBe(0);
+		expect(f.posts).toHaveLength(0);
+	});
 	test("Back and Cancel end a new task flow; reconnect does not", async () => {
 		await boot();
 		await click("New task");

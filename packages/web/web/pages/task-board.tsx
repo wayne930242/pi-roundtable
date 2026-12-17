@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TaskSummaryView } from "../../src/api-types.ts";
 import { HandoffEditor } from "../components/handoff-editor.tsx";
 import { Loading } from "../components/states.tsx";
@@ -107,15 +107,23 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		if (memory && !rail) memory.board.create = false;
 	}, [memory, rail]);
 	const flow = sheet?.mode === "new" ? sheet.flow : undefined;
+	const visibleSheet = useRef(sheet);
 	useLayoutEffect(() => {
-		if (!flow || !memory) return;
+		visibleSheet.current = sheet;
+		if (!memory || sheet?.mode !== "new") return;
 		const board = memory.board;
+		const { flow, panel } = sheet;
+		if (panel.kind === "direct") board.newTasks.set(flow, panel.assignee);
+		else if (panel.kind === "handoff" && !board.newTasks.has(flow))
+			board.newTasks.set(flow, null);
 		return () => {
-			board.handoffs.delete(flow);
-			const key = JSON.stringify([flow, 0]);
-			if (board.drafts.get(key)?.status !== "sending") board.drafts.delete(key);
+			if (
+				!board.handoffs.has(flow) &&
+				!board.drafts.has(JSON.stringify([flow, 0]))
+			)
+				board.newTasks.delete(flow);
 		};
-	}, [flow, memory]);
+	}, [sheet, memory]);
 	const writes = useTaskWrites(data, routeKey, sheet);
 	// A delayed save or a sheet's closing animation can finish after another form opened.
 	const close = () => setSheet((held) => (held === sheet ? undefined : held));
@@ -239,8 +247,16 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 			key={flow}
 			flow={flow}
 			panel={panel}
-			close={close}
-			show={(panel) => setSheet({ mode: "new", flow, panel, routeKey })}
+			close={() => {
+				// A dismissal animation can finish after the owner moved to another form.
+				if (visibleSheet.current !== sheet) return;
+				if (panel.kind === "handoff") memory?.board.handoffs.delete(flow);
+				else memory?.board.drafts.delete(JSON.stringify([flow, 0]));
+				close();
+			}}
+			show={(panel, resume = flow) =>
+				setSheet({ mode: "new", flow: resume, panel, routeKey })
+			}
 			ordinary={() => setSheet({ mode: "create" })}
 		/>
 	);

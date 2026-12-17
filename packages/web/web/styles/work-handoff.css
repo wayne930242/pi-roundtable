@@ -39,6 +39,7 @@
 	color: var(--text);
 }
 .work-rule > span:not(.av-host) {
+	min-width: 0;
 	display: grid;
 	gap: var(--space-1);
 }
