@@ -106,7 +106,7 @@ export async function verifyDelivery(
 		expect(shown).not.toContain(JSON.stringify(value).slice(1, -1));
 }
 
-export async function bootLogin() {
+export async function bootLogin(campaigns = false) {
 	const issuer = `https://${TEAM}`;
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
@@ -120,6 +120,7 @@ export async function bootLogin() {
 			}),
 	});
 	return bootHandoff({
+		campaigns,
 		provider: ACCESS_PROVIDER,
 		auth: {
 			mode: "oidc",
@@ -130,9 +131,10 @@ export async function bootLogin() {
 	}).finally(() => server.stop(true));
 }
 
-export async function bootHandoff(oidc?: {
-	auth: WebAuthOptions;
-	provider: string;
+export async function bootHandoff(options?: {
+	campaigns?: boolean;
+	auth?: WebAuthOptions;
+	provider?: string;
 }) {
 	const root = mkdtempSync(join(tmpdir(), "work-handoff-"));
 	const socket = join(root, "app.sock");
@@ -143,7 +145,7 @@ export async function bootHandoff(oidc?: {
 	const surface = `work-${id.slice(0, 8)}`;
 	const principal = (name: string) => `${surface}-${name}`;
 	const owner = principal("owner");
-	const provider = oidc?.provider ?? "work";
+	const provider = options?.provider ?? "work";
 	const actor = (name: string) => ({
 		provider,
 		subject: principal(name),
@@ -154,6 +156,7 @@ export async function bootHandoff(oidc?: {
 		blocked?: boolean;
 		verify?: (request: Request) => Promise<string | undefined>;
 		onGate?: () => Promise<void>;
+		during?: (turn: TurnRequest) => Promise<void>;
 	} = {};
 	const turns: TurnRequest[] = [];
 	const pending = new Map<string, (answer: TurnResult) => void>();
@@ -183,6 +186,7 @@ export async function bootHandoff(oidc?: {
 		runtime: {
 			async runTurn(turn) {
 				turns.push(turn);
+				await controls.during?.(turn);
 				if (
 					turn.agent?.name === "parent" &&
 					turn.text.includes("make-reader")
@@ -220,7 +224,7 @@ export async function bootHandoff(oidc?: {
 			recentTranscript: async () => [],
 		},
 		plugins: [
-			taskLedger(),
+			taskLedger({ campaigns: options?.campaigns ?? false }),
 			webConsole({
 				dataDir: root,
 				assetDir,
@@ -231,7 +235,7 @@ export async function bootHandoff(oidc?: {
 				appearance: { openCoordinator: true },
 				archivedHistoryOwnerId: owner,
 				exclude: (room) => room === controls.hide,
-				auth: oidc?.auth ?? {
+				auth: options?.auth ?? {
 					mode: "verifier",
 					async verifier(request) {
 						const name =
