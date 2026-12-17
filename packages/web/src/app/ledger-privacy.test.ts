@@ -35,8 +35,8 @@ describeDb("ledger exchanges in views shared by two owners", () => {
 			.map((t) => t.name.slice("tool:".length));
 		expect(tools).toContain("task_search");
 		expect(tools).toContain("task_report");
-		// Even after campaign opt-out, older sessions can contain rt exchanges.
-		tools.push("rt");
+		// Even after campaign opt-out, older sessions can contain these exchanges.
+		tools.push("rt", "todo");
 	}, 30_000);
 	afterAll(async () => {
 		app?.closeClients();
@@ -93,6 +93,18 @@ describeDb("ledger exchanges in views shared by two owners", () => {
 			);
 			mkdirSync(dir, { recursive: true });
 			const messages = tools.flatMap((name) => [
+				{
+					role: "assistant",
+					content: [
+						{
+							type: "toolCall",
+							id: `interrupted-${name}`,
+							name,
+							arguments: { text: `PRIVATE_ARG_${name}` },
+							argumentsError: `PRIVATE_INPUT_${name}`,
+						},
+					],
+				},
 				{
 					role: "assistant",
 					content: [
