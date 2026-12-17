@@ -87,7 +87,7 @@ describeDb("ledger task pages over HTTP", () => {
 		// The second page crosses a sub-millisecond boundary. A JS Date loses the last three digits.
 		await sql`UPDATE ledger_tasks SET updated_at = CASE WHEN id=${sorted[0]} THEN '2025-02-01T01:02:03.456001Z'::timestamptz
 			ELSE '2025-02-01T01:02:03.456002Z'::timestamptz END WHERE owner_id=${app.owner}`;
-		const expected = [...sorted.slice(1), sorted[0]];
+		const expected = [...sorted.slice(1), ...sorted.slice(0, 1)];
 		const legacy = await page("tasks");
 		expect(ids(legacy)).toEqual(expected);
 		expect(Object.keys(legacy).sort()).toEqual(["rules", "tasks"]);
@@ -136,7 +136,7 @@ describeDb("ledger task pages over HTTP", () => {
 	});
 
 	test("a task, not a joined session, takes one slot; search still covers messages, revisions, status and previews", async () => {
-		const query = "PaGe%_筆";
+		const query = "PaGe%_🗂";
 		const old = await app.book.create({ title: query });
 		const edited = await app.book.change(old, {
 			kind: "edit",
@@ -159,7 +159,7 @@ describeDb("ledger task pages over HTTP", () => {
 		await app.book.change(await app.book.create({ title: query }), {
 			kind: "complete",
 		});
-		await app.book.create({ title: "PageXX筆" });
+		await app.book.create({ title: "PageXX🗂" });
 		const url = `tasks?limit=1&query=${encodeURIComponent(query.toLowerCase())}&status=open&previews=1`;
 		const first = await page(url);
 		expect(ids(first)).toEqual([two.id]);
@@ -238,11 +238,13 @@ describeDb("ledger task pages over HTTP", () => {
 				{ kind: "newSession" },
 			);
 			parents.add(parent.id);
+			const session = parent.sessions[0];
+			if (!session) throw new Error("missing parent link");
 			const source = {
 				kind: "task",
 				taskId: parent.id,
-				conversationId: parent.sessions[0]?.conversationId,
-			};
+				conversationId: session.conversationId,
+			} as const;
 			sources.unshift(source);
 			await app.book.create({
 				title: "linked hit",
