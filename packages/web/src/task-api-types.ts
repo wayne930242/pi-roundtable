@@ -50,6 +50,9 @@ export interface TaskSummaryView {
 export interface TasksView {
 	tasks: TaskSummaryView[];
 	rules: TaskRuleView[];
+	/** GET tasks with limit or cursor only. Repeat query, status and previews on each page. */
+	more?: boolean;
+	cursor?: string;
 }
 
 type TaskFields = Pick<TaskSummaryView, "title" | "description" | "assignee">;

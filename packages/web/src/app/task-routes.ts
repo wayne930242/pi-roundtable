@@ -30,6 +30,7 @@ import {
 	revision,
 	sessionView,
 } from "./task-http.ts";
+import { TaskPages } from "./task-pages.ts";
 import { taskStatus } from "./task-status.ts";
 import { type HandoffHost, WorkHandoff, workLogin } from "./work-handoff.ts";
 import { workInput } from "./work-reference.ts";
@@ -114,6 +115,8 @@ function detail(task: LedgerTask, work?: TaskWorkView): TaskDetailView {
 
 /** Metadata never starts a turn. Draft confirmation and session actions are explicit POSTs. */
 export class TaskApi {
+	readonly #pages = new TaskPages();
+
 	constructor(
 		private readonly ledger: TaskLedger,
 		private readonly directory: Pick<AgentDirectory, "agents">,
@@ -219,10 +222,10 @@ export class TaskApi {
 						}
 					: owner,
 			);
-			const handoffs = () => {
+			const handoffs = (paged = false) => {
 				watchWork();
 				if (!this.handoff) throw missing();
-				return new WorkHandoff(this.handoff, request, admission, book);
+				return new WorkHandoff(this.handoff, request, admission, book, paged);
 			};
 			if (parts.length > 3) {
 				if (
@@ -259,16 +262,35 @@ export class TaskApi {
 					return await deliver(task);
 				}
 				const params = new URL(request.url).searchParams;
-				const tasks = await book.list({
-					query: params.get("query") ?? "",
-					previews: params.get("previews") === "1",
-				});
-				const drafts = tasks.some((task) => task.work) ? handoffs() : undefined;
+				let tasks: TaskSummary[];
 				let work: Map<string, TaskWorkView> | undefined;
-				await recheck(async () => {
-					if (drafts) work = await drafts.views(tasks);
-				});
+				let paging: Pick<TasksView, "more" | "cursor"> | undefined;
+				if (params.has("limit") || params.has("cursor")) {
+					// Check the work principal before searching: requiring the pin only once
+					// a draft matches would disclose a hidden match through the refusal.
+					watchWork();
+					({ tasks, work, paging } = await this.#pages.read(params, admission, {
+						book,
+						recheck,
+						veto,
+						password: this.handoff?.host.authMode === "password",
+						handoffs: () => handoffs(true),
+					}));
+					if (veto()) throw missing();
+				} else {
+					tasks = await book.list({
+						query: params.get("query") ?? "",
+						previews: params.get("previews") === "1",
+					});
+					const drafts = tasks.some((task) => task.work)
+						? handoffs()
+						: undefined;
+					await recheck(async () => {
+						if (drafts) work = await drafts.views(tasks);
+					});
+				}
 				return json({
+					...paging,
 					tasks: tasks.flatMap((task) => {
 						const view = work?.get(task.id);
 						return task.work && !view ? [] : [summary(task, view)];

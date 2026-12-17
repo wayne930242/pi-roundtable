@@ -85,6 +85,7 @@ export class WorkHandoff {
 		private readonly request: Request,
 		private readonly admission: Authenticated,
 		private readonly book: TaskLedgerView,
+		private readonly paged = false,
 	) {}
 
 	async #rooms(links: RoomLink[], selection?: TaskWorkInput["selection"]) {
@@ -154,9 +155,12 @@ export class WorkHandoff {
 			} while (after);
 			return [];
 		}
+		// Keep the original bulk read for an unpaged board. A page can reference
+		// sources outside its window; resolve just those distinct tasks by id.
+		const ids = new Set(links.map((link) => link.taskId));
 		const tasks =
-			links.length === 1
-				? [await this.book.get(first.taskId)]
+			this.paged || ids.size === 1
+				? await Promise.all([...ids].map((id) => this.book.get(id)))
 				: await this.book.list();
 		const sources = new Map<string, string>();
 		for (const task of tasks) {

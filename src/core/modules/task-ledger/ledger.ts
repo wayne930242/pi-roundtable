@@ -150,6 +150,20 @@ export interface TaskLedgerView {
 		/** Include the first 160 characters of each conversation's last message for managers. */
 		previews?: boolean;
 	}): Promise<TaskSummary[]>;
+	/** Same matches and ordering as list, in pages of 1–100 tasks. Repeat the filters with
+	 * the opaque cursor. Refresh for new or edited tasks, or on expiry or host restart.
+	 * Older hosts only support list; do not use it to emulate paging. */
+	listPage?(
+		filter: NonNullable<Parameters<TaskLedgerView["list"]>[0]> & {
+			limit: number;
+			cursor?: string;
+		},
+	): Promise<
+		{ tasks: TaskSummary[] } & (
+			| { more: true; cursor: string }
+			| { more: false; cursor?: never }
+		)
+	>;
 	get(id: string): Promise<LedgerTask | undefined>;
 	/** Pass the revision the caller saw. Only progress is available to a non-coordinator agent. */
 	change(

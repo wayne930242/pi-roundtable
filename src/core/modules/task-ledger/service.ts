@@ -25,6 +25,7 @@ import {
 	type TaskLedgerView,
 	type TaskRunLease,
 } from "./ledger.ts";
+import { TaskPages } from "./list-pages.ts";
 import {
 	detail,
 	link,
@@ -50,7 +51,22 @@ function checkRevision(id: string, version: number) {
 		throw new TaskLedgerError("invalid");
 }
 
+function listFilters({
+	query = "",
+	status,
+	previews,
+}: Parameters<TaskLedgerView["list"]>[0] = {}) {
+	text(query);
+	if (
+		status !== undefined &&
+		!["open", "completed", "archived"].includes(status)
+	)
+		throw new TaskLedgerError("invalid");
+	return { query, status: status ?? null, previews: previews === true };
+}
+
 export function ledgerService(sql: SQL, host: LedgerHost) {
+	const pages = new TaskPages();
 	const listeners = new Set<(book: Book) => Promise<void>>();
 	const publish = (book: Book) =>
 		Promise.allSettled([...listeners].map((notify) => notify(book)));
@@ -63,6 +79,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 	}
 	function view(
 		authorize: ReturnType<typeof bindActor>,
+		speakerId: string | undefined,
 		owner?: Speaker & { identity?: IdentityRef },
 		opening?: Opening,
 	): TaskLedgerView {
@@ -99,7 +116,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		const leases = new WeakMap<object, string>();
 		const scoped: TaskLedgerView = {
 			startDraft: draftStarter(sql, host, owner, (start) =>
-				view(authorize, owner, start),
+				view(authorize, speakerId, owner, start),
 			),
 			async create(input = {}) {
 				const values = {
@@ -132,16 +149,32 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 					return row && detail(tx, actor, row);
 				});
 			},
-			async list({ query = "", status, previews } = {}) {
-				text(query);
-				if (
-					status !== undefined &&
-					!["open", "completed", "archived"].includes(status)
-				)
-					throw new TaskLedgerError("invalid");
-				return run((tx, actor) =>
-					listTasks(tx, actor, query, status ?? null, previews === true),
-				);
+			async list(filter) {
+				const { query, status, previews } = listFilters(filter);
+				return (
+					await run((tx, actor) =>
+						listTasks(tx, actor, query, status, previews),
+					)
+				).tasks;
+			},
+			async listPage(input) {
+				if (!input) throw new TaskLedgerError("invalid");
+				const { limit, cursor } = input;
+				const filters = listFilters(input);
+				return transaction(async (tx, actor) => {
+					// This read takes no task locks. Pin the linked login before matching any rows.
+					if (owner && !(await lockOwner(tx, actor.owner, identity)))
+						throw new TaskLedgerError("denied");
+					return pages.read(
+						tx,
+						actor,
+						speakerId,
+						identity,
+						filters,
+						limit,
+						cursor,
+					);
+				});
 			},
 			history(conversationId, { after, limit = 25 } = {}) {
 				return run((tx, actor) =>
@@ -275,12 +308,14 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		forOwner: (speaker) =>
 			view(
 				bindActor(host, speaker),
+				speaker?.id,
 				speaker && {
 					...speaker,
 					identity: speaker.identity && { ...speaker.identity },
 				},
 			),
-		forTurn: (turn) => view(bindActor(host, turn.speaker, turn)),
+		forTurn: (turn) =>
+			view(bindActor(host, turn.speaker, turn), turn.speaker?.id),
 	};
 	return {
 		ledger,

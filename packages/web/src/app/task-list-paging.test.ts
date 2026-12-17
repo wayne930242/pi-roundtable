@@ -203,13 +203,16 @@ describeDb("ledger task pages over HTTP", () => {
 		const last = await app.book.create({ title: "sparse last" });
 		const middle = await draft();
 		const first = await app.book.create({ title: "sparse first" });
-		await draft();
 		const url = "tasks?query=sparse&limit=1";
-		const before = await page("tasks?query=sparse%20first&limit=1");
+		const before = await page(url);
 		expect(ids(before)).toEqual([first.id]);
 		app.controls.hide = room;
+		await draft();
+		for (const query of [hidden, "no-such-task"])
+			await denied(await rest(app, `tasks?query=${query}&limit=1`));
 		const a = await page(url);
 		expect(ids(a)).toEqual([first.id]);
+		expect(ids(await page(`${url}&${cursor(before)}`))).toEqual([last.id]);
 		const b = await page(`${url}&${cursor(a)}`);
 		expect(ids(b)).toEqual([last.id]);
 		expect(b.more).toBe(false);
@@ -227,17 +230,25 @@ describeDb("ledger task pages over HTTP", () => {
 	});
 
 	test("rechecks the source on continuation and never calls the unbounded list for draft links", async () => {
-		const parent = await app.book.change(
-			await app.book.create({ assignee: "scout" }),
-			{ kind: "newSession" },
-		);
-		const source = JSON.stringify({
-			kind: "task",
-			taskId: parent.id,
-			conversationId: parent.sessions[0]?.conversationId,
-		});
-		for (let i = 0; i < 2; i++)
-			await app.book.create({ title: "linked hit", work: { source } });
+		const sources = [];
+		const parents = new Set<string>();
+		for (let i = 0; i < 2; i++) {
+			const parent = await app.book.change(
+				await app.book.create({ assignee: "scout" }),
+				{ kind: "newSession" },
+			);
+			parents.add(parent.id);
+			const source = {
+				kind: "task",
+				taskId: parent.id,
+				conversationId: parent.sessions[0]?.conversationId,
+			};
+			sources.unshift(source);
+			await app.book.create({
+				title: "linked hit",
+				work: { source: JSON.stringify(source) },
+			});
+		}
 		await app.book.create({ title: "linked hit" });
 		let lists = 0;
 		observe((book) => {
@@ -250,14 +261,13 @@ describeDb("ledger task pages over HTTP", () => {
 		const url = "tasks?query=linked%20hit";
 		const first = await page(`${url}&limit=1`);
 		const next = `${url}&limit=2&${cursor(first)}`;
-		expect((await page(next)).tasks.map((task) => task.work?.source)).toEqual([
-			JSON.parse(source),
-			JSON.parse(source),
-		]);
+		expect((await page(next)).tasks.map((task) => task.work?.source)).toEqual(
+			sources,
+		);
 		expect(lists).toBe(0);
 		observe((book) => {
 			const get = book.get;
-			book.get = async (id) => (id === parent.id ? undefined : get(id));
+			book.get = async (id) => (parents.has(id) ? undefined : get(id));
 		});
 		expect(await page(next)).toMatchObject({ tasks: [], more: false });
 	});

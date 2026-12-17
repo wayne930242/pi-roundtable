@@ -21,7 +21,7 @@ export interface Book {
 
 export type Actor = Book &
 	(
-		| { manager: true; agent: string | null }
+		| { manager: true; agent: string | null; generation?: string }
 		| ({ manager: false; agent: string; generation: string } & TaskScope)
 	);
 
@@ -91,7 +91,7 @@ export function bindActor(
 				team.coordinator() !== agent
 			)
 				throw new TaskLedgerError("denied");
-			return { ...book, agent, manager: true };
+			return { ...book, agent, generation: current, manager: true };
 		};
 	};
 }

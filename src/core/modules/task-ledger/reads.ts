@@ -114,6 +114,22 @@ export async function detail(
 	};
 }
 
+export interface TaskPosition {
+	at: string;
+	id: string;
+	snapshot: string;
+}
+
+/** A later commit can have an earlier now(). Keep only task revisions committed at page
+ * one, never old contents or grants. Ledger writes use top-level transactions. Compare
+ * xid ages against the snapshot's upper bound to handle the 32-bit xmin wraparound. */
+function afterPosition(tx: TransactionSQL, { at, id, snapshot }: TaskPosition) {
+	return tx`AND t.updated_at <= ${at}::timestamptz
+		AND (t.updated_at < ${at}::timestamptz OR t.id > ${id})
+		AND age(t.xmin) > age(pg_snapshot_xmax(${snapshot}::pg_snapshot)::xid)
+		AND t.xmin NOT IN (SELECT pg_snapshot_xip(${snapshot}::pg_snapshot)::xid)`;
+}
+
 /** One snapshot for the task, search match and session links, even when an assignment races it. */
 export async function listTasks(
 	tx: TransactionSQL,
@@ -121,7 +137,8 @@ export async function listTasks(
 	query: string,
 	status: TaskSummary["status"] | null,
 	previews: boolean,
-): Promise<TaskSummary[]> {
+	page?: { limit: number; after?: TaskPosition },
+) {
 	const include = actor.manager && previews;
 	// Match only the fields this actor may read, including through the search oracle.
 	const brief = actor.manager
@@ -129,29 +146,9 @@ export async function listTasks(
 		: tx`CASE
 		WHEN (t.work->'initial'->>'assignmentVersion')::integer = t.assignment_version THEN t.work->'initial'->>'document'
 		ELSE concat_ws(E'\\n', t.title, t.description, t.handoff) END`;
-	const rows: (TaskRow &
-		((LinkRow & { session_version: number }) | { conversation_id: null }) &
-		(
-			| {
-					preview_at: Date;
-					excerpt: string;
-					messages: number;
-					file_name: string | null;
-			  }
-			| { preview_at: null }
-		))[] = await tx`
-		SELECT t.*, s.conversation_id, s.session_agent, s.assignment_version AS session_version, s.at, p.*
-		FROM ledger_tasks t LEFT JOIN ledger_events s
-			ON s.team_id = t.team_id AND s.owner_id = t.owner_id AND s.task_id = t.id
-			AND s.conversation_id IS NOT NULL AND (${actor.manager} OR s.conversation_id = ${actor.manager ? null : actor.conversationId})
-		LEFT JOIN LATERAL (
-			SELECT m.at AS preview_at, left(m.body, 160) AS excerpt,
-				(SELECT count(*)::int FROM ledger_messages n WHERE n.conversation_id = s.conversation_id) AS messages,
-				(SELECT f.name FROM ledger_result_files f WHERE f.message_id = m.id ORDER BY f.slot LIMIT 1) AS file_name
-			FROM ledger_messages m WHERE ${include} AND m.conversation_id = s.conversation_id
-			ORDER BY m.ordinal DESC LIMIT 1
-		) p ON true
+	const matches = tx`SELECT t.* FROM ledger_tasks t
 		WHERE ${visible(tx, actor)} AND (${status}::text IS NULL OR t.status = ${status})
+			${page?.after ? afterPosition(tx, page.after) : tx``}
 			AND (strpos(lower(concat_ws(E'\n', ${brief}, t.progress, t.assignee)), lower(${query})) > 0
 				OR EXISTS (
 					SELECT 1 FROM ledger_events e WHERE e.team_id = t.team_id AND e.owner_id = t.owner_id AND e.task_id = t.id
@@ -165,7 +162,38 @@ export async function listTasks(
 								AND strpos(lower(f.name), lower(${query})) > 0
 							))
 						)))
-				))
+				))`;
+	// Count at most one extra task. Neither the lookahead nor off-page tasks need sessions.
+	const selected = page
+		? tx`SELECT hit.*, count(*) OVER () > ${page.limit} AS more,
+			to_char(hit.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS boundary,
+			coalesce(${page.after?.snapshot ?? null}::text, pg_current_snapshot()::text) AS snapshot
+			FROM (${matches} ORDER BY t.updated_at DESC, t.id LIMIT ${page.limit + 1}) hit
+			ORDER BY hit.updated_at DESC, hit.id LIMIT ${page.limit}`
+		: matches;
+	const rows: (TaskRow &
+		({ more: true; boundary: string; snapshot: string } | { more?: false }) &
+		((LinkRow & { session_version: number }) | { conversation_id: null }) &
+		(
+			| {
+					preview_at: Date;
+					excerpt: string;
+					messages: number;
+					file_name: string | null;
+			  }
+			| { preview_at: null }
+		))[] = await tx`
+		SELECT t.*, s.conversation_id, s.session_agent, s.assignment_version AS session_version, s.at, p.*
+		FROM (${selected}) t LEFT JOIN ledger_events s
+			ON s.team_id = t.team_id AND s.owner_id = t.owner_id AND s.task_id = t.id
+			AND s.conversation_id IS NOT NULL AND (${actor.manager} OR s.conversation_id = ${actor.manager ? null : actor.conversationId})
+		LEFT JOIN LATERAL (
+			SELECT m.at AS preview_at, left(m.body, 160) AS excerpt,
+				(SELECT count(*)::int FROM ledger_messages n WHERE n.conversation_id = s.conversation_id) AS messages,
+				(SELECT f.name FROM ledger_result_files f WHERE f.message_id = m.id ORDER BY f.slot LIMIT 1) AS file_name
+			FROM ledger_messages m WHERE ${include} AND m.conversation_id = s.conversation_id
+			ORDER BY m.ordinal DESC LIMIT 1
+		) p ON true
 		ORDER BY t.updated_at DESC, t.id, s.version`;
 	const tasks = new Map<string, ReturnType<typeof summary>>();
 	for (const row of rows) {
@@ -191,7 +219,13 @@ export async function listTasks(
 				},
 			});
 	}
-	return [...tasks.values()];
+	const last = rows.at(-1);
+	return {
+		tasks: [...tasks.values()],
+		next: last?.more
+			? { at: last.boundary, id: last.id, snapshot: last.snapshot }
+			: undefined,
+	};
 }
 
 /** Execution lookup, not a way to browse old transcripts. Archive and reassignment both revoke it. */
