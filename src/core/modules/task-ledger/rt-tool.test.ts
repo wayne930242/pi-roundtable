@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import {
 	fauxAssistantMessage,
 	fauxToolCall,
+	type JsonObject,
 	type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import type { ContextWithSystemEvent } from "@earendil-works/pi-coding-agent";
@@ -64,7 +65,7 @@ async function prepare(h: Host, existing?: TaskSummary) {
 }
 
 /** Real Pi session and agent selection, with a scripted provider in place of a network model. */
-async function pi(h: Host, calls: Record<string, unknown>[]) {
+async function pi(h: Host, calls: JsonObject[]) {
 	const requests: TranscriptContext[] = [];
 	const runtime = await runnerHost({
 		agentTools: "full",
@@ -174,6 +175,18 @@ describeDb("rt on an assigned campaign turn", () => {
 		).toEqual(["rt", "task_current", "task_defer", "task_report"]);
 		const results = exchanges(requests);
 		expect(results).toHaveLength(5);
+		const history =
+			requests
+				.at(-1)
+				?.messages.filter(
+					(entry) => entry.role === "assistant" || entry.role === "toolResult",
+				) ?? [];
+		const elsewhere = memoryProjection(history, {
+			shared: true,
+			reader: "other",
+		});
+		for (const projection of [elsewhere ?? history, summaryProjection(history)])
+			expect(JSON.stringify(projection)).not.toMatch(/PRIVATE_|47 rows|%_A/i);
 		const values = results.map((message) => {
 			expect(message.isError).toBe(false);
 			expect(message.details).toEqual({ privateTo: h.speaker.principalId });
@@ -220,6 +233,7 @@ describeDb("rt on an assigned campaign turn", () => {
 		const a = await prepare(h);
 		const b = await prepare(h);
 		const requests = await pi(h, [
+			current,
 			{ action: "finish", result: "answer", evidence: "check" },
 			{ ...finish, evidence: " " },
 			{
@@ -237,6 +251,7 @@ describeDb("rt on an assigned campaign turn", () => {
 		});
 		expect(selected(requests)).toContain("rt");
 		expect(exchanges(requests).map((r) => r.isError)).toEqual([
+			false,
 			true,
 			true,
 			true,
