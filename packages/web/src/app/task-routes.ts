@@ -357,11 +357,8 @@ export class TaskApi {
 				const { work, ...fields } = creation(body);
 				if (!work) return await deliver(await book.create(fields));
 				const drafts = handoffs();
-				const saved = await recheck(async () => {
-					const draft = await drafts.draft(work);
-					if (veto()) throw missing();
-					return draft;
-				});
+				const saved = await recheck(() => drafts.draft(work));
+				if (veto()) throw missing();
 				return await deliver(await book.create({ ...fields, work: saved }));
 			}
 			const { version, change } = update(body);
