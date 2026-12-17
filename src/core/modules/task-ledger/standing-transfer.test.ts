@@ -438,6 +438,34 @@ describeDb("owner confirmation and a single standing board", () => {
 		await expect(add(h, id, "no")).rejects.toMatchObject(transition);
 	});
 
+	test("an unclosed outing from a prior assignment still needs an explicit selection on the fresh task revision", async () => {
+		const h = await boot();
+		const { id, task } = await outing(h);
+		const item = await add(h, id, "unfinished");
+		const req = await ask(h, task.id, id);
+		const updated = await h.book.change(task, {
+			kind: "assign",
+			agent: "guide",
+		});
+		const input = { ...choice(updated, req, id), assignee: "guide" };
+		await expect(
+			h.book.confirmStanding?.({ ...input, taskVersion: task.version }),
+		).rejects.toMatchObject(conflict);
+		await expect(
+			h.book.confirmStanding?.({ ...input, source: null }),
+		).rejects.toMatchObject(transition);
+		expect(await h.book.confirmStanding?.(input)).toMatchObject({
+			status: "confirmed",
+		});
+		expect(await board(h, task.id)).toEqual([item]);
+		expect(await h.book.resolveSession(id)).toBeUndefined();
+		const next = await outing(h, must(await h.book.get(task.id)));
+		await during(h, next.id, async (v) => {
+			expect((await v.listTodosPage?.(page(next.id)))?.todos).toEqual([]);
+			await expect(v.todo?.(item.id)).rejects.toMatchObject(denied);
+		});
+	});
+
 	test("changing the task assignee revokes the old outing but does not reassign or dispatch its items", async () => {
 		const h = await boot();
 		const { task, id } = await outing(h);
