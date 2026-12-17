@@ -2,6 +2,13 @@ import type { TaskSummary } from "pi-roundtable";
 import type { TaskSessionView } from "../api-types.ts";
 import { bad, HttpError } from "./api-http.ts";
 
+/** Only pass reads: a gate change can repeat the lookup before returning its result. */
+export interface TaskGuard {
+	recheck(): Promise<void>;
+	recheck<T>(read: () => Promise<T>): Promise<T>;
+	veto(): boolean;
+}
+
 export const missing = () => new HttpError(404, "There is no such API.");
 export const invalid = () => bad("Invalid task request.");
 export const conflict = () =>

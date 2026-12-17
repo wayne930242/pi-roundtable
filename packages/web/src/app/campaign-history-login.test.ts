@@ -51,7 +51,10 @@ describeDb("campaign history admission across source reads", () => {
 					"x-task-principal": encodeURIComponent(app.owner),
 					cookie: `__Secure-rt_session=${token}`,
 				},
-				...(body && { method: "POST", body: JSON.stringify(body) }),
+				...(body !== undefined && {
+					method: "POST",
+					body: JSON.stringify(body),
+				}),
 			});
 		let revoked = false;
 		function revoke(loss: string, when: (read: number) => boolean) {

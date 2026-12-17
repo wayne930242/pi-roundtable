@@ -3,7 +3,7 @@ import type { TaskWorkView } from "../api-types.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
 import { PAGE_LIMIT } from "./room-log.ts";
 import { SearchCursors, searchContext } from "./search-cursor.ts";
-import { invalid, missing } from "./task-http.ts";
+import { invalid, missing, type TaskGuard } from "./task-http.ts";
 import type { WorkHandoff } from "./work-handoff.ts";
 
 interface Position {
@@ -11,11 +11,9 @@ interface Position {
 	expires: number;
 }
 
-export interface PageAccess {
+export interface PageAccess extends TaskGuard {
 	book: TaskLedgerView;
 	password: boolean;
-	recheck(check?: () => Promise<void>): Promise<void>;
-	veto(): boolean;
 	handoffs(): WorkHandoff;
 }
 
@@ -99,6 +97,9 @@ export class TaskPages {
 		access: PageAccess,
 	) {
 		const { book, recheck, handoffs, veto } = access;
+		// Pin the work principal before searching. A refusal only when a draft
+		// matches would disclose that match.
+		const drafts = handoffs();
 		if (!book.listPage) throw missing();
 		const { filters, limit, cursor } = parameters(params);
 		const position = this.#cursors.open(
@@ -111,7 +112,6 @@ export class TaskPages {
 		let after = position.after;
 		let tasks: TaskSummary[] = [];
 		let work: Map<string, TaskWorkView> | undefined;
-		let drafts: WorkHandoff | undefined;
 		await recheck();
 		for (;;) {
 			if (veto() || expires <= Date.now()) throw missing();
@@ -122,12 +122,10 @@ export class TaskPages {
 				...(after && { cursor: after }),
 			});
 			const candidates = [...tasks, ...batch.tasks];
-			await recheck(async () => {
-				if (!candidates.some((task) => task.work)) return;
-				drafts ??= handoffs();
-				// An earlier draft can lose its source while we are filling the page.
-				work = await drafts.views(candidates);
-			});
+			// An earlier draft can lose its source while we are filling the page.
+			if (candidates.some((task) => task.work))
+				work = await recheck(() => drafts.views(candidates));
+			else await recheck();
 			if (veto() || expires <= Date.now()) throw missing();
 			tasks = candidates.filter((task) => !task.work || work?.has(task.id));
 			if (tasks.length > limit && after) {
