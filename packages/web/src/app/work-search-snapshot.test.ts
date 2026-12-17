@@ -446,27 +446,72 @@ describeDb("work and archive search visibility", () => {
 				await app.sql`DELETE FROM web_room_messages WHERE room IN (${room}, ${other}) AND id>=${low}`;
 			}
 		}, 30_000);
-	}
 
-	test("a search too sparse to snapshot fails closed, never with a partial cursor", async () => {
-		const room = key(guide);
-		const query = "sparse-log";
-		const url = `${work}?query=${query}`;
-		const low = await segment(room, query);
-		await segment(room, query);
-		try {
-			// Reserve a gap beside every inserted id, even when no other writer is active.
-			const [row] = await app.sql`WITH ids AS MATERIALIZED (
-				SELECT nextval('web_room_messages_id_seq') AS id, nextval('web_room_messages_id_seq') AS gap
-				FROM generate_series(1,65537)
-			), inserted AS (
-				INSERT INTO web_room_messages(id,room,kind,author_name,text)
-				SELECT id, ${room}, 'owner', ${owner}, ${query} FROM ids RETURNING id
-			) SELECT max(id) AS high FROM inserted`;
-			await denied(`${url}&limit=1`);
-			expect(ids(await page(url))).toEqual([Number(row.high), low]);
-		} finally {
-			await app.sql`DELETE FROM web_room_messages WHERE room=${room} AND id>=${low}`;
-		}
-	}, 30_000);
+		test(`${route}: two hits page across 65,537 deleted messages from another room`, async () => {
+			const query = `deleted-${route}`;
+			const url = `${route}?query=${query}&limit=1`;
+			const low = await segment(room, query);
+			try {
+				const batch =
+					await app.sql`INSERT INTO web_room_messages(room,kind,author_name,text)
+					SELECT CASE WHEN n%2=1 THEN ${room} ELSE ${other} END, 'owner', ${owner}, 'background'
+					FROM generate_series(1,131074) n ORDER BY n`;
+				expect(batch.count).toBe(131074);
+				const removed =
+					await app.sql`DELETE FROM web_room_messages WHERE room=${other} AND id>${low}`;
+				expect(removed.count).toBe(65537);
+				const high = await segment(room, query);
+				await app.sql`ANALYZE web_room_messages`;
+				await walk(url, await page(url), [high, low]);
+			} finally {
+				await app.sql`DELETE FROM web_room_messages WHERE room IN (${room}, ${other}) AND id>=${low}`;
+			}
+		}, 30_000);
+
+		test(`${route}: filling a reserved gap among 65,537 runs cannot replace the next hit`, async () => {
+			const query = `sparse-log-${route}`;
+			const url = `${route}?query=${query}`;
+			const low = await segment(room, query);
+			await segment(room, query);
+			try {
+				const [row] = await app.sql`WITH ids AS MATERIALIZED (
+					SELECT nextval('web_room_messages_id_seq') AS id, nextval('web_room_messages_id_seq') AS gap
+					FROM generate_series(1,65537)
+				), inserted AS (
+					INSERT INTO web_room_messages(id,room,kind,author_name,text)
+					SELECT id, ${room}, 'owner', ${owner}, ${query} FROM ids RETURNING id
+				) SELECT max(id) AS middle, (SELECT max(gap) FROM ids) AS late FROM inserted`;
+				await app.sql`ANALYZE web_room_messages`;
+				const middle = Number(row.middle);
+				expect(ids(await page(url))).toEqual([middle, low]);
+				const high = await segment(room, query);
+				const narrow = `${url}&limit=1`;
+				const first = await page(narrow);
+				await app.sql`INSERT INTO web_room_messages(id,room,kind,author_name,text)
+					VALUES (${row.late},${room},'owner',${owner},${query})`;
+				await walk(narrow, first, [high, middle, low]);
+				expect(ids(await page(url))).toEqual([high, Number(row.late), low]);
+			} finally {
+				await app.sql`DELETE FROM web_room_messages WHERE room=${room} AND id>=${low}`;
+			}
+		}, 30_000);
+
+		test(`${route}: exceeding both range and 4 MiB bitmap storage denies only the paged search`, async () => {
+			const query = `overflow-${route}`;
+			const url = `${route}?query=${query}`;
+			const low = await segment(room, query);
+			await segment(room, query);
+			try {
+				// 65,537 runs over more than 4 MiB even at one bit per id.
+				await app.sql`INSERT INTO web_room_messages(id,room,kind,author_name,text)
+					SELECT ${low}::bigint + n * 512, ${room}, 'owner', ${owner}, ${query}
+					FROM generate_series(1,65537) n`;
+				await app.sql`ANALYZE web_room_messages`;
+				await denied(`${url}&limit=1`);
+				expect(ids(await page(url))).toEqual([low + 65537 * 512, low]);
+			} finally {
+				await app.sql`DELETE FROM web_room_messages WHERE room=${room} AND id>=${low}`;
+			}
+		}, 30_000);
+	}
 });
