@@ -6,12 +6,7 @@ import {
 	setSystemTime,
 	test,
 } from "bun:test";
-import {
-	IDENTITY,
-	type TaskLedger,
-	type TaskLedgerView,
-	type TaskSummary,
-} from "pi-roundtable";
+import type { TaskLedger, TaskLedgerView, TaskSummary } from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
 import { WebSessions } from "../auth/sessions.ts";
 import { until } from "../testing/app-fixture.ts";
@@ -32,6 +27,26 @@ const note = { assignmentVersion: 1, text: "private note" };
 const assign = { version: 1, assignee: "old" };
 const input = { title: "check %_🍀", assignee: "scout" };
 const next = (cursor: string) => `cursor=${encodeURIComponent(cursor)}`;
+
+// Interpose only on the post-reservation login check. Replaying the same key
+// must conflict, proving the interruption was after the durable reservation.
+function interrupt(
+	app: App,
+	check: (recheck: () => Promise<void>) => Promise<void>,
+) {
+	const original = app.ledger.forOwner;
+	app.ledger.forOwner = (speaker) => {
+		const book = original(speaker);
+		const bind = book.ownerTodos;
+		if (bind)
+			book.ownerTodos = (guard) =>
+				bind({ ...guard, recheck: () => check(guard.recheck) });
+		return book;
+	};
+	return () => {
+		app.ledger.forOwner = original;
+	};
+}
 
 async function seed(app: App, prior?: TaskSummary, title = input.title) {
 	const task = await app.book.change(
@@ -403,18 +418,16 @@ describeDb("owner todo API", () => {
 		const { url, board } = await seed(app);
 		const count = app.turns.length;
 		const key = start();
-		const identity = app.host.context.services.get(IDENTITY);
-		const speakerFor = identity.speakerFor;
 		let reserved = false;
-		identity.speakerFor = async (id) => {
+		const restore = interrupt(app, async (recheck) => {
 			reserved = true;
 			app.controls.verify = async () => "other";
-			return speakerFor.call(identity, id);
-		};
+			await recheck();
+		});
 		try {
 			await denied(await http(`${url}/start`, key));
 		} finally {
-			identity.speakerFor = speakerFor;
+			restore();
 			delete app.controls.verify;
 		}
 		expect(reserved).toBe(true);
@@ -440,7 +453,7 @@ describeDb("owner todo API", () => {
 });
 
 describeDb("owner todo login", () => {
-	test("a second login cannot page the first, logout during speaker resolution prevents dispatch", async () => {
+	test("a second login cannot page the first; logout after speaker and login resolution prevents dispatch", async () => {
 		const app = await bootLogin(true);
 		try {
 			const { board, url, id } = await seed(app);
@@ -466,18 +479,16 @@ describeDb("owner todo login", () => {
 			await denied(await request(`${board}?${next(page.cursor)}`, b));
 			await result(await request(`${board}?${next(page.cursor)}`, a));
 			const count = app.turns.length;
-			const identity = app.host.context.services.get(IDENTITY);
-			const speakerFor = identity.speakerFor;
 			let ended: string | undefined;
-			identity.speakerFor = async (owner) => {
+			const restore = interrupt(app, async (recheck) => {
+				await recheck();
 				ended = await sessions.end(a);
-				return speakerFor.call(identity, owner);
-			};
+			});
 			const key = start();
 			try {
 				await denied(await request(`${url}/start`, a, key));
 			} finally {
-				identity.speakerFor = speakerFor;
+				restore();
 			}
 			expect(ended).toBeDefined();
 			expect(app.turns.length).toBe(count);
