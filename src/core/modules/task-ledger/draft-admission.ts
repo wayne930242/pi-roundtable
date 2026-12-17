@@ -1,12 +1,14 @@
 import type { SQL, TransactionSQL } from "bun";
 import { TaskLedgerError, type TaskSession } from "./ledger.ts";
 import { exited, runnerScope } from "./runner.ts";
+import type { ScheduledOpening } from "./standing-dispatch.ts";
 
 /** Private to the one view starting this draft. Never copy the lease to work.initial. */
 export interface Opening
 	extends Pick<TaskSession, "conversationId" | "assignmentVersion"> {
 	lease: string;
 	again: boolean;
+	scheduled?: ScheduledOpening;
 	admitted(): void;
 	released(): void;
 }
@@ -20,6 +22,7 @@ export function draftOpening(
 	sql: SQL,
 	assignmentVersion: number,
 	again: boolean,
+	scheduled?: ScheduledOpening,
 ): Opening & AsyncDisposable {
 	const lease = crypto.randomUUID();
 	let timer: ReturnType<typeof setInterval> | undefined;
@@ -38,6 +41,7 @@ export function draftOpening(
 		conversationId: crypto.randomUUID(),
 		assignmentVersion,
 		again,
+		scheduled,
 		lease,
 		admitted() {
 			timer = setInterval(renew, (lifetime * 1000) / 3);

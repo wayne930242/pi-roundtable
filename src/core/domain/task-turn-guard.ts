@@ -34,6 +34,8 @@ export interface TaskAdmission {
 
 export interface TaskTurnGuard {
 	readonly ledger: object;
+	/** A private scheduled opening, not an owner's message or manual handoff. */
+	readonly unattended?: boolean;
 	readonly identity?: IdentityRef;
 	reserve(
 		principal: string,

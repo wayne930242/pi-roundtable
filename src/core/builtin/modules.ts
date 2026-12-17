@@ -28,6 +28,7 @@ import { sessionNotify } from "../modules/notify/session-notify.ts";
 import { precheckScriptHoldRule } from "../modules/schedules/precheck-tools.ts";
 import { Scheduler } from "../modules/schedules/scheduler.ts";
 import { schedulesExtension } from "../modules/schedules/schedules.ts";
+import { standingSchedules } from "../modules/schedules/standing.ts";
 import type { ErrorReporter } from "../ops/error-reporter.ts";
 import type { RoundtablePlugin } from "../plugin-api/plugin.ts";
 import {
@@ -48,6 +49,7 @@ import {
 import { SCHEDULE_TOOLS } from "../shared/schedule-tools.ts";
 import { DISCORD } from "./discord.ts";
 import { fixed } from "./session-tool.ts";
+import { TASK_LEDGER } from "./task-ledger.ts";
 
 export interface ModulesOptions {
 	/**
@@ -345,6 +347,7 @@ export function schedulerPlugin(): RoundtablePlugin {
 			const prechecks = services.find(PRECHECKS);
 			const scheduler = new Scheduler({
 				store: schedules,
+				standing: standingSchedules(services.find(TASK_LEDGER)),
 				runner: services.get(BACKGROUND_TURNS),
 				...(prechecks ? { prechecks } : {}),
 				holds: () => sessions().holds,

@@ -153,13 +153,14 @@ export function historyWriter(
 				const initial = row.work?.initial;
 				if (
 					message.role === "handoff" &&
-					initial?.assignmentVersion === row.assignment_version
+					(row.campaign_document !== null ||
+						initial?.assignmentVersion === row.assignment_version)
 				) {
 					if (
 						opening?.conversationId !== conversationId ||
 						(opening.again
 							? message.body !== row.campaign_document
-							: initial.conversationId !== conversationId ||
+							: initial?.conversationId !== conversationId ||
 								message.body !== initial.document)
 					)
 						throw new TaskLedgerError("conflict");

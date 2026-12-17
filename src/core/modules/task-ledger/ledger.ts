@@ -21,6 +21,8 @@ export interface TaskSummary {
 	status: "open" | "completed" | "archived";
 	/** Managers only. The board survives the last scheduled run. */
 	standing?: true;
+	/** Owner only, for standing tasks. Null when no timing remains due. */
+	nextRun?: Date | null;
 	assignee: string | null;
 	/** The version that began this assignment, even when the agent name repeats. */
 	assignmentVersion: number;
@@ -246,6 +248,23 @@ export interface TaskLedgerView {
 		  })
 		| undefined
 	>;
+	/** Owner only. Stable zero-based slots in the confirmation. A spent or
+	 * paused timing has no next run. Removed slots do not reappear on retry. */
+	standingSchedules?(taskId: string): Promise<
+		{
+			slot: number;
+			recurrence: Recurrence;
+			timeZone: string;
+			paused: boolean;
+			nextRun: Date | null;
+		}[]
+	>;
+	/** Owner only. Does not stop an already dispatched campaign. */
+	changeStandingSchedule?(
+		taskId: string,
+		slot: number,
+		action: "pause" | "remove",
+	): Promise<void>;
 	/** Managers only. An owner request without an origin names no campaign. */
 	standingRequest?(id: string): Promise<
 		| ({ id: string; taskId: string; createdAt: Date } & (

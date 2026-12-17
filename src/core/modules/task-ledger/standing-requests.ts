@@ -12,6 +12,7 @@ import {
 	type StandingRequest,
 	standingRecord,
 } from "./standing-records.ts";
+import { disableTiming, readTimings } from "./standing-timing.ts";
 import {
 	type Confirmation,
 	checkReplay,
@@ -28,6 +29,8 @@ type Operations = Pick<
 	| "dismissStanding"
 	| "confirmStanding"
 	| "standingSettings"
+	| "standingSchedules"
+	| "changeStandingSchedule"
 	| "standingRequest"
 	| "listStandingRequestsPage"
 >;
@@ -212,6 +215,10 @@ export function standingOperations(
 		});
 	}
 	const reads: Operations = {
+		async standingSchedules(taskId) {
+			required(taskId);
+			return manager((tx, actor) => readTimings(tx, actor, taskId));
+		},
 		async standingSettings(taskId) {
 			required(taskId);
 			return manager((tx, actor) => settings(tx, actor, taskId));
@@ -247,6 +254,13 @@ export function standingOperations(
 	if (!host.campaigns) return reads;
 	return {
 		...reads,
+		async changeStandingSchedule(taskId, slot, action) {
+			required(taskId);
+			return manager(
+				(tx, actor) => disableTiming(tx, actor, taskId, slot, action),
+				{ taskId },
+			);
+		},
 		async confirmStanding(value) {
 			if (!host.server.team.taskConversation?.withSubmission)
 				throw new TaskLedgerError("denied");

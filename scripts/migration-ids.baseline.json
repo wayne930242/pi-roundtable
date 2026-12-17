@@ -53,6 +53,7 @@
 		"task-ledger/campaign-todos",
 		"task-ledger/standing-requests",
 		"task-ledger/standing-transfer",
+		"task-ledger/standing-dispatch",
 		"coding/settings",
 		"line/inbox",
 		"line/messages",

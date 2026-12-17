@@ -5,6 +5,7 @@ import {
 	zonedDate,
 	zonedInstant,
 	zonedStamp,
+	zonedStampIn,
 } from "../../kernel/time.ts";
 
 export type Weekday = "sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat";
@@ -43,30 +44,39 @@ function weekday(date: string): Weekday {
 }
 
 /** The first run strictly after `after`, or undefined when a one-time schedule has passed. */
-export function nextRun(recurrence: Recurrence, after: Date): Date | undefined {
+export function nextRun(
+	recurrence: Recurrence,
+	after: Date,
+	zone = timeZone(),
+): Date | undefined {
 	switch (recurrence.kind) {
 		case "once": {
 			const at = recurrence.instant
 				? new Date(recurrence.instant)
-				: zonedInstant(recurrence.date, recurrence.time);
+				: zonedInstant(recurrence.date, recurrence.time, zone);
 			return at > after ? at : undefined;
 		}
 		case "every": {
 			const { startDate, everyDays, time } = recurrence;
-			const behind = dayIndex(zonedDate(after)) - dayIndex(startDate);
+			const behind =
+				dayIndex(zonedStampIn(after, zone).slice(0, 10)) - dayIndex(startDate);
 			let step = Math.max(0, Math.ceil(behind / everyDays));
 			for (;;) {
-				const at = zonedInstant(addDays(startDate, step * everyDays), time);
+				const at = zonedInstant(
+					addDays(startDate, step * everyDays),
+					time,
+					zone,
+				);
 				if (at > after) return at;
 				step += 1;
 			}
 		}
 		case "weekly": {
-			const today = zonedDate(after);
+			const today = zonedStampIn(after, zone).slice(0, 10);
 			for (let offset = 0; offset <= 7; offset += 1) {
 				const date = addDays(today, offset);
 				if (!recurrence.weekdays.includes(weekday(date))) continue;
-				const at = zonedInstant(date, recurrence.time);
+				const at = zonedInstant(date, recurrence.time, zone);
 				if (at > after) return at;
 			}
 			throw new ScheduleError("a weekly schedule needs at least one weekday");

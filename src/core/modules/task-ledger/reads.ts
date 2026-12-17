@@ -14,6 +14,7 @@ export interface TaskRow {
 	description: string;
 	status: TaskSummary["status"];
 	standing_request_id: string | null;
+	next_run?: Date | null;
 	assignee: string | null;
 	assignee_generation: string | null;
 	assignment_version: number;
@@ -79,6 +80,8 @@ function summary(
 		version: t.version,
 		status: t.status,
 		...(actor.manager && t.standing_request_id && { standing: true as const }),
+		...(actor.agent === null &&
+			t.standing_request_id && { nextRun: t.next_run ?? null }),
 		title: pinned?.title ?? (receiving ? "" : t.title),
 		description:
 			pinned?.description ?? (receiving ? initial.document : t.description),
@@ -121,6 +124,16 @@ export async function detail(
 				AND version > ${task.work?.initial?.version ?? 0}
 				AND (change->>'kind' = 'progress' OR conversation_id = ${actor.manager ? null : actor.conversationId})))
 		ORDER BY version`;
+	if (
+		actor.agent === null &&
+		task.standing_request_id &&
+		task.status === "open"
+	) {
+		const [next] =
+			await tx`SELECT min(next_run) AS at FROM ledger_standing_schedules
+			WHERE request_id=${task.standing_request_id} AND assignment_version=${task.assignment_version}`;
+		task.next_run = next?.at;
+	}
 	const [pin]: { brief: Brief }[] = actor.manager
 		? []
 		: await pinnedBrief(tx, actor);
@@ -175,7 +188,12 @@ export async function listTasks(
 		WHEN pin.brief IS NOT NULL THEN concat_ws(E'\\n', pin.brief->>'title', pin.brief->>'description', pin.brief->>'handoff')
 		WHEN (t.work->'initial'->>'assignmentVersion')::integer = t.assignment_version THEN t.work->'initial'->>'document'
 		ELSE concat_ws(E'\\n', t.title, t.description, t.handoff) END`;
-	const matches = tx`SELECT t.* ${actor.manager ? tx`` : tx`, pin.brief`} FROM ledger_tasks t
+	const timing =
+		actor.agent === null
+			? tx`, (SELECT min(next_run) FROM ledger_standing_schedules WHERE request_id=t.standing_request_id
+			AND assignment_version=t.assignment_version AND t.status='open') AS next_run`
+			: tx``;
+	const matches = tx`SELECT t.* ${timing} ${actor.manager ? tx`` : tx`, pin.brief`} FROM ledger_tasks t
 		${actor.manager ? tx`` : tx`LEFT JOIN (${pinnedBrief(tx, actor)}) pin ON true`}
 		WHERE ${visible(tx, actor)} AND (${status}::text IS NULL OR t.status = ${status})
 			${page?.after ? afterPosition(tx, page.after) : tx``}

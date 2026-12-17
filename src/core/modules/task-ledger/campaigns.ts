@@ -26,6 +26,19 @@ async function authorizedBrief(
 	tx: TransactionSQL,
 	row: LiveLink,
 ): Promise<Campaign["brief"]> {
+	if (row.campaign_document !== null && row.standing_request_id) {
+		const [scheduled]: { version: number }[] =
+			await tx`SELECT s.brief_version AS version
+			FROM ledger_standing_dispatches f JOIN ledger_standing_schedules s USING (request_id,slot)
+			WHERE f.conversation_id=${row.conversation_id} AND f.request_id=${row.standing_request_id}`;
+		if (scheduled)
+			return {
+				...scheduled,
+				title: "",
+				description: row.campaign_document,
+				handoff: "",
+			};
+	}
 	// A stopped draft link has an old confirmation but no outing. A later
 	// standing decision supersedes that document, not an actual campaign or a
 	// newer explicit handoff. The live link still has this assignment, so the

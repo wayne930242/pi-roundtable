@@ -48,14 +48,15 @@ export function zonedToday(): string {
  * a later valid wall time in a gap (e.g. 02:30 becomes 03:30).
  * Probe both sides of a transition: a single offset iteration can oscillate in a gap.
  */
-export function zonedInstant(date: string, time: string): Date {
+export function zonedInstant(date: string, time: string, inZone = zone): Date {
+	const localStamp = (at: Date) => zonedStampIn(at, inZone);
 	const wall = `${date} ${time}`;
 	const utc = Date.parse(`${date}T${time}:00Z`);
 	const minute = 60_000;
 	const offsets = new Set<number>();
 	for (const delta of [-86_400_000, 0, 86_400_000]) {
 		const probe = utc + delta;
-		const local = stamp(new Date(probe));
+		const local = localStamp(new Date(probe));
 		const localAsUtc = Date.parse(`${local.replace(" ", "T")}:00Z`);
 		offsets.add(localAsUtc - Math.floor(probe / minute) * minute);
 	}
@@ -65,8 +66,8 @@ export function zonedInstant(date: string, time: string): Date {
 	const fallback = candidates.at(-1);
 	if (!fallback) throw new Error(`Could not resolve local time: ${wall}`);
 	return (
-		candidates.find((candidate) => stamp(candidate) === wall) ??
-		candidates.find((candidate) => stamp(candidate) > wall) ??
+		candidates.find((candidate) => localStamp(candidate) === wall) ??
+		candidates.find((candidate) => localStamp(candidate) > wall) ??
 		fallback
 	);
 }

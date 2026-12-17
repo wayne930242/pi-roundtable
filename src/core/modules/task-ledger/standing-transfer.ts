@@ -15,6 +15,7 @@ import {
 import { applyChange, text } from "./commands.ts";
 import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
 import type { TaskRow } from "./reads.ts";
+import { armTimings } from "./standing-timing.ts";
 
 export type Confirmation = Parameters<
 	NonNullable<TaskLedgerView["confirmStanding"]>
@@ -184,7 +185,7 @@ export async function transfer(
 	// Only a first confirmation checks the host clock and zone: a retry may
 	// arrive after a one-time schedule has elapsed, or after a zone change.
 	const now = new Date();
-	for (const schedule of schedules) {
+	const runs = schedules.map((schedule) => {
 		const next = nextRun(schedule, now);
 		if (
 			!next ||
@@ -193,7 +194,8 @@ export async function transfer(
 				zonedStamp(next) !== `${schedule.date} ${schedule.time}`)
 		)
 			throw new TaskLedgerError("invalid");
-	}
+		return next;
+	});
 	const reassigned =
 		task.assignee === assignee
 			? undefined
@@ -201,7 +203,7 @@ export async function transfer(
 					kind: "assign",
 					agent: assignee,
 				});
-	await applyChange(
+	const updated = await applyChange(
 		tx,
 		host,
 		actor,
@@ -211,6 +213,7 @@ export async function transfer(
 		undefined,
 		id,
 	);
+	await armTimings(tx, id, updated.result, runs);
 	if (source) {
 		await tx`INSERT INTO ledger_standing_outings (conversation_id,request_id) VALUES (${source},${id})`;
 		await tx`UPDATE ledger_todos SET standing_request_id=${id} WHERE conversation_id=${source} AND result IS NULL`;

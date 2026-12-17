@@ -8,6 +8,7 @@ import { lockOwner } from "../../identity/owner-lock.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Speaker } from "../../identity/speakers.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
+import { bindStandingSchedules } from "../schedules/standing.ts";
 import { type Actor, type Book, bindActor, type LedgerHost } from "./access.ts";
 import { campaignAccess } from "./campaign-access.ts";
 import { closingOperations } from "./campaign-closings.ts";
@@ -39,6 +40,7 @@ import {
 	visible,
 } from "./reads.ts";
 import { lostRuns, runnerRecovery } from "./recovery.ts";
+import { standingDispatch } from "./standing-dispatch.ts";
 import type { StandingPosition } from "./standing-records.ts";
 import { standingOperations } from "./standing-requests.ts";
 import type { CardEvent } from "./status-flow.ts";
@@ -377,6 +379,13 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				dispatch.bind(turn),
 			),
 	};
+	if (host.campaigns)
+		bindStandingSchedules(
+			ledger,
+			standingDispatch(sql, host, (speaker, opening) =>
+				view(bindActor(host, speaker), speaker.id, speaker, opening),
+			),
+		);
 	// Campaign tools require a live campaign for ordinary task reads and progress too.
 	// Keep this factory private to the plugin, not on the public task ledger.
 	function forCampaignTurn(turn: ToolTurn) {

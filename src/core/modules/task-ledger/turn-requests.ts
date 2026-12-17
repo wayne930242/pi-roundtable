@@ -8,7 +8,7 @@ import { lockOwner } from "../../identity/owner-lock.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Actor, LedgerHost } from "./access.ts";
 import { admitCampaign, checkCampaignRequest } from "./campaigns.ts";
-import { applyChange } from "./commands.ts";
+import { applyChange, scheduledLink } from "./commands.ts";
 import {
 	checkOpening,
 	type Opening,
@@ -16,6 +16,7 @@ import {
 } from "./draft-admission.ts";
 import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
 import { managerSession } from "./reads.ts";
+import { checkTiming } from "./standing-dispatch.ts";
 
 interface Publication {
 	manager: TaskLedgerView;
@@ -108,6 +109,7 @@ export function turnGuard(
 	return {
 		ledger,
 		identity,
+		unattended: !!opening?.scheduled,
 		async reserve(principal, taskId, id, requestId, admission) {
 			const lease = opening?.lease ?? crypto.randomUUID();
 			const lock = async (
@@ -135,8 +137,16 @@ export function turnGuard(
 				throw new TaskLedgerError("denied");
 			if (admission && (admission.resume || opening)) await admission.recheck();
 			const version = await write(async (tx, actor) => {
-				const change =
-					opening && admission
+				const change = opening?.scheduled
+					? await scheduledLink(
+							tx,
+							actor,
+							taskId,
+							id,
+							opening.assignmentVersion,
+							opening.scheduled,
+						)
+					: opening && admission
 						? await applyChange(
 								tx,
 								host,
@@ -210,6 +220,10 @@ export function turnGuard(
 							// Older hosts share this registry but cannot identify the input
 							// or distinguish dispatch from a cancelled start. Never guess.
 							if (!dispatch) throw new TaskLedgerError("denied");
+							if (opening?.scheduled && !dispatch.cancelled()) {
+								if (!dispatch.signal) throw new TaskLedgerError("denied");
+								await checkTiming(tx, opening.scheduled);
+							}
 							if (!dispatch.cancelled())
 								staged = await admitCampaign(
 									tx,

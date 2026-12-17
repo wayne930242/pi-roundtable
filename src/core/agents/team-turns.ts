@@ -170,7 +170,11 @@ export class TeamTurns {
 		scope: AgentTurnScope & { task: NonNullable<AgentTurnScope["task"]> },
 		chain: Chain,
 		text: string,
-		{ confirmed, taskFiles }: { confirmed: boolean; taskFiles: boolean },
+		{
+			confirmed,
+			taskFiles,
+			unattended,
+		}: { confirmed: boolean; taskFiles: boolean; unattended?: boolean },
 		taskProgress?: TurnExtra["taskProgress"],
 		committed?: Promise<void>,
 	): Promise<TurnResult> {
@@ -188,6 +192,7 @@ export class TeamTurns {
 			{
 				taskFiles,
 				taskProgress,
+				unattended,
 				...(!chain.provenance && { byMessage: true, confirmed }),
 			},
 		);

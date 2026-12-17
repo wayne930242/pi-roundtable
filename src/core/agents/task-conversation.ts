@@ -134,7 +134,7 @@ export async function openTaskConversation(
 				// The caller can veto a stale request, never replace the live assignment check.
 				const admitted = async () => {
 					if (beforeDispatch) await beforeDispatch();
-					return check(veto ? "turn" : undefined);
+					return check(veto && !binding.guard?.unattended ? "turn" : undefined);
 				};
 				// No await between a veto and the effect it protects, including an approved turn.
 				const guard = (
@@ -199,6 +199,7 @@ export async function openTaskConversation(
 										{
 											confirmed: approved && live.speaker.tier === speaker.tier,
 											taskFiles: finish !== undefined,
+											unattended: binding.guard?.unattended,
 										},
 										progress,
 										committed,

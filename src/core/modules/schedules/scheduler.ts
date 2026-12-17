@@ -13,6 +13,7 @@ import {
 import { nextRun } from "./recurrence.ts";
 import { SchedulePrechecks } from "./schedule-prechecks.ts";
 import type { Schedule } from "./schedule-store.ts";
+import type { StandingTiming } from "./standing.ts";
 
 export type { ScheduledOutcome };
 
@@ -39,6 +40,7 @@ export const LATE_LIMIT_MS = 12 * 3_600_000;
 export interface SchedulerOptions {
 	store: Pick<ScheduleStore, "due" | "claim" | "recordStatus">;
 	runner: ScheduledRunner;
+	standing?: (now: Date) => Promise<StandingTiming[]>;
 	/** The host's prechecks and script runner; without them, a schedule that has one runs with that as its error. */
 	prechecks?: Pick<PrecheckRegistry, "get"> &
 		Partial<Pick<PrecheckRegistry, "scriptRunner">>;
@@ -163,15 +165,40 @@ export class Scheduler {
 					);
 					continue;
 				}
-				const run = this.#fire(schedule, now).finally(() =>
-					this.#running.delete(run),
-				);
-				this.#running.add(run);
+				this.#track(this.#fire(schedule, now));
 			}
+			await this.#standing(now);
 		} catch (error) {
 			logger.error({ err: error }, "schedule check failed");
 		} finally {
 			this.#ticking = false;
+		}
+	}
+
+	#track(work: Promise<void>) {
+		const run = work.finally(() => this.#running.delete(run));
+		this.#running.add(run);
+	}
+
+	async #standing(now: Date) {
+		const { standing, logger } = this.#options;
+		const stopping = () => this.#stopping.signal.aborted || this.#draining();
+		if (!standing || stopping()) return;
+		for (const timing of await standing(now)) {
+			if (stopping()) break;
+			const start = await timing.claim(
+				nextRun(timing.recurrence, now, timing.timeZone),
+			);
+			if (!start || stopping()) continue;
+			if (now.getTime() - timing.nextRun.getTime() > LATE_LIMIT_MS) {
+				logger.warn({ due: timing.nextRun }, "standing task missed its run");
+				continue;
+			}
+			this.#track(
+				start(stopping).catch((err: unknown) => {
+					logger.error({ err }, "standing task dispatch failed");
+				}),
+			);
 		}
 	}
 

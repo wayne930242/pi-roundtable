@@ -3,8 +3,8 @@ import { SQL } from "bun";
 import { taskHandoffText } from "../../agents/agent-prompt.ts";
 import { agentRoomKey } from "../../agents/team-keys.ts";
 import { schedulerPlugin } from "../../builtin/modules.ts";
-import { TASK_LEDGER } from "../../builtin/task-ledger.ts";
-import { zonedInstant } from "../../kernel/time.ts";
+import { TASK_LEDGER, taskLedger } from "../../builtin/task-ledger.ts";
+import { setTimeZone, timeZone, zonedInstant } from "../../kernel/time.ts";
 import { BACKGROUND_TURNS, SCHEDULES } from "../../plugin-api/services.ts";
 import { ServiceRegistry } from "../../registry/services.ts";
 import { PERSONAL_TARGET } from "../../shared/personal-target.ts";
@@ -14,6 +14,7 @@ import type { Recurrence } from "../schedules/recurrence.ts";
 import { Scheduler } from "../schedules/scheduler.ts";
 import type { TaskSummary } from "./ledger.ts";
 import { ledgerService } from "./service.ts";
+import { campaignTurn } from "./turn-requests.ts";
 
 const once = { kind: "once", date: "2099-05-01", time: "12:00" } as const;
 const daily = {
@@ -76,17 +77,21 @@ async function competitor(h: Host, pool: SQL) {
 	);
 	try {
 		await contribution.services?.[0]?.start?.();
-		return { clock: must<Scheduler>(clock), book: ledger.forOwner(h.speaker) };
+		return {
+			clock: must<Scheduler>(clock),
+			ledger,
+			book: ledger.forOwner(h.speaker),
+		};
 	} finally {
 		start.mockRestore();
 	}
 }
 async function tick(
 	hosts: Pick<Host, "clock">[],
-	date = once.date as string,
-	time = once.time as string,
+	date: string | Date = once.date,
+	time: string = once.time,
 ) {
-	setSystemTime(zonedInstant(date, time));
+	setSystemTime(typeof date === "string" ? zonedInstant(date, time) : date);
 	try {
 		await Promise.all(hosts.map(({ clock }) => clock.tick()));
 		await Promise.all(hosts.map(({ clock }) => clock.idle()));
@@ -135,15 +140,29 @@ describeDb("standing dispatch on the host scheduler", () => {
 			description: "old draft",
 		});
 		const { input, task } = await confirm(h, draft, [once]);
+		expect(task.nextRun).toEqual(zonedInstant(once.date, once.time));
 		await h.book.change(task, {
 			kind: "edit",
 			title: "hidden",
 			description: "unconfirmed",
 		});
+		let workerBrief: TaskSummary | undefined;
+		h.runtime.during = async ({ agent, channel, speaker }) => {
+			workerBrief = await h.ledger
+				.forTurn({ agent, channel, speaker })
+				.get(task.id);
+		};
 		await tick([h], once.date, "11:59");
 		expect(h.runtime.turns).toHaveLength(0);
 		await tick([h]);
 		expect(h.runtime.turns).toHaveLength(1);
+		expect(workerBrief).toMatchObject({
+			title: "",
+			description: document,
+			handoff: "",
+		});
+		expect(workerBrief?.nextRun).toBeUndefined();
+		expect(workerBrief?.work).toBeUndefined();
 		const turn = must(h.runtime.turns[0]);
 		const id = must(turn.agent?.task?.conversationId);
 		expect(turn).toMatchObject({
@@ -183,6 +202,35 @@ describeDb("standing dispatch on the host scheduler", () => {
 		await tick([next]);
 		expect(next.runtime.turns).toHaveLength(0);
 		expect((await next.book.get(task.id))?.sessions).toHaveLength(1);
+		expect((await next.book.get(task.id))?.nextRun).toBeNull();
+		expect((await next.book.list())[0]).toMatchObject({
+			standing: true,
+			nextRun: null,
+		});
+		expect(await next.book.standingSchedules?.(task.id)).toEqual([
+			{
+				slot: 0,
+				nextRun: null,
+				paused: false,
+				recurrence: once,
+				timeZone: timeZone(),
+			},
+		]);
+		const item = must(
+			await next.book.createTodo?.({
+				conversationId: id,
+				title: "manual check",
+				assignee: "scout",
+			}),
+		);
+		expect((await (await next.open(id)).run("continue")).ok).toBe(true);
+		expect(
+			(await next.book.listStandingTodosPage?.({ taskId: task.id, limit: 5 }))
+				?.todos,
+		).toEqual([item]);
+		expect(await next.book.campaign?.(id)).toMatchObject({
+			opening: { text: document },
+		});
 	}, 20_000);
 
 	test("two hosts and simultaneous timings share the carried board but never the outing; recurring runs skip misses", async () => {
@@ -207,7 +255,11 @@ describeDb("standing dispatch on the host scheduler", () => {
 		const seen: string[] = [];
 		h.runtime.during = async ({ agent, channel, speaker }) => {
 			const conversationId = must(agent?.task?.conversationId);
-			const view = h.ledger.forTurn({ agent, channel, speaker });
+			const ledger =
+				campaignTurn.getStore()?.ledger === peer.ledger
+					? peer.ledger
+					: h.ledger;
+			const view = ledger.forTurn({ agent, channel, speaker });
 			const page = await view.listTodosPage?.({ conversationId, limit: 2 });
 			if (page?.todos[0]?.id === item.id) seen.push(conversationId);
 		};
@@ -227,6 +279,291 @@ describeDb("standing dispatch on the host scheduler", () => {
 				document,
 			);
 	}, 20_000);
+
+	for (const last of ["pause", "remove"] as const) {
+		test(`last ${last} keeps the board and manual continuation; retries do not re-arm timings`, async () => {
+			const h = await boot();
+			const task = await h.book.create({
+				work: {},
+				assignee: "scout",
+				description: "temporary",
+			});
+			const submit = () => ({
+				requestId: crypto.randomUUID(),
+				recheck: async () => {},
+				veto: () => false,
+			});
+			const { conversationId } = (await h.book.startDraft(task, submit()))
+				.session;
+			const item = must(
+				await h.book.createTodo?.({
+					conversationId,
+					title: "awaiting figures",
+					assignee: "scout",
+				}),
+			);
+			const work = must(
+				await h.book.reportTodo?.(item, {
+					status: "waiting",
+					who: "Ada",
+					what: "source",
+				}),
+			);
+			const { input } = await confirm(
+				h,
+				must(await h.book.get(task.id)),
+				[once, { ...daily, time: "15:00" }],
+				conversationId,
+			);
+			const home = agentRoomKey("app", "guide");
+			const coordinator = h.ledger.forTurn({
+				speaker: h.speaker,
+				channel: home,
+				agent: { name: "guide", home, session: home },
+			});
+			await expect(
+				coordinator.changeStandingSchedule?.(task.id, 0, last),
+			).rejects.toMatchObject({ code: "denied" });
+			await expect(
+				coordinator.standingSchedules?.(task.id),
+			).rejects.toMatchObject({ code: "denied" });
+			expect((await coordinator.get(task.id))?.nextRun).toBeUndefined();
+			await h.book.changeStandingSchedule?.(task.id, 0, "remove");
+			expect((await h.book.get(task.id))?.nextRun).toEqual(
+				zonedInstant(once.date, "15:00"),
+			);
+			const remaining = {
+				slot: 1,
+				recurrence: { ...daily, time: "15:00" },
+				timeZone: timeZone(),
+			};
+			expect(await h.book.standingSchedules?.(task.id)).toEqual([
+				{
+					...remaining,
+					paused: false,
+					nextRun: zonedInstant(once.date, "15:00"),
+				},
+			]);
+			await h.book.changeStandingSchedule?.(task.id, 1, last);
+			await h.book.confirmStanding?.(input);
+			await must(
+				taskLedger().migrations?.find((m) => m.name === "standing-dispatch"),
+			).up(h.sql);
+			await tick([h], once.date, "15:00");
+			expect(h.runtime.turns).toHaveLength(1);
+			expect(await h.book.standingSchedules?.(task.id)).toEqual(
+				last === "pause" ? [{ ...remaining, nextRun: null, paused: true }] : [],
+			);
+			const current = must(await h.book.get(task.id));
+			expect(current).toMatchObject({
+				nextRun: null,
+				standing: true,
+				status: "open",
+			});
+			expect(
+				(await h.book.listPage?.({ limit: 1 }))?.tasks[0]?.nextRun,
+			).toBeNull();
+			const manual = must(await h.book.startNextCampaign?.(current, submit()));
+			expect(manual.status).toBe("answered");
+			expect(
+				(
+					await h.book.listTodosPage?.({
+						conversationId: manual.session.conversationId,
+						limit: 5,
+					})
+				)?.todos,
+			).toEqual([work]);
+			await tick([h], "2099-05-02", "15:00");
+			expect(h.runtime.turns).toHaveLength(2);
+		});
+	}
+
+	test("a disabled host does not spend a timing; a disabled owner, stale assignment, archive or recreated agent cannot start one", async () => {
+		const team = crypto.randomUUID();
+		const initial = await boot(team);
+		const { task } = await confirm(initial, await initial.book.create(), [
+			once,
+		]);
+		await shutdown();
+		const off = await boot(team, false);
+		await tick([off]);
+		expect(off.runtime.turns).toHaveLength(0);
+		expect((await off.book.get(task.id))?.nextRun).toEqual(task.nextRun);
+		await shutdown();
+		const h = await boot(team);
+		const another = async (time: string) =>
+			(await confirm(h, await h.book.create(), [{ ...once, time }])).task;
+		const changed = await another("11:00");
+		const away = await h.book.change(changed, {
+			kind: "assign",
+			agent: "guide",
+		});
+		await h.book.change(away, { kind: "assign", agent: "scout" });
+		await h.book.change(await another("11:00"), { kind: "archive" });
+		await tick([h], once.date, "11:00");
+		expect(h.runtime.turns).toHaveLength(0);
+		const replacement = await another("13:00");
+		await h.sql`UPDATE principals SET disabled_at=clock_timestamp() WHERE id=${team}`;
+		try {
+			await tick([h]);
+		} finally {
+			await h.sql`UPDATE principals SET disabled_at=NULL WHERE id=${team}`;
+		}
+		expect(h.runtime.turns).toHaveLength(0);
+		await shutdown();
+		const fresh = await boot(team);
+		expect((await fresh.book.get(task.id))?.nextRun).toBeNull();
+		await fresh.sql`UPDATE agents SET created_at=created_at+interval '1 second' WHERE guild_id=${team} AND name='scout'`;
+		await tick([fresh], once.date, "13:00");
+		expect(fresh.runtime.turns).toHaveLength(0);
+		expect((await fresh.book.get(replacement.id))?.sessions).toHaveLength(0);
+	}, 20_000);
+
+	test("a failed submission consumes only its weekly occurrence; reboot cannot replay it", async () => {
+		const team = crypto.randomUUID();
+		const h = await boot(team);
+		const weekly: Recurrence = {
+			kind: "weekly",
+			weekdays: ["mon"],
+			time: "10:00",
+		};
+		const { task } = await confirm(
+			h,
+			await h.book.create({ assignee: "scout" }),
+			[weekly],
+		);
+		const due = must(task.nextRun ?? undefined);
+		let attempts = 0;
+		must(h.server.team.taskConversation).withSubmission = async () => {
+			attempts++;
+			throw new Error("lost after claim");
+		};
+		await tick([h], due);
+		expect(attempts).toBe(1);
+		expect((await h.book.get(task.id))?.sessions).toEqual([]);
+		await shutdown();
+		const fresh = await boot(team);
+		await tick([fresh], due);
+		expect(fresh.runtime.turns).toHaveLength(0);
+		await tick([fresh], new Date(due.getTime() + 7 * 86_400_000));
+		expect(fresh.runtime.turns).toHaveLength(1);
+	}, 20_000);
+
+	test("close and reopen while resolving a claimed occurrence revokes that pending start", async () => {
+		const h = await boot();
+		const { task } = await confirm(
+			h,
+			await h.book.create({ assignee: "scout" }),
+			[once],
+		);
+		const open = must(h.server.team.taskConversation);
+		const submit = must(open.withSubmission);
+		let reopened = false;
+		open.withSubmission = async (...args) => {
+			const closed = await h.book.change(task, { kind: "complete" });
+			await h.book.change(closed, { kind: "reopen" });
+			reopened = true;
+			return submit(...args);
+		};
+		await tick([h]);
+		expect(reopened).toBe(true);
+		expect(h.runtime.turns).toHaveLength(0);
+		expect((await h.book.get(task.id))?.sessions).toEqual([]);
+	});
+
+	for (const action of [
+		"stop",
+		"pause",
+		"remove",
+		"reassign",
+		"archive",
+	] as const) {
+		test(`${action} after publication wins before dispatch; neither a campaign nor a replay`, async () => {
+			const h = await boot();
+			const { task } = await confirm(
+				h,
+				await h.book.create({ assignee: "scout" }),
+				[once],
+			);
+			const open = must(h.server.team.taskConversation);
+			const submit = must(open.withSubmission);
+			let interrupted = false;
+			open.withSubmission = (speaker, manager, request, send) => {
+				const start = must(manager.startRun);
+				manager.startRun = async (id) => {
+					const lease = await start(id);
+					if (action === "stop") {
+						const live = await h.open(id);
+						if (await live.stopRequest?.(crypto.randomUUID()))
+							throw new Error("wrong stop target");
+						if (!(await live.stopRequest?.(request.requestId)))
+							throw new Error("stop failed");
+					} else if (action === "pause" || action === "remove") {
+						await h.book.changeStandingSchedule?.(task.id, 0, action);
+					} else {
+						const current = must(await h.book.get(task.id));
+						const prior = await h.book.change(
+							current,
+							action === "archive"
+								? { kind: "archive" }
+								: { kind: "assign", agent: "guide" },
+						);
+						await h.book.change(
+							prior,
+							action === "archive"
+								? { kind: "reopen" }
+								: { kind: "assign", agent: "scout" },
+						);
+					}
+					interrupted = true;
+					return lease;
+				};
+				return submit(speaker, manager, request, send);
+			};
+			await tick([h]);
+			expect(interrupted).toBe(true);
+			await tick([h]);
+			expect(h.runtime.turns).toHaveLength(0);
+			const after = must(await h.book.get(task.id));
+			expect(after.sessions).toHaveLength(1);
+			expect(after.nextRun).toBeNull();
+			expect(
+				await h.book.campaign?.(must(after.sessions[0]).conversationId),
+			).toBeUndefined();
+		});
+	}
+
+	test("only a linked confirmed decision upgrades, preserving its time zone and assignment revision", async () => {
+		const h = await boot();
+		const zone = timeZone();
+		try {
+			setTimeZone("Asia/Taipei");
+			const { input, task } = await confirm(
+				h,
+				await h.book.create({ assignee: "guide" }),
+				[daily],
+			);
+			await h.sql`DELETE FROM ledger_standing_schedules WHERE request_id=${input.id}`;
+			setTimeZone("UTC");
+			const migration = must(
+				taskLedger().migrations?.find((m) => m.name === "standing-dispatch"),
+			);
+			await migration.up(h.sql);
+			await tick([h], once.date, "04:00");
+			expect(h.runtime.turns).toHaveLength(1);
+			await migration.up(h.sql);
+			await tick([h], once.date, "12:00");
+			expect(h.runtime.turns).toHaveLength(1);
+			const saved = must(await h.book.get(task.id));
+			expect(saved.nextRun).toEqual(new Date("2099-05-02T04:00:00Z"));
+			expect(
+				(await h.book.campaign?.(must(saved.sessions[0]).conversationId))?.brief
+					.version,
+			).toBe(task.version);
+		} finally {
+			setTimeZone(zone);
+		}
+	});
 
 	test("old room delivery stays separate even on the same tick", async () => {
 		const h = await boot();

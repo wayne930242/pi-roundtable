@@ -7,6 +7,7 @@ import {
 	type TaskSummary,
 } from "./ledger.ts";
 import { currentSession, detail, type TaskRow, visible } from "./reads.ts";
+import { checkTiming, type ScheduledOpening } from "./standing-dispatch.ts";
 import { projectTask, type TaskProjection } from "./status-store.ts";
 import { transition } from "./transitions.ts";
 
@@ -125,7 +126,52 @@ async function insertTask(
 	return appendEvent(tx, actor, row, { kind: "create", ...input });
 }
 
-/** The only writer after creation. Authorization, version and the event are one transaction. */
+/** A timing authorizes its pinned assignment, not a particular later task
+ * revision. Multiple due slots can therefore open without invalidating one
+ * another. Leave the draft and its manual initial confirmation untouched.
+ * The caller checks the live definition and owner before committing the link. */
+export async function scheduledLink(
+	tx: TransactionSQL,
+	actor: Actor,
+	taskId: string,
+	id: string,
+	assignmentVersion: number,
+	timing: ScheduledOpening,
+) {
+	if (!actor.manager || actor.agent !== null)
+		throw new TaskLedgerError("denied");
+	const { request, slot, due, document } = timing;
+	const [task]: TaskRow[] =
+		await tx`SELECT * FROM ledger_tasks t WHERE ${visible(tx, actor)}
+		AND t.id=${taskId} AND t.standing_request_id=${request} AND t.assignment_version=${assignmentVersion} FOR UPDATE`;
+	if (!task) throw new TaskLedgerError("denied");
+	transition(task.status, "newSession", actor.manager);
+	// Closing a task revokes pending starts. Before this reservation exists,
+	// projectTask has no lease it can invalidate, so check for a reopen here.
+	if (task.version > timing.observedVersion) {
+		const [reopened] =
+			await tx`SELECT 1 FROM ledger_events WHERE team_id=${actor.team}
+			AND owner_id=${actor.owner} AND task_id=${taskId} AND version>${timing.observedVersion}
+			AND change->>'kind'='reopen' LIMIT 1`;
+		if (reopened) throw new TaskLedgerError("denied");
+	}
+	await checkTiming(tx, timing);
+	const [row]: TaskRow[] =
+		await tx`UPDATE ledger_tasks SET version=version+1,updated_at=clock_timestamp()
+		WHERE standing_request_id=${request} RETURNING *`;
+	const { version } = await appendEvent(
+		tx,
+		actor,
+		row,
+		{ kind: "newSession" },
+		{ id, campaigns: true, document },
+	);
+	await tx`INSERT INTO ledger_standing_dispatches (conversation_id,request_id,slot,due_at)
+		VALUES (${id},${request},${slot},${due})`;
+	return { result: { version }, changed: false };
+}
+
+/** Authorization, version and the event are one transaction. */
 export async function applyChange(
 	tx: TransactionSQL,
 	host: LedgerHost,
