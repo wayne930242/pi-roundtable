@@ -280,7 +280,6 @@ export class TaskConversations {
 					status: result.status,
 				} satisfies TaskTurnView);
 			}
-			op.text = `${message(this.presentation, "Follow-up on this closing. Explain the existing evidence only; do not rerun the work.")}\n\n${op.text}`;
 		}
 		if (op.action === "stop") return this.#run(open, claim, task, session, op);
 		if (this.#running.has(conversationId)) throw conflict();
@@ -302,7 +301,15 @@ export class TaskConversations {
 					veto: claim.veto,
 				},
 				(version) =>
-					this.#run(open, claim, task, session, { ...op, requestId }, version),
+					this.#run(
+						open,
+						claim,
+						task,
+						session,
+						{ ...op, requestId },
+						version,
+						campaign,
+					),
 			);
 		} finally {
 			this.#running.delete(conversationId);
@@ -316,6 +323,7 @@ export class TaskConversations {
 		session: TaskSession,
 		op: SessionAction,
 		admittedVersion = task.version,
+		campaign?: "followup",
 	) {
 		const { book, recheck } = claim;
 		const { conversationId } = session;
@@ -359,12 +367,17 @@ export class TaskConversations {
 		};
 		const text =
 			op.action === "start" ? handoff(task, this.presentation) : op.text;
-		const result: Awaited<ReturnType<typeof conversation.run>> =
-			await this.#execute(() =>
-				op.action === "start"
-					? conversation.handoff(text, beforeDispatch, veto, op.requestId)
-					: conversation.run(text, beforeDispatch, veto, op.requestId),
-			);
+		const result = await this.#execute<
+			Awaited<ReturnType<typeof conversation.run>>
+		>(() => {
+			if (campaign === "followup") {
+				if (!conversation.followup || !op.requestId) throw missing();
+				return conversation.followup(text, beforeDispatch, veto, op.requestId);
+			}
+			return op.action === "start"
+				? conversation.handoff(text, beforeDispatch, veto, op.requestId)
+				: conversation.run(text, beforeDispatch, veto, op.requestId);
+		});
 		await recheck();
 		// Only the history API delivers content. Never serialize a runtime result or error.
 		return json({

@@ -103,6 +103,13 @@ export class TeamTurns {
 		return this.#chains.get(scope.session)?.speaker;
 	}
 
+	isFollowup(scope: AgentTurnScope): boolean {
+		return (
+			!!scope.task &&
+			this.#chains.get(scope.session)?.followupSession === scope.session
+		);
+	}
+
 	lastActive(agent: string): Date | undefined {
 		return this.#lastActive.get(agent);
 	}

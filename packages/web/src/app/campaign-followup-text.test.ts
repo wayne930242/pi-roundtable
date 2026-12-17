@@ -24,7 +24,7 @@ async function promptReader(
 	await factory(
 		partial<Parameters<typeof factory>[0]>({
 			on(event, handler) {
-				if (event !== "before_agent_start") return;
+				if (event !== "before_agent_start") return () => {};
 				read = async () => {
 					const systemPromptOptions = { appendSystemPrompt: "" };
 					await Reflect.apply(handler, undefined, [
@@ -32,6 +32,9 @@ async function promptReader(
 						{},
 					]);
 					return systemPromptOptions.appendSystemPrompt;
+				};
+				return () => {
+					read = undefined;
 				};
 			},
 		}),
@@ -84,11 +87,13 @@ describeDb("campaign follow-up attribution", () => {
 			const prompts: string[] = [];
 			let cached: Awaited<ReturnType<typeof promptReader>> | undefined;
 			app.controls.during = async (turn) => {
-				const read =
-					turn.channel === handle?.channel
-						? (cached ??= await promptReader(app, turn))
-						: await promptReader(app, turn);
-				prompts.push(await read());
+				if (turn.channel === handle?.channel) {
+					cached ??= await promptReader(app, turn);
+					prompts.push(await cached());
+				} else {
+					const read = await promptReader(app, turn);
+					prompts.push(await read());
+				}
 			};
 			expect(
 				(

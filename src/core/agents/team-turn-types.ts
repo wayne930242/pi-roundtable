@@ -41,6 +41,8 @@ export interface Chain {
 	speaker: Speaker;
 	/** The initial request and every agent it wakes share the handoff's approval rules. */
 	provenance?: "handoff";
+	/** Only this task session gets the closing question instruction, not agents it wakes. */
+	followupSession?: ChannelKey;
 }
 
 export interface TeamTurnsOptions {

@@ -15,7 +15,7 @@ import type { TeamTurns } from "./team-turns.ts";
 export function teamSystemPrompt(
 	options: AgentTeamOptions,
 	turns: Pick<TeamTurns, "speakerOf" | "turnChannel"> &
-		Partial<Pick<TeamTurns, "taskHelpers">>,
+		Partial<Pick<TeamTurns, "taskHelpers" | "isFollowup">>,
 	images: boolean,
 	scope: AgentTurnScope,
 ): string {
@@ -88,5 +88,9 @@ export function teamSystemPrompt(
 				scope,
 			}) ?? [],
 	);
+	if (turns.isFollowup?.(scope))
+		added.push(
+			"Follow-up on this closing. Explain the existing evidence only; do not rerun the work.",
+		);
 	return [base, ...added.filter((text) => text.trim() !== "")].join("\n\n");
 }

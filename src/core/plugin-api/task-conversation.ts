@@ -77,6 +77,14 @@ export interface TaskConversation {
 		veto?: (version: number | undefined) => boolean,
 		requestId?: string,
 	): Promise<TurnResult & { unsaved?: true }>;
+	/** After verifying the closing, queue the owner's words with an explanation-only
+	 * system instruction for this turn. Never substitute an ordinary run if absent. */
+	followup?(
+		text: string,
+		beforeDispatch: () => Promise<void>,
+		veto: (version: number | undefined) => boolean,
+		requestId: string,
+	): Promise<TurnResult & { unsaved?: true }>;
 	/** Queue a handoff, never a confirmation or direct speech in the new conversation. */
 	handoff(
 		text: string,

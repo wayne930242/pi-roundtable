@@ -55,8 +55,6 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"Do it again · New campaign": "再做一次 · 另開一場",
 	"Ask about campaign {number}…": "追問第 {number} 場…",
 	"What should the new campaign do?": "新的一場要做什麼？",
-	"Follow-up on this closing. Explain the existing evidence only; do not rerun the work.":
-		"追問這場的收尾紀錄。只說明已有的依據，不重跑原工作。",
 	// Task board
 	"Task board": "任務板",
 	"Task title": "任務名稱",
