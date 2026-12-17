@@ -131,7 +131,7 @@ export function stopCases(fixture: () => BoardFixture) {
 			);
 			expect(field()?.value).toBe(text);
 			expect(field()?.readOnly).toBe(false);
-			expect(find('[role="alert"]')).toBeNull();
+			expect(find('[role="alert"]')?.textContent).toBeUndefined();
 			await type("Edited");
 			expect(field()?.value).toBe("Edited");
 			expect(posts).toHaveLength(action === "first" ? 2 : 1);

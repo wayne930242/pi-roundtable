@@ -247,6 +247,8 @@ beforeEach(() => {
 		const custom = read(url);
 		if (custom) return custom;
 		if (url === "api/tasks/status") return json({ cards });
+		if (/^api\/tasks\/(sources|receivers)\?/.test(url))
+			return json({ entries: [], more: false });
 		if (url === base) return json({ tasks: book, rules });
 		if (url.startsWith(`${base}&query=`)) return json({ tasks: [], rules });
 		for (const entry of book) {

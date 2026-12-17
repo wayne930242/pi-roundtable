@@ -16,6 +16,7 @@ import { tapFrame } from "./lib/frame-taps.ts";
 import { loadKit } from "./lib/kit.ts";
 import { navigate } from "./lib/router.ts";
 import { type AppConnection, setConnection } from "./lib/socket.ts";
+import { workCases } from "./work-index.cases.ts";
 import { viewport } from "./workspace-fixture.tsx";
 
 const chats = {
@@ -363,6 +364,27 @@ const openSource = async () => {
 	await shown(".task-content [data-mid='42']");
 };
 
+const fixture = () => ({
+	base,
+	boot,
+	changed,
+	clickText,
+	config,
+	find,
+	json,
+	openSource,
+	page,
+	posts,
+	ready,
+	reply,
+	shown,
+	source,
+	taskReads,
+	type,
+});
+export type WorkFixture = ReturnType<typeof fixture>;
+workCases(fixture);
+
 for (const [room, host] of [
 	[scribe.key, false],
 	["app:inbox.one", true],
@@ -378,7 +400,11 @@ for (const [room, host] of [
 		expect((await shown(".split-list .task-row")).textContent).toContain(
 			reply.text,
 		);
-		await page.act(() => viewport(1023));
+		// happy-dom initializes a new MediaQueryList listener to false, not its actual match.
+		await page.act(() => {
+			window.dispatchEvent(new Event("resize"));
+			viewport(1023);
+		});
 		const picture = await shown(".room-picture");
 		picture.focus();
 		await page.click(picture);
