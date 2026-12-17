@@ -4,6 +4,24 @@ import { navigate } from "./lib/router.ts";
 import type { WorkFixture } from "./work-index.test.tsx";
 
 export function workCases(fixture: () => WorkFixture) {
+	test("the search shortcut on the coordinator focuses the same work search, not a roster", async () => {
+		const { boot, page, shown, find } = fixture();
+		await boot();
+		await shown("[data-primary] .composer");
+		await page.act(() => {
+			window.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: "k",
+					ctrlKey: true,
+					bubbles: true,
+					cancelable: true,
+				}),
+			);
+		});
+		const search = await shown(".work-index input");
+		expect(document.activeElement === search).toBe(true);
+		expect(!!find("dialog.palette[open]")).toBe(false);
+	});
 	test("a ledger branch below a room opens its own detail and links back to the exact source", async () => {
 		const {
 			boot,
