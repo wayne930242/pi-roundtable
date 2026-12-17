@@ -31,6 +31,7 @@ import type {
 	SessionContext,
 } from "../domain/sessions.ts";
 import { taskHistoryWriter } from "../domain/task-history.ts";
+import { bindTodoRuntime } from "../domain/todo-runtime.ts";
 import { defineRoundtable, discordOwnerOf } from "../host/define-roundtable.ts";
 import { Roundtable } from "../host/host.ts";
 import { type Speaker, THE_SPEAKER } from "../identity/speakers.ts";
@@ -57,10 +58,9 @@ export interface TestHostOptions {
 	plugins?: readonly RoundtablePlugin[];
 	/** The runtime every turn runs on; by default one that answers "" and builds no Pi session. */
 	runtime?: AgentRuntime;
-	/**
-	 * The credentials `context.apiKey` returns, by provider name; a provider not listed reads as
-	 * having none, whatever login the machine holds.
-	 */
+	/** Opt a test double into isolated item turns; never pass a production runtime. */
+	isolatedTodos?: boolean;
+	/** Credentials by provider; an unlisted provider has none, whatever login the machine holds. */
 	apiKeys?: Readonly<Record<string, string>>;
 	/**
 	 * What the stand-in Discord hands out. `false` boots a host without Discord: no `discord`,
@@ -283,6 +283,7 @@ export async function testHost(
 ): Promise<TestHost> {
 	const commands = new CommandCollection();
 	const runtime = options.runtime ?? quietRuntime();
+	if (options.isolatedTodos) bindTodoRuntime(runtime);
 	let captured: PluginContext | undefined;
 	const probe: RoundtablePlugin = {
 		name: "probe",

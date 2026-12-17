@@ -163,6 +163,7 @@ export async function bootHandoff(options?: {
 	const stops: string[] = [];
 	const host: TestHost = await testHost({
 		discord: false,
+		isolatedTodos: options?.campaigns ?? false,
 		config: {
 			dataDir: root,
 			team: { id },
