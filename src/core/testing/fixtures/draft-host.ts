@@ -55,6 +55,7 @@ export async function draftHost(
 		const open = agents.taskConversation;
 		if (!open?.withSubmission) throw new Error("missing task conversations");
 		return {
+			host,
 			server,
 			identity,
 			speaker,

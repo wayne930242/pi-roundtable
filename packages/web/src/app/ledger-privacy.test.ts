@@ -35,6 +35,8 @@ describeDb("ledger exchanges in views shared by two owners", () => {
 			.map((t) => t.name.slice("tool:".length));
 		expect(tools).toContain("task_search");
 		expect(tools).toContain("task_report");
+		// Even after campaign opt-out, older sessions can contain rt exchanges.
+		tools.push("rt");
 	}, 30_000);
 	afterAll(async () => {
 		app?.closeClients();
