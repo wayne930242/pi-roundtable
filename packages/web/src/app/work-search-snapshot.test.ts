@@ -212,7 +212,7 @@ describeDb("work and archive search visibility", () => {
 		const first = await page(url).finally(() => {
 			delete controls.beforeThreads;
 		});
-		expect(late).toBeNumber();
+		if (late === undefined) throw new Error("the thread scan never ran");
 		expect(ids(first)).toEqual([high]);
 		await walk(url, first, [high, low]);
 		expect(ids(await page(url))).toEqual([late]);
@@ -369,6 +369,8 @@ describeDb("work and archive search visibility", () => {
 					const first = await page(url);
 					expect(ids(first)).toEqual(expected.slice(0, 100));
 					const continuation = url + next(first);
+					const narrow = await page(`${route}?query=${query}&limit=1`);
+					expect(ids(narrow)).toEqual(expected.slice(0, 1));
 					expect(ids(await page(continuation))).toEqual(
 						expected.slice(100, 200),
 					);
@@ -376,6 +378,9 @@ describeDb("work and archive search visibility", () => {
 					else await writer`ROLLBACK`;
 					closed = true;
 					await append(unseen, query);
+					expect(ids(await page(url + next(narrow)))).toEqual(
+						expected.slice(1, 101),
+					);
 					await walk(url, first, expected);
 					expect(ids(await page(url))[1]).toBe(
 						update ? Number(arrival.id) : expected[1],
