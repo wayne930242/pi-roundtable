@@ -29,7 +29,27 @@ interface LinkRow {
 	at: Date;
 }
 
+export interface LiveLink extends TaskRow, LinkRow {
+	campaign_enabled: boolean;
+	campaign_document: string | null;
+	link_version: number;
+}
+
 type OptionalLink = LinkRow | { conversation_id: null; session_agent: null };
+type Brief = Pick<TaskSummary, "title" | "description" | "handoff">;
+
+/** Same projection for detail, progress receipts and the search predicate. A repeat
+ * confirmation is already private to its link even before the first dispatch. */
+function pinnedBrief(
+	tx: TransactionSQL,
+	actor: Extract<Actor, { manager: false }>,
+) {
+	return tx`SELECT jsonb_build_object('title', coalesce(c.title, ''),
+		'description', coalesce(c.description, s.campaign_document), 'handoff', coalesce(c.handoff, '')) AS brief
+		FROM ledger_events s LEFT JOIN ledger_campaigns c USING (conversation_id)
+		WHERE s.team_id = ${actor.team} AND s.owner_id = ${actor.owner} AND s.task_id = ${actor.taskId}
+		AND s.conversation_id = ${actor.conversationId} AND (c.conversation_id IS NOT NULL OR s.campaign_document IS NOT NULL)`;
+}
 
 export function link(
 	taskId: string,
@@ -48,6 +68,7 @@ function summary(
 	actor: Actor,
 	t: TaskRow,
 	sessions: TaskSummary["sessions"][number][],
+	pinned?: Brief | null,
 ) {
 	const initial = t.work?.initial;
 	const receiving =
@@ -56,11 +77,12 @@ function summary(
 		id: t.id,
 		version: t.version,
 		status: t.status,
-		title: receiving ? "" : t.title,
-		description: receiving ? initial.document : t.description,
+		title: pinned?.title ?? (receiving ? "" : t.title),
+		description:
+			pinned?.description ?? (receiving ? initial.document : t.description),
 		assignee: t.assignee,
 		assignmentVersion: t.assignment_version,
-		handoff: receiving ? "" : t.handoff,
+		handoff: pinned?.handoff ?? (receiving ? "" : t.handoff),
 		progress: t.progress,
 		...(actor.agent === null && t.work && { work: t.work }),
 		createdAt: t.created_at,
@@ -97,11 +119,15 @@ export async function detail(
 				AND version > ${task.work?.initial?.version ?? 0}
 				AND (change->>'kind' = 'progress' OR conversation_id = ${actor.manager ? null : actor.conversationId})))
 		ORDER BY version`;
+	const [pin]: { brief: Brief }[] = actor.manager
+		? []
+		: await pinnedBrief(tx, actor);
 	return {
 		...summary(
 			actor,
 			task,
 			rows.flatMap((row) => (row.conversation_id ? [link(task.id, row)] : [])),
+			pin?.brief,
 		),
 		history: rows
 			.filter((row) => actor.manager || row.change.kind === "progress")
@@ -144,9 +170,11 @@ export async function listTasks(
 	const brief = actor.manager
 		? tx`concat_ws(E'\\n', t.title, t.description, t.handoff)`
 		: tx`CASE
+		WHEN pin.brief IS NOT NULL THEN concat_ws(E'\\n', pin.brief->>'title', pin.brief->>'description', pin.brief->>'handoff')
 		WHEN (t.work->'initial'->>'assignmentVersion')::integer = t.assignment_version THEN t.work->'initial'->>'document'
 		ELSE concat_ws(E'\\n', t.title, t.description, t.handoff) END`;
-	const matches = tx`SELECT t.* FROM ledger_tasks t
+	const matches = tx`SELECT t.* ${actor.manager ? tx`` : tx`, pin.brief`} FROM ledger_tasks t
+		${actor.manager ? tx`` : tx`LEFT JOIN (${pinnedBrief(tx, actor)}) pin ON true`}
 		WHERE ${visible(tx, actor)} AND (${status}::text IS NULL OR t.status = ${status})
 			${page?.after ? afterPosition(tx, page.after) : tx``}
 			AND (strpos(lower(concat_ws(E'\n', ${brief}, t.progress, t.assignee)), lower(${query})) > 0
@@ -171,8 +199,10 @@ export async function listTasks(
 			FROM (${matches} ORDER BY t.updated_at DESC, t.id LIMIT ${page.limit + 1}) hit
 			ORDER BY hit.updated_at DESC, hit.id LIMIT ${page.limit}`
 		: matches;
-	const rows: (TaskRow &
-		({ more: true; boundary: string; snapshot: string } | { more?: false }) &
+	const rows: (TaskRow & { brief?: Brief | null } & (
+			| { more: true; boundary: string; snapshot: string }
+			| { more?: false }
+		) &
 		((LinkRow & { session_version: number }) | { conversation_id: null }) &
 		(
 			| {
@@ -199,7 +229,7 @@ export async function listTasks(
 	for (const row of rows) {
 		let item = tasks.get(row.id);
 		if (!item) {
-			item = summary(actor, row, []);
+			item = summary(actor, row, [], row.brief);
 			tasks.set(row.id, item);
 		}
 		if (!row.conversation_id) continue;
@@ -235,8 +265,8 @@ export async function currentSession(
 	id: string,
 	lock: "read" | "write" = "read",
 ) {
-	const [row]: (TaskRow & LinkRow)[] = await tx`
-		SELECT t.*, s.conversation_id, s.session_agent, s.at
+	const [row]: LiveLink[] = await tx`
+		SELECT t.*, s.conversation_id, s.session_agent, s.at, s.campaign_enabled, s.campaign_document, s.version AS link_version
 		FROM ledger_tasks t JOIN ledger_events s ON s.team_id = t.team_id AND s.owner_id = t.owner_id
 			AND s.task_id = t.id AND s.assignment_version = t.assignment_version AND s.session_agent = t.assignee
 		WHERE ${visible(tx, actor)} AND t.status = 'open' AND s.conversation_id = ${id}

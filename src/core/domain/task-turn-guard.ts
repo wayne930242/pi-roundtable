@@ -13,8 +13,10 @@ export interface TaskReservation {
 	 * can race publication before the caller receives a handle; dispatch must present it. */
 	decide(
 		lease: TaskTurnLease | undefined,
-		effect: (version: number) => boolean,
+		/** An admitted campaign must commit before the dispatched turn enters inference. */
+		effect: (version: number, staged?: boolean) => boolean,
 		stopper?: TaskTurnGuard,
+		dispatch?: { turnId: string; cancelled(): boolean },
 	): Promise<boolean>;
 }
 

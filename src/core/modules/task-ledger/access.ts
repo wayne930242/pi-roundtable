@@ -8,6 +8,8 @@ import type { AgentServer } from "../../plugin-api/services.ts";
 import { TaskLedgerError } from "./ledger.ts";
 
 export interface LedgerHost {
+	/** Applies only when preparing a link, never reinterprets a stored conversation. */
+	campaigns?: boolean;
 	identity: IdentityService;
 	server: AgentServer;
 }

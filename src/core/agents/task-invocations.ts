@@ -91,16 +91,20 @@ class Invocation {
 
 	async dispatch(
 		lease: TaskTurnLease | undefined,
-		run: (version?: number) => Promise<TurnResult>,
+		turnId: string,
+		run: (version?: number, committed?: Promise<void>) => Promise<TurnResult>,
 		signal: () => boolean,
 	) {
 		let result: Promise<TurnResult> | undefined;
-		const start = (version?: number) => {
+		let admission: PromiseWithResolvers<void> | undefined;
+		const start = (version?: number, staged = false) => {
 			if (this.#phase === "stopped") return true;
 			if (this.#phase !== "pending") return false;
 			// Do not return this promise to the transaction. Only the synchronous invocation
 			// is ordered with revocation, not the model, its tools or the reply transaction.
-			const running = run(version);
+			const gate = staged ? Promise.withResolvers<void>() : undefined;
+			const running = run(version, gate?.promise);
+			admission = gate;
 			this.#phase = "running";
 			this.#signal = signal;
 			result = running.finally(() => {
@@ -112,12 +116,20 @@ class Invocation {
 		};
 		try {
 			if (this.#reservation) {
-				if (!lease || !(await this.#reservation.decide(lease, start)))
+				if (
+					!lease ||
+					!(await this.#reservation.decide(lease, start, undefined, {
+						turnId,
+						cancelled: () => this.cancelled,
+					}))
+				)
 					throw refused();
+				admission?.resolve();
 			} else start();
 		} catch (error) {
 			// An uncertain transaction result is not permission to retry or release the
 			// channel while an already invoked runtime still owns it.
+			admission?.reject(error);
 			await result?.catch(() => {});
 			this.close();
 			throw error;

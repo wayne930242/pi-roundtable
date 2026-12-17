@@ -4,6 +4,7 @@ import { archiveHeartbeat } from "../modules/task-ledger/heartbeat.ts";
 import { historyMigration } from "../modules/task-ledger/history-schema.ts";
 import type { TaskLedger } from "../modules/task-ledger/ledger.ts";
 import {
+	campaignAdmissionMigration,
 	draftAdmissionMigration,
 	ledgerMigration,
 	requestsMigration,
@@ -23,8 +24,11 @@ export const TASK_LEDGER: ServiceKey<TaskLedger> = serviceKey<TaskLedger>(
 /** Opt in before registering the plugins that read the ledger. */
 export function taskLedger({
 	autoArchive = false,
+	campaigns = false,
 }: {
 	autoArchive?: boolean;
+	/** Track actual dispatches on newly prepared links. Never backfill old conversations. */
+	campaigns?: boolean;
 } = {}): RoundtablePlugin {
 	return {
 		name: "task-ledger",
@@ -36,6 +40,7 @@ export function taskLedger({
 			runnersMigration,
 			workDraftsMigration,
 			draftAdmissionMigration,
+			campaignAdmissionMigration,
 		],
 		requires: autoArchive ? [AGENTS, IDENTITY, SCHEDULES] : [AGENTS, IDENTITY],
 		provides: [TASK_LEDGER],
@@ -47,6 +52,7 @@ export function taskLedger({
 				{
 					identity: services.get(IDENTITY),
 					server,
+					campaigns,
 				},
 			);
 			// The CLI and a project's plugins may load different copies of the package.

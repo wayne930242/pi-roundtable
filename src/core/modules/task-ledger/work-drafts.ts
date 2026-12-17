@@ -25,6 +25,7 @@ export function draftStarter(
 	host: LedgerHost,
 	owner: Speaker | undefined,
 	view: (opening: Opening) => TaskLedgerView,
+	again = false,
 ): TaskLedgerView["startDraft"] {
 	return async (
 		{ id, version, assignmentVersion },
@@ -44,7 +45,7 @@ export function draftStarter(
 			typeof veto !== "function"
 		)
 			throw new TaskLedgerError("invalid");
-		await using opening = draftOpening(sql, assignmentVersion);
+		await using opening = draftOpening(sql, assignmentVersion, again);
 		const { conversationId } = opening;
 		const manager = view(opening);
 		return await open.withSubmission(
@@ -69,14 +70,16 @@ export function draftStarter(
 				if (
 					!session ||
 					task?.version !== admitted ||
-					initial?.conversationId !== conversationId ||
-					initial.version !== version ||
+					!initial ||
+					(!again &&
+						(initial.conversationId !== conversationId ||
+							initial.version !== version)) ||
 					session.assignmentVersion !== assignmentVersion
 				)
 					throw new TaskLedgerError("conflict");
 				const conversation = await open(owner, manager, conversationId);
 				const result = await conversation.handoff(
-					initial.document,
+					again ? task.description : initial.document,
 					recheck,
 					(current) => {
 						if (veto() !== false) throw new TaskLedgerError("denied");

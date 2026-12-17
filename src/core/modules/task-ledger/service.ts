@@ -8,6 +8,7 @@ import { lockOwner } from "../../identity/owner-lock.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Speaker } from "../../identity/speakers.ts";
 import { type Actor, type Book, bindActor, type LedgerHost } from "./access.ts";
+import { readCampaign } from "./campaigns.ts";
 import {
 	applyChange,
 	command,
@@ -114,10 +115,16 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		}
 		// Only the issuing view can settle a recorded reply with this exact lease.
 		const leases = new WeakMap<object, string>();
+		const opener = (start: Opening) => view(authorize, speakerId, owner, start);
 		const scoped: TaskLedgerView = {
-			startDraft: draftStarter(sql, host, owner, (start) =>
-				view(authorize, speakerId, owner, start),
-			),
+			startDraft: draftStarter(sql, host, owner, opener),
+			...(host.campaigns && {
+				startNextCampaign: draftStarter(sql, host, owner, opener, true),
+			}),
+			campaign(conversationId) {
+				text(conversationId);
+				return run((tx, actor) => readCampaign(tx, actor, conversationId));
+			},
 			async create(input = {}) {
 				const values = {
 					title: text(input.title ?? ""),
@@ -224,7 +231,8 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 								throw new TaskLedgerError("denied");
 							if (
 								!issued &&
-								row.work?.initial?.conversationId === conversationId
+								(row.work?.initial?.conversationId === conversationId ||
+									row.campaign_document !== null)
 							)
 								await checkOpening(tx, conversationId);
 							await beginPublication(tx, conversationId, row.version, issued);

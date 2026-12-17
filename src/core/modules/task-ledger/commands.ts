@@ -55,16 +55,15 @@ async function appendEvent(
 	actor: Actor,
 	row: TaskRow | undefined,
 	change: Change,
-	conversationId?: string,
+	link?: { id: string; campaigns: boolean; document?: string },
 ) {
 	if (!row) throw new TaskLedgerError("conflict");
-	const session = change.kind === "newSession";
 	await tx`
 		INSERT INTO ledger_events (team_id, owner_id, task_id, version, at, agent, change,
-			assignment_version, conversation_id, session_agent)
+			assignment_version, conversation_id, session_agent, campaign_enabled, campaign_document)
 		VALUES (${actor.team}, ${actor.owner}, ${row.id}, ${row.version},
 			${row.updated_at}, ${actor.agent}, ${change}::jsonb, ${row.assignment_version},
-			${session ? (conversationId ?? crypto.randomUUID()) : null}, ${session ? row.assignee : null})`;
+			${link?.id ?? null}, ${link ? row.assignee : null}, ${link?.campaigns ?? false}, ${link?.document ?? null})`;
 	return row;
 }
 
@@ -134,7 +133,11 @@ export async function applyChange(
 	id: string,
 	version: number,
 	change: TaskChange,
-	opening?: { conversationId: string; assignmentVersion: number },
+	opening?: {
+		conversationId: string;
+		assignmentVersion: number;
+		again: boolean;
+	},
 ) {
 	const [task]: TaskRow[] = await tx`
 		SELECT t.* FROM ledger_tasks t WHERE ${visible(tx, actor)} AND t.id = ${id} FOR UPDATE`;
@@ -173,17 +176,26 @@ export async function applyChange(
 		task.handoff = change.handoff ?? "";
 		task.progress = "";
 	} else if (change.kind === "newSession") {
-		// The initial assignment has exactly one link, created only by startDraft.
-		// A later assignment (even to the same name) can prepare links as usual.
+		// A saved draft's first assignment never accepts legacy preparation. A
+		// second confirmation targets a dispatched campaign, not a spent opening.
 		const initial = task.work?.initial;
-		if (
+		if (opening?.again) {
+			if (
+				!host.campaigns ||
+				initial?.assignmentVersion !== task.assignment_version ||
+				!(
+					await tx`SELECT 1 FROM ledger_campaigns WHERE conversation_id = ${initial.conversationId}`
+				).length
+			)
+				throw new TaskLedgerError("conflict");
+		} else if (
 			opening
-				? !task.work ||
-					initial ||
-					task.assignment_version !== opening.assignmentVersion
+				? !task.work || initial
 				: task.work &&
 					(!initial || initial.assignmentVersion === task.assignment_version)
 		)
+			throw new TaskLedgerError("conflict");
+		if (opening && task.assignment_version !== opening.assignmentVersion)
 			throw new TaskLedgerError("conflict");
 		if (
 			!task.assignee ||
@@ -191,12 +203,13 @@ export async function applyChange(
 				task.assignee_generation
 		)
 			throw new TaskLedgerError("invalid");
-		if (opening) {
-			if (
-				!task.description.trim() ||
-				Buffer.byteLength(task.description) > 1024 * 1024
-			)
-				throw new TaskLedgerError("invalid");
+		if (
+			opening &&
+			(!task.description.trim() ||
+				Buffer.byteLength(task.description) > 1024 * 1024)
+		)
+			throw new TaskLedgerError("invalid");
+		if (opening && !opening.again) {
 			task.work = {
 				...task.work,
 				initial: {
@@ -227,7 +240,13 @@ export async function applyChange(
 		actor,
 		row,
 		change,
-		opening?.conversationId,
+		kind === "newSession"
+			? {
+					id: opening?.conversationId ?? crypto.randomUUID(),
+					campaigns: host.campaigns === true,
+					...(opening?.again && { document: task.description }),
+				}
+			: undefined,
 	);
 	const result = await detail(tx, actor, recorded);
 	const changed = projection

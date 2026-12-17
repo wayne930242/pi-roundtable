@@ -88,6 +88,30 @@ export const draftAdmissionMigration: Migration = {
 	},
 };
 
+export const campaignAdmissionMigration: Migration = {
+	name: "campaign-admission",
+	async up(sql) {
+		// No inference from old sessions, messages, cards or leases. Old writers also
+		// leave the link on the legacy path. Only repeat drafts need a second confirmation.
+		await sql`ALTER TABLE ledger_events
+			ADD COLUMN IF NOT EXISTS campaign_enabled boolean NOT NULL DEFAULT false CHECK (NOT campaign_enabled OR conversation_id IS NOT NULL),
+			ADD COLUMN IF NOT EXISTS campaign_document text CHECK (campaign_document IS NULL OR campaign_enabled)`;
+		await sql`CREATE INDEX IF NOT EXISTS ledger_request_id ON ledger_turn_requests (request_id)`;
+		// Ownership and assignment follow the immutable conversation event on team moves.
+		await sql`CREATE TABLE IF NOT EXISTS ledger_campaigns (
+			conversation_id text PRIMARY KEY,
+			request_id uuid NOT NULL,
+			message_id text NOT NULL UNIQUE REFERENCES ledger_messages (id),
+			started_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+			brief_version integer NOT NULL CHECK (brief_version > 0),
+			title text NOT NULL,
+			description text NOT NULL,
+			handoff text NOT NULL,
+			FOREIGN KEY (conversation_id, request_id) REFERENCES ledger_turn_requests (conversation_id, request_id)
+		)`;
+	},
+};
+
 export const runnersMigration: Migration = {
 	name: "turn-runners",
 	async up(sql) {

@@ -1,0 +1,87 @@
+import type { TransactionSQL } from "bun";
+import type { Actor } from "./access.ts";
+import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
+import type { LiveLink } from "./reads.ts";
+
+type Campaign = NonNullable<
+	Awaited<ReturnType<NonNullable<TaskLedgerView["campaign"]>>>
+>;
+
+/** The caller holds the task lock. A retried opening must not spend the same
+ * request on a second link, even when a client has refreshed its task revision. */
+export async function checkCampaignRequest(
+	tx: TransactionSQL,
+	actor: Actor,
+	taskId: string,
+	requestId: string,
+) {
+	const [spent] = await tx`SELECT 1 FROM ledger_turn_requests r
+		JOIN ledger_events e USING (conversation_id)
+		WHERE r.request_id = ${requestId} AND e.team_id = ${actor.team}
+		AND e.owner_id = ${actor.owner} AND e.task_id = ${taskId}`;
+	if (spent) throw new TaskLedgerError("conflict");
+}
+
+function authorizedBrief(row: LiveLink): Campaign["brief"] {
+	// The repeat's link follows its confirmed revision by exactly one event.
+	if (row.campaign_document !== null)
+		return {
+			version: row.link_version - 1,
+			title: "",
+			description: row.campaign_document,
+			handoff: "",
+		};
+	const initial = row.work?.initial;
+	if (initial?.assignmentVersion === row.assignment_version)
+		return {
+			version: initial.version,
+			title: "",
+			description: initial.document,
+			handoff: "",
+		};
+	const { version, title, description, handoff } = row;
+	return { version, title, description, handoff };
+}
+
+/** Stage under the dispatch locks, never at publication. An earlier cancelled input
+ * remains in history but cannot become the opening, even if its text is identical. */
+export async function admitCampaign(
+	tx: TransactionSQL,
+	row: LiveLink,
+	requestId: string,
+	turnId: string,
+) {
+	const id = row.conversation_id;
+	const [existing] =
+		await tx`SELECT 1 FROM ledger_campaigns WHERE conversation_id = ${id}`;
+	if (existing) return false;
+	const brief = authorizedBrief(row);
+	const [created] = await tx`INSERT INTO ledger_campaigns
+		(conversation_id, request_id, message_id, brief_version, title, description, handoff)
+		SELECT ${id}, ${requestId}, m.id, ${brief.version}, ${brief.title}, ${brief.description}, ${brief.handoff}
+		FROM ledger_messages m WHERE m.conversation_id = ${id} AND m.turn_id = ${turnId}
+		AND m.role <> 'assistant' RETURNING 1`;
+	if (!created) throw new TaskLedgerError("denied");
+	return true;
+}
+
+/** Same manager and history scope as the opening message. Neither the request id,
+ * the lease nor any source locator belongs in a campaign receipt. */
+export async function readCampaign(
+	tx: TransactionSQL,
+	actor: Actor,
+	id: string,
+): Promise<Campaign | undefined> {
+	if (!actor.manager) throw new TaskLedgerError("denied");
+	const [row]: Campaign[] =
+		await tx`SELECT e.conversation_id AS "conversationId", e.task_id AS "taskId",
+		e.session_agent AS agent, e.assignment_version AS "assignmentVersion", e.at AS "createdAt",
+		c.started_at AS "startedAt",
+		jsonb_build_object('turnId', m.turn_id, 'role', m.role, 'text', m.body) AS opening,
+		jsonb_build_object('version', c.brief_version, 'title', c.title, 'description', c.description, 'handoff', c.handoff) AS brief
+		FROM ledger_events e JOIN ledger_campaigns c USING (conversation_id)
+		JOIN ledger_messages m ON m.id = c.message_id AND m.conversation_id = e.conversation_id
+		WHERE e.team_id = ${actor.team} AND e.owner_id = ${actor.owner} AND e.conversation_id = ${id}
+		FOR KEY SHARE OF e`;
+	return row;
+}

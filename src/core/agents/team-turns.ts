@@ -165,14 +165,18 @@ export class TeamTurns {
 	}
 
 	/** The task claim owns delivery and stop. Nothing is posted to a place of the knight. */
-	answerTask(
+	async answerTask(
 		agent: Agent,
 		scope: AgentTurnScope & { task: NonNullable<AgentTurnScope["task"]> },
 		chain: Chain,
 		text: string,
 		{ confirmed, taskFiles }: { confirmed: boolean; taskFiles: boolean },
 		taskProgress?: TurnExtra["taskProgress"],
+		committed?: Promise<void>,
 	): Promise<TurnResult> {
+		// The dispatch decision and invocation are synchronous under the lease lock.
+		// Never let a new campaign reach the runtime before its ledger commit succeeds.
+		if (committed) await committed;
 		return this.#turn(
 			agent,
 			scope,

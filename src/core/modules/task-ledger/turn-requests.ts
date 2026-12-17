@@ -7,6 +7,7 @@ import {
 import { lockOwner } from "../../identity/owner-lock.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Actor, LedgerHost } from "./access.ts";
+import { admitCampaign, checkCampaignRequest } from "./campaigns.ts";
 import { applyChange } from "./commands.ts";
 import {
 	checkOpening,
@@ -145,8 +146,14 @@ export function turnGuard(
 						row.version !== (change?.result.version ?? admission.version))
 				)
 					throw new TaskLedgerError("conflict");
-				if (!opening && row.work?.initial?.conversationId === id)
+				if (
+					!opening &&
+					(row.work?.initial?.conversationId === id ||
+						row.campaign_document !== null)
+				)
 					await checkOpening(tx, id);
+				if (row.campaign_enabled)
+					await checkCampaignRequest(tx, actor, taskId, requestId);
 				const [inserted] =
 					await tx`INSERT INTO ledger_turn_requests (conversation_id, request_id, lease)
 					VALUES (${id}, ${requestId}, ${lease}) ON CONFLICT DO NOTHING RETURNING 1`;
@@ -175,7 +182,7 @@ export function turnGuard(
 					if (leases.get(handle) !== lease) throw new TaskLedgerError("denied");
 					return handle;
 				},
-				async decide(handle, effect, stopper) {
+				async decide(handle, effect, stopper, dispatch) {
 					const accepted = await run(async (tx, actor) => {
 						const row = await lock(tx, actor, stopper);
 						if (!row || (handle && leases.get(handle) !== lease)) return false;
@@ -185,8 +192,20 @@ export function turnGuard(
 							WHERE r.conversation_id = ${id} AND r.lease = ${lease}
 							AND (c.lease = r.lease OR (${!handle} AND r.pending))
 							AND (${!opening || !handle} OR r.opening_until IS NOT NULL)`;
-						// No await here. The callback commits to dispatch or signals only this invocation.
-						if (!current || !effect(row.version)) return false;
+						if (!current) return false;
+						// Stop and dispatch serialize on the same task lock. A cancelled start
+						// still settles its lease but must never stage a campaign.
+						const staged =
+							!!handle &&
+							!!dispatch &&
+							row.campaign_enabled &&
+							!dispatch.cancelled() &&
+							(await admitCampaign(tx, row, requestId, dispatch.turnId));
+						// A synchronous veto rolls back the tentative admission. Never wait for inference.
+						if (!effect(row.version, staged)) {
+							if (staged) throw new TaskLedgerError("denied");
+							return false;
+						}
 						if ((!handle && current.pending) || (opening && handle))
 							await tx`UPDATE ledger_turn_requests SET pending = false, opening_until = NULL WHERE lease = ${lease}`;
 						return true;

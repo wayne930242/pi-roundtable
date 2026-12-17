@@ -141,6 +141,22 @@ export interface TaskLedgerView {
 		version: number;
 		status: "answered" | "stopped" | "failed";
 	}>;
+	/** Owner only, when campaigns are enabled. Explicitly confirm another outing on the
+	 * original draft assignment after its first dispatch. Never a retry of startDraft. */
+	startNextCampaign?: TaskLedgerView["startDraft"];
+	/** Managers only. The conversation is the campaign's main thread. No result for
+	 * a prepared or legacy link. The brief version is not a task write revision. */
+	campaign?(conversationId: string): Promise<
+		| (TaskSession & {
+				startedAt: Date;
+				opening: { turnId: string; role: "user" | "handoff"; text: string };
+				brief: Pick<
+					TaskSummary,
+					"version" | "title" | "description" | "handoff"
+				>;
+		  })
+		| undefined
+	>;
 	/** A currently assigned session may file an unassigned follow-up. The receipt grants no access. */
 	defer(input: { title: string; description?: string }): Promise<string>;
 	/** Literal search includes past progress, completed and archived tasks unless filtered. Managers also search messages and file names. */

@@ -156,11 +156,12 @@ export async function openTaskConversation(
 				};
 				const checked = await admitted();
 				if (writer) guard(checked);
+				const turnId = crypto.randomUUID();
 				const finish = await writer?.({
 					principalId: checked.speaker.principalId,
 					channel,
 					session: checked.session,
-					turnId: crypto.randomUUID(),
+					turnId,
 					validate: (version) => {
 						guard(checked, version);
 					},
@@ -181,7 +182,8 @@ export async function openTaskConversation(
 					const runtime = options.runtime();
 					return turn.dispatch(
 						lease,
-						(version) => {
+						turnId,
+						(version, committed) => {
 							const agent = guard(live, version);
 							return turns.taskHelpers.during(
 								scope,
@@ -199,6 +201,7 @@ export async function openTaskConversation(
 											taskFiles: finish !== undefined,
 										},
 										progress,
+										committed,
 									),
 							);
 						},

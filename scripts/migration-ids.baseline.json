@@ -48,6 +48,7 @@
 		"task-ledger/turn-runners",
 		"task-ledger/work-drafts",
 		"task-ledger/draft-admission",
+		"task-ledger/campaign-admission",
 		"coding/settings",
 		"line/inbox",
 		"line/messages",

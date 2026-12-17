@@ -6,6 +6,7 @@ import { exited, runnerScope } from "./runner.ts";
 export interface Opening
 	extends Pick<TaskSession, "conversationId" | "assignmentVersion"> {
 	lease: string;
+	again: boolean;
 	admitted(): void;
 	released(): void;
 }
@@ -18,6 +19,7 @@ const lifetime = 60;
 export function draftOpening(
 	sql: SQL,
 	assignmentVersion: number,
+	again: boolean,
 ): Opening & AsyncDisposable {
 	const lease = crypto.randomUUID();
 	let timer: ReturnType<typeof setInterval> | undefined;
@@ -35,6 +37,7 @@ export function draftOpening(
 	return {
 		conversationId: crypto.randomUUID(),
 		assignmentVersion,
+		again,
 		lease,
 		admitted() {
 			timer = setInterval(renew, (lifetime * 1000) / 3);

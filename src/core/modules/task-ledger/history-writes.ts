@@ -156,9 +156,11 @@ export function historyWriter(
 					initial?.assignmentVersion === row.assignment_version
 				) {
 					if (
-						initial.conversationId !== conversationId ||
 						opening?.conversationId !== conversationId ||
-						message.body !== initial.document
+						(opening.again
+							? message.body !== row.campaign_document
+							: initial.conversationId !== conversationId ||
+								message.body !== initial.document)
 					)
 						throw new TaskLedgerError("conflict");
 					// Stop and this append share the task lock. A cancellation after the
