@@ -48,6 +48,25 @@ function interrupt(
 	};
 }
 
+function duringSource(app: App, at: number, revoke: () => Promise<void>) {
+	const original = app.ledger.forOwner;
+	app.ledger.forOwner = (speaker) => {
+		const book = original(speaker);
+		const scope = book.workScope;
+		if (!scope) throw new Error("no task source check");
+		let n = 0;
+		book.workScope = async (...args) => {
+			const result = await scope(...args);
+			if (++n === at) await revoke();
+			return result;
+		};
+		return book;
+	};
+	return () => {
+		app.ledger.forOwner = original;
+	};
+}
+
 async function seed(app: App, prior?: TaskSummary, title = input.title) {
 	const task = await app.book.change(
 		prior ??
@@ -362,6 +381,15 @@ describeDb("owner todo API", () => {
 			expect(
 				await read(`${url}/stop`, { requestId: crypto.randomUUID() }),
 			).toEqual({ stopped: false });
+			const restore = duringSource(app, 1, async () => {
+				app.controls.verify = async () => "other";
+			});
+			try {
+				await denied(await http(`${url}/stop`, stop));
+			} finally {
+				restore();
+				delete app.controls.verify;
+			}
 			expect(app.stops).toHaveLength(0);
 			expect(await read(`${url}/stop`, stop)).toEqual({ stopped: true });
 			expect(await result(await run)).toEqual({ status: "stopped" });
@@ -437,6 +465,38 @@ describeDb("owner todo API", () => {
 		expect(await app.book.todo?.(item.id)).toEqual(item);
 		expect(app.turns.length).toBe(count);
 	});
+
+	for (const [phase, at] of [
+		["write", 1],
+		["dispatch", 2],
+		["receipt", 2],
+		["gate", 2],
+	] as const) {
+		test(`a login or gate change during the ${phase} source check blocks the effect or receipt`, async () => {
+			const { url, item } = await seed(app);
+			const count = app.turns.length;
+			const restore = duringSource(app, at, async () => {
+				if (phase === "gate") app.controls.blocked = true;
+				else app.controls.verify = async () => "other";
+			});
+			try {
+				const response =
+					phase === "dispatch"
+						? await http(`${url}/start`, start())
+						: phase === "gate"
+							? await http(url)
+							: await http(`${url}/discussion`, note);
+				expect(app.turns.length).toBe(count);
+				const saved = await app.book.todo?.(item.id);
+				if (phase === "receipt")
+					expect(saved?.threadId).toEqual(expect.any(String));
+				else expect(saved).toEqual(item);
+				await denied(response);
+			} finally {
+				restore();
+			}
+		});
+	}
 
 	test("a stale reservation cannot launch after reassignment, a missing source or a last-moment veto", async () => {
 		const { url, item, board } = await seed(app);
@@ -553,6 +613,15 @@ describeDb("owner todo login", () => {
 			);
 			await denied(await request(`${board}?${next(page.cursor)}`, b));
 			await result(await request(`${board}?${next(page.cursor)}`, a));
+			const c = await login();
+			const restorePage = duringSource(app, 2, async () => {
+				await sessions.end(c);
+			});
+			try {
+				await denied(await request(url, c));
+			} finally {
+				restorePage();
+			}
 			const count = app.turns.length;
 			let ended: string | undefined;
 			const restore = interrupt(app, async (recheck) => {
