@@ -135,6 +135,8 @@ export const campaignNumbersMigration: Migration = {
 		// below zero before any writer (including an older host) can insert again.
 		// New admissions already serialize under the task lock, so a late dispatch
 		// takes the next place even if its link, request or clock is much older.
+		await sql`ALTER TABLE ledger_events ADD COLUMN IF NOT EXISTS campaign_brief_version integer
+			CHECK (campaign_brief_version IS NULL OR (campaign_brief_version > 0 AND campaign_document IS NOT NULL))`;
 		await sql`ALTER TABLE ledger_campaigns ADD COLUMN IF NOT EXISTS dispatch_order bigint`;
 		await sql`CREATE SEQUENCE IF NOT EXISTS ledger_campaign_dispatch_order OWNED BY ledger_campaigns.dispatch_order`;
 		await sql`WITH historical AS (

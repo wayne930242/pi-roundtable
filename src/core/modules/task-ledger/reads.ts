@@ -34,6 +34,7 @@ interface LinkRow {
 export interface LiveLink extends TaskRow, LinkRow {
 	campaign_enabled: boolean;
 	campaign_document: string | null;
+	campaign_brief_version: number | null;
 	link_version: number;
 }
 
@@ -286,7 +287,7 @@ export async function currentSession(
 	lock: "read" | "write" = "read",
 ) {
 	const [row]: LiveLink[] = await tx`
-		SELECT t.*, s.conversation_id, s.session_agent, s.at, s.campaign_enabled, s.campaign_document, s.version AS link_version
+		SELECT t.*, s.conversation_id, s.session_agent, s.at, s.campaign_enabled, s.campaign_document, s.campaign_brief_version, s.version AS link_version
 		FROM ledger_tasks t JOIN ledger_events s ON s.team_id = t.team_id AND s.owner_id = t.owner_id
 			AND s.task_id = t.id AND s.assignment_version = t.assignment_version AND s.session_agent = t.assignee
 		WHERE ${visible(tx, actor)} AND t.status = 'open' AND s.conversation_id = ${id}

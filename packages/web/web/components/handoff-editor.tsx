@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { type ReactNode, useState, useSyncExternalStore } from "react";
 import type {
 	TaskSummaryView,
 	TaskWorkInput,
@@ -62,7 +62,7 @@ function proof(
 	throw new Error("Mismatched selection");
 }
 
-type Props = { onClose(): void; onMenu?(): void } & (
+type Props = { onClose(): void; onMenu?(): void; tabs?: ReactNode } & (
 	| { flow: string; original?: never; branch?: never }
 	| { flow?: never; original: TaskSummaryView; branch?: never }
 	| { flow?: never; original?: never; branch: Branch }
@@ -83,6 +83,7 @@ function Editor({
 	writes,
 	onClose,
 	onMenu,
+	tabs,
 	board,
 }: Props &
 	NonNullable<ReturnType<typeof useHandoff>> & {
@@ -263,13 +264,14 @@ function Editor({
 									{[
 										title,
 										original && when(original.createdAt, timeZone),
-										t("Not started"),
+										!tabs && t("Not started"),
 									]
 										.filter(Boolean)
 										.join(" · ")}
 								</span>
 							</div>
 						</div>
+						{tabs}
 						{original?.work?.source && (
 							<WorkOrigin source={original.work.source} />
 						)}

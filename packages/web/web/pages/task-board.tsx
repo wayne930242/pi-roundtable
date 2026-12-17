@@ -364,6 +364,10 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		<HandoffEditor
 			key={task.id}
 			original={task}
+			tabs={
+				book?.campaigns &&
+				task.sessions.length > 0 && <CampaignTabs taskId={task.id} />
+			}
 			onClose={() => navigate("tasks")}
 			onMenu={() => setSheet({ mode: "menu", original: task, routeKey })}
 		/>

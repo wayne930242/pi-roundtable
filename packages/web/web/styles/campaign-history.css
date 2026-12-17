@@ -71,8 +71,9 @@
 .campaign-search small {
 	margin-inline-start: auto;
 }
-.campaign-search button[aria-pressed="true"],
-.campaign-mode button[aria-pressed="true"] {
+.task-workspace .campaign-search button[aria-pressed="true"],
+.task-workspace .campaign-mode button[aria-pressed="true"] {
+	font-weight: var(--weight-bold);
 	color: var(--accent);
 	border-color: currentColor;
 	background: var(--task-wash);

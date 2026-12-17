@@ -120,9 +120,9 @@ describeDb("campaign admission at the guarded dispatch", () => {
 			const schema = `campaign_${crypto.randomUUID().replaceAll("-", "")}`;
 			await tx`CREATE SCHEMA ${tx(schema)}`;
 			await tx`SET LOCAL search_path TO ${tx(schema)}`;
-			await tx`CREATE TABLE ledger_events(conversation_id text,team_id text,owner_id text,task_id text,version int)`;
+			await tx`CREATE TABLE ledger_events(conversation_id text,team_id text,owner_id text,task_id text,version int,campaign_document text)`;
 			await tx`CREATE TABLE ledger_campaigns(conversation_id text PRIMARY KEY,started_at timestamptz)`;
-			await tx`INSERT INTO ledger_events VALUES ('a','t','o','first',4),('b','t','o','first',5),('c','t','o','second',2),('d','t','o','first',2)`;
+			await tx`INSERT INTO ledger_events(conversation_id,team_id,owner_id,task_id,version) VALUES ('a','t','o','first',4),('b','t','o','first',5),('c','t','o','second',2),('d','t','o','first',2)`;
 			await tx`INSERT INTO ledger_campaigns VALUES ('b','2026-01-01'), ('c','2025-01-01'),('a','2026-01-01')`;
 			await campaignNumbersMigration.up(nested(tx));
 			await tx`INSERT INTO ledger_campaigns(conversation_id,started_at) VALUES ('d','2024-01-01')`;

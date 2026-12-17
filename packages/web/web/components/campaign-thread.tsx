@@ -28,7 +28,13 @@ import { MessageMarkdown } from "./message-markdown.tsx";
 import { TaskComposer, useTaskDrafts } from "./task-composer.tsx";
 import { TaskPortrait } from "./task-index.tsx";
 
-function CampaignComposer({ record }: { record: CampaignRecord }) {
+function CampaignComposer({
+	record,
+	version,
+}: {
+	record: CampaignRecord;
+	version: number;
+}) {
 	const visit = useWorkVisit();
 	const [board] = useState(() => visit?.memory.board ?? taskMemory());
 	const context = useHandoff();
@@ -130,7 +136,16 @@ function CampaignComposer({ record }: { record: CampaignRecord }) {
 							void send();
 						}}
 					/>
+					{/* Replacing the button cancels a pointer or Space gesture that began
+					    before the owner saw this revision, mode, campaign number or text. */}
 					<button
+						key={JSON.stringify([
+							draftKey,
+							version,
+							record.number,
+							record.total,
+							draft?.text,
+						])}
 						type="submit"
 						aria-label={busy ? t("Sending…") : t("Send")}
 						disabled={busy || !draft?.text.trim()}
@@ -273,7 +288,11 @@ export function CampaignThread({
 					{t("Stop")}
 				</button>
 			) : record.closing ? (
-				<CampaignComposer key={targetKey(record)} record={record} />
+				<CampaignComposer
+					key={targetKey(record)}
+					record={record}
+					version={task.version}
+				/>
 			) : (
 				<TaskComposer chat={chat} draft={drafts} />
 			)}
