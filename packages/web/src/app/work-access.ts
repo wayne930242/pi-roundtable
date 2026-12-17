@@ -54,7 +54,7 @@ async function threadRooms(host: OwnerAppOptions, rooms: Rooms) {
 			to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS born,
 			extract(epoch FROM created_at)::text AS birth
 		FROM web_threads WHERE starts_with(parent, ${`${surface}:`})`;
-	const found = new Map<ChannelKey, Thread>();
+	const candidates: Thread[] = [];
 	for (const row of rows) {
 		const key = channelKey(surface, row.id);
 		if (
@@ -65,9 +65,22 @@ async function threadRooms(host: OwnerAppOptions, rooms: Rooms) {
 			(await host.excluded?.(row.parent))
 		)
 			continue;
-		const room = await rooms.resolve(key);
-		if (room?.kind === "thread" && room.displayName === row.title)
-			found.set(key, row);
+		if (rooms.threadId(key) === row.id) candidates.push(row);
+	}
+	const found = new Map<ChannelKey, Thread>();
+	if (!candidates.length) return found;
+	// Exclusion checks can yield. Recheck existence and title in one read per grant,
+	// including closed and dismissed threads that the room list omits.
+	const ids = database.array(
+		candidates.map((row) => row.id),
+		"TEXT",
+	);
+	const live: Pick<Thread, "id" | "title">[] = await database`
+		SELECT id, title FROM web_threads WHERE id = ANY(${ids})`;
+	const titles = new Map(live.map((row) => [row.id, row.title]));
+	for (const row of candidates) {
+		if (titles.get(row.id) === row.title)
+			found.set(channelKey(surface, row.id), row);
 	}
 	return found;
 }

@@ -87,6 +87,13 @@ export class Rooms {
 		return key.startsWith(`${this.#options.surface}:`);
 	}
 
+	/** The thread id a key could name on this surface, before checking the database. */
+	threadId(key: string): string | undefined {
+		if (!this.ownsKey(key)) return undefined;
+		const id = key.slice(this.#options.surface.length + 1);
+		return THREAD_ID.test(id) ? id : undefined;
+	}
+
 	/** The room a key names, or undefined when it is none of the app's. */
 	async resolve(key: string): Promise<ResolvedRoom | undefined> {
 		if (!this.ownsKey(key)) return undefined;
@@ -117,8 +124,8 @@ export class Rooms {
 					}
 				: undefined;
 		}
-		const id = key.slice(surface.length + 1);
-		if (!THREAD_ID.test(id)) return undefined;
+		const id = this.threadId(key);
+		if (!id) return undefined;
 		const thread = await threads.get(id);
 		// A closed thread stays a room the page can read; nobody can write in it.
 		return thread
