@@ -254,8 +254,16 @@ function withHiddenCalls(
 		const text = hidden.get(part.id);
 		if (text === undefined) return part;
 		changed = true;
-		const { thoughtSignature: _, ...call } = part;
-		return { ...call, arguments: { hidden: text } };
+		// Pi can put the entire malformed input in argumentsError. Keep only
+		// the fields needed to pair and route the call, never parser metadata.
+		const { type, id, name, namespace } = part;
+		return {
+			type,
+			id,
+			name,
+			...(namespace !== undefined && { namespace }),
+			arguments: { hidden: text },
+		};
 	});
 	return changed ? { ...message, content } : undefined;
 }
