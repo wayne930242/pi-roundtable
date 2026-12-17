@@ -365,7 +365,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				dispatch.bind(turn),
 			),
 	};
-	// Only rt requires a live campaign for ordinary task reads and progress too.
+	// Campaign tools require a live campaign for ordinary task reads and progress too.
 	// Keep this factory private to the plugin, not on the public task ledger.
 	function forCampaignTurn(turn: ToolTurn) {
 		if (!turn.agent?.task) throw new TaskLedgerError("denied");
@@ -380,6 +380,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 	return {
 		ledger,
 		forCampaignTurn: host.campaigns ? forCampaignTurn : undefined,
+		itemChannel: dispatch.itemChannel,
 		availability,
 		recover: recovery.start,
 		sweep: archiveSweep(sql, host, publish),

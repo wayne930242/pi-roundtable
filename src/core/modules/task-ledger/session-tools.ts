@@ -5,9 +5,14 @@ import {
 	type TaskToolGroup,
 	taskToolGroup,
 } from "../../agents/task-tool-scope.ts";
-import type { SessionContext, SessionTool } from "../../domain/sessions.ts";
+import type {
+	ChannelKey,
+	SessionContext,
+	SessionTool,
+} from "../../domain/sessions.ts";
 import { TASK_TOOL_GROUP } from "../../domain/task-channel.ts";
 import type { LedgerToolName } from "../../domain/task-tool-names.ts";
+import { todoSupport } from "../../domain/todo-runtime.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
 import type { AgentServer } from "../../plugin-api/services.ts";
 import { ToolRefusal, toolTurn } from "../../plugin-api/tool-turn.ts";
@@ -18,6 +23,13 @@ import {
 	TaskLedgerError,
 	type TaskLedgerView,
 } from "./ledger.ts";
+import {
+	itemDescription,
+	itemInput,
+	todo,
+	todoDescription,
+	todoInput,
+} from "./todo-tool.ts";
 import { campaignTurn } from "./turn-requests.ts";
 
 const unavailable = "This task is not available here.";
@@ -145,6 +157,7 @@ export function ledgerTools(
 	ledger: TaskLedger,
 	server: AgentServer,
 	forCampaignTurn?: (turn: ToolTurn) => TaskLedgerView,
+	itemChannel?: () => ChannelKey | undefined,
 ) {
 	function groupOf(session: SessionContext) {
 		if (
@@ -177,33 +190,51 @@ export function ledgerTools(
 			// Conditional tools must not be required by preflight's ordinary sessions.
 			snapshot: () => {
 				const grant = campaignTurn.getStore();
+				const item = name === "todo" ? itemChannel?.() : undefined;
+				const campaign = name === "rt" || name === "todo";
 				const enabled =
-					name !== "rt" || (grant?.ledger === ledger && !grant.signal.aborted);
+					!campaign || (grant?.ledger === ledger && !grant.signal.aborted);
 				return {
-					revision: enabled ? 0 : 1,
-					groups: enabled ? [{ name: group, tools: [name] }] : [],
+					revision: item ? 2 : enabled ? 0 : 1,
+					groups: !item && enabled ? [{ name: group, tools: [name] }] : [],
 					factory(session) {
-						if (
-							!enabled ||
-							groupOf(session) !== group ||
-							(name === "rt" &&
-								grant?.conversationId !== session.agent?.task?.conversationId)
-						)
-							return null;
+						function inScope() {
+							if (item)
+								return (
+									itemChannel?.() === item &&
+									session.kind === "agent" &&
+									session.homeChannel === item &&
+									session.turnChannel === item &&
+									session.agent?.session === item &&
+									session.agent.home === item &&
+									!session.agent.task &&
+									!session.agent.group
+								);
+							if (!enabled || groupOf(session) !== group) return false;
+							if (!campaign) return true;
+							const live = campaignTurn.getStore();
+							return (
+								live?.ledger === ledger &&
+								!live.signal.aborted &&
+								live.conversationId === session.agent?.task?.conversationId
+							);
+						}
+						if (!inScope()) return null;
 						return (pi) =>
 							pi.registerTool({
 								name,
 								label: name,
-								description,
-								parameters,
-								...(name === "rt" && { executionMode: "sequential" as const }),
+								description: item ? itemDescription : description,
+								parameters: item ? itemInput : parameters,
+								...(campaign && { executionMode: "sequential" as const }),
 								async execute(callId, input, signal) {
 									const turn = toolTurn(session, signal, callId);
 									// Capture the reader before any await. Even refused calls have private arguments.
 									const details = { privateTo: turn.speaker?.principalId };
 									try {
 										if (
-											groupOf(session) !== group ||
+											!inScope() ||
+											(item && turn.provenance !== "handoff") ||
 											!allowsTaskTools(
 												group,
 												turn.speaker,
@@ -214,7 +245,7 @@ export function ledgerTools(
 											throw new ToolRefusal(unavailable);
 										// Pi validates these arguments against the same schema it registered.
 										const book =
-											name === "rt"
+											campaign && !item
 												? forCampaignTurn?.(turn)
 												: ledger.forTurn(turn);
 										if (!book) throw new ToolRefusal(unavailable);
@@ -384,6 +415,17 @@ export function ledgerTools(
 				rt,
 			),
 		);
+	if (forCampaignTurn && todoSupport.hosts.has(server.runtime)) {
+		const contribution = tool(
+			TASK_TOOL_GROUP,
+			"todo",
+			todoDescription,
+			todoInput,
+			todo,
+		);
+		todoSupport.tools.add(contribution);
+		sessionTools.push(contribution);
+	}
 	return { sessionTools, toolTiers };
 }
 

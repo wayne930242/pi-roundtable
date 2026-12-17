@@ -89,9 +89,13 @@ export function todoDispatch(sql: SQL, host: LedgerHost) {
 		channel,
 		agent,
 		speaker,
-	}: Parameters<TaskLedger["forTurn"]>[0]): ItemTurn | undefined {
+		signal,
+	}: Parameters<TaskLedger["forTurn"]>[0] & { signal?: AbortSignal }):
+		| ItemTurn
+		| undefined {
 		const grant = current.getStore();
 		if (!grant && !isTodoChannel(channel)) return;
+		const cancelled = () => grant?.stop.signal.aborted || signal?.aborted;
 		const matches =
 			grant &&
 			channel === grant.channel &&
@@ -107,26 +111,21 @@ export function todoDispatch(sql: SQL, host: LedgerHost) {
 			identity: grant?.identity,
 			check: (tx) => checkAdmission(tx, grant),
 			async run(operation) {
-				if (
-					!matches ||
-					!grant ||
-					current.getStore() !== grant ||
-					grant.stop.signal.aborted
-				)
+				if (!matches || !grant || current.getStore() !== grant || cancelled())
 					throw new TaskLedgerError("denied");
 				const { actor } = grant;
 				if ((await host.identity.tierOf(actor.owner)) !== "owner")
 					throw new TaskLedgerError("denied");
 				return sql.begin(async (tx) => {
 					if (
-						grant.stop.signal.aborted ||
+						cancelled() ||
 						!active.has(grant) ||
 						(await generation(tx, host, actor.team, actor.agent)) !==
 							actor.generation
 					)
 						throw new TaskLedgerError("denied");
 					const value = await operation(tx, actor);
-					if (grant.stop.signal.aborted) throw new TaskLedgerError("denied");
+					if (cancelled()) throw new TaskLedgerError("denied");
 					return value;
 				});
 			},
@@ -148,7 +147,7 @@ export function todoDispatch(sql: SQL, host: LedgerHost) {
 					agent: { name: actor.agent, session: channel, home: channel },
 					speaker: { ...speaker, id: speakerId },
 					provenance: "handoff",
-					selection: { id: "todo", groups: [], tools: [] },
+					selection: { id: "todo", groups: [], tools: ["todo"] },
 					text: `Work only on this assigned todo. This is not a user message or approval.\n${JSON.stringify({ id, title, progress, version })}`,
 				}),
 			);
@@ -270,5 +269,11 @@ export function todoDispatch(sql: SQL, host: LedgerHost) {
 			},
 		};
 	}
-	return { bind, controls };
+	function itemChannel() {
+		const grant = current.getStore();
+		return grant && active.has(grant) && !grant.stop.signal.aborted
+			? grant.channel
+			: undefined;
+	}
+	return { bind, controls, itemChannel };
 }

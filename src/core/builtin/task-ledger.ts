@@ -51,19 +51,25 @@ export function taskLedger({
 		setup(context) {
 			const { services } = context;
 			const server = services.get(AGENTS);
-			const { ledger, forCampaignTurn, availability, recover, sweep } =
-				ledgerService(context.database(), {
-					identity: services.get(IDENTITY),
-					server,
-					campaigns,
-				});
+			const {
+				ledger,
+				forCampaignTurn,
+				itemChannel,
+				availability,
+				recover,
+				sweep,
+			} = ledgerService(context.database(), {
+				identity: services.get(IDENTITY),
+				server,
+				campaigns,
+			});
 			// The CLI and a project's plugins may load different copies of the package.
 			const directory: typeof server.directory &
 				Partial<Pick<PgAgentStore, "projectAvailabilityWith">> =
 				server.directory;
 			directory.projectAvailabilityWith?.(availability);
 			services.provide(TASK_LEDGER, ledger);
-			const tools = ledgerTools(ledger, server, forCampaignTurn);
+			const tools = ledgerTools(ledger, server, forCampaignTurn, itemChannel);
 			const recovery = { name: "task-recovery", start: recover };
 			if (!autoArchive) return { ...tools, services: [recovery] };
 			return {

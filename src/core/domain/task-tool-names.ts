@@ -13,6 +13,7 @@ export const LEDGER_TOOLS = [
 	"task_reopen",
 	"task_report",
 	"task_search",
+	"todo",
 ] as const;
 
 export type LedgerToolName = (typeof LEDGER_TOOLS)[number];

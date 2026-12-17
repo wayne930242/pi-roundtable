@@ -1,5 +1,6 @@
 import type { TurnConversation, TurnRequest } from "../domain/ports.ts";
 import { isTodoChannel } from "../domain/task-channel.ts";
+import { todoSupport } from "../domain/todo-runtime.ts";
 import type { OwnerIdentity } from "../identity/owner-identity.ts";
 import type { ConfirmationGate } from "./extensions/confirmation-gate.ts";
 import { loadsMemory } from "./extensions/private-memory.ts";
@@ -27,7 +28,22 @@ export function selectTurn(
 	const pending = request.confirmed
 		? gate.releasable(request.speaker)
 		: gate.pending();
-	const registered = new Set(session.getAllTools().map((tool) => tool.name));
+	const tools = session.getAllTools();
+	const registered = new Set(tools.map((tool) => tool.name));
+	const isolated = isTodoChannel(request.channel);
+	// Pi keeps the first registration on a name clash. Do not select an
+	// unrelated package's todo for the ledger, even if it loaded first.
+	const todo = tools.find((tool) => tool.name === "todo");
+	if (todo && (isolated || request.agent?.task)) {
+		const ledger = factory.plan.tools.find((tool) =>
+			todoSupport.tools.has(tool),
+		);
+		if (
+			(isolated || ledger) &&
+			(!ledger || todo.sourceInfo.path !== `<inline:${ledger.name}>`)
+		)
+			registered.delete("todo");
+	}
 	// The speaker's tier limits the tools.
 	const { tier } = request.speaker;
 	// An approving turn also has the held calls' tools, which a dispatched worker may have used.
@@ -38,8 +54,12 @@ export function selectTurn(
 		tier !== "owner";
 	// Single-item dispatches must not inherit the implicit attachment, image
 	// or approval tools that an ordinary session adds to the requested tools.
-	const wanted = isTodoChannel(request.channel)
-		? []
+	const wanted = isolated
+		? request.provenance === "handoff" &&
+			tier === "owner" &&
+			request.selection.tools.includes("todo")
+			? ["todo"]
+			: []
 		: turnTools(
 				{
 					selected: factory.toolsFor(
