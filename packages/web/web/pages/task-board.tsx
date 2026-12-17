@@ -61,6 +61,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	const data = useTaskBook(
 		owner,
 		segment || rail ? undefined : (visit?.routeKey ?? routeKey),
+		!!rail,
 	);
 	const { book, task, history, selection, session, denied } = data;
 	const pages = useWorkPages(data.grant, data.listed, routeKey);

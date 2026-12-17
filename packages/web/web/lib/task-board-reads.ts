@@ -223,9 +223,16 @@ function useHistory(
 		: undefined;
 }
 
-export function useTaskBook(owner: string, routeKey: string | undefined) {
+export function useTaskBook(
+	owner: string,
+	routeKey: string | undefined,
+	rail = false,
+) {
 	const { grant, denied } = useGrant(owner);
-	const cards = useTaskStatus(!denied);
+	const [accepted, setAccepted] = useState<TaskGrant>();
+	// A direct room is not the coordinator. Its sidebar needs task status only
+	// after the workspace listing itself has been authorized for this login.
+	const cards = useTaskStatus(!denied && (!rail || accepted === grant));
 	const { version } = useLive();
 	const [revision, setRevision] = useState(0);
 	const refresh = useCallback(() => setRevision((n) => n + 1), []);
@@ -235,7 +242,6 @@ export function useTaskBook(owner: string, routeKey: string | undefined) {
 	);
 	const [listed, setBook] = useState<TasksView>();
 	const currentGrant = useRef<TaskGrant>(undefined);
-	const [accepted, setAccepted] = useState<TaskGrant>();
 	const record = useCallback(
 		(task: TaskSummaryView) => setBook((held) => replaceTask(held, task)),
 		[],
