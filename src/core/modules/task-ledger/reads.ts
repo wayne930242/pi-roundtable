@@ -13,6 +13,7 @@ export interface TaskRow {
 	title: string;
 	description: string;
 	status: TaskSummary["status"];
+	standing_request_id: string | null;
 	assignee: string | null;
 	assignee_generation: string | null;
 	assignment_version: number;
@@ -77,6 +78,7 @@ function summary(
 		id: t.id,
 		version: t.version,
 		status: t.status,
+		...(actor.manager && t.standing_request_id && { standing: true as const }),
 		title: pinned?.title ?? (receiving ? "" : t.title),
 		description:
 			pinned?.description ?? (receiving ? initial.document : t.description),

@@ -13,10 +13,10 @@ const transition = { code: "transition" };
 const closing = { result: "checked", evidence: "row 1", unfinished: [] };
 const once = { kind: "once", date: "2099-01-02", time: "15:30" } as const;
 const weekly = {
-	kind: "weekly",
+	kind: "weekly" as const,
 	weekdays: ["tue" as const],
 	time: "08:00",
-} as const;
+};
 const brief =
 	"Check every incoming draft. Record missing sources. Do not send.";
 const submit = () => ({
@@ -215,7 +215,9 @@ describeDb("owner confirmation and a single standing board", () => {
 			).toMatchObject({ threadId: note.threadId, comments: [note] });
 		});
 		await during(h, b.id, async (v) => {
-			await expect(v.todo?.(work.id)).rejects.toMatchObject(denied);
+			expect((await v.listTodosPage?.(page(b.id)))?.todos).toEqual([sibling]);
+			const [foreign] = await Promise.allSettled([v.todo?.(work.id)]);
+			expect(foreign).toMatchObject({ status: "rejected", reason: denied });
 			expect(await v.closeCampaign?.(closing)).toMatchObject(closing);
 		});
 	}, 20_000);
@@ -253,7 +255,7 @@ describeDb("owner confirmation and a single standing board", () => {
 		});
 		await during(h, second, async (v) => {
 			expect((await v.listTodosPage?.(page(second)))?.todos).toEqual([
-				await h.book.todo?.(item.id),
+				must(await h.book.todo?.(item.id)),
 			]);
 			const child = must(
 				await v.createTodo?.({
@@ -304,7 +306,7 @@ describeDb("owner confirmation and a single standing board", () => {
 		for (const v of [
 			linked,
 			coordinator,
-			h.ledger.forOwner({ ...h.speaker, tier: "guest" }),
+			h.ledger.forOwner({ ...h.speaker, tier: "admin" }),
 		])
 			await expect(v.confirmStanding?.(input)).rejects.toMatchObject(denied);
 		await during(h, a.id, async (v) => {
@@ -341,6 +343,18 @@ describeDb("owner confirmation and a single standing board", () => {
 			campaigns: false,
 		});
 		expect(off.ledger.forOwner(h.speaker).confirmStanding).toBeUndefined();
+		const team = Object.create(h.server.team, {
+			taskConversation: { value: undefined },
+		});
+		const legacy = ledgerService(h.sql, {
+			identity: h.identity,
+			server: { ...h.server, team },
+			campaigns: true,
+		});
+		await expect(
+			legacy.ledger.forOwner(h.speaker).confirmStanding?.(input),
+		).rejects.toMatchObject(denied);
+		expect(await h.book.get(b.task.id)).toEqual(b.task);
 		const replaced = await h.book.change(b.task, {
 			kind: "assign",
 			agent: "guide",
@@ -422,6 +436,120 @@ describeDb("owner confirmation and a single standing board", () => {
 		expect((await h.book.get(task.id))?.sessions).toEqual(task.sessions);
 		expect(h.runtime.turns).toHaveLength(turns);
 		await expect(add(h, id, "no")).rejects.toMatchObject(transition);
+	});
+
+	test("changing the task assignee revokes the old outing but does not reassign or dispatch its items", async () => {
+		const h = await boot();
+		const { task, id } = await outing(h);
+		const request = await ask(h, task.id, id);
+		const other = await ask(h, task.id);
+		const item = await add(h, id, "private");
+		const hidden = await add(h, id, "also private");
+		const thread = must(await h.book.commentTodo?.(item, "old note"));
+		const input = { ...choice(task, request, id), assignee: "guide" };
+		const turns = h.runtime.turns.length;
+		expect(await h.book.confirmStanding?.(input)).toMatchObject({
+			status: "confirmed",
+		});
+		expect(h.runtime.turns).toHaveLength(turns);
+		expect(await h.book.resolveSession(id)).toBeUndefined();
+		const updated = must(await h.book.get(task.id));
+		expect(updated.assignee).toBe("guide");
+		expect(updated.assignmentVersion).toBeGreaterThan(task.assignmentVersion);
+		expect(await h.book.todo?.(item.id)).toMatchObject({
+			assignee: "scout",
+			threadId: thread.threadId,
+		});
+		await expect(
+			h.book.confirmStanding?.(choice(updated, other, null)),
+		).rejects.toMatchObject(conflict);
+		const next = await outing(h, updated);
+		await during(h, next.id, async (v) => {
+			expect((await v.listTodosPage?.(page(next.id)))?.todos).toEqual([]);
+			await expect(v.todo?.(item.id)).rejects.toMatchObject(denied);
+			await expect(
+				v.todoDiscussionPage?.({ id: item.id, limit: 1 }),
+			).rejects.toMatchObject(denied);
+		});
+		const before = h.runtime.turns.length;
+		const assigned = must(await h.book.assignTodo?.(item, "guide"));
+		expect(h.runtime.turns).toHaveLength(before);
+		let checked = false;
+		h.runtime.during = async ({ agent, speaker, channel }) => {
+			const v = h.ledger.forTurn({ agent, speaker, channel });
+			expect(
+				await v.todoDiscussionPage?.({ id: item.id, limit: 1 }),
+			).toMatchObject({ threadId: thread.threadId, comments: [thread] });
+			await expect(v.todo?.(hidden.id)).rejects.toMatchObject(denied);
+			await expect(v.get(task.id)).rejects.toMatchObject(denied);
+			await expect(v.history(id)).rejects.toMatchObject(denied);
+			await expect(v.listTodosPage?.(page(next.id))).rejects.toMatchObject(
+				denied,
+			);
+			expect((await v.completeTodo?.(assigned, "recorded"))?.result).toBe(
+				"recorded",
+			);
+			checked = true;
+		};
+		expect(await h.book.startTodo?.(assigned, crypto.randomUUID())).toBe(
+			"answered",
+		);
+		expect(checked).toBe(true);
+		expect(await board(h, task.id)).toEqual([hidden]);
+	});
+
+	test("explicit null before any outing, one-time timing, and no auto-archive or implicit run", async () => {
+		const h = await boot();
+		const task = await h.book.create({ work: {}, description: "one check" });
+		const request = await ask(h, task.id);
+		const input = { ...choice(task, request, null), schedules: [once] };
+		const attempts = await Promise.allSettled([
+			h.book.confirmStanding?.({ ...input, source: crypto.randomUUID() }),
+			h.book.confirmStanding?.({
+				...input,
+				schedules: [{ ...once, instant: "2099-01-02T01:01:00.000Z" }],
+			}),
+		]);
+		expect(attempts[0]).toMatchObject({
+			status: "rejected",
+			reason: transition,
+		});
+		expect(attempts[1]).toMatchObject({ status: "rejected", reason: invalid });
+		expect(await h.book.confirmStanding?.(input)).toMatchObject({
+			status: "confirmed",
+		});
+		expect(await h.book.standingSettings?.(task.id)).toMatchObject(input);
+		await ledgerService(h.sql, {
+			server: h.server,
+			identity: h.identity,
+		}).sweep(
+			{ all: async () => [] },
+			h.queue,
+			new Date("2100-01-01T00:00:00Z"),
+		);
+		const updated = must(await h.book.get(task.id));
+		expect(updated).toMatchObject({
+			status: "open",
+			standing: true,
+			sessions: [],
+			assignee: "scout",
+		});
+		expect(h.runtime.turns).toHaveLength(0);
+		const disabled = ledgerService(h.sql, {
+			identity: h.identity,
+			server: h.server,
+			campaigns: false,
+		});
+		await expect(
+			disabled.ledger.forOwner(h.speaker).startDraft(updated, submit()),
+		).rejects.toMatchObject(denied);
+		expect(h.runtime.turns).toHaveLength(0);
+		const start = await h.book.startDraft(updated, submit());
+		expect(await h.book.campaign?.(start.session.conversationId)).toMatchObject(
+			{ opening: { text: brief } },
+		);
+		const item = await add(h, start.session.conversationId, "first");
+		expect(await board(h, task.id)).toEqual([item]);
 	});
 
 	test("a late database abort rolls everything back; reboot and a team move preserve exact settings and the live item grant", async () => {

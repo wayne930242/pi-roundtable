@@ -2,6 +2,7 @@ import type { ReplyFile } from "../../domain/conversation.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Speaker } from "../../identity/speakers.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
+import type { Recurrence } from "../schedules/recurrence.ts";
 
 /** A link into the runtime, never a transcript or a grant to open one. */
 export interface TaskSession {
@@ -18,6 +19,8 @@ export interface TaskSummary {
 	title: string;
 	description: string;
 	status: "open" | "completed" | "archived";
+	/** Managers only. The board survives the last scheduled run. */
+	standing?: true;
 	assignee: string | null;
 	/** The version that began this assignment, even when the agent name repeats. */
 	assignmentVersion: number;
@@ -222,6 +225,26 @@ export interface TaskLedgerView {
 		request: { id: string; version: number },
 		decision: "refuse" | "cancel",
 	): ReturnType<NonNullable<TaskLedgerView["requestStanding"]>>;
+	/** Owner only. Confirm the request and task revisions shown. Pick one actual open
+	 * campaign, or null if none is open. A source closed after finishing all work
+	 * is also valid. Save timing in the host zone; this operation never dispatches. */
+	confirmStanding?(input: {
+		id: string;
+		version: number;
+		taskId: string;
+		taskVersion: number;
+		source: string | null;
+		document: string;
+		assignee: string;
+		schedules: readonly Recurrence[];
+	}): ReturnType<NonNullable<TaskLedgerView["requestStanding"]>>;
+	/** Owner only. Immutable confirmation, not a live schedule or permission to run. */
+	standingSettings?(taskId: string): Promise<
+		| (Parameters<NonNullable<TaskLedgerView["confirmStanding"]>>[0] & {
+				timeZone: string;
+		  })
+		| undefined
+	>;
 	/** Managers only. An owner request without an origin names no campaign. */
 	standingRequest?(id: string): Promise<
 		| ({ id: string; taskId: string; createdAt: Date } & (
@@ -238,7 +261,11 @@ export interface TaskLedgerView {
 		  ) &
 				(
 					| { status: "pending"; version: 1; decidedAt: null }
-					| { status: "refused" | "cancelled"; version: 2; decidedAt: Date }
+					| {
+							status: "refused" | "cancelled" | "confirmed";
+							version: 2;
+							decidedAt: Date;
+					  }
 				))
 		| undefined
 	>;
@@ -279,7 +306,7 @@ export interface TaskLedgerView {
 		)
 	>;
 	/** Managers assign. A live campaign worker can register only itself. Dependencies
-	 * must already exist in this campaign, so a new edge cannot form a cycle. */
+	 * must already exist on this board, so a new edge cannot form a cycle. */
 	createTodo?(input: {
 		conversationId: string;
 		title: string;
@@ -322,6 +349,13 @@ export interface TaskLedgerView {
 			todos: Awaited<ReturnType<NonNullable<TaskLedgerView["todo"]>>>[];
 		} & ({ more: true; cursor: string } | { more: false; cursor?: never })
 	>;
+	/** Managers only. Unfinished standing work even between campaigns. */
+	listStandingTodosPage?(filter: {
+		taskId: string;
+		query?: string;
+		limit: number;
+		cursor?: string;
+	}): ReturnType<NonNullable<TaskLedgerView["listTodosPage"]>>;
 	/** Only the first comment creates a thread. Comments do not change the work revision. */
 	commentTodo?(
 		item: { id: string; assignmentVersion: number },

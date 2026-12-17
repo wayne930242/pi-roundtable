@@ -79,6 +79,14 @@ export function todoOperations(
 				board(scope, query, history, limit, cursor),
 			);
 		},
+		async listStandingTodosPage(input) {
+			const taskId = required(input?.taskId);
+			const { limit, cursor, query = "" } = input;
+			text(query);
+			return run({ taskId }, "read", (scope) =>
+				board(scope, query, false, limit, cursor),
+			);
+		},
 		async todoDiscussionPage(input) {
 			if (!input) throw new TaskLedgerError("invalid");
 			const { id, limit, cursor } = input;
@@ -103,17 +111,23 @@ export function todoOperations(
 				throw new TaskLedgerError("invalid");
 			return run({ conversationId }, "write", async (scope) => {
 				writable(scope);
-				const { tx, accessible } = scope;
+				const { tx, accessible, standing } = scope;
 				const assigned = await recipient(scope, host, assignee);
 				const id = crypto.randomUUID();
-				await tx`INSERT INTO ledger_todos(id,conversation_id,title,assignee,assignee_generation)
-					VALUES (${id},${conversationId},${title},${assignee},${assigned})`;
+				await tx`INSERT INTO ledger_todos(id,conversation_id,title,assignee,assignee_generation,standing_request_id)
+					VALUES (${id},${conversationId},${title},${assignee},${assigned},${standing})`;
 				if (deps.length) {
 					const linked =
 						await tx`INSERT INTO ledger_todo_dependencies(conversation_id,item_id,prerequisite)
 						SELECT ${conversationId},${id},p.id FROM (${accessible}) p
-						WHERE p.id IN ${tx(deps)} RETURNING prerequisite`;
-					if (linked.length !== deps.length)
+						WHERE p.id IN ${tx(deps)} AND p.conversation_id=${conversationId} RETURNING prerequisite`;
+					const carried =
+						standing && linked.length < deps.length
+							? await tx`INSERT INTO ledger_standing_dependencies(request_id,item_id,prerequisite)
+						SELECT ${standing},${id},p.id FROM (${accessible}) p
+						WHERE p.id IN ${tx(deps)} AND p.conversation_id<>${conversationId} RETURNING prerequisite`
+							: [];
+					if (linked.length + carried.length !== deps.length)
 						throw new TaskLedgerError("denied");
 				}
 				return one(scope, id);
@@ -126,11 +140,13 @@ export function todoOperations(
 			return run({ id }, "write", async (scope) => {
 				if (!scope.actor.manager) throw new TaskLedgerError("denied");
 				writable(scope, await one(scope, id), version);
-				const { tx, conversationId } = scope;
+				const { tx, actor, taskId } = scope;
 				const assigned = await recipient(scope, host, assignee);
 				await tx`UPDATE ledger_todos SET assignee=${assignee},assignee_generation=${assigned},
 					version=version+1, assignment_version=version+1, activity_at=clock_timestamp(),
-					assigned_after=(SELECT coalesce(max(admission),0) FROM ledger_turn_requests WHERE conversation_id=${conversationId})
+					assigned_after=(SELECT coalesce(max(r.admission),0) FROM ledger_turn_requests r
+						JOIN ledger_events e USING (conversation_id)
+						WHERE e.team_id=${actor.team} AND e.owner_id=${actor.owner} AND e.task_id=${taskId})
 					WHERE id=${id}`;
 				return one(scope, id);
 			});

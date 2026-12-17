@@ -138,6 +138,7 @@ export async function applyChange(
 		assignmentVersion: number;
 		again: boolean;
 	},
+	standingRequestId?: string,
 ) {
 	const [task]: TaskRow[] = await tx`
 		SELECT t.* FROM ledger_tasks t WHERE ${visible(tx, actor)} AND t.id = ${id} FOR UPDATE`;
@@ -176,6 +177,12 @@ export async function applyChange(
 		task.handoff = change.handoff ?? "";
 		task.progress = "";
 	} else if (change.kind === "newSession") {
+		// A legacy link would silently bypass the standing board at dispatch.
+		if (
+			task.standing_request_id &&
+			(!host.campaigns || !host.server.team.taskConversation?.withSubmission)
+		)
+			throw new TaskLedgerError("denied");
 		// A saved draft's first assignment never accepts legacy preparation. A
 		// second confirmation targets a dispatched campaign, not a spent opening.
 		const initial = task.work?.initial;
@@ -226,12 +233,19 @@ export async function applyChange(
 	} else if (change.kind === "edit") {
 		task.title = change.title;
 		task.description = change.description;
+		if (standingRequestId) {
+			if (actor.agent !== null || task.standing_request_id)
+				throw new TaskLedgerError("conflict");
+			task.standing_request_id = standingRequestId;
+			// An old assignment note is not part of the newly confirmed document.
+			task.handoff = "";
+		}
 	} else if (change.kind === "progress") task.progress = change.text;
 	const [row]: TaskRow[] = await tx`
 		UPDATE ledger_tasks t SET status = ${status}, version = version + 1, updated_at = clock_timestamp(),
 			title = ${task.title}, description = ${task.description}, assignee = ${task.assignee},
 			assignee_generation = ${task.assignee_generation}, assignment_version = ${task.assignment_version},
-			handoff = ${task.handoff}, progress = ${task.progress},
+			handoff = ${task.handoff}, progress = ${task.progress}, standing_request_id = ${task.standing_request_id},
 			work = ${opening ? tx`${task.work}::jsonb` : tx`t.work`}
 		WHERE ${visible(tx, actor)} AND t.id = ${id} AND t.version = ${version}
 		RETURNING *`;

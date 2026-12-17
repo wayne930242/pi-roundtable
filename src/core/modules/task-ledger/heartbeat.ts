@@ -32,6 +32,7 @@ async function stillQuiet(
 	const [locked] = await tx`
 		SELECT 1 FROM ledger_tasks t WHERE ${visible(tx, actor)} AND t.id = ${task.id}
 			AND t.version = ${task.version} AND t.status <> 'archived' AND t.updated_at <= ${cutoff}
+			AND t.standing_request_id IS NULL
 		FOR UPDATE SKIP LOCKED`;
 	if (!locked) return false;
 	// The built-in store shares this database. Read every linked schedule in the
@@ -97,6 +98,7 @@ export function archiveSweep(
 						AND e.conversation_id IS NOT NULL
 				) AS conversations
 				FROM ledger_tasks t WHERE t.team_id = ${teamId} AND t.owner_id = ${owner.id}
+					AND t.standing_request_id IS NULL
 					AND ((status = 'completed' AND updated_at <= ${completed})
 						OR (status = 'open' AND updated_at <= ${inactive}))`;
 			if (!tasks.length) continue;

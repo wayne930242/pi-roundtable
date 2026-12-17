@@ -35,3 +35,40 @@ export const standingRequestsMigration: Migration = {
 		)`;
 	},
 };
+
+export const standingTransferMigration: Migration = {
+	name: "standing-transfer",
+	async up(sql) {
+		// Existing decisions remain terminal. The confirmed payload is immutable,
+		// unlike the schedule lifecycle that will consume it.
+		await sql`ALTER TABLE ledger_standing_decisions
+			ADD COLUMN IF NOT EXISTS settings jsonb,
+			DROP CONSTRAINT IF EXISTS ledger_standing_decisions_status_check`;
+		await sql`ALTER TABLE ledger_standing_decisions ADD CONSTRAINT ledger_standing_decisions_status_check
+			CHECK ((status IN ('refused','cancelled') AND settings IS NULL) OR
+				(status='confirmed' AND settings IS NOT NULL AND jsonb_typeof(settings)='object'))`;
+		await sql`ALTER TABLE ledger_tasks ADD COLUMN IF NOT EXISTS standing_request_id text UNIQUE
+			REFERENCES ledger_standing_decisions (request_id)`;
+		// Membership is separate from the immutable admission and original item
+		// provenance. These global IDs already follow their parent on team moves.
+		await sql`CREATE TABLE IF NOT EXISTS ledger_standing_outings (
+			conversation_id text PRIMARY KEY REFERENCES ledger_campaigns (conversation_id),
+			request_id text NOT NULL REFERENCES ledger_standing_decisions (request_id)
+		)`;
+		await sql`ALTER TABLE ledger_todos ADD COLUMN IF NOT EXISTS standing_request_id text
+			REFERENCES ledger_standing_decisions (request_id)`;
+		await sql`CREATE INDEX IF NOT EXISTS ledger_standing_board ON ledger_todos
+			(standing_request_id,ordinal DESC) WHERE standing_request_id IS NOT NULL`;
+		// Keep the old same-campaign FK for existing edges, including prerequisites
+		// completed before transfer. New cross-outing edges require one board.
+		await sql`CREATE UNIQUE INDEX IF NOT EXISTS ledger_standing_item ON ledger_todos (standing_request_id,id)`;
+		await sql`CREATE TABLE IF NOT EXISTS ledger_standing_dependencies (
+			request_id text NOT NULL,
+			item_id text NOT NULL,
+			prerequisite text NOT NULL CHECK (prerequisite <> item_id),
+			PRIMARY KEY (item_id,prerequisite),
+			FOREIGN KEY (request_id,item_id) REFERENCES ledger_todos (standing_request_id,id),
+			FOREIGN KEY (request_id,prerequisite) REFERENCES ledger_todos (standing_request_id,id)
+		)`;
+	},
+};

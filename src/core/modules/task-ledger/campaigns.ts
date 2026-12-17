@@ -62,6 +62,9 @@ export async function admitCampaign(
 		FROM ledger_messages m WHERE m.conversation_id = ${id} AND m.turn_id = ${turnId}
 		AND m.role <> 'assistant' RETURNING 1`;
 	if (!created) throw new TaskLedgerError("denied");
+	if (row.standing_request_id)
+		await tx`INSERT INTO ledger_standing_outings (conversation_id,request_id)
+			VALUES (${id},${row.standing_request_id})`;
 	return true;
 }
 

@@ -5,6 +5,7 @@ export type Todos = Pick<
 	TaskLedgerView,
 	| "todo"
 	| "listTodosPage"
+	| "listStandingTodosPage"
 	| "createTodo"
 	| "assignTodo"
 	| "reportTodo"
@@ -17,7 +18,7 @@ export type Comment = Awaited<ReturnType<NonNullable<Todos["commentTodo"]>>>;
 
 /** All visible fields of a single item. A dependency can prevent completion
  * without conferring access to the prerequisite or its discussion. */
-function selection({ tx, accessible }: TodoScope) {
+function selection({ tx, accessible, actor }: TodoScope) {
 	return tx`WITH visible AS NOT MATERIALIZED (${accessible})
 		SELECT i.id, i.title, i.version, i.assignee, i.assignment_version AS "assignmentVersion",
 			i.progress, i.thread_id AS "threadId", i.created_at AS "createdAt",
@@ -25,10 +26,13 @@ function selection({ tx, accessible }: TodoScope) {
 			deps.dependencies, deps.unmet AS "unmetDependencies"
 		FROM visible i CROSS JOIN LATERAL (
 			SELECT coalesce(jsonb_agg(jsonb_build_object('id', d.id, 'satisfied', d.result IS NOT NULL)
-				ORDER BY d.ordinal) FILTER (WHERE v.id IS NOT NULL), '[]'::jsonb) AS dependencies,
+				ORDER BY d.ordinal) FILTER (WHERE ${actor.manager} OR v.id IS NOT NULL), '[]'::jsonb) AS dependencies,
 				(count(*) FILTER (WHERE d.result IS NULL))::int AS unmet
-			FROM ledger_todo_dependencies e JOIN ledger_todos d ON d.id = e.prerequisite
-			LEFT JOIN visible v ON v.id = d.id WHERE e.item_id = i.id
+			FROM (
+				SELECT prerequisite FROM ledger_todo_dependencies WHERE item_id = i.id
+				UNION ALL SELECT prerequisite FROM ledger_standing_dependencies WHERE item_id = i.id
+			) e JOIN ledger_todos d ON d.id = e.prerequisite
+			LEFT JOIN visible v ON v.id = d.id
 		) deps`;
 }
 
@@ -52,9 +56,9 @@ export async function board(
 	limit: number,
 	cursor?: string,
 ) {
-	const { tx, conversationId, open, page } = scope;
+	const { tx, conversationId, standing, open, page } = scope;
 	const { after, finish } = page(
-		{ conversationId, query, history },
+		{ conversationId, standing, query, history },
 		limit,
 		cursor,
 	);

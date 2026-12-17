@@ -1,7 +1,7 @@
 import type { TransactionSQL } from "bun";
 import { lockOwner } from "../../identity/owner-lock.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
-import type { Actor, LedgerHost } from "./access.ts";
+import type { Actor, Book, LedgerHost } from "./access.ts";
 import type { campaignAccess } from "./campaign-access.ts";
 import { text } from "./commands.ts";
 import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
@@ -12,12 +12,22 @@ import {
 	type StandingRequest,
 	standingRecord,
 } from "./standing-records.ts";
+import {
+	type Confirmation,
+	checkReplay,
+	confirmation,
+	settings,
+	snapshot,
+	transfer,
+} from "./standing-transfer.ts";
 
 type Operations = Pick<
 	TaskLedgerView,
 	| "proposeStanding"
 	| "requestStanding"
 	| "dismissStanding"
+	| "confirmStanding"
+	| "standingSettings"
 	| "standingRequest"
 	| "listStandingRequestsPage"
 >;
@@ -37,13 +47,22 @@ type Event =
 			conversationId: string | null;
 			key: string;
 	  }
-	| { kind: Decision; id: string; version: number };
+	| { kind: Decision; id: string; version: number }
+	| {
+			kind: "confirm";
+			id: string;
+			version: number;
+			input: Confirmation;
+			host: LedgerHost;
+			changed(): void;
+	  };
 
 export const standingFlow = [
 	{ from: "absent", event: "propose", to: "pending", allow: "campaign" },
 	{ from: "absent", event: "initiate", to: "pending", allow: "owner" },
 	{ from: "pending", event: "refuse", to: "refused", allow: "owner" },
 	{ from: "pending", event: "cancel", to: "cancelled", allow: "owner" },
+	{ from: "pending", event: "confirm", to: "confirmed", allow: "owner" },
 ] as const;
 
 function required(value: string) {
@@ -58,7 +77,8 @@ export async function checkStandingClosing(
 	conversationId: string,
 ) {
 	const [held] = await tx`SELECT 1 FROM ledger_standing_requests r
-		WHERE r.conversation_id=${conversationId}
+		JOIN ledger_tasks t ON t.id=r.task_id AND t.team_id=r.team_id AND t.owner_id=r.owner_id
+		WHERE r.conversation_id=${conversationId} AND t.standing_request_id IS NULL
 		AND NOT EXISTS (SELECT 1 FROM ledger_standing_decisions d WHERE d.request_id=r.id)
 		AND EXISTS (SELECT 1 FROM ledger_todos i WHERE i.conversation_id=r.conversation_id AND i.result IS NULL)
 		LIMIT 1`;
@@ -87,6 +107,10 @@ async function previous(
 			throw new TaskLedgerError("conflict");
 		return match.id;
 	}
+	const [standing] =
+		await tx`SELECT 1 FROM ledger_tasks WHERE team_id=${actor.team}
+		AND owner_id=${actor.owner} AND id=${taskId} AND standing_request_id IS NOT NULL`;
+	if (standing) throw new TaskLedgerError("transition");
 	const [pending] = await tx`SELECT 1 FROM ledger_standing_requests r
 		WHERE r.team_id=${actor.team} AND r.owner_id=${actor.owner} AND r.task_id=${taskId}
 		AND r.conversation_id IS NOT DISTINCT FROM ${conversationId}
@@ -134,10 +158,21 @@ async function applyStanding(
 		id = event.id;
 		const current = await standingRecord(tx, actor, id);
 		if (!current) throw new TaskLedgerError("denied");
-		if (event.version === 1 && current.status === rule.to) return current;
+		if (event.kind === "confirm" && current.taskId !== event.input.taskId)
+			throw new TaskLedgerError("conflict");
+		if (event.version === 1 && current.status === rule.to) {
+			if (event.kind === "confirm") await checkReplay(tx, event.input);
+			return current;
+		}
 		if (current.status !== rule.from || event.version !== current.version)
 			throw new TaskLedgerError("conflict");
-		await tx`INSERT INTO ledger_standing_decisions (request_id,status) VALUES (${id},${rule.to})`;
+		const saved = event.kind === "confirm" ? snapshot(event.input) : null;
+		await tx`INSERT INTO ledger_standing_decisions (request_id,status,settings) VALUES (${id},${rule.to},${saved}::jsonb)`;
+		if (
+			event.kind === "confirm" &&
+			(await transfer(tx, event.host, actor, event.input))
+		)
+			event.changed();
 	}
 	const saved = await standingRecord(tx, actor, id);
 	if (!saved) throw new TaskLedgerError("conflict");
@@ -151,6 +186,7 @@ export function standingOperations(
 	pages: PageCursors<StandingPosition>,
 	speaker: string | undefined,
 	identity: IdentityRef | undefined,
+	publish: (book: Book) => Promise<unknown>,
 ): Operations {
 	function manager<T>(
 		operation: Work<T>,
@@ -176,6 +212,10 @@ export function standingOperations(
 		});
 	}
 	const reads: Operations = {
+		async standingSettings(taskId) {
+			required(taskId);
+			return manager((tx, actor) => settings(tx, actor, taskId));
+		},
 		async standingRequest(id) {
 			required(id);
 			return manager((tx, actor) => standingRecord(tx, actor, id));
@@ -207,6 +247,29 @@ export function standingOperations(
 	if (!host.campaigns) return reads;
 	return {
 		...reads,
+		async confirmStanding(value) {
+			if (!host.server.team.taskConversation?.withSubmission)
+				throw new TaskLedgerError("denied");
+			const input = confirmation(value);
+			const { id, version } = input;
+			let notify: Book | undefined;
+			const result = await manager(
+				(tx, actor) =>
+					applyStanding(tx, actor, {
+						kind: "confirm",
+						id,
+						version,
+						input,
+						host,
+						changed: () => {
+							notify = actor;
+						},
+					}),
+				{ id },
+			);
+			if (notify) await publish(notify);
+			return result;
+		},
 		async proposeStanding(input) {
 			const proposal = {
 				reason: required(input?.reason),

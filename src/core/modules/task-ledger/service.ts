@@ -152,6 +152,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				standingPages,
 				speakerId,
 				identity,
+				publish,
 			),
 			...closingOperations(
 				host,
