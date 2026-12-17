@@ -10,9 +10,7 @@ import type { SegmentRoom } from "./segment-log.ts";
 
 export interface SearchPosition {
 	before: number;
-	high: number;
-	pending: string;
-	updating: string;
+	snapshot: string;
 	cutoff: string;
 	scope: string;
 	expires: number;
@@ -63,8 +61,7 @@ export function searchScope(
 	return { sources, scope };
 }
 
-/** One key per reader endpoint and host lifetime. No stored results, open transactions or
- * persistent key. Encrypt the in-flight transaction ids too: they are not room data. */
+/** One key per reader endpoint and host lifetime. Keep positions and snapshot ids opaque. */
 export class SearchCursors<
 	Position extends { expires: number } = SearchPosition,
 > {
