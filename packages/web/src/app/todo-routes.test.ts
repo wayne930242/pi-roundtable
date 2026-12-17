@@ -300,6 +300,26 @@ describeDb("owner todo API", () => {
 			await denied(await http(`${standing}/${id}/discussion`));
 		}
 		expect(await read(target)).toEqual(assigned);
+		const current = await app.book.get(one.task.id);
+		if (!current) throw new Error("missing standing task");
+		const later = await seed(app, current);
+		const continued = `${later.board}/${assigned.id}`;
+		expect(await read(continued)).toEqual(assigned);
+		expect(await read(`${continued}/discussion`)).toMatchObject({
+			comments: [thread],
+		});
+		await denied(await http(`${two.board}/${assigned.id}`));
+		await denied(await http(`${later.board}/${finished.id}`));
+		await denied(await http(`${standing}?history=1`));
+		const head = await read<{ cursor: string; todos: Item[] }>(
+			`${standing}?limit=1`,
+		);
+		expect(head.todos.map((row) => row.id)).toEqual([later.item.id]);
+		expect(await read(`${standing}?${next(head.cursor)}`)).toEqual({
+			todos: [assigned],
+			more: false,
+		});
+		await denied(await http(`${later.board}?${next(head.cursor)}`));
 		expect(await run(target, assigned)).toMatchObject({
 			threadId: assigned.threadId,
 			comments: [thread],
@@ -308,7 +328,10 @@ describeDb("owner todo API", () => {
 		expect(turn?.agent?.name).toBe("old");
 		expect(turn?.agent?.task).toBeUndefined();
 		expect(JSON.stringify(turn)).not.toContain("private");
-		expect(await read(standing)).toEqual({ todos: [], more: false });
+		expect(await read(standing)).toMatchObject({
+			todos: [{ id: later.item.id }],
+			more: false,
+		});
 		expect(await read(target)).toMatchObject({
 			result: "saved result",
 			completedAt: expect.any(String),
@@ -317,7 +340,7 @@ describeDb("owner todo API", () => {
 			comments: [thread],
 		});
 		expect(await read(`${one.board}?history=1`)).toMatchObject({
-			todos: [{ id: finished.id }, { id: assigned.id }],
+			todos: [{ id: later.item.id }, { id: finished.id }, { id: assigned.id }],
 		});
 		await denied(await http(`${target}/discussion`, note), [409]);
 	});
@@ -412,6 +435,57 @@ describeDb("owner todo API", () => {
 		await denied(await http(board));
 		await denied(await http(`${url}/start`, start()));
 		expect(await app.book.todo?.(item.id)).toEqual(item);
+		expect(app.turns.length).toBe(count);
+	});
+
+	test("a stale reservation cannot launch after reassignment, a missing source or a last-moment veto", async () => {
+		const { url, item, board } = await seed(app);
+		const count = app.turns.length;
+		const key = start();
+		const restore = interrupt(app, async (recheck) => {
+			await app.book.assignTodo?.(item, "old");
+			await recheck();
+		});
+		try {
+			await denied(await http(`${url}/start`, key), [409]);
+		} finally {
+			restore();
+		}
+		await denied(await http(`${url}/start`, { ...key, version: 2 }), [409]);
+		let inspected = 0;
+		observe((book) => {
+			book.workScope = async () => ({ draftSource: "unreadable" });
+			const bind = book.ownerTodos;
+			if (!bind) throw new Error("missing board");
+			book.ownerTodos = (guard) =>
+				bind({
+					...guard,
+					checkSession: async (tx) => {
+						inspected++;
+						return guard.checkSession(tx);
+					},
+				});
+		});
+		await denied(await http(board));
+		await denied(await http(`${url}/start`, start(2)));
+		expect(inspected).toBe(0);
+		let reserved = false;
+		let checks = 0;
+		observe((book) => {
+			const bind = book.ownerTodos;
+			if (!bind) throw new Error("missing board");
+			book.ownerTodos = (guard) =>
+				bind({
+					...guard,
+					recheck: async () => {
+						await guard.recheck();
+						reserved = true;
+					},
+					veto: () => guard.veto() || (reserved && ++checks === 2),
+				});
+		});
+		await denied(await http(`${url}/start`, start(2)));
+		expect(checks).toBe(2);
 		expect(app.turns.length).toBe(count);
 	});
 

@@ -61,6 +61,18 @@ export const ROUTES: readonly Rule[] = [
 	row(["POST"], "api/tasks/:id/start", "O", true),
 	row(["GET"], "api/tasks/:id/campaigns", "O", true),
 	row(["GET"], "api/tasks/:id/campaigns/:session", "O", true),
+	row(["GET", "POST"], "api/tasks/:id/campaigns/:session/todos", "O", true),
+	row(["GET"], "api/tasks/:id/todos", "O", true),
+	...[
+		"api/tasks/:id/campaigns/:session/todos/:item",
+		"api/tasks/:id/todos/:item",
+	].flatMap((item) => [
+		row(["GET"], item, "O", true),
+		row(["GET", "POST"], `${item}/discussion`, "O", true),
+		row(["POST"], `${item}/assign`, "O", true),
+		row(["POST"], `${item}/start`, "O", true),
+		row(["POST"], `${item}/stop`, "O", true),
+	]),
 	row(["GET"], "api/tasks/:id/closings", "O", true),
 	row(["GET"], "api/tasks/:id/closings/:session", "O", true),
 	row(["POST"], "api/tasks/:id/sessions", "O", true),
