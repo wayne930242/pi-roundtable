@@ -289,11 +289,12 @@ export class TaskApi {
 					)
 						throw missing();
 					const drafts = handoffs(true);
+					const taskId = id;
 					function checkCampaign(): Promise<void>;
 					function checkCampaign<T>(read: () => Promise<T>): Promise<T>;
 					function checkCampaign<T>(read?: () => Promise<T>) {
 						return recheck(async () => {
-							await drafts.requireTask(id);
+							await drafts.requireTask(taskId);
 							return read?.();
 						});
 					}
