@@ -195,12 +195,19 @@ export function turnGuard(
 						if (!current) return false;
 						// Stop and dispatch serialize on the same task lock. A cancelled start
 						// still settles its lease but must never stage a campaign.
-						const staged =
-							!!handle &&
-							!!dispatch &&
-							row.campaign_enabled &&
-							!dispatch.cancelled() &&
-							(await admitCampaign(tx, row, requestId, dispatch.turnId));
+						let staged = false;
+						if (handle && row.campaign_enabled) {
+							// Older hosts share this registry but cannot identify the input
+							// or distinguish dispatch from a cancelled start. Never guess.
+							if (!dispatch) throw new TaskLedgerError("denied");
+							if (!dispatch.cancelled())
+								staged = await admitCampaign(
+									tx,
+									row,
+									requestId,
+									dispatch.turnId,
+								);
+						}
 						// A synchronous veto rolls back the tentative admission. Never wait for inference.
 						if (!effect(row.version, staged)) {
 							if (staged) throw new TaskLedgerError("denied");
