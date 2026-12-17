@@ -83,7 +83,11 @@ export class CampaignPages {
 	) {
 		const { book, recheck, veto } = access;
 		const drafts = access.handoffs();
-		const check = () => recheck(() => drafts.requireTask(taskId));
+		const check = async () => {
+			await recheck(() => drafts.requireTask(taskId));
+			// The original login or gate can change while the source resolves.
+			await recheck();
+		};
 		if (id !== undefined) {
 			if (!id || params.size) throw invalid();
 			await check();
