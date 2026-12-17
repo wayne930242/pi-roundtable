@@ -1,0 +1,359 @@
+import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
+import { partial } from "pi-roundtable/testing";
+import { APP_PROTOCOL_VERSION, type TaskDetailView } from "../src/api-types.ts";
+import { App } from "./app.tsx";
+import { openPage, releaseDom, type TestPage } from "./dom.ts";
+import { store } from "./lib/app-store.ts";
+import { tapFrame } from "./lib/frame-taps.ts";
+import { loadKit } from "./lib/kit.ts";
+import { navigate } from "./lib/router.ts";
+import { type AppConnection, setConnection } from "./lib/socket.ts";
+import { viewport } from "./workspace-fixture.tsx";
+
+const at = "2026-10-12T01:00:00Z";
+const session = (conversationId: string) => ({
+	conversationId,
+	taskId: "entry",
+	agent: "scribe",
+	assignmentVersion: 1,
+	createdAt: at,
+});
+const old = session("old");
+const latest = session("latest");
+const next = session("next");
+const base: TaskDetailView = {
+	id: "entry",
+	version: 4,
+	assignee: "scribe",
+	assignmentVersion: 1,
+	createdAt: at,
+	updatedAt: at,
+	title: "Numbers",
+	description: "Private handoff",
+	progress: "",
+	handoff: "",
+	work: { initial: { ...old, version: 1, document: "Private handoff" } },
+	status: "open",
+	history: [],
+	sessions: [session("unused"), old, latest],
+};
+const root = "api/tasks/entry/campaign-history";
+const report = {
+	...old,
+	closedAt: at,
+	result: "Seven checked",
+	evidence: "Appendix 3",
+	unfinished: ["English copy"],
+};
+const row = (link: typeof old, number: number) => ({
+	...link,
+	number,
+	startedAt: at,
+	title: "Numbers",
+	closed: link === old,
+	preview: link === old ? report.result : "Fresh numbers",
+});
+const first = {
+	campaigns: [row(latest, 2)],
+	total: 2,
+	matches: 2,
+	more: true,
+	cursor: "next & page",
+};
+const last = { campaigns: [row(old, 1)], total: 2, matches: 2, more: false };
+const json = (body: unknown, status = 200) => Response.json(body, { status });
+const get = (selector: string) =>
+	page.container.querySelector<HTMLElement>(selector);
+const button = (name: string) =>
+	[...page.container.querySelectorAll("button")].find(
+		(b) =>
+			b.getAttribute("aria-label") === name || b.textContent.trim() === name,
+	);
+const click = (name: string) => page.click(button(name) ?? null);
+const type = async (selector: string, value: string) => {
+	const el = get(selector);
+	if (!el) throw new Error(`Missing ${selector}`);
+	await page.act(() => {
+		Object.getOwnPropertyDescriptor(
+			Object.getPrototypeOf(el),
+			"value",
+		)?.set?.call(el, value);
+		el.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+};
+const composer = ".campaign-thread textarea";
+const search = ".campaign-search input";
+let page: TestPage;
+let restore: () => void;
+let task: TaskDetailView;
+let read: (
+	path: string,
+	query: URLSearchParams,
+) => Response | Promise<Response> | undefined;
+let send: () => Response | Promise<Response>;
+const posts: { path: string; body: Record<string, unknown> }[] = [];
+const reads: string[] = [];
+const events = globalThis.EventSource;
+beforeAll(async () => {
+	page = await openPage();
+	await Promise.all([
+		loadKit(),
+		import("./pages/task-board.tsx"),
+		import("./pages/workspace.tsx"),
+		import("./components/host-ui.tsx"),
+	]);
+	const account = document.createElement("link");
+	account.id = "account-styles";
+	document.head.append(account);
+	Reflect.set(
+		globalThis,
+		"EventSource",
+		class extends EventTarget {
+			close() {}
+		},
+	);
+	setConnection(
+		partial<AppConnection>({
+			send: () => true,
+			focus: (room) => store.dispatch({ type: "focused", room }),
+		}),
+	);
+});
+afterEach(async () => {
+	await page.render(null);
+	restore();
+	store.dispatch({ type: "rooms_loaded", rooms: [] });
+});
+afterAll(async () => {
+	setConnection(undefined);
+	await page.unmount();
+	await releaseDom();
+	Reflect.set(globalThis, "EventSource", events);
+});
+async function boot(width = 1440, key = "task:entry", campaigns = true) {
+	viewport(width);
+	store.dispatch({
+		type: "ready",
+		protocol: APP_PROTOCOL_VERSION,
+		principal: "owner",
+		name: "Owner",
+		uploads: { perMessage: 3, maxBytes: 100 },
+	});
+	window.history.replaceState(
+		null,
+		"",
+		`/app/tasks/${encodeURIComponent(key)}`,
+	);
+	task = base;
+	reads.length = posts.length = 0;
+	read = () => undefined;
+	send = () => json({ session: old, version: 4, status: "answered" });
+	const mock = spyOn(globalThis, "fetch").mockImplementation((async (
+		input,
+		init,
+	) => {
+		const raw = String(input);
+		const url = new URL(raw, "http://localhost/");
+		const path = url.pathname.slice(1);
+		const query = url.searchParams;
+		if (path === "api/config")
+			return json({
+				title: "Work",
+				timeZone: "UTC",
+				mountPath: "/app",
+				panes: ["rooms", "workspace"],
+				tier: "owner",
+				app: {
+					protocol: "test",
+					surface: "app",
+					home: "chats",
+					taskWorkspace: true,
+					openCoordinator: true,
+				},
+			});
+		if (path === "api/rooms")
+			return json({
+				rooms: [
+					{
+						key: "app:agent.guide",
+						name: "guide",
+						kind: "agent",
+						displayName: "Guide",
+						home: true,
+						coordinator: true,
+						mode: { yolo: false, longRunning: false },
+					},
+				],
+				hidden: [],
+				pins: [],
+				folders: [],
+			});
+		if (path === "api/workspace") return json({ roots: [] });
+		if (new Headers(init?.headers).get("x-task-principal") !== "owner")
+			return json({}, 403);
+		if (init?.method === "POST") {
+			posts.push({ path, body: JSON.parse(String(init.body)) });
+			return send();
+		}
+		reads.push(raw);
+		const override = read(path, query);
+		if (override) return override;
+		if (path === "api/tasks")
+			return json({
+				tasks: [task],
+				rules: [{ name: "scribe", displayName: "Scribe" }],
+				more: false,
+				...(campaigns && { campaigns: true }),
+			});
+		if (path === "api/tasks/status") return json({ cards: [] });
+		if (path === "api/tasks/entry") return json(task);
+		if (path === root) {
+			if (query.has("query"))
+				return json({
+					...last,
+					matches: query.has("includeClosings") ? 1 : 0,
+					campaigns: query.has("includeClosings") ? last.campaigns : [],
+				});
+			return json(query.has("cursor") ? last : first);
+		}
+		for (const [i, link] of [old, latest, next].entries()) {
+			if (path === `${root}/${link.conversationId}`)
+				return json({
+					...row(link, i + 1),
+					total: task.sessions.length - 1,
+					closing: link === old ? report : null,
+				});
+			if (path === `api/tasks/entry/sessions/${link.conversationId}/history`)
+				return json({
+					session: link,
+					messages: [
+						{
+							id: "reply",
+							turnId: "t",
+							role: "assistant",
+							text: `Thread ${link.conversationId}`,
+							at,
+							files: [],
+						},
+					],
+				});
+		}
+		return json({ entries: [], more: false });
+	}) as typeof fetch);
+	restore = () => mock.mockRestore();
+	await page.render(<App />);
+	await page.act(() => Bun.sleep(20));
+}
+
+test("desktop: search, include closings, reset cursors and inspect an off-page closing without dispatch", async () => {
+	await boot();
+	expect(get(".task-content")?.textContent).toContain("Thread latest");
+	expect(button("Campaigns")).toBeDefined();
+	await click("Campaigns");
+	expect(get(".campaign-list")?.textContent).toContain("Fresh numbers");
+	await click("Load more campaigns");
+	expect(
+		reads.some(
+			(path) =>
+				new URL(path, "http://localhost/").searchParams.get("cursor") ===
+				first.cursor,
+		),
+	).toBe(true);
+	await click("Campaign 1");
+	expect(get(".campaign-list")?.textContent).toContain(report.evidence);
+	expect(get(".campaign-list")?.textContent).toContain(report.unfinished[0]);
+	await type(search, "Appendix & 3");
+	expect(get(".campaign-list")?.textContent).not.toContain(report.evidence);
+	await click("Include closing records");
+	const query = new URL(
+		reads.filter((path) => path.startsWith(`${root}?`)).at(-1) ?? "",
+		"http://localhost/",
+	).searchParams;
+	expect(query.get("includeClosings")).toBe("1");
+	expect(query.get("query")).toBe("Appendix & 3");
+	expect(query.has("cursor")).toBe(false);
+	await click("Campaign 1");
+	await click("Ask about this campaign");
+	expect(get(".campaign-thread")?.textContent).toContain("Thread old");
+	expect(get(".campaign-thread")?.textContent).not.toContain("Thread latest");
+	expect(posts).toEqual([]);
+	await type(composer, "Which table?");
+	await click("Send");
+	expect(posts).toEqual([
+		{
+			path: `${root}/old/followup`,
+			body: {
+				assignmentVersion: 1,
+				version: 4,
+				requestId: expect.any(String),
+				text: "Which table?",
+			},
+		},
+	]);
+	expect(get(".campaign-thread")?.textContent).toContain(report.result);
+});
+
+test("phone: explicit choice, separate drafts, one repeat despite double submit and an exact destination", async () => {
+	await boot(390, "campaigns:entry:old");
+	expect(get(".campaign-thread")?.textContent).toContain(report.evidence);
+	expect(get(".task-index")).toBeNull();
+	expect(get(".task-workspace[data-work-swipe]")).toBeTruthy();
+	await click("Follow up in campaign 1");
+	await type(composer, "Where from?");
+	await click("Do it again · New campaign");
+	expect((get(composer) as HTMLTextAreaElement).value).toBe("");
+	await type(composer, "Use the new data");
+	await click("Follow up in campaign 1");
+	expect((get(composer) as HTMLTextAreaElement).value).toBe("Where from?");
+	await click("Do it again · New campaign");
+	expect(posts).toEqual([]);
+	const pending = Promise.withResolvers<Response>();
+	send = () => pending.promise;
+	await page.act(() => {
+		button("Send")?.click();
+		button("Send")?.click();
+	});
+	expect(posts).toEqual([
+		{
+			path: `${root}/old/again`,
+			body: {
+				assignmentVersion: 1,
+				version: 4,
+				requestId: expect.any(String),
+				text: "Use the new data",
+			},
+		},
+	]);
+	task = { ...base, version: 5, sessions: [...base.sessions, next] };
+	await page.act(() =>
+		pending.resolve(json({ session: next, version: 5, status: "answered" })),
+	);
+	expect(get(".task-content")?.textContent).toContain("Thread next");
+	expect(posts).toHaveLength(1);
+});
+
+test("stale replies and a revoked exact lookup cannot restore closing content or send controls", async () => {
+	await boot(1024, "campaigns:entry");
+	expect(get(search)).toBeTruthy();
+	const delayed = Promise.withResolvers<Response>();
+	read = (path, query) =>
+		path === root && query.get("query") === "a" ? delayed.promise : undefined;
+	await type(search, "a");
+	await type(search, "b");
+	await page.act(() => delayed.resolve(json(last)));
+	expect(button("Campaign 1")).toBeUndefined();
+	await page.act(() => navigate("tasks", "campaigns:entry:old"));
+	expect(get(".campaign-thread")?.textContent).toContain(report.evidence);
+	read = (path) => (path === `${root}/old` ? json({}, 404) : undefined);
+	await page.act(() => tapFrame({ type: "changed" }));
+	expect(page.container.textContent).not.toContain(report.evidence);
+	expect(get(composer)).toBeNull();
+	expect(posts).toEqual([]);
+});
+
+test("legacy task hosts retain ordinary detail without campaign probes", async () => {
+	await boot(390, "latest", false);
+	expect(get(".task-content")?.textContent).toContain("Thread latest");
+	expect(button("Campaigns")).toBeUndefined();
+	expect(reads.some((path) => path.startsWith(root))).toBe(false);
+});
