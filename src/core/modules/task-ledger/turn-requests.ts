@@ -168,7 +168,8 @@ export function turnGuard(
 					throw new TaskLedgerError("conflict");
 				if (
 					!opening &&
-					(row.work?.initial?.conversationId === id ||
+					(row.campaign_enabled ||
+						row.work?.initial?.conversationId === id ||
 						row.campaign_document !== null)
 				)
 					await checkOpening(tx, id);

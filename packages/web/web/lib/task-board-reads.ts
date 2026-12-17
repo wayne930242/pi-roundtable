@@ -15,6 +15,7 @@ import type {
 } from "../../src/api-types.ts";
 import { ApiFailure, taskRequest } from "./api.ts";
 import { store, useSelector } from "./app-store.ts";
+import type { CampaignLink } from "./campaign-link.ts";
 import { frameListeners } from "./frame-taps.ts";
 import { useLive } from "./live.ts";
 import { translate as t } from "./messages.ts";
@@ -264,6 +265,7 @@ export function useTaskBook(
 	owner: string,
 	routeKey: string | undefined,
 	rail = false,
+	campaign?: CampaignLink,
 ) {
 	const { grant, denied } = useGrant(owner);
 	const board = useWorkVisit()?.memory.board;
@@ -450,8 +452,15 @@ export function useTaskBook(
 		routeKey,
 	);
 	const task = book?.tasks.find((item) => item.id === match?.taskId);
-	const session =
-		task && match
+	const session = campaign
+		? book?.campaigns
+			? task?.sessions.find(
+					(s) =>
+						s.taskId === campaign.taskId &&
+						s.conversationId === campaign.conversationId,
+				)
+			: undefined
+		: task && match
 			? "conversationId" in match
 				? task.sessions.find((s) => matchesTarget(match, s))
 				: task.sessions.findLast((s) => currentAssignment(task, s))

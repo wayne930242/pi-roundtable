@@ -41,6 +41,7 @@ function remembered(view: TaskView, choices: Map<string, Choice>) {
 export function TaskWorkspace(
 	props: TaskWorkspaceProps & {
 		index?: ReactNode;
+		tabs?: ReactNode;
 		segment?: ReactNode;
 		surface?: SwipeHandlers | undefined;
 	},
@@ -81,7 +82,11 @@ export function TaskWorkspace(
 		(props.history &&
 			matchesTarget(selected, props.history) &&
 			"messages" in props.history);
-	const key = selected ? targetKey(selected) : taskId;
+	const key = props.segment
+		? undefined
+		: selected
+			? targetKey(selected)
+			: taskId;
 	useLayoutEffect(() => {
 		const box = root.current?.querySelector<HTMLElement>(".task-content");
 		if (!board || !box || !key || !ready) return;
@@ -158,6 +163,7 @@ export function TaskWorkspace(
 					<TaskDetail
 						key={taskId}
 						phone={phone}
+						tabs={props.tabs}
 						backRef={back}
 						view={view}
 						selected={selected}

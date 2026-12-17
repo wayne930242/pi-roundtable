@@ -36,7 +36,7 @@ describeDb("owner campaign history and explicit submissions", () => {
 		const response = await read(path);
 		expect(response.status).toBe(200);
 		expect(response.headers.get("cache-control")).toContain("no-store");
-		return response.json();
+		return response.json() as Promise<{ cursor?: string }>;
 	}
 	async function prepare(current?: TaskSummary) {
 		const task = await app.book.change(

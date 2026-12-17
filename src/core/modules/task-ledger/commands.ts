@@ -183,6 +183,7 @@ export async function applyChange(
 		conversationId: string;
 		assignmentVersion: number;
 		again: boolean;
+		from?: string;
 	},
 	standingRequestId?: string,
 ) {
@@ -233,7 +234,18 @@ export async function applyChange(
 		// A standing confirmation also authorizes a fresh outing when the
 		// initial link was stopped before dispatch or predates campaigns.
 		const initial = task.work?.initial;
-		if (opening?.again) {
+		if (opening?.from !== undefined) {
+			// The closed outing, not an arbitrary prepared link, must still belong
+			// to this assignment. An owner message cannot first-start a draft.
+			if (!opening.again || !host.campaigns || (task.work && !initial))
+				throw new TaskLedgerError("conflict");
+			const [source] =
+				await tx`SELECT 1 FROM ledger_events e JOIN ledger_campaign_closings x USING (conversation_id)
+				WHERE e.team_id=${actor.team} AND e.owner_id=${actor.owner} AND e.task_id=${id}
+				AND e.conversation_id=${opening.from} AND e.session_agent=${task.assignee}
+				AND e.assignment_version=${task.assignment_version}`;
+			if (!source) throw new TaskLedgerError("conflict");
+		} else if (opening?.again) {
 			if (
 				!host.campaigns ||
 				initial?.assignmentVersion !== task.assignment_version ||
@@ -260,6 +272,7 @@ export async function applyChange(
 			throw new TaskLedgerError("invalid");
 		if (
 			opening &&
+			opening.from === undefined &&
 			(!task.description.trim() ||
 				Buffer.byteLength(task.description) > 1024 * 1024)
 		)
@@ -306,7 +319,9 @@ export async function applyChange(
 			? {
 					id: opening?.conversationId ?? crypto.randomUUID(),
 					campaigns: host.campaigns === true,
-					...(opening?.again && { document: task.description }),
+					// Only an explicit handoff confirms the current draft description.
+					...(opening?.again &&
+						!opening.from && { document: task.description }),
 				}
 			: undefined,
 	);

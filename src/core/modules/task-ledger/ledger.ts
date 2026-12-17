@@ -28,15 +28,11 @@ export interface TaskSummary {
 	assignmentVersion: number;
 	handoff: string;
 	progress: string;
-	/** Owner only. A source is an opaque locator, never authority to read it. The initial
-	 * document is the exact description confirmed at the given pre-start revision. */
+	/** Owner only. Source grants no access. Initial document pins the confirmed pre-start description. */
 	work?: {
 		source?: string;
-		initial?: {
+		initial?: Omit<TaskSession, "taskId" | "createdAt"> & {
 			version: number;
-			assignmentVersion: number;
-			agent: string;
-			conversationId: string;
 			document: string;
 		};
 	};
@@ -101,13 +97,9 @@ export interface TaskRunLease {
 }
 
 /** Key by conversationId, reconcile by revision, and interleave with chat by placedAt then placement. */
-export interface TaskStatusCard {
-	conversationId: string;
+export interface TaskStatusCard extends Omit<TaskSession, "createdAt"> {
 	/** Only on request: a non-authorizing Stop target for this snapshot, never the lease. */
 	requestId?: string;
-	taskId: string;
-	agent: string;
-	assignmentVersion: number;
 	status:
 		| Parameters<TaskRunLease["update"]>[1]
 		| Parameters<TaskRunLease["finish"]>[1]
@@ -131,9 +123,8 @@ export interface TaskLedgerView {
 			work?: { source?: string };
 		},
 	): Promise<LedgerTask>;
-	/** Owner only. Confirm the saved description, not a client-supplied copy. Use a fresh
-	 * request UUID and the same login checks as withSubmission. After interruption read
-	 * the task again: if work.initial exists, continue that conversation; never restart. */
+	/** Owner confirms the saved description with a fresh UUID and withSubmission login
+	 * checks. After interruption reread; continue work.initial if present, never restart. */
 	startDraft(
 		task: Pick<TaskSummary, "id" | "version" | "assignmentVersion">,
 		request: {
@@ -146,27 +137,42 @@ export interface TaskLedgerView {
 		version: number;
 		status: "answered" | "stopped" | "failed";
 	}>;
-	/** Owner only, when campaigns are enabled. Explicitly confirm another outing on the
-	 * original draft assignment after its first dispatch or a standing confirmation.
-	 * Never a retry of startDraft. */
+	/** Confirm another draft outing after dispatch or standing confirmation. Never retry startDraft. */
 	startNextCampaign?: TaskLedgerView["startDraft"];
-	/** Owner only. Check a task or exact session link without loading history. A draft
-	 * source must still be authorized by its surface; a started child is independent. */
+	/** Owner message for a fresh outing from a closed campaign on the same assignment. */
+	startCampaign?(
+		task: Parameters<TaskLedgerView["startDraft"]>[0],
+		request: Parameters<TaskLedgerView["startDraft"]>[1] & {
+			from: string;
+			text: string;
+		},
+	): ReturnType<TaskLedgerView["startDraft"]>;
+	/** Owner only, no history. Recheck draft sources on the surface; started children are independent. */
 	workScope?(
 		taskId: string,
 		conversationId?: string,
 	): Promise<{ draftSource?: string } | undefined>;
-	/** Managers only. Newest dispatch first; match the agent, saved brief and opening
-	 * literally. Repeat task and query with the cursor. Refresh for later admissions. */
+	/** Managers only. Newest dispatch first. Repeat filters with the cursor. Match the
+	 * agent, saved brief, opening and optionally closing. Numbers count admissions only. */
 	listCampaignsPage?(
-		filter: Parameters<NonNullable<TaskLedgerView["listClosingsPage"]>>[0],
+		filter: Parameters<NonNullable<TaskLedgerView["listClosingsPage"]>>[0] & {
+			includeClosings?: boolean;
+			conversationId?: string;
+		},
 	): Promise<
 		{
-			campaigns: (TaskSession & { startedAt: Date; title: string })[];
+			total: number;
+			matches: number;
+			campaigns: (TaskSession & {
+				startedAt: Date;
+				title: string;
+				number: number;
+				closed: boolean;
+				preview: string;
+			})[];
 		} & ({ more: true; cursor: string } | { more: false; cursor?: never })
 	>;
-	/** Managers only. The conversation is the campaign's main thread. No result for
-	 * a prepared or legacy link, or for a different task when taskId is supplied. */
+	/** Manager's exact main thread. No prepared, legacy or mismatched link. */
 	campaign?(
 		conversationId: string,
 		taskId?: string,
@@ -181,26 +187,21 @@ export interface TaskLedgerView {
 		  })
 		| undefined
 	>;
-	/** Only inside the assigned worker's live campaign turn. Submit all three fields
-	 * together (empty list for no unfinished work). Identical retries return the original;
-	 * a different submission conflicts. Does not complete the task or end the turn. */
+	/** Live assigned campaign only. Identical retries return the original; a different
+	 * submission conflicts. Does not complete the task or end the turn. */
 	closeCampaign?(record: {
 		result: string;
 		evidence: string;
 		unfinished: readonly string[];
 	}): Promise<
-		Pick<
-			TaskSession,
-			"taskId" | "conversationId" | "agent" | "assignmentVersion"
-		> & {
+		Omit<TaskSession, "createdAt"> & {
 			closedAt: Date;
 			result: string;
 			evidence: string;
 			unfinished: readonly string[];
 		}
 	>;
-	/** Managers or the task's live campaign worker. Includes previous assignments;
-	 * the conversation ID is a locator, never permission to read the transcript. */
+	/** Managers or live campaign workers, including past closings. No transcript grant. */
 	closing?(
 		taskId: string,
 		conversationId: string,
@@ -208,9 +209,8 @@ export interface TaskLedgerView {
 		| Awaited<ReturnType<NonNullable<TaskLedgerView["closeCampaign"]>>>
 		| undefined
 	>;
-	/** Same scope as closing. Newest first, 1–100 per page. Search only the three
-	 * submitted fields, literally. Repeat task and query with the opaque cursor;
-	 * refresh to include later closings, after expiry or after host restart. */
+	/** As closing. Newest first, 1–100 per page. Match only submitted fields literally.
+	 * Repeat filters with cursor; refresh for new closings, expiry or host restart. */
 	listClosingsPage?(filter: {
 		taskId: string;
 		query?: string;
@@ -471,8 +471,7 @@ export interface TaskLedgerView {
 		conversationId: string,
 		fileId: string,
 	): Promise<ReplyFile | undefined>;
-	/** Manager only. Reopen a closed task only if this exact conversation still belongs to its
-	 * current assignment and agent definition. No new link or turn. */
+	/** Manager only. Reopen on the exact current assignment and definition. No new link or turn. */
 	reopenSession(
 		task: Pick<TaskSummary, "id" | "version">,
 		conversationId: string,
@@ -481,9 +480,8 @@ export interface TaskLedgerView {
 	resolveSession(conversationId: string): Promise<TaskSession | undefined>;
 	/** Managers only. Call once inside the conversation queue when the verified turn starts. */
 	startRun(conversationId: string): Promise<TaskRunLease>;
-	/** Managers only. The entire snapshot, oldest placement first, including previous assignments.
-	 * A read can stop an active turn after verifying that its local process exited.
-	 * Listeners receive a hint after that change commits. */
+	/** Managers only. All assignments, oldest placement first. A verified local exit may
+	 * stop a turn during this read; listeners receive a hint after commit. */
 	statusCards(options?: { requests?: boolean }): Promise<TaskStatusCard[]>;
 	/** Managers only. Local post-commit hints. Subscribe before reading, and reread on reconnect. */
 	onStatusChange(listener: () => void): Promise<() => void>;

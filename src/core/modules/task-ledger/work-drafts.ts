@@ -27,10 +27,43 @@ export function draftStarter(
 	view: (opening: Opening) => TaskLedgerView,
 	again = false,
 ): TaskLedgerView["startDraft"] {
+	return starter(sql, host, owner, view, again ? "repeat" : "draft");
+}
+
+export function messageStarter(
+	sql: SQL,
+	host: LedgerHost,
+	owner: Speaker | undefined,
+	view: (opening: Opening) => TaskLedgerView,
+): NonNullable<TaskLedgerView["startCampaign"]> {
+	return starter(sql, host, owner, view, "message");
+}
+
+function starter(
+	sql: SQL,
+	host: LedgerHost,
+	owner: Speaker | undefined,
+	view: (opening: Opening) => TaskLedgerView,
+	kind: "draft" | "repeat" | "message",
+) {
+	const again = kind !== "draft";
 	return async (
-		{ id, version, assignmentVersion },
-		{ requestId, recheck, veto },
-	) => {
+		{
+			id,
+			version,
+			assignmentVersion,
+		}: Parameters<TaskLedgerView["startDraft"]>[0],
+		{
+			requestId,
+			recheck,
+			veto,
+			from,
+			text: body,
+		}: Parameters<TaskLedgerView["startDraft"]>[1] & {
+			from?: string;
+			text?: string;
+		},
+	): ReturnType<TaskLedgerView["startDraft"]> => {
 		if (!owner) throw new TaskLedgerError("denied");
 		const open = host.server.team.taskConversation;
 		if (!open?.withSubmission) throw new TaskLedgerError("denied");
@@ -46,6 +79,17 @@ export function draftStarter(
 		)
 			throw new TaskLedgerError("invalid");
 		await using opening = draftOpening(sql, assignmentVersion, again);
+		if (kind === "message") {
+			if (
+				!from ||
+				!text(from).trim() ||
+				!body ||
+				!text(body).trim() ||
+				Buffer.byteLength(body) > 1024 * 1024
+			)
+				throw new TaskLedgerError("invalid");
+			opening.from = from;
+		}
 		const { conversationId } = opening;
 		const manager = view(opening);
 		return await open.withSubmission(
@@ -62,24 +106,40 @@ export function draftStarter(
 			},
 			async (admitted) => {
 				await recheck();
-				const task = await manager.get(id);
+				const task = kind === "message" ? undefined : await manager.get(id);
 				const initial = task?.work?.initial;
-				const session = task?.sessions.find(
-					(s) => s.conversationId === conversationId,
-				);
+				const session =
+					kind === "message"
+						? await manager.resolveSession(conversationId)
+						: task?.sessions.find((s) => s.conversationId === conversationId);
 				if (
 					!session ||
-					task?.version !== admitted ||
-					!initial ||
-					(!again &&
-						(initial.conversationId !== conversationId ||
-							initial.version !== version)) ||
+					session.taskId !== id ||
+					session.conversationId !== conversationId ||
+					admitted !== version + 1 ||
+					(kind !== "message" &&
+						(task?.version !== admitted ||
+							!initial ||
+							(!again &&
+								(initial.conversationId !== conversationId ||
+									initial.version !== version)))) ||
 					session.assignmentVersion !== assignmentVersion
 				)
 					throw new TaskLedgerError("conflict");
 				const conversation = await open(owner, manager, conversationId);
-				const result = await conversation.handoff(
-					again ? task.description : initial.document,
+				const message =
+					kind === "message"
+						? body
+						: again
+							? task?.description
+							: initial?.document;
+				if (!message) throw new TaskLedgerError("conflict");
+				const run =
+					kind === "message"
+						? conversation.run.bind(conversation)
+						: conversation.handoff.bind(conversation);
+				const result = await run(
+					message,
 					recheck,
 					(current) => {
 						if (veto() !== false) throw new TaskLedgerError("denied");

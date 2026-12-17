@@ -1,0 +1,282 @@
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { CampaignRecord } from "../../src/api-types.ts";
+import { canAsk, useCampaignRecord } from "../lib/campaign-history.ts";
+import { type CampaignMode, campaignKey } from "../lib/campaign-link.ts";
+import { composingKey } from "../lib/ime.ts";
+import { installStyle } from "../lib/lazy-style.ts";
+import { translate as t } from "../lib/messages.ts";
+import { navigate } from "../lib/router.ts";
+import { matchesTarget, targetKey, targetOf } from "../lib/task-view.ts";
+import type { TaskConversation, TaskHistory } from "../lib/task-workspace.ts";
+import { useHandoff } from "../lib/work-handoff.ts";
+import {
+	type TaskDraft,
+	taskMemory,
+	useWorkVisit,
+} from "../lib/work-return.ts";
+import css from "../styles/campaign-history.css" with { type: "text" };
+import {
+	CampaignHint,
+	CampaignMenu,
+	type CampaignProps,
+	Closing,
+	useKnight,
+} from "./campaign-history.tsx";
+import { TextArea } from "./fields.tsx";
+import { Icon } from "./icons.tsx";
+import { MessageMarkdown } from "./message-markdown.tsx";
+import { TaskComposer, useTaskDrafts } from "./task-composer.tsx";
+import { TaskPortrait } from "./task-index.tsx";
+
+function CampaignComposer({ record }: { record: CampaignRecord }) {
+	const visit = useWorkVisit();
+	const [board] = useState(() => visit?.memory.board ?? taskMemory());
+	const context = useHandoff();
+	const key = targetKey(record);
+	const [mode, choose] = useState(() => board.campaignMode.get(key));
+	const draftKey = JSON.stringify({ ...targetOf(record), mode });
+	const draft = useSyncExternalStore(board.changed.subscribe, () =>
+		board.drafts.get(draftKey),
+	);
+	const busy = draft?.status === "sending" || context?.writes.busy.has(key);
+	const select = (next: CampaignMode) => {
+		board.campaignMode.set(key, next);
+		choose(next);
+	};
+	function save(value?: TaskDraft) {
+		if (value?.text) board.drafts.set(draftKey, value);
+		else board.drafts.delete(draftKey);
+		board.changed.emit();
+	}
+	async function send() {
+		if (
+			!context ||
+			!mode ||
+			!draft?.text.trim() ||
+			busy ||
+			board.drafts.get(draftKey) !== draft
+		)
+			return;
+		const { text } = draft;
+		const requestId = draft.requestId ?? crypto.randomUUID();
+		const pending: TaskDraft = { text, requestId, status: "sending" };
+		save(pending);
+		const result = await context.writes.campaign(record, mode, text, requestId);
+		if (board.drafts.get(draftKey) !== pending) return;
+		if (result === "unsaved") save({ text, status: "editing" });
+		else save(result ? undefined : { text, status: "failed", requestId });
+	}
+	const label =
+		mode === "followup"
+			? t("Ask about campaign {number}…", { number: record.number })
+			: t("What should the new campaign do?");
+	return (
+		<footer className="task-footer campaign-footer">
+			<strong>{t("What’s next")}</strong>
+			<div className="campaign-mode">
+				<button
+					type="button"
+					aria-pressed={mode === "followup"}
+					disabled={busy}
+					onClick={() => select("followup")}
+				>
+					{t("Follow up in campaign {number}", { number: record.number })}
+				</button>
+				<button
+					type="button"
+					aria-pressed={mode === "again"}
+					disabled={busy}
+					onClick={() => select("again")}
+				>
+					{t("Do it again · New campaign")}
+				</button>
+			</div>
+			<CampaignHint record={record} />
+			{draft?.status === "failed" && (
+				<p role="alert">
+					{t(
+						"Check the conversation before trying again. If the message was not sent, you can use this draft.",
+					)}
+				</p>
+			)}
+			{mode && (
+				<form
+					className="task-composer"
+					onSubmit={(event) => {
+						event.preventDefault();
+						void send();
+					}}
+				>
+					<TextArea
+						rows={1}
+						value={draft?.text ?? ""}
+						readOnly={busy}
+						placeholder={label}
+						aria-label={label}
+						onChange={(event) =>
+							save({ text: event.currentTarget.value, status: "editing" })
+						}
+						onKeyDown={(event) => {
+							if (
+								event.key !== "Enter" ||
+								event.shiftKey ||
+								event.repeat ||
+								composingKey(event.nativeEvent) ||
+								(typeof matchMedia === "function" &&
+									matchMedia("(pointer: coarse)").matches)
+							)
+								return;
+							event.preventDefault();
+							void send();
+						}}
+					/>
+					<button
+						type="submit"
+						aria-label={busy ? t("Sending…") : t("Send")}
+						disabled={busy || !draft?.text.trim()}
+					>
+						<Icon name="send" />
+					</button>
+				</form>
+			)}
+		</footer>
+	);
+}
+
+interface ThreadProps extends CampaignProps {
+	cid: string;
+	chat?: TaskConversation;
+	history?: TaskHistory;
+	retry(): void;
+}
+
+export function CampaignThread({
+	cid,
+	chat,
+	history,
+	task,
+	grant,
+	cause,
+	action,
+	retry,
+}: ThreadProps) {
+	installStyle("campaign-history", css);
+	const { record, denied } = useCampaignRecord(grant, cause, task, cid);
+	const context = useHandoff();
+	const knight = useKnight(record?.agent ?? null);
+	const drafts = useTaskDrafts(
+		context?.writes.onSend ?? (() => false),
+		context?.writes.onFirst,
+	);
+	const back = () => navigate("tasks", campaignKey(task.id));
+	const scroll = useRef<HTMLDivElement>(null);
+	const board = useWorkVisit()?.memory.board;
+	const key = campaignKey(task.id, cid);
+	const ready = !!record && !!history && "messages" in history;
+	useLayoutEffect(() => {
+		const box = scroll.current;
+		if (!ready || !board || !box) return;
+		box.scrollTop = board.position.get(key) ?? box.scrollHeight;
+		return () => {
+			board.position.set(key, box.scrollTop);
+		};
+	}, [ready, board, key]);
+	if (
+		denied ||
+		!chat ||
+		(history && "error" in history) ||
+		(record &&
+			(!matchesTarget(chat, record) ||
+				(history && !matchesTarget(history, record))))
+	)
+		return (
+			<section className="task-detail">
+				<button type="button" className="task-return" onClick={back}>
+					<Icon name="back" />
+					{t("Campaigns")}
+				</button>
+				<p role="alert">{t("Campaigns unavailable. Refresh to try again.")}</p>
+				<button type="button" onClick={retry}>
+					{t("Try again")}
+				</button>
+			</section>
+		);
+	if (!record || !history) return <p role="status">{t("Loading…")}</p>;
+	const writable = canAsk(task, record) && !chat.readOnly;
+	const working = chat.state === "working";
+	return (
+		<section className="task-detail campaign-thread">
+			<header className="campaign-header">
+				<button
+					type="button"
+					className="task-return"
+					aria-label={t("Back to campaigns")}
+					onClick={back}
+				>
+					<Icon name="back" />
+				</button>
+				<TaskPortrait agent={knight} size={context?.phone ? 32 : 60} />
+				<div>
+					<h2>{t("Campaign {number}", { number: record.number })}</h2>
+					<small>
+						{task.title || t("Untitled task")} ·{" "}
+						{record.closed ? t("Closed") : t("Not closed")}
+					</small>
+				</div>
+				<CampaignMenu task={task} action={action} />
+			</header>
+			<div className="task-content" ref={scroll}>
+				{record.closing && <Closing closing={record.closing} />}
+				{history.messages.map((message) => (
+					<div
+						className="campaign-message"
+						key={message.id}
+						data-from={message.from}
+					>
+						{message.from === "knight" && (
+							<TaskPortrait agent={knight} size={28} />
+						)}
+						<div>
+							{message.from !== "you" && (
+								<small>
+									{message.from === "knight" ? knight.name : t("Handoff")}
+								</small>
+							)}
+							{message.from === "handoff" ? (
+								<div className="work-text">{message.text}</div>
+							) : (
+								<MessageMarkdown source={message.text} />
+							)}
+							{message.files?.map((file) => (
+								<a
+									key={file.href}
+									className="task-file"
+									href={file.href}
+									download={file.name}
+								>
+									{file.name}
+								</a>
+							))}
+						</div>
+					</div>
+				))}
+			</div>
+			{!writable ? (
+				<p>{t("Read-only")}</p>
+			) : working ? (
+				<button
+					className="task-stop"
+					type="button"
+					disabled={context?.writes.busy.has(`stop:${targetKey(chat)}`)}
+					onClick={() => action({ kind: "stop", target: targetOf(chat) })}
+				>
+					{t("Stop")}
+				</button>
+			) : record.closing ? (
+				<CampaignComposer key={targetKey(record)} record={record} />
+			) : (
+				<TaskComposer chat={chat} draft={drafts} />
+			)}
+		</section>
+	);
+}

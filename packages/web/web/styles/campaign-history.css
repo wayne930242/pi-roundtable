@@ -1,0 +1,282 @@
+.campaign-tabs,
+.campaign-search,
+.campaign-options,
+.campaign-closing header,
+.campaign-header,
+.campaign-message,
+.campaign-mode {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+}
+.campaign-tabs {
+	gap: var(--space-5);
+	background: var(--task-line) left bottom / 100% 1px no-repeat;
+}
+.task-workspace .campaign-tabs button {
+	border: 0;
+	color: var(--muted);
+	background: transparent;
+	padding: var(--space-3) var(--space-4);
+	border-radius: 0;
+	font-weight: 400;
+}
+.campaign-tabs button[aria-current] {
+	color: var(--accent);
+	font-weight: var(--weight-bold);
+	background:
+		linear-gradient(currentColor, currentColor) left bottom / 100% 2px no-repeat;
+}
+.campaign-list .task-heading {
+	background: none;
+	padding-bottom: var(--space-4);
+}
+.campaign-search {
+	margin-block: var(--space-4);
+	flex-wrap: wrap;
+}
+.campaign-list small,
+.campaign-thread small,
+.campaign-hint,
+.campaign-end,
+.campaign-footer > strong {
+	color: var(--muted);
+	font-size: var(--text-xs);
+}
+.campaign-search .search-field {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	min-width: 0;
+	flex: 1 1 16rem;
+	max-width: 27.5rem;
+	padding: 0 var(--space-3);
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-full);
+	background: var(--bg);
+}
+.campaign-search .search-field input {
+	flex: 1;
+	min-width: 0;
+	border: 0;
+	background: transparent;
+	color: var(--text);
+	font-size: var(--text-sm);
+	padding: 0;
+	min-height: 2.4rem;
+}
+.campaign-search .search-field:focus-within {
+	outline: 2px solid var(--accent);
+}
+.campaign-search small {
+	margin-inline-start: auto;
+}
+.campaign-search button[aria-pressed="true"],
+.campaign-mode button[aria-pressed="true"] {
+	color: var(--accent);
+	border-color: currentColor;
+	background: var(--task-wash);
+}
+.campaign-search button svg {
+	flex: none;
+}
+.campaign-search .icon-button {
+	width: 2rem;
+	height: 2rem;
+	min-width: 2rem;
+}
+.campaign-closing {
+	padding-block: var(--space-3);
+}
+.campaign-row,
+.campaign-thread .campaign-closing {
+	padding-inline: 1.25rem;
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	margin-bottom: var(--space-3);
+}
+.campaign-row[data-expanded] {
+	background: var(--surface-2);
+	border-color: var(--border-strong);
+}
+.task-workspace .campaign-summary {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	gap: var(--space-1) 1.25rem;
+	color: var(--muted);
+	background: transparent;
+	border: 0;
+	font-weight: 400;
+	font-size: var(--text-sm);
+	text-align: left;
+	width: 100%;
+	padding: 0.625rem 0;
+	border-radius: var(--radius);
+}
+.campaign-summary:hover:not(:disabled),
+.campaign-mode button:hover:not(:disabled),
+.campaign-tabs button:hover:not(:disabled) {
+	color: var(--accent);
+}
+.campaign-summary strong,
+.campaign-closing strong {
+	color: var(--text);
+	font-size: var(--text-base);
+}
+.campaign-summary small.task-clip {
+	grid-column: 1 / -1;
+}
+.campaign-list mark,
+.campaign-thread mark {
+	color: var(--accent);
+	background: none;
+}
+.campaign-row .campaign-closing {
+	background: var(--task-line) left top / 100% 1px no-repeat;
+}
+.campaign-closing header {
+	gap: var(--space-2);
+}
+.campaign-closing header svg {
+	color: var(--accent);
+}
+.campaign-closing header small {
+	margin-left: auto;
+}
+.campaign-closing dl {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: var(--space-2) var(--space-6);
+	margin: var(--space-3) 0;
+	color: var(--muted);
+	font-size: var(--text-sm);
+}
+.campaign-closing dd {
+	margin: 0;
+	white-space: pre-wrap;
+}
+.campaign-options {
+	flex-wrap: wrap;
+	padding-block: var(--space-4);
+	background: var(--task-line) left top / 100% 1px no-repeat;
+}
+.task-workspace .campaign-options button {
+	padding-inline: 1.875rem;
+}
+.campaign-hint {
+	width: 100%;
+	line-height: 1.65;
+}
+.campaign-end {
+	text-align: center;
+	margin-top: var(--space-4);
+}
+.campaign-header {
+	padding: 0 var(--space-3) var(--space-3);
+	background: var(--task-rule) left bottom / 100% 1px no-repeat;
+}
+.campaign-header h2 {
+	margin: 0;
+}
+.campaign-header .task-menu {
+	margin-left: auto;
+}
+.campaign-thread .campaign-closing {
+	padding: var(--space-4);
+}
+.campaign-message {
+	align-items: flex-start;
+	gap: var(--space-2);
+	margin-block: var(--space-5);
+}
+.campaign-message > div {
+	min-width: 0;
+}
+.campaign-message[data-from="you"] {
+	width: fit-content;
+	max-width: 85%;
+	margin-inline-start: auto;
+	background: var(--surface-2);
+	padding: var(--space-3) var(--space-4);
+	border-radius: 1.3rem;
+}
+.campaign-message p {
+	margin: 0;
+}
+.campaign-footer {
+	max-height: 60%;
+	overflow: auto;
+}
+.campaign-mode {
+	padding: 0.2rem;
+	border-radius: var(--radius-full);
+	background: var(--surface);
+	border: 1px solid var(--border);
+	gap: 0;
+	margin-block: var(--space-2);
+}
+.task-workspace .campaign-mode button {
+	flex: 1;
+	min-width: 0;
+	white-space: normal;
+	padding-inline: var(--space-1);
+	background: transparent;
+	border: 1px solid transparent;
+	color: var(--text);
+}
+.campaign-footer .task-composer {
+	margin-top: var(--space-5);
+}
+.campaign-footer .task-composer button {
+	min-width: var(--touch);
+	height: var(--touch);
+	padding: 0;
+}
+[data-phone] .campaign-search {
+	gap: var(--space-2);
+}
+[data-phone] .campaign-search .search-field {
+	flex-basis: 100%;
+	max-width: none;
+}
+[data-phone] .campaign-search .search-field input {
+	font-size: 1rem;
+}
+[data-phone] .campaign-search button,
+[data-phone] .campaign-mode button,
+[data-phone] .campaign-header .task-return {
+	min-height: var(--touch);
+}
+[data-phone] .campaign-header {
+	gap: var(--space-2);
+	padding: 0 var(--space-2) var(--space-2);
+}
+[data-phone] .campaign-header h2 {
+	font-size: var(--text-base);
+}
+[data-phone] .campaign-summary {
+	column-gap: var(--space-2);
+}
+[data-phone] .campaign-row {
+	padding-inline: var(--space-3);
+}
+[data-phone] .campaign-thread .campaign-closing {
+	padding: var(--space-3);
+}
+[data-phone] .campaign-thread .campaign-closing dl {
+	font-size: var(--text-sm);
+}
+[data-phone] .campaign-closing strong {
+	font-size: var(--text-md);
+}
+[data-phone] .campaign-thread .campaign-footer {
+	padding-inline: var(--space-1);
+	padding-bottom: var(--space-2);
+}
+[data-phone] .campaign-footer .task-composer button {
+	padding: 0;
+}
+[data-phone] .campaign-footer .campaign-hint {
+	margin-bottom: var(--space-2);
+}

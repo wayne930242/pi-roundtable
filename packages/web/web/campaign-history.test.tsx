@@ -6,7 +6,7 @@ import { openPage, releaseDom, type TestPage } from "./dom.ts";
 import { store } from "./lib/app-store.ts";
 import { tapFrame } from "./lib/frame-taps.ts";
 import { loadKit } from "./lib/kit.ts";
-import { navigate } from "./lib/router.ts";
+import { hrefFor, navigate } from "./lib/router.ts";
 import { type AppConnection, setConnection } from "./lib/socket.ts";
 import { viewport } from "./workspace-fixture.tsx";
 
@@ -328,7 +328,7 @@ test("phone: explicit choice, separate drafts, one repeat despite double submit 
 	await page.act(() =>
 		pending.resolve(json({ session: next, version: 5, status: "answered" })),
 	);
-	expect(get(".task-content")?.textContent).toContain("Thread next");
+	expect(get(".campaign-thread")?.textContent).toContain("Thread next");
 	expect(posts).toHaveLength(1);
 });
 
@@ -347,6 +347,70 @@ test("stale replies and a revoked exact lookup cannot restore closing content or
 	read = (path) => (path === `${root}/old` ? json({}, 404) : undefined);
 	await page.act(() => tapFrame({ type: "changed" }));
 	expect(page.container.textContent).not.toContain(report.evidence);
+	expect(get(composer)).toBeNull();
+	expect(posts).toEqual([]);
+});
+
+test("Files returns to the precise off-page campaign and draft, not the newest session", async () => {
+	await boot(390, "campaigns:entry");
+	await click("Load more campaigns");
+	await click("Campaign 1");
+	await click("Follow up in campaign 1");
+	await type(composer, "What did you check?");
+	await page.act(() => navigate("workspace"));
+	await page.act(() => Bun.sleep(20));
+	const back = get(".topbar .work-back");
+	expect(back?.getAttribute("href")).toBe(
+		hrefFor("tasks", "campaigns:entry:old"),
+	);
+	read = (path) =>
+		path === "api/tasks"
+			? json({
+					tasks: [],
+					rules: [{ name: "scribe", displayName: "Scribe" }],
+					more: true,
+					cursor: "different",
+					campaigns: true,
+				})
+			: undefined;
+	await page.click(back);
+	expect((get(composer) as HTMLTextAreaElement).value).toBe(
+		"What did you check?",
+	);
+	expect(get(".campaign-thread")?.textContent).toContain("Thread old");
+	await click("Back to campaigns");
+	expect(button("Campaign 1")).toBeDefined();
+	expect(posts).toEqual([]);
+});
+
+test("ambiguous retries keep the request key and a late success never redirects another selection", async () => {
+	await boot(1023, "campaigns:entry:old");
+	await click("Do it again · New campaign");
+	await type(composer, "new run");
+	send = () => json({}, 500);
+	await click("Send");
+	const delayed = Promise.withResolvers<Response>();
+	send = () => delayed.promise;
+	await click("Send");
+	expect(posts).toHaveLength(2);
+	expect(posts[1]).toEqual(posts[0]);
+	await page.act(() => navigate("tasks", "campaigns:entry:latest"));
+	task = { ...base, version: 5, sessions: [...base.sessions, next] };
+	await page.act(() =>
+		delayed.resolve(json({ session: next, version: 5, status: "answered" })),
+	);
+	expect(get(".campaign-thread")?.textContent).toContain("Thread latest");
+});
+
+test("a previous assignment stays readable without send controls and missing keys never open the latest", async () => {
+	await boot(390, "campaigns:entry:old");
+	task = { ...base, assignmentVersion: 4 };
+	await page.act(() => tapFrame({ type: "changed" }));
+	expect(get(".campaign-thread")?.textContent).toContain(report.result);
+	expect(get(".campaign-mode")).toBeNull();
+	expect(get(composer)).toBeNull();
+	await page.act(() => navigate("tasks", "campaigns:entry:missing"));
+	expect(page.container.textContent).not.toContain("Thread latest");
 	expect(get(composer)).toBeNull();
 	expect(posts).toEqual([]);
 });

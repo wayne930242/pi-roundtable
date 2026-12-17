@@ -1,5 +1,10 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TaskSummaryView } from "../../src/api-types.ts";
+import {
+	CampaignHistory,
+	CampaignTabs,
+} from "../components/campaign-history.tsx";
+import { CampaignThread } from "../components/campaign-thread.tsx";
 import { HandoffEditor } from "../components/handoff-editor.tsx";
 import { Loading } from "../components/states.tsx";
 import { SwitcherDrawer, useSwitcher } from "../components/switcher.tsx";
@@ -9,6 +14,7 @@ import { WorkDetail } from "../components/work-detail.tsx";
 import { WorkIndex } from "../components/work-index.tsx";
 import { NewTask, type NewWork } from "../components/work-new.tsx";
 import { useSelector } from "../lib/app-store.ts";
+import { campaignLink } from "../lib/campaign-link.ts";
 import { useConfig } from "../lib/config.ts";
 import { installStyle } from "../lib/lazy-style.ts";
 import { useMedia } from "../lib/media.ts";
@@ -65,11 +71,20 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	const visit = useWorkVisit();
 	const memory = visit?.memory;
 	const segment = useMemo(() => segmentLink(routeKey), [routeKey]);
+	const campaign = useMemo(
+		() => (rail ? undefined : campaignLink(routeKey)),
+		[rail, routeKey],
+	);
 	const [segmentRetry, retrySegment] = useState(0);
 	const data = useTaskBook(
 		owner,
-		segment || rail ? undefined : (visit?.routeKey ?? routeKey),
+		segment || rail
+			? undefined
+			: campaign
+				? `task:${campaign.taskId}`
+				: (visit?.routeKey ?? routeKey),
 		!!rail,
+		campaign,
 	);
 	const { book, task, history, selection, session, denied } = data;
 	const pages = useWorkPages(data.grant, data.listed);
@@ -80,10 +95,11 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 			memory.last = { pane: "" };
 		} else if (rail) return;
 		else if (segment) memory.last = { pane: "segment", link: segment };
-		else if (task) {
+		else if (task && (!campaign?.conversationId || session)) {
 			memory.last = {
 				pane: "tasks",
 				taskId: task.id,
+				...(campaign && { campaigns: true as const }),
 				...(session && {
 					session: {
 						taskId: session.taskId,
@@ -94,7 +110,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 				}),
 			};
 		} else memory.last = { pane: "tasks" };
-	}, [memory, denied, task, session, segment, rail]);
+	}, [memory, denied, task, session, segment, rail, campaign]);
 	const [sheet, setSheet] = useState<Sheet | undefined>(() =>
 		!rail && memory?.board.create
 			? {
@@ -290,6 +306,60 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		/>
 	);
 	const overlay = phone && panel?.kind === "choose";
+	const tasks =
+		book &&
+		workspaceTasks(
+			book,
+			data.cards,
+			data.detail,
+			config.timeZone,
+			writes.busy,
+			history,
+		);
+	const campaignPane =
+		campaign &&
+		(task && book?.campaigns && !data.failed ? (
+			campaign.conversationId ? (
+				<CampaignThread
+					key={routeKey}
+					cid={campaign.conversationId}
+					grant={data.grant}
+					cause={data.cause}
+					task={task}
+					action={action}
+					history={history}
+					retry={data.refresh}
+					chat={tasks
+						?.find((item) => item.id === task.id)
+						?.conversations.find(
+							(chat) => chat.conversationId === campaign.conversationId,
+						)}
+				/>
+			) : (
+				<CampaignHistory
+					key={task.id}
+					grant={data.grant}
+					cause={data.cause}
+					task={task}
+					action={action}
+				/>
+			)
+		) : (
+			<section className="task-detail">
+				<button
+					type="button"
+					className="task-return"
+					onClick={() => action({ kind: "back" })}
+				>
+					{t("Back to task board")}
+				</button>
+				<p role="status">
+					{data.failed || !book?.campaigns || data.detail
+						? t("Task unavailable.")
+						: t("Loading…")}
+				</p>
+			</section>
+		));
 	const editor = task?.work && !task.work.initial && task.status === "open" && (
 		<HandoffEditor
 			key={task.id}
@@ -337,9 +407,13 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 						>
 							<TaskWorkspace
 								index={index}
+								tabs={
+									task && book.campaigns && <CampaignTabs taskId={task.id} />
+								}
 								surface={switcher.enabled ? switcher.surface : undefined}
 								segment={
 									(!overlay && chooser) ||
+									campaignPane ||
 									editor ||
 									(segment && (
 										<WorkDetail
@@ -352,14 +426,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 								}
 								mainLabel={mainLabel}
 								viewer="manager"
-								tasks={workspaceTasks(
-									book,
-									data.cards,
-									data.detail,
-									config.timeZone,
-									writes.busy,
-									history,
-								)}
+								tasks={tasks ?? []}
 								selection={selection}
 								history={history}
 								busy={writes.busy}

@@ -175,6 +175,7 @@ export class TaskConversations {
 		id: string,
 		parts: readonly string[],
 		claim: Claim,
+		campaign?: "followup" | "again",
 	): Promise<Response> {
 		const [conversationId, action, file] = parts;
 		const origin = request.headers.get("origin");
@@ -245,6 +246,42 @@ export class TaskConversations {
 			session.assignmentVersion !== task.assignmentVersion
 		)
 			throw conflict();
+		if (campaign) {
+			if (op.action !== "send" || !op.requestId || !book.startCampaign)
+				throw invalid();
+			const record = await book.closing?.(id, conversationId);
+			if (
+				!record ||
+				record.taskId !== id ||
+				record.conversationId !== conversationId ||
+				record.assignmentVersion !== session.assignmentVersion ||
+				record.agent !== session.agent
+			)
+				throw missing();
+			await recheck();
+			if (claim.veto()) throw missing();
+			if (campaign === "again") {
+				const start = book.startCampaign.bind(book);
+				const { text, requestId } = op;
+				const result = await this.#execute(() =>
+					start(task, {
+						from: conversationId,
+						text,
+						requestId,
+						recheck,
+						veto: claim.veto,
+					}),
+				);
+				await recheck();
+				if (claim.veto()) throw missing();
+				return json({
+					session: sessionView(result.session),
+					version: result.version,
+					status: result.status,
+				} satisfies TaskTurnView);
+			}
+			op.text = `${message(this.presentation, "Follow-up on this closing. Explain the existing evidence only; do not rerun the work.")}\n\n${op.text}`;
+		}
 		if (op.action === "stop") return this.#run(open, claim, task, session, op);
 		if (this.#running.has(conversationId)) throw conflict();
 		const submit = this.team.taskConversation?.withSubmission;
