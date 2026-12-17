@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +15,30 @@ import type { WorkReceiversView } from "../api-types.ts";
 import { admitAs, webConsole } from "../index.ts";
 import { until } from "../testing/app-fixture.ts";
 import { ORIGIN, rest } from "../testing/e-host.ts";
+import { ReceiverSnapshots } from "./receiver-snapshots.ts";
+
+test("receiver snapshots reject expired and evicted walks without reviving them", () => {
+	const snapshots = new ReceiverSnapshots();
+	const expires = Date.now() + 60_000;
+	const small = new Set(["generation"]);
+	const first = snapshots.save(small, expires);
+	for (let i = 0; i < 255; ++i) snapshots.save(small, expires);
+	expect(snapshots.read(first)).toEqual(small);
+	const latest = snapshots.save(small, expires);
+	expect(() => snapshots.read(first)).toThrow();
+	const full = new Set(Array.from({ length: 65_536 }, (_, i) => String(i)));
+	const last = snapshots.save(full, expires);
+	expect(() => snapshots.read(latest)).toThrow();
+	expect(() => snapshots.save(new Set([...full, "extra"]), expires)).toThrow();
+	expect(snapshots.read(last).size).toBe(full.size);
+	const clock = spyOn(Date, "now").mockReturnValue(expires);
+	try {
+		expect(() => snapshots.read(last)).toThrow();
+	} finally {
+		clock.mockRestore();
+	}
+	expect(() => snapshots.read(last)).toThrow();
+});
 
 describeDb("receiver grant visibility", () => {
 	test("a group inserted before the search but committed at recheck waits for a new search", async () => {

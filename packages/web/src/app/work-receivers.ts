@@ -9,6 +9,7 @@ import { json } from "../http.ts";
 import { notFound } from "./api-http.ts";
 import type { OwnerAppOptions } from "./app-options.ts";
 import { segmentParameters } from "./archived-history.ts";
+import { ReceiverSnapshots } from "./receiver-snapshots.ts";
 import type { Rooms } from "./rooms.ts";
 import { SearchCursors, searchContext, searchScope } from "./search-cursor.ts";
 import { invalid } from "./task-http.ts";
@@ -17,15 +18,23 @@ import { workReports } from "./work-reports.ts";
 
 interface ReceiverPosition {
 	after: string;
+	snapshot: string;
 	scope: string;
 	cutoff: string;
 	expires: number;
 }
 
-function destinations(scope: ReadonlyMap<string, WorkRoom>, cutoff: string) {
+function destinations(
+	scope: ReadonlyMap<string, WorkRoom>,
+	cutoff: string,
+	generations?: ReadonlySet<string>,
+) {
 	return new Map(
 		[...scope].filter(
-			([, source]) => source.kind !== "thread" && source.born <= cutoff,
+			([, source]) =>
+				source.kind !== "thread" &&
+				source.born <= cutoff &&
+				(!generations || generations.has(source.generation)),
 		),
 	);
 }
@@ -58,6 +67,7 @@ async function emptyRooms(
 /** An empty report destination has no message id, bookmark, branch or send operation. */
 export class WorkReceivers {
 	readonly #cursors = new SearchCursors<ReceiverPosition>();
+	readonly #snapshots = new ReceiverSnapshots();
 
 	constructor(
 		private readonly host: OwnerAppOptions,
@@ -80,7 +90,13 @@ export class WorkReceivers {
 					await this.host.database`
 				SELECT to_char(statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cutoff`
 				)[0].cutoff;
-			const original = destinations(await access.scope(), cutoff);
+			// A transaction can start before the cutoff but commit after the first
+			// grant read. Restrict both live reads to the generations seen then.
+			const original = destinations(
+				await access.scope(),
+				cutoff,
+				position && this.#snapshots.read(position.snapshot),
+			);
 			const { sources, scope } = searchScope(original, position);
 			const schedules = await workReports(
 				this.host,
@@ -105,14 +121,16 @@ export class WorkReceivers {
 				},
 			);
 			let rows: EmptyRoom[] = [];
-			const fresh = destinations(
-				await access.scope(async (tx) => {
-					rows = await emptyRooms(tx, candidates, position?.after ?? "", limit);
-				}),
-				cutoff,
-			);
+			const live = await access.scope(async (tx) => {
+				rows = await emptyRooms(tx, candidates, position?.after ?? "", limit);
+			});
+			// Re-read after the await: the walk may have expired or been evicted.
+			const generations = position
+				? this.#snapshots.read(position.snapshot)
+				: new Set(sources.map(({ generation }) => generation));
+			const fresh = destinations(live, cutoff, generations);
 			// Even an unreturned room may have affected the continuation.
-			if (searchScope(fresh, position).scope !== scope) throw notFound();
+			if (searchScope(fresh).scope !== scope) throw notFound();
 			const entries = rows.slice(0, limit).map(({ room }): WorkReceiver => {
 				const source = fresh.get(room);
 				const list = schedules.get(room);
@@ -131,20 +149,24 @@ export class WorkReceivers {
 			});
 			const last = rows[limit - 1];
 			const more = rows.length > limit;
-			const next =
-				more && last
-					? this.#cursors.issue(context, {
-							after: last.room,
-							scope,
-							cutoff,
-							expires:
-								position?.expires ??
-								Math.min(
-									Date.now() + 15 * 60_000,
-									admission.expiresAt?.getTime() ?? Infinity,
-								),
-						})
-					: undefined;
+			let next: string | undefined;
+			if (more && last) {
+				const expires =
+					position?.expires ??
+					Math.min(
+						Date.now() + 15 * 60_000,
+						admission.expiresAt?.getTime() ?? Infinity,
+					);
+				const snapshot =
+					position?.snapshot ?? this.#snapshots.save(generations, expires);
+				next = this.#cursors.issue(context, {
+					after: last.room,
+					scope,
+					cutoff,
+					snapshot,
+					expires,
+				});
+			}
 			access.veto();
 			return json({
 				entries,
