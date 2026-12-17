@@ -1,4 +1,5 @@
 import type { TurnConversation, TurnRequest } from "../domain/ports.ts";
+import { isTodoChannel } from "../domain/task-channel.ts";
 import type { OwnerIdentity } from "../identity/owner-identity.ts";
 import type { ConfirmationGate } from "./extensions/confirmation-gate.ts";
 import { loadsMemory } from "./extensions/private-memory.ts";
@@ -35,19 +36,23 @@ export function selectTurn(
 		request.agent !== undefined &&
 		options.agents?.memory === "owners" &&
 		tier !== "owner";
-	const wanted = turnTools(
-		{
-			selected: factory.toolsFor(
-				request.selection,
-				channelSession.runner !== undefined,
-				channelSession.hasWorkspace,
-			),
-			held: request.confirmed && pending ? pending.calls : [],
-			tier,
-			withheld,
-		},
-		tiers,
-	);
+	// Single-item dispatches must not inherit the implicit attachment, image
+	// or approval tools that an ordinary session adds to the requested tools.
+	const wanted = isTodoChannel(request.channel)
+		? []
+		: turnTools(
+				{
+					selected: factory.toolsFor(
+						request.selection,
+						channelSession.runner !== undefined,
+						channelSession.hasWorkspace,
+					),
+					held: request.confirmed && pending ? pending.calls : [],
+					tier,
+					withheld,
+				},
+				tiers,
+			);
 	const markPrivateMemory = recordMemoryTurn(
 		session.sessionManager,
 		request.speaker.principalId,

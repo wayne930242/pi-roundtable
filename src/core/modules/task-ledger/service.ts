@@ -42,6 +42,7 @@ import { lostRuns, runnerRecovery } from "./recovery.ts";
 import type { CardEvent } from "./status-flow.ts";
 import { project, projectAvailability, statusCards } from "./status-store.ts";
 import { todoAccess } from "./todo-access.ts";
+import { type ItemTurn, todoDispatch } from "./todo-dispatch.ts";
 import { todoOperations } from "./todos.ts";
 import {
 	beginPublication,
@@ -75,6 +76,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 	const pages = new TaskPages();
 	const closingPages = new PageCursors<string>();
 	const todoPages = new PageCursors<string>();
+	const dispatch = todoDispatch(sql, host);
 	const listeners = new Set<(book: Book) => Promise<void>>();
 	const publish = (book: Book) =>
 		Promise.allSettled([...listeners].map((notify) => notify(book)));
@@ -91,11 +93,14 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		owner?: Speaker & { identity?: IdentityRef },
 		opening?: Opening,
 		campaignOnly?: Pick<ToolTurn, "signal">,
+		itemTurn?: ItemTurn,
 	): TaskLedgerView {
 		const identity = owner?.identity;
 		const campaign = campaignAccess(ledger, campaignOnly?.signal);
 		type Operation<T> = (tx: TransactionSQL, actor: Actor) => Promise<T>;
 		async function transaction<T>(operation: Operation<T>): Promise<T> {
+			// A dedicated item invocation is not a task actor, even for the coordinator.
+			if (itemTurn) throw new TaskLedgerError("denied");
 			// The identity service can need this same pool. Do not hold a connection waiting for it.
 			const verify = await authorize();
 			return sql.begin(async (tx) => operation(tx, await verify(tx)));
@@ -126,11 +131,17 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		// Only the issuing view can settle a recorded reply with this exact lease.
 		const leases = new WeakMap<object, string>();
 		const opener = (start: Opening) => view(authorize, speakerId, owner, start);
+		const todos = todoAccess(
+			transaction,
+			campaign,
+			todoPages,
+			speakerId,
+			identity,
+			itemTurn,
+		);
 		const scoped: TaskLedgerView = {
-			...todoOperations(
-				host,
-				todoAccess(transaction, campaign, todoPages, speakerId, identity),
-			),
+			...todoOperations(host, todos),
+			...dispatch.controls(todos, speakerId, identity),
 			...closingOperations(
 				host,
 				campaign,
@@ -345,7 +356,14 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				},
 			),
 		forTurn: (turn) =>
-			view(bindActor(host, turn.speaker, turn), turn.speaker?.id),
+			view(
+				bindActor(host, turn.speaker, turn),
+				turn.speaker?.id,
+				undefined,
+				undefined,
+				undefined,
+				dispatch.bind(turn),
+			),
 	};
 	// Only rt requires a live campaign for ordinary task reads and progress too.
 	// Keep this factory private to the plugin, not on the public task ledger.

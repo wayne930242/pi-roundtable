@@ -1,8 +1,17 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import {
+	fauxAssistantMessage,
+	type TranscriptContext,
+} from "@earendil-works/pi-ai";
 import { agentRoomKey } from "../../agents/team-keys.ts";
 import type { TurnRequest } from "../../domain/ports.ts";
 import { describeDb } from "../../testing/database.ts";
 import { draftHost } from "../../testing/fixtures/draft-host.ts";
+import {
+	disposeRunnerHosts,
+	offered,
+	runnerHost,
+} from "../../testing/fixtures/runner-host.ts";
 import type { TaskLedgerView } from "./ledger.ts";
 
 const denied = { code: "denied" };
@@ -106,7 +115,7 @@ describeDb("start from one assigned todo", () => {
 			expect((await book.commentTodo?.(item, "continued"))?.threadId).toBe(
 				item.threadId,
 			);
-			for (const attempt of [
+			const attempts = await Promise.allSettled([
 				book.todo?.(sibling.id),
 				book.todoDiscussionPage?.({ id: sibling.id, limit: 1 }),
 				book.listTodosPage?.({ conversationId, limit: 5 }),
@@ -121,8 +130,9 @@ describeDb("start from one assigned todo", () => {
 				book.closing?.(task.id, conversationId),
 				book.statusCards(),
 				book.resolveSession(conversationId),
-			])
-				await expect(attempt).rejects.toMatchObject(denied);
+			]);
+			for (const attempt of attempts)
+				expect(attempt).toMatchObject({ status: "rejected", reason: denied });
 			const saved = await book.completeTodo?.(item, "confirmed");
 			expect(saved?.result).toBe("confirmed");
 			expect(await book.completeTodo?.(item, "confirmed")).toEqual(saved);
@@ -178,6 +188,89 @@ describeDb("start from one assigned todo", () => {
 			);
 		});
 	});
+
+	test("a linked login and the exact recipient definition are checked again on every operation and start", async () => {
+		const { item } = await seed(h);
+		const identity = {
+			provider: "todo-recipient",
+			subject: crypto.randomUUID(),
+		};
+		const link = () =>
+			h.sql`INSERT INTO principal_identities(provider,subject,principal_id,source) VALUES (${identity.provider},${identity.subject},${h.speaker.principalId},'config')`;
+		await link();
+		const manager = h.ledger.forOwner({ ...h.speaker, identity });
+		const team = h.server.team.teamId ?? h.server.team.guildId;
+		await dispatch(manager, item, async (book) => {
+			expect(await book.todo?.(item.id)).toEqual(item);
+			await h.sql`DELETE FROM principal_identities WHERE provider=${identity.provider} AND subject=${identity.subject}`;
+			try {
+				await expect(book.todo?.(item.id)).rejects.toMatchObject(denied);
+				await expect(book.completeTodo?.(item, "late")).rejects.toMatchObject(
+					denied,
+				);
+			} finally {
+				await link();
+			}
+			await h.sql`UPDATE agents SET created_at=created_at+interval '1 microsecond' WHERE guild_id=${team} AND name=${item.assignee}`;
+			await expect(book.todo?.(item.id)).rejects.toMatchObject(denied);
+			await expect(book.commentTodo?.(item, "late")).rejects.toMatchObject(
+				denied,
+			);
+		});
+		try {
+			await expect(
+				manager.startTodo?.(item, crypto.randomUUID()),
+			).rejects.toMatchObject(denied);
+		} finally {
+			await h.sql`UPDATE agents SET created_at=created_at-interval '1 microsecond' WHERE guild_id=${team} AND name=${item.assignee}`;
+		}
+		expect(await manager.todo?.(item.id)).toEqual(item);
+	});
+
+	test("a real runtime starts fresh without implicit tools, personal memory or unrelated inputs", async () => {
+		const { item } = await seed(h);
+		const run = h.runtime.runTurn;
+		const requests: TranscriptContext[] = [];
+		const policies: string[] = [];
+		try {
+			const runtime = await runnerHost({
+				agentTools: "full",
+				sessionTools: [
+					{
+						name: "record-policy",
+						phase: "tools",
+						snapshot: () => ({
+							revision: 0,
+							factory(session) {
+								policies.push(session.memory);
+								return null;
+							},
+						}),
+					},
+				],
+				steps: [
+					(context: TranscriptContext) => {
+						requests.push(context);
+						return fauxAssistantMessage("reply only");
+					},
+				],
+			});
+			h.runtime.runTurn = (request) => runtime.runTurn(request);
+			expect(await h.book.startTodo?.(item, crypto.randomUUID())).toBe(
+				"answered",
+			);
+			expect(policies).toEqual(["none"]);
+			const [input] = requests;
+			if (!input) throw new Error("no model input");
+			expect(offered(input)).toEqual([]);
+			expect(JSON.stringify(input)).toContain(item.title);
+			expect(JSON.stringify(input)).not.toContain("PRIVATE");
+			expect(await h.book.todo?.(item.id)).toEqual(item);
+		} finally {
+			h.runtime.runTurn = run;
+			disposeRunnerHosts();
+		}
+	}, 20_000);
 
 	test("only an exact stop revokes the run; stopped work stays open", async () => {
 		const { item } = await seed(h);

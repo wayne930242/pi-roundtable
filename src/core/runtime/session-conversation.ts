@@ -5,7 +5,7 @@ import type {
 	SessionContext,
 	SessionConversation,
 } from "../domain/sessions.ts";
-import { isTaskHelperChannel } from "../domain/task-channel.ts";
+import { isTaskHelperChannel, isTodoChannel } from "../domain/task-channel.ts";
 import { addresseeOf, type OwnerIdentity } from "../identity/owner-identity.ts";
 import {
 	type Principal,
@@ -20,7 +20,11 @@ export function sessionMemory(
 	worker: WorkerScope | undefined,
 	persona: () => SessionContext["memory"] | undefined,
 ): SessionContext["memory"] {
-	if (agent && isTaskHelperChannel(agent.session)) return "none";
+	if (
+		agent &&
+		(isTaskHelperChannel(agent.session) || isTodoChannel(agent.session))
+	)
+		return "none";
 	if (worker) return worker.memory;
 	return agent ? "speaker" : (persona() ?? "speaker");
 }

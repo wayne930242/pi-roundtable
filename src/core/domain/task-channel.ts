@@ -19,6 +19,16 @@ export function taskHelperChannel(): ChannelKey {
 	return `${HELPER_PREFIX}${crypto.randomUUID()}`;
 }
 
+// A recipient gets a fresh, non-resolvable key per explicit todo dispatch.
+const TODO_PREFIX = `${PREFIX}todo-`;
+export function todoChannel(): ChannelKey {
+	return `${TODO_PREFIX}${crypto.randomUUID()}`;
+}
+
+export function isTodoChannel(channel: ChannelKey): boolean {
+	return channel.startsWith(TODO_PREFIX);
+}
+
 export function isTaskHelperChannel(channel: ChannelKey): boolean {
 	return channel.startsWith(HELPER_PREFIX);
 }

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { TransactionSQL } from "bun";
 import type { IdentityRef } from "../../identity/principal-types.ts";
-import type { Actor } from "./access.ts";
+import type { Actor, Book } from "./access.ts";
 import {
 	TaskLedgerError,
 	type TaskLedgerView,
@@ -32,7 +32,7 @@ export class PageCursors<T> {
 	readonly #positions = new Map<string, Position<T>>();
 
 	open(
-		actor: Actor,
+		actor: Book,
 		speaker: string | undefined,
 		identity: IdentityRef | undefined,
 		filters: object,

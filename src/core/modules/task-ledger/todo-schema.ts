@@ -34,6 +34,12 @@ export const campaignTodosMigration: Migration = {
 			FOREIGN KEY (conversation_id, item_id) REFERENCES ledger_todos (conversation_id, id),
 			FOREIGN KEY (conversation_id, prerequisite) REFERENCES ledger_todos (conversation_id, id)
 		)`;
+		// A consumed start never replays after a crash or a later reassignment.
+		await sql`CREATE TABLE IF NOT EXISTS ledger_todo_starts (
+			item_id text NOT NULL REFERENCES ledger_todos (id),
+			request_id uuid NOT NULL,
+			PRIMARY KEY (item_id, request_id)
+		)`;
 		await sql`CREATE TABLE IF NOT EXISTS ledger_todo_comments (
 			id text PRIMARY KEY,
 			thread_id text NOT NULL REFERENCES ledger_todos (thread_id),

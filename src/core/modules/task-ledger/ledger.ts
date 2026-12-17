@@ -239,6 +239,14 @@ export interface TaskLedgerView {
 			ReturnType<NonNullable<TaskLedgerView["todo"]>>
 		>["progress"],
 	): ReturnType<NonNullable<TaskLedgerView["todo"]>>;
+	/** Only an owner or coordinator can start the assigned agent from an item.
+	 * Use a fresh request UUID. No room or task conversation is opened, and a
+	 * reply is not a completion. Stop addresses just this item's exact request. */
+	startTodo?(
+		item: { id: string; version: number },
+		requestId: string,
+	): Promise<"answered" | "stopped" | "failed">;
+	stopTodo?(id: string, requestId: string): Promise<boolean>;
 	/** Only the live assignee. Retry with the original revision and result. */
 	completeTodo?(
 		item: { id: string; version: number },
