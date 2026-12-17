@@ -1,14 +1,19 @@
 import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
+import { SQL } from "bun";
 import { taskHandoffText } from "../../agents/agent-prompt.ts";
 import { agentRoomKey } from "../../agents/team-keys.ts";
+import { schedulerPlugin } from "../../builtin/modules.ts";
+import { TASK_LEDGER } from "../../builtin/task-ledger.ts";
 import { zonedInstant } from "../../kernel/time.ts";
-import { SCHEDULES } from "../../plugin-api/services.ts";
+import { BACKGROUND_TURNS, SCHEDULES } from "../../plugin-api/services.ts";
+import { ServiceRegistry } from "../../registry/services.ts";
 import { PERSONAL_TARGET } from "../../shared/personal-target.ts";
-import { describeDb } from "../../testing/database.ts";
+import { describeDb, requireDatabase } from "../../testing/database.ts";
 import { draftHost } from "../../testing/fixtures/draft-host.ts";
 import type { Recurrence } from "../schedules/recurrence.ts";
 import { Scheduler } from "../schedules/scheduler.ts";
 import type { TaskSummary } from "./ledger.ts";
+import { ledgerService } from "./service.ts";
 
 const once = { kind: "once", date: "2099-05-01", time: "12:00" } as const;
 const daily = {
@@ -45,8 +50,39 @@ async function boot(team: string = crypto.randomUUID(), campaigns = true) {
 	}
 }
 type Host = Awaited<ReturnType<typeof boot>>;
+// One Roundtable process permits a single agent server. A competing scheduler
+// has a different connection pool and ledger (no shared claims or leases).
+async function competitor(h: Host, pool: SQL) {
+	const { ledger } = ledgerService(pool, {
+		server: h.server,
+		identity: h.identity,
+		campaigns: true,
+	});
+	const plugin = schedulerPlugin();
+	const registry = new ServiceRegistry([plugin]);
+	registry.preset(TASK_LEDGER, ledger);
+	const context = h.host.context;
+	registry.preset(SCHEDULES, context.services.get(SCHEDULES));
+	registry.preset(BACKGROUND_TURNS, context.services.get(BACKGROUND_TURNS));
+	const contribution = await plugin.setup({
+		...context,
+		services: registry.forPlugin(plugin),
+	});
+	let clock: Scheduler | undefined;
+	const start = spyOn(Scheduler.prototype, "start").mockImplementation(
+		function (this: Scheduler) {
+			clock = this;
+		},
+	);
+	try {
+		await contribution.services?.[0]?.start?.();
+		return { clock: must<Scheduler>(clock), book: ledger.forOwner(h.speaker) };
+	} finally {
+		start.mockRestore();
+	}
+}
 async function tick(
-	hosts: Host[],
+	hosts: Pick<Host, "clock">[],
 	date = once.date as string,
 	time = once.time as string,
 ) {
@@ -166,15 +202,15 @@ describeDb("standing dispatch on the host scheduler", () => {
 			}),
 		);
 		await confirm(h, task, [once, once, daily], source);
-		const peer = await boot(team);
+		await using pool = new SQL(requireDatabase());
+		const peer = await competitor(h, pool);
 		const seen: string[] = [];
-		for (const host of [h, peer])
-			host.runtime.during = async ({ agent, channel, speaker }) => {
-				const conversationId = must(agent?.task?.conversationId);
-				const view = host.ledger.forTurn({ agent, channel, speaker });
-				const page = await view.listTodosPage?.({ conversationId, limit: 2 });
-				if (page?.todos[0]?.id === item.id) seen.push(conversationId);
-			};
+		h.runtime.during = async ({ agent, channel, speaker }) => {
+			const conversationId = must(agent?.task?.conversationId);
+			const view = h.ledger.forTurn({ agent, channel, speaker });
+			const page = await view.listTodosPage?.({ conversationId, limit: 2 });
+			if (page?.todos[0]?.id === item.id) seen.push(conversationId);
+		};
 		await tick([h, peer]);
 		expect(seen).toHaveLength(3);
 		await tick([peer, h]);
