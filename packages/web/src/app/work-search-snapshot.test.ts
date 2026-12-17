@@ -377,6 +377,9 @@ describeDb("work and archive search visibility", () => {
 					.map((row) => Number(row.id))
 					.reverse();
 				expect(expected).toHaveLength(2500);
+				// The eviction test warmed the unread-count plan on a nearly empty log.
+				// Refresh statistics after the bulk load, before holding the writer open.
+				await app.sql`ANALYZE web_room_messages`;
 				const writer = await app.sql.reserve();
 				let closed = false;
 				try {
