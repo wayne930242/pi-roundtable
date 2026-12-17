@@ -92,6 +92,11 @@ interface Row {
 	last_status: string | null;
 }
 
+function recurrenceOf(row: Pick<Row, "recurrence">): Recurrence {
+	// pi-lens-ignore: unchecked-throwing-call — this store wrote the JSON; a corrupt row should fail loudly
+	return JSON.parse(row.recurrence) as Recurrence;
+}
+
 function toSchedule(row: Row): Schedule {
 	return {
 		id: Number(row.id),
@@ -99,8 +104,7 @@ function toSchedule(row: Row): Schedule {
 		target: row.mode,
 		title: row.title,
 		prompt: row.prompt,
-		// pi-lens-ignore: unchecked-throwing-call — this store wrote the JSON; a corrupt row should fail loudly
-		recurrence: JSON.parse(row.recurrence) as Recurrence,
+		recurrence: recurrenceOf(row),
 		nextRun: row.next_run,
 		createdById: row.created_by_id,
 		createdByName: row.created_by_name,
@@ -264,6 +268,26 @@ export class PgScheduleStore implements ScheduleStore {
 		const rows: Row[] = await this
 			.#sql`SELECT * FROM schedules ORDER BY next_run`;
 		return rows.map(toSchedule);
+	}
+
+	async summaries() {
+		const rows: (Pick<
+			Row,
+			"id" | "channel_key" | "title" | "recurrence" | "next_run"
+		> & {
+			born: string;
+		})[] = await this.#sql`
+			SELECT id, channel_key, title, recurrence, next_run,
+				to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS born
+			FROM schedules ORDER BY next_run`;
+		return rows.map((row) => ({
+			id: Number(row.id),
+			channel: row.channel_key,
+			title: row.title,
+			recurrence: recurrenceOf(row),
+			nextRun: row.next_run,
+			createdAt: row.born,
+		}));
 	}
 
 	/** Applies a change to one of the channel's schedules; undefined when it has no such schedule. */

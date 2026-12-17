@@ -1,16 +1,18 @@
+import type { ScheduleStore } from "pi-roundtable";
 import type { WorkSchedule } from "../api-types.ts";
-import type { OwnerAppOptions } from "./app-options.ts";
 import type { WorkRoom } from "./work-access.ts";
 
-/** Share one projection for empty and nonempty destinations. The schedule service can
- * retain a removed group's channel; its creation Date has millisecond precision. */
+/** A removed group's schedules can outlive its channel. Only older stores
+ * need the millisecond comparison, both before and after the first report. */
 export async function workReports(
-	host: Pick<OwnerAppOptions, "schedules">,
+	host: { schedules?: Pick<ScheduleStore, "all" | "summaries"> },
 	scope: ReadonlyMap<string, WorkRoom>,
 	keys: ReadonlySet<string>,
 ) {
 	const result = new Map<string, WorkSchedule[]>();
 	if (!host.schedules || !keys.size) return result;
+	const schedules = await (host.schedules.summaries?.() ??
+		host.schedules.all());
 	for (const {
 		id,
 		title,
@@ -18,15 +20,15 @@ export async function workReports(
 		recurrence,
 		channel,
 		createdAt,
-	} of await host.schedules.all()) {
+	} of schedules) {
 		if (!keys.has(channel)) continue;
 		const source = scope.get(channel);
-		if (
-			!source ||
-			source.kind === "thread" ||
-			createdAt.getTime() < Date.parse(source.born)
-		)
-			continue;
+		if (!source || source.kind === "thread") continue;
+		const earlier =
+			typeof createdAt === "string"
+				? Temporal.Instant.compare(createdAt, source.born) < 0
+				: createdAt.getTime() < Date.parse(source.born);
+		if (earlier) continue;
 		const list = result.get(channel) ?? [];
 		list.push({ id, title, nextRun: nextRun.toISOString(), recurrence });
 		result.set(channel, list);

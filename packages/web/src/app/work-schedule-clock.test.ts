@@ -9,6 +9,8 @@ import { admitAs, webConsole } from "../index.ts";
 import { until } from "../testing/app-fixture.ts";
 import { ORIGIN, rest } from "../testing/e-host.ts";
 import { RoomLog } from "./room-log.ts";
+import type { WorkRoom } from "./work-access.ts";
+import { workReports } from "./work-reports.ts";
 
 const id = crypto.randomUUID();
 const suffix = id.slice(0, 8);
@@ -19,6 +21,18 @@ const members = [guide, `peer-${suffix}`];
 const name = `pair-${suffix}`;
 const room = groupRoomKey(surface, name);
 const born = "2026-01-01T00:00:00.123500Z";
+const group: WorkRoom = {
+	room,
+	name,
+	born,
+	kind: "group",
+	displayName: name,
+	helper: false,
+	origin: null,
+	generation: "replacement",
+};
+const scope = new Map([[room, group]]);
+const keys = new Set([room]);
 
 async function boot(dataDir: string, socket: string) {
 	writeFileSync(join(dataDir, "index.html"), "<html></html>");
@@ -55,6 +69,22 @@ async function boot(dataDir: string, socket: string) {
 		],
 	});
 }
+
+test("every microsecond of the birth millisecond follows the inclusive cutoff", async () => {
+	const rows = Array.from({ length: 1000 }, (_, us) => ({
+		id: us + 1,
+		channel: room,
+		title: String(us),
+		recurrence: { kind: "once" as const, date: "2099-01-01", time: "09:00" },
+		nextRun: new Date(Date.UTC(2099, 0, 1)),
+		createdAt: `2026-01-01T00:00:00.123${String(us).padStart(3, "0")}Z`,
+	}));
+	const schedules = { summaries: async () => rows, all: async () => [] };
+	const reports = await workReports({ schedules }, scope, keys);
+	expect(reports.get(room)?.map(({ id }) => id)).toEqual(
+		rows.slice(500).map(({ id }) => id),
+	);
+});
 
 describeDb("schedule creation time", () => {
 	test("a reused group shows only its own schedules before and after the first report", async () => {
@@ -100,11 +130,26 @@ describeDb("schedule creation time", () => {
 			await team.remove(name);
 			await create();
 			await sql`UPDATE agent_groups SET created_at=${born} WHERE guild_id=${id} AND name=${name}`;
+			expect((await read("receivers")).entries).toEqual([]);
 			const fresh = await schedule(100);
+			const summaries = await schedules.summaries?.();
+			expect(summaries?.find((item) => item.id === fresh.id)).toEqual({
+				...fresh,
+				channel: room,
+				nextRun: new Date(fresh.nextRun),
+				createdAt: "2026-01-01T00:00:00.123600Z",
+			});
 			for (const item of [former, fresh])
 				expect((await schedules.get(item.id))?.createdAt).toEqual(
 					new Date(born),
 				);
+			// A Date-only host still accepts the whole birth millisecond, not the prior one.
+			const legacy = await workReports(
+				{ schedules: { all: () => schedules.all() } },
+				scope,
+				keys,
+			);
+			expect(legacy.get(room)).toEqual([former, fresh]);
 			const empty = await read("receivers");
 			const report = await new RoomLog(sql).append({
 				room,
