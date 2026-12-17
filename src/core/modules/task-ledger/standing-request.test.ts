@@ -7,6 +7,7 @@ import {
 	type JsonObject,
 	type TranscriptContext,
 } from "@earendil-works/pi-ai";
+import { PgAgentStore } from "../../agents/agent-store.ts";
 import { agentRoomKey } from "../../agents/team-keys.ts";
 import { taskLedger } from "../../builtin/task-ledger.ts";
 import {
@@ -303,6 +304,7 @@ describeDb("standing requests are not conversions", () => {
 		const cards = await h.book.statusCards();
 		const before = h.runtime.turns.length;
 		const refused = await h.book.dismissStanding?.(pending, "refuse");
+		if (!refused) throw new Error("missing refusal");
 		expect(refused).toEqual({
 			...pending,
 			status: "refused",
@@ -519,6 +521,16 @@ describeDb("standing requests are not conversions", () => {
 		}
 		await cannotManage(guide);
 		await cannotRead(coordinator(h, "scout"));
+		const { directory } = h.server;
+		if (!(directory instanceof PgAgentStore))
+			throw new Error("expected host store");
+		await directory.createAgent({
+			name: "helper",
+			displayName: "Helper",
+			prompt: "Assist.",
+			parent: "guide",
+		});
+		await cannotRead(coordinator(h, "helper"));
 		await during(h, id, cannotRead);
 		for (const view of [h.book, guide, coordinator(h, "scout")])
 			await expect(view.proposeStanding?.(proposal)).rejects.toMatchObject(
@@ -565,6 +577,7 @@ describeDb("standing requests are not conversions", () => {
 		const c = await prepare(h);
 		await submit(h, c.id);
 		const refused = await h.book.dismissStanding?.(first, "refuse");
+		if (!refused) throw new Error("missing refusal");
 		expect(await linked.listStandingRequestsPage?.(next)).toEqual({
 			requests: [refused],
 			more: false,
@@ -608,6 +621,8 @@ describeDb("standing requests are not conversions", () => {
 		]);
 		for (const attempt of revoked)
 			expect(attempt).toMatchObject({ status: "rejected", reason: denied });
+		expect(await h.book.standingRequest?.(second.id)).toEqual(second);
+		await shutdown();
 		const foreign = await boot();
 		expect(await foreign.book.standingRequest?.(second.id)).toBeUndefined();
 		expect(await foreign.book.listStandingRequestsPage?.(page)).toEqual({
@@ -617,7 +632,6 @@ describeDb("standing requests are not conversions", () => {
 		await expect(
 			foreign.book.dismissStanding?.(second, "cancel"),
 		).rejects.toMatchObject(denied);
-		expect(await h.book.standingRequest?.(second.id)).toEqual(second);
 	});
 
 	test("migration reruns and a team move preserve both origins and decisions, never backfill or carry cursors", async () => {
@@ -639,6 +653,7 @@ describeDb("standing requests are not conversions", () => {
 		const direct = await h.book.requestStanding?.(ownerInput(task.id));
 		if (!direct) throw new Error("missing request");
 		const terminal = await h.book.dismissStanding?.(direct, "cancel");
+		if (!terminal) throw new Error("missing cancellation");
 		const migration = taskLedger().migrations?.find(
 			(m) => m.name === "standing-requests",
 		);
