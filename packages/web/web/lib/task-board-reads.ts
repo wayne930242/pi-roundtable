@@ -96,12 +96,7 @@ function useGrant(owner: string) {
 				throw error;
 			}
 		}
-		function deny() {
-			if (!active()) return;
-			scope.current?.abort();
-			setDenied(true);
-		}
-		return { active, connected, access, connects, deny };
+		return { active, connected, access, connects };
 	}, [owner, connects, connected]);
 	return { grant, denied };
 }
@@ -170,8 +165,11 @@ function useHistory(
 		value: TaskHistory;
 	}>();
 	const receive = useCallback(
-		(value: TaskHistory) => setHistory({ grant, value }),
-		[grant],
+		(value: TaskHistory) => {
+			if (board) setAvailability(board, targetKey(value), true);
+			setHistory({ grant, value });
+		},
+		[board, grant],
 	);
 	// A new preview is an invalidation, not a different conversation.
 	const { conversationId, taskId, assignmentVersion, agent } = session ?? {};
@@ -180,6 +178,8 @@ function useHistory(
 			return;
 		const target = { conversationId, taskId, assignmentVersion, agent };
 		return async (signal: AbortSignal): Promise<TaskHistory> => {
+			const key = targetKey(target);
+			const token = board?.revocations.get(key);
 			const messages: TaskMessage[] = [];
 			const cursors = new Set<string>();
 			const path = `${chatPath(target)}/history?limit=25`;
@@ -198,16 +198,13 @@ function useHistory(
 							error instanceof ApiFailure &&
 							error.status === 404
 						) {
-							const key = targetKey(target);
 							setHistory(undefined);
-							board.drafts.delete(key);
-							board.handoffs.delete(key);
-							board.position.delete(key);
-							board.changed.emit();
+							setAvailability(board, key, false);
 						}
 						throw error;
 					});
 				if (
+					board?.revocations.get(key) !== token ||
 					!sameLink(target, page.session) ||
 					(page.next && cursors.has(page.next))
 				)
@@ -222,7 +219,7 @@ function useHistory(
 	}, [conversationId, taskId, assignmentVersion, agent, grant, board]);
 	const error = useRead(grant, cause, load, receive);
 	if (!session) return;
-	if (error)
+	if (error || board?.unavailable.has(targetKey(session)))
 		return {
 			...targetOf(session),
 			error: t("Could not load this conversation."),
@@ -351,7 +348,9 @@ export function useTaskBook(
 		setDetail((held) => (held?.value.id === selectedId ? held : undefined));
 	}, [selectedId]);
 	const detail =
-		heldDetail?.grant === grant && heldDetail.value.id === selectedId
+		heldDetail?.grant === grant &&
+		heldDetail.value.id === selectedId &&
+		!board?.unavailable.has(`task:${selectedId}`)
 			? heldDetail.value
 			: undefined;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a rejected confirmation invalidates reads already in flight
@@ -360,10 +359,14 @@ export function useTaskBook(
 			selectedId
 				? async (signal: AbortSignal) => {
 						try {
+							const key = `task:${selectedId}`;
+							const token = board?.revocations.get(key);
 							const value = await grant.access<TaskDetailView>(
 								taskPath(selectedId),
 								signal,
 							);
+							if (board?.revocations.get(key) !== token)
+								throw new ApiFailure(t("Task unavailable."));
 							if (value.id !== selectedId)
 								throw new ApiFailure(t("Task unavailable."), undefined, 404);
 							return value;
@@ -393,7 +396,14 @@ export function useTaskBook(
 					? held
 					: { grant, value },
 			);
-			if (board) setAvailability(board, `task:${value.id}`, true);
+			if (board) {
+				const key = `task:${value.id}`;
+				if (board.handoffs.get(key)?.sourced && !value.work?.source) {
+					board.handoffs.delete(key);
+					board.changed.emit();
+				}
+				setAvailability(board, key, true);
+			}
 		},
 		[grant, board],
 	);

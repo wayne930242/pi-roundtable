@@ -14,6 +14,7 @@ import type { TaskGrant } from "./task-board-reads.ts";
 import type { useTaskWrites } from "./task-board-writes.ts";
 
 export interface HandoffFields {
+	sourced?: boolean;
 	version?: number;
 	title: string;
 	document: string;
@@ -26,6 +27,7 @@ export interface HandoffFields {
 }
 export interface DocumentWrite {
 	original?: TaskSummaryView;
+	branch?: { key: string; forget?(): void };
 	work: TaskWorkInput;
 	title: string;
 	description: string;
@@ -143,7 +145,7 @@ export async function persistDocument(
 			saved = await update({ kind: "assign", agent: assignee });
 	}
 	check(
-		grant.active() &&
+		current() &&
 			saved.title === title &&
 			saved.description === description &&
 			saved.assignee === assignee &&

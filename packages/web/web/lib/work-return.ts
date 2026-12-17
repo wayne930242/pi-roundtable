@@ -85,6 +85,8 @@ export function taskMemory() {
 		folds: new Set<string>(),
 		depth: new Map<string, number>(),
 		unavailable: new Set<string>(),
+		// Reauthorization unmasks a resource but must never revive earlier write chains.
+		revocations: new Map<string, symbol>(),
 		focus: "",
 		query: "",
 		expanded: false,
@@ -102,6 +104,8 @@ export function setAvailability(board: Board, key: string, available: boolean) {
 	if (available) board.unavailable.delete(key);
 	else {
 		board.unavailable.add(key);
+		board.revocations.set(key, Symbol());
+		board.position.delete(key);
 		board.titles.delete(key);
 		board.segments.delete(key);
 		board.drafts.delete(key);

@@ -55,6 +55,7 @@ export function BranchTools({
 	source,
 	title,
 	draftKey,
+	forget,
 	messages,
 	raw,
 	toggle,
@@ -62,6 +63,7 @@ export function BranchTools({
 	source: Branch["source"];
 	title: string;
 	draftKey: string;
+	forget?(): void;
 	messages: readonly Message[];
 	raw: boolean;
 	toggle(): void;
@@ -121,6 +123,7 @@ export function BranchTools({
 					captured.current = undefined;
 					setOpen({
 						key: draftKey,
+						forget,
 						source,
 						title,
 						selection: cached ? cached.selection : selection,

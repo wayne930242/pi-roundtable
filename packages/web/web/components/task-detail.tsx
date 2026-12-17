@@ -1,4 +1,9 @@
-import { type ReactNode, type Ref, useState } from "react";
+import {
+	type ReactNode,
+	type Ref,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import { plural, translate as t } from "../lib/messages.ts";
 import {
 	canStart,
@@ -16,6 +21,8 @@ import type {
 	TaskMessage,
 	TaskWorkspaceProps,
 } from "../lib/task-workspace.ts";
+import { documentOf } from "../lib/work-handoff.ts";
+import { useWorkVisit } from "../lib/work-return.ts";
 import { WorkOrigin } from "./handoff-editor.tsx";
 import { Icon } from "./icons.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
@@ -238,6 +245,23 @@ function heading(view: TaskView) {
 		.join(" · ");
 }
 
+function UnsentDocument({ task }: Pick<TaskView, "task">) {
+	const board = useWorkVisit()?.memory.board;
+	const key = `task:${task.id}`;
+	const local = useSyncExternalStore(
+		board?.changed.subscribe ?? (() => () => {}),
+		() => board?.handoffs.get(key),
+	);
+	if (!local || !task.events || (local.sourced && !task.source)) return null;
+	return (
+		<details className="work-text">
+			<summary>{t("Unsent draft")}</summary>
+			<p>{local.title}</p>
+			<pre className="branch-raw">{documentOf(local)}</pre>
+		</details>
+	);
+}
+
 export function TaskDetail(props: DetailProps) {
 	const { view, phone, selected, draft, onAction, viewer } = props;
 	const [raw, setRaw] = useState(false);
@@ -309,6 +333,7 @@ export function TaskDetail(props: DetailProps) {
 					</div>
 				</div>
 				{source && <WorkOrigin source={source} />}
+				{viewer === "manager" && task.work && <UnsentDocument task={task} />}
 				{task.description && <p>{task.description}</p>}
 				{task.handoff && (
 					<p>

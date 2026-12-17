@@ -83,6 +83,7 @@ export function WorkDetail({
 		root,
 		page,
 		denied,
+		forget,
 		error,
 		refresh,
 		moving,
@@ -136,6 +137,7 @@ export function WorkDetail({
 						source={{ kind, room, generation, segment }}
 						title={title}
 						draftKey={segmentKey(link)}
+						forget={forget}
 						messages={page.messages}
 						raw={raw}
 						toggle={() => setRaw(!raw)}

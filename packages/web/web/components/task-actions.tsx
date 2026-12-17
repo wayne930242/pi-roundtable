@@ -139,13 +139,15 @@ export function TaskActions({
 									>
 										{t("Update progress")}
 									</button>
-									<button
-										type="button"
-										className="secondary"
-										onClick={() => setView("assign")}
-									>
-										{t("Assign rule")}
-									</button>
+									{(!task.work || task.work.initial) && (
+										<button
+											type="button"
+											className="secondary"
+											onClick={() => setView("assign")}
+										>
+											{t("Assign rule")}
+										</button>
+									)}
 									<button
 										type="button"
 										onClick={() => void submit({ kind: "complete" })}

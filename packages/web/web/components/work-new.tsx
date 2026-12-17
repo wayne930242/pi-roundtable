@@ -13,6 +13,7 @@ export type NewWork =
 	| { kind: "direct"; assignee: string }
 	| { kind: "handoff" };
 interface Props {
+	flow: string;
 	panel: NewWork;
 	show(panel: NewWork): void;
 	close(): void;
@@ -25,11 +26,13 @@ function label(rule: TaskRuleView) {
 	].join(" · ");
 }
 function Blank({
+	flow,
 	rule,
 	phone,
 	close,
 	change,
 }: {
+	flow: string;
 	rule: TaskRuleView;
 	phone: boolean;
 	close(): void;
@@ -86,7 +89,7 @@ function Blank({
 				{t("Leaving before you send won’t create an empty task.")}
 			</p>
 			<TaskComposer
-				chat={{ taskId: "", assignmentVersion: 0 }}
+				chat={{ taskId: flow, assignmentVersion: 0 }}
 				draft={draft}
 				disabled={busy}
 				direct
@@ -95,16 +98,18 @@ function Blank({
 	);
 }
 
-export function NewTask({ panel, show, close, ordinary }: Props) {
+export function NewTask({ flow, panel, show, close, ordinary }: Props) {
 	const ctx = useHandoff();
 	if (!ctx) return null;
 	const { rules, phone } = ctx;
-	if (panel.kind === "handoff") return <HandoffEditor onClose={close} />;
+	if (panel.kind === "handoff")
+		return <HandoffEditor flow={flow} onClose={close} />;
 	const rule =
 		panel.kind === "direct" && rules.find((r) => r.name === panel.assignee);
 	if (rule)
 		return (
 			<Blank
+				flow={flow}
 				rule={rule}
 				phone={phone}
 				close={close}

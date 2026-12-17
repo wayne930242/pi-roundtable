@@ -35,6 +35,10 @@ export function useWorkHistory(grant: TaskGrant, link: SegmentLink) {
 	const board = useWorkVisit()?.memory.board;
 	if (!board) throw new ApiFailure(t("Task unavailable."));
 	const key = segmentKey(link);
+	// A delayed branch refusal can belong to the previous mount of this same source.
+	const token = useSyncExternalStore(board.changed.subscribe, () =>
+		board.revocations.get(key),
+	);
 	const { cause, refresh } = useWorkRevision(link.room);
 	const root = useRef<HTMLDivElement>(null);
 	const saved = useRef(board.segments.get(key));
@@ -44,6 +48,7 @@ export function useWorkHistory(grant: TaskGrant, link: SegmentLink) {
 	const jump = useRef(false);
 	const [window, setWindow] = useState<{
 		grant: TaskGrant;
+		token: symbol | undefined;
 		page: SegmentPage;
 	}>();
 	const [denied, setDenied] = useState(false);
@@ -86,6 +91,7 @@ export function useWorkHistory(grant: TaskGrant, link: SegmentLink) {
 	const load = useCallback(
 		async (signal: AbortSignal) => {
 			const started = epoch.current;
+			const access = board.revocations.get(key);
 			const position = range.current;
 			const latest = jump.current;
 			const result = await get(
@@ -118,9 +124,9 @@ export function useWorkHistory(grant: TaskGrant, link: SegmentLink) {
 					if (prefix.length < earlier.messages.length) break;
 				}
 			}
-			return { result, started };
+			return { result, started, access };
 		},
-		[get],
+		[get, board, key],
 	);
 	const receive = useCallback(
 		(page: SegmentPage) => {
@@ -139,19 +145,23 @@ export function useWorkHistory(grant: TaskGrant, link: SegmentLink) {
 				!page.newer
 			)
 				jump.current = true;
-			setWindow({ grant, page });
+			setWindow({ grant, page, token: board.revocations.get(key) });
 		},
 		[grant, board, key],
 	);
 	const accept = useCallback(
-		({ result, started }: Awaited<ReturnType<typeof load>>) => {
-			if (started === epoch.current) receive(result);
+		({ result, started, access }: Awaited<ReturnType<typeof load>>) => {
+			if (started === epoch.current && board.revocations.get(key) === access)
+				receive(result);
 		},
-		[receive],
+		[board, key, receive],
 	);
 	const error = useRead(grant, cause, load, accept);
 	const page =
-		window?.grant === grant && !error && grant.connected
+		window?.grant === grant &&
+		window.token === token &&
+		!error &&
+		grant.connected
 			? window.page
 			: undefined;
 	const offset = useRef<number>(undefined);
@@ -201,7 +211,12 @@ export function useWorkHistory(grant: TaskGrant, link: SegmentLink) {
 				controller.signal,
 				before ? { before: id } : { after: id },
 			);
-			if (controller.signal.aborted || !grant.active()) return;
+			if (
+				controller.signal.aborted ||
+				!grant.active() ||
+				board?.revocations.get(key) !== token
+			)
+				return;
 			if (
 				!part.messages.length ||
 				part.messages.some((m) => (before ? m.id >= id : m.id <= id))
@@ -277,7 +292,8 @@ export function useWorkHistory(grant: TaskGrant, link: SegmentLink) {
 		page,
 		moving,
 		extend,
-		denied,
+		denied: denied || board.unavailable.has(key),
+		forget,
 		error: error || failed,
 		refresh,
 		draft,

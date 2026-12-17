@@ -35,6 +35,7 @@ import type {
 	TaskWorkspaceProps,
 } from "./task-workspace.ts";
 import { type DocumentWrite, persistDocument } from "./work-handoff.ts";
+import { setAvailability, useWorkVisit } from "./work-return.ts";
 
 type Book = ReturnType<typeof useTaskBook>;
 const revision = ({
@@ -48,6 +49,7 @@ export function useTaskWrites(
 	routeKey: string | undefined,
 	sheet: object | undefined,
 ) {
+	const board = useWorkVisit()?.memory.board;
 	const activeSheet = useRef(sheet);
 	useLayoutEffect(() => {
 		activeSheet.current = sheet;
@@ -73,7 +75,7 @@ export function useTaskWrites(
 	async function once<T extends TaskSendResult>(
 		key: string,
 		write: () => Promise<T>,
-		privateWrite = false,
+		onMissing?: () => void,
 	) {
 		if (!grant.active() || locks.current.has(key)) return false;
 		locks.current.add(key);
@@ -86,12 +88,12 @@ export function useTaskWrites(
 			return ok;
 		} catch (failure) {
 			if (
-				privateWrite &&
+				grant.active() &&
 				failure instanceof ApiFailure &&
 				failure.status === 404
 			)
-				grant.deny();
-			if (privateWrite && grant.active() && key !== "create") recheck();
+				onMissing?.();
+			if (onMissing && current() && key !== "create") recheck();
 			if (grant.active())
 				setError(
 					failure instanceof ApiFailure && failure.status === 409
@@ -213,31 +215,24 @@ export function useTaskWrites(
 		return async (text, attach) => {
 			let created: TaskDetailView | undefined;
 			if (!current() || !text.trim()) return false;
-			await once(
-				"create",
-				async () => {
-					const result = await grant.access<TaskDetailView>(
-						"tasks",
-						undefined,
-						{ assignee } satisfies TaskCreateInput,
-					);
-					if (
-						!result.id ||
-						result.assignee !== assignee ||
-						result.work ||
-						result.status !== "open" ||
-						result.sessions.length ||
-						result.version !== 1 ||
-						result.assignmentVersion !== 1
-					)
-						return false;
-					save(result);
-					created = result;
-
-					return true;
-				},
-				true,
-			);
+			await once("create", async () => {
+				const result = await grant.access<TaskDetailView>("tasks", undefined, {
+					assignee,
+				} satisfies TaskCreateInput);
+				if (
+					!result.id ||
+					result.assignee !== assignee ||
+					result.work ||
+					result.status !== "open" ||
+					result.sessions.length ||
+					result.version !== 1 ||
+					result.assignmentVersion !== 1
+				)
+					return false;
+				save(result);
+				created = result;
+				return true;
+			});
 			if (!created) return false;
 			let linked = false;
 			const result =
@@ -296,21 +291,43 @@ export function useTaskWrites(
 					});
 				}
 			},
-			true,
+			() => {
+				if (board) setAvailability(board, `task:${source.id}`, false);
+			},
 		);
 	}
 	function handoff(input: DocumentWrite, accepted: () => void) {
+		const resource = input.original
+			? `task:${input.original.id}`
+			: input.branch?.key;
+		const resources = resource ? [resource] : [];
+		if (input.work.source?.kind === "task")
+			resources.push(`task:${input.work.source.taskId}`);
+		const scope = resources.map((key) => ({
+			key,
+			token: board?.revocations.get(key),
+		}));
+		const valid = () =>
+			current() &&
+			scope.every(
+				({ key, token }) =>
+					!board?.unavailable.has(key) && board?.revocations.get(key) === token,
+			);
 		return once(
 			input.original ? `task:${input.original.id}` : "create",
 			async () => {
-				const saved = await persistDocument(grant, input, current);
+				const saved = await persistDocument(grant, input, valid);
+				if (!valid()) return false;
 				save(saved);
 				accepted();
-				if (input.start && current()) confirm(saved);
+				if (input.start && valid()) confirm(saved);
 				if (!input.original) select(keyForTask({ taskId: saved.id }));
 				return true;
 			},
-			true,
+			() => {
+				if (input.branch?.forget) input.branch.forget();
+				else if (board && resource) setAvailability(board, resource, false);
+			},
 		);
 	}
 	const initial = task?.work?.initial;

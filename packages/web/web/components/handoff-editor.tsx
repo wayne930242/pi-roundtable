@@ -44,6 +44,7 @@ export function WorkOrigin({ source }: { source: TaskWorkSource }) {
 
 export interface Branch {
 	key: string;
+	forget?(): void;
 	title: string;
 	source: TaskWorkSource;
 	selection?: TaskWorkInput["selection"];
@@ -61,12 +62,11 @@ function proof(
 	throw new Error("Mismatched selection");
 }
 
-interface Props {
-	original?: TaskSummaryView;
-	branch?: Branch;
-	onClose(): void;
-	onMenu?(): void;
-}
+type Props = { onClose(): void; onMenu?(): void } & (
+	| { flow: string; original?: never; branch?: never }
+	| { flow?: never; original: TaskSummaryView; branch?: never }
+	| { flow?: never; original?: never; branch: Branch }
+);
 
 export function HandoffEditor(props: Props) {
 	const ctx = useHandoff();
@@ -75,6 +75,7 @@ export function HandoffEditor(props: Props) {
 	return <Editor {...props} {...ctx} board={board} />;
 }
 function Editor({
+	flow,
 	original,
 	branch,
 	phone,
@@ -88,7 +89,7 @@ function Editor({
 		board: NonNullable<ReturnType<typeof useWorkVisit>>["memory"]["board"];
 	}) {
 	const { timeZone } = useConfig();
-	const key = branch?.key ?? (original ? `task:${original.id}` : "new");
+	const key = branch ? branch.key : original ? `task:${original.id}` : flow;
 	const { handoffs, changed } = board;
 	const cached = useSyncExternalStore(changed.subscribe, () =>
 		handoffs.get(key),
@@ -100,6 +101,7 @@ function Editor({
 	const stale = cached && cached.version !== original?.version;
 	const form: HandoffFields = (!stale && cached) || {
 		version: original?.version,
+		sourced: !!original?.work?.source,
 		title: original?.title ?? "",
 		...(original && !original.work?.source
 			? documentFields(original.description)
@@ -134,6 +136,7 @@ function Editor({
 		const ok = await writes.handoff(
 			{
 				original,
+				branch,
 				work: branch
 					? proof(branch.source, selected ? selection : undefined)
 					: {},
@@ -451,6 +454,7 @@ function Editor({
 							{!phone && save}
 							<button
 								type="button"
+								key={original?.version}
 								disabled={disabled || !rule || !description.trim()}
 								onClick={() => void submit(true)}
 							>

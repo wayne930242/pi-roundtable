@@ -96,18 +96,22 @@ export function handoffRaces(f: HandoffFixture) {
 				assignmentVersion: 3,
 			});
 		});
-	for (const event of ["conflict", "live", "lost source"])
+	for (const event of ["conflict", "live", "readable source", "lost source"])
 		test(`unsent work after another tab starts: ${event}`, async () => {
-			const sourced = event === "lost source";
+			const sourced = event.endsWith("source");
 			await boot("task:entry", draft(sourced ? { work: { source } } : {}));
 			await edit(documentField, "Local only");
-			f.task = opened();
+			const started = opened();
+			f.task =
+				event === "readable source"
+					? { ...started, work: { ...started.work, source } }
+					: started;
 			if (event === "conflict") await click("Start");
 			else await changed();
 			await go();
 			await go("task:entry");
 			expect(f.page.container.textContent?.includes("Local only")).toBe(
-				!sourced,
+				event !== "lost source",
 			);
 			expect(
 				f.page.container.querySelector(".task-history")?.textContent,

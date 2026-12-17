@@ -45,7 +45,7 @@ export default function TaskBoardPage(props: BoardProps) {
 }
 
 type Sheet =
-	| { mode: "new"; panel: NewWork; routeKey?: string }
+	| { mode: "new"; flow: string; panel: NewWork; routeKey?: string }
 	| { mode: "create" }
 	| { mode: "menu" | "assign"; original: TaskSummaryView; routeKey?: string };
 
@@ -95,12 +95,27 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	}, [memory, denied, task, session, segment, rail]);
 	const [sheet, setSheet] = useState<Sheet | undefined>(() =>
 		!rail && memory?.board.create
-			? { mode: "new", panel: { kind: "choose" }, routeKey }
+			? {
+					mode: "new",
+					flow: crypto.randomUUID(),
+					panel: { kind: "choose" },
+					routeKey,
+				}
 			: undefined,
 	);
 	useLayoutEffect(() => {
 		if (memory && !rail) memory.board.create = false;
 	}, [memory, rail]);
+	const flow = sheet?.mode === "new" ? sheet.flow : undefined;
+	useLayoutEffect(() => {
+		if (!flow || !memory) return;
+		const board = memory.board;
+		return () => {
+			board.handoffs.delete(flow);
+			const key = JSON.stringify([flow, 0]);
+			if (board.drafts.get(key)?.status !== "sending") board.drafts.delete(key);
+		};
+	}, [flow, memory]);
 	const writes = useTaskWrites(data, routeKey, sheet);
 	// A delayed save or a sheet's closing animation can finish after another form opened.
 	const close = () => setSheet((held) => (held === sheet ? undefined : held));
@@ -123,7 +138,12 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 			case "back":
 				return navigate("tasks");
 			case "blank":
-				return setSheet({ mode: "new", panel: { kind: "choose" }, routeKey });
+				return setSheet({
+					mode: "new",
+					flow: crypto.randomUUID(),
+					panel: { kind: "choose" },
+					routeKey,
+				});
 			case "switch":
 			case "open":
 				return navigate("tasks", keyForTask(input.selection));
@@ -214,11 +234,13 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		sheet?.mode === "new" && sheet.routeKey === routeKey
 			? sheet.panel
 			: undefined;
-	const chooser = panel && (
+	const chooser = panel && flow && (
 		<NewTask
+			key={flow}
+			flow={flow}
 			panel={panel}
 			close={close}
-			show={(panel) => setSheet({ mode: "new", panel, routeKey })}
+			show={(panel) => setSheet({ mode: "new", flow, panel, routeKey })}
 			ordinary={() => setSheet({ mode: "create" })}
 		/>
 	);
