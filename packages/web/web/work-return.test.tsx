@@ -195,6 +195,8 @@ async function boot(path: string, hash = false, width = 390) {
 				return Response.json({}, { status: 403 });
 			if (url === "api/tasks/status") return Response.json({ cards: [] });
 			reads.push(url);
+			if (url === "api/tasks?previews=1")
+				return Response.json({ tasks: [book], rules: [writer] });
 			if (url.startsWith("api/tasks?previews=1&limit=25"))
 				return Response.json(
 					nextPage && !url.includes("cursor=")

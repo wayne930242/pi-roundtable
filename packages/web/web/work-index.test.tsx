@@ -98,7 +98,6 @@ const originalEvents = globalThis.EventSource;
 
 beforeAll(async () => {
 	page = await openPage();
-	window.innerWidth = 390;
 	const account = document.createElement("link");
 	account.id = "account-styles";
 	document.head.append(account);
@@ -203,6 +202,7 @@ async function boot(
 			const query = url.searchParams;
 			const result = custom(url.pathname.slice(1), query, post);
 			if (result) return result;
+			if (path === "api/tasks?previews=1") return json(book);
 			if (path.startsWith(listing)) return json({ ...book, more: false });
 			if (path.startsWith("api/tasks/sources?"))
 				return json({
