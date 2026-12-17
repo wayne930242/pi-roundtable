@@ -415,6 +415,85 @@ test("a previous assignment stays readable without send controls and missing key
 	expect(posts).toEqual([]);
 });
 
+test("a scheduled draft without a manual opening still offers campaign history", async () => {
+	await boot(390);
+	task = { ...base, work: {}, sessions: [old] };
+	read = (path) =>
+		path === root
+			? json({ ...last, total: 1, matches: 1 })
+			: path === `${root}/old`
+				? json({ ...row(old, 1), total: 1, closing: report })
+				: undefined;
+	await page.act(() => tapFrame({ type: "changed" }));
+	await click("Campaigns");
+	await click("Campaign 1");
+	expect(get(".campaign-thread")?.textContent).toContain(report.evidence);
+	expect(posts).toEqual([]);
+});
+
+for (const trigger of ["pointer", "Space", "switch mode", "draft", "number"])
+	test(`a ${trigger} gesture cannot confirm a replacement campaign, revision or draft`, async () => {
+		await boot(390, "campaigns:entry:old");
+		await click("Do it again · New campaign");
+		await type(composer, "new run");
+		if (trigger === "switch mode") {
+			await click("Follow up in campaign 1");
+			await type(composer, "why?");
+		}
+		const start = button("Send");
+		if (!start) throw new Error("missing submit");
+		await page.act(() => {
+			start.focus();
+			start.dispatchEvent(
+				trigger === "Space"
+					? new KeyboardEvent("keydown", { key: " ", bubbles: true })
+					: new PointerEvent("pointerdown", { bubbles: true }),
+			);
+		});
+		if (trigger === "switch mode") await click("Do it again · New campaign");
+		else if (trigger === "draft") await type(composer, "revised");
+		else {
+			task = {
+				...base,
+				version: trigger === "number" ? 4 : 5,
+				sessions:
+					trigger === "number" ? [...base.sessions, next] : base.sessions,
+			};
+			await page.act(() => tapFrame({ type: "changed" }));
+		}
+		await page.act(() => {
+			start.dispatchEvent(
+				new KeyboardEvent("keyup", { key: " ", bubbles: true }),
+			);
+			start.click();
+		});
+		expect(posts).toEqual([]);
+		expect((get(composer) as HTMLTextAreaElement).value).toBe(
+			trigger === "draft" ? "revised" : "new run",
+		);
+	});
+
+test("at 390px the selected action stays visible after leaving the button to type", async () => {
+	await boot(390, "campaigns:entry:old");
+	const initial = document.body.style.cssText;
+	try {
+		document.body.style.cssText =
+			"--text:black;--accent:red;--task-wash:yellow;--gold-wash:yellow;--accent-soft:yellow";
+		await click("Do it again · New campaign");
+		await type(composer, "new run");
+		get(composer)?.focus();
+		const style = (name: string) => {
+			const button = get(`.campaign-mode [aria-pressed=${name}]`);
+			if (!button) throw new Error("missing mode");
+			const s = window.getComputedStyle(button);
+			return [s.color, s.backgroundColor, s.borderTopColor, s.fontWeight];
+		};
+		expect(style("true")).not.toEqual(style("false"));
+	} finally {
+		document.body.style.cssText = initial;
+	}
+});
+
 test("legacy task hosts retain ordinary detail without campaign probes", async () => {
 	await boot(390, "latest", false);
 	expect(get(".task-content")?.textContent).toContain("Thread latest");

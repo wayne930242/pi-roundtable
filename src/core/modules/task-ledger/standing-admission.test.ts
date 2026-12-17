@@ -57,6 +57,70 @@ async function confirm(h: Host, task: TaskSummary, source: string | null) {
 
 describeDb("first actual draft outing after a standing decision", () => {
 	afterEach(shutdown);
+	for (const manual of [true, false])
+		test(`a new owner message uses the standing decision after a closed ${manual ? "draft" : "direct"} outing, never an unconfirmed edit`, async () => {
+			const h = await boot(crypto.randomUUID(), true);
+			const { book, runtime } = h;
+			const original = await book.create({
+				...draft,
+				work: manual ? { source: "hidden source" } : undefined,
+			});
+			runtime.during = async ({ agent, channel, speaker }) => {
+				await h.ledger
+					.forTurn({ agent, channel, speaker })
+					.closeCampaign?.({
+						result: "old",
+						evidence: "table",
+						unfinished: [],
+					});
+			};
+			const from = manual
+				? (await book.startDraft(original, submit())).session.conversationId
+				: must(
+						(await book.change(original, { kind: "newSession" })).sessions.at(
+							-1,
+						),
+					).conversationId;
+			if (!manual)
+				expect((await (await h.open(from)).run("initial")).ok).toBe(true);
+			const first = must(await book.campaign?.(from));
+			const confirmed = await confirm(
+				h,
+				must(await book.get(original.id)),
+				null,
+			);
+			const edited = await book.change(confirmed, {
+				kind: "edit",
+				title: "hidden title",
+				description: "unconfirmed later edit",
+			});
+			let seen: TaskSummary | undefined;
+			runtime.during = async ({ agent, channel, speaker }) => {
+				seen = await h.ledger
+					.forTurn({ agent, channel, speaker })
+					.get(original.id);
+			};
+			const text = "check with current data";
+			const next = must(
+				await book.startCampaign?.(edited, { ...submit(), from, text }),
+			);
+			expect(next.status).toBe("answered");
+			expect(runtime.turns.at(-1)?.text).toBe(text);
+			expect(seen).toMatchObject({
+				description: document,
+				title: "",
+				handoff: "",
+			});
+			expect(await book.campaign?.(next.session.conversationId)).toMatchObject({
+				brief: {
+					description: document,
+					version: confirmed.version,
+					title: "",
+					handoff: "",
+				},
+			});
+			expect(await book.campaign?.(from)).toEqual(first);
+		});
 	for (const again of [false, true]) {
 		test(`a stopped ${again ? "repeat" : "initial"} link uses the standing confirmation, not the spent opening or a later edit`, async () => {
 			const h = await boot(crypto.randomUUID(), true);

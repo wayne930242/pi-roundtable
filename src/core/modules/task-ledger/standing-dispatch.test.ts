@@ -131,6 +131,44 @@ async function confirm(
 
 describeDb("standing dispatch on the host scheduler", () => {
 	afterEach(shutdown);
+	test("an explicit owner repeat of a closed scheduled draft needs no manual start and preserves its confirmed brief", async () => {
+		const h = await boot();
+		const draft = await h.book.create({
+			work: {},
+			description: "not the confirmed document",
+		});
+		const { task } = await confirm(h, draft, [once]);
+		h.runtime.during = async ({ agent, channel, speaker }) => {
+			await h.ledger
+				.forTurn({ agent, channel, speaker })
+				.closeCampaign?.({ result: "done", evidence: "table", unfinished: [] });
+		};
+		await tick([h]);
+		h.runtime.during = undefined;
+		const live = must(await h.book.get(task.id));
+		const from = must(live.sessions[0]).conversationId;
+		expect(live.work).toEqual({});
+		expect(await h.book.closing?.(task.id, from)).toMatchObject({
+			result: "done",
+		});
+		const again = must(
+			await h.book.startCampaign?.(live, {
+				requestId: crypto.randomUUID(),
+				recheck: async () => {},
+				veto: () => false,
+				from,
+				text: "recalculate",
+			}),
+		);
+		expect(again.status).toBe("answered");
+		expect(await h.book.campaign?.(again.session.conversationId)).toMatchObject(
+			{
+				brief: { version: task.version, description: document },
+				opening: { role: "user", text: "recalculate" },
+			},
+		);
+		expect((await h.book.get(task.id))?.work).toEqual({});
+	}, 20000);
 	test("one shot sends only the confirmed document through a guarded unattended task turn, stores its answer and never replays", async () => {
 		const team = crypto.randomUUID();
 		const h = await boot(team);
