@@ -195,7 +195,7 @@ afterEach(async () => {
 	store.dispatch({ type: "rooms_loaded", rooms: [] });
 });
 
-test("bare entry uses the listed coordinator, keeps the chat actions and has an explicit route to the list", async () => {
+test("the workspace menu keeps management but offers work instead of a roster or round table", async () => {
 	await boot();
 	expect(store.getState().focus).toBe(guide.key);
 	expect(window.location.pathname).toBe("/app/");
@@ -210,12 +210,30 @@ test("bare entry uses the listed coordinator, keeps the chat actions and has an 
 	expect(find('dialog a[href="/app/settings"]')).not.toBeNull();
 	expect(find('dialog a[href="/app/schedules"]')).not.toBeNull();
 	expect(hrefFor("rooms")).toBe("/app/rooms");
-	await page.click(find('dialog a[href="/app/rooms"]'));
-	expect(window.location.pathname).toBe("/app/rooms");
+	expect(
+		!!find('dialog a[href="/app/rooms"], dialog a[href="/app/table"]'),
+	).toBe(false);
+	expect(find("dialog[open]")?.textContent).toContain("Knight templates");
+	expect(find("dialog[open]")?.textContent).toContain("New task");
+	await page.click(find('dialog a[href="/app/tasks"]'));
+	expect(window.location.pathname).toBe("/app/tasks");
 	expect(find(".room-head")).toBeNull();
 	await page.act(() => window.history.back());
 	await settle();
 	expect(find('.room-head a[href="/app/tasks"]')).not.toBeNull();
+});
+
+test("a coordinator without a task workspace still links to the list", async () => {
+	await boot("/app/", {
+		...config,
+		app: { surface: "app", protocol: "test", openCoordinator: true },
+	});
+	await page.click(find('[aria-label="Room menu"]'));
+	await settle();
+	await page.click(find('dialog a[href="/app/rooms"]'));
+	expect(window.location.pathname).toBe("/app/rooms");
+	expect(find(".room-head")).toBeNull();
+	expect(requests).toEqual([]);
 });
 
 test("no opt-in, non-owner, missing coordinator, a stale room_viewed, or a group cannot become the primary room", async () => {

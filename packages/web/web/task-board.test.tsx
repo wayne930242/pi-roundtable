@@ -107,7 +107,7 @@ const message = (
 	role,
 	files: [],
 });
-const base = "api/tasks?previews=1";
+const base = "api/tasks?previews=1&limit=25";
 const json = (value: unknown, status = 200) => Response.json(value, { status });
 interface Post {
 	path: string;
@@ -447,7 +447,7 @@ test("blank creation and assigning a rule never run a turn; only real first text
 		return json({ session: link("new"), version: 6, status: "answered" });
 	};
 	await boot();
-	await click("Blank task");
+	await click("New task");
 	expect(text()).toContain("Let The guide decide");
 	await click("Create");
 	expect(posts).toEqual([

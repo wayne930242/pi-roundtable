@@ -69,6 +69,8 @@ let page: TestPage;
 let restore: () => void;
 let rooms: RoomView[];
 let denied: boolean;
+let nextPage: boolean;
+const reads: string[] = [];
 let book: TaskDetailView;
 let pending: Promise<void> | undefined;
 const find = (selector: string) =>
@@ -119,6 +121,8 @@ async function boot(path: string, hash = false, width = 390) {
 	ready();
 	rooms = [guide, writer];
 	denied = false;
+	nextPage = false;
+	reads.length = 0;
 	book = task;
 	pending = undefined;
 	const config: ConfigView = {
@@ -190,8 +194,13 @@ async function boot(path: string, hash = false, width = 390) {
 			)
 				return Response.json({}, { status: 403 });
 			if (url === "api/tasks/status") return Response.json({ cards: [] });
-			if (url === "api/tasks?previews=1")
-				return Response.json({ tasks: [book], rules: [writer] });
+			reads.push(url);
+			if (url.startsWith("api/tasks?previews=1&limit=25"))
+				return Response.json(
+					nextPage && !url.includes("cursor=")
+						? { tasks: [], rules: [writer], more: true, cursor: "next" }
+						: { tasks: [book], rules: [writer], more: false },
+				);
 			if (url === "api/tasks/copy") return Response.json(book);
 			for (const session of book.sessions) {
 				if (
@@ -309,6 +318,19 @@ test("hash routing returns to the exact read-only history, not the latest assign
 	await backTo(task.title, "#/tasks/history");
 	await shown(".task-content", "Page history");
 	expect((await shown(".task-content")).scrollTop).toBe(142);
+	expect(!!find("textarea")).toBe(false);
+});
+
+test("return authorization uses the direct GET even if the task left the first page", async () => {
+	await boot("tasks/history");
+	await shown(".task-content", "Page history");
+	reads.length = 0;
+	nextPage = true;
+	await go("workspace", file);
+	await shown(".topbar .back-link", task.title);
+	expect(reads).toEqual(["api/tasks/copy"]);
+	await backTo(task.title, hrefFor("tasks", "history"));
+	await shown(".task-content", "Page history");
 	expect(!!find("textarea")).toBe(false);
 });
 

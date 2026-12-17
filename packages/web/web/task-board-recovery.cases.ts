@@ -125,7 +125,7 @@ export function recoveryCases(fixture: () => BoardFixture) {
 	test("another tab changes the login while a creation form is open", async () => {
 		const { page, boot, type, switchLogin, find, click, posts } = fixture();
 		await boot();
-		await click("Blank task");
+		await click("New task");
 		await type("Private title", "dialog textarea");
 		const form = find("dialog[open] .task-rule-sheet");
 		expect(form?.querySelector("textarea")?.value).toBe("Private title");
@@ -343,7 +343,7 @@ export function recoveryCases(fixture: () => BoardFixture) {
 			throw new Error("No response");
 		});
 		await boot();
-		await click("Blank task");
+		await click("New task");
 		await type("One task", "dialog textarea");
 		await click("Create");
 		expect(posts).toHaveLength(1);
@@ -397,7 +397,7 @@ export function recoveryCases(fixture: () => BoardFixture) {
 		setBook([]);
 		await boot();
 		setRead((url) => {
-			if (url === "api/tasks?previews=1")
+			if (url === "api/tasks?previews=1&limit=25")
 				return ++lists === 1 ? stale.promise : fresh.promise;
 		});
 		setPost(() => {
@@ -406,7 +406,7 @@ export function recoveryCases(fixture: () => BoardFixture) {
 		});
 		await changed();
 		expect(lists).toBe(1);
-		await click("Blank task");
+		await click("New task");
 		await type(entry.title, "dialog textarea");
 		await click("Create");
 		await click("Task actions");
