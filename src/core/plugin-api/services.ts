@@ -334,6 +334,13 @@ export interface ScheduleStore {
 	get(id: number): Promise<Schedule | undefined>;
 	forChannel(channel: ChannelKey): Promise<Schedule[]>;
 	all(): Promise<Schedule[]>;
+	/** All schedules in next-run order, without prompts or scripts. `createdAt` is ISO UTC
+	 * with six fractional digits, to compare against a reused room's exact birth. */
+	summaries?(): Promise<
+		(Pick<Schedule, "id" | "channel" | "title" | "recurrence" | "nextRun"> & {
+			createdAt: string;
+		})[]
+	>;
 	/** Applies a change to one of the channel's schedules; undefined when it has no such schedule. */
 	update(
 		channel: ChannelKey,
