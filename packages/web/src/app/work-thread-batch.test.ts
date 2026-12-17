@@ -122,7 +122,7 @@ async function boot() {
 			const response = await request();
 			expect(response.status).toBe(200);
 			expect(checks).toBe(2);
-			const page: WorkSourcesView = await response.json();
+			const page = (await response.json()) as WorkSourcesView;
 			expect(page.more).toBe(false);
 			return page.entries;
 		},
