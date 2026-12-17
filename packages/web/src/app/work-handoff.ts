@@ -211,6 +211,20 @@ export class WorkHandoff {
 		return source;
 	}
 
+	/** A campaign read needs no work fields or full task history. A draft still
+	 * depends on the original source, including a prepared or legacy task link. */
+	async requireTask(taskId: string) {
+		const scope = await this.book.workScope?.(taskId);
+		if (!scope) throw missing();
+		if (scope.draftSource === undefined) return;
+		const source = await this.#link(scope.draftSource);
+		if (!source) throw missing();
+		if (source.kind === "task") {
+			if (!(await this.book.workScope?.(source.taskId, source.conversationId)))
+				throw missing();
+		} else if (!(await this.#rooms([source])).length) throw missing();
+	}
+
 	async views(tasks: TaskSummary[]) {
 		const sources = new Map<string, TaskWorkSource>();
 		for (const task of tasks) {

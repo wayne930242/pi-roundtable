@@ -150,9 +150,27 @@ export interface TaskLedgerView {
 	 * original draft assignment after its first dispatch or a standing confirmation.
 	 * Never a retry of startDraft. */
 	startNextCampaign?: TaskLedgerView["startDraft"];
+	/** Owner only. Check a task or exact session link without loading history. A draft
+	 * source must still be authorized by its surface; a started child is independent. */
+	workScope?(
+		taskId: string,
+		conversationId?: string,
+	): Promise<{ draftSource?: string } | undefined>;
+	/** Managers only. Newest dispatch first; match the agent, saved brief and opening
+	 * literally. Repeat task and query with the cursor. Refresh for later admissions. */
+	listCampaignsPage?(
+		filter: Parameters<NonNullable<TaskLedgerView["listClosingsPage"]>>[0],
+	): Promise<
+		{
+			campaigns: (TaskSession & { startedAt: Date; title: string })[];
+		} & ({ more: true; cursor: string } | { more: false; cursor?: never })
+	>;
 	/** Managers only. The conversation is the campaign's main thread. No result for
-	 * a prepared or legacy link. The brief version is not a task write revision. */
-	campaign?(conversationId: string): Promise<
+	 * a prepared or legacy link, or for a different task when taskId is supplied. */
+	campaign?(
+		conversationId: string,
+		taskId?: string,
+	): Promise<
 		| (TaskSession & {
 				startedAt: Date;
 				opening: { turnId: string; role: "user" | "handoff"; text: string };

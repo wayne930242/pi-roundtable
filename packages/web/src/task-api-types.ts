@@ -16,6 +16,40 @@ export interface TaskSessionView {
 	preview?: { text: string; at: string; count: number; fileName?: string };
 }
 
+/** GET tasks/:taskId/campaigns and /closings. Repeat query with the opaque cursor.
+ * Append /:conversationId instead to read one record independently of a page. */
+export interface TaskCampaignView extends Omit<TaskSessionView, "preview"> {
+	startedAt: string;
+	title: string;
+}
+
+export interface TaskCampaignDetailView
+	extends Omit<TaskCampaignView, "title"> {
+	brief: {
+		version: number;
+		title: string;
+		description: string;
+		handoff: string;
+	};
+	opening: { role: "user" | "handoff"; text: string };
+}
+
+export interface TaskClosingView
+	extends Omit<TaskSessionView, "createdAt" | "preview"> {
+	closedAt: string;
+	result: string;
+	evidence: string;
+	unfinished: readonly string[];
+}
+
+type Continuation =
+	| { more: true; cursor: string }
+	| { more: false; cursor?: never };
+export type TaskCampaignsView = {
+	campaigns: TaskCampaignView[];
+} & Continuation;
+export type TaskClosingsView = { closings: TaskClosingView[] } & Continuation;
+
 export type TaskWorkSource =
 	| (ArchivedSegment & { kind: "room" | "archive" })
 	| { kind: "task"; taskId: string; conversationId: string };

@@ -13,7 +13,7 @@ import {
 	type TaskSummary,
 } from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
-import type { ArchivedHistoryView } from "../api-types.ts";
+import type { ArchivedHistoryView, TaskClosingView } from "../api-types.ts";
 import { WebSessions } from "../auth/sessions.ts";
 import { rest } from "../testing/e-host.ts";
 import { bootHandoff, bootLogin } from "../testing/work-handoff-host.ts";
@@ -61,7 +61,7 @@ async function pair(app: App) {
 	return { taskId: two.task.id, first: one.id, last: two.id };
 }
 
-async function page(response: Response): Promise<Page> {
+async function page<T = Page>(response: Response): Promise<T> {
 	expect(response.status).toBe(200);
 	expect(response.headers.get("cache-control")).toContain("no-store");
 	const text = await response.text();
@@ -129,8 +129,8 @@ describeDb("task campaign reads", () => {
 		};
 	}
 	function closeOnDispatch() {
-		app.controls.during = async (turn) => {
-			const worker = app.ledger.forTurn(turn);
+		app.controls.during = async ({ speaker, agent, channel }) => {
+			const worker = app.ledger.forTurn({ speaker, agent, channel });
 			if (!worker.closeCampaign) throw new Error("missing closings");
 			await worker.closeCampaign(report);
 		};
@@ -237,7 +237,9 @@ describeDb("task campaign reads", () => {
 		const tail = await get(`${url}&${cursor(head)}`);
 		expect(ids(tail)).toEqual([first]);
 		expect(tail.more).toBe(false);
-		const detail = await get(`${root}/closings/${first}`);
+		const detail = await page<TaskClosingView>(
+			await read(`${root}/closings/${first}`),
+		);
 		expect(detail).toEqual({
 			...report,
 			taskId,
@@ -443,6 +445,57 @@ describeDb("task campaign reads", () => {
 		);
 		expect(exact).toMatchObject({ brief: { description: "only this" } });
 		expect(JSON.stringify(exact)).not.toContain(room);
+	});
+
+	test("a draft can reference a prepared task link, never a different task's link or its campaigns", async () => {
+		const parent = await prepare(app);
+		const other = await prepare(app);
+		await dispatch(app, other.id);
+		const branch = (conversationId: string) =>
+			app.book.create({
+				work: {
+					source: JSON.stringify({
+						kind: "task",
+						taskId: parent.task.id,
+						conversationId,
+					}),
+				},
+			});
+		const valid = await branch(parent.id),
+			wrong = await branch(other.id);
+		observe((book) => {
+			book.get =
+				book.list =
+				book.history =
+					async () => {
+						throw new Error("unexpected source history");
+					};
+		});
+		expect(await get(`tasks/${valid.id}/campaigns`)).toEqual({
+			campaigns: [],
+			more: false,
+		});
+		await denied(await read(`tasks/${wrong.id}/campaigns`));
+		await denied(await read(`tasks/${valid.id}/campaigns/${other.id}`));
+		await denied(await read(`tasks/${wrong.id}/closings`));
+	});
+
+	test("a page that expires during the last task check is not delivered", async () => {
+		const { taskId } = await pair(app);
+		const base = `tasks/${taskId}/campaigns`;
+		const next = `${base}?${cursor(await get(`${base}?limit=1`))}`;
+		let checks = 0;
+		observe((book) => {
+			const scope = book.workScope;
+			if (!scope) throw new Error("missing task check");
+			book.workScope = async (...args) => {
+				const record = await scope(...args);
+				if (++checks === 2) setSystemTime(new Date(Date.now() + 3600_000));
+				return record;
+			};
+		});
+		await denied(await read(next));
+		expect(checks).toBe(2);
 	});
 
 	test("old hosts never reconstruct a page or exact receipt from links or history", async () => {

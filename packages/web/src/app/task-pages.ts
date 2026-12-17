@@ -11,7 +11,7 @@ interface Position {
 	expires: number;
 }
 
-interface PageAccess {
+export interface PageAccess {
 	book: TaskLedgerView;
 	password: boolean;
 	recheck(check?: () => Promise<void>): Promise<void>;
@@ -19,10 +19,10 @@ interface PageAccess {
 	handoffs(): WorkHandoff;
 }
 
-function parameters(params: URLSearchParams) {
+export function pageParameters(params: URLSearchParams, ...extra: string[]) {
 	for (const key of params.keys()) {
 		if (
-			!["query", "status", "previews", "limit", "cursor"].includes(key) ||
+			!["query", "limit", "cursor", ...extra].includes(key) ||
 			params.getAll(key).length !== 1
 		)
 			throw invalid();
@@ -31,9 +31,15 @@ function parameters(params: URLSearchParams) {
 	if (!/^[1-9][0-9]*$/.test(count) || Number(count) > PAGE_LIMIT)
 		throw invalid();
 	const query = params.get("query") ?? "";
+	const cursor = params.get("cursor");
+	if (query.includes("\0") || cursor === "") throw invalid();
+	return { query, limit: Number(count), cursor };
+}
+
+function parameters(params: URLSearchParams) {
+	const { query, limit, cursor } = pageParameters(params, "status", "previews");
 	const status = params.get("status");
 	const previews = params.get("previews") ?? "0";
-	const cursor = params.get("cursor");
 	if (
 		status !== null &&
 		status !== "open" &&
@@ -41,39 +47,27 @@ function parameters(params: URLSearchParams) {
 		status !== "archived"
 	)
 		throw invalid();
-	if (
-		query.includes("\0") ||
-		(previews !== "0" && previews !== "1") ||
-		cursor === ""
-	)
-		throw invalid();
+	if (previews !== "0" && previews !== "1") throw invalid();
 	const filters: NonNullable<Parameters<TaskLedgerView["list"]>[0]> = {
 		query,
 		previews: previews === "1",
 		...(status && { status }),
 	};
-	return { filters, limit: Number(count), cursor };
+	return { filters, limit, cursor };
 }
 
-/** The ledger cannot authorize a room source. Fill the requested slots from bounded
- * keyset reads, then require one more *readable* task before advertising a next page.
- * Never save a summary or a source grant in the continuation. */
-export class TaskPages {
+/** Keep the core cursor opaque and bind it to the original web login as well. */
+export class TaskCursors {
 	readonly #cursors = new SearchCursors<Position>();
 
-	async read(
-		params: URLSearchParams,
+	open(
 		admission: Authenticated,
-		access: PageAccess,
+		password: boolean,
+		filters: object,
+		cursor: string | null,
 	) {
-		const { book, recheck, handoffs, veto } = access;
-		if (!book.listPage) throw missing();
-		const { filters, limit, cursor } = parameters(params);
-		// A password cookie identifies a login by its signed subject and expiry.
 		// OIDC has a session id; a verifier may renew its expiry on each request.
-		const login = access.password
-			? admission.expiresAt?.getTime()
-			: admission.session;
+		const login = password ? admission.expiresAt?.getTime() : admission.session;
 		const context = searchContext(
 			admission,
 			JSON.stringify([admission.visitor.speakerId, login, filters]),
@@ -84,7 +78,37 @@ export class TaskPages {
 			position?.expires ?? Date.now() + 15 * 60_000,
 			admission.expiresAt?.getTime() ?? Infinity,
 		);
-		let after = position?.after;
+		return {
+			after: position?.after,
+			expires,
+			issue: (after: string) =>
+				this.#cursors.issue(context, { after, expires }),
+		};
+	}
+}
+
+/** The ledger cannot authorize a room source. Fill the requested slots from bounded
+ * keyset reads, then require one more *readable* task before advertising a next page.
+ * Never save a summary or a source grant in the continuation. */
+export class TaskPages {
+	readonly #cursors = new TaskCursors();
+
+	async read(
+		params: URLSearchParams,
+		admission: Authenticated,
+		access: PageAccess,
+	) {
+		const { book, recheck, handoffs, veto } = access;
+		if (!book.listPage) throw missing();
+		const { filters, limit, cursor } = parameters(params);
+		const position = this.#cursors.open(
+			admission,
+			access.password,
+			filters,
+			cursor,
+		);
+		const { expires } = position;
+		let after = position.after;
 		let tasks: TaskSummary[] = [];
 		let work: Map<string, TaskWorkView> | undefined;
 		let drafts: WorkHandoff | undefined;
@@ -113,7 +137,7 @@ export class TaskPages {
 					work,
 					paging: {
 						more: true,
-						cursor: this.#cursors.issue(context, { after, expires }),
+						cursor: position.issue(after),
 					},
 				};
 			}

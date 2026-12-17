@@ -21,6 +21,7 @@ import type { Gate } from "../gate.ts";
 import { json } from "../http.ts";
 import { viewerOf } from "../web-app.ts";
 import { bodyOf, HttpError, optionalText } from "./api-http.ts";
+import { CampaignPages } from "./campaign-pages.ts";
 import type { TaskConversations } from "./task-conversations.ts";
 import {
 	conflict,
@@ -116,6 +117,7 @@ function detail(task: LedgerTask, work?: TaskWorkView): TaskDetailView {
 /** Metadata never starts a turn. Draft confirmation and session actions are explicit POSTs. */
 export class TaskApi {
 	readonly #pages = new TaskPages();
+	readonly #campaigns = new CampaignPages();
 
 	constructor(
 		private readonly ledger: TaskLedger,
@@ -227,7 +229,26 @@ export class TaskApi {
 				if (!this.handoff) throw missing();
 				return new WorkHandoff(this.handoff, request, admission, book, paged);
 			};
+			const pageAccess = {
+				book,
+				recheck,
+				veto,
+				password: this.handoff?.host.authMode === "password",
+				handoffs: () => handoffs(true),
+			};
 			if (parts.length > 3) {
+				const kind = parts[3];
+				if (id && (kind === "campaigns" || kind === "closings")) {
+					if (request.method !== "GET" || parts.length > 5) throw missing();
+					return await this.#campaigns.read(
+						new URL(request.url).searchParams,
+						admission,
+						pageAccess,
+						id,
+						kind,
+						parts[4],
+					);
+				}
 				if (
 					id &&
 					parts[3] === "start" &&
@@ -269,13 +290,11 @@ export class TaskApi {
 					// Check the work principal before searching: requiring the pin only once
 					// a draft matches would disclose a hidden match through the refusal.
 					watchWork();
-					({ tasks, work, paging } = await this.#pages.read(params, admission, {
-						book,
-						recheck,
-						veto,
-						password: this.handoff?.host.authMode === "password",
-						handoffs: () => handoffs(true),
-					}));
+					({ tasks, work, paging } = await this.#pages.read(
+						params,
+						admission,
+						pageAccess,
+					));
 					if (veto()) throw missing();
 				} else {
 					tasks = await book.list({

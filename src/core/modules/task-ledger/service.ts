@@ -12,6 +12,7 @@ import { bindStandingSchedules } from "../schedules/standing.ts";
 import { type Actor, type Book, bindActor, type LedgerHost } from "./access.ts";
 import { campaignAccess } from "./campaign-access.ts";
 import { closingOperations } from "./campaign-closings.ts";
+import { CampaignPages } from "./campaign-pages.ts";
 import { readCampaign } from "./campaigns.ts";
 import {
 	applyChange,
@@ -78,6 +79,7 @@ function listFilters({
 
 export function ledgerService(sql: SQL, host: LedgerHost) {
 	const pages = new TaskPages();
+	const campaignPages = new CampaignPages();
 	const closingPages = new PageCursors<string>();
 	const standingPages = new PageCursors<StandingPosition>();
 	const todoPages = new PageCursors<string>();
@@ -168,9 +170,14 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 			...(host.campaigns && {
 				startNextCampaign: draftStarter(sql, host, owner, opener, true),
 			}),
-			campaign(conversationId) {
+			...campaignPages.view(transaction, speakerId, identity),
+			campaign(conversationId, taskId) {
 				text(conversationId);
-				return run((tx, actor) => readCampaign(tx, actor, conversationId));
+				if (taskId !== undefined) text(taskId);
+				return run(
+					(tx, actor) => readCampaign(tx, actor, conversationId, taskId),
+					"read",
+				);
 			},
 			async create(input = {}) {
 				const values = {

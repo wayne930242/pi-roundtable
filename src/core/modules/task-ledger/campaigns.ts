@@ -105,6 +105,7 @@ export async function readCampaign(
 	tx: TransactionSQL,
 	actor: Actor,
 	id: string,
+	taskId?: string,
 ): Promise<Campaign | undefined> {
 	if (!actor.manager) throw new TaskLedgerError("denied");
 	const [row]: Campaign[] =
@@ -116,6 +117,7 @@ export async function readCampaign(
 		FROM ledger_events e JOIN ledger_campaigns c USING (conversation_id)
 		JOIN ledger_messages m ON m.id = c.message_id AND m.conversation_id = e.conversation_id
 		WHERE e.team_id = ${actor.team} AND e.owner_id = ${actor.owner} AND e.conversation_id = ${id}
+		${taskId === undefined ? tx`` : tx`AND e.task_id = ${taskId}`}
 		FOR KEY SHARE OF e`;
 	return row;
 }
