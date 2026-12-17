@@ -32,7 +32,13 @@ import {
 import { GATE_ROUTES, knownPane } from "./lib/page-routes.ts";
 import { coordinatorHome, listedCoordinator } from "./lib/primary-chat.ts";
 import { useRoomsSync } from "./lib/rooms-sync.ts";
-import { hrefFor, pageKey, setRouting, useRoute } from "./lib/router.ts";
+import {
+	hrefFor,
+	navigate,
+	pageKey,
+	setRouting,
+	useRoute,
+} from "./lib/router.ts";
 import { isSearchKey } from "./lib/search-key.ts";
 import { initSkins } from "./lib/skins.ts";
 import { openCards, tabTitle, useTabUnread } from "./lib/tab-count.ts";
@@ -158,18 +164,26 @@ function Console({ config }: { config: ConfigView }) {
 		document.title = tabTitle(config.title, waiting + unread);
 	}, [waiting, unread, config.title]);
 
-	// Ctrl+K or ⌘K opens the room switcher from anywhere.
+	// Ctrl+K or ⌘K follows the active workspace's search, including its drawer.
 	useEffect(() => {
 		if (!hasApp) return;
 		const onKey = (event: KeyboardEvent) => {
 			if (isSearchKey(event)) {
 				event.preventDefault();
+				if (work && !work.shared) {
+					if (document.querySelector("dialog[open]")) return;
+					const input =
+						document.querySelector<HTMLInputElement>(".work-index input");
+					if (input) return input.focus();
+					work.memory.board.search = true;
+					return navigate("tasks");
+				}
 				setPalette((open) => !open);
 			}
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [hasApp]);
+	}, [hasApp, work]);
 
 	// The other shortcuts (room switching, the help sheet, Esc) are a part of their own that loads after the first paint.
 	const shortcuts = hasApp && !gated;

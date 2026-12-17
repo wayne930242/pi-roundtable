@@ -13,12 +13,15 @@ import {
 import { chatsHome } from "../lib/home-mode.ts";
 import { translate as t } from "../lib/messages.ts";
 import { blocksSwipe, overPage, Swipe } from "../lib/swipe.ts";
+import { useWorkVisit } from "../lib/work-return.ts";
 
 // The rows load apart from the drawer's gesture code: they are only drawn once it opens, and are fetched when it is mounted.
 // A host with the chat home gets the home's own layout; the others keep the sections.
 const loadList = () =>
 	chatsHome() ? import("./switcher-chats.tsx") : import("./switcher-list.tsx");
 const List = lazy(loadList);
+const loadWork = () => import("../pages/task-board.tsx");
+const WorkRail = lazy(loadWork);
 
 type DrawerState = "closed" | "dragging" | "open";
 
@@ -58,6 +61,7 @@ export function useSwitcher(enabled: boolean): {
 	show(): void;
 	drawer: DrawerProps;
 } {
+	const work = !!useWorkVisit();
 	const [open, setOpen] = useState(false);
 	const [dragging, setDragging] = useState(false);
 	/** Counts the fingers let go, so the paint is cleared after each, even one whose drag never rendered. */
@@ -108,10 +112,19 @@ export function useSwitcher(enabled: boolean): {
 		window.addEventListener("popstate", onPop);
 		return () => {
 			window.removeEventListener("popstate", onPop);
-			if (pushed.current && onEntry())
-				window.history.replaceState(null, "", window.location.href);
+			if (pushed.current && onEntry()) {
+				// The split view replaces a mounted room at the desktop breakpoint.
+				// Consume the drawer step instead of leaving a duplicate room on Back.
+				if (work && matchMedia("(min-width: 1024px)").matches)
+					window.history.back();
+				else window.history.replaceState(null, "", window.location.href);
+			}
 		};
-	}, []);
+	}, [work]);
+
+	useEffect(() => {
+		if (work && !enabled && open) close();
+	}, [work, enabled, open, close]);
 
 	// A drawer that is open takes focus, and gives it back when it closes.
 	useEffect(() => {
@@ -214,9 +227,11 @@ export function useSwitcher(enabled: boolean): {
 /** The drawer that lists the rooms: waiting cards first, then by latest activity, with a search field on top. */
 export function RoomSwitcher(props: DrawerProps & { current: string }) {
 	const { state, close } = props;
+	const work = !!useWorkVisit();
 	useEffect(() => {
-		void loadList();
-	}, []);
+		if (work) void loadWork();
+		else void loadList();
+	}, [work]);
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: Escape is a keyboard shortcut for the dialog inside; the swipe is a touch gesture with the scrim's tap as the pointer path
 		<div
@@ -242,12 +257,19 @@ export function RoomSwitcher(props: DrawerProps & { current: string }) {
 				ref={props.panel}
 				role="dialog"
 				aria-modal="true"
-				aria-label={t("Switch rooms")}
+				aria-label={work ? t("Task board") : t("Switch rooms")}
 				tabIndex={-1}
 			>
 				{state === "closed" ? null : (
 					<Suspense fallback={null}>
-						<List current={props.current} close={close} />
+						{work ? (
+							<WorkRail
+								routeKey={undefined}
+								rail={{ current: props.current, close }}
+							/>
+						) : (
+							<List current={props.current} close={close} />
+						)}
 					</Suspense>
 				)}
 			</div>

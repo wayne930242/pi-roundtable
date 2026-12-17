@@ -32,6 +32,14 @@ export function installPrimaryStyle() {
 }
 .primary-menu { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); margin-bottom: var(--space-3); }
 .primary-menu .menu-item { overflow-wrap: anywhere; color: var(--text); }
+.work-menu .menu-item { display: flex; gap: var(--space-3); align-items:center; justify-content:start; min-height:var(--touch); padding:var(--space-2); color:var(--text); font-size:var(--text-base); cursor:pointer; }
+.work-menu summary { list-style:none; }
+.work-menu details > :not(summary) { padding-inline-start:var(--space-4); }
+.work-menu details:last-child { background:linear-gradient(var(--border),var(--border)) top / 100% 1px no-repeat; padding-top:var(--space-2); margin-top:var(--space-2); }
+@media (min-width:720px) {
+ dialog.sheet.features:has(.work-menu) { inset:calc(3.625rem + var(--safe-top)) 2rem auto auto; margin:0; width:min(20rem,90vw); max-height:calc(100dvh - 5rem); }
+ dialog.sheet:has(.work-menu) .sheet-head { display:none; }
+}
 [data-primary] .room-content, [data-primary] .composer { max-width: 47rem; padding-inline: var(--space-4); }
 [data-primary] .room-content { justify-content: flex-start; padding-top: var(--space-3); }
 [data-primary] .day { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-2) 0; }

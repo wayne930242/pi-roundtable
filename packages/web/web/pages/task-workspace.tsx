@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { useTaskDrafts } from "../components/task-composer.tsx";
 import { TaskDetail } from "../components/task-detail.tsx";
 import { TaskIndex } from "../components/task-index.tsx";
@@ -37,11 +37,16 @@ function remembered(view: TaskView, choices: Map<string, Choice>) {
 }
 
 /** A route-controlled split view. Opening either pane or a conversation never starts a turn. */
-export function TaskWorkspace(props: TaskWorkspaceProps) {
+export function TaskWorkspace(
+	props: TaskWorkspaceProps & { index?: ReactNode; segment?: ReactNode },
+) {
 	installStyle("task-workspace", css);
 	const { viewer, selection, onAction } = props;
-	const phone = useMedia("(max-width: 799px)");
+	const phone = useMedia(
+		props.index ? "(max-width: 1023px)" : "(max-width: 799px)",
+	);
 	const board = useWorkVisit()?.memory.board;
+	const original = props.index ? undefined : board;
 	const root = useRef<HTMLDivElement>(null);
 	const [query, setQuery] = useState(board?.query ?? "");
 	const [expanded, setExpanded] = useState(board?.expanded ?? false);
@@ -49,8 +54,9 @@ export function TaskWorkspace(props: TaskWorkspaceProps) {
 		board?.choices ?? new Map<string, Choice>(),
 	);
 	useLayoutEffect(() => {
-		if (board) Object.assign(board, { choices, expanded, query });
-	}, [board, choices, expanded, query]);
+		if (board) board.choices = choices;
+		if (original) Object.assign(original, { expanded, query });
+	}, [board, original, choices, expanded, query]);
 	const [lastId, setLastId] = useState<string>();
 	const draft = useTaskDrafts(props.onSend, props.onFirst);
 	const row = useRef<HTMLButtonElement>(null);
@@ -79,15 +85,15 @@ export function TaskWorkspace(props: TaskWorkspaceProps) {
 			board.position.set(key, box.scrollTop);
 		};
 	}, [board, key, ready]);
-	const indexShown = !phone || selection === null;
+	const indexShown = !phone || (!props.segment && selection === null);
 	useLayoutEffect(() => {
 		const box = root.current?.querySelector<HTMLElement>(".task-index");
-		if (!board || !box || !indexShown) return;
-		box.scrollTop = board.index;
+		if (!original || !box || !indexShown) return;
+		box.scrollTop = original.index;
 		return () => {
-			board.index = box.scrollTop;
+			original.index = box.scrollTop;
 		};
-	}, [board, indexShown]);
+	}, [original, indexShown]);
 	useLayoutEffect(() => {
 		if (!selected || !view) return;
 		const prior = choices.get(selected.taskId);
@@ -107,56 +113,58 @@ export function TaskWorkspace(props: TaskWorkspaceProps) {
 	}, [taskId, phone]);
 	return (
 		<div ref={root} className="task-workspace" data-phone={phone || undefined}>
-			{(!phone || selection === null) && (
-				<TaskIndex
-					phone={phone}
-					mainLabel={props.mainLabel}
-					views={views}
-					viewer={viewer}
-					currentId={taskId ?? lastId}
-					rowRef={row}
-					onAction={onAction}
-					query={query}
-					search={props.search}
-					onQuery={(value) => {
-						setQuery(value);
-						props.onSearch?.(value);
-					}}
-					expanded={expanded}
-					showPast={() => setExpanded(true)}
-					open={(item) => {
-						const chat = item.current.length
-							? remembered(item, choices)
-							: undefined;
-						onAction({
-							kind: "open",
-							selection: chat ? targetOf(chat) : { taskId: item.task.id },
-						});
-					}}
-				/>
-			)}
-			{selection !== null ? (
-				<TaskDetail
-					key={taskId}
-					phone={phone}
-					backRef={back}
-					view={view}
-					selected={selected}
-					history={props.history}
-					viewer={viewer}
-					onAction={onAction}
-					draft={draft}
-					onFirst={props.onFirst}
-					busy={props.busy}
-					onRetry={props.onRetry}
-				/>
-			) : (
-				!phone && (
-					<p className="task-choose">
-						{t("Select a task to see its conversations.")}
-					</p>
-				)
-			)}
+			{indexShown &&
+				(props.index ?? (
+					<TaskIndex
+						phone={phone}
+						mainLabel={props.mainLabel}
+						views={views}
+						viewer={viewer}
+						currentId={taskId ?? lastId}
+						rowRef={row}
+						onAction={onAction}
+						query={query}
+						search={props.search}
+						onQuery={(value) => {
+							setQuery(value);
+							props.onSearch?.(value);
+						}}
+						expanded={expanded}
+						showPast={() => setExpanded(true)}
+						open={(item) => {
+							const chat = item.current.length
+								? remembered(item, choices)
+								: undefined;
+							onAction({
+								kind: "open",
+								selection: chat ? targetOf(chat) : { taskId: item.task.id },
+							});
+						}}
+					/>
+				))}
+			{props.segment ??
+				(selection !== null ? (
+					<TaskDetail
+						key={taskId}
+						phone={phone}
+						backRef={back}
+						view={view}
+						selected={selected}
+						history={props.history}
+						viewer={viewer}
+						onAction={onAction}
+						draft={draft}
+						onFirst={props.onFirst}
+						busy={props.busy}
+						onRetry={props.onRetry}
+					/>
+				) : (
+					!phone && (
+						<p className="task-choose">
+							{t("Select a task to see its conversations.")}
+						</p>
+					)
+				))}
 		</div>
 	);
 }

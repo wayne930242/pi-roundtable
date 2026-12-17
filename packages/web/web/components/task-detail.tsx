@@ -1,5 +1,6 @@
 import type { Ref } from "react";
 import { plural, translate as t } from "../lib/messages.ts";
+import { hrefFor } from "../lib/router.ts";
 import {
 	canStart,
 	conversationCount,
@@ -15,6 +16,8 @@ import type {
 	TaskMessage,
 	TaskWorkspaceProps,
 } from "../lib/task-workspace.ts";
+import { useWorkVisit } from "../lib/work-return.ts";
+import { segmentKey } from "../lib/work-segment.ts";
 import { Icon } from "./icons.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
 import {
@@ -217,6 +220,7 @@ function heading(view: TaskView) {
 
 export function TaskDetail(props: DetailProps) {
 	const { view, phone, selected, draft, onAction, viewer } = props;
+	const board = useWorkVisit()?.memory.board;
 	if (!view)
 		return (
 			<div className="task-detail">
@@ -225,6 +229,7 @@ export function TaskDetail(props: DetailProps) {
 			</div>
 		);
 	const { task, current, previous } = view;
+	const source = task.source;
 	const history =
 		selected && props.history && matchesTarget(selected, props.history)
 			? props.history
@@ -260,6 +265,24 @@ export function TaskDetail(props: DetailProps) {
 						<span>{heading(view)}</span>
 					</div>
 				</div>
+				{source && board && (
+					<a
+						className="work-origin"
+						href={hrefFor(
+							"tasks",
+							source.kind === "task"
+								? source.conversationId
+								: segmentKey(source),
+						)}
+						onClick={() => {
+							if (source.kind === "task")
+								board.bindings.set(source.conversationId, source.taskId);
+						}}
+					>
+						<Icon name="back" size={16} />
+						{t("Open the original conversation")}
+					</a>
+				)}
 				{task.description && <p>{task.description}</p>}
 				{task.handoff && (
 					<p>

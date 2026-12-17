@@ -1,7 +1,9 @@
-import { useRef } from "react";
+import { useContext, useRef } from "react";
 import { closeAgentSheet } from "../lib/agent-sheet.ts";
 import { api } from "../lib/api.ts";
+import { ConfigContext } from "../lib/config.ts";
 import { translate as t } from "../lib/messages.ts";
+import { coordinatorHome } from "../lib/primary-chat.ts";
 import {
 	clearRoomConfirm,
 	type RoomConfirm,
@@ -79,6 +81,8 @@ export function StartOverConfirm(props: ConfirmProps) {
 
 /** Archiving an agent or group: it stops answering, and can be restored from the archive. */
 export function ArchiveConfirm(props: ConfirmProps) {
+	const config = useContext(ConfigContext);
+	const work = config?.app?.taskWorkspace && coordinatorHome(config);
 	return (
 		<Confirm
 			open={props.open}
@@ -98,7 +102,8 @@ export function ArchiveConfirm(props: ConfirmProps) {
 				await refreshRooms();
 				toast(t("Archived {name}.", { name: props.name }));
 				// A room that is archived is no room to stay in.
-				if (currentRoute().key === props.room) navigate("rooms");
+				if (currentRoute().key === props.room)
+					navigate(work ? "tasks" : "rooms");
 			}}
 		>
 			<p>

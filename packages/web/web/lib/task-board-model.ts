@@ -212,6 +212,7 @@ export function workspaceTasks(
 			description: task.description,
 			handoff: task.handoff,
 			progress: task.progress,
+			source: task.work?.source,
 			updated:
 				dayKey(task.updatedAt, timeZone) === day
 					? clock(task.updatedAt, timeZone)

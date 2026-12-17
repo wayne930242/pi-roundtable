@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { TasksView } from "../../src/api-types.ts";
+import type { TaskDetailView } from "../../src/api-types.ts";
 import { ApiFailure, api, taskRequest } from "../lib/api.ts";
 import { store, useSelector } from "../lib/app-store.ts";
 import { useConfig } from "../lib/config.ts";
@@ -10,7 +10,7 @@ import { useCharacterStyle } from "../lib/look.ts";
 import { translate as t } from "../lib/messages.ts";
 import { listedCoordinator } from "../lib/primary-chat.ts";
 import { hrefFor } from "../lib/router.ts";
-import { sameLink } from "../lib/task-board-model.ts";
+import { sameLink, taskPath } from "../lib/task-board-model.ts";
 import type { TaskAgent } from "../lib/task-workspace.ts";
 import {
 	taskMemory,
@@ -18,6 +18,12 @@ import {
 	type WorkSource,
 	workHref,
 } from "../lib/work-return.ts";
+import {
+	checkedPage,
+	type SegmentPage,
+	segmentKey,
+	segmentRead,
+} from "../lib/work-segment.ts";
 import { Character } from "./character.tsx";
 import { Icon } from "./icons.tsx";
 
@@ -44,7 +50,11 @@ function useTaskDestination(source: WorkSource | undefined) {
 		target?: Destination;
 	}>();
 	useEffect(() => {
-		if (source?.pane !== "tasks" || !source.taskId) return;
+		if (
+			source?.pane !== "segment" &&
+			(source?.pane !== "tasks" || !source.taskId)
+		)
+			return;
 		const change = (frame: { type: string }) => {
 			if (frame.type === "task_status_changed" || frame.type === "changed")
 				refresh((n) => n + 1);
@@ -54,52 +64,70 @@ function useTaskDestination(source: WorkSource | undefined) {
 			frameListeners.delete(change);
 		};
 	}, [source]);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: the live version invalidates the listing
+	// biome-ignore lint/correctness/useExhaustiveDependencies: live changes invalidate the grant
 	useEffect(() => {
-		if (!owner || !memory || source?.pane !== "tasks" || !source.taskId) return;
+		if (
+			!owner ||
+			!memory ||
+			!source ||
+			(source.pane !== "segment" && (source.pane !== "tasks" || !source.taskId))
+		)
+			return;
 		const controller = new AbortController();
-		const accept = (book?: TasksView) => {
-			if (controller.signal.aborted || store.getState().connects !== connects)
-				return;
-			const task = book?.tasks.find((item) => item.id === source.taskId);
+		const { signal } = controller;
+		const read = async (): Promise<Destination> => {
+			const href = workHref(source);
+			if (source.pane === "segment") {
+				const page = checkedPage(
+					source.link,
+					await taskRequest<SegmentPage>(owner, segmentRead(source.link), {
+						signal,
+					}),
+				);
+				const label =
+					"displayName" in page
+						? page.displayName
+						: memory.board.titles.get(segmentKey(source.link));
+				return { href, label: label || t("Archived") };
+			}
+			const task = await taskRequest<TaskDetailView>(
+				owner,
+				taskPath(source.taskId ?? ""),
+				{ signal },
+			);
 			const session = source.session;
 			if (
-				!task ||
+				task.id !== source.taskId ||
 				(session && !task.sessions.some((link) => sameLink(session, link)))
-			) {
-				if (!book) memory.board = taskMemory();
-				setHeld({ source, connects, revision });
-				return;
-			}
-			const rule = book?.rules.find(
-				(rule) => rule.name === (session?.agent ?? task.assignee),
-			);
-			setHeld({
-				source,
-				connects,
-				revision,
-				target: {
-					href: workHref(source),
-					label: task.title.trim() || t("Untitled task"),
-					...(rule && {
-						agent: {
-							name: rule.displayName || rule.name,
-							spec: rule.character,
-						},
-					}),
-				},
-			});
-		};
-		taskRequest<TasksView>(owner, "tasks?previews=1", {
-			signal: controller.signal,
-		}).then(accept, (error) => {
-			if (
-				error instanceof ApiFailure &&
-				[401, 403, 404].includes(error.status ?? 0)
 			)
-				accept();
-			else if (!controller.signal.aborted) setHeld(undefined);
-		});
+				throw new ApiFailure(t("Task unavailable."), undefined, 404);
+			const name = session?.agent ?? task.assignee;
+			return {
+				href,
+				label: task.title.trim() || t("Untitled task"),
+				...(name && { agent: { name } }),
+			};
+		};
+		const live = () =>
+			!signal.aborted && store.getState().connects === connects;
+		setHeld(undefined);
+		read().then(
+			(target) => {
+				if (live()) setHeld({ source, connects, revision, target });
+			},
+			(error) => {
+				if (!live()) return;
+				if (
+					error instanceof ApiFailure &&
+					[401, 403, 404].includes(error.status ?? 0)
+				) {
+					memory.board = taskMemory();
+					memory.last = { pane: "" };
+					memory.entries.clear();
+				}
+				setHeld(undefined);
+			},
+		);
 		return () => controller.abort();
 	}, [owner, memory, source, connects, revision, version]);
 	if (

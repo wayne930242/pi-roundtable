@@ -27,11 +27,11 @@ import {
 	taskPath,
 } from "./task-board-model.ts";
 import { useTaskStatus } from "./task-status.ts";
-import { matchesTarget, selectTask, targetOf } from "./task-view.ts";
+import { matchesTarget, selectTask, targetKey, targetOf } from "./task-view.ts";
 import type { TaskHistory, TaskMessage } from "./task-workspace.ts";
-import { useWorkVisit } from "./work-return.ts";
+import { setAvailability, useWorkVisit } from "./work-return.ts";
 
-const listing = "tasks?previews=1";
+export const listing = "tasks?previews=1&limit=25";
 
 /** A grant ends at unmount or the next ready frame. A delayed allocation must not start a second request then. */
 function useGrant(owner: string) {
@@ -83,7 +83,9 @@ function useGrant(owner: string) {
 					error instanceof ApiFailure &&
 					(error.status === 401 ||
 						error.status === 403 ||
-						(error.status === 404 && path === listing))
+						(error.status === 404 &&
+							path.startsWith("tasks?") &&
+							!path.includes("&cursor=")))
 				) {
 					scope.current?.abort();
 					setDenied(true);
@@ -91,14 +93,14 @@ function useGrant(owner: string) {
 				throw error;
 			}
 		}
-		return { active, connected, access };
+		return { active, connected, access, connects };
 	}, [owner, connects, connected]);
 	return { grant, denied };
 }
 export type TaskGrant = ReturnType<typeof useGrant>["grant"];
 
 /** Keep the visible page while refreshing it, never while switching to another resource. */
-function useRead<T>(
+export function useRead<T>(
 	grant: TaskGrant,
 	cause: object,
 	load: ((signal: AbortSignal) => Promise<T>) | undefined,
@@ -154,7 +156,15 @@ function useHistory(
 	cause: object,
 	session: TaskSessionView | undefined,
 ) {
-	const [history, setHistory] = useState<TaskHistory>();
+	const board = useWorkVisit()?.memory.board;
+	const [history, setHistory] = useState<{
+		grant: TaskGrant;
+		value: TaskHistory;
+	}>();
+	const receive = useCallback(
+		(value: TaskHistory) => setHistory({ grant, value }),
+		[grant],
+	);
 	// A new preview is an invalidation, not a different conversation.
 	const { conversationId, taskId, assignmentVersion, agent } = session ?? {};
 	const load = useMemo(() => {
@@ -167,10 +177,27 @@ function useHistory(
 			const path = `${chatPath(target)}/history?limit=25`;
 			let after: string | undefined;
 			do {
-				const page: TaskHistoryView = await grant.access<TaskHistoryView>(
-					after ? `${path}&after=${encodeURIComponent(after)}` : path,
-					signal,
-				);
+				const page: TaskHistoryView = await grant
+					.access<TaskHistoryView>(
+						after ? `${path}&after=${encodeURIComponent(after)}` : path,
+						signal,
+					)
+					.catch((error: unknown) => {
+						if (
+							!signal.aborted &&
+							grant.active() &&
+							board &&
+							error instanceof ApiFailure &&
+							error.status === 404
+						) {
+							const key = targetKey(target);
+							setHistory(undefined);
+							board.drafts.delete(key);
+							board.position.delete(key);
+							board.changed.emit();
+						}
+						throw error;
+					});
 				if (
 					!sameLink(target, page.session) ||
 					(page.next && cursors.has(page.next))
@@ -183,15 +210,17 @@ function useHistory(
 			} while (after);
 			return { ...targetOf(target), messages };
 		};
-	}, [conversationId, taskId, assignmentVersion, agent, grant]);
-	const error = useRead(grant, cause, load, setHistory);
+	}, [conversationId, taskId, assignmentVersion, agent, grant, board]);
+	const error = useRead(grant, cause, load, receive);
 	if (!session) return;
 	if (error)
 		return {
 			...targetOf(session),
 			error: t("Could not load this conversation."),
 		};
-	return history && matchesTarget(session, history) ? history : undefined;
+	return history?.grant === grant && matchesTarget(session, history.value)
+		? history.value
+		: undefined;
 }
 
 export function useTaskBook(owner: string, routeKey: string | undefined) {
@@ -204,7 +233,9 @@ export function useTaskBook(owner: string, routeKey: string | undefined) {
 		() => ({ cards, revision, version }),
 		[cards, revision, version],
 	);
-	const [book, setBook] = useState<TasksView>();
+	const [listed, setBook] = useState<TasksView>();
+	const currentGrant = useRef<TaskGrant>(undefined);
+	const [accepted, setAccepted] = useState<TaskGrant>();
 	const record = useCallback(
 		(task: TaskSummaryView) => setBook((held) => replaceTask(held, task)),
 		[],
@@ -228,29 +259,111 @@ export function useTaskBook(owner: string, routeKey: string | undefined) {
 	);
 	const receive = useCallback(
 		({ at, value }: Awaited<ReturnType<typeof list>>) => {
-			if (at === writes.current) setBook((held) => mergeBook(held, value));
+			if (at === writes.current) {
+				const same = currentGrant.current === grant;
+				currentGrant.current = grant;
+				setBook((held) => mergeBook(same ? held : undefined, value));
+				setAccepted(grant);
+			}
 		},
-		[],
+		[grant],
 	);
 	const failed = useRead(grant, cause, list, receive);
 	const board = useWorkVisit()?.memory.board;
-	const [query, setQuery] = useState(board?.query ?? "");
-	const [search, setSearch] = useState<{ query: string; taskIds: string[] }>();
-	const lookup = useMemo(
+	const current = grant === accepted ? listed : undefined;
+	const first = selectTask(current?.tasks ?? [], routeKey);
+	const id = routeKey?.startsWith("task:")
+		? routeKey.slice(5)
+		: (first?.taskId ?? (routeKey && board?.bindings.get(routeKey)));
+	const cursor = !id && routeKey && current?.more ? current.cursor : undefined;
+	// Old bookmarks contain just a conversation id. Scan the same authorized snapshot
+	// only to discover its owner task; never substitute a different conversation.
+	const [resolved, setResolved] = useState<{
+		key: string;
+		grant: TaskGrant;
+		id?: string;
+	}>();
+	const locate = useMemo(() => {
+		if (!cursor || !routeKey) return;
+		return async (signal: AbortSignal) => {
+			const seen = new Set<string>();
+			let next: string | undefined = cursor;
+			while (next) {
+				if (seen.has(next)) throw new ApiFailure(t("Task unavailable."));
+				seen.add(next);
+				const page: TasksView = await grant.access(
+					`${listing}&cursor=${encodeURIComponent(next)}`,
+					signal,
+				);
+				const match = selectTask(page.tasks, routeKey);
+				if (match) return { key: routeKey, grant, id: match.taskId };
+				next = page.more ? page.cursor : undefined;
+			}
+			return { key: routeKey, grant };
+		};
+	}, [cursor, routeKey, grant]);
+	const locateFailed = useRead(grant, cause, locate, setResolved);
+	const selectedId =
+		id ??
+		(resolved?.key === routeKey && resolved?.grant === grant
+			? resolved.id
+			: undefined);
+	const [heldDetail, setDetail] = useState<{
+		grant: TaskGrant;
+		value: TaskDetailView;
+	}>();
+	const detail =
+		heldDetail?.grant === grant && heldDetail.value.id === selectedId
+			? heldDetail.value
+			: undefined;
+	const loadDetail = useMemo(
 		() =>
-			query.trim()
+			selectedId
 				? async (signal: AbortSignal) => {
-						const matches = await grant.access<TasksView>(
-							`${listing}&query=${encodeURIComponent(query.trim())}`,
-							signal,
-						);
-						return { query, taskIds: matches.tasks.map((task) => task.id) };
+						try {
+							const value = await grant.access<TaskDetailView>(
+								taskPath(selectedId),
+								signal,
+							);
+							if (value.id !== selectedId)
+								throw new ApiFailure(t("Task unavailable."), undefined, 404);
+							return value;
+						} catch (error) {
+							if (
+								!signal.aborted &&
+								grant.active() &&
+								board &&
+								error instanceof ApiFailure &&
+								error.status === 404
+							) {
+								setDetail(undefined);
+								setAvailability(board, `task:${selectedId}`, false);
+							}
+							throw error;
+						}
 					}
 				: undefined,
-		[query, grant],
+		[selectedId, grant, board],
 	);
-	const searchFailed = useRead(grant, cause, lookup, setSearch);
-	const match = selectTask(book?.tasks ?? [], routeKey);
+	const receiveDetail = useCallback(
+		(value: TaskDetailView) => {
+			setDetail((held) =>
+				held?.grant === grant &&
+				held.value.id === value.id &&
+				held.value.version > value.version
+					? held
+					: { grant, value },
+			);
+			if (board) setAvailability(board, `task:${value.id}`, true);
+		},
+		[grant, board],
+	);
+	const detailFailed = useRead(grant, cause, loadDetail, receiveDetail);
+	const book = detail ? replaceTask(listed, detail) : listed;
+	const match = selectTask(
+		!current || detailFailed || !detail ? [] : (book?.tasks ?? []),
+		routeKey,
+	);
 	const task = book?.tasks.find((item) => item.id === match?.taskId);
 	const session =
 		task && match
@@ -259,33 +372,11 @@ export function useTaskBook(owner: string, routeKey: string | undefined) {
 				: task.sessions.findLast((s) => currentAssignment(task, s))
 			: undefined;
 	const selection = session ? targetOf(session) : match;
-	const id = task?.id;
-	const [detail, setDetail] = useState<TaskDetailView>();
-	const loadDetail = useMemo(
-		() =>
-			id
-				? async (signal: AbortSignal) => {
-						const value = await grant.access<TaskDetailView>(
-							taskPath(id),
-							signal,
-						);
-						if (value.id !== id) throw new ApiFailure(t("Task unavailable."));
-						return value;
-					}
-				: undefined,
-		[id, grant],
-	);
-	const receiveDetail = useCallback(
-		(value: TaskDetailView) => {
-			setDetail((held) =>
-				held?.id === value.id && held.version > value.version ? held : value,
-			);
-			record(value);
-		},
-		[record],
-	);
-	const detailFailed = useRead(grant, cause, loadDetail, receiveDetail);
 	const history = useHistory(grant, cause, session);
+	useLayoutEffect(() => {
+		if (session && board)
+			board.bindings.set(session.conversationId, session.taskId);
+	}, [session, board]);
 	return {
 		grant,
 		denied,
@@ -298,8 +389,9 @@ export function useTaskBook(owner: string, routeKey: string | undefined) {
 		cards,
 		save,
 		refresh,
-		search,
-		setQuery,
-		failed: failed || searchFailed || detailFailed,
+		listed: current,
+		cause,
+		checking: accepted !== grant,
+		failed: failed || locateFailed || detailFailed,
 	};
 }

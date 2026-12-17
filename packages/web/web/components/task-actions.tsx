@@ -4,7 +4,9 @@ import type {
 	TaskSummaryView,
 	TaskUpdateInput,
 } from "../../src/api-types.ts";
+import { useConfig } from "../lib/config.ts";
 import { translate as t } from "../lib/messages.ts";
+import { hrefFor } from "../lib/router.ts";
 import { Dialog } from "./dialog.tsx";
 import { TextArea, TextField } from "./fields.tsx";
 import { holdOpen, TaskRuleSheet } from "./task-rule-sheet.tsx";
@@ -27,6 +29,7 @@ export function TaskActions({
 	change,
 	onClose,
 }: TaskActionsProps) {
+	const files = useConfig().panes.includes("workspace");
 	const [view, setView] = useState<"menu" | "assign" | "edit" | "progress">(
 		mode,
 	);
@@ -111,6 +114,11 @@ export function TaskActions({
 				<fieldset disabled={busy}>
 					{menu ? (
 						<>
+							{files && (
+								<a className="menu-link menu-item" href={hrefFor("workspace")}>
+									{t("Files")}
+								</a>
+							)}
 							{task.status === "open" ? (
 								<>
 									<button

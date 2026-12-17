@@ -24,6 +24,7 @@ import {
 import { Failure } from "./components/states.tsx";
 import { translate as t } from "./lib/messages.ts";
 import { PAGE_ROUTES } from "./lib/page-routes.ts";
+import { useWorkVisit } from "./lib/work-return.ts";
 import { MorePage } from "./pages/more.tsx";
 import { RoomsPage } from "./pages/rooms.tsx";
 
@@ -51,6 +52,7 @@ export function PaneBody(props: {
 	} = props;
 	const route = { key: props.routeKey };
 	const app = config.app;
+	const work = useWorkVisit();
 	if (forbidden)
 		return (
 			<div className="page">
@@ -100,7 +102,16 @@ export function PaneBody(props: {
 			);
 			return wide ? (
 				<div className="split" {...(chats ? { "data-chats": "" } : {})}>
-					<div className="split-list">{home(route.key)}</div>
+					<div className="split-list">
+						{work ? (
+							<TaskBoardPage
+								routeKey={undefined}
+								rail={{ current: route.key }}
+							/>
+						) : (
+							home(route.key)
+						)}
+					</div>
 					<div className="split-detail">{detail}</div>
 				</div>
 			) : (

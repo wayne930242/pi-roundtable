@@ -12,11 +12,13 @@ import { hrefFor, type Route } from "./router.ts";
 import { signal } from "./signal.ts";
 import type { TaskTarget } from "./task-workspace.ts";
 import { currentQuery } from "./where.ts";
+import { type SegmentLink, segmentKey } from "./work-segment.ts";
 
 /** Only identifiers from an open work surface. Never interpret a URL as a return destination. */
 export type WorkSource =
 	| { pane: "" }
 	| { pane: "room"; key: string; message?: number }
+	| { pane: "segment"; link: SegmentLink }
 	| {
 			pane: "tasks";
 			taskId?: string;
@@ -32,6 +34,8 @@ export function workHref(source: WorkSource) {
 			hrefFor("room", source.key) +
 			(source.message ? `?message=${source.message}` : "")
 		);
+	if (source.pane === "segment")
+		return hrefFor("tasks", segmentKey(source.link, source.link.message));
 	if (source.pane === "tasks")
 		return hrefFor(
 			"tasks",
@@ -62,11 +66,56 @@ export function taskMemory() {
 			string,
 			{ assignmentVersion: number; target: TaskTarget }
 		>(),
+		create: false,
+		search: false,
+		bindings: new Map<string, string>(),
+		segments: new Map<
+			string,
+			{
+				top: number;
+				first: number;
+				last: number;
+				hit?: number;
+				latest: boolean;
+			}
+		>(),
+		titles: new Map<string, string>(),
+		folds: new Set<string>(),
+		depth: new Map<string, number>(),
+		unavailable: new Set<string>(),
+		focus: "",
 		query: "",
 		expanded: false,
 		index: 0,
 		position: new Map<string, number>(),
 	};
+}
+
+type Board = ReturnType<typeof taskMemory>;
+
+/** A revoked direct read wins over a concurrent, potentially older index page. */
+export function setAvailability(board: Board, key: string, available: boolean) {
+	if (available && !board.unavailable.has(key)) return;
+	board.unavailable = new Set(board.unavailable);
+	if (available) board.unavailable.delete(key);
+	else {
+		board.unavailable.add(key);
+		board.titles.delete(key);
+		board.segments.delete(key);
+		board.drafts.delete(key);
+		if (key.startsWith("task:")) {
+			const id = key.slice(5);
+			board.choices.delete(id);
+			for (const draft of board.drafts.keys()) {
+				// Linked drafts use targetOf(); unlinked drafts use [task, assignment].
+				if (draft.startsWith("segment:")) continue;
+				const target = JSON.parse(draft);
+				if ((Array.isArray(target) ? target[0] : target.taskId) === id)
+					board.drafts.delete(draft);
+			}
+		}
+	}
+	board.changed.emit();
 }
 
 class WorkMemory {

@@ -18,6 +18,7 @@ import {
 import { translate as t } from "../lib/messages.ts";
 import { navigate } from "../lib/router.ts";
 import { installTablePageStyle } from "../lib/table-page-style.ts";
+import { useWorkVisit } from "../lib/work-return.ts";
 import type { TableHandle } from "../table/entry.ts";
 
 installTablePageStyle();
@@ -38,6 +39,7 @@ function HostSeatsSync() {
  * in the room list, which a button in the header opens.
  */
 function HostedTable({ focus }: { focus: string | undefined }) {
+	const work = useWorkVisit();
 	const [table, setTable] = useState<TableHandle>();
 	const roster = useRoster(undefined);
 	const hostSeats = useHostSeats();
@@ -66,9 +68,9 @@ function HostedTable({ focus }: { focus: string | undefined }) {
 					<button
 						type="button"
 						className="secondary"
-						onClick={() => navigate("rooms")}
+						onClick={() => navigate(work ? "tasks" : "rooms")}
 					>
-						{t("All rooms")}
+						{work ? t("Task board") : t("All rooms")}
 					</button>
 				</div>
 			</header>

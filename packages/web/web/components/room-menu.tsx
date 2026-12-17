@@ -12,11 +12,13 @@ import { setRoomMuted } from "../lib/mute.ts";
 import { askRoomConfirm } from "../lib/room-confirm.ts";
 import { hrefFor } from "../lib/router.ts";
 import { openTeamSheet } from "../lib/team-sheet.ts";
+import { useWorkVisit } from "../lib/work-return.ts";
 import { Icon } from "./icons.tsx";
 import { RoomThreadsButton } from "./room-threads.tsx";
 import { Sheet } from "./sheet.tsx";
 import { Switch } from "./switch.tsx";
 import { WaitingButton } from "./waiting-button.tsx";
+import { WorkMenu } from "./work-menu.tsx";
 
 const YOLO_ID = "room-menu-yolo";
 const LONG_ID = "room-menu-long";
@@ -69,9 +71,10 @@ export function RoomMenu(props: {
 		await changeMode(props.room, { longRunning: next });
 		setBusy(false);
 	};
-	return (
-		<Sheet open={props.open} title={t("Room menu")} onClose={props.onClose}>
-			{props.primary ? (
+	const work = useWorkVisit();
+	const menu = (
+		<>
+			{props.primary && !work ? (
 				<nav aria-label={t("Panes")} className="primary-menu">
 					{props.primary.map((item) => (
 						<a
@@ -393,6 +396,28 @@ export function RoomMenu(props: {
 					</li>
 				)}
 			</ul>
+		</>
+	);
+	const primary = work && props.primary;
+	return (
+		<Sheet
+			open={props.open}
+			title={t("Room menu")}
+			onClose={props.onClose}
+			variant={primary ? "features" : "sheet"}
+		>
+			{primary ? (
+				<WorkMenu
+					key={String(props.open)}
+					items={primary}
+					room={props.room}
+					close={props.onClose}
+				>
+					{menu}
+				</WorkMenu>
+			) : (
+				menu
+			)}
 		</Sheet>
 	);
 }

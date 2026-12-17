@@ -1,4 +1,5 @@
 import type { CharacterSpec } from "pi-roundtable/characters";
+import type { TaskWorkSource } from "../../src/api-types.ts";
 
 export interface TaskTarget {
 	taskId: string;
@@ -36,6 +37,7 @@ export interface WorkspaceTask {
 	description?: string;
 	progress?: string;
 	handoff?: string;
+	source?: TaskWorkSource;
 	conversations: readonly TaskConversation[];
 	events?: readonly { version: number; at: string; by: string; text: string }[];
 }

@@ -1,31 +1,39 @@
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { Loading } from "../components/states.tsx";
 import { TaskActions } from "../components/task-actions.tsx";
 import { TaskRuleSheet } from "../components/task-rule-sheet.tsx";
+import { WorkDetail } from "../components/work-detail.tsx";
+import { WorkIndex } from "../components/work-index.tsx";
 import { useSelector } from "../lib/app-store.ts";
 import { useConfig } from "../lib/config.ts";
 import { installStyle } from "../lib/lazy-style.ts";
+import { useMedia } from "../lib/media.ts";
 import { translate as t } from "../lib/messages.ts";
 import { listedCoordinator } from "../lib/primary-chat.ts";
 import { navigate } from "../lib/router.ts";
 import { workspaceTasks } from "../lib/task-board-model.ts";
 import { useTaskBook } from "../lib/task-board-reads.ts";
 import { useTaskWrites } from "../lib/task-board-writes.ts";
-import { keyForTask } from "../lib/task-view.ts";
+import { keyForTask, taskView } from "../lib/task-view.ts";
 import type { TaskAction } from "../lib/task-workspace.ts";
+import { useWorkPages } from "../lib/work-pages.ts";
 import { taskMemory, useWorkVisit } from "../lib/work-return.ts";
+import { segmentKey, segmentLink } from "../lib/work-segment.ts";
 import css from "../styles/task-board.css" with { type: "text" };
+import workspaceCss from "../styles/task-workspace.css" with { type: "text" };
+import workCss from "../styles/work-index.css" with { type: "text" };
 import { TaskWorkspace } from "./task-workspace.tsx";
 
 interface BoardProps {
 	routeKey: string | undefined;
+	rail?: { current: string; close?(then: () => void): void };
 }
 
 /** Nothing in the workspace, including pending drafts and dialogs, outlives the socket owner. */
-export default function TaskBoardPage({ routeKey }: BoardProps) {
+export default function TaskBoardPage(props: BoardProps) {
 	const owner = useSelector((state) => state.principal?.id);
 	return owner ? (
-		<OwnerBoard key={owner} owner={owner} routeKey={routeKey} />
+		<OwnerBoard key={owner} owner={owner} {...props} />
 	) : (
 		<Loading />
 	);
@@ -35,8 +43,11 @@ type Sheet =
 	| { mode: "create" }
 	| { mode: "menu" | "assign"; id: string; assignment: number };
 
-function OwnerBoard({ owner, routeKey }: BoardProps & { owner: string }) {
+function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	installStyle("task-board", css);
+	installStyle("task-workspace", workspaceCss);
+	installStyle("work-index", workCss);
+	const phone = useMedia("(max-width: 1023px)");
 	const config = useConfig();
 	const mainLabel = useSelector((state) => {
 		const key = listedCoordinator(state);
@@ -45,14 +56,21 @@ function OwnerBoard({ owner, routeKey }: BoardProps & { owner: string }) {
 	});
 	const visit = useWorkVisit();
 	const memory = visit?.memory;
-	const data = useTaskBook(owner, visit?.routeKey ?? routeKey);
+	const segment = useMemo(() => segmentLink(routeKey), [routeKey]);
+	const data = useTaskBook(
+		owner,
+		segment || rail ? undefined : (visit?.routeKey ?? routeKey),
+	);
 	const { book, task, history, selection, session, denied } = data;
+	const pages = useWorkPages(data.grant, data.listed, routeKey);
 	useLayoutEffect(() => {
 		if (!memory) return;
 		if (denied) {
 			memory.board = taskMemory();
 			memory.last = { pane: "" };
-		} else if (task) {
+		} else if (rail) return;
+		else if (segment) memory.last = { pane: "segment", link: segment };
+		else if (task) {
 			memory.last = {
 				pane: "tasks",
 				taskId: task.id,
@@ -66,8 +84,13 @@ function OwnerBoard({ owner, routeKey }: BoardProps & { owner: string }) {
 				}),
 			};
 		} else memory.last = { pane: "tasks" };
-	}, [memory, denied, task, session]);
-	const [sheet, setSheet] = useState<Sheet>();
+	}, [memory, denied, task, session, segment, rail]);
+	const [sheet, setSheet] = useState<Sheet | undefined>(() =>
+		!rail && memory?.board.create ? { mode: "create" } : undefined,
+	);
+	useLayoutEffect(() => {
+		if (memory && !rail) memory.board.create = false;
+	}, [memory, rail]);
 	const writes = useTaskWrites(data, routeKey, sheet);
 	// A delayed save or a sheet's closing animation can finish after another form opened.
 	const close = () => setSheet((held) => (held === sheet ? undefined : held));
@@ -110,16 +133,67 @@ function OwnerBoard({ owner, routeKey }: BoardProps & { owner: string }) {
 				}
 		}
 	}
+	const go = (then: () => void) => (rail?.close ? rail.close(then) : then());
 	if (data.denied)
 		return (
 			<div className="page">
 				<p role="alert">{t("Task unavailable.")}</p>
-				<button type="button" onClick={() => navigate("")}>
+				<button type="button" onClick={() => go(() => navigate(""))}>
 					{t("Back")}
 				</button>
 			</div>
 		);
 	const error = data.failed ? t("Could not load tasks.") : writes.error;
+	const index = book && (
+		<WorkIndex
+			pages={pages}
+			views={workspaceTasks(
+				{ ...book, tasks: pages.tasks },
+				data.cards,
+				undefined,
+				config.timeZone,
+				writes.busy,
+			).map((task) => taskView(task, "manager"))}
+			phone={phone}
+			currentRoom={rail?.current}
+			selected={
+				segment ? segmentKey(segment) : task ? `task:${task.id}` : undefined
+			}
+			mainLabel={mainLabel}
+			open={(key) => go(() => navigate("tasks", key))}
+			home={() => go(() => navigate(""))}
+			retry={() => {
+				pages.refresh();
+				data.refresh();
+			}}
+			create={() => {
+				if (!rail) return action({ kind: "blank" });
+				go(() => {
+					if (memory) memory.board.create = true;
+					navigate("tasks");
+				});
+			}}
+		/>
+	);
+	if (rail)
+		return (
+			<div className="task-workspace work-rail" data-phone={phone || undefined}>
+				{data.checking || !book ? (
+					error ? (
+						<p role="alert">
+							{error}{" "}
+							<button type="button" onClick={data.refresh}>
+								{t("Refresh tasks")}
+							</button>
+						</p>
+					) : (
+						<Loading />
+					)
+				) : (
+					index
+				)}
+			</div>
+		);
 	return (
 		<>
 			{!data.grant.connected ? (
@@ -151,27 +225,40 @@ function OwnerBoard({ owner, routeKey }: BoardProps & { owner: string }) {
 				)
 			) : (
 				<>
-					<TaskWorkspace
-						mainLabel={mainLabel}
-						viewer="manager"
-						tasks={workspaceTasks(
-							book,
-							data.cards,
-							data.detail,
-							config.timeZone,
-							writes.busy,
-							history,
-						)}
-						selection={selection}
-						history={history}
-						busy={writes.busy}
-						search={data.search}
-						onSearch={data.setQuery}
-						onAction={action}
-						onSend={writes.onSend}
-						onFirst={writes.onFirst}
-						onRetry={data.refresh}
-					/>
+					{data.checking ? (
+						<Loading />
+					) : (
+						<TaskWorkspace
+							index={index}
+							segment={
+								segment && (
+									<WorkDetail
+										key={routeKey}
+										link={segment}
+										grant={data.grant}
+										phone={phone}
+									/>
+								)
+							}
+							mainLabel={mainLabel}
+							viewer="manager"
+							tasks={workspaceTasks(
+								book,
+								data.cards,
+								data.detail,
+								config.timeZone,
+								writes.busy,
+								history,
+							)}
+							selection={selection}
+							history={history}
+							busy={writes.busy}
+							onAction={action}
+							onSend={writes.onSend}
+							onFirst={writes.onFirst}
+							onRetry={data.refresh}
+						/>
+					)}
 					{sheet &&
 						(sheet.mode === "create" ? (
 							<TaskRuleSheet
