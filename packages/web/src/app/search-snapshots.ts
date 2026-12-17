@@ -7,7 +7,7 @@ import type { Search, SegmentRoom } from "./segment-log.ts";
 
 const MAX_WALKS = 256;
 const MAX_DIGESTS = 65_536;
-const MAX_BYTES = 4 * 1024 * 1024;
+export const MAX_BYTES = 4 * 1024 * 1024;
 // Also bound the number of ranges the database ever aggregates for one walk.
 export const MAX_RANGES = 65_536;
 
@@ -18,7 +18,7 @@ interface Grants {
 
 interface Snapshot extends Grants {
 	expires: number;
-	/** PostgreSQL's ASCII int8multirange, not message bodies or search results. */
+	/** ASCII int8multirange or first id + ':' + hex bitmap. Never message bodies. */
 	visible: string;
 }
 

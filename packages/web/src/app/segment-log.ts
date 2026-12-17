@@ -9,7 +9,12 @@ import { START_OVER_TEXT } from "../api-types.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
 import { notFound } from "./api-http.ts";
 import type { RoomLog, RoomMessageRow } from "./room-log.ts";
-import { type Grant, MAX_RANGES, SearchSnapshots } from "./search-snapshots.ts";
+import {
+	type Grant,
+	MAX_BYTES,
+	MAX_RANGES,
+	SearchSnapshots,
+} from "./search-snapshots.ts";
 
 export interface SegmentRoom {
 	kind?: RoomKind;
@@ -64,6 +69,18 @@ export class SegmentLog {
 		private readonly log: Pick<RoomLog, "decodePage">,
 	) {}
 
+	#membership(visible: string) {
+		if (visible.startsWith("{"))
+			return this.sql`AND m.id <@ ${visible}::int8multirange`;
+		const separator = visible.indexOf(":");
+		const first = messageId(visible.slice(0, separator));
+		const bytes = Buffer.from(visible.slice(separator + 1), "hex");
+		// CASE keeps out-of-span ids away from both the integer cast and get_bit.
+		return this.sql`AND CASE
+			WHEN m.id BETWEEN ${first}::bigint AND ${first}::bigint + ${bytes.length * 8 - 1}
+			THEN get_bit(${bytes}::bytea, (m.id - ${first}::bigint)::int) = 1 ELSE false END`;
+	}
+
 	/** The initial segment has no start line. Both it and later segments keep a stable id
 	 * without using the next divider (which does not yet exist for the last segment). */
 	#segments(rooms: SegmentRoom[], visible?: string) {
@@ -80,7 +97,7 @@ export class SegmentLog {
 				(m.kind = 'system' AND m.text = ${START_OVER_TEXT}) AS divider
 			FROM jsonb_to_recordset(${scope}::text::jsonb) AS a(room text, born timestamptz, name text, label text)
 			JOIN web_room_messages m ON m.room = a.room AND m.created_at >= a.born
-			${visible ? this.sql`AND m.id <@ ${visible}::int8multirange` : this.sql``}
+			${visible ? this.#membership(visible) : this.sql``}
 		), divided AS (
 			SELECT *, count(*) FILTER (WHERE divider) OVER (PARTITION BY room ORDER BY id) AS part
 			FROM marked
@@ -113,6 +130,37 @@ export class SegmentLog {
 		return found;
 	}
 
+	/** Count actual sequence gaps, not messages in interleaved rooms. If the run
+	 * limit is exceeded, pack the granted ids into bytes, low bit first. Check
+	 * the entire hex length (including the base) before expanding any gaps. */
+	#visibility(limit: number) {
+		return this.sql`CASE WHEN row_number() OVER (ORDER BY id DESC) = 1
+			AND count(*) OVER () > ${limit} THEN (
+			WITH bounds AS (
+				SELECT (SELECT min(id) FROM marked) AS lo, (SELECT max(id) FROM page) AS hi
+			), ranges AS (
+				SELECT int8range(min(id), max(id), '[]') AS span FROM (
+					SELECT id, id - row_number() OVER (ORDER BY id) AS run FROM web_room_messages
+					WHERE id BETWEEN (SELECT lo FROM bounds) AND (SELECT hi FROM bounds)
+				) numbered GROUP BY run LIMIT ${MAX_RANGES + 1}
+			)
+			SELECT CASE WHEN (SELECT count(*) FROM ranges) <= ${MAX_RANGES}
+				THEN (SELECT range_agg(span)::text FROM ranges)
+				WHEN length(lo::text) + 1 + 2 * ((hi - lo) / 8 + 1) <= ${MAX_BYTES} THEN (
+					WITH bytes AS (
+						SELECT (id - lo) / 8 AS slot, bit_or(1 << ((id - lo) % 8)::int) AS mask
+						FROM marked WHERE id <= hi GROUP BY 1
+					), padded AS (
+						SELECT *, slot - lag(slot, 1, -1::bigint) OVER (ORDER BY slot) - 1 AS zeros
+						FROM bytes
+					)
+					SELECT lo::text || ':' || string_agg(
+						repeat('00', zeros::int) || lpad(to_hex(mask), 2, '0'), '' ORDER BY slot
+					) FROM padded
+				) END FROM bounds
+		) END`;
+	}
+
 	async read<T extends SegmentRoom>(
 		input: Search | (Selection & { room: string }),
 		admission: Authenticated,
@@ -129,21 +177,8 @@ export class SegmentLog {
 		const { rooms, before } = walk;
 		// Sequence reservations need not have an xid, and delivery updates change xmin.
 		// Pin the visible ids (including dividers) in the same statement as the hits.
-		// The sequence spans all rooms. Check only id occupancy across the authorized
-		// bounds: interleaved rooms are not gaps. Only marked can supply search rows.
-		// Consecutive ids share id - row_number(); reject overflow, never trim a walk.
 		const visibility =
-			before === undefined
-				? this.sql`
-			CASE WHEN row_number() OVER (ORDER BY id DESC) = 1 AND count(*) OVER () > ${limit} THEN (
-				SELECT CASE WHEN count(*) <= ${MAX_RANGES} THEN range_agg(span)::text END FROM (
-					SELECT int8range(min(id), max(id), '[]') AS span FROM (
-						SELECT id, id - row_number() OVER (ORDER BY id) AS run FROM web_room_messages
-						WHERE id BETWEEN (SELECT min(id) FROM marked) AND (SELECT max(id) FROM page)
-					) numbered GROUP BY run LIMIT ${MAX_RANGES + 1}
-				) ranges
-			) END`
-				: this.sql`NULL`;
+			before === undefined ? this.#visibility(limit) : this.sql`NULL`;
 		const rows: Hit[] = await this.sql`
 			${this.#segments([...rooms.values()], walk.visible)}, hits AS (
 				SELECT *, strpos(lower(text), lower(${query})) AS pos FROM segments
