@@ -3,6 +3,7 @@ import { SQL } from "bun";
 import { taskHandoffText } from "../../agents/agent-prompt.ts";
 import { taskLedger } from "../../builtin/task-ledger.ts";
 import { taskChannel } from "../../domain/task-channel.ts";
+import { taskTurnGuard } from "../../domain/task-turn-guard.ts";
 import { describeDb, requireDatabase } from "../../testing/database.ts";
 import { draftHost } from "../../testing/fixtures/draft-host.ts";
 import type { TaskLedgerView, TaskSession, TaskSummary } from "./ledger.ts";
@@ -358,7 +359,85 @@ describeDb("campaign admission at the guarded dispatch", () => {
 	});
 });
 
+// Earlier hosts share the registry but pass only (lease, start) to decide.
+// Drop just the new protocol argument; keep the real reservation, queue and database.
+function legacyDispatch(manager: object) {
+	const guard = taskTurnGuard(manager);
+	if (!guard) throw new Error("missing registered guard");
+	const reserve = guard.reserve;
+	guard.reserve = async (...args) => {
+		const reservation = await reserve(...args);
+		return {
+			...reservation,
+			decide: (lease, effect, stopper) =>
+				reservation.decide(lease, effect, stopper),
+		};
+	};
+}
+
 describeDb("campaign storage across boots", () => {
+	test("a host without the dispatch witness cannot run a campaign, even after opt-out; legacy links still run", async () => {
+		const team = crypto.randomUUID();
+		const first = await draftHost(team, { campaigns: true });
+		let ids: string[];
+		try {
+			const direct = await prepare(first.book);
+			const handoff = await first.book.create(draft);
+			const open = first.server.team.taskConversation;
+			if (!open?.withSubmission) throw new Error("missing submission");
+			const submitDraft = open.withSubmission;
+			open.withSubmission = (speaker, manager, request, send) => {
+				legacyDispatch(manager);
+				return submitDraft(speaker, manager, request, send);
+			};
+			legacyDispatch(first.book);
+			const handle = await open(first.speaker, first.book, direct.id);
+			const attempts = await Promise.allSettled([
+				handle.run("unsupported speech"),
+				first.book.startDraft(handoff, submit()),
+			]);
+			expect({
+				results: attempts.map((r) => r.status),
+				turns: first.runtime.turns.map((r) => r.text),
+			}).toEqual({ results: ["rejected", "rejected"], turns: [] });
+			const initial = (await saved(first.book, handoff.id)).work?.initial;
+			if (!initial) throw new Error("missing confirmed link");
+			ids = [direct.id, initial.conversationId];
+			for (const id of ids)
+				expect(await first.book.campaign?.(id)).toBeUndefined();
+		} finally {
+			await first.stop();
+		}
+		const after = await draftHost(team);
+		try {
+			legacyDispatch(after.book);
+			const open = after.server.team.taskConversation;
+			if (!open) throw new Error("missing task conversations");
+			for (const id of ids) {
+				const old = await open(after.speaker, after.book, id);
+				await expect(old.run("still unsupported")).rejects.toMatchObject({
+					code: "denied",
+				});
+				expect(await after.book.campaign?.(id)).toBeUndefined();
+				await (await after.open(id)).run("actual opening");
+				expect(await after.book.campaign?.(id)).toMatchObject({
+					opening: { text: "actual opening" },
+				});
+			}
+			const legacy = await prepare(after.book);
+			const handle = await open(after.speaker, after.book, legacy.id);
+			expect((await handle.run("legacy")).ok).toBe(true);
+			expect(await after.book.campaign?.(legacy.id)).toBeUndefined();
+			expect(after.runtime.turns.map((r) => r.text)).toEqual([
+				"actual opening",
+				"actual opening",
+				"legacy",
+			]);
+		} finally {
+			await after.stop();
+		}
+	}, 20_000);
+
 	test("legacy links are not backfilled, and repeat migrations, runtime replacement and team moves preserve an admitted campaign", async () => {
 		const from = crypto.randomUUID();
 		const to = crypto.randomUUID();
