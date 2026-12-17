@@ -122,7 +122,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 			...closingOperations(
 				host,
 				ledger,
-				run,
+				transaction,
 				closingPages,
 				speakerId,
 				identity,

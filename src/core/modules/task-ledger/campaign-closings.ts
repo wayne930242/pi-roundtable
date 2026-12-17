@@ -10,7 +10,7 @@ import { campaignTurn } from "./turn-requests.ts";
 
 type Close = NonNullable<TaskLedgerView["closeCampaign"]>;
 type Closing = Awaited<ReturnType<Close>>;
-type Run = <T>(
+type Transaction = <T>(
 	operation: (tx: TransactionSQL, actor: Actor) => Promise<T>,
 ) => Promise<T>;
 
@@ -82,7 +82,7 @@ async function save(
 export function closingOperations(
 	host: LedgerHost,
 	ledger: object,
-	run: Run,
+	transaction: Transaction,
 	pages: PageCursors<string>,
 	speaker: string | undefined,
 	identity: IdentityRef | undefined,
@@ -94,9 +94,13 @@ export function closingOperations(
 		taskId: string | undefined,
 		operation: (tx: TransactionSQL, actor: Actor) => Promise<T>,
 	) {
-		return run(async (tx, actor) => {
+		return transaction(async (tx, actor) => {
 			if (actor.manager) {
-				if (taskId === undefined) throw new TaskLedgerError("denied");
+				if (
+					taskId === undefined ||
+					!(await lockOwner(tx, actor.owner, identity))
+				)
+					throw new TaskLedgerError("denied");
 				return operation(tx, actor);
 			}
 			if (
@@ -157,7 +161,7 @@ export function closingOperations(
 				const { after, finish } = pages.open(
 					actor,
 					speaker,
-					identity,
+					actor.manager ? identity : grant?.identity,
 					{ taskId, query },
 					limit,
 					cursor,

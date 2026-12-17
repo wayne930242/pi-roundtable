@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { taskLedger } from "../../builtin/task-ledger.ts";
 import type { TurnRequest } from "../../domain/ports.ts";
 import { taskChannel } from "../../domain/task-channel.ts";
+import { taskTurnGuard } from "../../domain/task-turn-guard.ts";
 import { describeDb } from "../../testing/database.ts";
 import { draftHost } from "../../testing/fixtures/draft-host.ts";
 import {
@@ -216,6 +217,7 @@ describeDb("a closing belongs to one admitted campaign", () => {
 		const saved = await during(h, first.id, async (book) =>
 			book.closeCampaign?.(report),
 		);
+		if (!saved) throw new Error("missing predecessor closing");
 		const next = await prepare(
 			h,
 			await h.book.change(first.task, { kind: "assign", agent: "guide" }),
@@ -310,10 +312,11 @@ describeDb("a closing belongs to one admitted campaign", () => {
 			(await h.book.listClosingsPage?.(filter))?.closings[0]?.conversationId,
 		).toBe(d.id);
 		const workerCursor = await during(h, d.id, async (book) => {
+			const first = await book.listClosingsPage?.(filter);
 			await expect(book.listClosingsPage?.(more)).rejects.toMatchObject({
 				code: "invalid",
 			});
-			return (await book.listClosingsPage?.(filter))?.cursor;
+			return first?.cursor;
 		});
 		if (!workerCursor) throw new Error("missing worker cursor");
 		await during(h, d.id, async (book) => {
@@ -324,9 +327,15 @@ describeDb("a closing belongs to one admitted campaign", () => {
 			expect(second?.closings[0]?.conversationId).toBe(b.id);
 		});
 		await during(h, c.id, async (book) => {
-			await expect(
+			// Bun's .rejects blocks the synchronous dispatch stack until the promise
+			// settles. A follow-up first has to release its dispatch transaction.
+			const [attempt] = await Promise.allSettled([
 				book.listClosingsPage?.({ ...filter, cursor: workerCursor }),
-			).rejects.toMatchObject({ code: "invalid" });
+			]);
+			expect(attempt).toMatchObject({
+				status: "rejected",
+				reason: { code: "invalid" },
+			});
 		});
 	});
 
@@ -385,6 +394,73 @@ describeDb("a closing belongs to one admitted campaign", () => {
 			expect(await h.book.closing?.(filter.taskId, c.id)).toBeUndefined();
 		});
 	}
+
+	test("a revoked linked login cannot serve a manager page, worker read or closing", async () => {
+		const first = await prepare(h);
+		const next = await prepare(h, first.task);
+		const taskId = first.task.id;
+		await during(h, first.id, async (book) => book.closeCampaign?.(report));
+		const identity = { provider: "closing-test", subject: crypto.randomUUID() };
+		await h.sql`INSERT INTO principal_identities (provider, subject, principal_id, source)
+			VALUES (${identity.provider},${identity.subject},${h.speaker.principalId},'config')`;
+		const manager = h.ledger.forOwner({ ...h.speaker, identity });
+		const open = h.server.team.taskConversation;
+		if (!open) throw new Error("missing conversations");
+		const linked = { ...h, open: (id: string) => open(h.speaker, manager, id) };
+		await during(linked, next.id, async (book) => {
+			expect(await book.closing?.(taskId, first.id)).toMatchObject(report);
+			await h.sql`DELETE FROM principal_identities WHERE provider=${identity.provider} AND subject=${identity.subject}`;
+			for (const view of [book, manager]) {
+				await expect(view.closing?.(taskId, first.id)).rejects.toMatchObject(
+					denied,
+				);
+				await expect(
+					view.listClosingsPage?.({ taskId, limit: 1 }),
+				).rejects.toMatchObject(denied);
+			}
+			await expect(book.closeCampaign?.(report)).rejects.toMatchObject(denied);
+			// The enclosing turn still needs its login to commit the reply.
+			await h.sql`INSERT INTO principal_identities (provider, subject, principal_id, source)
+				VALUES (${identity.provider},${identity.subject},${h.speaker.principalId},'config')`;
+		});
+		expect(await h.book.closing?.(taskId, next.id)).toBeUndefined();
+	});
+
+	test("an older dispatcher that knows the opening but not the turn lifetime cannot submit", async () => {
+		const { id, task } = await prepare(h);
+		const manager = h.ledger.forOwner(h.speaker);
+		const guard = taskTurnGuard(manager);
+		const open = h.server.team.taskConversation;
+		if (!guard || !open) throw new Error("missing dispatch guard");
+		const reserve = guard.reserve;
+		guard.reserve = async (...args) => {
+			const next = await reserve(...args);
+			return {
+				...next,
+				decide: (lease, effect, stopper, dispatch) =>
+					next.decide(
+						lease,
+						effect,
+						stopper,
+						dispatch && {
+							turnId: dispatch.turnId,
+							cancelled: dispatch.cancelled,
+						},
+					),
+			};
+		};
+		await during(
+			{ ...h, open: (id: string) => open(h.speaker, manager, id) },
+			id,
+			async (book) => {
+				await expect(book.closeCampaign?.(report)).rejects.toMatchObject(
+					denied,
+				);
+			},
+		);
+		expect(await h.book.campaign?.(id)).toBeDefined();
+		expect(await h.book.closing?.(task.id, id)).toBeUndefined();
+	});
 
 	test("a transactional veto leaves no closing or side effect and cannot undo an accepted retry", async () => {
 		const { task, id } = await prepare(h);
