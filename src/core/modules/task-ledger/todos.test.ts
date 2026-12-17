@@ -358,6 +358,107 @@ describeDb("ordinary campaign todos", () => {
 		});
 	});
 
+	for (const reason of ["stop", "takeover", "reassign twice"] as const) {
+		test(`${reason} revokes all item access before the dispatched knight exits`, async () => {
+			const { id, task } = await prepare(h);
+			await (await h.open(id)).run("begin");
+			const item = await add(h.book, id);
+			const handle = await h.open(id);
+			const key = crypto.randomUUID();
+			const stop = h.runtime.stop;
+			let revoked = false;
+			let outcomes: PromiseSettledResult<unknown>[] = [];
+			h.runtime.during = async ({ speaker, channel, agent }) => {
+				const book = h.ledger.forTurn({ speaker, channel, agent });
+				if (!(await book.todo?.(item.id))) throw new Error("missing item");
+				if (reason === "stop") {
+					h.runtime.stop = () => true;
+					revoked = (await handle.stopRequest?.(key)) === true;
+				} else if (reason === "takeover")
+					revoked = await (await h.book.startRun(id)).finish(1, "idle");
+				else {
+					const away = await h.book.change(task, {
+						kind: "assign",
+						agent: "guide",
+					});
+					revoked =
+						(await h.book.change(away, { kind: "assign", agent: "scout" }))
+							.assignee === "scout";
+				}
+				outcomes = await Promise.allSettled([
+					book.todo?.(item.id),
+					book.listTodosPage?.(page(id)),
+					book.commentTodo?.(item, "late"),
+					book.todoDiscussionPage?.({ id: item.id, limit: 1 }),
+					book.completeTodo?.(item, "late"),
+					book.reportTodo?.(item, { status: "pending" }),
+					add(book, id),
+				]);
+			};
+			try {
+				const turn = handle.run("work", undefined, undefined, key);
+				if (reason === "stop")
+					await expect(turn).resolves.toMatchObject({ stopped: true });
+				else await expect(turn).rejects.toThrow();
+			} finally {
+				h.runtime.stop = stop;
+				h.runtime.during = undefined;
+			}
+			expect(revoked).toBe(true);
+			expect(outcomes).toHaveLength(7);
+			for (const result of outcomes)
+				expect(result).toMatchObject({ status: "rejected", reason: denied });
+			expect(await h.book.todo?.(item.id)).toEqual(item);
+		});
+	}
+
+	test("revoking a linked login or replacing the definition denies existing views", async () => {
+		const { id, task } = await prepare(h);
+		const identity = { provider: "todo-test", subject: crypto.randomUUID() };
+		const link =
+			() => h.sql`INSERT INTO principal_identities (provider,subject,principal_id,source)
+			VALUES (${identity.provider},${identity.subject},${h.speaker.principalId},'config')`;
+		await link();
+		const manager = h.ledger.forOwner({ ...h.speaker, identity });
+		const open = h.server.team.taskConversation;
+		if (!open) throw new Error("missing conversations");
+		await during(
+			{ ...h, open: (id: string) => open(h.speaker, manager, id) },
+			id,
+			async (book) => {
+				const item = await add(book, id);
+				await h.sql`DELETE FROM principal_identities WHERE provider=${identity.provider} AND subject=${identity.subject}`;
+				try {
+					for (const view of [manager, book]) {
+						await expect(view.todo?.(item.id)).rejects.toMatchObject(denied);
+						await expect(view.listTodosPage?.(page(id))).rejects.toMatchObject(
+							denied,
+						);
+						await expect(
+							view.commentTodo?.(item, "late"),
+						).rejects.toMatchObject(denied);
+					}
+					await expect(book.completeTodo?.(item, "late")).rejects.toMatchObject(
+						denied,
+					);
+				} finally {
+					await link();
+				}
+				const team = h.server.team.teamId ?? h.server.team.guildId;
+				await h.sql`UPDATE agents SET created_at=created_at+interval '1 microsecond' WHERE guild_id=${team} AND name=${task.assignee}`;
+				try {
+					await expect(book.todo?.(item.id)).rejects.toMatchObject(denied);
+					await expect(book.completeTodo?.(item, "late")).rejects.toMatchObject(
+						denied,
+					);
+				} finally {
+					await h.sql`UPDATE agents SET created_at=created_at-interval '1 microsecond' WHERE guild_id=${team} AND name=${task.assignee}`;
+				}
+				expect(await manager.todo?.(item.id)).toEqual(item);
+			},
+		);
+	});
+
 	test("invalid fields and stale views never change a todo", async () => {
 		const { id } = await prepare(h);
 		await expect(add(h.book, id)).rejects.toMatchObject(denied);
@@ -389,4 +490,75 @@ describeDb("ordinary campaign todos", () => {
 			);
 		});
 	});
+});
+
+describeDb("todo storage across boots", () => {
+	test("team moves preserve threads and results, not cursors or the former team's access", async () => {
+		const from = crypto.randomUUID();
+		const to = crypto.randomUUID();
+		const initial = await draftHost(from, { campaigns: true });
+		async function seed() {
+			const { id } = await prepare(initial);
+			const item = await during(initial, id, async (book) => {
+				const item = await add(book, id);
+				await book.commentTodo?.(item, "before move");
+				await book.completeTodo?.(item, "done");
+				return item;
+			});
+			await add(initial.book, id, "unfinished", [item.id]);
+			const migration = taskLedger().migrations?.find(
+				(m) => m.name === "campaign-todos",
+			);
+			if (!migration) throw new Error("missing migration");
+			await migration.up(initial.sql);
+			await migration.up(initial.sql);
+			const filter = { conversationId: id, limit: 1, history: true };
+			const first = await initial.book.listTodosPage?.(filter);
+			if (!first?.more) throw new Error("no cursor");
+			return {
+				item,
+				filter,
+				cursor: first.cursor,
+				original: await initial.book.todo?.(item.id),
+			};
+		}
+		const { item, filter, cursor, original } = await seed().finally(
+			initial.stop,
+		);
+		for (const campaigns of [false, true]) {
+			const moved = await draftHost(to, {
+				campaigns,
+				formerIds: [from],
+				principal: from,
+			});
+			try {
+				expect(await moved.book.todo?.(item.id)).toEqual(original);
+				expect(
+					(await moved.book.todoDiscussionPage?.({ id: item.id, limit: 10 }))
+						?.comments[0]?.text,
+				).toBe("before move");
+				expect(
+					(await moved.book.listTodosPage?.(filter))?.todos[0]?.dependencies,
+				).toEqual([{ id: item.id, satisfied: true }]);
+				await expect(
+					moved.book.listTodosPage?.({ ...filter, cursor }),
+				).rejects.toMatchObject(invalid);
+				if (!campaigns) expect(moved.book.createTodo).toBeUndefined();
+			} finally {
+				await moved.stop();
+			}
+		}
+		const other = await draftHost(crypto.randomUUID(), {
+			campaigns: true,
+			principal: from,
+		});
+		try {
+			await expect(other.book.todo?.(item.id)).rejects.toMatchObject(denied);
+			await expect(other.book.listTodosPage?.(filter)).rejects.toMatchObject(
+				denied,
+			);
+		} finally {
+			await other.stop();
+		}
+	}, 30_000);
 });

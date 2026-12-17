@@ -199,6 +199,87 @@ export interface TaskLedgerView {
 			>[];
 		} & ({ more: true; cursor: string } | { more: false; cursor?: never })
 	>;
+	/** Campaign todos are not tasks or messages. Only managers and the current item
+	 * assignee can read one. Dependencies name only other visible items. */
+	todo?(id: string): Promise<
+		{
+			id: string;
+			version: number;
+			title: string;
+			assignee: string;
+			assignmentVersion: number;
+			progress:
+				| { status: "pending" }
+				| { status: "working" | "blocked"; text: string }
+				| { status: "waiting"; who: string; what: string };
+			dependencies: { id: string; satisfied: boolean }[];
+			unmetDependencies: number;
+			threadId: string | null;
+			createdAt: Date;
+		} & (
+			| { result: null; completedAt: null }
+			| { result: string; completedAt: Date }
+		)
+	>;
+	/** Managers assign. A live campaign worker can register only itself. Dependencies
+	 * must already exist in this campaign, so a new edge cannot form a cycle. */
+	createTodo?(input: {
+		conversationId: string;
+		title: string;
+		assignee: string;
+		dependsOn?: readonly string[];
+	}): ReturnType<NonNullable<TaskLedgerView["todo"]>>;
+	assignTodo?(
+		item: { id: string; version: number },
+		assignee: string,
+	): ReturnType<NonNullable<TaskLedgerView["todo"]>>;
+	reportTodo?(
+		item: { id: string; version: number },
+		progress: Awaited<
+			ReturnType<NonNullable<TaskLedgerView["todo"]>>
+		>["progress"],
+	): ReturnType<NonNullable<TaskLedgerView["todo"]>>;
+	/** Only the live assignee. Retry with the original revision and result. */
+	completeTodo?(
+		item: { id: string; version: number },
+		result: string,
+	): ReturnType<NonNullable<TaskLedgerView["todo"]>>;
+	/** Unfinished items in this open campaign, newest first. Set history to include
+	 * finished and closed items. Literal title search. Repeat filters with the cursor. */
+	listTodosPage?(filter: {
+		conversationId: string;
+		history?: boolean;
+		query?: string;
+		limit: number;
+		cursor?: string;
+	}): Promise<
+		{
+			todos: Awaited<ReturnType<NonNullable<TaskLedgerView["todo"]>>>[];
+		} & ({ more: true; cursor: string } | { more: false; cursor?: never })
+	>;
+	/** Only the first comment creates a thread. Comments do not change the work revision. */
+	commentTodo?(
+		item: { id: string; assignmentVersion: number },
+		text: string,
+	): Promise<{
+		threadId: string;
+		id: string;
+		agent: string | null;
+		text: string;
+		at: Date;
+	}>;
+	todoDiscussionPage?(filter: {
+		id: string;
+		limit: number;
+		cursor?: string;
+	}): Promise<
+		{
+			threadId: string | null;
+			comments: Awaited<
+				ReturnType<NonNullable<TaskLedgerView["commentTodo"]>>
+			>[];
+		} & ({ more: true; cursor: string } | { more: false; cursor?: never })
+	>;
 	/** A currently assigned session may file an unassigned follow-up. The receipt grants no access. */
 	defer(input: { title: string; description?: string }): Promise<string>;
 	/** Literal search includes past progress, completed and archived tasks unless filtered. Managers also search messages and file names. */
