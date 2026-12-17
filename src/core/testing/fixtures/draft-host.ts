@@ -13,14 +13,25 @@ class Runtime extends FakeRuntime {
 	}
 }
 
-export async function draftHost(team: string) {
+export async function draftHost(
+	team: string,
+	{
+		campaigns = false,
+		formerIds = [],
+		principal = team,
+	}: {
+		campaigns?: boolean;
+		formerIds?: string[];
+		principal?: string;
+	} = {},
+) {
 	const runtime = new Runtime();
 	const host = await testHost({
 		discord: false,
 		runtime,
 		config: {
-			team: { id: team },
-			access: { owners: [{ name: "Ada", principal: team }] },
+			team: { id: team, formerIds },
+			access: { owners: [{ name: "Ada", principal }] },
 			coordinator: "guide",
 			agents: ["guide", "scout"].map((name) => ({
 				name,
@@ -28,7 +39,7 @@ export async function draftHost(team: string) {
 				prompt: "Answer questions.",
 			})),
 		},
-		plugins: [taskLedger(), appRooms],
+		plugins: [taskLedger({ campaigns }), appRooms],
 	});
 	try {
 		const { services, queue } = host.context;
@@ -38,8 +49,9 @@ export async function draftHost(team: string) {
 		while (!directory.agent("scout") && Date.now() < deadline)
 			await Bun.sleep(10);
 		const identity = services.get(IDENTITY);
-		const speaker = await identity.speakerFor(team);
-		const tab = () => services.get(TASK_LEDGER).forOwner(speaker);
+		const speaker = await identity.speakerFor(principal);
+		const ledger = services.get(TASK_LEDGER);
+		const tab = () => ledger.forOwner(speaker);
 		const open = agents.taskConversation;
 		if (!open?.withSubmission) throw new Error("missing task conversations");
 		return {
@@ -47,6 +59,7 @@ export async function draftHost(team: string) {
 			identity,
 			speaker,
 			submit: open.withSubmission,
+			ledger,
 			book: tab(),
 			open: (id: string) => open(speaker, tab(), id),
 			runtime,
