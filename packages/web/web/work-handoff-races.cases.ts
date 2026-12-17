@@ -120,6 +120,48 @@ export function handoffRaces(f: HandoffFixture) {
 				event === "conflict" ? [root] : [],
 			);
 		});
+	for (const kind of ["direct", "handoff"])
+		for (const via of ["New task", "board row", "home"])
+			test(`interrupted ${kind} submission via ${via}: recover only by choice; never replay`, async () => {
+				await boot(undefined, draft());
+				await click("New task");
+				const direct = kind === "direct";
+				await click(direct ? "Reader" : "Write a handoff first");
+				const field = direct ? first : documentField;
+				await edit(field, "Recover exactly this");
+				if (!direct) await edit(rule, "reader");
+				const late = Promise.withResolvers<Response>();
+				f.post = () => late.promise;
+				await click(direct ? "Send" : "Save draft");
+				expect(f.posts).toHaveLength(1);
+				if (via === "New task") await click("New task");
+				else if (via === "home") await f.page.act(() => navigate(""));
+				else await go("task:entry");
+				await f.page.act(() => late.resolve(json({}, 500)));
+				if (via === "home") await go();
+				if (via !== "New task") await click("New task");
+				expect(f.page.container.textContent).toContain("Recover exactly this");
+				await click("Writer");
+				expect(value(first)).toBe("");
+				await click("Back to task board");
+				await click("New task");
+				const resume =
+					f.page.container.querySelector<HTMLButtonElement>(".work-recovery");
+				await f.page.click(resume);
+				expect(value(field)).toBe("Recover exactly this");
+				if (!direct) expect(value(rule)).toBe("reader");
+				else
+					expect(
+						f.page.container.querySelector(".work-blank .task-heading")
+							?.textContent,
+					).toContain("Reader");
+				await click(direct ? "Back to task board" : "Cancel");
+				await click("New task");
+				expect(f.page.container.textContent).not.toContain(
+					"Recover exactly this",
+				);
+				expect(f.posts).toHaveLength(1);
+			});
 	test("Back and Cancel end a new task flow; reconnect does not", async () => {
 		await boot();
 		await click("New task");
