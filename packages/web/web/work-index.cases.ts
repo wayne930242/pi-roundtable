@@ -1,8 +1,61 @@
 import { expect, test } from "bun:test";
+import type { TaskDetailView } from "../src/api-types.ts";
 import { navigate } from "./lib/router.ts";
 import type { WorkFixture } from "./work-index.test.tsx";
 
 export function workCases(fixture: () => WorkFixture) {
+	test("a ledger branch below a room opens its own detail and links back to the exact source", async () => {
+		const {
+			boot,
+			clickText,
+			config,
+			find,
+			json,
+			page,
+			posts,
+			reply,
+			shown,
+			source,
+		} = fixture();
+		const branch: TaskDetailView = {
+			id: "task-2",
+			status: "open",
+			createdAt: reply.at,
+			updatedAt: reply.at,
+			assignmentVersion: 1,
+			version: 1,
+			title: "Check receipts",
+			description: "Own draft",
+			handoff: "",
+			progress: "",
+			assignee: null,
+			work: {
+				source: {
+					room: source.room,
+					generation: source.generation,
+					segment: source.segment,
+					kind: "room",
+				},
+			},
+			history: [],
+			sessions: [],
+		};
+		await boot("/app/tasks", config, 1440, (path, q) => {
+			if (path === "api/tasks/task-2") return json(branch);
+			if (path === "api/tasks")
+				return q.has("cursor")
+					? json({ tasks: [branch], rules: [], more: false })
+					: json({ tasks: [], rules: [], more: true, cursor: "next" });
+		});
+		await clickText(".task-index", "Load more");
+		expect(find(".task-index")?.textContent).not.toContain(branch.title);
+		await clickText(".task-index", "1 branch");
+		await clickText(".task-index", branch.title);
+		expect((await shown(".task-heading")).textContent).toContain(branch.title);
+		await page.click(await shown(".task-detail .work-origin"));
+		expect((await shown(".work-message")).textContent).toContain(reply.text);
+		expect(posts).toEqual([]);
+	});
 	test("a schedule report appears in the open current segment, not only on the next visit", async () => {
 		const {
 			base,
