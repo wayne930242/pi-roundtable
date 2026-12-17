@@ -64,6 +64,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	const visit = useWorkVisit();
 	const memory = visit?.memory;
 	const segment = useMemo(() => segmentLink(routeKey), [routeKey]);
+	const [segmentRetry, retrySegment] = useState(0);
 	const data = useTaskBook(
 		owner,
 		segment || rail ? undefined : (visit?.routeKey ?? routeKey),
@@ -178,6 +179,16 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		}
 	}
 	const go = (then: () => void) => (rail?.close ? rail.close(then) : then());
+	function open(key: string) {
+		if (rail || key !== routeKey) return go(() => navigate("tasks", key));
+		// Picking a restored result may not change the URL. Retry the denied
+		// detail itself without remounting a readable conversation or its draft.
+		if (segment) {
+			if (memory?.board.unavailable.has(segmentKey(segment)))
+				retrySegment((n) => n + 1);
+		} else if (!data.detail) data.recheck();
+		else if (history && "error" in history) data.refresh();
+	}
 	if (data.denied)
 		return (
 			<div className="page">
@@ -204,7 +215,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 				segment ? segmentKey(segment) : task ? `task:${task.id}` : undefined
 			}
 			mainLabel={mainLabel}
-			open={(key) => go(() => navigate("tasks", key))}
+			open={open}
 			home={() => go(() => navigate(""))}
 			retry={() => {
 				pages.refresh();
@@ -318,7 +329,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 									editor ||
 									(segment && (
 										<WorkDetail
-											key={routeKey}
+											key={JSON.stringify([routeKey, segmentRetry])}
 											link={segment}
 											grant={data.grant}
 											phone={phone}
