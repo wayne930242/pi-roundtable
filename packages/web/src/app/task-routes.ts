@@ -33,6 +33,7 @@ import {
 } from "./task-http.ts";
 import { TaskPages } from "./task-pages.ts";
 import { taskStatus } from "./task-status.ts";
+import { TodoRoutes } from "./todo-routes.ts";
 import { type HandoffHost, WorkHandoff, workLogin } from "./work-handoff.ts";
 import { workInput } from "./work-reference.ts";
 
@@ -118,6 +119,7 @@ function detail(task: LedgerTask, work?: TaskWorkView): TaskDetailView {
 export class TaskApi {
 	readonly #pages = new TaskPages();
 	readonly #campaigns = new CampaignPages();
+	readonly #todos = new TodoRoutes();
 
 	constructor(
 		private readonly ledger: TaskLedger,
@@ -238,6 +240,21 @@ export class TaskApi {
 			};
 			if (parts.length > 3) {
 				const kind = parts[3];
+				if (
+					id &&
+					(kind === "todos" || (kind === "campaigns" && parts[5] === "todos"))
+				) {
+					if (!this.handoff) throw missing();
+					return await this.#todos.handle(
+						request,
+						admission,
+						pageAccess,
+						this.handoff.host.origin,
+						id,
+						kind === "todos" ? null : (parts[4] ?? ""),
+						parts.slice(kind === "todos" ? 4 : 6),
+					);
+				}
 				if (id && (kind === "campaigns" || kind === "closings")) {
 					if (request.method !== "GET" || parts.length > 5) throw missing();
 					return await this.#campaigns.read(

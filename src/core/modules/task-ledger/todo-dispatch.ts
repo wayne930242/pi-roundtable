@@ -14,7 +14,7 @@ import {
 	type TaskLedgerView,
 } from "./ledger.ts";
 import { runnerScope } from "./runner.ts";
-import type { TodoScope, todoAccess } from "./todo-access.ts";
+import type { OwnerBoard, TodoScope, todoAccess } from "./todo-access.ts";
 import { one, type Todo } from "./todo-records.ts";
 
 export interface ItemActor extends Book {
@@ -165,6 +165,7 @@ export function todoDispatch(sql: SQL, host: LedgerHost) {
 		run: ReturnType<typeof todoAccess>,
 		speakerId: string | undefined,
 		identity?: IdentityRef,
+		board?: OwnerBoard,
 	): Pick<TaskLedgerView, "startTodo" | "stopTodo"> {
 		if (!host.campaigns) return {};
 		return {
@@ -223,9 +224,13 @@ export function todoDispatch(sql: SQL, host: LedgerHost) {
 						speaker.principalId !== grant.actor.owner
 					)
 						throw new TaskLedgerError("denied");
+					// Verifier and source checks can need the same pool. Never hold a
+					// transaction across them, or refund the reserved key on refusal.
+					await board?.recheck();
 					await run({ id }, "write", async (scope) => {
 						const { todo } = await check(host, scope, id, version);
 						await checkAdmission(scope.tx, grant);
+						if (board?.veto()) throw new TaskLedgerError("denied");
 						// Invoke synchronously while locked; never await inference in SQL.
 						if (!stop.signal.aborted)
 							launched = current.run(grant, () => invoke(grant, speaker, todo));

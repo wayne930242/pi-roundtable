@@ -8,13 +8,13 @@ import {
 } from "bun:test";
 import type { TaskLedger, TaskLedgerView, TaskSummary } from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
+import type { TaskTodoView as Item } from "../api-types.ts";
 import { WebSessions } from "../auth/sessions.ts";
 import { until } from "../testing/app-fixture.ts";
 import { rest } from "../testing/e-host.ts";
 import { bootHandoff, bootLogin } from "../testing/work-handoff-host.ts";
 
 type App = Awaited<ReturnType<typeof bootHandoff>>;
-type Item = Awaited<ReturnType<NonNullable<TaskLedgerView["todo"]>>>;
 const pin = (principal: string) => ({
 	"x-task-principal": encodeURIComponent(principal),
 });
@@ -146,7 +146,7 @@ describeDb("owner todo API", () => {
 			...(body !== undefined && post(body)),
 		});
 	}
-	async function read<T = Item>(url: string, body?: unknown) {
+	async function read<T = unknown>(url: string, body?: unknown) {
 		return result<T>(await http(url, body));
 	}
 	function observe(fn: (book: TaskLedgerView) => void) {
@@ -173,7 +173,7 @@ describeDb("owner todo API", () => {
 			more: false,
 		});
 		expect((await app.book.todo?.(item.id))?.threadId).toBeNull();
-		const child = await read(board, { ...input, dependsOn: [item.id] });
+		const child = await read<Item>(board, { ...input, dependsOn: [item.id] });
 		expect(child).toMatchObject({
 			...input,
 			unmetDependencies: 1,
@@ -267,12 +267,12 @@ describeDb("owner todo API", () => {
 	test("standing membership is per item; a recipient with no campaign continues only the same thread and records a result", async () => {
 		const one = await seed(app);
 		const two = await seed(app, one.task);
-		const finished = await read(one.board, {
+		const finished = await read<Item>(one.board, {
 			...input,
 			title: "completed before transfer",
 		});
 		const thread = await read(`${one.url}/discussion`, note);
-		const assigned = await read(`${one.url}/assign`, assign);
+		const assigned = await read<Item>(`${one.url}/assign`, assign);
 		const run = async (url: string, item: Item) => {
 			let comments: unknown;
 			app.controls.during = async ({ agent, speaker, channel }) => {
@@ -288,7 +288,7 @@ describeDb("owner todo API", () => {
 				status: "answered",
 			});
 			delete app.controls.during;
-			return comments;
+			return JSON.parse(JSON.stringify(comments));
 		};
 		await run(`${one.board}/${finished.id}`, finished);
 		await promote(app, two.task, one.id);
@@ -324,7 +324,7 @@ describeDb("owner todo API", () => {
 
 	test("concurrent starts and stops spend only one request and never target a sibling or replacement", async () => {
 		const { board, url, item } = await seed(app, undefined, "hold-open");
-		const other = await read(board, input);
+		const other = await read<Item>(board, input);
 		const count = app.turns.length;
 		const key = start();
 		const stop = { requestId: key.requestId };
@@ -345,7 +345,8 @@ describeDb("owner todo API", () => {
 			expect(await read(`${url}/stop`, stop)).toEqual({ stopped: false });
 			await denied(await http(`${url}/start`, key), [409]);
 			expect(app.turns.length).toBe(count + 1);
-			expect(app.stops).toEqual([app.turns.at(-1)?.channel]);
+			expect(app.stops).toHaveLength(1);
+			expect(app.stops[0]).toBe(app.turns.at(-1)?.channel);
 			expect(await app.book.todo?.(item.id)).toEqual(item);
 		} finally {
 			for (const finish of app.pending.values())

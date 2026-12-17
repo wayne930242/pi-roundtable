@@ -1,3 +1,4 @@
+import type { TransactionSQL } from "bun";
 import type { ReplyFile } from "../../domain/conversation.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Speaker } from "../../identity/speakers.ts";
@@ -287,6 +288,27 @@ export interface TaskLedgerView {
 				ReturnType<NonNullable<TaskLedgerView["requestStanding"]>>
 			>[];
 		} & ({ more: true; cursor: string } | { more: false; cursor?: never })
+	>;
+	/** Owner only. Pin one campaign (null for the standing board) for a request.
+	 * Check login before calling, recheck after start reservation outside SQL, and
+	 * veto synchronously at dispatch. checkSession may lock the surface's login row. */
+	ownerTodos?(guard: {
+		taskId: string;
+		conversationId: string | null;
+		recheck(): Promise<void>;
+		checkSession(tx: TransactionSQL): Promise<boolean>;
+		veto(): boolean;
+	}): Pick<
+		TaskLedgerView,
+		| "todo"
+		| "listTodosPage"
+		| "listStandingTodosPage"
+		| "todoDiscussionPage"
+		| "createTodo"
+		| "assignTodo"
+		| "commentTodo"
+		| "startTodo"
+		| "stopTodo"
 	>;
 	/** Campaign todos are not tasks or messages. Only managers and the current item
 	 * assignee can read one. Dependencies name only other visible items. */

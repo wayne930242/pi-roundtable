@@ -50,6 +50,61 @@ export type TaskCampaignsView = {
 } & Continuation;
 export type TaskClosingsView = { closings: TaskClosingView[] } & Continuation;
 
+/** GET tasks/:taskId/campaigns/:conversationId/todos or tasks/:taskId/todos
+ * (standing). Repeat query and history=1 (campaign only) with the cursor.
+ * Append /:id for a single item, including its recorded result. */
+export type TaskTodoView = {
+	id: string;
+	title: string;
+	assignee: string;
+	version: number;
+	assignmentVersion: number;
+	threadId: string | null;
+	createdAt: string;
+	progress:
+		| { status: "pending" }
+		| { status: "working" | "blocked"; text: string }
+		| { status: "waiting"; who: string; what: string };
+	dependencies: { id: string; satisfied: boolean }[];
+	unmetDependencies: number;
+} & (
+	| { result: null; completedAt: null }
+	| { result: string; completedAt: string }
+);
+export type TaskTodosView = { todos: TaskTodoView[] } & Continuation;
+
+/** GET …/:id/discussion, newest first. POST the first comment to create the thread. */
+export interface TaskTodoCommentView {
+	id: string;
+	threadId: string;
+	agent: string | null;
+	text: string;
+	at: string;
+}
+export type TaskTodoDiscussionView = {
+	threadId: string | null;
+	comments: TaskTodoCommentView[];
+} & Continuation;
+
+/** POST to the exact campaign board, not the standing list or an inferred outing. */
+export interface TaskTodoCreateInput {
+	title: string;
+	assignee: string;
+	dependsOn?: string[];
+}
+export type TaskTodoAssignInput = Pick<TaskTodoView, "version" | "assignee">;
+export interface TaskTodoCommentInput {
+	assignmentVersion: number;
+	text: string;
+}
+/** POST …/:id/start. Keep the UUID for …/:id/stop, even if the revision changes. */
+export interface TaskTodoStartInput {
+	version: number;
+	requestId: string;
+}
+export type TaskTodoStopInput = Pick<TaskTodoStartInput, "requestId">;
+export type TaskTodoTurnView = Pick<TaskTurnView, "status">;
+
 export type TaskWorkSource =
 	| (ArchivedSegment & { kind: "room" | "archive" })
 	| { kind: "task"; taskId: string; conversationId: string };

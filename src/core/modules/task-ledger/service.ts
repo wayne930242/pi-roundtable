@@ -46,7 +46,7 @@ import type { StandingPosition } from "./standing-records.ts";
 import { standingOperations } from "./standing-requests.ts";
 import type { CardEvent } from "./status-flow.ts";
 import { project, projectAvailability, statusCards } from "./status-store.ts";
-import { todoAccess } from "./todo-access.ts";
+import { ownerBoard, todoAccess } from "./todo-access.ts";
 import { type ItemTurn, todoDispatch } from "./todo-dispatch.ts";
 import { todoOperations } from "./todos.ts";
 import {
@@ -149,6 +149,27 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		const scoped: TaskLedgerView = {
 			...todoOperations(host, todos),
 			...dispatch.controls(todos, speakerId, identity),
+			...(owner && {
+				ownerTodos(input) {
+					const guard = {
+						taskId: input.taskId,
+						conversationId: input.conversationId,
+						checkSession: input.checkSession.bind(input),
+						recheck: input.recheck.bind(input),
+						veto: input.veto.bind(input),
+					};
+					const run = ownerBoard(todos, guard);
+					const {
+						reportTodo: _report,
+						completeTodo: _complete,
+						...operations
+					} = todoOperations(host, run);
+					return {
+						...operations,
+						...dispatch.controls(run, speakerId, identity, guard),
+					};
+				},
+			}),
 			...standingOperations(
 				host,
 				campaign,

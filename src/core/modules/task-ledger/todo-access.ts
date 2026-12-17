@@ -3,7 +3,7 @@ import { lockOwner } from "../../identity/owner-lock.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Actor } from "./access.ts";
 import type { campaignAccess } from "./campaign-access.ts";
-import { TaskLedgerError } from "./ledger.ts";
+import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
 import type { PageCursors } from "./list-pages.ts";
 import type { ItemActor, ItemTurn } from "./todo-dispatch.ts";
 import { campaignTurn } from "./turn-requests.ts";
@@ -110,6 +110,51 @@ async function resolve(
 		standing,
 		open: authorized && (!closed || !!continuing),
 	};
+}
+
+export type OwnerBoard = Parameters<
+	NonNullable<TaskLedgerView["ownerTodos"]>
+>[0];
+
+/** Compare with the named board under the same task lock as the operation. An
+ * item's origin and the board of a later outing can differ after transfer. */
+async function onBoard(
+	{ tx, taskId, conversationId, standing }: TodoScope,
+	target: Target,
+	board: OwnerBoard,
+) {
+	if (taskId !== board.taskId) return false;
+	if (conversationId === board.conversationId) return true;
+	if (!("id" in target) || !standing) return false;
+	const [member] = await tx`SELECT 1 FROM ledger_todos
+		WHERE id=${target.id} AND standing_request_id=${standing}
+		AND ${
+			board.conversationId === null
+				? tx`true`
+				: tx`EXISTS (
+			SELECT 1 FROM ledger_standing_outings WHERE request_id=${standing}
+			AND conversation_id=${board.conversationId})`
+		}`;
+	return !!member;
+}
+
+export function ownerBoard(
+	run: ReturnType<typeof todoAccess>,
+	board: OwnerBoard,
+): ReturnType<typeof todoAccess> {
+	return (target, lock, operation) =>
+		run(target, lock, async (scope) => {
+			if (
+				scope.actor.agent !== null ||
+				!(await onBoard(scope, target, board)) ||
+				!(await board.checkSession(scope.tx)) ||
+				board.veto()
+			)
+				throw new TaskLedgerError("denied");
+			const value = await operation(scope);
+			if (board.veto()) throw new TaskLedgerError("denied");
+			return value;
+		});
 }
 
 export function todoAccess(
