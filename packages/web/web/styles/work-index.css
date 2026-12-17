@@ -3,6 +3,12 @@
 	min-width: 0;
 	width: 100%;
 }
+/* Each scroll container negotiates panning separately from its parent. */
+[data-work-swipe],
+[data-work-swipe] .task-content,
+.switcher-panel .work-index {
+	touch-action: pan-y pinch-zoom;
+}
 .switcher-panel .work-index {
 	padding-block: 0;
 }

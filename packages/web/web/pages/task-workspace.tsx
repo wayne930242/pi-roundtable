@@ -1,4 +1,5 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import type { SwipeHandlers } from "../components/switcher.tsx";
 import { useTaskDrafts } from "../components/task-composer.tsx";
 import { TaskDetail } from "../components/task-detail.tsx";
 import { TaskIndex } from "../components/task-index.tsx";
@@ -38,7 +39,11 @@ function remembered(view: TaskView, choices: Map<string, Choice>) {
 
 /** A route-controlled split view. Opening either pane or a conversation never starts a turn. */
 export function TaskWorkspace(
-	props: TaskWorkspaceProps & { index?: ReactNode; segment?: ReactNode },
+	props: TaskWorkspaceProps & {
+		index?: ReactNode;
+		segment?: ReactNode;
+		surface?: SwipeHandlers | undefined;
+	},
 ) {
 	installStyle("task-workspace", css);
 	const { viewer, selection, onAction } = props;
@@ -112,7 +117,13 @@ export function TaskWorkspace(
 		else row.current?.focus();
 	}, [taskId, phone]);
 	return (
-		<div ref={root} className="task-workspace" data-phone={phone || undefined}>
+		<div
+			ref={root}
+			className="task-workspace"
+			data-phone={phone || undefined}
+			data-work-swipe={props.surface ? true : undefined}
+			{...props.surface}
+		>
 			{indexShown &&
 				(props.index ?? (
 					<TaskIndex

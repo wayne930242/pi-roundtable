@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TaskSummaryView } from "../../src/api-types.ts";
 import { HandoffEditor } from "../components/handoff-editor.tsx";
 import { Loading } from "../components/states.tsx";
+import { SwitcherDrawer, useSwitcher } from "../components/switcher.tsx";
 import { TaskActions } from "../components/task-actions.tsx";
 import { TaskRuleSheet } from "../components/task-rule-sheet.tsx";
 import { WorkDetail } from "../components/work-detail.tsx";
@@ -178,9 +179,21 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 				}
 		}
 	}
-	const go = (then: () => void) => (rail?.close ? rail.close(then) : then());
+	const switcher = useSwitcher(
+		phone &&
+			!!visit &&
+			!rail &&
+			!sheet &&
+			!denied &&
+			!data.checking &&
+			!!(task || segment),
+	);
+	const leave =
+		rail?.close ?? (switcher.enabled ? switcher.drawer.close : undefined);
+	const go = (then: () => void) => (leave ? leave(then) : then());
 	function open(key: string) {
 		if (rail || key !== routeKey) return go(() => navigate("tasks", key));
+		if (switcher.enabled) switcher.drawer.close();
 		// Picking a restored result may not change the URL. Retry the denied
 		// detail itself without remounting a readable conversation or its draft.
 		if (segment) {
@@ -222,7 +235,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 				data.refresh();
 			}}
 			create={() => {
-				if (!rail) return action({ kind: "blank" });
+				if (!rail) return go(() => action({ kind: "blank" }));
 				go(() => {
 					if (memory) memory.board.create = true;
 					navigate("tasks");
@@ -324,6 +337,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 						>
 							<TaskWorkspace
 								index={index}
+								surface={switcher.enabled ? switcher.surface : undefined}
 								segment={
 									(!overlay && chooser) ||
 									editor ||
@@ -354,6 +368,13 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 								onFirst={writes.onFirst}
 								onRetry={data.refresh}
 							/>
+							{switcher.enabled && (
+								<SwitcherDrawer {...switcher.drawer} label={t("Task board")}>
+									<div className="task-workspace work-rail" data-phone>
+										{index}
+									</div>
+								</SwitcherDrawer>
+							)}
 							{overlay && chooser}
 						</HandoffContext.Provider>
 					)}

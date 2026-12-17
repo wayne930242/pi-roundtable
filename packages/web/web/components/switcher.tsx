@@ -2,6 +2,7 @@ import {
 	type KeyboardEvent,
 	lazy,
 	type PointerEvent,
+	type ReactNode,
 	type RefObject,
 	Suspense,
 	useCallback,
@@ -43,7 +44,7 @@ export interface DrawerProps {
 	handlers: SwipeHandlers;
 }
 
-interface SwipeHandlers {
+export interface SwipeHandlers {
 	onPointerDown(event: PointerEvent<HTMLElement>): void;
 	onPointerMove(event: PointerEvent<HTMLElement>): void;
 	onPointerUp(event: PointerEvent<HTMLElement>): void;
@@ -123,7 +124,11 @@ export function useSwitcher(enabled: boolean): {
 	}, [work]);
 
 	useEffect(() => {
-		if (work && !enabled && open) close();
+		if (!work || enabled) return;
+		swipe.current = undefined;
+		live.current = false;
+		setDragging(false);
+		if (open) close();
 	}, [work, enabled, open, close]);
 
 	// A drawer that is open takes focus, and gives it back when it closes.
@@ -178,6 +183,7 @@ export function useSwitcher(enabled: boolean): {
 				}
 				if (from === "closed" && overPage(event.target, event.currentTarget))
 					return;
+				if (work && window.getSelection()?.isCollapsed === false) return;
 				if (blocksSwipe(event.target, event.currentTarget)) return;
 				const started = new Swipe(from, window.innerWidth);
 				if (started.begin(event.clientX, event.clientY, event.timeStamp))
@@ -226,12 +232,30 @@ export function useSwitcher(enabled: boolean): {
 
 /** The drawer that lists the rooms: waiting cards first, then by latest activity, with a search field on top. */
 export function RoomSwitcher(props: DrawerProps & { current: string }) {
-	const { state, close } = props;
+	const { current, close } = props;
 	const work = !!useWorkVisit();
 	useEffect(() => {
 		if (work) void loadWork();
 		else void loadList();
 	}, [work]);
+	return (
+		<SwitcherDrawer
+			{...props}
+			label={work ? t("Task board") : t("Switch rooms")}
+		>
+			{work ? (
+				<WorkRail routeKey={undefined} rail={{ current, close }} />
+			) : (
+				<List current={current} close={close} />
+			)}
+		</SwitcherDrawer>
+	);
+}
+
+export function SwitcherDrawer(
+	props: DrawerProps & { label: string; children: ReactNode },
+) {
+	const { state, close } = props;
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: Escape is a keyboard shortcut for the dialog inside; the swipe is a touch gesture with the scrim's tap as the pointer path
 		<div
@@ -257,20 +281,11 @@ export function RoomSwitcher(props: DrawerProps & { current: string }) {
 				ref={props.panel}
 				role="dialog"
 				aria-modal="true"
-				aria-label={work ? t("Task board") : t("Switch rooms")}
+				aria-label={props.label}
 				tabIndex={-1}
 			>
 				{state === "closed" ? null : (
-					<Suspense fallback={null}>
-						{work ? (
-							<WorkRail
-								routeKey={undefined}
-								rail={{ current: props.current, close }}
-							/>
-						) : (
-							<List current={props.current} close={close} />
-						)}
-					</Suspense>
+					<Suspense fallback={null}>{props.children}</Suspense>
 				)}
 			</div>
 		</div>

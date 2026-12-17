@@ -244,6 +244,11 @@ test("a detail swipe opens work; Back and a left swipe close only the drawer", a
 	await draft("Unsent");
 	await swipe(content, 5, 12, 640);
 	await swipe(await shown("textarea"));
+	const selection = window.getSelection();
+	selection?.selectAllChildren(await shown(".task-message"));
+	expect(selection?.isCollapsed).toBe(false);
+	await swipe(content);
+	selection?.removeAllRanges();
 	expect(find(opened)).toBeNull();
 	await swipe(content);
 	await shown(`${opened} .task-row[aria-current=true]`, task.title);
@@ -274,6 +279,9 @@ test("task and earlier conversation drawers switch without duplicate visits or s
 	expect(((await shown("textarea")) as HTMLTextAreaElement).value).toBe(
 		"Ledger draft",
 	);
+	await swipe(await shown(".task-content"));
+	await page.click(await shown(`${opened} .task-row`, task.title));
+	await shown('.switcher[data-state="closed"]');
 	await page.act(() => window.history.back());
 	expect(
 		(await shown(".work-detail .task-content", source.preview)).scrollTop,
