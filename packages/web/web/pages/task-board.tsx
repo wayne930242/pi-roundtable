@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useState } from "react";
+import type { TaskSummaryView } from "../../src/api-types.ts";
 import { Loading } from "../components/states.tsx";
 import { TaskActions } from "../components/task-actions.tsx";
 import { TaskRuleSheet } from "../components/task-rule-sheet.tsx";
@@ -41,7 +42,7 @@ export default function TaskBoardPage(props: BoardProps) {
 
 type Sheet =
 	| { mode: "create" }
-	| { mode: "menu" | "assign"; id: string; assignment: number };
+	| { mode: "menu" | "assign"; original: TaskSummaryView; routeKey?: string };
 
 function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	installStyle("task-board", css);
@@ -94,10 +95,15 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	const writes = useTaskWrites(data, routeKey, sheet);
 	// A delayed save or a sheet's closing animation can finish after another form opened.
 	const close = () => setSheet((held) => (held === sheet ? undefined : held));
+	// Retain local form state, not its DOM, while this exact assignment is rechecked.
+	const suspended = data.checking || (!task && !data.detail && !data.failed);
 	if (
 		sheet &&
 		sheet.mode !== "create" &&
-		(sheet.id !== task?.id || sheet.assignment !== task.assignmentVersion)
+		(sheet.routeKey !== routeKey ||
+			(!suspended &&
+				(sheet.original.id !== task?.id ||
+					sheet.original.assignmentVersion !== task.assignmentVersion)))
 	)
 		close();
 	function action(input: TaskAction) {
@@ -118,8 +124,8 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 				if (task && task.id === input.taskId)
 					setSheet({
 						mode: input.kind,
-						id: task.id,
-						assignment: task.assignmentVersion,
+						original: task,
+						routeKey,
 					});
 				return;
 			case "new":
@@ -265,6 +271,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 								mainLabel={mainLabel}
 								rules={book.rules}
 								mode="create"
+								suspended={data.checking}
 								onCancel={close}
 								onSubmit={async ({ title, agent }) => {
 									const ok = await writes.create({ title, assignee: agent });
@@ -273,17 +280,16 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 								}}
 							/>
 						) : (
-							task && (
-								<TaskActions
-									key={task.id}
-									task={task}
-									mainLabel={mainLabel}
-									mode={sheet.mode}
-									rules={book.rules}
-									change={writes.change}
-									onClose={close}
-								/>
-							)
+							<TaskActions
+								key={sheet.original.id}
+								task={task ?? sheet.original}
+								suspended={suspended}
+								mainLabel={mainLabel}
+								mode={sheet.mode}
+								rules={book.rules}
+								change={writes.change}
+								onClose={close}
+							/>
 						))}
 				</>
 			)}

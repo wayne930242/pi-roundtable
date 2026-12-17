@@ -13,6 +13,7 @@ import { holdOpen, TaskRuleSheet } from "./task-rule-sheet.tsx";
 
 interface TaskActionsProps {
 	mode: "menu" | "assign";
+	suspended?: boolean;
 	task: TaskSummaryView;
 	mainLabel: string;
 	rules: TaskRuleView[];
@@ -23,6 +24,7 @@ interface TaskActionsProps {
 /** The form keeps the revision the owner saw. A new assignment must never inherit an open form. */
 export function TaskActions({
 	mode,
+	suspended,
 	task,
 	mainLabel,
 	rules,
@@ -65,6 +67,7 @@ export function TaskActions({
 		return (
 			<TaskRuleSheet
 				mode="assign"
+				suspended={suspended}
 				mainLabel={mainLabel}
 				rules={rules}
 				onCancel={onClose}
@@ -75,6 +78,7 @@ export function TaskActions({
 				}
 			/>
 		);
+	if (suspended) return null;
 	const edit = view === "edit";
 	const menu = view === "menu";
 	return (

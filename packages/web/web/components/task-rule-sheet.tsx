@@ -16,6 +16,8 @@ export interface TaskRuleSubmission {
 
 export interface TaskRuleSheetProps {
 	mode: "create" | "assign";
+	/** Keep unsaved fields off the page until the same owner is reauthorized. */
+	suspended?: boolean;
 	requireChoice?: boolean;
 	warning?: string;
 	mainLabel: string;
@@ -53,6 +55,7 @@ export function TaskRuleSheet(props: TaskRuleSheetProps) {
 
 function RuleForm({
 	mode,
+	suspended,
 	requireChoice,
 	warning,
 	mainLabel,
@@ -73,7 +76,7 @@ function RuleForm({
 	const busy = status === "saving";
 	const missing =
 		typeof agent === "string" && !rules.some((rule) => rule.name === agent);
-	if (status === "accepted") return null;
+	if (suspended || status === "accepted") return null;
 	async function submit() {
 		if (busy || missing || agent === undefined) return;
 		const value = text.trim();
