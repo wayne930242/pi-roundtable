@@ -223,9 +223,7 @@ export interface TaskLedgerView {
 		decision: "refuse" | "cancel",
 	): ReturnType<NonNullable<TaskLedgerView["requestStanding"]>>;
 	/** Managers only. An owner request without an origin names no campaign. */
-	standingRequest?(
-		id: string,
-	): Promise<
+	standingRequest?(id: string): Promise<
 		| ({ id: string; taskId: string; createdAt: Date } & (
 				| {
 						agent: null;
