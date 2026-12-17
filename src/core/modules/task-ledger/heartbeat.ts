@@ -40,7 +40,13 @@ async function stillQuiet(
 		localSchedules && task.conversations.length
 			? tx`EXISTS (SELECT 1 FROM schedules WHERE channel_key IN ${tx(task.conversations.map(taskChannel))})`
 			: tx`false`;
+	// A standing request can predate the first conversation. Like a held action,
+	// it protects the task until a decision, which counts as activity on open work.
 	const [active] = await tx`
+		SELECT 1 FROM ledger_standing_requests r LEFT JOIN ledger_standing_decisions d ON d.request_id=r.id
+		WHERE r.team_id=${actor.team} AND r.owner_id=${actor.owner} AND r.task_id=${task.id}
+			AND (d.request_id IS NULL OR (${task.status === "open"} AND d.decided_at > ${cutoff}))
+		UNION ALL
 		SELECT 1 FROM ledger_events e LEFT JOIN ledger_status_cards c USING (conversation_id)
 		WHERE e.team_id = ${actor.team} AND e.owner_id = ${actor.owner} AND e.task_id = ${task.id}
 			AND e.conversation_id IS NOT NULL AND (
