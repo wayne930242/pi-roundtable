@@ -83,7 +83,7 @@ describeDb("campaign follow-up attribution", () => {
 				text,
 				requestId: crypto.randomUUID(),
 			});
-			const question = input("  Which table?\n\n第幾頁？  ");
+			const question = input("  Which table?\n\n\u7b2c\u5e7e\u9801\uff1f  ");
 			const prompts: string[] = [];
 			let cached: Awaited<ReturnType<typeof promptReader>> | undefined;
 			app.controls.during = async (turn) => {
