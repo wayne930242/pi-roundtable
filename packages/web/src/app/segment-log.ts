@@ -129,6 +129,8 @@ export class SegmentLog {
 		const { rooms, before } = walk;
 		// Sequence reservations need not have an xid, and delivery updates change xmin.
 		// Pin the visible ids (including dividers) in the same statement as the hits.
+		// The sequence spans all rooms. Check only id occupancy across the authorized
+		// bounds: interleaved rooms are not gaps. Only marked can supply search rows.
 		// Consecutive ids share id - row_number(); reject overflow, never trim a walk.
 		const visibility =
 			before === undefined
@@ -136,8 +138,8 @@ export class SegmentLog {
 			CASE WHEN row_number() OVER (ORDER BY id DESC) = 1 AND count(*) OVER () > ${limit} THEN (
 				SELECT CASE WHEN count(*) <= ${MAX_RANGES} THEN range_agg(span)::text END FROM (
 					SELECT int8range(min(id), max(id), '[]') AS span FROM (
-						SELECT id, id - row_number() OVER (ORDER BY id) AS run FROM marked
-						WHERE id <= (SELECT max(id) FROM page)
+						SELECT id, id - row_number() OVER (ORDER BY id) AS run FROM web_room_messages
+						WHERE id BETWEEN (SELECT min(id) FROM marked) AND (SELECT max(id) FROM page)
 					) numbered GROUP BY run LIMIT ${MAX_RANGES + 1}
 				) ranges
 			) END`
