@@ -28,14 +28,13 @@ import {
 	only,
 	revision,
 	sessionView,
+	type TaskGuard,
 	taskUuid,
 } from "./task-http.ts";
 
-interface Claim {
+interface Claim extends TaskGuard {
 	owner: Speaker;
 	book: TaskLedgerView;
-	recheck(checkRevision?: () => Promise<void>): Promise<void>;
-	veto(): boolean;
 	watchWork(pin?: boolean): void;
 }
 
@@ -309,11 +308,11 @@ export class TaskConversations {
 		}
 		// Check before queuing and again after any confirmation decision. A metadata
 		// reopen preserves the link, but not the revision that admitted this turn.
-		const beforeDispatch = () =>
-			recheck(async () => {
-				if ((await book.get(task.id))?.version !== admittedVersion)
-					throw new TaskLedgerError("conflict");
-			});
+		const beforeDispatch = async () => {
+			const current = await recheck(() => book.get(task.id));
+			if (current?.version !== admittedVersion)
+				throw new TaskLedgerError("conflict");
+		};
 		await beforeDispatch();
 		const veto = (version: number | undefined) => {
 			if (claim.veto()) return true;

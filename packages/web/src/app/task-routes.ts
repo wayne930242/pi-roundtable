@@ -174,21 +174,32 @@ export class TaskApi {
 				throw missing();
 			return checked.visitor;
 		};
-		const recheck = async (checkRevision?: () => Promise<void>) => {
+		const checkAccess = async (visitor: Authenticated["visitor"]) => {
+			if ((await this.gate.required(viewerOf(visitor))).length) throw missing();
+			if (work && this.handoff)
+				freshExpiry = await workLogin(this.handoff.host, request, admission);
+			const current = await identify();
+			if (expired()) throw missing();
+			return current;
+		};
+		async function recheck(): Promise<void>;
+		async function recheck<T>(read: () => Promise<T>): Promise<T>;
+		async function recheck<T>(read?: () => Promise<T>) {
 			let visitor = await identify();
+			let result: T | undefined;
 			do {
 				changed = false;
-				if ((await this.gate.required(viewerOf(visitor))).length)
-					throw missing();
-				// The link provider can wait on another service. Check the original login
-				// and revision afterwards, repeating only reads if the gate changed again.
-				if (work && this.handoff)
-					freshExpiry = await workLogin(this.handoff.host, request, admission);
-				visitor = await identify();
-				if (checkRevision) await checkRevision();
-				if (expired()) throw missing();
+				// A source or revision lookup can outlast a login. Local watches miss
+				// verifier changes and a logout on another host, so check both sides.
+				visitor = await checkAccess(visitor);
+				if (read) {
+					result = await read();
+					if (expired()) throw missing();
+					visitor = await checkAccess(visitor);
+				}
 			} while (changed);
-		};
+			return result;
+		}
 		return {
 			recheck,
 			watchWork,
@@ -285,11 +296,11 @@ export class TaskApi {
 			// A write receipt also contains private history. The gate can close during commit.
 			const deliver = async (task: LedgerTask) => {
 				const drafts = task.work && handoffs();
-				let work: TaskWorkView | undefined;
-				await recheck(async () => {
-					if (drafts) work = await drafts.view(task);
-				});
-				return json(detail(task, work));
+				if (!drafts) {
+					await recheck();
+					return json(detail(task));
+				}
+				return json(detail(task, await recheck(() => drafts.view(task))));
 			};
 			if (request.method === "GET") {
 				if (id === "status")
@@ -304,9 +315,6 @@ export class TaskApi {
 				let work: Map<string, TaskWorkView> | undefined;
 				let paging: Pick<TasksView, "more" | "cursor"> | undefined;
 				if (params.has("limit") || params.has("cursor")) {
-					// Check the work principal before searching: requiring the pin only once
-					// a draft matches would disclose a hidden match through the refusal.
-					watchWork();
 					({ tasks, work, paging } = await this.#pages.read(
 						params,
 						admission,
@@ -321,9 +329,8 @@ export class TaskApi {
 					const drafts = tasks.some((task) => task.work)
 						? handoffs()
 						: undefined;
-					await recheck(async () => {
-						if (drafts) work = await drafts.views(tasks);
-					});
+					if (drafts) work = await recheck(() => drafts.views(tasks));
+					else await recheck();
 				}
 				return json({
 					...paging,
@@ -350,9 +357,11 @@ export class TaskApi {
 				const { work, ...fields } = creation(body);
 				if (!work) return await deliver(await book.create(fields));
 				const drafts = handoffs();
-				await recheck();
-				const saved = await drafts.draft(work);
-				if (veto()) throw missing();
+				const saved = await recheck(async () => {
+					const draft = await drafts.draft(work);
+					if (veto()) throw missing();
+					return draft;
+				});
 				return await deliver(await book.create({ ...fields, work: saved }));
 			}
 			const { version, change } = update(body);
@@ -360,10 +369,8 @@ export class TaskApi {
 			if (!current) throw missing();
 			if (current.work) {
 				const drafts = handoffs();
-				await recheck(async () => {
-					await drafts.view(current);
-				});
-			}
+				await recheck(() => drafts.view(current));
+			} else await recheck();
 			return await deliver(await book.change({ id, version }, change));
 		} catch (error) {
 			if (!(error instanceof TaskLedgerError)) throw error;

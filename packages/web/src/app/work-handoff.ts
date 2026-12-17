@@ -27,6 +27,7 @@ import {
 	only,
 	revision,
 	sessionView,
+	type TaskGuard,
 	taskUuid,
 } from "./task-http.ts";
 import { workAccess } from "./work-access.ts";
@@ -263,13 +264,7 @@ export class WorkHandoff {
 		return work;
 	}
 
-	async start(
-		id: string,
-		guard: {
-			recheck(check?: () => Promise<void>): Promise<void>;
-			veto(): boolean;
-		},
-	) {
+	async start(id: string, guard: TaskGuard) {
 		const body = await bodyOf(this.request);
 		only(body, "version", "assignmentVersion", "requestId");
 		const { version, assignmentVersion, requestId }: TaskDraftStartInput = {
