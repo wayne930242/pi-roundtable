@@ -4,7 +4,6 @@ import type {
 	TaskHistoryView,
 	TaskRuleView,
 	TaskSessionReceipt,
-	TaskSessionView,
 	TaskStatusCardView,
 	TaskSummaryView,
 	TasksView,
@@ -25,14 +24,14 @@ export const chatPath = (target: TaskTarget) =>
 	`${taskPath(target.taskId)}/sessions/${encodeURIComponent(target.conversationId)}`;
 export const currentAssignment = (
 	task: TaskSummaryView,
-	link: TaskSessionView,
+	link: TaskTarget & { agent: string },
 ) =>
 	link.taskId === task.id &&
 	link.assignmentVersion === task.assignmentVersion &&
 	link.agent === task.assignee;
 export const sameLink = (
 	a: TaskTarget & { agent: string },
-	b: TaskSessionView,
+	b: TaskTarget & { agent: string },
 ) => matchesTarget(a, b) && a.agent === b.agent;
 
 /** The list carries previews; detail and write receipts don't. Neither may roll back a newer revision. */

@@ -8,6 +8,8 @@ export interface Opening
 	extends Pick<TaskSession, "conversationId" | "assignmentVersion"> {
 	lease: string;
 	again: boolean;
+	/** Explicit owner message for a new outing, never a handoff confirmation. */
+	from?: string;
 	scheduled?: ScheduledOpening;
 	admitted(): void;
 	released(): void;

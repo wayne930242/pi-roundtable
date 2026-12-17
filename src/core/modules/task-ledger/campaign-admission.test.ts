@@ -2,11 +2,13 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { SQL } from "bun";
 import { taskHandoffText } from "../../agents/agent-prompt.ts";
 import { taskLedger } from "../../builtin/task-ledger.ts";
+import { nested } from "../../db/migrations.ts";
 import { taskChannel } from "../../domain/task-channel.ts";
 import { taskTurnGuard } from "../../domain/task-turn-guard.ts";
 import { describeDb, requireDatabase } from "../../testing/database.ts";
 import { draftHost } from "../../testing/fixtures/draft-host.ts";
 import type { TaskLedgerView, TaskSession, TaskSummary } from "./ledger.ts";
+import { campaignNumbersMigration } from "./schema.ts";
 import { ledgerService } from "./service.ts";
 
 type Host = Awaited<ReturnType<typeof draftHost>>;
@@ -64,6 +66,116 @@ describeDb("campaign admission at the guarded dispatch", () => {
 	afterAll(async () => {
 		await pool?.close();
 		await h?.stop();
+	});
+
+	test("a typed new outing cannot first-start a draft or confirm edits and private source material", async () => {
+		const { book, runtime } = h;
+		const start = book.startCampaign?.bind(book);
+		if (!start) throw new Error("missing campaign starter");
+		const original = await book.create(draft);
+		const before = runtime.turns.length;
+		const text = "Recalculate with the latest figures";
+		await expect(
+			start(original, { ...submit(), from: crypto.randomUUID(), text }),
+		).rejects.toMatchObject({ code: "conflict" });
+		expect(await saved(book, original.id)).toEqual(original);
+		expect(runtime.turns).toHaveLength(before);
+		runtime.during = async ({ agent, channel, speaker }) => {
+			await h.ledger
+				.forTurn({ agent, channel, speaker })
+				.closeCampaign?.({ result: "done", evidence: "table", unfinished: [] });
+		};
+		const initial = await book.startDraft(original, submit()).finally(() => {
+			runtime.during = undefined;
+		});
+		const from = initial.session.conversationId;
+		const edited = await book.change(await saved(book, original.id), {
+			kind: "edit",
+			title: "hidden title",
+			description: "hidden unconfirmed edit",
+		});
+		const request = { ...submit(), text, from };
+		const { session } = await start(edited, request);
+		expect(runtime.turns.slice(before).map((r) => r.text)).toEqual([
+			taskHandoffText(draft.description),
+			text,
+		]);
+		const campaign = await book.campaign?.(session.conversationId);
+		expect(campaign).toMatchObject({
+			opening: { text },
+			brief: { title: "", handoff: "", description: draft.description },
+		});
+		const scout = worker(h, session);
+		expect(await scout.list({ query: "hidden" })).toEqual([]);
+		expect(JSON.stringify(await scout.get(original.id))).not.toContain(
+			"hidden",
+		);
+		await expect(
+			start(await saved(book, original.id), request),
+		).rejects.toMatchObject({ code: "conflict" });
+	});
+
+	test("upgrade freezes per-task ties before older writers admit backdated outings", async () => {
+		await pool.begin(async (tx) => {
+			const schema = `campaign_${crypto.randomUUID().replaceAll("-", "")}`;
+			await tx`CREATE SCHEMA ${tx(schema)}`;
+			await tx`SET LOCAL search_path TO ${tx(schema)}`;
+			await tx`CREATE TABLE ledger_events(conversation_id text,team_id text,owner_id text,task_id text,version int,campaign_document text)`;
+			await tx`CREATE TABLE ledger_campaigns(conversation_id text PRIMARY KEY,started_at timestamptz)`;
+			await tx`INSERT INTO ledger_events(conversation_id,team_id,owner_id,task_id,version) VALUES ('a','t','o','first',4),('b','t','o','first',5),('c','t','o','second',2),('d','t','o','first',2)`;
+			await tx`INSERT INTO ledger_campaigns VALUES ('b','2026-01-01'), ('c','2025-01-01'),('a','2026-01-01')`;
+			await campaignNumbersMigration.up(nested(tx));
+			await tx`INSERT INTO ledger_campaigns(conversation_id,started_at) VALUES ('d','2024-01-01')`;
+			await campaignNumbersMigration.up(nested(tx));
+			const rows =
+				await tx`SELECT conversation_id AS id, row_number() OVER(PARTITION BY task_id ORDER BY dispatch_order)::int AS n FROM ledger_events JOIN ledger_campaigns USING(conversation_id) ORDER BY id`;
+			expect([...rows]).toEqual([
+				{ id: "a", n: 1 },
+				{ id: "b", n: 2 },
+				{ id: "c", n: 1 },
+				{ id: "d", n: 3 },
+			]);
+			await tx`DROP SCHEMA ${tx(schema)} CASCADE`;
+		});
+	});
+
+	test("a transaction still pending on page one cannot renumber outings or cross the cursor fence", async () => {
+		const a = await prepare(h.book),
+			b = await prepare(h.book, a.task),
+			late = await prepare(h.book, b.task);
+		const list = h.book.listCampaignsPage?.bind(h.book);
+		if (!list) throw new Error("missing campaigns");
+		const taskId = a.task.id;
+		await h.sql`UPDATE ledger_events SET campaign_enabled=false WHERE conversation_id=${late.id}`;
+		for (const link of [a, b, late])
+			expect((await (await h.open(link.id)).run("check")).ok).toBe(true);
+		const first = await pool.begin(async (tx) => {
+			await tx`SELECT id FROM ledger_tasks WHERE id=${taskId} FOR UPDATE`;
+			await tx`INSERT INTO ledger_campaigns(conversation_id,request_id,message_id,brief_version,title,description,handoff,started_at)
+			SELECT m.conversation_id,r.request_id,m.id,1,'','','','2020-01-01' FROM ledger_turn_requests r JOIN ledger_messages m USING(conversation_id)
+			WHERE m.conversation_id=${late.id} AND m.role <> 'assistant'`;
+			return list({ taskId, limit: 1 });
+		});
+		expect(first).toMatchObject({
+			total: 2,
+			campaigns: [{ number: 2, conversationId: b.id }],
+			more: true,
+		});
+		expect(
+			await list({ taskId, limit: 1, cursor: first.cursor }),
+		).toMatchObject({
+			total: 2,
+			campaigns: [{ number: 1, conversationId: a.id }],
+			more: false,
+		});
+		expect(await list({ taskId, limit: 3 })).toMatchObject({
+			total: 3,
+			campaigns: [
+				{ number: 2, conversationId: b.id },
+				{ number: 1, conversationId: a.id },
+				{ number: 3, conversationId: late.id },
+			],
+		});
 	});
 
 	test("direct speech pins the dispatch revision, not preparation or a later edit, across worker reads, writes and search", async () => {

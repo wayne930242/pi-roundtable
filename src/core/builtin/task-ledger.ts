@@ -6,6 +6,7 @@ import type { TaskLedger } from "../modules/task-ledger/ledger.ts";
 import {
 	campaignAdmissionMigration,
 	campaignClosingsMigration,
+	campaignNumbersMigration,
 	draftAdmissionMigration,
 	ledgerMigration,
 	requestsMigration,
@@ -53,6 +54,7 @@ export function taskLedger({
 			standingRequestsMigration,
 			standingTransferMigration,
 			standingDispatchMigration,
+			campaignNumbersMigration,
 		],
 		requires: autoArchive ? [AGENTS, IDENTITY, SCHEDULES] : [AGENTS, IDENTITY],
 		provides: [TASK_LEDGER],

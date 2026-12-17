@@ -128,6 +128,29 @@ export const campaignClosingsMigration: Migration = {
 	},
 };
 
+export const campaignNumbersMigration: Migration = {
+	name: "campaign-dispatch-order",
+	async up(sql) {
+		// ALTER holds the table lock through commit. Freeze the old dispatch order
+		// below zero before any writer (including an older host) can insert again.
+		// New admissions already serialize under the task lock, so a late dispatch
+		// takes the next place even if its link, request or clock is much older.
+		await sql`ALTER TABLE ledger_events ADD COLUMN IF NOT EXISTS campaign_brief_version integer
+			CHECK (campaign_brief_version IS NULL OR (campaign_brief_version > 0 AND campaign_document IS NOT NULL))`;
+		await sql`ALTER TABLE ledger_campaigns ADD COLUMN IF NOT EXISTS dispatch_order bigint`;
+		await sql`CREATE SEQUENCE IF NOT EXISTS ledger_campaign_dispatch_order OWNED BY ledger_campaigns.dispatch_order`;
+		await sql`WITH historical AS (
+			SELECT c.conversation_id, -row_number() OVER (PARTITION BY e.team_id, e.owner_id, e.task_id
+				ORDER BY c.started_at DESC, e.version DESC) AS position
+			FROM ledger_campaigns c JOIN ledger_events e USING (conversation_id)
+			WHERE c.dispatch_order IS NULL
+		) UPDATE ledger_campaigns c SET dispatch_order=h.position FROM historical h
+			WHERE c.conversation_id=h.conversation_id`;
+		await sql`ALTER TABLE ledger_campaigns ALTER COLUMN dispatch_order SET NOT NULL,
+			ALTER COLUMN dispatch_order SET DEFAULT nextval('ledger_campaign_dispatch_order')`;
+	},
+};
+
 export const runnersMigration: Migration = {
 	name: "turn-runners",
 	async up(sql) {

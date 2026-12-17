@@ -56,15 +56,20 @@ async function appendEvent(
 	actor: Actor,
 	row: TaskRow | undefined,
 	change: Change,
-	link?: { id: string; campaigns: boolean; document?: string },
+	link?: {
+		id: string;
+		campaigns: boolean;
+		document?: string;
+		briefVersion?: number;
+	},
 ) {
 	if (!row) throw new TaskLedgerError("conflict");
 	await tx`
 		INSERT INTO ledger_events (team_id, owner_id, task_id, version, at, agent, change,
-			assignment_version, conversation_id, session_agent, campaign_enabled, campaign_document)
+			assignment_version, conversation_id, session_agent, campaign_enabled, campaign_document, campaign_brief_version)
 		VALUES (${actor.team}, ${actor.owner}, ${row.id}, ${row.version},
 			${row.updated_at}, ${actor.agent}, ${change}::jsonb, ${row.assignment_version},
-			${link?.id ?? null}, ${link ? row.assignee : null}, ${link?.campaigns ?? false}, ${link?.document ?? null})`;
+			${link?.id ?? null}, ${link ? row.assignee : null}, ${link?.campaigns ?? false}, ${link?.document ?? null}, ${link?.briefVersion ?? null})`;
 	return row;
 }
 
@@ -183,6 +188,7 @@ export async function applyChange(
 		conversationId: string;
 		assignmentVersion: number;
 		again: boolean;
+		from?: string;
 	},
 	standingRequestId?: string,
 ) {
@@ -198,6 +204,7 @@ export async function applyChange(
 		throw new TaskLedgerError("denied");
 	const status = transition(task.status, kind, actor.manager);
 	let projection: TaskProjection | undefined;
+	let standingBrief: { document: string; briefVersion: number } | undefined;
 	if (
 		kind === "assign" ||
 		kind === "complete" ||
@@ -233,7 +240,29 @@ export async function applyChange(
 		// A standing confirmation also authorizes a fresh outing when the
 		// initial link was stopped before dispatch or predates campaigns.
 		const initial = task.work?.initial;
-		if (opening?.again) {
+		if (opening?.from !== undefined) {
+			// The closed outing, not an arbitrary prepared link, must still belong
+			// to this assignment. An owner message cannot first-start a draft.
+			if (!opening.again || !host.campaigns)
+				throw new TaskLedgerError("conflict");
+			const [source] =
+				await tx`SELECT 1 FROM ledger_events e JOIN ledger_campaign_closings x USING (conversation_id)
+				WHERE e.team_id=${actor.team} AND e.owner_id=${actor.owner} AND e.task_id=${id}
+				AND e.conversation_id=${opening.from} AND e.session_agent=${task.assignee}
+				AND e.assignment_version=${task.assignment_version}`;
+			if (!source) throw new TaskLedgerError("conflict");
+			// The decision, not the latest draft edit or its original one-off
+			// confirmation, binds this assignment even after every slot is spent.
+			if (task.standing_request_id) {
+				[standingBrief] =
+					await tx`SELECT d.settings->>'document' AS document, s.brief_version AS "briefVersion"
+					FROM ledger_standing_decisions d JOIN ledger_standing_schedules s USING(request_id)
+					WHERE d.request_id=${task.standing_request_id} AND d.status='confirmed'
+					AND s.slot=0 AND s.assignment_version=${task.assignment_version} AND d.settings->>'assignee'=${task.assignee}`;
+			}
+			if (task.work && !initial && !standingBrief)
+				throw new TaskLedgerError("conflict");
+		} else if (opening?.again) {
 			if (
 				!host.campaigns ||
 				initial?.assignmentVersion !== task.assignment_version ||
@@ -260,6 +289,7 @@ export async function applyChange(
 			throw new TaskLedgerError("invalid");
 		if (
 			opening &&
+			opening.from === undefined &&
 			(!task.description.trim() ||
 				Buffer.byteLength(task.description) > 1024 * 1024)
 		)
@@ -306,7 +336,10 @@ export async function applyChange(
 			? {
 					id: opening?.conversationId ?? crypto.randomUUID(),
 					campaigns: host.campaigns === true,
-					...(opening?.again && { document: task.description }),
+					...standingBrief,
+					// Only an explicit handoff confirms the current draft description.
+					...(opening?.again &&
+						!opening.from && { document: task.description }),
 				}
 			: undefined,
 	);

@@ -55,7 +55,7 @@ import {
 	reopen,
 	turnGuard,
 } from "./turn-requests.ts";
-import { draft, draftStarter } from "./work-drafts.ts";
+import { draft, draftStarter, messageStarter } from "./work-drafts.ts";
 
 function checkRevision(id: string, version: number) {
 	text(id);
@@ -190,6 +190,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 			startDraft: draftStarter(sql, host, owner, opener),
 			...(host.campaigns && {
 				startNextCampaign: draftStarter(sql, host, owner, opener, true),
+				startCampaign: messageStarter(sql, host, owner, opener),
 			}),
 			...campaignPages.view(transaction, speakerId, identity),
 			campaign(conversationId, taskId) {
@@ -306,7 +307,8 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 								throw new TaskLedgerError("denied");
 							if (
 								!issued &&
-								(row.work?.initial?.conversationId === conversationId ||
+								(row.campaign_enabled ||
+									row.work?.initial?.conversationId === conversationId ||
 									row.campaign_document !== null)
 							)
 								await checkOpening(tx, conversationId);

@@ -75,7 +75,7 @@ const queryPath = (path: string, query: string, cursor?: string) =>
 
 /** Each API issues its own cursor. One click advances each incomplete stream once.
  * A new filter, login or refreshed first page ends all outstanding continuations. */
-function usePages<P extends Page>(
+export function usePages<P extends Page>(
 	grant: TaskGrant,
 	cause: { depth: Map<string, number> },
 	path: string | undefined,

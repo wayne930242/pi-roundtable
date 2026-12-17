@@ -175,6 +175,7 @@ export class TaskConversations {
 		id: string,
 		parts: readonly string[],
 		claim: Claim,
+		campaign?: "followup" | "again",
 	): Promise<Response> {
 		const [conversationId, action, file] = parts;
 		const origin = request.headers.get("origin");
@@ -245,6 +246,41 @@ export class TaskConversations {
 			session.assignmentVersion !== task.assignmentVersion
 		)
 			throw conflict();
+		if (campaign) {
+			if (op.action !== "send" || !op.requestId || !book.startCampaign)
+				throw invalid();
+			const record = await book.closing?.(id, conversationId);
+			if (
+				!record ||
+				record.taskId !== id ||
+				record.conversationId !== conversationId ||
+				record.assignmentVersion !== session.assignmentVersion ||
+				record.agent !== session.agent
+			)
+				throw missing();
+			await recheck();
+			if (claim.veto()) throw missing();
+			if (campaign === "again") {
+				const start = book.startCampaign.bind(book);
+				const { text, requestId } = op;
+				const result = await this.#execute(() =>
+					start(task, {
+						from: conversationId,
+						text,
+						requestId,
+						recheck,
+						veto: claim.veto,
+					}),
+				);
+				await recheck();
+				if (claim.veto()) throw missing();
+				return json({
+					session: sessionView(result.session),
+					version: result.version,
+					status: result.status,
+				} satisfies TaskTurnView);
+			}
+		}
 		if (op.action === "stop") return this.#run(open, claim, task, session, op);
 		if (this.#running.has(conversationId)) throw conflict();
 		const submit = this.team.taskConversation?.withSubmission;
@@ -265,7 +301,15 @@ export class TaskConversations {
 					veto: claim.veto,
 				},
 				(version) =>
-					this.#run(open, claim, task, session, { ...op, requestId }, version),
+					this.#run(
+						open,
+						claim,
+						task,
+						session,
+						{ ...op, requestId },
+						version,
+						campaign,
+					),
 			);
 		} finally {
 			this.#running.delete(conversationId);
@@ -279,6 +323,7 @@ export class TaskConversations {
 		session: TaskSession,
 		op: SessionAction,
 		admittedVersion = task.version,
+		campaign?: "followup",
 	) {
 		const { book, recheck } = claim;
 		const { conversationId } = session;
@@ -322,12 +367,17 @@ export class TaskConversations {
 		};
 		const text =
 			op.action === "start" ? handoff(task, this.presentation) : op.text;
-		const result: Awaited<ReturnType<typeof conversation.run>> =
-			await this.#execute(() =>
-				op.action === "start"
-					? conversation.handoff(text, beforeDispatch, veto, op.requestId)
-					: conversation.run(text, beforeDispatch, veto, op.requestId),
-			);
+		const result = await this.#execute<
+			Awaited<ReturnType<typeof conversation.run>>
+		>(() => {
+			if (campaign === "followup") {
+				if (!conversation.followup || !op.requestId) throw missing();
+				return conversation.followup(text, beforeDispatch, veto, op.requestId);
+			}
+			return op.action === "start"
+				? conversation.handoff(text, beforeDispatch, veto, op.requestId)
+				: conversation.run(text, beforeDispatch, veto, op.requestId);
+		});
 		await recheck();
 		// Only the history API delivers content. Never serialize a runtime result or error.
 		return json({

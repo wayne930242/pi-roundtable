@@ -21,6 +21,7 @@ import type { Gate } from "../gate.ts";
 import { json } from "../http.ts";
 import { viewerOf } from "../web-app.ts";
 import { bodyOf, HttpError, optionalText } from "./api-http.ts";
+import { CampaignHistory, supportsHistory } from "./campaign-history.ts";
 import { CampaignPages } from "./campaign-pages.ts";
 import type { TaskConversations } from "./task-conversations.ts";
 import {
@@ -120,6 +121,7 @@ export class TaskApi {
 	readonly #pages = new TaskPages();
 	readonly #campaigns = new CampaignPages();
 	readonly #todos = new TodoRoutes();
+	readonly #history = new CampaignHistory();
 
 	constructor(
 		private readonly ledger: TaskLedger,
@@ -255,6 +257,45 @@ export class TaskApi {
 						parts.slice(kind === "todos" ? 4 : 6),
 					);
 				}
+				if (id && kind === "campaign-history" && supportsHistory(book)) {
+					const cid = parts[4],
+						action = parts[5];
+					const params = new URL(request.url).searchParams;
+					if (request.method === "GET" && parts.length <= 5)
+						return await this.#history.read(
+							params,
+							admission,
+							pageAccess,
+							id,
+							cid,
+						);
+					if (
+						request.method !== "POST" ||
+						!cid ||
+						parts.length !== 6 ||
+						params.size ||
+						(action !== "followup" && action !== "again")
+					)
+						throw missing();
+					const drafts = handoffs(true);
+					return await this.conversations.handle(
+						request,
+						id,
+						[cid, "send"],
+						{
+							owner,
+							book,
+							watchWork,
+							veto,
+							recheck: (check) =>
+								recheck(async () => {
+									await drafts.requireTask(id);
+									await check?.();
+								}),
+						},
+						action,
+					);
+				}
 				if (id && (kind === "campaigns" || kind === "closings")) {
 					if (request.method !== "GET" || parts.length > 5) throw missing();
 					return await this.#campaigns.read(
@@ -327,6 +368,8 @@ export class TaskApi {
 				}
 				return json({
 					...paging,
+					...(this.handoff &&
+						supportsHistory(book) && { campaigns: true as const }),
 					tasks: tasks.flatMap((task) => {
 						const view = work?.get(task.id);
 						return task.work && !view ? [] : [summary(task, view)];

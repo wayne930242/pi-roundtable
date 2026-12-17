@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type {
+	CampaignMessage,
 	TaskCreateInput,
 	TaskDetailView,
 	TaskSessionInput,
@@ -12,6 +13,7 @@ import type {
 	TaskUpdateInput,
 } from "../../src/api-types.ts";
 import { ApiFailure } from "./api.ts";
+import { type CampaignMode, campaignKey } from "./campaign-link.ts";
 import { translate as t } from "./messages.ts";
 import { currentRoute, navigate } from "./router.ts";
 import {
@@ -364,6 +366,69 @@ export function useTaskWrites(
 		if (!session || !task || !matchesTarget(action, session)) return false;
 		return turn(task, session, action.text);
 	};
+	function campaign(
+		target: TaskTarget,
+		mode: CampaignMode,
+		text: string,
+		requestId: string,
+	) {
+		if (
+			!current() ||
+			!session ||
+			!task ||
+			!matchesTarget(target, session) ||
+			!currentAssignment(task, session) ||
+			task.status !== "open" ||
+			!text.trim()
+		)
+			return Promise.resolve(false);
+		const key = targetKey(session);
+		const valid = () => authorized(`task:${task.id}`) && authorized(key);
+		if (!valid()) return Promise.resolve(false);
+		return once(
+			mode === "again" ? `repeat:${key}` : key,
+			async () => {
+				if (mode === "followup")
+					setPending((held) => new Map(held).set(key, requestId));
+				try {
+					const result = await grant.access<TaskTurnView>(
+						`${taskPath(task.id)}/campaign-history/${encodeURIComponent(session.conversationId)}/${mode}`,
+						undefined,
+						{ ...revision(task), text, requestId } satisfies CampaignMessage,
+					);
+					if (!valid()) return false;
+					if (mode === "followup") {
+						if (
+							!sameLink(session, result.session) ||
+							result.version !== task.version
+						)
+							return false;
+						if (result.unsaved) return "unsaved";
+					} else {
+						const next = prepared(task, result);
+						if (!next || !authorized(targetKey(result.session)) || !save(next))
+							return false;
+						if (result.status === "answered")
+							select(campaignKey(task.id, result.session.conversationId));
+					}
+					return (
+						result.status === "answered" ||
+						(mode === "followup" && result.status === "stopped")
+					);
+				} finally {
+					if (mode === "followup")
+						setPending((held) => {
+							const next = new Map(held);
+							next.delete(key);
+							return next;
+						});
+				}
+			},
+			() => {
+				if (board) setAvailability(board, key, false);
+			},
+		);
+	}
 	function stop(target: TaskTarget) {
 		if (
 			!task ||
@@ -400,6 +465,7 @@ export function useTaskWrites(
 		handoff,
 		change,
 		prepare: () => allocate("new"),
+		campaign,
 		start,
 		onFirst,
 		onSend,

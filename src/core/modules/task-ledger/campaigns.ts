@@ -26,6 +26,13 @@ async function authorizedBrief(
 	tx: TransactionSQL,
 	row: LiveLink,
 ): Promise<Campaign["brief"]> {
+	if (row.campaign_brief_version !== null && row.campaign_document !== null)
+		return {
+			version: row.campaign_brief_version,
+			title: "",
+			description: row.campaign_document,
+			handoff: "",
+		};
 	if (row.campaign_document !== null && row.standing_request_id) {
 		const [scheduled]: { version: number }[] =
 			await tx`SELECT s.brief_version AS version

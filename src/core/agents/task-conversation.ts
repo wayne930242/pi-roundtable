@@ -108,7 +108,7 @@ export async function openTaskConversation(
 		beforeDispatch?: () => Promise<void>,
 		veto?: (version: number | undefined) => boolean,
 		requestId?: string,
-		provenance?: "handoff",
+		mode?: "handoff" | "followup",
 	) =>
 		turns.taskInvocations.enqueue(
 			options.queue,
@@ -116,6 +116,7 @@ export async function openTaskConversation(
 			requestId,
 			async (turn) => {
 				if (typeof text !== "string") throw refused();
+				const provenance = mode === "handoff" ? mode : undefined;
 				const { speaker } = await check();
 				if (binding.guard && !(await turn.pending())) {
 					// Keep the caller's authenticated revision-conflict response, but never
@@ -194,7 +195,12 @@ export async function openTaskConversation(
 									turns.answerTask(
 										agent,
 										scope,
-										{ messages: 0, speaker: live.speaker, provenance },
+										{
+											messages: 0,
+											speaker: live.speaker,
+											provenance,
+											...(mode === "followup" && { followupSession: channel }),
+										},
 										text,
 										{
 											confirmed: approved && live.speaker.tier === speaker.tier,
@@ -259,6 +265,8 @@ export async function openTaskConversation(
 		channel,
 		run: (text, beforeDispatch, veto, requestId) =>
 			send(text, beforeDispatch, veto, requestId),
+		followup: (text, beforeDispatch, veto, requestId) =>
+			send(text, beforeDispatch, veto, requestId, "followup"),
 		handoff: (text, beforeDispatch, veto, requestId) =>
 			send(text, beforeDispatch, veto, requestId, "handoff"),
 		stop: (veto) => stop(veto),

@@ -105,6 +105,27 @@ export interface TaskTodoStartInput {
 export type TaskTodoStopInput = Pick<TaskTodoStartInput, "requestId">;
 export type TaskTodoTurnView = Pick<TaskTurnView, "status">;
 
+/** GET tasks/:id/campaign-history: one dispatch-ordered snapshot. Repeat the query
+ * and includeClosings=1 (when selected) with the opaque cursor. */
+export interface CampaignRow extends TaskCampaignView {
+	number: number;
+	closed: boolean;
+	preview: string;
+}
+export type CampaignHistoryView = {
+	campaigns: CampaignRow[];
+	total: number;
+	matches: number;
+} & Continuation;
+export interface CampaignRecord extends CampaignRow {
+	total: number;
+	closing: TaskClosingView | null;
+}
+/** POST tasks/:id/campaign-history/:conversationId/followup or /again. */
+export interface CampaignMessage extends TaskDraftStartInput {
+	text: string;
+}
+
 export type TaskWorkSource =
 	| (ArchivedSegment & { kind: "room" | "archive" })
 	| { kind: "task"; taskId: string; conversationId: string };
@@ -137,6 +158,8 @@ export interface TaskSummaryView {
 }
 
 export interface TasksView {
+	/** Host supports numbered history and explicit follow-up and repeat messages. */
+	campaigns?: true;
 	tasks: TaskSummaryView[];
 	rules: TaskRuleView[];
 	/** GET tasks with limit or cursor only. Repeat query, status and previews on each page. */

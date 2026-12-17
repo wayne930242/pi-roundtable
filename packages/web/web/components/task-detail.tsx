@@ -41,6 +41,7 @@ interface DetailProps
 	> {
 	phone: boolean;
 	branch?: ReactNode;
+	tabs?: ReactNode;
 	backRef: Ref<HTMLButtonElement>;
 	view?: TaskView;
 	selected?: TaskConversation;
@@ -332,6 +333,7 @@ export function TaskDetail(props: DetailProps) {
 						<span>{heading(view)}</span>
 					</div>
 				</div>
+				{props.tabs}
 				{source && <WorkOrigin source={source} />}
 				{viewer === "manager" && task.work && <UnsentDocument task={task} />}
 				{task.description && <p>{task.description}</p>}

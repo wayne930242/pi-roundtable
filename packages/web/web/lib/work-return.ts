@@ -7,6 +7,11 @@ import {
 } from "react";
 import type { TaskSessionView } from "../../src/api-types.ts";
 import { store, useSelector } from "./app-store.ts";
+import {
+	type CampaignMode,
+	type CampaignSearch,
+	campaignKey,
+} from "./campaign-link.ts";
 import { clearDrafts } from "./drafts.ts";
 import { hrefFor, type Route } from "./router.ts";
 import { signal } from "./signal.ts";
@@ -23,6 +28,7 @@ export type WorkSource =
 	| {
 			pane: "tasks";
 			taskId?: string;
+			campaigns?: true;
 			session?: Pick<
 				TaskSessionView,
 				"taskId" | "assignmentVersion" | "conversationId" | "agent"
@@ -40,8 +46,10 @@ export function workHref(source: WorkSource) {
 	if (source.pane === "tasks")
 		return hrefFor(
 			"tasks",
-			source.session?.conversationId ??
-				(source.taskId ? `task:${source.taskId}` : undefined),
+			source.campaigns && source.taskId
+				? campaignKey(source.taskId, source.session?.conversationId)
+				: (source.session?.conversationId ??
+						(source.taskId ? `task:${source.taskId}` : undefined)),
 		);
 	return hrefFor("");
 }
@@ -57,11 +65,15 @@ export interface TaskDraft {
 	status: "editing" | "sending" | "failed";
 	/** A late allocation found newer text in the destination composer. */
 	destination?: string;
+	/** Keep the same submission after an ambiguous campaign receipt. */
+	requestId?: string;
 }
 
 export function taskMemory() {
 	return {
 		drafts: new Map<string, TaskDraft>(),
+		campaignSearch: new Map<string, CampaignSearch>(),
+		campaignMode: new Map<string, CampaignMode>(),
 		handoffs: new Map<string, HandoffFields>(),
 		// New-task flows only. Never enumerate a source-bound draft in the chooser.
 		newTasks: new Map<string, string | null>(),
@@ -112,10 +124,17 @@ export function setAvailability(board: Board, key: string, available: boolean) {
 		board.titles.delete(key);
 		board.segments.delete(key);
 		board.drafts.delete(key);
+		board.campaignMode.delete(key);
+		if (key.startsWith("{"))
+			for (const mode of ["followup", "again"])
+				board.drafts.delete(JSON.stringify({ ...JSON.parse(key), mode }));
 		board.handoffs.delete(key);
 		if (key.startsWith("task:")) {
 			const id = key.slice(5);
 			board.choices.delete(id);
+			board.campaignSearch.delete(id);
+			for (const target of board.campaignMode.keys())
+				if (JSON.parse(target).taskId === id) board.campaignMode.delete(target);
 			for (const draft of board.handoffs.keys()) {
 				if (draft.startsWith("{") && JSON.parse(draft).taskId === id)
 					board.handoffs.delete(draft);
