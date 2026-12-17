@@ -74,10 +74,13 @@ const closed = { additionalProperties: false };
 const campaignInput = Type.Object(
 	{
 		action: Type.String({
-			enum: ["current", "report", "finish", "search", "get"],
+			enum: ["current", "report", "proposeStanding", "finish", "search", "get"],
 		}),
 		version: Type.Optional(version),
 		text: Type.Optional(Type.String()),
+		reason: Type.Optional(id),
+		suggestedSchedule: Type.Optional(id),
+		futureWork: Type.Optional(id),
 		result: Type.Optional(id),
 		evidence: Type.Optional(id),
 		unfinished: Type.Optional(Type.Array(id)),
@@ -118,6 +121,18 @@ async function rt(
 				);
 			return current(
 				await book.change({ id, version }, { kind: "progress", text }),
+			);
+		}
+		case "proposeStanding": {
+			only("reason", "suggestedSchedule", "futureWork");
+			const { reason, suggestedSchedule, futureWork } = input;
+			if (!book.proposeStanding) throw new ToolRefusal(unavailable);
+			if (!reason || !suggestedSchedule || !futureWork)
+				throw new ToolRefusal(
+					"Propose standing work with reason, suggestedSchedule and futureWork.",
+				);
+			return JSON.stringify(
+				await book.proposeStanding({ reason, suggestedSchedule, futureWork }),
 			);
 		}
 		case "finish": {
@@ -410,7 +425,7 @@ export function ledgerTools(
 			tool(
 				TASK_TOOL_GROUP,
 				"rt",
-				"This campaign only: current reads the pinned brief and progress; report writes progress with version from current and text. Explicitly finish once with result, evidence and unfinished (string array, [] if none); this does not complete the task. Search same-task closings including predecessors with search (optional literal query, limit 1–100, default 10; repeat query with cursor, omit cursor to refresh). Use get with a conversationId from search for one closing, never a transcript.",
+				"This campaign only: current reads the pinned brief and progress; report writes progress with version from current and text. Use proposeStanding with reason, suggestedSchedule and futureWork to request a standing task, never to authorize or schedule it. While pending, keep working but do not finish with open todos. Explicitly finish once with result, evidence and unfinished (string array, [] if none); this does not complete the task. Search same-task closings including predecessors with search (optional literal query, limit 1–100, default 10; repeat query with cursor, omit cursor to refresh). Use get with a conversationId from search for one closing, never a transcript.",
 				campaignInput,
 				rt,
 			),

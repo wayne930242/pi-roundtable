@@ -15,6 +15,7 @@ import {
 } from "../modules/task-ledger/schema.ts";
 import { ledgerService } from "../modules/task-ledger/service.ts";
 import { ledgerTools } from "../modules/task-ledger/session-tools.ts";
+import { standingRequestsMigration } from "../modules/task-ledger/standing-schema.ts";
 import { campaignTodosMigration } from "../modules/task-ledger/todo-schema.ts";
 import type { RoundtablePlugin } from "../plugin-api/plugin.ts";
 import { AGENTS, IDENTITY, SCHEDULES } from "../plugin-api/services.ts";
@@ -45,6 +46,7 @@ export function taskLedger({
 			campaignAdmissionMigration,
 			campaignClosingsMigration,
 			campaignTodosMigration,
+			standingRequestsMigration,
 		],
 		requires: autoArchive ? [AGENTS, IDENTITY, SCHEDULES] : [AGENTS, IDENTITY],
 		provides: [TASK_LEDGER],

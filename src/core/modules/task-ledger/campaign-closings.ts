@@ -6,6 +6,7 @@ import type { campaignAccess } from "./campaign-access.ts";
 import { text } from "./commands.ts";
 import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
 import type { PageCursors } from "./list-pages.ts";
+import { checkStandingClosing } from "./standing-requests.ts";
 
 type Close = NonNullable<TaskLedgerView["closeCampaign"]>;
 type Closing = Awaited<ReturnType<Close>>;
@@ -70,6 +71,7 @@ async function save(
 			throw new TaskLedgerError("conflict");
 		return original;
 	}
+	await checkStandingClosing(tx, conversationId);
 	await check?.(tx, { team, owner, taskId, conversationId });
 	await tx`INSERT INTO ledger_campaign_closings (conversation_id, result, evidence, unfinished)
 		VALUES (${conversationId}, ${result}, ${evidence}, ${unfinished}::jsonb)`;

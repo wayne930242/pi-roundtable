@@ -39,6 +39,8 @@ import {
 	visible,
 } from "./reads.ts";
 import { lostRuns, runnerRecovery } from "./recovery.ts";
+import type { StandingPosition } from "./standing-records.ts";
+import { standingOperations } from "./standing-requests.ts";
 import type { CardEvent } from "./status-flow.ts";
 import { project, projectAvailability, statusCards } from "./status-store.ts";
 import { todoAccess } from "./todo-access.ts";
@@ -75,6 +77,7 @@ function listFilters({
 export function ledgerService(sql: SQL, host: LedgerHost) {
 	const pages = new TaskPages();
 	const closingPages = new PageCursors<string>();
+	const standingPages = new PageCursors<StandingPosition>();
 	const todoPages = new PageCursors<string>();
 	const dispatch = todoDispatch(sql, host);
 	const listeners = new Set<(book: Book) => Promise<void>>();
@@ -142,6 +145,14 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		const scoped: TaskLedgerView = {
 			...todoOperations(host, todos),
 			...dispatch.controls(todos, speakerId, identity),
+			...standingOperations(
+				host,
+				campaign,
+				transaction,
+				standingPages,
+				speakerId,
+				identity,
+			),
 			...closingOperations(
 				host,
 				campaign,

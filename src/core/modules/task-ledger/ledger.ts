@@ -199,6 +199,65 @@ export interface TaskLedgerView {
 			>[];
 		} & ({ more: true; cursor: string } | { more: false; cursor?: never })
 	>;
+	/** A live assigned campaign may suggest standing work, not authorize it. Identical
+	 * retries return only this receipt, even after a refusal. No schedule is created. */
+	proposeStanding?(input: {
+		reason: string;
+		suggestedSchedule: string;
+		futureWork: string;
+	}): Promise<{ id: string; taskId: string; conversationId: string }>;
+	/** Owner only. Use a fresh request UUID. An optional explicit campaign is the
+	 * origin to protect from premature closing, never a choice of work to transfer. */
+	requestStanding?(input: {
+		taskId: string;
+		requestId: string;
+		conversationId?: string;
+	}): Promise<
+		NonNullable<
+			Awaited<ReturnType<NonNullable<TaskLedgerView["standingRequest"]>>>
+		>
+	>;
+	/** Owner only. Replay the same decision at the original revision. No work is closed. */
+	dismissStanding?(
+		request: { id: string; version: number },
+		decision: "refuse" | "cancel",
+	): ReturnType<NonNullable<TaskLedgerView["requestStanding"]>>;
+	/** Managers only. An owner request without an origin names no campaign. */
+	standingRequest?(
+		id: string,
+	): Promise<
+		| ({ id: string; taskId: string; createdAt: Date } & (
+				| {
+						agent: null;
+						conversationId: string | null;
+						reason: null;
+						suggestedSchedule: null;
+						futureWork: null;
+				  }
+				| ({ agent: string; conversationId: string } & Parameters<
+						NonNullable<TaskLedgerView["proposeStanding"]>
+				  >[0])
+		  ) &
+				(
+					| { status: "pending"; version: 1; decidedAt: null }
+					| { status: "refused" | "cancelled"; version: 2; decidedAt: Date }
+				))
+		| undefined
+	>;
+	/** Managers only, newest first. Literal search of the three proposal fields.
+	 * Repeat filters with the cursor; refresh to include newer requests. */
+	listStandingRequestsPage?(filter: {
+		taskId?: string;
+		query?: string;
+		limit: number;
+		cursor?: string;
+	}): Promise<
+		{
+			requests: Awaited<
+				ReturnType<NonNullable<TaskLedgerView["requestStanding"]>>
+			>[];
+		} & ({ more: true; cursor: string } | { more: false; cursor?: never })
+	>;
 	/** Campaign todos are not tasks or messages. Only managers and the current item
 	 * assignee can read one. Dependencies name only other visible items. */
 	todo?(id: string): Promise<

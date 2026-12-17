@@ -51,6 +51,7 @@
 		"task-ledger/campaign-admission",
 		"task-ledger/campaign-closings",
 		"task-ledger/campaign-todos",
+		"task-ledger/standing-requests",
 		"coding/settings",
 		"line/inbox",
 		"line/messages",

@@ -1,0 +1,5 @@
+stateDiagram-v2
+    [*] --> pending: propose (campaign)
+    [*] --> pending: initiate (owner)
+    pending --> refused: refuse (owner)
+    pending --> cancelled: cancel (owner)

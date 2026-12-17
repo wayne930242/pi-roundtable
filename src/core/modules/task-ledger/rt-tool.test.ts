@@ -43,6 +43,12 @@ const finish = {
 	evidence: "Table %_A",
 	unfinished: ["Confirm the date"],
 };
+const propose = {
+	action: "proposeStanding",
+	reason: "PRIVATE_REASON",
+	suggestedSchedule: "weekly",
+	futureWork: "check each draft",
+};
 const current = { action: "current" };
 const search = { action: "search", query: "%_a", limit: 1 };
 const get = (conversationId: string) => ({ action: "get", conversationId });
@@ -379,6 +385,7 @@ describeDb("rt on an assigned campaign turn", () => {
 			for (const args of [
 				current,
 				report(b.task.version),
+				propose,
 				finish,
 				search,
 				get(a.id),
@@ -435,6 +442,7 @@ describeDb("rt on an assigned campaign turn", () => {
 				for (const args of [
 					current,
 					report(version),
+					propose,
 					finish,
 					search,
 					get(a.id),
@@ -444,7 +452,11 @@ describeDb("rt on an assigned campaign turn", () => {
 			await Promise.allSettled([
 				handle.run("check", undefined, undefined, key),
 			]);
-			expect(results).toHaveLength(5);
+			expect(results).toHaveLength(6);
+			expect(await h.book.listStandingRequestsPage?.({ limit: 1 })).toEqual({
+				requests: [],
+				more: false,
+			});
 			for (const result of results)
 				expect(result).toMatchObject({
 					isError: true,
