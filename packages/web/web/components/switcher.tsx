@@ -78,6 +78,17 @@ export function useSwitcher(enabled: boolean): {
 	const after = useRef<(() => void) | undefined>(undefined);
 	const returnTo = useRef<Element | null>(null);
 
+	// Keep the committed open state on cancellation. Clear the painted offset
+	// in the same frame as the next state, even if the drag never rendered.
+	const release = useCallback(() => {
+		swipe.current = undefined;
+		if (!live.current) return false;
+		live.current = false;
+		setDragging(false);
+		setLifts((count) => count + 1);
+		return true;
+	}, []);
+
 	const commitOpen = useCallback(() => {
 		if (!pushed.current) {
 			window.history.pushState(ENTRY, "", window.location.href);
@@ -87,20 +98,25 @@ export function useSwitcher(enabled: boolean): {
 		setOpen(true);
 	}, []);
 
-	const close = useCallback((then?: () => void) => {
-		if (!pushed.current) {
-			setOpen(false);
-			then?.();
-			return;
-		}
-		after.current = then;
-		window.history.back();
-	}, []);
+	const close = useCallback(
+		(then?: () => void) => {
+			release();
+			if (!pushed.current) {
+				setOpen(false);
+				then?.();
+				return;
+			}
+			after.current = then;
+			window.history.back();
+		},
+		[release],
+	);
 
 	// The step back off the drawer's entry (the system Back, or `close`) is what closes it.
 	useEffect(() => {
 		const onPop = () => {
 			if (pushed.current && !onEntry()) {
+				release();
 				pushed.current = false;
 				setOpen(false);
 				const then = after.current;
@@ -121,15 +137,13 @@ export function useSwitcher(enabled: boolean): {
 				else window.history.replaceState(null, "", window.location.href);
 			}
 		};
-	}, [work]);
+	}, [work, release]);
 
 	useEffect(() => {
 		if (!work || enabled) return;
-		swipe.current = undefined;
-		live.current = false;
-		setDragging(false);
 		if (open) close();
-	}, [work, enabled, open, close]);
+		else release();
+	}, [work, enabled, open, close, release]);
 
 	// A drawer that is open takes focus, and gives it back when it closes.
 	useEffect(() => {
@@ -155,14 +169,8 @@ export function useSwitcher(enabled: boolean): {
 		const finish = (event: PointerEvent<HTMLElement>) => {
 			const current = swipe.current;
 			if (!current || current.pointer !== event.pointerId) return;
-			swipe.current = undefined;
-			if (!live.current) return;
-			live.current = false;
+			if (!release()) return;
 			const opens = current.swipe.finish(event.timeStamp);
-			// The finger's place stays painted until the drawer's new state is drawn (see the layout
-			// effect below): cleared now, the panel would jump shut for a frame and slide out again.
-			setDragging(false);
-			setLifts((count) => count + 1);
 			if (opens === undefined) return;
 			if (opens) commitOpen();
 			else if (from === "open") {
@@ -178,7 +186,7 @@ export function useSwitcher(enabled: boolean): {
 				if (from === "closed" && (!enabled || open)) return;
 				// A second finger ends the swipe.
 				if (swipe.current) {
-					swipe.current = undefined;
+					release();
 					return;
 				}
 				if (from === "closed" && overPage(event.target, event.currentTarget))
@@ -210,7 +218,9 @@ export function useSwitcher(enabled: boolean): {
 				paint(moved.progress);
 			},
 			onPointerUp: finish,
-			onPointerCancel: finish,
+			onPointerCancel(event) {
+				if (swipe.current?.pointer === event.pointerId) release();
+			},
 		};
 	};
 
