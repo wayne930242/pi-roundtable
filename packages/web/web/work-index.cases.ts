@@ -4,6 +4,48 @@ import { navigate } from "./lib/router.ts";
 import type { WorkFixture } from "./work-index.test.tsx";
 
 export function workCases(fixture: () => WorkFixture) {
+	test("fresh listings can restore a missing Files destination but not its draft", async () => {
+		const {
+			boot,
+			config,
+			base,
+			json,
+			source,
+			openSource,
+			type,
+			shown,
+			page,
+			changed,
+			find,
+		} = fixture();
+		let denied = false;
+		let hits = 0;
+		await boot("/app/tasks", config, 390, (path, q) => {
+			if (path === base && denied) return json({}, 404);
+			if (path === "api/tasks/sources") {
+				if (!denied && q.get("query") === "Cobalt") hits++;
+				return json({ entries: denied ? [] : [source], more: false });
+			}
+		});
+		await openSource();
+		await type("textarea", "Private, do not restore");
+		denied = true;
+		await page.act(() => navigate("workspace"));
+		await shown(".ws-page");
+		const home = await shown(".work-back");
+		expect(home.getAttribute("href")).toBe("/app/");
+		await page.click(home);
+		await shown("[data-primary] .room-head h1");
+		denied = false;
+		await page.click(await shown('.room-head a[href="/app/tasks"]'));
+		await shown(".task-index");
+		await type(".task-index input", "Cobalt");
+		await changed();
+		expect(hits).toBeGreaterThan(0);
+		expect(find(".task-index")?.textContent).toContain(source.displayName);
+		await openSource();
+		expect((find("textarea") as HTMLTextAreaElement).value).toBe("");
+	});
 	test("a refresh started before a page denial cannot restore the segment", async () => {
 		const {
 			boot,
