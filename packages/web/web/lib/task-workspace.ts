@@ -1,5 +1,5 @@
 import type { CharacterSpec } from "pi-roundtable/characters";
-import type { TaskWorkSource } from "../../src/api-types.ts";
+import type { TaskWorkSource, TaskWorkView } from "../../src/api-types.ts";
 
 export interface TaskTarget {
 	taskId: string;
@@ -38,6 +38,7 @@ export interface WorkspaceTask {
 	progress?: string;
 	handoff?: string;
 	source?: TaskWorkSource;
+	work?: TaskWorkView;
 	conversations: readonly TaskConversation[];
 	events?: readonly { version: number; at: string; by: string; text: string }[];
 }
@@ -84,7 +85,7 @@ export interface TaskWorkspaceProps {
 	/** An unlinked draft moves only to the session the server actually allocated. */
 	onFirst?(
 		text: string,
-		attach: (target: TaskTarget) => void,
+		attach: (target: TaskTarget | Omit<TaskTarget, "conversationId">) => void,
 	): Promise<TaskSendResult>;
 	busy?: ReadonlySet<string>;
 	onRetry?(): void;

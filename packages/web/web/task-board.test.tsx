@@ -450,6 +450,7 @@ test("blank creation and assigning a rule never run a turn; only real first text
 	};
 	await boot();
 	await click("New task");
+	await click("Blank task");
 	expect(text()).toContain("Let The guide decide");
 	await click("Create");
 	expect(posts).toEqual([

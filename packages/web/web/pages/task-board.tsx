@@ -1,10 +1,12 @@
 import { useLayoutEffect, useMemo, useState } from "react";
 import type { TaskSummaryView } from "../../src/api-types.ts";
+import { HandoffEditor } from "../components/handoff-editor.tsx";
 import { Loading } from "../components/states.tsx";
 import { TaskActions } from "../components/task-actions.tsx";
 import { TaskRuleSheet } from "../components/task-rule-sheet.tsx";
 import { WorkDetail } from "../components/work-detail.tsx";
 import { WorkIndex } from "../components/work-index.tsx";
+import { NewTask, type NewWork } from "../components/work-new.tsx";
 import { useSelector } from "../lib/app-store.ts";
 import { useConfig } from "../lib/config.ts";
 import { installStyle } from "../lib/lazy-style.ts";
@@ -17,11 +19,13 @@ import { useTaskBook } from "../lib/task-board-reads.ts";
 import { useTaskWrites } from "../lib/task-board-writes.ts";
 import { keyForTask, taskView } from "../lib/task-view.ts";
 import type { TaskAction } from "../lib/task-workspace.ts";
+import { HandoffContext } from "../lib/work-handoff.ts";
 import { useWorkPages } from "../lib/work-pages.ts";
 import { taskMemory, useWorkVisit } from "../lib/work-return.ts";
 import { segmentKey, segmentLink } from "../lib/work-segment.ts";
 import css from "../styles/task-board.css" with { type: "text" };
 import workspaceCss from "../styles/task-workspace.css" with { type: "text" };
+import handoffCss from "../styles/work-handoff.css" with { type: "text" };
 import workCss from "../styles/work-index.css" with { type: "text" };
 import { TaskWorkspace } from "./task-workspace.tsx";
 
@@ -41,6 +45,7 @@ export default function TaskBoardPage(props: BoardProps) {
 }
 
 type Sheet =
+	| { mode: "new"; panel: NewWork; routeKey?: string }
 	| { mode: "create" }
 	| { mode: "menu" | "assign"; original: TaskSummaryView; routeKey?: string };
 
@@ -48,6 +53,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	installStyle("task-board", css);
 	installStyle("task-workspace", workspaceCss);
 	installStyle("work-index", workCss);
+	installStyle("work-handoff", handoffCss);
 	const phone = useMedia("(max-width: 1023px)");
 	const config = useConfig();
 	const mainLabel = useSelector((state) => {
@@ -88,7 +94,9 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		} else memory.last = { pane: "tasks" };
 	}, [memory, denied, task, session, segment, rail]);
 	const [sheet, setSheet] = useState<Sheet | undefined>(() =>
-		!rail && memory?.board.create ? { mode: "create" } : undefined,
+		!rail && memory?.board.create
+			? { mode: "new", panel: { kind: "choose" }, routeKey }
+			: undefined,
 	);
 	useLayoutEffect(() => {
 		if (memory && !rail) memory.board.create = false;
@@ -102,7 +110,8 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		sheet &&
 		sheet.mode !== "create" &&
 		(sheet.routeKey !== routeKey ||
-			(!suspended &&
+			(sheet.mode !== "new" &&
+				!suspended &&
 				(sheet.original.id !== task?.id ||
 					sheet.original.assignmentVersion !== task.assignmentVersion)))
 	)
@@ -114,7 +123,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 			case "back":
 				return navigate("tasks");
 			case "blank":
-				return setSheet({ mode: "create" });
+				return setSheet({ mode: "new", panel: { kind: "choose" }, routeKey });
 			case "switch":
 			case "open":
 				return navigate("tasks", keyForTask(input.selection));
@@ -201,6 +210,27 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 				)}
 			</div>
 		);
+	const panel =
+		sheet?.mode === "new" && sheet.routeKey === routeKey
+			? sheet.panel
+			: undefined;
+	const chooser = panel && (
+		<NewTask
+			panel={panel}
+			close={close}
+			show={(panel) => setSheet({ mode: "new", panel, routeKey })}
+			ordinary={() => setSheet({ mode: "create" })}
+		/>
+	);
+	const overlay = phone && panel?.kind === "choose";
+	const editor = task?.work && !task.work.initial && task.status === "open" && (
+		<HandoffEditor
+			key={task.id}
+			original={task}
+			onClose={() => navigate("tasks")}
+			onMenu={() => setSheet({ mode: "menu", original: task, routeKey })}
+		/>
+	);
 	return (
 		<>
 			{!data.grant.connected ? (
@@ -235,38 +265,46 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 					{data.checking ? (
 						<Loading />
 					) : (
-						<TaskWorkspace
-							index={index}
-							segment={
-								segment && (
-									<WorkDetail
-										key={routeKey}
-										link={segment}
-										grant={data.grant}
-										phone={phone}
-									/>
-								)
-							}
-							mainLabel={mainLabel}
-							viewer="manager"
-							tasks={workspaceTasks(
-								book,
-								data.cards,
-								data.detail,
-								config.timeZone,
-								writes.busy,
-								history,
-							)}
-							selection={selection}
-							history={history}
-							busy={writes.busy}
-							onAction={action}
-							onSend={writes.onSend}
-							onFirst={writes.onFirst}
-							onRetry={data.refresh}
-						/>
+						<HandoffContext.Provider
+							value={{ rules: book.rules, writes, phone }}
+						>
+							<TaskWorkspace
+								index={index}
+								segment={
+									(!overlay && chooser) ||
+									editor ||
+									(segment && (
+										<WorkDetail
+											key={routeKey}
+											link={segment}
+											grant={data.grant}
+											phone={phone}
+										/>
+									))
+								}
+								mainLabel={mainLabel}
+								viewer="manager"
+								tasks={workspaceTasks(
+									book,
+									data.cards,
+									data.detail,
+									config.timeZone,
+									writes.busy,
+									history,
+								)}
+								selection={selection}
+								history={history}
+								busy={writes.busy}
+								onAction={action}
+								onSend={writes.onSend}
+								onFirst={writes.onFirst}
+								onRetry={data.refresh}
+							/>
+							{overlay && chooser}
+						</HandoffContext.Provider>
 					)}
 					{sheet &&
+						sheet.mode !== "new" &&
 						(sheet.mode === "create" ? (
 							<TaskRuleSheet
 								mainLabel={mainLabel}

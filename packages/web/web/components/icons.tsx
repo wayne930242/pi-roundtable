@@ -14,6 +14,8 @@ const PATHS = {
 	// Dots with a body: a zero-length stroke is a dot as thin as the lines, lighter than the plus beside it.
 	more: "M3.9 12a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0-2.2 0ZM10.9 12a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0-2.2 0ZM17.9 12a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0-2.2 0Z",
 	back: "M15 5l-7 7 7 7",
+	branch:
+		"M6 8v8M6 16c0-6 12-2 12-8M3 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M15 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M3 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
 	send: "M12 19V5M5 12l7-7 7 7",
 	stop: "M7 7h10v10H7z",
 	attach:

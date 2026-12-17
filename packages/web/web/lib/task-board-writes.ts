@@ -22,12 +22,19 @@ import {
 	taskPath,
 } from "./task-board-model.ts";
 import type { useTaskBook } from "./task-board-reads.ts";
-import { canStart, keyForTask, matchesTarget, targetKey } from "./task-view.ts";
+import {
+	canStart,
+	initialAssignment,
+	keyForTask,
+	matchesTarget,
+	targetKey,
+} from "./task-view.ts";
 import type {
 	TaskSendResult,
 	TaskTarget,
 	TaskWorkspaceProps,
 } from "./task-workspace.ts";
+import { type DocumentWrite, persistDocument } from "./work-handoff.ts";
 
 type Book = ReturnType<typeof useTaskBook>;
 const revision = ({
@@ -37,7 +44,7 @@ const revision = ({
 
 /** Locks are by exact conversation, not task. Preparing a link and stopping each have their own lock. */
 export function useTaskWrites(
-	{ grant, task, session, cards, save, refresh }: Book,
+	{ grant, task, session, cards, save, refresh, recheck }: Book,
 	routeKey: string | undefined,
 	sheet: object | undefined,
 ) {
@@ -51,19 +58,22 @@ export function useTaskWrites(
 		new Map(),
 	);
 	const [error, setError] = useState<string>();
-	function select(key: string) {
+	function current() {
 		const route = currentRoute();
-		if (
+		return (
 			activeSheet.current === sheet &&
 			grant.active() &&
 			route.pane === "tasks" &&
 			route.key === routeKey
-		)
-			navigate("tasks", key);
+		);
+	}
+	function select(key: string) {
+		if (current()) navigate("tasks", key);
 	}
 	async function once<T extends TaskSendResult>(
 		key: string,
 		write: () => Promise<T>,
+		privateWrite = false,
 	) {
 		if (!grant.active() || locks.current.has(key)) return false;
 		locks.current.add(key);
@@ -75,6 +85,13 @@ export function useTaskWrites(
 				setError(t("Check the task before trying again."));
 			return ok;
 		} catch (failure) {
+			if (
+				privateWrite &&
+				failure instanceof ApiFailure &&
+				failure.status === 404
+			)
+				grant.deny();
+			if (privateWrite && grant.active() && key !== "create") recheck();
 			if (grant.active())
 				setError(
 					failure instanceof ApiFailure && failure.status === 409
@@ -125,7 +142,11 @@ export function useTaskWrites(
 		const start = text === undefined;
 		if (
 			!currentAssignment(source, link) ||
-			(start ? source.status !== "open" || !canStart(source) : !text.trim())
+			(start
+				? source.status !== "open" ||
+					initialAssignment(source) ||
+					!canStart(source)
+				: !text.trim())
 		)
 			return false;
 		const action = start
@@ -158,17 +179,18 @@ export function useTaskWrites(
 	async function allocate(
 		kind: "new" | "start" | "first",
 		first?: { text: string; attach(link: TaskTarget): void },
+		source = task,
 	) {
 		if (
-			!task?.assignee ||
-			task.status !== "open" ||
-			(kind === "start" && !canStart(task))
+			!source?.assignee ||
+			source.status !== "open" ||
+			initialAssignment(source) ||
+			(kind === "start" && !canStart(source))
 		)
 			return false;
-		const source = task;
 		const requestId = kind === "new" ? undefined : crypto.randomUUID();
 		let started: Promise<TaskSendResult> | undefined;
-		const linked = await once(`prepare:${task.id}`, async () => {
+		const linked = await once(`prepare:${source.id}`, async () => {
 			const receipt = await grant.access<TaskSessionReceipt>(
 				`${taskPath(source.id)}/sessions`,
 				undefined,
@@ -185,6 +207,123 @@ export function useTaskWrites(
 		});
 		return started ?? linked;
 	}
+	function direct(
+		assignee: string,
+	): NonNullable<TaskWorkspaceProps["onFirst"]> {
+		return async (text, attach) => {
+			let created: TaskDetailView | undefined;
+			if (!current() || !text.trim()) return false;
+			await once(
+				"create",
+				async () => {
+					const result = await grant.access<TaskDetailView>(
+						"tasks",
+						undefined,
+						{ assignee } satisfies TaskCreateInput,
+					);
+					if (
+						!result.id ||
+						result.assignee !== assignee ||
+						result.work ||
+						result.status !== "open" ||
+						result.sessions.length ||
+						result.version !== 1 ||
+						result.assignmentVersion !== 1
+					)
+						return false;
+					save(result);
+					created = result;
+
+					return true;
+				},
+				true,
+			);
+			if (!created) return false;
+			let linked = false;
+			const result =
+				current() &&
+				(await allocate(
+					"first",
+					{
+						text,
+						attach(target) {
+							linked = true;
+							attach(target);
+						},
+					},
+					created,
+				));
+			if (!linked && grant.active()) {
+				attach({
+					taskId: created.id,
+					assignmentVersion: created.assignmentVersion,
+				});
+				select(keyForTask({ taskId: created.id }));
+			}
+			return result;
+		};
+	}
+	const [openings, setOpenings] = useState(
+		new Map<
+			string,
+			{ grant: Book["grant"]; requestId: string; source: TaskSummaryView }
+		>(),
+	);
+	function confirm(source: TaskSummaryView) {
+		const requestId = crypto.randomUUID();
+		void once(
+			`opening:${source.id}`,
+			async () => {
+				setOpenings((held) =>
+					new Map(held).set(source.id, { grant, requestId, source }),
+				);
+				try {
+					const result = await grant.access<TaskTurnView>(
+						`${taskPath(source.id)}/start`,
+						undefined,
+						{ ...revision(source), requestId },
+					);
+					return (
+						currentAssignment(source, result.session) &&
+						result.version === source.version + 1 &&
+						(result.status === "answered" || result.status === "stopped")
+					);
+				} finally {
+					setOpenings((held) => {
+						const next = new Map(held);
+						next.delete(source.id);
+						return next;
+					});
+				}
+			},
+			true,
+		);
+	}
+	function handoff(input: DocumentWrite, accepted: () => void) {
+		return once(
+			input.original ? `task:${input.original.id}` : "create",
+			async () => {
+				const saved = await persistDocument(grant, input, current);
+				save(saved);
+				accepted();
+				if (input.start && current()) confirm(saved);
+				if (!input.original) select(keyForTask({ taskId: saved.id }));
+				return true;
+			},
+			true,
+		);
+	}
+	const initial = task?.work?.initial;
+	const opening = task && openings.get(task.id);
+	const live =
+		opening?.grant === grant &&
+		initial &&
+		session &&
+		initial.conversationId === session.conversationId &&
+		currentAssignment(opening.source, session) &&
+		initial.version === opening.source.version
+			? opening.requestId
+			: undefined;
 	function start(target?: TaskTarget) {
 		if (!target) return allocate("start");
 		if (!session || !task || !matchesTarget(session, target)) return false;
@@ -205,7 +344,7 @@ export function useTaskWrites(
 		)
 			return;
 		// Use this render's binding, not a lookup after transport or a newer status frame.
-		const local = pending.get(targetKey(target));
+		const local = pending.get(targetKey(target)) ?? live;
 		const card = cards.find(
 			(c) => matchesTarget(c, target) && c.agent === session.agent,
 		);
@@ -228,13 +367,15 @@ export function useTaskWrites(
 	}
 	return {
 		create,
+		direct,
+		handoff,
 		change,
 		prepare: () => allocate("new"),
 		start,
 		onFirst,
 		onSend,
 		stop,
-		busy,
+		busy: live && session ? new Set(busy).add(targetKey(session)) : busy,
 		error,
 		clearError: () => setError(undefined),
 	};

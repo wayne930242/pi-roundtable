@@ -192,7 +192,12 @@ export function workspaceTasks(
 					agent: agent(session.agent),
 					title: t("Conversation {number}", { number: index + 1 }),
 					state: activity,
-					invoked: !!(count || card || activity === "working"),
+					invoked: !!(
+						count ||
+						card ||
+						activity === "working" ||
+						task.work?.initial?.conversationId === session.conversationId
+					),
 					readOnly:
 						!byName.has(session.agent) ||
 						card?.status === "reassigned" ||
@@ -213,6 +218,7 @@ export function workspaceTasks(
 			handoff: task.handoff,
 			progress: task.progress,
 			source: task.work?.source,
+			work: task.work,
 			updated:
 				dayKey(task.updatedAt, timeZone) === day
 					? clock(task.updatedAt, timeZone)

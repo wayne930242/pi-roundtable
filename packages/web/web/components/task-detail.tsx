@@ -1,10 +1,10 @@
-import type { Ref } from "react";
+import { type ReactNode, type Ref, useState } from "react";
 import { plural, translate as t } from "../lib/messages.ts";
-import { hrefFor } from "../lib/router.ts";
 import {
 	canStart,
 	conversationCount,
 	groupLabel,
+	initialAssignment,
 	matchesTarget,
 	stateLabel,
 	type TaskView,
@@ -16,8 +16,7 @@ import type {
 	TaskMessage,
 	TaskWorkspaceProps,
 } from "../lib/task-workspace.ts";
-import { useWorkVisit } from "../lib/work-return.ts";
-import { segmentKey } from "../lib/work-segment.ts";
+import { WorkOrigin } from "./handoff-editor.tsx";
 import { Icon } from "./icons.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
 import {
@@ -26,6 +25,7 @@ import {
 	type useTaskDrafts,
 } from "./task-composer.tsx";
 import { TaskPortrait } from "./task-index.tsx";
+import { BranchText, BranchTools } from "./work-branch.tsx";
 
 interface DetailProps
 	extends Pick<
@@ -33,6 +33,7 @@ interface DetailProps
 		"viewer" | "onAction" | "history" | "onFirst" | "busy" | "onRetry"
 	> {
 	phone: boolean;
+	branch?: ReactNode;
 	backRef: Ref<HTMLButtonElement>;
 	view?: TaskView;
 	selected?: TaskConversation;
@@ -47,6 +48,7 @@ function TaskHeader({
 	backRef,
 	busy,
 	selected,
+	branch,
 }: DetailProps) {
 	const manage = viewer === "manager";
 	return (
@@ -65,7 +67,9 @@ function TaskHeader({
 			)}
 			{manage && view && (
 				<>
+					{branch}
 					{view.task.status === "open" &&
+						!initialAssignment(view.task) &&
 						view.current.length > 0 &&
 						(!selected || view.current.includes(selected)) && (
 							<button
@@ -161,14 +165,24 @@ function ConversationList({
 function TaskMessages({
 	chat,
 	messages,
+	raw,
+	document,
 }: {
+	raw: boolean;
+	document?: string;
 	chat: TaskConversation;
 	messages: readonly TaskMessage[];
 }) {
 	return (
 		<section className="task-history">
 			<h3>{t("Latest messages in “{title}”", { title: chat.title })}</h3>
-			{!messages.length && <p>{t("No messages yet.")}</p>}
+			{document && messages[0]?.from !== "handoff" && (
+				<div className="task-message">
+					<span>{t("Handoff")}</span>
+					<div className="work-text">{document}</div>
+				</div>
+			)}
+			{!messages.length && !document && <p>{t("No messages yet.")}</p>}
 			{messages.map((message) => (
 				<div key={message.id} className="task-message">
 					<span>
@@ -182,7 +196,13 @@ function TaskMessages({
 								: t("You")}
 					</span>
 					<div>
-						<MessageMarkdown source={message.text} />
+						<BranchText message={message} raw={raw}>
+							{message.from === "handoff" ? (
+								<div className="work-text">{message.text}</div>
+							) : (
+								<MessageMarkdown source={message.text} />
+							)}
+						</BranchText>
 						{message.files?.map((file) => (
 							<a
 								className="task-file"
@@ -220,7 +240,7 @@ function heading(view: TaskView) {
 
 export function TaskDetail(props: DetailProps) {
 	const { view, phone, selected, draft, onAction, viewer } = props;
-	const board = useWorkVisit()?.memory.board;
+	const [raw, setRaw] = useState(false);
 	if (!view)
 		return (
 			<div className="task-detail">
@@ -242,7 +262,8 @@ export function TaskDetail(props: DetailProps) {
 		selected &&
 		current.includes(selected) &&
 		!selected.readOnly;
-	const fresh = editable && !current.length && !selected;
+	const fresh =
+		editable && !initialAssignment(task) && !current.length && !selected;
 	const preparing = props.busy?.has(`prepare:${task.id}`) ?? false;
 	const running = writable && live && selected.state === "working";
 	const empty =
@@ -252,11 +273,33 @@ export function TaskDetail(props: DetailProps) {
 		history &&
 		"messages" in history &&
 		!history.messages.length &&
+		!initialAssignment(task) &&
 		!running;
 	const target = { taskId: task.id, assignmentVersion: task.assignmentVersion };
 	return (
 		<section className="task-detail" aria-label={view.title}>
-			<TaskHeader {...props} />
+			<TaskHeader
+				{...props}
+				branch={
+					selected &&
+					history &&
+					"messages" in history && (
+						<BranchTools
+							key={targetKey(selected)}
+							source={{
+								kind: "task",
+								taskId: task.id,
+								conversationId: selected.conversationId,
+							}}
+							title={view.title}
+							draftKey={targetKey(selected)}
+							messages={history.messages}
+							raw={raw}
+							toggle={() => setRaw(!raw)}
+						/>
+					)
+				}
+			/>
 			<div className="task-content">
 				<div className="task-heading">
 					<TaskPortrait agent={task.assignee} size={phone ? 44 : 64} />
@@ -265,24 +308,7 @@ export function TaskDetail(props: DetailProps) {
 						<span>{heading(view)}</span>
 					</div>
 				</div>
-				{source && board && (
-					<a
-						className="work-origin"
-						href={hrefFor(
-							"tasks",
-							source.kind === "task"
-								? source.conversationId
-								: segmentKey(source),
-						)}
-						onClick={() => {
-							if (source.kind === "task")
-								board.bindings.set(source.conversationId, source.taskId);
-						}}
-					>
-						<Icon name="back" size={16} />
-						{t("Open the original conversation")}
-					</a>
-				)}
+				{source && <WorkOrigin source={source} />}
 				{task.description && <p>{task.description}</p>}
 				{task.handoff && (
 					<p>
@@ -370,6 +396,12 @@ export function TaskDetail(props: DetailProps) {
 							key={targetKey(selected)}
 							chat={selected}
 							messages={history.messages}
+							raw={raw}
+							document={
+								task.work?.initial?.conversationId === selected.conversationId
+									? task.work.initial.document
+									: undefined
+							}
 						/>
 					))}
 				{!selected && current.length > 0 && (

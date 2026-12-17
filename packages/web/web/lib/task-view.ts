@@ -8,6 +8,17 @@ import type {
 	WorkspaceTask,
 } from "./task-workspace.ts";
 
+/** The ledger spends the first assignment's one link even if opening stopped before history. */
+export function initialAssignment(
+	task: Pick<WorkspaceTask, "work" | "assignmentVersion">,
+) {
+	return (
+		task.work !== undefined &&
+		(!task.work.initial ||
+			task.work.initial.assignmentVersion === task.assignmentVersion)
+	);
+}
+
 export const canStart = (
 	task: Pick<WorkspaceTask, "title" | "description" | "handoff">,
 ) => !!(task.title.trim() || task.description?.trim() || task.handoff?.trim());

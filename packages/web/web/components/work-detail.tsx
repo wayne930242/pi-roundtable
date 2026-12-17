@@ -21,13 +21,16 @@ import { MessageMarkdown } from "./message-markdown.tsx";
 import { Files } from "./message-row.tsx";
 import { Sheet } from "./sheet.tsx";
 import { TaskPortrait } from "./task-index.tsx";
+import { BranchText, BranchTools } from "./work-branch.tsx";
 import { ScheduleList, scheduleSummary } from "./work-index.tsx";
 
 function Message({
 	message,
 	zone,
 	hit,
+	raw,
 }: {
+	raw: boolean;
 	message: RoomMessage;
 	zone: string;
 	hit: boolean;
@@ -44,11 +47,13 @@ function Message({
 				<time dateTime={message.at}>{when(message.at, zone)}</time>
 			</span>
 			{message.delivery === "cancelled" && <strong>{t("Cancelled")}</strong>}
-			{message.kind === "agent" ? (
-				<MessageMarkdown source={message.text} />
-			) : (
-				<div className="work-text">{message.text}</div>
-			)}
+			<BranchText message={message} raw={raw}>
+				{message.kind === "agent" ? (
+					<MessageMarkdown source={message.text} />
+				) : (
+					<div className="work-text">{message.text}</div>
+				)}
+			</BranchText>
 			<Files files={message.files} message={message} />
 			{!!message.expiredFiles && (
 				<p>
@@ -87,6 +92,8 @@ export function WorkDetail({
 		send,
 	} = useWorkHistory(grant, link);
 	const [menu, setMenu] = useState(false);
+	const [raw, setRaw] = useState(false);
+	const { kind, room, generation, segment } = link;
 	const back = useRef<HTMLButtonElement>(null);
 	useLayoutEffect(() => {
 		if (phone) back.current?.focus();
@@ -124,6 +131,16 @@ export function WorkDetail({
 					</button>
 				)}
 				{phone && page && <strong className="task-clip">{title}</strong>}
+				{page && (
+					<BranchTools
+						source={{ kind, room, generation, segment }}
+						title={title}
+						draftKey={segmentKey(link)}
+						messages={page.messages}
+						raw={raw}
+						toggle={() => setRaw(!raw)}
+					/>
+				)}
 				{page && (
 					<button
 						type="button"
@@ -187,6 +204,7 @@ export function WorkDetail({
 								message={message}
 								zone={timeZone}
 								hit={message.id === link.message}
+								raw={raw}
 							/>
 						))}
 						{page.newer && (

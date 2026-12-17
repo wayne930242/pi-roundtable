@@ -38,6 +38,52 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"Back to task board": "回到任務板",
 	"Back to {name}": "回到{name}",
 	"Blank task": "空白任務",
+	"New chat": "新的對話",
+	"Change template": "換範本",
+	"What would you like {name} to do?": "想請{name}做什麼？",
+	"Write the first message. The knight starts and the task appears on the board only when you send it.":
+		"直接寫下第一句。送出後騎士才開始，這項任務才會出現在任務板。",
+	"Leaving before you send won’t create an empty task.":
+		"還沒送出就離開，不會留下空白任務。",
+	"Choose a knight to start a conversation, or write a handoff for later.":
+		"選一位騎士直接開始，或先寫交接文件留待以後。",
+	"Start a conversation": "直接開始對話",
+	"Open a blank chat. The knight starts when you send the first message.":
+		"打開空白對話，送出第一句，騎士才開始。",
+	"For later": "留待以後",
+	"Write a handoff first": "先寫交接文件",
+	"Describe the task, references and deliverable. Only Start sends it to the knight.":
+		"記下要做什麼、可用資料和希望交付的結果，按「開始」才交給騎士。",
+	"Handoff document": "交接文件",
+	"Handoff document (editable)": "交接文件（可修改）",
+	"What needs doing?": "要做什麼",
+	"References (names only, no change to file access)":
+		"可用資料（只列名稱，不變更檔案權限）",
+	References: "可用資料",
+	"Reference name": "參考資料名稱",
+	"Remove reference": "移除參考",
+	"Add reference": "加入參考",
+	Deliverable: "希望交付",
+	"Assign to": "交給誰",
+	"Save draft": "存草稿",
+	Start: "開始",
+	"Saving does not notify the knight. Start sends this document and begins work.":
+		"現在只存成交接文件，騎士不會收到。按「開始」後，騎士才會收到這份文件並開工。",
+	"Unsaved changes": "尚未儲存",
+	"Use current version": "採用目前版本",
+	"Create branch task": "建立分支任務",
+	"Select original text": "選取原文",
+	"Branch from “{title}” with a separate handoff and conversation.":
+		"從「{title}」分出，有自己的交接文件和對話。",
+	"Start blank": "空白開始",
+	"Use selected text": "用選取的文字",
+	"To include text, select a passage in the original message first.":
+		"要帶入原對話的文字，先在對話裡選取一段。",
+	"The knight receives only the document above.":
+		"接手的騎士只會收到上面這份文件。",
+	"Original messages and attachments stay behind. Paste anything needed into the document.":
+		"原對話的訊息和附件都不會帶過去。需要的內容，請先貼進文件。",
+	"Save branch draft": "存為分支草稿",
 	"New task": "新任務",
 	"Knight templates": "騎士範本",
 	"Schedules and more settings": "排程與更多設定",

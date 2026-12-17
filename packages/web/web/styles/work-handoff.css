@@ -1,0 +1,356 @@
+.work-picker .task-content {
+	padding-top: 3.5rem;
+}
+.work-choices h3,
+.work-choices p,
+.work-choices small,
+.work-blank p,
+.handoff-editor label,
+.handoff-references,
+.handoff-buttons small,
+.branch-notice p {
+	font: 400 var(--text-sm) / var(--leading) var(--font);
+	color: var(--muted);
+}
+.work-choices h3 {
+	margin: var(--space-6) 0 var(--space-1);
+	font-weight: var(--weight-bold);
+}
+.work-choices p {
+	margin: 0 0 var(--space-3);
+}
+.work-choices .task-heading {
+	justify-content: space-between;
+}
+.work-choices .work-rule {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	gap: var(--space-4);
+	text-align: start;
+	width: 100%;
+	min-height: 4rem;
+	padding: var(--space-2) 0;
+	background:
+		linear-gradient(var(--border), var(--border)) right bottom /
+		calc(100% - 3.5rem) 1px no-repeat;
+	border: none;
+	border-radius: 0;
+	color: var(--text);
+}
+.work-rule > span:not(.av-host) {
+	display: grid;
+	gap: var(--space-1);
+}
+.work-rule > svg:last-child {
+	margin-inline-start: auto;
+	color: var(--muted);
+}
+.work-choices .handoff-choice:hover:not(:disabled),
+.work-choices .work-rule:hover:not(:disabled),
+.work-choices .work-rule:active:not(:disabled) {
+	background: var(--surface-2);
+}
+.work-choices .handoff-choice {
+	border-radius: var(--radius);
+	border: 1px solid var(--border);
+	background: var(--surface);
+	min-height: 5rem;
+	padding: var(--space-4);
+	margin-block: var(--space-3);
+}
+.handoff-choice > svg:first-child {
+	color: var(--accent);
+}
+.work-blank .task-toolbar {
+	flex-wrap: wrap;
+	justify-content: space-between;
+	padding-inline: var(--space-3);
+}
+.work-blank .task-heading {
+	order: 3;
+	flex-basis: 100%;
+}
+.work-blank .task-content {
+	display: grid;
+	place-items: center;
+	text-align: center;
+}
+.work-blank .task-content h2 {
+	margin: var(--space-6) 0 var(--space-2);
+}
+.work-blank .task-content .av-host {
+	margin: auto;
+}
+.work-blank > p {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	margin: 0 var(--space-3) var(--space-1);
+}
+.work-blank .task-composer button {
+	width: var(--touch);
+	height: var(--touch);
+	padding: 0;
+}
+.handoff-editor .task-toolbar,
+.handoff-buttons,
+.handoff-recipient,
+.handoff-references,
+.handoff-chip,
+.branch-mode {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+}
+.handoff-editor .task-toolbar {
+	justify-content: space-between;
+}
+.handoff-editor fieldset {
+	display: grid;
+	gap: var(--space-4);
+	grid-template-columns: minmax(0, 1fr);
+	min-width: 0;
+	margin: var(--space-4) 0;
+	border: 0;
+	padding: 0;
+}
+.handoff-editor label {
+	display: grid;
+	gap: var(--space-2);
+	min-width: 0;
+}
+.handoff-editor :is(input, textarea, select) {
+	width: 100%;
+	background: var(--bg);
+	font-weight: 400;
+	color: var(--text);
+	font-size: 1rem;
+	padding: var(--space-3);
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius);
+}
+.handoff-recipient {
+	max-width: 25rem;
+	position: relative;
+}
+.handoff-recipient .select {
+	width: 100%;
+}
+.handoff-recipient .select > select {
+	padding-inline-start: 3.375rem;
+	min-height: 3.25rem;
+}
+.handoff-recipient > :first-child {
+	position: absolute;
+	left: var(--space-3);
+	z-index: 1;
+	pointer-events: none;
+}
+.handoff-references {
+	flex-wrap: wrap;
+	gap: var(--space-2);
+}
+.handoff-references > span:first-child {
+	width: 100%;
+}
+.handoff-references .secondary {
+	border-style: dashed;
+}
+.handoff-chip {
+	border-radius: var(--radius-full);
+	background: var(--surface);
+	border: 1px solid var(--border);
+	padding-inline: var(--space-3) var(--space-1);
+	max-width: 100%;
+	gap: var(--space-1);
+}
+.handoff-chip input {
+	border: 0;
+	background: none;
+	width: 12rem;
+	min-width: 0;
+	padding: var(--space-1);
+}
+.handoff-editor pre,
+.branch-raw {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	user-select: text;
+	font: inherit;
+}
+.handoff-buttons {
+	justify-content: flex-end;
+	flex-wrap: wrap;
+}
+.handoff-buttons small {
+	margin-inline-end: auto;
+}
+.handoff-editor .handoff-buttons button {
+	min-width: 7.5rem;
+	min-height: var(--touch);
+}
+.task-toolbar .icon-button[aria-pressed="true"],
+.task-toolbar .icon-button:hover:not(:disabled) {
+	color: var(--accent);
+	background: var(--surface-2);
+}
+.branch-mode {
+	border: 1px solid var(--border);
+	border-radius: var(--radius-full);
+	background: var(--bg);
+	padding: 3px;
+	gap: 0;
+}
+.branch-editor .branch-mode button {
+	flex: 1;
+	color: var(--muted);
+	background: none;
+	border: 0;
+}
+.branch-mode button[aria-pressed="true"] {
+	background: var(--surface-2);
+	color: var(--accent-ink);
+}
+.branch-notice {
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	padding: var(--space-4);
+	background: var(--bg);
+}
+.branch-notice p {
+	margin: var(--space-2) 0 0;
+}
+.branch-editor {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	flex: 1;
+}
+.branch-editor .task-content {
+	padding: 0 var(--space-1);
+}
+.branch-editor .task-footer {
+	padding: var(--space-4) 0 0;
+}
+.branch-editor .task-content > p {
+	margin-block: var(--space-2);
+}
+.sheet:has(.branch-editor) .sheet-body {
+	padding-top: 0;
+}
+@media (min-width: 1024px) {
+	dialog.sheet:has(.branch-editor) {
+		margin: 1rem 1rem 1rem auto;
+		height: calc(100dvh - 2rem);
+		max-height: none;
+		width: min(33rem, 38vw);
+	}
+	dialog.sheet:has(.branch-editor)::backdrop {
+		background: transparent;
+	}
+	.task-workspace:has(.branch-editor) {
+		padding-inline-end: min(34rem, 40vw);
+	}
+	.task-workspace:has(.branch-editor) .task-toolbar {
+		flex-wrap: wrap;
+	}
+}
+@media (max-width: 1023px) {
+	dialog.sheet:has(.work-choices, .branch-editor) {
+		width: 100%;
+		max-width: none;
+		margin: auto 0 0;
+		height: 86dvh;
+		max-height: calc(100dvh - var(--safe-top));
+		border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+	}
+	dialog.sheet:has(.branch-editor) {
+		height: 91dvh;
+	}
+	.sheet:has(.work-choices, .branch-editor) .sheet-head {
+		justify-content: center;
+		background:
+			linear-gradient(90deg, var(--accent), transparent 72%) left bottom / 100%
+			1px no-repeat;
+		border: 0;
+		padding-block: var(--space-2);
+	}
+	.sheet:has(.work-choices, .branch-editor) .sheet-head button {
+		position: absolute;
+		left: var(--space-3);
+	}
+	.work-choices h3:first-child {
+		margin-top: 0;
+	}
+	.work-choices .handoff-choice {
+		background: var(--bg);
+	}
+	[data-phone] .work-blank .task-toolbar {
+		flex-wrap: nowrap;
+		background: var(--task-rule) left bottom / 100% 1px no-repeat;
+		padding-bottom: var(--space-2);
+	}
+	[data-phone] .work-blank .task-heading {
+		order: 0;
+		flex: 1;
+		padding: 0;
+		min-width: 0;
+		background: none;
+	}
+	.work-blank .task-heading > div {
+		min-width: 0;
+	}
+	.work-blank .task-heading span {
+		display: block;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+		overflow: hidden;
+	}
+	[data-phone] .work-blank .task-heading h2,
+	[data-phone] .handoff-editor .task-toolbar h2 {
+		font-size: var(--text-md);
+	}
+	[data-phone] .work-blank .task-toolbar button {
+		flex: none;
+	}
+	.work-blank .task-toolbar .secondary {
+		background: none;
+		color: var(--accent-ink);
+		border: 0;
+		padding: var(--space-2);
+	}
+	.work-blank .task-content p {
+		max-width: 20rem;
+	}
+	[data-phone] .handoff-editor .task-toolbar {
+		background: var(--task-rule) left bottom / 100% 1px no-repeat;
+	}
+	[data-phone] .handoff-editor .task-heading {
+		background: none;
+		padding: 0;
+	}
+	.handoff-recipient {
+		max-width: none;
+	}
+	.handoff-buttons {
+		justify-content: center;
+	}
+	.handoff-buttons small {
+		width: 100%;
+		text-align: center;
+	}
+	.handoff-buttons button:not(.link-button) {
+		width: 100%;
+		min-height: 3.25rem;
+	}
+	.branch-editor .handoff-buttons .link-button {
+		display: none;
+	}
+	[data-phone] .task-toolbar:has([aria-pressed]) {
+		flex-wrap: wrap;
+	}
+	[data-phone] .task-toolbar:has([aria-pressed]) .task-return span {
+		display: none;
+	}
+}

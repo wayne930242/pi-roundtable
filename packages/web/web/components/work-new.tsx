@@ -1,0 +1,201 @@
+import type { TaskRuleView } from "../../src/api-types.ts";
+import { characterJobs, characterLabel } from "../lib/character-labels.ts";
+import { translate as t } from "../lib/messages.ts";
+import { useHandoff } from "../lib/work-handoff.ts";
+import { HandoffEditor } from "./handoff-editor.tsx";
+import { Icon } from "./icons.tsx";
+import { Sheet } from "./sheet.tsx";
+import { TaskComposer, useTaskDrafts } from "./task-composer.tsx";
+import { TaskPortrait } from "./task-index.tsx";
+
+export type NewWork =
+	| { kind: "choose" }
+	| { kind: "direct"; assignee: string }
+	| { kind: "handoff" };
+interface Props {
+	panel: NewWork;
+	show(panel: NewWork): void;
+	close(): void;
+	ordinary(): void;
+}
+function label(rule: TaskRuleView) {
+	return [
+		rule.displayName || rule.name,
+		rule.character ? characterLabel("class", rule.character.class) : rule.name,
+	].join(" · ");
+}
+function Blank({
+	rule,
+	phone,
+	close,
+	change,
+}: {
+	rule: TaskRuleView;
+	phone: boolean;
+	close(): void;
+	change(): void;
+}) {
+	const ctx = useHandoff();
+	const draft = useTaskDrafts(() => false, ctx?.writes.direct(rule.name));
+	const agent = { name: rule.name, spec: rule.character };
+	const name = rule.displayName || rule.name;
+	const busy = ctx?.writes.busy.has("create");
+	return (
+		<section className="task-detail work-blank">
+			<div className="task-toolbar">
+				<button
+					type="button"
+					className="task-return"
+					aria-label={t("Back to task board")}
+					onClick={close}
+					disabled={busy}
+				>
+					<Icon name="back" />
+				</button>
+				<div className="task-heading">
+					<TaskPortrait agent={agent} size={phone ? 32 : 60} />
+					<div>
+						<h2>{t("New chat")}</h2>
+						<span>
+							{label(rule)} · {t("Not started")}
+						</span>
+					</div>
+				</div>
+				<button
+					type="button"
+					className="secondary"
+					onClick={change}
+					disabled={busy}
+				>
+					{t("Change template")}
+				</button>
+			</div>
+			<div className="task-content">
+				<div>
+					<TaskPortrait agent={agent} size={phone ? 86 : 92} />
+					<h2>{t("What would you like {name} to do?", { name })}</h2>
+					<p>
+						{t(
+							"Write the first message. The knight starts and the task appears on the board only when you send it.",
+						)}
+					</p>
+				</div>
+			</div>
+			<p>
+				<Icon name="moon" size={16} />
+				{t("Leaving before you send won’t create an empty task.")}
+			</p>
+			<TaskComposer
+				chat={{ taskId: "", assignmentVersion: 0 }}
+				draft={draft}
+				disabled={busy}
+				direct
+			/>
+		</section>
+	);
+}
+
+export function NewTask({ panel, show, close, ordinary }: Props) {
+	const ctx = useHandoff();
+	if (!ctx) return null;
+	const { rules, phone } = ctx;
+	if (panel.kind === "handoff") return <HandoffEditor onClose={close} />;
+	const rule =
+		panel.kind === "direct" && rules.find((r) => r.name === panel.assignee);
+	if (rule)
+		return (
+			<Blank
+				rule={rule}
+				phone={phone}
+				close={close}
+				change={() => show({ kind: "choose" })}
+			/>
+		);
+	const title = t("New task");
+	const choices = (
+		<div className="work-choices">
+			{!phone && (
+				<div className="task-heading">
+					<div>
+						<h2>{title}</h2>
+						<span>
+							{t(
+								"Choose a knight to start a conversation, or write a handoff for later.",
+							)}
+						</span>
+					</div>
+					<button
+						className="icon-button"
+						aria-label={t("Cancel")}
+						type="button"
+						onClick={close}
+					>
+						<Icon name="close" />
+					</button>
+				</div>
+			)}
+			{panel.kind === "direct" && (
+				<p role="alert">
+					{t("That rule is no longer available. Choose another.")}
+				</p>
+			)}
+			<h3>{t("Start a conversation")}</h3>
+			<p>
+				{t(
+					"Open a blank chat. The knight starts when you send the first message.",
+				)}
+			</p>
+			{rules.map((rule) => (
+				<button
+					type="button"
+					key={rule.name}
+					aria-label={rule.displayName || rule.name}
+					className="work-rule"
+					onClick={() => show({ kind: "direct", assignee: rule.name })}
+				>
+					<TaskPortrait
+						agent={{ name: rule.name, spec: rule.character }}
+						size={phone ? 36 : 40}
+					/>
+					<span>
+						<strong>{label(rule)}</strong>
+						{rule.character && (
+							<small>{characterJobs(rule.character.class)}</small>
+						)}
+					</span>
+					<Icon name="chevron" size={18} />
+				</button>
+			))}
+			<h3>{t("For later")}</h3>
+			<button
+				type="button"
+				className="work-rule handoff-choice"
+				aria-label={t("Write a handoff first")}
+				onClick={() => show({ kind: "handoff" })}
+			>
+				<Icon name="file" size={18} />
+				<span>
+					<strong>{t("Write a handoff first")}</strong>
+					<small>
+						{t(
+							"Describe the task, references and deliverable. Only Start sends it to the knight.",
+						)}
+					</small>
+				</span>
+				<Icon name="chevron" size={18} />
+			</button>
+			<button type="button" className="link-button" onClick={ordinary}>
+				{t("Blank task")}
+			</button>
+		</div>
+	);
+	return phone ? (
+		<Sheet title={title} open onClose={close}>
+			{choices}
+		</Sheet>
+	) : (
+		<section className="task-detail work-picker">
+			<div className="task-content">{choices}</div>
+		</section>
+	);
+}

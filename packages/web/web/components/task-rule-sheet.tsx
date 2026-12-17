@@ -31,7 +31,7 @@ export interface TaskRuleSheetProps {
 }
 
 /** Sheet closes the native dialog before calling onClose. Intercept dismissal at its source while saving. */
-export function holdOpen(form: HTMLFormElement | null) {
+export function holdOpen(form: HTMLElement | null) {
 	const dialog = form?.closest("dialog");
 	if (!form || !dialog) return;
 	const guard = (event: Event) => {

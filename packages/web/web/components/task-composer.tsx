@@ -62,10 +62,14 @@ export function useTaskDrafts(
 					result = await onFirst(text, (target) => {
 						// The list can reveal this conversation before allocation returns.
 						// If it already has a draft or send, settle only the unlinked draft.
-						allocated = targetKey(target);
-						if (read() !== pending || drafts.has(allocated)) return;
+						allocated =
+							"conversationId" in target
+								? targetKey(target)
+								: JSON.stringify([target.taskId, target.assignmentVersion]);
+						if (drafts.get(sentKey) !== pending || drafts.has(allocated))
+							return;
+						drafts.delete(sentKey);
 						sentKey = allocated;
-						drafts.delete(key);
 						setDraft(sentKey, pending);
 					});
 			} catch {
@@ -158,7 +162,9 @@ export function TaskComposer({
 	draft,
 	reopen = false,
 	disabled = false,
+	direct = false,
 }: {
+	direct?: boolean;
 	chat: TaskConversation | Omit<TaskTarget, "conversationId">;
 	reopen?: boolean;
 	disabled?: boolean;
@@ -223,14 +229,25 @@ export function TaskComposer({
 				<button
 					type="submit"
 					disabled={disabled || status === "sending" || !text.trim()}
+					aria-label={
+						direct
+							? status === "sending"
+								? t("Sending…")
+								: t("Send")
+							: undefined
+					}
 				>
-					{status === "sending"
-						? t("Sending…")
-						: reopen
-							? t("Reopen and send")
-							: paused
-								? t("Wake and send")
-								: t("Send")}
+					{direct ? (
+						<Icon name="send" size={18} />
+					) : status === "sending" ? (
+						t("Sending…")
+					) : reopen ? (
+						t("Reopen and send")
+					) : paused ? (
+						t("Wake and send")
+					) : (
+						t("Send")
+					)}
 				</button>
 			</form>
 		</footer>

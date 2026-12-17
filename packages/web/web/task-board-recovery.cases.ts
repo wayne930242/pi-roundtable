@@ -126,6 +126,7 @@ export function recoveryCases(fixture: () => BoardFixture) {
 		const { page, boot, type, switchLogin, find, click, posts } = fixture();
 		await boot();
 		await click("New task");
+		await click("Blank task");
 		await type("Private title", "dialog textarea");
 		const form = find("dialog[open] .task-rule-sheet");
 		expect(form?.querySelector("textarea")?.value).toBe("Private title");
@@ -344,6 +345,7 @@ export function recoveryCases(fixture: () => BoardFixture) {
 		});
 		await boot();
 		await click("New task");
+		await click("Blank task");
 		await type("One task", "dialog textarea");
 		await click("Create");
 		expect(posts).toHaveLength(1);
@@ -407,6 +409,7 @@ export function recoveryCases(fixture: () => BoardFixture) {
 		await changed();
 		expect(lists).toBe(1);
 		await click("New task");
+		await click("Blank task");
 		await type(entry.title, "dialog textarea");
 		await click("Create");
 		await click("Task actions");

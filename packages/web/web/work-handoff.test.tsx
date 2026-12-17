@@ -207,17 +207,18 @@ async function boot(key?: string, entry?: TaskDetailView, width = 1440) {
 		if (path === root && task && !deny) return json(task);
 		if (path.startsWith(`${root}/sessions/one/history?`) && !deny)
 			return json({
-				session,
-				messages: task?.work?.initial
-					? []
-					: [
-							{
-								id: "picked",
-								role: "assistant",
-								text: raw,
-								files: [{ name: "hidden.txt", id: "hidden" }],
-							},
-						],
+				session: task?.sessions[0] ?? session,
+				messages:
+					task?.work?.initial || task?.assignee === "writer"
+						? []
+						: [
+								{
+									id: "picked",
+									role: "assistant",
+									text: raw,
+									files: [{ name: "hidden.txt", id: "hidden" }],
+								},
+							],
 			});
 		if (/api\/(tasks\/(sources|receivers)|archive\/history)\?/.test(path))
 			return json({ entries: [], more: false });
@@ -271,15 +272,15 @@ for (const width of [390, 1440])
 		const target = { ...session, agent: "writer" };
 		const result = Promise.withResolvers<Response>();
 		post = ({ path }) => {
-			if (path === "api/tasks")
-				return json(
-					(task = draft({
-						work: undefined,
-						title: "",
-						description: "",
-						assignee: "writer",
-					})),
-				);
+			if (path === "api/tasks") {
+				task = draft({
+					work: undefined,
+					title: "",
+					description: "",
+					assignee: "writer",
+				});
+				return json(task);
+			}
 			if (path === `${root}/sessions`) {
 				task = draft({ ...task, version: 2, sessions: [target] });
 				return json({ session: target, version: 2 });
@@ -314,6 +315,7 @@ for (const width of [390, 1440])
 			),
 		);
 		expect(posts).toHaveLength(4);
+		expect(value(first)).toBe("My first message");
 	});
 
 test("a saved unassigned handoff stays asleep through assignment, confirmation uses only the saved revision", async () => {
@@ -322,25 +324,25 @@ test("a saved unassigned handoff stays asleep through assignment, confirmation u
 	await click("Write a handoff first");
 	await edit(documentField, "  Only **this**.\n");
 	post = ({ path, body }) => {
-		if (path === "api/tasks")
-			return json(
-				(task = draft({
-					title: "",
-					assignee: null,
-					description: String(body.description),
-				})),
-			);
+		if (path === "api/tasks") {
+			task = draft({
+				title: "",
+				assignee: null,
+				description: String(body.description),
+			});
+			return json(task);
+		}
 		if (path === root) {
 			const { change } = body as unknown as TaskUpdateInput;
-			if (change.kind === "assign")
-				return json(
-					(task = draft({
-						...task,
-						version: 2,
-						assignmentVersion: 2,
-						assignee: change.agent,
-					})),
-				);
+			if (change.kind === "assign") {
+				task = draft({
+					...task,
+					version: 2,
+					assignmentVersion: 2,
+					assignee: change.agent,
+				});
+				return json(task);
+			}
 		}
 		return json({}, 409);
 	};
@@ -357,7 +359,7 @@ test("a saved unassigned handoff stays asleep through assignment, confirmation u
 		},
 	]);
 	expect(button("Start")?.disabled).toBe(true);
-	expect(get(first)).toBeNull();
+	expect(!!get(first)).toBe(false);
 	await edit(rule, "writer");
 	await click("Save draft");
 	expect(posts.slice(1)).toEqual([
@@ -397,8 +399,8 @@ test("the in-flight draft is stoppable by its own receipt, even if it stops befo
 	await page.act(() =>
 		result.resolve(json({ session, version: 2, status: "stopped" })),
 	);
-	expect(button("Start knight")).toBeUndefined();
-	expect(button("New conversation")).toBeUndefined();
+	expect(!!button("Start knight")).toBe(false);
+	expect(!!button("New conversation")).toBe(false);
 	expect(get(".task-history")?.textContent).toContain("Keep exactly this.");
 	task = draft({
 		...opened(),
@@ -440,7 +442,7 @@ test("a 409 on saving edits never starts the new assignment or discards local co
 	expect(page.container.textContent).toContain("Private edit");
 	deny = true;
 	await changed();
-	expect(get(documentField)).toBeNull();
+	expect(!!get(documentField)).toBe(false);
 	expect(page.container.textContent).not.toContain("Private edit");
 	deny = false;
 	await changed();
@@ -514,9 +516,98 @@ test("blank branch on a phone never inherits the source or its attachments, and 
 			},
 		},
 	]);
-	expect(get(documentField)).toBeNull();
+	expect(!!get(documentField)).toBe(false);
 	expect(page.container.textContent).not.toContain("Local only");
 	expect(page.container.textContent).not.toContain("deliver the rest");
+});
+
+test("a competing tab already started this draft: reread its one conversation without replaying Start", async () => {
+	await boot("task:entry", draft());
+	post = () => {
+		task = opened();
+		return json({}, 409);
+	};
+	await click("Start");
+	expect(posts.map((item) => item.path)).toEqual([`${root}/start`]);
+	expect(get(".task-history")?.textContent).toContain("Keep exactly this.");
+	expect(!!get(documentField)).toBe(false);
+	await changed();
+	await page.act(() => ready());
+	expect(posts).toHaveLength(1);
+});
+
+test("a saved reference is a name in the visible document; a reordered assignment uses the last receipt, never a hidden summary", async () => {
+	await boot("task:entry", draft(), 390);
+	await click("Add reference");
+	await edit(".handoff-chip input", "map.md");
+	await edit("textarea[name=delivery]", "A table");
+	await edit(rule, "writer");
+	const description =
+		"Keep exactly this.\n\nReferences\nmap.md\n\nDeliverable\nA table";
+	expect(get(".handoff-editor pre")?.textContent).toBe(description);
+	post = ({ path, body }) => {
+		if (path !== root) return json({}, 409);
+		const { change } = body as unknown as TaskUpdateInput;
+		if (change.kind === "edit")
+			task = draft({ version: 2, description: change.description });
+		if (change.kind === "assign")
+			task = draft({
+				...task,
+				version: 3,
+				assignmentVersion: 3,
+				assignee: change.agent,
+			});
+		return json(task);
+	};
+	await click("Save draft");
+	expect(posts).toEqual([
+		{
+			path: root,
+			body: {
+				version: 1,
+				change: { kind: "edit", description, title: "A brief" },
+			},
+		},
+		{
+			path: root,
+			body: { version: 2, change: { kind: "assign", agent: "writer" } },
+		},
+	]);
+	await go();
+	await go("task:entry");
+	expect(value(".handoff-chip input")).toBe("map.md");
+	expect(value("textarea[name=delivery]")).toBe("A table");
+	await click("Start");
+	expect(posts[2]).toEqual({
+		path: `${root}/start`,
+		body: { version: 3, assignmentVersion: 3, requestId: expect.any(String) },
+	});
+});
+
+test("lost first link leaves the unsent text on its task, not in a new task or a replay", async () => {
+	await boot();
+	await click("New task");
+	await click("Reader");
+	await edit(first, "Hold this");
+	const delayed = Promise.withResolvers<Response>();
+	post = ({ path }) => {
+		if (path === "api/tasks") {
+			task = draft({ work: undefined, title: "", description: "" });
+			return json(task);
+		}
+		return delayed.promise;
+	};
+	await click("Send");
+	expect(value(first)).toBe("Hold this");
+	expect(button("Sending…")?.disabled).toBe(true);
+	await page.act(() => delayed.resolve(json({}, 500)));
+	expect(value(first)).toBe("Hold this");
+	expect(window.location.pathname).toContain("task%3Aentry");
+	await changed();
+	expect(posts.map((item) => item.path)).toEqual([
+		"api/tasks",
+		`${root}/sessions`,
+	]);
 });
 
 test("a generation change during a save cannot continue into Start; a different owner never inherits the fields", async () => {
@@ -532,7 +623,7 @@ test("a generation change during a save cannot continue into Start; a different 
 	expect(posts).toHaveLength(1);
 	expect(value(documentField)).toBe("Do not cross");
 	await page.act(() => ready("other"));
-	expect(get(documentField)).toBeNull();
+	expect(!!get(documentField)).toBe(false);
 	await page.act(() => ready());
 	expect(value(documentField)).toBe("Keep exactly this.");
 });

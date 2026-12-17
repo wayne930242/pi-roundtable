@@ -12,6 +12,7 @@ import { hrefFor, type Route } from "./router.ts";
 import { signal } from "./signal.ts";
 import type { TaskTarget } from "./task-workspace.ts";
 import { currentQuery } from "./where.ts";
+import type { HandoffFields } from "./work-handoff.ts";
 import { type SegmentLink, segmentKey } from "./work-segment.ts";
 
 /** Only identifiers from an open work surface. Never interpret a URL as a return destination. */
@@ -61,6 +62,7 @@ export interface TaskDraft {
 export function taskMemory() {
 	return {
 		drafts: new Map<string, TaskDraft>(),
+		handoffs: new Map<string, HandoffFields>(),
 		changed: signal(),
 		choices: new Map<
 			string,
@@ -103,9 +105,14 @@ export function setAvailability(board: Board, key: string, available: boolean) {
 		board.titles.delete(key);
 		board.segments.delete(key);
 		board.drafts.delete(key);
+		board.handoffs.delete(key);
 		if (key.startsWith("task:")) {
 			const id = key.slice(5);
 			board.choices.delete(id);
+			for (const draft of board.handoffs.keys()) {
+				if (draft.startsWith("{") && JSON.parse(draft).taskId === id)
+					board.handoffs.delete(draft);
+			}
 			for (const draft of board.drafts.keys()) {
 				// Linked drafts use targetOf(); unlinked drafts use [task, assignment].
 				if (draft.startsWith("segment:")) continue;

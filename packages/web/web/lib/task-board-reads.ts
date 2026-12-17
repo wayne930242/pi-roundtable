@@ -15,6 +15,7 @@ import type {
 } from "../../src/api-types.ts";
 import { ApiFailure, taskRequest } from "./api.ts";
 import { store, useSelector } from "./app-store.ts";
+import { frameListeners } from "./frame-taps.ts";
 import { useLive } from "./live.ts";
 import { translate as t } from "./messages.ts";
 import {
@@ -41,11 +42,13 @@ function useGrant(owner: string) {
 	}));
 	const scope = useRef<AbortController>(undefined);
 	const [denied, setDenied] = useState(false);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: abort in-flight writes at every transport boundary, even for the same owner
 	useLayoutEffect(() => {
+		if (denied) return;
 		const controller = new AbortController();
 		scope.current = controller;
 		return () => controller.abort();
-	}, []);
+	}, [denied, connects, connected]);
 	const grant = useMemo(() => {
 		const active = () => {
 			const state = store.getState();
@@ -93,7 +96,12 @@ function useGrant(owner: string) {
 				throw error;
 			}
 		}
-		return { active, connected, access, connects };
+		function deny() {
+			if (!active()) return;
+			scope.current?.abort();
+			setDenied(true);
+		}
+		return { active, connected, access, connects, deny };
 	}, [owner, connects, connected]);
 	return { grant, denied };
 }
@@ -193,6 +201,7 @@ function useHistory(
 							const key = targetKey(target);
 							setHistory(undefined);
 							board.drafts.delete(key);
+							board.handoffs.delete(key);
 							board.position.delete(key);
 							board.changed.emit();
 						}
@@ -236,6 +245,21 @@ export function useTaskBook(
 	const { version } = useLive();
 	const [revision, setRevision] = useState(0);
 	const refresh = useCallback(() => setRevision((n) => n + 1), []);
+	// A source grant can disappear without producing a task status card.
+	useEffect(() => {
+		function invalidate(frame: { type: string }) {
+			if (
+				frame.type === "changed" ||
+				frame.type === "room_changed" ||
+				frame.type === "list_changed"
+			)
+				refresh();
+		}
+		frameListeners.add(invalidate);
+		return () => {
+			frameListeners.delete(invalidate);
+		};
+	}, [refresh]);
 	const cause = useMemo(
 		() => ({ cards, revision, version }),
 		[cards, revision, version],
@@ -318,10 +342,19 @@ export function useTaskBook(
 		grant: TaskGrant;
 		value: TaskDetailView;
 	}>();
+	const [check, setCheck] = useState(0);
+	const recheck = useCallback(() => {
+		setDetail(undefined);
+		setCheck((n) => n + 1);
+	}, []);
+	useLayoutEffect(() => {
+		setDetail((held) => (held?.value.id === selectedId ? held : undefined));
+	}, [selectedId]);
 	const detail =
 		heldDetail?.grant === grant && heldDetail.value.id === selectedId
 			? heldDetail.value
 			: undefined;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a rejected confirmation invalidates reads already in flight
 	const loadDetail = useMemo(
 		() =>
 			selectedId
@@ -349,7 +382,7 @@ export function useTaskBook(
 						}
 					}
 				: undefined,
-		[selectedId, grant, board],
+		[selectedId, grant, board, check],
 	);
 	const receiveDetail = useCallback(
 		(value: TaskDetailView) => {
@@ -395,6 +428,7 @@ export function useTaskBook(
 		cards,
 		save,
 		refresh,
+		recheck,
 		listed: current,
 		cause,
 		checking: accepted !== grant,
