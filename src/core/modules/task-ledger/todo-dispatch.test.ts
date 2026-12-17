@@ -68,7 +68,7 @@ describeDb("start from one assigned todo", () => {
 			request: TurnRequest,
 			key: string,
 		) => Promise<void>,
-		expected = "answered",
+		expected: "answered" | "stopped" = "answered",
 	) {
 		const key = crypto.randomUUID();
 		let error: unknown;
@@ -76,7 +76,8 @@ describeDb("start from one assigned todo", () => {
 		h.runtime.during = async (request) => {
 			calls++;
 			try {
-				await run(h.ledger.forTurn(request), request, key);
+				const { speaker, channel, agent } = request;
+				await run(h.ledger.forTurn({ speaker, channel, agent }), request, key);
 			} catch (e) {
 				error = e;
 			}
@@ -112,6 +113,7 @@ describeDb("start from one assigned todo", () => {
 			expect(await book.todo?.(item.id)).toEqual(item);
 			const thread = await book.todoDiscussionPage?.({ id: item.id, limit: 5 });
 			expect(thread?.comments.map((c) => c.text)).toEqual(["prior note"]);
+			if (!item.threadId) throw new Error("missing original thread");
 			expect((await book.commentTodo?.(item, "continued"))?.threadId).toBe(
 				item.threadId,
 			);
@@ -140,8 +142,9 @@ describeDb("start from one assigned todo", () => {
 		expect(h.runtime.turns).toHaveLength(before + 1);
 		if (!captured || !stale) throw new Error("missing turn");
 		await expect(stale.todo?.(item.id)).rejects.toMatchObject(denied);
+		const { speaker, channel, agent } = captured;
 		await expect(
-			h.ledger.forTurn(captured).todo?.(item.id),
+			h.ledger.forTurn({ speaker, channel, agent }).todo?.(item.id),
 		).rejects.toMatchObject(denied);
 		expect(h.runtime.deleted).toContain(captured.channel);
 		expect(await h.book.history(conversationId)).toEqual(history);
