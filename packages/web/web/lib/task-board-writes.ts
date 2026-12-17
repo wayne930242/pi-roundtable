@@ -45,11 +45,25 @@ const revision = ({
 
 /** Locks are by exact conversation, not task. Preparing a link and stopping each have their own lock. */
 export function useTaskWrites(
-	{ grant, task, session, cards, save, refresh, recheck }: Book,
+	{ grant, task, session, cards, save: record, refresh, recheck }: Book,
 	routeKey: string | undefined,
 	sheet: object | undefined,
 ) {
 	const board = useWorkVisit()?.memory.board;
+	// Bind every receipt to the authorization of the initiating action. A
+	// later list or direct regrant cannot authorize this write's next step.
+	const revocations = board?.revocations;
+	function authorized(key: string) {
+		return (
+			!board?.unavailable.has(key) &&
+			board?.revocations.get(key) === revocations?.get(key)
+		);
+	}
+	function save(result: TaskSummaryView) {
+		if (!authorized(`task:${result.id}`)) return false;
+		record(result);
+		return true;
+	}
 	const activeSheet = useRef(sheet);
 	useLayoutEffect(() => {
 		activeSheet.current = sheet;
@@ -114,8 +128,7 @@ export function useTaskWrites(
 				undefined,
 				input,
 			);
-			if (!result.id) return false;
-			save(result);
+			if (!result.id || !save(result)) return false;
 			select(keyForTask({ taskId: result.id }));
 			return true;
 		});
@@ -128,8 +141,12 @@ export function useTaskWrites(
 				undefined,
 				input,
 			);
-			if (result.id !== task.id || result.version <= task.version) return false;
-			save(result);
+			if (
+				result.id !== task.id ||
+				result.version <= task.version ||
+				!save(result)
+			)
+				return false;
 			if (input.change.kind === "assign")
 				select(keyForTask({ taskId: task.id }));
 			return true;
@@ -199,8 +216,13 @@ export function useTaskWrites(
 				revision(source),
 			);
 			const next = prepared(source, receipt);
-			if (!next || !grant.active()) return false;
-			save(next);
+			if (
+				!next ||
+				!grant.active() ||
+				!authorized(targetKey(receipt.session)) ||
+				!save(next)
+			)
+				return false;
 			first?.attach(receipt.session);
 			select(receipt.session.conversationId);
 			if (requestId)
@@ -229,11 +251,11 @@ export function useTaskWrites(
 					result.assignmentVersion !== 1
 				)
 					return false;
-				save(result);
+				if (!save(result)) return false;
 				created = result;
 				return true;
 			});
-			if (!created) return false;
+			if (!created || !authorized(`task:${created.id}`)) return false;
 			let linked = false;
 			const result =
 				current() &&
@@ -248,7 +270,7 @@ export function useTaskWrites(
 					},
 					created,
 				));
-			if (!linked && grant.active()) {
+			if (!linked && grant.active() && authorized(`task:${created.id}`)) {
 				attach({
 					taskId: created.id,
 					assignmentVersion: created.assignmentVersion,
@@ -303,22 +325,12 @@ export function useTaskWrites(
 		const resources = resource ? [resource] : [];
 		if (input.work.source?.kind === "task")
 			resources.push(`task:${input.work.source.taskId}`);
-		const scope = resources.map((key) => ({
-			key,
-			token: board?.revocations.get(key),
-		}));
-		const valid = () =>
-			current() &&
-			scope.every(
-				({ key, token }) =>
-					!board?.unavailable.has(key) && board?.revocations.get(key) === token,
-			);
+		const valid = () => current() && resources.every(authorized);
 		return once(
 			input.original ? `task:${input.original.id}` : "create",
 			async () => {
 				const saved = await persistDocument(grant, input, valid);
-				if (!valid()) return false;
-				save(saved);
+				if (!valid() || !save(saved)) return false;
 				accepted();
 				if (input.start && valid()) confirm(saved);
 				if (!input.original) select(keyForTask({ taskId: saved.id }));
