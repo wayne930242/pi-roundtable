@@ -4,6 +4,147 @@ import { navigate } from "./lib/router.ts";
 import type { WorkFixture } from "./work-index.test.tsx";
 
 export function workCases(fixture: () => WorkFixture) {
+	test("a refresh started before a page denial cannot restore the segment", async () => {
+		const {
+			boot,
+			config,
+			base,
+			json,
+			source,
+			reply,
+			openSource,
+			changed,
+			clickText,
+			find,
+			page,
+		} = fixture();
+		const old = Promise.withResolvers<Response>();
+		let refresh = false;
+		const data = { ...source, messages: [reply], more: true, newer: false };
+		await boot("/app/tasks", config, 1440, (path, q) => {
+			if (path === base)
+				return q.has("before")
+					? json({}, 404)
+					: refresh
+						? old.promise
+						: json(data);
+		});
+		await openSource();
+		refresh = true;
+		await changed();
+		await clickText(".task-content", "Load earlier messages");
+		expect(!!find(".work-detail [role=alert]")).toBe(true);
+		await page.act(() => old.resolve(json(data)));
+		expect(!!find(".work-message, .work-detail textarea")).toBe(false);
+	});
+	test("a missing Files destination leaves another segment draft intact", async () => {
+		const {
+			boot,
+			config,
+			json,
+			source,
+			reply,
+			openSource,
+			type,
+			clickText,
+			shown,
+			page,
+			find,
+		} = fixture();
+		const next = {
+			...source,
+			room: "app:agent.other",
+			generation: "f".repeat(64),
+			displayName: "Second source",
+			name: "other",
+			preview: "Other",
+			segment: 55,
+			message: 55,
+		};
+		let denied = false;
+		await boot("/app/tasks", config, 1440, (path) => {
+			if (path === "api/tasks/sources")
+				return json({
+					entries: denied ? [source] : [source, next],
+					more: false,
+				});
+			if (path === "api/tasks/sources/" + encodeURIComponent(next.room))
+				return denied
+					? json({}, 404)
+					: json({
+							...next,
+							messages: [{ ...reply, room: next.room, id: 55 }],
+							more: false,
+							newer: false,
+						});
+		});
+		await openSource();
+		await type("textarea", "First still authorized");
+		await clickText(".task-index", next.displayName);
+		await shown('[data-mid="55"]');
+		await type("textarea", "Second denied");
+		denied = true;
+		await page.act(() => navigate("workspace"));
+		await shown(".ws-page");
+		expect((await shown(".work-back")).getAttribute("href")).toBe("/app/");
+		await page.act(() => navigate("tasks"));
+		await openSource();
+		expect((find("textarea") as HTMLTextAreaElement).value).toBe(
+			"First still authorized",
+		);
+	});
+	test("reports during Files and live reading preserve the first message and offset", async () => {
+		const {
+			boot,
+			config,
+			base,
+			json,
+			source,
+			reply,
+			clickText,
+			shown,
+			page,
+			find,
+			changed,
+		} = fixture();
+		let last = 140;
+		await boot("/app/tasks", config, 390, (path, q) => {
+			if (path !== base) return;
+			const end = q.has("before")
+				? Number(q.get("before")) - 1
+				: q.has("message")
+					? Number(q.get("message"))
+					: last;
+			const begin = Math.max(41, end - 49);
+			const messages = Array.from({ length: end - begin + 1 }, (_, i) => ({
+				...reply,
+				id: i + begin,
+				text: `row #${i + begin}`,
+			}));
+			return json({ ...source, messages, more: begin > 41, newer: end < last });
+		});
+		await shown(".task-row");
+		await clickText(".task-index", source.displayName);
+		await shown('[data-mid="140"]');
+		expect(find(".work-message")?.dataset.mid).toBe("91");
+		(await shown(".task-content")).scrollTop = 175;
+		await page.act(() => navigate("workspace"));
+		await shown(".ws-page");
+		last++;
+		await page.click(await shown(".work-back"));
+		await shown('[data-mid="141"]');
+		for (const id of [141, 142]) {
+			if (id > last) {
+				last = id;
+				await changed();
+				await shown(`[data-mid="${id}"]`);
+			}
+			expect(find(".work-message")?.dataset.mid).toBe("91");
+			expect(find(".task-content")?.scrollTop).toBe(175);
+		}
+		await clickText(".task-content", "Load earlier messages");
+		await shown('[data-mid="41"]');
+	});
 	test("the search shortcut on the coordinator focuses the same work search, not a roster", async () => {
 		const { boot, page, shown, find } = fixture();
 		await boot();
