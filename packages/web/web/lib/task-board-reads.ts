@@ -229,13 +229,38 @@ function useHistory(
 		: undefined;
 }
 
+export interface Listing<P> {
+	value: P;
+	revocations: ReadonlyMap<string, symbol> | undefined;
+}
+
+// mergeBook preserves newer versions and equal-count previews. Neither may
+// cross a denial, even if the task subsequently appears in another listing.
+function visibleTasks(
+	held: Listing<TasksView> | undefined,
+	now: Listing<TasksView>["revocations"],
+) {
+	if (!held || held.revocations === now) return held?.value;
+	return {
+		...held.value,
+		tasks: held.value.tasks.filter(({ id }) => {
+			const key = `task:${id}`;
+			return held.revocations?.get(key) === now?.get(key);
+		}),
+	};
+}
+
 export function useTaskBook(
 	owner: string,
 	routeKey: string | undefined,
 	rail = false,
 ) {
 	const { grant, denied } = useGrant(owner);
-	const [accepted, setAccepted] = useState<TaskGrant>();
+	const board = useWorkVisit()?.memory.board;
+	const [snapshot, setBook] = useState<
+		Listing<TasksView> & { grant: TaskGrant }
+	>();
+	const accepted = snapshot?.grant;
 	// A direct room is not the coordinator. Its sidebar needs task status only
 	// after the workspace listing itself has been authorized for this login.
 	const cards = useTaskStatus(!denied && (!rail || accepted === grant));
@@ -261,42 +286,43 @@ export function useTaskBook(
 		() => ({ cards, revision, version }),
 		[cards, revision, version],
 	);
-	const [listed, setBook] = useState<TasksView>();
-	const currentGrant = useRef<TaskGrant>(undefined);
-	const record = useCallback(
-		(task: TaskSummaryView) => setBook((held) => replaceTask(held, task)),
-		[],
+	const listed = useMemo(
+		() => visibleTasks(snapshot, board?.revocations),
+		[snapshot, board?.revocations],
 	);
 	// A pre-create list can omit an acknowledged task entirely, so comparing
 	// task versions isn't enough. Each write also requests a fresh listing.
 	const writes = useRef(0);
-	const save = useCallback(
-		(task: TaskSummaryView) => {
-			writes.current++;
-			record(task);
-		},
-		[record],
-	);
+	const save = useCallback((task: TaskSummaryView) => {
+		writes.current++;
+		setBook((held) => {
+			const value = replaceTask(held?.value, task);
+			return held && value ? { ...held, value } : held;
+		});
+	}, []);
 	const list = useCallback(
 		async (signal: AbortSignal) => ({
 			at: writes.current,
+			revocations: board?.revocations,
 			value: await grant.access<TasksView>(listing, signal),
 		}),
-		[grant],
+		[grant, board],
 	);
 	const receive = useCallback(
-		({ at, value }: Awaited<ReturnType<typeof list>>) => {
-			if (at === writes.current) {
-				const same = currentGrant.current === grant;
-				currentGrant.current = grant;
-				setBook((held) => mergeBook(same ? held : undefined, value));
-				setAccepted(grant);
-			}
+		({ at, value, revocations }: Awaited<ReturnType<typeof list>>) => {
+			if (at !== writes.current) return;
+			setBook((held) => ({
+				grant,
+				revocations,
+				value: mergeBook(
+					held?.grant === grant ? visibleTasks(held, revocations) : undefined,
+					value,
+				),
+			}));
 		},
 		[grant],
 	);
 	const failed = useRead(grant, cause, list, receive);
-	const board = useWorkVisit()?.memory.board;
 	const current = grant === accepted ? listed : undefined;
 	const first = selectTask(current?.tasks ?? [], routeKey);
 	const id = routeKey?.startsWith("task:")
@@ -439,7 +465,7 @@ export function useTaskBook(
 		save,
 		refresh,
 		recheck,
-		listed: current,
+		listed: grant === accepted ? snapshot : undefined,
 		cause,
 		checking: accepted !== grant,
 		failed: failed || locateFailed || detailFailed,

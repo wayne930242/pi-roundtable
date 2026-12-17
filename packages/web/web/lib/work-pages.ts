@@ -19,9 +19,13 @@ import { frameListeners } from "./frame-taps.ts";
 import { useLive } from "./live.ts";
 import { translate as t } from "./messages.ts";
 import { mergeBook } from "./task-board-model.ts";
-import { listing, type TaskGrant, useRead } from "./task-board-reads.ts";
+import {
+	type Listing,
+	listing,
+	type TaskGrant,
+	useRead,
+} from "./task-board-reads.ts";
 import { useWorkVisit } from "./work-return.ts";
-import { segmentKey } from "./work-segment.ts";
 
 /** Stored messages can arrive without a task status frame. Never append socket
  * content: a start-over may already have moved the destination. */
@@ -60,6 +64,7 @@ interface Page {
 	cursor?: string;
 }
 interface Stream<P extends Page> {
+	revocations: Listing<P>["revocations"];
 	pages: P[];
 	failed: boolean;
 }
@@ -75,8 +80,9 @@ function usePages<P extends Page>(
 	cause: { depth: Map<string, number> },
 	path: string | undefined,
 	query: string,
-	first?: P,
+	first?: Listing<P>,
 ) {
+	const board = useWorkVisit()?.memory.board;
 	const { depth } = cause;
 	const scope = useMemo(
 		() => ({ grant, path, query, first, depth }),
@@ -97,11 +103,14 @@ function usePages<P extends Page>(
 	const read = useMemo(() => {
 		if (!path) return;
 		return async (signal: AbortSignal): Promise<Stream<P>> => {
+			// Continuations belong to the first request, not the time they arrive.
+			const revocations = first ? first.revocations : board?.revocations;
 			try {
 				// Rebuild the visible window under the new snapshot. Only counts
 				// survive Files, not old rows or another grant's opaque cursors.
 				const pages = [
-					first ?? (await grant.access<P>(queryPath(path, query), signal)),
+					first?.value ??
+						(await grant.access<P>(queryPath(path, query), signal)),
 				];
 				const seen = new Set<string>();
 				while (pages.length < (depth.get(path) ?? 1)) {
@@ -114,11 +123,12 @@ function usePages<P extends Page>(
 						await grant.access<P>(queryPath(path, query, last.cursor), signal),
 					);
 				}
-				return { pages, failed: false };
+				return { pages, revocations, failed: false };
 			} catch (error) {
 				// Hosts without an archive grant do not expose the route.
 				return {
 					pages: [],
+					revocations,
 					failed: !(
 						error instanceof ApiFailure &&
 						error.status === 404 &&
@@ -127,7 +137,7 @@ function usePages<P extends Page>(
 				};
 			}
 		};
-	}, [grant, first, path, query, depth]);
+	}, [grant, first, path, query, depth, board]);
 	const receive = useCallback(
 		(result: Stream<P>) => {
 			stop();
@@ -138,7 +148,7 @@ function usePages<P extends Page>(
 	);
 	useRead(grant, cause, read, receive);
 	const current = held?.scope === scope ? held : undefined;
-	const pages = current?.pages ?? (first ? [first] : []);
+	const pages = current?.pages ?? (first ? [first.value] : []);
 	const last = pages.at(-1);
 	const cursor = last?.more ? last.cursor : undefined;
 	async function advance() {
@@ -158,10 +168,11 @@ function usePages<P extends Page>(
 				throw new ApiFailure(t("Task unavailable."));
 			if (!controller.signal.aborted) {
 				depth.set(path, pages.length + 1);
-				set({ scope, pages: [...pages, page], failed: false });
+				set({ ...current, pages: [...pages, page], failed: false });
 			}
 		} catch {
-			if (!controller.signal.aborted) set({ scope, pages: [], failed: true });
+			if (!controller.signal.aborted)
+				set({ ...current, pages: [], failed: true });
 		} finally {
 			if (loading.current === controller) {
 				loading.current = undefined;
@@ -171,6 +182,7 @@ function usePages<P extends Page>(
 	}
 	return {
 		pages,
+		revocations: current ? current.revocations : first?.revocations,
 		more: !!cursor,
 		busy,
 		advance,
@@ -181,21 +193,12 @@ function usePages<P extends Page>(
 
 export function useWorkPages(
 	grant: TaskGrant,
-	first: TasksView | undefined,
-	selected?: string,
+	first: Listing<TasksView> | undefined,
 ) {
 	const board = useWorkVisit()?.memory.board;
-	// Listings live only in this mount. A denial masks old previews, not a
-	// newly authorized list after leaving the board. Drafts stay deleted.
-	const initialListing = useRef(first);
-	useLayoutEffect(() => {
-		if (!board || initialListing.current || !board.unavailable.size) return;
-		board.unavailable = new Set();
-		board.changed.emit();
-	}, [board]);
-	const unavailable = useSyncExternalStore(
+	const revocations = useSyncExternalStore(
 		board?.changed.subscribe ?? noop,
-		() => board?.unavailable,
+		() => board?.revocations,
 	);
 	const [query, setQuery] = useState(board?.query ?? "");
 	const [past, setPast] = useState(board?.expanded ?? false);
@@ -246,7 +249,13 @@ export function useWorkPages(
 	);
 	return {
 		query,
-		unavailable,
+		// A fresh list authorizes its own rows only. It cannot unlock a detail,
+		// recover a draft or make an older preview safe to display again.
+		visible(kind: "task" | "room" | "archive", key: string) {
+			const stream =
+				kind === "task" ? ledger : kind === "room" ? sources : archive;
+			return stream.revocations?.get(key) === revocations?.get(key);
+		},
 		setQuery,
 		past,
 		togglePast: () => setPast(!past),
@@ -260,30 +269,7 @@ export function useWorkPages(
 		advance: () => {
 			for (const stream of streams) void stream.advance();
 		},
-		refresh: useCallback(() => {
-			// A return after a failed list must reauthorize a denied row rather
-			// than permanently hiding it. Never unmask stale, retained previews.
-			if (board && !selected && board.unavailable.size) {
-				const retained = new Set([
-					...sources.pages.flatMap((page) =>
-						page.entries.map((entry) => segmentKey({ ...entry, kind: "room" })),
-					),
-					...archive.pages.flatMap((page) =>
-						page.entries.map((entry) =>
-							segmentKey({ ...entry, kind: "archive" }),
-						),
-					),
-					...ledger.pages.flatMap((page) =>
-						page.tasks.map((task) => `task:${task.id}`),
-					),
-				]);
-				board.unavailable = new Set(
-					[...board.unavailable].filter((key) => retained.has(key)),
-				);
-				board.changed.emit();
-			}
-			refresh();
-		}, [refresh, board, selected, sources.pages, archive.pages, ledger.pages]),
+		refresh,
 	};
 }
 const noop = () => () => {};

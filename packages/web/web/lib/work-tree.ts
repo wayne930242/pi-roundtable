@@ -40,7 +40,7 @@ export function workTree(pages: WorkPages, views: TaskView[]) {
 		)
 			continue;
 		const key = segmentKey({ ...entry, kind: "room" });
-		if (pages.unavailable?.has(key)) continue;
+		if (!pages.visible("room", key)) continue;
 		if (entry.current)
 			destinations.add(JSON.stringify([entry.room, entry.generation]));
 		segments.set(segmentId(entry), key);
@@ -62,7 +62,8 @@ export function workTree(pages: WorkPages, views: TaskView[]) {
 	}
 	for (const entry of pages.archive) {
 		const key = segmentKey({ ...entry, kind: "archive" });
-		if (pages.unavailable?.has(key) || segments.has(segmentId(entry))) continue;
+		if (!pages.visible("archive", key) || segments.has(segmentId(entry)))
+			continue;
 		segments.set(segmentId(entry), key);
 		rows.set(key, {
 			key,
@@ -93,7 +94,7 @@ export function workTree(pages: WorkPages, views: TaskView[]) {
 		const task = summaries.get(view.task.id);
 		if (!task || (view.group === "past" && !pages.past)) continue;
 		const key = `task:${task.id}`;
-		if (pages.unavailable?.has(key)) continue;
+		if (!pages.visible("task", key)) continue;
 		for (const session of task.sessions)
 			conversations.set(JSON.stringify([task.id, session.conversationId]), key);
 		rows.set(key, {

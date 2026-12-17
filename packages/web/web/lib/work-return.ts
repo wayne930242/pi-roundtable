@@ -106,7 +106,8 @@ export function setAvailability(board: Board, key: string, available: boolean) {
 	if (available) board.unavailable.delete(key);
 	else {
 		board.unavailable.add(key);
-		board.revocations.set(key, Symbol());
+		// In-flight list snapshots keep the tokens from when their first read began.
+		board.revocations = new Map(board.revocations).set(key, Symbol());
 		board.position.delete(key);
 		board.titles.delete(key);
 		board.segments.delete(key);

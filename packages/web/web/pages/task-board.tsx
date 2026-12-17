@@ -70,7 +70,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		!!rail,
 	);
 	const { book, task, history, selection, session, denied } = data;
-	const pages = useWorkPages(data.grant, data.listed, routeKey);
+	const pages = useWorkPages(data.grant, data.listed);
 	useLayoutEffect(() => {
 		if (!memory) return;
 		if (denied) {
