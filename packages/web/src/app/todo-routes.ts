@@ -196,6 +196,9 @@ export class TodoRoutes {
 		const veto = () => access.veto() || request.signal.aborted;
 		const recheck = async () => {
 			await access.recheck(() => drafts.requireTask(taskId));
+			// Source resolution can outlast a verifier assertion or a logout on
+			// another host. A local watch alone cannot see either revocation.
+			await access.recheck();
 			if (veto()) throw missing();
 		};
 		const { session, actor, visitor } = admission;
