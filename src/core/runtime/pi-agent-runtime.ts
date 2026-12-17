@@ -19,6 +19,7 @@ import type {
 import { AgentRunError } from "../domain/errors.ts";
 import type { TurnRequest } from "../domain/ports.ts";
 import type { TransientTask } from "../domain/sessions.ts";
+import { bindTodoRuntime } from "../domain/todo-runtime.ts";
 import { assistantName } from "../i18n/index.ts";
 import { promptScopeOf } from "../interactions/prompts.ts";
 import { HostStoppingError } from "../kernel/errors.ts";
@@ -88,6 +89,7 @@ export class PiAgentRuntime implements AgentRuntime {
 
 	/** Builds the runtime without starting a session; the preflight proves it can run. */
 	constructor(options: PiAgentRuntimeOptions) {
+		bindTodoRuntime(this);
 		this.#options = options;
 		this.#modelRuntime = options.modelRuntime;
 		this.#tiers = options.toolTiers ?? toolTiers();

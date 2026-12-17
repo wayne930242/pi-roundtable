@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { SQL, TransactionSQL } from "bun";
 import type { ChannelKey } from "../../domain/sessions.ts";
 import { isTodoChannel, todoChannel } from "../../domain/task-channel.ts";
+import { todoRuntime } from "../../domain/todo-runtime.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Speaker } from "../../identity/speakers.ts";
 import { withoutReplyFiles } from "../../shared/reply-files.ts";
@@ -29,6 +30,7 @@ interface Dispatch {
 	channel: ChannelKey;
 	requestId: string;
 	stop: AbortController;
+	invoked: boolean;
 }
 export interface ItemTurn {
 	identity?: IdentityRef;
@@ -73,6 +75,7 @@ export function todoDispatch(sql: SQL, host: LedgerHost) {
 	const current = new AsyncLocalStorage<Dispatch>();
 	const active = new Set<Dispatch>();
 	const { runtime } = host.server;
+	const isolated = todoRuntime(runtime);
 	function bind({
 		channel,
 		agent,
@@ -127,8 +130,10 @@ export function todoDispatch(sql: SQL, host: LedgerHost) {
 	): Promise<Status> {
 		const { channel, actor, stop, speakerId } = grant;
 		try {
+			if (!isolated) throw new TaskLedgerError("denied");
+			grant.invoked = true;
 			const result = await withoutReplyFiles(() =>
-				runtime.runTurn({
+				isolated({
 					channel,
 					agent: { name: actor.agent, session: channel, home: channel },
 					speaker: { ...speaker, id: speakerId },
@@ -160,7 +165,7 @@ export function todoDispatch(sql: SQL, host: LedgerHost) {
 				const requestId = request(key);
 				if (!id || !Number.isSafeInteger(version) || version < 1)
 					throw new TaskLedgerError("invalid");
-				if (!speakerId) throw new TaskLedgerError("denied");
+				if (!speakerId || !isolated) throw new TaskLedgerError("denied");
 				const channel = todoChannel();
 				const stop = new AbortController();
 				let reserved: Dispatch | undefined;
@@ -190,7 +195,15 @@ export function todoDispatch(sql: SQL, host: LedgerHost) {
 							itemId: id,
 							assignmentVersion,
 						};
-						reserved = { actor, channel, identity, requestId, stop, speakerId };
+						reserved = {
+							actor,
+							channel,
+							identity,
+							requestId,
+							stop,
+							speakerId,
+							invoked: false,
+						};
 						active.add(reserved);
 						return reserved;
 					});
@@ -231,8 +244,8 @@ export function todoDispatch(sql: SQL, host: LedgerHost) {
 							grant.stop.signal.aborted
 						)
 							continue;
+						if (grant.invoked && !runtime.stop(grant.channel)) return false;
 						grant.stop.abort();
-						runtime.stop(grant.channel);
 						return true;
 					}
 					return false;

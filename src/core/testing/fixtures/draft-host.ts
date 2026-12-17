@@ -1,5 +1,6 @@
 import { FakeRuntime } from "../../agents/agent-team-fake-runtime.ts";
 import { TASK_LEDGER, taskLedger } from "../../builtin/task-ledger.ts";
+import { bindTodoRuntime } from "../../domain/todo-runtime.ts";
 import { AGENTS, IDENTITY } from "../../plugin-api/services.ts";
 import { appRooms } from "../prompt-capture-rooms.ts";
 import { testHost } from "../test-host.ts";
@@ -26,6 +27,7 @@ export async function draftHost(
 	} = {},
 ) {
 	const runtime = new Runtime();
+	bindTodoRuntime(runtime);
 	const host = await testHost({
 		discord: false,
 		runtime,
