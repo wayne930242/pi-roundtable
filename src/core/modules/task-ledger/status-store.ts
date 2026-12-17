@@ -141,6 +141,10 @@ export async function projectAvailability(
 	await tx`UPDATE ledger_turn_requests r SET pending = false, opening_until = NULL FROM ledger_events e
 		WHERE (r.pending OR r.opening_until IS NOT NULL)
 		AND r.conversation_id = e.conversation_id AND e.team_id = ${team} AND e.session_agent = ${name}`;
+	// A later restore can reuse both name and birth. Retire the actual item
+	// dispatch, not the assignment, while the definition is exclusively locked.
+	await tx`UPDATE ledger_todo_starts s SET live=false FROM ledger_todos i JOIN ledger_events e USING (conversation_id)
+		WHERE s.live AND s.item_id=i.id AND e.team_id=${team} AND s.agent=${name}`;
 	const rows: { owner: string; id: string }[] = await tx`
 		SELECT t.owner_id AS owner, e.conversation_id AS id ${linkedCards(tx)}
 		WHERE t.team_id = ${team} AND a.name = ${name} AND ${current(tx)}`;
@@ -163,11 +167,14 @@ export async function projectTask(
 	taskId: string,
 	event: TaskProjection,
 ) {
-	if (event.kind !== "rename")
+	if (event.kind !== "rename") {
+		await tx`UPDATE ledger_todo_starts s SET live=false FROM ledger_todos i JOIN ledger_events e USING (conversation_id)
+			WHERE s.live AND s.item_id=i.id AND e.team_id=${actor.team} AND e.owner_id=${actor.owner} AND e.task_id=${taskId}`;
 		await tx`UPDATE ledger_turn_requests r SET pending = false, opening_until = NULL FROM ledger_events e
 			WHERE (r.pending OR r.opening_until IS NOT NULL)
 			AND r.conversation_id = e.conversation_id AND e.team_id = ${actor.team}
 			AND e.owner_id = ${actor.owner} AND e.task_id = ${taskId} AND e.assignment_version = ${event.assignment}`;
+	}
 	const scope =
 		event.kind === "rename"
 			? tx`true`

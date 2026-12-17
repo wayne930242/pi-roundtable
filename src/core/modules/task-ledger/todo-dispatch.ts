@@ -13,6 +13,7 @@ import {
 	TaskLedgerError,
 	type TaskLedgerView,
 } from "./ledger.ts";
+import { runnerScope } from "./runner.ts";
 import type { TodoScope, todoAccess } from "./todo-access.ts";
 import { one, type Todo } from "./todo-records.ts";
 
@@ -32,8 +33,16 @@ interface Dispatch {
 	stop: AbortController;
 	invoked: boolean;
 }
+async function checkAdmission(tx: TransactionSQL, grant: Dispatch | undefined) {
+	if (!grant) throw new TaskLedgerError("denied");
+	const [live] =
+		await tx`SELECT 1 FROM ledger_todo_starts WHERE item_id=${grant.actor.itemId} AND request_id=${grant.requestId} AND live`;
+	if (!live) throw new TaskLedgerError("denied");
+}
+
 export interface ItemTurn {
 	identity?: IdentityRef;
+	check(tx: TransactionSQL): Promise<void>;
 	run<T>(
 		operation: (tx: TransactionSQL, actor: ItemActor) => Promise<T>,
 	): Promise<T>;
@@ -96,6 +105,7 @@ export function todoDispatch(sql: SQL, host: LedgerHost) {
 			speaker.principalId === grant.actor.owner;
 		return {
 			identity: grant?.identity,
+			check: (tx) => checkAdmission(tx, grant),
 			async run(operation) {
 				if (
 					!matches ||
@@ -184,7 +194,8 @@ export function todoDispatch(sql: SQL, host: LedgerHost) {
 							)
 								throw new TaskLedgerError("conflict");
 						const [spent] =
-							await scope.tx`INSERT INTO ledger_todo_starts(item_id,request_id) VALUES (${id},${requestId}) ON CONFLICT DO NOTHING RETURNING 1`;
+							await scope.tx`INSERT INTO ledger_todo_starts(item_id,request_id,agent,runner_scope,runner_pid)
+							VALUES (${id},${requestId},${todo.assignee},${runnerScope() ?? null},${process.pid}) ON CONFLICT DO NOTHING RETURNING 1`;
 						if (!spent) throw new TaskLedgerError("conflict");
 						const actor: ItemActor = {
 							manager: false,
@@ -215,6 +226,7 @@ export function todoDispatch(sql: SQL, host: LedgerHost) {
 						throw new TaskLedgerError("denied");
 					await run({ id }, "write", async (scope) => {
 						const { todo } = await check(host, scope, id, version);
+						await checkAdmission(scope.tx, grant);
 						// Invoke synchronously while locked; never await inference in SQL.
 						if (!stop.signal.aborted)
 							launched = current.run(grant, () => invoke(grant, speaker, todo));
@@ -222,13 +234,18 @@ export function todoDispatch(sql: SQL, host: LedgerHost) {
 					return launched ? await launched : "stopped";
 				} finally {
 					if (reserved) active.delete(reserved);
-					if (launched) {
-						if (!stop.signal.aborted) {
-							stop.abort();
-							runtime.stop(channel);
+					try {
+						if (launched) {
+							if (!stop.signal.aborted) {
+								stop.abort();
+								runtime.stop(channel);
+							}
+							await launched;
+							await runtime.deleteConversation(channel);
 						}
-						await launched;
-						await runtime.deleteConversation(channel);
+					} finally {
+						if (reserved)
+							await sql`UPDATE ledger_todo_starts SET live=false WHERE item_id=${id} AND request_id=${requestId} AND live`;
 					}
 				}
 			},

@@ -81,6 +81,9 @@ export function todoAccess(
 					!(await lockOwner(tx, actor.owner, login)))
 			)
 				throw new TaskLedgerError("denied");
+			// Archive and restore can leave both assignment and definition unchanged.
+			// Check the original admission in a fresh snapshot under both locks.
+			if (itemTurn) await itemTurn.check(tx);
 			// Closing may have committed while waiting on the task. Re-read after locking.
 			const { conversationId, active } = source;
 			const [closed] =
