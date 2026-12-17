@@ -33,6 +33,7 @@ const publication = new AsyncLocalStorage<Publication>();
  * dispatch may present its lease; never expose the lease on a public tool turn. */
 export const campaignTurn = new AsyncLocalStorage<{
 	ledger: object;
+	conversationId: string;
 	lease: string;
 	signal: AbortSignal;
 	identity?: IdentityRef;
@@ -221,7 +222,13 @@ export function turnGuard(
 						const applied =
 							handle && row.campaign_enabled && dispatch?.signal
 								? campaignTurn.run(
-										{ ledger, lease, signal: dispatch.signal, identity },
+										{
+											ledger,
+											conversationId: id,
+											lease,
+											signal: dispatch.signal,
+											identity,
+										},
 										() => effect(row.version, staged),
 									)
 								: effect(row.version, staged);

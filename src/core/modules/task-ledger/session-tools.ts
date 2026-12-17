@@ -18,6 +18,7 @@ import {
 	TaskLedgerError,
 	type TaskLedgerView,
 } from "./ledger.ts";
+import { campaignTurn } from "./turn-requests.ts";
 
 const unavailable = "This task is not available here.";
 const refusals: Record<TaskLedgerError["code"], string> = {
@@ -58,7 +59,93 @@ const id = Type.String({ minLength: 1 });
 const target = { id, version };
 const closed = { additionalProperties: false };
 
-export function ledgerTools(ledger: TaskLedger, server: AgentServer) {
+const campaignInput = Type.Object(
+	{
+		action: Type.String({
+			enum: ["current", "report", "finish", "search", "get"],
+		}),
+		version: Type.Optional(version),
+		text: Type.Optional(Type.String()),
+		result: Type.Optional(id),
+		evidence: Type.Optional(id),
+		unfinished: Type.Optional(Type.Array(id)),
+		query: Type.Optional(Type.String()),
+		limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+		cursor: Type.Optional(id),
+		conversationId: Type.Optional(id),
+	},
+	closed,
+);
+
+// Pi providers need one object schema. Reject fields for another action too:
+// a closing locator for get must never look like a target for finish.
+async function rt(
+	book: TaskLedgerView,
+	input: Static<typeof campaignInput>,
+	turn: ToolTurn,
+) {
+	const id = taskId(turn);
+	function only(...fields: string[]) {
+		if (
+			Object.keys(input).some(
+				(key) => key !== "action" && !fields.includes(key),
+			)
+		)
+			throw new ToolRefusal("Use only the fields for this rt action.");
+	}
+	switch (input.action) {
+		case "current":
+			only();
+			return current(await book.get(id));
+		case "report": {
+			only("version", "text");
+			const { version, text } = input;
+			if (version === undefined || text === undefined)
+				throw new ToolRefusal(
+					"Report with the version from current and progress text.",
+				);
+			return current(
+				await book.change({ id, version }, { kind: "progress", text }),
+			);
+		}
+		case "finish": {
+			only("result", "evidence", "unfinished");
+			const { result, evidence, unfinished } = input;
+			if (!book.closeCampaign) throw new ToolRefusal(unavailable);
+			if (!result || !evidence || !unfinished)
+				throw new ToolRefusal(
+					"Finish requires result, evidence and unfinished (an empty array if none).",
+				);
+			return JSON.stringify(
+				await book.closeCampaign({ result, evidence, unfinished }),
+			);
+		}
+		case "search": {
+			only("query", "limit", "cursor");
+			const { query, limit = 10, cursor } = input;
+			if (!book.listClosingsPage) throw new ToolRefusal(unavailable);
+			return JSON.stringify(
+				await book.listClosingsPage({ taskId: id, query, limit, cursor }),
+			);
+		}
+		case "get": {
+			only("conversationId");
+			if (!input.conversationId)
+				throw new ToolRefusal("Use a conversationId from search.");
+			const record = await book.closing?.(id, input.conversationId);
+			if (!record) throw new ToolRefusal(unavailable);
+			return JSON.stringify(record);
+		}
+		default:
+			throw new ToolRefusal("Unknown rt action.");
+	}
+}
+
+export function ledgerTools(
+	ledger: TaskLedger,
+	server: AgentServer,
+	forCampaignTurn?: (turn: ToolTurn) => TaskLedgerView,
+) {
 	function groupOf(session: SessionContext) {
 		if (
 			session.kind !== "agent" ||
@@ -88,53 +175,68 @@ export function ledgerTools(ledger: TaskLedger, server: AgentServer) {
 			name: `tool:${name}`,
 			phase: "tools",
 			// Conditional tools must not be required by preflight's ordinary sessions.
-			snapshot: () => ({
-				revision: 0,
-				groups: [{ name: group, tools: [name] }],
-				factory(session) {
-					if (groupOf(session) !== group) return null;
-					return (pi) =>
-						pi.registerTool({
-							name,
-							label: name,
-							description,
-							parameters,
-							async execute(callId, input, signal) {
-								const turn = toolTurn(session, signal, callId);
-								// Capture the reader before any await. Even refused calls have private arguments.
-								const details = { privateTo: turn.speaker?.principalId };
-								try {
-									if (
-										groupOf(session) !== group ||
-										!allowsTaskTools(
-											group,
-											turn.speaker,
-											session.byMessage?.(),
-											turn.provenance,
+			snapshot: () => {
+				const grant = campaignTurn.getStore();
+				const enabled =
+					name !== "rt" || (grant?.ledger === ledger && !grant.signal.aborted);
+				return {
+					revision: enabled ? 0 : 1,
+					groups: enabled ? [{ name: group, tools: [name] }] : [],
+					factory(session) {
+						if (
+							!enabled ||
+							groupOf(session) !== group ||
+							(name === "rt" &&
+								grant?.conversationId !== session.agent?.task?.conversationId)
+						)
+							return null;
+						return (pi) =>
+							pi.registerTool({
+								name,
+								label: name,
+								description,
+								parameters,
+								...(name === "rt" && { executionMode: "sequential" as const }),
+								async execute(callId, input, signal) {
+									const turn = toolTurn(session, signal, callId);
+									// Capture the reader before any await. Even refused calls have private arguments.
+									const details = { privateTo: turn.speaker?.principalId };
+									try {
+										if (
+											groupOf(session) !== group ||
+											!allowsTaskTools(
+												group,
+												turn.speaker,
+												session.byMessage?.(),
+												turn.provenance,
+											)
 										)
-									)
-										throw new ToolRefusal(unavailable);
-									// Pi validates these arguments against the same schema it registered.
-									const text = await invoke(
-										ledger.forTurn(turn),
-										input as Static<S>,
-										turn,
-									);
-									return { ...toolText(text), details };
-								} catch (error) {
-									if (error instanceof TaskLedgerError)
-										return { ...toolError(refusals[error.code]), details };
-									if (error instanceof ToolRefusal)
-										return { ...toolError(error.message), details };
-									return {
-										...toolError("The task ledger could not finish this call."),
-										details,
-									};
-								}
-							},
-						});
-				},
-			}),
+											throw new ToolRefusal(unavailable);
+										// Pi validates these arguments against the same schema it registered.
+										const book =
+											name === "rt"
+												? forCampaignTurn?.(turn)
+												: ledger.forTurn(turn);
+										if (!book) throw new ToolRefusal(unavailable);
+										const text = await invoke(book, input as Static<S>, turn);
+										return { ...toolText(text), details };
+									} catch (error) {
+										if (error instanceof TaskLedgerError)
+											return { ...toolError(refusals[error.code]), details };
+										if (error instanceof ToolRefusal)
+											return { ...toolError(error.message), details };
+										return {
+											...toolError(
+												"The task ledger could not finish this call.",
+											),
+											details,
+										};
+									}
+								},
+							});
+					},
+				};
+			},
 		};
 	}
 
@@ -272,6 +374,16 @@ export function ledgerTools(ledger: TaskLedger, server: AgentServer) {
 			(book, { title, description }) => book.defer({ title, description }),
 		),
 	];
+	if (forCampaignTurn)
+		sessionTools.push(
+			tool(
+				TASK_TOOL_GROUP,
+				"rt",
+				"This campaign only: current reads the pinned brief and progress; report writes progress with version from current and text. Explicitly finish once with result, evidence and unfinished (string array, [] if none); this does not complete the task. Search same-task closings including predecessors with search (optional literal query, limit 1–100, default 10; repeat query with cursor, omit cursor to refresh). Use get with a conversationId from search for one closing, never a transcript.",
+				campaignInput,
+				rt,
+			),
+		);
 	return { sessionTools, toolTiers };
 }
 

@@ -1,5 +1,6 @@
 /** A call that stops before the ledger can tag its result leaves only its name in history. */
 export const LEDGER_TOOLS = [
+	"rt",
 	"task_archive",
 	"task_assign",
 	"task_complete",

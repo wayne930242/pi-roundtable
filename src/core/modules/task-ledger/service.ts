@@ -7,7 +7,9 @@ import {
 import { lockOwner } from "../../identity/owner-lock.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Speaker } from "../../identity/speakers.ts";
+import type { ToolTurn } from "../../plugin-api/define.ts";
 import { type Actor, type Book, bindActor, type LedgerHost } from "./access.ts";
+import { campaignAccess } from "./campaign-access.ts";
 import { closingOperations } from "./campaign-closings.ts";
 import { readCampaign } from "./campaigns.ts";
 import {
@@ -85,8 +87,10 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		speakerId: string | undefined,
 		owner?: Speaker & { identity?: IdentityRef },
 		opening?: Opening,
+		campaignOnly?: Pick<ToolTurn, "signal">,
 	): TaskLedgerView {
 		const identity = owner?.identity;
+		const campaign = campaignAccess(ledger, campaignOnly?.signal);
 		type Operation<T> = (tx: TransactionSQL, actor: Actor) => Promise<T>;
 		async function transaction<T>(operation: Operation<T>): Promise<T> {
 			// The identity service can need this same pool. Do not hold a connection waiting for it.
@@ -95,8 +99,9 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		}
 		// Do not serve a stale linked login. Take this lock after the operation's
 		// task and definition locks, as at admission, and before returning any data.
-		function run<T>(operation: Operation<T>) {
+		function run<T>(operation: Operation<T>, lock: "read" | "write" = "write") {
 			return transaction(async (tx, actor) => {
+				if (campaignOnly) return campaign.run(tx, actor, lock, operation);
 				const result = await operation(tx, actor);
 				if (owner && !(await lockOwner(tx, actor.owner, identity)))
 					throw new TaskLedgerError("denied");
@@ -121,7 +126,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		const scoped: TaskLedgerView = {
 			...closingOperations(
 				host,
-				ledger,
+				campaign,
 				transaction,
 				closingPages,
 				speakerId,
@@ -164,7 +169,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 					const [row]: TaskRow[] = await tx`
 						SELECT t.* FROM ledger_tasks t WHERE ${visible(tx, actor)} AND t.id = ${id} FOR SHARE`;
 					return row && detail(tx, actor, row);
-				});
+				}, "read");
 			},
 			async list(filter) {
 				const { query, status, previews } = listFilters(filter);
@@ -335,8 +340,21 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		forTurn: (turn) =>
 			view(bindActor(host, turn.speaker, turn), turn.speaker?.id),
 	};
+	// Only rt requires a live campaign for ordinary task reads and progress too.
+	// Keep this factory private to the plugin, not on the public task ledger.
+	function forCampaignTurn(turn: ToolTurn) {
+		if (!turn.agent?.task) throw new TaskLedgerError("denied");
+		return view(
+			bindActor(host, turn.speaker, turn),
+			turn.speaker?.id,
+			undefined,
+			undefined,
+			turn,
+		);
+	}
 	return {
 		ledger,
+		forCampaignTurn: host.campaigns ? forCampaignTurn : undefined,
 		availability,
 		recover: recovery.start,
 		sweep: archiveSweep(sql, host, publish),

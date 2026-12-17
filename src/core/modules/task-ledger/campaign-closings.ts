@@ -2,11 +2,10 @@ import type { TransactionSQL } from "bun";
 import { lockOwner } from "../../identity/owner-lock.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Actor, Book, LedgerHost } from "./access.ts";
+import type { campaignAccess } from "./campaign-access.ts";
 import { text } from "./commands.ts";
 import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
 import type { PageCursors } from "./list-pages.ts";
-import { currentSession } from "./reads.ts";
-import { campaignTurn } from "./turn-requests.ts";
 
 type Close = NonNullable<TaskLedgerView["closeCampaign"]>;
 type Closing = Awaited<ReturnType<Close>>;
@@ -81,15 +80,12 @@ async function save(
 
 export function closingOperations(
 	host: LedgerHost,
-	ledger: object,
+	campaign: ReturnType<typeof campaignAccess>,
 	transaction: Transaction,
 	pages: PageCursors<string>,
 	speaker: string | undefined,
 	identity: IdentityRef | undefined,
 ): Pick<TaskLedgerView, "closing" | "listClosingsPage" | "closeCampaign"> {
-	// Bind the view now, not on first use: a later occupant of the same session
-	// must never lend its lease to a retained view.
-	const grant = campaignTurn.getStore();
 	function authorized<T>(
 		taskId: string | undefined,
 		operation: (tx: TransactionSQL, actor: Actor) => Promise<T>,
@@ -103,36 +99,14 @@ export function closingOperations(
 					throw new TaskLedgerError("denied");
 				return operation(tx, actor);
 			}
-			if (
-				!grant ||
-				grant.ledger !== ledger ||
-				grant !== campaignTurn.getStore() ||
-				grant.signal.aborted ||
-				(taskId !== undefined && actor.taskId !== taskId)
-			)
+			if (taskId !== undefined && actor.taskId !== taskId)
 				throw new TaskLedgerError("denied");
-			const id = actor.conversationId;
-			const row = await currentSession(
+			return campaign.run(
 				tx,
 				actor,
-				id,
 				taskId === undefined ? "write" : "read",
+				operation,
 			);
-			if (!row?.campaign_enabled) throw new TaskLedgerError("denied");
-			// Stop, takeover and reassignment serialize on this same task lock. Read the
-			// lease in a new statement after waiting, not in the lock statement's snapshot.
-			const [live] =
-				await tx`SELECT 1 FROM ledger_campaigns JOIN ledger_status_cards USING (conversation_id)
-				WHERE conversation_id = ${id} AND lease = ${grant.lease}`;
-			if (
-				!live ||
-				!(await lockOwner(tx, actor.owner, grant.identity)) ||
-				grant.signal.aborted
-			)
-				throw new TaskLedgerError("denied");
-			const result = await operation(tx, actor);
-			if (grant.signal.aborted) throw new TaskLedgerError("denied");
-			return result;
 		});
 	}
 	return {
@@ -161,7 +135,7 @@ export function closingOperations(
 				const { after, finish } = pages.open(
 					actor,
 					speaker,
-					actor.manager ? identity : grant?.identity,
+					actor.manager ? identity : campaign.identity,
 					{ taskId, query },
 					limit,
 					cursor,
