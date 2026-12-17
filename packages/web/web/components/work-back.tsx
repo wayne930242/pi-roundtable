@@ -117,9 +117,11 @@ function useTaskDestination(source: WorkSource | undefined) {
 			},
 			(error) => {
 				if (!live()) return;
-				if (
+				if (error instanceof ApiFailure && error.status === 404)
+					memory.forget(source);
+				else if (
 					error instanceof ApiFailure &&
-					[401, 403, 404].includes(error.status ?? 0)
+					[401, 403].includes(error.status ?? 0)
 				) {
 					memory.board = taskMemory();
 					memory.last = { pane: "" };

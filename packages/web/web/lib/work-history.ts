@@ -51,7 +51,9 @@ export function useWorkHistory(grant: TaskGrant, link: SegmentLink) {
 	const [failed, setFailed] = useState(false);
 	const pending = useRef<AbortController>(undefined);
 	const [target] = useState(link);
+	const epoch = useRef(0);
 	const forget = useCallback(() => {
+		epoch.current++;
 		pending.current?.abort();
 		pending.current = undefined;
 		setMoving(false);
@@ -83,6 +85,7 @@ export function useWorkHistory(grant: TaskGrant, link: SegmentLink) {
 	);
 	const load = useCallback(
 		async (signal: AbortSignal) => {
+			const started = epoch.current;
 			const position = range.current;
 			const latest = jump.current;
 			const result = await get(
@@ -97,6 +100,7 @@ export function useWorkHistory(grant: TaskGrant, link: SegmentLink) {
 			// those exact boundaries before applying its saved pixel offset.
 			if (position && !latest) {
 				while (
+					started === epoch.current &&
 					result.more &&
 					result.messages[0] &&
 					result.messages[0].id > position.first
@@ -108,11 +112,13 @@ export function useWorkHistory(grant: TaskGrant, link: SegmentLink) {
 						(earlier.messages.at(-1)?.id ?? Infinity) >= before
 					)
 						throw new ApiFailure(t("Task unavailable."));
-					result.messages.unshift(...earlier.messages);
-					result.more = earlier.more;
+					const prefix = earlier.messages.filter((m) => m.id >= position.first);
+					result.messages.unshift(...prefix);
+					result.more = earlier.more || prefix.length < earlier.messages.length;
+					if (prefix.length < earlier.messages.length) break;
 				}
 			}
-			return result;
+			return { result, started };
 		},
 		[get],
 	);
@@ -137,7 +143,13 @@ export function useWorkHistory(grant: TaskGrant, link: SegmentLink) {
 		},
 		[grant, board, key],
 	);
-	const error = useRead(grant, cause, load, receive);
+	const accept = useCallback(
+		({ result, started }: Awaited<ReturnType<typeof load>>) => {
+			if (started === epoch.current) receive(result);
+		},
+		[receive],
+	);
+	const error = useRead(grant, cause, load, accept);
 	const page =
 		window?.grant === grant && !error && grant.connected
 			? window.page

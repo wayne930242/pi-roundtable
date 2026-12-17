@@ -68,7 +68,7 @@ export function workCases(fixture: () => WorkFixture) {
 					entries: denied ? [source] : [source, next],
 					more: false,
 				});
-			if (path === "api/tasks/sources/" + encodeURIComponent(next.room))
+			if (path === `api/tasks/sources/${encodeURIComponent(next.room)}`)
 				return denied
 					? json({}, 404)
 					: json({

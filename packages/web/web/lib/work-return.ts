@@ -118,7 +118,21 @@ export function setAvailability(board: Board, key: string, available: boolean) {
 	board.changed.emit();
 }
 
+function destinationKey(source: WorkSource) {
+	if (source.pane === "segment") return segmentKey(source.link);
+	if (source.pane === "tasks" && source.taskId) return `task:${source.taskId}`;
+}
+
 class WorkMemory {
+	forget(source: WorkSource) {
+		const key = destinationKey(source);
+		if (!key) return;
+		if (destinationKey(this.last) === key) this.last = { pane: "" };
+		for (const [marker, visit] of this.entries) {
+			if (destinationKey(visit) === key) this.entries.delete(marker);
+		}
+		setAvailability(this.board, key, false);
+	}
 	constructor(
 		readonly owner: string,
 		readonly generation: number,
