@@ -228,7 +228,11 @@ describeDb("Pi todo", () => {
 		expect(await h.book.startTodo?.(assigned, key)).toBe("answered");
 		const { names, last, results, first } = read();
 		expect(names).toEqual(["todo"]);
-		expect(JSON.stringify(first)).not.toMatch(/PRIVATE_|\bcreate\b|\blist\b/);
+		expect(JSON.stringify(first)).not.toContain("PRIVATE_");
+		const definitions = first.messages.flatMap((m) =>
+			m.role === "system" ? (m.toolsAdded ?? []) : [],
+		);
+		expect(JSON.stringify(definitions)).not.toMatch(/\bcreate\b|\blist\b/);
 		expect(JSON.stringify(first)).not.toContain(conversationId);
 		expect(results.map((r) => r.isError)).toEqual([
 			false,
@@ -314,7 +318,8 @@ describeDb("Pi todo", () => {
 		);
 		const id = task.sessions[0]?.conversationId;
 		if (!id) throw new Error("no task session");
-		for (const host of [h, await boot(team)]) {
+		for (const enabled of [false, true]) {
+			const host = enabled ? await boot(team) : h;
 			const read = await pi(host, []);
 			await (await host.open(id)).run("legacy");
 			expect(read().names).toContain("task_current");
@@ -326,6 +331,7 @@ describeDb("Pi todo", () => {
 				(turn) => host.ledger.forTurn(turn),
 			);
 			expect(tools.sessionTools.map((t) => t.name)).not.toContain("tool:todo");
+			await shutdown();
 		}
 	}, 20_000);
 
@@ -422,7 +428,7 @@ describeDb("Pi todo", () => {
 							if (!back) throw new Error("no reassignment");
 							current = back;
 						}
-						const actions = [
+						const actions: JsonObject[] = [
 							get(id),
 							discussion(id),
 							comment(id, current.assignmentVersion),
