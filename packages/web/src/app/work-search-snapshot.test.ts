@@ -422,6 +422,32 @@ describeDb("work and archive search visibility", () => {
 		}
 	}
 
+	for (const [route, room, other] of [
+		[work, key(guide), key("unrelated")],
+		[archive, key(retired[0]), key(guide)],
+	] as const) {
+		test(`${route}: interleaved messages in another room neither exhaust the walk nor enter it`, async () => {
+			const query = `interleaved-${route}`;
+			const url = `${route}?query=${query}&limit=1`;
+			const low = await segment(room, query);
+			try {
+				// More than 65,536 disjoint runs in the authorized room, but no missing ids.
+				const batch =
+					await app.sql`INSERT INTO web_room_messages(room,kind,author_name,text)
+					SELECT CASE WHEN n%2=1 THEN ${room} ELSE ${other} END, 'owner', ${owner},
+						CASE WHEN n%2=1 THEN 'background' ELSE ${query} END
+					FROM generate_series(1,131074) n ORDER BY n`;
+				expect(batch.count).toBe(131074);
+				const middle = await segment(room, query);
+				const high = await segment(room, query);
+				await app.sql`ANALYZE web_room_messages`;
+				await walk(url, await page(url), [high, middle, low]);
+			} finally {
+				await app.sql`DELETE FROM web_room_messages WHERE room IN (${room}, ${other}) AND id>=${low}`;
+			}
+		}, 30_000);
+	}
+
 	test("a search too sparse to snapshot fails closed, never with a partial cursor", async () => {
 		const room = key(guide);
 		const query = "sparse-log";
