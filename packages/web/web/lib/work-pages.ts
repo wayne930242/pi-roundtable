@@ -185,6 +185,14 @@ export function useWorkPages(
 	selected?: string,
 ) {
 	const board = useWorkVisit()?.memory.board;
+	// Listings live only in this mount. A denial masks old previews, not a
+	// newly authorized list after leaving the board. Drafts stay deleted.
+	const initialListing = useRef(first);
+	useLayoutEffect(() => {
+		if (!board || initialListing.current || !board.unavailable.size) return;
+		board.unavailable = new Set();
+		board.changed.emit();
+	}, [board]);
 	const unavailable = useSyncExternalStore(
 		board?.changed.subscribe ?? noop,
 		() => board?.unavailable,
