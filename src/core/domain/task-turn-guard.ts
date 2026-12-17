@@ -16,7 +16,12 @@ export interface TaskReservation {
 		/** An admitted campaign must commit before the dispatched turn enters inference. */
 		effect: (version: number, staged?: boolean) => boolean,
 		stopper?: TaskTurnGuard,
-		dispatch?: { turnId: string; cancelled(): boolean },
+		dispatch?: {
+			turnId: string;
+			cancelled(): boolean;
+			/** Aborted on Stop and on return. Older hosts cannot attest to tool liveness. */
+			signal?: AbortSignal;
+		},
 	): Promise<boolean>;
 }
 

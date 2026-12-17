@@ -10,6 +10,12 @@ import { TaskLedgerError } from "./ledger.ts";
 export interface LedgerHost {
 	/** Applies only when preparing a link, never reinterprets a stored conversation. */
 	campaigns?: boolean;
+	/** A policy may veto a first closing under the task lock. Inspect durable state
+	 * on this transaction; a rejection rolls it back and never invalidates a retry. */
+	checkClosing?(
+		tx: TransactionSQL,
+		campaign: Book & { taskId: string; conversationId: string },
+	): Promise<void>;
 	identity: IdentityService;
 	server: AgentServer;
 }

@@ -49,6 +49,7 @@
 		"task-ledger/work-drafts",
 		"task-ledger/draft-admission",
 		"task-ledger/campaign-admission",
+		"task-ledger/campaign-closings",
 		"coding/settings",
 		"line/inbox",
 		"line/messages",

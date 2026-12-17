@@ -4,7 +4,13 @@ import type { TurnRequest } from "../../domain/ports.ts";
 import { taskChannel } from "../../domain/task-channel.ts";
 import { describeDb } from "../../testing/database.ts";
 import { draftHost } from "../../testing/fixtures/draft-host.ts";
-import type { TaskLedgerView, TaskSession, TaskSummary } from "./ledger.ts";
+import {
+	TaskLedgerError,
+	type TaskLedgerView,
+	type TaskSession,
+	type TaskSummary,
+} from "./ledger.ts";
+import { ledgerService } from "./service.ts";
 
 type Host = Awaited<ReturnType<typeof draftHost>>;
 const report = {
@@ -183,4 +189,313 @@ describeDb("a closing belongs to one admitted campaign", () => {
 		});
 		expect(await h.book.closing?.(one.task.id, one.id)).toBeUndefined();
 	});
+
+	test("invalid or incomplete submissions never leave a partial closing", async () => {
+		const { task, id } = await prepare(h);
+		await during(h, id, async (book) => {
+			for (const bad of ["", " \n", "x\0", "\ud800"])
+				for (const input of [
+					{ result: bad },
+					{ evidence: bad },
+					{ unfinished: [bad] },
+				])
+					await expect(
+						book.closeCampaign?.({ ...report, ...input }),
+					).rejects.toMatchObject({ code: "invalid" });
+			expect(await book.closing?.(task.id, id)).toBeUndefined();
+			const input = { ...report, unfinished: [...report.unfinished] };
+			const pending = book.closeCampaign?.(input);
+			input.unfinished[0] = "changed";
+			expect(await pending).toMatchObject(report);
+		});
+	});
+
+	test("a successor can search predecessor closings but not private history or other tasks, even through a source link", async () => {
+		const first = await prepare(h);
+		const taskId = first.task.id;
+		const saved = await during(h, first.id, async (book) =>
+			book.closeCampaign?.(report),
+		);
+		const next = await prepare(
+			h,
+			await h.book.change(first.task, { kind: "assign", agent: "guide" }),
+		);
+		const source = await h.book.create({
+			work: { source: first.id },
+			description: "secret source",
+			assignee: "guide",
+		});
+		const branch = await h.book.startDraft(source, {
+			requestId: crypto.randomUUID(),
+			recheck: async () => {},
+			veto: () => false,
+		});
+		const other = branch.session.conversationId;
+		await during(h, other, async (book) => {
+			await expect(book.closing?.(taskId, first.id)).rejects.toMatchObject(
+				denied,
+			);
+			await expect(
+				book.listClosingsPage?.({ taskId, limit: 1 }),
+			).rejects.toMatchObject(denied);
+			expect(await book.closing?.(source.id, first.id)).toBeUndefined();
+			await book.closeCampaign?.({ ...report, result: "secret other result" });
+		});
+		await during(h, next.id, async (book) => {
+			expect(await book.closing?.(taskId, first.id)).toEqual(saved);
+			expect(await book.closing?.(taskId, other)).toBeUndefined();
+			for (const query of [
+				"lINes",
+				"%_'\\",
+				"verify page ２",
+				"secret",
+				"scout",
+				"_A%",
+				"ask Ada\nverify",
+			]) {
+				const hit = ["lINes", "%_'\\", "verify page ２"].includes(query);
+				expect(
+					await book.listClosingsPage?.({ taskId, limit: 1, query }),
+				).toEqual({ closings: hit ? [saved] : [], more: false });
+			}
+			await expect(book.campaign?.(first.id)).rejects.toMatchObject(denied);
+			await expect(book.history(first.id)).rejects.toMatchObject(denied);
+			await expect(book.historyFile(first.id, "file")).rejects.toMatchObject(
+				denied,
+			);
+			await expect(
+				book.listClosingsPage?.({ taskId: source.id, limit: 1 }),
+			).rejects.toMatchObject(denied);
+		});
+		expect(await h.book.closing?.(taskId, other)).toBeUndefined();
+		const archived = await h.book.change(next.task, { kind: "archive" });
+		expect(archived.status).toBe("archived");
+		expect(await h.book.closing?.(taskId, first.id)).toEqual(saved);
+	});
+
+	test("equal times, inserted campaigns and replayed cursors preserve the first search", async () => {
+		const a = await prepare(h);
+		const b = await prepare(h, a.task);
+		const c = await prepare(h, b.task);
+		const insert = (id: string) =>
+			during(h, id, async (book) => book.closeCampaign?.(report));
+		for (const link of [c, a, b]) await insert(link.id);
+		// Fixture: all three receipts share the exact same instant, in a different
+		// order from their campaign links. Only insertion order may break the tie.
+		await h.sql`UPDATE ledger_campaign_closings SET closed_at = '2026-01-01' WHERE conversation_id IN (${a.id},${b.id},${c.id})`;
+		const filter = { taskId: a.task.id, limit: 1, query: "%_" };
+		const page = await h.book.listClosingsPage?.(filter);
+		if (!page?.more) throw new Error("missing cursor");
+		expect(page.closings.map((r) => r.conversationId)).toEqual([b.id]);
+		const d = await prepare(h, c.task);
+		await insert(d.id);
+		const more = { ...filter, cursor: page.cursor };
+		for (const invalid of [
+			{ cursor: "expired" },
+			{ query: "row" },
+			{ taskId: crypto.randomUUID() },
+			{ limit: 0 },
+			{ limit: 101 },
+			{ limit: 1.5 },
+		])
+			await expect(
+				h.book.listClosingsPage?.({ ...more, ...invalid }),
+			).rejects.toMatchObject({ code: "invalid" });
+		for (let i = 0; i < 2; i++) {
+			const rest = await h.book.listClosingsPage?.({ ...more, limit: 2 });
+			expect(rest?.closings.map((r) => r.conversationId)).toEqual([a.id, c.id]);
+			expect(rest?.more).toBe(false);
+		}
+		expect(
+			(await h.book.listClosingsPage?.(filter))?.closings[0]?.conversationId,
+		).toBe(d.id);
+		const workerCursor = await during(h, d.id, async (book) => {
+			await expect(book.listClosingsPage?.(more)).rejects.toMatchObject({
+				code: "invalid",
+			});
+			return (await book.listClosingsPage?.(filter))?.cursor;
+		});
+		if (!workerCursor) throw new Error("missing worker cursor");
+		await during(h, d.id, async (book) => {
+			const second = await book.listClosingsPage?.({
+				...filter,
+				cursor: workerCursor,
+			});
+			expect(second?.closings[0]?.conversationId).toBe(b.id);
+		});
+		await during(h, c.id, async (book) => {
+			await expect(
+				book.listClosingsPage?.({ ...filter, cursor: workerCursor }),
+			).rejects.toMatchObject({ code: "invalid" });
+		});
+	});
+
+	for (const reason of ["stop", "takeover", "reassign twice"] as const) {
+		test(`${reason} revokes reads and submission before the previous turn exits`, async () => {
+			const a = await prepare(h);
+			const b = await prepare(h, a.task);
+			const c = await prepare(h, b.task);
+			for (const { id } of [a, b])
+				await during(h, id, async (book) => book.closeCampaign?.(report));
+			const handle = await h.open(c.id);
+			const key = crypto.randomUUID();
+			const stop = h.runtime.stop;
+			const filter = { taskId: c.task.id, limit: 1 };
+			let outcomes: PromiseSettledResult<unknown>[] = [];
+			let revoked = false;
+			h.runtime.during = async ({ speaker, channel, agent }) => {
+				const book = h.ledger.forTurn({ speaker, channel, agent });
+				const page = await book.listClosingsPage?.(filter);
+				if (!page?.more) throw new Error("no history");
+				if (reason === "stop") {
+					h.runtime.stop = () => true;
+					revoked = (await handle.stopRequest?.(key)) === true;
+				} else if (reason === "takeover") {
+					revoked = await (await h.book.startRun(c.id)).finish(1, "idle");
+				} else {
+					const away = await h.book.change(c.task, {
+						kind: "assign",
+						agent: "guide",
+					});
+					const back = await h.book.change(away, {
+						kind: "assign",
+						agent: "scout",
+					});
+					revoked = back.assignee === c.session.agent;
+				}
+				outcomes = await Promise.allSettled([
+					book.closing?.(filter.taskId, a.id),
+					book.listClosingsPage?.({ ...filter, cursor: page.cursor }),
+					book.closeCampaign?.(report),
+				]);
+			};
+			try {
+				const turn = handle.run("check", undefined, undefined, key);
+				if (reason === "stop")
+					await expect(turn).resolves.toMatchObject({ stopped: true });
+				else await expect(turn).rejects.toThrow();
+			} finally {
+				h.runtime.during = undefined;
+				h.runtime.stop = stop;
+			}
+			expect(revoked).toBe(true);
+			expect(outcomes).toHaveLength(3);
+			for (const outcome of outcomes)
+				expect(outcome).toMatchObject({ status: "rejected", reason: denied });
+			expect(await h.book.closing?.(filter.taskId, c.id)).toBeUndefined();
+		});
+	}
+
+	test("a transactional veto leaves no closing or side effect and cannot undo an accepted retry", async () => {
+		const { task, id } = await prepare(h);
+		let veto = true;
+		let checks = 0;
+		const { ledger } = ledgerService(h.sql, {
+			identity: h.identity,
+			server: h.server,
+			campaigns: true,
+			async checkClosing(tx, campaign) {
+				checks++;
+				expect(campaign).toMatchObject({ taskId: task.id, conversationId: id });
+				if (!veto) return;
+				await tx`UPDATE ledger_tasks SET title='must roll back' WHERE id=${task.id}`;
+				throw new TaskLedgerError("transition");
+			},
+		});
+		const open = h.server.team.taskConversation;
+		if (!open) throw new Error("missing conversations");
+		const custom = {
+			...h,
+			ledger,
+			open: (id: string) => open(h.speaker, ledger.forOwner(h.speaker), id),
+		};
+		await during(custom, id, async (book) => {
+			await expect(book.closeCampaign?.(report)).rejects.toMatchObject({
+				code: "transition",
+			});
+			expect(await h.book.closing?.(task.id, id)).toBeUndefined();
+			expect(await h.book.get(task.id)).toEqual(task);
+			veto = false;
+			const receipt = await book.closeCampaign?.(report);
+			veto = true;
+			expect(await book.closeCampaign?.(report)).toEqual(receipt);
+		});
+		expect(checks).toBe(2);
+	});
+});
+
+describeDb("closing storage across boots", () => {
+	test("legacy links stay unadmitted, disabled hosts preserve saved results, team moves retain ownership and expire cursors", async () => {
+		const from = crypto.randomUUID();
+		const to = crypto.randomUUID();
+		const first = await draftHost(from);
+		let legacy: Awaited<ReturnType<typeof prepare>>;
+		try {
+			legacy = await prepare(first);
+			expect(first.book.closeCampaign).toBeUndefined();
+			await (await first.open(legacy.id)).run("legacy");
+		} finally {
+			await first.stop();
+		}
+		const active = await draftHost(from, { campaigns: true });
+		const taskId = legacy.task.id;
+		let cursor: string | undefined;
+		let receipt:
+			| Awaited<ReturnType<NonNullable<TaskLedgerView["closeCampaign"]>>>
+			| undefined;
+		try {
+			const a = await prepare(active, legacy.task);
+			const b = await prepare(active, a.task);
+			receipt = await during(active, a.id, async (book) =>
+				book.closeCampaign?.(report),
+			);
+			await during(active, b.id, async (book) => book.closeCampaign?.(report));
+			await during(active, legacy.id, async (book) => {
+				await expect(book.closeCampaign?.(report)).rejects.toMatchObject(
+					denied,
+				);
+				await expect(book.closing?.(taskId, a.id)).rejects.toMatchObject(
+					denied,
+				);
+			});
+			const migration = taskLedger().migrations?.find(
+				(m) => m.name === "campaign-closings",
+			);
+			if (!migration) throw new Error("missing migration");
+			await migration.up(active.sql);
+			await migration.up(active.sql);
+			cursor = (await active.book.listClosingsPage?.({ taskId, limit: 1 }))
+				?.cursor;
+		} finally {
+			await active.stop();
+		}
+		if (!receipt || !cursor) throw new Error("missing saved results");
+		const id = receipt.conversationId;
+		for (const campaigns of [false, true]) {
+			const next = await draftHost(to, {
+				campaigns,
+				principal: from,
+				formerIds: [from],
+			});
+			try {
+				expect(await next.book.closing?.(taskId, id)).toEqual(receipt);
+				expect(await next.book.closing?.(taskId, legacy.id)).toBeUndefined();
+				await expect(
+					next.book.listClosingsPage?.({ taskId, limit: 1, cursor }),
+				).rejects.toMatchObject({ code: "invalid" });
+				if (campaigns)
+					expect(
+						await during(next, id, async (book) =>
+							book.closeCampaign?.(report),
+						),
+					).toEqual(receipt);
+				else expect(next.book.closeCampaign).toBeUndefined();
+				expect(
+					(await next.book.listClosingsPage?.({ taskId, limit: 5 }))?.closings,
+				).toHaveLength(2);
+			} finally {
+				await next.stop();
+			}
+		}
+	}, 30_000);
 });

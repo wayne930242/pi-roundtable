@@ -157,6 +157,48 @@ export interface TaskLedgerView {
 		  })
 		| undefined
 	>;
+	/** Only inside the assigned worker's live campaign turn. Submit all three fields
+	 * together (empty list for no unfinished work). Identical retries return the original;
+	 * a different submission conflicts. Does not complete the task or end the turn. */
+	closeCampaign?(record: {
+		result: string;
+		evidence: string;
+		unfinished: readonly string[];
+	}): Promise<
+		Pick<
+			TaskSession,
+			"taskId" | "conversationId" | "agent" | "assignmentVersion"
+		> & {
+			closedAt: Date;
+			result: string;
+			evidence: string;
+			unfinished: readonly string[];
+		}
+	>;
+	/** Managers or the task's live campaign worker. Includes previous assignments;
+	 * the conversation ID is a locator, never permission to read the transcript. */
+	closing?(
+		taskId: string,
+		conversationId: string,
+	): Promise<
+		| Awaited<ReturnType<NonNullable<TaskLedgerView["closeCampaign"]>>>
+		| undefined
+	>;
+	/** Same scope as closing. Newest first, 1–100 per page. Search only the three
+	 * submitted fields, literally. Repeat task and query with the opaque cursor;
+	 * refresh to include later closings, after expiry or after host restart. */
+	listClosingsPage?(filter: {
+		taskId: string;
+		query?: string;
+		limit: number;
+		cursor?: string;
+	}): Promise<
+		{
+			closings: Awaited<
+				ReturnType<NonNullable<TaskLedgerView["closeCampaign"]>>
+			>[];
+		} & ({ more: true; cursor: string } | { more: false; cursor?: never })
+	>;
 	/** A currently assigned session may file an unassigned follow-up. The receipt grants no access. */
 	defer(input: { title: string; description?: string }): Promise<string>;
 	/** Literal search includes past progress, completed and archived tasks unless filtered. Managers also search messages and file names. */

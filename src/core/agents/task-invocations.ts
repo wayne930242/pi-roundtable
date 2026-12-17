@@ -121,6 +121,7 @@ class Invocation {
 					!(await this.#reservation.decide(lease, start, undefined, {
 						turnId,
 						cancelled: () => this.cancelled,
+						signal: this.helpers.signal,
 					}))
 				)
 					throw refused();

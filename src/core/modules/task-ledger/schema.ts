@@ -112,6 +112,22 @@ export const campaignAdmissionMigration: Migration = {
 	},
 };
 
+export const campaignClosingsMigration: Migration = {
+	name: "campaign-closings",
+	async up(sql) {
+		// A row is the closing. Neither legacy links nor previously answered campaigns
+		// acquire one on upgrade. Follow the conversation event through team moves.
+		await sql`CREATE TABLE IF NOT EXISTS ledger_campaign_closings (
+			conversation_id text PRIMARY KEY REFERENCES ledger_campaigns (conversation_id),
+			ordinal bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
+			closed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+			result text NOT NULL CHECK (result <> ''),
+			evidence text NOT NULL CHECK (evidence <> ''),
+			unfinished jsonb NOT NULL CHECK (jsonb_typeof(unfinished) = 'array')
+		)`;
+	},
+};
+
 export const runnersMigration: Migration = {
 	name: "turn-runners",
 	async up(sql) {

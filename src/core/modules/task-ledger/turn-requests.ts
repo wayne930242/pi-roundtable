@@ -29,6 +29,15 @@ interface Publication {
 // copied manager can supply a reservation. A nested start is always a separate takeover.
 const publication = new AsyncLocalStorage<Publication>();
 
+/** A session can outlive many turns. Only work descended from this guarded
+ * dispatch may present its lease; never expose the lease on a public tool turn. */
+export const campaignTurn = new AsyncLocalStorage<{
+	ledger: object;
+	lease: string;
+	signal: AbortSignal;
+	identity?: IdentityRef;
+}>();
+
 export function claimPublication(manager: TaskLedgerView, id: string) {
 	if (inCustomPublication()) throw new TaskLedgerError("denied");
 	const issued = publication.getStore();
@@ -209,7 +218,14 @@ export function turnGuard(
 								);
 						}
 						// A synchronous veto rolls back the tentative admission. Never wait for inference.
-						if (!effect(row.version, staged)) {
+						const applied =
+							handle && row.campaign_enabled && dispatch?.signal
+								? campaignTurn.run(
+										{ ledger, lease, signal: dispatch.signal, identity },
+										() => effect(row.version, staged),
+									)
+								: effect(row.version, staged);
+						if (!applied) {
 							if (staged) throw new TaskLedgerError("denied");
 							return false;
 						}

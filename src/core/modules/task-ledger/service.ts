@@ -8,6 +8,7 @@ import { lockOwner } from "../../identity/owner-lock.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Speaker } from "../../identity/speakers.ts";
 import { type Actor, type Book, bindActor, type LedgerHost } from "./access.ts";
+import { closingOperations } from "./campaign-closings.ts";
 import { readCampaign } from "./campaigns.ts";
 import {
 	applyChange,
@@ -26,7 +27,7 @@ import {
 	type TaskLedgerView,
 	type TaskRunLease,
 } from "./ledger.ts";
-import { TaskPages } from "./list-pages.ts";
+import { PageCursors, TaskPages } from "./list-pages.ts";
 import {
 	detail,
 	link,
@@ -68,6 +69,7 @@ function listFilters({
 
 export function ledgerService(sql: SQL, host: LedgerHost) {
 	const pages = new TaskPages();
+	const closingPages = new PageCursors<string>();
 	const listeners = new Set<(book: Book) => Promise<void>>();
 	const publish = (book: Book) =>
 		Promise.allSettled([...listeners].map((notify) => notify(book)));
@@ -117,6 +119,14 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		const leases = new WeakMap<object, string>();
 		const opener = (start: Opening) => view(authorize, speakerId, owner, start);
 		const scoped: TaskLedgerView = {
+			...closingOperations(
+				host,
+				ledger,
+				run,
+				closingPages,
+				speakerId,
+				identity,
+			),
 			startDraft: draftStarter(sql, host, owner, opener),
 			...(host.campaigns && {
 				startNextCampaign: draftStarter(sql, host, owner, opener, true),
