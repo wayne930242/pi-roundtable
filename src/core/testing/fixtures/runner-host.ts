@@ -152,6 +152,7 @@ export interface RunnerHostOptions {
 	runner?: FakeRunner;
 	steps: FauxResponseStep[];
 	prompts?: Prompts;
+	confirmations?: HeldActionStore;
 	/** The conversations' modes, as the `MODES` service gives them; without, none is on. */
 	modes?: Pick<ConversationModes, "peek" | "autoApproved">;
 	/** The agent server's settings for agent turns; a stand-in gives what is left out. */
@@ -214,7 +215,7 @@ export async function runnerHost(options: RunnerHostOptions) {
 			judgeThreshold: 0.6,
 			agents,
 		},
-		async () => held,
+		async () => options.confirmations ?? held,
 	);
 	const all = [
 		...plugins(options.runner, options.modes, options.sessionTools),

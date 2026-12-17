@@ -13,6 +13,7 @@ import {
 	runnerHost,
 } from "../../testing/fixtures/runner-host.ts";
 import type { TaskLedgerView } from "./ledger.ts";
+import { ledgerService } from "./service.ts";
 
 const denied = { code: "denied" };
 const conflict = { code: "conflict" };
@@ -232,7 +233,6 @@ describeDb("start from one assigned todo", () => {
 
 	test("a real runtime starts fresh without implicit tools, personal memory or unrelated inputs", async () => {
 		const { item } = await seed(h);
-		const run = h.runtime.runTurn;
 		const requests: TranscriptContext[] = [];
 		const policies: string[] = [];
 		try {
@@ -258,10 +258,14 @@ describeDb("start from one assigned todo", () => {
 					},
 				],
 			});
-			h.runtime.runTurn = (request) => runtime.runTurn(request);
-			expect(await h.book.startTodo?.(item, crypto.randomUUID())).toBe(
-				"answered",
-			);
+			const { ledger } = ledgerService(h.sql, {
+				identity: h.identity,
+				server: { ...h.server, runtime },
+				campaigns: true,
+			});
+			expect(
+				await ledger.forOwner(h.speaker).startTodo?.(item, crypto.randomUUID()),
+			).toBe("answered");
 			expect(policies).toEqual(["none"]);
 			const [input] = requests;
 			if (!input) throw new Error("no model input");
@@ -270,7 +274,6 @@ describeDb("start from one assigned todo", () => {
 			expect(JSON.stringify(input)).not.toContain("PRIVATE");
 			expect(await h.book.todo?.(item.id)).toEqual(item);
 		} finally {
-			h.runtime.runTurn = run;
 			disposeRunnerHosts();
 		}
 	}, 20_000);
@@ -285,8 +288,16 @@ describeDb("start from one assigned todo", () => {
 					false,
 				);
 				expect(await book.todo?.(item.id)).toEqual(item);
-				expect(await h.book.stopTodo?.(item.id, key)).toBe(true);
+				expect(await h.book.stopTodo?.(item.id, key)).toBe(false);
+				expect(await book.todo?.(item.id)).toEqual(item);
 				expect(h.runtime.stops).toContain(request.channel);
+				const stop = h.runtime.stop;
+				h.runtime.stop = (channel) => channel === request.channel;
+				try {
+					expect(await h.book.stopTodo?.(item.id, key)).toBe(true);
+				} finally {
+					h.runtime.stop = stop;
+				}
 				await expect(book.todo?.(item.id)).rejects.toMatchObject(denied);
 				await expect(book.completeTodo?.(item, "late")).rejects.toMatchObject(
 					denied,
