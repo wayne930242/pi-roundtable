@@ -29,7 +29,7 @@ import {
 } from "./task-board-model.ts";
 import { useTaskStatus } from "./task-status.ts";
 import { matchesTarget, selectTask, targetKey, targetOf } from "./task-view.ts";
-import type { TaskHistory, TaskMessage } from "./task-workspace.ts";
+import type { TaskHistory, TaskMessage, TaskTarget } from "./task-workspace.ts";
 import { setAvailability, useWorkVisit } from "./work-return.ts";
 
 export const listing = "tasks?previews=1&limit=25";
@@ -160,16 +160,23 @@ function useHistory(
 	session: TaskSessionView | undefined,
 ) {
 	const board = useWorkVisit()?.memory.board;
-	const [history, setHistory] = useState<{
-		grant: TaskGrant;
-		value: TaskHistory;
-	}>();
+	const [history, setHistory] = useState<
+		Listing<TaskHistory> & { grant: TaskGrant }
+	>();
+	const current = useCallback(
+		(target: TaskTarget, revocations: Listing<TaskHistory>["revocations"]) =>
+			[`task:${target.taskId}`, targetKey(target)].every(
+				(key) => board?.revocations.get(key) === revocations?.get(key),
+			),
+		[board],
+	);
 	const receive = useCallback(
-		(value: TaskHistory) => {
-			if (board) setAvailability(board, targetKey(value), true);
-			setHistory({ grant, value });
+		(result: Listing<TaskHistory>) => {
+			if (!current(result.value, result.revocations)) return;
+			if (board) setAvailability(board, targetKey(result.value), true);
+			setHistory({ grant, ...result });
 		},
-		[board, grant],
+		[board, grant, current],
 	);
 	// A new preview is an invalidation, not a different conversation.
 	const { conversationId, taskId, assignmentVersion, agent } = session ?? {};
@@ -177,9 +184,9 @@ function useHistory(
 		if (!conversationId || !taskId || assignmentVersion === undefined || !agent)
 			return;
 		const target = { conversationId, taskId, assignmentVersion, agent };
-		return async (signal: AbortSignal): Promise<TaskHistory> => {
+		return async (signal: AbortSignal): Promise<Listing<TaskHistory>> => {
 			const key = targetKey(target);
-			const token = board?.revocations.get(key);
+			const revocations = board?.revocations;
 			const messages: TaskMessage[] = [];
 			const cursors = new Set<string>();
 			const path = `${chatPath(target)}/history?limit=25`;
@@ -195,6 +202,7 @@ function useHistory(
 							!signal.aborted &&
 							grant.active() &&
 							board &&
+							current(target, revocations) &&
 							error instanceof ApiFailure &&
 							error.status === 404
 						) {
@@ -204,7 +212,7 @@ function useHistory(
 						throw error;
 					});
 				if (
-					board?.revocations.get(key) !== token ||
+					!current(target, revocations) ||
 					!sameLink(target, page.session) ||
 					(page.next && cursors.has(page.next))
 				)
@@ -214,9 +222,9 @@ function useHistory(
 				after = page.next;
 				if (after) cursors.add(after);
 			} while (after);
-			return { ...targetOf(target), messages };
+			return { value: { ...targetOf(target), messages }, revocations };
 		};
-	}, [conversationId, taskId, assignmentVersion, agent, grant, board]);
+	}, [conversationId, taskId, assignmentVersion, agent, grant, board, current]);
 	const error = useRead(grant, cause, load, receive);
 	if (!session) return;
 	if (error || board?.unavailable.has(targetKey(session)))
@@ -224,7 +232,9 @@ function useHistory(
 			...targetOf(session),
 			error: t("Could not load this conversation."),
 		};
-	return history?.grant === grant && matchesTarget(session, history.value)
+	return history?.grant === grant &&
+		current(session, history.revocations) &&
+		matchesTarget(session, history.value)
 		? history.value
 		: undefined;
 }
