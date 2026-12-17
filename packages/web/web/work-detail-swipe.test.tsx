@@ -264,6 +264,55 @@ test("a detail swipe opens work; Back and a left swipe close only the drawer", a
 	);
 });
 
+function touch(
+	node: HTMLElement,
+	type: string,
+	clientX: number,
+	pointerId = 1,
+) {
+	return page.act(() => {
+		node.dispatchEvent(
+			new PointerEvent(type, {
+				pointerType: "touch",
+				pointerId,
+				bubbles: true,
+				clientX,
+				clientY: 380,
+			}),
+		);
+	});
+}
+
+for (const interrupt of ["second finger", "pointercancel"]) {
+	test(`${interrupt} aborts a drag without stranding the panel or changing history`, async () => {
+		const content = await boot();
+		await touch(content, "pointerdown", 5);
+		await touch(content, "pointermove", 260);
+		const panel = await shown(
+			'.switcher[data-state="dragging"] .switcher-panel',
+		);
+		if (interrupt === "second finger") {
+			await touch(panel, "pointerdown", 100, 2);
+			await touch(panel, "pointerup", 100, 2);
+			await touch(content, "pointerup", 260);
+		} else await touch(content, "pointercancel", 260);
+		expect(find(".switcher")?.dataset.state).toBe("closed");
+		expect(
+			find(".switcher")?.style.getPropertyValue("--switcher-progress"),
+		).toBe("");
+		expect(window.history.state?.rtSwitcher).toBeFalsy();
+		await swipe(content);
+		const index = await shown(`${opened} .task-index`);
+		await touch(index, "pointerdown", 280);
+		await touch(index, "pointermove", 20);
+		await touch(index, "pointercancel", 20);
+		expect(find(opened)).not.toBeNull();
+		expect(window.history.state?.rtSwitcher).toBe(true);
+		await page.act(() => window.history.back());
+		await shown('.switcher[data-state="closed"]');
+	});
+}
+
 test("task and earlier conversation drawers switch without duplicate visits or shared drafts", async () => {
 	const content = await boot();
 	await draft("Ledger draft");
