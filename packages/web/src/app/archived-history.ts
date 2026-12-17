@@ -1,8 +1,4 @@
 import type { ChannelKey, ConversationRegistry } from "pi-roundtable";
-import type {
-	ArchivedHistoryView,
-	ArchivedMessagesView,
-} from "../api-types.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
 import type { ConsoleFeatures } from "../features.ts";
 import { withExpiredFiles } from "../host/room-views.ts";
@@ -108,13 +104,11 @@ export class ArchivedHistory {
 		let work: ReturnType<typeof workAccess> | undefined;
 		try {
 			const input = segmentParameters(request, room);
-			const rooms = await access.scope(room, false);
-			let result: ArchivedHistoryView | ArchivedMessagesView;
-			if ("room" in input) {
-				const source = rooms.get(input.room);
-				if (!source) throw notFound();
-				result = await this.#log.page(source, input);
-			} else result = await this.#log.search(rooms, input, admission);
+			const { rooms, result, finish } = await this.#log.read(
+				input,
+				admission,
+				(excluded) => access.scope(room, false, excluded),
+			);
 			const entries = "entries" in result ? result.entries : [result];
 			const keys = [...new Set(entries.map((entry) => entry.room))];
 			const origins = originsOf(rooms, keys);
@@ -154,6 +148,7 @@ export class ArchivedHistory {
 				if (current.get(original.room)?.generation !== original.generation)
 					throw notFound();
 			}
+			finish?.(current);
 			if ("messages" in result)
 				result.messages = withExpiredFiles(result.messages, this.files);
 			work?.veto();

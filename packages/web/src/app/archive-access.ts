@@ -73,6 +73,7 @@ export function archiveAccess(
 	async function prepare(
 		roomsToCheck: string | ReadonlySet<string> | undefined,
 		delivery: boolean | ((tx: TransactionSQL) => Promise<void>) = false,
+		excluded?: Set<string>,
 	) {
 		const { directory, team } = host.agents;
 		const teamId = team.teamId;
@@ -92,7 +93,6 @@ export function archiveAccess(
 		}
 		const candidates = new Map<string, ChannelKey>();
 		for (const agent of directory.agents()) {
-			if (agent.status !== "archived") continue;
 			const key = agentRoomKey(host.surface, agent.name);
 			if (
 				typeof roomsToCheck === "string"
@@ -100,7 +100,9 @@ export function archiveAccess(
 					: roomsToCheck && !roomsToCheck.has(key)
 			)
 				continue;
-			if (!(await policy.excluded(key))) candidates.set(agent.name, key);
+			if (agent.status !== "archived" || (await policy.excluded(key)))
+				excluded?.add(key);
+			else candidates.set(agent.name, key);
 		}
 		const checked = await host.authenticator.recheck({ actor, session });
 		if ("refusal" in checked) throw notFound();
@@ -178,8 +180,9 @@ export function archiveAccess(
 		async scope(
 			rooms: string | ReadonlySet<string> | undefined,
 			delivery: boolean | ((tx: TransactionSQL) => Promise<void>),
+			excluded?: Set<string>,
 		) {
-			return (await prepare(rooms, delivery))();
+			return (await prepare(rooms, delivery, excluded))();
 		},
 		veto,
 		close() {

@@ -1,6 +1,4 @@
 import type {
-	ArchivedHistoryView,
-	ArchivedMessagesView,
 	ArchivedSegment,
 	WorkMessagesView,
 	WorkSource,
@@ -73,13 +71,13 @@ export class WorkSources {
 		let archive: ReturnType<typeof archiveAccess> | undefined;
 		try {
 			const input = segmentParameters(request, room, invalid);
-			const scope = await access.scope();
-			let result: ArchivedHistoryView | ArchivedMessagesView;
-			if ("room" in input) {
-				const source = scope.get(input.room);
-				if (!source) throw notFound();
-				result = await this.#log.page(source, input);
-			} else result = await this.#log.search(scope, input, admission);
+			const {
+				rooms: scope,
+				result,
+				finish,
+			} = await this.#log.read(input, admission, (excluded) =>
+				access.scope(undefined, { excluded }),
+			);
 			const keys = [
 				...new Set(
 					"entries" in result
@@ -160,6 +158,7 @@ export class WorkSources {
 					schedules: readOnly ? [] : (schedules.get(room) ?? []),
 				};
 			}
+			finish?.(fresh);
 			const view: WorkSourcesView | WorkMessagesView =
 				"entries" in result
 					? {

@@ -21,8 +21,13 @@ type Snapshot = NonNullable<
 >;
 
 type ScopeOptions =
-	| { beforeSnapshot: () => Promise<void>; record?: never }
 	| {
+			beforeSnapshot?: () => Promise<void>;
+			excluded?: Set<string>;
+			record?: never;
+	  }
+	| {
+			excluded?: never;
 			beforeSnapshot?: never;
 			record: (tx: TransactionSQL, generation: string) => Promise<void>;
 	  };
@@ -47,7 +52,11 @@ interface Thread {
 }
 
 /** Unlike the list of rooms this also covers dismissed threads and never reads a last message. */
-async function threadRooms(host: OwnerAppOptions, rooms: Rooms) {
+async function threadRooms(
+	host: OwnerAppOptions,
+	rooms: Rooms,
+	excluded?: Set<string>,
+) {
 	const { database, surface } = host;
 	const rows: Thread[] = await database`
 		SELECT id, parent, title, open, dismissed_at IS NOT NULL AS dismissed,
@@ -63,8 +72,10 @@ async function threadRooms(host: OwnerAppOptions, rooms: Rooms) {
 			host.registry.isHostRoom(row.parent) ||
 			(await host.excluded?.(key)) ||
 			(await host.excluded?.(row.parent))
-		)
+		) {
+			excluded?.add(key);
 			continue;
+		}
 		if (rooms.threadId(key) === row.id) candidates.push(row);
 	}
 	const found = new Map<ChannelKey, Thread>();
@@ -182,15 +193,23 @@ export function workAccess(
 				[directory.groups(), groupRoomKey, groups],
 			] as const) {
 				for (const item of items) {
-					if (item.status !== "active") continue;
 					const key = keyOf(host.surface, item.name);
 					if (target && key !== target) continue;
-					if (host.registry.isHostRoom(key) || (await host.excluded?.(key)))
+					if (
+						item.status !== "active" ||
+						host.registry.isHostRoom(key) ||
+						(await host.excluded?.(key)) ||
+						!(await rooms.resolve(key))
+					) {
+						options?.excluded?.add(key);
 						continue;
-					if (await rooms.resolve(key)) names.push(item.name);
+					}
+					names.push(item.name);
 				}
 			}
-			const threads = target ? [] : await threadRooms(host, rooms);
+			const threads = target
+				? []
+				: await threadRooms(host, rooms, options?.excluded);
 			// Run any other endpoint's grant checks after login, before reserving a connection.
 			if (options?.beforeSnapshot) await options.beforeSnapshot();
 			veto();

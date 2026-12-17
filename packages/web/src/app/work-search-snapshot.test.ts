@@ -15,6 +15,7 @@ import { admitAs, webConsole } from "../index.ts";
 import { until } from "../testing/app-fixture.ts";
 import { ORIGIN, rest } from "../testing/e-host.ts";
 import { RoomLog } from "./room-log.ts";
+import { SearchSnapshots } from "./search-snapshots.ts";
 import { WebThreads } from "./threads.ts";
 
 const id = crypto.randomUUID();
@@ -156,6 +157,31 @@ async function walk(
 	expect(hits.map((hit) => hit.message)).toEqual(expected);
 	expect(new Set(hits.map((hit) => hit.segment)).size).toBe(expected.length);
 }
+
+test("range bytes and room digests have independent aggregate budgets", () => {
+	const walks = new SearchSnapshots();
+	const small = {
+		expires: Date.now() + 60_000,
+		visible: "{[1,10)}",
+		generations: new Set(["original"]),
+		excluded: new Set<string>(),
+	};
+	const first = walks.save(small);
+	const full = "1".repeat(4 * 1024 * 1024);
+	const second = walks.save({ ...small, visible: full });
+	expect(() => walks.read(first)).toThrow();
+	expect(() => walks.save({ ...small, visible: `${full}2` })).toThrow();
+	expect(walks.read(second).visible.length).toBe(full.length);
+	const excluded = new Set(Array.from({ length: 65_535 }, (_, i) => String(i)));
+	const third = walks.save({ ...small, excluded });
+	expect(() => walks.read(second)).toThrow();
+	expect(() =>
+		walks.save({ ...small, excluded: new Set([...excluded, "extra"]) }),
+	).toThrow();
+	expect(walks.read(third).excluded.size).toBe(65_535);
+	walks.save(small);
+	expect(() => walks.read(third)).toThrow();
+});
 
 describeDb("work and archive search visibility", () => {
 	let app: Awaited<ReturnType<typeof boot>>;
@@ -392,4 +418,26 @@ describeDb("work and archive search visibility", () => {
 			}, 30_000);
 		}
 	}
+
+	test("a search too sparse to snapshot fails closed, never with a partial cursor", async () => {
+		const room = key(guide);
+		const query = "sparse-log";
+		const url = `${work}?query=${query}`;
+		const low = await segment(room, query);
+		await segment(room, query);
+		try {
+			// Reserve a gap beside every inserted id, even when no other writer is active.
+			const [row] = await app.sql`WITH ids AS MATERIALIZED (
+				SELECT nextval('web_room_messages_id_seq') AS id, nextval('web_room_messages_id_seq') AS gap
+				FROM generate_series(1,65537)
+			), inserted AS (
+				INSERT INTO web_room_messages(id,room,kind,author_name,text)
+				SELECT id, ${room}, 'owner', ${owner}, ${query} FROM ids RETURNING id
+			) SELECT max(id) AS high FROM inserted`;
+			await denied(`${url}&limit=1`);
+			expect(ids(await page(url))).toEqual([Number(row.high), low]);
+		} finally {
+			await app.sql`DELETE FROM web_room_messages WHERE room=${room} AND id>=${low}`;
+		}
+	}, 30_000);
 });

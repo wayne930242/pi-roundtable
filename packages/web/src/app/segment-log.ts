@@ -9,8 +9,7 @@ import { START_OVER_TEXT } from "../api-types.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
 import { notFound } from "./api-http.ts";
 import type { RoomLog, RoomMessageRow } from "./room-log.ts";
-import { SearchCursors, searchContext, searchScope } from "./search-cursor.ts";
-import { MAX_RANGES, SearchSnapshots } from "./search-snapshots.ts";
+import { type Grant, MAX_RANGES, SearchSnapshots } from "./search-snapshots.ts";
 
 export interface SegmentRoom {
 	kind?: RoomKind;
@@ -33,7 +32,6 @@ interface Hit {
 	created_at: Date;
 	preview: string;
 	visible: string | null;
-	cutoff: string;
 }
 
 export interface Search {
@@ -59,7 +57,6 @@ function messageId(id: string | number | bigint): number {
 
 /** Reads only the room generations already authorized by the caller. */
 export class SegmentLog {
-	readonly #cursors = new SearchCursors();
 	readonly #snapshots = new SearchSnapshots();
 
 	constructor(
@@ -116,17 +113,20 @@ export class SegmentLog {
 		return found;
 	}
 
-	async search(
-		rooms: ReadonlyMap<string, SegmentRoom>,
-		{ query, before: legacy, cursor, limit }: Search,
+	async read<T extends SegmentRoom>(
+		input: Search | (Selection & { room: string }),
 		admission: Authenticated,
-	): Promise<ArchivedHistoryView> {
-		const context = searchContext(admission, query);
-		const position =
-			cursor === null ? undefined : this.#cursors.read(context, cursor);
-		const { sources, scope } = searchScope(rooms, position);
-		const before = position?.before ?? legacy;
-		const walk = position && this.#snapshots.read(position.snapshot);
+		grant: Grant<T>,
+	) {
+		if ("room" in input) {
+			const rooms = await grant();
+			const source = rooms.get(input.room);
+			if (!source) throw notFound();
+			return { rooms, result: await this.page(source, input) };
+		}
+		const { query, limit } = input;
+		const walk = await this.#snapshots.open(this.sql, input, admission, grant);
+		const { rooms, before } = walk;
 		// Sequence reservations need not have an xid, and delivery updates change xmin.
 		// Pin the visible ids (including dividers) in the same statement as the hits.
 		// Consecutive ids share id - row_number(); reject overflow, never trim a walk.
@@ -143,7 +143,7 @@ export class SegmentLog {
 			) END`
 				: this.sql`NULL`;
 		const rows: Hit[] = await this.sql`
-			${this.#segments(sources, walk?.visible)}, hits AS (
+			${this.#segments([...rooms.values()], walk.visible)}, hits AS (
 				SELECT *, strpos(lower(text), lower(${query})) AS pos FROM segments
 			), newest AS (
 				SELECT DISTINCT ON (segment) room, segment, id, created_at,
@@ -155,37 +155,11 @@ export class SegmentLog {
 				SELECT * FROM newest WHERE (${before ?? null}::bigint IS NULL OR id <= ${before ?? null})
 				ORDER BY id DESC LIMIT ${limit + 2}
 			)
-			SELECT *, to_char(statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cutoff,
-				${visibility} AS visible FROM page ORDER BY id DESC`;
+			SELECT *, ${visibility} AS visible FROM page ORDER BY id DESC`;
 		// A cursor must itself be a hit in this authorized search, not an arbitrary id.
 		if (before !== undefined && Number(rows.shift()?.id) !== before)
 			throw notFound();
-		const first = rows[0];
-		const last = rows[limit - 1];
-		const more = rows.length > limit;
-		// A bare legacy before has no first-page bound. Never silently switch that walk
-		// to a different snapshot halfway through it.
-		let next: string | undefined;
-		if (legacy === undefined && more && first && last) {
-			const expires =
-				position?.expires ??
-				Math.min(
-					Date.now() + 15 * 60_000,
-					admission.expiresAt?.getTime() ?? Infinity,
-				);
-			const visible = walk?.visible ?? first.visible;
-			if (!visible) throw notFound();
-			const snapshot =
-				position?.snapshot ?? this.#snapshots.save({ visible, expires });
-			next = this.#cursors.issue(context, {
-				before: messageId(last.id),
-				snapshot,
-				expires,
-				scope,
-				cutoff: position?.cutoff ?? first.cutoff,
-			});
-		}
-		return {
+		const result: ArchivedHistoryView = {
 			entries: rows.slice(0, limit).map((row) => {
 				const source = rooms.get(row.room);
 				if (!source) throw notFound();
@@ -202,8 +176,19 @@ export class SegmentLog {
 					at: row.created_at.toISOString(),
 				};
 			}),
-			more,
-			...(next && { cursor: next }),
+			more: rows.length > limit,
+		};
+		return {
+			rooms,
+			result,
+			finish(live: ReadonlyMap<string, SegmentRoom>) {
+				const next = walk.finish?.(
+					live,
+					result.more ? result.entries.at(-1)?.message : undefined,
+					rows[0]?.visible,
+				);
+				if (next) result.cursor = next;
+			},
 		};
 	}
 
