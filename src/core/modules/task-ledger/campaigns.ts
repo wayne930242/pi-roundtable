@@ -22,7 +22,25 @@ export async function checkCampaignRequest(
 	if (spent) throw new TaskLedgerError("conflict");
 }
 
-function authorizedBrief(row: LiveLink): Campaign["brief"] {
+async function authorizedBrief(
+	tx: TransactionSQL,
+	row: LiveLink,
+): Promise<Campaign["brief"]> {
+	// A stopped draft link has an old confirmation but no outing. A later
+	// standing decision supersedes that document, not an actual campaign or a
+	// newer explicit handoff. The live link still has this assignment, so the
+	// decision's edit immediately followed the reviewed revision (no assign).
+	if (
+		row.standing_request_id &&
+		(row.campaign_document !== null ||
+			row.work?.initial?.conversationId === row.conversation_id)
+	) {
+		const [confirmed]: { version: number; description: string }[] = await tx`
+			SELECT (settings->>'taskVersion')::int + 1 AS version, settings->>'document' AS description
+			FROM ledger_standing_decisions WHERE request_id=${row.standing_request_id}
+			AND (settings->>'taskVersion')::int >= ${row.link_version}`;
+		if (confirmed) return { ...confirmed, title: "", handoff: "" };
+	}
 	// The repeat's link follows its confirmed revision by exactly one event.
 	if (row.campaign_document !== null)
 		return {
@@ -55,7 +73,7 @@ export async function admitCampaign(
 	const [existing] =
 		await tx`SELECT 1 FROM ledger_campaigns WHERE conversation_id = ${id}`;
 	if (existing) return false;
-	const brief = authorizedBrief(row);
+	const brief = await authorizedBrief(tx, row);
 	const [created] = await tx`INSERT INTO ledger_campaigns
 		(conversation_id, request_id, message_id, brief_version, title, description, handoff)
 		SELECT ${id}, ${requestId}, m.id, ${brief.version}, ${brief.title}, ${brief.description}, ${brief.handoff}

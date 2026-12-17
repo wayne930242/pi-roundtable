@@ -145,7 +145,8 @@ export interface TaskLedgerView {
 		status: "answered" | "stopped" | "failed";
 	}>;
 	/** Owner only, when campaigns are enabled. Explicitly confirm another outing on the
-	 * original draft assignment after its first dispatch. Never a retry of startDraft. */
+	 * original draft assignment after its first dispatch or a standing confirmation.
+	 * Never a retry of startDraft. */
 	startNextCampaign?: TaskLedgerView["startDraft"];
 	/** Managers only. The conversation is the campaign's main thread. No result for
 	 * a prepared or legacy link. The brief version is not a task write revision. */

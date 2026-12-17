@@ -183,16 +183,18 @@ export async function applyChange(
 			(!host.campaigns || !host.server.team.taskConversation?.withSubmission)
 		)
 			throw new TaskLedgerError("denied");
-		// A saved draft's first assignment never accepts legacy preparation. A
-		// second confirmation targets a dispatched campaign, not a spent opening.
+		// Ordinary drafts require an actual first dispatch before a repeat.
+		// A standing confirmation also authorizes a fresh outing when the
+		// initial link was stopped before dispatch or predates campaigns.
 		const initial = task.work?.initial;
 		if (opening?.again) {
 			if (
 				!host.campaigns ||
 				initial?.assignmentVersion !== task.assignment_version ||
-				!(
-					await tx`SELECT 1 FROM ledger_campaigns WHERE conversation_id = ${initial.conversationId}`
-				).length
+				(!task.standing_request_id &&
+					!(
+						await tx`SELECT 1 FROM ledger_campaigns WHERE conversation_id = ${initial.conversationId}`
+					).length)
 			)
 				throw new TaskLedgerError("conflict");
 		} else if (

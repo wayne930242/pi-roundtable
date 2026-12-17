@@ -142,10 +142,11 @@ async function openSource(
 	task: TaskRow,
 	source: string | null,
 ) {
+	// The owner chooses among this task's actual outings. A reassignment
+	// revokes the old session, not the owner's ability to carry its work.
 	const candidates = tx`FROM ledger_events e JOIN ledger_campaigns c USING (conversation_id)
 		LEFT JOIN ledger_campaign_closings x USING (conversation_id)
-		WHERE e.team_id=${book.team} AND e.owner_id=${book.owner} AND e.task_id=${task.id}
-		AND e.assignment_version=${task.assignment_version}`;
+		WHERE e.team_id=${book.team} AND e.owner_id=${book.owner} AND e.task_id=${task.id}`;
 	if (source !== null) {
 		const [selected] =
 			await tx`SELECT x.closed_at ${candidates} AND e.conversation_id=${source}`;
