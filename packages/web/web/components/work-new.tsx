@@ -18,7 +18,7 @@ interface Props {
 	panel: NewWork;
 	show(panel: NewWork, resume?: string): void;
 	close(): void;
-	ordinary(): void;
+	legacyCreate?(): void;
 }
 function label(rule: TaskRuleView) {
 	return [
@@ -157,7 +157,7 @@ function Interrupted({
 	);
 }
 
-export function NewTask({ flow, panel, show, close, ordinary }: Props) {
+export function NewTask({ flow, panel, show, close, legacyCreate }: Props) {
 	const ctx = useHandoff();
 	const board = useWorkVisit()?.memory.board;
 	if (!ctx) return null;
@@ -264,9 +264,11 @@ export function NewTask({ flow, panel, show, close, ordinary }: Props) {
 				</span>
 				<Icon name="chevron" size={18} />
 			</button>
-			<button type="button" className="link-button" onClick={ordinary}>
-				{t("Blank task")}
-			</button>
+			{legacyCreate && (
+				<button type="button" className="link-button" onClick={legacyCreate}>
+					{t("Blank task")}
+				</button>
+			)}
 		</div>
 	);
 	return phone ? (

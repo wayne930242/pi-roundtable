@@ -257,7 +257,12 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 			show={(panel, resume = flow) =>
 				setSheet({ mode: "new", flow: resume, panel, routeKey })
 			}
-			ordinary={() => setSheet({ mode: "create" })}
+			// Only pre-paging hosts omit `more` on a listing requested with a limit.
+			legacyCreate={
+				book && book.more === undefined
+					? () => setSheet({ mode: "create" })
+					: undefined
+			}
 		/>
 	);
 	const overlay = phone && panel?.kind === "choose";
