@@ -15,6 +15,7 @@ import { loadKit } from "./lib/kit.ts";
 import { navigate } from "./lib/router.ts";
 import { type AppConnection, setConnection } from "./lib/socket.ts";
 import { segmentKey } from "./lib/work-segment.ts";
+import { handoffRaces } from "./work-handoff-races.cases.ts";
 import { viewport } from "./workspace-fixture.tsx";
 
 const now = "2026-10-12T01:00:00Z";
@@ -257,6 +258,42 @@ async function boot(key?: string, entry?: TaskDetailView, width = 1440) {
 	await page.render(<App />);
 	await page.act(() => Bun.sleep(25));
 }
+
+const fixture = {
+	boot,
+	button,
+	click,
+	go,
+	edit,
+	value,
+	documentField,
+	rule,
+	first,
+	changed,
+	draft,
+	opened,
+	source,
+	root,
+	json,
+	ready,
+	get page() {
+		return page;
+	},
+	get posts() {
+		return posts;
+	},
+	set task(next: TaskDetailView | undefined) {
+		task = next;
+	},
+	set deny(next: boolean) {
+		deny = next;
+	},
+	set post(next: typeof post) {
+		post = next;
+	},
+};
+export type HandoffFixture = typeof fixture;
+handoffRaces(fixture);
 
 for (const width of [390, 1440])
 	test(`new task at ${width}: choosing and switching leave no row; first send alone creates, links and sends once`, async () => {
