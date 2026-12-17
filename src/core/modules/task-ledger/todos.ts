@@ -129,7 +129,7 @@ export function todoOperations(
 				const { tx, conversationId } = scope;
 				const assigned = await recipient(scope, host, assignee);
 				await tx`UPDATE ledger_todos SET assignee=${assignee},assignee_generation=${assigned},
-					version=version+1, assignment_version=version+1,
+					version=version+1, assignment_version=version+1, activity_at=clock_timestamp(),
 					assigned_after=(SELECT coalesce(max(admission),0) FROM ledger_turn_requests WHERE conversation_id=${conversationId})
 					WHERE id=${id}`;
 				return one(scope, id);
@@ -141,7 +141,7 @@ export function todoOperations(
 			const value = note(progress);
 			return run({ id }, "write", async (scope) => {
 				writable(scope, await one(scope, id), version);
-				await scope.tx`UPDATE ledger_todos SET progress=${value}::jsonb, version=version+1 WHERE id=${id}`;
+				await scope.tx`UPDATE ledger_todos SET progress=${value}::jsonb, version=version+1, activity_at=clock_timestamp() WHERE id=${id}`;
 				return one(scope, id);
 			});
 		},
@@ -159,7 +159,8 @@ export function todoOperations(
 				}
 				writable(scope, item, version);
 				if (item.unmetDependencies) throw new TaskLedgerError("transition");
-				await scope.tx`UPDATE ledger_todos SET result=${result},completed_at=clock_timestamp(),version=version+1 WHERE id=${id}`;
+				await scope.tx`UPDATE ledger_todos SET result=${result},completed_at=clock_timestamp(),version=version+1,
+					activity_at=clock_timestamp() WHERE id=${id}`;
 				return one(scope, id);
 			});
 		},

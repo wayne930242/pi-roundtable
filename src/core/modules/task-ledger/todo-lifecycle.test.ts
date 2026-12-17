@@ -205,14 +205,34 @@ describeDb("todo dispatch lifetime", () => {
 			);
 			return (await h.book.get(task.id))?.status;
 		};
+		expect(await status()).toBe("open");
+		const age = () =>
+			h.sql`UPDATE ledger_todos SET activity_at=${old} WHERE id=${item.id}`;
+		await age();
+		const assigned = await h.book.assignTodo?.(item, "scout");
+		if (!assigned) throw new Error("missing assignment");
+		expect(await status()).toBe("open");
+		for (const body of ["first comment", "another comment"]) {
+			await age();
+			await h.book.commentTodo?.(assigned, body);
+			expect(await status()).toBe("open");
+		}
+		await age();
+		const progress = await h.book.reportTodo?.(assigned, {
+			status: "working",
+			text: "half",
+		});
+		if (!progress) throw new Error("missing progress");
+		expect(await status()).toBe("open");
+		await age();
 		let during: string | undefined;
 		h.runtime.during = async ({ agent, speaker, channel }) => {
 			const book = h.ledger.forTurn({ agent, speaker, channel });
 			during = await status(31);
-			await book.completeTodo?.(item, "saved");
+			await book.completeTodo?.(progress, "saved");
 		};
 		try {
-			await h.book.startTodo?.(item, crypto.randomUUID());
+			await h.book.startTodo?.(progress, crypto.randomUUID());
 		} finally {
 			h.runtime.during = undefined;
 		}

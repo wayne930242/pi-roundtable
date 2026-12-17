@@ -99,8 +99,7 @@ export async function comment(
 	body: string,
 ) {
 	const threadId = todo.threadId ?? crypto.randomUUID();
-	if (!todo.threadId)
-		await tx`UPDATE ledger_todos SET thread_id = ${threadId} WHERE id = ${todo.id}`;
+	await tx`UPDATE ledger_todos SET thread_id = ${threadId}, activity_at=clock_timestamp() WHERE id = ${todo.id}`;
 	const [created]: Comment[] =
 		await tx`INSERT INTO ledger_todo_comments(id,thread_id,agent,body)
 		VALUES (${crypto.randomUUID()},${threadId},${actor.agent},${body})
