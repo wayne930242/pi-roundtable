@@ -12,7 +12,8 @@ import { listTasks, type TaskPosition } from "./reads.ts";
 const MAX_CURSORS = 4096;
 const LIFETIME = 15 * 60_000;
 
-interface Position extends TaskPosition {
+interface Position<T> {
+	boundary: T;
 	context: string;
 	expires: number;
 }
@@ -27,18 +28,17 @@ type Page = Awaited<ReturnType<NonNullable<TaskLedgerView["listPage"]>>>;
 
 /** One bounded cache per host. A cursor holds a position, never results or permission
  * to read them. Eviction, expiry and a host restart all require a fresh search. */
-export class TaskPages {
-	readonly #positions = new Map<string, Position>();
+export class PageCursors<T> {
+	readonly #positions = new Map<string, Position<T>>();
 
-	async read(
-		tx: TransactionSQL,
+	open(
 		actor: Actor,
 		speaker: string | undefined,
 		identity: IdentityRef | undefined,
-		filters: Filters,
+		filters: object,
 		limit: number,
 		cursor: string | undefined,
-	): Promise<Page> {
+	) {
 		if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
 			throw new TaskLedgerError("invalid");
 		const context = createHash("sha256")
@@ -58,6 +58,43 @@ export class TaskPages {
 			throw new TaskLedgerError("invalid");
 		const expires = after?.expires ?? Date.now() + LIFETIME;
 		if (expires <= Date.now()) throw new TaskLedgerError("invalid");
+		return {
+			after: after?.boundary,
+			finish: (boundary?: T) => {
+				if (expires <= Date.now()) throw new TaskLedgerError("invalid");
+				if (boundary === undefined) return { more: false } as const;
+				if (this.#positions.size >= MAX_CURSORS) {
+					const oldest = this.#positions.keys().next();
+					if (!oldest.done) this.#positions.delete(oldest.value);
+				}
+				const token = crypto.randomUUID();
+				this.#positions.set(token, { boundary, context, expires });
+				return { more: true, cursor: token } as const;
+			},
+		};
+	}
+}
+
+export class TaskPages {
+	readonly #cursors = new PageCursors<TaskPosition>();
+
+	async read(
+		tx: TransactionSQL,
+		actor: Actor,
+		speaker: string | undefined,
+		identity: IdentityRef | undefined,
+		filters: Filters,
+		limit: number,
+		cursor: string | undefined,
+	): Promise<Page> {
+		const { after, finish } = this.#cursors.open(
+			actor,
+			speaker,
+			identity,
+			filters,
+			limit,
+			cursor,
+		);
 		const { tasks, next } = await listTasks(
 			tx,
 			actor,
@@ -69,14 +106,6 @@ export class TaskPages {
 				...(after && { after }),
 			},
 		);
-		if (expires <= Date.now()) throw new TaskLedgerError("invalid");
-		if (!next) return { tasks, more: false };
-		if (this.#positions.size >= MAX_CURSORS) {
-			const oldest = this.#positions.keys().next();
-			if (!oldest.done) this.#positions.delete(oldest.value);
-		}
-		const token = crypto.randomUUID();
-		this.#positions.set(token, { ...next, context, expires });
-		return { tasks, more: true, cursor: token };
+		return { tasks, ...finish(next) };
 	}
 }
