@@ -9,11 +9,14 @@ import {
 } from "@earendil-works/pi-ai";
 import { convertMessages as googleRequest } from "@earendil-works/pi-ai/api/google-shared";
 import { convertResponsesMessages as responsesRequest } from "@earendil-works/pi-ai/api/openai-responses-shared";
+import { parseToolCallArguments } from "@earendil-works/pi-ai/utils/json-parse";
 import type {
 	ContextWithSystemEvent,
 	ExtensionAPI,
 	SessionBeforeCompactEvent,
 } from "@earendil-works/pi-coding-agent";
+import { LEDGER_TOOLS } from "../../domain/task-tool-names.ts";
+import { MEMORY_TOOLS } from "../../modules/memory/owner-memory.ts";
 import {
 	HIDDEN_MEMORY,
 	HIDDEN_UNRECORDED_MEMORY,
@@ -52,6 +55,41 @@ const result = (
 });
 
 const textOf = (messages: Messages | undefined) => JSON.stringify(messages);
+
+for (const name of [...LEDGER_TOOLS, ...MEMORY_TOOLS, "recall_person"]) {
+	test(`${name}: malformed argument diagnostics follow the same privacy rule as arguments`, () => {
+		const part = {
+			...fauxToolCall(name, {}),
+			...parseToolCallArguments('{"text":"PRIVATE_INPUT"'),
+		};
+		expect(part.argumentsError).toContain("PRIVATE_INPUT");
+		const call = fauxAssistantMessage(part, { stopReason: "toolUse" });
+		const failure = {
+			...result(name, "PRIVATE_ERROR", undefined, true),
+			toolCallId: part.id,
+		};
+		const tagged = { ...failure, details: { privateTo: "ann" } };
+		const histories: Messages[] = [[call, tagged]];
+		// Ordinary calls are private only when the result marks them so.
+		if (name !== "recall_person") histories.push([call], [call, failure]);
+		else
+			expect(
+				memoryProjection([call, failure], { shared: true, reader: "bo" }),
+			).toBeUndefined();
+		const exposed = histories.map((history) => {
+			const shared = memoryProjection(history, { shared: true, reader: "bo" });
+			const summary = summaryProjection(history);
+			return [textOf(shared ?? history), textOf(summary)].map((text) =>
+				text.includes("PRIVATE_"),
+			);
+		});
+		expect(exposed).toEqual(histories.map(() => [false, false]));
+		expect(
+			memoryProjection([call, tagged], { shared: true, reader: "ann" }),
+		).toBeUndefined();
+		expect(textOf([call])).toContain("PRIVATE_INPUT");
+	});
+}
 
 test("public memory projections cannot opt into guard-only legacy ownership", () => {
 	const messages: Messages = [
