@@ -295,7 +295,8 @@ test("a revoked exact check cannot reveal New conversation", async () => {
 for (const manual of [true, false])
 	test(`a pending exact history hides first actions (manual: ${manual})`, async () => {
 		const work = manual ? {} : undefined;
-		await boot(390, "latest", true, { ...base, standing: manual, work });
+		const standing = manual || undefined;
+		await boot(390, "latest", true, { ...base, standing, work });
 		const label = manual ? "Start" : "New conversation";
 		expect(button(label)).toBeDefined();
 		const pending = Promise.withResolvers<Response>();
