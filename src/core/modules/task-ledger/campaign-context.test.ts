@@ -16,10 +16,15 @@ import {
 } from "../../testing/fixtures/runner-host.ts";
 import { standingSchedules } from "../schedules/standing.ts";
 
-const brief = "核對甲稿數字，標明出處；未經本人核准，先別發。";
-const text = "甲稿補件：第三段的原始表格到了，請依最新資料重算。";
-const title = "補核第三段";
-const progress = { status: "waiting", who: "Ada", what: "缺原始表格" } as const;
+const brief =
+	"Verify the figures and cite sources. Do not publish without approval.";
+const text = "The original table is here. Recalculate paragraph three.";
+const title = "Recheck paragraph three";
+const progress = {
+	status: "waiting",
+	who: "Ada",
+	what: "missing source table",
+} as const;
 const submit = () => ({
 	requestId: crypto.randomUUID(),
 	recheck: async () => {},
@@ -236,7 +241,7 @@ describeDb("request-only campaign context", () => {
 	test("ordinary dispatch uses the original pin; a closed follow-up cannot revive the board or deliver another handoff", async () => {
 		const h = await boot();
 		const { task, handle, conversationId } = await ordinary(h);
-		const input = await pi(h, [undefined, undefined]);
+		const input = await pi(h, [undefined, undefined, undefined]);
 		expect((await handle.run("start")).ok).toBe(true);
 		await h.book.change(task, {
 			kind: "edit",
@@ -244,6 +249,9 @@ describeDb("request-only campaign context", () => {
 			description: "PRIVATE_EDIT",
 		});
 		await h.book.createTodo?.({ conversationId, title, assignee: "scout" });
+		expect((await handle.run("resume")).ok).toBe(true);
+		expect(users(input(1)).join("\n")).toContain(title);
+		expect(JSON.stringify(input(1))).not.toContain("PRIVATE_");
 		const original = h.runtime.runTurn;
 		h.runtime.runTurn = async ({ agent, channel, speaker }) => {
 			must(
@@ -265,10 +273,13 @@ describeDb("request-only campaign context", () => {
 				)
 			)?.ok,
 		).toBe(true);
-		expect(users(input(1))).toEqual(["start", "why?"]);
-		expect(JSON.stringify(input(1))).not.toMatch(/PRIVATE_|PIN_|補核|先別發/);
+		expect(users(input(2))).toEqual(["start", "resume", "why?"]);
+		expect(JSON.stringify(input(2))).not.toMatch(
+			/PRIVATE_|PIN_|Recheck paragraph|Do not publish/,
+		);
 		for (const part of ["PIN_TITLE", brief, "PIN_HANDOFF"])
-			expect(users(input()).join("\n")).toContain(part);
+			for (const context of [input(), input(1)])
+				expect(users(context).join("\n").split(part)).toHaveLength(2);
 	}, 20_000);
 
 	test("the automatic page uses the default todo.list cursor and never loads later pages itself", async () => {
@@ -297,6 +308,40 @@ describeDb("request-only campaign context", () => {
 		const result = input(1).messages.find((m) => m.role === "toolResult");
 		expect(result?.isError).toBe(false);
 		expect(JSON.stringify(result)).toContain("ROW_0_END");
+	}, 20_000);
+
+	test("a returned assignment is visible only on a later admission and only with todo selected", async () => {
+		const h = await boot();
+		const { handle, conversationId } = await ordinary(h);
+		await handle.run("start");
+		const item = must(
+			await h.book.createTodo?.({ conversationId, title, assignee: "scout" }),
+		);
+		const input = await pi(
+			h,
+			[undefined, undefined, undefined],
+			async (turn) => {
+				if (turn.text === "return") {
+					const other = must(await h.book.assignTodo?.(item, "guide"));
+					must(await h.book.assignTodo?.(other, "scout"));
+				}
+				if (turn.text === "brief")
+					return {
+						...turn,
+						selection: { ...turn.selection, groups: [], tools: ["rt"] },
+					};
+				return turn;
+			},
+		);
+		for (const message of ["return", "brief", "again"])
+			expect((await handle.run(message)).ok).toBe(true);
+		expect(offered(input())).toContain("todo");
+		expect(offered(input(1))).not.toContain("todo");
+		for (const context of [input(), input(1)]) {
+			expect(users(context).join("\n")).toContain(brief);
+			expect(JSON.stringify(context)).not.toContain(item.id);
+		}
+		expect(users(input(2)).join("\n")).toContain(item.id);
 	}, 20_000);
 
 	for (const mode of ["opt-out", "revoked", "unselected", "item"] as const)
@@ -330,7 +375,7 @@ describeDb("request-only campaign context", () => {
 					reason: { code: "denied" },
 				});
 			} else expect((await handle.run("ask")).ok).toBe(true);
-			expect(JSON.stringify(input())).not.toMatch(/PIN_|先別發/);
+			expect(JSON.stringify(input())).not.toMatch(/PIN_|Do not publish/);
 			if (mode === "item") expect(offered(input())).toEqual(["todo"]);
 			else expect(JSON.stringify(input())).not.toContain(title);
 		}, 20_000);
