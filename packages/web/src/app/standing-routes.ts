@@ -119,13 +119,22 @@ function confirmation(body: Record<string, unknown>): StandingConfirmInput {
 		"assignee",
 		"schedules",
 	);
-	if (!Array.isArray(body.schedules) || !body.schedules.length) throw invalid();
+	const { document, assignee } = body;
+	if (
+		typeof document !== "string" ||
+		!document.trim() ||
+		typeof assignee !== "string" ||
+		!assignee.trim() ||
+		!Array.isArray(body.schedules) ||
+		!body.schedules.length
+	)
+		throw invalid();
 	return {
 		version: revision(body.version),
 		taskVersion: revision(body.taskVersion),
 		source: body.source === null ? null : taskUuid(body.source),
-		document: requiredText(body, "document"),
-		assignee: requiredText(body, "assignee"),
+		document,
+		assignee,
 		schedules: body.schedules.map(timing),
 	};
 }

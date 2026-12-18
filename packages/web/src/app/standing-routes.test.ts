@@ -207,14 +207,11 @@ describeDb("owner standing routes", () => {
 			timeZone: expect.any(String),
 		});
 		expect(overview.schedules).toMatchObject([
-			{ slot: 0, recurrence: once, paused: false, nextRun: expect.any(String) },
-			{
-				slot: 1,
-				recurrence: weekly,
-				paused: false,
-				nextRun: expect.any(String),
-			},
+			{ slot: 0, recurrence: once, paused: false },
+			{ slot: 1, recurrence: weekly, paused: false },
 		]);
+		expect(overview.schedules[0]?.nextRun).toBeString();
+		expect(overview.schedules[1]?.nextRun).toBeString();
 		expect(overview.nextRun).toBe(overview.schedules[1]?.nextRun ?? null);
 		const detail = await read<TaskSummaryView>(`tasks/${task.id}`);
 		expect(detail).toMatchObject({
