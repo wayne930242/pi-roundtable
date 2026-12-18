@@ -46,6 +46,7 @@ import { lostRuns, runnerRecovery } from "./recovery.ts";
 import { standingDispatch } from "./standing-dispatch.ts";
 import type { StandingPosition } from "./standing-records.ts";
 import { standingOperations } from "./standing-requests.ts";
+import { standingRows } from "./standing-rows.ts";
 import type { CardEvent } from "./status-flow.ts";
 import { project, projectAvailability, statusCards } from "./status-store.ts";
 import { ownerBoard, todoAccess } from "./todo-access.ts";
@@ -196,6 +197,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 			...(owner &&
 				host.campaigns &&
 				host.server.team.taskConversation?.withSubmission && {
+					ownerStandingRows: standingRows(transaction, identity),
 					ownerStanding(input) {
 						const { proposeStanding: _propose, ...operations } = standing({
 							taskId: input.taskId,

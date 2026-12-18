@@ -162,14 +162,27 @@ async function overview(book: Standing, taskId: string): Promise<StandingView> {
 	const { id, version, taskVersion, source, document, assignee, timeZone } =
 		saved;
 	let nextRun: string | null = null;
-	const schedules = live.map(({ slot, paused, nextRun: due }) => {
-		// The confirmation is immutable. Removing a timing never renumbers later slots.
-		const recurrence = saved.schedules[slot];
-		if (!recurrence) throw missing();
-		const at = due?.toISOString() ?? null;
-		if (at && (!nextRun || at < nextRun)) nextRun = at;
-		return { slot, paused, nextRun: at, recurrence, timeZone };
-	});
+	const schedules = live.map(
+		({ slot, paused, nextRun: due, campaignNumber }) => {
+			// The confirmation is immutable. Removing a timing never renumbers later slots.
+			const recurrence = saved.schedules[slot];
+			if (!recurrence) throw missing();
+			const at = due?.toISOString() ?? null;
+			if (at && (!nextRun || at < nextRun)) nextRun = at;
+			return {
+				slot,
+				paused,
+				nextRun: at,
+				recurrence,
+				timeZone,
+				...(recurrence.kind === "once" &&
+					!at &&
+					campaignNumber !== undefined &&
+					Number.isSafeInteger(campaignNumber) &&
+					campaignNumber > 0 && { campaignNumber }),
+			};
+		},
+	);
 	return {
 		settings: {
 			id,

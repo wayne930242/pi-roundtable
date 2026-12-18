@@ -77,38 +77,53 @@ function Timings({
 			{!nextRun && (
 				<p>{t("The standing task and its to-do board stay here.")}</p>
 			)}
-			{schedules.map(({ slot, recurrence, paused, nextRun: due, timeZone }) => (
-				<div key={slot} data-slot={slot} className="standing-slot">
-					<span>{describeRecurrence(recurrence)}</span>
-					{due ? (
-						<Due at={due} zone={timeZone} />
-					) : (
-						<small>{paused ? t("Paused") : t("No next run")}</small>
-					)}
-					{manage && (
-						<div className="standing-controls">
-							{due && (
+			{schedules.map(
+				({
+					slot,
+					recurrence,
+					paused,
+					nextRun: due,
+					timeZone,
+					campaignNumber,
+				}) => (
+					<div key={slot} data-slot={slot} className="standing-slot">
+						<span>{describeRecurrence(recurrence)}</span>
+						{due ? (
+							<Due at={due} zone={timeZone} />
+						) : (
+							<small>
+								{campaignNumber !== undefined
+									? t("Ran · Campaign {number}", { number: campaignNumber })
+									: paused
+										? t("Paused")
+										: t("No next run")}
+							</small>
+						)}
+						{manage && (
+							<div className="standing-controls">
+								{due && (
+									<button
+										type="button"
+										disabled={busy}
+										className="secondary"
+										onClick={() => change(slot, "pause")}
+									>
+										{t("Pause")}
+									</button>
+								)}
 								<button
 									type="button"
-									disabled={busy}
 									className="secondary"
-									onClick={() => change(slot, "pause")}
+									disabled={busy}
+									onClick={() => change(slot, "remove")}
 								>
-									{t("Pause")}
+									{t("Remove")}
 								</button>
-							)}
-							<button
-								type="button"
-								className="secondary"
-								disabled={busy}
-								onClick={() => change(slot, "remove")}
-							>
-								{t("Remove")}
-							</button>
-						</div>
-					)}
-				</div>
-			))}
+							</div>
+						)}
+					</div>
+				),
+			)}
 		</section>
 	);
 }

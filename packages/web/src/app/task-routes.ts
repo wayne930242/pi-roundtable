@@ -23,6 +23,7 @@ import { viewerOf } from "../web-app.ts";
 import { bodyOf, HttpError, optionalText } from "./api-http.ts";
 import { CampaignHistory, supportsHistory } from "./campaign-history.ts";
 import { CampaignPages } from "./campaign-pages.ts";
+import { standingList } from "./standing-list.ts";
 import { StandingRoutes, supportsStanding } from "./standing-routes.ts";
 import type { TaskConversations } from "./task-conversations.ts";
 import {
@@ -407,10 +408,15 @@ export class TaskApi {
 					...(this.handoff &&
 						supportsStanding(book) && { standing: true as const }),
 					...(this.handoff && supportsTodos(book) && { todos: true as const }),
-					tasks: tasks.flatMap((task) => {
-						const view = work?.get(task.id);
-						return task.work && !view ? [] : [summary(task, view)];
-					}),
+					tasks: await standingList(
+						request,
+						admission,
+						pageAccess,
+						this.handoff?.host.origin,
+						tasks,
+						work,
+						summary,
+					),
 					rules: this.directory
 						.agents()
 						.filter((agent) => agent.status === "active" && !isHelper(agent))

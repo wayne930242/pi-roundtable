@@ -27,7 +27,14 @@ function checked(view: StandingView, id: string) {
 	new Intl.DateTimeFormat(undefined, { timeZone: settings.timeZone });
 	const slots = new Set<number>();
 	let next: string | null = null;
-	for (const { slot, nextRun, paused, recurrence, timeZone } of schedules) {
+	for (const {
+		slot,
+		nextRun,
+		paused,
+		recurrence,
+		timeZone,
+		campaignNumber,
+	} of schedules) {
 		if (
 			!Number.isSafeInteger(slot) ||
 			slot < 0 ||
@@ -36,6 +43,12 @@ function checked(view: StandingView, id: string) {
 			timeZone !== settings.timeZone ||
 			!recurrence.time ||
 			typeof paused !== "boolean" ||
+			(campaignNumber !== undefined &&
+				(!Number.isSafeInteger(campaignNumber) ||
+					campaignNumber < 1 ||
+					nextRun !== null ||
+					recurrence.kind !== "once" ||
+					settings.schedules[slot]?.kind !== "once")) ||
 			(nextRun !== null && (paused || !Number.isFinite(Date.parse(nextRun))))
 		)
 			throw new ApiFailure(t("Task unavailable."));

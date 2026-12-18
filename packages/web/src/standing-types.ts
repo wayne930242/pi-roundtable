@@ -75,6 +75,8 @@ export interface StandingView {
 		timeZone: string;
 		paused: boolean;
 		nextRun: string | null;
+		/** A one-off was dispatched, not necessarily completed. */
+		campaignNumber?: number;
 	}[];
 	nextRun: string | null;
 }

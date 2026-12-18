@@ -1,6 +1,7 @@
 import type {
 	ArchivedHistoryEntry,
 	ArchivedSegment,
+	TaskSummaryView,
 	WorkReceiver,
 	WorkSourceEntry,
 } from "../../src/api-types.ts";
@@ -17,7 +18,11 @@ export type WorkRow = {
 	branches: WorkRow[];
 	records: WorkRow[];
 } & (
-	| { kind: "task"; view: TaskView; standing?: { nextRun?: string | null } }
+	| {
+			kind: "task";
+			view: TaskView;
+			standing?: Pick<TaskSummaryView, "nextRun" | "standingSummary">;
+	  }
 	| { kind: "room"; entry: WorkSourceEntry }
 	| { kind: "archive"; entry: ArchivedHistoryEntry }
 	| { kind: "receiver"; entry: WorkReceiver }
@@ -101,7 +106,12 @@ export function workTree(pages: WorkPages, views: TaskView[]) {
 			key,
 			view,
 			kind: "task",
-			...(task.standing && { standing: { nextRun: task.nextRun } }),
+			...(task.standing && {
+				standing: {
+					nextRun: task.nextRun,
+					standingSummary: task.standingSummary,
+				},
+			}),
 			group:
 				task.status !== "open"
 					? "past"

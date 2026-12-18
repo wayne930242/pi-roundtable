@@ -231,6 +231,8 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"Current handoff for manual starts": "手動開始時的交接內容",
 	"The assignment changed after confirmation.": "確認後已改派騎士。",
 	"No next run": "沒有下次執行",
+	"Ran · Campaign {number}": "已執行 · 第 {number} 場",
+	"To-dos: {count}": "待辦 {count}",
 	"The standing task and its to-do board stay here.":
 		"常駐任務和待辦板都保留。",
 	"To-dos, assignments and progress are kept. No schedule is added and no knight is woken automatically.":

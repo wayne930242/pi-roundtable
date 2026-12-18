@@ -60,17 +60,30 @@ function label(row: WorkRow, query: string, phone: boolean, zone: string) {
 	if (row.kind === "task") {
 		const { task, title, state, current } = row.view;
 		if (row.standing && task.status === "open") {
-			const { nextRun } = row.standing;
+			const { nextRun, standingSummary: summary } = row.standing;
+			const next =
+				nextRun === null
+					? t("No next run")
+					: nextRun && Number.isFinite(Date.parse(nextRun))
+						? t("next {when}", {
+								when: when(nextRun, summary?.timeZone ?? zone),
+							})
+						: t("Standing task");
 			return {
 				title,
 				agent: task.assignee,
-				state:
-					nextRun === null
-						? t("No next run")
-						: nextRun && Number.isFinite(Date.parse(nextRun))
-							? t("next {when}", { when: when(nextRun, zone) })
-							: t("Standing task"),
-				note: task.assignee?.name || "",
+				state: summary
+					? [
+							plural(
+								summary.scheduleCount,
+								"{count} schedule",
+								"{count} schedules",
+							),
+							next,
+							t("To-dos: {count}", { count: summary.outstandingCount }),
+						].join(" · ")
+					: next,
+				note: summary ? "" : task.assignee?.name || "",
 				date: task.updated,
 				tone: "regular",
 			};
@@ -255,7 +268,14 @@ export function WorkIndex({
 								<span className="task-when">{item.date}</span>
 							</span>
 							<span className="task-line task-note">
-								<span className="task-state" data-state={item.tone}>
+								<span
+									className="task-state"
+									data-state={item.tone}
+									data-standing={
+										(row.kind === "task" && !!row.standing?.standingSummary) ||
+										undefined
+									}
+								>
 									<Icon
 										size={14}
 										name={
