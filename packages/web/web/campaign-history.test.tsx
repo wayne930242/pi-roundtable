@@ -1,5 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
-import { partial } from "pi-roundtable/testing";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { APP_PROTOCOL_VERSION, type TaskDetailView } from "../src/api-types.ts";
 import { App } from "./app.tsx";
 import {
@@ -9,25 +8,25 @@ import {
 	closedLatest,
 	closingRefresh,
 	config,
+	confirmed,
 	first,
 	json,
 	last,
 	latest,
 	next,
 	old,
+	page,
 	report,
 	rooms,
 	root,
 	row,
 	running,
 	session,
+	standingPath,
 } from "./campaign-history-fixture.ts";
-import { openPage, releaseDom, type TestPage } from "./dom.ts";
 import { store } from "./lib/app-store.ts";
 import { tapFrame } from "./lib/frame-taps.ts";
-import { loadKit } from "./lib/kit.ts";
 import { hrefFor, navigate } from "./lib/router.ts";
-import { type AppConnection, setConnection } from "./lib/socket.ts";
 import { viewport } from "./workspace-fixture.tsx";
 
 const get = (selector: string) =>
@@ -51,7 +50,6 @@ const type = async (selector: string, value: string) => {
 };
 const composer = ".campaign-thread textarea";
 const search = ".campaign-search input";
-let page: TestPage;
 let restore: () => void;
 let task: TaskDetailView;
 let read: (
@@ -61,43 +59,12 @@ let read: (
 let send: () => Response | Promise<Response>;
 const posts: { path: string; body: Record<string, unknown> }[] = [];
 const reads: string[] = [];
-const events = globalThis.EventSource;
-beforeAll(async () => {
-	page = await openPage();
-	await Promise.all([
-		loadKit(),
-		import("./pages/task-board.tsx"),
-		import("./pages/workspace.tsx"),
-		import("./components/host-ui.tsx"),
-	]);
-	const account = document.createElement("link");
-	account.id = "account-styles";
-	document.head.append(account);
-	Reflect.set(
-		globalThis,
-		"EventSource",
-		class extends EventTarget {
-			close() {}
-		},
-	);
-	setConnection(
-		partial<AppConnection>({
-			send: () => true,
-			focus: (room) => store.dispatch({ type: "focused", room }),
-		}),
-	);
-});
 afterEach(async () => {
 	await page.render(null);
 	restore();
 	store.dispatch({ type: "rooms_loaded", rooms: [] });
 });
-afterAll(async () => {
-	setConnection(undefined);
-	await page.unmount();
-	await releaseDom();
-	Reflect.set(globalThis, "EventSource", events);
-});
+
 async function boot(
 	width = 1440,
 	key = "task:entry",
@@ -236,6 +203,36 @@ for (const manual of [true, false])
 		await page.act(() => pending.resolve(json({}, 404)));
 		expect(button(label)?.textContent).toBeUndefined();
 	});
+
+for (const key of ["campaigns:entry", "campaigns:entry:old", "old"])
+	test(`one-time standing approval only offers follow-up on ${key}`, async () => {
+		await boot(1440, "latest", true, { ...base, standing: true });
+		read = (path) => (path === standingPath ? confirmed(2) : undefined);
+		await page.act(() => navigate("tasks", key));
+		if (key === "campaigns:entry") {
+			await click("Load more campaigns");
+			await click("Campaign 1");
+			expect(button("Run again with current data")).toBeUndefined();
+			await click("Ask about this campaign");
+		} else await click("Follow up in campaign 1");
+		expect(button("Do it again · New campaign")).toBeUndefined();
+		expect(get(".campaign-hint")?.textContent).not.toContain("A new run");
+		await type(".campaign-footer textarea", "Which table?");
+		await click("Send");
+		expect(posts.map((p) => p.path)).toEqual([`${root}/old/followup`]);
+	});
+
+test("a pending standing read cannot restore a saved repeat mode", async () => {
+	await boot(390, "old", true, { ...base, standing: true });
+	await click("Do it again · New campaign");
+	const pending = Promise.withResolvers<Response>();
+	read = (path) => (path === standingPath ? pending.promise : undefined);
+	await page.act(() => navigate("tasks", "campaigns:entry:old"));
+	noOrdinarySend();
+	expect(button("Follow up in campaign 1")).toBeDefined();
+	await page.act(() => pending.resolve(confirmed(1)));
+	expect(get(composer)).toBeTruthy();
+});
 
 test("a closed scheduled link takes priority over an unused manual opening", async () => {
 	await boot(390, "old", true, {

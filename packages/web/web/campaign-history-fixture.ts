@@ -1,4 +1,60 @@
+import { afterAll, beforeAll } from "bun:test";
+import { partial } from "pi-roundtable/testing";
 import type { TaskDetailView } from "../src/api-types.ts";
+import { openPage, releaseDom, type TestPage } from "./dom.ts";
+import { store } from "./lib/app-store.ts";
+import { loadKit } from "./lib/kit.ts";
+import { type AppConnection, setConnection } from "./lib/socket.ts";
+
+export let page: TestPage;
+const events = globalThis.EventSource;
+beforeAll(async () => {
+	page = await openPage();
+	await Promise.all([
+		loadKit(),
+		import("./pages/task-board.tsx"),
+		import("./pages/workspace.tsx"),
+		import("./components/host-ui.tsx"),
+	]);
+	const account = document.createElement("link");
+	account.id = "account-styles";
+	document.head.append(account);
+	Reflect.set(
+		globalThis,
+		"EventSource",
+		class extends EventTarget {
+			close() {}
+		},
+	);
+	setConnection(
+		partial<AppConnection>({
+			send: () => true,
+			focus: (room) => store.dispatch({ type: "focused", room }),
+		}),
+	);
+});
+afterAll(async () => {
+	setConnection(undefined);
+	await page.unmount();
+	await releaseDom();
+	Reflect.set(globalThis, "EventSource", events);
+});
+
+export const standingPath = "api/tasks/entry/standing";
+export const confirmed = (assignmentVersion: number) =>
+	json({
+		settings: {
+			id: "approved",
+			taskId: "entry",
+			assignee: "scribe",
+			assignmentVersion,
+			document: "Private handoff",
+			timeZone: "UTC",
+			schedules: [],
+		},
+		schedules: [],
+		nextRun: null,
+	});
 
 export const at = "2026-10-12T01:00:00Z";
 export const session = (conversationId: string) => ({
@@ -106,6 +162,7 @@ export function campaignRead(
 		});
 	if (path === "api/tasks/status") return json({ cards: [] });
 	if (path === "api/tasks/entry") return json(task);
+	if (path === standingPath) return confirmed(task.assignmentVersion);
 	if (path === root) {
 		if (query.has("query"))
 			return json({
