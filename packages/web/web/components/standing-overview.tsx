@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import type {
 	StandingScheduleReceipt,
 	StandingView,
@@ -7,6 +7,7 @@ import { when } from "../lib/format.ts";
 import { installStyle } from "../lib/lazy-style.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 import { useStandingOverview } from "../lib/standing-overview.ts";
+import type { useStandingProposal } from "../lib/standing-proposal.ts";
 import { targetOf } from "../lib/task-view.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
@@ -20,18 +21,33 @@ import {
 } from "./campaign-history.tsx";
 import { HandoffEditor, WorkOrigin } from "./handoff-editor.tsx";
 import { Icon } from "./icons.tsx";
+import { StandingProposal } from "./standing-proposal.tsx";
 import { TaskPortrait } from "./task-index.tsx";
 import { StandingBoard } from "./todo-board.tsx";
 
-export function OverviewTabs(props: CampaignProps & { failed: boolean }) {
+export function OverviewTabs({
+	campaigns,
+	proposal,
+	...props
+}: CampaignProps & {
+	campaigns: boolean;
+	failed: boolean;
+	proposal?: ReturnType<typeof useStandingProposal>;
+}) {
 	const todos = useHandoff()?.todos;
+	const { task } = props;
+	const history =
+		campaigns && (!task.work || task.work.initial || task.sessions.length > 0);
 	return (
 		<>
-			<CampaignTabs
-				taskId={props.task.id}
-				completed={props.failed ? undefined : props}
-			/>
-			{todos && !props.failed && <StandingBoard {...props} />}
+			{history && (
+				<CampaignTabs
+					taskId={task.id}
+					completed={props.failed ? undefined : props}
+				/>
+			)}
+			{proposal && <StandingProposal model={proposal} />}
+			{history && todos && !props.failed && <StandingBoard {...props} />}
 		</>
 	);
 }
@@ -129,6 +145,7 @@ function Timings({
 }
 
 interface Props extends CampaignProps {
+	tabs: ReactNode;
 	campaigns: boolean;
 	failed: boolean;
 	retry(): void;
@@ -141,10 +158,7 @@ function Draft(props: Props & { close(): void }) {
 			original={props.task}
 			onClose={props.close}
 			onMenu={props.onMenu}
-			tabs={
-				props.task.sessions.length > 0 &&
-				props.campaigns && <OverviewTabs {...props} />
-			}
+			tabs={props.tabs}
 		/>
 	);
 }

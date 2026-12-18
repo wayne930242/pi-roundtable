@@ -52,6 +52,18 @@ export const standingReviewsMigration: Migration = {
 	},
 };
 
+export const standingReviewDraftMigration: Migration = {
+	name: "standing-review-draft",
+	async up(sql) {
+		// Keep text-only reviews intact. A suggestion pins a definition without
+		// granting it access or preventing that definition from being deleted.
+		await sql`ALTER TABLE ledger_standing_reviews
+			ADD COLUMN IF NOT EXISTS schedules jsonb CHECK (jsonb_typeof(schedules)='array' AND jsonb_array_length(schedules)>0),
+			ADD COLUMN IF NOT EXISTS assignee text,
+			ADD COLUMN IF NOT EXISTS assignee_generation text CHECK ((assignee IS NULL) = (assignee_generation IS NULL))`;
+	},
+};
+
 export const standingTransferMigration: Migration = {
 	name: "standing-transfer",
 	async up(sql) {

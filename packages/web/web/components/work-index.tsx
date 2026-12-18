@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import type { WorkSchedule } from "../../src/api-types.ts";
+import type { StandingRequestView, WorkSchedule } from "../../src/api-types.ts";
 import { useConfig } from "../lib/config.ts";
 import { clock, dayKey, dayLabel, today, when } from "../lib/format.ts";
 import { plural, translate as t } from "../lib/messages.ts";
@@ -56,7 +56,20 @@ function mark(text: string, query: string) {
 		</>
 	);
 }
-function label(row: WorkRow, query: string, phone: boolean, zone: string) {
+function pendingLabel(id: string, requests?: StandingRequestView[]) {
+	if (!requests?.length || requests[0]?.taskId !== id)
+		return t("Standing request pending");
+	return requests.some((row) => row.review)
+		? t("Standing request pending · Your decision")
+		: t("Standing request pending · Awaiting review");
+}
+function label(
+	row: WorkRow,
+	query: string,
+	phone: boolean,
+	zone: string,
+	requests?: StandingRequestView[],
+) {
 	if (row.kind === "task") {
 		const { task, title, state, current } = row.view;
 		if (row.standing && task.status === "open") {
@@ -98,10 +111,12 @@ function label(row: WorkRow, query: string, phone: boolean, zone: string) {
 		return {
 			title,
 			agent: task.assignee,
-			state: stateLabel(state),
+			state: task.standingPending
+				? pendingLabel(task.id, requests)
+				: stateLabel(state),
 			note: hit || (phone && preview) || task.assignee?.name || "",
 			date: task.updated,
-			tone: state,
+			tone: task.standingPending ? "waiting" : state,
 		};
 	}
 	const { entry } = row;
@@ -149,6 +164,7 @@ function label(row: WorkRow, query: string, phone: boolean, zone: string) {
 
 interface Props {
 	pages: WorkPages;
+	requests?: StandingRequestView[];
 	views: TaskView[];
 	phone: boolean;
 	mainLabel: string;
@@ -161,6 +177,7 @@ interface Props {
 }
 export function WorkIndex({
 	pages,
+	requests,
 	views,
 	phone,
 	mainLabel,
@@ -239,7 +256,7 @@ export function WorkIndex({
 	}
 	function render(row: WorkRow) {
 		const { key, branches, records } = row;
-		const item = label(row, query, phone, timeZone);
+		const item = label(row, query, phone, timeZone, requests);
 		const active = currentRoom
 			? row.kind === "room" &&
 				row.entry.room === currentRoom &&

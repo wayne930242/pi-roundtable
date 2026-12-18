@@ -6,6 +6,7 @@ import {
 	useReducer,
 } from "react";
 import type { TaskSessionView } from "../../src/api-types.ts";
+import type { StandingDraft } from "../components/standing-editor.tsx";
 import { store, useSelector } from "./app-store.ts";
 import {
 	type CampaignMode,
@@ -17,6 +18,7 @@ import {
 import { clearDrafts } from "./drafts.ts";
 import { hrefFor, type Route } from "./router.ts";
 import { signal } from "./signal.ts";
+import type { StandingWrite } from "./standing-proposal.ts";
 import type { TaskTarget } from "./task-workspace.ts";
 import type { TodoMemory } from "./todo-board.ts";
 import { currentQuery } from "./where.ts";
@@ -79,6 +81,10 @@ export function taskMemory() {
 	return {
 		drafts: new Map<string, TaskDraft>(),
 		todos: new Map<string, TodoMemory>(),
+		standingDrafts: new Map<string, StandingDraft>(),
+		standingWrites: new Map<string, StandingWrite>(),
+		// An initiation key belongs to exactly one task and origin, including no origin.
+		standingRetries: new Map<string, Map<string | undefined, string>>(),
 		campaignSearch: new Map<string, CampaignSearch>(),
 		campaignMode: new Map<string, CampaignMode>(),
 		handoffs: new Map<string, HandoffFields>(),
@@ -142,6 +148,10 @@ export function setAvailability(board: Board, key: string, available: boolean) {
 		if (key.startsWith("task:")) {
 			const id = key.slice(5);
 			board.choices.delete(id);
+			board.standingWrites.delete(id);
+			board.standingRetries.delete(key);
+			for (const [key, draft] of board.standingDrafts)
+				if (draft.request.taskId === id) board.standingDrafts.delete(key);
 			board.campaignSearch.delete(id);
 			board.todos.delete(id);
 			for (const target of board.campaignMode.keys())

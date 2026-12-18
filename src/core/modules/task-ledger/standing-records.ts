@@ -19,8 +19,9 @@ function selection(tx: TransactionSQL, book: Book, page = false) {
 		r.reason, r.suggested_schedule AS "suggestedSchedule", r.future_work AS "futureWork",
 		coalesce(d.status, 'pending') AS status, d.decided_at AS "decidedAt",
 		1 + (v.request_id IS NOT NULL)::int + (d.request_id IS NOT NULL)::int AS version,
-		CASE WHEN v.request_id IS NOT NULL THEN jsonb_build_object('agent', v.agent,
-			'taskVersion', v.task_version, 'duplicateCheck', v.duplicate_check, 'document', v.document) END AS review
+		CASE WHEN v.request_id IS NOT NULL THEN jsonb_strip_nulls(jsonb_build_object('agent', v.agent,
+			'taskVersion', v.task_version, 'duplicateCheck', v.duplicate_check, 'document', v.document,
+			'assignee', v.assignee, 'schedules', v.schedules)) END AS review
 		${page ? tx`, r.ordinal::text AS ordinal, pg_current_snapshot()::text AS snapshot` : tx``}
 		FROM ledger_standing_requests r LEFT JOIN ledger_standing_decisions d ON d.request_id=r.id
 		LEFT JOIN ledger_standing_reviews v ON v.request_id=r.id

@@ -13,6 +13,7 @@ import type {
 import { TASK_TOOL_GROUP } from "../../domain/task-channel.ts";
 import type { LedgerToolName } from "../../domain/task-tool-names.ts";
 import { coordinatorSupport, todoSupport } from "../../domain/todo-runtime.ts";
+import { timeZone } from "../../kernel/time.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
 import type { AgentServer } from "../../plugin-api/services.ts";
 import { ToolRefusal, toolTurn } from "../../plugin-api/tool-turn.ts";
@@ -449,7 +450,7 @@ export function ledgerTools(
 			tool(
 				BOOK_TOOL_GROUP,
 				"task_standing_review",
-				"List standing requests with action=list (optional taskId, limit 1–100, cursor; repeat filters). For an unreviewed pending request, check similar work with task_search and read the current task with task_get. Use action=review once with request id and version, taskId and taskVersion, duplicateCheck describing what you found, and document proposing long-term duties. Never invent a match. Only the owner can edit and confirm the proposal; this does not merge, assign, schedule or start work.",
+				`List standing requests with action=list (optional taskId, limit 1–100, cursor; repeat filters). For an unreviewed pending request, check similar work with task_search and read the current task with task_get. Use action=review once with request id and version, taskId and taskVersion, duplicateCheck describing what you found, and document proposing long-term duties. Suggest an active permanent agent by name in assignee and one or more structured schedules in the host time zone ${timeZone()} (HH:mm, dates YYYY-MM-DD). Omit unknown suggestions for manual entry. Never invent a match. Only the owner can edit and confirm the proposal; this does not merge, assign, schedule or start work.`,
 				reviewInput,
 				(_book, input, turn, live) => review(turn, input, live),
 			),

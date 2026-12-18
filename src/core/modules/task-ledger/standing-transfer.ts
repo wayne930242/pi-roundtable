@@ -85,6 +85,16 @@ function timing(input: StandingRecurrence): StandingRecurrence {
 	return parsed;
 }
 
+export function standingTimings(schedules: readonly StandingRecurrence[]) {
+	if (!Array.isArray(schedules) || !schedules.length)
+		throw new TaskLedgerError("invalid");
+	try {
+		return Array.from(schedules, timing);
+	} catch {
+		throw new TaskLedgerError("invalid");
+	}
+}
+
 export function confirmation(input: Confirmation): Confirmation {
 	const id = required(input?.id);
 	const {
@@ -98,25 +108,19 @@ export function confirmation(input: Confirmation): Confirmation {
 	} = input;
 	if (
 		![version, taskVersion].every((n) => Number.isSafeInteger(n) && n > 0) ||
-		Buffer.byteLength(required(document)) > 1024 * 1024 ||
-		!Array.isArray(schedules) ||
-		!schedules.length
+		Buffer.byteLength(required(document)) > 1024 * 1024
 	)
 		throw new TaskLedgerError("invalid");
-	try {
-		return {
-			id,
-			version,
-			taskId: required(taskId),
-			taskVersion,
-			source: source === null ? null : required(source),
-			document,
-			assignee: required(assignee),
-			schedules: Array.from(schedules, timing),
-		};
-	} catch {
-		throw new TaskLedgerError("invalid");
-	}
+	return {
+		id,
+		version,
+		taskId: required(taskId),
+		taskVersion,
+		source: source === null ? null : required(source),
+		document,
+		assignee: required(assignee),
+		schedules: standingTimings(schedules),
+	};
 }
 
 export async function settings(
@@ -170,30 +174,11 @@ async function openSource(
 	if (open) throw new TaskLedgerError("transition");
 }
 
-/** applyStanding holds the task and owner locks, and has tentatively spent the
- * request. Any failed check or write rolls back that decision as well. */
-export async function transfer(
-	tx: TransactionSQL,
-	host: LedgerHost,
-	actor: Actor,
-	input: Confirmation,
-) {
-	const { id, taskId, taskVersion, assignee, document, schedules } = input;
-	const [task]: TaskRow[] = await tx`SELECT * FROM ledger_tasks
-		WHERE team_id=${actor.team} AND owner_id=${actor.owner} AND id=${taskId}`;
-	if (!task || task.standing_request_id || task.version !== taskVersion)
-		throw new TaskLedgerError("conflict");
-	const source = await openSource(tx, actor, task, input.source);
-	const birth = await generation(tx, host, actor.team, assignee);
-	if (
-		!birth ||
-		(task.assignee === assignee && task.assignee_generation !== birth)
-	)
-		throw new TaskLedgerError("invalid");
-	// Only a first confirmation checks the host clock and zone: a retry may
-	// arrive after a one-time schedule has elapsed, or after a zone change.
+/** Validate against the current host zone on first submission, never on replay.
+ * Only the owner confirmation uses the resulting dates to arm schedules. */
+export function firstRuns(schedules: readonly StandingRecurrence[]) {
 	const now = new Date();
-	const runs = schedules.map((schedule) => {
+	return schedules.map((schedule) => {
 		const next = nextStandingRun(schedule, now);
 		if (
 			!next ||
@@ -204,6 +189,38 @@ export async function transfer(
 			throw new TaskLedgerError("invalid");
 		return next;
 	});
+}
+
+class ReplacedSuggestion extends TaskLedgerError {
+	readonly reason = "suggested-knight-replaced";
+	constructor() {
+		super("invalid");
+	}
+}
+
+/** applyStanding holds the task and owner locks, and has tentatively spent the
+ * request. Any failed check or write rolls back that decision as well. */
+export async function transfer(
+	tx: TransactionSQL,
+	host: LedgerHost,
+	actor: Actor,
+	input: Confirmation,
+) {
+	const { id, taskId, taskVersion, assignee, document, schedules } = input;
+	const [task]: (TaskRow & { suggested_generation: string | null })[] =
+		await tx`SELECT t.*, v.assignee_generation AS suggested_generation FROM ledger_tasks t
+		LEFT JOIN ledger_standing_reviews v ON v.request_id=${id} AND v.assignee=${assignee}
+		WHERE t.team_id=${actor.team} AND t.owner_id=${actor.owner} AND t.id=${taskId}`;
+	if (!task || task.standing_request_id || task.version !== taskVersion)
+		throw new TaskLedgerError("conflict");
+	const source = await openSource(tx, actor, task, input.source);
+	const birth = await generation(tx, host, actor.team, assignee);
+	if (!birth) throw new TaskLedgerError("invalid");
+	if (task.suggested_generation !== null && task.suggested_generation !== birth)
+		throw new ReplacedSuggestion();
+	if (task.assignee === assignee && task.assignee_generation !== birth)
+		throw new TaskLedgerError("invalid");
+	const runs = firstRuns(schedules);
 	const reassigned =
 		task.assignee === assignee
 			? undefined

@@ -271,7 +271,9 @@ function Editor({
 									{[
 										title,
 										original && when(original.createdAt, timeZone),
-										!tabs && t("Not started"),
+										!original?.work?.initial &&
+											!original?.sessions.length &&
+											t("Not started"),
 									]
 										.filter(Boolean)
 										.join(" · ")}

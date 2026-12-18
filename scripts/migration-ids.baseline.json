@@ -58,6 +58,7 @@
 		"task-ledger/todo-completion-campaign",
 		"task-ledger/todo-assignments",
 		"task-ledger/standing-reviews",
+		"task-ledger/standing-review-draft",
 		"coding/settings",
 		"line/inbox",
 		"line/messages",

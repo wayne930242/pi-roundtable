@@ -213,6 +213,11 @@ export function workspaceTasks(
 			assignmentVersion: task.assignmentVersion,
 			title: task.title,
 			status: task.status,
+			standingPending:
+				book.standing &&
+				task.standingPending &&
+				!task.standing &&
+				task.status === "open",
 			description: task.description,
 			handoff: task.handoff,
 			progress: task.progress,

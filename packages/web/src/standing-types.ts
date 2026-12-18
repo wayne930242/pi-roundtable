@@ -11,6 +11,8 @@ export type StandingRequestView = {
 		taskVersion: number;
 		duplicateCheck: string;
 		document: string;
+		assignee?: string;
+		schedules?: readonly StandingRecurrence[];
 	};
 } & (
 	| {

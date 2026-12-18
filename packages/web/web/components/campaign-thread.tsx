@@ -6,6 +6,7 @@ import { type CampaignMode, campaignKey } from "../lib/campaign-link.ts";
 import { composingKey } from "../lib/ime.ts";
 import { translate as t } from "../lib/messages.ts";
 import { navigate } from "../lib/router.ts";
+import type { useStandingProposal } from "../lib/standing-proposal.ts";
 import { matchesTarget, targetKey, targetOf } from "../lib/task-view.ts";
 import type { TaskConversation, TaskHistory } from "../lib/task-workspace.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
@@ -24,6 +25,7 @@ import {
 import { TextArea } from "./fields.tsx";
 import { Icon } from "./icons.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
+import { StandingProposal, visibleRequests } from "./standing-proposal.tsx";
 import { TaskComposer, useTaskDrafts } from "./task-composer.tsx";
 import { TaskPortrait } from "./task-index.tsx";
 import { OpenTodos } from "./todo-board.tsx";
@@ -159,6 +161,7 @@ function CampaignComposer({
 }
 
 interface ThreadProps extends CampaignProps {
+	standing?: ReturnType<typeof useStandingProposal>;
 	cid: string;
 	chat?: TaskConversation;
 	history?: TaskHistory;
@@ -166,6 +169,7 @@ interface ThreadProps extends CampaignProps {
 }
 
 export function CampaignThread({
+	standing,
 	cid,
 	chat,
 	history,
@@ -188,14 +192,23 @@ export function CampaignThread({
 	const board = useWorkVisit()?.memory.board;
 	const key = campaignKey(task.id, cid);
 	const ready = !!record && !!history && "messages" in history;
+	const proposals =
+		standing && !standing.failed
+			? visibleRequests(standing.rows, cid)?.length
+			: 0;
 	useLayoutEffect(() => {
 		const box = scroll.current;
 		if (!ready || !board || !box) return;
-		box.scrollTop = board.position.get(key) ?? box.scrollHeight;
+		box.scrollTop =
+			board.position.get(key) ?? (proposals ? 0 : box.scrollHeight);
+		const initial = box.scrollTop;
 		return () => {
-			board.position.set(key, box.scrollTop);
+			// The inbox can arrive after history. Its provisional bottom is not a
+			// reader's position, but a saved or manually chosen position still wins.
+			if (proposals !== undefined || box.scrollTop !== initial)
+				board.position.set(key, box.scrollTop);
 		};
-	}, [ready, board, key]);
+	}, [ready, board, key, proposals]);
 	if (
 		denied ||
 		!chat ||
@@ -249,6 +262,9 @@ export function CampaignThread({
 				/>
 			)}
 			<div className="task-content" ref={scroll}>
+				{standing && (
+					<StandingProposal model={standing} cid={cid} closed={record.closed} />
+				)}
 				{record.closing && <Closing closing={record.closing} />}
 				{history.messages.map((message) => (
 					<div

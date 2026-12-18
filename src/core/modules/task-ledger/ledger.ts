@@ -1,16 +1,14 @@
 import type { TransactionSQL } from "bun";
 import type { ReplyFile } from "../../domain/conversation.ts";
 import type { StandingRecurrence } from "../schedules/recurrence.ts";
+import type { TaskChange } from "./ledger-port.ts";
 import type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
-import type { TaskChange } from "./ledger-tasks.ts";
-
-export { TaskLedgerError } from "./ledger-error.ts";
-export type { TaskLedger } from "./ledger-port.ts";
-export type { TaskChange, TaskRunLease, TaskStatusCard };
-
 import type { LedgerTask, TaskSession, TaskSummary } from "./ledger-tasks.ts";
 
-export type { LedgerTask, TaskSession, TaskSummary };
+export { TaskLedgerError } from "./ledger-error.ts";
+export type { TaskChange, TaskLedger } from "./ledger-port.ts";
+export type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
+export type { LedgerTask, TaskSession, TaskSummary } from "./ledger-tasks.ts";
 /** Recheck the authenticated owner's team and principal on every operation. */ export interface TaskLedgerView {
 	/** Pass work: {} for a draft. Only the owner may add a verified source and selection. Recheck access before linking. */
 	create(
@@ -222,6 +220,8 @@ export type { LedgerTask, TaskSession, TaskSummary };
 					taskVersion: number;
 					duplicateCheck: string;
 					document: string;
+					assignee?: string;
+					schedules?: readonly StandingRecurrence[];
 				};
 		  } & (
 				| {

@@ -3,6 +3,8 @@ import type { Speaker } from "../../identity/speakers.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
 import type { TaskLedgerView } from "./ledger.ts";
 
+export type { TaskChange } from "./ledger-tasks.ts";
+
 export interface TaskLedger {
 	/** Pass the signed-in owner's server-resolved speaker, never a tool's speaker. When
 	 * authenticated by a linked account, pin that identity through the final turn decision. */
