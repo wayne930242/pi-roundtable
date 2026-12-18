@@ -6,71 +6,20 @@ import type { ToolTurn } from "../../plugin-api/define.ts";
 import type { Recurrence } from "../schedules/recurrence.ts";
 import type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
 
+import type {
+	LedgerTask,
+	TaskChange,
+	TaskSession,
+	TaskSummary,
+} from "./ledger-tasks.ts";
+
 export type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
-
-/** A link into the runtime, never a transcript or a grant to open one. */
-export interface TaskSession {
-	conversationId: string;
-	taskId: string;
-	agent: string;
-	createdAt: Date;
-	assignmentVersion: number;
-}
-
-export interface TaskSummary {
-	id: string;
-	version: number;
-	title: string;
-	description: string;
-	status: "open" | "completed" | "archived";
-	/** Managers only. The board survives the last scheduled run. */
-	standing?: true;
-	/** Owner only, for standing tasks. Null when no timing remains due. */
-	nextRun?: Date | null;
-	assignee: string | null;
-	/** The version that began this assignment, even when the agent name repeats. */
-	assignmentVersion: number;
-	handoff: string;
-	progress: string;
-	/** Owner only. Source grants no access. Initial document pins the confirmed pre-start description. */
-	work?: {
-		source?: string;
-		initial?: Omit<TaskSession, "taskId" | "createdAt"> & {
-			version: number;
-			document: string;
-		};
-	};
-	createdAt: Date;
-	updatedAt: Date;
-	/** Oldest first. Only managers see earlier assignments or requested message previews. */
-	sessions: readonly (TaskSession & {
-		preview?: { text: string; at: Date; count: number; fileName?: string };
-	})[];
-}
-
-export type TaskChange =
-	| { kind: "edit"; title: string; description: string }
-	| { kind: "assign"; agent: string | null; handoff?: string }
-	| { kind: "progress"; text: string }
-	| { kind: "newSession" }
-	| { kind: "complete" }
-	| { kind: "archive" }
-	| { kind: "reopen" };
-
-export interface LedgerTask extends TaskSummary {
-	/** Managers see every revision; a worker sees only its current progress notes. Null agent means owner. */
-	history: readonly {
-		version: number;
-		at: Date;
-		agent: string | null;
-		change:
-			| TaskChange
-			| ({ kind: "create" } & Pick<
-					TaskSummary,
-					"title" | "description" | "assignee"
-			  >);
-	}[];
-}
+export type {
+	LedgerTask,
+	TaskChange,
+	TaskSession,
+	TaskSummary,
+} from "./ledger-tasks.ts";
 
 export class TaskLedgerError extends Error {
 	override name = "TaskLedgerError";
