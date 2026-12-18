@@ -36,11 +36,12 @@ function CampaignComposer({
 	task,
 	grant,
 	cause,
-}: Pick<CampaignProps, "task" | "grant" | "cause"> & {
+	supportsStanding,
+}: Pick<ThreadProps, "task" | "grant" | "cause" | "supportsStanding"> & {
 	record: CampaignRecord;
 }) {
 	const { version } = task;
-	const repeat = useCampaignRepeat(task, grant, cause);
+	const repeat = useCampaignRepeat(task, grant, cause, supportsStanding);
 	const visit = useWorkVisit();
 	const [board] = useState(() => visit?.memory.board ?? taskMemory());
 	const context = useHandoff();
@@ -199,6 +200,7 @@ function CampaignComposer({
 }
 
 interface ThreadProps extends CampaignProps {
+	supportsStanding: boolean;
 	standing?: ReturnType<typeof useStandingProposal>;
 	cid: string;
 	chat?: TaskConversation;
@@ -214,7 +216,11 @@ export function ClosedChoice({
 	cause,
 	cid,
 	retry,
-}: Pick<ThreadProps, "task" | "grant" | "cause" | "cid" | "retry">) {
+	supportsStanding,
+}: Pick<
+	ThreadProps,
+	"task" | "grant" | "cause" | "cid" | "retry" | "supportsStanding"
+>) {
 	installCampaignHistoryStyle();
 	const { record, denied } = useCampaignRecord(grant, cause, task, cid);
 	if (denied || (record && !record.closing))
@@ -228,6 +234,7 @@ export function ClosedChoice({
 			task={task}
 			grant={grant}
 			cause={cause}
+			supportsStanding={supportsStanding}
 		/>
 	);
 }
@@ -245,6 +252,7 @@ function Unavailable({ retry }: Pick<ThreadProps, "retry">) {
 
 export function CampaignThread({
 	standing,
+	supportsStanding,
 	cid,
 	chat,
 	history,
@@ -403,6 +411,7 @@ export function CampaignThread({
 					task={task}
 					grant={grant}
 					cause={cause}
+					supportsStanding={supportsStanding}
 				/>
 			) : closed ? (
 				<Unavailable retry={retry} />

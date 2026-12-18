@@ -72,10 +72,20 @@ export function useCampaignRepeat(
 	task: TaskSummaryView,
 	grant: TaskGrant,
 	cause: object,
+	supportsStanding: boolean,
 ) {
 	const needsBrief = !!task.standing && !!task.work;
-	const { view } = useStandingOverview(task, grant, cause, false, needsBrief);
-	return !needsBrief || (!!view && confirmedAssignment(task, view));
+	const { view } = useStandingOverview(
+		task,
+		grant,
+		cause,
+		false,
+		needsBrief && supportsStanding,
+	);
+	return (
+		!needsBrief ||
+		(supportsStanding && !!view && confirmedAssignment(task, view))
+	);
 }
 
 export function useStandingOverview(

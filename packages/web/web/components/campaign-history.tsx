@@ -197,16 +197,18 @@ function Expanded({
 	task,
 	grant,
 	cause,
+	supportsStanding,
 	record,
 	query,
 	open,
 }: Pick<CampaignProps, "task" | "grant" | "cause"> & {
+	supportsStanding: boolean;
 	record: CampaignRecord;
 	query: string;
 	open(mode?: CampaignMode): void;
 }) {
 	const context = useHandoff();
-	const repeat = useCampaignRepeat(task, grant, cause);
+	const repeat = useCampaignRepeat(task, grant, cause, supportsStanding);
 	const ask =
 		canAsk(task, record) &&
 		context?.rules.some((rule) => rule.name === record.agent);
@@ -244,7 +246,13 @@ function fresh(query = "", include = false): CampaignSearch {
 	return { query, include, depth: new Map() };
 }
 
-export function CampaignHistory({ task, grant, cause, action }: CampaignProps) {
+export function CampaignHistory({
+	task,
+	grant,
+	cause,
+	action,
+	supportsStanding,
+}: CampaignProps & { supportsStanding: boolean }) {
 	const board = useWorkVisit()?.memory.board;
 	const phone = useHandoff()?.phone;
 	const { timeZone } = useConfig();
@@ -439,6 +447,7 @@ export function CampaignHistory({ task, grant, cause, action }: CampaignProps) {
 									{show &&
 										(record ? (
 											<Expanded
+												supportsStanding={supportsStanding}
 												grant={grant}
 												cause={cause}
 												task={task}

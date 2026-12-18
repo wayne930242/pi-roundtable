@@ -313,8 +313,9 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 			writes.busy,
 			history,
 		);
-	const campaignProps = task && { task, grant, cause, action };
-	const campaigns = book?.campaigns && !data.failed && campaignProps;
+	const supportsStanding = !!book?.standing;
+	const common = task && { task, grant, cause, action, supportsStanding };
+	const campaigns = book?.campaigns && !data.failed && common;
 	const closed = campaigns &&
 		history &&
 		"messages" in history &&
@@ -361,8 +362,8 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 				</p>
 			</section>
 		));
-	const overview = campaignProps && {
-		...campaignProps,
+	const overview = common && {
+		...common,
 		campaigns: !!book?.campaigns,
 		failed: data.failed,
 		proposal: standing,
