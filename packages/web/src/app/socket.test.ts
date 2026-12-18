@@ -3,6 +3,8 @@ import type { ActorFacts, InboundMessage, RouteSocket } from "pi-roundtable";
 import { partial, silentLogger } from "pi-roundtable/testing";
 import type { ServerFrame } from "../api-types.ts";
 import type { OwnerDesk } from "./desk.ts";
+import type { RoomLog } from "./room-log.ts";
+import { RoomRestarts } from "./room-resets.ts";
 import type { Rooms } from "./rooms.ts";
 import { SocketRoute, type SocketRouteOptions } from "./socket.ts";
 import { type AppSocket, Sockets } from "./sockets.ts";
@@ -63,6 +65,11 @@ function harness(
 		sockets,
 		surface: partial<AppSurface>({
 			started,
+			orderFresh: new RoomRestarts(
+				partial<RoomLog>({}),
+				silentLogger(),
+				() => undefined,
+			).order,
 			publish: async (row) => ({
 				id: 1,
 				room: row.room,
