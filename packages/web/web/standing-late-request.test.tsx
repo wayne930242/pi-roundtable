@@ -340,6 +340,49 @@ for (const [step, path, value] of [
 		expect(posts).toEqual([]);
 	});
 
+for (const action of [request, retry])
+	test(`a closing seen during raw ${action} outranks a later stale open response`, async () => {
+		await boot(raw);
+		if (action === retry) await loseAndCheck();
+		nextRead = {
+			path: receipt,
+			response: Promise.resolve(Response.json(finished)),
+		};
+		await click(action);
+		await refresh();
+		expect(posts).toHaveLength(action === retry ? 1 : 0);
+		expect(button(request)?.textContent).toBeUndefined();
+		expect(button(retry)?.textContent).toBeUndefined();
+	});
+
+test("the owner’s raw origin labels the campaign but never selects it for transfer", async () => {
+	await boot(raw);
+	await click(request);
+	const cid = posts[0]?.body.conversationId;
+	if (typeof cid !== "string") throw new Error("Missing owner origin");
+	row = {
+		...owner(cid),
+		version: 2,
+		review: {
+			agent: "guide",
+			taskVersion: task.version,
+			duplicateCheck: "No match",
+			document: "Check totals",
+		},
+	};
+	await click("Check decision");
+	await click("Review and confirm");
+	expect(
+		page.container.querySelector(".standing-choices")?.textContent,
+	).toContain("Request origin");
+	expect(
+		page.container.querySelector<HTMLInputElement>(
+			`[name=standing-source][value="${raw}"]`,
+		)?.checked,
+	).toBe(false);
+	expect(posts).toHaveLength(1);
+});
+
 for (const [event, path, response] of [
 	[
 		"closing in history",
