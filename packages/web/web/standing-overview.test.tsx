@@ -465,6 +465,37 @@ test("a first manual handoff goes to the editable draft without starting or allo
 	expect(posts).toEqual([]);
 });
 
+for (const [label, view] of [
+	["Start a campaign", live],
+	["Continue manually", none],
+] as const) {
+	test(`${label} needs a nonblank handoff only for ordinary manual starts`, async () => {
+		overview = view;
+		task = {
+			...base,
+			work: undefined,
+			title: "",
+			description: " \n",
+			handoff: "",
+		};
+		await boot();
+		expect(button(label)).toBeUndefined();
+		expect(button("Manage schedules")).toBeDefined();
+		task = { ...task, version: 9, handoff: "Review references" };
+		await refresh();
+		expect(button(label)?.disabled).toBe(false);
+		task = { ...task, version: 10, handoff: "", work: base.work };
+		await refresh();
+		expect(button(label)?.disabled).toBe(false);
+		task = { ...task, version: 11, work: {}, sessions: [] };
+		await refresh();
+		await click(label);
+		expect(get(".handoff-editor")).toBeTruthy();
+		expect(button("Start")?.disabled).toBe(true);
+		expect(posts).toEqual([]);
+	});
+}
+
 test("a confirmed non-draft uses its own fresh link, not a repeat or an old chat", async () => {
 	task = {
 		...base,
