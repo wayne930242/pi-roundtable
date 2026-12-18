@@ -30,6 +30,7 @@ import {
 	taskPath,
 	visibleTasks,
 } from "./task-board-model.ts";
+import { rememberClosing, useKnownClosing } from "./task-closings.ts";
 import { useTaskStatus } from "./task-status.ts";
 import { matchesTarget, selectTask, targetKey, targetOf } from "./task-view.ts";
 import type { TaskHistory, TaskMessage, TaskTarget } from "./task-workspace.ts";
@@ -227,10 +228,10 @@ function useHistory(
 					throw new ApiFailure(t("Task unavailable."));
 				if (page.campaignClosed && !campaignClosed) {
 					campaignClosed = true;
-					board?.closedCampaigns.set(key, { agent, connects: grant.connects });
 					// Retire the open composer now, without exposing a partial transcript.
 					if (page.next)
 						setHistory((old) => (old?.value.campaignClosed ? old : undefined));
+					rememberClosing(board, target, grant.connects);
 				}
 				for (const message of page.messages)
 					messages.push(taskMessage(target, message));
@@ -242,6 +243,7 @@ function useHistory(
 		};
 	}, [conversationId, taskId, assignmentVersion, agent, grant, board, current]);
 	const error = useRead(grant, cause, load, receive);
+	const closed = useKnownClosing(board, session, grant.connects);
 	if (!session) return;
 	if (error || board?.unavailable.has(targetKey(session)))
 		return {
@@ -255,8 +257,7 @@ function useHistory(
 		!matchesTarget(session, history.value)
 	)
 		return;
-	const closing = board?.closedCampaigns.get(targetKey(session));
-	return closing?.agent === session.agent && closing.connects === grant.connects
+	return closed
 		? { ...history.value, campaignClosed: true as const }
 		: history.value;
 }

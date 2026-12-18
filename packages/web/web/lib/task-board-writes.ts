@@ -23,6 +23,7 @@ import {
 	taskPath,
 } from "./task-board-model.ts";
 import type { useTaskBook } from "./task-board-reads.ts";
+import { knownClosed } from "./task-closings.ts";
 import { type Opening, useOpeningTarget } from "./task-opening.ts";
 import { taskStops } from "./task-stops.ts";
 import {
@@ -165,6 +166,7 @@ export function useTaskWrites(
 		const start = text === undefined;
 		if (
 			!currentAssignment(source, link) ||
+			knownClosed(board, link, grant.connects) ||
 			(start
 				? source.status !== "open" ||
 					initialAssignment(source) ||

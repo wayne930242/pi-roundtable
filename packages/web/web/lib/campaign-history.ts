@@ -8,6 +8,7 @@ import { ApiFailure } from "./api.ts";
 import { translate as t } from "./messages.ts";
 import { currentAssignment, sameLink, taskPath } from "./task-board-model.ts";
 import { type TaskGrant, useRead } from "./task-board-reads.ts";
+import { rememberClosing } from "./task-closings.ts";
 import { targetKey } from "./task-view.ts";
 import { setAvailability, useWorkVisit } from "./work-return.ts";
 
@@ -134,11 +135,7 @@ export function useCampaignRecord(
 	const record = denied ? undefined : current?.record;
 	// A numbered receipt can beat an older history response for the same link.
 	useLayoutEffect(() => {
-		if (record?.closed && board)
-			board.closedCampaigns.set(targetKey(record), {
-				agent: record.agent,
-				connects: grant.connects,
-			});
+		if (record?.closed) rememberClosing(board, record, grant.connects);
 	}, [board, grant, record]);
 	return { denied, record };
 }
