@@ -21,6 +21,7 @@ import { Icon } from "./icons.tsx";
 import { StandingPreview, useUnfinished } from "./standing-preview.tsx";
 import {
 	blankTiming,
+	draftTiming,
 	StandingTimings,
 	type Timing,
 	timings,
@@ -88,8 +89,8 @@ export function StandingEditor({ state, request, close, check }: Props) {
 			assignment: task.assignmentVersion,
 			taskVersion: request.review?.taskVersion ?? task.version,
 			document: request.review?.document ?? "",
-			assignee: task.assignee ?? "",
-			fields: [blankTiming()],
+			assignee: request.review?.assignee ?? task.assignee ?? "",
+			fields: request.review?.schedules?.map(draftTiming) ?? [blankTiming()],
 		};
 	});
 	const knight = useKnight(draft.assignee || null);

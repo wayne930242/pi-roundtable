@@ -9,6 +9,7 @@ export interface Timing {
 	kind: StandingRecurrence["kind"] | "";
 	time: string;
 	date: string;
+	instant?: string;
 	interval: string;
 	weekdays: Weekday[];
 	weekday: Weekday | "";
@@ -24,10 +25,29 @@ export function blankTiming(): Timing {
 		weekday: "",
 	};
 }
+/** Keep slot order and a distinct form identity even for two identical schedules. */
+export function draftTiming(schedule: StandingRecurrence): Timing {
+	const field = { ...blankTiming(), kind: schedule.kind, time: schedule.time };
+	switch (schedule.kind) {
+		case "monthly-last-weekday":
+			return { ...field, weekday: schedule.weekday };
+		case "once":
+			return { ...field, date: schedule.date, instant: schedule.instant };
+		case "weekly":
+			return { ...field, weekdays: [...schedule.weekdays] };
+		case "every":
+			return {
+				...field,
+				date: schedule.startDate,
+				interval: String(schedule.everyDays),
+			};
+	}
+}
 function recurrence({
 	kind,
 	time,
 	date,
+	instant,
 	interval,
 	weekdays,
 	weekday,
@@ -37,7 +57,9 @@ function recurrence({
 		case "monthly-last-weekday":
 			return weekday ? { kind, time, weekday } : undefined;
 		case "once":
-			return date ? { kind, time, date } : undefined;
+			return date
+				? { kind, time, date, ...(instant && { instant }) }
+				: undefined;
 		case "weekly":
 			return weekdays.length ? { kind, time, weekdays } : undefined;
 		case "every":
@@ -83,10 +105,11 @@ export function StandingTimings({
 				<Icon name="schedules" size={16} /> {t("Schedules")} · {timeZone}
 			</strong>
 			{fields.map((field, i) => {
+				// A DST fold instant describes the original local minute only.
 				const update = (patch: Partial<Timing>) =>
 					change(
 						fields.map((item) =>
-							item === field ? { ...item, ...patch } : item,
+							item === field ? { ...item, instant: undefined, ...patch } : item,
 						),
 					);
 				return (

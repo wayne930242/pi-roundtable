@@ -1,7 +1,12 @@
 import type { TransactionSQL } from "bun";
 import { lockOwner } from "../../identity/owner-lock.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
-import type { Actor, Book, LedgerHost } from "./access.ts";
+import {
+	type Actor,
+	type Book,
+	generation,
+	type LedgerHost,
+} from "./access.ts";
 import type { campaignAccess } from "./campaign-access.ts";
 import { text } from "./commands.ts";
 import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
@@ -17,6 +22,7 @@ import {
 	type Confirmation,
 	checkReplay,
 	confirmation,
+	firstRuns,
 	settings,
 	snapshot,
 	transfer,
@@ -30,6 +36,7 @@ type Decision = Parameters<NonNullable<Operations["dismissStanding"]>>[1];
 type Work<T> = (tx: TransactionSQL, actor: Actor) => Promise<T>;
 interface Review {
 	kind: "review";
+	host: LedgerHost;
 	lockedTaskVersion: number;
 	id: string;
 	version: number;
@@ -163,7 +170,14 @@ async function applyStanding(
 	} else if (event.kind === "review") {
 		id = event.id;
 		const current = await standingRecord(tx, actor, id);
-		const { taskId, taskVersion, duplicateCheck, document } = event.draft;
+		const {
+			taskId,
+			taskVersion,
+			duplicateCheck,
+			document,
+			assignee = null,
+			schedules = null,
+		} = event.draft;
 		if (!current || current.taskId !== taskId || !actor.generation)
 			throw new TaskLedgerError("denied");
 		if (current.status !== rule.from || event.version !== 1)
@@ -172,16 +186,25 @@ async function applyStanding(
 			const [same] =
 				await tx`SELECT 1 FROM ledger_standing_reviews WHERE request_id=${id}
 				AND agent=${actor.agent} AND generation=${actor.generation} AND task_version=${taskVersion}
-				AND duplicate_check=${duplicateCheck} AND document=${document}`;
+				AND duplicate_check=${duplicateCheck} AND document=${document}
+				AND assignee IS NOT DISTINCT FROM ${assignee}
+				AND schedules IS NOT DISTINCT FROM ${schedules}::jsonb`;
 			if (!same) throw new TaskLedgerError("conflict");
 			return current;
 		}
 		// Later task progress invalidates a new draft, not an exact receipt.
 		if (event.lockedTaskVersion !== taskVersion)
 			throw new TaskLedgerError("conflict");
+		if (schedules) firstRuns(schedules);
+		const birth =
+			assignee === null
+				? null
+				: await generation(tx, event.host, actor.team, assignee);
+		if (birth === undefined) throw new TaskLedgerError("invalid");
 		await tx`INSERT INTO ledger_standing_reviews
-			(request_id,agent,generation,task_version,duplicate_check,document)
-			VALUES (${id},${actor.agent},${actor.generation},${taskVersion},${duplicateCheck},${document})`;
+			(request_id,agent,generation,task_version,duplicate_check,document,assignee,assignee_generation,schedules)
+			VALUES (${id},${actor.agent},${actor.generation},${taskVersion},${duplicateCheck},${document},
+				${assignee},${birth},${schedules}::jsonb)`;
 	} else {
 		id = event.id;
 		const current = await standingRecord(tx, actor, id);

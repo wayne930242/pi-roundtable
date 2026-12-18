@@ -171,6 +171,8 @@ describeDb("coordinator drafts standing settings without applying them", () => {
 			{ schedules: [{ ...monthly, weekday: "friday" }] },
 			{ schedules: [{ ...monthly, time: "24:00" }] },
 			{ schedules: [monthly, { ...once, date: "2099-02-29" }] },
+			{ schedules: [{ ...once, date: "2000-01-01" }] },
+			{ schedules: [{ ...once, instant: "2099-07-01T08:15:00.000Z" }] },
 			{ schedules: [{ ...once, agent: "scout" }] },
 			{
 				schedules: [

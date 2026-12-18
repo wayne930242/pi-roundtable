@@ -19,6 +19,7 @@ import { ledgerTools } from "../modules/task-ledger/session-tools.ts";
 import { standingReviewTool } from "../modules/task-ledger/standing-review-tool.ts";
 import {
 	standingRequestsMigration,
+	standingReviewDraftMigration,
 	standingReviewsMigration,
 	standingTransferMigration,
 } from "../modules/task-ledger/standing-schema.ts";
@@ -64,6 +65,7 @@ export function taskLedger({
 			todoCompletionsMigration,
 			todoAssignmentsMigration,
 			standingReviewsMigration,
+			standingReviewDraftMigration,
 		],
 		requires: autoArchive ? [AGENTS, IDENTITY, SCHEDULES] : [AGENTS, IDENTITY],
 		provides: [TASK_LEDGER],

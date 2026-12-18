@@ -44,7 +44,12 @@ const task: TaskDetailView = {
 	standingPending: true,
 };
 const monthly = { kind: "monthly-last-weekday", weekday: "fri", time: "16:00" };
-const once = { kind: "once", date: "2099-06-01", time: "08:15" };
+const once = {
+	kind: "once",
+	date: "2099-06-01",
+	time: "08:15",
+	instant: "2099-06-01T00:15:00.000Z",
+};
 const weekly = { kind: "weekly", weekdays: ["fri", "mon"], time: "08:30" };
 const every = {
 	kind: "every",
@@ -235,7 +240,7 @@ test("the owner's edits survive refresh and reopening; one decision sends the ed
 				assignee: "scribe",
 				schedules: [
 					{ ...monthly, time: "17:30" },
-					{ ...once, date: "2099-06-02" },
+					{ kind: "once", time: once.time, date: "2099-06-02" },
 					weekly,
 					every,
 				],

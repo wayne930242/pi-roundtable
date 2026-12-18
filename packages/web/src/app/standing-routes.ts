@@ -43,6 +43,8 @@ function project(
 				taskVersion: review.taskVersion,
 				duplicateCheck: review.duplicateCheck,
 				document: review.document,
+				...(review.assignee !== undefined && { assignee: review.assignee }),
+				...(review.schedules && { schedules: review.schedules }),
 			},
 		}),
 		...(agent === null

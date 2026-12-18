@@ -145,8 +145,7 @@ export interface TaskLedgerView {
 		| "standingRequest"
 		| "listStandingRequestsPage"
 	>;
-	/** Owner only. Use a fresh request UUID. An optional explicit campaign is the
-	 * origin to protect from premature closing, never a choice of work to transfer. */
+	/** Owner only. Fresh UUID. Optional campaign protects the origin from closing, never selects a transfer. */
 	requestStanding?(input: {
 		taskId: string;
 		requestId: string;
@@ -161,9 +160,8 @@ export interface TaskLedgerView {
 		request: { id: string; version: number },
 		decision: "refuse" | "cancel",
 	): ReturnType<NonNullable<TaskLedgerView["requestStanding"]>>;
-	/** Owner only. Confirm the request and task revisions shown. Pick one actual open
-	 * campaign, or null if none is open. A source closed after finishing all work
-	 * is also valid. Save timing in the host zone; this operation never dispatches. */
+	/** Owner only. Confirm both shown revisions and one open campaign (null if none;
+	 * a finished, closed source is also valid). Host-zone timing, no dispatch. */
 	confirmStanding?(input: {
 		id: string;
 		version: number;
@@ -209,6 +207,8 @@ export interface TaskLedgerView {
 					taskVersion: number;
 					duplicateCheck: string;
 					document: string;
+					assignee?: string;
+					schedules?: readonly StandingRecurrence[];
 				};
 		  } & (
 				| {

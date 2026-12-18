@@ -9,9 +9,45 @@ import { TaskLedgerError } from "./ledger.ts";
 import { PageCursors } from "./list-pages.ts";
 import { inbox, type StandingPosition } from "./standing-records.ts";
 import { recordReview } from "./standing-requests.ts";
+import { standingTimings } from "./standing-transfer.ts";
 
 const field = Type.String({ minLength: 1 });
 const version = Type.Integer({ minimum: 1 });
+const weekday = Type.Enum(["sun", "mon", "tue", "wed", "thu", "fri", "sat"]);
+const time = Type.String({ pattern: "^([01]\\d|2[0-3]):[0-5]\\d$" });
+const date = Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" });
+const closed = { additionalProperties: false };
+const schedule = Type.Union([
+	Type.Object(
+		{ kind: Type.Literal("monthly-last-weekday"), weekday, time },
+		closed,
+	),
+	Type.Object(
+		{ kind: Type.Literal("once"), date, time, instant: Type.Optional(field) },
+		closed,
+	),
+	Type.Object(
+		{
+			kind: Type.Literal("weekly"),
+			weekdays: Type.Array(weekday, {
+				minItems: 1,
+				maxItems: 7,
+				uniqueItems: true,
+			}),
+			time,
+		},
+		closed,
+	),
+	Type.Object(
+		{
+			kind: Type.Literal("every"),
+			everyDays: Type.Integer({ minimum: 1, maximum: 365 }),
+			startDate: date,
+			time,
+		},
+		closed,
+	),
+]);
 export const reviewInput = Type.Object(
 	{
 		action: Type.String({ enum: ["list", "review"] }),
@@ -23,6 +59,8 @@ export const reviewInput = Type.Object(
 		taskVersion: Type.Optional(version),
 		duplicateCheck: Type.Optional(field),
 		document: Type.Optional(field),
+		assignee: Type.Optional(field),
+		schedules: Type.Optional(Type.Array(schedule, { minItems: 1 })),
 	},
 	{ additionalProperties: false },
 );
@@ -45,7 +83,15 @@ function request(input: Input) {
 	const fields =
 		action === "list"
 			? ["limit", "cursor"]
-			: ["id", "version", "taskVersion", "duplicateCheck", "document"];
+			: [
+					"id",
+					"version",
+					"taskVersion",
+					"duplicateCheck",
+					"document",
+					"assignee",
+					"schedules",
+				];
 	if (
 		Object.keys(input).some(
 			(key) => key !== "action" && key !== "taskId" && !fields.includes(key),
@@ -78,6 +124,12 @@ function request(input: Input) {
 			taskVersion,
 			duplicateCheck: draftText(input.duplicateCheck),
 			document: draftText(input.document),
+			...(input.assignee !== undefined && {
+				assignee: required(input.assignee),
+			}),
+			...(input.schedules !== undefined && {
+				schedules: standingTimings(input.schedules),
+			}),
 		},
 	};
 }
@@ -117,7 +169,7 @@ export function standingReviewTool(sql: SQL, host: LedgerHost) {
 				throw new TaskLedgerError("denied");
 			const result =
 				event.kind === "review"
-					? await recordReview(tx, actor, event)
+					? await recordReview(tx, actor, { ...event, host })
 					: await inbox(
 							tx,
 							actor,
