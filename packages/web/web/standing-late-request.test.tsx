@@ -86,6 +86,7 @@ const exact = `${list}/late`;
 const history = `${root}/campaign-history`;
 const campaigns = { campaigns: [campaign], total: 1, matches: 1, more: false };
 const posts: { path: string; body: Record<string, unknown> }[] = [];
+const reads: string[] = [];
 let page: TestPage;
 let restore: () => void;
 let row: StandingRequestView | undefined;
@@ -124,7 +125,7 @@ beforeAll(async () => {
 	await loadKit();
 });
 beforeEach(() => {
-	posts.length = 0;
+	reads.length = posts.length = 0;
 	task.sessions = [session];
 	row = nextRead = undefined;
 	ready("owner");
@@ -142,6 +143,7 @@ beforeEach(() => {
 			}
 			throw new Error("Lost reply");
 		}
+		reads.push(path);
 		if (path === nextRead?.path) {
 			const { response } = nextRead;
 			nextRead = undefined;
@@ -419,6 +421,71 @@ for (const [event, path, response] of [
 		expect(posts).toEqual([]);
 	});
 
+async function refreshBeforeCommit(
+	key: string,
+	action: string,
+	heldPath: string,
+	path: string,
+	update: Response,
+) {
+	await boot(key);
+	if (action === retry) await loseAndCheck();
+	const old = Promise.withResolvers<Response>();
+	nextRead = { path: heldPath, response: old.promise };
+	await click(action);
+	expect(nextRead).toBeUndefined();
+	const fresh = Promise.withResolvers<Response>();
+	nextRead = { path, response: fresh.promise };
+	await refresh();
+	expect(nextRead).toBeUndefined();
+	let checkedCampaign = false;
+	await page.act(async () => {
+		// Drain the refresh's microtasks but hold the React commit until
+		// after both responses. An older GET cannot revive a lost capability.
+		fresh.resolve(update);
+		await new Promise<void>((done) => setTimeout(done, 0));
+		expect(update.bodyUsed).toBe(true);
+		reads.length = 0;
+		old.resolve(Response.json(heldPath === root ? task : admitted));
+		await new Promise<void>((done) => setTimeout(done, 0));
+		checkedCampaign = reads.includes(receipt);
+	});
+	return checkedCampaign;
+}
+
+for (const key of [raw, thread, overview])
+	for (const action of [request, retry])
+		for (const held of key === overview ? [root] : [root, receipt])
+			for (const loss of ["none", "standing", "campaigns"])
+				for (const listed of [true, false])
+					test(`${key} ${action} during ${held}: support lost=${loss}, listed=${listed}`, async () => {
+						const update = Response.json({
+							tasks: listed ? [task] : [],
+							more: !listed,
+							cursor: listed ? undefined : "next",
+							campaigns: loss === "campaigns" ? undefined : true,
+							standing: loss === "standing" ? undefined : true,
+							todos: true,
+							rules: [{ name: "scribe", displayName: "Writer" }],
+						});
+						const checked = await refreshBeforeCommit(
+							key,
+							action,
+							held,
+							"api/tasks",
+							update,
+						);
+						const allowed =
+							loss === "none" || (key === overview && loss === "campaigns");
+						expect({
+							checked,
+							sent: posts.length - Number(action === retry),
+						}).toEqual({
+							checked: allowed && held === root && key !== overview,
+							sent: Number(allowed),
+						});
+					});
+
 const reassigned = {
 	...task,
 	version: 5,
@@ -453,26 +520,13 @@ for (const key of [raw, thread]) {
 			],
 		] as const)
 			test(`${key} ${action}: ${event} invalidates the final admission before React commits`, async () => {
-				await boot(key);
-				if (action === retry) await loseAndCheck();
-				const old = Promise.withResolvers<Response>();
-				nextRead = { path: receipt, response: old.promise };
-				await click(action);
-				expect(nextRead).toBeUndefined();
-				const fresh = Promise.withResolvers<Response>();
-				nextRead = { path, response: fresh.promise };
-				await refresh();
-				expect(nextRead).toBeUndefined();
-				await page.act(async () => {
-					// Drain the refresh's microtasks but hold the React commit until
-					// after both responses. The older GET must not authorize a POST.
-					const update = Response.json(body, { status });
-					fresh.resolve(update);
-					await new Promise<void>((done) => setTimeout(done, 0));
-					expect(update.bodyUsed).toBe(true);
-					old.resolve(Response.json(admitted));
-					await new Promise<void>((done) => setTimeout(done, 0));
-				});
+				await refreshBeforeCommit(
+					key,
+					action,
+					receipt,
+					path,
+					Response.json(body, { status }),
+				);
 				expect(posts).toHaveLength(action === retry ? 1 : 0);
 			});
 
