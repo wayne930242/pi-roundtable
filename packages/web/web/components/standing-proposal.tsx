@@ -181,9 +181,8 @@ export function StandingProposal({
 	closed?: boolean;
 }) {
 	installStandingStyle();
-	const { state, failed, rows, check } = model;
+	const { state, failed, rows, check, origin, retryId } = model;
 	const current = visibleRequests(rows, cid);
-	const retryId = model.retryId(cid);
 	const { open } = useProposalCampaigns(
 		state,
 		model.canPreview &&
@@ -207,18 +206,19 @@ export function StandingProposal({
 					/>
 				))
 			) : (
-				!closed && (
+				!closed &&
+				origin !== undefined && (
 					<button
 						className="secondary"
 						type="button"
-						key={retryId ?? "new"}
+						key={retryId ?? origin ?? "new"}
 						disabled={state.busy}
 						onClick={() =>
 							state.submit({
 								action: "request",
 								body: {
 									requestId: retryId ?? crypto.randomUUID(),
-									...(cid && { conversationId: cid }),
+									...(origin && { conversationId: origin }),
 								},
 							})
 						}

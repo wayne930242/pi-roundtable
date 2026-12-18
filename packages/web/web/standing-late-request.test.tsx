@@ -125,6 +125,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
 	posts.length = 0;
+	task.sessions = [session];
 	row = nextRead = undefined;
 	ready("owner");
 	const mock = spyOn(globalThis, "fetch").mockImplementation((async (
@@ -159,9 +160,23 @@ beforeEach(() => {
 		if (path === root) return json(task);
 		if (path === list) return json({ requests: row ? [row] : [], more: false });
 		if (path === exact) return json(row);
-		if (path === history) return json(campaigns);
-		if (path === `${root}/campaign-history/first`)
-			return json({ ...campaign, total: 1, closing: null });
+		const total = task.sessions.length;
+		const second = { ...campaign, conversationId: "second", number: 2 };
+		if (path === history)
+			return json(
+				total === 1
+					? campaigns
+					: {
+							campaigns: [campaign, second],
+							total,
+							matches: total,
+							more: false,
+						},
+			);
+		if (path === `${history}/second`)
+			return json({ ...second, total, closing: null });
+		if (path === `${history}/first`)
+			return json({ ...campaign, total, closing: null });
 		if (path === `${root}/sessions/first/history`)
 			return json({ session, messages: [] });
 		if (path === `${root}/campaigns/first/todos`)
@@ -262,7 +277,280 @@ async function holdRefresh() {
 	return release;
 }
 
+const raw = session.conversationId;
+const transcript = `${root}/sessions/${raw}/history`;
+const receipt = `${history}/${raw}`;
+const admitted = { ...campaign, total: 1, closing: null };
+const finished = {
+	...admitted,
+	closed: true,
+	closing: {
+		...session,
+		result: "Done",
+		evidence: "Notes",
+		unfinished: [],
+		closedAt: at,
+	},
+};
+
+for (const [path, snapshot] of [
+	[transcript, { session, messages: [] }],
+	[receipt, admitted],
+] as const)
+	test(`raw link waits for ${path} and shares only the matching campaign retry`, async () => {
+		const release = holdRead(path, snapshot);
+		await boot(raw);
+		expect(button(request)?.textContent).toBeUndefined();
+		await release();
+		await loseAndCheck();
+		expect(posts[0]?.body).toMatchObject({ conversationId: raw });
+		await page.act(() => navigate("tasks", overview));
+		expect(button(retry)?.textContent).toBeUndefined();
+		await page.act(() => navigate("tasks", thread));
+		await click(retry);
+		expect(posts[1]).toEqual(posts[0]);
+	});
+
+for (const [kind, result, status] of [
+	["prepared or legacy", {}, 404],
+	["unavailable", {}, 503],
+	["wrong conversation", { ...admitted, conversationId: "other" }, 200],
+	["wrong assignment", { ...admitted, assignmentVersion: 2 }, 200],
+	["wrong agent", { ...admitted, agent: "other" }, 200],
+	["closed", finished, 200],
+] as const)
+	test(`raw ${kind} link never offers an unbound request or loses the readable chat`, async () => {
+		nextRead = {
+			path: receipt,
+			response: Promise.resolve(Response.json(result, { status })),
+		};
+		await boot(raw);
+		expect(button(request)?.textContent).toBeUndefined();
+		expect(page.container.querySelector(".task-history")).toBeTruthy();
+		expect(posts).toEqual([]);
+	});
+
+test("a late raw receipt cannot bind the subsequent task-level request", async () => {
+	const release = holdRead(receipt, admitted);
+	await boot(raw);
+	expect(nextRead).toBeUndefined();
+	await page.act(() => navigate("tasks", overview));
+	await release();
+	await click(request);
+	expect(posts).toEqual([
+		{ path: list, body: { requestId: expect.any(String) } },
+	]);
+});
+
+for (const [step, path, value] of [
+	["the exact link disappears", root, { ...task, sessions: [] }],
+	["the task is reassigned", root, { ...task, assignmentVersion: 2 }],
+	["the campaign closes", receipt, finished],
+	["the campaign no longer matches", receipt, { ...admitted, agent: "other" }],
+] as const)
+	test(`raw initiation rechecks before POST when ${step}`, async () => {
+		await boot(raw);
+		nextRead = { path, response: Promise.resolve(Response.json(value)) };
+		await click(request);
+		expect(posts).toEqual([]);
+	});
+
+for (const action of [request, retry])
+	test(`a closing seen during raw ${action} outranks a later stale open response`, async () => {
+		await boot(raw);
+		if (action === retry) await loseAndCheck();
+		nextRead = {
+			path: receipt,
+			response: Promise.resolve(Response.json(finished)),
+		};
+		await click(action);
+		await refresh();
+		expect(posts).toHaveLength(action === retry ? 1 : 0);
+		expect(button(request)?.textContent).toBeUndefined();
+		expect(button(retry)?.textContent).toBeUndefined();
+	});
+
+test("the owner’s raw origin labels the campaign but never selects it for transfer", async () => {
+	await boot(raw);
+	await click(request);
+	const cid = posts[0]?.body.conversationId;
+	if (typeof cid !== "string") throw new Error("Missing owner origin");
+	row = {
+		...owner(cid),
+		version: 2,
+		review: {
+			agent: "guide",
+			taskVersion: task.version,
+			duplicateCheck: "No match",
+			document: "Check totals",
+		},
+	};
+	await click("Check decision");
+	await click("Review and confirm");
+	expect(
+		page.container.querySelector(".standing-choices")?.textContent,
+	).toContain("Request origin");
+	expect(
+		page.container.querySelector<HTMLInputElement>(
+			`[name=standing-source][value="${raw}"]`,
+		)?.checked,
+	).toBe(false);
+	expect(posts).toHaveLength(1);
+});
+
+for (const [event, path, response] of [
+	[
+		"closing in history",
+		transcript,
+		() => Response.json({ session, messages: [], campaignClosed: true }),
+	],
+	["history revocation", transcript, () => Response.json({}, { status: 404 })],
+	["campaign denial", receipt, () => Response.json({}, { status: 404 })],
+	["campaign closing", receipt, () => Response.json(finished)],
+] as const)
+	test(`a newer ${event} invalidates delayed raw submission`, async () => {
+		await boot(raw);
+		const release = holdRead(root, task);
+		await click(request);
+		expect(nextRead).toBeUndefined();
+		nextRead = { path, response: Promise.resolve(response()) };
+		await refresh();
+		await release();
+		expect(posts).toEqual([]);
+	});
+
+const reassigned = {
+	...task,
+	version: 5,
+	assignmentVersion: 2,
+	assignee: "other",
+};
+for (const key of [raw, thread]) {
+	for (const action of [request, retry]) {
+		for (const [event, path, body, status] of [
+			["closing", receipt, finished, 200],
+			["denial", receipt, {}, 404],
+			["unavailable campaign", receipt, {}, 503],
+			["invalid receipt", receipt, { ...admitted, number: -1 }, 200],
+			["unavailable history", transcript, {}, 503],
+			["unavailable task", root, {}, 503],
+			["unavailable inbox", list, {}, 503],
+			["unavailable listing", "api/tasks", {}, 503],
+			["reassignment", root, reassigned, 200],
+			["removed link", root, { ...task, sessions: [] }, 200],
+			[
+				"newer listing",
+				"api/tasks",
+				{
+					tasks: [reassigned],
+					more: false,
+					campaigns: true,
+					standing: true,
+					todos: true,
+					rules: [],
+				},
+				200,
+			],
+		] as const)
+			test(`${key} ${action}: ${event} invalidates the final admission before React commits`, async () => {
+				await boot(key);
+				if (action === retry) await loseAndCheck();
+				const old = Promise.withResolvers<Response>();
+				nextRead = { path: receipt, response: old.promise };
+				await click(action);
+				expect(nextRead).toBeUndefined();
+				const fresh = Promise.withResolvers<Response>();
+				nextRead = { path, response: fresh.promise };
+				await refresh();
+				expect(nextRead).toBeUndefined();
+				await page.act(async () => {
+					// Drain the refresh's microtasks but hold the React commit until
+					// after both responses. The older GET must not authorize a POST.
+					const update = Response.json(body, { status });
+					fresh.resolve(update);
+					await new Promise<void>((done) => setTimeout(done, 0));
+					expect(update.bodyUsed).toBe(true);
+					old.resolve(Response.json(admitted));
+					await new Promise<void>((done) => setTimeout(done, 0));
+				});
+				expect(posts).toHaveLength(action === retry ? 1 : 0);
+			});
+
+		test(`${key} ${action}: finding a sibling request keeps this origin in flight`, async () => {
+			task.sessions = [session, { ...session, conversationId: "second" }];
+			await boot(key);
+			if (action === retry) await loseAndCheck();
+			const release = holdRead(root, task);
+			await click(action);
+			expect(nextRead).toBeUndefined();
+			row = owner("second");
+			await refresh();
+			await release();
+			expect(posts).toHaveLength(action === retry ? 2 : 1);
+			expect(posts[0]?.body.conversationId).toBe(raw);
+			if (action === retry) expect(posts[1]).toEqual(posts[0]);
+		});
+	}
+	test(`${key}: a closing from the retry list outlives stale open receipts`, async () => {
+		await boot(key);
+		await loseAndCheck();
+		nextRead = {
+			path: history,
+			response: Promise.resolve(
+				Response.json({
+					...campaigns,
+					campaigns: [{ ...campaign, closed: true }],
+				}),
+			),
+		};
+		await click(retry);
+		expect(nextRead).toBeUndefined();
+		await refresh();
+		expect(posts).toHaveLength(1);
+		expect(button(retry)?.textContent).toBeUndefined();
+		expect(button(request)?.textContent).toBeUndefined();
+	});
+}
+
+for (const [decision, pending] of [
+	["cancel", owner()],
+	["cancel", owner("second")],
+	["refuse", { ...knight, id: "late", conversationId: "second" }],
+] as const)
+	test(`a late raw admission cannot interrupt ${decision} for ${pending.conversationId ?? "the task"}`, async () => {
+		task.sessions = [session, { ...session, conversationId: "second" }];
+		row = pending;
+		const releaseProbe = holdRead(receipt, { ...admitted, total: 2 });
+		await boot(raw);
+		const releaseTask = holdRead(root, task);
+		await click(
+			decision === "cancel" ? "Cancel request" : "Keep as a regular task",
+		);
+		expect(nextRead).toBeUndefined();
+		await releaseProbe();
+		await releaseTask();
+		expect(posts).toEqual([
+			{ path: `${exact}/${decision}`, body: { version: 1 } },
+		]);
+	});
+
 const empty = { requests: [], more: false };
+test("a late raw admission leaves a manual check for the task-level request alone", async () => {
+	await boot();
+	await click(request);
+	const releaseProbe = holdRead(receipt, admitted);
+	await page.act(() => navigate("tasks", raw));
+	const releaseCheck = holdRead(list, empty);
+	await click("Check decision");
+	expect(nextRead).toBeUndefined();
+	await releaseProbe();
+	await releaseCheck();
+	expect(button("Check decision")?.textContent).toBeUndefined();
+	await page.act(() => navigate("tasks", overview));
+	expect(button(retry)?.disabled).toBe(false);
+	expect(posts).toHaveLength(1);
+});
+
 for (const [step, path, snapshot] of [
 	["task", root, task],
 	["inbox", list, empty],

@@ -13,12 +13,12 @@ import type {
 	TaskSummaryView,
 	TasksView,
 } from "../../src/api-types.ts";
-import { ApiFailure, taskRequest } from "./api.ts";
-import { store, useSelector } from "./app-store.ts";
+import { ApiFailure } from "./api.ts";
 import type { CampaignLink } from "./campaign-link.ts";
 import { frameListeners } from "./frame-taps.ts";
 import { useLive } from "./live.ts";
 import { translate as t } from "./messages.ts";
+import { invalidateRequest, observeTask } from "./standing-preflight.ts";
 import {
 	chatPath,
 	currentAssignment,
@@ -31,6 +31,7 @@ import {
 	visibleTasks,
 } from "./task-board-model.ts";
 import { rememberClosing, useKnownClosing } from "./task-closings.ts";
+import { type TaskGrant, useGrant } from "./task-grant.ts";
 import { useTaskStatus } from "./task-status.ts";
 import { matchesTarget, selectTask, targetKey, targetOf } from "./task-view.ts";
 import type { TaskHistory, TaskMessage, TaskTarget } from "./task-workspace.ts";
@@ -38,80 +39,13 @@ import { setAvailability, useWorkVisit } from "./work-return.ts";
 
 export const listing = "tasks?previews=1&limit=25";
 
-/** A grant ends at unmount or the next ready frame. A delayed allocation must not start a second request then. */
-function useGrant(owner: string) {
-	const { connects, connected } = useSelector((state) => ({
-		connects: state.connects,
-		connected: state.connection === "open",
-	}));
-	const scope = useRef<AbortController>(undefined);
-	const [denied, setDenied] = useState(false);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: abort in-flight writes at every transport boundary, even for the same owner
-	useLayoutEffect(() => {
-		if (denied) return;
-		const controller = new AbortController();
-		scope.current = controller;
-		return () => controller.abort();
-	}, [denied, connects, connected]);
-	const grant = useMemo(() => {
-		const active = () => {
-			const state = store.getState();
-			return (
-				!!scope.current &&
-				!scope.current.signal.aborted &&
-				state.principal?.id === owner &&
-				state.connects === connects &&
-				state.connection === "open" &&
-				!state.forbidden &&
-				!state.gate?.length
-			);
-		};
-		async function access<T>(
-			path: string,
-			signal?: AbortSignal,
-			body?: unknown,
-		) {
-			if (!active()) throw new ApiFailure(t("Task unavailable."));
-			try {
-				const response = await taskRequest<T>(owner, path, {
-					signal: signal ?? scope.current?.signal,
-					...(body !== undefined && {
-						method: "POST",
-						body: JSON.stringify(body),
-					}),
-				});
-				if (!active() || signal?.aborted || !response)
-					throw new ApiFailure(t("Task unavailable."));
-				return response;
-			} catch (error) {
-				if (
-					active() &&
-					!signal?.aborted &&
-					error instanceof ApiFailure &&
-					(error.status === 401 ||
-						error.status === 403 ||
-						(error.status === 404 &&
-							path.startsWith("tasks?") &&
-							!path.includes("&cursor=")))
-				) {
-					scope.current?.abort();
-					setDenied(true);
-				}
-				throw error;
-			}
-		}
-		return { active, connected, access, connects };
-	}, [owner, connects, connected]);
-	return { grant, denied };
-}
-export type TaskGrant = ReturnType<typeof useGrant>["grant"];
-
 /** Keep the visible page while refreshing it, never while switching to another resource. */
 export function useRead<T>(
 	grant: TaskGrant,
 	cause: object,
 	load: ((signal: AbortSignal) => Promise<T>) | undefined,
 	accept: (value: T) => void,
+	reject?: () => void,
 ) {
 	const [error, setError] = useState(false);
 	const invalidate = useRef<() => void>(undefined);
@@ -139,6 +73,7 @@ export function useRead<T>(
 					setError(false);
 				} catch {
 					if (!live()) return;
+					reject?.();
 					setError(true);
 				}
 			} while (queued);
@@ -149,11 +84,11 @@ export function useRead<T>(
 			invalidate.current = undefined;
 			controller.abort();
 		};
-	}, [grant, load, accept]);
+	}, [grant, load, accept, reject]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: start on a new resource and notify on every invalidation
 	useEffect(() => {
 		invalidate.current?.();
-	}, [grant, load, accept, cause]);
+	}, [grant, load, accept, reject, cause]);
 	return error;
 }
 
@@ -242,7 +177,16 @@ function useHistory(
 			return { value, revocations, agent, grant };
 		};
 	}, [conversationId, taskId, assignmentVersion, agent, grant, board, current]);
-	const error = useRead(grant, cause, load, receive);
+	const reject = useCallback(() => {
+		if (conversationId && taskId && assignmentVersion !== undefined && agent)
+			invalidateRequest(grant, {
+				conversationId,
+				taskId,
+				assignmentVersion,
+				agent,
+			});
+	}, [grant, conversationId, taskId, assignmentVersion, agent]);
+	const error = useRead(grant, cause, load, receive, reject);
 	const closed = useKnownClosing(board, session, grant.connects);
 	if (!session) return;
 	if (error || board?.unavailable.has(targetKey(session)))
@@ -262,7 +206,7 @@ function useHistory(
 		: history.value;
 }
 
-export type { Listing };
+export type { Listing, TaskGrant };
 
 export function useTaskBook(
 	owner: string,
@@ -326,6 +270,7 @@ export function useTaskBook(
 	const receive = useCallback(
 		({ at, value, revocations }: Awaited<ReturnType<typeof list>>) => {
 			if (at !== writes.current) return;
+			for (const task of value.tasks) observeTask(grant, task);
 			setBook((held) => ({
 				grant,
 				revocations,
@@ -337,7 +282,8 @@ export function useTaskBook(
 		},
 		[grant],
 	);
-	const failed = useRead(grant, cause, list, receive);
+	const reject = useCallback(() => invalidateRequest(grant), [grant]);
+	const failed = useRead(grant, cause, list, receive, reject);
 	const current = grant === accepted ? listed : undefined;
 	const first = selectTask(current?.tasks ?? [], routeKey);
 	const id = routeKey?.startsWith("task:")
@@ -430,6 +376,7 @@ export function useTaskBook(
 	);
 	const receiveDetail = useCallback(
 		(value: TaskDetailView) => {
+			observeTask(grant, value);
 			setDetail((held) =>
 				held?.grant === grant &&
 				held.value.id === value.id &&
@@ -448,7 +395,7 @@ export function useTaskBook(
 		},
 		[grant, board],
 	);
-	const detailFailed = useRead(grant, cause, loadDetail, receiveDetail);
+	const detailFailed = useRead(grant, cause, loadDetail, receiveDetail, reject);
 	const book = detail ? replaceTask(listed, detail) : listed;
 	const match = selectTask(
 		!current || detailFailed || !detail ? [] : (book?.tasks ?? []),

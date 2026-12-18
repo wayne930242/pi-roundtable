@@ -9,10 +9,15 @@ import type {
 	TaskSummaryView,
 } from "../../src/api-types.ts";
 import { ApiFailure } from "./api.ts";
-import { campaignPath, campaignSession } from "./campaign-history.ts";
+import {
+	campaignPath,
+	campaignSession,
+	readCampaignRecord,
+} from "./campaign-history.ts";
 import { translate as t } from "./messages.ts";
 import { pages } from "./standing-pages.ts";
-import { taskPath } from "./task-board-model.ts";
+import { sameOpenTask } from "./standing-preflight.ts";
+import { sameLink, taskPath } from "./task-board-model.ts";
 import type { TaskGrant } from "./task-board-reads.ts";
 
 function check(ok: unknown): asserts ok {
@@ -178,18 +183,11 @@ export async function submitStanding(
 	signal: AbortSignal,
 	live: () => boolean,
 	posting: () => void,
+	closed: (record: CampaignRow) => void,
 	retryingRequest = false,
 ) {
 	const detail = await grant.access<TaskSummaryView>(taskPath(task.id), signal);
-	check(
-		live() &&
-			detail.id === task.id &&
-			!detail.standing &&
-			detail.status === "open" &&
-			detail.version === task.version &&
-			detail.assignmentVersion === task.assignmentVersion &&
-			detail.assignee === task.assignee,
-	);
+	check(live() && sameOpenTask(task, detail));
 	if (operation.action === "request") {
 		const { body } = operation;
 		if (retryingRequest) {
@@ -203,16 +201,29 @@ export async function submitStanding(
 				check(pending.agent === null);
 				return "found";
 			}
-			if (body.conversationId) {
+		}
+		if (body.conversationId) {
+			// A closing does not bump the task revision. Recheck the selected
+			// admission itself, not the newest row or a transcript preview.
+			const link = task.sessions.find(
+				(s) => s.conversationId === body.conversationId,
+			);
+			check(
+				link &&
+					link.taskId === task.id &&
+					detail.sessions.some((s) => sameLink(s, link)),
+			);
+			if (retryingRequest) {
 				const history = await campaigns(grant, detail, signal);
-				check(
-					live() &&
-						history.some(
-							(row) =>
-								row.conversationId === body.conversationId && !row.closed,
-						),
-				);
+				const origin = history.find((row) => sameLink(row, link));
+				check(live() && origin);
+				if (origin.closed) closed(origin);
+				check(!origin.closed);
 			}
+			const record = await readCampaignRecord(grant, link, signal);
+			check(live() && campaignSession(detail, record));
+			if (record.closed) closed(record);
+			check(!record.closed && record.closing === null);
 		}
 		posting();
 		const row = await grant.access<StandingRequestView>(
