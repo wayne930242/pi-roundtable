@@ -83,11 +83,13 @@ const thread = "campaigns:audit:first";
 const root = "api/tasks/audit";
 const list = `${root}/standing/requests`;
 const exact = `${list}/late`;
+const history = `${root}/campaign-history`;
+const campaigns = { campaigns: [campaign], total: 1, matches: 1, more: false };
 const posts: { path: string; body: Record<string, unknown> }[] = [];
 let page: TestPage;
 let restore: () => void;
 let row: StandingRequestView | undefined;
-let nextRead: Promise<Response> | undefined;
+let nextRead: { path: string; response: Promise<Response> } | undefined;
 const button = (label: string) =>
 	[...page.container.querySelectorAll("button")].find(
 		(b) => b.textContent.trim() === label,
@@ -139,6 +141,11 @@ beforeEach(() => {
 			}
 			throw new Error("Lost reply");
 		}
+		if (path === nextRead?.path) {
+			const { response } = nextRead;
+			nextRead = undefined;
+			return response;
+		}
 		if (path === "api/tasks")
 			return json({
 				tasks: [task],
@@ -150,14 +157,9 @@ beforeEach(() => {
 			});
 		if (path === "api/tasks/status") return json({ cards: [] });
 		if (path === root) return json(task);
-		if (path === list) {
-			const held = nextRead;
-			nextRead = undefined;
-			return held ?? json({ requests: row ? [row] : [], more: false });
-		}
+		if (path === list) return json({ requests: row ? [row] : [], more: false });
 		if (path === exact) return json(row);
-		if (path === `${root}/campaign-history`)
-			return json({ campaigns: [campaign], total: 1, matches: 1, more: false });
+		if (path === history) return json(campaigns);
 		if (path === `${root}/campaign-history/first`)
 			return json({ ...campaign, total: 1, closing: null });
 		if (path === `${root}/sessions/first/history`)
@@ -248,16 +250,66 @@ test("a knight appearing during retry validation blocks the POST without spendin
 	expect(posts[1]).toEqual(posts[0]);
 });
 
-async function holdRefresh() {
+function holdRead(path: string, snapshot: unknown) {
 	const held = Promise.withResolvers<Response>();
-	nextRead = held.promise;
+	nextRead = { path, response: held.promise };
+	return () => page.act(() => held.resolve(Response.json(snapshot)));
+}
+async function holdRefresh() {
+	const release = holdRead(list, { requests: [owner()], more: false });
 	await refresh();
 	expect(nextRead).toBeUndefined();
-	return () =>
-		page.act(() =>
-			held.resolve(Response.json({ requests: [owner()], more: false })),
-		);
+	return release;
 }
+
+const empty = { requests: [], more: false };
+for (const [step, path, snapshot] of [
+	["task", root, task],
+	["inbox", list, empty],
+	["campaigns", history, campaigns],
+] as const) {
+	for (const late of [owner(), owner("first"), knight]) {
+		if (path === history && !late.conversationId) continue;
+		const origin = late.conversationId ?? "unbound";
+		test(`${origin}: a refresh finding ${late.agent ?? "owner"} during the retry’s ${step} read blocks the stale POST`, async () => {
+			await boot(late.conversationId ? thread : overview);
+			await loseAndCheck();
+			const release = holdRead(path, snapshot);
+			await click(retry);
+			expect(nextRead).toBeUndefined();
+			row = late;
+			await refresh();
+			const action = late.agent ? "Keep as a regular task" : "Cancel request";
+			expect(button(action)).toBeDefined();
+			await release();
+			expect(posts).toHaveLength(1);
+			expect(button(action)?.disabled).toBe(false);
+			if (late.agent) {
+				row = undefined;
+				await refresh();
+				await click(retry);
+				expect(posts[1]).toEqual(posts[0]);
+			} else {
+				await click(action);
+				expect(button(request)?.disabled).toBe(false);
+			}
+		});
+	}
+}
+
+test("a pending request for another origin leaves an explicit retry in flight", async () => {
+	await boot();
+	await loseAndCheck();
+	const release = holdRead(list, empty);
+	await click(retry);
+	expect(nextRead).toBeUndefined();
+	row = owner("first");
+	await refresh();
+	expect(button("Cancel request")).toBeDefined();
+	await release();
+	expect(posts).toHaveLength(2);
+	expect(posts[1]).toEqual(posts[0]);
+});
 
 test("an inbox read that predates the latest manual check cannot consume the renewed retry", async () => {
 	await boot();
