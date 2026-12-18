@@ -64,14 +64,14 @@ async function outing(app: App, prior?: TaskSummary) {
 async function seed(app: App) {
 	const a = await outing(app);
 	const last = await a.add("newest result");
-	const first = await a.add("Title %_甲");
-	const pending = await a.add("still pending %_甲");
+	const first = await a.add("Title %_🍀");
+	const pending = await a.add("still pending %_🍀");
 	const note = await app.book.commentTodo?.(first, "private discussion");
 	await a.run(async (worker) => {
 		expect(worker.ownerCompletedTodos).toBeUndefined();
 		await worker.commentTodo?.(first, "second note");
 		await worker.completeTodo?.(first, "first result");
-		await worker.completeTodo?.(last, "Result %_甲");
+		await worker.completeTodo?.(last, "Result %_🍀");
 	});
 	const exact = `${a.url}/${first.id}`;
 	return {
@@ -127,7 +127,7 @@ describeDb("completed todo owner reads", () => {
 	test("literal title/result search in completion order, stable totals and off-page detail with its exact thread", async () => {
 		const a = await seed(app);
 		const other = await seed(app);
-		const decoy = await a.add("Title xy甲");
+		const decoy = await a.add("Title xy🍀");
 		await a.run(async (worker) => {
 			await worker.completeTodo?.(decoy, "% unrelated");
 		});
@@ -139,12 +139,12 @@ describeDb("completed todo owner reads", () => {
 			total: 1,
 			todos: [{ id: a.pending.id, commentCount: 0 }],
 		});
-		const path = `${a.url}?query=${encodeURIComponent("%_甲")}&limit=1`;
+		const path = `${a.url}?query=${encodeURIComponent("%_🍀")}&limit=1`;
 		const page = await read<TaskCompletedTodosView>(path);
 		expect(page).toMatchObject({
 			total: 2,
 			more: true,
-			todos: [{ id: a.last.id, result: "Result %_甲", commentCount: 0 }],
+			todos: [{ id: a.last.id, result: "Result %_🍀", commentCount: 0 }],
 		});
 		expect(await read(`${a.url}?query=tITLe`)).toMatchObject({ total: 2 });
 		expect(await read(`${a.url}?query=first%20RESULT`)).toMatchObject({
@@ -206,7 +206,7 @@ describeDb("completed todo owner reads", () => {
 			await denied(await http(path));
 		expect(app.turns.length).toBe(count);
 		await a.run(async (worker) => {
-			await worker.completeTodo?.(a.pending, "inserted %_甲");
+			await worker.completeTodo?.(a.pending, "inserted %_🍀");
 		});
 		expect(await read(tail)).toEqual({ todos: [exact], total: 2, more: false });
 		expect(await read(path)).toMatchObject({
