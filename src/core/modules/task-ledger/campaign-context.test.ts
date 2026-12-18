@@ -238,6 +238,64 @@ describeDb("request-only campaign context", () => {
 			expect(users(input()).join("\n")).toContain(progress.what);
 		}, 20_000);
 
+	test("a prepared link on a later assignment sends the standing document, not a live edit, to Pi", async () => {
+		const h = await boot();
+		const { book } = h;
+		const draft = await book.create({
+			work: { source: "PRIVATE_SOURCE" },
+			assignee: "guide",
+			description: "PRIVATE_INITIAL",
+		});
+		const first = await book.startDraft(draft, submit());
+		const reassigned = await book.change(must(await book.get(draft.id)), {
+			kind: "assign",
+			agent: "scout",
+			handoff: "PRIVATE_ASSIGNMENT",
+		});
+		const prepared = await book.change(reassigned, { kind: "newSession" });
+		const id = must(prepared.sessions.at(-1)).conversationId;
+		const request = must(
+			await book.requestStanding?.({
+				taskId: draft.id,
+				requestId: crypto.randomUUID(),
+			}),
+		);
+		await book.confirmStanding?.({
+			id: request.id,
+			version: request.version,
+			taskId: draft.id,
+			taskVersion: prepared.version,
+			source: first.session.conversationId,
+			document: brief,
+			assignee: "scout",
+			schedules: [{ kind: "once", date: "2099-05-01", time: "12:00" }],
+		});
+		const confirmed = must(await book.get(draft.id));
+		await book.changeStandingSchedule?.(draft.id, 0, "remove");
+		const edited = await book.change(confirmed, {
+			kind: "edit",
+			title: "PRIVATE_TITLE",
+			description: "PRIVATE_UNCONFIRMED\t\n'\\%_🍀",
+		});
+		const input = await pi(h, [undefined, undefined]);
+		const repeat = must(await book.startNextCampaign?.(edited, submit()));
+		expect(repeat.status).toBe("answered");
+		expect(users(input()).at(-1)).toBe(taskHandoffText(brief));
+		expect((await (await h.open(id)).run(text)).ok).toBe(true);
+		expect(users(input(1)).at(-1)).toBe(text);
+		for (const context of [input(), input(1)]) {
+			expect(JSON.stringify(context)).not.toMatch(/PRIVATE_/);
+			expect(users(context).join("\n").split(brief)).toHaveLength(2);
+		}
+		for (const cid of [id, repeat.session.conversationId])
+			expect((await book.campaign?.(cid))?.brief).toEqual({
+				version: confirmed.version,
+				title: "",
+				description: brief,
+				handoff: "",
+			});
+	}, 20_000);
+
 	test("ordinary dispatch uses the original pin; a closed follow-up cannot revive the board or deliver another handoff", async () => {
 		const h = await boot();
 		const { task, handle, conversationId } = await ordinary(h);
