@@ -23,7 +23,7 @@ const principal = (who: string) => `web-status-${who}`;
 const changed = ofType("task_status_changed");
 const secret = 'private-"knight"\n💡';
 
-async function boot({ ledger = true, openCoordinator = true } = {}) {
+async function boot({ ledger = true, openCoordinator = true, legacyNavigation = false } = {}) {
 	const dataDir = mkdtempSync(join(tmpdir(), "web-status-"));
 	const socket = join(dataDir, "app.sock");
 	const assetDir = join(dataDir, "assets");
@@ -70,7 +70,7 @@ async function boot({ ledger = true, openCoordinator = true } = {}) {
 				origin: ORIGIN,
 				admission: "access",
 				panes: { owner: ["rooms", "profile"], member: ["profile"] },
-				appearance: { openCoordinator },
+				appearance: { openCoordinator, legacyNavigation },
 				verifier(request) {
 					const name = request.headers.get("x-actor");
 					if (!name) return refuse("not signed in");
@@ -612,10 +612,27 @@ describeDb("hosts without a task workspace", () => {
 		}
 	}, 30_000);
 
-	for (const off of [{ ledger: false }, { openCoordinator: false }]) {
+	test("legacy navigation preserves the ledger only for admitted owners", async () => {
+		const app = await boot({ legacyNavigation: true });
+		try {
+			expect(await app.config()).toMatchObject({openCoordinator: true, taskWorkspace: true, legacyNavigation: true});
+			expect((await rest(app, "tasks/status")).status).toBe(200);
+			for (const who of ["member", "admin"]) {
+				expect(await app.config(who)).not.toHaveProperty("legacyNavigation");
+				expect((await rest(app, "tasks/status", {who})).status).toBe(404);
+			}
+			app.gate(true);
+			expect(await app.config()).not.toHaveProperty("legacyNavigation");
+		} finally {
+			await app.stop();
+		}
+	}, 30_000);
+
+	for (const off of [{ ledger: false }, { openCoordinator: false }, {ledger: false, legacyNavigation: true}, {openCoordinator: false, legacyNavigation: true}]) {
 		test(`${JSON.stringify(off)} keeps the old config, socket and rooms`, async () => {
 			const app = await boot(off);
 			try {
+				expect(await app.config()).not.toHaveProperty("legacyNavigation");
 				expect(await app.config()).not.toHaveProperty("taskWorkspace");
 				expect((await rest(app, "tasks/status")).status).toBe(404);
 				expect(

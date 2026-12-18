@@ -27,6 +27,7 @@ import { loadKit } from "./lib/kit.ts";
 import { loadBuiltInMessages } from "./lib/messages.ts";
 import { navigate } from "./lib/router.ts";
 import { type AppConnection, setConnection } from "./lib/socket.ts";
+import { legacyCases } from "./legacy-navigation.cases.ts";
 import { recoveryCases } from "./task-board-recovery.cases.ts";
 import { stopCases } from "./task-board-stop.cases.ts";
 
@@ -158,11 +159,11 @@ async function type(value: string, selector = ".task-composer textarea") {
 	});
 }
 const changed = () => page.act(() => tapFrame({ type: "task_status_changed" }));
-async function boot(key?: string, settings = config) {
+async function boot(key?: string, settings = config, home = false) {
 	window.history.replaceState(
 		null,
 		"",
-		`/app/tasks${key ? `/${encodeURIComponent(key)}` : ""}`,
+		home ? "/app/" : `/app/tasks${key ? `/${encodeURIComponent(key)}` : ""}`,
 	);
 	const spy = spyOn(api, "config").mockResolvedValue(settings);
 	await page.render(<App />);
@@ -311,6 +312,7 @@ const fixture = () => ({
 	},
 });
 export type BoardFixture = ReturnType<typeof fixture>;
+legacyCases(fixture, config);
 recoveryCases(fixture);
 stopCases(fixture);
 
