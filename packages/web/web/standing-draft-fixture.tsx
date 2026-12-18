@@ -206,7 +206,7 @@ export function draftBoard() {
 		}) as typeof fetch);
 		restore = () => fetcher.mockRestore();
 		await page.render(<Board />);
-		await click(t(open));
+		await click(t("Review and confirm"));
 		expect(field("document").value).toBe("Draft duties");
 		expect(page.container.textContent).toContain("Tuesday at noon");
 	}

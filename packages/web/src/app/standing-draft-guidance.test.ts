@@ -8,8 +8,7 @@ describeDb("standing draft guidance", () => {
 	let app: Awaited<ReturnType<typeof bootHandoff>>;
 	let tool: Awaited<ReturnType<typeof coordinator>>;
 	beforeAll(async () => {
-		useTestLocale({ timeZone: "Pacific/Auckland" });
-		app = await bootHandoff({ campaigns: true });
+		app = await bootHandoff({ campaigns: true, timeZone: "Pacific/Auckland" });
 		tool = await coordinator(app);
 	}, 30000);
 	afterAll(async () => {

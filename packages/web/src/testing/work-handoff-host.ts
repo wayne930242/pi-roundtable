@@ -138,6 +138,7 @@ export async function bootLogin(campaigns = false) {
 }
 
 export async function bootHandoff(options?: {
+	timeZone?: string;
 	campaigns?: boolean;
 	auth?: WebAuthOptions;
 	provider?: string;
@@ -172,6 +173,7 @@ export async function bootHandoff(options?: {
 		isolatedTodos: options?.campaigns ?? false,
 		config: {
 			dataDir: root,
+			timeZone: options?.timeZone ?? "UTC",
 			team: { id },
 			http: { publicUrl: ORIGIN, socketPath: socket },
 			access: {
