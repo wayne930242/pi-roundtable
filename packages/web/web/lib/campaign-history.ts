@@ -34,6 +34,7 @@ export function useCampaignRecord(
 	cause: object,
 	task: TaskSummaryView,
 	cid?: string,
+	revision = 0,
 ) {
 	const board = useWorkVisit()?.memory.board;
 	const session = task.sessions.find(
@@ -48,8 +49,8 @@ export function useCampaignRecord(
 		linkToken?: symbol;
 	}>();
 	const selection = useMemo(
-		() => ({ taskId, conversationId, assignmentVersion, agent }),
-		[taskId, conversationId, assignmentVersion, agent],
+		() => ({ taskId, conversationId, assignmentVersion, agent, revision }),
+		[taskId, conversationId, assignmentVersion, agent, revision],
 	);
 	const load = useMemo(() => {
 		if (!taskId || !conversationId || !assignmentVersion || !agent) return;

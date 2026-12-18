@@ -95,7 +95,8 @@ export type TaskTodosView = {
 	total?: number;
 } & Continuation;
 
-/** GET tasks/:taskId/completed-todos and /:id. Only a recorded completion identifies the finishing campaign. */
+/** GET tasks/:taskId/completed-todos[/:id]. An isolated item turn need not
+ * have a completion campaign. Its source is not a substitute. */
 export type TaskCompletedTodoView = TaskTodoView & {
 	result: string;
 	completedAt: string;
@@ -204,6 +205,7 @@ export interface TasksView {
 	campaigns?: true;
 	/** Host supports owner-scoped standing requests, confirmation and timing controls. */
 	standing?: true;
+	/** Owner boards, single-item controls and completed record lookup. */
 	todos?: true;
 	tasks: TaskSummaryView[];
 	rules: TaskRuleView[];

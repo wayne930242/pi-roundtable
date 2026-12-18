@@ -39,6 +39,7 @@ export const HandoffContext = createContext<
 			rules: TaskRuleView[];
 			writes: ReturnType<typeof useTaskWrites>;
 			phone: boolean;
+			todos?: boolean;
 	  }
 	| undefined
 >(undefined);
