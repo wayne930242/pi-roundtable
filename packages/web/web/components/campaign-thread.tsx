@@ -27,6 +27,7 @@ import { Icon } from "./icons.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
 import { TaskComposer, useTaskDrafts } from "./task-composer.tsx";
 import { TaskPortrait } from "./task-index.tsx";
+import { OpenTodos } from "./todo-board.tsx";
 
 function CampaignComposer({
 	record,
@@ -240,6 +241,14 @@ export function CampaignThread({
 				</div>
 				<CampaignMenu task={task} action={action} />
 			</header>
+			{context?.todos && !record.closed && (
+				<OpenTodos
+					board={{ kind: "campaign", taskId: task.id, conversationId: cid }}
+					grant={grant}
+					cause={cause}
+					writable={writable}
+				/>
+			)}
 			<div className="task-content" ref={scroll}>
 				{record.closing && <Closing closing={record.closing} />}
 				{history.messages.map((message) => (
@@ -294,7 +303,12 @@ export function CampaignThread({
 					version={task.version}
 				/>
 			) : (
-				<TaskComposer chat={chat} draft={drafts} />
+				<TaskComposer
+					chat={chat}
+					draft={drafts}
+					direct={context?.todos}
+					campaignNumber={context?.todos ? record.number : undefined}
+				/>
 			)}
 		</section>
 	);

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { TaskDetailView } from "../../src/api-types.ts";
+import type { TaskDetailView, TaskTodoView } from "../../src/api-types.ts";
 import { ApiFailure, api, taskRequest } from "../lib/api.ts";
 import { store, useSelector } from "../lib/app-store.ts";
 import { useConfig } from "../lib/config.ts";
@@ -12,6 +12,7 @@ import { listedCoordinator } from "../lib/primary-chat.ts";
 import { hrefFor } from "../lib/router.ts";
 import { sameLink, taskPath } from "../lib/task-board-model.ts";
 import type { TaskAgent } from "../lib/task-workspace.ts";
+import { todoPath } from "../lib/todo-board.ts";
 import {
 	taskMemory,
 	useWorkVisit,
@@ -101,6 +102,15 @@ function useTaskDestination(source: WorkSource | undefined) {
 				(session && !task.sessions.some((link) => sameLink(session, link)))
 			)
 				throw new ApiFailure(t("Task unavailable."), undefined, 404);
+			if (source.todo?.id) {
+				const row = await taskRequest<TaskTodoView>(
+					owner,
+					todoPath(source.todo),
+					{ signal },
+				);
+				if (row.id !== source.todo.id)
+					throw new ApiFailure(t("Task unavailable."), undefined, 404);
+			}
 			const name = session?.agent ?? task.assignee;
 			return {
 				href,

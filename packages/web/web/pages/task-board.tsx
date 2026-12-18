@@ -10,6 +10,8 @@ import { Loading } from "../components/states.tsx";
 import { SwitcherDrawer, useSwitcher } from "../components/switcher.tsx";
 import { TaskActions } from "../components/task-actions.tsx";
 import { TaskRuleSheet } from "../components/task-rule-sheet.tsx";
+import { StandingBoard } from "../components/todo-board.tsx";
+import { TodoPane } from "../components/todo-pane.tsx";
 import { WorkDetail } from "../components/work-detail.tsx";
 import { WorkIndex } from "../components/work-index.tsx";
 import { NewTask, type NewWork } from "../components/work-new.tsx";
@@ -99,7 +101,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 			memory.last = {
 				pane: "tasks",
 				taskId: task.id,
-				...(campaign && { campaigns: true as const }),
+				...(campaign && { campaigns: true as const, todo: campaign.todo }),
 				...(session && {
 					session: {
 						taskId: session.taskId,
@@ -316,33 +318,39 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 			writes.busy,
 			history,
 		);
+	const campaignProps = task && {
+		task,
+		grant: data.grant,
+		cause: data.cause,
+		action,
+	};
 	const campaignPane =
 		campaign &&
-		(task && book?.campaigns && !data.failed ? (
-			campaign.conversationId ? (
+		(campaignProps &&
+		book?.campaigns &&
+		!data.failed &&
+		(!campaign.todo || book.todos === true) ? (
+			campaign.todo ? (
+				<TodoPane
+					key={campaign.taskId}
+					link={campaign.todo}
+					{...campaignProps}
+				/>
+			) : campaign.conversationId ? (
 				<CampaignThread
 					key={routeKey}
 					cid={campaign.conversationId}
-					grant={data.grant}
-					cause={data.cause}
-					task={task}
-					action={action}
+					{...campaignProps}
 					history={history}
 					retry={data.refresh}
 					chat={tasks
-						?.find((item) => item.id === task.id)
+						?.find((item) => item.id === campaign.taskId)
 						?.conversations.find(
 							(chat) => chat.conversationId === campaign.conversationId,
 						)}
 				/>
 			) : (
-				<CampaignHistory
-					key={task.id}
-					grant={data.grant}
-					cause={data.cause}
-					task={task}
-					action={action}
-				/>
+				<CampaignHistory key={campaign.taskId} {...campaignProps} />
 			)
 		) : (
 			<section className="task-detail">
@@ -360,14 +368,19 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 				</p>
 			</section>
 		));
+	const tabs = task && book?.campaigns && (
+		<>
+			<CampaignTabs taskId={task.id} />
+			{book.todos === true && !data.failed && (
+				<StandingBoard task={task} grant={data.grant} cause={data.cause} />
+			)}
+		</>
+	);
 	const editor = task?.work && !task.work.initial && task.status === "open" && (
 		<HandoffEditor
 			key={task.id}
 			original={task}
-			tabs={
-				book?.campaigns &&
-				task.sessions.length > 0 && <CampaignTabs taskId={task.id} />
-			}
+			tabs={task.sessions.length > 0 && tabs}
 			onClose={() => navigate("tasks")}
 			onMenu={() => setSheet({ mode: "menu", original: task, routeKey })}
 		/>
@@ -407,13 +420,16 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 						<Loading />
 					) : (
 						<HandoffContext.Provider
-							value={{ rules: book.rules, writes, phone }}
+							value={{
+								rules: book.rules,
+								writes,
+								phone,
+								todos: book.todos === true,
+							}}
 						>
 							<TaskWorkspace
 								index={index}
-								tabs={
-									task && book.campaigns && <CampaignTabs taskId={task.id} />
-								}
+								tabs={tabs}
 								surface={switcher.enabled ? switcher.surface : undefined}
 								segment={
 									(!overlay && chooser) ||

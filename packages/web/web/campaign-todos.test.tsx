@@ -547,6 +547,78 @@ test("phone: a result with no completion campaign makes no claim; discussion den
 	expect(posts).toEqual([]);
 });
 
+test("a reassignment cannot reuse a prior gesture, assignment form or unsent discussion", async () => {
+	await boot(390);
+	await click(base.title);
+	await type("for Scribe");
+	const start = button("Start work");
+	if (!start) throw new Error("missing start");
+	await click("Change assignee");
+	await page.click(find('dialog [aria-label="Gawain"]'));
+	const apply = button("Reassign to Gawain");
+	entry = { ...base, version: 7, assignmentVersion: 7, assignee: "knight" };
+	await page.act(() => tapFrame({ type: "changed" }));
+	await page.act(() => {
+		start.click();
+		apply?.click();
+	});
+	expect(find("dialog")).toBeNull();
+	expect(value()).toBe("");
+	expect(posts).toEqual([]);
+});
+
+test("only authorized thread pages append in order, and a changed login hides the item and draft", async () => {
+	await boot(390);
+	entry = { ...base, threadId: "original" };
+	read = (path, q) =>
+		path === `${item}/discussion`
+			? json(
+					q.get("cursor") === "more & earlier"
+						? { threadId: "original", comments: [comment], more: false }
+						: {
+								threadId: "original",
+								comments: [{ ...comment, id: "new", text: "Latest note" }],
+								more: true,
+								cursor: "more & earlier",
+							},
+				)
+			: undefined;
+	await click(base.title);
+	expect(text()).not.toContain(comment.text);
+	await click("Load earlier comments");
+	expect(text()).toContain(comment.text);
+	expect(text().indexOf(comment.text)).toBeLessThan(
+		text().indexOf("Latest note"),
+	);
+	await type("draft");
+	const late = Promise.withResolvers<Response>();
+	read = (path) => (path === item ? late.promise : undefined);
+	await page.act(() => tapFrame({ type: "changed" }));
+	await page.act(() => {
+		ready("stranger");
+	});
+	await page.act(() => late.resolve(json(entry)));
+	expect(text()).not.toContain(base.title);
+	expect(text()).not.toContain(comment.text);
+	expect(value()).toBeUndefined();
+	expect(posts).toEqual([]);
+});
+
+test("a lost start receipt retains only the original stop key, with no automatic start or retry", async () => {
+	await boot();
+	await click(base.title);
+	send = (path) =>
+		path.endsWith("/start") ? json({}, 500) : json({ stopped: false });
+	await click("Start work");
+	expect(button("Start work")).toBeUndefined();
+	await click("Stop");
+	expect(posts[1]).toEqual({
+		path: `${item}/stop`,
+		body: { requestId: posts[0]?.body.requestId },
+	});
+	expect(posts).toHaveLength(2);
+});
+
 test("coordinator choice opens only a reviewable draft and cannot overwrite unsent text", async () => {
 	await boot(390);
 	await click(base.title);

@@ -15,6 +15,7 @@ import {
 	type CampaignMode,
 	type CampaignSearch,
 	campaignKey,
+	todoKey,
 } from "../lib/campaign-link.ts";
 import { useConfig } from "../lib/config.ts";
 import { when } from "../lib/format.ts";
@@ -45,10 +46,11 @@ export function CampaignTabs({
 	count,
 }: {
 	taskId: string;
-	active?: boolean;
+	active?: boolean | "completed";
 	count?: number;
 }) {
 	installStyle("campaign-history", css);
+	const todos = useHandoff()?.todos;
 	return (
 		<nav className="campaign-tabs">
 			<button
@@ -60,12 +62,23 @@ export function CampaignTabs({
 			</button>
 			<button
 				type="button"
-				aria-current={active ? "page" : undefined}
+				aria-current={active === true ? "page" : undefined}
 				aria-label={t("Campaigns")}
 				onClick={() => navigate("tasks", campaignKey(taskId))}
 			>
 				{t("Campaigns")} {count}
 			</button>
+			{todos && (
+				<button
+					type="button"
+					aria-current={active === "completed" ? "page" : undefined}
+					onClick={() =>
+						navigate("tasks", todoKey({ kind: "completed", taskId }))
+					}
+				>
+					{t("Completed")}
+				</button>
+			)}
 		</nav>
 	);
 }
@@ -96,7 +109,7 @@ export function useKnight(name: string | null) {
 	};
 }
 
-function mark(text: string, query: string) {
+export function mark(text: string, query: string) {
 	const index = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1;
 	return index < 0 ? (
 		text

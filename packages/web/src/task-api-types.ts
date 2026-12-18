@@ -60,6 +60,7 @@ export type TaskTodoView = {
 	version: number;
 	assignmentVersion: number;
 	threadId: string | null;
+	commentCount?: number;
 	createdAt: string;
 	progress:
 		| { status: "pending" }
@@ -71,7 +72,26 @@ export type TaskTodoView = {
 	| { result: null; completedAt: null }
 	| { result: string; completedAt: string }
 );
-export type TaskTodosView = { todos: TaskTodoView[] } & Continuation;
+export type TaskTodosView = {
+	todos: TaskTodoView[];
+	total?: number;
+} & Continuation;
+
+/** GET tasks/:taskId/completed-todos[/:id]. An isolated item turn need not
+ * have a completion campaign. Its source is not a substitute. */
+export type TaskCompletedTodoView = TaskTodoView & {
+	result: string;
+	completedAt: string;
+	completedBy: string;
+	sourceConversationId: string;
+	sourceNumber: number;
+	completionConversationId: string | null;
+	completionNumber: number | null;
+};
+export type TaskCompletedTodosView = {
+	todos: TaskCompletedTodoView[];
+	total: number;
+} & Continuation;
 
 /** GET …/:id/discussion, newest first. POST the first comment to create the thread. */
 export interface TaskTodoCommentView {
@@ -160,6 +180,8 @@ export interface TaskSummaryView {
 export interface TasksView {
 	/** Host supports numbered history and explicit follow-up and repeat messages. */
 	campaigns?: true;
+	/** Owner boards, single-item controls and completed record lookup. */
+	todos?: true;
 	tasks: TaskSummaryView[];
 	rules: TaskRuleView[];
 	/** GET tasks with limit or cursor only. Repeat query, status and previews on each page. */
