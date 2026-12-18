@@ -6,14 +6,13 @@ import type {
 	TaskTodoView,
 } from "../../src/api-types.ts";
 import { type TodoBoard, todoKey } from "../lib/campaign-link.ts";
-import { installStyle } from "../lib/lazy-style.ts";
+import { installCampaignTodosStyle } from "../lib/campaign-todos-style.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 import { navigate } from "../lib/router.ts";
 import { hasStandingBoard, todoPath, validTodo } from "../lib/todo-board.ts";
 import { type TodoProps, useTodos } from "../lib/todo-reads.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
 import { usePages } from "../lib/work-pages.ts";
-import css from "../styles/campaign-todos.css" with { type: "text" };
 import { useKnight } from "./campaign-history.tsx";
 import { Icon } from "./icons.tsx";
 import { TaskPortrait } from "./task-index.tsx";
@@ -90,7 +89,7 @@ export function OpenTodos({
 	cause,
 	writable,
 }: TodoProps & { board: TodoBoard; writable: boolean }) {
-	installStyle("campaign-todos", css);
+	installCampaignTodosStyle();
 	const { memory, refresh, current } = useTodos(board.taskId, cause);
 	const path = todoPath(board);
 	const pinned = board.kind === "campaign";

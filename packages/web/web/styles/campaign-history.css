@@ -115,7 +115,10 @@
 	padding: 0.625rem 0;
 	border-radius: var(--radius);
 }
-.campaign-summary:hover:not(:disabled),
+.campaign-summary:hover:not(:disabled) {
+	background: transparent;
+	color: var(--accent);
+}
 .campaign-mode button:hover:not(:disabled),
 .campaign-tabs button:hover:not(:disabled) {
 	color: var(--accent);
@@ -242,7 +245,12 @@
 	max-width: none;
 }
 [data-phone] .campaign-search .search-field input {
-	font-size: 1rem;
+	font-size: var(--text-md);
+}
+@media (max-width: 719px), (pointer: coarse) {
+	.campaign-search .search-field input {
+		font-size: var(--text-md);
+	}
 }
 [data-phone] .campaign-search button,
 [data-phone] .campaign-mode button,

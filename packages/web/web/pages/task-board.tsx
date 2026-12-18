@@ -28,13 +28,13 @@ import { useTaskBook } from "../lib/task-board-reads.ts";
 import { useTaskWrites } from "../lib/task-board-writes.ts";
 import { keyForTask, targetOf, taskView } from "../lib/task-view.ts";
 import type { TaskAction } from "../lib/task-workspace.ts";
+import { installTaskWorkspaceStyle } from "../lib/task-workspace-style.ts";
 import { hasStandingBoard } from "../lib/todo-board.ts";
 import { HandoffContext } from "../lib/work-handoff.ts";
 import { useWorkPages } from "../lib/work-pages.ts";
 import { taskMemory, useWorkVisit } from "../lib/work-return.ts";
 import { segmentKey, segmentLink } from "../lib/work-segment.ts";
 import css from "../styles/task-board.css" with { type: "text" };
-import workspaceCss from "../styles/task-workspace.css" with { type: "text" };
 import handoffCss from "../styles/work-handoff.css" with { type: "text" };
 import workCss from "../styles/work-index.css" with { type: "text" };
 import { TaskWorkspace } from "./task-workspace.tsx";
@@ -61,7 +61,7 @@ type Sheet =
 
 function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	installStyle("task-board", css);
-	installStyle("task-workspace", workspaceCss);
+	installTaskWorkspaceStyle();
 	installStyle("work-index", workCss);
 	installStyle("work-handoff", handoffCss);
 	const phone = useMedia("(max-width: 1023px)");

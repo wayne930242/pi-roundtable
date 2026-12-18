@@ -1,23 +1,22 @@
 import { useLayoutEffect, useState } from "react";
 import type { TaskTodoView } from "../../src/api-types.ts";
 import { canAsk, useCampaignRecord } from "../lib/campaign-history.ts";
+import { installCampaignHistoryStyle } from "../lib/campaign-history-style.ts";
 import {
 	campaignKey,
 	type TodoBoard,
 	type TodoLink,
 	todoKey,
 } from "../lib/campaign-link.ts";
+import { installCampaignTodosStyle } from "../lib/campaign-todos-style.ts";
 import { useConfig } from "../lib/config.ts";
 import { composingKey } from "../lib/ime.ts";
-import { installStyle } from "../lib/lazy-style.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 import { hrefFor, navigate } from "../lib/router.ts";
 import { hasStandingBoard } from "../lib/todo-board.ts";
 import { useTodoRecord, useTodos } from "../lib/todo-reads.ts";
 import { useTodoWrites } from "../lib/todo-writes.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
-import historyCss from "../styles/campaign-history.css" with { type: "text" };
-import css from "../styles/campaign-todos.css" with { type: "text" };
 import { type CampaignProps, useKnight } from "./campaign-history.tsx";
 import { CompletedTodos } from "./completed-todos.tsx";
 import { TextArea } from "./fields.tsx";
@@ -348,8 +347,8 @@ function ItemPane({
 }
 
 export function TodoPane({ link, ...props }: Props) {
-	installStyle("campaign-history", historyCss);
-	installStyle("campaign-todos", css);
+	installCampaignHistoryStyle();
+	installCampaignTodosStyle();
 	if (link.kind === "completed")
 		return <CompletedTodos {...props} link={link} />;
 	if (link.kind === "standing" && !hasStandingBoard(props.task))

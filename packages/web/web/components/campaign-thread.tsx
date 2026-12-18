@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CampaignRecord } from "../../src/api-types.ts";
 import { canAsk, useCampaignRecord } from "../lib/campaign-history.ts";
+import { installCampaignHistoryStyle } from "../lib/campaign-history-style.ts";
 import { type CampaignMode, campaignKey } from "../lib/campaign-link.ts";
 import { composingKey } from "../lib/ime.ts";
-import { installStyle } from "../lib/lazy-style.ts";
 import { translate as t } from "../lib/messages.ts";
 import { navigate } from "../lib/router.ts";
 import { matchesTarget, targetKey, targetOf } from "../lib/task-view.ts";
@@ -14,7 +14,6 @@ import {
 	taskMemory,
 	useWorkVisit,
 } from "../lib/work-return.ts";
-import css from "../styles/campaign-history.css" with { type: "text" };
 import {
 	CampaignHint,
 	CampaignMenu,
@@ -176,7 +175,7 @@ export function CampaignThread({
 	action,
 	retry,
 }: ThreadProps) {
-	installStyle("campaign-history", css);
+	installCampaignHistoryStyle();
 	const { record, denied } = useCampaignRecord(grant, cause, task, cid);
 	const context = useHandoff();
 	const knight = useKnight(record?.agent ?? null);

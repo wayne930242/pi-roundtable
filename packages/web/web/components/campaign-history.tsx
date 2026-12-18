@@ -12,6 +12,7 @@ import {
 	canAsk,
 	useCampaignRecord,
 } from "../lib/campaign-history.ts";
+import { installCampaignHistoryStyle } from "../lib/campaign-history-style.ts";
 import {
 	type CampaignMode,
 	type CampaignSearch,
@@ -20,7 +21,6 @@ import {
 } from "../lib/campaign-link.ts";
 import { useConfig } from "../lib/config.ts";
 import { when } from "../lib/format.ts";
-import { installStyle } from "../lib/lazy-style.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 import { navigate } from "../lib/router.ts";
 import type { TaskGrant } from "../lib/task-board-reads.ts";
@@ -31,7 +31,6 @@ import type { TodoProps } from "../lib/todo-reads.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
 import { usePages } from "../lib/work-pages.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
-import css from "../styles/campaign-history.css" with { type: "text" };
 import { Icon } from "./icons.tsx";
 import { SearchField } from "./search-field.tsx";
 import { TaskPortrait } from "./task-index.tsx";
@@ -74,7 +73,7 @@ export function CampaignTabs({
 	count?: number;
 	completed?: number | TodoProps;
 }) {
-	installStyle("campaign-history", css);
+	installCampaignHistoryStyle();
 	const todos = useHandoff()?.todos;
 	return (
 		<nav className="campaign-tabs">

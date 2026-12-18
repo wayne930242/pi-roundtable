@@ -3,7 +3,6 @@ import type { SwipeHandlers } from "../components/switcher.tsx";
 import { useTaskDrafts } from "../components/task-composer.tsx";
 import { TaskDetail } from "../components/task-detail.tsx";
 import { TaskIndex } from "../components/task-index.tsx";
-import { installStyle } from "../lib/lazy-style.ts";
 import { useMedia } from "../lib/media.ts";
 import { translate as t } from "../lib/messages.ts";
 import {
@@ -14,8 +13,8 @@ import {
 	taskView,
 } from "../lib/task-view.ts";
 import type { TaskTarget, TaskWorkspaceProps } from "../lib/task-workspace.ts";
+import { installTaskWorkspaceStyle } from "../lib/task-workspace-style.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
-import css from "../styles/task-workspace.css" with { type: "text" };
 
 interface Choice {
 	assignmentVersion: number;
@@ -46,7 +45,7 @@ export function TaskWorkspace(
 		surface?: SwipeHandlers | undefined;
 	},
 ) {
-	installStyle("task-workspace", css);
+	installTaskWorkspaceStyle();
 	const { viewer, selection, onAction } = props;
 	const phone = useMedia(
 		props.index ? "(max-width: 1023px)" : "(max-width: 799px)",
