@@ -119,6 +119,8 @@ describe("the built-in zh-TW catalog", () => {
 	});
 
 	test("words the boss's terms as decided", () => {
+		expect(ZH_TW.Pause).toBe("暫停");
+		expect(ZH_TW.Paused).toBe("已暫停");
 		expect(ZH_TW.Knights).toBe("騎士");
 		expect(ZH_TW["Rule: {name}"]).toBe("守則：{name}");
 		expect(ZH_TW["Knight: {name}"]).toBe("騎士：{name}");
