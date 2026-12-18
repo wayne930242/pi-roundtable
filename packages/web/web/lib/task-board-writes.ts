@@ -24,6 +24,7 @@ import {
 	taskPath,
 } from "./task-board-model.ts";
 import type { useTaskBook } from "./task-board-reads.ts";
+import { type Opening, useOpeningTarget } from "./task-opening.ts";
 import {
 	canStart,
 	initialAssignment,
@@ -282,19 +283,25 @@ export function useTaskWrites(
 			return result;
 		};
 	}
-	const [openings, setOpenings] = useState(
-		new Map<
-			string,
-			{ grant: Book["grant"]; requestId: string; source: TaskSummaryView }
-		>(),
-	);
+	const [openings, setOpenings] = useState(new Map<string, Opening>());
 	function confirm(source: TaskSummaryView, confirmStandingOnce?: string) {
 		const requestId = crypto.randomUUID();
+		let followed = false;
+		function follow(key: string) {
+			if (followed || !source.sessions.length) return;
+			followed = true;
+			if (authorized(`task:${source.id}`)) select(key);
+		}
 		void once(
 			`opening:${source.id}`,
 			async () => {
 				setOpenings((held) =>
-					new Map(held).set(source.id, { grant, requestId, source }),
+					new Map(held).set(source.id, {
+						grant,
+						requestId,
+						source,
+						select: follow,
+					}),
 				);
 				try {
 					const result = await grant.access<TaskTurnView>(
@@ -306,11 +313,13 @@ export function useTaskWrites(
 							...(confirmStandingOnce && { confirmStandingOnce }),
 						},
 					);
-					return (
-						currentAssignment(source, result.session) &&
-						result.version === source.version + 1 &&
-						(result.status === "answered" || result.status === "stopped")
-					);
+					if (
+						!currentAssignment(source, result.session) ||
+						result.version !== source.version + 1
+					)
+						return false;
+					follow(result.session.conversationId);
+					return result.status === "answered" || result.status === "stopped";
 				} finally {
 					setOpenings((held) => {
 						const next = new Map(held);
@@ -356,17 +365,12 @@ export function useTaskWrites(
 			},
 		);
 	}
-	const initial = task?.work?.initial;
-	const opening = task && openings.get(task.id);
-	const live =
-		opening?.grant === grant &&
-		initial &&
-		session &&
-		initial.conversationId === session.conversationId &&
-		currentAssignment(opening.source, session) &&
-		initial.version === opening.source.version
-			? opening.requestId
-			: undefined;
+	const live = useOpeningTarget(
+		task && openings.get(task.id),
+		grant,
+		task,
+		session,
+	);
 	function start(target?: TaskTarget) {
 		if (!target) return allocate("start");
 		if (!session || !task || !matchesTarget(session, target)) return false;

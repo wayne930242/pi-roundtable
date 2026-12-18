@@ -193,7 +193,8 @@ for (const changed of [true, false])
 				path: `${root}/sessions/manual/stop`,
 				body: {
 					assignmentVersion: 3,
-					requestId: (posts[0]?.body as { requestId: string }).requestId,
+					requestId: (posts[0]?.body as { requestId: string } | undefined)
+						?.requestId,
 				},
 			});
 		} finally {
