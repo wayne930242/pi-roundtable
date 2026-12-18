@@ -337,6 +337,26 @@ for (const denied of [campaign, item, `${item}/discussion`]) {
 	});
 }
 
+test("a changed frame must reacquire the item and discussion after campaign denial without reopening the old sheet", async () => {
+	await boot();
+	await type("old draft");
+	await click("Change assignee");
+	expect(get("dialog .todo-sheet")).toBeTruthy();
+	read = (path) => (path === campaign ? json({}, 404) : undefined);
+	await change();
+	expect(get("dialog .todo-sheet")).toBeNull();
+	const delayed = Promise.withResolvers<Response>();
+	read = (path) => (path === item ? delayed.promise : undefined);
+	await change();
+	expect(page.container.textContent).not.toContain(base.title);
+	expect(button("Start work")).toBeUndefined();
+	await page.act(() => delayed.resolve(json({ ...base, title: "Rechecked" })));
+	expect(page.container.textContent).toContain("Rechecked");
+	expect(get("dialog .todo-sheet")).toBeNull();
+	expect(draft()).toBe("");
+	expect(posts).toEqual([]);
+});
+
 test("a failed campaign recheck cannot discard a sibling's live stop or pass it to another owner", async () => {
 	await boot();
 	const pending = Promise.withResolvers<Response>();
@@ -390,6 +410,24 @@ test("the phone shows the unfinished-only hint below the pinned board, outside t
 	);
 	expect(hint && getComputedStyle(hint).display).not.toBe("none");
 });
+
+for (const route of ["task:book", "campaigns:book"]) {
+	test(`only the selected task supplies a bounded, unfiltered completed count: ${route}`, async () => {
+		await boot(route, false, 1440);
+		expect(button("Completed")?.textContent.trim()).toBe("Completed 23");
+		expect(
+			reads
+				.filter((url) => url.pathname.includes("todos"))
+				.map((url) => url.search),
+		).toEqual(["?limit=1"]);
+		read = (path) =>
+			path === completed
+				? json({ todos: [], more: false, total: 0 })
+				: undefined;
+		await change();
+		expect(button("Completed")?.textContent.trim()).toBe("Completed 0");
+	});
+}
 
 test("the completed tab counts the whole task, even in a restored search, without item fetches", async () => {
 	await boot("completed-todos:book", false, 1440);
