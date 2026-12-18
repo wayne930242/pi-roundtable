@@ -52,7 +52,7 @@ function Proposal({
 	);
 	const { items } = useUnfinished(
 		state,
-		origin && !origin.closed ? origin.conversationId : undefined,
+		origin && !origin.closed ? origin : undefined,
 	);
 	const reviewed = row.review;
 	return (

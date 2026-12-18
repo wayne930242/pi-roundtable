@@ -327,6 +327,46 @@ async function edit() {
 	await choose("first");
 }
 
+test("a prior assignment counts and previews only unfinished history across pages", async () => {
+	task = { ...base, assignmentVersion: 3 };
+	const item = {
+		id: "open",
+		title: "Prior work",
+		progress: { status: "pending" },
+		assignee: "scribe",
+		result: null,
+		completedAt: null,
+	};
+	override = (path, query) => {
+		if (!path.endsWith("/first/todos") || query.get("history") !== "1") return;
+		return json(
+			query.get("cursor") === "next & page"
+				? { todos: [item], total: 2, more: false }
+				: {
+						todos: [
+							{
+								...item,
+								id: "done",
+								title: "Already finished",
+								result: "OK",
+								completedAt: at,
+							},
+						],
+						total: 2,
+						more: true,
+						cursor: "next & page",
+					},
+		);
+	};
+	await boot();
+	await edit();
+	expect(get(".standing-choices")?.textContent).toContain("1 unfinished");
+	expect(get(".standing-preview")?.textContent).toContain("Prior work");
+	expect(page.container.textContent).not.toContain("Already finished");
+	await click(confirm);
+	expect(posts[0]?.body.source).toBe("first");
+});
+
 test("another campaign’s request does not open this thread at its oldest message", async () => {
 	await boot(thread("first"));
 	expect(get(".standing-request")).toBeNull();

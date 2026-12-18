@@ -7,12 +7,11 @@ import type {
 	StandingRequestView,
 	StandingView,
 	TaskSummaryView,
-	TaskTodosView,
-	TaskTodoView,
 } from "../../src/api-types.ts";
 import { ApiFailure } from "./api.ts";
 import { campaignPath, campaignSession } from "./campaign-history.ts";
 import { translate as t } from "./messages.ts";
+import { pages } from "./standing-pages.ts";
 import { taskPath } from "./task-board-model.ts";
 import type { TaskGrant } from "./task-board-reads.ts";
 
@@ -24,33 +23,12 @@ const requests = (id: string) => `${taskPath(id)}/standing/requests`;
 const exact = (row: StandingRequestView) =>
 	`${requests(row.taskId)}/${encodeURIComponent(row.id)}`;
 
-/** Never publish a partial choice set: an empty prefix is not permission to transfer nothing. */
-async function pages<P extends { more: boolean; cursor?: string }>(
-	grant: TaskGrant,
-	path: string,
-	signal: AbortSignal,
-	accept: (page: P) => void,
-) {
-	const seen = new Set<string>();
-	let cursor = "";
-	for (;;) {
-		const page = await grant.access<P>(
-			`${path}?limit=25${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
-			signal,
-		);
-		accept(page);
-		if (page.more === false) return;
-		check(page.more === true && page.cursor && !seen.has(page.cursor));
-		cursor = page.cursor;
-		seen.add(cursor);
-	}
-}
 export async function inbox(grant: TaskGrant, id: string, signal: AbortSignal) {
 	const pending: StandingRequestView[] = [];
 	const seen = new Set<string>();
 	await pages<StandingRequestsView>(
 		grant,
-		requests(id),
+		`${requests(id)}?limit=25`,
 		signal,
 		({ requests }) => {
 			for (const row of requests) {
@@ -61,6 +39,7 @@ export async function inbox(grant: TaskGrant, id: string, signal: AbortSignal) {
 				pending.push(row);
 			}
 		},
+		check,
 	);
 	return pending;
 }
@@ -74,7 +53,7 @@ export async function campaigns(
 	let count: number | undefined;
 	await pages<CampaignHistoryView>(
 		grant,
-		campaignPath(task.id),
+		`${campaignPath(task.id)}?limit=25`,
 		signal,
 		(page) => {
 			count ??= page.matches;
@@ -85,6 +64,7 @@ export async function campaigns(
 				rows.push(row);
 			}
 		},
+		check,
 	);
 	check(
 		rows.length === count &&
@@ -94,23 +74,6 @@ export async function campaigns(
 }
 export const todoPath = (id: string, cid: string) =>
 	`${taskPath(id)}/campaigns/${encodeURIComponent(cid)}/todos`;
-export async function unfinished(
-	grant: TaskGrant,
-	id: string,
-	cid: string,
-	signal: AbortSignal,
-) {
-	const rows: TaskTodoView[] = [];
-	const seen = new Set<string>();
-	await pages<TaskTodosView>(grant, todoPath(id, cid), signal, ({ todos }) => {
-		for (const item of todos) {
-			check(item.id && !seen.has(item.id));
-			seen.add(item.id);
-			if (item.result === null && item.completedAt === null) rows.push(item);
-		}
-	});
-	return rows;
-}
 
 export type StandingAction =
 	| { action: "request"; body: StandingRequestInput }

@@ -7,6 +7,7 @@ import type {
 import { useConfig } from "../lib/config.ts";
 import { when } from "../lib/format.ts";
 import { translate as t } from "../lib/messages.ts";
+import { unfinished } from "../lib/standing-pages.ts";
 import type { StandingContext } from "../lib/standing-proposal.ts";
 import { installStandingStyle } from "../lib/standing-style.ts";
 import { sameRequest, todoPath } from "../lib/standing-transport.ts";
@@ -52,20 +53,24 @@ function Count({
 		task: { id },
 	},
 	cid,
+	prior,
 }: {
 	state: StandingContext;
 	cid: string;
+	prior: boolean;
 }) {
 	const [count, set] = useState<number>();
 	const load = useMemo(
 		() => async (signal: AbortSignal) =>
-			(
-				await grant.access<TaskTodosView>(
-					`${todoPath(id, cid)}?limit=1`,
-					signal,
-				)
-			).total,
-		[id, cid, grant],
+			prior
+				? (await unfinished(grant, todoPath(id, cid), signal, prior)).length
+				: (
+						await grant.access<TaskTodosView>(
+							`${todoPath(id, cid)}?limit=1`,
+							signal,
+						)
+					).total,
+		[id, cid, grant, prior],
 	);
 	const failed = useRead(grant, cause, load, set);
 	return !failed && count !== undefined
@@ -108,10 +113,7 @@ export function StandingEditor({ state, request, close, check }: Props) {
 	}
 	const { all, open, failed } = useProposalCampaigns(state);
 	const selected = open?.find((row) => row.conversationId === source);
-	const { items, failed: previewFailed } = useUnfinished(
-		state,
-		selected?.conversationId,
-	);
+	const { items, failed: previewFailed } = useUnfinished(state, selected);
 	const stale = draft.taskVersion !== task.version;
 	const missing =
 		!!draft.assignee && !rules.some((rule) => rule.name === draft.assignee);
@@ -306,7 +308,13 @@ export function StandingEditor({ state, request, close, check }: Props) {
 													</strong>
 													<small>
 														{when(row.startedAt, timeZone)}
-														<Count state={state} cid={row.conversationId} />
+														<Count
+															state={state}
+															cid={row.conversationId}
+															prior={
+																row.assignmentVersion !== task.assignmentVersion
+															}
+														/>
 														{request.conversationId === row.conversationId &&
 															` · ${t("Request origin")}`}
 													</small>
