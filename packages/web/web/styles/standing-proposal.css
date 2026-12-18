@@ -1,0 +1,255 @@
+.standing-proposals,
+.standing-editor {
+	overflow-wrap: anywhere;
+	font-size: var(--text-sm);
+}
+.standing-proposals {
+	margin-block: var(--space-4);
+}
+.standing-request,
+.standing-preview,
+.standing-choices label {
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--surface);
+}
+.standing-request {
+	border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+	padding: var(--space-4) 1.25rem;
+	margin-block: var(--space-4);
+}
+.standing-request header,
+.standing-actions,
+.standing-note,
+.standing-top,
+.standing-assignee,
+.standing-days,
+.standing-days label,
+.standing-choices label,
+.standing-preview span,
+.standing-timings > strong {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+}
+.standing-request header,
+.standing-actions,
+.standing-days {
+	flex-wrap: wrap;
+}
+.standing-request header svg,
+.standing-choices input {
+	color: var(--accent);
+	accent-color: var(--accent);
+}
+.standing-request :where(header) > span {
+	background: var(--gold-wash);
+	color: var(--accent);
+	font-size: var(--text-xs);
+	padding: var(--space-1) var(--space-3);
+	border-radius: var(--radius-full);
+}
+.standing-request :where(header) small {
+	margin-inline-start: auto;
+}
+.standing-proposals small,
+.standing-request dl,
+.standing-note,
+.standing-editor small,
+.standing-preview span,
+.standing-editor label,
+.standing-editor legend {
+	color: var(--muted);
+}
+.standing-request dl {
+	display: grid;
+	grid-template-columns: minmax(6rem, auto) minmax(0, 1fr);
+	gap: var(--space-2) var(--space-4);
+	padding-block: var(--space-4);
+	margin: var(--space-3) 0;
+	background:
+		var(--task-line) top / 100% 1px no-repeat,
+		var(--task-line) bottom / 100% 1px no-repeat;
+}
+.standing-request dd {
+	white-space: pre-wrap;
+	margin: 0;
+}
+.standing-actions {
+	padding-top: var(--space-3);
+}
+.standing-actions small {
+	flex: 1 1 15rem;
+}
+.task-workspace .standing-actions button {
+	padding-inline: 1.75rem;
+	min-height: var(--touch);
+	white-space: normal;
+}
+.standing-origin summary {
+	cursor: pointer;
+	padding: var(--space-3);
+	font-weight: var(--weight-bold);
+}
+.standing-preview {
+	padding: 0 var(--space-4);
+	margin-block: var(--space-2);
+	list-style: none;
+}
+.standing-preview li {
+	display: grid;
+	grid-template-columns: 1.2fr 1.1fr 0.65fr;
+	align-items: center;
+	gap: var(--space-3);
+	padding: var(--space-2) 0;
+}
+.standing-preview li + li {
+	background: var(--task-line) top / 100% 1px no-repeat;
+}
+.standing-preview strong {
+	font-weight: 400;
+}
+.standing-preview [data-progress="blocked"] {
+	color: var(--danger);
+}
+.standing-preview [data-progress="waiting"],
+.standing-preview [data-progress="working"] {
+	color: var(--accent);
+}
+.standing-top {
+	padding-inline: var(--space-3);
+}
+.standing-top h2 {
+	margin: 0;
+	font-size: var(--text-lg);
+}
+.standing-editor fieldset {
+	border: 0;
+	min-width: 0;
+	padding: 0;
+	margin: 0;
+}
+.standing-form,
+.standing-form > label,
+.standing-settings > label,
+.standing-timings,
+.standing-timing label {
+	display: grid;
+	align-content: start;
+	gap: var(--space-2);
+	min-width: 0;
+}
+.standing-editor .standing-form {
+	gap: var(--space-4);
+	margin-block: var(--space-4);
+}
+.standing-form textarea,
+.standing-form input:not([type="radio"], [type="checkbox"]),
+.standing-form select {
+	width: 100%;
+	min-width: 0;
+	color: var(--text);
+	background: var(--bg);
+	min-height: var(--touch);
+}
+.standing-settings,
+.standing-choices > div {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--space-4);
+}
+.standing-assignee .select {
+	flex: 1;
+}
+.standing-timing {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(6rem, 0.45fr);
+	gap: var(--space-2);
+	align-items: end;
+}
+.standing-timing > .select:nth-of-type(2),
+.standing-days,
+.standing-timing > label {
+	grid-column: 1 / -1;
+}
+.standing-days label {
+	display: flex;
+}
+.standing-timings :where(button) {
+	justify-self: start;
+}
+.standing-choices legend {
+	margin-bottom: var(--space-2);
+}
+.standing-choices label {
+	padding: var(--space-3) var(--space-4);
+	cursor: pointer;
+	color: var(--text);
+}
+.standing-choices label[data-selected] {
+	border-color: var(--accent);
+	background: var(--surface-2);
+}
+.standing-choices small {
+	display: block;
+	margin-top: var(--space-1);
+}
+.standing-editor .task-footer {
+	max-height: 40%;
+	overflow: auto;
+}
+[data-phone] .standing-request {
+	padding: var(--space-4);
+}
+[data-phone] .standing-request :where(header) small {
+	margin: 0;
+	width: 100%;
+}
+[data-phone] .standing-request dl,
+[data-phone] .standing-settings,
+[data-phone] .standing-choices > div {
+	grid-template-columns: minmax(0, 1fr);
+}
+[data-phone] .standing-request dt {
+	font-weight: var(--weight-bold);
+}
+[data-phone] .standing-request dd:not(:last-child) {
+	margin-bottom: var(--space-2);
+}
+[data-phone] .standing-editor .standing-actions button,
+[data-phone] .standing-request .standing-actions button:first-child {
+	flex: 1;
+}
+[data-phone] :where(.standing-editor) .standing-actions small {
+	text-align: center;
+	flex-basis: 100%;
+}
+[data-phone] .standing-preview li {
+	grid-template-columns: 1fr 1fr;
+}
+[data-phone] .standing-preview li > span:last-child {
+	display: none;
+}
+[data-phone] .standing-top {
+	padding: 0 var(--space-1) var(--space-2);
+	background: var(--task-rule) bottom / 100% 1px no-repeat;
+}
+[data-phone] .standing-editor .task-heading {
+	padding-bottom: 0;
+	background: none;
+}
+[data-phone] .standing-choices label > span {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex: 1;
+	gap: var(--space-2);
+}
+[data-phone] .standing-choices label > span small {
+	margin: 0;
+	text-align: right;
+}
+[data-phone] .standing-form input,
+[data-phone] .standing-form textarea {
+	font-size: 1rem;
+}

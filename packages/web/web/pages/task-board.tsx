@@ -1,11 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TaskSummaryView } from "../../src/api-types.ts";
-import {
-	CampaignHistory,
-	CampaignTabs,
-} from "../components/campaign-history.tsx";
+import { CampaignHistory } from "../components/campaign-history.tsx";
 import { CampaignThread } from "../components/campaign-thread.tsx";
 import { HandoffEditor } from "../components/handoff-editor.tsx";
+import { standingReview, taskTabs } from "../components/standing-proposal.tsx";
 import { Loading } from "../components/states.tsx";
 import { SwitcherDrawer, useSwitcher } from "../components/switcher.tsx";
 import { TaskActions } from "../components/task-actions.tsx";
@@ -21,6 +19,7 @@ import { useMedia } from "../lib/media.ts";
 import { translate as t } from "../lib/messages.ts";
 import { listedCoordinator } from "../lib/primary-chat.ts";
 import { navigate } from "../lib/router.ts";
+import { useStandingProposal } from "../lib/standing-proposal.ts";
 import { workspaceTasks } from "../lib/task-board-model.ts";
 import { useTaskBook } from "../lib/task-board-reads.ts";
 import { useTaskWrites } from "../lib/task-board-writes.ts";
@@ -143,6 +142,14 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		};
 	}, [sheet, memory]);
 	const writes = useTaskWrites(data, routeKey, sheet);
+	const standing = useStandingProposal(
+		data,
+		routeKey,
+		!rail &&
+			!sheet &&
+			(!campaign || !!campaign.conversationId) &&
+			!(history && "error" in history),
+	);
 	// A delayed save or a sheet's closing animation can finish after another form opened.
 	const close = () => setSheet((held) => (held === sheet ? undefined : held));
 	// Retain local form state, not its DOM, while this exact assignment is rechecked.
@@ -321,6 +328,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		(task && book?.campaigns && !data.failed ? (
 			campaign.conversationId ? (
 				<CampaignThread
+					standing={standing}
 					key={routeKey}
 					cid={campaign.conversationId}
 					grant={data.grant}
@@ -360,14 +368,12 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 				</p>
 			</section>
 		));
+	const tabs = taskTabs(task, book?.campaigns, standing);
 	const editor = task?.work && !task.work.initial && task.status === "open" && (
 		<HandoffEditor
 			key={task.id}
 			original={task}
-			tabs={
-				book?.campaigns &&
-				task.sessions.length > 0 && <CampaignTabs taskId={task.id} />
-			}
+			tabs={tabs}
 			onClose={() => navigate("tasks")}
 			onMenu={() => setSheet({ mode: "menu", original: task, routeKey })}
 		/>
@@ -411,12 +417,11 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 						>
 							<TaskWorkspace
 								index={index}
-								tabs={
-									task && book.campaigns && <CampaignTabs taskId={task.id} />
-								}
+								tabs={tabs}
 								surface={switcher.enabled ? switcher.surface : undefined}
 								segment={
 									(!overlay && chooser) ||
+									standingReview(standing) ||
 									campaignPane ||
 									editor ||
 									(segment && (

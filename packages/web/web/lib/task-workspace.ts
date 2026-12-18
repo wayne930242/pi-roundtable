@@ -33,6 +33,7 @@ export interface WorkspaceTask {
 	assignee: TaskAgent | null;
 	title: string;
 	status: "open" | "completed" | "archived";
+	standingPending?: boolean;
 	updated: string;
 	description?: string;
 	progress?: string;

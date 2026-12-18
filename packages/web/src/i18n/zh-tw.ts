@@ -4,6 +4,7 @@ import { ZH_TW_CONNECTORS } from "./zh-tw-connectors.ts";
 import { ZH_TW_KNIGHTS } from "./zh-tw-knights.ts";
 import { ZH_TW_PEOPLE } from "./zh-tw-people.ts";
 import { ZH_TW_SETTINGS } from "./zh-tw-settings.ts";
+import { ZH_TW_STANDING_PROPOSAL } from "./zh-tw-standing-proposal.ts";
 import { ZH_TW_WEBHOOKS } from "./zh-tw-webhooks.ts";
 
 /** Built-in zh-TW wording keyed by the English source strings, a host's `presentation.messages` winning key by key; a class, part or palette is `character.<kind>.<id>`, what a class suits `character.jobs.<id>`. */
@@ -15,6 +16,7 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	...ZH_TW_SETTINGS,
 	...ZH_TW_PEOPLE,
 	...ZH_TW_CONNECTORS,
+	...ZH_TW_STANDING_PROPOSAL,
 	// Campaign history
 	"Task overview": "概要",
 	Campaigns: "戰役",

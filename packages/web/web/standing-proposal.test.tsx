@@ -308,8 +308,26 @@ beforeEach(() => {
 			if (path === `${root}/sessions/${cid}/history`)
 				return json({ session: link, messages: [] });
 			if (path === `${root}/campaign-history/${cid}`)
-				return json({ ...row(link, index + 1), total: 2, closing: null });
+				return json({
+					...row(link, index + 1),
+					total: 2,
+					closing: closed.has(cid)
+						? {
+								...link,
+								closedAt: at,
+								result: "All checked",
+								evidence: "Notes",
+								unfinished: [],
+							}
+						: null,
+				});
 			if (path === `${root}/campaigns/${cid}/todos`) {
+				if (query.get("limit") === "1")
+					return json({
+						total: cid === "second" ? 1 : 4,
+						todos: [],
+						more: false,
+					});
 				if (cid === "second")
 					return json({
 						todos: [item("Origin work", { status: "pending" })],
@@ -400,6 +418,7 @@ test("desktop: owner sees the real paged proposal and chooses another campaign, 
 	await edit();
 	expect(get("input[type=radio]:checked")).toBeNull();
 	expect(button(confirm)?.disabled).toBe(true);
+	expect(text()).toContain("4 unfinished");
 	await choose("second");
 	expect(text()).toContain("Origin work");
 	await choose("first");
@@ -539,6 +558,97 @@ test("an old revision cannot be adopted silently and a principal change forgets 
 	expect(text()).not.toContain("Repeated checks");
 	expect(get("[name=standing-document]")).toBeNull();
 });
+test("phone cancel is a single terminal decision and never activates a schedule", async () => {
+	await boot(390, "campaigns:audit:second");
+	await edit();
+	await choose("first");
+	await twice("Cancel");
+	expect(posts).toEqual([{ path: `${exact}/cancel`, body: { version: 2 } }]);
+	expect(get(".campaign-thread")).toBeTruthy();
+});
+
+test("returning to a safe draft retains edits but not a selection or an old confirmation gesture", async () => {
+	await boot();
+	await edit();
+	await choose("first");
+	const held = button(confirm);
+	await fill("standing-document", "Revised duties");
+	await page.act(() => held?.click());
+	expect(posts).toEqual([]);
+	await click("Standing request");
+	await click(open);
+	expect((get("[name=standing-document]") as HTMLTextAreaElement).value).toBe(
+		"Revised duties",
+	);
+	expect((get("[name=standing-time]") as HTMLInputElement).value).toBe("16:00");
+	expect(button(confirm)?.disabled).toBe(true);
+	expect(posts).toEqual([]);
+});
+
+test("failed preview continuation never exposes a partial list or allows a transfer", async () => {
+	await boot();
+	await edit();
+	override = (path, query) =>
+		path.endsWith("/first/todos") && query.has("cursor")
+			? json({}, 404)
+			: undefined;
+	await choose("first");
+	expect(text()).not.toContain("Check list");
+	expect(button(confirm)?.disabled).toBe(true);
+	override = () => undefined;
+	await click("Try again");
+	expect(text()).toContain("Blocked item");
+	expect(button(confirm)?.disabled).toBe(false);
+});
+
+test("no retry on a lost response even if the exact request is still pending; later settings for another decision are not a match", async () => {
+	await boot();
+	await edit();
+	await choose("first");
+	post = () => {
+		throw new Error("no reply");
+	};
+	await twice(confirm);
+	expect(button("Check decision")).toBeDefined();
+	proposal = { ...reviewed, status: "confirmed", version: 3, decidedAt: at };
+	override = (path) =>
+		path === `${root}/standing`
+			? json({
+					settings: {
+						...posts[0]?.body,
+						source: "second",
+						id: "proposal",
+						taskId: "audit",
+						timeZone: "Asia/Taipei",
+					},
+				})
+			: undefined;
+	await click("Check decision");
+	expect(text()).toContain("A different decision");
+	expect(text()).not.toContain("Standing task confirmed.");
+	expect(posts).toHaveLength(1);
+});
+
+for (const change of ["identity", "route", "capability", "revision"])
+	test(`no write when ${change} changes during exact revalidation`, async () => {
+		await boot();
+		await edit();
+		await choose("first");
+		const pending = Promise.withResolvers<Response>();
+		override = (path) => (path === exact ? pending.promise : undefined);
+		await click(confirm);
+		expect(reads).toContain(exact);
+		if (change === "identity") await page.act(() => ready("someone"));
+		else if (change === "route") await page.act(() => navigate("tasks"));
+		else {
+			if (change === "capability") supported = false;
+			else task = { ...task, version: 5 };
+			await page.act(() => tapFrame({ type: "changed" }));
+		}
+		await page.act(() => pending.resolve(json(reviewed)));
+		expect(posts).toEqual([]);
+	});
+
 test("a late preview cannot replace another campaign after navigation", async () => {
 	await boot();
 	await edit();

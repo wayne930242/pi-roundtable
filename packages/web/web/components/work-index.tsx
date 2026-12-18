@@ -69,10 +69,12 @@ function label(row: WorkRow, query: string, phone: boolean, zone: string) {
 		return {
 			title,
 			agent: task.assignee,
-			state: stateLabel(state),
+			state: task.standingPending
+				? t("Standing request pending")
+				: stateLabel(state),
 			note: hit || (phone && preview) || task.assignee?.name || "",
 			date: task.updated,
-			tone: state,
+			tone: task.standingPending ? "waiting" : state,
 		};
 	}
 	const { entry } = row;
