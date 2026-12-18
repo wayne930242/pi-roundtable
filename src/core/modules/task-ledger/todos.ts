@@ -2,6 +2,7 @@ import { generation, type LedgerHost } from "./access.ts";
 import { text } from "./commands.ts";
 import { TaskLedgerError } from "./ledger.ts";
 import type { TodoScope, todoAccess } from "./todo-access.ts";
+import { recordAssignment } from "./todo-assignments.ts";
 import {
 	board,
 	comment,
@@ -116,6 +117,7 @@ export function todoOperations(
 				const id = crypto.randomUUID();
 				await tx`INSERT INTO ledger_todos(id,conversation_id,title,assignee,assignee_generation,standing_request_id)
 					VALUES (${id},${conversationId},${title},${assignee},${assigned},${standing})`;
+				await recordAssignment(scope, id, null);
 				if (deps.length) {
 					const linked =
 						await tx`INSERT INTO ledger_todo_dependencies(conversation_id,item_id,prerequisite)
@@ -139,7 +141,8 @@ export function todoOperations(
 			required(assignee);
 			return run({ id }, "write", async (scope) => {
 				if (!scope.actor.manager) throw new TaskLedgerError("denied");
-				writable(scope, await one(scope, id), version);
+				const previous = await one(scope, id);
+				writable(scope, previous, version);
 				const { tx, actor, taskId } = scope;
 				const assigned = await recipient(scope, host, assignee);
 				await tx`UPDATE ledger_todos SET assignee=${assignee},assignee_generation=${assigned},
@@ -148,6 +151,7 @@ export function todoOperations(
 						JOIN ledger_events e USING (conversation_id)
 						WHERE e.team_id=${actor.team} AND e.owner_id=${actor.owner} AND e.task_id=${taskId})
 					WHERE id=${id}`;
+				await recordAssignment(scope, id, previous.assignee);
 				return one(scope, id);
 			});
 		},

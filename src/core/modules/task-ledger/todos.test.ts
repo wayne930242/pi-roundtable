@@ -321,6 +321,74 @@ describeDb("ordinary campaign todos", () => {
 		});
 	});
 
+	test("assignment evidence rolls back with the item; a new assignment cannot invent a legacy creator", async () => {
+		const { id, task } = await prepare(h);
+		await (await h.open(id)).run("start");
+		let checks = 0;
+		const board = h.book.ownerTodos?.({
+			taskId: task.id,
+			conversationId: id,
+			checkSession: async () => true,
+			recheck: async () => {},
+			veto: () => ++checks === 2,
+		});
+		if (!board?.assignments || !board.createTodo)
+			throw new Error("missing board");
+		await expect(
+			board.createTodo({
+				conversationId: id,
+				assignee: "scout",
+				title: "rollback",
+			}),
+		).rejects.toMatchObject(denied);
+		expect(checks).toBe(2);
+		expect((await board.listTodosPage?.(page(id)))?.todos).toEqual([]);
+		const item = await add(h.book, id);
+		const key = `reject_${item.id.replaceAll("-", "")}`;
+		await h.sql.unsafe(
+			`ALTER TABLE ledger_todo_assignments ADD CONSTRAINT ${key} CHECK (item_id <> '${item.id}' OR assignment_version = 1)`,
+		);
+		try {
+			await expect(h.book.assignTodo?.(item, "guide")).rejects.toThrow();
+			expect(await h.book.todo?.(item.id)).toEqual(item);
+		} finally {
+			await h.sql.unsafe(
+				`ALTER TABLE ledger_todo_assignments DROP CONSTRAINT ${key}`,
+			);
+		}
+		const legacy = crypto.randomUUID();
+		await h.sql`INSERT INTO ledger_todos(id,conversation_id,title,assignee,assignee_generation)
+			SELECT ${legacy},conversation_id,title,assignee,assignee_generation FROM ledger_todos WHERE id=${item.id}`;
+		const migration = taskLedger().migrations?.find(
+			(m) => m.name === "todo-assignments",
+		);
+		if (!migration) throw new Error("missing migration");
+		await migration.up(h.sql);
+		const filter = { id: legacy, limit: 10 };
+		expect(await board.assignments(filter)).toEqual({
+			assignments: [],
+			more: false,
+		});
+		const assigned = await board.assignTodo?.(
+			{ id: legacy, version: 1 },
+			"guide",
+		);
+		expect(assigned).toMatchObject({
+			createdBy: null,
+			assignee: "guide",
+			threadId: null,
+		});
+		expect((await board.assignments(filter)).assignments).toEqual([
+			{
+				assignmentVersion: 2,
+				actor: { kind: "owner" },
+				previousAssignee: "scout",
+				assignee: "guide",
+				at: expect.any(Date),
+			},
+		]);
+	});
+
 	test("completed pages retain tied historical receipts and exclude a late backdated result", async () => {
 		const { id, task } = await prepare(h);
 		const { oldest, recent, late } = await during(h, id, async (worker) => {
@@ -549,7 +617,7 @@ describeDb("todo storage across boots", () => {
 		const to = crypto.randomUUID();
 		const initial = await draftHost(from, { campaigns: true });
 		async function seed() {
-			const { id } = await prepare(initial);
+			const { id, task } = await prepare(initial);
 			const item = await during(initial, id, async (book) => {
 				const item = await add(book, id);
 				await book.commentTodo?.(item, "before move");
@@ -570,10 +638,11 @@ describeDb("todo storage across boots", () => {
 				item,
 				filter,
 				cursor: first.cursor,
+				taskId: task.id,
 				original: await initial.book.todo?.(item.id),
 			};
 		}
-		const { item, filter, cursor, original } = await seed().finally(
+		const { item, filter, cursor, original, taskId } = await seed().finally(
 			initial.stop,
 		);
 		for (const campaigns of [false, true]) {
@@ -584,6 +653,21 @@ describeDb("todo storage across boots", () => {
 			});
 			try {
 				expect(await moved.book.todo?.(item.id)).toEqual(original);
+				const board = moved.book.ownerTodos?.({
+					taskId,
+					conversationId: filter.conversationId,
+					checkSession: async () => true,
+					recheck: async () => {},
+					veto: () => false,
+				});
+				expect(
+					await board?.assignments?.({ id: item.id, limit: 1 }),
+				).toMatchObject({
+					assignments: [
+						{ actor: { kind: "worker", agent: "scout" }, at: item.createdAt },
+					],
+					more: false,
+				});
 				expect(
 					(await moved.book.todoDiscussionPage?.({ id: item.id, limit: 10 }))
 						?.comments[0]?.text,

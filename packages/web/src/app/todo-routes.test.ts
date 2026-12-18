@@ -210,6 +210,7 @@ describeDb("owner todo API", () => {
 		const exact = await read(url);
 		expect(exact).toEqual({
 			...JSON.parse(JSON.stringify(item)),
+			createdBy: { kind: "owner" },
 			commentCount: 0,
 		});
 		expect(await read(tail)).toEqual({ todos: [exact], total: 3, more: false });

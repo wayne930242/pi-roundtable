@@ -1,5 +1,26 @@
 import type { Migration } from "../../db/migrations.ts";
 
+export const todoAssignmentsMigration: Migration = {
+	name: "todo-assignments",
+	async up(sql) {
+		// A missing first assignment is unknown, including after a newer writer
+		// reassigns a legacy item. Never reconstruct it from the current assignee.
+		await sql`CREATE TABLE IF NOT EXISTS ledger_todo_assignments (
+			item_id text NOT NULL REFERENCES ledger_todos (id),
+			assignment_version integer NOT NULL CHECK (assignment_version > 0),
+			at timestamptz NOT NULL,
+			actor_kind text NOT NULL CHECK (actor_kind IN ('owner','coordinator','worker')),
+			agent text,
+			previous_assignee text,
+			assignee text NOT NULL,
+			PRIMARY KEY (item_id, assignment_version),
+			CHECK ((assignment_version = 1) = (previous_assignee IS NULL)),
+			CHECK ((actor_kind = 'owner') = (agent IS NULL)),
+			CHECK (actor_kind <> 'worker' OR (assignment_version = 1 AND agent = assignee))
+		)`;
+	},
+};
+
 export const todoCompletionsMigration: Migration = {
 	name: "todo-completion-campaign",
 	async up(sql) {

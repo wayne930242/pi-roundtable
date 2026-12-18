@@ -16,6 +16,10 @@ export type Todos = Pick<
 export type Todo = Awaited<ReturnType<NonNullable<Todos["todo"]>>>;
 export type Comment = Awaited<ReturnType<NonNullable<Todos["commentTodo"]>>>;
 
+export function assignmentActor(tx: TodoScope["tx"]) {
+	return tx`jsonb_strip_nulls(jsonb_build_object('kind', actor_kind, 'agent', agent))`;
+}
+
 /** All visible fields of a single item. A dependency can prevent completion
  * without conferring access to the prerequisite or its discussion. */
 export function selection(
@@ -23,8 +27,8 @@ export function selection(
 		tx,
 		accessible,
 		actor,
-		counts,
-	}: Pick<TodoScope, "tx" | "accessible" | "actor" | "counts">,
+		ownerDetails,
+	}: Pick<TodoScope, "tx" | "accessible" | "actor" | "ownerDetails">,
 	extra = tx``,
 ) {
 	return tx`WITH visible AS NOT MATERIALIZED (${accessible})
@@ -32,7 +36,13 @@ export function selection(
 			i.progress, i.thread_id AS "threadId", i.created_at AS "createdAt",
 			i.result, i.completed_at AS "completedAt", i.ordinal::text AS boundary,
 			deps.dependencies, deps.unmet AS "unmetDependencies"
-			${counts ? tx`, (SELECT count(*)::int FROM ledger_todo_comments WHERE thread_id=i.thread_id) AS "commentCount"` : tx``}
+			${
+				ownerDetails
+					? tx`, (SELECT count(*)::int FROM ledger_todo_comments WHERE thread_id=i.thread_id) AS "commentCount",
+				(SELECT ${assignmentActor(tx)}
+				FROM ledger_todo_assignments WHERE item_id=i.id AND assignment_version=1) AS "createdBy"`
+					: tx``
+			}
 			${extra}
 		FROM visible i CROSS JOIN LATERAL (
 			SELECT coalesce(jsonb_agg(jsonb_build_object('id', d.id, 'satisfied', d.result IS NOT NULL)
@@ -74,7 +84,7 @@ export async function board(
 	);
 	const matches = tx`${history ? tx`true` : tx`${open} AND i.result IS NULL`}
 		AND strpos(lower(i.title),lower(${query})) > 0`;
-	const [count]: { total: number }[] = scope.counts
+	const [count]: { total: number }[] = scope.ownerDetails
 		? await tx`SELECT count(*)::int AS total FROM (${scope.accessible}) i WHERE ${matches}`
 		: [];
 	const rows: Row[] = await tx`${selection(scope)} WHERE ${matches}

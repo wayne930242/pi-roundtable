@@ -1,8 +1,5 @@
 import type { TransactionSQL } from "bun";
 import type { ReplyFile } from "../../domain/conversation.ts";
-import type { IdentityRef } from "../../identity/principal-types.ts";
-import type { Speaker } from "../../identity/speakers.ts";
-import type { ToolTurn } from "../../plugin-api/define.ts";
 import type { Recurrence } from "../schedules/recurrence.ts";
 import type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
 import type {
@@ -13,6 +10,7 @@ import type {
 } from "./ledger-tasks.ts";
 
 export { TaskLedgerError } from "./ledger-error.ts";
+export type { TaskLedger } from "./ledger-port.ts";
 export type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
 export type {
 	LedgerTask,
@@ -266,7 +264,11 @@ export interface TaskLedgerView {
 		| "commentTodo"
 		| "startTodo"
 		| "stopTodo"
-	>;
+	> &
+		Pick<
+			ReturnType<NonNullable<TaskLedgerView["ownerCompletedTodos"]>>,
+			"assignments"
+		>;
 	/** Owner only. All completions on the named task, not just transferred work.
 	 * Each read checks the same login as ownerTodos. A missing completion campaign
 	 * means an item-only turn or an older receipt without that evidence. */
@@ -304,6 +306,24 @@ export interface TaskLedgerView {
 			} & ({ more: true; cursor: string } | { more: false; cursor?: never })
 		>;
 		discussion: NonNullable<TaskLedgerView["todoDiscussionPage"]>;
+		/** Owner only, newest first. Only version 1 identifies the creator. */
+		assignments?(
+			filter: Parameters<NonNullable<TaskLedgerView["todoDiscussionPage"]>>[0],
+		): Promise<
+			{
+				assignments: {
+					assignmentVersion: number;
+					actor: NonNullable<
+						Awaited<
+							ReturnType<NonNullable<TaskLedgerView["todo"]>>
+						>["createdBy"]
+					>;
+					previousAssignee: string | null;
+					assignee: string;
+					at: Date;
+				}[];
+			} & ({ more: true; cursor: string } | { more: false; cursor?: never })
+		>;
 	};
 	/** Campaign todos are not tasks or messages. Only managers and the current item
 	 * assignee can read one. Dependencies name only other visible items. */
@@ -322,6 +342,11 @@ export interface TaskLedgerView {
 			unmetDependencies: number;
 			threadId: string | null;
 			commentCount?: number;
+			/** Guarded owner reads only. Null without a recorded creation. */
+			createdBy?:
+				| { kind: "owner" }
+				| { kind: "coordinator" | "worker"; agent: string }
+				| null;
 			createdAt: Date;
 		} & (
 			| { result: null; completedAt: null }
@@ -471,14 +496,4 @@ export interface TaskLedgerView {
 	statusCards(options?: { requests?: boolean }): Promise<TaskStatusCard[]>;
 	/** Managers only. Local post-commit hints. Subscribe before reading, and reread on reconnect. */
 	onStatusChange(listener: () => void): Promise<() => void>;
-}
-
-export interface TaskLedger {
-	/** Pass the signed-in owner's server-resolved speaker, never a tool's speaker. When
-	 * authenticated by a linked account, pin that identity through the final turn decision. */
-	forOwner(speaker: Speaker & { identity?: IdentityRef }): TaskLedgerView;
-	/** Pass the actual host turn, not tool arguments. An agentless turn has no ledger access. */
-	forTurn(
-		turn: Pick<ToolTurn, "speaker" | "channel" | "agent">,
-	): TaskLedgerView;
 }

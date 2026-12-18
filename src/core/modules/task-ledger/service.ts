@@ -48,6 +48,7 @@ import { standingOperations } from "./standing-requests.ts";
 import type { CardEvent } from "./status-flow.ts";
 import { project, projectAvailability, statusCards } from "./status-store.ts";
 import { ownerBoard, todoAccess } from "./todo-access.ts";
+import { boardAssignments } from "./todo-assignments.ts";
 import { type ItemTurn, todoDispatch } from "./todo-dispatch.ts";
 import { todoOperations } from "./todos.ts";
 import {
@@ -185,6 +186,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 					} = todoOperations(host, run);
 					return {
 						...operations,
+						assignments: boardAssignments(run, guard),
 						...dispatch.controls(run, speakerId, identity, guard),
 					};
 				},

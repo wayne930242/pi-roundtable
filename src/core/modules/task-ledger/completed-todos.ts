@@ -5,6 +5,8 @@ import type { Actor } from "./access.ts";
 import { text } from "./commands.ts";
 import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
 import { PageCursors } from "./list-pages.ts";
+import type { TodoScope } from "./todo-access.ts";
+import { assignments } from "./todo-assignments.ts";
 import { discussion, selection } from "./todo-records.ts";
 
 type Bind = NonNullable<TaskLedgerView["ownerCompletedTodos"]>;
@@ -54,7 +56,7 @@ async function read(
 		i.source_number AS "sourceNumber", i.finishing AS "completionConversationId", i.completion_number AS "completionNumber",
 		${taskId}::text AS "taskId", i.total, i.completed_at::text AS stamp, pg_current_snapshot()::text AS snapshot`;
 	const rows: (Completed & Position & { total: number })[] = await tx`
-		${selection({ tx, accessible, actor, counts: true }, fields)}
+		${selection({ tx, accessible, actor, ownerDetails: true }, fields)}
 		${after ? tx`WHERE (i.completed_at,i.ordinal) < (${after.stamp}::timestamptz,${after.boundary}::bigint)` : tx``}
 		ORDER BY i.completed_at DESC,i.ordinal DESC LIMIT ${limit + 1}`;
 	const last = rows.length > limit ? rows[limit - 1] : undefined;
@@ -79,7 +81,7 @@ async function exact(scope: Scope, id: string) {
 
 export class CompletedTodos {
 	readonly #pages = new PageCursors<Position>();
-	readonly #comments = new PageCursors<string>();
+	readonly #details = new PageCursors<string>();
 
 	bind(
 		transaction: Transaction,
@@ -87,7 +89,7 @@ export class CompletedTodos {
 		identity: IdentityRef | undefined,
 	): Bind {
 		const pages = this.#pages,
-			comments = this.#comments;
+			details = this.#details;
 		return (guard) => {
 			const taskId = text(guard.taskId);
 			const checkSession = guard.checkSession.bind(guard),
@@ -109,6 +111,20 @@ export class CompletedTodos {
 					if (veto()) throw new TaskLedgerError("denied");
 					return result;
 				});
+			}
+			function detail(scope: Scope): Pick<TodoScope, "tx" | "page"> {
+				return {
+					tx: scope.tx,
+					page: (filters, size, token) =>
+						details.open(
+							scope.actor,
+							speaker,
+							identity,
+							{ taskId, filters },
+							size,
+							token,
+						),
+				};
 			}
 			return {
 				async get(id) {
@@ -141,23 +157,15 @@ export class CompletedTodos {
 					const { id, limit, cursor } = input;
 					text(id);
 					return run(async (scope) =>
-						discussion(
-							{
-								tx: scope.tx,
-								page: (filters, size, token) =>
-									comments.open(
-										scope.actor,
-										speaker,
-										identity,
-										{ taskId, filters },
-										size,
-										token,
-									),
-							},
-							await exact(scope, id),
-							limit,
-							cursor,
-						),
+						discussion(detail(scope), await exact(scope, id), limit, cursor),
+					);
+				},
+				async assignments(input) {
+					if (!input) throw new TaskLedgerError("invalid");
+					const { id, limit, cursor } = input;
+					text(id);
+					return run(async (scope) =>
+						assignments(detail(scope), await exact(scope, id), limit, cursor),
 					);
 				},
 			};

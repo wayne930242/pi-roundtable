@@ -3,7 +3,9 @@ import type {
 	TaskCompletedTodosView,
 	TaskCompletedTodoView,
 	TaskStopView,
+	TaskTodoActorView,
 	TaskTodoAssignInput,
+	TaskTodoAssignmentsView,
 	TaskTodoCommentInput,
 	TaskTodoCommentView,
 	TaskTodoCreateInput,
@@ -38,6 +40,12 @@ function progress({ progress }: Item): TaskTodoView["progress"] {
 	}
 }
 
+function actor(value: TaskTodoActorView): TaskTodoActorView {
+	return value.kind === "owner"
+		? { kind: "owner" }
+		: { kind: value.kind, agent: value.agent };
+}
+
 function item(row: Item): TaskTodoView {
 	return {
 		id: row.id,
@@ -47,6 +55,7 @@ function item(row: Item): TaskTodoView {
 		assignmentVersion: row.assignmentVersion,
 		threadId: row.threadId,
 		...(row.commentCount !== undefined && { commentCount: row.commentCount }),
+		createdBy: row.createdBy ? actor(row.createdBy) : null,
 		createdAt: row.createdAt.toISOString(),
 		progress: progress(row),
 		dependencies: row.dependencies.map(({ id, satisfied }) => ({
@@ -263,7 +272,8 @@ export class TodoRoutes {
 				return item(row);
 			});
 		}
-		if (action && action !== "discussion") throw missing();
+		if (action && action !== "discussion" && action !== "assignments")
+			throw missing();
 		const { query, limit, cursor } = pageParameters(params, "history");
 		const mode = params.get("history");
 		if (
@@ -276,7 +286,7 @@ export class TodoRoutes {
 		const { after, expires, issue } = this.#cursors.open(
 			admission,
 			access.password,
-			{ taskId, conversationId, completed, id, query, history },
+			{ taskId, conversationId, completed, id, action, query, history },
 			cursor,
 		);
 		const filter = { limit, ...(after && { cursor: after }) };
@@ -285,6 +295,20 @@ export class TodoRoutes {
 				? ({ more: true, cursor: issue(page.cursor) } as const)
 				: ({ more: false } as const);
 		return deliver(async () => {
+			if (id && action === "assignments") {
+				const page = await (results ?? board)?.assignments?.({ ...filter, id });
+				if (!page) throw missing();
+				return {
+					assignments: page.assignments.map((row) => ({
+						assignmentVersion: row.assignmentVersion,
+						actor: actor(row.actor),
+						previousAssignee: row.previousAssignee,
+						assignee: row.assignee,
+						at: row.at.toISOString(),
+					})),
+					...paging(page),
+				} satisfies TaskTodoAssignmentsView;
+			}
 			if (id) {
 				const page = results
 					? await results.discussion({ ...filter, id })

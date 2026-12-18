@@ -50,6 +50,23 @@ export type TaskCampaignsView = {
 } & Continuation;
 export type TaskClosingsView = { closings: TaskClosingView[] } & Continuation;
 
+export type TaskTodoActorView =
+	| { kind: "owner" }
+	| { kind: "coordinator" | "worker"; agent: string };
+
+/** GET …/:id/assignments on a board or completed result, newest first.
+ * Only the initial assignment (version 1) has no previous assignee. */
+export interface TaskTodoAssignmentView {
+	assignmentVersion: number;
+	actor: TaskTodoActorView;
+	previousAssignee: string | null;
+	assignee: string;
+	at: string;
+}
+export type TaskTodoAssignmentsView = {
+	assignments: TaskTodoAssignmentView[];
+} & Continuation;
+
 /** GET tasks/:taskId/campaigns/:conversationId/todos or tasks/:taskId/todos
  * (standing). Repeat query and history=1 (campaign only) with the cursor.
  * Append /:id for a single item, including its recorded result. */
@@ -61,6 +78,7 @@ export type TaskTodoView = {
 	assignmentVersion: number;
 	threadId: string | null;
 	commentCount?: number;
+	createdBy: TaskTodoActorView | null;
 	createdAt: string;
 	progress:
 		| { status: "pending" }
