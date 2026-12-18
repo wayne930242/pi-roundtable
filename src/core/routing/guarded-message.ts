@@ -3,6 +3,7 @@ import type {
 	ConversationPort,
 	InboundMessage,
 } from "../contract/channels.ts";
+import { snapshotSpeaker } from "../identity/contact.ts";
 import { PluginError } from "../kernel/errors.ts";
 import { recoverFresh } from "./channel-restart.ts";
 import type { ChannelRouterOptions } from "./channel-router.ts";
@@ -85,7 +86,7 @@ export function guardedMessage(
 			return;
 		await check();
 		await recoverFresh(options, channel, claim);
-		const input = { ...message, speaker: Object.freeze({ ...speaker }) };
+		const input = { ...message, speaker: snapshotSpeaker(speaker) };
 		const admission = claim.admitGuarded(input, check, accept);
 		if (!admission) return;
 		if (admission.kind !== "turn") {

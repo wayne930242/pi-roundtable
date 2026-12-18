@@ -109,7 +109,9 @@ export class PgIdentityService implements IdentityService, ContactAssessor {
 	/** The speaker under the name the profiles give the principal, when the host lets agents see it. */
 	async #named(speaker: Speaker): Promise<Speaker> {
 		const name = await this.#profiles?.modelName(speaker.principalId);
-		return name ? { ...speaker, name } : speaker;
+		// This freshly created speaker also carries the contact's private login.
+		if (name) speaker.name = name;
+		return speaker;
 	}
 
 	/** The refusals `syncConfig` makes from the configuration and the declarations alone, for `Roundtable.check()`. */

@@ -1,4 +1,5 @@
 import { type ActorFacts, identityOf } from "./actor-facts.ts";
+import { withLogin } from "./contact.ts";
 import type { Principal, PrincipalRecord } from "./principal-store.ts";
 import { type Speaker, type Tier, tierAtLeast } from "./speakers.ts";
 
@@ -7,12 +8,16 @@ export const speakerOf = (
 	facts: ActorFacts,
 	principalId: string,
 	tier: Tier,
-): Speaker => ({
-	id: facts.legacyId ?? identityOf(facts),
-	name: facts.name,
-	tier,
-	principalId,
-});
+): Speaker =>
+	withLogin(
+		{
+			id: facts.legacyId ?? identityOf(facts),
+			name: facts.name,
+			tier,
+			principalId,
+		},
+		facts,
+	);
 
 /** The highest of the tiers given, undefined for none. */
 export const highest = (

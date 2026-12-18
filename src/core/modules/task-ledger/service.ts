@@ -115,8 +115,11 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		turn?: Parameters<TaskLedger["forTurn"]>[0],
 	): CampaignView {
 		const itemTurn = turn && dispatch.bind(turn);
-		const pageChannel = turn?.channel;
 		const identity = owner?.identity;
+		const pageLogin =
+			turn?.speaker?.id && !turn.agent?.task
+				? coordinatorIdentity(turn.channel, turn.speaker)
+				: identity;
 		const campaign = campaignAccess(ledger, campaignOnly?.signal);
 		type Operation<T> = (tx: TransactionSQL, actor: Actor) => Promise<T>;
 		async function transaction<T>(operation: Operation<T>): Promise<T> {
@@ -285,10 +288,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				const filters = listFilters(input);
 				return transaction(async (tx, actor) => {
 					// This read takes no task locks. Pin the linked login before matching any rows.
-					const login =
-						actor.manager && pageChannel && speakerId
-							? coordinatorIdentity(pageChannel, speakerId, actor.owner)
-							: identity;
+					const login = actor.manager ? pageLogin : identity;
 					if (actor.manager && !(await lockOwner(tx, actor.owner, login)))
 						throw new TaskLedgerError("denied");
 					return pages.read(

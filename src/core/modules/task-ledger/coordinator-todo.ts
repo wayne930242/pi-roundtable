@@ -79,11 +79,7 @@ export function coordinatorTodoTool(
 		)
 			throw new TaskLedgerError("denied");
 		const speaker = reader.id;
-		const identity = coordinatorIdentity(
-			turn.channel,
-			speaker,
-			reader.principalId,
-		);
+		const identity = coordinatorIdentity(turn.channel, reader);
 		const authorize = bindActor(host, reader, turn);
 		const transaction: Parameters<typeof todoAccess>[0] = async (operation) => {
 			const verify = await authorize();
