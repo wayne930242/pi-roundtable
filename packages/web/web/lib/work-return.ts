@@ -249,7 +249,11 @@ function openVisit(memory: WorkMemory, route: Route): WorkVisit {
 	return { memory, shared: true, source };
 }
 
-export function useWorkNavigation(enabled: boolean, route: Route) {
+export function useWorkNavigation(
+	enabled: boolean,
+	route: Route,
+	legacy = false,
+) {
 	const owner = useSelector(
 		(state) => (enabled ? state.principal?.id : undefined),
 		String(enabled),
@@ -298,5 +302,16 @@ export function useWorkNavigation(enabled: boolean, route: Route) {
 		() => memory && { memory, shared: visit?.shared },
 		[memory, visit?.shared],
 	);
+	// Keep the owner's board memory across visits, but leave ordinary rooms and their
+	// switchers on the configured list. A file opened from the board still returns there.
+	if (
+		legacy &&
+		route.pane !== "tasks" &&
+		!(
+			visit?.shared &&
+			(visit.source.pane === "tasks" || visit.source.pane === "segment")
+		)
+	)
+		return undefined;
 	return visit && { ...visit, listing };
 }

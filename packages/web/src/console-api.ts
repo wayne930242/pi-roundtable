@@ -245,7 +245,13 @@ export class ConsoleApi {
 			visitor.tier === "owner" &&
 			!(owed ?? (await taskGate.required(viewerOf(visitor)))).length
 		)
-			view.app = { ...view.app, taskWorkspace: true };
+			view.app = {
+				...view.app,
+				taskWorkspace: true,
+				...(this.#ports.legacyNavigation && {
+					legacyNavigation: true as const,
+				}),
+			};
 		if (!access)
 			return {
 				...view,

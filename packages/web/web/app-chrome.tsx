@@ -10,6 +10,18 @@ export interface NavItem {
 	icon: IconName;
 }
 
+/** What the back bar of a page other than the home calls it. */
+export function barTitle(
+	pane: string,
+	items: readonly NavItem[],
+	current: string,
+	fallback: string,
+): string {
+	if (pane === "hidden") return t("Hidden and archived");
+	if (pane === "arrange") return t("Folders and order");
+	return items.find((item) => item.pane === current)?.label ?? fallback;
+}
+
 /** Keeps the layout the size of what the person can see: the visible area shrinks when the on-screen keyboard rises. */
 export function useViewportSize(): void {
 	useEffect(() => {

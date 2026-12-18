@@ -4,7 +4,7 @@ import { store, useSelector } from "../lib/app-store.ts";
 import { useConfig } from "../lib/config.ts";
 import { draftOf, keepDraft } from "../lib/drafts.ts";
 import { translate as t } from "../lib/messages.ts";
-import { coordinatorHome, listedCoordinator } from "../lib/primary-chat.ts";
+import { coordinatorEnabled, listedCoordinator } from "../lib/primary-chat.ts";
 import { navigate } from "../lib/router.ts";
 import { checkTodo } from "../lib/todo-writes.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
@@ -51,7 +51,8 @@ export function TodoSheet(props: Props) {
 		const room = key ? state.rooms[key]?.view : undefined;
 		return room && !room.readOnly ? room : undefined;
 	});
-	const arrange = props.kind === "assign" && coordinatorHome(config) && guide;
+	const arrange =
+		props.kind === "assign" && coordinatorEnabled(config) && guide;
 	const current = props.kind === "assign" ? props.item.assignee : undefined;
 	const [choice, select] = useState<string | null | undefined>(current);
 	const [text, edit] = useState("");

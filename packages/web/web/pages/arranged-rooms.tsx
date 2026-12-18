@@ -1,5 +1,6 @@
 import { lazy, memo, type ReactNode, Suspense, useMemo, useRef } from "react";
 import { Icon } from "../components/icons.tsx";
+import { LedgerLink } from "../components/ledger-link.tsx";
 import { useReadSwipe } from "../components/read-swipe.tsx";
 import SectionFold from "../components/section-fold.tsx";
 import { Empty } from "../components/states.tsx";
@@ -235,6 +236,7 @@ export function ArrangedRoomsPage(props: RoomsPageProps) {
 			<header className="page-head">
 				<h1>{t("Rooms")}</h1>
 				<div className="actions">
+					<LedgerLink />
 					<button
 						type="button"
 						className="header-button search-button"
