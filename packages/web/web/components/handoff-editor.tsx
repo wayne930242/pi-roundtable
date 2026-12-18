@@ -452,7 +452,7 @@ function Editor({
 						<Icon name="file" size={16} />
 						{original?.standing
 							? t(
-									"If the document or knight has changed, you can review both before starting.",
+									"Saving does not notify the knight. If the document or knight has changed, you must confirm both before work starts.",
 								)
 							: t(
 									"Saving does not notify the knight. Start sends this document and begins work.",

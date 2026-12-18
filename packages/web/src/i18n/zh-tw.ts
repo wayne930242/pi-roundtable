@@ -107,8 +107,8 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"Assign to": "交給誰",
 	"Save draft": "存草稿",
 	Start: "開始",
-	"If the document or knight has changed, you can review both before starting.":
-		"文件或騎士有變動時，按「開始」會先請你核對。",
+	"Saving does not notify the knight. If the document or knight has changed, you must confirm both before work starts.":
+		"儲存不會通知騎士。文件或騎士有變動時，你必須先確認文件和騎士，才會開工。",
 	"Review the handoff for {knight}": "核對要交給 {knight} 的文件",
 	"The document or knight has changed. Confirm only this handoff. The schedule and future instructions stay the same.":
 		"文件或騎士有變動。這次確認只適用於本次派送，不會更改排程或日後的交接文件。",
