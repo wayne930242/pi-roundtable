@@ -9,6 +9,7 @@ import { loadBuiltInMessages } from "./lib/messages.ts";
 import { setRouting, useRoute } from "./lib/router.ts";
 import { useWorkNavigation, WorkContext } from "./lib/work-return.ts";
 import TaskBoardPage from "./pages/task-board.tsx";
+import { draftOverview } from "./standing-draft-fixture.ts";
 import { config, viewport } from "./workspace-fixture.tsx";
 
 function Board() {
@@ -74,6 +75,10 @@ for (const locale of ["en", "zh-TW"]) {
 			) => {
 				const path = String(input);
 				if (path === "api/tasks/entry") return Response.json(task);
+				if (path === "api/tasks/entry/standing")
+					return Response.json(
+						draftOverview(changed ? "Earlier" : task.description),
+					);
 				if (path.startsWith("api/tasks?"))
 					return Response.json({
 						tasks: [task],
@@ -85,6 +90,9 @@ for (const locale of ["en", "zh-TW"]) {
 			}) as typeof fetch);
 			try {
 				await page.render(<Board />);
+				await page.click(
+					page.container.querySelector(".standing-footer button"),
+				);
 				const hint = page.container.querySelector(
 					".handoff-editor .task-footer p",
 				)?.textContent;
