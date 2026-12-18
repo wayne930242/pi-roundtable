@@ -11,6 +11,8 @@ import type {
 	TaskSummaryView,
 } from "../../src/api-types.ts";
 import { ApiFailure } from "./api.ts";
+import { useCampaignRecord } from "./campaign-history.ts";
+import { campaignKey } from "./campaign-link.ts";
 import { translate as t } from "./messages.ts";
 import { currentRoute } from "./router.ts";
 import {
@@ -25,6 +27,8 @@ import {
 	useRead,
 	type useTaskBook,
 } from "./task-board-reads.ts";
+import { knownClosed, rememberClosing } from "./task-closings.ts";
+import { matchesTarget, targetKey } from "./task-view.ts";
 import { taskMemory, useWorkVisit } from "./work-return.ts";
 
 export interface StandingWrite {
@@ -42,6 +46,41 @@ export interface StandingContext {
 }
 
 type Book = ReturnType<typeof useTaskBook>;
+
+/** Only a deliberate task URL can initiate without an origin. A raw chat can
+ * also be a prepared or legacy link. Never use the overview's default chat. */
+function useRequestOrigin(
+	data: Book,
+	routeKey: string | undefined,
+	offer: boolean,
+) {
+	const { task, session, history, book, grant, cause } = data;
+	const link =
+		book?.campaigns &&
+		session &&
+		history &&
+		"messages" in history &&
+		matchesTarget(session, history) &&
+		!history.campaignClosed
+			? session
+			: undefined;
+	const raw = link && routeKey === link.conversationId;
+	const { record } = useCampaignRecord(
+		grant,
+		cause,
+		task,
+		raw && offer ? { probe: link.conversationId } : undefined,
+	);
+	if (task && routeKey === `task:${task.id}`) return null;
+	if (!link) return;
+	// The numbered thread already requires its own exact campaign receipt.
+	if (
+		routeKey === campaignKey(link.taskId, link.conversationId) ||
+		(raw && record?.closing === null && !record.closed)
+	)
+		return link.conversationId;
+}
+
 /** Keep unresolved writes and edited text in the login's board, never in URLs or storage. */
 export function useStandingProposal(
 	data: Book,
@@ -139,6 +178,10 @@ export function useStandingProposal(
 	);
 	const failed = useRead(grant, cause, load, receive);
 	const rows = !failed && held?.scope === scope ? held.rows : undefined;
+	const origin = useRequestOrigin(data, routeKey, rows?.length === 0);
+	const link = origin ? data.session : undefined;
+	const linkKey = link && targetKey(link);
+	const linkToken = linkKey && board.revocations.get(linkKey);
 	const selected = selection?.scope === scope ? selection.row : undefined;
 	const editing =
 		selected && rows?.some((row) => sameRequest(row, selected))
@@ -150,8 +193,8 @@ export function useStandingProposal(
 		book?.rules.map((rule) => [rule.name, rule.displayName]),
 	);
 	const epoch = useMemo(
-		() => ({ scope, version, editing, failed, agents }),
-		[scope, version, editing, failed, agents],
+		() => ({ scope, version, editing, failed, agents, origin, linkToken }),
+		[scope, version, editing, failed, agents, origin, linkToken],
 	);
 	useLayoutEffect(() => {
 		latest.current = epoch;
@@ -230,6 +273,19 @@ export function useStandingProposal(
 			controller,
 			preflight: recheck ? undefined : operation,
 		};
+		const live = () => {
+			if (controller.signal.aborted || !current()) return false;
+			if (operation.action !== "request") return true;
+			if ((operation.body.conversationId ?? null) !== origin) return false;
+			if (origin === null) return true;
+			return (
+				!!link &&
+				!!linkKey &&
+				!board.unavailable.has(linkKey) &&
+				board.revocations.get(linkKey) === linkToken &&
+				!knownClosed(board, link, grant.connects)
+			);
+		};
 		let uncertain = recheck;
 		try {
 			if (!recheck) {
@@ -239,11 +295,12 @@ export function useStandingProposal(
 						task,
 						operation,
 						controller.signal,
-						() => !controller.signal.aborted && current(),
+						live,
 						() => {
 							uncertain = true;
 							checking.current = undefined;
 						},
+						(record) => rememberClosing(board, record, grant.connects),
 						!!retry,
 					);
 					uncertain = false;
@@ -367,7 +424,11 @@ export function useStandingProposal(
 		failed,
 		editing,
 		canPreview,
-		retryId: (cid?: string) => retries.get(key)?.get(cid),
+		origin,
+		retryId:
+			origin !== undefined
+				? retries.get(key)?.get(origin ?? undefined)
+				: undefined,
 		check:
 			write && !write.busy
 				? () => void run(task, write.operation, true)

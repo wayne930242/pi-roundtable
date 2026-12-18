@@ -10,6 +10,7 @@ import { currentAssignment, sameLink, taskPath } from "./task-board-model.ts";
 import { type TaskGrant, useRead } from "./task-board-reads.ts";
 import { rememberClosing } from "./task-closings.ts";
 import { targetKey } from "./task-view.ts";
+import type { TaskTarget } from "./task-workspace.ts";
 import { setAvailability, useWorkVisit } from "./work-return.ts";
 
 export const campaignPath = (id: string) => `${taskPath(id)}/campaign-history`;
@@ -28,17 +29,46 @@ export function canAsk(task: TaskSummaryView, row: CampaignRow) {
 	return task.status === "open" && currentAssignment(task, row);
 }
 
+export async function readCampaignRecord(
+	grant: TaskGrant,
+	link: TaskTarget & { agent: string },
+	signal: AbortSignal,
+) {
+	const record = await grant.access<CampaignRecord>(
+		`${campaignPath(link.taskId)}/${encodeURIComponent(link.conversationId)}`,
+		signal,
+	);
+	if (
+		!sameLink(link, record) ||
+		record.closed !== !!record.closing ||
+		!Number.isSafeInteger(record.total) ||
+		record.total < record.number ||
+		(record.closing &&
+			(!sameLink(link, record.closing) ||
+				!Number.isFinite(Date.parse(record.closing.closedAt)) ||
+				typeof record.closing.result !== "string" ||
+				typeof record.closing.evidence !== "string" ||
+				!Array.isArray(record.closing.unfinished) ||
+				!record.closing.unfinished.every((item) => typeof item === "string")))
+	)
+		throw new ApiFailure(t("Task unavailable."), undefined, 404);
+	return record;
+}
+
 /** Read by the selected link even if its row isn't on the current page. A failed
- * recheck hides the old receipt, not just its buttons. */
+ * recheck hides the old receipt, not just its buttons. A probe from an ordinary
+ * chat must neither revoke nor restore that chat: it may predate campaigns. */
 export function useCampaignRecord(
 	grant: TaskGrant,
 	cause: object,
-	task: TaskSummaryView,
-	cid?: string,
+	task: TaskSummaryView | undefined,
+	target?: string | { probe: string },
 	revision = 0,
 ) {
 	const board = useWorkVisit()?.memory.board;
-	const session = task.sessions.find(
+	const probe = typeof target === "object";
+	const cid = probe ? target.probe : target;
+	const session = task?.sessions.find(
 		(link) => link.conversationId === cid && link.taskId === task.id,
 	);
 	const { taskId, conversationId, assignmentVersion, agent } = session ?? {};
@@ -61,29 +91,11 @@ export function useCampaignRecord(
 			const taskToken = board?.revocations.get(`task:${taskId}`);
 			const linkToken = board?.revocations.get(key);
 			try {
-				const record = await grant.access<CampaignRecord>(
-					`${campaignPath(taskId)}/${encodeURIComponent(conversationId)}`,
-					signal,
-				);
-				if (
-					!sameLink(link, record) ||
-					record.closed !== !!record.closing ||
-					!Number.isSafeInteger(record.total) ||
-					record.total < record.number ||
-					(record.closing &&
-						(!sameLink(link, record.closing) ||
-							!Number.isFinite(Date.parse(record.closing.closedAt)) ||
-							typeof record.closing.result !== "string" ||
-							typeof record.closing.evidence !== "string" ||
-							!Array.isArray(record.closing.unfinished) ||
-							!record.closing.unfinished.every(
-								(item) => typeof item === "string",
-							)))
-				)
-					throw new ApiFailure(t("Task unavailable."), undefined, 404);
+				const record = await readCampaignRecord(grant, link, signal);
 				return { grant, selection, record, taskToken, linkToken };
 			} catch (error) {
 				if (
+					!probe &&
 					!signal.aborted &&
 					grant.active() &&
 					board &&
@@ -102,18 +114,20 @@ export function useCampaignRecord(
 		assignmentVersion,
 		agent,
 		board,
+		probe,
 		selection,
 	]);
 	const accept = useCallback(
 		(result: NonNullable<typeof held>) => {
 			if (
+				!probe &&
 				board &&
 				board.revocations.get(targetKey(result.record)) === result.linkToken
 			)
 				setAvailability(board, targetKey(result.record), true);
 			set(result);
 		},
-		[board],
+		[board, probe],
 	);
 	const failed = useRead(grant, cause, load, accept);
 	const current =
@@ -126,6 +140,7 @@ export function useCampaignRecord(
 	const denied =
 		!!cid &&
 		(failed ||
+			!task ||
 			!session ||
 			(!!current &&
 				(!campaignSession(task, current.record) ||
