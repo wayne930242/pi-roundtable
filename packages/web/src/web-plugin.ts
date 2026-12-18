@@ -462,7 +462,7 @@ async function build(
 			{
 				name: "web-console",
 				start: () => {
-					checkRegistered(settings, webApp);
+					checkRegistered(settings, webApp, agents, logger);
 					webApp.seal();
 					server.start();
 					app?.start();

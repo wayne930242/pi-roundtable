@@ -1,10 +1,13 @@
+import type { AgentServer, Logger } from "pi-roundtable";
 import type { ResolvedOptions } from "./options.ts";
 import type { WebAppRegistry } from "./web-app.ts";
 
-/** What the host registered, checked when the service starts: every provider onboarding names has its prover. */
+/** Check host capabilities when the console starts, after providers have set up. */
 export function checkRegistered(
 	settings: ResolvedOptions,
 	webApp: WebAppRegistry,
+	agents: AgentServer | undefined,
+	logger: Logger,
 ) {
 	if (
 		settings.onboarding.push !== "off" &&
@@ -19,4 +22,11 @@ export function checkRegistered(
 			throw new Error(
 				`web-console: onboarding.links names ${provider}, but no plugin registered a link prover for it (WEB_APP.registerLinkProver)`,
 			);
+	if (
+		settings.archivedHistoryOwnerId &&
+		typeof agents?.archiveSources !== "function"
+	)
+		logger.warn(
+			"web-console: archivedHistoryOwnerId is set but archived history is unavailable. Upgrade the host or use an agent server that provides AGENTS.archiveSources.",
+		);
 }
