@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { TaskLedgerView, TaskSummary } from "pi-roundtable";
+import type { TaskSummary } from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
 import { WebSessions } from "../auth/sessions.ts";
 import { rest } from "../testing/e-host.ts";
@@ -74,28 +74,35 @@ describeDb(
 						const original = app.ledger.forOwner;
 						app.ledger.forOwner = (speaker) => {
 							const book = original(speaker);
-							const key = repeat ? "startNextCampaign" : "startDraft";
-							const open = book[key];
-							if (!open) throw Error("missing starter");
-							const wrapped: TaskLedgerView["startDraft"] = (target, input) =>
-								open(target, {
-									...input,
-									recheck: async () => {
-										await input.recheck();
-										// Publication follows the committed handoff. End the login from a
-										// separate store after the last asynchronous surface authorization.
-										if (!published || crossed) return;
-										if (logout) {
-											if (!(await sessions.end(token)))
-												throw Error("logout failed");
-											// A fresh login for the same owner cannot authorize the old request.
-											if (login === "replacement")
-												await sessions.create(app.actor("owner"), app.owner);
-										}
-										crossed = app.turns.length === before;
-									},
-								});
-							book[key] = wrapped;
+							const guarded = <T extends { recheck(): Promise<void> }>(
+								input: T,
+							) => ({
+								...input,
+								recheck: async () => {
+									await input.recheck();
+									// Publication follows the committed handoff. End the login from a
+									// separate store after the last asynchronous surface authorization.
+									if (!published || crossed) return;
+									if (logout) {
+										if (!(await sessions.end(token)))
+											throw Error("logout failed");
+										// A fresh login for the same owner cannot authorize the old request.
+										if (login === "replacement")
+											await sessions.create(app.actor("owner"), app.owner);
+									}
+									crossed = app.turns.length === before;
+								},
+							});
+							if (repeat) {
+								const open = book.startNextCampaign;
+								if (!open) throw Error("missing starter");
+								book.startNextCampaign = (target, input) =>
+									open(target, guarded(input));
+							} else {
+								const open = book.startDraft;
+								book.startDraft = (target, input) =>
+									open(target, guarded(input));
+							}
 							return book;
 						};
 						const response = await start(current, repeat).finally(off);

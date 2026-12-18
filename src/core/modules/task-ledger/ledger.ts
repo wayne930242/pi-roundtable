@@ -38,11 +38,16 @@ export interface TaskLedgerView {
 		status: "answered" | "stopped" | "failed";
 	}>;
 	/** Confirm another draft outing after dispatch or standing confirmation. Never retry startDraft. */
-	startNextCampaign?: TaskLedgerView["startDraft"];
+	startNextCampaign?: (
+		task: Parameters<TaskLedgerView["startDraft"]>[0],
+		request: Parameters<TaskLedgerView["startDraft"]>[1] & {
+			confirmStandingOnce?: never;
+		},
+	) => ReturnType<TaskLedgerView["startDraft"]>;
 	/** Owner message for a fresh outing from a closed campaign on the same assignment. */
 	startCampaign?(
 		task: Parameters<TaskLedgerView["startDraft"]>[0],
-		request: Parameters<TaskLedgerView["startDraft"]>[1] & {
+		request: Parameters<NonNullable<TaskLedgerView["startNextCampaign"]>>[1] & {
 			from: string;
 			text: string;
 		},
@@ -52,8 +57,7 @@ export interface TaskLedgerView {
 		taskId: string,
 		conversationId?: string,
 	): Promise<{ draftSource?: string } | undefined>;
-	/** Managers only. Newest dispatch first. Repeat filters with the cursor. Match the
-	 * agent, saved brief, opening and optionally closing. Numbers count admissions only. */
+	/** Managers only. Newest dispatch first. Repeat filters with the cursor. Match the agent, saved brief, opening and optionally closing. Numbers count admissions only. */
 	listCampaignsPage?(
 		filter: Parameters<NonNullable<TaskLedgerView["listClosingsPage"]>>[0] & {
 			includeClosings?: boolean;
@@ -127,8 +131,7 @@ export interface TaskLedgerView {
 		suggestedSchedule: string;
 		futureWork: string;
 	}): Promise<{ id: string; taskId: string; conversationId: string }>;
-	/** Owner only. Pin a task and check the surface login inside the ledger transaction.
-	 * Changing a slot also requires the confirmation id and task revision shown. */
+	/** Owner only. Pin a task and check the surface login inside the ledger transaction. Changing a slot also requires the confirmation id and task revision shown. */
 	ownerStanding?(guard: {
 		taskId: string;
 		schedule?: { id: string; taskVersion: number };
@@ -145,8 +148,7 @@ export interface TaskLedgerView {
 		| "standingRequest"
 		| "listStandingRequestsPage"
 	>;
-	/** Owner only. Use a fresh request UUID. An optional explicit campaign is the
-	 * origin to protect from premature closing, never a choice of work to transfer. */
+	/** Owner only. Use a fresh request UUID. An optional explicit campaign is the origin to protect from premature closing, never a choice of work to transfer. */
 	requestStanding?(input: {
 		taskId: string;
 		requestId: string;
@@ -161,9 +163,8 @@ export interface TaskLedgerView {
 		request: { id: string; version: number },
 		decision: "refuse" | "cancel",
 	): ReturnType<NonNullable<TaskLedgerView["requestStanding"]>>;
-	/** Owner only. Confirm the request and task revisions shown. Pick one actual open
-	 * campaign, or null if none is open. A source closed after finishing all work
-	 * is also valid. Save timing in the host zone; this operation never dispatches. */
+	/** Owner only. Confirm the request and task revisions shown. Pick one actual open campaign, or null if none is open.
+	 * A source closed after finishing all work is also valid. Save timing in the host zone; this operation never dispatches. */
 	confirmStanding?(input: {
 		id: string;
 		version: number;
@@ -245,9 +246,8 @@ export interface TaskLedgerView {
 			>[];
 		} & ({ more: true; cursor: string } | { more: false; cursor?: never })
 	>;
-	/** Owner only. Pin one campaign (null for the standing board) for a request.
-	 * Check login before calling, recheck after start reservation outside SQL, and
-	 * veto synchronously at dispatch. checkSession may lock the surface's login row. */
+	/** Owner only. Pin one campaign (null for the standing board) for a request. Check login before calling,
+	 * recheck after start reservation outside SQL, and veto synchronously at dispatch. checkSession may lock the surface's login row. */
 	ownerTodos?(guard: {
 		taskId: string;
 		conversationId: string | null;
