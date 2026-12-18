@@ -580,12 +580,14 @@ describeDb("coordinator task_todo", () => {
 		expect(late).toMatchObject({ code: "denied" });
 		expect(early).toBe(true);
 		expect(await call).toMatchObject({ isError: true });
-		expect(h.runtime.stops).toEqual([h.runtime.turns.at(-1)?.channel]);
+		const channel = h.runtime.turns.at(-1)?.channel;
+		if (!channel) throw new Error("missing dispatched channel");
+		expect(h.runtime.stops).toEqual([channel]);
 		expect(await h.book.todo?.(item.id)).toMatchObject({
 			result: null,
 			version: 2,
 		});
-		expect((await run(start)).isError).toBe(true);
+		expect((await run({ ...start, version: 2 })).isError).toBe(true);
 	});
 
 	test("campaign opt-out, non-coordinator, worker, group and false homes never register it", async () => {
