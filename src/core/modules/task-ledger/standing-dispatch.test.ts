@@ -10,7 +10,12 @@ import { ServiceRegistry } from "../../registry/services.ts";
 import { PERSONAL_TARGET } from "../../shared/personal-target.ts";
 import { describeDb, requireDatabase } from "../../testing/database.ts";
 import { draftHost } from "../../testing/fixtures/draft-host.ts";
-import type { Recurrence } from "../schedules/recurrence.ts";
+import {
+	nextStandingRun,
+	type Recurrence,
+	type StandingRecurrence,
+	type Weekday,
+} from "../schedules/recurrence.ts";
 import { Scheduler } from "../schedules/scheduler.ts";
 import type { TaskSummary } from "./ledger.ts";
 import { ledgerService } from "./service.ts";
@@ -102,7 +107,7 @@ async function tick(
 async function confirm(
 	h: Host,
 	task: TaskSummary,
-	schedules: Recurrence[],
+	schedules: StandingRecurrence[],
 	source: string | null = null,
 ) {
 	const request = must(
@@ -129,8 +134,68 @@ async function confirm(
 	return { input, task: must(await h.book.get(task.id)) };
 }
 
+test("last weekday uses the local calendar, strict cutoff and existing DST gap/fold rules", () => {
+	function next(weekday: Weekday, time: string, zone: string, after: string) {
+		return nextStandingRun(
+			{ kind: "monthly-last-weekday", weekday, time },
+			new Date(after),
+			zone,
+		);
+	}
+	expect(
+		next("thu", "16:00", "Asia/Taipei", "2024-02-29T07:59:59.999Z"),
+	).toEqual(new Date("2024-02-29T08:00Z"));
+	expect(next("thu", "16:00", "Asia/Taipei", "2024-02-29T08:00Z")).toEqual(
+		new Date("2024-03-28T08:00Z"),
+	);
+	expect(
+		next("sun", "23:30", "America/Los_Angeles", "2024-01-01T07:00Z"),
+	).toEqual(new Date("2024-01-01T07:30Z"));
+	expect(
+		next("sun", "23:30", "America/Los_Angeles", "2024-01-01T07:30Z"),
+	).toEqual(new Date("2024-01-29T07:30Z"));
+	expect(next("sun", "02:30", "Europe/Berlin", "2024-03-01T00:00Z")).toEqual(
+		new Date("2024-03-31T01:30Z"),
+	);
+	expect(next("sun", "02:30", "Europe/Berlin", "2024-10-01T00:00Z")).toEqual(
+		new Date("2024-10-27T00:30Z"),
+	);
+	expect(next("sun", "02:30", "Europe/Berlin", "2024-10-27T00:30Z")).toEqual(
+		new Date("2024-11-24T01:30Z"),
+	);
+});
+
 describeDb("standing dispatch on the host scheduler", () => {
 	afterEach(shutdown);
+	test("the winning scheduler advances from the fifth to the fourth Friday in the confirmed zone", async () => {
+		const h = await boot();
+		const zone = timeZone();
+		const pool = new SQL(requireDatabase());
+		try {
+			const other = await competitor(h, pool);
+			setTimeZone("America/New_York");
+			setSystemTime(new Date("2024-03-01T00:00Z"));
+			const { task, input } = await confirm(
+				h,
+				await h.book.create({ assignee: "scout" }),
+				[{ kind: "monthly-last-weekday", weekday: "fri", time: "16:00" }],
+			);
+			const live = async () => (await h.book.standingSchedules?.(task.id))?.[0];
+			expect((await live())?.nextRun).toEqual(new Date("2024-03-29T20:00Z"));
+			setTimeZone("UTC");
+			await tick([h, other], new Date("2024-03-29T20:00Z"));
+			expect(h.runtime.turns).toHaveLength(1);
+			await h.book.confirmStanding?.(input);
+			expect((await live())?.nextRun).toEqual(new Date("2024-04-26T20:00Z"));
+			await h.book.changeStandingSchedule?.(task.id, 0, "pause");
+			await tick([h], new Date("2024-04-26T20:00Z"));
+			expect(h.runtime.turns).toHaveLength(1);
+		} finally {
+			setSystemTime();
+			setTimeZone(zone);
+			await pool.close();
+		}
+	});
 	test("an explicit owner repeat of a closed scheduled draft needs no manual start and preserves its confirmed brief", async () => {
 		const h = await boot();
 		const draft = await h.book.create({

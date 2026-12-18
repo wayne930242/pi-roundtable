@@ -1,6 +1,6 @@
 import type { SQL, TransactionSQL } from "bun";
 import type { Migration } from "../../db/migrations.ts";
-import { nextRun } from "../schedules/recurrence.ts";
+import { nextStandingRun } from "../schedules/recurrence.ts";
 import type { Actor } from "./access.ts";
 import {
 	TaskLedgerError,
@@ -71,7 +71,7 @@ export const standingDispatchMigration: Migration = {
 		for (const row of confirmed) {
 			const { id, schedules, timeZone } = row.settings;
 			const runs = schedules.map((recurrence) => {
-				const at = nextRun(recurrence, row.decided_at, timeZone);
+				const at = nextStandingRun(recurrence, row.decided_at, timeZone);
 				if (!at) throw new TaskLedgerError("invalid");
 				return at;
 			});

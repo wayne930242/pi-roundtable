@@ -2,9 +2,10 @@ import { isDeepStrictEqual } from "node:util";
 import type { TransactionSQL } from "bun";
 import { timeZone, zonedStamp } from "../../kernel/time.ts";
 import {
-	nextRun,
+	monthlyLastWeekday,
+	nextStandingRun,
 	parseRecurrence,
-	type Recurrence,
+	type StandingRecurrence,
 } from "../schedules/recurrence.ts";
 import {
 	type Actor,
@@ -31,10 +32,13 @@ function required(value: string) {
 
 /** Accept actual, unambiguous schedule settings, not natural language, relative
  * tool input, destinations, or instructions. Do not recompute time on replay. */
-function timing(input: Recurrence): Recurrence {
+function timing(input: StandingRecurrence): StandingRecurrence {
 	const now = new Date();
-	let parsed: Recurrence;
+	let parsed: StandingRecurrence;
 	switch (input?.kind) {
+		case "monthly-last-weekday":
+			parsed = monthlyLastWeekday(input.weekday, input.time);
+			break;
 		case "once": {
 			const { date, time, instant } = input;
 			parsed = parseRecurrence(
@@ -186,7 +190,7 @@ export async function transfer(
 	// arrive after a one-time schedule has elapsed, or after a zone change.
 	const now = new Date();
 	const runs = schedules.map((schedule) => {
-		const next = nextRun(schedule, now);
+		const next = nextStandingRun(schedule, now);
 		if (
 			!next ||
 			(schedule.kind === "once" &&

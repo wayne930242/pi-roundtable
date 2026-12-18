@@ -1,5 +1,4 @@
 // The plugin author's stable entry; internals remain behind package exports.
-
 export {
 	AGENT_SERVER_PRIORITY,
 	OWNER_TARGET,
@@ -372,6 +371,7 @@ export {
 	type SkillSet,
 	type SkillSource,
 	type SkillVersion,
+	type StandingRecurrence,
 	type TaskChange,
 	type TaskLedger,
 	TaskLedgerError,

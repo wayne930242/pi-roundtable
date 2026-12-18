@@ -1,4 +1,8 @@
-import type { Recurrence, TaskLedgerView, Weekday } from "pi-roundtable";
+import type {
+	StandingRecurrence,
+	TaskLedgerView,
+	Weekday,
+} from "pi-roundtable";
 import type {
 	StandingConfirmInput,
 	StandingRequestInput,
@@ -75,13 +79,16 @@ function weekday(day: unknown): Weekday {
 
 /** Check the wire shape here. The ledger validates calendar dates and computes
  * first runs in the host zone only on the first successful confirmation. */
-function timing(input: unknown): Recurrence {
+function timing(input: unknown): StandingRecurrence {
 	if (!input || typeof input !== "object" || Array.isArray(input))
 		throw invalid();
 	const fields = input as Record<string, unknown>;
 	const { kind, weekdays } = fields;
 	const time = requiredText(fields, "time");
 	switch (kind) {
+		case "monthly-last-weekday":
+			only(fields, "kind", "time", "weekday");
+			return { kind, time, weekday: weekday(fields.weekday) };
 		case "once":
 			only(fields, "kind", "time", "date", "instant");
 			return {
