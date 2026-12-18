@@ -82,7 +82,7 @@ describeDb("manual standing handoff", () => {
 			const input = start(edited);
 			const next = await ok<TaskTurnView>(await post(repeat, input));
 			expect(next.status).toBe("answered");
-			expect(app.turns.at(-1)?.agent.name).toBe(assignee);
+			expect(app.turns.at(-1)?.agent?.name).toBe(assignee);
 			expect(app.turns.at(-1)?.text).toContain(document);
 			expect(app.turns.at(-1)?.text).not.toMatch(
 				/initial draft|unconfirmed edit/,
