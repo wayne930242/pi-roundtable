@@ -1,6 +1,6 @@
 import type { TurnConversation, TurnRequest } from "../domain/ports.ts";
 import { isTodoChannel } from "../domain/task-channel.ts";
-import { todoSupport } from "../domain/todo-runtime.ts";
+import { coordinatorSupport, todoSupport } from "../domain/todo-runtime.ts";
 import type { OwnerIdentity } from "../identity/owner-identity.ts";
 import type { ConfirmationGate } from "./extensions/confirmation-gate.ts";
 import { loadsMemory } from "./extensions/private-memory.ts";
@@ -31,6 +31,8 @@ export function selectTurn(
 	const tools = session.getAllTools();
 	const registered = new Set(tools.map((tool) => tool.name));
 	const isolated = isTodoChannel(request.channel);
+	if (isolated && request.agent)
+		coordinatorSupport.itemSignals.get(request.agent)?.throwIfAborted();
 	// Pi keeps the first registration on a name clash. Do not select an
 	// unrelated package's todo for the ledger, even if it loaded first.
 	const todo = tools.find((tool) => tool.name === "todo");
@@ -43,6 +45,14 @@ export function selectTurn(
 			(!ledger || todo.sourceInfo.path !== `<inline:${ledger.name}>`)
 		)
 			registered.delete("todo");
+	}
+	const coordinator = tools.find((tool) => tool.name === "task_todo");
+	if (coordinator) {
+		const ledger = factory.plan.tools.find((tool) =>
+			coordinatorSupport.tools.has(tool),
+		);
+		if (ledger && coordinator.sourceInfo.path !== `<inline:${ledger.name}>`)
+			registered.delete("task_todo");
 	}
 	// The speaker's tier limits the tools.
 	const { tier } = request.speaker;
