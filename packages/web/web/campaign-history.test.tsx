@@ -130,7 +130,12 @@ afterAll(async () => {
 	await releaseDom();
 	Reflect.set(globalThis, "EventSource", events);
 });
-async function boot(width = 1440, key = "task:entry", campaigns = true) {
+async function boot(
+	width = 1440,
+	key = "task:entry",
+	campaigns = true,
+	initial = base,
+) {
 	viewport(width);
 	store.dispatch({
 		type: "ready",
@@ -144,7 +149,7 @@ async function boot(width = 1440, key = "task:entry", campaigns = true) {
 		"",
 		`/app/tasks/${encodeURIComponent(key)}`,
 	);
-	task = base;
+	task = initial;
 	reads.length = posts.length = 0;
 	read = () => undefined;
 	send = () => json({ session: old, version: 4, status: "answered" });
@@ -226,6 +231,7 @@ async function boot(width = 1440, key = "task:entry", campaigns = true) {
 			if (path === `api/tasks/entry/sessions/${link.conversationId}/history`)
 				return json({
 					session: link,
+					...(link === old && campaigns && { campaignClosed: true }),
 					messages: [
 						{
 							id: "reply",
@@ -244,6 +250,100 @@ async function boot(width = 1440, key = "task:entry", campaigns = true) {
 	await page.render(<App />);
 	await page.act(() => Bun.sleep(20));
 }
+
+function noOrdinarySend() {
+	expect(
+		get(".task-detail textarea")?.getAttribute("aria-label"),
+	).toBeUndefined();
+	expect(button("Wake and send")?.textContent).toBeUndefined();
+}
+
+test("Merlin card's raw conversation URL requires an explicit choice even when a newer campaign exists", async () => {
+	await boot(390, old.conversationId);
+	expect(get(".task-content")?.textContent).toContain("Thread old");
+	noOrdinarySend();
+	expect(button("Do it again · New campaign")).toBeDefined();
+	await click("Follow up in campaign 1");
+	await type(".campaign-footer textarea", "  Which table?  ");
+	await click("Do it again · New campaign");
+	expect((get(".campaign-footer textarea") as HTMLTextAreaElement).value).toBe(
+		"",
+	);
+	await page.act(() => navigate("tasks", "campaigns:entry:old"));
+	await click("Follow up in campaign 1");
+	expect((get(composer) as HTMLTextAreaElement).value).toBe("  Which table?  ");
+	await page.act(() => navigate("tasks", old.conversationId));
+	expect(posts).toEqual([]);
+	await click("Send");
+	expect(posts).toMatchObject([
+		{ path: `${root}/old/followup`, body: { text: "  Which table?  " } },
+	]);
+});
+
+test("the task row and its default conversation never send ordinary speech to a closed outing", async () => {
+	await boot(1440, "task:entry", true, {
+		...base,
+		sessions: [session("unused"), old],
+	});
+	expect(get(".task-content")?.textContent).toContain("Thread old");
+	await page.click(get(".work-index .task-row"));
+	expect(window.location.pathname).toBe("/app/tasks/old");
+	noOrdinarySend();
+	await click("Do it again · New campaign");
+	await type(".campaign-footer textarea", "Recalculate");
+	send = () => {
+		task = { ...task, version: 5, sessions: [...task.sessions, next] };
+		return json({ session: next, version: 5, status: "answered" });
+	};
+	await click("Send");
+	expect(posts).toMatchObject([
+		{ path: `${root}/old/again`, body: { text: "Recalculate" } },
+	]);
+	expect(get(".task-content")?.textContent).toContain("Thread next");
+});
+
+test("a delayed or denied direct closing check never falls back to a generic composer", async () => {
+	await boot(390, "latest");
+	expect(button("Wake and send")).toBeDefined();
+	const pending = Promise.withResolvers<Response>();
+	read = (path) => (path === `${root}/old` ? pending.promise : undefined);
+	await page.act(() => navigate("tasks", old.conversationId));
+	noOrdinarySend();
+	await page.act(() => pending.resolve(json({}, 404)));
+	noOrdinarySend();
+	expect(get(".campaign-mode")?.textContent).toBeUndefined();
+	expect(posts).toEqual([]);
+});
+
+test("closing while composing preserves unclassified text without choosing or dispatching a mode", async () => {
+	await boot(390, "latest");
+	await type(".task-detail textarea", "Check the total");
+	read = (path) => {
+		if (path === "api/tasks/entry/sessions/latest/history")
+			return json({ session: latest, messages: [], campaignClosed: true });
+		if (path === `${root}/latest`)
+			return json({
+				...row(latest, 2),
+				total: 2,
+				closed: true,
+				closing: { ...report, ...latest },
+			});
+	};
+	await page.act(() => tapFrame({ type: "changed" }));
+	noOrdinarySend();
+	expect(button("Start knight")?.textContent).toBeUndefined();
+	expect(page.container.textContent).toContain("Check the total");
+	await click("Follow up in campaign 2");
+	await click("Restore draft");
+	expect((get(".campaign-footer textarea") as HTMLTextAreaElement).value).toBe(
+		"Check the total",
+	);
+	await click("Do it again · New campaign");
+	expect((get(".campaign-footer textarea") as HTMLTextAreaElement).value).toBe(
+		"",
+	);
+	expect(posts).toEqual([]);
+});
 
 test("desktop: search, include closings, reset cursors and inspect an off-page closing without dispatch", async () => {
 	await boot();

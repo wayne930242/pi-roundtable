@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { TaskSummary } from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
+import { until } from "../testing/app-fixture.ts";
 import { rest } from "../testing/e-host.ts";
 import { bootHandoff } from "../testing/work-handoff-host.ts";
 
@@ -129,6 +130,118 @@ describeDb("owner campaign history and explicit submissions", () => {
 		});
 		for (const id of [unused.id, legacy.id])
 			expect((await read(`${root}/${id}`)).status).toBe(404);
+	});
+	test("history identifies the closed link without exposing its receipt; live and legacy links still accept speech", async () => {
+		const closed = await prepare();
+		const live = await prepare(closed.task);
+		const { task, id: legacy } = await prepare(live.task);
+		const sql = app.host.context.database();
+		await sql`UPDATE ledger_events SET campaign_enabled=false WHERE conversation_id=${legacy}`;
+		await run(closed.id, "check", true);
+		await run(live.id, "still open");
+		await run(legacy, "older conversation");
+		const root = `tasks/${task.id}/sessions`;
+		const before = app.turns.length;
+		for (const id of [live.id, legacy]) {
+			expect(await get(`${root}/${id}/history`)).not.toHaveProperty(
+				"campaignClosed",
+			);
+			expect((await read(`${root}/${id}/send`, input(task, id))).status).toBe(
+				200,
+			);
+		}
+		expect(app.turns.slice(before).map((turn) => turn.text)).toEqual([
+			live.id,
+			legacy,
+		]);
+		expect(await app.book.campaign?.(legacy)).toBeUndefined();
+		const page = await get(`${root}/${closed.id}/history`);
+		expect(JSON.stringify(page)).not.toContain(report.evidence);
+		expect(page).toHaveProperty("campaignClosed", true);
+	});
+	for (const action of ["send", "resume"] as const)
+		test(`a stale ${action} cannot wake a closed campaign, record speech or reopen the task`, async () => {
+			const { task, id } = await prepare();
+			await run(id, "check", true);
+			const source =
+				action === "resume"
+					? await app.book.change(task, { kind: "complete" })
+					: task;
+			const before = app.turns.length;
+			const history = await app.book.history(id);
+			const response = await read(
+				`tasks/${task.id}/sessions/${id}/${action}`,
+				input(source, "stale speech"),
+			);
+			expect(app.turns.slice(before).map((turn) => turn.text)).toEqual([]);
+			expect(response.status).toBe(409);
+			expect(await app.book.history(id)).toEqual(history);
+			expect(await app.book.get(task.id)).toEqual(source);
+		});
+	test("a campaign closes after the ordinary send was reserved but before the queue releases it", async () => {
+		const { task, id } = await prepare();
+		const handle = await app.team.taskConversation?.(app.speaker, app.book, id);
+		if (!handle) throw new Error("missing conversation");
+		const busy = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		app.controls.during = async ({ agent, channel, speaker, text }) => {
+			if (text !== "original") return;
+			busy.resolve();
+			await finish.promise;
+			await app.ledger
+				.forTurn({ agent, channel, speaker })
+				.closeCampaign?.(report);
+		};
+		const original = handle.run("original");
+		await busy.promise;
+		const before = app.turns.length;
+		const body = input(task, "queued stale speech");
+		const send = read(`tasks/${task.id}/sessions/${id}/send`, body);
+		try {
+			const sql = app.host.context.database();
+			await until(
+				async () =>
+					(
+						await sql`SELECT 1 FROM ledger_turn_requests WHERE conversation_id=${id} AND request_id=${body.requestId} AND pending`
+					)[0],
+			);
+		} finally {
+			finish.resolve();
+			await Promise.allSettled([original, send]);
+		}
+		expect((await original).ok).toBe(true);
+		expect(await app.book.closing?.(task.id, id)).toMatchObject(report);
+		expect(app.turns.slice(before).map((turn) => turn.text)).toEqual([]);
+		expect((await send).status).toBe(409);
+		expect(
+			(await app.book.history(id))?.messages.map((message) => message.text),
+		).toEqual(["original", "done"]);
+	}, 15000);
+	test("only the exact stop can interrupt a follow-up in a closed campaign", async () => {
+		const { task, id } = await prepare();
+		await run(id, "check", true);
+		const question = input(task, "hold-open question");
+		const request = read(
+			`tasks/${task.id}/campaign-history/${id}/followup`,
+			question,
+		);
+		const stop = async (requestId: string) =>
+			(
+				await read(`tasks/${task.id}/sessions/${id}/stop`, {
+					assignmentVersion: task.assignmentVersion,
+					requestId,
+				})
+			).json();
+		const channel = `agenttask:${id}`;
+		try {
+			await until(async () => app.pending.get(channel));
+			expect(await stop(crypto.randomUUID())).toEqual({ stopped: false });
+			expect(await stop(question.requestId)).toEqual({ stopped: true });
+		} finally {
+			app.pending.get(channel)?.({ ok: true, text: "cleanup" });
+			await request;
+		}
+		expect(await (await request).json()).toMatchObject({ status: "stopped" });
 	});
 	for (const draft of [false, true])
 		test(`follow-up stays closed; racing and replayed fresh requests spend one outing (draft=${draft})`, async () => {

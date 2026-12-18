@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { TurnRequest } from "pi-roundtable";
 import { describeDb, partial } from "pi-roundtable/testing";
+import type { TaskTurnView } from "../api-types.ts";
 import { rest } from "../testing/e-host.ts";
 import { bootHandoff } from "../testing/work-handoff-host.ts";
 
@@ -127,17 +128,28 @@ describeDb("campaign follow-up attribution", () => {
 			});
 			expect(prompts[0]).toContain(instruction);
 			expect((await request(`${session}/send`, input("ordinary"))).status).toBe(
-				200,
+				409,
 			);
+			expect(app.turns).toHaveLength(2);
+			expect(await cached?.()).not.toContain(instruction);
+			const again = await request(`${campaign}/again`, input("new outing"));
+			expect(again.status).toBe(200);
+			const { session: fresh, version } = (await again.json()) as TaskTurnView;
+			expect(fresh.conversationId).not.toBe(id);
 			expect(
-				(await request(`${campaign}/again`, input("new outing"))).status,
+				(
+					await request(`${root}/sessions/${fresh.conversationId}/send`, {
+						...input("ordinary"),
+						version,
+					})
+				).status,
 			).toBe(200);
 			expect(prompts).toHaveLength(3);
 			for (const prompt of prompts.slice(1))
 				expect(prompt).not.toContain(instruction);
 			expect(app.turns.slice(2).map((turn) => turn.text)).toEqual([
-				"ordinary",
 				"new outing",
+				"ordinary",
 			]);
 			expect(await app.book.closing?.(task.id, id)).toMatchObject(closing);
 		} finally {
