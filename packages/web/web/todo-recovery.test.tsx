@@ -257,6 +257,8 @@ async function boot(route = key, legacy = false, width = 390) {
 			return json({ todos: [entry, other], total: 2, more: false });
 		if (path === item) return json(entry);
 		if (path === `${board}/units`) return json(other);
+		if (path === `${completed}/units`)
+			return json({ ...done, id: other.id, title: other.title });
 		if (path.endsWith("/discussion"))
 			return json({ threadId: null, comments: [], more: false });
 		if (path === completed)
@@ -385,6 +387,47 @@ test("a failed campaign recheck cannot discard a sibling's live stop or pass it 
 	expect(button("Stop")).toBeUndefined();
 	expect(posts).toHaveLength(2);
 });
+
+for (const route of [
+	key,
+	"standing-todo:book:units",
+	"completed-todos:book:units",
+]) {
+	test(`a Files recheck of ${route} cannot revoke another stop or revive a denied draft`, async () => {
+		await boot();
+		const pending = Promise.withResolvers<Response>();
+		send = (path) =>
+			path.endsWith("/start") ? pending.promise : json({ stopped: true });
+		await type("private draft");
+		await click("Start work");
+		const requestId = posts[0]?.body.requestId;
+		if (route !== key) await go(route);
+		const missing =
+			route === key
+				? item
+				: route.startsWith("standing-")
+					? `${root}/todos/units`
+					: `${completed}/units`;
+		read = (path) => (path === missing ? json({}, 404) : undefined);
+		reads.length = 0;
+		await page.act(() => navigate("workspace"));
+		await page.act(() => Bun.sleep(20));
+		const returned = get(".topbar .work-back")?.getAttribute("href");
+		const probed = reads.some((url) => url.pathname === missing);
+		read = () => undefined;
+		await go(key);
+		await click("Refresh to-dos");
+		expect(button("Stop")?.disabled).toBe(false);
+		expect(button("Start work")).toBeUndefined();
+		expect(draft()).toBe(route === key ? "" : "private draft");
+		expect(probed).toBe(!route.startsWith("standing-"));
+		expect(returned).toBe(hrefFor("tasks"));
+		await click("Stop");
+		await page.act(() => pending.resolve(json({ status: "stopped" })));
+		expect(posts).toHaveLength(2);
+		expect(posts[1]).toEqual({ path: `${item}/stop`, body: { requestId } });
+	});
+}
 
 for (const route of [
 	key,
