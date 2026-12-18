@@ -89,6 +89,8 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"The task stays as it was.": "任務維持原狀。",
 	"Check the request. No change was sent again.":
 		"請核對申請狀態，系統沒有重送。",
+	"The suggested knight was replaced by another knight with the same name. Choose a different knight.":
+		"原先建議的騎士已由另一位同名騎士取代，請改選其他騎士。",
 	"Check the document, knight and schedule dates and times.":
 		"請核對長期職責、指派的騎士、排程日期與時間。",
 	// Campaign history

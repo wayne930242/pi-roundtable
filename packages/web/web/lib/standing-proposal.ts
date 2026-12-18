@@ -246,7 +246,16 @@ export function useStandingProposal(
 				scope,
 				text:
 					error instanceof ApiFailure && error.status === 400
-						? t("Check the document, knight and schedule dates and times.")
+						? operation.action === "confirm" &&
+							operation.request.review?.assignee === operation.body.assignee &&
+							error.body !== null &&
+							typeof error.body === "object" &&
+							"reason" in error.body &&
+							error.body.reason === "suggested-knight-replaced"
+							? t(
+									"The suggested knight was replaced by another knight with the same name. Choose a different knight.",
+								)
+							: t("Check the document, knight and schedule dates and times.")
 						: t("Check the request. No change was sent again."),
 			});
 		} finally {

@@ -7,6 +7,7 @@ export class TaskLedgerError extends Error {
 			| "conflict"
 			| "invalid"
 			| "transition",
+		readonly reason?: "suggested-knight-replaced",
 	) {
 		super(`Task ledger: ${code}`);
 	}

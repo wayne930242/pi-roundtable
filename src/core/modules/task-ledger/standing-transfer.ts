@@ -204,12 +204,10 @@ export async function transfer(
 		throw new TaskLedgerError("conflict");
 	const source = await openSource(tx, actor, task, input.source);
 	const birth = await generation(tx, host, actor.team, assignee);
-	if (
-		!birth ||
-		(task.suggested_generation !== null &&
-			task.suggested_generation !== birth) ||
-		(task.assignee === assignee && task.assignee_generation !== birth)
-	)
+	if (!birth) throw new TaskLedgerError("invalid");
+	if (task.suggested_generation !== null && task.suggested_generation !== birth)
+		throw new TaskLedgerError("invalid", "suggested-knight-replaced");
+	if (task.assignee === assignee && task.assignee_generation !== birth)
 		throw new TaskLedgerError("invalid");
 	const runs = firstRuns(schedules);
 	const reassigned =

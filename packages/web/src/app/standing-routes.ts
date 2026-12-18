@@ -1,7 +1,8 @@
-import type {
-	StandingRecurrence,
-	TaskLedgerView,
-	Weekday,
+import {
+	type StandingRecurrence,
+	TaskLedgerError,
+	type TaskLedgerView,
+	type Weekday,
 } from "pi-roundtable";
 import type {
 	StandingConfirmInput,
@@ -13,6 +14,7 @@ import type {
 	StandingView,
 } from "../api-types.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
+import { json } from "../http.ts";
 import { bodyOf, requiredText } from "./api-http.ts";
 import { ownerTask } from "./owner-task.ts";
 import { invalid, missing, only, revision, taskUuid } from "./task-http.ts";
@@ -297,13 +299,24 @@ export class StandingRoutes {
 		const id = taskUuid(key);
 		if (action === "confirm") {
 			const input = confirmation(body);
-			return deliver(async () =>
-				project(
-					taskId,
-					await scoped().confirmStanding?.({ id, taskId, ...input }),
-					id,
-				),
-			);
+			try {
+				return await deliver(async () =>
+					project(
+						taskId,
+						await scoped().confirmStanding?.({ id, taskId, ...input }),
+						id,
+					),
+				);
+			} catch (error) {
+				// Only after deliver has rechecked owner access on the failed write.
+				if (
+					error instanceof TaskLedgerError &&
+					error.code === "invalid" &&
+					error.reason === "suggested-knight-replaced"
+				)
+					return json({ error: invalid().message, reason: error.reason }, 400);
+				throw error;
+			}
 		}
 		if (action !== "refuse" && action !== "cancel") throw missing();
 		only(body, "version");
