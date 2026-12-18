@@ -327,6 +327,42 @@ async function edit() {
 	await choose("first");
 }
 
+for (const [assignee, assignmentVersion, current] of [
+	["scribe", 1, true],
+	["guide", 2, false],
+	["scribe", 3, false],
+] as const) {
+	test(`owner sees origin work but only the current assignment can continue: ${assignee} v${assignmentVersion}`, async () => {
+		task = { ...base, assignee, assignmentVersion };
+		override = (path, query) => {
+			if (!path.endsWith("/second/todos")) return;
+			if ((query.get("history") === "1") === current) return;
+			return json({
+				todos: [
+					{
+						id: "open",
+						title: "Origin work",
+						progress: { status: "pending" },
+						assignee: "scribe",
+						result: null,
+						completedAt: null,
+					},
+				],
+				total: 1,
+				more: false,
+			});
+		};
+		await boot();
+		expect(get(".standing-origin")?.textContent).toContain("Origin work");
+		expect(button(review)).toBeDefined();
+		expect(
+			page.container.textContent.includes(
+				"The requesting campaign can continue work",
+			),
+		).toBe(current);
+	});
+}
+
 test("a prior assignment counts and previews only unfinished history across pages", async () => {
 	task = { ...base, assignmentVersion: 3 };
 	const item = {
