@@ -130,16 +130,20 @@ export function useStandingProposal(
 			board.revocations.get(key) === token
 		);
 	};
-	function finish(operation: StandingAction) {
+	const retries = board.standingRetries;
+	function finish(operation: StandingAction, found = false) {
 		if (operation.action !== "request")
 			board.standingDrafts.delete(operation.request.id);
+		else if (board.revocations.get(key) === token)
+			retries.get(key)?.delete(operation.body.conversationId);
 		if (!current()) return;
 		select(undefined);
 		set(undefined);
 		report({
 			scope,
-			text:
-				operation.action === "confirm"
+			text: found
+				? t("This request already exists. Check its status.")
+				: operation.action === "confirm"
 					? t("Standing task confirmed.")
 					: operation.action === "request"
 						? t("Request submitted.")
@@ -154,8 +158,8 @@ export function useStandingProposal(
 		if (
 			!current() ||
 			!rows ||
-			board.standingWrites.get(task.id)?.busy ||
-			board.standingWrites.get(task.id)?.operation !== write?.operation
+			write?.busy ||
+			board.standingWrites.get(task.id) !== write
 		)
 			return;
 		if (
@@ -163,6 +167,16 @@ export function useStandingProposal(
 			(write ||
 				(operation.action !== "request" &&
 					!rows.some((row) => sameRequest(row, operation.request))))
+		)
+			return;
+		const retry =
+			operation.action === "request"
+				? retries.get(key)?.get(operation.body.conversationId)
+				: undefined;
+		if (
+			operation.action === "request" &&
+			retry &&
+			operation.body.requestId !== retry
 		)
 			return;
 		const update = (next?: StandingWrite) => {
@@ -179,7 +193,7 @@ export function useStandingProposal(
 		try {
 			if (!recheck) {
 				try {
-					await submitStanding(
+					const result = await submitStanding(
 						grant,
 						task,
 						operation,
@@ -189,9 +203,10 @@ export function useStandingProposal(
 							uncertain = true;
 							checking.current = undefined;
 						},
+						!!retry,
 					);
 					uncertain = false;
-					finish(operation);
+					finish(operation, result === "found");
 					return;
 				} catch (error) {
 					if (!uncertain || !current()) throw error;
@@ -204,36 +219,63 @@ export function useStandingProposal(
 					}
 				}
 			}
-			let different = false;
+			let text = t("Check the request. No change was sent again.");
 			if (operation.action === "request") {
-				// The initiation key is not a request id. Only rediscover the inbox; never replay a write.
+				// The initiation key is not the request id. Never mint a second key
+				// just because the complete inbox is still missing this origin.
 				const fresh = await inbox(grant, task.id, controller.signal);
-				uncertain = !fresh.some(
-					(row) =>
-						row.agent === null &&
-						row.conversationId === (operation.body.conversationId ?? null),
-				);
+				if (!current()) return;
+				const { conversationId, requestId } = operation.body;
+				if (
+					fresh.some(
+						(row) =>
+							row.agent === null &&
+							row.conversationId === (conversationId ?? null),
+					)
+				) {
+					retries.get(key)?.delete(conversationId);
+					uncertain = false;
+				} else if (recheck) {
+					const keys =
+						retries.get(key) ?? new Map<string | undefined, string>();
+					keys.set(conversationId, requestId);
+					retries.set(key, keys);
+					uncertain = false;
+					text = t(
+						"No matching request was found. You can retry the original request.",
+					);
+				}
 			} else {
 				const result = await reconcile(grant, operation, controller.signal);
-				uncertain = result === "pending";
-				different = result === "different";
+				if (!current()) return;
 				if (result === "saved") {
+					uncertain = false;
 					finish(operation);
 					return;
 				}
-			}
-			if (current()) {
-				if (!uncertain) {
-					select(undefined);
-					set(undefined);
+				if (result === "pending") {
+					// Only a deliberate, successful exact check unlocks the form. The
+					// next gesture still goes through normal submit-time validation.
+					if (recheck) {
+						uncertain = false;
+						text = t(
+							"Still pending. Review the request before deciding again.",
+						);
+					}
+					report({ scope, text });
+					return;
 				}
-				report({
-					scope,
-					text: different
+				uncertain = false;
+				text =
+					result === "different"
 						? t("A different decision was recorded. Check this task.")
-						: t("Check the request. No change was sent again."),
-				});
+						: t("The request changed. Review it again.");
 			}
+			if (!uncertain) {
+				select(undefined);
+				set(undefined);
+			}
+			report({ scope, text });
 		} catch (error) {
 			if (!current()) return;
 			if (error instanceof ApiFailure && error.status === 404) {
@@ -280,6 +322,7 @@ export function useStandingProposal(
 		failed,
 		editing,
 		canPreview,
+		retryId: (cid?: string) => retries.get(key)?.get(cid),
 		check:
 			write && !write.busy
 				? () => void run(task, write.operation, true)

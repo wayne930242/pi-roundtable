@@ -462,7 +462,7 @@ test("phone: a campaign proposal without a coordinator review has no invented dr
 	expect(get(".campaign-thread")?.textContent).toContain(original.reason);
 	expect(button(open)).toBeUndefined();
 	expect(text()).not.toContain("Earlier audit complete");
-	await twice("Decline");
+	await twice("Keep as a regular task");
 	expect(posts).toEqual([{ path: `${exact}/refuse`, body: { version: 1 } }]);
 });
 

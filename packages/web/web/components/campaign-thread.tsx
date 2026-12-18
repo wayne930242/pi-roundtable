@@ -26,7 +26,7 @@ import {
 import { TextArea } from "./fields.tsx";
 import { Icon } from "./icons.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
-import { StandingProposal } from "./standing-proposal.tsx";
+import { StandingProposal, visibleRequests } from "./standing-proposal.tsx";
 import { TaskComposer, useTaskDrafts } from "./task-composer.tsx";
 import { TaskPortrait } from "./task-index.tsx";
 
@@ -192,15 +192,23 @@ export function CampaignThread({
 	const board = useWorkVisit()?.memory.board;
 	const key = campaignKey(task.id, cid);
 	const ready = !!record && !!history && "messages" in history;
+	const proposals =
+		standing && !standing.failed
+			? visibleRequests(standing.rows, cid)?.length
+			: 0;
 	useLayoutEffect(() => {
 		const box = scroll.current;
 		if (!ready || !board || !box) return;
 		box.scrollTop =
-			board.position.get(key) ?? (task.standingPending ? 0 : box.scrollHeight);
+			board.position.get(key) ?? (proposals ? 0 : box.scrollHeight);
+		const initial = box.scrollTop;
 		return () => {
-			board.position.set(key, box.scrollTop);
+			// The inbox can arrive after history. Its provisional bottom is not a
+			// reader's position, but a saved or manually chosen position still wins.
+			if (proposals !== undefined || box.scrollTop !== initial)
+				board.position.set(key, box.scrollTop);
 		};
-	}, [ready, board, key, task.standingPending]);
+	}, [ready, board, key, proposals]);
 	if (
 		denied ||
 		!chat ||

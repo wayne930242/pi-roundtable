@@ -1,17 +1,21 @@
 import type {
+	CampaignRow,
 	StandingRequestView,
 	TaskSummaryView,
 } from "../../src/api-types.ts";
 import { useCampaignRecord } from "../lib/campaign-history.ts";
 import { useConfig } from "../lib/config.ts";
 import { when } from "../lib/format.ts";
-import { installStyle } from "../lib/lazy-style.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { useStandingProposal } from "../lib/standing-proposal.ts";
+import { installStandingStyle } from "../lib/standing-style.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
-import css from "../styles/standing-proposal.css" with { type: "text" };
 import { CampaignTabs, useKnight } from "./campaign-history.tsx";
 import { Icon } from "./icons.tsx";
+import {
+	OtherOpenCampaigns,
+	useProposalCampaigns,
+} from "./standing-campaigns.tsx";
 import { StandingEditor } from "./standing-editor.tsx";
 import { StandingPreview, useUnfinished } from "./standing-preview.tsx";
 
@@ -46,7 +50,15 @@ export function standingReview(model?: Model) {
 		)
 	);
 }
-function Proposal({ model, row }: { model: Model; row: StandingRequestView }) {
+function Proposal({
+	model,
+	row,
+	campaigns,
+}: {
+	model: Model;
+	row: StandingRequestView;
+	campaigns?: CampaignRow[];
+}) {
 	const { state, open, canPreview } = model;
 	const { timeZone } = useConfig();
 	const phone = useHandoff()?.phone;
@@ -121,7 +133,6 @@ function Proposal({ model, row }: { model: Model; row: StandingRequestView }) {
 						<button
 							type="button"
 							className="secondary"
-							aria-label={t("Decline")}
 							disabled={state.busy}
 							onClick={() => state.submit({ action: "refuse", request: row })}
 						>
@@ -163,8 +174,19 @@ function Proposal({ model, row }: { model: Model; row: StandingRequestView }) {
 					</details>
 				</>
 			)}
+			<OtherOpenCampaigns open={campaigns} origin={row.conversationId} />
 		</>
 	);
+}
+export function visibleRequests(
+	rows: StandingRequestView[] | undefined,
+	cid?: string,
+) {
+	return cid
+		? rows?.filter(
+				(row) => row.conversationId === cid || row.conversationId === null,
+			)
+		: rows;
 }
 export function StandingProposal({
 	model,
@@ -175,13 +197,16 @@ export function StandingProposal({
 	cid?: string;
 	closed?: boolean;
 }) {
-	installStyle("standing-proposal", css);
+	installStandingStyle();
 	const { state, failed, rows, check } = model;
-	const current = cid
-		? rows?.filter(
-				(row) => row.conversationId === cid || row.conversationId === null,
-			)
-		: rows;
+	const current = visibleRequests(rows, cid);
+	const retryId = model.retryId(cid);
+	const { open } = useProposalCampaigns(
+		state,
+		model.canPreview &&
+			state.task.sessions.length > 1 &&
+			!!current?.some((row) => row.conversationId !== null),
+	);
 	return (
 		<div className="standing-proposals">
 			{state.notice && <p role="status">{state.notice}</p>}
@@ -191,26 +216,32 @@ export function StandingProposal({
 				<p role="status">{t("Loading…")}</p>
 			) : current.length ? (
 				current.map((row) => (
-					<Proposal key={`${row.id}:${row.version}`} model={model} row={row} />
+					<Proposal
+						key={`${row.id}:${row.version}`}
+						model={model}
+						row={row}
+						campaigns={open}
+					/>
 				))
 			) : (
 				!closed && (
 					<button
 						className="secondary"
 						type="button"
+						key={retryId ?? "new"}
 						disabled={state.busy}
 						onClick={() =>
 							state.submit({
 								action: "request",
 								body: {
-									requestId: crypto.randomUUID(),
+									requestId: retryId ?? crypto.randomUUID(),
 									...(cid && { conversationId: cid }),
 								},
 							})
 						}
 					>
 						<Icon name="refresh" size={16} />
-						{t("Request standing task")}
+						{retryId ? t("Retry request") : t("Request standing task")}
 					</button>
 				)
 			)}
