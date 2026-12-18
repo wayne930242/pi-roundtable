@@ -204,7 +204,7 @@ export async function applyChange(
 		throw new TaskLedgerError("denied");
 	const status = transition(task.status, kind, actor.manager);
 	let projection: TaskProjection | undefined;
-	let standingBrief: { document: string; briefVersion: number } | undefined;
+	let repeatBrief: { document: string; briefVersion?: number } | undefined;
 	if (
 		kind === "assign" ||
 		kind === "complete" ||
@@ -240,6 +240,15 @@ export async function applyChange(
 		// A standing confirmation also authorizes a fresh outing when the
 		// initial link was stopped before dispatch or predates campaigns.
 		const initial = task.work?.initial;
+		// Slot zero retains the confirmed assignment and brief revision even
+		// after all timings expire or are removed. Never read a later edit.
+		if (opening?.again && task.standing_request_id) {
+			[repeatBrief] =
+				await tx`SELECT d.settings->>'document' AS document, s.brief_version AS "briefVersion"
+				FROM ledger_standing_decisions d JOIN ledger_standing_schedules s USING(request_id)
+				WHERE d.request_id=${task.standing_request_id} AND d.status='confirmed'
+				AND s.slot=0 AND s.assignment_version=${task.assignment_version} AND d.settings->>'assignee'=${task.assignee}`;
+		}
 		if (opening?.from !== undefined) {
 			// The closed outing, not an arbitrary prepared link, must still belong
 			// to this assignment. An owner message cannot first-start a draft.
@@ -251,27 +260,22 @@ export async function applyChange(
 				AND e.conversation_id=${opening.from} AND e.session_agent=${task.assignee}
 				AND e.assignment_version=${task.assignment_version}`;
 			if (!source) throw new TaskLedgerError("conflict");
-			// The decision, not the latest draft edit or its original one-off
-			// confirmation, binds this assignment even after every slot is spent.
-			if (task.standing_request_id) {
-				[standingBrief] =
-					await tx`SELECT d.settings->>'document' AS document, s.brief_version AS "briefVersion"
-					FROM ledger_standing_decisions d JOIN ledger_standing_schedules s USING(request_id)
-					WHERE d.request_id=${task.standing_request_id} AND d.status='confirmed'
-					AND s.slot=0 AND s.assignment_version=${task.assignment_version} AND d.settings->>'assignee'=${task.assignee}`;
-			}
-			if (task.work && !initial && !standingBrief)
+			if (task.work && !initial && !repeatBrief)
 				throw new TaskLedgerError("conflict");
 		} else if (opening?.again) {
-			if (
-				!host.campaigns ||
-				initial?.assignmentVersion !== task.assignment_version ||
-				(!task.standing_request_id &&
+			if (!host.campaigns || !initial) throw new TaskLedgerError("conflict");
+			if (task.standing_request_id) {
+				if (!repeatBrief) throw new TaskLedgerError("conflict");
+			} else {
+				if (
+					initial.assignmentVersion !== task.assignment_version ||
 					!(
 						await tx`SELECT 1 FROM ledger_campaigns WHERE conversation_id = ${initial.conversationId}`
-					).length)
-			)
-				throw new TaskLedgerError("conflict");
+					).length
+				)
+					throw new TaskLedgerError("conflict");
+				repeatBrief = { document: task.description };
+			}
 		} else if (
 			opening
 				? !task.work || initial
@@ -287,11 +291,11 @@ export async function applyChange(
 				task.assignee_generation
 		)
 			throw new TaskLedgerError("invalid");
+		const document = repeatBrief?.document ?? task.description;
 		if (
 			opening &&
 			opening.from === undefined &&
-			(!task.description.trim() ||
-				Buffer.byteLength(task.description) > 1024 * 1024)
+			(!document.trim() || Buffer.byteLength(document) > 1024 * 1024)
 		)
 			throw new TaskLedgerError("invalid");
 		if (opening && !opening.again) {
@@ -336,10 +340,7 @@ export async function applyChange(
 			? {
 					id: opening?.conversationId ?? crypto.randomUUID(),
 					campaigns: host.campaigns === true,
-					...standingBrief,
-					// Only an explicit handoff confirms the current draft description.
-					...(opening?.again &&
-						!opening.from && { document: task.description }),
+					...repeatBrief,
 				}
 			: undefined,
 	);

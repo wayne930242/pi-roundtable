@@ -179,7 +179,14 @@ export function turnGuard(
 					await tx`INSERT INTO ledger_turn_requests (conversation_id, request_id, lease)
 					VALUES (${id}, ${requestId}, ${lease}) ON CONFLICT DO NOTHING RETURNING 1`;
 				if (!inserted) throw new TaskLedgerError("conflict");
-				if (opening) await protectRequest(tx, lease);
+				if (opening) {
+					await protectRequest(tx, lease);
+					if (opening.again && !opening.scheduled && !opening.from) {
+						if (row.campaign_document === null)
+							throw new TaskLedgerError("conflict");
+						opening.repeatDocument = row.campaign_document;
+					}
+				}
 				if (admission && admission.veto() !== false)
 					throw new TaskLedgerError("denied");
 				return { result: row.version, changed: change?.changed ?? false };

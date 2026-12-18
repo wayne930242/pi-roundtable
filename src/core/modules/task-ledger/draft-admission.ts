@@ -8,6 +8,8 @@ export interface Opening
 	extends Pick<TaskSession, "conversationId" | "assignmentVersion"> {
 	lease: string;
 	again: boolean;
+	/** The repeat handoff recorded on this link during reservation. */
+	repeatDocument?: string;
 	/** Explicit owner message for a new outing, never a handoff confirmation. */
 	from?: string;
 	scheduled?: ScheduledOpening;
