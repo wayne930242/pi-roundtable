@@ -5333,6 +5333,7 @@ Import from the entries listed below; source area files are internal.
 | `SkillsConfig` | `pi-roundtable` | type |
 | `Speaker` | `pi-roundtable` | type |
 | `SpeakerMemory` | `pi-roundtable` | type |
+| `StandingRecurrence` | `pi-roundtable` | type |
 | `StopHandle` | `pi-roundtable` | type |
 | `StopOptions` | `pi-roundtable` | type |
 | `StoredAttachment` | `pi-roundtable` | type |

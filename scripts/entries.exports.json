@@ -354,6 +354,7 @@
 			"SkillsConfig",
 			"Speaker",
 			"SpeakerMemory",
+			"StandingRecurrence",
 			"StopHandle",
 			"StopOptions",
 			"StoredAttachment",
