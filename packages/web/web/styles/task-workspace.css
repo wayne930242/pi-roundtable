@@ -355,7 +355,7 @@
 .task-composer button {
 	padding-inline: var(--space-6);
 }
-@media (min-width: 800px) {
+@media (min-width: 800px) and (pointer: fine) {
 	.task-index .search-field input,
 	.task-composer textarea {
 		font-size: var(--text-sm);
