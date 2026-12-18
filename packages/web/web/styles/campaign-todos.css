@@ -346,8 +346,9 @@
 	height: var(--touch);
 	flex: none;
 }
-[data-phone] .todo-board header small {
-	display: none;
+[data-phone] .todo-pinned + small {
+	margin: var(--space-2) var(--space-3) 0;
+	text-align: center;
 }
 [data-phone] .todo-board {
 	padding-inline: var(--space-3);

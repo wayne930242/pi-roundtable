@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import type { TaskTodoView } from "../../src/api-types.ts";
 import { canAsk, useCampaignRecord } from "../lib/campaign-history.ts";
 import {
@@ -14,7 +14,7 @@ import { installStyle } from "../lib/lazy-style.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 import { hrefFor, navigate } from "../lib/router.ts";
 import { hasStandingBoard } from "../lib/todo-board.ts";
-import { useTodoRecord } from "../lib/todo-reads.ts";
+import { useTodoRecord, useTodos } from "../lib/todo-reads.ts";
 import { useTodoWrites } from "../lib/todo-writes.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
 import historyCss from "../styles/campaign-history.css" with { type: "text" };
@@ -30,6 +30,24 @@ import { AssignmentHint, TodoSheet } from "./todo-sheet.tsx";
 
 type Props = CampaignProps & { link: TodoLink };
 type Writes = ReturnType<typeof useTodoWrites>;
+
+function StopTurn({ writes }: { writes: Writes }) {
+	const { turn } = writes;
+	return (
+		turn && (
+			<button
+				key={turn.requestId}
+				type="button"
+				className="secondary"
+				disabled={turn.status === "stopping"}
+				onClick={() => void writes.stop()}
+			>
+				<Icon name="stop" size={17} />
+				{t("Stop")}
+			</button>
+		)
+	);
+}
 
 function Composer({
 	item,
@@ -98,16 +116,7 @@ function Composer({
 					</button>
 				</form>
 				{turn ? (
-					<button
-						key={turn.requestId}
-						type="button"
-						className="secondary"
-						disabled={turn.status === "stopping"}
-						onClick={() => void writes.stop()}
-					>
-						<Icon name="stop" size={17} />
-						{t("Stop")}
-					</button>
+					<StopTurn writes={writes} />
 				) : (
 					<button
 						type="button"
@@ -132,13 +141,24 @@ function ItemPane({
 }: CampaignProps & { link: TodoBoard & { id: string } }) {
 	const { timeZone, panes } = useConfig();
 	const context = useHandoff();
+	const todos = useTodos(task.id, cause);
 	const { record, denied } = useCampaignRecord(
 		grant,
-		cause,
+		todos.refresh,
 		task,
 		link.kind === "campaign" ? link.conversationId : undefined,
+		todos.refresh.revision,
 	);
-	const detail = useTodoRecord({ grant, cause }, link);
+	const detail = useTodoRecord(
+		grant,
+		todos,
+		link,
+		denied
+			? "denied"
+			: link.kind === "standing" || record
+				? "ready"
+				: "checking",
+	);
 	const { memory, item, current } = detail;
 	const writes = useTodoWrites(grant, link, memory, current);
 	const [assigning, assign] = useState<number>();
@@ -150,7 +170,10 @@ function ItemPane({
 				? campaignKey(task.id, link.conversationId)
 				: `task:${task.id}`,
 		);
-	const blocked = denied || detail.denied;
+	const blocked = detail.denied;
+	useLayoutEffect(() => {
+		if (blocked) assign(undefined);
+	}, [blocked]);
 	const title = blocked ? t("To-do") : (item?.title ?? t("Loading…"));
 	const ready = item && !blocked && (link.kind === "standing" || record);
 	const writable =
@@ -289,7 +312,10 @@ function ItemPane({
 					{writable ? (
 						<Composer item={item} writes={writes} available={available} />
 					) : (
-						<p>{t("Read-only")}</p>
+						<footer className="task-footer todo-footer">
+							<p>{t("Read-only")}</p>
+							<StopTurn writes={writes} />
+						</footer>
 					)}
 					{writable && assigning === item.version && (
 						<TodoSheet

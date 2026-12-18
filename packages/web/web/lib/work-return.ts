@@ -134,7 +134,7 @@ export function setAvailability(board: Board, key: string, available: boolean) {
 		board.campaignMode.delete(key);
 		if (key.startsWith("{")) {
 			const target = JSON.parse(key);
-			board.todos.delete(target.taskId);
+			board.todos.get(target.taskId)?.revokeCampaign();
 			for (const mode of ["followup", "again"])
 				board.drafts.delete(JSON.stringify({ ...target, mode }));
 		}

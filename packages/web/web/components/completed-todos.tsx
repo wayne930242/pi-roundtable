@@ -171,7 +171,8 @@ export function CompletedTodos(props: Props) {
 	const { task, grant, cause, action, link } = props;
 	const phone = useHandoff()?.phone;
 	const knight = useKnight(task.assignee);
-	const { memory, current, refresh } = useTodos(task.id, cause);
+	const todos = useTodos(task.id, cause);
+	const { memory, current, refresh } = todos;
 	const [search, set] = useState(() => memory.search);
 	const { query, depth } = search;
 	const filter = useMemo(() => ({ depth, cause: refresh }), [depth, refresh]);
@@ -229,7 +230,10 @@ export function CompletedTodos(props: Props) {
 					type="button"
 					className="icon-button"
 					aria-label={t("Refresh to-dos")}
-					onClick={() => update(query)}
+					onClick={() => {
+						update(query);
+						memory.refresh();
+					}}
 				>
 					<Icon name="refresh" size={16} />
 				</button>
@@ -281,7 +285,7 @@ export function CompletedTodos(props: Props) {
 			)}
 		</div>
 	);
-	const record = useTodoRecord({ grant, cause }, link);
+	const record = useTodoRecord(grant, todos, link);
 	const detail = link.id && (
 		<Result key={link.id} task={task} action={action} detail={record} />
 	);
@@ -312,7 +316,17 @@ export function CompletedTodos(props: Props) {
 								<span>{knight.name}</span>
 							</div>
 						</div>
-						<CampaignTabs taskId={task.id} active="completed" />
+						<CampaignTabs
+							taskId={task.id}
+							active="completed"
+							completed={
+								invalid || record.denied
+									? undefined
+									: query.trim()
+										? { grant, cause: refresh }
+										: total
+							}
+						/>
 						<div className="todo-results-grid">
 							{(!link.id || !record.denied) && listing}
 							{!invalid && detail}

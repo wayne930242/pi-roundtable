@@ -94,6 +94,10 @@ export function OpenTodos({
 	const { memory, refresh, current } = useTodos(board.taskId, cause);
 	const path = todoPath(board);
 	const pinned = board.kind === "campaign";
+	const phone = useHandoff()?.phone;
+	const hint = pinned && (
+		<small>{t("Only unfinished to-dos, not updates or notifications.")}</small>
+	);
 	const [folded, fold] = useState(() => memory.folded.has(path));
 	const [create, show] = useState(false);
 	const result = usePages<TaskTodosView>(
@@ -137,7 +141,7 @@ export function OpenTodos({
 			memory.refresh();
 		}
 	}
-	return (
+	const panel = (
 		<section
 			className={`todo-board${pinned ? " todo-pinned" : ""}`}
 			aria-label={label}
@@ -158,11 +162,7 @@ export function OpenTodos({
 					{label} {!invalid && !result.loading && count}
 					<Icon name="chevron" size={16} />
 				</button>
-				{pinned && (
-					<small>
-						{t("Only unfinished to-dos, not updates or notifications.")}
-					</small>
-				)}
+				{!phone && hint}
 				{canCreate && (
 					<button
 						type="button"
@@ -220,5 +220,11 @@ export function OpenTodos({
 				/>
 			)}
 		</section>
+	);
+	return (
+		<>
+			{panel}
+			{phone && hint}
+		</>
 	);
 }

@@ -55,7 +55,7 @@ export function useTodoWrites(
 			error instanceof ApiFailure &&
 			[401, 403, 404].includes(error.status ?? 0)
 		)
-			memory.forget(id);
+			memory.forgetDraft(id);
 		if (here())
 			warn(
 				error instanceof ApiFailure && error.status === 409

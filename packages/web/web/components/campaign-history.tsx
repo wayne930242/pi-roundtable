@@ -3,6 +3,7 @@ import type {
 	CampaignHistoryView,
 	CampaignRecord,
 	TaskClosingView,
+	TaskCompletedTodosView,
 	TaskSummaryView,
 } from "../../src/api-types.ts";
 import {
@@ -25,6 +26,8 @@ import { navigate } from "../lib/router.ts";
 import type { TaskGrant } from "../lib/task-board-reads.ts";
 import { targetKey } from "../lib/task-view.ts";
 import type { TaskAction } from "../lib/task-workspace.ts";
+import { completedCount, todoPath } from "../lib/todo-board.ts";
+import type { TodoProps } from "../lib/todo-reads.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
 import { usePages } from "../lib/work-pages.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
@@ -40,14 +43,36 @@ export interface CampaignProps {
 	action(action: TaskAction): void;
 }
 
+/** The completed endpoint counts matches, not the entire task when filtered. */
+function CompletedCount({
+	taskId,
+	grant,
+	cause,
+}: TodoProps & { taskId: string }) {
+	const filter = useMemo(
+		() => ({ cause, depth: new Map<string, number>() }),
+		[cause],
+	);
+	const path = todoPath({ kind: "completed", taskId });
+	const result = usePages<TaskCompletedTodosView>(
+		grant,
+		filter,
+		`${path}?limit=1`,
+		"",
+	);
+	return result.failed ? null : completedCount(result.pages[0]);
+}
+
 export function CampaignTabs({
 	taskId,
 	active = false,
 	count,
+	completed,
 }: {
 	taskId: string;
 	active?: boolean | "completed";
 	count?: number;
+	completed?: number | TodoProps;
 }) {
 	installStyle("campaign-history", css);
 	const todos = useHandoff()?.todos;
@@ -72,11 +97,17 @@ export function CampaignTabs({
 				<button
 					type="button"
 					aria-current={active === "completed" ? "page" : undefined}
+					aria-label={t("Completed")}
 					onClick={() =>
 						navigate("tasks", todoKey({ kind: "completed", taskId }))
 					}
 				>
-					{t("Completed")}
+					{t("Completed")}{" "}
+					{typeof completed === "object" ? (
+						<CompletedCount taskId={taskId} {...completed} />
+					) : (
+						completed
+					)}
 				</button>
 			)}
 		</nav>
@@ -329,6 +360,7 @@ export function CampaignHistory({ task, grant, cause, action }: CampaignProps) {
 				<CampaignTabs
 					taskId={task.id}
 					active
+					completed={{ grant, cause }}
 					count={ready ? first?.total : undefined}
 				/>
 				<div className="campaign-search">

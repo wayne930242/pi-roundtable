@@ -1,4 +1,5 @@
 import type {
+	TaskCompletedTodosView,
 	TaskCompletedTodoView,
 	TaskSummaryView,
 	TaskTodoView,
@@ -74,6 +75,20 @@ export function validResult(row: TaskTodoView): row is TaskCompletedTodoView {
 	);
 }
 
+/** A one-row unfiltered page is enough for the tab. Never infer the
+ * task-wide total from a partial page or a search result. */
+export function completedCount(page: TaskCompletedTodosView | undefined) {
+	if (!page || !Number.isSafeInteger(page.total) || page.total < 0) return;
+	const more = page.total > 1;
+	if (
+		Array.isArray(page.todos) &&
+		page.todos.length === Math.min(page.total, 1) &&
+		page.todos.every(validResult) &&
+		page.more === more
+	)
+		return page.total;
+}
+
 export interface TodoTurn {
 	path: string;
 	requestId: string;
@@ -100,9 +115,16 @@ export class TodoMemory {
 		this.revision++;
 		this.changed.emit();
 	}
-	forget(id: string) {
-		this.drafts.delete(id);
-		this.turns.delete(id);
+	// Losing a read is not a terminal receipt for an outstanding start. Keep
+	// its exact stop key in this login, never an editable draft or result query.
+	forgetDraft(id: string) {
+		if (this.drafts.delete(id)) this.changed.emit();
+	}
+	revokeCampaign() {
+		this.drafts.clear();
+		this.search = { query: "", depth: new Map() };
+		this.depth.clear();
+		this.folded.clear();
 		this.changed.emit();
 	}
 }

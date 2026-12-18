@@ -49,16 +49,20 @@ interface Receipt {
 
 /** Never render the list row as an authorized detail. A single record and its
  * first discussion page must both survive the same grant and board checks. */
-export function useTodoRecord({ grant, cause }: TodoProps, link: TodoLink) {
-	const { id, taskId, kind } = link;
+export function useTodoRecord(
+	grant: TaskGrant,
+	{ memory, refresh, current }: ReturnType<typeof useTodos>,
+	link: TodoLink,
+	access: "ready" | "checking" | "denied" = "ready",
+) {
+	const { id, kind } = link;
 	const path = todoPath(link);
 	const discussion = `${path}/discussion?limit=25`;
-	const { memory, refresh, current } = useTodos(taskId, cause);
 	const board = useWorkVisit()?.memory.board;
 	const [held, set] = useState<Receipt>();
 	const scope = useMemo(
-		() => ({ grant, path, memory, revision: refresh.revision }),
-		[grant, path, memory, refresh.revision],
+		() => ({ grant, path, memory, access, revision: refresh.revision }),
+		[grant, path, memory, access, refresh.revision],
 	);
 	const load = useCallback(
 		async (signal: AbortSignal) => {
@@ -82,7 +86,12 @@ export function useTodoRecord({ grant, cause }: TodoProps, link: TodoLink) {
 		},
 		[board, kind, grant, path, id, discussion, current, scope],
 	);
-	const failed = useRead(grant, refresh, id ? load : undefined, set);
+	const failed = useRead(
+		grant,
+		refresh,
+		id && access === "ready" ? load : undefined,
+		set,
+	);
 	const record =
 		!failed && held?.scope === scope && current() ? held : undefined;
 	const paging = useMemo(
@@ -103,6 +112,7 @@ export function useTodoRecord({ grant, cause }: TodoProps, link: TodoLink) {
 	const thread = pages[0]?.threadId;
 	const comments = pages.flatMap((p) => p.comments ?? []);
 	const denied =
+		access === "denied" ||
 		failed ||
 		!current() ||
 		stream.failed ||
@@ -123,7 +133,7 @@ export function useTodoRecord({ grant, cause }: TodoProps, link: TodoLink) {
 		) ||
 		new Set(comments.map((c) => c.id)).size !== comments.length;
 	useLayoutEffect(() => {
-		if (denied && id) memory.forget(id);
+		if (denied && id) memory.forgetDraft(id);
 	}, [denied, id, memory]);
 	return {
 		memory,

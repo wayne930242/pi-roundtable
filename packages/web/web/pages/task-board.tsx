@@ -26,7 +26,7 @@ import { navigate } from "../lib/router.ts";
 import { workspaceTasks } from "../lib/task-board-model.ts";
 import { useTaskBook } from "../lib/task-board-reads.ts";
 import { useTaskWrites } from "../lib/task-board-writes.ts";
-import { keyForTask, taskView } from "../lib/task-view.ts";
+import { keyForTask, targetOf, taskView } from "../lib/task-view.ts";
 import type { TaskAction } from "../lib/task-workspace.ts";
 import { HandoffContext } from "../lib/work-handoff.ts";
 import { useWorkPages } from "../lib/work-pages.ts";
@@ -90,6 +90,8 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	);
 	const { book, task, history, selection, session, denied } = data;
 	const pages = useWorkPages(data.grant, data.listed);
+	const supported =
+		!campaign?.todo || (book?.campaigns && book.todos === true && !data.failed);
 	useLayoutEffect(() => {
 		if (!memory) return;
 		if (denied) {
@@ -97,22 +99,17 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 			memory.last = { pane: "" };
 		} else if (rail) return;
 		else if (segment) memory.last = { pane: "segment", link: segment };
-		else if (task && (!campaign?.conversationId || session)) {
+		else if (task && supported && (!campaign?.conversationId || session)) {
 			memory.last = {
 				pane: "tasks",
 				taskId: task.id,
 				...(campaign && { campaigns: true as const, todo: campaign.todo }),
 				...(session && {
-					session: {
-						taskId: session.taskId,
-						conversationId: session.conversationId,
-						assignmentVersion: session.assignmentVersion,
-						agent: session.agent,
-					},
+					session: { ...targetOf(session), agent: session.agent },
 				}),
 			};
 		} else memory.last = { pane: "tasks" };
-	}, [memory, denied, task, session, segment, rail, campaign]);
+	}, [memory, denied, task, session, segment, rail, campaign, supported]);
 	const [sheet, setSheet] = useState<Sheet | undefined>(() =>
 		!rail && memory?.board.create
 			? {
@@ -326,10 +323,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	};
 	const campaignPane =
 		campaign &&
-		(campaignProps &&
-		book?.campaigns &&
-		!data.failed &&
-		(!campaign.todo || book.todos === true) ? (
+		(campaignProps && book?.campaigns && !data.failed && supported ? (
 			campaign.todo ? (
 				<TodoPane
 					key={campaign.taskId}
@@ -370,7 +364,10 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		));
 	const tabs = task && book?.campaigns && (
 		<>
-			<CampaignTabs taskId={task.id} />
+			<CampaignTabs
+				taskId={task.id}
+				completed={data.failed ? undefined : campaignProps}
+			/>
 			{book.todos === true && !data.failed && (
 				<StandingBoard task={task} grant={data.grant} cause={data.cause} />
 			)}
