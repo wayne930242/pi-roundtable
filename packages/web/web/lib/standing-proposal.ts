@@ -180,13 +180,16 @@ export function useStandingProposal(
 	const reject = useCallback(() => invalidateRequest(grant), [grant]);
 	const failed = useRead(grant, cause, load, receive, reject);
 	const rows = !failed && held?.scope === scope ? held.rows : undefined;
-	// A sibling's inbox row can hide the button but not retire a request
-	// already being checked for this conversation.
+	// An unrelated inbox row can hide the button but must not retire the
+	// probe for a request already in flight. Decisions need no such probe.
+	const requesting =
+		write?.busy &&
+		write.operation.action === "request" &&
+		write.operation.body.conversationId === data.session?.conversationId;
 	const origin = useRequestOrigin(
 		data,
 		routeKey,
-		!!rows &&
-			!rows.some((row) => row.conversationId === data.session?.conversationId),
+		rows?.length === 0 || !!requesting,
 	);
 	const link = origin ? data.session : undefined;
 	const linkKey = link && targetKey(link);
@@ -202,9 +205,20 @@ export function useStandingProposal(
 		book?.rules.map((rule) => [rule.name, rule.displayName]),
 	);
 	const epoch = useMemo(
-		() => ({ scope, version, editing, failed, agents, origin, linkToken }),
-		[scope, version, editing, failed, agents, origin, linkToken],
+		() => ({ scope, version, editing, failed, agents }),
+		[scope, version, editing, failed, agents],
 	);
+	// Admission only authorizes an initiation. A late probe must not cancel
+	// a decision or a manual check of an earlier, possibly delivered POST.
+	const admission = useMemo(() => ({ origin, linkToken }), [origin, linkToken]);
+	const latestAdmission = useRef<typeof admission>(undefined);
+	useLayoutEffect(() => {
+		latestAdmission.current = admission;
+		return () => {
+			latestAdmission.current = undefined;
+			invalidateRequest(grant);
+		};
+	}, [admission, grant]);
 	useLayoutEffect(() => {
 		latest.current = epoch;
 		return () => {
@@ -285,7 +299,11 @@ export function useStandingProposal(
 		const live = () => {
 			if (controller.signal.aborted || !current()) return false;
 			if (operation.action !== "request") return true;
-			if ((operation.body.conversationId ?? null) !== origin) return false;
+			if (
+				latestAdmission.current !== admission ||
+				(operation.body.conversationId ?? null) !== origin
+			)
+				return false;
 			if (origin === null) return true;
 			return (
 				!!link &&
