@@ -8,7 +8,7 @@ import { lockOwner } from "../../identity/owner-lock.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Actor, LedgerHost } from "./access.ts";
 import { admitCampaign, checkCampaignRequest } from "./campaigns.ts";
-import { applyChange, scheduledLink } from "./commands.ts";
+import { applyChange } from "./commands.ts";
 import {
 	checkOpening,
 	type Opening,
@@ -137,16 +137,8 @@ export function turnGuard(
 				throw new TaskLedgerError("denied");
 			if (admission && (admission.resume || opening)) await admission.recheck();
 			const version = await write(async (tx, actor) => {
-				const change = opening?.scheduled
-					? await scheduledLink(
-							tx,
-							actor,
-							taskId,
-							id,
-							opening.assignmentVersion,
-							opening.scheduled,
-						)
-					: opening && admission
+				const change =
+					opening && admission
 						? await applyChange(
 								tx,
 								host,
