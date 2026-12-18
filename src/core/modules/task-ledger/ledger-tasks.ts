@@ -19,6 +19,8 @@ export interface TaskSummary {
 	standingPending?: true;
 	/** Owner only. Review this revision's description and assignee before the first manual start. */
 	standingReview?: string;
+	/** Owner only. A branch with an admitted campaign but no manual opening no longer depends on its source. */
+	admittedBranch?: true;
 	/** Owner only, for standing tasks. Null when no timing remains due. */
 	nextRun?: Date | null;
 	assignee: string | null;
