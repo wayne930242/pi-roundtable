@@ -31,6 +31,8 @@ export function selectTurn(
 	const tools = session.getAllTools();
 	const registered = new Set(tools.map((tool) => tool.name));
 	const isolated = isTodoChannel(request.channel);
+	if (isolated && request.agent)
+		coordinatorSupport.itemSignals.get(request.agent)?.throwIfAborted();
 	// Pi keeps the first registration on a name clash. Do not select an
 	// unrelated package's todo for the ledger, even if it loaded first.
 	const todo = tools.find((tool) => tool.name === "todo");

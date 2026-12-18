@@ -192,6 +192,7 @@ export function coordinatorTodoTool(
 				only("id", "version", "requestId");
 				const requestId = required(input.requestId);
 				const { startTodo } = dispatch.controls(run, speaker, identity, {
+					signal: turn.signal,
 					async recheck() {
 						if (!live()) throw new TaskLedgerError("denied");
 					},
@@ -199,6 +200,7 @@ export function coordinatorTodoTool(
 				});
 				if (!startTodo) throw new TaskLedgerError("denied");
 				const status = await startTodo({ id, version }, requestId);
+				if (!live()) throw new TaskLedgerError("denied");
 				// Inference outlives the admission locks. Check the reader again before returning.
 				return run({ id }, "read", async () =>
 					JSON.stringify({ id, version, requestId, status }),

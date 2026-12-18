@@ -1,6 +1,6 @@
 import type { TurnResult } from "./conversation.ts";
 import type { TurnRequest } from "./ports.ts";
-import type { SessionTool } from "./sessions.ts";
+import type { AgentTurnScope, SessionTool } from "./sessions.ts";
 
 type Invoke = (input: TurnRequest) => Promise<TurnResult>;
 
@@ -31,10 +31,16 @@ if (!shared[toolKey])
 
 // An older CLI may isolate item turns yet not know to redact task_todo.
 const bookKey = Symbol.for("pi-roundtable.coordinator-todo.v1");
-const bookRealm: typeof globalThis & { [bookKey]?: TodoSupport } = globalThis;
-export const coordinatorSupport: TodoSupport = bookRealm[bookKey] ?? {
+interface CoordinatorSupport extends TodoSupport {
+	// During Pi session preparation the runtime has no running turn to stop.
+	itemSignals: WeakMap<AgentTurnScope, AbortSignal>;
+}
+const bookRealm: typeof globalThis & { [bookKey]?: CoordinatorSupport } =
+	globalThis;
+export const coordinatorSupport: CoordinatorSupport = bookRealm[bookKey] ?? {
 	hosts: new WeakSet(),
 	tools: new WeakSet(),
+	itemSignals: new WeakMap(),
 };
 if (!bookRealm[bookKey])
 	Object.defineProperty(bookRealm, bookKey, { value: coordinatorSupport });
