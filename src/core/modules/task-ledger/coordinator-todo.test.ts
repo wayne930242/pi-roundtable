@@ -296,6 +296,18 @@ describeDb("coordinator task_todo", () => {
 		expect((await run(read)).content[0]?.text).toContain(item.title);
 		await h.sql`DELETE FROM principal_identities WHERE provider='test-todo' AND subject=${h.speaker.id}`;
 		await deny();
+		const subject = h.speaker.principalId;
+		await h.sql`INSERT INTO principal_identities(provider,subject,principal_id,source) VALUES ('contact',${subject},${subject},'cli')`;
+		const contact = await h.identity.resolve({
+			provider: "contact",
+			subject,
+			legacyId: subject,
+			name: "Ada",
+		});
+		context.speaker = () => contact;
+		expect((await run(read)).content[0]?.text).toContain(item.title);
+		await h.sql`DELETE FROM principal_identities WHERE provider='contact' AND subject=${subject}`;
+		await deny();
 		context.speaker = () => h.speaker;
 		const original = h.server.team.coordinator;
 		h.server.team.coordinator = () => "scout";

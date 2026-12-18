@@ -176,6 +176,59 @@ describeDb("coordinator duplicate search", () => {
 		expect((await run(filters)).content[0]?.text).toContain(query);
 	});
 
+	test("a legacy contact loses fresh and continued search when unlinked, even with the same owner id", async () => {
+		const h = await boot();
+		const { context, run } = await room(h);
+		for (let i = 0; i < 2; i++) await h.book.create({ title: query });
+		const id = h.speaker.principalId;
+		await h.sql`INSERT INTO principal_identities(provider,subject,principal_id,source) VALUES ('contact',${id},${id},'cli')`;
+		const contact = await h.identity.resolve({
+			provider: "contact",
+			subject: id,
+			legacyId: id,
+			name: "Ada",
+		});
+		expect(contact).toMatchObject({ id, principalId: id, tier: "owner" });
+		context.speaker = () => contact;
+		const first = await run({ ...filters, limit: 1 });
+		const { cursor } = JSON.parse(first.content[0]?.text ?? "null");
+		expect(cursor).toBeString();
+		await h.sql`DELETE FROM principal_identities WHERE provider='contact' AND subject=${id}`;
+		expect(await h.identity.tierOf(id)).toBe("owner");
+		const results = [await run(filters), await run({ ...filters, cursor })];
+		expect(results.map((result) => result.isError)).toEqual([true, true]);
+		expect(JSON.stringify(results)).not.toContain(query);
+		context.speaker = () => h.speaker;
+		expect((await run({ ...filters, cursor })).isError).toBe(true);
+		expect((await run(filters)).content[0]?.text).toContain(query);
+	});
+
+	test("a same-id switch from a contact to the principal cannot publish a pending page", async () => {
+		const h = await boot();
+		const { context, run } = await room(h);
+		await h.book.create({ title: query });
+		const id = h.speaker.principalId;
+		await h.sql`INSERT INTO principal_identities(provider,subject,principal_id,source) VALUES ('contact',${id},${id},'cli')`;
+		const contact = await h.identity.resolve({
+			provider: "contact",
+			subject: id,
+			legacyId: id,
+			name: "Ada",
+		});
+		expect(contact).toMatchObject({ id, principalId: id, tier: "owner" });
+		context.speaker = () => contact;
+		observe(h, (book) => {
+			const read = book.listPage;
+			if (!read) throw new Error("missing paging");
+			book.listPage = async (input) => {
+				const result = await read(input);
+				context.speaker = () => h.speaker;
+				return result;
+			};
+		});
+		expect((await run(filters)).isError).toBe(true);
+	});
+
 	test("no list fallback or publication after cancellation or a speaker change during a read", async () => {
 		const h = await boot();
 		const { context, run } = await room(h);
