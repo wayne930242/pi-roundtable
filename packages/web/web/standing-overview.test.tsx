@@ -435,6 +435,48 @@ test("the repeat opens only the receipt's new session, not the newest row", asyn
 	expect(posts).toHaveLength(1);
 });
 
+for (const prepared of [false, true]) {
+	test(`a reassigned standing ${prepared ? "prepared link" : "conversation"} leaves new handoffs to the overview`, async () => {
+		const first = { ...old, agent: "scout" };
+		const current = { ...latest, assignmentVersion: 6 };
+		task = {
+			...base,
+			assignmentVersion: 6,
+			work: { initial: { ...first, version: 1, document: "First" } },
+			sessions: [first, current],
+		};
+		overview = { ...none, settings: { ...confirmation, assignmentVersion: 6 } };
+		if (prepared)
+			read = (path) =>
+				path === `${root}/sessions/latest/history`
+					? json({ session: current, messages: [] })
+					: undefined;
+		await boot();
+		await click("Conversation 2");
+		expect(window.location.pathname).toBe("/app/tasks/latest");
+		expect(get(".task-history")?.textContent).toContain(
+			prepared ? "No messages yet." : "Chat latest",
+		);
+		expect(get(".task-detail textarea")).toBeTruthy();
+		expect(!!button(prepared ? "Start knight" : "New conversation")).toBe(
+			false,
+		);
+		expect(posts).toEqual([]);
+		await click("Task overview");
+		await click("Continue manually");
+		expect(posts).toEqual([
+			{
+				path: `${standing}/start`,
+				body: {
+					version: 8,
+					assignmentVersion: 6,
+					requestId: expect.any(String),
+				},
+			},
+		]);
+	});
+}
+
 test("returning to the same assignee cannot repeat a prior confirmation", async () => {
 	task = { ...base, assignmentVersion: 3 };
 	await boot();
