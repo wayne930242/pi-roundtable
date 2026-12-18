@@ -3,7 +3,7 @@ import { agentRoomKey } from "../../agents/team-keys.ts";
 import { taskLedger } from "../../builtin/task-ledger.ts";
 import { describeDb } from "../../testing/database.ts";
 import { draftHost } from "../../testing/fixtures/draft-host.ts";
-import { registeredTools } from "../../testing/run-tool.ts";
+import { registeredTools, toolNamed } from "../../testing/run-tool.ts";
 
 const name = "task_standing_review";
 const draft = {
@@ -25,18 +25,37 @@ async function room(h: Host) {
 	const context = h.host.sessionContext({ session: home, home, name: "guide" });
 	context.byMessage = () => true;
 	context.speaker = () => h.speaker;
-	const entry = h.host.context
-		.sessions()
-		.plan.tools.find((t) => t.name === `tool:${name}`);
-	const [registered] = await registeredTools(
-		entry?.snapshot().factory(context),
-	);
-	if (!registered) throw new Error("missing coordinator tool");
+	async function tool(key: string) {
+		const entry = h.host.context
+			.sessions()
+			.plan.tools.find((t) => t.name === `tool:${key}`);
+		return toolNamed(
+			await registeredTools(entry?.snapshot().factory(context)),
+			key,
+		);
+	}
+	const review = await tool(name);
+	const get = await tool("task_get");
 	return {
 		context,
 		run: (args: Record<string, unknown>, signal?: AbortSignal) =>
-			registered.execute("review", args, signal),
+			review.execute("review", args, signal),
+		get: (id: string, signal?: AbortSignal) =>
+			get.execute("get", { id }, signal),
 	};
+}
+async function linked(h: Host, legacy: boolean) {
+	const id = h.speaker.principalId;
+	await h.sql`INSERT INTO principal_identities(provider,subject,principal_id,source) VALUES ('review',${id},${id},'cli')`;
+	if (!legacy) return { ...h.speaker, id: `review:${id}` };
+	const contact = await h.identity.resolve({
+		provider: "review",
+		subject: id,
+		legacyId: id,
+		name: "Ada",
+	});
+	expect(contact).toMatchObject({ id, principalId: id, tier: "owner" });
+	return contact;
 }
 async function request(h: Host) {
 	const task = await h.book.create({ title: "Audit" });
@@ -57,6 +76,96 @@ async function request(h: Host) {
 
 describeDb("direct owner coordinator review", () => {
 	afterEach(shutdown);
+	for (const kind of ["legacy", "qualified"]) {
+		test(`unlinking a ${kind} login revokes inbox, continuation, review and task_get without removing owner`, async () => {
+			const h = await boot();
+			const input = await request(h);
+			const newer = await request(h);
+			const { context, run, get } = await room(h);
+			const reader = await linked(h, kind === "legacy");
+			context.speaker = () => reader;
+			const list = { action: "list", limit: 1 };
+			const first = await run(list);
+			expect(first.content[0]?.text).toContain(newer.id);
+			const { cursor } = JSON.parse(first.content[0]?.text ?? "null");
+			expect(cursor).toBeString();
+			const next = { ...list, cursor };
+			expect((await run(next)).content[0]?.text).toContain(input.id);
+			expect((await get(input.taskId)).content[0]?.text).toContain(
+				input.taskId,
+			);
+			expect((await run(newer)).isError).not.toBe(true);
+
+			const id = h.speaker.principalId;
+			await h.sql`DELETE FROM principal_identities WHERE provider='review' AND subject=${id}`;
+			expect(await h.identity.tierOf(id)).toBe("owner");
+			const denied = {
+				inbox: await run(list),
+				next: await run(next),
+				get: await get(input.taskId),
+				review: await run(input),
+			};
+			const rows =
+				await h.sql`SELECT request_id FROM ledger_standing_reviews WHERE request_id=${input.id}`;
+			context.speaker = () => h.speaker;
+			const reused = await run(next);
+			expect({
+				inbox: denied.inbox.isError,
+				next: denied.next.isError,
+				get: denied.get.isError,
+				review: denied.review.isError,
+				saved: rows.length,
+				reused: reused.isError,
+			}).toEqual({
+				inbox: true,
+				next: true,
+				get: true,
+				review: true,
+				saved: 0,
+				reused: true,
+			});
+			for (const secret of [input.id, newer.id, input.taskId, draft.document])
+				expect(JSON.stringify(denied)).not.toContain(secret);
+			expect((await run(list)).content[0]?.text).toContain(newer.id);
+			expect((await get(input.taskId)).content[0]?.text).toContain(
+				input.taskId,
+			);
+			expect((await run(input)).isError).not.toBe(true);
+			expect(await h.book.standingRequest?.(input.id)).toMatchObject({
+				review: draft,
+			});
+		});
+	}
+	test("task_get withholds a finished read after a same-id reader change or cancellation", async () => {
+		const h = await boot();
+		const { taskId } = await request(h);
+		const { context, get } = await room(h);
+		const contact = await linked(h, true);
+		const controller = new AbortController();
+		const forTurn = h.ledger.forTurn;
+		let reads = 0;
+		h.ledger.forTurn = (turn) => {
+			const book = forTurn(turn);
+			const read = book.get;
+			book.get = async (id) => {
+				const result = await read(id);
+				if (result?.id === taskId) reads++;
+				if (reads === 1) context.speaker = () => h.speaker;
+				else controller.abort();
+				return result;
+			};
+			return book;
+		};
+		context.speaker = () => contact;
+		const switched = await get(taskId);
+		context.speaker = () => contact;
+		const cancelled = await get(taskId, controller.signal);
+		expect(reads).toBe(2);
+		for (const result of [switched, cancelled]) {
+			expect(result.isError).toBe(true);
+			expect(JSON.stringify(result)).not.toContain(taskId);
+		}
+	});
 	test("registration is not authority: indirect turns, lost role, unlinked identity and a final session veto cannot read or write", async () => {
 		const h = await boot();
 		const input = await request(h);

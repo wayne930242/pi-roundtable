@@ -1,9 +1,13 @@
 import type { SQL, TransactionSQL } from "bun";
 import { type Static, Type } from "typebox";
-import { parseIdentity } from "../../identity/actor-facts.ts";
 import { lockOwner } from "../../identity/owner-lock.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
-import { type Book, bindActor, type LedgerHost } from "./access.ts";
+import {
+	type Book,
+	bindActor,
+	coordinatorIdentity,
+	type LedgerHost,
+} from "./access.ts";
 import { text } from "./commands.ts";
 import { TaskLedgerError } from "./ledger.ts";
 import { PageCursors } from "./list-pages.ts";
@@ -155,11 +159,12 @@ export function standingReviewTool(sql: SQL, host: LedgerHost) {
 	const pages = new PageCursors<StandingPosition>();
 	return async (turn: ToolTurn, input: Input, live: () => boolean) => {
 		const parsed = request(input);
-		const speaker = turn.speaker?.id;
-		if (!host.campaigns || !speaker || turn.provenance || !live())
+		const { speaker: reader } = turn;
+		if (!host.campaigns || !reader?.id || turn.provenance || !live())
 			throw new TaskLedgerError("denied");
-		const identity = parseIdentity(speaker);
-		const verify = await bindActor(host, turn.speaker, turn)();
+		const speaker = reader.id;
+		const identity = coordinatorIdentity(turn.channel, reader);
+		const verify = await bindActor(host, reader, turn)();
 		return sql.begin(async (tx) => {
 			const actor = await verify(tx);
 			if (!actor.manager || actor.agent === null)
