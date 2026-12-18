@@ -1,21 +1,44 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import type { ConfigView } from "../src/api-types.ts";
+import { api } from "./lib/api.ts";
 import type { BoardFixture } from "./task-board.test.tsx";
 import { viewport } from "./workspace-fixture.tsx";
 
 export function legacyCases(fixture: () => BoardFixture, config: ConfigView) {
-	const settings: ConfigView = {
+	const rooms: ConfigView = {
 		...config,
 		app: {
 			protocol: "test",
 			surface: "app",
-			home: "chats",
 			openCoordinator: true,
 			taskWorkspace: true,
 			legacyNavigation: true,
 		},
 	};
+	const settings: ConfigView = {
+		...rooms,
+		app: { ...rooms.app, protocol: "test", surface: "app", home: "chats" },
+	};
 	for (const width of [390, 1280]) {
+		for (const pinned of [false, true]) {
+			test(`legacy rooms at ${width}: ledger with pinned=${pinned}`, async () => {
+				const { boot, page, find, posts } = fixture();
+				viewport(width);
+				const listing = await api.rooms();
+				if (pinned) {
+					await import("./pages/arranged-rooms.tsx");
+					spyOn(api, "rooms").mockResolvedValue({
+						...listing,
+						pins: ["app:agent.guide"],
+					});
+				}
+				await boot(undefined, rooms, true);
+				expect(!!find("[data-drop-root]")).toBe(pinned);
+				await page.click(find('.page-head a[href="/app/tasks"]'));
+				expect(find(".task-index")?.textContent).toContain("Write copy");
+				expect(posts).toEqual([]);
+			});
+		}
 		test(`legacy navigation at ${width}: chat list, original room and ledger`, async () => {
 			const { boot, page, find, gets, posts } = fixture();
 			viewport(width);
