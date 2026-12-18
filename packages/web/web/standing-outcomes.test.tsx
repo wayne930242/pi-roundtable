@@ -123,6 +123,7 @@ for (const phone of [false, true]) {
 				id: "confirmed",
 				taskId: task.id,
 				taskVersion: 2,
+				assignmentVersion: task.assignmentVersion,
 				version: 1,
 				source: null,
 				assignee: "scout",
