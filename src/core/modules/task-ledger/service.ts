@@ -116,10 +116,16 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 	): CampaignView {
 		const itemTurn = turn && dispatch.bind(turn);
 		const identity = owner?.identity;
-		const pageLogin =
+		const readerLogin =
 			turn?.speaker?.id && !turn.agent?.task
 				? coordinatorIdentity(turn.channel, turn.speaker)
 				: identity;
+		async function lockTaskReader(tx: TransactionSQL, actor: Actor) {
+			const login = actor.manager ? readerLogin : identity;
+			if (actor.manager && !(await lockOwner(tx, actor.owner, login)))
+				throw new TaskLedgerError("denied");
+			return login;
+		}
 		const campaign = campaignAccess(ledger, campaignOnly?.signal);
 		type Operation<T> = (tx: TransactionSQL, actor: Actor) => Promise<T>;
 		async function transaction<T>(operation: Operation<T>): Promise<T> {
@@ -271,6 +277,8 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				return run(async (tx, actor) => {
 					const [row]: TaskRow[] = await tx`
 						SELECT t.* FROM ledger_tasks t WHERE ${visible(tx, actor)} AND t.id = ${id} FOR SHARE`;
+					// Owner views are already checked by run. A coordinator turn has no owner view.
+					if (turn) await lockTaskReader(tx, actor);
 					return row && detail(tx, actor, row);
 				}, "read");
 			},
@@ -288,9 +296,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				const filters = listFilters(input);
 				return transaction(async (tx, actor) => {
 					// This read takes no task locks. Pin the linked login before matching any rows.
-					const login = actor.manager ? pageLogin : identity;
-					if (actor.manager && !(await lockOwner(tx, actor.owner, login)))
-						throw new TaskLedgerError("denied");
+					const login = await lockTaskReader(tx, actor);
 					return pages.read(
 						tx,
 						actor,

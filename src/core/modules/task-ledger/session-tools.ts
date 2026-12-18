@@ -260,7 +260,9 @@ export function ledgerTools(
 											live,
 										);
 										if (
-											(name === "task_todo" || name === "task_search") &&
+											(name === "task_todo" ||
+												name === "task_search" ||
+												name === "task_get") &&
 											!live()
 										)
 											throw new ToolRefusal(unavailable);
