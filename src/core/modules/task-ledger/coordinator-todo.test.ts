@@ -536,6 +536,58 @@ describeDb("coordinator task_todo", () => {
 		});
 	});
 
+	test("aborting an admitted call revokes the item immediately, even if its runtime ignores stop", async () => {
+		const h = await boot();
+		const { start, item } = await seed(h);
+		const { run } = await room(h);
+		const cancel = new AbortController();
+		const entered = Promise.withResolvers<void>();
+		const exit = Promise.withResolvers<void>();
+		const deleted = Promise.withResolvers<void>();
+		const remove = h.runtime.deleteConversation.bind(h.runtime);
+		h.runtime.deleteConversation = async (channel) => {
+			await remove(channel);
+			deleted.resolve();
+		};
+		let late: unknown;
+		h.runtime.during = async ({ agent, speaker, channel }) => {
+			const worker = h.ledger.forTurn({ agent, speaker, channel });
+			const saved = await worker.reportTodo?.(item, {
+				status: "working",
+				text: "before stop",
+			});
+			if (!saved) throw new Error("no worker progress");
+			cancel.abort();
+			entered.resolve();
+			await exit.promise;
+			late = await worker
+				.completeTodo?.(saved, "after stop")
+				.catch((error) => error);
+		};
+		const call = run(start, cancel.signal);
+		let early: boolean;
+		try {
+			await Promise.race([entered.promise, call]);
+			early = await Promise.race([
+				call.then(() => true),
+				Bun.sleep(1000).then(() => false),
+			]);
+		} finally {
+			exit.resolve();
+			await call;
+		}
+		await deleted.promise;
+		expect(late).toMatchObject({ code: "denied" });
+		expect(early).toBe(true);
+		expect(await call).toMatchObject({ isError: true });
+		expect(h.runtime.stops).toEqual([h.runtime.turns.at(-1)?.channel]);
+		expect(await h.book.todo?.(item.id)).toMatchObject({
+			result: null,
+			version: 2,
+		});
+		expect((await run(start)).isError).toBe(true);
+	});
+
 	test("campaign opt-out, non-coordinator, worker, group and false homes never register it", async () => {
 		const off = await boot(false);
 		expect(extension(off)).toBeUndefined();
