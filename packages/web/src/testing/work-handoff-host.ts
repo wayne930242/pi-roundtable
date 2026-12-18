@@ -53,6 +53,11 @@ export async function actions(
 		if (!factory) continue;
 		await factory(
 			partial<Parameters<typeof factory>[0]>({
+				// rt also registers a model-context handler. This probe only runs tools.
+				on(event) {
+					expect(event).toBe("context_with_system");
+					return () => {};
+				},
 				registerTool(definition) {
 					tools.set(definition.name, {
 						name: definition.name,

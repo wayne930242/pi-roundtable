@@ -1,10 +1,8 @@
 import type { SQL } from "bun";
 import { type Static, Type } from "typebox";
-import { parseChannelKey } from "../../contract/surface.ts";
 import type { AgentTurnScope } from "../../domain/sessions.ts";
-import { parseIdentity } from "../../identity/actor-facts.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
-import { bindActor, type LedgerHost } from "./access.ts";
+import { bindActor, coordinatorIdentity, type LedgerHost } from "./access.ts";
 import { campaignAccess } from "./campaign-access.ts";
 import { text } from "./commands.ts";
 import { type TaskLedger, TaskLedgerError } from "./ledger.ts";
@@ -69,11 +67,10 @@ export function coordinatorTodoTool(
 	const pages = new PageCursors<string>();
 	const generations = new WeakMap<AgentTurnScope, string>();
 	async function invoke(turn: ToolTurn, input: Input, live: () => boolean) {
-		const speaker = turn.speaker?.id;
-		const agent = turn.agent;
+		const { speaker: reader, agent } = turn;
 		if (
 			!host.campaigns ||
-			!speaker ||
+			!reader?.id ||
 			!agent ||
 			turn.provenance ||
 			!live() ||
@@ -81,15 +78,13 @@ export function coordinatorTodoTool(
 			dispatch.bind(turn)
 		)
 			throw new TaskLedgerError("denied");
-		const identity =
-			parseIdentity(speaker) ??
-			(speaker === turn.speaker?.principalId
-				? undefined
-				: {
-						provider: parseChannelKey(turn.channel).surface,
-						subject: speaker,
-					});
-		const authorize = bindActor(host, turn.speaker, turn);
+		const speaker = reader.id;
+		const identity = coordinatorIdentity(
+			turn.channel,
+			speaker,
+			reader.principalId,
+		);
+		const authorize = bindActor(host, reader, turn);
 		const transaction: Parameters<typeof todoAccess>[0] = async (operation) => {
 			const verify = await authorize();
 			return sql.begin(async (tx) => {

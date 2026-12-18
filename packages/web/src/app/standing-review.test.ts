@@ -156,11 +156,8 @@ describeDb("standing review through the coordinator room and owner API", () => {
 		const filters = { query: "audit", limit: 1 };
 		const first = await search.execute("find", filters);
 		const page = JSON.parse(first.content[0]?.text ?? "null");
-		expect(page).toMatchObject({
-			tasks: [{ id: task.id }],
-			more: true,
-			cursor: expect.any(String),
-		});
+		expect(page).toMatchObject({ tasks: [{ id: task.id }], more: true });
+		expect(page.cursor).toBeString();
 		const last = await search.execute("next", {
 			...filters,
 			cursor: page.cursor,
