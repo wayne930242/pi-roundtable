@@ -5,11 +5,10 @@ import type {
 import { useCampaignRecord } from "../lib/campaign-history.ts";
 import { useConfig } from "../lib/config.ts";
 import { when } from "../lib/format.ts";
-import { installStyle } from "../lib/lazy-style.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { useStandingProposal } from "../lib/standing-proposal.ts";
+import { installStandingStyle } from "../lib/standing-style.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
-import css from "../styles/standing-proposal.css" with { type: "text" };
 import { CampaignTabs, useKnight } from "./campaign-history.tsx";
 import { Icon } from "./icons.tsx";
 import { StandingEditor } from "./standing-editor.tsx";
@@ -175,7 +174,7 @@ export function StandingProposal({
 	cid?: string;
 	closed?: boolean;
 }) {
-	installStyle("standing-proposal", css);
+	installStandingStyle();
 	const { state, failed, rows, check } = model;
 	const current = cid
 		? rows?.filter(

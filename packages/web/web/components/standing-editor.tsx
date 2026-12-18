@@ -7,14 +7,13 @@ import type {
 } from "../../src/api-types.ts";
 import { useConfig } from "../lib/config.ts";
 import { when } from "../lib/format.ts";
-import { installStyle } from "../lib/lazy-style.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { StandingContext } from "../lib/standing-proposal.ts";
+import { installStandingStyle } from "../lib/standing-style.ts";
 import { campaigns, sameRequest, todoPath } from "../lib/standing-transport.ts";
 import { useRead } from "../lib/task-board-reads.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
-import css from "../styles/standing-proposal.css" with { type: "text" };
 import { useKnight } from "./campaign-history.tsx";
 import { Radio, Select, TextArea } from "./fields.tsx";
 import { Icon } from "./icons.tsx";
@@ -69,7 +68,7 @@ function Count({
 		: null;
 }
 export function StandingEditor({ state, request, close, check }: Props) {
-	installStyle("standing-proposal", css);
+	installStandingStyle();
 	const { task, grant, cause, busy, notice, refresh, submit } = state;
 	const { timeZone } = useConfig();
 	const board = useWorkVisit()?.memory.board;
