@@ -345,6 +345,59 @@ test("closing while composing preserves unclassified text without choosing or di
 	expect(posts).toEqual([]);
 });
 
+test("a closing on a later history page wins over a delayed campaign record on either route", async () => {
+	await boot(390, "campaigns:entry:latest");
+	expect(button("Wake and send")).toBeDefined();
+	read = (path, query) => {
+		if (path === "api/tasks/entry/sessions/latest/history")
+			return json({
+				session: latest,
+				messages: [],
+				...(query.has("after") ? { campaignClosed: true } : { next: "tail" }),
+			});
+	};
+	await page.act(() => tapFrame({ type: "changed" }));
+	noOrdinarySend();
+	await page.act(() => navigate("tasks", "latest"));
+	noOrdinarySend();
+	expect(get(".campaign-mode")).toBeNull();
+	expect(posts).toEqual([]);
+});
+
+test("a rejected stale send stays unclassified and cannot overwrite an existing campaign draft", async () => {
+	await boot(390, "latest");
+	await type(".task-detail textarea", "Before closing");
+	send = () => {
+		read = (path) => {
+			if (path === "api/tasks/entry/sessions/latest/history")
+				return json({ session: latest, messages: [], campaignClosed: true });
+			if (path === `${root}/latest`)
+				return json({
+					...row(latest, 2),
+					total: 2,
+					closed: true,
+					closing: { ...report, ...latest },
+				});
+		};
+		return json({}, 409);
+	};
+	await click("Wake and send");
+	noOrdinarySend();
+	await click("Follow up in campaign 2");
+	await type(".campaign-footer textarea", "Different question");
+	expect(button("Restore draft")).toBeUndefined();
+	await click("Do it again · New campaign");
+	await click("Restore draft");
+	expect((get(".campaign-footer textarea") as HTMLTextAreaElement).value).toBe(
+		"Before closing",
+	);
+	await click("Follow up in campaign 2");
+	expect((get(".campaign-footer textarea") as HTMLTextAreaElement).value).toBe(
+		"Different question",
+	);
+	expect(posts).toHaveLength(1);
+});
+
 test("desktop: search, include closings, reset cursors and inspect an off-page closing without dispatch", async () => {
 	await boot();
 	expect(get(".task-content")?.textContent).toContain("Thread latest");
