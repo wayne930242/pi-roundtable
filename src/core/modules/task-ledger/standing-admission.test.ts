@@ -264,31 +264,66 @@ describeDb("first actual draft outing after a standing decision", () => {
 		});
 		expect(await h.book.campaign?.(id)).toBeUndefined();
 	});
-	test("a prepared link saved by an older host after an assignment round trip has no standing grant", async () => {
-		const h = await boot(crypto.randomUUID(), true);
-		const { saved, from } = await prepare(h);
-		const standing = await confirm(h, saved, from);
-		const away = await h.book.change(standing, {
-			kind: "assign",
-			agent: "guide",
-		});
-		const back = await h.book.change(away, {
-			kind: "assign",
-			agent: "scout",
-			handoff: "private notes",
-		});
+	async function oldLink(
+		h: Host,
+		task: TaskSummary,
+		enabled: boolean,
+		pin?: string,
+	) {
 		const id = crypto.randomUUID();
-		// This is the former generic preparation, no campaign or opening yet.
-		await h.sql`WITH t AS (UPDATE ledger_tasks SET version=version+1 WHERE id=${back.id} RETURNING *)
-			INSERT INTO ledger_events (team_id,owner_id,task_id,version,at,agent,change,assignment_version,conversation_id,session_agent,campaign_enabled)
-			SELECT team_id,owner_id,id,version,now(),NULL,'{"kind":"newSession"}',assignment_version,${id},assignee,true FROM t`;
-		const before = h.runtime.turns.length;
-		await expect((await h.open(id)).run("hello")).rejects.toMatchObject({
-			code: "conflict",
+		// Older writers could prepare a generic link, or reserve a repeat
+		// with the mutable description but no standing brief version.
+		await h.sql`WITH t AS (UPDATE ledger_tasks SET version=version+1 WHERE id=${task.id} RETURNING *)
+			INSERT INTO ledger_events (team_id,owner_id,task_id,version,at,agent,change,assignment_version,conversation_id,session_agent,campaign_enabled,campaign_document)
+			SELECT team_id,owner_id,id,version,now(),NULL,'{"kind":"newSession"}',assignment_version,${id},assignee,${enabled},${pin ?? null} FROM t`;
+		return id;
+	}
+	test("a stopped older repeat with an unversioned draft copy cannot override the standing confirmation", async () => {
+		const h = await boot(crypto.randomUUID(), true);
+		const initial = await h.book.create(draft);
+		const first = await h.book.startDraft(initial, submit());
+		const approved = await confirm(
+			h,
+			must(await h.book.get(initial.id)),
+			first.session.conversationId,
+		);
+		const edited = await h.book.change(approved, {
+			kind: "edit",
+			title: "private",
+			description: "unconfirmed copy",
 		});
-		expect(h.runtime.turns).toHaveLength(before);
-		expect(await h.book.campaign?.(id)).toBeUndefined();
+		const id = await oldLink(h, edited, true, edited.description);
+		expect((await (await h.open(id)).run("continue")).ok).toBeTrue();
+		expect((await h.book.campaign?.(id))?.brief).toEqual({
+			version: approved.version,
+			title: "",
+			description: document,
+			handoff: "",
+		});
 	});
+	for (const enabled of [true, false])
+		test(`a prepared link saved after an assignment round trip has no standing grant (campaigns=${enabled})`, async () => {
+			const h = await boot(crypto.randomUUID(), true);
+			const { saved, from } = await prepare(h);
+			const standing = await confirm(h, saved, from);
+			const away = await h.book.change(standing, {
+				kind: "assign",
+				agent: "guide",
+			});
+			const back = await h.book.change(away, {
+				kind: "assign",
+				agent: "scout",
+				handoff: "private notes",
+			});
+			const id = await oldLink(h, back, enabled);
+			const before = h.runtime.turns.length;
+			await expect((await h.open(id)).run("hello")).rejects.toMatchObject({
+				code: "conflict",
+			});
+			expect(h.runtime.turns).toHaveLength(before);
+			expect(await h.book.campaign?.(id)).toBeUndefined();
+			expect((await h.book.history(id))?.messages).toEqual([]);
+		});
 	test("an explicitly reviewed first assignment is not permission for a second outing from its closing", async () => {
 		const h = await boot(crypto.randomUUID(), true);
 		const confirmed = await confirm(h, await h.book.create(draft), null);
