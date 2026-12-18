@@ -3,7 +3,7 @@ import { type Static, Type } from "typebox";
 import { parseIdentity } from "../../identity/actor-facts.ts";
 import { lockOwner } from "../../identity/owner-lock.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
-import { bindActor, type Book, type LedgerHost } from "./access.ts";
+import { type Book, bindActor, type LedgerHost } from "./access.ts";
 import { text } from "./commands.ts";
 import { TaskLedgerError } from "./ledger.ts";
 import { PageCursors } from "./list-pages.ts";
