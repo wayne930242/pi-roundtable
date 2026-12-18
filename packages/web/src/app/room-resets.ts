@@ -1,5 +1,5 @@
 import type { SQL } from "bun";
-import type { Migration } from "pi-roundtable";
+import { type Migration, PluginError } from "pi-roundtable";
 import { type RoomMessage, START_OVER_TEXT } from "../api-types.ts";
 
 /** A reservation IS a divider, even if the host never returns to publish it. Both
@@ -32,13 +32,15 @@ export async function reserveReset(
 ) {
 	// Restore runs while hidden. Don't invent a history for an empty room or a
 	// second divider for an already closed segment (including a retried restore).
+	if (reason === "restore") {
+		const [latest] =
+			await sql`SELECT kind='system' AND text=${START_OVER_TEXT} AS closed
+			FROM web_room_history WHERE room=${room} ORDER BY id DESC LIMIT 1`;
+		if (!latest || latest.closed) return;
+	}
 	const [row] = await sql`INSERT INTO web_room_resets (room, author_name, text)
-		SELECT ${room}, ${author}, ${START_OVER_TEXT}
-		WHERE ${reason === "restart"} OR (
-			SELECT NOT (kind='system' AND text=${START_OVER_TEXT})
-			FROM web_room_history WHERE room=${room} ORDER BY id DESC LIMIT 1
-		) RETURNING id, created_at`;
-	if (!row) return;
+		VALUES (${room}, ${author}, ${START_OVER_TEXT}) RETURNING id, created_at`;
+	if (!row) throw new PluginError("The room log did not reserve the reset.");
 	const message: RoomMessage = {
 		id: Number(row.id),
 		room,

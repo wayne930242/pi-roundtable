@@ -8,6 +8,7 @@ import {
 	AGENTS,
 	agentRoomKey,
 	defineRoundtable,
+	groupRoomKey,
 	JudgeError,
 	type PluginContext,
 	Roundtable,
@@ -30,7 +31,7 @@ import { admitAs, refuse, webConsole } from "../index.ts";
 import { until } from "../testing/app-fixture.ts";
 import { Client, ORIGIN, ofType, rest } from "../testing/e-host.ts";
 
-const markers = (messages: unknown) =>
+const markers = (messages: unknown): string[] =>
 	JSON.stringify(messages).match(/RESET_[A-Z_]+/g) ?? [];
 
 // Real Pi sessions on disk. Only the provider is local: count what reaches it,
@@ -153,8 +154,9 @@ async function boot(dataDir: string, id: string) {
 		const startFresh = runtime.startFresh.bind(runtime);
 		const fresh = spyOn(runtime, "startFresh");
 		await until(async () => agents.directory.agent(writer)?.character, 12000);
-		const tab = await Client.open({ socket }, "owner");
-		if (!tab) throw new Error("missing socket");
+		const opened = await Client.open({ socket }, "owner");
+		if (!opened) throw new Error("missing socket");
+		const tab = opened;
 		await tab.take(ofType("ready"));
 		async function get<T>(path: string): Promise<T> {
 			const result = await rest({ socket }, path, { headers });
@@ -169,8 +171,7 @@ async function boot(dataDir: string, id: string) {
 			await response.text();
 			expect(response.status).toBe(200);
 		}
-		function scene(name: string) {
-			const room = agentRoomKey(surface, name);
+		function scene(name: string, room = agentRoomKey(surface, name)) {
 			const key = encodeURIComponent(room);
 			const path = `tasks/sources/${key}`;
 			const quiet = () =>
@@ -252,6 +253,10 @@ async function boot(dataDir: string, id: string) {
 		return {
 			writer: scene(writer),
 			guide: scene(guide),
+			helper: scene(`${guide}-1`),
+			pair: scene(surface, groupRoomKey(surface, surface)),
+			team: agents.team,
+			socket,
 			startFresh,
 			queue,
 			sql,
@@ -284,6 +289,109 @@ const refused = {
 };
 
 describeDb("work links across runtime resets", () => {
+	test("queued old link and first new send straddle archive and restore", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "work-reset-"));
+		const app = await boot(dir, crypto.randomUUID());
+		const { writer, queue, team } = app;
+		const release = Promise.withResolvers<void>();
+		try {
+			await writer.plain("RESET_OLD");
+			const old = await writer.current();
+			const blocker = queue.run(writer.room, () => release.promise);
+			const stale = writer.send(old, "RESET_STALE");
+			try {
+				await until(async () => queue.size(writer.room) === 2 || undefined);
+				await team.archive(undefined, writer.name);
+				const restored = await Promise.allSettled([
+					team.restore(writer.name),
+					team.restore(writer.name),
+				]);
+				expect(restored.filter((r) => r.status === "fulfilled")).toHaveLength(
+					1,
+				);
+				await writer.enqueue("RESET_NEW");
+			} finally {
+				release.resolve();
+				await blocker;
+			}
+			expect((await stale).status).toBe(404);
+			await until(async () => app.requests.length === 2 || undefined);
+			await writer.quiet();
+			expect(app.requests).toEqual([["RESET_OLD"], ["RESET_NEW"]]);
+			expect(await writer.stale(old, "RESET_LATE")).toEqual(refused);
+			expect((await writer.current()).segment).not.toBe(old.segment);
+		} finally {
+			release.resolve();
+			await app.stop();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}, 30000);
+
+	test("a group and a helper restored after a cold boot keep the old links read-only", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "work-reset-"));
+		const id = crypto.randomUUID();
+		let app = await boot(dir, id);
+		try {
+			const { sql, helper, guide, writer, pair } = app;
+			await sql`INSERT INTO agents (guild_id,name,display_name,prompt,avatar_prompt,parent,origin)
+				VALUES (${id},${helper.name},'Old helper','Review.','',${guide.name},${guide.room})`;
+			await app.team.createGroup({
+				name: pair.name,
+				displayName: "Pair",
+				members: [guide.name, writer.name],
+			});
+			for (const { room } of [helper, pair]) {
+				await sql`INSERT INTO web_room_messages (room,kind,author_name,text) VALUES (${room},'owner','Ada','RESET_OLD')`;
+			}
+			await app.stop();
+			app = await boot(dir, id);
+			const oldHelper = await app.helper.current();
+			const oldGroup = await app.pair.current();
+			await app.team.archiveHelpers([helper.name], "Ada");
+			await app.team.archive(undefined, pair.name);
+			await app.stop();
+			app = await boot(dir, id);
+			expect(await app.team.restoreHelpers([helper.name])).toEqual([
+				helper.name,
+			]);
+			await app.team.restore(pair.name);
+			expect(await app.helper.stale(oldHelper, "RESET_STALE")).toEqual(refused);
+			expect(await app.pair.stale(oldGroup, "RESET_STALE")).toEqual(refused);
+			expect(app.requests).toEqual([]);
+		} finally {
+			await app.stop();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}, 30000);
+
+	test("if the boundary itself cannot be recorded the runtime does not reset", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "work-reset-"));
+		const app = await boot(dir, crypto.randomUUID());
+		const { writer, sql } = app;
+		try {
+			await writer.plain("RESET_CONTROL");
+			const link = await writer.current();
+			await sql`ALTER TABLE web_room_resets ADD CONSTRAINT deny_reset CHECK (false) NOT VALID`;
+			try {
+				const response = await rest(
+					app,
+					`rooms/${encodeURIComponent(writer.room)}/start-over`,
+					{ method: "POST" },
+				);
+				expect(response.ok).toBe(false);
+			} finally {
+				await sql`ALTER TABLE web_room_resets DROP CONSTRAINT deny_reset`;
+			}
+			expect(app.fresh.mock.calls).toHaveLength(0);
+			expect((await writer.send(link, "RESET_CONTINUE")).status).toBe(200);
+			await writer.quiet();
+			expect(app.requests.at(-1)).toEqual(["RESET_CONTROL", "RESET_CONTINUE"]);
+		} finally {
+			await app.stop();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}, 30000);
+
 	test("a new send while the reset returns cannot land above its divider", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "work-reset-"));
 		const app = await boot(dir, crypto.randomUUID());
