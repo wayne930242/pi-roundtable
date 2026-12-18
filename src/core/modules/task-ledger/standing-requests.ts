@@ -30,6 +30,7 @@ type Decision = Parameters<NonNullable<Operations["dismissStanding"]>>[1];
 type Work<T> = (tx: TransactionSQL, actor: Actor) => Promise<T>;
 interface Review {
 	kind: "review";
+	lockedTaskVersion: number;
 	id: string;
 	version: number;
 	draft: Omit<NonNullable<StandingRequest["review"]>, "agent"> & {
@@ -175,6 +176,9 @@ async function applyStanding(
 			if (!same) throw new TaskLedgerError("conflict");
 			return current;
 		}
+		// Later task progress invalidates a new draft, not an exact receipt.
+		if (event.lockedTaskVersion !== taskVersion)
+			throw new TaskLedgerError("conflict");
 		await tx`INSERT INTO ledger_standing_reviews
 			(request_id,agent,generation,task_version,duplicate_check,document)
 			VALUES (${id},${actor.agent},${actor.generation},${taskVersion},${duplicateCheck},${document})`;

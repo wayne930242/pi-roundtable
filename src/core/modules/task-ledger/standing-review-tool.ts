@@ -1,9 +1,9 @@
-import type { SQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
 import { type Static, Type } from "typebox";
 import { parseIdentity } from "../../identity/actor-facts.ts";
 import { lockOwner } from "../../identity/owner-lock.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
-import { bindActor, type LedgerHost } from "./access.ts";
+import { bindActor, type Book, type LedgerHost } from "./access.ts";
 import { text } from "./commands.ts";
 import { TaskLedgerError } from "./ledger.ts";
 import { PageCursors } from "./list-pages.ts";
@@ -31,6 +31,13 @@ type Input = Static<typeof reviewInput>;
 function required(value?: string) {
 	if (!value || !text(value).trim()) throw new TaskLedgerError("invalid");
 	return value;
+}
+
+function draftText(value?: string) {
+	const content = required(value);
+	if (Buffer.byteLength(content) > 1024 * 1024)
+		throw new TaskLedgerError("invalid");
+	return content;
 }
 
 function request(input: Input) {
@@ -62,9 +69,6 @@ function request(input: Input) {
 		taskVersion < 1
 	)
 		throw new TaskLedgerError("invalid");
-	const document = required(input.document);
-	if (Buffer.byteLength(document) > 1024 * 1024)
-		throw new TaskLedgerError("invalid");
 	return {
 		kind: "review" as const,
 		id: required(input.id),
@@ -72,10 +76,25 @@ function request(input: Input) {
 		draft: {
 			taskId: required(taskId),
 			taskVersion,
-			duplicateCheck: required(input.duplicateCheck),
-			document,
+			duplicateCheck: draftText(input.duplicateCheck),
+			document: draftText(input.document),
 		},
 	};
+}
+
+async function lockReviewTask(
+	tx: TransactionSQL,
+	actor: Book,
+	event: ReturnType<typeof request>,
+) {
+	if (event.kind === "list") return event;
+	const [task]: { version: number; standing_request_id: string | null }[] =
+		await tx`SELECT version,standing_request_id FROM ledger_tasks
+		WHERE team_id=${actor.team} AND owner_id=${actor.owner} AND id=${event.draft.taskId}
+		AND status='open' FOR UPDATE`;
+	if (!task) throw new TaskLedgerError("denied");
+	if (task.standing_request_id) throw new TaskLedgerError("conflict");
+	return { ...event, lockedTaskVersion: task.version };
 }
 
 /** Private to the registered task-book tool. A public forTurn view has neither
@@ -83,7 +102,7 @@ function request(input: Input) {
 export function standingReviewTool(sql: SQL, host: LedgerHost) {
 	const pages = new PageCursors<StandingPosition>();
 	return async (turn: ToolTurn, input: Input, live: () => boolean) => {
-		const event = request(input);
+		const parsed = request(input);
 		const speaker = turn.speaker?.id;
 		if (!host.campaigns || !speaker || turn.provenance || !live())
 			throw new TaskLedgerError("denied");
@@ -93,18 +112,7 @@ export function standingReviewTool(sql: SQL, host: LedgerHost) {
 			const actor = await verify(tx);
 			if (!actor.manager || actor.agent === null)
 				throw new TaskLedgerError("denied");
-			if (event.kind === "review") {
-				const [task] =
-					await tx`SELECT version,standing_request_id FROM ledger_tasks
-					WHERE team_id=${actor.team} AND owner_id=${actor.owner} AND id=${event.draft.taskId}
-					AND status='open' FOR UPDATE`;
-				if (!task) throw new TaskLedgerError("denied");
-				if (
-					task.standing_request_id ||
-					task.version !== event.draft.taskVersion
-				)
-					throw new TaskLedgerError("conflict");
-			}
+			const event = await lockReviewTask(tx, actor, parsed);
 			if (!(await lockOwner(tx, actor.owner, identity)) || !live())
 				throw new TaskLedgerError("denied");
 			const result =
