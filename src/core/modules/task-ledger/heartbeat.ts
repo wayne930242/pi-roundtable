@@ -53,6 +53,13 @@ async function stillQuiet(
 			AND e.conversation_id IS NOT NULL AND (
 				c.lease IS NOT NULL OR c.status IN ('running', 'using-tool', 'writing', 'waiting', 'blocked')
 				OR ${scheduled}
+				-- A successful turn leaves an idle card even when its todo needs help.
+				-- Completion retains progress; a closing retires only that campaign.
+				OR EXISTS (SELECT 1 FROM ledger_todos i
+					WHERE i.conversation_id = e.conversation_id AND i.result IS NULL
+						AND i.progress->>'status' IN ('blocked', 'waiting')
+						AND NOT EXISTS (SELECT 1 FROM ledger_campaign_closings x
+							WHERE x.conversation_id = i.conversation_id))
 				OR (${task.status === "open"} AND (c.updated_at > ${cutoff}
 					OR EXISTS (SELECT 1 FROM ledger_todos i WHERE i.conversation_id = e.conversation_id AND i.activity_at > ${cutoff})
 					OR EXISTS (SELECT 1 FROM ledger_messages m WHERE m.conversation_id = e.conversation_id AND m.at > ${cutoff})))
