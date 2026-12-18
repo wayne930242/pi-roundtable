@@ -1,7 +1,13 @@
 import { expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	unlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import {
@@ -289,6 +295,109 @@ const refused = {
 };
 
 describeDb("work links across runtime resets", () => {
+	for (const action of ["archive", "restart"]) {
+		test(`an interrupted ${action} cannot replay old Pi messages on reboot`, async () => {
+			const dir = mkdtempSync(join(tmpdir(), "work-reset-"));
+			const id = crypto.randomUUID();
+			let app = await boot(dir, id);
+			try {
+				const { writer } = app;
+				await writer.plain("RESET_OLD");
+				const old = await writer.current();
+				const session = [
+					...new Bun.Glob("**/*.jsonl").scanSync({ cwd: dir, absolute: true }),
+				].find((file) => readFileSync(file, "utf8").includes("RESET_OLD"));
+				if (!session) throw new Error("missing Pi session");
+				const target = join(dirname(session), "archive");
+				writeFileSync(target, "blocked", { flag: "wx" });
+				try {
+					const path =
+						action === "archive"
+							? `agents/${writer.name}/archive`
+							: `rooms/${encodeURIComponent(writer.room)}/start-over`;
+					const result = await rest(app, path, { method: "POST" });
+					await result.text();
+					expect(result.ok).toBe(false);
+				} finally {
+					unlinkSync(target);
+				}
+				await app.stop();
+				app = await boot(dir, id);
+				if (action === "archive") await app.team.restore(writer.name);
+				await app.writer.plain("RESET_NEW");
+				expect(app.requests).toEqual([["RESET_NEW"]]);
+				expect(await app.writer.stale(old, "RESET_STALE")).toEqual(refused);
+				const link = await app.writer.current();
+				await app.stop();
+				app = await boot(dir, id);
+				expect((await app.writer.send(link, "RESET_VALID")).status).toBe(200);
+				await app.writer.quiet();
+				expect(app.requests).toEqual([["RESET_NEW", "RESET_VALID"]]);
+			} finally {
+				await app.stop();
+				rmSync(dir, { recursive: true, force: true });
+			}
+		}, 30000);
+	}
+
+	test("a send while the reservation is waiting stays with its answer", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "work-reset-"));
+		const app = await boot(dir, crypto.randomUUID());
+		const { writer, sql } = app;
+		try {
+			await writer.plain("RESET_OLD");
+			const old = await writer.current();
+			let reset: Promise<void> | undefined;
+			let send: Promise<void> | undefined;
+			await sql.begin(async (tx) => {
+				await tx`LOCK TABLE web_room_resets IN SHARE MODE`;
+				reset = writer.restart();
+				await until(
+					async () =>
+						(
+							await tx`SELECT 1 FROM pg_locks WHERE relation='web_room_resets'::regclass AND NOT granted AND mode='RowExclusiveLock'`
+						)[0],
+				);
+				send = writer.plain("RESET_RACING");
+				await Promise.race([send, Bun.sleep(200)]);
+			});
+			await Promise.all([reset, send]);
+			expect(
+				markers((await writer.page(await writer.current())).messages),
+			).toEqual(["RESET_RACING"]);
+			expect(await writer.stale(old, "RESET_STALE")).toEqual(refused);
+			expect(app.requests).toEqual([["RESET_OLD"], ["RESET_RACING"]]);
+		} finally {
+			await app.stop();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}, 30000);
+
+	test("a restored group does not give an unaddressed member its old backlog", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "work-reset-"));
+		const app = await boot(dir, crypto.randomUUID());
+		const { team, pair, guide, writer } = app;
+		try {
+			await team.createGroup({
+				name: pair.name,
+				displayName: "Pair",
+				members: [guide.name, writer.name],
+			});
+			await pair.enqueue(`@${guide.name} RESET_OLD`);
+			await until(async () => app.requests.length === 1 || undefined);
+			await pair.quiet();
+			await team.archive(undefined, pair.name);
+			await team.restore(pair.name);
+			await pair.enqueue(`@${writer.name} RESET_NEW`);
+			await until(async () => app.requests.length === 2 || undefined);
+			await pair.quiet();
+			expect(app.requests).toEqual([["RESET_OLD"], ["RESET_NEW"]]);
+		} finally {
+			await app.stop();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}, 30000);
+
 	test("queued old link and first new send straddle archive and restore", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "work-reset-"));
 		const app = await boot(dir, crypto.randomUUID());
