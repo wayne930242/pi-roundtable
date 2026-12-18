@@ -3,6 +3,7 @@ import type { TaskLedger, TaskLedgerView, TaskSummary } from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
 import type {
 	TaskCompletedTodosView,
+	TaskCompletedTodoView,
 	TasksView,
 	TaskTodoDiscussionView,
 } from "../api-types.ts";
@@ -27,8 +28,8 @@ async function outing(app: App, prior?: TaskSummary) {
 	const session = await app.team.taskConversation(app.speaker, app.book, id);
 	async function run(work: (worker: TaskLedgerView) => Promise<void>) {
 		let executed = false;
-		app.controls.during = async (turn) => {
-			await work(app.ledger.forTurn(turn));
+		app.controls.during = async ({ agent, speaker, channel }) => {
+			await work(app.ledger.forTurn({ agent, speaker, channel }));
 			executed = true;
 		};
 		try {
@@ -122,8 +123,7 @@ describeDb("completed todo owner reads", () => {
 	});
 	const http = (path: string, who = "owner") =>
 		rest(app, path, { who, headers: pin(app.principal(who)) });
-	const read = async <T = TaskCompletedTodosView>(path: string) =>
-		ok<T>(await http(path));
+	const read = async <T = unknown>(path: string) => ok<T>(await http(path));
 	test("literal title/result search in completion order, stable totals and off-page detail with its exact thread", async () => {
 		const a = await seed(app);
 		const other = await seed(app);
@@ -140,7 +140,7 @@ describeDb("completed todo owner reads", () => {
 			todos: [{ id: a.pending.id, commentCount: 0 }],
 		});
 		const path = `${a.url}?query=${encodeURIComponent("%_甲")}&limit=1`;
-		const page = await read(path);
+		const page = await read<TaskCompletedTodosView>(path);
 		expect(page).toMatchObject({
 			total: 2,
 			more: true,
@@ -156,7 +156,7 @@ describeDb("completed todo owner reads", () => {
 			todos: [],
 			more: false,
 		});
-		const exact = await read(a.exact);
+		const exact = await read<TaskCompletedTodoView>(a.exact);
 		expect(exact).toMatchObject({
 			id: a.first.id,
 			completedAt: expect.any(String),
@@ -265,8 +265,10 @@ describeDb("completed todo owner reads", () => {
 	test("item-only completion has a real finisher but no invented campaign", async () => {
 		const a = await outing(app);
 		const item = await a.add("isolated", "old");
-		app.controls.during = async (turn) => {
-			await app.ledger.forTurn(turn).completeTodo?.(item, "isolated answer");
+		app.controls.during = async ({ agent, speaker, channel }) => {
+			await app.ledger
+				.forTurn({ agent, speaker, channel })
+				.completeTodo?.(item, "isolated answer");
 		};
 		expect(await app.book.startTodo?.(item, crypto.randomUUID())).toBe(
 			"answered",
