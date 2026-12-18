@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
 	TaskTodoActorView,
 	TaskTodoAssignmentsView,
@@ -127,20 +127,36 @@ export function AssignmentHistory({
 	link: TodoLink;
 	item: TaskTodoView;
 }) {
+	const path =
+		link.id === item.id ? `${todoPath(link)}/assignments?limit=3` : undefined;
+	const { assignmentVersion, assignee } = item;
+	const [retry, restart] = useState(0);
+	// A live read replaces the detail object even for a progress-only change.
+	// Only the same grant, resource and assignment can keep a cursor.
 	const paging = useMemo(
-		() => ({ item, depth: new Map<string, number>() }),
-		[item],
+		() => ({
+			grant,
+			path,
+			assignmentVersion,
+			assignee,
+			retry,
+			depth: new Map<string, number>(),
+		}),
+		[grant, path, assignmentVersion, assignee, retry],
 	);
-	const stream = usePages<TaskTodoAssignmentsView>(
-		grant,
-		paging,
-		link.id === item.id ? `${todoPath(link)}/assignments?limit=3` : undefined,
-		"",
-	);
+	const stream = usePages<TaskTodoAssignmentsView>(grant, paging, path, "");
 	const rows =
 		stream.failed || !stream.pages.length
 			? undefined
 			: assignmentRows(item, stream.pages);
+	// A failed or inconsistent history can retry from page one only after
+	// another successful detail and discussion read.
+	const previous = useRef(item);
+	const unavailable = !stream.loading && !rows;
+	useLayoutEffect(() => {
+		if (previous.current !== item && unavailable) restart((n) => n + 1);
+		previous.current = item;
+	}, [item, unavailable]);
 	return (
 		<section className="todo-assignments" aria-label={t("Assignment history")}>
 			{stream.loading ? (

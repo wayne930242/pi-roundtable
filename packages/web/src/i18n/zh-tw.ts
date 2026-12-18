@@ -26,9 +26,9 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"No assignments recorded.": "沒有指派紀錄。",
 	"Load earlier assignments": "顯示較早的指派紀錄",
 	"{name} assigned this to-do to {assignee} without waking them.":
-		"{name}把這筆待辦指派給 {assignee}，沒有喚醒騎士。",
+		"{name}把這筆待辦指派給{assignee}，沒有喚醒騎士。",
 	"{name} reassigned this to-do from {previous} to {assignee} without waking them.":
-		"{name}把這筆待辦從 {previous} 改派給 {assignee}，沒有喚醒騎士。",
+		"{name}把這筆待辦從{previous}改派給{assignee}，沒有喚醒騎士。",
 	Entry: "登記",
 	"Completed in campaign {number}": "在第 {number} 場完成",
 	"Open source campaign {number}": "開啟原戰役・第 {number} 場",
