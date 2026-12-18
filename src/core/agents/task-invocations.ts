@@ -188,6 +188,7 @@ export class TaskInvocations {
 			requestId,
 			version,
 			resume,
+			checkSession,
 			recheck,
 			veto,
 		} = request;
@@ -215,7 +216,7 @@ export class TaskInvocations {
 				turn.prepared = true;
 				return submit(reserved.version);
 			},
-			{ version, resume, recheck, veto },
+			{ version, resume, checkSession, recheck, veto },
 		);
 	};
 

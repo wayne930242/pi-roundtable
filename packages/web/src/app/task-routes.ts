@@ -23,6 +23,7 @@ import { viewerOf } from "../web-app.ts";
 import { bodyOf, HttpError, optionalText } from "./api-http.ts";
 import { CampaignHistory, supportsHistory } from "./campaign-history.ts";
 import { CampaignPages } from "./campaign-pages.ts";
+import { sessionCheck } from "./owner-task.ts";
 import { StandingRoutes, supportsStanding } from "./standing-routes.ts";
 import type { TaskConversations } from "./task-conversations.ts";
 import {
@@ -331,6 +332,7 @@ export class TaskApi {
 							watchWork,
 							veto,
 							recheck: checkCampaign,
+							checkSession: sessionCheck(admission),
 						},
 						action,
 					);
@@ -360,6 +362,7 @@ export class TaskApi {
 					recheck,
 					veto,
 					watchWork,
+					checkSession: sessionCheck(admission),
 				});
 			}
 			// A write receipt also contains private history. The gate can close during commit.
