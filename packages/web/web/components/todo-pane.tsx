@@ -8,7 +8,6 @@ import {
 	todoKey,
 } from "../lib/campaign-link.ts";
 import { useConfig } from "../lib/config.ts";
-import { when } from "../lib/format.ts";
 import { composingKey } from "../lib/ime.ts";
 import { installStyle } from "../lib/lazy-style.ts";
 import { plural, translate as t } from "../lib/messages.ts";
@@ -24,6 +23,7 @@ import { CompletedTodos } from "./completed-todos.tsx";
 import { TextArea } from "./fields.tsx";
 import { Icon } from "./icons.tsx";
 import { TaskPortrait } from "./task-index.tsx";
+import { AssignmentHistory, TodoCreator } from "./todo-attribution.tsx";
 import { TodoProgress } from "./todo-board.tsx";
 import { Discussion, TodoUnavailable } from "./todo-discussion.tsx";
 import { AssignmentHint, TodoSheet } from "./todo-sheet.tsx";
@@ -139,7 +139,7 @@ function ItemPane({
 	grant,
 	cause,
 }: CampaignProps & { link: TodoBoard & { id: string } }) {
-	const { timeZone, panes } = useConfig();
+	const { panes } = useConfig();
 	const context = useHandoff();
 	const todos = useTodos(task.id, cause);
 	const { record, denied } = useCampaignRecord(
@@ -212,7 +212,12 @@ function ItemPane({
 						{t("To-do for {title}", {
 							title: task.title || t("Untitled task"),
 						})}
-						{ready && !context?.phone && ` · ${when(item.createdAt, timeZone)}`}
+						{ready && !context?.phone && (
+							<>
+								{" "}
+								· <TodoCreator item={item} />
+							</>
+						)}
 					</small>
 				</div>
 				{panes.includes("workspace") && (
@@ -279,6 +284,14 @@ function ItemPane({
 										? t("All satisfied")
 										: t("None")}
 							</dd>
+							{context?.phone && (
+								<>
+									<dt>{t("Entry")}</dt>
+									<dd>
+										<TodoCreator item={item} />
+									</dd>
+								</>
+							)}
 						</dl>
 						{writable && <AssignmentHint />}
 						{item.result !== null && (
@@ -300,6 +313,7 @@ function ItemPane({
 							</button>
 						)}
 						<Discussion detail={detail} />
+						<AssignmentHistory grant={grant} link={link} item={item} />
 						{writes.notice && (
 							<p
 								className="todo-notice"

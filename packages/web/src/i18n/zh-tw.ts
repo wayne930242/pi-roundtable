@@ -20,6 +20,16 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"To-do for {title}": "{title}的待辦",
 	"Result recorded by {name}": "{name}附結果勾選",
 	"Created {date}": "{date} 登記",
+	"Created by {name} · {date}": "{date} {name} 登記",
+	"Assignment history": "指派歷程",
+	"Assignment history unavailable.": "無法查看指派歷程。",
+	"No assignments recorded.": "沒有指派紀錄。",
+	"Load earlier assignments": "顯示較早的指派紀錄",
+	"{name} assigned this to-do to {assignee} without waking them.":
+		"{name}把這筆待辦指派給 {assignee}，沒有喚醒騎士。",
+	"{name} reassigned this to-do from {previous} to {assignee} without waking them.":
+		"{name}把這筆待辦從 {previous} 改派給 {assignee}，沒有喚醒騎士。",
+	Entry: "登記",
 	"Completed in campaign {number}": "在第 {number} 場完成",
 	"Open source campaign {number}": "開啟原戰役・第 {number} 場",
 	"Existing restrictions still apply": "原本的限制仍有效",

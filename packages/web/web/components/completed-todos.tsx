@@ -23,6 +23,7 @@ import {
 import { Icon } from "./icons.tsx";
 import { SearchField } from "./search-field.tsx";
 import { TaskPortrait } from "./task-index.tsx";
+import { AssignmentHistory, TodoCreator } from "./todo-attribution.tsx";
 import { Discussion, TodoUnavailable } from "./todo-discussion.tsx";
 
 type ResultLink = Extract<TodoLink, { kind: "completed" }>;
@@ -63,7 +64,9 @@ function Result({
 	task,
 	action,
 	detail,
-}: Pick<Props, "task" | "action"> & {
+	grant,
+	link,
+}: Pick<Props, "task" | "action" | "grant" | "link"> & {
 	detail: ReturnType<typeof useTodoRecord>;
 }) {
 	const { item, denied } = detail;
@@ -108,7 +111,7 @@ function Result({
 					{when(row.completedAt, timeZone)}
 				</small>
 				<small>
-					{t("Created {date}", { date: when(row.createdAt, timeZone) })}
+					<TodoCreator item={row} />
 				</small>
 				{completion && row.completionNumber !== null && (
 					<button
@@ -139,6 +142,7 @@ function Result({
 				)}
 			</aside>
 			<Discussion detail={detail} completed />
+			<AssignmentHistory grant={grant} link={link} item={row} />
 		</>
 	);
 	return phone ? (
@@ -287,7 +291,14 @@ export function CompletedTodos(props: Props) {
 	);
 	const record = useTodoRecord(grant, todos, link);
 	const detail = link.id && (
-		<Result key={link.id} task={task} action={action} detail={record} />
+		<Result
+			key={link.id}
+			task={task}
+			action={action}
+			detail={record}
+			grant={grant}
+			link={link}
+		/>
 	);
 	return (
 		<section className="task-detail campaign-list todo-results">
