@@ -102,11 +102,23 @@ export function useStandingProposal(
 			board.revocations.get(key) === token
 		);
 	}, [routeKey, grant, board, key, token]);
+	const checking = useRef<{
+		controller: AbortController;
+		preflight?: StandingAction;
+	}>(undefined);
 	const retries = board.standingRetries;
 	const keys = retries.get(key);
 	const receive = useCallback(
 		(result: NonNullable<typeof held>) => {
 			if (!active() || retries.get(key) !== keys) return;
+			// A pending request need not change the task version. An older
+			// preflight cannot authorize a POST for this origin anymore.
+			const check = checking.current;
+			if (check?.preflight?.action === "request") {
+				const origin = check.preflight.body.conversationId ?? null;
+				if (result.rows.some((row) => row.conversationId === origin))
+					check.controller.abort();
+			}
 			if (keys?.size) {
 				for (const row of result.rows) {
 					if (row.agent !== null) continue;
@@ -133,7 +145,6 @@ export function useStandingProposal(
 			? selected
 			: undefined;
 	const latest = useRef<object>(undefined);
-	const checking = useRef<AbortController>(undefined);
 	const version = task?.version;
 	const agents = JSON.stringify(
 		book?.rules.map((rule) => [rule.name, rule.displayName]),
@@ -146,7 +157,7 @@ export function useStandingProposal(
 		latest.current = epoch;
 		return () => {
 			latest.current = undefined;
-			checking.current?.abort();
+			checking.current?.controller.abort();
 		};
 	}, [epoch]);
 	useLayoutEffect(() => {
@@ -215,7 +226,10 @@ export function useStandingProposal(
 		update({ busy: true, operation });
 		report(undefined);
 		const controller = new AbortController();
-		checking.current = controller;
+		checking.current = {
+			controller,
+			preflight: recheck ? undefined : operation,
+		};
 		let uncertain = recheck;
 		try {
 			if (!recheck) {
@@ -225,7 +239,7 @@ export function useStandingProposal(
 						task,
 						operation,
 						controller.signal,
-						current,
+						() => !controller.signal.aborted && current(),
 						() => {
 							uncertain = true;
 							checking.current = undefined;
@@ -331,7 +345,8 @@ export function useStandingProposal(
 						: t("Check the request. No change was sent again."),
 			});
 		} finally {
-			if (checking.current === controller) checking.current = undefined;
+			if (checking.current?.controller === controller)
+				checking.current = undefined;
 			controller.abort();
 			update(uncertain ? { busy: false, operation } : undefined);
 			if (grant.active()) refresh();
