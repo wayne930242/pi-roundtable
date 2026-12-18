@@ -32,6 +32,15 @@ export function guardedMessage(
 	const { channel } = message;
 	const { queue, turns, observers, logger } = options;
 	const receipt = Promise.withResolvers<boolean>();
+	// Invoke synchronously before the claim starts the turn. A notification failure
+	// must never turn an accepted message into a refusal or hold up the reply.
+	const notifyAccepted = async () => {
+		try {
+			await delivery.onAccepted?.();
+		} catch {
+			logger.warn({ channel }, "guarded acceptance notification failed");
+		}
+	};
 	let accepting = false;
 	let accepted = false;
 	const run = queue.run(channel, async () => {
@@ -60,6 +69,7 @@ export function guardedMessage(
 			const messageId = await delivery.accept();
 			checkClaim();
 			accepted = true;
+			void notifyAccepted();
 			observers?.notify({ ...message, messageId });
 			receipt.resolve(true);
 		};

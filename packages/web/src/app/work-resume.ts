@@ -119,6 +119,20 @@ export async function resumeWork(
 			if (scope.get(key)?.generation !== generation) throw notFound();
 			veto();
 		};
+		// The router can start typing and even finish a reply before the HTTP
+		// handler gets its receipt. Publish at acceptance, never at insert time.
+		let notified = false;
+		const onAccepted = () => {
+			if (notified || !stored) return;
+			notified = true;
+			veto();
+			try {
+				surface.resumed(key, stored);
+			} catch {
+				// A partial fan-out is not safe to retry, even on a port without the hook.
+				host.logger.warn({ room: key }, "work resume notification failed");
+			}
+		};
 		await verify();
 		const accepted = await conversations.handleGuarded(
 			{
@@ -136,6 +150,7 @@ export async function resumeWork(
 			},
 			{
 				principalId,
+				onAccepted,
 				check: () => verify(),
 				accept: async () => {
 					await verify(record);
@@ -149,14 +164,15 @@ export async function resumeWork(
 		);
 		// Only a negative receipt proves non-delivery. A lost response or a later
 		// veto cannot undo acceptance. A rolled-back insert has no row to update.
-		if (accepted === false && stored) {
+		if (accepted === false && stored && !notified) {
 			await host.database`UPDATE web_room_messages SET delivery='cancelled', text=${draft}
 				WHERE id=${stored.id} AND room=${key} AND kind='owner'
 				AND principal_id=${principalId} AND delivery IS NULL`;
 		}
 		if (!accepted || !stored) throw notFound();
-		veto();
-		surface.resumed(key, stored);
+		// Older ports report acceptance only through the return value.
+		if (notified) veto();
+		else onAccepted();
 		return json({
 			room: key,
 			generation,
