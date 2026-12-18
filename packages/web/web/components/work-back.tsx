@@ -12,7 +12,7 @@ import { listedCoordinator } from "../lib/primary-chat.ts";
 import { hrefFor } from "../lib/router.ts";
 import { sameLink, taskPath } from "../lib/task-board-model.ts";
 import type { TaskAgent } from "../lib/task-workspace.ts";
-import { todoPath } from "../lib/todo-board.ts";
+import { hasStandingBoard, todoPath } from "../lib/todo-board.ts";
 import {
 	taskMemory,
 	useWorkVisit,
@@ -102,14 +102,24 @@ function useTaskDestination(source: WorkSource | undefined) {
 				(session && !task.sessions.some((link) => sameLink(session, link)))
 			)
 				throw new ApiFailure(t("Task unavailable."), undefined, 404);
-			if (source.todo?.id) {
-				const row = await taskRequest<TaskTodoView>(
-					owner,
-					todoPath(source.todo),
-					{ signal },
-				);
-				if (row.id !== source.todo.id)
-					throw new ApiFailure(t("Task unavailable."), undefined, 404);
+			const todo = source.todo;
+			if (todo?.id) {
+				let row: TaskTodoView | undefined;
+				try {
+					if (todo.kind !== "standing" || hasStandingBoard(task))
+						row = await taskRequest<TaskTodoView>(owner, todoPath(todo), {
+							signal,
+						});
+				} catch (error) {
+					if (!(error instanceof ApiFailure && error.status === 404))
+						throw error;
+				}
+				// The task read succeeded. A missing item revokes its draft, not
+				// the task, its siblings or the ability to stop a live turn later.
+				if (row?.id !== todo.id) {
+					if (live()) memory.board.todos.get(task.id)?.forgetDraft(todo.id);
+					return { href: hrefFor("tasks"), label: t("Task board") };
+				}
 			}
 			const name = session?.agent ?? task.assignee;
 			return {

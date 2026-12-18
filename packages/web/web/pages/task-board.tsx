@@ -28,6 +28,7 @@ import { useTaskBook } from "../lib/task-board-reads.ts";
 import { useTaskWrites } from "../lib/task-board-writes.ts";
 import { keyForTask, targetOf, taskView } from "../lib/task-view.ts";
 import type { TaskAction } from "../lib/task-workspace.ts";
+import { hasStandingBoard } from "../lib/todo-board.ts";
 import { HandoffContext } from "../lib/work-handoff.ts";
 import { useWorkPages } from "../lib/work-pages.ts";
 import { taskMemory, useWorkVisit } from "../lib/work-return.ts";
@@ -92,6 +93,9 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	const pages = useWorkPages(data.grant, data.listed);
 	const supported =
 		!campaign?.todo || (book?.campaigns && book.todos === true && !data.failed);
+	const remember =
+		supported &&
+		(campaign?.todo?.kind !== "standing" || (task && hasStandingBoard(task)));
 	useLayoutEffect(() => {
 		if (!memory) return;
 		if (denied) {
@@ -99,7 +103,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 			memory.last = { pane: "" };
 		} else if (rail) return;
 		else if (segment) memory.last = { pane: "segment", link: segment };
-		else if (task && supported && (!campaign?.conversationId || session)) {
+		else if (task && remember && (!campaign?.conversationId || session)) {
 			memory.last = {
 				pane: "tasks",
 				taskId: task.id,
@@ -109,7 +113,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 				}),
 			};
 		} else memory.last = { pane: "tasks" };
-	}, [memory, denied, task, session, segment, rail, campaign, supported]);
+	}, [memory, denied, task, session, segment, rail, campaign, remember]);
 	const [sheet, setSheet] = useState<Sheet | undefined>(() =>
 		!rail && memory?.board.create
 			? {
