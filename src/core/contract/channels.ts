@@ -357,15 +357,16 @@ export interface ChannelClaim {
 export interface ConversationPort {
 	/** Never rejects; resolves when the message's turn is done or dropped. */
 	handle(message: InboundMessage): Promise<void>;
-	/** A scoped owner's turn. Wait in the channel queue without steering. A failed check or
-	 * an unsupported claim refuses it. Accept stores the message and returns its surface id;
-	 * the result reports acceptance, not the end of the turn. Never fall back to handle. */
+	/** Queue a scoped owner's turn without steering. Refuse failed checks or unsupported claims;
+	 * never fall back to handle. `accept` stores and returns the surface id. The result is acceptance, not completion. */
 	handleGuarded?(
 		message: InboundMessage,
 		delivery: {
 			principalId: string;
 			check(): Promise<void>;
 			accept(): Promise<string>;
+			/** Called once after the last claim check, before the turn proceeds. Errors are isolated; no waiting or retry. */
+			onAccepted?(): void | Promise<void>;
 		},
 	): Promise<boolean>;
 	/**
