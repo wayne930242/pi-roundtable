@@ -31,7 +31,11 @@ import { workspaceTasks } from "../lib/task-board-model.ts";
 import { useTaskBook } from "../lib/task-board-reads.ts";
 import { useTaskWrites } from "../lib/task-board-writes.ts";
 import { useTaskReturn } from "../lib/task-return.ts";
-import { keyForTask, taskView } from "../lib/task-view.ts";
+import {
+	allowsNewConversation,
+	keyForTask,
+	taskView,
+} from "../lib/task-view.ts";
 import type { TaskAction } from "../lib/task-workspace.ts";
 import { installTaskWorkspaceStyle } from "../lib/task-workspace-style.ts";
 import { HandoffContext } from "../lib/work-handoff.ts";
@@ -93,8 +97,8 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		!!rail,
 		campaign,
 	);
-	const { book, task, history, selection, denied } = data;
-	const pages = useWorkPages(data.grant, data.listed);
+	const { book, task, history, selection, denied, grant, cause } = data;
+	const pages = useWorkPages(grant, data.listed);
 	const supported = useTaskReturn(data, campaign, segment, !!rail);
 	const [sheet, setSheet] = useState<Sheet | undefined>(() =>
 		!rail && memory?.board.create
@@ -310,12 +314,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 			writes.busy,
 			history,
 		);
-	const campaignProps = task && {
-		task,
-		grant: data.grant,
-		cause: data.cause,
-		action,
-	};
+	const campaignProps = task && { task, grant, cause, action };
 	const campaigns = book?.campaigns && !data.failed && campaignProps;
 	const closed = campaigns &&
 		history &&
@@ -371,7 +370,10 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	};
 	const editor = overview &&
 		(data.standingOverview ||
-			(task?.work && !task.work.initial && task.status === "open")) && (
+			(task?.work &&
+				!task.work.initial &&
+				task.status === "open" &&
+				allowsNewConversation(data.session, history))) && (
 			<OverviewRoute
 				key={overview.task.id}
 				{...overview}
@@ -384,7 +386,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		);
 	return (
 		<>
-			{!data.grant.connected ? (
+			{!grant.connected ? (
 				<p role="status">{t("Reconnecting…")}</p>
 			) : (
 				error && (
@@ -438,7 +440,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 										<WorkDetail
 											key={JSON.stringify([routeKey, segmentRetry])}
 											link={segment}
-											grant={data.grant}
+											grant={grant}
 											phone={phone}
 										/>
 									))

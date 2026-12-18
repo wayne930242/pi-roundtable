@@ -87,6 +87,8 @@ export function taskMemory() {
 		standingRetries: new Map<string, Map<string | undefined, string>>(),
 		campaignSearch: new Map<string, CampaignSearch>(),
 		campaignMode: new Map<string, CampaignMode>(),
+		// Closing is irreversible. Keep only that fact, never a receipt or a grant.
+		closedCampaigns: new Map<string, { agent: string; connects: number }>(),
 		handoffs: new Map<string, HandoffFields>(),
 		// New-task flows only. Never enumerate a source-bound draft in the chooser.
 		newTasks: new Map<string, string | null>(),
@@ -138,6 +140,7 @@ export function setAvailability(board: Board, key: string, available: boolean) {
 		board.segments.delete(key);
 		board.drafts.delete(key);
 		board.campaignMode.delete(key);
+		board.closedCampaigns.delete(key);
 		if (key.startsWith("{")) {
 			const target = JSON.parse(key);
 			board.todos.get(target.taskId)?.revokeCampaign();
@@ -154,6 +157,9 @@ export function setAvailability(board: Board, key: string, available: boolean) {
 				if (draft.request.taskId === id) board.standingDrafts.delete(key);
 			board.campaignSearch.delete(id);
 			board.todos.delete(id);
+			for (const target of board.closedCampaigns.keys())
+				if (JSON.parse(target).taskId === id)
+					board.closedCampaigns.delete(target);
 			for (const target of board.campaignMode.keys())
 				if (JSON.parse(target).taskId === id) board.campaignMode.delete(target);
 			for (const draft of board.handoffs.keys()) {

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useState } from "react";
 import type {
 	CampaignRecord,
 	CampaignRow,
@@ -131,5 +131,14 @@ export function useCampaignRecord(
 					board?.revocations.get(`task:${task.id}`) !== current.taskToken ||
 					board?.revocations.get(targetKey(current.record)) !==
 						current.linkToken)));
-	return { denied, record: denied ? undefined : current?.record };
+	const record = denied ? undefined : current?.record;
+	// A numbered receipt can beat an older history response for the same link.
+	useLayoutEffect(() => {
+		if (record?.closed && board)
+			board.closedCampaigns.set(targetKey(record), {
+				agent: record.agent,
+				connects: grant.connects,
+			});
+	}, [board, grant, record]);
+	return { denied, record };
 }

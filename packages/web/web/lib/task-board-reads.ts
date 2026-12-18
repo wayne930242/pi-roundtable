@@ -22,11 +22,13 @@ import { translate as t } from "./messages.ts";
 import {
 	chatPath,
 	currentAssignment,
+	type Listing,
 	mergeBook,
 	replaceTask,
 	sameLink,
 	taskMessage,
 	taskPath,
+	visibleTasks,
 } from "./task-board-model.ts";
 import { useTaskStatus } from "./task-status.ts";
 import { matchesTarget, selectTask, targetKey, targetOf } from "./task-view.ts";
@@ -154,6 +156,10 @@ export function useRead<T>(
 	return error;
 }
 
+interface LoadedHistory extends Listing<TaskHistory> {
+	agent: string;
+}
+
 /** The server cursor moves forward from the oldest message. Check every page before publishing any file. */
 function useHistory(
 	grant: TaskGrant,
@@ -162,7 +168,7 @@ function useHistory(
 ) {
 	const board = useWorkVisit()?.memory.board;
 	const [history, setHistory] = useState<
-		Listing<TaskHistory> & { grant: TaskGrant }
+		LoadedHistory & { grant: TaskGrant }
 	>();
 	const current = useCallback(
 		(target: TaskTarget, revocations: Listing<TaskHistory>["revocations"]) =>
@@ -172,7 +178,7 @@ function useHistory(
 		[board],
 	);
 	const receive = useCallback(
-		(result: Listing<TaskHistory>) => {
+		(result: LoadedHistory) => {
 			if (!current(result.value, result.revocations)) return;
 			if (board) setAvailability(board, targetKey(result.value), true);
 			setHistory({ grant, ...result });
@@ -185,7 +191,7 @@ function useHistory(
 		if (!conversationId || !taskId || assignmentVersion === undefined || !agent)
 			return;
 		const target = { conversationId, taskId, assignmentVersion, agent };
-		return async (signal: AbortSignal): Promise<Listing<TaskHistory>> => {
+		return async (signal: AbortSignal): Promise<LoadedHistory> => {
 			const key = targetKey(target);
 			const revocations = board?.revocations;
 			const messages: TaskMessage[] = [];
@@ -220,13 +226,15 @@ function useHistory(
 				)
 					throw new ApiFailure(t("Task unavailable."));
 				campaignClosed ||= page.campaignClosed;
+				if (page.campaignClosed)
+					board?.closedCampaigns.set(key, { agent, connects: grant.connects });
 				for (const message of page.messages)
 					messages.push(taskMessage(target, message));
 				after = page.next;
 				if (after) cursors.add(after);
 			} while (after);
 			const value = { ...targetOf(target), messages, campaignClosed };
-			return { value, revocations };
+			return { value, revocations, agent };
 		};
 	}, [conversationId, taskId, assignmentVersion, agent, grant, board, current]);
 	const error = useRead(grant, cause, load, receive);
@@ -236,33 +244,20 @@ function useHistory(
 			...targetOf(session),
 			error: t("Could not load this conversation."),
 		};
-	return history?.grant === grant &&
-		current(session, history.revocations) &&
-		matchesTarget(session, history.value)
-		? history.value
-		: undefined;
+	if (
+		history?.grant !== grant ||
+		!current(session, history.revocations) ||
+		history.agent !== session.agent ||
+		!matchesTarget(session, history.value)
+	)
+		return;
+	const closing = board?.closedCampaigns.get(targetKey(session));
+	return closing?.agent === session.agent && closing.connects === grant.connects
+		? { ...history.value, campaignClosed: true as const }
+		: history.value;
 }
 
-export interface Listing<P> {
-	value: P;
-	revocations: ReadonlyMap<string, symbol> | undefined;
-}
-
-// mergeBook preserves newer versions and equal-count previews. Neither may
-// cross a denial, even if the task subsequently appears in another listing.
-function visibleTasks(
-	held: Listing<TasksView> | undefined,
-	now: Listing<TasksView>["revocations"],
-) {
-	if (!held || held.revocations === now) return held?.value;
-	return {
-		...held.value,
-		tasks: held.value.tasks.filter(({ id }) => {
-			const key = `task:${id}`;
-			return held.revocations?.get(key) === now?.get(key);
-		}),
-	};
-}
+export type { Listing };
 
 export function useTaskBook(
 	owner: string,

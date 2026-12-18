@@ -6,6 +6,7 @@ import {
 } from "react";
 import { plural, translate as t } from "../lib/messages.ts";
 import {
+	allowsNewConversation,
 	canStart,
 	conversationCount,
 	groupLabel,
@@ -79,7 +80,7 @@ function TaskHeader({
 				<>
 					{branch}
 					{view.task.status === "open" &&
-						!(history && "messages" in history && history.campaignClosed) &&
+						allowsNewConversation(selected, history) &&
 						!initialAssignment(view.task) &&
 						view.current.length > 0 &&
 						(!selected || view.current.includes(selected)) && (

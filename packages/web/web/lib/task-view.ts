@@ -2,6 +2,7 @@ import type { TaskSummaryView } from "../../src/api-types.ts";
 import { plural, translate as t } from "./messages.ts";
 import type {
 	TaskConversation,
+	TaskHistory,
 	TaskSelection,
 	TaskTarget,
 	TaskWorkspaceProps,
@@ -16,6 +17,22 @@ export function initialAssignment(
 		task.work !== undefined &&
 		(!task.work.initial ||
 			task.work.initial.assignmentVersion === task.assignmentVersion)
+	);
+}
+
+/** A selected link must be readable and unclosed before offering a generic start. */
+export function allowsNewConversation(
+	selected?: TaskTarget,
+	history?: TaskHistory,
+) {
+	return (
+		!selected ||
+		!!(
+			history &&
+			matchesTarget(selected, history) &&
+			"messages" in history &&
+			!history.campaignClosed
+		)
 	);
 }
 
