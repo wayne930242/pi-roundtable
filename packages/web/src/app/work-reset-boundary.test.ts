@@ -1,0 +1,357 @@
+import { expect, spyOn, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import {
+	AGENTS,
+	agentRoomKey,
+	defineRoundtable,
+	JudgeError,
+	type PluginContext,
+	Roundtable,
+	RUNTIME,
+	taskLedger,
+} from "pi-roundtable";
+import {
+	describeDb,
+	recordingLogger,
+	requireDatabase,
+} from "pi-roundtable/testing";
+import type {
+	ArchivedHistoryView,
+	ArchivedSegment,
+	MessagesView,
+	WorkMessagesView,
+	WorkSourcesView,
+} from "../api-types.ts";
+import { admitAs, refuse, webConsole } from "../index.ts";
+import { until } from "../testing/app-fixture.ts";
+import { Client, ORIGIN, ofType, rest } from "../testing/e-host.ts";
+
+const markers = (messages: unknown) =>
+	JSON.stringify(messages).match(/RESET_[A-Z_]+/g) ?? [];
+
+// Real Pi sessions on disk. Only the provider is local: count what reaches it,
+// including earlier user messages loaded into the first request after a restart.
+async function boot(dataDir: string, id: string) {
+	const surface = `reset-${id.slice(0, 8)}`;
+	const owner = `owner-${surface}`;
+	const headers = { "x-task-principal": owner };
+	const socket = join(dataDir, "app.sock");
+	writeFileSync(join(dataDir, "index.html"), "<html></html>");
+	const core = createFauxCore({ provider: "faux", models: [{ id: "faux-1" }] });
+	const modelRuntime = await ModelRuntime.create({
+		authPath: join(dataDir, "auth.json"),
+		modelsPath: null,
+		allowModelNetwork: false,
+		refreshOnCreate: false,
+	});
+	modelRuntime.registerProvider("faux", {
+		api: core.api,
+		apiKey: "test",
+		baseUrl: "http://faux.invalid",
+		streamSimple: core.streamSimple,
+		models: [
+			{
+				id: "faux-1",
+				name: "Faux",
+				reasoning: false,
+				input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 100000,
+				maxTokens: 1000,
+			},
+		],
+	});
+	const requests: string[][] = [];
+	core.setResponses(
+		Array.from({ length: 32 }, () => (input) => {
+			requests.push(markers(input.messages));
+			return fauxAssistantMessage("reply");
+		}),
+	);
+	const observed: string[] = [];
+	const noJudge = async (): Promise<never> => {
+		throw new JudgeError("no remote judge");
+	};
+	let context: PluginContext | undefined;
+	const { logger, lines } = recordingLogger();
+	const defined = await defineRoundtable(
+		{
+			database: { url: requireDatabase() },
+			dataDir,
+			workDir: dataDir,
+			team: { id },
+			model: "faux/faux-1",
+			thinking: "off",
+			http: { publicUrl: ORIGIN, socketPath: socket },
+			access: {
+				owners: [
+					{ name: "Ada", principal: owner, identities: [`work:${owner}`] },
+				],
+			},
+			agents: ["guide", "writer"].map((name) => ({
+				name,
+				displayName: name,
+				prompt: "Review the task.",
+			})),
+			coordinator: "guide",
+			plugins: [
+				{
+					name: "no-remote",
+					providers: {
+						judge: { askYesNo: noJudge, askChoice: noJudge, askScore: noJudge },
+					},
+					setup: () => ({}),
+				},
+				taskLedger(),
+				webConsole({
+					dataDir,
+					assetDir: dataDir,
+					origin: ORIGIN,
+					surface,
+					admission: "access",
+					panes: { owner: ["rooms", "profile"], member: ["profile"] },
+					appearance: { openCoordinator: true },
+					archivedHistoryOwnerId: owner,
+					auth: {
+						mode: "verifier",
+						verifier: (req) =>
+							req.headers.get("x-actor") === "owner"
+								? admitAs({ provider: "work", subject: owner, name: "Ada" })
+								: refuse("absent"),
+					},
+				}),
+				{
+					name: "reset-probe",
+					setup(ctx) {
+						context = ctx;
+						ctx.observe({ surface }, (msg) => {
+							observed.push(msg.text);
+						});
+						return { piPackages: ["pi-self-compact"] };
+					},
+				},
+			],
+		},
+		{ modelRuntime, logger },
+	);
+	const host = new Roundtable(defined.options, defined.plugins);
+	const stop = () => host.shutdown("test");
+	try {
+		await host.run();
+		if (!context) throw new Error("missing probe");
+		const { queue, services } = context;
+		const sql = context.database();
+		const agents = services.get(AGENTS);
+		const runtime = services.get(RUNTIME);
+		const turns = spyOn(runtime, "runTurn");
+		const fresh = spyOn(runtime, "startFresh");
+		await until(async () => agents.directory.agent("writer")?.character, 12000);
+		const tab = await Client.open({ socket }, "owner");
+		if (!tab) throw new Error("missing socket");
+		await tab.take(ofType("ready"));
+		async function get<T>(path: string): Promise<T> {
+			const result = await rest({ socket }, path, { headers });
+			expect(result.status).toBe(200);
+			return (await result.json()) as T;
+		}
+		async function post(path: string) {
+			const response = await rest({ socket }, path, {
+				method: "POST",
+				headers,
+			});
+			await response.text();
+			expect(response.status).toBe(200);
+		}
+		function scene(name: string) {
+			const room = agentRoomKey(surface, name);
+			const key = encodeURIComponent(room);
+			const path = `tasks/sources/${key}`;
+			const quiet = () =>
+				until(async () => queue.size(room) === 0 || undefined, 10000);
+			const list = async () =>
+				(await get<WorkSourcesView>("tasks/sources")).entries.filter(
+					(s) => s.room === room,
+				);
+			const current = async () => {
+				const entry = (await list()).find((s) => s.current);
+				if (!entry) throw new Error("missing current segment");
+				return entry;
+			};
+			const page = ({ generation, segment }: ArchivedSegment) =>
+				get<WorkMessagesView>(
+					`${path}?generation=${generation}&segment=${segment}`,
+				);
+			const send = ({ generation, segment }: ArchivedSegment, text: string) =>
+				rest({ socket }, `${path}/resume`, {
+					method: "POST",
+					headers,
+					body: JSON.stringify({ generation, segment, text }),
+				});
+			async function plain(text: string) {
+				const id = crypto.randomUUID();
+				tab.send({ type: "send", room, id, text });
+				await tab.take((f) => f.type === "accepted" && f.id === id);
+				await until(
+					async () => requests.at(-1)?.at(-1) === text || undefined,
+					10000,
+				);
+				await quiet();
+			}
+			const history = async () =>
+				markers(await runtime.recentTranscript(room, 50));
+			const stale = async (link: ArchivedSegment, text: string) => {
+				const before = [
+					turns.mock.calls.length,
+					requests.length,
+					observed.length,
+				];
+				const result = await send(link, text);
+				await result.text();
+				await quiet();
+				const { current, readOnly, messages, schedules } = await page(link);
+				return {
+					status: result.status,
+					current,
+					readOnly,
+					schedules,
+					page: markers(messages),
+					turns: turns.mock.calls.length - (before[0] ?? 0),
+					requests: requests.slice(before[1]),
+					observed: observed.slice(before[2]),
+					saved: [
+						...(await sql`SELECT text FROM web_room_messages WHERE room=${room} AND text=${text}`),
+					],
+				};
+			};
+			return {
+				room,
+				name,
+				current,
+				page,
+				list,
+				send,
+				plain,
+				history,
+				quiet,
+				stale,
+				restart: () => post(`rooms/${key}/start-over`),
+				live: () => get<MessagesView>(`rooms/${key}/messages`),
+			};
+		}
+		return {
+			writer: scene("writer"),
+			guide: scene("guide"),
+			queue,
+			sql,
+			requests,
+			fresh,
+			post,
+			lines,
+			archived: () => get<ArchivedHistoryView>("archive/history"),
+			async stop() {
+				tab.close();
+				await stop();
+			},
+		};
+	} catch (error) {
+		await stop();
+		throw error;
+	}
+}
+
+const refused = {
+	status: 404,
+	current: false,
+	readOnly: true,
+	schedules: [],
+	page: ["RESET_OLD"],
+	turns: 0,
+	requests: [],
+	observed: [],
+	saved: [],
+};
+
+describeDb("work links across runtime resets", () => {
+	for (const action of ["archive and restore", "failed divider"] as const) {
+		test(`${action}: only the new segment can dispatch, even after a new host loads the same files`, async () => {
+			const dir = mkdtempSync(join(tmpdir(), "work-reset-"));
+			const id = crypto.randomUUID();
+			let app = await boot(dir, id);
+			try {
+				const { writer, guide, fresh, sql } = app;
+				await guide.plain("RESET_CONTROL");
+				const control = await guide.current();
+				await writer.plain("RESET_FIRST");
+				const first = await writer.current();
+				await writer.restart();
+				await writer.plain("RESET_OLD");
+				const old = await writer.current();
+				expect(old.segment).not.toBe(first.segment);
+				expect(await writer.history()).toEqual(["RESET_OLD"]);
+				if (action === "archive and restore") {
+					await app.post("agents/writer/archive");
+					expect(await writer.list()).toEqual([]);
+					expect((await app.archived()).entries).toContainEqual(
+						expect.objectContaining({ segment: old.segment, readOnly: true }),
+					);
+					expect((await writer.send(old, "RESET_HIDDEN")).status).toBe(404);
+					await app.post("agents/writer/restore");
+				} else {
+					await sql`ALTER TABLE web_room_messages ADD CONSTRAINT fail_reset_divider CHECK (kind <> 'system' OR text <> 'Conversation started over') NOT VALID`;
+					try {
+						await writer.restart();
+					} finally {
+						await sql`ALTER TABLE web_room_messages DROP CONSTRAINT fail_reset_divider`;
+					}
+					expect(
+						app.lines.some((line) =>
+							line.message.includes("fail_reset_divider"),
+						),
+					).toBe(true);
+				}
+				expect(
+					fresh.mock.calls.filter(([key]) => key === writer.room),
+				).toHaveLength(2);
+				expect(await writer.history()).toEqual([]);
+				const before = await writer.stale(old, "RESET_BEFORE");
+				await app.stop();
+				app = await boot(dir, id);
+				expect(app.requests).toEqual([]);
+				const next = app.writer;
+				const empty = await next.stale(old, "RESET_AFTER");
+				await next.plain("RESET_NEW");
+				const populated = await next.stale(old, "RESET_POPULATED");
+				expect({ before, empty, populated }).toEqual({
+					before: refused,
+					empty: refused,
+					populated: refused,
+				});
+				const live = await next.current();
+				expect(live.generation).toBe(old.generation);
+				expect(live.segment).not.toBe(old.segment);
+				expect(markers((await next.live()).messages)).toEqual(["RESET_NEW"]);
+				expect((await next.send(live, "RESET_CONTINUE")).status).toBe(200);
+				await next.quiet();
+				expect(await next.history()).toEqual(["RESET_NEW", "RESET_CONTINUE"]);
+				expect(markers((await next.page(first)).messages)).toEqual([
+					"RESET_FIRST",
+				]);
+				expect(markers((await next.page(old)).messages)).toEqual(["RESET_OLD"]);
+				expect((await app.guide.send(control, "RESET_SAME")).status).toBe(200);
+				await app.guide.quiet();
+				expect(app.requests).toEqual([
+					["RESET_NEW"],
+					["RESET_NEW", "RESET_CONTINUE"],
+					["RESET_CONTROL", "RESET_SAME"],
+				]);
+			} finally {
+				await app.stop();
+				rmSync(dir, { recursive: true, force: true });
+			}
+		}, 30000);
+	}
+});
