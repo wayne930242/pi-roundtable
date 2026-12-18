@@ -23,6 +23,7 @@ import { useConfig } from "../lib/config.ts";
 import { when } from "../lib/format.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 import { navigate } from "../lib/router.ts";
+import { useCampaignRepeat } from "../lib/standing-overview.ts";
 import type { TaskGrant } from "../lib/task-board-reads.ts";
 import { targetKey } from "../lib/task-view.ts";
 import type { TaskAction } from "../lib/task-workspace.ts";
@@ -31,6 +32,7 @@ import type { TodoProps } from "../lib/todo-reads.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
 import { usePages } from "../lib/work-pages.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
+import { CampaignHint } from "./campaign-hint.tsx";
 import { Icon } from "./icons.tsx";
 import { SearchField } from "./search-field.tsx";
 import { TaskPortrait } from "./task-index.tsx";
@@ -191,37 +193,20 @@ export function Closing({
 	);
 }
 
-export function CampaignHint({ record }: { record: CampaignRecord }) {
-	return (
-		<div className="campaign-hint">
-			<div>
-				{t(
-					"Follow up in campaign {number} for existing evidence only. The work won’t run again.",
-					{ number: record.number },
-				)}
-			</div>
-			<div>
-				{t(
-					"A new run starts campaign {next} with current data. Campaign {number} and its closing stay on file.",
-					{ next: record.total + 1, number: record.number },
-				)}
-			</div>
-		</div>
-	);
-}
-
 function Expanded({
 	task,
+	grant,
+	cause,
 	record,
 	query,
 	open,
-}: {
-	task: TaskSummaryView;
+}: Pick<CampaignProps, "task" | "grant" | "cause"> & {
 	record: CampaignRecord;
 	query: string;
 	open(mode?: CampaignMode): void;
 }) {
 	const context = useHandoff();
+	const repeat = useCampaignRepeat(task, grant, cause);
 	const ask =
 		canAsk(task, record) &&
 		context?.rules.some((rule) => rule.name === record.agent);
@@ -238,10 +223,12 @@ function Expanded({
 						>
 							{t("Ask about this campaign")}
 						</button>
-						<button type="button" onClick={() => open("again")}>
-							{t("Run again with current data")}
-						</button>
-						<CampaignHint record={record} />
+						{repeat && (
+							<button type="button" onClick={() => open("again")}>
+								{t("Run again with current data")}
+							</button>
+						)}
+						<CampaignHint record={record} repeat={repeat} />
 					</>
 				) : (
 					<button type="button" className="secondary" onClick={() => open()}>
@@ -452,6 +439,8 @@ export function CampaignHistory({ task, grant, cause, action }: CampaignProps) {
 									{show &&
 										(record ? (
 											<Expanded
+												grant={grant}
+												cause={cause}
 												task={task}
 												record={record}
 												query={needle}

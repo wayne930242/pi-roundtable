@@ -60,11 +60,30 @@ function checked(view: StandingView, id: string) {
 	return view;
 }
 
+export function confirmedAssignment(task: TaskSummaryView, view: StandingView) {
+	return (
+		task.assignee === view.settings.assignee &&
+		task.assignmentVersion === view.settings.assignmentVersion
+	);
+}
+
+/** A one-time start can match the closing without matching the standing brief. */
+export function useCampaignRepeat(
+	task: TaskSummaryView,
+	grant: TaskGrant,
+	cause: object,
+) {
+	const needsBrief = !!task.standing && !!task.work;
+	const { view } = useStandingOverview(task, grant, cause, false, needsBrief);
+	return !needsBrief || (!!view && confirmedAssignment(task, view));
+}
+
 export function useStandingOverview(
 	task: TaskSummaryView,
 	grant: TaskGrant,
 	cause: object,
 	campaigns: boolean,
+	enabled = true,
 ) {
 	const { id, version, assignmentVersion } = task;
 	const board = useWorkVisit()?.memory.board;
@@ -85,7 +104,7 @@ export function useStandingOverview(
 		}),
 		[scope, grant, id],
 	);
-	const failed = useRead(grant, cause, load, set);
+	const failed = useRead(grant, cause, enabled ? load : undefined, set);
 	const [count, record] = useState<{ scope: typeof scope; total: number }>();
 	const countCampaigns = useCallback(
 		async (signal: AbortSignal) => {

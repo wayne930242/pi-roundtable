@@ -6,7 +6,10 @@ import type {
 import { when } from "../lib/format.ts";
 import { installStyle } from "../lib/lazy-style.ts";
 import { plural, translate as t } from "../lib/messages.ts";
-import { useStandingOverview } from "../lib/standing-overview.ts";
+import {
+	confirmedAssignment,
+	useStandingOverview,
+} from "../lib/standing-overview.ts";
 import type { useStandingProposal } from "../lib/standing-proposal.ts";
 import { canStart, targetOf } from "../lib/task-view.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
@@ -207,10 +210,7 @@ function StandingOverview(props: Props) {
 		return <Draft {...props} close={() => edit(false)} />;
 	const unavailable = props.failed || failed;
 	const current = unavailable ? undefined : view;
-	const changed =
-		!!current &&
-		(task.assignee !== current.settings.assignee ||
-			assignmentVersion !== current.settings.assignmentVersion);
+	const changed = !!current && !confirmedAssignment(task, current);
 	const offerStart =
 		first || (task.assignee && (task.work ? !changed : canStart(task)));
 	const controls = current && writes.standing;

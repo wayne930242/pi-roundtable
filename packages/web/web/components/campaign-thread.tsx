@@ -6,6 +6,7 @@ import { type CampaignMode, campaignKey } from "../lib/campaign-link.ts";
 import { composingKey } from "../lib/ime.ts";
 import { translate as t } from "../lib/messages.ts";
 import { navigate } from "../lib/router.ts";
+import { useCampaignRepeat } from "../lib/standing-overview.ts";
 import type { useStandingProposal } from "../lib/standing-proposal.ts";
 import { matchesTarget, targetKey, targetOf } from "../lib/task-view.ts";
 import type { TaskConversation, TaskHistory } from "../lib/task-workspace.ts";
@@ -15,8 +16,8 @@ import {
 	taskMemory,
 	useWorkVisit,
 } from "../lib/work-return.ts";
+import { CampaignHint } from "./campaign-hint.tsx";
 import {
-	CampaignHint,
 	CampaignMenu,
 	type CampaignProps,
 	Closing,
@@ -32,16 +33,20 @@ import { OpenTodos } from "./todo-board.tsx";
 
 function CampaignComposer({
 	record,
-	version,
-}: {
+	task,
+	grant,
+	cause,
+}: Pick<CampaignProps, "task" | "grant" | "cause"> & {
 	record: CampaignRecord;
-	version: number;
 }) {
+	const { version } = task;
+	const repeat = useCampaignRepeat(task, grant, cause);
 	const visit = useWorkVisit();
 	const [board] = useState(() => visit?.memory.board ?? taskMemory());
 	const context = useHandoff();
 	const key = targetKey(record);
-	const [mode, choose] = useState(() => board.campaignMode.get(key));
+	const [selected, choose] = useState(() => board.campaignMode.get(key));
+	const mode = selected === "again" && !repeat ? undefined : selected;
 	const draftKey = JSON.stringify({ ...targetOf(record), mode });
 	const draft = useSyncExternalStore(board.changed.subscribe, () =>
 		mode ? board.drafts.get(draftKey) : undefined,
@@ -95,16 +100,18 @@ function CampaignComposer({
 				>
 					{t("Follow up in campaign {number}", { number: record.number })}
 				</button>
-				<button
-					type="button"
-					aria-pressed={mode === "again"}
-					disabled={busy}
-					onClick={() => select("again")}
-				>
-					{t("Do it again · New campaign")}
-				</button>
+				{repeat && (
+					<button
+						type="button"
+						aria-pressed={mode === "again"}
+						disabled={busy}
+						onClick={() => select("again")}
+					>
+						{t("Do it again · New campaign")}
+					</button>
+				)}
 			</div>
-			<CampaignHint record={record} />
+			<CampaignHint record={record} repeat={repeat} />
 			{ordinary && ordinary.status !== "sending" && (
 				<div className="task-unlinked">
 					<details>
@@ -218,7 +225,9 @@ export function ClosedChoice({
 		<CampaignComposer
 			key={targetKey(record)}
 			record={record}
-			version={task.version}
+			task={task}
+			grant={grant}
+			cause={cause}
 		/>
 	);
 }
@@ -391,7 +400,9 @@ export function CampaignThread({
 				<CampaignComposer
 					key={targetKey(record)}
 					record={record}
-					version={task.version}
+					task={task}
+					grant={grant}
+					cause={cause}
 				/>
 			) : closed ? (
 				<Unavailable retry={retry} />

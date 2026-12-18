@@ -212,10 +212,13 @@ for (const key of ["campaigns:entry", "campaigns:entry:old", "old"])
 		if (key === "campaigns:entry") {
 			await click("Load more campaigns");
 			await click("Campaign 1");
-			expect(button("Run again with current data")).toBeUndefined();
+			expect(
+				button("Run again with current data")?.textContent,
+			).toBeUndefined();
+			expect(get(".campaign-hint")?.textContent).not.toContain("A new run");
 			await click("Ask about this campaign");
 		} else await click("Follow up in campaign 1");
-		expect(button("Do it again · New campaign")).toBeUndefined();
+		expect(button("Do it again · New campaign")?.textContent).toBeUndefined();
 		expect(get(".campaign-hint")?.textContent).not.toContain("A new run");
 		await type(".campaign-footer textarea", "Which table?");
 		await click("Send");
