@@ -201,7 +201,7 @@ function StandingOverview(props: Props) {
 	const changed =
 		!!current &&
 		(task.assignee !== current.settings.assignee ||
-			assignmentVersion > current.settings.taskVersion + 1);
+			assignmentVersion !== current.settings.assignmentVersion);
 	const controls = current && writes.standing;
 	const busy = ["opening", "prepare", "task", "schedule"].some((kind) =>
 		writes.busy.has(`${kind}:${id}`),

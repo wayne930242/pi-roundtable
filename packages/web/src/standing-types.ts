@@ -65,6 +65,7 @@ export interface StandingConfirmInput extends StandingDecisionInput {
  * POST …/standing/start with TaskDraftStartInput to repeat a started standing draft. */
 export interface StandingView {
 	settings: StandingConfirmInput & {
+		assignmentVersion: number;
 		id: string;
 		taskId: string;
 		timeZone: string;
