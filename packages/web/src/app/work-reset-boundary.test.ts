@@ -262,6 +262,7 @@ async function boot(dataDir: string, id: string) {
 			helper: scene(`${guide}-1`),
 			pair: scene(surface, groupRoomKey(surface, surface)),
 			team: agents.team,
+			tab,
 			socket,
 			startFresh,
 			queue,
@@ -397,6 +398,66 @@ describeDb("work links across runtime resets", () => {
 			rmSync(dir, { recursive: true, force: true });
 		}
 	}, 30000);
+
+	for (const source of ["accepted send", "old block"]) {
+		test(`${source} cannot enter a different conversation`, async () => {
+			const dir = mkdtempSync(join(tmpdir(), "work-reset-"));
+			const app = await boot(dir, crypto.randomUUID());
+			const { writer, queue, team, sql, tab } = app;
+			const { room, name } = writer;
+			const release = Promise.withResolvers<void>();
+			try {
+				await writer.plain("RESET_OLD");
+				const holding = queue.run(room, () => release.promise);
+				const id = crypto.randomUUID();
+				const queued = () =>
+					until(async () => queue.size(room) === 2 || undefined);
+				if (source === "accepted send") {
+					await writer.enqueue("RESET_RACING");
+					await queued();
+					await team.archive(undefined, name);
+					await team.restore(name);
+					release.resolve();
+					await writer.quiet();
+					const [row] =
+						await sql`SELECT delivery FROM web_room_messages WHERE room=${room} AND text='RESET_RACING'`;
+					expect(row.delivery).toBe("cancelled");
+				} else {
+					const text = "```options\n- title: RESET_OPTION\n- title: Other\n```";
+					const [row] =
+						await sql`INSERT INTO web_room_messages (room,kind,author_name,text) VALUES (${room},'agent',${name},${text}) RETURNING id`;
+					const reset = writer.restart();
+					await queued();
+					tab.send({
+						type: "block_answer",
+						id,
+						room,
+						message: Number(row.id),
+						block: 0,
+						answer: { kind: "pick", fields: [["picked", "RESET_OPTION"]] },
+					});
+					const answers = () =>
+						sql`SELECT 1 FROM web_room_block_answers WHERE room=${room}`;
+					await until(async () => (await answers())[0]);
+					release.resolve();
+					await reset;
+					const reply = await tab.take((f) => "id" in f && f.id === id);
+					expect(reply.type).toBe("block_refused");
+					expect(await answers()).toHaveLength(0);
+					expect(
+						await sql`SELECT 1 FROM web_room_messages WHERE room=${room} AND kind='owner' AND text LIKE '%RESET_OPTION%'`,
+					).toHaveLength(0);
+				}
+				await holding;
+				await writer.plain("RESET_NEW");
+				expect(app.requests).toEqual([["RESET_OLD"], ["RESET_NEW"]]);
+			} finally {
+				release.resolve();
+				await app.stop();
+				rmSync(dir, { recursive: true, force: true });
+			}
+		}, 30000);
+	}
 
 	test("queued old link and first new send straddle archive and restore", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "work-reset-"));
