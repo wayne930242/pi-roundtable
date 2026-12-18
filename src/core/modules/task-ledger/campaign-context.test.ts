@@ -79,6 +79,8 @@ async function pi(
 	});
 	h.runtime.runTurn = async (turn) =>
 		runtime.runTurn(before ? await before(turn) : turn);
+	// Item dispatch uses the bound runtime method, not its replacement above.
+	h.runtime.during = (turn) => runtime.runTurn(turn);
 	h.runtime.recentTranscript = runtime.recentTranscript.bind(runtime);
 	return (index = 0) => must(seen[index]);
 }
@@ -243,8 +245,12 @@ describeDb("request-only campaign context", () => {
 		});
 		await h.book.createTodo?.({ conversationId, title, assignee: "scout" });
 		const original = h.runtime.runTurn;
-		h.runtime.runTurn = async (turn) => {
-			await h.ledger.forTurn(turn).closeCampaign?.(closing);
+		h.runtime.runTurn = async ({ agent, channel, speaker }) => {
+			must(
+				await h.ledger
+					.forTurn({ agent, channel, speaker })
+					.closeCampaign?.(closing),
+			);
 			return { ok: true, text: "OK" };
 		};
 		expect((await handle.run("finish")).ok).toBe(true);
@@ -317,7 +323,13 @@ describeDb("request-only campaign context", () => {
 				expect(await h.book.startTodo?.(must(item), crypto.randomUUID())).toBe(
 					"answered",
 				);
-			else await handle.run("ask");
+			else if (mode === "revoked") {
+				const [stale] = await Promise.allSettled([handle.run("ask")]);
+				expect(stale).toMatchObject({
+					status: "rejected",
+					reason: { code: "denied" },
+				});
+			} else expect((await handle.run("ask")).ok).toBe(true);
 			expect(JSON.stringify(input())).not.toMatch(/PIN_|先別發/);
 			if (mode === "item") expect(offered(input())).toEqual(["todo"]);
 			else expect(JSON.stringify(input())).not.toContain(title);
