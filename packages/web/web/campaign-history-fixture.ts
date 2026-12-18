@@ -142,6 +142,14 @@ export function campaignRead(
 	return json({ entries: [], more: false });
 }
 
+export function closingRefresh(tail: Promise<Response>) {
+	return (path: string, query: URLSearchParams) => {
+		if (path.endsWith("/latest/history"))
+			return query.has("after") ? tail : json(closedHead);
+		if (path === `${root}/latest`) return json(closedLatest);
+	};
+}
+
 export const config = {
 	title: "Work",
 	timeZone: "UTC",

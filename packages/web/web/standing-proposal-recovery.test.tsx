@@ -488,6 +488,61 @@ for (const width of [390, 1440])
 		expect(editor?.textContent).not.toContain("Campaign 1 keeps its own list");
 		expect(posts).toHaveLength(0);
 	});
+for (const key of ["second", "task:audit"])
+	test(`an exact closing from a proposal retires ordinary sends before history on ${key}`, async () => {
+		await boot(key);
+		expect(get(".standing-request")).toBeTruthy();
+		const el = get(".task-detail textarea");
+		if (!el) throw new Error("Missing composer");
+		await page.act(() => {
+			Object.getOwnPropertyDescriptor(
+				Object.getPrototypeOf(el),
+				"value",
+			)?.set?.call(el, "Keep this draft");
+			el.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		const stale = button("Wake and send");
+		if (!stale) throw new Error("Missing send");
+		const link = sessions[1];
+		const receipt = {
+			...link,
+			closed: true,
+			number: 2,
+			total: 2,
+			preview: "Done",
+			title: task.title,
+			startedAt: at,
+			closing: {
+				...link,
+				closedAt: at,
+				result: "Done",
+				evidence: "OK",
+				unfinished: [],
+			},
+		};
+		const lag = Promise.withResolvers<void>();
+		const closing = Promise.withResolvers<void>();
+		override = (path) => {
+			if (path.endsWith("/second/history"))
+				return lag.promise.then(() => json({ session: link, messages: [] }));
+			if (path.endsWith("/campaign-history/second"))
+				return closing.promise.then(() => json(receipt));
+		};
+		submit = () => json({}, 409);
+		await refresh();
+		try {
+			expect(button("Wake and send")).toBe(stale);
+			await page.act(() => closing.resolve());
+			await page.click(stale);
+			expect(posts).toEqual([]);
+			expect(button("Wake and send")).toBeUndefined();
+		} finally {
+			await page.act(() => lag.resolve());
+		}
+		expect(get(".campaign-mode")).toBeTruthy();
+		expect(page.container.textContent).toContain("Keep this draft");
+	});
+
 test("a closed campaign is not presented as another transfer option", async () => {
 	closed.add("first");
 	await boot();

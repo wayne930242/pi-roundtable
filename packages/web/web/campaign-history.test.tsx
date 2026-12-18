@@ -7,6 +7,7 @@ import {
 	campaignRead,
 	closedHead,
 	closedLatest,
+	closingRefresh,
 	config,
 	first,
 	json,
@@ -247,6 +248,34 @@ test("a closed scheduled link takes priority over an unused manual opening", asy
 	expect(button("Follow up in campaign 1")).toBeDefined();
 	expect(button("Do it again · New campaign")).toBeDefined();
 	expect(posts).toEqual([]);
+});
+
+test("Stop still names the running request while a closed history waits for its tail", async () => {
+	await boot(1440, "campaigns:entry:latest");
+	const sending = Promise.withResolvers<Response>();
+	const tail = Promise.withResolvers<Response>();
+	send = () => sending.promise;
+	await type(".task-detail textarea", "Check totals");
+	await click("Wake and send");
+	const requestId = posts[0]?.body.requestId;
+	expect(requestId).toBeString();
+	read = closingRefresh(tail.promise);
+	try {
+		await page.act(() => tapFrame({ type: "changed" }));
+		expect(reads.some((path) => path.includes("after=tail"))).toBeTrue();
+		expect(page.container.textContent).not.toContain("Partial history");
+		expect(get(".campaign-mode")).toBeNull();
+		noOrdinarySend();
+		send = () => json({ stopped: true });
+		await click("Stop");
+		expect(posts[1]).toMatchObject({
+			path: "api/tasks/entry/sessions/latest/stop",
+			body: { requestId },
+		});
+	} finally {
+		await page.act(() => tail.resolve(json({ session: latest, messages: [] })));
+		await page.act(() => sending.resolve(json({}, 409)));
+	}
 });
 
 for (const key of ["old", "campaigns:entry:old"])
