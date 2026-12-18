@@ -83,7 +83,7 @@ function label(row: WorkRow, query: string, phone: boolean, zone: string) {
 							t("To-dos: {count}", { count: summary.outstandingCount }),
 						].join(" · ")
 					: next,
-				note: summary ? "" : task.assignee?.name || "",
+				note: task.assignee?.name || "",
 				date: task.updated,
 				tone: "regular",
 			};

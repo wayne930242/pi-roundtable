@@ -6,7 +6,8 @@ import { WorkIndex } from "./components/work-index.tsx";
 import { openPage, releaseDom, type TestPage } from "./dom.ts";
 import { ConfigContext } from "./lib/config.ts";
 import { loadKit } from "./lib/kit.ts";
-import { loadBuiltInMessages } from "./lib/messages.ts";
+import { loadBuiltInMessages, translate as t } from "./lib/messages.ts";
+import type { useTaskWrites } from "./lib/task-board-writes.ts";
 import { taskView } from "./lib/task-view.ts";
 import { HandoffContext } from "./lib/work-handoff.ts";
 import { config } from "./workspace-fixture.tsx";
@@ -105,12 +106,12 @@ test("the index uses the standing zone and outstanding count, including a real z
 		page.container.querySelectorAll(".task-note"),
 		(n) => n.textContent,
 	);
-	expect(labels[0]).toContain("3 個排程");
+	expect(labels[0]).toContain(t("{count} schedules", { count: 3 }));
 	expect(labels[0]).toContain("18:00");
-	expect(labels[0]).toContain("待辦 4");
-	expect(labels[1]).toContain("沒有下次執行");
-	expect(labels[1]).toContain("待辦 0");
-	expect(labels[2]).not.toContain("待辦");
+	expect(labels[0]).toContain(t("To-dos: {count}", { count: 4 }));
+	expect(labels[1]).toContain(t("No next run"));
+	expect(labels[1]).toContain(t("To-dos: {count}", { count: 0 }));
+	expect(labels[2]).toBe(t("No next run"));
 });
 
 for (const phone of [false, true]) {
@@ -146,7 +147,7 @@ for (const phone of [false, true]) {
 					value={{
 						phone,
 						rules: [],
-						writes: partial({
+						writes: partial<ReturnType<typeof useTaskWrites>>({
 							busy: new Set<string>(),
 							activeStops: [],
 							standing: undefined,
@@ -176,10 +177,12 @@ for (const phone of [false, true]) {
 			</ConfigContext.Provider>,
 		);
 		expect(reads).toEqual(["tasks/numbers/standing"]);
-		expect(text(".standing-timings header")).toContain("沒有下次執行");
-		expect(text('[data-slot="1"]')).not.toContain("已執行");
-		expect(text('[data-slot="2"]')).toContain("暫停");
-		expect(text('[data-slot="3"]')).toContain("已執行 · 第 9 場");
-		expect(text('[data-slot="3"]')).not.toContain("已完成");
+		expect(text(".standing-timings header")).toContain(t("No next run"));
+		expect(text('[data-slot="1"] small')).toBe(t("No next run"));
+		expect(text('[data-slot="2"] small')).toBe(t("Paused"));
+		expect(text('[data-slot="3"] small')).toBe(
+			t("Ran · Campaign {number}", { number: 9 }),
+		);
+		expect(text('[data-slot="3"]')).not.toContain(t("Completed"));
 	});
 }

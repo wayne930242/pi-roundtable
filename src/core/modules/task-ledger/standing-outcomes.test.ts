@@ -42,6 +42,7 @@ describeDb("one-off standing attendance", () => {
 			if (!open) throw new Error("missing open");
 			open.withSubmission = (speaker, manager, request, send) => {
 				const publish = manager.startRun;
+				if (!publish) throw new Error("missing publication");
 				manager.startRun = async (id) => {
 					const handle = await publish(id);
 					expect(
