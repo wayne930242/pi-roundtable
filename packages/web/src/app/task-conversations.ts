@@ -96,6 +96,20 @@ function handoff(
 	return text;
 }
 
+async function closing(book: TaskLedgerView, session: TaskSession) {
+	const { taskId, conversationId, assignmentVersion, agent } = session;
+	const record = await book.closing?.(taskId, conversationId);
+	if (
+		record &&
+		(record.taskId !== taskId ||
+			record.conversationId !== conversationId ||
+			record.assignmentVersion !== assignmentVersion ||
+			record.agent !== agent)
+	)
+		throw missing();
+	return record;
+}
+
 async function history(
 	book: TaskLedgerView,
 	session: TaskSession,
@@ -116,11 +130,14 @@ async function history(
 	if (
 		!page ||
 		page.session.taskId !== session.taskId ||
-		page.session.conversationId !== session.conversationId
+		page.session.conversationId !== session.conversationId ||
+		page.session.assignmentVersion !== session.assignmentVersion ||
+		page.session.agent !== session.agent
 	)
 		throw missing();
 	return json({
 		session: sessionView(page.session),
+		...((await closing(book, session)) && { campaignClosed: true as const }),
 		messages: page.messages.map(({ id, turnId, role, text, at, files }) => ({
 			id,
 			turnId,
@@ -247,18 +264,12 @@ export class TaskConversations {
 			session.assignmentVersion !== task.assignmentVersion
 		)
 			throw conflict();
+		if (op.action === "stop") return this.#run(open, claim, task, session, op);
+		const record = await closing(book, session);
 		if (campaign) {
 			if (op.action !== "send" || !op.requestId || !book.startCampaign)
 				throw invalid();
-			const record = await book.closing?.(id, conversationId);
-			if (
-				!record ||
-				record.taskId !== id ||
-				record.conversationId !== conversationId ||
-				record.assignmentVersion !== session.assignmentVersion ||
-				record.agent !== session.agent
-			)
-				throw missing();
+			if (!record) throw missing();
 			await recheck();
 			if (claim.veto()) throw missing();
 			if (campaign === "again") {
@@ -282,8 +293,10 @@ export class TaskConversations {
 					status: result.status,
 				} satisfies TaskTurnView);
 			}
+		} else if (record) {
+			await recheck();
+			throw conflict();
 		}
-		if (op.action === "stop") return this.#run(open, claim, task, session, op);
 		if (this.#running.has(conversationId)) throw conflict();
 		const submit = this.team.taskConversation?.withSubmission;
 		if (!submit) throw missing();
@@ -299,6 +312,7 @@ export class TaskConversations {
 					requestId,
 					version: task.version,
 					resume: op.action === "resume",
+					...(!campaign && { requireUnclosed: true as const }),
 					checkSession: claim.checkSession,
 					recheck,
 					veto: claim.veto,

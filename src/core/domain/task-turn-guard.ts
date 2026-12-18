@@ -29,6 +29,7 @@ export interface TaskReservation {
 export interface TaskAdmission {
 	version: number;
 	resume: boolean;
+	requireUnclosed?: true;
 	checkSession?(tx: TransactionSQL): Promise<boolean>;
 	recheck(): Promise<void>;
 	veto(): boolean;

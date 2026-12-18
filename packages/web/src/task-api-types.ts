@@ -311,6 +311,8 @@ export interface TaskStopView {
 /** GET …/history?after=<next>&limit=25. Files download from …/files/:id under this same session. */
 export interface TaskHistoryView {
 	session: TaskSessionView;
+	/** This link requires an explicit campaign choice. The receipt has its own authorized route. */
+	campaignClosed?: true;
 	messages: {
 		id: string;
 		turnId: string;

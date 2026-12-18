@@ -163,6 +163,7 @@ export async function openTaskConversation(
 					channel,
 					session: checked.session,
 					turnId,
+					requireUnclosed: turn.requireUnclosed,
 					validate: (version) => {
 						guard(checked, version);
 					},

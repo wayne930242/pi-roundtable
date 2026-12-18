@@ -221,10 +221,11 @@ async function boot(
 				});
 			return json(query.has("cursor") ? last : first);
 		}
-		for (const [i, link] of [old, latest, next].entries()) {
+		for (const link of [old, latest, next]) {
 			if (path === `${root}/${link.conversationId}`)
 				return json({
-					...row(link, i + 1),
+					// The prepared but unused first link does not count as an outing.
+					...row(link, task.sessions.indexOf(link)),
 					total: task.sessions.length - 1,
 					closing: link === old ? report : null,
 				});

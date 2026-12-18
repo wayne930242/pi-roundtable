@@ -7,6 +7,14 @@ type Campaign = NonNullable<
 	Awaited<ReturnType<NonNullable<TaskLedgerView["campaign"]>>>
 >;
 
+/** Closing does not bump the task version. Read after acquiring the task lock,
+ * in a new statement so a closing committed while we waited is visible. */
+export async function checkUnclosed(tx: TransactionSQL, id: string) {
+	const [closed] =
+		await tx`SELECT 1 FROM ledger_campaign_closings WHERE conversation_id = ${id}`;
+	if (closed) throw new TaskLedgerError("conflict");
+}
+
 /** The caller holds the task lock. A retried opening must not spend the same
  * request on a second link, even when a client has refreshed its task revision. */
 export async function checkCampaignRequest(

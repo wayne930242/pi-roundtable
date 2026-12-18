@@ -1,7 +1,10 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TaskSummaryView } from "../../src/api-types.ts";
 import { CampaignHistory } from "../components/campaign-history.tsx";
-import { CampaignThread } from "../components/campaign-thread.tsx";
+import {
+	CampaignThread,
+	ClosedChoice,
+} from "../components/campaign-thread.tsx";
 import {
 	OverviewRoute,
 	OverviewTabs,
@@ -313,21 +316,26 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		cause: data.cause,
 		action,
 	};
+	const campaigns = book?.campaigns && !data.failed && campaignProps;
+	const closed = campaigns &&
+		history &&
+		"messages" in history &&
+		history.campaignClosed && {
+			...campaigns,
+			cid: history.conversationId,
+			retry: data.refresh,
+		};
 	const campaignPane =
 		campaign &&
-		(campaignProps && book?.campaigns && !data.failed && supported ? (
+		(campaigns && supported ? (
 			campaign.todo ? (
-				<TodoPane
-					key={campaign.taskId}
-					link={campaign.todo}
-					{...campaignProps}
-				/>
+				<TodoPane key={campaign.taskId} link={campaign.todo} {...campaigns} />
 			) : campaign.conversationId ? (
 				<CampaignThread
 					standing={standing}
 					key={routeKey}
 					cid={campaign.conversationId}
-					{...campaignProps}
+					{...campaigns}
 					history={history}
 					retry={data.refresh}
 					chat={tasks
@@ -337,7 +345,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 						)}
 				/>
 			) : (
-				<CampaignHistory key={campaign.taskId} {...campaignProps} />
+				<CampaignHistory key={campaign.taskId} {...campaigns} />
 			)
 		) : (
 			<section className="task-detail">
@@ -419,6 +427,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 							<TaskWorkspace
 								index={index}
 								tabs={overview && <OverviewTabs {...overview} />}
+								closedFooter={closed && <ClosedChoice {...closed} />}
 								surface={switcher.enabled ? switcher.surface : undefined}
 								segment={
 									(!overlay && chooser) ||

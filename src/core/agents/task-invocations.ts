@@ -36,6 +36,7 @@ interface Binding {
 class Invocation {
 	readonly helpers = new AbortController();
 	readonly claim?: Promise<TaskReservation>;
+	readonly requireUnclosed?: true;
 	#reservation?: TaskReservation;
 	prepared = false;
 	#phase: "pending" | "running" | "stopped" | "returned" = "pending";
@@ -47,6 +48,7 @@ class Invocation {
 		prior?: Promise<TaskReservation>,
 		admission?: TaskAdmission,
 	) {
+		this.requireUnclosed = admission?.requireUnclosed;
 		const { guard, principal, taskId, conversationId } = binding;
 		if (!guard) return;
 		const reserve = () =>
@@ -188,6 +190,7 @@ export class TaskInvocations {
 			requestId,
 			version,
 			resume,
+			requireUnclosed,
 			checkSession,
 			recheck,
 			veto,
@@ -216,7 +219,7 @@ export class TaskInvocations {
 				turn.prepared = true;
 				return submit(reserved.version);
 			},
-			{ version, resume, checkSession, recheck, veto },
+			{ version, resume, requireUnclosed, checkSession, recheck, veto },
 		);
 	};
 

@@ -192,6 +192,7 @@ function useHistory(
 			const cursors = new Set<string>();
 			const path = `${chatPath(target)}/history?limit=25`;
 			let after: string | undefined;
+			let campaignClosed: true | undefined;
 			do {
 				const page: TaskHistoryView = await grant
 					.access<TaskHistoryView>(
@@ -218,12 +219,14 @@ function useHistory(
 					(page.next && cursors.has(page.next))
 				)
 					throw new ApiFailure(t("Task unavailable."));
+				campaignClosed ||= page.campaignClosed;
 				for (const message of page.messages)
 					messages.push(taskMessage(target, message));
 				after = page.next;
 				if (after) cursors.add(after);
 			} while (after);
-			return { value: { ...targetOf(target), messages }, revocations };
+			const value = { ...targetOf(target), messages, campaignClosed };
+			return { value, revocations };
 		};
 	}, [conversationId, taskId, assignmentVersion, agent, grant, board, current]);
 	const error = useRead(grant, cause, load, receive);

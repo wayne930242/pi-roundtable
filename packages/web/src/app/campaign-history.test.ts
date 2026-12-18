@@ -217,32 +217,36 @@ describeDb("owner campaign history and explicit submissions", () => {
 			(await app.book.history(id))?.messages.map((message) => message.text),
 		).toEqual(["original", "done"]);
 	}, 15000);
-	test("only the exact stop can interrupt a follow-up in a closed campaign", async () => {
-		const { task, id } = await prepare();
-		await run(id, "check", true);
-		const question = input(task, "hold-open question");
-		const request = read(
-			`tasks/${task.id}/campaign-history/${id}/followup`,
-			question,
-		);
-		const stop = async (requestId: string) =>
-			(
-				await read(`tasks/${task.id}/sessions/${id}/stop`, {
-					assignmentVersion: task.assignmentVersion,
-					requestId,
-				})
-			).json();
-		const channel = `agenttask:${id}`;
-		try {
-			await until(async () => app.pending.get(channel));
-			expect(await stop(crypto.randomUUID())).toEqual({ stopped: false });
-			expect(await stop(question.requestId)).toEqual({ stopped: true });
-		} finally {
-			app.pending.get(channel)?.({ ok: true, text: "cleanup" });
-			await request;
-		}
-		expect(await (await request).json()).toMatchObject({ status: "stopped" });
-	});
+	for (const action of ["send", "followup"] as const)
+		test(`only the exact stop can interrupt ${action} after closing`, async () => {
+			const { task, id } = await prepare();
+			if (action === "send") closing();
+			else await run(id, "check", true);
+			const question = input(task, "hold-open question");
+			const route = action === "send" ? "sessions" : "campaign-history";
+			const request = read(
+				`tasks/${task.id}/${route}/${id}/${action}`,
+				question,
+			);
+			const stop = async (requestId: string) =>
+				(
+					await read(`tasks/${task.id}/sessions/${id}/stop`, {
+						assignmentVersion: task.assignmentVersion,
+						requestId,
+					})
+				).json();
+			const channel = `agenttask:${id}`;
+			try {
+				await until(async () => app.pending.get(channel));
+				expect(await app.book.closing?.(task.id, id)).toMatchObject(report);
+				expect(await stop(crypto.randomUUID())).toEqual({ stopped: false });
+				expect(await stop(question.requestId)).toEqual({ stopped: true });
+			} finally {
+				app.pending.get(channel)?.({ ok: true, text: "cleanup" });
+				await request;
+			}
+			expect(await (await request).json()).toMatchObject({ status: "stopped" });
+		});
 	for (const draft of [false, true])
 		test(`follow-up stays closed; racing and replayed fresh requests spend one outing (draft=${draft})`, async () => {
 			const original = await app.book.create({
