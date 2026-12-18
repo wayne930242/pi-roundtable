@@ -39,6 +39,7 @@ interface Source {
 	open: boolean;
 }
 export interface TodoScope extends Source {
+	counts?: true;
 	tx: TransactionSQL;
 	actor: Reader;
 	accessible: ReturnType<typeof visible>;
@@ -151,7 +152,7 @@ export function ownerBoard(
 				board.veto()
 			)
 				throw new TaskLedgerError("denied");
-			const value = await operation(scope);
+			const value = await operation({ ...scope, counts: true });
 			if (board.veto()) throw new TaskLedgerError("denied");
 			return value;
 		});

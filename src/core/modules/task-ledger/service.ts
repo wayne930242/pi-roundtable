@@ -21,6 +21,7 @@ import {
 	deferTask,
 	text,
 } from "./commands.ts";
+import { CompletedTodos } from "./completed-todos.ts";
 import { checkOpening, type Opening } from "./draft-admission.ts";
 import { archiveSweep } from "./heartbeat.ts";
 import { history, historyFile } from "./history-reads.ts";
@@ -83,6 +84,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 	const closingPages = new PageCursors<string>();
 	const standingPages = new PageCursors<StandingPosition>();
 	const todoPages = new PageCursors<string>();
+	const completed = new CompletedTodos();
 	const dispatch = todoDispatch(sql, host);
 	const listeners = new Set<(book: Book) => Promise<void>>();
 	const publish = (book: Book) =>
@@ -162,6 +164,10 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		const scoped: TaskLedgerView = {
 			...todoOperations(host, todos),
 			...dispatch.controls(todos, speakerId, identity),
+			...(owner &&
+				host.campaigns && {
+					ownerCompletedTodos: completed.bind(transaction, speakerId, identity),
+				}),
 			...(owner && {
 				ownerTodos(input) {
 					const guard = {

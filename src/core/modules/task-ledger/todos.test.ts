@@ -321,6 +321,57 @@ describeDb("ordinary campaign todos", () => {
 		});
 	});
 
+	test("completed pages retain tied historical receipts and exclude a late backdated result", async () => {
+		const { id, task } = await prepare(h);
+		const { oldest, recent, late } = await during(h, id, async (worker) => {
+			const oldest = await add(worker, id);
+			const recent = await add(worker, id);
+			const late = await add(worker, id);
+			await worker.completeTodo?.(oldest, "first");
+			await worker.completeTodo?.(recent, "second");
+			return { oldest, recent, late };
+		});
+		// Simulate two historical rows written without a finishing campaign.
+		await h.sql`UPDATE ledger_todos SET completed_at='2026-01-01 00:00:00.000001Z',
+			completion_conversation_id=NULL WHERE id IN ${h.sql([oldest.id, recent.id])}`;
+		let live = true;
+		const results = h.book.ownerCompletedTodos?.({
+			taskId: task.id,
+			checkSession: async () => live,
+			veto: () => false,
+			recheck: async () => {},
+		});
+		if (!results) throw new Error("no completed history");
+		const first = await results.list({ limit: 1 });
+		if (!first.more) throw new Error("missing continuation");
+		expect(first.todos).toMatchObject([
+			{
+				id: recent.id,
+				completedBy: "scout",
+				sourceNumber: 1,
+				completionNumber: null,
+				completionConversationId: null,
+			},
+		]);
+		await during(h, id, async (worker) => worker.completeTodo?.(late, "third"));
+		await h.sql`UPDATE ledger_todos SET completed_at='2025-12-31 23:59:59Z' WHERE id=${late.id}`;
+		const tail = { limit: 5, cursor: first.cursor };
+		expect(await results.list(tail)).toMatchObject({
+			todos: [{ id: oldest.id }],
+			total: 2,
+			more: false,
+		});
+		expect(
+			(await results.list({ limit: 5 })).todos.map((row) => row.id),
+		).toEqual([recent.id, oldest.id, late.id]);
+		live = false;
+		await expect(results.list(tail)).rejects.toMatchObject(denied);
+		await expect(results.get(recent.id)).rejects.toMatchObject(denied);
+		await expect(
+			results.discussion({ id: recent.id, limit: 1 }),
+		).rejects.toMatchObject(denied);
+	});
+
 	test("board cursors pin scope and filters but never pin access", async () => {
 		const { id } = await prepare(h);
 		await (await h.open(id)).run("start");

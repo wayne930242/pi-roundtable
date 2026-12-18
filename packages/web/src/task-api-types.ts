@@ -60,6 +60,7 @@ export type TaskTodoView = {
 	version: number;
 	assignmentVersion: number;
 	threadId: string | null;
+	commentCount?: number;
 	createdAt: string;
 	progress:
 		| { status: "pending" }
@@ -71,7 +72,25 @@ export type TaskTodoView = {
 	| { result: null; completedAt: null }
 	| { result: string; completedAt: string }
 );
-export type TaskTodosView = { todos: TaskTodoView[] } & Continuation;
+export type TaskTodosView = {
+	todos: TaskTodoView[];
+	total?: number;
+} & Continuation;
+
+/** GET tasks/:taskId/completed-todos and /:id. Only a recorded completion identifies the finishing campaign. */
+export type TaskCompletedTodoView = TaskTodoView & {
+	result: string;
+	completedAt: string;
+	completedBy: string;
+	sourceConversationId: string;
+	sourceNumber: number;
+	completionConversationId: string | null;
+	completionNumber: number | null;
+};
+export type TaskCompletedTodosView = {
+	todos: TaskCompletedTodoView[];
+	total: number;
+} & Continuation;
 
 /** GET …/:id/discussion, newest first. POST the first comment to create the thread. */
 export interface TaskTodoCommentView {
@@ -165,6 +184,7 @@ export interface TasksView {
 	campaigns?: true;
 	/** Host supports owner-scoped standing requests, confirmation and timing controls. */
 	standing?: true;
+	todos?: true;
 	tasks: TaskSummaryView[];
 	rules: TaskRuleView[];
 	/** GET tasks with limit or cursor only. Repeat query, status and previews on each page. */

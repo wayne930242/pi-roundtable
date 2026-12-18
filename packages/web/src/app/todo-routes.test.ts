@@ -208,8 +208,11 @@ describeDb("owner todo API", () => {
 		await read(board, input);
 		const tail = `${query}&${next(page.cursor)}`;
 		const exact = await read(url);
-		expect(exact).toEqual(JSON.parse(JSON.stringify(item)));
-		expect(await read(tail)).toEqual({ todos: [exact], more: false });
+		expect(exact).toEqual({
+			...JSON.parse(JSON.stringify(item)),
+			commentCount: 0,
+		});
+		expect(await read(tail)).toEqual({ todos: [exact], total: 3, more: false });
 		const discussion = `${url}/discussion`;
 		const first = await read<{ threadId: string }>(discussion, note);
 		expect(first).toMatchObject({
@@ -313,7 +316,11 @@ describeDb("owner todo API", () => {
 		await promote(app, two.task, one.id);
 		const { standing } = one;
 		const target = `${standing}/${assigned.id}`;
-		expect(await read(standing)).toEqual({ todos: [assigned], more: false });
+		expect(await read(standing)).toEqual({
+			todos: [assigned],
+			total: 1,
+			more: false,
+		});
 		for (const id of [two.item.id, finished.id]) {
 			await denied(await http(`${standing}/${id}`));
 			await denied(await http(`${standing}/${id}/discussion`));
@@ -336,6 +343,7 @@ describeDb("owner todo API", () => {
 		expect(head.todos.map((row) => row.id)).toEqual([later.item.id]);
 		expect(await read(`${standing}?${next(head.cursor)}`)).toEqual({
 			todos: [assigned],
+			total: 2,
 			more: false,
 		});
 		await denied(await http(`${later.board}?${next(head.cursor)}`));

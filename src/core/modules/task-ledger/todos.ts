@@ -175,7 +175,11 @@ export function todoOperations(
 				}
 				writable(scope, item, version);
 				if (item.unmetDependencies) throw new TaskLedgerError("transition");
+				// Item turns resolve through the source board but have no campaign grant.
+				const campaign =
+					"conversationId" in scope.actor ? scope.actor.conversationId : null;
 				await scope.tx`UPDATE ledger_todos SET result=${result},completed_at=clock_timestamp(),version=version+1,
+					completion_conversation_id=${campaign},
 					activity_at=clock_timestamp() WHERE id=${id}`;
 				return one(scope, id);
 			});

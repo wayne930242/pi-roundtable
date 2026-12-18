@@ -5,73 +5,21 @@ import type { Speaker } from "../../identity/speakers.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
 import type { Recurrence } from "../schedules/recurrence.ts";
 import type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
+import type {
+	LedgerTask,
+	TaskChange,
+	TaskSession,
+	TaskSummary,
+} from "./ledger-tasks.ts";
 
 export { TaskLedgerError } from "./ledger-error.ts";
 export type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
-
-/** A link into the runtime, never a transcript or a grant to open one. */
-export interface TaskSession {
-	conversationId: string;
-	taskId: string;
-	agent: string;
-	createdAt: Date;
-	assignmentVersion: number;
-}
-
-export interface TaskSummary {
-	id: string;
-	version: number;
-	title: string;
-	description: string;
-	status: "open" | "completed" | "archived";
-	/** Managers only. The board survives the last scheduled run. */
-	standing?: true;
-	/** Owner only, for standing tasks. Null when no timing remains due. */
-	nextRun?: Date | null;
-	assignee: string | null;
-	/** The version that began this assignment, even when the agent name repeats. */
-	assignmentVersion: number;
-	handoff: string;
-	progress: string;
-	/** Owner only. Source grants no access. Initial document pins the confirmed pre-start description. */
-	work?: {
-		source?: string;
-		initial?: Omit<TaskSession, "taskId" | "createdAt"> & {
-			version: number;
-			document: string;
-		};
-	};
-	createdAt: Date;
-	updatedAt: Date;
-	/** Oldest first. Only managers see earlier assignments or requested message previews. */
-	sessions: readonly (TaskSession & {
-		preview?: { text: string; at: Date; count: number; fileName?: string };
-	})[];
-}
-
-export type TaskChange =
-	| { kind: "edit"; title: string; description: string }
-	| { kind: "assign"; agent: string | null; handoff?: string }
-	| { kind: "progress"; text: string }
-	| { kind: "newSession" }
-	| { kind: "complete" }
-	| { kind: "archive" }
-	| { kind: "reopen" };
-
-export interface LedgerTask extends TaskSummary {
-	/** Managers see every revision; a worker sees only its current progress notes. Null agent means owner. */
-	history: readonly {
-		version: number;
-		at: Date;
-		agent: string | null;
-		change:
-			| TaskChange
-			| ({ kind: "create" } & Pick<
-					TaskSummary,
-					"title" | "description" | "assignee"
-			  >);
-	}[];
-}
+export type {
+	LedgerTask,
+	TaskChange,
+	TaskSession,
+	TaskSummary,
+} from "./ledger-tasks.ts";
 
 /** Scoped to the authenticated owner's team and principal. Every operation rechecks access. */
 export interface TaskLedgerView {
@@ -319,6 +267,44 @@ export interface TaskLedgerView {
 		| "startTodo"
 		| "stopTodo"
 	>;
+	/** Owner only. All completions on the named task, not just transferred work.
+	 * Each read checks the same login as ownerTodos. A missing completion campaign
+	 * means an item-only turn or an older receipt without that evidence. */
+	ownerCompletedTodos?(
+		guard: Omit<
+			Parameters<NonNullable<TaskLedgerView["ownerTodos"]>>[0],
+			"conversationId"
+		>,
+	): {
+		get(id: string): Promise<
+			Extract<
+				Awaited<ReturnType<NonNullable<TaskLedgerView["todo"]>>>,
+				{ result: string }
+			> & {
+				taskId: string;
+				completedBy: string;
+				sourceConversationId: string;
+				sourceNumber: number;
+			} & (
+					| { completionConversationId: string; completionNumber: number }
+					| { completionConversationId: null; completionNumber: null }
+				)
+		>;
+		/** Newest completion first. Repeat the literal title or result query on each page. */
+		list(filter: { query?: string; limit: number; cursor?: string }): Promise<
+			{
+				total: number;
+				todos: Awaited<
+					ReturnType<
+						ReturnType<
+							NonNullable<TaskLedgerView["ownerCompletedTodos"]>
+						>["get"]
+					>
+				>[];
+			} & ({ more: true; cursor: string } | { more: false; cursor?: never })
+		>;
+		discussion: NonNullable<TaskLedgerView["todoDiscussionPage"]>;
+	};
 	/** Campaign todos are not tasks or messages. Only managers and the current item
 	 * assignee can read one. Dependencies name only other visible items. */
 	todo?(id: string): Promise<
@@ -335,6 +321,7 @@ export interface TaskLedgerView {
 			dependencies: { id: string; satisfied: boolean }[];
 			unmetDependencies: number;
 			threadId: string | null;
+			commentCount?: number;
 			createdAt: Date;
 		} & (
 			| { result: null; completedAt: null }
@@ -383,6 +370,7 @@ export interface TaskLedgerView {
 	}): Promise<
 		{
 			todos: Awaited<ReturnType<NonNullable<TaskLedgerView["todo"]>>>[];
+			total?: number;
 		} & ({ more: true; cursor: string } | { more: false; cursor?: never })
 	>;
 	/** Managers only. Unfinished standing work even between campaigns. */
