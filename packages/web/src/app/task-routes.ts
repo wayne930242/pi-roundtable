@@ -411,7 +411,8 @@ export class TaskApi {
 					tasks: await standingList(
 						request,
 						admission,
-						pageAccess,
+						// Keep the original source lookup strategy through the final recheck.
+						paging ? pageAccess : { ...pageAccess, handoffs },
 						this.handoff?.host.origin,
 						tasks,
 						work,
