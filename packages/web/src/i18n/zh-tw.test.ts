@@ -139,6 +139,8 @@ describe("the built-in zh-TW catalog", () => {
 			],
 		).toContain("不會自動開始");
 		expect(ZH_TW["Start knight"]).toBe("啟動騎士");
+		expect(ZH_TW["Ran · Campaign {number}"]).toBe("已執行 · 第 {number} 場");
+		expect(ZH_TW["To-dos: {count}"]).toBe("待辦 {count}");
 		expect(ZH_TW["Untitled task"]).toBe("未命名任務");
 		expect(ZH_TW["Wake and send"]).toBe("喚醒並送出");
 		expect(ZH_TW.Rooms).toBe("聊天室");

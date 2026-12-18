@@ -193,6 +193,12 @@ export interface TaskSummaryView {
 	standingReview?: string;
 	/** Standing tasks only. Null when no schedule remains due. */
 	nextRun?: string | null;
+	/** Authorized open standing rows only; absent on hosts without aggregate reads. */
+	standingSummary?: {
+		timeZone: string;
+		scheduleCount: number;
+		outstandingCount: number;
+	};
 	assignee: string | null;
 	assignmentVersion: number;
 	handoff: string;

@@ -119,10 +119,10 @@ export type OwnerBoard = Parameters<
 
 /** Compare with the named board under the same task lock as the operation. An
  * item's origin and the board of a later outing can differ after transfer. */
-async function onBoard(
+export async function onBoard(
 	{ tx, taskId, conversationId, standing }: TodoScope,
 	target: Target,
-	board: OwnerBoard,
+	board: Pick<OwnerBoard, "taskId" | "conversationId">,
 ) {
 	if (taskId !== board.taskId) return false;
 	if (conversationId === board.conversationId) return true;

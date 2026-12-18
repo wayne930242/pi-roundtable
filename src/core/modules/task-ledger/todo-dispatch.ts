@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { SQL, TransactionSQL } from "bun";
 import type { ChannelKey } from "../../domain/sessions.ts";
 import { isTodoChannel, todoChannel } from "../../domain/task-channel.ts";
-import { todoRuntime } from "../../domain/todo-runtime.ts";
+import { coordinatorSupport, todoRuntime } from "../../domain/todo-runtime.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Speaker } from "../../identity/speakers.ts";
 import { withoutReplyFiles } from "../../shared/reply-files.ts";
@@ -141,10 +141,12 @@ export function todoDispatch(sql: SQL, host: LedgerHost) {
 		try {
 			if (!isolated) throw new TaskLedgerError("denied");
 			grant.invoked = true;
+			const agent = { name: actor.agent, session: channel, home: channel };
+			coordinatorSupport.itemSignals.set(agent, stop.signal);
 			const result = await withoutReplyFiles(() =>
 				isolated({
 					channel,
-					agent: { name: actor.agent, session: channel, home: channel },
+					agent,
 					speaker: { ...speaker, id: speakerId },
 					provenance: "handoff",
 					selection: { id: "todo", groups: [], tools: ["todo"] },
@@ -165,7 +167,7 @@ export function todoDispatch(sql: SQL, host: LedgerHost) {
 		run: ReturnType<typeof todoAccess>,
 		speakerId: string | undefined,
 		identity?: IdentityRef,
-		board?: OwnerBoard,
+		board?: Pick<OwnerBoard, "veto" | "recheck"> & { signal?: AbortSignal },
 	): Pick<TaskLedgerView, "startTodo" | "stopTodo"> {
 		if (!host.campaigns) return {};
 		return {
@@ -178,6 +180,14 @@ export function todoDispatch(sql: SQL, host: LedgerHost) {
 				if (!speakerId || !isolated) throw new TaskLedgerError("denied");
 				const channel = todoChannel();
 				const stop = new AbortController();
+				const parent = board?.signal;
+				const cancelled = Promise.withResolvers<Status>();
+				const abort = () => {
+					cancelled.resolve("stopped");
+					if (stop.signal.aborted) return;
+					stop.abort();
+					runtime.stop(channel);
+				};
 				let reserved: Dispatch | undefined;
 				let launched: Promise<Status> | undefined;
 				try {
@@ -232,20 +242,27 @@ export function todoDispatch(sql: SQL, host: LedgerHost) {
 						await checkAdmission(scope.tx, grant);
 						if (board?.veto()) throw new TaskLedgerError("denied");
 						// Invoke synchronously while locked; never await inference in SQL.
-						if (!stop.signal.aborted)
+						if (!stop.signal.aborted) {
 							launched = current.run(grant, () => invoke(grant, speaker, todo));
+							if (parent?.aborted) abort();
+							else parent?.addEventListener("abort", abort, { once: true });
+						}
 					});
-					return launched ? await launched : "stopped";
+					if (!launched) return "stopped";
+					return await Promise.race([launched, cancelled.promise]);
 				} finally {
+					parent?.removeEventListener("abort", abort);
 					if (reserved) active.delete(reserved);
 					try {
 						if (launched) {
-							if (!stop.signal.aborted) {
-								stop.abort();
-								runtime.stop(channel);
-							}
-							await launched;
-							await runtime.deleteConversation(channel);
+							abort();
+							// Delete only between turns. An unresponsive worker must not
+							// hold the cancelled parent or keep the reservation live.
+							const cleanup = launched.then(() =>
+								runtime.deleteConversation(channel),
+							);
+							if (parent?.aborted) void cleanup.catch(() => undefined);
+							else await cleanup;
 						}
 					} finally {
 						if (reserved)

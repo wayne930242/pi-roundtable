@@ -52,8 +52,7 @@ export interface TaskLedgerView {
 		taskId: string,
 		conversationId?: string,
 	): Promise<{ draftSource?: string } | undefined>;
-	/** Managers only. Newest dispatch first. Repeat filters with the cursor. Match the
-	 * agent, saved brief, opening and optionally closing. Numbers count admissions only. */
+	/** Managers only. Newest dispatch first, numbered by admission. Repeat agent, brief, opening and optional closing filters with cursor. */
 	listCampaignsPage?(
 		filter: Parameters<NonNullable<TaskLedgerView["listClosingsPage"]>>[0] & {
 			includeClosings?: boolean;
@@ -127,8 +126,7 @@ export interface TaskLedgerView {
 		suggestedSchedule: string;
 		futureWork: string;
 	}): Promise<{ id: string; taskId: string; conversationId: string }>;
-	/** Owner only. Pin a task and check the surface login inside the ledger transaction.
-	 * Changing a slot also requires the confirmation id and task revision shown. */
+	/** Owner only. Pin task and check login in the transaction. Slot changes require the displayed confirmation id and task revision. */
 	ownerStanding?(guard: {
 		taskId: string;
 		schedule?: { id: string; taskVersion: number };
@@ -145,8 +143,7 @@ export interface TaskLedgerView {
 		| "standingRequest"
 		| "listStandingRequestsPage"
 	>;
-	/** Owner only. Use a fresh request UUID. An optional explicit campaign is the
-	 * origin to protect from premature closing, never a choice of work to transfer. */
+	/** Owner only. Use a fresh UUID. An optional campaign protects the origin from closing; it never selects work to transfer. */
 	requestStanding?(input: {
 		taskId: string;
 		requestId: string;
@@ -161,9 +158,8 @@ export interface TaskLedgerView {
 		request: { id: string; version: number },
 		decision: "refuse" | "cancel",
 	): ReturnType<NonNullable<TaskLedgerView["requestStanding"]>>;
-	/** Owner only. Confirm the request and task revisions shown. Pick one actual open
-	 * campaign, or null if none is open. A source closed after finishing all work
-	 * is also valid. Save timing in the host zone; this operation never dispatches. */
+	/** Owner confirms displayed revisions and one open campaign (null if none; a closed source with all work finished also qualifies).
+	 * Saves timing in the host zone without dispatching. */
 	confirmStanding?(input: {
 		id: string;
 		version: number;
@@ -181,7 +177,22 @@ export interface TaskLedgerView {
 		  })
 		| undefined
 	>;
-	/** Owner only. Fixed zero-based slots. Spent or paused slots have no next run. Removal survives retries. */
+	/** Owner only. Recheck surface sources before and after this batch. Counts nonremoved schedules and unfinished board members of open tasks. */
+	ownerStandingRows?(guard: {
+		taskIds: readonly string[];
+		checkSession(tx: TransactionSQL): Promise<boolean>;
+		veto(): boolean;
+	}): Promise<
+		{
+			taskId: string;
+			version: number;
+			timeZone: string;
+			nextRun: Date | null;
+			scheduleCount: number;
+			outstandingCount: number;
+		}[]
+	>;
+	/** Owner only. Fixed zero-based slots. Only an admitted one-off gets its task campaign number, not a completion receipt. */
 	standingSchedules?(taskId: string): Promise<
 		{
 			slot: number;
@@ -189,6 +200,7 @@ export interface TaskLedgerView {
 			timeZone: string;
 			paused: boolean;
 			nextRun: Date | null;
+			campaignNumber?: number;
 		}[]
 	>;
 	/** Owner only. Does not stop an already dispatched campaign. */
@@ -245,9 +257,8 @@ export interface TaskLedgerView {
 			>[];
 		} & ({ more: true; cursor: string } | { more: false; cursor?: never })
 	>;
-	/** Owner only. Pin one campaign (null for the standing board) for a request.
-	 * Check login before calling, recheck after start reservation outside SQL, and
-	 * veto synchronously at dispatch. checkSession may lock the surface's login row. */
+	/** Owner pins one campaign (null for standing). Check login before calling and after reservation outside SQL.
+	 * Veto synchronously at dispatch. checkSession may lock the surface login row. */
 	ownerTodos?(guard: {
 		taskId: string;
 		conversationId: string | null;
@@ -270,9 +281,7 @@ export interface TaskLedgerView {
 			ReturnType<NonNullable<TaskLedgerView["ownerCompletedTodos"]>>,
 			"assignments"
 		>;
-	/** Owner only. All completions on the named task, not just transferred work.
-	 * Each read checks the same login as ownerTodos. A missing completion campaign
-	 * means an item-only turn or an older receipt without that evidence. */
+	/** All completions with ownerTodos login checks. Item-only turns and older receipts may lack a completion campaign. */
 	ownerCompletedTodos?(
 		guard: Omit<
 			Parameters<NonNullable<TaskLedgerView["ownerTodos"]>>[0],
@@ -326,8 +335,7 @@ export interface TaskLedgerView {
 			} & ({ more: true; cursor: string } | { more: false; cursor?: never })
 		>;
 	};
-	/** Campaign todos are not tasks or messages. Only managers and the current item
-	 * assignee can read one. Dependencies name only other visible items. */
+	/** Only managers and current assignees can read campaign todos. Dependencies name only visible items. */
 	todo?(id: string): Promise<
 		{
 			id: string;
@@ -354,8 +362,7 @@ export interface TaskLedgerView {
 			| { result: string; completedAt: Date }
 		)
 	>;
-	/** Managers assign. A live campaign worker can register only itself. Dependencies
-	 * must already exist on this board, so a new edge cannot form a cycle. */
+	/** Managers assign. Live campaign workers may register only themselves. Dependencies must already exist on this board. */
 	createTodo?(input: {
 		conversationId: string;
 		title: string;
@@ -372,9 +379,7 @@ export interface TaskLedgerView {
 			ReturnType<NonNullable<TaskLedgerView["todo"]>>
 		>["progress"],
 	): ReturnType<NonNullable<TaskLedgerView["todo"]>>;
-	/** Only an owner or coordinator can start the assigned agent from an item.
-	 * Use a fresh request UUID. No room or task conversation is opened, and a
-	 * reply is not a completion. Stop addresses just this item's exact request. */
+	/** Owner/coordinator: fresh UUID starts assignee without room or chat. Reply is not completion. Stop targets the exact request. */
 	startTodo?(
 		item: { id: string; version: number },
 		requestId: string,
@@ -385,8 +390,7 @@ export interface TaskLedgerView {
 		item: { id: string; version: number },
 		result: string,
 	): ReturnType<NonNullable<TaskLedgerView["todo"]>>;
-	/** Unfinished items in this open campaign, newest first. Set history to include
-	 * finished and closed items. Literal title search. Repeat filters with the cursor. */
+	/** Newest unfinished items first; history includes finished and closed items. Repeat literal title and history filters with cursor. */
 	listTodosPage?(filter: {
 		conversationId: string;
 		history?: boolean;
@@ -438,9 +442,7 @@ export interface TaskLedgerView {
 		/** Include the first 160 characters of each conversation's last message for managers. */
 		previews?: boolean;
 	}): Promise<TaskSummary[]>;
-	/** Same matches and ordering as list, in pages of 1–100 tasks. Repeat the filters with
-	 * the opaque cursor. Refresh for new or edited tasks, or on expiry or host restart.
-	 * Older hosts only support list; do not use it to emulate paging. */
+	/** As list, 1–100 tasks per page. Repeat filters with cursor; refresh on edits, inserts, expiry or host restart. Never emulate with list. */
 	listPage?(
 		filter: NonNullable<Parameters<TaskLedgerView["list"]>[0]> & {
 			limit: number;
@@ -458,8 +460,7 @@ export interface TaskLedgerView {
 		task: Pick<TaskSummary, "id" | "version">,
 		change: TaskChange,
 	): Promise<LedgerTask>;
-	/** Manager only. Oldest first, including archived and previous assignments. Pass next as after.
-	 * Returns up to 25 messages by default (limit 1–50). A visible message can be up to 1 MiB. */
+	/** Manager only. Oldest first across archives and assignments. Pass next as after. 1–50 messages (default 25), up to 1 MiB each. */
 	history(
 		conversationId: string,
 		page?: { after?: string; limit?: number },
@@ -492,8 +493,7 @@ export interface TaskLedgerView {
 	resolveSession(conversationId: string): Promise<TaskSession | undefined>;
 	/** Managers only. Call once inside the conversation queue when the verified turn starts. */
 	startRun(conversationId: string): Promise<TaskRunLease>;
-	/** Managers only. All assignments, oldest placement first. A verified local exit may
-	 * stop a turn during this read; listeners receive a hint after commit. */
+	/** Managers only. All assignments, oldest placement first. A verified local exit may stop a turn here; listeners get a post-commit hint. */
 	statusCards(options?: { requests?: boolean }): Promise<TaskStatusCard[]>;
 	/** Managers only. Local post-commit hints. Subscribe before reading, and reread on reconnect. */
 	onStatusChange(listener: () => void): Promise<() => void>;

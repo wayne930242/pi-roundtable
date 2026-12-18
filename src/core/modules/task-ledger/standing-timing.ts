@@ -86,15 +86,33 @@ export async function readTimings(
 	taskId: string,
 ) {
 	if (actor.agent !== null) throw new TaskLedgerError("denied");
-	const rows: Awaited<
+	type Timing = Awaited<
 		ReturnType<NonNullable<TaskLedgerView["standingSchedules"]>>
-	> = await tx`
+	>[number];
+	// Number the entire task before filtering, as in campaign history. scheduledLink
+	// and the first reservation commit together. A manual start on that same link
+	// after a cancelled opening belongs to a different request, not this timing.
+	const rows: (Timing & { number: number | null })[] = await tx`
+		WITH campaigns AS (
+			SELECT c.conversation_id, c.request_id, (row_number() OVER (ORDER BY c.dispatch_order))::int AS number
+			FROM ledger_events e JOIN ledger_campaigns c USING (conversation_id)
+			WHERE e.team_id=${actor.team} AND e.owner_id=${actor.owner} AND e.task_id=${taskId}
+		), admitted AS (
+			SELECT f.request_id, f.slot, c.number FROM campaigns c
+			JOIN ledger_standing_dispatches f USING (conversation_id)
+			JOIN ledger_standing_outings o ON o.conversation_id=f.conversation_id AND o.request_id=f.request_id
+			WHERE c.request_id=(SELECT r.request_id FROM ledger_turn_requests r
+				WHERE r.conversation_id=c.conversation_id ORDER BY r.admission LIMIT 1)
+		)
 		SELECT s.slot,d.settings->'schedules'->s.slot AS recurrence,d.settings->>'timeZone' AS "timeZone",s.paused,
-			CASE WHEN t.status='open' AND t.assignment_version=s.assignment_version THEN s.next_run END AS "nextRun"
+			CASE WHEN t.status='open' AND t.assignment_version=s.assignment_version THEN s.next_run END AS "nextRun", a.number
 		FROM ledger_tasks t JOIN ledger_standing_schedules s ON s.request_id=t.standing_request_id
 		JOIN ledger_standing_decisions d USING (request_id)
+		LEFT JOIN admitted a ON a.request_id=s.request_id AND a.slot=s.slot AND d.settings->'schedules'->s.slot->>'kind'='once'
 		WHERE t.team_id=${actor.team} AND t.owner_id=${actor.owner} AND t.id=${taskId} AND NOT s.removed ORDER BY s.slot`;
-	return rows;
+	return rows.map(({ number, ...timing }) =>
+		number === null ? timing : { ...timing, campaignNumber: number },
+	);
 }
 
 export async function disableTiming(

@@ -6,8 +6,6 @@ import type {
 	TaskSessionInput,
 	TaskSessionReceipt,
 	TaskSessionView,
-	TaskStopInput,
-	TaskStopView,
 	TaskSummaryView,
 	TaskTurnView,
 	TaskUpdateInput,
@@ -16,6 +14,7 @@ import { ApiFailure } from "./api.ts";
 import { type CampaignMode, campaignKey } from "./campaign-link.ts";
 import { translate as t } from "./messages.ts";
 import { currentRoute, navigate } from "./router.ts";
+import { standingWrites } from "./standing-writes.ts";
 import {
 	chatPath,
 	currentAssignment,
@@ -25,6 +24,7 @@ import {
 } from "./task-board-model.ts";
 import type { useTaskBook } from "./task-board-reads.ts";
 import { type Opening, useOpeningTarget } from "./task-opening.ts";
+import { taskStops } from "./task-stops.ts";
 import {
 	canStart,
 	initialAssignment,
@@ -48,10 +48,11 @@ const revision = ({
 
 /** Locks are by exact conversation, not task. Preparing a link and stopping each have their own lock. */
 export function useTaskWrites(
-	{ grant, task, session, cards, save: record, refresh, recheck }: Book,
+	book: Book,
 	routeKey: string | undefined,
 	sheet: object | undefined,
 ) {
+	const { grant, task, session, save: record, refresh, recheck } = book;
 	const board = useWorkVisit()?.memory.board;
 	// Bind every receipt to the authorization of the initiating action. A
 	// later list or direct regrant cannot authorize this write's next step.
@@ -226,6 +227,7 @@ export function useTaskWrites(
 				!save(next)
 			)
 				return false;
+			if (source.standing && kind === "start" && !current()) return false;
 			first?.attach(receipt.session);
 			select(receipt.session.conversationId);
 			if (requestId)
@@ -445,36 +447,6 @@ export function useTaskWrites(
 			},
 		);
 	}
-	function stop(target: TaskTarget) {
-		if (
-			!task ||
-			!session ||
-			!matchesTarget(session, target) ||
-			!currentAssignment(task, session)
-		)
-			return;
-		// Use this render's binding, not a lookup after transport or a newer status frame.
-		const local = pending.get(targetKey(target)) ?? live;
-		const card = cards.find(
-			(c) => matchesTarget(c, target) && c.agent === session.agent,
-		);
-		const requestId =
-			local ??
-			(task.status === "open" && !card?.readOnly ? card?.requestId : undefined);
-		void once(`stop:${targetKey(target)}`, async () => {
-			if (!requestId) return false;
-			const input: TaskStopInput = {
-				assignmentVersion: session.assignmentVersion,
-				requestId,
-			};
-			const result = await grant.access<TaskStopView>(
-				`${chatPath(target)}/stop`,
-				undefined,
-				input,
-			);
-			return result.stopped;
-		});
-	}
 	return {
 		create,
 		direct,
@@ -486,7 +458,8 @@ export function useTaskWrites(
 		start,
 		onFirst,
 		onSend,
-		stop,
+		...taskStops(book, pending, live, once),
+		standing: standingWrites(book, { current, authorized, once, save, select }),
 		busy: live && session ? new Set(busy).add(targetKey(session)) : busy,
 		error,
 		clearError: () => setError(undefined),

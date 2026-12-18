@@ -39,6 +39,10 @@
 .work-index .task-state[data-state="regular"] {
 	max-width: 100%;
 }
+.work-index .task-state[data-standing] {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
 .work-index mark {
 	background: none;
 	color: var(--accent-ink);

@@ -313,6 +313,7 @@ describeDb("standing dispatch on the host scheduler", () => {
 		expect(await next.book.standingSchedules?.(task.id)).toEqual([
 			{
 				slot: 0,
+				campaignNumber: 1,
 				nextRun: null,
 				paused: false,
 				recurrence: once,

@@ -48,6 +48,7 @@ export function useTaskStatus(enabled: boolean): readonly Card[] {
 	}));
 	const [snapshot, setSnapshot] = useState<{
 		owner: string;
+		connects: number;
 		cards: readonly Card[];
 	}>();
 	// A ready frame starts a fresh request sequence even if it names the same person.
@@ -91,8 +92,11 @@ export function useTaskStatus(enabled: boolean): readonly Card[] {
 			delay = 1000;
 			setSnapshot((held) => ({
 				owner,
+				connects,
 				cards: taskSnapshot(
-					held?.owner === owner ? held.cards : EMPTY,
+					held?.owner === owner && held.connects === connects
+						? held.cards
+						: EMPTY,
 					incoming,
 				),
 			}));
@@ -108,7 +112,11 @@ export function useTaskStatus(enabled: boolean): readonly Card[] {
 			frameListeners.delete(listen);
 		};
 	}, [enabled, owner, connects, connected]);
-	return enabled && snapshot && snapshot.owner === owner
+	return enabled &&
+		connected &&
+		snapshot &&
+		snapshot.owner === owner &&
+		snapshot.connects === connects
 		? snapshot.cards
 		: EMPTY;
 }
