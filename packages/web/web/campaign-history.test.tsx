@@ -2,6 +2,21 @@ import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import { partial } from "pi-roundtable/testing";
 import { APP_PROTOCOL_VERSION, type TaskDetailView } from "../src/api-types.ts";
 import { App } from "./app.tsx";
+import {
+	at,
+	base,
+	closedLatest,
+	first,
+	last,
+	latest,
+	next,
+	old,
+	report,
+	root,
+	row,
+	running,
+	session,
+} from "./campaign-history-fixture.ts";
 import { openPage, releaseDom, type TestPage } from "./dom.ts";
 import { store } from "./lib/app-store.ts";
 import { tapFrame } from "./lib/frame-taps.ts";
@@ -10,57 +25,6 @@ import { hrefFor, navigate } from "./lib/router.ts";
 import { type AppConnection, setConnection } from "./lib/socket.ts";
 import { viewport } from "./workspace-fixture.tsx";
 
-const at = "2026-10-12T01:00:00Z";
-const session = (conversationId: string) => ({
-	conversationId,
-	taskId: "entry",
-	agent: "scribe",
-	assignmentVersion: 1,
-	createdAt: at,
-});
-const old = session("old");
-const latest = session("latest");
-const next = session("next");
-const base: TaskDetailView = {
-	id: "entry",
-	version: 4,
-	assignee: "scribe",
-	assignmentVersion: 1,
-	createdAt: at,
-	updatedAt: at,
-	title: "Numbers",
-	description: "Private handoff",
-	progress: "",
-	handoff: "",
-	work: { initial: { ...old, version: 1, document: "Private handoff" } },
-	status: "open",
-	history: [],
-	sessions: [session("unused"), old, latest],
-};
-const root = "api/tasks/entry/campaign-history";
-const report = {
-	...old,
-	closedAt: at,
-	result: "Seven checked",
-	evidence: "Appendix 3",
-	unfinished: ["English copy"],
-};
-const row = (link: typeof old, number: number) => ({
-	...link,
-	number,
-	startedAt: at,
-	title: "Numbers",
-	closed: link === old,
-	preview: link === old ? report.result : "Fresh numbers",
-});
-const first = {
-	campaigns: [row(latest, 2)],
-	total: 2,
-	matches: 2,
-	more: true,
-	cursor: "next & page",
-};
-const last = { campaigns: [row(old, 1)], total: 2, matches: 2, more: false };
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const get = (selector: string) =>
 	page.container.querySelector<HTMLElement>(selector);
@@ -209,6 +173,7 @@ async function boot(
 				rules: [{ name: "scribe", displayName: "Scribe" }],
 				more: false,
 				...(campaigns && { campaigns: true }),
+				...(task.standing && { standing: true }),
 			});
 		if (path === "api/tasks/status") return json({ cards: [] });
 		if (path === "api/tasks/entry") return json(task);
@@ -303,6 +268,92 @@ test("the task row and its default conversation never send ordinary speech to a 
 	expect(get(".task-content")?.textContent).toContain("Thread next");
 });
 
+test("a numbered receipt outranks a lagging history read when the board opens the same link", async () => {
+	await boot(1440, "campaigns:entry:latest");
+	const lag = Promise.withResolvers<Response>();
+	read = (path) => {
+		if (path === "api/tasks/entry/sessions/latest/history") return lag.promise;
+		if (path === `${root}/latest`) return json(closedLatest);
+	};
+	await page.act(() => tapFrame({ type: "changed" }));
+	expect(get(".campaign-thread")?.textContent).toContain(report.evidence);
+	await page.act(() => lag.resolve(json({ session: latest, messages: [] })));
+	await page.click(get(".work-index .task-row"));
+	expect(window.location.pathname).toBe("/app/tasks/latest");
+	noOrdinarySend();
+	expect(button("Follow up in campaign 2")).toBeDefined();
+});
+
+test("a revoked exact check cannot reveal New conversation", async () => {
+	await boot(1440, "old", true, { ...base, work: undefined });
+	expect(button("Follow up in campaign 1")).toBeDefined();
+	read = (path) => (path === `${root}/old` ? json({}, 404) : undefined);
+	await page.act(() => tapFrame({ type: "changed" }));
+	expect(button("New conversation")?.textContent).toBeUndefined();
+});
+
+for (const manual of [true, false])
+	test(`a pending exact history hides first actions (manual: ${manual})`, async () => {
+		const work = manual ? {} : undefined;
+		await boot(390, "latest", true, { ...base, standing: manual, work });
+		const label = manual ? "Start" : "New conversation";
+		expect(button(label)).toBeDefined();
+		const pending = Promise.withResolvers<Response>();
+		read = (path) =>
+			path.endsWith("/old/history") ? pending.promise : undefined;
+		await page.act(() => navigate("tasks", "old"));
+		expect(button(label)?.textContent).toBeUndefined();
+		await page.act(() => pending.resolve(json({}, 404)));
+		expect(button(label)?.textContent).toBeUndefined();
+	});
+
+test("a closed scheduled link takes priority over an unused manual opening", async () => {
+	await boot(390, "old", true, {
+		...base,
+		standing: true,
+		nextRun: null,
+		work: {},
+	});
+	expect(button("Start")?.textContent).toBeUndefined();
+	expect(button("Follow up in campaign 1")).toBeDefined();
+	expect(button("Do it again · New campaign")).toBeDefined();
+	expect(posts).toEqual([]);
+});
+
+for (const key of ["old", "campaigns:entry:old"])
+	test(`Stop begun on a pending follow-up never stops its successor on ${key}`, async () => {
+		await boot(1440, key);
+		await click("Follow up in campaign 1");
+		await type(".campaign-footer textarea", "ask A");
+		const pending = Promise.withResolvers<Response>();
+		send = () => pending.promise;
+		await click("Send");
+		expect(posts[0]?.path).toBe(`${root}/old/followup`);
+		const stop = button("Stop");
+		if (!stop) throw new Error("Missing Stop");
+		await page.act(() => {
+			stop.focus();
+			stop.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+		});
+		const successor = crypto.randomUUID();
+		read = (path) =>
+			path === "api/tasks/status"
+				? json({ cards: [running(successor)] })
+				: undefined;
+		await page.act(() => tapFrame({ type: "task_status_changed" }));
+		await page.act(() =>
+			pending.resolve(json({ session: old, version: 4, status: "answered" })),
+		);
+		send = () => json({ stopped: true });
+		await page.click(stop);
+		expect(posts).toHaveLength(1);
+		await click("Stop");
+		expect(posts[1]).toMatchObject({
+			path: "api/tasks/entry/sessions/old/stop",
+			body: { requestId: successor },
+		});
+	});
+
 test("a delayed or denied direct closing check never falls back to a generic composer", async () => {
 	await boot(390, "latest");
 	expect(button("Wake and send")).toBeDefined();
@@ -322,13 +373,7 @@ test("closing while composing preserves unclassified text without choosing or di
 	read = (path) => {
 		if (path === "api/tasks/entry/sessions/latest/history")
 			return json({ session: latest, messages: [], campaignClosed: true });
-		if (path === `${root}/latest`)
-			return json({
-				...row(latest, 2),
-				total: 2,
-				closed: true,
-				closing: { ...report, ...latest },
-			});
+		if (path === `${root}/latest`) return json(closedLatest);
 	};
 	await page.act(() => tapFrame({ type: "changed" }));
 	noOrdinarySend();
@@ -372,13 +417,7 @@ test("a rejected stale send stays unclassified and cannot overwrite an existing 
 		read = (path) => {
 			if (path === "api/tasks/entry/sessions/latest/history")
 				return json({ session: latest, messages: [], campaignClosed: true });
-			if (path === `${root}/latest`)
-				return json({
-					...row(latest, 2),
-					total: 2,
-					closed: true,
-					closing: { ...report, ...latest },
-				});
+			if (path === `${root}/latest`) return json(closedLatest);
 		};
 		return json({}, 409);
 	};
