@@ -85,8 +85,16 @@ const list = `${root}/standing/requests`;
 const exact = `${list}/late`;
 const history = `${root}/campaign-history`;
 const campaigns = { campaigns: [campaign], total: 1, matches: 1, more: false };
+const listing = {
+	tasks: [task],
+	more: false,
+	campaigns: true,
+	todos: true,
+	standing: true,
+	rules: [{ name: "scribe", displayName: "Writer" }],
+};
 const posts: { path: string; body: Record<string, unknown> }[] = [];
-const reads: string[] = [];
+const reads: { path: string; signal?: AbortSignal | null }[] = [];
 let page: TestPage;
 let restore: () => void;
 let row: StandingRequestView | undefined;
@@ -143,21 +151,13 @@ beforeEach(() => {
 			}
 			throw new Error("Lost reply");
 		}
-		reads.push(path);
+		reads.push({ path, signal: init?.signal });
 		if (path === nextRead?.path) {
 			const { response } = nextRead;
 			nextRead = undefined;
 			return response;
 		}
-		if (path === "api/tasks")
-			return json({
-				tasks: [task],
-				more: false,
-				campaigns: true,
-				todos: true,
-				standing: true,
-				rules: [{ name: "scribe", displayName: "Writer" }],
-			});
+		if (path === "api/tasks") return json(listing);
 		if (path === "api/tasks/status") return json({ cards: [] });
 		if (path === root) return json(task);
 		if (path === list) return json({ requests: row ? [row] : [], more: false });
@@ -434,6 +434,8 @@ async function refreshBeforeCommit(
 	nextRead = { path: heldPath, response: old.promise };
 	await click(action);
 	expect(nextRead).toBeUndefined();
+	const signal = reads.findLast((r) => r.path === heldPath)?.signal;
+	expect(signal).toBeDefined();
 	const fresh = Promise.withResolvers<Response>();
 	nextRead = { path, response: fresh.promise };
 	await refresh();
@@ -448,7 +450,10 @@ async function refreshBeforeCommit(
 		reads.length = 0;
 		old.resolve(Response.json(heldPath === root ? task : admitted));
 		await new Promise<void>((done) => setTimeout(done, 0));
-		checkedCampaign = reads.includes(receipt);
+		// Exclude an independent refresh after the submission settles.
+		checkedCampaign = reads.some(
+			(r) => r.path === receipt && r.signal === signal,
+		);
 	});
 	return checkedCampaign;
 }
@@ -460,13 +465,9 @@ for (const key of [raw, thread, overview])
 				for (const listed of [true, false])
 					test(`${key} ${action} during ${held}: support lost=${loss}, listed=${listed}`, async () => {
 						const update = Response.json({
-							tasks: listed ? [task] : [],
-							more: !listed,
-							cursor: listed ? undefined : "next",
-							campaigns: loss === "campaigns" ? undefined : true,
-							standing: loss === "standing" ? undefined : true,
-							todos: true,
-							rules: [{ name: "scribe", displayName: "Writer" }],
+							...listing,
+							...(!listed && { tasks: [], more: true, cursor: "next" }),
+							...(loss !== "none" && { [loss]: undefined }),
 						});
 						const checked = await refreshBeforeCommit(
 							key,
@@ -508,14 +509,7 @@ for (const key of [raw, thread]) {
 			[
 				"newer listing",
 				"api/tasks",
-				{
-					tasks: [reassigned],
-					more: false,
-					campaigns: true,
-					standing: true,
-					todos: true,
-					rules: [],
-				},
+				{ ...listing, tasks: [reassigned], rules: [] },
 				200,
 			],
 		] as const)
