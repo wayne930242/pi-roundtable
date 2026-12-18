@@ -5,6 +5,7 @@ import { when } from "../lib/format.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { useStandingProposal } from "../lib/standing-proposal.ts";
 import { installStandingStyle } from "../lib/standing-style.ts";
+import { currentAssignment } from "../lib/task-board-model.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
 import { useKnight } from "./campaign-history.tsx";
 import { Icon } from "./icons.tsx";
@@ -138,12 +139,14 @@ function Proposal({
 			</article>
 			{!!items?.length && (
 				<>
-					<p className="standing-note">
-						<Icon name="moon" size={16} />
-						{t(
-							"The requesting campaign can continue work but cannot close while items remain unfinished and the decision is pending.",
-						)}
-					</p>
+					{origin && currentAssignment(state.task, origin) && (
+						<p className="standing-note">
+							<Icon name="moon" size={16} />
+							{t(
+								"The requesting campaign can continue work but cannot close while items remain unfinished and the decision is pending.",
+							)}
+						</p>
+					)}
 					<details className="standing-origin" open={!phone}>
 						<summary>
 							{t("Unfinished in the requesting campaign ({count})", {
