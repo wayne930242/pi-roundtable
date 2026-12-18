@@ -76,6 +76,8 @@ export function taskMemory() {
 		drafts: new Map<string, TaskDraft>(),
 		standingDrafts: new Map<string, StandingDraft>(),
 		standingWrites: new Map<string, StandingWrite>(),
+		// An initiation key belongs to exactly one task and origin, including no origin.
+		standingRetries: new Map<string, Map<string | undefined, string>>(),
 		campaignSearch: new Map<string, CampaignSearch>(),
 		campaignMode: new Map<string, CampaignMode>(),
 		handoffs: new Map<string, HandoffFields>(),
@@ -137,6 +139,7 @@ export function setAvailability(board: Board, key: string, available: boolean) {
 			const id = key.slice(5);
 			board.choices.delete(id);
 			board.standingWrites.delete(id);
+			board.standingRetries.delete(key);
 			for (const [key, draft] of board.standingDrafts)
 				if (draft.request.taskId === id) board.standingDrafts.delete(key);
 			board.campaignSearch.delete(id);

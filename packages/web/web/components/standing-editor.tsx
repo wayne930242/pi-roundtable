@@ -1,6 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
-	CampaignRow,
 	StandingConfirmInput,
 	StandingRequestView,
 	TaskTodosView,
@@ -10,13 +9,18 @@ import { when } from "../lib/format.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { StandingContext } from "../lib/standing-proposal.ts";
 import { installStandingStyle } from "../lib/standing-style.ts";
-import { campaigns, sameRequest, todoPath } from "../lib/standing-transport.ts";
+import { sameRequest, todoPath } from "../lib/standing-transport.ts";
 import { useRead } from "../lib/task-board-reads.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import { useKnight } from "./campaign-history.tsx";
 import { Radio, Select, TextArea } from "./fields.tsx";
 import { Icon } from "./icons.tsx";
+import {
+	OriginalInstructions,
+	RetainedLists,
+	useProposalCampaigns,
+} from "./standing-campaigns.tsx";
 import { StandingPreview, useUnfinished } from "./standing-preview.tsx";
 import {
 	blankTiming,
@@ -69,11 +73,12 @@ function Count({
 }
 export function StandingEditor({ state, request, close, check }: Props) {
 	installStandingStyle();
-	const { task, grant, cause, busy, notice, refresh, submit } = state;
+	const { task, busy, notice, refresh, submit } = state;
 	const { timeZone } = useConfig();
 	const board = useWorkVisit()?.memory.board;
 	const { rules = [], phone } = useHandoff() ?? {};
 	const coordinator = useKnight(request.review?.agent ?? null);
+	const currentKnight = useKnight(task.assignee);
 	const [draft, set] = useState<StandingDraft>(() => {
 		const saved = board?.standingDrafts.get(request.id);
 		if (
@@ -100,13 +105,7 @@ export function StandingEditor({ state, request, close, check }: Props) {
 		set(next);
 		board?.standingDrafts.set(request.id, next);
 	}
-	const [all, receive] = useState<CampaignRow[]>();
-	const load = useMemo(
-		() => async (signal: AbortSignal) => campaigns(grant, task, signal),
-		[grant, task],
-	);
-	const failed = useRead(grant, cause, load, receive);
-	const open = all?.filter((row) => !row.closed);
+	const { all, open, failed } = useProposalCampaigns(state);
 	const selected = open?.find((row) => row.conversationId === source);
 	const { items, failed: previewFailed } = useUnfinished(
 		state,
@@ -205,7 +204,7 @@ export function StandingEditor({ state, request, close, check }: Props) {
 							"The task changed after this draft. Check the current handoff before using it.",
 						)}
 						<p className="work-text">{task.description}</p>
-						<p>{task.assignee || t("Unassigned")}</p>
+						<p>{currentKnight.name}</p>
 						<button
 							className="secondary"
 							type="button"
@@ -223,6 +222,7 @@ export function StandingEditor({ state, request, close, check }: Props) {
 				<fieldset className="standing-form" disabled={busy || stale}>
 					<label>
 						{t("Ongoing responsibilities")}
+						{!!all?.length && <OriginalInstructions all={all} />}
 						<TextArea
 							name="standing-document"
 							rows={phone ? 4 : 2}
@@ -278,7 +278,12 @@ export function StandingEditor({ state, request, close, check }: Props) {
 							{open.length ? (
 								<fieldset className="standing-choices">
 									<legend>
-										{t("Choose one campaign to carry over unfinished items")}
+										{t("Choose one campaign to carry over unfinished items")}{" "}
+										<small>
+											{t(
+												"No campaign is selected automatically based on recent messages.",
+											)}
+										</small>
 									</legend>
 									<div>
 										{open.slice(0, windowSize).map((row) => (
@@ -339,6 +344,7 @@ export function StandingEditor({ state, request, close, check }: Props) {
 											})}
 										</strong>
 										<StandingPreview items={items} />
+										<RetainedLists open={open} selected={selected} />
 									</div>
 								) : (
 									<p role="status">{t("Loading…")}</p>
@@ -348,7 +354,7 @@ export function StandingEditor({ state, request, close, check }: Props) {
 				</fieldset>
 				<p>
 					{t(
-						"All items still unfinished when you confirm keep their assignments, progress and dependencies. Other campaigns keep their lists. Completed results stay put.",
+						"All items still unfinished when you confirm keep their assignments, progress and dependencies. Completed results stay put.",
 					)}
 				</p>
 				<p>

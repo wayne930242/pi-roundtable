@@ -178,8 +178,14 @@ export async function reconcile(
 ) {
 	const { request } = operation;
 	const row = await grant.access<StandingRequestView>(exact(request), signal);
-	if (!decided(row, operation))
-		return row.status === "pending" ? "pending" : "different";
+	check(row.id === request.id && row.taskId === request.taskId);
+	if (row.status === "pending") {
+		if (sameRequest(request, row)) return "pending";
+		// A coordinator may have reviewed the proposal while the owner declined it.
+		check(request.version === 1 && row.version === 2 && row.review);
+		return "revised";
+	}
+	if (!decided(row, operation)) return "different";
 	if (operation.action === "confirm") {
 		const { settings } = await grant.access<StandingView>(
 			`${taskPath(request.taskId)}/standing`,
@@ -206,6 +212,7 @@ export async function submitStanding(
 	signal: AbortSignal,
 	live: () => boolean,
 	posting: () => void,
+	retryingRequest = false,
 ) {
 	const detail = await grant.access<TaskSummaryView>(taskPath(task.id), signal);
 	check(
@@ -219,6 +226,26 @@ export async function submitStanding(
 	);
 	if (operation.action === "request") {
 		const { body } = operation;
+		if (retryingRequest) {
+			const fresh = await inbox(grant, task.id, signal);
+			check(live());
+			if (
+				fresh.some(
+					(row) => row.conversationId === (body.conversationId ?? null),
+				)
+			)
+				return "found";
+			if (body.conversationId) {
+				const history = await campaigns(grant, detail, signal);
+				check(
+					live() &&
+						history.some(
+							(row) =>
+								row.conversationId === body.conversationId && !row.closed,
+						),
+				);
+			}
+		}
 		posting();
 		const row = await grant.access<StandingRequestView>(
 			requests(task.id),
@@ -229,9 +256,17 @@ export async function submitStanding(
 			row.id &&
 				row.taskId === task.id &&
 				row.agent === null &&
-				row.conversationId === (body.conversationId ?? null) &&
-				row.status === "pending",
+				row.conversationId === (body.conversationId ?? null),
 		);
+		// An idempotent retry may rediscover a request that was already decided.
+		if (row.status !== "pending") {
+			check(
+				retryingRequest &&
+					row.decidedAt &&
+					["confirmed", "refused", "cancelled"].includes(row.status),
+			);
+			return "found";
+		}
 		return;
 	}
 	const { request, action } = operation;

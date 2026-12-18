@@ -1,0 +1,93 @@
+import { useMemo, useState } from "react";
+import type { CampaignRow } from "../../src/api-types.ts";
+import { plural, translate as t } from "../lib/messages.ts";
+import type { StandingContext } from "../lib/standing-proposal.ts";
+import { campaigns } from "../lib/standing-transport.ts";
+import { useRead } from "../lib/task-board-reads.ts";
+
+/** One complete, authorized history per surface, not one read per proposal. */
+export function useProposalCampaigns(
+	{ grant, task, cause }: StandingContext,
+	enabled = true,
+) {
+	const { id, assignmentVersion, version } = task;
+	const scope = useMemo(
+		() => ({ grant, id, assignmentVersion, version, enabled }),
+		[grant, id, assignmentVersion, version, enabled],
+	);
+	const [held, receive] = useState<{
+		scope: typeof scope;
+		all: CampaignRow[];
+	}>();
+	const load = useMemo(() => {
+		if (scope.enabled)
+			return async (signal: AbortSignal) => ({
+				scope,
+				all: await campaigns(scope.grant, task, signal),
+			});
+	}, [scope, task]);
+	const failed = useRead(grant, cause, load, receive);
+	const all = !failed && held?.scope === scope ? held.all : undefined;
+	return { all, open: all?.filter((row) => !row.closed), failed };
+}
+
+function names(rows: CampaignRow[]) {
+	return rows
+		.map((row) => row.number)
+		.sort((a, b) => a - b)
+		.map((number) => t("Campaign {number}", { number }))
+		.join(t(", "));
+}
+
+export function OtherOpenCampaigns({
+	open,
+	origin,
+}: {
+	open?: CampaignRow[];
+	origin: string | null;
+}) {
+	if (!open?.some((row) => row.conversationId === origin)) return null;
+	const others = open.filter((row) => row.conversationId !== origin);
+	if (!others.length) return null;
+	return (
+		<p>
+			{plural(
+				others.length,
+				"{campaigns} is also open. Choose the source when you confirm.",
+				"{campaigns} are also open. Choose the source when you confirm.",
+				{ campaigns: names(others) },
+			)}
+		</p>
+	);
+}
+
+export function OriginalInstructions({ all }: { all: CampaignRow[] }) {
+	return (
+		<small>
+			{t("The original instructions stay with {campaigns}.", {
+				campaigns: names(all),
+			})}
+		</small>
+	);
+}
+
+export function RetainedLists({
+	open,
+	selected,
+}: {
+	open: CampaignRow[];
+	selected: CampaignRow;
+}) {
+	const others = open.filter((row) => row !== selected);
+	if (!others.length) return null;
+	return (
+		<p>
+			{plural(
+				others.length,
+				"{campaigns} keeps its own list.",
+				"{campaigns} keep their own lists.",
+				{ campaigns: names(others) },
+			)}
+		</p>
+	);
+}

@@ -16,9 +16,19 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	...ZH_TW_PEOPLE,
 	...ZH_TW_CONNECTORS,
 	// Standing requests
-	"Standing request pending": "等你確認轉常駐",
+	"Standing request pending": "轉常駐申請處理中",
+	"Standing request pending · Your decision": "等你確認轉常駐",
+	"Standing request pending · Awaiting review": "轉常駐待查重",
 	"Standing request": "轉常駐申請",
 	"Request standing task": "申請轉常駐",
+	"Retry request": "重送原申請",
+	"This request already exists. Check its status.":
+		"已有這份申請，請核對狀態。",
+	"No matching request was found. You can retry the original request.":
+		"沒查到這份申請。你可以重送原申請。",
+	"Still pending. Review the request before deciding again.":
+		"申請仍待決定，請核對內容後再操作。",
+	"The request changed. Review it again.": "申請內容已變更，請重新檢視。",
 	"Refresh requests": "重新整理申請",
 	"Standing requests unavailable.": "無法讀取轉常駐申請。",
 	"Your decision": "等你決定",
@@ -67,6 +77,16 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"Choose one campaign to carry over unfinished items":
 		"轉接哪一場的未完待辦（選一場）",
 	"Request origin": "申請來自這場",
+	"{campaigns} is also open. Choose the source when you confirm.":
+		"{campaigns}也還沒收尾，確認時再選要轉接哪一場。",
+	"{campaigns} are also open. Choose the source when you confirm.":
+		"{campaigns}也還沒收尾，確認時再選要轉接哪一場。",
+	"No campaign is selected automatically based on recent messages.":
+		"系統不依最近發言自動選。",
+	"The original instructions stay with {campaigns}.":
+		"原交辦仍保留在{campaigns}。",
+	"{campaigns} keeps its own list.": "{campaigns}保留自己的臨時清單。",
+	"{campaigns} keep their own lists.": "{campaigns}各自保留原本的臨時清單。",
 	"{count} unfinished": "未完 {count}",
 	"A different decision was recorded. Check this task.":
 		"已記錄另一個決定，請核對這項任務。",
@@ -76,8 +96,8 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 		"你選的戰役已收尾，請回到申請重新檢視。",
 	"Campaign {number} · All unfinished items ({count})":
 		"第 {number} 場的未完待辦全部轉入（{count} 件）",
-	"All items still unfinished when you confirm keep their assignments, progress and dependencies. Other campaigns keep their lists. Completed results stay put.":
-		"確認當下仍未完成的待辦，沿用原指派、進度和前置關係。其他場保留自己的臨時清單，已完成的結果留在原戰役。",
+	"All items still unfinished when you confirm keep their assignments, progress and dependencies. Completed results stay put.":
+		"確認當下仍未完成的待辦，沿用原指派、進度和前置關係。已完成的結果留在原戰役。",
 	"The new handoff starts next campaign. This won’t interrupt or repeat any work.":
 		"原戰役不中斷、不重跑，下次出勤才用新版職責。",
 	"Check decision": "查詢決定結果",

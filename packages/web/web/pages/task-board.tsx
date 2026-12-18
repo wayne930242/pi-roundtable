@@ -238,6 +238,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	const index = book && (
 		<WorkIndex
 			pages={pages}
+			requests={standing?.rows}
 			views={workspaceTasks(
 				{ ...book, tasks: pages.tasks },
 				data.cards,
