@@ -40,7 +40,7 @@ const inbox = (id: string) => `${base(id)}/requests`;
 async function ok<T>(response: Response): Promise<T> {
 	expect(response.status).toBe(200);
 	expect(response.headers.get("cache-control")).toContain("no-store");
-	return response.json();
+	return JSON.parse(await response.text());
 }
 async function denied(response: Response, statuses = [400, 401, 403, 404]) {
 	expect(statuses).toContain(response.status);
@@ -114,8 +114,8 @@ describeDb("owner standing routes", () => {
 		});
 		if (!finished) throw new Error("missing item");
 		let id: string | undefined;
-		app.controls.during = async (turn) => {
-			const worker = app.ledger.forTurn(turn);
+		app.controls.during = async ({ agent, channel, speaker }) => {
+			const worker = app.ledger.forTurn({ agent, channel, speaker });
 			expect(worker.ownerStanding).toBeUndefined();
 			id = (await worker.proposeStanding?.(proposal))?.id;
 		};
@@ -137,14 +137,18 @@ describeDb("owner standing routes", () => {
 		expect(JSON.stringify(pending)).not.toMatch(
 			/private (opening|item|task)|owner_key|ordinal|snapshot/,
 		);
-		expect(await read(`${inbox(task.id)}?query=%25_`)).toEqual({
+		expect(
+			await read<StandingRequestsView>(`${inbox(task.id)}?query=%25_`),
+		).toEqual({
 			requests: [pending],
 			more: false,
 		});
 		expect(await app.book.standingSchedules?.(task.id)).toEqual([]);
 		expect((await app.book.get(task.id))?.standing).toBeUndefined();
-		app.controls.during = async (turn) => {
-			await app.ledger.forTurn(turn).completeTodo?.(finished, "one result");
+		app.controls.during = async ({ agent, channel, speaker }) => {
+			await app.ledger
+				.forTurn({ agent, channel, speaker })
+				.completeTodo?.(finished, "one result");
 		};
 		expect((await first.session.run("finish")).ok).toBe(true);
 		delete app.controls.during;
@@ -211,7 +215,7 @@ describeDb("owner standing routes", () => {
 				nextRun: expect.any(String),
 			},
 		]);
-		expect(overview.nextRun).toBe(overview.schedules[1]?.nextRun);
+		expect(overview.nextRun).toBe(overview.schedules[1]?.nextRun ?? null);
 		const detail = await read<TaskSummaryView>(`tasks/${task.id}`);
 		expect(detail).toMatchObject({
 			standing: true,
@@ -291,7 +295,7 @@ describeDb("owner standing routes", () => {
 		if (!page.more) throw new Error("missing cursor");
 		await read(list, request());
 		const next = `?limit=1&cursor=${encodeURIComponent(page.cursor)}`;
-		expect(await read(list + next)).toEqual({
+		expect(await read<StandingRequestsView>(list + next)).toEqual({
 			requests: [cancelled],
 			more: false,
 		});
