@@ -35,7 +35,11 @@ interface Action {
 }
 
 /** Capture the actual registrations for this turn, not the test host owner's tools. */
-async function actions(host: TestHost, turn: TurnRequest, family: string) {
+export async function actions(
+	host: TestHost,
+	turn: TurnRequest,
+	family: string,
+) {
 	if (!turn.agent) throw new Error("expected an agent turn");
 	const session = host.sessionContext(turn.agent);
 	session.speaker = () => turn.speaker;
