@@ -26,8 +26,8 @@ async function outing(app: App, assignee = "scout") {
 	);
 	async function run(work: (book: TaskLedgerView) => Promise<void>) {
 		let executed = false;
-		app.controls.during = async (turn) => {
-			await work(app.ledger.forTurn(turn));
+		app.controls.during = async ({ speaker, agent, channel }) => {
+			await work(app.ledger.forTurn({ speaker, agent, channel }));
 			executed = true;
 		};
 		try {
@@ -190,6 +190,30 @@ describeDb("owner todo attribution", () => {
 		expect(app.turns.length).toBe(turns);
 	});
 
+	test("an old host cannot pass off missing assignment support as an empty page", async () => {
+		const { board } = await outing(app);
+		const { id } = await read(board, input);
+		const path = `${board}/${id}`;
+		const original = app.ledger.forOwner;
+		try {
+			app.ledger.forOwner = (speaker) => {
+				const book = original(speaker);
+				const bind = book.ownerTodos;
+				if (!bind) throw new Error("no owner board");
+				book.ownerTodos = (guard) => {
+					const scoped = bind(guard);
+					delete scoped.assignments;
+					return scoped;
+				};
+				return book;
+			};
+			expect((await http(`${path}/assignments`)).status).toBe(404);
+			expect((await read(path)).id).toBe(id);
+		} finally {
+			app.ledger.forOwner = original;
+		}
+	});
+
 	test("a delegated coordinator is a worker; transfer and completion retain attribution without expanding worker reads", async () => {
 		const { task, run, board, standing, completed, conversationId } =
 			await outing(app, "guide");
@@ -242,8 +266,8 @@ describeDb("owner todo attribution", () => {
 			schedules: [{ kind: "once", date: "2099-01-02", time: "15:30" }],
 		});
 		expect(await read(`${standing}/${id}/assignments`)).toEqual(before);
-		app.controls.during = async (turn) => {
-			const worker = app.ledger.forTurn(turn);
+		app.controls.during = async ({ speaker, agent, channel }) => {
+			const worker = app.ledger.forTurn({ speaker, agent, channel });
 			const saved = await worker.completeTodo?.(assigned, "checked");
 			expect(saved).not.toHaveProperty("createdBy");
 			expect(await worker.completeTodo?.(assigned, "checked")).toEqual(saved);

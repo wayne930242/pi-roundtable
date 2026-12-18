@@ -79,12 +79,14 @@ export const ROUTES: readonly Rule[] = [
 	row(["GET"], "api/tasks/:id/completed-todos", "O", true),
 	row(["GET"], "api/tasks/:id/completed-todos/:item", "O", true),
 	row(["GET"], "api/tasks/:id/completed-todos/:item/discussion", "O", true),
+	row(["GET"], "api/tasks/:id/completed-todos/:item/assignments", "O", true),
 	...[
 		"api/tasks/:id/campaigns/:session/todos/:item",
 		"api/tasks/:id/todos/:item",
 	].flatMap((item) => [
 		row(["GET"], item, "O", true),
 		row(["GET", "POST"], `${item}/discussion`, "O", true),
+		row(["GET"], `${item}/assignments`, "O", true),
 		row(["POST"], `${item}/assign`, "O", true),
 		row(["POST"], `${item}/start`, "O", true),
 		row(["POST"], `${item}/stop`, "O", true),
