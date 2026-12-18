@@ -36,7 +36,7 @@ describeDb("monthly standing schedules", () => {
 				kind: "monthly-last-weekday",
 				weekday: "fri",
 				time: "16:00",
-			};
+			} as const;
 			const input = {
 				version: 1,
 				taskVersion: task.version,
