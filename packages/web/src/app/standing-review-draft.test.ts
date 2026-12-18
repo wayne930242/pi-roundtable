@@ -1,5 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { agentRoomKey, taskLedger } from "pi-roundtable";
+import {
+	agentRoomKey,
+	type StandingRecurrence,
+	taskLedger,
+} from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
 import type {
 	StandingRequestsView,
@@ -10,9 +14,13 @@ import { Client, ofType, rest } from "../testing/e-host.ts";
 import { actions, bootHandoff } from "../testing/work-handoff-host.ts";
 
 type App = Awaited<ReturnType<typeof bootHandoff>>;
-const monthly = { kind: "monthly-last-weekday", weekday: "fri", time: "16:00" };
-const once = { kind: "once", date: "2099-06-01", time: "08:15" };
-const schedules = [
+const monthly = {
+	kind: "monthly-last-weekday",
+	weekday: "fri",
+	time: "16:00",
+} as const;
+const once = { kind: "once", date: "2099-06-01", time: "08:15" } as const;
+const schedules: StandingRecurrence[] = [
 	monthly,
 	once,
 	{ kind: "weekly", weekdays: ["fri", "mon"], time: "08:30" },
@@ -103,7 +111,7 @@ describeDb("coordinator drafts standing settings without applying them", () => {
 		const before = app.turns.length;
 		const expected = {
 			...request,
-			version: 2,
+			version: 2 as const,
 			review: {
 				agent: "guide",
 				taskVersion: task.version,
