@@ -172,6 +172,7 @@ async function overview(book: Standing, taskId: string): Promise<StandingView> {
 	});
 	return {
 		settings: {
+			assignmentVersion: saved.assignmentVersion,
 			id,
 			version,
 			taskId,

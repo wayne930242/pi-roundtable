@@ -325,7 +325,7 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"Wake and send": "喚醒並送出",
 	"Check the conversation before trying again. If the message was not sent, you can use this draft.":
 		"已保留草稿。請先查看對話，確認訊息未送出再重試。",
-	Paused: "暫停",
+	Paused: "已暫停",
 	"All paused": "都暫停",
 	"Not started": "尚未開工",
 	Unassigned: "未指派",

@@ -125,11 +125,15 @@ export async function settings(
 	taskId: string,
 ) {
 	if (actor.agent !== null) throw new TaskLedgerError("denied");
-	const [row]: { settings: Settings }[] =
-		await tx`SELECT d.settings FROM ledger_tasks t
+	const [row]: {
+		settings: ReturnType<typeof snapshot>;
+		assignmentVersion: number;
+	}[] =
+		await tx`SELECT d.settings,s.assignment_version AS "assignmentVersion" FROM ledger_tasks t
 		JOIN ledger_standing_decisions d ON d.request_id=t.standing_request_id
+		JOIN ledger_standing_schedules s ON s.request_id=d.request_id AND s.slot=0
 		WHERE t.team_id=${actor.team} AND t.owner_id=${actor.owner} AND t.id=${taskId}`;
-	return row?.settings;
+	return row && { ...row.settings, assignmentVersion: row.assignmentVersion };
 }
 
 export async function checkReplay(tx: TransactionSQL, input: Confirmation) {
@@ -225,6 +229,8 @@ export async function transfer(
 	return reassigned?.changed ?? false;
 }
 
-export function snapshot(input: Confirmation): Settings {
+export function snapshot(
+	input: Confirmation,
+): Omit<Settings, "assignmentVersion"> {
 	return { ...input, timeZone: timeZone() };
 }

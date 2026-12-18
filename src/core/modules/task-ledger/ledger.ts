@@ -13,7 +13,6 @@ export { TaskLedgerError } from "./ledger-error.ts";
 export type { TaskLedger } from "./ledger-port.ts";
 export type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
 export type { LedgerTask, TaskChange, TaskSession, TaskSummary };
-
 /** Scoped to the authenticated owner's team and principal. Every operation rechecks access. */
 export interface TaskLedgerView {
 	/** Pass work: {} for an editable draft. Only the owner can supply a source, after
@@ -178,6 +177,7 @@ export interface TaskLedgerView {
 	standingSettings?(taskId: string): Promise<
 		| (Parameters<NonNullable<TaskLedgerView["confirmStanding"]>>[0] & {
 				timeZone: string;
+				assignmentVersion: number;
 		  })
 		| undefined
 	>;

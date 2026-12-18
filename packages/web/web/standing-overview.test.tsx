@@ -438,7 +438,7 @@ test("the repeat opens only the receipt's new session, not the newest row", asyn
 test("returning to the same assignee cannot repeat a prior confirmation", async () => {
 	task = { ...base, assignmentVersion: 3 };
 	await boot();
-	expect(button("Start a campaign")).toBeUndefined();
+	expect(!!button("Start a campaign")).toBe(false);
 	expect(page.container.textContent).toContain(
 		"The assignment changed after confirmation.",
 	);
@@ -472,6 +472,7 @@ test("a confirmed non-draft uses its own fresh link, not a repeat or an old chat
 		work: undefined,
 		description: confirmation.document,
 	};
+	const next = { ...session("next"), assignmentVersion: 3 };
 	await boot();
 	send = (path) => {
 		task = { ...task, version: 9, sessions: [old, latest, next] };
