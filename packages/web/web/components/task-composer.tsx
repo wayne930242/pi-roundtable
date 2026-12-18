@@ -163,8 +163,10 @@ export function TaskComposer({
 	reopen = false,
 	disabled = false,
 	direct = false,
+	campaignNumber,
 }: {
 	direct?: boolean;
+	campaignNumber?: number;
 	chat: TaskConversation | Omit<TaskTarget, "conversationId">;
 	reopen?: boolean;
 	disabled?: boolean;
@@ -177,15 +179,25 @@ export function TaskComposer({
 	};
 	const started = "conversationId" in chat && chat.invoked !== false;
 	const paused = started && chat.state === "paused";
-	const label = started
-		? t("Continue “{title}”…", { title: chat.title })
-		: t("Send the first message…");
+	const label = campaignNumber
+		? t("Message campaign {number}…", { number: campaignNumber })
+		: started
+			? t("Continue “{title}”…", { title: chat.title })
+			: t("Send the first message…");
 	return (
 		<footer className="task-footer">
 			{status === "failed" ? (
 				<p role="alert">
 					{t(
 						"Check the conversation before trying again. If the message was not sent, you can use this draft.",
+					)}
+				</p>
+			) : campaignNumber ? (
+				<p>
+					<Icon name="conversations" size={17} />
+					{t(
+						"Send to campaign {number}. Open a to-do to discuss it separately.",
+						{ number: campaignNumber },
 					)}
 				</p>
 			) : (

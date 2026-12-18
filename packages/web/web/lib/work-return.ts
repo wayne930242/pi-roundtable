@@ -11,11 +11,14 @@ import {
 	type CampaignMode,
 	type CampaignSearch,
 	campaignKey,
+	type TodoLink,
+	todoKey,
 } from "./campaign-link.ts";
 import { clearDrafts } from "./drafts.ts";
 import { hrefFor, type Route } from "./router.ts";
 import { signal } from "./signal.ts";
 import type { TaskTarget } from "./task-workspace.ts";
+import type { TodoMemory } from "./todo-board.ts";
 import { currentQuery } from "./where.ts";
 import type { HandoffFields } from "./work-handoff.ts";
 import { type SegmentLink, segmentKey } from "./work-segment.ts";
@@ -29,6 +32,7 @@ export type WorkSource =
 			pane: "tasks";
 			taskId?: string;
 			campaigns?: true;
+			todo?: TodoLink;
 			session?: Pick<
 				TaskSessionView,
 				"taskId" | "assignmentVersion" | "conversationId" | "agent"
@@ -46,9 +50,11 @@ export function workHref(source: WorkSource) {
 	if (source.pane === "tasks")
 		return hrefFor(
 			"tasks",
-			source.campaigns && source.taskId
-				? campaignKey(source.taskId, source.session?.conversationId)
-				: (source.session?.conversationId ??
+			source.todo
+				? todoKey(source.todo)
+				: source.campaigns && source.taskId
+					? campaignKey(source.taskId, source.session?.conversationId)
+					: (source.session?.conversationId ??
 						(source.taskId ? `task:${source.taskId}` : undefined)),
 		);
 	return hrefFor("");
@@ -72,6 +78,7 @@ export interface TaskDraft {
 export function taskMemory() {
 	return {
 		drafts: new Map<string, TaskDraft>(),
+		todos: new Map<string, TodoMemory>(),
 		campaignSearch: new Map<string, CampaignSearch>(),
 		campaignMode: new Map<string, CampaignMode>(),
 		handoffs: new Map<string, HandoffFields>(),
@@ -125,14 +132,18 @@ export function setAvailability(board: Board, key: string, available: boolean) {
 		board.segments.delete(key);
 		board.drafts.delete(key);
 		board.campaignMode.delete(key);
-		if (key.startsWith("{"))
+		if (key.startsWith("{")) {
+			const target = JSON.parse(key);
+			board.todos.get(target.taskId)?.revokeCampaign();
 			for (const mode of ["followup", "again"])
-				board.drafts.delete(JSON.stringify({ ...JSON.parse(key), mode }));
+				board.drafts.delete(JSON.stringify({ ...target, mode }));
+		}
 		board.handoffs.delete(key);
 		if (key.startsWith("task:")) {
 			const id = key.slice(5);
 			board.choices.delete(id);
 			board.campaignSearch.delete(id);
+			board.todos.delete(id);
 			for (const target of board.campaignMode.keys())
 				if (JSON.parse(target).taskId === id) board.campaignMode.delete(target);
 			for (const draft of board.handoffs.keys()) {
