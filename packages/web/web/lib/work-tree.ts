@@ -1,6 +1,7 @@
 import type {
 	ArchivedHistoryEntry,
 	ArchivedSegment,
+	TaskSummaryView,
 	WorkReceiver,
 	WorkSourceEntry,
 } from "../../src/api-types.ts";
@@ -17,7 +18,11 @@ export type WorkRow = {
 	branches: WorkRow[];
 	records: WorkRow[];
 } & (
-	| { kind: "task"; view: TaskView }
+	| {
+			kind: "task";
+			view: TaskView;
+			standing?: Pick<TaskSummaryView, "nextRun" | "standingSummary">;
+	  }
 	| { kind: "room"; entry: WorkSourceEntry }
 	| { kind: "archive"; entry: ArchivedHistoryEntry }
 	| { kind: "receiver"; entry: WorkReceiver }
@@ -101,7 +106,20 @@ export function workTree(pages: WorkPages, views: TaskView[]) {
 			key,
 			view,
 			kind: "task",
-			group: view.invoked && task.status === "open" ? "active" : view.group,
+			...(task.standing && {
+				standing: {
+					nextRun: task.nextRun,
+					standingSummary: task.standingSummary,
+				},
+			}),
+			group:
+				task.status !== "open"
+					? "past"
+					: task.standing
+						? "regular"
+						: view.invoked
+							? "active"
+							: view.group,
 			at: task.updatedAt,
 			branches: [],
 			records: [],
@@ -110,7 +128,8 @@ export function workTree(pages: WorkPages, views: TaskView[]) {
 	for (const row of rows.values()) {
 		if (row.kind === "task") {
 			const link = summaries.get(row.view.task.id)?.work?.source;
-			if (link)
+			// A promoted branch has its own entry. Keep the source link on its overview.
+			if (link && row.group !== "regular")
 				row.parent =
 					link.kind === "task"
 						? conversations.get(

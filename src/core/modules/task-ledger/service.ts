@@ -22,6 +22,7 @@ import {
 	text,
 } from "./commands.ts";
 import { CompletedTodos } from "./completed-todos.ts";
+import { coordinatorTodoTool } from "./coordinator-todo.ts";
 import { checkOpening, type Opening } from "./draft-admission.ts";
 import { archiveSweep } from "./heartbeat.ts";
 import { history, historyFile } from "./history-reads.ts";
@@ -45,6 +46,7 @@ import { lostRuns, runnerRecovery } from "./recovery.ts";
 import { standingDispatch } from "./standing-dispatch.ts";
 import type { StandingPosition } from "./standing-records.ts";
 import { standingOperations } from "./standing-requests.ts";
+import { standingRows } from "./standing-rows.ts";
 import type { CardEvent } from "./status-flow.ts";
 import { project, projectAvailability, statusCards } from "./status-store.ts";
 import { ownerBoard, todoAccess } from "./todo-access.ts";
@@ -195,6 +197,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 			...(owner &&
 				host.campaigns &&
 				host.server.team.taskConversation?.withSubmission && {
+					ownerStandingRows: standingRows(transaction, identity),
 					ownerStanding(input) {
 						const { proposeStanding: _propose, ...operations } = standing({
 							taskId: input.taskId,
@@ -457,6 +460,9 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 	return {
 		ledger,
 		forCampaignTurn: host.campaigns ? forCampaignTurn : undefined,
+		coordinatorTodo: host.campaigns
+			? coordinatorTodoTool(sql, host, ledger, dispatch)
+			: undefined,
 		itemChannel: dispatch.itemChannel,
 		availability,
 		recover: recovery.start,

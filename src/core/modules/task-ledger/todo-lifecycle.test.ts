@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
+import { agentRoomKey } from "../../agents/team-keys.ts";
+import { toolTurn } from "../../plugin-api/tool-turn.ts";
 import { describeDb } from "../../testing/database.ts";
 import { draftHost } from "../../testing/fixtures/draft-host.ts";
 import {
@@ -156,6 +158,76 @@ describeDb("todo dispatch lifetime", () => {
 				result: "answered",
 				prompts: 1,
 			});
+		} finally {
+			resume.resolve();
+			disposeRunnerHosts();
+		}
+	}, 20_000);
+
+	test("coordinator abort during Pi preparation prevents even the first item prompt", async () => {
+		const { task, conversationId, item } = await seed(h);
+		const entered = Promise.withResolvers<void>();
+		const resume = Promise.withResolvers<void>();
+		const deleted = Promise.withResolvers<void>();
+		let prompts = 0;
+		try {
+			const runtime = await runnerHost({
+				agentTools: "full",
+				confirmations: {
+					load: async () => {
+						entered.resolve();
+						await resume.promise;
+						return undefined;
+					},
+					save: async () => {},
+				},
+				steps: [
+					() => {
+						prompts++;
+						return fauxAssistantMessage("answer");
+					},
+				],
+			});
+			const remove = runtime.deleteConversation.bind(runtime);
+			runtime.deleteConversation = async (channel) => {
+				await remove(channel);
+				deleted.resolve();
+			};
+			const { coordinatorTodo } = ledgerService(h.sql, {
+				server: { ...h.server, runtime },
+				identity: h.identity,
+				campaigns: true,
+			});
+			if (!coordinatorTodo) throw new Error("missing coordinator tool");
+			const home = agentRoomKey("app", "guide");
+			const context = h.host.sessionContext({
+				name: "guide",
+				home,
+				session: home,
+			});
+			context.speaker = () => h.speaker;
+			context.byMessage = () => true;
+			const stop = new AbortController();
+			const running = coordinatorTodo
+				.invoke(
+					toolTurn(context, stop.signal),
+					{
+						action: "start",
+						taskId: task.id,
+						conversationId,
+						id: item.id,
+						version: item.version,
+						requestId: crypto.randomUUID(),
+					},
+					() => !stop.signal.aborted,
+				)
+				.catch((error) => error);
+			await entered.promise;
+			stop.abort();
+			resume.resolve();
+			expect(await running).toMatchObject(denied);
+			await deleted.promise;
+			expect(prompts).toBe(0);
 		} finally {
 			resume.resolve();
 			disposeRunnerHosts();

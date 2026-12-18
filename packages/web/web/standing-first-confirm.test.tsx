@@ -8,6 +8,7 @@ import { loadKit } from "./lib/kit.ts";
 import { navigate, setRouting, useRoute } from "./lib/router.ts";
 import { useWorkNavigation, WorkContext } from "./lib/work-return.ts";
 import TaskBoardPage from "./pages/task-board.tsx";
+import { draftOverview } from "./standing-draft-fixture.ts";
 import { config, viewport } from "./workspace-fixture.tsx";
 
 const root = "api/tasks/entry";
@@ -99,6 +100,8 @@ async function boot(changed = true, width = 1440, pending?: Promise<Response>) {
 			return Response.json({}, { status: 409 });
 		}
 		if (path === root) return Response.json(task);
+		if (path === `${root}/standing`)
+			return Response.json(draftOverview(changed ? "Earlier" : description));
 		if (path.startsWith("api/tasks?"))
 			return Response.json({
 				tasks: [task],
@@ -116,12 +119,17 @@ async function boot(changed = true, width = 1440, pending?: Promise<Response>) {
 	}) as typeof fetch);
 	restore = () => fetcher.mockRestore();
 	await page.render(<Board />);
+	if (!pending) await enterDraft();
 }
 const button = (label: string) =>
 	[...page.container.querySelectorAll("button")].find(
 		(b) => b.textContent.trim() === label,
 	) ?? null;
 const click = (label: string) => page.click(button(label));
+async function enterDraft() {
+	await click("Continue manually");
+	expect(posts).toEqual([]);
+}
 const confirm = "Confirm and start";
 const submission = (version: number) => ({
 	path: `${root}/start`,
@@ -156,55 +164,66 @@ for (const width of [390, 1440])
 			},
 		]);
 	});
-for (const changed of [true, false])
-	test(`manual opening from a scheduled route follows only its own Stop target (changed: ${changed})`, async () => {
-		const pending = Promise.withResolvers<Response>();
-		await boot(changed, 1440, pending.promise);
-		const scheduled = {
-			taskId: task.id,
-			agent: "scribe",
-			assignmentVersion: 3,
-			conversationId: "scheduled",
-			createdAt: task.createdAt,
-		};
-		const manual = { ...scheduled, conversationId: "manual" };
-		task = { ...task, sessions: [scheduled] };
-		await page.act(() => tapFrame({ type: "changed" }));
-		await page.act(() => navigate("tasks", "scheduled"));
-		await click("Start");
-		if (changed) await click(confirm);
-		expect(posts[0]?.path).toBe(`${root}/start`);
-		try {
-			task = {
-				...task,
-				version: 5,
-				standingReview: undefined,
-				sessions: [
-					scheduled,
-					manual,
-					{ ...scheduled, conversationId: "later" },
-				],
-				work: { initial: { ...manual, version: 4, document: description } },
+for (const route of [
+	"scheduled",
+	"overview",
+	"empty overview",
+	"overview without sibling",
+])
+	for (const changed of [true, false])
+		test(`manual opening from ${route} follows only its own Stop target (changed: ${changed})`, async () => {
+			const pending = Promise.withResolvers<Response>();
+			await boot(changed, 1440, pending.promise);
+			const scheduled = {
+				taskId: task.id,
+				agent: "scribe",
+				assignmentVersion: 3,
+				conversationId: "scheduled",
+				createdAt: task.createdAt,
 			};
+			const manual = { ...scheduled, conversationId: "manual" };
+			const prior = route === "empty overview" ? [] : [scheduled];
+			task = { ...task, sessions: prior };
 			await page.act(() => tapFrame({ type: "changed" }));
-			expect(window.location.pathname).toBe("/app/tasks/manual");
-			await click("Stop");
-			expect(posts[1]).toEqual({
-				path: `${root}/sessions/manual/stop`,
-				body: {
-					assignmentVersion: 3,
-					requestId: (posts[0]?.body as { requestId: string } | undefined)
-						?.requestId,
-				},
-			});
-		} finally {
-			await page.act(() =>
-				pending.resolve(
-					Response.json({ session: manual, version: 5, status: "stopped" }),
-				),
-			);
-		}
-	});
+			if (route === "scheduled")
+				await page.act(() => navigate("tasks", "scheduled"));
+			else await enterDraft();
+			await click("Start");
+			if (changed) await click(confirm);
+			expect(posts[0]?.path).toBe(`${root}/start`);
+			try {
+				task = {
+					...task,
+					version: 5,
+					standingReview: undefined,
+					sessions: [
+						...prior,
+						manual,
+						...(route === "overview without sibling"
+							? []
+							: [{ ...scheduled, conversationId: "later" }]),
+					],
+					work: { initial: { ...manual, version: 4, document: description } },
+				};
+				await page.act(() => tapFrame({ type: "changed" }));
+				expect(window.location.pathname).toBe("/app/tasks/manual");
+				await click("Stop");
+				expect(posts[1]).toEqual({
+					path: `${root}/sessions/manual/stop`,
+					body: {
+						assignmentVersion: 3,
+						requestId: (posts[0]?.body as { requestId: string } | undefined)
+							?.requestId,
+					},
+				});
+			} finally {
+				await page.act(() =>
+					pending.resolve(
+						Response.json({ session: manual, version: 5, status: "stopped" }),
+					),
+				);
+			}
+		});
 test("a scheduled conversation does not consume the standing draft's first manual start", async () => {
 	await boot();
 	task = {

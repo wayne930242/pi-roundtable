@@ -321,11 +321,15 @@ export function standingOperations(
 		...reads,
 		async changeStandingSchedule(taskId, slot, action) {
 			required(taskId);
-			return manager(
-				(tx, actor) => disableTiming(tx, actor, taskId, slot, action),
+			const owner = await manager(
+				async (tx, actor) => {
+					await disableTiming(tx, actor, taskId, slot, action);
+					return actor;
+				},
 				{ taskId },
 				"schedule",
 			);
+			await publish(owner);
 		},
 		async confirmStanding(value) {
 			if (!host.server.team.taskConversation?.withSubmission)
