@@ -142,7 +142,7 @@ describeDb("standing review through the coordinator room and owner API", () => {
 			app.book,
 			conversationId,
 		);
-		expect((await session.run("propose")).ok).toBe(true);
+		expect(await session.run("propose")).toMatchObject({ ok: true });
 		delete app.controls.during;
 		const path = inbox(task.id);
 		const [pending] = (await read<StandingRequestsView>(path)).requests;
@@ -151,10 +151,24 @@ describeDb("standing review through the coordinator room and owner API", () => {
 		const { id } = pending;
 		expect(receipt).toEqual({ id, taskId: task.id, conversationId });
 		const tools = await room();
-		const search = await tools
-			.get("task_search")
-			?.execute("find", { query: "audit" });
-		expect(search?.content[0]?.text).toContain(past.title);
+		const search = tools.get("task_search");
+		if (!search) throw new Error("missing task search");
+		const filters = { query: "audit", limit: 1 };
+		const first = await search.execute("find", filters);
+		const page = JSON.parse(first.content[0]?.text ?? "null");
+		expect(page).toMatchObject({
+			tasks: [{ id: task.id }],
+			more: true,
+			cursor: expect.any(String),
+		});
+		const last = await search.execute("next", {
+			...filters,
+			cursor: page.cursor,
+		});
+		expect(JSON.parse(last.content[0]?.text ?? "null")).toMatchObject({
+			tasks: [{ id: past.id, title: past.title, status: "completed" }],
+			more: false,
+		});
 		const review = tools.get(tool);
 		expect(review).toBeDefined();
 		if (!review) throw new Error("no review tool");
