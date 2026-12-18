@@ -355,27 +355,22 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 				</p>
 			</section>
 		));
-	const tabs = campaignProps && (
-		<OverviewTabs
-			{...campaignProps}
-			campaigns={!!book?.campaigns}
-			failed={data.failed}
-			proposal={standing}
-		/>
-	);
-	const editor = campaignProps &&
+	const overview = campaignProps && {
+		...campaignProps,
+		campaigns: !!book?.campaigns,
+		failed: data.failed,
+		proposal: standing,
+	};
+	const editor = overview &&
 		(data.standingOverview ||
 			(task?.work && !task.work.initial && task.status === "open")) && (
 			<OverviewRoute
-				key={campaignProps.task.id}
-				{...campaignProps}
-				tabs={tabs}
+				key={overview.task.id}
+				{...overview}
 				standing={data.standingOverview}
-				campaigns={!!book?.campaigns}
-				failed={data.failed}
 				retry={data.refresh}
 				onMenu={() =>
-					setSheet({ mode: "menu", original: campaignProps.task, routeKey })
+					setSheet({ mode: "menu", original: overview.task, routeKey })
 				}
 			/>
 		);
@@ -423,7 +418,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 						>
 							<TaskWorkspace
 								index={index}
-								tabs={tabs}
+								tabs={overview && <OverviewTabs {...overview} />}
 								surface={switcher.enabled ? switcher.surface : undefined}
 								segment={
 									(!overlay && chooser) ||

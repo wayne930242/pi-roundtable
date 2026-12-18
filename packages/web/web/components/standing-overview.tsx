@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type {
 	StandingScheduleReceipt,
 	StandingView,
@@ -25,15 +25,13 @@ import { StandingProposal } from "./standing-proposal.tsx";
 import { TaskPortrait } from "./task-index.tsx";
 import { StandingBoard } from "./todo-board.tsx";
 
-export function OverviewTabs({
-	campaigns,
-	proposal,
-	...props
-}: CampaignProps & {
+interface TabProps extends CampaignProps {
 	campaigns: boolean;
 	failed: boolean;
 	proposal?: ReturnType<typeof useStandingProposal>;
-}) {
+}
+
+export function OverviewTabs({ campaigns, proposal, ...props }: TabProps) {
 	const todos = useHandoff()?.todos;
 	const { task } = props;
 	const history =
@@ -144,10 +142,7 @@ function Timings({
 	);
 }
 
-interface Props extends CampaignProps {
-	tabs: ReactNode;
-	campaigns: boolean;
-	failed: boolean;
+interface Props extends TabProps {
 	retry(): void;
 	onMenu(): void;
 }
@@ -158,7 +153,7 @@ function Draft(props: Props & { close(): void }) {
 			original={props.task}
 			onClose={props.close}
 			onMenu={props.onMenu}
-			tabs={props.tabs}
+			tabs={<OverviewTabs {...props} />}
 		/>
 	);
 }
