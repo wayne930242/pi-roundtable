@@ -21,6 +21,7 @@ import { APP_FORMATTING, HOST_FORMATTING } from "./app-formatting.ts";
 import { typeByName } from "./files.ts";
 import { QueuedDelivery } from "./queued-delivery.ts";
 import type { NewRoomMessage } from "./room-log.ts";
+import { RoomRestarts } from "./room-resets.ts";
 import type { AppSocket } from "./sockets.ts";
 import type { AppSurfaceOptions } from "./surface-options.ts";
 import { AppSurfaceThreads } from "./surface-threads.ts";
@@ -104,6 +105,11 @@ export class AppSurface implements ChatSurface {
 		this.surface = options.surface;
 		this.maxAttachmentBytes = options.uploads.maxBytes;
 		this.#options = options;
+		const restarts = new RoomRestarts(options.log, options.logger, (message) =>
+			this.#show(message),
+		);
+		this.orderFresh = restarts.order;
+		this.prepareFresh = restarts.prepare;
 		this.delivery = new QueuedDelivery({
 			log: options.log,
 			isHostRoom: options.isHostRoom,
@@ -389,23 +395,11 @@ export class AppSurface implements ChatSurface {
 		}
 	}
 
-	async prepareFresh(channel: ChannelKey, reason: "restart" | "restore") {
-		const line = await this.#options.log.reserveReset(
-			channel,
-			ASSISTANT,
-			reason,
-		);
-		return async () => {
-			if (!line) return;
-			try {
-				await line.publish();
-			} catch (error) {
-				this.#options.logger.warn(
-					`could not mark the restart of ${channel}: ${error}`,
-				);
-			}
-			if (reason === "restart") this.#show(line.message);
-		};
+	readonly orderFresh: RoomRestarts["order"];
+	readonly prepareFresh: RoomRestarts["prepare"];
+
+	recoverFresh(channel: ChannelKey, clear: () => Promise<string>) {
+		return this.#options.log.recoverReset(channel, clear);
 	}
 
 	async markFresh(channel: ChannelKey): Promise<void> {

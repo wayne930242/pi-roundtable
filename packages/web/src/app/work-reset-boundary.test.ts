@@ -516,12 +516,19 @@ describeDb("work links across runtime resets", () => {
 				await release.promise;
 			});
 			const restarting = writer.restart();
+			let sending: Promise<void> | undefined;
 			try {
 				await reset.promise;
-				await writer.enqueue("RESET_RACING");
+				sending = writer.enqueue("RESET_RACING");
+				// Acceptance must wait: Pi can still fail before the reset returns.
+				const accepted = await Promise.race([
+					sending.then(() => true),
+					Bun.sleep(150).then(() => false),
+				]);
+				expect(accepted).toBe(false);
 			} finally {
 				release.resolve();
-				await restarting;
+				await Promise.all([restarting, sending]);
 			}
 			await until(async () => app.requests.length === 2 || undefined);
 			await writer.quiet();

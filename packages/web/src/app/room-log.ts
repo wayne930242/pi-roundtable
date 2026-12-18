@@ -181,6 +181,15 @@ export class RoomLog {
 		},
 	};
 
+	async recoverReset(room: string, clear: () => Promise<string>) {
+		const [pending] = await this
+			.#sql`SELECT id FROM web_room_resets WHERE room=${room} AND pending ORDER BY id DESC LIMIT 1`;
+		if (!pending) return;
+		await clear();
+		await this
+			.#sql`UPDATE web_room_resets SET pending=false WHERE room=${room} AND pending AND id<=${pending.id}`;
+	}
+
 	reserveReset(room: string, author: string, reason: "restart" | "restore") {
 		return reserveReset(this.#sql, room, author, reason);
 	}

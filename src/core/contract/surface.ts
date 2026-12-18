@@ -222,6 +222,13 @@ export interface ChatSurface {
 	 * function hides it; its optional progress callback targets only this panel.
 	 */
 	showStop?(channel: ChannelKey, options?: StopOptions): StopHandle;
+	/** Serialize queuing a restart with publishing and admitting an owner's new message. */
+	orderFresh?<T>(channel: ChannelKey, run: () => Promise<T>): Promise<T>;
+	/** Complete any interrupted reset inside the channel queue before using a conversation. */
+	recoverFresh?(
+		channel: ChannelKey,
+		clear: () => Promise<string>,
+	): Promise<void>;
 	/**
 	 * Seal a room's history before a restart or before reactivating an archived place. Reject to
 	 * prevent the transition. The returned operation completes the marker (instead of `markFresh`)

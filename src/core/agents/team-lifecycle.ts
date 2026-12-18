@@ -23,6 +23,8 @@ export class TeamLifecycle {
 	readonly #stopped = new AbortController();
 	/** The store hides a place before its runtime has finished clearing the sessions. */
 	readonly #archiving = new Map<string, Promise<void>>();
+	/** An archived status alone does not prove the sessions were moved before a crash. */
+	readonly #cleared = new Set<string>();
 	/** The surfaces whose deleted places the team listens for, so a second start listens once. */
 	readonly #listening = new Set<string>();
 	/** The writes to the places of agents and groups. */
@@ -413,12 +415,22 @@ export class TeamLifecycle {
 		const seal = async () => {
 			for (const key of places.keysOf(name)) {
 				const finish = await surfaces?.of(key)?.prepareFresh?.(key, "restore");
-				await finish?.();
+				if (!finish) continue;
+				const runtime = this.#ctx.options.runtime();
+				if ("members" in target) {
+					if (!this.#cleared.has(name)) {
+						for (const member of target.members)
+							await runtime.startFresh(places.seatKey(target, member, key));
+					}
+					await store.catchUp(target, places.logName(target, key));
+				} else if (!this.#cleared.has(name)) await runtime.startFresh(key);
+				await finish();
 			}
 		};
 		if ("members" in target)
 			this.retitle(await store.restoreGroup(name, undefined, seal));
 		else await store.restoreAgent(name, undefined, seal);
+		this.#cleared.delete(name);
 	}
 
 	#archiveAgent(agent: Agent): Promise<void> {
@@ -432,7 +444,12 @@ export class TeamLifecycle {
 	#track(name: string, run: () => Promise<void>): Promise<void> {
 		const pending = this.#archiving.get(name);
 		if (pending) return pending;
-		const done = run().finally(() => this.#archiving.delete(name));
+		this.#cleared.delete(name);
+		const done = run()
+			.then(() => {
+				this.#cleared.add(name);
+			})
+			.finally(() => this.#archiving.delete(name));
 		this.#archiving.set(name, done);
 		return done;
 	}

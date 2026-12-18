@@ -22,6 +22,7 @@ import type { Logger } from "../kernel/log.ts";
 import { admitMessage } from "./admit-message.ts";
 import { speakerOf } from "./background-speaker.ts";
 import type { ChannelQueue } from "./channel-queue.ts";
+import { recoverFresh, restartChannel } from "./channel-restart.ts";
 import { tellDeleted, tellEdited } from "./claim-events.ts";
 import { ForwardJoin } from "./forward-join.ts";
 import { guardedMessage } from "./guarded-message.ts";
@@ -258,12 +259,17 @@ export class ChannelRouter implements ConversationPort {
 		} else if (queue.size(message.channel) > 0)
 			waiting = this.#queued.add(claim, message, admission, false);
 		const done = queue
-			.run(message.channel, () => {
-				if (!waiting) return this.#turns.run(message, () => admission.run());
-				// From here no cancel or edit reaches it: the turn has started or it was cancelled before.
-				if (!this.#queued.remove(waiting)) return Promise.resolve();
-				this.#queued.unmark(waiting);
-				const { message: started, admission: admitted } = waiting;
+			.run(message.channel, async () => {
+				if (waiting) {
+					if (!this.#queued.remove(waiting)) return;
+					this.#queued.unmark(waiting);
+				}
+				const recovery = recoverFresh(this.#options, message.channel, claim);
+				if (recovery) await recovery;
+				const { message: started, admission: admitted } = waiting ?? {
+					message,
+					admission,
+				};
 				return this.#turns.run(started, () => admitted.run());
 			})
 			// pi-lens-ignore: no-unknown-parameters
@@ -401,6 +407,7 @@ export class ChannelRouter implements ConversationPort {
 				const runs = await this.runsAs(turn);
 				if ("skipped" in runs)
 					return { status: "skipped", reason: runs.skipped };
+				await recoverFresh(this.#options, turn.channel, claim);
 				return claim.background({ ...turn, speaker: runs.speaker });
 			});
 		} catch (error) {
@@ -429,23 +436,12 @@ export class ChannelRouter implements ConversationPort {
 	}
 
 	startFresh(channel: ChannelKey): Promise<string> {
-		return this.#options.queue.run(channel, async () => {
-			const claim = this.#owner(channel);
-			if (!claim) throw new Error(`no conversation owns ${channel}`);
-			const surface = this.#options.surfaces?.of(channel);
-			const mark = await surface?.prepareFresh?.(channel, "restart");
-			const kind = await claim.startFresh(channel);
-			// The restart already counts: a failed announcement cannot undo it.
-			try {
-				if (mark) await mark();
-				else await surface?.markFresh?.(channel);
-			} catch (error) {
-				this.#options.logger.warn(
-					`could not mark the restart of ${channel}: ${error instanceof Error ? error.message : String(error)}`,
-				);
-			}
-			return kind;
-		});
+		return restartChannel(
+			this.#options,
+			channel,
+			() => this.#owner(channel),
+			() => this.#admitting.get(channel),
+		);
 	}
 
 	async deleteConversation(channel: ChannelKey): Promise<"deleted" | "busy"> {

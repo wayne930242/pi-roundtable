@@ -1,6 +1,12 @@
 import type { SQL } from "bun";
-import { type Migration, PluginError } from "pi-roundtable";
+import {
+	type ChannelKey,
+	type Logger,
+	type Migration,
+	PluginError,
+} from "pi-roundtable";
 import { type RoomMessage, START_OVER_TEXT } from "../api-types.ts";
+import type { RoomLog } from "./room-log.ts";
 
 /** A reservation IS a divider, even if the host never returns to publish it. Both
  * sources draw from the same sequence, so pending and published pages agree on ids. */
@@ -10,6 +16,7 @@ export const roomResetsMigration: Migration = {
 		await sql`CREATE TABLE IF NOT EXISTS web_room_resets (
 			id bigint PRIMARY KEY DEFAULT nextval('web_room_messages_id_seq'),
 			room text NOT NULL, author_name text NOT NULL, text text NOT NULL,
+			pending boolean NOT NULL DEFAULT true,
 			created_at timestamptz NOT NULL DEFAULT now()
 		)`;
 		await sql`CREATE INDEX IF NOT EXISTS web_room_resets_room_id ON web_room_resets (room, id)`;
@@ -52,6 +59,9 @@ export async function reserveReset(
 	};
 	return {
 		message,
+		async complete() {
+			await sql`UPDATE web_room_resets SET pending=false WHERE room=${room} AND pending AND id<=${row.id}`;
+		},
 		async publish() {
 			// One statement, preserving both position and timestamp. A rejected
 			// insert leaves the reservation visible to every history reader.
@@ -62,5 +72,48 @@ export async function reserveReset(
 				RETURNING id
 			) DELETE FROM web_room_resets WHERE id IN (SELECT id FROM published)`;
 		},
+	};
+}
+
+/** Serialize only publication and admission, never wait for a reply in this lane. */
+export class RoomRestarts {
+	readonly #tail = new Map<ChannelKey, Promise<unknown>>();
+	constructor(
+		private readonly log: RoomLog,
+		private readonly logger: Logger,
+		private readonly show: (message: RoomMessage) => void,
+	) {}
+
+	readonly order = async <T>(
+		room: ChannelKey,
+		run: () => Promise<T>,
+	): Promise<T> => {
+		const prior = this.#tail.get(room) ?? Promise.resolve();
+		const next = prior.then(run);
+		const tail = next.catch(() => undefined);
+		this.#tail.set(room, tail);
+		try {
+			return await next;
+		} finally {
+			if (this.#tail.get(room) === tail) this.#tail.delete(room);
+		}
+	};
+
+	readonly prepare = async (
+		room: ChannelKey,
+		reason: "restart" | "restore",
+	) => {
+		const line = await this.log.reserveReset(room, "Knight", reason);
+		return async () => {
+			if (!line) return;
+			// Only publication is best-effort. Until completion is durable no new turn may run.
+			await line.complete();
+			try {
+				await line.publish();
+			} catch (error) {
+				this.logger.warn(`could not mark the restart of ${room}: ${error}`);
+			}
+			if (reason === "restart") this.show(line.message);
+		};
 	};
 }

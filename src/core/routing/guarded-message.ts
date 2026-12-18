@@ -4,6 +4,7 @@ import type {
 	InboundMessage,
 } from "../contract/channels.ts";
 import { PluginError } from "../kernel/errors.ts";
+import { recoverFresh } from "./channel-restart.ts";
 import type { ChannelRouterOptions } from "./channel-router.ts";
 import type { RunningTurns } from "./turn-records.ts";
 
@@ -15,7 +16,7 @@ export interface GuardedDelivery {
 interface Options
 	extends Pick<
 		ChannelRouterOptions,
-		"queue" | "observers" | "principals" | "logger"
+		"queue" | "observers" | "principals" | "logger" | "surfaces"
 	> {
 	owner(): ChannelClaim | undefined;
 	turns: RunningTurns;
@@ -73,6 +74,7 @@ export function guardedMessage(
 		)
 			return;
 		await check();
+		await recoverFresh(options, channel, claim);
 		const input = { ...message, speaker: Object.freeze({ ...speaker }) };
 		const admission = claim.admitGuarded(input, check, accept);
 		if (!admission) return;

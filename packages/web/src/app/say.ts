@@ -9,7 +9,8 @@ import type { Uploads } from "./uploads.ts";
 
 /** What an owner's message in a room is taken with. */
 export interface SayDeps {
-	surface: Pick<AppSurface, "publish" | "deliver">;
+	surface: Pick<AppSurface, "publish" | "deliver"> &
+		Partial<Pick<AppSurface, "orderFresh">>;
 	uploads: Pick<Uploads, "use" | "refOf">;
 	sockets: Pick<Sockets, "deliver">;
 }
@@ -65,31 +66,35 @@ export async function say(
 		throw new PluginError(
 			"a message needs the actor its sender's credential vouched for",
 		);
-	const message = await surface.publish(
-		{
-			room,
-			kind: "owner",
-			principalId: who.principalId,
-			author: who.name,
+	const actor = who.actor;
+	const send = async () => {
+		const message = await surface.publish(
+			{
+				room,
+				kind: "owner",
+				principalId: who.principalId,
+				author: who.name,
+				text,
+				files: [...files],
+			},
+			except,
+		);
+		uploads.use(files.map((file) => file.id));
+		await stored?.(message);
+		const inbound: InboundMessage = {
+			channel: room,
+			messageId: coreMessageId(message.id),
+			actor,
+			authorId: who.principalId,
+			authorName: who.name,
+			authorIsBot: false,
+			isDirect: false,
+			mentionsBot: false,
+			repliesToBot: false,
 			text,
-			files: [...files],
-		},
-		except,
-	);
-	uploads.use(files.map((file) => file.id));
-	await stored?.(message);
-	const inbound: InboundMessage = {
-		channel: room,
-		messageId: coreMessageId(message.id),
-		actor: who.actor,
-		authorId: who.principalId,
-		authorName: who.name,
-		authorIsBot: false,
-		isDirect: false,
-		mentionsBot: false,
-		repliesToBot: false,
-		text,
-		attachments: files.map((file) => uploads.refOf(file)),
+			attachments: files.map((file) => uploads.refOf(file)),
+		};
+		surface.deliver(inbound);
 	};
-	surface.deliver(inbound);
+	return surface.orderFresh ? surface.orderFresh(room, send) : send();
 }
