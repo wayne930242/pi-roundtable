@@ -75,6 +75,7 @@
 		"web-console/web-room-messages-start-over",
 		"web-console/web-room-messages-json-values",
 		"web-console/web-room-messages-delivery",
+		"web-console/web-room-reset-boundaries",
 		"web-console/web-room-block-answers",
 		"web-console/web-room-block-answers-message-index",
 		"web-console/web-host-cards",

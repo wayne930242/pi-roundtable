@@ -432,21 +432,20 @@ export class ChannelRouter implements ConversationPort {
 		return this.#options.queue.run(channel, async () => {
 			const claim = this.#owner(channel);
 			if (!claim) throw new Error(`no conversation owns ${channel}`);
+			const surface = this.#options.surfaces?.of(channel);
+			const mark = await surface?.prepareFresh?.(channel, "restart");
 			const kind = await claim.startFresh(channel);
-			await this.#markFresh(channel);
+			// The restart already counts: a failed announcement cannot undo it.
+			try {
+				if (mark) await mark();
+				else await surface?.markFresh?.(channel);
+			} catch (error) {
+				this.#options.logger.warn(
+					`could not mark the restart of ${channel}: ${error instanceof Error ? error.message : String(error)}`,
+				);
+			}
 			return kind;
 		});
-	}
-
-	/** The restart already counts: a surface that cannot mark it is logged, not failed. */
-	async #markFresh(channel: ChannelKey): Promise<void> {
-		try {
-			await this.#options.surfaces?.of(channel)?.markFresh?.(channel);
-		} catch (error) {
-			this.#options.logger.warn(
-				`could not mark the restart of ${channel}: ${error instanceof Error ? error.message : String(error)}`,
-			);
-		}
 	}
 
 	async deleteConversation(channel: ChannelKey): Promise<"deleted" | "busy"> {

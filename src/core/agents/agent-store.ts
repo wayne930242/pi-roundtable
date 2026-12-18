@@ -313,12 +313,17 @@ export class PgAgentStore extends AgentGroupStore implements AgentDirectory {
 	 * Returns an archived agent to the active ones, on a new channel when its old one is gone. It
 	 * does not rejoin the groups it left.
 	 */
-	async restoreAgent(name: string, channelId?: string): Promise<Agent> {
+	async restoreAgent(
+		name: string,
+		channelId?: string,
+		beforeActivate?: () => Promise<void>,
+	): Promise<Agent> {
 		return this.serial(async () => {
 			const current = this.agentMap.get(name);
 			if (!current) throw new AgentError(`There is no agent "${name}".`);
 			if (current.status === "active")
 				throw new AgentError(`"${name}" is not archived.`);
+			await beforeActivate?.();
 			return this.#setAvailability(
 				name,
 				"active",

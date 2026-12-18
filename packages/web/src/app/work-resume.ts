@@ -42,9 +42,9 @@ async function currentSegment(
 	born: string,
 	segment: number,
 ) {
-	const [current] = await tx`SELECT min(id) AS first FROM web_room_messages
+	const [current] = await tx`SELECT min(id) AS first FROM web_room_history
 		WHERE room=${room} AND created_at>=${born}::timestamptz
-		AND id>COALESCE((SELECT max(id) FROM web_room_messages
+		AND id>COALESCE((SELECT max(id) FROM web_room_history
 			WHERE room=${room} AND kind='system' AND text=${START_OVER_TEXT}),0)`;
 	if (Number(current?.first) !== segment) throw notFound();
 }

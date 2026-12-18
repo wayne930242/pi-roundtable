@@ -16,12 +16,7 @@ import {
 	type TurnProgress,
 } from "pi-roundtable";
 import type { ChannelSupport } from "pi-roundtable/kit";
-import {
-	type RoomFile,
-	type RoomMessage,
-	type RoundView,
-	START_OVER_TEXT,
-} from "../api-types.ts";
+import type { RoomFile, RoomMessage, RoundView } from "../api-types.ts";
 import { APP_FORMATTING, HOST_FORMATTING } from "./app-formatting.ts";
 import { typeByName } from "./files.ts";
 import { QueuedDelivery } from "./queued-delivery.ts";
@@ -99,8 +94,6 @@ export class AppSurface implements ChatSurface {
 	readonly #activity = new Map<ChannelKey, Activity>();
 	/** The round each group room runs now; an ended round is dropped, since the page keeps what it was told. */
 	readonly #rounds = new Map<ChannelKey, RoundView>();
-	/** The runtime reset even if the surface could not persist its divider. */
-	readonly #unmarked = new Set<ChannelKey>();
 	/** When a page last sent a message to each room. */
 	readonly #askedAt = new Map<ChannelKey, number>();
 	/** The turns running in each room that a page's message started. */
@@ -168,8 +161,8 @@ export class AppSurface implements ChatSurface {
 		);
 	}
 
-	canResume(channel: ChannelKey) {
-		return this.started && !this.#unmarked.has(channel);
+	canResume(_channel: ChannelKey) {
+		return this.started;
 	}
 
 	/** The guarded turn stored its owner's message in the authorization transaction. */
@@ -396,15 +389,27 @@ export class AppSurface implements ChatSurface {
 		}
 	}
 
+	async prepareFresh(channel: ChannelKey, reason: "restart" | "restore") {
+		const line = await this.#options.log.reserveReset(
+			channel,
+			ASSISTANT,
+			reason,
+		);
+		return async () => {
+			if (!line) return;
+			try {
+				await line.publish();
+			} catch (error) {
+				this.#options.logger.warn(
+					`could not mark the restart of ${channel}: ${error}`,
+				);
+			}
+			if (reason === "restart") this.#show(line.message);
+		};
+	}
+
 	async markFresh(channel: ChannelKey): Promise<void> {
-		this.#unmarked.add(channel);
-		await this.publish({
-			room: channel,
-			kind: "system",
-			author: ASSISTANT,
-			text: START_OVER_TEXT,
-		});
-		this.#unmarked.delete(channel);
+		await (await this.prepareFresh(channel, "restart"))();
 	}
 
 	prompts(channel: ChannelKey, scope?: PromptScope): Prompts | undefined {

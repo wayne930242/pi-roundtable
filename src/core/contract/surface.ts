@@ -223,6 +223,15 @@ export interface ChatSurface {
 	 */
 	showStop?(channel: ChannelKey, options?: StopOptions): StopHandle;
 	/**
+	 * Seal a room's history before a restart or before reactivating an archived place. Reject to
+	 * prevent the transition. The returned operation completes the marker (instead of `markFresh`)
+	 * after a restart, or while a restored room is still hidden. A lost completion must be safe.
+	 */
+	prepareFresh?(
+		channel: ChannelKey,
+		reason: "restart" | "restore",
+	): Promise<() => Promise<void>>;
+	/**
 	 * Marks in the channel, publicly, that its conversation just started over, so what a reader of
 	 * the channel's history would take for the conversation's context ends there; called after the
 	 * claim's `startFresh` succeeded. A rejection is logged and the restart still counts. Absent =

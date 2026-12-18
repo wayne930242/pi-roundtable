@@ -125,7 +125,7 @@ export class CardLog {
 			WHERE room = ${room}
 				AND (${from ?? null}::timestamptz IS NULL OR opened_at >= ${from ?? null}::timestamptz)
 				AND (${before ?? null}::bigint IS NULL OR opened_at < (
-					SELECT date_trunc('milliseconds', created_at) FROM web_room_messages
+					SELECT date_trunc('milliseconds', created_at) FROM web_room_history
 					WHERE id = ${before ?? null}::bigint AND room = ${room}))
 			ORDER BY opened_at, closed_at`;
 		return rows.map(cardOf);

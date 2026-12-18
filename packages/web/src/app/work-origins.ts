@@ -45,7 +45,7 @@ async function positions(tx: TransactionSQL, scope: Scope, keys: string[]) {
 	});
 	const rows: Position[] = await tx`
 		SELECT s.room,
-			(SELECT max(id) FROM web_room_messages WHERE room=s.room AND kind='system'
+			(SELECT max(id) FROM web_room_history WHERE room=s.room AND kind='system'
 				AND created_at >= s.log_born AND text=${START_OVER_TEXT}) AS divider,
 			CASE WHEN first.created_at < s.born AND NOT bounds.tied THEN first.id END AS parent_segment
 		FROM jsonb_to_recordset(${JSON.stringify(selected)}::text::jsonb)
@@ -54,7 +54,7 @@ async function positions(tx: TransactionSQL, scope: Scope, keys: string[]) {
 			SELECT max(id) FILTER (WHERE created_at < s.born) AS start_id,
 				min(id) FILTER (WHERE created_at > s.born) AS end_id,
 				coalesce(bool_or(created_at = s.born), false) AS tied
-			FROM web_room_messages WHERE room=s.parent AND created_at >= s.parent_born
+			FROM web_room_history WHERE room=s.parent AND created_at >= s.parent_born
 				AND kind='system' AND text=${START_OVER_TEXT}
 		) bounds
 		LEFT JOIN LATERAL (
