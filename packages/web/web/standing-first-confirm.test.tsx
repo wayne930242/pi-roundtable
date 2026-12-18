@@ -88,6 +88,16 @@ async function boot(changed = true, width = 1440, pending?: Promise<Response>) {
 			posts.push({ path, body });
 			if (pending && path === `${root}/start`) return pending;
 			if (path.endsWith("/stop")) return Response.json({ stopped: true });
+			if (path === root && body.change.kind === "assign") {
+				task = {
+					...task,
+					version: task.version + 1,
+					assignmentVersion: task.version + 1,
+					assignee: body.change.agent,
+					standingReview: review,
+				};
+				return Response.json(task);
+			}
 			if (path === root && body.change.kind === "edit") {
 				task = {
 					...task,
@@ -134,6 +144,55 @@ const confirm = "Confirm and start";
 const submission = (version: number) => ({
 	path: `${root}/start`,
 	body: { version, assignmentVersion: 3, requestId: expect.any(String) },
+});
+
+test("an unassigned standing draft reopens for assignment before first-start confirmation", async () => {
+	const choose = (name: string) =>
+		page.act(() => {
+			const select = page.container.querySelector<HTMLSelectElement>(
+				".handoff-editor select",
+			);
+			if (!select) throw Error("Missing recipient");
+			select.value = name;
+			select.dispatchEvent(new Event("change", { bubbles: true }));
+		});
+	await boot(false);
+	await choose("");
+	await click("Save draft");
+	expect(posts).toEqual([
+		{
+			path: root,
+			body: { version: 4, change: { kind: "assign", agent: null } },
+		},
+	]);
+	await click("Cancel");
+	expect(button("Continue manually")).not.toBeNull();
+	await click("Continue manually");
+	expect(button("Start")?.disabled).toBeTrue();
+	expect(posts).toHaveLength(1);
+	await choose("guide");
+	await click("Start");
+	expect(posts.slice(1)).toEqual([
+		{
+			path: root,
+			body: { version: 5, change: { kind: "assign", agent: "guide" } },
+		},
+	]);
+	expect(page.container.querySelector(".branch-notice")?.textContent).toContain(
+		"Guide · guide",
+	);
+	await click(confirm);
+	expect(posts.slice(2)).toEqual([
+		{
+			path: `${root}/start`,
+			body: {
+				version: 6,
+				assignmentVersion: 6,
+				requestId: expect.any(String),
+				confirmStandingOnce: review,
+			},
+		},
+	]);
 });
 
 test("an unchanged standing handoff still starts immediately", async () => {
