@@ -71,6 +71,7 @@ const confirmation = {
 	taskId: "book",
 	version: 2,
 	taskVersion: 5,
+	assignmentVersion: 1,
 	source: "old",
 	document: "Check every new manuscript",
 	assignee: "scribe",
@@ -434,8 +435,28 @@ test("the repeat opens only the receipt's new session, not the newest row", asyn
 	expect(posts).toHaveLength(1);
 });
 
+test("returning to the same assignee cannot repeat a prior confirmation", async () => {
+	task = { ...base, assignmentVersion: 3 };
+	await boot();
+	expect(button("Start a campaign")).toBeUndefined();
+	expect(page.container.textContent).toContain(
+		"The assignment changed after confirmation.",
+	);
+	expect(posts).toEqual([]);
+});
+
+test("a second tab rereads unchanged revisions on a status hint", async () => {
+	await boot();
+	expect(get(`time[datetime="${due}"]`)).toBeTruthy();
+	overview = none;
+	await page.act(() => tapFrame({ type: "task_status_changed" }));
+	expect(get(`time[datetime="${due}"]`)).toBeNull();
+	expect(button("Continue manually")).toBeDefined();
+	expect(posts).toEqual([]);
+});
+
 test("a first manual handoff goes to the editable draft without starting or allocating", async () => {
-	task = { ...base, work: {}, sessions: [] };
+	task = { ...base, assignmentVersion: 3, work: {}, sessions: [] };
 	overview = none;
 	await boot();
 	await click("Continue manually");
@@ -445,7 +466,12 @@ test("a first manual handoff goes to the editable draft without starting or allo
 });
 
 test("a confirmed non-draft uses its own fresh link, not a repeat or an old chat", async () => {
-	task = { ...base, work: undefined, description: confirmation.document };
+	task = {
+		...base,
+		assignmentVersion: 3,
+		work: undefined,
+		description: confirmation.document,
+	};
 	await boot();
 	send = (path) => {
 		task = { ...task, version: 9, sessions: [old, latest, next] };
