@@ -10,6 +10,7 @@ import type { Actor, LedgerHost } from "./access.ts";
 import {
 	admitCampaign,
 	checkCampaignRequest,
+	checkPreparedLink,
 	checkUnclosed,
 } from "./campaigns.ts";
 import { applyChange } from "./commands.ts";
@@ -177,6 +178,7 @@ export function turnGuard(
 						row.campaign_document !== null)
 				)
 					await checkOpening(tx, id);
+				if (!opening) await checkPreparedLink(tx, row);
 				if (opening?.checkSession && !(await opening.checkSession(tx)))
 					throw new TaskLedgerError("denied");
 				if (row.campaign_enabled)
@@ -236,6 +238,21 @@ export function turnGuard(
 							(await checkSession(tx)) !== true
 						)
 							throw new TaskLedgerError("denied");
+						// Conversion can win after a generic handoff was saved. The
+						// history check then predates the new brief, even on a legacy link.
+						if (
+							handle &&
+							!opening &&
+							row.work &&
+							row.standing_request_id &&
+							row.version !== version &&
+							!dispatch?.cancelled()
+						) {
+							if (!dispatch) throw new TaskLedgerError("conflict");
+							const [speech] = await tx`SELECT 1 FROM ledger_messages
+								WHERE conversation_id=${id} AND turn_id=${dispatch.turnId} AND role='user'`;
+							if (!speech) throw new TaskLedgerError("conflict");
+						}
 						let staged = false;
 						if (handle && row.campaign_enabled) {
 							// Older hosts share this registry but cannot identify the input

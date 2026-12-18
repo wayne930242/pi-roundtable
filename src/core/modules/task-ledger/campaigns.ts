@@ -2,6 +2,7 @@ import type { TransactionSQL } from "bun";
 import type { Actor } from "./access.ts";
 import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
 import type { LiveLink } from "./reads.ts";
+import { standingAssignment, standingBrief } from "./standing-review.ts";
 
 type Campaign = NonNullable<
 	Awaited<ReturnType<NonNullable<TaskLedgerView["campaign"]>>>
@@ -30,6 +31,27 @@ export async function checkCampaignRequest(
 	if (spent) throw new TaskLedgerError("conflict");
 }
 
+// An older host could prepare a link without a document, or copy the
+// current draft without a standing revision. Neither is a confirmation.
+function needsStandingBrief(row: LiveLink) {
+	return (
+		row.standing_request_id !== null &&
+		row.work !== null &&
+		row.work.initial?.conversationId !== row.conversation_id &&
+		row.campaign_brief_version === null
+	);
+}
+
+/** Check before recording input or committing a reopen. Already admitted
+ * outings keep their own pin, including after a host upgrade. */
+export async function checkPreparedLink(tx: TransactionSQL, row: LiveLink) {
+	if (!needsStandingBrief(row)) return;
+	const [allowed] =
+		await tx`SELECT 1 FROM ledger_campaigns WHERE conversation_id=${row.conversation_id}
+		UNION ALL SELECT 1 ${standingAssignment(tx, row)} LIMIT 1`;
+	if (!allowed) throw new TaskLedgerError("conflict");
+}
+
 async function authorizedBrief(
 	tx: TransactionSQL,
 	row: LiveLink,
@@ -53,6 +75,16 @@ async function authorizedBrief(
 				description: row.campaign_document,
 				handoff: "",
 			};
+	}
+	if (needsStandingBrief(row)) {
+		const approved = await standingBrief(tx, row);
+		if (!approved) throw new TaskLedgerError("conflict");
+		return {
+			version: approved.briefVersion,
+			title: "",
+			description: approved.document,
+			handoff: "",
+		};
 	}
 	// A stopped draft link has an old confirmation but no outing. A later
 	// standing decision supersedes that document, not an actual campaign or a

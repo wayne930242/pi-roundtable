@@ -9,13 +9,15 @@ import type {
 	WorkspaceTask,
 } from "./task-workspace.ts";
 
-/** The ledger spends the first assignment's one link even if opening stopped before history. */
-export function initialAssignment(
-	task: Pick<WorkspaceTask, "work" | "assignmentVersion">,
+/** Use the saved-work start even after a stopped opening. Standing work
+ * keeps that path across assignment changes; the overview checks the grant. */
+export function requiresWorkStart(
+	task: Pick<WorkspaceTask, "work" | "standing" | "assignmentVersion">,
 ) {
 	return (
 		task.work !== undefined &&
-		(!task.work.initial ||
+		(task.standing ||
+			!task.work.initial ||
 			task.work.initial.assignmentVersion === task.assignmentVersion)
 	);
 }

@@ -28,9 +28,9 @@ import { type Opening, useOpeningTarget } from "./task-opening.ts";
 import { taskStops } from "./task-stops.ts";
 import {
 	canStart,
-	initialAssignment,
 	keyForTask,
 	matchesTarget,
+	requiresWorkStart,
 	targetKey,
 } from "./task-view.ts";
 import type {
@@ -169,7 +169,7 @@ export function useTaskWrites(
 			knownClosed(board, link, grant.connects) ||
 			(start
 				? source.status !== "open" ||
-					initialAssignment(source) ||
+					requiresWorkStart(source) ||
 					!canStart(source)
 				: !text.trim())
 		)
@@ -209,7 +209,7 @@ export function useTaskWrites(
 		if (
 			!source?.assignee ||
 			source.status !== "open" ||
-			initialAssignment(source) ||
+			requiresWorkStart(source) ||
 			(kind === "start" && !canStart(source))
 		)
 			return false;

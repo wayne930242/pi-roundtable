@@ -9,7 +9,7 @@ import {
 } from "./ledger.ts";
 import { currentSession, detail, type TaskRow, visible } from "./reads.ts";
 import { checkTiming, type ScheduledOpening } from "./standing-dispatch.ts";
-import { standingReview } from "./standing-review.ts";
+import { standingBrief, standingReview } from "./standing-review.ts";
 import { projectTask, type TaskProjection } from "./status-store.ts";
 import { transition } from "./transitions.ts";
 
@@ -243,14 +243,13 @@ export async function applyChange(
 		// A standing confirmation also authorizes a fresh outing when the
 		// initial link was stopped before dispatch or predates campaigns.
 		const initial = task.work?.initial;
-		// Slot zero retains the confirmed assignment and brief revision even
-		// after all timings expire or are removed. Never read a later edit.
-		if (opening?.again && task.standing_request_id) {
-			[repeatBrief] =
-				await tx`SELECT d.settings->>'document' AS document, s.brief_version AS "briefVersion"
-				FROM ledger_standing_decisions d JOIN ledger_standing_schedules s USING(request_id)
-				WHERE d.request_id=${task.standing_request_id} AND d.status='confirmed'
-				AND s.slot=0 AND s.assignment_version=${task.assignment_version} AND d.settings->>'assignee'=${task.assignee}`;
+		// A changed assignment does not turn a saved standing handoff into
+		// an ordinary task. Only a reviewed first start or a bound repeat may
+		// create a link, including a new outing from a closed campaign.
+		if (task.standing_request_id) {
+			if (opening?.again) repeatBrief = await standingBrief(tx, task);
+			if (task.work && (!opening || (opening.again && !repeatBrief)))
+				throw new TaskLedgerError("conflict");
 		}
 		if (opening?.from !== undefined) {
 			// The closed outing, not an arbitrary prepared link, must still belong
@@ -267,9 +266,7 @@ export async function applyChange(
 				throw new TaskLedgerError("conflict");
 		} else if (opening?.again) {
 			if (!host.campaigns || !initial) throw new TaskLedgerError("conflict");
-			if (task.standing_request_id) {
-				if (!repeatBrief) throw new TaskLedgerError("conflict");
-			} else {
+			if (!task.standing_request_id) {
 				if (
 					initial.assignmentVersion !== task.assignment_version ||
 					!(

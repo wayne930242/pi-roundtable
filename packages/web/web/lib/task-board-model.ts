@@ -234,6 +234,7 @@ export function workspaceTasks(
 			assignmentVersion: task.assignmentVersion,
 			title: task.title,
 			status: task.status,
+			standing: task.standing,
 			standingPending:
 				book.standing &&
 				task.standingPending &&

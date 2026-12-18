@@ -230,10 +230,11 @@ export class TaskConversations {
 		if (task.work) {
 			claim.watchWork();
 			await recheck();
-			// A stopped opening can have empty history. It is still spent.
+			// Empty history cannot replay a stopped opening or turn an old
+			// prepared link into a handoff of mutable standing work.
 			if (
 				op.action === "start" &&
-				task.work.initial?.conversationId === conversationId
+				(task.standing || task.work.initial?.conversationId === conversationId)
 			)
 				throw conflict();
 		}

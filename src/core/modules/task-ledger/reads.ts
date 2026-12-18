@@ -6,7 +6,7 @@ import {
 	type TaskSession,
 	type TaskSummary,
 } from "./ledger.ts";
-import { standingReview } from "./standing-review.ts";
+import { standingAssignment, standingReview } from "./standing-review.ts";
 
 export interface TaskRow {
 	id: string;
@@ -50,11 +50,19 @@ export function pinnedBrief(
 	tx: TransactionSQL,
 	actor: Extract<Actor, { manager: false }>,
 ) {
+	// A legacy link may never acquire a campaign pin. For a secondary
+	// standing work link, a missing confirmation must not expose live edits.
+	const standing = tx`t.standing_request_id IS NOT NULL AND t.work IS NOT NULL
+		AND e.conversation_id IS DISTINCT FROM t.work->'initial'->>'conversationId' AND e.campaign_brief_version IS NULL`;
 	return tx`SELECT jsonb_build_object('title', coalesce(c.title, ''),
-		'description', coalesce(c.description, s.campaign_document), 'handoff', coalesce(c.handoff, '')) AS brief
-		FROM ledger_events s LEFT JOIN ledger_campaigns c USING (conversation_id)
-		WHERE s.team_id = ${actor.team} AND s.owner_id = ${actor.owner} AND s.task_id = ${actor.taskId}
-		AND s.conversation_id = ${actor.conversationId} AND (c.conversation_id IS NOT NULL OR s.campaign_document IS NOT NULL)`;
+		'description', coalesce(c.description, CASE WHEN ${standing}
+			THEN (SELECT d.settings->>'document' ${standingAssignment(tx)}) ELSE e.campaign_document END, ''),
+		'handoff', coalesce(c.handoff, '')) AS brief
+		FROM ledger_events e JOIN ledger_tasks t ON t.team_id=e.team_id AND t.owner_id=e.owner_id AND t.id=e.task_id
+		LEFT JOIN ledger_campaigns c USING (conversation_id)
+		WHERE e.team_id = ${actor.team} AND e.owner_id = ${actor.owner} AND e.task_id = ${actor.taskId}
+		AND e.conversation_id = ${actor.conversationId}
+		AND (c.conversation_id IS NOT NULL OR e.campaign_document IS NOT NULL OR (${standing}))`;
 }
 
 export function link(

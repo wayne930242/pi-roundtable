@@ -10,8 +10,8 @@ import {
 	canStart,
 	conversationCount,
 	groupLabel,
-	initialAssignment,
 	matchesTarget,
+	requiresWorkStart,
 	stateLabel,
 	type TaskView,
 	targetKey,
@@ -81,7 +81,7 @@ function TaskHeader({
 					{branch}
 					{view.task.status === "open" &&
 						allowsNewConversation(selected, history) &&
-						!initialAssignment(view.task) &&
+						!requiresWorkStart(view.task) &&
 						view.current.length > 0 &&
 						(!selected || view.current.includes(selected)) && (
 							<button
@@ -295,7 +295,7 @@ export function TaskDetail(props: DetailProps) {
 		!selected.readOnly;
 	const canSend = writable && (!closed || (editable && !!props.closedFooter));
 	const fresh =
-		editable && !initialAssignment(task) && !current.length && !selected;
+		editable && !requiresWorkStart(task) && !current.length && !selected;
 	const preparing = props.busy?.has(`prepare:${task.id}`) ?? false;
 	const running = writable && live && selected.state === "working";
 	const empty =
@@ -306,7 +306,7 @@ export function TaskDetail(props: DetailProps) {
 		"messages" in history &&
 		!closed &&
 		!history.messages.length &&
-		!initialAssignment(task) &&
+		!requiresWorkStart(task) &&
 		!running;
 	const target = { taskId: task.id, assignmentVersion: task.assignmentVersion };
 	return (

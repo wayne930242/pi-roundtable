@@ -161,7 +161,8 @@ export function historyWriter(
 				const initial = row.work?.initial;
 				if (
 					message.role === "handoff" &&
-					(row.campaign_document !== null ||
+					((row.work && row.standing_request_id) ||
+						row.campaign_document !== null ||
 						initial?.assignmentVersion === row.assignment_version)
 				) {
 					if (
