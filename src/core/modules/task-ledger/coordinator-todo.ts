@@ -192,6 +192,9 @@ export function coordinatorTodoTool(
 				only("id", "version", "requestId");
 				const requestId = required(input.requestId);
 				const { startTodo } = dispatch.controls(run, speaker, identity, {
+					async recheck() {
+						if (!live()) throw new TaskLedgerError("denied");
+					},
 					veto: () => !live(),
 				});
 				if (!startTodo) throw new TaskLedgerError("denied");

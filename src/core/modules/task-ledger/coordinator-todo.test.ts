@@ -278,6 +278,18 @@ describeDb("coordinator task_todo", () => {
 			context.speaker = () => speaker;
 			await deny();
 		}
+		const other = crypto.randomUUID();
+		await h.sql`INSERT INTO principals (id, display_name) VALUES (${other}, 'Bo')`;
+		await h.sql`INSERT INTO principal_roles (principal_id, role, source) VALUES (${other}, 'owner', 'cli')`;
+		try {
+			const owner = await h.identity.speakerFor(other);
+			expect(owner.tier).toBe("owner");
+			context.speaker = () => owner;
+			await deny();
+		} finally {
+			await h.sql`DELETE FROM principal_roles WHERE principal_id=${other}`;
+			await h.sql`DELETE FROM principals WHERE id=${other}`;
+		}
 		const id = `test-todo:${h.speaker.id}`;
 		context.speaker = () => ({ ...h.speaker, id });
 		await h.sql`INSERT INTO principal_identities(provider,subject,principal_id,source) VALUES ('test-todo',${h.speaker.id},${h.speaker.principalId},'config')`;
@@ -343,9 +355,9 @@ describeDb("coordinator task_todo", () => {
 		expect((await run(start)).isError).toBe(true);
 		expect(resolutions).toBe(1);
 		expect(h.runtime.turns).toHaveLength(before);
-		expect(
-			await h.sql`SELECT live FROM ledger_todo_starts WHERE item_id=${start.id}`,
-		).toMatchObject([{ live: false }]);
+		const starts: { live: boolean }[] =
+			await h.sql`SELECT live FROM ledger_todo_starts WHERE item_id=${start.id}`;
+		expect(starts.map((row) => row.live)).toEqual([false]);
 	});
 
 	test("a final veto rolls back assignment before it can change the board", async () => {

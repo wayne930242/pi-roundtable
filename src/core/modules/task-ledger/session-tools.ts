@@ -287,6 +287,8 @@ export function ledgerTools(
 											turn,
 											live,
 										);
+										if (name === "task_todo" && !live())
+											throw new ToolRefusal(unavailable);
 										return { ...toolText(text), details };
 									} catch (error) {
 										if (error instanceof TaskLedgerError)
