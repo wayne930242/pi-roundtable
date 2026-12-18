@@ -39,8 +39,8 @@ export const todoInput = Type.Object(
 	closed,
 );
 
-export const itemDescription =
-	"Only your assigned work. Use id to get the current item or page its discussion (limit 1–100, default 10; pass cursor for more). Comment with id, assignmentVersion and text. Report with id, version and status: working or blocked needs text; waiting needs who and what. Complete with id, version and a nonblank result. Retry completion with the same version and result. Completion is not approval or campaign closure.";
+export const todoPageSize = 10;
+export const itemDescription = `Only your assigned work. Use id to get the current item or page its discussion (limit 1–100, default ${todoPageSize}; pass cursor for more). Comment with id, assignmentVersion and text. Report with id, version and status: working or blocked needs text; waiting needs who and what. Complete with id, version and a nonblank result. Retry completion with the same version and result. Completion is not approval or campaign closure.`;
 export const todoDescription = `Create a todo for yourself with title. List your unfinished todos in this campaign (limit and cursor as for discussion). ${itemDescription}`;
 
 function required<T>(value: T | undefined, field: string): T {
@@ -67,7 +67,7 @@ export async function todo(
 		if (Object.keys(input).some((key) => !allowed.has(key)))
 			throw new ToolRefusal("Use only the fields for this todo action.");
 	}
-	const { action, limit = 10, cursor } = input;
+	const { action, limit = todoPageSize, cursor } = input;
 	const agent = turn.agent;
 	if (action === "create" || action === "list") {
 		if (!agent?.task)

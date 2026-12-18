@@ -12,6 +12,7 @@ import { bindStandingSchedules } from "../schedules/standing.ts";
 import { type Actor, type Book, bindActor, type LedgerHost } from "./access.ts";
 import { campaignAccess } from "./campaign-access.ts";
 import { closingOperations } from "./campaign-closings.ts";
+import { type CampaignView, campaignReader } from "./campaign-context.ts";
 import { CampaignPages } from "./campaign-pages.ts";
 import { readCampaign } from "./campaigns.ts";
 import {
@@ -106,7 +107,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		opening?: Opening,
 		campaignOnly?: Pick<ToolTurn, "signal">,
 		itemTurn?: ItemTurn,
-	): TaskLedgerView {
+	): CampaignView {
 		const identity = owner?.identity;
 		const campaign = campaignAccess(ledger, campaignOnly?.signal);
 		type Operation<T> = (tx: TransactionSQL, actor: Actor) => Promise<T>;
@@ -164,7 +165,8 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				publish,
 				guard,
 			);
-		const scoped: TaskLedgerView = {
+		const scoped: CampaignView = {
+			...(campaignOnly && { campaignContext: campaignReader(todos) }),
 			...todoOperations(host, todos),
 			...dispatch.controls(todos, speakerId, identity),
 			...(owner &&

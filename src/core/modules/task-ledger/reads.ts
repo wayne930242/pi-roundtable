@@ -46,7 +46,7 @@ type Brief = Pick<TaskSummary, "title" | "description" | "handoff">;
 
 /** Same projection for detail, progress receipts and the search predicate. A repeat
  * confirmation is already private to its link even before the first dispatch. */
-function pinnedBrief(
+export function pinnedBrief(
 	tx: TransactionSQL,
 	actor: Extract<Actor, { manager: false }>,
 ) {

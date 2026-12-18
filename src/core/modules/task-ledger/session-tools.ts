@@ -13,6 +13,7 @@ import type { ToolTurn } from "../../plugin-api/define.ts";
 import type { AgentServer } from "../../plugin-api/services.ts";
 import { ToolRefusal, toolTurn } from "../../plugin-api/tool-turn.ts";
 import { toolError, toolText } from "../../shared/tool-result.ts";
+import { type CampaignView, campaignContext } from "./campaign-context.ts";
 import type { coordinatorTodoTool } from "./coordinator-todo.ts";
 import {
 	type LedgerTask,
@@ -163,7 +164,7 @@ async function rt(
 export function ledgerTools(
 	ledger: TaskLedger,
 	server: AgentServer,
-	forCampaignTurn?: (turn: ToolTurn) => TaskLedgerView,
+	forCampaignTurn?: (turn: ToolTurn) => CampaignView,
 	itemChannel?: () => ChannelKey | undefined,
 	review?: ReturnType<typeof standingReviewTool>,
 	coordinator?: ReturnType<typeof coordinatorTodoTool>,
@@ -218,7 +219,9 @@ export function ledgerTools(
 							);
 						}
 						if (!inScope()) return null;
-						return (pi) =>
+						return (pi) => {
+							if (name === "rt" && forCampaignTurn)
+								campaignContext(pi, session, forCampaignTurn, inScope);
 							pi.registerTool({
 								name,
 								label: name,
@@ -273,6 +276,7 @@ export function ledgerTools(
 									}
 								},
 							});
+						};
 					},
 				};
 			},
