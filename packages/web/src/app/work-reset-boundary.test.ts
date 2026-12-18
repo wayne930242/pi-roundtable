@@ -38,6 +38,8 @@ const markers = (messages: unknown) =>
 async function boot(dataDir: string, id: string) {
 	const surface = `reset-${id.slice(0, 8)}`;
 	const owner = `owner-${surface}`;
+	const guide = `guide-${id.slice(0, 8)}`;
+	const writer = `writer-${id.slice(0, 8)}`;
 	const headers = { "x-task-principal": owner };
 	const socket = join(dataDir, "app.sock");
 	writeFileSync(join(dataDir, "index.html"), "<html></html>");
@@ -92,12 +94,12 @@ async function boot(dataDir: string, id: string) {
 					{ name: "Ada", principal: owner, identities: [`work:${owner}`] },
 				],
 			},
-			agents: ["guide", "writer"].map((name) => ({
+			agents: [guide, writer].map((name) => ({
 				name,
 				displayName: name,
 				prompt: "Review the task.",
 			})),
-			coordinator: "guide",
+			coordinator: guide,
 			plugins: [
 				{
 					name: "no-remote",
@@ -148,8 +150,9 @@ async function boot(dataDir: string, id: string) {
 		const agents = services.get(AGENTS);
 		const runtime = services.get(RUNTIME);
 		const turns = spyOn(runtime, "runTurn");
+		const startFresh = runtime.startFresh.bind(runtime);
 		const fresh = spyOn(runtime, "startFresh");
-		await until(async () => agents.directory.agent("writer")?.character, 12000);
+		await until(async () => agents.directory.agent(writer)?.character, 12000);
 		const tab = await Client.open({ socket }, "owner");
 		if (!tab) throw new Error("missing socket");
 		await tab.take(ofType("ready"));
@@ -191,10 +194,13 @@ async function boot(dataDir: string, id: string) {
 					headers,
 					body: JSON.stringify({ generation, segment, text }),
 				});
-			async function plain(text: string) {
+			async function enqueue(text: string) {
 				const id = crypto.randomUUID();
 				tab.send({ type: "send", room, id, text });
 				await tab.take((f) => f.type === "accepted" && f.id === id);
+			}
+			async function plain(text: string) {
+				await enqueue(text);
 				await until(
 					async () => requests.at(-1)?.at(-1) === text || undefined,
 					10000,
@@ -204,11 +210,11 @@ async function boot(dataDir: string, id: string) {
 			const history = async () =>
 				markers(await runtime.recentTranscript(room, 50));
 			const stale = async (link: ArchivedSegment, text: string) => {
-				const before = [
-					turns.mock.calls.length,
-					requests.length,
-					observed.length,
-				];
+				const before = {
+					turns: turns.mock.calls.length,
+					requests: requests.length,
+					observed: observed.length,
+				};
 				const result = await send(link, text);
 				await result.text();
 				await quiet();
@@ -219,9 +225,9 @@ async function boot(dataDir: string, id: string) {
 					readOnly,
 					schedules,
 					page: markers(messages),
-					turns: turns.mock.calls.length - (before[0] ?? 0),
-					requests: requests.slice(before[1]),
-					observed: observed.slice(before[2]),
+					turns: turns.mock.calls.length - before.turns,
+					requests: requests.slice(before.requests),
+					observed: observed.slice(before.observed),
 					saved: [
 						...(await sql`SELECT text FROM web_room_messages WHERE room=${room} AND text=${text}`),
 					],
@@ -234,6 +240,7 @@ async function boot(dataDir: string, id: string) {
 				page,
 				list,
 				send,
+				enqueue,
 				plain,
 				history,
 				quiet,
@@ -243,8 +250,9 @@ async function boot(dataDir: string, id: string) {
 			};
 		}
 		return {
-			writer: scene("writer"),
-			guide: scene("guide"),
+			writer: scene(writer),
+			guide: scene(guide),
+			startFresh,
 			queue,
 			sql,
 			requests,
@@ -276,6 +284,46 @@ const refused = {
 };
 
 describeDb("work links across runtime resets", () => {
+	test("a new send while the reset returns cannot land above its divider", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "work-reset-"));
+		const app = await boot(dir, crypto.randomUUID());
+		const { writer, fresh, startFresh } = app;
+		const reset = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		try {
+			await writer.plain("RESET_OLD");
+			const old = await writer.current();
+			fresh.mockImplementationOnce(async (channel) => {
+				await startFresh(channel);
+				reset.resolve();
+				await release.promise;
+			});
+			const restarting = writer.restart();
+			try {
+				await reset.promise;
+				await writer.enqueue("RESET_RACING");
+			} finally {
+				release.resolve();
+				await restarting;
+			}
+			await until(async () => app.requests.length === 2 || undefined);
+			await writer.quiet();
+			expect(app.requests).toEqual([["RESET_OLD"], ["RESET_RACING"]]);
+			expect(await writer.stale(old, "RESET_STALE")).toEqual(refused);
+			const live = await writer.current();
+			expect(markers((await writer.page(live)).messages)).toEqual([
+				"RESET_RACING",
+			]);
+			expect((await writer.send(live, "RESET_VALID")).status).toBe(200);
+			await writer.quiet();
+			expect(app.requests.at(-1)).toEqual(["RESET_RACING", "RESET_VALID"]);
+		} finally {
+			release.resolve();
+			await app.stop();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}, 30000);
+
 	for (const action of ["archive and restore", "failed divider"] as const) {
 		test(`${action}: only the new segment can dispatch, even after a new host loads the same files`, async () => {
 			const dir = mkdtempSync(join(tmpdir(), "work-reset-"));
@@ -293,13 +341,13 @@ describeDb("work links across runtime resets", () => {
 				expect(old.segment).not.toBe(first.segment);
 				expect(await writer.history()).toEqual(["RESET_OLD"]);
 				if (action === "archive and restore") {
-					await app.post("agents/writer/archive");
+					await app.post(`agents/${writer.name}/archive`);
 					expect(await writer.list()).toEqual([]);
 					expect((await app.archived()).entries).toContainEqual(
 						expect.objectContaining({ segment: old.segment, readOnly: true }),
 					);
 					expect((await writer.send(old, "RESET_HIDDEN")).status).toBe(404);
-					await app.post("agents/writer/restore");
+					await app.post(`agents/${writer.name}/restore`);
 				} else {
 					await sql`ALTER TABLE web_room_messages ADD CONSTRAINT fail_reset_divider CHECK (kind <> 'system' OR text <> 'Conversation started over') NOT VALID`;
 					try {
