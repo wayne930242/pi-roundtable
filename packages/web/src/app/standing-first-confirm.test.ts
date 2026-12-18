@@ -134,7 +134,9 @@ describeDb("first manual standing handoff", () => {
 					}),
 				);
 				expect(app.turns).toHaveLength(count + 1);
-				expect(app.turns.at(-1)?.agent?.name).toBe(saved.assignee);
+				expect(app.turns.at(-1)?.agent?.name).toBe(
+					change === "assign" ? "guide" : assignee,
+				);
 				expect(app.turns.at(-1)?.text).toEndWith(saved.description);
 				expect(
 					await app.book.campaign?.(result.session.conversationId),
