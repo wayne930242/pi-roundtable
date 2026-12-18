@@ -162,7 +162,9 @@ beforeEach(() => {
 			return json({ ...campaign, total: 1, closing: null });
 		if (path === `${root}/sessions/first/history`)
 			return json({ session, messages: [] });
-		return json({ todos: [], total: 0, more: false });
+		if (path === `${root}/campaigns/first/todos`)
+			return json({ todos: [], total: 0, more: false });
+		return json({ entries: [], more: false });
 	}) as typeof fetch);
 	restore = () => mock.mockRestore();
 });
