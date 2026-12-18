@@ -136,7 +136,7 @@ describeDb("Pi todo", () => {
 		test(`idle campaign keeps unresolved progress past 30 days until ${end}`, async () => {
 			const h = await boot();
 			const { task, conversationId } = await seed(h);
-			const progress =
+			const progress: JsonObject =
 				end === "complete" || end === "manual archive"
 					? { status: "waiting", who: "Ada", what: "date" }
 					: { status: "blocked", text: "missing date" };
