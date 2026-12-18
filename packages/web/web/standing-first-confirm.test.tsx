@@ -164,7 +164,12 @@ for (const width of [390, 1440])
 			},
 		]);
 	});
-for (const route of ["scheduled", "overview", "empty overview"])
+for (const route of [
+	"scheduled",
+	"overview",
+	"empty overview",
+	"overview without sibling",
+])
 	for (const changed of [true, false])
 		test(`manual opening from ${route} follows only its own Stop target (changed: ${changed})`, async () => {
 			const pending = Promise.withResolvers<Response>();
@@ -194,7 +199,9 @@ for (const route of ["scheduled", "overview", "empty overview"])
 					sessions: [
 						...prior,
 						manual,
-						{ ...scheduled, conversationId: "later" },
+						...(route === "overview without sibling"
+							? []
+							: [{ ...scheduled, conversationId: "later" }]),
 					],
 					work: { initial: { ...manual, version: 4, document: description } },
 				};
