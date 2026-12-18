@@ -13,8 +13,7 @@ import type {
 	TaskSummaryView,
 	TasksView,
 } from "../../src/api-types.ts";
-import { ApiFailure, taskRequest } from "./api.ts";
-import { store, useSelector } from "./app-store.ts";
+import { ApiFailure } from "./api.ts";
 import type { CampaignLink } from "./campaign-link.ts";
 import { frameListeners } from "./frame-taps.ts";
 import { useLive } from "./live.ts";
@@ -31,80 +30,13 @@ import {
 	visibleTasks,
 } from "./task-board-model.ts";
 import { rememberClosing, useKnownClosing } from "./task-closings.ts";
+import { type TaskGrant, useGrant } from "./task-grant.ts";
 import { useTaskStatus } from "./task-status.ts";
 import { matchesTarget, selectTask, targetKey, targetOf } from "./task-view.ts";
 import type { TaskHistory, TaskMessage, TaskTarget } from "./task-workspace.ts";
 import { setAvailability, useWorkVisit } from "./work-return.ts";
 
 export const listing = "tasks?previews=1&limit=25";
-
-/** A grant ends at unmount or the next ready frame. A delayed allocation must not start a second request then. */
-function useGrant(owner: string) {
-	const { connects, connected } = useSelector((state) => ({
-		connects: state.connects,
-		connected: state.connection === "open",
-	}));
-	const scope = useRef<AbortController>(undefined);
-	const [denied, setDenied] = useState(false);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: abort in-flight writes at every transport boundary, even for the same owner
-	useLayoutEffect(() => {
-		if (denied) return;
-		const controller = new AbortController();
-		scope.current = controller;
-		return () => controller.abort();
-	}, [denied, connects, connected]);
-	const grant = useMemo(() => {
-		const active = () => {
-			const state = store.getState();
-			return (
-				!!scope.current &&
-				!scope.current.signal.aborted &&
-				state.principal?.id === owner &&
-				state.connects === connects &&
-				state.connection === "open" &&
-				!state.forbidden &&
-				!state.gate?.length
-			);
-		};
-		async function access<T>(
-			path: string,
-			signal?: AbortSignal,
-			body?: unknown,
-		) {
-			if (!active()) throw new ApiFailure(t("Task unavailable."));
-			try {
-				const response = await taskRequest<T>(owner, path, {
-					signal: signal ?? scope.current?.signal,
-					...(body !== undefined && {
-						method: "POST",
-						body: JSON.stringify(body),
-					}),
-				});
-				if (!active() || signal?.aborted || !response)
-					throw new ApiFailure(t("Task unavailable."));
-				return response;
-			} catch (error) {
-				if (
-					active() &&
-					!signal?.aborted &&
-					error instanceof ApiFailure &&
-					(error.status === 401 ||
-						error.status === 403 ||
-						(error.status === 404 &&
-							path.startsWith("tasks?") &&
-							!path.includes("&cursor=")))
-				) {
-					scope.current?.abort();
-					setDenied(true);
-				}
-				throw error;
-			}
-		}
-		return { active, connected, access, connects };
-	}, [owner, connects, connected]);
-	return { grant, denied };
-}
-export type TaskGrant = ReturnType<typeof useGrant>["grant"];
 
 /** Keep the visible page while refreshing it, never while switching to another resource. */
 export function useRead<T>(
@@ -262,7 +194,7 @@ function useHistory(
 		: history.value;
 }
 
-export type { Listing };
+export type { Listing, TaskGrant };
 
 export function useTaskBook(
 	owner: string,
