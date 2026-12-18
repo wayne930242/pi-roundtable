@@ -259,7 +259,10 @@ export function ledgerTools(
 											turn,
 											live,
 										);
-										if (name === "task_todo" && !live())
+										if (
+											(name === "task_todo" || name === "task_search") &&
+											!live()
+										)
 											throw new ToolRefusal(unavailable);
 										return { ...toolText(text), details };
 									} catch (error) {
@@ -287,10 +290,12 @@ export function ledgerTools(
 		tool(
 			BOOK_TOOL_GROUP,
 			"task_search",
-			"Search the owner's tasks, including past titles, handoffs and progress. Omit status to include completed and archived work.",
+			"Search the owner's tasks, including past titles, handoffs, progress, messages and file names. Omit status to include completed and archived work. Returns tasks and more (limit 1–100, default 10). When more is true, repeat query and status with the returned cursor. Omit cursor to refresh or change filters.",
 			Type.Object(
 				{
 					query: Type.Optional(Type.String()),
+					limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+					cursor: Type.Optional(id),
 					status: Type.Optional(
 						Type.Union([
 							Type.Literal("open"),
@@ -301,8 +306,12 @@ export function ledgerTools(
 				},
 				closed,
 			),
-			async (book, { query, status }) =>
-				JSON.stringify(await book.list({ query, status })),
+			async (book, { query, status, limit = 10, cursor }, _turn, live) => {
+				if (!book.listPage || !live()) throw new ToolRefusal(unavailable);
+				return JSON.stringify(
+					await book.listPage({ query, status, limit, cursor }),
+				);
+			},
 		),
 		tool(
 			BOOK_TOOL_GROUP,
@@ -422,7 +431,7 @@ export function ledgerTools(
 			tool(
 				BOOK_TOOL_GROUP,
 				"task_standing_review",
-				`List standing requests with action=list (optional taskId, limit 1–100, cursor; repeat filters). For an unreviewed pending request, check similar work with task_search and read the current task with task_get. Use action=review once with request id and version, taskId and taskVersion, duplicateCheck describing what you found, and document proposing long-term duties. Suggest an active permanent agent by name in assignee and one or more structured schedules in the host time zone ${timeZone()} (HH:mm, dates YYYY-MM-DD). Omit unknown suggestions for manual entry. Never invent a match. Only the owner can edit and confirm the proposal; this does not merge, assign, schedule or start work.`,
+				`List standing requests with action=list (optional taskId, limit 1–100, cursor; repeat filters). For an unreviewed pending request, check all pages of similar work with task_search (repeat its filters with cursor until more is false) and read the current task with task_get. Use action=review once with request id and version, taskId and taskVersion, duplicateCheck describing what you found, and document proposing long-term duties. Suggest an active permanent agent by name in assignee and one or more structured schedules in the host time zone ${timeZone()} (HH:mm, dates YYYY-MM-DD). Omit unknown suggestions for manual entry. Never invent a match. Only the owner can edit and confirm the proposal; this does not merge, assign, schedule or start work.`,
 				reviewInput,
 				(_book, input, turn, live) => review(turn, input, live),
 			),

@@ -1,6 +1,9 @@
 import type { TransactionSQL } from "bun";
 import { isHelper } from "../../agents/agent-rules.ts";
+import { parseChannelKey } from "../../contract/surface.ts";
 import type { AgentTurnScope, ChannelKey } from "../../domain/sessions.ts";
+import { parseIdentity } from "../../identity/actor-facts.ts";
+import { contactLogin } from "../../identity/contact.ts";
 import type { IdentityService } from "../../identity/identity-port.ts";
 import { SYSTEM_PRINCIPAL } from "../../identity/principal-store.ts";
 import type { Speaker } from "../../identity/speakers.ts";
@@ -32,6 +35,21 @@ export type Actor = Book &
 		| { manager: true; agent: string | null; generation?: string }
 		| ({ manager: false; agent: string; generation: string } & TaskScope)
 	);
+
+/** Surface contacts may use a provider-qualified id or the surface's legacy subject. */
+export function coordinatorIdentity(channel: ChannelKey, reader: Speaker) {
+	const { id: speaker, principalId: owner } = reader;
+	return (
+		contactLogin(reader) ??
+		parseIdentity(speaker) ??
+		(speaker === owner
+			? undefined
+			: {
+					provider: parseChannelKey(channel).surface,
+					subject: speaker,
+				})
+	);
+}
 
 /** Snapshot the authenticated context before any await, but recheck its privileges on every call. */
 export function bindActor(

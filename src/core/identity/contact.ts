@@ -1,6 +1,30 @@
 import type { ChannelKey } from "../domain/sessions.ts";
 import type { ActorFacts } from "./actor-facts.ts";
+import type { IdentityRef } from "./principal-store.ts";
 import type { Speaker } from "./speakers.ts";
+
+// Legacy ids can equal a principal id. Keep the authenticated login off the
+// public speaker and serialized messages, but carry it across core snapshots.
+const logins = new WeakMap<Speaker, Readonly<IdentityRef>>();
+export function contactLogin(speaker: Speaker | undefined) {
+	return speaker && logins.get(speaker);
+}
+
+export function withLogin<T extends Speaker | undefined>(
+	speaker: T,
+	login: IdentityRef | undefined,
+): T {
+	if (speaker && login)
+		logins.set(
+			speaker,
+			Object.freeze({ provider: login.provider, subject: login.subject }),
+		);
+	return speaker;
+}
+
+export function snapshotSpeaker(speaker: Speaker) {
+	return withLogin(Object.freeze({ ...speaker }), contactLogin(speaker));
+}
 
 /**
  * A person a surface reports, assessed before any claim takes their message: who they would be,

@@ -1,6 +1,7 @@
 import { freeze } from "../kernel/freeze.ts";
-import type { ContactAssessor } from "./contact.ts";
+import { type ContactAssessor, contactLogin, withLogin } from "./contact.ts";
 import type { IdentityService } from "./identity-service.ts";
+import type { Speaker } from "./speakers.ts";
 
 /** The core's own assessor behind each view it made, for the router. */
 const assessors = new WeakMap<IdentityService, ContactAssessor>();
@@ -17,6 +18,10 @@ function frozenCopy<T>(value: T): T {
 		: (freeze(structuredClone(value) as object) as T);
 }
 
+function frozenSpeaker(speaker: Speaker | undefined) {
+	return withLogin(frozenCopy(speaker), contactLogin(speaker));
+}
+
 /**
  * The service as plugins get it: only its reads, frozen, with no way to its store. Each returns a
  * frozen copy, so a plugin that sorts or changes what it got changes no one's tier.
@@ -29,8 +34,9 @@ export function identityView(
 ): IdentityService {
 	const view = Object.freeze({
 		resolve: async (facts, scope) =>
-			frozenCopy(await service.resolve(facts, scope)),
-		peek: async (facts, scope) => frozenCopy(await service.peek(facts, scope)),
+			frozenSpeaker(await service.resolve(facts, scope)),
+		peek: async (facts, scope) =>
+			frozenSpeaker(await service.peek(facts, scope)),
 		principal: async (id) => frozenCopy(await service.principal(id)),
 		list: async () => frozenCopy(await service.list()),
 		identities: async (principalId) =>

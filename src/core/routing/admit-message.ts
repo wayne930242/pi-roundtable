@@ -3,7 +3,11 @@ import type {
 	ChannelClaim,
 	InboundMessage,
 } from "../contract/channels.ts";
-import type { Contact, ContactAssessor } from "../identity/contact.ts";
+import {
+	type Contact,
+	type ContactAssessor,
+	snapshotSpeaker,
+} from "../identity/contact.ts";
 import type { Logger } from "../kernel/log.ts";
 import { actorOf } from "./actor-of.ts";
 
@@ -46,7 +50,7 @@ export async function admitMessage(
 			);
 		}
 	const admittedAs: InboundMessage = contact
-		? { ...facts, speaker: Object.freeze({ ...contact.speaker }) }
+		? { ...facts, speaker: snapshotSpeaker(contact.speaker) }
 		: facts;
 	const admission = claim.admit(admittedAs);
 	if (!admission) return undefined;

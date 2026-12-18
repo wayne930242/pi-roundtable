@@ -9,7 +9,13 @@ import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Speaker } from "../../identity/speakers.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
 import { bindStandingSchedules } from "../schedules/standing.ts";
-import { type Actor, type Book, bindActor, type LedgerHost } from "./access.ts";
+import {
+	type Actor,
+	type Book,
+	bindActor,
+	coordinatorIdentity,
+	type LedgerHost,
+} from "./access.ts";
 import { campaignAccess } from "./campaign-access.ts";
 import { closingOperations } from "./campaign-closings.ts";
 import { type CampaignView, campaignReader } from "./campaign-context.ts";
@@ -52,7 +58,7 @@ import type { CardEvent } from "./status-flow.ts";
 import { project, projectAvailability, statusCards } from "./status-store.ts";
 import { ownerBoard, todoAccess } from "./todo-access.ts";
 import { boardAssignments } from "./todo-assignments.ts";
-import { type ItemTurn, todoDispatch } from "./todo-dispatch.ts";
+import { todoDispatch } from "./todo-dispatch.ts";
 import { todoOperations } from "./todos.ts";
 import {
 	beginPublication,
@@ -106,9 +112,14 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		owner?: Speaker & { identity?: IdentityRef },
 		opening?: Opening,
 		campaignOnly?: Pick<ToolTurn, "signal">,
-		itemTurn?: ItemTurn,
+		turn?: Parameters<TaskLedger["forTurn"]>[0],
 	): CampaignView {
+		const itemTurn = turn && dispatch.bind(turn);
 		const identity = owner?.identity;
+		const pageLogin =
+			turn?.speaker?.id && !turn.agent?.task
+				? coordinatorIdentity(turn.channel, turn.speaker)
+				: identity;
 		const campaign = campaignAccess(ledger, campaignOnly?.signal);
 		type Operation<T> = (tx: TransactionSQL, actor: Actor) => Promise<T>;
 		async function transaction<T>(operation: Operation<T>): Promise<T> {
@@ -277,13 +288,14 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				const filters = listFilters(input);
 				return transaction(async (tx, actor) => {
 					// This read takes no task locks. Pin the linked login before matching any rows.
-					if (owner && !(await lockOwner(tx, actor.owner, identity)))
+					const login = actor.manager ? pageLogin : identity;
+					if (actor.manager && !(await lockOwner(tx, actor.owner, login)))
 						throw new TaskLedgerError("denied");
 					return pages.read(
 						tx,
 						actor,
 						speakerId,
-						identity,
+						login,
 						filters,
 						limit,
 						cursor,
@@ -437,7 +449,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				undefined,
 				undefined,
 				undefined,
-				dispatch.bind(turn),
+				turn,
 			),
 	};
 	if (host.campaigns)
