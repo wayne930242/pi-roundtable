@@ -395,6 +395,10 @@ export class AppSurface implements ChatSurface {
 		}
 	}
 
+	takeMessage(channel: ChannelKey, messageId: string) {
+		return this.delivery.take(channel, messageId, this.#options.log);
+	}
+
 	readonly orderFresh: RoomRestarts["order"];
 	readonly prepareFresh: RoomRestarts["prepare"];
 

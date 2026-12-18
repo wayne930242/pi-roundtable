@@ -222,6 +222,8 @@ export interface ChatSurface {
 	 * function hides it; its optional progress callback targets only this panel.
 	 */
 	showStop?(channel: ChannelKey, options?: StopOptions): StopHandle;
+	/** At the head of the queue, cancel a stored message that no longer belongs to this conversation. */
+	takeMessage?(channel: ChannelKey, messageId: string): Promise<boolean>;
 	/** Serialize queuing a restart with publishing and admitting an owner's new message. */
 	orderFresh?<T>(channel: ChannelKey, run: () => Promise<T>): Promise<T>;
 	/** Complete any interrupted reset inside the channel queue before using a conversation. */

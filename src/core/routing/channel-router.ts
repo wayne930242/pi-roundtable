@@ -266,10 +266,16 @@ export class ChannelRouter implements ConversationPort {
 				}
 				const recovery = recoverFresh(this.#options, message.channel, claim);
 				if (recovery) await recovery;
-				const { message: started, admission: admitted } = waiting ?? {
-					message,
-					admission,
-				};
+				const started = waiting?.message ?? message;
+				const admitted = waiting?.admission ?? admission;
+				const { channel, messageId } = started;
+				const taken = this.#options.surfaces
+					?.of(channel)
+					?.takeMessage?.(channel, messageId);
+				if (taken && !(await taken)) {
+					admitted.dropped?.();
+					return;
+				}
 				return this.#turns.run(started, () => admitted.run());
 			})
 			// pi-lens-ignore: no-unknown-parameters

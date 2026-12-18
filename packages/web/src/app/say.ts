@@ -60,6 +60,7 @@ export async function say(
 	files: readonly RoomFile[],
 	except?: AppSocket,
 	stored?: (message: RoomMessage) => void | Promise<void>,
+	check?: () => Promise<void>,
 ): Promise<void> {
 	const { surface, uploads } = deps;
 	if (!who.actor)
@@ -68,6 +69,7 @@ export async function say(
 		);
 	const actor = who.actor;
 	const send = async () => {
+		if (check) await check();
 		const message = await surface.publish(
 			{
 				room,

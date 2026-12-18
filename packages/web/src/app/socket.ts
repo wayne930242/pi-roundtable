@@ -451,7 +451,8 @@ export class SocketRoute {
 		const outcome = await this.#options.blockAnswers.answer(
 			frame,
 			who,
-			(key, text, stored) => this.say(key, who, text, [], connection, stored),
+			(key, text, stored, check) =>
+				say(this.#options, key, who, text, [], connection, stored, check),
 		);
 		this.#options.sockets.deliver(
 			outcome.ok
