@@ -1,3 +1,4 @@
+import type { TransactionSQL } from "bun";
 import { beforeAll, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -187,6 +188,37 @@ test("shared protocol constants cannot mutate the host through kit or discord", 
 		"PiAgentRuntime",
 	])
 		expect(name in kit).toBe(false);
+});
+
+test("only the first draft start accepts a standing confirmation", () => {
+	const starts = (
+		book: main.TaskLedgerView,
+		task: main.TaskSummary,
+		checkSession: (tx: TransactionSQL) => Promise<boolean>,
+	) => {
+		const request = {
+			requestId: crypto.randomUUID(),
+			recheck: async () => {},
+			veto: () => false,
+		};
+		const message = { ...request, from: "previous", text: "continue" };
+		const confirmStandingOnce = "a".repeat(64);
+		const confirmed = { ...request, checkSession, confirmStandingOnce };
+		const confirmedMessage = { ...message, checkSession, confirmStandingOnce };
+		book.startDraft(task, { ...request, checkSession, confirmStandingOnce });
+		book.startDraft(task, confirmed);
+		book.startNextCampaign?.(task, { ...request, checkSession });
+		book.startCampaign?.(task, { ...message, checkSession });
+		// @ts-expect-error A repeat cannot consume a first-start confirmation.
+		book.startNextCampaign?.(task, { ...request, confirmStandingOnce });
+		// @ts-expect-error A stored request must not bypass the same restriction.
+		book.startNextCampaign?.(task, confirmed);
+		// @ts-expect-error A message is not a first draft start either.
+		book.startCampaign?.(task, { ...message, confirmStandingOnce });
+		// @ts-expect-error Reject the same confirmation on a stored message.
+		book.startCampaign?.(task, confirmedMessage);
+	};
+	expect(typeof starts).toBe("function");
 });
 
 test("protocol constant types reject writes as well as runtime mutations", () => {
