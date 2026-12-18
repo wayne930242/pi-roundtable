@@ -37,7 +37,13 @@ import {
 import { rememberClosing, useKnownClosing } from "./task-closings.ts";
 import { type TaskGrant, useGrant } from "./task-grant.ts";
 import { useTaskStatus } from "./task-status.ts";
-import { matchesTarget, selectTask, targetKey, targetOf } from "./task-view.ts";
+import {
+	allowsNewConversation,
+	matchesTarget,
+	selectTask,
+	targetKey,
+	targetOf,
+} from "./task-view.ts";
 import type { TaskHistory, TaskMessage, TaskTarget } from "./task-workspace.ts";
 import { setAvailability, useWorkVisit } from "./work-return.ts";
 
@@ -425,6 +431,15 @@ export function useTaskBook(
 	const standingOverview = !!(overview && book?.standing && task?.standing);
 	const chat = standingOverview ? undefined : session;
 	const history = useHistory(grant, cause, chat);
+	// A scheduled campaign can own a conversation before the first manual start.
+	// Only pre-campaign hosts still use a conversation link to enter the draft.
+	const draftOverview = !!(
+		(overview || !book?.campaigns) &&
+		task?.work &&
+		!task.work.initial &&
+		task.status === "open" &&
+		allowsNewConversation(session, history)
+	);
 	useLayoutEffect(() => {
 		if (session && board)
 			board.bindings.set(session.conversationId, session.taskId);
@@ -437,6 +452,7 @@ export function useTaskBook(
 		session,
 		selection,
 		standingOverview,
+		draftOverview,
 		history,
 		detail,
 		cards,

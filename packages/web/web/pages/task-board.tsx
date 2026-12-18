@@ -31,11 +31,7 @@ import { workspaceTasks } from "../lib/task-board-model.ts";
 import { useTaskBook } from "../lib/task-board-reads.ts";
 import { useTaskWrites } from "../lib/task-board-writes.ts";
 import { useTaskReturn } from "../lib/task-return.ts";
-import {
-	allowsNewConversation,
-	keyForTask,
-	taskView,
-} from "../lib/task-view.ts";
+import { keyForTask, taskView } from "../lib/task-view.ts";
 import type { TaskAction } from "../lib/task-workspace.ts";
 import { installTaskWorkspaceStyle } from "../lib/task-workspace-style.ts";
 import { HandoffContext } from "../lib/work-handoff.ts";
@@ -368,22 +364,17 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		failed: data.failed,
 		proposal: standing,
 	};
-	const editor = overview &&
-		(data.standingOverview ||
-			(task?.work &&
-				!task.work.initial &&
-				task.status === "open" &&
-				allowsNewConversation(data.session, history))) && (
-			<OverviewRoute
-				key={overview.task.id}
-				{...overview}
-				standing={data.standingOverview}
-				retry={data.refresh}
-				onMenu={() =>
-					setSheet({ mode: "menu", original: overview.task, routeKey })
-				}
-			/>
-		);
+	const editor = overview && (data.standingOverview || data.draftOverview) && (
+		<OverviewRoute
+			key={overview.task.id}
+			{...overview}
+			standing={data.standingOverview}
+			retry={data.refresh}
+			onMenu={() =>
+				setSheet({ mode: "menu", original: overview.task, routeKey })
+			}
+		/>
+	);
 	return (
 		<>
 			{!grant.connected ? (

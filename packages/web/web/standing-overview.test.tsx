@@ -592,6 +592,47 @@ test("a delayed read cannot cross login or a different authorized task", async (
 	expect(posts).toEqual([]);
 });
 
+for (const entry of ["status card", "overview"])
+	test(`a scheduled outing before manual start opens its exact chat and Stop from the ${entry}`, async () => {
+		task = { ...base, work: {} };
+		cards = [old, latest].map((link, i) =>
+			partial<TaskStatusCardView>({
+				...link,
+				status: "running",
+				requestId: `run-${link.conversationId}`,
+				revision: 1,
+				placement: i + 1,
+				placedAt: at,
+				readOnly: false,
+			}),
+		);
+		if (entry === "status card") await boot(390, old.conversationId);
+		else {
+			await boot();
+			await page.click(get(".standing-chats summary"));
+			await click("Conversation 1");
+		}
+		expect(window.location.pathname).toBe("/app/tasks/old");
+		expect(reads).toContain(`${root}/sessions/old/history`);
+		expect(button("Start")?.textContent).toBeUndefined();
+		expect(get(".task-history")?.textContent).toContain("Chat old");
+		expect(page.container.textContent).not.toContain("Chat latest");
+		expect(posts).toEqual([]);
+		send = () => json({ stopped: true });
+		await click("Stop");
+		expect(posts).toEqual([
+			{
+				path: `${root}/sessions/old/stop`,
+				body: { assignmentVersion: 1, requestId: "run-old" },
+			},
+		]);
+		await click("Task overview");
+		await click("Start a campaign");
+		expect(get(".handoff-editor")).toBeTruthy();
+		expect(button("Start")).toBeDefined();
+		expect(posts).toHaveLength(1);
+	});
+
 test("Stop is tied to the exact active request, not the latest session or a successor at the same URL", async () => {
 	const running = partial<TaskStatusCardView>({
 		...old,
