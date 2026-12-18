@@ -39,13 +39,18 @@ export function describeRecurrence(recurrence: unknown): string {
 						count: Number(r.everyDays),
 						time,
 					});
+		case "monthly-last-weekday":
 		case "weekly": {
-			const days = Array.isArray(r.weekdays)
-				? r.weekdays
+			const monthly = r.kind === "monthly-last-weekday";
+			const weekdays = monthly ? [r.weekday] : r.weekdays;
+			const days = Array.isArray(weekdays)
+				? weekdays
 						.map((day) => t(WEEKDAYS[String(day)] ?? String(day)))
 						.join(t(", "))
 				: "";
-			return t("{days} at {time}", { days, time });
+			return monthly
+				? t("Last {days} of every month at {time}", { days, time })
+				: t("{days} at {time}", { days, time });
 		}
 		default:
 			return "";

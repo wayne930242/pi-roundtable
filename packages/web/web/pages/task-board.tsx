@@ -1,16 +1,15 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TaskSummaryView } from "../../src/api-types.ts";
-import {
-	CampaignHistory,
-	CampaignTabs,
-} from "../components/campaign-history.tsx";
+import { CampaignHistory } from "../components/campaign-history.tsx";
 import { CampaignThread } from "../components/campaign-thread.tsx";
-import { HandoffEditor } from "../components/handoff-editor.tsx";
+import {
+	OverviewRoute,
+	OverviewTabs,
+} from "../components/standing-overview.tsx";
 import { Loading } from "../components/states.tsx";
 import { SwitcherDrawer, useSwitcher } from "../components/switcher.tsx";
 import { TaskActions } from "../components/task-actions.tsx";
 import { TaskRuleSheet } from "../components/task-rule-sheet.tsx";
-import { StandingBoard } from "../components/todo-board.tsx";
 import { TodoPane } from "../components/todo-pane.tsx";
 import { WorkDetail } from "../components/work-detail.tsx";
 import { WorkIndex } from "../components/work-index.tsx";
@@ -89,7 +88,8 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		!!rail,
 		campaign,
 	);
-	const { book, task, history, selection, session, denied } = data;
+	const { book, task, history, selection, denied } = data;
+	const session = data.standingOverview ? undefined : data.session;
 	const pages = useWorkPages(data.grant, data.listed);
 	const supported =
 		!campaign?.todo || (book?.campaigns && book.todos === true && !data.failed);
@@ -366,26 +366,24 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 				</p>
 			</section>
 		));
-	const tabs = task && book?.campaigns && (
-		<>
-			<CampaignTabs
-				taskId={task.id}
-				completed={data.failed ? undefined : campaignProps}
+	const tabs = campaignProps && book?.campaigns && (
+		<OverviewTabs {...campaignProps} failed={data.failed} />
+	);
+	const editor = campaignProps &&
+		(data.standingOverview ||
+			(task?.work && !task.work.initial && task.status === "open")) && (
+			<OverviewRoute
+				key={campaignProps.task.id}
+				{...campaignProps}
+				standing={data.standingOverview}
+				campaigns={!!book?.campaigns}
+				failed={data.failed}
+				retry={data.refresh}
+				onMenu={() =>
+					setSheet({ mode: "menu", original: campaignProps.task, routeKey })
+				}
 			/>
-			{book.todos === true && !data.failed && (
-				<StandingBoard task={task} grant={data.grant} cause={data.cause} />
-			)}
-		</>
-	);
-	const editor = task?.work && !task.work.initial && task.status === "open" && (
-		<HandoffEditor
-			key={task.id}
-			original={task}
-			tabs={task.sessions.length > 0 && tabs}
-			onClose={() => navigate("tasks")}
-			onMenu={() => setSheet({ mode: "menu", original: task, routeKey })}
-		/>
-	);
+		);
 	return (
 		<>
 			{!data.grant.connected ? (

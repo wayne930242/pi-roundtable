@@ -466,7 +466,11 @@ export function useTaskBook(
 				: task.sessions.findLast((s) => currentAssignment(task, s))
 			: undefined;
 	const selection = session ? targetOf(session) : match;
-	const history = useHistory(grant, cause, session);
+	// The overview is a task destination, not permission to read a chat.
+	const overview = !campaign && routeKey === `task:${task?.id}`;
+	const standingOverview = !!(overview && book?.standing && task?.standing);
+	const chat = standingOverview ? undefined : session;
+	const history = useHistory(grant, cause, chat);
 	useLayoutEffect(() => {
 		if (session && board)
 			board.bindings.set(session.conversationId, session.taskId);
@@ -478,6 +482,7 @@ export function useTaskBook(
 		task,
 		session,
 		selection,
+		standingOverview,
 		history,
 		detail,
 		cards,

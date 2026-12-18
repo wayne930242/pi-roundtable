@@ -225,6 +225,26 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"Knight templates": "騎士範本",
 	"Schedules and more settings": "排程與更多設定",
 	"Scheduled work": "常態工作",
+	"Standing tasks": "常駐任務",
+	"Standing task": "常駐任務",
+	"Long-term duties": "長期職責",
+	"Current handoff for manual starts": "手動開始時的交接內容",
+	"The assignment changed after confirmation.": "確認後已改派騎士。",
+	"No next run": "沒有下次執行",
+	"The standing task and its to-do board stay here.":
+		"常駐任務和待辦板都保留。",
+	"To-dos, assignments and progress are kept. No schedule is added and no knight is woken automatically.":
+		"待辦、指派和進度都保留。系統不會自行加排程，也不會喚醒騎士。",
+	"Manage schedules": "管理排程",
+	"Schedules unavailable.": "無法查看排程。",
+	"Last {days} of every month at {time}": "每月最後一個{days} {time}",
+	Pause: "暫停",
+	"Continue manually": "手動接續",
+	"Start a campaign": "開始一場",
+	"Review the handoff before starting the first campaign.":
+		"請先確認交接文件，再開始第一場戰役。",
+	"Viewing does not wake the knight. A manual start opens a new campaign.":
+		"只是查看不會喚醒騎士。手動開始會另開一場戰役。",
 	"Past and archived": "過往與封存",
 	"Search tasks, conversations and handoffs": "搜尋任務、對話與交接文件",
 	"Include completed and archived": "含已完成與已封存",

@@ -59,6 +59,22 @@ function mark(text: string, query: string) {
 function label(row: WorkRow, query: string, phone: boolean, zone: string) {
 	if (row.kind === "task") {
 		const { task, title, state, current } = row.view;
+		if (row.standing && task.status === "open") {
+			const { nextRun } = row.standing;
+			return {
+				title,
+				agent: task.assignee,
+				state:
+					nextRun === null
+						? t("No next run")
+						: nextRun && Number.isFinite(Date.parse(nextRun))
+							? t("next {when}", { when: when(nextRun, zone) })
+							: t("Standing task"),
+				note: task.assignee?.name || "",
+				date: task.updated,
+				tone: "regular",
+			};
+		}
 		const preview =
 			current[0]?.preview || task.progress || task.description || task.handoff;
 		const hit =
@@ -151,7 +167,7 @@ export function WorkIndex({
 	const heading = {
 		active: t("In progress"),
 		deferred: t("Set aside"),
-		regular: t("Scheduled work"),
+		regular: t("Standing tasks"),
 		past: t("Past and archived"),
 	};
 	const ready = useRef(false);
@@ -193,6 +209,7 @@ export function WorkIndex({
 		if (memory) memory.focus = row.key;
 		if (row.kind === "task") {
 			const { task, current, previous } = row.view;
+			if (row.standing) return open(row.key);
 			const prior = memory?.choices.get(task.id);
 			const chat =
 				(prior?.assignmentVersion === task.assignmentVersion &&
