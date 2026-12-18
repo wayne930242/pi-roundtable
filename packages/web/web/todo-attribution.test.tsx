@@ -19,7 +19,8 @@ import { openPage, releaseDom, type TestPage } from "./dom.ts";
 import { taskRequest } from "./lib/api.ts";
 import type { TodoLink } from "./lib/campaign-link.ts";
 import { ConfigContext } from "./lib/config.ts";
-import { loadBuiltInMessages } from "./lib/messages.ts";
+import { when } from "./lib/format.ts";
+import { loadBuiltInMessages, translate as t } from "./lib/messages.ts";
 import type { TaskGrant } from "./lib/task-board-reads.ts";
 import { HandoffContext } from "./lib/work-handoff.ts";
 
@@ -92,7 +93,7 @@ const grant: TaskGrant = {
 	access: (path, signal) => taskRequest("owner", path, { signal }),
 };
 const rules = [
-	{ name: "guide", displayName: "Merlin" },
+	{ name: "guide", displayName: "Guide" },
 	{ name: "scribe", displayName: "Scribe" },
 	{ name: "knight", displayName: "Gawain" },
 ];
@@ -212,7 +213,7 @@ for (const phone of [false, true]) {
 			if (link === result) {
 				await show(list, phone);
 				expect(historyReads()).toHaveLength(0);
-				expect(text()).not.toContain("Merlin");
+				expect(text()).not.toContain("Guide");
 			}
 			await show(link, phone);
 			const summary =
@@ -221,7 +222,7 @@ for (const phone of [false, true]) {
 					: phone
 						? ".todo-facts"
 						: ".todo-heading";
-			expect(get(summary)?.textContent).toContain("Created by Merlin");
+			expect(get(summary)?.textContent).toContain("Created by Guide");
 			if (link === result)
 				expect(text()).toContain("Result recorded by Gawain");
 			expect(historyReads().map((u) => u.pathname)).toEqual([
@@ -230,14 +231,14 @@ for (const phone of [false, true]) {
 			expect(history()).toContain(
 				"You reassigned this to-do from Scribe to Gawain",
 			);
-			expect(history()).not.toContain("Merlin");
+			expect(history()).not.toContain("Guide");
 			expect(get(".todo-discussion")?.textContent).toContain("Discussion 0");
 			expect(get(".todo-discussion .campaign-message")).toBeNull();
 			await page.click(more() ?? null);
 			expect(historyReads().at(-1)?.searchParams.get("cursor")).toBe(cursor);
-			expect(history()).toContain("Merlin assigned this to-do to Scribe");
+			expect(history()).toContain("Guide assigned this to-do to Scribe");
 			expect(history()?.indexOf("You")).toBeLessThan(
-				history()?.indexOf("Merlin") ?? -1,
+				history()?.indexOf("Guide") ?? -1,
 			);
 			expect(more()).toBeUndefined();
 		});
@@ -248,8 +249,16 @@ test("standing board uses the actual worker, not the current coordinator or assi
 	await loadBuiltInMessages("zh-TW");
 	entry = { ...base, createdBy: { kind: "worker", agent: "former" } };
 	await show({ kind: "standing", taskId: "book", id: "source" }, true);
-	expect(text()).toContain("former 登記");
-	expect(text()).toContain("你把這筆待辦從 Scribe 改派給 Gawain");
+	expect(text()).not.toContain("Created by");
+	expect(text()).toContain(
+		t("Created by {name} · {date}", { name: "former", date: when(at, "UTC") }),
+	);
+	expect(text()).toContain(
+		t(
+			"{name} reassigned this to-do from {previous} to {assignee} without waking them.",
+			{ name: t("You"), previous: "Scribe", assignee: "Gawain" },
+		),
+	);
 	expect(historyReads().map((u) => u.pathname)).toEqual([
 		"/api/tasks/book/todos/source/assignments",
 	]);
@@ -304,7 +313,7 @@ test("denied discussion never opens history; late history cannot return after a 
 		path.endsWith("/discussion") ? json({}, 404) : undefined;
 	await show(result, true);
 	await page.act(() => delayed.resolve(json(firstPage)));
-	expect(text()).not.toContain("Merlin");
+	expect(text()).not.toContain("Guide");
 	expect(text()).not.toContain("Scribe");
 	expect(historyReads()).toHaveLength(1);
 });
