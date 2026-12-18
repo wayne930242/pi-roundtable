@@ -317,11 +317,8 @@ export class WorkHandoff {
 					requestId,
 					recheck,
 					veto: guard.veto,
-					...(task.standing &&
-						!repeatStanding && {
-							confirmStandingOnce,
-							checkSession: sessionCheck(this.admission),
-						}),
+					checkSession: sessionCheck(this.admission),
+					...(task.standing && !repeatStanding && { confirmStandingOnce }),
 				},
 			);
 			return json({

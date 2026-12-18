@@ -10,8 +10,9 @@ describeDb(
 	() => {
 		for (const mode of ["draft", "campaign draft", "standing repeat"]) {
 			const repeat = mode === "standing repeat";
-			for (const logout of [false, true]) {
-				test(`${mode}: ${logout ? "logout prevents delivery" : "live session delivers once"}`, async () => {
+			for (const login of ["live", "logout", "replacement"]) {
+				const logout = login !== "live";
+				test(`${mode}: ${login} ${logout ? "prevents delivery" : "delivers once"}`, async () => {
 					const app = await bootLogin(mode !== "draft");
 					try {
 						const sessions = new WebSessions(app.host.context.database(), {
@@ -84,8 +85,13 @@ describeDb(
 										// Publication follows the committed handoff. End the login from a
 										// separate store after the last asynchronous surface authorization.
 										if (!published || crossed) return;
-										if (logout && !(await sessions.end(token)))
-											throw Error("logout failed");
+										if (logout) {
+											if (!(await sessions.end(token)))
+												throw Error("logout failed");
+											// A fresh login for the same owner cannot authorize the old request.
+											if (login === "replacement")
+												await sessions.create(app.actor("owner"), app.owner);
+										}
 										crossed = app.turns.length === before;
 									},
 								});
