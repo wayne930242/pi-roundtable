@@ -463,6 +463,62 @@ test("item, sibling and main drafts stay separate; Files returns to the exact it
 	expect(posts).toEqual([]);
 });
 
+test("Files cannot inherit an assignment page or restore one after access changes", async () => {
+	await boot(390);
+	entry = { ...base, createdBy: { kind: "worker", agent: "private-writer" } };
+	const log = `${item}/assignments`;
+	const late = Promise.withResolvers<Response>();
+	read = (path, query) =>
+		path !== log
+			? undefined
+			: query.has("cursor")
+				? late.promise
+				: json({
+						assignments: [
+							{
+								assignmentVersion: 2,
+								actor: { kind: "owner" },
+								previousAssignee: "private-previous",
+								assignee: "scribe",
+								at,
+							},
+						],
+						more: true,
+						cursor: "earlier",
+					});
+	await click(base.title);
+	expect(text()).toContain("private-writer");
+	expect(text()).toContain("private-previous");
+	await click("Load earlier assignments");
+	reads.length = 0;
+	await page.act(() => navigate("workspace"));
+	await page.act(() => Bun.sleep(20));
+	expect(reads.some((u) => u.pathname.endsWith("/assignments"))).toBe(false);
+	expect(text()).not.toContain("private-writer");
+	expect(text()).not.toContain("private-previous");
+	read = (path) => (path === log ? json({}, 404) : undefined);
+	await page.click(find(".topbar .work-back"));
+	await page.act(() =>
+		late.resolve(
+			json({
+				assignments: [
+					{
+						assignmentVersion: 1,
+						actor: entry.createdBy,
+						previousAssignee: null,
+						assignee: "private-previous",
+						at,
+					},
+				],
+				more: false,
+			}),
+		),
+	);
+	expect(text()).toContain("Assignment history unavailable.");
+	expect(text()).not.toContain("private-previous");
+	expect(posts).toEqual([]);
+});
+
 test("a standing item is read under its board, not the latest campaign; old hosts have no controls or probes", async () => {
 	await boot(1440, "task:book", "standing");
 	await click(base.title);
