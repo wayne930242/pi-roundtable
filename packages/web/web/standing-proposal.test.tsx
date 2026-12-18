@@ -521,6 +521,7 @@ test("a lost response is reconciled by exact reads, not another confirmation", a
 			? json({
 					settings: {
 						...posts[0]?.body,
+						assignmentVersion: 5,
 						id: "proposal",
 						taskId: "audit",
 						timeZone: "Asia/Taipei",
@@ -533,6 +534,26 @@ test("a lost response is reconciled by exact reads, not another confirmation", a
 	expect(posts).toHaveLength(1);
 	expect(reads).toContain(`${root}/standing`);
 	expect(button(confirm)).toBeUndefined();
+	expect(text()).toContain("Standing task confirmed.");
+	task = {
+		...base,
+		standingPending: undefined,
+		standing: true,
+		assignmentVersion: 5,
+		version: 6,
+		assignee: "proof",
+		description: "Check every table. Do not send.",
+	};
+	const saved = override;
+	const todos = [item("Transferred", { status: "pending" })];
+	override = (path, query) =>
+		path === `${root}/todos` ? json({ todos, more: false }) : saved(path, query);
+	await page.act(() => tapFrame({ type: "changed" }));
+	expect(get(".todo-board")?.textContent).toContain("Transferred");
+	expect(get(".standing-overview")?.textContent).toContain(task.description);
+	expect(button("Continue manually")).toBeDefined();
+	expect(get(".standing-proposals")).toBeNull();
+	expect(posts).toHaveLength(1);
 });
 test("an exact recheck beats the cached listing; a spent request cannot be confirmed", async () => {
 	await boot();
@@ -616,6 +637,7 @@ test("no retry on a lost response even if the exact request is still pending; la
 			? json({
 					settings: {
 						...posts[0]?.body,
+						assignmentVersion: 5,
 						source: "second",
 						id: "proposal",
 						taskId: "audit",
