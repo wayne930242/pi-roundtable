@@ -21,6 +21,7 @@ import { type ConsolePresentation, message } from "../features.ts";
 import { json } from "../http.ts";
 import { bodyOf, HttpError, requiredText } from "./api-http.ts";
 import { fileResponse, isFileId, safeName } from "./files.ts";
+import type { sessionCheck } from "./owner-task.ts";
 import {
 	conflict,
 	invalid,
@@ -35,6 +36,7 @@ import {
 interface Claim extends TaskGuard {
 	owner: Speaker;
 	book: TaskLedgerView;
+	checkSession: ReturnType<typeof sessionCheck>;
 	watchWork(pin?: boolean): void;
 }
 
@@ -267,6 +269,7 @@ export class TaskConversations {
 						from: conversationId,
 						text,
 						requestId,
+						checkSession: claim.checkSession,
 						recheck,
 						veto: claim.veto,
 					}),
@@ -296,6 +299,7 @@ export class TaskConversations {
 					requestId,
 					version: task.version,
 					resume: op.action === "resume",
+					checkSession: claim.checkSession,
 					recheck,
 					veto: claim.veto,
 				},

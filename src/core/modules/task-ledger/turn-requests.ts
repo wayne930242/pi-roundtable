@@ -112,6 +112,7 @@ export function turnGuard(
 		unattended: !!opening?.scheduled,
 		async reserve(principal, taskId, id, requestId, admission) {
 			const lease = opening?.lease ?? crypto.randomUUID();
+			const checkSession = opening?.checkSession ?? admission?.checkSession;
 			const lock = async (
 				tx: TransactionSQL,
 				actor: Actor,
@@ -227,9 +228,9 @@ export function turnGuard(
 						// still settles its lease but must never stage a campaign.
 						if (
 							handle &&
-							opening?.checkSession &&
+							checkSession &&
 							!dispatch?.cancelled() &&
-							!(await opening.checkSession(tx))
+							(await checkSession(tx)) !== true
 						)
 							throw new TaskLedgerError("denied");
 						let staged = false;

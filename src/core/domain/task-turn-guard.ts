@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { TransactionSQL } from "bun";
 import type { IdentityRef } from "../identity/principal-types.ts";
 import type { TaskTurnLease } from "../plugin-api/task-conversation.ts";
 
@@ -28,6 +29,7 @@ export interface TaskReservation {
 export interface TaskAdmission {
 	version: number;
 	resume: boolean;
+	checkSession?(tx: TransactionSQL): Promise<boolean>;
 	recheck(): Promise<void>;
 	veto(): boolean;
 }

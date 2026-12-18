@@ -1,3 +1,4 @@
+import type { TransactionSQL } from "bun";
 import type { TranscriptEntry, TurnResult } from "../domain/conversation.ts";
 import type { AgentTurnScope, ChannelKey } from "../domain/sessions.ts";
 import type { Speaker } from "../identity/speakers.ts";
@@ -51,6 +52,8 @@ export type OpenTaskConversation = {
 			requestId: string;
 			version: number;
 			resume: boolean;
+			/** Lock the original surface login in the dispatch transaction. Only true permits dispatch. */
+			checkSession?(tx: TransactionSQL): Promise<boolean>;
 			recheck(): Promise<void>;
 			veto(): boolean;
 		},
