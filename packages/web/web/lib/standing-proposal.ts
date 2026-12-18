@@ -1,4 +1,5 @@
 import {
+	useCallback,
 	useLayoutEffect,
 	useMemo,
 	useRef,
@@ -75,7 +76,11 @@ export function useStandingProposal(
 		scope: typeof scope;
 		row: StandingRequestView;
 	}>();
-	const [message, report] = useState<{ scope: typeof scope; text: string }>();
+	const [message, report] = useState<{
+		scope: typeof scope;
+		text: string;
+		retryId?: string;
+	}>();
 	const write = useSyncExternalStore(board.changed.subscribe, () =>
 		id ? board.standingWrites.get(id) : undefined,
 	);
@@ -87,7 +92,40 @@ export function useStandingProposal(
 				rows: await inbox(scope.grant, id, signal),
 			});
 	}, [scope]);
-	const failed = useRead(grant, cause, load, set);
+	const active = useCallback(() => {
+		const route = currentRoute();
+		return (
+			route.pane === "tasks" &&
+			route.key === routeKey &&
+			grant.active() &&
+			!board.unavailable.has(key) &&
+			board.revocations.get(key) === token
+		);
+	}, [routeKey, grant, board, key, token]);
+	const retries = board.standingRetries;
+	const keys = retries.get(key);
+	const receive = useCallback(
+		(result: NonNullable<typeof held>) => {
+			if (!active() || retries.get(key) !== keys) return;
+			if (keys?.size) {
+				for (const row of result.rows) {
+					if (row.agent !== null) continue;
+					const cid = row.conversationId ?? undefined;
+					const retryId = keys.get(cid);
+					if (!retryId) continue;
+					keys.delete(cid);
+					report((notice) =>
+						notice?.scope === result.scope && notice.retryId === retryId
+							? undefined
+							: notice,
+					);
+				}
+			}
+			set(result);
+		},
+		[active, retries, key, keys],
+	);
+	const failed = useRead(grant, cause, load, receive);
 	const rows = !failed && held?.scope === scope ? held.rows : undefined;
 	const selected = selection?.scope === scope ? selection.row : undefined;
 	const editing =
@@ -119,18 +157,7 @@ export function useStandingProposal(
 			select(undefined);
 	}, [selection, scope, failed, rows, editing]);
 	if (!id || !task || !book) return;
-	const current = () => {
-		const route = currentRoute();
-		return (
-			latest.current === epoch &&
-			route.pane === "tasks" &&
-			route.key === routeKey &&
-			grant.active() &&
-			!board.unavailable.has(key) &&
-			board.revocations.get(key) === token
-		);
-	};
-	const retries = board.standingRetries;
+	const current = () => latest.current === epoch && active();
 	function finish(operation: StandingAction, found = false) {
 		if (operation.action !== "request")
 			board.standingDrafts.delete(operation.request.id);
@@ -220,6 +247,7 @@ export function useStandingProposal(
 				}
 			}
 			let text = t("Check the request. No change was sent again.");
+			let retryId: string | undefined;
 			if (operation.action === "request") {
 				// The initiation key is not the request id. Never mint a second key
 				// just because the complete inbox is still missing this origin.
@@ -236,10 +264,12 @@ export function useStandingProposal(
 					retries.get(key)?.delete(conversationId);
 					uncertain = false;
 				} else if (recheck) {
-					const keys =
-						retries.get(key) ?? new Map<string | undefined, string>();
-					keys.set(conversationId, requestId);
-					retries.set(key, keys);
+					// Even a recheck of the same UUID invalidates older inbox reads.
+					retries.set(
+						key,
+						new Map(retries.get(key)).set(conversationId, requestId),
+					);
+					retryId = requestId;
 					uncertain = false;
 					text = t(
 						"No matching request was found. You can retry the original request.",
@@ -275,7 +305,7 @@ export function useStandingProposal(
 				select(undefined);
 				set(undefined);
 			}
-			report({ scope, text });
+			report({ scope, text, retryId });
 		} catch (error) {
 			if (!current()) return;
 			if (error instanceof ApiFailure && error.status === 404) {

@@ -229,12 +229,14 @@ export async function submitStanding(
 		if (retryingRequest) {
 			const fresh = await inbox(grant, task.id, signal);
 			check(live());
-			if (
-				fresh.some(
-					(row) => row.conversationId === (body.conversationId ?? null),
-				)
-			)
+			const pending = fresh.find(
+				(row) => row.conversationId === (body.conversationId ?? null),
+			);
+			if (pending) {
+				// A knight's proposal blocks a new request but cannot acknowledge ours.
+				check(pending.agent === null);
 				return "found";
+			}
 			if (body.conversationId) {
 				const history = await campaigns(grant, detail, signal);
 				check(
