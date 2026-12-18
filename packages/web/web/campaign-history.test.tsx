@@ -3,15 +3,19 @@ import { partial } from "pi-roundtable/testing";
 import { APP_PROTOCOL_VERSION, type TaskDetailView } from "../src/api-types.ts";
 import { App } from "./app.tsx";
 import {
-	at,
 	base,
+	campaignRead,
+	closedHead,
 	closedLatest,
+	config,
 	first,
+	json,
 	last,
 	latest,
 	next,
 	old,
 	report,
+	rooms,
 	root,
 	row,
 	running,
@@ -25,7 +29,6 @@ import { hrefFor, navigate } from "./lib/router.ts";
 import { type AppConnection, setConnection } from "./lib/socket.ts";
 import { viewport } from "./workspace-fixture.tsx";
 
-const json = (body: unknown, status = 200) => Response.json(body, { status });
 const get = (selector: string) =>
 	page.container.querySelector<HTMLElement>(selector);
 const button = (name: string) =>
@@ -125,38 +128,8 @@ async function boot(
 		const url = new URL(raw, "http://localhost/");
 		const path = url.pathname.slice(1);
 		const query = url.searchParams;
-		if (path === "api/config")
-			return json({
-				title: "Work",
-				timeZone: "UTC",
-				mountPath: "/app",
-				panes: ["rooms", "workspace"],
-				tier: "owner",
-				app: {
-					protocol: "test",
-					surface: "app",
-					home: "chats",
-					taskWorkspace: true,
-					openCoordinator: true,
-				},
-			});
-		if (path === "api/rooms")
-			return json({
-				rooms: [
-					{
-						key: "app:agent.guide",
-						name: "guide",
-						kind: "agent",
-						displayName: "Guide",
-						home: true,
-						coordinator: true,
-						mode: { yolo: false, longRunning: false },
-					},
-				],
-				hidden: [],
-				pins: [],
-				folders: [],
-			});
+		if (path === "api/config") return json(config);
+		if (path === "api/rooms") return json(rooms);
 		if (path === "api/workspace") return json({ roots: [] });
 		if (new Headers(init?.headers).get("x-task-principal") !== "owner")
 			return json({}, 403);
@@ -165,52 +138,7 @@ async function boot(
 			return send();
 		}
 		reads.push(raw);
-		const override = read(path, query);
-		if (override) return override;
-		if (path === "api/tasks")
-			return json({
-				tasks: [task],
-				rules: [{ name: "scribe", displayName: "Scribe" }],
-				more: false,
-				...(campaigns && { campaigns: true }),
-				...(task.standing && { standing: true }),
-			});
-		if (path === "api/tasks/status") return json({ cards: [] });
-		if (path === "api/tasks/entry") return json(task);
-		if (path === root) {
-			if (query.has("query"))
-				return json({
-					...last,
-					matches: query.has("includeClosings") ? 1 : 0,
-					campaigns: query.has("includeClosings") ? last.campaigns : [],
-				});
-			return json(query.has("cursor") ? last : first);
-		}
-		for (const link of [old, latest, next]) {
-			if (path === `${root}/${link.conversationId}`)
-				return json({
-					// The prepared but unused first link does not count as an outing.
-					...row(link, task.sessions.indexOf(link)),
-					total: task.sessions.length - 1,
-					closing: link === old ? report : null,
-				});
-			if (path === `api/tasks/entry/sessions/${link.conversationId}/history`)
-				return json({
-					session: link,
-					...(link === old && campaigns && { campaignClosed: true }),
-					messages: [
-						{
-							id: "reply",
-							turnId: "t",
-							role: "assistant",
-							text: `Thread ${link.conversationId}`,
-							at,
-							files: [],
-						},
-					],
-				});
-		}
-		return json({ entries: [], more: false });
+		return read(path, query) ?? campaignRead(path, query, task, campaigns);
 	}) as typeof fetch);
 	restore = () => mock.mockRestore();
 	await page.render(<App />);
@@ -391,6 +319,53 @@ test("closing while composing preserves unclassified text without choosing or di
 	);
 	expect(posts).toEqual([]);
 });
+
+for (const key of ["latest", "campaigns:entry:latest"])
+	test(`a closed first page retires ordinary speech before the history tail on ${key}`, async () => {
+		await boot(1440, key);
+		await type(".task-detail textarea", "Unclassified question");
+		const stale = button("Wake and send");
+		if (!stale) throw new Error("Missing ordinary send");
+		const head = Promise.withResolvers<Response>();
+		const tail = Promise.withResolvers<Response>();
+		let closed = false;
+		read = (path, query) => {
+			if (path.endsWith("/latest/history"))
+				return query.has("after") ? tail.promise : head.promise;
+			if (closed && path === `${root}/latest`) return json(closedLatest);
+		};
+		await page.act(() => tapFrame({ type: "changed" }));
+		closed = true;
+		await page.act(() => head.resolve(json(closedHead)));
+		try {
+			expect(reads.some((path) => path.includes("after=tail"))).toBeTrue();
+			expect(page.container.textContent).not.toContain("Partial history");
+			send = () => json({}, 409);
+			await page.click(stale);
+			expect(posts).toEqual([]);
+			noOrdinarySend();
+			expect(button("Follow up in campaign 2")?.textContent).toBeUndefined();
+		} finally {
+			await page.act(() =>
+				tail.resolve(
+					json({ session: latest, messages: [], campaignClosed: true }),
+				),
+			);
+		}
+		read = (path) => {
+			if (path.endsWith("/latest/history"))
+				return json({ session: latest, messages: [], campaignClosed: true });
+			if (path === `${root}/latest`) return json(closedLatest);
+		};
+		await page.act(() => tapFrame({ type: "changed" }));
+		noOrdinarySend();
+		await click("Follow up in campaign 2");
+		await click("Restore draft");
+		expect(
+			(get(".campaign-footer textarea") as HTMLTextAreaElement).value,
+		).toBe("Unclassified question");
+		expect(posts).toEqual([]);
+	});
 
 test("a closing on a later history page wins over a delayed campaign record on either route", async () => {
 	await boot(390, "campaigns:entry:latest");

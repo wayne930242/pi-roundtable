@@ -62,6 +62,19 @@ export const closedLatest = {
 	closed: true,
 	closing: { ...report, ...latest },
 };
+export const closedHead = {
+	session: latest,
+	campaignClosed: true,
+	next: "tail",
+	messages: Array.from({ length: 25 }, (_, i) => ({
+		id: `past${i}`,
+		turnId: `t${i}`,
+		role: "assistant",
+		text: `Partial history ${i}`,
+		at,
+		files: [],
+	})),
+};
 export const running = (requestId: string) => ({
 	...old,
 	status: "running",
@@ -73,3 +86,89 @@ export const running = (requestId: string) => ({
 	title: "Numbers",
 	readOnly: false,
 });
+
+export const json = (body: unknown, status = 200) =>
+	Response.json(body, { status });
+
+export function campaignRead(
+	path: string,
+	query: URLSearchParams,
+	task: TaskDetailView,
+	campaigns: boolean,
+) {
+	if (path === "api/tasks")
+		return json({
+			tasks: [task],
+			rules: [{ name: "scribe", displayName: "Scribe" }],
+			more: false,
+			...(campaigns && { campaigns: true }),
+			...(task.standing && { standing: true }),
+		});
+	if (path === "api/tasks/status") return json({ cards: [] });
+	if (path === "api/tasks/entry") return json(task);
+	if (path === root) {
+		if (query.has("query"))
+			return json({
+				...last,
+				matches: query.has("includeClosings") ? 1 : 0,
+				campaigns: query.has("includeClosings") ? last.campaigns : [],
+			});
+		return json(query.has("cursor") ? last : first);
+	}
+	for (const link of [old, latest, next]) {
+		if (path === `${root}/${link.conversationId}`)
+			return json({
+				// The prepared but unused first link does not count as an outing.
+				...row(link, task.sessions.indexOf(link)),
+				total: task.sessions.length - 1,
+				closing: link === old ? report : null,
+			});
+		if (path === `api/tasks/entry/sessions/${link.conversationId}/history`)
+			return json({
+				session: link,
+				...(link === old && campaigns && { campaignClosed: true }),
+				messages: [
+					{
+						id: "reply",
+						turnId: "t",
+						role: "assistant",
+						text: `Thread ${link.conversationId}`,
+						at,
+						files: [],
+					},
+				],
+			});
+	}
+	return json({ entries: [], more: false });
+}
+
+export const config = {
+	title: "Work",
+	timeZone: "UTC",
+	mountPath: "/app",
+	panes: ["rooms", "workspace"],
+	tier: "owner",
+	app: {
+		protocol: "test",
+		surface: "app",
+		home: "chats",
+		taskWorkspace: true,
+		openCoordinator: true,
+	},
+};
+export const rooms = {
+	rooms: [
+		{
+			key: "app:agent.guide",
+			name: "guide",
+			kind: "agent",
+			displayName: "Guide",
+			home: true,
+			coordinator: true,
+			mode: { yolo: false, longRunning: false },
+		},
+	],
+	hidden: [],
+	pins: [],
+	folders: [],
+};
