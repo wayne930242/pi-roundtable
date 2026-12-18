@@ -22,6 +22,7 @@ import {
 	runnerHost,
 } from "../../testing/fixtures/runner-host.ts";
 import { registeredTools, toolNamed } from "../../testing/run-tool.ts";
+import { ledgerService } from "./service.ts";
 import { ledgerTools } from "./session-tools.ts";
 
 type Host = Awaited<ReturnType<typeof draftHost>>;
@@ -126,6 +127,84 @@ const create = { action: "create", title: "PRIVATE_NEW" };
 
 describeDb("Pi todo", () => {
 	afterEach(shutdown);
+	for (const end of [
+		"resume",
+		"complete",
+		"close",
+		"manual archive",
+	] as const) {
+		test(`idle campaign keeps unresolved progress past 30 days until ${end}`, async () => {
+			const h = await boot();
+			const { task, conversationId } = await seed(h);
+			const progress =
+				end === "complete" || end === "manual archive"
+					? { status: "waiting", who: "Ada", what: "date" }
+					: { status: "blocked", text: "missing date" };
+			const read = await pi(h, [
+				create,
+				(input) => ({
+					action: "report",
+					id: value(input, -1).id,
+					version: 1,
+					...progress,
+				}),
+			]);
+			await (await h.open(conversationId)).run("check");
+			const item = value(read().last, 1);
+			expect(item.progress).toEqual(progress);
+			const [card] =
+				await h.sql`SELECT status FROM ledger_status_cards WHERE conversation_id=${conversationId}`;
+			expect(card?.status).toBe("idle");
+			const { sweep } = ledgerService(h.sql, {
+				server: h.server,
+				identity: h.identity,
+				campaigns: true,
+			});
+			async function afterInactivity() {
+				const before = h.runtime.turns.length;
+				await sweep(
+					{ all: async () => [] },
+					h.queue,
+					new Date(Date.now() + 31 * 86_400_000),
+				);
+				expect(h.runtime.turns).toHaveLength(before);
+				return (await h.book.get(task.id))?.status;
+			}
+			expect(await afterInactivity()).toBe("open");
+			if (end === "manual archive") {
+				expect((await h.book.change(task, { kind: "archive" })).status).toBe(
+					"archived",
+				);
+				return;
+			}
+			h.runtime.during = async ({ agent, channel, speaker }) => {
+				const view = h.ledger.forTurn({ agent, channel, speaker });
+				if (end === "close") {
+					expect(
+						await view.closeCampaign?.({
+							result: "paused",
+							evidence: "notes",
+							unfinished: [item.title],
+						}),
+					).toBeDefined();
+				} else if (end === "complete") {
+					expect(await view.completeTodo?.(item, "done")).toMatchObject({
+						result: "done",
+						progress,
+					});
+				} else {
+					expect(
+						await view.reportTodo?.(item, {
+							status: "working",
+							text: "resumed",
+						}),
+					).toMatchObject({ progress: { status: "working" } });
+				}
+			};
+			await (await h.open(conversationId)).run(end);
+			expect(await afterInactivity()).toBe("archived");
+		});
+	}
 	test("campaign self-registration, paging, progress and completion retry survive a new host", async () => {
 		const team = crypto.randomUUID();
 		const h = await boot(team);
