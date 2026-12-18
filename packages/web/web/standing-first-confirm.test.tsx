@@ -5,7 +5,7 @@ import { store } from "./lib/app-store.ts";
 import { ConfigContext } from "./lib/config.ts";
 import { tapFrame } from "./lib/frame-taps.ts";
 import { loadKit } from "./lib/kit.ts";
-import { setRouting, useRoute } from "./lib/router.ts";
+import { navigate, setRouting, useRoute } from "./lib/router.ts";
 import { useWorkNavigation, WorkContext } from "./lib/work-return.ts";
 import TaskBoardPage from "./pages/task-board.tsx";
 import { config, viewport } from "./workspace-fixture.tsx";
@@ -65,7 +65,7 @@ afterAll(async () => {
 	await page.unmount();
 	await releaseDom();
 });
-async function boot(changed = true, width = 1440) {
+async function boot(changed = true, width = 1440, pending?: Promise<Response>) {
 	viewport(width);
 	window.history.replaceState(null, "", "/app/tasks/task%3Aentry");
 	store.dispatch({
@@ -85,6 +85,8 @@ async function boot(changed = true, width = 1440) {
 		if (init?.method === "POST") {
 			const body = JSON.parse(String(init.body));
 			posts.push({ path, body });
+			if (pending && path === `${root}/start`) return pending;
+			if (path.endsWith("/stop")) return Response.json({ stopped: true });
 			if (path === root && body.change.kind === "edit") {
 				task = {
 					...task,
@@ -105,8 +107,11 @@ async function boot(changed = true, width = 1440) {
 				standing: true,
 			});
 		if (path === "api/tasks/status") return Response.json({ cards: [] });
-		if (path.startsWith(`${root}/sessions/scheduled/history?`))
-			return Response.json({ session: task.sessions[0], messages: [] });
+		for (const session of task.sessions)
+			if (
+				path.startsWith(`${root}/sessions/${session.conversationId}/history?`)
+			)
+				return Response.json({ session, messages: [] });
 		return Response.json({ entries: [], more: false });
 	}) as typeof fetch);
 	restore = () => fetcher.mockRestore();
@@ -150,6 +155,54 @@ for (const width of [390, 1440])
 				body: { ...submission(4).body, confirmStandingOnce: review },
 			},
 		]);
+	});
+for (const changed of [true, false])
+	test(`manual opening from a scheduled route follows only its own Stop target (changed: ${changed})`, async () => {
+		const pending = Promise.withResolvers<Response>();
+		await boot(changed, 1440, pending.promise);
+		const scheduled = {
+			taskId: task.id,
+			agent: "scribe",
+			assignmentVersion: 3,
+			conversationId: "scheduled",
+			createdAt: task.createdAt,
+		};
+		const manual = { ...scheduled, conversationId: "manual" };
+		task = { ...task, sessions: [scheduled] };
+		await page.act(() => tapFrame({ type: "changed" }));
+		await page.act(() => navigate("tasks", "scheduled"));
+		await click("Start");
+		if (changed) await click(confirm);
+		expect(posts[0]?.path).toBe(`${root}/start`);
+		try {
+			task = {
+				...task,
+				version: 5,
+				standingReview: undefined,
+				sessions: [
+					scheduled,
+					manual,
+					{ ...scheduled, conversationId: "later" },
+				],
+				work: { initial: { ...manual, version: 4, document: description } },
+			};
+			await page.act(() => tapFrame({ type: "changed" }));
+			expect(window.location.pathname).toBe("/app/tasks/manual");
+			await click("Stop");
+			expect(posts[1]).toEqual({
+				path: `${root}/sessions/manual/stop`,
+				body: {
+					assignmentVersion: 3,
+					requestId: (posts[0]?.body as { requestId: string }).requestId,
+				},
+			});
+		} finally {
+			await page.act(() =>
+				pending.resolve(
+					Response.json({ session: manual, version: 5, status: "stopped" }),
+				),
+			);
+		}
 	});
 test("a scheduled conversation does not consume the standing draft's first manual start", async () => {
 	await boot();
