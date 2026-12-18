@@ -351,6 +351,8 @@ export interface WebConsoleOptions {
 		home?: "rooms" | "chats";
 		/** At the app root, open the listed coordinator's room if available; otherwise show `home`. */
 		openCoordinator?: boolean;
+		/** On an enabled task workspace, show the old home list with a link to the board. */
+		legacyNavigation?: boolean;
 	};
 	/** Text a relayed message begins with, taken off the owner's words; default the remote MCP note. */
 	relayNotes?: readonly string[];
@@ -421,6 +423,7 @@ export interface ResolvedOptions {
 	look: "modern" | "camelot";
 	home: "rooms" | "chats";
 	openCoordinator: boolean;
+	legacyNavigation: boolean;
 	relayNotes: readonly string[];
 	exclude:
 		| ((key: ChannelKey, record?: ConversationRecord) => boolean)

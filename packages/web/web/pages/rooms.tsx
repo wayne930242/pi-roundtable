@@ -1,6 +1,7 @@
 import { lazy, memo, type ReactNode, Suspense, useMemo, useRef } from "react";
 import { isStartOver, type RoomView } from "../../src/api-types.ts";
 import { Icon } from "../components/icons.tsx";
+import { LedgerLink } from "../components/ledger-link.tsx";
 import { ReadReveal, useReadSwipe } from "../components/read-swipe.tsx";
 import { RoomPicture } from "../components/room-picture.tsx";
 import { Empty } from "../components/states.tsx";
@@ -385,6 +386,7 @@ function PlainRoomsPage(props: RoomsPageProps) {
 			<header className="page-head">
 				<h1>{t("Rooms")}</h1>
 				<div className="actions">
+					<LedgerLink />
 					<button
 						type="button"
 						className="header-button search-button"

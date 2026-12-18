@@ -27,6 +27,12 @@ export function legacyCases(fixture: () => BoardFixture, config: ConfigView) {
 			if (width < 1024) await page.click(find('.room-head a[href="/app/"]'));
 			await page.click(find('.chats-top a[href="/app/tasks"]'));
 			expect(find(".task-index")?.textContent).toContain("Write copy");
+			expect(find(".task-return")?.textContent).toContain("Back");
+			await page.click(find(".task-return"));
+			expect(find(".chat-list")).not.toBeNull();
+			await page.click(find('.chats-top a[href="/app/tasks"]'));
+			await page.click(find(".task-index .task-row"));
+			expect(page.container.textContent).toContain("Reply B");
 			expect(posts).toEqual([]);
 		});
 		test(`legacy navigation at ${width}: exact session bookmark`, async () => {

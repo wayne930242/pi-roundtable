@@ -23,7 +23,11 @@ const principal = (who: string) => `web-status-${who}`;
 const changed = ofType("task_status_changed");
 const secret = 'private-"knight"\n💡';
 
-async function boot({ ledger = true, openCoordinator = true, legacyNavigation = false } = {}) {
+async function boot({
+	ledger = true,
+	openCoordinator = true,
+	legacyNavigation = false,
+} = {}) {
 	const dataDir = mkdtempSync(join(tmpdir(), "web-status-"));
 	const socket = join(dataDir, "app.sock");
 	const assetDir = join(dataDir, "assets");
@@ -615,11 +619,15 @@ describeDb("hosts without a task workspace", () => {
 	test("legacy navigation preserves the ledger only for admitted owners", async () => {
 		const app = await boot({ legacyNavigation: true });
 		try {
-			expect(await app.config()).toMatchObject({openCoordinator: true, taskWorkspace: true, legacyNavigation: true});
+			expect(await app.config()).toMatchObject({
+				openCoordinator: true,
+				taskWorkspace: true,
+				legacyNavigation: true,
+			});
 			expect((await rest(app, "tasks/status")).status).toBe(200);
 			for (const who of ["member", "admin"]) {
 				expect(await app.config(who)).not.toHaveProperty("legacyNavigation");
-				expect((await rest(app, "tasks/status", {who})).status).toBe(404);
+				expect((await rest(app, "tasks/status", { who })).status).toBe(404);
 			}
 			app.gate(true);
 			expect(await app.config()).not.toHaveProperty("legacyNavigation");
@@ -628,7 +636,12 @@ describeDb("hosts without a task workspace", () => {
 		}
 	}, 30_000);
 
-	for (const off of [{ ledger: false }, { openCoordinator: false }, {ledger: false, legacyNavigation: true}, {openCoordinator: false, legacyNavigation: true}]) {
+	for (const off of [
+		{ ledger: false },
+		{ openCoordinator: false },
+		{ ledger: false, legacyNavigation: true },
+		{ openCoordinator: false, legacyNavigation: true },
+	]) {
 		test(`${JSON.stringify(off)} keeps the old config, socket and rooms`, async () => {
 			const app = await boot(off);
 			try {

@@ -68,6 +68,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	const phone = useMedia("(max-width: 1023px)");
 	const config = useConfig();
 	const mainLabel = useSelector((state) => {
+		if (config.app?.legacyNavigation) return t("Back");
 		const key = listedCoordinator(state);
 		const view = key ? state.rooms[key]?.view : undefined;
 		return view?.displayName || view?.name || t("Back");

@@ -184,7 +184,10 @@ export function resolveOptions(options: WebConsoleOptions): ResolvedOptions {
 	const look = options.appearance?.look ?? "modern";
 	if (look !== "modern" && look !== "camelot")
 		fail("appearance.look must be modern or camelot");
-	const { openCoordinator = false } = options.appearance ?? {};
+	const { openCoordinator = false, legacyNavigation = false } =
+		options.appearance ?? {};
+	if (typeof legacyNavigation !== "boolean")
+		fail("appearance.legacyNavigation must be a boolean");
 	if (typeof openCoordinator !== "boolean")
 		fail("appearance.openCoordinator must be a boolean");
 	const home = options.appearance?.home ?? "rooms";
@@ -230,6 +233,7 @@ export function resolveOptions(options: WebConsoleOptions): ResolvedOptions {
 		look,
 		home,
 		openCoordinator,
+		legacyNavigation,
 		relayNotes: options.relayNotes ?? [DEFAULT_RELAY_NOTE],
 		exclude: options.exclude,
 		assetDir: options.assetDir,

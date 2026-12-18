@@ -20,6 +20,7 @@ import {
 } from "../src/api-types.ts";
 import { App } from "./app.tsx";
 import { openPage, releaseDom, type TestPage } from "./dom.ts";
+import { legacyCases } from "./legacy-navigation.cases.ts";
 import { api } from "./lib/api.ts";
 import { store } from "./lib/app-store.ts";
 import { tapFrame } from "./lib/frame-taps.ts";
@@ -27,7 +28,6 @@ import { loadKit } from "./lib/kit.ts";
 import { loadBuiltInMessages } from "./lib/messages.ts";
 import { navigate } from "./lib/router.ts";
 import { type AppConnection, setConnection } from "./lib/socket.ts";
-import { legacyCases } from "./legacy-navigation.cases.ts";
 import { recoveryCases } from "./task-board-recovery.cases.ts";
 import { stopCases } from "./task-board-stop.cases.ts";
 

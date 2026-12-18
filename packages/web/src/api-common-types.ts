@@ -38,6 +38,8 @@ export interface ConfigView {
 		openCoordinator?: true;
 		/** The signed-in owner can open the task board and see conversation status. */
 		taskWorkspace?: true;
+		/** Use the configured list instead of the coordinator home and work switchers. */
+		legacyNavigation?: true;
 	};
 	/** The visitor's tier. Sent only where the host admits more than its owners (`admission: "access"`). */
 	tier?: AppTier;

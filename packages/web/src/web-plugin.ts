@@ -121,7 +121,7 @@ async function build(
 	slot: WebhooksSlot,
 ) {
 	const { services, queue, logger, env } = context;
-	const { presentation } = settings;
+	const { presentation, legacyNavigation } = settings;
 	// What the other plugins register their rooms, pages and steps in: sealed when the web service starts.
 	const webApp = new WebAppRegistry(settings.surface);
 	services.provide(WEB_APP, webApp);
@@ -256,7 +256,7 @@ async function build(
 		panes,
 		tierPanes,
 		...(access ? { access } : {}),
-		...(taskLedger && { taskGate: gate }),
+		...(taskLedger && { taskGate: gate, legacyNavigation }),
 		hosted,
 		sessionsDir: settings.sessionsDir,
 		...(team ? { team } : {}),

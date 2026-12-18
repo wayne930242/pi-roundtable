@@ -1,6 +1,11 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { ConfigView } from "../src/api-types.ts";
-import { type NavItem, ThemeButton, useViewportSize } from "./app-chrome.tsx";
+import {
+	barTitle,
+	type NavItem,
+	ThemeButton,
+	useViewportSize,
+} from "./app-chrome.tsx";
 import {
 	ActionMenuHost,
 	NoticeBell,
@@ -30,7 +35,11 @@ import {
 	translate as t,
 } from "./lib/messages.ts";
 import { GATE_ROUTES, knownPane } from "./lib/page-routes.ts";
-import { coordinatorHome, listedCoordinator } from "./lib/primary-chat.ts";
+import {
+	coordinatorHome,
+	listedCoordinator,
+	taskWorkspace,
+} from "./lib/primary-chat.ts";
 import { useRoomsSync } from "./lib/rooms-sync.ts";
 import {
 	hrefFor,
@@ -92,18 +101,6 @@ export function App() {
 	);
 }
 
-/** What the back bar of a page other than the home calls it. */
-function barTitle(
-	pane: string,
-	items: readonly NavItem[],
-	current: string,
-	fallback: string,
-): string {
-	if (pane === "hidden") return t("Hidden and archived");
-	if (pane === "arrange") return t("Folders and order");
-	return items.find((item) => item.pane === current)?.label ?? fallback;
-}
-
 function Console({ config }: { config: ConfigView }) {
 	const live = useLiveSource();
 	const route = useRoute();
@@ -139,8 +136,12 @@ function Console({ config }: { config: ConfigView }) {
 	const liveGate = useSelector((state) => state.gate);
 	const owed = liveGate ?? config.gate ?? [];
 	const gated = owed.length > 0;
-	const tasks = coordinatorHome(config) && app?.taskWorkspace === true;
-	const work = useWorkNavigation(tasks && !gated && !forbidden, route);
+	const tasks = taskWorkspace(config);
+	const work = useWorkNavigation(
+		tasks && !gated && !forbidden,
+		route,
+		app?.legacyNavigation,
+	);
 	const listing = useRoomsSync(hasApp, live.version, work?.listing);
 	const listingFailed = listing.failed;
 	const wasGated = useRef(gated);
@@ -268,7 +269,6 @@ function Console({ config }: { config: ConfigView }) {
 		// Wide enough, the chat list is a column beside the room and fills the screen with it.
 		(chats && wide && (pane === "rooms" || pane === "room"));
 	const atHome = pane === "rooms" || (pane === "room" && !route.key);
-	// The page's own bar, with the way back to the chat home.
 	const workBar =
 		work?.shared && !standalone && (pane !== "agent" || !route.key);
 	const bar = workBar || (chats && !fill && !atHome);
@@ -281,7 +281,6 @@ function Console({ config }: { config: ConfigView }) {
 					? `p/${route.key}`
 					: pane;
 
-	// A page opens at its top.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the route changing is the trigger
 	useEffect(() => {
 		stage.current?.scrollTo(0, 0);
@@ -299,6 +298,7 @@ function Console({ config }: { config: ConfigView }) {
 
 	const checking =
 		tasks &&
+		(!app?.legacyNavigation || pane === "tasks") &&
 		!forbidden &&
 		!gated &&
 		(!work || (!work.shared && pane !== "tasks" && !listing.checked));

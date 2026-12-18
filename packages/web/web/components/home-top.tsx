@@ -7,6 +7,7 @@ import { plural, translate as t } from "../lib/messages.ts";
 import { openCards } from "../lib/tab-count.ts";
 import { PersonPicture } from "./host-picture.tsx";
 import { Icon } from "./icons.tsx";
+import { LedgerLink } from "./ledger-link.tsx";
 
 /**
  * The chat home's top row: the person's own picture (their knight when they made one; the menu of their account), the cards waiting on them, the
@@ -64,6 +65,7 @@ export function HomeTop(props: { onAdd(button: HTMLElement): void }) {
 				</button>
 			) : null}
 			<span className="chats-top-end">
+				<LedgerLink />
 				{config.tier !== undefined ? (
 					<Suspense fallback={null}>
 						<NoticeBell />
