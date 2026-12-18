@@ -159,7 +159,8 @@ export interface CampaignRecord extends CampaignRow {
 	closing: TaskClosingView | null;
 }
 /** POST tasks/:id/campaign-history/:conversationId/followup or /again. */
-export interface CampaignMessage extends TaskDraftStartInput {
+export interface CampaignMessage extends TaskSessionInput {
+	requestId: string;
 	text: string;
 }
 
@@ -187,6 +188,8 @@ export interface TaskSummaryView {
 	standing?: true;
 	/** An ordinary open task has one or more pending standing requests. */
 	standingPending?: true;
+	/** When present, review description and assignee before the first manual start. */
+	standingReview?: string;
 	/** Standing tasks only. Null when no schedule remains due. */
 	nextRun?: string | null;
 	assignee: string | null;
@@ -262,6 +265,8 @@ export interface TaskSessionInput {
 /** POST tasks/:id/start for a saved draft. Do not prepare a session or resend the document. */
 export interface TaskDraftStartInput extends TaskSessionInput {
 	requestId: string;
+	/** Only on /start, after explicit approval of this revision's standingReview. */
+	confirmStandingOnce?: string;
 }
 
 export interface TaskSessionReceipt {

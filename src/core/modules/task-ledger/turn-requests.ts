@@ -173,6 +173,8 @@ export function turnGuard(
 						row.campaign_document !== null)
 				)
 					await checkOpening(tx, id);
+				if (opening?.checkSession && !(await opening.checkSession(tx)))
+					throw new TaskLedgerError("denied");
 				if (row.campaign_enabled)
 					await checkCampaignRequest(tx, actor, taskId, requestId);
 				const [inserted] =
@@ -223,6 +225,13 @@ export function turnGuard(
 						if (!current) return false;
 						// Stop and dispatch serialize on the same task lock. A cancelled start
 						// still settles its lease but must never stage a campaign.
+						if (
+							handle &&
+							opening?.checkSession &&
+							!dispatch?.cancelled() &&
+							!(await opening.checkSession(tx))
+						)
+							throw new TaskLedgerError("denied");
 						let staged = false;
 						if (handle && row.campaign_enabled) {
 							// Older hosts share this registry but cannot identify the input

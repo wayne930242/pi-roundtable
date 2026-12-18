@@ -288,7 +288,7 @@ export function useTaskWrites(
 			{ grant: Book["grant"]; requestId: string; source: TaskSummaryView }
 		>(),
 	);
-	function confirm(source: TaskSummaryView) {
+	function confirm(source: TaskSummaryView, confirmStandingOnce?: string) {
 		const requestId = crypto.randomUUID();
 		void once(
 			`opening:${source.id}`,
@@ -300,7 +300,11 @@ export function useTaskWrites(
 					const result = await grant.access<TaskTurnView>(
 						`${taskPath(source.id)}/start`,
 						undefined,
-						{ ...revision(source), requestId },
+						{
+							...revision(source),
+							requestId,
+							...(confirmStandingOnce && { confirmStandingOnce }),
+						},
 					);
 					return (
 						currentAssignment(source, result.session) &&
@@ -320,7 +324,15 @@ export function useTaskWrites(
 			},
 		);
 	}
-	function handoff(input: DocumentWrite, accepted: () => void) {
+	function confirmStanding(review: string) {
+		if (
+			current() &&
+			task?.standingReview === review &&
+			authorized(`task:${task.id}`)
+		)
+			confirm(task, review);
+	}
+	function handoff(input: DocumentWrite, accepted: (review?: string) => void) {
 		const resource = input.original
 			? `task:${input.original.id}`
 			: input.branch?.key;
@@ -333,8 +345,8 @@ export function useTaskWrites(
 			async () => {
 				const saved = await persistDocument(grant, input, valid);
 				if (!valid() || !save(saved)) return false;
-				accepted();
-				if (input.start && valid()) confirm(saved);
+				accepted(input.start ? saved.standingReview : undefined);
+				if (input.start && !saved.standingReview && valid()) confirm(saved);
 				if (!input.original) select(keyForTask({ taskId: saved.id }));
 				return true;
 			},
@@ -463,6 +475,7 @@ export function useTaskWrites(
 		create,
 		direct,
 		handoff,
+		confirmStanding,
 		change,
 		prepare: () => allocate("new"),
 		campaign,

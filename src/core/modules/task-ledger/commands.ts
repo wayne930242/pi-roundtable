@@ -8,6 +8,7 @@ import {
 } from "./ledger.ts";
 import { currentSession, detail, type TaskRow, visible } from "./reads.ts";
 import { checkTiming, type ScheduledOpening } from "./standing-dispatch.ts";
+import { standingReview } from "./standing-review.ts";
 import { projectTask, type TaskProjection } from "./status-store.ts";
 import { transition } from "./transitions.ts";
 
@@ -188,12 +189,14 @@ export async function applyChange(
 		conversationId: string;
 		assignmentVersion: number;
 		again: boolean;
+		confirmStandingOnce?: string;
 		from?: string;
 	},
 	standingRequestId?: string,
 ) {
+	const review = opening && !opening.again ? tx`, ${standingReview(tx)}` : tx``;
 	const [task]: TaskRow[] = await tx`
-		SELECT t.* FROM ledger_tasks t WHERE ${visible(tx, actor)} AND t.id = ${id} FOR UPDATE`;
+		SELECT t.* ${review} FROM ledger_tasks t WHERE ${visible(tx, actor)} AND t.id = ${id} FOR UPDATE`;
 	if (!task) throw new TaskLedgerError("not-found");
 	if (task.version !== version) throw new TaskLedgerError("conflict");
 	const kind = change.kind;
@@ -299,6 +302,8 @@ export async function applyChange(
 		)
 			throw new TaskLedgerError("invalid");
 		if (opening && !opening.again) {
+			if ((task.standing_review ?? undefined) !== opening.confirmStandingOnce)
+				throw new TaskLedgerError("conflict");
 			task.work = {
 				...task.work,
 				initial: {

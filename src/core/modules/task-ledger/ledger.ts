@@ -16,19 +16,19 @@ export type { LedgerTask, TaskChange, TaskSession, TaskSummary };
 
 /** Scoped to the authenticated owner's team and principal. Every operation rechecks access. */
 export interface TaskLedgerView {
-	/** Pass work: {} for an editable draft. Only the owner can supply a source, after
-	 * verifying access and any selected text. Recheck the source before showing its link. */
+	/** Pass work: {} for a draft. Only the owner may add a verified source and selection. Recheck access before linking. */
 	create(
 		input?: Partial<Pick<TaskSummary, "title" | "description" | "assignee">> & {
 			work?: { source?: string };
 		},
 	): Promise<LedgerTask>;
-	/** Owner confirms the saved description with a fresh UUID and withSubmission login
-	 * checks. After interruption reread; continue work.initial if present, never restart. */
+	/** Owner confirms via fresh UUID and withSubmission login checks. After interruption reread; resume work.initial, never restart. */
 	startDraft(
 		task: Pick<TaskSummary, "id" | "version" | "assignmentVersion">,
 		request: {
 			requestId: string;
+			confirmStandingOnce?: string;
+			checkSession?(tx: TransactionSQL): Promise<boolean>;
 			recheck(): Promise<void>;
 			veto(): boolean;
 		},

@@ -18,11 +18,13 @@ import { viewerOf } from "../web-app.ts";
 import { bodyOf } from "./api-http.ts";
 import type { OwnerAppOptions } from "./app-options.ts";
 import { archiveAccess } from "./archive-access.ts";
+import { sessionCheck } from "./owner-task.ts";
 import type { RoomLog } from "./room-log.ts";
 import type { Rooms } from "./rooms.ts";
 import { SegmentLog, type SegmentRoom } from "./segment-log.ts";
 import {
 	conflict,
+	invalid,
 	missing,
 	only,
 	revision,
@@ -266,7 +268,21 @@ export class WorkHandoff {
 
 	async start(id: string, guard: TaskGuard, repeatStanding = false) {
 		const body = await bodyOf(this.request);
-		only(body, "version", "assignmentVersion", "requestId");
+		only(
+			body,
+			"version",
+			"assignmentVersion",
+			"requestId",
+			"confirmStandingOnce",
+		);
+		const { confirmStandingOnce } = body;
+		if (
+			confirmStandingOnce !== undefined &&
+			(repeatStanding ||
+				typeof confirmStandingOnce !== "string" ||
+				!/^[a-f0-9]{64}$/.test(confirmStandingOnce))
+		)
+			throw invalid();
 		const { version, assignmentVersion, requestId }: TaskDraftStartInput = {
 			version: revision(body.version),
 			assignmentVersion: revision(body.assignmentVersion),
@@ -289,14 +305,21 @@ export class WorkHandoff {
 		if (
 			Boolean(task.work.initial) !== repeatStanding ||
 			version !== task.version ||
-			assignmentVersion !== task.assignmentVersion
+			assignmentVersion !== task.assignmentVersion ||
+			(!repeatStanding && task.standingReview !== confirmStandingOnce)
 		)
 			throw conflict();
 		try {
 			const result = await start.call(
 				this.book,
 				{ id, version, assignmentVersion },
-				{ requestId, recheck, veto: guard.veto },
+				{
+					requestId,
+					recheck,
+					veto: guard.veto,
+					checkSession: sessionCheck(this.admission),
+					...(task.standing && !repeatStanding && { confirmStandingOnce }),
+				},
 			);
 			return json({
 				session: sessionView(result.session),

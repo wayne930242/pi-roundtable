@@ -55,6 +55,8 @@ function starter(
 		}: Parameters<TaskLedgerView["startDraft"]>[0],
 		{
 			requestId,
+			confirmStandingOnce,
+			checkSession,
 			recheck,
 			veto,
 			from,
@@ -78,7 +80,11 @@ function starter(
 			typeof veto !== "function"
 		)
 			throw new TaskLedgerError("invalid");
+		if (again && confirmStandingOnce !== undefined)
+			throw new TaskLedgerError("invalid");
 		await using opening = draftOpening(sql, assignmentVersion, again);
+		opening.confirmStandingOnce = confirmStandingOnce;
+		opening.checkSession = checkSession;
 		if (kind === "message") {
 			if (
 				!from ||

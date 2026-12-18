@@ -40,6 +40,15 @@ describe("the built-in zh-TW catalog", () => {
 		expect(hits).toEqual([]);
 	});
 
+	test("standing drafts distinguish saving from required confirmation", () => {
+		const notice =
+			ZH_TW[
+				"Saving does not notify the knight. If the document or knight has changed, you must confirm both before work starts."
+			];
+		expect(notice).toContain("儲存不會通知騎士。");
+		expect(notice).toContain("必須先確認");
+	});
+
 	test("covers every string the browser app translates", () => {
 		expect(missing(client.client.keys())).toEqual([]);
 	});
