@@ -547,7 +547,9 @@ test("a lost response is reconciled by exact reads, not another confirmation", a
 	const saved = override;
 	const todos = [item("Transferred", { status: "pending" })];
 	override = (path, query) =>
-		path === `${root}/todos` ? json({ todos, more: false }) : saved(path, query);
+		path === `${root}/todos`
+			? json({ todos, more: false })
+			: saved(path, query);
 	await page.act(() => tapFrame({ type: "changed" }));
 	expect(get(".todo-board")?.textContent).toContain("Transferred");
 	expect(get(".standing-overview")?.textContent).toContain(task.description);
@@ -622,34 +624,36 @@ test("failed preview continuation never exposes a partial list or allows a trans
 	expect(button(confirm)?.disabled).toBe(false);
 });
 
-test("no retry on a lost response even if the exact request is still pending; later settings for another decision are not a match", async () => {
-	await boot();
-	await edit();
-	await choose("first");
-	post = () => {
-		throw new Error("no reply");
-	};
-	await twice(confirm);
-	expect(button("Check decision")).toBeDefined();
-	proposal = { ...reviewed, status: "confirmed", version: 3, decidedAt: at };
-	override = (path) =>
-		path === `${root}/standing`
-			? json({
-					settings: {
-						...posts[0]?.body,
-						assignmentVersion: 5,
-						source: "second",
-						id: "proposal",
-						taskId: "audit",
-						timeZone: "Asia/Taipei",
-					},
-				})
-			: undefined;
-	await click("Check decision");
-	expect(text()).toContain("A different decision");
-	expect(text()).not.toContain("Standing task confirmed.");
-	expect(posts).toHaveLength(1);
-});
+for (const mismatch of ["source", "assignment"]) {
+	test(`lost reply: no retry when pending, no match with another ${mismatch}`, async () => {
+		await boot();
+		await edit();
+		await choose("first");
+		post = () => {
+			throw new Error("no reply");
+		};
+		await twice(confirm);
+		expect(button("Check decision")).toBeDefined();
+		proposal = { ...reviewed, status: "confirmed", version: 3, decidedAt: at };
+		override = (path) =>
+			path === `${root}/standing`
+				? json({
+						settings: {
+							...posts[0]?.body,
+							assignmentVersion: mismatch === "assignment" ? 1 : 5,
+							source: mismatch === "source" ? "second" : "first",
+							id: "proposal",
+							taskId: "audit",
+							timeZone: "Asia/Taipei",
+						},
+					})
+				: undefined;
+		await click("Check decision");
+		expect(text()).toContain("A different decision");
+		expect(text()).not.toContain("Standing task confirmed.");
+		expect(posts).toHaveLength(1);
+	});
+}
 
 for (const change of ["identity", "route", "capability", "revision"])
 	test(`no write when ${change} changes during exact revalidation`, async () => {

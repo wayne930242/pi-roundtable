@@ -5,6 +5,8 @@ import type {
 	StandingRequestsView,
 	StandingRequestView,
 	StandingView,
+	TaskDetailView,
+	TaskTurnView,
 } from "../api-types.ts";
 import { rest } from "../testing/e-host.ts";
 import { bootHandoff } from "../testing/work-handoff-host.ts";
@@ -50,8 +52,12 @@ describeDb("coordinator drafts standing settings without applying them", () => {
 		expect(res.status).toBe(200);
 		return JSON.parse(await res.text());
 	}
-	async function pending() {
-		const task = await app.book.create({ title: "Audit", assignee: "scout" });
+	async function pending(handoff = false) {
+		const task = await app.book.create({
+			title: "Audit",
+			assignee: "scout",
+			...(handoff && { work: {} }),
+		});
 		const base = `tasks/${task.id}/standing`;
 		const list = `${base}/requests`;
 		const request = await read(list, { requestId: crypto.randomUUID() });
@@ -130,13 +136,46 @@ describeDb("coordinator drafts standing settings without applying them", () => {
 		});
 		expect(await read(`${exact}/confirm`, confirm)).toEqual(saved);
 		const standing = await read<StandingView>(base);
-		expect(standing.settings).toMatchObject(confirm);
+		expect(standing.settings).toMatchObject({
+			...confirm,
+			assignmentVersion: task.assignmentVersion,
+		});
 		expect(standing.schedules).toHaveLength(1);
 		expect(await app.book.get(task.id)).toMatchObject({
 			assignee: "scout",
 			description: confirm.document,
 		});
 		expect(app.turns).toHaveLength(before);
+	});
+	test("the reviewed handoff opens the edited overview before the first explicit dispatch", async () => {
+		const { task, input, base, exact, confirm } = await pending(true);
+		const before = app.turns.length;
+		await tool.execute("propose", input);
+		const edited = { ...confirm, assignee: "old" };
+		expect((await read(`${exact}/confirm`, edited)).status).toBe("confirmed");
+		const { settings, schedules } = await read<StandingView>(base);
+		expect(settings).toMatchObject({
+			...edited,
+			assignmentVersion: task.version + 1,
+		});
+		expect(schedules).toMatchObject([{ slot: 0, recurrence: once }]);
+		const path = `tasks/${task.id}`;
+		const shown = await read<TaskDetailView>(path);
+		expect(shown.standing).toBe(true);
+		expect(shown.standingPending).toBeUndefined();
+		expect(shown.standingReview).toBeUndefined();
+		expect(shown.assignmentVersion).toBe(settings.assignmentVersion);
+		expect(shown.sessions).toHaveLength(0);
+		expect(app.turns).toHaveLength(before);
+		const started = await read<TaskTurnView>(`${path}/start`, {
+			version: shown.version,
+			assignmentVersion: shown.assignmentVersion,
+			requestId: crypto.randomUUID(),
+		});
+		expect(started.status).toBe("answered");
+		expect(app.turns).toHaveLength(before + 1);
+		expect(app.turns.at(-1)?.agent?.name).toBe(edited.assignee);
+		expect(app.turns.at(-1)?.text).toEndWith(edited.document);
 	});
 	test("invalid names, invalid or foreign timing fields and list writes leave the request unspent", async () => {
 		const { input, request, exact } = await pending();

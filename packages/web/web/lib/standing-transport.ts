@@ -119,6 +119,7 @@ export type StandingAction =
 			action: "confirm";
 			request: StandingRequestView;
 			body: StandingConfirmInput;
+			assignmentVersion: number;
 	  };
 
 // Responses from the API and stored JSONB can have different member order.
@@ -191,9 +192,11 @@ export async function reconcile(
 			`${taskPath(request.taskId)}/standing`,
 			signal,
 		);
-		const { timeZone, ...saved } = settings;
+		const { timeZone, assignmentVersion, ...saved } = settings;
 		if (
 			!timeZone ||
+			(assignmentVersion !== undefined &&
+				assignmentVersion !== operation.assignmentVersion) ||
 			!same(saved, {
 				...operation.body,
 				id: request.id,

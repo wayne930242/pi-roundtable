@@ -387,7 +387,18 @@ export function StandingEditor({ state, request, close, check }: Props) {
 							])}
 							disabled={!input}
 							onClick={() => {
-								if (input) submit({ action: "confirm", request, body: input });
+								if (!input) return;
+								// The ledger assigns before editing the document. Pin that
+								// revision for a lost reply, not the assignment at recheck.
+								submit({
+									action: "confirm",
+									request,
+									body: input,
+									assignmentVersion:
+										input.assignee === task.assignee
+											? task.assignmentVersion
+											: input.taskVersion + 1,
+								});
 							}}
 						>
 							{t("Confirm standing task")}
