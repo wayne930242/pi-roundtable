@@ -17,6 +17,7 @@ export interface TaskRow {
 	standing_request_id: string | null;
 	standing_pending?: boolean;
 	standing_review?: string | null;
+	admitted_branch?: boolean;
 	next_run?: Date | null;
 	assignee: string | null;
 	assignee_generation: string | null;
@@ -113,6 +114,8 @@ function summary(
 		handoff: pinned?.handoff ?? (receiving ? "" : t.handoff),
 		progress: t.progress,
 		...(actor.agent === null && t.work && { work: t.work }),
+		...(actor.agent === null &&
+			t.admitted_branch && { admittedBranch: true as const }),
 		createdAt: t.created_at,
 		updatedAt: t.updated_at,
 		sessions,
@@ -147,15 +150,12 @@ export async function detail(
 				AND version > ${task.work?.initial?.version ?? 0}
 				AND (change->>'kind' = 'progress' OR conversation_id = ${actor.manager ? null : actor.conversationId})))
 		ORDER BY version`;
-	if (
-		actor.agent === null &&
-		task.standing_request_id &&
-		task.status === "open"
-	) {
+	if (actor.agent === null && task.standing_request_id) {
 		const [next] = await tx`SELECT ${standingFields(tx)} FROM ledger_tasks t
 			WHERE t.team_id=${actor.team} AND t.owner_id=${actor.owner} AND t.id=${task.id}`;
 		task.next_run = next?.next_run;
 		task.standing_review = next?.standing_review;
+		task.admitted_branch = next?.admitted_branch;
 	} else if (actor.agent === null && task.status === "open") {
 		const [row] = await tx`SELECT ${pending(tx, actor, task.id)} AS pending`;
 		task.standing_pending = row?.pending;
@@ -181,8 +181,18 @@ export async function detail(
 	};
 }
 
+/** A schedule can start a branch before its first manual handoff. Neither a
+ * reserved link nor a spent timing proves that the outing was admitted. */
+export function admittedBranch(tx: TransactionSQL) {
+	return tx`CASE WHEN t.standing_request_id IS NOT NULL AND t.work->>'source' IS NOT NULL
+		AND t.work->'initial' IS NULL THEN EXISTS (
+			SELECT 1 FROM ledger_events e JOIN ledger_campaigns c USING (conversation_id)
+			WHERE e.team_id=t.team_id AND e.owner_id=t.owner_id AND e.task_id=t.id
+		) ELSE false END`;
+}
+
 function standingFields(tx: TransactionSQL) {
-	return tx`${standingReview(tx)}, (SELECT min(next_run) FROM ledger_standing_schedules
+	return tx`${standingReview(tx)}, ${admittedBranch(tx)} AS admitted_branch, (SELECT min(next_run) FROM ledger_standing_schedules
 		WHERE request_id=t.standing_request_id AND assignment_version=t.assignment_version AND t.status='open') AS next_run`;
 }
 

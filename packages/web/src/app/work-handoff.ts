@@ -237,13 +237,14 @@ export class WorkHandoff {
 		}
 		const allowed = await this.#readable([...sources.values()]);
 		const views = new Map<string, TaskWorkView>();
-		for (const { id, work } of tasks) {
+		for (const { id, work, admittedBranch } of tasks) {
 			if (!work) continue;
 			const view: TaskWorkView = {};
 			const source = sources.get(id);
 			if (source && allowed.has(source)) view.source = source;
 			// A draft still needs source access. Once started, the child is an independent task.
-			else if (work.source !== undefined && !work.initial) continue;
+			else if (work.source !== undefined && !work.initial && !admittedBranch)
+				continue;
 			if (work.initial) {
 				const { version, assignmentVersion, agent, conversationId, document } =
 					work.initial;

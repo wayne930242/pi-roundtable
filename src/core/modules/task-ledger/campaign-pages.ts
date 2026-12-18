@@ -5,7 +5,7 @@ import type { Actor } from "./access.ts";
 import { text } from "./commands.ts";
 import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
 import { PageCursors } from "./list-pages.ts";
-import { visible } from "./reads.ts";
+import { admittedBranch, visible } from "./reads.ts";
 
 interface Position {
 	boundary: string;
@@ -40,7 +40,8 @@ export class CampaignPages {
 					)
 						throw new TaskLedgerError("denied");
 					const [row]: { source: string | null }[] = await tx`
-						SELECT CASE WHEN t.work->'initial' IS NULL THEN t.work->>'source' END AS source
+						SELECT CASE WHEN t.work->'initial' IS NULL AND NOT (${admittedBranch(tx)})
+							THEN t.work->>'source' END AS source
 						FROM ledger_tasks t WHERE ${visible(tx, actor)} AND t.id=${taskId}
 						${
 							conversationId === undefined
