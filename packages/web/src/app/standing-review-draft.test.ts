@@ -1,17 +1,14 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import {
-	agentRoomKey,
-	type StandingRecurrence,
-	taskLedger,
-} from "pi-roundtable";
+import { type StandingRecurrence, taskLedger } from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
 import type {
 	StandingRequestsView,
 	StandingRequestView,
 	StandingView,
 } from "../api-types.ts";
-import { Client, ofType, rest } from "../testing/e-host.ts";
-import { actions, bootHandoff } from "../testing/work-handoff-host.ts";
+import { rest } from "../testing/e-host.ts";
+import { bootHandoff } from "../testing/work-handoff-host.ts";
+import { coordinator } from "./standing-draft-fixture.ts";
 
 type App = Awaited<ReturnType<typeof bootHandoff>>;
 const monthly = {
@@ -30,32 +27,6 @@ const draft = {
 	duplicateCheck: "Earlier audit complete. No merge.",
 	document: "Audit new issues.",
 };
-async function coordinator(app: App) {
-	const tab = await Client.open(app, "owner");
-	if (!tab) throw new Error("socket refused");
-	try {
-		await tab.take(ofType("ready"));
-		tab.send({
-			type: "send",
-			id: crypto.randomUUID(),
-			room: agentRoomKey(app.surface, "guide"),
-			text: "Review standing requests",
-		});
-		await tab.take(
-			(frame) => frame.type === "message" && frame.message.text === "done",
-		);
-		const turn = app.turns.at(-1);
-		if (!turn?.byMessage) throw new Error("missing direct turn");
-		const tool = (await actions(app.host, turn, "tool:task_")).get(
-			"task_standing_review",
-		);
-		if (!tool) throw new Error("missing review tool");
-		return tool;
-	} finally {
-		tab.close();
-	}
-}
-
 describeDb("coordinator drafts standing settings without applying them", () => {
 	let app: App;
 	let tool: Awaited<ReturnType<typeof coordinator>>;

@@ -26,6 +26,7 @@ import { ACCESS_PROVIDER, TEAM } from "./fixtures.ts";
 
 interface Action {
 	name: string;
+	description: string;
 	execute(
 		id: string,
 		input: Record<string, unknown>,
@@ -55,6 +56,7 @@ export async function actions(
 				registerTool(definition) {
 					tools.set(definition.name, {
 						name: definition.name,
+						description: definition.description,
 						execute: (id, input) =>
 							Reflect.apply(definition.execute, definition, [id, input]),
 					});
