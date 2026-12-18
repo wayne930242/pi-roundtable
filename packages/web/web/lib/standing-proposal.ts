@@ -15,6 +15,7 @@ import { useCampaignRecord } from "./campaign-history.ts";
 import { campaignKey } from "./campaign-link.ts";
 import { translate as t } from "./messages.ts";
 import { currentRoute } from "./router.ts";
+import { invalidateRequest, watchRequest } from "./standing-preflight.ts";
 import {
 	inbox,
 	reconcile,
@@ -176,9 +177,17 @@ export function useStandingProposal(
 		},
 		[active, retries, key, keys],
 	);
-	const failed = useRead(grant, cause, load, receive);
+	const reject = useCallback(() => invalidateRequest(grant), [grant]);
+	const failed = useRead(grant, cause, load, receive, reject);
 	const rows = !failed && held?.scope === scope ? held.rows : undefined;
-	const origin = useRequestOrigin(data, routeKey, rows?.length === 0);
+	// A sibling's inbox row can hide the button but not retire a request
+	// already being checked for this conversation.
+	const origin = useRequestOrigin(
+		data,
+		routeKey,
+		!!rows &&
+			!rows.some((row) => row.conversationId === data.session?.conversationId),
+	);
 	const link = origin ? data.session : undefined;
 	const linkKey = link && targetKey(link);
 	const linkToken = linkKey && board.revocations.get(linkKey);
@@ -286,6 +295,10 @@ export function useStandingProposal(
 				!knownClosed(board, link, grant.connects)
 			);
 		};
+		const unwatch =
+			!recheck && operation.action === "request"
+				? watchRequest(grant, { task, link, controller })
+				: undefined;
 		let uncertain = recheck;
 		try {
 			if (!recheck) {
@@ -297,6 +310,7 @@ export function useStandingProposal(
 						controller.signal,
 						live,
 						() => {
+							unwatch?.();
 							uncertain = true;
 							checking.current = undefined;
 						},
@@ -402,6 +416,7 @@ export function useStandingProposal(
 						: t("Check the request. No change was sent again."),
 			});
 		} finally {
+			unwatch?.();
 			if (checking.current?.controller === controller)
 				checking.current = undefined;
 			controller.abort();

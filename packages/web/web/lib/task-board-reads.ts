@@ -18,6 +18,7 @@ import type { CampaignLink } from "./campaign-link.ts";
 import { frameListeners } from "./frame-taps.ts";
 import { useLive } from "./live.ts";
 import { translate as t } from "./messages.ts";
+import { invalidateRequest, observeTask } from "./standing-preflight.ts";
 import {
 	chatPath,
 	currentAssignment,
@@ -44,6 +45,7 @@ export function useRead<T>(
 	cause: object,
 	load: ((signal: AbortSignal) => Promise<T>) | undefined,
 	accept: (value: T) => void,
+	reject?: () => void,
 ) {
 	const [error, setError] = useState(false);
 	const invalidate = useRef<() => void>(undefined);
@@ -71,6 +73,7 @@ export function useRead<T>(
 					setError(false);
 				} catch {
 					if (!live()) return;
+					reject?.();
 					setError(true);
 				}
 			} while (queued);
@@ -81,11 +84,11 @@ export function useRead<T>(
 			invalidate.current = undefined;
 			controller.abort();
 		};
-	}, [grant, load, accept]);
+	}, [grant, load, accept, reject]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: start on a new resource and notify on every invalidation
 	useEffect(() => {
 		invalidate.current?.();
-	}, [grant, load, accept, cause]);
+	}, [grant, load, accept, reject, cause]);
 	return error;
 }
 
@@ -174,7 +177,16 @@ function useHistory(
 			return { value, revocations, agent, grant };
 		};
 	}, [conversationId, taskId, assignmentVersion, agent, grant, board, current]);
-	const error = useRead(grant, cause, load, receive);
+	const reject = useCallback(() => {
+		if (conversationId && taskId && assignmentVersion !== undefined && agent)
+			invalidateRequest(grant, {
+				conversationId,
+				taskId,
+				assignmentVersion,
+				agent,
+			});
+	}, [grant, conversationId, taskId, assignmentVersion, agent]);
+	const error = useRead(grant, cause, load, receive, reject);
 	const closed = useKnownClosing(board, session, grant.connects);
 	if (!session) return;
 	if (error || board?.unavailable.has(targetKey(session)))
@@ -258,6 +270,7 @@ export function useTaskBook(
 	const receive = useCallback(
 		({ at, value, revocations }: Awaited<ReturnType<typeof list>>) => {
 			if (at !== writes.current) return;
+			for (const task of value.tasks) observeTask(grant, task);
 			setBook((held) => ({
 				grant,
 				revocations,
@@ -269,7 +282,8 @@ export function useTaskBook(
 		},
 		[grant],
 	);
-	const failed = useRead(grant, cause, list, receive);
+	const reject = useCallback(() => invalidateRequest(grant), [grant]);
+	const failed = useRead(grant, cause, list, receive, reject);
 	const current = grant === accepted ? listed : undefined;
 	const first = selectTask(current?.tasks ?? [], routeKey);
 	const id = routeKey?.startsWith("task:")
@@ -362,6 +376,7 @@ export function useTaskBook(
 	);
 	const receiveDetail = useCallback(
 		(value: TaskDetailView) => {
+			observeTask(grant, value);
 			setDetail((held) =>
 				held?.grant === grant &&
 				held.value.id === value.id &&
@@ -380,7 +395,7 @@ export function useTaskBook(
 		},
 		[grant, board],
 	);
-	const detailFailed = useRead(grant, cause, loadDetail, receiveDetail);
+	const detailFailed = useRead(grant, cause, loadDetail, receiveDetail, reject);
 	const book = detail ? replaceTask(listed, detail) : listed;
 	const match = selectTask(
 		!current || detailFailed || !detail ? [] : (book?.tasks ?? []),

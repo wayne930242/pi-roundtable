@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type {
 	CampaignRecord,
 	CampaignRow,
@@ -6,6 +6,7 @@ import type {
 } from "../../src/api-types.ts";
 import { ApiFailure } from "./api.ts";
 import { translate as t } from "./messages.ts";
+import { invalidateRequest } from "./standing-preflight.ts";
 import { currentAssignment, sameLink, taskPath } from "./task-board-model.ts";
 import { type TaskGrant, useRead } from "./task-board-reads.ts";
 import { rememberClosing } from "./task-closings.ts";
@@ -14,14 +15,19 @@ import type { TaskTarget } from "./task-workspace.ts";
 import { setAvailability, useWorkVisit } from "./work-return.ts";
 
 export const campaignPath = (id: string) => `${taskPath(id)}/campaign-history`;
-export function campaignSession(task: TaskSummaryView, row: CampaignRow) {
+function validCampaignRow(row: CampaignRow) {
 	return (
-		row.taskId === task.id &&
 		Number.isSafeInteger(row.number) &&
 		row.number > 0 &&
 		typeof row.closed === "boolean" &&
 		typeof row.preview === "string" &&
-		Number.isFinite(Date.parse(row.startedAt)) &&
+		Number.isFinite(Date.parse(row.startedAt))
+	);
+}
+export function campaignSession(task: TaskSummaryView, row: CampaignRow) {
+	return (
+		row.taskId === task.id &&
+		validCampaignRow(row) &&
 		task.sessions.find((link) => sameLink(row, link))
 	);
 }
@@ -94,6 +100,7 @@ export function useCampaignRecord(
 				const record = await readCampaignRecord(grant, link, signal);
 				return { grant, selection, record, taskToken, linkToken };
 			} catch (error) {
+				if (!signal.aborted && grant.active()) invalidateRequest(grant, link);
 				if (
 					!probe &&
 					!signal.aborted &&
@@ -119,12 +126,20 @@ export function useCampaignRecord(
 	]);
 	const accept = useCallback(
 		(result: NonNullable<typeof held>) => {
+			const { record, grant, linkToken, taskToken } = result;
+			const key = targetKey(record);
 			if (
-				!probe &&
-				board &&
-				board.revocations.get(targetKey(result.record)) === result.linkToken
-			)
-				setAvailability(board, targetKey(result.record), true);
+				board?.revocations.get(key) === linkToken &&
+				board?.revocations.get(`task:${record.taskId}`) === taskToken
+			) {
+				if (!probe && board) setAvailability(board, key, true);
+				const valid = validCampaignRow(record);
+				if (!valid || record.closed || record.closing !== null)
+					invalidateRequest(grant, record);
+				// A receipt can beat both an open transcript and a delayed POST check.
+				if (valid && record.closed)
+					rememberClosing(board, record, grant.connects);
+			}
 			set(result);
 		},
 		[board, probe],
@@ -148,9 +163,5 @@ export function useCampaignRecord(
 					board?.revocations.get(targetKey(current.record)) !==
 						current.linkToken)));
 	const record = denied ? undefined : current?.record;
-	// A numbered receipt can beat an older history response for the same link.
-	useLayoutEffect(() => {
-		if (record?.closed) rememberClosing(board, record, grant.connects);
-	}, [board, grant, record]);
 	return { denied, record };
 }

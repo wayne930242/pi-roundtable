@@ -16,6 +16,7 @@ import {
 } from "./campaign-history.ts";
 import { translate as t } from "./messages.ts";
 import { pages } from "./standing-pages.ts";
+import { sameOpenTask } from "./standing-preflight.ts";
 import { sameLink, taskPath } from "./task-board-model.ts";
 import type { TaskGrant } from "./task-board-reads.ts";
 
@@ -186,15 +187,7 @@ export async function submitStanding(
 	retryingRequest = false,
 ) {
 	const detail = await grant.access<TaskSummaryView>(taskPath(task.id), signal);
-	check(
-		live() &&
-			detail.id === task.id &&
-			!detail.standing &&
-			detail.status === "open" &&
-			detail.version === task.version &&
-			detail.assignmentVersion === task.assignmentVersion &&
-			detail.assignee === task.assignee,
-	);
+	check(live() && sameOpenTask(task, detail));
 	if (operation.action === "request") {
 		const { body } = operation;
 		if (retryingRequest) {
@@ -222,9 +215,10 @@ export async function submitStanding(
 			);
 			if (retryingRequest) {
 				const history = await campaigns(grant, detail, signal);
-				check(
-					live() && history.some((row) => sameLink(row, link) && !row.closed),
-				);
+				const origin = history.find((row) => sameLink(row, link));
+				check(live() && origin);
+				if (origin.closed) closed(origin);
+				check(!origin.closed);
 			}
 			const record = await readCampaignRecord(grant, link, signal);
 			check(live() && campaignSession(detail, record));
