@@ -55,6 +55,7 @@
 		"task-ledger/standing-transfer",
 		"task-ledger/standing-dispatch",
 		"task-ledger/campaign-dispatch-order",
+		"task-ledger/standing-reviews",
 		"coding/settings",
 		"line/inbox",
 		"line/messages",

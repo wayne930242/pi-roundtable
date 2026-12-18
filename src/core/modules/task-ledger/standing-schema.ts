@@ -36,6 +36,22 @@ export const standingRequestsMigration: Migration = {
 	},
 };
 
+export const standingReviewsMigration: Migration = {
+	name: "standing-reviews",
+	async up(sql) {
+		// A separate immutable row keeps the original request's paging snapshot
+		// and worker proposal intact. Its global id follows the task on team moves.
+		await sql`CREATE TABLE IF NOT EXISTS ledger_standing_reviews (
+			request_id text PRIMARY KEY REFERENCES ledger_standing_requests (id),
+			agent text NOT NULL,
+			generation text NOT NULL,
+			task_version integer NOT NULL CHECK (task_version > 0),
+			duplicate_check text NOT NULL CHECK (duplicate_check <> ''),
+			document text NOT NULL CHECK (document <> '')
+		)`;
+	},
+};
+
 export const standingTransferMigration: Migration = {
 	name: "standing-transfer",
 	async up(sql) {

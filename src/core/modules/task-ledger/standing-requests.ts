@@ -28,7 +28,17 @@ type Operations = ReturnType<OwnerStanding> &
 type Proposal = Parameters<NonNullable<Operations["proposeStanding"]>>[0];
 type Decision = Parameters<NonNullable<Operations["dismissStanding"]>>[1];
 type Work<T> = (tx: TransactionSQL, actor: Actor) => Promise<T>;
+interface Review {
+	kind: "review";
+	id: string;
+	version: number;
+	draft: Omit<NonNullable<StandingRequest["review"]>, "agent"> & {
+		taskId: string;
+	};
+}
+
 type Event =
+	| Review
 	| {
 			kind: "propose";
 			taskId: string;
@@ -54,6 +64,7 @@ type Event =
 export const standingFlow = [
 	{ from: "absent", event: "propose", to: "pending", allow: "campaign" },
 	{ from: "absent", event: "initiate", to: "pending", allow: "owner" },
+	{ from: "pending", event: "review", to: "pending", allow: "coordinator" },
 	{ from: "pending", event: "refuse", to: "refused", allow: "owner" },
 	{ from: "pending", event: "cancel", to: "cancelled", allow: "owner" },
 	{ from: "pending", event: "confirm", to: "confirmed", allow: "owner" },
@@ -121,7 +132,7 @@ async function previous(
 }
 
 /** The campaign path already holds the assignment, turn and task locks. Owner
- * writes lock the named task before looking up an origin or deciding a request. */
+ * decisions and coordinator reviews serialize on that same task. */
 async function applyStanding(
 	tx: TransactionSQL,
 	actor: Actor,
@@ -129,12 +140,12 @@ async function applyStanding(
 ): Promise<StandingRequest> {
 	const rule = standingFlow.find((entry) => entry.event === event.kind);
 	if (!rule) throw new TaskLedgerError("invalid");
-	if (
-		rule.allow === "owner"
-			? !actor.manager || actor.agent !== null
-			: actor.manager
-	)
-		throw new TaskLedgerError("denied");
+	const role = !actor.manager
+		? "campaign"
+		: actor.agent === null
+			? "owner"
+			: "coordinator";
+	if (rule.allow !== role) throw new TaskLedgerError("denied");
 	let id: string;
 	if ("taskId" in event) {
 		if (rule.from !== "absent") throw new TaskLedgerError("transition");
@@ -148,13 +159,32 @@ async function applyStanding(
 					${event.kind === "initiate" ? event.key : null},${proposal?.reason ?? null},
 					${proposal?.suggestedSchedule ?? null},${proposal?.futureWork ?? null})`;
 		}
+	} else if (event.kind === "review") {
+		id = event.id;
+		const current = await standingRecord(tx, actor, id);
+		const { taskId, taskVersion, duplicateCheck, document } = event.draft;
+		if (!current || current.taskId !== taskId || !actor.generation)
+			throw new TaskLedgerError("denied");
+		if (current.status !== rule.from || event.version !== 1)
+			throw new TaskLedgerError("conflict");
+		if (current.review) {
+			const [same] =
+				await tx`SELECT 1 FROM ledger_standing_reviews WHERE request_id=${id}
+				AND agent=${actor.agent} AND generation=${actor.generation} AND task_version=${taskVersion}
+				AND duplicate_check=${duplicateCheck} AND document=${document}`;
+			if (!same) throw new TaskLedgerError("conflict");
+			return current;
+		}
+		await tx`INSERT INTO ledger_standing_reviews
+			(request_id,agent,generation,task_version,duplicate_check,document)
+			VALUES (${id},${actor.agent},${actor.generation},${taskVersion},${duplicateCheck},${document})`;
 	} else {
 		id = event.id;
 		const current = await standingRecord(tx, actor, id);
 		if (!current) throw new TaskLedgerError("denied");
 		if (event.kind === "confirm" && current.taskId !== event.input.taskId)
 			throw new TaskLedgerError("conflict");
-		if (event.version === 1 && current.status === rule.to) {
+		if (event.version === current.version - 1 && current.status === rule.to) {
 			if (event.kind === "confirm") await checkReplay(tx, event.input);
 			return current;
 		}
@@ -171,6 +201,12 @@ async function applyStanding(
 	const saved = await standingRecord(tx, actor, id);
 	if (!saved) throw new TaskLedgerError("conflict");
 	return saved;
+}
+
+/** Only the coordinator tool supplies this event, after checking the live turn
+ * and locking the task, generation and owner. No owner or worker write port. */
+export function recordReview(tx: TransactionSQL, actor: Actor, event: Review) {
+	return applyStanding(tx, actor, event);
 }
 
 export function standingOperations(

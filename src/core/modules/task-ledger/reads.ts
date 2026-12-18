@@ -14,6 +14,7 @@ export interface TaskRow {
 	description: string;
 	status: TaskSummary["status"];
 	standing_request_id: string | null;
+	standing_pending?: boolean;
 	next_run?: Date | null;
 	assignee: string | null;
 	assignee_generation: string | null;
@@ -67,6 +68,13 @@ export function link(
 	};
 }
 
+function pending(tx: TransactionSQL, actor: Actor, taskId?: string) {
+	return tx`EXISTS (SELECT 1 FROM ledger_standing_requests r
+		WHERE r.team_id=${actor.team} AND r.owner_id=${actor.owner}
+		AND r.task_id=${taskId === undefined ? tx`t.id` : tx`${taskId}`}
+		AND NOT EXISTS (SELECT 1 FROM ledger_standing_decisions d WHERE d.request_id=r.id))`;
+}
+
 function summary(
 	actor: Actor,
 	t: TaskRow,
@@ -81,6 +89,8 @@ function summary(
 		version: t.version,
 		status: t.status,
 		...(actor.manager && t.standing_request_id && { standing: true as const }),
+		...(actor.agent === null &&
+			t.standing_pending && { standingPending: true as const }),
 		...(actor.agent === null &&
 			t.standing_request_id && { nextRun: t.next_run ?? null }),
 		title: pinned?.title ?? (receiving ? "" : t.title),
@@ -134,6 +144,9 @@ export async function detail(
 			await tx`SELECT min(next_run) AS at FROM ledger_standing_schedules
 			WHERE request_id=${task.standing_request_id} AND assignment_version=${task.assignment_version}`;
 		task.next_run = next?.at;
+	} else if (actor.agent === null && task.status === "open") {
+		const [row] = await tx`SELECT ${pending(tx, actor, task.id)} AS pending`;
+		task.standing_pending = row?.pending;
 	}
 	const [pin]: { brief: Brief }[] = actor.manager
 		? []
@@ -191,7 +204,8 @@ export async function listTasks(
 		ELSE concat_ws(E'\\n', t.title, t.description, t.handoff) END`;
 	const timing =
 		actor.agent === null
-			? tx`, (SELECT min(next_run) FROM ledger_standing_schedules WHERE request_id=t.standing_request_id
+			? tx`, (t.status='open' AND t.standing_request_id IS NULL AND ${pending(tx, actor)}) AS standing_pending,
+			(SELECT min(next_run) FROM ledger_standing_schedules WHERE request_id=t.standing_request_id
 			AND assignment_version=t.assignment_version AND t.status='open') AS next_run`
 			: tx``;
 	const matches = tx`SELECT t.* ${timing} ${actor.manager ? tx`` : tx`, pin.brief`} FROM ledger_tasks t

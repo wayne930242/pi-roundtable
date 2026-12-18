@@ -24,6 +24,10 @@ import {
 	type TaskLedgerView,
 } from "./ledger.ts";
 import {
+	reviewInput,
+	type standingReviewTool,
+} from "./standing-review-tool.ts";
+import {
 	itemDescription,
 	itemInput,
 	todo,
@@ -173,6 +177,7 @@ export function ledgerTools(
 	server: AgentServer,
 	forCampaignTurn?: (turn: ToolTurn) => TaskLedgerView,
 	itemChannel?: () => ChannelKey | undefined,
+	review?: ReturnType<typeof standingReviewTool>,
 ) {
 	function groupOf(session: SessionContext) {
 		if (
@@ -196,6 +201,7 @@ export function ledgerTools(
 			book: TaskLedgerView,
 			input: Static<S>,
 			turn: ToolTurn,
+			live: () => boolean,
 		) => Promise<string>,
 	): SessionTool {
 		toolTiers[name] = "owner";
@@ -264,7 +270,28 @@ export function ledgerTools(
 												? forCampaignTurn?.(turn)
 												: ledger.forTurn(turn);
 										if (!book) throw new ToolRefusal(unavailable);
-										const text = await invoke(book, input as Static<S>, turn);
+										const speaker = turn.speaker?.id;
+										const live = () => {
+											const current = session.speaker();
+											return (
+												!signal?.aborted &&
+												inScope() &&
+												current?.id === speaker &&
+												current?.principalId === details.privateTo &&
+												allowsTaskTools(
+													group,
+													current,
+													session.byMessage?.(),
+													session.provenance?.(),
+												)
+											);
+										};
+										const text = await invoke(
+											book,
+											input as Static<S>,
+											turn,
+											live,
+										);
 										return { ...toolText(text), details };
 									} catch (error) {
 										if (error instanceof TaskLedgerError)
@@ -420,6 +447,16 @@ export function ledgerTools(
 			(book, { title, description }) => book.defer({ title, description }),
 		),
 	];
+	if (review)
+		sessionTools.push(
+			tool(
+				BOOK_TOOL_GROUP,
+				"task_standing_review",
+				"List standing requests with action=list (optional taskId, limit 1–100, cursor; repeat filters). For an unreviewed pending request, check similar work with task_search and read the current task with task_get. Use action=review once with request id and version, taskId and taskVersion, duplicateCheck describing what you found, and document proposing long-term duties. Never invent a match. Only the owner can edit and confirm the proposal; this does not merge, assign, schedule or start work.",
+				reviewInput,
+				(_book, input, turn, live) => review(turn, input, live),
+			),
+		);
 	if (forCampaignTurn)
 		sessionTools.push(
 			tool(

@@ -28,11 +28,19 @@ function project(
 ): StandingRequestView {
 	if (!row || row.taskId !== taskId || (expected && row.id !== expected))
 		throw missing();
-	const { id, createdAt, agent, conversationId, status } = row;
+	const { id, createdAt, agent, conversationId, status, review } = row;
 	return {
 		taskId,
 		id,
 		createdAt: createdAt.toISOString(),
+		...(review && {
+			review: {
+				agent: review.agent,
+				taskVersion: review.taskVersion,
+				duplicateCheck: review.duplicateCheck,
+				document: review.document,
+			},
+		}),
 		...(agent === null
 			? {
 					agent,

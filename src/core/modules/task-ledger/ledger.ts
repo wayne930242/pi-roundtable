@@ -1,12 +1,10 @@
 import type { TransactionSQL } from "bun";
 import type { ReplyFile } from "../../domain/conversation.ts";
-import type { IdentityRef } from "../../identity/principal-types.ts";
-import type { Speaker } from "../../identity/speakers.ts";
-import type { ToolTurn } from "../../plugin-api/define.ts";
 import type { Recurrence } from "../schedules/recurrence.ts";
 import type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
 
 export { TaskLedgerError } from "./ledger-error.ts";
+export type { TaskLedger } from "./ledger-port.ts";
 export type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
 
 /** A link into the runtime, never a transcript or a grant to open one. */
@@ -26,6 +24,8 @@ export interface TaskSummary {
 	status: "open" | "completed" | "archived";
 	/** Managers only. The board survives the last scheduled run. */
 	standing?: true;
+	/** Owner only. An open, ordinary task has at least one undecided request. */
+	standingPending?: true;
 	/** Owner only, for standing tasks. Null when no timing remains due. */
 	nextRun?: Date | null;
 	assignee: string | null;
@@ -262,7 +262,18 @@ export interface TaskLedgerView {
 	): Promise<void>;
 	/** Managers only. An owner request without an origin names no campaign. */
 	standingRequest?(id: string): Promise<
-		| ({ id: string; taskId: string; createdAt: Date } & (
+		| ({
+				id: string;
+				taskId: string;
+				createdAt: Date;
+				/** The coordinator's proposal, never a decision or a replacement for the origin. */
+				review?: {
+					agent: string;
+					taskVersion: number;
+					duplicateCheck: string;
+					document: string;
+				};
+		  } & (
 				| {
 						agent: null;
 						conversationId: string | null;
@@ -275,10 +286,10 @@ export interface TaskLedgerView {
 				  >[0])
 		  ) &
 				(
-					| { status: "pending"; version: 1; decidedAt: null }
+					| { status: "pending"; version: 1 | 2; decidedAt: null }
 					| {
 							status: "refused" | "cancelled" | "confirmed";
-							version: 2;
+							version: 2 | 3;
 							decidedAt: Date;
 					  }
 				))
@@ -483,14 +494,4 @@ export interface TaskLedgerView {
 	statusCards(options?: { requests?: boolean }): Promise<TaskStatusCard[]>;
 	/** Managers only. Local post-commit hints. Subscribe before reading, and reread on reconnect. */
 	onStatusChange(listener: () => void): Promise<() => void>;
-}
-
-export interface TaskLedger {
-	/** Pass the signed-in owner's server-resolved speaker, never a tool's speaker. When
-	 * authenticated by a linked account, pin that identity through the final turn decision. */
-	forOwner(speaker: Speaker & { identity?: IdentityRef }): TaskLedgerView;
-	/** Pass the actual host turn, not tool arguments. An agentless turn has no ledger access. */
-	forTurn(
-		turn: Pick<ToolTurn, "speaker" | "channel" | "agent">,
-	): TaskLedgerView;
 }

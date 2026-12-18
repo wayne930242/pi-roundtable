@@ -181,7 +181,7 @@ test("standing request writes and chart follow the registered flow", () => {
 	const root = join(import.meta.dir, "../../../..");
 	const writers: string[] = [];
 	const writes =
-		/\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+"?ledger_standing_(requests|decisions)\b/gi;
+		/\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+"?ledger_standing_(requests|reviews|decisions)\b/gi;
 	for (const file of new Bun.Glob("{src,packages}/**/*.ts").scanSync({
 		cwd: root,
 	})) {
@@ -195,7 +195,7 @@ test("standing request writes and chart follow the registered flow", () => {
 		}
 	}
 	expect(writers).toEqual(
-		["requests", "decisions"].map(
+		["requests", "reviews", "decisions"].map(
 			(table) =>
 				`src/core/modules/task-ledger/standing-requests.ts:applyStanding:${table}`,
 		),
@@ -262,7 +262,8 @@ describeDb("standing requests are not conversions", () => {
 			],
 			more: false,
 		});
-		expect(await h.book.get(task.id)).toEqual(task);
+		const marked = { ...task, standingPending: true };
+		expect(await h.book.get(task.id)).toEqual(marked);
 		expect(await h.book.get(other.task.id)).toEqual(other.task);
 		expect(await h.book.list()).toHaveLength(2);
 		expect(
@@ -449,7 +450,10 @@ describeDb("standing requests are not conversions", () => {
 		expect(cancelled).toMatchObject({ status: "cancelled", version: 2 });
 		expect(await h.book.requestStanding?.(direct)).toEqual(cancelled);
 		expect(await h.book.closing?.(a.task.id, a.id)).toBeUndefined();
-		expect(await h.book.get(a.task.id)).toEqual(b.task);
+		expect(await h.book.get(a.task.id)).toEqual({
+			...b.task,
+			standingPending: true,
+		});
 		await during(h, a.id, async (view) => view.closeCampaign?.(finish));
 	});
 
