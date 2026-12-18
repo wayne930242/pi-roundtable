@@ -29,9 +29,20 @@ export const todoSupport: TodoSupport = shared[toolKey] ?? {
 if (!shared[toolKey])
 	Object.defineProperty(shared, toolKey, { value: todoSupport });
 
+// An older CLI may isolate item turns yet not know to redact task_todo.
+const bookKey = Symbol.for("pi-roundtable.coordinator-todo.v1");
+const bookRealm: typeof globalThis & { [bookKey]?: TodoSupport } = globalThis;
+export const coordinatorSupport: TodoSupport = bookRealm[bookKey] ?? {
+	hosts: new WeakSet(),
+	tools: new WeakSet(),
+};
+if (!bookRealm[bookKey])
+	Object.defineProperty(bookRealm, bookKey, { value: coordinatorSupport });
+
 export function bindTodoRuntime(runtime: { runTurn: Invoke }) {
 	runtimes.set(runtime, runtime.runTurn.bind(runtime));
 	todoSupport.hosts.add(runtime);
+	coordinatorSupport.hosts.add(runtime);
 }
 
 export function todoRuntime(runtime: object) {

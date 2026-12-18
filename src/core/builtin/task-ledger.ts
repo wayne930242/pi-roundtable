@@ -69,6 +69,7 @@ export function taskLedger({
 			const {
 				ledger,
 				forCampaignTurn,
+				coordinatorTodo,
 				itemChannel,
 				availability,
 				recover,
@@ -86,6 +87,7 @@ export function taskLedger({
 				forCampaignTurn,
 				itemChannel,
 				campaigns ? standingReviewTool(sql, host) : undefined,
+				coordinatorTodo,
 			);
 			const recovery = { name: "task-recovery", start: recover };
 			if (!autoArchive) return { ...tools, services: [recovery] };

@@ -165,7 +165,7 @@ export function todoDispatch(sql: SQL, host: LedgerHost) {
 		run: ReturnType<typeof todoAccess>,
 		speakerId: string | undefined,
 		identity?: IdentityRef,
-		board?: OwnerBoard,
+		board?: { veto: OwnerBoard["veto"]; recheck?: OwnerBoard["recheck"] },
 	): Pick<TaskLedgerView, "startTodo" | "stopTodo"> {
 		if (!host.campaigns) return {};
 		return {
@@ -226,7 +226,7 @@ export function todoDispatch(sql: SQL, host: LedgerHost) {
 						throw new TaskLedgerError("denied");
 					// Verifier and source checks can need the same pool. Never hold a
 					// transaction across them, or refund the reserved key on refusal.
-					await board?.recheck();
+					await board?.recheck?.();
 					await run({ id }, "write", async (scope) => {
 						const { todo } = await check(host, scope, id, version);
 						await checkAdmission(scope.tx, grant);

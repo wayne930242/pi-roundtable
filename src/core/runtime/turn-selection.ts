@@ -1,6 +1,6 @@
 import type { TurnConversation, TurnRequest } from "../domain/ports.ts";
 import { isTodoChannel } from "../domain/task-channel.ts";
-import { todoSupport } from "../domain/todo-runtime.ts";
+import { coordinatorSupport, todoSupport } from "../domain/todo-runtime.ts";
 import type { OwnerIdentity } from "../identity/owner-identity.ts";
 import type { ConfirmationGate } from "./extensions/confirmation-gate.ts";
 import { loadsMemory } from "./extensions/private-memory.ts";
@@ -43,6 +43,14 @@ export function selectTurn(
 			(!ledger || todo.sourceInfo.path !== `<inline:${ledger.name}>`)
 		)
 			registered.delete("todo");
+	}
+	const coordinator = tools.find((tool) => tool.name === "task_todo");
+	if (coordinator) {
+		const ledger = factory.plan.tools.find((tool) =>
+			coordinatorSupport.tools.has(tool),
+		);
+		if (ledger && coordinator.sourceInfo.path !== `<inline:${ledger.name}>`)
+			registered.delete("task_todo");
 	}
 	// The speaker's tier limits the tools.
 	const { tier } = request.speaker;
