@@ -98,6 +98,7 @@ function summary(task: TaskSummary, work?: TaskWorkView): TaskSummaryView {
 		...(task.standingPending && { standingPending: true as const }),
 		...(task.standing && {
 			standing: true as const,
+			...(task.standingReview && { standingReview: task.standingReview }),
 			nextRun: task.nextRun?.toISOString() ?? null,
 		}),
 		assignee: task.assignee,

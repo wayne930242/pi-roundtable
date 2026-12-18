@@ -8,7 +8,7 @@ import { lockOwner } from "../../identity/owner-lock.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Actor, LedgerHost } from "./access.ts";
 import { admitCampaign, checkCampaignRequest } from "./campaigns.ts";
-import { applyChange, scheduledLink } from "./commands.ts";
+import { applyChange } from "./commands.ts";
 import {
 	checkOpening,
 	type Opening,
@@ -137,16 +137,8 @@ export function turnGuard(
 				throw new TaskLedgerError("denied");
 			if (admission && (admission.resume || opening)) await admission.recheck();
 			const version = await write(async (tx, actor) => {
-				const change = opening?.scheduled
-					? await scheduledLink(
-							tx,
-							actor,
-							taskId,
-							id,
-							opening.assignmentVersion,
-							opening.scheduled,
-						)
-					: opening && admission
+				const change =
+					opening && admission
 						? await applyChange(
 								tx,
 								host,
@@ -173,6 +165,8 @@ export function turnGuard(
 						row.campaign_document !== null)
 				)
 					await checkOpening(tx, id);
+				if (opening?.checkSession && !(await opening.checkSession(tx)))
+					throw new TaskLedgerError("denied");
 				if (row.campaign_enabled)
 					await checkCampaignRequest(tx, actor, taskId, requestId);
 				const [inserted] =
@@ -223,6 +217,13 @@ export function turnGuard(
 						if (!current) return false;
 						// Stop and dispatch serialize on the same task lock. A cancelled start
 						// still settles its lease but must never stage a campaign.
+						if (
+							handle &&
+							opening?.checkSession &&
+							!dispatch?.cancelled() &&
+							!(await opening.checkSession(tx))
+						)
+							throw new TaskLedgerError("denied");
 						let staged = false;
 						if (handle && row.campaign_enabled) {
 							// Older hosts share this registry but cannot identify the input

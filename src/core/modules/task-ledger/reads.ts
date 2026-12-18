@@ -6,6 +6,7 @@ import {
 	type TaskSession,
 	type TaskSummary,
 } from "./ledger.ts";
+import { standingReview } from "./standing-review.ts";
 
 export interface TaskRow {
 	id: string;
@@ -15,6 +16,7 @@ export interface TaskRow {
 	status: TaskSummary["status"];
 	standing_request_id: string | null;
 	standing_pending?: boolean;
+	standing_review?: string | null;
 	next_run?: Date | null;
 	assignee: string | null;
 	assignee_generation: string | null;
@@ -92,6 +94,8 @@ function summary(
 		...(actor.agent === null &&
 			t.standing_pending && { standingPending: true as const }),
 		...(actor.agent === null &&
+			t.standing_review && { standingReview: t.standing_review }),
+		...(actor.agent === null &&
 			t.standing_request_id && { nextRun: t.next_run ?? null }),
 		title: pinned?.title ?? (receiving ? "" : t.title),
 		description:
@@ -140,10 +144,10 @@ export async function detail(
 		task.standing_request_id &&
 		task.status === "open"
 	) {
-		const [next] =
-			await tx`SELECT min(next_run) AS at FROM ledger_standing_schedules
-			WHERE request_id=${task.standing_request_id} AND assignment_version=${task.assignment_version}`;
-		task.next_run = next?.at;
+		const [next] = await tx`SELECT ${standingFields(tx)} FROM ledger_tasks t
+			WHERE t.team_id=${actor.team} AND t.owner_id=${actor.owner} AND t.id=${task.id}`;
+		task.next_run = next?.next_run;
+		task.standing_review = next?.standing_review;
 	} else if (actor.agent === null && task.status === "open") {
 		const [row] = await tx`SELECT ${pending(tx, actor, task.id)} AS pending`;
 		task.standing_pending = row?.pending;
@@ -167,6 +171,11 @@ export async function detail(
 				change,
 			})),
 	};
+}
+
+function standingFields(tx: TransactionSQL) {
+	return tx`${standingReview(tx)}, (SELECT min(next_run) FROM ledger_standing_schedules
+		WHERE request_id=t.standing_request_id AND assignment_version=t.assignment_version AND t.status='open') AS next_run`;
 }
 
 export interface TaskPosition {
@@ -205,8 +214,7 @@ export async function listTasks(
 	const timing =
 		actor.agent === null
 			? tx`, (t.status='open' AND t.standing_request_id IS NULL AND ${pending(tx, actor)}) AS standing_pending,
-			(SELECT min(next_run) FROM ledger_standing_schedules WHERE request_id=t.standing_request_id
-			AND assignment_version=t.assignment_version AND t.status='open') AS next_run`
+			${standingFields(tx)}`
 			: tx``;
 	const matches = tx`SELECT t.* ${timing} ${actor.manager ? tx`` : tx`, pin.brief`} FROM ledger_tasks t
 		${actor.manager ? tx`` : tx`LEFT JOIN (${pinnedBrief(tx, actor)}) pin ON true`}

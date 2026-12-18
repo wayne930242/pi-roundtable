@@ -1,5 +1,6 @@
 import type { TransactionSQL } from "bun";
 import { type Actor, generation, type LedgerHost } from "./access.ts";
+import type { Opening } from "./draft-admission.ts";
 import {
 	type LedgerTask,
 	type TaskChange,
@@ -8,6 +9,7 @@ import {
 } from "./ledger.ts";
 import { currentSession, detail, type TaskRow, visible } from "./reads.ts";
 import { checkTiming, type ScheduledOpening } from "./standing-dispatch.ts";
+import { standingReview } from "./standing-review.ts";
 import { projectTask, type TaskProjection } from "./status-store.ts";
 import { transition } from "./transitions.ts";
 
@@ -131,52 +133,45 @@ async function insertTask(
 	return appendEvent(tx, actor, row, { kind: "create", ...input });
 }
 
-/** A timing authorizes its pinned assignment, not a particular later task
- * revision. Multiple due slots can therefore open without invalidating one
- * another. Leave the draft and its manual initial confirmation untouched.
- * The caller checks the live definition and owner before committing the link. */
-export async function scheduledLink(
+async function checkScheduledOpening(
 	tx: TransactionSQL,
 	actor: Actor,
-	taskId: string,
-	id: string,
-	assignmentVersion: number,
+	task: TaskRow,
 	timing: ScheduledOpening,
 ) {
-	if (!actor.manager || actor.agent !== null)
-		throw new TaskLedgerError("denied");
-	const { request, slot, due, document } = timing;
-	const [task]: TaskRow[] =
-		await tx`SELECT * FROM ledger_tasks t WHERE ${visible(tx, actor)}
-		AND t.id=${taskId} AND t.standing_request_id=${request} AND t.assignment_version=${assignmentVersion} FOR UPDATE`;
-	if (!task) throw new TaskLedgerError("denied");
-	transition(task.status, "newSession", actor.manager);
 	// Closing a task revokes pending starts. Before this reservation exists,
 	// projectTask has no lease it can invalidate, so check for a reopen here.
 	if (task.version > timing.observedVersion) {
 		const [reopened] =
 			await tx`SELECT 1 FROM ledger_events WHERE team_id=${actor.team}
-			AND owner_id=${actor.owner} AND task_id=${taskId} AND version>${timing.observedVersion}
+			AND owner_id=${actor.owner} AND task_id=${task.id} AND version>${timing.observedVersion}
 			AND change->>'kind'='reopen' LIMIT 1`;
 		if (reopened) throw new TaskLedgerError("denied");
 	}
 	await checkTiming(tx, timing);
-	const [row]: TaskRow[] =
-		await tx`UPDATE ledger_tasks SET version=version+1,updated_at=clock_timestamp()
-		WHERE standing_request_id=${request} RETURNING *`;
-	const { version } = await appendEvent(
-		tx,
-		actor,
-		row,
-		{ kind: "newSession" },
-		{ id, campaigns: true, document },
-	);
-	await tx`INSERT INTO ledger_standing_dispatches (conversation_id,request_id,slot,due_at)
-		VALUES (${id},${request},${slot},${due})`;
-	return { result: { version }, changed: false };
 }
 
-/** Authorization, version and the event are one transaction. */
+/** Authorization, version and the event are one transaction. A reservation
+ * needs only the resulting revision, not a replay of the task's history. */
+export function applyChange(
+	tx: TransactionSQL,
+	host: LedgerHost,
+	actor: Actor,
+	id: string,
+	version: number,
+	change: TaskChange,
+	opening?: undefined,
+	standingRequestId?: string,
+): Promise<{ result: LedgerTask; changed: boolean }>;
+export function applyChange(
+	tx: TransactionSQL,
+	host: LedgerHost,
+	actor: Actor,
+	id: string,
+	version: number,
+	change: { kind: "newSession" },
+	opening: Opening,
+): Promise<{ result: { version: number }; changed: boolean }>;
 export async function applyChange(
 	tx: TransactionSQL,
 	host: LedgerHost,
@@ -184,24 +179,28 @@ export async function applyChange(
 	id: string,
 	version: number,
 	change: TaskChange,
-	opening?: {
-		conversationId: string;
-		assignmentVersion: number;
-		again: boolean;
-		from?: string;
-	},
+	opening?: Opening,
 	standingRequestId?: string,
 ) {
-	const [task]: TaskRow[] = await tx`
-		SELECT t.* FROM ledger_tasks t WHERE ${visible(tx, actor)} AND t.id = ${id} FOR UPDATE`;
-	if (!task) throw new TaskLedgerError("not-found");
-	if (task.version !== version) throw new TaskLedgerError("conflict");
 	const kind = change.kind;
 	if (
 		opening &&
 		(kind !== "newSession" || !actor.manager || actor.agent !== null)
 	)
 		throw new TaskLedgerError("denied");
+	// A timing pins the assignment rather than a later task revision, so
+	// simultaneous due slots do not invalidate each other.
+	const timing = opening?.scheduled;
+	const grant =
+		opening && timing
+			? tx`AND t.standing_request_id=${timing.request} AND t.assignment_version=${opening.assignmentVersion}`
+			: tx``;
+	const review = opening && !opening.again ? tx`, ${standingReview(tx)}` : tx``;
+	const [task]: TaskRow[] = await tx`
+		SELECT t.* ${review} FROM ledger_tasks t WHERE ${visible(tx, actor)} AND t.id = ${id} ${grant} FOR UPDATE`;
+	if (!task) throw new TaskLedgerError(timing ? "denied" : "not-found");
+	if (!timing && task.version !== version)
+		throw new TaskLedgerError("conflict");
 	const status = transition(task.status, kind, actor.manager);
 	let projection: TaskProjection | undefined;
 	let repeatBrief: { document: string; briefVersion?: number } | undefined;
@@ -229,6 +228,10 @@ export async function applyChange(
 		task.assignment_version = version + 1;
 		task.handoff = change.handoff ?? "";
 		task.progress = "";
+	} else if (timing) {
+		// The reservation checks the live definition and owner before commit.
+		await checkScheduledOpening(tx, actor, task, timing);
+		repeatBrief = { document: timing.document };
 	} else if (change.kind === "newSession") {
 		// A legacy link would silently bypass the standing board at dispatch.
 		if (
@@ -299,6 +302,8 @@ export async function applyChange(
 		)
 			throw new TaskLedgerError("invalid");
 		if (opening && !opening.again) {
+			if ((task.standing_review ?? undefined) !== opening.confirmStandingOnce)
+				throw new TaskLedgerError("conflict");
 			task.work = {
 				...task.work,
 				initial: {
@@ -323,13 +328,16 @@ export async function applyChange(
 			task.handoff = "";
 		}
 	} else if (change.kind === "progress") task.progress = change.text;
-	const [row]: TaskRow[] = await tx`
-		UPDATE ledger_tasks t SET status = ${status}, version = version + 1, updated_at = clock_timestamp(),
-			title = ${task.title}, description = ${task.description}, assignee = ${task.assignee},
+	// Scheduled links never rewrite the draft or its manual confirmation.
+	const fields = timing
+		? tx``
+		: tx`, status = ${status}, title = ${task.title}, description = ${task.description}, assignee = ${task.assignee},
 			assignee_generation = ${task.assignee_generation}, assignment_version = ${task.assignment_version},
 			handoff = ${task.handoff}, progress = ${task.progress}, standing_request_id = ${task.standing_request_id},
-			work = ${opening ? tx`${task.work}::jsonb` : tx`t.work`}
-		WHERE ${visible(tx, actor)} AND t.id = ${id} AND t.version = ${version}
+			work = ${opening ? tx`${task.work}::jsonb` : tx`t.work`}`;
+	const [row]: TaskRow[] = await tx`
+		UPDATE ledger_tasks t SET version = version + 1, updated_at = clock_timestamp() ${fields}
+		WHERE ${visible(tx, actor)} AND t.id = ${id} AND t.version = ${task.version}
 		RETURNING *`;
 	const recorded = await appendEvent(
 		tx,
@@ -339,11 +347,16 @@ export async function applyChange(
 		kind === "newSession"
 			? {
 					id: opening?.conversationId ?? crypto.randomUUID(),
-					campaigns: host.campaigns === true,
+					campaigns: !!timing || host.campaigns === true,
 					...repeatBrief,
 				}
 			: undefined,
 	);
+	if (opening && timing) {
+		await tx`INSERT INTO ledger_standing_dispatches (conversation_id,request_id,slot,due_at)
+			VALUES (${opening.conversationId},${timing.request},${timing.slot},${timing.due})`;
+		return { result: { version: recorded.version }, changed: false };
+	}
 	const result = await detail(tx, actor, recorded);
 	const changed = projection
 		? await projectTask(tx, actor, id, projection)
