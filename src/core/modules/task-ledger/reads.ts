@@ -1,4 +1,4 @@
-import type { TransactionSQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
 import { type Actor, generation, type LedgerHost } from "./access.ts";
 import {
 	type LedgerTask,
@@ -184,14 +184,24 @@ export interface TaskPosition {
 	snapshot: string;
 }
 
+/** Whether the row version was committed when page one was read. Ledger writes use top-level
+ * transactions, whose xids the snapshot lists while they are open. Compare xid ages against
+ * the snapshot's upper bound to handle the 32-bit xmin wraparound. */
+function committedBy(
+	tx: TransactionSQL,
+	xmin: SQL.Query<unknown>,
+	snapshot: string,
+) {
+	return tx`AND age(${xmin}) > age(pg_snapshot_xmax(${snapshot}::pg_snapshot)::xid)
+		AND ${xmin} NOT IN (SELECT pg_snapshot_xip(${snapshot}::pg_snapshot)::xid)`;
+}
+
 /** A later commit can have an earlier now(). Keep only task revisions committed at page
- * one, never old contents or grants. Ledger writes use top-level transactions. Compare
- * xid ages against the snapshot's upper bound to handle the 32-bit xmin wraparound. */
+ * one, never old contents or grants. */
 function afterPosition(tx: TransactionSQL, { at, id, snapshot }: TaskPosition) {
 	return tx`AND t.updated_at <= ${at}::timestamptz
 		AND (t.updated_at < ${at}::timestamptz OR t.id > ${id})
-		AND age(t.xmin) > age(pg_snapshot_xmax(${snapshot}::pg_snapshot)::xid)
-		AND t.xmin NOT IN (SELECT pg_snapshot_xip(${snapshot}::pg_snapshot)::xid)`;
+		${committedBy(tx, tx`t.xmin`, snapshot)}`;
 }
 
 /** One snapshot for the task, search match and session links, even when an assignment races it. */
@@ -204,6 +214,9 @@ export async function listTasks(
 	page?: { limit: number; after?: TaskPosition },
 ) {
 	const include = actor.manager && previews;
+	// Messages and result files are only inserted. A later page sees those of page one, for hits and previews.
+	const asOf = (xmin: SQL.Query<unknown>) =>
+		page?.after ? committedBy(tx, xmin, page.after.snapshot) : tx``;
 	// Match only the fields this actor may read, including through the search oracle.
 	const brief = actor.manager
 		? tx`concat_ws(E'\\n', t.title, t.description, t.handoff)`
@@ -227,9 +240,9 @@ export async function listTasks(
 						AND e.version > coalesce((t.work->'initial'->>'version')::integer, 0)))
 					AND (strpos(lower(concat_ws(E'\n', e.change->>'text', e.change->>'title', e.change->>'description', e.change->>'handoff')), lower(${query})) > 0
 						OR (${actor.manager} AND EXISTS (
-							SELECT 1 FROM ledger_messages m WHERE m.conversation_id = e.conversation_id
+							SELECT 1 FROM ledger_messages m WHERE m.conversation_id = e.conversation_id ${asOf(tx`m.xmin`)}
 							AND (strpos(lower(m.body), lower(${query})) > 0 OR EXISTS (
-								SELECT 1 FROM ledger_result_files f WHERE f.message_id = m.id
+								SELECT 1 FROM ledger_result_files f WHERE f.message_id = m.id ${asOf(tx`f.xmin`)}
 								AND strpos(lower(f.name), lower(${query})) > 0
 							))
 						)))
@@ -262,9 +275,9 @@ export async function listTasks(
 			AND s.conversation_id IS NOT NULL AND (${actor.manager} OR s.conversation_id = ${actor.manager ? null : actor.conversationId})
 		LEFT JOIN LATERAL (
 			SELECT m.at AS preview_at, left(m.body, 160) AS excerpt,
-				(SELECT count(*)::int FROM ledger_messages n WHERE n.conversation_id = s.conversation_id) AS messages,
-				(SELECT f.name FROM ledger_result_files f WHERE f.message_id = m.id ORDER BY f.slot LIMIT 1) AS file_name
-			FROM ledger_messages m WHERE ${include} AND m.conversation_id = s.conversation_id
+				(SELECT count(*)::int FROM ledger_messages n WHERE n.conversation_id = s.conversation_id ${asOf(tx`n.xmin`)}) AS messages,
+				(SELECT f.name FROM ledger_result_files f WHERE f.message_id = m.id ${asOf(tx`f.xmin`)} ORDER BY f.slot LIMIT 1) AS file_name
+			FROM ledger_messages m WHERE ${include} AND m.conversation_id = s.conversation_id ${asOf(tx`m.xmin`)}
 			ORDER BY m.ordinal DESC LIMIT 1
 		) p ON true
 		ORDER BY t.updated_at DESC, t.id, s.version`;
