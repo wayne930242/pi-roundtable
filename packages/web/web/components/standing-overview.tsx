@@ -8,7 +8,7 @@ import { installStyle } from "../lib/lazy-style.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 import { useStandingOverview } from "../lib/standing-overview.ts";
 import type { useStandingProposal } from "../lib/standing-proposal.ts";
-import { targetOf } from "../lib/task-view.ts";
+import { canStart, targetOf } from "../lib/task-view.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import { describeRecurrence } from "../pages/schedules.tsx";
@@ -216,6 +216,8 @@ function StandingOverview(props: Props) {
 		!!current &&
 		(task.assignee !== current.settings.assignee ||
 			assignmentVersion !== current.settings.assignmentVersion);
+	const offerStart =
+		first || (task.assignee && (task.work ? !changed : canStart(task)));
 	const controls = current && writes.standing;
 	const busy = ["opening", "prepare", "task", "schedule"].some((kind) =>
 		writes.busy.has(`${kind}:${id}`),
@@ -372,7 +374,7 @@ function StandingOverview(props: Props) {
 							{manage ? t("Done") : t("Manage schedules")}
 						</button>
 					)}
-					{(first || (task.assignee && (!changed || !task.work))) && (
+					{offerStart && (
 						<button
 							key={gesture}
 							type="button"

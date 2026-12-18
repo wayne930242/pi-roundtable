@@ -479,7 +479,7 @@ for (const [label, view] of [
 			handoff: "",
 		};
 		await boot();
-		expect(button(label)).toBeUndefined();
+		expect(!!button(label)).toBe(false);
 		expect(button("Manage schedules")).toBeDefined();
 		task = { ...task, version: 9, handoff: "Review references" };
 		await refresh();
