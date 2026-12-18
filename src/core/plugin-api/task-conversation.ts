@@ -52,6 +52,8 @@ export type OpenTaskConversation = {
 			requestId: string;
 			version: number;
 			resume: boolean;
+			/** Refuse ordinary speech or handoff if this campaign has closed, including while queued. */
+			requireUnclosed?: true;
 			/** Lock the original surface login in the dispatch transaction. Only true permits dispatch. */
 			checkSession?(tx: TransactionSQL): Promise<boolean>;
 			recheck(): Promise<void>;

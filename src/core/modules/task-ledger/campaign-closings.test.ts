@@ -104,6 +104,40 @@ describeDb("a closing belongs to one admitted campaign", () => {
 		expect(await h.book.get(task.id)).toEqual(task);
 	});
 
+	test("a closing after the queue check prevents recording ordinary speech or taking the lease", async () => {
+		const { task, id } = await prepare(h);
+		const open = h.server.team.taskConversation;
+		if (!open) throw new Error("missing conversation");
+		const handle = await open(h.speaker, h.book, id);
+		await handle.run("begin");
+		const history = await h.book.history(id);
+		const before = h.runtime.turns.length;
+		const admission = {
+			taskId: task.id,
+			conversationId: id,
+			version: task.version,
+			requestId: crypto.randomUUID(),
+			resume: false,
+			requireUnclosed: true as const,
+			recheck: async () => {},
+			veto: () => false,
+		};
+		// Commit the peer's closing between the pending check and the input transaction.
+		const close = async () => {
+			await h.sql`INSERT INTO ledger_campaign_closings (conversation_id, result, evidence, unfinished)
+				VALUES (${id}, ${report.result}, ${report.evidence}, ${report.unfinished}::jsonb) ON CONFLICT DO NOTHING`;
+		};
+		const result = await h
+			.submit(h.speaker, h.book, admission, () =>
+				handle.run("stale", close, admission.veto, admission.requestId),
+			)
+			.catch((error: unknown) => error);
+		expect(await h.book.closing?.(task.id, id)).toMatchObject(report);
+		expect(h.runtime.turns).toHaveLength(before);
+		expect(result).toMatchObject({ code: "conflict" });
+		expect(await h.book.history(id)).toEqual(history);
+	});
+
 	test("a reply, interrupted turn and standalone lease cannot manufacture a closing", async () => {
 		const { task, session, id } = await prepare(h);
 		const handle = await h.open(id);

@@ -55,7 +55,9 @@ export function taskStops(
 				}),
 		};
 	}
+	const selected = session && binding(session);
 	return {
+		stopKey: selected?.key,
 		stop(target: TaskTarget) {
 			if (
 				!task ||
@@ -64,8 +66,7 @@ export function taskStops(
 				!currentAssignment(task, session)
 			)
 				return;
-			const current = binding(session);
-			if (current) current.stop();
+			if (selected) selected.stop();
 			else void once(`stop:${targetKey(target)}`, async () => false);
 		},
 		// Only an exact status request or local submission identifies a run. Never guess

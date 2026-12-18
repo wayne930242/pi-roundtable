@@ -2,6 +2,25 @@ import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import { partial } from "pi-roundtable/testing";
 import { APP_PROTOCOL_VERSION, type TaskDetailView } from "../src/api-types.ts";
 import { App } from "./app.tsx";
+import {
+	base,
+	campaignRead,
+	closedHead,
+	closedLatest,
+	config,
+	first,
+	json,
+	last,
+	latest,
+	next,
+	old,
+	report,
+	rooms,
+	root,
+	row,
+	running,
+	session,
+} from "./campaign-history-fixture.ts";
 import { openPage, releaseDom, type TestPage } from "./dom.ts";
 import { store } from "./lib/app-store.ts";
 import { tapFrame } from "./lib/frame-taps.ts";
@@ -10,58 +29,6 @@ import { hrefFor, navigate } from "./lib/router.ts";
 import { type AppConnection, setConnection } from "./lib/socket.ts";
 import { viewport } from "./workspace-fixture.tsx";
 
-const at = "2026-10-12T01:00:00Z";
-const session = (conversationId: string) => ({
-	conversationId,
-	taskId: "entry",
-	agent: "scribe",
-	assignmentVersion: 1,
-	createdAt: at,
-});
-const old = session("old");
-const latest = session("latest");
-const next = session("next");
-const base: TaskDetailView = {
-	id: "entry",
-	version: 4,
-	assignee: "scribe",
-	assignmentVersion: 1,
-	createdAt: at,
-	updatedAt: at,
-	title: "Numbers",
-	description: "Private handoff",
-	progress: "",
-	handoff: "",
-	work: { initial: { ...old, version: 1, document: "Private handoff" } },
-	status: "open",
-	history: [],
-	sessions: [session("unused"), old, latest],
-};
-const root = "api/tasks/entry/campaign-history";
-const report = {
-	...old,
-	closedAt: at,
-	result: "Seven checked",
-	evidence: "Appendix 3",
-	unfinished: ["English copy"],
-};
-const row = (link: typeof old, number: number) => ({
-	...link,
-	number,
-	startedAt: at,
-	title: "Numbers",
-	closed: link === old,
-	preview: link === old ? report.result : "Fresh numbers",
-});
-const first = {
-	campaigns: [row(latest, 2)],
-	total: 2,
-	matches: 2,
-	more: true,
-	cursor: "next & page",
-};
-const last = { campaigns: [row(old, 1)], total: 2, matches: 2, more: false };
-const json = (body: unknown, status = 200) => Response.json(body, { status });
 const get = (selector: string) =>
 	page.container.querySelector<HTMLElement>(selector);
 const button = (name: string) =>
@@ -130,7 +97,12 @@ afterAll(async () => {
 	await releaseDom();
 	Reflect.set(globalThis, "EventSource", events);
 });
-async function boot(width = 1440, key = "task:entry", campaigns = true) {
+async function boot(
+	width = 1440,
+	key = "task:entry",
+	campaigns = true,
+	initial = base,
+) {
 	viewport(width);
 	store.dispatch({
 		type: "ready",
@@ -144,7 +116,7 @@ async function boot(width = 1440, key = "task:entry", campaigns = true) {
 		"",
 		`/app/tasks/${encodeURIComponent(key)}`,
 	);
-	task = base;
+	task = initial;
 	reads.length = posts.length = 0;
 	read = () => undefined;
 	send = () => json({ session: old, version: 4, status: "answered" });
@@ -156,38 +128,8 @@ async function boot(width = 1440, key = "task:entry", campaigns = true) {
 		const url = new URL(raw, "http://localhost/");
 		const path = url.pathname.slice(1);
 		const query = url.searchParams;
-		if (path === "api/config")
-			return json({
-				title: "Work",
-				timeZone: "UTC",
-				mountPath: "/app",
-				panes: ["rooms", "workspace"],
-				tier: "owner",
-				app: {
-					protocol: "test",
-					surface: "app",
-					home: "chats",
-					taskWorkspace: true,
-					openCoordinator: true,
-				},
-			});
-		if (path === "api/rooms")
-			return json({
-				rooms: [
-					{
-						key: "app:agent.guide",
-						name: "guide",
-						kind: "agent",
-						displayName: "Guide",
-						home: true,
-						coordinator: true,
-						mode: { yolo: false, longRunning: false },
-					},
-				],
-				hidden: [],
-				pins: [],
-				folders: [],
-			});
+		if (path === "api/config") return json(config);
+		if (path === "api/rooms") return json(rooms);
 		if (path === "api/workspace") return json({ roots: [] });
 		if (new Headers(init?.headers).get("x-task-principal") !== "owner")
 			return json({}, 403);
@@ -196,54 +138,281 @@ async function boot(width = 1440, key = "task:entry", campaigns = true) {
 			return send();
 		}
 		reads.push(raw);
-		const override = read(path, query);
-		if (override) return override;
-		if (path === "api/tasks")
-			return json({
-				tasks: [task],
-				rules: [{ name: "scribe", displayName: "Scribe" }],
-				more: false,
-				...(campaigns && { campaigns: true }),
-			});
-		if (path === "api/tasks/status") return json({ cards: [] });
-		if (path === "api/tasks/entry") return json(task);
-		if (path === root) {
-			if (query.has("query"))
-				return json({
-					...last,
-					matches: query.has("includeClosings") ? 1 : 0,
-					campaigns: query.has("includeClosings") ? last.campaigns : [],
-				});
-			return json(query.has("cursor") ? last : first);
-		}
-		for (const [i, link] of [old, latest, next].entries()) {
-			if (path === `${root}/${link.conversationId}`)
-				return json({
-					...row(link, i + 1),
-					total: task.sessions.length - 1,
-					closing: link === old ? report : null,
-				});
-			if (path === `api/tasks/entry/sessions/${link.conversationId}/history`)
-				return json({
-					session: link,
-					messages: [
-						{
-							id: "reply",
-							turnId: "t",
-							role: "assistant",
-							text: `Thread ${link.conversationId}`,
-							at,
-							files: [],
-						},
-					],
-				});
-		}
-		return json({ entries: [], more: false });
+		return read(path, query) ?? campaignRead(path, query, task, campaigns);
 	}) as typeof fetch);
 	restore = () => mock.mockRestore();
 	await page.render(<App />);
 	await page.act(() => Bun.sleep(20));
 }
+
+function noOrdinarySend() {
+	expect(
+		get(".task-detail textarea")?.getAttribute("aria-label"),
+	).toBeUndefined();
+	expect(button("Wake and send")?.textContent).toBeUndefined();
+}
+
+test("a status card's raw conversation URL requires an explicit choice even when a newer campaign exists", async () => {
+	await boot(390, old.conversationId);
+	expect(get(".task-content")?.textContent).toContain("Thread old");
+	noOrdinarySend();
+	expect(button("Do it again · New campaign")).toBeDefined();
+	await click("Follow up in campaign 1");
+	await type(".campaign-footer textarea", "  Which table?  ");
+	await click("Do it again · New campaign");
+	expect((get(".campaign-footer textarea") as HTMLTextAreaElement).value).toBe(
+		"",
+	);
+	await page.act(() => navigate("tasks", "campaigns:entry:old"));
+	await click("Follow up in campaign 1");
+	expect((get(composer) as HTMLTextAreaElement).value).toBe("  Which table?  ");
+	await page.act(() => navigate("tasks", old.conversationId));
+	expect(posts).toEqual([]);
+	await click("Send");
+	expect(posts).toMatchObject([
+		{ path: `${root}/old/followup`, body: { text: "  Which table?  " } },
+	]);
+});
+
+test("the task row and its default conversation never send ordinary speech to a closed outing", async () => {
+	await boot(1440, "task:entry", true, {
+		...base,
+		sessions: [session("unused"), old],
+	});
+	expect(get(".task-content")?.textContent).toContain("Thread old");
+	await page.click(get(".work-index .task-row"));
+	expect(window.location.pathname).toBe("/app/tasks/old");
+	noOrdinarySend();
+	await click("Do it again · New campaign");
+	await type(".campaign-footer textarea", "Recalculate");
+	send = () => {
+		task = { ...task, version: 5, sessions: [...task.sessions, next] };
+		return json({ session: next, version: 5, status: "answered" });
+	};
+	await click("Send");
+	expect(posts).toMatchObject([
+		{ path: `${root}/old/again`, body: { text: "Recalculate" } },
+	]);
+	expect(get(".task-content")?.textContent).toContain("Thread next");
+});
+
+test("a numbered receipt outranks a lagging history read when the board opens the same link", async () => {
+	await boot(1440, "campaigns:entry:latest");
+	const lag = Promise.withResolvers<Response>();
+	read = (path) => {
+		if (path === "api/tasks/entry/sessions/latest/history") return lag.promise;
+		if (path === `${root}/latest`) return json(closedLatest);
+	};
+	await page.act(() => tapFrame({ type: "changed" }));
+	expect(get(".campaign-thread")?.textContent).toContain(report.evidence);
+	await page.act(() => lag.resolve(json({ session: latest, messages: [] })));
+	await page.click(get(".work-index .task-row"));
+	expect(window.location.pathname).toBe("/app/tasks/latest");
+	noOrdinarySend();
+	expect(button("Follow up in campaign 2")).toBeDefined();
+});
+
+test("a revoked exact check cannot reveal New conversation", async () => {
+	await boot(1440, "old", true, { ...base, work: undefined });
+	expect(button("Follow up in campaign 1")).toBeDefined();
+	read = (path) => (path === `${root}/old` ? json({}, 404) : undefined);
+	await page.act(() => tapFrame({ type: "changed" }));
+	expect(button("New conversation")?.textContent).toBeUndefined();
+});
+
+for (const manual of [true, false])
+	test(`a pending exact history hides first actions (manual: ${manual})`, async () => {
+		const work = manual ? {} : undefined;
+		const standing = manual || undefined;
+		await boot(390, "latest", true, { ...base, standing, work });
+		const label = manual ? "Start" : "New conversation";
+		expect(button(label)).toBeDefined();
+		const pending = Promise.withResolvers<Response>();
+		read = (path) =>
+			path.endsWith("/old/history") ? pending.promise : undefined;
+		await page.act(() => navigate("tasks", "old"));
+		expect(button(label)?.textContent).toBeUndefined();
+		await page.act(() => pending.resolve(json({}, 404)));
+		expect(button(label)?.textContent).toBeUndefined();
+	});
+
+test("a closed scheduled link takes priority over an unused manual opening", async () => {
+	await boot(390, "old", true, {
+		...base,
+		standing: true,
+		nextRun: null,
+		work: {},
+	});
+	expect(button("Start")?.textContent).toBeUndefined();
+	expect(button("Follow up in campaign 1")).toBeDefined();
+	expect(button("Do it again · New campaign")).toBeDefined();
+	expect(posts).toEqual([]);
+});
+
+for (const key of ["old", "campaigns:entry:old"])
+	test(`Stop begun on a pending follow-up never stops its successor on ${key}`, async () => {
+		await boot(1440, key);
+		await click("Follow up in campaign 1");
+		await type(".campaign-footer textarea", "ask A");
+		const pending = Promise.withResolvers<Response>();
+		send = () => pending.promise;
+		await click("Send");
+		expect(posts[0]?.path).toBe(`${root}/old/followup`);
+		const stop = button("Stop");
+		if (!stop) throw new Error("Missing Stop");
+		await page.act(() => {
+			stop.focus();
+			stop.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+		});
+		const successor = crypto.randomUUID();
+		read = (path) =>
+			path === "api/tasks/status"
+				? json({ cards: [running(successor)] })
+				: undefined;
+		await page.act(() => tapFrame({ type: "task_status_changed" }));
+		await page.act(() =>
+			pending.resolve(json({ session: old, version: 4, status: "answered" })),
+		);
+		send = () => json({ stopped: true });
+		await page.click(stop);
+		expect(posts).toHaveLength(1);
+		await click("Stop");
+		expect(posts[1]).toMatchObject({
+			path: "api/tasks/entry/sessions/old/stop",
+			body: { requestId: successor },
+		});
+	});
+
+test("a delayed or denied direct closing check never falls back to a generic composer", async () => {
+	await boot(390, "latest");
+	expect(button("Wake and send")).toBeDefined();
+	const pending = Promise.withResolvers<Response>();
+	read = (path) => (path === `${root}/old` ? pending.promise : undefined);
+	await page.act(() => navigate("tasks", old.conversationId));
+	noOrdinarySend();
+	await page.act(() => pending.resolve(json({}, 404)));
+	noOrdinarySend();
+	expect(get(".campaign-mode")?.textContent).toBeUndefined();
+	expect(posts).toEqual([]);
+});
+
+test("closing while composing preserves unclassified text without choosing or dispatching a mode", async () => {
+	await boot(390, "latest");
+	await type(".task-detail textarea", "Check the total");
+	read = (path) => {
+		if (path === "api/tasks/entry/sessions/latest/history")
+			return json({ session: latest, messages: [], campaignClosed: true });
+		if (path === `${root}/latest`) return json(closedLatest);
+	};
+	await page.act(() => tapFrame({ type: "changed" }));
+	noOrdinarySend();
+	expect(button("Start knight")?.textContent).toBeUndefined();
+	expect(page.container.textContent).toContain("Check the total");
+	await click("Follow up in campaign 2");
+	await click("Restore draft");
+	expect((get(".campaign-footer textarea") as HTMLTextAreaElement).value).toBe(
+		"Check the total",
+	);
+	await click("Do it again · New campaign");
+	expect((get(".campaign-footer textarea") as HTMLTextAreaElement).value).toBe(
+		"",
+	);
+	expect(posts).toEqual([]);
+});
+
+for (const key of ["latest", "campaigns:entry:latest"])
+	test(`a closed first page retires ordinary speech before the history tail on ${key}`, async () => {
+		await boot(1440, key);
+		await type(".task-detail textarea", "Unclassified question");
+		const stale = button("Wake and send");
+		if (!stale) throw new Error("Missing ordinary send");
+		const head = Promise.withResolvers<Response>();
+		const tail = Promise.withResolvers<Response>();
+		let closed = false;
+		read = (path, query) => {
+			if (path.endsWith("/latest/history"))
+				return query.has("after") ? tail.promise : head.promise;
+			if (closed && path === `${root}/latest`) return json(closedLatest);
+		};
+		await page.act(() => tapFrame({ type: "changed" }));
+		closed = true;
+		await page.act(() => head.resolve(json(closedHead)));
+		try {
+			expect(reads.some((path) => path.includes("after=tail"))).toBeTrue();
+			expect(page.container.textContent).not.toContain("Partial history");
+			send = () => json({}, 409);
+			await page.click(stale);
+			expect(posts).toEqual([]);
+			noOrdinarySend();
+			expect(button("Follow up in campaign 2")?.textContent).toBeUndefined();
+		} finally {
+			await page.act(() =>
+				tail.resolve(
+					json({ session: latest, messages: [], campaignClosed: true }),
+				),
+			);
+		}
+		read = (path) => {
+			if (path.endsWith("/latest/history"))
+				return json({ session: latest, messages: [], campaignClosed: true });
+			if (path === `${root}/latest`) return json(closedLatest);
+		};
+		await page.act(() => tapFrame({ type: "changed" }));
+		noOrdinarySend();
+		await click("Follow up in campaign 2");
+		await click("Restore draft");
+		expect(
+			(get(".campaign-footer textarea") as HTMLTextAreaElement).value,
+		).toBe("Unclassified question");
+		expect(posts).toEqual([]);
+	});
+
+test("a closing on a later history page wins over a delayed campaign record on either route", async () => {
+	await boot(390, "campaigns:entry:latest");
+	expect(button("Wake and send")).toBeDefined();
+	read = (path, query) => {
+		if (path === "api/tasks/entry/sessions/latest/history")
+			return json({
+				session: latest,
+				messages: [],
+				...(query.has("after") ? { campaignClosed: true } : { next: "tail" }),
+			});
+	};
+	await page.act(() => tapFrame({ type: "changed" }));
+	noOrdinarySend();
+	await page.act(() => navigate("tasks", "latest"));
+	noOrdinarySend();
+	expect(get(".campaign-mode")).toBeNull();
+	expect(posts).toEqual([]);
+});
+
+test("a rejected stale send stays unclassified and cannot overwrite an existing campaign draft", async () => {
+	await boot(390, "latest");
+	await type(".task-detail textarea", "Before closing");
+	send = () => {
+		read = (path) => {
+			if (path === "api/tasks/entry/sessions/latest/history")
+				return json({ session: latest, messages: [], campaignClosed: true });
+			if (path === `${root}/latest`) return json(closedLatest);
+		};
+		return json({}, 409);
+	};
+	await click("Wake and send");
+	noOrdinarySend();
+	await click("Follow up in campaign 2");
+	await type(".campaign-footer textarea", "Different question");
+	expect(button("Restore draft")).toBeUndefined();
+	await click("Do it again · New campaign");
+	await click("Restore draft");
+	expect((get(".campaign-footer textarea") as HTMLTextAreaElement).value).toBe(
+		"Before closing",
+	);
+	await click("Follow up in campaign 2");
+	expect((get(".campaign-footer textarea") as HTMLTextAreaElement).value).toBe(
+		"Different question",
+	);
+	expect(posts).toHaveLength(1);
+});
 
 test("desktop: search, include closings, reset cursors and inspect an off-page closing without dispatch", async () => {
 	await boot();

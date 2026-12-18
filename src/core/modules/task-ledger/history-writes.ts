@@ -8,6 +8,7 @@ import { lockOwner } from "../../identity/owner-lock.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import { copyReplyFiles, ReplyFileError } from "../../shared/reply-files.ts";
 import type { Actor, LedgerHost } from "./access.ts";
+import { checkUnclosed } from "./campaigns.ts";
 import { text } from "./commands.ts";
 import type { Opening } from "./draft-admission.ts";
 import { TaskLedgerError } from "./ledger.ts";
@@ -116,6 +117,7 @@ export function historyWriter(
 		session,
 		role,
 		turnId,
+		requireUnclosed,
 		validate,
 		text: input,
 	}: QueuedTaskRequest) => {
@@ -148,6 +150,12 @@ export function historyWriter(
 					(identity && !(await lockOwner(tx, actor.owner, identity)))
 				)
 					throw new TaskLedgerError("denied");
+				if (
+					requireUnclosed &&
+					message.role !== "assistant" &&
+					row.campaign_enabled
+				)
+					await checkUnclosed(tx, conversationId);
 				// A cancelled first request may have no message. An empty history is never
 				// permission to replay that confirmation through a legacy handoff route.
 				const initial = row.work?.initial;

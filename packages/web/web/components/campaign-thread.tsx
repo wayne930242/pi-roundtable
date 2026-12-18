@@ -44,7 +44,12 @@ function CampaignComposer({
 	const [mode, choose] = useState(() => board.campaignMode.get(key));
 	const draftKey = JSON.stringify({ ...targetOf(record), mode });
 	const draft = useSyncExternalStore(board.changed.subscribe, () =>
-		board.drafts.get(draftKey),
+		mode ? board.drafts.get(draftKey) : undefined,
+	);
+	// A closing may overtake an edit or a rejected ordinary send. Only the
+	// owner can classify that text, never overwrite a mode's pending retry.
+	const ordinary = useSyncExternalStore(board.changed.subscribe, () =>
+		board.drafts.get(key),
 	);
 	const busy = draft?.status === "sending" || context?.writes.busy.has(key);
 	const select = (next: CampaignMode) => {
@@ -100,7 +105,33 @@ function CampaignComposer({
 				</button>
 			</div>
 			<CampaignHint record={record} />
-			{draft?.status === "failed" && (
+			{ordinary && ordinary.status !== "sending" && (
+				<div className="task-unlinked">
+					<details>
+						<summary>{t("Unsent draft")}</summary>
+						<p>{ordinary.text}</p>
+					</details>
+					{mode && !busy && !draft && (
+						<button
+							type="button"
+							className="secondary"
+							onClick={() => {
+								if (
+									board.drafts.get(key) !== ordinary ||
+									board.drafts.has(draftKey) ||
+									board.campaignMode.get(key) !== mode
+								)
+									return;
+								board.drafts.delete(key);
+								save({ text: ordinary.text, status: "editing" });
+							}}
+						>
+							{t("Restore draft")}
+						</button>
+					)}
+				</div>
+			)}
+			{(draft?.status === "failed" || ordinary?.status === "failed") && (
 				<p role="alert">
 					{t(
 						"Check the conversation before trying again. If the message was not sent, you can use this draft.",
@@ -168,6 +199,41 @@ interface ThreadProps extends CampaignProps {
 	retry(): void;
 }
 
+/** Preserve the board's original URL, branch tools and navigation. An
+ * unavailable or older record never turns a known closing into an open chat. */
+export function ClosedChoice({
+	task,
+	grant,
+	cause,
+	cid,
+	retry,
+}: Pick<ThreadProps, "task" | "grant" | "cause" | "cid" | "retry">) {
+	installCampaignHistoryStyle();
+	const { record, denied } = useCampaignRecord(grant, cause, task, cid);
+	if (denied || (record && !record.closing))
+		return <Unavailable retry={retry} />;
+	if (!record) return <p role="status">{t("Loading…")}</p>;
+	if (!canAsk(task, record)) return <p>{t("Read-only")}</p>;
+	return (
+		<CampaignComposer
+			key={targetKey(record)}
+			record={record}
+			version={task.version}
+		/>
+	);
+}
+
+function Unavailable({ retry }: Pick<ThreadProps, "retry">) {
+	return (
+		<>
+			<p role="alert">{t("Campaigns unavailable. Refresh to try again.")}</p>
+			<button type="button" onClick={retry}>
+				{t("Try again")}
+			</button>
+		</>
+	);
+}
+
 export function CampaignThread({
 	standing,
 	cid,
@@ -223,13 +289,11 @@ export function CampaignThread({
 					<Icon name="back" />
 					{t("Campaigns")}
 				</button>
-				<p role="alert">{t("Campaigns unavailable. Refresh to try again.")}</p>
-				<button type="button" onClick={retry}>
-					{t("Try again")}
-				</button>
+				<Unavailable retry={retry} />
 			</section>
 		);
 	if (!record || !history) return <p role="status">{t("Loading…")}</p>;
+	const closed = record.closed || history.campaignClosed === true;
 	const writable = canAsk(task, record) && !chat.readOnly;
 	const working = chat.state === "working";
 	return (
@@ -248,12 +312,12 @@ export function CampaignThread({
 					<h2>{t("Campaign {number}", { number: record.number })}</h2>
 					<small>
 						{task.title || t("Untitled task")} ·{" "}
-						{record.closed ? t("Closed") : t("Not closed")}
+						{closed ? t("Closed") : t("Not closed")}
 					</small>
 				</div>
 				<CampaignMenu task={task} action={action} />
 			</header>
-			{context?.todos && !record.closed && (
+			{context?.todos && !closed && (
 				<OpenTodos
 					board={{ kind: "campaign", taskId: task.id, conversationId: cid }}
 					grant={grant}
@@ -263,7 +327,7 @@ export function CampaignThread({
 			)}
 			<div className="task-content" ref={scroll}>
 				{standing && (
-					<StandingProposal model={standing} cid={cid} closed={record.closed} />
+					<StandingProposal model={standing} cid={cid} closed={closed} />
 				)}
 				{record.closing && <Closing closing={record.closing} />}
 				{history.messages.map((message) => (
@@ -304,6 +368,7 @@ export function CampaignThread({
 				<p>{t("Read-only")}</p>
 			) : working ? (
 				<button
+					key={context?.writes.stopKey ?? targetKey(chat)}
 					className="task-stop"
 					type="button"
 					disabled={context?.writes.busy.has(`stop:${targetKey(chat)}`)}
@@ -317,6 +382,8 @@ export function CampaignThread({
 					record={record}
 					version={task.version}
 				/>
+			) : closed ? (
+				<Unavailable retry={retry} />
 			) : (
 				<TaskComposer
 					chat={chat}

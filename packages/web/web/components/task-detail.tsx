@@ -6,6 +6,7 @@ import {
 } from "react";
 import { plural, translate as t } from "../lib/messages.ts";
 import {
+	allowsNewConversation,
 	canStart,
 	conversationCount,
 	groupLabel,
@@ -21,7 +22,7 @@ import type {
 	TaskMessage,
 	TaskWorkspaceProps,
 } from "../lib/task-workspace.ts";
-import { documentOf } from "../lib/work-handoff.ts";
+import { documentOf, useHandoff } from "../lib/work-handoff.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import { WorkOrigin } from "./handoff-editor.tsx";
 import { Icon } from "./icons.tsx";
@@ -42,6 +43,7 @@ interface DetailProps
 	phone: boolean;
 	branch?: ReactNode;
 	tabs?: ReactNode;
+	closedFooter?: ReactNode;
 	backRef: Ref<HTMLButtonElement>;
 	view?: TaskView;
 	selected?: TaskConversation;
@@ -57,6 +59,7 @@ function TaskHeader({
 	busy,
 	selected,
 	branch,
+	history,
 }: DetailProps) {
 	const manage = viewer === "manager";
 	return (
@@ -77,6 +80,7 @@ function TaskHeader({
 				<>
 					{branch}
 					{view.task.status === "open" &&
+						allowsNewConversation(selected, history) &&
 						!initialAssignment(view.task) &&
 						view.current.length > 0 &&
 						(!selected || view.current.includes(selected)) && (
@@ -265,6 +269,7 @@ function UnsentDocument({ task }: Pick<TaskView, "task">) {
 
 export function TaskDetail(props: DetailProps) {
 	const { view, phone, selected, draft, onAction, viewer } = props;
+	const context = useHandoff();
 	const [raw, setRaw] = useState(false);
 	if (!view)
 		return (
@@ -279,6 +284,7 @@ export function TaskDetail(props: DetailProps) {
 		selected && props.history && matchesTarget(selected, props.history)
 			? props.history
 			: undefined;
+	const closed = history && "messages" in history && history.campaignClosed;
 	const editable = viewer === "manager" && task.status === "open";
 	const live = !!props.onFirst;
 	const writable =
@@ -287,6 +293,7 @@ export function TaskDetail(props: DetailProps) {
 		selected &&
 		current.includes(selected) &&
 		!selected.readOnly;
+	const canSend = writable && (!closed || (editable && !!props.closedFooter));
 	const fresh =
 		editable && !initialAssignment(task) && !current.length && !selected;
 	const preparing = props.busy?.has(`prepare:${task.id}`) ?? false;
@@ -297,6 +304,7 @@ export function TaskDetail(props: DetailProps) {
 		live &&
 		history &&
 		"messages" in history &&
+		!closed &&
 		!history.messages.length &&
 		!initialAssignment(task) &&
 		!running;
@@ -402,7 +410,7 @@ export function TaskDetail(props: DetailProps) {
 						chat={selected}
 						draft={draft}
 						writable={
-							!!(writable && !running && history && "messages" in history)
+							!!(canSend && !running && history && "messages" in history)
 						}
 					/>
 				)}
@@ -434,10 +442,11 @@ export function TaskDetail(props: DetailProps) {
 				{!selected && current.length > 0 && (
 					<p role="status">{t("Choose a conversation.")}</p>
 				)}
-				{selected && !writable && <p>{t("Read-only")}</p>}
+				{selected && !canSend && <p>{t("Read-only")}</p>}
 			</div>
 			{running && (editable || props.busy?.has(targetKey(selected))) && (
 				<button
+					key={context?.writes.stopKey ?? targetKey(selected)}
 					className="task-stop"
 					type="button"
 					disabled={props.busy?.has(`stop:${targetKey(selected)}`)}
@@ -446,14 +455,20 @@ export function TaskDetail(props: DetailProps) {
 					{t("Stop")}
 				</button>
 			)}
-			{writable && !running && history && "messages" in history && (
-				<TaskComposer
-					key={targetKey(selected)}
-					chat={selected}
-					draft={draft}
-					reopen={!editable}
-				/>
-			)}
+			{canSend &&
+				!running &&
+				history &&
+				"messages" in history &&
+				(closed ? (
+					props.closedFooter
+				) : (
+					<TaskComposer
+						key={targetKey(selected)}
+						chat={selected}
+						draft={draft}
+						reopen={!editable}
+					/>
+				))}
 			{fresh && task.assignee && live && (
 				<TaskComposer chat={target} draft={draft} disabled={preparing} />
 			)}

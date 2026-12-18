@@ -1,0 +1,174 @@
+import type { TaskDetailView } from "../src/api-types.ts";
+
+export const at = "2026-10-12T01:00:00Z";
+export const session = (conversationId: string) => ({
+	conversationId,
+	taskId: "entry",
+	agent: "scribe",
+	assignmentVersion: 1,
+	createdAt: at,
+});
+export const old = session("old");
+export const latest = session("latest");
+export const next = session("next");
+export const base: TaskDetailView = {
+	id: "entry",
+	version: 4,
+	assignee: "scribe",
+	assignmentVersion: 1,
+	createdAt: at,
+	updatedAt: at,
+	title: "Numbers",
+	description: "Private handoff",
+	progress: "",
+	handoff: "",
+	work: { initial: { ...old, version: 1, document: "Private handoff" } },
+	status: "open",
+	history: [],
+	sessions: [session("unused"), old, latest],
+};
+export const root = "api/tasks/entry/campaign-history";
+export const report = {
+	...old,
+	closedAt: at,
+	result: "Seven checked",
+	evidence: "Appendix 3",
+	unfinished: ["English copy"],
+};
+export const row = (link: typeof old, number: number) => ({
+	...link,
+	number,
+	startedAt: at,
+	title: "Numbers",
+	closed: link === old,
+	preview: link === old ? report.result : "Fresh numbers",
+});
+export const first = {
+	campaigns: [row(latest, 2)],
+	total: 2,
+	matches: 2,
+	more: true,
+	cursor: "next & page",
+};
+export const last = {
+	campaigns: [row(old, 1)],
+	total: 2,
+	matches: 2,
+	more: false,
+};
+export const closedLatest = {
+	...row(latest, 2),
+	total: 2,
+	closed: true,
+	closing: { ...report, ...latest },
+};
+export const closedHead = {
+	session: latest,
+	campaignClosed: true,
+	next: "tail",
+	messages: Array.from({ length: 25 }, (_, i) => ({
+		id: `past${i}`,
+		turnId: `t${i}`,
+		role: "assistant",
+		text: `Partial history ${i}`,
+		at,
+		files: [],
+	})),
+};
+export const running = (requestId: string) => ({
+	...old,
+	status: "running",
+	requestId,
+	revision: 4,
+	placement: 10,
+	placedAt: at,
+	updatedAt: at,
+	title: "Numbers",
+	readOnly: false,
+});
+
+export const json = (body: unknown, status = 200) =>
+	Response.json(body, { status });
+
+export function campaignRead(
+	path: string,
+	query: URLSearchParams,
+	task: TaskDetailView,
+	campaigns: boolean,
+) {
+	if (path === "api/tasks")
+		return json({
+			tasks: [task],
+			rules: [{ name: "scribe", displayName: "Scribe" }],
+			more: false,
+			...(campaigns && { campaigns: true }),
+			...(task.standing && { standing: true }),
+		});
+	if (path === "api/tasks/status") return json({ cards: [] });
+	if (path === "api/tasks/entry") return json(task);
+	if (path === root) {
+		if (query.has("query"))
+			return json({
+				...last,
+				matches: query.has("includeClosings") ? 1 : 0,
+				campaigns: query.has("includeClosings") ? last.campaigns : [],
+			});
+		return json(query.has("cursor") ? last : first);
+	}
+	for (const link of [old, latest, next]) {
+		if (path === `${root}/${link.conversationId}`)
+			return json({
+				// The prepared but unused first link does not count as an outing.
+				...row(link, task.sessions.indexOf(link)),
+				total: task.sessions.length - 1,
+				closing: link === old ? report : null,
+			});
+		if (path === `api/tasks/entry/sessions/${link.conversationId}/history`)
+			return json({
+				session: link,
+				...(link === old && campaigns && { campaignClosed: true }),
+				messages: [
+					{
+						id: "reply",
+						turnId: "t",
+						role: "assistant",
+						text: `Thread ${link.conversationId}`,
+						at,
+						files: [],
+					},
+				],
+			});
+	}
+	return json({ entries: [], more: false });
+}
+
+export const config = {
+	title: "Work",
+	timeZone: "UTC",
+	mountPath: "/app",
+	panes: ["rooms", "workspace"],
+	tier: "owner",
+	app: {
+		protocol: "test",
+		surface: "app",
+		home: "chats",
+		taskWorkspace: true,
+		openCoordinator: true,
+	},
+};
+export const rooms = {
+	rooms: [
+		{
+			key: "app:agent.guide",
+			name: "guide",
+			kind: "agent",
+			displayName: "Guide",
+			home: true,
+			coordinator: true,
+			mode: { yolo: false, longRunning: false },
+		},
+	],
+	hidden: [],
+	pins: [],
+	folders: [],
+};

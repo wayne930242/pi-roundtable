@@ -41,6 +41,7 @@ export function TaskWorkspace(
 	props: TaskWorkspaceProps & {
 		index?: ReactNode;
 		tabs?: ReactNode;
+		closedFooter?: ReactNode;
 		segment?: ReactNode;
 		surface?: SwipeHandlers | undefined;
 	},
@@ -163,6 +164,7 @@ export function TaskWorkspace(
 						key={taskId}
 						phone={phone}
 						tabs={props.tabs}
+						closedFooter={props.closedFooter}
 						backRef={back}
 						view={view}
 						selected={selected}

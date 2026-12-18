@@ -7,7 +7,11 @@ import {
 import { lockOwner } from "../../identity/owner-lock.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Actor, LedgerHost } from "./access.ts";
-import { admitCampaign, checkCampaignRequest } from "./campaigns.ts";
+import {
+	admitCampaign,
+	checkCampaignRequest,
+	checkUnclosed,
+} from "./campaigns.ts";
 import { applyChange } from "./commands.ts";
 import {
 	checkOpening,
@@ -22,6 +26,7 @@ interface Publication {
 	manager: TaskLedgerView;
 	id: string;
 	lease: string;
+	requireUnclosed?: true;
 	check(version: number): void;
 	used: boolean;
 }
@@ -62,6 +67,8 @@ export async function beginPublication(
 		await tx`UPDATE ledger_turn_requests SET pending = false WHERE conversation_id = ${id} AND pending`;
 		return;
 	}
+	// Do not displace a knight who closed while this request was being prepared.
+	if (issued.requireUnclosed) await checkUnclosed(tx, id);
 	const pending: { lease: string }[] =
 		await tx`UPDATE ledger_turn_requests SET pending = false
 		WHERE conversation_id = ${id} AND pending AND admission <= (
@@ -112,11 +119,13 @@ export function turnGuard(
 		unattended: !!opening?.scheduled,
 		async reserve(principal, taskId, id, requestId, admission) {
 			const lease = opening?.lease ?? crypto.randomUUID();
+			const requireUnclosed = admission?.requireUnclosed;
 			const checkSession = opening?.checkSession ?? admission?.checkSession;
 			const lock = async (
 				tx: TransactionSQL,
 				actor: Actor,
 				stopper?: TaskTurnGuard,
+				stopping = false,
 			) => {
 				if (actor.owner !== principal) throw new TaskLedgerError("denied");
 				const row = await managerSession(tx, host, actor, id, "write");
@@ -129,6 +138,8 @@ export function turnGuard(
 					))
 				)
 					throw new TaskLedgerError("denied");
+				if (!stopping && requireUnclosed && row.campaign_enabled)
+					await checkUnclosed(tx, id);
 				return row;
 			};
 			if (
@@ -198,7 +209,7 @@ export function turnGuard(
 					}),
 				async publish(check) {
 					const handle = await publication.run(
-						{ manager, id, lease, check, used: false },
+						{ manager, id, lease, requireUnclosed, check, used: false },
 						() => manager.startRun(id),
 					);
 					// Never even attempt failure settlement through a substituted handle.
@@ -207,7 +218,7 @@ export function turnGuard(
 				},
 				async decide(handle, effect, stopper, dispatch) {
 					const accepted = await run(async (tx, actor) => {
-						const row = await lock(tx, actor, stopper);
+						const row = await lock(tx, actor, stopper, !handle);
 						if (!row || (handle && leases.get(handle) !== lease)) return false;
 						const [current]: { pending: boolean }[] =
 							await tx`SELECT r.pending FROM ledger_turn_requests r

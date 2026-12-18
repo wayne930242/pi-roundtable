@@ -34,6 +34,27 @@ export const sameLink = (
 	b: TaskTarget & { agent: string },
 ) => matchesTarget(a, b) && a.agent === b.agent;
 
+export interface Listing<P> {
+	value: P;
+	revocations: ReadonlyMap<string, symbol> | undefined;
+}
+
+// mergeBook preserves newer versions and equal-count previews. Neither may
+// cross a denial, even if the task subsequently appears in another listing.
+export function visibleTasks(
+	held: Listing<TasksView> | undefined,
+	now: Listing<TasksView>["revocations"],
+) {
+	if (!held || held.revocations === now) return held?.value;
+	return {
+		...held.value,
+		tasks: held.value.tasks.filter(({ id }) => {
+			const key = `task:${id}`;
+			return held.revocations?.get(key) === now?.get(key);
+		}),
+	};
+}
+
 /** The list carries previews; detail and write receipts don't. Neither may roll back a newer revision. */
 function preserve(
 	held: TaskSummaryView | undefined,

@@ -53,7 +53,10 @@ export interface TaskMessage {
 
 /** Pass the target the response belongs to, not the target selected when it arrives. */
 export type TaskHistory = TaskTarget &
-	({ messages: readonly TaskMessage[] } | { error: string });
+	(
+		| { messages: readonly TaskMessage[]; campaignClosed?: true }
+		| { error: string }
+	);
 
 export type TaskAction =
 	| { kind: "main" | "back" | "blank" }

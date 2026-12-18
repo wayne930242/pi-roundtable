@@ -260,6 +260,60 @@ describeDb("campaign admission at the guarded dispatch", () => {
 		});
 	});
 
+	test("a peer's ordinary submission cannot dispatch when the running knight closes after its queue check", async () => {
+		const { task, id } = await prepare(h.book);
+		const guard = taskTurnGuard(peer);
+		if (!guard) throw new Error("missing peer guard");
+		let dispatch: (() => Promise<boolean>) | undefined;
+		let effects = 0;
+		h.runtime.during = async ({ agent, channel, speaker }) => {
+			const admission = {
+				...submit(),
+				version: task.version,
+				resume: false,
+				requireUnclosed: true as const,
+			};
+			const queued = await guard.reserve(
+				h.speaker.principalId,
+				task.id,
+				id,
+				admission.requestId,
+				admission,
+			);
+			if (!(await queued.pending())) throw new Error("expected a queued turn");
+			await h.ledger.forTurn({ agent, channel, speaker }).closeCampaign?.({
+				result: "checked",
+				evidence: "table",
+				unfinished: [],
+			});
+			dispatch = async () => {
+				const lease = await queued.publish(() => {});
+				try {
+					return await queued.decide(
+						lease,
+						() => {
+							effects++;
+							return true;
+						},
+						undefined,
+						{ turnId: crypto.randomUUID(), cancelled: () => false },
+					);
+				} finally {
+					await lease.finish(1, "blocked");
+				}
+			};
+		};
+		try {
+			expect((await (await h.open(id)).run("finish")).ok).toBe(true);
+		} finally {
+			h.runtime.during = undefined;
+		}
+		expect(await peer.closing?.(task.id, id)).toBeDefined();
+		if (!dispatch) throw new Error("missing peer");
+		await expect(dispatch()).rejects.toMatchObject({ code: "conflict" });
+		expect(effects).toBe(0);
+	});
+
 	test("a blank task, a prepared link, an open handle and a standalone lease do not dispatch; concurrent retries spend one request", async () => {
 		const before = h.runtime.turns.length;
 		const { id, session } = await prepare(h.book);
