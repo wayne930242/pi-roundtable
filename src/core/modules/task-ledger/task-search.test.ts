@@ -8,6 +8,9 @@ import {
 import { AgentServerTeam } from "../../agents/agent-team.ts";
 import { agentRoomKey } from "../../agents/team-keys.ts";
 import { NO_ATTACHMENTS } from "../../domain/attachment.ts";
+import { contactsOf } from "../../identity/identity-view.ts";
+import { silentLogger } from "../../kernel/log.ts";
+import { admitMessage } from "../../routing/admit-message.ts";
 import { describeDb } from "../../testing/database.ts";
 import { draftHost } from "../../testing/fixtures/draft-host.ts";
 import {
@@ -182,12 +185,35 @@ describeDb("coordinator duplicate search", () => {
 		for (let i = 0; i < 2; i++) await h.book.create({ title: query });
 		const id = h.speaker.principalId;
 		await h.sql`INSERT INTO principal_identities(provider,subject,principal_id,source) VALUES ('contact',${id},${id},'cli')`;
-		const contact = await h.identity.resolve({
-			provider: "contact",
-			subject: id,
-			legacyId: id,
-			name: "Ada",
-		});
+		const admitted = await admitMessage(
+			{
+				name: "room",
+				priority: 0,
+				owns: () => true,
+				startFresh: async () => "room",
+				admit: () => ({ kind: "turn", run: async () => {}, failure: "failed" }),
+			},
+			{
+				channel: home,
+				messageId: "check",
+				text: "check",
+				attachments: [],
+				actor: { provider: "contact", subject: id, legacyId: id, name: "Ada" },
+				authorId: id,
+				authorName: "Ada",
+				authorIsBot: false,
+				authorRoleIds: [],
+				isDirect: true,
+				mentionsBot: false,
+				repliesToBot: false,
+			},
+			{
+				logger: silentLogger(),
+				contacts: contactsOf(h.identity),
+				warned: new Set(),
+			},
+		);
+		const contact = admitted?.message.speaker;
 		expect(contact).toMatchObject({ id, principalId: id, tier: "owner" });
 		context.speaker = () => contact;
 		const first = await run({ ...filters, limit: 1 });
