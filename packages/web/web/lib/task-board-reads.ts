@@ -156,7 +156,9 @@ export function useRead<T>(
 	return error;
 }
 
-interface LoadedHistory extends Listing<TaskHistory> {
+type CompleteHistory = Extract<TaskHistory, { messages: unknown }>;
+interface LoadedHistory extends Listing<CompleteHistory> {
+	grant: TaskGrant;
 	agent: string;
 }
 
@@ -167,9 +169,7 @@ function useHistory(
 	session: TaskSessionView | undefined,
 ) {
 	const board = useWorkVisit()?.memory.board;
-	const [history, setHistory] = useState<
-		LoadedHistory & { grant: TaskGrant }
-	>();
+	const [history, setHistory] = useState<LoadedHistory>();
 	const current = useCallback(
 		(target: TaskTarget, revocations: Listing<TaskHistory>["revocations"]) =>
 			[`task:${target.taskId}`, targetKey(target)].every(
@@ -181,9 +181,9 @@ function useHistory(
 		(result: LoadedHistory) => {
 			if (!current(result.value, result.revocations)) return;
 			if (board) setAvailability(board, targetKey(result.value), true);
-			setHistory({ grant, ...result });
+			setHistory(result);
 		},
-		[board, grant, current],
+		[board, current],
 	);
 	// A new preview is an invalidation, not a different conversation.
 	const { conversationId, taskId, assignmentVersion, agent } = session ?? {};
@@ -225,16 +225,20 @@ function useHistory(
 					(page.next && cursors.has(page.next))
 				)
 					throw new ApiFailure(t("Task unavailable."));
-				campaignClosed ||= page.campaignClosed;
-				if (page.campaignClosed)
+				if (page.campaignClosed && !campaignClosed) {
+					campaignClosed = true;
 					board?.closedCampaigns.set(key, { agent, connects: grant.connects });
+					// Retire the open composer now, without exposing a partial transcript.
+					if (page.next)
+						setHistory((old) => (old?.value.campaignClosed ? old : undefined));
+				}
 				for (const message of page.messages)
 					messages.push(taskMessage(target, message));
 				after = page.next;
 				if (after) cursors.add(after);
 			} while (after);
 			const value = { ...targetOf(target), messages, campaignClosed };
-			return { value, revocations, agent };
+			return { value, revocations, agent, grant };
 		};
 	}, [conversationId, taskId, assignmentVersion, agent, grant, board, current]);
 	const error = useRead(grant, cause, load, receive);
