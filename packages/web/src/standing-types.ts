@@ -5,6 +5,13 @@ export type StandingRequestView = {
 	id: string;
 	taskId: string;
 	createdAt: string;
+	/** Present only after the coordinator submits a duplicate check and draft. */
+	review?: {
+		agent: string;
+		taskVersion: number;
+		duplicateCheck: string;
+		document: string;
+	};
 } & (
 	| {
 			agent: null;
@@ -22,10 +29,10 @@ export type StandingRequestView = {
 	  }
 ) &
 	(
-		| { status: "pending"; version: 1; decidedAt: null }
+		| { status: "pending"; version: 1 | 2; decidedAt: null }
 		| {
 				status: "refused" | "cancelled" | "confirmed";
-				version: 2;
+				version: 2 | 3;
 				decidedAt: string;
 		  }
 	);

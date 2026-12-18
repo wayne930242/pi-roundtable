@@ -12,12 +12,7 @@ import type {
 export { TaskLedgerError } from "./ledger-error.ts";
 export type { TaskLedger } from "./ledger-port.ts";
 export type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
-export type {
-	LedgerTask,
-	TaskChange,
-	TaskSession,
-	TaskSummary,
-} from "./ledger-tasks.ts";
+export type { LedgerTask, TaskChange, TaskSession, TaskSummary };
 
 /** Scoped to the authenticated owner's team and principal. Every operation rechecks access. */
 export interface TaskLedgerView {
@@ -92,8 +87,7 @@ export interface TaskLedgerView {
 		  })
 		| undefined
 	>;
-	/** Live assigned campaign only. Identical retries return the original; a different
-	 * submission conflicts. Does not complete the task or end the turn. */
+	/** Live assigned campaign only. Identical retries replay; changes conflict. Leaves task and turn open. */
 	closeCampaign?(record: {
 		result: string;
 		evidence: string;
@@ -114,8 +108,7 @@ export interface TaskLedgerView {
 		| Awaited<ReturnType<NonNullable<TaskLedgerView["closeCampaign"]>>>
 		| undefined
 	>;
-	/** As closing. Newest first, 1–100 per page. Match only submitted fields literally.
-	 * Repeat filters with cursor; refresh for new closings, expiry or host restart. */
+	/** As closing. Newest first, 1–100 per page. Match submitted fields literally. Repeat filters with cursor; refresh for new closings, expiry or host restart. */
 	listClosingsPage?(filter: {
 		taskId: string;
 		query?: string;
@@ -128,8 +121,7 @@ export interface TaskLedgerView {
 			>[];
 		} & ({ more: true; cursor: string } | { more: false; cursor?: never })
 	>;
-	/** A live assigned campaign may suggest standing work, not authorize it. Identical
-	 * retries return only this receipt, even after a refusal. No schedule is created. */
+	/** Live assigned campaign only. Suggests without scheduling. Identical retries replay the receipt even after refusal. */
 	proposeStanding?(input: {
 		reason: string;
 		suggestedSchedule: string;
@@ -189,8 +181,7 @@ export interface TaskLedgerView {
 		  })
 		| undefined
 	>;
-	/** Owner only. Stable zero-based slots in the confirmation. A spent or
-	 * paused timing has no next run. Removed slots do not reappear on retry. */
+	/** Owner only. Fixed zero-based slots. Spent or paused slots have no next run. Removal survives retries. */
 	standingSchedules?(taskId: string): Promise<
 		{
 			slot: number;
@@ -208,7 +199,18 @@ export interface TaskLedgerView {
 	): Promise<void>;
 	/** Managers only. An owner request without an origin names no campaign. */
 	standingRequest?(id: string): Promise<
-		| ({ id: string; taskId: string; createdAt: Date } & (
+		| ({
+				id: string;
+				taskId: string;
+				createdAt: Date;
+				/** The coordinator's proposal, never a decision or a replacement for the origin. */
+				review?: {
+					agent: string;
+					taskVersion: number;
+					duplicateCheck: string;
+					document: string;
+				};
+		  } & (
 				| {
 						agent: null;
 						conversationId: string | null;
@@ -221,17 +223,16 @@ export interface TaskLedgerView {
 				  >[0])
 		  ) &
 				(
-					| { status: "pending"; version: 1; decidedAt: null }
+					| { status: "pending"; version: 1 | 2; decidedAt: null }
 					| {
 							status: "refused" | "cancelled" | "confirmed";
-							version: 2;
+							version: 2 | 3;
 							decidedAt: Date;
 					  }
 				))
 		| undefined
 	>;
-	/** Managers only, newest first. Literal search of the three proposal fields.
-	 * Repeat filters with the cursor; refresh to include newer requests. */
+	/** Managers only, newest first. Search all three proposal fields literally. Repeat filters with cursor; refresh for new requests. */
 	listStandingRequestsPage?(filter: {
 		taskId?: string;
 		query?: string;

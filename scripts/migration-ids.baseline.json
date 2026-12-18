@@ -57,6 +57,7 @@
 		"task-ledger/campaign-dispatch-order",
 		"task-ledger/todo-completion-campaign",
 		"task-ledger/todo-assignments",
+		"task-ledger/standing-reviews",
 		"coding/settings",
 		"line/inbox",
 		"line/messages",

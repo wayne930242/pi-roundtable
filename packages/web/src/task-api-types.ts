@@ -185,6 +185,8 @@ export interface TaskSummaryView {
 	description: string;
 	status: "open" | "completed" | "archived";
 	standing?: true;
+	/** An ordinary open task has one or more pending standing requests. */
+	standingPending?: true;
 	/** Standing tasks only. Null when no schedule remains due. */
 	nextRun?: string | null;
 	assignee: string | null;

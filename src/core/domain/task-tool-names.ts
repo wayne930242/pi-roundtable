@@ -13,6 +13,7 @@ export const LEDGER_TOOLS = [
 	"task_reopen",
 	"task_report",
 	"task_search",
+	"task_standing_review",
 	"todo",
 ] as const;
 

@@ -304,7 +304,10 @@ describeDb("owner standing routes", () => {
 			`${list}?query=x&query=y`,
 		])
 			await denied(await http(path));
-		expect(await app.book.get(task.id)).toEqual(task);
+		expect(await app.book.get(task.id)).toEqual({
+			...task,
+			standingPending: true,
+		});
 		expect(app.turns).toHaveLength(count);
 	});
 
@@ -466,7 +469,10 @@ describeDb("owner standing routes", () => {
 			await http(`${inbox(task.id)}/${pending.id}/confirm`, confirm(task, id)),
 		);
 		expect(checks).toBe(2);
-		expect(await app.book.get(task.id)).toEqual(task);
+		expect(await app.book.get(task.id)).toEqual({
+			...task,
+			standingPending: true,
+		});
 		expect(await app.book.standingSchedules?.(task.id)).toEqual([]);
 		expect((await app.book.standingRequest?.(pending.id))?.status).toBe(
 			"pending",
@@ -532,7 +538,10 @@ describeDb("standing session locks", () => {
 			expect((await app.book.standingRequest?.(current.id))?.status).toBe(
 				"pending",
 			);
-			expect(await app.book.get(task.id)).toEqual(task);
+			expect(await app.book.get(task.id)).toEqual({
+				...task,
+				standingPending: true,
+			});
 		} finally {
 			await app.stop();
 		}

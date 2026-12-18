@@ -16,8 +16,10 @@ import {
 } from "../modules/task-ledger/schema.ts";
 import { ledgerService } from "../modules/task-ledger/service.ts";
 import { ledgerTools } from "../modules/task-ledger/session-tools.ts";
+import { standingReviewTool } from "../modules/task-ledger/standing-review-tool.ts";
 import {
 	standingRequestsMigration,
+	standingReviewsMigration,
 	standingTransferMigration,
 } from "../modules/task-ledger/standing-schema.ts";
 import { standingDispatchMigration } from "../modules/task-ledger/standing-timing.ts";
@@ -61,12 +63,15 @@ export function taskLedger({
 			campaignNumbersMigration,
 			todoCompletionsMigration,
 			todoAssignmentsMigration,
+			standingReviewsMigration,
 		],
 		requires: autoArchive ? [AGENTS, IDENTITY, SCHEDULES] : [AGENTS, IDENTITY],
 		provides: [TASK_LEDGER],
 		setup(context) {
 			const { services } = context;
 			const server = services.get(AGENTS);
+			const host = { identity: services.get(IDENTITY), server, campaigns };
+			const sql = context.database();
 			const {
 				ledger,
 				forCampaignTurn,
@@ -74,18 +79,20 @@ export function taskLedger({
 				availability,
 				recover,
 				sweep,
-			} = ledgerService(context.database(), {
-				identity: services.get(IDENTITY),
-				server,
-				campaigns,
-			});
+			} = ledgerService(sql, host);
 			// The CLI and a project's plugins may load different copies of the package.
 			const directory: typeof server.directory &
 				Partial<Pick<PgAgentStore, "projectAvailabilityWith">> =
 				server.directory;
 			directory.projectAvailabilityWith?.(availability);
 			services.provide(TASK_LEDGER, ledger);
-			const tools = ledgerTools(ledger, server, forCampaignTurn, itemChannel);
+			const tools = ledgerTools(
+				ledger,
+				server,
+				forCampaignTurn,
+				itemChannel,
+				campaigns ? standingReviewTool(sql, host) : undefined,
+			);
 			const recovery = { name: "task-recovery", start: recover };
 			if (!autoArchive) return { ...tools, services: [recovery] };
 			return {
