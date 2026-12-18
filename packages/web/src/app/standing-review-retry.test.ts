@@ -66,7 +66,7 @@ describeDb("standing review receipts", () => {
 		const receipt = await tool.execute("save", input);
 		const saved = await app.book.standingRequest?.(input.id);
 		expect(saved).toMatchObject({ status: "pending", version: 2 });
-		expect(JSON.parse(receipt.content[0]?.text ?? "null")).toEqual(saved);
+		expect(receipt.content[0]?.text).toBe(JSON.stringify(saved));
 		const updated = await app.book.change(task, {
 			kind: "progress",
 			text: "started",
