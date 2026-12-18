@@ -358,7 +358,7 @@ function StandingOverview(props: Props) {
 							{manage ? t("Done") : t("Manage schedules")}
 						</button>
 					)}
-					{task.assignee && (!changed || first || !task.work) && (
+					{(first || (task.assignee && (!changed || !task.work))) && (
 						<button
 							key={gesture}
 							type="button"
