@@ -7,8 +7,9 @@ import type {
 	TasksView,
 	TaskTurnView,
 } from "../api-types.ts";
+import { WebSessions } from "../auth/sessions.ts";
 import { rest } from "../testing/e-host.ts";
-import { bootHandoff } from "../testing/work-handoff-host.ts";
+import { bootHandoff, bootLogin } from "../testing/work-handoff-host.ts";
 
 const document = "Approved standing document";
 const newer = "  Changed **document**\n\nReferences\nfile.md\n";
@@ -75,8 +76,7 @@ describeDb("first manual standing handoff", () => {
 					taskVersion: confirmed.version,
 				}),
 			);
-		const read = async () =>
-			ok<TaskSummaryView & { standingReview?: string }>(await http(path));
+		const read = async () => ok<TaskSummaryView>(await http(path));
 		const first = (body: unknown) => http(`${path}/start`, body);
 		return { confirmed, path, first, current, read };
 	}
@@ -241,4 +241,79 @@ describeDb("first manual standing handoff", () => {
 			expect(app.turns).toHaveLength(count);
 		});
 	}
+});
+
+describeDb("standing first-start login lock", () => {
+	for (const at of [1, 2])
+		test(`logout from another host before ${at === 1 ? "reservation" : "dispatch"} prevents delivery`, async () => {
+			const app = await bootLogin(true);
+			try {
+				const sessions = new WebSessions(app.host.context.database(), {
+					days: 1,
+				});
+				const { token } = await sessions.create(app.actor("owner"), app.owner);
+				const task = await app.book.create({ work: {}, assignee: "scout" });
+				const request = await app.book.requestStanding?.({
+					taskId: task.id,
+					requestId: crypto.randomUUID(),
+				});
+				if (!request) throw Error("missing request");
+				await app.book.confirmStanding?.({
+					id: request.id,
+					version: 1,
+					taskId: task.id,
+					taskVersion: task.version,
+					source: null,
+					document,
+					assignee: "scout",
+					schedules: [{ kind: "once", date: "2099-01-02", time: "15:30" }],
+				});
+				const confirmed = await app.book.get(task.id);
+				if (!confirmed) throw Error("missing task");
+				const saved = await app.book.change(confirmed, {
+					kind: "edit",
+					title: "",
+					description: newer,
+				});
+				expect(saved.standingReview).toBeString();
+				const original = app.ledger.forOwner;
+				let checks = 0;
+				app.ledger.forOwner = (speaker) => {
+					const book = original(speaker);
+					const open = book.startDraft;
+					book.startDraft = (task, input) =>
+						open(task, {
+							...input,
+							checkSession: async (tx) => {
+								if (++checks === at)
+									expect(await sessions.end(token)).toBeDefined();
+								return (await input.checkSession?.(tx)) ?? true;
+							},
+						});
+					return book;
+				};
+				const response = await rest(app, `tasks/${task.id}/start`, {
+					method: "POST",
+					headers: {
+						"x-task-principal": encodeURIComponent(app.owner),
+						cookie: `__Secure-rt_session=${token}`,
+					},
+					body: JSON.stringify({
+						...start(saved),
+						confirmStandingOnce: saved.standingReview,
+					}),
+				});
+				expect(checks).toBe(at);
+				expect(response.status).toBe(404);
+				expect(app.turns).toEqual([]);
+				const latest = await app.book.get(task.id);
+				expect(latest?.sessions).toHaveLength(at - 1);
+				if (latest?.work?.initial)
+					expect(
+						await app.book.campaign?.(latest.work.initial.conversationId),
+					).toBeUndefined();
+			} finally {
+				await app.stop();
+			}
+		}, 30000);
 });

@@ -26,6 +26,8 @@ export interface TaskSummary {
 	status: "open" | "completed" | "archived";
 	/** Managers only. The board survives the last scheduled run. */
 	standing?: true;
+	/** Owner only. Review this revision's description and assignee before the first manual start. */
+	standingReview?: string;
 	/** Owner only, for standing tasks. Null when no timing remains due. */
 	nextRun?: Date | null;
 	assignee: string | null;
@@ -88,6 +90,8 @@ export interface TaskLedgerView {
 		task: Pick<TaskSummary, "id" | "version" | "assignmentVersion">,
 		request: {
 			requestId: string;
+			confirmStandingOnce?: string;
+			checkSession?(tx: TransactionSQL): Promise<boolean>;
 			recheck(): Promise<void>;
 			veto(): boolean;
 		},

@@ -18,6 +18,7 @@ import { useWorkVisit } from "../lib/work-return.ts";
 import { segmentKey } from "../lib/work-segment.ts";
 import { Select, TextArea, TextField } from "./fields.tsx";
 import { Icon } from "./icons.tsx";
+import { StandingReview } from "./standing-review.tsx";
 import { TaskPortrait } from "./task-index.tsx";
 import { holdOpen } from "./task-rule-sheet.tsx";
 
@@ -96,6 +97,8 @@ function Editor({
 		handoffs.get(key),
 	);
 	const [failed, setFailed] = useState(false);
+	const [review, setReview] = useState<string>();
+	const reviewing = review && review === original?.standingReview && !cached;
 	const busy =
 		writes.busy.has(original ? `task:${original.id}` : "create") ||
 		(!!original && writes.busy.has(`opening:${original.id}`));
@@ -122,6 +125,7 @@ function Editor({
 	const disabled = busy || !!stale || missing;
 	function update(fields: Partial<HandoffFields>) {
 		if (busy || stale) return;
+		setReview(undefined);
 		handoffs.set(key, { ...form, ...fields });
 		changed.emit();
 	}
@@ -146,7 +150,10 @@ function Editor({
 				assignee: form.assignee,
 				start,
 			},
-			clear,
+			(next) => {
+				clear();
+				setReview(next);
+			},
 		);
 		if (!ok) setFailed(true);
 	}
@@ -416,6 +423,18 @@ function Editor({
 						</span>
 					</label>
 				</fieldset>
+				{reviewing && original && rule && (
+					<StandingReview
+						key={review}
+						document={original.description}
+						knight={`${rule.displayName || rule.name} · ${rule.name}`}
+						disabled={disabled}
+						confirm={() => {
+							setReview(undefined);
+							writes.confirmStanding(review);
+						}}
+					/>
+				)}
 				{branch && (
 					<div className="branch-notice">
 						<strong>{t("The knight receives only the document above.")}</strong>
@@ -428,12 +447,16 @@ function Editor({
 				)}
 			</div>
 			<footer className="task-footer">
-				{!branch && (
+				{!branch && !reviewing && (
 					<p>
 						<Icon name="file" size={16} />
-						{t(
-							"Saving does not notify the knight. Start sends this document and begins work.",
-						)}
+						{original?.standing
+							? t(
+									"If the document or knight has changed, you can review both before starting.",
+								)
+							: t(
+									"Saving does not notify the knight. Start sends this document and begins work.",
+								)}
 					</p>
 				)}
 				<div className="handoff-buttons">
@@ -454,14 +477,16 @@ function Editor({
 								{cached ? t("Unsaved changes") : original ? t("Saved") : null}
 							</small>
 							{!phone && save}
-							<button
-								type="button"
-								key={original?.version}
-								disabled={disabled || !rule || !description.trim()}
-								onClick={() => void submit(true)}
-							>
-								{t("Start")}
-							</button>
+							{!reviewing && (
+								<button
+									type="button"
+									key={original?.version}
+									disabled={disabled || !rule || !description.trim()}
+									onClick={() => void submit(true)}
+								>
+									{t("Start")}
+								</button>
+							)}
 						</>
 					)}
 				</div>

@@ -36,7 +36,7 @@ const rules = [
 	{ name: "scribe", displayName: "Scribe" },
 	{ name: "guide", displayName: "Guide" },
 ];
-let task: TaskDetailView & { standingReview?: string };
+let task: TaskDetailView;
 let page: TestPage;
 let restore: () => void;
 const posts: { path: string; body: unknown }[] = [];
@@ -105,6 +105,8 @@ async function boot(changed = true, width = 1440) {
 				standing: true,
 			});
 		if (path === "api/tasks/status") return Response.json({ cards: [] });
+		if (path.startsWith(`${root}/sessions/scheduled/history?`))
+			return Response.json({ session: task.sessions[0], messages: [] });
 		return Response.json({ entries: [], more: false });
 	}) as typeof fetch);
 	restore = () => fetcher.mockRestore();
@@ -149,6 +151,32 @@ for (const width of [390, 1440])
 			},
 		]);
 	});
+test("a scheduled conversation does not consume the standing draft's first manual start", async () => {
+	await boot();
+	task = {
+		...task,
+		version: 5,
+		sessions: [
+			{
+				taskId: task.id,
+				agent: "scribe",
+				assignmentVersion: 3,
+				conversationId: "scheduled",
+				createdAt: task.createdAt,
+			},
+		],
+	};
+	await page.act(() => tapFrame({ type: "changed" }));
+	await click("Start");
+	expect(posts).toEqual([]);
+	await click(confirm);
+	expect(posts).toEqual([
+		{
+			...submission(5),
+			body: { ...submission(5).body, confirmStandingOnce: review },
+		},
+	]);
+});
 test("a live revision change detaches the approval button; the replacement needs its own review", async () => {
 	await boot();
 	await click("Start");

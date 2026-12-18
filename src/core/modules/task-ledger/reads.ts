@@ -7,6 +7,8 @@ import {
 	type TaskSummary,
 } from "./ledger.ts";
 
+import { standingReview } from "./standing-review.ts";
+
 export interface TaskRow {
 	id: string;
 	version: number;
@@ -14,6 +16,7 @@ export interface TaskRow {
 	description: string;
 	status: TaskSummary["status"];
 	standing_request_id: string | null;
+	standing_review?: string | null;
 	next_run?: Date | null;
 	assignee: string | null;
 	assignee_generation: string | null;
@@ -82,6 +85,8 @@ function summary(
 		status: t.status,
 		...(actor.manager && t.standing_request_id && { standing: true as const }),
 		...(actor.agent === null &&
+			t.standing_review && { standingReview: t.standing_review }),
+		...(actor.agent === null &&
 			t.standing_request_id && { nextRun: t.next_run ?? null }),
 		title: pinned?.title ?? (receiving ? "" : t.title),
 		description:
@@ -130,10 +135,10 @@ export async function detail(
 		task.standing_request_id &&
 		task.status === "open"
 	) {
-		const [next] =
-			await tx`SELECT min(next_run) AS at FROM ledger_standing_schedules
-			WHERE request_id=${task.standing_request_id} AND assignment_version=${task.assignment_version}`;
-		task.next_run = next?.at;
+		const [next] = await tx`SELECT ${standingFields(tx)} FROM ledger_tasks t
+			WHERE t.team_id=${actor.team} AND t.owner_id=${actor.owner} AND t.id=${task.id}`;
+		task.next_run = next?.next_run;
+		task.standing_review = next?.standing_review;
 	}
 	const [pin]: { brief: Brief }[] = actor.manager
 		? []
@@ -154,6 +159,11 @@ export async function detail(
 				change,
 			})),
 	};
+}
+
+function standingFields(tx: TransactionSQL) {
+	return tx`${standingReview(tx)}, (SELECT min(next_run) FROM ledger_standing_schedules
+		WHERE request_id=t.standing_request_id AND assignment_version=t.assignment_version AND t.status='open') AS next_run`;
 }
 
 export interface TaskPosition {
@@ -189,11 +199,7 @@ export async function listTasks(
 		WHEN pin.brief IS NOT NULL THEN concat_ws(E'\\n', pin.brief->>'title', pin.brief->>'description', pin.brief->>'handoff')
 		WHEN (t.work->'initial'->>'assignmentVersion')::integer = t.assignment_version THEN t.work->'initial'->>'document'
 		ELSE concat_ws(E'\\n', t.title, t.description, t.handoff) END`;
-	const timing =
-		actor.agent === null
-			? tx`, (SELECT min(next_run) FROM ledger_standing_schedules WHERE request_id=t.standing_request_id
-			AND assignment_version=t.assignment_version AND t.status='open') AS next_run`
-			: tx``;
+	const timing = actor.agent === null ? tx`, ${standingFields(tx)}` : tx``;
 	const matches = tx`SELECT t.* ${timing} ${actor.manager ? tx`` : tx`, pin.brief`} FROM ledger_tasks t
 		${actor.manager ? tx`` : tx`LEFT JOIN (${pinnedBrief(tx, actor)}) pin ON true`}
 		WHERE ${visible(tx, actor)} AND (${status}::text IS NULL OR t.status = ${status})

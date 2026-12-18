@@ -173,6 +173,8 @@ export function turnGuard(
 						row.campaign_document !== null)
 				)
 					await checkOpening(tx, id);
+				if (opening?.checkSession && !(await opening.checkSession(tx)))
+					throw new TaskLedgerError("denied");
 				if (row.campaign_enabled)
 					await checkCampaignRequest(tx, actor, taskId, requestId);
 				const [inserted] =
@@ -232,6 +234,12 @@ export function turnGuard(
 								if (!dispatch.signal) throw new TaskLedgerError("denied");
 								await checkTiming(tx, opening.scheduled);
 							}
+							if (
+								!dispatch.cancelled() &&
+								opening?.checkSession &&
+								!(await opening.checkSession(tx))
+							)
+								throw new TaskLedgerError("denied");
 							if (!dispatch.cancelled())
 								staged = await admitCampaign(
 									tx,

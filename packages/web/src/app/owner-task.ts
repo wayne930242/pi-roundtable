@@ -24,17 +24,7 @@ export function ownerTask(
 		await access.recheck(() => drafts.requireTask(taskId));
 		if (veto()) throw missing();
 	};
-	const { session, actor, visitor } = admission;
-	async function checkSession(tx: TransactionSQL) {
-		// Serialize a cross-host logout with the ledger operation after the task lock.
-		if (!session) return true;
-		if (!actor) return false;
-		const [live] =
-			await tx`SELECT 1 FROM web_sessions WHERE id_hash=${Buffer.from(session, "hex")}
-			AND principal_id=${visitor.principal.id} AND expires_at>clock_timestamp()
-			AND actor->>'provider'=${actor.provider} AND actor->>'subject'=${actor.subject} FOR SHARE`;
-		return !!live;
-	}
+	const checkSession = sessionCheck(admission);
 	const deliver = async <T>(run: () => Promise<T>, expires = Infinity) => {
 		await recheck();
 		if (veto() || expires <= Date.now()) throw missing();
@@ -52,4 +42,17 @@ export function ownerTask(
 		return json(result);
 	};
 	return { drafts, deliver, guard: { taskId, recheck, veto, checkSession } };
+}
+
+/** Serialize a cross-host logout with the ledger operation after the task lock. */
+export function sessionCheck({ session, actor, visitor }: Authenticated) {
+	return async (tx: TransactionSQL) => {
+		if (!session) return true;
+		if (!actor) return false;
+		const [live] =
+			await tx`SELECT 1 FROM web_sessions WHERE id_hash=${Buffer.from(session, "hex")}
+			AND principal_id=${visitor.principal.id} AND expires_at>clock_timestamp()
+			AND actor->>'provider'=${actor.provider} AND actor->>'subject'=${actor.subject} FOR SHARE`;
+		return !!live;
+	};
 }

@@ -152,7 +152,9 @@ export async function persistDocument(
 			saved.status === "open" &&
 			!!saved.work &&
 			!saved.work.initial &&
-			saved.sessions.length === 0,
+			// A scheduled outing does not consume the standing draft's manual start.
+			(saved.sessions.length === 0 ||
+				(!!original?.standing && !!saved.standing)),
 	);
 	return saved;
 }
