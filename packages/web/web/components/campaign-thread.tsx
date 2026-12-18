@@ -292,10 +292,29 @@ export function CampaignThread({
 				<Unavailable retry={retry} />
 			</section>
 		);
-	if (!record || !history) return <p role="status">{t("Loading…")}</p>;
-	const closed = record.closed || history.campaignClosed === true;
+	if (!record) return <p role="status">{t("Loading…")}</p>;
 	const writable = canAsk(task, record) && !chat.readOnly;
-	const working = chat.state === "working";
+	const stop = writable && chat.state === "working" && (
+		<button
+			key={context?.writes.stopKey ?? targetKey(chat)}
+			className="task-stop"
+			type="button"
+			disabled={context?.writes.busy.has(`stop:${targetKey(chat)}`)}
+			onClick={() => action({ kind: "stop", target: targetOf(chat) })}
+		>
+			{t("Stop")}
+		</button>
+	);
+	// The exact running request can still be stopped while a closing retires
+	// the composer and the remaining transcript has not arrived.
+	if (!history)
+		return (
+			<section className="task-detail campaign-thread">
+				<p role="status">{t("Loading…")}</p>
+				{context?.writes.stopKey && stop}
+			</section>
+		);
+	const closed = record.closed || history.campaignClosed === true;
 	return (
 		<section className="task-detail campaign-thread">
 			<header className="campaign-header">
@@ -366,16 +385,8 @@ export function CampaignThread({
 			</div>
 			{!writable ? (
 				<p>{t("Read-only")}</p>
-			) : working ? (
-				<button
-					key={context?.writes.stopKey ?? targetKey(chat)}
-					className="task-stop"
-					type="button"
-					disabled={context?.writes.busy.has(`stop:${targetKey(chat)}`)}
-					onClick={() => action({ kind: "stop", target: targetOf(chat) })}
-				>
-					{t("Stop")}
-				</button>
+			) : stop ? (
+				stop
 			) : record.closing ? (
 				<CampaignComposer
 					key={targetKey(record)}
