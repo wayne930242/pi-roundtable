@@ -131,7 +131,7 @@ function starter(
 					kind === "message"
 						? body
 						: again
-							? task?.description
+							? opening.repeatDocument
 							: initial?.document;
 				if (!message) throw new TaskLedgerError("conflict");
 				const run =
