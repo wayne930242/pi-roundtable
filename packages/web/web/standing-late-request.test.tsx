@@ -125,6 +125,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
 	posts.length = 0;
+	task.sessions = [session];
 	row = nextRead = undefined;
 	ready("owner");
 	const mock = spyOn(globalThis, "fetch").mockImplementation((async (
@@ -159,9 +160,23 @@ beforeEach(() => {
 		if (path === root) return json(task);
 		if (path === list) return json({ requests: row ? [row] : [], more: false });
 		if (path === exact) return json(row);
-		if (path === history) return json(campaigns);
-		if (path === `${root}/campaign-history/first`)
-			return json({ ...campaign, total: 1, closing: null });
+		const total = task.sessions.length;
+		const second = { ...campaign, conversationId: "second", number: 2 };
+		if (path === history)
+			return json(
+				total === 1
+					? campaigns
+					: {
+							campaigns: [campaign, second],
+							total,
+							matches: total,
+							more: false,
+						},
+			);
+		if (path === `${history}/second`)
+			return json({ ...second, total, closing: null });
+		if (path === `${history}/first`)
+			return json({ ...campaign, total, closing: null });
 		if (path === `${root}/sessions/first/history`)
 			return json({ session, messages: [] });
 		if (path === `${root}/campaigns/first/todos`)
@@ -403,6 +418,95 @@ for (const [event, path, response] of [
 		await release();
 		expect(posts).toEqual([]);
 	});
+
+const reassigned = {
+	...task,
+	version: 5,
+	assignmentVersion: 2,
+	assignee: "other",
+};
+for (const key of [raw, thread]) {
+	for (const action of [request, retry]) {
+		for (const [event, path, body, status] of [
+			["closing", receipt, finished, 200],
+			["denial", receipt, {}, 404],
+			["unavailable campaign", receipt, {}, 503],
+			["unavailable history", transcript, {}, 503],
+			["reassignment", root, reassigned, 200],
+			["removed link", root, { ...task, sessions: [] }, 200],
+			[
+				"newer listing",
+				"api/tasks",
+				{
+					tasks: [reassigned],
+					more: false,
+					campaigns: true,
+					standing: true,
+					todos: true,
+					rules: [],
+				},
+				200,
+			],
+		] as const)
+			test(`${key} ${action}: ${event} invalidates the final admission before React commits`, async () => {
+				await boot(key);
+				if (action === retry) await loseAndCheck();
+				const old = Promise.withResolvers<Response>();
+				nextRead = { path: receipt, response: old.promise };
+				await click(action);
+				expect(nextRead).toBeUndefined();
+				const fresh = Promise.withResolvers<Response>();
+				nextRead = { path, response: fresh.promise };
+				await refresh();
+				expect(nextRead).toBeUndefined();
+				await page.act(async () => {
+					// Drain the refresh's microtasks but hold the React commit until
+					// after both responses. The older GET must not authorize a POST.
+					const update = Response.json(body, { status });
+					fresh.resolve(update);
+					await new Promise<void>((done) => setTimeout(done, 0));
+					expect(update.bodyUsed).toBe(true);
+					old.resolve(Response.json(admitted));
+					await new Promise<void>((done) => setTimeout(done, 0));
+				});
+				expect(posts).toHaveLength(action === retry ? 1 : 0);
+			});
+
+		test(`${key} ${action}: finding a sibling request keeps this origin in flight`, async () => {
+			task.sessions = [session, { ...session, conversationId: "second" }];
+			await boot(key);
+			if (action === retry) await loseAndCheck();
+			const release = holdRead(root, task);
+			await click(action);
+			expect(nextRead).toBeUndefined();
+			row = owner("second");
+			await refresh();
+			await release();
+			expect(posts).toHaveLength(action === retry ? 2 : 1);
+			expect(posts[0]?.body.conversationId).toBe(raw);
+			if (action === retry) expect(posts[1]).toEqual(posts[0]);
+		});
+	}
+	test(`${key}: a closing from the retry list outlives stale open receipts`, async () => {
+		await boot(key);
+		await loseAndCheck();
+		nextRead = {
+			path: history,
+			response: Promise.resolve(
+				Response.json({
+					...campaigns,
+					campaigns: [{ ...campaign, closed: true }],
+				}),
+			),
+		};
+		await click(retry);
+		expect(nextRead).toBeUndefined();
+		await refresh();
+		expect(posts).toHaveLength(1);
+		expect(button(retry)?.textContent).toBeUndefined();
+		expect(button(request)?.textContent).toBeUndefined();
+	});
+}
 
 const empty = { requests: [], more: false };
 for (const [step, path, snapshot] of [
