@@ -205,10 +205,12 @@ describeDb("opt-in ledger tools on agent turns", () => {
 		});
 		expect(
 			JSON.parse(await call("task_search", { query: "first estimate" })),
-		).toMatchObject([{ id, version: 7 }]);
+		).toMatchObject({ tasks: [{ id, version: 7 }], more: false });
 		expect(
-			await call("task_search", { query: "first estimate", status: "open" }),
-		).toBe("[]");
+			JSON.parse(
+				await call("task_search", { query: "first estimate", status: "open" }),
+			),
+		).toEqual({ tasks: [], more: false });
 		expect(JSON.parse(await call("task_get", { id }))).toMatchObject({
 			id,
 			title: "Build",
@@ -349,9 +351,11 @@ describeDb("opt-in ledger tools on agent turns", () => {
 		expect(await call("task_get", forged)).not.toContain(task.title);
 		await h.direct(h.bo);
 		expect(await call("task_get", forged)).not.toContain(task.title);
-		expect(await call("task_search", { query: task.title, owner: "ada" })).toBe(
-			"[]",
-		);
+		expect(
+			JSON.parse(
+				await call("task_search", { query: task.title, owner: "ada" }),
+			),
+		).toEqual({ tasks: [], more: false });
 		await h.direct();
 		expect(await call("task_get", forged)).toContain(task.title);
 	});
