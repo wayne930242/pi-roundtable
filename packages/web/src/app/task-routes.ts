@@ -23,6 +23,7 @@ import { viewerOf } from "../web-app.ts";
 import { bodyOf, HttpError, optionalText } from "./api-http.ts";
 import { CampaignHistory, supportsHistory } from "./campaign-history.ts";
 import { CampaignPages } from "./campaign-pages.ts";
+import { StandingRoutes, supportsStanding } from "./standing-routes.ts";
 import type { TaskConversations } from "./task-conversations.ts";
 import {
 	conflict,
@@ -94,6 +95,10 @@ function summary(task: TaskSummary, work?: TaskWorkView): TaskSummaryView {
 		title: task.title,
 		description: task.description,
 		status: task.status,
+		...(task.standing && {
+			standing: true as const,
+			nextRun: task.nextRun?.toISOString() ?? null,
+		}),
 		assignee: task.assignee,
 		assignmentVersion: task.assignmentVersion,
 		handoff: task.handoff,
@@ -121,6 +126,7 @@ export class TaskApi {
 	readonly #pages = new TaskPages();
 	readonly #campaigns = new CampaignPages();
 	readonly #todos = new TodoRoutes();
+	readonly #standing = new StandingRoutes();
 	readonly #history = new CampaignHistory();
 
 	constructor(
@@ -253,6 +259,17 @@ export class TaskApi {
 			};
 			if (parts.length > 3) {
 				const kind = parts[3];
+				if (id && kind === "standing") {
+					if (!this.handoff || !supportsStanding(book)) throw missing();
+					return await this.#standing.handle(
+						request,
+						admission,
+						pageAccess,
+						this.handoff.host.origin,
+						id,
+						parts.slice(4),
+					);
+				}
 				if (
 					id &&
 					(kind === "todos" || (kind === "campaigns" && parts[5] === "todos"))
@@ -382,6 +399,8 @@ export class TaskApi {
 					...paging,
 					...(this.handoff &&
 						supportsHistory(book) && { campaigns: true as const }),
+					...(this.handoff &&
+						supportsStanding(book) && { standing: true as const }),
 					tasks: tasks.flatMap((task) => {
 						const view = work?.get(task.id);
 						return task.work && !view ? [] : [summary(task, view)];

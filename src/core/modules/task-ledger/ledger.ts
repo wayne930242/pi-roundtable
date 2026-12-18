@@ -6,6 +6,7 @@ import type { ToolTurn } from "../../plugin-api/define.ts";
 import type { Recurrence } from "../schedules/recurrence.ts";
 import type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
 
+export { TaskLedgerError } from "./ledger-error.ts";
 export type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
 
 /** A link into the runtime, never a transcript or a grant to open one. */
@@ -70,20 +71,6 @@ export interface LedgerTask extends TaskSummary {
 					"title" | "description" | "assignee"
 			  >);
 	}[];
-}
-
-export class TaskLedgerError extends Error {
-	override name = "TaskLedgerError";
-	constructor(
-		readonly code:
-			| "denied"
-			| "not-found"
-			| "conflict"
-			| "invalid"
-			| "transition",
-	) {
-		super(`Task ledger: ${code}`);
-	}
 }
 
 /** Scoped to the authenticated owner's team and principal. Every operation rechecks access. */
@@ -202,6 +189,24 @@ export interface TaskLedgerView {
 		suggestedSchedule: string;
 		futureWork: string;
 	}): Promise<{ id: string; taskId: string; conversationId: string }>;
+	/** Owner only. Pin a task and check the surface login inside the ledger transaction.
+	 * Changing a slot also requires the confirmation id and task revision shown. */
+	ownerStanding?(guard: {
+		taskId: string;
+		schedule?: { id: string; taskVersion: number };
+		checkSession(tx: TransactionSQL): Promise<boolean>;
+		veto(): boolean;
+	}): Pick<
+		TaskLedgerView,
+		| "requestStanding"
+		| "dismissStanding"
+		| "confirmStanding"
+		| "standingSettings"
+		| "standingSchedules"
+		| "changeStandingSchedule"
+		| "standingRequest"
+		| "listStandingRequestsPage"
+	>;
 	/** Owner only. Use a fresh request UUID. An optional explicit campaign is the
 	 * origin to protect from premature closing, never a choice of work to transfer. */
 	requestStanding?(input: {

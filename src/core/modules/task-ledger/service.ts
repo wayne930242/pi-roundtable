@@ -146,6 +146,19 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 			identity,
 			itemTurn,
 		);
+		const standing = (
+			guard?: Parameters<NonNullable<TaskLedgerView["ownerStanding"]>>[0],
+		) =>
+			standingOperations(
+				host,
+				campaign,
+				transaction,
+				standingPages,
+				speakerId,
+				identity,
+				publish,
+				guard,
+			);
 		const scoped: TaskLedgerView = {
 			...todoOperations(host, todos),
 			...dispatch.controls(todos, speakerId, identity),
@@ -170,15 +183,20 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 					};
 				},
 			}),
-			...standingOperations(
-				host,
-				campaign,
-				transaction,
-				standingPages,
-				speakerId,
-				identity,
-				publish,
-			),
+			...standing(),
+			...(owner &&
+				host.campaigns &&
+				host.server.team.taskConversation?.withSubmission && {
+					ownerStanding(input) {
+						const { proposeStanding: _propose, ...operations } = standing({
+							taskId: input.taskId,
+							...(input.schedule && { schedule: { ...input.schedule } }),
+							checkSession: input.checkSession.bind(input),
+							veto: input.veto.bind(input),
+						});
+						return operations;
+					},
+				}),
 			...closingOperations(
 				host,
 				campaign,

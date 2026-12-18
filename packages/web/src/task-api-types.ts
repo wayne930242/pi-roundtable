@@ -147,6 +147,9 @@ export interface TaskSummaryView {
 	title: string;
 	description: string;
 	status: "open" | "completed" | "archived";
+	standing?: true;
+	/** Standing tasks only. Null when no schedule remains due. */
+	nextRun?: string | null;
 	assignee: string | null;
 	assignmentVersion: number;
 	handoff: string;
@@ -160,6 +163,8 @@ export interface TaskSummaryView {
 export interface TasksView {
 	/** Host supports numbered history and explicit follow-up and repeat messages. */
 	campaigns?: true;
+	/** Host supports owner-scoped standing requests, confirmation and timing controls. */
+	standing?: true;
 	tasks: TaskSummaryView[];
 	rules: TaskRuleView[];
 	/** GET tasks with limit or cursor only. Repeat query, status and previews on each page. */

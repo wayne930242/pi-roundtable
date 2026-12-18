@@ -264,7 +264,7 @@ export class WorkHandoff {
 		return work;
 	}
 
-	async start(id: string, guard: TaskGuard) {
+	async start(id: string, guard: TaskGuard, repeatStanding = false) {
 		const body = await bodyOf(this.request);
 		only(body, "version", "assignmentVersion", "requestId");
 		const { version, assignmentVersion, requestId }: TaskDraftStartInput = {
@@ -274,7 +274,11 @@ export class WorkHandoff {
 		};
 		await guard.recheck();
 		const task = await this.book.get(id);
-		if (!task?.work) throw missing();
+		if (!task?.work || (repeatStanding && !task.standing)) throw missing();
+		const start = repeatStanding
+			? this.book.startNextCampaign
+			: this.book.startDraft;
+		if (!start) throw missing();
 		// Keep checking the pre-confirmation object even after the ledger has committed
 		// work.initial. No stale confirmation may turn into an implicit resume.
 		const recheck = () =>
@@ -283,13 +287,14 @@ export class WorkHandoff {
 			});
 		await recheck();
 		if (
-			task.work.initial ||
+			Boolean(task.work.initial) !== repeatStanding ||
 			version !== task.version ||
 			assignmentVersion !== task.assignmentVersion
 		)
 			throw conflict();
 		try {
-			const result = await this.book.startDraft(
+			const result = await start.call(
+				this.book,
 				{ id, version, assignmentVersion },
 				{ requestId, recheck, veto: guard.veto },
 			);

@@ -22,18 +22,9 @@ import {
 	transfer,
 } from "./standing-transfer.ts";
 
-type Operations = Pick<
-	TaskLedgerView,
-	| "proposeStanding"
-	| "requestStanding"
-	| "dismissStanding"
-	| "confirmStanding"
-	| "standingSettings"
-	| "standingSchedules"
-	| "changeStandingSchedule"
-	| "standingRequest"
-	| "listStandingRequestsPage"
->;
+type OwnerStanding = NonNullable<TaskLedgerView["ownerStanding"]>;
+type Operations = ReturnType<OwnerStanding> &
+	Pick<TaskLedgerView, "proposeStanding">;
 type Proposal = Parameters<NonNullable<Operations["proposeStanding"]>>[0];
 type Decision = Parameters<NonNullable<Operations["dismissStanding"]>>[1];
 type Work<T> = (tx: TransactionSQL, actor: Actor) => Promise<T>;
@@ -190,64 +181,98 @@ export function standingOperations(
 	speaker: string | undefined,
 	identity: IdentityRef | undefined,
 	publish: (book: Book) => Promise<unknown>,
+	guard?: Parameters<OwnerStanding>[0],
 ): Operations {
 	function manager<T>(
 		operation: Work<T>,
-		target?: { taskId: string } | { id: string },
+		target: { taskId: string } | { id: string } | undefined,
+		mode: "read" | "write" | "schedule" = "write",
 	) {
 		return transaction(async (tx, actor) => {
 			if (!actor.manager) throw new TaskLedgerError("denied");
-			if (target) {
-				if (actor.agent !== null) throw new TaskLedgerError("denied");
+			if (guard || mode !== "read") {
+				if (!target || actor.agent !== null)
+					throw new TaskLedgerError("denied");
 				const locator =
 					"taskId" in target
 						? tx`${target.taskId}`
 						: tx`(SELECT task_id FROM ledger_standing_requests
 					WHERE id=${target.id} AND team_id=${actor.team} AND owner_id=${actor.owner})`;
+				// A request id never substitutes for the task whose source the surface checked.
 				const [task] =
-					await tx`SELECT 1 FROM ledger_tasks WHERE team_id=${actor.team} AND owner_id=${actor.owner}
-					AND id=${locator} AND status='open' FOR UPDATE`;
+					await tx`SELECT version, standing_request_id FROM ledger_tasks
+					WHERE team_id=${actor.team} AND owner_id=${actor.owner} AND id=${locator}
+					${guard ? tx`AND id=${guard.taskId}` : tx``}
+					${mode === "read" ? tx`FOR SHARE` : tx`AND status='open' FOR UPDATE`}`;
 				if (!task) throw new TaskLedgerError("denied");
+				if (
+					guard &&
+					mode === "schedule" &&
+					(!guard.schedule ||
+						guard.schedule.id !== task.standing_request_id ||
+						guard.schedule.taskVersion !== task.version)
+				)
+					throw new TaskLedgerError("conflict");
 			}
-			if (!(await lockOwner(tx, actor.owner, identity)))
+			if (
+				!(await lockOwner(tx, actor.owner, identity)) ||
+				(guard && (!(await guard.checkSession(tx)) || guard.veto()))
+			)
 				throw new TaskLedgerError("denied");
-			return operation(tx, actor);
+			const value = await operation(tx, actor);
+			if (guard?.veto()) throw new TaskLedgerError("denied");
+			return value;
 		});
 	}
 	const reads: Operations = {
 		async standingSchedules(taskId) {
 			required(taskId);
-			return manager((tx, actor) => readTimings(tx, actor, taskId));
+			return manager(
+				(tx, actor) => readTimings(tx, actor, taskId),
+				{ taskId },
+				"read",
+			);
 		},
 		async standingSettings(taskId) {
 			required(taskId);
-			return manager((tx, actor) => settings(tx, actor, taskId));
+			return manager(
+				(tx, actor) => settings(tx, actor, taskId),
+				{ taskId },
+				"read",
+			);
 		},
 		async standingRequest(id) {
 			required(id);
-			return manager((tx, actor) => standingRecord(tx, actor, id));
+			return manager(
+				(tx, actor) => standingRecord(tx, actor, id),
+				{ id },
+				"read",
+			);
 		},
 		async listStandingRequestsPage(input) {
 			if (!input) throw new TaskLedgerError("invalid");
 			const { taskId, query = "", limit, cursor } = input;
 			if (taskId !== undefined) required(taskId);
 			text(query);
-			return manager((tx, actor) =>
-				inbox(
-					tx,
-					actor,
-					taskId,
-					query,
-					limit,
-					pages.open(
+			return manager(
+				(tx, actor) =>
+					inbox(
+						tx,
 						actor,
-						speaker,
-						identity,
-						{ taskId, query },
+						taskId,
+						query,
 						limit,
-						cursor,
+						pages.open(
+							actor,
+							speaker,
+							identity,
+							{ taskId, query },
+							limit,
+							cursor,
+						),
 					),
-				),
+				taskId === undefined ? undefined : { taskId },
+				"read",
 			);
 		},
 	};
@@ -259,6 +284,7 @@ export function standingOperations(
 			return manager(
 				(tx, actor) => disableTiming(tx, actor, taskId, slot, action),
 				{ taskId },
+				"schedule",
 			);
 		},
 		async confirmStanding(value) {

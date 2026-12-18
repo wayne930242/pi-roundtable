@@ -1,4 +1,4 @@
-import { TaskLedgerError, type TaskLedgerView } from "pi-roundtable";
+import type { TaskLedgerView } from "pi-roundtable";
 import type {
 	TaskStopView,
 	TaskTodoAssignInput,
@@ -13,8 +13,8 @@ import type {
 	TaskTodoView,
 } from "../api-types.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
-import { json } from "../http.ts";
-import { bodyOf, HttpError, optionalList, requiredText } from "./api-http.ts";
+import { bodyOf, optionalList, requiredText } from "./api-http.ts";
+import { ownerTask } from "./owner-task.ts";
 import { invalid, missing, only, revision, taskUuid } from "./task-http.ts";
 import { type PageAccess, pageParameters, TaskCursors } from "./task-pages.ts";
 
@@ -181,9 +181,13 @@ export class TodoRoutes {
 		conversationId: string | null,
 		parts: readonly string[],
 	) {
-		const from = request.headers.get("origin");
-		if ((request.method !== "GET" || from !== null) && from !== origin)
-			throw new HttpError(403, "Foreign origin.");
+		const { guard, deliver } = ownerTask(
+			request,
+			admission,
+			access,
+			origin,
+			taskId,
+		);
 		if (
 			parts.length > 2 ||
 			(request.method !== "GET" && request.method !== "POST")
@@ -192,47 +196,8 @@ export class TodoRoutes {
 		const id = parts[0] === undefined ? undefined : taskUuid(parts[0]);
 		const action = parts[1];
 		const params = new URL(request.url).searchParams;
-		const drafts = access.handoffs();
-		const veto = () => access.veto() || request.signal.aborted;
-		const recheck = async () => {
-			await access.recheck(() => drafts.requireTask(taskId));
-			if (veto()) throw missing();
-		};
-		const { session, actor, visitor } = admission;
-		const board = access.book.ownerTodos?.({
-			taskId,
-			conversationId,
-			recheck,
-			veto,
-			async checkSession(tx) {
-				// The login may have ended on another host while the ledger was
-				// waiting for its task lock. Serialize that logout with this operation.
-				if (!session) return true;
-				if (!actor) return false;
-				const [live] =
-					await tx`SELECT 1 FROM web_sessions WHERE id_hash=${Buffer.from(session, "hex")}
-					AND principal_id=${visitor.principal.id} AND expires_at>clock_timestamp()
-					AND actor->>'provider'=${actor.provider} AND actor->>'subject'=${actor.subject} FOR SHARE`;
-				return !!live;
-			},
-		});
+		const board = access.book.ownerTodos?.({ ...guard, conversationId });
 		if (!board) throw missing();
-		const deliver = async <T>(run: () => Promise<T>, expires = Infinity) => {
-			await recheck();
-			if (veto() || expires <= Date.now()) throw missing();
-			let result: T;
-			try {
-				result = await run();
-			} catch (error) {
-				// The console otherwise relays some plugin and agent errors verbatim.
-				if (!(error instanceof TaskLedgerError)) throw missing();
-				await recheck();
-				throw error;
-			}
-			await recheck();
-			if (veto() || expires <= Date.now()) throw missing();
-			return json(result);
-		};
 		if (request.method === "POST") {
 			if (params.size) throw invalid();
 			const op = mutation(await bodyOf(request), id, action);

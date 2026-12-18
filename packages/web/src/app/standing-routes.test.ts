@@ -102,6 +102,17 @@ describeDb("owner standing routes", () => {
 		const first = await outing(app);
 		const second = await outing(app, first.task);
 		const { task } = second;
+		const before = await read<TasksView>("tasks?limit=10");
+		expect(before.standing).toBe(true);
+		expect(before.tasks.find((t) => t.id === task.id)).not.toHaveProperty(
+			"standing",
+		);
+		const finished = await app.book.createTodo?.({
+			conversationId: first.id,
+			assignee: "scout",
+			title: "done before decision",
+		});
+		if (!finished) throw new Error("missing item");
 		let id: string | undefined;
 		app.controls.during = async (turn) => {
 			const worker = app.ledger.forTurn(turn);
@@ -132,6 +143,12 @@ describeDb("owner standing routes", () => {
 		});
 		expect(await app.book.standingSchedules?.(task.id)).toEqual([]);
 		expect((await app.book.get(task.id))?.standing).toBeUndefined();
+		app.controls.during = async (turn) => {
+			await app.ledger.forTurn(turn).completeTodo?.(finished, "one result");
+		};
+		expect((await first.session.run("finish")).ok).toBe(true);
+		delete app.controls.during;
+		expect((await app.book.todo?.(finished.id))?.result).toBe("one result");
 		const later = await app.book.createTodo?.({
 			conversationId: first.id,
 			assignee: "guide",
@@ -280,10 +297,10 @@ describeDb("owner standing routes", () => {
 		});
 		for (const path of [
 			inbox(other.id) + next,
-			list + next + "&query=x",
-			list + next + "x",
-			list + "?limit=0",
-			list + "?query=x&query=y",
+			`${list}${next}&query=x`,
+			`${list}${next}x`,
+			`${list}?limit=0`,
+			`${list}?query=x&query=y`,
 		])
 			await denied(await http(path));
 		expect(await app.book.get(task.id)).toEqual(task);
@@ -381,15 +398,16 @@ describeDb("owner standing routes", () => {
 			await denied(await http(submit, { ...input, ...fields }));
 		for (const [url, body] of [
 			[list, { ...key, agent: "scout" }],
-			[submit + "?x=1", input],
-			[path + "/confirm/again", input],
+			[`${submit}?x=1`, input],
+			[`${path}/confirm/again`, input],
 			[pause, {}],
-			[path + "/cancel", { ...decision, taskId: task.id }],
+			[`${path}/cancel`, { ...decision, taskId: task.id }],
 		] as const)
 			await denied(await http(url, body));
 		observe((book) => {
 			delete book.ownerStanding;
 		});
+		expect((await read<TasksView>("tasks?limit=10")).standing).toBeUndefined();
 		for (const [url, body] of routes) await denied(await http(url, body));
 		expect((await app.book.standingRequest?.(pending.id))?.status).toBe(
 			"pending",
