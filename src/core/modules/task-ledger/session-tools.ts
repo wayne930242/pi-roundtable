@@ -12,11 +12,12 @@ import type {
 } from "../../domain/sessions.ts";
 import { TASK_TOOL_GROUP } from "../../domain/task-channel.ts";
 import type { LedgerToolName } from "../../domain/task-tool-names.ts";
-import { todoSupport } from "../../domain/todo-runtime.ts";
+import { coordinatorSupport, todoSupport } from "../../domain/todo-runtime.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
 import type { AgentServer } from "../../plugin-api/services.ts";
 import { ToolRefusal, toolTurn } from "../../plugin-api/tool-turn.ts";
 import { toolError, toolText } from "../../shared/tool-result.ts";
+import type { coordinatorTodoTool } from "./coordinator-todo.ts";
 import {
 	type LedgerTask,
 	type TaskLedger,
@@ -48,25 +49,15 @@ const refusals: Record<TaskLedgerError["code"], string> = {
 /** The worker gets the current brief, not session links or a revision log, even on writes. */
 function current(task: LedgerTask | undefined) {
 	if (!task) throw new ToolRefusal(unavailable);
-	const {
-		id,
-		version,
-		status,
-		title,
-		description,
-		assignee,
-		handoff,
-		progress,
-	} = task;
 	return JSON.stringify({
-		id,
-		version,
-		status,
-		title,
-		description,
-		assignee,
-		handoff,
-		progress,
+		id: task.id,
+		version: task.version,
+		status: task.status,
+		title: task.title,
+		description: task.description,
+		assignee: task.assignee,
+		handoff: task.handoff,
+		progress: task.progress,
 	});
 }
 
@@ -178,6 +169,7 @@ export function ledgerTools(
 	forCampaignTurn?: (turn: ToolTurn) => TaskLedgerView,
 	itemChannel?: () => ChannelKey | undefined,
 	review?: ReturnType<typeof standingReviewTool>,
+	coordinator?: ReturnType<typeof coordinatorTodoTool>,
 ) {
 	function groupOf(session: SessionContext) {
 		if (
@@ -247,7 +239,9 @@ export function ledgerTools(
 								label: name,
 								description: item ? itemDescription : description,
 								parameters: item ? itemInput : parameters,
-								...(campaign && { executionMode: "sequential" as const }),
+								...((campaign || name === "task_todo") && {
+									executionMode: "sequential" as const,
+								}),
 								async execute(callId, input, signal) {
 									const turn = toolTurn(session, signal, callId);
 									// Capture the reader before any await. Even refused calls have private arguments.
@@ -276,6 +270,7 @@ export function ledgerTools(
 											return (
 												!signal?.aborted &&
 												inScope() &&
+												session.turnChannel === turn.channel &&
 												current?.id === speaker &&
 												current?.principalId === details.privateTo &&
 												allowsTaskTools(
@@ -292,6 +287,8 @@ export function ledgerTools(
 											turn,
 											live,
 										);
+										if (name === "task_todo" && !live())
+											throw new ToolRefusal(unavailable);
 										return { ...toolText(text), details };
 									} catch (error) {
 										if (error instanceof TaskLedgerError)
@@ -476,6 +473,17 @@ export function ledgerTools(
 			todo,
 		);
 		todoSupport.tools.add(contribution);
+		sessionTools.push(contribution);
+	}
+	if (coordinator && coordinatorSupport.hosts.has(server.runtime)) {
+		const contribution = tool(
+			BOOK_TOOL_GROUP,
+			"task_todo",
+			coordinator.description,
+			coordinator.parameters,
+			(_book, input, turn, live) => coordinator.invoke(turn, input, live),
+		);
+		coordinatorSupport.tools.add(contribution);
 		sessionTools.push(contribution);
 	}
 	return { sessionTools, toolTiers };
