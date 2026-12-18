@@ -33,3 +33,9 @@ export function listedCoordinator(state: RoomsState): string | undefined {
 		);
 	});
 }
+
+export function listedCoordinatorName(state: RoomsState): string | undefined {
+	const key = listedCoordinator(state);
+	const view = key ? state.rooms[key]?.view : undefined;
+	return view?.displayName || view?.name;
+}

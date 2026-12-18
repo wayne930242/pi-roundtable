@@ -24,7 +24,7 @@ import { useConfig } from "../lib/config.ts";
 import { installStyle } from "../lib/lazy-style.ts";
 import { useMedia } from "../lib/media.ts";
 import { translate as t } from "../lib/messages.ts";
-import { listedCoordinator } from "../lib/primary-chat.ts";
+import { listedCoordinatorName } from "../lib/primary-chat.ts";
 import { navigate } from "../lib/router.ts";
 import { useStandingProposal } from "../lib/standing-proposal.ts";
 import { workspaceTasks } from "../lib/task-board-model.ts";
@@ -76,9 +76,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	const config = useConfig();
 	const mainLabel = useSelector((state) => {
 		if (config.app?.legacyNavigation) return t("Back");
-		const key = listedCoordinator(state);
-		const view = key ? state.rooms[key]?.view : undefined;
-		return view?.displayName || view?.name || t("Back");
+		return listedCoordinatorName(state) || t("Back");
 	});
 	const visit = useWorkVisit();
 	const memory = visit?.memory;
