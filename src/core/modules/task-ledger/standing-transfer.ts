@@ -187,6 +187,13 @@ export function firstRuns(schedules: readonly StandingRecurrence[]) {
 	});
 }
 
+class ReplacedSuggestion extends TaskLedgerError {
+	readonly reason = "suggested-knight-replaced";
+	constructor() {
+		super("invalid");
+	}
+}
+
 /** applyStanding holds the task and owner locks, and has tentatively spent the
  * request. Any failed check or write rolls back that decision as well. */
 export async function transfer(
@@ -206,7 +213,7 @@ export async function transfer(
 	const birth = await generation(tx, host, actor.team, assignee);
 	if (!birth) throw new TaskLedgerError("invalid");
 	if (task.suggested_generation !== null && task.suggested_generation !== birth)
-		throw new TaskLedgerError("invalid", "suggested-knight-replaced");
+		throw new ReplacedSuggestion();
 	if (task.assignee === assignee && task.assignee_generation !== birth)
 		throw new TaskLedgerError("invalid");
 	const runs = firstRuns(schedules);

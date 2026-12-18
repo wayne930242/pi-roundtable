@@ -9,13 +9,9 @@ import {
 
 const board = draftBoard();
 afterEach(() => loadBuiltInMessages(undefined));
-for (const [locale, notice] of [
-	[
-		"en",
-		"The suggested knight was replaced by another knight with the same name. Choose a different knight.",
-	],
-	["zh-TW", "原先建議的騎士已由另一位同名騎士取代，請改選其他騎士。"],
-] as const) {
+const notice =
+	"The suggested knight was replaced by another knight with the same name. Choose a different knight.";
+for (const locale of ["en", "zh-TW"]) {
 	test(`${locale}: explain a proven replacement without discarding edits or retrying`, async () => {
 		await loadBuiltInMessages(locale);
 		await board.boot(proposal, 390, () =>
@@ -31,7 +27,8 @@ for (const [locale, notice] of [
 		);
 		await board.fill("document", "Keep my edits");
 		await board.click(t(confirm));
-		expect(board.page.container.textContent).toContain(notice);
+		if (locale === "zh-TW") expect(t(notice)).not.toBe(notice);
+		expect(board.page.container.textContent).toContain(t(notice));
 		expect(board.field("document").value).toBe("Keep my edits");
 		expect(board.field("assignee").value).toBe("proof");
 		expect(posts).toHaveLength(1);

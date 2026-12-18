@@ -312,6 +312,7 @@ export class StandingRoutes {
 				if (
 					error instanceof TaskLedgerError &&
 					error.code === "invalid" &&
+					"reason" in error &&
 					error.reason === "suggested-knight-replaced"
 				)
 					return json({ error: invalid().message, reason: error.reason }, 400);
