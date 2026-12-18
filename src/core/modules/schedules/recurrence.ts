@@ -27,6 +27,11 @@ export type Recurrence =
 	| { kind: "every"; time: string; everyDays: number; startDate: string }
 	| { kind: "weekly"; time: string; weekdays: Weekday[] };
 
+/** Only a standing task can select the last occurrence of a weekday each month. */
+export type StandingRecurrence =
+	| Recurrence
+	| { kind: "monthly-last-weekday"; weekday: Weekday; time: string };
+
 const DAY_MS = 86_400_000;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -84,6 +89,42 @@ export function nextRun(
 		default:
 			throw new ScheduleError("unknown recurrence kind");
 	}
+}
+
+export function monthlyLastWeekday(
+	weekday: Weekday,
+	time: string,
+): StandingRecurrence {
+	if (
+		!WEEKDAYS.includes(weekday) ||
+		typeof time !== "string" ||
+		!TIME.test(time)
+	)
+		throw new ScheduleError("expected one weekday and a local HH:mm time");
+	return { kind: "monthly-last-weekday", weekday, time };
+}
+
+export function nextStandingRun(
+	recurrence: StandingRecurrence,
+	after: Date,
+	zone = timeZone(),
+): Date | undefined {
+	if (recurrence.kind !== "monthly-last-weekday")
+		return nextRun(recurrence, after, zone);
+	// Work in calendar days, not elapsed hours. Only the selected local minute
+	// needs the zone's gap/fold policy. Day zero is the preceding month's end.
+	const month = zonedStampIn(after, zone).slice(0, 7);
+	const end = new Date(`${month}-01T00:00:00Z`);
+	const target = WEEKDAYS.indexOf(recurrence.weekday);
+	const first = end.getUTCMonth();
+	for (const offset of [1, 2]) {
+		end.setUTCMonth(first + offset, 0);
+		const back = (end.getUTCDay() - target + 7) % 7;
+		const date = addDays(end.toISOString().slice(0, 10), -back);
+		const at = zonedInstant(date, recurrence.time, zone);
+		if (at > after) return at;
+	}
+	throw new ScheduleError("could not resolve next monthly standing run");
 }
 
 /** The recurrence in the owner's words, for tool answers and panels. */

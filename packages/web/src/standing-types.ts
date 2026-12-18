@@ -1,4 +1,4 @@
-import type { Recurrence } from "pi-roundtable";
+import type { StandingRecurrence } from "pi-roundtable";
 
 /** GET tasks/:taskId/standing/requests/:id. The origin is not a transfer choice. */
 export type StandingRequestView = {
@@ -51,7 +51,7 @@ export interface StandingConfirmInput extends StandingDecisionInput {
 	source: string | null;
 	document: string;
 	assignee: string;
-	schedules: readonly Recurrence[];
+	schedules: readonly StandingRecurrence[];
 }
 
 /** GET tasks/:taskId/standing. Settings are immutable; only schedules are live.
@@ -64,7 +64,7 @@ export interface StandingView {
 	};
 	schedules: {
 		slot: number;
-		recurrence: Recurrence;
+		recurrence: StandingRecurrence;
 		timeZone: string;
 		paused: boolean;
 		nextRun: string | null;

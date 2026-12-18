@@ -1,10 +1,10 @@
-import type { Recurrence } from "./recurrence.ts";
+import type { StandingRecurrence } from "./recurrence.ts";
 
 /** A task occurrence has no room, target, or caller-supplied prompt. The ledger
  * alone can spend it and return a guarded dispatch for the winning scheduler. */
 export interface StandingTiming {
 	nextRun: Date;
-	recurrence: Recurrence;
+	recurrence: StandingRecurrence;
 	timeZone: string;
 	claim(
 		next: Date | undefined,

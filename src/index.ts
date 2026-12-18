@@ -372,6 +372,7 @@ export {
 	type SkillSet,
 	type SkillSource,
 	type SkillVersion,
+	type StandingRecurrence,
 	type TaskChange,
 	type TaskLedger,
 	TaskLedgerError,

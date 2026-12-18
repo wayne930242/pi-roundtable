@@ -30,7 +30,11 @@ export {
 	type PrecheckScriptContext,
 	type PrecheckScriptRunner,
 } from "./schedules/prechecks.ts";
-export type { Recurrence, Weekday } from "./schedules/recurrence.ts";
+export type {
+	Recurrence,
+	StandingRecurrence,
+	Weekday,
+} from "./schedules/recurrence.ts";
 export type {
 	NewSchedule,
 	Schedule,

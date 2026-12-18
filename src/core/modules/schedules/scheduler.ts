@@ -10,7 +10,7 @@ import {
 	type PrecheckRegistry,
 	SCRIPT_PRECHECK,
 } from "./prechecks.ts";
-import { nextRun } from "./recurrence.ts";
+import { nextRun, nextStandingRun } from "./recurrence.ts";
 import { SchedulePrechecks } from "./schedule-prechecks.ts";
 import type { Schedule } from "./schedule-store.ts";
 import type { StandingTiming } from "./standing.ts";
@@ -187,7 +187,7 @@ export class Scheduler {
 		for (const timing of await standing(now)) {
 			if (stopping()) break;
 			const start = await timing.claim(
-				nextRun(timing.recurrence, now, timing.timeZone),
+				nextStandingRun(timing.recurrence, now, timing.timeZone),
 			);
 			if (!start || stopping()) continue;
 			if (now.getTime() - timing.nextRun.getTime() > LATE_LIMIT_MS) {

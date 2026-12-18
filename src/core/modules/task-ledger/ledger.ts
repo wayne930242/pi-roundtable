@@ -3,7 +3,7 @@ import type { ReplyFile } from "../../domain/conversation.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Speaker } from "../../identity/speakers.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
-import type { Recurrence } from "../schedules/recurrence.ts";
+import type { StandingRecurrence } from "../schedules/recurrence.ts";
 import type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
 
 export { TaskLedgerError } from "./ledger-error.ts";
@@ -234,7 +234,7 @@ export interface TaskLedgerView {
 		source: string | null;
 		document: string;
 		assignee: string;
-		schedules: readonly Recurrence[];
+		schedules: readonly StandingRecurrence[];
 	}): ReturnType<NonNullable<TaskLedgerView["requestStanding"]>>;
 	/** Owner only. Immutable confirmation, not a live schedule or permission to run. */
 	standingSettings?(taskId: string): Promise<
@@ -248,7 +248,7 @@ export interface TaskLedgerView {
 	standingSchedules?(taskId: string): Promise<
 		{
 			slot: number;
-			recurrence: Recurrence;
+			recurrence: StandingRecurrence;
 			timeZone: string;
 			paused: boolean;
 			nextRun: Date | null;
