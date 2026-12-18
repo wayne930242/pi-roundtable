@@ -10,6 +10,7 @@ import {
 } from "../api-types.ts";
 import { jsonValuesMigration, storedJson } from "../host/stored-json.ts";
 import { BlockAnswers } from "./block-answers.ts";
+import { reserveReset } from "./room-resets.ts";
 
 /** A message to store; the log numbers it and stamps its time. */
 export interface NewRoomMessage {
@@ -180,6 +181,19 @@ export class RoomLog {
 		},
 	};
 
+	async recoverReset(room: string, clear: () => Promise<string>) {
+		const [pending] = await this
+			.#sql`SELECT id FROM web_room_resets WHERE room=${room} AND pending ORDER BY id DESC LIMIT 1`;
+		if (!pending) return;
+		await clear();
+		await this
+			.#sql`UPDATE web_room_resets SET pending=false WHERE room=${room} AND pending AND id<=${pending.id}`;
+	}
+
+	reserveReset(room: string, author: string, reason: "restart" | "restore") {
+		return reserveReset(this.#sql, room, author, reason);
+	}
+
 	async append(message: NewRoomMessage): Promise<RoomMessage> {
 		const [row] = await this.#insert(message, false);
 		if (!row) throw new Error("the room log stored nothing");
@@ -282,7 +296,7 @@ export class RoomLog {
 	/** One stored message of the room, with the blocks answered, or undefined. */
 	async get(room: string, id: number): Promise<RoomMessage | undefined> {
 		const [row]: Row[] = await this.#sql`
-			SELECT * FROM web_room_messages WHERE room = ${room} AND id = ${id}`;
+			SELECT * FROM web_room_history WHERE room = ${room} AND id = ${id}`;
 		return row && (await this.#answered([messageOf(row)]))[0];
 	}
 
@@ -363,7 +377,7 @@ export class RoomLog {
 		if (rooms.length === 0) return found;
 		const rows: { room: string; id: string | number | bigint }[] = await this
 			.#sql`
-			SELECT room, max(id) AS id FROM web_room_messages
+			SELECT room, max(id) AS id FROM web_room_history
 			WHERE room IN ${this.#sql(rooms)} GROUP BY room`;
 		for (const row of rows) found.set(row.room, Number(row.id));
 		return found;
@@ -392,7 +406,7 @@ export class RoomLog {
 					? until
 					: Math.min(before, until);
 		const rows: Row[] = await this.#sql`
-			SELECT * FROM web_room_messages
+			SELECT * FROM web_room_history
 			WHERE room = ${room} AND id > ${above}
 				AND (${below ?? null}::bigint IS NULL OR id < ${below ?? null}::bigint)
 			ORDER BY id DESC LIMIT ${count + 1}`;
@@ -405,7 +419,7 @@ export class RoomLog {
 	/** The id of the room's latest start-over line, or of the latest one older than `before`. */
 	async startOver(room: string, before?: number): Promise<number | undefined> {
 		const [row]: { id: string | number | bigint | null }[] = await this.#sql`
-			SELECT max(id) AS id FROM web_room_messages
+			SELECT max(id) AS id FROM web_room_history
 			WHERE room = ${room} AND kind = 'system' AND text = ${START_OVER_TEXT}
 				AND (${before ?? null}::bigint IS NULL OR id < ${before ?? null}::bigint)`;
 		return row?.id === null || row?.id === undefined
@@ -415,8 +429,10 @@ export class RoomLog {
 
 	/** Deletes every message of a room that is gone for good; returns how many. */
 	async removeRoom(room: string): Promise<number> {
-		const rows: unknown[] = await this
-			.#sql`DELETE FROM web_room_messages WHERE room = ${room} RETURNING 1`;
+		const rows: unknown[] = await this.#sql`
+			WITH resets AS (DELETE FROM web_room_resets WHERE room=${room} RETURNING 1),
+			messages AS (DELETE FROM web_room_messages WHERE room=${room} RETURNING 1)
+			SELECT * FROM resets UNION ALL SELECT * FROM messages`;
 		return rows.length;
 	}
 
@@ -425,7 +441,7 @@ export class RoomLog {
 		const found = new Map<string, RoomMessage>();
 		if (rooms.length === 0) return found;
 		const rows: Row[] = await this.#sql`
-			SELECT DISTINCT ON (room) * FROM web_room_messages
+			SELECT DISTINCT ON (room) * FROM web_room_history
 			WHERE room IN ${this.#sql(rooms)}
 			ORDER BY room, id DESC`;
 		for (const row of rows) found.set(row.room, messageOf(row));

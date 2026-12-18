@@ -172,9 +172,14 @@ export abstract class AgentGroupStore extends AgentBook {
 	 * Returns an archived group to the active ones, on a new channel when its old one is gone. Its
 	 * members must all be active still and number enough; otherwise it refuses and stays archived.
 	 */
-	async restoreGroup(name: string, channelId?: string): Promise<AgentGroup> {
+	async restoreGroup(
+		name: string,
+		channelId?: string,
+		beforeActivate?: () => Promise<void>,
+	): Promise<AgentGroup> {
 		return this.serial(async () => {
 			const current = this.checkRestorableGroup(name);
+			await beforeActivate?.();
 			const rows = await this.places.legacy("group", (tx) =>
 				this.statementsOn(tx).restoreGroup(
 					name,

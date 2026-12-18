@@ -53,6 +53,16 @@ export class QueuedDelivery {
 		return found ? Number(found[1]) : undefined;
 	}
 
+	/** A restore can seal a segment without waiting behind a queued message. */
+	async take(room: string, messageId: string, log: Pick<RoomLog, "startOver">) {
+		const id = this.#idOf(room, messageId);
+		if (id === undefined) return true;
+		const boundary = await log.startOver(room);
+		if (boundary === undefined || id > boundary) return true;
+		await this.#cancelled(room, id);
+		return false;
+	}
+
 	/** The core placed a mark: a steered message is kept as added to the turn, a waiting one is shown as queued. */
 	async react(room: string, messageId: string, emoji: string): Promise<void> {
 		const id = this.#idOf(room, messageId);
@@ -100,12 +110,15 @@ export class QueuedDelivery {
 		} finally {
 			this.#cancelling.delete(key);
 		}
-		if (result !== "done") return result;
+		if (result === "done") await this.#cancelled(room, id);
+		return result;
+	}
+
+	async #cancelled(room: string, id: number) {
 		const { log, show } = this.#options;
 		const stored = await log.setDelivery(room, id, "cancelled");
 		if (stored) show(stored);
 		const reopened = await log.reopenAnswer(room, id);
 		if (reopened) show(reopened);
-		return result;
 	}
 }

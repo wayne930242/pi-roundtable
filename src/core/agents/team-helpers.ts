@@ -37,7 +37,11 @@ export class TeamHelpers {
 	readonly #placing = new Map<string, Promise<void>>();
 	readonly #places: TeamPlaceWrites;
 
-	constructor(ctx: TeamContext, archiveAgent: (agent: Agent) => Promise<void>) {
+	constructor(
+		ctx: TeamContext,
+		archiveAgent: (agent: Agent) => Promise<void>,
+		private readonly activate: (agent: Agent) => Promise<void>,
+	) {
 		this.#ctx = ctx;
 		this.#places = new TeamPlaceWrites(ctx);
 		this.#archiveAgent = archiveAgent;
@@ -259,7 +263,7 @@ export class TeamHelpers {
 			if (place) made.push(place);
 		}
 		await this.#places.record(wish, made);
-		await store.restoreAgent(agent.name);
+		await this.activate(agent);
 		logger.info(
 			{ name: agent.name, parent: parent.name },
 			"temp knight restored",

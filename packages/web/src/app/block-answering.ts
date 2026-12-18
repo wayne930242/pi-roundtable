@@ -78,6 +78,7 @@ export class BlockAnswering {
 			room: ChannelKey,
 			text: string,
 			stored: (message: RoomMessage) => void | Promise<void>,
+			check: () => Promise<void>,
 		) => Promise<void>,
 	): Promise<BlockOutcome> {
 		const { rooms, log, surface } = this.#deps;
@@ -116,11 +117,21 @@ export class BlockAnswering {
 		if (!taken.created) return refused("answered", undefined, taken.fields);
 		const sent: { message?: RoomMessage } = {};
 		try {
-			await send(room.key, text, async (message) => {
-				sent.message = message;
-				// Linked before the host hears of the message, so a cancel of it finds the row to release.
-				await this.#link(room.key, reply.id, block.index, message.id);
-			});
+			await send(
+				room.key,
+				text,
+				async (message) => {
+					sent.message = message;
+					// Linked before the host hears of the message, so a cancel of it finds the row to release.
+					await this.#link(room.key, reply.id, block.index, message.id);
+				},
+				async () => {
+					// A reset may have been waiting ahead of this send when the block was claimed.
+					const current = await log.answerable(room.key, reply.id);
+					if (current?.text !== reply.text)
+						throw new Error("the block is no longer current");
+				},
+			);
 			if (!sent.message) throw new Error("the answer was not stored");
 		} catch (error) {
 			this.#deps.logger.warn(

@@ -222,6 +222,24 @@ export interface ChatSurface {
 	 * function hides it; its optional progress callback targets only this panel.
 	 */
 	showStop?(channel: ChannelKey, options?: StopOptions): StopHandle;
+	/** At the head of the queue, cancel a stored message that no longer belongs to this conversation. */
+	takeMessage?(channel: ChannelKey, messageId: string): Promise<boolean>;
+	/** Serialize queuing a restart with publishing and admitting an owner's new message. */
+	orderFresh?<T>(channel: ChannelKey, run: () => Promise<T>): Promise<T>;
+	/** Complete any interrupted reset inside the channel queue before using a conversation. */
+	recoverFresh?(
+		channel: ChannelKey,
+		clear: () => Promise<string>,
+	): Promise<void>;
+	/**
+	 * Seal a room's history before a restart or before reactivating an archived place. Reject to
+	 * prevent the transition. The returned operation completes the marker (instead of `markFresh`)
+	 * after a restart, or while a restored room is still hidden. A lost completion must be safe.
+	 */
+	prepareFresh?(
+		channel: ChannelKey,
+		reason: "restart" | "restore",
+	): Promise<() => Promise<void>>;
 	/**
 	 * Marks in the channel, publicly, that its conversation just started over, so what a reader of
 	 * the channel's history would take for the conversation's context ends there; called after the

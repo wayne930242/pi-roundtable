@@ -10,6 +10,7 @@ import type { ClientFrame, RoomMessage } from "../api-types.ts";
 import { BlockAnswering, type BlockOutcome } from "./block-answering.ts";
 import type { Answerer } from "./desk.ts";
 import { RoomLog } from "./room-log.ts";
+import { roomResetsMigration } from "./room-resets.ts";
 
 const ROOM = "app:agent.blocks-answering" as ChannelKey;
 const OWNER = {
@@ -94,6 +95,7 @@ describeDb("the owner's answer to an interactive block", () => {
 			RoomLog.intercomMigration,
 			RoomLog.startOverMigration,
 			RoomLog.deliveryMigration,
+			roomResetsMigration,
 			RoomLog.blockAnswersMigration,
 			RoomLog.blockAnswersMessageIndexMigration,
 		])

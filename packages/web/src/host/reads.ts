@@ -66,7 +66,7 @@ export class RoomReads {
 		const [row]: MarkRow[] = await this.#sql`
 			INSERT INTO web_room_reads (room, principal_id, last_read_id)
 			SELECT ${room}, ${principalId}, LEAST(${upTo}::bigint, newest.id)
-			FROM (SELECT COALESCE(max(id), 0) AS id FROM web_room_messages WHERE room = ${room}) AS newest
+			FROM (SELECT COALESCE(max(id), 0) AS id FROM web_room_history WHERE room = ${room}) AS newest
 			WHERE newest.id > 0
 			ON CONFLICT (room, principal_id) DO UPDATE
 				SET last_read_id = EXCLUDED.last_read_id, read_at = now()
@@ -95,7 +95,7 @@ export class RoomReads {
 				SELECT room, last_read_id FROM web_room_reads
 				WHERE principal_id = ${principalId} AND room IN ${this.#sql(rooms)}
 			), newest AS (
-				SELECT room, max(id) AS id FROM web_room_messages
+				SELECT room, max(id) AS id FROM web_room_history
 				WHERE room IN ${this.#sql(rooms)} GROUP BY room
 			)
 			INSERT INTO web_room_reads (room, principal_id, last_read_id)
@@ -169,7 +169,7 @@ export class RoomReads {
 		if (start.length > 0) {
 			await this.#sql`
 				INSERT INTO web_room_reads (room, principal_id, last_read_id)
-				SELECT room, ${principalId}, max(id) FROM web_room_messages
+				SELECT room, ${principalId}, max(id) FROM web_room_history
 				WHERE room IN ${this.#sql(start)} GROUP BY room
 				ON CONFLICT (room, principal_id) DO NOTHING`;
 			// A room with nothing in it yet starts at the beginning, so what is first said there is unread.
@@ -193,7 +193,7 @@ export class RoomReads {
 		const rows: { room: string; unread: string | number | bigint }[] =
 			await this.#sql`
 			WITH starts AS (
-				SELECT room, max(id) AS id FROM web_room_messages
+				SELECT room, max(id) AS id FROM web_room_history
 				WHERE room IN ${this.#sql(rooms)} AND kind = 'system' AND text = ${START_OVER_TEXT}
 				GROUP BY room)
 			SELECT m.room, count(*) AS unread

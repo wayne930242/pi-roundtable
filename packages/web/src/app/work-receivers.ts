@@ -58,7 +58,7 @@ async function emptyRooms(
 		FROM jsonb_to_recordset(${JSON.stringify(candidates)}::text::jsonb) AS r(room text, born timestamptz)
 		WHERE r.room COLLATE "C" > ${after} AND COALESCE((
 			SELECT m.kind='system' AND m.text=${START_OVER_TEXT}
-			FROM web_room_messages m WHERE m.room=r.room AND m.created_at >= r.born
+			FROM web_room_history m WHERE m.room=r.room AND m.created_at >= r.born
 			ORDER BY m.id DESC LIMIT 1
 		), true)
 		ORDER BY r.room COLLATE "C" LIMIT ${limit + 1}`;

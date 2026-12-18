@@ -21,6 +21,10 @@ import { groupTopic } from "./team-text.ts";
 export class TeamLifecycle {
 	readonly #ctx: TeamContext;
 	readonly #stopped = new AbortController();
+	/** The store hides a place before its runtime has finished clearing the sessions. */
+	readonly #archiving = new Map<string, Promise<void>>();
+	/** An archived status alone does not prove the sessions were moved before a crash. */
+	readonly #cleared = new Set<string>();
 	/** The surfaces whose deleted places the team listens for, so a second start listens once. */
 	readonly #listening = new Set<string>();
 	/** The writes to the places of agents and groups. */
@@ -31,7 +35,11 @@ export class TeamLifecycle {
 	constructor(ctx: TeamContext) {
 		this.#ctx = ctx;
 		this.#places = new TeamPlaceWrites(ctx);
-		this.helpers = new TeamHelpers(ctx, (agent) => this.#archiveAgent(agent));
+		this.helpers = new TeamHelpers(
+			ctx,
+			(agent) => this.#archiveAgent(agent),
+			(agent) => this.#activate(agent),
+		);
 	}
 
 	/** Ends the background avatar refresh: nothing is rendered, written or logged after it. */
@@ -345,8 +353,7 @@ export class TeamLifecycle {
 		// then waits where it is until the next restore claims it or an owner deletes it.
 		const wish = this.#wish(target);
 		await this.#places.record(wish, await this.#places.bringBack(wish));
-		if (agent) await store.restoreAgent(name);
-		else this.retitle(await store.restoreGroup(name));
+		await this.#activate(target);
 		logger.info({ name, kind: agent ? "agent" : "group" }, "restored");
 		this.#ctx.changed();
 		return `Restored "${target.displayName}"; it answers again.${agent ? " It is in no group until it is added to one." : ""}`;
@@ -399,7 +406,55 @@ export class TeamLifecycle {
 		return `Deleted "${target.displayName}"; the name "${name}" is free again.`;
 	}
 
-	async #archiveAgent(agent: Agent): Promise<void> {
+	async #activate(target: Agent | AgentGroup): Promise<void> {
+		const { store, surfaces, places } = this.#ctx.options;
+		const { name } = target;
+		await this.#archiving.get(name);
+		// The store serializes this with the status check, so a losing restore cannot
+		// split a conversation the winner has already reopened. Also covers legacy archives.
+		const seal = async () => {
+			for (const key of places.keysOf(name)) {
+				const finish = await surfaces?.of(key)?.prepareFresh?.(key, "restore");
+				if (!finish) continue;
+				const runtime = this.#ctx.options.runtime();
+				if ("members" in target) {
+					if (!this.#cleared.has(name)) {
+						for (const member of target.members)
+							await runtime.startFresh(places.seatKey(target, member, key));
+					}
+					await store.catchUp(target, places.logName(target, key));
+				} else if (!this.#cleared.has(name)) await runtime.startFresh(key);
+				await finish();
+			}
+		};
+		if ("members" in target)
+			this.retitle(await store.restoreGroup(name, undefined, seal));
+		else await store.restoreAgent(name, undefined, seal);
+		this.#cleared.delete(name);
+	}
+
+	#archiveAgent(agent: Agent): Promise<void> {
+		return this.#track(agent.name, () => this.#clearAgent(agent));
+	}
+
+	#archiveGroup(group: AgentGroup): Promise<void> {
+		return this.#track(group.name, () => this.#clearGroup(group));
+	}
+
+	#track(name: string, run: () => Promise<void>): Promise<void> {
+		const pending = this.#archiving.get(name);
+		if (pending) return pending;
+		this.#cleared.delete(name);
+		const done = run()
+			.then(() => {
+				this.#cleared.add(name);
+			})
+			.finally(() => this.#archiving.delete(name));
+		this.#archiving.set(name, done);
+		return done;
+	}
+
+	async #clearAgent(agent: Agent): Promise<void> {
 		const { store, schedules, logger } = this.#ctx.options;
 		const runtime = this.#ctx.options.runtime();
 		const { places } = this.#ctx.options;
@@ -425,7 +480,7 @@ export class TeamLifecycle {
 		this.#ctx.changed();
 	}
 
-	async #archiveGroup(group: AgentGroup): Promise<void> {
+	async #clearGroup(group: AgentGroup): Promise<void> {
 		const { store, logger } = this.#ctx.options;
 		const runtime = this.#ctx.options.runtime();
 		const { places } = this.#ctx.options;

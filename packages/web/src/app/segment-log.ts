@@ -96,7 +96,7 @@ export class SegmentLog {
 			SELECT m.id, m.room, m.created_at, m.text, a.name, a.label,
 				(m.kind = 'system' AND m.text = ${START_OVER_TEXT}) AS divider
 			FROM jsonb_to_recordset(${scope}::text::jsonb) AS a(room text, born timestamptz, name text, label text)
-			JOIN web_room_messages m ON m.room = a.room AND m.created_at >= a.born
+			JOIN web_room_history m ON m.room = a.room AND m.created_at >= a.born
 			${visible ? this.#membership(visible) : this.sql``}
 		), divided AS (
 			SELECT *, count(*) FILTER (WHERE divider) OVER (PARTITION BY room ORDER BY id) AS part
@@ -140,7 +140,7 @@ export class SegmentLog {
 				SELECT (SELECT min(id) FROM marked) AS lo, (SELECT max(id) FROM page) AS hi
 			), ranges AS (
 				SELECT int8range(min(id), max(id), '[]') AS span FROM (
-					SELECT id, id - row_number() OVER (ORDER BY id) AS run FROM web_room_messages
+					SELECT id, id - row_number() OVER (ORDER BY id) AS run FROM web_room_history
 					WHERE id BETWEEN (SELECT lo FROM bounds) AND (SELECT hi FROM bounds)
 				) numbered GROUP BY run LIMIT ${MAX_RANGES + 1}
 			)
