@@ -431,7 +431,11 @@ for (const key of [raw, thread]) {
 			["closing", receipt, finished, 200],
 			["denial", receipt, {}, 404],
 			["unavailable campaign", receipt, {}, 503],
+			["invalid receipt", receipt, { ...admitted, number: -1 }, 200],
 			["unavailable history", transcript, {}, 503],
+			["unavailable task", root, {}, 503],
+			["unavailable inbox", list, {}, 503],
+			["unavailable listing", "api/tasks", {}, 503],
 			["reassignment", root, reassigned, 200],
 			["removed link", root, { ...task, sessions: [] }, 200],
 			[
