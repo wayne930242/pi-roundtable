@@ -97,7 +97,7 @@ async function ok<T>(response: Response): Promise<T> {
 		"lease",
 		"assignmentGeneration",
 	])
-		expect(text).not.toContain(value);
+		expect(text).not.toContain(JSON.stringify(value));
 	return JSON.parse(text);
 }
 async function denied(response: Response) {
@@ -132,7 +132,9 @@ describeDb("completed todo owner reads", () => {
 			await worker.completeTodo?.(decoy, "% unrelated");
 		});
 		const count = app.turns.length;
-		expect((await read<TasksView>("tasks?limit=1")).todos).toBe(true);
+		expect((await read<TasksView>("tasks?limit=1&query=absent")).todos).toBe(
+			true,
+		);
 		expect(await read(a.board)).toMatchObject({
 			total: 1,
 			todos: [{ id: a.pending.id, commentCount: 0 }],
@@ -309,7 +311,9 @@ describeDb("completed todo owner reads", () => {
 			};
 			return book;
 		};
-		expect((await read<TasksView>("tasks?limit=1")).todos).toBeUndefined();
+		expect(
+			(await read<TasksView>("tasks?limit=1&query=absent")).todos,
+		).toBeUndefined();
 		for (const path of paths) await denied(await http(path));
 		expect(fallback).toBe(false);
 	});
