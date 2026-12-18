@@ -259,7 +259,7 @@ function noOrdinarySend() {
 	expect(button("Wake and send")?.textContent).toBeUndefined();
 }
 
-test("Merlin card's raw conversation URL requires an explicit choice even when a newer campaign exists", async () => {
+test("a status card's raw conversation URL requires an explicit choice even when a newer campaign exists", async () => {
 	await boot(390, old.conversationId);
 	expect(get(".task-content")?.textContent).toContain("Thread old");
 	noOrdinarySend();

@@ -281,13 +281,11 @@ describeDb("campaign admission at the guarded dispatch", () => {
 				admission,
 			);
 			if (!(await queued.pending())) throw new Error("expected a queued turn");
-			await h.ledger
-				.forTurn({ agent, channel, speaker })
-				.closeCampaign?.({
-					result: "checked",
-					evidence: "table",
-					unfinished: [],
-				});
+			await h.ledger.forTurn({ agent, channel, speaker }).closeCampaign?.({
+				result: "checked",
+				evidence: "table",
+				unfinished: [],
+			});
 			dispatch = async () => {
 				const lease = await queued.publish(() => {});
 				try {
