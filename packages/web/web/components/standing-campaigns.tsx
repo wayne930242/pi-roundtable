@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { CampaignRow } from "../../src/api-types.ts";
-import { plural, translate as t } from "../lib/messages.ts";
+import { translate as t } from "../lib/messages.ts";
 import type { StandingContext } from "../lib/standing-proposal.ts";
 import { campaigns } from "../lib/standing-transport.ts";
 import { useRead } from "../lib/task-board-reads.ts";
@@ -49,14 +49,16 @@ export function OtherOpenCampaigns({
 	if (!open?.some((row) => row.conversationId === origin)) return null;
 	const others = open.filter((row) => row.conversationId !== origin);
 	if (!others.length) return null;
+	const campaigns = names(others);
 	return (
 		<p>
-			{plural(
-				others.length,
-				"{campaigns} is also open. Choose the source when you confirm.",
-				"{campaigns} are also open. Choose the source when you confirm.",
-				{ campaigns: names(others) },
-			)}
+			{others.length === 1
+				? t("{campaigns} is also open. Choose the source when you confirm.", {
+						campaigns,
+					})
+				: t("{campaigns} are also open. Choose the source when you confirm.", {
+						campaigns,
+					})}
 		</p>
 	);
 }
@@ -80,14 +82,12 @@ export function RetainedLists({
 }) {
 	const others = open.filter((row) => row !== selected);
 	if (!others.length) return null;
+	const campaigns = names(others);
 	return (
 		<p>
-			{plural(
-				others.length,
-				"{campaigns} keeps its own list.",
-				"{campaigns} keep their own lists.",
-				{ campaigns: names(others) },
-			)}
+			{others.length === 1
+				? t("{campaigns} keeps its own list.", { campaigns })
+				: t("{campaigns} keep their own lists.", { campaigns })}
 		</p>
 	);
 }

@@ -135,6 +135,10 @@ let override: (
 let submit: () => Response;
 const posts: { path: string; body: Record<string, unknown> }[] = [];
 const reads: string[] = [];
+function expectOneRetry() {
+	expect(posts).toHaveLength(2);
+	expect(posts[1]).toEqual(posts[0]);
+}
 beforeAll(async () => {
 	page = await openPage();
 	await Promise.all([
@@ -448,7 +452,7 @@ test("an undelivered confirmation stays locked until an exact manual check, whic
 	reads.length = 0;
 	await twice(confirm);
 	expect(reads).toContain(exact);
-	expect(posts).toEqual([posts[0], posts[0]]);
+	expectOneRetry();
 	expect(button(confirm)).toBeUndefined();
 });
 test("a spent decision between a check and the next deliberate confirmation cannot be resent", async () => {
@@ -474,7 +478,7 @@ for (const action of ["refuse", "cancel"])
 		]);
 		expect(button(name)?.disabled).toBe(false);
 		await twice(name);
-		expect(posts).toEqual([posts[0], posts[0]]);
+		expectOneRetry();
 	});
 for (const cid of [undefined, "first"])
 	test(`a lost initiation (${cid ?? "unbound"}) can be retried with the same UUID after checking every page`, async () => {
@@ -506,9 +510,45 @@ for (const cid of [undefined, "first"])
 			return json(proposal);
 		};
 		await twice("Retry request");
-		expect(posts).toEqual([posts[0], posts[0]]);
+		expectOneRetry();
 		expect(button("Cancel request")).toBeDefined();
 	});
+test("a late initiation that appears after the check prevents a second write", async () => {
+	proposal = undefined;
+	await boot();
+	await click(request);
+	await click(check);
+	proposal = owner;
+	await twice("Retry request");
+	expect(posts).toHaveLength(1);
+	expect(button("Cancel request")?.disabled).toBe(false);
+});
+test("a check that returns another request cannot unlock the decision", async () => {
+	await boot();
+	await twice(decline);
+	override = (path) =>
+		path === exact ? json({ ...reviewed, id: "different" }) : undefined;
+	await click(check);
+	expect(button(decline)?.disabled).toBe(true);
+	expect(button(check)).toBeDefined();
+	expect(posts).toHaveLength(1);
+});
+test("a recovered initiation stays with its own origin and is rechecked before posting after navigation", async () => {
+	proposal = undefined;
+	await boot(thread("first"));
+	await click(request);
+	await click(check);
+	await page.act(() => navigate("tasks", thread("second")));
+	expect(button("Retry request")).toBeUndefined();
+	expect(button(request)?.disabled).toBe(false);
+	await page.act(() => navigate("tasks", thread("first")));
+	const held = Promise.withResolvers<Response>();
+	override = (path) => (path === list ? held.promise : undefined);
+	await twice("Retry request");
+	await page.act(() => navigate("tasks"));
+	await page.act(() => held.resolve(json({ requests: [], more: false })));
+	expect(posts).toHaveLength(1);
+});
 test("a delayed second page that finds a pending owner request leaves no retry action", async () => {
 	proposal = undefined;
 	await boot();
