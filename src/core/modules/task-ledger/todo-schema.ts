@@ -1,5 +1,17 @@
 import type { Migration } from "../../db/migrations.ts";
 
+export const todoCompletionsMigration: Migration = {
+	name: "todo-completion-campaign",
+	async up(sql) {
+		// The original campaign is not proof of where a carried item finished.
+		// Older writers and standalone item turns leave this association absent.
+		await sql`ALTER TABLE ledger_todos ADD COLUMN IF NOT EXISTS completion_conversation_id text
+			REFERENCES ledger_campaigns (conversation_id) CHECK (completion_conversation_id IS NULL OR result IS NOT NULL)`;
+		await sql`CREATE INDEX IF NOT EXISTS ledger_todo_results ON ledger_todos
+			(conversation_id, completed_at DESC, ordinal DESC) WHERE result IS NOT NULL`;
+	},
+};
+
 export const campaignTodosMigration: Migration = {
 	name: "campaign-todos",
 	async up(sql) {

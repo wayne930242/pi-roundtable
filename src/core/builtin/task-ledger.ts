@@ -21,7 +21,10 @@ import {
 	standingTransferMigration,
 } from "../modules/task-ledger/standing-schema.ts";
 import { standingDispatchMigration } from "../modules/task-ledger/standing-timing.ts";
-import { campaignTodosMigration } from "../modules/task-ledger/todo-schema.ts";
+import {
+	campaignTodosMigration,
+	todoCompletionsMigration,
+} from "../modules/task-ledger/todo-schema.ts";
 import type { RoundtablePlugin } from "../plugin-api/plugin.ts";
 import { AGENTS, IDENTITY, SCHEDULES } from "../plugin-api/services.ts";
 
@@ -55,6 +58,7 @@ export function taskLedger({
 			standingTransferMigration,
 			standingDispatchMigration,
 			campaignNumbersMigration,
+			todoCompletionsMigration,
 		],
 		requires: autoArchive ? [AGENTS, IDENTITY, SCHEDULES] : [AGENTS, IDENTITY],
 		provides: [TASK_LEDGER],

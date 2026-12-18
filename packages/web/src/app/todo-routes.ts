@@ -1,5 +1,7 @@
 import { TaskLedgerError, type TaskLedgerView } from "pi-roundtable";
 import type {
+	TaskCompletedTodosView,
+	TaskCompletedTodoView,
 	TaskStopView,
 	TaskTodoAssignInput,
 	TaskTodoCommentInput,
@@ -19,6 +21,7 @@ import { invalid, missing, only, revision, taskUuid } from "./task-http.ts";
 import { type PageAccess, pageParameters, TaskCursors } from "./task-pages.ts";
 
 type Board = ReturnType<NonNullable<TaskLedgerView["ownerTodos"]>>;
+type Completed = ReturnType<NonNullable<TaskLedgerView["ownerCompletedTodos"]>>;
 type Item = Awaited<ReturnType<NonNullable<Board["todo"]>>>;
 type Comment = Awaited<ReturnType<NonNullable<Board["commentTodo"]>>>;
 
@@ -43,6 +46,7 @@ function item(row: Item): TaskTodoView {
 		version: row.version,
 		assignmentVersion: row.assignmentVersion,
 		threadId: row.threadId,
+		...(row.commentCount !== undefined && { commentCount: row.commentCount }),
 		createdAt: row.createdAt.toISOString(),
 		progress: progress(row),
 		dependencies: row.dependencies.map(({ id, satisfied }) => ({
@@ -55,6 +59,36 @@ function item(row: Item): TaskTodoView {
 			: { result: row.result, completedAt: row.completedAt.toISOString() }),
 	};
 }
+function completedItem(
+	taskId: string,
+	row: Awaited<ReturnType<Completed["get"]>>,
+): TaskCompletedTodoView {
+	if (row.taskId !== taskId) throw missing();
+	const {
+		result,
+		completedAt,
+		completedBy,
+		sourceConversationId,
+		sourceNumber,
+		completionConversationId,
+		completionNumber,
+	} = row;
+	return {
+		...item(row),
+		result,
+		completedAt: completedAt.toISOString(),
+		completedBy,
+		sourceConversationId,
+		sourceNumber,
+		completionConversationId,
+		completionNumber,
+	};
+}
+
+export function supportsTodos(book: TaskLedgerView) {
+	return !!(book.ownerTodos && book.ownerCompletedTodos && book.workScope);
+}
+
 function comment({
 	id,
 	threadId,
@@ -178,9 +212,12 @@ export class TodoRoutes {
 		access: PageAccess,
 		origin: string,
 		taskId: string,
-		conversationId: string | null,
+		target: { conversationId: string | null } | { completed: true },
 		parts: readonly string[],
 	) {
+		const completed = "completed" in target;
+		if (completed && (request.method !== "GET" || !supportsTodos(access.book)))
+			throw missing();
 		const from = request.headers.get("origin");
 		if ((request.method !== "GET" || from !== null) && from !== origin)
 			throw new HttpError(403, "Foreign origin.");
@@ -199,9 +236,10 @@ export class TodoRoutes {
 			if (veto()) throw missing();
 		};
 		const { session, actor, visitor } = admission;
-		const board = access.book.ownerTodos?.({
+		const guard: Parameters<
+			NonNullable<TaskLedgerView["ownerCompletedTodos"]>
+		>[0] = {
 			taskId,
-			conversationId,
 			recheck,
 			veto,
 			async checkSession(tx) {
@@ -215,8 +253,18 @@ export class TodoRoutes {
 					AND actor->>'provider'=${actor.provider} AND actor->>'subject'=${actor.subject} FOR SHARE`;
 				return !!live;
 			},
-		});
-		if (!board) throw missing();
+		};
+		const results = completed
+			? access.book.ownerCompletedTodos?.(guard)
+			: undefined;
+		const board = !completed
+			? access.book.ownerTodos?.({
+					...guard,
+					conversationId: target.conversationId,
+				})
+			: undefined;
+		if (!board && !results) throw missing();
+		const conversationId = completed ? null : target.conversationId;
 		const deliver = async <T>(run: () => Promise<T>, expires = Infinity) => {
 			await recheck();
 			if (veto() || expires <= Date.now()) throw missing();
@@ -234,6 +282,7 @@ export class TodoRoutes {
 			return json(result);
 		};
 		if (request.method === "POST") {
+			if (!board) throw missing();
 			if (params.size) throw invalid();
 			const op = mutation(await bodyOf(request), id, action);
 			return deliver(() => write(board, conversationId, op));
@@ -241,7 +290,12 @@ export class TodoRoutes {
 		if (id && !action) {
 			if (params.size) throw invalid();
 			return deliver(async () => {
-				const row = await board.todo?.(id);
+				if (results) {
+					const row = await results.get(id);
+					if (row.id !== id) throw missing();
+					return completedItem(taskId, row);
+				}
+				const row = await board?.todo?.(id);
 				if (!row || row.id !== id) throw missing();
 				return item(row);
 			});
@@ -259,7 +313,7 @@ export class TodoRoutes {
 		const { after, expires, issue } = this.#cursors.open(
 			admission,
 			access.password,
-			{ taskId, conversationId, id, query, history },
+			{ taskId, conversationId, completed, id, query, history },
 			cursor,
 		);
 		const filter = { limit, ...(after && { cursor: after }) };
@@ -269,7 +323,9 @@ export class TodoRoutes {
 				: ({ more: false } as const);
 		return deliver(async () => {
 			if (id) {
-				const page = await board.todoDiscussionPage?.({ ...filter, id });
+				const page = results
+					? await results.discussion({ ...filter, id })
+					: await board?.todoDiscussionPage?.({ ...filter, id });
 				if (!page) throw missing();
 				return {
 					threadId: page.threadId,
@@ -277,6 +333,15 @@ export class TodoRoutes {
 					...paging(page),
 				} satisfies TaskTodoDiscussionView;
 			}
+			if (results) {
+				const page = await results.list({ ...filter, query });
+				return {
+					todos: page.todos.map((row) => completedItem(taskId, row)),
+					total: page.total,
+					...paging(page),
+				} satisfies TaskCompletedTodosView;
+			}
+			if (!board) throw missing();
 			const page =
 				conversationId === null
 					? await board.listStandingTodosPage?.({ ...filter, taskId, query })
@@ -289,6 +354,7 @@ export class TodoRoutes {
 			if (!page) throw missing();
 			return {
 				todos: page.todos.map(item),
+				...(page.total !== undefined && { total: page.total }),
 				...paging(page),
 			} satisfies TaskTodosView;
 		}, expires);

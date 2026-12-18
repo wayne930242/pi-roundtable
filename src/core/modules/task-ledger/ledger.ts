@@ -263,6 +263,44 @@ export interface TaskLedgerView {
 		| "startTodo"
 		| "stopTodo"
 	>;
+	/** Owner only. All completions on the named task, not just transferred work.
+	 * Each read checks the same login as ownerTodos. A missing completion campaign
+	 * means an item-only turn or an older receipt without that evidence. */
+	ownerCompletedTodos?(
+		guard: Omit<
+			Parameters<NonNullable<TaskLedgerView["ownerTodos"]>>[0],
+			"conversationId"
+		>,
+	): {
+		get(id: string): Promise<
+			Extract<
+				Awaited<ReturnType<NonNullable<TaskLedgerView["todo"]>>>,
+				{ result: string }
+			> & {
+				taskId: string;
+				completedBy: string;
+				sourceConversationId: string;
+				sourceNumber: number;
+			} & (
+					| { completionConversationId: string; completionNumber: number }
+					| { completionConversationId: null; completionNumber: null }
+				)
+		>;
+		/** Newest completion first. Repeat the literal title or result query on each page. */
+		list(filter: { query?: string; limit: number; cursor?: string }): Promise<
+			{
+				total: number;
+				todos: Awaited<
+					ReturnType<
+						ReturnType<
+							NonNullable<TaskLedgerView["ownerCompletedTodos"]>
+						>["get"]
+					>
+				>[];
+			} & ({ more: true; cursor: string } | { more: false; cursor?: never })
+		>;
+		discussion: NonNullable<TaskLedgerView["todoDiscussionPage"]>;
+	};
 	/** Campaign todos are not tasks or messages. Only managers and the current item
 	 * assignee can read one. Dependencies name only other visible items. */
 	todo?(id: string): Promise<
@@ -279,6 +317,7 @@ export interface TaskLedgerView {
 			dependencies: { id: string; satisfied: boolean }[];
 			unmetDependencies: number;
 			threadId: string | null;
+			commentCount?: number;
 			createdAt: Date;
 		} & (
 			| { result: null; completedAt: null }
@@ -327,6 +366,7 @@ export interface TaskLedgerView {
 	}): Promise<
 		{
 			todos: Awaited<ReturnType<NonNullable<TaskLedgerView["todo"]>>>[];
+			total?: number;
 		} & ({ more: true; cursor: string } | { more: false; cursor?: never })
 	>;
 	/** Managers only. Unfinished standing work even between campaigns. */

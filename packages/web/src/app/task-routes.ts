@@ -34,7 +34,7 @@ import {
 } from "./task-http.ts";
 import { TaskPages } from "./task-pages.ts";
 import { taskStatus } from "./task-status.ts";
-import { TodoRoutes } from "./todo-routes.ts";
+import { supportsTodos, TodoRoutes } from "./todo-routes.ts";
 import { type HandoffHost, WorkHandoff, workLogin } from "./work-handoff.ts";
 import { workInput } from "./work-reference.ts";
 
@@ -255,7 +255,9 @@ export class TaskApi {
 				const kind = parts[3];
 				if (
 					id &&
-					(kind === "todos" || (kind === "campaigns" && parts[5] === "todos"))
+					(kind === "todos" ||
+						kind === "completed-todos" ||
+						(kind === "campaigns" && parts[5] === "todos"))
 				) {
 					if (!this.handoff) throw missing();
 					return await this.#todos.handle(
@@ -264,8 +266,10 @@ export class TaskApi {
 						pageAccess,
 						this.handoff.host.origin,
 						id,
-						kind === "todos" ? null : (parts[4] ?? ""),
-						parts.slice(kind === "todos" ? 4 : 6),
+						kind === "completed-todos"
+							? { completed: true }
+							: { conversationId: kind === "todos" ? null : (parts[4] ?? "") },
+						parts.slice(kind === "campaigns" ? 6 : 4),
 					);
 				}
 				if (id && kind === "campaign-history" && supportsHistory(book)) {
@@ -382,6 +386,7 @@ export class TaskApi {
 					...paging,
 					...(this.handoff &&
 						supportsHistory(book) && { campaigns: true as const }),
+					...(this.handoff && supportsTodos(book) && { todos: true as const }),
 					tasks: tasks.flatMap((task) => {
 						const view = work?.get(task.id);
 						return task.work && !view ? [] : [summary(task, view)];
