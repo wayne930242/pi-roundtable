@@ -3,13 +3,8 @@ import {
 	allowsTaskTools,
 	BOOK_TOOL_GROUP,
 	type TaskToolGroup,
-	taskToolGroup,
 } from "../../agents/task-tool-scope.ts";
-import type {
-	ChannelKey,
-	SessionContext,
-	SessionTool,
-} from "../../domain/sessions.ts";
+import type { ChannelKey, SessionTool } from "../../domain/sessions.ts";
 import { TASK_TOOL_GROUP } from "../../domain/task-channel.ts";
 import type { LedgerToolName } from "../../domain/task-tool-names.ts";
 import { coordinatorSupport, todoSupport } from "../../domain/todo-runtime.ts";
@@ -25,6 +20,7 @@ import {
 	TaskLedgerError,
 	type TaskLedgerView,
 } from "./ledger.ts";
+import { groupOf, liveReader } from "./session-access.ts";
 import {
 	reviewInput,
 	type standingReviewTool,
@@ -172,18 +168,6 @@ export function ledgerTools(
 	review?: ReturnType<typeof standingReviewTool>,
 	coordinator?: ReturnType<typeof coordinatorTodoTool>,
 ) {
-	function groupOf(session: SessionContext) {
-		if (
-			session.kind !== "agent" ||
-			session.homeChannel !== session.agent?.home ||
-			session.turnChannel !== session.homeChannel
-		)
-			return undefined;
-		return taskToolGroup(session.agent, server.directory, () =>
-			server.team.coordinator(),
-		);
-	}
-
 	const toolTiers: Record<string, "owner"> = {};
 	function tool<S extends TObject>(
 		group: TaskToolGroup,
@@ -224,7 +208,7 @@ export function ledgerTools(
 									!session.agent.task &&
 									!session.agent.group
 								);
-							if (!enabled || groupOf(session) !== group) return false;
+							if (!enabled || groupOf(session, server) !== group) return false;
 							if (!campaign) return true;
 							const live = campaignTurn.getStore();
 							return (
@@ -265,23 +249,7 @@ export function ledgerTools(
 												? forCampaignTurn?.(turn)
 												: ledger.forTurn(turn);
 										if (!book) throw new ToolRefusal(unavailable);
-										const speaker = turn.speaker?.id;
-										const live = () => {
-											const current = session.speaker();
-											return (
-												!signal?.aborted &&
-												inScope() &&
-												session.turnChannel === turn.channel &&
-												current?.id === speaker &&
-												current?.principalId === details.privateTo &&
-												allowsTaskTools(
-													group,
-													current,
-													session.byMessage?.(),
-													session.provenance?.(),
-												)
-											);
-										};
+										const live = liveReader(session, turn, group, inScope);
 										const text = await invoke(
 											book,
 											input as Static<S>,
