@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { APP_PROTOCOL_VERSION, type TaskDetailView } from "../src/api-types.ts";
+import { ZH_TW } from "../src/i18n/zh-tw.ts";
 import { openPage, releaseDom, type TestPage } from "./dom.ts";
 import { store } from "./lib/app-store.ts";
 import { ConfigContext } from "./lib/config.ts";
@@ -41,10 +42,9 @@ afterAll(async () => {
 	await releaseDom();
 });
 
-for (const [locale, saving, review] of [
-	["en", "Saving does not notify the knight.", "you must confirm"],
-	["zh-TW", "儲存不會通知騎士。", "必須先確認"],
-] as const) {
+const notice =
+	"Saving does not notify the knight. If the document or knight has changed, you must confirm both before work starts.";
+for (const locale of ["en", "zh-TW"]) {
 	for (const changed of [false, true]) {
 		test(`${locale}: standing draft explains silent saving and required review (changed: ${changed})`, async () => {
 			await loadBuiltInMessages(locale);
@@ -88,8 +88,7 @@ for (const [locale, saving, review] of [
 				const hint = page.container.querySelector(
 					".handoff-editor .task-footer p",
 				)?.textContent;
-				expect(hint).toContain(saving);
-				expect(hint).toContain(review);
+				expect(hint).toBe(locale === "en" ? notice : ZH_TW[notice]);
 			} finally {
 				await page.render(null);
 				fetcher.mockRestore();
