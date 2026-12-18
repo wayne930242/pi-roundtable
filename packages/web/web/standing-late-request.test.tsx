@@ -512,7 +512,45 @@ for (const key of [raw, thread]) {
 	});
 }
 
+for (const [decision, pending] of [
+	["cancel", owner()],
+	["cancel", owner("second")],
+	["refuse", { ...knight, id: "late", conversationId: "second" }],
+] as const)
+	test(`a late raw admission cannot interrupt ${decision} for ${pending.conversationId ?? "the task"}`, async () => {
+		task.sessions = [session, { ...session, conversationId: "second" }];
+		row = pending;
+		const releaseProbe = holdRead(receipt, { ...admitted, total: 2 });
+		await boot(raw);
+		const releaseTask = holdRead(root, task);
+		await click(
+			decision === "cancel" ? "Cancel request" : "Keep as a regular task",
+		);
+		expect(nextRead).toBeUndefined();
+		await releaseProbe();
+		await releaseTask();
+		expect(posts).toEqual([
+			{ path: `${exact}/${decision}`, body: { version: 1 } },
+		]);
+	});
+
 const empty = { requests: [], more: false };
+test("a late raw admission leaves a manual check for the task-level request alone", async () => {
+	await boot();
+	await click(request);
+	const releaseProbe = holdRead(receipt, admitted);
+	await page.act(() => navigate("tasks", raw));
+	const releaseCheck = holdRead(list, empty);
+	await click("Check decision");
+	expect(nextRead).toBeUndefined();
+	await releaseProbe();
+	await releaseCheck();
+	expect(button("Check decision")?.textContent).toBeUndefined();
+	await page.act(() => navigate("tasks", overview));
+	expect(button(retry)?.disabled).toBe(false);
+	expect(posts).toHaveLength(1);
+});
+
 for (const [step, path, snapshot] of [
 	["task", root, task],
 	["inbox", list, empty],
