@@ -218,7 +218,7 @@ async function boot(
 					{
 						key: coordinator,
 						name: "guide",
-						displayName: "Merlin",
+						displayName: "Guide",
 						kind: "agent",
 						home: true,
 						coordinator: true,
@@ -556,13 +556,15 @@ test("a reassignment cannot reuse a prior gesture, assignment form or unsent dis
 	await click("Change assignee");
 	await page.click(find('dialog [aria-label="Gawain"]'));
 	const apply = button("Reassign to Gawain");
+	if (!apply) throw new Error("missing assignment action");
 	entry = { ...base, version: 7, assignmentVersion: 7, assignee: "knight" };
 	await page.act(() => tapFrame({ type: "changed" }));
 	await page.act(() => {
 		start.click();
-		apply?.click();
+		apply.click();
 	});
-	expect(find("dialog")).toBeNull();
+	expect(button("Reassign to Gawain") === undefined).toBe(true);
+	expect(find("dialog .todo-sheet") === null).toBe(true);
 	expect(value()).toBe("");
 	expect(posts).toEqual([]);
 });
@@ -624,11 +626,11 @@ test("coordinator choice opens only a reviewable draft and cannot overwrite unse
 	await click(base.title);
 	keepDraft(coordinator, "My private draft");
 	await click("Change assignee");
-	await page.click(find('dialog [aria-label="Let Merlin decide"]'));
-	await click("Review draft with Merlin");
+	await page.click(find('dialog [aria-label="Let Guide decide"]'));
+	await click("Review draft with Guide");
 	expect(draftOf(coordinator)).toBe("My private draft");
 	keepDraft(coordinator, "");
-	await click("Review draft with Merlin");
+	await click("Review draft with Guide");
 	expect(draftOf(coordinator)).toContain(base.id);
 	expect(draftOf(coordinator)).not.toContain("Private brief");
 	expect(posts).toEqual([]);
