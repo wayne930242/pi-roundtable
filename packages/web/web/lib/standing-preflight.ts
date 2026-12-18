@@ -1,4 +1,8 @@
-import type { TaskSessionView, TaskSummaryView } from "../../src/api-types.ts";
+import type {
+	TaskSessionView,
+	TaskSummaryView,
+	TasksView,
+} from "../../src/api-types.ts";
 import { sameLink } from "./task-board-model.ts";
 import type { TaskGrant } from "./task-grant.ts";
 import type { TaskTarget } from "./task-workspace.ts";
@@ -39,6 +43,17 @@ export function sameOpenTask(task: TaskSummaryView, next: TaskSummaryView) {
 		next.assignmentVersion === task.assignmentVersion &&
 		next.assignee === task.assignee
 	);
+}
+
+// Capabilities apply to the whole board, even when this page omits the task.
+export function observeListing(grant: TaskGrant, listing: TasksView) {
+	const check = pending.get(grant);
+	if (!check) return;
+	if (!listing.standing || (check.link && !listing.campaigns)) {
+		check.controller.abort();
+		return;
+	}
+	for (const task of listing.tasks) observeTask(grant, task);
 }
 
 export function observeTask(grant: TaskGrant, next: TaskSummaryView) {

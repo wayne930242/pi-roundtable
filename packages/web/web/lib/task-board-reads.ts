@@ -18,7 +18,11 @@ import type { CampaignLink } from "./campaign-link.ts";
 import { frameListeners } from "./frame-taps.ts";
 import { useLive } from "./live.ts";
 import { translate as t } from "./messages.ts";
-import { invalidateRequest, observeTask } from "./standing-preflight.ts";
+import {
+	invalidateRequest,
+	observeListing,
+	observeTask,
+} from "./standing-preflight.ts";
 import {
 	chatPath,
 	currentAssignment,
@@ -270,7 +274,7 @@ export function useTaskBook(
 	const receive = useCallback(
 		({ at, value, revocations }: Awaited<ReturnType<typeof list>>) => {
 			if (at !== writes.current) return;
-			for (const task of value.tasks) observeTask(grant, task);
+			observeListing(grant, value);
 			setBook((held) => ({
 				grant,
 				revocations,
