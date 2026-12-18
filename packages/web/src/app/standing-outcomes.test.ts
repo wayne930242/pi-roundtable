@@ -119,6 +119,56 @@ describeDb("standing board evidence", () => {
 		expect(app.turns).toHaveLength(before);
 	});
 
+	test("the final source check stays bulk on an unpaged list and page-local on a page", async () => {
+		const parents = new Set<string>();
+		for (let n = 0; n < 3; n++) {
+			const parent = await app.book.change(
+				await app.book.create({ assignee: "scout" }),
+				{ kind: "newSession" },
+			);
+			parents.add(parent.id);
+			const conversationId = parent.sessions[0]?.conversationId;
+			if (!conversationId) throw new Error("missing parent link");
+			const source = JSON.stringify({
+				kind: "task",
+				taskId: parent.id,
+				conversationId,
+			});
+			await app.book.create({ title: "linked draft", work: { source } });
+		}
+		const standing = await app.book.create({ title: "linked board" });
+		await confirm(standing);
+		let lists = 0;
+		const gets: string[] = [];
+		const batches: string[][] = [];
+		observe((book) => {
+			const { list, get, ownerStandingRows } = book;
+			if (!ownerStandingRows) throw new Error("missing aggregate");
+			book.list = (filter) => {
+				lists++;
+				return list(filter);
+			};
+			book.get = (id) => {
+				gets.push(id);
+				return get(id);
+			};
+			book.ownerStandingRows = (input) => {
+				batches.push([...input.taskIds]);
+				return ownerStandingRows(input);
+			};
+		});
+		const path = "tasks?query=linked";
+		expect((await read<TasksView>(path)).tasks).toHaveLength(4);
+		expect(batches).toEqual([[standing.id]]);
+		expect(gets).toEqual([]);
+		expect(lists).toBe(3); // listing and two bulk source checks
+		lists = batches.length = 0;
+		expect((await read<TasksView>(`${path}&limit=4`)).tasks).toHaveLength(4);
+		expect(batches).toEqual([[standing.id]]);
+		expect(lists).toBe(0);
+		expect(new Set(gets)).toEqual(parents);
+	});
+
 	test("guarded timing projection preserves only the admitted number on the exact sparse slot", async () => {
 		const task = await app.book.create();
 		await confirm(task);
