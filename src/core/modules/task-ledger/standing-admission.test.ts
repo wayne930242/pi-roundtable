@@ -66,13 +66,11 @@ describeDb("first actual draft outing after a standing decision", () => {
 				work: manual ? { source: "hidden source" } : undefined,
 			});
 			runtime.during = async ({ agent, channel, speaker }) => {
-				await h.ledger
-					.forTurn({ agent, channel, speaker })
-					.closeCampaign?.({
-						result: "old",
-						evidence: "table",
-						unfinished: [],
-					});
+				await h.ledger.forTurn({ agent, channel, speaker }).closeCampaign?.({
+					result: "old",
+					evidence: "table",
+					unfinished: [],
+				});
 			};
 			const from = manual
 				? (await book.startDraft(original, submit())).session.conversationId
