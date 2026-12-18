@@ -10,6 +10,7 @@ import {
 	config,
 	confirmed,
 	first,
+	get,
 	json,
 	last,
 	latest,
@@ -23,31 +24,19 @@ import {
 	running,
 	session,
 	standingPath,
+	type,
 } from "./campaign-history-fixture.ts";
 import { store } from "./lib/app-store.ts";
 import { tapFrame } from "./lib/frame-taps.ts";
 import { hrefFor, navigate } from "./lib/router.ts";
 import { viewport } from "./workspace-fixture.tsx";
 
-const get = (selector: string) =>
-	page.container.querySelector<HTMLElement>(selector);
 const button = (name: string) =>
 	[...page.container.querySelectorAll("button")].find(
 		(b) =>
 			b.getAttribute("aria-label") === name || b.textContent.trim() === name,
 	);
 const click = (name: string) => page.click(button(name) ?? null);
-const type = async (selector: string, value: string) => {
-	const el = get(selector);
-	if (!el) throw new Error(`Missing ${selector}`);
-	await page.act(() => {
-		Object.getOwnPropertyDescriptor(
-			Object.getPrototypeOf(el),
-			"value",
-		)?.set?.call(el, value);
-		el.dispatchEvent(new Event("input", { bubbles: true }));
-	});
-};
 const composer = ".campaign-thread textarea";
 const search = ".campaign-search input";
 let restore: () => void;
@@ -70,6 +59,7 @@ async function boot(
 	key = "task:entry",
 	campaigns = true,
 	initial = base,
+	standing = !!initial.standing,
 ) {
 	viewport(width);
 	store.dispatch({
@@ -106,7 +96,9 @@ async function boot(
 			return send();
 		}
 		reads.push(raw);
-		return read(path, query) ?? campaignRead(path, query, task, campaigns);
+		return (
+			read(path, query) ?? campaignRead(path, query, task, campaigns, standing)
+		);
 	}) as typeof fetch);
 	restore = () => mock.mockRestore();
 	await page.render(<App />);
@@ -204,26 +196,33 @@ for (const manual of [true, false])
 		expect(button(label)?.textContent).toBeUndefined();
 	});
 
-for (const key of ["campaigns:entry", "campaigns:entry:old", "old"])
-	test(`one-time standing approval only offers follow-up on ${key}`, async () => {
-		await boot(1440, "latest", true, { ...base, standing: true });
-		read = (path) => (path === standingPath ? confirmed(2) : undefined);
-		await page.act(() => navigate("tasks", key));
-		if (key === "campaigns:entry") {
-			await click("Load more campaigns");
-			await click("Campaign 1");
-			expect(
-				button("Run again with current data")?.textContent,
-			).toBeUndefined();
+for (const supported of [true, false]) {
+	const reason = supported
+		? "one-time standing approval"
+		: "no standing support";
+	for (const key of ["campaigns:entry", "campaigns:entry:old", "old"])
+		test(`${reason} only offers follow-up on ${key}`, async () => {
+			await boot(1440, "latest", true, { ...base, standing: true }, supported);
+			if (supported)
+				read = (path) => (path === standingPath ? confirmed(2) : undefined);
+			await page.act(() => navigate("tasks", key));
+			if (key === "campaigns:entry") {
+				await click("Load more campaigns");
+				await click("Campaign 1");
+				expect(
+					button("Run again with current data")?.textContent,
+				).toBeUndefined();
+				expect(get(".campaign-hint")?.textContent).not.toContain("A new run");
+				await click("Ask about this campaign");
+			} else await click("Follow up in campaign 1");
+			expect(button("Do it again · New campaign")?.textContent).toBeUndefined();
 			expect(get(".campaign-hint")?.textContent).not.toContain("A new run");
-			await click("Ask about this campaign");
-		} else await click("Follow up in campaign 1");
-		expect(button("Do it again · New campaign")?.textContent).toBeUndefined();
-		expect(get(".campaign-hint")?.textContent).not.toContain("A new run");
-		await type(".campaign-footer textarea", "Which table?");
-		await click("Send");
-		expect(posts.map((p) => p.path)).toEqual([`${root}/old/followup`]);
-	});
+			await type(".campaign-footer textarea", "Which table?");
+			await click("Send");
+			expect(posts.map((p) => p.path)).toEqual([`${root}/old/followup`]);
+			expect(reads.some((path) => path.includes(standingPath))).toBe(supported);
+		});
+}
 
 test("a pending standing read cannot restore a saved repeat mode", async () => {
 	await boot(390, "old", true, { ...base, standing: true });

@@ -7,6 +7,19 @@ import { loadKit } from "./lib/kit.ts";
 import { type AppConnection, setConnection } from "./lib/socket.ts";
 
 export let page: TestPage;
+export const get = (selector: string) =>
+	page.container.querySelector<HTMLElement>(selector);
+export const type = async (selector: string, value: string) => {
+	const el = get(selector);
+	if (!el) throw new Error(`Missing ${selector}`);
+	await page.act(() => {
+		Object.getOwnPropertyDescriptor(
+			Object.getPrototypeOf(el),
+			"value",
+		)?.set?.call(el, value);
+		el.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+};
 const events = globalThis.EventSource;
 beforeAll(async () => {
 	page = await openPage();
@@ -151,6 +164,7 @@ export function campaignRead(
 	query: URLSearchParams,
 	task: TaskDetailView,
 	campaigns: boolean,
+	standing = !!task.standing,
 ) {
 	if (path === "api/tasks")
 		return json({
@@ -158,11 +172,12 @@ export function campaignRead(
 			rules: [{ name: "scribe", displayName: "Scribe" }],
 			more: false,
 			...(campaigns && { campaigns: true }),
-			...(task.standing && { standing: true }),
+			...(standing && { standing: true }),
 		});
 	if (path === "api/tasks/status") return json({ cards: [] });
 	if (path === "api/tasks/entry") return json(task);
-	if (path === standingPath) return confirmed(task.assignmentVersion);
+	if (path === standingPath)
+		return standing ? confirmed(task.assignmentVersion) : json({}, 404);
 	if (path === root) {
 		if (query.has("query"))
 			return json({
