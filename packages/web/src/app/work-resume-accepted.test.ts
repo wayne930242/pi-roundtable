@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { agentRoomKey } from "pi-roundtable";
+import { agentRoomKey, IDENTITY } from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
 import type { WorkSourcesView } from "../api-types.ts";
 import { PushService } from "../push/triggers.ts";
@@ -65,8 +65,6 @@ async function scene(app: Host, suffix: string) {
 		handle,
 		conversations,
 		rows,
-		observed,
-		resumed,
 		async settle(tabs: Client[]) {
 			await until(async () => queue.size(room) === 0 || undefined);
 			// Fence each socket without dispatching another message.
@@ -105,6 +103,12 @@ describeDb("work resume publication at the router's acceptance", () => {
 	const tabs: Client[] = [];
 	beforeAll(async () => {
 		app = await bootHandoff();
+		// This fixture provisions new principals on app, not its private work surface.
+		const identity = app.host.context.services.get(IDENTITY);
+		const admin = await identity.resolve(app.actor("admin"), {
+			conversation: "app:session",
+		});
+		expect(admin?.tier).toBe("admin");
 		for (const who of ["owner", "owner", "admin", "other"]) {
 			app.controls.blocked = who === "other";
 			const tab = await Client.open(app, who);
