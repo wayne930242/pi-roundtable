@@ -27,11 +27,7 @@ export function useOpeningTarget(
 				)
 			: undefined;
 	useLayoutEffect(() => {
-		if (
-			opening?.source.sessions.length &&
-			target &&
-			session?.conversationId !== target.conversationId
-		)
+		if (opening && target && session?.conversationId !== target.conversationId)
 			opening.select(target.conversationId);
 	}, [opening, target, session]);
 	return target &&

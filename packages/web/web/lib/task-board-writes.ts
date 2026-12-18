@@ -290,7 +290,8 @@ export function useTaskWrites(
 		const requestId = crypto.randomUUID();
 		let followed = false;
 		function follow(key: string) {
-			if (followed || !source.sessions.length) return;
+			if (followed || (!book.standingOverview && !source.sessions.length))
+				return;
 			followed = true;
 			if (authorized(`task:${source.id}`)) select(key);
 		}
@@ -371,7 +372,7 @@ export function useTaskWrites(
 		task && openings.get(task.id),
 		grant,
 		task,
-		session,
+		book.standingOverview ? undefined : session,
 	);
 	function start(target?: TaskTarget) {
 		if (!target) return allocate("start");
