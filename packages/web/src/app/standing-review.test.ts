@@ -1,7 +1,11 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { agentRoomKey, isLedgerTool, type TaskSummary } from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
-import type { StandingRequestView, TasksView } from "../api-types.ts";
+import type {
+	StandingRequestsView,
+	StandingRequestView,
+	TasksView,
+} from "../api-types.ts";
 import { Client, ofType, rest } from "../testing/e-host.ts";
 import { actions, bootHandoff } from "../testing/work-handoff-host.ts";
 
@@ -129,7 +133,8 @@ describeDb("standing review through the coordinator room and owner API", () => {
 				.get("rt")
 				?.execute("propose", { action: "proposeStanding", ...proposal });
 			receipt = JSON.parse(result?.content[0]?.text ?? "null");
-			const worker = app.ledger.forTurn(turn);
+			const { agent, channel, speaker } = turn;
+			const worker = app.ledger.forTurn({ agent, channel, speaker });
 			expect(await worker.get(task.id)).not.toHaveProperty("standingPending");
 		};
 		const session = await app.team.taskConversation(
@@ -140,9 +145,9 @@ describeDb("standing review through the coordinator room and owner API", () => {
 		expect((await session.run("propose")).ok).toBe(true);
 		delete app.controls.during;
 		const path = inbox(task.id);
-		const [pending] = (await read<{ requests: StandingRequestView[] }>(path))
-			.requests;
-		if (!pending) throw new Error("no proposal");
+		const [pending] = (await read<StandingRequestsView>(path)).requests;
+		if (pending?.status !== "pending" || pending.agent !== "scout")
+			throw new Error("no worker proposal");
 		const { id } = pending;
 		expect(receipt).toEqual({ id, taskId: task.id, conversationId });
 		const tools = await room();
@@ -181,7 +186,10 @@ describeDb("standing review through the coordinator room and owner API", () => {
 			expect(result).toMatchObject({ details: { privateTo: app.owner } });
 			expect(JSON.parse(result.content[0]?.text ?? "null")).toEqual(reviewed);
 		}
-		expect(await read(path)).toEqual({ requests: [reviewed], more: false });
+		expect(await read<StandingRequestsView>(path)).toEqual({
+			requests: [reviewed],
+			more: false,
+		});
 		await marker(task.id, true);
 		expect(await app.book.standingSchedules?.(task.id)).toEqual([]);
 		expect(await app.book.get(task.id)).toEqual({

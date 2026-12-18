@@ -262,7 +262,7 @@ describeDb("standing requests are not conversions", () => {
 			],
 			more: false,
 		});
-		const marked = { ...task, standingPending: true };
+		const marked = { ...task, standingPending: true as const };
 		expect(await h.book.get(task.id)).toEqual(marked);
 		expect(await h.book.get(other.task.id)).toEqual(other.task);
 		expect(await h.book.list()).toHaveLength(2);
