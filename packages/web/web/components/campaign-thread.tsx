@@ -368,6 +368,7 @@ export function CampaignThread({
 				<p>{t("Read-only")}</p>
 			) : working ? (
 				<button
+					key={context?.writes.stopKey ?? targetKey(chat)}
 					className="task-stop"
 					type="button"
 					disabled={context?.writes.busy.has(`stop:${targetKey(chat)}`)}

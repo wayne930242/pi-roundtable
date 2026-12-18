@@ -22,7 +22,7 @@ import type {
 	TaskMessage,
 	TaskWorkspaceProps,
 } from "../lib/task-workspace.ts";
-import { documentOf } from "../lib/work-handoff.ts";
+import { documentOf, useHandoff } from "../lib/work-handoff.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import { WorkOrigin } from "./handoff-editor.tsx";
 import { Icon } from "./icons.tsx";
@@ -269,6 +269,7 @@ function UnsentDocument({ task }: Pick<TaskView, "task">) {
 
 export function TaskDetail(props: DetailProps) {
 	const { view, phone, selected, draft, onAction, viewer } = props;
+	const context = useHandoff();
 	const [raw, setRaw] = useState(false);
 	if (!view)
 		return (
@@ -445,6 +446,7 @@ export function TaskDetail(props: DetailProps) {
 			</div>
 			{running && (editable || props.busy?.has(targetKey(selected))) && (
 				<button
+					key={context?.writes.stopKey ?? targetKey(selected)}
 					className="task-stop"
 					type="button"
 					disabled={props.busy?.has(`stop:${targetKey(selected)}`)}
