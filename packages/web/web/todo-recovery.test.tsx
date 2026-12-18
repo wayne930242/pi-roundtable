@@ -227,14 +227,19 @@ async function boot(route = key, legacy = false, width = 390) {
 			});
 		if (path === root) return json(view);
 		if (path === "/api/tasks/status") return json({ cards: [] });
+		const row = {
+			...session,
+			number: 1,
+			startedAt: at,
+			title: view.title,
+			preview: "",
+			closed,
+		};
+		if (path === `${root}/campaign-history`)
+			return json({ campaigns: [row], total: 1, matches: 1, more: false });
 		if (path === campaign)
 			return json({
-				...session,
-				number: 1,
-				startedAt: at,
-				title: view.title,
-				preview: "",
-				closed,
+				...row,
 				total: 1,
 				closing: closed
 					? {
