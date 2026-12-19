@@ -11,6 +11,7 @@ import type {
 	SkillRegistry,
 } from "pi-roundtable";
 import type { SessionView, SkillView } from "../api-types.ts";
+import type { connectorCardReader } from "../connector-requests/cards.ts";
 import type { ConsolePresentation } from "../features.ts";
 import type { Gate } from "../gate.ts";
 import type { HostApp } from "../host/host-app.ts";
@@ -66,6 +67,7 @@ export interface AppApiOptions {
 	identity: Pick<IdentityService, "principal">;
 	/** Present when the schedules pane is served. */
 	schedules?: Pick<ScheduleStore, "all" | "get" | "remove">;
+	connectorCards?: ReturnType<typeof connectorCardReader>;
 	tasks?: TaskApi;
 	sources?: WorkSources;
 	archivedHistory?: ArchivedHistory;

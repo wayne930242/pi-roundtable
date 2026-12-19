@@ -1,6 +1,7 @@
 import type { SQL } from "bun";
 import type { Logger, Services } from "pi-roundtable";
 import type { ConnectorManagement } from "../features.ts";
+import type { ResolvedOptions } from "../options.ts";
 import {
 	CONNECTOR_ADD_REQUESTS,
 	ConnectorAddRequests,
@@ -14,25 +15,33 @@ export function mountConnectorRequests(parts: {
 	services: Pick<Services, "provide">;
 	manage: ConnectorManagement | undefined;
 	surface: () => FollowUpSurface | undefined;
-	surfaceName: string;
-	/** The page's origin and mount, and whether it routes by path or by hash. */
-	origin: string;
-	mount: string;
-	routing: "path" | "hash";
+	settings: Pick<
+		ResolvedOptions,
+		"surface" | "origin" | "mount" | "routing" | "openCoordinator" | "panes"
+	>;
+	changed(): void;
 	logger: Logger;
-}): ConnectorAddRequests {
+}) {
+	const { surface, origin, mount, routing, openCoordinator, panes } =
+		parts.settings;
+	const store = new ConnectorAddRequestStore(parts.database);
+	const cards = openCoordinator && panes.includes("connectors") && parts.manage;
 	const requests = new ConnectorAddRequests({
-		store: new ConnectorAddRequestStore(parts.database),
+		store,
+		...(cards && { cardsChanged: parts.changed }),
 		manage: parts.manage,
 		surface: parts.surface,
-		surfaceName: parts.surfaceName,
+		surfaceName: surface,
 		link: (id) =>
-			`${parts.origin}${parts.mount}/${parts.routing === "path" ? "" : "#/"}connectors?add=${encodeURIComponent(id)}`,
+			`${origin}${mount}/${routing === "path" ? "" : "#/"}connectors?add=${encodeURIComponent(id)}`,
 		logger: parts.logger,
 	});
 	parts.services.provide(CONNECTOR_ADD_REQUESTS, {
 		minutes: requests.minutes,
 		create: (request) => requests.create(request),
 	});
-	return requests;
+	return {
+		connectorRequests: requests,
+		connectorCards: cards ? store : undefined,
+	};
 }

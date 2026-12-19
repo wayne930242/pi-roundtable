@@ -8,6 +8,7 @@ import type {
 import { channelKey, isHelper, roomOf } from "pi-roundtable";
 import { APP_CLOSE_EXPIRED } from "../api-types.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
+import { connectorCardReader } from "../connector-requests/cards.ts";
 import { HostCardLog } from "../host/cards.ts";
 import { HostApp } from "../host/host-app.ts";
 import { RoomReads } from "../host/reads.ts";
@@ -332,6 +333,9 @@ export class OwnerApp {
 			push,
 		});
 		postHelpersEnded(agents, surface, options.surface, logger);
+		const archive = options.archivedHistory;
+		const archivedHistory =
+			archive && new ArchivedHistory(options, archive, rooms, log, stored);
 		this.#api = new AppApi({
 			...(options.presentation ? { presentation: options.presentation } : {}),
 			...(options.timeZone ? { timeZone: options.timeZone } : {}),
@@ -348,15 +352,8 @@ export class OwnerApp {
 			conversations: options.conversations,
 			identity,
 			...(options.schedules ? { schedules: options.schedules } : {}),
-			...(options.archivedHistory && {
-				archivedHistory: new ArchivedHistory(
-					options,
-					options.archivedHistory,
-					rooms,
-					log,
-					stored,
-				),
-			}),
+			connectorCards: connectorCardReader(options, rooms, threads),
+			...(archivedHistory && { archivedHistory }),
 			...(options.taskLedger && {
 				sources: new WorkSources(options, rooms, log, stored, surface),
 				tasks: new TaskApi(

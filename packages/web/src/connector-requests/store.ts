@@ -68,6 +68,21 @@ export class ConnectorAddRequestStore {
 		return id;
 	}
 
+	/** Only this owner's live requests on this surface. The purpose belongs to the form, not the chat. */
+	async pending(requestedBy: string, surface: string) {
+		const rows: Pick<Row, "id" | "name" | "conversation" | "expires_at">[] =
+			await this.#sql`
+			SELECT id, name, conversation, expires_at FROM web_connector_add_requests
+			WHERE requested_by = ${requestedBy} AND starts_with(conversation, ${`${surface}:`})
+			AND used_at IS NULL AND expires_at > now() ORDER BY created_at, id`;
+		return rows.map((row) => ({
+			id: row.id,
+			name: row.name,
+			conversation: row.conversation as ChannelKey,
+			expiresAt: new Date(row.expires_at),
+		}));
+	}
+
 	/** The live request of this id; undefined for an unknown, used or expired one alike. */
 	async live(id: string): Promise<StoredAddRequest | undefined> {
 		const [row]: Row[] = await this.#sql`
