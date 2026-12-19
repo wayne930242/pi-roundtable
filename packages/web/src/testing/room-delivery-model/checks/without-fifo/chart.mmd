@@ -1,0 +1,76 @@
+---
+title: "房間收訊順序"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks HostDrained or HostOrder
+    lg1: Path to the HostDrained or HostOrder bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: 甲乙均已訂閱
+  s1: 尚未發送 甲可讀未收 乙查核中
+  s2: 已發卡片 甲可讀未收 乙查核中
+  s3: 已發兩則 甲可讀未收 乙查核中
+  s4: 已發卡片 甲準備卡片 乙查核中
+  s5: 已發卡片 甲收到卡片 乙查核中
+  s6: 已發兩則 甲準備卡片 乙查核中
+  s7: 已發兩則 甲收到卡片 乙查核中
+  s8: 已發兩則 甲先收到訊息 乙查核中
+  s9: 已發兩則 甲訊息早於卡片 乙查核中
+  s10: 已發兩則 甲收到兩則 乙查核中
+  s11: 已發兩則 甲收到兩則 乙可讀未收
+  s12: 已發兩則 甲訊息早於卡片 乙可讀未收
+  s13: 已發兩則 甲收到兩則 乙準備卡片
+  s14: 已發兩則 甲訊息早於卡片 乙準備卡片
+  s15: 已發兩則 甲收到兩則 乙收到卡片
+  s16: 已發兩則 甲訊息早於卡片 乙收到卡片
+  s17: 已發兩則 甲收到兩則 乙先收到訊息
+  s18: 已發兩則 甲訊息早於卡片 乙先收到訊息
+  s19: 已發兩則 甲收到兩則 乙訊息早於卡片
+  s20: 已發兩則 甲訊息早於卡片 乙訊息早於卡片
+  s21: 已發兩則 甲收到兩則 乙收到兩則
+  s22: 已發兩則 甲訊息早於卡片 乙收到兩則
+  [*] --> s0
+  s0 --> s1: 只查核乙
+  s1 --> s2: 發卡片
+  s2 --> s3: 接著發訊息
+  s2 --> s4: 準備甲的卡片
+  s3 --> s6: 準備甲的卡片
+  s4 --> s5: 甲的卡片準備完成
+  s4 --> s6: 接著發訊息
+  s5 --> s7: 接著發訊息
+  s6 --> s7: 甲的卡片準備完成
+  s6 --> s8: 傳送後續訊息
+  s7 --> s10: 傳送後續訊息
+  s8 --> s9: 甲的卡片準備完成
+  s9 --> s12: 乙可繼續閱讀
+  s10 --> s11: 乙可繼續閱讀
+  s11 --> s13: 準備乙的卡片
+  s12 --> s14: 準備乙的卡片
+  s13 --> s15: 乙的卡片準備完成
+  s13 --> s17: 傳送後續訊息
+  s14 --> s16: 乙的卡片準備完成
+  s14 --> s18: 傳送後續訊息
+  s15 --> s21: 傳送後續訊息
+  s16 --> s22: 傳送後續訊息
+  s17 --> s19: 乙的卡片準備完成
+  s18 --> s20: 乙的卡片準備完成
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s4 bugPath
+  class s6 bugPath
+  class s8 breaks
+  class s8 bugPath
+  class s9 breaks
+  class s9 bugPath
+  class s12 breaks
+  class s14 breaks
+  class s16 breaks
+  class s17 breaks
+  class s18 breaks
+  class s19 breaks
+  class s20 breaks
+  class s22 breaks

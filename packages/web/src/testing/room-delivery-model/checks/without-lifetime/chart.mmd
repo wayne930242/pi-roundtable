@@ -1,0 +1,34 @@
+---
+title: "房間收訊順序"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks NoRevival
+    lg1: Path to the NoRevival bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: 已訂閱
+  s1: 已發卡片
+  s2: 準備卡片中
+  s3: 收到卡片
+  s4: 已取消訂閱
+  s5: 已斷線
+  s6: 已重新訂閱
+  s7: 新訂閱收到舊卡片
+  [*] --> s0
+  s0 --> s1: 發卡片
+  s1 --> s2: 準備卡片
+  s2 --> s3: 卡片準備完成
+  s2 --> s4: 取消訂閱
+  s2 --> s5: 斷線
+  s4 --> s6: 同一連線重新訂閱
+  s6 --> s7: 卡片準備完成
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s4 bugPath
+  class s6 bugPath
+  class s7 breaks
+  class s7 bugPath

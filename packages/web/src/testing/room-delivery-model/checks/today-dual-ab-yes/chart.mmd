@@ -1,0 +1,47 @@
+---
+title: "房間收訊順序"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks HostDrained
+    lg1: Path to the HostDrained bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: 甲乙均已訂閱
+  s1: 尚未發送 甲查核中 乙查核中
+  s2: 已發卡片 甲查核中 乙查核中
+  s3: 已發兩則 甲查核中 乙查核中
+  s4: 已發兩則 甲可讀未收 乙查核中
+  s5: 已發兩則 甲查核中 乙可讀未收
+  s6: 已發兩則 甲準備卡片 乙查核中
+  s7: 已發兩則 甲可讀未收 乙可讀未收
+  s8: 已發兩則 甲收到卡片 乙查核中
+  s9: 已發兩則 甲準備卡片 乙可讀未收
+  s10: 已發兩則 甲收到卡片 乙可讀未收
+  s11: 已發兩則 甲收到卡片 乙準備卡片
+  s12: 已發兩則 甲收到卡片 乙收到卡片
+  s13: 已發兩則 甲收到兩則 乙收到兩則
+  [*] --> s0
+  s0 --> s1: 兩人分別查核
+  s1 --> s2: 發卡片
+  s2 --> s3: 接著發訊息
+  s3 --> s4: 甲可繼續閱讀
+  s3 --> s5: 乙可繼續閱讀
+  s4 --> s6: 準備甲的卡片
+  s5 --> s7: 甲可繼續閱讀
+  s6 --> s8: 甲的卡片準備完成
+  s7 --> s9: 準備甲的卡片
+  s8 --> s10: 乙可繼續閱讀
+  s9 --> s10: 甲的卡片準備完成
+  s10 --> s11: 準備乙的卡片
+  s11 --> s12: 乙的卡片準備完成
+  s12 --> s13: 傳送後續訊息
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s5 breaks
+  class s5 bugPath
+  class s8 breaks
