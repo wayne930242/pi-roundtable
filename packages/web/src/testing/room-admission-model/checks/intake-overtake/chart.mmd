@@ -1,0 +1,36 @@
+---
+title: "Room membership and delivery"
+---
+stateDiagram-v2
+  s0: Following. Subscribed
+  s1: Following. Subscribed. waiting for 1. held for 1
+  s2: Leave at login. Subscribed. waiting for 1. no hold
+  s3: Checking gate. Subscribed. waiting for 1. no hold
+  s4: Leave refused. Subscribed. waiting for 1. no hold
+  s5: Visibility reported. Subscribed. waiting for 1. no hold
+  s6: Gate lifted. Subscribed. waiting for 1. no hold
+  s7: First post. Subscribed. waiting for 1. no hold. queued one
+  s8: First post. Subscribed. waiting for 1. no hold
+  s9: Stopping delivery. Subscribed. waiting for 1. no hold
+  s10: Old subscription retired. Not subscribed. earlier leave still at login. new join pending. waiting for 1. no hold
+  s11: Old subscription retired. Not subscribed. earlier leave still at login. new join pending. can read
+  s12: Rejoined. Subscribed. earlier leave still at login. can read. received fresh
+  s13: Rejoined. Subscribed. can read. received fresh
+  s14: New post. Subscribed. can read. queued new. received fresh
+  s15: New post. Subscribed. can read. received fresh. received new
+  [*] --> s0
+  s0 --> s1: Recheck reading access
+  s1 --> s2: Request leave
+  s2 --> s3: Pass login
+  s3 --> s4: Gate refuses leave
+  s4 --> s5: Report visibility
+  s5 --> s6: Lift gate and replay open prompt if subscribed
+  s6 --> s7: Publish first message
+  s7 --> s8: Process next host message
+  s8 --> s9: Leave or disconnect
+  s9 --> s10: Retire old subscription
+  s10 --> s11: Check 1 allows reading
+  s11 --> s12: Complete new join and replay current prompt
+  s12 --> s13: Ignore late leave
+  s13 --> s14: Publish new message
+  s14 --> s15: Process next host message

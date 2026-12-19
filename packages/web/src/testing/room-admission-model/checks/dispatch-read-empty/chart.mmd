@@ -1,0 +1,40 @@
+---
+title: "Room membership and delivery"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks DeskDrained or HostDrained or Membership
+    lg1: Path to the DeskDrained or HostDrained or Membership bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Not subscribed
+  s1: First leave at login. later frame not started. Not subscribed
+  s2: First leave at login. later frame at login. Not subscribed
+  s3: First leave at login. later frame at gate. Not subscribed
+  s4: First leave at login. later frame checking access. Not subscribed
+  s5: First leave at gate. later frame checking access. Not subscribed
+  s6: First leave finished. later frame checking access. Not subscribed
+  s7: First leave finished. later frame finished. Not subscribed
+  s8: New post. Not subscribed
+  [*] --> s0
+  s0 --> s1: Request leave
+  s1 --> s2: Request subscription
+  s2 --> s3: Later frame passes login
+  s3 --> s4: Admit later frame
+  s4 --> s5: First login returns
+  s5 --> s6: Finish first gate check
+  s6 --> s7: Grant later read
+  s7 --> s8: Publish new message
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s4 bugPath
+  class s5 bugPath
+  class s6 bugPath
+  class s7 breaks
+  class s7 bugPath
+  class s8 breaks
+  class s8 bugPath

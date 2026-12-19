@@ -1,0 +1,14 @@
+---
+title: "Room membership and delivery"
+---
+stateDiagram-v2
+  s0: Subscribed
+  s1: First leave at login. later frame not started. Subscribed. traffic stopped
+  s2: First leave closing. later frame not started. Subscribed. traffic stopped
+  s3: First leave finished. later frame finished. Closed with membership
+  s4: New post. Closed with membership
+  [*] --> s0
+  s0 --> s1: Request leave
+  s1 --> s2: Login refused
+  s2 --> s3: Receive close callback
+  s3 --> s4: Publish new message

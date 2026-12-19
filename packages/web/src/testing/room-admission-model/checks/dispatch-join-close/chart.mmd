@@ -1,0 +1,33 @@
+---
+title: "Room membership and delivery"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks Membership or NoRevival
+    lg1: Path to the Membership or NoRevival bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Not subscribed
+  s1: First join at login. later frame not started. Not subscribed
+  s2: First join at login. later frame finished. Disconnected
+  s3: First join at gate. later frame finished. Disconnected
+  s4: First join checking access. later frame finished. Disconnected
+  s5: First join finished. later frame finished. Closed with membership
+  s6: New post. Closed with membership
+  [*] --> s0
+  s0 --> s1: Request subscription
+  s1 --> s2: Disconnect
+  s2 --> s3: First login returns
+  s3 --> s4: Finish first gate check
+  s4 --> s5: Grant earlier read
+  s5 --> s6: Publish new message
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s4 bugPath
+  class s5 breaks
+  class s5 bugPath
+  class s6 breaks
