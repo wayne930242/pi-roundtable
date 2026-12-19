@@ -20,40 +20,20 @@ export function approvalAudience(
 	approvers: readonly string[] | undefined,
 	speakerOnly: boolean,
 ): ((from: Answerer) => boolean) | undefined {
-	const tierOk = (from: Answerer) => atLeast(from.tier, minTier);
-	const owner = (from: Answerer) => from.tier === "owner";
-	if (speakerOnly) {
-		// The speaker's alone: below the tier, or a speaker who is no person, no one answers.
-		if (
-			!scope ||
-			scope.principalId === SYSTEM_PRINCIPAL ||
-			!atLeast(scope.tier, minTier)
-		)
-			return undefined;
-		const speaker = scope.principalId;
-		return (from) => from.principalId === speaker && tierOk(from);
-	}
-	// Without a scope a card is the owners'.
-	if (!scope) return owner;
-	const person = scope.principalId;
-	if (scope.escalate === "none") {
-		// A private conversation's person is the only one who answers, and a call naming others is theirs only if named or an owner.
-		if (!atLeast(scope.tier, minTier)) return undefined;
-		if (
-			approvers?.length &&
-			!approvers.includes(person) &&
-			scope.tier !== "owner"
-		)
-			return undefined;
-		return (from) => from.principalId === person && tierOk(from);
-	}
-	if (approvers?.length) {
-		// Named approvers answer it, at the tier it needs now, and so do the owners; the speaker does not unless named.
-		const named = new Set(approvers);
-		return (from) =>
-			(named.has(from.principalId) && tierOk(from)) || owner(from);
-	}
-	return (from) => (from.principalId === person && tierOk(from)) || owner(from);
+	if (!scope) return speakerOnly ? undefined : (from) => from.tier === "owner";
+	const speaker = scope.principalId;
+	if (speakerOnly && speaker === SYSTEM_PRINCIPAL) return undefined;
+
+	const onlySpeaker = speakerOnly || scope.escalate === "none";
+	// Only an omitted list defaults to the speaker. An empty one leaves owners alone.
+	const named = new Set(approvers ?? [speaker]);
+	const admits = (from: Pick<Answerer, "principalId" | "tier">) =>
+		(!onlySpeaker || from.principalId === speaker) &&
+		atLeast(from.tier, minTier) &&
+		(from.tier === "owner" || named.has(from.principalId));
+
+	// If nobody can stand in for the speaker, check at posting as well as at each press.
+	return onlySpeaker && !admits(scope) ? undefined : admits;
 }
 
 /** Who may answer a question: the speaker, and the owners where the scope escalates; without a scope, the owners. */
