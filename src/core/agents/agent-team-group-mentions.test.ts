@@ -57,6 +57,25 @@ describeDb("PostgreSQL", () => {
 			expect(speakers()).toEqual(["doctor", "infra"]);
 		});
 
+		test("an owner cannot wake a seat with a confirmation of another speaker's sandbox action", async () => {
+			fx.runtime.held.set(fx.places.seatKey(opsGroup(), "infra"), {
+				selectionId: "agent",
+				heldAt: new Date(),
+				speakerId: "7",
+				principalId: "p_7",
+				calls: [
+					{
+						tool: "bash",
+						input: "{}",
+						action: "write",
+						holdClasses: ["runner-shell.write"],
+					},
+				],
+			});
+			await round("@Coordinator yes, do it");
+			expect(speakers()).toEqual(["coordinator"]);
+		});
+
 		test("a held approval still forces its seat beside the named member", async () => {
 			script.scores = { coordinator: 0.9, infra: 0.1, doctor: 0.9 };
 			fx.runtime.held.set(fx.places.seatKey(opsGroup(), "infra"), {

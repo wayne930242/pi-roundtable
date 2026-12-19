@@ -173,6 +173,28 @@ describeDb("remoteMcp on a plugin harness turns and wording", () => {
 		);
 	});
 
+	test("the relay's bound owner cannot confirm a different principal's restored sandbox hold", async () => {
+		const runtime = recordingRuntime();
+		runtime.heldActions = async () => ({
+			selectionId: "remote",
+			heldAt: new Date(),
+			speakerId: "7",
+			principalId: "p_7",
+			calls: [
+				{
+					tool: "bash",
+					input: "{}",
+					action: "write",
+					holdClasses: ["runner-shell.write"],
+				},
+			],
+		});
+		const { harness } = await boot(base, runtime, true);
+		expect((await relay(harness, "yes, go ahead")).status).toBe("completed");
+		expect(runtime.turns.at(-1)?.speaker.principalId).toBe("owner");
+		expect(runtime.turns.at(-1)?.confirmed).toBeUndefined();
+	});
+
 	test("the default turn confirms held actions when the relayed message approves them", async () => {
 		const runtime = recordingRuntime();
 		runtime.heldActions = async () => ({ held: true }) as never;

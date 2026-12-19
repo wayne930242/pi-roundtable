@@ -329,6 +329,26 @@ describeDb("task conversations", () => {
 		expect(fx.runtime.turns.at(-1)?.confirmed).toBeUndefined();
 	});
 
+	test("a task owner cannot approve the previous speaker's sandbox request", async () => {
+		as();
+		const task = await fx.team.taskConversation(OWNER_SPEAKER, manager(), A);
+		fx.runtime.held.set(task.channel, {
+			...held(member.principalId),
+			speakerId: member.id,
+			calls: [
+				{
+					tool: "bash",
+					action: "write",
+					input: "{}",
+					holdClasses: ["runner-shell.write"],
+				},
+			],
+		});
+		await task.run("yes");
+		expect(fx.runtime.turns).toHaveLength(1);
+		expect(fx.runtime.turns[0]?.confirmed).toBeUndefined();
+	});
+
 	test("a dispatch guard can reject an approval, never grant it or replace the live assignment check", async () => {
 		as();
 		const ledger = manager();
