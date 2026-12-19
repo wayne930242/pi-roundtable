@@ -5,7 +5,8 @@ VARIABLES card, pending, output
 
 \* The two copies of an input use distinct references, generations, controls,
 \* decision UUIDs and invocation IDs. Numbers model identity, not authority.
-Init == /\ card = [id |-> 1, gen |-> 1, target |-> 1, phase |-> "open",
+\* occurrence counts issues independently of every ID chosen by the implementation.
+Init == /\ card = [occurrence |-> 1, id |-> 1, gen |-> 1, target |-> 1, phase |-> "open",
                    decision |-> 0, invocation |-> 0, expires |-> 1, retiredRun |-> FALSE]
         /\ pending = [pc |-> "idle", ref |-> 0, known |-> 0, actor |-> "none"]
         /\ output = [actor |-> "none", command |-> "none", checked |-> 0,
@@ -33,7 +34,9 @@ Decide == /\ card.phase = "open"
                /\ DecisionGuard(a)
                /\ (r = card.id /\ g = card.gen /\ q = card.id) \/ Fault = "lateAnswer"
                /\ Send(a, "decide", r, g, 0, 0, q)
-               /\ card' = [card EXCEPT !.phase = "queued", !.decision = q, !.invocation = card.id]
+               /\ card' = [card EXCEPT !.phase = "queued",
+                     !.decision = IF Fault = "reuseRequest" THEN 1 ELSE q,
+                     !.invocation = IF Fault = "reuseInvocation" THEN 1 ELSE card.id]
           /\ UNCHANGED pending
 BeginStop == /\ Actionable /\ pending.pc = "idle"
              /\ \E a \in People : StopGuard(a) /\ pending' = [pc |-> "reading", ref |-> card.id, known |-> card.decision, actor |-> a]
@@ -55,16 +58,19 @@ Revoke == /\ pending.pc = "reading" /\ Actionable
           /\ Send("unreadable", "refused", pending.ref, 0, 0, 0, 0)
           /\ UNCHANGED card
 \* A second, independent authorized Stop can win while the first waits.
-EarlierStop == /\ card.id = 1 /\ card.phase \in {"open", "queued"}
+EarlierStop == /\ card.occurrence = 1 /\ card.phase \in {"open", "queued"}
                /\ card' = [card EXCEPT !.phase = IF @ = "open" THEN "cancelled" ELSE "stopped"]
                /\ Send("both", "stop", 1, 1, 1, card.decision, 0)
                /\ UNCHANGED pending
 Run == /\ card.phase = "queued"
        /\ card' = [card EXCEPT !.phase = "running"]
        /\ UNCHANGED <<pending, output>>
-Reissue == /\ card.id = 1
+Reissue == /\ card.occurrence = 1
            /\ card.phase \in {"cancelled", "stopped"} \/ (Fault = "revive" /\ card.phase = "aborted")
-           /\ card' = [id |-> 2, gen |-> 2, target |-> 2, phase |-> "open",
+           /\ card' = [occurrence |-> card.occurrence + 1, phase |-> "open",
+                    id |-> IF Fault = "reuseRef" THEN 1 ELSE 2,
+                    gen |-> IF Fault = "reuseGen" THEN 1 ELSE 2,
+                    target |-> IF Fault = "reuseTarget" THEN 1 ELSE 2,
                     expires |-> IF Fault = "extend" THEN 2 ELSE card.expires, retiredRun |-> card.phase = "aborted",
                     decision |-> IF Fault = "carry" THEN card.decision ELSE 0, invocation |-> 0]
            /\ Send("both", "reissue", 2, 2, 2, 0, 0)
@@ -73,15 +79,23 @@ Reissue == /\ card.id = 1
 \* It is not a command to the successor. Exercise arrival during its run.
 OldReceipt == /\ pending.pc = "reading" /\ pending.ref # card.id /\ card.phase = "running"
               /\ pending' = [pending EXCEPT !.pc = "consumed"]
-              /\ Send(pending.actor, "oldReceipt", 1, 1, 1, 0, 0)
+              /\ Send(pending.actor, "oldReceipt", 1, 1, IF Fault = "wrongReceipt" THEN 2 ELSE 1, 0, 0)
               /\ UNCHANGED card
 Next == Control \/ Decide \/ BeginStop \/ Stop \/ Revoke \/ EarlierStop \/ Run \/ Reissue \/ OldReceipt
 DecisionRights == output.command # "decide" \/ Decides(output.actor)
 StopRights == output.command \notin {"stop", "control", "oldReceipt"} \/ Stops(output.actor)
-ExactStop == output.command \notin {"stop", "control"} \/ (output.ref = card.id /\ output.generation = card.gen /\ output.target = card.target)
+ExactStop == /\ output.command \in {"stop", "control"} =>
+                  (output.ref = card.id /\ output.generation = card.gen /\ output.target = card.target)
+             /\ output.command = "oldReceipt" =>
+                  (card.occurrence = 2 /\ output.ref = 1 /\ output.generation = 1 /\ output.target = 1)
 ExactAnswer == output.command # "decide" \/ (output.ref = card.id /\ output.generation = card.gen /\ output.request = card.id)
 LockedRequest == output.command # "stop" \/ output.checked = card.decision
 FreshGrant == card.phase # "open" \/ (card.decision = 0 /\ card.invocation = 0)
+FreshIdentity == /\ card.id = card.occurrence /\ card.gen = card.occurrence /\ card.target = card.occurrence
+                 /\ output.command = "reissue" => (output.ref = card.occurrence /\ output.generation = card.occurrence
+                                                    /\ output.target = card.occurrence)
+                 /\ card.phase \in {"queued", "running", "stopped", "aborted"} =>
+                        (card.decision = card.occurrence /\ card.invocation = card.occurrence)
 OriginalExpiry == card.expires = 1
 UndispatchedOnly == ~card.retiredRun
 NoRevocation == ~(output.command = "refused" /\ card.phase = "running")

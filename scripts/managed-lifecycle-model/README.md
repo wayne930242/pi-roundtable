@@ -52,7 +52,9 @@ They cover deferred commit rejection, a lost claim reply after real commit, lost
 | [today-fence](checks/today-fence/report.md), 6, 7 and 8 | Pause the last approver lookup after the effect transaction. The peer returns `stopping` without a signal. Resume: one new effect, `succeeded`. | Owner signals before resume: zero effects, `stopped`. |
 | [today-running](checks/today-running/report.md), 7 and 8 | With one effect in progress the peer returns `stopping`, the tool signal stays live, final `succeeded`. | Owner aborts, final `stopped`, still one effect. |
 
-A separate observer reads `pg_stat_activity` as the nested query begins.
+A separate observer reads `pg_stat_activity` while a nested query is outstanding.
+For two cold readers it waits until both have reached the session lookup, matches each backend PID and transaction start time against the two admissions, and checks that exactly one shared load ran.
+The observer never holds up either reader.
 The two-slot failures require the observed backend occupancy and the actual PostgreSQL idle-transaction timeout (`1400ms`), not a slow promise or a test timeout.
 The timeout breaks the wait for cleanup; it is not part of the modeled solution.
 An additional two-slot control releases a delayed in-memory lookup and gets one effect.
@@ -89,10 +91,14 @@ Remove the [self check](checks/without-self/report.md) and a status read can rep
 [Lifecycle](Lifecycle.tla) separates the [decision and one-use claim](../../src/core/runtime/approval-operation-store.ts), [dispatch and effect transactions](../../src/core/runtime/managed-dispatch.ts), [last policy lookup](../../src/core/runtime/extensions/exact-held.ts) and [local abort](../../src/core/runtime/managed-controls.ts).
 Remove the [owner check](checks/without-owner/report.md) and all four peer failures return; remove [binding before exposing the commit](checks/without-bind/report.md) and the proposed owner check refuses a valid local Stop before the queue attaches (`OwnerReachable`).
 `SignalDelivered` concerns a `stopping` receipt while a handle still exists; `NoStartAfterAck` starts at the response, not at the database write.
+Even the owner can start the first effect after the Stop write but before the signal and reply if the last database check already passed.
 [Stop witnesses](checks/witness-stop/report.md) distinguish a pre-attachment Stop, a skipped effect, a retained effect and a completed result.
 [Peer refusal](checks/witness-peer/report.md) still permits success.
 `OneCall`, `KnownCommit`, `NoReconstruction`, `SameDecision` and `ReportTruth` check invocation count, positive claim confirmation, no ticket from an unknown result, the stored and returned winner, and evidence for success.
-`RecoveryResult` and `NoStranded` distinguish stale queued work from unknown dispatched work after the last runnable step.
+`NoReconstruction` also freezes the call count at process loss and forbids a new ticket, handle, lease or active executor for this occurrence, even if a retry rewrites the phase.
+`SameDecision` requires the first answer and each returned retry to include the winner; cancellation before a decision has no winner.
+`RecoveryResult` records what the dispatcher knew before reconciliation, requires `unknown` even when the committed claim reply was lost, and preserves a settled result across restart.
+`NoStranded` rejects a live row with no runnable step.
 [Commit witnesses](checks/witness-commit/report.md) include rollback, uncertain commit, lost answer and restart on both sides of dispatch.
 [Lease loss](checks/witness-loss/report.md) alone does not kill a process: an unknown outcome can coexist with the original running tool.
 That trace is not a second execution or a guarantee that the old invocation stops.
@@ -103,6 +109,8 @@ The peer reads the receipt and repeats the decision before the owner restarts; a
 `DecisionRights` and `StopRights` separate a decision-only actor, a Stop-only actor, both, neither and lost read access.
 `ExactStop`, `ExactAnswer` and `LockedRequest` compare the emitted command with the reference, generation, control and decision request, never a room's latest work.
 `FreshGrant`, `OriginalExpiry` and `UndispatchedOnly` require a new unapproved occurrence under the original deadline, never a replacement for a dispatched job.
+`FreshIdentity` checks the reference, generation, control and eventual request and invocation IDs against an independent issue count, not against the new row's own choice of identifiers.
+The [database constraints](../../src/core/runtime/approval-migration.ts) enforce uniqueness within each identifier type, including decision request IDs supplied by callers.
 [Examples](checks/witness-identity/report.md) include revocation, an updated request under lock and an old Stop returning the original receipt while the successor runs.
 The Pi replay pauses that first Stop before admission, lets another Stop cancel the card, reissues and starts the successor, then releases the first Stop and checks both the old receipt and the successor's live signal.
 
@@ -110,6 +118,8 @@ The Pi replay pauses that first Stop before admission, lets another Stop cancel 
 
 The three models are separate, not a product of all failures.
 Capacity bounds one pool to two callers, one pinned job and one extra query at a time per callback; it collapses successive lookups and a queued job's remaining transactions, and omits simultaneous independent reservations, unrelated pool consumers, arbitrary plugin dependencies, and database lock cycles outside the named rows.
+It does not interleave a new approval reservation with a read that already holds a connection.
+A future admission bound must cover reservation order as well as transaction count, or a late reservation could consume the slot needed by that read.
 Lifecycle has one approval or decline, one competing press, one changing Stop and one optional target observation; each peer window fixes where the peer enters, without combining that peer with the restart family.
 The repeat reads the winner; overlapping repeated Stop replies, arbitrary network delay, the precise gap between an irreversible external action and its return, and an atomic fence against starting after lease loss are not proved.
 The model assumes the original executor does not create a second invocation on its own.

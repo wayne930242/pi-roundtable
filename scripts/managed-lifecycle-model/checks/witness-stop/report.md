@@ -32,7 +32,7 @@ The shortest path has 10 steps:
 6. Call tool: Effect started
 7. Tool returns: Result ready
 8. Request Stop: Stop recorded
-9. Save earlier success: Succeeded
+9. Save success: Succeeded
 10. Send abort: Succeeded
 
 ## NoPersistingEffect breaks

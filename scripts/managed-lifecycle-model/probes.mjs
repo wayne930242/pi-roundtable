@@ -50,37 +50,62 @@ for (const scenario of ["direct", "sibling", "readers"]) {
 					} else f.restart();
 					const api = peer?.service ?? f.service();
 					const pair = barrier();
-					let admitted = 0;
+					const transactions = new Map();
 					f.state.check = async (event, tx) => {
 						if (event.kind !== (scenario === "direct" ? "decide" : "read"))
 							return;
 						await tx.unsafe(
 							"SET LOCAL idle_in_transaction_session_timeout='1400ms'",
 						);
+						const [txid] =
+							await tx`SELECT pg_backend_pid() AS pid, transaction_timestamp()::text AS stamp`;
+						transactions.set(txid.pid, txid.stamp);
 						if (scenario === "readers") {
-							if (++admitted === 2) pair.resolve();
+							if (transactions.size === 2) pair.resolve();
 							// Encourage overlap, never require a second admission to run.
 							await Promise.race([pair.promise, Bun.sleep(200)]);
 						}
 					};
-					let snapshot;
+					let snapshot,
+						pending,
+						inspections = 0,
+						loads = 0;
 					const reading = barrier();
+					// Neither reader waits for the observer. Sample when both rows
+					// reached session lookup, not while one is still acquiring its lock.
+					const observe = () => {
+						if (snapshot || !pending) return;
+						const both = scenario === "readers" && max === 2 && !strict;
+						if (both && inspections < 2) return;
+						const load = pending,
+							admitted = new Map(transactions);
+						snapshot =
+							observer`SELECT pid, xact_start::text AS stamp, state FROM pg_stat_activity
+							WHERE datname=current_database() AND pid<>pg_backend_pid()`.then(
+								(rows) => ({
+									kind: load.kind,
+									admitted,
+									outstanding: pending === load,
+									rows: Array.from(rows),
+								}),
+							);
+					};
+					if (scenario === "readers")
+						f.state.conversation = () => {
+							inspections++;
+							observe();
+						};
 					const nested = async (kind, work) => {
 						const query = work();
+						if (kind === "held_actions") loads++;
+						pending = { kind };
 						reading.resolve();
-						if (!snapshot) {
-							snapshot =
-								observer`SELECT state, count(*)::int AS n FROM pg_stat_activity
-								WHERE datname=current_database() AND pid<>pg_backend_pid() GROUP BY state`.then(
-									(rows) => ({
-										kind,
-										...Object.fromEntries(
-											rows.map(({ state, n }) => [state, n]),
-										),
-									}),
-								);
+						observe();
+						try {
+							return await query;
+						} finally {
+							pending = undefined;
 						}
-						return query;
 					};
 					f.confirmations.load = (key) =>
 						nested("held_actions", () => store.load(key));
@@ -130,11 +155,18 @@ for (const scenario of ["direct", "sibling", "readers"]) {
 							occupancy.kind,
 							scenario === "sibling" ? "conversation" : "held_actions",
 						);
-						equal(
-							occupancy["idle in transaction"],
-							scenario === "readers" ? 2 : 1,
+						ok(occupancy.outstanding);
+						equal(occupancy.rows.length, 2);
+						const active = occupancy.rows.filter((r) => r.stamp);
+						same(
+							new Map(active.map((r) => [r.pid, r.stamp])),
+							occupancy.admitted,
 						);
-						equal(occupancy.idle ?? 0, scenario === "readers" ? 0 : 1);
+						equal(occupancy.admitted.size, scenario === "readers" ? 2 : 1);
+						if (scenario === "readers") {
+							equal(loads, 1);
+							equal(inspections, 2);
+						} else equal(occupancy.rows.find((r) => !r.stamp)?.state, "idle");
 					}
 					const [row] =
 						await observer`SELECT phase,decision FROM approval_operations WHERE ref=${a.ref}`;

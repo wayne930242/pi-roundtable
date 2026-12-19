@@ -42,4 +42,4 @@ The shortest path has 6 steps:
 6. Return original Stop receipt: New running / original receipt
 
 ## Rules that hold
-DecisionRights, StopRights, ExactStop, ExactAnswer, LockedRequest, FreshGrant, OriginalExpiry, UndispatchedOnly
+DecisionRights, StopRights, ExactStop, ExactAnswer, LockedRequest, FreshGrant, FreshIdentity, OriginalExpiry, UndispatchedOnly

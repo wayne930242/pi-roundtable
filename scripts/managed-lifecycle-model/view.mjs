@@ -116,7 +116,7 @@ export function step(action, from, to) {
 	if (action === "Stop" && to.seen?.refused) return "Cannot reach owner";
 	if (action === "Notify" && to.seen.delivered) return "Send abort";
 	if (action === "Finish" && from.db.phase === "stopping") {
-		if (to.db.phase === "succeeded") return "Save earlier success";
+		if (to.db.phase === "succeeded") return "Save success";
 		if (to.db.phase === "failed") return "Save failure";
 		return to.job.calls ? "Cannot undo effect" : "No effect";
 	}

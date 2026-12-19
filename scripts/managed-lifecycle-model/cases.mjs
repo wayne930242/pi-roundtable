@@ -21,6 +21,7 @@ const rules = {
 		"ExactAnswer",
 		"LockedRequest",
 		"FreshGrant",
+		"FreshIdentity",
 		"OriginalExpiry",
 		"UndispatchedOnly",
 	],
@@ -173,6 +174,12 @@ for (const [Fault, broken, settings] of [
 	["twice", ["OneCall"], race],
 	["trust", ["KnownCommit"], { Failures: true }],
 	["replay", ["NoReconstruction"], restart],
+	["reviveStale", ["NoReconstruction", "RecoveryResult"], restart],
+	["reviveUnknown", ["NoReconstruction", "RecoveryResult"], restart],
+	["omit", ["SameDecision"], restart],
+	["omitDecision", ["SameDecision"]],
+	["uncertainFail", ["RecoveryResult"], restart],
+	["clobber", ["RecoveryResult"], { Restart: true }],
 	["overwrite", ["SameDecision"], race],
 	["erase", ["SameDecision"], { Restart: true }],
 	["forgetDispatch", ["RecoveryResult"], { Restart: true }],
@@ -192,12 +199,18 @@ for (const [Fault, broken] of Object.entries({
 	frozen: "StopRights",
 	revive: "UndispatchedOnly",
 	retarget: "ExactStop",
-	lateAnswer: "ExactAnswer",
+	lateAnswer: ["ExactAnswer", "FreshIdentity"],
+	reuseTarget: "FreshIdentity",
+	reuseGen: "FreshIdentity",
+	reuseRef: "FreshIdentity",
+	reuseRequest: "FreshIdentity",
+	reuseInvocation: "FreshIdentity",
+	wrongReceipt: "ExactStop",
 	snapshot: "LockedRequest",
 	carry: "FreshGrant",
 	extend: "OriginalExpiry",
 }))
-	identity(`negative-${Fault}`, { Fault }, [broken], [], true);
+	identity(`negative-${Fault}`, { Fault }, [broken].flat(), [], true);
 
 function tla(value) {
 	if (Array.isArray(value)) return `{${value.map(tla).join(", ")}}`;
