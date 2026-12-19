@@ -229,6 +229,44 @@ describeDb("legacy approval when the reservation changes after posting", () => {
 		expect(f.effects).toHaveLength(2);
 	});
 
+	test("the same card admits a fresh Yes after a denied press and a genuine end", async () => {
+		const { f, original, reserve, offer } = await setup();
+		const wait = await original();
+		const end = await reserve();
+		expect(await answer(wait, other)).toBeUndefined();
+		await end();
+		expect(await answer(wait, other)).toContain(tool);
+		await offer(owner);
+		await offer(owner);
+		expect(f.effects).toHaveLength(1);
+	});
+
+	test("the approver cannot change while the reservation check is in flight", async () => {
+		const { f, original, reserve, offer } = await setup();
+		const wait = await original();
+		const end = await reserve();
+		const person = { ...other };
+		const checking = answer(wait, person);
+		person.principalId = requester.principalId;
+		const text = await checking;
+		await end();
+		await offer(owner);
+		expect([text, f.effects.length]).toEqual([undefined, 0]);
+	});
+
+	test("a decline during admission defeats the late Yes and leaves no release", async () => {
+		const { f, original, offer } = await setup();
+		const wait = await original();
+		const checking = answer(wait, other);
+		expect(
+			wait.late({ kind: "approval", approved: false, by: requester.name }),
+		).toContain("declined");
+		expect(await checking).toBeUndefined();
+		await offer(owner);
+		expect(f.effects).toHaveLength(0);
+		expect(f.state.declines).toBe(1);
+	});
+
 	test("a withdrawn or already answered card cannot mint another release", async () => {
 		const { f, original, offer } = await setup();
 		const wait = await original();

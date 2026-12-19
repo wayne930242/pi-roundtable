@@ -259,6 +259,37 @@ describe("how a card ends", () => {
 		}
 	});
 
+	test("a refusal wins while a late approval check is in flight", async () => {
+		const { instance, kept, resumed, promptId } = desk({ graceMs: 1 });
+		const release = Promise.withResolvers<void>();
+		const seen: boolean[] = [];
+		const wait = {
+			late: (answer: LateAnswer) =>
+				answer.kind === "approval" && !answer.approved
+					? "declined"
+					: "unchecked",
+			async approveLate(_answer: LateAnswer, current?: () => boolean) {
+				await release.promise;
+				seen.push(current?.() === true);
+				return "too late";
+			},
+		};
+		expect(
+			await instance
+				.prompts(ROOM, SCOPE)
+				.confirm("t", "m", undefined, "owner", wait),
+		).toBe("pending");
+		const id = promptId();
+		const checking = instance.approve(ADA, id, true);
+		const refused = instance.approve(BEA, id, false);
+		release.resolve();
+		expect(await checking).toBe("unknown_prompt");
+		expect(refused).toBeUndefined();
+		expect(seen).toEqual([false]);
+		expect(kept).toMatchObject([{ outcome: "declined", by: "Bea" }]);
+		expect(resumed).toEqual(["Bea: declined"]);
+	});
+
 	test("a turn's own grace period replaces the desk's, for a question and a questionnaire alike", async () => {
 		const { instance } = desk({ graceMs: 60_000 });
 		const prompts = instance.prompts(ROOM, SCOPE);

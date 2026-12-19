@@ -140,7 +140,7 @@ describe("OwnerCards after the grace period", () => {
 		expect(heard).toEqual([]);
 		expect(resumed).toEqual([]);
 		expect(denied.drawn).toEqual([]);
-		expect(denied.notices).toHaveLength(1);
+		expect(denied.notices).toEqual([messages().cardNotApproved]);
 		allow = true;
 		const accepted = yes();
 		await cards.handle(accepted.interaction);
@@ -151,6 +151,28 @@ describe("OwnerCards after the grace period", () => {
 			`late: ${JSON.stringify(heard[0])}`,
 		]);
 		expect(json(accepted.drawn[0])).toContain(messages().cardApproved);
+	});
+
+	test("a failed late check never falls back to approval or prevents a subsequent decline", async () => {
+		const { fake, prompts, cards, wait, heard, resumed } = setup();
+		const checked = {
+			...wait,
+			async approveLate() {
+				throw new Error("not public");
+			},
+		};
+		await prompts.confirm("t", "m", undefined, undefined, checked);
+		const id = fake.cardId();
+		const yes = press("button", `${CARD_PREFIX}${id}:yes`);
+		await cards.handle(yes.interaction);
+		expect(yes.drawn).toEqual([]);
+		expect(yes.notices).toEqual([messages().cardNotApproved]);
+		expect(resumed).toEqual([]);
+		await cards.handle(press("button", `${CARD_PREFIX}${id}:no`).interaction);
+		expect(heard).toEqual([
+			{ kind: "approval", approved: false, by: OWNER, prompt: id },
+		]);
+		expect(resumed).toHaveLength(1);
 	});
 
 	test("a late refusal starts a turn that says so", async () => {
