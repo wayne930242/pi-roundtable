@@ -158,7 +158,7 @@ export async function projectAvailability(
 
 export type TaskProjection =
 	| { kind: TaskEvent; assignment: number }
-	| { kind: "rename" };
+	| { kind: "rename"; managed: boolean };
 
 /** The caller holds the task lock in the same transaction as its ledger change. */
 export async function projectTask(
@@ -184,5 +184,12 @@ export async function projectTask(
 		WHERE e.team_id = ${actor.team} AND e.owner_id = ${actor.owner} AND e.task_id = ${taskId}
 			AND ${scope} ORDER BY c.placement, e.conversation_id`;
 	for (const row of rows) await project(tx, actor, row.conversation_id, event);
+	// A title change bumps the card revision but does not replace its run.
+	// Keep tracking that exact settlement so a revoked wait can go idle.
+	if (event.kind === "rename" && event.managed)
+		await tx`UPDATE ledger_approval_origins o SET waiting_revision=c.revision
+			FROM ledger_status_cards c WHERE o.conversation_id=c.conversation_id
+			AND o.team=${actor.team} AND o.owner_id=${actor.owner} AND o.task_id=${taskId}
+			AND o.waiting_revision=c.revision-1 AND c.lease IS NULL`;
 	return rows.length > 0;
 }

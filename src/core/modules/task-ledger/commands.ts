@@ -213,7 +213,7 @@ export async function applyChange(
 	)
 		projection = { kind, assignment: task.assignment_version };
 	else if (change.kind === "edit" && change.title !== task.title)
-		projection = { kind: "rename" };
+		projection = { kind: "rename", managed: !!host.approvalProducer };
 	// Like a run's generation check, serialize card writes with archive/restore. Lock the
 	// outgoing definition even on reassignment; its absence must not prevent closing a task.
 	if (projection && task.assignee)

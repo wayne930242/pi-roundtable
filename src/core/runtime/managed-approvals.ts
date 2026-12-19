@@ -68,9 +68,21 @@ export class ManagedRuntime implements ManagedApprovals {
 			? await this.#controls.store.candidates(tx, key)
 			: await this.#controls.candidates(key);
 		for (const candidate of rows) {
-			if (!this.#authority.source(candidate.binding)) continue;
+			const source = this.#authority.source(candidate.binding);
+			if (!source) continue;
 			if (candidate.phase === "open") {
-				if (this.#controls.valid(candidate)) return true;
+				if (!this.#controls.valid(candidate)) continue;
+				const { waiting } = source;
+				if (!waiting) return true;
+				// An edit can revoke a pending operation without a decision. It
+				// must not hide other holds or count as activity until its expiry.
+				const live = (lock: TransactionSQL) =>
+					waiting(lock, structuredClone(candidate.binding.payload.call));
+				if (
+					(await (tx ? live(tx) : this.#controls.transaction(live))) &&
+					this.#controls.valid(candidate)
+				)
+					return true;
 				continue;
 			}
 			const check = (lock: TransactionSQL) =>

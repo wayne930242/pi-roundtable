@@ -164,6 +164,9 @@ export interface ManagedSource {
 		call: ManagedCall,
 		event: ManagedCheck,
 	): Promise<ManagedAccess | undefined>;
+	/** For status only: does this open call still have a live source? Lock on
+	 * the given transaction. Never decides, displays or releases an operation. */
+	waiting?(tx: TransactionSQL, call: ManagedCall): Promise<boolean>;
 	/** Optional interactive grace handoff. No late speech or approval callback. */
 	grace?(
 		call: ManagedCall,

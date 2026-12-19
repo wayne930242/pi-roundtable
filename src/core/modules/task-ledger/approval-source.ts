@@ -108,6 +108,10 @@ export function registerTaskApprovals(
 				rebind: true,
 			};
 		},
+		async waiting(tx, call) {
+			const current = currentCall(call);
+			return !!current && !!(await lockOrigin(tx, host, call)) && current();
+		},
 		async check(tx, call, event: ManagedCheck) {
 			const { kind, admission, key } = event;
 			// Even after the task closes, the exact approved invocation is still
