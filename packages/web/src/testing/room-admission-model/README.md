@@ -8,7 +8,7 @@ At `edcff5bc` the socket still follows the room and can read it, but the server 
 
 The [original model](../room-delivery-model/README.md) starts with ungated subscribers.
 This [additional model](RoomAdmission.tla) covers membership requests that overlap login, the gate and room access.
-The proposal changes the lifetime of pending delivery work in the model only.
+The server now follows the model's `proposal`: a leave request cancels the old deliveries without discarding the pending access check.
 
 ## Reproduce the result
 
@@ -17,13 +17,14 @@ From the repository root with the workspace dependencies installed:
 ```bash
 m=packages/web/src/testing/room-admission-model
 bun "$m/replay.mjs"
-bun "$m/replay.mjs" --baseline
 bun "$m/history.mjs"
+bun test --isolate "$m/refused-leave.test.mjs"
 ```
 
-The [strict replay](replay.mjs) exits 1 on `edcff5bc`: 10 counterexamples and 40 controls.
-It requires all 50 cases to pass on a repaired implementation.
-`--baseline` exits 0 only for the exact failures and controls observed on `edcff5bc`.
+The [strict replay](replay.mjs) requires all 50 cases to pass.
+The [route tests](refused-leave.test.mjs) also repeat the refused leave while a card is still rendering.
+For the original result, run `bun "$m/replay.mjs" --baseline` at `6dc2bf5d`, which includes the probes and the unchanged implementation from `edcff5bc`.
+That mode accepts only the original 10 counterexamples and 40 controls.
 The [history command](history.mjs) exports `packages/web/src` from two local Git objects into separate temporary directories, uses the installed core and dependencies, runs the same probes and removes both copies.
 It neither changes the checkout nor fetches history.
 
@@ -87,19 +88,18 @@ The route probe checks that both handlers start before release, their read promi
 The [first waiter](checks/proposal-join-rejoin/chart.mmd) sees the newer join still pending and must leave its token intact.
 The second waiter then adds the subscription and replays the prompt once.
 
-## The proposed boundary
+## When delivery resumes
 
-At intake, [dropping the delivery](../../app/room-delivery.ts) cancels the old render and waiting queues but also discards the handle that [the current refresh](../../host/access.ts) will release.
+At `edcff5bc`, dropping the delivery at intake cancels the old render and waiting queues but also discards the handle that [the current refresh](../../host/access.ts) will release.
 A refused leave retains membership.
 After the gate lifts, the next delivery object has no hold and the [send check](../../app/sockets.ts) finds no memo yet.
 A later grant cannot recover work already discarded.
 
-The proposal still fences the old work at intake.
-It keeps only the matching pending check so the current prompt replay and new publications after the gate lifts can wait for it.
-An actual departure, disconnect or admitted superseding join retires the old delivery.
+The [delivery queue](../../app/room-delivery.ts) now passes only the pending check to a fresh queue at intake.
+If the gate refuses the leave, open prompts and new posts from the moment the gate lifts wait for the latest check.
+An actual departure, disconnect or admitted superseding join cancels the queue.
 A new subscription can share a current grant but gets its own replay and subsequent work.
-Whether to keep that precise boundary for pre-request work needs confirmation.
-The proposal neither backfills publications during a gate nor changes who can read.
+The server does not replay posts from before the leave request or while the gate was up.
 
 Two observations do not settle policy: whether to defer a direct notice filtered by the gate, and which of two contradictory gate answers should govern the socket.
 The late-gate probe records that the last completion updates the gate even if its membership ticket is obsolete.

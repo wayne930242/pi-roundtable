@@ -20,7 +20,7 @@ class RoomDelivery {
 	readonly #logger: Logger;
 	readonly #waiting: (() => void)[] = [];
 	readonly #host: (() => void | Promise<void>)[] = [];
-	#refresh?: symbol;
+	#refresh?: { target: RoomDelivery };
 	#running = false;
 	#closed = false;
 
@@ -31,21 +31,40 @@ class RoomDelivery {
 
 	/** A replacement keeps both queues and retires the older release callback. */
 	hold() {
-		const request = Symbol();
+		const request = { target: this };
 		this.#refresh = request;
 		return (allowed: boolean) => {
-			if (this.#refresh !== request) return;
-			this.#refresh = undefined;
-			if (!allowed) return this.cancel();
-			while (!this.#refresh && this.#waiting.length) {
-				try {
-					this.#waiting.shift()?.();
-				} catch (error) {
-					this.#failed(error);
-				}
-			}
-			void this.#drain();
+			const current = request.target;
+			if (current.#refresh === request) current.#release(allowed);
 		};
+	}
+
+	#release(allowed: boolean): void {
+		if (!allowed) {
+			this.cancel();
+			return;
+		}
+		this.#refresh = undefined;
+		while (!this.#refresh && this.#waiting.length) {
+			try {
+				this.#waiting.shift()?.();
+			} catch (error) {
+				this.#failed(error);
+			}
+		}
+		void this.#drain();
+	}
+
+	/** A leave request retires even a running render. If the gate refuses
+	 * the leave, only the pending check still belongs to the reader. */
+	fence(): RoomDelivery {
+		const next = new RoomDelivery(this.#room, this.#logger);
+		if (this.#refresh) {
+			this.#refresh.target = next;
+			next.#refresh = this.#refresh;
+		}
+		this.cancel();
+		return next;
 	}
 
 	/** Ordinary broadcasts such as desk prompts need no host render. A card
@@ -168,7 +187,10 @@ export function captureMembership(connection: AppSocket, frame: ClientFrame) {
 	pending[type] = ticket;
 	if (type === "unsubscribe") {
 		delete pending.subscribe;
-		dropRoom(connection, room);
+		joining.get(connection)?.delete(room);
+		const active = subscriptions.get(connection);
+		const delivery = active?.get(room);
+		if (active && delivery) active.set(room, delivery.fence());
 	}
 	return (admitted: boolean) => {
 		if (rooms.get(room) !== pending || pending[type] !== ticket) return false;
