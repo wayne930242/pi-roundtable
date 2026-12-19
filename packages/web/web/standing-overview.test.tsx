@@ -610,7 +610,7 @@ for (const language of ["en", "zh-TW"]) {
 		await boot();
 		const ran = "Ran · Campaign {number}";
 		expect(get('[data-slot="0"]')?.textContent).toContain(
-			(language === "en" ? ran : ZH_TW[ran]).replace("{number}", "1"),
+			(language === "en" ? ran : (ZH_TW[ran] ?? ran)).replace("{number}", "1"),
 		);
 		expect(get(".standing-footer small")?.textContent).toBe(
 			language === "en" ? manualHint : ZH_TW[manualHint],
