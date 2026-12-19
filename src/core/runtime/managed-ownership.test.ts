@@ -174,6 +174,84 @@ describeDb("two-slot transaction ownership", () => {
 
 describeDb("exact Stop and commit responses", () => {
 	const fixture = managedFixture();
+	test("only an authorized Stop on the exact live peer target can report unavailability", async () => {
+		const f = await fixture();
+		const [card, open] = await f.issue(2);
+		const api = f.service(),
+			peer = f.peer().service;
+		const pending = barrier();
+		const occupied = f.queue.run(f.key, () => pending.promise);
+		let notices = 0;
+		const unavailable = () => {
+			notices++;
+		};
+		try {
+			const command = stop(required(card));
+			await api.decide(sam, press(required(card)));
+			f.state.canDecide = false;
+			expect(await peer.stop({}, command, unavailable)).toBeUndefined();
+			f.state.canStop = false;
+			expect(await peer.stop(ada, command, unavailable)).toBeUndefined();
+			f.state.canStop = true;
+			expect(
+				await peer.stop(
+					ada,
+					{ ...command, target: crypto.randomUUID() },
+					unavailable,
+				),
+			).toBeUndefined();
+			expect(notices).toBe(0);
+			expect(await peer.stop(ada, command, unavailable)).toBeUndefined();
+			expect(notices).toBe(1);
+			expect((await api.stop(ada, command, unavailable))?.phase).toBe(
+				"stopped",
+			);
+			expect(
+				(await peer.stop(ada, stop(required(open)), unavailable))?.phase,
+			).toBe("cancelled");
+			expect(notices).toBe(1);
+		} finally {
+			pending.resolve();
+			await occupied;
+			await f.drain();
+		}
+		expect(f.effects).toHaveLength(0);
+	});
+	test("a rejected approval or Stop commit neither spends a grant nor aborts an invocation", async () => {
+		const f = await fixture(true, true);
+		const card = required((await f.issue())[0]);
+		const api = f.service();
+		const release = barrier();
+		const occupied = f.queue.run(f.key, () => release.promise);
+		let signal: AbortSignal | undefined;
+		f.state.enqueue = async (call, _id, current, run) => {
+			signal = current;
+			await f.queue.run(call.session, run);
+		};
+		let fail = "decide";
+		f.state.check = async (event, tx) => {
+			if (event.kind !== fail) return;
+			await tx`CREATE TEMP TABLE required_proof (id int primary key) ON COMMIT DROP`;
+			await tx`CREATE TEMP TABLE missing_proof (id int REFERENCES required_proof(id) DEFERRABLE INITIALLY DEFERRED) ON COMMIT DROP`;
+			await tx`INSERT INTO missing_proof VALUES (1)`;
+		};
+		try {
+			await expect(api.decide(sam, press(card))).rejects.toThrow();
+			expect(signal).toBeUndefined();
+			expect((await api.read(sam, card.ref))?.phase).toBe("open");
+			fail = "stop";
+			expect((await api.decide(sam, press(card)))?.phase).toBe("queued");
+			await expect(api.stop(sam, stop(card))).rejects.toThrow();
+			expect(required(signal).aborted).toBe(false);
+			expect((await api.control(sam, card))?.target).toBe(card.target);
+			expect(f.effects).toHaveLength(0);
+		} finally {
+			release.resolve();
+			await occupied;
+			await f.drain();
+		}
+		expect(f.effects).toHaveLength(1);
+	});
 	test("a committed decision already has a signal before the queue can attach", async () => {
 		const f = await fixture(true, true);
 		const card = required((await f.issue())[0]);
