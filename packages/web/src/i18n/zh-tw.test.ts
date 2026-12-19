@@ -40,6 +40,12 @@ describe("the built-in zh-TW catalog", () => {
 		expect(hits).toEqual([]);
 	});
 
+	test("the first manual start need not be the first campaign", () => {
+		expect(ZH_TW["Review the handoff before the first manual start."]).toBe(
+			"首次手動開工前，請先確認交接文件。",
+		);
+	});
+
 	test("standing drafts distinguish saving from required confirmation", () => {
 		const notice =
 			ZH_TW[

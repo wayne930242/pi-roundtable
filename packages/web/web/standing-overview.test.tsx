@@ -15,6 +15,7 @@ import {
 	type TaskStatusCardView,
 	type TaskTodoView,
 } from "../src/api-types.ts";
+import { ZH_TW } from "../src/i18n/zh-tw.ts";
 import { App } from "./app.tsx";
 import { openPage, releaseDom, type TestPage } from "./dom.ts";
 import { store } from "./lib/app-store.ts";
@@ -595,14 +596,8 @@ test("a delayed read cannot cross login or a different authorized task", async (
 	expect(posts).toEqual([]);
 });
 
-for (const [language, ran, hint] of [
-	[
-		"en",
-		"Ran · Campaign 1",
-		"Review the handoff before the first manual start.",
-	],
-	["zh-TW", "已執行 · 第 1 場", "首次手動開工前，請先確認交接文件。"],
-] as const) {
+const manualHint = "Review the handoff before the first manual start.";
+for (const language of ["en", "zh-TW"]) {
 	test(`${language}: after a scheduled outing only the first manual start is pending`, async () => {
 		locale = language;
 		task = { ...base, work: {}, sessions: [old] };
@@ -613,8 +608,13 @@ for (const [language, ran, hint] of [
 			),
 		};
 		await boot();
-		expect(get('[data-slot="0"]')?.textContent).toContain(ran);
-		expect(get(".standing-footer small")?.textContent).toBe(hint);
+		const ran = "Ran · Campaign {number}";
+		expect(get('[data-slot="0"]')?.textContent).toContain(
+			(language === "en" ? ran : ZH_TW[ran]).replace("{number}", "1"),
+		);
+		expect(get(".standing-footer small")?.textContent).toBe(
+			language === "en" ? manualHint : ZH_TW[manualHint],
+		);
 		expect(posts).toEqual([]);
 	});
 }
