@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type { TasksView } from "../src/api-types.ts";
 import { tapFrame } from "./lib/frame-taps.ts";
 import type { WorkFixture } from "./work-index.test.tsx";
+import { pageIntentCases } from "./work-page-intent.cases.ts";
 
 function ledgerPage(title: string, cursor?: string): TasksView {
 	const at = "2026-10-12T01:00:00Z";
@@ -29,6 +30,7 @@ function ledgerPage(title: string, cursor?: string): TasksView {
 }
 
 export function workIndexRefreshCases(fixture: () => WorkFixture) {
+	pageIntentCases(fixture);
 	for (const denied of [false, true]) {
 		test(`desktop home return keeps one history entry and focuses the draft (denied: ${denied})`, async () => {
 			const { boot, config, find, json, page, shown, type } = fixture();
