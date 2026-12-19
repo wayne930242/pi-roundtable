@@ -2,6 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { SQL } from "bun";
 import type { Speaker } from "../identity/speakers.ts";
+import type { ApprovedBy, PromptWait } from "../interactions/prompts.ts";
 import { DEFAULT_AUTONOMY } from "../modes/autonomy.ts";
 import { describeDb } from "../testing/database.ts";
 import {
@@ -490,6 +491,175 @@ describeDb("a managed personal request reserves only its operation", () => {
 			expect(f.effects.map((e) => e.items)).toEqual(expected);
 			expect(await f.service().read(sam, card.ref)).toEqual(card);
 		}
+	});
+	const ownerPress: ApprovedBy = {
+		principalId: owner.principalId,
+		speakerId: owner.id,
+		name: owner.name,
+		owner: true,
+	};
+	const samPress: ApprovedBy = {
+		principalId: requester.principalId,
+		speakerId: "other:7",
+		name: requester.name,
+	};
+	async function withPress(by: ApprovedBy | undefined, late = false) {
+		const cards: { personal: boolean; wait?: PromptWait }[] = [];
+		const f = await create(
+			true,
+			false,
+			false,
+			{
+				prompts: () => ({
+					async confirm(
+						_title,
+						_message,
+						_signal,
+						_tier,
+						wait,
+						_details,
+						options,
+					) {
+						cards.push({ personal: options?.speakerOnly === true, wait });
+						if (late) return "pending";
+						if (by) options?.approvedBy?.(by);
+						return "approved";
+					},
+					async ask() {
+						return undefined;
+					},
+				}),
+			},
+			!by,
+		);
+		f.state.named = async () => [requester.principalId, owner.principalId];
+		return { f, cards };
+	}
+	const retry = {
+		via: "legacy",
+		speaker: requester,
+		interactive: true,
+	} as const;
+	for (const by of [ownerPress, undefined, samPress])
+		test(`legacy press by ${by?.principalId ?? "an unidentified person"} is checked independently of the turn speaker`, async () => {
+			const { f, cards } = await withPress(by);
+			const first = required((await f.issue())[0]);
+			f.state.speakerOnly = false;
+			await offer(f, { ...retry, calls: [same, different] });
+			expect(f.effects.map((e) => e.items)).toEqual(
+				by === samPress ? [same, different] : [different],
+			);
+			expect(cards.map((c) => c.personal)).toEqual([true, false]);
+			f.state.speakerOnly = true;
+			expect((await f.service().decide(sam, press(first)))?.phase).toBe(
+				"queued",
+			);
+			await f.drain();
+			expect(f.effects.at(-1)?.turn.approvedBy?.principalId).toBe(
+				requester.principalId,
+			);
+		});
+	test("an owner's late answer to a reserved legacy prompt produces no confirmation text or release", async () => {
+		const { f, cards } = await withPress(ownerPress, true);
+		const first = required((await f.issue())[0]);
+		f.state.speakerOnly = false;
+		await offer(f, retry);
+		const late = required(cards[0]?.wait).late({
+			kind: "approval",
+			approved: true,
+			by: owner.name,
+			approvedBy: ownerPress,
+		});
+		expect(late).toBeUndefined();
+		await offer(f, { via: "legacy", speaker: owner });
+		expect(f.effects).toEqual([]);
+		f.state.speakerOnly = true;
+		expect(await f.service().read(sam, first.ref)).toEqual(first);
+	});
+	for (const by of [samPress, undefined, ownerPress])
+		test(`a release from before the reservation must still name the requester when spent: ${by?.principalId ?? "anonymous"}`, async () => {
+			const { f, cards } = await withPress(by, true);
+			f.state.speakerOnly = false;
+			await offer(f, retry);
+			expect(
+				required(cards[0]?.wait).late({
+					kind: "approval",
+					approved: true,
+					by: by?.name ?? "unknown",
+					approvedBy: by,
+				}),
+			).toContain(tool);
+			f.state.speakerOnly = true;
+			await (await offer(f)).commit();
+			expect(await f.service().list(ada)).toHaveLength(1);
+			f.state.speakerOnly = false;
+			await offer(f, { via: "legacy", speaker: owner });
+			expect(f.effects.map((e) => e.turn.approvedBy?.principalId)).toEqual(
+				by === ownerPress ? [owner.principalId] : [],
+			);
+		});
+	test("a legacy grant is rechecked after a later hook even if the turn speaker is the requester", async () => {
+		const { f, cards } = await withPress(ownerPress);
+		const first = required((await f.issue())[0]);
+		await f.service().stop(sam, stop(first));
+		const pending = barrier(),
+			release = barrier();
+		f.state.before = async () => {
+			pending.resolve();
+			await release.promise;
+		};
+		f.state.speakerOnly = false;
+		const turn = offer(f, { ...retry, peer: f.peer() });
+		try {
+			await pending.promise;
+			expect(cards.map((c) => c.personal)).toEqual([false]);
+			f.state.speakerOnly = true;
+			expect(await f.service().reissue(sam, first)).toBeDefined();
+		} finally {
+			release.resolve();
+			await turn;
+		}
+		expect(f.effects).toEqual([]);
+	});
+	test("an unrelated ask_user still runs when the managed ledger is unavailable", async () => {
+		let asked = 0;
+		const f = await create(true, false, false, {
+			prompts: () => ({
+				async confirm() {
+					return "expired";
+				},
+				async ask() {
+					asked++;
+					return undefined;
+				},
+			}),
+		});
+		await f.issue();
+		await f.sql`ALTER TABLE approval_operations RENAME TO unavailable_calls`;
+		try {
+			f.core.setResponses([
+				fauxAssistantMessage(
+					[fauxToolCall("ask_user", { questions: [{ question: "Where?" }] })],
+					{ stopReason: "toolUse" },
+				),
+				fauxAssistantMessage("Done."),
+			]);
+			const result = await f
+				.runtime()
+				.runTurn({
+					channel: f.key,
+					speaker: owner,
+					byMessage: true,
+					interactive: true,
+					selection: { id: "ask", tools: ["ask_user"], groups: [] },
+					text: "Ask me.",
+				});
+			expect(result.ok).toBe(true);
+		} finally {
+			await f.sql`ALTER TABLE unavailable_calls RENAME TO approval_operations`;
+		}
+		expect(asked).toBe(1);
+		expect(f.effects).toEqual([]);
 	});
 	test("a missing ledger is not permission or a diagnostic for the model", async () => {
 		const { f, seen } = await make();
