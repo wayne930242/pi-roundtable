@@ -404,6 +404,39 @@ describeDb("opted-in task approvals", () => {
 			).toHaveLength(Number(campaigns));
 		});
 	}
+	async function reserved(
+		h: Awaited<ReturnType<typeof boot>>,
+		request: string,
+	) {
+		const deadline = Date.now() + 3000;
+		for (;;) {
+			const [row] =
+				await h.sql`SELECT pending FROM ledger_turn_requests WHERE request_id=${request}`;
+			if (row || Date.now() >= deadline) return row?.pending;
+			await Bun.sleep(10);
+		}
+	}
+	test("a revoked surface grant cannot commit a ledger dispatch receipt after queue admission", async () => {
+		const h = await boot();
+		const { issue, handle } = await h.prepare();
+		const card = await issue(),
+			decision = press(card);
+		const resume = Promise.withResolvers<void>();
+		const busy = h.queue.run(handle.channel, () => resume.promise);
+		try {
+			await h.api.decide(ada, decision);
+			expect(await reserved(h, decision.requestId)).toBe(true);
+			h.state.canDecide = false;
+		} finally {
+			resume.resolve();
+			await busy;
+		}
+		expect(await h.wait(card, ["stale"])).toBe("stale");
+		expect(h.effects).toHaveLength(0);
+		expect(
+			await h.sql`SELECT 1 FROM ledger_approval_receipts WHERE request_id=${decision.requestId}`,
+		).toHaveLength(0);
+	});
 	test("a queued Stop cannot abort the busy task or spend a reissued sibling", async () => {
 		const h = await boot();
 		const { issue, handle } = await h.prepare();
@@ -413,6 +446,7 @@ describeDb("opted-in task approvals", () => {
 		const decision = press(a);
 		try {
 			await h.api.decide(ada, decision);
+			expect(await reserved(h, decision.requestId)).toBe(true);
 			expect((await h.api.stop(ada, stop(a)))?.phase).toBe("stopped");
 			expect(await handle.stopRequest?.(null)).toBe(false);
 		} finally {
@@ -420,12 +454,14 @@ describeDb("opted-in task approvals", () => {
 			await busy;
 		}
 		const b = required(await h.api.reissue(ada, a));
+		expect(await handle.stopRequest?.(decision.requestId)).toBe(false);
 		expect(b.target).not.toBe(a.target);
 		await h.api.stop(ada, stop(a));
 		await h.api.decide(ada, press(a));
 		await h.api.decide(ada, press(b));
 		expect(await h.wait(b, ["succeeded"])).toBe("succeeded");
 		expect(h.effects).toHaveLength(1);
+		expect(await reserved(h, decision.requestId)).toBe(false);
 	});
 	test("Stop before reservation prevents queue admission; a delayed Stop cannot cancel the next task turn", async () => {
 		const h = await boot();
