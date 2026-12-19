@@ -73,12 +73,16 @@ describeDb("two-slot transaction ownership", () => {
 			release = barrier();
 		const occupied = f.queue.run(f.key, () => release.promise);
 		const admissions: { pid: number; xid: string }[] = [];
+		const request = press(required(b));
 		f.state.check = async (e, tx) => {
 			if (e.kind !== "read" && e.kind !== "decide") return;
 			await tx.unsafe("SET LOCAL idle_in_transaction_session_timeout='1400ms'");
 			const [held] =
 				await tx`SELECT pg_backend_pid() AS pid, pg_current_xact_id()::text AS xid`;
 			admissions.push(held);
+			expect(e.decisionRequestId).toBe(
+				admissions.length >= 3 ? request.requestId : undefined,
+			);
 			if (admissions.length === 1) {
 				reading.resolve();
 				await resume.promise;
@@ -98,7 +102,7 @@ describeDb("two-slot transaction ownership", () => {
 		try {
 			await reading.promise;
 			const locate = spyOn(ApprovalOperationStore.prototype, "locate");
-			const second = peer.decide(sam, press(required(b)));
+			const second = peer.decide(sam, request);
 			try {
 				expect(locate).toHaveBeenCalledTimes(1);
 				await locate.mock.results[0]?.value;
@@ -111,7 +115,9 @@ describeDb("two-slot transaction ownership", () => {
 				if (item.status === "rejected") throw item.reason;
 			expect((await first)?.phase).toBe("open");
 			expect((await second)?.phase).toBe("queued");
-			expect(admissions).toHaveLength(2);
+			// The third check proves the just-approved UUID in the same transaction.
+			expect(admissions).toHaveLength(3);
+			expect(admissions[2]).toEqual(admissions[1]);
 			expect(admissions[0]?.pid).toBe(admissions[1]?.pid);
 			expect(admissions[0]?.xid).not.toBe(admissions[1]?.xid);
 			const [pin] =
@@ -193,18 +199,26 @@ describeDb("exact Stop and commit responses", () => {
 		};
 		let fail = "decide";
 		f.state.check = async (event, tx) => {
-			if (event.kind !== fail) return;
+			if (
+				event.kind !== fail ||
+				(event.kind === "decide" && event.decisionRequestId)
+			)
+				return;
 			await tx`CREATE TEMP TABLE required_proof (id int primary key) ON COMMIT DROP`;
 			await tx`CREATE TEMP TABLE missing_proof (id int REFERENCES required_proof(id) DEFERRABLE INITIALLY DEFERRED) ON COMMIT DROP`;
 			await tx`INSERT INTO missing_proof VALUES (1)`;
 		};
 		try {
-			await expect(api.decide(sam, press(card))).rejects.toThrow();
+			await expect(api.decide(sam, press(card))).rejects.toMatchObject({
+				errno: "23503",
+			});
 			expect(signal).toBeUndefined();
 			expect((await api.read(sam, card.ref))?.phase).toBe("open");
 			fail = "stop";
 			expect((await api.decide(sam, press(card)))?.phase).toBe("queued");
-			await expect(api.stop(sam, stop(card))).rejects.toThrow();
+			await expect(api.stop(sam, stop(card))).rejects.toMatchObject({
+				errno: "23503",
+			});
 			expect(required(signal).aborted).toBe(false);
 			expect((await api.control(sam, card))?.target).toBe(card.target);
 			expect(f.effects).toHaveLength(0);

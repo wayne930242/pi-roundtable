@@ -407,7 +407,12 @@ describe("Stop against a live owner", () => {
 					if (event.kind === "effect") fenced = true;
 				};
 				f.state.named = async () => {
-					if (stage === "fence" && fenced) await wait();
+					// Pause the effect's final lookup, not independent live checks by
+					// readers while this exact invocation is still suspended.
+					if (stage === "fence" && fenced) {
+						fenced = false;
+						await wait();
+					}
 					return [sam.principalId];
 				};
 				f.state.effect = async () => {

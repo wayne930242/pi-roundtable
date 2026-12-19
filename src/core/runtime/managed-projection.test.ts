@@ -150,6 +150,46 @@ describeDb("proof for the projected occurrence", () => {
 		f.state.named = async () => [sam.principalId];
 		expect((await api.read(sam, card.ref))?.phase).toBe("stale");
 	});
+	for (const action of [
+		"open read",
+		"receipt read",
+		"approval",
+		"retry",
+		"reissue",
+	])
+		test(`a delayed ${action} response loses its audience before delivery`, async () => {
+			const f = await fixture(),
+				api = f.service();
+			const card = required((await f.issue())[0]),
+				request = press(card);
+			const release = barrier(),
+				occupied = f.queue.run(f.key, () => release.promise);
+			using hook = commitReplies(f.sql);
+			try {
+				if (action === "receipt read" || action === "retry")
+					await api.decide(sam, request);
+				if (action === "reissue") await api.stop(sam, stop(card));
+				let revoked = false;
+				f.state.check = async (_, tx) => {
+					hook.replies.set(tx, async () => {
+						revoked = true;
+						f.state.named = async () => [];
+					});
+				};
+				const response = action.endsWith("read")
+					? await api.read(sam, card.ref)
+					: action === "reissue"
+						? await api.reissue(sam, card)
+						: await api.decide(sam, request);
+				expect(revoked).toBe(true);
+				expect(response).toBeUndefined();
+			} finally {
+				release.resolve();
+				await occupied;
+				await f.drain();
+			}
+			expect(f.effects).toHaveLength(0);
+		});
 	test("a malformed Stop cannot trigger an unavailable notice", async () => {
 		const f = await fixture(),
 			peer = f.peer().service;
@@ -219,6 +259,72 @@ describeDb("proof for the projected occurrence", () => {
 			expect(closed).toBe(1);
 			expect(f.state.declines).toBe(0);
 		});
+	test("a read which first located an open prompt closes a peer cancellation seen under lock", async () => {
+		const f = await fixture(),
+			api = f.service(),
+			peer = f.peer().service;
+		let closed = 0;
+		f.state.grace = async () => ({
+			prompt: "native:race",
+			expiresAt: Date.now() + 60000,
+			published() {},
+			close() {
+				closed++;
+			},
+		});
+		const card = required((await f.issue(1, true))[0]);
+		const ready = barrier(),
+			resume = barrier();
+		f.state.check = async (e) => {
+			if (e.kind === "read") {
+				ready.resolve();
+				await resume.promise;
+			}
+		};
+		const reading = api.read(sam, card.ref);
+		try {
+			await ready.promise;
+			expect((await peer.stop(sam, stop(card)))?.phase).toBe("cancelled");
+		} finally {
+			resume.resolve();
+		}
+		expect((await reading)?.phase).toBe("cancelled");
+		expect(closed).toBe(1);
+	});
+	test("closing an observed terminal prompt cannot eat the confirmed decline callback", async () => {
+		const f = await fixture(),
+			api = f.service();
+		let closed = 0;
+		f.state.grace = async () => ({
+			prompt: "native:decline",
+			expiresAt: Date.now() + 60000,
+			published() {},
+			close() {
+				closed++;
+			},
+		});
+		const card = required((await f.issue(1, true))[0]);
+		const ready = barrier(),
+			resume = barrier();
+		using hook = commitReplies(f.sql);
+		f.state.check = async (e, tx) => {
+			if (e.kind === "decide")
+				hook.replies.set(tx, async () => {
+					ready.resolve();
+					await resume.promise;
+				});
+		};
+		const decision = api.decide(sam, press(card, "decline"));
+		try {
+			await ready.promise;
+			expect((await api.read(sam, card.ref))?.phase).toBe("declined");
+			expect([closed, f.state.declines]).toEqual([1, 0]);
+		} finally {
+			resume.resolve();
+			await decision;
+		}
+		expect([closed, f.state.declines]).toEqual([1, 1]);
+	});
 	test("disposing an executor retires queued jobs without waiting for unrelated work", async () => {
 		const f = await fixture(),
 			card = required((await f.issue())[0]),
