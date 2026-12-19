@@ -34,9 +34,18 @@ describeDb("opted-in task approvals", () => {
 		shutdown = undefined;
 	});
 	async function boot(campaigns = true, optIn = true) {
-		const f = await fixture();
+		const f = await fixture(true, false, true);
 		const api = f.service(),
 			runtime = f.runtime();
+		const register = api.register.bind(api);
+		api.register = (source) =>
+			register({
+				...source,
+				async check(tx, call, event) {
+					await f.state.check(event, tx);
+					return source.check(tx, call, event);
+				},
+			});
 		const team = crypto.randomUUID();
 		const login = { provider: "desk", subject: "8" };
 		f.state.named = async () => [ada.principalId];
@@ -110,7 +119,7 @@ describeDb("opted-in task approvals", () => {
 			f.core.setResponses([
 				fauxAssistantMessage(
 					Array.from({ length: count }, () =>
-						fauxToolCall(f.spec.name, { items: '["a","b"]' }),
+						fauxToolCall(f.spec.name, { items: ["a", "b"] }),
 					),
 					{ stopReason: "toolUse" },
 				),
@@ -332,24 +341,13 @@ describeDb("opted-in task approvals", () => {
 		const { handle, history } = await h.prepare();
 		let attempts = 0;
 		using replies = commitReplies(h.serviceSql);
-		const begin = h.serviceSql.begin;
-		h.serviceSql.begin = new Proxy(begin, {
-			apply(start, context, [work]) {
-				return Reflect.apply(start, context, [
-					async (tx: TransactionSQL) => {
-						const value = await work(tx);
-						const [published] =
-							await tx`SELECT 1 FROM approval_operations WHERE scope_id=${handle.channel} AND xmin=pg_current_xact_id()::xid`;
-						if (published)
-							replies.replies.set(tx, async () => {
-								attempts++;
-								throw new Error("lost publication reply");
-							});
-						return value;
-					},
-				]);
-			},
-		});
+		h.state.check = async (event, tx) => {
+			if (event.kind === "publish")
+				replies.replies.set(tx, async () => {
+					attempts++;
+					throw new Error("lost publication reply");
+				});
+		};
 		h.script(2);
 		const answer = await handle.run("deliver");
 		expect(answer).toMatchObject({
