@@ -475,7 +475,7 @@ describeDb("a managed personal request reserves only its operation", () => {
 			const bits = next() >>> 16;
 			if (bits & 1) f.restart();
 			const actor = bits & 2 ? owner : member;
-			const extra = ["a", `b\u0000\n\\"圓桌:${bits}`];
+			const extra = ["a", `b\u0000\n\\"é🧭:${bits}`];
 			const calls = bits & 4 ? [same, extra] : [extra, same];
 			f.state.held = false;
 			await (
