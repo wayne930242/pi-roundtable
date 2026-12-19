@@ -12,7 +12,7 @@ export function confirmationGateExtension(
 	gate: ConfirmationGate,
 	slot?: PromptSlot,
 	turnOf?: (signal: AbortSignal) => ToolTurn,
-	exact?: ExactSource,
+	exact?: ExactSource | ((tool: string) => ExactSource | undefined),
 ): ExtensionFactory {
 	return (pi) => {
 		/** Calls a card's approval released, until their results are back. */
@@ -41,9 +41,20 @@ export function confirmationGateExtension(
 				? { toolTurn: turnOf, ...(ctx.signal ? { signal: ctx.signal } : {}) }
 				: undefined;
 			let decision: Awaited<ReturnType<ConfirmationGate["decide"]>>;
+			const managed =
+				typeof exact === "function" ? exact(event.toolName) : exact;
+			if (managed && event.toolName === managed.tool) {
+				try {
+					return await exactHeld(gate, managed, event, ctx.signal);
+				} catch {
+					// Never include a server proof, database error or adapter diagnostic in model input.
+					return {
+						block: true,
+						reason: "The held operation is unavailable. It did not run.",
+					};
+				}
+			}
 			try {
-				if (exact && event.toolName === exact.tool)
-					return await exactHeld(gate, exact, event, ctx.signal);
 				decision = await gate.decide(
 					event.toolName,
 					event.input as Record<string, unknown>,

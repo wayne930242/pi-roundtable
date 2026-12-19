@@ -75,8 +75,11 @@ async function stillQuiet(
 }
 
 async function hasHold(host: LedgerHost, task: Candidate) {
+	const { runtime } = host.server;
 	for (const id of task.conversations) {
-		if (await host.server.runtime.heldActions(taskChannel(id))) return true;
+		const key = taskChannel(id);
+		if (await (runtime.hasHeldActions?.(key) ?? runtime.heldActions(key)))
+			return true;
 	}
 	return false;
 }
@@ -138,9 +141,19 @@ export function archiveSweep(
 					if (queue.closed) return;
 					for (const id of task.conversations) {
 						const key = taskChannel(id);
-						if (queue.size(key) || host.server.runtime.pendingConfirmation(key))
+						const { runtime } = host.server;
+						if (
+							runtime.hasHeldActions
+								? await runtime.hasHeldActions(key, tx)
+								: runtime.pendingConfirmation(key)
+						)
 							return;
 					}
+					if (
+						queue.closed ||
+						task.conversations.some((id) => queue.size(taskChannel(id)))
+					)
+						return;
 					const archived = await applyChange(
 						tx,
 						host,

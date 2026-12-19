@@ -1,4 +1,5 @@
 import type { Speaker } from "../identity/speakers.ts";
+import type { ManagedOrigin } from "../plugin-api/managed-approvals.ts";
 import type { TurnAttachments } from "./attachment.ts";
 import type { ClientPort } from "./client.ts";
 import type { ChannelKey } from "./conversation.ts";
@@ -14,6 +15,8 @@ export type TurnConversation =
 	| { visibility: "shared" };
 
 export interface TurnRequest {
+	/** A single-use server handle, issued by this runtime for the originating producer. */
+	approvalOrigin?: ManagedOrigin;
 	/** Where the turn's message arrived and its attachments are saved. */
 	channel: ChannelKey;
 	/** The caller's choice of tools for the turn, such as an agent's union. */

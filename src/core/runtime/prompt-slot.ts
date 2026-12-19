@@ -122,6 +122,11 @@ export class PromptSlot {
 		return this.#waited + (this.#open > 0 ? now - this.#openSince : 0);
 	}
 
+	/** A typed approval handoff uses the same interim flush and budget as a native card. */
+	waitForApproval<T>(ask: () => Promise<T>): Promise<T> {
+		return this.#waiting(ask);
+	}
+
 	async #waiting<T>(ask: () => Promise<T>): Promise<T> {
 		await this.#beforeCard?.();
 		if (this.#open++ === 0) this.#openSince = Date.now();

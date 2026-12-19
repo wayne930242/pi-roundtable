@@ -3860,6 +3860,33 @@ Every question card, single or several questions, has a **Cancel** button beside
 Open cards live in memory: after a restart, pressing one replies, to the presser alone, that it is no longer valid and to ask again.
 A press answers Discord before it reads anything that can take a while, since Discord drops a press that gets no answer within three seconds ("This interaction failed"): a control that opens a form ("Write answer…", "Other…", a questionnaire's form) shows it at once, and the form's submission is checked against the card's audience, so someone the card is not for may open the form but is refused, ephemerally, when they submit it, and their answer changes nothing; every other press (Approve, Decline, Cancel, a menu pick, `Submit`) is deferred first and then checked. The thread a late answer's turn reports is the one read when the card was posted. Each press logs one debug line, `card press`, with `cardId`, `action` and `firstResponseMs` (the milliseconds to its first answer to Discord), never what was answered.
 
+#### One decision for one registered tool call: `ManagedApprovals`
+
+The built-in Pi runtime can hold two calls with identical inputs separately, even from the same turn.
+An approval releases only the chosen call, in its original session, without sending a message or asking a model to repeat it.
+`pendingConfirmation` and `heldActions` still return only the calls a message can confirm.
+For status, `hasHeldActions` also counts managed calls, including those waiting for the turn to commit.
+
+A producer opts in twice: register a `ManagedSource` with `runtime.managedApprovals.register(source)`, then pass the registered producer's `begin({ turnId, proof })` result as `TurnRequest.approvalOrigin` for one turn.
+Use a non-secret lookup key for `proof`.
+Call `commit()` on that `ManagedOrigin` only after both the turn and its own history or lease have committed successfully; otherwise call `discard()`.
+The runtime publishes nothing before commit.
+A source can hand off a pending native prompt through `grace`: `ManagedGrace.published` supplies the exact reference for a late answer or Stop, and `close` retires the prompt without sending a message.
+
+Register only `defineTool` calls with a single `tool:<name>` hold whose effective target, provider and policy the source can verify again.
+`resolve` supplies that `ManagedBinding` for each `ManagedCall`.
+`check` locks the origin in the supplied transaction, verifies the original speaker, requester and any batch restrictions, and derives `ManagedAccess` for the requested `ManagedCheck` from the authenticated server session.
+Keep `current()` valid after the transaction: the runtime checks it again before an effect.
+For `approval: "speaker"`, only the original requester may approve or decline, and the tier and named approver rules still apply.
+A source must prove Stop authority separately.
+
+Use `list` and `read` with the server session to obtain `ManagedCard` views.
+A decision takes the card's `ManagedRef` (`ref` and `generation`), a fresh request UUID and a choice; Stop also needs the exact `target` the authorized view returned.
+An approval receipt records a choice, not a successful effect.
+The runtime never retries an uncertain dispatch.
+After Stop, `reissue` can give an undispatched, still valid durable call a new reference and control, but it cannot extend the original deadline or carry over approval.
+Only set `rebind` when the source can reconstruct the call and its hooks after restart; the runtime never revives a native prompt from history.
+
 #### Several questions on one card: `questionnaire` and `AskSupport`
 
 `ask_user` takes one to four questions in one call (`questions`; a whitespace-only question is refused), each with an optional short `header`, options with an optional `description` and markdown `preview`, `multi`, and `allow_other` (true by default in this form, so every question takes a written answer too), and the person may add a note on the whole set. The older single-question arguments (`question`, `options`, `multi`, `allow_other`) still work and read as one question with `allow_other` false; double-encoded `questions` and `options` values are decoded. A call that breaks `QUESTIONNAIRE_LIMITS` (the table of every limit: four questions, a header of 30 characters, 25 options, 100 characters for a label or description, 1,500 characters for a lone question and 3,000 for the questions and headers of a set, 1,200 characters per preview and 10,000 in all, 1,000 for an answer of their own or the note) is refused to the model with the reason and posts no card. `validateQuestionnaire` gives the reason. Since 0.20 the same option label twice in a question, or the same question twice in a call, is refused for every call; 0.19 accepted both.
@@ -5187,6 +5214,16 @@ Import from the entries listed below; source area files are internal.
 | `MAX_HELPER_PRESETS` | `pi-roundtable` | value |
 | `MODES` | `pi-roundtable` | value |
 | `MEMORY_KINDS` | `pi-roundtable` | value |
+| `ManagedAccess` | `pi-roundtable` | type |
+| `ManagedApprovals` | `pi-roundtable` | type |
+| `ManagedBinding` | `pi-roundtable` | type |
+| `ManagedCall` | `pi-roundtable` | type |
+| `ManagedCard` | `pi-roundtable` | type |
+| `ManagedCheck` | `pi-roundtable` | type |
+| `ManagedGrace` | `pi-roundtable` | type |
+| `ManagedOrigin` | `pi-roundtable` | type |
+| `ManagedRef` | `pi-roundtable` | type |
+| `ManagedSource` | `pi-roundtable` | type |
 | `MemberJoinedEvent` | `pi-roundtable` | type |
 | `Memory` | `pi-roundtable` | type |
 | `MemoryError` | `pi-roundtable` | value |

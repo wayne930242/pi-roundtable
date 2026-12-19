@@ -14,6 +14,8 @@ import { canonicalJson } from "./held-calls.ts";
 export interface HoldTurn {
 	/** An exact continuation cannot use a generic description or fallback audience. */
 	exact?: true;
+	/** A complete exact lookup found no hold, distinct from a failed lookup. */
+	unheld?(): void;
 	/** Aborts when the turn stops; a call being described then opens no card. */
 	signal?: AbortSignal;
 	/** The turn a hold receives, with `signal` as the signal that ends its wait. */

@@ -384,6 +384,18 @@ export type {
 	HoldRule,
 } from "./core/plugin-api/holds.ts";
 export type {
+	ManagedAccess,
+	ManagedApprovals,
+	ManagedBinding,
+	ManagedCall,
+	ManagedCard,
+	ManagedCheck,
+	ManagedGrace,
+	ManagedOrigin,
+	ManagedRef,
+	ManagedSource,
+} from "./core/plugin-api/managed-approvals.ts";
+export type {
 	ActionEvent,
 	AgentTools,
 	Contribution,

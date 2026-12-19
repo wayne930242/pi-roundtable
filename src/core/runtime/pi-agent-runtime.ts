@@ -1,8 +1,6 @@
 import { rmSync } from "node:fs";
-import {
-	type ModelRuntime,
-	SessionManager,
-} from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import type { TransactionSQL } from "bun";
 import {
 	discardConversationFiles,
 	ownerAttachmentDir,
@@ -33,15 +31,12 @@ import { confirmedTurnText } from "./extensions/confirmation-gate.ts";
 import { loadsMemory } from "./extensions/private-memory.ts";
 import { missingToolsError } from "./extensions/self-compact-guard.ts";
 import { interimPoster } from "./interim-text.ts";
+import { ManagedRuntime } from "./managed-approvals.ts";
+import type { Stage } from "./managed-origin.ts";
 import { preflightTools } from "./preflight-tools.ts";
 import { PromptSlot } from "./prompt-slot.ts";
-import { carriesMemory } from "./reader-history.ts";
 import { type RunningTurn, runningTurn, turnInput } from "./running-turn.ts";
-import type {
-	ChannelSession,
-	PiAgentRuntimeOptions,
-	TurnMessage,
-} from "./runtime-types.ts";
+import type { ChannelSession, PiAgentRuntimeOptions } from "./runtime-types.ts";
 import { archiveSessions } from "./session-archive.ts";
 import {
 	memoryReader,
@@ -49,6 +44,7 @@ import {
 	turnAddressee,
 } from "./session-conversation.ts";
 import { SessionFactory } from "./session-factory.ts";
+import { sessionDeps } from "./session-factory-deps.ts";
 import { promptImages, SteerableRun } from "./steerable-run.ts";
 import { taskProgress } from "./task-progress.ts";
 import { thinkingLevel } from "./thinking-level.ts";
@@ -57,7 +53,7 @@ import { type ToolTiers, toolTiers } from "./tool-tiers.ts";
 import { transcriptOf, turnAnswer, unspokenTurn } from "./turn-answer.ts";
 import type { TurnBudget } from "./turn-budget.ts";
 import { promptFailed, turnLimits } from "./turn-limits.ts";
-import { progressReporter } from "./turn-progress.ts";
+import { observeTurn } from "./turn-progress.ts";
 import { selectTurn } from "./turn-selection.ts";
 import { wrapUpTurn } from "./turn-wrapup.ts";
 import { promptTask, workerReport } from "./worker-task.ts";
@@ -75,10 +71,10 @@ const STOPPED = "stopped by the owner";
 // pi-lens-ignore: large-class — pi-roundtable batches 2b and 4 move tools, dispatch, and routing out of it
 export class PiAgentRuntime implements AgentRuntime {
 	readonly #options: PiAgentRuntimeOptions;
-	readonly #modelRuntime: ModelRuntime;
 	readonly #tiers: ToolTiers;
 	readonly #factory: SessionFactory;
 	readonly #sessions: ConversationSessions;
+	readonly managedApprovals?: ManagedRuntime;
 	/** The tier, speaker, origin and client of each conversation's running turn. */
 	readonly #turns = new Map<ChannelKey, RunningTurn>();
 	/** Each conversation's turn in progress, which the owner may steer or stop. */
@@ -91,29 +87,22 @@ export class PiAgentRuntime implements AgentRuntime {
 	constructor(options: PiAgentRuntimeOptions) {
 		bindTodoRuntime(this);
 		this.#options = options;
-		this.#modelRuntime = options.modelRuntime;
 		this.#tiers = options.toolTiers ?? toolTiers();
-		this.#factory = new SessionFactory(options, {
-			turn: (channel) => this.#turns.get(channel),
-			formatting: (channel) => {
-				const reply = this.#turns.get(channel)?.channel;
-				return reply === undefined ? undefined : options.formatting?.(reply);
-			},
-			// The running turn's own channel, looked up when the model asks; no turn, no reader.
-			channelAttachment: (channel) => (request) => {
-				const reply = this.#turns.get(channel)?.channel;
-				return reply === undefined
-					? undefined
-					: options.channelAttachment?.(reply, request);
-			},
-			withholdsMemory: (channel) => this.#turns.get(channel)?.withheld === true,
-			runTask: (scope, task) => this.#runTask(scope, task),
-		});
+		const deps = sessionDeps(options, this.#turns, this.#runTask.bind(this));
+		this.#factory = new SessionFactory(options, deps);
 		this.#sessions = new ConversationSessions(
 			options,
 			this.#factory,
 			this.#tiers,
 		);
+		if (options.managed)
+			this.managedApprovals = new ManagedRuntime({
+				options,
+				sessions: this.#sessions,
+				factory: this.#factory,
+				tiers: this.#tiers,
+				turns: this.#turns,
+			});
 	}
 
 	/** Resolves the model and required tools in throwaway shared and private sessions, without a turn. */
@@ -128,8 +117,17 @@ export class PiAgentRuntime implements AgentRuntime {
 		if (missing.length > 0) throw missingToolsError(missing);
 	}
 
-	// pi-lens-ignore: high-complexity, high-fan-out, mixed-async-styles — one turn's lifecycle end to end; batch 4 splits it with the channel router
 	async runTurn(input: TurnRequest): Promise<TurnResult> {
+		if (!input.approvalOrigin) return this.#runTurn(input);
+		if (!this.managedApprovals)
+			throw new AgentRunError("Managed approvals unavailable");
+		return this.managedApprovals.origins.run(input, (stage) =>
+			this.#runTurn(input, stage),
+		);
+	}
+
+	// pi-lens-ignore: high-complexity, high-fan-out, mixed-async-styles — one turn's lifecycle end to end; batch 4 splits it with the channel router
+	async #runTurn(input: TurnRequest, stage?: Stage): Promise<TurnResult> {
 		const request = turnInput(input);
 		const { logger } = this.#options;
 		if (!request.speaker) return unspokenTurn();
@@ -171,7 +169,7 @@ export class PiAgentRuntime implements AgentRuntime {
 			return { ok: false, error: new AgentRunError(bridgeRefused) };
 		const level = await thinkingLevel(
 			{
-				modelRuntime: this.#modelRuntime,
+				modelRuntime: this.#options.modelRuntime,
 				effort: this.#options.effort,
 				policy: this.#options.effortPolicy,
 				judged: this.#sessions.judged,
@@ -201,38 +199,27 @@ export class PiAgentRuntime implements AgentRuntime {
 		const turn = runningTurn(request, tier, withheld);
 		this.#turns.set(key, turn);
 		selection.activate(who);
-		// Collected as they end: a compaction during the turn shortens session.messages.
-		const turnMessages: TurnMessage[] = [];
-		const toolCalls: string[] = [];
 		// Text written before the final answer is posted as the turn goes; the final reply stays the caller's.
 		const interim = interimPoster(request, this.#options);
 		// The caller's live view: the text as it streams and each tool, never the thinking.
 		const slot = this.#sessions.slot(key);
-		// Its time limit, not counting time waiting on the owner's cards, follows what it does to say why it fired.
+		const abort = () => {
+			stage?.abort.abort();
+			guard.abort();
+		};
 		const limits = turnLimits(
 			this.#options,
 			slot,
 			request.channel,
-			() => guard.abort(),
+			abort,
 			request.timeLimitMs,
 		);
-		const progress = request.progress
-			? progressReporter(request.progress, {
-					refusalOf: (id) => slot.refusalOf(id),
-				})
-			: undefined;
-		const unsubscribe = session.subscribe((event) => {
-			progress?.observe(event);
-			limits.observe(event);
-			if (event.type === "tool_execution_start") {
-				toolCalls.push(event.toolName);
-				interim?.toolStart(event.toolName);
-			}
-			if (event.type === "message_end") {
-				if (carriesMemory(event.message)) markPrivateMemory();
-				turnMessages.push(event.message);
-				interim?.messageEnd(event.message);
-			}
+		const { turnMessages, toolCalls, close } = observeTurn(session, {
+			progress: request.progress,
+			slot,
+			limits,
+			interim,
+			markPrivateMemory,
 		});
 		slot.bind(
 			request.interactive
@@ -257,11 +244,12 @@ export class PiAgentRuntime implements AgentRuntime {
 		const running = new SteerableRun(
 			session,
 			() => request.steerable === true && !gate.pending() && !budget.capped(),
-			() => guard.abort(),
+			abort,
 		);
 		this.#running.set(key, running);
 
 		try {
+			stage?.bind(request, channelSession, slot);
 			const attachments = request.attachments ?? NO_ATTACHMENTS;
 			const text =
 				request.confirmed && pending && pending.calls.length > 0
@@ -290,8 +278,7 @@ export class PiAgentRuntime implements AgentRuntime {
 			budget.cancel();
 			guard.release();
 			slot.unbind();
-			unsubscribe();
-			progress?.close();
+			close();
 			await interim?.flush();
 			await wrapUpTurn({
 				key,
@@ -434,7 +421,8 @@ export class PiAgentRuntime implements AgentRuntime {
 		}
 	}
 
-	#forget(channel: ChannelKey): Promise<void> {
+	async #forget(channel: ChannelKey): Promise<void> {
+		await this.managedApprovals?.forget(channel);
 		const turn = this.#turns.get(channel);
 		if (turn) turn.progress = undefined;
 		return this.#sessions.forget(channel);
@@ -483,6 +471,18 @@ export class PiAgentRuntime implements AgentRuntime {
 		return this.#sessions.held(session);
 	}
 
+	async hasHeldActions(
+		channel: ChannelKey,
+		tx?: TransactionSQL,
+	): Promise<boolean> {
+		return (
+			!!(tx
+				? this.pendingConfirmation(channel)
+				: await this.heldActions(channel)) ||
+			!!(await this.managedApprovals?.has(channel, tx))
+		);
+	}
+
 	async recentTranscript(
 		channel: ChannelKey,
 		limit: number,
@@ -493,6 +493,7 @@ export class PiAgentRuntime implements AgentRuntime {
 	}
 
 	dispose(): void {
+		this.managedApprovals?.dispose();
 		for (const turn of this.#turns.values()) turn.progress = undefined;
 		this.#sessions.dispose();
 	}

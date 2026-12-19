@@ -4,10 +4,12 @@ import type {
 	ExtensionFactory,
 	ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
+import type { SQL } from "bun";
 import type {
 	ChannelAttachmentBytes,
 	ChannelAttachmentRequest,
 } from "../contract/channel-attachment.ts";
+import type { QueuePort } from "../contract/channels.ts";
 import type { ImageDrawer } from "../contract/providers.ts";
 import type { AgentSessions, LoadedSkill } from "../contract/runtime.ts";
 import type { ChannelKey } from "../domain/conversation.ts";
@@ -36,6 +38,7 @@ import type { RunnerSessions } from "../runner/runner-session.ts";
 import type { RunnerBinding } from "../runner/runner-tools.ts";
 import type { ShellEnv } from "../shared/child-env.ts";
 import { secretMaskExtension } from "../shared/secret-mask.ts";
+import type { ExactSource } from "./extensions/exact-held.ts";
 import type { MemoryDraws } from "./extensions/private-memory.ts";
 import type { PendingConfirmationStore } from "./pending-confirmation-store.ts";
 import { scopedCalls } from "./tool-call-scope.ts";
@@ -52,6 +55,8 @@ export type CompactionEnd = Extract<
 export const TRANSCRIPT_ENTRY_CHARS = 1000;
 
 export interface PiAgentRuntimeOptions {
+	/** No source is active until a producer registers and supplies its turn handle. */
+	managed?: { database(): SQL; queue: Pick<QueuePort, "run"> };
 	/**
 	 * The primary owner, by their principal id: their conversations' prompts and tool results name
 	 * them as configured, and the host's own turns address them.
@@ -261,6 +266,11 @@ export interface WorkerScope {
 }
 
 export interface ChannelSession {
+	/** Bound only during an opted-in turn or its single queued continuation. */
+	managed?: {
+		context: SessionContext;
+		find?: (tool: string) => ExactSource | undefined;
+	};
 	/** Whether the session was built with the workspace used by attach_file. */
 	hasWorkspace: boolean;
 	session: AgentSession;

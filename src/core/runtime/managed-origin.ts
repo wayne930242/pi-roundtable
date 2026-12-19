@@ -1,0 +1,240 @@
+import type { ChannelKey, TurnResult } from "../domain/conversation.ts";
+import type { TurnRequest } from "../domain/ports.ts";
+import { isTaskHelperChannel, isTodoChannel } from "../domain/task-channel.ts";
+import type {
+	ManagedBinding,
+	ManagedCall,
+	ManagedGrace,
+	ManagedOrigin,
+	ManagedSource,
+} from "../plugin-api/managed-approvals.ts";
+import { checkedBinding, InvalidOperation } from "./approval-record.ts";
+import type {
+	ExactEvidence,
+	ExactHold,
+	ExactSource,
+} from "./extensions/exact-held.ts";
+import { CONFIRMATION_TTL_MS } from "./extensions/held-calls.ts";
+import {
+	captureBinding,
+	type HoldBinding,
+	managedSource,
+} from "./managed-record.ts";
+import type { PromptSlot } from "./prompt-slot.ts";
+import type { ChannelSession } from "./runtime-types.ts";
+
+export interface Captured {
+	binding: HoldBinding;
+	hold: ExactHold;
+	policy: ExactEvidence["policy"];
+	grace?: ManagedGrace;
+}
+
+export function closeGrace(grace?: ManagedGrace) {
+	try {
+		grace?.close();
+	} catch {
+		/* The native presenter cannot keep a grant alive. */
+	}
+}
+
+/** A handle is accepted by identity, once, and cannot be committed until runTurn and
+ * its session lease both succeeded. Only status queries see the staged calls. */
+export class ManagedOrigins {
+	readonly #unused = new WeakMap<ManagedOrigin, Stage>();
+	readonly #pending = new Set<Stage>();
+	readonly #publish: (calls: Captured[], signal: AbortSignal) => Promise<void>;
+	constructor(
+		publish: (calls: Captured[], signal: AbortSignal) => Promise<void>,
+	) {
+		this.#publish = publish;
+	}
+
+	begin(
+		source: ManagedSource,
+		locator: { turnId: string; proof: string },
+	): ManagedOrigin {
+		const stage = new Stage(source, locator.turnId, locator.proof);
+		const handle: ManagedOrigin = Object.freeze({
+			commit: async () => {
+				if (!stage.ready || !this.#pending.has(stage))
+					throw new InvalidOperation();
+				stage.ready = false;
+				try {
+					await this.#publish(stage.calls, stage.abort.signal);
+				} catch (error) {
+					this.#discard(stage);
+					throw error;
+				}
+				this.#pending.delete(stage);
+				stage.calls.length = 0;
+			},
+			discard: () => {
+				this.#unused.delete(handle);
+				this.#discard(stage);
+			},
+		});
+		this.#unused.set(handle, stage);
+		return handle;
+	}
+	async run(
+		request: TurnRequest,
+		run: (stage: Stage) => Promise<TurnResult>,
+	): Promise<TurnResult> {
+		const handle = request.approvalOrigin;
+		const stage = handle && this.#unused.get(handle);
+		const key = request.agent?.session ?? request.channel;
+		if (
+			!stage ||
+			!handle ||
+			request.client ||
+			isTodoChannel(key) ||
+			isTaskHelperChannel(key)
+		)
+			throw new InvalidOperation();
+		this.#unused.delete(handle);
+		stage.key = key;
+		this.#pending.add(stage);
+		try {
+			const result = await run(stage);
+			if (result.ok && !stage.abort.signal.aborted) stage.ready = true;
+			return result;
+		} finally {
+			stage.detach?.();
+			if (!stage.ready) this.#discard(stage);
+		}
+	}
+	has(key: ChannelKey) {
+		return [...this.#pending].some(
+			(stage) =>
+				stage.key === key &&
+				stage.calls.some(
+					({ binding, policy, grace }) =>
+						binding.expiresAt > Date.now() &&
+						!policy.supersede?.aborted &&
+						!grace?.withdraw?.aborted,
+				),
+		);
+	}
+	forget(key?: ChannelKey) {
+		for (const stage of this.#pending)
+			if (key === undefined || stage.key === key) this.#discard(stage);
+	}
+	#discard(stage: Stage) {
+		if (!this.#pending.delete(stage)) return;
+		stage.abort.abort();
+		for (const { hold, grace } of stage.calls.splice(0)) {
+			hold.stop();
+			closeGrace(grace);
+		}
+	}
+}
+
+export class Stage {
+	readonly abort = new AbortController();
+	readonly calls: Captured[] = [];
+	ready = false;
+	key?: ChannelKey;
+	detach?: () => void;
+	readonly #source: ManagedSource;
+	readonly #turnId: string;
+	readonly #proof: string;
+	constructor(source: ManagedSource, turnId: string, proof: string) {
+		if (!turnId.trim() || !proof.trim()) throw new InvalidOperation();
+		this.#source = source;
+		this.#turnId = turnId;
+		this.#proof = proof;
+	}
+	bind(request: TurnRequest, cs: ChannelSession, slot: PromptSlot) {
+		const port = cs.managed;
+		if (!port || port.find || !this.key) throw new InvalidOperation();
+		const { context } = port;
+		const source = this.#source;
+		const { channel, agent, origin, provenance, selection, speaker } = request;
+		const conversation =
+			cs.conversation.visibility === "private"
+				? {
+						visibility: "private" as const,
+						principalId: cs.conversation.principalId,
+					}
+				: { visibility: "shared" as const };
+		const base = structuredClone({
+			channel,
+			session: this.key,
+			speaker,
+			selection,
+			conversation,
+			kind: request.kind ?? "owner",
+			turnId: this.#turnId,
+			proof: this.#proof,
+			...(agent ? { agent } : {}),
+			...(origin ? { origin } : {}),
+			...(provenance ? { provenance } : {}),
+		});
+		this.detach = () => {
+			port.find = undefined;
+		};
+		port.find = (tool): ExactSource | undefined => {
+			if (!source.tools.includes(tool)) return;
+			const occurrence = crypto.randomUUID();
+			const heldAt = Date.now();
+			let initial: ManagedBinding | undefined;
+			const callOf = (input: ManagedCall["input"]): ManagedCall =>
+				structuredClone({ ...base, tool, input, occurrence });
+			return {
+				tool,
+				context,
+				registration: `<inline:tool:${tool}>`,
+				session: () => cs.session,
+				allowUnheld: true,
+				resolve: (input) => {
+					const proof = source.resolve(callOf(input));
+					if (!proof) return;
+					initial ??= structuredClone(proof);
+					return { ...proof, selection: base.selection.id };
+				},
+				// A staged handle is not a grant. Only the committed queue can bind an executor.
+				admits: () => false,
+				observe: () => {},
+				capture: async (hold, _, evidence) => {
+					if (!initial || this.abort.signal.aborted)
+						throw new InvalidOperation();
+					const call = callOf(evidence.input);
+					const handoff = request.interactive && source.grace;
+					const grace = handoff
+						? await slot.waitForApproval(() =>
+								handoff(structuredClone(call), this.abort.signal),
+							)
+						: undefined;
+					try {
+						if (
+							this.abort.signal.aborted ||
+							grace?.withdraw?.aborted ||
+							evidence.policy.supersede?.aborted
+						)
+							throw new InvalidOperation();
+						const binding = checkedBinding(
+							managedSource,
+							captureBinding(
+								source,
+								call,
+								initial,
+								cs,
+								evidence,
+								heldAt,
+								Math.min(hold.expiresAt, heldAt + CONFIRMATION_TTL_MS),
+								grace,
+								request.timeLimitMs,
+							),
+						);
+						this.calls.push({ binding, hold, grace, policy: evidence.policy });
+						slot.refuse(evidence.call.id, grace ? "pending" : "held");
+					} catch (error) {
+						closeGrace(grace);
+						throw error;
+					}
+				},
+			};
+		};
+	}
+}

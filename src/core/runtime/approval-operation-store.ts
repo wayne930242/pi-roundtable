@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import type { TransactionSQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
 import { type ApprovalEvent, nextPhase } from "./approval-flow.ts";
 import {
 	type Binding,
@@ -128,6 +128,26 @@ export class ApprovalOperationStore<P extends object> {
 		return rows
 			.map((row) => operation(this.#source, row))
 			.filter((op) => op.binding.scope.generation === generation);
+	}
+
+	/** Non-authoritative locators. Acquire the source's lock before read/decide/stop. */
+	async locate(sql: SQL | TransactionSQL, ref: string) {
+		if (
+			typeof ref !== "string" ||
+			!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(ref)
+		)
+			return;
+		const [row]: OperationRow[] =
+			await sql`SELECT * FROM approval_operations WHERE source=${this.#source.name} AND source_version=${this.#source.version} AND ref=${ref}`;
+		if (row) return operation(this.#source, row);
+	}
+
+	async candidates(sql: SQL | TransactionSQL, scope?: string) {
+		const rows: OperationRow[] =
+			await sql`SELECT * FROM approval_operations WHERE source=${this.#source.name} AND source_version=${this.#source.version}
+			AND (${scope ?? null}::text IS NULL OR scope_id=${scope ?? null}) AND phase IN ('open','queued','dispatched','stopping')
+			AND (dispatched OR expires_at > clock_timestamp()) ORDER BY ref`;
+		return rows.map((row) => operation(this.#source, row));
 	}
 
 	/** Read and lock one exact occurrence; never fall back to a newer one. */

@@ -1,7 +1,7 @@
 import type { QueuePort } from "../contract/channels.ts";
 import type { ChannelKey } from "../domain/conversation.ts";
 import type { Logger } from "../kernel/log.ts";
-import type { AgentTurnRunner } from "./agent-ports.ts";
+import { type AgentTurnRunner, waitingForApproval } from "./agent-ports.ts";
 import { isHelper } from "./agent-rules.ts";
 import type { PgAgentStore } from "./agent-store.ts";
 import type { TeamPlaces } from "./team-places.ts";
@@ -9,7 +9,7 @@ import type { TeamPlaces } from "./team-places.ts";
 export interface HelperWorkOptions {
 	store: Pick<PgAgentStore, "agent" | "group" | "setFinished">;
 	queue: Pick<QueuePort, "size">;
-	runtime: () => Pick<AgentTurnRunner, "heldActions">;
+	runtime: () => Pick<AgentTurnRunner, "heldActions" | "hasHeldActions">;
 	/** Where the temp knight is: its stored place, such as a Discord thread, and its room on each surface that hosts rooms. */
 	places: Pick<TeamPlaces, "keysOf" | "scopeOf">;
 	/** Called after a temp knight's state changed, so the pages and the dashboard redraw. */
@@ -81,7 +81,7 @@ export class HelperWork {
 		if (keys.some((key) => queue.size(key) > 1)) return true;
 		const runtime = this.#options.runtime();
 		for (const key of keys)
-			if (await runtime.heldActions(places.scopeOf(agent, key).session))
+			if (await waitingForApproval(runtime, places.scopeOf(agent, key).session))
 				return true;
 		return false;
 	}

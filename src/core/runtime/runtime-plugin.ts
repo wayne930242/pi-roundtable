@@ -202,6 +202,10 @@ export function runtimePlugin(
 						}),
 					)
 				: new PiAgentRuntime({
+						managed: {
+							database: () => context.database(),
+							queue: context.queue,
+						},
 						owner: options.owner,
 						// Read at every turn that names no conversation, after every plugin set up.
 						conversationOf: async (key) => {

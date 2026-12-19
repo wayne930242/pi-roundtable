@@ -1,3 +1,4 @@
+import type { TransactionSQL } from "bun";
 import type { TurnAttachments } from "../domain/attachment.ts";
 import type {
 	ChannelKey,
@@ -11,6 +12,7 @@ import type { AgentTurnScope } from "../domain/sessions.ts";
 import type { Speaker } from "../identity/speakers.ts";
 import type { PromptScope, Prompts } from "../interactions/prompts.ts";
 import type { Logger } from "../kernel/log.ts";
+import type { ManagedApprovals } from "../plugin-api/managed-approvals.ts";
 import type { HostEnv, LinkedSessions } from "../plugin-api/plugin.ts";
 import type { ToolTiers } from "../runtime/tool-tiers.ts";
 import type {
@@ -33,6 +35,13 @@ export interface ContextUse {
  * replaces the whole runtime by filling the `runtime` provider slot; the default runs Pi.
  */
 export interface AgentRuntime {
+	/** Exact approvals are independent of the legacy text-judge batch. */
+	readonly managedApprovals?: ManagedApprovals;
+	/** Status only, including staged holds. Pass the ledger lock's transaction for the final check. */
+	hasHeldActions?(
+		conversation: ChannelKey,
+		tx?: TransactionSQL,
+	): Promise<boolean>;
 	/**
 	 * Runs one turn and returns how it ended. A turn that cannot run is `{ ok: false }`; a throw is
 	 * settled into a failed result by the caller.

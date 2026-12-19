@@ -22,7 +22,9 @@ export function sameScope(a: Scope, b: Scope): boolean {
 }
 
 /** The scope the history last recorded, or undefined when it records none, as before 0.9. */
-function recordedScope(manager: SessionManager): TurnConversation | undefined {
+export function recordedScope(
+	manager: SessionManager,
+): TurnConversation | undefined {
 	const entry = manager
 		.getEntries()
 		.findLast(

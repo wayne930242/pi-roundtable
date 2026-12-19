@@ -120,6 +120,7 @@ export class HoldDescriber {
 			{ ...turn, exact: true },
 			(found) => found,
 		);
+		if (judgment === undefined) turn.unheld?.();
 		if (
 			!judgment ||
 			judgment === STOPPED ||

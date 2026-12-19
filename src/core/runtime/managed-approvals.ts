@@ -1,0 +1,306 @@
+import { isDeepStrictEqual } from "node:util";
+import type { TransactionSQL } from "bun";
+import type { ChannelKey } from "../domain/conversation.ts";
+import type {
+	ManagedApprovals,
+	ManagedCard,
+	ManagedCheck,
+	ManagedRef,
+	ManagedSource,
+} from "../plugin-api/managed-approvals.ts";
+import { InvalidOperation } from "./approval-record.ts";
+import { notifyDeclined } from "./extensions/gate-refusals.ts";
+import { ManagedAuthority } from "./managed-authority.ts";
+import { ManagedControls } from "./managed-controls.ts";
+import { ManagedDispatch } from "./managed-dispatch.ts";
+import { type Captured, ManagedOrigins } from "./managed-origin.ts";
+import { present, type RecordOfCall } from "./managed-record.ts";
+import type { SessionOwner } from "./managed-session.ts";
+
+type Answer = Parameters<ManagedApprovals["decide"]>[1];
+type Stop = Parameters<ManagedApprovals["stop"]>[1];
+
+export class ManagedRuntime implements ManagedApprovals {
+	readonly origins: ManagedOrigins;
+	readonly #authority: ManagedAuthority;
+	readonly #controls: ManagedControls;
+	readonly #dispatch: ManagedDispatch;
+	constructor(owner: SessionOwner) {
+		const ports = owner.options.managed;
+		if (!ports) throw new InvalidOperation();
+		this.#authority = new ManagedAuthority(owner);
+		this.#controls = new ManagedControls(() => ports.database());
+		this.#dispatch = new ManagedDispatch(
+			this.#controls,
+			this.#authority,
+			ports.queue,
+		);
+		this.origins = new ManagedOrigins((calls, signal) =>
+			this.#publish(calls, signal),
+		);
+	}
+	register(source: ManagedSource) {
+		const registered = this.#authority.register(source);
+		return {
+			begin: (locator: { turnId: string; proof: string }) =>
+				this.origins.begin(registered, locator),
+		};
+	}
+	watch(invalidate: () => void) {
+		return this.#controls.watch(invalidate);
+	}
+	async #publish(calls: Captured[], signal: AbortSignal) {
+		if (!calls.length) return;
+		const { sql, store } = this.#controls;
+		const committed = await sql.begin(async (tx) => {
+			const inserted = [];
+			for (const captured of calls) {
+				const current = await this.#authority.publish(tx, captured, signal);
+				const op = await store.publish(tx, captured.binding, async () =>
+					current(),
+				);
+				if (!op) throw new InvalidOperation();
+				inserted.push({ op, captured, current });
+			}
+			if (!inserted.every((item) => item.current()))
+				throw new InvalidOperation();
+			return inserted;
+		});
+		for (const { op, captured } of committed) {
+			if (signal.aborted || this.#controls.closed)
+				await this.#controls.close(op, "withdraw");
+			else this.#controls.bind(op, captured);
+		}
+		this.#controls.invalidate();
+	}
+	async has(key: ChannelKey, tx?: TransactionSQL) {
+		if (!this.#authority.enabled) return false;
+		if (this.origins.has(key)) return true;
+		const rows = await this.#controls.store.candidates(
+			tx ?? this.#controls.sql,
+			key,
+		);
+		return (
+			this.origins.has(key) ||
+			rows.some(
+				(op) =>
+					!!this.#authority.source(op.binding) &&
+					(op.dispatched || this.#controls.valid(op)),
+			)
+		);
+	}
+	async list(admission: object) {
+		const cards: ManagedCard[] = [];
+		if (!this.#authority.enabled || this.#controls.closed) return cards;
+		const { store, sql } = this.#controls;
+		const views = [];
+		for (const candidate of await store.candidates(sql)) {
+			if (candidate.phase !== "open") continue;
+			const view = await this.#view(admission, candidate);
+			if (view) views.push(view);
+		}
+		// A later source lookup may have revoked the admission for an earlier item.
+		for (const view of views) {
+			const card = view();
+			if (card?.phase === "open") cards.push(card);
+		}
+		return cards.sort(
+			(a, b) => a.heldAt - b.heldAt || a.ref.localeCompare(b.ref),
+		);
+	}
+	async #lookup(ref: string, generation?: string) {
+		if (!this.#authority.enabled || this.#controls.closed) return;
+		const op = await this.#controls.store.locate(this.#controls.sql, ref);
+		if (!op || (generation !== undefined && generation !== op.key.generation))
+			return;
+		return op;
+	}
+	async read(admission: object, ref: string) {
+		const candidate = await this.#lookup(ref);
+		if (candidate) return (await this.#view(admission, candidate))?.();
+	}
+	async #view(admission: object, candidate: RecordOfCall) {
+		const { sql, store } = this.#controls;
+		return sql.begin(async (tx) => {
+			const auth = await this.#authority.admit(tx, candidate, {
+				kind: "read",
+				admission,
+			});
+			if (!auth) return;
+			const op = await store.read(tx, candidate.key);
+			if (!op) return;
+			if (op.phase === "open" && !(await this.#inspect(op))) return;
+			const observed = this.#controls.captured(op);
+			return () => {
+				if (this.#controls.closed || !auth.current()) return;
+				if (
+					op.phase === "open" &&
+					(this.#controls.captured(op) !== observed ||
+						!this.#controls.valid(op) ||
+						!this.#authority.current(op.binding, auth.source))
+				)
+					return;
+				return present(op, auth.access);
+			};
+		});
+	}
+	async #inspect(op: RecordOfCall) {
+		const source = this.#authority.source(op.binding);
+		const valid = () =>
+			source &&
+			this.#controls.valid(op) &&
+			this.#authority.current(op.binding, source);
+		if (!valid()) return;
+		const policy = await this.#authority.sessions.inspect(op.binding);
+		if (policy && !policy.supersede?.aborted && valid()) {
+			if (op.phase === "open") this.#controls.bind(op, { policy });
+			return policy;
+		}
+	}
+	async decide(
+		admission: object,
+		{ ref, generation, choice, requestId }: Answer,
+	) {
+		if (!generation || (choice !== "approve" && choice !== "decline")) return;
+		const candidate = await this.#lookup(ref, generation);
+		if (!candidate) return;
+		const { sql, store } = this.#controls;
+		const check: ManagedCheck = {
+			kind: "decide",
+			admission,
+			choice,
+			requestId,
+		};
+		const committed = await sql.begin(async (tx) => {
+			const auth = await this.#authority.admit(tx, candidate, check);
+			if (!auth) return;
+			const op = await store.read(tx, candidate.key);
+			if (!op || !auth.current()) return;
+			const { actor, access, source } = auth;
+			if (
+				access.approvedPrompt !== undefined &&
+				access.approvedPrompt !== op.binding.payload.prompt
+			)
+				return;
+			const policy = op.phase === "open" ? await this.#inspect(op) : undefined;
+			const current = () =>
+				auth.current() &&
+				(op.phase !== "open" ||
+					(!!policy &&
+						!policy.supersede?.aborted &&
+						this.#controls.valid(op) &&
+						this.#authority.current(op.binding, source)));
+			if (!current()) return;
+			const result = await store.decide(
+				tx,
+				op.key,
+				{
+					actor: { principalId: actor.principalId, identity: actor.id },
+					choice,
+					requestId,
+				},
+				async (_, row) => isDeepStrictEqual(row, op) && current(),
+			);
+			if (!result) return;
+			if (!current()) throw new InvalidOperation();
+			return { result, auth, policy };
+		});
+		if (!committed) return;
+		const {
+			result: { changed, current: op, ticket },
+			auth,
+			policy,
+		} = committed;
+		if (changed) {
+			if (ticket)
+				this.#dispatch.enqueue({ ticket, op, check, authorization: auth });
+			else {
+				const captured = this.#controls.captured(op);
+				if (
+					auth.current() &&
+					policy &&
+					!policy.supersede?.aborted &&
+					this.#controls.valid(op) &&
+					this.#authority.current(op.binding, auth.source)
+				)
+					notifyDeclined(captured?.policy.onDeclined ?? policy.onDeclined);
+				this.#controls.release(ref);
+			}
+			this.#controls.invalidate();
+		}
+		if (auth.current()) return present(op, auth.access);
+	}
+	async stop(admission: object, { ref, generation, requestId, target }: Stop) {
+		if (!generation) return;
+		const candidate = await this.#lookup(ref, generation);
+		if (!candidate || candidate.key.controlId !== target) return;
+		const { sql, store } = this.#controls;
+		const committed = await sql.begin(async (tx) => {
+			const auth = await this.#authority.admit(tx, candidate, {
+				kind: "stop",
+				admission,
+				requestId,
+			});
+			if (!auth) return;
+			const { actor } = auth;
+			const result = await store.stop(
+				tx,
+				candidate.key,
+				{
+					actor: { principalId: actor.principalId, identity: actor.id },
+					requestId,
+				},
+				async () => auth.current(),
+			);
+			if (!result) return;
+			if (!auth.current()) throw new InvalidOperation();
+			return { auth, result };
+		});
+		if (!committed) return;
+		if (committed.result.changed) this.#controls.stop(ref);
+		if (committed.auth.current())
+			return present(committed.result.current, committed.auth.access);
+	}
+	async reissue(admission: object, { ref, generation }: ManagedRef) {
+		if (!generation) return;
+		const prior = await this.#lookup(ref, generation);
+		if (
+			!prior ||
+			prior.binding.payload.prompt ||
+			!prior.binding.payload.proof.rebind
+		)
+			return;
+		const { sql, store } = this.#controls;
+		const committed = await sql.begin(async (tx) => {
+			const auth = await this.#authority.admit(tx, prior, {
+				kind: "reissue",
+				admission,
+			});
+			if (!auth) return;
+			const policy = await this.#inspect(prior);
+			if (!policy) return;
+			const op = await store.reissue(
+				tx,
+				prior.key,
+				async () =>
+					auth.current() &&
+					!policy.supersede?.aborted &&
+					this.#authority.current(prior.binding, auth.source),
+			);
+			if (op) return { op, auth, policy };
+		});
+		if (!committed) return;
+		this.#controls.bind(committed.op, { policy: committed.policy });
+		this.#controls.invalidate();
+		if (committed.auth.current() && this.#controls.valid(committed.op))
+			return present(committed.op, committed.auth.access);
+	}
+	async forget(key: ChannelKey) {
+		this.origins.forget(key);
+		if (this.#authority.enabled) await this.#controls.forget(key);
+	}
+	dispose() {
+		this.origins.forget();
+		this.#controls.dispose();
+	}
+}

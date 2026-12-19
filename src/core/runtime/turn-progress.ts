@@ -1,6 +1,56 @@
-import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type {
+	AgentSession,
+	AgentSessionEvent,
+} from "@earendil-works/pi-coding-agent";
 import type { HoldRefusal, TurnProgress } from "../domain/progress.ts";
 import { isLedgerTool } from "../domain/task-tool-names.ts";
+import type { interimPoster } from "./interim-text.ts";
+import type { PromptSlot } from "./prompt-slot.ts";
+import { carriesMemory } from "./reader-history.ts";
+import type { TurnMessage } from "./runtime-types.ts";
+import type { TurnLimits } from "./turn-limits.ts";
+
+/** Collect messages as they end, before compaction can shorten session.messages. */
+export function observeTurn(
+	session: AgentSession,
+	options: {
+		progress?: (event: TurnProgress) => void;
+		slot: PromptSlot;
+		limits: TurnLimits;
+		interim: ReturnType<typeof interimPoster>;
+		markPrivateMemory(): void;
+	},
+) {
+	const { slot, limits, interim, markPrivateMemory } = options;
+	const turnMessages: TurnMessage[] = [];
+	const toolCalls: string[] = [];
+	const progress = options.progress
+		? progressReporter(options.progress, {
+				refusalOf: (id) => slot.refusalOf(id),
+			})
+		: undefined;
+	const unsubscribe = session.subscribe((event) => {
+		progress?.observe(event);
+		limits.observe(event);
+		if (event.type === "tool_execution_start") {
+			toolCalls.push(event.toolName);
+			interim?.toolStart(event.toolName);
+		}
+		if (event.type === "message_end") {
+			if (carriesMemory(event.message)) markPrivateMemory();
+			turnMessages.push(event.message);
+			interim?.messageEnd(event.message);
+		}
+	});
+	return {
+		turnMessages,
+		toolCalls,
+		close() {
+			unsubscribe();
+			progress?.close();
+		},
+	};
+}
 
 /** How long text is joined before it is sent, so a fast stream costs a few events a second. */
 export const PROGRESS_INTERVAL_MS = 250;

@@ -63,7 +63,23 @@ export interface ExactSource {
 	/** Feed the same progress, audit and limit observers as the owning runtime. */
 	observe(event: ToolEvent): void;
 	/** Stage until the originating turn commits. Do not persist or serialize the handle. */
-	capture(hold: ExactHold, binding: Readonly<Binding>): void;
+	capture(
+		hold: ExactHold,
+		binding: Readonly<Binding>,
+		evidence: ExactEvidence,
+	): void | Promise<void>;
+	/** Only the managed queue may attach the ticket's invocation and claim barrier. */
+	invocationId?: string;
+	beforeEffect?(): Promise<boolean>;
+	/** A successfully inspected call with no hold may run normally on its originating turn. */
+	allowUnheld?: true;
+}
+
+export interface ExactEvidence {
+	policy: Policy;
+	assistant: AssistantMessage;
+	call: ToolCall;
+	input: Record<string, unknown>;
 }
 
 type Policy = NonNullable<
@@ -137,13 +153,18 @@ export async function exactHeld(
 	source: ExactSource,
 	event: ToolCallEvent,
 	signal?: AbortSignal,
+	restoredAssistant?: AssistantMessage,
 ) {
 	const review = reviewing.getStore();
 	const stop = review?.signal ?? signal;
 	const input = event.input as Record<string, unknown>;
 	if (stop?.aborted || event.parentToolCallId) return blocked;
+	let unheld = false;
 	const inspect = () =>
 		gate.inspectExact(event.toolName, structuredClone(input), {
+			unheld: () => {
+				unheld = true;
+			},
 			signal: stop,
 			toolTurn: (lookup) => toolTurn(source.context, lookup),
 		});
@@ -162,9 +183,11 @@ export async function exactHeld(
 	}
 	const session = source.session();
 	const registered = active(source, session);
-	const assistant = session.messages.findLast(
-		(message): message is AssistantMessage => message.role === "assistant",
-	);
+	const assistant =
+		restoredAssistant ??
+		session.messages.findLast(
+			(message): message is AssistantMessage => message.role === "assistant",
+		);
 	const calls = assistant?.content.filter(
 		(part): part is ToolCall =>
 			part.type === "toolCall" && part.id === event.toolCallId,
@@ -186,6 +209,9 @@ export async function exactHeld(
 	const files = ctx.workspace?.files;
 	const client = ctx.client?.();
 	const binding = source.resolve(structuredClone(input));
+	const policy = await inspect();
+	if (unheld && source.allowUnheld && !restoredAssistant && !stop?.aborted)
+		return undefined;
 	if (
 		!scope.speaker ||
 		!binding?.target ||
@@ -210,7 +236,6 @@ export async function exactHeld(
 		ctx.workspace?.files === files &&
 		ctx.client?.() === client &&
 		isDeepStrictEqual(scope, snapshot(ctx));
-	const policy = await inspect();
 	if (
 		!policy ||
 		stop?.aborted ||
@@ -233,6 +258,7 @@ export async function exactHeld(
 			actor.principalId === scope.conversation.principalId) &&
 		source.admits(actor, bound) === true;
 	const hold = exactDecision({
+		invocationId: source.invocationId,
 		expiresAt,
 		supersede: policy.supersede,
 		onDeclined: policy.onDeclined,
@@ -261,7 +287,7 @@ export async function exactHeld(
 					!signal.aborted,
 			}),
 	});
-	source.capture(hold, bound);
+	await source.capture(hold, bound, { ...origin, policy });
 	return {
 		block: true,
 		reason:
@@ -371,15 +397,26 @@ async function execute(
 		!isDeepStrictEqual(args, origin.input)
 	)
 		return stale;
+	const matches = (policy: Policy | undefined) =>
+		policy &&
+		!policy.supersede?.aborted &&
+		isDeepStrictEqual(expected, rules(policy)) &&
+		isDeepStrictEqual(args, origin.input) &&
+		valid();
 	const checked = await review.inspect();
-	if (
-		!checked ||
-		checked.supersede?.aborted ||
-		!isDeepStrictEqual(expected, rules(checked)) ||
-		!isDeepStrictEqual(args, origin.input) ||
-		!valid()
-	)
-		return stale;
+	if (!checked || !matches(checked)) return stale;
+	if (source.beforeEffect) {
+		// The claim and source locks may have waited behind a change to a named
+		// approver. Do not consume a grant on the strength of a pre-claim lookup.
+		if (
+			!(await source.beforeEffect()) ||
+			!valid() ||
+			checked.supersede?.aborted
+		)
+			return stale;
+		if (!matches(await review.inspect()) || checked.supersede?.aborted)
+			return stale;
+	}
 	let result: AgentToolResult<unknown>;
 	const updates: Promise<void>[] = [];
 	let accepting = true;

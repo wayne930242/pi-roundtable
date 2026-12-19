@@ -369,6 +369,7 @@ export class SessionFactory {
 				this.#deps.runTask({ turn: turnKey, home: channel }, task),
 		};
 		if (agent) context.agent = agent;
+		const managed: NonNullable<ChannelSession["managed"]> = { context };
 		const resourceLoader = new DefaultResourceLoader({
 			cwd,
 			agentDir,
@@ -406,8 +407,11 @@ export class SessionFactory {
 						this.#options.images,
 						context.workspace ?? { workspace: cwd },
 					),
-					confirmationGate: confirmationGateExtension(gate, slot, (signal) =>
-						toolTurn(context, signal),
+					confirmationGate: confirmationGateExtension(
+						gate,
+						slot,
+						(signal) => toolTurn(context, signal),
+						(tool) => managed.find?.(tool),
 					),
 					askUser: askUserExtension(
 						slot,
@@ -467,7 +471,6 @@ export class SessionFactory {
 			? () => disposeTaskSession(session, this.#options)
 			: () => session.dispose();
 		try {
-			// Extension providers such as claude-bridge exist only after the session loads its extensions.
 			const resolved = this.#modelRuntime.getModel(model.provider, model.id);
 			if (!resolved) {
 				if (!task) session.dispose();
@@ -477,20 +480,19 @@ export class SessionFactory {
 			}
 			await session.setModel(resolved);
 			await this.#awaitTools(session, awaited);
-			this.link().chatCommands?.loaded(
-				session.extensionRunner.getRegisteredCommands(),
-			);
+			const commands = session.extensionRunner.getRegisteredCommands();
+			this.link().chatCommands?.loaded(commands);
 			session.subscribe((event) => {
 				if (event.type === "compaction_end")
 					this.#logCompaction(channel, event, session, tiers);
 			});
 			return Object.assign(state, {
+				managed,
 				session,
 				dispose,
 				hasWorkspace: !!context.workspace,
 			});
 		} catch (error) {
-			// A failed build never hands the session to its turn for cleanup.
 			if (task) await dispose();
 			throw error;
 		}

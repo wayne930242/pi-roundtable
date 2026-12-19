@@ -23,6 +23,7 @@ export interface ExactHold {
 }
 
 interface Occurrence {
+	invocationId?: string;
 	expiresAt: number;
 	supersede?: AbortSignal;
 	onDeclined?: () => void | Promise<void>;
@@ -58,7 +59,7 @@ export function exactDecision(occurrence: Occurrence): ExactHold {
 			const actor = Object.freeze({ ...person });
 			if (!claim(actor)) return;
 			phase = "queued";
-			const callId = crypto.randomUUID();
+			const callId = occurrence.invocationId ?? crypto.randomUUID();
 			return Object.freeze({
 				callId,
 				async run(budget: AbortSignal): Promise<ExactResult> {

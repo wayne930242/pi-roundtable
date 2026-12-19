@@ -12,6 +12,7 @@ import type {
 	TaskSessionResolver,
 	TaskTurnLease,
 } from "../plugin-api/task-conversation.ts";
+import { waitingForApproval } from "./agent-ports.ts";
 import { isHelper } from "./agent-rules.ts";
 import { cancelledTurn } from "./task-invocations.ts";
 import { withTaskRunStatus } from "./task-run-status.ts";
@@ -234,7 +235,7 @@ export async function openTaskConversation(
 						options.logger,
 						// A refusal after publication must also settle the lease.
 						async (progress) => answer(await admitted(), lease, progress),
-						() => options.runtime().heldActions(channel),
+						() => waitingForApproval(options.runtime(), channel),
 						finish,
 					);
 					if (!result) throw refused();

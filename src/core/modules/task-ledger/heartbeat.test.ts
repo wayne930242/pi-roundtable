@@ -215,6 +215,26 @@ describeDb("task archive heartbeat", () => {
 		expect(await h.book.history(id)).toEqual(page);
 	});
 
+	test("a managed hold first visible under the archive lock still protects the task", async () => {
+		const { task, id } = await h.session();
+		const runtime = h.server.runtime;
+		const original = runtime.hasHeldActions;
+		const checks: boolean[] = [];
+		runtime.hasHeldActions = async (key, tx) => {
+			if (key !== taskChannel(id)) return false;
+			checks.push(!!tx);
+			return !!tx;
+		};
+		try {
+			await h.sweep();
+			expect(checks).toEqual([false, true]);
+			expect((await h.book.get(task.id))?.status).toBe("open");
+		} finally {
+			if (original) runtime.hasHeldActions = original;
+			else delete runtime.hasHeldActions;
+		}
+	});
+
 	test("a scheduled turn protects only its task, including when completed", async () => {
 		const a = await h.session();
 		const b = await h.session();

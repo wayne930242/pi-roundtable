@@ -395,6 +395,19 @@ describeDb("task turns in the agent server", () => {
 		}
 	});
 
+	test("a staged approval settles as waiting without becoming a text confirmation", async () => {
+		const { id, conversation } = await h.session();
+		const runtime: AgentRuntime = h.runtime;
+		runtime.hasHeldActions = async (key) => key === conversation.channel;
+		try {
+			expect(await conversation.handoff(canary)).toMatchObject({ ok: true });
+			expect(await runtime.heldActions(conversation.channel)).toBeUndefined();
+			expect((await h.card(id)).status).toBe("waiting");
+		} finally {
+			delete runtime.hasHeldActions;
+		}
+	});
+
 	test("a held action waits; a stop stays stopped, a crash blocks, and recovery does not finish the task", async () => {
 		const { runtime, card, book } = h;
 		const { id, conversation, task } = await h.session();

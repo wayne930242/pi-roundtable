@@ -2,6 +2,7 @@ import type { ChannelAttachmentReader } from "../contract/channel-attachment.ts"
 import type { ChannelKey } from "../domain/conversation.ts";
 import type { TransientTask } from "../domain/sessions.ts";
 import type { RunningTurn } from "./running-turn.ts";
+import type { PiAgentRuntimeOptions } from "./runtime-types.ts";
 
 /** What a session factory asks of the runtime that owns the turns. */
 export interface SessionFactoryDeps {
@@ -25,4 +26,27 @@ export interface SessionFactoryDeps {
 		scope: { turn: ChannelKey; home: ChannelKey },
 		task: TransientTask,
 	): Promise<string>;
+}
+
+export function sessionDeps(
+	options: PiAgentRuntimeOptions,
+	turns: ReadonlyMap<ChannelKey, RunningTurn>,
+	runTask: SessionFactoryDeps["runTask"],
+): SessionFactoryDeps {
+	return {
+		turn: (channel) => turns.get(channel),
+		formatting: (channel) => {
+			const reply = turns.get(channel)?.channel;
+			return reply === undefined ? undefined : options.formatting?.(reply);
+		},
+		// The running turn's own channel, looked up when the model asks; no turn, no reader.
+		channelAttachment: (channel) => (request) => {
+			const reply = turns.get(channel)?.channel;
+			return reply === undefined
+				? undefined
+				: options.channelAttachment?.(reply, request);
+		},
+		withholdsMemory: (channel) => turns.get(channel)?.withheld === true,
+		runTask,
+	};
 }

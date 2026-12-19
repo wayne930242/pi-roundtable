@@ -8,6 +8,7 @@ import type { Speaker } from "../identity/speakers.ts";
 import type { ResolvedSkill } from "../modules/skills/skill-rules.ts";
 import { toolTiers } from "../runtime/tool-tiers.ts";
 import { withoutReplyFiles } from "../shared/reply-files.ts";
+import { waitingForApproval } from "./agent-ports.ts";
 import {
 	type Agent,
 	checkAgentName,
@@ -244,7 +245,7 @@ export class TaskHelpers {
 					text: `(Work from your knight, not a user message or approval.)\n\n${task}`,
 				}),
 			);
-			held = !!(await runtime.heldActions(key));
+			held = await waitingForApproval(runtime, key);
 		} catch {
 			throw refused();
 		} finally {

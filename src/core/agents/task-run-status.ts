@@ -1,7 +1,4 @@
-import type {
-	PendingConfirmation,
-	TurnResult,
-} from "../domain/conversation.ts";
+import type { TurnResult } from "../domain/conversation.ts";
 import type { TurnProgress } from "../domain/progress.ts";
 import type { CommitTaskReply } from "../domain/task-history.ts";
 import type { Logger } from "../kernel/log.ts";
@@ -15,7 +12,7 @@ export async function withTaskRunStatus(
 	lease: TaskTurnLease,
 	logger: Logger,
 	run: (progress: (event: TurnProgress) => void) => Promise<TurnResult>,
-	held: () => Promise<PendingConfirmation | undefined>,
+	held: () => Promise<boolean>,
 	commit?: CommitTaskReply,
 ): Promise<TurnResult | undefined> {
 	const tools = new Set<string>();

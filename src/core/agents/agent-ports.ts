@@ -1,4 +1,5 @@
 import type { AgentRuntime, ContextUse } from "../contract/runtime.ts";
+import type { ChannelKey } from "../domain/conversation.ts";
 import type { ThinkingSetting } from "../domain/models.ts";
 
 export type { ContextUse };
@@ -8,10 +9,21 @@ export type AgentTurnRunner = Pick<
 	AgentRuntime,
 	| "runTurn"
 	| "heldActions"
+	| "hasHeldActions"
 	| "startFresh"
 	| "deleteConversation"
 	| "contextUsage"
 >;
+
+/** Unlike heldActions, this status includes staged approvals and is never judge input. */
+export async function waitingForApproval(
+	runtime: Pick<AgentTurnRunner, "heldActions" | "hasHeldActions">,
+	key: ChannelKey,
+) {
+	return runtime.hasHeldActions
+		? runtime.hasHeldActions(key)
+		: !!(await runtime.heldActions(key));
+}
 
 /** The models an agent can run on, and the assistant's own, which unset agents follow. */
 export interface AgentModels {
