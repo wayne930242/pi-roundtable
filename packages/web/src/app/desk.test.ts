@@ -7,8 +7,22 @@ import {
 import { silentLogger } from "pi-roundtable/testing";
 import type { ServerFrame } from "../api-types.ts";
 import { deskAudienceCases } from "../testing/desk-audience-cases.ts";
-import { ADA, BEA, desk, ROOM, SCOPE, tick } from "../testing/desk-fixture.ts";
-import { OwnerDesk } from "./desk.ts";
+import { desk, ROOM, tick } from "../testing/desk-fixture.ts";
+import { type Answerer, OwnerDesk } from "./desk.ts";
+
+const ADA: Answerer = {
+	principalId: "ada",
+	tier: "owner",
+	speakerId: "token:web-console",
+	name: "Ada",
+};
+const BEA: Answerer = { ...ADA, principalId: "bea", name: "Bea" };
+const SCOPE: PromptScope = {
+	principalId: "ada",
+	speakerId: "token:web-console",
+	tier: "owner",
+	escalate: "owners",
+};
 
 describe("who may answer a card", () => {
 	test("every owner answers an approval, and the call is told who", async () => {
@@ -527,7 +541,6 @@ describe("the cards kept when they end", () => {
 	});
 });
 
-describe(
-	"card(p): who a card's audience is, whatever room reads it",
-	deskAudienceCases,
-);
+describe("card(p): who a card's audience is, whatever room reads it", () => {
+	deskAudienceCases({ ADA, BEA, SCOPE });
+});

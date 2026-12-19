@@ -1,9 +1,15 @@
 import { expect, test } from "bun:test";
 import type { PromptScope } from "pi-roundtable";
 import type { Answerer } from "../app/desk.ts";
-import { ADA, BEA, desk, ROOM, SCOPE, tick } from "./desk-fixture.ts";
+import { desk, ROOM, tick } from "./desk-fixture.ts";
 
-export function deskAudienceCases() {
+interface AudienceActors {
+	ADA: Answerer;
+	BEA: Answerer;
+	SCOPE: PromptScope;
+}
+
+export function deskAudienceCases({ ADA, BEA, SCOPE }: AudienceActors) {
 	const MEMBER_SCOPE: PromptScope = {
 		principalId: "mel",
 		speakerId: "app:mel",
