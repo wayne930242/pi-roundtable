@@ -1,4 +1,5 @@
 import type { SQL } from "bun";
+import { definitionNameLock } from "../agents/agent-statements.ts";
 import { lockOwner } from "../identity/owner-lock.ts";
 import { SYSTEM_PRINCIPAL } from "../identity/principal-store.ts";
 import type { AgentServer } from "../plugin-api/services.ts";
@@ -21,6 +22,9 @@ export function lockWorkSource(
 			return false;
 		if (!definition) return true;
 		const { kind, name, createdAt, status } = definition;
+		// FOR SHARE cannot lock an absent namesake. Take the name first, then
+		// check in a fresh statement so a writer we waited for is visible.
+		await tx`SELECT pg_advisory_xact_lock_shared(hashtextextended(${definitionNameLock(kind, name)}, 0))`;
 		const table = kind === "agent" ? tx`agents` : tx`agent_groups`;
 		const [source] = await tx`SELECT 1 FROM ${table} a
 			WHERE a.guild_id=${teamId} AND a.name=${name} AND a.status=${status}

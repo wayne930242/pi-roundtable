@@ -3,6 +3,11 @@ import type { CharacterSpec } from "../../characters/index.ts";
 import type { AgentStatus } from "./agent-rules.ts";
 import type { AgentRow, GroupRow } from "./agent-schema.ts";
 
+// Room keys omit the team. Serialize inserts with grants that rely on there
+// being no namesake in another team, before either side locks a definition.
+export const definitionNameLock = (kind: "agent" | "group", name: string) =>
+	`agent-definitions/insert:${kind}:${name}`;
+
 /**
  * The SQL the agent store runs for one guild. The store holds the rows in memory and decides
  * what may change; each method here only writes the statement and returns the rows it touched.
@@ -26,8 +31,9 @@ export class AgentStatements {
 	}): Promise<AgentRow[]> {
 		return this.#sql`
 				INSERT INTO agents (guild_id, name, display_name, prompt, avatar_prompt, channel_id)
-				VALUES (${this.#guild}, ${seed.name}, ${seed.displayName}, ${seed.prompt}, ${seed.avatarPrompt},
-					${seed.channelId})
+				SELECT ${this.#guild}, ${seed.name}, ${seed.displayName}, ${seed.prompt}, ${seed.avatarPrompt},
+					${seed.channelId}
+				FROM pg_advisory_xact_lock(hashtextextended(${definitionNameLock("agent", seed.name)}, 0))
 				ON CONFLICT DO NOTHING
 				RETURNING *`;
 	}
@@ -49,9 +55,10 @@ export class AgentStatements {
 	}): Promise<AgentRow[]> {
 		return this.#sql`
 			INSERT INTO agents (guild_id, name, display_name, prompt, avatar_prompt, channel_id, avatar_hash, character, parent, origin, preset)
-			VALUES (${this.#guild}, ${agent.name}, ${agent.displayName}, ${agent.prompt}, ${agent.avatarPrompt},
+			SELECT ${this.#guild}, ${agent.name}, ${agent.displayName}, ${agent.prompt}, ${agent.avatarPrompt},
 				${agent.channelId}, ${agent.avatarHash},
-				${agent.character}::jsonb, ${agent.parent}, ${agent.origin}, ${agent.preset})
+				${agent.character}::jsonb, ${agent.parent}, ${agent.origin}, ${agent.preset}
+			FROM pg_advisory_xact_lock(hashtextextended(${definitionNameLock("agent", agent.name)}, 0))
 			RETURNING *`;
 	}
 
@@ -153,8 +160,9 @@ export class AgentStatements {
 	}): Promise<GroupRow[]> {
 		return this.#sql`
 			INSERT INTO agent_groups (guild_id, name, display_name, channel_id, members, host)
-			VALUES (${this.#guild}, ${group.name}, ${group.displayName}, ${group.channelId},
-				${group.members.join(",")}, ${group.host})
+			SELECT ${this.#guild}, ${group.name}, ${group.displayName}, ${group.channelId},
+				${group.members.join(",")}, ${group.host}
+			FROM pg_advisory_xact_lock(hashtextextended(${definitionNameLock("group", group.name)}, 0))
 			RETURNING *`;
 	}
 
