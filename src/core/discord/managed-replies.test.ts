@@ -289,6 +289,7 @@ test("a superseded read that rejects cannot discard a newer navigation", async (
 	h.publish();
 	await settle();
 	h.port.read = read;
+	h.publish();
 	const navigation = h.click(h.button("next"));
 	await settle();
 	paused.reject(fault);
