@@ -34,6 +34,10 @@ export interface HeldCall {
 	 * has no classes: its classes are unknown, and yolo mode always asks a card for it.
 	 */
 	holdClasses?: string[];
+	/** Only the original principal may approve. Older runner-shell calls without a flag also require them. */
+	speakerOnly?: boolean;
+	/** Preserved when a partial release moves this call into a different speaker's batch. Null means unknown. */
+	originalPrincipalId?: string | null;
 }
 
 export interface PendingConfirmation {

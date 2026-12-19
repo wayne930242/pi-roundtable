@@ -9,6 +9,7 @@ import {
 	isPromise,
 } from "../../plugin-api/holds.ts";
 import { canonicalJson } from "./held-calls.ts";
+import { runnerHold } from "./original-speaker.ts";
 
 /** The turn a hold that looks things up sees; see `HoldRule.describeInTurn`. */
 export interface HoldTurn {
@@ -38,7 +39,7 @@ export interface Judgment {
 	/** Aborts when the plugin withdraws the call; see `HoldDescription`. */
 	supersede?: AbortSignal;
 	approvers?: readonly string[];
-	/** The card is the speaker's alone; see `HoldDescription`. */
+	/** Only the speaker may confirm the call; see `HoldDescription`. */
 	speakerOnly?: true;
 	/** The hold classes of the call; see `HoldRule.holdClasses`. Absent when the holds gave none. */
 	classes?: readonly string[] | undefined;
@@ -75,7 +76,11 @@ export function described(
 	if (typeof answer !== "object" || answer === null)
 		return { action: messages().holdGeneric(tool) };
 	const { text, copy, supersede, approval, classes, onDeclined } = answer;
-	if (typeof text !== "string") return { action: messages().holdGeneric(tool) };
+	if (typeof text !== "string")
+		return {
+			action: messages().holdGeneric(tool),
+			...(approval === "speaker" && { speakerOnly: true }),
+		};
 	const named = Array.isArray(classes)
 		? classes.filter((id): id is string => typeof id === "string" && id !== "")
 		: [];
@@ -221,6 +226,10 @@ export function heldCall(
 		tool,
 		input: canonicalJson(input),
 		action: judged.action,
+		// Explicit false distinguishes an ordinary runner call from an ambiguous old one.
+		...(judged.speakerOnly || runnerHold(judged.classes)
+			? { speakerOnly: judged.speakerOnly === true }
+			: {}),
 		...(minTier ? { minTier } : {}),
 		...(judged.approvers ? { approverIds: [...judged.approvers] } : {}),
 		...(judged.classes && judged.classes.length > 0

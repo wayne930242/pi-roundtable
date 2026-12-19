@@ -31,12 +31,15 @@ export class LateReleases {
 	spend(
 		call: Pick<HeldCall, "tool" | "input">,
 		speaker: SpeakerRef | undefined,
+		allowed: (release: Release) => boolean,
 		now = Date.now(),
 	): Release | undefined {
 		this.#prune(now);
 		const at = this.#list.findIndex(
 			({ release }) =>
-				sameCall(release.call, call) && maySpend(release, speaker),
+				sameCall(release.call, call) &&
+				maySpend(release, speaker) &&
+				allowed(release),
 		);
 		if (at === -1) return undefined;
 		const [spent] = this.#list.splice(at, 1);

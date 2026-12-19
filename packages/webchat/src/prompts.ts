@@ -1,4 +1,5 @@
 import {
+	type ApprovalOptions,
 	type AskSupport,
 	checkAnswer,
 	checkQuestionnaireAnswer,
@@ -7,6 +8,7 @@ import {
 	type Prompts,
 	type Questionnaire,
 	type QuestionnaireAnswer,
+	type Speaker,
 	TIERS,
 	type Tier,
 	withdrawalNote,
@@ -46,6 +48,7 @@ interface Open {
 		outcome: PromptOutcome,
 		answer?: OwnerAnswer | QuestionnaireAnswer,
 		note?: string,
+		by?: Speaker,
 	): void;
 }
 
@@ -118,7 +121,7 @@ export class PromptDesk {
 					signal,
 					minTier,
 					options?.supersede,
-					options?.approvedPrompt,
+					options,
 				);
 				return toApproval(outcome.outcome);
 			},
@@ -225,7 +228,7 @@ export class PromptDesk {
 
 	/** Approves or declines; an error code when the prompt is not an approval this person may answer. */
 	approve(
-		from: Answerer,
+		from: Answerer | Speaker,
 		prompt: string,
 		approved: boolean,
 	): ErrorCode | undefined {
@@ -233,7 +236,12 @@ export class PromptDesk {
 		if (open?.frame.kind !== "approval") return "unknown_prompt";
 		if (open.principal !== from.principalId) return "forbidden";
 		if (open.minTier && !atLeast(from.tier, open.minTier)) return "forbidden";
-		open.settle(approved ? "approved" : "declined");
+		open.settle(
+			approved ? "approved" : "declined",
+			undefined,
+			undefined,
+			"id" in from ? from : undefined,
+		);
 		return undefined;
 	}
 
@@ -320,7 +328,7 @@ export class PromptDesk {
 		signal: AbortSignal | undefined,
 		minTier?: Tier,
 		supersede?: AbortSignal,
-		approvedPrompt?: (prompt: string) => void,
+		approval?: ApprovalOptions,
 	): Promise<{ outcome: PromptOutcome; answer?: A }> {
 		const { send, timeoutMs } = this.#options;
 		if (signal?.aborted || supersede?.aborted)
@@ -346,13 +354,23 @@ export class PromptDesk {
 				outcome: PromptOutcome,
 				answer?: OwnerAnswer | QuestionnaireAnswer,
 				note?: string,
+				by?: Speaker,
 			) => {
 				// Whichever of an answer and a withdrawal comes first settles the prompt.
 				const open = this.#open.get(id);
 				if (!open || !this.#open.delete(id)) return;
 				clearTimeout(open.grace);
 				// Heard before the approval resolves, so the call that runs on it can say which card it was.
-				if (outcome === "approved") approvedPrompt?.(id);
+				if (outcome === "approved") {
+					if (approval?.speakerOnly && by)
+						approval.approvedBy?.({
+							principalId: by.principalId,
+							speakerId: by.id,
+							name: by.name,
+							...(by.tier === "owner" && { owner: true }),
+						});
+					approval?.approvedPrompt?.(id);
+				}
 				clearTimeout(timer);
 				signal?.removeEventListener("abort", onAbort);
 				supersede?.removeEventListener("abort", onSupersede);

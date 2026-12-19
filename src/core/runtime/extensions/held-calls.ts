@@ -32,9 +32,10 @@ export function sameCall(
 export function spendApproval<R extends { call: HeldCall }>(
 	lists: readonly R[][],
 	call: Pick<HeldCall, "tool" | "input">,
+	allowed: (release: R) => boolean,
 ): R | undefined {
 	for (const list of lists) {
-		const at = list.findIndex((r) => sameCall(r.call, call));
+		const at = list.findIndex((r) => sameCall(r.call, call) && allowed(r));
 		const [spent] = at === -1 ? [] : list.splice(at, 1);
 		if (spent) return spent;
 	}

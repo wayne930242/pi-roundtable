@@ -13,6 +13,7 @@ import type {
 	ApprovedBy,
 } from "../../interactions/prompts.ts";
 import { mayApproveNamed } from "./held-calls.ts";
+import { pinRequester, speakerOnly } from "./original-speaker.ts";
 
 /**
  * The speaker of a turn as the gate records them; `name` is what an approval by their message is
@@ -26,6 +27,8 @@ export type SpeakerRef = Pick<Speaker, "id" | "principalId"> & {
 /** A call an approval released, and who gave it, when that is known. */
 export interface Release {
 	call: HeldCall;
+	/** Who requested the call, not necessarily who approved it. */
+	requester?: string;
 	by?: ApprovedBy;
 	/** The id of the card whose approval released the call, when one did. */
 	prompt?: string;
@@ -35,11 +38,11 @@ export interface Release {
 export type Needing =
 	| {
 			held: HeldCall;
+			/** A pending personal hold this turn could not release. Do not offer a replacement card. */
+			reserved?: true;
 			copy?: NonNullable<ApprovalDetails["copy"]>;
 			/** Aborts when the plugin withdraws the call; see `HoldDescription`. */
 			supersede?: AbortSignal;
-			/** The card is the speaker's alone; see `HoldDescription`. */
-			speakerOnly?: true;
 			/** Called when the call's card is declined; see `HoldDescription`. */
 			onDeclined?: () => void | Promise<void>;
 	  }
@@ -129,6 +132,9 @@ export function unlessNamed(
 	isPrivate: boolean,
 ): ((names: string[], missing: boolean) => string) | undefined {
 	if (!call.approverIds || mayApproveNamed(speaker, call)) return undefined;
+	if (speakerOnly(call))
+		return () =>
+			`This call did not run: it would ${call.action}. Only the original speaker can approve it, and they are not eligible. Do not ask anyone else to confirm.`;
 	const o = ownerWords(addressee);
 	const anyone = (call.approverIds?.length ?? 0) > 0;
 	return (names, missing) => {
@@ -169,8 +175,7 @@ export async function namesOf(
 }
 
 /**
- * The pending hold with `call` added: a partial release kept calls that name approvers, which
- * belong to no speaker, so what this turn holds is its speaker's from now.
+ * New holds belong to this turn's speaker. Preserve the original requester on retained calls.
  */
 export function remembered(
 	current: PendingConfirmation | undefined,
@@ -179,11 +184,13 @@ export function remembered(
 	speaker: SpeakerRef | undefined,
 	call: HeldCall,
 ): PendingConfirmation {
-	// A partial release kept calls that name approvers, which belong to no speaker: what this turn
-	// holds is its speaker's, from now.
 	let pending = current;
 	if (pending && pending === kept) {
-		pending = { ...pending, calls: [...pending.calls] };
+		const previous = pending.principalId;
+		pending = {
+			...pending,
+			calls: pending.calls.map((c) => pinRequester(c, previous)),
+		};
 		pending.selectionId = selectionId;
 		pending.heldAt = new Date();
 		delete pending.speakerId;

@@ -42,6 +42,14 @@ import {
 	STOPPED,
 } from "./hold-lookups.ts";
 import { LateReleases } from "./late-releases.ts";
+import {
+	mayRelease,
+	maySpendPersonal,
+	requesterOf,
+	reservedForAnother,
+	runnerHold,
+	speakerOnly,
+} from "./original-speaker.ts";
 
 export { confirmationGateExtension } from "./confirmation-gate-extension.ts";
 export {
@@ -62,11 +70,8 @@ export type { AutoApprover, GateDecision } from "./gate-refusals.ts";
 export type { HoldTurn } from "./hold-lookups.ts";
 
 /**
- * Per-channel state of held actions. With the owner's prompts bound, a call that needs their
- * confirmation waits for their answer on a card and runs or is refused in the same turn. Otherwise,
- * or when the card expires, the call is held: it records its tool and exact input, and the
- * owner's next message either confirms them, which lets each identical call run once in that
- * turn, or drops them.
+ * Per-conversation holds. Each approval releases one identical call, on a card or on replay.
+ * Message and late-card grants carry the original requester separately from the approver.
  */
 // pi-lens-ignore: large-class — one gate per conversation; its state is the held calls and their approvals
 export class ConfirmationGate {
@@ -90,7 +95,6 @@ export class ConfirmationGate {
 	#addressee: OwnerIdentity;
 	readonly #context: HoldContext;
 	readonly #tiers: ToolTiers | undefined;
-	/** Where the session's relative file paths resolve, for the sizes a card shows. */
 	/** The sizes a card shows of the files a call sends; none for a session the runner serves. */
 	readonly #fileSizes: FileSizeOf;
 	/** The name a principal goes by, for telling a speaker who may approve a call; undefined when unknown. */
@@ -110,14 +114,9 @@ export class ConfirmationGate {
 	onHeldChange: ((held: PendingConfirmation | undefined) => void) | undefined;
 
 	/**
-	 * `holds` decides which calls wait for the owner. With a workspace, the session has a shell,
-	 * and its writes outside the workspace and the context's scratch dir are held too.
-	 * `fileRoot` is the session's working directory, where a card resolves relative file paths;
-	 * it defaults to the workspace. A session the runner serves (`context.runner`) has its files
-	 * in the runner, so its cards name them without a size. A hold that looks things up gets `describeTimeoutMs` to answer
-	 * (`HOLD_DESCRIBE_TIMEOUT_MS` by default) before its call is held under a generic description.
-	 * `nameOf` gives the name of a principal a call names as an approver, which the text a speaker
-	 * who cannot approve it is given lists.
+	 * `fileRoot` resolves local file sizes. Runner cards never inspect the host's disk.
+	 * A hold that exceeds `describeTimeoutMs` gets a generic description. `nameOf` resolves
+	 * the approvers a speaker who cannot approve should ask.
 	 */
 	constructor(
 		holds: HoldCheck,
@@ -148,32 +147,19 @@ export class ConfirmationGate {
 		return unexpired(this.#pending, now);
 	}
 
-	/**
-	 * The held calls a message from `speaker` may release: all of them, except those that named
-	 * approvers the speaker is neither among nor an owner of, which stay held whoever else asked for
-	 * them to run. Undefined when there are none.
-	 */
+	/** Only calls this speaker may confirm enter either the replay prompt or the grant list. */
 	releasable(speaker?: SpeakerRef): PendingConfirmation | undefined {
 		const pending = this.pending();
 		if (!pending) return undefined;
 		const calls = pending.calls.filter((call) =>
-			mayApproveNamed(speaker, call),
+			mayRelease(call, pending.principalId, speaker, this.#tiers),
 		);
 		return calls.length === pending.calls.length
 			? pending
 			: { ...pending, calls };
 	}
 
-	/**
-	 * `addressee` is who the turn is for; without one, the owner. `speaker` is who spoke the turn,
-	 * recorded with what it holds by their id and principal; without one, only the owners may
-	 * approve them. A task handoff is not an answer: it leaves a pending batch alone.
-	 * When `confirmed` is true, the speaker's message approved the held calls, and they are
-	 * the approver the calls' `run` sees; a call that named approvers is released only when the
-	 * speaker is one of them or an owner, and otherwise stays held. `isPrivate` says the turn's
-	 * conversation is private to its speaker: they alone then answer its cards. `auto` may approve
-	 * a call without a card (yolo mode). `byMessage`: a person's message started the turn.
-	 */
+	/** A confirming message supplies the approver, never a card id. A handoff leaves the batch alone. */
 	beginTurn(
 		selectionId: string,
 		confirmed: boolean | "task-handoff",
@@ -196,6 +182,7 @@ export class ConfirmationGate {
 		const released = confirmed === true ? this.releasable(speaker) : undefined;
 		this.#approved = (released?.calls ?? []).map((call) => ({
 			call,
+			requester: requesterOf(call, held?.principalId),
 			...(by ? { by } : {}),
 		}));
 		const kept = (held?.calls ?? []).filter(
@@ -335,6 +322,12 @@ export class ConfirmationGate {
 			};
 		}
 		if (this.#preserving) return { reason: PRIOR_HOLD, refused: "held" };
+		if (needing.reserved)
+			return {
+				reason:
+					"Only the original speaker may confirm this pending call. It did not run. Do not retry it.",
+				refused: "held",
+			};
 		const call = needing.held;
 		const watch = needing.supersede
 			? this.#withdrawals.watch(call, needing.supersede)
@@ -348,9 +341,10 @@ export class ConfirmationGate {
 			return { reason: await this.#held(call), refused };
 		};
 		// Outside a turn there is no speaker whose conversation could be in yolo mode.
-		const auto = turn
-			? this.#auto?.(call, { speakerOnly: needing.speakerOnly === true })
-			: undefined;
+		const auto =
+			turn && !speakerOnly(call)
+				? this.#auto?.(call, { speakerOnly: false })
+				: undefined;
 		if (auto) {
 			watch?.end();
 			return { approvedBy: auto };
@@ -367,6 +361,7 @@ export class ConfirmationGate {
 			this.#fileSizes,
 			this.#tiers,
 			this.#late,
+			this.#speaker,
 		);
 		return gateCardDecision(answer, needing, watch, {
 			isPrivate: this.#private,
@@ -381,7 +376,12 @@ export class ConfirmationGate {
 		const action = this.#holds(tool, input, this.#context);
 		if (!action) return this.#ranUnheld(tool, input);
 		const classes = this.#holds.classesOf?.(tool, input, this.#context);
-		return this.#unlessApproved(tool, input, { action, classes });
+		const personal = runnerHold(classes) && this.#speaker?.tier !== "owner";
+		return this.#unlessApproved(tool, input, {
+			action,
+			classes,
+			...(personal && { speakerOnly: true }),
+		});
 	}
 
 	/**
@@ -413,10 +413,7 @@ export class ConfirmationGate {
 		return undefined;
 	}
 
-	/**
-	 * The call for a description, unless an approval releases it, which that approval then spends
-	 * and whose approver the release names.
-	 */
+	/** Match a fresh policy against a single message or late-card grant. */
 	#unlessApproved(
 		tool: string,
 		input: Record<string, unknown>,
@@ -424,11 +421,18 @@ export class ConfirmationGate {
 	): Needing {
 		const tier = this.#holds.approvalTier?.(tool, input, this.#context);
 		const call = heldCall(tool, input, judged, tier);
+		const allowed = (r: Release) =>
+			maySpendPersonal(r, call, this.#speaker, this.#tiers);
+		if (
+			!judged.supersede?.aborted &&
+			reservedForAnother(this.#pending, call, this.#speaker, this.#tiers)
+		)
+			return { held: call, reserved: true };
 		// A plugin that already withdrew the call lets no approval of it release it.
 		const spent = judged.supersede?.aborted
 			? undefined
-			: (spendApproval([this.#approved], call) ??
-				this.#late.spend(call, this.#lateSpender));
+			: (spendApproval([this.#approved], call, allowed) ??
+				this.#late.spend(call, this.#lateSpender, allowed));
 		if (spent) {
 			this.#withdrawals.endCall(spent.call);
 			return { released: spent };
@@ -437,7 +441,6 @@ export class ConfirmationGate {
 			held: call,
 			...(judged.copy ? { copy: judged.copy } : {}),
 			...(judged.supersede ? { supersede: judged.supersede } : {}),
-			...(judged.speakerOnly ? { speakerOnly: judged.speakerOnly } : {}),
 			...(judged.onDeclined ? { onDeclined: judged.onDeclined } : {}),
 		};
 	}
