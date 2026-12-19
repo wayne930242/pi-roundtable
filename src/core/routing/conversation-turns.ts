@@ -7,7 +7,7 @@ import type {
 import type { TurnAttachments } from "../domain/attachment.ts";
 import { supportOf } from "../domain/block-support.ts";
 import type { ClientPort } from "../domain/client.ts";
-import type { TurnResult } from "../domain/conversation.ts";
+import type { HeldCall, TurnResult } from "../domain/conversation.ts";
 import type { TurnConversation } from "../domain/ports.ts";
 import type { TurnProgress } from "../domain/progress.ts";
 import type {
@@ -72,6 +72,8 @@ export interface ConversationTurnInput {
 	 * that named approvers the speaker is neither among nor an owner of, which stay held.
 	 */
 	confirmed?: boolean;
+	/** Restrict a confirming turn to the calls actually judged. */
+	confirmedCalls?: readonly HeldCall[];
 	/**
 	 * Posts the turn's outcome in place of the default reply (the text, or a failure or stopped
 	 * notice); the claim formats its own. A throw is logged, never rethrown.
@@ -230,6 +232,10 @@ export function conversationTurns(
 							...(conversation ? { conversation } : {}),
 							...(input.attachments ? { attachments: input.attachments } : {}),
 							...(input.confirmed ? { confirmed: true } : {}),
+							...(input.confirmed &&
+								input.confirmedCalls && {
+									confirmedCalls: input.confirmedCalls,
+								}),
 							...(input.steerable ? { steerable: true } : {}),
 							...(input.byMessage ? { byMessage: true } : {}),
 							...(input.provenance ? { provenance: input.provenance } : {}),

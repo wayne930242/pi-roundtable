@@ -547,6 +547,7 @@
 			"childEnv",
 			"chunksFor",
 			"compactionEngine",
+			"confirmationForSpeaker",
 			"createCodexImages",
 			"discordKey",
 			"drawCodexImage",

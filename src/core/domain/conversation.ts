@@ -38,6 +38,10 @@ export interface HeldCall {
 	speakerOnly?: boolean;
 	/** Preserved when a partial release moves this call into a different speaker's batch. Null means unknown. */
 	originalPrincipalId?: string | null;
+	/** Original batch of a personal call retained alongside newer requests. Milliseconds survive JSON storage. */
+	personalHold?: { heldAt: number; selectionId: string; speakerId?: string };
+	/** This personal call awaits its actual card answer, not a message. Never proof of a press. */
+	awaitingCard?: true;
 }
 
 export interface PendingConfirmation {

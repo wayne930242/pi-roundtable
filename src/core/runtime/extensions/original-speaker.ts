@@ -14,7 +14,7 @@ import { RUNNER_SHELL_RULE, shellClassOf } from "../../runner/runner-holds.ts";
 import { runnerTiers } from "../../runner/runner-tiers.ts";
 import type { ToolTiers } from "../tool-tiers.ts";
 import type { Release, SpeakerRef } from "./gate-refusals.ts";
-import { mayApproveNamed, namedApprover, sameCall } from "./held-calls.ts";
+import { mayApproveNamed, namedApprover } from "./held-calls.ts";
 
 export function runnerHold(classes?: readonly string[]): boolean {
 	return (
@@ -48,15 +48,17 @@ export function pinRequester(call: HeldCall, batch?: string): HeldCall {
 	return call;
 }
 
+export function knownRequester(
+	requester: string | undefined,
+): requester is string {
+	return !!requester?.trim() && requester !== SYSTEM_PRINCIPAL;
+}
+
 function original(
 	requester: string | undefined,
 	principal: string | undefined,
 ): boolean {
-	return (
-		!!requester?.trim() &&
-		requester !== SYSTEM_PRINCIPAL &&
-		requester === principal
-	);
+	return knownRequester(requester) && requester === principal;
 }
 
 function eligible(
@@ -98,31 +100,15 @@ export function mayConfirmSpeakerHolds(
 	return pending.calls.every(
 		(call) =>
 			!speakerOnly(call) ||
-			mayRelease(
-				call,
-				pending.principalId,
-				speaker,
-				runnerMinTier && runnerHold(call.holdClasses)
-					? runnerTiers(tiers, runnerMinTier)
-					: tiers,
-			),
-	);
-}
-
-/** A rejected replay cannot ask for another person's card or turn into an automatic approval. */
-export function reservedForAnother(
-	pending: PendingConfirmation | undefined,
-	current: HeldCall,
-	speaker: SpeakerRef | undefined,
-	tiers?: ToolTiers,
-): boolean {
-	return (
-		pending?.calls.some(
-			(call) =>
-				sameCall(call, current) &&
-				speakerOnly(call) &&
-				!mayRelease(call, pending.principalId, speaker, tiers),
-		) === true
+			(!call.awaitingCard &&
+				mayRelease(
+					call,
+					pending.principalId,
+					speaker,
+					runnerMinTier && runnerHold(call.holdClasses)
+						? runnerTiers(tiers, runnerMinTier)
+						: tiers,
+				)),
 	);
 }
 

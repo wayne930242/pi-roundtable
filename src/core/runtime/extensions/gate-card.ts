@@ -19,8 +19,8 @@ import {
 	type SpeakerRef,
 	withdrawn,
 } from "./gate-refusals.ts";
+import type { GateRequests } from "./gate-requests.ts";
 import { lateOutcome } from "./late-answer.ts";
-import type { LateReleases } from "./late-releases.ts";
 import { acceptsCard, mayRelease, speakerOnly } from "./original-speaker.ts";
 import type { Watch } from "./withdrawals.ts";
 
@@ -34,13 +34,14 @@ export function openGateCard(
 	parameters: unknown,
 	sizeOf: FileSizeOf,
 	tiers: ToolTiers | undefined,
-	releases: LateReleases,
+	requests: GateRequests,
 	speaker: SpeakerRef | undefined,
 ): Promise<CardAnswer & { requester?: string }> {
 	const call = needing.held;
 	const requester = mayRelease(call, speaker?.principalId, speaker, tiers)
 		? speaker?.principalId
 		: undefined;
+	let pending = false;
 	const result = askOnCard(ask.prompts, {
 		title: messages().confirmTitle(ask.asker),
 		message: approvalCardSized(call, sizeOf, {}, parameters),
@@ -49,6 +50,15 @@ export function openGateCard(
 		wait: {
 			// A late answer on the card: the text of the turn that tells the model, and the release it earned.
 			late: (late) => {
+				if (speakerOnly(call)) {
+					if (
+						!pending ||
+						!requests.answerable(call) ||
+						late.kind !== "approval" ||
+						!acceptsCard(call, late.approvedBy, requester)
+					)
+						return;
+				} else if (requests.reservation(call)) return;
 				const outcome = lateOutcome(
 					call,
 					late,
@@ -56,7 +66,10 @@ export function openGateCard(
 					requester,
 					needing.onDeclined,
 				);
-				if (outcome?.release) releases.add(outcome.release);
+				if (outcome) {
+					pending = false;
+					requests.answered(call, outcome.release);
+				}
 				return outcome?.text;
 			},
 		},
@@ -65,7 +78,12 @@ export function openGateCard(
 		speakerOnly: speakerOnly(call),
 		watch,
 	});
-	return result.then((answer) => ({ ...answer, requester }));
+	return result.then((answer) => {
+		pending = answer.answer === "pending";
+		// A pending personal card is now watched through the durable call, including its deadline.
+		if (pending && speakerOnly(call) && watch) watch.card = false;
+		return { ...answer, requester };
+	});
 }
 
 /** Interpret the answer against the conversation as it is when the answer arrives. */

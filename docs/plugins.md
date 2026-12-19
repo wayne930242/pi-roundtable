@@ -1066,8 +1066,15 @@ hold: async ({ draft }, turn) => ({ text: await summaryOf(draft, turn), approval
   The same tier and approver rules apply, and another owner cannot use a late approval on the speaker's behalf.
   A surface must report the person who pressed the card through `approvedBy`, even in a private conversation.
   A tool that requires a press checks `turn.approvedPrompt` and `turn.approvedBy` in `run`: a confirming message sets no prompt id.
-- A host that judges replies itself should first call `mayConfirmSpeakerHolds(pending, speaker, context.toolTiers, context.env.runner?.minTier)` from `pi-roundtable/kit` with the authenticated speaker.
-  A false result rules out confirmation of the batch. A true result says only that the speaker satisfies every speaker-only hold; the host still checks its ordinary approval rules and the reply.
+- While the request is pending, nobody else in that conversation can start the same call, even with automatic approval.
+  The gate compares the tool and its input, ignoring the order of object keys.
+  A different call has its own approval, and a later request never restarts the first call’s 24-hour clock.
+- A host that judges replies itself calls `confirmationForSpeaker(pending, speaker, context.toolTiers, context.env.runner?.minTier)` from `pi-roundtable/kit` with the authenticated speaker.
+  Skip the judge if the result is `undefined`.
+  Otherwise check the host’s ordinary approval rules and send only the returned batch to the judge.
+  If the reply confirms it, pass `confirmed: true` and `confirmedCalls: batch.calls` to the turn.
+  A call waiting on a personal card stays out of the batch.
+  `mayConfirmSpeakerHolds` still checks a whole batch: a false result rules out submitting it as a whole.
 - Anything but `"speaker"` leaves the card as every card is. A surface implements this through `ApprovalOptions.speakerOnly`; the Discord cards and the web chat (whose prompts are its person's alone) honour it, and the contract checks it where a subject declares `speakerOnly`.
 
 #### A hold that names its approvers
@@ -5664,6 +5671,7 @@ Import from the entries listed below; source area files are internal.
 | `formatModelRef` | `pi-roundtable/kit` | value |
 | `headline` | `pi-roundtable/kit` | value |
 | `holdChain` | `pi-roundtable/kit` | value |
+| `confirmationForSpeaker` | `pi-roundtable/kit` | value |
 | `mayConfirmSpeakerHolds` | `pi-roundtable/kit` | value |
 | `HOLD_DESCRIBE_TIMEOUT_MS` | `pi-roundtable/kit` | value |
 | `COMPACT_HEADROOM_TOKENS` | `pi-roundtable/kit` | value |

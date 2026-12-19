@@ -26,7 +26,7 @@ export function selectTurn(
 	const yolo = turnYolo(options, request);
 	// What this turn's message may release: a held call that named approvers is theirs alone.
 	const pending = request.confirmed
-		? gate.releasable(request.speaker)
+		? gate.releasable(request.speaker, request.confirmedCalls)
 		: gate.pending();
 	const tools = session.getAllTools();
 	const registered = new Set(tools.map((tool) => tool.name));
@@ -122,6 +122,7 @@ export function selectTurn(
 				conversation.visibility === "private",
 				yolo?.approve,
 				request.byMessage === true,
+				request.confirmedCalls,
 			);
 			if (request.confirmed && pending && pending.calls.length > 0) {
 				options.logger.info(

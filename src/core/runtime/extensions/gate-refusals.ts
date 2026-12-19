@@ -1,7 +1,4 @@
-import type {
-	HeldCall,
-	PendingConfirmation,
-} from "../../domain/conversation.ts";
+import type { HeldCall } from "../../domain/conversation.ts";
 import type { HoldRefusal } from "../../domain/progress.ts";
 import {
 	type OwnerIdentity,
@@ -13,7 +10,7 @@ import type {
 	ApprovedBy,
 } from "../../interactions/prompts.ts";
 import { mayApproveNamed } from "./held-calls.ts";
-import { mayRelease, pinRequester, speakerOnly } from "./original-speaker.ts";
+import { mayRelease, speakerOnly } from "./original-speaker.ts";
 
 /**
  * The speaker of a turn as the gate records them; `name` is what an approval by their message is
@@ -29,6 +26,8 @@ export interface Release {
 	call: HeldCall;
 	/** Who requested the call, not necessarily who approved it. */
 	requester?: string;
+	/** The original personal request must still be live when its grant is spent. */
+	until?: number;
 	by?: ApprovedBy;
 	/** The id of the card whose approval released the call, when one did. */
 	prompt?: string;
@@ -172,50 +171,6 @@ export async function namesOf(
 		names: [...new Set(names.filter((name): name is string => !!name))],
 		missing: names.some((name) => !name),
 	};
-}
-
-/**
- * New holds belong to this turn's speaker. Preserve the original requester on retained calls.
- */
-export function remembered(
-	current: PendingConfirmation | undefined,
-	kept: PendingConfirmation | undefined,
-	selectionId: string,
-	speaker: SpeakerRef | undefined,
-	call: HeldCall,
-): PendingConfirmation {
-	let pending = current;
-	if (pending && pending === kept) {
-		const previous = pending.principalId;
-		pending = {
-			...pending,
-			calls: pending.calls.map((c) => pinRequester(c, previous)),
-		};
-		pending.selectionId = selectionId;
-		pending.heldAt = new Date();
-		delete pending.speakerId;
-		delete pending.principalId;
-		if (speaker) {
-			pending.speakerId = speaker.id;
-			pending.principalId = speaker.principalId;
-		}
-	}
-	pending ??= {
-		selectionId,
-		heldAt: new Date(),
-		calls: [],
-		...(speaker
-			? {
-					speakerId: speaker.id,
-					principalId: speaker.principalId,
-				}
-			: {}),
-	};
-	if (
-		!pending.calls.some((c) => c.tool === call.tool && c.input === call.input)
-	)
-		pending.calls.push(call);
-	return pending;
 }
 
 /** "a", "a or b", "a, b or c". */

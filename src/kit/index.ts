@@ -68,6 +68,7 @@ export {
 	thinkingLabel,
 } from "./domain.ts";
 export {
+	confirmationForSpeaker,
 	HOLD_DESCRIBE_TIMEOUT_MS,
 	holdChain,
 	mayConfirmSpeakerHolds,

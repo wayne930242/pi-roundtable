@@ -10,6 +10,7 @@ import { attributed, type Speaker } from "../identity/speakers.ts";
 import { isQuiet, replyBody } from "../presentation/reply-body.ts";
 import type { GuardedDelivery } from "../routing/guarded-message.ts";
 import { endOf, settleTurnIn } from "../routing/settle-turn.ts";
+import { confirmationForSpeaker } from "../runtime/extensions/held-batch.ts";
 import { toolTiers } from "../runtime/tool-tiers.ts";
 import { withReplyFiles } from "../shared/reply-files.ts";
 import { AgentMessages } from "./agent-messages.ts";
@@ -82,7 +83,7 @@ export class TeamTurns {
 				this.#turn(agent, scope, postTo, text, chain, extra),
 			post: (channel, as, body) => this.#posts.post(channel, as, body),
 			current: (agent) => this.#current(agent),
-			mayApprove: (speaker, pending) => this.#mayApprove(speaker, pending),
+			forApproval: (speaker, pending) => this.#forApproval(speaker, pending),
 			turnChannel: (scope) => this.turnChannel(scope),
 			chunks: (channel, text) => this.#posts.chunks(channel, text),
 		};
@@ -161,14 +162,14 @@ export class TeamTurns {
 		speaker: Speaker,
 		text: string,
 		delivery?: GuardedDelivery,
-	): Promise<boolean> {
+	): Promise<PendingConfirmation | undefined> {
 		const pending = await this.#options.runtime().heldActions(session);
-		if (pending && delivery) await delivery.check();
-		return (
-			pending !== undefined &&
-			this.#mayApprove(speaker, pending) &&
-			this.#options.confirmations.approves(pending, text)
-		);
+		if (!pending) return;
+		if (delivery) await delivery.check();
+		const batch = this.#forApproval(speaker, pending);
+		return batch && (await this.#options.confirmations.approves(batch, text))
+			? batch
+			: undefined;
 	}
 
 	/** The task claim owns delivery and stop. Nothing is posted to a place of the knight. */
@@ -181,7 +182,11 @@ export class TeamTurns {
 			confirmed,
 			taskFiles,
 			unattended,
-		}: { confirmed: boolean; taskFiles: boolean; unattended?: boolean },
+		}: {
+			confirmed: PendingConfirmation | undefined;
+			taskFiles: boolean;
+			unattended?: boolean;
+		},
 		taskProgress?: TurnExtra["taskProgress"],
 		committed?: Promise<void>,
 	): Promise<TurnResult> {
@@ -228,13 +233,16 @@ export class TeamTurns {
 		);
 	}
 
-	#mayApprove(speaker: Speaker, pending: PendingConfirmation): boolean {
-		return mayApprove(
-			this.#options.toolTiers ?? toolTiers(),
-			speaker,
-			pending,
-			this.#options.runnerMinTier,
-		);
+	#forApproval(
+		speaker: Speaker,
+		pending: PendingConfirmation,
+	): PendingConfirmation | undefined {
+		const tiers = this.#options.toolTiers ?? toolTiers();
+		const runner = this.#options.runnerMinTier;
+		const batch = confirmationForSpeaker(pending, speaker, tiers, runner);
+		return batch && mayApprove(tiers, speaker, batch, runner)
+			? batch
+			: undefined;
 	}
 
 	/** The agent whose place it is. */

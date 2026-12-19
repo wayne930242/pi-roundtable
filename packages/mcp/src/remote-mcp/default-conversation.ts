@@ -5,7 +5,7 @@ import type {
 	Speaker,
 	TurnResult,
 } from "pi-roundtable";
-import { mayConfirmSpeakerHolds, settleTurn } from "pi-roundtable/kit";
+import { confirmationForSpeaker, settleTurn } from "pi-roundtable/kit";
 import type { RemoteClaimHooks } from "./remote-claim.ts";
 
 /** The conversation kind of the default remote conversations, and of their persona. */
@@ -80,16 +80,13 @@ export function defaultConversation({
 					settleTurn(async () => {
 						const { runtime, approvals } = server();
 						// Restored from the store: after a restart nothing is held in memory yet.
-						const pending = await runtime.heldActions(channel);
+						const held = await runtime.heldActions(channel);
+						const pending =
+							held &&
+							confirmationForSpeaker(held, speaker, toolTiers, runnerMinTier);
 						const confirmed =
 							pending !== undefined &&
 							approvals !== undefined &&
-							mayConfirmSpeakerHolds(
-								pending,
-								speaker,
-								toolTiers,
-								runnerMinTier,
-							) &&
 							(await approvals.approves(pending, text));
 						return turns.run({
 							channel,
@@ -98,6 +95,7 @@ export function defaultConversation({
 							speaker,
 							conversation: { visibility: "private" },
 							confirmed,
+							...(confirmed && { confirmedCalls: pending.calls }),
 							// The relay can spend a late approval, but is not a direct chat message.
 							byMessage: true,
 							messageSource: false,

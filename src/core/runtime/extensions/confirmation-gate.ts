@@ -15,25 +15,17 @@ import { type FileSizeOf, hostFileSizes } from "./approval-card.ts";
 import { gateCardDecision, openGateCard } from "./gate-card.ts";
 import {
 	type AutoApprover,
-	approverOf,
 	askSpeaker,
 	type GateDecision,
 	type Needing,
 	namesOf,
-	type Release,
-	remembered,
 	type SpeakerRef,
 	unlessNamed,
 	withdrawn,
 } from "./gate-refusals.ts";
+import { GateRequests } from "./gate-requests.ts";
 import { type Grant, Grants } from "./grants.ts";
-import {
-	canonicalJson,
-	mayApproveNamed,
-	sameCall,
-	spendApproval,
-	unexpired,
-} from "./held-calls.ts";
+import { canonicalJson, mayApproveNamed } from "./held-calls.ts";
 import { HoldDescriber } from "./hold-describer.ts";
 import {
 	type HoldTurn,
@@ -41,27 +33,20 @@ import {
 	type Judgment,
 	STOPPED,
 } from "./hold-lookups.ts";
-import { LateReleases } from "./late-releases.ts";
-import {
-	mayRelease,
-	maySpendPersonal,
-	requesterOf,
-	reservedForAnother,
-	runnerHold,
-	speakerOnly,
-} from "./original-speaker.ts";
+import { runnerHold, speakerOnly } from "./original-speaker.ts";
 
 export { confirmationGateExtension } from "./confirmation-gate-extension.ts";
+export { unexpired } from "./held-batch.ts";
 export {
 	CONFIRMATION_TTL_MS,
 	canonicalJson,
 	confirmedTurnText,
 	mayApproveNamed,
 	namedApprover,
-	unexpired,
 } from "./held-calls.ts";
 
-import { Withdrawals } from "./withdrawals.ts";
+const RESERVED =
+	"Only the original speaker may confirm this pending call. It did not run. Do not retry it.";
 
 const PRIOR_HOLD =
 	"This call did not run. A task handoff cannot change a pending confirmation. Do not ask for approval of this call.";
@@ -82,11 +67,9 @@ export class ConfirmationGate {
 	/** Whether the running turn's conversation is private to its speaker, who then alone answers its cards. */
 	#private = false;
 	#auto: AutoApprover | undefined;
-	#pending: PendingConfirmation | undefined;
+	readonly #requests: GateRequests;
 	/** A task summary must not add calls to the batch awaiting a human answer. */
 	#preserving = false;
-	#approved: Release[] = [];
-	readonly #late = new LateReleases();
 	/** Who approved each call that is running, and on which card, by tool call id, until its result is back. */
 	readonly #grants = new Grants();
 	readonly #holds: HoldCheck;
@@ -101,12 +84,8 @@ export class ConfirmationGate {
 	readonly #nameOf:
 		| ((principalId: string) => Promise<string | undefined>)
 		| undefined;
-	/** The held calls a partial release kept, until this turn records a hold of its own. */
-	#kept: PendingConfirmation | undefined;
 	/** Asks the holds to describe a call in a turn, and hands the answers on in the order they were asked. */
 	readonly #describer: HoldDescriber;
-	/** The held calls their plugins may still withdraw. */
-	readonly #withdrawals = new Withdrawals((call) => this.#forget(call));
 	/**
 	 * Called with the held actions that remain when a plugin's withdrawal removed one from them,
 	 * for whoever keeps them across a restart to keep the smaller set.
@@ -138,26 +117,35 @@ export class ConfirmationGate {
 		this.#holds = holds;
 		this.#owner = owner;
 		this.#addressee = owner;
-		// Partial releases annotate retained calls. Never mutate the store's snapshot or another gate's batch.
-		this.#pending = pending && structuredClone(pending);
+		this.#requests = new GateRequests(pending, tiers, (held) =>
+			this.onHeldChange?.(held),
+		);
 		this.#context = context;
 	}
 
 	/** Held actions awaiting the owner's answer; expired ones count as none. */
 	pending(now = new Date()): PendingConfirmation | undefined {
-		return unexpired(this.#pending, now);
+		return this.#requests.pending(now);
 	}
 
 	/** Only calls this speaker may confirm enter either the replay prompt or the grant list. */
-	releasable(speaker?: SpeakerRef): PendingConfirmation | undefined {
-		const pending = this.pending();
-		if (!pending) return undefined;
-		const calls = pending.calls.filter((call) =>
-			mayRelease(call, pending.principalId, speaker, this.#tiers),
+	releasable(
+		speaker?: SpeakerRef,
+		judged?: readonly HeldCall[],
+	): PendingConfirmation | undefined {
+		return this.#requests.releasable(speaker, judged);
+	}
+
+	/** Check the live legacy reservation before handing the same operation to another approval path. */
+	reservedForAnother(
+		tool: string,
+		input: Record<string, unknown>,
+		speaker: SpeakerRef | undefined,
+	): boolean {
+		return this.#requests.reservedForAnother(
+			{ tool, input: canonicalJson(input) },
+			speaker,
 		);
-		return calls.length === pending.calls.length
-			? pending
-			: { ...pending, calls };
 	}
 
 	/** A confirming message supplies the approver, never a card id. A handoff leaves the batch alone. */
@@ -169,6 +157,7 @@ export class ConfirmationGate {
 		isPrivate = false,
 		auto?: AutoApprover,
 		byMessage = false,
+		judged?: readonly HeldCall[],
 	): void {
 		this.#selectionId = selectionId;
 		this.#speaker = speaker;
@@ -177,63 +166,23 @@ export class ConfirmationGate {
 		this.#private = isPrivate;
 		this.#auto = handoff ? undefined : auto;
 		this.#addressee = addressee ?? this.#owner;
-		const by = approverOf(speaker);
-		const held = this.pending();
-		this.#preserving = handoff && held !== undefined;
-		const released = confirmed === true ? this.releasable(speaker) : undefined;
-		this.#approved = (released?.calls ?? []).map((call) => ({
-			call,
-			requester: requesterOf(call, held?.principalId),
-			...(by ? { by } : {}),
-		}));
-		const kept = (held?.calls ?? []).filter(
-			(call) =>
-				handoff || (confirmed === true && !released?.calls.includes(call)),
-		);
-		this.#pending =
-			held && kept.length > 0 ? { ...held, calls: kept } : undefined;
-		this.#kept = this.#pending;
-		this.#sweep();
+		this.#preserving = handoff && this.pending() !== undefined;
+		this.#requests.begin(confirmed, speaker, judged);
 	}
 
 	endTurn(): void {
-		this.#approved = [];
+		this.#requests.end();
 		this.#grants.clear();
-		this.#sweep();
 	}
 
 	/** How many held calls a plugin may still withdraw. */
 	get watching(): number {
-		return this.#withdrawals.size;
+		return this.#requests.withdrawals.size;
 	}
 
 	/** Stops watching every call, for a gate that is dropped; a card still open is closed by its own surface. */
 	abandon(): void {
-		this.#withdrawals.clear();
-	}
-
-	/** Ends the watches of calls that nothing keeps and no card can answer. */
-	#sweep(): void {
-		const kept = (call: HeldCall) =>
-			(this.#pending?.calls.some((c) => sameCall(c, call)) ?? false) ||
-			this.#approved.some((r) => sameCall(r.call, call)) ||
-			this.#late.has(call);
-		this.#withdrawals.sweep(kept);
-	}
-
-	/** A plugin withdrew `call`: nothing that could run it stays, and what is held is kept anew. */
-	#forget(call: HeldCall): void {
-		this.#approved = this.#approved.filter((r) => !sameCall(r.call, call));
-		this.#late.drop(call);
-		const pending = this.#pending;
-		if (!pending?.calls.some((c) => sameCall(c, call))) return;
-		// In place, so a partial release's kept set stays the object `remembered` compares.
-		pending.calls = pending.calls.filter((c) => !sameCall(c, call));
-		if (pending.calls.length === 0) {
-			this.#pending = undefined;
-			if (this.#kept === pending) this.#kept = undefined;
-		}
-		this.onHeldChange?.(this.pending());
+		this.#requests.abandon();
 	}
 
 	/** Who approved the held call running under this tool call id; undefined when it was not held or they are unknown. */
@@ -278,8 +227,11 @@ export class ConfirmationGate {
 
 	/** Returns the reason a call is held, or undefined to let it run. */
 	hold(tool: string, input: Record<string, unknown>): string | undefined {
+		if (this.reservedForAnother(tool, input, this.#speaker)) return RESERVED;
 		const needing = this.#needing(tool, input);
 		if (!needing || !("held" in needing)) return undefined;
+		if (needing.reserved || this.#requests.reservation(needing.held))
+			return RESERVED;
 		return this.#preserving ? PRIOR_HOLD : this.#record(needing.held);
 	}
 
@@ -311,6 +263,8 @@ export class ConfirmationGate {
 		turn?: HoldTurn,
 		parameters?: unknown,
 	): Promise<GateDecision> {
+		if (this.reservedForAnother(tool, input, this.#speaker))
+			return { reason: RESERVED, refused: "held" };
 		const found = this.#needingIn(tool, input, turn);
 		const needing = isPromise(found) ? await found : found;
 		if (needing === STOPPED) return { reason: "The turn was stopped." };
@@ -323,15 +277,16 @@ export class ConfirmationGate {
 			};
 		}
 		if (this.#preserving) return { reason: PRIOR_HOLD, refused: "held" };
-		if (needing.reserved)
-			return {
-				reason:
-					"Only the original speaker may confirm this pending call. It did not run. Do not retry it.",
-				refused: "held",
-			};
+		if (needing.reserved) return { reason: RESERVED, refused: "held" };
+		const prior = this.#requests.reservation(needing.held);
+		if (prior) {
+			if (!ask || !this.#requests.retry(prior, needing.held, this.#speaker))
+				return { reason: RESERVED, refused: "held" };
+			needing.held = prior;
+		}
 		const call = needing.held;
 		const watch = needing.supersede
-			? this.#withdrawals.watch(call, needing.supersede)
+			? this.#requests.withdrawals.watch(call, needing.supersede)
 			: undefined;
 		if (watch?.withdrawn) return withdrawn(call);
 		/** Holds the call for a message, no card being open for it. */
@@ -354,22 +309,46 @@ export class ConfirmationGate {
 		// In a private conversation only its person answers: a call that names others is not theirs.
 		if (this.#private && !mayApproveNamed(this.#speaker, call))
 			return held("held");
-		const answer = await openGateCard(
-			ask,
-			needing,
-			watch,
-			parameters,
-			this.#fileSizes,
-			this.#tiers,
-			this.#late,
-			this.#speaker,
-		);
-		return gateCardDecision(answer, needing, watch, {
+		const personal = speakerOnly(call);
+		if (personal)
+			this.#requests.waitOnCard(call, this.#selectionId, this.#speaker);
+		let answer: Awaited<ReturnType<typeof openGateCard>>;
+		try {
+			answer = await openGateCard(
+				ask,
+				needing,
+				watch,
+				parameters,
+				this.#fileSizes,
+				this.#tiers,
+				this.#requests,
+				this.#speaker,
+			);
+		} catch (error) {
+			if (personal) this.#requests.closeCard(call, !!prior);
+			throw error;
+		}
+		if (personal && !this.#requests.answerable(call)) {
+			watch?.end();
+			return watch?.withdrawn
+				? withdrawn(call)
+				: {
+						reason: "The request is no longer active. It did not run.",
+						refused: "expired",
+					};
+		}
+		const decision = await gateCardDecision(answer, needing, watch, {
 			isPrivate: this.#private,
 			speaker: this.#speaker,
 			addressee: this.#addressee,
 			held,
 		});
+		if (personal && decision.refused !== "pending")
+			this.#requests.closeCard(
+				call,
+				decision.refused === "held" || decision.refused === "expired",
+			);
+		return decision;
 	}
 
 	/** What a call needs when a rule holds it; undefined when none does. */
@@ -409,8 +388,21 @@ export class ConfirmationGate {
 	}
 
 	/** A call no hold stops runs as the one a late approval was for, so that approval is spent. */
-	#ranUnheld(tool: string, input: Record<string, unknown>): undefined {
-		this.#late.drop({ tool, input: canonicalJson(input) });
+	#ranUnheld(
+		tool: string,
+		input: Record<string, unknown>,
+	): Needing | undefined {
+		const key = { tool, input: canonicalJson(input) };
+		const held = this.#requests.reservation(key);
+		if (held) {
+			const released = this.#requests.spend(
+				held,
+				this.#speaker,
+				this.#lateSpender,
+			);
+			return released ? { released } : { held, reserved: true };
+		}
+		this.#requests.ranUnheld(key);
 		return undefined;
 	}
 
@@ -422,22 +414,10 @@ export class ConfirmationGate {
 	): Needing {
 		const tier = this.#holds.approvalTier?.(tool, input, this.#context);
 		const call = heldCall(tool, input, judged, tier);
-		const allowed = (r: Release) =>
-			maySpendPersonal(r, call, this.#speaker, this.#tiers);
-		if (
-			!judged.supersede?.aborted &&
-			reservedForAnother(this.#pending, call, this.#speaker, this.#tiers)
-		)
-			return { held: call, reserved: true };
-		// A plugin that already withdrew the call lets no approval of it release it.
 		const spent = judged.supersede?.aborted
 			? undefined
-			: (spendApproval([this.#approved], call, allowed) ??
-				this.#late.spend(call, this.#lateSpender, allowed));
-		if (spent) {
-			this.#withdrawals.endCall(spent.call);
-			return { released: spent };
-		}
+			: this.#requests.spend(call, this.#speaker, this.#lateSpender);
+		if (spent) return { released: spent };
 		return {
 			held: call,
 			...(judged.copy ? { copy: judged.copy } : {}),
@@ -479,16 +459,6 @@ export class ConfirmationGate {
 	}
 
 	#remember(call: HeldCall): void {
-		const selectionId = this.#selectionId;
-		if (selectionId === undefined)
-			throw new Error("a call was held outside a turn");
-		this.#pending = remembered(
-			this.#pending,
-			this.#kept,
-			selectionId,
-			this.#speaker,
-			call,
-		);
-		this.#kept = undefined;
+		this.#requests.remember(call, this.#selectionId, this.#speaker);
 	}
 }
