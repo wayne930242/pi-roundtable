@@ -199,6 +199,15 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	const leave =
 		rail?.close ?? (switcher.enabled ? switcher.drawer.close : undefined);
 	const go = (then: () => void) => (leave ? leave(then) : then());
+	const home = () =>
+		go(() => {
+			if (!rail || visit?.source.pane !== "" || visit.shared)
+				return navigate("");
+			if (!phone)
+				document
+					.querySelector<HTMLElement>("[data-primary] .composer textarea")
+					?.focus({ preventScroll: true });
+		});
 	function open(key: string) {
 		if (rail || key !== routeKey) return go(() => navigate("tasks", key));
 		if (switcher.enabled) switcher.drawer.close();
@@ -214,7 +223,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		return (
 			<div className="page">
 				<p role="alert">{t("Task unavailable.")}</p>
-				<button type="button" onClick={() => go(() => navigate(""))}>
+				<button type="button" onClick={home}>
 					{t("Back")}
 				</button>
 			</div>
@@ -238,7 +247,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 			}
 			mainLabel={mainLabel}
 			open={open}
-			home={() => go(() => navigate(""))}
+			home={home}
 			retry={() => {
 				pages.refresh();
 				data.refresh();
