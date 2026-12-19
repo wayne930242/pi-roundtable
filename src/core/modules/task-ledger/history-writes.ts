@@ -118,6 +118,7 @@ export function historyWriter(
 		role,
 		turnId,
 		requireUnclosed,
+		checkDraft,
 		validate,
 		text: input,
 	}: QueuedTaskRequest) => {
@@ -148,6 +149,12 @@ export function historyWriter(
 					row.session_agent !== agent ||
 					row.assignment_version !== assignmentVersion ||
 					(identity && !(await lockOwner(tx, actor.owner, identity)))
+				)
+					throw new TaskLedgerError("denied");
+				if (
+					message.role !== "assistant" &&
+					checkDraft &&
+					(await checkDraft(tx)) !== true
 				)
 					throw new TaskLedgerError("denied");
 				if (

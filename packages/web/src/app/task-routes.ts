@@ -249,10 +249,25 @@ export class TaskApi {
 						}
 					: owner,
 			);
-			const handoffs = (paged = false) => {
-				watchWork();
+			const handoffs = (paged = false, pin = true) => {
+				watchWork(pin);
 				if (!this.handoff) throw missing();
-				return new WorkHandoff(this.handoff, request, admission, book, paged);
+				return new WorkHandoff(
+					this.handoff,
+					request,
+					admission,
+					book,
+					paged,
+					pin ? "required" : "optional",
+				);
+			};
+			const conversation = {
+				owner,
+				book,
+				recheck,
+				veto,
+				handoffs: (pin = true) => handoffs(true, pin),
+				checkSession: sessionCheck(admission),
 			};
 			const pageAccess = {
 				book,
@@ -318,23 +333,13 @@ export class TaskApi {
 					function checkCampaign(): Promise<void>;
 					function checkCampaign<T>(read: () => Promise<T>): Promise<T>;
 					function checkCampaign<T>(read?: () => Promise<T>) {
-						return recheck(async () => {
-							await drafts.requireTask(taskId);
-							return read?.();
-						});
+						return drafts.checkTask(taskId, pageAccess, read);
 					}
 					return await this.conversations.handle(
 						request,
 						id,
 						[cid, "send"],
-						{
-							owner,
-							book,
-							watchWork,
-							veto,
-							recheck: checkCampaign,
-							checkSession: sessionCheck(admission),
-						},
+						{ ...conversation, recheck: checkCampaign },
 						action,
 					);
 				}
@@ -357,14 +362,12 @@ export class TaskApi {
 				)
 					return await handoffs().start(id, { recheck, veto });
 				if (!id || parts[3] !== "sessions") throw missing();
-				return await this.conversations.handle(request, id, parts.slice(4), {
-					owner,
-					book,
-					recheck,
-					veto,
-					watchWork,
-					checkSession: sessionCheck(admission),
-				});
+				return await this.conversations.handle(
+					request,
+					id,
+					parts.slice(4),
+					conversation,
+				);
 			}
 			// A write receipt also contains private history. The gate can close during commit.
 			const deliver = async (task: LedgerTask) => {
@@ -373,38 +376,49 @@ export class TaskApi {
 					await recheck();
 					return json(detail(task));
 				}
-				return json(detail(task, await recheck(() => drafts.view(task))));
+				return json(detail(task, await drafts.readTask(task, pageAccess)));
 			};
 			if (request.method === "GET") {
 				if (id === "status")
-					return await taskStatus(book, this.directory, recheck);
+					return await taskStatus(book, this.directory, { recheck, veto }, () =>
+						handoffs(false, false),
+					);
 				if (id !== undefined) {
 					const task = await book.get(id);
 					if (!task) throw missing();
 					return await deliver(task);
 				}
 				const params = new URL(request.url).searchParams;
-				let tasks: TaskSummary[];
-				let work: Map<string, TaskWorkView> | undefined;
+				const paged = params.has("limit") || params.has("cursor");
+				const finish = standingList.bind(
+					undefined,
+					request,
+					admission,
+					paged ? pageAccess : { ...pageAccess, handoffs },
+					this.handoff?.host.origin,
+					summary,
+				);
+				let tasks: TaskSummaryView[];
 				let paging: Pick<TasksView, "more" | "cursor"> | undefined;
-				if (params.has("limit") || params.has("cursor")) {
-					({ tasks, work, paging } = await this.#pages.read(
+				if (paged) {
+					({ tasks, paging } = await this.#pages.read(
 						params,
 						admission,
 						pageAccess,
+						finish,
 					));
-					if (veto()) throw missing();
 				} else {
-					tasks = await book.list({
+					const rows = await book.list({
 						query: params.get("query") ?? "",
 						previews: params.get("previews") === "1",
 					});
-					const drafts = tasks.some((task) => task.work)
-						? handoffs()
-						: undefined;
-					if (drafts) work = await recheck(() => drafts.views(tasks));
+					let work: Map<string, TaskWorkView> | undefined;
+					if (rows.some((task) => task.work))
+						work = await handoffs().views(rows, pageAccess);
 					else await recheck();
+					({ tasks } = await finish(rows, work));
 				}
+				if (veto()) throw missing();
 				return json({
 					...paging,
 					...(this.handoff &&
@@ -412,16 +426,7 @@ export class TaskApi {
 					...(this.handoff &&
 						supportsStanding(book) && { standing: true as const }),
 					...(this.handoff && supportsTodos(book) && { todos: true as const }),
-					tasks: await standingList(
-						request,
-						admission,
-						// Keep the original source lookup strategy through the final recheck.
-						paging ? pageAccess : { ...pageAccess, handoffs },
-						this.handoff?.host.origin,
-						tasks,
-						work,
-						summary,
-					),
+					tasks,
 					rules: this.directory
 						.agents()
 						.filter((agent) => agent.status === "active" && !isHelper(agent))
@@ -441,18 +446,29 @@ export class TaskApi {
 				const { work, ...fields } = creation(body);
 				if (!work) return await deliver(await book.create(fields));
 				const drafts = handoffs();
-				const saved = await recheck(() => drafts.draft(work));
-				if (veto()) throw missing();
-				return await deliver(await book.create({ ...fields, work: saved }));
+				const { work: saved, witness } = await recheck(() =>
+					drafts.draft(work),
+				);
+				if (witness) await drafts.confirm(witness);
+				if (veto() || witness?.veto()) throw missing();
+				const login = sessionCheck(admission);
+				return await deliver(
+					await book.create(
+						{ ...fields, work: saved },
+						witness
+							? async (tx) =>
+									(await login(tx)) && (await witness.lock(tx)) && !veto()
+							: undefined,
+					),
+				);
 			}
 			const { version, change } = update(body);
 			const current = await book.get(id);
 			if (!current) throw missing();
-			if (current.work) {
-				const drafts = handoffs();
-				await recheck(() => drafts.view(current));
-			} else await recheck();
-			return await deliver(await book.change({ id, version }, change));
+			if (!current.work) await recheck();
+			const guard =
+				current.work && (await handoffs().changeGuard(current, pageAccess));
+			return await deliver(await book.change({ id, version }, change, guard));
 		} catch (error) {
 			if (!(error instanceof TaskLedgerError)) throw error;
 			switch (error.code) {

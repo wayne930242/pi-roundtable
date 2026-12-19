@@ -1,4 +1,4 @@
-import type { SQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
 import { parseChannelKey } from "../contract/surface.ts";
 import type { Migration } from "../db/migrations.ts";
 import type { ChannelKey } from "../domain/sessions.ts";
@@ -32,6 +32,10 @@ function recordOf(row: Row): ConversationRecord {
 		lastActiveAt: row.last_active_at,
 	};
 }
+
+// A missing row cannot be locked with FOR SHARE. Serialize first registration
+// against a reader relying on its absence, without locking other conversations.
+const registration = (key: ChannelKey) => `conversations/register:${key}`;
 
 /** The conversation registry in the `conversations` table. */
 export class PgConversationRegistry implements ConversationRegistry {
@@ -71,8 +75,9 @@ export class PgConversationRegistry implements ConversationRegistry {
 		const { surface } = parseChannelKey(entry.key);
 		const rows: Row[] = await this.#sql`
 			INSERT INTO conversations (key, surface, kind, principal_id, visibility, title)
-			VALUES (${entry.key}, ${surface}, ${entry.kind}, ${entry.principalId ?? null},
-				${entry.visibility}, ${entry.title ?? null})
+			SELECT ${entry.key}, ${surface}, ${entry.kind}, ${entry.principalId ?? null},
+				${entry.visibility}, ${entry.title ?? null}
+			FROM pg_advisory_xact_lock(hashtextextended(${registration(entry.key)}, 0))
 			ON CONFLICT (key) DO UPDATE SET last_active_at = now()
 			RETURNING *`;
 		const [row] = rows;
@@ -85,6 +90,13 @@ export class PgConversationRegistry implements ConversationRegistry {
 			SELECT * FROM conversations WHERE key = ${key}`;
 		const [row] = rows;
 		return row ? recordOf(row) : undefined;
+	}
+
+	async lock(tx: TransactionSQL, key: ChannelKey) {
+		await tx`SELECT pg_advisory_xact_lock_shared(hashtextextended(${registration(key)}, 0))`;
+		const [row]: Row[] =
+			await tx`SELECT * FROM conversations WHERE key = ${key} FOR SHARE`;
+		return row && recordOf(row);
 	}
 
 	async list(

@@ -8,6 +8,7 @@ import {
 	useState,
 } from "react";
 import type {
+	ServerFrame,
 	TaskDetailView,
 	TaskHistoryView,
 	TaskSessionView,
@@ -16,7 +17,7 @@ import type {
 } from "../../src/api-types.ts";
 import { ApiFailure } from "./api.ts";
 import type { CampaignLink } from "./campaign-link.ts";
-import { frameListeners } from "./frame-taps.ts";
+import { frameListeners, invalidatesTasks } from "./frame-taps.ts";
 import { useLive } from "./live.ts";
 import { translate as t } from "./messages.ts";
 import {
@@ -237,35 +238,25 @@ export function useTaskBook(
 	// A direct room is not the coordinator. Its sidebar needs task status only
 	// after the workspace listing itself has been authorized for this login.
 	const primary = useContext(PrimaryStatus);
-	const shared = primary !== undefined;
 	const local = useTaskStatus(
-		!shared && !denied && (!rail || accepted === grant),
+		primary === undefined && !denied && (!rail || accepted === grant),
 	);
 	const cards = primary ?? local;
 	const { version } = useLive();
 	const [revision, setRevision] = useState(0);
 	const refresh = useCallback(() => setRevision((n) => n + 1), []);
-	// A source grant can disappear without producing a task status card.
+	// Both shared and local snapshots refresh alongside the list. Reading the list
+	// on the frame and again when the cards arrive would repeat every page.
 	useEffect(() => {
-		function invalidate(frame: { type: string }) {
-			if (
-				frame.type === "changed" ||
-				frame.type === "room_changed" ||
-				frame.type === "list_changed" ||
-				(shared && frame.type === "task_status_changed")
-			)
-				refresh();
+		function invalidate(frame: ServerFrame) {
+			if (invalidatesTasks(frame)) refresh();
 		}
 		frameListeners.add(invalidate);
 		return () => {
 			frameListeners.delete(invalidate);
 		};
-	}, [refresh, shared]);
-	// The primary snapshot loads alongside the list. Refresh on its frame, not on first paint.
-	const cause = useMemo(
-		() => ({ cards: local, revision, version }),
-		[local, revision, version],
-	);
+	}, [refresh]);
+	const cause = useMemo(() => ({ revision, version }), [revision, version]);
 	const listed = useMemo(
 		() => visibleTasks(snapshot, board?.revocations),
 		[snapshot, board?.revocations],
@@ -312,34 +303,40 @@ export function useTaskBook(
 	const id = routeKey?.startsWith("task:")
 		? routeKey.slice(5)
 		: (first?.taskId ?? (routeKey && board?.bindings.get(routeKey)));
-	const cursor = !id && routeKey && current?.more ? current.cursor : undefined;
-	// Old bookmarks contain just a conversation id. Scan the same authorized snapshot
-	// only to discover its owner task; never substitute a different conversation.
+	// Old bookmarks identify a conversation, not a page. Finish one walk under
+	// this grant; a miss or failure can then try the newest first page once.
+	const key =
+		!denied && !id && current?.more && current.cursor ? routeKey : undefined;
+	const latest = useRef(current);
+	useLayoutEffect(() => {
+		latest.current = current;
+	}, [current]);
 	const [resolved, setResolved] = useState<{
 		key: string;
 		grant: TaskGrant;
 		id?: string;
 	}>();
 	const locate = useMemo(() => {
-		if (!cursor || !routeKey) return;
+		if (!key) return;
+		// A queued refresh needs no second scan once we know which detail to check.
+		let ownerId: string | undefined;
 		return async (signal: AbortSignal) => {
 			const seen = new Set<string>();
-			let next: string | undefined = cursor;
-			while (next) {
+			let next = latest.current?.cursor;
+			while (next && !ownerId) {
 				if (seen.has(next)) throw new ApiFailure(t("Task unavailable."));
 				seen.add(next);
 				const page: TasksView = await grant.access(
 					`${listing}&cursor=${encodeURIComponent(next)}`,
 					signal,
 				);
-				const match = selectTask(page.tasks, routeKey);
-				if (match) return { key: routeKey, grant, id: match.taskId };
+				ownerId = selectTask(page.tasks, key)?.taskId;
 				next = page.more ? page.cursor : undefined;
 			}
-			return { key: routeKey, grant };
+			return { key, grant, id: ownerId };
 		};
-	}, [cursor, routeKey, grant]);
-	const locateFailed = useRead(grant, cause, locate, setResolved);
+	}, [key, grant]);
+	const locateFailed = useRead(grant, current ?? cause, locate, setResolved);
 	const selectedId =
 		id ??
 		(resolved?.key === routeKey && resolved?.grant === grant

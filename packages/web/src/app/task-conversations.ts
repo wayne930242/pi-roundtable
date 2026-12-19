@@ -32,12 +32,40 @@ import {
 	type TaskGuard,
 	taskUuid,
 } from "./task-http.ts";
+import { needsSource, type WorkHandoff } from "./work-handoff.ts";
 
 interface Claim extends TaskGuard {
 	owner: Speaker;
 	book: TaskLedgerView;
 	checkSession: ReturnType<typeof sessionCheck>;
-	watchWork(pin?: boolean): void;
+	handoffs(pin?: boolean): WorkHandoff;
+}
+
+function forSession(claim: Claim, task: LedgerTask, action?: string): Claim {
+	if (!task.work) return claim;
+	const drafts = claim.handoffs(action !== "files");
+	// Stop cancels exactly the original request. It cannot deliver history or start a turn.
+	if (action === "stop" || !needsSource(task)) return claim;
+	let source: Awaited<ReturnType<WorkHandoff["sessionSource"]>>;
+	function recheck(): Promise<void>;
+	function recheck<T>(read: () => Promise<T>): Promise<T>;
+	async function recheck<T>(read?: () => Promise<T>) {
+		const result = await claim.recheck(async () => {
+			const value = await read?.();
+			source = await drafts.sessionSource(task.id);
+			return value;
+		});
+		if (source) await drafts.confirm(source);
+		if (source?.veto() || claim.veto()) throw missing();
+		return result;
+	}
+	return {
+		...claim,
+		recheck,
+		veto: () => claim.veto() || !!source?.veto(),
+		checkSession: async (tx) =>
+			(await claim.checkSession(tx)) && (!source || (await source.lock(tx))),
+	};
 }
 
 type SessionAction =
@@ -192,20 +220,20 @@ export class TaskConversations {
 		request: Request,
 		id: string,
 		parts: readonly string[],
-		claim: Claim,
+		admission: Claim,
 		campaign?: "followup" | "again",
 	): Promise<Response> {
 		const [conversationId, action, file] = parts;
 		const origin = request.headers.get("origin");
 		if ((request.method !== "GET" || origin !== null) && origin !== this.origin)
 			throw new HttpError(403, "Foreign origin.");
-		const { book, recheck } = claim;
+		const { book } = admission;
 		if (request.method === "GET" && conversationId) {
-			await recheck();
+			await admission.recheck();
 			const task = await book.get(id);
 			if (!task) throw missing();
-			// A direct attachment link carries a cookie, not the board's custom header.
-			if (task.work) claim.watchWork(action !== "files");
+			const { recheck } = forSession(admission, task, action);
+			if (needsSource(task)) await recheck();
 			const session = link(task, conversationId);
 			let response: Response;
 			if (action === "history" && parts.length === 2)
@@ -224,11 +252,12 @@ export class TaskConversations {
 		)
 			throw missing();
 		const op = operation(action ?? "prepare", await bodyOf(request));
-		await recheck();
+		await admission.recheck();
 		const task = await book.get(id);
 		if (!task) throw missing();
+		const claim = forSession(admission, task, op.action);
+		const { recheck } = claim;
 		if (task.work) {
-			claim.watchWork();
 			await recheck();
 			// Empty history cannot replay a stopped opening or turn an old
 			// prepared link into a handoff of mutable standing work.
@@ -249,7 +278,13 @@ export class TaskConversations {
 			throw conflict();
 		if (op.action === "prepare") {
 			await recheck();
-			const created = await book.change(task, { kind: "newSession" });
+			const created = await book.change(
+				task,
+				{ kind: "newSession" },
+				needsSource(task)
+					? { lock: claim.checkSession, veto: claim.veto }
+					: undefined,
+			);
 			const session = created.sessions.at(-1);
 			if (!session) throw missing();
 			await recheck();

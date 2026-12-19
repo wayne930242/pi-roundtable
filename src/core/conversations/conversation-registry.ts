@@ -1,3 +1,4 @@
+import type { TransactionSQL } from "bun";
 import type { ChannelKey } from "../domain/sessions.ts";
 
 /** Who may take part: `private` belongs to one principal, `shared` to whoever its claim admits. */
@@ -32,6 +33,12 @@ export interface ConversationRegistry {
 	/** Records the conversation at its first turn, or marks a known one active; returns what is stored. */
 	register(entry: ConversationRegistration): Promise<ConversationRecord>;
 	get(key: ChannelKey): Promise<ConversationRecord | undefined>;
+	/** Read the current record on the caller's transaction and pin it, including
+	 * absence, against registry writes through the end of that transaction. */
+	lock?(
+		tx: TransactionSQL,
+		key: ChannelKey,
+	): Promise<ConversationRecord | undefined>;
 	/** One principal's conversations, or every one; the most recently active first. */
 	list(filter?: { principal?: string }): Promise<ConversationRecord[]>;
 	/**

@@ -249,10 +249,11 @@ export function standingOperations(
 	function manager<T>(
 		operation: Work<T>,
 		target: { taskId: string } | { id: string } | undefined,
-		mode: "read" | "write" | "schedule" = "write",
+		mode: "read" | "write" | "confirm" | "schedule" = "write",
 	) {
 		return transaction(async (tx, actor) => {
 			if (!actor.manager) throw new TaskLedgerError("denied");
+			let staleSchedule = false;
 			if (guard || mode !== "read") {
 				if (!target || actor.agent !== null)
 					throw new TaskLedgerError("denied");
@@ -268,22 +269,33 @@ export function standingOperations(
 					${guard ? tx`AND id=${guard.taskId}` : tx``}
 					${mode === "read" ? tx`FOR SHARE` : tx`AND status='open' FOR UPDATE`}`;
 				if (!task) throw new TaskLedgerError("denied");
-				if (
-					guard &&
-					mode === "schedule" &&
-					(!guard.schedule ||
+				if (guard && mode === "schedule")
+					staleSchedule =
+						!guard.schedule ||
 						guard.schedule.id !== task.standing_request_id ||
-						guard.schedule.taskVersion !== task.version)
-				)
-					throw new TaskLedgerError("conflict");
+						guard.schedule.taskVersion !== task.version;
 			}
-			if (
-				!(await lockOwner(tx, actor.owner, identity)) ||
-				(guard && (!(await guard.checkSession(tx)) || guard.veto()))
-			)
-				throw new TaskLedgerError("denied");
-			const value = await operation(tx, actor);
+			const lock = async () => {
+				if (
+					!(await lockOwner(tx, actor.owner, identity)) ||
+					(guard && !(await guard.checkSession(tx)))
+				)
+					throw new TaskLedgerError("denied");
+			};
+			// Only confirmation also locks assignment definitions. Stage that
+			// transfer before locking the owner, login and original draft source.
+			// A rejected revision needs the same proof as a successful transfer.
+			const transferring = guard && mode === "confirm";
+			if (!transferring) await lock();
 			if (guard?.veto()) throw new TaskLedgerError("denied");
+			if (staleSchedule) throw new TaskLedgerError("conflict");
+			const value = await operation(tx, actor).catch((error: unknown) => {
+				if (transferring && error instanceof TaskLedgerError) return error;
+				throw error;
+			});
+			if (transferring) await lock();
+			if (guard?.veto()) throw new TaskLedgerError("denied");
+			if (value instanceof TaskLedgerError) throw value;
 			return value;
 		});
 	}
@@ -373,6 +385,7 @@ export function standingOperations(
 						},
 					}),
 				{ id },
+				"confirm",
 			);
 			if (notify) await publish(notify);
 			return result;

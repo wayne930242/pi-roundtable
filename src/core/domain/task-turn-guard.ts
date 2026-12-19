@@ -7,6 +7,8 @@ import type { TaskTurnLease } from "../plugin-api/task-conversation.ts";
  * reservation, issued by the original authenticated ledger view, never a copied resolver. */
 export interface TaskReservation {
 	readonly version: number;
+	/** The transport's draft checks survive the last assignment lookup and input lock. */
+	readonly draft?: Pick<TaskAdmission, "recheck" | "checkSession">;
 	/** A queued turn can have lost its right to start before it reaches the judge. */
 	pending(): Promise<boolean>;
 	publish(check: (version: number) => void): Promise<TaskTurnLease>;

@@ -14,6 +14,7 @@ import {
 	type Book,
 	bindActor,
 	coordinatorIdentity,
+	guardChange,
 	type LedgerHost,
 } from "./access.ts";
 import { campaignAccess } from "./campaign-access.ts";
@@ -249,14 +250,19 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 					"read",
 				);
 			},
-			async create(input = {}) {
+			async create(input = {}, checkSource) {
 				const values = {
 					title: text(input.title ?? ""),
 					description: text(input.description ?? ""),
 					assignee: input.assignee == null ? null : text(input.assignee),
 				};
 				const work = draft(input.work);
-				return run((tx, actor) => createTask(tx, host, actor, values, work));
+				return run(async (tx, actor) => {
+					const task = await createTask(tx, host, actor, values, work);
+					if (checkSource && (await checkSource(tx)) !== true)
+						throw new TaskLedgerError("denied");
+					return task;
+				});
 			},
 			async defer(input) {
 				const title = text(input?.title);
@@ -264,13 +270,14 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				if (!title.trim()) throw new TaskLedgerError("invalid");
 				return run((tx, actor) => deferTask(tx, actor, title, description));
 			},
-			async change({ id, version }, input) {
+			async change({ id, version }, input, guard) {
 				const change = command(input);
 				checkRevision(id, version);
-				return write(
-					(tx, actor) => applyChange(tx, host, actor, id, version, change),
-					run,
-				);
+				const apply = (tx: TransactionSQL, actor: Actor) =>
+					applyChange(tx, host, actor, id, version, change);
+				return guard
+					? write(guardChange(apply, guard, identity))
+					: write(apply, run);
 			},
 			async get(id) {
 				text(id);

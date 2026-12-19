@@ -136,7 +136,13 @@ export async function openTaskConversation(
 				// The caller can veto a stale request, never replace the live assignment check.
 				const admitted = async () => {
 					if (beforeDispatch) await beforeDispatch();
-					return check(veto && !binding.guard?.unattended ? "turn" : undefined);
+					const live = await check(
+						veto && !binding.guard?.unattended ? "turn" : undefined,
+					);
+					// A source exclusion can change while resolving the speaker and assignment.
+					// Run surface checks outside SQL before locking the verified generation.
+					if (turn.draft) await turn.draft.recheck();
+					return live;
 				};
 				// No await between a veto and the effect it protects, including an approved turn.
 				const guard = (
@@ -165,6 +171,7 @@ export async function openTaskConversation(
 					session: checked.session,
 					turnId,
 					requireUnclosed: turn.requireUnclosed,
+					checkDraft: turn.draft?.checkSession,
 					validate: (version) => {
 						guard(checked, version);
 					},

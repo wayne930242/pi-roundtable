@@ -104,6 +104,7 @@ export function workAccess(
 	request: Request,
 	admission: Authenticated,
 	target?: ChannelKey,
+	pin: "required" | "optional" = "required",
 ) {
 	const { visitor, actor, session, expiresAt } = admission;
 	const ownerId = visitor.principal.id;
@@ -116,7 +117,9 @@ export function workAccess(
 	if (
 		!teamId ||
 		!host.agents.workSources ||
-		request.headers.get("x-task-principal") !== encodeURIComponent(ownerId) ||
+		((pin === "required" || request.headers.has("x-task-principal")) &&
+			request.headers.get("x-task-principal") !==
+				encodeURIComponent(ownerId)) ||
 		(host.authMode === "oidc"
 			? !session || !identity || !admission.watchSession
 			: session !== undefined) ||

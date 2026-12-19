@@ -7,15 +7,22 @@ import {
 import { readCharacter } from "pi-roundtable/characters";
 import type { TaskStatusCardView, TaskStatusView } from "../api-types.ts";
 import { json } from "../http.ts";
+import type { TaskGuard } from "./task-http.ts";
+import { needsSource, type WorkHandoff } from "./work-handoff.ts";
 
 /** Read the cards first: every task referenced by them already exists when we look up its title. */
 export async function taskStatus(
 	book: Pick<TaskLedgerView, "statusCards" | "list">,
 	directory: Pick<AgentDirectory, "agents">,
-	recheck: () => Promise<void>,
+	guard: TaskGuard,
+	handoffs: () => WorkHandoff,
 ): Promise<Response> {
 	const rows = await book.statusCards({ requests: true });
 	const tasks = rows.length ? await book.list() : [];
+	const cardTasks = new Set(rows.map((row) => row.taskId));
+	const drafts = tasks.filter(
+		(task) => cardTasks.has(task.id) && needsSource(task),
+	);
 	const titles = new Map(tasks.map(({ id, title }) => [id, title]));
 	// Match the board's session order, not the order in which cards appeared.
 	const numbers = new Map<string, number>();
@@ -50,6 +57,15 @@ export async function taskStatus(
 			...(character ? { character } : {}),
 		};
 	});
-	await recheck();
-	return json({ cards } satisfies TaskStatusView);
+	// A published card can predate admission. Check the same draft sources as the
+	// board after the reads, without touching unrelated tasks or the private cards.
+	if (drafts.length) {
+		const access = handoffs();
+		const visible = await access.visibleSources(drafts, guard);
+		for (const task of drafts)
+			if (!visible.has(task.id)) titles.delete(task.id);
+	} else await guard.recheck();
+	return json({
+		cards: cards.filter((card) => titles.has(card.taskId)),
+	} satisfies TaskStatusView);
 }

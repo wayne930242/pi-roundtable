@@ -1,5 +1,5 @@
 import type { TaskLedgerView, TaskSummary } from "pi-roundtable";
-import type { TaskWorkView } from "../api-types.ts";
+import type { TaskSummaryView, TaskWorkView } from "../api-types.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
 import { PAGE_LIMIT } from "./room-log.ts";
 import { SearchCursors, searchContext } from "./search-cursor.ts";
@@ -95,6 +95,11 @@ export class TaskPages {
 		params: URLSearchParams,
 		admission: Authenticated,
 		access: PageAccess,
+		finish: (
+			tasks: TaskSummary[],
+			work: Map<string, TaskWorkView> | undefined,
+			lookahead?: TaskSummary,
+		) => Promise<{ tasks: TaskSummaryView[]; more: boolean }>,
 	) {
 		const { book, recheck, handoffs, veto } = access;
 		// Pin the work principal before searching. A refusal only when a draft
@@ -111,7 +116,6 @@ export class TaskPages {
 		const { expires } = position;
 		let after = position.after;
 		let tasks: TaskSummary[] = [];
-		let work: Map<string, TaskWorkView> | undefined;
 		await recheck();
 		for (;;) {
 			if (veto() || expires <= Date.now()) throw missing();
@@ -122,24 +126,32 @@ export class TaskPages {
 				...(after && { cursor: after }),
 			});
 			const candidates = [...tasks, ...batch.tasks];
+			let work: Map<string, TaskWorkView> | undefined;
 			// An earlier draft can lose its source while we are filling the page.
 			if (candidates.some((task) => task.work))
-				work = await recheck(() => drafts.views(candidates));
+				work = await drafts.views(candidates, access);
 			else await recheck();
 			if (veto() || expires <= Date.now()) throw missing();
 			tasks = candidates.filter((task) => !task.work || work?.has(task.id));
-			if (tasks.length > limit && after) {
-				tasks.pop();
-				return {
-					tasks,
-					work,
-					paging: {
-						more: true,
-						cursor: position.issue(after),
-					},
-				};
+			if (tasks.length > limit || !batch.more) {
+				const lookahead = tasks.length > limit ? tasks.pop() : undefined;
+				const page = await finish(tasks, work, lookahead);
+				if (veto() || expires <= Date.now()) throw missing();
+				if (page.more && page.tasks.length === limit) {
+					if (!after) throw missing();
+					return {
+						tasks: page.tasks,
+						paging: { more: true, cursor: position.issue(after) },
+					};
+				}
+				if (!page.more && !batch.more)
+					return { tasks: page.tasks, paging: { more: false } };
+				// Standing counters can outlast a grant. Refill any lost slots,
+				// revisiting a surviving probe as a row that now needs its own counts.
+				const kept = new Set(page.tasks.map((task) => task.id));
+				tasks = tasks.filter((task) => kept.has(task.id));
+				if (page.more) continue;
 			}
-			if (!batch.more) return { tasks, work, paging: { more: false } };
 			after = batch.cursor;
 		}
 	}

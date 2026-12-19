@@ -72,6 +72,13 @@ for (const loss of ["logout", "gate", "verifier"]) {
 					}),
 				});
 			let interrupted = false;
+			async function revoke() {
+				if (interrupted) return;
+				if (token) expect(await sessions.end(token)).toBeDefined();
+				else if (loss === "gate") app.controls.blocked = true;
+				else app.controls.verify = async () => "other";
+				interrupted = true;
+			}
 			function interrupt(
 				when: (read: number) => boolean = () => true,
 				id = source.taskId,
@@ -82,12 +89,7 @@ for (const loss of ["logout", "gate", "verifier"]) {
 					const get = book.get;
 					book.get = async (key) => {
 						const result = await get(key);
-						if (key === id && !interrupted && when(++reads)) {
-							if (token) expect(await sessions.end(token)).toBeDefined();
-							else if (loss === "gate") app.controls.blocked = true;
-							else app.controls.verify = async () => "other";
-							interrupted = true;
-						}
+						if (key === id && !interrupted && when(++reads)) await revoke();
 						return result;
 					};
 					return book;
@@ -100,7 +102,7 @@ for (const loss of ["logout", "gate", "verifier"]) {
 					error: "There is no such API.",
 				});
 			}
-			return { http, interrupt, withheld };
+			return { http, interrupt, revoke, withheld };
 		}
 
 		for (const view of ["detail", "list", "page"]) {
@@ -191,18 +193,36 @@ for (const loss of ["logout", "gate", "verifier"]) {
 		]) {
 			test(`handoff: revoke during ${phase} source resolution`, async () => {
 				const task = await draft();
-				const { http, interrupt, withheld } = await login();
+				const { http, revoke, withheld } = await login();
 				const before = app.turns.length;
-				let published = false;
+				let stage = "confirmation";
 				const off = await app.book.onStatusChange(() => {
-					published = true;
+					if (stage === "reservation") stage = "dispatch";
 				});
 				try {
-					interrupt((read) => {
-						if (phase === "dispatch") return published;
-						if (phase === "receipt") return app.turns.length > before;
-						return read === (phase === "reservation" ? 2 : 1);
-					});
+					app.ledger.forOwner = (speaker) => {
+						const book = forOwner(speaker);
+						const { workScope, startDraft } = book;
+						if (!workScope) throw new Error("missing task scope");
+						// The first recheck inside startDraft precedes the reservation write.
+						book.startDraft = (target, input) => {
+							if (target.id === task.id) stage = "reservation";
+							return startDraft(target, input);
+						};
+						book.workScope = async (taskId, conversationId) => {
+							const scope = await workScope(taskId, conversationId);
+							const current = app.turns.length > before ? "receipt" : stage;
+							if (
+								scope &&
+								taskId === source.taskId &&
+								conversationId === source.conversationId &&
+								current === phase
+							)
+								await revoke();
+							return scope;
+						};
+						return book;
+					};
 					const body = start(task);
 					// A stale confirmation must not disclose even a revision conflict.
 					if (phase === "confirmation") body.version++;
@@ -211,6 +231,14 @@ for (const loss of ["logout", "gate", "verifier"]) {
 					if (phase === "dispatch" || phase === "receipt") {
 						expect(saved?.sessions).toHaveLength(1);
 						expect(saved?.work?.initial?.document).toBe(task.description);
+						const id = saved?.sessions[0]?.conversationId;
+						if (!id) throw new Error("missing handoff");
+						expect(saved?.work?.initial?.conversationId).toBe(id);
+						const messages = (await app.book.history(id))?.messages;
+						expect(messages?.map(({ role, text }) => [role, text])).toEqual([
+							["handoff", task.description],
+							...(phase === "receipt" ? [["assistant", "done"]] : []),
+						]);
 					} else expect(saved).toEqual(task);
 					expect(app.turns.length - before).toBe(phase === "receipt" ? 1 : 0);
 					await withheld(response);

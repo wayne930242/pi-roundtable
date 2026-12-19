@@ -14,9 +14,10 @@ export async function standingList(
 	admission: Authenticated,
 	access: PageAccess,
 	origin: string | undefined,
+	project: (task: TaskSummary, work?: TaskWorkView) => TaskSummaryView,
 	tasks: TaskSummary[],
 	work: Map<string, TaskWorkView> | undefined,
-	project: (task: TaskSummary, work?: TaskWorkView) => TaskSummaryView,
+	lookahead?: TaskSummary,
 ) {
 	const visible = tasks.filter((task) => !task.work || work?.has(task.id));
 	const { book, recheck } = access;
@@ -34,7 +35,10 @@ export async function standingList(
 		!supportsTodos(book) ||
 		!book.ownerStandingRows
 	)
-		return visible.map((t) => project(t, work?.get(t.id)));
+		return {
+			tasks: visible.map((t) => project(t, work?.get(t.id))),
+			more: !!lookahead,
+		};
 
 	const drafts = access.handoffs();
 	const veto = () => access.veto() || request.signal.aborted;
@@ -46,12 +50,16 @@ export async function standingList(
 		veto,
 	});
 	const byTask = new Map(rows.map((row) => [row.taskId, row]));
-	// A draft can lose its source while counters are read. Do not reuse a
-	// stale source grant, even if the task revision itself hasn't changed.
-	if (work) work = await recheck(() => drafts.views(visible));
+	// Losing the lookahead's source here also invalidates the claim that
+	// another page exists. Recheck it with the rows, never count its items.
+	if (work)
+		work = await drafts.views(
+			lookahead ? [...visible, lookahead] : visible,
+			access,
+		);
 	else await recheck();
 	if (veto()) throw missing();
-	return visible.flatMap((task) => {
+	const shown = visible.flatMap((task) => {
 		const source = work?.get(task.id);
 		if (task.work && !source) return [];
 		const view = project(task, source);
@@ -67,4 +75,8 @@ export async function standingList(
 		}
 		return [view];
 	});
+	return {
+		tasks: shown,
+		more: !!lookahead && (!lookahead.work || !!work?.has(lookahead.id)),
+	};
 }

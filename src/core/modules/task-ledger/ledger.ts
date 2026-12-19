@@ -10,11 +10,11 @@ export type { TaskChange, TaskLedger } from "./ledger-port.ts";
 export type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
 export type { LedgerTask, TaskSession, TaskSummary } from "./ledger-tasks.ts";
 /** Recheck the authenticated owner's team and principal on every operation. */ export interface TaskLedgerView {
-	/** Pass work: {} for a draft. Only the owner may add a verified source and selection. Recheck access before linking. */
-	create(
+	/** Draft: work: {}. Pin owner-only sources with checkSource. */ create(
 		input?: Partial<Pick<TaskSummary, "title" | "description" | "assignee">> & {
 			work?: { source?: string };
 		},
+		checkSource?: (tx: TransactionSQL) => Promise<boolean>,
 	): Promise<LedgerTask>;
 	/** Owner confirms via fresh UUID and withSubmission login checks. After interruption reread; resume work.initial, never restart. */
 	startDraft(
@@ -455,10 +455,10 @@ export type { LedgerTask, TaskSession, TaskSummary } from "./ledger-tasks.ts";
 		)
 	>;
 	get(id: string): Promise<LedgerTask | undefined>;
-	/** Pass the revision the caller saw. Only progress is available to a non-coordinator agent. */
-	change(
+	/** Pass the revision seen. Workers may report progress only. Owner surfaces can lock login and source in the transaction and veto synchronously before commit. */ change(
 		task: Pick<TaskSummary, "id" | "version">,
 		change: TaskChange,
+		guard?: { lock(tx: TransactionSQL): Promise<boolean>; veto(): boolean },
 	): Promise<LedgerTask>;
 	/** Manager only. Oldest first across archives and assignments. Pass next as after. 1–50 messages (default 25), up to 1 MiB each. */
 	history(

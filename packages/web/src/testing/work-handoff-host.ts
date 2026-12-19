@@ -165,6 +165,7 @@ export async function bootHandoff(options?: {
 	});
 	const controls: {
 		hide?: string;
+		hideTitle?: string;
 		blocked?: boolean;
 		verify?: (request: Request) => Promise<string | undefined>;
 		onGate?: () => Promise<void>;
@@ -248,7 +249,9 @@ export async function bootHandoff(options?: {
 				panes: { owner: ["rooms", "profile"], member: ["profile"] },
 				appearance: { openCoordinator: true },
 				archivedHistoryOwnerId: owner,
-				exclude: (room) => room === controls.hide,
+				exclude: (room, record) =>
+					room === controls.hide ||
+					(!!controls.hideTitle && record?.title === controls.hideTitle),
 				auth: options?.auth ?? {
 					mode: "verifier",
 					async verifier(request) {
