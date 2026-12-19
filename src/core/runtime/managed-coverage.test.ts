@@ -324,7 +324,9 @@ describeDb("managed producer proof", () => {
 				eligible = false;
 				expect(await api.read(sam, required(b).ref)).toBeUndefined();
 				expect(await api.decide(sam, press(required(b)))).toBeUndefined();
-				expect(await api.control(sam, card)).toEqual({ target: card.target });
+				expect(await api.control(sam, card)).toEqual({
+					target: required(card.target),
+				});
 				f.state.canStop = false;
 				expect(await api.stop(sam, stop(card))).toBeUndefined();
 				f.state.canStop = true;
