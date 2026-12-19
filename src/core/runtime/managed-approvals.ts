@@ -106,12 +106,22 @@ export class ManagedRuntime implements ManagedApprovals {
 			// row remains. Finish all handoffs before awaiting any cleanup.
 			if (op) withdrawn.push(op);
 		}
-		for (const op of withdrawn) await this.#controls.close(op, "withdraw");
+		// A withdrawal error cannot roll back publication. Finish the other
+		// withdrawals and notify observers before reporting the first error.
+		let failure: { error: unknown } | undefined;
+		for (const op of withdrawn) {
+			try {
+				await this.#controls.close(op, "withdraw");
+			} catch (error) {
+				failure ??= { error };
+			}
+		}
 		// A peer may have cancelled during the publication COMMIT reply.
 		// A failed refresh cannot roll back an already published origin.
 		if (calls.some((captured) => captured.grace))
 			await this.#controls.candidates().catch(() => undefined);
 		this.#controls.invalidate();
+		if (failure) throw failure.error;
 	}
 	async has(key: ChannelKey, tx?: TransactionSQL) {
 		if (!this.#authority.enabled) return false;

@@ -158,8 +158,8 @@ export class ManagedControls {
 			for (const signal of signals)
 				signal?.removeEventListener("abort", withdraw);
 			captured.hold?.stop();
-			// Only a withdrawal caused by this synchronous native close is
-			// cleanup. A prior withdrawal or a later veto remains independent.
+			// If ManagedGrace.close() aborts withdraw, it must do so before it
+			// returns. Waiting even one microtask could hide a real veto.
 			const signal = captured.grace?.withdraw;
 			const live = signal && !signal.aborted;
 			closeGrace(captured.grace);

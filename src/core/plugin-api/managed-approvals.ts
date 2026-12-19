@@ -104,6 +104,9 @@ export interface ManagedAccess {
 	approvedPrompt?: string;
 }
 
+/** If close() aborts withdraw as part of native prompt cleanup, it must do
+ * so synchronously, before returning. An earlier or later abort, even in a
+ * microtask, is a veto and can suppress the pending decline callback. */
 export interface ManagedGrace {
 	prompt: string;
 	expiresAt: number;
@@ -145,7 +148,10 @@ export interface ManagedSource {
 }
 
 /** One runtime-issued object per originating run. A failed run discards automatically.
- * Commit only after the producer's own history/lease has committed. */
+ * Commit only after the producer's own history/lease has committed.
+ * A withdrawal can fail after another prompt has been published. In that case
+ * commit() rejects, but the runtime still owns that prompt and notifies watchers
+ * to check the current cards. Do not retry the origin or close the prompt. */
 export interface ManagedOrigin {
 	commit(): Promise<void>;
 	discard(): void;
