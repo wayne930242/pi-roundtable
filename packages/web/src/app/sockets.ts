@@ -1,7 +1,7 @@
 import type { ActorFacts, Logger, RouteSocket, Tier } from "pi-roundtable";
 import type { HostCardView, ServerFrame } from "../api-types.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
-import { dropRoom, roomDelivery } from "./room-delivery.ts";
+import { dropRoom, followsRoom, roomDelivery } from "./room-delivery.ts";
 import type { TaskStatusStream } from "./task-status-stream.ts";
 
 /** One open WebSocket: who, what the page shows, and when its credential lapses. */
@@ -110,7 +110,7 @@ export class Sockets {
 		if ("principal" in audience)
 			return connection.principal.id === audience.principal;
 		return (
-			connection.subscriptions.has(audience.room) &&
+			followsRoom(connection, audience.room) &&
 			this.#reader(connection, audience.room) &&
 			(!audience.focus || connection.focus === audience.room)
 		);
@@ -127,7 +127,7 @@ export class Sockets {
 			if (
 				!connection.started ||
 				connection.gated ||
-				!connection.subscriptions.has(room)
+				!followsRoom(connection, room)
 			)
 				continue;
 			const delivery = roomDelivery(connection, room, this.#logger);
@@ -160,7 +160,7 @@ export class Sockets {
 			if (target && "room" in target) {
 				if (
 					!connection.started ||
-					!connection.subscriptions.has(target.room) ||
+					!followsRoom(connection, target.room) ||
 					(target.focus && connection.focus !== target.room)
 				)
 					continue;

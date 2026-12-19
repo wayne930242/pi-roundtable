@@ -19,6 +19,7 @@ import type { PluggedFrames } from "../web-app.ts";
 import type { Answerer } from "./desk.ts";
 import { parseClientFrame } from "./protocol.ts";
 import { changeQueued } from "./queued-frames.ts";
+import { captureMembership } from "./room-delivery.ts";
 import { say } from "./say.ts";
 import { answerCard, capturePress, cardLogin } from "./socket-cards.ts";
 import {
@@ -322,7 +323,9 @@ export class SocketRoute {
 		// Every frame comes from a person admitted now, at the tier they hold now; a socket whose
 		// person is no longer admitted is closed rather than left to receive what the room's readers are shown.
 		const press = capturePress(this.#options.desk, frame);
+		const membership = captureMembership(connection, frame);
 		const who = await this.#state(connection);
+		const current = membership?.(!!who && !connection.gated);
 		if (!who) {
 			this.#refuse(
 				connection,
@@ -342,7 +345,7 @@ export class SocketRoute {
 			this.#refuse(connection, "gated", "id" in frame ? frame.id : undefined);
 			return;
 		}
-		await this.#write(connection, who, frame, press);
+		if (current !== false) await this.#write(connection, who, frame, press);
 	}
 
 	async #write(

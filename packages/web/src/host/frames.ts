@@ -4,7 +4,7 @@ import {
 	MAX_MESSAGE_CHARS,
 	type RefusalCode,
 } from "../api-types.ts";
-import { beginRoomJoin, dropRoom } from "../app/room-delivery.ts";
+import { beginRoomJoin, leaveRoom } from "../app/room-delivery.ts";
 import type { AppSocket, Audience } from "../app/sockets.ts";
 import type {
 	ActionResult,
@@ -167,9 +167,8 @@ export function installFrames(ctx: HostContext): void {
 	);
 
 	registry.onFrame("unsubscribe", async ({ frame, connection }) => {
-		connection.subscriptions.delete(frame.room);
-		dropRoom(connection, frame.room);
-		if (connection.focus === frame.room) connection.focus = undefined;
+		// The same cleanup runs if a new subscribe overtakes this frame at login.
+		leaveRoom(connection, frame.room);
 	});
 
 	registry.onFrame("act", async ({ frame, viewer, refuse }) => {

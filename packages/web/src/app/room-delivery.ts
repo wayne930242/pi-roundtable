@@ -1,8 +1,8 @@
 import type { Logger } from "pi-roundtable";
+import type { ClientFrame } from "../api-types.ts";
 import type { AppSocket } from "./sockets.ts";
 
-// A pending subscribe can outlive an unsubscribe, even before the socket has
-// any membership to remove. A later attempt on the same socket is distinct.
+// A room grant can outlive the subscribe that asked for it.
 const joining = new WeakMap<AppSocket, Map<string, symbol>>();
 
 export function beginRoomJoin(connection: AppSocket, room: string) {
@@ -124,8 +124,62 @@ export function dropRoom(connection: AppSocket, room?: string): void {
 		rooms?.get(room)?.cancel();
 		rooms?.delete(room);
 	} else {
+		admissions.get(connection)?.clear();
 		joining.get(connection)?.clear();
 		for (const delivery of rooms?.values() ?? []) delivery.cancel();
 		subscriptions.delete(connection);
 	}
+}
+
+export function leaveRoom(connection: AppSocket, room: string): void {
+	connection.subscriptions.delete(room);
+	dropRoom(connection, room);
+	if (connection.focus === room) connection.focus = undefined;
+}
+
+interface PendingMembership {
+	subscribe?: symbol;
+	unsubscribe?: symbol;
+}
+
+const admissions = new WeakMap<AppSocket, Map<string, PendingMembership>>();
+
+/** A leave stops room traffic at intake. Only an admitted frame may change
+ * membership; the socket still follows the room if the gate refuses the leave. */
+export function followsRoom(connection: AppSocket, room: string): boolean {
+	return (
+		connection.subscriptions.has(room) &&
+		!admissions.get(connection)?.get(room)?.unsubscribe
+	);
+}
+
+/** Socket messages start in wire order, but their login and gate checks can
+ * finish in either order. A join must remember an earlier unfinished leave,
+ * and a leave must not cancel the next join while it is still checking in. */
+export function captureMembership(connection: AppSocket, frame: ClientFrame) {
+	if (frame.type !== "subscribe" && frame.type !== "unsubscribe") return;
+	const { type, room } = frame;
+	const rooms =
+		admissions.get(connection) ?? new Map<string, PendingMembership>();
+	admissions.set(connection, rooms);
+	const pending: PendingMembership = rooms.get(room) ?? {};
+	rooms.set(room, pending);
+	const ticket = Symbol();
+	pending[type] = ticket;
+	if (type === "unsubscribe") {
+		delete pending.subscribe;
+		dropRoom(connection, room);
+	}
+	return (admitted: boolean) => {
+		if (rooms.get(room) !== pending || pending[type] !== ticket) return false;
+		delete pending[type];
+		if (admitted && type === "subscribe" && pending.unsubscribe) {
+			// The new join crossed the old leave. Retire the old subscription
+			// before asking for a new grant and replaying open prompts.
+			delete pending.unsubscribe;
+			leaveRoom(connection, room);
+		}
+		if (!pending.subscribe && !pending.unsubscribe) rooms.delete(room);
+		return true;
+	};
 }
