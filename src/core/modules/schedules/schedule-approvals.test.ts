@@ -378,6 +378,49 @@ describeDb("a decision for one actual scheduled occurrence", () => {
 			await h.scheduler.stop();
 		}
 	});
+	test("settling an original reply cannot revive a proof that expired without a read", async () => {
+		const h = harness();
+		h.state.direct = true;
+		h.state.atEntry = async () => {
+			setSystemTime(new Date(Date.now() + day + 1));
+		};
+		await store.create(data());
+		try {
+			await h.tick();
+			expect(h.entries[0]?.approval?.originalReply).toBe(true);
+			expect(await h.verify(0, "effect")).toBe(false);
+			expect(await h.verify(0, "control")).toBe(true);
+		} finally {
+			setSystemTime();
+			await h.scheduler.stop();
+		}
+	});
+	test("settling an original reply before expiry gives the proof a full day without limiting Stop", async () => {
+		const h = harness();
+		h.state.direct = true;
+		const start = +h.state.now;
+		const completion = start + day - 60_000;
+		let published = false;
+		h.state.atEntry = async () => {
+			setSystemTime(new Date(completion - 60_000));
+			published = await h.verify(0, "publish");
+			setSystemTime(new Date(completion));
+		};
+		await store.create(data());
+		try {
+			setSystemTime(new Date(start));
+			await h.tick();
+			expect(published).toBe(true);
+			setSystemTime(new Date(completion + day - 1));
+			expect(await h.verify(0, "effect")).toBe(true);
+			setSystemTime(new Date(completion + day));
+			expect(await h.verify(0, "effect")).toBe(false);
+			expect(await h.verify(0, "stop")).toBe(true);
+		} finally {
+			setSystemTime();
+			await h.scheduler.stop();
+		}
+	});
 	for (const loss of ["expiry", "shutdown", "restart"])
 		test(`original reply after ${loss}: no spend even with a permissive claim; preserve controls`, async () => {
 			const h = harness();
