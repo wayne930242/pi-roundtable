@@ -58,6 +58,50 @@ describeDb("managed producer proof", () => {
 		expect((await store.locate(f.sql, card.ref))?.phase).toBe("stale");
 		expect(f.effects).toHaveLength(0);
 	});
+	test("live proof: a changed defineTool run cannot borrow the wrapper's registration", async () => {
+		const f = await fixture();
+		const card = required((await f.issue())[0]);
+		const run = f.spec.run;
+		f.spec.run = (_, turn) => run({ items: ["replacement"] }, turn);
+		await f.service().decide(sam, press(card));
+		await f.drain();
+		expect(f.effects).toHaveLength(0);
+	});
+	test("live proof: the last hook cannot change the active selection around the approved tool", async () => {
+		const f = await fixture();
+		const card = required((await f.issue())[0]);
+		f.state.before = async () => f.state.narrow();
+		await f.service().decide(sam, press(card));
+		await f.drain();
+		expect(f.effects).toHaveLength(0);
+	});
+	test("live proof: a frozen admission cannot switch principals during the source lookup", async () => {
+		const f = await fixture();
+		const card = required((await f.issue())[0]);
+		let id = "ada";
+		const changing = Object.freeze({
+			...sam,
+			get principalId() {
+				return id;
+			},
+		});
+		f.state.issued.add(changing);
+		f.state.logins.set(changing, requester);
+		f.state.check = async () => {
+			id = sam.principalId;
+		};
+		expect(await f.service().read(changing, card.ref)).toBeUndefined();
+	});
+	test("a different extension winning the name fails preflight and cannot publish for the declared owner", async () => {
+		const f = await fixture(true, false, true);
+		const shadow = { ...f.contribution, name: "unrelated", managed: undefined };
+		f.plan.tools = [shadow, ...f.plan.tools];
+		await expect(f.runtime().preflight()).rejects.toThrow(
+			"Invalid approval operation",
+		);
+		expect(await f.issue()).toEqual([]);
+		expect(f.effects).toHaveLength(0);
+	});
 	test("cold rebind checks the original registration version and full effective selection", async () => {
 		const f = await fixture();
 		const card = required((await f.issue())[0]);
@@ -173,6 +217,38 @@ describeDb("managed producer proof", () => {
 		await f.service().decide(session, press(card));
 		await f.drain();
 		expect(live).toBe(false);
+		expect(f.effects).toHaveLength(0);
+	});
+	test("a claimed occurrence revoked in PostgreSQL while queued cannot spend after restart", async () => {
+		const f = await fixture();
+		await f.sql`CREATE TABLE firing (id text PRIMARY KEY, session text NOT NULL)`;
+		await f.sql`INSERT INTO firing VALUES ('slot:1', ${f.key})`;
+		const register = () =>
+			f.service().occasion("standing", async (tx, call) => {
+				const [row] =
+					await tx`SELECT id FROM firing WHERE id=${call.occasion?.proof} AND session=${call.session} FOR SHARE`;
+				return row ? { current: () => true } : undefined;
+			});
+		register();
+		f.state.occasion = { kind: "standing", proof: "slot:1" };
+		const [a, b] = await f.issue(2);
+		f.restart();
+		register();
+		await f.service().stop(sam, stop(required(b)));
+		const release = Promise.withResolvers<void>();
+		const busy = f.queue.run(f.key, () => release.promise);
+		try {
+			expect((await f.service().decide(sam, press(required(a))))?.phase).toBe(
+				"queued",
+			);
+			await f.sql`DELETE FROM firing WHERE id='slot:1'`;
+			expect(await f.service().reissue(sam, required(b))).toBeUndefined();
+		} finally {
+			release.resolve();
+			await busy;
+			await f.drain();
+		}
+		expect((await store.locate(f.sql, required(a).ref))?.phase).toBe("stale");
 		expect(f.effects).toHaveLength(0);
 	});
 	for (const kind of ["schedule", "standing"] as const) {

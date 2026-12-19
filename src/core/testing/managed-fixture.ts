@@ -143,6 +143,9 @@ export function managedFixture(max?: number, task = false) {
 			withdraw: new AbortController(),
 			effect: async (_turn: ToolTurn) => {},
 			before: async () => {},
+			narrow: (): void => {
+				throw new Error("No active tools");
+			},
 			conversation: async () => {},
 			grace: undefined as Source["grace"],
 			enqueue: undefined as Source["enqueue"],
@@ -183,11 +186,11 @@ export function managedFixture(max?: number, task = false) {
 			await state.effect(turn);
 			return "sent";
 		};
-		const tool = defineTool({
+		const spec = {
 			name,
 			managed: binding,
 			description: "Deliver the bundle.",
-			minTier: "member",
+			minTier: "member" as const,
 			parameters: Type.Object({ items: Type.Array(Type.String()) }),
 			hold: () =>
 				!state.held
@@ -202,7 +205,8 @@ export function managedFixture(max?: number, task = false) {
 						},
 			approvers: () => state.named(),
 			run,
-		});
+		};
+		const tool = defineTool(spec);
 		const bundle: SessionTool = {
 			name: "bundles",
 			phase: "tools",
@@ -239,6 +243,7 @@ export function managedFixture(max?: number, task = false) {
 				snapshot: () => ({
 					revision: 1,
 					factory: () => (pi) => {
+						state.narrow = () => pi.setActiveTools([name]);
 						pi.on("tool_call", async () => {
 							await state.before();
 						});
@@ -395,6 +400,7 @@ export function managedFixture(max?: number, task = false) {
 		}
 		return {
 			state,
+			spec,
 			source,
 			plan,
 			contribution,
