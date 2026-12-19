@@ -178,7 +178,10 @@ export function turnGuard(
 				const row = await lock(tx, actor);
 				if (
 					!row ||
+					// A decision checks its original revision's intervening events in
+					// checkSession. A report or sibling link does not change its grant.
 					(admission &&
+						!decision &&
 						row.version !== (change?.result.version ?? admission.version))
 				)
 					throw new TaskLedgerError("conflict");
@@ -258,7 +261,6 @@ export function turnGuard(
 							if (
 								!pending ||
 								dispatch.cancelled() ||
-								row.version !== version ||
 								!(await checkSession(tx)) ||
 								admission.veto() !== false
 							)

@@ -142,7 +142,9 @@ export async function lockOrigin(
 		WHERE o.proof=${call.proof} AND o.turn_id=${call.turnId} AND o.conversation_id=${id}
 		AND o.team=${team} AND o.owner_id=${owner} AND o.task_id=${taskId} AND o.agent=${agent}
 		AND o.speaker=${call.speaker.id} AND o.birth=${row.assignee_generation}
-		AND o.version=${row.version} AND o.assignment_version=${row.assignment_version}
+		AND o.version<=${row.version} AND o.assignment_version=${row.assignment_version}
+		AND NOT EXISTS (SELECT 1 FROM ledger_events e WHERE e.team_id=o.team AND e.owner_id=o.owner_id
+			AND e.task_id=o.task_id AND e.version>o.version AND (e.change->>'kind' IN ('progress','newSession')) IS NOT TRUE)
 		AND o.campaign IS NOT DISTINCT FROM c.request_id AND (o.campaign IS NOT NULL)=${row.campaign_enabled}
 		AND NOT EXISTS (SELECT 1 FROM ledger_campaign_closings x WHERE x.conversation_id=o.conversation_id)
 		AND (o.timing IS NOT NULL)=${!!call.occasion}
