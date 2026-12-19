@@ -15,7 +15,7 @@ import { AgentRunError } from "./core/domain/errors.ts";
 import type { TurnConversation, TurnRequest } from "./core/domain/ports.ts";
 import type { SessionContext } from "./core/domain/sessions.ts";
 import type { Speaker } from "./core/identity/speakers.ts";
-import { definePlugin } from "./core/plugin-api/define.ts";
+import { definePlugin, defineTool } from "./core/plugin-api/define.ts";
 import { PiAgentRuntime } from "./core/runtime/pi-agent-runtime.ts";
 import { testPlugin } from "./testing.ts";
 
@@ -40,6 +40,7 @@ async function probeHost(
 	agentModel: { model: string; privateTo?: string; afterRead?: () => void } = {
 		model: "faux/faux-1",
 	},
+	effect?: { held: boolean; runs: string[] },
 ) {
 	const dir = mkdtempSync(join(tmpdir(), "roundtable-fail-closed-"));
 	const core = createFauxCore({ provider: "faux", models: [{ id: "faux-1" }] });
@@ -110,6 +111,24 @@ async function probeHost(
 			setup: () => ({
 				personas: [{ kind: "helper", prompt: () => "Help the person." }],
 				toolTiers: { probe_task: "member" },
+				tools: effect
+					? [
+							defineTool({
+								name: "effect",
+								description: "Record the requested value.",
+								parameters: Type.Object({ value: Type.String() }),
+								minTier: "member",
+								hold: () =>
+									effect.held
+										? { text: "Personal action", approval: "speaker" }
+										: undefined,
+								run: ({ value }) => {
+									effect.runs.push(value);
+									return "Done.";
+								},
+							}),
+						]
+					: [],
 				sessionTools: [
 					{
 						name: "probe",
@@ -127,7 +146,10 @@ async function probeHost(
 										const speaker = session.speaker();
 										const task = await session
 											.runTask({
-												selection: { tools: [], groups: [] },
+												selection: {
+													tools: effect ? ["effect"] : [],
+													groups: [],
+												},
 												text: "Look it up.",
 												timeoutMs: 10_000,
 												exclude: [],
@@ -296,6 +318,70 @@ test("a task beside a group seat's turn runs as that turn's speaker, whose tier 
 		await host.done();
 	}
 });
+
+for (const session of ["fake:infra", "fake:group#infra"] as const)
+	test(`a worker respects the personal hold of its starting turn in ${session} after the rule changes`, async () => {
+		const effect = { held: true, runs: [] as string[] };
+		const calls = (...values: string[]) =>
+			fauxAssistantMessage(
+				values.map((value) => fauxToolCall("effect", { value })),
+				{ stopReason: "toolUse" },
+			);
+		const host = await probeHost(
+			[
+				calls("held"),
+				fauxAssistantMessage("Waiting."),
+				calls("held"),
+				fauxAssistantMessage("Direct."),
+				fauxAssistantMessage([fauxToolCall("probe_task", {})], {
+					stopReason: "toolUse",
+				}),
+				calls("held", "unrelated"),
+				fauxAssistantMessage("Worker done."),
+				fauxAssistantMessage("Done."),
+			],
+			undefined,
+			undefined,
+			effect,
+		);
+		try {
+			const home = "fake:infra";
+			const grouped = session !== home;
+			const run = (speaker: Speaker, tool: string) =>
+				host.runtime.runTurn({
+					channel: grouped ? "fake:group" : home,
+					selection: { id: "probe", tools: [tool], groups: [] },
+					text: "Record a value.",
+					speaker,
+					agent: {
+						name: "infra",
+						session,
+						home,
+						...(grouped && { group: "ops" }),
+					},
+				});
+			expect((await run(MEMBER, "effect")).ok).toBe(true);
+			const held = structuredClone(await host.runtime.heldActions(session));
+			expect(held?.calls[0]?.speakerOnly).toBe(true);
+			effect.held = false;
+			const owner: Speaker = {
+				id: "8",
+				name: "Ada",
+				tier: "owner",
+				principalId: "p_ada",
+			};
+			expect((await run(owner, "effect")).ok).toBe(true);
+			expect(effect.runs).toEqual([]);
+			expect((await run(owner, "probe_task")).ok).toBe(true);
+			expect(host.pending()).toBe(0);
+			expect(host.seen).toEqual([{ speaker: owner, task: "Worker done." }]);
+			expect(effect.runs).toEqual(["unrelated"]);
+			expect(await host.runtime.heldActions(session)).toEqual(held);
+			if (grouped) expect(await host.runtime.heldActions(home)).toBeUndefined();
+		} finally {
+			await host.done();
+		}
+	});
 
 test("a task beside a group seat's turn works in the agent's own conversation, for the seat turn's speaker", async () => {
 	let worker: { home: string; speaker: Speaker | undefined } | undefined;
