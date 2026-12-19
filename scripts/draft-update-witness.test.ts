@@ -275,6 +275,69 @@ for (const login of ["verifier", "oidc"]) {
 			});
 		}
 
+		for (const failure of ["transition", "invalid"]) {
+			for (const phase of ["final verifier", "reservation"]) {
+				test(`private start: hide ${failure} after source loss at ${phase}`, async () => {
+					const { task: open, room } = await draft();
+					const closed = failure === "transition";
+					const task = await app.book.change(
+						open,
+						closed ? { kind: "complete" } : { kind: "assign", agent: null },
+					);
+					let calls = 0;
+					app.controls.verify = async () => {
+						calls++;
+						return undefined;
+					};
+					const before = app.turns.length;
+					const authorized = await start(task);
+					expect(authorized.status).toBe(closed ? 409 : 400);
+					expect(await authorized.json()).toEqual({
+						error: closed
+							? "The current task status does not allow this change."
+							: "Invalid task request.",
+					});
+					expect(await app.book.get(task.id)).toEqual(task);
+					expect(app.turns).toHaveLength(before);
+					const last = calls;
+					expect(last).toBeGreaterThan(1);
+					const original = app.ledger.forOwner;
+					let attempts = 0;
+					calls = 0;
+					app.controls.verify = async () => {
+						if (++calls === last && phase === "final verifier")
+							app.controls.hide = room;
+						return undefined;
+					};
+					app.ledger.forOwner = (speaker) => {
+						const book = original(speaker),
+							begin = book.startDraft;
+						book.startDraft = (target, input) => {
+							attempts++;
+							return begin(target, {
+								...input,
+								async recheck() {
+									await input.recheck();
+									if (phase === "reservation") app.controls.hide = room;
+								},
+							});
+						};
+						return book;
+					};
+					try {
+						await unchanged(task, async () => {
+							const response = await start(task);
+							expect(attempts).toBe(1);
+							expect(app.controls.hide).toBe(room);
+							return response;
+						});
+					} finally {
+						app.ledger.forOwner = original;
+					}
+				});
+			}
+		}
+
 		test("the exact segment must survive the wait, not just the source room", async () => {
 			const { task, room, segment } = await draft();
 			await unchanged(task, () =>
