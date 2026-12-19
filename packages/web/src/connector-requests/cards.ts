@@ -2,6 +2,7 @@ import type { ChannelKey } from "pi-roundtable";
 import type { ConnectorRequestCardView } from "../api-types.ts";
 import { notFound } from "../app/api-http.ts";
 import type { OwnerAppOptions } from "../app/app-options.ts";
+import { cardViewer, sameCardViewer } from "../app/card-viewer.ts";
 import type { Rooms } from "../app/rooms.ts";
 import type { AppSocket, Sockets } from "../app/sockets.ts";
 import type { WebThreads } from "../app/threads.ts";
@@ -9,7 +10,7 @@ import { workLogin } from "../app/work-handoff.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
 import type { HostAccess } from "../host/access.ts";
 import { json } from "../http.ts";
-import { viewerOf } from "../web-app.ts";
+import { type Viewer, viewerOf } from "../web-app.ts";
 
 // The form can repair an invalid name. Only the MCP connector name grammar is safe for a caption.
 const NAME = /^[a-z][a-z0-9-]{0,11}$/;
@@ -25,14 +26,13 @@ interface Sources {
 async function sourceOf(
 	host: OwnerAppOptions,
 	{ rooms, threads, access }: Sources,
-	{ visitor }: Authenticated,
+	viewer: Viewer,
 	key: ChannelKey,
 ): Promise<Pick<ConnectorRequestCardView, "source" | "thread"> | undefined> {
 	if (await host.excluded?.(key)) return;
 	const found = host.registry.hostKindOf(key);
 	if (found) {
-		if (await access.lookup(viewerOf(visitor), key))
-			return { source: found.kind.kind };
+		if (await access.lookup(viewer, key)) return { source: found.kind.kind };
 		return;
 	}
 	const thread = rooms.threadId(key);
@@ -100,8 +100,10 @@ export function connectorCardReader(host: OwnerAppOptions, sources: Sources) {
 	if (!store) return;
 	const watch = watchSources(sources);
 	return async (request: Request, admission: Authenticated) => {
-		const { visitor, actor, session, expiresAt } = admission;
+		const { visitor, session, expiresAt } = admission;
 		const owner = visitor.principal.id;
+		const speaker = visitor.speakerId;
+		const { provider, subject } = admission.actor ?? {};
 		if (
 			!owner ||
 			visitor.tier !== "owner" ||
@@ -114,19 +116,37 @@ export function connectorCardReader(host: OwnerAppOptions, sources: Sources) {
 			if (id === owner) changed = true;
 		});
 		const checking = new Set<string>();
-		const granted = new Map<string, number>();
+		const granted = new Map<ChannelKey, number>();
 		const unwatch = sources.access.onForget(({ principalId, room }) => {
 			if (principalId !== undefined && principalId !== owner) return;
 			if (room === undefined ? checking.size : checking.has(room))
 				changed = true;
 		});
+		let validUntil = expiresAt?.getTime() ?? Infinity;
+		const check = (fresh: Authenticated) => {
+			validUntil = Math.min(validUntil, fresh.expiresAt?.getTime() ?? Infinity);
+			if (
+				fresh.visitor.principal.id !== owner ||
+				fresh.visitor.speakerId !== speaker ||
+				fresh.visitor.tier !== "owner" ||
+				fresh.visitor.principal.disabled ||
+				fresh.actor?.provider !== provider ||
+				fresh.actor?.subject !== subject ||
+				changed ||
+				request.signal.aborted ||
+				login?.veto() ||
+				!(validUntil > Date.now())
+			)
+				throw notFound();
+		};
 		try {
-			const cards: ConnectorRequestCardView[] = [];
+			let viewer = cardViewer(visitor);
+			const cards: { view: ConnectorRequestCardView; room?: ChannelKey }[] = [];
 			for (const row of await store.pending(owner, host.surface)) {
 				const key = row.conversation;
 				const hosted = host.registry.isHostRoom(key);
 				if (hosted) checking.add(key);
-				const source = await sourceOf(host, sources, admission, key);
+				const source = await sourceOf(host, sources, viewer, key);
 				if (!source) continue;
 				if (hosted)
 					granted.set(
@@ -134,31 +154,48 @@ export function connectorCardReader(host: OwnerAppOptions, sources: Sources) {
 						Math.max(granted.get(key) ?? 0, row.expiresAt.getTime()),
 					);
 				cards.push({
-					id: row.id,
-					...(NAME.test(row.name) && { name: row.name }),
-					...source,
-					expiresAt: row.expiresAt.toISOString(),
+					...(hosted && { room: key }),
+					view: {
+						id: row.id,
+						...(NAME.test(row.name) && { name: row.name }),
+						...source,
+						expiresAt: row.expiresAt.toISOString(),
+					},
 				});
 			}
-			// A source lookup can outlast the original login or an onboarding grant.
-			const expiry = await workLogin(host, request, admission);
-			const current = await host.authenticator.recheck({ actor, session });
+			// Only narrow the original grants. A second change during this pass
+			// must fail closed rather than retry indefinitely or publish a stale card.
+			let fresh = (await workLogin(host, request, admission)) ?? admission;
+			check(fresh);
+			if (!sameCardViewer(viewer, viewerOf(fresh.visitor))) {
+				viewer = cardViewer(fresh.visitor);
+				for (const room of granted.keys()) {
+					if (!(await sources.access.lookup(viewer, room)))
+						granted.delete(room);
+				}
+				fresh = (await workLogin(host, request, fresh)) ?? fresh;
+				check(fresh);
+			}
+			const current = await host.authenticator.recheck({
+				actor: fresh.actor,
+				session,
+			});
+			check(fresh);
 			if (
 				"refusal" in current ||
-				current.visitor.tier !== "owner" ||
-				current.visitor.principal.id !== owner ||
-				current.visitor.speakerId !== visitor.speakerId ||
 				current.visitor.principal.disabled ||
-				changed ||
-				request.signal.aborted ||
-				login?.veto() ||
-				(expiresAt && expiresAt.getTime() <= Date.now()) ||
-				(expiry && expiry.getTime() <= Date.now())
+				!sameCardViewer(viewer, viewerOf(fresh.visitor)) ||
+				!sameCardViewer(viewer, viewerOf(current.visitor))
 			)
 				throw notFound();
 			watch(owner, granted);
 			return json({
-				cards: cards.filter((card) => Date.parse(card.expiresAt) > Date.now()),
+				cards: cards.flatMap(({ room, view }) =>
+					(!room || granted.has(room)) &&
+					Date.parse(view.expiresAt) > Date.now()
+						? [view]
+						: [],
+				),
 			});
 		} finally {
 			unwatch();

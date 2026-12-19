@@ -1,7 +1,8 @@
 import { type ChannelKey, SYSTEM_PRINCIPAL } from "pi-roundtable";
 import type { Authenticated, Authenticator } from "../auth/authenticator.ts";
 import { Gate } from "../gate.ts";
-import { viewerOf, type WebAppRegistry } from "../web-app.ts";
+import type { WebAppRegistry } from "../web-app.ts";
+import { cardViewer, sameCardViewer } from "./card-viewer.ts";
 import type { Answerer } from "./desk-types.ts";
 
 export interface LiveApprovalHost {
@@ -75,7 +76,7 @@ export async function withLiveAccess<T>(
 			visitor.speakerId !== speakerId
 		)
 			return;
-		return viewerOf(visitor);
+		return cardViewer(visitor);
 	};
 	try {
 		if (veto()) return;
@@ -98,13 +99,7 @@ export async function withLiveAccess<T>(
 				}),
 			);
 			const fresh = await identify();
-			if (
-				!fresh ||
-				fresh.tier !== viewer.tier ||
-				fresh.name !== viewer.name ||
-				JSON.stringify(fresh.roles) !== JSON.stringify(viewer.roles)
-			)
-				return;
+			if (!fresh || !sameCardViewer(viewer, fresh)) return;
 		}
 		if (!veto()) return use({ ...viewer, actor }, readable);
 	} catch {

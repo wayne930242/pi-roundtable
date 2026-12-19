@@ -189,7 +189,8 @@ export class TaskApi {
 		const checkAccess = async (visitor: Authenticated["visitor"]) => {
 			if ((await this.gate.required(viewerOf(visitor))).length) throw missing();
 			if (work && this.handoff)
-				freshExpiry = await workLogin(this.handoff.host, request, admission);
+				freshExpiry = (await workLogin(this.handoff.host, request, admission))
+					?.expiresAt;
 			const current = await identify();
 			if (expired()) throw missing();
 			return current;
