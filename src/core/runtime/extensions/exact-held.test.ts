@@ -17,6 +17,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import type { SessionContext } from "../../domain/sessions.ts";
+import type { Speaker } from "../../identity/speakers.ts";
 import { defineTool, type ToolTurn } from "../../plugin-api/define.ts";
 import { holdChain } from "../../plugin-api/holds.ts";
 import { toolTurn } from "../../plugin-api/tool-turn.ts";
@@ -44,7 +45,7 @@ const requester = {
 };
 const name = "send_bundle";
 
-async function fixture() {
+async function fixture(options: { unnamed?: true; privateTo?: string } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "exact-held-"));
 	cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
 	const core = createFauxCore({ provider: "faux", models: [{ id: "faux-1" }] });
@@ -94,7 +95,9 @@ async function fixture() {
 		admitted: true,
 		describe: async () => "Send bundle",
 		named: async (): Promise<string[]> => [ANN.principalId],
-		speaker: requester,
+		speaker: requester as Speaker,
+		proven: undefined as string | undefined,
+		failProof: false,
 		speech: false,
 		declines: 0,
 		normalize: (items: string[]) => items,
@@ -116,7 +119,7 @@ async function fixture() {
 				state.declines++;
 			},
 		}),
-		approvers: () => state.named(),
+		...(options.unnamed ? {} : { approvers: () => state.named() }),
 		run: async ({ items }, turn) => {
 			effects.push({
 				target: state.target,
@@ -140,6 +143,14 @@ async function fixture() {
 	);
 	const ctx: SessionContext = {
 		...context(seat),
+		...(options.privateTo
+			? {
+					conversation: {
+						visibility: "private" as const,
+						principalId: options.privateTo,
+					},
+				}
+			: {}),
 		speaker: () => state.speaker,
 		byMessage: () => state.speech,
 		workspace: { workspace: dir },
@@ -158,12 +169,16 @@ async function fixture() {
 		resolve: () => ({
 			target: state.target,
 			provider: state.provider,
+			requesterPrincipalId: state.proven,
 			generation: "seat:1",
 			selection: "mail",
 			prompt: state.prompt,
 			expiresAt: state.expiresAt,
 		}),
-		admits: () => state.admitted,
+		admits: () => {
+			if (state.failProof) throw new Error("identity lookup failed");
+			return state.admitted;
+		},
 		observe: (event) => {
 			audit.push(`${event.type}:${event.toolCallId}`);
 			if (event.type === "tool_execution_start" && state.failStart)
@@ -325,6 +340,129 @@ test("one prepared occurrence executes on its bound target without a model turn 
 	expect(f.models()).toBe(models);
 	expect(f.session.messages).toEqual(messages);
 	expect(f.gate.releasable(ANN)).toBeUndefined();
+});
+
+const owner: Speaker = { ...requester, tier: "owner" };
+
+async function personal(options?: Parameters<typeof fixture>[0]) {
+	const f = await fixture(options);
+	Object.assign(f.state, {
+		speakerOnly: true,
+		speaker: ANN,
+		proven: ANN.principalId,
+	});
+	return f;
+}
+
+function refused(hold: ExactHold, person: Speaker) {
+	expect(hold.approve(person)).toBeUndefined();
+	expect(hold.decline(person)).toBe(false);
+}
+
+test("only the proven requester can answer, and dispatch adds neither speech nor reusable approval", async () => {
+	const f = await personal({ unnamed: true });
+	const held = await f.issue();
+	const messages = structuredClone(f.session.messages);
+	const models = f.models();
+	refused(held, owner);
+	refused(held, { ...ANN, principalId: "other" });
+	refused(held, { ...ANN, tier: "member" });
+	f.state.admitted = false;
+	refused(held, ANN);
+	f.state.admitted = true;
+	f.state.failProof = true;
+	refused(held, ANN);
+	f.state.failProof = false;
+	const dispatch = approve(held);
+	refused(held, ANN);
+	expect((await dispatch.run(new AbortController().signal)).status).toBe(
+		"succeeded",
+	);
+	expect((await dispatch.run(new AbortController().signal)).status).toBe(
+		"spent",
+	);
+	expect(f.effects).toHaveLength(1);
+	expect(f.effects[0]).toMatchObject({
+		calls: [dispatch.callId],
+		turn: { speaker: ANN, approvedBy: { principalId: ANN.principalId } },
+	});
+	expect(f.effects[0]?.turn.approvedPrompt).toBeUndefined();
+	expect(f.gate.approvedBy(dispatch.callId)).toBeUndefined();
+	expect(f.gate.releasable(owner)).toBeUndefined();
+	expect(f.gate.releasable(ANN)).toBeUndefined();
+	expect(f.models()).toBe(models);
+	expect(f.session.messages).toEqual(messages);
+	expect(f.state.declines).toBe(0);
+});
+
+test("requester proof, private scope and effective names intersect for both decisions", async () => {
+	const f = await personal();
+	f.state.proven = owner.principalId;
+	expect(await f.attempt()).toBeUndefined();
+	f.state.proven = ANN.principalId;
+	for (const ids of [[], [owner.principalId]]) {
+		f.state.named = async () => ids;
+		const held = await f.issue();
+		refused(held, ANN);
+		refused(held, owner);
+	}
+	f.state.named = async () => [ANN.principalId];
+	const held = await f.issue();
+	f.state.proven = undefined;
+	refused(held, ANN);
+	f.state.proven = ANN.principalId;
+	expect(held.decline(ANN)).toBe(true);
+	refused(held, ANN);
+	expect(f.state.declines).toBe(1);
+	const other = await personal({ privateTo: owner.principalId });
+	refused(await other.issue(), ANN);
+	f.state.speaker = owner;
+	f.state.proven = owner.principalId;
+	f.state.named = async () => {
+		throw new Error("lookup failed");
+	};
+	expect(await f.attempt()).toBeUndefined();
+	f.state.named = async () => [];
+	const own = (await f.issue()).approve(owner);
+	expect((await own?.run(new AbortController().signal))?.status).toBe(
+		"succeeded",
+	);
+});
+
+test("queued requester decisions cannot survive proof, audience, expiry or policy changes", async () => {
+	for (const change of [
+		"proof",
+		"names",
+		"lookup",
+		"mode",
+		"expiry",
+		"rights",
+	]) {
+		const f = await personal();
+		const expiresAt = Date.now() + 60000;
+		f.state.expiresAt = expiresAt;
+		const dispatch = approve(await f.issue());
+		const now = Date.now;
+		f.state.before = async () => {
+			if (change === "proof") f.state.proven = undefined;
+			if (change === "names") f.state.named = async () => [];
+			if (change === "lookup")
+				f.state.named = async () => {
+					throw new Error("lookup failed");
+				};
+			if (change === "mode") f.state.speakerOnly = false;
+			if (change === "expiry") Date.now = () => expiresAt;
+			if (change === "rights") f.state.admitted = false;
+		};
+		try {
+			expect((await dispatch.run(new AbortController().signal)).status).toBe(
+				"stale",
+			);
+		} finally {
+			Date.now = now;
+		}
+		expect(f.effects).toHaveLength(0);
+	}
 });
 
 function approve(hold: ExactHold) {
