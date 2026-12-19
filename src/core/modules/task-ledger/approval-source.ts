@@ -68,7 +68,7 @@ export function registerTaskApprovals(
 		const scope = taskScope(call);
 		if (!scope || !queue?.selected(call)) return;
 		const agent = directory.agent(scope.agent);
-		if (!agent || agent.status !== "active") return;
+		if (agent?.status !== "active") return;
 		return () => directory.agent(scope.agent) === agent && queue.selected(call);
 	}
 	api.occasion("standing", async (tx, call, purpose) => {
@@ -166,7 +166,7 @@ export function registerTaskApprovals(
 			};
 		},
 		async enqueue(call, requestId, signal, run, admission) {
-			if (!admission || !admission.current()) return;
+			if (!admission?.current()) return;
 			const veto = () => signal.aborted || !admission.current();
 			const origin = await sql.begin((tx) => lockOrigin(tx, host, call));
 			if (!origin || veto()) return;
