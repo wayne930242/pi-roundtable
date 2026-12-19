@@ -15,6 +15,7 @@ import {
 	type TaskStatusCardView,
 	type TaskTodoView,
 } from "../src/api-types.ts";
+import { ZH_TW } from "../src/i18n/zh-tw.ts";
 import { App } from "./app.tsx";
 import { openPage, releaseDom, type TestPage } from "./dom.ts";
 import { store } from "./lib/app-store.ts";
@@ -151,6 +152,7 @@ let cards: TaskStatusCardView[];
 let read: (path: string) => Response | Promise<Response> | undefined;
 let send: (path: string) => Response | Promise<Response>;
 let supported: boolean;
+let locale: string | undefined;
 
 beforeAll(async () => {
 	page = await openPage();
@@ -183,6 +185,7 @@ beforeEach(() => {
 	overview = live;
 	cards = [];
 	supported = true;
+	locale = undefined;
 	read = () => undefined;
 	send = () => json({}, 409);
 	const mock = spyOn(globalThis, "fetch").mockImplementation((async (
@@ -193,6 +196,7 @@ beforeEach(() => {
 		if (path === "api/config")
 			return json({
 				title: "Work",
+				locale,
 				timeZone: "UTC",
 				mountPath: "/app",
 				panes: ["rooms", "workspace"],
@@ -591,6 +595,29 @@ test("a delayed read cannot cross login or a different authorized task", async (
 	expect(button("Start a campaign")).toBeUndefined();
 	expect(posts).toEqual([]);
 });
+
+const manualHint = "Review the handoff before the first manual start.";
+for (const language of ["en", "zh-TW"]) {
+	test(`${language}: after a scheduled outing only the first manual start is pending`, async () => {
+		locale = language;
+		task = { ...base, work: {}, sessions: [old] };
+		overview = {
+			...live,
+			schedules: live.schedules.map((s) =>
+				s.slot === 0 ? { ...s, campaignNumber: 1 } : s,
+			),
+		};
+		await boot();
+		const ran = "Ran · Campaign {number}";
+		expect(get('[data-slot="0"]')?.textContent).toContain(
+			(language === "en" ? ran : (ZH_TW[ran] ?? ran)).replace("{number}", "1"),
+		);
+		expect(get(".standing-footer small")?.textContent).toBe(
+			language === "en" ? manualHint : ZH_TW[manualHint],
+		);
+		expect(posts).toEqual([]);
+	});
+}
 
 for (const entry of ["status card", "overview"])
 	test(`a scheduled outing before manual start opens its exact chat and Stop from the ${entry}`, async () => {

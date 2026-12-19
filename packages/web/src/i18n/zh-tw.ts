@@ -346,8 +346,8 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	Pause: "暫停",
 	"Continue manually": "手動接續",
 	"Start a campaign": "開始一場",
-	"Review the handoff before starting the first campaign.":
-		"請先確認交接文件，再開始第一場戰役。",
+	"Review the handoff before the first manual start.":
+		"首次手動開工前，請先確認交接文件。",
 	"Viewing does not wake the knight. A manual start opens a new campaign.":
 		"只是查看不會喚醒騎士。手動開始會另開一場戰役。",
 	"Past and archived": "過往與封存",
