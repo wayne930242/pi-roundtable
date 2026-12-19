@@ -20,6 +20,7 @@ import {
 	closeGrace,
 	ManagedOrigins,
 	retired,
+	type Stage,
 } from "./managed-origin.ts";
 import { present, type RecordOfCall } from "./managed-record.ts";
 import type { SessionOwner } from "./managed-session.ts";
@@ -42,9 +43,7 @@ export class ManagedRuntime implements ManagedApprovals {
 			this.#authority,
 			ports.queue,
 		);
-		this.origins = new ManagedOrigins((calls, signal) =>
-			this.#publish(calls, signal),
-		);
+		this.origins = new ManagedOrigins((stage) => this.#publish(stage));
 	}
 	register(source: ManagedSource) {
 		const registered = this.#authority.register(source);
@@ -56,7 +55,9 @@ export class ManagedRuntime implements ManagedApprovals {
 	watch(invalidate: () => void) {
 		return this.#controls.watch(invalidate);
 	}
-	async #publish(calls: Captured[], signal: AbortSignal) {
+	async #publish(stage: Stage) {
+		const calls = [...stage.calls],
+			signal = stage.abort.signal;
 		if (!calls.length) return;
 		const { store } = this.#controls;
 		const committed = await this.#controls.transaction(async (tx) => {
@@ -90,15 +91,22 @@ export class ManagedRuntime implements ManagedApprovals {
 				throw new InvalidOperation();
 			return live;
 		});
+		const withdrawn: RecordOfCall[] = [];
 		for (const captured of calls) {
 			const op = committed.get(captured);
-			if (!op) {
+			if (stage.take(captured)) {
+				if (op && !this.#controls.closed && !retired(captured)) {
+					this.#controls.bind(op, captured);
+					continue;
+				}
 				captured.hold.stop();
 				closeGrace(captured.grace);
-			} else if (signal.aborted || this.#controls.closed)
-				await this.#controls.close(op, "withdraw");
-			else this.#controls.bind(op, captured);
+			}
+			// Discard or withdrawal during the COMMIT reply: only the durable
+			// row remains. Finish all handoffs before awaiting any cleanup.
+			if (op) withdrawn.push(op);
 		}
+		for (const op of withdrawn) await this.#controls.close(op, "withdraw");
 		// A peer may have cancelled during the publication COMMIT reply.
 		// A failed refresh cannot roll back an already published origin.
 		if (calls.some((captured) => captured.grace))

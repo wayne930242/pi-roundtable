@@ -51,10 +51,8 @@ export function closeGrace(grace?: ManagedGrace) {
 export class ManagedOrigins {
 	readonly #unused = new WeakMap<ManagedOrigin, Stage>();
 	readonly #pending = new Set<Stage>();
-	readonly #publish: (calls: Captured[], signal: AbortSignal) => Promise<void>;
-	constructor(
-		publish: (calls: Captured[], signal: AbortSignal) => Promise<void>,
-	) {
+	readonly #publish: (stage: Stage) => Promise<void>;
+	constructor(publish: (stage: Stage) => Promise<void>) {
 		this.#publish = publish;
 	}
 
@@ -69,13 +67,12 @@ export class ManagedOrigins {
 					throw new InvalidOperation();
 				stage.ready = false;
 				try {
-					await this.#publish([...stage.calls], stage.abort.signal);
+					await this.#publish(stage);
 				} catch (error) {
 					this.#discard(stage);
 					throw error;
 				}
 				this.#pending.delete(stage);
-				stage.calls.length = 0;
 			},
 			discard: () => {
 				this.#unused.delete(handle);
@@ -115,7 +112,7 @@ export class ManagedOrigins {
 	has(key: ChannelKey) {
 		return [...this.#pending].some(
 			(stage) =>
-				stage.key === key && stage.calls.some((call) => !retired(call)),
+				stage.key === key && [...stage.calls].some((call) => !retired(call)),
 		);
 	}
 	forget(key?: ChannelKey) {
@@ -123,18 +120,14 @@ export class ManagedOrigins {
 			if (key === undefined || stage.key === key) this.#discard(stage);
 	}
 	#discard(stage: Stage) {
-		if (!this.#pending.delete(stage)) return;
-		stage.abort.abort();
-		for (const { hold, grace } of stage.calls.splice(0)) {
-			hold.stop();
-			closeGrace(grace);
-		}
+		if (this.#pending.delete(stage)) stage.discard();
 	}
 }
 
 export class Stage {
 	readonly abort = new AbortController();
-	readonly calls: Captured[] = [];
+	readonly calls = new Set<Captured>();
+	#transferring = false;
 	ready = false;
 	key?: ChannelKey;
 	detach?: () => void;
@@ -146,6 +139,21 @@ export class Stage {
 		this.#source = source;
 		this.#turnId = turnId;
 		this.#proof = proof;
+	}
+	/** After COMMIT, take each prompt before calling the presenter. A
+	 * reentrant discard owns only the remaining prompts, not the shared
+	 * grace signal of a prompt already delivered to the runtime. */
+	take(captured: Captured) {
+		this.#transferring = true;
+		return this.calls.delete(captured);
+	}
+	discard() {
+		if (!this.#transferring) this.abort.abort();
+		for (const { hold, grace } of this.calls) {
+			hold.stop();
+			closeGrace(grace);
+		}
+		this.calls.clear();
 	}
 	bind(request: TurnRequest, cs: ChannelSession, slot: PromptSlot) {
 		const port = cs.managed;
@@ -239,7 +247,7 @@ export class Stage {
 								request.timeLimitMs,
 							),
 						);
-						this.calls.push({ binding, hold, grace, policy: evidence.policy });
+						this.calls.add({ binding, hold, grace, policy: evidence.policy });
 						slot.refuse(evidence.call.id, grace ? "pending" : "held");
 					} catch (error) {
 						closeGrace(grace);
