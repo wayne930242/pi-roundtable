@@ -147,11 +147,12 @@ export function usePages<P extends Page>(
 				if (observe) observations.push(() => observe(page));
 				return page;
 			};
+			const pages: P[] = [];
 			try {
 				// Rebuild the visible window under the new snapshot. Only counts
 				// survive Files, not old rows or another grant's opaque cursors.
 				const start = first?.value ?? (await load());
-				const pages = [start];
+				pages.push(start);
 				const seen = new Set<string>();
 				let cursor = nextCursor(start, seen);
 				while (
@@ -165,11 +166,13 @@ export function usePages<P extends Page>(
 				}
 				return { pages, revocations, failed: false, observations };
 			} catch (error) {
-				// Hosts without an archive grant do not expose the route.
+				// Only a missing first page can mean the host has no archive.
+				// A later 404 can mean the cursor expired. Retry from a new head.
 				return {
 					pages: [],
 					revocations,
 					failed: !(
+						pages.length === 0 &&
 						error instanceof ApiFailure &&
 						error.status === 404 &&
 						path.startsWith("archive/")
