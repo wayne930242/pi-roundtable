@@ -22,14 +22,14 @@ function must<T>(value: T | undefined): T {
 	return value;
 }
 const hosts: Awaited<ReturnType<typeof draftHost>>[] = [];
-async function boot(campaigns = true) {
+async function boot(campaigns = true, team = crypto.randomUUID()) {
 	let clock: Scheduler | undefined;
 	const start = spyOn(Scheduler.prototype, "start").mockImplementation(
 		function (this: Scheduler) {
 			clock = this;
 		},
 	);
-	const h = await draftHost(crypto.randomUUID(), { campaigns }).finally(() =>
+	const h = await draftHost(team, { campaigns }).finally(() =>
 		start.mockRestore(),
 	);
 	hosts.push(h);
@@ -403,6 +403,126 @@ describeDb("progress across the first actual draft outing", () => {
 			"same timestamp",
 			"later report",
 		]);
+	});
+
+	test("a backdated unstamped admission cannot expose the note written after publication", async () => {
+		const h = await boot();
+		const { id } = await h.schedule(await h.book.create(branch));
+		const open = must(h.server.team.taskConversation);
+		open.withSubmission = (speaker, manager, request, send) => {
+			const start = must(manager.startRun);
+			manager.startRun = async (key) => {
+				const lease = await start(key);
+				await h.book.change(await h.saved(id), {
+					kind: "progress",
+					text: "before actual start",
+				});
+				return lease;
+			};
+			return h.submit(speaker, manager, request, send);
+		};
+		await h.tick();
+		open.withSubmission = h.submit;
+		const live = await h.saved(id);
+		const link = must(live.sessions[0]);
+		const view = h.worker(link);
+		// Older writer: link, then owner note, then dispatch with the clock
+		// set back between those two recorded times.
+		await h.sql`UPDATE ledger_events SET at=CASE WHEN conversation_id IS NULL THEN '2026-01-03'::date ELSE '2026-01-01'::date END WHERE task_id=${id}`;
+		await h.sql`UPDATE ledger_campaigns SET admitted_version=NULL, started_at='2026-01-02' WHERE conversation_id=${link.conversationId}`;
+		const current = must(await view.get(id));
+		const hits = await view.list({ query: "before actual start" });
+		const progress = await view.change(live, {
+			kind: "progress",
+			text: "real report",
+		});
+		const follow = await h.book.change(progress, {
+			kind: "progress",
+			text: "owner response",
+		});
+		const second = await h.book.startDraft(follow, submit());
+		const manual = h.worker(second.session);
+		expect({
+			value: current.progress,
+			hits: hits.length,
+			receipt: notes(progress),
+			manual: notes(must(await manual.get(id))),
+			owner: notes(await h.saved(id)),
+		}).toEqual({
+			value: "",
+			hits: 0,
+			receipt: ["real report"],
+			manual: ["real report", "owner response"],
+			owner: ["before actual start", "real report", "owner response"],
+		});
+	});
+
+	test("after a stopped initial campaign and opt-out, a reassigned legacy session reads its own real task report", async () => {
+		const team = crypto.randomUUID();
+		const first = await boot(true, team);
+		const task = await first.book.create({ ...branch, description: document });
+		const request = submit();
+		let stopped = false;
+		request.recheck = async () => {
+			const card = (await first.book.statusCards({ requests: true })).find(
+				(c) => c.requestId === request.requestId,
+			);
+			if (card && !stopped)
+				stopped =
+					(await (
+						await first.open(card.conversationId)
+					).stopRequest?.(request.requestId)) === true;
+		};
+		const original = await first.book.startDraft(task, request);
+		expect(original.status).toBe("stopped");
+		await must(hosts.pop()).stop();
+		const h = await boot(false, team);
+		const assigned = await h.book.change(await h.saved(task.id), {
+			kind: "assign",
+			agent: "guide",
+		});
+		const latest = await h.book.change(assigned, { kind: "newSession" });
+		const session = must(latest.sessions.at(-1));
+		const worker = h.worker(session);
+		const results: unknown[] = [];
+		h.runtime.during = async (turn) => {
+			const ctx = h.host.sessionContext(turn.agent);
+			ctx.speaker = () => turn.speaker;
+			ctx.provenance = () => turn.provenance;
+			ctx.byMessage = () => turn.byMessage === true;
+			for (const name of ["task_report", "task_current"]) {
+				const extension = must(
+					h.host.context
+						.sessions()
+						.plan.tools.find((tool) => tool.name === `tool:${name}`),
+				);
+				const tools = await registeredTools(extension.snapshot().factory(ctx));
+				const result = await toolNamed(tools, name).execute(
+					"read",
+					name === "task_report"
+						? { version: latest.version, text: "real report" }
+						: {},
+				);
+				results.push(JSON.parse(must(result.content[0]?.text)));
+			}
+		};
+		expect(
+			(await (await h.open(session.conversationId)).run("do the work")).ok,
+		).toBeTrue();
+		expect(await h.book.campaign?.(session.conversationId)).toBeUndefined();
+		expect(await h.worker(original.session).get(task.id)).toBeUndefined();
+		expect((await h.saved(task.id)).progress).toBe("real report");
+		expect({
+			results,
+			history: notes(must(await worker.get(task.id))),
+			hits: (await worker.list({ query: "real report" })).map(
+				(t) => t.progress,
+			),
+		}).toMatchObject({
+			results: [{ progress: "real report" }, { progress: "real report" }],
+			history: ["real report"],
+			hits: ["real report"],
+		});
 	});
 
 	test("an assignment round trip revokes the old campaign and cannot carry its boundary to the new manual opening", async () => {
