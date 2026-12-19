@@ -365,9 +365,9 @@ export function coding(options: CodingOptions) {
 						hold: ({ repo, sha }) =>
 							ownerOwned(repo)
 								? undefined
-								: ((!managedPush
-										? options.pushHoldText?.(repo, sha)
-										: undefined) ?? shelf.pushDescription(repo, sha)),
+								: (shelf.managedPushDescription(repo, sha) ??
+									options.pushHoldText?.(repo, sha) ??
+									shelf.pushDescription(repo, sha)),
 						run: ({ repo, sha }, { managed }) =>
 							refusal(() =>
 								ship(repo, async () => {

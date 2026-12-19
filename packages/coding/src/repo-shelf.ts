@@ -236,13 +236,19 @@ export class RepoShelf {
 		}
 	}
 
+	/** Only describe a destination as attested while this exact plan remains live.
+	 * A legacy turn can also encounter an unattested report on an opted-in shelf. */
+	managedPushDescription(repo: string, sha: string): string | undefined {
+		const report = this.#reports.get(repo);
+		if (!report || !this.pushBinding(repo, sha)) return;
+		return `Push ${repo} commit ${report.sha} to ${isAbsolute(report.target) ? "the local origin" : "GitHub"}, branch ${report.branch}`;
+	}
+
 	/** A synchronous hold description from the latest report, safe to show on an owner card. */
 	pushDescription(repo: string, sha: string): string {
 		const report = this.#reports.get(repo);
 		if (!report || !/^[0-9a-f]{7,40}$/.test(sha) || !report.sha.startsWith(sha))
 			return `Push ${repo} commit ${sha}; request a fresh change report first`;
-		if (this.#plans)
-			return `Push ${repo} commit ${report.sha} to ${isAbsolute(report.target) ? "the local origin" : "GitHub"}, branch ${report.branch}`;
 		return `Push ${repo} commit ${sha} to ${report.target}, branch ${report.branch}`;
 	}
 

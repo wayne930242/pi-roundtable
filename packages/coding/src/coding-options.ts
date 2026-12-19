@@ -102,7 +102,9 @@ export interface CodingOptions {
 	managedPush?: (
 		repo: string,
 	) => { destination: string; generation: string } | undefined;
-	/** Trusted wording for the approval card of a held `repo_push`. Default: names the repository, sha, target and branch. */
+	/** Trusted wording for a held `repo_push` without a live managed plan. Default:
+	 * repository, sha, target and branch. Attested plans always use the full commit
+	 * and a destination label so the card and stored proof do not contain a URL. */
 	pushHoldText?: (repo: string, sha: string) => string;
 	/** Moves legacy standalone clones before the host reads shelf-linked skills. */
 	adoptClones?: { from: string; repo: string }[];
