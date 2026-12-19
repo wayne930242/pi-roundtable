@@ -12,6 +12,8 @@ import { canonicalJson } from "./held-calls.ts";
 
 /** The turn a hold that looks things up sees; see `HoldRule.describeInTurn`. */
 export interface HoldTurn {
+	/** An exact continuation cannot use a generic description or fallback audience. */
+	exact?: true;
 	/** Aborts when the turn stops; a call being described then opens no card. */
 	signal?: AbortSignal;
 	/** The turn a hold receives, with `signal` as the signal that ends its wait. */
@@ -104,7 +106,7 @@ export function described(
  */
 export function awaited<T>(
 	answer: Promise<T>,
-	fallback: T,
+	fallback: T | typeof STOPPED,
 	lookup: AbortController,
 	stop: AbortSignal | undefined,
 	timeoutMs: number,
@@ -176,14 +178,22 @@ export function joinApprovers(
 				turn.toolTurn(controller.signal),
 			);
 		} catch {
+			controller.abort();
+			if (turn.exact) return STOPPED;
 			named = [];
 		}
 		if (!isPromise(named)) {
 			controller.abort();
 			return joined(named);
 		}
-		return awaited(named, [], controller, turn.signal, from.timeoutMs).then(
-			(approvers) => (approvers === STOPPED ? STOPPED : joined(approvers)),
+		return awaited(
+			named,
+			turn.exact ? STOPPED : [],
+			controller,
+			turn.signal,
+			from.timeoutMs,
+		).then((approvers) =>
+			approvers === STOPPED ? STOPPED : joined(approvers),
 		);
 	};
 	return isPromise(answer) ? answer.then(join) : join(answer);

@@ -1,0 +1,409 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { isDeepStrictEqual } from "node:util";
+import {
+	type AssistantMessage,
+	type ToolCall,
+	validateToolArguments,
+} from "@earendil-works/pi-ai";
+import type {
+	AgentSession,
+	AgentSessionEvent,
+	AgentToolResult,
+	ToolCallEvent,
+} from "@earendil-works/pi-coding-agent";
+import type { SessionContext } from "../../domain/sessions.ts";
+import { type Speaker, tierAtLeast } from "../../identity/speakers.ts";
+import { toolTurn } from "../../plugin-api/tool-turn.ts";
+import { toolError } from "../../shared/tool-result.ts";
+import type { ConfirmationGate } from "./confirmation-gate.ts";
+import {
+	type ExactHold,
+	type ExactResult,
+	exactDecision,
+} from "./exact-decision.ts";
+import { approverOf } from "./gate-refusals.ts";
+import { CONFIRMATION_TTL_MS, mayApproveNamed } from "./held-calls.ts";
+
+export type { ExactHold };
+
+type ToolEvent = Extract<
+	AgentSessionEvent,
+	{
+		type:
+			| "tool_execution_start"
+			| "tool_execution_update"
+			| "tool_execution_end";
+	}
+>;
+
+interface Binding {
+	/** Versioned effective destination and provider, not their display names. */
+	target: string;
+	provider: string;
+	/** Source session, definition, runner and policy generation. */
+	generation: string;
+	selection: string;
+	/** Only for a native decision on this very prompt. */
+	prompt?: string;
+	expiresAt?: number;
+}
+
+/** Internal, opt-in only. The source owns the session queue, live access checks and Stop admission. */
+export interface ExactSource {
+	readonly tool: string;
+	readonly registration: string;
+	readonly context: SessionContext;
+	session(): AgentSession;
+	/** Re-resolve from authoritative state. No binding means no actionable hold. */
+	resolve(input: Readonly<Record<string, unknown>>): Binding | undefined;
+	/** Must prove live identity, origin read/decision rights, requester and batch eligibility. */
+	admits(actor: Speaker, binding: Readonly<Binding>): boolean;
+	/** Feed the same progress, audit and limit observers as the owning runtime. */
+	observe(event: ToolEvent): void;
+	/** Stage until the originating turn commits. Do not persist or serialize the handle. */
+	capture(hold: ExactHold, binding: Readonly<Binding>): void;
+}
+
+type Policy = NonNullable<
+	Awaited<ReturnType<ConfirmationGate["inspectExact"]>>
+>;
+type Registered = AgentSession["agent"]["state"]["tools"][number];
+
+function snapshot(context: SessionContext) {
+	return structuredClone({
+		kind: context.kind,
+		home: context.homeChannel,
+		channel: context.turnChannel,
+		agent: context.agent,
+		conversation: context.conversation,
+		speaker: context.speaker(),
+		provenance: context.provenance?.(),
+		origin: context.origin?.(),
+		memory: context.memory,
+		workspace: context.workspace?.workspace,
+		scratch: context.workspace?.scratchDir,
+		attachments: context.attachmentDir,
+	});
+}
+
+function active(source: ExactSource, session: AgentSession) {
+	const info = session
+		.getAllTools()
+		.find((entry) => entry.name === source.tool);
+	if (!info || info.sourceInfo.path !== source.registration) return;
+	return session.agent.state.tools.find((entry) => entry.name === source.tool);
+}
+
+function rules({
+	action,
+	copy,
+	classes,
+	approvers,
+	toolTier,
+	minTier,
+}: Policy) {
+	return structuredClone({
+		action,
+		copy,
+		classes,
+		approvers,
+		toolTier,
+		minTier,
+	});
+}
+
+/** Only the replay's own gate event may complete this check. It confers no execution grant. */
+interface Review {
+	source: ExactSource;
+	id: string;
+	args: Record<string, unknown>;
+	signal: AbortSignal;
+	inspect?: () => Promise<Policy | undefined>;
+}
+const reviewing = new AsyncLocalStorage<Review>();
+const blocked = {
+	block: true,
+	reason: "The held operation is unavailable. It did not run.",
+};
+
+/** Called by the session gate in place of legacy text release for this source alone. */
+export async function exactHeld(
+	gate: ConfirmationGate,
+	source: ExactSource,
+	event: ToolCallEvent,
+	signal?: AbortSignal,
+) {
+	const review = reviewing.getStore();
+	const stop = review?.signal ?? signal;
+	const input = event.input as Record<string, unknown>;
+	if (stop?.aborted || event.parentToolCallId) return blocked;
+	const inspect = () =>
+		gate.inspectExact(event.toolName, structuredClone(input), {
+			signal: stop,
+			toolTurn: (lookup) => toolTurn(source.context, lookup),
+		});
+	if (review) {
+		if (
+			review.source !== source ||
+			review.inspect ||
+			event.toolCallId !== review.id ||
+			input !== review.args
+		)
+			return blocked;
+		// Defer the fresh policy lookup until every later tool_call hook has returned.
+		review.inspect = inspect;
+		return undefined;
+	}
+	const session = source.session();
+	const registered = active(source, session);
+	const assistant = session.messages.findLast(
+		(message): message is AssistantMessage => message.role === "assistant",
+	);
+	const calls = assistant?.content.filter(
+		(part): part is ToolCall =>
+			part.type === "toolCall" && part.id === event.toolCallId,
+	);
+	const call = calls?.[0];
+	if (
+		!registered ||
+		!assistant ||
+		!call ||
+		calls?.length !== 1 ||
+		call.name !== source.tool
+	)
+		return blocked;
+	const origin = structuredClone({ assistant, call, input });
+	const sessionId = session.sessionId;
+	const { execute, prepareArguments } = registered;
+	const ctx = source.context;
+	const scope = snapshot(ctx);
+	const files = ctx.workspace?.files;
+	const client = ctx.client?.();
+	const binding = source.resolve(structuredClone(input));
+	if (
+		!scope.speaker ||
+		!binding?.target ||
+		!binding.provider ||
+		!binding.generation ||
+		!binding.selection
+	)
+		return blocked;
+	const bound = Object.freeze({ ...binding });
+	const expiresAt = Math.min(
+		Date.now() + CONFIRMATION_TTL_MS,
+		bound.expiresAt ?? Infinity,
+	);
+	const current = () =>
+		Date.now() < expiresAt &&
+		source.session() === session &&
+		session.sessionId === sessionId &&
+		active(source, session) === registered &&
+		registered.execute === execute &&
+		registered.prepareArguments === prepareArguments &&
+		isDeepStrictEqual(bound, source.resolve(structuredClone(origin.input))) &&
+		ctx.workspace?.files === files &&
+		ctx.client?.() === client &&
+		isDeepStrictEqual(scope, snapshot(ctx));
+	const policy = await inspect();
+	if (
+		!policy ||
+		stop?.aborted ||
+		!current() ||
+		!tierAtLeast(scope.speaker.tier, policy.toolTier)
+	)
+		return blocked;
+	const expected = rules(policy);
+	const admits = (actor: Speaker) =>
+		tierAtLeast(actor.tier, expected.minTier) &&
+		mayApproveNamed(actor, {
+			approverIds: expected.approvers ? [...expected.approvers] : undefined,
+		}) &&
+		(scope.conversation.visibility !== "private" ||
+			actor.principalId === scope.conversation.principalId) &&
+		source.admits(actor, bound) === true;
+	const hold = exactDecision({
+		expiresAt,
+		supersede: policy.supersede,
+		onDeclined: policy.onDeclined,
+		admits: (actor) =>
+			admits(actor) &&
+			isDeepStrictEqual(bound, source.resolve(structuredClone(origin.input))),
+		invoke: (actor, id, signal) =>
+			invoke({
+				gate,
+				source,
+				session,
+				registered,
+				actor,
+				id,
+				signal,
+				origin,
+				expected,
+				prompt: bound.prompt,
+				valid: () =>
+					!session.isStreaming &&
+					!policy.supersede?.aborted &&
+					admits(actor) &&
+					current() &&
+					ctx.byMessage?.() === false &&
+					!ctx.messageSource?.() &&
+					!signal.aborted,
+			}),
+	});
+	source.capture(hold, bound);
+	return {
+		block: true,
+		reason:
+			"Waiting for a decision on this operation. It did not run. Do not retry it.",
+	};
+}
+
+interface Invocation {
+	gate: ConfirmationGate;
+	source: ExactSource;
+	session: AgentSession;
+	registered: Registered;
+	actor: Speaker;
+	id: string;
+	signal: AbortSignal;
+	origin: {
+		assistant: AssistantMessage;
+		call: ToolCall;
+		input: Record<string, unknown>;
+	};
+	expected: ReturnType<typeof rules>;
+	prompt?: string;
+	valid(): boolean;
+}
+
+/** Use the active Pi executor and both installed session hooks, without prompting or adding messages. */
+async function invoke(invocation: Invocation): Promise<ExactResult> {
+	const { session, source, id, origin } = invocation;
+	const emit = async (event: ToolEvent) => {
+		await session.extensionRunner.emit(event);
+		source.observe(event);
+	};
+	const call = { toolCallId: id, toolName: origin.call.name };
+	const args = structuredClone(origin.call.arguments);
+	if (!invocation.valid()) return { status: "stale" };
+	await emit({ type: "tool_execution_start", ...call, args });
+	let outcome: ExactResult = { status: "unknown" };
+	try {
+		outcome = await execute(invocation, (partialResult) =>
+			emit({ type: "tool_execution_update", ...call, args, partialResult }),
+		);
+		return outcome;
+	} finally {
+		await emit({
+			type: "tool_execution_end",
+			...call,
+			isError: outcome.status !== "succeeded",
+			result:
+				"result" in outcome
+					? outcome.result
+					: toolError(
+							outcome.status === "unknown"
+								? "The outcome of the operation is unknown."
+								: blocked.reason,
+						),
+		});
+	}
+}
+
+async function execute(
+	invocation: Invocation,
+	update: (result: AgentToolResult<unknown>) => Promise<void>,
+): Promise<ExactResult> {
+	const {
+		gate,
+		source,
+		session,
+		registered,
+		actor,
+		id,
+		signal,
+		origin,
+		expected,
+		prompt,
+		valid,
+	} = invocation;
+	const { agent } = session;
+	const stale = { status: "stale" } as const;
+	const before = agent.beforeToolCall;
+	const after = agent.afterToolCall;
+	if (!before || !after || !valid()) return stale;
+	const toolCall = { ...structuredClone(origin.call), id };
+	let args: Record<string, unknown>;
+	try {
+		args = validateToolArguments(registered, {
+			...toolCall,
+			arguments: registered.prepareArguments
+				? registered.prepareArguments(toolCall.arguments)
+				: toolCall.arguments,
+		});
+	} catch {
+		return stale;
+	}
+	if (!isDeepStrictEqual(args, origin.input)) return stale;
+	const hook = {
+		assistantMessage: origin.assistant,
+		toolCall,
+		args,
+		context: { messages: agent.state.messages, tools: agent.state.tools },
+	};
+	const review: Review = { source, id, args, signal };
+	const decision = await reviewing.run(review, () => before(hook, signal));
+	if (
+		decision?.block ||
+		!review.inspect ||
+		!valid() ||
+		!isDeepStrictEqual(args, origin.input)
+	)
+		return stale;
+	const checked = await review.inspect();
+	if (
+		!checked ||
+		checked.supersede?.aborted ||
+		!isDeepStrictEqual(expected, rules(checked)) ||
+		!isDeepStrictEqual(args, origin.input) ||
+		!valid()
+	)
+		return stale;
+	let result: AgentToolResult<unknown>;
+	const updates: Promise<void>[] = [];
+	let accepting = true;
+	try {
+		result = await gate.withinGrant(id, { by: approverOf(actor), prompt }, () =>
+			registered.execute(
+				id,
+				structuredClone(origin.input),
+				signal,
+				(partial) => {
+					if (accepting) updates.push(update(partial));
+				},
+			),
+		);
+	} catch (error) {
+		result = toolError(error instanceof Error ? error.message : String(error));
+	} finally {
+		accepting = false;
+		await Promise.allSettled(updates);
+	}
+	const changed = await after(
+		{ ...hook, result, isError: result.isError === true },
+		signal,
+	);
+	if (changed) {
+		result = {
+			content: changed.content ?? result.content,
+			details: changed.details ?? result.details,
+			structuredContent:
+				changed.structuredContent ??
+				(changed.content ? undefined : result.structuredContent),
+			usage: changed.usage ?? result.usage,
+			terminate: changed.terminate ?? result.terminate,
+			isError: changed.isError ?? result.isError,
+		};
+	}
+	return { status: result.isError ? "failed" : "succeeded", result };
+}

@@ -263,9 +263,22 @@ export class ConfirmationGate {
 		this.#grants.set(toolCallId, grant);
 	}
 
+	withinGrant<T>(id: string, grant: Grant, run: () => Promise<T>): Promise<T> {
+		return this.#grants.within(id, grant, run);
+	}
+
 	/** Forgets who approved a tool call, once its result is back. */
 	finish(toolCallId: string): void {
 		this.#grants.delete(toolCallId);
+	}
+
+	/** Re-evaluate without spending, recording, or opening any legacy approval. */
+	async inspectExact(
+		tool: string,
+		input: Record<string, unknown>,
+		turn: HoldTurn,
+	) {
+		return this.#describer.inspectExact(tool, input, turn, this.#tiers);
 	}
 
 	/** Returns the reason a call is held, or undefined to let it run. */

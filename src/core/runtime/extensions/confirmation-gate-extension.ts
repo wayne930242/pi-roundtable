@@ -2,6 +2,7 @@ import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type { ToolTurn } from "../../plugin-api/define.ts";
 import type { PromptSlot } from "../prompt-slot.ts";
 import type { ConfirmationGate, HoldTurn } from "./confirmation-gate.ts";
+import { type ExactSource, exactHeld } from "./exact-held.ts";
 
 /**
  * Without a slot, or with an empty one, every call that needs confirmation is held. `turnOf` builds
@@ -11,6 +12,7 @@ export function confirmationGateExtension(
 	gate: ConfirmationGate,
 	slot?: PromptSlot,
 	turnOf?: (signal: AbortSignal) => ToolTurn,
+	exact?: ExactSource,
 ): ExtensionFactory {
 	return (pi) => {
 		/** Calls a card's approval released, until their results are back. */
@@ -40,6 +42,8 @@ export function confirmationGateExtension(
 				: undefined;
 			let decision: Awaited<ReturnType<ConfirmationGate["decide"]>>;
 			try {
+				if (exact && event.toolName === exact.tool)
+					return await exactHeld(gate, exact, event, ctx.signal);
 				decision = await gate.decide(
 					event.toolName,
 					event.input as Record<string, unknown>,

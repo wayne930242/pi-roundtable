@@ -5,14 +5,17 @@ import {
 	type HoldCheck,
 	type HoldContext,
 	type HoldDescription,
+	higherTier,
 	isPromise,
 } from "../../plugin-api/holds.ts";
+import type { ToolTiers } from "../tool-tiers.ts";
 import {
 	awaited,
 	type Described,
 	type HoldTurn,
 	type Judged,
 	joinApprovers,
+	STOPPED,
 } from "./hold-lookups.ts";
 
 /** A held call's description with its classes inside, for the gate to record with the call. */
@@ -74,12 +77,13 @@ export class HoldDescriber {
 		try {
 			answer = this.#ask(tool, input, turn.toolTurn(controller.signal));
 		} catch {
+			if (turn.exact) return use(STOPPED);
 			answer = messages().holdGeneric(tool);
 		}
 		const found: Described | Promise<Described> = isPromise(answer)
 			? awaited(
 					answer,
-					messages().holdGeneric(tool),
+					turn.exact ? STOPPED : messages().holdGeneric(tool),
 					controller,
 					turn.signal,
 					this.#timeoutMs,
@@ -99,6 +103,40 @@ export class HoldDescriber {
 			),
 			use,
 		);
+	}
+
+	/** Only a single, fully described registration is in scope. A later failed rule
+	 * leaves its name in the classes; never treat that as a proven compound policy. */
+	async inspectExact(
+		tool: string,
+		input: Record<string, unknown>,
+		turn: HoldTurn,
+		tiers?: ToolTiers,
+	) {
+		if (!tiers || !this.#holds.inTurnWithClasses) return;
+		const judgment = await this.describe(
+			tool,
+			structuredClone(input),
+			{ ...turn, exact: true },
+			(found) => found,
+		);
+		if (
+			!judgment ||
+			judgment === STOPPED ||
+			judgment.supersede?.aborted ||
+			judgment.speakerOnly ||
+			!judgment.action.trim() ||
+			judgment.classes?.length !== 1 ||
+			judgment.classes[0] !== `tool:${tool}`
+		)
+			return;
+		const toolTier = tiers.minTier(tool);
+		const ruleTier = this.#holds.approvalTier?.(tool, input, this.#context);
+		return {
+			...judgment,
+			toolTier,
+			minTier: higherTier(toolTier, ruleTier) ?? toolTier,
+		};
 	}
 
 	/** The holds' answer for the call, with its classes in the description when the holds report them. */
