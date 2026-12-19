@@ -1,7 +1,7 @@
 import type { SQL, TransactionSQL } from "bun";
 import type { ChannelKey } from "../domain/conversation.ts";
 import { ApprovalOperationStore } from "./approval-operation-store.ts";
-import { ManagedLeases, reconcile } from "./managed-leases.ts";
+import { managedTransaction, reconcile } from "./managed-leases.ts";
 import { type Captured, closeGrace } from "./managed-origin.ts";
 import { managedSource, type RecordOfCall } from "./managed-record.ts";
 
@@ -17,7 +17,9 @@ interface Watch {
  * transaction attaches an invocation, and Stop looks up that ref, never a channel. */
 export class ManagedControls {
 	readonly store = new ApprovalOperationStore(managedSource);
-	readonly leases = new ManagedLeases();
+	transaction<T>(work: (tx: TransactionSQL) => Promise<T>) {
+		return managedTransaction(this.sql, work);
+	}
 	async read(tx: TransactionSQL, candidate: RecordOfCall) {
 		const op = await this.store.read(tx, candidate.key);
 		if (op) return reconcile(tx, this.store, op);
@@ -120,7 +122,7 @@ export class ManagedControls {
 		this.invalidate();
 	}
 	async close(op: RecordOfCall, reason: "invalidate" | "withdraw") {
-		const closed = await this.sql.begin((tx) =>
+		const closed = await this.transaction((tx) =>
 			this.store.close(tx, op.key, reason),
 		);
 		if (closed?.changed) this.stop(op.key.ref);

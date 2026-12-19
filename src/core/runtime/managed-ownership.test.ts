@@ -52,6 +52,54 @@ function commitReplies(sql: SQL) {
 
 describeDb("two-slot transaction ownership", () => {
 	const fixture = managedFixture(2);
+	test("loss of the shared backend retires every pin without poisoning the next admission", async () => {
+		const f = await fixture();
+		const owner = f.service(),
+			peer = f.peer().service;
+		const [a, b, unobserved, fresh] = await f.issue(4);
+		const release = barrier();
+		const occupied = f.queue.run(f.key, () => release.promise);
+		try {
+			expect((await owner.decide(sam, press(required(a))))?.phase).toBe(
+				"queued",
+			);
+			expect((await peer.decide(sam, press(required(b))))?.phase).toBe(
+				"queued",
+			);
+			expect((await peer.decide(sam, press(required(unobserved))))?.phase).toBe(
+				"queued",
+			);
+			const locks =
+				await f.sql`SELECT pid, current_database() AS name FROM pg_locks
+				WHERE database=(SELECT oid FROM pg_database WHERE datname=current_database())
+				AND pid<>pg_backend_pid() AND locktype='advisory' AND granted AND objsubid=1`;
+			expect(locks).toHaveLength(3);
+			expect(locks[0].pid).toBe(locks[1].pid);
+			expect(locks[0].pid).toBe(locks[2].pid);
+			expect(locks[0].name).toMatch(/^roundtable_scratch_[0-9a-f]{32}$/);
+			const [lost] =
+				await f.sql`SELECT pg_terminate_backend(${locks[0].pid},3000) AS disconnected`;
+			expect(lost.disconnected).toBe(true);
+			for (const card of [required(a), required(b)]) {
+				expect((await peer.read(sam, card.ref))?.phase).toBe("stale");
+				expect(await owner.control(sam, card)).toBeUndefined();
+			}
+			expect((await owner.decide(sam, press(required(fresh))))?.phase).toBe(
+				"queued",
+			);
+		} finally {
+			release.resolve();
+			await occupied;
+			await f.drain();
+		}
+		expect(f.effects).toHaveLength(1);
+		expect((await peer.read(sam, required(unobserved).ref))?.phase).toBe(
+			"stale",
+		);
+		expect((await owner.read(sam, required(fresh).ref))?.phase).toBe(
+			"succeeded",
+		);
+	});
 	test("a late approval cannot reserve the slot needed by a cold read", async () => {
 		const f = await fixture();
 		const [a, b] = await f.issue(2);

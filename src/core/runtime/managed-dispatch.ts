@@ -5,6 +5,7 @@ import type { ManagedCheck } from "../plugin-api/managed-approvals.ts";
 import type { DispatchTicket } from "./approval-operation-store.ts";
 import type { Authorization, ManagedAuthority } from "./managed-authority.ts";
 import type { ManagedControls } from "./managed-controls.ts";
+import { reconcile } from "./managed-leases.ts";
 import type { RecordOfCall } from "./managed-record.ts";
 
 interface Queued {
@@ -85,7 +86,7 @@ export class ManagedDispatch {
 		signal: AbortSignal,
 	) {
 		const { source, actor } = authorization;
-		const { store, sql } = this.#controls;
+		const { store } = this.#controls;
 		const { binding, key } = op;
 		const authority = this.#authority;
 		let live = authorization;
@@ -105,9 +106,12 @@ export class ManagedDispatch {
 		};
 		if (
 			!current() ||
-			!(await sql.begin(async (tx) => {
+			!(await this.#controls.transaction(async (tx) => {
 				if (!(await allowed(tx, "dispatch"))) return false;
-				return isDeepStrictEqual(await store.read(tx, key), op) && current();
+				// The queue can be the first reader after its session lock was lost.
+				return (
+					isDeepStrictEqual(await this.#controls.read(tx, op), op) && current()
+				);
 			})) ||
 			!current()
 		)
@@ -118,15 +122,16 @@ export class ManagedDispatch {
 			claimed = await store.claim(
 				ticket,
 				(work) =>
-					sql.begin(async (tx) => {
+					this.#controls.transaction(async (tx) => {
 						if (await allowed(tx, "dispatch")) return work(tx);
 					}),
-				async () => current(),
+				async (tx, row) =>
+					(await reconcile(tx, store, row))?.phase === "queued" && current(),
 			);
 			if (!claimed || !current()) return false;
-			const stillLive = await sql.begin(async (tx) => {
+			const stillLive = await this.#controls.transaction(async (tx) => {
 				if (!(await allowed(tx, "effect"))) return false;
-				const row = await store.read(tx, key);
+				const row = await this.#controls.read(tx, op);
 				return (
 					row?.phase === "dispatched" &&
 					isDeepStrictEqual(row.decision, op.decision) &&
@@ -151,7 +156,7 @@ export class ManagedDispatch {
 				status === "stale" ? "failed" : status === "spent" ? "unknown" : status;
 		} finally {
 			if (claimed)
-				await sql.begin((tx) =>
+				await this.#controls.transaction((tx) =>
 					store.finish(tx, key, ticket.invocationId, result),
 				);
 		}

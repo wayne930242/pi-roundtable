@@ -13,6 +13,7 @@ import { notifyDeclined } from "./extensions/gate-refusals.ts";
 import { ManagedAuthority } from "./managed-authority.ts";
 import { ManagedControls } from "./managed-controls.ts";
 import { ManagedDispatch } from "./managed-dispatch.ts";
+import { ManagedLease } from "./managed-leases.ts";
 import {
 	type Captured,
 	closeGrace,
@@ -56,8 +57,8 @@ export class ManagedRuntime implements ManagedApprovals {
 	}
 	async #publish(calls: Captured[], signal: AbortSignal) {
 		if (!calls.length) return;
-		const { sql, store } = this.#controls;
-		const committed = await sql.begin(async (tx) => {
+		const { store } = this.#controls;
+		const committed = await this.#controls.transaction(async (tx) => {
 			const inserted = [];
 			for (const captured of calls) {
 				if (retired(captured)) continue;
@@ -114,7 +115,7 @@ export class ManagedRuntime implements ManagedApprovals {
 			}
 			const check = (lock: TransactionSQL) =>
 				this.#controls.read(lock, candidate);
-			const op = await (tx ? check(tx) : this.#controls.sql.begin(check));
+			const op = await (tx ? check(tx) : this.#controls.transaction(check));
 			if (op && ["queued", "dispatched", "stopping"].includes(op.phase))
 				return true;
 		}
@@ -166,7 +167,7 @@ export class ManagedRuntime implements ManagedApprovals {
 		if (candidate) return (await this.#view(admission, candidate))?.();
 	}
 	async #view(admission: object, candidate: RecordOfCall) {
-		return this.#controls.sql.begin(async (tx) => {
+		return this.#controls.transaction(async (tx) => {
 			const auth = await this.#authority.admit(tx, candidate, {
 				kind: "read",
 				admission,
@@ -209,18 +210,15 @@ export class ManagedRuntime implements ManagedApprovals {
 		if (!generation || (choice !== "approve" && choice !== "decline")) return;
 		const candidate = await this.#lookup(ref, generation);
 		if (!candidate) return;
-		const { sql, store } = this.#controls;
-		await using lease =
-			choice === "approve" && candidate.phase === "open"
-				? await this.#controls.leases.borrow(sql)
-				: undefined;
+		const { store } = this.#controls;
+		await using lease = new ManagedLease();
 		const check: ManagedCheck = {
 			kind: "decide",
 			admission,
 			choice,
 			requestId,
 		};
-		const committed = await sql.begin(async (tx) => {
+		const committed = await this.#controls.transaction(async (tx) => {
 			const auth = await this.#authority.admit(tx, candidate, check);
 			if (!auth) return;
 			const op = await this.#controls.read(tx, candidate);
@@ -251,10 +249,7 @@ export class ManagedRuntime implements ManagedApprovals {
 				async (_, row) => isDeepStrictEqual(row, op) && current(),
 			);
 			if (!result) return;
-			if (result.ticket) {
-				if (!lease) throw new InvalidOperation();
-				await lease.pin(ref);
-			}
+			if (result.ticket) await lease.pin(tx, ref);
 			if (!current()) throw new InvalidOperation();
 			return { result, auth, policy };
 		});
@@ -265,7 +260,7 @@ export class ManagedRuntime implements ManagedApprovals {
 			policy,
 		} = committed;
 		if (changed) {
-			if (ticket && lease)
+			if (ticket)
 				this.#dispatch.enqueue({
 					ticket,
 					op,
@@ -316,7 +311,7 @@ export class ManagedRuntime implements ManagedApprovals {
 		if (!generation) return;
 		const candidate = await this.#lookup(ref, generation);
 		if (!candidate) return;
-		const locked = await this.#controls.sql.begin((tx) =>
+		const locked = await this.#controls.transaction((tx) =>
 			this.#lockedControl(tx, candidate, { kind: "control", admission }),
 		);
 		if (!locked?.auth.current()) return;
@@ -329,8 +324,8 @@ export class ManagedRuntime implements ManagedApprovals {
 		if (!generation) return;
 		const candidate = await this.#lookup(ref, generation);
 		if (!candidate || candidate.key.controlId !== target) return;
-		const { sql, store } = this.#controls;
-		const committed = await sql.begin(async (tx) => {
+		const { store } = this.#controls;
+		const committed = await this.#controls.transaction(async (tx) => {
 			const locked = await this.#lockedControl(tx, candidate, {
 				kind: "stop",
 				admission,
@@ -371,8 +366,8 @@ export class ManagedRuntime implements ManagedApprovals {
 			!prior.binding.payload.proof.rebind
 		)
 			return;
-		const { sql, store } = this.#controls;
-		const committed = await sql.begin(async (tx) => {
+		const { store } = this.#controls;
+		const committed = await this.#controls.transaction(async (tx) => {
 			const auth = await this.#authority.admit(tx, prior, {
 				kind: "reissue",
 				admission,
