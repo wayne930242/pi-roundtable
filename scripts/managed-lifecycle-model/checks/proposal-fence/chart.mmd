@@ -1,0 +1,23 @@
+stateDiagram-v2
+  s0: Awaiting decision
+  s1: Declined
+  s2: Approved and queued
+  s3: Claim committed
+  s4: Claim committed / no route
+  s5: Effect started
+  s6: Result ready
+  s7: Effect started / no route
+  s8: Succeeded
+  s9: Result ready / no route
+  s10: Succeeded / no route
+  [*] --> s0
+  s0 --> s1: Decline
+  s0 --> s2: Approve
+  s2 --> s3: Commit claim
+  s3 --> s4: Cannot reach owner
+  s3 --> s5: Call tool
+  s4 --> s7: Call tool
+  s5 --> s6: Tool returns
+  s6 --> s8: Save result
+  s7 --> s9: Tool returns
+  s9 --> s10: Save result

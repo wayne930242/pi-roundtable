@@ -1,0 +1,38 @@
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks NoForeignSuccess
+    lg1: Path to the NoForeignSuccess bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Awaiting decision
+  s1: Declined
+  s2: Approved and queued
+  s3: Claim committed
+  s4: Effect started
+  s5: Result ready
+  s6: Effect started / no route
+  s7: Succeeded
+  s8: Result ready / no route
+  s9: Succeeded / no route
+  [*] --> s0
+  s0 --> s1: Decline
+  s0 --> s2: Approve
+  s2 --> s2: Receive ticket or Burn ticket
+  s2 --> s3: Commit claim
+  s3 --> s3: Recheck before effect
+  s3 --> s4: Call tool
+  s4 --> s5: Tool returns
+  s4 --> s6: Cannot reach owner
+  s5 --> s7: Save result
+  s6 --> s8: Tool returns
+  s8 --> s9: Save result
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s4 bugPath
+  class s6 bugPath
+  class s8 bugPath
+  class s9 breaks
+  class s9 bugPath

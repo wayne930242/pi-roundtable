@@ -1,0 +1,33 @@
+stateDiagram-v2
+  s0: Awaiting decision
+  s1: Cancelled
+  s2: Declined
+  s3: Approved and queued
+  s4: Stopped before start
+  s5: Claim committed
+  s6: Stop recorded
+  s7: Abort sent
+  s8: Effect started
+  s9: Failed
+  s10: Result ready
+  s11: Succeeded
+  s12: Stopped after start
+  [*] --> s0
+  s0 --> s1: Request Stop
+  s0 --> s2: Decline
+  s0 --> s3: Approve
+  s3 --> s4: Request Stop
+  s3 --> s5: Commit claim
+  s5 --> s6: Request Stop
+  s5 --> s8: Call tool
+  s6 --> s7: Send abort
+  s6 --> s9: Save failure
+  s8 --> s10: Tool returns
+  s8 --> s6: Request Stop
+  s10 --> s11: Save result
+  s10 --> s6: Request Stop
+  s7 --> s9: Save failure
+  s7 --> s4: No effect
+  s6 --> s11: Save earlier success
+  s7 --> s12: Cannot undo effect
+  s7 --> s11: Save earlier success

@@ -1,0 +1,42 @@
+stateDiagram-v2
+  s0: 1 ready / 2 ready
+  s1: 1 row wait / 2 ready
+  s2: 1 ready / 2 row wait
+  s3: 1 checking / 2 ready
+  s4: 1 ready / 2 checking
+  s5: 1 needs DB / 2 ready
+  s6: 1 ready / 2 needs DB
+  s7: 1 loading / 2 ready
+  s8: 1 ready / 2 loading
+  s9: 1 loaded / 2 ready
+  s10: 1 ready / 2 loaded
+  s11: 1 done / 2 ready
+  s12: 1 ready / 2 done
+  s13: 1 done / 2 row wait
+  s14: 1 row wait / 2 done
+  s15: 1 done / 2 checking
+  s16: 1 checking / 2 done
+  s17: 1 loaded / 2 done
+  s18: 1 done / 2 loaded
+  s19: 1 done / 2 done
+  [*] --> s0
+  s0 --> s1: Start transaction
+  s0 --> s2: Start transaction
+  s1 --> s3: Lock operation
+  s2 --> s4: Lock operation
+  s3 --> s5: Look up session
+  s4 --> s6: Look up session
+  s5 --> s7: Borrow connection
+  s6 --> s8: Borrow connection
+  s7 --> s9: Release nested connection
+  s8 --> s10: Release nested connection
+  s9 --> s11: Commit and release
+  s10 --> s12: Commit and release
+  s11 --> s13: Start transaction
+  s12 --> s14: Start transaction
+  s13 --> s15: Lock operation
+  s14 --> s16: Lock operation
+  s15 --> s18: Look up session
+  s16 --> s17: Look up session
+  s17 --> s19: Commit and release
+  s18 --> s19: Commit and release

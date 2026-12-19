@@ -1,0 +1,52 @@
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks NoForeignAck or NoForeignTarget
+    lg1: Breaks NoForeignAck in some cases
+    lg2: Path to the NoForeignAck or NoForeignTarget bug
+  }
+  class lg0 breaks
+  class lg1 mayBreak
+  class lg2 bugPath
+  s0: Awaiting decision
+  s1: Approved and queued
+  s2: Declined
+  s3: Approved and queued / peer offers Stop
+  s4: Stopped before start
+  s5: Claim committed
+  s6: Stopped before start / peer offers Stop
+  s7: Claim committed / peer offers Stop
+  s8: Effect started
+  s9: Result ready
+  s10: Effect started / peer offers Stop
+  s11: Succeeded
+  s12: Result ready / peer offers Stop
+  s13: Succeeded / peer offers Stop
+  [*] --> s0
+  s0 --> s1: Approve
+  s0 --> s2: Decline
+  s1 --> s1: Receive ticket
+  s1 --> s3: Read target
+  s1 --> s4: Request Stop
+  s1 --> s5: Commit claim
+  s3 --> s6: Request Stop
+  s4 --> s4: Return Stop receipt
+  s3 --> s7: Commit claim
+  s5 --> s8: Call tool
+  s7 --> s10: Call tool
+  s8 --> s9: Tool returns
+  s9 --> s11: Save result
+  s10 --> s12: Tool returns
+  s12 --> s13: Save result
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 bugPath
+  class s1 bugPath
+  class s3 breaks
+  class s3 bugPath
+  class s4 mayBreak
+  class s4 bugPath
+  class s6 breaks
+  class s7 breaks
+  class s10 breaks
+  class s12 breaks
+  class s13 breaks

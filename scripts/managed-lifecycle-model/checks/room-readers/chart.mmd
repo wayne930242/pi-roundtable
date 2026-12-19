@@ -1,0 +1,99 @@
+stateDiagram-v2
+  s0: 1 ready / 2 ready
+  s1: 1 row wait / 2 ready
+  s2: 1 ready / 2 row wait
+  s3: 1 checking / 2 ready
+  s4: 1 row wait / 2 row wait
+  s5: 1 ready / 2 checking
+  s6: 1 checking / 2 row wait
+  s7: 1 needs DB / 2 ready
+  s8: 1 row wait / 2 checking
+  s9: 1 ready / 2 needs DB
+  s10: 1 loading / 2 ready
+  s11: 1 checking / 2 checking
+  s12: 1 needs DB / 2 row wait
+  s13: 1 row wait / 2 needs DB
+  s14: 1 ready / 2 loading
+  s15: 1 loaded / 2 ready
+  s16: 1 loading / 2 row wait
+  s17: 1 checking / 2 needs DB
+  s18: 1 needs DB / 2 checking
+  s19: 1 row wait / 2 loading
+  s20: 1 ready / 2 loaded
+  s21: 1 loaded / 2 row wait
+  s22: 1 done / 2 ready
+  s23: 1 loading / 2 checking
+  s24: 1 checking / 2 loading
+  s25: 1 row wait / 2 loaded
+  s26: 1 ready / 2 done
+  s27: 1 loaded / 2 checking
+  s28: 1 done / 2 row wait
+  s29: 1 checking / 2 loaded
+  s30: 1 row wait / 2 done
+  s31: 1 loaded / 2 loaded
+  s32: 1 done / 2 checking
+  s33: 1 checking / 2 done
+  s34: 1 loaded / 2 done
+  s35: 1 done / 2 loaded
+  s36: 1 done / 2 done
+  [*] --> s0
+  s0 --> s1: Start transaction
+  s0 --> s2: Start transaction
+  s1 --> s3: Lock operation
+  s1 --> s4: Start transaction
+  s2 --> s4: Start transaction
+  s2 --> s5: Lock operation
+  s3 --> s6: Start transaction
+  s3 --> s7: Look up session
+  s4 --> s6: Lock operation
+  s4 --> s8: Lock operation
+  s5 --> s8: Start transaction
+  s5 --> s9: Look up session
+  s6 --> s11: Lock operation
+  s6 --> s12: Look up session
+  s7 --> s10: Borrow connection
+  s7 --> s12: Start transaction
+  s8 --> s11: Lock operation
+  s8 --> s13: Look up session
+  s9 --> s13: Start transaction
+  s9 --> s14: Borrow connection
+  s10 --> s15: Release nested connection
+  s10 --> s16: Start transaction
+  s11 --> s17: Look up session
+  s11 --> s18: Look up session
+  s12 --> s16: Borrow connection
+  s12 --> s18: Lock operation
+  s13 --> s17: Lock operation
+  s13 --> s19: Borrow connection
+  s14 --> s19: Start transaction
+  s14 --> s20: Release nested connection
+  s15 --> s21: Start transaction
+  s15 --> s22: Commit and release
+  s16 --> s21: Release nested connection
+  s16 --> s23: Lock operation
+  s17 --> s24: Borrow connection
+  s18 --> s23: Borrow connection
+  s19 --> s24: Lock operation
+  s19 --> s25: Release nested connection
+  s20 --> s25: Start transaction
+  s20 --> s26: Commit and release
+  s21 --> s27: Lock operation
+  s21 --> s28: Commit and release
+  s22 --> s28: Start transaction
+  s23 --> s27: Release nested connection
+  s24 --> s29: Release nested connection
+  s25 --> s29: Lock operation
+  s25 --> s30: Commit and release
+  s26 --> s30: Start transaction
+  s27 --> s31: Look up session
+  s27 --> s32: Commit and release
+  s28 --> s32: Lock operation
+  s29 --> s31: Look up session
+  s29 --> s33: Commit and release
+  s30 --> s33: Lock operation
+  s31 --> s34: Commit and release
+  s31 --> s35: Commit and release
+  s32 --> s35: Look up session
+  s33 --> s34: Look up session
+  s34 --> s36: Commit and release
+  s35 --> s36: Commit and release

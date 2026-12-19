@@ -1,0 +1,187 @@
+stateDiagram-v2
+  s0: 1 ready / 2 ready / pinned
+  s1: 1 ready / 2 ready
+  s2: 1 row wait / 2 ready / pinned
+  s3: 1 ready / 2 row wait / pinned
+  s4: 1 row wait / 2 ready
+  s5: 1 ready / 2 row wait
+  s6: 1 checking / 2 ready / pinned
+  s7: 1 row wait / 2 row wait / pinned
+  s8: 1 ready / 2 checking / pinned
+  s9: 1 checking / 2 ready
+  s10: 1 row wait / 2 row wait
+  s11: 1 ready / 2 checking
+  s12: 1 checking / 2 row wait / pinned
+  s13: 1 needs DB / 2 ready / pinned
+  s14: 1 row wait / 2 checking / pinned
+  s15: 1 ready / 2 needs DB / pinned
+  s16: 1 checking / 2 row wait
+  s17: 1 needs DB / 2 ready
+  s18: 1 row wait / 2 checking
+  s19: 1 ready / 2 needs DB
+  s20: 1 loading / 2 ready / pinned
+  s21: 1 needs DB / 2 row wait / pinned
+  s22: 1 row wait / 2 needs DB / pinned
+  s23: 1 ready / 2 loading / pinned
+  s24: 1 loading / 2 ready
+  s25: 1 needs DB / 2 row wait
+  s26: 1 row wait / 2 needs DB
+  s27: 1 ready / 2 loading
+  s28: 1 loaded / 2 ready / pinned
+  s29: 1 loading / 2 row wait / pinned
+  s30: 1 row wait / 2 loading / pinned
+  s31: 1 ready / 2 loaded / pinned
+  s32: 1 loaded / 2 ready
+  s33: 1 loading / 2 row wait
+  s34: 1 row wait / 2 loading
+  s35: 1 ready / 2 loaded
+  s36: 1 loaded / 2 row wait / pinned
+  s37: 1 done / 2 ready / pinned
+  s38: 1 row wait / 2 loaded / pinned
+  s39: 1 ready / 2 done / pinned
+  s40: 1 loaded / 2 row wait
+  s41: 1 done / 2 ready
+  s42: 1 row wait / 2 loaded
+  s43: 1 ready / 2 done
+  s44: 1 done / 2 row wait / pinned
+  s45: 1 row wait / 2 done / pinned
+  s46: 1 done / 2 row wait
+  s47: 1 row wait / 2 done
+  s48: 1 done / 2 checking / pinned
+  s49: 1 checking / 2 done / pinned
+  s50: 1 done / 2 checking
+  s51: 1 checking / 2 done
+  s52: 1 done / 2 needs DB / pinned
+  s53: 1 needs DB / 2 done / pinned
+  s54: 1 done / 2 needs DB
+  s55: 1 needs DB / 2 done
+  s56: 1 done / 2 loading / pinned
+  s57: 1 loading / 2 done / pinned
+  s58: 1 done / 2 loading
+  s59: 1 loading / 2 done
+  s60: 1 loaded / 2 done / pinned
+  s61: 1 done / 2 loaded / pinned
+  s62: 1 loaded / 2 done
+  s63: 1 done / 2 loaded
+  s64: 1 done / 2 done / pinned
+  s65: 1 done / 2 done
+  [*] --> s0
+  s0 --> s1: Complete queued work
+  s0 --> s2: Start transaction
+  s0 --> s3: Start transaction
+  s1 --> s4: Start transaction
+  s1 --> s5: Start transaction
+  s2 --> s4: Complete queued work
+  s2 --> s6: Lock operation
+  s2 --> s7: Start transaction
+  s3 --> s5: Complete queued work
+  s3 --> s7: Start transaction
+  s3 --> s8: Lock operation
+  s4 --> s9: Lock operation
+  s4 --> s10: Start transaction
+  s5 --> s10: Start transaction
+  s5 --> s11: Lock operation
+  s6 --> s9: Complete queued work
+  s6 --> s12: Start transaction
+  s6 --> s13: Look up session
+  s7 --> s10: Complete queued work
+  s7 --> s12: Lock operation
+  s7 --> s14: Lock operation
+  s8 --> s11: Complete queued work
+  s8 --> s14: Start transaction
+  s8 --> s15: Look up session
+  s9 --> s16: Start transaction
+  s9 --> s17: Look up session
+  s10 --> s16: Lock operation
+  s10 --> s18: Lock operation
+  s11 --> s18: Start transaction
+  s11 --> s19: Look up session
+  s12 --> s16: Complete queued work
+  s12 --> s21: Look up session
+  s13 --> s17: Complete queued work
+  s13 --> s20: Borrow connection
+  s13 --> s21: Start transaction
+  s14 --> s18: Complete queued work
+  s14 --> s22: Look up session
+  s15 --> s19: Complete queued work
+  s15 --> s22: Start transaction
+  s15 --> s23: Borrow connection
+  s16 --> s25: Look up session
+  s17 --> s24: Borrow connection
+  s17 --> s25: Start transaction
+  s18 --> s26: Look up session
+  s19 --> s26: Start transaction
+  s19 --> s27: Borrow connection
+  s20 --> s24: Complete queued work
+  s20 --> s28: Release nested connection
+  s20 --> s29: Start transaction
+  s21 --> s25: Complete queued work
+  s21 --> s29: Borrow connection
+  s22 --> s26: Complete queued work
+  s22 --> s30: Borrow connection
+  s23 --> s27: Complete queued work
+  s23 --> s30: Start transaction
+  s23 --> s31: Release nested connection
+  s24 --> s32: Release nested connection
+  s24 --> s33: Start transaction
+  s25 --> s33: Borrow connection
+  s26 --> s34: Borrow connection
+  s27 --> s34: Start transaction
+  s27 --> s35: Release nested connection
+  s28 --> s32: Complete queued work
+  s28 --> s36: Start transaction
+  s28 --> s37: Commit and release
+  s29 --> s36: Release nested connection
+  s30 --> s38: Release nested connection
+  s31 --> s35: Complete queued work
+  s31 --> s38: Start transaction
+  s31 --> s39: Commit and release
+  s32 --> s40: Start transaction
+  s32 --> s41: Commit and release
+  s33 --> s40: Release nested connection
+  s34 --> s42: Release nested connection
+  s35 --> s42: Start transaction
+  s35 --> s43: Commit and release
+  s36 --> s40: Complete queued work
+  s36 --> s44: Commit and release
+  s37 --> s41: Complete queued work
+  s37 --> s44: Start transaction
+  s38 --> s42: Complete queued work
+  s38 --> s45: Commit and release
+  s39 --> s43: Complete queued work
+  s39 --> s45: Start transaction
+  s40 --> s46: Commit and release
+  s41 --> s46: Start transaction
+  s42 --> s47: Commit and release
+  s43 --> s47: Start transaction
+  s44 --> s46: Complete queued work
+  s44 --> s48: Lock operation
+  s45 --> s47: Complete queued work
+  s45 --> s49: Lock operation
+  s46 --> s50: Lock operation
+  s47 --> s51: Lock operation
+  s48 --> s50: Complete queued work
+  s48 --> s52: Look up session
+  s49 --> s51: Complete queued work
+  s49 --> s53: Look up session
+  s50 --> s54: Look up session
+  s51 --> s55: Look up session
+  s52 --> s54: Complete queued work
+  s52 --> s56: Borrow connection
+  s53 --> s55: Complete queued work
+  s53 --> s57: Borrow connection
+  s54 --> s58: Borrow connection
+  s55 --> s59: Borrow connection
+  s56 --> s58: Complete queued work
+  s56 --> s61: Release nested connection
+  s57 --> s59: Complete queued work
+  s57 --> s60: Release nested connection
+  s58 --> s63: Release nested connection
+  s59 --> s62: Release nested connection
+  s60 --> s62: Complete queued work
+  s60 --> s64: Commit and release
+  s61 --> s63: Complete queued work
+  s61 --> s64: Commit and release
+  s62 --> s65: Commit and release
+  s63 --> s65: Commit and release
+  s64 --> s65: Complete queued work

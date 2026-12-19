@@ -1,0 +1,100 @@
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks NoPoolStall
+    lg1: Path to the NoPoolStall bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: 1 ready / 2 ready / pinned
+  s1: 1 ready / 2 ready
+  s2: 1 row wait / 2 ready / pinned
+  s3: 1 ready / 2 row wait / pinned
+  s4: 1 row wait / 2 ready
+  s5: 1 ready / 2 row wait
+  s6: 1 checking / 2 ready / pinned
+  s7: 1 ready / 2 checking / pinned
+  s8: 1 checking / 2 ready
+  s9: 1 row wait / 2 row wait
+  s10: 1 ready / 2 checking
+  s11: 1 needs DB / 2 ready / pinned
+  s12: 1 ready / 2 needs DB / pinned
+  s13: 1 checking / 2 row wait
+  s14: 1 needs DB / 2 ready
+  s15: 1 row wait / 2 checking
+  s16: 1 ready / 2 needs DB
+  s17: 1 loading / 2 ready
+  s18: 1 needs DB / 2 row wait
+  s19: 1 row wait / 2 needs DB
+  s20: 1 ready / 2 loading
+  s21: 1 loaded / 2 ready
+  s22: 1 ready / 2 loaded
+  s23: 1 loaded / 2 row wait
+  s24: 1 done / 2 ready
+  s25: 1 row wait / 2 loaded
+  s26: 1 ready / 2 done
+  s27: 1 done / 2 row wait
+  s28: 1 row wait / 2 done
+  s29: 1 done / 2 checking
+  s30: 1 checking / 2 done
+  s31: 1 done / 2 needs DB
+  s32: 1 needs DB / 2 done
+  s33: 1 done / 2 loading
+  s34: 1 loading / 2 done
+  s35: 1 loaded / 2 done
+  s36: 1 done / 2 loaded
+  s37: 1 done / 2 done
+  [*] --> s0
+  s0 --> s1: Complete queued work
+  s0 --> s2: Start transaction
+  s0 --> s3: Start transaction
+  s1 --> s4: Start transaction
+  s1 --> s5: Start transaction
+  s2 --> s6: Lock operation
+  s3 --> s7: Lock operation
+  s4 --> s8: Lock operation
+  s4 --> s9: Start transaction
+  s5 --> s9: Start transaction
+  s5 --> s10: Lock operation
+  s6 --> s11: Look up session
+  s7 --> s12: Look up session
+  s8 --> s13: Start transaction
+  s8 --> s14: Look up session
+  s9 --> s13: Lock operation
+  s9 --> s15: Lock operation
+  s10 --> s15: Start transaction
+  s10 --> s16: Look up session
+  s13 --> s18: Look up session
+  s14 --> s17: Borrow connection
+  s14 --> s18: Start transaction
+  s15 --> s19: Look up session
+  s16 --> s19: Start transaction
+  s16 --> s20: Borrow connection
+  s17 --> s21: Release nested connection
+  s20 --> s22: Release nested connection
+  s21 --> s23: Start transaction
+  s21 --> s24: Commit and release
+  s22 --> s25: Start transaction
+  s22 --> s26: Commit and release
+  s23 --> s27: Commit and release
+  s24 --> s27: Start transaction
+  s25 --> s28: Commit and release
+  s26 --> s28: Start transaction
+  s27 --> s29: Lock operation
+  s28 --> s30: Lock operation
+  s29 --> s31: Look up session
+  s30 --> s32: Look up session
+  s31 --> s33: Borrow connection
+  s32 --> s34: Borrow connection
+  s33 --> s36: Release nested connection
+  s34 --> s35: Release nested connection
+  s35 --> s37: Commit and release
+  s36 --> s37: Commit and release
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s2 bugPath
+  class s6 bugPath
+  class s11 breaks
+  class s11 bugPath
+  class s12 breaks
+  class s18 breaks
+  class s19 breaks

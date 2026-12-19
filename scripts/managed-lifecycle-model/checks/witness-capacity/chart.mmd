@@ -1,0 +1,137 @@
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks NoDelayedQuery or NoDrain
+    lg1: Breaks NoBusyRead in some cases
+    lg2: Path to the NoBusyRead or NoDelayedQuery or NoDrain bug
+  }
+  class lg0 breaks
+  class lg1 mayBreak
+  class lg2 bugPath
+  s0: 1 ready / 2 ready / pinned
+  s1: 1 ready / 2 ready
+  s2: 1 row wait / 2 ready / pinned
+  s3: 1 ready / 2 row wait / pinned
+  s4: 1 row wait / 2 ready
+  s5: 1 ready / 2 row wait
+  s6: 1 checking / 2 ready / pinned
+  s7: 1 ready / 2 checking / pinned
+  s8: 1 checking / 2 ready
+  s9: 1 ready / 2 checking
+  s10: 1 needs DB / 2 ready / pinned
+  s11: 1 ready / 2 needs DB / pinned
+  s12: 1 needs DB / 2 ready
+  s13: 1 ready / 2 needs DB
+  s14: 1 loading / 2 ready / pinned
+  s15: 1 ready / 2 loading / pinned
+  s16: 1 loading / 2 ready
+  s17: 1 ready / 2 loading
+  s18: 1 loaded / 2 ready / pinned
+  s19: 1 ready / 2 loaded / pinned
+  s20: 1 loaded / 2 ready
+  s21: 1 ready / 2 loaded
+  s22: 1 done / 2 ready / pinned
+  s23: 1 ready / 2 done / pinned
+  s24: 1 done / 2 ready
+  s25: 1 ready / 2 done
+  s26: 1 done / 2 row wait / pinned
+  s27: 1 row wait / 2 done / pinned
+  s28: 1 done / 2 row wait
+  s29: 1 row wait / 2 done
+  s30: 1 done / 2 checking / pinned
+  s31: 1 checking / 2 done / pinned
+  s32: 1 done / 2 checking
+  s33: 1 checking / 2 done
+  s34: 1 done / 2 needs DB / pinned
+  s35: 1 needs DB / 2 done / pinned
+  s36: 1 done / 2 needs DB
+  s37: 1 needs DB / 2 done
+  s38: 1 done / 2 loading / pinned
+  s39: 1 loading / 2 done / pinned
+  s40: 1 done / 2 loading
+  s41: 1 loading / 2 done
+  s42: 1 loaded / 2 done / pinned
+  s43: 1 done / 2 loaded / pinned
+  s44: 1 loaded / 2 done
+  s45: 1 done / 2 loaded
+  s46: 1 done / 2 done / pinned
+  s47: 1 done / 2 done
+  [*] --> s0
+  s0 --> s1: Complete queued work
+  s0 --> s2: Start transaction
+  s0 --> s3: Start transaction
+  s1 --> s4: Start transaction
+  s1 --> s5: Start transaction
+  s2 --> s6: Lock operation
+  s3 --> s7: Lock operation
+  s4 --> s8: Lock operation
+  s5 --> s9: Lock operation
+  s6 --> s10: Look up session
+  s7 --> s11: Look up session
+  s8 --> s12: Look up session
+  s9 --> s13: Look up session
+  s10 --> s14: Borrow connection
+  s11 --> s15: Borrow connection
+  s12 --> s16: Borrow connection
+  s13 --> s17: Borrow connection
+  s14 --> s18: Release nested connection
+  s15 --> s19: Release nested connection
+  s16 --> s20: Release nested connection
+  s17 --> s21: Release nested connection
+  s18 --> s22: Commit and release
+  s19 --> s23: Commit and release
+  s20 --> s24: Commit and release
+  s21 --> s25: Commit and release
+  s22 --> s24: Complete queued work
+  s22 --> s26: Start transaction
+  s23 --> s25: Complete queued work
+  s23 --> s27: Start transaction
+  s24 --> s28: Start transaction
+  s25 --> s29: Start transaction
+  s26 --> s30: Lock operation
+  s27 --> s31: Lock operation
+  s28 --> s32: Lock operation
+  s29 --> s33: Lock operation
+  s30 --> s34: Look up session
+  s31 --> s35: Look up session
+  s32 --> s36: Look up session
+  s33 --> s37: Look up session
+  s34 --> s38: Borrow connection
+  s35 --> s39: Borrow connection
+  s36 --> s40: Borrow connection
+  s37 --> s41: Borrow connection
+  s38 --> s43: Release nested connection
+  s39 --> s42: Release nested connection
+  s40 --> s45: Release nested connection
+  s41 --> s44: Release nested connection
+  s42 --> s46: Commit and release
+  s43 --> s46: Commit and release
+  s44 --> s47: Commit and release
+  s45 --> s47: Commit and release
+  s46 --> s46: Check live lock
+  s46 --> s47: Complete queued work
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 bugPath
+  class s2 bugPath
+  class s6 bugPath
+  class s10 breaks
+  class s10 bugPath
+  class s11 breaks
+  class s12 breaks
+  class s13 breaks
+  class s14 bugPath
+  class s18 bugPath
+  class s22 bugPath
+  class s26 bugPath
+  class s30 bugPath
+  class s34 breaks
+  class s34 bugPath
+  class s35 breaks
+  class s36 breaks
+  class s37 breaks
+  class s38 bugPath
+  class s43 bugPath
+  class s46 mayBreak
+  class s46 bugPath
+  class s47 breaks
+  class s47 bugPath

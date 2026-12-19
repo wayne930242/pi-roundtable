@@ -1,0 +1,263 @@
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks LivePin
+    lg1: Path to the LivePin bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: 1 ready / 2 ready / pinned
+  s1: 1 ready / 2 ready
+  s2: 1 row wait / 2 ready / pinned
+  s3: 1 ready / 2 row wait / pinned
+  s4: 1 ready / 2 ready / pinned / false orphan
+  s5: 1 row wait / 2 ready
+  s6: 1 ready / 2 row wait
+  s7: 1 checking / 2 ready / pinned
+  s8: 1 ready / 2 checking / pinned
+  s9: 1 ready / 2 ready / false orphan
+  s10: 1 row wait / 2 ready / pinned / false orphan
+  s11: 1 ready / 2 row wait / pinned / false orphan
+  s12: 1 checking / 2 ready
+  s13: 1 ready / 2 checking
+  s14: 1 needs DB / 2 ready / pinned
+  s15: 1 ready / 2 needs DB / pinned
+  s16: 1 row wait / 2 ready / false orphan
+  s17: 1 ready / 2 row wait / false orphan
+  s18: 1 checking / 2 ready / pinned / false orphan
+  s19: 1 ready / 2 checking / pinned / false orphan
+  s20: 1 needs DB / 2 ready
+  s21: 1 ready / 2 needs DB
+  s22: 1 loading / 2 ready / pinned
+  s23: 1 ready / 2 loading / pinned
+  s24: 1 checking / 2 ready / false orphan
+  s25: 1 ready / 2 checking / false orphan
+  s26: 1 needs DB / 2 ready / pinned / false orphan
+  s27: 1 ready / 2 needs DB / pinned / false orphan
+  s28: 1 loading / 2 ready
+  s29: 1 ready / 2 loading
+  s30: 1 loaded / 2 ready / pinned
+  s31: 1 ready / 2 loaded / pinned
+  s32: 1 needs DB / 2 ready / false orphan
+  s33: 1 ready / 2 needs DB / false orphan
+  s34: 1 loading / 2 ready / pinned / false orphan
+  s35: 1 ready / 2 loading / pinned / false orphan
+  s36: 1 loaded / 2 ready
+  s37: 1 ready / 2 loaded
+  s38: 1 done / 2 ready / pinned
+  s39: 1 ready / 2 done / pinned
+  s40: 1 loading / 2 ready / false orphan
+  s41: 1 ready / 2 loading / false orphan
+  s42: 1 loaded / 2 ready / pinned / false orphan
+  s43: 1 ready / 2 loaded / pinned / false orphan
+  s44: 1 done / 2 ready
+  s45: 1 ready / 2 done
+  s46: 1 done / 2 row wait / pinned
+  s47: 1 row wait / 2 done / pinned
+  s48: 1 loaded / 2 ready / false orphan
+  s49: 1 ready / 2 loaded / false orphan
+  s50: 1 done / 2 ready / pinned / false orphan
+  s51: 1 ready / 2 done / pinned / false orphan
+  s52: 1 done / 2 row wait
+  s53: 1 row wait / 2 done
+  s54: 1 done / 2 checking / pinned
+  s55: 1 checking / 2 done / pinned
+  s56: 1 done / 2 ready / false orphan
+  s57: 1 ready / 2 done / false orphan
+  s58: 1 done / 2 row wait / pinned / false orphan
+  s59: 1 row wait / 2 done / pinned / false orphan
+  s60: 1 done / 2 checking
+  s61: 1 checking / 2 done
+  s62: 1 done / 2 needs DB / pinned
+  s63: 1 needs DB / 2 done / pinned
+  s64: 1 done / 2 row wait / false orphan
+  s65: 1 row wait / 2 done / false orphan
+  s66: 1 done / 2 checking / pinned / false orphan
+  s67: 1 checking / 2 done / pinned / false orphan
+  s68: 1 done / 2 needs DB
+  s69: 1 needs DB / 2 done
+  s70: 1 done / 2 loading / pinned
+  s71: 1 loading / 2 done / pinned
+  s72: 1 done / 2 checking / false orphan
+  s73: 1 checking / 2 done / false orphan
+  s74: 1 done / 2 needs DB / pinned / false orphan
+  s75: 1 needs DB / 2 done / pinned / false orphan
+  s76: 1 done / 2 loading
+  s77: 1 loading / 2 done
+  s78: 1 loaded / 2 done / pinned
+  s79: 1 done / 2 loaded / pinned
+  s80: 1 done / 2 needs DB / false orphan
+  s81: 1 needs DB / 2 done / false orphan
+  s82: 1 done / 2 loading / pinned / false orphan
+  s83: 1 loading / 2 done / pinned / false orphan
+  s84: 1 loaded / 2 done
+  s85: 1 done / 2 loaded
+  s86: 1 done / 2 done / pinned
+  s87: 1 done / 2 loading / false orphan
+  s88: 1 loading / 2 done / false orphan
+  s89: 1 loaded / 2 done / pinned / false orphan
+  s90: 1 done / 2 loaded / pinned / false orphan
+  s91: 1 done / 2 done
+  s92: 1 loaded / 2 done / false orphan
+  s93: 1 done / 2 loaded / false orphan
+  s94: 1 done / 2 done / pinned / false orphan
+  s95: 1 done / 2 done / false orphan
+  [*] --> s0
+  s0 --> s1: Complete queued work
+  s0 --> s2: Start transaction
+  s0 --> s3: Start transaction
+  s0 --> s4: Check live lock
+  s1 --> s5: Start transaction
+  s1 --> s6: Start transaction
+  s2 --> s7: Lock operation
+  s3 --> s8: Lock operation
+  s4 --> s9: Complete queued work
+  s4 --> s10: Start transaction
+  s4 --> s11: Start transaction
+  s5 --> s12: Lock operation
+  s6 --> s13: Lock operation
+  s7 --> s14: Look up session
+  s8 --> s15: Look up session
+  s9 --> s16: Start transaction
+  s9 --> s17: Start transaction
+  s10 --> s18: Lock operation
+  s11 --> s19: Lock operation
+  s12 --> s20: Look up session
+  s13 --> s21: Look up session
+  s14 --> s22: Borrow connection
+  s15 --> s23: Borrow connection
+  s16 --> s24: Lock operation
+  s17 --> s25: Lock operation
+  s18 --> s26: Look up session
+  s19 --> s27: Look up session
+  s20 --> s28: Borrow connection
+  s21 --> s29: Borrow connection
+  s22 --> s30: Release nested connection
+  s23 --> s31: Release nested connection
+  s24 --> s32: Look up session
+  s25 --> s33: Look up session
+  s26 --> s34: Borrow connection
+  s27 --> s35: Borrow connection
+  s28 --> s36: Release nested connection
+  s29 --> s37: Release nested connection
+  s30 --> s38: Commit and release
+  s31 --> s39: Commit and release
+  s32 --> s40: Borrow connection
+  s33 --> s41: Borrow connection
+  s34 --> s42: Release nested connection
+  s35 --> s43: Release nested connection
+  s36 --> s44: Commit and release
+  s37 --> s45: Commit and release
+  s38 --> s44: Complete queued work
+  s38 --> s46: Start transaction
+  s38 --> s50: Check live lock
+  s39 --> s45: Complete queued work
+  s39 --> s47: Start transaction
+  s39 --> s51: Check live lock
+  s40 --> s48: Release nested connection
+  s41 --> s49: Release nested connection
+  s42 --> s50: Commit and release
+  s43 --> s51: Commit and release
+  s44 --> s52: Start transaction
+  s45 --> s53: Start transaction
+  s46 --> s54: Lock operation
+  s47 --> s55: Lock operation
+  s48 --> s56: Commit and release
+  s49 --> s57: Commit and release
+  s50 --> s56: Complete queued work
+  s50 --> s58: Start transaction
+  s51 --> s57: Complete queued work
+  s51 --> s59: Start transaction
+  s52 --> s60: Lock operation
+  s53 --> s61: Lock operation
+  s54 --> s62: Look up session
+  s55 --> s63: Look up session
+  s56 --> s64: Start transaction
+  s57 --> s65: Start transaction
+  s58 --> s66: Lock operation
+  s59 --> s67: Lock operation
+  s60 --> s68: Look up session
+  s61 --> s69: Look up session
+  s62 --> s70: Borrow connection
+  s63 --> s71: Borrow connection
+  s64 --> s72: Lock operation
+  s65 --> s73: Lock operation
+  s66 --> s74: Look up session
+  s67 --> s75: Look up session
+  s68 --> s76: Borrow connection
+  s69 --> s77: Borrow connection
+  s70 --> s79: Release nested connection
+  s71 --> s78: Release nested connection
+  s72 --> s80: Look up session
+  s73 --> s81: Look up session
+  s74 --> s82: Borrow connection
+  s75 --> s83: Borrow connection
+  s76 --> s85: Release nested connection
+  s77 --> s84: Release nested connection
+  s78 --> s86: Commit and release
+  s79 --> s86: Commit and release
+  s80 --> s87: Borrow connection
+  s81 --> s88: Borrow connection
+  s82 --> s90: Release nested connection
+  s83 --> s89: Release nested connection
+  s84 --> s91: Commit and release
+  s85 --> s91: Commit and release
+  s86 --> s91: Complete queued work
+  s86 --> s94: Check live lock
+  s87 --> s93: Release nested connection
+  s88 --> s92: Release nested connection
+  s89 --> s94: Commit and release
+  s90 --> s94: Commit and release
+  s92 --> s95: Commit and release
+  s93 --> s95: Commit and release
+  s94 --> s95: Complete queued work
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s4 breaks
+  class s4 bugPath
+  class s9 breaks
+  class s10 breaks
+  class s11 breaks
+  class s16 breaks
+  class s17 breaks
+  class s18 breaks
+  class s19 breaks
+  class s24 breaks
+  class s25 breaks
+  class s26 breaks
+  class s27 breaks
+  class s32 breaks
+  class s33 breaks
+  class s34 breaks
+  class s35 breaks
+  class s40 breaks
+  class s41 breaks
+  class s42 breaks
+  class s43 breaks
+  class s48 breaks
+  class s49 breaks
+  class s50 breaks
+  class s51 breaks
+  class s56 breaks
+  class s57 breaks
+  class s58 breaks
+  class s59 breaks
+  class s64 breaks
+  class s65 breaks
+  class s66 breaks
+  class s67 breaks
+  class s72 breaks
+  class s73 breaks
+  class s74 breaks
+  class s75 breaks
+  class s80 breaks
+  class s81 breaks
+  class s82 breaks
+  class s83 breaks
+  class s87 breaks
+  class s88 breaks
+  class s89 breaks
+  class s90 breaks
+  class s92 breaks
+  class s93 breaks
+  class s94 breaks
+  class s95 breaks

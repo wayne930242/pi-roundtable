@@ -1,0 +1,33 @@
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks NoLostAnswer or NoOrphan or NoQueueLoss or NoRollback or NoUncertain in some cases
+    lg1: Path to the NoLostAnswer or NoOrphan or NoQueueLoss or NoRollback or NoUncertain bug
+  }
+  class lg0 mayBreak
+  class lg1 bugPath
+  s0: Awaiting decision
+  s1: Approved and queued
+  s2: Retired
+  s3: Claim committed
+  s4: Unknown result
+  s5: Effect started
+  [*] --> s0
+  s0 --> s1: Approve
+  s1 --> s1: Lose decision reply or Restart or Receive ticket or Burn ticket or Claim rolls back
+  s1 --> s2: Reconcile on read or Release lease
+  s2 --> s2: Press again
+  s1 --> s3: Commit claim or Lose claim reply
+  s3 --> s3: Recheck before effect or Release lease
+  s3 --> s4: Reconcile on read
+  s3 --> s5: Call tool
+  s5 --> s3: Restart
+  s4 --> s4: Press again
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 bugPath
+  class s1 bugPath
+  class s2 mayBreak
+  class s2 bugPath
+  class s3 bugPath
+  class s4 mayBreak
+  class s4 bugPath
+  class s5 bugPath

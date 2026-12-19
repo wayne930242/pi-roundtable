@@ -1,0 +1,17 @@
+stateDiagram-v2
+  s0: 1 ready
+  s1: 1 reserved
+  s2: 1 row wait
+  s3: 1 checking
+  s4: 1 needs DB
+  s5: 1 loading
+  s6: 1 loaded
+  s7: 1 done
+  [*] --> s0
+  s0 --> s1: Reserve a connection
+  s1 --> s2: Start transaction
+  s2 --> s3: Lock operation
+  s3 --> s4: Look up session
+  s4 --> s5: Borrow connection
+  s5 --> s6: Release nested connection
+  s6 --> s7: Commit and release

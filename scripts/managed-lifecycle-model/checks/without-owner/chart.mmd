@@ -1,0 +1,74 @@
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks NoForeignAck or NoForeignTarget or NoStartAfterAck or SignalDelivered
+    lg1: Breaks NoForeignAck or SignalDelivered in some cases
+    lg2: Path to the NoForeignAck or NoForeignTarget or NoStartAfterAck or SignalDelivered bug
+  }
+  class lg0 breaks
+  class lg1 mayBreak
+  class lg2 bugPath
+  s0: Awaiting decision
+  s1: Declined
+  s2: Approved and queued
+  s3: Claim committed
+  s4: Claim committed / peer offers Stop
+  s5: Stop recorded
+  s6: Effect started
+  s7: Stop recorded / peer offers Stop
+  s8: No signal
+  s9: Result ready
+  s10: Effect started / peer offers Stop
+  s11: No signal / peer offers Stop
+  s12: Succeeded
+  s13: Result ready / peer offers Stop
+  s14: No signal / late start
+  s15: Succeeded / peer offers Stop
+  s16: No signal / peer offers Stop / late start
+  s17: Succeeded / late start
+  s18: Succeeded / peer offers Stop / late start
+  [*] --> s0
+  s0 --> s1: Decline
+  s0 --> s2: Approve
+  s2 --> s2: Receive ticket or Burn ticket
+  s2 --> s3: Commit claim
+  s3 --> s3: Recheck before effect
+  s3 --> s4: Read target
+  s3 --> s5: Request Stop
+  s3 --> s6: Call tool
+  s4 --> s7: Request Stop
+  s4 --> s10: Call tool
+  s5 --> s8: Return Stop receipt
+  s6 --> s9: Tool returns
+  s7 --> s11: Return Stop receipt
+  s8 --> s14: Call tool
+  s9 --> s12: Save result
+  s10 --> s13: Tool returns
+  s11 --> s16: Call tool
+  s13 --> s15: Save result
+  s5 --> s12: Save earlier success
+  s7 --> s15: Save earlier success
+  s8 --> s12: Save earlier success
+  s14 --> s17: Save earlier success
+  s11 --> s15: Save earlier success
+  s16 --> s18: Save earlier success
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s4 breaks
+  class s4 bugPath
+  class s5 bugPath
+  class s7 breaks
+  class s8 breaks
+  class s8 bugPath
+  class s10 breaks
+  class s11 breaks
+  class s12 mayBreak
+  class s13 breaks
+  class s14 breaks
+  class s14 bugPath
+  class s15 breaks
+  class s16 breaks
+  class s17 breaks
+  class s18 breaks

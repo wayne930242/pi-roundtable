@@ -1,0 +1,24 @@
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks NoPoolStall
+    lg1: Path to the NoPoolStall bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: 1 ready
+  s1: 1 reserved
+  s2: 1 row wait
+  s3: 1 checking
+  s4: 1 needs DB
+  [*] --> s0
+  s0 --> s1: Reserve a connection
+  s1 --> s2: Start transaction
+  s2 --> s3: Lock operation
+  s3 --> s4: Look up session
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s4 breaks
+  class s4 bugPath
