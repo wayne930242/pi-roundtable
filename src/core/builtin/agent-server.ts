@@ -47,7 +47,7 @@ import {
 import { agentPromptExtension } from "../runtime/extensions/agent-prompt.ts";
 import { archiveSources } from "./archive-sources.ts";
 import { agentOnly } from "./session-tool.ts";
-import { workSources } from "./work-sources.ts";
+import { lockWorkSource, workSources } from "./work-sources.ts";
 
 export {
 	type AgentServerOptions,
@@ -358,6 +358,7 @@ export function agentServerPlugin(
 				directory: store,
 				archiveSources: archiveSources(() => context.database(), teamId),
 				workSources: workSources(() => context.database(), teamId),
+				lockWorkSource: lockWorkSource(teamId),
 				runtime: running,
 				approvals: confirmations,
 				avatars: studio,

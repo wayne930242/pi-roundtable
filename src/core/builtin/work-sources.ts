@@ -5,6 +5,22 @@ import type { AgentServer } from "../plugin-api/services.ts";
 type ReadSources = NonNullable<AgentServer["workSources"]>;
 type Source = NonNullable<Awaited<ReturnType<ReadSources>>>["rooms"][number];
 
+/** The owner lock belongs to the caller. A source can disappear while that
+ * caller waits for its task lock, or be replaced without changing the name. */
+export function lockWorkSource(
+	teamId: string,
+): NonNullable<AgentServer["lockWorkSource"]> {
+	return async (tx, { kind, name, createdAt, status }) => {
+		const table = kind === "agent" ? tx`agents` : tx`agent_groups`;
+		const [source] = await tx`SELECT 1 FROM ${table} a
+			WHERE a.guild_id=${teamId} AND a.name=${name} AND a.status=${status}
+			AND a.created_at=${createdAt}::timestamptz
+			AND NOT EXISTS (SELECT 1 FROM ${table} b WHERE b.name=a.name AND b.guild_id<>a.guild_id)
+			FOR SHARE OF a`;
+		return !!source;
+	};
+}
+
 /** A room key has no team id. A name used in another team is not evidence of ownership. */
 export function workSources(database: () => SQL, teamId: string): ReadSources {
 	return async ({

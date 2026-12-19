@@ -71,6 +71,18 @@ export interface AgentServer {
 		  }
 		| undefined
 	>;
+	/** Pin one already authorized work or archive definition through a surface write.
+	 * Compare the exact createdAt from the last grant, never a rounded JS timestamp.
+	 * This is not an owner or source authorization check. */
+	lockWorkSource?(
+		tx: TransactionSQL,
+		source: {
+			kind: "agent" | "group";
+			name: string;
+			createdAt: string;
+			status: "active" | "archived";
+		},
+	): Promise<boolean>;
 	/** The runtime every agent-server turn runs on: the same one `RUNTIME` provides. */
 	runtime: AgentRuntime;
 	/** Decides whether the owner's reply approves the actions the assistant held for them. */

@@ -149,7 +149,7 @@ export function turnGuard(
 			)
 				throw new TaskLedgerError("denied");
 			if (admission && (admission.resume || opening)) await admission.recheck();
-			const version = await write(async (tx, actor) => {
+			const { version, draft } = await write(async (tx, actor) => {
 				const change =
 					opening && admission
 						? await applyChange(
@@ -179,7 +179,14 @@ export function turnGuard(
 				)
 					await checkOpening(tx, id);
 				if (!opening) await checkPreparedLink(tx, row);
-				if (opening?.checkSession && !(await opening.checkSession(tx)))
+				// On a prepared branch, reserve (including reopen), input and first
+				// dispatch are separate commits. Each needs its own source lock.
+				const draft =
+					!opening && row.work?.source !== undefined && !row.work.initial
+						? admission
+						: undefined;
+				const authorize = opening?.checkSession ?? draft?.checkSession;
+				if (authorize && (await authorize(tx)) !== true)
 					throw new TaskLedgerError("denied");
 				if (row.campaign_enabled)
 					await checkCampaignRequest(tx, actor, taskId, requestId);
@@ -197,11 +204,15 @@ export function turnGuard(
 				}
 				if (admission && admission.veto() !== false)
 					throw new TaskLedgerError("denied");
-				return { result: row.version, changed: change?.changed ?? false };
+				return {
+					result: { version: row.version, draft },
+					changed: change?.changed ?? false,
+				};
 			});
 			opening?.admitted();
 			return {
 				version,
+				draft,
 				pending: () =>
 					run(async (tx, actor) => {
 						if (!(await lock(tx, actor))) return false;

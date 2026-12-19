@@ -1,3 +1,4 @@
+import type { TransactionSQL } from "bun";
 import {
 	TaskLedgerError,
 	type TaskLedgerView,
@@ -269,7 +270,30 @@ export class WorkHandoff {
 		if (scope.draftSource === undefined) return;
 		const proof = await this.#source(scope.draftSource);
 		if (!proof) throw missing();
-		if (proof !== true) return proof;
+		if (proof !== true)
+			return (tx: TransactionSQL) => this.#lockRoom(tx, proof.link, proof.room);
+	}
+
+	/** Only transaction-local checks here: no nested pool checkout or verifier
+	 * while holding the task lock. Segment ids name the first non-divider row. */
+	async #lockRoom(tx: TransactionSQL, link: RoomLink, room: SegmentRoom) {
+		if (room.kind === "thread") {
+			if (!room.opened || !room.origin) return false;
+			const [thread] = await tx`SELECT 1 FROM web_threads WHERE id=${room.name}
+				AND created_at=${room.opened}::timestamptz AND parent=${room.origin} FOR SHARE`;
+			if (!thread) return false;
+		} else if (
+			!(await this.app.host.agents.lockWorkSource?.(tx, {
+				kind: room.kind ?? "agent",
+				name: room.name,
+				createdAt: room.born,
+				status: link.kind === "archive" ? "archived" : "active",
+			}))
+		)
+			return false;
+		const [first] =
+			await tx`SELECT 1 FROM web_room_messages WHERE id=${link.segment} AND room=${link.room} FOR SHARE`;
+		return !!first;
 	}
 
 	async views(tasks: TaskSummary[]) {

@@ -56,6 +56,10 @@ class Invocation {
 		this.claim = prior ? prior.then(reserve, reserve) : reserve();
 	}
 
+	get draft() {
+		return this.#reservation?.draft;
+	}
+
 	get cancelled() {
 		return this.#phase === "stopped";
 	}

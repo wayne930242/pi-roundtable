@@ -1,3 +1,4 @@
+import type { TransactionSQL } from "bun";
 import type { TurnResult } from "./conversation.ts";
 import type { ChannelKey } from "./sessions.ts";
 
@@ -14,6 +15,8 @@ export interface QueuedTaskRequest {
 	};
 	turnId: string;
 	requireUnclosed?: true;
+	/** Check a draft's source on the input transaction, never on a later reply. */
+	checkDraft?(tx: TransactionSQL): Promise<boolean>;
 	/** Last synchronous veto before committing input under the assignment lock. */
 	validate?(version: number): void;
 	role: "user" | "handoff";
