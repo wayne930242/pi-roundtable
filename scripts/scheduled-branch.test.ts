@@ -9,7 +9,9 @@ import {
 import type {
 	ArchivedHistoryView,
 	TaskDetailView,
+	TaskStatusView,
 	TasksView,
+	TaskWorkSource,
 } from "../packages/web/src/api-types.ts";
 import { until } from "../packages/web/src/testing/app-fixture.ts";
 import { rest } from "../packages/web/src/testing/e-host.ts";
@@ -40,7 +42,8 @@ describeDb("scheduled branch after archived helper removal", () => {
 		generation: string,
 		room: string,
 		sourceURL: string;
-	let prepared: string, draft: string;
+	let prepared: string, draft: string, pausedId: string;
+	const hiddenTitle = "linked branch “paused” 🪶";
 	const http = (path: string, body?: unknown, who = "owner") =>
 		rest(app, path, {
 			who,
@@ -82,6 +85,45 @@ describeDb("scheduled branch after archived helper removal", () => {
 			setSystemTime();
 		}
 	}
+	async function branch(source: TaskWorkSource, title = "linked branch") {
+		const res = await http("tasks", {
+			title,
+			assignee: "scout",
+			description: "draft",
+			work: { source },
+		});
+		expect(res.status).toBe(200);
+		return (await res.json()) as TaskDetailView;
+	}
+	async function pauseBeforeDispatch(task: TaskDetailView) {
+		await schedule(task);
+		const open = must(app.team.taskConversation);
+		const submit = must(open.withSubmission);
+		const before = app.turns.length;
+		open.withSubmission = (speaker, manager, request, send) => {
+			const startRun = must(manager.startRun);
+			manager.startRun = async (key) => {
+				const lease = await startRun(key);
+				await app.book.changeStandingSchedule?.(task.id, 0, "pause");
+				return lease;
+			};
+			return submit(speaker, manager, request, send);
+		};
+		try {
+			await tick();
+		} finally {
+			open.withSubmission = submit;
+		}
+		const link = must((await app.book.get(task.id))?.sessions[0]);
+		expect(await app.book.campaign?.(link.conversationId)).toBeUndefined();
+		expect(app.turns).toHaveLength(before);
+		const path = `tasks/${task.id}/sessions/${link.conversationId}`;
+		expect(await (await http(`${path}/history`)).text()).toContain(document);
+		expect(
+			(await app.book.statusCards()).some((c) => c.taskId === task.id),
+		).toBeTrue();
+		return link.conversationId;
+	}
 	beforeAll(async () => {
 		const start = spyOn(Scheduler.prototype, "start").mockImplementation(
 			function (this: Scheduler) {
@@ -116,7 +158,7 @@ describeDb("scheduled branch after archived helper removal", () => {
 		).json()) as ArchivedHistoryView;
 		const entry = must(archive.entries.find((e) => e.room === room));
 		generation = entry.generation;
-		const source = {
+		const source: TaskWorkSource = {
 			kind: "archive",
 			room,
 			generation,
@@ -124,41 +166,12 @@ describeDb("scheduled branch after archived helper removal", () => {
 		};
 		sourceURL = `archive/history/${encodeURIComponent(room)}?generation=${generation}&segment=${entry.segment}`;
 		expect(await (await http(sourceURL)).text()).toContain("private parent");
-		const branch = async () => {
-			const res = await http("tasks", {
-				title: "linked branch",
-				assignee: "scout",
-				description: "draft",
-				work: { source },
-			});
-			expect(res.status).toBe(200);
-			return (await res.json()) as TaskDetailView;
-		};
-		draft = (await branch()).id;
-		const interrupted = await branch();
+		draft = (await branch(source)).id;
+		const interrupted = await branch(source, hiddenTitle);
 		prepared = interrupted.id;
-		await schedule(interrupted);
-		const open = must(app.team.taskConversation);
-		const submit = must(open.withSubmission);
+		pausedId = await pauseBeforeDispatch(interrupted);
 		const before = app.turns.length;
-		open.withSubmission = (speaker, manager, request, send) => {
-			const startRun = must(manager.startRun);
-			manager.startRun = async (key) => {
-				const lease = await startRun(key);
-				await app.book.changeStandingSchedule?.(prepared, 0, "pause");
-				return lease;
-			};
-			return submit(speaker, manager, request, send);
-		};
-		try {
-			await tick();
-		} finally {
-			open.withSubmission = submit;
-		}
-		const link = must((await app.book.get(prepared))?.sessions[0]);
-		expect(await app.book.campaign?.(link.conversationId)).toBeUndefined();
-		expect(app.turns).toHaveLength(before);
-		const task = await branch();
+		const task = await branch(source);
 		taskId = task.id;
 		root = `tasks/${taskId}`;
 		id = await schedule(task);
@@ -243,6 +256,318 @@ describeDb("scheduled branch after archived helper removal", () => {
 		}
 		expect(await app.book.standingSchedules?.(taskId)).toEqual([]);
 		expect(app.turns).toHaveLength(count);
+	});
+	test("the stale tab cannot retrieve the published handoff; the admitted child stays readable", async () => {
+		const history = (task: string, cid: string) =>
+			`tasks/${task}/sessions/${cid}/history`;
+		const live = await http(history(taskId, conversation));
+		expect(await live.text()).toContain(document);
+		const hidden = await http(history(prepared, pausedId));
+		expect(await hidden.text()).not.toContain(document);
+		expect(hidden.status).toBe(404);
+	});
+	test("status omits the draft title and every id, not the admitted sibling", async () => {
+		const card = must(
+			(await app.book.statusCards({ requests: true })).find(
+				(c) => c.taskId === prepared,
+			),
+		);
+		for (const res of [
+			await http("tasks/status"),
+			await rest(app, "tasks/status", { who: "owner" }),
+		]) {
+			const snapshot = await ok<TaskStatusView>(res);
+			expect(
+				snapshot.cards.some((c) => c.conversationId === conversation),
+			).toBeTrue();
+			for (const canary of [
+				hiddenTitle,
+				prepared,
+				pausedId,
+				...(card.requestId ? [card.requestId] : []),
+			])
+				expect(JSON.stringify(snapshot)).not.toContain(canary);
+		}
+	});
+	test("a hidden session cannot be used as the source of a new branch, with or without saved text", async () => {
+		const source = { kind: "task", taskId: prepared, conversationId: pausedId };
+		const message = must((await app.book.history(pausedId))?.messages[0]);
+		const selection = { message: message.id, text: document };
+		const before = await app.book.list();
+		const codes: number[] = [];
+		for (const work of [{ source }, { source, selection }])
+			codes.push((await http("tasks", { work })).status);
+		expect(codes).toEqual([404, 404]);
+		expect(await app.book.list()).toEqual(before);
+	});
+	test("the stale tab cannot prepare or start a session, or dispatch the draft with ordinary speech", async () => {
+		const task = must(await app.book.get(prepared));
+		const path = `tasks/${task.id}/sessions`;
+		const { version, assignmentVersion } = task;
+		const count = app.turns.length;
+		const prior = must(await app.book.history(pausedId));
+		expect(prior.messages.map((m) => m.text)).toEqual([document]);
+		const responses = [
+			await http(path, { version, assignmentVersion }),
+			await http(`${path}/${pausedId}/start`, { version, assignmentVersion }),
+			await http(`${path}/${pausedId}/send`, {
+				version,
+				assignmentVersion,
+				text: "from the stale tab",
+				requestId: crypto.randomUUID(),
+			}),
+		];
+		expect({
+			turns: app.turns.length - count,
+			messages: (await app.book.history(pausedId))?.messages.map((m) => m.text),
+			admitted: !!(await app.book.campaign?.(pausedId)),
+			responses: responses.map((r) => r.status),
+		}).toEqual({
+			turns: 0,
+			messages: [document],
+			admitted: false,
+			responses: [404, 404, 404],
+		});
+		expect(await app.book.get(prepared)).toEqual(task);
+	});
+	async function paused(title: string, archive?: string) {
+		if (archive)
+			await app.team.createAgent(app.speaker, {
+				name: archive,
+				displayName: archive,
+				prompt: "Source.",
+			});
+		const key = agentRoomKey(app.surface, archive ?? "guide");
+		await app.log.append({
+			room: key,
+			kind: "owner",
+			author: "Owner",
+			text: "original",
+			principalId: app.owner,
+		});
+		if (archive) await app.team.archive(undefined, archive);
+		const entries = (
+			(await (
+				await http(archive ? "archive/history" : "tasks/sources")
+			).json()) as ArchivedHistoryView
+		).entries;
+		const { segment, generation } = must(entries.find((e) => e.room === key));
+		const draft = await branch(
+			{ kind: archive ? "archive" : "room", room: key, segment, generation },
+			title,
+		);
+		const cid = await pauseBeforeDispatch(draft);
+		const task = must(await app.book.get(draft.id));
+		const { version, assignmentVersion } = task;
+		const path = `tasks/${task.id}/sessions/${cid}`;
+		const requestId = crypto.randomUUID();
+		const send = (text: string) =>
+			http(`${path}/send`, { text, version, assignmentVersion, requestId });
+		return { key, task, cid, path, send, requestId };
+	}
+	test("a stale resume cannot reopen a completed draft", async () => {
+		const { key, task, path, cid, requestId } = await paused("before resume");
+		const closed = await app.book.change(task, { kind: "complete" });
+		const prior = await app.book.history(cid);
+		const before = app.turns.length;
+		app.controls.hide = key;
+		try {
+			const result = await http(`${path}/resume`, {
+				version: closed.version,
+				assignmentVersion: closed.assignmentVersion,
+				requestId,
+				text: "do not reopen",
+			});
+			expect({
+				status: result.status,
+				turns: app.turns.length - before,
+				admitted: !!(await app.book.campaign?.(cid)),
+				state: (await app.book.get(task.id))?.status,
+			}).toEqual({
+				status: 404,
+				turns: 0,
+				admitted: false,
+				state: "completed",
+			});
+			expect(await app.book.history(cid)).toEqual(prior);
+		} finally {
+			delete app.controls.hide;
+		}
+	});
+	for (const what of ["history", "file", "status"]) {
+		test(`withhold ${what} when an authorized source disappears during the read`, async () => {
+			const { key, task, cid, path } = await paused(`draft ${what}`);
+			const bytes = "saved file — not for delivery";
+			await app.host.seedTaskTurn(app.owner, cid, "stored input", {
+				ok: true,
+				text: "stored reply",
+				files: [{ name: "private.txt", data: new TextEncoder().encode(bytes) }],
+			});
+			const prior = must(await app.book.history(cid));
+			const file = must(prior.messages.at(-1)?.files[0]).id;
+			const read = () =>
+				what === "file"
+					? rest(app, `${path}/files/${file}`, { who: "owner" })
+					: http(what === "status" ? "tasks/status" : `${path}/history`);
+			const token =
+				what === "file" ? bytes : what === "status" ? task.id : "stored reply";
+			expect(await (await read()).text()).toContain(token);
+			const owner = app.ledger.forOwner;
+			app.ledger.forOwner = (speaker) => {
+				const book = owner(speaker);
+				const { list, history, historyFile } = book;
+				const hide = <T>(value: T) => {
+					app.controls.hide = key;
+					return value;
+				};
+				if (what === "file")
+					book.historyFile = async (...args) =>
+						hide(await historyFile(...args));
+				else if (what === "history")
+					book.history = async (...args) => hide(await history(...args));
+				else book.list = async (...args) => hide(await list(...args));
+				return book;
+			};
+			try {
+				const result = await read();
+				expect(app.controls.hide).toBe(key);
+				expect(await result.text()).not.toContain(token);
+				expect(result.status).toBe(what === "status" ? 200 : 404);
+				expect(await app.book.history(cid)).toEqual(prior);
+				expect(await app.book.campaign?.(cid)).toBeUndefined();
+			} finally {
+				app.ledger.forOwner = owner;
+				delete app.controls.hide;
+			}
+		});
+	}
+	for (const phase of [
+		"queue",
+		"input",
+		"publication",
+		"last assignment",
+		"last exclusion",
+	] as const) {
+		test(`revocation at ${phase} cannot admit ordinary speech; retain only committed input`, async () => {
+			const archive =
+				phase === "last assignment"
+					? "late"
+					: phase === "input"
+						? "early"
+						: undefined;
+			const { key, task, cid, send } = await paused(`during ${phase}`, archive);
+			const before = app.turns.length;
+			const open = must(app.team.taskConversation);
+			const submit = must(open.withSubmission);
+			let crossed = false;
+			open.withSubmission = (speaker, manager, request, run) => {
+				const start = must(manager.startRun),
+					resolve = manager.resolveSession;
+				let published = false;
+				let resolved = 0;
+				manager.startRun = async (id) => {
+					const lease = await start(id);
+					published = true;
+					if (phase === "publication") {
+						app.controls.hide = key;
+						crossed = true;
+					}
+					return lease;
+				};
+				manager.resolveSession = async (id) => {
+					const live = await resolve(id);
+					if (!crossed && live && id === cid) {
+						// The Web route resolves, then open, the queued speaker and the pre-append assignment.
+						resolved++;
+						if (
+							phase === "queue" ||
+							(phase === "last exclusion" && published)
+						) {
+							app.controls.hide = key;
+							crossed = true;
+						}
+						if (
+							archive &&
+							(phase === "input" ? resolved === 4 && !published : published)
+						) {
+							await app.team.remove(archive);
+							crossed = true;
+						}
+					}
+					return live;
+				};
+				return submit(speaker, manager, request, run);
+			};
+			try {
+				const result = await send("owner's question");
+				expect(crossed).toBeTrue();
+				expect({
+					status: result.status,
+					turns: app.turns.length - before,
+					admitted: !!(await app.book.campaign?.(cid)),
+					history: (await app.book.history(cid))?.messages.map((m) => m.text),
+				}).toEqual({
+					status: 404,
+					turns: 0,
+					admitted: false,
+					history:
+						phase === "queue" || phase === "input"
+							? [document]
+							: [document, "owner's question"],
+				});
+				expect(await result.text()).not.toContain(cid);
+				expect(await app.book.get(task.id)).toEqual(task);
+				expect((await http(`tasks/${task.id}`)).status).toBe(404);
+			} finally {
+				open.withSubmission = submit;
+				delete app.controls.hide;
+			}
+		});
+	}
+	test("ordinary speech with a live source admits the paused branch; only the exact request can stop it after source loss", async () => {
+		const { key, task, cid, path, send, requestId } =
+			await paused("valid branch");
+		const count = app.turns.length;
+		const running = send("hold-open");
+		const channel = `agenttask:${cid}`;
+		try {
+			await until(async () => app.pending.has(channel) || undefined);
+			expect(await app.book.campaign?.(cid)).toMatchObject({
+				opening: { text: "hold-open", role: "user" },
+			});
+			app.controls.hide = key;
+			const stop = (id: string, who = "owner") =>
+				http(
+					`${path}/stop`,
+					{ assignmentVersion: task.assignmentVersion, requestId: id },
+					who,
+				);
+			expect((await stop(requestId, "other")).status).toBe(404);
+			expect(await ok(await stop(crypto.randomUUID()))).toEqual({
+				stopped: false,
+			});
+			expect(await ok(await stop(requestId))).toEqual({ stopped: true });
+			expect(await ok(await running)).toMatchObject({ status: "stopped" });
+			expect(app.stops.at(-1)).toBe(channel);
+			expect(app.turns.length - count).toBe(1);
+			expect(await (await http(`${path}/history`)).text()).toContain(
+				"hold-open",
+			);
+			expect(
+				await ok(
+					await http(`${path}/send`, {
+						version: task.version,
+						assignmentVersion: task.assignmentVersion,
+						text: "continue",
+					}),
+				),
+			).toMatchObject({ status: "answered" });
+			expect(app.turns.length - count).toBe(2);
+		} finally {
+			delete app.controls.hide;
+			app.pending.get(channel)?.({ ok: true, text: "cleanup" });
+			await running;
+		}
 	});
 	test("scheduled outing does not consume or bypass first manual confirmation", async () => {
 		const task = await ok<TaskDetailView>(await http(root));
