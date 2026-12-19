@@ -167,9 +167,7 @@ async function boot(key?: string, settings = config, home = false) {
 	);
 	const spy = spyOn(api, "config").mockResolvedValue(settings);
 	await page.render(<App />);
-	await page.act(async () => {
-		await Bun.sleep(30);
-	});
+	await page.act(() => Bun.sleep(30));
 	spy.mockRestore();
 }
 beforeAll(async () => {
@@ -177,9 +175,12 @@ beforeAll(async () => {
 	await Promise.all([
 		loadKit(),
 		import("./pages/task-board.tsx"),
+		import("./pages/chats-home.tsx"),
 		import("./pages/room.tsx"),
 		import("./components/host-ui.tsx"),
 	]);
+	for (const path of ["./pages/task-board.tsx", "./pages/chats-home.tsx"])
+		expect(require.cache[require.resolve(path)]?.loaded, path).toBe(true);
 	const account = document.createElement("link");
 	account.id = "account-styles";
 	document.head.append(account);
