@@ -103,26 +103,23 @@ export function managedTransaction<T>(
 
 /** The decision transaction pins its own session. A rejected or uncertain
  * commit drops the lock without transferring the ticket to the executor. */
-export class ManagedLease {
-	#release?: () => Promise<void>;
-	async pin(tx: TransactionSQL, ref: string) {
-		const session = transactions.get(tx);
-		if (!session || session.pins.has(ref)) throw new InvalidOperation();
-		const [row] =
-			await tx`SELECT pg_try_advisory_lock(hashtextextended(${ref}, 359)) AS held`;
-		if (!row?.held) throw new InvalidOperation();
-		session.pins.add(ref);
-		this.#release = () => session.lane.unlock(session, ref);
-	}
-	transfer() {
-		const release = this.#release;
-		if (!release) throw new InvalidOperation();
-		this.#release = undefined;
-		return release;
-	}
-	async [Symbol.asyncDispose]() {
-		await this.#release?.();
-	}
+export async function pinSession(tx: TransactionSQL, ref: string) {
+	const session = transactions.get(tx);
+	if (!session || session.pins.has(ref)) throw new InvalidOperation();
+	const [row] =
+		await tx`SELECT pg_try_advisory_lock(hashtextextended(${ref}, 359)) AS held`;
+	if (!row?.held) throw new InvalidOperation();
+	session.pins.add(ref);
+	return () => session.lane.unlock(session, ref);
+}
+
+/** The caller holds the exact row lock. PostgreSQL grants a backend its
+ * own advisory lock again, even to a different transaction. */
+export async function pinned(tx: TransactionSQL, ref: string) {
+	if (transactions.get(tx)?.pins.has(ref)) return true;
+	const [row] =
+		await tx`SELECT pg_try_advisory_xact_lock(hashtextextended(${ref}, 359)) AS orphan`;
+	return !row?.orphan;
 }
 
 /** Caller has locked the exact row. Never reconstruct a ticket, nor mark a
@@ -139,11 +136,7 @@ export async function reconcile(
 	)
 		return op;
 	const { key, decision } = op;
-	// PostgreSQL grants a backend its own lock again, even to a different transaction.
-	if (transactions.get(tx)?.pins.has(key.ref)) return op;
-	const [row] =
-		await tx`SELECT pg_try_advisory_xact_lock(hashtextextended(${key.ref}, 359)) AS orphan`;
-	if (!row?.orphan) return op;
+	if (await pinned(tx, key.ref)) return op;
 	if (op.phase === "queued") await store.close(tx, key, "invalidate");
 	else if (decision?.choice === "approve")
 		await store.finish(tx, key, decision.invocationId, "unknown");

@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { TransactionSQL } from "bun";
 import type { ChannelKey } from "../domain/conversation.ts";
 import type {
+	ManagedAccess,
 	ManagedApprovals,
 	ManagedCard,
 	ManagedCheck,
@@ -13,7 +14,7 @@ import { notifyDeclined } from "./extensions/gate-refusals.ts";
 import { ManagedAuthority } from "./managed-authority.ts";
 import { ManagedControls } from "./managed-controls.ts";
 import { ManagedDispatch } from "./managed-dispatch.ts";
-import { ManagedLease } from "./managed-leases.ts";
+import { pinned } from "./managed-leases.ts";
 import {
 	type Captured,
 	closeGrace,
@@ -166,6 +167,9 @@ export class ManagedRuntime implements ManagedApprovals {
 		const candidate = await this.#lookup(ref);
 		if (candidate) return (await this.#view(admission, candidate))?.();
 	}
+	#present(op: RecordOfCall, access: ManagedAccess) {
+		return present(op, access.stop === true && this.#controls.offersStop(op));
+	}
 	async #view(admission: object, candidate: RecordOfCall) {
 		return this.#controls.transaction(async (tx) => {
 			const auth = await this.#authority.admit(tx, candidate, {
@@ -186,7 +190,7 @@ export class ManagedRuntime implements ManagedApprovals {
 						!this.#authority.current(op.binding, auth.source))
 				)
 					return;
-				return present(op, auth.access);
+				return this.#present(op, auth.access);
 			};
 		});
 	}
@@ -211,7 +215,7 @@ export class ManagedRuntime implements ManagedApprovals {
 		const candidate = await this.#lookup(ref, generation);
 		if (!candidate) return;
 		const { store } = this.#controls;
-		await using lease = new ManagedLease();
+		await using lease = this.#controls.prepare(ref);
 		const check: ManagedCheck = {
 			kind: "decide",
 			admission,
@@ -249,7 +253,7 @@ export class ManagedRuntime implements ManagedApprovals {
 				async (_, row) => isDeepStrictEqual(row, op) && current(),
 			);
 			if (!result) return;
-			if (result.ticket) await lease.pin(tx, ref);
+			if (result.ticket) await lease.pin(tx, result.ticket.invocationId);
 			if (!current()) throw new InvalidOperation();
 			return { result, auth, policy };
 		});
@@ -266,7 +270,7 @@ export class ManagedRuntime implements ManagedApprovals {
 					op,
 					check,
 					authorization: auth,
-					release: lease.transfer(),
+					...lease.transfer(),
 				});
 			else {
 				const captured = this.#controls.captured(op);
@@ -282,7 +286,7 @@ export class ManagedRuntime implements ManagedApprovals {
 			}
 			this.#controls.invalidate();
 		}
-		if (auth.current()) return present(op, auth.access);
+		if (auth.current()) return this.#present(op, auth.access);
 	}
 	async #lockedControl(
 		tx: TransactionSQL,
@@ -316,11 +320,13 @@ export class ManagedRuntime implements ManagedApprovals {
 		);
 		if (!locked?.auth.current()) return;
 		const { op } = locked;
-		if (op.phase === "open" && !this.#controls.valid(op)) return;
-		if (["open", "queued", "dispatched"].includes(op.phase))
-			return { target: op.key.controlId };
+		if (this.#controls.offersStop(op)) return { target: op.key.controlId };
 	}
-	async stop(admission: object, { ref, generation, requestId, target }: Stop) {
+	async stop(
+		admission: object,
+		{ ref, generation, requestId, target }: Stop,
+		onUnavailable?: () => void,
+	) {
 		if (!generation) return;
 		const candidate = await this.#lookup(ref, generation);
 		if (!candidate || candidate.key.controlId !== target) return;
@@ -332,7 +338,16 @@ export class ManagedRuntime implements ManagedApprovals {
 				requestId,
 			});
 			if (!locked) return;
-			const { auth } = locked;
+			const { auth, op } = locked;
+			// A queued Stop writes a terminal row before the writer can signal.
+			// Until the queue releases its pin, even a repeat needs the owner.
+			const active =
+				op.phase === "queued" ||
+				op.phase === "dispatched" ||
+				op.phase === "stopping" ||
+				(op.phase === "stopped" && !op.dispatched && (await pinned(tx, ref)));
+			const controller = active ? this.#controls.invocation(op) : undefined;
+			if (active && !controller) return { auth, unavailable: true } as const;
 			const { actor } = auth;
 			const result = await store.stop(
 				tx,
@@ -345,14 +360,21 @@ export class ManagedRuntime implements ManagedApprovals {
 			);
 			if (!result) return;
 			if (!auth.current()) throw new InvalidOperation();
-			return { auth, result };
+			return { auth, result, controller };
 		});
 		if (!committed) return;
-		if (committed.result.changed) this.#controls.stop(ref);
+		if (committed.unavailable) {
+			if (committed.auth.current()) onUnavailable?.();
+			return;
+		}
+		// Another Stop can see the write before its writer receives COMMIT.
+		// Every positive reply on a live call must first deliver the same abort.
+		if (committed.result.current.stop) committed.controller?.abort();
+		if (committed.result.changed) this.#controls.end(ref);
 		if (committed.auth.current()) {
 			const { phase, stoppedAt, decision } = present(
 				committed.result.current,
-				committed.auth.access,
+				false,
 			);
 			return { ref, generation, phase, stoppedAt, decision };
 		}
@@ -389,7 +411,7 @@ export class ManagedRuntime implements ManagedApprovals {
 		this.#controls.bind(committed.op, { policy: committed.policy });
 		this.#controls.invalidate();
 		if (committed.auth.current() && this.#controls.valid(committed.op))
-			return present(committed.op, committed.auth.access);
+			return this.#present(committed.op, committed.auth.access);
 	}
 	async forget(key: ChannelKey) {
 		this.origins.forget(key);

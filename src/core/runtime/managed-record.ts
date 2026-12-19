@@ -321,7 +321,7 @@ export function mayDecide(
 	);
 }
 
-export function present(op: RecordOfCall, access: ManagedAccess): ManagedCard {
+export function present(op: RecordOfCall, offerStop: boolean): ManagedCard {
 	const {
 		key: { ref, generation, controlId },
 		binding: { heldAt, expiresAt, origin, payload },
@@ -345,8 +345,6 @@ export function present(op: RecordOfCall, access: ManagedAccess): ManagedCard {
 			? { decision: { at: decision.at, choice: decision.choice } }
 			: {}),
 		...(stop ? { stoppedAt: stop.at } : {}),
-		...(access.stop === true && ["open", "queued", "dispatched"].includes(phase)
-			? { target: controlId }
-			: {}),
+		...(offerStop ? { target: controlId } : {}),
 	};
 }

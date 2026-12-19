@@ -3885,10 +3885,22 @@ A decision takes the card's `ManagedRef` (`ref` and `generation`), a fresh reque
 Stop takes the same reference, its own request UUID and the exact `target`.
 A reader who can stop the call but cannot decide it can request just the target with `control(admission, key)`.
 The source must check both read and Stop rights for `control` and again for `stop`.
-These checks can repeat under lock; the queue's abort signal tells the source when Stop has committed.
+These checks can repeat under lock.
+While the decision is open, Stop cancels it without declining it.
+Once approved, only the runtime that queued the call can offer its target or accept Stop, even before the tool starts.
+That runtime signals the invocation after committing Stop and before acknowledging it.
+A running tool may already have produced effects that Stop cannot undo.
+
+Another runtime can return the decision to an authorized reader, but it cannot forward Stop.
+For an exact request with current read and Stop rights, `stop(admission, request, onUnavailable)` calls the optional `onUnavailable()` and returns `undefined` if it cannot reach the live invocation.
+The adapter can then tell the caller that the work may still be running.
+A wrong target or missing rights yields no notice and no receipt.
 
 An approval receipt records a choice, not a successful effect.
-While calls wait in the queue or run, the runtime reserves one PostgreSQL connection for their locks, so the pool needs at least two connections.
+Use a PostgreSQL pool with at least two connections.
+Runtimes sharing a pool leave one connection available for ordinary queries such as session restoration and approver lookups.
+The connection that holds a queue lock can run other approval transactions, one at a time.
+Use the transaction passed to `check` for source locks; do not wait there for a second managed admission on the same pool.
 If a host disappears, the next status or detail check can distinguish a lost queue entry from a dispatched call whose outcome is unknown.
 The runtime never retries either call.
 After Stop, `reissue` can give an undispatched, still valid durable call a new reference and control, but it cannot extend the original deadline or carry over approval.

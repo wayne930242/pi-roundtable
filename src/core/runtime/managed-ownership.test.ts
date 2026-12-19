@@ -286,6 +286,58 @@ describeDb("exact Stop and commit responses", () => {
 		expect((await deciding)?.target).toBeUndefined();
 		expect(f.effects).toHaveLength(0);
 	});
+	test("a queued Stop retry must signal before replying even after the row became stopped", async () => {
+		const f = await fixture(true, true);
+		const api = f.service(),
+			peer = f.peer().service;
+		const card = required((await f.issue())[0]);
+		const command = stop(card);
+		const committed = barrier(),
+			resume = barrier(),
+			release = barrier();
+		const occupied = f.queue.run(f.key, () => release.promise);
+		using hook = commitReplies(f.sql);
+		let queued: AbortSignal | undefined;
+		f.state.enqueue = async (call, _id, signal, run) => {
+			queued = signal;
+			await f.queue.run(call.session, run);
+		};
+		f.state.check = async (e, tx) => {
+			if (e.requestId === command.requestId)
+				hook.replies.set(tx, async () => {
+					committed.resolve();
+					await resume.promise;
+				});
+		};
+		await api.decide(sam, press(card));
+		const first = api.stop(sam, command);
+		try {
+			await committed.promise;
+			expect(queued?.aborted).toBe(false);
+			const foreign = await peer.stop(sam, stop(card));
+			const local = await api.stop(sam, stop(card));
+			expect(local?.phase).toBe("stopped");
+			expect({ foreign, delivered: queued?.aborted }).toEqual({
+				foreign: undefined,
+				delivered: true,
+			});
+			resume.resolve();
+			expect(await first).toEqual(local);
+			const retired = barrier();
+			const unwatch = api.watch(() => retired.resolve());
+			release.resolve();
+			await retired.promise;
+			unwatch();
+		} finally {
+			resume.resolve();
+			release.resolve();
+			await first;
+			await occupied;
+			await f.drain();
+		}
+		expect(await peer.stop(sam, command)).toEqual(await first);
+		expect(f.effects).toHaveLength(0);
+	});
 	test("overlapping Stop replies cannot outrun the exact signal at the last lookup", async () => {
 		const f = await fixture(true, true);
 		const api = f.service(),

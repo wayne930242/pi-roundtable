@@ -13,6 +13,7 @@ interface Queued {
 	ticket: DispatchTicket;
 	check: ManagedCheck;
 	authorization: Authorization;
+	signal: AbortSignal;
 	release(): Promise<void>;
 }
 
@@ -44,7 +45,7 @@ export class ManagedDispatch {
 			return;
 		}
 		const { requestId } = op.decision;
-		const signal = this.#controls.attach(op.key.ref);
+		const { signal } = job;
 		let accepting = true;
 		let running: Promise<void> | undefined;
 		const finish = async () => {

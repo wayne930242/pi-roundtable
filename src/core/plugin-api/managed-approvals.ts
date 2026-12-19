@@ -38,7 +38,7 @@ export interface ManagedCard extends ManagedRef {
 		| "unknown";
 	decision?: { choice: "approve" | "decline"; at: number };
 	stoppedAt?: number;
-	/** Only present with separate, current Stop authority. */
+	/** Only with current Stop authority and a local route to cancel this call. */
 	target?: string;
 }
 
@@ -169,9 +169,12 @@ export interface ManagedApprovals {
 		admission: object,
 		key: ManagedRef,
 	): Promise<{ target: string } | undefined>;
+	/** Only an authorized caller with the exact target can receive the optional
+	 * notice that this runtime cannot reach the executor. No receipt is returned. */
 	stop(
 		admission: object,
 		request: ManagedRef & { requestId: string; target: string },
+		onUnavailable?: () => void,
 	): Promise<
 		| Pick<
 				ManagedCard,

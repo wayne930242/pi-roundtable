@@ -1,7 +1,8 @@
 import type { SQL, TransactionSQL } from "bun";
 import type { ChannelKey } from "../domain/conversation.ts";
 import { ApprovalOperationStore } from "./approval-operation-store.ts";
-import { managedTransaction, reconcile } from "./managed-leases.ts";
+import { InvalidOperation } from "./approval-record.ts";
+import { managedTransaction, pinSession, reconcile } from "./managed-leases.ts";
 import { type Captured, closeGrace } from "./managed-origin.ts";
 import { managedSource, type RecordOfCall } from "./managed-record.ts";
 
@@ -13,8 +14,12 @@ interface Watch {
 	remove(): void;
 }
 
-/** The durable key never becomes a process-local handle. Only a successful decision
- * transaction attaches an invocation, and Stop looks up that ref, never a channel. */
+interface Invocation {
+	id: string;
+	controller: AbortController;
+}
+
+/** A durable decision is not a route to the executor's local abort signal. */
 export class ManagedControls {
 	readonly store = new ApprovalOperationStore(managedSource);
 	transaction<T>(work: (tx: TransactionSQL) => Promise<T>) {
@@ -26,7 +31,7 @@ export class ManagedControls {
 	}
 	readonly #database: () => SQL;
 	readonly #watching = new Map<string, Watch>();
-	readonly #running = new Map<string, AbortController>();
+	readonly #running = new Map<string, Invocation>();
 	readonly #listeners = new Set<() => void>();
 	closed = false;
 	constructor(database: () => SQL) {
@@ -68,12 +73,12 @@ export class ManagedControls {
 		} = op;
 		if (this.#watching.has(ref)) return;
 		const withdraw = () => {
-			this.#running.get(ref)?.abort();
+			this.#running.get(ref)?.controller.abort();
 			void this.close(op, "withdraw").catch(() => this.invalidate());
 		};
 		const timer = setTimeout(
 			() => {
-				this.#running.get(ref)?.abort();
+				this.#running.get(ref)?.controller.abort();
 				this.release(ref);
 				this.invalidate();
 			},
@@ -106,18 +111,59 @@ export class ManagedControls {
 		this.#watching.delete(ref);
 		watch?.remove();
 	}
-	attach(ref: string) {
-		const controller = new AbortController();
-		this.#running.set(ref, controller);
-		return controller.signal;
+	invocation(op: RecordOfCall) {
+		const running = this.#running.get(op.key.ref);
+		if (
+			op.decision?.choice === "approve" &&
+			running?.id === op.decision.invocationId
+		)
+			return running.controller;
+	}
+	offersStop(op: RecordOfCall) {
+		if (op.phase === "open") return this.valid(op);
+		return (
+			(op.phase === "queued" || op.phase === "dispatched") &&
+			this.invocation(op)?.signal.aborted === false
+		);
+	}
+	/** Bind before COMMIT exposes the queued row. Only a confirmed commit
+	 * transfers the handle. A losing attempt can remove only its own binding. */
+	prepare(ref: string) {
+		let bound: Invocation | undefined;
+		let unlock: (() => Promise<void>) | undefined;
+		const detach = () => {
+			if (bound && this.#running.get(ref) === bound) this.#running.delete(ref);
+		};
+		return {
+			pin: async (tx: TransactionSQL, id: string) => {
+				unlock = await pinSession(tx, ref);
+				if (this.closed) throw new InvalidOperation();
+				bound = { id, controller: new AbortController() };
+				this.#running.set(ref, bound);
+			},
+			transfer() {
+				if (!bound || !unlock) throw new InvalidOperation();
+				const release = unlock;
+				unlock = undefined;
+				return {
+					signal: bound.controller.signal,
+					release: () => release().finally(detach),
+				};
+			},
+			async [Symbol.asyncDispose]() {
+				if (unlock) {
+					detach();
+					await unlock();
+				}
+			},
+		};
 	}
 	end(ref: string) {
-		this.#running.delete(ref);
 		this.release(ref);
 		this.invalidate();
 	}
 	stop(ref: string) {
-		this.#running.get(ref)?.abort();
+		this.#running.get(ref)?.controller.abort();
 		this.release(ref);
 		this.invalidate();
 	}
@@ -136,7 +182,7 @@ export class ManagedControls {
 	}
 	dispose() {
 		this.closed = true;
-		for (const running of this.#running.values()) running.abort();
+		for (const running of this.#running.values()) running.controller.abort();
 		this.#running.clear();
 		for (const ref of this.#watching.keys()) this.release(ref);
 		this.#listeners.clear();
