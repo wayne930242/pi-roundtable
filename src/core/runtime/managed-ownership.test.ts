@@ -1,8 +1,8 @@
 import { expect, spyOn, test } from "bun:test";
-import type { SQL, TransactionSQL } from "bun";
 import { describeDb } from "../testing/database.ts";
 import {
 	ada,
+	commitReplies,
 	managedFixture,
 	press,
 	required,
@@ -12,43 +12,6 @@ import {
 import { ApprovalOperationStore } from "./approval-operation-store.ts";
 
 const barrier = () => Promise.withResolvers<void>();
-
-// Hold or lose only the response of a real, successful COMMIT. Select the
-// transaction from the source callback, not by counting unrelated commits.
-function commitReplies(sql: SQL) {
-	const replies = new WeakMap<TransactionSQL, () => Promise<void>>();
-	const begin = sql.begin;
-	const reserve = sql.reserve;
-	function intercept(client: SQL) {
-		client.begin = new Proxy(client.begin, {
-			async apply(start, context, [work]) {
-				let reply: (() => Promise<void>) | undefined;
-				const result = await Reflect.apply(start, context, [
-					async (tx: TransactionSQL) => {
-						const value = await work(tx);
-						reply = replies.get(tx);
-						return value;
-					},
-				]);
-				await reply?.();
-				return result;
-			},
-		});
-	}
-	intercept(sql);
-	sql.reserve = async (...args) => {
-		const client = await reserve.call(sql, ...args);
-		intercept(client);
-		return client;
-	};
-	return {
-		replies,
-		[Symbol.dispose]() {
-			sql.begin = begin;
-			sql.reserve = reserve;
-		},
-	};
-}
 
 describeDb("two-slot transaction ownership", () => {
 	const fixture = managedFixture(2);

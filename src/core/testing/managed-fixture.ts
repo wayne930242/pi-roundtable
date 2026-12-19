@@ -8,7 +8,7 @@ import {
 	fauxToolCall,
 } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { SQL } from "bun";
+import { SQL, type TransactionSQL } from "bun";
 import { Type } from "typebox";
 import type { AgentRuntime } from "../contract/runtime.ts";
 import { compileSessionPlan } from "../domain/sessions.ts";
@@ -56,7 +56,7 @@ const stop = (card: Card) => ({
 	requestId: crypto.randomUUID(),
 });
 
-export function managedFixture(max?: number) {
+export function managedFixture(max?: number, task = false) {
 	const cleanup: (() => void)[] = [];
 	let db: ScratchDatabase;
 	let sql: SQL;
@@ -174,7 +174,18 @@ export function managedFixture(max?: number) {
 			},
 		]);
 		const queue = new ChannelQueue();
-		const key = `desk:${crypto.randomUUID()}` as const;
+		const conversationId = crypto.randomUUID();
+		const key = task
+			? (`agenttask:${conversationId}` as const)
+			: (`desk:${conversationId}` as const);
+		const agent = task
+			? {
+					name: "infra",
+					home: key,
+					session: key,
+					task: { conversationId, taskId: crypto.randomUUID() },
+				}
+			: undefined;
 		const confirmations = memoryHeldActions();
 		const source: Source = {
 			name: key,
@@ -222,6 +233,15 @@ export function managedFixture(max?: number) {
 				owner: { ...TEST_OWNER, id: "ada" },
 				dataDir: dir,
 				agentDir: dir,
+				agents: task
+					? {
+							workDir: join(dir, "agents"),
+							skills: () => [],
+							modelOf: () => ({ model: "faux/faux-1", thinking: "off" }),
+							turnChannel: ({ session }) => session,
+							runnerHome: ({ home }) => home,
+						}
+					: undefined,
 				modelRuntime,
 				model: { provider: "faux", id: "faux-1" },
 				thinking: "off",
@@ -273,6 +293,7 @@ export function managedFixture(max?: number) {
 				fauxAssistantMessage("Waiting."),
 			]);
 			const result = await live.runtime.runTurn({
+				agent,
 				channel: key,
 				selection: { id: "deliver", tools: [name], groups: [] },
 				text: "Deliver the bundle.",
@@ -321,7 +342,15 @@ export function managedFixture(max?: number) {
 					}),
 					fauxAssistantMessage("A reply."),
 				]);
+				if (task)
+					core.setResponses([
+						async () => {
+							await state.before();
+							return fauxAssistantMessage("Done.");
+						},
+					]);
 				const result = await live.runtime.runTurn({
+					agent,
 					channel: key,
 					speaker: ada,
 					byMessage: true,
@@ -337,3 +366,40 @@ export function managedFixture(max?: number) {
 	}
 }
 export { ada, press, required, sam, stop };
+
+// Hold or lose only the response of a real, successful COMMIT. Select the
+// transaction from the source callback, not by counting unrelated commits.
+export function commitReplies(sql: SQL) {
+	const replies = new WeakMap<TransactionSQL, () => Promise<void>>();
+	const begin = sql.begin;
+	const reserve = sql.reserve;
+	function intercept(client: SQL) {
+		client.begin = new Proxy(client.begin, {
+			async apply(start, context, [work]) {
+				let reply: (() => Promise<void>) | undefined;
+				const result = await Reflect.apply(start, context, [
+					async (tx: TransactionSQL) => {
+						const value = await work(tx);
+						reply = replies.get(tx);
+						return value;
+					},
+				]);
+				await reply?.();
+				return result;
+			},
+		});
+	}
+	intercept(sql);
+	sql.reserve = async (...args) => {
+		const client = await reserve.call(sql, ...args);
+		intercept(client);
+		return client;
+	};
+	return {
+		replies,
+		[Symbol.dispose]() {
+			sql.begin = begin;
+			sql.reserve = reserve;
+		},
+	};
+}
