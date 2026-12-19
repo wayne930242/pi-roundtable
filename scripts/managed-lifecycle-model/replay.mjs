@@ -81,6 +81,7 @@ try {
 			"--timeout",
 			"15000",
 			"./probes.test.mjs",
+			...(strict ? ["./src/core/runtime/managed-ownership.test.ts"] : []),
 			...["managed-approvals", "managed-races", "approval-operation-store"].map(
 				(name) => `./src/core/runtime/${name}.test.ts`,
 			),

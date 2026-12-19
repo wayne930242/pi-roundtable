@@ -3,6 +3,8 @@ EXTENDS Naturals, FiniteSets
 CONSTANTS Shape, Slots, Design, Fixes
 VARIABLES pc, gate, job, emitted
 
+\* "proposal" with all three fixes is the implemented design; "today" is bb2d9308.
+\* Reserve counts the lane from admission, before the decision pins its session.
 \* A = direct approval, first cold reader, or detail of open B while A's
 \* invocation is queued. Second reader: sibling detail, or list of the same B.
 Direct == Shape = "direct"

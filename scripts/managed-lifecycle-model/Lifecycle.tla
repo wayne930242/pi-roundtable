@@ -4,6 +4,7 @@ CONSTANTS Design, Fixes, Window, Failures, Restart, Loss, Repeat, Fault
 VARIABLES db, job, seen
 
 \* One already published durable operation. Owner and peer share db, not job.
+\* "proposal" with both fixes is the implemented design; "today" is bb2d9308.
 Fix(name) == Design = "proposal" /\ name \in Fixes
 Local == Window = "any"
 Active == db.phase \in {"queued", "dispatched", "stopping"}
@@ -81,8 +82,8 @@ Stop == /\ When /\ Stoppable /\ ~Orphan /\ ~seen.refused
            ELSE /\ seen' = [seen EXCEPT !.refused = TRUE]
                 /\ UNCHANGED db
         /\ UNCHANGED job
-\* COMMIT and this process's controller lookup are not atomic. Only the
-\* changing writer attempts abort; a repeated Stop returns the stored receipt.
+\* COMMIT and abort are not atomic. This model has one changing Stop.
+\* Concurrent owner retries also signal before replying, tested in Bun.
 Notify == /\ db.stop # "none" /\ seen.ack = "none"
           /\ LET sent == Local /\ job.handle /\ Fault # "drop"
              IN /\ seen' = [seen EXCEPT !.delivered = sent,
