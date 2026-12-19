@@ -249,10 +249,25 @@ export class TaskApi {
 						}
 					: owner,
 			);
-			const handoffs = (paged = false) => {
-				watchWork();
+			const handoffs = (paged = false, pin = true) => {
+				watchWork(pin);
 				if (!this.handoff) throw missing();
-				return new WorkHandoff(this.handoff, request, admission, book, paged);
+				return new WorkHandoff(
+					this.handoff,
+					request,
+					admission,
+					book,
+					paged,
+					pin ? "required" : "optional",
+				);
+			};
+			const conversation = {
+				owner,
+				book,
+				recheck,
+				veto,
+				handoffs: (pin = true) => handoffs(true, pin),
+				checkSession: sessionCheck(admission),
 			};
 			const pageAccess = {
 				book,
@@ -327,14 +342,7 @@ export class TaskApi {
 						request,
 						id,
 						[cid, "send"],
-						{
-							owner,
-							book,
-							watchWork,
-							veto,
-							recheck: checkCampaign,
-							checkSession: sessionCheck(admission),
-						},
+						{ ...conversation, recheck: checkCampaign },
 						action,
 					);
 				}
@@ -357,14 +365,12 @@ export class TaskApi {
 				)
 					return await handoffs().start(id, { recheck, veto });
 				if (!id || parts[3] !== "sessions") throw missing();
-				return await this.conversations.handle(request, id, parts.slice(4), {
-					owner,
-					book,
-					recheck,
-					veto,
-					watchWork,
-					checkSession: sessionCheck(admission),
-				});
+				return await this.conversations.handle(
+					request,
+					id,
+					parts.slice(4),
+					conversation,
+				);
 			}
 			// A write receipt also contains private history. The gate can close during commit.
 			const deliver = async (task: LedgerTask) => {
@@ -377,7 +383,9 @@ export class TaskApi {
 			};
 			if (request.method === "GET") {
 				if (id === "status")
-					return await taskStatus(book, this.directory, recheck);
+					return await taskStatus(book, this.directory, recheck, () =>
+						handoffs(false, false),
+					);
 				if (id !== undefined) {
 					const task = await book.get(id);
 					if (!task) throw missing();

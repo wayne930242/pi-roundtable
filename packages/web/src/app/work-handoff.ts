@@ -80,6 +80,17 @@ export async function workLogin(
 type RoomLink = Extract<TaskWorkSource, ArchivedSegment>;
 type TaskLink = Exclude<TaskWorkSource, ArchivedSegment>;
 
+/** A reserved link, saved message or status card does not prove dispatch. */
+export function needsSource(
+	task: TaskSummary,
+): task is TaskSummary & { work: { source: string } } {
+	return (
+		task.work?.source !== undefined &&
+		!task.work.initial &&
+		!task.admittedBranch
+	);
+}
+
 /** Scope all resolutions to a single admitted request. Never open a room or a task turn
  * to check a reference. Each call gets fresh grants; no lookup survives a confirmation. */
 export class WorkHandoff {
@@ -89,22 +100,27 @@ export class WorkHandoff {
 		private readonly admission: Authenticated,
 		private readonly book: TaskLedgerView,
 		private readonly paged = false,
+		// Browser downloads and the owner status feed also support cookie-only GETs.
+		private readonly pin: "required" | "optional" = "required",
 	) {}
 
 	async #rooms(links: RoomLink[], selection?: TaskWorkInput["selection"]) {
+		const allowed = new Map<RoomLink, SegmentRoom>();
 		const kind = links[0]?.kind;
-		if (!kind) return [];
+		if (!kind) return allowed;
 		const { host, rooms, log } = this.app;
 		const { request, admission } = this;
 		const policy = host.archivedHistory;
 		const active =
-			kind === "room" ? workAccess(host, rooms, request, admission) : undefined;
+			kind === "room"
+				? workAccess(host, rooms, request, admission, undefined, this.pin)
+				: undefined;
 		const archived =
 			kind === "archive" && policy?.owner === admission.visitor.principal.id
-				? archiveAccess(host, policy, request, admission)
+				? archiveAccess(host, policy, request, admission, this.pin)
 				: undefined;
 		const access = active ?? archived;
-		if (!access) return [];
+		if (!access) return allowed;
 		const scope = async (
 			final: boolean,
 		): Promise<ReadonlyMap<string, SegmentRoom>> => {
@@ -124,12 +140,17 @@ export class WorkHandoff {
 			);
 			const current = await scope(true);
 			access.veto();
-			return links.filter(
-				({ room, segment, generation }) =>
+			for (const link of links) {
+				const { room, segment, generation } = link;
+				const live = current.get(room);
+				if (
 					found.get(segment) === room &&
 					original.get(room)?.generation === generation &&
-					current.get(room)?.generation === generation,
-			);
+					live?.generation === generation
+				)
+					allowed.set(link, live);
+			}
+			return allowed;
 		} finally {
 			access.close();
 		}
@@ -139,6 +160,7 @@ export class WorkHandoff {
 		const first = links[0];
 		if (!first) return [];
 		if (selection) {
+			await this.requireTask(first.taskId);
 			let after: string | undefined;
 			do {
 				const page = await this.book.history(first.conversationId, {
@@ -153,7 +175,10 @@ export class WorkHandoff {
 				const picked = page.messages.find(
 					(message) => message.id === selection.message,
 				);
-				if (picked) return picked.text.includes(selection.text) ? [first] : [];
+				if (picked) {
+					await this.requireTask(first.taskId);
+					return picked.text.includes(selection.text) ? [first] : [];
+				}
 				after = page.next;
 			} while (after);
 			return [];
@@ -167,7 +192,9 @@ export class WorkHandoff {
 				: await this.book.list();
 		const sources = new Map<string, string>();
 		for (const task of tasks) {
-			if (!task) continue;
+			if (!task || !ids.has(task.id)) continue;
+			if (needsSource(task) && !(await this.#source(task.work.source)))
+				continue;
 			for (const session of task.sessions)
 				if (task.id === session.taskId)
 					sources.set(session.conversationId, task.id);
@@ -191,8 +218,8 @@ export class WorkHandoff {
 		}
 		return new Set<TaskWorkSource>([
 			...(await this.#ledger(ledger, selection)),
-			...(await this.#rooms(active, selection)),
-			...(await this.#rooms(archived, selection)),
+			...(await this.#rooms(active, selection)).keys(),
+			...(await this.#rooms(archived, selection)).keys(),
 		]);
 	}
 
@@ -214,18 +241,35 @@ export class WorkHandoff {
 		return source;
 	}
 
-	/** A campaign read needs no work fields or full task history. A draft still
-	 * depends on the original source, including a prepared or legacy task link. */
+	/** A task source may itself be a prepared draft. Stop at the first independent
+	 * parent, without exposing or copying any ancestor into the child's link. */
+	async #source(encoded: string) {
+		let link = await this.#link(encoded);
+		const seen = new Set<string>();
+		while (link?.kind === "task") {
+			if (seen.has(link.taskId)) return;
+			seen.add(link.taskId);
+			const scope = await this.book.workScope?.(
+				link.taskId,
+				link.conversationId,
+			);
+			if (!scope) return;
+			if (scope.draftSource === undefined) return true;
+			link = await this.#link(scope.draftSource);
+		}
+		if (!link) return;
+		const room = (await this.#rooms([link])).get(link);
+		if (room) return { link, room };
+	}
+
+	/** A campaign read needs no work fields or full task history. */
 	async requireTask(taskId: string) {
 		const scope = await this.book.workScope?.(taskId);
 		if (!scope) throw missing();
 		if (scope.draftSource === undefined) return;
-		const source = await this.#link(scope.draftSource);
-		if (!source) throw missing();
-		if (source.kind === "task") {
-			if (!(await this.book.workScope?.(source.taskId, source.conversationId)))
-				throw missing();
-		} else if (!(await this.#rooms([source])).length) throw missing();
+		const proof = await this.#source(scope.draftSource);
+		if (!proof) throw missing();
+		if (proof !== true) return proof;
 	}
 
 	async views(tasks: TaskSummary[]) {
@@ -237,14 +281,14 @@ export class WorkHandoff {
 		}
 		const allowed = await this.#readable([...sources.values()]);
 		const views = new Map<string, TaskWorkView>();
-		for (const { id, work, admittedBranch } of tasks) {
+		for (const task of tasks) {
+			const { id, work } = task;
 			if (!work) continue;
 			const view: TaskWorkView = {};
 			const source = sources.get(id);
 			if (source && allowed.has(source)) view.source = source;
 			// A draft still needs source access. Once started, the child is an independent task.
-			else if (work.source !== undefined && !work.initial && !admittedBranch)
-				continue;
+			else if (needsSource(task)) continue;
 			if (work.initial) {
 				const { version, assignmentVersion, agent, conversationId, document } =
 					work.initial;

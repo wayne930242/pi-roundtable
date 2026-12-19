@@ -31,6 +31,7 @@ export function archiveAccess(
 	policy: ArchivePolicy,
 	request: Request,
 	admission: Authenticated,
+	pin: "required" | "optional" = "required",
 ) {
 	const { owner } = policy;
 	const { actor, session, visitor, expiresAt } = admission;
@@ -43,7 +44,8 @@ export function archiveAccess(
 		(oidc
 			? !session || !admission.watchSession
 			: host.authMode !== "verifier" || session !== undefined) ||
-		request.headers.get("x-task-principal") !== encodeURIComponent(owner)
+		((pin === "required" || request.headers.has("x-task-principal")) &&
+			request.headers.get("x-task-principal") !== encodeURIComponent(owner))
 	)
 		throw notFound();
 	const { provider, subject } = actor;
