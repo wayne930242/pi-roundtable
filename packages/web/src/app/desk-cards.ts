@@ -1,5 +1,5 @@
 import type { ApprovedBy, PromptWait } from "pi-roundtable";
-import type { CardAnswer, PromptOutcome } from "../api-types.ts";
+import type { CardAnswer, PromptOutcome, RefusalCode } from "../api-types.ts";
 
 import type { Answerer, Ended, Open } from "./desk-types.ts";
 
@@ -31,6 +31,22 @@ export function answerOf(ended: Ended): CardAnswer | undefined {
 			...(ended.answer.note ? { note: ended.answer.note } : {}),
 		};
 	return undefined;
+}
+
+/** Never reinterpret a Yes that crossed grace as a late approval. */
+export async function immediateApproval(
+	open: Open,
+	check: NonNullable<Open["admitNow"]>,
+	by: Answerer,
+	current: () => boolean,
+): Promise<RefusalCode | undefined> {
+	try {
+		if ((await check(approvedBy(by))) !== true) return "forbidden";
+	} catch {
+		return "forbidden";
+	}
+	if (!current() || open.admitNow !== check) return "unknown_prompt";
+	open.end({ type: "approval", approved: true }, by);
 }
 
 /** Do not write a receipt until this particular press has been admitted. */

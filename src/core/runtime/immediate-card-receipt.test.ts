@@ -356,7 +356,7 @@ for (const surface of ["web", "discord", "live"] as const) {
 					grace: "pending",
 					decline: "declined",
 					expire: "expired",
-				};
+				} as const;
 				expect(await result).toBe(
 					event === "grace" || event === "decline" || event === "expire"
 						? outcome[event]

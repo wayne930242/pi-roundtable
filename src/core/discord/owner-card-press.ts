@@ -70,6 +70,21 @@ export function lateApproval(
 	};
 }
 
+/** A check that loses the race with grace cannot stand in for a late press. */
+async function immediateApproval(
+	card: OpenCard,
+	check: NonNullable<OpenCard["admitNow"]>,
+	by: Answerer,
+) {
+	if (!card.isOpen() || card.admitNow !== check) return false;
+	try {
+		if ((await check(by.approver && { ...by.approver })) !== true) return false;
+	} catch {
+		return false;
+	}
+	return card.admitNow === check && card.end("approved", by);
+}
+
 /**
  * Approve or Decline on an approval card. The press is deferred before the audience and the
  * approver are read, which may take a while; someone else is told so and the card is unchanged.
@@ -83,6 +98,7 @@ export async function answerApproval(
 	logger: Logger,
 ): Promise<void> {
 	if (!interaction.isButton()) return;
+	const check = approved && card.admitNow;
 	await interaction.deferUpdate();
 	if (!(await card.audience.allows(user))) {
 		await interaction.followUp(ephemeral(card.audience.refusal));
@@ -95,8 +111,9 @@ export async function answerApproval(
 			})
 		: undefined;
 	const answerer = approver ? { ...by, approver } : by;
-	const accepted =
-		approved && card.approveLate
+	const accepted = check
+		? await immediateApproval(card, check, answerer)
+		: approved && card.approveLate
 			? await card.approveLate(answerer)
 			: card.end(approved ? "approved" : "declined", answerer);
 	// A denied press leaves the card open. Another press or withdrawal can also win during admission.

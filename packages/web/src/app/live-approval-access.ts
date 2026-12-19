@@ -27,6 +27,10 @@ export async function withLiveAccess<T>(
 	admission: LiveAdmission,
 	rooms: ReadonlySet<ChannelKey>,
 	use: (who: Answerer, readable: ReadonlySet<ChannelKey>) => T,
+	admit?: (
+		who: Answerer,
+		readable: ReadonlySet<ChannelKey>,
+	) => Promise<boolean>,
 ): Promise<T | undefined> {
 	const { who, session, expiresAt } = admission;
 	const { actor, principalId, speakerId } = who;
@@ -102,6 +106,10 @@ export async function withLiveAccess<T>(
 			);
 			const fresh = await identify();
 			if (!fresh || !sameCardViewer(viewer, fresh)) return;
+			// Keep the watches through admission, then recheck the login, gate and room
+			// before the synchronous claim, just as for every other live decision.
+			if (pass === 0 && admit && (veto() || !(await admit(viewer, readable))))
+				return;
 		}
 		if (!veto()) return use({ ...viewer, actor }, readable);
 	} catch {

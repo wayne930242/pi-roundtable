@@ -1,5 +1,6 @@
 import type { ChannelKey } from "pi-roundtable";
 import type { PromptFrame, PromptOutcome, RefusalCode } from "../api-types.ts";
+import { approvedBy } from "./desk-cards.ts";
 import type { Answerer, Open } from "./desk-types.ts";
 import {
 	type LiveAdmission,
@@ -213,6 +214,7 @@ export class LiveApprovals {
 	): Promise<LiveReceipt | undefined> {
 		const guard = this.#guard(ref);
 		if (!guard) return;
+		const check = approved && this.#open.get(ref)?.admitNow;
 		return withLiveAccess(
 			this.#host,
 			admission,
@@ -229,6 +231,17 @@ export class LiveApprovals {
 				const ended = this.#closed.get(ref);
 				return ended && { ...ended.receipt };
 			},
+			check
+				? async (who, readable) => {
+						const eligible = this.#eligible(ref, who, readable);
+						if (!eligible) return false;
+						if ("receipt" in eligible) return true;
+						return (
+							eligible.live.generation === generation &&
+							(await check(approvedBy(who))) === true
+						);
+					}
+				: undefined,
 		);
 	}
 }

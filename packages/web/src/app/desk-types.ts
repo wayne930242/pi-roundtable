@@ -1,5 +1,6 @@
 import type {
 	ActorFacts,
+	ApprovalOptions,
 	ChannelKey,
 	Logger,
 	OwnerAnswer,
@@ -78,6 +79,8 @@ export interface Open {
 		requestId?: string,
 		checkedText?: string,
 	): void;
+	/** Only while its turn is still waiting, for both native and live presses. */
+	admitNow?: ApprovalOptions["admitNow"];
 	/** A late Yes that must be checked before closing or recording a receipt. */
 	approveLate?(by: Answerer): Promise<RefusalCode | undefined>;
 	/** Ends the card without an answer, as a stopped turn does. */
@@ -100,6 +103,7 @@ export interface Card<T> {
 	admits(from: Answerer): boolean;
 	/** The turn's result for an answer given while it still waits. */
 	valueOf(ended: Ended): T;
+	admitNow?: ApprovalOptions["admitNow"];
 	/** A hook before an approval resolves `approved`. */
 	approved?(by: Answerer, prompt: string): void;
 	approveLate?: PromptWait["approveLate"];

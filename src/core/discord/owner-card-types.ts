@@ -1,6 +1,7 @@
 import type { TextDisplayBuilder } from "discord.js";
 import type { InboundMessage } from "../contract/channels.ts";
 import type {
+	ApprovalOptions,
 	ApprovedBy,
 	OwnerQuestion,
 	PromptWait,
@@ -82,6 +83,8 @@ export interface OpenCard {
 	 * already, answered by another press or withdrawn by its plugin, and this answer changed nothing.
 	 */
 	end(value: unknown, by: Answerer, checkedText?: string): boolean;
+	/** Cleared at grace. An outstanding immediate check may not become a late approval. */
+	admitNow?: ApprovalOptions["admitNow"];
 	/** Installed at grace for a Yes that needs fresh admission before the card can close. */
 	approveLate?(by: Answerer): Promise<boolean>;
 	/**
@@ -140,6 +143,7 @@ export interface CardSpec<T> {
 		/** The turn's own grace period, in ms, in place of the cards' `graceMs`; see `PromptWait.graceMs`. */
 		graceMs?: number;
 	};
+	admitNow?: ApprovalOptions["admitNow"];
 	/** Hears who approved the card, before it resolves approved in its turn. */
 	approved?(by: Answerer, prompt: string): void;
 }
