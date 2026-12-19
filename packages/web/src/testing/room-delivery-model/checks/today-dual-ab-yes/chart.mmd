@@ -1,5 +1,5 @@
 ---
-title: "房間收訊順序"
+title: "Room delivery order"
 ---
 stateDiagram-v2
   state "Legend" as legend {
@@ -8,35 +8,35 @@ stateDiagram-v2
   }
   class lg0 breaks
   class lg1 bugPath
-  s0: 甲乙均已訂閱
-  s1: 尚未發送 甲查核中 乙查核中
-  s2: 已發卡片 甲查核中 乙查核中
-  s3: 已發兩則 甲查核中 乙查核中
-  s4: 已發兩則 甲可讀未收 乙查核中
-  s5: 已發兩則 甲查核中 乙可讀未收
-  s6: 已發兩則 甲準備卡片 乙查核中
-  s7: 已發兩則 甲可讀未收 乙可讀未收
-  s8: 已發兩則 甲收到卡片 乙查核中
-  s9: 已發兩則 甲準備卡片 乙可讀未收
-  s10: 已發兩則 甲收到卡片 乙可讀未收
-  s11: 已發兩則 甲收到卡片 乙準備卡片
-  s12: 已發兩則 甲收到卡片 乙收到卡片
-  s13: 已發兩則 甲收到兩則 乙收到兩則
+  s0: Both readers subscribed
+  s1: Nothing published. A awaits access. B awaits access
+  s2: Card published. A awaits access. B awaits access
+  s3: Both published. A awaits access. B awaits access
+  s4: Both published. A can read but has nothing. B awaits access
+  s5: Both published. A awaits access. B can read but has nothing
+  s6: Both published. A awaits rendering. B awaits access
+  s7: Both published. A can read but has nothing. B can read but has nothing
+  s8: Both published. A has the card. B awaits access
+  s9: Both published. A awaits rendering. B can read but has nothing
+  s10: Both published. A has the card. B can read but has nothing
+  s11: Both published. A has the card. B awaits rendering
+  s12: Both published. A has the card. B has the card
+  s13: Both published. A has both. B has both
   [*] --> s0
-  s0 --> s1: 兩人分別查核
-  s1 --> s2: 發卡片
-  s2 --> s3: 接著發訊息
-  s3 --> s4: 甲可繼續閱讀
-  s3 --> s5: 乙可繼續閱讀
-  s4 --> s6: 準備甲的卡片
-  s5 --> s7: 甲可繼續閱讀
-  s6 --> s8: 甲的卡片準備完成
-  s7 --> s9: 準備甲的卡片
-  s8 --> s10: 乙可繼續閱讀
-  s9 --> s10: 甲的卡片準備完成
-  s10 --> s11: 準備乙的卡片
-  s11 --> s12: 乙的卡片準備完成
-  s12 --> s13: 傳送後續訊息
+  s0 --> s1: Check both readers separately
+  s1 --> s2: Publish the card
+  s2 --> s3: Publish the next message
+  s3 --> s4: A can still read
+  s3 --> s5: B can still read
+  s4 --> s6: Render the card for A
+  s5 --> s7: A can still read
+  s6 --> s8: Card ready for A
+  s7 --> s9: Render the card for A
+  s8 --> s10: B can still read
+  s9 --> s10: Card ready for A
+  s10 --> s11: Render the card for B
+  s11 --> s12: Card ready for B
+  s12 --> s13: Send the next message
   classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
   class s0 bugPath
   class s1 bugPath

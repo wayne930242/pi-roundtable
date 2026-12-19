@@ -1,4 +1,4 @@
-// Standalone: intentionally red on the old implementation. Not a bun test file.
+// Strict by default. --baseline checks the exact failures on the historical implementation.
 import { equal, fail, deepStrictEqual as same } from "node:assert/strict";
 import { parseArgs } from "node:util";
 import { OwnerDesk } from "../../app/desk.ts";
@@ -130,7 +130,8 @@ async function run(order, revoked, scenario) {
 		}
 		if (id === "room") registry.rooms.changed(room);
 		else registry.rooms.accessChanged(id);
-		for (const who of ids) equal(ready(who), false, "撤權必須同步生效");
+		for (const who of ids)
+			equal(ready(who), false, "Invalidation must take effect synchronously");
 		return result;
 	}
 	try {
@@ -203,7 +204,7 @@ async function run(order, revoked, scenario) {
 					? [{ frame: { type: "room_changed", room }, subscribed: false }]
 					: [],
 			},
-			"只在撤權並移除訂閱後，直接通知原連線一次",
+			"Notify the original socket directly once, only after removing a revoked subscription",
 		);
 		directNotices += controls.b.length;
 		checks++;
@@ -263,7 +264,7 @@ for (const order of ["ba", "ab"]) {
 				else if (mode === "settled") same(before, pair);
 				else
 					expectFrames(
-						`${mode} ${order} ${allow}: ${first === "a" ? "甲不必等乙" : "乙不必等甲"}`,
+						`${mode} ${order} ${allow}: ${first === "a" ? "A must not wait for B" : "B must not wait for A"}`,
 						before,
 						pair,
 						order[0] === first ? ["host_card"] : [],
@@ -326,7 +327,7 @@ for (const leave of ["unsubscribe", "disconnect", "later", "rejoin"]) {
 		if (leave === "later") await f.membership("subscribe");
 		if (leave === "rejoin")
 			expectFrames(
-				"重新訂閱不能收到舊訂閱的卡片",
+				"A new subscription must not receive the previous subscription's card",
 				f.frames.b,
 				[],
 				["host_card"],
@@ -341,4 +342,4 @@ equal(checks, 26);
 equal(directNotices, 10);
 if (baseline) equal(failures.length, 11);
 else if (failures.length)
-	throw new AggregateError(failures, "房間收訊規則未通過");
+	throw new AggregateError(failures, "Room delivery rules failed");

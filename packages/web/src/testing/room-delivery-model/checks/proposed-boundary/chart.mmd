@@ -1,23 +1,23 @@
 ---
-title: "房間收訊順序"
+title: "Room delivery order"
 ---
 stateDiagram-v2
-  s0: 已訂閱
-  s1: 已發卡片
-  s2: 房間變更後查核中
-  s3: 準備卡片中
-  s4: 收到卡片
-  s5: 已撤權
-  s6: 已恢復閱讀
-  s7: 收到卡片及變更通知
+  s0: Subscribed
+  s1: Card published
+  s2: Checking access after a room change
+  s3: Rendering the card
+  s4: Card received
+  s5: Access revoked
+  s6: Access restored
+  s7: Card and change notice received
   [*] --> s0
-  s0 --> s1: 發卡片
-  s1 --> s2: 房間變更
-  s1 --> s3: 準備卡片
-  s2 --> s5: 不再可讀
-  s2 --> s6: 可繼續閱讀
-  s3 --> s4: 卡片準備完成
-  s3 --> s2: 房間變更
-  s4 --> s2: 房間變更
-  s6 --> s7: 通知房間變更
-  s2 --> s7: 可繼續閱讀
+  s0 --> s1: Publish the card
+  s1 --> s2: Change the room
+  s1 --> s3: Render the card
+  s2 --> s5: Reader loses access
+  s2 --> s6: Reader can still read
+  s3 --> s4: Card ready
+  s3 --> s2: Change the room
+  s4 --> s2: Change the room
+  s6 --> s7: Send the change notice
+  s2 --> s7: Reader can still read

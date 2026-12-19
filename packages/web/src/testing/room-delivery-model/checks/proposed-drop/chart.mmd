@@ -1,20 +1,20 @@
 ---
-title: "房間收訊順序"
+title: "Room delivery order"
 ---
 stateDiagram-v2
-  s0: 已訂閱
-  s1: 查核中
-  s2: 卡片待送
-  s3: 提問待送
-  s4: 提問及關閉通知待送
-  s5: 已取消訂閱
-  s6: 已斷線
-  s7: 已撤權
+  s0: Subscribed
+  s1: Checking access
+  s2: Card pending
+  s3: Prompt pending
+  s4: Prompt and close notice pending
+  s5: Unsubscribed
+  s6: Disconnected
+  s7: Access revoked
   [*] --> s0
-  s0 --> s1: 重新查核
-  s1 --> s2: 發卡片
-  s2 --> s3: 提出問題
-  s3 --> s4: 關閉提問
-  s4 --> s5: 取消訂閱
-  s4 --> s6: 斷線
-  s5 --> s7: 不再可讀
+  s0 --> s1: Recheck access
+  s1 --> s2: Publish the card
+  s2 --> s3: Open the prompt
+  s3 --> s4: Close the prompt
+  s4 --> s5: Unsubscribe
+  s4 --> s6: Disconnect
+  s5 --> s7: Reader loses access

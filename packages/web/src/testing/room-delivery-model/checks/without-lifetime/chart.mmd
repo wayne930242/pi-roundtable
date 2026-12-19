@@ -1,5 +1,5 @@
 ---
-title: "房間收訊順序"
+title: "Room delivery order"
 ---
 stateDiagram-v2
   state "Legend" as legend {
@@ -8,22 +8,22 @@ stateDiagram-v2
   }
   class lg0 breaks
   class lg1 bugPath
-  s0: 已訂閱
-  s1: 已發卡片
-  s2: 準備卡片中
-  s3: 收到卡片
-  s4: 已取消訂閱
-  s5: 已斷線
-  s6: 已重新訂閱
-  s7: 新訂閱收到舊卡片
+  s0: Subscribed
+  s1: Card published
+  s2: Rendering the card
+  s3: Card received
+  s4: Unsubscribed
+  s5: Disconnected
+  s6: Subscribed again
+  s7: New subscription got the old card
   [*] --> s0
-  s0 --> s1: 發卡片
-  s1 --> s2: 準備卡片
-  s2 --> s3: 卡片準備完成
-  s2 --> s4: 取消訂閱
-  s2 --> s5: 斷線
-  s4 --> s6: 同一連線重新訂閱
-  s6 --> s7: 卡片準備完成
+  s0 --> s1: Publish the card
+  s1 --> s2: Render the card
+  s2 --> s3: Card ready
+  s2 --> s4: Unsubscribe
+  s2 --> s5: Disconnect
+  s4 --> s6: Subscribe again on the same socket
+  s6 --> s7: Card ready
   classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
   class s0 bugPath
   class s1 bugPath

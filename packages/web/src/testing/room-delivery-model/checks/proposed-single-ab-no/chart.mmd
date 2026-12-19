@@ -1,26 +1,26 @@
 ---
-title: "房間收訊順序"
+title: "Room delivery order"
 ---
 stateDiagram-v2
-  s0: 甲乙均已訂閱
-  s1: 尚未發送 甲可讀未收 乙查核中
-  s2: 已發卡片 甲可讀未收 乙查核中
-  s3: 已發兩則 甲可讀未收 乙查核中
-  s4: 已發卡片 甲準備卡片 乙查核中
-  s5: 已發卡片 甲收到卡片 乙查核中
-  s6: 已發兩則 甲準備卡片 乙查核中
-  s7: 已發兩則 甲收到卡片 乙查核中
-  s8: 已發兩則 甲收到兩則 乙查核中
-  s9: 已發兩則 甲收到兩則 乙已撤權
+  s0: Both readers subscribed
+  s1: Nothing published. A can read but has nothing. B awaits access
+  s2: Card published. A can read but has nothing. B awaits access
+  s3: Both published. A can read but has nothing. B awaits access
+  s4: Card published. A awaits rendering. B awaits access
+  s5: Card published. A has the card. B awaits access
+  s6: Both published. A awaits rendering. B awaits access
+  s7: Both published. A has the card. B awaits access
+  s8: Both published. A has both. B awaits access
+  s9: Both published. A has both. B lost access
   [*] --> s0
-  s0 --> s1: 只查核乙
-  s1 --> s2: 發卡片
-  s2 --> s3: 接著發訊息
-  s2 --> s4: 準備甲的卡片
-  s3 --> s6: 準備甲的卡片
-  s4 --> s5: 甲的卡片準備完成
-  s4 --> s6: 接著發訊息
-  s5 --> s7: 接著發訊息
-  s6 --> s7: 甲的卡片準備完成
-  s7 --> s8: 傳送後續訊息
-  s8 --> s9: 乙不再可讀
+  s0 --> s1: Check only B
+  s1 --> s2: Publish the card
+  s2 --> s3: Publish the next message
+  s2 --> s4: Render the card for A
+  s3 --> s6: Render the card for A
+  s4 --> s5: Card ready for A
+  s4 --> s6: Publish the next message
+  s5 --> s7: Publish the next message
+  s6 --> s7: Card ready for A
+  s7 --> s8: Send the next message
+  s8 --> s9: B loses access

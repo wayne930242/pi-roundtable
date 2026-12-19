@@ -5,12 +5,12 @@ The chart does not draw 2 steps that stay in one chart state.
 
 ## NoRevival breaks
 The shortest path has 5 steps:
-0. 已訂閱
-1. 發卡片: 已發卡片
-2. 準備卡片: 準備卡片中
-3. 取消訂閱: 已取消訂閱
-4. 同一連線重新訂閱: 已重新訂閱
-5. 卡片準備完成: 新訂閱收到舊卡片
+0. Subscribed
+1. Publish the card: Card published
+2. Render the card: Rendering the card
+3. Unsubscribe: Unsubscribed
+4. Subscribe again on the same socket: Subscribed again
+5. Card ready: New subscription got the old card
 
 ## Rules that hold
 VetoNow, LatestWins, GrantedAtSend, HostOrder, DeskOrder, HostDrained, DeskDrained

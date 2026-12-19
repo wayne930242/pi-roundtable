@@ -5,12 +5,12 @@ The chart does not draw 1 steps that stay in one chart state.
 
 ## HostDrained breaks
 The shortest path has 5 steps:
-0. 甲乙均已訂閱
-1. 只查核乙: 尚未發送 甲可讀未收 乙查核中
-2. 發卡片: 已發卡片 甲可讀未收 乙查核中
-3. 準備甲的卡片: 已發卡片 甲準備卡片 乙查核中
-4. 接著發訊息: 已發兩則 甲準備卡片 乙查核中
-5. 甲的卡片準備完成: 已發兩則 甲收到卡片 乙查核中
+0. Both readers subscribed
+1. Check only B: Nothing published. A can read but has nothing. B awaits access
+2. Publish the card: Card published. A can read but has nothing. B awaits access
+3. Render the card for A: Card published. A awaits rendering. B awaits access
+4. Publish the next message: Both published. A awaits rendering. B awaits access
+5. Card ready for A: Both published. A has the card. B awaits access
 
 ## Rules that hold
 VetoNow, LatestWins, GrantedAtSend, NoRevival, HostOrder, DeskOrder, DeskDrained

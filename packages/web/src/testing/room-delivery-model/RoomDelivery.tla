@@ -8,7 +8,9 @@ CONSTANTS Design, Fixes, Family, Order, Allow,
 \* signal shares the room_changed wire type but is checked separately in replay.
 VARIABLES host, desk, reader, emitted
 
-\* Order is Sockets.each traversal (insertion into the open set), not subscribe time.
+\* Order is socket traversal (insertion into the open set), not subscribe time.
+\* Keep the snapshot names: today is the historical room chain at 18dc480e;
+\* proposed with all three fixes is the implemented subscription queue.
 People == IF Order = "b" THEN {"b"} ELSE {"a", "b"}
 First == IF Order = "ab" THEN "a" ELSE "b"
 Pair == Family \in {"single", "dual"}
@@ -63,8 +65,8 @@ Replace ==
     /\ Family \in {"replace", "mixed"} /\ reader["b"].latest = 1 /\ reader["b"].hold
     /\ One("b", Invalidate(reader["b"])) /\ UNCHANGED <<host, desk>>
 
-\* One card and at most one later frame. Store I/O succeeds. The shared
-\* service looks up the stored card once, then iterates targets in Set order.
+\* One card and at most one later frame. Store I/O succeeds. The old service
+\* looked up the card by id. The new one queues the row returned by the write.
 Card ==
     /\ host = <<>>
     /\ Overlap \/ Family \in {"rejoin", "mixed"} \/ reader["b"].latest = 1
@@ -74,8 +76,8 @@ Post ==
     /\ Len(host) = 1 /\ host' = Append(host, "message")
     /\ Write(reader) /\ UNCHANGED desk
 
-\* afterRoomRefresh before access.of/cardView. Only the current target may
-\* begin on the shared chain. A removed/denied target is skipped.
+\* Each subscription can start rendering on a current grant. On the old
+\* shared chain only the current target could begin. Skip removed targets.
 CanBegin(p) ==
     /\ Len(host) > 0 /\ reader[p].phase = "new" /\ ~reader[p].hold
     /\ Split \/ p = First \/ reader[First].phase = "done"
@@ -93,8 +95,8 @@ Finish(p) ==
        IN One(p, IF Fixed("lifetime") /\ r.life # 1 THEN r ELSE Send(r, card, <<>>))
     /\ UNCHANGED <<host, desk>>
 
-\* Today the next broadcast runs once all targets have returned from the
-\* card loop. A proposed lane only waits on its own card. Removing FIFO lets
+\* The old room chain broadcasts once all targets return from the card
+\* loop. Each subscription now waits only on its own card. Removing FIFO lets
 \* the synchronous message overtake an unfinished render in that lane.
 CanTail(p) ==
     /\ Len(host) = 2 /\ ~reader[p].tail
@@ -130,7 +132,7 @@ Reply(p, n, result) ==
          [] OTHER -> TRUE
     /\ One(p, Answer(reader[p], n, result)) /\ UNCHANGED <<host, desk>>
 
-\* Ordinary desk broadcasts do not use the host's chain. Only the open and
+\* Ordinary desk broadcasts do not use the host queue. Only the open and
 \* close of this one prompt have a specified order relative to each other.
 Prompt ==
     /\ Overlap \/ (Family = "small" /\ Len(host) = 2) \/ (Family = "drop" /\ Len(host) = 1)
