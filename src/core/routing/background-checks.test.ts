@@ -74,6 +74,117 @@ const turn = (
 	text: "reminder",
 });
 
+describe("scheduled approval routing", () => {
+	const kai = { principalId: "p_kai", id: "kai", name: "Kai" };
+	const approval: NonNullable<BackgroundTurn["approval"]> = {
+		proof: "source-1",
+		occasion: { kind: "schedule", proof: "claim-1" },
+		producer: {
+			begin() {
+				throw new Error("only the turn runner begins an origin");
+			},
+		},
+	};
+	const bound = { ...turn(kai, "owner"), approval };
+
+	function setup() {
+		const ran: (Speaker | undefined)[] = [];
+		const checked: Speaker[] = [];
+		const received: BackgroundTurn[] = [];
+		let owner = "legacy";
+		const queue = new ChannelQueue();
+		const legacy: ChannelClaim = {
+			...recordingClaim(ran),
+			name: "agent-server",
+			owns: () => owner === "legacy",
+			backgroundRefusal: ({ speaker }) => {
+				checked.push(speaker);
+				return undefined;
+			},
+		};
+		const trusted = {
+			...recordingClaim(ran),
+			owns: () => owner === "trusted",
+			backgroundWithApproval: async (given: BackgroundTurn) => {
+				received.push(given);
+				return { status: "ran" } as const;
+			},
+		};
+		const router = new ChannelRouter({
+			claims: [legacy, trusted],
+			queue,
+			principals,
+			logger: silentLogger(),
+			targets: (name) => ({ name, label: () => "Main" }),
+		});
+		return {
+			router,
+			queue,
+			ran,
+			checked,
+			received,
+			own: (name: string) => {
+				owner = name;
+			},
+		};
+	}
+
+	for (const owner of ["legacy", "none"]) {
+		test(`${owner}: no approval precheck`, async () => {
+			const h = setup();
+			h.own(owner);
+			expect(await h.router.runsAs(bound)).toMatchObject({
+				skipped: expect.any(String),
+			});
+			expect(h.checked).toEqual([]);
+		});
+		test(`${owner}: no approval dispatch or fallback`, async () => {
+			const h = setup();
+			h.own(owner);
+			expect((await h.router.background(bound)).status).toBe("skipped");
+			expect(h.ran).toEqual([]);
+			expect(h.checked).toEqual([]);
+		});
+	}
+
+	test("a successful precheck cannot outlive ownership in the queue", async () => {
+		const h = setup();
+		h.own("trusted");
+		expect(await h.router.runsAs(bound)).toMatchObject({
+			speaker: { tier: "member" },
+		});
+		const gate = Promise.withResolvers<void>();
+		const first = h.queue.run(bound.channel, () => gate.promise);
+		const pending = h.router.background(bound);
+		h.own("legacy");
+		gate.resolve();
+		await first;
+		expect((await pending).status).toBe("skipped");
+		expect(h.received).toEqual([]);
+		expect(h.ran).toEqual([]);
+	});
+
+	test("only the explicit handler gets the binding, once, with the capped speaker", async () => {
+		const h = setup();
+		h.own("trusted");
+		expect(await h.router.background(bound)).toEqual({ status: "ran" });
+		expect(h.received).toEqual([
+			{ ...bound, speaker: { ...kai, tier: "member" } },
+		]);
+		expect(h.received[0]?.approval).toBe(approval);
+		expect(h.ran).toEqual([]);
+	});
+
+	test("unbound work still calls the legacy handler", async () => {
+		const h = setup();
+		expect(await h.router.background(turn(kai, "owner"))).toEqual({
+			status: "ran",
+		});
+		expect(h.checked).toEqual([{ ...kai, tier: "member" }]);
+		expect(h.ran).toEqual(h.checked);
+	});
+});
+
 describe("ChannelRouter checking whom a background turn runs as", () => {
 	test("a turn runs as its author's principal, at its tier or theirs, whichever is lower, under the name and id it carries", async () => {
 		const ran: (Speaker | undefined)[] = [];
