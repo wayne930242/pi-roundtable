@@ -15,6 +15,8 @@ import type {
 } from "../plugin-api/managed-approvals.ts";
 import { InvalidOperation } from "./approval-record.ts";
 
+type ActiveTool = AgentSession["agent"]["state"]["tools"][number];
+
 interface Declaration {
 	owner: SessionTool;
 	snapshot: SessionTool["snapshot"];
@@ -140,7 +142,9 @@ export class ManagedInstallations {
 		string,
 		(session: AgentSession, owner: SessionTool) => boolean
 	>();
-	readonly #executors = new Map<string, () => boolean>();
+	// Pi rebuilds *all* execution wrappers for an unrelated registration. Pin
+	// each wrapper's executable by identity, never the first wrapper by name.
+	readonly #executors = new WeakMap<ActiveTool, ActiveTool["execute"]>();
 	observe(
 		owner: SessionTool,
 		original: ToolDefinition,
@@ -161,32 +165,36 @@ export class ManagedInstallations {
 				original.prepareArguments === prepareArguments &&
 				session.getToolDefinition(name) === installed &&
 				installed.execute === scoped &&
-				installed.prepareArguments === prepareArguments,
+				installed.prepareArguments === prepareArguments &&
+				this.#intact(session, installed),
 		);
 	}
 	pin(session: AgentSession) {
 		for (const tool of session.agent.state.tools) {
-			const { name, execute, prepareArguments } = tool;
-			if (!this.#definitions.has(name)) continue;
-			this.#executors.set(name, () => {
-				const active = session.agent.state.tools.find(
-					(entry) => entry.name === name,
-				);
-				return (
-					!active ||
-					(active.execute === execute &&
-						active.prepareArguments === prepareArguments)
-				);
-			});
+			if (this.#definitions.has(tool.name))
+				this.#executors.set(tool, tool.execute);
 		}
+	}
+	#intact(session: AgentSession, installed: ToolDefinition) {
+		const active = session.agent.state.tools.find(
+			(entry) => entry.name === installed.name,
+		);
+		if (!active) return true;
+		if (
+			active.prepareArguments !== installed.prepareArguments ||
+			active.parameters !== installed.parameters
+		)
+			return false;
+		if (!this.#executors.has(active))
+			this.#executors.set(active, active.execute);
+		return this.#executors.get(active) === active.execute;
 	}
 	path(session: AgentSession, name: string, expected: Declaration) {
 		const path = session.getAllTools().find((tool) => tool.name === name)
 			?.sourceInfo.path;
 		if (
 			path === expected.path &&
-			this.#definitions.get(name)?.(session, expected.owner) &&
-			this.#executors.get(name)?.()
+			this.#definitions.get(name)?.(session, expected.owner)
 		)
 			return path;
 	}
