@@ -291,6 +291,58 @@ describeDb("one owner schedule, original private reply only", () => {
 		expect(h.posts).toHaveLength(1);
 		await h.schedules.stop();
 	});
+	for (const race of [false, true]) {
+		test(`the original button survives a DM lookup outage during another publication${race ? " and races Web" : ""}`, async () => {
+			const h = await host();
+			try {
+				const { post, refs } = await h.issue();
+				await post();
+				const approve = h.button("approve");
+				const key = required(refs[0]);
+				const info = h.surface.channelInfo;
+				const read = h.service.read.bind(h.service);
+				const failed = Promise.withResolvers<void>();
+				const fault = new Error("DM lookup unavailable");
+				h.surface.channelInfo = async () => {
+					throw fault;
+				};
+				h.service.read = async (admission, ref) => {
+					try {
+						return await read(admission, ref);
+					} catch (error) {
+						// Let the failed watcher's promise chain settle before recovery.
+						if (error === fault && ref === key.ref)
+							setImmediate(failed.resolve);
+						throw error;
+					}
+				};
+				await h.f.issue();
+				await failed.promise;
+				h.surface.channelInfo = info;
+				h.service.read = read;
+				const card = required(await h.service.read(h.web, key.ref));
+				expect(card.phase).toBe("open");
+				expect(h.button("approve")).toBe(approve);
+				const models = h.f.state.models;
+				await Promise.all([
+					h.click(approve),
+					race && h.service.decide(h.web, press(card)),
+				]);
+				await h.click(approve);
+				await h.drain();
+				expect(h.f.effects).toHaveLength(1);
+				if (!race)
+					expect(h.f.effects[0]?.turn.approvedBy?.speakerId).toBe(ownerId);
+				expect((await h.service.read(h.web, key.ref))?.decision?.choice).toBe(
+					"approve",
+				);
+				expect(h.f.state.models).toBe(models);
+				expect(h.posts).toHaveLength(1);
+			} finally {
+				await h.schedules.stop();
+			}
+		});
+	}
 	test("only the prepared original private schedule can begin once", async () => {
 		const h = await host();
 		const input = h.input();
