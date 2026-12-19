@@ -356,8 +356,8 @@ describeDb("managed approvals in real Pi sessions", () => {
 		await f.say(true);
 		expect(f.effects).toHaveLength(0);
 		expect((await f.service().list(sam)).map((c) => c.ref)).toEqual([
-			a?.ref,
-			b?.ref,
+			required(a).ref,
+			required(b).ref,
 		]);
 		expect(f.runtime().pendingConfirmation(f.key)?.calls).toHaveLength(1);
 		await f.service().decide(sam, press(required(a), "decline"));
@@ -392,7 +392,6 @@ describeDb("managed approvals in real Pi sessions", () => {
 		try {
 			await waiting.promise;
 			expect(f.runtime().stop(f.key)).toBe(true);
-			await Bun.sleep(10);
 			expect(stopped).toBe(true);
 		} finally {
 			end.resolve();
@@ -404,8 +403,8 @@ describeDb("managed approvals in real Pi sessions", () => {
 	test("a native prompt never comes back after a restart or gains a new deadline", async () => {
 		const f = await fixture();
 		const deadline = Date.now() + 800;
-		f.state.grace = async () => ({
-			prompt: "native:one",
+		f.state.grace = async ({ occurrence }) => ({
+			prompt: `native:${occurrence}`,
 			expiresAt: deadline,
 			published: () => {},
 			close: () => {},
