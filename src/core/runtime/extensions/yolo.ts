@@ -99,7 +99,7 @@ export function yoloApprover(seams: YoloSeams): AutoApprover {
 			ids.some((each) => allow.has(each))
 		);
 	};
-	return (call: HeldCall, { speakerOnly }): ApprovedBy | undefined => {
+	return (call: HeldCall, { speakerOnly, preview }): ApprovedBy | undefined => {
 		if (!modes.peek(channel).yolo) return undefined;
 		if (speaker.tier !== "owner" || speaker.principalId === SYSTEM_PRINCIPAL)
 			return undefined;
@@ -107,14 +107,15 @@ export function yoloApprover(seams: YoloSeams): AutoApprover {
 		const classes = call.holdClasses;
 		if (!classes || classes.length === 0 || !classes.every(approves))
 			return undefined;
-		modes.autoApproved({
-			channel,
-			tool: call.tool,
-			action: call.action,
-			classes: [...classes],
-			principalId: speaker.principalId,
-			at: (seams.now ?? (() => new Date()))(),
-		});
+		if (!preview)
+			modes.autoApproved({
+				channel,
+				tool: call.tool,
+				action: call.action,
+				classes: [...classes],
+				principalId: speaker.principalId,
+				at: (seams.now ?? (() => new Date()))(),
+			});
 		return {
 			principalId: speaker.principalId,
 			speakerId: speaker.id,

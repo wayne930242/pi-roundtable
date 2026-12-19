@@ -208,7 +208,13 @@ export class ConfirmationGate {
 		this.#sweep();
 	}
 
+	/** Only the current turn may offer automatic approval, never a queued decision. */
+	get automatic() {
+		return this.#preserving ? undefined : this.#auto;
+	}
+
 	endTurn(): void {
+		this.#auto = undefined;
 		this.#approved = [];
 		this.#grants.clear();
 		this.#sweep();

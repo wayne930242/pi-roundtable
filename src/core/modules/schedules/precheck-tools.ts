@@ -3,6 +3,7 @@ import type { Node, Program } from "@babel/types";
 import { ScheduleError } from "../../domain/errors.ts";
 import { messages } from "../../i18n/index.ts";
 import type { Tier } from "../../identity/speakers.ts";
+import { exactContexts } from "../../plugin-api/hold-proofs.ts";
 import {
 	type HoldCheck,
 	type HoldContext,
@@ -366,12 +367,7 @@ export function precheckScriptHoldRule(options: {
 		tool: string,
 		input: Record<string, unknown>,
 		context: HoldContext,
-	): {
-		name: string;
-		input: Record<string, unknown>;
-		literal: boolean;
-		held: string;
-	}[] => {
+	): (JudgedScriptCall & { held: string })[] => {
 		const script = input.precheck_script;
 		if (!SCHEDULE_TOOLS.has(tool) || typeof script !== "string" || judging)
 			return [];
@@ -383,19 +379,11 @@ export function precheckScriptHoldRule(options: {
 				toolName: (server, name) => runner.toolName(server, name),
 				holds: options.holds(),
 				context,
-			}).flatMap((call) =>
-				call.held
-					? [
-							{
-								name: call.name,
-								input: call.input,
-								literal: call.literal,
-								held: call.held,
-							},
-						]
-					: [],
+			}).filter(
+				(call): call is JudgedScriptCall & { held: string } => !!call.held,
 			);
-		} catch {
+		} catch (error) {
+			if (exactContexts.has(context)) throw error;
 			// The tool refuses the script itself, with the reason.
 			return [];
 		} finally {
@@ -482,7 +470,8 @@ export function precheckScriptHoldRule(options: {
 							holds.mayName?.(call.name) !== undefined
 							? []
 							: named;
-					} catch {
+					} catch (error) {
+						if (exactContexts.has(context)) throw error;
 						return [];
 					}
 				}),

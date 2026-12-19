@@ -180,12 +180,13 @@ function managedDefinition<Schema extends TObject>(
 	owner: ManagedTool,
 ): ManagedTool {
 	const { run, parameters } = spec;
-	const { version, holdRule, bind } = owner;
+	const { version, holdRule, holdRules, bind } = owner;
 	if (typeof bind !== "function")
 		throw new PluginError(`tool ${spec.name}: missing managed binder`);
 	return {
 		version,
 		holdRule,
+		holdRules,
 		bind(call) {
 			if (
 				spec.run !== run ||
@@ -193,6 +194,7 @@ function managedDefinition<Schema extends TObject>(
 				spec.managed !== owner ||
 				owner.version !== version ||
 				owner.holdRule !== holdRule ||
+				owner.holdRules !== holdRules ||
 				owner.bind !== bind
 			)
 				return;

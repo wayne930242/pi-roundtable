@@ -2,7 +2,7 @@ import { type Tier, tierAtLeast } from "../identity/speakers.ts";
 import type { ApprovalDetails } from "../interactions/prompts.ts";
 import { PluginError } from "../kernel/errors.ts";
 import type { ToolTurn } from "./define.ts";
-import { commonApprovers, singleHoldRule } from "./hold-proofs.ts";
+import { commonApprovers, exactContexts, pinHoldChain } from "./hold-proofs.ts";
 
 /**
  * How long the confirmation gate waits for a hold that looks things up before it describes the
@@ -369,7 +369,6 @@ export function holdChain(rules: readonly HoldRule[]): HoldCheck {
 					holding.map((held) => classesIn(held, names, tool, input, context)),
 				),
 			};
-			if (holding.length === 1) singleHoldRule.set(result, first.rule.name);
 			return result;
 		};
 		const found = ask(tool, input, context, turn, 0, true);
@@ -398,6 +397,7 @@ export function holdChain(rules: readonly HoldRule[]): HoldCheck {
 			return commonApprovers(named as (readonly string[] | undefined)[]);
 		};
 	}
+	pinHoldChain(check, rules);
 	return check;
 }
 
@@ -412,7 +412,8 @@ function classesFor(
 	let own: unknown;
 	try {
 		own = rule.holdClasses?.(tool, input, context);
-	} catch {
+	} catch (error) {
+		if (exactContexts.has(context)) throw error;
 		// A rule whose classes fail leaves its call unclassed.
 		own = undefined;
 	}
@@ -424,7 +425,7 @@ function classesFor(
  * rule of the chain and a dot or is that name; otherwise the rule's bare name, which yolo mode
  * treats as unclassed and cards.
  */
-function validClasses(
+export function validClasses(
 	reported: unknown,
 	rule: HoldRule,
 	names: ReadonlySet<string>,

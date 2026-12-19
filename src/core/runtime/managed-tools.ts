@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type {
 	AgentSession,
 	ToolDefinition,
@@ -14,6 +15,7 @@ import type {
 	ManagedTool,
 } from "../plugin-api/managed-approvals.ts";
 import { InvalidOperation } from "./approval-record.ts";
+import { OriginalCalls } from "./extensions/exact-auto.ts";
 
 type ActiveTool = AgentSession["agent"]["state"]["tools"][number];
 
@@ -22,7 +24,7 @@ interface Declaration {
 	snapshot: SessionTool["snapshot"];
 	path: string;
 	version: number;
-	rule: string;
+	rules: readonly string[];
 	spec: ManagedTool;
 	bind: ManagedTool["bind"];
 }
@@ -44,14 +46,29 @@ function declaration(plan: SessionPlan, name: string): Declaration | undefined {
 		!owner.snapshot().requiredTools?.includes(name)
 	)
 		return;
-	const rule = spec.holdRule ?? `tool:${name}`;
-	if (!rule.trim() || rule.includes(".")) return;
+	const { holdRule, holdRules } = spec;
+	if (
+		holdRules !== undefined &&
+		(holdRule !== undefined ||
+			!Array.isArray(holdRules) ||
+			holdRules.length < 2)
+	)
+		return;
+	const names =
+		holdRules === undefined
+			? [holdRule === undefined ? `tool:${name}` : holdRule]
+			: [...holdRules];
+	if (
+		new Set(names).size !== names.length ||
+		names.some((id) => typeof id !== "string" || !id.trim() || id.includes("."))
+	)
+		return;
 	return {
 		owner,
 		snapshot: owner.snapshot,
 		path: `<inline:${owner.name}>`,
 		version: spec.version,
-		rule,
+		rules: Object.freeze(names),
 		spec,
 		bind: spec.bind,
 	};
@@ -91,7 +108,7 @@ export class ManagedTools {
 			expected.snapshot === live.snapshot &&
 			expected.path === live.path &&
 			expected.version === live.version &&
-			expected.rule === live.rule &&
+			isDeepStrictEqual(expected.rules, live.rules) &&
 			expected.spec === live.spec &&
 			expected.bind === live.bind
 		)
@@ -138,6 +155,7 @@ export class ManagedTools {
  * changing sourceInfo.path. Remember what the owner's factory actually installed,
  * before any turn, not what happens to be active when a queued call resumes. */
 export class ManagedInstallations {
+	readonly original = new OriginalCalls();
 	readonly #definitions = new Map<
 		string,
 		(session: AgentSession, owner: SessionTool) => boolean
@@ -152,7 +170,8 @@ export class ManagedInstallations {
 	) {
 		const { name, execute, prepareArguments } = original;
 		if (!owner.managed || !Object.hasOwn(owner.managed, name)) return;
-		const scoped = installed.execute;
+		const scoped = this.original.wrap(name, installed.execute);
+		installed.execute = scoped;
 		if (this.#definitions.has(name)) {
 			this.#definitions.set(name, () => false);
 			return;

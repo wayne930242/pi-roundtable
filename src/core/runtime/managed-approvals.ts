@@ -39,8 +39,23 @@ export class ManagedRuntime implements ManagedApprovals {
 			this.#authority,
 			ports.queue,
 		);
-		this.origins = new ManagedOrigins((stage) =>
-			publishStage(stage, this.#controls, this.#authority),
+		this.origins = new ManagedOrigins(
+			(stage) => publishStage(stage, this.#controls, this.#authority),
+			(source, call) =>
+				this.#controls.transaction(async (tx) => {
+					const witness = await this.#authority.proofs.witness(
+						tx,
+						call,
+						"auto",
+					);
+					if (!witness) return;
+					const access = await source.check(tx, structuredClone(call), {
+						kind: "auto",
+					});
+					const current = () =>
+						!this.#controls.closed && witness() && access?.current() === true;
+					if (current()) return { current };
+				}),
 		);
 	}
 	adapter(...args: Parameters<ManagedApprovals["adapter"]>) {

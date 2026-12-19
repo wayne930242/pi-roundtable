@@ -3875,12 +3875,27 @@ A source can hand off a pending native prompt through `grace`: `ManagedGrace.pub
 
 The tool owner supplies a `ManagedTool` in `defineTool({ managed, ... })` or in `SessionTool.managed` under the registered name.
 A session extension must list the tool in its own `requiredTools` and register it at startup.
-Set `holdRule` to the single rule that describes the call if its name differs from `tool:<name>`.
-Bump `version` whenever the registration or its execution semantics change.
+For one rule, set `holdRule` if its name differs from `tool:<name>`.
+If two or more rules describe the same call, use `holdRules` instead, for example `holdRules: ["tool:deliver", "review"]`.
+List the rules in the order they describe the call, not their classes or a choice of alternatives.
+The runtime checks the full chain: even a rule that supplies no description can raise the approval tier or narrow the audience.
+It keeps each rule's answer, so a change that leaves the same class list, highest tier or intersection of approvers still invalidates the decision.
+An omitted audience adds no names to check; an empty list leaves only owners, still subject to any speaker restriction.
+Any rule can withdraw the call or restrict its card to the original speaker.
+If lookups fail or time out, two rules supply conflicting copies, or a held call does not match the declaration, the runtime neither publishes a card nor runs the call.
+Bump `version` whenever the registration, rule implementations or execution semantics change: a restart can compare names and answers, not function identities.
+Older managed records without this evidence cannot be resumed.
 For each `ManagedCall`, `bind` must return the current versioned target and provider, or `undefined` if either is unknown.
 The runtime combines these with the origin facts from `ManagedSource.resolve` to form the `ManagedBinding`.
 Register sources during plugin preflight, after session linking.
 `coverage()` lists the registered tool names across sources; it does not guarantee that a particular session offers a tool.
+A relay such as a precheck script still needs a tool binding that proves its underlying targets and providers.
+
+A call that no rule holds runs on its original turn without a card or a target binding.
+If the turn's existing yolo policy permits automatic approval, `check` and the occurrence verifier receive `auto` before execution, without a human admission.
+Verify the original requester's authority and the occurrence just as for an effect; return `undefined` if either is unknown.
+The runtime checks the rules again after the other tool hooks and records one automatic approval only for an eligible call.
+Handoffs never use yolo, and switching it on cannot approve a published card.
 
 For a schedule or standing task, pass `occasion: { kind, proof }` to `begin` with the non-secret key of the claimed occurrence.
 Register `occasion(kind, verify)` to lock and check that `ManagedOccasion` against the original call, even after restart.
