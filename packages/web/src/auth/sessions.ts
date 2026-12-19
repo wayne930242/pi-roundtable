@@ -199,18 +199,32 @@ export class WebSessions {
 	 */
 	async touch(token: string): Promise<Session | undefined> {
 		const now = this.#now();
-		const [row]: Row[] = await this.#sql`
-			SELECT * FROM web_sessions WHERE id_hash = ${hashOf(token)} AND expires_at > ${now}`;
+		const hash = hashOf(token);
+		const read = async (): Promise<Row | undefined> => {
+			const [row]: Row[] = await this.#sql`
+				SELECT * FROM web_sessions WHERE id_hash = ${hash} AND expires_at > ${now}`;
+			return row;
+		};
+		let row = await read();
 		if (!row) return undefined;
-		const found = sessionOf(row);
-		if (now.getTime() - found.lastSeenAt.getTime() < SLIDE_AFTER_MS)
-			return found;
-		const expires = this.#limit(now);
-		await this.#sql`
-			UPDATE web_sessions SET last_seen_at = ${now}, expires_at = ${expires}
-			WHERE id_hash = ${hashOf(token)}`;
-		this.#observe(this.#watches.get(found.id), now, expires);
-		return { ...found, lastSeenAt: now, expiresAt: expires };
+		const cutoff = new Date(now.getTime() - SLIDE_AFTER_MS);
+		if (row.last_seen_at <= cutoff) {
+			// Recheck slide eligibility at the write. If another visit or logout
+			// won, read its committed result rather than returning our proposal.
+			const [updated]: Row[] = await this.#sql`
+				UPDATE web_sessions SET last_seen_at = ${now}, expires_at = ${this.#limit(now)}
+				WHERE id_hash = ${hash} AND expires_at > ${now} AND last_seen_at <= ${cutoff}
+				RETURNING *`;
+			row = updated ?? (await read());
+			if (!row) return undefined;
+		}
+		const session = sessionOf(row);
+		this.#observe(
+			this.#watches.get(session.id),
+			session.lastSeenAt,
+			session.expiresAt,
+		);
+		return session;
 	}
 
 	/**
