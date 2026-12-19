@@ -17,12 +17,14 @@ import { until } from "../packages/web/src/testing/app-fixture.ts";
 import { rest } from "../packages/web/src/testing/e-host.ts";
 import { bootHandoff } from "../packages/web/src/testing/work-handoff-host.ts";
 import { agentRoomKey } from "../src/core/agents/team-keys.ts";
+import { channelKey } from "../src/core/contract/surface.ts";
 import {
 	bindTaskHistory,
 	taskHistoryWriter,
 } from "../src/core/domain/task-history.ts";
 import { Scheduler } from "../src/core/modules/schedules/scheduler.ts";
 import { describeDb } from "../src/core/testing/database.ts";
+import { finalSourceRaces } from "./scheduled-branch-races.ts";
 
 function must<T>(value: T | undefined) {
 	if (!value) throw Error("missing fixture");
@@ -334,14 +336,17 @@ describeDb("scheduled branch after archived helper removal", () => {
 		});
 		expect(await app.book.get(prepared)).toEqual(task);
 	});
-	async function paused(title: string, archive?: string) {
+	async function paused(title: string, archive?: string, thread = false) {
 		if (archive)
 			await app.team.createAgent(app.speaker, {
 				name: archive,
 				displayName: archive,
 				prompt: "Source.",
 			});
-		const key = agentRoomKey(app.surface, archive ?? "guide");
+		const parent = agentRoomKey(app.surface, archive ?? "guide");
+		const key = thread
+			? channelKey(app.surface, (await app.threads.open(parent, "source")).id)
+			: parent;
 		await app.log.append({
 			room: key,
 			kind: "owner",
@@ -367,8 +372,16 @@ describeDb("scheduled branch after archived helper removal", () => {
 		const requestId = crypto.randomUUID();
 		const send = (text: string) =>
 			http(`${path}/send`, { text, version, assignmentVersion, requestId });
-		return { key, task, cid, path, send, requestId };
+		return { key, parent, task, cid, path, send, requestId };
 	}
+	finalSourceRaces({
+		host: () => app,
+		sibling: () => conversation,
+		paused,
+		http,
+		document,
+		chain: async (source) => pauseBeforeDispatch(await branch(source)),
+	});
 	test("a stale resume cannot reopen a completed draft", async () => {
 		const { key, task, path, cid, requestId } = await paused("before resume");
 		const closed = await app.book.change(task, { kind: "complete" });
