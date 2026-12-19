@@ -202,6 +202,71 @@ describeDb("a live press across a local identity write", () => {
 		await store.grant("bea", "owner", "cli");
 	});
 
+	test("overlapping checks release only their own watches, even on a rejected admission", async () => {
+		const open = host.watchRevocations.bind(host);
+		const watches: ReturnType<typeof open>[] = [];
+		host.watchRevocations = (...args) => {
+			const watch = open(...args);
+			watches.push(watch);
+			return watch;
+		};
+		const closed = () => watches.map((watch) => watch.veto());
+		const f = await card("plugin", "access");
+		try {
+			expect(closed()).toEqual([]);
+			const source = f.desk.liveApprovals;
+			if (!source) throw new Error("missing live approvals");
+			const [original] = await source.list(f.admission);
+			if (!original) throw new Error("missing card");
+			const { ref, revision, generation } = original;
+			const pending = source.decide(f.admission, {
+				ref,
+				revision,
+				generation,
+				choice: "approve",
+				requestId: crypto.randomUUID(),
+			});
+			expect(await Promise.race([f.entered.promise, pending])).toBe(
+				"admitting",
+			);
+			expect(await source.read(f.admission, ref)).toEqual(original);
+			expect(closed()).toEqual([true, false, true]);
+			f.release.reject(new Error("admission failed"));
+			expect(await pending).toBeUndefined();
+			expect(closed()).toEqual([true, true, true]);
+			expect(f.events).toEqual([]);
+		} finally {
+			f.release.resolve(false);
+			f.desk.stop();
+			await f.result;
+		}
+	});
+
+	test("a lasting role can be revoked without lowering the tier of this contact", async () => {
+		await host.store.revoke("ada", "owner");
+		const identify = accessVisitors(identityView(host), {
+			logger,
+			surface: "app",
+		});
+		const initial = await identify(actor);
+		if ("refusal" in initial) throw new Error(initial.refusal);
+		expect(initial.visitor.tier).toBe("member");
+		const watch = initial.watchRevocations?.();
+		if (!watch) throw new Error("no login watch");
+		try {
+			expect(await host.store.revoke("ada", "member")).toBe(true);
+			expect(await identify(actor)).toMatchObject({
+				visitor: { tier: "member" },
+			});
+			expect(watch.veto()).toBe(false);
+			await host.store.disable("ada");
+			await host.store.enable("ada");
+			expect(watch.veto()).toBe(true);
+		} finally {
+			watch.close();
+		}
+	});
+
 	for (const port of ["service", "plugin"] as const)
 		for (const mode of ["console", "access"] as const)
 			for (const entry of ["native", "projected"])

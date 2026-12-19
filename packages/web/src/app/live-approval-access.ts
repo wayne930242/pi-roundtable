@@ -1,6 +1,7 @@
 import { type ChannelKey, SYSTEM_PRINCIPAL } from "pi-roundtable";
 import type { Authenticated, Authenticator } from "../auth/authenticator.ts";
 import { Gate } from "../gate.ts";
+import type { LoginWatch } from "../visitors.ts";
 import { viewerOf, type WebAppRegistry } from "../web-app.ts";
 import { cardViewer, sameCardViewer } from "./card-viewer.ts";
 import type { Answerer } from "./desk-types.ts";
@@ -54,6 +55,7 @@ export async function withLiveAccess<T>(
 		? access.watchRead?.(principalId, hostRooms)
 		: undefined;
 	const login = admission.watchSession?.();
+	let identity: LoginWatch | undefined;
 	let changed = false;
 	const off = host.gate.onChanged((id) => {
 		if (id === principalId) changed = true;
@@ -69,7 +71,7 @@ export async function withLiveAccess<T>(
 		who.actor?.subject !== subject ||
 		who.principalId !== principalId ||
 		who.speakerId !== speakerId;
-	const veto = () => invalidated() || login?.veto();
+	const veto = () => invalidated() || login?.veto() || identity?.veto();
 	const identify = async () => {
 		const check = await host.authenticator.recheck({ actor, session });
 		if ("refusal" in check || veto()) return;
@@ -80,7 +82,7 @@ export async function withLiveAccess<T>(
 			visitor.speakerId !== speakerId
 		)
 			return;
-		return { visitor, viewer: cardViewer(visitor) };
+		return { check, viewer: cardViewer(visitor) };
 	};
 	try {
 		// The socket's upgrade deadline can be stale. The first recheck reads
@@ -89,6 +91,9 @@ export async function withLiveAccess<T>(
 		const initial = await identify();
 		if (!initial) return;
 		const { viewer } = initial;
+		// Pin the verified login before both passes. The last recheck can return
+		// a frozen copy that will not reflect a revocation during admission.
+		identity = initial.check.watchRevocations?.();
 		const readable = new Set(rooms);
 		for (let pass = 0; pass < 2; pass++) {
 			// Do not reuse the ordinary page gate's five-second memo.
@@ -112,9 +117,10 @@ export async function withLiveAccess<T>(
 			if (admit) {
 				if (veto() || !(await admit(viewer, readable))) return;
 				// The login can share mutable principal and role data with its caller.
+				const { visitor } = fresh.check;
 				if (
-					fresh.visitor.principal.disabled ||
-					!sameCardViewer(viewer, viewerOf(fresh.visitor))
+					visitor.principal.disabled ||
+					!sameCardViewer(viewer, viewerOf(visitor))
 				)
 					return;
 			}
@@ -124,8 +130,12 @@ export async function withLiveAccess<T>(
 		// Failed lookups must not disclose the card or fall back to a native press.
 		return;
 	} finally {
-		off();
-		login?.close();
-		watch?.close();
+		try {
+			identity?.close();
+		} finally {
+			off();
+			login?.close();
+			watch?.close();
+		}
 	}
 }

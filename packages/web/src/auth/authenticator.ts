@@ -2,7 +2,7 @@ import type { ActorFacts, ListenerAddress, Logger } from "pi-roundtable";
 import type { ConsolePresentation } from "../features.ts";
 import type { ResolvedAuth } from "../options.ts";
 import type { Verdict } from "../verifier.ts";
-import type { Identified, Visitor } from "../visitors.ts";
+import type { Identified, VerifiedVisitor, Visitor } from "../visitors.ts";
 import { checkNoneListener } from "./none.ts";
 import type { OidcLogin } from "./oidc.ts";
 import { checkPassword, PasswordCredential } from "./password.ts";
@@ -55,7 +55,7 @@ export interface Authenticator {
 	 * a timer: does the session still stand, and who is the person now, at which tier. It reads the
 	 * same `IDENTITY` as a request does, so a person disabled or demoted since is seen at once.
 	 */
-	recheck(held: Held): Promise<{ visitor: Visitor } | Unauthenticated>;
+	recheck(held: Held): Promise<VerifiedVisitor | Unauthenticated>;
 	/**
 	 * Answers the paths below the mount that need no session, such as the login page; undefined
 	 * for any other, and absent for a mode with none.
@@ -239,7 +239,7 @@ export function createAuthenticator(
 					held.session,
 					identified.visitor.principal.id,
 				);
-			return { visitor: identified.visitor };
+			return identified;
 		},
 	};
 }

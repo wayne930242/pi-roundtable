@@ -1,3 +1,4 @@
+import { identityOf } from "./actor-facts.ts";
 import type {
 	IdentityRef,
 	LinkSource,
@@ -11,6 +12,12 @@ import type { Tier } from "./speakers.ts";
 /** How long a read of the store is reused; a change another process makes is seen after it. */
 export const CACHE_MS = 30_000;
 
+interface Login {
+	principalId: string;
+	identity: string;
+	role: Tier | undefined;
+}
+
 /**
  * The store with its reads reused for `CACHE_MS`; any write through it drops them all, so this
  * process sees its own changes at once. Recording a principal as seen drops only theirs.
@@ -19,6 +26,7 @@ export class CachingPrincipalStore implements PrincipalStore {
 	readonly #store: PrincipalStore;
 	readonly #now: () => number;
 	readonly #reads = new Map<string, { at: number; value: Promise<unknown> }>();
+	readonly #watches = new Set<Login>();
 
 	constructor(store: PrincipalStore, now: () => number) {
 		this.#store = store;
@@ -35,9 +43,29 @@ export class CachingPrincipalStore implements PrincipalStore {
 		return value;
 	}
 
-	async #write<T>(write: Promise<T>): Promise<T> {
+	/** Clearing the cache cannot recall a login a caller already holds. Keep only
+	 * active checks, and invalidate them before the local write resolves. */
+	watchRevocations(principalId: string, identity: string, role?: Tier) {
+		const login = { principalId, identity, role };
+		this.#watches.add(login);
+		return Object.freeze({
+			veto: () => !this.#watches.has(login),
+			close: () => {
+				this.#watches.delete(login);
+			},
+		});
+	}
+
+	async #write<T>(
+		write: Promise<T>,
+		revoked?: (login: Login, result: T) => boolean,
+	): Promise<T> {
 		try {
-			return await write;
+			const result = await write;
+			if (revoked)
+				for (const login of this.#watches)
+					if (revoked(login, result)) this.#watches.delete(login);
+			return result;
 		} finally {
 			this.#reads.clear();
 		}
@@ -87,16 +115,27 @@ export class CachingPrincipalStore implements PrincipalStore {
 		return this.#write(this.#store.admit(identity, displayName, id));
 	}
 	unlink(provider: string, subject: string, source?: LinkSource) {
-		return this.#write(this.#store.unlink(provider, subject, source));
+		const identity = identityOf({ provider, subject });
+		return this.#write(
+			this.#store.unlink(provider, subject, source),
+			(login, removed) => removed && login.identity === identity,
+		);
 	}
 	grant(principalId: string, role: Tier, source: RoleSource) {
 		return this.#write(this.#store.grant(principalId, role, source));
 	}
 	revoke(principalId: string, role: Tier, source?: RoleSource) {
-		return this.#write(this.#store.revoke(principalId, role, source));
+		return this.#write(
+			this.#store.revoke(principalId, role, source),
+			(login, removed) =>
+				removed && login.principalId === principalId && login.role === role,
+		);
 	}
 	disable(id: string) {
-		return this.#write(this.#store.disable(id));
+		return this.#write(
+			this.#store.disable(id),
+			(login) => login.principalId === id,
+		);
 	}
 	enable(id: string) {
 		return this.#write(this.#store.enable(id));
