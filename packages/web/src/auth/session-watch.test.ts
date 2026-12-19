@@ -16,7 +16,7 @@ describeDb("idle limit during a pending session recheck", () => {
 				const now = () => clock;
 				const original = new WebSessions(sql, { days: 30, now });
 				const { token, session } = await original.create(
-					{ provider: "idp", subject: "ada" },
+					{ provider: "idp", subject: "ada", name: "Ada" },
 					"p-ada",
 				);
 				// Deliver the first real query result only after the visit commits.

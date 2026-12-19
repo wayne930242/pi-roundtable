@@ -28,6 +28,11 @@ export interface Session {
 	expiresAt: Date;
 }
 
+interface IdleLimit {
+	seen: number;
+	until: number;
+}
+
 interface Row {
 	id_hash: Buffer;
 	principal_id: string;
@@ -79,7 +84,7 @@ export interface WebSessionsOptions {
 export class WebSessions {
 	readonly #sql: SQL;
 	readonly #options: WebSessionsOptions;
-	readonly #watches = new Map<string, Set<{ until: number }>>();
+	readonly #watches = new Map<string, Set<IdleLimit>>();
 
 	constructor(sql: SQL, options: WebSessionsOptions) {
 		this.#sql = sql;
@@ -119,18 +124,30 @@ export class WebSessions {
 		return new Date(from.getTime() + this.#options.days * 86_400_000);
 	}
 
+	// A newer visit can shorten the limit after a policy change. Order results
+	// by the visit, not the deadline or the order in which queries finish.
+	#observe(watches: Set<IdleLimit> | undefined, seen: Date, expires: Date) {
+		if (!watches) return;
+		for (const watch of watches) {
+			if (seen.getTime() < watch.seen) continue;
+			watch.seen = seen.getTime();
+			watch.until = expires.getTime();
+		}
+	}
+
 	/** Observe a pending task's session across awaits without touching or extending it. */
 	watch(
 		{
 			id,
+			lastSeenAt,
 			expiresAt,
 			verifiedAt,
-		}: Pick<Session, "id" | "expiresAt" | "verifiedAt">,
+		}: Pick<Session, "id" | "lastSeenAt" | "expiresAt" | "verifiedAt">,
 		reauthHours?: number,
 	) {
-		const watches = this.#watches.get(id) ?? new Set<{ until: number }>();
+		const watches = this.#watches.get(id) ?? new Set<IdleLimit>();
 		this.#watches.set(id, watches);
-		const watch = { until: expiresAt.getTime() };
+		const watch = { seen: lastSeenAt.getTime(), until: expiresAt.getTime() };
 		watches.add(watch);
 		const verified = verifiedAt.getTime();
 		return {
@@ -192,8 +209,7 @@ export class WebSessions {
 		await this.#sql`
 			UPDATE web_sessions SET last_seen_at = ${now}, expires_at = ${expires}
 			WHERE id_hash = ${hashOf(token)}`;
-		for (const watch of this.#watches.get(found.id) ?? [])
-			watch.until = expires.getTime();
+		this.#observe(this.#watches.get(found.id), now, expires);
 		return { ...found, lastSeenAt: now, expiresAt: expires };
 	}
 
@@ -205,17 +221,13 @@ export class WebSessions {
 	async alive(id: string, reauthHours?: number): Promise<boolean> {
 		const now = this.#now();
 		const watches = this.#watches.get(id);
-		const [row]: Pick<Row, "expires_at">[] = await this.#sql`
-			SELECT expires_at FROM web_sessions
+		const [row]: Pick<Row, "last_seen_at" | "expires_at">[] = await this.#sql`
+			SELECT last_seen_at, expires_at FROM web_sessions
 			WHERE id_hash = ${Buffer.from(id, "hex")} AND expires_at > ${now}
 			AND (${reauthHours ?? null}::float8 IS NULL
 				OR verified_at >= ${now}::timestamptz - make_interval(secs => ${(reauthHours ?? 0) * 3600}))`;
 		if (!row) return false;
-		// A watch opened after a visit missed that slide. A visit racing this
-		// read may already have moved the same session's limit further.
-		if (watches)
-			for (const watch of watches)
-				watch.until = Math.max(watch.until, row.expires_at.getTime());
+		this.#observe(watches, row.last_seen_at, row.expires_at);
 		return true;
 	}
 
