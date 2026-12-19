@@ -1,20 +1,31 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CampaignRow } from "../../src/api-types.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { StandingContext } from "../lib/standing-proposal.ts";
 import { campaigns } from "../lib/standing-transport.ts";
 import { useRead } from "../lib/task-board-reads.ts";
+import { targetOf } from "../lib/task-view.ts";
 
 /** One complete, authorized history per surface, not one read per proposal. */
 export function useProposalCampaigns(
 	{ grant, task, cause }: StandingContext,
 	enabled = true,
 ) {
-	const { id, assignmentVersion, version } = task;
-	const scope = useMemo(
-		() => ({ grant, id, assignmentVersion, version, enabled }),
-		[grant, id, assignmentVersion, version, enabled],
+	const { id, assignee, assignmentVersion, version, sessions } = task;
+	// Campaigns validate exact links. A new preview or branch origin doesn't
+	// change a link and must not restart a walk already on its second page.
+	const links = useMemo(
+		() => JSON.stringify(sessions.map((s) => [targetOf(s), s.agent])),
+		[sessions],
 	);
+	const scope = useMemo(
+		() => ({ grant, id, assignee, assignmentVersion, version, links, enabled }),
+		[grant, id, assignee, assignmentVersion, version, links, enabled],
+	);
+	const latestTask = useRef(task);
+	useLayoutEffect(() => {
+		latestTask.current = task;
+	}, [task]);
 	const [held, receive] = useState<{
 		scope: typeof scope;
 		all: CampaignRow[];
@@ -23,9 +34,9 @@ export function useProposalCampaigns(
 		if (scope.enabled)
 			return async (signal: AbortSignal) => ({
 				scope,
-				all: await campaigns(scope.grant, task, signal),
+				all: await campaigns(scope.grant, latestTask.current, signal),
 			});
-	}, [scope, task]);
+	}, [scope]);
 	const failed = useRead(grant, cause, load, receive);
 	const all = !failed && held?.scope === scope ? held.all : undefined;
 	return { all, open: all?.filter((row) => !row.closed), failed };
