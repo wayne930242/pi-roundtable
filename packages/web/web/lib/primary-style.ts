@@ -99,6 +99,7 @@ export function installPrimaryStyle() {
 .task-heading time { white-space: nowrap; font-size: var(--text-xs); }
 .task-title, .task-status .task-detail { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-title strong { color: var(--text); font-size: var(--text-base); }
+[data-connector-request] .task-title { white-space: normal; overflow-wrap: anywhere; }
 .task-status .task-state { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--accent-ink); vertical-align: bottom; }
 .task-status[data-status="done"] .task-state { color: var(--success); }
 .task-status[data-status="blocked"] .task-state { color: var(--danger); }

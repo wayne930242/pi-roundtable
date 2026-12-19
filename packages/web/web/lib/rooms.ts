@@ -206,7 +206,9 @@ export function reduce(state: RoomsState, action: Action): RoomsState {
 				autoApproved: room.autoApproved + 1,
 			}));
 		case "changed":
-			return { ...state, revision: state.revision + 1 };
+			return action.connectorSources
+				? { ...state, connectorSources: state.connectorSources + 1 }
+				: { ...state, revision: state.revision + 1 };
 		case "presence":
 			return { ...state, presence: action.agents };
 		case "rooms_loaded":

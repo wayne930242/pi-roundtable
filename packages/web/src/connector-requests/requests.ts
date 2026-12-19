@@ -61,6 +61,8 @@ export interface ConnectorAddRequestsOptions {
 	surfaceName: string;
 	/** The page address that opens the add form for a request. */
 	link(id: string): string;
+	/** Invalidate the coordinator's cards without publishing a message. */
+	cardsChanged?(): void;
 	now?: () => number;
 	logger: Logger;
 }
@@ -102,6 +104,7 @@ export class ConnectorAddRequests {
 			conversation: request.conversation as ChannelKey,
 			expiresAt: new Date(now + this.minutes * 60_000),
 		});
+		this.#options.cardsChanged?.();
 		return { link: this.#options.link(id) };
 	}
 
@@ -140,6 +143,8 @@ export class ConnectorAddRequests {
 		// Taken before the add, so a second submission of the same link is refused whatever this one does.
 		const request = await this.#options.store.claim(id);
 		if (!request) throw new HttpError(404, NOT_FOUND);
+		// Claim ends the card even if the upstream is slow or refuses the add.
+		this.#options.cardsChanged?.();
 		const input = {
 			name: name ?? request.name,
 			url,

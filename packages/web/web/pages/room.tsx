@@ -318,6 +318,7 @@ export function RoomPage({
 						approved={room?.autoApproved ?? 0}
 					/>
 					<RoomChat
+						primary={!!primary}
 						tasks={workspace ? tasks : undefined}
 						roomKey={roomKey}
 						name={name}

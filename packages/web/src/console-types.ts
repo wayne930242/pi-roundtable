@@ -224,6 +224,15 @@ export interface ConnectorAddRequestView {
 	expiresAt: string;
 }
 
+/** The chat names only the connector and its source, never the form's free text. */
+export interface ConnectorRequestCardView {
+	id: string;
+	name?: string;
+	source?: string;
+	thread?: true;
+	expiresAt: string;
+}
+
 export interface ConnectorAddedView {
 	connector: ManagedConnectorView;
 	skipped: string[];
