@@ -7,6 +7,7 @@ import { draftHost } from "../../testing/fixtures/draft-host.ts";
 import { registeredTools, toolNamed } from "../../testing/run-tool.ts";
 import { Scheduler } from "../schedules/scheduler.ts";
 import type { LedgerTask, TaskSession, TaskSummary } from "./ledger.ts";
+import { campaignProgressMigration } from "./schema.ts";
 
 const document = "Review the confirmed table";
 const once = { kind: "once", date: "2099-05-01", time: "12:00" } as const;
@@ -261,44 +262,55 @@ describeDb("progress across the first actual draft outing", () => {
 		]);
 	});
 
-	test("an initial confirmation stopped before dispatch does not expose notes to a later scheduled start", async () => {
-		const h = await boot();
-		const draft = await h.book.create({
-			work: {},
-			description: document,
-			assignee: "scout",
+	for (const reassign of [false, true])
+		test(`an initial confirmation stopped before dispatch does not expose notes to a later scheduled start (reassign=${reassign})`, async () => {
+			const h = await boot();
+			const draft = await h.book.create({
+				work: {},
+				description: document,
+				assignee: "scout",
+			});
+			let stopped = false;
+			const request = submit();
+			request.recheck = async () => {
+				const card = (await h.book.statusCards({ requests: true })).find(
+					(c) => c.requestId === request.requestId,
+				);
+				if (card && !stopped)
+					stopped =
+						(await (
+							await h.open(card.conversationId)
+						).stopRequest?.(request.requestId)) === true;
+			};
+			const first = await h.book.startDraft(draft, request);
+			expect(first.status).toBe("stopped");
+			expect(
+				await h.book.campaign?.(first.session.conversationId),
+			).toBeUndefined();
+			let pending = await h.saved(draft.id);
+			if (reassign) {
+				const away = await h.book.change(pending, {
+					kind: "assign",
+					agent: "guide",
+				});
+				pending = await h.book.change(away, { kind: "assign", agent: "scout" });
+			}
+			const waiting = await h.book.change(pending, {
+				kind: "progress",
+				text: "no admission yet",
+			});
+			await h.schedule(waiting);
+			await h.tick();
+			const live = await h.saved(draft.id);
+			expect(live.sessions).toHaveLength(2);
+			expect(h.runtime.turns).toHaveLength(1);
+			expect(
+				await h.worker(must(live.sessions[1])).get(draft.id),
+			).toMatchObject({
+				progress: "",
+				history: [],
+			});
 		});
-		let stopped = false;
-		const request = submit();
-		request.recheck = async () => {
-			const card = (await h.book.statusCards({ requests: true })).find(
-				(c) => c.requestId === request.requestId,
-			);
-			if (card && !stopped)
-				stopped =
-					(await (
-						await h.open(card.conversationId)
-					).stopRequest?.(request.requestId)) === true;
-		};
-		const first = await h.book.startDraft(draft, request);
-		expect(first.status).toBe("stopped");
-		expect(
-			await h.book.campaign?.(first.session.conversationId),
-		).toBeUndefined();
-		const waiting = await h.book.change(await h.saved(draft.id), {
-			kind: "progress",
-			text: "no admission yet",
-		});
-		await h.schedule(waiting);
-		await h.tick();
-		const live = await h.saved(draft.id);
-		expect(live.sessions).toHaveLength(2);
-		expect(h.runtime.turns).toHaveLength(1);
-		expect(await h.worker(must(live.sessions[1])).get(draft.id)).toMatchObject({
-			progress: "",
-			history: [],
-		});
-	});
 
 	test("a repeat timing and the first manual confirmation preserve scheduled work on both links", async () => {
 		const h = await boot();
@@ -359,6 +371,38 @@ describeDb("progress across the first actual draft outing", () => {
 				found: ["owner follow-up"],
 			});
 		}
+	});
+
+	test("migration replay leaves the recorded admission intact; only older writers need the database time fallback", async () => {
+		const h = await boot();
+		const { id } = await h.schedule(await h.book.create(branch));
+		await h.tick();
+		const started = await h.saved(id);
+		const link = must(started.sessions[0]);
+		const view = h.worker(link);
+		const tied = await h.book.change(started, {
+			kind: "progress",
+			text: "same timestamp",
+		});
+		await view.change(tied, { kind: "progress", text: "later report" });
+		// Equal database timestamps must not hide a newer revision on current writers.
+		await h.sql`UPDATE ledger_events SET at=(SELECT started_at FROM ledger_campaigns WHERE conversation_id=${link.conversationId})
+			WHERE task_id=${id} AND version=${tied.version}`;
+		await campaignProgressMigration.up(h.sql);
+		expect(notes(must(await view.get(id)))).toEqual([
+			"same timestamp",
+			"later report",
+		]);
+		// A previous writer did not persist the dispatch revision. A tied note
+		// has no evidence of following the dispatch; keep it in owner history.
+		await h.sql`UPDATE ledger_campaigns SET admitted_version=NULL WHERE conversation_id=${link.conversationId}`;
+		await campaignProgressMigration.up(h.sql);
+		expect(notes(must(await view.get(id)))).toEqual(["later report"]);
+		expect(await view.list({ query: "same timestamp" })).toEqual([]);
+		expect(notes(await h.saved(id))).toEqual([
+			"same timestamp",
+			"later report",
+		]);
 	});
 
 	test("an assignment round trip revokes the old campaign and cannot carry its boundary to the new manual opening", async () => {

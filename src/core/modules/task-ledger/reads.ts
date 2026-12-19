@@ -1,5 +1,6 @@
 import type { SQL, TransactionSQL } from "bun";
 import { type Actor, generation, type LedgerHost } from "./access.ts";
+import { workerProgress } from "./draft-progress.ts";
 import {
 	type LedgerTask,
 	TaskLedgerError,
@@ -90,6 +91,7 @@ function summary(
 	actor: Actor,
 	t: TaskRow,
 	sessions: TaskSummary["sessions"][number][],
+	progress: string,
 	pinned?: Brief | null,
 ) {
 	const initial = t.work?.initial;
@@ -112,7 +114,7 @@ function summary(
 		assignee: t.assignee,
 		assignmentVersion: t.assignment_version,
 		handoff: pinned?.handoff ?? (receiving ? "" : t.handoff),
-		progress: t.progress,
+		progress,
 		...(actor.agent === null && t.work && { work: t.work }),
 		...(actor.agent === null &&
 			t.admitted_branch && { admittedBranch: true as const }),
@@ -141,15 +143,20 @@ export async function detail(
 	actor: Actor,
 	task: TaskRow,
 ): Promise<LedgerTask> {
+	const scope = actor.manager
+		? tx``
+		: tx`AND assignment_version = ${task.assignment_version} AND (
+			conversation_id = ${actor.conversationId} OR version IN (
+				SELECT version FROM (${workerProgress(tx, actor, task.id)}) notes))`;
 	const rows: (LedgerTask["history"][number] &
 		OptionalLink & { assignment_version: number })[] = await tx`
 		SELECT version, at, agent, change, conversation_id, session_agent, assignment_version
 		FROM ledger_events
-		WHERE team_id = ${actor.team} AND owner_id = ${actor.owner} AND task_id = ${task.id}
-			AND (${actor.manager} OR (assignment_version = ${task.assignment_version}
-				AND version > ${task.work?.initial?.version ?? 0}
-				AND (change->>'kind' = 'progress' OR conversation_id = ${actor.manager ? null : actor.conversationId})))
+		WHERE team_id = ${actor.team} AND owner_id = ${actor.owner} AND task_id = ${task.id} ${scope}
 		ORDER BY version`;
+	const last = actor.manager
+		? undefined
+		: rows.findLast((row) => row.change.kind === "progress")?.change;
 	if (actor.agent === null && task.standing_request_id) {
 		const [next] = await tx`SELECT ${standingFields(tx)} FROM ledger_tasks t
 			WHERE t.team_id=${actor.team} AND t.owner_id=${actor.owner} AND t.id=${task.id}`;
@@ -168,6 +175,11 @@ export async function detail(
 			actor,
 			task,
 			rows.flatMap((row) => (row.conversation_id ? [link(task.id, row)] : [])),
+			actor.manager
+				? task.progress
+				: last?.kind === "progress"
+					? last.text
+					: "",
 			pin?.brief,
 		),
 		history: rows
@@ -247,24 +259,30 @@ export async function listTasks(
 			? tx`, (t.status='open' AND t.standing_request_id IS NULL AND ${pending(tx, actor)}) AS standing_pending,
 			${standingFields(tx)}`
 			: tx``;
-	const matches = tx`SELECT t.* ${timing} ${actor.manager ? tx`` : tx`, pin.brief`} FROM ledger_tasks t
+	const notes = actor.manager
+		? tx``
+		: tx`WITH notes AS (${workerProgress(tx, actor, actor.taskId)})`;
+	const progress = actor.manager
+		? tx`t.progress`
+		: tx`coalesce((SELECT note FROM notes ORDER BY version DESC LIMIT 1), '')`;
+	const history = actor.manager
+		? tx`EXISTS (
+			SELECT 1 FROM ledger_events e WHERE e.team_id = t.team_id AND e.owner_id = t.owner_id AND e.task_id = t.id
+			AND (strpos(lower(concat_ws(E'\n', e.change->>'text', e.change->>'title', e.change->>'description', e.change->>'handoff')), lower(${query})) > 0
+				OR EXISTS (
+					SELECT 1 FROM ledger_messages m WHERE m.conversation_id = e.conversation_id ${asOf(tx`m.xmin`)}
+					AND (strpos(lower(m.body), lower(${query})) > 0 OR EXISTS (
+						SELECT 1 FROM ledger_result_files f WHERE f.message_id = m.id ${asOf(tx`f.xmin`)}
+						AND strpos(lower(f.name), lower(${query})) > 0
+					))
+				))
+		)`
+		: tx`EXISTS (SELECT 1 FROM notes WHERE strpos(lower(note), lower(${query})) > 0)`;
+	const matches = tx`${notes} SELECT t.*, ${progress} AS shown_progress ${timing} ${actor.manager ? tx`` : tx`, pin.brief`} FROM ledger_tasks t
 		${actor.manager ? tx`` : tx`LEFT JOIN (${pinnedBrief(tx, actor)}) pin ON true`}
 		WHERE ${visible(tx, actor)} AND (${status}::text IS NULL OR t.status = ${status})
 			${page?.after ? afterPosition(tx, page.after) : tx``}
-			AND (strpos(lower(concat_ws(E'\n', ${brief}, t.progress, t.assignee)), lower(${query})) > 0
-				OR EXISTS (
-					SELECT 1 FROM ledger_events e WHERE e.team_id = t.team_id AND e.owner_id = t.owner_id AND e.task_id = t.id
-					AND (${actor.manager} OR (e.assignment_version = t.assignment_version AND e.change->>'kind' = 'progress'
-						AND e.version > coalesce((t.work->'initial'->>'version')::integer, 0)))
-					AND (strpos(lower(concat_ws(E'\n', e.change->>'text', e.change->>'title', e.change->>'description', e.change->>'handoff')), lower(${query})) > 0
-						OR (${actor.manager} AND EXISTS (
-							SELECT 1 FROM ledger_messages m WHERE m.conversation_id = e.conversation_id ${asOf(tx`m.xmin`)}
-							AND (strpos(lower(m.body), lower(${query})) > 0 OR EXISTS (
-								SELECT 1 FROM ledger_result_files f WHERE f.message_id = m.id ${asOf(tx`f.xmin`)}
-								AND strpos(lower(f.name), lower(${query})) > 0
-							))
-						)))
-				))`;
+			AND (strpos(lower(concat_ws(E'\n', ${brief}, ${progress}, t.assignee)), lower(${query})) > 0 OR ${history})`;
 	// Count at most one extra task. Neither the lookahead nor off-page tasks need sessions.
 	const selected = page
 		? tx`SELECT hit.*, count(*) OVER () > ${page.limit} AS more,
@@ -273,7 +291,7 @@ export async function listTasks(
 			FROM (${matches} ORDER BY t.updated_at DESC, t.id LIMIT ${page.limit + 1}) hit
 			ORDER BY hit.updated_at DESC, hit.id LIMIT ${page.limit}`
 		: matches;
-	const rows: (TaskRow & { brief?: Brief | null } & (
+	const rows: (TaskRow & { brief?: Brief | null; shown_progress: string } & (
 			| { more: true; boundary: string; snapshot: string }
 			| { more?: false }
 		) &
@@ -303,7 +321,7 @@ export async function listTasks(
 	for (const row of rows) {
 		let item = tasks.get(row.id);
 		if (!item) {
-			item = summary(actor, row, [], row.brief);
+			item = summary(actor, row, [], row.shown_progress, row.brief);
 			tasks.set(row.id, item);
 		}
 		if (!row.conversation_id) continue;

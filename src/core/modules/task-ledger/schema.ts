@@ -112,6 +112,16 @@ export const campaignAdmissionMigration: Migration = {
 	},
 };
 
+export const campaignProgressMigration: Migration = {
+	name: "campaign-progress",
+	async up(sql) {
+		// A link can wait through further task revisions. Older writers did not
+		// capture the locked version at dispatch; leave those admissions intact.
+		await sql`ALTER TABLE ledger_campaigns ADD COLUMN IF NOT EXISTS admitted_version integer
+			CHECK (admitted_version > 0)`;
+	},
+};
+
 export const campaignClosingsMigration: Migration = {
 	name: "campaign-closings",
 	async up(sql) {
