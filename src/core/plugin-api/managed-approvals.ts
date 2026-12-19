@@ -119,6 +119,8 @@ export interface ManagedCheck {
 	/** Opaque server session supplied by the adapter. Never accept an actor from the wire. */
 	admission?: ManagedAdmission;
 	requestId?: string;
+	/** A read of a non-open operation: prove its origin, not eligibility for another spend. */
+	receipt?: true;
 	/** The original approved request for a queued or running target, never the Stop request. */
 	decisionRequestId?: string;
 	choice?: "approve" | "decline";
@@ -167,6 +169,9 @@ export interface ManagedSource {
 		call: ManagedCall,
 		event: ManagedCheck,
 	): Promise<ManagedAccess | undefined>;
+	/** For status only: does this open call still have a live source? Lock on
+	 * the given transaction. Never decides, displays or releases an operation. */
+	waiting?(tx: TransactionSQL, call: ManagedCall): Promise<boolean>;
 	/** Optional interactive grace handoff. No late speech or approval callback. */
 	grace?(
 		call: ManagedCall,
@@ -179,6 +184,12 @@ export interface ManagedSource {
 		requestId: string,
 		signal: AbortSignal,
 		run: () => Promise<void>,
+		/** Recheck the original admission and actor under the queue's own locks.
+		 * A source requiring this fence must reject an older runtime without it. */
+		admission?: {
+			current(): boolean;
+			recheck(tx: TransactionSQL): Promise<boolean>;
+		},
 	): Promise<void>;
 }
 

@@ -10,6 +10,8 @@ stateDiagram-v2
     open --> open: finish as stopped (current lease, newer sequence)
     open --> open: finish as waiting (current lease, newer sequence)
     open --> open: finish as blocked (current lease, newer sequence)
+    open --> open: approvals as idle (settled managed wait, no live lease)
+    open --> open: approvals as waiting (settled managed wait, no live lease)
     open --> open: exit as stopped (verified runner exit, current lease, only for running, using-tool, writing)
     open --> open: availability as stopped (only for running, using-tool, writing. Always revoke lease)
     open --> done: complete as done (manager)

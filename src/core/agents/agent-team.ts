@@ -23,6 +23,7 @@ import type { HelperTeam } from "./helper-ops.ts";
 import { ownerPresets, presetAction } from "./helper-preset-ops.ts";
 import { allPresets, transferPreset } from "./helper-preset-overview.ts";
 import { type Routes, routesOf } from "./routes.ts";
+import { bindTaskApprovals } from "./task-approvals.ts";
 import { openTaskConversation } from "./task-conversation.ts";
 import { TeamEditing } from "./team-editing.ts";
 import type { TeamHelpers } from "./team-helpers.ts";
@@ -63,6 +64,12 @@ export class AgentServerTeam implements AgentOps, AgentTeam {
 			changed: () => this.#changed(),
 		});
 		this.taskConversation.withSubmission = this.#turns.taskInvocations.submit;
+		bindTaskApprovals(
+			this.taskConversation,
+			this.#turns.taskInvocations,
+			this.#options.queue,
+			(scope) => this.selection(scope),
+		);
 		this.#context = {
 			options: this.#options,
 			turns: this.#turns,

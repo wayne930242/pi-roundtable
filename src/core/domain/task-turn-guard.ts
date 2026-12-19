@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { TransactionSQL } from "bun";
 import type { IdentityRef } from "../identity/principal-types.ts";
+import type { ManagedOrigin } from "../plugin-api/managed-approvals.ts";
 import type { TaskTurnLease } from "../plugin-api/task-conversation.ts";
 
 /** A public request id can only narrow Stop. Publication and dispatch require this private
@@ -17,10 +18,15 @@ export interface TaskReservation {
 	decide(
 		lease: TaskTurnLease | undefined,
 		/** An admitted campaign must commit before the dispatched turn enters inference. */
-		effect: (version: number, staged?: boolean) => boolean,
+		effect: (
+			version: number,
+			staged?: boolean,
+			origin?: ManagedOrigin,
+		) => boolean,
 		stopper?: TaskTurnGuard,
 		dispatch?: {
 			turnId: string;
+			speakerId?: string;
 			cancelled(): boolean;
 			/** Aborted on Stop and on return. Older hosts cannot attest to tool liveness. */
 			signal?: AbortSignal;
@@ -29,6 +35,8 @@ export interface TaskReservation {
 }
 
 export interface TaskAdmission {
+	/** No speech, reopening, new campaign or replacement of a model lease. */
+	decision?: { proof: string; occurrence: string; signal: AbortSignal };
 	version: number;
 	resume: boolean;
 	requireUnclosed?: true;

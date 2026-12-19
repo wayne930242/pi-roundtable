@@ -62,6 +62,7 @@
 		"task-ledger/standing-reviews",
 		"task-ledger/standing-review-draft",
 		"task-ledger/campaign-progress",
+		"task-ledger/task-approval-origins",
 		"coding/settings",
 		"line/inbox",
 		"line/messages",

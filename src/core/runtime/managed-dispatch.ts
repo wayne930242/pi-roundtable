@@ -90,10 +90,33 @@ export class ManagedDispatch {
 			void running.catch(() => undefined);
 			return running;
 		};
-		const enqueue = () =>
-			source.enqueue
-				? source.enqueue(structuredClone(call), requestId, signal, run)
-				: this.#queue.run(call.session, run);
+		const enqueue = () => {
+			if (!source.enqueue) return this.#queue.run(call.session, run);
+			// The queue may need to commit its own admission before calling run.
+			// Re-prove the decision there without granting access to the ticket.
+			let live = job.authorization;
+			const current = () =>
+				!signal.aborted &&
+				this.#controls.valid(op) &&
+				job.authorization.current() &&
+				live.current() &&
+				this.#authority.current(op.binding, source);
+			return source.enqueue(structuredClone(call), requestId, signal, run, {
+				current,
+				recheck: async (tx) => {
+					if (!current()) return false;
+					const checked = await this.#authority.renew(
+						tx,
+						op,
+						job.check,
+						job.authorization,
+					);
+					if (!checked) return false;
+					live = checked;
+					return current();
+				},
+			});
+		};
 		void (async () => {
 			try {
 				if (!this.#controls.closed) await enqueue();

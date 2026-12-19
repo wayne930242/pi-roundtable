@@ -16,6 +16,7 @@ import { waitingForApproval } from "./agent-ports.ts";
 import { isHelper } from "./agent-rules.ts";
 import { cancelledTurn } from "./task-invocations.ts";
 import { withTaskRunStatus } from "./task-run-status.ts";
+import { settleApproval, uncertainReply } from "./team-approvals.ts";
 import type { TeamContext } from "./team-options.ts";
 
 const refused = () => new AgentError("Task conversation unavailable.");
@@ -218,6 +219,7 @@ export async function openTaskConversation(
 													: undefined,
 											taskFiles: finish !== undefined,
 											unattended: binding.guard?.unattended,
+											approvalOrigin: turn.origin,
 										},
 										progress,
 										committed,
@@ -225,6 +227,7 @@ export async function openTaskConversation(
 							);
 						},
 						() => runtime.stop(channel),
+						live.speaker.id,
 					);
 				};
 				let result: TurnResult | undefined;
@@ -252,6 +255,20 @@ export async function openTaskConversation(
 				} else {
 					result = await answer(finish ? await admitted() : checked);
 					await finish?.(result);
+				}
+				// The assistant history and the exact run lease have now settled in
+				// one commit. Transfer responsibility before attempting publication.
+				if (turn.origin && result.ok) {
+					const origin = turn.origin;
+					turn.origin = undefined;
+					const published = await settleApproval(
+						origin,
+						result,
+						false,
+						options.logger,
+						channel,
+					);
+					if (published.uncertain) result = uncertainReply(result);
 				}
 				await check();
 				return result;

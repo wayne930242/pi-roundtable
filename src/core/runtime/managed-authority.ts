@@ -160,6 +160,7 @@ export class ManagedAuthority {
 			structuredClone(binding.payload.call),
 			{
 				...event,
+				...(purpose === "receipt" && { receipt: true }),
 				key: { ref, generation },
 				prompt: binding.payload.prompt,
 				decisionRequestId:

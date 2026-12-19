@@ -1,5 +1,11 @@
 // The domain types and constants that plugins use with the host's services.
 export type {
+	OpenTaskConversation,
+	TaskConversation,
+	TaskSessionResolver,
+	TaskTurnLease,
+} from "../plugin-api/task-conversation.ts";
+export type {
 	DelegationJob,
 	DelegationOutcome,
 } from "./delegation/delegator.ts";
@@ -50,6 +56,8 @@ export {
 	type SkillVersion,
 } from "./skills/skill-rules.ts";
 export type { SkillGroup } from "./skills/skill-store.ts";
+export type { TaskLocation as TaskApprovalLocation } from "./task-ledger/approval-origins.ts";
+export type { TaskApprovalPolicy } from "./task-ledger/approval-source.ts";
 export {
 	type LedgerTask,
 	type TaskChange,

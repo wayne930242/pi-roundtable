@@ -329,6 +329,7 @@ export {
 	type Memory,
 	type MemoryKind,
 	type NewSchedule,
+	type OpenTaskConversation,
 	PRECHECK_SCRIPT_CHARS,
 	PRECHECK_TIMEOUT_MS,
 	type Precheck,
@@ -359,14 +360,19 @@ export {
 	type SkillSource,
 	type SkillVersion,
 	type StandingRecurrence,
+	type TaskApprovalLocation,
+	type TaskApprovalPolicy,
 	type TaskChange,
+	type TaskConversation,
 	type TaskLedger,
 	TaskLedgerError,
 	type TaskLedgerView,
 	type TaskRunLease,
 	type TaskSession,
+	type TaskSessionResolver,
 	type TaskStatusCard,
 	type TaskSummary,
+	type TaskTurnLease,
 	type Weekday,
 } from "./core/modules/index.ts";
 export {
@@ -461,12 +467,6 @@ export {
 	type WorkerSessionRequest,
 	type WorkerSessions,
 } from "./core/plugin-api/services.ts";
-export type {
-	OpenTaskConversation,
-	TaskConversation,
-	TaskSessionResolver,
-	TaskTurnLease,
-} from "./core/plugin-api/task-conversation.ts";
 export type {
 	DirectChannelProvider,
 	DirectChannels,

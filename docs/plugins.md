@@ -3909,6 +3909,16 @@ Implement `backgroundWithApproval` only if the turn runner preserves the exact b
 The existing reply then carries `scheduledApprovals` from `ManagedOrigin.published()`, with no additional message.
 These references grant no rights. Recheck each with `read` and a fresh admission before showing a card.
 
+For task conversations, opt in with `taskLedger({ approvals: { tools, authorize } })` and register an adapter for each supported surface.
+In this `TaskApprovalPolicy`, `tools` names the registered tools whose calls the ledger may hold. Without this option, task turns keep their existing confirmation behavior.
+`authorize(tx, admission, task)` must check the signed-in session and any `task.draftSource` access in that transaction.
+Return the authenticated `actor`, the linked `identity` (or `null` for direct principal authentication), separate `read`, `decide` and `stop` permissions, and a synchronous `current()` check. Return `undefined` if you cannot prove access.
+Only the original book owner can act, and the tool's restrictions still apply.
+
+Use `ledger.approval?.(admission, key)` to locate a task card from `list` or to read its receipt. Match the book, task, conversation and assignment version in the returned `TaskApprovalLocation`, never the agent's name alone.
+The ledger publishes cards only after saving the assistant reply and settling its run. A decision adds no message and opens no campaign.
+For a standing task, the card belongs to one scheduled handoff. A pause or removal prevents an unspent call from starting.
+
 The tool owner supplies a `ManagedTool` in `defineTool({ managed, ... })` or in `SessionTool.managed` under the registered name.
 A session extension must list the tool in its own `requiredTools` and register it at startup.
 For one rule, set `holdRule` if its name differs from `tool:<name>`.
@@ -5488,6 +5498,8 @@ Import from the entries listed below; source area files are internal.
 | `taskLedger` | `pi-roundtable` | value |
 | `isLedgerTool` | `pi-roundtable` | value |
 | `OpenTaskConversation` | `pi-roundtable` | type |
+| `TaskApprovalLocation` | `pi-roundtable` | type |
+| `TaskApprovalPolicy` | `pi-roundtable` | type |
 | `TaskChange` | `pi-roundtable` | type |
 | `TaskConversation` | `pi-roundtable` | type |
 | `TaskLedger` | `pi-roundtable` | type |

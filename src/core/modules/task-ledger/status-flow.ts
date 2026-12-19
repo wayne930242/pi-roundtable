@@ -18,6 +18,7 @@ type RunEvent = {
 export type CardEvent =
 	| { kind: TaskEvent | "availability" }
 	| { kind: "start" | "exit"; lease: string }
+	| { kind: "approvals"; status: "idle" | "waiting" }
 	| RunEvent;
 
 interface Rule {
@@ -42,6 +43,8 @@ export const statusFlow = [
 	{ from: "open", event: "finish", to: "stopped" },
 	{ from: "open", event: "finish", to: "waiting" },
 	{ from: "open", event: "finish", to: "blocked" },
+	{ from: "open", event: "approvals", to: "idle" },
+	{ from: "open", event: "approvals", to: "waiting" },
 	{ from: "open", event: "exit", replace: activeStatuses, to: "stopped" },
 	{
 		from: "open",
@@ -109,6 +112,12 @@ export function advance(previous: CardState | undefined, event: CardEvent) {
 			!rule.replace.some((s) => s === previous.status))
 	)
 		return undefined;
+	if (
+		event.kind === "approvals" &&
+		(previous?.lease !== null ||
+			(previous.status !== "idle" && previous.status !== "waiting"))
+	)
+		return;
 	const status = rule.to;
 	const changed = status !== previous?.status;
 	return {

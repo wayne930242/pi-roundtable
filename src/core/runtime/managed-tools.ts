@@ -144,6 +144,7 @@ export class ManagedTools {
 				return { ...facts, target: bound.target, provider: bound.provider };
 			},
 			check: source.check.bind(source),
+			waiting: source.waiting?.bind(source),
 			grace: source.grace?.bind(source),
 			enqueue: source.enqueue?.bind(source),
 		});

@@ -17,6 +17,7 @@ import {
 	guardChange,
 	type LedgerHost,
 } from "./access.ts";
+import { reconcileApprovals } from "./approval-status.ts";
 import { campaignAccess } from "./campaign-access.ts";
 import { closingOperations } from "./campaign-closings.ts";
 import { type CampaignView, campaignReader } from "./campaign-context.ts";
@@ -393,6 +394,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 					statusCards(tx, actor, options?.requests === true);
 				const snapshot = await run(async (tx, actor) => {
 					if (!actor.manager) throw new TaskLedgerError("denied");
+					await reconcileApprovals(tx, host, actor);
 					const lost = await lostRuns(tx, actor.team, actor.owner);
 					return lost.length ? { lost } : { cards: await read(tx, actor) };
 				});
@@ -421,9 +423,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 					void Promise.resolve(listener()).catch(() => {});
 				};
 				listeners.add(notify);
-				return () => {
-					listeners.delete(notify);
-				};
+				return () => listeners.delete(notify);
 			},
 		};
 		bindTaskHistory(
@@ -486,6 +486,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 	}
 	return {
 		ledger,
+		publish,
 		forCampaignTurn: host.campaigns ? forCampaignTurn : undefined,
 		coordinatorTodo: host.campaigns
 			? coordinatorTodoTool(sql, host, ledger, dispatch)

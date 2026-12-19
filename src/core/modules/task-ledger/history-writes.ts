@@ -198,6 +198,15 @@ export function historyWriter(
 					});
 					if (outcome === "stale") throw new TaskLedgerError("denied");
 					changed = outcome === "changed";
+					// A later notification can reconcile only this exact settled wait.
+					if (
+						host.approvalProducer &&
+						settlement.status === "waiting" &&
+						!host.server.runtime.pendingConfirmation(channel)
+					)
+						await tx`UPDATE ledger_approval_origins o SET waiting_revision=c.revision
+							FROM ledger_status_cards c WHERE c.conversation_id=${conversationId}
+							AND o.conversation_id=c.conversation_id AND o.turn_id=${turnId}`;
 				}
 				await append(tx, conversationId, turnId, message);
 				if (message.role !== "assistant") validate?.(row.version);

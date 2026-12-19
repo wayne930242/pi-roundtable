@@ -22,9 +22,11 @@ test("the card chart follows every registered transition", () => {
 					? `verified runner exit, current lease, only for ${rule.replace.join(", ")}`
 					: event === "availability"
 						? `only for ${rule.replace.join(", ")}. Always revoke lease`
-						: event === "update" || event === "finish"
-							? "current lease, newer sequence"
-							: "manager";
+						: event === "approvals"
+							? "settled managed wait, no live lease"
+							: event === "update" || event === "finish"
+								? "current lease, newer sequence"
+								: "manager";
 			return `    ${from === "absent" ? "[*]" : from} --> ${phase(to)}: ${event} as ${to} (${guard})`;
 		}),
 		"",
@@ -51,6 +53,23 @@ test("only the exact active lease can exit; no synthetic progress sequence is ne
 		expect(advance({ ...running, lease }, event)).toBeUndefined();
 	for (const status of ["waiting", "blocked", "idle", "stopped"] as const)
 		expect(advance({ ...running, status }, event)).toBeUndefined();
+});
+
+test("only an idle or waiting settlement can track the remaining approvals", () => {
+	for (const status of ["idle", "waiting"] as const) {
+		const prior = { status, lease: null, last_sequence: "2" };
+		const event = {
+			kind: "approvals",
+			status: status === "waiting" ? "idle" : "waiting",
+		} as const;
+		expect(advance(prior, event)).toMatchObject({
+			status: event.status,
+			lease: null,
+			changed: true,
+		});
+		expect(advance({ ...prior, lease: "next" }, event)).toBeUndefined();
+		expect(advance({ ...prior, status: "blocked" }, event)).toBeUndefined();
+	}
 });
 
 test("only project writes ledger_status_cards", () => {
@@ -87,6 +106,8 @@ test("every unregistered event and state pair is rejected without changing the r
 		switch (rule.event) {
 			case "start":
 				return { kind: rule.event, lease: "next" };
+			case "approvals":
+				return { kind: rule.event, status: rule.to };
 			case "exit":
 				return { kind: rule.event, lease: "run" };
 			case "update":

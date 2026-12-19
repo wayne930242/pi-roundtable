@@ -11,8 +11,10 @@ import {
 	type TaskTurnGuard,
 	taskTurnGuard,
 } from "../domain/task-turn-guard.ts";
+import type { ManagedOrigin } from "../plugin-api/managed-approvals.ts";
 import type {
 	OpenTaskConversation,
+	TaskConversation,
 	TaskTurnLease,
 } from "../plugin-api/task-conversation.ts";
 
@@ -37,6 +39,8 @@ class Invocation {
 	readonly helpers = new AbortController();
 	readonly claim?: Promise<TaskReservation>;
 	readonly requireUnclosed?: true;
+	readonly decision?: TaskAdmission["decision"];
+	origin?: ManagedOrigin;
 	#reservation?: TaskReservation;
 	prepared = false;
 	#phase: "pending" | "running" | "stopped" | "returned" = "pending";
@@ -49,6 +53,7 @@ class Invocation {
 		admission?: TaskAdmission,
 	) {
 		this.requireUnclosed = admission?.requireUnclosed;
+		this.decision = admission?.decision;
 		const { guard, principal, taskId, conversationId } = binding;
 		if (!guard) return;
 		const reserve = () =>
@@ -61,7 +66,7 @@ class Invocation {
 	}
 
 	get cancelled() {
-		return this.#phase === "stopped";
+		return this.#phase === "stopped" || this.decision?.signal.aborted === true;
 	}
 
 	async reserve() {
@@ -100,16 +105,30 @@ class Invocation {
 		turnId: string,
 		run: (version?: number, committed?: Promise<void>) => Promise<TurnResult>,
 		signal: () => boolean,
+		speakerId?: string,
 	) {
 		let result: Promise<TurnResult> | undefined;
 		let admission: PromiseWithResolvers<void> | undefined;
-		const start = (version?: number, staged = false) => {
+		const start = (
+			version?: number,
+			staged = false,
+			origin?: ManagedOrigin,
+		) => {
+			this.origin = origin;
 			if (this.#phase === "stopped") return true;
 			if (this.#phase !== "pending") return false;
 			// Do not return this promise to the transaction. Only the synchronous invocation
 			// is ordered with revocation, not the model, its tools or the reply transaction.
-			const gate = staged ? Promise.withResolvers<void>() : undefined;
-			const running = run(version, gate?.promise);
+			const gate =
+				staged || this.decision ? Promise.withResolvers<void>() : undefined;
+			// A decision callback is not a model driver. Never even call it until
+			// the actual transaction (including an existing campaign) has committed.
+			const running =
+				this.decision && gate
+					? gate.promise.then(() =>
+							this.cancelled ? cancelledTurn() : run(version),
+						)
+					: run(version, gate?.promise);
 			admission = gate;
 			this.#phase = "running";
 			this.#signal = signal;
@@ -123,9 +142,10 @@ class Invocation {
 		try {
 			if (this.#reservation) {
 				if (
-					!lease ||
+					(!lease && !this.decision) ||
 					!(await this.#reservation.decide(lease, start, undefined, {
 						turnId,
+						speakerId,
 						cancelled: () => this.cancelled,
 						signal: this.helpers.signal,
 					}))
@@ -148,7 +168,7 @@ class Invocation {
 	}
 
 	async stop(check: () => void, stopper?: TaskTurnGuard) {
-		if (this.#phase === "returned" || this.cancelled) return false;
+		if (this.#phase === "returned" || this.#phase === "stopped") return false;
 		if (this.claim && !this.#reservation) await this.reserve();
 		const effect = () => {
 			check();
@@ -246,6 +266,57 @@ export class TaskInvocations {
 		});
 	}
 
+	/** No speech or new task lease. Bind Stop to this exact invocation before
+	 * awaiting reservation, even if a prior submission holds the admission lane. */
+	async decision(
+		queue: QueuePort,
+		binding: Binding,
+		id: string,
+		admission: TaskAdmission,
+		conversation: TaskConversation,
+		run: () => Promise<void>,
+	) {
+		const signal = admission.decision?.signal;
+		if (!binding.guard || !signal || !conversation.stopRequest) throw refused();
+		if (signal.aborted) return;
+		await this.#during(
+			binding,
+			id,
+			async (turn) => {
+				let stopping: Promise<boolean> | undefined;
+				const stop = () => {
+					stopping = conversation
+						.stopRequest?.(
+							id,
+							() => this.capture(binding, id) !== turn || !signal.aborted,
+						)
+						?.catch(() => false);
+				};
+				signal.addEventListener("abort", stop, { once: true });
+				try {
+					if (signal.aborted) stop();
+					if (!(await turn.reserve()) || turn.cancelled) return;
+					await queue.run(binding.channel, async () => {
+						if (turn.cancelled) return;
+						await turn.dispatch(
+							undefined,
+							id,
+							async () => {
+								await run();
+								return { ok: true, text: "" };
+							},
+							() => signal.aborted,
+						);
+					});
+				} finally {
+					signal.removeEventListener("abort", stop);
+					await stopping;
+				}
+			},
+			admission,
+		);
+	}
+
 	async #during<T>(
 		binding: Binding,
 		requestId: string | undefined,
@@ -276,6 +347,8 @@ export class TaskInvocations {
 			turn.close();
 			turns.delete(id);
 			if (!turns.size) this.#active.delete(channel);
+			// No publication attempt: a cancelled turn or rejected history commit.
+			turn.origin?.discard();
 		}
 	}
 
@@ -286,7 +359,9 @@ export class TaskInvocations {
 		const turns = this.#active.get(channel);
 		if (!turns || target === null || (target !== undefined && !guard)) return;
 		const live =
-			target === undefined ? turns.values().next().value : turns.get(target);
+			target === undefined
+				? [...turns.values()].find((turn) => !turn.decision)
+				: turns.get(target);
 		if (
 			!live ||
 			live.binding.principal !== principal ||
