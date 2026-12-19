@@ -11,6 +11,8 @@ import type {
 /** How long an answer of a kind's `access` is trusted: 10 seconds. */
 export const ACCESS_TTL_MS = 10_000;
 
+type ChangedAccess = { room?: string; principalId?: string };
+
 interface Entry {
 	at: number;
 	/** What the kind said then; undefined = no access. */
@@ -39,6 +41,7 @@ export interface HostAccessOptions {
 export class HostAccess implements HostRoomAccess {
 	readonly #options: HostAccessOptions;
 	readonly #memo = new Map<string, Entry>();
+	readonly #listeners = new Set<(where: ChangedAccess) => void>();
 	readonly #inflight = new Map<string, Promise<RoomAccess | undefined>>();
 	readonly #ttl: number;
 	#timer: ReturnType<typeof setInterval> | undefined;
@@ -100,24 +103,28 @@ export class HostAccess implements HostRoomAccess {
 		const key = HostAccess.#key(viewer.principalId, room);
 		const running = this.#inflight.get(key);
 		if (running) return running;
-		const found = this.#options.registry.hostKindOf(room);
 		const answer = (async () => {
-			let access: RoomAccess | undefined;
-			if (found) {
-				try {
-					access = await found.kind.access(viewer, found.id);
-				} catch (error) {
-					this.#options.logger.warn(
-						{ kind: found.kind.kind, err: error },
-						"a kind of room could not say who may read; the room stays closed",
-					);
-				}
-			}
+			const access = await this.lookup(viewer, room);
 			this.#memo.set(key, { at: this.#now(), access });
 			return access;
 		})().finally(() => this.#inflight.delete(key));
 		this.#inflight.set(key, answer);
 		return answer;
+	}
+
+	/** Ask the same authority without sharing an earlier in-flight answer across a grant change. */
+	async lookup(viewer: Viewer, room: string): Promise<RoomAccess | undefined> {
+		const found = this.#options.registry.hostKindOf(room);
+		if (!found) return;
+		try {
+			return await found.kind.access(viewer, found.id);
+		} catch (error) {
+			this.#options.logger.warn(
+				{ kind: found.kind.kind, err: error },
+				"a kind of room could not say who may read; the room stays closed",
+			);
+			return;
+		}
 	}
 
 	/** Re-asks for every followed room whose answer is older than `olderThan`. */
@@ -147,8 +154,15 @@ export class HostAccess implements HostRoomAccess {
 		return Promise.allSettled(asks);
 	}
 
+	/** Projections outside the room subscriptions also need to drop stale grants. */
+	onForget(listener: (where: ChangedAccess) => void): () => void {
+		this.#listeners.add(listener);
+		return () => this.#listeners.delete(listener);
+	}
+
 	/** Drops what is remembered of a room, of everyone's or one person's, and asks the followers again at once. */
-	forget(where: { room?: string; principalId?: string }): Promise<unknown> {
+	forget(where: ChangedAccess): Promise<unknown> {
+		for (const listener of this.#listeners) listener(where);
 		for (const key of [...this.#memo.keys()]) {
 			const [principalId, room] = key.split("\u0000");
 			if (where.room !== undefined && room !== where.room) continue;

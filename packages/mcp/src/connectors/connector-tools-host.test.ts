@@ -6,6 +6,7 @@ import { SQL } from "bun";
 import {
 	AGENTS,
 	type ChannelKey,
+	definePlugin,
 	migrateDatabase,
 	type TurnRequest,
 } from "pi-roundtable";
@@ -19,6 +20,7 @@ import {
 	admitAs,
 	type ConfigView,
 	refuse,
+	WEB_APP,
 	webConsole,
 } from "pi-roundtable-web";
 import { fakeContextForge } from "../testing/fake-contextforge.ts";
@@ -144,6 +146,9 @@ describeDb("one-time connector cards in the primary chat", () => {
 	let party: boolean;
 	let turns: TurnRequest[];
 	let socket: WebSocket | undefined;
+	let readable: boolean;
+	let beforeGrant: (() => Promise<void>) | undefined;
+	const thread = `thread.${crypto.randomUUID()}`;
 
 	afterAll(() => forge.stop());
 	afterEach(async () => {
@@ -152,8 +157,10 @@ describeDb("one-time connector cards in the primary chat", () => {
 		try {
 			if (forge.gateways.size)
 				await host.context.services.get(CONNECTORS).remove("cardnotes");
-			if (host)
+			if (host) {
 				await host.context.database()`DELETE FROM web_connector_add_requests WHERE requested_by=${owner}`;
+				await host.context.database()`DELETE FROM web_threads WHERE id=${thread}`;
+			}
 		} finally {
 			await host?.stop();
 			rmSync(dataDir, { recursive: true, force: true });
@@ -177,6 +184,8 @@ describeDb("one-time connector cards in the primary chat", () => {
 		forge.upstream[UPSTREAM] = ["read"];
 		turns = [];
 		party = false;
+		readable = true;
+		beforeGrant = undefined;
 		host = await testHost({
 			discord: false,
 			config: {
@@ -253,6 +262,28 @@ describeDb("one-time connector cards in the primary chat", () => {
 						},
 					}),
 				}),
+				definePlugin({
+					name: "card-inbox",
+					requires: [WEB_APP],
+					setup: ({ services }) => {
+						services.get(WEB_APP).registerRoomKind({
+							kind: "inbox",
+							label: UPSTREAM,
+							list: async () => undefined,
+							access: async (viewer, id) => {
+								if (
+									!readable ||
+									viewer.principalId !== owner ||
+									id !== "private-room"
+								)
+									return;
+								await beforeGrant?.();
+								return { read: true, send: ["turn"], act: false };
+							},
+						});
+						return {};
+					},
+				}),
 			],
 		});
 		await until(
@@ -282,10 +313,13 @@ describeDb("one-time connector cards in the primary chat", () => {
 				headers: { origin, "x-actor": owner },
 			} as never,
 		);
-		socket.onmessage = ({ data }) => frames.push(JSON.parse(String(data)).type);
+		socket.onmessage = ({ data }) => {
+			const frame = JSON.parse(String(data));
+			frames.push(frame.connectorSources ? "sources" : frame.type);
+		};
 		await until(() => frames.includes("ready"));
-		return async () => {
-			await until(() => frames.includes("changed"));
+		return async (frame = "changed") => {
+			await until(() => frames.includes(frame));
 			frames.length = 0;
 		};
 	}
@@ -379,6 +413,63 @@ describeDb("one-time connector cards in the primary chat", () => {
 			],
 		});
 		expect(JSON.stringify(snapshot)).not.toContain("private-");
+	});
+
+	test("thread vs direct and host kind, without thread title, host id, kind label or unreadable sources", async () => {
+		await boot();
+		await host.context.database()`INSERT INTO web_threads (id, parent, title) VALUES (${thread}, ${room}, ${UPSTREAM})`;
+		const direct = await ask();
+		const child = await ask(`chat:${thread}`);
+		const inbox = await ask("chat:inbox.private-room");
+		await ask("chat:inbox.denied-room");
+		const common = { name: "cardnotes", expiresAt: expect.any(String) };
+		expect(await (await call(page)).json()).toEqual({
+			cards: [
+				{ ...common, id: direct, source: "scout" },
+				{ ...common, id: child, source: "scout", thread: true },
+				{ ...common, id: inbox, source: "inbox" },
+			],
+		});
+		party = true;
+		expect(await (await call(page)).json()).toEqual({
+			cards: [{ ...common, id: inbox, source: "inbox" }],
+		});
+	});
+
+	test("a direct primary socket with no host subscriptions hears a grant change and stale grants cannot revive a request", async () => {
+		await boot();
+		const invalidated = await watch();
+		const id = await ask("chat:inbox.private-room");
+		await invalidated();
+		expect(await (await call(page)).json()).toMatchObject({ cards: [{ id }] });
+		const web = host.context.services.get(WEB_APP);
+		web.rooms.changed("chat:inbox.private-room");
+		await invalidated("sources");
+		expect(await (await call(page)).json()).toMatchObject({ cards: [{ id }] });
+		readable = false;
+		web.rooms.accessChanged(owner);
+		await invalidated("sources");
+		expect(await (await call(page)).json()).toEqual({ cards: [] });
+		expect((await call(`connectors/requests/${id}`)).status).toBe(200);
+		readable = true;
+		web.rooms.accessChanged(owner);
+		const held = Promise.withResolvers<void>();
+		let started = false;
+		beforeGrant = () => {
+			started = true;
+			return held.promise;
+		};
+		const pending = call(page);
+		try {
+			await until(() => started);
+			readable = false;
+			web.rooms.accessChanged(owner);
+		} finally {
+			held.resolve();
+		}
+		const stale = await pending;
+		expect(stale.status).toBe(404);
+		expect(await (await call(page)).json()).toEqual({ cards: [] });
 	});
 
 	test("without the coordinator opt-in the original link still works, but no projection is served", async () => {

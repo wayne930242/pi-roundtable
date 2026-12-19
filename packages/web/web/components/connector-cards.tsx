@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ConnectorRequestCardView as Card } from "../../src/api-types.ts";
 import { taskRequest } from "../lib/api.ts";
 import { store, useSelector } from "../lib/app-store.ts";
@@ -12,45 +12,63 @@ import { Icon } from "./icons.tsx";
 interface Snapshot {
 	owner: string;
 	connects: number;
+	sources: number;
 	cards: Card[];
 }
 
-/** A fresh ready frame or changed frame invalidates in-flight reads. The live tick also repairs a missed update. */
+/** Within one grant, accept the newest answer that has arrived, even if another read has begun. */
 export function useConnectorCards(primary: boolean): Card[] {
 	const { connectorParts, panes } = useConfig();
 	const enabled =
 		primary && connectorParts?.manage && panes.includes("connectors");
 	const { version } = useLive();
-	const { owner, connects, revision } = useSelector((state) => ({
+	const { owner, connects, sources, revision } = useSelector((state) => ({
 		owner:
 			state.connection === "open" && !state.forbidden && !state.gate?.length
 				? state.principal?.id
 				: undefined,
 		connects: state.connects,
+		sources: state.connectorSources,
 		revision: state.revision,
 	}));
 	const [snapshot, setSnapshot] = useState<Snapshot>();
+	const reads = useRef<{
+		asked: number;
+		taken: number;
+		signal: AbortSignal;
+	}>(undefined);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: only a grant boundary cancels the whole generation
+	useEffect(() => {
+		const controller = new AbortController();
+		reads.current = { asked: 0, taken: 0, signal: controller.signal };
+		setSnapshot(undefined);
+		return () => controller.abort();
+	}, [enabled, owner, connects, sources]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: revision and version signal a new snapshot
 	useEffect(() => {
-		if (!enabled || !owner) {
-			setSnapshot(undefined);
-			return;
-		}
-		const controller = new AbortController();
-		const current = () =>
-			!controller.signal.aborted && store.getState().connects === connects;
+		const generation = reads.current;
+		if (!enabled || !owner || !generation) return;
+		const sequence = ++generation.asked;
+		const { signal } = generation;
+		const accept = (cards?: Card[]) => {
+			const state = store.getState();
+			if (
+				signal.aborted ||
+				sequence < generation.taken ||
+				state.connects !== connects ||
+				state.connectorSources !== sources
+			)
+				return;
+			generation.taken = sequence;
+			setSnapshot(cards && { owner, connects, sources, cards });
+		};
 		taskRequest<{ cards: Card[] }>(owner, "rooms/connector-requests", {
-			signal: controller.signal,
+			signal,
 		}).then(
-			({ cards }) => {
-				if (current()) setSnapshot({ owner, connects, cards });
-			},
-			() => {
-				if (current()) setSnapshot(undefined);
-			},
+			({ cards }) => accept(cards),
+			() => accept(),
 		);
-		return () => controller.abort();
-	}, [enabled, owner, connects, revision, version]);
+	}, [enabled, owner, connects, sources, revision, version]);
 
 	useEffect(() => {
 		if (!snapshot?.cards.length) return;
@@ -72,7 +90,8 @@ export function useConnectorCards(primary: boolean): Card[] {
 	return enabled &&
 		snapshot &&
 		snapshot.owner === owner &&
-		snapshot.connects === connects
+		snapshot.connects === connects &&
+		snapshot.sources === sources
 		? snapshot.cards.filter(live)
 		: [];
 }
@@ -82,6 +101,11 @@ const live = (card: Card) => Date.parse(card.expiresAt) > Date.now();
 /** The link opens the same form as the agent's original URL. There is no card answer or chat send. */
 export function ConnectorCard({ card }: { card: Card }) {
 	const { timeZone } = useConfig();
+	const origin = card.thread
+		? card.source
+			? t("From a thread in {name}", { name: card.source })
+			: t("From a thread")
+		: card.source && t("From {name}", { name: card.source });
 	return (
 		<article
 			className="task-status"
@@ -96,9 +120,7 @@ export function ConnectorCard({ card }: { card: Card }) {
 							{t("Add connector")}
 							{card.name ? ` · ${card.name}` : ""}
 						</strong>
-						{card.source
-							? ` · ${t("From {name}", { name: card.source })}`
-							: null}
+						{origin ? ` · ${origin}` : null}
 					</span>
 					<span className="task-state">{t("Open form")}</span>
 					{" · "}

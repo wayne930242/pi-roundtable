@@ -171,7 +171,7 @@ export type ServerFrame =
 	/** Yolo mode approved a held call by itself. */
 	| { type: "auto_approved"; room: string; tool: string; action: string }
 	/** The team or the room list may differ: refetch. */
-	| { type: "changed" }
+	| { type: "changed"; connectorSources?: true }
 	/** Owner only: refresh the task status snapshot, not the room list. */
 	| { type: "task_status_changed" }
 	/** A host room's message, edit or removal, and its cards; sent to the sockets subscribed to the room. */

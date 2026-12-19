@@ -229,6 +229,7 @@ export interface ConnectorRequestCardView {
 	id: string;
 	name?: string;
 	source?: string;
+	thread?: true;
 	expiresAt: string;
 }
 

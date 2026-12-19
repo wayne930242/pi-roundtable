@@ -284,6 +284,7 @@ export class OwnerApp {
 			logger,
 		});
 		hostApp.install();
+		const sources = { rooms, threads, access: hostApp.access, sockets };
 		this.#host = hostApp;
 		route = new SocketRoute({
 			path: `${options.mount}/api/socket`,
@@ -352,7 +353,7 @@ export class OwnerApp {
 			conversations: options.conversations,
 			identity,
 			...(options.schedules ? { schedules: options.schedules } : {}),
-			connectorCards: connectorCardReader(options, rooms, threads),
+			connectorCards: connectorCardReader(options, sources),
 			...(archivedHistory && { archivedHistory }),
 			...(options.taskLedger && {
 				sources: new WorkSources(options, rooms, log, stored, surface),

@@ -125,6 +125,8 @@ export interface RoomsState {
 	focus: string | undefined;
 	/** Counts `changed` frames: the room list is fetched again when it moves. */
 	revision: number;
+	/** Invalidates connector snapshots when a source grant changes. */
+	connectorSources: number;
 	/** Counts `ready` frames: a room's latest page is fetched again when it moves. */
 	connects: number;
 	/** The last refusal that belongs to no send, to be shown once. */
@@ -211,6 +213,7 @@ export function initialState(): RoomsState {
 		cardOrder: [],
 		focus: undefined,
 		revision: 0,
+		connectorSources: 0,
 		connects: 0,
 		refusal: undefined,
 		forbidden: false,

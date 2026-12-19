@@ -235,6 +235,40 @@ test("hash mounting, other-tab claim, out-of-order refresh, reconnect and accoun
 	expect(link()).toBeNull();
 });
 
+test("same-grant reads make progress under continuous refresh and never undo a newer answer", async () => {
+	await boot();
+	// Keep at least one later request outstanding for every reply, including removals and denials.
+	let taken = -1;
+	for (const index of [0, 1, 3, 2, 5, 4, 6, 8, 7]) {
+		for (let next = reads.length; next <= index + 1; next++) await refresh();
+		await answer(index, index % 2 ? [] : [card()], index === 5 ? 403 : 200);
+		taken = Math.max(taken, index);
+		expect(!!link()).toBe(taken % 2 === 0);
+	}
+});
+
+test("host revocation hides the action before the recheck and rejects a delayed read", async () => {
+	await boot();
+	await answer(0, [card()]);
+	expect(link()).not.toBeNull();
+	await refresh();
+	await page.act(() =>
+		store.dispatch({ type: "changed", connectorSources: true }),
+	);
+	expect(link()?.textContent).toBeUndefined();
+	await answer(1, [card()]);
+	expect(link()?.textContent).toBeUndefined();
+	await answer(2, []);
+	expect(link()).toBeNull();
+});
+
+test("a thread names its parent without claiming it is the direct conversation", async () => {
+	await boot();
+	const thread = { ...card(), thread: true };
+	await answer(0, [thread]);
+	expect(link()?.textContent).toContain("From a thread in scout");
+});
+
 test("the action expires even when no new frame arrives", async () => {
 	await boot();
 	await answer(0, [card(150)]);
