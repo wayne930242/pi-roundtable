@@ -15,9 +15,15 @@ interface Watch {
 	remove(): void;
 }
 
+// A disposed executor can no longer dispatch its ticket even while the
+// COMMIT reply or the cleanup transaction owning its pin is outstanding.
+// Only peers sharing that pool have this additional proof of retirement.
+const retiring = new WeakMap<SQL, Map<string, string>>();
+
 interface Invocation {
 	id: string;
 	controller: AbortController;
+	pool: SQL;
 	terminal?: true;
 	retireWaiting?(): void;
 }
@@ -30,7 +36,16 @@ export class ManagedControls {
 	}
 	async read(tx: TransactionSQL, candidate: RecordOfCall) {
 		const op = await this.store.read(tx, candidate.key);
-		if (op) return reconcile(tx, this.store, op);
+		if (!op) return;
+		// Seal only the exact queued invocation under its row lock. The owner
+		// still releases the pin; Stop and dispatched work keep their fences.
+		if (
+			op.phase === "queued" &&
+			op.decision?.choice === "approve" &&
+			retiring.get(this.sql)?.get(op.decision.invocationId) === op.key.ref
+		)
+			return (await this.store.close(tx, op.key, "invalidate"))?.current;
+		return reconcile(tx, this.store, op);
 	}
 	readonly #database: () => SQL;
 	readonly #watching = new Map<string, Watch>();
@@ -211,13 +226,15 @@ export class ManagedControls {
 		let bound: Invocation | undefined;
 		let unlock: (() => Promise<void>) | undefined;
 		const detach = () => {
-			if (bound && this.#running.get(ref) === bound) this.#running.delete(ref);
+			if (!bound) return;
+			retiring.get(bound.pool)?.delete(bound.id);
+			if (this.#running.get(ref) === bound) this.#running.delete(ref);
 		};
 		return {
 			pin: async (tx: TransactionSQL, id: string) => {
 				unlock = await pinSession(tx, ref);
 				if (this.closed) throw new InvalidOperation();
-				bound = { id, controller: new AbortController() };
+				bound = { id, pool: this.sql, controller: new AbortController() };
 				this.#running.set(ref, bound);
 			},
 			transfer() {
@@ -271,7 +288,12 @@ export class ManagedControls {
 	}
 	dispose() {
 		this.closed = true;
-		for (const running of this.#running.values()) running.controller.abort();
+		for (const [ref, { pool, id, controller }] of this.#running) {
+			const retired = retiring.get(pool) ?? new Map<string, string>();
+			retired.set(id, ref);
+			retiring.set(pool, retired);
+			controller.abort();
+		}
 		this.#running.clear();
 		for (const ref of this.#watching.keys()) this.release(ref);
 		this.#listeners.clear();
