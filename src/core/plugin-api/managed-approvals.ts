@@ -223,6 +223,14 @@ export interface ManagedApprovals {
 	adapter(
 		surface: string,
 		issued: (admission: ManagedAdmission) => boolean,
+		/** For request-scoped logins. Recheck the original credential during each
+		 * source authorization. Keep current() live through every later await.
+		 * Before the response, each new committed ticket takes one additional
+		 * hold; its release runs once on retirement, independently of the request. */
+		lifetime?: {
+			recheck(admission: ManagedAdmission): Promise<boolean>;
+			retain(admission: ManagedAdmission): () => void;
+		},
 	): void;
 	/** Lock and revalidate this occurrence before source checks. For control, stop and
 	 * receipt (a read after the decision closed), prove the original occurrence independently

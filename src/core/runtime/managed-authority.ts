@@ -168,6 +168,13 @@ export class ManagedAuthority {
 			},
 		);
 		if (!access) return;
+		const lifetime = this.proofs.lifetime(admission);
+		if (
+			lifetime &&
+			((await lifetime.recheck(admission)) !== true ||
+				!this.proofs.current(admission))
+		)
+			return;
 		const person = human(binding, access);
 		if (!person) return;
 		const actor = Object.freeze({ ...person });

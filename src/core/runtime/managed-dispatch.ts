@@ -55,13 +55,21 @@ export class ManagedDispatch {
 		const { requestId } = op.decision;
 		const { signal } = job;
 		let running: Promise<void> | undefined;
+		let releaseAdmission: (() => void) | undefined;
+		const release = async () => {
+			try {
+				releaseAdmission?.();
+			} finally {
+				await job.release();
+			}
+		};
 		const finish = async () => {
 			try {
 				// Only a still-queued row can go stale. Never reissue a dispatched row.
 				await this.#controls.close(op, "invalidate");
 			} finally {
 				try {
-					await job.release();
+					await release();
 				} finally {
 					this.#controls.end(op.key.ref);
 				}
@@ -79,7 +87,7 @@ export class ManagedDispatch {
 		// lane may itself be waiting for a concurrent Stop retry to return.
 		job.onTerminal(() => {
 			if (!this.#waiting.delete(retire)) return;
-			running = job.release().finally(() => this.#controls.invalidate());
+			running = release().finally(() => this.#controls.invalidate());
 			void running.catch(() => undefined);
 		});
 		const run = () => {
@@ -119,7 +127,15 @@ export class ManagedDispatch {
 		};
 		void (async () => {
 			try {
-				if (!this.#controls.closed) await enqueue();
+				if (this.#controls.closed || !this.#waiting.has(retire)) return;
+				const { admission } = job.check;
+				if (!admission) return;
+				const lifetime = this.#authority.proofs.lifetime(admission);
+				if (lifetime) {
+					releaseAdmission = lifetime.retain(admission);
+					if (typeof releaseAdmission !== "function") return;
+				}
+				await enqueue();
 			} finally {
 				await retire();
 			}

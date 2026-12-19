@@ -8,7 +8,7 @@ import type {
 } from "../plugin-api/managed-approvals.ts";
 import { InvalidOperation } from "./approval-record.ts";
 
-type Issued = Parameters<ManagedApprovals["adapter"]>[1];
+type Adapter = Parameters<ManagedApprovals["adapter"]>;
 type Verify = Parameters<ManagedApprovals["occasion"]>[1];
 
 export function validOccasion(value: ManagedOccasion) {
@@ -22,17 +22,26 @@ export function validOccasion(value: ManagedOccasion) {
 /** Issuance is proven by a trusted adapter, not a structurally compatible object.
  * A proof acquired under lock can still veto delivery or effect after COMMIT. */
 export class ManagedProofs {
-	readonly #adapters = new Map<string, Issued>();
+	readonly #adapters = new Map<
+		string,
+		{ issued: Adapter[1]; lifetime: Adapter[2] }
+	>();
 	readonly #occasions = new Map<ManagedOccasion["kind"], Verify>();
-	adapter = (surface: string, issued: Issued) => {
+	adapter = (...[surface, issued, lifetime]: Adapter) => {
 		if (
 			!surface?.trim() ||
 			typeof issued !== "function" ||
+			(lifetime !== undefined &&
+				(typeof lifetime?.recheck !== "function" ||
+					typeof lifetime?.retain !== "function")) ||
 			this.#adapters.has(surface)
 		)
 			throw new InvalidOperation();
-		this.#adapters.set(surface, issued);
+		this.#adapters.set(surface, { issued, lifetime });
 	};
+	lifetime(admission: ManagedAdmission) {
+		return this.#adapters.get(admission.surface)?.lifetime;
+	}
 	occasion = (kind: ManagedOccasion["kind"], verify: Verify) => {
 		if (
 			(kind !== "schedule" && kind !== "standing") ||
@@ -53,7 +62,7 @@ export class ManagedProofs {
 						typeof Object.getOwnPropertyDescriptor(session, key)?.value ===
 						"string",
 				) ||
-				this.#adapters.get(session.surface)?.(session) !== true
+				this.#adapters.get(session.surface)?.issued(session) !== true
 			)
 				return false;
 			const { principalId, identity } = session;
