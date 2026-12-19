@@ -17,6 +17,7 @@ import { InvalidOperation } from "./approval-record.ts";
 
 interface Declaration {
 	owner: SessionTool;
+	snapshot: SessionTool["snapshot"];
 	path: string;
 	version: number;
 	rule: string;
@@ -45,12 +46,25 @@ function declaration(plan: SessionPlan, name: string): Declaration | undefined {
 	if (!rule.trim() || rule.includes(".")) return;
 	return {
 		owner,
+		snapshot: owner.snapshot,
 		path: `<inline:${owner.name}>`,
 		version: spec.version,
 		rule,
 		spec,
 		bind: spec.bind,
 	};
+}
+
+/** Pi preserves active tool order across selections, so compare membership. */
+export function activeSelection(
+	session: AgentSession,
+	selected: readonly string[],
+) {
+	const active = new Set(session.getActiveToolNames());
+	return (
+		active.size === selected.length &&
+		selected.every((name) => active.has(name))
+	);
 }
 
 export interface RegisteredSource extends ManagedSource {
@@ -72,6 +86,7 @@ export class ManagedTools {
 			expected &&
 			live &&
 			expected.owner === live.owner &&
+			expected.snapshot === live.snapshot &&
 			expected.path === live.path &&
 			expected.version === live.version &&
 			expected.rule === live.rule &&

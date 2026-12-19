@@ -15,7 +15,11 @@ import {
 	exactHeld,
 } from "./extensions/exact-held.ts";
 import { type HoldBinding, original, policyOf } from "./managed-record.ts";
-import type { ManagedTools, RegisteredSource } from "./managed-tools.ts";
+import {
+	activeSelection,
+	type ManagedTools,
+	type RegisteredSource,
+} from "./managed-tools.ts";
 import { PromptSlot } from "./prompt-slot.ts";
 import type { RunningTurn } from "./running-turn.ts";
 import {
@@ -157,8 +161,9 @@ export class ManagedSessions {
 		let borrowed = false;
 		try {
 			const scope = this.#selected(cs, binding);
+			if (!scope || !cs.managed) return;
 			const assistant = original(cs, p, inspecting ? history : undefined);
-			if (!scope || !assistant || !cs.managed) return;
+			if (!assistant) return;
 			borrowed = true;
 			return {
 				cs,
@@ -259,6 +264,7 @@ export class ManagedSessions {
 			!options.stopping?.() &&
 			!options.draining?.() &&
 			current() &&
+			activeSelection(cs.session, selected) &&
 			!!this.#selected(cs, binding);
 		const exact: ExactSource = {
 			tool: call.tool,

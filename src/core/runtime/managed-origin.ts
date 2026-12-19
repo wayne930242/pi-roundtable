@@ -21,7 +21,7 @@ import {
 	type HoldBinding,
 	managedSource,
 } from "./managed-record.ts";
-import type { RegisteredSource } from "./managed-tools.ts";
+import { activeSelection, type RegisteredSource } from "./managed-tools.ts";
 import type { PromptSlot } from "./prompt-slot.ts";
 import type { ChannelSession } from "./runtime-types.ts";
 
@@ -221,6 +221,7 @@ export class Stage {
 					if (
 						!registration ||
 						!cs.tools.includes(tool) ||
+						!activeSelection(cs.session, cs.tools) ||
 						!port.installations.path(cs.session, tool, registration)
 					)
 						return;
@@ -254,6 +255,7 @@ export class Stage {
 					try {
 						if (
 							this.abort.signal.aborted ||
+							!activeSelection(cs.session, cs.tools) ||
 							Math.min(expiry, grace?.expiresAt ?? Infinity) <= Date.now() ||
 							grace?.withdraw?.aborted ||
 							evidence.policy.supersede?.aborted

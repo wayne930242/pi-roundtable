@@ -48,6 +48,11 @@ export class ManagedProofs {
 				!session ||
 				typeof session !== "object" ||
 				!Object.isFrozen(session) ||
+				!["principalId", "identity", "surface"].every(
+					(key) =>
+						typeof Object.getOwnPropertyDescriptor(session, key)?.value ===
+						"string",
+				) ||
 				this.#adapters.get(session.surface)?.(session) !== true
 			)
 				return false;

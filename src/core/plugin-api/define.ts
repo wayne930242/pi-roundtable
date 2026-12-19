@@ -173,6 +173,34 @@ export interface ToolSpec<Schema extends TObject> {
 
 export type { ToolAttachmentInfo, ToolOutput };
 
+/** Pi sees a stable execute wrapper. Its underlying callbacks must stay the ones
+ * that were registered too, even if a plugin mutates the original spec. */
+function managedDefinition<Schema extends TObject>(
+	spec: ToolSpec<Schema>,
+	owner: ManagedTool,
+): ManagedTool {
+	const { run, parameters } = spec;
+	const { version, holdRule, bind } = owner;
+	if (typeof bind !== "function")
+		throw new PluginError(`tool ${spec.name}: missing managed binder`);
+	return {
+		version,
+		holdRule,
+		bind(call) {
+			if (
+				spec.run !== run ||
+				spec.parameters !== parameters ||
+				spec.managed !== owner ||
+				owner.version !== version ||
+				owner.holdRule !== holdRule ||
+				owner.bind !== bind
+			)
+				return;
+			return bind.call(owner, call);
+		},
+	};
+}
+
 /** A tool a plugin adds, as `defineTool` builds it. */
 export interface ToolContribution {
 	readonly name: string;
@@ -218,7 +246,9 @@ export function defineTool<Schema extends TObject>(
 	const session: SessionTool = {
 		name: `tool:${name}`,
 		phase: "tools",
-		...(spec.managed ? { managed: { [name]: spec.managed } } : {}),
+		...(spec.managed
+			? { managed: { [name]: managedDefinition(spec, spec.managed) } }
+			: {}),
 		snapshot: () => ({
 			revision: 0,
 			requiredTools: [name],
