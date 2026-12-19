@@ -2,7 +2,10 @@ import { afterEach, expect, jest, test } from "bun:test";
 import type { ActorFacts, InboundMessage, RouteSocket } from "pi-roundtable";
 import { partial, silentLogger } from "pi-roundtable/testing";
 import type { ServerFrame } from "../api-types.ts";
-import type { OwnerDesk } from "./desk.ts";
+import { Gate } from "../gate.ts";
+import type { Visitor } from "../visitors.ts";
+import { WebAppRegistry } from "../web-app.ts";
+import { OwnerDesk } from "./desk.ts";
 import type { RoomLog } from "./room-log.ts";
 import { RoomRestarts } from "./room-resets.ts";
 import type { Rooms } from "./rooms.ts";
@@ -281,6 +284,84 @@ test("RV-F001: state frames apply in the order they arrive, however long each ow
 	await Promise.all([first, second, third]);
 	expect(socket.data.visible).toBe(false);
 	expect(socket.data.focus).toBeUndefined();
+});
+
+test("another frame sees a demotion during the live card's final press check", async () => {
+	const registry = new WebAppRegistry("app");
+	registry.setAccess({ read: async () => false, readNow: () => false });
+	const gate = new Gate({ registry });
+	const visitor: Visitor = {
+		principal: { id: "ada", displayName: "Ada", disabled: false },
+		speakerId: `${ACTOR.provider}:${ACTOR.subject}`,
+		tier: "owner",
+		roles: [],
+	};
+	const authenticator: SocketRouteOptions["authenticator"] = {
+		authenticate: async () => ({ refusal: "unused", status: 401 }),
+		recheck: async () => ({ visitor: structuredClone(visitor) }),
+	};
+	const closed: string[] = [];
+	const desk = new OwnerDesk({
+		liveApprovals: { registry, gate, authenticator },
+		broadcast: (frame) => {
+			if (frame.type === "prompt_closed") closed.push(frame.outcome);
+		},
+		graceMs: 60_000,
+		namesOf: async (ids) => [...ids],
+		resume: () => {},
+		logger: silentLogger(),
+	});
+	const h = harness({ registry, gate, authenticator, desk });
+	const { socket, sent } = await h.open("ada", { session: undefined });
+	const entered = Promise.withResolvers<true>();
+	const release = Promise.withResolvers<void>();
+	let checks = 0;
+	try {
+		const result = desk
+			.prompts(
+				ROOM,
+				{
+					principalId: "ada",
+					speakerId: visitor.speakerId,
+					tier: "owner",
+					escalate: "none",
+				},
+				{ source: "Guide", requester: "Ada", current: () => true },
+			)
+			.confirm("Send?", "Note", undefined, "owner", undefined, undefined, {
+				async admitNow() {
+					if (++checks === 2) {
+						entered.resolve(true);
+						await release.promise;
+					}
+					return true;
+				},
+			});
+		const frame = desk.openFrames()[0]?.frame;
+		if (frame?.type !== "prompt") throw new Error("card not sent");
+		const prompt = frame.prompt.id;
+		const pending = h.route.message(
+			socket,
+			JSON.stringify({ type: "approval", prompt, approved: true }),
+		);
+		expect(await Promise.race([entered.promise, pending])).toBe(true);
+		visitor.tier = "member";
+		await h.route.message(
+			socket,
+			JSON.stringify({ type: "visibility", visible: false }),
+		);
+		expect(socket.data.tier).toBe("member");
+		release.resolve();
+		await pending;
+		expect(closed).toEqual([]);
+		expect(sent.at(-1)).toMatchObject({ type: "refused", prompt });
+		desk.stop();
+		expect(await result).toBe("cancelled");
+	} finally {
+		release.resolve();
+		h.route.close?.(socket, 1000, "");
+		desk.stop();
+	}
 });
 
 test("RV-F007: a late card answered by a socket with no actor is refused and the card stays open", async () => {
