@@ -89,7 +89,7 @@ export class ManagedSessions {
 		return { withheld, selected };
 	}
 
-	async #lookup(binding: HoldBinding) {
+	async #lookup(binding: HoldBinding, purpose: "inspect" | "invoke") {
 		const { payload: p } = binding;
 		const { call } = p;
 		const { factory, sessions, options } = this.#owner;
@@ -116,12 +116,13 @@ export class ManagedSessions {
 			agent?.home ?? call.channel,
 		);
 		const gate = await sessions.gate(call.session, !!agent, runner);
-		// Task leases discard their session at settlement. Inspecting or invoking a held
-		// call must not wake a task indefinitely or dispose another lease's session.
+		// Pi cleans up provider resources by session ID. Give a temporary task
+		// inspector its own ID, but verify the call against the actual history.
+		const inspecting = agent?.task && purpose === "inspect";
 		const cs = agent?.task
 			? await factory.create(
 					agent.home,
-					history,
+					inspecting ? SessionManager.inMemory(factory.cwd(agent)) : history,
 					gate,
 					new PromptSlot(),
 					ownerAttachmentDir(options.dataDir, call.channel),
@@ -136,7 +137,7 @@ export class ManagedSessions {
 		let borrowed = false;
 		try {
 			const scope = this.#selected(cs, binding);
-			const assistant = original(cs, p);
+			const assistant = original(cs, p, inspecting ? history : undefined);
 			if (!scope || !assistant || !cs.managed) return;
 			borrowed = true;
 			return {
@@ -156,7 +157,7 @@ export class ManagedSessions {
 		binding: HoldBinding,
 		signal?: AbortSignal,
 	): Promise<ExactEvidence["policy"] | undefined> {
-		await using found = await this.#lookup(binding);
+		await using found = await this.#lookup(binding, "inspect");
 		if (!found) return;
 		const { gate, port } = found;
 		const {
@@ -200,7 +201,7 @@ export class ManagedSessions {
 		const { call } = p;
 		const { options, turns } = this.#owner;
 		const stale = { status: "stale" } as const;
-		await using found = await this.#lookup(binding);
+		await using found = await this.#lookup(binding, "invoke");
 		if (!found || !current()) return stale;
 		const { cs, port, assistant, gate, withheld, selected } = found;
 		const key = call.session;

@@ -190,9 +190,10 @@ export function sessionStamp(cs: ChannelSession) {
 export function original(
 	cs: ChannelSession,
 	p: ManagedPayload,
+	history = cs.session.sessionManager,
 ): AssistantMessage | undefined {
 	if (
-		cs.session.sessionId !== p.sessionId ||
+		history.getSessionId() !== p.sessionId ||
 		sessionStamp(cs) !== p.context ||
 		!cs.session
 			.getAllTools()
@@ -201,9 +202,7 @@ export function original(
 			)
 	)
 		return;
-	const entry = cs.session.sessionManager
-		.getBranch()
-		.find((e) => e.id === p.entry);
+	const entry = history.getBranch().find((e) => e.id === p.entry);
 	if (entry?.type !== "message" || entry.message.role !== "assistant") return;
 	const call = entry.message.content.find(
 		(part): part is ToolCall =>
