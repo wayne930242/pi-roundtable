@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import type { TransactionSQL } from "bun";
 import type {
 	ArchivedHistoryView,
 	TaskDetailView,
@@ -7,7 +8,8 @@ import type {
 import { until } from "../packages/web/src/testing/app-fixture.ts";
 import { rest } from "../packages/web/src/testing/e-host.ts";
 import { bootHandoff } from "../packages/web/src/testing/work-handoff-host.ts";
-import { agentRoomKey } from "../src/core/agents/team-keys.ts";
+import { AgentStatements } from "../src/core/agents/agent-statements.ts";
+import { agentRoomKey, groupRoomKey } from "../src/core/agents/team-keys.ts";
 import { channelKey } from "../src/core/contract/surface.ts";
 import { standingSchedules } from "../src/core/modules/schedules/standing.ts";
 import type { LedgerTask } from "../src/core/modules/task-ledger/ledger.ts";
@@ -69,7 +71,9 @@ describeDb("first manual opening of a source-dependent draft", () => {
 			requestId: crypto.randomUUID(),
 			confirmStandingOnce: task.standingReview,
 		});
-	async function source(kind: "room" | "archive" | "thread" = "room") {
+	async function source(
+		kind: "room" | "archive" | "thread" | "group" = "room",
+	) {
 		const archive = kind === "archive";
 		if (archive)
 			await app.team.createAgent(app.speaker, {
@@ -77,7 +81,16 @@ describeDb("first manual opening of a source-dependent draft", () => {
 				displayName: "Origin",
 				prompt: "Source.",
 			});
-		const parent = agentRoomKey(app.surface, archive ? "origin" : "guide");
+		if (kind === "group" && !app.directory.group("pair"))
+			await app.team.createGroup({
+				name: "pair",
+				displayName: "Pair",
+				members: ["guide", "scout"],
+			});
+		const parent =
+			kind === "group"
+				? groupRoomKey(app.surface, "pair")
+				: agentRoomKey(app.surface, archive ? "origin" : "guide");
 		const room =
 			kind === "thread"
 				? channelKey(app.surface, (await app.threads.open(parent, "input")).id)
@@ -123,12 +136,7 @@ describeDb("first manual opening of a source-dependent draft", () => {
 					await tx`SELECT pg_backend_pid() AS pid FROM ledger_tasks
 					WHERE owner_id=${app.owner} AND id=${task.id} FOR SHARE`;
 				opening = start(task);
-				await until(async () => {
-					const [blocked] =
-						await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
-						AND ${holder.pid} = ANY(pg_blocking_pids(pid))`;
-					return blocked;
-				});
+				expect(await blockedBy(holder.pid, opening)).toBeTrue();
 				await change();
 			});
 		} finally {
@@ -165,6 +173,169 @@ describeDb("first manual opening of a source-dependent draft", () => {
 		expect(await response.text()).not.toContain(document);
 		expect(await app.book.get(task.id)).toEqual(task);
 		expect((await http(`tasks/${task.id}`)).status).toBe(404);
+	}
+
+	// Use the same three statements as the team store, with an explicit transaction
+	// so a writer can pause after the insert but before its commit.
+	type Writer = "seed" | "agent" | "group";
+	async function insert(
+		tx: TransactionSQL,
+		team: string,
+		via: Writer,
+		name: string,
+	) {
+		const create = new AgentStatements(tx, team);
+		const base = { name, displayName: name, channelId: null };
+		if (via === "group")
+			return create.insertGroup({ ...base, members: ["a", "b"], host: "a" });
+		const seed = { ...base, prompt: "Test", avatarPrompt: "" };
+		if (via === "seed") return create.insertSeed(seed);
+		return create.insertAgent({
+			...seed,
+			avatarHash: null,
+			character: null,
+			parent: null,
+			origin: null,
+			preset: null,
+		});
+	}
+
+	// A third connection must see a real wait for this transaction, not elapsed time.
+	async function blockedBy(pid: number, operation: Promise<unknown>) {
+		let finished = false;
+		const finish = () => {
+			finished = true;
+		};
+		void operation.then(finish, finish);
+		return until(async () => {
+			const [blocked] =
+				await db.sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+				AND ${pid} = ANY(pg_blocking_pids(pid))`;
+			if (blocked) return true;
+			if (finished) return false;
+		});
+	}
+
+	async function removeForeign(team: string) {
+		await db.sql`DELETE FROM agents WHERE guild_id=${team}`;
+		await db.sql`DELETE FROM agent_groups WHERE guild_id=${team}`;
+	}
+
+	for (const via of ["seed", "agent", "group"] as const) {
+		const name = via === "group" ? "pair" : "guide";
+		const kind = via === "group" ? "group" : "room";
+		test(`${via}: a namesake writer wins before confirmation, leaving no opening`, async () => {
+			const task = await draft((await source(kind)).link);
+			const team = crypto.randomUUID();
+			let opening: Promise<Response> | undefined;
+			let blocked = false;
+			let unlocked = false;
+			try {
+				await denied(task, async () => {
+					await db.sql.begin(async (tx) => {
+						const [{ pid }] = await tx`SELECT pg_backend_pid() AS pid`;
+						await insert(tx, team, via, name);
+						opening = start(task);
+						blocked = await blockedBy(pid, opening);
+						// The opener must wait for the name before locking the source row.
+						const table =
+							via === "group" ? db.sql`agent_groups` : db.sql`agents`;
+						const [free] = await db.sql`SELECT 1 FROM ${table}
+							WHERE guild_id=${app.team.teamId} AND name=${name} FOR UPDATE SKIP LOCKED`;
+						unlocked = !!free;
+					});
+					return must(opening);
+				});
+				expect({ blocked, unlocked }).toEqual({
+					blocked: true,
+					unlocked: true,
+				});
+			} finally {
+				await opening;
+				await removeForeign(team);
+			}
+		});
+
+		for (const stage of ["confirmation", "dispatch"]) {
+			test(`${via}: a namesake waits for ${stage}, not other names or kinds`, async () => {
+				const task = await draft((await source(kind)).link);
+				const before = app.turns.length;
+				const team = crypto.randomUUID();
+				const unrelated = crypto.randomUUID();
+				const dispatch = stage === "dispatch";
+				const owner = app.ledger.forOwner;
+				const open = must(app.team.taskConversation),
+					submit = must(open.withSubmission);
+				let writer: Promise<unknown> | undefined;
+				let blocked = false;
+				app.ledger.forOwner = (speaker) => {
+					const book = owner(speaker),
+						startDraft = book.startDraft;
+					book.startDraft = (target, input) =>
+						startDraft(target, {
+							...input,
+							async checkSession(tx) {
+								const valid = await must(input.checkSession)(tx);
+								const [published] =
+									await tx`SELECT 1 FROM ledger_status_cards JOIN ledger_turn_requests USING (lease)
+								WHERE request_id=${input.requestId}`;
+								if (valid && !writer && !!published === dispatch) {
+									const [{ pid }] = await tx`SELECT pg_backend_pid() AS pid`;
+									await db.sql.begin(async (other) => {
+										await other`SET LOCAL lock_timeout='1s'`;
+										await insert(other, unrelated, via, "unrelated");
+										await insert(
+											other,
+											unrelated,
+											via === "group" ? "agent" : "group",
+											name,
+										);
+									});
+									writer = db.sql.begin((other) =>
+										insert(other, team, via, name),
+									);
+									blocked = await blockedBy(pid, writer);
+								}
+								return valid;
+							},
+						});
+					return book;
+				};
+				// Let the waiting writer commit before the next check outside the transaction.
+				open.withSubmission = (speaker, manager, request, run) =>
+					submit(speaker, manager, request, async (version) => {
+						await writer;
+						return run(version);
+					});
+				app.controls.during = async () => {
+					await writer;
+				};
+				try {
+					const result = await start(task);
+					expect({
+						blocked,
+						status: result.status,
+						...(await effects(task)),
+					}).toMatchObject({
+						blocked: true,
+						status: 404,
+						initial: { document },
+						events: 2,
+						sessions: 1,
+						claims: 1,
+						admissions: dispatch ? 1 : 0,
+						turns: before + Number(dispatch),
+					});
+				} finally {
+					app.ledger.forOwner = owner;
+					open.withSubmission = submit;
+					delete app.controls.during;
+					await writer;
+					await removeForeign(team);
+					await removeForeign(unrelated);
+				}
+			});
+		}
 	}
 
 	test("archive removed while the confirmation waits leaves no opening or spent request", async () => {
