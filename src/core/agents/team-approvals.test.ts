@@ -15,6 +15,7 @@ import { placePort } from "../registry/place-port.ts";
 import { ChannelRouter } from "../routing/channel-router.ts";
 import { surfacePort } from "../routing/surface-port.ts";
 import { currentRecord } from "../routing/turn-records.ts";
+import { toolTiers } from "../runtime/tool-tiers.ts";
 import { PERSONAL_TARGET } from "../shared/personal-target.ts";
 import { describeDb } from "../testing/database.ts";
 import {
@@ -134,6 +135,7 @@ function setup(f: Fixture) {
 	const team = new TeamTurns({
 		owner: TEST_OWNER,
 		coordinator: "coordinator",
+		toolTiers: toolTiers({ [f.spec.name]: "member" }),
 		store: fx.store,
 		places,
 		surfaces,
@@ -488,6 +490,68 @@ describeDb("team turns with an explicit approval producer", () => {
 			expect(h.judged).toEqual([]);
 			expect(h.turns).toHaveLength(1);
 		});
+	test("even a failed delivery cannot re-commit, discard or retry a settled run", async () => {
+		const h = setup(await make());
+		const events: string[] = [];
+		h.surface.approvals = () => ({
+			proof: "test",
+			producer: {
+				begin() {
+					events.push("begin");
+					return {
+						async commit() {
+							await Promise.resolve();
+							events.push("committed");
+						},
+						discard() {
+							events.push("discard");
+						},
+					};
+				},
+			},
+		});
+		h.runtime.runTurn = async () => {
+			events.push("ran");
+			return { ok: true, text: "Waiting." };
+		};
+		h.surface.sendReply = async () => {
+			events.push("post");
+			throw new Error("unavailable");
+		};
+		await h.router.handle(message(room, "start"));
+		expect(events).toEqual(["begin", "ran", "committed", "post"]);
+		expect(h.ended).toEqual(["ok"]);
+	});
+	test("a broken producer cannot downgrade a turn to legacy confirmation", async () => {
+		const h = setup(await make());
+		h.surface.approvals = () => ({
+			proof: "test",
+			producer: {
+				begin() {
+					throw new Error("invalid proof");
+				},
+			},
+		});
+		h.script();
+		await h.router.handle(message(room, "start"));
+		expect(h.turns).toEqual([]);
+		expect(h.ended).toEqual(["failed"]);
+		expect(await h.runtime.heldActions(room)).toBeUndefined();
+	});
+	test("a schedule with no reply never gets a second, synthetic notification", async () => {
+		const f = await make(),
+			h = setup(f);
+		h.api.occasion("schedule", async () => ({ current: () => true }));
+		h.script(1, "");
+		const turn: BackgroundTurn = {
+			...scheduled,
+			approval: { ...h.approval, occasion, originalReply: true },
+		};
+		expect(await h.router.background(turn)).toEqual({ status: "ran" });
+		expect(h.origins).toHaveLength(1);
+		expect(h.posts).toEqual([]);
+		expect(await h.api.list(sam)).toHaveLength(1);
+	});
 	test("the task writer alone decides the staged origin after its history commit", async () => {
 		const f = await make(true, true),
 			h = setup(f);
