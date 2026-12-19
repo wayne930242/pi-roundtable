@@ -112,10 +112,16 @@ export class HoldDescriber {
 		input: Record<string, unknown>,
 		turn: HoldTurn,
 		tiers?: ToolTiers,
-		purpose: "live" | "receipt" = "live",
+		purpose: "turn" | "live" | "receipt" = "turn",
 	) {
 		if (!tiers || !this.#holds.inTurnWithClasses) return;
-		const judgment = await this.describe(
+		// Only the turn opens ordered cards. A read-only policy check must not
+		// wait behind the very invocation the reader is trying to stop.
+		const inspector =
+			purpose === "turn"
+				? this
+				: new HoldDescriber(this.#holds, this.#context, this.#timeoutMs);
+		const judgment = await inspector.describe(
 			tool,
 			structuredClone(input),
 			{ ...turn, exact: true },
@@ -125,7 +131,7 @@ export class HoldDescriber {
 		if (
 			!judgment ||
 			judgment === STOPPED ||
-			(purpose === "live" && judgment.supersede?.aborted) ||
+			(purpose !== "receipt" && judgment.supersede?.aborted) ||
 			!judgment.action.trim() ||
 			judgment.classes?.length !== 1 ||
 			judgment.classes[0] !== `tool:${tool}`

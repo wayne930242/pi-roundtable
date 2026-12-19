@@ -277,7 +277,7 @@ export class ConfirmationGate {
 		tool: string,
 		input: Record<string, unknown>,
 		turn: HoldTurn,
-		purpose: "live" | "receipt" = "live",
+		purpose: "turn" | "live" | "receipt" = "turn",
 	) {
 		return this.#describer.inspectExact(
 			tool,
