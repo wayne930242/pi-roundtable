@@ -249,14 +249,19 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 					"read",
 				);
 			},
-			async create(input = {}) {
+			async create(input = {}, checkSource) {
 				const values = {
 					title: text(input.title ?? ""),
 					description: text(input.description ?? ""),
 					assignee: input.assignee == null ? null : text(input.assignee),
 				};
 				const work = draft(input.work);
-				return run((tx, actor) => createTask(tx, host, actor, values, work));
+				return run(async (tx, actor) => {
+					const task = await createTask(tx, host, actor, values, work);
+					if (checkSource && (await checkSource(tx)) !== true)
+						throw new TaskLedgerError("denied");
+					return task;
+				});
 			},
 			async defer(input) {
 				const title = text(input?.title);

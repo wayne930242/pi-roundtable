@@ -1,16 +1,26 @@
 import type { SQL } from "bun";
+import { lockOwner } from "../identity/owner-lock.ts";
 import { SYSTEM_PRINCIPAL } from "../identity/principal-store.ts";
 import type { AgentServer } from "../plugin-api/services.ts";
 
 type ReadSources = NonNullable<AgentServer["workSources"]>;
 type Source = NonNullable<Awaited<ReturnType<ReadSources>>>["rooms"][number];
 
-/** The owner lock belongs to the caller. A source can disappear while that
- * caller waits for its task lock, or be replaced without changing the name. */
+/** A source can disappear while the caller waits for its task lock or a
+ * verifier, or be replaced without changing the name. */
 export function lockWorkSource(
 	teamId: string,
 ): NonNullable<AgentServer["lockWorkSource"]> {
-	return async (tx, { kind, name, createdAt, status }) => {
+	return async (tx, { ownerId, identity, definition }) => {
+		if (
+			!ownerId ||
+			ownerId === SYSTEM_PRINCIPAL ||
+			(!identity && definition?.status === "archived") ||
+			!(await lockOwner(tx, ownerId, identity ?? undefined))
+		)
+			return false;
+		if (!definition) return true;
+		const { kind, name, createdAt, status } = definition;
 		const table = kind === "agent" ? tx`agents` : tx`agent_groups`;
 		const [source] = await tx`SELECT 1 FROM ${table} a
 			WHERE a.guild_id=${teamId} AND a.name=${name} AND a.status=${status}

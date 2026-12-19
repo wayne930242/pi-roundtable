@@ -71,16 +71,20 @@ export interface AgentServer {
 		  }
 		| undefined
 	>;
-	/** Pin one already authorized work or archive definition through a surface write.
-	 * Compare the exact createdAt from the last grant, never a rounded JS timestamp.
-	 * This is not an owner or source authorization check. */
+	/** Pin the owner and the exact definition from a work or archive grant.
+	 * A surface with its own thread definitions locks those itself (pass null).
+	 * This does not replace checking access to the source on the surface. */
 	lockWorkSource?(
 		tx: TransactionSQL,
 		source: {
-			kind: "agent" | "group";
-			name: string;
-			createdAt: string;
-			status: "active" | "archived";
+			ownerId: string;
+			identity: IdentityRef | null;
+			definition: {
+				kind: "agent" | "group";
+				name: string;
+				createdAt: string;
+				status: "active" | "archived";
+			} | null;
 		},
 	): Promise<boolean>;
 	/** The runtime every agent-server turn runs on: the same one `RUNTIME` provides. */

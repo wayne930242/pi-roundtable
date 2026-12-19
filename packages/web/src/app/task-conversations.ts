@@ -55,6 +55,7 @@ function forSession(claim: Claim, task: LedgerTask, action?: string): Claim {
 			source = await drafts.sessionSource(task.id);
 			return value;
 		});
+		if (source) await drafts.confirm(source);
 		if (source?.veto() || claim.veto()) throw missing();
 		return result;
 	}

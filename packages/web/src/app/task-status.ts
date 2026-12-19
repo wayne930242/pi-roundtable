@@ -14,7 +14,7 @@ import { needsSource, type WorkHandoff } from "./work-handoff.ts";
 export async function taskStatus(
 	book: Pick<TaskLedgerView, "statusCards" | "list">,
 	directory: Pick<AgentDirectory, "agents">,
-	recheck: TaskGuard["recheck"],
+	guard: TaskGuard,
 	handoffs: () => WorkHandoff,
 ): Promise<Response> {
 	const rows = await book.statusCards({ requests: true });
@@ -61,10 +61,10 @@ export async function taskStatus(
 	// board after the reads, without touching unrelated tasks or the private cards.
 	if (drafts.length) {
 		const access = handoffs();
-		const visible = await recheck(() => access.views(drafts));
+		const visible = await access.visibleDrafts(drafts, guard);
 		for (const task of drafts)
 			if (!visible.has(task.id)) titles.delete(task.id);
-	} else await recheck();
+	} else await guard.recheck();
 	return json({
 		cards: cards.filter((card) => titles.has(card.taskId)),
 	} satisfies TaskStatusView);

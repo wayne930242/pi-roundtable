@@ -383,7 +383,7 @@ export class TaskApi {
 			};
 			if (request.method === "GET") {
 				if (id === "status")
-					return await taskStatus(book, this.directory, recheck, () =>
+					return await taskStatus(book, this.directory, { recheck, veto }, () =>
 						handoffs(false, false),
 					);
 				if (id !== undefined) {
@@ -449,9 +449,21 @@ export class TaskApi {
 				const { work, ...fields } = creation(body);
 				if (!work) return await deliver(await book.create(fields));
 				const drafts = handoffs();
-				const saved = await recheck(() => drafts.draft(work));
-				if (veto()) throw missing();
-				return await deliver(await book.create({ ...fields, work: saved }));
+				const { work: saved, witness } = await recheck(() =>
+					drafts.draft(work),
+				);
+				if (witness) await drafts.confirm(witness);
+				if (veto() || witness?.veto()) throw missing();
+				const login = sessionCheck(admission);
+				return await deliver(
+					await book.create(
+						{ ...fields, work: saved },
+						witness
+							? async (tx) =>
+									(await login(tx)) && (await witness.lock(tx)) && !veto()
+							: undefined,
+					),
+				);
 			}
 			const { version, change } = update(body);
 			const current = await book.get(id);

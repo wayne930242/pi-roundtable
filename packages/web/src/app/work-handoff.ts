@@ -1,6 +1,4 @@
-import type { TransactionSQL } from "bun";
 import {
-	type ChannelKey,
 	TaskLedgerError,
 	type TaskLedgerView,
 	type TaskSummary,
@@ -36,6 +34,11 @@ import {
 } from "./task-http.ts";
 import { workAccess } from "./work-access.ts";
 import { storedSource } from "./work-reference.ts";
+import {
+	type RoomLink,
+	type SourceProof,
+	WorkWitness,
+} from "./work-witness.ts";
 
 export interface HandoffHost {
 	host: OwnerAppOptions;
@@ -79,7 +82,6 @@ export async function workLogin(
 	}
 }
 
-type RoomLink = Extract<TaskWorkSource, ArchivedSegment>;
 type TaskLink = Exclude<TaskWorkSource, ArchivedSegment>;
 
 /** A reserved link, saved message or status card does not prove dispatch. */
@@ -159,8 +161,9 @@ export class WorkHandoff {
 	}
 
 	async #ledger(links: TaskLink[], selection?: TaskWorkInput["selection"]) {
+		const allowed = new Map<TaskWorkSource, SourceProof>();
 		const first = links[0];
-		if (!first) return [];
+		if (!first) return allowed;
 		if (selection) {
 			await this.requireTask(first.taskId);
 			let after: string | undefined;
@@ -173,17 +176,19 @@ export class WorkHandoff {
 					page?.session.taskId !== first.taskId ||
 					page.session.conversationId !== first.conversationId
 				)
-					return [];
+					return allowed;
 				const picked = page.messages.find(
 					(message) => message.id === selection.message,
 				);
 				if (picked) {
-					await this.requireTask(first.taskId);
-					return picked.text.includes(selection.text) ? [first] : [];
+					const proof = await this.requireTask(first.taskId);
+					if (picked.text.includes(selection.text))
+						allowed.set(first, proof ?? true);
+					return allowed;
 				}
 				after = page.next;
 			} while (after);
-			return [];
+			return allowed;
 		}
 		// Keep the original bulk read for an unpaged board. A page can reference
 		// sources outside its window; resolve just those distinct tasks by id.
@@ -192,18 +197,22 @@ export class WorkHandoff {
 			this.paged || ids.size === 1
 				? await Promise.all([...ids].map((id) => this.book.get(id)))
 				: await this.book.list();
-		const sources = new Map<string, string>();
+		const sources = new Map<string, { id: string; proof: SourceProof }>();
 		for (const task of tasks) {
 			if (!task || !ids.has(task.id)) continue;
-			if (needsSource(task) && !(await this.#source(task.work.source)))
-				continue;
+			const proof = needsSource(task)
+				? await this.#source(task.work.source)
+				: true;
+			if (!proof) continue;
 			for (const session of task.sessions)
 				if (task.id === session.taskId)
-					sources.set(session.conversationId, task.id);
+					sources.set(session.conversationId, { id: task.id, proof });
 		}
-		return links.filter(
-			(link) => sources.get(link.conversationId) === link.taskId,
-		);
+		for (const link of links) {
+			const source = sources.get(link.conversationId);
+			if (source?.id === link.taskId) allowed.set(link, source.proof);
+		}
+		return allowed;
 	}
 
 	async #readable(
@@ -218,18 +227,21 @@ export class WorkHandoff {
 			else if (link.kind === "archive") archived.push(link);
 			else active.push(link);
 		}
-		return new Set<TaskWorkSource>([
-			...(await this.#ledger(ledger, selection)),
-			...(await this.#rooms(active, selection)).keys(),
-			...(await this.#rooms(archived, selection)).keys(),
-		]);
+		const allowed = await this.#ledger(ledger, selection);
+		for (const group of [active, archived])
+			for (const [link, room] of await this.#rooms(group, selection))
+				allowed.set(link, { link, room });
+		return allowed;
 	}
 
 	async draft({ source, selection }: TaskWorkInput) {
-		if (!source) return {};
-		if (!(await this.#readable([source], selection)).has(source))
-			throw missing();
-		return { source: JSON.stringify(source) };
+		if (!source) return { work: {}, witness: undefined };
+		const proof = (await this.#readable([source], selection)).get(source);
+		if (!proof) throw missing();
+		return {
+			work: { source: JSON.stringify(source) },
+			witness: this.#witness(proof),
+		};
 	}
 
 	/** A saved room can have moved in or out of the archive. Resolve only the same
@@ -245,7 +257,7 @@ export class WorkHandoff {
 
 	/** A task source may itself be a prepared draft. Stop at the first independent
 	 * parent, without exposing or copying any ancestor into the child's link. */
-	async #source(encoded: string) {
+	async #source(encoded: string): Promise<SourceProof | undefined> {
 		let link = await this.#link(encoded);
 		const seen = new Set<string>();
 		while (link?.kind === "task") {
@@ -274,51 +286,23 @@ export class WorkHandoff {
 		if (proof !== true) return proof;
 	}
 
-	/** Keep the synchronous exclusions live until the last veto. Threads also
-	 * depend on their parent room. No other draft acquires its parent's grant. */
+	#witness(proof: SourceProof) {
+		if (proof !== true)
+			return new WorkWitness(this.app.host, this.admission, proof);
+	}
+
 	async sessionSource(taskId: string) {
-		const proof = await this.requireTask(taskId);
-		if (!proof) return;
-		const { link, room } = proof;
-		const { sourceVeto } = this.app.host;
-		let excluded: (() => boolean) | undefined;
-		let parent: (() => boolean) | undefined;
-		const veto = () => !!excluded?.() || !!parent?.();
-		return {
-			lock: async (tx: TransactionSQL) => {
-				if (!(await this.#lockRoom(tx, link, room))) return false;
-				excluded = await sourceVeto?.(room.room as ChannelKey, tx);
-				if (room.kind === "thread" && room.origin)
-					parent = await sourceVeto?.(room.origin as ChannelKey, tx);
-				return !veto();
-			},
-			veto,
-		};
+		return this.#witness((await this.requireTask(taskId)) ?? true);
 	}
 
-	/** Only transaction-local checks here: no nested pool checkout or verifier
-	 * while holding the task lock. Segment ids name the first non-divider row. */
-	async #lockRoom(tx: TransactionSQL, link: RoomLink, room: SegmentRoom) {
-		if (room.kind === "thread") {
-			if (!room.opened || !room.origin) return false;
-			const [thread] = await tx`SELECT 1 FROM web_threads WHERE id=${room.name}
-				AND created_at=${room.opened}::timestamptz AND parent=${room.origin} FOR SHARE`;
-			if (!thread) return false;
-		} else if (
-			!(await this.app.host.agents.lockWorkSource?.(tx, {
-				kind: room.kind ?? "agent",
-				name: room.name,
-				createdAt: room.born,
-				status: link.kind === "archive" ? "archived" : "active",
-			}))
-		)
-			return false;
-		const [first] =
-			await tx`SELECT 1 FROM web_room_messages WHERE id=${link.segment} AND room=${link.room} FOR SHARE`;
-		return !!first;
+	async confirm(source: WorkWitness) {
+		const stale = await WorkWitness.confirm(this.app.host, this.admission, [
+			source,
+		]);
+		if (stale.has(source) || source.veto()) throw missing();
 	}
 
-	async views(tasks: TaskSummary[]) {
+	async #resolve(tasks: TaskSummary[]) {
 		const sources = new Map<string, TaskWorkSource>();
 		for (const task of tasks) {
 			if (task.work?.source === undefined) continue;
@@ -326,6 +310,39 @@ export class WorkHandoff {
 			if (source) sources.set(task.id, source);
 		}
 		const allowed = await this.#readable([...sources.values()]);
+		return { sources, allowed };
+	}
+
+	/** A status card is not evidence of dispatch. Preserve the batch source
+	 * lookup, then revalidate its exact witnesses after the last login check. */
+	async visibleDrafts(tasks: TaskSummary[], guard: TaskGuard) {
+		const { sources, allowed } = await guard.recheck(() =>
+			this.#resolve(tasks),
+		);
+		const visible = new Set<string>();
+		const witnesses = new Map<string, WorkWitness>();
+		for (const [id, link] of sources) {
+			const proof = allowed.get(link);
+			if (!proof) continue;
+			const witness = this.#witness(proof);
+			if (witness) witnesses.set(id, witness);
+			else visible.add(id);
+		}
+		if (witnesses.size) {
+			const stale = await WorkWitness.confirm(
+				this.app.host,
+				this.admission,
+				witnesses.values(),
+			);
+			for (const [id, witness] of witnesses)
+				if (!stale.has(witness) && !witness.veto()) visible.add(id);
+		}
+		if (guard.veto()) throw missing();
+		return visible;
+	}
+
+	async views(tasks: TaskSummary[]) {
+		const { sources, allowed } = await this.#resolve(tasks);
 		const views = new Map<string, TaskWorkView>();
 		for (const task of tasks) {
 			const { id, work } = task;
