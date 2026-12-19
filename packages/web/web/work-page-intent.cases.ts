@@ -206,6 +206,87 @@ export function pageIntentCases(fixture: () => WorkFixture) {
 			expect(posts).toEqual([]);
 		});
 
+		test("a terminal first page retires a pending rebuild before its stale tail can return", async () => {
+			const f = fixture();
+			const { boot, config, page, json, clickText, shown, posts } = f;
+			const late = Promise.withResolvers<Response>();
+			let pending: AbortSignal | undefined;
+			let generation = 0;
+			await boot("/app/tasks", config, 1440, (path, q, _, signal) => {
+				if (path !== "api/tasks") return;
+				if (generation === 2) return json(tail("Only remaining task"));
+				if (!q.has("cursor")) return json(head(`cursor-${generation}`));
+				if (generation === 0) return json(tail("Previous result"));
+				pending = signal ?? undefined;
+				return late.promise;
+			});
+			const index = await shown(".task-index");
+			await clickText(".task-index", "Load more");
+			expect(index.textContent).toContain("Previous result");
+			generation++;
+			await status(f);
+			expect(pending?.aborted).toBe(false);
+			generation++;
+			await status(f);
+			const before = index.textContent;
+			await page.act(() => late.resolve(json(tail("Late result"))));
+			expect(before).toContain("Only remaining task");
+			expect(before).not.toContain("Previous result");
+			expect(index.textContent).not.toContain("Late result");
+			expect(pending?.aborted).toBe(true);
+			expect(posts).toEqual([]);
+		});
+
+		test("a transferred click rejects a looping continuation just like a direct click", async () => {
+			const f = fixture();
+			const { boot, config, page, json, clickText, find, posts } = f;
+			const old = Promise.withResolvers<Response>();
+			let cursor = "original";
+			await boot("/app/tasks", config, 1440, (path, q) => {
+				if (path !== "api/tasks") return;
+				if (!q.has("cursor")) return json(head(cursor));
+				if (cursor === "original") return old.promise;
+				if (cursor === "loop")
+					return json({ ...tail("Invalid page"), more: true, cursor });
+				return json(tail("Recovered"));
+			});
+			await clickText(".task-index", "Load more");
+			cursor = "loop";
+			await status(f);
+			await page.act(() => old.resolve(json(tail("Late reply"))));
+			expect(find(".task-index")?.textContent).not.toContain("Invalid page");
+			expect(find(".task-index [role=alert]")?.textContent).toContain(
+				"Could not load tasks.",
+			);
+			cursor = "valid";
+			await clickText(".task-index", "Refresh tasks");
+			expect(find(".task-index")?.textContent).toContain("Recovered");
+			expect(posts).toEqual([]);
+		});
+
+		test("a click during a search refresh joins the new window without reading the old cursor", async () => {
+			const f = fixture();
+			const { boot, config, page, json, type, clickText, find, posts } = f;
+			const fresh = Promise.withResolvers<Response>();
+			const cursors: string[] = [];
+			let refresh = false;
+			await boot("/app/tasks", config, 1440, (path, q) => {
+				if (path !== "api/tasks" || q.get("query") !== "head") return;
+				const cursor = q.get("cursor");
+				if (!cursor) return refresh ? fresh.promise : json(head("old"));
+				cursors.push(cursor);
+				return json(tail(`Result ${cursor}`));
+			});
+			await type(".task-index input", "head");
+			refresh = true;
+			await status(f);
+			await clickText(".task-index", "Load more");
+			await page.act(() => fresh.resolve(json(head("fresh"))));
+			expect(find(".task-index")?.textContent).toContain("Result fresh");
+			expect(cursors).toEqual(["fresh"]);
+			expect(posts).toEqual([]);
+		});
+
 		test("retry after a failed continuation uses the fresh cursor to fulfill the original click", async () => {
 			const { boot, config, json, shown, clickText, find, posts } = fixture();
 			const calls: string[] = [];
