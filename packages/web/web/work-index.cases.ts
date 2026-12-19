@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type { TaskDetailView } from "../src/api-types.ts";
 import { navigate } from "./lib/router.ts";
 import type { WorkFixture } from "./work-index.test.tsx";
+import { viewport } from "./workspace-fixture.tsx";
 
 export function workCases(fixture: () => WorkFixture) {
 	test("fresh listings can restore a missing Files destination but not its draft", async () => {
@@ -187,6 +188,57 @@ export function workCases(fixture: () => WorkFixture) {
 		await clickText(".task-content", "Load earlier messages");
 		await shown('[data-mid="41"]');
 	});
+	for (const width of [390, 1023]) {
+		test(`home avatar at ${width} opens work; Back and resize preserve the same composer`, async () => {
+			const { boot, config, shown, page, type, find, reply, posts } = fixture();
+			await boot("/app/", config, width);
+			const composer = await shown("[data-primary] .composer textarea");
+			await type(".composer textarea", "keep this draft");
+			const picture = await shown(".room-picture");
+			picture.focus();
+			await page.click(picture);
+			expect((await shown(".switcher-panel .task-row")).textContent).toContain(
+				reply.text,
+			);
+			await page.act(() => window.history.back());
+			await shown('.switcher[data-state="closed"]');
+			expect(document.activeElement === picture).toBe(true);
+			await page.act(() => viewport(1024));
+			await shown(".split-list .task-row");
+			expect(!!find(".room-picture")).toBe(false);
+			await page.act(() => viewport(width));
+			await shown(".room-picture");
+			expect(find("[data-primary] .composer textarea") === composer).toBe(true);
+			expect((composer as HTMLTextAreaElement).value).toBe("keep this draft");
+			expect(posts).toEqual([]);
+		});
+	}
+	for (const width of [1024, 1440]) {
+		test(`direct home at ${width} keeps the coordinator beside one searchable work index`, async () => {
+			const { boot, config, shown, find, page, taskReads, posts, reply } =
+				fixture();
+			await boot("/app/", config, width);
+			await shown("[data-primary] .composer");
+			expect((await shown(".split-list .task-row")).textContent).toContain(
+				reply.text,
+			);
+			expect(!!find(".chat-list, .room-list, .room-picture")).toBe(false);
+			expect(
+				taskReads.filter((path) => path.startsWith("api/tasks?")),
+			).toHaveLength(1);
+			await page.act(() => {
+				window.dispatchEvent(
+					new KeyboardEvent("keydown", { key: "k", ctrlKey: true }),
+				);
+			});
+			expect(
+				document.activeElement ===
+					(await shown(".split-list .work-index input")),
+			).toBe(true);
+			expect(window.location.pathname).toBe("/app/");
+			expect(posts).toEqual([]);
+		});
+	}
 	test("the search shortcut on the coordinator focuses the same work search, not a roster", async () => {
 		const { boot, page, shown, find } = fixture();
 		await boot();
