@@ -594,9 +594,10 @@ describeDb("a managed personal request reserves only its operation", () => {
 			expect(await f.service().list(ada)).toHaveLength(1);
 			f.state.speakerOnly = false;
 			await offer(f, { via: "legacy", speaker: owner });
-			expect(f.effects.map((e) => e.turn.approvedBy?.principalId)).toEqual(
-				by === ownerPress ? [owner.principalId] : [],
-			);
+			expect(f.effects).toHaveLength(by === ownerPress ? 1 : 0);
+			expect(
+				f.effects.map((e) => e.turn.approvedBy?.principalId),
+			).toStrictEqual(by === ownerPress ? [owner.principalId] : []);
 		});
 	test("a legacy grant is rechecked after a later hook even if the turn speaker is the requester", async () => {
 		const { f, cards } = await withPress(ownerPress);
@@ -644,16 +645,14 @@ describeDb("a managed personal request reserves only its operation", () => {
 				),
 				fauxAssistantMessage("Done."),
 			]);
-			const result = await f
-				.runtime()
-				.runTurn({
-					channel: f.key,
-					speaker: owner,
-					byMessage: true,
-					interactive: true,
-					selection: { id: "ask", tools: ["ask_user"], groups: [] },
-					text: "Ask me.",
-				});
+			const result = await f.runtime().runTurn({
+				channel: f.key,
+				speaker: owner,
+				byMessage: true,
+				interactive: true,
+				selection: { id: "ask", tools: ["ask_user"], groups: [] },
+				text: "Ask me.",
+			});
 			expect(result.ok).toBe(true);
 		} finally {
 			await f.sql`ALTER TABLE unavailable_calls RENAME TO approval_operations`;
