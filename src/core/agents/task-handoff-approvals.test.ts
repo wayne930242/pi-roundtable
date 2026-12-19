@@ -190,20 +190,41 @@ describeDb("a task handoff owns only its new calls", () => {
 			expect(await task.history()).toHaveLength(4);
 		});
 	}
-	test("a competing reissue after the history commit wins over staged publication", async () => {
+	test("a previously unheld call checks for a new card again at tool entry", async () => {
 		const h = await boot(false);
 		const task = await h.prepare();
 		const prior = await task.issue();
 		expect((await h.api.stop(ada, stop(prior)))?.phase).toBe("cancelled");
-		const write = required(taskHistoryWriter(h.book));
+		h.state.held = false;
 		let fresh: ManagedCard | undefined;
+		h.state.before = async () => {
+			h.state.held = true;
+			try {
+				fresh = await h.api.reissue(ada, prior);
+			} finally {
+				h.state.held = false;
+			}
+		};
+		await handoff(h, task, first);
+		expect(required(fresh).phase).toBe("open");
+		expect(h.effects).toHaveLength(0);
+		h.state.held = true;
+		expect(await h.list()).toEqual([fresh]);
+	});
+	test("a competing reissue after the history commit wins over staged publication", async () => {
+		const h = await boot(false);
+		const write = required(taskHistoryWriter(h.book));
+		let prior: ManagedCard | undefined, fresh: ManagedCard | undefined;
 		bindTaskHistory(h.book, async (input) => {
 			const commit = await write(input);
 			return async (...args) => {
 				await commit(...args);
-				fresh = await h.api.reissue(ada, prior);
+				if (prior) fresh = await h.api.reissue(ada, prior);
 			};
 		});
+		const task = await h.prepare();
+		prior = await task.issue();
+		expect((await h.api.stop(ada, stop(prior)))?.phase).toBe("cancelled");
 		await handoff(h, task, first);
 		expect(required(fresh).phase).toBe("open");
 		expect(await h.list()).toEqual([fresh]);
