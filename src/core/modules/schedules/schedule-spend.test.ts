@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
-import type { ChannelClaim } from "../../contract/channels.ts";
+import type { BackgroundTurn, ChannelClaim } from "../../contract/channels.ts";
+import type {
+	SurfaceApprovalInput,
+	TurnApproval,
+} from "../../contract/surface.ts";
 import { silentLogger } from "../../kernel/log.ts";
 import { ChannelQueue } from "../../routing/channel-queue.ts";
 import { ChannelRouter } from "../../routing/channel-router.ts";
@@ -23,7 +27,7 @@ import { Scheduler } from "./scheduler.ts";
 // the scheduler's verifier directly. Only the surface and the model are synthetic.
 describeDb("managed effects from an actual scheduled turn", () => {
 	const fixture = managedFixture();
-	async function fire(once = true) {
+	async function fire(once = true, direct = false) {
 		const f = await fixture();
 		for (const migration of PgScheduleStore.migrations())
 			await migration.up(f.sql);
@@ -50,13 +54,22 @@ describeDb("managed effects from an actual scheduled turn", () => {
 		});
 		const logger = silentLogger();
 		const state = { work: 0, turns: 0, origins: 0 };
+		const trace = { begins: 0, lateValidation: 0, plain: 0, refused: false };
+		const checks = new Set<string>();
+		f.state.check = async ({ kind }) => {
+			checks.add(kind);
+		};
+		let accepts = (_turn: BackgroundTurn) => !direct;
 		const claim: ChannelClaim = {
 			name: "desk",
 			priority: 1,
 			owns: (key) => key === f.key,
 			admit: () => undefined,
 			startFresh: async () => "desk",
+			backgroundRefusal: (turn) =>
+				!trace.refused && accepts(turn) ? undefined : "unrecognized firing",
 			background: async () => {
+				trace.plain++;
 				throw new Error("unbound retry");
 			},
 			backgroundWithApproval: async (turn) => {
@@ -113,9 +126,38 @@ describeDb("managed effects from an actual scheduled turn", () => {
 			const api = f.service();
 			const producer = api.register({ ...f.source, name: `schedule:${f.key}` });
 			const surfaces = {
-				approvals: () => {
+				approvals: (input: SurfaceApprovalInput): TurnApproval => {
 					state.origins++;
-					return { producer, proof: "request:1" };
+					const proof = "request:1";
+					if (!direct) return { producer, proof };
+					if (input.kind !== "schedule") throw new Error("not scheduled");
+					const registered: TurnApproval["producer"] = Object.freeze({
+						begin(locator: Parameters<typeof producer.begin>[0]) {
+							if (++trace.begins !== 1) throw new Error("second begin");
+							return producer.begin(locator);
+						},
+					});
+					const validateSchedule = async () => {
+						if (trace.begins) trace.lateValidation++;
+						return !trace.begins;
+					};
+					accepts = ({ channel, speaker, turnId, approval }) =>
+						channel === input.channel &&
+						speaker?.id === input.speaker.id &&
+						speaker.principalId === input.speaker.principalId &&
+						speaker.tier === input.speaker.tier &&
+						turnId === input.turnId &&
+						approval?.occasion.proof === input.occasion.proof &&
+						approval.proof === proof &&
+						approval.originalReply === true &&
+						approval.producer === registered &&
+						approval.validateSchedule === validateSchedule;
+					return {
+						producer: registered,
+						proof,
+						originalReply: true,
+						validateSchedule,
+					};
 				},
 			};
 			return new Scheduler({
@@ -138,7 +180,8 @@ describeDb("managed effects from an actual scheduled turn", () => {
 			await scheduler.tick();
 			await scheduler.idle();
 		};
-		await tick(start());
+		const scheduler = start();
+		await tick(scheduler);
 		const cards = await f.service().list(sam);
 		expect(cards).toHaveLength(2);
 		return {
@@ -146,6 +189,9 @@ describeDb("managed effects from an actual scheduled turn", () => {
 			store,
 			row,
 			state,
+			trace,
+			checks,
+			scheduler,
 			first: required(cards[0]),
 			second: required(cards[1]),
 			restart: async () => {
@@ -154,6 +200,46 @@ describeDb("managed effects from an actual scheduled turn", () => {
 			},
 		};
 	}
+	for (const once of [true, false])
+		test(`original reply, once=${once}: two holds, one Stop, one effect, no second origin`, async () => {
+			const { f, row, store, first, second, state, trace, checks, scheduler } =
+				await fire(once, true);
+			try {
+				const api = f.service();
+				expect(!!(await store.get(row.id))).toBe(!once);
+				expect(f.effects).toHaveLength(0);
+				expect((await api.read(sam, first.ref))?.phase).toBe("open");
+				trace.refused = true;
+				expect(await api.list(sam)).toEqual([]);
+				expect(await api.decide(sam, press(second))).toBeUndefined();
+				expect((await api.stop(sam, stop(first)))?.phase).toBe("cancelled");
+				trace.refused = false;
+				f.state.canDecide = false;
+				expect(await api.decide(sam, press(second))).toBeUndefined();
+				f.state.canDecide = true;
+				const request = press(second);
+				await api.decide(sam, request);
+				await f.drain();
+				await api.decide(sam, request);
+				await api.decide(sam, press(first));
+				await f.drain();
+				expect((await api.read(sam, second.ref))?.phase).toBe("succeeded");
+				expect(f.effects).toHaveLength(1);
+				for (const kind of ["publish", "read", "decide", "dispatch", "effect"])
+					expect(checks.has(kind)).toBe(true);
+				expect(trace).toEqual({
+					begins: 1,
+					plain: 0,
+					lateValidation: 0,
+					refused: false,
+				});
+				expect(state).toEqual({ work: 1, turns: 1, origins: 1 });
+				expect(f.state.models).toBe(2);
+			} finally {
+				await scheduler.stop();
+				if (!once) await store.remove(row.id);
+			}
+		});
 	test("a consumed one-shot survives restart only as its two original calls; Stop one, release the other once", async () => {
 		const { f, store, row, state, first, second, restart } = await fire();
 		expect(await store.get(row.id)).toBeUndefined();

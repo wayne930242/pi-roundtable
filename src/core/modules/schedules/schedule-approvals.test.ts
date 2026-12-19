@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import type { BackgroundTurn, ChannelClaim } from "../../contract/channels.ts";
 import type { SurfaceApprovalInput } from "../../contract/surface.ts";
 import { IdentityError } from "../../domain/errors.ts";
@@ -174,7 +174,10 @@ function harness(unsupported = false) {
 		now: () => state.now,
 	};
 	const scheduler = new Scheduler(options);
+	let witness: Awaited<ReturnType<Verify>>;
 	return {
+		current: () => witness?.current(),
+		restart: () => new Scheduler(options),
 		state,
 		queue,
 		entries,
@@ -212,9 +215,10 @@ function harness(unsupported = false) {
 				...change,
 			};
 			const check = verify;
-			return db.sql.begin(
-				async (tx) => (await check(tx, call, purpose))?.current() === true,
-			);
+			return db.sql.begin(async (tx) => {
+				witness = await check(tx, call, purpose);
+				return witness?.current() === true;
+			});
 		},
 	};
 }
@@ -281,6 +285,86 @@ describeDb("a decision for one actual scheduled occurrence", () => {
 		expect(h.work).toHaveLength(1);
 		expect(h.origins).toHaveLength(1);
 	});
+	test("each original reply keeps its own registration across later ticks, not edits", async () => {
+		const h = harness();
+		h.state.direct = true;
+		const row = await store.create(data(false));
+		try {
+			await h.tick();
+			h.state.now = new Date(+h.state.now + day);
+			await h.tick();
+			expect(h.entries).toHaveLength(2);
+			h.state.throws = true; // No live destination lookups from a locked check.
+			for (const i of [1, 0]) {
+				const issued = required(h.entries[i]?.approval);
+				for (const purpose of [
+					"publish",
+					"read",
+					"decide",
+					"auto",
+					"dispatch",
+					"effect",
+				] as const) {
+					const before = h.checks.length;
+					expect(await h.verify(i, purpose)).toBe(true);
+					expect(h.checks).toHaveLength(before + 1);
+					const checked = required(h.checks.at(-1)?.approval);
+					expect(checked.producer).toBe(issued.producer);
+					expect(checked.validateSchedule).toBe(issued.validateSchedule);
+					expect(checked.originalReply).toBe(true);
+					expect(checked.occasion).toEqual(issued.occasion);
+				}
+			}
+			expect(
+				await h.verify(0, "effect", {
+					occasion: h.entries[1]?.approval?.occasion,
+				}),
+			).toBe(false);
+			expect(await h.verify(0, "effect")).toBe(true);
+			await store.update(row.channel, row.id, { prompt: "changed" });
+			expect(h.current()).toBe(false);
+			expect(await h.verify(1, "decide")).toBe(false);
+			expect(await h.verify(0, "stop")).toBe(true);
+			expect(h.origins).toHaveLength(2);
+			expect(h.plain).toHaveLength(0);
+		} finally {
+			await h.scheduler.stop();
+			await store.remove(row.id);
+		}
+	});
+	for (const loss of ["expiry", "shutdown", "restart"])
+		test(`original reply after ${loss}: no spend even with a permissive claim; preserve controls`, async () => {
+			const h = harness();
+			h.state.direct = true;
+			await store.create(data());
+			try {
+				await h.tick();
+				expect(await h.verify(0, "effect")).toBe(true);
+				if (loss === "restart") h.restart();
+				else {
+					if (loss === "expiry") setSystemTime(new Date(Date.now() + day + 1));
+					else await h.scheduler.stop();
+					expect(h.current()).toBe(false);
+				}
+				for (const event of [
+					"read",
+					"decide",
+					"auto",
+					"dispatch",
+					"effect",
+				] as const)
+					expect(await h.verify(0, event)).toBe(false);
+				for (const event of ["control", "stop", "receipt"] as const) {
+					expect(await h.verify(0, event)).toBe(true);
+					expect(await h.verify(0, event, { turnId: "different" })).toBe(false);
+				}
+				expect(h.origins).toHaveLength(1);
+				expect(h.plain).toHaveLength(0);
+			} finally {
+				setSystemTime();
+				await h.scheduler.stop();
+			}
+		});
 	for (const mode of [
 		"unsupported",
 		"denied",
