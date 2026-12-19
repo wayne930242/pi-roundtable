@@ -117,6 +117,7 @@ interface Review {
 	source: ExactSource;
 	id: string;
 	args: Record<string, unknown>;
+	heldInput: Record<string, unknown>;
 	signal: AbortSignal;
 	inspect?: () => Promise<Policy | undefined>;
 }
@@ -147,7 +148,8 @@ export async function exactHeld(
 			review.source !== source ||
 			review.inspect ||
 			event.toolCallId !== review.id ||
-			input !== review.args
+			input !== review.args ||
+			!isDeepStrictEqual(input, review.heldInput)
 		)
 			return blocked;
 		// Defer the fresh policy lookup until every later tool_call hook has returned.
@@ -344,14 +346,14 @@ async function execute(
 	} catch {
 		return stale;
 	}
-	if (!isDeepStrictEqual(args, origin.input)) return stale;
+	// The held input includes in-place normalization by handlers before the gate.
 	const hook = {
 		assistantMessage: origin.assistant,
 		toolCall,
 		args,
 		context: { messages: agent.state.messages, tools: agent.state.tools },
 	};
-	const review: Review = { source, id, args, signal };
+	const review: Review = { source, id, args, heldInput: origin.input, signal };
 	const decision = await reviewing.run(review, () => before(hook, signal));
 	if (
 		decision?.block ||
