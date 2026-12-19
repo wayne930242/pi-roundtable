@@ -399,6 +399,7 @@ export function managedFixture(max?: number, task = false) {
 			return service().list(sam);
 		}
 		return {
+			core,
 			state,
 			spec,
 			source,
