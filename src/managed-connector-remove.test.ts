@@ -208,6 +208,9 @@ describeDb("the connector plugin's installed connector_remove", () => {
 		"recreated",
 		"new-ids",
 		"updated",
+		"cached-route",
+		"cached-instance",
+		"unresolved-server",
 		"deleted",
 		"gateway",
 		"server",
@@ -215,7 +218,7 @@ describeDb("the connector plugin's installed connector_remove", () => {
 		"registration",
 		"stopped",
 	]) {
-		test(`a ${reason} connector cannot inherit the name's approval`, async () => {
+		test(`the original approval cannot transfer: ${reason}`, async () => {
 			const h = await setup();
 			const f = await h.install();
 			const card = required((await f.issue())[0]);
@@ -225,6 +228,12 @@ describeDb("the connector plugin's installed connector_remove", () => {
 			if (reason === "new-ids") await seed("2");
 			if (reason === "updated")
 				await db.sql`UPDATE owner_connectors SET url='https://upstream.invalid/new-path'`;
+			if (reason === "cached-route")
+				required(h.registry.list()[0]).url = "https://upstream.invalid/changed";
+			if (reason === "cached-instance")
+				required(h.registry.list()[0]).createdAt.setTime(0);
+			if (reason === "unresolved-server")
+				delete required(h.registry.list()[0]).server;
 			if (reason === "gateway")
 				required(h.registry.list()[0]).gatewayId = "gw2";
 			if (reason === "server") required(h.registry.list()[0]).serverId = "sv2";
@@ -289,6 +298,8 @@ describeDb("the connector plugin's installed connector_remove", () => {
 	for (const reason of [
 		"provider",
 		"server-error",
+		"not-completed",
+		"refused",
 		"replacement",
 		"gateway-error",
 	]) {
@@ -298,6 +309,9 @@ describeDb("the connector plugin's installed connector_remove", () => {
 			const card = required((await f.issue())[0]);
 			h.state.onDelete = async (path) => {
 				if (reason === "replacement") await seed("2");
+				if (reason === "not-completed")
+					return new Response(null, { status: 202 });
+				if (reason === "refused") return Response.json({ success: false });
 				if (reason === "provider") h.state.generation = "v2";
 				if (
 					reason === "server-error" ||
