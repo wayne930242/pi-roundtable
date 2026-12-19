@@ -147,7 +147,9 @@ describeDb("one-time connector cards in the primary chat", () => {
 	let turns: TurnRequest[];
 	let socket: WebSocket | undefined;
 	let readable: boolean;
+	let roles: string[];
 	let beforeGrant: (() => Promise<void>) | undefined;
+	let beforeButtons: (() => Promise<void>) | undefined;
 	const thread = `thread.${crypto.randomUUID()}`;
 
 	afterAll(() => forge.stop());
@@ -185,7 +187,9 @@ describeDb("one-time connector cards in the primary chat", () => {
 		turns = [];
 		party = false;
 		readable = true;
+		roles = ["chat:role:reader"];
 		beforeGrant = undefined;
+		beforeButtons = undefined;
 		host = await testHost({
 			discord: false,
 			config: {
@@ -246,7 +250,7 @@ describeDb("one-time connector cards in the primary chat", () => {
 					verifier(request) {
 						const name = request.headers.get("x-actor");
 						return name
-							? admitAs({ provider: "cards", subject: name, name })
+							? admitAs({ provider: "cards", subject: name, name, roles })
 							: refuse("no actor");
 					},
 					features: ({ services }) => ({
@@ -271,14 +275,21 @@ describeDb("one-time connector cards in the primary chat", () => {
 							label: UPSTREAM,
 							list: async () => undefined,
 							access: async (viewer, id) => {
+								if (viewer.principalId !== owner) return;
+								if (id === "shared-room")
+									return { read: true, send: [], act: false };
 								if (
 									!readable ||
-									viewer.principalId !== owner ||
+									!viewer.roles.includes("chat:role:reader") ||
 									id !== "private-room"
 								)
 									return;
 								await beforeGrant?.();
-								return { read: true, send: ["turn"], act: false };
+								return { read: true, send: ["turn"], act: true };
+							},
+							buttons: async () => {
+								await beforeButtons?.();
+								return ["open"];
 							},
 						});
 						return {};
@@ -320,7 +331,7 @@ describeDb("one-time connector cards in the primary chat", () => {
 		await until(() => frames.includes("ready"));
 		return async (frame = "changed") => {
 			await until(() => frames.includes(frame));
-			frames.length = 0;
+			return frames.splice(0);
 		};
 	}
 
@@ -470,6 +481,98 @@ describeDb("one-time connector cards in the primary chat", () => {
 		const stale = await pending;
 		expect(stale.status).toBe(404);
 		expect(await (await call(page)).json()).toEqual({ cards: [] });
+	});
+
+	test("unrelated access changes leave a pending grant intact", async () => {
+		await boot();
+		const id = await ask("chat:inbox.private-room");
+		const { rooms } = host.context.services.get(WEB_APP);
+		beforeGrant = async () => {
+			rooms.accessChanged(second);
+			rooms.changed("chat:inbox.shared-room");
+		};
+		expect(await (await call(page)).json()).toMatchObject({ cards: [{ id }] });
+	});
+
+	for (const change of ["replace", "mutate"]) {
+		test(`the final verifier can ${change} the same owner's roles while a grant is pending`, async () => {
+			await boot();
+			const direct = await ask();
+			const shared = await ask("chat:inbox.shared-room");
+			const privateId = await ask("chat:inbox.private-room");
+			const held = Promise.withResolvers<void>();
+			const entered = Promise.withResolvers<void>();
+			beforeGrant = () => {
+				entered.resolve();
+				return held.promise;
+			};
+			const pending = call(page);
+			await entered.promise;
+			if (change === "replace") roles = [];
+			else roles.length = 0;
+			held.resolve();
+			const common = { name: "cardnotes", expiresAt: expect.any(String) };
+			const allowed = {
+				cards: [
+					{ ...common, id: direct, source: "scout" },
+					{ ...common, id: shared, source: "inbox" },
+				],
+			};
+			expect(await (await pending).json()).toEqual(allowed);
+			expect(await (await call(page)).json()).toEqual(allowed);
+			expect((await call(`connectors/requests/${privateId}`)).status).toBe(200);
+			expect(turns).toHaveLength(0);
+		});
+	}
+
+	test("changed(room) fences a connector read before an older card finishes loading buttons", async () => {
+		await boot();
+		const received = await watch();
+		const key = "chat:inbox.private-room";
+		const id = await ask(key);
+		await received();
+		const web = host.context.services.get(WEB_APP);
+		let following = false;
+		beforeGrant = async () => {
+			following = true;
+		};
+		socket?.send(JSON.stringify({ type: "subscribe", room: key }));
+		await until(() => following);
+		const buttons = Promise.withResolvers<void>();
+		const blocked = Promise.withResolvers<void>();
+		beforeButtons = () => {
+			blocked.resolve();
+			return buttons.promise;
+		};
+		const grant = Promise.withResolvers<void>();
+		try {
+			await web.rooms.card(key, {
+				title: "Earlier card",
+				body: "",
+				buttons: [{ id: "open", label: "Open" }],
+			});
+			await blocked.promise;
+			const entered = Promise.withResolvers<void>();
+			beforeGrant = () => {
+				entered.resolve();
+				return grant.promise;
+			};
+			const pending = call(page);
+			await entered.promise;
+			readable = false;
+			web.rooms.changed(key);
+			grant.resolve();
+			const response = await pending;
+			expect(response.status).toBe(404);
+			expect(await response.text()).not.toContain(id);
+		} finally {
+			grant.resolve();
+			buttons.resolve();
+		}
+		expect(await received("room_changed")).not.toContain("host_card");
+		expect(await (await call(page)).json()).toEqual({ cards: [] });
+		expect((await call(`connectors/requests/${id}`)).status).toBe(200);
+		expect(turns).toHaveLength(0);
 	});
 
 	test("without the coordinator opt-in the original link still works, but no projection is served", async () => {

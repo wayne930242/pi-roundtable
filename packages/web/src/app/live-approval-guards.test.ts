@@ -1,11 +1,17 @@
 import { afterEach, expect, test } from "bun:test";
 import type { ChannelKey } from "pi-roundtable";
-import { silentLogger } from "pi-roundtable/testing";
+import { partial, silentLogger } from "pi-roundtable/testing";
 import { Gate } from "../gate.ts";
 import { HostAccess } from "../host/access.ts";
+import {
+	type HostRoomsOptions,
+	HostRoomsService,
+	ListedKinds,
+} from "../host/rooms-service.ts";
 import { viewerOf, WebAppRegistry } from "../web-app.ts";
 import { OwnerDesk } from "./desk.ts";
 import { answerCard } from "./socket-cards.ts";
+import { type AppSocket, Sockets } from "./sockets.ts";
 
 const ROOM = "app:board.private1" as ChannelKey;
 const desks: OwnerDesk[] = [];
@@ -33,20 +39,28 @@ async function fixture() {
 		rechecks: 0,
 		beforeAuth: async () => {},
 		beforeRead: async () => {},
+		beforeButtons: async () => {},
 	};
 	registry.registerRoomKind({
 		kind: "board",
 		label: "Board",
 		list: async () => undefined,
 		access: async (actual) => {
-			const allowed = state.allowed && actual.roles.includes("read");
+			const allowed =
+				(actual.principalId === "bea" || state.allowed) &&
+				actual.roles.includes("read");
 			await state.beforeRead();
-			return allowed ? { read: true, act: false, send: [] } : undefined;
+			return allowed ? { read: true, act: true, send: [] } : undefined;
+		},
+		buttons: async () => {
+			await state.beforeButtons();
+			return ["open"];
 		},
 	});
+	const sockets = new Sockets(silentLogger());
 	const access = new HostAccess({
 		registry,
-		sockets: { each: () => {} },
+		sockets,
 		logger: silentLogger(),
 	});
 	registry.setAccess(access);
@@ -59,7 +73,8 @@ async function fixture() {
 				recheck: async () => {
 					state.rechecks++;
 					await state.beforeAuth();
-					return { visitor: structuredClone(viewer) };
+					// As in consoleVisitors, the sign-in can share its array with each recheck.
+					return { visitor: { ...viewer } };
 				},
 			},
 		},
@@ -120,6 +135,7 @@ async function fixture() {
 	state.rechecks = 0;
 	return {
 		access,
+		sockets,
 		registry,
 		viewer,
 		who,
@@ -183,6 +199,170 @@ for (const operation of [
 		expect(f.state.closes).toBe(operation === "receipt" ? 1 : 0);
 	});
 }
+
+for (const operation of ["list", "read", "claim", "native"] as const) {
+	test(`a role removed in place at the last login vetoes ${operation}`, async () => {
+		const f = await fixture();
+		f.state.beforeAuth = async () => {
+			if (f.state.rechecks === 3) f.viewer.roles.length = 0;
+		};
+		const delivered = await f[operation]();
+		expect(f.viewer.roles).toEqual([]);
+		expect(f.calls).toEqual([]);
+		expect(f.state.closes).toBe(0);
+		if (operation === "list") expect(delivered).toEqual([]);
+		else if (operation === "native") expect(delivered).toBe("unknown_prompt");
+		else expect(delivered).toBeUndefined();
+	});
+}
+
+/** Hold a real host delivery on a different reader's personalized buttons. */
+async function blockDelivery({
+	access,
+	registry,
+	sockets,
+	state,
+}: Awaited<ReturnType<typeof fixture>>) {
+	const blocked = Promise.withResolvers<void>();
+	const resume = Promise.withResolvers<void>();
+	const changed = Promise.withResolvers<void>();
+	const frames: string[] = [];
+	const follower: AppSocket = {
+		principal: { id: "bea", name: "Bea" },
+		speakerId: "token:bea",
+		tier: "owner",
+		roles: ["read"],
+		actor: undefined,
+		expiresAt: undefined,
+		gated: false,
+		visible: true,
+		focus: ROOM,
+		subscriptions: new Set([ROOM]),
+		started: true,
+	};
+	sockets.setRoomReader((connection, room) => access.readNow(connection, room));
+	sockets.add(follower, {
+		data: follower,
+		send: (message) => {
+			const { type } = JSON.parse(String(message));
+			frames.push(type);
+			if (type === "room_changed") changed.resolve();
+			return "sent";
+		},
+		close: () => {},
+	});
+	await access.of(
+		{
+			principalId: "bea",
+			speakerId: follower.speakerId,
+			name: "Bea",
+			tier: follower.tier,
+			roles: follower.roles,
+		},
+		ROOM,
+	);
+	state.beforeButtons = () => {
+		blocked.resolve();
+		return resume.promise;
+	};
+	const card = {
+		id: "old",
+		room: ROOM,
+		title: "Earlier",
+		body: "",
+		buttons: [{ id: "open", label: "Open" }],
+		createdAt: new Date(),
+		updatedAt: new Date(),
+	};
+	const rooms = new HostRoomsService(
+		partial<HostRoomsOptions>({
+			registry,
+			access,
+			sockets,
+			listed: new ListedKinds(),
+			logger: silentLogger(),
+			cards: partial<HostRoomsOptions["cards"]>({
+				create: async () => card,
+				get: async () => card,
+			}),
+		}),
+	);
+	registry.provide({ rooms });
+	await registry.rooms.card(ROOM, card);
+	await blocked.promise;
+	return { frames, resume: resume.resolve, changed: changed.promise };
+}
+
+for (const operation of [
+	"list",
+	"read",
+	"claim",
+	"native",
+	"receipt",
+] as const) {
+	test(`changed(room) fences ${operation} before an earlier host delivery finishes`, async () => {
+		const f = await fixture();
+		if (operation === "receipt") {
+			expect(await f.native()).toBeUndefined();
+			f.state.rechecks = 0;
+		}
+		const delivery = await blockDelivery(f);
+		const calls = [...f.calls];
+		const entered = Promise.withResolvers<void>();
+		const resume = Promise.withResolvers<void>();
+		f.state.beforeAuth = async () => {
+			if (f.state.rechecks !== 3) return;
+			entered.resolve();
+			await resume.promise;
+		};
+		try {
+			const pending = operation === "receipt" ? f.read() : f[operation]();
+			await entered.promise;
+			f.state.allowed = false;
+			f.registry.rooms.changed(ROOM);
+			resume.resolve();
+			const delivered = await pending;
+			expect(f.calls).toEqual(calls);
+			expect(f.state.closes).toBe(operation === "receipt" ? 1 : 0);
+			if (operation === "list") expect(delivered).toEqual([]);
+			else if (operation === "native") expect(delivered).toBe("unknown_prompt");
+			else expect(delivered).toBeUndefined();
+			expect(delivery.frames).toEqual([]);
+		} finally {
+			resume.resolve();
+			delivery.resume();
+		}
+		await delivery.changed;
+		expect(delivery.frames).toEqual(["host_card", "room_changed"]);
+	});
+}
+
+test("the next room read cannot join or restore a grant from before changed(room)", async () => {
+	const f = await fixture();
+	const delivery = await blockDelivery(f);
+	const held = Promise.withResolvers<void>();
+	const entered = Promise.withResolvers<void>();
+	f.state.beforeRead = () => {
+		f.state.beforeRead = async () => {};
+		entered.resolve();
+		return held.promise;
+	};
+	try {
+		const earlier = f.access.of(f.who, ROOM);
+		await entered.promise;
+		f.state.allowed = false;
+		f.registry.rooms.changed(ROOM);
+		const following = f.access.of(f.who, ROOM);
+		held.resolve();
+		expect(await following).toBeUndefined();
+		expect(await earlier).toBeUndefined();
+		expect(await f.access.of(f.who, ROOM)).toBeUndefined();
+	} finally {
+		held.resolve();
+		delivery.resume();
+	}
+	await delivery.changed;
+});
 
 test("forget also vetoes a pending kind read before its result is known", async () => {
 	const f = await fixture();
