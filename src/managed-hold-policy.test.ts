@@ -1,43 +1,22 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import {
-	createFauxCore,
-	fauxAssistantMessage,
-	fauxToolCall,
-} from "@earendil-works/pi-ai";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import {
 	connectorHoldRule,
 	connectorTools,
 } from "../packages/mcp/src/connectors/connector-tools.ts";
 import { CONNECTOR_MESSAGES } from "../packages/mcp/src/connectors/messages.ts";
-import {
-	compileSessionPlan,
-	type SessionTool,
-} from "./core/domain/sessions.ts";
-import type { Speaker, Tier } from "./core/identity/speakers.ts";
-import { silentLogger } from "./core/kernel/log.ts";
+import type { SessionTool } from "./core/domain/sessions.ts";
+import type { Tier } from "./core/identity/speakers.ts";
 import { setTimeZone } from "./core/kernel/time.ts";
-import { DEFAULT_AUTONOMY } from "./core/modes/autonomy.ts";
-import type { AutoApproval } from "./core/modes/conversation-modes.ts";
 import { precheckScriptHoldRule } from "./core/modules/schedules/precheck-tools.ts";
 import { PgScheduleStore } from "./core/modules/schedules/schedule-store.ts";
 import { schedulesExtension } from "./core/modules/schedules/schedules.ts";
 import { defineTool, type ToolTurn } from "./core/plugin-api/define.ts";
 import { type HoldRule, holdChain } from "./core/plugin-api/holds.ts";
-import type {
-	ManagedCheck,
-	ManagedTool,
-} from "./core/plugin-api/managed-approvals.ts";
-import { ChannelQueue } from "./core/routing/channel-queue.ts";
+import type { ManagedTool } from "./core/plugin-api/managed-approvals.ts";
 import { approvalOperationsMigration } from "./core/runtime/approval-migration.ts";
 import { ApprovalOperationStore } from "./core/runtime/approval-operation-store.ts";
 import { managedSource } from "./core/runtime/managed-record.ts";
-import { PiAgentRuntime } from "./core/runtime/pi-agent-runtime.ts";
-import { toolTiers } from "./core/runtime/tool-tiers.ts";
 import { describeDb } from "./core/testing/database.ts";
 import {
 	type ScratchDatabase,
@@ -51,202 +30,17 @@ import {
 	required,
 	sam,
 } from "./core/testing/managed-fixture.ts";
-import { TEST_OWNER } from "./core/testing/owner.ts";
-import { memoryHeldActions } from "./core/testing/plugin-stand-ins.ts";
+import {
+	owner,
+	policySession,
+	type Scenario,
+} from "./core/testing/managed-policy-session.ts";
 import { fakePrechecks, fakeScriptRunner } from "./core/testing/prechecks.ts";
 
-const owner: Speaker = {
-	id: ada.identity,
-	name: "Ada",
-	tier: "owner",
-	principalId: ada.principalId,
-};
 const operations = new ApprovalOperationStore(managedSource);
 const cleanup: (() => void)[] = [];
 let db: ScratchDatabase;
-interface Scenario {
-	name: string;
-	input: Parameters<typeof fauxToolCall>[1];
-	tool: SessionTool;
-	rules: HoldRule[];
-	tier?: Tier;
-	speaker?: Speaker;
-}
-async function session({
-	name,
-	input,
-	tool,
-	rules,
-	tier = "member",
-	speaker = owner,
-}: Scenario) {
-	const dir = mkdtempSync(join(tmpdir(), "policy-pi-"));
-	cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
-	const core = createFauxCore({ provider: "faux", models: [{ id: "local" }] });
-	const modelRuntime = await ModelRuntime.create({
-		authPath: join(dir, "auth.json"),
-		modelsPath: null,
-		allowModelNetwork: false,
-		refreshOnCreate: false,
-	});
-	const state = {
-		models: 0,
-		judgments: 0,
-		auto: [] as AutoApproval[],
-		yolo: false,
-		allow: [] as string[],
-		card: [] as string[],
-		before: () => {},
-		check: (_e: ManagedCheck) => {},
-		current: true,
-		occasion: false,
-		claim: true,
-	};
-	modelRuntime.registerProvider("faux", {
-		api: core.api,
-		apiKey: "test",
-		baseUrl: "http://faux.invalid",
-		streamSimple: (...args) => {
-			state.models++;
-			return core.streamSimple(...args);
-		},
-		models: [
-			{
-				id: "local",
-				name: "local",
-				reasoning: false,
-				input: ["text"],
-				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-				contextWindow: 100000,
-				maxTokens: 1000,
-			},
-		],
-	});
-	const channel = `desk:${crypto.randomUUID()}` as const;
-	const queue = new ChannelQueue();
-	const plan = compileSessionPlan([
-		tool,
-		{
-			name: "last",
-			phase: "mcp",
-			snapshot: () => ({
-				revision: 0,
-				factory: () => (pi) => {
-					pi.on("tool_call", () => state.before());
-				},
-			}),
-		},
-	]);
-	const start = () => {
-		const runtime = new PiAgentRuntime({
-			owner: { ...TEST_OWNER, id: ada.principalId },
-			dataDir: dir,
-			agentDir: dir,
-			modelRuntime,
-			model: { provider: "faux", id: "local" },
-			thinking: "off",
-			effort: {
-				judge: async () => {
-					state.judgments++;
-					return "off";
-				},
-			},
-			logger: silentLogger(),
-			confirmations: memoryHeldActions(),
-			toolTiers: toolTiers({ [name]: tier }),
-			managed: { database: () => db.sql, queue },
-			modes: {
-				peek: () => ({ yolo: state.yolo, longRunning: false }),
-				autoApproved: (entry) => void state.auto.push(entry),
-			},
-			autonomy: {
-				...DEFAULT_AUTONOMY,
-				yolo: { allow: state.allow, card: state.card },
-			},
-			sessions: () => ({
-				holds: holdChain(rules),
-				piPackages: [],
-				plan,
-				seeds: [],
-				prompt: [],
-				persona: () => undefined,
-				requiredTools: [],
-				agentTools: [name],
-				agentSelection: () => ({ tools: [name], groups: [] }),
-			}),
-		});
-		const api = required(runtime.managedApprovals);
-		api.adapter("desk", (a) => a === ada || a === sam);
-		api.occasion("schedule", async (_tx, call) =>
-			call.occasion?.proof === "slot"
-				? { current: () => state.claim }
-				: undefined,
-		);
-		const producer = api.register({
-			name: channel,
-			version: 1,
-			tools: [name],
-			resolve: () => ({
-				generation: "room:1",
-				policy: "test:1",
-				requesterPrincipalId: speaker.principalId,
-				rebind: true,
-			}),
-			async check(_tx, call, event) {
-				state.check(event);
-				if (call.channel !== channel) return;
-				return {
-					current: () => state.current,
-					read: true,
-					decide: true,
-					stop: true,
-					actor: event.admission === ada ? owner : requester,
-				};
-			},
-		});
-		return { runtime, api, producer };
-	};
-	let live = start();
-	cleanup.push(() => live.runtime.dispose());
-	return {
-		state,
-		channel,
-		api: () => live.api,
-		restart() {
-			live.runtime.dispose();
-			live = start();
-		},
-		async issue(handoff = false) {
-			const origin = live.producer.begin({
-				turnId: crypto.randomUUID(),
-				proof: "request",
-				...(state.occasion
-					? { occasion: { kind: "schedule" as const, proof: "slot" } }
-					: {}),
-			});
-			core.setResponses([
-				fauxAssistantMessage([fauxToolCall(name, input)], {
-					stopReason: "toolUse",
-				}),
-				fauxAssistantMessage("Done."),
-			]);
-			const result = await live.runtime.runTurn({
-				channel,
-				selection: { id: "test", tools: [name], groups: [] },
-				speaker,
-				byMessage: !handoff,
-				...(handoff ? { provenance: "handoff" as const } : {}),
-				text: "Do it.",
-				approvalOrigin: origin,
-			});
-			expect(result.ok).toBe(true);
-			expect(live.runtime.pendingConfirmation(channel)).toBeUndefined();
-			await origin.commit();
-			return live.api.list(speaker === requester ? sam : ada);
-		},
-		drain: () => queue.run(channel, async () => {}),
-	};
-}
+const session = (scenario: Scenario) => policySession(db, cleanup, scenario);
 const bind = () => ({ target: "notes:1", provider: "service:1" });
 
 const first = "tool:deliver";
