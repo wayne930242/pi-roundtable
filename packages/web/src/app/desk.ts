@@ -385,10 +385,19 @@ export class OwnerDesk {
 				};
 				// Kept before the sockets are told, so a page that reloads on the news finds it.
 				this.#keep({ room, frame: open.frame, ...ended, closedAt });
-				broadcast(
-					{ type: "prompt_closed", prompt: id, ...ended, closedAt },
-					room,
-				);
+				try {
+					broadcast(
+						{ type: "prompt_closed", prompt: id, ...ended, closedAt },
+						room,
+					);
+				} catch (error) {
+					if (!open.live) throw error;
+					// A lost notification cannot undo the receipt or strand the waiting turn.
+					logger.warn(
+						{ room, err: error },
+						"a live card's closure was not sent",
+					);
+				}
 			};
 			const onAbort = () => {
 				if (!this.#open.has(id)) return;
