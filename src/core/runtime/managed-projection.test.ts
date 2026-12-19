@@ -87,6 +87,39 @@ describeDb("proof for the projected occurrence", () => {
 		expect(await api.control(sam, fresh)).toBeUndefined();
 		expect((await api.read(sam, fresh.ref))?.target).toBeUndefined();
 	});
+	test("reissue rechecks the winning request if the predecessor changes while waiting on the source", async () => {
+		const f = await fixture(),
+			api = f.service();
+		const card = required((await f.issue())[0]);
+		const release = barrier(),
+			ready = barrier(),
+			resume = barrier();
+		const occupied = f.queue.run(f.key, () => release.promise);
+		f.state.check = async (event) => {
+			if (event.kind !== "reissue") return;
+			ready.resolve();
+			await resume.promise;
+			f.state.canDecide = !event.decisionRequestId;
+		};
+		const successor = api.reissue(sam, card);
+		try {
+			await ready.promise;
+			expect((await api.decide(sam, press(card)))?.phase).toBe("queued");
+			expect((await api.stop(sam, stop(card)))?.phase).toBe("stopped");
+			resume.resolve();
+			expect(await successor).toBeUndefined();
+			expect(
+				await f.sql`SELECT ref FROM approval_operations WHERE predecessor=${card.ref}`,
+			).toHaveLength(0);
+		} finally {
+			resume.resolve();
+			release.resolve();
+			await successor;
+			await occupied;
+			await f.drain();
+		}
+		expect(f.effects).toHaveLength(0);
+	});
 	test("a peer cannot offer an open target after its delayed commit response", async () => {
 		const f = await fixture(),
 			api = f.service(),
