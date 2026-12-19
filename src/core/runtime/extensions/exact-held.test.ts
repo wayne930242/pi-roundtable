@@ -83,14 +83,22 @@ async function fixture() {
 		calls: readonly string[];
 	}[] = [];
 	const hooks: string[] = [];
+	const audit: string[] = [];
 	const state = {
 		target: "A:1",
 		provider: "mail:1",
+		prompt: undefined as string | undefined,
+		expiresAt: undefined as number | undefined,
+		withdraw: new AbortController(),
+		speakerOnly: false,
 		admitted: true,
+		describe: async () => "Send bundle",
+		named: async (): Promise<string[]> => [ANN.principalId],
 		speaker: requester,
 		speech: false,
 		declines: 0,
-		before: async () => {},
+		before: async (_input: unknown) => {},
+		block: false,
 		effect: async (_turn: ToolTurn) => {},
 	};
 	const tool = defineTool({
@@ -98,13 +106,15 @@ async function fixture() {
 		description: "Send the items to the selected mailbox.",
 		parameters: Type.Object({ items: Type.Array(Type.String()) }),
 		minTier: "member",
-		hold: () => ({
-			text: "Send bundle",
+		hold: async () => ({
+			text: await state.describe(),
+			supersede: state.withdraw.signal,
+			...(state.speakerOnly ? { approval: "speaker" as const } : {}),
 			onDeclined: () => {
 				state.declines++;
 			},
 		}),
-		approvers: async () => [ANN.principalId],
+		approvers: () => state.named(),
 		run: async ({ items }, turn) => {
 			effects.push({
 				target: state.target,
@@ -118,11 +128,13 @@ async function fixture() {
 	});
 	if (!tool.hold) throw new Error("missing hold");
 	const gate = new ConfirmationGate(
-		holdChain([tool.hold]),
+		holdChain([{ ...tool.hold, approvalTier: () => "admin" }]),
 		TEST_OWNER,
 		undefined,
 		{},
 		toolTiers({ [name]: "member" }),
+		undefined,
+		50,
 	);
 	const ctx: SessionContext = {
 		...context(seat),
@@ -146,9 +158,13 @@ async function fixture() {
 			provider: state.provider,
 			generation: "seat:1",
 			selection: "mail",
-			prompt: "native:3",
+			prompt: state.prompt,
+			expiresAt: state.expiresAt,
 		}),
-		admits: (actor) => state.admitted && actor.principalId === ANN.principalId,
+		admits: () => state.admitted,
+		observe: (event) => {
+			audit.push(`${event.type}:${event.toolCallId}`);
+		},
 		capture: (hold) => {
 			held.push(hold);
 		},
@@ -170,9 +186,17 @@ async function fixture() {
 				source,
 			),
 			(pi) => {
+				pi.on("tool_execution_start", (event) => {
+					hooks.push(`start:${event.toolCallId}`);
+				});
+				pi.on("tool_execution_end", (event) => {
+					hooks.push(`end:${event.toolCallId}`);
+				});
 				pi.on("tool_call", async (event) => {
 					hooks.push(`call:${event.toolCallId}`);
-					await state.before();
+					await state.before(event.input);
+					if (state.block) return { block: true, reason: "denied" };
+					return undefined;
 				});
 				pi.on("tool_result", (event) => {
 					hooks.push(`result:${event.toolCallId}`);
@@ -193,7 +217,7 @@ async function fixture() {
 	}));
 	cleanup.push(() => session.dispose());
 	session.setActiveToolsByName([name]);
-	async function issue(target = "A:1") {
+	async function attempt(target = "A:1") {
 		state.target = target;
 		gate.beginTurn("mail", false, undefined, state.speaker);
 		core.setResponses([
@@ -208,17 +232,30 @@ async function fixture() {
 		expect(session.getActiveToolNames()).toEqual([name]);
 		expect(effects).toHaveLength(0);
 		expect(gate.pending()).toBeUndefined();
-		expect(held).toHaveLength(count + 1);
-		const hold = held[count];
+		return held[count];
+	}
+	async function issue(target?: string) {
+		const hold = await attempt(target);
 		if (!hold) throw new Error("no occurrence captured");
 		return hold;
 	}
-	return { issue, state, session, gate, effects, hooks, models: () => models };
+	return {
+		issue,
+		attempt,
+		state,
+		session,
+		gate,
+		effects,
+		hooks,
+		audit,
+		models: () => models,
+	};
 }
 
 test("one prepared occurrence executes on its bound target without a model turn or a sibling credit", async () => {
 	const f = await fixture();
 	const a = await f.issue();
+	f.state.prompt = "native:3";
 	const b = await f.issue("B:2");
 	const other = await f.issue("B:2");
 	expect(new Set([a.id, b.id, other.id]).size).toBe(3);
@@ -254,9 +291,15 @@ test("one prepared occurrence executes on its bound target without a model turn 
 			approvedPrompt: "native:3",
 		},
 	});
-	expect(f.hooks).toEqual([
+	expect(f.hooks.slice(-4)).toEqual([
+		`start:${approved.callId}`,
 		`call:${approved.callId}`,
 		`result:${approved.callId}`,
+		`end:${approved.callId}`,
+	]);
+	expect(f.audit).toEqual([
+		`tool_execution_start:${approved.callId}`,
+		`tool_execution_end:${approved.callId}`,
 	]);
 	expect(f.gate.approvedBy(approved.callId)).toBeUndefined();
 	expect(f.gate.approvedPrompt(approved.callId)).toBeUndefined();
@@ -354,6 +397,8 @@ test("Stop aborts only the running effect; an old handle cannot stop fresh issua
 	const first = approve(a);
 	const running = first.run(new AbortController().signal);
 	await started.promise;
+	expect(f.gate.approvedBy(first.callId)).toBeUndefined();
+	expect(f.effects[0]?.turn.approvedPrompt).toBeUndefined();
 	a.stop();
 	expect(f.effects[0]?.turn.signal?.aborted).toBe(true);
 	release.resolve();
@@ -365,4 +410,84 @@ test("Stop aborts only the running effect; an old handle cannot stop fresh issua
 	);
 	expect(f.effects[1]?.turn.signal?.aborted).toBe(false);
 	expect(f.effects).toHaveLength(2);
+});
+
+test("a missing proof is not an unrestricted audience, and expired or speaker-only sources get no handle", async () => {
+	const f = await fixture();
+	f.state.expiresAt = 0;
+	expect(await f.attempt()).toBeUndefined();
+	f.state.expiresAt = undefined;
+	f.state.speakerOnly = true;
+	expect(await f.attempt()).toBeUndefined();
+	f.state.speakerOnly = false;
+	const describe = f.state.describe;
+	const reject = async () => {
+		throw new Error("no lookup");
+	};
+	const timeout = () => new Promise<never>(() => {});
+	for (const fail of [reject, timeout]) {
+		f.state.describe = fail;
+		expect(await f.attempt()).toBeUndefined();
+		f.state.describe = describe;
+		f.state.named = fail;
+		expect(await f.attempt()).toBeUndefined();
+		f.state.named = async () => [ANN.principalId];
+	}
+	expect(f.effects).toHaveLength(0);
+});
+
+test("the tool and rule tier, named approval, live withdrawal and last hook all bind the release", async () => {
+	const f = await fixture();
+	const held = await f.issue();
+	expect(held.approve({ ...ANN, tier: "member" })).toBeUndefined();
+	expect(held.approve({ ...ANN, principalId: "not-named" })).toBeUndefined();
+	f.state.admitted = false;
+	expect(held.decline(ANN)).toBe(false);
+	f.state.admitted = true;
+	const first = approve(held);
+	f.state.withdraw.abort();
+	expect((await first.run(new AbortController().signal)).status).toBe("stale");
+	f.state.withdraw = new AbortController();
+	const next = approve(await f.issue());
+	f.state.before = async () => {
+		f.state.named = async () => [];
+	};
+	expect((await next.run(new AbortController().signal)).status).toBe("stale");
+	expect(f.effects).toHaveLength(0);
+});
+
+test("a veto, changed prepared input, or a cancelled runtime budget cannot reach the effect", async () => {
+	const f = await fixture();
+	const vetoed = approve(await f.issue());
+	const changed = approve(await f.issue());
+	const cancelled = approve(await f.issue());
+	f.state.block = true;
+	expect((await vetoed.run(new AbortController().signal)).status).toBe("stale");
+	f.state.block = false;
+	f.state.before = async (input) => {
+		if (input && typeof input === "object")
+			Object.assign(input, { items: ["different"] });
+	};
+	expect((await changed.run(new AbortController().signal)).status).toBe(
+		"stale",
+	);
+	expect((await cancelled.run(AbortSignal.abort())).status).toBe("stopped");
+	expect(f.effects).toHaveLength(0);
+});
+
+test("failure still runs result hooks and neither an error nor a lost receipt retries the effect", async () => {
+	const f = await fixture();
+	const approved = approve(await f.issue());
+	f.state.effect = async () => {
+		throw new Error("failed private-value");
+	};
+	expect(await approved.run(new AbortController().signal)).toMatchObject({
+		status: "failed",
+		result: { content: [{ type: "text", text: "failed ****" }] },
+	});
+	expect((await approved.run(new AbortController().signal)).status).toBe(
+		"spent",
+	);
+	expect(f.effects).toHaveLength(1);
+	expect(f.gate.approvedBy(approved.callId)).toBeUndefined();
 });
