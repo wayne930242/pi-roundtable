@@ -6,6 +6,7 @@ import { bindTaskHistory, taskHistoryWriter } from "../domain/task-history.ts";
 import { messages } from "../i18n/index.ts";
 import { standingSchedules } from "../modules/schedules/standing.ts";
 import { describeDb } from "../testing/database.ts";
+import { observeCommitReplies } from "../testing/managed-commit-replies.ts";
 import {
 	ada,
 	commitReplies,
@@ -272,6 +273,8 @@ describeDb("opted-in task approvals", () => {
 			const decision = press(card);
 			const entered = Promise.withResolvers<void>(),
 				resume = Promise.withResolvers<void>();
+			// The task ledger commits on the host pool, not the managed fixture's pool.
+			if (h.sql !== h.serviceSql) observeCommitReplies(h.sql);
 			using commits = commitReplies(h.sql);
 			const begin = h.sql.begin;
 			h.sql.begin = new Proxy(begin, {
