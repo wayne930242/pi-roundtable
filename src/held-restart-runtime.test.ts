@@ -320,52 +320,54 @@ describe("held actions after a restart", () => {
 		],
 		["a different identity of the requester", { ...SAM, id: "linked" }, true],
 	] as const) {
-		test(`a private confirmation by ${label} carries only the actual message grant`, async () => {
-			const h = await host([
-				...calling("personal", {}),
-				...calling("personal", {}),
-			]);
-			try {
-				const channel = "fake:private";
-				const conversation = {
-					visibility: "private" as const,
-					principalId: SAM.principalId,
-				};
-				expect(
-					(await h.turn(channel, "edit", { speaker: SAM, conversation })).ok,
-				).toBe(true);
-				expect(h.ran.personal).toEqual([]);
-				h.restart();
-				expect(
-					(
-						await h.turn(channel, "yes", {
-							speaker,
-							confirmed: true,
-							conversation: {
-								...conversation,
-								principalId: speaker.principalId,
-							},
-						})
-					).ok,
-				).toBe(true);
-				expect(h.ran.personal).toEqual(
-					runs
-						? [
-								{
-									by: {
-										principalId: SAM.principalId,
-										speakerId: speaker.id,
-										name: SAM.name,
+		for (const visibility of ["private", "shared"] as const) {
+			test(`a ${visibility} confirmation by ${label} carries only the actual message grant`, async () => {
+				const h = await host([
+					...calling("personal", {}),
+					...calling("personal", {}),
+				]);
+				try {
+					const channel = `fake:${visibility}` as const;
+					const scope = (actor: Speaker): TurnConversation =>
+						visibility === "shared"
+							? SHARED
+							: { visibility, principalId: actor.principalId };
+					const conversation = scope(SAM);
+					expect(
+						(await h.turn(channel, "edit", { speaker: SAM, conversation })).ok,
+					).toBe(true);
+					expect(h.ran.personal).toEqual([]);
+					expect((await h.restart().heldActions(channel))?.principalId).toBe(
+						SAM.principalId,
+					);
+					expect(
+						(
+							await h.turn(channel, "yes", {
+								speaker,
+								confirmed: true,
+								conversation: scope(speaker),
+							})
+						).ok,
+					).toBe(true);
+					expect(h.ran.personal).toEqual(
+						runs
+							? [
+									{
+										by: {
+											principalId: SAM.principalId,
+											speakerId: speaker.id,
+											name: SAM.name,
+										},
+										prompt: undefined,
 									},
-									prompt: undefined,
-								},
-							]
-						: [],
-				);
-			} finally {
-				await h.stop();
-			}
-		});
+								]
+							: [],
+					);
+				} finally {
+					await h.stop();
+				}
+			});
+		}
 	}
 	for (const [label, channel, conversation] of [
 		["a private conversation", "fake:dm", PRIVATE],
