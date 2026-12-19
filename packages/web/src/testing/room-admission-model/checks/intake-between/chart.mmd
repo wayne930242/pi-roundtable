@@ -1,0 +1,69 @@
+---
+title: "Room membership and delivery"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks DeskDrained or DeskOrder or HostDrained or HostOrder
+    lg1: Path to the DeskDrained or DeskOrder or HostDrained or HostOrder bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Following. Subscribed
+  s1: Following. Subscribed. waiting for 1. held for 1
+  s2: Leave at login. Subscribed. waiting for 1. no hold
+  s3: Checking gate. Subscribed. waiting for 1. no hold
+  s4: Leave refused. Subscribed. waiting for 1. no hold
+  s5: Visibility reported. Subscribed. waiting for 1. no hold
+  s6: Gate lifted. Subscribed. waiting for 1. no hold
+  s7: First post. Subscribed. waiting for 1. no hold. queued one
+  s8: First post. Subscribed. waiting for 1. no hold
+  s9: First post. Subscribed. waiting for 1 and 2. held for 2
+  s10: Prompt closed. Subscribed. waiting for 1 and 2. held for 2. held close
+  s11: Second post. Subscribed. waiting for 1 and 2. held for 2. held close. queued two
+  s12: Second post. Subscribed. waiting for 1. can read. queued two. received close
+  s13: Second post. Subscribed. waiting for 2. held for 2. held close. queued two
+  s14: Second post. Not subscribed. waiting for 1. denied. page notified
+  s15: Second post. Subscribed. waiting for 1. can read. received close. received two
+  s16: Second post. Subscribed. can read. queued two. received close
+  s17: Second post. Not subscribed. denied. page notified
+  s18: Second post. Subscribed. can read. received close. received two
+  [*] --> s0
+  s0 --> s1: Recheck reading access
+  s1 --> s2: Request leave
+  s2 --> s3: Pass login
+  s3 --> s4: Gate refuses leave
+  s4 --> s5: Report visibility
+  s5 --> s6: Lift gate and replay open prompt if subscribed
+  s6 --> s7: Publish first message
+  s7 --> s8: Process next host message
+  s8 --> s9: Replace the check
+  s9 --> s10: Close prompt
+  s10 --> s11: Publish second message
+  s11 --> s12: Check 2 allows reading
+  s11 --> s13: Superseded lookup returns
+  s11 --> s14: Check 2 denies reading
+  s12 --> s15: Process next host message
+  s13 --> s16: Check 2 allows reading
+  s13 --> s17: Check 2 denies reading
+  s14 --> s17: Superseded lookup returns
+  s15 --> s18: Superseded lookup returns
+  s16 --> s18: Process next host message
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s4 bugPath
+  class s5 bugPath
+  class s6 bugPath
+  class s7 bugPath
+  class s8 bugPath
+  class s9 bugPath
+  class s10 bugPath
+  class s11 bugPath
+  class s12 breaks
+  class s12 bugPath
+  class s15 breaks
+  class s15 bugPath
+  class s16 breaks
+  class s18 breaks

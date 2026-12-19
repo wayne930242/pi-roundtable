@@ -1,0 +1,46 @@
+---
+title: "Room membership and delivery"
+---
+stateDiagram-v2
+  s0: Following. Subscribed
+  s1: Following. Subscribed. waiting for 1. held for 1
+  s2: Leave at login. Subscribed. waiting for 1. held for 1
+  s3: Checking gate. Subscribed. waiting for 1. held for 1
+  s4: Leave refused. Subscribed. waiting for 1. held for 1
+  s5: Leave refused. Subscribed. waiting for 1 and 2. held for 2
+  s6: Visibility reported. Subscribed. waiting for 1 and 2. held for 2
+  s7: Gate lifted. Subscribed. waiting for 1 and 2. held for 2. held open
+  s8: First post. Subscribed. waiting for 1 and 2. held for 2. held open. queued one
+  s9: Prompt closed. Subscribed. waiting for 1 and 2. held for 2. held open then close. queued one
+  s10: Second post. Subscribed. waiting for 1 and 2. held for 2. held open then close. queued one then two
+  s11: Second post. Subscribed. waiting for 1. can read. queued one then two. received open then close
+  s12: Second post. Subscribed. waiting for 2. held for 2. held open then close. queued one then two
+  s13: Second post. Not subscribed. waiting for 1. denied. page notified
+  s14: Second post. Subscribed. waiting for 1. can read. queued two. received open then close. received one
+  s15: Second post. Subscribed. can read. queued one then two. received open then close
+  s16: Second post. Not subscribed. denied. page notified
+  s17: Second post. Subscribed. can read. queued two. received open then close. received one
+  s18: Second post. Subscribed. waiting for 1. can read. received open then close. received one then two
+  s19: Second post. Subscribed. can read. received open then close. received one then two
+  [*] --> s0
+  s0 --> s1: Recheck reading access
+  s1 --> s2: Request leave
+  s2 --> s3: Pass login
+  s3 --> s4: Gate refuses leave
+  s4 --> s5: Replace the check
+  s5 --> s6: Report visibility
+  s6 --> s7: Lift gate and replay open prompt if subscribed
+  s7 --> s8: Publish first message
+  s8 --> s9: Close prompt
+  s9 --> s10: Publish second message
+  s10 --> s11: Check 2 allows reading
+  s10 --> s12: Superseded lookup returns
+  s10 --> s13: Check 2 denies reading
+  s11 --> s14: Process next host message
+  s12 --> s15: Check 2 allows reading
+  s12 --> s16: Check 2 denies reading
+  s13 --> s16: Superseded lookup returns
+  s14 --> s18: Process next host message
+  s15 --> s17: Process next host message
+  s17 --> s19: Process next host message
+  s18 --> s19: Superseded lookup returns

@@ -1,4 +1,5 @@
 import type { ChannelKey, Logger } from "pi-roundtable";
+import { dropRoom, roomDelivery } from "../app/room-delivery.ts";
 import { viewerOfSocket } from "../app/socket.ts";
 import type { AppSocket, Sockets } from "../app/sockets.ts";
 import type {
@@ -10,6 +11,8 @@ import type {
 
 /** How long an answer of a kind's `access` is trusted: 10 seconds. */
 export const ACCESS_TTL_MS = 10_000;
+
+type ChangedAccess = { room?: string; principalId?: string };
 
 interface Entry {
 	at: number;
@@ -39,7 +42,12 @@ export interface HostAccessOptions {
 export class HostAccess implements HostRoomAccess {
 	readonly #options: HostAccessOptions;
 	readonly #memo = new Map<string, Entry>();
-	readonly #inflight = new Map<string, Promise<RoomAccess | undefined>>();
+	readonly #watches = new Set<{
+		principalId: string;
+		rooms: ReadonlySet<string>;
+	}>();
+	readonly #listeners = new Set<(where: ChangedAccess) => void>();
+	readonly #inflight = new Map<string, Promise<Entry | undefined>>();
 	readonly #ttl: number;
 	#timer: ReturnType<typeof setInterval> | undefined;
 
@@ -70,6 +78,34 @@ export class HostAccess implements HostRoomAccess {
 		clearInterval(this.#timer);
 		this.#timer = undefined;
 		this.#memo.clear();
+		this.#inflight.clear();
+		this.#watches.clear();
+		this.#options.sockets.each(
+			() => true,
+			(connection) => dropRoom(connection),
+		);
+	}
+
+	/** One live approval request. Never join or populate the delivery memo: another
+	 * identity of this principal can have different roles. Forget also fences in-flight reads. */
+	watchRead(principalId: string, rooms: ReadonlySet<string>) {
+		const watch = { principalId, rooms };
+		this.#watches.add(watch);
+		const veto = () => !this.#watches.has(watch);
+		return {
+			read: async (viewer: Viewer, room: ChannelKey) => {
+				if (viewer.principalId !== principalId || !rooms.has(room) || veto())
+					return false;
+				const found = this.#options.registry.hostKindOf(room);
+				if (!found) return false;
+				const access = await found.kind.access(viewer, found.id);
+				return access?.read === true && !veto();
+			},
+			veto,
+			close: () => {
+				this.#watches.delete(watch);
+			},
+		};
 	}
 
 	/** What the kind grants the viewer in the room now, from the memo when it is fresh; undefined for no access. */
@@ -77,69 +113,97 @@ export class HostAccess implements HostRoomAccess {
 		const key = HostAccess.#key(viewer.principalId, room);
 		const found = this.#memo.get(key);
 		if (found && this.#now() - found.at <= this.#ttl) return found.access;
-		return this.#ask(viewer, room);
+		const entry = await this.#ask(viewer, room);
+		return this.#memo.get(key) === entry ? entry?.access : undefined;
 	}
 
 	async read(viewer: Viewer, room: ChannelKey): Promise<boolean> {
 		return (await this.of(viewer, room)) !== undefined;
 	}
 
-	/** Whether the memo, still fresh, says this socket's person may read the room. */
-	readNow(connection: AppSocket, room: string): boolean {
+	/** The same fresh grant for starting a render and for checking the audience. */
+	current(connection: AppSocket, room: string): RoomAccess | undefined {
 		const found = this.#memo.get(
 			HostAccess.#key(connection.principal.id, room),
 		);
-		return (
-			found !== undefined &&
-			found.access !== undefined &&
-			this.#now() - found.at <= this.#ttl
-		);
+		if (found && this.#now() - found.at <= this.#ttl) return found.access;
 	}
 
-	#ask(viewer: Viewer, room: string): Promise<RoomAccess | undefined> {
+	readNow(connection: AppSocket, room: string): boolean {
+		return this.current(connection, room) !== undefined;
+	}
+
+	/** A missing entry is a superseded query, not a refusal by the kind. Register
+	 * the query before calling the host, which can itself announce a change. */
+	#ask(viewer: Viewer, room: string): Promise<Entry | undefined> {
 		const key = HostAccess.#key(viewer.principalId, room);
 		const running = this.#inflight.get(key);
 		if (running) return running;
-		const found = this.#options.registry.hostKindOf(room);
-		const answer = (async () => {
-			let access: RoomAccess | undefined;
-			if (found) {
+		const answer: Promise<Entry | undefined> = Promise.resolve().then(
+			async () => {
+				if (this.#inflight.get(key) !== answer) return;
 				try {
-					access = await found.kind.access(viewer, found.id);
-				} catch (error) {
-					this.#options.logger.warn(
-						{ kind: found.kind.kind, err: error },
-						"a kind of room could not say who may read; the room stays closed",
-					);
+					const access = await this.lookup(viewer, room);
+					if (this.#inflight.get(key) !== answer) return;
+					const entry = { at: this.#now(), access };
+					this.#memo.set(key, entry);
+					return entry;
+				} finally {
+					if (this.#inflight.get(key) === answer) this.#inflight.delete(key);
 				}
-			}
-			this.#memo.set(key, { at: this.#now(), access });
-			return access;
-		})().finally(() => this.#inflight.delete(key));
+			},
+		);
 		this.#inflight.set(key, answer);
 		return answer;
 	}
 
-	/** Re-asks for every followed room whose answer is older than `olderThan`. */
-	#refresh(olderThan: number): Promise<unknown> {
+	/** Ask the same authority without sharing an earlier in-flight answer across a grant change. */
+	async lookup(viewer: Viewer, room: string): Promise<RoomAccess | undefined> {
+		const found = this.#options.registry.hostKindOf(room);
+		if (!found) return;
+		try {
+			return await found.kind.access(viewer, found.id);
+		} catch (error) {
+			this.#options.logger.warn(
+				{ kind: found.kind.kind, err: error },
+				"a kind of room could not say who may read; the room stays closed",
+			);
+			return;
+		}
+	}
+
+	/** A targeted refresh must not wait on another room's or person's lookup. */
+	#refresh(olderThan: number, where?: ChangedAccess): Promise<unknown> {
 		const asks: Promise<unknown>[] = [];
 		this.#options.sockets.each(
-			(connection) => connection.subscriptions.size > 0,
+			(connection) =>
+				connection.subscriptions.size > 0 &&
+				(where?.principalId === undefined ||
+					where.principalId === connection.principal.id),
 			(connection) => {
 				const viewer = viewerOfSocket(connection);
 				for (const room of [...connection.subscriptions]) {
-					const found = this.#memo.get(
-						HostAccess.#key(viewer.principalId, room),
-					);
+					if (where?.room !== undefined && room !== where.room) continue;
+					const key = HostAccess.#key(viewer.principalId, room);
+					const found = this.#memo.get(key);
 					if (found && this.#now() - found.at < olderThan) continue;
+					const release =
+						where &&
+						roomDelivery(connection, room, this.#options.logger).hold();
 					asks.push(
-						this.#ask(viewer, room).then((access) => {
-							if (access) return;
-							// The person lost the room: stop following it and tell their page.
-							connection.subscriptions.delete(room);
-							if (connection.focus === room) connection.focus = undefined;
-							this.#options.revoked?.(connection, room);
-						}),
+						this.#ask(viewer, room).then(
+							(entry) => {
+								const current = entry && this.#memo.get(key) === entry;
+								release?.(!!current && !!entry?.access);
+								if (!current || entry?.access) return;
+								// The person lost the room: stop following it and tell their page.
+								if (!connection.subscriptions.delete(room)) return;
+								dropRoom(connection, room);
+								if (connection.focus === room) connection.focus = undefined;
+								this.#options.revoked?.(connection, room);
+							},
+							() => release?.(false),
+						),
 					);
 				}
 			},
@@ -147,15 +211,38 @@ export class HostAccess implements HostRoomAccess {
 		return Promise.allSettled(asks);
 	}
 
+	/** Projections outside the room subscriptions also need to drop stale grants. */
+	onForget(listener: (where: ChangedAccess) => void): () => void {
+		this.#listeners.add(listener);
+		return () => this.#listeners.delete(listener);
+	}
+
 	/** Drops what is remembered of a room, of everyone's or one person's, and asks the followers again at once. */
-	forget(where: { room?: string; principalId?: string }): Promise<unknown> {
-		for (const key of [...this.#memo.keys()]) {
+	forget(where: ChangedAccess): Promise<unknown> {
+		for (const watch of this.#watches) {
+			if (where.room !== undefined && !watch.rooms.has(where.room)) continue;
+			if (
+				where.principalId !== undefined &&
+				watch.principalId !== where.principalId
+			)
+				continue;
+			this.#watches.delete(watch);
+		}
+		for (const key of new Set([
+			...this.#memo.keys(),
+			...this.#inflight.keys(),
+		])) {
 			const [principalId, room] = key.split("\u0000");
 			if (where.room !== undefined && room !== where.room) continue;
 			if (where.principalId !== undefined && principalId !== where.principalId)
 				continue;
 			this.#memo.delete(key);
+			this.#inflight.delete(key);
 		}
-		return this.#refresh(0);
+		// Install the follower holds before any listener can publish another frame.
+		// The actual kind reads start on the next microtask.
+		const refreshed = this.#refresh(0, where);
+		for (const listener of this.#listeners) listener(where);
+		return refreshed;
 	}
 }

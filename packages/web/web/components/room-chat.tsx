@@ -17,6 +17,7 @@ import { timeline } from "../lib/rooms.ts";
 import { useStickToEnd } from "../lib/stick-to-end.ts";
 import { useWorkReading } from "../lib/work-reading.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
+import { ConnectorCard, useConnectorCards } from "./connector-cards.tsx";
 import { Icon } from "./icons.tsx";
 import { ProgressStrip } from "./progress-strip.tsx";
 import { ReadingPosition } from "./reading-position.tsx";
@@ -37,6 +38,7 @@ const WaitingChip = lazy(() => import("./waiting-chip.tsx"));
  */
 export function RoomChat(props: {
 	roomKey: string;
+	primary?: boolean;
 	tasks?: readonly TaskStatusCardView[] | undefined;
 	/** Who the progress strip names when no reply of an agent is there yet. */
 	name: string;
@@ -50,6 +52,7 @@ export function RoomChat(props: {
 		cardOrder: state.cardOrder,
 	}));
 	const { loaded, error } = useRoomHistory(roomKey);
+	const requests = useConnectorCards(props.primary === true);
 	const waiting = useSelector(
 		(state) => roomWaiting(state, roomKey) > 0,
 		roomKey,
@@ -142,7 +145,10 @@ export function RoomChat(props: {
 							{loadingOlder ? t("Loading…") : t("Load earlier messages")}
 						</button>
 					) : null}
-					{loaded && items.length === 0 && !props.tasks?.length ? (
+					{loaded &&
+					items.length === 0 &&
+					!props.tasks?.length &&
+					!requests.length ? (
 						<Empty>{t("No messages yet. Say hello.")}</Empty>
 					) : null}
 					{!checking && (
@@ -158,6 +164,9 @@ export function RoomChat(props: {
 							</Suspense>
 						</ReadingPosition>
 					)}
+					{requests.map((card) => (
+						<ConnectorCard key={card.id} card={card} />
+					))}
 					{!checking && room?.typing ? (
 						<ProgressStrip
 							name={lastAgent?.author ?? props.name}

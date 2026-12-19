@@ -1,0 +1,44 @@
+---
+title: "Room membership and delivery"
+---
+stateDiagram-v2
+  s0: Subscribed
+  s1: First leave at login. later frame not started. Subscribed. traffic stopped
+  s2: First leave at login. later frame not started. Subscribed. traffic stopped. waiting for 1. held for 1
+  s3: First leave at login. later frame at login. Subscribed. traffic stopped. waiting for 1. held for 1
+  s4: First leave at gate. later frame at login. Subscribed. traffic stopped. waiting for 1. held for 1
+  s5: First leave at login. later frame at gate. Subscribed. traffic stopped. waiting for 1. held for 1
+  s6: First leave finished. later frame at login. Not subscribed. waiting for 1. no hold
+  s7: First leave at login. later frame checking access. Not subscribed. waiting for 1. no hold
+  s8: First leave at gate. later frame at gate. Subscribed. traffic stopped. waiting for 1. held for 1
+  s9: First leave at login. later frame finished. Subscribed. can read. received open
+  s10: First leave finished. later frame at gate. Not subscribed. waiting for 1. no hold
+  s11: First leave at gate. later frame checking access. Not subscribed. waiting for 1. no hold
+  s12: First leave at gate. later frame finished. Subscribed. can read. received open
+  s13: First leave finished. later frame checking access. Not subscribed. waiting for 1. no hold
+  s14: First leave finished. later frame finished. Subscribed. can read. received open
+  s15: New post. Subscribed. can read. queued new. received open
+  s16: New post. Subscribed. can read. received open. received new
+  [*] --> s0
+  s0 --> s1: Request leave
+  s1 --> s2: Recheck access
+  s2 --> s3: Request subscription
+  s3 --> s4: First login returns
+  s3 --> s5: Later frame passes login
+  s4 --> s6: Finish first gate check
+  s4 --> s8: Later frame passes login
+  s5 --> s7: Admit later frame
+  s5 --> s8: First login returns
+  s6 --> s10: Later frame passes login
+  s7 --> s9: Grant later read
+  s7 --> s11: First login returns
+  s8 --> s10: Finish first gate check
+  s8 --> s11: Admit later frame
+  s9 --> s12: First login returns
+  s10 --> s13: Admit later frame
+  s11 --> s12: Grant later read
+  s11 --> s13: Finish first gate check
+  s12 --> s14: Finish first gate check
+  s13 --> s14: Grant later read
+  s14 --> s15: Publish new message
+  s15 --> s16: Process next host message

@@ -1,0 +1,44 @@
+---
+title: "Room delivery order"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks HostDrained
+    lg1: Path to the HostDrained bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Both readers subscribed
+  s1: Nothing published. A can read but has nothing. B awaits access
+  s2: Card published. A can read but has nothing. B awaits access
+  s3: Both published. A can read but has nothing. B awaits access
+  s4: Card published. A awaits rendering. B awaits access
+  s5: Card published. A has the card. B awaits access
+  s6: Both published. A awaits rendering. B awaits access
+  s7: Both published. A has the card. B awaits access
+  s8: Both published. A has the card. B can read but has nothing
+  s9: Both published. A has the card. B awaits rendering
+  s10: Both published. A has the card. B has the card
+  s11: Both published. A has both. B has both
+  [*] --> s0
+  s0 --> s1: Check only B
+  s1 --> s2: Publish the card
+  s2 --> s3: Publish the next message
+  s2 --> s4: Render the card for A
+  s3 --> s6: Render the card for A
+  s4 --> s5: Card ready for A
+  s4 --> s6: Publish the next message
+  s5 --> s7: Publish the next message
+  s6 --> s7: Card ready for A
+  s7 --> s8: B can still read
+  s8 --> s9: Render the card for B
+  s9 --> s10: Card ready for B
+  s10 --> s11: Send the next message
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s4 bugPath
+  class s6 bugPath
+  class s7 breaks
+  class s7 bugPath

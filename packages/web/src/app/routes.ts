@@ -404,7 +404,10 @@ export class AppApi {
 				...(await this.#layout.view()),
 			} satisfies RoomsView);
 		}
-		// No room key is a bare word: the bulk calls take that place.
+		// Bare words name room collections, never a room key.
+		const cards = this.#options.connectorCards;
+		if (key === "connector-requests" && !action && method === "GET" && cards)
+			return cards(request, admission);
 		if (key === "read-all" && !action && method === "POST")
 			return this.#bulk.readAll(request, admission);
 		if (key === "dismiss-finished-threads" && !action && method === "POST")

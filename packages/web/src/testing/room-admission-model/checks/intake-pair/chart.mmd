@@ -1,0 +1,59 @@
+---
+title: "Room membership and delivery"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks DeskDrained or HostDrained
+    lg1: Path to the DeskDrained or HostDrained bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Following. Subscribed
+  s1: Following. Subscribed. waiting for 1. held for 1
+  s2: Leave at login. Subscribed. waiting for 1. no hold
+  s3: Checking gate. Subscribed. waiting for 1. no hold
+  s4: Leave refused. Subscribed. waiting for 1. no hold
+  s5: Visibility reported. Subscribed. waiting for 1. no hold
+  s6: Gate lifted. Subscribed. waiting for 1. no hold
+  s7: First post. Subscribed. waiting for 1. no hold. queued one
+  s8: Prompt closed. Subscribed. waiting for 1. no hold. queued one
+  s9: First post. Subscribed. waiting for 1. no hold
+  s10: Prompt closed. Subscribed. waiting for 1. no hold
+  s11: Second post. Subscribed. waiting for 1. no hold. queued one then two
+  s12: Second post. Subscribed. waiting for 1. no hold. queued two
+  s13: Second post. Subscribed. waiting for 1. no hold
+  s14: Second post. Subscribed. can read
+  s15: Second post. Not subscribed. denied. page notified
+  [*] --> s0
+  s0 --> s1: Recheck reading access
+  s1 --> s2: Request leave
+  s2 --> s3: Pass login
+  s3 --> s4: Gate refuses leave
+  s4 --> s5: Report visibility
+  s5 --> s6: Lift gate and replay open prompt if subscribed
+  s6 --> s7: Publish first message
+  s7 --> s8: Close prompt
+  s7 --> s9: Process next host message
+  s8 --> s10: Process next host message
+  s8 --> s11: Publish second message
+  s9 --> s10: Close prompt
+  s10 --> s12: Publish second message
+  s11 --> s12: Process next host message
+  s12 --> s13: Process next host message
+  s13 --> s14: Check 1 allows reading
+  s13 --> s15: Check 1 denies reading
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s4 bugPath
+  class s5 bugPath
+  class s6 bugPath
+  class s7 bugPath
+  class s8 bugPath
+  class s10 bugPath
+  class s12 bugPath
+  class s13 bugPath
+  class s14 breaks
+  class s14 bugPath

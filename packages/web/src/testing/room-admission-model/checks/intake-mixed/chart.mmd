@@ -1,0 +1,647 @@
+---
+title: "Room membership and delivery"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks DeskDrained or DeskOrder or HostDrained or HostOrder
+    lg1: Path to the DeskDrained or DeskOrder or HostDrained or HostOrder bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Following. Subscribed
+  s1: Following. Subscribed. waiting for 1. held for 1
+  s2: Leave at login. Subscribed. waiting for 1. no hold
+  s3: Following. Subscribed. waiting for 1 and 2. held for 2
+  s4: Checking gate. Subscribed. waiting for 1. no hold
+  s5: Leave at login. Subscribed. can read
+  s6: Leave at login. Subscribed. waiting for 1 and 2. no hold
+  s7: Leave at login. Subscribed. waiting for 1 and 2. held for 2
+  s8: Leave at login. Not subscribed. denied. page notified
+  s9: Checking gate. Subscribed. can read
+  s10: Checking gate. Subscribed. waiting for 1 and 2. no hold
+  s11: Checking gate. Subscribed. waiting for 1 and 2. held for 2
+  s12: Leave at login. Subscribed. waiting for 1. can read
+  s13: Leave at login. Subscribed. waiting for 2. no hold
+  s14: Leave at login. Subscribed. waiting for 2. held for 2
+  s15: Leave refused. Subscribed. waiting for 1. no hold
+  s16: Checking gate. Not subscribed. denied. page notified
+  s17: Leave at login. Not subscribed. waiting for 1. denied. page notified
+  s18: Checking gate. Subscribed. waiting for 1. can read
+  s19: Checking gate. Subscribed. waiting for 2. no hold
+  s20: Checking gate. Subscribed. waiting for 2. held for 2
+  s21: Leave refused. Not subscribed. denied
+  s22: Leave refused. Subscribed. can read
+  s23: Leave refused. Subscribed. waiting for 1 and 2. no hold
+  s24: Leave refused. Subscribed. waiting for 1 and 2. held for 2
+  s25: Visibility reported. Subscribed. waiting for 1. no hold
+  s26: Checking gate. Not subscribed. waiting for 1. denied. page notified
+  s27: Leave refused. Not subscribed. denied. page notified
+  s28: Gate lifted. Subscribed. waiting for 1. no hold
+  s29: Leave refused. Not subscribed. waiting for 1. denied
+  s30: Leave refused. Subscribed. waiting for 1. can read
+  s31: Leave refused. Subscribed. waiting for 2. no hold
+  s32: Leave refused. Subscribed. waiting for 2. held for 2
+  s33: Visibility reported. Not subscribed. denied
+  s34: Visibility reported. Subscribed. can read
+  s35: Visibility reported. Subscribed. waiting for 1 and 2. no hold
+  s36: Visibility reported. Subscribed. waiting for 1 and 2. held for 2
+  s37: Leave refused. Not subscribed. waiting for 1. denied. page notified
+  s38: Visibility reported. Not subscribed. denied. page notified
+  s39: Gate lifted. Subscribed. can read. received open
+  s40: Gate lifted. Not subscribed. denied
+  s41: Gate lifted. Subscribed. can read
+  s42: Gate lifted. Subscribed. waiting for 1 and 2. no hold
+  s43: Gate lifted. Subscribed. waiting for 1 and 2. held for 2. held open
+  s44: Gate lifted. Subscribed. waiting for 1 and 2. held for 2
+  s45: First post. Subscribed. waiting for 1. no hold. queued one
+  s46: Visibility reported. Not subscribed. waiting for 1. denied
+  s47: Visibility reported. Subscribed. waiting for 1. can read
+  s48: Visibility reported. Subscribed. waiting for 2. no hold
+  s49: Visibility reported. Subscribed. waiting for 2. held for 2
+  s50: Gate lifted. Not subscribed. denied. page notified
+  s51: Visibility reported. Not subscribed. waiting for 1. denied. page notified
+  s52: Gate lifted. Subscribed. waiting for 1. can read. received open
+  s53: First post. Subscribed. can read. queued one. received open
+  s54: Prompt closed. Subscribed. waiting for 1. no hold. queued one
+  s55: Gate lifted. Not subscribed. waiting for 1. denied
+  s56: Gate lifted. Subscribed. waiting for 1. can read
+  s57: Gate lifted. Subscribed. waiting for 2. no hold
+  s58: Gate lifted. Subscribed. waiting for 2. held for 2. held open
+  s59: Gate lifted. Subscribed. waiting for 2. held for 2
+  s60: First post. Not subscribed. denied
+  s61: First post. Subscribed. waiting for 1. no hold
+  s62: First post. Subscribed. can read. queued one
+  s63: First post. Subscribed. waiting for 1 and 2. no hold. queued one
+  s64: First post. Subscribed. waiting for 1 and 2. held for 2. held open. queued one
+  s65: First post. Subscribed. waiting for 1 and 2. held for 2. queued one
+  s66: Gate lifted. Not subscribed. waiting for 1. denied. page notified
+  s67: First post. Not subscribed. denied. page notified
+  s68: First post. Subscribed. can read. received open. received one
+  s69: First post. Subscribed. can read. received one
+  s70: Prompt closed. Subscribed. can read. queued one. received close
+  s71: Prompt closed. Subscribed. can read. queued one. received open then close
+  s72: First post. Subscribed. waiting for 1. can read. queued one. received open
+  s73: Prompt closed. Not subscribed. denied
+  s74: Prompt closed. Subscribed. waiting for 1. no hold
+  s75: Prompt closed. Subscribed. can read. queued one
+  s76: Prompt closed. Subscribed. waiting for 1 and 2. no hold. queued one
+  s77: Prompt closed. Subscribed. waiting for 1 and 2. held for 2. held close. queued one
+  s78: Prompt closed. Subscribed. waiting for 1 and 2. held for 2. held open then close. queued one
+  s79: Prompt closed. Subscribed. waiting for 1 and 2. held for 2. queued one
+  s80: First post. Not subscribed. waiting for 1. denied
+  s81: First post. Subscribed. can read
+  s82: First post. Subscribed. waiting for 1 and 2. no hold
+  s83: First post. Subscribed. waiting for 1 and 2. held for 2
+  s84: First post. Subscribed. waiting for 1. can read. queued one
+  s85: First post. Subscribed. waiting for 2. no hold. queued one
+  s86: First post. Subscribed. waiting for 2. held for 2. held open. queued one
+  s87: First post. Subscribed. waiting for 2. held for 2. queued one
+  s88: Second post. Subscribed. waiting for 1. no hold. queued one then two
+  s89: Prompt closed. Not subscribed. denied. page notified
+  s90: First post. Not subscribed. waiting for 1. denied. page notified
+  s91: Prompt closed. Subscribed. can read. received close. received one
+  s92: Prompt closed. Subscribed. can read. received open then close. received one
+  s93: First post. Subscribed. waiting for 1. can read. received open. received one
+  s94: Prompt closed. Subscribed. can read. received one
+  s95: First post. Subscribed. waiting for 1. can read. received one
+  s96: Prompt closed. Subscribed. can read. received close
+  s97: Prompt closed. Subscribed. waiting for 1. can read. queued one. received close
+  s98: Prompt closed. Subscribed. waiting for 1. can read. queued one. received open then close
+  s99: Second post. Subscribed. can read. queued one then two. received close
+  s100: Second post. Subscribed. can read. queued one then two. received open then close
+  s101: Prompt closed. Not subscribed. waiting for 1. denied
+  s102: Prompt closed. Subscribed. can read
+  s103: Prompt closed. Subscribed. waiting for 1 and 2. no hold
+  s104: Prompt closed. Subscribed. waiting for 1 and 2. held for 2. held close
+  s105: Prompt closed. Subscribed. waiting for 1 and 2. held for 2
+  s106: Prompt closed. Subscribed. waiting for 1. can read. queued one
+  s107: Prompt closed. Subscribed. waiting for 2. no hold. queued one
+  s108: Prompt closed. Subscribed. waiting for 2. held for 2. held close. queued one
+  s109: Prompt closed. Subscribed. waiting for 2. held for 2. held open then close. queued one
+  s110: Prompt closed. Subscribed. waiting for 2. held for 2. queued one
+  s111: First post. Subscribed. waiting for 1. can read
+  s112: First post. Subscribed. waiting for 2. no hold
+  s113: First post. Subscribed. waiting for 2. held for 2
+  s114: Second post. Not subscribed. denied
+  s115: Second post. Subscribed. waiting for 1. no hold. queued two
+  s116: Second post. Subscribed. can read. queued one then two
+  s117: Second post. Subscribed. waiting for 1 and 2. no hold. queued one then two
+  s118: Second post. Subscribed. waiting for 1 and 2. held for 2. held close. queued one then two
+  s119: Second post. Subscribed. waiting for 1 and 2. held for 2. held open then close. queued one then two
+  s120: Second post. Subscribed. waiting for 1 and 2. held for 2. queued one then two
+  s121: Prompt closed. Not subscribed. waiting for 1. denied. page notified
+  s122: Second post. Not subscribed. denied. page notified
+  s123: Prompt closed. Subscribed. waiting for 1. can read. received close. received one
+  s124: Second post. Subscribed. can read. queued two. received close. received one
+  s125: Prompt closed. Subscribed. waiting for 1. can read. received open then close. received one
+  s126: Second post. Subscribed. can read. queued two. received open then close. received one
+  s127: Prompt closed. Subscribed. waiting for 1. can read. received one
+  s128: Second post. Subscribed. can read. queued two. received one
+  s129: Prompt closed. Subscribed. waiting for 1. can read. received close
+  s130: Second post. Subscribed. waiting for 1. can read. queued one then two. received close
+  s131: Second post. Subscribed. waiting for 1. can read. queued one then two. received open then close
+  s132: Second post. Subscribed. can read. queued two. received close
+  s133: Prompt closed. Subscribed. waiting for 1. can read
+  s134: Prompt closed. Subscribed. waiting for 2. no hold
+  s135: Prompt closed. Subscribed. waiting for 2. held for 2. held close
+  s136: Prompt closed. Subscribed. waiting for 2. held for 2
+  s137: Second post. Not subscribed. waiting for 1. denied
+  s138: Second post. Subscribed. waiting for 1. no hold
+  s139: Second post. Subscribed. can read. queued two
+  s140: Second post. Subscribed. waiting for 1 and 2. no hold. queued two
+  s141: Second post. Subscribed. waiting for 1 and 2. held for 2. held close. queued two
+  s142: Second post. Subscribed. waiting for 1 and 2. held for 2. queued two
+  s143: Second post. Subscribed. waiting for 1. can read. queued one then two
+  s144: Second post. Subscribed. waiting for 2. no hold. queued one then two
+  s145: Second post. Subscribed. waiting for 2. held for 2. held close. queued one then two
+  s146: Second post. Subscribed. waiting for 2. held for 2. held open then close. queued one then two
+  s147: Second post. Subscribed. waiting for 2. held for 2. queued one then two
+  s148: Second post. Not subscribed. waiting for 1. denied. page notified
+  s149: Second post. Subscribed. waiting for 1. can read. queued two. received close. received one
+  s150: Second post. Subscribed. waiting for 1. can read. queued two. received open then close. received one
+  s151: Second post. Subscribed. waiting for 1. can read. queued two. received one
+  s152: Second post. Subscribed. can read. received close. received one then two
+  s153: Second post. Subscribed. can read. received open then close. received one then two
+  s154: Second post. Subscribed. can read. received one then two
+  s155: Second post. Subscribed. can read. received close. received two
+  s156: Second post. Subscribed. can read. received two
+  s157: Second post. Subscribed. waiting for 1. can read. queued two. received close
+  s158: Second post. Subscribed. can read
+  s159: Second post. Subscribed. waiting for 1 and 2. no hold
+  s160: Second post. Subscribed. waiting for 1 and 2. held for 2
+  s161: Second post. Subscribed. waiting for 1. can read. queued two
+  s162: Second post. Subscribed. waiting for 2. no hold. queued two
+  s163: Second post. Subscribed. waiting for 2. held for 2. held close. queued two
+  s164: Second post. Subscribed. waiting for 2. held for 2. queued two
+  s165: Second post. Subscribed. waiting for 1. can read. received close. received one then two
+  s166: Second post. Subscribed. waiting for 1. can read. received open then close. received one then two
+  s167: Second post. Subscribed. waiting for 1. can read. received one then two
+  s168: Second post. Subscribed. waiting for 1. can read. received close. received two
+  s169: Second post. Subscribed. waiting for 1. can read. received two
+  s170: Second post. Subscribed. waiting for 1. can read
+  s171: Second post. Subscribed. waiting for 2. no hold
+  s172: Second post. Subscribed. waiting for 2. held for 2
+  [*] --> s0
+  s0 --> s1: Recheck reading access
+  s1 --> s2: Request leave
+  s1 --> s3: Replace the check
+  s2 --> s4: Pass login
+  s2 --> s5: Check 1 allows reading
+  s2 --> s7: Replace the check
+  s2 --> s8: Check 1 denies reading
+  s3 --> s6: Request leave
+  s4 --> s9: Check 1 allows reading
+  s4 --> s11: Replace the check
+  s4 --> s15: Gate refuses leave
+  s4 --> s16: Check 1 denies reading
+  s5 --> s9: Pass login
+  s6 --> s10: Pass login
+  s6 --> s12: Check 2 allows reading
+  s6 --> s13: Superseded lookup returns
+  s6 --> s17: Check 2 denies reading
+  s7 --> s11: Pass login
+  s7 --> s12: Check 2 allows reading
+  s7 --> s14: Superseded lookup returns
+  s7 --> s17: Check 2 denies reading
+  s8 --> s16: Pass login
+  s9 --> s22: Gate refuses leave
+  s10 --> s18: Check 2 allows reading
+  s10 --> s19: Superseded lookup returns
+  s10 --> s23: Gate refuses leave
+  s10 --> s26: Check 2 denies reading
+  s11 --> s18: Check 2 allows reading
+  s11 --> s20: Superseded lookup returns
+  s11 --> s24: Gate refuses leave
+  s11 --> s26: Check 2 denies reading
+  s12 --> s18: Pass login
+  s12 --> s5: Superseded lookup returns
+  s13 --> s19: Pass login
+  s13 --> s5: Check 2 allows reading
+  s13 --> s8: Check 2 denies reading
+  s14 --> s20: Pass login
+  s14 --> s5: Check 2 allows reading
+  s14 --> s8: Check 2 denies reading
+  s15 --> s21: Check 1 denies reading
+  s15 --> s22: Check 1 allows reading
+  s15 --> s24: Replace the check
+  s15 --> s25: Report visibility
+  s16 --> s27: Gate refuses leave
+  s17 --> s26: Pass login
+  s17 --> s8: Superseded lookup returns
+  s18 --> s9: Superseded lookup returns
+  s18 --> s30: Gate refuses leave
+  s19 --> s9: Check 2 allows reading
+  s19 --> s31: Gate refuses leave
+  s19 --> s16: Check 2 denies reading
+  s20 --> s9: Check 2 allows reading
+  s20 --> s32: Gate refuses leave
+  s20 --> s16: Check 2 denies reading
+  s21 --> s33: Report visibility
+  s22 --> s34: Report visibility
+  s23 --> s29: Check 2 denies reading
+  s23 --> s30: Check 2 allows reading
+  s23 --> s31: Superseded lookup returns
+  s23 --> s35: Report visibility
+  s24 --> s29: Check 2 denies reading
+  s24 --> s30: Check 2 allows reading
+  s24 --> s32: Superseded lookup returns
+  s24 --> s36: Report visibility
+  s25 --> s28: Lift gate and replay open prompt if subscribed
+  s25 --> s33: Check 1 denies reading
+  s25 --> s34: Check 1 allows reading
+  s25 --> s36: Replace the check
+  s26 --> s16: Superseded lookup returns
+  s26 --> s37: Gate refuses leave
+  s27 --> s38: Report visibility
+  s28 --> s41: Check 1 allows reading
+  s28 --> s44: Replace the check
+  s28 --> s45: Publish first message
+  s28 --> s50: Check 1 denies reading
+  s29 --> s21: Superseded lookup returns
+  s29 --> s46: Report visibility
+  s30 --> s22: Superseded lookup returns
+  s30 --> s47: Report visibility
+  s31 --> s21: Check 2 denies reading
+  s31 --> s22: Check 2 allows reading
+  s31 --> s48: Report visibility
+  s32 --> s21: Check 2 denies reading
+  s32 --> s22: Check 2 allows reading
+  s32 --> s49: Report visibility
+  s33 --> s40: Lift gate and replay open prompt if subscribed
+  s34 --> s39: Lift gate and replay open prompt if subscribed
+  s35 --> s42: Lift gate and replay open prompt if subscribed
+  s35 --> s46: Check 2 denies reading
+  s35 --> s47: Check 2 allows reading
+  s35 --> s48: Superseded lookup returns
+  s36 --> s43: Lift gate and replay open prompt if subscribed
+  s36 --> s46: Check 2 denies reading
+  s36 --> s47: Check 2 allows reading
+  s36 --> s49: Superseded lookup returns
+  s37 --> s27: Superseded lookup returns
+  s37 --> s51: Report visibility
+  s38 --> s50: Lift gate and replay open prompt if subscribed
+  s39 --> s53: Publish first message
+  s40 --> s60: Publish first message
+  s41 --> s62: Publish first message
+  s42 --> s56: Check 2 allows reading
+  s42 --> s57: Superseded lookup returns
+  s42 --> s63: Publish first message
+  s42 --> s66: Check 2 denies reading
+  s43 --> s52: Check 2 allows reading
+  s43 --> s58: Superseded lookup returns
+  s43 --> s64: Publish first message
+  s43 --> s66: Check 2 denies reading
+  s44 --> s56: Check 2 allows reading
+  s44 --> s59: Superseded lookup returns
+  s44 --> s65: Publish first message
+  s44 --> s66: Check 2 denies reading
+  s45 --> s54: Close prompt
+  s45 --> s61: Process next host message
+  s45 --> s62: Check 1 allows reading
+  s45 --> s65: Replace the check
+  s45 --> s67: Check 1 denies reading
+  s46 --> s55: Lift gate and replay open prompt if subscribed
+  s46 --> s33: Superseded lookup returns
+  s47 --> s52: Lift gate and replay open prompt if subscribed
+  s47 --> s34: Superseded lookup returns
+  s48 --> s57: Lift gate and replay open prompt if subscribed
+  s48 --> s33: Check 2 denies reading
+  s48 --> s34: Check 2 allows reading
+  s49 --> s58: Lift gate and replay open prompt if subscribed
+  s49 --> s33: Check 2 denies reading
+  s49 --> s34: Check 2 allows reading
+  s50 --> s67: Publish first message
+  s51 --> s66: Lift gate and replay open prompt if subscribed
+  s51 --> s38: Superseded lookup returns
+  s52 --> s39: Superseded lookup returns
+  s52 --> s72: Publish first message
+  s53 --> s68: Process next host message
+  s53 --> s71: Close prompt
+  s54 --> s74: Process next host message
+  s54 --> s75: Check 1 allows reading
+  s54 --> s79: Replace the check
+  s54 --> s88: Publish second message
+  s54 --> s89: Check 1 denies reading
+  s55 --> s40: Superseded lookup returns
+  s55 --> s80: Publish first message
+  s56 --> s41: Superseded lookup returns
+  s56 --> s84: Publish first message
+  s57 --> s41: Check 2 allows reading
+  s57 --> s85: Publish first message
+  s57 --> s50: Check 2 denies reading
+  s58 --> s39: Check 2 allows reading
+  s58 --> s86: Publish first message
+  s58 --> s50: Check 2 denies reading
+  s59 --> s41: Check 2 allows reading
+  s59 --> s87: Publish first message
+  s59 --> s50: Check 2 denies reading
+  s60 --> s73: Close prompt
+  s61 --> s67: Check 1 denies reading
+  s61 --> s74: Close prompt
+  s61 --> s81: Check 1 allows reading
+  s61 --> s83: Replace the check
+  s62 --> s69: Process next host message
+  s62 --> s70: Close prompt
+  s63 --> s76: Close prompt
+  s63 --> s82: Process next host message
+  s63 --> s84: Check 2 allows reading
+  s63 --> s85: Superseded lookup returns
+  s63 --> s90: Check 2 denies reading
+  s64 --> s72: Check 2 allows reading
+  s64 --> s78: Close prompt
+  s64 --> s86: Superseded lookup returns
+  s64 --> s90: Check 2 denies reading
+  s65 --> s77: Close prompt
+  s65 --> s84: Check 2 allows reading
+  s65 --> s87: Superseded lookup returns
+  s65 --> s90: Check 2 denies reading
+  s66 --> s50: Superseded lookup returns
+  s66 --> s90: Publish first message
+  s67 --> s89: Close prompt
+  s68 --> s92: Close prompt
+  s69 --> s91: Close prompt
+  s70 --> s91: Process next host message
+  s70 --> s99: Publish second message
+  s71 --> s92: Process next host message
+  s71 --> s100: Publish second message
+  s72 --> s93: Process next host message
+  s72 --> s98: Close prompt
+  s72 --> s53: Superseded lookup returns
+  s73 --> s114: Publish second message
+  s74 --> s89: Check 1 denies reading
+  s74 --> s102: Check 1 allows reading
+  s74 --> s105: Replace the check
+  s74 --> s115: Publish second message
+  s75 --> s94: Process next host message
+  s75 --> s116: Publish second message
+  s76 --> s103: Process next host message
+  s76 --> s106: Check 2 allows reading
+  s76 --> s107: Superseded lookup returns
+  s76 --> s117: Publish second message
+  s76 --> s121: Check 2 denies reading
+  s77 --> s97: Check 2 allows reading
+  s77 --> s108: Superseded lookup returns
+  s77 --> s118: Publish second message
+  s77 --> s121: Check 2 denies reading
+  s78 --> s98: Check 2 allows reading
+  s78 --> s109: Superseded lookup returns
+  s78 --> s119: Publish second message
+  s78 --> s121: Check 2 denies reading
+  s79 --> s106: Check 2 allows reading
+  s79 --> s110: Superseded lookup returns
+  s79 --> s120: Publish second message
+  s79 --> s121: Check 2 denies reading
+  s80 --> s101: Close prompt
+  s80 --> s60: Superseded lookup returns
+  s81 --> s96: Close prompt
+  s82 --> s90: Check 2 denies reading
+  s82 --> s103: Close prompt
+  s82 --> s111: Check 2 allows reading
+  s82 --> s112: Superseded lookup returns
+  s83 --> s90: Check 2 denies reading
+  s83 --> s104: Close prompt
+  s83 --> s111: Check 2 allows reading
+  s83 --> s113: Superseded lookup returns
+  s84 --> s95: Process next host message
+  s84 --> s97: Close prompt
+  s84 --> s62: Superseded lookup returns
+  s85 --> s107: Close prompt
+  s85 --> s112: Process next host message
+  s85 --> s62: Check 2 allows reading
+  s85 --> s67: Check 2 denies reading
+  s86 --> s53: Check 2 allows reading
+  s86 --> s109: Close prompt
+  s86 --> s67: Check 2 denies reading
+  s87 --> s108: Close prompt
+  s87 --> s62: Check 2 allows reading
+  s87 --> s67: Check 2 denies reading
+  s88 --> s115: Process next host message
+  s88 --> s116: Check 1 allows reading
+  s88 --> s120: Replace the check
+  s88 --> s122: Check 1 denies reading
+  s89 --> s122: Publish second message
+  s90 --> s121: Close prompt
+  s90 --> s67: Superseded lookup returns
+  s91 --> s124: Publish second message
+  s92 --> s126: Publish second message
+  s93 --> s125: Close prompt
+  s93 --> s68: Superseded lookup returns
+  s94 --> s128: Publish second message
+  s95 --> s123: Close prompt
+  s95 --> s69: Superseded lookup returns
+  s96 --> s132: Publish second message
+  s97 --> s123: Process next host message
+  s97 --> s70: Superseded lookup returns
+  s97 --> s130: Publish second message
+  s98 --> s125: Process next host message
+  s98 --> s71: Superseded lookup returns
+  s98 --> s131: Publish second message
+  s99 --> s124: Process next host message
+  s100 --> s126: Process next host message
+  s101 --> s73: Superseded lookup returns
+  s101 --> s137: Publish second message
+  s102 --> s139: Publish second message
+  s103 --> s121: Check 2 denies reading
+  s103 --> s133: Check 2 allows reading
+  s103 --> s134: Superseded lookup returns
+  s103 --> s140: Publish second message
+  s104 --> s121: Check 2 denies reading
+  s104 --> s129: Check 2 allows reading
+  s104 --> s135: Superseded lookup returns
+  s104 --> s141: Publish second message
+  s105 --> s121: Check 2 denies reading
+  s105 --> s133: Check 2 allows reading
+  s105 --> s136: Superseded lookup returns
+  s105 --> s142: Publish second message
+  s106 --> s127: Process next host message
+  s106 --> s75: Superseded lookup returns
+  s106 --> s143: Publish second message
+  s107 --> s134: Process next host message
+  s107 --> s75: Check 2 allows reading
+  s107 --> s144: Publish second message
+  s107 --> s89: Check 2 denies reading
+  s108 --> s70: Check 2 allows reading
+  s108 --> s145: Publish second message
+  s108 --> s89: Check 2 denies reading
+  s109 --> s71: Check 2 allows reading
+  s109 --> s146: Publish second message
+  s109 --> s89: Check 2 denies reading
+  s110 --> s75: Check 2 allows reading
+  s110 --> s147: Publish second message
+  s110 --> s89: Check 2 denies reading
+  s111 --> s129: Close prompt
+  s111 --> s81: Superseded lookup returns
+  s112 --> s67: Check 2 denies reading
+  s112 --> s134: Close prompt
+  s112 --> s81: Check 2 allows reading
+  s113 --> s67: Check 2 denies reading
+  s113 --> s135: Close prompt
+  s113 --> s81: Check 2 allows reading
+  s115 --> s122: Check 1 denies reading
+  s115 --> s138: Process next host message
+  s115 --> s139: Check 1 allows reading
+  s115 --> s142: Replace the check
+  s116 --> s128: Process next host message
+  s117 --> s140: Process next host message
+  s117 --> s143: Check 2 allows reading
+  s117 --> s144: Superseded lookup returns
+  s117 --> s148: Check 2 denies reading
+  s118 --> s130: Check 2 allows reading
+  s118 --> s145: Superseded lookup returns
+  s118 --> s148: Check 2 denies reading
+  s119 --> s131: Check 2 allows reading
+  s119 --> s146: Superseded lookup returns
+  s119 --> s148: Check 2 denies reading
+  s120 --> s143: Check 2 allows reading
+  s120 --> s147: Superseded lookup returns
+  s120 --> s148: Check 2 denies reading
+  s121 --> s89: Superseded lookup returns
+  s121 --> s148: Publish second message
+  s123 --> s91: Superseded lookup returns
+  s123 --> s149: Publish second message
+  s124 --> s152: Process next host message
+  s125 --> s92: Superseded lookup returns
+  s125 --> s150: Publish second message
+  s126 --> s153: Process next host message
+  s127 --> s94: Superseded lookup returns
+  s127 --> s151: Publish second message
+  s128 --> s154: Process next host message
+  s129 --> s96: Superseded lookup returns
+  s129 --> s157: Publish second message
+  s130 --> s149: Process next host message
+  s130 --> s99: Superseded lookup returns
+  s131 --> s150: Process next host message
+  s131 --> s100: Superseded lookup returns
+  s132 --> s155: Process next host message
+  s133 --> s102: Superseded lookup returns
+  s133 --> s161: Publish second message
+  s134 --> s89: Check 2 denies reading
+  s134 --> s102: Check 2 allows reading
+  s134 --> s162: Publish second message
+  s135 --> s89: Check 2 denies reading
+  s135 --> s96: Check 2 allows reading
+  s135 --> s163: Publish second message
+  s136 --> s89: Check 2 denies reading
+  s136 --> s102: Check 2 allows reading
+  s136 --> s164: Publish second message
+  s137 --> s114: Superseded lookup returns
+  s138 --> s122: Check 1 denies reading
+  s138 --> s158: Check 1 allows reading
+  s138 --> s160: Replace the check
+  s139 --> s156: Process next host message
+  s140 --> s148: Check 2 denies reading
+  s140 --> s159: Process next host message
+  s140 --> s161: Check 2 allows reading
+  s140 --> s162: Superseded lookup returns
+  s141 --> s148: Check 2 denies reading
+  s141 --> s157: Check 2 allows reading
+  s141 --> s163: Superseded lookup returns
+  s142 --> s148: Check 2 denies reading
+  s142 --> s161: Check 2 allows reading
+  s142 --> s164: Superseded lookup returns
+  s143 --> s151: Process next host message
+  s143 --> s116: Superseded lookup returns
+  s144 --> s162: Process next host message
+  s144 --> s116: Check 2 allows reading
+  s144 --> s122: Check 2 denies reading
+  s145 --> s99: Check 2 allows reading
+  s145 --> s122: Check 2 denies reading
+  s146 --> s100: Check 2 allows reading
+  s146 --> s122: Check 2 denies reading
+  s147 --> s116: Check 2 allows reading
+  s147 --> s122: Check 2 denies reading
+  s148 --> s122: Superseded lookup returns
+  s149 --> s165: Process next host message
+  s149 --> s124: Superseded lookup returns
+  s150 --> s166: Process next host message
+  s150 --> s126: Superseded lookup returns
+  s151 --> s167: Process next host message
+  s151 --> s128: Superseded lookup returns
+  s157 --> s168: Process next host message
+  s157 --> s132: Superseded lookup returns
+  s159 --> s148: Check 2 denies reading
+  s159 --> s170: Check 2 allows reading
+  s159 --> s171: Superseded lookup returns
+  s160 --> s148: Check 2 denies reading
+  s160 --> s170: Check 2 allows reading
+  s160 --> s172: Superseded lookup returns
+  s161 --> s169: Process next host message
+  s161 --> s139: Superseded lookup returns
+  s162 --> s122: Check 2 denies reading
+  s162 --> s171: Process next host message
+  s162 --> s139: Check 2 allows reading
+  s163 --> s122: Check 2 denies reading
+  s163 --> s132: Check 2 allows reading
+  s164 --> s122: Check 2 denies reading
+  s164 --> s139: Check 2 allows reading
+  s165 --> s152: Superseded lookup returns
+  s166 --> s153: Superseded lookup returns
+  s167 --> s154: Superseded lookup returns
+  s168 --> s155: Superseded lookup returns
+  s169 --> s156: Superseded lookup returns
+  s170 --> s158: Superseded lookup returns
+  s171 --> s122: Check 2 denies reading
+  s171 --> s158: Check 2 allows reading
+  s172 --> s122: Check 2 denies reading
+  s172 --> s158: Check 2 allows reading
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s4 bugPath
+  class s15 bugPath
+  class s25 bugPath
+  class s28 bugPath
+  class s41 breaks
+  class s41 bugPath
+  class s45 bugPath
+  class s54 bugPath
+  class s56 breaks
+  class s61 bugPath
+  class s62 breaks
+  class s62 bugPath
+  class s69 breaks
+  class s70 breaks
+  class s70 bugPath
+  class s74 bugPath
+  class s75 breaks
+  class s81 breaks
+  class s81 bugPath
+  class s84 breaks
+  class s91 breaks
+  class s94 breaks
+  class s95 breaks
+  class s96 breaks
+  class s97 breaks
+  class s99 breaks
+  class s102 breaks
+  class s102 bugPath
+  class s106 breaks
+  class s111 breaks
+  class s116 breaks
+  class s123 breaks
+  class s124 breaks
+  class s127 breaks
+  class s128 breaks
+  class s129 breaks
+  class s130 breaks
+  class s132 breaks
+  class s133 breaks
+  class s139 breaks
+  class s139 bugPath
+  class s143 breaks
+  class s149 breaks
+  class s151 breaks
+  class s152 breaks
+  class s154 breaks
+  class s155 breaks
+  class s156 breaks
+  class s156 bugPath
+  class s157 breaks
+  class s158 breaks
+  class s161 breaks
+  class s165 breaks
+  class s167 breaks
+  class s168 breaks
+  class s169 breaks
+  class s170 breaks

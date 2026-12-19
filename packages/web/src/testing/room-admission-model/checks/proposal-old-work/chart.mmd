@@ -1,0 +1,28 @@
+---
+title: "Room membership and delivery"
+---
+stateDiagram-v2
+  s0: Following. Subscribed. old card rendering
+  s1: Following. Subscribed. old card rendering. waiting for 1. held for 1
+  s2: Following. Subscribed. old card rendering. waiting for 1. held for 1. held withdrawn then close. queued old
+  s3: Leave at login. Subscribed. old card rendering. waiting for 1. held for 1
+  s4: Checking gate. Subscribed. old card rendering. waiting for 1. held for 1
+  s5: Leave refused. Subscribed. old card rendering. waiting for 1. held for 1
+  s6: Visibility reported. Subscribed. old card rendering. waiting for 1. held for 1
+  s7: Gate lifted. Subscribed. old card rendering. waiting for 1. held for 1. held open
+  s8: First post. Subscribed. old card rendering. waiting for 1. held for 1. held open. queued one
+  s9: First post. Subscribed. old card rendering. can read. queued one. received open
+  s10: First post. Subscribed. old card rendering. can read. received open. received one
+  s11: First post. Subscribed. can read. received open. received one
+  [*] --> s0
+  s0 --> s1: Recheck reading access
+  s1 --> s2: Queue old post and withdraw old prompt
+  s2 --> s3: Request leave
+  s3 --> s4: Pass login
+  s4 --> s5: Gate refuses leave
+  s5 --> s6: Report visibility
+  s6 --> s7: Lift gate and replay open prompt if subscribed
+  s7 --> s8: Publish first message
+  s8 --> s9: Check 1 allows reading
+  s9 --> s10: Process next host message
+  s10 --> s11: Old card ready

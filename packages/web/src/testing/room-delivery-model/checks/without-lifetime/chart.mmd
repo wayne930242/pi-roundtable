@@ -1,0 +1,34 @@
+---
+title: "Room delivery order"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks NoRevival
+    lg1: Path to the NoRevival bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Subscribed
+  s1: Card published
+  s2: Rendering the card
+  s3: Card received
+  s4: Unsubscribed
+  s5: Disconnected
+  s6: Subscribed again
+  s7: New subscription got the old card
+  [*] --> s0
+  s0 --> s1: Publish the card
+  s1 --> s2: Render the card
+  s2 --> s3: Card ready
+  s2 --> s4: Unsubscribe
+  s2 --> s5: Disconnect
+  s4 --> s6: Subscribe again on the same socket
+  s6 --> s7: Card ready
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s4 bugPath
+  class s6 bugPath
+  class s7 breaks
+  class s7 bugPath

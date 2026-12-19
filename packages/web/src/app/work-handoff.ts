@@ -46,7 +46,8 @@ export interface HandoffHost {
 }
 
 /** A recheck of the original speaker alone cannot catch a changed proxy assertion, or
- * a different principal on a live web session. Do not reuse the console gate memo. */
+ * a different principal on a live web session. Return the verifier's full admission:
+ * the same speaker may now have different roles. Do not reuse the console gate memo. */
 export async function workLogin(
 	host: OwnerAppOptions,
 	request: Request,
@@ -77,7 +78,7 @@ export async function workLogin(
 			current.actor?.subject !== actor?.subject
 		)
 			throw missing();
-		return current.expiresAt;
+		return current;
 	}
 }
 

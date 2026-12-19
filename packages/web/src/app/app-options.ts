@@ -11,6 +11,7 @@ import type {
 	TaskLedger,
 } from "pi-roundtable";
 import type { Authenticator } from "../auth/authenticator.ts";
+import type { ConnectorAddRequestStore } from "../connector-requests/store.ts";
 import type { ConsolePresentation } from "../features.ts";
 import type { Gate } from "../gate.ts";
 import type { NoticesMountOptions } from "../notices/mount.ts";
@@ -108,6 +109,8 @@ export interface OwnerAppOptions {
 	identity: IdentityService;
 	/** Present when the schedules pane is served. */
 	schedules?: ScheduleStore;
+	/** The coordinator entry and the managed connectors pane are both enabled. */
+	connectorCards?: Pick<ConnectorAddRequestStore, "pending">;
 	/** Only when the coordinator entry and the task ledger are both enabled. */
 	taskLedger?: TaskLedger;
 	conversations: ConversationPort;

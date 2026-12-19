@@ -1,5 +1,7 @@
 import type { ActorFacts, Logger, RouteSocket, Tier } from "pi-roundtable";
-import type { ServerFrame } from "../api-types.ts";
+import type { HostCardView, ServerFrame } from "../api-types.ts";
+import type { Authenticated } from "../auth/authenticator.ts";
+import { dropRoom, followsRoom, roomDelivery } from "./room-delivery.ts";
 import type { TaskStatusStream } from "./task-status-stream.ts";
 
 /** One open WebSocket: who, what the page shows, and when its credential lapses. */
@@ -18,6 +20,7 @@ export interface AppSocket {
 	gated: boolean;
 	/** The session the socket came in on, for the recheck that asks whether it still stands. */
 	session?: string | undefined;
+	watchSession?: Authenticated["watchSession"];
 	/** The page is in view; a push goes out only when no socket is. */
 	visible: boolean;
 	/** The room the page shows, whose progress streams to it. */
@@ -88,6 +91,7 @@ export class Sockets {
 		clearInterval(connection.recheck);
 		connection.recheck = undefined;
 		this.#open.delete(connection);
+		dropRoom(connection);
 	}
 
 	/** Whether the connection is in the audience now. */
@@ -106,10 +110,40 @@ export class Sockets {
 		if ("principal" in audience)
 			return connection.principal.id === audience.principal;
 		return (
-			connection.subscriptions.has(audience.room) &&
+			followsRoom(connection, audience.room) &&
 			this.#reader(connection, audience.room) &&
 			(!audience.focus || connection.focus === audience.room)
 		);
+	}
+
+	/** Capture each subscription at publication, before any asynchronous buttons.
+	 * The final send stays on that same subscription even if the socket rejoins. */
+	renderCard(
+		room: string,
+		render: (connection: AppSocket) => Promise<HostCardView | undefined>,
+	): void {
+		const audience = { room };
+		for (const connection of this.#open) {
+			if (
+				!connection.started ||
+				connection.gated ||
+				!followsRoom(connection, room)
+			)
+				continue;
+			const delivery = roomDelivery(connection, room, this.#logger);
+			delivery.enqueue(async () => {
+				if (connection.gated || !this.reaches(connection, audience)) return;
+				const card = await render(connection);
+				if (card)
+					delivery.whenReady(() =>
+						this.#sendRoom(
+							connection,
+							{ type: "host_card", room, card },
+							audience,
+						),
+					);
+			});
+		}
 	}
 
 	/**
@@ -118,11 +152,49 @@ export class Sockets {
 	 */
 	deliver(frame: ServerFrame, audience: Audience, except?: AppSocket): void {
 		for (const connection of this.#open) {
-			if (connection === except || !this.reaches(connection, audience))
-				continue;
+			if (connection === except) continue;
 			if (connection.gated && !GATED_FRAMES.has(frame.type)) continue;
-			this.#send(connection, frame);
+			if ("connection" in audience && audience.connection !== connection)
+				continue;
+			const target = "connection" in audience ? audience.audience : audience;
+			if (target && "room" in target) {
+				if (
+					!connection.started ||
+					!followsRoom(connection, target.room) ||
+					(target.focus && connection.focus !== target.room)
+				)
+					continue;
+				const delivery = roomDelivery(connection, target.room, this.#logger);
+				const send = () => this.#sendRoom(connection, frame, audience);
+				// Only room-audience host frames wait for earlier card renders.
+				// Direct revocation notices never enter this branch.
+				switch (frame.type) {
+					case "host_card":
+					case "host_message":
+					case "host_edited":
+					case "host_removed":
+					case "room_changed":
+						delivery.enqueue(send);
+						break;
+					default:
+						delivery.whenReady(send);
+				}
+			} else if (this.reaches(connection, audience))
+				this.#send(connection, frame);
 		}
+	}
+
+	#sendRoom(
+		connection: AppSocket,
+		frame: ServerFrame,
+		audience: Audience,
+	): void {
+		if (
+			this.#open.has(connection) &&
+			(!connection.gated || GATED_FRAMES.has(frame.type)) &&
+			this.reaches(connection, audience)
+		)
+			this.#send(connection, frame);
 	}
 
 	#send(connection: AppSocket, frame: ServerFrame): void {

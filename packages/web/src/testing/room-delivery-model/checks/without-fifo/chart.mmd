@@ -1,0 +1,76 @@
+---
+title: "Room delivery order"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks HostDrained or HostOrder
+    lg1: Path to the HostDrained or HostOrder bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Both readers subscribed
+  s1: Nothing published. A can read but has nothing. B awaits access
+  s2: Card published. A can read but has nothing. B awaits access
+  s3: Both published. A can read but has nothing. B awaits access
+  s4: Card published. A awaits rendering. B awaits access
+  s5: Card published. A has the card. B awaits access
+  s6: Both published. A awaits rendering. B awaits access
+  s7: Both published. A has the card. B awaits access
+  s8: Both published. A got the message first. B awaits access
+  s9: Both published. A got the message before the card. B awaits access
+  s10: Both published. A has both. B awaits access
+  s11: Both published. A has both. B can read but has nothing
+  s12: Both published. A got the message before the card. B can read but has nothing
+  s13: Both published. A has both. B awaits rendering
+  s14: Both published. A got the message before the card. B awaits rendering
+  s15: Both published. A has both. B has the card
+  s16: Both published. A got the message before the card. B has the card
+  s17: Both published. A has both. B got the message first
+  s18: Both published. A got the message before the card. B got the message first
+  s19: Both published. A has both. B got the message before the card
+  s20: Both published. A got the message before the card. B got the message before the card
+  s21: Both published. A has both. B has both
+  s22: Both published. A got the message before the card. B has both
+  [*] --> s0
+  s0 --> s1: Check only B
+  s1 --> s2: Publish the card
+  s2 --> s3: Publish the next message
+  s2 --> s4: Render the card for A
+  s3 --> s6: Render the card for A
+  s4 --> s5: Card ready for A
+  s4 --> s6: Publish the next message
+  s5 --> s7: Publish the next message
+  s6 --> s7: Card ready for A
+  s6 --> s8: Send the next message
+  s7 --> s10: Send the next message
+  s8 --> s9: Card ready for A
+  s9 --> s12: B can still read
+  s10 --> s11: B can still read
+  s11 --> s13: Render the card for B
+  s12 --> s14: Render the card for B
+  s13 --> s15: Card ready for B
+  s13 --> s17: Send the next message
+  s14 --> s16: Card ready for B
+  s14 --> s18: Send the next message
+  s15 --> s21: Send the next message
+  s16 --> s22: Send the next message
+  s17 --> s19: Card ready for B
+  s18 --> s20: Card ready for B
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s4 bugPath
+  class s6 bugPath
+  class s8 breaks
+  class s8 bugPath
+  class s9 breaks
+  class s9 bugPath
+  class s12 breaks
+  class s14 breaks
+  class s16 breaks
+  class s17 breaks
+  class s18 breaks
+  class s19 breaks
+  class s20 breaks
+  class s22 breaks

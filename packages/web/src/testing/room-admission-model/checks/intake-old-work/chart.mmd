@@ -1,0 +1,48 @@
+---
+title: "Room membership and delivery"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks DeskDrained or HostDrained
+    lg1: Path to the DeskDrained or HostDrained bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Following. Subscribed. old card rendering
+  s1: Following. Subscribed. old card rendering. waiting for 1. held for 1
+  s2: Following. Subscribed. old card rendering. waiting for 1. held for 1. held withdrawn then close. queued old
+  s3: Leave at login. Subscribed. old card rendering. waiting for 1. no hold
+  s4: Checking gate. Subscribed. old card rendering. waiting for 1. no hold
+  s5: Leave refused. Subscribed. old card rendering. waiting for 1. no hold
+  s6: Visibility reported. Subscribed. old card rendering. waiting for 1. no hold
+  s7: Gate lifted. Subscribed. old card rendering. waiting for 1. no hold
+  s8: First post. Subscribed. old card rendering. waiting for 1. no hold. queued one
+  s9: First post. Subscribed. old card rendering. waiting for 1. no hold
+  s10: First post. Subscribed. old card rendering. can read
+  s11: First post. Subscribed. can read
+  [*] --> s0
+  s0 --> s1: Recheck reading access
+  s1 --> s2: Queue old post and withdraw old prompt
+  s2 --> s3: Request leave
+  s3 --> s4: Pass login
+  s4 --> s5: Gate refuses leave
+  s5 --> s6: Report visibility
+  s6 --> s7: Lift gate and replay open prompt if subscribed
+  s7 --> s8: Publish first message
+  s8 --> s9: Process next host message
+  s9 --> s10: Check 1 allows reading
+  s10 --> s11: Old card ready
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s4 bugPath
+  class s5 bugPath
+  class s6 bugPath
+  class s7 bugPath
+  class s8 bugPath
+  class s9 bugPath
+  class s10 breaks
+  class s10 bugPath
+  class s11 breaks

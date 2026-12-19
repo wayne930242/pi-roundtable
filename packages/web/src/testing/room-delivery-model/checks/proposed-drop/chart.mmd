@@ -1,0 +1,20 @@
+---
+title: "Room delivery order"
+---
+stateDiagram-v2
+  s0: Subscribed
+  s1: Checking access
+  s2: Card pending
+  s3: Prompt pending
+  s4: Prompt and close notice pending
+  s5: Unsubscribed
+  s6: Disconnected
+  s7: Access revoked
+  [*] --> s0
+  s0 --> s1: Recheck access
+  s1 --> s2: Publish the card
+  s2 --> s3: Open the prompt
+  s3 --> s4: Close the prompt
+  s4 --> s5: Unsubscribe
+  s4 --> s6: Disconnect
+  s5 --> s7: Reader loses access

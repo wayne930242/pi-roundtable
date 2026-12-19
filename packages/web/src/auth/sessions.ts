@@ -28,6 +28,11 @@ export interface Session {
 	expiresAt: Date;
 }
 
+interface IdleLimit {
+	seen: number;
+	until: number;
+}
+
 interface Row {
 	id_hash: Buffer;
 	principal_id: string;
@@ -79,7 +84,7 @@ export interface WebSessionsOptions {
 export class WebSessions {
 	readonly #sql: SQL;
 	readonly #options: WebSessionsOptions;
-	readonly #watches = new Map<string, Set<{ until: number }>>();
+	readonly #watches = new Map<string, Set<IdleLimit>>();
 
 	constructor(sql: SQL, options: WebSessionsOptions) {
 		this.#sql = sql;
@@ -119,18 +124,30 @@ export class WebSessions {
 		return new Date(from.getTime() + this.#options.days * 86_400_000);
 	}
 
+	// A newer visit can shorten the limit after a policy change. Order results
+	// by the visit, not the deadline or the order in which queries finish.
+	#observe(watches: Set<IdleLimit> | undefined, seen: Date, expires: Date) {
+		if (!watches) return;
+		for (const watch of watches) {
+			if (seen.getTime() < watch.seen) continue;
+			watch.seen = seen.getTime();
+			watch.until = expires.getTime();
+		}
+	}
+
 	/** Observe a pending task's session across awaits without touching or extending it. */
 	watch(
 		{
 			id,
+			lastSeenAt,
 			expiresAt,
 			verifiedAt,
-		}: Pick<Session, "id" | "expiresAt" | "verifiedAt">,
+		}: Pick<Session, "id" | "lastSeenAt" | "expiresAt" | "verifiedAt">,
 		reauthHours?: number,
 	) {
-		const watches = this.#watches.get(id) ?? new Set<{ until: number }>();
+		const watches = this.#watches.get(id) ?? new Set<IdleLimit>();
 		this.#watches.set(id, watches);
-		const watch = { until: expiresAt.getTime() };
+		const watch = { seen: lastSeenAt.getTime(), until: expiresAt.getTime() };
 		watches.add(watch);
 		const verified = verifiedAt.getTime();
 		return {
@@ -182,19 +199,32 @@ export class WebSessions {
 	 */
 	async touch(token: string): Promise<Session | undefined> {
 		const now = this.#now();
-		const [row]: Row[] = await this.#sql`
-			SELECT * FROM web_sessions WHERE id_hash = ${hashOf(token)} AND expires_at > ${now}`;
+		const hash = hashOf(token);
+		const read = async (): Promise<Row | undefined> => {
+			const [row]: Row[] = await this.#sql`
+				SELECT * FROM web_sessions WHERE id_hash = ${hash} AND expires_at > ${now}`;
+			return row;
+		};
+		let row = await read();
 		if (!row) return undefined;
-		const found = sessionOf(row);
-		if (now.getTime() - found.lastSeenAt.getTime() < SLIDE_AFTER_MS)
-			return found;
-		const expires = this.#limit(now);
-		await this.#sql`
-			UPDATE web_sessions SET last_seen_at = ${now}, expires_at = ${expires}
-			WHERE id_hash = ${hashOf(token)}`;
-		for (const watch of this.#watches.get(found.id) ?? [])
-			watch.until = expires.getTime();
-		return { ...found, lastSeenAt: now, expiresAt: expires };
+		const cutoff = new Date(now.getTime() - SLIDE_AFTER_MS);
+		if (row.last_seen_at <= cutoff) {
+			// Recheck slide eligibility at the write. If another visit or logout
+			// won, read its committed result rather than returning our proposal.
+			const [updated]: Row[] = await this.#sql`
+				UPDATE web_sessions SET last_seen_at = ${now}, expires_at = ${this.#limit(now)}
+				WHERE id_hash = ${hash} AND expires_at > ${now} AND last_seen_at <= ${cutoff}
+				RETURNING *`;
+			row = updated ?? (await read());
+			if (!row) return undefined;
+		}
+		const session = sessionOf(row);
+		this.#observe(
+			this.#watches.get(session.id),
+			session.lastSeenAt,
+			session.expiresAt,
+		);
+		return session;
 	}
 
 	/**
@@ -204,12 +234,15 @@ export class WebSessions {
 	 */
 	async alive(id: string, reauthHours?: number): Promise<boolean> {
 		const now = this.#now();
-		const [row]: { n: number }[] = await this.#sql`
-			SELECT count(*)::int AS n FROM web_sessions
+		const watches = this.#watches.get(id);
+		const [row]: Pick<Row, "last_seen_at" | "expires_at">[] = await this.#sql`
+			SELECT last_seen_at, expires_at FROM web_sessions
 			WHERE id_hash = ${Buffer.from(id, "hex")} AND expires_at > ${now}
 			AND (${reauthHours ?? null}::float8 IS NULL
 				OR verified_at >= ${now}::timestamptz - make_interval(secs => ${(reauthHours ?? 0) * 3600}))`;
-		return (row?.n ?? 0) > 0;
+		if (!row) return false;
+		this.#observe(watches, row.last_seen_at, row.expires_at);
+		return true;
 	}
 
 	/** Ends the session the cookie's id names; returns its id, undefined for none. */

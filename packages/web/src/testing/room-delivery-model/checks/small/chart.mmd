@@ -1,0 +1,24 @@
+---
+title: "Room delivery order"
+---
+stateDiagram-v2
+  s0: Subscribed
+  s1: Checking access
+  s2: Card pending
+  s3: Card and message pending
+  s4: Prompt pending
+  s5: Prompt and close notice pending
+  s6: Access restored. Prompt and close notice received
+  s7: Rendering the card
+  s8: Card received
+  s9: Card and message received in order
+  [*] --> s0
+  s0 --> s1: Recheck access
+  s1 --> s2: Publish the card
+  s2 --> s3: Publish the next message
+  s3 --> s4: Open the prompt
+  s4 --> s5: Close the prompt
+  s5 --> s6: Reader can still read
+  s6 --> s7: Render the card
+  s7 --> s8: Card ready
+  s8 --> s9: Send the next message

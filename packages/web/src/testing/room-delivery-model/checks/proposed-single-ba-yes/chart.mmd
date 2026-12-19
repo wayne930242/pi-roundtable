@@ -1,0 +1,32 @@
+---
+title: "Room delivery order"
+---
+stateDiagram-v2
+  s0: Both readers subscribed
+  s1: Nothing published. A can read but has nothing. B awaits access
+  s2: Card published. A can read but has nothing. B awaits access
+  s3: Both published. A can read but has nothing. B awaits access
+  s4: Card published. A awaits rendering. B awaits access
+  s5: Card published. A has the card. B awaits access
+  s6: Both published. A awaits rendering. B awaits access
+  s7: Both published. A has the card. B awaits access
+  s8: Both published. A has both. B awaits access
+  s9: Both published. A has both. B can read but has nothing
+  s10: Both published. A has both. B awaits rendering
+  s11: Both published. A has both. B has the card
+  s12: Both published. A has both. B has both
+  [*] --> s0
+  s0 --> s1: Check only B
+  s1 --> s2: Publish the card
+  s2 --> s3: Publish the next message
+  s2 --> s4: Render the card for A
+  s3 --> s6: Render the card for A
+  s4 --> s5: Card ready for A
+  s4 --> s6: Publish the next message
+  s5 --> s7: Publish the next message
+  s6 --> s7: Card ready for A
+  s7 --> s8: Send the next message
+  s8 --> s9: B can still read
+  s9 --> s10: Render the card for B
+  s10 --> s11: Card ready for B
+  s11 --> s12: Send the next message

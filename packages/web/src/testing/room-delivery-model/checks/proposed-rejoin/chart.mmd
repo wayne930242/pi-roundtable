@@ -1,0 +1,18 @@
+---
+title: "Room delivery order"
+---
+stateDiagram-v2
+  s0: Subscribed
+  s1: Card published
+  s2: Rendering the card
+  s3: Card received
+  s4: Unsubscribed
+  s5: Disconnected
+  s6: Subscribed again
+  [*] --> s0
+  s0 --> s1: Publish the card
+  s1 --> s2: Render the card
+  s2 --> s3: Card ready
+  s2 --> s4: Unsubscribe
+  s2 --> s5: Disconnect
+  s4 --> s6: Subscribe again on the same socket

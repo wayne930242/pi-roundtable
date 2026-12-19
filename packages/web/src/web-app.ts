@@ -71,6 +71,15 @@ export type PluggedFrames = {
  * every frame and every connection, so it answers from a memo; `read` asks the kind itself.
  */
 export interface HostRoomAccess {
+	/** Opt-in decisions need fresh, viewer-specific reads and a veto through the last await. */
+	watchRead?(
+		principalId: string,
+		rooms: ReadonlySet<string>,
+	): {
+		read(viewer: Viewer, room: ChannelKey): Promise<boolean>;
+		veto(): boolean;
+		close(): void;
+	};
 	read(viewer: Viewer, room: ChannelKey): Promise<boolean>;
 	readNow(
 		connection: import("./app/sockets.ts").AppSocket,

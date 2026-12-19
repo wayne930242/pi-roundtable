@@ -1,0 +1,26 @@
+---
+title: "Room membership and delivery"
+---
+stateDiagram-v2
+  s0: Subscribed
+  s1: First leave at login. later frame not started. Subscribed. traffic stopped
+  s2: First leave at login. later frame not started. Subscribed. traffic stopped. waiting for 1. held for 1
+  s3: First leave at login. later frame at login. Subscribed. traffic stopped. waiting for 1. held for 1
+  s4: First leave at login. later frame at gate. Subscribed. traffic stopped. waiting for 1. held for 1
+  s5: First leave at login. later frame checking access. Not subscribed. waiting for 1. no hold
+  s6: First leave at gate. later frame checking access. Not subscribed. waiting for 1. no hold
+  s7: First leave finished. later frame checking access. Not subscribed. waiting for 1. no hold
+  s8: First leave finished. later frame finished. Subscribed. can read. received open
+  s9: New post. Subscribed. can read. queued new. received open
+  s10: New post. Subscribed. can read. received open. received new
+  [*] --> s0
+  s0 --> s1: Request leave
+  s1 --> s2: Recheck access
+  s2 --> s3: Request subscription
+  s3 --> s4: Later frame passes login
+  s4 --> s5: Admit later frame
+  s5 --> s6: First login returns
+  s6 --> s7: Finish first gate check
+  s7 --> s8: Grant later read
+  s8 --> s9: Publish new message
+  s9 --> s10: Process next host message

@@ -237,19 +237,17 @@ async function build(
 	const hosted = hostedLinks(webApp, logger);
 	const access = accessViewOf(settings, gate);
 	// An agent's `connector_add` opens the add form here; the follow-up goes through the app's surface.
-	const connectorRequests = rooms
+	const { connectorRequests, connectorCards } = rooms
 		? mountConnectorRequests({
 				database: context.database(),
 				services,
 				manage: features?.connectors?.manage,
 				surface: () => app?.surface,
-				surfaceName: settings.surface,
-				origin: settings.origin,
-				mount: settings.mount,
-				routing: settings.routing,
+				settings,
+				changed: () => app?.changed(),
 				logger,
 			})
-		: undefined;
+		: {};
 	const api = new ConsoleApi({
 		title: settings.title,
 		timeZone: env.timeZone,
@@ -348,9 +346,10 @@ async function build(
 			"web push is off: the origin is not https, so set push.subject to a mailto: or https: contact",
 		);
 	const vapid = rooms && !external ? await loadVapid(vapidFile) : undefined;
-	const app =
+	const app: OwnerApp | undefined =
 		rooms && (vapid || external)
 			? new OwnerApp({
+					...(connectorCards && { connectorCards }),
 					timeZone: env.timeZone,
 					...(presentation && { presentation }),
 					extras: {

@@ -1,0 +1,18 @@
+---
+title: "Room membership and delivery"
+---
+stateDiagram-v2
+  s0: Not subscribed
+  s1: First join at login. later frame not started. Not subscribed
+  s2: First join at gate. later frame not started. Not subscribed
+  s3: First join checking access. later frame not started. Not subscribed
+  s4: First join checking access. later frame finished. Disconnected
+  s5: First join finished. later frame finished. Disconnected
+  s6: New post. Disconnected
+  [*] --> s0
+  s0 --> s1: Request subscription
+  s1 --> s2: First login returns
+  s2 --> s3: Finish first gate check
+  s3 --> s4: Disconnect
+  s4 --> s5: Grant earlier read
+  s5 --> s6: Publish new message
