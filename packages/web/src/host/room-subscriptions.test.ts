@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
-import type { ChannelKey, Logger } from "pi-roundtable";
+import type { ChannelKey, Logger, RouteSocket } from "pi-roundtable";
 import { partial } from "pi-roundtable/testing";
-import type { ServerFrame } from "../api-types.ts";
+import type { GateStepView, ServerFrame } from "../api-types.ts";
 import { OwnerDesk } from "../app/desk.ts";
+import { SocketRoute, type SocketRouteOptions } from "../app/socket.ts";
 import { viewerOfSocket } from "../app/socket-options.ts";
 import { type AppSocket, Sockets } from "../app/sockets.ts";
 import {
@@ -145,7 +146,11 @@ function fixture() {
 		desk.stop();
 		host.stop();
 	});
-	function open(id: string, speakerId = id) {
+	function open(
+		id: string,
+		speakerId = id,
+		route?: ReturnType<SocketRoute["route"]>,
+	) {
 		const frames: string[] = [];
 		const connection: AppSocket = {
 			principal: { id, name: id },
@@ -160,14 +165,16 @@ function fixture() {
 			focus: room,
 			subscriptions: new Set(),
 		};
-		sockets.add(connection, {
+		const socket: RouteSocket<AppSocket> = {
 			data: connection,
 			send: (data) => {
 				frames.push(label(JSON.parse(String(data)), connection));
 				return "sent";
 			},
 			close: () => {},
-		});
+		};
+		if (route) route.open?.(socket);
+		else sockets.add(connection, socket);
 		function membership(type: "subscribe" | "unsubscribe", key = room) {
 			const handler = registry.frameHandler(type);
 			if (!handler) throw new Error(type);
@@ -183,6 +190,7 @@ function fixture() {
 		return {
 			frames,
 			connection,
+			socket,
 			join: (key = room) => membership("subscribe", key),
 			leave: () => membership("unsubscribe"),
 			close: () => sockets.remove(connection),
@@ -216,6 +224,9 @@ function fixture() {
 		block,
 		controls,
 		sockets,
+		registry,
+		desk,
+		logger,
 		reads,
 		renders,
 		warnings,
@@ -541,4 +552,146 @@ test("a late grant cannot resurrect the old subscription's queue or a cancelled 
 	await drain();
 	expect(b.frames).toEqual([`open:${prompt}`, "post:new"]);
 	expect(f.renders).toEqual([]);
+});
+
+// Route callbacks run concurrently. Pause the next frame on either side of
+// authentication, before it has even reached the host's room access check.
+async function routed() {
+	const f = fixture();
+	const { sockets, registry, logger, desk } = f;
+	const waiting = new Map<string, Promise<void>>();
+	const steps: GateStepView[] = [];
+	function take(key: string) {
+		const pending = waiting.get(key);
+		waiting.delete(key);
+		return pending;
+	}
+	const route = new SocketRoute({
+		path: "/socket",
+		origin: "https://app.example.test",
+		surface: partial({}),
+		rooms: partial({}),
+		blockAnswers: partial({}),
+		conversations: partial({}),
+		sockets,
+		registry,
+		logger,
+		desk,
+		uploads: partial<SocketRouteOptions["uploads"]>({ maxBytes: 1 }),
+		audienceOf: (room) => ({ room }),
+		authenticator: partial<SocketRouteOptions["authenticator"]>({
+			recheck: async () => {
+				await take("login");
+				return {
+					visitor: {
+						principal: { id: "b", displayName: "b", disabled: false },
+						tier: "owner" as const,
+						speakerId: "b",
+						roles: [],
+					},
+				};
+			},
+		}),
+		gate: partial<SocketRouteOptions["gate"]>({
+			required: async () => {
+				await take("gate");
+				return [...steps];
+			},
+		}),
+	}).route();
+	const { frames, connection, socket } = f.open("b", "b", route);
+	await drain();
+	expect(frames.splice(0)).toEqual(["ready"]);
+	return {
+		...f,
+		frames,
+		connection,
+		steps,
+		send: (type: "subscribe" | "unsubscribe", key = room) =>
+			route.message(socket, JSON.stringify({ type, room: key })),
+		close: () => route.close?.(socket, 1000, ""),
+		pause: (stage: string) => {
+			if (stage === "read") {
+				const grant = f.gate("b");
+				return () => grant(true);
+			}
+			const blocked = Promise.withResolvers<void>();
+			cleanups.push(blocked.resolve);
+			waiting.set(stage, blocked.promise);
+			return () => {
+				expect(waiting.has(stage)).toBe(false);
+				blocked.resolve();
+			};
+		},
+	};
+}
+
+for (const stage of ["login", "gate", "read"]) {
+	for (const outcome of ["leave", "close", "rejoin"]) {
+		test(`route: a join paused at ${stage} cannot undo ${outcome} or replay twice`, async () => {
+			const f = await routed();
+			const prompt = f.ask();
+			f.controls.typing = true;
+			const release = f.pause(stage);
+			const old = f.send("subscribe");
+			await drain();
+			if (outcome === "close") f.close();
+			else await f.send("unsubscribe");
+			const next = outcome === "rejoin" ? f.send("subscribe") : undefined;
+			await drain();
+			await release();
+			await Promise.all([old, next]);
+			expect(f.connection.subscriptions.has(room)).toBe(outcome === "rejoin");
+			expect(f.frames).toEqual(
+				outcome === "rejoin" ? [`open:${prompt}`, "activity"] : [],
+			);
+		});
+	}
+}
+
+for (const stage of ["login", "gate"]) {
+	for (const finish of ["leave-first", "join-first", "render-first"]) {
+		test(`route: leave paused at ${stage}, ${finish}: only the new subscription receives work`, async () => {
+			const f = await routed();
+			await f.send("subscribe");
+			const render = f.block("b");
+			await f.card();
+			await drain();
+			expect(f.renders).toEqual(["b:first"]);
+			const release = f.pause(stage);
+			const leave = f.send("unsubscribe");
+			await drain();
+			if (finish === "render-first") await render();
+			const grant = f.gate("b");
+			f.rooms.accessChanged("b");
+			const prompt = f.ask();
+			f.controls.typing = true;
+			const join = f.send("subscribe");
+			await drain();
+			if (finish === "leave-first") {
+				await release();
+				await leave;
+			}
+			await grant(true);
+			await join;
+			if (finish !== "render-first") await render();
+			if (finish !== "leave-first") {
+				await release();
+				await leave;
+			}
+			await f.post("new");
+			await drain();
+			expect(f.frames).toEqual([`open:${prompt}`, "activity", "post:new"]);
+			expect(f.connection.subscriptions.has(room)).toBe(true);
+		});
+	}
+}
+
+test("route: a gated leave is refused without unfollowing the room", async () => {
+	const f = await routed();
+	await f.send("subscribe");
+	f.steps.push({ id: "tos", label: "", required: true, open: { page: "tos" } });
+	await f.send("unsubscribe");
+	expect(f.frames).toEqual(["gate", "refused"]);
+	expect(f.connection.subscriptions.has(room)).toBe(true);
 });
