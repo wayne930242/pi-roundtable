@@ -38,6 +38,7 @@ import type { RunnerSessions } from "../runner/runner-session.ts";
 import type { RunnerBinding } from "../runner/runner-tools.ts";
 import type { ShellEnv } from "../shared/child-env.ts";
 import { secretMaskExtension } from "../shared/secret-mask.ts";
+import type { ConfirmationGate } from "./extensions/confirmation-gate.ts";
 import type { ExactSource } from "./extensions/exact-held.ts";
 import type { MemoryDraws } from "./extensions/private-memory.ts";
 import type { ManagedInstallations } from "./managed-tools.ts";
@@ -278,6 +279,8 @@ export interface WorkerScope {
 }
 
 export interface ChannelSession {
+	/** Shared with transient workers, including those launched from a group seat. */
+	readonly gate: ConfirmationGate;
 	/** Bound only during an opted-in turn or its single queued continuation. */
 	managed?: {
 		context: SessionContext;

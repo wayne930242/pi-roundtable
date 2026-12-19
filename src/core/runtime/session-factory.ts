@@ -485,6 +485,7 @@ export class SessionFactory {
 					this.#logCompaction(channel, event, session, tiers);
 			});
 			return Object.assign(state, {
+				gate,
 				managed,
 				session,
 				dispose,

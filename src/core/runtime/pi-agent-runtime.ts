@@ -358,13 +358,13 @@ export class PiAgentRuntime implements AgentRuntime {
 			task.reportToolProgress && turn.progress
 				? taskProgress(turn, () => this.#turns.get(scope.turn))
 				: undefined;
-		// A worker inherits the starting turn's conversation, memory policy and runner, without asking.
+		// A worker uses the agent's home for files, but the starting seat's gate for approvals.
 		const parent = await this.#sessions.session(scope.turn);
 		const { conversation, memory, runner } = parent;
 		const worker = await this.#factory.create(
 			scope.home,
 			SessionManager.inMemory(this.#factory.workDir()),
-			await this.#sessions.gate(scope.home, false, runner),
+			parent.gate,
 			new PromptSlot(),
 			ownerAttachmentDir(dataDir, scope.home),
 			undefined,
