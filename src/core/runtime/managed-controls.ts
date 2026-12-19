@@ -10,6 +10,7 @@ type Observed = Pick<Captured, "policy"> &
 	Partial<Pick<Captured, "grace" | "hold">>;
 
 interface Watch {
+	session: ChannelKey;
 	captured: Observed;
 	remove(): void;
 }
@@ -54,6 +55,33 @@ export class ManagedControls {
 				/* Publication already committed. */
 			}
 	}
+	/** Only use committed observations: a peer can cancel an open prompt,
+	 * and the initiating runtime can lose the reply to its own COMMIT. */
+	observe(op: RecordOfCall) {
+		if (
+			op.phase !== "open" &&
+			op.phase !== "queued" &&
+			op.phase !== "dispatched" &&
+			op.phase !== "stopping" &&
+			this.#watching.has(op.key.ref)
+		)
+			this.end(op.key.ref);
+	}
+	async candidates(key?: ChannelKey) {
+		const before = [...this.#watching].filter(
+			([, watch]) => !key || watch.session === key,
+		);
+		const rows = await this.store.candidates(this.sql, key);
+		const live = new Set(rows.map((op) => op.key.ref));
+		for (const [ref, watch] of before)
+			if (!live.has(ref) && this.#watching.get(ref) === watch) this.end(ref);
+		return rows;
+	}
+	async latest(ref: string) {
+		const op = await this.store.locate(this.sql, ref);
+		if (op) this.observe(op);
+		return op;
+	}
 	captured(op: RecordOfCall) {
 		return this.#watching.get(op.key.ref)?.captured;
 	}
@@ -93,7 +121,11 @@ export class ManagedControls {
 			captured.hold?.stop();
 			closeGrace(captured.grace);
 		};
-		this.#watching.set(ref, { captured, remove });
+		this.#watching.set(ref, {
+			session: op.binding.payload.call.session,
+			captured,
+			remove,
+		});
 		for (const signal of signals)
 			signal?.addEventListener("abort", withdraw, { once: true });
 		if (this.closed || signals.some((s) => s?.aborted)) {
@@ -172,9 +204,10 @@ export class ManagedControls {
 			this.store.close(tx, op.key, reason),
 		);
 		if (closed?.changed) this.stop(op.key.ref);
+		else if (closed) this.observe(closed.current);
 	}
 	async forget(key: ChannelKey) {
-		const calls = await this.store.candidates(this.sql, key);
+		const calls = await this.candidates(key);
 		for (const op of calls) {
 			await this.close(op, "invalidate");
 			this.stop(op.key.ref);

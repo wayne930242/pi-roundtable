@@ -99,15 +99,18 @@ export class ManagedRuntime implements ManagedApprovals {
 				await this.#controls.close(op, "withdraw");
 			else this.#controls.bind(op, captured);
 		}
+		// A peer may have cancelled during the publication COMMIT reply.
+		// A failed refresh cannot roll back an already published origin.
+		if (calls.some((captured) => captured.grace))
+			await this.#controls.candidates().catch(() => undefined);
 		this.#controls.invalidate();
 	}
 	async has(key: ChannelKey, tx?: TransactionSQL) {
 		if (!this.#authority.enabled) return false;
 		if (this.origins.has(key)) return true;
-		const rows = await this.#controls.store.candidates(
-			tx ?? this.#controls.sql,
-			key,
-		);
+		const rows = tx
+			? await this.#controls.store.candidates(tx, key)
+			: await this.#controls.candidates(key);
 		for (const candidate of rows) {
 			if (!this.#authority.source(candidate.binding)) continue;
 			if (candidate.phase === "open") {
@@ -117,6 +120,7 @@ export class ManagedRuntime implements ManagedApprovals {
 			const check = (lock: TransactionSQL) =>
 				this.#controls.read(lock, candidate);
 			const op = await (tx ? check(tx) : this.#controls.transaction(check));
+			if (!tx && op) this.#controls.observe(op);
 			if (op && ["queued", "dispatched", "stopping"].includes(op.phase))
 				return true;
 		}
@@ -127,7 +131,7 @@ export class ManagedRuntime implements ManagedApprovals {
 		if (!this.#authority.enabled || this.#controls.closed) return cards;
 		const { store, sql } = this.#controls;
 		const views = [];
-		for (const candidate of await store.candidates(sql)) {
+		for (const candidate of await this.#controls.candidates()) {
 			if (candidate.phase !== "open") continue;
 			const view = await this.#view(admission, candidate).catch(
 				() => undefined,
@@ -158,7 +162,7 @@ export class ManagedRuntime implements ManagedApprovals {
 	}
 	async #lookup(ref: string, generation?: string) {
 		if (!this.#authority.enabled || this.#controls.closed) return;
-		const op = await this.#controls.store.locate(this.#controls.sql, ref);
+		const op = await this.#controls.latest(ref);
 		if (!op || (generation !== undefined && generation !== op.key.generation))
 			return;
 		return op;
@@ -371,6 +375,7 @@ export class ManagedRuntime implements ManagedApprovals {
 		// Every positive reply on a live call must first deliver the same abort.
 		if (committed.result.current.stop) committed.controller?.abort();
 		if (committed.result.changed) this.#controls.end(ref);
+		else this.#controls.observe(committed.result.current);
 		if (committed.auth.current()) {
 			const { phase, stoppedAt, decision } = present(
 				committed.result.current,
