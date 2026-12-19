@@ -13,6 +13,8 @@ import { runnerHold } from "./original-speaker.ts";
 
 /** The turn a hold that looks things up sees; see `HoldRule.describeInTurn`. */
 export interface HoldTurn {
+	/** A disconnected card cannot use a generic description or fallback audience. */
+	exact?: true;
 	/** Recheck personal reservations after a wait, before offering or granting. */
 	available?(): Promise<boolean>;
 	/** Every describing rule in order, independent of the class union. */
@@ -188,14 +190,21 @@ export function joinApprovers(
 			);
 		} catch {
 			controller.abort();
+			if (turn.exact) return STOPPED;
 			named = [];
 		}
 		if (!isPromise(named)) {
 			controller.abort();
 			return joined(named);
 		}
-		return awaited(named, [], controller, turn.signal, from.timeoutMs).then(
-			(approvers) => (approvers === STOPPED ? STOPPED : joined(approvers)),
+		return awaited(
+			named,
+			turn.exact ? STOPPED : [],
+			controller,
+			turn.signal,
+			from.timeoutMs,
+		).then((approvers) =>
+			approvers === STOPPED ? STOPPED : joined(approvers),
 		);
 	};
 	return isPromise(answer) ? answer.then(join) : join(answer);

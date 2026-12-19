@@ -2,6 +2,7 @@ import { type Tier, tierAtLeast } from "../identity/speakers.ts";
 import type { ApprovalDetails } from "../interactions/prompts.ts";
 import { PluginError } from "../kernel/errors.ts";
 import type { ToolTurn } from "./define.ts";
+import { recordHoldRules } from "./hold-membership.ts";
 import { commonApprovers, exactContexts, pinHoldChain } from "./hold-proofs.ts";
 
 /**
@@ -393,6 +394,7 @@ export function holdChain(rules: readonly HoldRule[]): HoldCheck {
 		};
 	}
 	pinHoldChain(check, rules);
+	recordHoldRules(check, rules);
 	return check;
 }
 
