@@ -1,3 +1,4 @@
+import type { TransactionSQL } from "bun";
 import type { ChannelKey, ConversationRegistry } from "pi-roundtable";
 import type { Authenticated } from "../auth/authenticator.ts";
 import type { ConsoleFeatures } from "../features.ts";
@@ -17,12 +18,15 @@ import { originsOf, workPositions } from "./work-origins.ts";
 export function sourceOptions(
 	settings: ResolvedOptions,
 	features: ConsoleFeatures | undefined,
-	registry: Pick<ConversationRegistry, "get"> | undefined,
+	registry: Pick<ConversationRegistry, "get" | "lock"> | undefined,
 ) {
 	const { archivedHistoryOwnerId: owner, exclude } = settings;
-	const sourceVeto = async (key: ChannelKey) => {
+	const sourceVeto = async (key: ChannelKey, tx?: TransactionSQL) => {
 		if (features?.party?.contains(key)) return () => true;
-		const record = exclude && (await registry?.get(key));
+		if (tx && exclude && registry && !registry.lock) return () => true;
+		const record =
+			exclude &&
+			(tx ? await registry?.lock?.(tx, key) : await registry?.get(key));
 		return () => !!features?.party?.contains(key) || !!exclude?.(key, record);
 	};
 	const excluded = async (key: ChannelKey) => (await sourceVeto(key))();

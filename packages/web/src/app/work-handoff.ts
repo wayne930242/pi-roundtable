@@ -281,14 +281,18 @@ export class WorkHandoff {
 		if (!proof) return;
 		const { link, room } = proof;
 		const { sourceVeto } = this.app.host;
-		const excluded = await sourceVeto?.(room.room as ChannelKey);
-		const parent =
-			room.kind === "thread" && room.origin
-				? await sourceVeto?.(room.origin as ChannelKey)
-				: undefined;
+		let excluded: (() => boolean) | undefined;
+		let parent: (() => boolean) | undefined;
+		const veto = () => !!excluded?.() || !!parent?.();
 		return {
-			lock: (tx: TransactionSQL) => this.#lockRoom(tx, link, room),
-			veto: () => !!excluded?.() || !!parent?.(),
+			lock: async (tx: TransactionSQL) => {
+				if (!(await this.#lockRoom(tx, link, room))) return false;
+				excluded = await sourceVeto?.(room.room as ChannelKey, tx);
+				if (room.kind === "thread" && room.origin)
+					parent = await sourceVeto?.(room.origin as ChannelKey, tx);
+				return !veto();
+			},
+			veto,
 		};
 	}
 
