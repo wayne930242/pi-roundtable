@@ -24,6 +24,7 @@ import {
 } from "../src/core/domain/task-history.ts";
 import { Scheduler } from "../src/core/modules/schedules/scheduler.ts";
 import { describeDb } from "../src/core/testing/database.ts";
+import { draftReadRaces } from "./draft-read-witness.ts";
 import { finalSourceRaces } from "./scheduled-branch-races.ts";
 
 function must<T>(value: T | undefined) {
@@ -374,6 +375,15 @@ describeDb("scheduled branch after archived helper removal", () => {
 			http(`${path}/send`, { text, version, assignmentVersion, requestId });
 		return { key, parent, task, cid, path, send, requestId };
 	}
+	draftReadRaces({
+		host: () => app,
+		paused,
+		http,
+		document,
+		branch,
+		schedule,
+		tick,
+	});
 	finalSourceRaces({
 		host: () => app,
 		sibling: () => conversation,
