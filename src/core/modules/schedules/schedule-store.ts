@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { SQL } from "bun";
 import type { Migration } from "../../db/migrations.ts";
 import type { ChannelKey } from "../../domain/conversation.ts";
@@ -6,6 +7,13 @@ import type { Tier } from "../../identity/speakers.ts";
 import type { ScheduleStore } from "../../plugin-api/services.ts";
 import type { PrecheckTool } from "./precheck-tools.ts";
 import type { Recurrence } from "./recurrence.ts";
+import {
+	occurrenceMigration,
+	revisionOf,
+	ScheduleVersions,
+	versioned,
+} from "./schedule-occurrences.ts";
+import type { SchedulePlan } from "./schedule-tools.ts";
 
 export interface Schedule {
 	id: number;
@@ -72,6 +80,7 @@ export interface ScheduleChange {
 }
 
 interface Row {
+	definition_id: string;
 	id: string | number;
 	channel_key: ChannelKey;
 	/** The target's name; the column keeps the name it had before targets existed. */
@@ -98,30 +107,33 @@ function recurrenceOf(row: Pick<Row, "recurrence">): Recurrence {
 }
 
 function toSchedule(row: Row): Schedule {
-	return {
-		id: Number(row.id),
-		channel: row.channel_key,
-		target: row.mode,
-		title: row.title,
-		prompt: row.prompt,
-		recurrence: recurrenceOf(row),
-		nextRun: row.next_run,
-		createdById: row.created_by_id,
-		createdByName: row.created_by_name,
-		createdTier: row.created_tier,
-		createdAt: row.created_at,
-		...(row.precheck ? { precheck: row.precheck } : {}),
-		...(row.precheck_script ? { precheckScript: row.precheck_script } : {}),
-		...(row.precheck_script && row.precheck_tools
-			? // pi-lens-ignore: unchecked-throwing-call — this store wrote the JSON; a corrupt row should fail loudly
-				{ precheckTools: JSON.parse(row.precheck_tools) as PrecheckTool[] }
-			: {}),
-		...(row.time_limit_minutes
-			? { timeLimitMinutes: row.time_limit_minutes }
-			: {}),
-		...(row.last_run ? { lastRun: row.last_run } : {}),
-		...(row.last_status ? { lastStatus: row.last_status } : {}),
-	};
+	return versioned(
+		{
+			id: Number(row.id),
+			channel: row.channel_key,
+			target: row.mode,
+			title: row.title,
+			prompt: row.prompt,
+			recurrence: recurrenceOf(row),
+			nextRun: row.next_run,
+			createdById: row.created_by_id,
+			createdByName: row.created_by_name,
+			createdTier: row.created_tier,
+			createdAt: row.created_at,
+			...(row.precheck ? { precheck: row.precheck } : {}),
+			...(row.precheck_script ? { precheckScript: row.precheck_script } : {}),
+			...(row.precheck_script && row.precheck_tools
+				? // pi-lens-ignore: unchecked-throwing-call — this store wrote the JSON; a corrupt row should fail loudly
+					{ precheckTools: JSON.parse(row.precheck_tools) as PrecheckTool[] }
+				: {}),
+			...(row.time_limit_minutes
+				? { timeLimitMinutes: row.time_limit_minutes }
+				: {}),
+			...(row.last_run ? { lastRun: row.last_run } : {}),
+			...(row.last_status ? { lastStatus: row.last_status } : {}),
+		},
+		row.definition_id,
+	);
 }
 
 /** Refuses a schedule the table could not run: a precheck and a script both, or a script without its tools. */
@@ -154,12 +166,24 @@ async function insert(sql: SQL, schedule: NewSchedule): Promise<Schedule> {
 	return toSchedule(row);
 }
 
+const pools = new WeakMap<PgScheduleStore, SQL>();
+export function scheduleDatabase(store: PgScheduleStore): SQL {
+	const sql = pools.get(store);
+	if (!sql)
+		throw new ScheduleError(
+			"schedule approvals require the built-in schedule store",
+		);
+	return sql;
+}
+
 /** Scheduled turns, in the database. A one-time schedule's row is deleted once it fires. */
 export class PgScheduleStore implements ScheduleStore {
 	readonly #sql: SQL;
+	readonly versions = new ScheduleVersions();
 
 	private constructor(sql: SQL) {
 		this.#sql = sql;
+		pools.set(this, sql);
 	}
 
 	/** The store's tables; the host runs this before any store attaches. */
@@ -218,6 +242,7 @@ export class PgScheduleStore implements ScheduleStore {
 					await sql`ALTER TABLE schedules ADD COLUMN IF NOT EXISTS time_limit_minutes integer`;
 				},
 			},
+			occurrenceMigration,
 		];
 	}
 
@@ -298,6 +323,44 @@ export class PgScheduleStore implements ScheduleStore {
 	): Promise<Schedule | undefined> {
 		const current = await this.get(id);
 		if (!current || current.channel !== channel) return undefined;
+		return this.#update(this.#sql, current, change);
+	}
+
+	/** Never rebase an approved update onto a row read during the write. After every
+	 * database wait re-inspect the exact call, including current grants and policy. */
+	async conditional(
+		plan: SchedulePlan,
+		limits: { perChannel: number; perPrincipal?: number },
+		verify: () => Promise<boolean>,
+	) {
+		const changed = () => new ScheduleError("the approved schedule changed");
+		return this.#sql.begin(async (tx) => {
+			if (plan.kind === "update") {
+				const { schedule } = plan;
+				const [row] =
+					await tx`SELECT id FROM schedules WHERE id=${schedule.id} AND definition_id=${revisionOf(schedule)} AND date_trunc('milliseconds',next_run)=${schedule.nextRun} FOR UPDATE`;
+				if (!row || !(await verify())) throw changed();
+				return this.#update(tx, schedule, plan.change);
+			}
+			const { schedule, creators } = plan;
+			await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`schedules/channel:${schedule.channel}`}, 0))`;
+			if (limits.perPrincipal !== undefined) {
+				if (!creators?.length) throw changed();
+				await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`schedules/creator:${schedule.createdById}`}, 0))`;
+				const [row] =
+					await tx`SELECT count(*) AS n FROM schedules WHERE mode=${schedule.target} AND created_by_id IN ${tx(creators)}`;
+				if (Number(row.n) >= limits.perPrincipal) throw changed();
+			}
+			const [row] =
+				await tx`SELECT count(*) AS n FROM schedules WHERE channel_key=${schedule.channel}`;
+			if (Number(row.n) >= limits.perChannel || !(await verify()))
+				throw changed();
+			return insert(tx, schedule);
+		});
+	}
+
+	async #update(sql: SQL, current: Schedule, change: ScheduleChange) {
+		const { channel, id } = current;
 		if (change.precheck && change.precheckScript)
 			throw new ScheduleError(
 				"a schedule has a precheck or a precheck script, not both",
@@ -329,18 +392,20 @@ export class PgScheduleStore implements ScheduleStore {
 			change.timeLimitMinutes === undefined
 				? (current.timeLimitMinutes ?? null)
 				: change.timeLimitMinutes;
-		const rows: Row[] = await this.#sql`
+		const rows: Row[] = await sql`
 			UPDATE schedules SET
 				title = ${change.title ?? current.title},
 				prompt = ${change.prompt ?? current.prompt},
 				recurrence = ${JSON.stringify(change.recurrence ?? current.recurrence)},
-				next_run = ${change.nextRun ?? current.nextRun},
+				next_run = COALESCE(${change.nextRun ?? null},next_run),
 				precheck = ${precheck},
 				precheck_script = ${precheckScript},
 				precheck_tools = ${precheckTools},
 				time_limit_minutes = ${timeLimit}
-			WHERE id = ${id}
+			WHERE id = ${id} AND channel_key = ${channel} AND definition_id = ${revisionOf(current)} AND date_trunc('milliseconds',next_run) = ${current.nextRun}
 			RETURNING *`;
+		if (rows[0] && rows[0].definition_id !== revisionOf(current))
+			this.versions.changed(id);
 		return rows[0] ? toSchedule(rows[0]) : undefined;
 	}
 
@@ -353,6 +418,7 @@ export class PgScheduleStore implements ScheduleStore {
 			? await this.#sql`
 				DELETE FROM schedules WHERE id = ${id} AND channel_key = ${channel} RETURNING *`
 			: await this.#sql`DELETE FROM schedules WHERE id = ${id} RETURNING *`;
+		if (rows[0]) this.versions.changed(id);
 		return rows[0] ? toSchedule(rows[0]) : undefined;
 	}
 
@@ -371,15 +437,31 @@ export class PgScheduleStore implements ScheduleStore {
 		next: Date | undefined,
 		now: Date,
 	): Promise<boolean> {
-		const rows: unknown[] = next
-			? await this.#sql`
-				UPDATE schedules SET next_run = ${next}, last_run = ${now}, last_status = 'running'
-				WHERE id = ${schedule.id} AND next_run = ${schedule.nextRun}
-				RETURNING id`
-			: await this.#sql`
-				DELETE FROM schedules WHERE id = ${schedule.id} AND next_run = ${schedule.nextRun}
-				RETURNING id`;
-		return rows.length > 0;
+		return !!(await this.take(schedule, next, now));
+	}
+
+	/** Return the locked pre-advance row, never the possibly stale result of due(). */
+	async take(
+		schedule: Schedule,
+		next: Date | undefined,
+		now: Date,
+	): Promise<Schedule | undefined> {
+		return this.#sql.begin(async (tx) => {
+			const [row]: Row[] =
+				await tx`SELECT * FROM schedules WHERE id=${schedule.id} FOR UPDATE`;
+			if (
+				!row ||
+				(revisionOf(schedule) && revisionOf(schedule) !== row.definition_id)
+			)
+				return;
+			const actual = toSchedule(row);
+			const definition = ({ lastRun, lastStatus, ...rest }: Schedule) => rest;
+			if (!isDeepStrictEqual(definition(actual), definition(schedule))) return;
+			if (next)
+				await tx`UPDATE schedules SET next_run = ${next}, last_run = ${now}, last_status = 'running' WHERE id=${schedule.id}`;
+			else await tx`DELETE FROM schedules WHERE id=${schedule.id}`;
+			return actual;
+		});
 	}
 
 	/** Records how a run ended; a deleted one-time schedule has no row left to update. */

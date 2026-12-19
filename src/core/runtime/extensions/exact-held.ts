@@ -18,6 +18,7 @@ import { toolError } from "../../shared/tool-result.ts";
 import { InvalidOperation } from "../approval-record.ts";
 import type { ConfirmationGate } from "./confirmation-gate.ts";
 import { type OriginalCalls, prepareAuto } from "./exact-auto.ts";
+import { conditionInput } from "./exact-conditions.ts";
 import {
 	type ExactHold,
 	type ExactResult,
@@ -442,7 +443,8 @@ async function execute(
 		isDeepStrictEqual(expected, rules(policy)) &&
 		isDeepStrictEqual(args, origin.input) &&
 		valid();
-	const checked = await review.inspect();
+	const inspect = review.inspect;
+	const checked = await inspect();
 	if (!checked || !matches(checked)) return stale;
 	if (source.beforeEffect) {
 		// The claim and source locks may have waited behind a change to a named
@@ -460,15 +462,15 @@ async function execute(
 	const updates: Promise<void>[] = [];
 	let accepting = true;
 	try {
+		const input = conditionInput(
+			structuredClone(origin.input),
+			checked.conditions,
+			async () => !!matches(await inspect()) && !checked.supersede?.aborted,
+		);
 		result = await gate.withinGrant(id, { by: approverOf(actor), prompt }, () =>
-			registered.execute(
-				id,
-				structuredClone(origin.input),
-				signal,
-				(partial) => {
-					if (accepting) updates.push(update(partial));
-				},
-			),
+			registered.execute(id, input, signal, (partial) => {
+				if (accepting) updates.push(update(partial));
+			}),
 		);
 	} catch (error) {
 		result = toolError(error instanceof Error ? error.message : String(error));

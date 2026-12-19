@@ -9,7 +9,7 @@ export const PRECHECK_TIMEOUT_MS = 60_000;
 export {
 	checkPrecheckScript,
 	PRECHECK_SCRIPT_CHARS,
-} from "./precheck-tools.ts";
+} from "./precheck-script.ts";
 
 /** What a finding names a schedule's own script by, in its heading and status. */
 export const SCRIPT_PRECHECK = "script";
@@ -102,6 +102,14 @@ export interface PrecheckScriptRunner {
 	 * to be saved.
 	 */
 	toolName(server: string, tool: string): string;
+	/** For managed saves only: resolve the actual provider and its non-secret generation in
+	 * this scope. Change it on account, endpoint, registration or grant changes. Unknown
+	 * means no transferable approval; never read or return credentials to identify a tool. */
+	approvalProvider?(
+		scope: PrecheckScope,
+		server: string,
+		tool: string,
+	): Promise<string | undefined>;
 	/**
 	 * How to write a script for a schedule in this scope, and what it may call there, shown to the
 	 * model by schedule_list.

@@ -17,7 +17,7 @@ import {
 } from "../delegation/delegator.ts";
 import type { PrecheckFinding } from "../schedules/prechecks.ts";
 import type { Schedule } from "../schedules/schedule-store.ts";
-import { scheduledTurnText } from "../schedules/schedule-tools.ts";
+import { scheduledTurn } from "../schedules/scheduled-turn-text.ts";
 
 /** Logged errors and untrusted reports are the host's own turns, never the sender's. */
 export function systemReportTurn(
@@ -83,17 +83,7 @@ export class ConversationBackgroundTurns implements BackgroundTurns {
 		const { createdById } = schedule;
 		const principalId =
 			(await this.#options.principalOf?.(createdById)) ?? createdById;
-		return {
-			channel: schedule.channel,
-			target: schedule.target,
-			author: { principalId, id: createdById, name: schedule.createdByName },
-			tier: schedule.createdTier,
-			turnId: `schedule-${schedule.id}-${firedAt.getTime()}`,
-			text: scheduledTurnText(schedule, firedAt, finding),
-			...(schedule.timeLimitMinutes
-				? { timeLimitMs: schedule.timeLimitMinutes * 60_000 }
-				: {}),
-		};
+		return scheduledTurn(schedule, firedAt, principalId, finding);
 	}
 
 	/** A delegated task's report, answered in its channel under the same rules as a schedule. */

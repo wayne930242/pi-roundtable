@@ -36,6 +36,14 @@ function clientIn(port: ClientPort, turn: AbortSignal | undefined): ClientPort {
 	};
 }
 
+/** A relay judging a save must resolve the same home and visibility as the registered tool.
+ * This metadata is not part of ToolTurn or an input field. */
+const homes = new WeakMap<
+	ToolTurn,
+	Pick<SessionContext, "homeChannel" | "agent" | "conversation">
+>();
+export const toolHome = (turn: ToolTurn) => homes.get(turn);
+
 /**
  * The turn a tool's `run` and `hold` receive, built from the session that makes the call and the
  * signal that stops it. For a call being run, `toolCallId` finds who approved it.
@@ -52,7 +60,7 @@ export function toolTurn(
 	const approvedPrompt =
 		toolCallId === undefined ? undefined : context.approvedPrompt?.(toolCallId);
 	const client = context.client?.();
-	return {
+	const turn: ToolTurn = {
 		speaker: context.speaker(),
 		...(provenance ? { provenance } : {}),
 		channel: context.turnChannel,
@@ -80,4 +88,7 @@ export function toolTurn(
 			}
 		},
 	};
+	const { homeChannel, agent, conversation } = context;
+	homes.set(turn, { homeChannel, agent, conversation });
+	return turn;
 }

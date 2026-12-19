@@ -11,6 +11,7 @@ import {
 	SCRIPT_PRECHECK,
 } from "./prechecks.ts";
 import { nextRun, nextStandingRun } from "./recurrence.ts";
+import { type FiringOptions, ScheduleFirings } from "./schedule-firings.ts";
 import { SchedulePrechecks } from "./schedule-prechecks.ts";
 import type { Schedule } from "./schedule-store.ts";
 import type { StandingTiming } from "./standing.ts";
@@ -40,6 +41,7 @@ export const LATE_LIMIT_MS = 12 * 3_600_000;
 export interface SchedulerOptions {
 	store: Pick<ScheduleStore, "due" | "claim" | "recordStatus">;
 	runner: ScheduledRunner;
+	approvals?: FiringOptions;
 	standing?: (now: Date) => Promise<StandingTiming[]>;
 	/** The host's prechecks and script runner; without them, a schedule that has one runs with that as its error. */
 	prechecks?: Pick<PrecheckRegistry, "get"> &
@@ -95,11 +97,17 @@ export class Scheduler {
 	readonly #running = new Set<Promise<void>>();
 	readonly #stopping = new AbortController();
 	readonly #prechecks: SchedulePrechecks;
+	readonly #firings?: ScheduleFirings;
 	#timer: ReturnType<typeof setInterval> | undefined;
 	#ticking = false;
 
 	constructor(options: SchedulerOptions) {
 		this.#options = options;
+		if (options.approvals)
+			this.#firings = new ScheduleFirings(
+				options.approvals,
+				this.#stopping.signal,
+			);
 		this.#prechecks = new SchedulePrechecks({
 			prechecks: options.prechecks,
 			holds: options.holds,
@@ -139,14 +147,14 @@ export class Scheduler {
 		const { store, logger } = this.#options;
 		try {
 			const now = this.#options.now?.() ?? new Date();
-			for (const schedule of await store.due(now)) {
+			for (const due of await store.due(now)) {
 				if (this.#stopping.signal.aborted || this.#draining()) break;
-				const claimed = await store.claim(
-					schedule,
-					nextRun(schedule.recurrence, now),
-					now,
-				);
+				const next = nextRun(due.recurrence, now);
+				const claimed = this.#firings
+					? await this.#firings.claim(due, next, now)
+					: await store.claim(due, next, now);
 				if (!claimed) continue;
+				const schedule = claimed === true ? due : claimed.schedule;
 				if (this.#stopping.signal.aborted) {
 					await this.#record(
 						schedule,
@@ -165,7 +173,19 @@ export class Scheduler {
 					);
 					continue;
 				}
-				this.#track(this.#fire(schedule, now));
+				this.#track(
+					this.#fire(
+						schedule,
+						now,
+						claimed === true ? undefined : claimed.prepare,
+					).catch(async (err: unknown) => {
+						logger.warn({ schedule: schedule.id, err }, "schedule failed");
+						await this.#record(
+							schedule,
+							"failed: schedule could not be dispatched",
+						);
+					}),
+				);
 			}
 			await this.#standing(now);
 		} catch (error) {
@@ -208,15 +228,26 @@ export class Scheduler {
 		await Promise.all([...this.#running]);
 	}
 
-	async #fire(schedule: Schedule, firedAt: Date): Promise<void> {
+	async #fire(
+		schedule: Schedule,
+		firedAt: Date,
+		prepare?: NonNullable<
+			Awaited<ReturnType<ScheduleFirings["claim"]>>
+		>["prepare"],
+	): Promise<void> {
 		const { runner, logger } = this.#options;
+		const bound = prepare ? await prepare() : undefined;
+		if (bound && "skipped" in bound)
+			return this.#record(schedule, `skipped: ${bound.skipped}`);
+		if (this.#stopping.signal.aborted)
+			return this.#record(schedule, "skipped: the host stopped before its run");
 		let finding: PrecheckFinding | undefined;
 		const name =
 			schedule.precheck ??
 			(schedule.precheckScript ? SCRIPT_PRECHECK : undefined);
 		if (name) {
 			// A creator who may not run the turn now, such as one disabled, runs no precheck either.
-			const runs = await this.#runsAs(schedule);
+			const runs = bound ?? (await this.#runsAs(schedule));
 			if (this.#stopping.signal.aborted) {
 				await this.#record(
 					schedule,
@@ -233,9 +264,9 @@ export class Scheduler {
 				return;
 			}
 			const decision = await this.#prechecks.run(
-				schedule,
+				bound ? structuredClone(schedule) : schedule,
 				name,
-				firedAt,
+				bound ? new Date(firedAt) : firedAt,
 				runs.speaker.tier,
 			);
 			if (this.#stopping.signal.aborted) {
@@ -262,7 +293,9 @@ export class Scheduler {
 			},
 			"schedule firing",
 		);
-		const outcome = await runner.runScheduled(schedule, firedAt, finding);
+		const outcome = bound
+			? await bound.run(finding)
+			: await runner.runScheduled(schedule, firedAt, finding);
 		logger.info({ schedule: schedule.id, outcome }, "schedule finished");
 		await this.#record(
 			schedule,

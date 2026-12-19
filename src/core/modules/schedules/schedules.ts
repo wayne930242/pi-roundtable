@@ -12,12 +12,12 @@ import {
 	type ToolInput,
 	textToolsExtension,
 } from "../../runtime/text-tools.ts";
-import { PERSONAL_TARGET } from "../../shared/personal-target.ts";
 import {
 	type ScheduleToolSpec,
 	scheduleToolSpecs,
 } from "../../shared/schedule-tools.ts";
 import type { PrecheckRegistry } from "./prechecks.ts";
+import { scheduleContext } from "./schedule-context.ts";
 import { callScheduleTool } from "./schedule-tools.ts";
 
 export interface OwnerSchedules {
@@ -97,15 +97,7 @@ export function schedulesExtension(
 	 */
 	conversations?: () => readonly ChannelKey[],
 ): ExtensionFactory {
-	const {
-		store,
-		channelFor,
-		prechecks,
-		holds,
-		visibility,
-		principalOf,
-		target: kept = PERSONAL_TARGET,
-	} = schedules;
+	const { prechecks } = schedules;
 	const defs = scheduleToolSpecs({
 		locale: activeLocale(),
 		timeZone: timeZone(),
@@ -128,30 +120,15 @@ export function schedulesExtension(
 					input.agent
 						? agents(input.agent, channel)
 						: undefined;
-				const target = peer ?? (await channelFor(channel, author.principalId));
-				// Another agent's schedules are read in its one channel; an agent's own span its conversations.
-				const own = peer ? undefined : conversations?.();
-				const answer = await callScheduleTool(
-					{
-						store,
-						channel: target,
-						...(own ? { channels: [...new Set([target, ...own])] } : {}),
-						target: kept,
-						author: {
-							principalId: author.principalId,
-							id: author.id,
-							name: author.name,
-							tier: author.tier,
-						},
-						now: new Date(),
-						...(prechecks ? { prechecks } : {}),
-						...(holds ? { holds } : {}),
-						...(visibility ? { visibility: await visibility() } : {}),
-						...(principalOf ? { principalOf } : {}),
-					},
-					spec.name,
-					input,
+				const context = await scheduleContext(
+					schedules,
+					channel,
+					author,
+					conversations,
+					peer,
 				);
+				const target = context.channel;
+				const answer = await callScheduleTool(context, spec.name, input);
 				if (peer) return `Agent ${String(input.agent)}'s channel:\n${answer}`;
 				if (target === channel) return answer;
 				return `${answer}\n(These are the schedules of ${author.name}'s direct messages; their runs are posted there.)`;

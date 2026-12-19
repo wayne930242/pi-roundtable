@@ -26,6 +26,11 @@ import {
 import { WebResearchWorker } from "../modules/delegation/web-research-worker.ts";
 import { sessionNotify } from "../modules/notify/session-notify.ts";
 import { precheckScriptHoldRule } from "../modules/schedules/precheck-tools.ts";
+import {
+	type SaveScope,
+	withScheduleSaves,
+} from "../modules/schedules/schedule-save-approvals.ts";
+import { PgScheduleStore } from "../modules/schedules/schedule-store.ts";
 import { Scheduler } from "../modules/schedules/scheduler.ts";
 import { schedulesExtension } from "../modules/schedules/schedules.ts";
 import { standingSchedules } from "../modules/schedules/standing.ts";
@@ -37,6 +42,7 @@ import {
 	DELEGATION,
 	IDENTITY,
 	PRECHECKS,
+	RUNTIME,
 	SCHEDULES,
 	THREADS,
 } from "../plugin-api/services.ts";
@@ -52,6 +58,7 @@ import { fixed } from "./session-tool.ts";
 import { TASK_LEDGER } from "./task-ledger.ts";
 
 export interface ModulesOptions {
+	managedSaves?: true;
 	/**
 	 * Reports the process's own errors to a conversation, connected when the modules start; one
 	 * that reports to an agent is the agent server's to connect.
@@ -107,10 +114,14 @@ export function modulesPlugin(options: ModulesOptions): RoundtablePlugin {
 	const personal = personalTarget(options.perPrincipal);
 	// Set up once the modules set up; the preflight reads it after every plugin linked.
 	let reportsReach: (() => void) | undefined;
+	let checkSaves: (() => void) | undefined;
 	return {
 		name: "modules",
 		provides: [BACKGROUND_TURNS, DELEGATION],
-		preflight: () => reportsReach?.(),
+		preflight: () => {
+			reportsReach?.();
+			checkSaves?.();
+		},
 		setup: ({
 			conversations,
 			services,
@@ -217,13 +228,48 @@ export function modulesPlugin(options: ModulesOptions): RoundtablePlugin {
 			// schedules are its person's in a private one, and the speaker's own in one no chat surface
 			// carries, where its schedules are kept in a conversation it is not.
 			const visibility =
-				(session: SessionContext) =>
+				(session: Parameters<SaveScope>[0]) =>
 				async (): Promise<"private" | "shared"> => {
 					if (session.agent) return "shared";
 					if (session.conversation.visibility === "private") return "private";
 					return surfaces.of(session.homeChannel) ? "shared" : "private";
 				};
 			const principalOf = identity ? legacyPrincipalsOf(identity) : undefined;
+			const scope: SaveScope = (session) => ({
+				store: schedules,
+				channelFor: scheduleChannelFor,
+				prechecks,
+				holds: () => sessions().holds,
+				visibility: visibility(session),
+				principalOf,
+				target: personal,
+				conversations: session.agent
+					? () => ownConversations(session.agent?.name ?? "")
+					: undefined,
+			});
+			const scheduleTool = fixed("schedules", (session) =>
+				offered(session, () => {
+					const options = scope(session);
+					return schedulesExtension(
+						options,
+						session.homeChannel,
+						session.agent ? agentChannelOf : undefined,
+						session.speaker,
+						options.conversations,
+					);
+				}),
+			);
+			if (options.managedSaves)
+				checkSaves = () => {
+					if (
+						!(schedules instanceof PgScheduleStore) ||
+						!prechecks?.scriptRunner()?.approvalProvider ||
+						!services.find(RUNTIME)?.managedApprovals
+					)
+						throw new ConfigError(
+							"managed schedule saves require the built-in store, managed runtime and a versioned script provider",
+						);
+				};
 			// A reporter for an ops agent is the agent server's to connect.
 			const reporter =
 				options.errorReporter &&
@@ -273,6 +319,7 @@ export function modulesPlugin(options: ModulesOptions): RoundtablePlugin {
 						prechecks: () => prechecks,
 						holds: () => sessions().holds,
 						tiers: () => toolTiers,
+						saves: options.managedSaves ? scope : undefined,
 					}),
 				],
 				sessionTools: [
@@ -287,27 +334,7 @@ export function modulesPlugin(options: ModulesOptions): RoundtablePlugin {
 								(identity ? (await identity.owners()).length <= 1 : true),
 						}),
 					),
-					fixed("schedules", (session) =>
-						offered(session, () =>
-							schedulesExtension(
-								{
-									store: schedules,
-									channelFor: scheduleChannelFor,
-									...(prechecks ? { prechecks } : {}),
-									holds: () => sessions().holds,
-									visibility: visibility(session),
-									...(principalOf ? { principalOf } : {}),
-									target: personal,
-								},
-								session.homeChannel,
-								session.agent ? agentChannelOf : undefined,
-								session.speaker,
-								session.agent
-									? () => ownConversations(session.agent?.name ?? "")
-									: undefined,
-							),
-						),
-					),
+					options.managedSaves ? withScheduleSaves(scheduleTool) : scheduleTool,
 					fixed("delegate", (session) =>
 						offered(session, () =>
 							delegateExtension(
@@ -331,7 +358,7 @@ export function modulesPlugin(options: ModulesOptions): RoundtablePlugin {
  * Fires the schedules that fall due, and adds their slash commands. Registered apart from the
  * modules so a plugin list can start the scheduler after everything a fired schedule reaches.
  */
-export function schedulerPlugin(): RoundtablePlugin {
+export function schedulerPlugin(managedFirings?: true): RoundtablePlugin {
 	return {
 		name: "schedules",
 		setup: ({
@@ -345,8 +372,33 @@ export function schedulerPlugin(): RoundtablePlugin {
 		}) => {
 			const schedules = services.get(SCHEDULES);
 			const prechecks = services.find(PRECHECKS);
+			const approvals = () => {
+				const principals = services.find(IDENTITY);
+				const api = services.find(RUNTIME)?.managedApprovals;
+				if (
+					!(schedules instanceof PgScheduleStore) ||
+					!principals ||
+					!api ||
+					!(
+						services.get(BACKGROUND_TURNS) instanceof
+						ConversationBackgroundTurns
+					)
+				)
+					throw new ConfigError(
+						"managed scheduled turns require the built-in schedule store and background service, identity and managed runtime",
+					);
+				return {
+					store: schedules,
+					principals,
+					principalOf: legacyPrincipalsOf(principals),
+					api,
+					conversations,
+					surfaces,
+				};
+			};
 			const scheduler = new Scheduler({
 				store: schedules,
+				approvals: managedFirings ? approvals() : undefined,
 				standing: standingSchedules(services.find(TASK_LEDGER)),
 				runner: services.get(BACKGROUND_TURNS),
 				...(prechecks ? { prechecks } : {}),
