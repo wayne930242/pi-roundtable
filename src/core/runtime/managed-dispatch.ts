@@ -127,11 +127,13 @@ export class ManagedDispatch {
 		};
 		void (async () => {
 			try {
-				if (this.#controls.closed || !this.#waiting.has(retire)) return;
+				if (this.#controls.closed) return;
 				const { admission } = job.check;
 				if (!admission) return;
 				const lifetime = this.#authority.proofs.lifetime(admission);
-				if (lifetime) {
+				// A pre-attachment Stop has already retired the ticket. Still
+				// deliver its aborted signal to the queue, without a new hold.
+				if (lifetime && this.#waiting.has(retire)) {
 					releaseAdmission = lifetime.retain(admission);
 					if (typeof releaseAdmission !== "function") return;
 				}
