@@ -138,7 +138,8 @@ export class ConfirmationGate {
 		this.#holds = holds;
 		this.#owner = owner;
 		this.#addressee = owner;
-		this.#pending = pending;
+		// Partial releases annotate retained calls. Never mutate the store's snapshot or another gate's batch.
+		this.#pending = pending && structuredClone(pending);
 		this.#context = context;
 	}
 
