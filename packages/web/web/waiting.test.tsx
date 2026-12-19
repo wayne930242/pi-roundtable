@@ -272,8 +272,16 @@ test("in a room a waiting card out of view shows a chip that brings it back", as
 		await page.act(() => report(true));
 		expect(chip()).toBeNull();
 		await page.act(() => report(false));
-		expect(chip()?.textContent).toBe("1 card waiting for an answer");
-		await page.click(chip());
+		const button = chip();
+		if (!button) throw new Error("Missing waiting chip");
+		expect(button.textContent).toBe("1 card waiting for an answer");
+		// Both toast-in and button:active replace transform. Layout alone must center the chip.
+		const style = window.getComputedStyle(button);
+		expect(style.left).toBe(style.right);
+		expect(style.marginLeft).toBe("auto");
+		expect(style.marginRight).toBe("auto");
+		expect(style.width).toBe("fit-content");
+		await page.click(button);
 		const slot = page.container.querySelector<HTMLElement>('[data-card="c6"]');
 		expect(slot?.hasAttribute("data-lit")).toBe(true);
 		await page.act(() => report(true));
