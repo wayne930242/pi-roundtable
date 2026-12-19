@@ -66,6 +66,12 @@ interface StageRow {
 	tier: Tier;
 }
 
+interface ReservationCheck {
+	own?: string;
+	handoff?: boolean;
+	siblings?: ReadonlySet<string>;
+}
+
 /** Negative constraint only. Never enumerate another person's views, infer
  * termination from a failed rebind, or issue an approval from this check. */
 async function allowed(
@@ -73,7 +79,7 @@ async function allowed(
 	session: ChannelKey,
 	call: Match,
 	speaker: Speaker,
-	own?: string,
+	{ own, handoff, siblings }: ReservationCheck = {},
 ) {
 	const stages: StageRow[] =
 		await tx`SELECT id,requester,tier FROM approval_personal_stages
@@ -97,14 +103,15 @@ async function allowed(
 	if (!found) return false;
 	// Read the durable half last: publication atomically replaces the stage.
 	// Never use the visibility-filtered list, which is empty for a competitor.
-	for (const { binding } of await ledger.candidates(tx, session)) {
+	for (const { binding, key } of await ledger.candidates(tx, session)) {
 		const { audience, origin, payload } = binding;
-		if (
-			!audience.speakerOnly ||
-			!sameCall(match(payload.call), call) ||
-			binding.expiresAt <= Date.now()
-		)
+		if (binding.expiresAt <= Date.now() || !sameCall(match(payload.call), call))
 			continue;
+		// A handoff is not a new request from the speaker, even for an
+		// ordinary or temporarily invisible card. Calls first published in
+		// this same transaction still need their own independent decisions.
+		if (handoff && !siblings?.has(key.ref)) return false;
+		if (!audience.speakerOnly) continue;
 		personal = true;
 		if (
 			speaker.principalId !== origin.requester ||
@@ -124,11 +131,20 @@ async function allowed(
 export async function admitPublication(
 	tx: TransactionSQL,
 	binding: HoldBinding,
-	stage?: PersonalStage,
+	publication?: { stage?: PersonalStage; siblings: ReadonlySet<string> },
 ) {
 	const { call } = binding.payload;
+	const stage = publication?.stage;
 	await lock(tx, call.session);
-	if (!(await allowed(tx, call.session, match(call), call.speaker, stage?.id)))
+	if (
+		!(await allowed(tx, call.session, match(call), call.speaker, {
+			own: stage?.id,
+			// Reissue is an explicit action, not another originating handoff.
+			handoff:
+				!!publication && !!call.agent?.task && call.provenance === "handoff",
+			siblings: publication?.siblings,
+		}))
+	)
 		return false;
 	if (stage) {
 		const [removed] =
@@ -236,8 +252,9 @@ export class PersonalReservations {
 			const legacyVeto = () =>
 				this.gate.reservedForAnother(call.tool, input, actor);
 			if (legacyVeto()) return false;
+			const handoff = this.gate.taskHandoff;
 			const access = await managedTransaction(this.ports.database(), (tx) =>
-				allowed(tx, this.session, call, actor, own),
+				allowed(tx, this.session, call, actor, { own, handoff }),
 			);
 			if (!access || legacyVeto()) return false;
 			// An unidentified approver must not inherit the requesting turn's access.
@@ -262,7 +279,9 @@ export class PersonalReservations {
 		const admitted = await managedTransaction(sql, async (tx) => {
 			await lock(tx, session);
 			if (
-				!(await allowed(tx, session, op, speaker)) ||
+				!(await allowed(tx, session, op, speaker, {
+					handoff: this.gate.taskHandoff,
+				})) ||
 				this.gate.reservedForAnother(call.tool, call.input, speaker)
 			)
 				return false;

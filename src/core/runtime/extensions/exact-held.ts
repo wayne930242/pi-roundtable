@@ -152,6 +152,9 @@ export async function exactHeld(
 	const { toolName } = event;
 	const blockedHere = () =>
 		stop?.aborted ||
+		// The original turn cannot borrow a previous batch. An exact queue
+		// invocation, unlike a handoff, already owns its independent ticket.
+		(!source.invocationId && gate.blocksHandoff(toolName, input)) ||
 		gate.reservedForAnother(toolName, input, source.context.speaker());
 	if (event.parentToolCallId || toolName !== source.tool || blockedHere())
 		return blocked;

@@ -72,6 +72,7 @@ export class ConfirmationGate {
 	readonly #requests: GateRequests;
 	/** A task summary must not add calls to the batch awaiting a human answer. */
 	#preserving: HandoffCards | undefined;
+	#taskHandoff = false;
 	/** An earlier lookup stays stale even when the handoff has already ended. */
 	#handoffs = 0;
 	/** Who approved each call that is running, and on which card, by tool call id, until its result is back. */
@@ -166,6 +167,7 @@ export class ConfirmationGate {
 		this.#selectionId = selectionId;
 		this.#speaker = speaker;
 		const handoff = confirmed === "task-handoff";
+		this.#taskHandoff = handoff;
 		this.#lateSpender = byMessage && !handoff ? speaker : undefined;
 		this.#private = isPrivate;
 		this.#auto = handoff ? undefined : auto;
@@ -177,12 +179,22 @@ export class ConfirmationGate {
 		this.#requests.begin(confirmed, speaker, judged, byMessage);
 	}
 
+	/** A task handoff can have durable cards even without a legacy batch. */
+	get taskHandoff() {
+		return this.#taskHandoff;
+	}
+
+	blocksHandoff(tool: string, input: Record<string, unknown>) {
+		return this.#preserving?.blocks(tool, input) ?? false;
+	}
+
 	/** Only the current turn may offer automatic approval, never a queued decision. */
 	get automatic() {
 		return this.#preserving ? undefined : this.#auto;
 	}
 
 	endTurn(): void {
+		this.#taskHandoff = false;
 		this.#auto = undefined;
 		this.#preserving?.end();
 		this.#requests.end();
@@ -251,7 +263,7 @@ export class ConfirmationGate {
 	/** Returns the reason a call is held, or undefined to let it run. */
 	hold(tool: string, input: Record<string, unknown>): string | undefined {
 		if (this.reservedForAnother(tool, input, this.#speaker)) return RESERVED;
-		if (this.#preserving?.blocks(tool, input)) return PRIOR_HOLD;
+		if (this.blocksHandoff(tool, input)) return PRIOR_HOLD;
 		if (this.#requests.recovery(tool, input)) return RESERVED;
 		const needing = this.#needing(tool, input);
 		if (!needing || !("held" in needing)) return undefined;
@@ -284,7 +296,7 @@ export class ConfirmationGate {
 		if (this.reservedForAnother(tool, input, this.#speaker))
 			return { reason: RESERVED, refused: "held" };
 		const preserving = this.#preserving;
-		if (preserving?.blocks(tool, input))
+		if (this.blocksHandoff(tool, input))
 			return { reason: PRIOR_HOLD, refused: "held" };
 		const recovery = this.#requests.recovery(tool, input);
 		if (recovery)

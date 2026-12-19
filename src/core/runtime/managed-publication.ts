@@ -21,6 +21,7 @@ export async function publishStage(
 	const { store } = controls;
 	const committed = await controls.transaction(async (tx) => {
 		const inserted = [];
+		const siblings = new Set<string>();
 		for (const captured of calls) {
 			if (retired(captured)) continue;
 			const legacy = await authority.sessions.legacyFence(captured.binding);
@@ -28,7 +29,10 @@ export async function publishStage(
 			const proven = await authority.publish(tx, captured, signal);
 			if (
 				!proven ||
-				!(await admitPublication(tx, captured.binding, captured.reservation)) ||
+				!(await admitPublication(tx, captured.binding, {
+					stage: captured.reservation,
+					siblings,
+				})) ||
 				!legacy()
 			)
 				continue;
@@ -38,6 +42,7 @@ export async function publishStage(
 			);
 			if (!op && retired(captured)) continue;
 			if (!op) throw new InvalidOperation();
+			siblings.add(op.key.ref);
 			inserted.push({ op, captured, current, legacy });
 		}
 		// Per-call withdrawal is not an origin failure. A denied source, reset
