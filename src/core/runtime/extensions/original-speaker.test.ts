@@ -147,6 +147,19 @@ describe("the original requester, not an owner or substitute", () => {
 		expect(mayApprove(tiers, owner, ordinary)).toBe(true);
 	});
 
+	test("an unidentified or system speaker needs a fresh request, not an owner's yes", async () => {
+		for (const speaker of [undefined, { ...owner, principalId: "system" }]) {
+			const gate = make();
+			start(gate, speaker);
+			const result = await decide(gate, speaker);
+			expect(result.refused).toBe("held");
+			expect(result.reason).toContain("fresh request");
+			expect(result.reason).not.toContain("make the same call");
+			expect(gate.releasable(owner)?.calls).toEqual([]);
+			expect(gate.releasable(speaker)?.calls).toEqual([]);
+		}
+	});
+
 	test("a partial approval and another speaker's new hold do not reassign an old or unidentified request", async () => {
 		for (const principal of [sam.principalId, undefined]) {
 			const plain = { tool: "ordinary", input: "{}", action: "ordinary" };
