@@ -2017,6 +2017,10 @@ dialog.palette .sheet-body {
 	grid-template-columns: minmax(18rem, 22rem) minmax(0, 1fr);
 }
 
+.split[data-single] {
+	grid-template-columns: minmax(0, 1fr);
+}
+
 .split-list {
 	min-height: 0;
 	overflow-y: auto;

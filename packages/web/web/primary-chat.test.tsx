@@ -199,7 +199,8 @@ test("the workspace menu keeps management but offers work instead of a roster or
 	await boot();
 	expect(store.getState().focus).toBe(guide.key);
 	expect(window.location.pathname).toBe("/app/");
-	expect(find(".split-list, .rail, .tabbar, .topbar")).toBeNull();
+	expect(!!find(".split-list")).toBe(true);
+	expect(!!find(".chat-list, .room-list, .rail, .tabbar, .topbar")).toBe(false);
 	expect(find(".room-head h1")?.textContent).toBe("Current guide");
 	expect(find(".room-head svg")).not.toBeNull();
 	expect(find(".composer textarea")).not.toBeNull();

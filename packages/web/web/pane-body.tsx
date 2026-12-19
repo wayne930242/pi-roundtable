@@ -24,9 +24,38 @@ import {
 import { Failure } from "./components/states.tsx";
 import { translate as t } from "./lib/messages.ts";
 import { PAGE_ROUTES } from "./lib/page-routes.ts";
+import { PrimaryStatus, useTaskStatus } from "./lib/task-status.ts";
 import { useWorkVisit } from "./lib/work-return.ts";
 import { MorePage } from "./pages/more.tsx";
 import { RoomsPage } from "./pages/rooms.tsx";
+
+export function PrimaryRoom({
+	roomKey,
+	items,
+	wide,
+}: {
+	roomKey: string;
+	items: readonly NavItem[];
+	wide: boolean;
+}) {
+	const work = useWorkVisit();
+	const cards = useTaskStatus(!!work);
+	const room = <RoomPage key={roomKey} roomKey={roomKey} primary={items} />;
+	if (!work) return room;
+	// Keep the composer mounted when the drawer gives way to the rail.
+	return (
+		<PrimaryStatus.Provider value={cards}>
+			<div className="split" data-single={!wide || undefined}>
+				{wide ? (
+					<div className="split-list">
+						<TaskBoardPage routeKey={undefined} rail={{ current: roomKey }} />
+					</div>
+				) : null}
+				<div className="split-detail">{room}</div>
+			</div>
+		</PrimaryStatus.Provider>
+	);
+}
 
 /** What the open pane shows in the column: the page the route names, the closed notice for an account that is no owner, or the step the gate owes. */
 export function PaneBody(props: {

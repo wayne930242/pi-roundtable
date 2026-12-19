@@ -1,5 +1,6 @@
 import {
 	useCallback,
+	useContext,
 	useEffect,
 	useLayoutEffect,
 	useMemo,
@@ -36,7 +37,7 @@ import {
 } from "./task-board-model.ts";
 import { rememberClosing, useKnownClosing } from "./task-closings.ts";
 import { type TaskGrant, useGrant } from "./task-grant.ts";
-import { useTaskStatus } from "./task-status.ts";
+import { PrimaryStatus, useTaskStatus } from "./task-status.ts";
 import {
 	allowsNewConversation,
 	matchesTarget,
@@ -232,7 +233,12 @@ export function useTaskBook(
 	const accepted = snapshot?.grant;
 	// A direct room is not the coordinator. Its sidebar needs task status only
 	// after the workspace listing itself has been authorized for this login.
-	const cards = useTaskStatus(!denied && (!rail || accepted === grant));
+	const primary = useContext(PrimaryStatus);
+	const shared = primary !== undefined;
+	const local = useTaskStatus(
+		!shared && !denied && (!rail || accepted === grant),
+	);
+	const cards = primary ?? local;
 	const { version } = useLive();
 	const [revision, setRevision] = useState(0);
 	const refresh = useCallback(() => setRevision((n) => n + 1), []);
@@ -242,7 +248,8 @@ export function useTaskBook(
 			if (
 				frame.type === "changed" ||
 				frame.type === "room_changed" ||
-				frame.type === "list_changed"
+				frame.type === "list_changed" ||
+				(shared && frame.type === "task_status_changed")
 			)
 				refresh();
 		}
@@ -250,10 +257,11 @@ export function useTaskBook(
 		return () => {
 			frameListeners.delete(invalidate);
 		};
-	}, [refresh]);
+	}, [refresh, shared]);
+	// The primary snapshot loads alongside the list. Refresh on its frame, not on first paint.
 	const cause = useMemo(
-		() => ({ cards, revision, version }),
-		[cards, revision, version],
+		() => ({ cards: local, revision, version }),
+		[local, revision, version],
 	);
 	const listed = useMemo(
 		() => visibleTasks(snapshot, board?.revocations),

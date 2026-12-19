@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
 import type { NavItem } from "../app-chrome.tsx";
 import { PageCharacter } from "../components/character.tsx";
 import { Composer } from "../components/composer.tsx";
@@ -25,7 +25,7 @@ import { askRoomConfirm } from "../lib/room-confirm.ts";
 import { beginRoomListing } from "../lib/rooms-sync.ts";
 import { hrefFor, navigate } from "../lib/router.ts";
 import { useConnection } from "../lib/socket.ts";
-import { useTaskStatus } from "../lib/task-status.ts";
+import { PrimaryStatus } from "../lib/task-status.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 
 // A group room is a council: its view, with the round table's drawing, is read only when one opens.
@@ -64,7 +64,7 @@ export function RoomPage({
 	const connection = useConnection();
 	const config = useConfig();
 	const workspace = !!primary && config.app?.taskWorkspace === true;
-	const tasks = useTaskStatus(workspace);
+	const tasks = useContext(PrimaryStatus);
 	if (primary) installPrimaryStyle();
 	const room = useSelector((state) => state.rooms[roomKey]);
 	const listed = useSelector((state) => state.listed);
