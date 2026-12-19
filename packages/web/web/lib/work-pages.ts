@@ -213,9 +213,12 @@ export function useWorkPages(
 		[board, needle, past],
 	);
 	const change = useMemo(() => ({ cause, depth }), [cause, depth]);
+	// The task book refreshes the unfiltered first page. Its new snapshot
+	// starts the continuations; the frame itself still has the old cursor.
+	const unfiltered = useMemo(() => ({ depth }), [depth]);
 	const ledger = usePages<TasksView>(
 		grant,
-		change,
+		needle ? change : unfiltered,
 		first ? listing : undefined,
 		needle,
 		needle ? undefined : first,

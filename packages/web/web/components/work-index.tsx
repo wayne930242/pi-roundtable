@@ -203,11 +203,11 @@ export function WorkIndex({
 	const ready = useRef(false);
 	// A detail can remain open while its parent listing loses access. Check
 	// again when the viewer returns to that index, not on every failed read.
-	const retryOnMount = useRef(pages.failed);
+	const retryOnMount = useRef(pages.failed ? retry : undefined);
 	useLayoutEffect(() => {
-		if (retryOnMount.current) pages.refresh();
-		retryOnMount.current = false;
-	}, [pages.refresh]);
+		retryOnMount.current?.();
+		retryOnMount.current = undefined;
+	}, []);
 	useLayoutEffect(() => {
 		const box = index.current;
 		if (!memory || !box || ready.current || pages.busy) return;
