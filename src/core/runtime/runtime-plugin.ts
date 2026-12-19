@@ -29,7 +29,10 @@ import {
 	RUNTIME,
 } from "../plugin-api/services.ts";
 import { RUNNER } from "../runner/runner-port.ts";
-import { approvalOperationsMigration } from "./approval-migration.ts";
+import {
+	approvalOperationsMigration,
+	approvalStagesMigration,
+} from "./approval-migration.ts";
 import {
 	BRIDGE_MEMORY_FIX,
 	bridgeMemoryProblem,
@@ -154,6 +157,7 @@ export function runtimePlugin(
 		migrations: [
 			...PendingConfirmationStore.migrations(),
 			approvalOperationsMigration,
+			approvalStagesMigration,
 		],
 		provides: [RUNTIME],
 		preflight: async () => {

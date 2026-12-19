@@ -181,7 +181,13 @@ describeDb("runtime migration from channel holds", () => {
 			const plugin = runtimePlugin(options());
 			const upgrade = await runMigrations(db.sql, [plugin]);
 			expect(await legacy.load("room:a")).toEqual(held);
-			expect(upgrade.applied).toEqual(["runtime/approval-operations-v1"]);
+			expect(upgrade.applied).toEqual([
+				"runtime/approval-operations-v1",
+				"runtime/approval-personal-stages-v1",
+			]);
+			expect(await db.sql`SELECT * FROM approval_personal_stages`).toHaveLength(
+				0,
+			);
 			expect(await db.sql`SELECT * FROM approval_operations`).toHaveLength(0);
 			expect((await runMigrations(db.sql, [plugin])).applied).toEqual([]);
 		} finally {
@@ -201,6 +207,7 @@ describe("the runtime plugin", () => {
 			"held-actions-speaker-hold",
 			"held-actions-principal",
 			"approval-operations-v1",
+			"approval-personal-stages-v1",
 		]);
 		expect(plugin.provides?.map((key) => key.id)).toEqual([
 			"roundtable.runtime",

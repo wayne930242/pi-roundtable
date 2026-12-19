@@ -19,6 +19,7 @@ import { pinned } from "./managed-leases.ts";
 import { ManagedOrigins } from "./managed-origin.ts";
 import { publishStage } from "./managed-publication.ts";
 import { present, type RecordOfCall } from "./managed-record.ts";
+import { admitPublication } from "./managed-reservations.ts";
 import type { SessionOwner } from "./managed-session.ts";
 
 type Answer = Parameters<ManagedApprovals["decide"]>[1];
@@ -421,6 +422,8 @@ export class ManagedRuntime implements ManagedApprovals {
 				fresh = await this.#authority.renew(tx, row, event, auth);
 				return (
 					!!fresh &&
+					(await admitPublication(tx, row.binding)) &&
+					fresh.current() &&
 					!policy.supersede?.aborted &&
 					this.#authority.current(predecessor.binding, auth.source)
 				);

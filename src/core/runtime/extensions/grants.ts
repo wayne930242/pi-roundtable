@@ -25,6 +25,10 @@ export class Grants {
 		}
 	}
 
+	exact(toolCallId: string) {
+		return this.#scope.getStore()?.has(toolCallId) === true;
+	}
+
 	get(toolCallId: string): Grant | undefined {
 		return (
 			this.#scope.getStore()?.get(toolCallId) ?? this.#grants.get(toolCallId)

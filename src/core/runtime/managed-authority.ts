@@ -16,6 +16,7 @@ import {
 	mayDecide,
 	type RecordOfCall,
 } from "./managed-record.ts";
+import { allowedActor } from "./managed-reservations.ts";
 import { ManagedSessions, type SessionOwner } from "./managed-session.ts";
 import { ManagedTools, type RegisteredSource } from "./managed-tools.ts";
 
@@ -179,6 +180,19 @@ export class ManagedAuthority {
 			(event.kind === "stop" || event.kind === "control"
 				? access.stop === true
 				: mayDecide(binding, actor, access));
+		if (!current()) return;
+		// An earlier ordinary approval is not a second route around a newer
+		// personal request. Independent Stop and receipt rights are unchanged.
+		if (
+			!binding.audience.speakerOnly &&
+			(event.kind === "dispatch" ||
+				event.kind === "effect" ||
+				event.kind === "reissue" ||
+				(op.phase === "open" &&
+					(event.kind === "read" || event.kind === "decide"))) &&
+			!(await allowedActor(tx, binding.payload.call, actor))
+		)
+			return;
 		if (current()) return { actor, access, source, current };
 	}
 }

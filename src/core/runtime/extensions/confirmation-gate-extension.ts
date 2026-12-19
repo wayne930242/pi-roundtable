@@ -1,5 +1,6 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type { ToolTurn } from "../../plugin-api/define.ts";
+import type { PersonalReservations } from "../managed-reservations.ts";
 import type { PromptSlot } from "../prompt-slot.ts";
 import type { ConfirmationGate, HoldTurn } from "./confirmation-gate.ts";
 import { type ExactSource, exactHeld } from "./exact-held.ts";
@@ -13,6 +14,7 @@ export function confirmationGateExtension(
 	slot?: PromptSlot,
 	turnOf?: (signal: AbortSignal) => ToolTurn,
 	exact?: ExactSource | ((tool: string) => ExactSource | undefined),
+	reservations?: PersonalReservations,
 ): ExtensionFactory {
 	return (pi) => {
 		/** Calls a card's approval released, until their results are back. */
@@ -31,27 +33,37 @@ export function confirmationGateExtension(
 			// A tool call id the model reused must not inherit an earlier call's approval.
 			gate.finish(event.toolCallId);
 			approved.delete(event.toolCallId);
-			const prompts = slot?.prompts;
+			const available = reservations
+				? () => reservations.permits(event.toolName, event.input)
+				: undefined;
+			const prompts = slot?.guardedPrompts(available);
 			let ask: Parameters<ConfirmationGate["review"]>[2];
 			if (prompts && slot) {
 				ask = { prompts, asker: slot.asker };
 				if (ctx.signal) ask.signal = ctx.signal;
 			}
-			const turn: HoldTurn | undefined = turnOf
-				? { toolTurn: turnOf, ...(ctx.signal ? { signal: ctx.signal } : {}) }
-				: undefined;
-			let decision: Awaited<ReturnType<ConfirmationGate["decide"]>>;
+			const unavailable = {
+				block: true,
+				reason: "The held operation is unavailable. It did not run.",
+			};
 			const managed =
 				typeof exact === "function" ? exact(event.toolName) : exact;
+			if (!managed?.invocationId && available && !(await available()))
+				return unavailable;
+			const turn: HoldTurn | undefined = turnOf
+				? {
+						toolTurn: turnOf,
+						available,
+						...(ctx.signal ? { signal: ctx.signal } : {}),
+					}
+				: undefined;
+			let decision: Awaited<ReturnType<ConfirmationGate["decide"]>>;
 			if (managed && event.toolName === managed.tool) {
 				try {
 					return await exactHeld(gate, managed, event, ctx.signal);
 				} catch {
 					// Never include a server proof, database error or adapter diagnostic in model input.
-					return {
-						block: true,
-						reason: "The held operation is unavailable. It did not run.",
-					};
+					return unavailable;
 				}
 			}
 			try {
@@ -74,6 +86,7 @@ export function confirmationGateExtension(
 			}
 			const { reason, approvedOnCard, approvedBy, approvedPrompt, refused } =
 				decision;
+			if (!reason && available && !(await available())) return unavailable;
 			if (approvedOnCard) approved.add(event.toolCallId);
 			if (!reason && (approvedBy || approvedPrompt))
 				gate.grant(event.toolCallId, {

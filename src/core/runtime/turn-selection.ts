@@ -13,7 +13,7 @@ import type { ToolTiers } from "./tool-tiers.ts";
 import { turnTools } from "./turn-tools.ts";
 
 /** Select at the speaker's tier and record memory use before the runtime publishes the turn. */
-export function selectTurn(
+export async function selectTurn(
 	request: TurnRequest,
 	conversation: TurnConversation,
 	channelSession: ChannelSession,
@@ -25,9 +25,17 @@ export function selectTurn(
 	const { session } = channelSession;
 	const yolo = turnYolo(options, request);
 	// What this turn's message may release: a held call that named approvers is theirs alone.
-	const pending = request.confirmed
+	let pending = request.confirmed
 		? gate.releasable(request.speaker)
 		: gate.pending();
+	const reservations = channelSession.managed?.installations.reservations;
+	if (reservations && request.confirmed && pending) {
+		const calls = pending.calls;
+		const permitted = await Promise.all(
+			calls.map((call) => reservations.permitsCall(call, request.speaker)),
+		);
+		pending = { ...pending, calls: calls.filter((_, i) => permitted[i]) };
+	}
 	const tools = session.getAllTools();
 	const registered = new Set(tools.map((tool) => tool.name));
 	const isolated = isTodoChannel(request.channel);
@@ -122,6 +130,7 @@ export function selectTurn(
 				conversation.visibility === "private",
 				yolo?.approve,
 				request.byMessage === true,
+				pending?.calls,
 			);
 			if (request.confirmed && pending && pending.calls.length > 0) {
 				options.logger.info(

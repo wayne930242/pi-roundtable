@@ -76,6 +76,8 @@ export interface ExactSource {
 	beforeEffect?(): Promise<boolean>;
 	/** A successfully inspected call with no hold may run normally on its originating turn. */
 	original?: OriginalCalls;
+	/** Final reservation fence after asynchronous original-turn policy checks. */
+	available?(input: ExactEvidence["input"]): Promise<boolean>;
 	/** Only a live originating turn may authorize an automatic effect. */
 	auto?(input: ExactEvidence["input"]): Promise<(() => boolean) | undefined>;
 }
@@ -179,7 +181,12 @@ export async function exactHeld(
 		source.original.prepare(toolName, event.toolCallId, input, async (run) => {
 			unheld = false;
 			await inspect();
-			if (!unheld || stop?.aborted) throw new InvalidOperation();
+			if (
+				!unheld ||
+				(source.available && !(await source.available(input))) ||
+				stop?.aborted
+			)
+				throw new InvalidOperation();
 			return run();
 		});
 		return undefined;

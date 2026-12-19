@@ -1,5 +1,21 @@
 import type { Migration } from "../db/migrations.ts";
 
+/** The provisional index carries neither an approval nor the tool input.
+ * Every entry needs a live backend pin. It need not survive a server crash. */
+export const approvalStagesMigration: Migration = {
+	name: "approval-personal-stages-v1",
+	async up(sql) {
+		await sql`CREATE UNLOGGED TABLE IF NOT EXISTS approval_personal_stages (
+			id uuid PRIMARY KEY,
+			operation text NOT NULL,
+			requester text NOT NULL,
+			tier text NOT NULL CHECK (tier IN ('member','admin','owner')),
+			expires_at timestamptz NOT NULL
+		)`;
+		await sql`CREATE INDEX IF NOT EXISTS approval_personal_operation ON approval_personal_stages (operation)`;
+	},
+};
+
 /** Separate from the replaceable channel snapshot. No legacy row identifies
  * an occurrence, proves its audience or carries its execution binding. */
 export const approvalOperationsMigration: Migration = {
@@ -42,5 +58,8 @@ export const approvalOperationsMigration: Migration = {
 		await sql`CREATE UNIQUE INDEX IF NOT EXISTS approval_invocations ON approval_operations ((decision->>'invocationId'))`;
 		await sql`CREATE UNIQUE INDEX IF NOT EXISTS approval_stops ON approval_operations ((stop->>'requestId'))`;
 		await sql`CREATE INDEX IF NOT EXISTS approval_pending ON approval_operations (source,source_version,scope_id,expires_at) WHERE phase='open'`;
+		// A standalone ledger install includes staging. Already installed hosts
+		// receive the same idempotent DDL via its own migration id.
+		await approvalStagesMigration.up(sql);
 	},
 };

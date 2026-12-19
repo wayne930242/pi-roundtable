@@ -185,7 +185,7 @@ export class PiAgentRuntime implements AgentRuntime {
 			request.agent !== undefined,
 			channelSession.runner,
 		);
-		const selection = selectTurn(
+		const selection = await selectTurn(
 			request,
 			conversation,
 			channelSession,

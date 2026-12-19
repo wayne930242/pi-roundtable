@@ -8,6 +8,7 @@ import {
 	type Stage,
 } from "./managed-origin.ts";
 import type { RecordOfCall } from "./managed-record.ts";
+import { admitPublication } from "./managed-reservations.ts";
 
 export async function publishStage(
 	stage: Stage,
@@ -23,7 +24,11 @@ export async function publishStage(
 		for (const captured of calls) {
 			if (retired(captured)) continue;
 			const current = await authority.publish(tx, captured, signal);
-			if (!current) continue;
+			if (
+				!current ||
+				!(await admitPublication(tx, captured.binding, captured.reservation))
+			)
+				continue;
 			const op = await store.publish(tx, captured.binding, async () =>
 				current(),
 			);
