@@ -97,6 +97,8 @@ async function fixture() {
 		speaker: requester,
 		speech: false,
 		declines: 0,
+		normalize: (items: string[]) => items,
+		failStart: false,
 		before: async (_input: unknown) => {},
 		block: false,
 		effect: async (_turn: ToolTurn) => {},
@@ -164,6 +166,8 @@ async function fixture() {
 		admits: () => state.admitted,
 		observe: (event) => {
 			audit.push(`${event.type}:${event.toolCallId}`);
+			if (event.type === "tool_execution_start" && state.failStart)
+				throw new Error("observer unavailable");
 		},
 		capture: (hold) => {
 			held.push(hold);
@@ -179,6 +183,17 @@ async function fixture() {
 		noContextFiles: true,
 		extensionFactories: [
 			{ name: tool.session.name, factory: scopedCalls(factory) },
+			(pi) => {
+				pi.on("tool_call", (event) => {
+					if (
+						event.toolName === name &&
+						"items" in event.input &&
+						Array.isArray(event.input.items)
+					) {
+						event.input.items = state.normalize(event.input.items);
+					}
+				});
+			},
 			confirmationGateExtension(
 				gate,
 				undefined,
@@ -317,6 +332,51 @@ function approve(hold: ExactHold) {
 	if (!approval) throw new Error("approval refused");
 	return approval;
 }
+
+test("replay compares effective arguments at the gate after earlier hooks normalize them", async () => {
+	const f = await fixture();
+	f.state.normalize = (items) => items.map((item) => item.toUpperCase());
+	const approved = approve(await f.issue());
+	expect((await approved.run(new AbortController().signal)).status).toBe(
+		"succeeded",
+	);
+	expect(f.effects.map((effect) => effect.items)).toEqual([["A", "B"]]);
+});
+
+test("a later hook cannot repair a mismatch at the gate", async () => {
+	const f = await fixture();
+	const approved = approve(await f.issue());
+	f.state.normalize = () => ["different"];
+	f.state.before = async (input) => {
+		if (input && typeof input === "object")
+			Object.assign(input, { items: ["a", "b"] });
+	};
+	expect((await approved.run(new AbortController().signal)).status).toBe(
+		"stale",
+	);
+	expect(f.effects).toHaveLength(0);
+});
+
+test("an observer failing during start still sees a matching end without an effect", async () => {
+	const f = await fixture();
+	const approved = approve(await f.issue());
+	f.state.failStart = true;
+	expect((await approved.run(new AbortController().signal)).status).toBe(
+		"unknown",
+	);
+	expect(f.audit).toEqual([
+		`tool_execution_start:${approved.callId}`,
+		`tool_execution_end:${approved.callId}`,
+	]);
+	expect(f.hooks.slice(-2)).toEqual([
+		`start:${approved.callId}`,
+		`end:${approved.callId}`,
+	]);
+	expect(f.effects).toHaveLength(0);
+	expect((await approved.run(new AbortController().signal)).status).toBe(
+		"spent",
+	);
+});
 
 test("changed target, provider, speaker, live authority or tool availability fences the queued decision", async () => {
 	const f = await fixture();
