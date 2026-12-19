@@ -321,7 +321,7 @@ for (const [personalReport, reason] of [
 	["wrong", "not 1"],
 	["auto", "automatic"],
 ] as const) {
-	test(`personal press: the contract catches a ${personalReport} report`, async () => {
+	test(`personal press: the contract catches this report: ${personalReport}`, async () => {
 		const failures = await checkSurfaceContract(async () => {
 			const { owner: _owner, ...subject } = memoryChat({ personalReport });
 			return { ...subject, privateOnly: personalReport === "auto" };
@@ -349,7 +349,7 @@ test("personal press: a surface without prompts has no button to press", async (
 test("the contract skips the speaker-only check for a surface that does not declare it", async () => {
 	expect(
 		await checkSurfaceContract(async () => ({
-			...memoryChat({ ignoresSpeakerOnly: true }),
+			...memoryChat({ ignoresSpeakerOnly: true, personalReport: "missing" }),
 			speakerOnly: false,
 		})),
 	).toEqual([]);

@@ -101,6 +101,7 @@ function webSubject(person: string, tier: Tier, roles: string[]) {
 		},
 		// Every web conversation is private to its person, so a name in `approvers` changes nothing.
 		privateOnly: true,
+		speakerOnly: true,
 		approver: {
 			principalId: "ned",
 			join: async () => {
