@@ -7,7 +7,6 @@ import { type FileDir, isFileId, safeName } from "../app/files.ts";
 import type { RoomLog } from "../app/room-log.ts";
 import { viewerOfSocket } from "../app/socket.ts";
 import type { AppSocket, Sockets } from "../app/sockets.ts";
-import { SVG_HEAD_BYTES } from "../app/svg.ts";
 import { imageTypeOf, keptType } from "../app/uploads.ts";
 import type {
 	HostCard,
@@ -114,6 +113,8 @@ export class HostRoomsService implements HostRooms {
 	readonly #options: HostRoomsOptions;
 	/** One delivery at a time per room, so frames of quick changes arrive in the order they were made. */
 	readonly #chains = new Map<string, Promise<void>>();
+	/** A pending recheck is not a denial. Earlier frames wait for it too. */
+	readonly #refreshing = new Map<string, Promise<unknown>>();
 
 	constructor(options: HostRoomsOptions) {
 		this.#options = options;
@@ -306,6 +307,7 @@ export class HostRoomsService implements HostRooms {
 		this.#chain(room, async () => {
 			const stored = await this.#options.cards.get(room, id);
 			if (!stored) return;
+			await this.#ready(room);
 			const targets: AppSocket[] = [];
 			this.#options.sockets.each(
 				(connection) => this.#options.sockets.reaches(connection, { room }),
@@ -315,12 +317,10 @@ export class HostRoomsService implements HostRooms {
 				const viewer = viewerOfSocket(connection);
 				const access = await this.#options.access.of(viewer, room);
 				if (!access) continue;
+				const card = await cardView(viewer, found, access, stored);
+				await this.#ready(room);
 				this.#options.sockets.deliver(
-					{
-						type: "host_card",
-						room,
-						card: await cardView(viewer, found, access, stored),
-					},
+					{ type: "host_card", room, card },
 					{ connection, audience: { room } },
 				);
 			}
@@ -366,11 +366,14 @@ export class HostRoomsService implements HostRooms {
 			return;
 		}
 		const { kind } = this.#found(room);
-		// The followers are asked again first, so only those who still read the room are told to look again.
-		this.#chain(room, async () => {
-			await this.#options.access.forget({ room });
-			this.#deliver(room, { type: "room_changed", room }, false);
+		// Revoke pending grants now, even while an earlier card is waiting on buttons.
+		// Only delivery waits for both the previous frame and the followers' fresh grants.
+		const refreshed = this.#options.access.forget({ room }).finally(() => {
+			if (this.#refreshing.get(room) === refreshed)
+				this.#refreshing.delete(room);
 		});
+		this.#refreshing.set(room, refreshed);
+		this.#deliver(room, { type: "room_changed", room });
 		this.#listChanged(kind.kind);
 	}
 
@@ -393,13 +396,17 @@ export class HostRoomsService implements HostRooms {
 		);
 	}
 
+	/** Another change may supersede the grant while the previous lookup is pending. */
+	async #ready(room: string): Promise<void> {
+		while (this.#refreshing.has(room)) await this.#refreshing.get(room);
+	}
+
 	/** Puts a frame of a room on the sockets that follow it and may read it now, in order after earlier ones. */
-	#deliver(room: string, frame: ServerFrame, queued = true): void {
-		const send = async () => {
+	#deliver(room: string, frame: ServerFrame): void {
+		this.#chain(room, async () => {
+			await this.#ready(room);
 			this.#options.sockets.deliver(frame, { room });
-		};
-		if (queued) this.#chain(room, send);
-		else send().catch(() => undefined);
+		});
 	}
 
 	#chain(room: string, step: () => Promise<void>): void {

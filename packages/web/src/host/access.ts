@@ -46,7 +46,7 @@ export class HostAccess implements HostRoomAccess {
 		rooms: ReadonlySet<string>;
 	}>();
 	readonly #listeners = new Set<(where: ChangedAccess) => void>();
-	readonly #inflight = new Map<string, Promise<RoomAccess | undefined>>();
+	readonly #inflight = new Map<string, Promise<Entry | undefined>>();
 	readonly #ttl: number;
 	#timer: ReturnType<typeof setInterval> | undefined;
 
@@ -77,6 +77,7 @@ export class HostAccess implements HostRoomAccess {
 		clearInterval(this.#timer);
 		this.#timer = undefined;
 		this.#memo.clear();
+		this.#inflight.clear();
 		this.#watches.clear();
 	}
 
@@ -107,7 +108,8 @@ export class HostAccess implements HostRoomAccess {
 		const key = HostAccess.#key(viewer.principalId, room);
 		const found = this.#memo.get(key);
 		if (found && this.#now() - found.at <= this.#ttl) return found.access;
-		return this.#ask(viewer, room);
+		const entry = await this.#ask(viewer, room);
+		return this.#memo.get(key) === entry ? entry?.access : undefined;
 	}
 
 	async read(viewer: Viewer, room: ChannelKey): Promise<boolean> {
@@ -126,15 +128,26 @@ export class HostAccess implements HostRoomAccess {
 		);
 	}
 
-	#ask(viewer: Viewer, room: string): Promise<RoomAccess | undefined> {
+	/** A missing entry is a superseded query, not a refusal by the kind. Register
+	 * the query before calling the host, which can itself announce a change. */
+	#ask(viewer: Viewer, room: string): Promise<Entry | undefined> {
 		const key = HostAccess.#key(viewer.principalId, room);
 		const running = this.#inflight.get(key);
 		if (running) return running;
-		const answer = (async () => {
-			const access = await this.lookup(viewer, room);
-			this.#memo.set(key, { at: this.#now(), access });
-			return access;
-		})().finally(() => this.#inflight.delete(key));
+		const answer: Promise<Entry | undefined> = Promise.resolve().then(
+			async () => {
+				if (this.#inflight.get(key) !== answer) return;
+				try {
+					const access = await this.lookup(viewer, room);
+					if (this.#inflight.get(key) !== answer) return;
+					const entry = { at: this.#now(), access };
+					this.#memo.set(key, entry);
+					return entry;
+				} finally {
+					if (this.#inflight.get(key) === answer) this.#inflight.delete(key);
+				}
+			},
+		);
 		this.#inflight.set(key, answer);
 		return answer;
 	}
@@ -154,23 +167,27 @@ export class HostAccess implements HostRoomAccess {
 		}
 	}
 
-	/** Re-asks for every followed room whose answer is older than `olderThan`. */
-	#refresh(olderThan: number): Promise<unknown> {
+	/** A targeted refresh must not wait on another room's or person's lookup. */
+	#refresh(olderThan: number, where: ChangedAccess = {}): Promise<unknown> {
 		const asks: Promise<unknown>[] = [];
 		this.#options.sockets.each(
-			(connection) => connection.subscriptions.size > 0,
+			(connection) =>
+				connection.subscriptions.size > 0 &&
+				(where.principalId === undefined ||
+					where.principalId === connection.principal.id),
 			(connection) => {
 				const viewer = viewerOfSocket(connection);
 				for (const room of [...connection.subscriptions]) {
-					const found = this.#memo.get(
-						HostAccess.#key(viewer.principalId, room),
-					);
+					if (where.room !== undefined && room !== where.room) continue;
+					const key = HostAccess.#key(viewer.principalId, room);
+					const found = this.#memo.get(key);
 					if (found && this.#now() - found.at < olderThan) continue;
 					asks.push(
-						this.#ask(viewer, room).then((access) => {
-							if (access) return;
+						this.#ask(viewer, room).then((entry) => {
+							if (!entry || entry.access || this.#memo.get(key) !== entry)
+								return;
 							// The person lost the room: stop following it and tell their page.
-							connection.subscriptions.delete(room);
+							if (!connection.subscriptions.delete(room)) return;
 							if (connection.focus === room) connection.focus = undefined;
 							this.#options.revoked?.(connection, room);
 						}),
@@ -198,14 +215,18 @@ export class HostAccess implements HostRoomAccess {
 				continue;
 			this.#watches.delete(watch);
 		}
-		for (const listener of this.#listeners) listener(where);
-		for (const key of [...this.#memo.keys()]) {
+		for (const key of new Set([
+			...this.#memo.keys(),
+			...this.#inflight.keys(),
+		])) {
 			const [principalId, room] = key.split("\u0000");
 			if (where.room !== undefined && room !== where.room) continue;
 			if (where.principalId !== undefined && principalId !== where.principalId)
 				continue;
 			this.#memo.delete(key);
+			this.#inflight.delete(key);
 		}
-		return this.#refresh(0);
+		for (const listener of this.#listeners) listener(where);
+		return this.#refresh(0, where);
 	}
 }

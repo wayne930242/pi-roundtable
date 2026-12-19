@@ -337,6 +337,51 @@ for (const operation of [
 	});
 }
 
+test("only a matching change rechecks a follower and interrupts their room watch", async () => {
+	const f = await fixture();
+	const delivery = await blockDelivery(f);
+	const watch = f.access.watchRead("bea", new Set([ROOM]));
+	let lookups = 0;
+	f.state.beforeRead = async () => {
+		lookups++;
+	};
+	try {
+		f.registry.rooms.accessChanged("ada");
+		f.registry.rooms.changed("app:board.private2");
+		await new Promise<void>((done) => setImmediate(done));
+		expect([watch.veto(), lookups]).toEqual([false, 0]);
+		f.registry.rooms.changed(ROOM);
+		expect(watch.veto()).toBe(true);
+	} finally {
+		watch.close();
+		delivery.resume();
+	}
+	await delivery.changed;
+	expect(lookups).toBe(1);
+});
+
+test("a follower still entitled to the earlier card keeps it when the recheck is slower than buttons", async () => {
+	const f = await fixture();
+	const delivery = await blockDelivery(f);
+	const held = Promise.withResolvers<void>();
+	const entered = Promise.withResolvers<void>();
+	f.state.beforeRead = () => {
+		entered.resolve();
+		return held.promise;
+	};
+	try {
+		f.registry.rooms.changed(ROOM);
+		delivery.resume();
+		await entered.promise;
+		// Let the older buttons finish while the follower's new read is pending.
+		await new Promise<void>((done) => setImmediate(done));
+	} finally {
+		held.resolve();
+	}
+	await delivery.changed;
+	expect(delivery.frames).toEqual(["host_card", "room_changed"]);
+});
+
 test("the next room read cannot join or restore a grant from before changed(room)", async () => {
 	const f = await fixture();
 	const delivery = await blockDelivery(f);
