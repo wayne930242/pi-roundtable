@@ -415,9 +415,14 @@ describeDb("managed hold policy on installed session tools", () => {
 			prechecks: () => prechecks,
 			holds: () => holds,
 		});
+		let unavailable = false;
 		const rules: HoldRule[] = [
 			{
 				name: "mail",
+				approversInTurn: async (tool) => {
+					if (unavailable && tool === "desk-send") throw new Error("offline");
+					return undefined;
+				},
 				yolo: "never",
 				describe: (t) => (t === "desk-send" ? "Send mail" : undefined),
 			},
@@ -470,6 +475,9 @@ describeDb("managed hold policy on installed session tools", () => {
 		await f.drain();
 		expect((await store.forChannel(f.channel))[0]?.precheckScript).toBe(script);
 		expect(f.state.auto).toEqual([]);
+		unavailable = true;
+		expect(await f.issue()).toEqual([]);
+		expect(await store.forChannel(f.channel)).toHaveLength(1);
 	});
 	test("later speaker-only, all named contributors and both withdrawals survive a cold spend", async () => {
 		const f = await delivery(requester);
