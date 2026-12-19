@@ -24,6 +24,7 @@ import { toolTurn } from "../plugin-api/tool-turn.ts";
 import { ChannelQueue } from "../routing/channel-queue.ts";
 import { approvalOperationsMigration } from "../runtime/approval-migration.ts";
 import { PiAgentRuntime } from "../runtime/pi-agent-runtime.ts";
+import type { PiAgentRuntimeOptions } from "../runtime/runtime-types.ts";
 import { runningCalls } from "../runtime/tool-call-scope.ts";
 import { toolTiers } from "../runtime/tool-tiers.ts";
 import { toolOutput } from "../shared/tool-result.ts";
@@ -94,6 +95,8 @@ export function managedFixture(max?: number, task = false) {
 		managed = true,
 		customQueue = false,
 		extension = false,
+		options: Partial<PiAgentRuntimeOptions> = {},
+		unnamed = false,
 	) {
 		const dir = mkdtempSync(join(tmpdir(), "managed-pi-"));
 		cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
@@ -203,7 +206,7 @@ export function managedFixture(max?: number, task = false) {
 								state.declines++;
 							},
 						},
-			approvers: () => state.named(),
+			approvers: unnamed ? undefined : () => state.named(),
 			run,
 		};
 		const tool = defineTool(spec);
@@ -301,7 +304,7 @@ export function managedFixture(max?: number, task = false) {
 				? (...args) => required(state.enqueue)(...args)
 				: undefined,
 		};
-		function start() {
+		function start(database = sql) {
 			const runtime = new PiAgentRuntime({
 				owner: { ...TEST_OWNER, id: "ada" },
 				dataDir: dir,
@@ -346,7 +349,8 @@ export function managedFixture(max?: number, task = false) {
 					agentTools: [name],
 					agentSelection: () => ({ tools: [name], groups: [] }),
 				}),
-				managed: managed ? { database: () => sql, queue } : undefined,
+				managed: managed ? { database: () => database, queue } : undefined,
+				...options,
 			});
 			const service = runtime.managedApprovals;
 			service?.adapter("desk", (session) => state.issued.has(session));
@@ -400,14 +404,15 @@ export function managedFixture(max?: number, task = false) {
 		}
 		return {
 			state,
+			core,
 			spec,
 			source,
 			plan,
 			contribution,
 			sql,
 			url: db.url,
-			peer() {
-				const peer = start();
+			peer(database = sql) {
+				const peer = start(database);
 				cleanup.push(() => peer.runtime.dispose());
 				return { runtime: peer.runtime, service: required(peer.service) };
 			},
@@ -453,7 +458,7 @@ export function managedFixture(max?: number, task = false) {
 		};
 	}
 }
-export { ada, press, required, sam, stop };
+export { ada, owner, press, required, sam, stop };
 
 // Hold or lose only the response of a real, successful COMMIT. Select the
 // transaction from the source callback, not by counting unrelated commits.

@@ -61,9 +61,11 @@ describeDb("managed approvals in real Pi sessions", () => {
 			required(a).ref,
 			required(b).ref,
 		]);
-		expect(f.runtime().pendingConfirmation(f.key)?.calls).toHaveLength(1);
+		// A new matching text hold would let the owner bypass either card.
+		expect(f.runtime().pendingConfirmation(f.key)).toBeUndefined();
 		await f.service().decide(sam, press(required(a), "decline"));
-		expect(f.runtime().pendingConfirmation(f.key)?.calls).toHaveLength(1);
+		await f.say(false);
+		expect(f.runtime().pendingConfirmation(f.key)).toBeUndefined();
 		const legacy = await fixture(false);
 		expect(legacy.runtime().managedApprovals).toBeUndefined();
 		await legacy.say(false);
