@@ -9,6 +9,7 @@ import {
 	SignJWT,
 } from "jose";
 import type { ActorFacts } from "pi-roundtable";
+import { oidcIdentity } from "pi-roundtable/kit";
 import {
 	describeDb,
 	recordingLogger,
@@ -19,6 +20,7 @@ import { TaskApi } from "../app/task-routes.ts";
 import { Gate } from "../gate.ts";
 import type { ResolvedOidc } from "../options.ts";
 import { until } from "../testing/app-fixture.ts";
+import { liveApprovalSessionCases } from "../testing/live-approval-session-cases.ts";
 import { boot } from "../testing/task-runs-host.ts";
 import type { Identified, Visitor } from "../visitors.ts";
 import { createAuthenticator } from "./authenticator.ts";
@@ -446,6 +448,61 @@ describeDb("signing in with an OpenID Connect provider", () => {
 		// The session itself is far from its idle limit, yet the provider's word has lapsed.
 		expect(await sessions.alive(await liveId(), 12)).toBe(false);
 		expect(await sessions.alive(await liveId())).toBe(true);
+	});
+
+	liveApprovalSessionCases(async (reauthHours, beforeIdentity, days = 30) => {
+		const visitor: Visitor = {
+			...ada(),
+			speakerId: oidcIdentity(ISSUER, "u-1"),
+			tier: "owner",
+		};
+		let t = await setup({ reauthHours }, () => ({ visitor }));
+		const cookie = cookiesOf((await t.signIn()).callback);
+		if (days !== 30) {
+			// Restart with a different idle policy, keeping the existing session row.
+			sessions = new WebSessions(sql, { days, now: () => clock });
+			t = await setup({ reauthHours, sessionDays: days }, () => ({ visitor }));
+		}
+		const auth = createAuthenticator({
+			auth: settings({ reauthHours, sessionDays: days }),
+			oidc: { login: t.login, sessions, reauthHours },
+			identify: async () => {
+				await beforeIdentity(visitor);
+				return { visitor };
+			},
+			origin: ORIGIN,
+			mount: MOUNT,
+			title: "Cards",
+			dataDir: ".",
+			listener: { id: "test", address: undefined },
+			logger: t.logs.logger,
+		});
+		const start = clock;
+		return {
+			auth,
+			cookie,
+			origin: ORIGIN,
+			path: `${MOUNT}/api/socket`,
+			idle: days * DAY,
+			at: (elapsed) => {
+				clock = start + elapsed;
+			},
+			logout: async () => {
+				const out = await t.login.open(
+					new Request(`${ORIGIN}${MOUNT}/auth/logout`, {
+						method: "POST",
+						headers: { cookie, origin: ORIGIN },
+					}),
+					"auth/logout",
+				);
+				expect(out?.status).toBe(303);
+			},
+			replace: async () => {
+				const { callback } = await t.signIn(undefined, cookie);
+				expect(callback.status).toBe(303);
+				expect(await count()).toBe(1);
+			},
+		};
 	});
 
 	for (const [event, allowed] of [

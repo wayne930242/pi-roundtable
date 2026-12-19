@@ -17,6 +17,7 @@ import type {
 	HeldActionStore,
 	RuntimeDeps,
 } from "../contract/runtime.ts";
+import { runMigrations } from "../db/migrations.ts";
 import type { IdentityService } from "../identity/identity-service.ts";
 import type { Principal } from "../identity/principal-store.ts";
 import type { Speaker } from "../identity/speakers.ts";
@@ -35,8 +36,11 @@ import {
 import { resolveProviders } from "../registry/providers.ts";
 import { ServiceRegistry } from "../registry/services.ts";
 import { ChannelQueue } from "../routing/channel-queue.ts";
+import { describeDb } from "../testing/database.ts";
+import { scratchDatabase } from "../testing/fixture-database.ts";
 import { OWNER_SPEAKER } from "../testing/owner.ts";
 import { recordingLogger } from "../testing/recording-logger.ts";
+import { PendingConfirmationStore } from "./pending-confirmation-store.ts";
 import { PiAgentRuntime } from "./pi-agent-runtime.ts";
 import {
 	agentSessionsSlot,
@@ -157,6 +161,35 @@ describe("the runtime plugin's turn policy", () => {
 	});
 });
 
+describeDb("runtime migration from channel holds", () => {
+	test("boot creates an empty operation ledger without inferring authority from old holds", async () => {
+		const db = await scratchDatabase();
+		try {
+			await runMigrations(db.sql, [
+				{
+					name: RUNTIME_PLUGIN,
+					migrations: PendingConfirmationStore.migrations(),
+				},
+			]);
+			const legacy = await PendingConfirmationStore.attach(db.sql);
+			const held = {
+				selectionId: "tools",
+				heldAt: new Date(),
+				calls: [{ tool: "send", input: "{}", action: "send" }],
+			};
+			await legacy.save("room:a", held);
+			const plugin = runtimePlugin(options());
+			const upgrade = await runMigrations(db.sql, [plugin]);
+			expect(await legacy.load("room:a")).toEqual(held);
+			expect(upgrade.applied).toEqual(["runtime/approval-operations-v1"]);
+			expect(await db.sql`SELECT * FROM approval_operations`).toHaveLength(0);
+			expect((await runMigrations(db.sql, [plugin])).applied).toEqual([]);
+		} finally {
+			await db.drop();
+		}
+	});
+});
+
 describe("the runtime plugin", () => {
 	test("is named runtime, migrates the held actions, and provides the runtime", () => {
 		const plugin = runtimePlugin(options());
@@ -167,6 +200,7 @@ describe("the runtime plugin", () => {
 			"held-actions-speaker",
 			"held-actions-speaker-hold",
 			"held-actions-principal",
+			"approval-operations-v1",
 		]);
 		expect(plugin.provides?.map((key) => key.id)).toEqual([
 			"roundtable.runtime",

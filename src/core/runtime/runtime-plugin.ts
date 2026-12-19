@@ -29,6 +29,7 @@ import {
 	RUNTIME,
 } from "../plugin-api/services.ts";
 import { RUNNER } from "../runner/runner-port.ts";
+import { approvalOperationsMigration } from "./approval-migration.ts";
 import {
 	BRIDGE_MEMORY_FIX,
 	bridgeMemoryProblem,
@@ -150,7 +151,10 @@ export function runtimePlugin(
 	});
 	return {
 		name: RUNTIME_PLUGIN,
-		migrations: PendingConfirmationStore.migrations(),
+		migrations: [
+			...PendingConfirmationStore.migrations(),
+			approvalOperationsMigration,
+		],
 		provides: [RUNTIME],
 		preflight: async () => {
 			if (onClaudeBridge(options.model)) {
