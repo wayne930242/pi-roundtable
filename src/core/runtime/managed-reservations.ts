@@ -178,26 +178,47 @@ export class PersonalReservations {
 	async permits(tool: string, input: unknown, grant?: Grant) {
 		const access = await this.access(tool, input);
 		return (
-			access === "free" ||
-			(!!access && (!grant || grant.by?.principalId === access.principalId))
+			!!access &&
+			(!access.personal ||
+				!grant ||
+				grant.by?.principalId === access.actor.principalId)
 		);
 	}
 	async access(tool: string, input: unknown, own?: string) {
 		try {
-			const actor = this.speaker();
-			if (!actor) return false;
+			const speaker = this.speaker();
+			if (!speaker) return;
+			const actor = { ...speaker };
 			const call = { tool, input: canonicalJson(input) };
 			const result = await this.#check(call, actor, own);
 			if (
 				!result ||
-				actor !== this.speaker() ||
+				speaker !== this.speaker() ||
+				actor.principalId !== speaker.principalId ||
+				actor.tier !== speaker.tier ||
 				call.input !== canonicalJson(input)
 			)
-				return false;
-			return result === "requester" ? actor : ("free" as const);
+				return;
+			return { call, actor, personal: result === "requester" };
 		} catch {
-			return false;
+			return;
 		}
+	}
+	/** Bind the operation and its speaker, never the state of the ledger. The
+	 * card may outlive this turn, including one that opened without a claim. */
+	async forCard(tool: string, input: unknown) {
+		const access = await this.access(tool, input);
+		if (!access) return;
+		const { actor, call, personal } = access;
+		return {
+			personal,
+			admits: async (principal: string | undefined) => {
+				const same = principal === actor.principalId;
+				if (personal && !same) return false;
+				const now = await this.#check(call, actor);
+				return now === "free" || (now === "requester" && same);
+			},
+		};
 	}
 	async permitsCall(call: Match, actor: Speaker) {
 		return !this.handles(call.tool) || !!(await this.#check(call, actor));

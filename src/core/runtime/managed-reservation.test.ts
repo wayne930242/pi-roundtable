@@ -567,13 +567,15 @@ describeDb("a managed personal request reserves only its operation", () => {
 		const first = required((await f.issue())[0]);
 		f.state.speakerOnly = false;
 		await offer(f, retry);
-		const late = required(cards[0]?.wait).late({
-			kind: "approval",
+		const wait = required(cards[0]?.wait);
+		const reply = {
+			kind: "approval" as const,
 			approved: true,
 			by: owner.name,
 			approvedBy: ownerPress,
-		});
-		expect(late).toBeUndefined();
+		};
+		expect(wait.late(reply)).toBeUndefined();
+		expect(await required(wait.approveLate)(reply)).toBeUndefined();
 		await offer(f, { via: "legacy", speaker: owner });
 		expect(f.effects).toEqual([]);
 		f.state.speakerOnly = true;
@@ -585,7 +587,7 @@ describeDb("a managed personal request reserves only its operation", () => {
 			f.state.speakerOnly = false;
 			await offer(f, retry);
 			expect(
-				required(cards[0]?.wait).late({
+				await required(cards[0]?.wait?.approveLate)({
 					kind: "approval",
 					approved: true,
 					by: by?.name ?? "unknown",

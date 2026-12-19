@@ -81,7 +81,9 @@ export interface OpenCard {
 	 * turn stopped waiting starts a turn with the answer instead. False when the card had ended
 	 * already, answered by another press or withdrawn by its plugin, and this answer changed nothing.
 	 */
-	end(value: unknown, by: Answerer): boolean;
+	end(value: unknown, by: Answerer, checkedText?: string): boolean;
+	/** Installed at grace for a Yes that needs fresh admission before the card can close. */
+	approveLate?(by: Answerer): Promise<boolean>;
 	/**
 	 * Ends a question card declined, its Cancel button: a turn still waiting gets `declined`, and
 	 * a card whose turn stopped waiting only closes, starting no turn. False when the card had
@@ -129,6 +131,7 @@ export interface CardSpec<T> {
 	outcomes?: { approved: string; declined: string };
 	wait?: {
 		pending: T;
+		approveLate?: PromptWait["approveLate"];
 		late(
 			value: unknown,
 			by: Answerer,

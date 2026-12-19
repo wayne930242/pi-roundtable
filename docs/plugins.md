@@ -3849,6 +3849,13 @@ Given one, a surface may stop the turn's wait after a grace period (`wait.graceM
 Without one, a prompt waits for its answer, or for its turn's stop; a surface that cannot start a turn ignores `wait` and waits too.
 A stop cancels a prompt only while its turn still waits on it; after that the prompt belongs to the conversation.
 
+For a late Yes, a surface that receives `wait.approveLate` must call `await wait.approveLate(answer, current)` instead of `wait.late(answer)`.
+The surface checks its audience first, supplies the actual approver and card id in `answer`, and passes a function `current` that returns true only while that card is still open.
+The runtime checks the original speaker and the approver against personal reservations for the same conversation, tool and input at the time of the answer.
+Only returned text lets the surface mark the card approved and start a turn.
+If the check rejects or returns `undefined`, leave an open card unanswered and do not retry through `late`.
+`late` stays synchronous: it returns `undefined` for a Yes that requires this check and still handles declines, questions and approvals without `approveLate`.
+
 The runtime gives both of its prompts a `wait`.
 `ask_user` then tells the model the person has not answered yet and to end its turn saying it is waiting, without asking again (in a yolo conversation, to keep working instead; see [cards in a yolo conversation](#cards-in-a-yolo-conversation)), and the late answer's turn carries the question and the answer.
 A held action's call is blocked as awaiting the approval, and is not held for a later message; a late approval lets that exact call (same tool, same canonical input) run once, and its turn tells the model to make it now and report the result, so the call runs under the gate and tier rules every call does. The release is the approval of one call, so it is spent only by that call: in a turn whose speaker is the person who approved on the card (or an owner; a surface that does not say who approved leaves it to any speaker), and only when that person's message started the turn (`TurnRequest.byMessage`, set by the core's message paths: an owner's message in an agent channel, a group round, a web chat or remote MCP message). A schedule's, agent-message (follow-ups included), report, webhook or error-report turn never spends it, whoever its speaker is and whatever their tier, and the system principal never does; they show the card again, within an hour of the answer (`LATE_RELEASE_TTL_MS`), and not after the identical call has run without a hold, which is the run the person approved, so it is dropped then. A release nobody spends in that time is gone, and the same call is held again for a card; a late refusal starts a turn that says so.

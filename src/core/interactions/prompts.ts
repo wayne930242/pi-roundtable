@@ -203,6 +203,16 @@ export type LateAnswer = { by: string } & (
 export interface PromptWait {
 	late(answer: LateAnswer): string | undefined;
 	/**
+	 * When present, use this instead of `late` for a late Yes. Pass a check that the same card
+	 * is still open. Await admission before marking it approved or resuming. No text or a failed
+	 * check means no approval: never fall back to `late`, which returns undefined for this Yes.
+	 * Declines and questions still use `late`.
+	 */
+	approveLate?(
+		answer: Extract<LateAnswer, { kind: "approval" }>,
+		current?: () => boolean,
+	): Promise<string | undefined>;
+	/**
 	 * How long this turn waits before `pending`, in ms, in place of the surface's own grace period;
 	 * a yolo turn asks with a shorter one. A surface that keeps no grace period ignores it.
 	 */

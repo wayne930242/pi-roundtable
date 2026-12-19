@@ -1,64 +1,91 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import type { Prompts } from "../../interactions/prompts.ts";
+import type {
+	ApprovedBy,
+	Prompts,
+	PromptWait,
+} from "../../interactions/prompts.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
 import type { PersonalReservations } from "../managed-reservations.ts";
 import type { PromptSlot } from "../prompt-slot.ts";
 import type { ConfirmationGate, HoldTurn } from "./confirmation-gate.ts";
 import { type ExactSource, exactHeld } from "./exact-held.ts";
+import { namedApprover } from "./held-calls.ts";
 
-/** Check after the interim flush. A late answer can start a turn with the
- * tool input, so its speaker must match before the surface gets that text. */
+// A veto is neither a stopped turn nor an unavailable card (which would
+// put the operation up for approval by message).
+class ReservationDenied extends Error {}
+
+/** After the interim flush, bind the exact call shown on the card. Even an
+ * ordinary card may become subject to a reservation before its answer. */
 function guardedConfirm(
 	slot: PromptSlot,
 	cards: Prompts,
-	access: () => ReturnType<PersonalReservations["access"]>,
+	claims: PersonalReservations,
 ): Prompts["confirm"] {
 	return (title, message, signal, tier, wait, details, options) =>
 		slot.waitForApproval(async () => {
-			const actor = await access();
-			if (!actor || cards !== slot.cards) return "cancelled" as const;
-			if (actor === "free")
-				return cards.confirm(
-					title,
-					message,
-					signal,
-					tier,
-					wait,
-					details,
-					options,
-				);
-			const { principalId } = actor;
-			let matched = false;
+			const check =
+				details && (await claims.forCard(details.tool, details.input));
+			if (signal?.aborted || cards !== slot.cards) return "cancelled" as const;
+			if (!check) throw new ReservationDenied();
+			const approverIds = options?.approvers && [...options.approvers];
+			let pending = false;
+			let approver: ApprovedBy | undefined;
+			let prompt: string | undefined;
+			const guarded: PromptWait | undefined = wait && {
+				...wait,
+				late(reply) {
+					if (!pending || reply.kind !== "approval" || reply.approved !== false)
+						return;
+					pending = false;
+					return wait.late({ ...reply, approved: false });
+				},
+				async approveLate(reply, current) {
+					if (!pending || reply.kind !== "approval" || reply.approved !== true)
+						return;
+					const by = reply.approvedBy && { ...reply.approvedBy };
+					const answer = { ...reply, approved: true, approvedBy: by };
+					if (
+						!namedApprover({ approverIds }, by) ||
+						!(await check.admits(by?.principalId)) ||
+						(current && current() !== true) ||
+						!pending ||
+						options?.supersede?.aborted
+					)
+						return;
+					// No await between the last check and recording the one-shot release.
+					pending = false;
+					return wait.late(answer);
+				},
+			};
 			const answer = await cards.confirm(
 				title,
 				message,
 				signal,
 				tier,
-				wait && {
-					...wait,
-					late(reply) {
-						if (
-							reply.kind === "approval" &&
-							reply.approved &&
-							reply.approvedBy?.principalId !== principalId
-						)
-							return;
-						return wait.late(reply);
-					},
-				},
+				guarded,
 				details,
 				{
 					...options,
-					speakerOnly: true,
+					...(check.personal ? { speakerOnly: true } : {}),
 					approvedBy(by) {
-						matched = by.principalId === principalId;
-						if (matched) options?.approvedBy?.(by);
+						approver = { ...by };
+					},
+					approvedPrompt(id) {
+						prompt = id;
 					},
 				},
 			);
-			return answer === "approved" && !matched
-				? ("cancelled" as const)
-				: answer;
+			pending = answer === "pending";
+			if (answer === "approved") {
+				const by = approver,
+					id = prompt;
+				if (!(await check.admits(by?.principalId)))
+					throw new ReservationDenied();
+				if (by) options?.approvedBy?.(by);
+				if (id !== undefined) options?.approvedPrompt?.(id);
+			}
+			return answer;
 		});
 }
 
@@ -100,9 +127,7 @@ export function confirmationGateExtension(
 			let ask: Parameters<ConfirmationGate["review"]>[2];
 			if (prompts && slot) {
 				if (claims && slot.cards)
-					prompts.confirm = guardedConfirm(slot, slot.cards, () =>
-						claims.access(event.toolName, event.input),
-					);
+					prompts.confirm = guardedConfirm(slot, slot.cards, claims);
 				ask = { prompts, asker: slot.asker };
 				if (ctx.signal) ask.signal = ctx.signal;
 			}
@@ -141,6 +166,7 @@ export function confirmationGateExtension(
 						?.parameters,
 				);
 			} catch (error) {
+				if (error instanceof ReservationDenied) return unavailable;
 				// A hold rule that fails must not let the call run unjudged.
 				if (ctx.signal?.aborted) throw error;
 				return {

@@ -1,7 +1,7 @@
 import type { ApprovedBy, PromptWait } from "pi-roundtable";
 import type { CardAnswer, PromptOutcome } from "../api-types.ts";
 
-import type { Answerer, Ended } from "./desk-types.ts";
+import type { Answerer, Ended, Open } from "./desk-types.ts";
 
 /** What a card tells a turn that may stop waiting, and how long it waits first; nothing without a `wait`. */
 export function pendingOf(wait: PromptWait | undefined): {
@@ -31,6 +31,34 @@ export function answerOf(ended: Ended): CardAnswer | undefined {
 			...(ended.answer.note ? { note: ended.answer.note } : {}),
 		};
 	return undefined;
+}
+
+/** Do not write a receipt until this particular press has been admitted. */
+export function lateApproval(
+	open: Open,
+	check: NonNullable<PromptWait["approveLate"]>,
+	current: () => boolean,
+): NonNullable<Open["approveLate"]> {
+	return async (by) => {
+		let text: string | undefined;
+		try {
+			text = await check(
+				{
+					kind: "approval",
+					approved: true,
+					prompt: open.frame.id,
+					by: by.name,
+					approvedBy: approvedBy(by),
+				},
+				current,
+			);
+		} catch {
+			return "forbidden";
+		}
+		if (!current()) return "unknown_prompt";
+		if (typeof text !== "string") return "forbidden";
+		open.end({ type: "approval", approved: true }, by, undefined, text);
+	};
 }
 
 export function approvedBy(by: Answerer): ApprovedBy {

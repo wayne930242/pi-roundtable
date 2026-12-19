@@ -3,10 +3,16 @@ import type {
 	ChannelKey,
 	Logger,
 	OwnerAnswer,
+	PromptWait,
 	QuestionnaireAnswer,
 	Tier,
 } from "pi-roundtable";
-import type { ClosedCard, PromptFrame, ServerFrame } from "../api-types.ts";
+import type {
+	ClosedCard,
+	PromptFrame,
+	RefusalCode,
+	ServerFrame,
+} from "../api-types.ts";
 import type {
 	LiveApprovalHost,
 	LiveBinding,
@@ -66,7 +72,14 @@ export interface Open {
 	frame: PromptFrame;
 	/** Whether this person may answer the card. */
 	admits(from: Answerer): boolean;
-	end(ended: Ended, by: Answerer, requestId?: string): void;
+	end(
+		ended: Ended,
+		by: Answerer,
+		requestId?: string,
+		checkedText?: string,
+	): void;
+	/** A late Yes that must be checked before closing or recording a receipt. */
+	approveLate?(by: Answerer): Promise<RefusalCode | undefined>;
 	/** Ends the card without an answer, as a stopped turn does. */
 	abandon(): void;
 }
@@ -89,6 +102,7 @@ export interface Card<T> {
 	valueOf(ended: Ended): T;
 	/** A hook before an approval resolves `approved`. */
 	approved?(by: Answerer, prompt: string): void;
+	approveLate?: PromptWait["approveLate"];
 	/** The text a late answer starts a turn with; undefined starts none. */
 	lateText?(ended: Ended, by: Answerer, prompt: string): string | undefined;
 }
