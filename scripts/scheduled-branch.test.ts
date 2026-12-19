@@ -17,6 +17,10 @@ import { until } from "../packages/web/src/testing/app-fixture.ts";
 import { rest } from "../packages/web/src/testing/e-host.ts";
 import { bootHandoff } from "../packages/web/src/testing/work-handoff-host.ts";
 import { agentRoomKey } from "../src/core/agents/team-keys.ts";
+import {
+	bindTaskHistory,
+	taskHistoryWriter,
+} from "../src/core/domain/task-history.ts";
 import { Scheduler } from "../src/core/modules/schedules/scheduler.ts";
 import { describeDb } from "../src/core/testing/database.ts";
 
@@ -444,17 +448,20 @@ describeDb("scheduled branch after archived helper removal", () => {
 	for (const phase of [
 		"queue",
 		"input",
+		"history writer",
+		"dispatch transaction",
 		"publication",
 		"last assignment",
 		"last exclusion",
 	] as const) {
 		test(`revocation at ${phase} cannot admit ordinary speech; retain only committed input`, async () => {
-			const archive =
-				phase === "last assignment"
-					? "late"
-					: phase === "input"
-						? "early"
-						: undefined;
+			const names: Partial<Record<typeof phase, string>> = {
+				"last assignment": "late",
+				input: "early",
+				"history writer": "writer",
+				"dispatch transaction": "dispatch",
+			};
+			const archive = names[phase];
 			const { key, task, cid, send } = await paused(`during ${phase}`, archive);
 			const before = app.turns.length;
 			const open = must(app.team.taskConversation);
@@ -465,6 +472,26 @@ describeDb("scheduled branch after archived helper removal", () => {
 					resolve = manager.resolveSession;
 				let published = false;
 				let resolved = 0;
+				// Even an extra asynchronous check after assignment cannot pin the source
+				// through a wait for the input or dispatch transaction's task lock.
+				if (phase === "history writer") {
+					const save = must(taskHistoryWriter(manager));
+					bindTaskHistory(manager, async (input) => {
+						await app.team.remove(must(archive));
+						crossed = true;
+						return save(input);
+					});
+				}
+				if (phase === "dispatch transaction") {
+					const check = must(request.checkSession);
+					request.checkSession = async (tx) => {
+						if (published && !crossed) {
+							await app.team.remove(must(archive));
+							crossed = true;
+						}
+						return check(tx);
+					};
+				}
 				manager.startRun = async (id) => {
 					const lease = await start(id);
 					published = true;
@@ -488,7 +515,9 @@ describeDb("scheduled branch after archived helper removal", () => {
 						}
 						if (
 							archive &&
-							(phase === "input" ? resolved === 4 && !published : published)
+							(phase === "input"
+								? resolved === 4 && !published
+								: phase === "last assignment" && published)
 						) {
 							await app.team.remove(archive);
 							crossed = true;
@@ -511,7 +540,7 @@ describeDb("scheduled branch after archived helper removal", () => {
 					turns: 0,
 					admitted: false,
 					history:
-						phase === "queue" || phase === "input"
+						phase === "queue" || phase === "input" || phase === "history writer"
 							? [document]
 							: [document, "owner's question"],
 				});
