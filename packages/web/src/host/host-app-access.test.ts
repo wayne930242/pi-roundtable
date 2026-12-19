@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
-import { type ChannelKey, promptScope } from "pi-roundtable";
+import { type ChannelKey, IDENTITY, promptScope } from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
 import {
 	AGENT_ROOM,
 	app,
 	Client,
 	external,
+	FACTS,
 	hostAppSuite,
 	ofType,
 	PNG,
@@ -228,6 +229,92 @@ describeDb("the host rooms over a real host: access and answering", () => {
 			app.state.needRole = undefined;
 		}
 	}, 30_000);
+
+	for (const approved of [true, false]) {
+		test(`an empty approver list leaves the card open for an owner after the speaker tries to ${approved ? "approve" : "decline"}`, async () => {
+			const speaker = await app.host.context.services
+				.get(IDENTITY)
+				.resolve(FACTS.mel);
+			if (!speaker) throw new Error("missing member");
+			const prompts = app.host.context.surfaces.prompts(
+				ROOM_A,
+				promptScope(speaker),
+			);
+			if (!prompts) throw new Error("missing room prompts");
+			const mel = await Client.open(app, "mel");
+			const ada = await Client.open(app, "ada");
+			const stop = new AbortController();
+			const seen: string[] = [];
+			try {
+				const result = prompts.confirm(
+					"Send?",
+					"Send draft",
+					stop.signal,
+					"member",
+					undefined,
+					undefined,
+					{
+						approvers: [],
+						approvedBy: (by) => seen.push(by.principalId),
+						approvedPrompt: (id) => seen.push(id),
+					},
+				);
+				mel.send({ type: "subscribe", room: ROOM_A });
+				const { prompt } = await mel.take(ofType("prompt"));
+				const press = { type: "approval", prompt: prompt.id, approved };
+				mel.send(press);
+				expect(
+					await mel.take(
+						(frame) =>
+							frame.type === "refused" || frame.type === "prompt_closed",
+					),
+				).toMatchObject({
+					type: "refused",
+					code: "forbidden",
+					prompt: prompt.id,
+				});
+				expect(seen).toEqual([]);
+				// Even an owner cannot answer after losing read access.
+				const grants = app.state.grants.get(app.principals.ada);
+				const grant = grants?.get(ROOM_A_ID);
+				if (!grants || !grant) throw new Error("missing owner access");
+				grants.delete(ROOM_A_ID);
+				web.rooms.accessChanged(app.principals.ada);
+				try {
+					ada.send(press);
+					expect(await ada.take(ofType("refused"))).toMatchObject({
+						prompt: prompt.id,
+						code: "unknown_prompt",
+					});
+					expect(seen).toEqual([]);
+				} finally {
+					grants.set(ROOM_A_ID, grant);
+					web.rooms.accessChanged(app.principals.ada);
+				}
+				// A new subscriber must still get the very same card.
+				ada.send({ type: "subscribe", room: ROOM_A });
+				expect((await ada.take(ofType("prompt"))).prompt.id).toBe(prompt.id);
+				ada.send(press);
+				const outcome = approved ? "approved" : "declined";
+				expect(await mel.take(ofType("prompt_closed"))).toMatchObject({
+					prompt: prompt.id,
+					outcome,
+					by: "Ada",
+				});
+				expect(await result).toBe(outcome);
+				expect(seen).toEqual(approved ? [app.principals.ada, prompt.id] : []);
+				ada.send(press);
+				expect(await ada.take(ofType("refused"))).toMatchObject({
+					prompt: prompt.id,
+					code: "unknown_prompt",
+				});
+			} finally {
+				stop.abort();
+				mel.close();
+				ada.close();
+			}
+		});
+	}
 
 	test("a question or an approval in a host room is its speaker's, the named approvers' and the owners' to answer, and a reader sees it only by following the room", async () => {
 		const mel = await Client.open(app, "mel");
