@@ -1,6 +1,6 @@
 // Never let the probes adopt a developer database, or enter normal test discovery.
 import { equal, ok, deepStrictEqual as same } from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
 	copyFileSync,
 	cpSync,
@@ -14,16 +14,44 @@ import { join, resolve } from "node:path";
 const here = import.meta.dirname;
 const root = resolve(here, "../..");
 const scratch = mkdtempSync("/tmp/terminal-probe-");
-const strict = process.argv[2] === "--strict";
-try {
-	same(process.argv.slice(2), strict ? ["--strict"] : []);
+const strict = process.argv[2] !== "--baseline";
+// The reviewed probes and the unmodified runtime they measured.
+const baseline = "2809e97bc3a6afb2f988cbd4dd3cc9ffd9fe6f1d";
+function prepare() {
 	symlinkSync(join(root, "node_modules"), join(scratch, "node_modules"), "dir");
-	cpSync(join(root, "src"), join(scratch, "src"), { recursive: true });
-	mkdirSync(join(scratch, "scripts"));
-	for (const file of ["package.json", "bunfig.toml", "scripts/test-preload.ts"])
-		copyFileSync(join(root, file), join(scratch, file));
-	copyFileSync(join(here, "fixtures.mjs"), join(scratch, "fixtures.mjs"));
-	copyFileSync(join(here, "probes.mjs"), join(scratch, "terminal.test.mjs"));
+	const files = ["package.json", "bunfig.toml", "scripts/test-preload.ts"];
+	if (strict) {
+		cpSync(join(root, "src"), join(scratch, "src"), { recursive: true });
+		mkdirSync(join(scratch, "scripts"));
+		for (const file of files)
+			copyFileSync(join(root, file), join(scratch, file));
+		return here;
+	}
+	const dir = "scripts/terminal-ownership-model";
+	const archive = join(scratch, "baseline.tar");
+	execFileSync(
+		"git",
+		[
+			"archive",
+			"-o",
+			archive,
+			baseline,
+			"src",
+			...files,
+			`${dir}/probes.mjs`,
+			`${dir}/fixtures.mjs`,
+		],
+		{ cwd: root },
+	);
+	execFileSync("tar", ["-xf", archive], { cwd: scratch });
+	return join(scratch, dir);
+}
+try {
+	if (process.argv.length > 2)
+		same(process.argv.slice(2), strict ? ["--strict"] : ["--baseline"]);
+	const probes = prepare();
+	copyFileSync(join(probes, "fixtures.mjs"), join(scratch, "fixtures.mjs"));
+	copyFileSync(join(probes, "probes.mjs"), join(scratch, "terminal.test.mjs"));
 	const run = spawnSync(
 		process.execPath,
 		[
@@ -31,6 +59,7 @@ try {
 			"--timeout",
 			"15000",
 			"./terminal.test.mjs",
+			...(strict ? ["./src/core/runtime/managed-terminal.test.ts"] : []),
 			"./src/core/runtime/managed-ownership.test.ts",
 			"./src/core/runtime/managed-projection.test.ts",
 		],

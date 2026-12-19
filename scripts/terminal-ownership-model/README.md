@@ -1,11 +1,14 @@
 # Who releases an approved call?
 
-At `a2660e93`, the owner can return `stopped` and the queue can receive the abort, yet the call still holds its PostgreSQL advisory lock.
-A second runtime repeats the exact Stop and gets an unavailable notice instead of the receipt.
-The receipt becomes available when an unrelated turn finishes.
-Two more races concern the native prompt: a discarded origin can close a prompt that still accepts approval, and a reader can cause a confirmed decline to lose its callback.
-These are observations of the unchanged runtime.
-The proposed rules below have only been checked in bounded models.
+A stopped call that never started no longer holds the queue lock until an unrelated turn finishes.
+The executing runtime releases the lock once it has confirmed the terminal state and delivered the abort to that call.
+A running invocation keeps its lock through settlement.
+
+Each native prompt has one owner.
+After the runtime takes the prompt, discarding the originating turn leaves the prompt open for a decision.
+If an observer closes the prompt after a decline commits, the original writer still notifies the tool once on confirmation, provided the writer remains eligible.
+
+The configuration names preserve the original comparison: `today` models `a2660e93`; `proposal` with its family’s fix models the current runtime.
 
 ## Reproduce
 
@@ -17,8 +20,8 @@ An optional `EVIDENCE` directory outside the checkout keeps raw configurations, 
 ```sh
 bun scripts/terminal-ownership-model/check.mjs --size
 bun scripts/terminal-ownership-model/check.mjs
-bun scripts/terminal-ownership-model/replay.mjs
 bun scripts/terminal-ownership-model/replay.mjs --strict
+bun scripts/terminal-ownership-model/replay.mjs --baseline
 ```
 
 The [driver](replay.mjs) copies `src`, the test preload and [probes](probes.mjs) to a temporary directory, links installed dependencies and clears the database URL.
@@ -26,11 +29,12 @@ The [driver](replay.mjs) copies `src`, the test preload and [probes](probes.mjs)
 The [Pi fixture](../../src/core/testing/managed-fixture.ts) supplies a scripted local model, a registered tool that records local effects, and native callbacks that record publication and close events.
 The runtime, channel queue, gate, SQL transactions and locks are real.
 A peer is a second runtime in the same process with its own controllers and the same pool and session files.
-The default replay requires all 14 observed failures, 14 paired controls, six other checks and the existing [ownership](../../src/core/runtime/managed-ownership.test.ts) and [projection](../../src/core/runtime/managed-projection.test.ts) tests to match the baseline (62 passes, no skips).
-`--strict` instead requires the proposed outcomes: **48 pass and 14 fail** on this revision.
-Each failing assertion names the row below; one cause can have several test cases.
+`--strict` (the default) requires all 14 corrected outcomes and their 14 paired controls, six guards, the [ownership](../../src/core/runtime/managed-ownership.test.ts) and [projection](../../src/core/runtime/managed-projection.test.ts) suites and the [terminal regressions](../../src/core/runtime/managed-terminal.test.ts).
+`--baseline` needs Git history through `2809e97b`, which added the reviewed probes without changing the runtime at `a2660e93`.
+It extracts the original probes and runtime together and requires all 14 counterexamples and their controls (62 passes, no skips).
+On that revision the original strict run passed 48 tests and failed the 14 cases below.
 
-## What failed on the runtime
+## What failed at `a2660e93`
 
 | Strict assertion | Observation | Control |
 | --- | --- | --- |
@@ -51,27 +55,34 @@ A running tool retains its pin until settlement and leaves one effect even after
 Deferred foreign keys force PostgreSQL to reject publication and decline at commit (`23503`); neither case notifies.
 Discard before publication assigns no keys, Stop never notifies, and a read whose close does not abort withdrawal preserves the callback.
 
-## What the proposal changes in the models
+## How the checks map to the runtime
 
 [Waiting](Waiting.tla) starts inside the approval transaction after [binding the controller and pin](../../src/core/runtime/managed-controls.ts).
 [Stop](../../src/core/runtime/managed-approvals.ts) can commit before the writer receives its reply, even before the approved ticket attaches.
-Today [dispatch](../../src/core/runtime/managed-dispatch.ts) retires a waiting job on disposal or when the queue returns.
-The proposal also lets the owner retire a terminal, signalled wait independently of that return, including an already aborted ticket at attachment.
+The `retire` fix lets [dispatch](../../src/core/runtime/managed-dispatch.ts) remove a waiting job as soon as the owner confirms both the terminal row and the abort.
+If Stop wins before attachment, the queue receives the aborted signal and retires the ticket on attachment.
+A timer aborts the call at expiry and a locked read records the deadline in PostgreSQL.
+The runtime tests also delay the Stop reply on a separate connection and let the queue return first: the owner must deliver the abort before unlocking even in this ordering.
 `Independent` asks whether the pin is gone when no local attachment, delivery, reply or retirement step remains, without counting progress by the unrelated turn.
 `TerminalReceipt` tests a fresh authorized retry at that point, not a deadline for unlocking or a promise about every overlapping request.
 `PinUntilAbort`, `SignalFirst` and `NoEarlyReceipt` distinguish the committed row from actual notification.
 `KeepRunning`, `NoLateEffect`, `NoRejectedPin` and `NoSpeculation` protect the started job, the late queue callback and the two rollback paths.
 
 [Handoff](Handoff.tla) follows the [origin's staged calls](../../src/core/runtime/managed-origin.ts), the copy passed to publication, and the watches bound before the refresh.
-The proposal removes each transferred or already released prompt from the origin's cleanup responsibility and prevents a delayed publication reply from closing a discarded sibling again.
+With `transfer`, `Stage.take` removes each prompt before the runtime binds its watch or closes it.
+If discard already took the prompt, the reply can withdraw its database row but cannot issue a key or close the prompt again.
+The runtime tests also cover discard inside the first publication callback, withdrawal during the commit reply and a failed handoff followed by a rejected database withdrawal.
 `Exclusive` checks for two owners even before any close.
 `PublishedOnce`, `NoFailedGrant` and `LiveSibling` check which keys and cards survive; `OneClose` and `AllReleased` check close counts, the latter when no modeled action remains.
 `NoClosedOffer` and `NoClosedEffect` test the list and the subsequent invocation separately.
 Discard after transfer is not cancellation: the remaining watch owns the still-open prompt.
 
 [Decline](Decline.tla) separates the committed row, an observation that removes its watch, and the writer receiving confirmation.
-Today the writer checks the captured native signal again after close can have aborted it.
-The proposal distinguishes that cleanup from a genuine withdrawal, retaining the callback for the authorized, confirmed writer only.
+With `callback`, the watch records the exact withdrawal signal if it changes from live to aborted during native `close()`.
+Only the original writer may discount that signal for a confirmed decline, after checking the live audience and source again.
+A prior or later independent withdrawal, policy veto, expiry or lost reply does not earn a notification.
+`Observe` covers a read or retry, listing cards, the automatic `hasHeldActions` query and another origin’s publication refresh in the same runtime.
+A peer listing cards has no access to the original watch.
 `ConfirmedCallback`, `WriterOnly` and `AtMostOne` check presence, timing and multiplicity; `SingleRelease` checks native cleanup and `SameReceipt` the returned outcome.
 A callback invocation is not proof of external delivery.
 
@@ -108,4 +119,5 @@ The checks neither enumerate arbitrary delays nor prove a real-time bound.
 The publication family has at most two prompts, one optional sibling withdrawal and one interruption; it groups synchronous binding and does not model reentrant presenter code or every failure between database commit and publication.
 The decline family has one early observer and one later retry, with continuing authority, an unexpired call and a successful reply or an explicit rollback.
 It says nothing about callback delivery after revocation, independent withdrawal, lost replies or a crash.
-No permissions, producer registrations or product code change here; there is no browser, external provider, multi-machine delivery or durable exactly-once notification test.
+The runtime tests cover individual vetoes and lost replies beyond the model, without changing permissions or registering a producer in the product.
+They do not test a browser, an external provider, multi-machine delivery or notification after a crash.

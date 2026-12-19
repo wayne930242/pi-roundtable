@@ -5,6 +5,8 @@ VARIABLES pc, stage, watch, retired, issued, shown, closes, event, late
 
 Cards == IF Sibling THEN {1,2} ELSE {1}
 Live == Cards \ retired
+\* today: a2660e93. proposal + transfer: Stage.take removes each prompt
+\* before binding or closing it. Discard owns only the remaining set.
 Once == Design = "proposal" /\ "transfer" \in Fixes
 Count(old, items) == [i \in Cards |-> old[i] + (IF i \in items THEN 1 ELSE 0)]
 Zero == [i \in Cards |-> 0]

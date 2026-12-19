@@ -22,6 +22,8 @@ Observe == /\ reply = "pending" /\ observed = "none" /\ Observer # "none"
            /\ observed' = Observer /\ Close
            /\ calls' = IF Fault = "readNotify" THEN calls + 1 ELSE calls
            /\ UNCHANGED <<row, reply, repeated, receipt>>
+\* today: a2660e93. proposal + callback: the confirmed writer discounts
+\* only the withdrawal that its own native watch caused during close.
 Confirm == LET keep == Design = "proposal" /\ "callback" \in Fixes
                notify == IF row = "declined" THEN (~withdrawn \/ keep) ELSE Fault = "stopNotify"
            IN /\ reply = "pending" /\ reply' = "confirmed" /\ Close

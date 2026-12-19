@@ -7,6 +7,8 @@ VARIABLES row, job, response, pin, signal, worker, retry, peer, effects
 Init == /\ row = "open" /\ job = "prepared" /\ response = "none"
         /\ pin = TRUE /\ signal = FALSE /\ worker = "blocked" /\ effects = 0
         /\ retry = "none" /\ peer = "none"
+\* today: a2660e93. proposal + retire: ManagedControls.observe records
+\* termination; the queue's onTerminal handler retires only a waiting job.
 Fix(p) == Design = "proposal" /\ p \in Fixes
 Approve == /\ job = "prepared" /\ row = "open"
            /\ row' = "queued" /\ job' = "unconfirmed"

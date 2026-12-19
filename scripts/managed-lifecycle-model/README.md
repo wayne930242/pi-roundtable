@@ -76,6 +76,8 @@ Only an exact request with current read and Stop rights can trigger the optional
 The owner binds the controller before the decision commits, but enqueues only on a confirmed commit.
 The overlap tests delay the first Stop's commit response until a second request returns.
 Even if the queued row already says `stopped`, the owner signals before replying and a peer cannot acknowledge Stop while the queue still holds the lock.
+The [terminal ownership checks](../terminal-ownership-model/README.md) cover release after that signal: a waiting call can now release its own lock before the preceding turn finishes.
+A fresh authorized retry can then read the original Stop receipt on either runtime.
 No remote transport was implemented or tested.
 
 ## What TLC checked
