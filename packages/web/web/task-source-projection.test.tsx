@@ -192,11 +192,7 @@ test("a detached conversation retains its preview, handoff and own index row", a
 	expect(find(".work-index")?.textContent).not.toContain("1 branch");
 });
 
-test("a newer search result updates the source, not the open conversation or preview", async () => {
-	await boot(child(room, false));
-	await go("outing");
-	expect(origin()).toBe(restored());
-	list = () => listing(child(undefined, false), "Search preview");
+async function search() {
 	const input = find(".work-index input");
 	if (!(input instanceof HTMLInputElement)) throw Error("Missing search");
 	await page.act(() => {
@@ -206,10 +202,30 @@ test("a newer search result updates the source, not the open conversation or pre
 		)?.set?.call(input, "Check");
 		input.dispatchEvent(new Event("input", { bubbles: true }));
 	});
+}
+
+test("a newer search result updates the source, not the open conversation or preview", async () => {
+	await boot(child(room, false));
+	await go("outing");
+	expect(origin()).toBe(restored());
+	list = () => listing(child(undefined, false), "Search preview");
+	await search();
 	expect(find(".work-index")?.textContent).toContain("Check citations");
 	expect(reads.filter((path) => path === "tasks/entry")).toHaveLength(1);
 	expect(origin()).toBeUndefined();
 	expect(find(".task-chat")?.textContent).toContain("Last reply");
+});
+
+test("a search seeing a later task revision cannot revive a link removed by detail", async () => {
+	await boot();
+	detail = () => Response.json(child());
+	await go("task:entry");
+	expect(origin()).toBeUndefined();
+	list = () => listing({ ...child(), version: 5, title: "Check notes" });
+	await search();
+	expect(find(".work-index")?.textContent).toContain("Check notes");
+	expect(find(".standing-overview")?.textContent).toContain("Check citations");
+	expect(origin()).toBeUndefined();
 });
 
 test("a delayed listing cannot undo a later detail from the same refresh", async () => {
