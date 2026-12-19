@@ -17,7 +17,7 @@ import {
 } from "../delegation/delegator.ts";
 import type { PrecheckFinding } from "../schedules/prechecks.ts";
 import type { Schedule } from "../schedules/schedule-store.ts";
-import { scheduledTurnText } from "../schedules/schedule-tools.ts";
+import { scheduledTurn } from "../schedules/scheduled-turn-text.ts";
 
 /** Logged errors and untrusted reports are the host's own turns, never the sender's. */
 export function systemReportTurn(
@@ -31,29 +31,6 @@ export function systemReportTurn(
 		tier: "owner",
 		report: true,
 	});
-}
-
-export function scheduledTurn(
-	schedule: Schedule,
-	firedAt: Date,
-	principalId: string,
-	finding?: PrecheckFinding,
-): BackgroundTurn {
-	return {
-		channel: schedule.channel,
-		target: schedule.target,
-		author: {
-			principalId,
-			id: schedule.createdById,
-			name: schedule.createdByName,
-		},
-		tier: schedule.createdTier,
-		turnId: `schedule-${schedule.id}-${firedAt.getTime()}`,
-		text: scheduledTurnText(schedule, firedAt, finding),
-		...(schedule.timeLimitMinutes
-			? { timeLimitMs: schedule.timeLimitMinutes * 60_000 }
-			: {}),
-	};
 }
 
 export interface BackgroundTurnsOptions {

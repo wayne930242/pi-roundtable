@@ -15,7 +15,6 @@ import type {
 } from "../../plugin-api/managed-approvals.ts";
 import { pinSchedule, speakerOf } from "../../routing/background-speaker.ts";
 import { PERSONAL_TARGET } from "../../shared/personal-target.ts";
-import { scheduledTurn } from "../background/background-turns.ts";
 import type { PrecheckFinding } from "./prechecks.ts";
 import { revisionOf } from "./schedule-occurrences.ts";
 import { digest } from "./schedule-plan.ts";
@@ -24,6 +23,7 @@ import {
 	type Schedule,
 	scheduleDatabase,
 } from "./schedule-store.ts";
+import { scheduledTurn } from "./scheduled-turn-text.ts";
 
 export interface FiringOptions {
 	store: PgScheduleStore;

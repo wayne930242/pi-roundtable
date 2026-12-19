@@ -1,8 +1,32 @@
+import type { BackgroundTurn } from "../../contract/channels.ts";
 import { messages } from "../../i18n/index.ts";
 import { timeZone, zonedStamp } from "../../kernel/time.ts";
 import type { PrecheckFinding } from "./prechecks.ts";
 import { describeRecurrence } from "./recurrence.ts";
 import type { Schedule } from "./schedule-store.ts";
+
+export function scheduledTurn(
+	schedule: Schedule,
+	firedAt: Date,
+	principalId: string,
+	finding?: PrecheckFinding,
+): BackgroundTurn {
+	return {
+		channel: schedule.channel,
+		target: schedule.target,
+		author: {
+			principalId,
+			id: schedule.createdById,
+			name: schedule.createdByName,
+		},
+		tier: schedule.createdTier,
+		turnId: `schedule-${schedule.id}-${firedAt.getTime()}`,
+		text: scheduledTurnText(schedule, firedAt, finding),
+		...(schedule.timeLimitMinutes
+			? { timeLimitMs: schedule.timeLimitMinutes * 60_000 }
+			: {}),
+	};
+}
 
 /** What the schedule's precheck found, or how it failed, under its own heading after the task. */
 function findingText(finding: PrecheckFinding): string[] {
