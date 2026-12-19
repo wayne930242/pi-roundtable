@@ -164,6 +164,69 @@ describe("scheduled approval routing", () => {
 		expect(h.ran).toEqual([]);
 	});
 
+	for (const [handoff, expected] of [
+		["speakerFor", ["speakerFor"]],
+		["recoverFresh", ["speakerFor", "first:check", "recover:fake:1"]],
+		[
+			"never",
+			["speakerFor", "first:check", "recover:fake:1", "first:approval"],
+		],
+	] as const) {
+		test(`two approval-capable claims: handoff at ${handoff}`, async () => {
+			const events: string[] = [];
+			let owner = "first";
+			const claim = (name: string): ChannelClaim => ({
+				name,
+				priority: 0,
+				owns: () => owner === name,
+				admit: () => undefined,
+				startFresh: async () => name,
+				backgroundRefusal: () => {
+					events.push(`${name}:check`);
+					return undefined;
+				},
+				background: async () => {
+					events.push(`${name}:background`);
+					return { status: "ran" };
+				},
+				backgroundWithApproval: async () => {
+					events.push(`${name}:approval`);
+					return { status: "ran" };
+				},
+			});
+			const router = new ChannelRouter({
+				claims: [claim("first"), claim("second")],
+				queue: new ChannelQueue(),
+				logger: silentLogger(),
+				targets: (name) => ({ name, label: () => "Main" }),
+				principals: {
+					speakerFor: async (id, tier) => {
+						events.push("speakerFor");
+						if (handoff === "speakerFor") owner = "second";
+						return principals.speakerFor(id, tier);
+					},
+				},
+				surfaces: {
+					of: (channel) =>
+						channel === bound.channel
+							? {
+									surface: "fake",
+									start: async () => {},
+									sendReply: async () => {},
+									recoverFresh: async (key) => {
+										events.push(`recover:${key}`);
+										if (handoff === "recoverFresh") owner = "second";
+									},
+								}
+							: undefined,
+				},
+			});
+			const outcome = await router.background(bound);
+			expect(events).toEqual([...expected]);
+			expect(outcome.status).toBe(handoff === "never" ? "ran" : "skipped");
+		});
+	}
+
 	test("only the explicit handler gets the binding, once, with the capped speaker", async () => {
 		const h = setup();
 		h.own("trusted");
