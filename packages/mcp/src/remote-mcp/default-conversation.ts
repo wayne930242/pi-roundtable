@@ -5,7 +5,7 @@ import type {
 	Speaker,
 	TurnResult,
 } from "pi-roundtable";
-import { settleTurn } from "pi-roundtable/kit";
+import { mayConfirmSpeakerHolds, settleTurn } from "pi-roundtable/kit";
 import type { RemoteClaimHooks } from "./remote-claim.ts";
 
 /** The conversation kind of the default remote conversations, and of their persona. */
@@ -50,7 +50,8 @@ export interface RemoteConversation {
 	claim: RemoteClaimHooks;
 }
 
-type Parts = Pick<PluginContext, "queue" | "turns"> & {
+type Parts = Pick<PluginContext, "queue" | "turns" | "toolTiers"> & {
+	runnerMinTier?: Speaker["tier"];
 	/**
 	 * The agent server, read once every plugin is set up (`services.lazy(AGENTS)`); on a host
 	 * without one, the core's runtime alone, so no relayed message confirms held actions.
@@ -68,6 +69,8 @@ type Parts = Pick<PluginContext, "queue" | "turns"> & {
 export function defaultConversation({
 	queue,
 	turns,
+	toolTiers,
+	runnerMinTier,
 	server,
 }: Parts): RemoteConversation {
 	return {
@@ -81,6 +84,12 @@ export function defaultConversation({
 						const confirmed =
 							pending !== undefined &&
 							approvals !== undefined &&
+							mayConfirmSpeakerHolds(
+								pending,
+								speaker,
+								toolTiers,
+								runnerMinTier,
+							) &&
 							(await approvals.approves(pending, text));
 						return turns.run({
 							channel,

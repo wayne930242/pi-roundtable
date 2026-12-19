@@ -284,7 +284,9 @@ export function agentServerPlugin(
 				seeds: () => context.sessions().seeds,
 				promptSections: () => context.sessions().prompt,
 				agentTools: context.env.agentTools,
-				...(context.env.runner ? { runner: true } : {}),
+				...(context.env.runner
+					? { runner: true, runnerMinTier: context.env.runner.minTier }
+					: {}),
 				pluginTools: () => context.sessions().agentTools,
 				pluginWithheldFromHelpers: () =>
 					context.sessions().agentToolsWithheldFromHelpers ?? [],

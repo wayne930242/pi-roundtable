@@ -7,3 +7,4 @@ export {
 	holdChain,
 	YOLO_NEVER_CLASS,
 } from "../core/plugin-api/holds.ts";
+export { mayConfirmSpeakerHolds } from "../core/runtime/extensions/original-speaker.ts";

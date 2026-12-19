@@ -195,9 +195,15 @@ describeDb("remoteMcp on a plugin harness turns and wording", () => {
 		expect(runtime.turns.at(-1)?.confirmed).toBeUndefined();
 	});
 
+	const ordinary = () => ({
+		selectionId: "remote",
+		heldAt: new Date(),
+		calls: [{ tool: "send", input: "{}", action: "send" }],
+	});
+
 	test("the default turn confirms held actions when the relayed message approves them", async () => {
 		const runtime = recordingRuntime();
-		runtime.heldActions = async () => ({ held: true }) as never;
+		runtime.heldActions = async () => ordinary();
 		const { harness } = await boot(base, runtime, true);
 		const result = await relay(harness, "yes, go ahead");
 		expect(result.status).toBe("completed");
@@ -211,12 +217,11 @@ describeDb("remoteMcp on a plugin harness turns and wording", () => {
 		const runtime = recordingRuntime();
 		const asked: string[] = [];
 		let restored = false;
-		runtime.pendingConfirmation = () =>
-			restored ? ({ held: true } as never) : undefined;
+		runtime.pendingConfirmation = () => (restored ? ordinary() : undefined);
 		runtime.heldActions = async (channel) => {
 			asked.push(channel);
 			restored = true;
-			return { held: true } as never;
+			return ordinary();
 		};
 		const { harness } = await boot(base, runtime, true);
 		const result = await relay(harness, "yes, go ahead");
@@ -227,7 +232,7 @@ describeDb("remoteMcp on a plugin harness turns and wording", () => {
 
 	test("a message that does not approve leaves held actions held", async () => {
 		const runtime = recordingRuntime();
-		runtime.heldActions = async () => ({ held: true }) as never;
+		runtime.heldActions = async () => ordinary();
 		const { harness } = await boot(base, runtime, false);
 		await relay(harness, "what is pending?");
 		expect(runtime.turns.at(-1)?.confirmed).toBeUndefined();

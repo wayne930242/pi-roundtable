@@ -78,6 +78,8 @@ export interface TeamTurnsOptions {
 	selection: (scope: AgentTurnScope) => TurnSelection;
 	/** The lowest tier that may use each tool, which also decides who may approve a held one. */
 	toolTiers?: ToolTiers;
+	/** The current tier for the sandbox shell, distinct from the host's shell. */
+	runnerMinTier?: Speaker["tier"];
 	/** Judges whether an owner message approves held actions. */
 	confirmations: {
 		approves(pending: PendingConfirmation, reply: string): Promise<boolean>;

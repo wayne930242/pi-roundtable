@@ -563,6 +563,7 @@
 			"jevJudge",
 			"lastAssistant",
 			"maskSecrets",
+			"mayConfirmSpeakerHolds",
 			"mcpAdapterExtension",
 			"mcpExtension",
 			"memoryProjection",

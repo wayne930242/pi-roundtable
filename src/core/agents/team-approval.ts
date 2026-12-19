@@ -1,21 +1,24 @@
 import type { PendingConfirmation } from "../domain/conversation.ts";
 import { type Speaker, tierAtLeast } from "../identity/speakers.ts";
 import { mayApproveNamed } from "../runtime/extensions/held-calls.ts";
+import {
+	mayConfirmSpeakerHolds,
+	speakerOnly,
+} from "../runtime/extensions/original-speaker.ts";
 import type { ToolTiers } from "../runtime/tool-tiers.ts";
 
 /**
- * Whether the speaker may approve the held actions by a message, call by call: an owner, as the
- * agents' channels are shared, or, for a call whose tool named its approvers, one of those
- * principals, or, for any other call, the principal whose turn held them (by their id, for
- * actions held before 0.9). Their tier must now hold every call. Nobody else in the channel
- * may, so a call that named approvers is not its speaker's to approve unless named. The gate
- * checks the named approvers again when the turn begins, whoever asked for the release.
+ * A judge answers for the entire batch. Check personal holds first, then the ordinary owner,
+ * named and historical speaker-id rules on the remaining calls.
  */
 export function mayApprove(
-	tiers: Pick<ToolTiers, "allows">,
+	tiers: ToolTiers,
 	speaker: Speaker,
 	pending: PendingConfirmation,
+	runnerMinTier?: Speaker["tier"],
 ): boolean {
+	if (!mayConfirmSpeakerHolds(pending, speaker, tiers, runnerMinTier))
+		return false;
 	const theirs =
 		pending.principalId !== undefined
 			? speaker.principalId === pending.principalId
@@ -24,9 +27,10 @@ export function mayApprove(
 	if (pending.calls.length === 0) return speaker.tier === "owner" || theirs;
 	return pending.calls.every(
 		(call) =>
-			(speaker.tier === "owner" ||
+			speakerOnly(call) ||
+			((speaker.tier === "owner" ||
 				(call.approverIds ? mayApproveNamed(speaker, call) : theirs)) &&
-			tiers.allows(speaker.tier, call.tool) &&
-			(!call.minTier || tierAtLeast(speaker.tier, call.minTier)),
+				tiers.allows(speaker.tier, call.tool) &&
+				(!call.minTier || tierAtLeast(speaker.tier, call.minTier))),
 	);
 }

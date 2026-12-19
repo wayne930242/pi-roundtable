@@ -9,6 +9,7 @@ test("a remote turn asked for while the host shuts down does not run, and fails 
 	const ran: string[] = [];
 	const conversation = defaultConversation({
 		queue,
+		toolTiers: { minTier: () => "owner", allows: (tier) => tier === "owner" },
 		turns: {
 			run: async (request) => {
 				// Relayed, not a direct chat message, but still eligible for late approvals.

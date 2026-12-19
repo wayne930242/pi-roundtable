@@ -70,6 +70,7 @@ export {
 export {
 	HOLD_DESCRIBE_TIMEOUT_MS,
 	holdChain,
+	mayConfirmSpeakerHolds,
 	YOLO_NEVER_CLASS,
 } from "./holds.ts";
 export type {

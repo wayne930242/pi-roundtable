@@ -229,7 +229,12 @@ export class TeamTurns {
 	}
 
 	#mayApprove(speaker: Speaker, pending: PendingConfirmation): boolean {
-		return mayApprove(this.#options.toolTiers ?? toolTiers(), speaker, pending);
+		return mayApprove(
+			this.#options.toolTiers ?? toolTiers(),
+			speaker,
+			pending,
+			this.#options.runnerMinTier,
+		);
 	}
 
 	/** The agent whose place it is. */
