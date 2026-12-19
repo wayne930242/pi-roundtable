@@ -290,7 +290,7 @@ export class Stage {
 						grace = handoff
 							? await slot.waitForApproval(async () => {
 									if (
-										!(await reservations.permits(
+										!(await reservations.access(
 											tool,
 											call.input,
 											reservation?.id,

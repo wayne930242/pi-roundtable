@@ -262,6 +262,10 @@ export class ConfirmationGate {
 		this.#grants.set(toolCallId, grant);
 	}
 
+	grantFor(id: string) {
+		return this.#grants.get(id);
+	}
+
 	exactGrant(id: string) {
 		return this.#grants.exact(id);
 	}
@@ -331,6 +335,7 @@ export class ConfirmationGate {
 		if ("released" in needing) {
 			const { by, prompt } = needing.released;
 			return {
+				...(turn?.available && !by ? { anonymousRelease: true as const } : {}),
 				...(by ? { approvedBy: by } : {}),
 				...(prompt ? { approvedPrompt: prompt } : {}),
 			};

@@ -46,7 +46,8 @@ export class OriginalCalls {
 				if (
 					reservations &&
 					!reservations.exact(id) &&
-					(!(await reservations.permits(name, args)) || signal?.aborted)
+					(!(await reservations.permitsExecution(name, args, id)) ||
+						signal?.aborted)
 				)
 					throw new InvalidOperation();
 				return run();

@@ -545,7 +545,10 @@ describeDb("a managed personal request reserves only its operation", () => {
 			const { f, cards } = await withPress(by);
 			const first = required((await f.issue())[0]);
 			f.state.speakerOnly = false;
-			await offer(f, { ...retry, calls: [same, different] });
+			// Pi runs sibling tools in parallel. Observe this press before issuing the control.
+			await offer(f, retry);
+			expect(f.effects).toHaveLength(by === samPress ? 1 : 0);
+			await offer(f, { ...retry, calls: [different] });
 			expect(f.effects.map((e) => e.items)).toEqual(
 				by === samPress ? [same, different] : [different],
 			);

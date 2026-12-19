@@ -12,6 +12,7 @@ import { ApprovalOperationStore } from "./approval-operation-store.ts";
 import { InvalidOperation } from "./approval-record.ts";
 import type { ConfirmationGate } from "./extensions/confirmation-gate.ts";
 import type { ExactEvidence } from "./extensions/exact-held.ts";
+import type { Grant } from "./extensions/grants.ts";
 import {
 	canonicalJson,
 	mayApproveNamed,
@@ -29,8 +30,14 @@ export function reservationsFor(
 	speaker: () => Speaker | undefined,
 	gate: ConfirmationGate,
 ) {
-	if (ports && planOrder(plan).some((owner) => owner.managed))
-		return new PersonalReservations(ports, session, speaker, gate);
+	if (!ports) return;
+	const tools = new Set(
+		planOrder(plan).flatMap((owner) =>
+			Object.getOwnPropertyNames(owner.managed ?? {}),
+		),
+	);
+	if (tools.size)
+		return new PersonalReservations(ports, session, speaker, gate, tools);
 }
 
 const ledger = new ApprovalOperationStore(managedSource);
@@ -72,12 +79,14 @@ async function allowed(
 		await tx`SELECT id,requester,tier FROM approval_personal_stages
 		WHERE operation=${fingerprint(session, call)} AND expires_at > clock_timestamp() ORDER BY id FOR UPDATE`;
 	let found = !own;
+	let personal = false;
 	for (const row of stages) {
 		if (!(await pinned(tx, row.id))) continue;
 		if (row.id === own) {
 			found = true;
 			continue;
 		}
+		personal = true;
 		if (
 			speaker.principalId !== row.requester ||
 			speaker.principalId === SYSTEM_PRINCIPAL ||
@@ -96,6 +105,7 @@ async function allowed(
 			binding.expiresAt <= Date.now()
 		)
 			continue;
+		personal = true;
 		if (
 			speaker.principalId !== origin.requester ||
 			speaker.principalId === SYSTEM_PRINCIPAL ||
@@ -106,7 +116,7 @@ async function allowed(
 		)
 			return false;
 	}
-	return true;
+	return personal ? ("requester" as const) : ("free" as const);
 }
 
 /** The source has already locked and proved its authority. Serialize the
@@ -152,24 +162,47 @@ export class PersonalReservations {
 		private readonly session: ChannelKey,
 		private readonly speaker: () => Speaker | undefined,
 		private readonly gate: ConfirmationGate,
+		private readonly tools: ReadonlySet<string>,
 	) {}
+	handles(tool: string) {
+		return this.tools.has(tool);
+	}
 	exact(id: string) {
 		return this.gate.exactGrant(id);
 	}
-	async permits(tool: string, input: unknown, own?: string) {
+	permitsExecution(tool: string, input: unknown, id: string) {
+		return this.permits(tool, input, this.gate.grantFor(id));
+	}
+	/** A repeat has two authorities: the speaker and, for a released hold,
+	 * whoever actually answered. An anonymous press proves no principal. */
+	async permits(tool: string, input: unknown, grant?: Grant) {
+		const access = await this.access(tool, input);
+		return (
+			access === "free" ||
+			(!!access && (!grant || grant.by?.principalId === access.principalId))
+		);
+	}
+	async access(tool: string, input: unknown, own?: string) {
 		try {
 			const actor = this.speaker();
 			if (!actor) return false;
 			const call = { tool, input: canonicalJson(input) };
-			const ok = await this.permitsCall(call, actor, own);
-			return (
-				ok && actor === this.speaker() && call.input === canonicalJson(input)
-			);
+			const result = await this.#check(call, actor, own);
+			if (
+				!result ||
+				actor !== this.speaker() ||
+				call.input !== canonicalJson(input)
+			)
+				return false;
+			return result === "requester" ? actor : ("free" as const);
 		} catch {
 			return false;
 		}
 	}
-	async permitsCall(call: Match, actor: Speaker, own?: string) {
+	async permitsCall(call: Match, actor: Speaker) {
+		return !this.handles(call.tool) || !!(await this.#check(call, actor));
+	}
+	async #check(call: Match, actor: Speaker, own?: string) {
 		try {
 			return await managedTransaction(this.ports.database(), (tx) =>
 				allowed(tx, this.session, call, actor, own),

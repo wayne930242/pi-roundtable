@@ -1,9 +1,66 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import type { Prompts } from "../../interactions/prompts.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
 import type { PersonalReservations } from "../managed-reservations.ts";
 import type { PromptSlot } from "../prompt-slot.ts";
 import type { ConfirmationGate, HoldTurn } from "./confirmation-gate.ts";
 import { type ExactSource, exactHeld } from "./exact-held.ts";
+
+/** Check after the interim flush. A late answer can start a turn with the
+ * tool input, so its speaker must match before the surface gets that text. */
+function guardedConfirm(
+	slot: PromptSlot,
+	cards: Prompts,
+	access: () => ReturnType<PersonalReservations["access"]>,
+): Prompts["confirm"] {
+	return (title, message, signal, tier, wait, details, options) =>
+		slot.waitForApproval(async () => {
+			const actor = await access();
+			if (!actor || cards !== slot.cards) return "cancelled" as const;
+			if (actor === "free")
+				return cards.confirm(
+					title,
+					message,
+					signal,
+					tier,
+					wait,
+					details,
+					options,
+				);
+			const { principalId } = actor;
+			let matched = false;
+			const answer = await cards.confirm(
+				title,
+				message,
+				signal,
+				tier,
+				wait && {
+					...wait,
+					late(reply) {
+						if (
+							reply.kind === "approval" &&
+							reply.approved &&
+							reply.approvedBy?.principalId !== principalId
+						)
+							return;
+						return wait.late(reply);
+					},
+				},
+				details,
+				{
+					...options,
+					speakerOnly: true,
+					approvedBy(by) {
+						matched = by.principalId === principalId;
+						if (matched) options?.approvedBy?.(by);
+					},
+				},
+			);
+			return answer === "approved" && !matched
+				? ("cancelled" as const)
+				: answer;
+		});
+}
 
 /**
  * Without a slot, or with an empty one, every call that needs confirmation is held. `turnOf` builds
@@ -33,21 +90,19 @@ export function confirmationGateExtension(
 			// A tool call id the model reused must not inherit an earlier call's approval.
 			gate.finish(event.toolCallId);
 			approved.delete(event.toolCallId);
-			const available = reservations
-				? () => reservations.permits(event.toolName, event.input)
+			const claims = reservations?.handles(event.toolName)
+				? reservations
+				: undefined;
+			const available = claims
+				? () => claims.permits(event.toolName, event.input)
 				: undefined;
 			const prompts = slot?.prompts;
 			let ask: Parameters<ConfirmationGate["review"]>[2];
 			if (prompts && slot) {
-				// The interim flush can wait behind a competing personal request.
-				const cards = slot.cards;
-				if (available && cards)
-					prompts.confirm = (...args) =>
-						slot.waitForApproval(async () => {
-							if (!(await available()) || cards !== slot.cards)
-								return "cancelled" as const;
-							return cards.confirm(...args);
-						});
+				if (claims && slot.cards)
+					prompts.confirm = guardedConfirm(slot, slot.cards, () =>
+						claims.access(event.toolName, event.input),
+					);
 				ask = { prompts, asker: slot.asker };
 				if (ctx.signal) ask.signal = ctx.signal;
 			}
@@ -95,13 +150,24 @@ export function confirmationGateExtension(
 			}
 			const { reason, approvedOnCard, approvedBy, approvedPrompt, refused } =
 				decision;
-			if (!reason && available && !(await available())) return unavailable;
+			const grant =
+				approvedBy ||
+				approvedPrompt ||
+				approvedOnCard ||
+				decision.anonymousRelease
+					? {
+							...(approvedBy ? { by: approvedBy } : {}),
+							...(approvedPrompt ? { prompt: approvedPrompt } : {}),
+						}
+					: undefined;
+			if (
+				!reason &&
+				claims &&
+				!(await claims.permits(event.toolName, event.input, grant))
+			)
+				return unavailable;
 			if (approvedOnCard) approved.add(event.toolCallId);
-			if (!reason && (approvedBy || approvedPrompt))
-				gate.grant(event.toolCallId, {
-					...(approvedBy ? { by: approvedBy } : {}),
-					...(approvedPrompt ? { prompt: approvedPrompt } : {}),
-				});
+			if (!reason && grant) gate.grant(event.toolCallId, grant);
 			if (refused) slot?.refuse(event.toolCallId, refused);
 			return reason ? { block: true, reason } : undefined;
 		});
