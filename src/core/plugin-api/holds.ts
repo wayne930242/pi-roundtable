@@ -2,6 +2,7 @@ import { type Tier, tierAtLeast } from "../identity/speakers.ts";
 import type { ApprovalDetails } from "../interactions/prompts.ts";
 import { PluginError } from "../kernel/errors.ts";
 import type { ToolTurn } from "./define.ts";
+import { commonApprovers } from "./hold-proofs.ts";
 
 /**
  * How long the confirmation gate waits for a hold that looks things up before it describes the
@@ -478,16 +479,6 @@ function isClassOf(
 /** The ids of the lists once each, in order. */
 function unionOf(lists: readonly (readonly string[])[]): readonly string[] {
 	return [...new Set(lists.flat())];
-}
-
-/** The principals every list names, in the first list's order; undefined when there are no lists. */
-function commonApprovers(
-	lists: readonly (readonly string[] | undefined)[],
-): readonly string[] | undefined {
-	const named = lists.filter((list): list is readonly string[] => !!list);
-	const [first, ...rest] = named;
-	if (!first) return undefined;
-	return first.filter((id) => rest.every((list) => list.includes(id)));
 }
 
 /** Whether a hold's answer comes later. */

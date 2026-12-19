@@ -66,7 +66,7 @@ import {
 	turnAddressee,
 } from "./session-conversation.ts";
 import type { SessionFactoryDeps } from "./session-factory-deps.ts";
-import { imageTools, scratchBash } from "./session-helpers.ts";
+import { awaitTools, imageTools, scratchBash } from "./session-helpers.ts";
 import { sessionCustomTools, sessionWorkspace } from "./session-shell.ts";
 import { requiredTools, taskTools, toolsFor } from "./session-tool-names.ts";
 import { disposeTaskSession } from "./task-session-disposal.ts";
@@ -170,21 +170,6 @@ export class SessionFactory {
 			this.plan,
 			this.#options.logger,
 		);
-	}
-
-	/** Waits for the tools the session tools register late, such as pi-mcp-adapter's after its eager connection. */
-	async #awaitTools(
-		session: AgentSession,
-		expected: readonly string[],
-	): Promise<void> {
-		const deadline = Date.now() + (this.#options.mcpConnectTimeoutMs ?? 30_000);
-		while (Date.now() < deadline) {
-			const registered = new Set(
-				session.getAllTools().map((tool) => tool.name),
-			);
-			if (expected.every((name) => registered.has(name))) return;
-			await Bun.sleep(250);
-		}
 	}
 
 	workDir(): string {
@@ -479,7 +464,7 @@ export class SessionFactory {
 				);
 			}
 			await session.setModel(resolved);
-			await this.#awaitTools(session, awaited);
+			await awaitTools(session, awaited, this.#options.mcpConnectTimeoutMs);
 			const commands = session.extensionRunner.getRegisteredCommands();
 			this.link().chatCommands?.loaded(commands);
 			session.subscribe((event) => {

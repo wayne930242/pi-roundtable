@@ -1,4 +1,5 @@
 import {
+	type AgentSession,
 	createBashToolDefinition,
 	type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
@@ -7,6 +8,20 @@ import { type ShellEnv, shellChildEnv } from "../shared/child-env.ts";
 import { generateImageExtension } from "../shared/generate-image-tool.ts";
 import type { WorkspaceRoots } from "../shared/workspace-files.ts";
 import type { CoreExtensions } from "./runtime-types.ts";
+
+/** Waits for the tools the session tools register late, such as pi-mcp-adapter's after its eager connection. */
+export async function awaitTools(
+	session: AgentSession,
+	expected: readonly string[],
+	timeout?: number,
+): Promise<void> {
+	const deadline = Date.now() + (timeout ?? 30_000);
+	while (Date.now() < deadline) {
+		const registered = new Set(session.getAllTools().map((tool) => tool.name));
+		if (expected.every((name) => registered.has(name))) return;
+		await Bun.sleep(250);
+	}
+}
 
 /** `generate_image` for a session of a host with an image provider; nothing without one. */
 export function imageTools(
