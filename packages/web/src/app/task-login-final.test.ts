@@ -211,6 +211,14 @@ for (const loss of ["logout", "gate", "verifier"]) {
 					if (phase === "dispatch" || phase === "receipt") {
 						expect(saved?.sessions).toHaveLength(1);
 						expect(saved?.work?.initial?.document).toBe(task.description);
+						const id = saved?.sessions[0]?.conversationId;
+						if (!id) throw new Error("missing handoff");
+						expect(saved?.work?.initial?.conversationId).toBe(id);
+						const messages = (await app.book.history(id))?.messages;
+						expect(messages?.map(({ role, text }) => [role, text])).toEqual([
+							["handoff", task.description],
+							...(phase === "receipt" ? [["assistant", "done"]] : []),
+						]);
 					} else expect(saved).toEqual(task);
 					expect(app.turns.length - before).toBe(phase === "receipt" ? 1 : 0);
 					await withheld(response);
