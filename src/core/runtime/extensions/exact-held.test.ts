@@ -132,8 +132,9 @@ async function fixture(options: { unnamed?: true; privateTo?: string } = {}) {
 		},
 	});
 	if (!tool.hold) throw new Error("missing hold");
+	const holds = holdChain([{ ...tool.hold, approvalTier: () => "admin" }]);
 	const gate = new ConfirmationGate(
-		holdChain([{ ...tool.hold, approvalTier: () => "admin" }]),
+		holds,
 		TEST_OWNER,
 		undefined,
 		{},
@@ -188,6 +189,7 @@ async function fixture(options: { unnamed?: true; privateTo?: string } = {}) {
 			held.push(hold);
 		},
 	};
+	const turn = (signal: AbortSignal) => toolTurn(ctx, signal);
 	const loader = new DefaultResourceLoader({
 		cwd: dir,
 		agentDir: dir,
@@ -209,12 +211,7 @@ async function fixture(options: { unnamed?: true; privateTo?: string } = {}) {
 					}
 				});
 			},
-			confirmationGateExtension(
-				gate,
-				undefined,
-				(signal) => toolTurn(ctx, signal),
-				source,
-			),
+			confirmationGateExtension(gate, undefined, turn, source),
 			(pi) => {
 				pi.on("tool_execution_start", (event) => {
 					hooks.push(`start:${event.toolCallId}`);
@@ -358,6 +355,17 @@ function refused(hold: ExactHold, person: Speaker) {
 	expect(hold.approve(person)).toBeUndefined();
 	expect(hold.decline(person)).toBe(false);
 }
+
+test("an exact handle cannot use its approver's personal reservation for another requester", async () => {
+	const f = await fixture();
+	const held = await f.issue();
+	f.state.speakerOnly = true;
+	f.gate.beginTurn("mail", false, undefined, ANN);
+	const toolTurn = () => ({ speaker: ANN }) as ToolTurn;
+	await f.gate.decide(name, { items: ["a", "b"] }, undefined, { toolTurn });
+	expect(f.gate.pending()?.calls[0]?.speakerOnly).toBe(true);
+	refused(held, ANN);
+});
 
 test("only the proven requester can answer, and dispatch adds neither speech nor reusable approval", async () => {
 	const f = await personal({ unnamed: true });

@@ -382,6 +382,44 @@ describeDb(
 					expect(decline()).toContain("declined");
 				}
 			});
+		test("only the exact personal calls submitted to the text judge can be released", async () => {
+			const { f } = await make();
+			await stored(f);
+			const original = required(await f.runtime().heldActions(f.key));
+			const judged = {
+				...required(original.calls[0]),
+				action: "earlier-description",
+			};
+			const veto = await offer(f, linked, "legacy", {
+				confirmed: true,
+				confirmedCalls: [judged],
+			});
+			expect(veto.prompt).not.toContain("private-canary");
+			expect(f.effects).toHaveLength(0);
+			expect(await f.runtime().heldActions(f.key)).toEqual(original);
+			await offer(f, linked, "legacy", {
+				confirmed: true,
+				confirmedCalls: structuredClone(original.calls),
+			});
+			expect(f.effects).toHaveLength(1);
+		});
+		test("every matching legacy request must allow the speaker, not only the first", async () => {
+			const { f } = await make();
+			await stored(f);
+			const original = required(await f.confirmations.load(f.key));
+			const second = {
+				...required(original.calls[0]),
+				originalPrincipalId: owner.principalId,
+			};
+			await f.confirmations.save(f.key, {
+				...original,
+				calls: [...original.calls, second],
+			});
+			f.state.held = false;
+			await (await offer(f, requester, "managed")).commit();
+			expect(f.effects).toHaveLength(0);
+			expect((await f.runtime().heldActions(f.key))?.calls).toHaveLength(2);
+		});
 		test("the original 24-hour cutoff releases a cold reservation", async () => {
 			const { f } = await make();
 			await stored(f, requester, CONFIRMATION_TTL_MS);
