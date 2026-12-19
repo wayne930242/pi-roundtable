@@ -204,12 +204,19 @@ export class WebSessions {
 	 */
 	async alive(id: string, reauthHours?: number): Promise<boolean> {
 		const now = this.#now();
-		const [row]: { n: number }[] = await this.#sql`
-			SELECT count(*)::int AS n FROM web_sessions
+		const watches = this.#watches.get(id);
+		const [row]: Pick<Row, "expires_at">[] = await this.#sql`
+			SELECT expires_at FROM web_sessions
 			WHERE id_hash = ${Buffer.from(id, "hex")} AND expires_at > ${now}
 			AND (${reauthHours ?? null}::float8 IS NULL
 				OR verified_at >= ${now}::timestamptz - make_interval(secs => ${(reauthHours ?? 0) * 3600}))`;
-		return (row?.n ?? 0) > 0;
+		if (!row) return false;
+		// A watch opened after a visit missed that slide. A visit racing this
+		// read may already have moved the same session's limit further.
+		if (watches)
+			for (const watch of watches)
+				watch.until = Math.max(watch.until, row.expires_at.getTime());
+		return true;
 	}
 
 	/** Ends the session the cookie's id names; returns its id, undefined for none. */

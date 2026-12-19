@@ -53,18 +53,18 @@ export async function withLiveAccess<T>(
 	const off = host.gate.onChanged((id) => {
 		if (id === principalId) changed = true;
 	});
-	const veto = () =>
+	const invalidated = () =>
 		changed ||
 		watch?.veto() ||
 		registry.access !== access ||
 		admission.veto() ||
-		login?.veto() ||
 		(expiresAt !== undefined && !(expiresAt.getTime() > Date.now())) ||
 		admission.session !== session ||
 		who.actor?.provider !== provider ||
 		who.actor?.subject !== subject ||
 		who.principalId !== principalId ||
 		who.speakerId !== speakerId;
+	const veto = () => invalidated() || login?.veto();
 	const identify = async () => {
 		const check = await host.authenticator.recheck({ actor, session });
 		if ("refusal" in check || veto()) return;
@@ -78,7 +78,9 @@ export async function withLiveAccess<T>(
 		return viewerOf(visitor);
 	};
 	try {
-		if (veto()) return;
+		// The socket's upgrade deadline can be stale. The first recheck reads
+		// the original session's current limit before identify tests the watch.
+		if (invalidated()) return;
 		const viewer = await identify();
 		if (!viewer) return;
 		const readable = new Set(rooms);
