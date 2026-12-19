@@ -391,12 +391,6 @@ export class WorkHandoff {
 		return work;
 	}
 
-	// The start preflight runs inside its own recheck and never delivers a view.
-	private async view(task: TaskSummary) {
-		const { sources } = await this.#resolve([task]);
-		if (needsSource(task) && !sources.has(task.id)) throw missing();
-	}
-
 	async start(id: string, guard: TaskGuard, repeatStanding = false) {
 		const body = await bodyOf(this.request);
 		only(
