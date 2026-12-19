@@ -344,6 +344,63 @@ export function pageIntentCases(fixture: () => WorkFixture) {
 			});
 		}
 
+		test("an archive 404 is optional only on the first page, not on a transferred click", async () => {
+			const f = fixture();
+			const { boot, config, page, json, source, type, clickText, shown } = f;
+			const old = Promise.withResolvers<Response>();
+			const calls: (string | null)[] = [];
+			let phase = "absent";
+			const result = (displayName: string, cursor?: string) =>
+				json({
+					entries: [
+						{ ...source, displayName, segment: cursor ? 2 : 1, readOnly: true },
+					],
+					more: !!cursor,
+					cursor,
+				});
+			await boot("/app/tasks", config, 1440, (path, q) => {
+				if (path !== "api/archive/history" || q.get("query") !== "ink") return;
+				const cursor = q.get("cursor");
+				calls.push(cursor);
+				if (phase === "absent") return json({}, 404);
+				if (!cursor) return result(`First ${phase}`, phase);
+				if (cursor === "old") return old.promise;
+				if (cursor === "fresh") return result("Second fresh");
+				return json({}, 404);
+			});
+			await type(".task-index input", "ink");
+			await clickText(".task-index", "Include completed and archived");
+			const index = await shown(".task-index");
+			expect(calls).toEqual([null]);
+			expect(index.querySelector("[role=alert]")).toBeNull();
+			phase = "old";
+			await status(f);
+			await clickText(".task-index", "Load more");
+			phase = "expired";
+			await status(f);
+			await page.act(() => old.resolve(result("Late reply")));
+			expect(calls).toEqual([null, null, "old", null, "expired"]);
+			expect(index.textContent).not.toContain("First expired");
+			expect(index.textContent).not.toContain("First old");
+			expect(index.textContent).not.toContain("Late reply");
+			expect(index.textContent).toContain("Could not load tasks.");
+			phase = "fresh";
+			await clickText(".task-index", "Refresh tasks");
+			expect(calls).toEqual([
+				null,
+				null,
+				"old",
+				null,
+				"expired",
+				null,
+				"fresh",
+			]);
+			expect(index.textContent).toContain("First fresh");
+			expect(index.textContent).toContain("Second fresh");
+			expect(index.querySelector("[role=alert]")).toBeNull();
+			expect(f.posts).toEqual([]);
+		});
+
 		for (const stream of [
 			"home",
 			"board",
