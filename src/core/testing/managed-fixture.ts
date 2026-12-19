@@ -407,7 +407,6 @@ export function managedFixture(max?: number, task = false) {
 		return {
 			core,
 			state,
-			core,
 			spec,
 			source,
 			plan,

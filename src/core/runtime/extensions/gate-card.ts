@@ -20,6 +20,7 @@ import {
 	withdrawn,
 } from "./gate-refusals.ts";
 import type { GateRequests } from "./gate-requests.ts";
+import type { HoldTurn } from "./hold-lookups.ts";
 import { lateOutcome } from "./late-answer.ts";
 import { acceptsCard, mayRelease, speakerOnly } from "./original-speaker.ts";
 import type { Watch } from "./withdrawals.ts";
@@ -94,6 +95,70 @@ export function openGateCard(
 		}
 		return { ...answer, requester };
 	});
+}
+
+/** Keep the original card and its watch paired through presentation and the post-answer fence. */
+export async function presentGateCard(
+	ask: Parameters<typeof openGateCard>[0],
+	needing: Held,
+	watch: Watch | undefined,
+	context: Parameters<typeof gateCardDecision>[3] & {
+		requests: GateRequests;
+		selectionId?: string;
+		tiers?: ToolTiers;
+		sizeOf: FileSizeOf;
+		parameters: unknown;
+		prior: boolean;
+		current(): boolean;
+		available?: HoldTurn["available"];
+	},
+) {
+	const { requests, speaker, prior, current, available } = context;
+	const call = needing.held;
+	const personal = speakerOnly(call);
+	if (personal) requests.waitOnCard(call, context.selectionId, speaker);
+	let answer: Awaited<ReturnType<typeof openGateCard>>;
+	try {
+		answer = await openGateCard(
+			ask,
+			needing,
+			watch,
+			context.parameters,
+			context.sizeOf,
+			context.tiers,
+			requests,
+			speaker,
+		);
+	} catch (error) {
+		if (!current()) requests.detachCard(call, watch);
+		else if (personal) requests.closeCard(call, prior);
+		throw error;
+	}
+	if (available && !(await available())) {
+		requests.detachCard(call, watch);
+		return { reason: "The held operation is unavailable. It did not run." };
+	}
+	// A card from a stopped turn cannot grant or append under a handoff's speaker.
+	if (!current()) {
+		if (answer.answer !== "pending") requests.detachCard(call, watch);
+		return { reason: "The turn was stopped." };
+	}
+	if (personal && !requests.answerable(call)) {
+		watch?.end();
+		return watch?.withdrawn
+			? withdrawn(call)
+			: {
+					reason: "The request is no longer active. It did not run.",
+					refused: "expired" as const,
+				};
+	}
+	const decision = await gateCardDecision(answer, needing, watch, context);
+	if (personal && decision.refused !== "pending")
+		requests.closeCard(
+			call,
+			decision.refused === "held" || decision.refused === "expired",
+		);
+	return decision;
 }
 
 /** Interpret the answer against the conversation as it is when the answer arrives. */

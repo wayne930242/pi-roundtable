@@ -624,7 +624,7 @@ describeDb("team turns with an explicit approval producer", () => {
 			scope,
 			{ speaker: requester, messages: 0 },
 			"deliver",
-			{ confirmed: false, taskFiles: true, approvalOrigin },
+			{ confirmed: undefined, taskFiles: true, approvalOrigin },
 			undefined,
 			barrier.promise,
 		);

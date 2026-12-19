@@ -12,7 +12,7 @@ import {
 } from "../../plugin-api/holds.ts";
 import type { ToolTiers } from "../tool-tiers.ts";
 import { type FileSizeOf, hostFileSizes } from "./approval-card.ts";
-import { gateCardDecision, openGateCard } from "./gate-card.ts";
+import { presentGateCard } from "./gate-card.ts";
 import {
 	type AutoApprover,
 	askSpeaker,
@@ -359,56 +359,20 @@ export class ConfirmationGate {
 		// In a private conversation only its person answers: a call that names others is not theirs.
 		if (this.#private && !mayApproveNamed(this.#speaker, call))
 			return held("held");
-		const personal = speakerOnly(call);
-		if (personal)
-			this.#requests.waitOnCard(call, this.#selectionId, this.#speaker);
-		let answer: Awaited<ReturnType<typeof openGateCard>>;
-		try {
-			answer = await openGateCard(
-				ask,
-				needing,
-				watch,
-				parameters,
-				this.#fileSizes,
-				this.#tiers,
-				this.#requests,
-				this.#speaker,
-			);
-		} catch (error) {
-			if (!current()) this.#requests.detachCard(call, watch);
-			else if (personal) this.#requests.closeCard(call, !!prior);
-			throw error;
-		}
-		if (turn?.available && !(await turn.available())) {
-			this.#requests.detachCard(call, watch);
-			return blocked;
-		}
-		// A card from a stopped turn cannot grant or append under a handoff's speaker.
-		if (!current()) {
-			if (answer.answer !== "pending") this.#requests.detachCard(call, watch);
-			return { reason: "The turn was stopped." };
-		}
-		if (personal && !this.#requests.answerable(call)) {
-			watch?.end();
-			return watch?.withdrawn
-				? withdrawn(call)
-				: {
-						reason: "The request is no longer active. It did not run.",
-						refused: "expired",
-					};
-		}
-		const decision = await gateCardDecision(answer, needing, watch, {
+		return presentGateCard(ask, needing, watch, {
+			requests: this.#requests,
+			selectionId: this.#selectionId,
+			tiers: this.#tiers,
+			sizeOf: this.#fileSizes,
+			parameters,
+			prior: !!prior,
+			current,
+			available: turn?.available,
 			isPrivate: this.#private,
 			speaker: this.#speaker,
 			addressee: this.#addressee,
 			held,
 		});
-		if (personal && decision.refused !== "pending")
-			this.#requests.closeCard(
-				call,
-				decision.refused === "held" || decision.refused === "expired",
-			);
-		return decision;
 	}
 
 	/** What a call needs when a rule holds it; undefined when none does. */

@@ -208,6 +208,8 @@ describeDb("a managed personal request reserves only its operation", () => {
 		const { f } = await make();
 		await f.issue();
 		await f.confirmations.save(f.key, {
+			// The control becomes personal on replay: its original requester must be known.
+			principalId: owner.principalId,
 			selectionId: "deliver",
 			heldAt: new Date(),
 			calls: [
