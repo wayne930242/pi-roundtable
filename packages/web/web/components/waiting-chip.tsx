@@ -19,7 +19,12 @@ const WAITING_CSS = `
 .waiting-chip {
 	position: absolute;
 	top: var(--space-2);
-	left: 50%;
+	left: 0;
+	right: 0;
+	margin: 0 auto;
+	width: fit-content;
+	max-width: calc(100% - 2 * var(--space-2));
+	overflow-wrap: anywhere;
 	min-height: 2.25rem;
 	padding: 0 var(--space-3);
 	border-radius: var(--radius-full);
@@ -27,7 +32,6 @@ const WAITING_CSS = `
 	background: var(--warn);
 	color: var(--bg);
 	box-shadow: var(--shadow-2);
-	transform: translateX(-50%);
 	animation: toast-in var(--dur-slow) var(--ease-spring) both;
 }
 
