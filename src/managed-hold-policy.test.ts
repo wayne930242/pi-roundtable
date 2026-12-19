@@ -66,7 +66,7 @@ const cleanup: (() => void)[] = [];
 let db: ScratchDatabase;
 interface Scenario {
 	name: string;
-	input: Record<string, unknown>;
+	input: Parameters<typeof fauxToolCall>[1];
 	tool: SessionTool;
 	rules: HoldRule[];
 	tier?: Tier;
@@ -625,6 +625,16 @@ describeDb("managed hold policy on installed session tools", () => {
 		f.state.yolo = true;
 		f.state.allow.push(first);
 		expect(await f.issue()).toEqual([]);
+		expect(f.effects).toEqual([]);
+	});
+	test("a later hook cannot turn an unheld operation into a held effect", async () => {
+		const f = await delivery();
+		f.config.hold = false;
+		f.state.before = () => {
+			f.config.hold = true;
+		};
+		expect(await f.issue()).toEqual([]);
+		expect(f.config.hold).toBe(true);
 		expect(f.effects).toEqual([]);
 	});
 	test("unheld stays unheld; original-turn YOLO spends eligible single and compound calls, not cards", async () => {
