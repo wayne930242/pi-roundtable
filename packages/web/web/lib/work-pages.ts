@@ -15,7 +15,7 @@ import type {
 	WorkSourcesView,
 } from "../../src/api-types.ts";
 import { ApiFailure } from "./api.ts";
-import { frameListeners } from "./frame-taps.ts";
+import { frameListeners, invalidatesTasks } from "./frame-taps.ts";
 import { useLive } from "./live.ts";
 import { translate as t } from "./messages.ts";
 import { mergeBook } from "./task-board-model.ts";
@@ -37,10 +37,7 @@ export function useWorkRevision(room?: string) {
 	useEffect(() => {
 		function listen(frame: ServerFrame) {
 			if (
-				frame.type === "changed" ||
-				frame.type === "room_changed" ||
-				frame.type === "list_changed" ||
-				frame.type === "task_status_changed" ||
+				invalidatesTasks(frame) ||
 				((frame.type === "message" ||
 					frame.type === "accepted" ||
 					frame.type === "edited") &&

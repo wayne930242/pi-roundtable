@@ -6,7 +6,7 @@ import type {
 } from "../../src/api-types.ts";
 import { ApiFailure, taskRequest } from "./api.ts";
 import { store, useSelector } from "./app-store.ts";
-import { frameListeners } from "./frame-taps.ts";
+import { frameListeners, invalidatesTasks } from "./frame-taps.ts";
 import type { TimelineItem } from "./rooms.ts";
 
 type Card = TaskStatusCardView;
@@ -107,7 +107,7 @@ export function useTaskStatus(enabled: boolean): readonly Card[] {
 			}));
 		};
 		const listen = (frame: ServerFrame) => {
-			if (frame.type === "task_status_changed") void refresh();
+			if (invalidatesTasks(frame)) void refresh();
 		};
 		frameListeners.add(listen);
 		void refresh();
