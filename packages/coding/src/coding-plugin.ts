@@ -452,7 +452,7 @@ export function coding(options: CodingOptions) {
 									? ` Unavailable implicit skills skipped: ${skipped.join(", ")}.`
 									: "";
 								if (job.queuePosition !== undefined) {
-									const queued = `Queued coding task #${job.id} in ${repo} at position ${job.queuePosition}: every worker slot is taken, and it starts on ${job.model} when one frees. Its report returns to ${job.channel}; repo_task_cancel cancels it.${skippedText}`;
+									const queued = `Queued coding task #${job.id} in ${repo} at position ${job.queuePosition}: every worker slot is taken, and it starts on ${job.model} when one frees. Its report returns to ${job.channel}; repo_task_cancel cancels it with taskId: ${job.taskId}.${skippedText}`;
 									return (
 										options.presentation?.taskQueued?.(
 											job,
@@ -462,7 +462,7 @@ export function coding(options: CodingOptions) {
 										) ?? queued
 									);
 								}
-								const started = `Started coding task #${job.id} in ${repo} on ${job.model}; its report returns to ${job.channel}, and repo_task_cancel cancels it.${skippedText}`;
+								const started = `Started coding task #${job.id} in ${repo} on ${job.model}; its report returns to ${job.channel}, and repo_task_cancel cancels it with taskId: ${job.taskId}.${skippedText}`;
 								return (
 									options.presentation?.taskStarted?.(job, skipped, started) ??
 									started

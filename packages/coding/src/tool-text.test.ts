@@ -113,6 +113,14 @@ test("the default text names every repository tool and is what the model reads w
 	const harness = await testPlugin(coding({ shelfDir, model: "faux/worker" }));
 	stops.push(() => harness.stop());
 	const tools = definitions(harness);
+	const cancel = tools.repo_task_cancel;
+	expect(cancel?.parameters).toMatchObject({
+		required: ["repo", "taskId"],
+		properties: { taskId: { type: "string", pattern: expect.any(String) } },
+	});
+	expect(cancel?.parameters.properties.id).toBeUndefined();
+	expect(cancel?.description).toContain("taskId");
+	expect(tools.repo_task_list?.description).toContain("taskId");
 	for (const name of REPO_TOOLS) {
 		const text = DEFAULT_TOOL_TEXT[name];
 		expect(text.description.length).toBeGreaterThan(0);

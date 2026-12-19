@@ -1,7 +1,7 @@
 # pi-roundtable-coding
 
 A repository shelf and an out-of-process Pi coding desk for [pi-roundtable][roundtable].
-Agents and owner sessions get five repository tools; coding jobs commit locally and report back, while shipping stays behind the owner's approval.
+Agents and owner sessions get seven repository tools; coding jobs commit locally and report back, while shipping stays behind the owner's approval.
 This package is a reference for the plugin guide's [Helpers for a Pi session of your own][helpers].
 
 ## Requirements
@@ -78,9 +78,9 @@ System report turns cannot call `repo_task`; do the work in the turn or hand it 
 | --- | --- | --- |
 | `repo_add` | `repo` | Clone `owner/repo` into `shelfDir/owner/repo`; refuse invalid names and existing clones. |
 | `repo_list` | `fetch?` | List paths, branches, upstream ahead/behind counts, dirty files, last commits, prose summaries, CI hints and linked skills. |
-| `repo_task` | `repo`, `task`, `skills?` | Start a background worker in its own worktree, or queue it when every worker slot is taken, returning its job number (and queue position) immediately. The host's own turns, such as a report's, may not. |
-| `repo_task_list` | `repo?` | List running and queued tasks with id, repository, who started each, when it started or was queued, and the first line of its task. |
-| `repo_task_cancel` | `repo`, `id`, `reason?` | Cancel a task: a queued one is dropped and never runs; a running worker is stopped and its commits stay on its branch, unmerged. |
+| `repo_task` | `repo`, `task`, `skills?` | Start a background worker in its own worktree or queue it, returning its number, `taskId` and any queue position. The host's own turns, such as a report's, may not. |
+| `repo_task_list` | `repo?` | List running and queued tasks with number, `taskId`, repository, starter, start or queue time and the first line of the task. |
+| `repo_task_cancel` | `repo`, `taskId`, `reason?` | Drop a queued task or stop a running worker and keep its commits on its branch, unmerged. |
 | `repo_change_report` | `repo` | Fetch and post the commits and diffstat ahead of the default branch; return its full SHA. |
 | `repo_push` | `repo`, `sha` | Push the exact reported SHA to the reported default branch, without force, after the hold gate permits it. |
 
@@ -104,8 +104,12 @@ The managed clone stays the place reports and pushes ship from.
 
 When a worker finishes, its branch is rebased onto the clone's current HEAD inside its worktree and the clone is fast-forwarded to it; the worktree and branch are then removed, and `repo_change_report` ships the result as before.
 A rebase conflict is aborted in the worktree, so the clone is never left mid-rebase; the branch and worktree are kept and the report names the conflicting files, the branch and the worktree path.
-A clone with uncommitted changes at that moment, or a worktree the worker left uncommitted changes in, is not touched: the report says why and keeps the branch.
-A worker that committed nothing leaves no worktree or branch behind.
+Before integration, the desk checks both the clone and the worktree for staged, unstaged and untracked files, even when Git is configured to hide untracked files.
+If either has changes or Git cannot read its status, the desk keeps the branch and worktree and reports the reason, actual branch name and directory.
+A worker that made no commits still goes through this check; the desk removes its worktree and branch only if clean.
+Git checks again at removal, without force, and the desk deletes the branch only at the commit it checked.
+If cleanup fails after a fast-forward, `integration.status` remains `merged` and `integration.cleanup` names the branch, the reason and the worktree path if it still exists.
+Pass the original `WorkerTree` returned by `shelf.addWorktree` to that shelf's `integrate` or `removeWorktree`; direct removal refuses a branch that moved from its base.
 Integrations of one clone run one at a time, and wait for a report or push of it in progress.
 Reports and pushes refuse a repository only while an integration is changing its clone, not while workers run in their worktrees; the desk also refuses a second concurrent report or push of a repository and new coding tasks for it while one runs.
 
@@ -117,20 +121,34 @@ Hosts call `desk.setMaxWorkers(n)` for the same change in code, and `desk.worker
 The page has built-in zh-TW wording for a zh-TW host; `presentation.messages`, keyed by the English text, words it otherwise.
 Past that a task waits in a first-in, first-out queue of at most `maxQueued` tasks (default 16), and `repo_task` answers at once with its queue position; one more is refused.
 A queued task starts when a worker slot frees.
+
 ### Cancelling a task
 
-`repo_task_cancel` cancels one task, and `repo_task_list` shows which there are.
+Pass `repo_task_cancel` the `repo` and `taskId` from the same `repo_task_list` row.
+The desk assigns a fresh UUID before a task starts or queues, and the task keeps it when it leaves the queue.
+The number in `#1` is for display and worktree naming; another task can have the same number in the same repository after a restart.
 An agent sees and cancels the tasks its own turns started; a turn an owner speaks sees and cancels any; outside an agent's turn a person sees the tasks they started.
 The host's own turns, such as a report's, count as the agent they run for.
 A queued task leaves the queue and never starts; its report says it was cancelled before it ran.
 A running worker is aborted the way a timeout aborts it, and held actions it was waiting on are closed.
 Its commits are kept on its branch and worktree and are not rebased into the clone; the report says "cancelled by <name>" and names the branch, the worktree path and the commits, to inspect, merge or delete.
 The tool waits up to 30 seconds for the worker to settle and answers with the branch and the number of commits kept.
-Cancelling frees the slot, so the next queued task starts; an unknown or finished id is refused.
+Cancelling frees the slot, so the next queued task starts.
+A worker waiting for a report or push can still be cancelled; once integration begins the desk refuses cancellation.
 The Settings page `coding-workers` lists the running and queued tasks, each with a Cancel action that asks first; only an owner may use it.
-`desk.cancel(id, by)` does the same in code and answers a `CancelResult`: `dropped`, `stopped` (with `branch`, `dir`, `commits` and whether the worker `settled`), or `refused` with a reason; `desk.tasks()` lists the tasks.
+`desk.cancel(taskId, by)` returns a `CancelResult`: `dropped`, `stopped` (with `branch`, `dir`, `commits` and whether the worker `settled`), or `refused` with a reason.
+Use the `taskId` from `await desk.start(request)` or `desk.tasks()[i].job.taskId`.
 
-On host stop queued tasks are dropped and each gets a report saying it never ran. When the shutdown drain begins, the desk starts no queued task: each is reported at once as "not started: host restarting, dispatch again after restart", and `repo_task` is refused with that message until the restart. The drain waits for the running workers and for reports still being delivered; at the drain limit the desk stops each worker gently (SIGTERM, a `wip:` commit of its tracked changes, `stopGraceMs` before SIGKILL), keeps its branch and worktree unmerged, and reports where they are; untracked files are not committed and are listed under Uncommitted. Only a host shutdown saves a `wip:` commit: a cancelled or timed-out worker is killed at once, and its branch is likewise kept, never merged. Reports go out through the host queue's `finishing` lane, so they get through while the host is stopping. `desk.stop()` waits at most `stopWaitMs` (15 seconds by default) for workers and reports, so a report turn still running then does not hold up the shutdown.
+**Upgrading from the numeric cancellation API:** the switch to UUIDs requires a lockstep minor release while the packages are at 0.x.
+Update callers, cached tool schemas and any host overrides of tool descriptions or task receipts together.
+Replace `id` with `taskId` in cancellation requests and reload open Settings pages.
+Old buttons, numeric calls, missing or stale UUIDs and mismatched repositories cannot cancel a task.
+Do not translate an old number into a current UUID; ask for the current task list instead.
+
+On host stop queued tasks are dropped and each gets a report saying it never ran. When the shutdown drain begins, the desk starts no queued task: each is reported at once as "not started: host restarting, dispatch again after restart", and `repo_task` is refused with that message until the restart. The drain waits for running workers and reports still being delivered.
+At the drain limit the desk asks active workers to stop gently (SIGTERM, then `stopGraceMs` before SIGKILL). The default worker tries to save tracked changes in a `wip:` commit. Untracked files stay in the worktree and appear under Uncommitted.
+If the worker already finished but integration has not begun, the desk keeps its report, branch and worktree without merging. An integration already in progress continues. A cancelled or timed-out worker gets no extra commit and its branch stays unmerged.
+The host gives these runs the abort grace period to deliver reports through the queue's `finishing` lane. Once the host seals the queue, no new report turn can start. `desk.stop()` waits at most `stopWaitMs` (15 seconds by default) for workers and reports, so a report turn still running then does not hold up the shutdown.
 The worker's report includes its final answer, declined or unanswered actions, calls approved by yolo mode, what became of its branch, branch, HEAD, new commits and uncommitted files.
 Failures and timeouts also report the final Git state when it can be read.
 By default reports are sent to the caller's surface; `onResult(result)` can instead enqueue a background conversation turn through your host integration.

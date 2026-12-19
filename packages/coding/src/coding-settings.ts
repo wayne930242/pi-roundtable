@@ -11,6 +11,7 @@ import {
 import type { CodingDesk } from "./coding-desk.ts";
 import { ZH_TW } from "./i18n/zh-tw.ts";
 import { checkMaxWorkers, MAX_WORKERS_LIMIT } from "./limits.ts";
+import { TASK_ID, unknownTask } from "./task-control.ts";
 
 /** The owner's coding settings, one row per key; this migration is never edited once released. */
 export const CODING_SETTINGS_MIGRATION: Migration = {
@@ -201,21 +202,23 @@ export function settingsPage(
 		act: async (viewer, action, input) => {
 			if (!owner(viewer))
 				return { ok: false, error: t("Only an owner changes this.") };
-			const cancel = /^cancel:(\d{1,9})$/.exec(action);
-			if (cancel) {
-				const id = Number(cancel[1]);
+			if (action.startsWith("cancel:")) {
+				const taskId = action.slice("cancel:".length);
+				const error = t(
+					"This task can no longer be cancelled. Refresh the task list.",
+				);
+				if (!TASK_ID.test(taskId)) return { ok: false, error };
 				const result = await desk.cancel(
-					id,
+					taskId,
 					viewer.name ? `${viewer.name} (web app)` : "an owner (web app)",
 				);
-				changed();
 				if (result.status === "refused")
 					return {
 						ok: false,
-						error: t("Coding task #{id} is no longer running or queued.", {
-							id,
-						}),
+						error: result.reason === unknownTask ? error : t(result.reason),
 					};
+				changed();
+				const { id } = result.job;
 				return {
 					ok: true,
 					notice:
@@ -301,7 +304,7 @@ function taskList(
 								}),
 					actions: [
 						{
-							id: `cancel:${id}`,
+							id: `cancel:${job.taskId}`,
 							label: t("Cancel"),
 							style: "danger",
 							confirm:

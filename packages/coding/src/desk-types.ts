@@ -27,7 +27,10 @@ export interface CodingStarter {
 	provenance?: "handoff";
 }
 export interface CodingJob {
+	/** Desk-local display number, also used to name the worker branch. */
 	id: number;
+	/** Always set by a desk. Standalone worker invocations need no cancellation handle. */
+	readonly taskId?: string;
 	repo: string;
 	task: string;
 	channel: ChannelKey;
@@ -54,6 +57,8 @@ export interface CodingJob {
 }
 /** A started or queued job, as `CodingDesk.start` answers. */
 export type CodingStart = CodingJob & {
+	/** The desk assigns one UUID per request, before it starts or queues. */
+	readonly taskId: string;
 	/** Its place in the queue, from 1, when every worker slot is taken; absent when it started. */
 	queuePosition?: number;
 };
