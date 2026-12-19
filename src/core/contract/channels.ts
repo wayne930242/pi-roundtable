@@ -2,6 +2,8 @@ import type { ChannelKey } from "../domain/sessions.ts";
 import type { Locale } from "../i18n/index.ts";
 import type { ActorFacts } from "../identity/actor-facts.ts";
 import type { Speaker, Tier } from "../identity/speakers.ts";
+import type { ManagedOccasion } from "../plugin-api/managed-approvals.ts";
+import type { TurnApproval } from "./surface.ts";
 
 /** A file attached to a chat message, as the surface reports it; nothing is downloaded yet. */
 export interface AttachmentRef {
@@ -224,6 +226,10 @@ export interface BackgroundTurn {
 	 */
 	tier: Tier;
 	turnId: string;
+	/** Only the scheduler supplies this binding, for one proven firing. Not a report or handoff. */
+	approval?: TurnApproval & {
+		readonly occasion: ManagedOccasion & { kind: "schedule" };
+	};
 	text: string;
 	/** A person's inbox request. Pass this on to the runtime: the room's yolo mode does not apply. */
 	provenance?: "handoff";

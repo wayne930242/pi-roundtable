@@ -12,6 +12,10 @@ import type { Speaker } from "../identity/speakers.ts";
 import type { PromptScope, Prompts } from "../interactions/prompts.ts";
 import { PluginError } from "../kernel/errors.ts";
 import type {
+	ManagedApprovals,
+	ManagedOccasion,
+} from "../plugin-api/managed-approvals.ts";
+import type {
 	ChannelAttachmentBytes,
 	ChannelAttachmentRequest,
 } from "./channel-attachment.ts";
@@ -42,6 +46,24 @@ export function parseChannelKey(key: ChannelKey): {
 		);
 	return { surface: key.slice(0, at), id: key.slice(at + 1) };
 }
+
+/** A trusted surface supplies the registered producer and a non-secret source locator.
+ * The turn runner, not the message, supplies each turn ID and any claimed occurrence. */
+export interface TurnApproval {
+	readonly producer: ReturnType<ManagedApprovals["register"]>;
+	readonly proof: string;
+	/** Only for a verified personal schedule destination. Attach locators to the existing reply. */
+	readonly originalReply?: true;
+}
+
+export type SurfaceApprovalInput = { channel: ChannelKey; speaker: Speaker } & (
+	| { kind: "agent" | "group" }
+	| {
+			kind: "schedule";
+			turnId: string;
+			occasion: ManagedOccasion & { kind: "schedule" };
+	  }
+);
 
 export interface StopOptions {
 	/** Only the verified human author of a direct request; omit on background turns. */
@@ -222,6 +244,8 @@ export interface ChatSurface {
 	 * function hides it; its optional progress callback targets only this panel.
 	 */
 	showStop?(channel: ChannelKey, options?: StopOptions): StopHandle;
+	/** Server-side opt-in for a resolved speaker. Never use message text as proof. */
+	approvals?(input: SurfaceApprovalInput): TurnApproval | undefined;
 	/** At the head of the queue, cancel a stored message that no longer belongs to this conversation. */
 	takeMessage?(channel: ChannelKey, messageId: string): Promise<boolean>;
 	/** Serialize queuing a restart with publishing and admitting an owner's new message. */
@@ -328,6 +352,8 @@ export interface SurfacePort {
 	startTyping(channel: ChannelKey): () => void;
 	/** A no-op when no surface serves the channel or its surface shows none. */
 	showStop(channel: ChannelKey, options?: StopOptions): StopHandle;
+	/** Only the surface that owns the destination may supply its producer. */
+	approvals?(input: SurfaceApprovalInput): TurnApproval | undefined;
 	react(channel: ChannelKey, messageId: string, emoji: string): Promise<void>;
 	unreact(channel: ChannelKey, messageId: string, emoji: string): Promise<void>;
 	/**

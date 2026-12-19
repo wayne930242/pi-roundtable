@@ -185,6 +185,9 @@ export interface ManagedSource {
 export interface ManagedOrigin {
 	commit(): Promise<void>;
 	discard(): void;
+	/** Server locators handed off by this origin, not a current view or a grant. After commit
+	 * settles (even on rejection), re-read each with a fresh admission before presenting it. */
+	published?(): readonly ManagedRef[];
 }
 
 /** Built-in Pi runtime capability. Registration and passing the returned origin to a

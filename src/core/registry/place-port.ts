@@ -44,6 +44,9 @@ export function derivedPlaces(
 					chunks: post.chunks,
 					...(post.files?.length ? { files: post.files } : {}),
 					author: asPostAuthor(post.author),
+					...(post.thread === undefined && post.scheduledApprovals?.length
+						? { scheduledApprovals: post.scheduledApprovals }
+						: {}),
 					...(post.failed ? { failed: post.failed } : {}),
 					...(post.intercom ? { intercom: post.intercom } : {}),
 				},

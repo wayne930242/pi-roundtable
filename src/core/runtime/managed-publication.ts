@@ -53,6 +53,12 @@ export async function publishStage(
 		if (stage.take(captured)) {
 			if (op && !controls.closed && !retired(captured)) {
 				controls.bind(op, captured);
+				// A sibling withdrawal may still reject. Record only the exact handoffs,
+				// never the control ID, a pending row, or a refused native prompt.
+				if (controls.captured(op) === captured) {
+					const { ref, generation } = op.key;
+					stage.published.push({ ref, generation });
+				}
 				continue;
 			}
 			captured.hold.stop();

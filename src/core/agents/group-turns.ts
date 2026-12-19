@@ -1,3 +1,4 @@
+import type { TurnApproval } from "../contract/surface.ts";
 import type { TurnAttachments } from "../domain/attachment.ts";
 import type { ChannelKey, TurnResult } from "../domain/conversation.ts";
 import { AgentError } from "../domain/errors.ts";
@@ -80,6 +81,7 @@ export class GroupTurns {
 		attachments: TurnAttachments,
 		repliedToName: string | undefined,
 		delivery?: GuardedDelivery,
+		approval?: TurnApproval,
 	): Promise<void> {
 		const { store, places, scorer, confirmations, logger } = this.#host.options;
 		const runtime = this.#host.options.runtime();
@@ -196,6 +198,7 @@ export class GroupTurns {
 				}
 				// Attachments and a confirmation belong to a member's first turn of the round only.
 				const extra: TurnExtra = { interactive: true, byMessage: true };
+				if (approval) extra.approval = { kind: "message", binding: approval };
 				if (first) {
 					extra.attachments = attachments;
 					if (approvals.get(name)) extra.confirmed = true;

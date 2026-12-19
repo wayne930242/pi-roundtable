@@ -1,5 +1,6 @@
 import type { InboundMessage } from "../contract/channels.ts";
 import type { Tier } from "../identity/speakers.ts";
+import type { ManagedRef } from "../plugin-api/managed-approvals.ts";
 import type { ChannelKey } from "./sessions.ts";
 
 /** Reactions on a message sent during a turn: added to that turn, or waiting for its own. */
@@ -88,6 +89,9 @@ export interface IntercomCard {
 }
 
 export interface OutboundReply {
+	/** Server-only locators on the original personal schedule reply. Recheck admission with
+	 * managedApprovals.read before display; never serialize these into history or a broadcast. */
+	scheduledApprovals?: readonly ManagedRef[];
 	/** The assistant's thinking for this turn, posted as a quiet line before the card. */
 	thinking?: string;
 	/** PNG card, absent when rendering failed or the channel shows none. */

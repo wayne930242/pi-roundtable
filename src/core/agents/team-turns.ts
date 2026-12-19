@@ -1,3 +1,4 @@
+import type { TurnApproval } from "../contract/surface.ts";
 import type { TurnAttachments } from "../domain/attachment.ts";
 import type {
 	ChannelKey,
@@ -7,6 +8,7 @@ import type {
 import { AgentError } from "../domain/errors.ts";
 import type { AgentTurnScope } from "../domain/ports.ts";
 import { attributed, type Speaker } from "../identity/speakers.ts";
+import type { ManagedOrigin } from "../plugin-api/managed-approvals.ts";
 import { isQuiet, replyBody } from "../presentation/reply-body.ts";
 import type { GuardedDelivery } from "../routing/guarded-message.ts";
 import { endOf, settleTurnIn } from "../routing/settle-turn.ts";
@@ -23,6 +25,13 @@ import { TaskHelpers } from "./task-helpers.ts";
 import { TaskInvocations } from "./task-invocations.ts";
 import { forTaskToolTurn } from "./task-tool-scope.ts";
 import { mayApprove } from "./team-approval.ts";
+import {
+	beginApproval,
+	type Publication,
+	type ScheduledApproval,
+	settleApproval,
+	uncertainReply,
+} from "./team-approvals.ts";
 import { coordinatorOf, entryChannelOf } from "./team-keys.ts";
 import { TeamPosts } from "./team-posts.ts";
 import {
@@ -129,6 +138,7 @@ export class TeamTurns {
 		replyText: string,
 		attachments: TurnAttachments,
 		delivery?: GuardedDelivery,
+		approval?: TurnApproval,
 	): Promise<TurnResult> {
 		const agent = this.#agentOf(channel);
 		const scope = this.#options.places.scopeOf(agent, channel);
@@ -147,6 +157,7 @@ export class TeamTurns {
 			{ messages: 0, speaker },
 			{
 				attachments,
+				approval: approval && { kind: "message", binding: approval },
 				confirmed,
 				steerable: true,
 				byMessage: true,
@@ -181,7 +192,13 @@ export class TeamTurns {
 			confirmed,
 			taskFiles,
 			unattended,
-		}: { confirmed: boolean; taskFiles: boolean; unattended?: boolean },
+			approvalOrigin,
+		}: {
+			confirmed: boolean;
+			taskFiles: boolean;
+			unattended?: boolean;
+			approvalOrigin?: ManagedOrigin;
+		},
 		taskProgress?: TurnExtra["taskProgress"],
 		committed?: Promise<void>,
 	): Promise<TurnResult> {
@@ -198,6 +215,7 @@ export class TeamTurns {
 			chain,
 			{
 				taskFiles,
+				approval: approvalOrigin && { kind: "task", origin: approvalOrigin },
 				taskProgress,
 				unattended,
 				...(!chain.provenance && { byMessage: true, confirmed }),
@@ -213,6 +231,7 @@ export class TeamTurns {
 		interactive = false,
 		timeLimitMs?: number,
 		provenance?: Chain["provenance"],
+		approval?: ScheduledApproval,
 	): Promise<TurnResult> {
 		const agent = this.#agentOf(channel);
 		return this.#turn(
@@ -222,6 +241,7 @@ export class TeamTurns {
 			text,
 			{ messages: 0, speaker, provenance },
 			{
+				approval: approval && { kind: "schedule", ...approval },
 				...(interactive ? { interactive: true } : { unattended: true }),
 				...(timeLimitMs === undefined ? {} : { timeLimitMs }),
 			},
@@ -277,6 +297,9 @@ export class TeamTurns {
 			? extra.taskProgress
 			: roomProgress(this.#options, postTo);
 		let result: TurnResult;
+		let origin: ManagedOrigin | undefined;
+		let publication: Publication | undefined;
+		const plan = extra.approval;
 		try {
 			const files = scope.task
 				? extra.taskFiles === true
@@ -285,8 +308,9 @@ export class TeamTurns {
 			result = await settleTurnIn(
 				postTo,
 				() =>
-					withReplyFiles(files, () =>
-						this.#options.runtime().runTurn({
+					withReplyFiles(files, () => {
+						const runtime = this.#options.runtime();
+						const request = {
 							channel: postTo,
 							selection: forTaskToolTurn(
 								this.#options.selection(scope),
@@ -296,16 +320,25 @@ export class TeamTurns {
 								extra.byMessage,
 							),
 							text,
-							...turnFlags(extra),
 							agent: scope,
 							speaker: chain.speaker,
 							...(chain.provenance ? { provenance: chain.provenance } : {}),
 							...(interim ? { interim } : {}),
 							...(progress ? { progress } : {}),
-						}),
-					),
+						};
+						if (plan) origin = beginApproval(plan);
+						return runtime.runTurn({ ...request, ...turnFlags(extra, origin) });
+					}),
 				"agent turn",
 			);
+			if (origin && plan && plan.kind !== "task")
+				publication = await settleApproval(
+					origin,
+					result,
+					plan.kind === "schedule" && plan.binding.originalReply === true,
+					logger,
+					postTo,
+				);
 		} finally {
 			hideStop?.();
 			this.#chains.delete(scope.session);
@@ -331,8 +364,14 @@ export class TeamTurns {
 					"unattended turn had nothing to say; nothing posted",
 				);
 			else {
-				const body = replyBody(result, this.#posts.support(postTo));
-				await this.#posts.post(postTo, this.#current(agent), body);
+				const support = this.#posts.support(postTo);
+				const reply = publication?.uncertain
+					? uncertainReply(result, support.lang)
+					: result;
+				await this.#posts.post(postTo, this.#current(agent), {
+					...replyBody(reply, support),
+					scheduledApprovals: publication?.scheduledApprovals,
+				});
 			}
 		} catch (error) {
 			logger.error({ agent: agent.name, err: error }, "agent reply not posted");

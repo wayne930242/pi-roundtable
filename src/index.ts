@@ -147,6 +147,7 @@ export {
 	STEERED_MARK,
 	type StopHandle,
 	type StopOptions,
+	type SurfaceApprovalInput,
 	type SurfaceMessageEvents,
 	type SurfacePoll,
 	type SurfacePolls,
@@ -154,6 +155,7 @@ export {
 	type SurfaceThreads,
 	serviceKey,
 	type ToolArgument,
+	type TurnApproval,
 	type TurnAttachmentOptions,
 } from "./core/contract/index.ts";
 export type {

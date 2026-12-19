@@ -84,8 +84,10 @@ export type {
 	ChatSurface,
 	StopHandle,
 	StopOptions,
+	SurfaceApprovalInput,
 	SurfaceMessageEvents,
 	SurfacePort,
 	SurfaceThreads,
+	TurnApproval,
 } from "./surface.ts";
 export { channelKey, parseChannelKey } from "./surface.ts";

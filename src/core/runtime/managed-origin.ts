@@ -7,6 +7,7 @@ import type {
 	ManagedGrace,
 	ManagedOccasion,
 	ManagedOrigin,
+	ManagedRef,
 } from "../plugin-api/managed-approvals.ts";
 import { checkedBinding, InvalidOperation } from "./approval-record.ts";
 import type {
@@ -69,6 +70,7 @@ export class ManagedOrigins {
 			locator.occasion,
 		);
 		const handle: ManagedOrigin = Object.freeze({
+			published: () => structuredClone(stage.published),
 			commit: async () => {
 				if (!stage.ready || !this.#pending.has(stage))
 					throw new InvalidOperation();
@@ -134,6 +136,7 @@ export class ManagedOrigins {
 export class Stage {
 	readonly abort = new AbortController();
 	readonly calls = new Set<Captured>();
+	readonly published: ManagedRef[] = [];
 	#transferring = false;
 	ready = false;
 	key?: ChannelKey;

@@ -55,6 +55,7 @@ export function surfacePort(
 			of(channel)?.startTyping?.(channel) ?? (() => undefined),
 		showStop: (channel, options) =>
 			of(channel)?.showStop?.(channel, options) ?? (() => undefined),
+		approvals: (input) => of(input.channel)?.approvals?.(input),
 		react: async (channel, messageId, emoji) =>
 			of(channel)?.react?.(channel, messageId, emoji),
 		unreact: async (channel, messageId, emoji) =>

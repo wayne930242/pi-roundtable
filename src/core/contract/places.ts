@@ -1,6 +1,7 @@
 import type { TSchema } from "typebox";
 import type {
 	IntercomCard,
+	OutboundReply,
 	PostAuthor,
 	ReplyFile,
 } from "../domain/conversation.ts";
@@ -23,6 +24,8 @@ export interface PlaceAuthor extends PostAuthor {
 
 /** One agent post in a place; what a Discord channel post and a room's `OutboundReply` carry. */
 export interface PlacePost {
+	/** For the original reply only. See OutboundReply.scheduledApprovals. */
+	scheduledApprovals?: OutboundReply["scheduledApprovals"];
 	author: PlaceAuthor;
 	thinking?: string;
 	chunks: string[];

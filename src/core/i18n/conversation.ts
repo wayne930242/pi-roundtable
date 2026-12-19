@@ -13,6 +13,8 @@ export function conversationEn(ctx: CatalogContext) {
 		failureNotice:
 			"Sorry, this reply did not go through. Please try again later.",
 		stoppedNotice: "-# Stopped.",
+		approvalPublicationUnknown:
+			"I couldn't verify which approval requests were published. Check their current status before repeating any action.",
 		restartingNotice: `-# ${ctx.assistant} is restarting and takes no new messages right now; please send this again in a few minutes.`,
 		restartingAnswerLater: `-# ${ctx.assistant} is restarting; it will answer this once it is back, so there is no need to send it again.`,
 		roundLimitNotice:
@@ -55,6 +57,8 @@ export function conversationZhTW(
 	return {
 		failureNotice: "抱歉，這次沒能完成回覆，請稍後再試一次。",
 		stoppedNotice: "-# 已停止。",
+		approvalPublicationUnknown:
+			"無法確認哪些核准要求已送出。請先查看目前的核准狀態，不要重送。",
 		restartingNotice: `-# ${ctx.assistant} 正在重新啟動，暫時不接新訊息；請過幾分鐘再傳一次。`,
 		restartingAnswerLater: `-# ${ctx.assistant} 正在重新啟動，回來後會回覆這則訊息，不用再傳一次。`,
 		roundLimitNotice:

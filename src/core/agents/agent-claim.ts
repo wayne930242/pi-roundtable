@@ -9,6 +9,7 @@ import type { AgentRuntime } from "../contract/runtime.ts";
 import { parseChannelKey, type SurfacePort } from "../contract/surface.ts";
 import type { ChannelKey } from "../domain/conversation.ts";
 import type { OwnerIdentity } from "../identity/owner-identity.ts";
+import { SYSTEM_PRINCIPAL } from "../identity/principal-store.ts";
 import { addressee, attributed, type Speaker } from "../identity/speakers.ts";
 import type { Logger } from "../kernel/log.ts";
 import type { GuardedDelivery } from "../routing/guarded-message.ts";
@@ -66,7 +67,7 @@ export interface AgentClaimOptions {
 	runtime: Pick<AgentRuntime, "steer" | "stop">;
 	/** `of` finds the surface that reads a message's attachments; without it every message's are fetched. */
 	surface: Pick<SurfacePort, "react" | "unreact"> &
-		Partial<Pick<SurfacePort, "of">>;
+		Partial<Pick<SurfacePort, "of" | "approvals">>;
 	/**
 	 * Where the report turn of a webhook's post in an agent's channel runs, given the channel it was
 	 * posted in: the routing table's `integration` rule. Without it, in that channel.
@@ -113,6 +114,15 @@ export function agentClaim(options: AgentClaimOptions): ChannelClaim {
 		const poll = turn.target === POLL_TARGET.name;
 		if (turn.target !== PERSONAL_TARGET.name && !poll)
 			return `the agent server answers only "${PERSONAL_TARGET.name}" and "${POLL_TARGET.name}" background turns`;
+		if (
+			turn.approval &&
+			(poll ||
+				turn.report ||
+				turn.provenance ||
+				turn.speaker.principalId === SYSTEM_PRINCIPAL ||
+				turn.approval.occasion?.kind !== "schedule")
+		)
+			return "a scheduled approval requires its own firing and creator";
 		if (team.owns(turn.channel) === "group")
 			return poll ? "groups take no poll results" : "groups have no schedules";
 		if (options.speakers === "owners" && turn.speaker.tier !== "owner")
@@ -196,6 +206,10 @@ export function agentClaim(options: AgentClaimOptions): ChannelClaim {
 					forwarder,
 					context: owned === "agent",
 				});
+				const input = { channel, speaker, kind: owned };
+				const approval = surface.approvals
+					? surface.approvals(input)
+					: surface.of?.(channel)?.approvals?.(input);
 				if (owned === "agent")
 					await team.answerOwner(
 						channel,
@@ -204,6 +218,7 @@ export function agentClaim(options: AgentClaimOptions): ChannelClaim {
 						message.text,
 						turn.attachments,
 						delivery,
+						approval,
 					);
 				else
 					await team.answerGroup(
@@ -214,6 +229,7 @@ export function agentClaim(options: AgentClaimOptions): ChannelClaim {
 						turn.attachments,
 						message.reference?.webhookName,
 						delivery,
+						approval,
 					);
 			},
 			failure: "agent message handling failed",
@@ -250,6 +266,9 @@ export function agentClaim(options: AgentClaimOptions): ChannelClaim {
 					turn.report === true,
 					turn.timeLimitMs,
 					turn.provenance,
+					turn.approval
+						? { turnId: turn.turnId, binding: turn.approval }
+						: undefined,
 				),
 			);
 		},

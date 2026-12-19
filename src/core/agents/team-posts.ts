@@ -2,6 +2,7 @@ import { supportOf } from "../domain/block-support.ts";
 import type {
 	ChannelKey,
 	IntercomCard,
+	OutboundReply,
 	ReplyFile,
 } from "../domain/conversation.ts";
 import { AgentError } from "../domain/errors.ts";
@@ -87,6 +88,7 @@ export class TeamPosts {
 			thinking?: string;
 			chunks: string[];
 			files?: ReplyFile[];
+			scheduledApprovals?: OutboundReply["scheduledApprovals"];
 			threadId?: string;
 			failed?: true;
 			intercom?: IntercomCard;
@@ -109,6 +111,9 @@ export class TeamPosts {
 			...(thinking ? { thinking } : {}),
 			chunks,
 			...(files?.length ? { files } : {}),
+			...(body.scheduledApprovals?.length
+				? { scheduledApprovals: body.scheduledApprovals }
+				: {}),
 			...(threadId === undefined ? {} : { thread: threadId }),
 			...(failed ? { failed } : {}),
 			...(intercom ? { intercom } : {}),

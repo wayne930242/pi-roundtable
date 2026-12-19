@@ -13,6 +13,7 @@ import type { IdentityService } from "../identity/identity-port.ts";
 import type { OwnerIdentity } from "../identity/owner-identity.ts";
 import type { Speaker } from "../identity/speakers.ts";
 import type { Logger } from "../kernel/log.ts";
+import type { ManagedOrigin } from "../plugin-api/managed-approvals.ts";
 import type { EventSink } from "../plugin-api/plugin.ts";
 import type { AvatarStudio } from "../plugin-api/services.ts";
 import type { ToolTiers } from "../runtime/tool-tiers.ts";
@@ -21,6 +22,7 @@ import type { Agent, PgAgentStore } from "./agent-store.ts";
 import type { RelevanceScorer } from "./group-round.ts";
 import type { HelperWork } from "./helper-work.ts";
 import type { Routes } from "./routes.ts";
+import type { ApprovalPlan } from "./team-approvals.ts";
 import type { TeamPlaces } from "./team-places.ts";
 
 /** Agent messages without an owner message in between (spec behavior 13). */
@@ -103,6 +105,8 @@ export interface TeamTurnsOptions {
 
 /** How a turn runs, beyond its text. */
 export interface TurnExtra {
+	/** One run's producer or a caller-owned task origin. Never inherited by agent messages. */
+	approval?: ApprovalPlan;
 	/** Task progress belongs to the initiating turn, never to a room or the shared chain. */
 	taskProgress?: TurnRequest["progress"];
 	attachments?: TurnAttachments;
@@ -121,8 +125,9 @@ export interface TurnExtra {
 }
 
 /** The fields of `extra` that a turn request carries, left out where unset. */
-export function turnFlags(extra: TurnExtra) {
+export function turnFlags(extra: TurnExtra, approvalOrigin?: ManagedOrigin) {
 	return {
+		...(approvalOrigin ? { approvalOrigin } : {}),
 		...(extra.attachments ? { attachments: extra.attachments } : {}),
 		...(extra.confirmed ? { confirmed: true } : {}),
 		...(extra.steerable ? { steerable: true } : {}),
