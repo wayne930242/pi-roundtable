@@ -80,7 +80,8 @@ export function uncertainReply(result: TurnResult, lang?: Locale): TurnResult {
 		lang && lang !== activeLocale() ? catalogFor(lang) : messages();
 	return {
 		...result,
-		text: [result.text, catalog.approvalPublicationUnknown]
+		// An unfinished display block at the end of the answer could consume a trailing notice.
+		text: [catalog.approvalPublicationUnknown, result.text]
 			.filter(Boolean)
 			.join("\n\n"),
 	};

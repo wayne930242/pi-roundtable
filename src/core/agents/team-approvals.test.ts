@@ -472,7 +472,7 @@ describeDb("team turns with an explicit approval producer", () => {
 			const notice = partial
 				? "無法確認哪些核准要求已送出。請先查看目前的核准狀態，不要重送。"
 				: "I couldn't verify which approval requests were published. Check their current status before repeating any action.";
-			expect(h.posts[0]?.reply.chunks.join("")).toBe(`Waiting.\n\n${notice}`);
+			expect(h.posts[0]?.reply.chunks.join("")).toBe(`${notice}\n\nWaiting.`);
 			expect(h.posts[0]?.open).toEqual(published);
 			expect(h.origins[0]?.published?.().map((key) => key.ref)).toEqual(
 				published,

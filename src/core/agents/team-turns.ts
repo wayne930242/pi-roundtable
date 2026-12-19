@@ -301,6 +301,8 @@ export class TeamTurns {
 		let publication: Publication | undefined;
 		const plan = extra.approval;
 		try {
+			const originalReply =
+				plan?.kind === "schedule" && plan.binding.originalReply === true;
 			const files = scope.task
 				? extra.taskFiles === true
 				: this.#posts.carriesFiles(postTo);
@@ -335,7 +337,7 @@ export class TeamTurns {
 				publication = await settleApproval(
 					origin,
 					result,
-					plan.kind === "schedule" && plan.binding.originalReply === true,
+					originalReply,
 					logger,
 					postTo,
 				);
