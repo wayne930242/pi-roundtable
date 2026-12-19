@@ -13,6 +13,7 @@ import type {
 	HostCard,
 	HostRoomKind,
 	HostRooms,
+	StoredHostCard,
 	WebAppRegistry,
 } from "../web-app.ts";
 import type { HostAccess } from "./access.ts";
@@ -30,7 +31,7 @@ export interface HostRoomsOptions {
 	registry: Pick<WebAppRegistry, "hostKindOf" | "kinds">;
 	sockets: Pick<Sockets, "each" | "deliver" | "reaches">;
 	log: Pick<RoomLog, "appendOnce" | "edit" | "remove" | "byReference" | "get">;
-	cards: Pick<HostCardLog, "create" | "update" | "get">;
+	cards: Pick<HostCardLog, "create" | "update">;
 	/** The stored files, where `saveFile` keeps what a host saves. */
 	files: FileDir;
 	access: Pick<HostAccess, "forget" | "of">;
@@ -284,7 +285,7 @@ export class HostRoomsService implements HostRooms {
 		this.#found(room);
 		checkCard(card);
 		const stored = await this.#options.cards.create(room, card);
-		this.#showCard(room, stored.id);
+		this.#showCard(room, stored);
 		return { id: stored.id };
 	}
 
@@ -297,15 +298,13 @@ export class HostRoomsService implements HostRooms {
 		checkCard(card);
 		const stored = await this.#options.cards.update(room, id, card);
 		if (!stored) throw new PluginError(`web app: ${room} has no card ${id}`);
-		this.#showCard(room, id);
+		this.#showCard(room, stored);
 	}
 
-	/** Shows a card to the room's readers, each its own buttons. */
-	#showCard(room: ChannelKey, id: string): void {
+	/** Use the row returned by the write: a later lookup may already see the next update. */
+	#showCard(room: ChannelKey, stored: StoredHostCard): void {
 		const found = this.#found(room);
 		this.#chain(room, async () => {
-			const stored = await this.#options.cards.get(room, id);
-			if (!stored) return;
 			const targets: AppSocket[] = [];
 			this.#options.sockets.each(
 				(connection) =>

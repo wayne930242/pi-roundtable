@@ -283,7 +283,6 @@ async function blockDelivery({
 			logger: silentLogger(),
 			cards: partial<HostRoomsOptions["cards"]>({
 				create: async () => card,
-				get: async () => card,
 			}),
 		}),
 	);

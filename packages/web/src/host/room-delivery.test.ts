@@ -97,7 +97,6 @@ async function fixture() {
 			}),
 			cards: partial<HostRoomsOptions["cards"]>({
 				create: async () => card,
-				get: async () => card,
 			}),
 		}),
 	);
