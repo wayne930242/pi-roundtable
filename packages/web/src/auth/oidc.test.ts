@@ -450,16 +450,21 @@ describeDb("signing in with an OpenID Connect provider", () => {
 		expect(await sessions.alive(await liveId())).toBe(true);
 	});
 
-	liveApprovalSessionCases(async (reauthHours, beforeIdentity) => {
+	liveApprovalSessionCases(async (reauthHours, beforeIdentity, days = 30) => {
 		const visitor: Visitor = {
 			...ada(),
 			speakerId: oidcIdentity(ISSUER, "u-1"),
 			tier: "owner",
 		};
-		const t = await setup({ reauthHours }, () => ({ visitor }));
+		let t = await setup({ reauthHours }, () => ({ visitor }));
 		const cookie = cookiesOf((await t.signIn()).callback);
+		if (days !== 30) {
+			// Restart with a different idle policy, keeping the existing session row.
+			sessions = new WebSessions(sql, { days, now: () => clock });
+			t = await setup({ reauthHours, sessionDays: days }, () => ({ visitor }));
+		}
 		const auth = createAuthenticator({
-			auth: settings({ reauthHours }),
+			auth: settings({ reauthHours, sessionDays: days }),
 			oidc: { login: t.login, sessions, reauthHours },
 			identify: async () => {
 				await beforeIdentity(visitor);
@@ -478,7 +483,7 @@ describeDb("signing in with an OpenID Connect provider", () => {
 			cookie,
 			origin: ORIGIN,
 			path: `${MOUNT}/api/socket`,
-			idle: 30 * DAY,
+			idle: days * DAY,
 			at: (elapsed) => {
 				clock = start + elapsed;
 			},

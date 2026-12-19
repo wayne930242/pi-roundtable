@@ -25,6 +25,7 @@ interface Login {
 type SignIn = (
 	reauthHours: number | undefined,
 	beforeIdentity: (visitor: Visitor) => Promise<void>,
+	daysAfterRestart?: number,
 ) => Promise<Login>;
 
 /** Drive the actual upgrade, rechecks and native approval; only the transport is in memory. */
@@ -178,6 +179,7 @@ export function liveApprovalSessionCases(signIn: SignIn) {
 		"principal",
 		"speaker",
 		"idle expiry",
+		"shorter idle policy",
 		"reauth",
 	]) {
 		test(`live approval: ${loss} during the last identity lookup still vetoes a press`, async () => {
@@ -193,17 +195,23 @@ export function liveApprovalSessionCases(signIn: SignIn) {
 					else if (loss === "reauth") login.at(12 * HOUR + 1);
 					else login.at(login.idle + HOUR);
 				},
+				loss === "shorter idle policy" ? 1 : undefined,
 			);
 			const connection = await open(login);
 			try {
 				login.at(HOUR);
 				await connection.visit();
-				login.at(loss === "reauth" ? 12 * HOUR : login.idle - 1);
+				if (loss === "reauth") login.at(12 * HOUR);
+				else if (loss === "shorter idle policy")
+					login.at(login.idle + HOUR - 1);
+				else login.at(login.idle - 1);
 				const card = connection.confirm();
 				// The socket rechecks once, then the live guard checks three times.
 				remaining = 4;
 				await card.press();
 				expect(remaining).toBe(0);
+				if (loss === "shorter idle policy")
+					expect(await connection.check()).toMatchObject({ status: 401 });
 				expect(connection.sent.at(-1)).toMatchObject({
 					type: "refused",
 					prompt: card.prompt,
