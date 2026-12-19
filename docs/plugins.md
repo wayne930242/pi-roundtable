@@ -3871,7 +3871,17 @@ A producer opts in twice: register a `ManagedSource` with `runtime.managedApprov
 Use a non-secret lookup key for `proof`.
 Call `commit()` on that `ManagedOrigin` only after both the turn and its own history or lease have committed successfully; otherwise call `discard()`.
 The runtime publishes nothing before commit.
+If `commit()` rejects, some requests may already be open. Do not retry or discard the origin. Check the current cards before drawing any conclusion about the effects.
 A source can hand off a pending native prompt through `grace`: `ManagedGrace.published` supplies the exact reference for a late answer or Stop, and `close` retires the prompt without sending a message.
+
+For an agent or group room, `ChatSurface.approvals(input)` can return a `TurnApproval` with the registered `producer` and its `proof`.
+The `SurfaceApprovalInput` names the channel and the speaker the router checked. Returning `undefined` leaves the turn unchanged.
+The team begins a separate origin for each turn, even when a group member speaks twice. It commits before posting the reply, or discards the origin if the turn fails or stops.
+
+For a scheduled turn, the scheduler can ask `SurfacePort.approvals` with `kind: "schedule"`, the original `turnId` and the claimed `occasion`.
+Pass the binding and that `occasion` as `BackgroundTurn.approval`. Set `originalReply: true` only for a verified personal destination.
+The existing reply then carries `scheduledApprovals` from `ManagedOrigin.published()`, with no additional message.
+These references grant no rights. Recheck each with `read` and a fresh admission before showing a card.
 
 The tool owner supplies a `ManagedTool` in `defineTool({ managed, ... })` or in `SessionTool.managed` under the registered name.
 A session extension must list the tool in its own `requiredTools` and register it at startup.
@@ -5421,6 +5431,7 @@ Import from the entries listed below; source area files are internal.
 | `PollVoter` | `pi-roundtable` | type |
 | `SurfaceRouting` | `pi-roundtable` | type |
 | `SurfaceThreads` | `pi-roundtable` | type |
+| `SurfaceApprovalInput` | `pi-roundtable` | type |
 | `SurfaceMessageEvents` | `pi-roundtable` | type |
 | `ObserveFilter` | `pi-roundtable` | type |
 | `MessageObserver` | `pi-roundtable` | type |
@@ -5463,6 +5474,7 @@ Import from the entries listed below; source area files are internal.
 | `ToolTurn` | `pi-roundtable` | type |
 | `TranscriptEntry` | `pi-roundtable` | type |
 | `TransientTask` | `pi-roundtable` | type |
+| `TurnApproval` | `pi-roundtable` | type |
 | `TurnAttachmentOptions` | `pi-roundtable` | type |
 | `TurnAttachments` | `pi-roundtable` | type |
 | `TurnConversation` | `pi-roundtable` | type |
