@@ -64,8 +64,14 @@ describeDb("standing writes on source-dependent drafts", () => {
 		});
 	const saved = async (id: string) => must(await app.book.get(id));
 	const due = () => must(standingSchedules(app.ledger))(dueAt);
-	async function draft(name = "scout") {
-		const room = agentRoomKey(app.surface, name);
+	async function draft(name?: string) {
+		if (name)
+			await app.team.createAgent(app.speaker, {
+				name,
+				displayName: name,
+				prompt: "Source.",
+			});
+		const room = agentRoomKey(app.surface, name ?? "scout");
 		await app.log.append({
 			room,
 			kind: "owner",
@@ -87,19 +93,24 @@ describeDb("standing writes on source-dependent drafts", () => {
 		const { id } = (await created.json()) as TaskDetailView;
 		return { task: await saved(id), room, segment };
 	}
-	async function pending(task: LedgerTask) {
-		const request = must(
-			await app.book.requestStanding?.({ taskId: task.id, ...key() }),
-		);
+	async function pending(task: LedgerTask, conversationId?: string) {
+		const response = await http(inbox(task), { ...key(), conversationId });
+		expect(response.status).toBe(200);
+		const request = (await response.json()) as StandingRequestView;
+		expect(request.status).toBe("pending");
 		const path = `${inbox(task)}/${request.id}`;
-		const confirm = (time: string = once.time) =>
+		const confirm = (changes?: {
+			time?: string;
+			source?: string;
+			taskVersion?: number;
+		}) =>
 			http(`${path}/confirm`, {
 				version: request.version,
-				taskVersion: task.version,
-				source: null,
+				taskVersion: changes?.taskVersion ?? task.version,
+				source: changes?.source ?? null,
 				document,
 				assignee: "guide",
-				schedules: [{ ...once, time }],
+				schedules: [{ ...once, time: changes?.time ?? once.time }],
 			});
 		return { request, path, confirm };
 	}
@@ -234,28 +245,37 @@ describeDb("standing writes on source-dependent drafts", () => {
 		);
 	});
 
-	test("an accessible archive still qualifies, but its removal while waiting bars confirmation", async () => {
-		await app.team.createAgent(app.speaker, {
-			name: "origin",
-			displayName: "Origin",
-			prompt: "Source.",
+	for (const action of ["confirm", "pause", "remove"]) {
+		test(`stale ${action}: an archive cannot replace the room checked before the wait`, async () => {
+			const name = `origin${action}`;
+			const { task } = await draft(name);
+			const { request, confirm } = await pending(task);
+			let stale = () => confirm({ taskVersion: task.version + 1 });
+			if (action !== "confirm") {
+				expect((await confirm()).status).toBe(200);
+				stale = () =>
+					http(`tasks/${task.id}/standing/schedules/0/${action}`, {
+						id: request.id,
+						taskVersion: task.version,
+					});
+			}
+			expect((await stale()).status).toBe(409);
+			await unchanged(task, () =>
+				waiting(task, stale, async () => {
+					await app.team.archive(undefined, name);
+				}),
+			);
+			// A new request may use the authorized archive, even for a conflict.
+			expect((await stale()).status).toBe(409);
 		});
+	}
+
+	test("an accessible archive still qualifies, but its removal while waiting bars confirmation", async () => {
 		const { task } = await draft("origin");
 		await app.team.archive(undefined, "origin");
-		const created = await http(inbox(task), key());
-		expect(created.status).toBe(200);
-		const { id, version } = (await created.json()) as StandingRequestView;
-		const send = () =>
-			http(`${inbox(task)}/${id}/confirm`, {
-				version,
-				taskVersion: task.version,
-				source: null,
-				document,
-				assignee: "guide",
-				schedules: [once],
-			});
+		const { confirm } = await pending(task);
 		await unchanged(task, () =>
-			waiting(task, send, async () => {
+			waiting(task, confirm, async () => {
 				await app.team.remove("origin");
 				expect(app.directory.agent("origin")).toBeUndefined();
 			}),
@@ -296,7 +316,7 @@ describeDb("standing writes on source-dependent drafts", () => {
 		const { task, room } = await draft();
 		const { request, confirm } = await pending(task);
 		const before = app.turns.length;
-		const send = () => confirm("11:00");
+		const send = () => confirm({ time: "11:00" });
 		const response = await waiting(task, send, () => {
 			app.controls.hide = agentRoomKey(app.surface, "old");
 		});
@@ -391,17 +411,8 @@ describeDb("standing writes on source-dependent drafts", () => {
 			},
 		);
 		expect(todo.status).toBe(200);
-		const created = await http(inbox(live), { ...key(), conversationId });
-		expect(created.status).toBe(200);
-		const { id, version } = (await created.json()) as StandingRequestView;
-		const response = await http(`${inbox(live)}/${id}/confirm`, {
-			version,
-			taskVersion: live.version,
-			source: conversationId,
-			document,
-			assignee: "guide",
-			schedules: [once],
-		});
+		const { confirm } = await pending(live, conversationId);
+		const response = await confirm({ source: conversationId });
 		expect(response.status).toBe(200);
 		const board = await http(`tasks/${task.id}/todos`);
 		expect(board.status).toBe(200);
