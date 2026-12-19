@@ -104,8 +104,9 @@ export function confirmationGateExtension(
 		/** Calls a card's approval released, until their results are back. */
 		const approved = new Set<string>();
 		pi.on("tool_result", (event) => {
+			const granted = gate.grantFor(event.toolCallId);
 			gate.finish(event.toolCallId);
-			if (!approved.delete(event.toolCallId)) return undefined;
+			if (!approved.delete(event.toolCallId) || !granted) return undefined;
 			const outcome = event.isError
 				? "It was approved on its card and ran, but it failed:"
 				: "It was approved on its card and ran; its result follows.";

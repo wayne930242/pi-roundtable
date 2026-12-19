@@ -170,8 +170,11 @@ export class PersonalReservations {
 	exact(id: string) {
 		return this.gate.exactGrant(id);
 	}
-	permitsExecution(tool: string, input: unknown, id: string) {
-		return this.permits(tool, input, this.gate.grantFor(id));
+	async permitsExecution(tool: string, input: unknown, id: string) {
+		const allowed = await this.permits(tool, input, this.gate.grantFor(id));
+		// A veto before entry must not be reported as a failed tool execution.
+		if (!allowed) this.gate.finish(id);
+		return allowed;
 	}
 	/** A repeat has two authorities: the speaker and, for a released hold,
 	 * whoever actually answered. An anonymous press proves no principal. */

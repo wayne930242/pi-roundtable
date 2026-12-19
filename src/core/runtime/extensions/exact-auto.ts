@@ -43,13 +43,11 @@ export class OriginalCalls {
 			if (!active?.tools.includes(name)) {
 				// An earlier legacy hook may have waited behind another runtime's issuance.
 				// Never insert an await between an exact grant's final checks and execution.
-				if (
-					reservations &&
-					!reservations.exact(id) &&
-					(!(await reservations.permitsExecution(name, args, id)) ||
-						signal?.aborted)
-				)
-					throw new InvalidOperation();
+				if (reservations && !reservations.exact(id)) {
+					if (!(await reservations.permitsExecution(name, args, id)))
+						throw new Error("This call did not run. Do not retry it.");
+					if (signal?.aborted) throw new InvalidOperation();
+				}
 				return run();
 			}
 			if (typeof args !== "object" || !args) throw new InvalidOperation();
