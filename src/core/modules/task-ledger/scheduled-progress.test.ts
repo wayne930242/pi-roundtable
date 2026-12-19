@@ -373,7 +373,7 @@ describeDb("progress across the first actual draft outing", () => {
 		}
 	});
 
-	test("migration replay leaves the recorded admission intact; only older writers need the database time fallback", async () => {
+	test("migration replay preserves a recorded admission and never guesses the order of unstamped notes", async () => {
 		const h = await boot();
 		const { id } = await h.schedule(await h.book.create(branch));
 		await h.tick();
@@ -384,19 +384,17 @@ describeDb("progress across the first actual draft outing", () => {
 			kind: "progress",
 			text: "same timestamp",
 		});
-		await view.change(tied, { kind: "progress", text: "later report" });
 		// Equal database timestamps must not hide a newer revision on current writers.
 		await h.sql`UPDATE ledger_events SET at=(SELECT started_at FROM ledger_campaigns WHERE conversation_id=${link.conversationId})
 			WHERE task_id=${id} AND version=${tied.version}`;
 		await campaignProgressMigration.up(h.sql);
-		expect(notes(must(await view.get(id)))).toEqual([
-			"same timestamp",
-			"later report",
-		]);
+		expect(notes(must(await view.get(id)))).toEqual(["same timestamp"]);
 		// A previous writer did not persist the dispatch revision. A tied note
 		// has no evidence of following the dispatch; keep it in owner history.
-		await h.sql`UPDATE ledger_campaigns SET admitted_version=NULL WHERE conversation_id=${link.conversationId}`;
+		await h.sql`UPDATE ledger_turn_requests SET progress_after=NULL WHERE conversation_id=${link.conversationId}`;
 		await campaignProgressMigration.up(h.sql);
+		expect(notes(must(await view.get(id)))).toEqual([]);
+		await view.change(tied, { kind: "progress", text: "later report" });
 		expect(notes(must(await view.get(id)))).toEqual(["later report"]);
 		expect(await view.list({ query: "same timestamp" })).toEqual([]);
 		expect(notes(await h.saved(id))).toEqual([
@@ -429,7 +427,8 @@ describeDb("progress across the first actual draft outing", () => {
 		// Older writer: link, then owner note, then dispatch with the clock
 		// set back between those two recorded times.
 		await h.sql`UPDATE ledger_events SET at=CASE WHEN conversation_id IS NULL THEN '2026-01-03'::date ELSE '2026-01-01'::date END WHERE task_id=${id}`;
-		await h.sql`UPDATE ledger_campaigns SET admitted_version=NULL, started_at='2026-01-02' WHERE conversation_id=${link.conversationId}`;
+		await h.sql`UPDATE ledger_turn_requests SET progress_after=NULL WHERE conversation_id=${link.conversationId}`;
+		await h.sql`UPDATE ledger_campaigns SET started_at='2026-01-02' WHERE conversation_id=${link.conversationId}`;
 		const current = must(await view.get(id));
 		const hits = await view.list({ query: "before actual start" });
 		const progress = await view.change(live, {
@@ -481,9 +480,14 @@ describeDb("progress across the first actual draft outing", () => {
 			kind: "assign",
 			agent: "guide",
 		});
-		const latest = await h.book.change(assigned, { kind: "newSession" });
-		const session = must(latest.sessions.at(-1));
+		const prepared = await h.book.change(assigned, { kind: "newSession" });
+		const session = must(prepared.sessions.at(-1));
 		const worker = h.worker(session);
+		const latest = await h.book.change(prepared, {
+			kind: "progress",
+			text: "before opt-out dispatch",
+		});
+		expect((await worker.get(task.id))?.progress).toBe("");
 		const results: unknown[] = [];
 		h.runtime.during = async (turn) => {
 			const ctx = h.host.sessionContext(turn.agent);
@@ -574,6 +578,11 @@ describeDb("progress across the first actual draft outing", () => {
 				kind: "progress",
 				text: "manual progress",
 			});
+			expect(notes(must(await worker.get(next.id)))).toEqual([
+				"manual progress",
+			]);
+			// An older successful manual handoff still has its exact checked link.
+			await h.sql`UPDATE ledger_turn_requests SET progress_after=NULL WHERE conversation_id=${session.conversationId}`;
 			expect(notes(must(await worker.get(next.id)))).toEqual([
 				"manual progress",
 			]);

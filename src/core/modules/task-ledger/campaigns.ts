@@ -135,8 +135,8 @@ export async function admitCampaign(
 	if (existing) return false;
 	const brief = await authorizedBrief(tx, row);
 	const [created] = await tx`INSERT INTO ledger_campaigns
-		(conversation_id, request_id, message_id, brief_version, title, description, handoff, admitted_version)
-		SELECT ${id}, ${requestId}, m.id, ${brief.version}, ${brief.title}, ${brief.description}, ${brief.handoff}, ${row.version}
+		(conversation_id, request_id, message_id, brief_version, title, description, handoff)
+		SELECT ${id}, ${requestId}, m.id, ${brief.version}, ${brief.title}, ${brief.description}, ${brief.handoff}
 		FROM ledger_messages m WHERE m.conversation_id = ${id} AND m.turn_id = ${turnId}
 		AND m.role <> 'assistant' RETURNING 1`;
 	if (!created) throw new TaskLedgerError("denied");
