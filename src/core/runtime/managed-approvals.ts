@@ -301,35 +301,38 @@ export class ManagedRuntime implements ManagedApprovals {
 			result: { changed, current: op, ticket },
 			auth,
 			policy,
+			projection,
+			captured,
 		} = committed;
-		if (changed) {
-			if (ticket)
-				this.#dispatch.enqueue({
-					ticket,
-					op,
-					check,
-					authorization: auth,
-					...lease.transfer(),
-				});
-			else {
-				// A concurrent receipt may already have retired the prompt.
-				const { captured } = committed;
-				if (
-					auth.current() &&
-					policy &&
-					!policy.supersede?.aborted &&
-					this.#controls.valid(op, captured) &&
-					this.#authority.current(op.binding, auth.source)
-				)
-					notifyDeclined(captured?.policy.onDeclined ?? policy.onDeclined);
-				this.#controls.release(ref);
-			}
+		if (changed && ticket) {
+			this.#dispatch.enqueue({
+				ticket,
+				op,
+				check,
+				authorization: auth,
+				...lease.transfer(),
+			});
 			this.#controls.invalidate();
 		}
-		this.#controls.observe(op);
-		const { projection } = committed;
-		if (!projection || !(await this.#authority.projection(op, projection)))
-			return;
+		const declined = changed && op.phase === "declined";
+		if (!declined) this.#controls.observe(op);
+		try {
+			// Recheck the live audience before notifying. A receipt observer
+			// may already have closed the writer's captured prompt.
+			if (!projection || !(await this.#authority.projection(op, projection)))
+				return;
+			if (
+				declined &&
+				auth.current() &&
+				policy &&
+				!policy.supersede?.aborted &&
+				this.#controls.valid(op, captured) &&
+				this.#authority.current(op.binding, auth.source)
+			)
+				notifyDeclined(captured?.policy.onDeclined ?? policy.onDeclined);
+		} finally {
+			if (declined) this.#controls.end(ref);
+		}
 		const fresh =
 			!this.#controls.offersStop(op) ||
 			(await this.#controls.unchanged(ref, op.phase));

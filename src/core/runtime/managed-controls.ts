@@ -34,6 +34,7 @@ export class ManagedControls {
 	}
 	readonly #database: () => SQL;
 	readonly #watching = new Map<string, Watch>();
+	readonly #closedByWatch = new WeakMap<Observed, AbortSignal>();
 	readonly #running = new Map<string, Invocation>();
 	readonly #listeners = new Set<() => void>();
 	closed = false;
@@ -107,11 +108,15 @@ export class ManagedControls {
 	}
 	valid(op: RecordOfCall, captured = this.captured(op)) {
 		if (this.closed || Date.now() >= op.binding.expiresAt) return false;
-		if (captured)
+		if (captured) {
+			const signal = captured.grace?.withdraw;
 			return (
 				!captured.policy.supersede?.aborted &&
-				!captured.grace?.withdraw?.aborted
+				(!signal?.aborted ||
+					(op.phase === "declined" &&
+						this.#closedByWatch.get(captured) === signal))
 			);
+		}
 		return !op.binding.payload.prompt && op.binding.payload.proof.rebind;
 	}
 	bind(op: RecordOfCall, captured: Observed) {
@@ -153,7 +158,12 @@ export class ManagedControls {
 			for (const signal of signals)
 				signal?.removeEventListener("abort", withdraw);
 			captured.hold?.stop();
+			// Only a withdrawal caused by this synchronous native close is
+			// cleanup. A prior withdrawal or a later veto remains independent.
+			const signal = captured.grace?.withdraw;
+			const live = signal && !signal.aborted;
 			closeGrace(captured.grace);
+			if (live && signal.aborted) this.#closedByWatch.set(captured, signal);
 		};
 		this.#watching.set(ref, {
 			session: op.binding.payload.call.session,
