@@ -7,6 +7,11 @@ import type {
 	Tier,
 } from "pi-roundtable";
 import type { ClosedCard, PromptFrame, ServerFrame } from "../api-types.ts";
+import type {
+	LiveApprovalHost,
+	LiveBinding,
+	LiveOrigin,
+} from "./live-approvals.ts";
 
 /** Who answers: an owner visitor, at their tier as of the answer. */
 export interface Answerer {
@@ -22,6 +27,8 @@ export interface Answerer {
 }
 
 export interface OwnerDeskOptions {
+	/** Internal opt-in: only confirmations with an explicit source binding participate. */
+	liveApprovals?: LiveApprovalHost;
 	/** Puts a frame about a room on the sockets that may have it: the owners' for an agent room, the room's readers' for a host room. */
 	broadcast(frame: ServerFrame, room: ChannelKey): void;
 	/** How long a turn that can be resumed waits on its card before it goes on without the answer. */
@@ -54,17 +61,19 @@ export type Ended =
 	| { type: "cancel" };
 
 export interface Open {
+	live?: LiveBinding;
 	room: ChannelKey;
 	frame: PromptFrame;
 	/** Whether this person may answer the card. */
 	admits(from: Answerer): boolean;
-	end(ended: Ended, by: Answerer): void;
+	end(ended: Ended, by: Answerer, requestId?: string): void;
 	/** Ends the card without an answer, as a stopped turn does. */
 	abandon(): void;
 }
 
 /** What a card gives the turn that waits on it, and what a late answer says to a new turn. */
 export interface Card<T> {
+	origin?: LiveOrigin;
 	room: ChannelKey;
 	frame: PromptFrame;
 	signal: AbortSignal | undefined;

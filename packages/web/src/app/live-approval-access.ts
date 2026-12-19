@@ -1,0 +1,120 @@
+import { type ChannelKey, SYSTEM_PRINCIPAL } from "pi-roundtable";
+import type { Authenticated, Authenticator } from "../auth/authenticator.ts";
+import { Gate } from "../gate.ts";
+import { viewerOf, type WebAppRegistry } from "../web-app.ts";
+import type { Answerer } from "./desk-types.ts";
+
+export interface LiveApprovalHost {
+	registry: Pick<WebAppRegistry, "access" | "isHostRoom" | "steps" | "waived">;
+	authenticator: Pick<Authenticator, "recheck">;
+	gate: Pick<Gate, "onChanged">;
+}
+
+/** Built from an admitted connection or request, never from decision fields. */
+export interface LiveAdmission extends Pick<Authenticated, "watchSession"> {
+	who: Answerer;
+	session?: string;
+	expiresAt?: Date;
+	/** The connection/request or its source authorization has been invalidated. */
+	veto(): boolean;
+}
+
+/** A slow source lookup must not carry an earlier grant, login or gate through to a claim.
+ * Check all candidate rooms together, so even the first entry is projected only at delivery. */
+export async function withLiveAccess<T>(
+	host: LiveApprovalHost,
+	admission: LiveAdmission,
+	rooms: ReadonlySet<ChannelKey>,
+	use: (who: Answerer, readable: ReadonlySet<ChannelKey>) => T,
+): Promise<T | undefined> {
+	const { who, session, expiresAt } = admission;
+	const { actor, principalId, speakerId } = who;
+	const { provider, subject } = actor ?? {};
+	if (
+		!rooms.size ||
+		!actor ||
+		!provider ||
+		!subject ||
+		principalId === SYSTEM_PRINCIPAL ||
+		speakerId !== `${provider}:${subject}` ||
+		(session !== undefined && !admission.watchSession)
+	)
+		return;
+	const { registry } = host;
+	const hostRooms = new Set(
+		[...rooms].filter((room) => registry.isHostRoom(room)),
+	);
+	const access = registry.access;
+	const watch = hostRooms.size
+		? access.watchRead?.(principalId, hostRooms)
+		: undefined;
+	const login = admission.watchSession?.();
+	let changed = false;
+	const off = host.gate.onChanged((id) => {
+		if (id === principalId) changed = true;
+	});
+	const invalidated = () =>
+		changed ||
+		watch?.veto() ||
+		registry.access !== access ||
+		admission.veto() ||
+		(expiresAt !== undefined && !(expiresAt.getTime() > Date.now())) ||
+		admission.session !== session ||
+		who.actor?.provider !== provider ||
+		who.actor?.subject !== subject ||
+		who.principalId !== principalId ||
+		who.speakerId !== speakerId;
+	const veto = () => invalidated() || login?.veto();
+	const identify = async () => {
+		const check = await host.authenticator.recheck({ actor, session });
+		if ("refusal" in check || veto()) return;
+		const { visitor } = check;
+		if (
+			visitor.principal.disabled ||
+			visitor.principal.id !== principalId ||
+			visitor.speakerId !== speakerId
+		)
+			return;
+		return viewerOf(visitor);
+	};
+	try {
+		// The socket's upgrade deadline can be stale. The first recheck reads
+		// the original session's current limit before identify tests the watch.
+		if (invalidated()) return;
+		const viewer = await identify();
+		if (!viewer) return;
+		const readable = new Set(rooms);
+		for (let pass = 0; pass < 2; pass++) {
+			// Do not reuse the ordinary page gate's five-second memo.
+			if (
+				veto() ||
+				(await new Gate({ registry: host.registry }).required(viewer)).length
+			)
+				return;
+			await Promise.all(
+				[...readable].map(async (room) => {
+					const allowed = hostRooms.has(room)
+						? await watch?.read(viewer, room)
+						: viewer.tier === "owner";
+					if (!allowed) readable.delete(room);
+				}),
+			);
+			const fresh = await identify();
+			if (
+				!fresh ||
+				fresh.tier !== viewer.tier ||
+				fresh.name !== viewer.name ||
+				JSON.stringify(fresh.roles) !== JSON.stringify(viewer.roles)
+			)
+				return;
+		}
+		if (!veto()) return use({ ...viewer, actor }, readable);
+	} catch {
+		// Failed lookups must not disclose the card or fall back to a native press.
+		return;
+	} finally {
+		off();
+		login?.close();
+		watch?.close();
+	}
+}

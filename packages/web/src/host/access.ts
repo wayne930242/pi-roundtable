@@ -39,6 +39,10 @@ export interface HostAccessOptions {
 export class HostAccess implements HostRoomAccess {
 	readonly #options: HostAccessOptions;
 	readonly #memo = new Map<string, Entry>();
+	readonly #watches = new Set<{
+		principalId: string;
+		rooms: ReadonlySet<string>;
+	}>();
 	readonly #inflight = new Map<string, Promise<RoomAccess | undefined>>();
 	readonly #ttl: number;
 	#timer: ReturnType<typeof setInterval> | undefined;
@@ -70,6 +74,29 @@ export class HostAccess implements HostRoomAccess {
 		clearInterval(this.#timer);
 		this.#timer = undefined;
 		this.#memo.clear();
+		this.#watches.clear();
+	}
+
+	/** One live approval request. Never join or populate the delivery memo: another
+	 * identity of this principal can have different roles. Forget also fences in-flight reads. */
+	watchRead(principalId: string, rooms: ReadonlySet<string>) {
+		const watch = { principalId, rooms };
+		this.#watches.add(watch);
+		const veto = () => !this.#watches.has(watch);
+		return {
+			read: async (viewer: Viewer, room: ChannelKey) => {
+				if (viewer.principalId !== principalId || !rooms.has(room) || veto())
+					return false;
+				const found = this.#options.registry.hostKindOf(room);
+				if (!found) return false;
+				const access = await found.kind.access(viewer, found.id);
+				return access?.read === true && !veto();
+			},
+			veto,
+			close: () => {
+				this.#watches.delete(watch);
+			},
+		};
 	}
 
 	/** What the kind grants the viewer in the room now, from the memo when it is fresh; undefined for no access. */
@@ -149,6 +176,15 @@ export class HostAccess implements HostRoomAccess {
 
 	/** Drops what is remembered of a room, of everyone's or one person's, and asks the followers again at once. */
 	forget(where: { room?: string; principalId?: string }): Promise<unknown> {
+		for (const watch of this.#watches) {
+			if (where.room !== undefined && !watch.rooms.has(where.room)) continue;
+			if (
+				where.principalId !== undefined &&
+				watch.principalId !== where.principalId
+			)
+				continue;
+			this.#watches.delete(watch);
+		}
 		for (const key of [...this.#memo.keys()]) {
 			const [principalId, room] = key.split("\u0000");
 			if (where.room !== undefined && room !== where.room) continue;
