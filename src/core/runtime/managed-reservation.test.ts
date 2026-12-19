@@ -628,6 +628,9 @@ describeDb("a managed personal request reserves only its operation", () => {
 			await turn;
 		}
 		expect(f.effects).toEqual([]);
+		const { answer } = await turn;
+		expect(answer).not.toContain("approved on its card and ran");
+		expect(answer).toContain("did not run");
 	});
 	test("an unrelated ask_user still runs when the managed ledger is unavailable", async () => {
 		let asked = 0;

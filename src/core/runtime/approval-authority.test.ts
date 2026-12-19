@@ -80,12 +80,7 @@ async function offer(
 	return { answer, prompt, origin, commit: () => origin?.commit() };
 }
 
-function stored(
-	f: Fixture,
-	speaker = requester,
-	age = 0,
-	awaitingCard = false,
-) {
+function stored(f: Fixture, speaker = requester, age = 0) {
 	return f.confirmations.save(f.key, {
 		selectionId: "original",
 		heldAt: new Date(Date.now() - age),
@@ -97,7 +92,6 @@ function stored(
 				input: JSON.stringify({ items: same }),
 				action: "private-canary",
 				speakerOnly: true,
-				awaitingCard,
 			},
 		],
 	});
