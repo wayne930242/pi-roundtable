@@ -42,7 +42,7 @@ export function fromRow(row: Row, plans?: RemovalPlans): Connector {
 		serverId: row.server_id,
 		createdAt: row.created_at,
 	};
-	plans?.remember(connector, row);
+	plans?.attach(connector, row);
 	return connector;
 }
 
@@ -51,6 +51,7 @@ export function fromRow(row: Row, plans?: RemovalPlans): Connector {
  * the live provider, grant and immutable IDs of this exact pair. */
 export class RemovalPlans {
 	readonly #instances = new WeakMap<Connector, Instance>();
+	readonly #created = new WeakMap<Connector, number>();
 	readonly #client = randomUUID();
 	readonly #base: string;
 	readonly #prefix: string;
@@ -66,6 +67,22 @@ export class RemovalPlans {
 		this.#prefix = prefix;
 		this.#remove = remove;
 		this.#generation = generation;
+	}
+	/** The service exposes the cached object. An assignment to its URL invalidates
+	 * this instance until reload, without a binder ever inspecting the URL. */
+	attach(connector: Connector, row: Row) {
+		this.#created.set(connector, row.created_at.getTime());
+		let url = row.url;
+		Object.defineProperty(connector, "url", {
+			configurable: false,
+			enumerable: true,
+			get: () => url,
+			set: (next: string) => {
+				this.#created.delete(connector);
+				url = next;
+			},
+		});
+		this.remember(connector, row);
 	}
 	remember(
 		connector: Connector,
@@ -102,6 +119,7 @@ export class RemovalPlans {
 			!location ||
 			!/^[a-z][a-z0-9-]{0,11}$/.test(name) ||
 			![gatewayId, serverId].every((key) => /^[a-zA-Z0-9_-]+$/.test(key)) ||
+			this.#created.get(connector) !== connector.createdAt.getTime() ||
 			connector.name !== name ||
 			connector.gatewayId !== gatewayId ||
 			connector.serverId !== serverId ||

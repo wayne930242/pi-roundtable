@@ -402,11 +402,9 @@ export class ContextForgeAdmin {
 	async deleteServer(id: string): Promise<void> {
 		await this.#send("DELETE", `/servers/${encodeURIComponent(id)}`);
 	}
-
 	async deleteGateway(id: string): Promise<void> {
 		await this.#send("DELETE", `/gateways/${encodeURIComponent(id)}`);
 	}
-
 	deleteBound(resource: "servers" | "gateways", id: string) {
 		const path = `/${resource}/${encodeURIComponent(id)}`;
 		return this.#send("DELETE", path, undefined, undefined, [], true);
@@ -432,6 +430,8 @@ export class ContextForgeAdmin {
 			signal: AbortSignal.timeout(timeoutMs),
 		});
 		const text = await response.text();
+		if (exact && response.status !== 200 && response.status !== 204)
+			throw new ContextForgeError("Removal not confirmed", response.status);
 		if (!response.ok)
 			throw new ContextForgeError(
 				this.#text.contextForgeRefused(
