@@ -123,6 +123,23 @@ describeDb("draft handoff evidence across campaign upgrades", () => {
 			});
 		});
 
+	for (const campaigns of [false, true])
+		test(`an answer to later speech cannot prove a stopped handoff (campaigns=${campaigns})`, async () => {
+			const h = await boot(crypto.randomUUID(), campaigns);
+			const saved = await initial(h, "published");
+			const id = must(saved.work?.initial).conversationId;
+			await h.book.change(saved, { kind: "progress", text: "before speech" });
+			expect((await (await h.open(id)).run("continue")).ok).toBeTrue();
+			const { agent, channel, speaker } = must(h.runtime.turns[0]);
+			const view = h.ledger.forTurn({ agent, channel, speaker });
+			await h.sql`UPDATE ledger_turn_requests SET progress_after=NULL WHERE conversation_id=${id}`;
+			expect(await view.get(saved.id)).toMatchObject({
+				progress: "",
+				history: [],
+			});
+			expect(await view.list({ query: "before speech" })).toEqual([]);
+		});
+
 	test("an older successful standing repeat proves its exact manual handoff even if the initial attempt stopped", async () => {
 		const h = await boot(crypto.randomUUID(), true);
 		const saved = await initial(h, "published");
