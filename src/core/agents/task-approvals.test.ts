@@ -218,7 +218,7 @@ describeDb("opted-in task approvals", () => {
 		expect(h.effects[0]?.turn).toMatchObject({
 			channel: handle.channel,
 			speaker: { id: ada.identity },
-			approvedBy: { id: ada.identity },
+			approvedBy: { speakerId: ada.identity, principalId: ada.principalId },
 			agent: { task: { taskId: task.id, conversationId: id } },
 		});
 		expect(await status()).toBe("waiting");
@@ -264,7 +264,9 @@ describeDb("opted-in task approvals", () => {
 		h.state.canStop = true;
 		h.state.canDecide = false;
 		expect(await h.api.decide(ada, press(card))).toBeUndefined();
-		expect(await h.api.control(ada, card)).toEqual({ target: card.target });
+		expect(await h.api.control(ada, card)).toEqual({
+			target: required(card.target),
+		});
 		h.state.allowed = false;
 		expect(await h.api.control(ada, card)).toBeUndefined();
 		expect(h.effects).toHaveLength(0);
@@ -424,6 +426,96 @@ describeDb("opted-in task approvals", () => {
 		await h.api.decide(ada, press(b));
 		expect(await h.wait(b, ["succeeded"])).toBe("succeeded");
 		expect(h.effects).toHaveLength(1);
+	});
+	test("Stop before reservation prevents queue admission; a delayed Stop cannot cancel the next task turn", async () => {
+		const h = await boot();
+		const { issue, id, handle } = await h.prepare();
+		const card = await issue();
+		const ready = Promise.withResolvers<void>(),
+			resume = Promise.withResolvers<void>();
+		const begin = h.sql.begin;
+		let held = false;
+		h.sql.begin = new Proxy(begin, {
+			apply(start, context, args) {
+				if (held) return Reflect.apply(start, context, args);
+				held = true;
+				ready.resolve();
+				return resume.promise.then(() => Reflect.apply(start, context, args));
+			},
+		});
+		const decision = press(card);
+		try {
+			await h.api.decide(ada, decision);
+			await ready.promise;
+			expect((await h.api.stop(ada, stop(card)))?.phase).toBe("stopped");
+		} finally {
+			resume.resolve();
+		}
+		const live = Promise.withResolvers<void>(),
+			finish = Promise.withResolvers<void>();
+		h.core.setResponses([
+			async () => {
+				live.resolve();
+				await finish.promise;
+				return fauxAssistantMessage("Next reply.");
+			},
+		]);
+		const next = handle.run("next");
+		try {
+			await live.promise;
+			expect((await h.api.stop(ada, stop(card)))?.phase).toBe("stopped");
+			expect(await handle.stopRequest?.(decision.requestId)).toBe(false);
+		} finally {
+			finish.resolve();
+		}
+		expect(await next).toMatchObject({ ok: true, text: "Next reply." });
+		expect(
+			await h.sql`SELECT 1 FROM ledger_turn_requests WHERE conversation_id=${id} AND request_id=${decision.requestId}`,
+		).toHaveLength(0);
+		expect(h.effects).toHaveLength(0);
+	});
+	test("Stop during execution aborts only the approved call; no reissue after dispatch", async () => {
+		const h = await boot();
+		const { issue } = await h.prepare();
+		const a = await issue(2);
+		const started = Promise.withResolvers<void>(),
+			done = Promise.withResolvers<void>();
+		h.state.effect = async () => {
+			started.resolve();
+			await done.promise;
+		};
+		await h.api.decide(ada, press(a));
+		try {
+			await started.promise;
+			expect(h.effects[0]?.turn.signal?.aborted).toBe(false);
+			const stopped = await h.api.stop(ada, stop(a));
+			expect(stopped?.decision?.choice).toBe("approve");
+			expect(h.effects[0]?.turn.signal?.aborted).toBe(true);
+		} finally {
+			done.resolve();
+		}
+		expect(await h.wait(a, ["stopped", "succeeded"])).not.toBe("stopping");
+		expect(await h.api.reissue(ada, a)).toBeUndefined();
+		const b = required((await h.list())[0]);
+		await h.api.decide(ada, press(b));
+		expect(await h.wait(b, ["succeeded"])).toBe("succeeded");
+		expect(h.effects).toHaveLength(2);
+	});
+	test("revocation on the queue prevents a once-authorized operation from running", async () => {
+		const h = await boot();
+		const { issue, handle, task } = await h.prepare();
+		const card = await issue();
+		const resume = Promise.withResolvers<void>();
+		const busy = h.queue.run(handle.channel, () => resume.promise);
+		try {
+			await h.api.decide(ada, press(card));
+			await h.book.change(task, { kind: "assign", agent: "guide" });
+		} finally {
+			resume.resolve();
+			await busy;
+		}
+		expect(await h.wait(card, ["stale"])).toBe("stale");
+		expect(h.effects).toHaveLength(0);
 	});
 	test("a standing grant is not an approval; the next firing gets its own exact card and a pause prevents spend", async () => {
 		const h = await boot();
