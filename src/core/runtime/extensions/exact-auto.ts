@@ -3,7 +3,7 @@ import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { InvalidOperation } from "../approval-record.ts";
 import type { PersonalReservations } from "../managed-reservations.ts";
 import type { ConfirmationGate } from "./confirmation-gate.ts";
-import { conditionInput } from "./exact-conditions.ts";
+import { exactExecution } from "./exact-conditions.ts";
 import type { ExactEvidence, ExactSource } from "./exact-held.ts";
 import { heldCall } from "./hold-lookups.ts";
 
@@ -94,6 +94,7 @@ export function prepareAuto(
 	source: ExactSource,
 	input: Record<string, unknown>,
 	{ call, input: original, policy }: ExactEvidence,
+	binding: { target: string; provider: string },
 	current: () => boolean,
 	matches: (fresh: Policy) => boolean,
 	inspect: () => Promise<Policy | undefined>,
@@ -142,7 +143,7 @@ export function prepareAuto(
 					throw new InvalidOperation();
 				requireProof();
 				if (!valid()) throw new InvalidOperation();
-				conditionInput(input, fresh.conditions, async () => {
+				const verify = async () => {
 					const final = await inspect();
 					return (
 						!!final &&
@@ -155,8 +156,23 @@ export function prepareAuto(
 						valid() &&
 						allowed?.() === true
 					);
-				});
-				return gate.withinGrant(id, { by }, run);
+				};
+				return exactExecution(
+					input,
+					call,
+					binding,
+					fresh.conditions,
+					() =>
+						valid() &&
+						!fresh.supersede?.aborted &&
+						allowed?.() === true &&
+						isDeepStrictEqual(
+							approve(held, { ...card, preview: true }),
+							candidate,
+						),
+					verify,
+					() => gate.withinGrant(id, { by }, run),
+				);
 			} catch (error) {
 				if (error === refused)
 					throw new Error("This call did not run. Do not retry it.");

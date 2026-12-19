@@ -23,6 +23,7 @@ import {
 import type { WorkspaceFiles } from "../shared/workspace-files.ts";
 import { type HoldDescription, type HoldRule, isPromise } from "./holds.ts";
 import type { ManagedTool } from "./managed-approvals.ts";
+import { takeEffect } from "./managed-effect.ts";
 import { type RoundtablePlugin, refuseRemovedFields } from "./plugin.ts";
 import { ToolRefusal, toolTurn } from "./tool-turn.ts";
 
@@ -72,6 +73,16 @@ export interface ToolTurn {
 	 * closed. It is never from the model or the message text.
 	 */
 	approvedPrompt?: string;
+	/** Only in run for this exact managed approval or eligible automatic spend, never for
+	 * an unheld call or legacy grant. After waiting, await verify() for fresh policy and
+	 * check current() synchronously at the effect. Pin these same target/provider facts
+	 * in the effect itself. Neither method claims the operation or grants another call. */
+	readonly managed?: {
+		readonly target: string;
+		readonly provider: string;
+		readonly verify: () => Promise<boolean>;
+		readonly current: () => boolean;
+	};
 	/**
 	 * What the client that started the turn can do for this tool, such as run a function in the
 	 * browser the person chats from; undefined for a turn whose transport gives none, such as a
@@ -264,12 +275,11 @@ export function defineTool<Schema extends TObject>(
 						decodeJsonArguments(spec.parameters, args) as never,
 					execute: async (toolCallId, params, signal) => {
 						try {
-							return toolOutput(
-								await spec.run(
-									params as Static<Schema>,
-									toolTurn(context, signal, toolCallId),
-								),
-							);
+							const turn = toolTurn(context, signal, toolCallId);
+							const proof = takeEffect(params, name, toolCallId);
+							if (proof)
+								Object.defineProperty(turn, "managed", { value: proof });
+							return toolOutput(await spec.run(params as Static<Schema>, turn));
 						} catch (error) {
 							if (error instanceof ToolRefusal) return toolError(error.message);
 							throw error;

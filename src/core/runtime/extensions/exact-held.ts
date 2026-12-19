@@ -18,7 +18,7 @@ import { toolError } from "../../shared/tool-result.ts";
 import { InvalidOperation } from "../approval-record.ts";
 import type { ConfirmationGate } from "./confirmation-gate.ts";
 import { type OriginalCalls, prepareAuto } from "./exact-auto.ts";
-import { conditionInput } from "./exact-conditions.ts";
+import { exactExecution } from "./exact-conditions.ts";
 import {
 	type ExactHold,
 	type ExactResult,
@@ -31,12 +31,7 @@ export type { ExactHold };
 
 type ToolEvent = Extract<
 	AgentSessionEvent,
-	{
-		type:
-			| "tool_execution_start"
-			| "tool_execution_update"
-			| "tool_execution_end";
-	}
+	{ type: `tool_execution_${string}` }
 >;
 
 interface Binding {
@@ -279,6 +274,7 @@ export async function exactHeld(
 			source,
 			input,
 			{ ...origin, policy },
+			bound,
 			() => !stop?.aborted && current(),
 			(fresh) => isDeepStrictEqual(expected, rules(fresh)),
 			inspect,
@@ -316,7 +312,7 @@ export async function exactHeld(
 				signal,
 				origin,
 				expected,
-				prompt: bound.prompt,
+				bound,
 				valid: () =>
 					!session.isStreaming &&
 					!policy.supersede?.aborted &&
@@ -349,7 +345,7 @@ interface Invocation {
 		input: Record<string, unknown>;
 	};
 	expected: ReturnType<typeof rules>;
-	prompt?: string;
+	bound: Binding;
 	valid(): boolean;
 }
 
@@ -401,7 +397,7 @@ async function execute(
 		signal,
 		origin,
 		expected,
-		prompt,
+		bound,
 		valid,
 	} = invocation;
 	const { agent } = session;
@@ -462,15 +458,20 @@ async function execute(
 	const updates: Promise<void>[] = [];
 	let accepting = true;
 	try {
-		const input = conditionInput(
-			structuredClone(origin.input),
-			checked.conditions,
-			async () => !!matches(await inspect()) && !checked.supersede?.aborted,
-		);
-		result = await gate.withinGrant(id, { by: approverOf(actor), prompt }, () =>
+		const input = structuredClone(origin.input);
+		const grant = { by: approverOf(actor), prompt: bound.prompt };
+		const run = () =>
 			registered.execute(id, input, signal, (partial) => {
 				if (accepting) updates.push(update(partial));
-			}),
+			});
+		result = await exactExecution(
+			input,
+			toolCall,
+			bound,
+			checked.conditions,
+			() => !!matches(checked),
+			async () => !!matches(await inspect()) && !checked.supersede?.aborted,
+			() => gate.withinGrant(id, grant, run),
 		);
 	} catch (error) {
 		result = toolError(error instanceof Error ? error.message : String(error));

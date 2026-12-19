@@ -1,4 +1,5 @@
 import type { HoldContext } from "../../plugin-api/holds.ts";
+import { withinEffect } from "../../plugin-api/managed-effect.ts";
 import { InvalidOperation } from "../approval-record.ts";
 
 /** A relay can seal async facts alongside its normal policy. The hash, never a callback,
@@ -35,6 +36,21 @@ export function conditionInput<T extends object>(
 	}
 	return input;
 }
+/** The relay and defineTool receive separate one-shot lookups on the same input.
+ * Neither may issue a fresh approval or consume the other's proof. */
+export function exactExecution<T>(
+	input: object,
+	call: { name: string; id: string },
+	binding: { target: string; provider: string },
+	conditions: Conditions | undefined,
+	current: () => boolean,
+	verify: () => Promise<boolean>,
+	run: () => Promise<T>,
+) {
+	conditionInput(input, conditions, verify);
+	return withinEffect(input, call.name, call.id, binding, current, verify, run);
+}
+
 export function takeConditions(input: object) {
 	const grant = grants.get(input);
 	if (grant === null) throw new InvalidOperation();

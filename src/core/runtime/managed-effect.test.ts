@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { Type } from "typebox";
 import { defineTool, type ToolTurn } from "../plugin-api/define.ts";
+import { takeEffect, withinEffect } from "../plugin-api/managed-effect.ts";
 import { describeDb } from "../testing/database.ts";
 import {
 	type ScratchDatabase,
@@ -16,6 +17,37 @@ import {
 } from "../testing/managed-fixture.ts";
 import { policySession } from "../testing/managed-policy-session.ts";
 import { approvalOperationsMigration } from "./approval-migration.ts";
+
+test("the exact object grants once, never a copy, and a failed run leaves no proof", async () => {
+	const input = { item: "bag" };
+	let proof: ToolTurn["managed"];
+	let live = true;
+	const execute = () =>
+		withinEffect(
+			input,
+			"deliver",
+			"1",
+			{ target: "bag", provider: "shop" },
+			() => live,
+			async () => true,
+			async () => {
+				expect(takeEffect({ ...input }, "deliver", "1")).toBeUndefined();
+				expect(() => takeEffect(input, "other", "1")).toThrow();
+				expect(() => takeEffect(input, "deliver", "2")).toThrow();
+				proof = required(takeEffect(input, "deliver", "1"));
+				expect(() => takeEffect(input, "deliver", "1")).toThrow();
+				expect(await proof.verify()).toBe(true);
+				const waiting = proof.verify();
+				live = false;
+				expect(await waiting).toBe(false);
+				throw new Error("execution failed");
+			},
+		);
+	await expect(execute()).rejects.toThrow("execution failed");
+	live = true;
+	expect(required(proof).current()).toBe(false);
+	await expect(execute()).rejects.toThrow("Reused");
+});
 
 describeDb("a managed tool's last wait", () => {
 	const fixture = managedFixture();
