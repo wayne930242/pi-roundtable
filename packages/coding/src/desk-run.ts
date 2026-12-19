@@ -232,9 +232,12 @@ export async function runCodingJob(
 			};
 		}
 	let state: RepoState | undefined;
-	let commits: string[] = [];
+	let commits: string[] =
+		integration?.status === "merged" ? integration.commits : [];
 	try {
-		if (
+		if (tree && integration?.status === "merged" && integration.cleanup?.dir) {
+			state = await shelf.treeState(tree);
+		} else if (
 			tree &&
 			(integration?.status === "conflict" || integration?.status === "refused")
 		) {
@@ -243,7 +246,6 @@ export async function runCodingJob(
 			commits = await shelf.treeCommits(tree);
 		} else {
 			state = await shelf.state(job.repo);
-			if (integration?.status === "merged") commits = integration.commits;
 		}
 	} catch {
 		ctx.options.logger.warn({ job: job.id }, "Repository state unreadable.");

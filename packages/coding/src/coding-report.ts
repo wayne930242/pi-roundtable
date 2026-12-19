@@ -8,9 +8,15 @@ export function integrationText(
 ): string | undefined {
 	switch (integration?.status) {
 		case "merged":
-			return `Merged ${integration.branch}: rebased onto the clone's branch and fast-forwarded it.`;
-		case "nothing":
-			return `${branch ?? "The worker's branch"} added no commits; its worktree is removed.`;
+		case "nothing": {
+			const summary =
+				integration.status === "merged"
+					? `Merged ${integration.branch}: rebased onto the clone's branch and fast-forwarded it.`
+					: `${branch ?? "The worker's branch"} added no commits; its worktree is removed.`;
+			const cleanup = integration.cleanup;
+			if (!cleanup) return summary;
+			return `${summary}\nCleanup stopped: ${cleanup.reason}\n${cleanup.dir ? `The branch ${cleanup.branch} and its worktree ${cleanup.dir} are kept.` : `Check the branch ${cleanup.branch}; the worktree was removed.`}`;
+		}
 		case "conflict":
 			return `Rebasing ${integration.branch} onto the clone's branch conflicted in:\n${integration.files.join("\n") || "(files not listed)"}\nThe rebase was aborted and the clone is unchanged; the branch ${integration.branch} and its worktree ${integration.dir} are kept to resolve.`;
 		case "refused":

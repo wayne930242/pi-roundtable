@@ -306,7 +306,7 @@ export class RepoShelf {
 		return this.#trees.commits(tree);
 	}
 
-	/** Removes a worker's worktree and its branch; what is already gone is skipped. */
+	/** Removes this shelf's original, clean worktree at its base; refuses newer work. */
 	removeWorktree(tree: WorkerTree): Promise<void> {
 		return this.#trees.remove(tree);
 	}

@@ -55,12 +55,24 @@ export interface WorkerTree {
 	base: string;
 }
 
+/** Cleanup stopped after integration. The directory is listed only if still present. */
+interface CleanupFailure {
+	branch: string;
+	dir?: string;
+	reason: string;
+}
+
 /** What bringing a worker's branch back into its clone did. */
 export type Integration =
-	/** The branch had no commits beyond the clone; the worktree and branch are gone. */
-	| { status: "nothing" }
-	/** Rebased onto the clone's branch and fast-forwarded it; the worktree and branch are gone. */
-	| { status: "merged"; branch: string; commits: string[] }
+	/** The branch had no commits beyond the clone. */
+	| { status: "nothing"; cleanup?: CleanupFailure }
+	/** Rebased onto the clone's branch and fast-forwarded it. */
+	| {
+			status: "merged";
+			branch: string;
+			commits: string[];
+			cleanup?: CleanupFailure;
+	  }
 	/** The rebase stopped on these files; it was aborted, and the branch and worktree are kept. */
 	| { status: "conflict"; branch: string; dir: string; files: string[] }
 	/** The clone or the worktree had uncommitted changes, or the clone moved; nothing was touched. */

@@ -104,8 +104,12 @@ The managed clone stays the place reports and pushes ship from.
 
 When a worker finishes, its branch is rebased onto the clone's current HEAD inside its worktree and the clone is fast-forwarded to it; the worktree and branch are then removed, and `repo_change_report` ships the result as before.
 A rebase conflict is aborted in the worktree, so the clone is never left mid-rebase; the branch and worktree are kept and the report names the conflicting files, the branch and the worktree path.
-A clone with uncommitted changes at that moment, or a worktree the worker left uncommitted changes in, is not touched: the report says why and keeps the branch.
-A worker that committed nothing leaves no worktree or branch behind.
+Before integration, the desk checks both the clone and the worktree for staged, unstaged and untracked files, even when Git is configured to hide untracked files.
+If either has changes or Git cannot read its status, the desk keeps the branch and worktree and reports the reason, actual branch name and directory.
+A worker that made no commits still goes through this check; the desk removes its worktree and branch only if clean.
+Git checks again at removal, without force, and the desk deletes the branch only at the commit it checked.
+If cleanup fails after a fast-forward, `integration.status` remains `merged` and `integration.cleanup` names the branch, the reason and the worktree path if it still exists.
+Pass the original `WorkerTree` returned by `shelf.addWorktree` to that shelf's `integrate` or `removeWorktree`; direct removal refuses a branch that moved from its base.
 Integrations of one clone run one at a time, and wait for a report or push of it in progress.
 Reports and pushes refuse a repository only while an integration is changing its clone, not while workers run in their worktrees; the desk also refuses a second concurrent report or push of a repository and new coding tasks for it while one runs.
 

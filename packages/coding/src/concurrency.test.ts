@@ -230,8 +230,7 @@ test("the worktrees of one clone change one at a time, so workers starting toget
 	class Watching extends GitRunner {
 		override async run(command: string[], cwd?: string) {
 			const changes =
-				command[3] === "worktree" ||
-				(command[3] === "branch" && command[4] === "-D");
+				command.includes("worktree") || command.includes("update-ref");
 			if (!changes) return super.run(command, cwd);
 			calls.most = Math.max(calls.most, ++calls.now);
 			try {
