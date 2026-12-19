@@ -130,7 +130,7 @@ export async function selectTurn(
 				conversation.visibility === "private",
 				yolo?.approve,
 				request.byMessage === true,
-				pending?.calls,
+				pending?.calls ?? [],
 			);
 			if (request.confirmed && pending && pending.calls.length > 0) {
 				options.logger.info(

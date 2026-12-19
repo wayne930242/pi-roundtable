@@ -108,6 +108,31 @@ export function confirmationForSpeaker(
 		: undefined;
 }
 
+/** A legacy snapshot can contain more than one request for the same operation. */
+export function reservedForAnother(
+	batch: PendingConfirmation | undefined,
+	key: Pick<HeldCall, "tool" | "input">,
+	speaker: SpeakerRef | undefined,
+	tiers?: ToolTiers,
+	runnerMinTier?: Tier,
+) {
+	return (
+		batch?.calls.some(
+			(call) =>
+				speakerOnly(call) &&
+				sameCall(call, key) &&
+				!mayRelease(
+					call,
+					batch.principalId,
+					speaker,
+					tiers && runnerMinTier && runnerHold(call.holdClasses)
+						? runnerTiers(tiers, runnerMinTier)
+						: tiers,
+				),
+		) === true
+	);
+}
+
 /** Ordinary calls from one requester still need a single eligible judge. Other people's cannot join them. */
 export function confirmableCalls(
 	pending: PendingConfirmation,
@@ -133,18 +158,10 @@ export function confirmableCalls(
 		if (speaker && ordinaryAudience({ ...pending, calls }, speaker, tiers))
 			for (const call of calls) ordinary.add(call);
 	}
-	return pending.calls.filter((call) =>
-		speakerOnly(call)
-			? !call.awaitingCard &&
-				mayRelease(
-					call,
-					pending.principalId,
-					speaker,
-					tiers && runnerMinTier && runnerHold(call.holdClasses)
-						? runnerTiers(tiers, runnerMinTier)
-						: tiers,
-				)
-			: ordinary.has(call),
+	return pending.calls.filter(
+		(call) =>
+			(speakerOnly(call) ? !call.awaitingCard : ordinary.has(call)) &&
+			!reservedForAnother(pending, call, speaker, tiers, runnerMinTier),
 	);
 }
 

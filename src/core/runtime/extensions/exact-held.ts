@@ -150,7 +150,14 @@ export async function exactHeld(
 	const stop = review?.signal ?? signal;
 	const input = event.input as Record<string, unknown>;
 	const { toolName } = event;
-	if (stop?.aborted || event.parentToolCallId || toolName !== source.tool)
+	const reserved = () =>
+		gate.reservedForAnother(toolName, input, source.context.speaker());
+	if (
+		stop?.aborted ||
+		event.parentToolCallId ||
+		toolName !== source.tool ||
+		reserved()
+	)
 		return blocked;
 	let unheld = false;
 	const inspect = () =>
@@ -176,7 +183,13 @@ export async function exactHeld(
 		return undefined;
 	}
 	const allowUnheld = () => {
-		if (!source.original || restoredAssistant || !unheld || stop?.aborted)
+		if (
+			!source.original ||
+			restoredAssistant ||
+			!unheld ||
+			stop?.aborted ||
+			reserved()
+		)
 			return blocked;
 		source.original.prepare(toolName, event.toolCallId, input, async (run) => {
 			unheld = false;
@@ -184,6 +197,7 @@ export async function exactHeld(
 			if (
 				!unheld ||
 				(source.available && !(await source.available(input))) ||
+				reserved() ||
 				stop?.aborted
 			)
 				throw new InvalidOperation();
@@ -243,6 +257,7 @@ export async function exactHeld(
 	);
 	const current = () =>
 		Date.now() < expiresAt &&
+		!gate.reservedForAnother(toolName, origin.input, scope.speaker) &&
 		source.session() === session &&
 		session.sessionId === sessionId &&
 		active(source, session) === registered &&
@@ -278,6 +293,8 @@ export async function exactHeld(
 	)
 		return undefined;
 	const admits = (actor: Speaker) =>
+		!gate.reservedForAnother(toolName, origin.input, scope.speaker) &&
+		!gate.reservedForAnother(toolName, origin.input, actor) &&
 		(!expected.speakerOnly ||
 			actor.principalId === bound.requesterPrincipalId) &&
 		tierAtLeast(actor.tier, expected.minTier) &&

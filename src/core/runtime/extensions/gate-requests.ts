@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type {
 	HeldCall,
 	PendingConfirmation,
@@ -8,6 +9,7 @@ import { approverOf, type Release, type SpeakerRef } from "./gate-refusals.ts";
 import {
 	confirmableCalls,
 	remembered,
+	reservedForAnother,
 	subset,
 	unexpired,
 } from "./held-batch.ts";
@@ -62,12 +64,13 @@ export class GateRequests {
 		return unexpired(this.#pending, now);
 	}
 
-	releasable(speaker?: SpeakerRef, judged?: readonly Key[]) {
+	releasable(speaker?: SpeakerRef, judged?: readonly HeldCall[]) {
 		const batch = this.pending();
 		if (!batch) return;
 		const calls = confirmableCalls(batch, speaker, this.#tiers).filter(
 			(call) =>
-				(!judged || judged.some((key) => sameCall(call, key))) &&
+				(!judged ||
+					judged.some((candidate) => isDeepStrictEqual(call, candidate))) &&
 				mayRelease(call, batch.principalId, speaker, this.#tiers),
 		);
 		return subset(batch, calls);
@@ -76,7 +79,7 @@ export class GateRequests {
 	begin(
 		confirmed: boolean | "task-handoff",
 		speaker?: SpeakerRef,
-		judged?: readonly Key[],
+		judged?: readonly HeldCall[],
 		byMessage = false,
 	) {
 		this.#direct?.abort();
@@ -151,11 +154,7 @@ export class GateRequests {
 	}
 
 	reservedForAnother(key: Key, speaker: SpeakerRef | undefined): boolean {
-		const call = this.reservation(key);
-		return (
-			!!call &&
-			!mayRelease(call, this.#pending?.principalId, speaker, this.#tiers)
-		);
+		return reservedForAnother(this.pending(), key, speaker, this.#tiers);
 	}
 
 	/** Pin the starting call, even when a lookup, press or withdrawal consumes it mid-turn. */
