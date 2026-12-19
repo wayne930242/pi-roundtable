@@ -118,9 +118,10 @@ export function managedFixture(max?: number, task = false) {
 		]);
 		const state = {
 			logins,
+			issued: new WeakSet(logins.keys()),
 			held: true,
 			bound: true,
-			replace: () => {
+			replace: (): void => {
 				throw new Error("No session extension");
 			},
 			occasion: undefined as ManagedOccasion | undefined,
@@ -333,7 +334,7 @@ export function managedFixture(max?: number, task = false) {
 							? { ...required(tool.hold), name: "bundles" }
 							: required(tool.hold),
 					]),
-					piPackages: [],
+					piPackages: extension ? ["pi-self-compact"] : [],
 					plan,
 					seeds: [],
 					prompt: [],
@@ -345,7 +346,7 @@ export function managedFixture(max?: number, task = false) {
 				managed: managed ? { database: () => sql, queue } : undefined,
 			});
 			const service = runtime.managedApprovals;
-			service?.adapter?.("desk", (session) => logins.has(session));
+			service?.adapter?.("desk", (session) => state.issued.has(session));
 			const producer = service?.register(source);
 			return { runtime, service, producer };
 		}
@@ -375,7 +376,7 @@ export function managedFixture(max?: number, task = false) {
 			const result = await live.runtime.runTurn({
 				agent,
 				channel: key,
-				selection: { id: "deliver", tools: [name], groups: [] },
+				selection: { id: "deliver", tools: [name], groups: ["extra"] },
 				text: "Deliver the bundle.",
 				speaker: requester,
 				byMessage: true,

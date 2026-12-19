@@ -58,6 +58,24 @@ describeDb("managed producer proof", () => {
 		expect((await store.locate(f.sql, card.ref))?.phase).toBe("stale");
 		expect(f.effects).toHaveLength(0);
 	});
+	test("cold rebind checks the original registration version and full effective selection", async () => {
+		const f = await fixture();
+		const card = required((await f.issue())[0]);
+		const spec = required(f.contribution.managed?.deliver_bundle);
+		f.contribution.managed = { deliver_bundle: { ...spec, version: 2 } };
+		f.restart();
+		expect(await f.service().read(sam, card.ref)).toBeUndefined();
+		f.contribution.managed = { deliver_bundle: spec };
+		const snapshot = f.contribution.snapshot;
+		f.contribution.snapshot = () => ({
+			...snapshot(),
+			groups: [{ name: "extra", tools: ["read_attachment"] }],
+		});
+		f.restart();
+		expect(await f.service().decide(sam, press(card))).toBeUndefined();
+		await f.drain();
+		expect(f.effects).toHaveLength(0);
+	});
 	test("a source cannot cover a missing registration, missing owner binder or another contribution's declaration", async () => {
 		const f = await fixture();
 		const register = (tool: string) =>
@@ -72,17 +90,15 @@ describeDb("managed producer proof", () => {
 	});
 	test("two sources cannot override the one registered tool's target and provider", async () => {
 		const f = await fixture();
-		const other = f
-			.service()
-			.register({
-				...f.source,
-				name: "second",
-				resolve: (call) => ({
-					...required(f.source.resolve(call)),
-					target: "foreign",
-					provider: "foreign",
-				}),
-			});
+		const other = f.service().register({
+			...f.source,
+			name: "second",
+			resolve: (call) => ({
+				...required(f.source.resolve(call)),
+				target: "foreign",
+				provider: "foreign",
+			}),
+		});
 		const first = required((await f.issue())[0]);
 		await (await f.stage(1, false, false, other)).commit();
 		const second = required(
@@ -131,7 +147,8 @@ describeDb("managed producer proof", () => {
 							},
 							() => invalid !== "expired",
 						);
-			if (invalid !== "copy") f.state.logins.set(bad, requester);
+			if (invalid !== "copy") f.state.issued.add(bad);
+			f.state.logins.set(bad, requester);
 			const api = f.service();
 			expect(await api.read(bad, card.ref)).toBeUndefined();
 			expect(await api.control(bad, card)).toBeUndefined();
@@ -144,6 +161,7 @@ describeDb("managed producer proof", () => {
 		const card = required((await f.issue())[0]);
 		let live = true;
 		const session: ManagedAdmission = login(requester, () => live);
+		f.state.issued.add(session);
 		f.state.logins.set(session, requester);
 		f.state.check = async (e) => {
 			if (e.kind === "effect")
