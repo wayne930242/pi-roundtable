@@ -290,6 +290,100 @@ for (const login of ["verifier", "oidc"]) {
 			);
 		});
 
+		test("stale start: a concurrent edit and source loss before reservation also hide the conflict", async () => {
+			const { task, room } = await draft();
+			const before = app.turns.length;
+			const original = app.ledger.forOwner;
+			let winner: LedgerTask | undefined;
+			app.ledger.forOwner = (speaker) => {
+				const book = original(speaker),
+					open = book.startDraft;
+				book.startDraft = (target, input) =>
+					open(target, {
+						...input,
+						async recheck() {
+							await input.recheck();
+							if (winner) return;
+							winner = await app.book.change(task, progress);
+							app.controls.hide = room;
+						},
+					});
+				return book;
+			};
+			try {
+				const response = await start(task);
+				expect(await app.book.get(task.id)).toEqual(must(winner));
+				expect(app.turns).toHaveLength(before);
+				expect(response.status).toBe(404);
+				expect(await response.json()).toEqual({
+					error: "There is no such API.",
+				});
+			} finally {
+				app.ledger.forOwner = original;
+			}
+		});
+
+		test("the source stays locked through the final synchronous veto on the staged event", async () => {
+			const { task, room, segment } = await draft();
+			const original = app.ledger.forOwner;
+			let observed: unknown;
+			app.ledger.forOwner = (speaker) => {
+				const book = original(speaker),
+					change = book.change;
+				book.change = (target, input, guard) =>
+					change(
+						target,
+						input,
+						guard && {
+							...guard,
+							async lock(tx) {
+								const valid = await guard.lock(tx);
+								const [event] =
+									await tx`SELECT version FROM ledger_events WHERE task_id=${task.id} AND version=${task.version + 1}`;
+								const [free] =
+									await db.sql`SELECT 1 FROM web_room_messages WHERE id=${segment} FOR UPDATE SKIP LOCKED`;
+								observed = { valid, version: event?.version, locked: !free };
+								app.controls.hide = room;
+								return valid;
+							},
+						},
+					);
+				return book;
+			};
+			try {
+				await unchanged(task, () => update(task));
+				expect(observed).toEqual({
+					valid: true,
+					version: task.version + 1,
+					locked: true,
+				});
+				expect(
+					await db.sql`SELECT 1 FROM web_room_messages WHERE id=${segment} FOR UPDATE SKIP LOCKED`,
+				).toHaveLength(1);
+			} finally {
+				app.ledger.forOwner = original;
+			}
+		});
+
+		test("an unrelated exclusion leaves one authorized edit after the wait", async () => {
+			const { task } = await draft();
+			const before = app.turns.length;
+			const response = await waiting(
+				task,
+				() => update(task),
+				async () => {
+					app.controls.hide = agentRoomKey(app.surface, "scout");
+				},
+			);
+			expect(response.status).toBe(200);
+			const saved = must(await app.book.get(task.id));
+			expect(saved.version).toBe(task.version + 1);
+			expect(saved.progress).toBe(progress.text);
+			expect(saved.history).toHaveLength(task.history.length + 1);
+			expect(saved.history.at(-1)?.change).toEqual(progress);
+			expect(app.turns).toHaveLength(before);
+		});
+
 		test("a legal change stays committed when the source disappears before delivery", async () => {
 			const { task, room } = await draft();
 			const before = app.turns.length;
