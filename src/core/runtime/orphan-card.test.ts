@@ -458,6 +458,23 @@ test("a personal card keeps the original tool minimum even when tool and hold bo
 	expect(restored.pending()).toEqual(before);
 });
 
+test("a retry while the recovered card is open points to that card, not another request", async () => {
+	const gate = make(lost());
+	const first = surface(async () => "pending");
+	begin(gate);
+	expect((await call(gate, first.prompts)).refused).toBe("pending");
+	gate.endTurn();
+	const snapshot = structuredClone(gate.pending());
+	begin(gate, linked);
+	const retry = await call(gate, first.prompts, linked);
+	blocked(retry);
+	expect(first.cards).toHaveLength(1);
+	expect(gate.pending()).toEqual(snapshot);
+	expect(retry.refused).toBe("pending");
+	expect(retry.reason).toContain("still open");
+	expect(retry.reason).not.toContain("needs its own approval card");
+});
+
 test("a reissued pending card can release once, but not on revoked rights, text, stale callbacks or mismatched input", async () => {
 	let revoked = false;
 	const gate = make(lost(), { approversInTurn: () => (revoked ? [] : [id]) });
