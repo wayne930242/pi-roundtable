@@ -288,9 +288,9 @@ async function invoke(invocation: Invocation): Promise<ExactResult> {
 	const call = { toolCallId: id, toolName: origin.call.name };
 	const args = structuredClone(origin.call.arguments);
 	if (!invocation.valid()) return { status: "stale" };
-	await emit({ type: "tool_execution_start", ...call, args });
 	let outcome: ExactResult = { status: "unknown" };
 	try {
+		await emit({ type: "tool_execution_start", ...call, args });
 		outcome = await execute(invocation, (partialResult) =>
 			emit({ type: "tool_execution_update", ...call, args, partialResult }),
 		);
