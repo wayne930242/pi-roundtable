@@ -33,6 +33,11 @@ import type {
 	CommandRegistrar,
 } from "../discord/interaction-module.ts";
 import { intercomButtonModule } from "../discord/intercom-cards.ts";
+import {
+	OwnerScheduleCards,
+	type OwnerScheduleOptions,
+	type OwnerSchedules,
+} from "../discord/managed-cards.ts";
 import { OwnerCards } from "../discord/owner-cards.ts";
 import { commandGuard, ownerRootCommand } from "../discord/owner-command.ts";
 import type { DiscordPoster } from "../discord/poster/poster.ts";
@@ -52,6 +57,8 @@ import type { DispatchThreads } from "../threads/dispatch-threads.ts";
 /** The Discord connection and what stands on it, as plugins use it. Provided by the Discord plugin. */
 export interface DiscordServices {
 	connection: DiscordConnection;
+	/** Opt in during setup, then contribute the returned service on the owner claim's plugin. */
+	ownerSchedules?(options: OwnerScheduleOptions): OwnerSchedules;
 	/** Adds a plugin's slash commands and components; during setup only. */
 	commands: CommandRegistrar;
 	/** Who may use the owner's commands: every owner, by their Discord identity. */
@@ -218,24 +225,21 @@ export function discordPlugin(options: DiscordOptions): RoundtablePlugin {
 	const catchUpWith = options.catchUp && catchUpSettings(options.catchUp);
 	const collection = new CommandCollection();
 	let surface: DiscordSurface | undefined;
+	let scheduled: OwnerScheduleCards | undefined;
 	return {
 		name: "discord",
 		provides: [DISCORD],
 		...(catchUpWith ? { migrations: PgInboundJournal.migrations } : {}),
 		preflight: () => {
+			scheduled?.preflight();
 			// The host has applied its environment by now, so the description is in its language.
 			surface?.setCommands(
 				collection.compose(ownerRootCommand(options.rootCommand)),
 			);
 		},
-		setup: async ({
-			conversations,
-			services,
-			logger,
-			events,
-			dashboard,
-			database,
-		}) => {
+		setup: async (host) => {
+			const { conversations, services, logger, events, dashboard, database } =
+				host;
 			const identity = services.find(IDENTITY);
 			// What came in, recorded only when catch-up is on, so it answers nothing twice.
 			const journal = catchUpWith
@@ -375,6 +379,27 @@ export function discordPlugin(options: DiscordOptions): RoundtablePlugin {
 			});
 			services.provide(DISCORD, {
 				connection: connected,
+				ownerSchedules: (requested) => {
+					if (scheduled || !identity)
+						throw new ConfigError(
+							"Owner schedules require one Discord owner claim and identity service",
+						);
+					const cards = new OwnerScheduleCards(
+						{
+							ownerId: options.ownerId,
+							identity,
+							connection: connected,
+							guard,
+							context: host,
+						},
+						requested,
+					);
+					collection.registrar.add({ module: cards.replies });
+					connected.approvals = cards.approvals;
+					connected.scheduledReplies = cards.replies;
+					scheduled = cards;
+					return cards;
+				},
 				commands: collection.registrar,
 				guard,
 				threads,

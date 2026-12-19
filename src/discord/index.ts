@@ -77,6 +77,10 @@ export type {
 	RootOption,
 } from "../core/discord/interaction-module.ts";
 export type {
+	OwnerScheduleOptions,
+	OwnerSchedules,
+} from "../core/discord/managed-cards.ts";
+export type {
 	CommandGuardOptions,
 	OwnerCommandHandlers,
 } from "../core/discord/owner-command.ts";

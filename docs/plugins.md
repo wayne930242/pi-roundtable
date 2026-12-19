@@ -3909,6 +3909,14 @@ Implement `backgroundWithApproval` only if the turn runner preserves the exact b
 The existing reply then carries `scheduledApprovals` from `ManagedOrigin.published()`, with no additional message.
 These references grant no rights. Recheck each with `read` and a fresh admission before showing a card.
 
+To accept scheduled approvals in the primary owner's Discord DM, call `DISCORD`'s `ownerSchedules(options)` during plugin setup and contribute the returned `OwnerSchedules` service.
+Set `OwnerScheduleOptions.principalId` to the original owner's principal and `webSurface` to the exact name of the authenticated Web adapter.
+List only tools with managed bindings, and supply an `active(channel)` check that stays true only while the private owner claim still serves that conversation.
+Use `accepts(turn)` in the claim's `backgroundRefusal` for bound turns, and `await begin(turn)` in `backgroundWithApproval` before running the turn with that origin.
+After a successful turn, attempt `commit()` once and pass the array from `reply(origin)` unchanged as `scheduledApprovals` on that turn's original text reply, even if the commit acknowledgement was lost.
+On a failed turn, discard the origin instead.
+Discord edits the existing reply in place and sends no separate notification.
+
 The tool owner supplies a `ManagedTool` in `defineTool({ managed, ... })` or in `SessionTool.managed` under the registered name.
 A session extension must list the tool in its own `requiredTools` and register it at startup.
 For one rule, set `holdRule` if its name differs from `tool:<name>`.
@@ -5916,6 +5924,8 @@ Import from the entries listed below; source area files are internal.
 | `OwnerCommandHandlers` | `pi-roundtable/discord` | type |
 | `OwnerFacingError` | `pi-roundtable/discord` | value |
 | `OwnerOperations` | `pi-roundtable/discord` | type |
+| `OwnerScheduleOptions` | `pi-roundtable/discord` | type |
+| `OwnerSchedules` | `pi-roundtable/discord` | type |
 | `PanelContent` | `pi-roundtable/discord` | type |
 | `RootOption` | `pi-roundtable/discord` | type |
 | `agentPanel` | `pi-roundtable/discord` | value |

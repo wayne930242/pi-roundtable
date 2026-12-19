@@ -63,6 +63,7 @@ import { DISCORD_FORMATTING, pickFormatting } from "./formatting.ts";
 import { DEFAULT_FRESH_MARKER, postFreshMarker } from "./fresh-marker.ts";
 import { lateAnswerMessage, threadOf } from "./inbound-message.ts";
 import type { IntercomTexts } from "./intercom-cards.ts";
+import type { PrivateReplies } from "./managed-replies.ts";
 import {
 	explainIntents,
 	listenForJoins,
@@ -331,8 +332,17 @@ export class DiscordSurface
 		);
 	}
 
+	approvals?: ChatSurface["approvals"];
+	scheduledReplies?: PrivateReplies;
+
 	sendReply(channel: ChannelKey, reply: OutboundReply): Promise<void> {
-		return sendDiscordReply(this.#client, channel, reply, this.#options.logger);
+		return sendDiscordReply(
+			this.#client,
+			channel,
+			reply,
+			this.#options.logger,
+			this.scheduledReplies,
+		);
 	}
 
 	/** The divider that ends channel context's window; see `postFreshMarker`. */
