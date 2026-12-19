@@ -199,32 +199,40 @@ function expectFrames(label, actual, expected, old) {
 
 for (const order of ["ba", "ab"]) {
 	for (const allow of [true, false]) {
-		for (const mode of ["settled", "pending", "both"]) {
+		for (const mode of ["settled", "pending", "both-a", "both-b"]) {
 			await run(order, async (f) => {
-				const release = f.invalidate(mode === "both" ? undefined : "b");
+				const release = f.invalidate(mode.startsWith("both") ? undefined : "b");
 				await drain();
 				if (mode === "settled") await release.b(allow);
 				await f.card();
 				await f.post();
 				await drain();
-				if (mode === "both") await release.a(true);
-				equal(f.ready("a"), true);
-				const before = [...f.frames.a];
-				if (mode !== "settled") {
-					equal(f.ready("b"), false);
-					same(f.frames.b, []);
-					await release.b(allow);
+				const first = mode === "both-b" ? "b" : "a";
+				const slow = first === "b" ? "a" : "b";
+				const permitted = first === "a" || allow;
+				if (mode.startsWith("both")) {
+					same(f.frames, { a: [], b: [] });
+					await release[first](permitted);
 				}
+				equal(f.ready(first), permitted);
+				const before = [...f.frames[first]];
+				if (mode !== "settled") {
+					equal(f.ready(slow), false);
+					same(f.frames[slow], []);
+					await release[slow](slow === "a" || allow);
+				}
+				equal(f.ready("a"), true);
 				equal(f.ready("b"), allow);
 				equal(f.subscribed("b"), allow);
 				same(f.frames, { a: pair, b: allow ? pair : [] });
-				if (mode === "settled") same(before, pair);
+				if (!permitted) same(before, []);
+				else if (mode === "settled") same(before, pair);
 				else
 					expectFrames(
-						`${mode} ${order} ${allow}: 甲不必等乙`,
+						`${mode} ${order} ${allow}: ${first === "a" ? "甲不必等乙" : "乙不必等甲"}`,
 						before,
 						pair,
-						order === "ab" ? ["host_card"] : [],
+						order[0] === first ? ["host_card"] : [],
 					);
 			});
 		}
@@ -293,6 +301,7 @@ for (const leave of ["unsubscribe", "disconnect", "later", "rejoin"]) {
 	});
 }
 console.log(`${checks} cases, ${failures.length} counterexamples`);
-if (baseline) equal(failures.length, 9);
+equal(checks, 26);
+if (baseline) equal(failures.length, 11);
 else if (failures.length)
 	throw new AggregateError(failures, "房間收訊規則未通過");
