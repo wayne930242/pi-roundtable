@@ -206,10 +206,11 @@ describeDb("a task handoff owns only its new calls", () => {
 			}
 		};
 		await handoff(h, task, first);
-		expect(required(fresh).phase).toBe("open");
+		const reissued = required(fresh);
+		expect(reissued.phase).toBe("open");
 		expect(h.effects).toHaveLength(0);
 		h.state.held = true;
-		expect(await h.list()).toEqual([fresh]);
+		expect(await h.list()).toEqual([reissued]);
 	});
 	test("a competing reissue after the history commit wins over staged publication", async () => {
 		const h = await boot(false);
@@ -226,8 +227,9 @@ describeDb("a task handoff owns only its new calls", () => {
 		prior = await task.issue();
 		expect((await h.api.stop(ada, stop(prior)))?.phase).toBe("cancelled");
 		await handoff(h, task, first);
-		expect(required(fresh).phase).toBe("open");
-		expect(await h.list()).toEqual([fresh]);
+		const reissued = required(fresh);
+		expect(reissued.phase).toBe("open");
+		expect(await h.list()).toEqual([reissued]);
 		expect(await rows(h, task)).toHaveLength(2);
 		expect(h.effects).toHaveLength(0);
 	});

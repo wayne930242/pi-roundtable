@@ -141,7 +141,7 @@ describeDb("a disposed executor's queued decisions", () => {
 		}
 		expect(f.effects).toHaveLength(0);
 	});
-	for (const phase of ["dispatched", "stopping"]) {
+	for (const phase of ["dispatched", "stopping"] as const) {
 		test(`${phase}: the pin outlives disposal until the tool returns`, async () => {
 			const f = await make();
 			const card = required((await f.issue())[0]);

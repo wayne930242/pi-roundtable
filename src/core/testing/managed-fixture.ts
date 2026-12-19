@@ -8,7 +8,7 @@ import {
 	fauxToolCall,
 } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { SQL, type TransactionSQL } from "bun";
+import { SQL } from "bun";
 import { Type } from "typebox";
 import type { AgentRuntime } from "../contract/runtime.ts";
 import { compileSessionPlan, type SessionTool } from "../domain/sessions.ts";
