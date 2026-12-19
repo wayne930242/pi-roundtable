@@ -12,7 +12,15 @@ import { channelKey } from "../src/core/contract/surface.ts";
 import { standingSchedules } from "../src/core/modules/schedules/standing.ts";
 import type { LedgerTask } from "../src/core/modules/task-ledger/ledger.ts";
 import { CONVERSATIONS } from "../src/core/plugin-api/services.ts";
-import { describeDb } from "../src/core/testing/database.ts";
+import {
+	adoptTestDatabase,
+	describeDb,
+	testDatabaseUrl,
+} from "../src/core/testing/database.ts";
+import {
+	type ScratchDatabase,
+	scratchDatabase,
+} from "../src/core/testing/fixture-database.ts";
 
 function must<T>(value: T | undefined) {
 	if (!value) throw Error("missing opening fixture");
@@ -24,10 +32,26 @@ const hidden = "excluded source";
 
 describeDb("first manual opening of a source-dependent draft", () => {
 	let app: Awaited<ReturnType<typeof bootHandoff>>;
+	let db: ScratchDatabase;
 	beforeAll(async () => {
-		app = await bootHandoff({ campaigns: true });
+		// Identically named rooms in two teams deny both teams a source. Keep
+		// this host's seeded agents out of the other suites' shared database.
+		db = await scratchDatabase();
+		const shared = testDatabaseUrl;
+		try {
+			adoptTestDatabase(db.url);
+			app = await bootHandoff({ campaigns: true });
+		} finally {
+			adoptTestDatabase(shared);
+		}
 	}, 30000);
-	afterAll(async () => app?.stop());
+	afterAll(async () => {
+		try {
+			await app?.stop();
+		} finally {
+			await db?.drop();
+		}
+	});
 	afterEach(() => {
 		delete app.controls.hide;
 		delete app.controls.hideTitle;
@@ -91,7 +115,7 @@ describeDb("first manual opening of a source-dependent draft", () => {
 
 	// FOR SHARE allows all the Web reads, but stalls the actual newSession writer.
 	async function duringWait(task: LedgerTask, change: () => Promise<void>) {
-		const sql = app.host.context.database();
+		const { sql } = db;
 		let opening: Promise<Response> | undefined;
 		try {
 			await sql.begin(async (tx) => {
@@ -114,7 +138,7 @@ describeDb("first manual opening of a source-dependent draft", () => {
 	}
 
 	async function effects(task: LedgerTask) {
-		const sql = app.host.context.database();
+		const { sql } = db;
 		const [rows] =
 			await sql`WITH links AS (SELECT conversation_id FROM ledger_events
 			WHERE task_id=${task.id} AND owner_id=${app.owner})
@@ -259,7 +283,7 @@ describeDb("first manual opening of a source-dependent draft", () => {
 			taskId: task.id,
 			conversationId,
 		});
-		const sql = app.host.context.database();
+		const { sql } = db;
 		await denied(child, () =>
 			duringWait(child, async () => {
 				const removed =
@@ -275,7 +299,7 @@ describeDb("first manual opening of a source-dependent draft", () => {
 		const registry = app.host.context.services.get(CONVERSATIONS);
 		await registry.register({ key: room, kind: "room", visibility: "shared" });
 		const task = await draft(link);
-		const sql = app.host.context.database();
+		const { sql } = db;
 		const unlocked = async () => {
 			const [available] = await sql`SELECT
 				EXISTS (SELECT 1 FROM agents WHERE guild_id=${app.team.teamId} AND name='guide' FOR UPDATE SKIP LOCKED) AS definition,
