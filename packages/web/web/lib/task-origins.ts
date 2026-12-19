@@ -4,7 +4,7 @@ import type {
 	TasksView,
 	TaskWorkSource,
 } from "../../src/api-types.ts";
-import type { Listing } from "./task-board-model.ts";
+import { type Listing, sourceVersion } from "./task-board-model.ts";
 import type { TaskGrant } from "./task-grant.ts";
 import { useWorkVisit } from "./work-return.ts";
 
@@ -80,7 +80,7 @@ export function useTaskOrigins(grant: TaskGrant) {
 			if (
 				!origin ||
 				!task.work ||
-				origin.version < task.version ||
+				origin.version < sourceVersion(task) ||
 				origin.revocation !== current?.get(`task:${task.id}`) ||
 				origin.source === task.work.source
 			)
