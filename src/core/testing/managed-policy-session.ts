@@ -19,16 +19,11 @@ import { ChannelQueue } from "../routing/channel-queue.ts";
 import { PiAgentRuntime } from "../runtime/pi-agent-runtime.ts";
 import { toolTiers } from "../runtime/tool-tiers.ts";
 import type { ScratchDatabase } from "./fixture-database.ts";
-import { ada, requester, required, sam } from "./managed-fixture.ts";
+import { ada, owner, requester, required, sam } from "./managed-fixture.ts";
 import { TEST_OWNER } from "./owner.ts";
 import { memoryHeldActions } from "./plugin-stand-ins.ts";
 
-export const owner: Speaker = {
-	id: ada.identity,
-	name: "Ada",
-	tier: "owner",
-	principalId: ada.principalId,
-};
+export { owner };
 export interface Scenario {
 	name: string;
 	input: Parameters<typeof fauxToolCall>[1];

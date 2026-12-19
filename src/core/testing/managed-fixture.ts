@@ -30,7 +30,7 @@ import { toolTiers } from "../runtime/tool-tiers.ts";
 import { toolOutput } from "../shared/tool-result.ts";
 import { type ScratchDatabase, scratchDatabase } from "./fixture-database.ts";
 import { observeCommitReplies } from "./managed-commit-replies.ts";
-import { TEST_OWNER } from "./owner.ts";
+import { OWNER_SPEAKER, TEST_OWNER } from "./owner.ts";
 import { memoryHeldActions } from "./plugin-stand-ins.ts";
 
 type Service = NonNullable<AgentRuntime["managedApprovals"]>;
@@ -46,7 +46,7 @@ export const requester: Speaker = {
 const owner: Speaker = {
 	id: "desk:8",
 	principalId: "ada",
-	tier: "owner",
+	tier: OWNER_SPEAKER.tier,
 	name: "Ada",
 };
 export function login(person: Speaker, current = () => true) {

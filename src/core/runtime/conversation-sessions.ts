@@ -36,6 +36,11 @@ import type { ToolTiers } from "./tool-tiers.ts";
 
 type AgentMessage = AgentSession["messages"][number];
 
+/** The persona and runner selection, never the speaker's tier. */
+export function conversationKind(request?: Pick<TurnRequest, "kind">) {
+	return request?.kind ?? "owner";
+}
+
 /** The open sessions of a runtime's conversations and what is held for each of them. */
 export class ConversationSessions {
 	readonly #options: PiAgentRuntimeOptions;
@@ -233,7 +238,7 @@ export class ConversationSessions {
 					await this.confirmations.save(key, undefined);
 				}
 				const home = agent?.home ?? channel;
-				const kind = request?.kind ?? "owner";
+				const kind = conversationKind(request);
 				const runner = this.#placeOf(key, request);
 				// A sleeping task has no open session for the usual change-of-place check.
 				const cached = this.#gates.get(key);
@@ -348,7 +353,7 @@ export class ConversationSessions {
 		const agent = request?.agent;
 		return this.#factory.runnerFor(
 			agent,
-			request?.kind ?? "owner",
+			conversationKind(request),
 			agent?.home ?? request?.channel ?? key,
 		);
 	}

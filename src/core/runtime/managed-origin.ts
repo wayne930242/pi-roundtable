@@ -11,6 +11,7 @@ import type {
 	ManagedRef,
 } from "../plugin-api/managed-approvals.ts";
 import { checkedBinding, InvalidOperation } from "./approval-record.ts";
+import { conversationKind } from "./conversation-sessions.ts";
 import type {
 	ExactEvidence,
 	ExactHold,
@@ -213,7 +214,7 @@ export class Stage {
 			speaker,
 			selection,
 			conversation,
-			kind: request.kind ?? "owner",
+			kind: conversationKind(request),
 			turnId: this.#turnId,
 			proof: this.#proof,
 			...(this.#occasion ? { occasion: this.#occasion } : {}),
