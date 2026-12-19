@@ -219,6 +219,58 @@ test("only a linked requester may retry on a real card, without extending the fi
 	expect(gate.pending()).toBeUndefined();
 });
 
+test("filtering a restored mixed batch never changes the default requester of its unmarked calls", () => {
+	const gate = make({
+		selectionId: "agent",
+		heldAt: new Date(),
+		principalId: sam.principalId,
+		speakerId: sam.id,
+		calls: [
+			{ tool: "send", input: "{}", action: "A", speakerOnly: true },
+			{
+				tool: "send",
+				input: canonicalJson(input),
+				action: "B",
+				speakerOnly: true,
+				originalPrincipalId: bo.principalId,
+			},
+		],
+	});
+	begin(gate, owner);
+	expect(gate.releasable(bo)?.calls.map((c) => c.action)).toEqual(["B"]);
+	expect(gate.releasable(linked)?.calls.map((c) => c.action)).toEqual(["A"]);
+});
+
+test("a personal release cannot reassign an unrelated ordinary action to the next requester", async () => {
+	const gate = make(
+		{
+			selectionId: "agent",
+			heldAt: new Date(),
+			principalId: bo.principalId,
+			speakerId: bo.id,
+			calls: [
+				{ tool: "send", input: "{}", action: "B" },
+				{
+					tool: "send",
+					input: canonicalJson(input),
+					action: "A",
+					speakerOnly: true,
+					originalPrincipalId: sam.principalId,
+				},
+			],
+		},
+		{ name: "ordinary", describe: () => "other" },
+	);
+	gate.beginTurn("agent", true, undefined, linked, false, undefined, true);
+	expect(gate.hold("send", { new: true })).toContain("Held");
+	gate.endTurn();
+	const after = make(gate.pending());
+	expect(after.releasable(linked)?.calls.map((c) => c.action)).toEqual([
+		"other",
+	]);
+	expect(after.releasable(bo)?.calls.map((c) => c.action)).toEqual(["B"]);
+});
+
 test("partial release, append and repeat do not move either personal deadline", async () => {
 	at(0);
 	const gate = make();
