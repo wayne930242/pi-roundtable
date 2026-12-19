@@ -211,6 +211,7 @@ export function mcpConnectors(options: McpConnectorsOptions): RoundtablePlugin {
 						url,
 						prefix,
 						admin.deleteBound.bind(admin),
+						logger,
 						(instance) =>
 							options.managedRemoval === managedRemoval
 								? managedRemoval(instance)

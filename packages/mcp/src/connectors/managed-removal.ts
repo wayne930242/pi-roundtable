@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { SQL } from "bun";
-import type { ManagedTool, ToolTurn } from "pi-roundtable";
+import type { Logger, ManagedTool, ToolTurn } from "pi-roundtable";
 import type { Connector } from "./connector-results.ts";
 import type { McpConnectorsOptions } from "./connectors-plugin.ts";
 
@@ -56,16 +56,19 @@ export class RemovalPlans {
 	readonly #base: string;
 	readonly #prefix: string;
 	readonly #remove: RemoveResource;
+	readonly #logger: Logger;
 	readonly #generation: NonNullable<McpConnectorsOptions["managedRemoval"]>;
 	constructor(
 		base: string,
 		prefix: string,
 		remove: RemoveResource,
+		logger: Logger,
 		generation: NonNullable<McpConnectorsOptions["managedRemoval"]>,
 	) {
 		this.#base = base;
 		this.#prefix = prefix;
 		this.#remove = remove;
+		this.#logger = logger;
 		this.#generation = generation;
 	}
 	/** The service exposes the cached object. An assignment to its URL invalidates
@@ -192,6 +195,7 @@ export class RemovalPlans {
 				throw new Error("Removal refused");
 			assertCurrent();
 		});
+		const pending = ["server", "gateway"];
 		try {
 			// A committed row deletion is not proof of successful gateway cleanup.
 			// Check for a replacement before either request and before claiming success.
@@ -201,7 +205,7 @@ export class RemovalPlans {
 				if (replacement.length || !(await effect.verify()))
 					throw new Error("Connector changed during removal");
 				assertCurrent();
-				if (resource === "done") return;
+				if (resource === "done") break;
 				const result = await this.#remove(
 					resource,
 					resource === "servers" ? serverId : gatewayId,
@@ -215,9 +219,18 @@ export class RemovalPlans {
 						("error" in result && result.error))
 				)
 					throw new Error("Removal not confirmed");
+				pending.shift();
 			}
+		} catch (error) {
+			// Include only the attested IDs. Provider errors can echo an upstream URL.
+			this.#logger.error(
+				{ connector: name, gatewayId, serverId, pending },
+				"connector row removed; verify admin cleanup",
+			);
+			throw error;
 		} finally {
 			forget();
 		}
+		this.#logger.info({ connector: name }, "connector removed");
 	}
 }
