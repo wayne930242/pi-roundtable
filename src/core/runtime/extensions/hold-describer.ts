@@ -1,15 +1,14 @@
 import { messages } from "../../i18n/index.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
-import { singleHoldRule } from "../../plugin-api/hold-proofs.ts";
 import {
 	type ClassedHold,
 	type HoldCheck,
 	type HoldContext,
 	type HoldDescription,
-	higherTier,
 	isPromise,
 } from "../../plugin-api/holds.ts";
 import type { ToolTiers } from "../tool-tiers.ts";
+import { exactPolicy } from "./exact-policy.ts";
 import {
 	awaited,
 	type Described,
@@ -76,20 +75,14 @@ export class HoldDescriber {
 		if (turn.signal?.aborted) controller.abort();
 		let answer: ReturnType<NonNullable<HoldCheck["inTurn"]>>;
 		try {
-			answer = this.#ask(
-				tool,
-				input,
-				turn.toolTurn(controller.signal),
-				turn.holdRule,
-			);
+			answer = this.#ask(tool, input, turn.toolTurn(controller.signal));
 		} catch {
-			if (turn.exact) return use(STOPPED);
 			answer = messages().holdGeneric(tool);
 		}
 		const found: Described | Promise<Described> = isPromise(answer)
 			? awaited(
 					answer,
-					turn.exact ? STOPPED : messages().holdGeneric(tool),
+					messages().holdGeneric(tool),
 					controller,
 					turn.signal,
 					this.#timeoutMs,
@@ -111,8 +104,8 @@ export class HoldDescriber {
 		);
 	}
 
-	/** Only a single, fully described registration is in scope. A later failed rule
-	 * leaves its name in the classes; never treat that as a proven compound policy. */
+	/** Only the original turn needs its descriptions ordered. A control or a
+	 * pre-effect check must not queue behind the call it is checking. */
 	async inspectExact(
 		tool: string,
 		input: Record<string, unknown>,
@@ -120,37 +113,28 @@ export class HoldDescriber {
 		tiers?: ToolTiers,
 		purpose: "turn" | "live" | "receipt" = "turn",
 	) {
-		if (!tiers || !this.#holds.inTurnWithClasses) return;
-		// Only the turn opens ordered cards. A read-only policy check must not
-		// wait behind the very invocation the reader is trying to stop.
-		const inspector =
-			purpose === "turn"
-				? this
-				: new HoldDescriber(this.#holds, this.#context, this.#timeoutMs);
-		const judgment = await inspector.describe(
-			tool,
-			structuredClone(input),
-			{ ...turn, exact: true },
-			(found) => found,
-		);
-		if (judgment === undefined) turn.unheld?.();
-		if (
-			!judgment ||
-			judgment === STOPPED ||
-			(purpose !== "receipt" && judgment.supersede?.aborted) ||
-			!judgment.action.trim() ||
-			(!turn.holdRule &&
-				(judgment.classes?.length !== 1 ||
-					judgment.classes[0] !== `tool:${tool}`))
-		)
+		if (!tiers) return;
+		try {
+			const pending = exactPolicy(
+				this.#holds,
+				this.#context,
+				this.#timeoutMs,
+				tool,
+				structuredClone(input),
+				turn,
+				tiers,
+			);
+			const judgment = await (purpose === "turn"
+				? this.#inOrder(pending, (found) => found)
+				: pending);
+			if (turn.signal?.aborted || judgment === STOPPED) return;
+			if (judgment === undefined) turn.unheld?.();
+			else if (purpose === "receipt" || !judgment.supersede?.aborted)
+				return judgment;
+		} catch {
+			// No legacy fallback and no negative verdict on a failed lookup.
 			return;
-		const toolTier = tiers.minTier(tool);
-		const ruleTier = this.#holds.approvalTier?.(tool, input, this.#context);
-		return {
-			...judgment,
-			toolTier,
-			minTier: higherTier(toolTier, ruleTier) ?? toolTier,
-		};
+		}
 	}
 
 	/** The holds' answer for the call, with its classes in the description when the holds report them. */
@@ -158,7 +142,6 @@ export class HoldDescriber {
 		tool: string,
 		input: Record<string, unknown>,
 		toolTurn: ToolTurn,
-		holdRule?: string,
 	): HoldDescription | undefined | Promise<HoldDescription | undefined> {
 		const classed = this.#holds.inTurnWithClasses;
 		if (!classed) {
@@ -179,12 +162,7 @@ export class HoldDescriber {
 			this.#context,
 			toolTurn,
 		);
-		const verified = (held: ClassedHold | undefined) => {
-			if (held && holdRule && singleHoldRule.get(held) !== holdRule)
-				throw new Error("Unproven hold rule");
-			return withClasses(held);
-		};
-		return isPromise(answer) ? answer.then(verified) : verified(answer);
+		return isPromise(answer) ? answer.then(withClasses) : withClasses(answer);
 	}
 
 	#inOrder<T, R>(

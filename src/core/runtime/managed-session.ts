@@ -65,13 +65,13 @@ export class ManagedSessions {
 
 	#selected(cs: ChannelSession, binding: HoldBinding) {
 		const { factory, tiers, options } = this.#owner;
-		const { call, registration, registrationVersion, holdRule } =
+		const { call, registration, registrationVersion, holdRules } =
 			binding.payload;
 		const owner = this.#tools.registration(call.tool);
 		if (
 			!owner ||
 			owner.version !== registrationVersion ||
-			owner.rule !== holdRule ||
+			!isDeepStrictEqual(owner.rules, holdRules) ||
 			cs.managed?.installations.path(cs.session, call.tool, owner) !==
 				registration
 		)
@@ -203,7 +203,7 @@ export class ManagedSessions {
 			structuredClone(call.input),
 			{
 				signal,
-				holdRule: binding.payload.holdRule,
+				holdRules: binding.payload.holdRules,
 				toolTurn: (lookup) => toolTurn(context, lookup),
 			},
 			purpose,
@@ -269,7 +269,7 @@ export class ManagedSessions {
 		const exact: ExactSource = {
 			tool: call.tool,
 			registration: p.registration,
-			holdRule: p.holdRule,
+			holdRules: p.holdRules,
 			context: port.context,
 			session: () => cs.session,
 			invocationId,

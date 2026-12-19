@@ -1,7 +1,53 @@
-import type { ClassedHold } from "./holds.ts";
+import type { HoldCheck, HoldContext, HoldRule } from "./holds.ts";
 
-/** A union of class names can hide a second rule or a failed lookup. */
-export const singleHoldRule = new WeakMap<ClassedHold, string>();
+/** A class union cannot identify which rules actually held a call. Only the
+ * original linked chain can supply that evidence. Never infer it from a wrapper. */
+const chains = new WeakMap<HoldCheck, () => readonly HoldRule[] | undefined>();
+const fields = [
+	"name",
+	"relay",
+	"yolo",
+	"describe",
+	"describeInTurn",
+	"holdClasses",
+	"approversInTurn",
+	"approvalTier",
+	"mayName",
+	"mayHold",
+] as const;
+const hooks = [
+	"inTurn",
+	"inTurnWithClasses",
+	"approversInTurn",
+	"approvalTier",
+	"classesOf",
+	"mayName",
+	"mayHold",
+] as const;
+export function pinHoldChain(check: HoldCheck, rules: readonly HoldRule[]) {
+	const methods = hooks.map((key) => check[key]);
+	const pinned = rules.map((rule) => ({
+		rule,
+		values: fields.map((key) => rule[key]),
+	}));
+	chains.set(check, () => {
+		if (
+			hooks.every((key, i) => check[key] === methods[i]) &&
+			rules.length === pinned.length &&
+			pinned.every(
+				({ rule, values }, i) =>
+					rule === rules[i] &&
+					fields.every((key, j) => rule[key] === values[j]),
+			)
+		)
+			return rules;
+	});
+}
+export const provenRules = (check: HoldCheck) => chains.get(check)?.();
+
+/** A relay must propagate lookup failure, not its legacy fallback, when a
+ * managed inspection owns this private copy of the hold context. */
+export const exactContexts = new WeakSet<HoldContext>();
 
 /** The principals every list names, in the first list's order; undefined when there are no lists. */
 export function commonApprovers(

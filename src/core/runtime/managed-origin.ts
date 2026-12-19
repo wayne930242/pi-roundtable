@@ -2,6 +2,7 @@ import type { ChannelKey, TurnResult } from "../domain/conversation.ts";
 import type { TurnRequest } from "../domain/ports.ts";
 import { isTaskHelperChannel, isTodoChannel } from "../domain/task-channel.ts";
 import type {
+	ManagedAccess,
 	ManagedBinding,
 	ManagedCall,
 	ManagedGrace,
@@ -52,11 +53,13 @@ export function closeGrace(grace?: ManagedGrace) {
 /** A handle is accepted by identity, once, and cannot be committed until runTurn and
  * its session lease both succeeded. Only status queries see the staged calls. */
 export class ManagedOrigins {
+	readonly #checkAuto: CheckAuto;
 	readonly #unused = new WeakMap<ManagedOrigin, Stage>();
 	readonly #pending = new Set<Stage>();
 	readonly #publish: (stage: Stage) => Promise<void>;
-	constructor(publish: (stage: Stage) => Promise<void>) {
+	constructor(publish: (stage: Stage) => Promise<void>, checkAuto: CheckAuto) {
 		this.#publish = publish;
+		this.#checkAuto = checkAuto;
 	}
 
 	begin(
@@ -65,6 +68,7 @@ export class ManagedOrigins {
 	): ManagedOrigin {
 		const stage = new Stage(
 			source,
+			this.#checkAuto,
 			locator.turnId,
 			locator.proof,
 			locator.occasion,
@@ -133,7 +137,13 @@ export class ManagedOrigins {
 	}
 }
 
+type CheckAuto = (
+	source: RegisteredSource,
+	call: ManagedCall,
+) => Promise<Pick<ManagedAccess, "current"> | undefined>;
+
 export class Stage {
+	readonly #checkAuto: CheckAuto;
 	readonly abort = new AbortController();
 	readonly calls = new Set<Captured>();
 	readonly published: ManagedRef[] = [];
@@ -147,6 +157,7 @@ export class Stage {
 	readonly #proof: string;
 	constructor(
 		source: RegisteredSource,
+		checkAuto: CheckAuto,
 		turnId: string,
 		proof: string,
 		occasion?: ManagedOccasion,
@@ -157,6 +168,7 @@ export class Stage {
 		}
 		if (!turnId.trim() || !proof.trim()) throw new InvalidOperation();
 		this.#source = source;
+		this.#checkAuto = checkAuto;
 		this.#turnId = turnId;
 		this.#proof = proof;
 	}
@@ -202,7 +214,10 @@ export class Stage {
 			...(origin ? { origin } : {}),
 			...(provenance ? { provenance } : {}),
 		});
+		const original = port.installations.original;
+		const end = original.begin(source.tools);
 		this.detach = () => {
+			end();
 			port.find = undefined;
 		};
 		port.find = (tool): ExactSource | undefined => {
@@ -217,9 +232,21 @@ export class Stage {
 				tool,
 				context,
 				registration: registration?.path ?? "",
-				holdRule: registration?.rule,
+				holdRules: registration?.rules,
 				session: () => cs.session,
-				allowUnheld: true,
+				original,
+				auto: async (input) => {
+					if (
+						!initial?.policy?.trim() ||
+						!initial.generation?.trim() ||
+						!initial.requesterPrincipalId?.trim() ||
+						initial.requesterPrincipalId !== base.speaker.principalId ||
+						this.abort.signal.aborted
+					)
+						return;
+					const auth = await this.#checkAuto(source, callOf(input));
+					return auth && (() => !this.abort.signal.aborted && auth.current());
+				},
 				resolve: (input) => {
 					if (
 						!registration ||

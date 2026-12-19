@@ -117,7 +117,7 @@ const schema = Type.Object(
 		context: name,
 		registration: name,
 		registrationVersion: Type.Integer({ minimum: 1 }),
-		holdRule: name,
+		holdRules: Type.Array(name, { minItems: 1, uniqueItems: true }),
 		selected: Type.Array(name),
 		policy: name,
 		minTier: tier,
@@ -144,7 +144,7 @@ export interface ManagedPayload {
 	context: string;
 	registration: string;
 	registrationVersion: number;
-	holdRule: string;
+	holdRules: readonly string[];
 	selected: readonly string[];
 	policy: string;
 	minTier: Tier;
@@ -156,7 +156,7 @@ export type RecordOfCall = Operation<ManagedPayload>;
 export type HoldBinding = Binding<ManagedPayload>;
 export const managedSource: OperationSource<ManagedPayload> = {
 	name: "pi.registered",
-	version: 2,
+	version: 3,
 	accepts: (value): value is ManagedPayload => Value.Check(schema, value),
 };
 export function policyOf(policy: ExactEvidence["policy"]) {
@@ -286,7 +286,7 @@ export function captureBinding(
 		context: sessionStamp(cs),
 		registration,
 		registrationVersion: expected.version,
-		holdRule: expected.rule,
+		holdRules: expected.rules,
 		selected: [...cs.tools],
 		policy: policyOf(policy),
 		minTier: policy.minTier,

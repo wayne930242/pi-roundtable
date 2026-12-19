@@ -225,7 +225,7 @@ function orList(items: readonly string[]): string {
  */
 export type AutoApprover = (
 	call: HeldCall,
-	card: { speakerOnly: boolean },
+	card: { speakerOnly: boolean; preview?: true },
 ) => ApprovedBy | undefined;
 
 /** What `ConfirmationGate.decide` answers for a call; an empty answer lets the call run. */

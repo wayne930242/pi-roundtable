@@ -12,10 +12,8 @@ import { canonicalJson } from "./held-calls.ts";
 
 /** The turn a hold that looks things up sees; see `HoldRule.describeInTurn`. */
 export interface HoldTurn {
-	/** An exact continuation cannot use a generic description or fallback audience. */
-	exact?: true;
-	/** Require one successful holding rule of this name, independent of its classes. */
-	holdRule?: string;
+	/** Every describing rule in order, independent of the class union. */
+	holdRules?: readonly string[];
 	/** A complete exact lookup found no hold, distinct from a failed lookup. */
 	unheld?(): void;
 	/** Aborts when the turn stops; a call being described then opens no card. */
@@ -183,21 +181,14 @@ export function joinApprovers(
 			);
 		} catch {
 			controller.abort();
-			if (turn.exact) return STOPPED;
 			named = [];
 		}
 		if (!isPromise(named)) {
 			controller.abort();
 			return joined(named);
 		}
-		return awaited(
-			named,
-			turn.exact ? STOPPED : [],
-			controller,
-			turn.signal,
-			from.timeoutMs,
-		).then((approvers) =>
-			approvers === STOPPED ? STOPPED : joined(approvers),
+		return awaited(named, [], controller, turn.signal, from.timeoutMs).then(
+			(approvers) => (approvers === STOPPED ? STOPPED : joined(approvers)),
 		);
 	};
 	return isPromise(answer) ? answer.then(join) : join(answer);

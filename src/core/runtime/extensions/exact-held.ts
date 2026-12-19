@@ -15,7 +15,9 @@ import type { SessionContext } from "../../domain/sessions.ts";
 import { type Speaker, tierAtLeast } from "../../identity/speakers.ts";
 import { toolTurn } from "../../plugin-api/tool-turn.ts";
 import { toolError } from "../../shared/tool-result.ts";
+import { InvalidOperation } from "../approval-record.ts";
 import type { ConfirmationGate } from "./confirmation-gate.ts";
+import { type OriginalCalls, prepareAuto } from "./exact-auto.ts";
 import {
 	type ExactHold,
 	type ExactResult,
@@ -54,7 +56,7 @@ interface Binding {
 export interface ExactSource {
 	readonly tool: string;
 	readonly registration: string;
-	readonly holdRule?: string;
+	readonly holdRules?: readonly string[];
 	readonly context: SessionContext;
 	session(): AgentSession;
 	/** Re-resolve from authoritative state. No binding means no actionable hold. */
@@ -73,7 +75,9 @@ export interface ExactSource {
 	invocationId?: string;
 	beforeEffect?(): Promise<boolean>;
 	/** A successfully inspected call with no hold may run normally on its originating turn. */
-	allowUnheld?: true;
+	original?: OriginalCalls;
+	/** Only a live originating turn may authorize an automatic effect. */
+	auto?(input: ExactEvidence["input"]): Promise<(() => boolean) | undefined>;
 }
 
 export interface ExactEvidence {
@@ -113,24 +117,8 @@ function active(source: ExactSource, session: AgentSession) {
 	return session.agent.state.tools.find((entry) => entry.name === source.tool);
 }
 
-function rules({
-	action,
-	copy,
-	classes,
-	approvers,
-	speakerOnly,
-	toolTier,
-	minTier,
-}: Policy) {
-	return structuredClone({
-		action,
-		copy,
-		classes,
-		approvers,
-		speakerOnly,
-		toolTier,
-		minTier,
-	});
+function rules({ supersede, onDeclined, ...data }: Policy) {
+	return structuredClone(data);
 }
 
 /** Only the replay's own gate event may complete this check. It confers no execution grant. */
@@ -159,11 +147,13 @@ export async function exactHeld(
 	const review = reviewing.getStore();
 	const stop = review?.signal ?? signal;
 	const input = event.input as Record<string, unknown>;
-	if (stop?.aborted || event.parentToolCallId) return blocked;
+	const { toolName } = event;
+	if (stop?.aborted || event.parentToolCallId || toolName !== source.tool)
+		return blocked;
 	let unheld = false;
 	const inspect = () =>
-		gate.inspectExact(event.toolName, structuredClone(input), {
-			holdRule: source.holdRule,
+		gate.inspectExact(toolName, structuredClone(input), {
+			holdRules: source.holdRules,
 			unheld: () => {
 				unheld = true;
 			},
@@ -183,6 +173,17 @@ export async function exactHeld(
 		review.inspect = inspect;
 		return undefined;
 	}
+	const allowUnheld = () => {
+		if (!source.original || restoredAssistant || !unheld || stop?.aborted)
+			return blocked;
+		source.original.prepare(toolName, event.toolCallId, input, async (run) => {
+			unheld = false;
+			await inspect();
+			if (!unheld || stop?.aborted) throw new InvalidOperation();
+			return run();
+		});
+		return undefined;
+	};
 	const session = source.session();
 	const registered = active(source, session);
 	const assistant =
@@ -202,11 +203,8 @@ export async function exactHeld(
 		calls?.length !== 1 ||
 		call.name !== source.tool
 	) {
-		if (source.allowUnheld && !restoredAssistant) {
-			await inspect();
-			if (unheld && !stop?.aborted) return undefined;
-		}
-		return blocked;
+		if (source.original && !restoredAssistant) await inspect();
+		return allowUnheld();
 	}
 	const origin = structuredClone({ assistant, call, input });
 	const sessionId = session.sessionId;
@@ -222,8 +220,7 @@ export async function exactHeld(
 		// No binding can authorize a hold; an independently unheld call needs none.
 	}
 	const policy = await inspect();
-	if (unheld && source.allowUnheld && !restoredAssistant && !stop?.aborted)
-		return undefined;
+	if (unheld) return allowUnheld();
 	if (
 		!scope.speaker ||
 		!binding?.target ||
@@ -259,6 +256,20 @@ export async function exactHeld(
 	)
 		return blocked;
 	const expected = rules(policy);
+	if (
+		!restoredAssistant &&
+		source.auto &&
+		prepareAuto(
+			gate,
+			source,
+			input,
+			{ ...origin, policy },
+			() => !stop?.aborted && current(),
+			(fresh) => isDeepStrictEqual(expected, rules(fresh)),
+			inspect,
+		)
+	)
+		return undefined;
 	const admits = (actor: Speaker) =>
 		(!expected.speakerOnly ||
 			actor.principalId === bound.requesterPrincipalId) &&

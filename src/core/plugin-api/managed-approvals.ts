@@ -63,6 +63,9 @@ export interface ManagedTool {
 	readonly version: number;
 	/** The one rule that describes this operation. Defaults to the defineTool rule. */
 	readonly holdRule?: string;
+	/** Instead of holdRule: every describing rule in chain order, never a list of alternatives.
+	 * Audience and tier restrictions apply even from rules that supply no description. */
+	readonly holdRules?: readonly string[];
 	/** Synchronous, side-effect free. Return nothing if either versioned fact is unknown. */
 	bind(
 		call: Readonly<ManagedCall>,
@@ -102,8 +105,10 @@ export interface ManagedBinding {
 }
 
 export interface ManagedCheck {
+	/** For `auto`, revalidate the original turn before YOLO execution, without a human admission. */
 	kind:
 		| "publish"
+		| "auto"
 		| "read"
 		| "decide"
 		| "control"
