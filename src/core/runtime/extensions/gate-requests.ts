@@ -11,7 +11,12 @@ import {
 	subset,
 	unexpired,
 } from "./held-batch.ts";
-import { CONFIRMATION_TTL_MS, sameCall, spendApproval } from "./held-calls.ts";
+import {
+	CONFIRMATION_TTL_MS,
+	canonicalJson,
+	sameCall,
+	spendApproval,
+} from "./held-calls.ts";
 import { LateReleases } from "./late-releases.ts";
 import {
 	knownRequester,
@@ -31,6 +36,11 @@ export class GateRequests {
 	#approved: Release[] = [];
 	#cards = new WeakSet<HeldCall>();
 	readonly #late = new LateReleases();
+	/** Only cards loaded without their surface need recovery. Never infer a press from storage. */
+	readonly #restored = new WeakSet<HeldCall>();
+	readonly #proofs = new Set<string>();
+	#starting: HeldCall[] = [];
+	#direct: AbortController | undefined;
 	readonly withdrawals = new Withdrawals((call) => this.#forget(call));
 	readonly #tiers: ToolTiers | undefined;
 	readonly #changed: (held: PendingConfirmation | undefined) => void;
@@ -42,6 +52,8 @@ export class GateRequests {
 	) {
 		// Pinning retained calls must not change another gate or the store's snapshot.
 		this.#pending = pending && structuredClone(pending);
+		for (const call of this.#pending?.calls ?? [])
+			if (call.awaitingCard && speakerOnly(call)) this.#restored.add(call);
 		this.#tiers = tiers;
 		this.#changed = changed;
 	}
@@ -65,8 +77,16 @@ export class GateRequests {
 		confirmed: boolean | "task-handoff",
 		speaker?: SpeakerRef,
 		judged?: readonly Key[],
+		byMessage = false,
 	) {
+		this.#direct?.abort();
 		const held = this.pending();
+		// A parallel call must not become unheld when the first consumes the card.
+		this.#starting = held?.calls.filter((c) => this.#restored.has(c)) ?? [];
+		this.#direct =
+			byMessage && confirmed === false && this.#starting.length
+				? new AbortController()
+				: undefined;
 		const by = approverOf(speaker);
 		const released =
 			confirmed === true ? this.releasable(speaker, judged) : undefined;
@@ -84,6 +104,7 @@ export class GateRequests {
 		const kept = (held?.calls ?? []).filter(
 			(call) =>
 				confirmed === "task-handoff" ||
+				this.#restored.has(call) ||
 				(confirmed === true
 					? !released?.calls.includes(call)
 					: speakerOnly(call) &&
@@ -95,11 +116,13 @@ export class GateRequests {
 	}
 
 	end() {
+		this.#direct?.abort();
 		this.#approved = [];
 		this.#sweep();
 	}
 
 	abandon() {
+		this.#direct?.abort();
 		this.#cards = new WeakSet();
 		this.withdrawals.clear();
 	}
@@ -135,6 +158,32 @@ export class GateRequests {
 		);
 	}
 
+	/** Pin the starting call, even when a lookup, press or withdrawal consumes it mid-turn. */
+	recovery(tool: string, input: Record<string, unknown>) {
+		if (!this.#starting.length) return;
+		const key = { tool, input: canonicalJson(input) };
+		const call = this.#starting.find((c) => sameCall(c, key));
+		if (call) return { call, signal: this.#direct?.signal };
+	}
+
+	/** Reattach only to the existing request. Never recreate it with this turn's selection or clock. */
+	reopen(call: HeldCall) {
+		if (
+			!call.awaitingCard ||
+			this.reservation(call) !== call ||
+			this.#cards.has(call)
+		)
+			return false;
+		this.#cards.add(call);
+		return true;
+	}
+
+	claimProof(prompt: string | undefined) {
+		if (!prompt?.trim() || this.#proofs.has(prompt)) return false;
+		this.#proofs.add(prompt);
+		return true;
+	}
+
 	/** The requester may ask on a real card again. Keep the original clock, audience and withdrawal signal. */
 	retry(
 		old: HeldCall,
@@ -142,6 +191,7 @@ export class GateRequests {
 		speaker: SpeakerRef | undefined,
 	): boolean {
 		if (
+			this.reservation(old) !== old ||
 			this.#cards.has(old) ||
 			this.#late.has(old) ||
 			!mayRelease(old, this.#pending?.principalId, speaker, this.#tiers) ||

@@ -35,6 +35,7 @@ import {
 	STOPPED,
 } from "./hold-lookups.ts";
 import { runnerHold, speakerOnly } from "./original-speaker.ts";
+import { recoverCard } from "./orphan-card.ts";
 
 export { confirmationGateExtension } from "./confirmation-gate-extension.ts";
 export { unexpired } from "./held-batch.ts";
@@ -173,7 +174,7 @@ export class ConfirmationGate {
 		const previous = handoff ? this.pending() : undefined;
 		if (previous) this.#handoffs++;
 		this.#preserving = previous ? new HandoffCards(previous.calls) : undefined;
-		this.#requests.begin(confirmed, speaker, judged);
+		this.#requests.begin(confirmed, speaker, judged, byMessage);
 	}
 
 	endTurn(): void {
@@ -237,6 +238,7 @@ export class ConfirmationGate {
 	hold(tool: string, input: Record<string, unknown>): string | undefined {
 		if (this.reservedForAnother(tool, input, this.#speaker)) return RESERVED;
 		if (this.#preserving?.blocks(tool, input)) return PRIOR_HOLD;
+		if (this.#requests.recovery(tool, input)) return RESERVED;
 		const needing = this.#needing(tool, input);
 		if (!needing || !("held" in needing)) return undefined;
 		if (needing.reserved || this.#requests.reservation(needing.held))
@@ -257,14 +259,7 @@ export class ConfirmationGate {
 		return (await this.decide(tool, input, ask, turn)).reason;
 	}
 
-	/**
-	 * `review`, plus whether a card's approval released the call, so its result can say so:
-	 * the card's own message is shown to the person, never to the model. When a hold refuses the
-	 * call, `refused` says how, for the turn's progress to report beside the failed result.
-	 * With `turn`, a hold that looks things up as the turn's speaker is waited for before any card
-	 * opens, and a turn that stops meanwhile opens none. The tool's JSON Schema, as `parameters`,
-	 * has the card show the call as fields.
-	 */
+	/** Like review, with card evidence and refusal status for the tool's progress and result. */
 	async decide(
 		tool: string,
 		input: Record<string, unknown>,
@@ -277,6 +272,17 @@ export class ConfirmationGate {
 		const preserving = this.#preserving;
 		if (preserving?.blocks(tool, input))
 			return { reason: PRIOR_HOLD, refused: "held" };
+		const recovery = this.#requests.recovery(tool, input);
+		if (recovery)
+			return recoverCard(recovery, input, ask, turn, {
+				requests: this.#requests,
+				speaker: this.#speaker,
+				tiers: this.#tiers,
+				describer: this.#describer,
+				sizeOf: this.#fileSizes,
+				parameters,
+				minTier: () => this.#holds.approvalTier?.(tool, input, this.#context),
+			});
 		const handoffs = this.#handoffs;
 		const current = () => this.#handoffs === handoffs && !preserving?.closed;
 		const found = this.#needingIn(tool, input, turn, current);
@@ -394,11 +400,7 @@ export class ConfirmationGate {
 		});
 	}
 
-	/**
-	 * `#needing` inside a turn, where a hold may look things up first: the call when it needs the
-	 * owner's confirmation, or `STOPPED` when the turn stopped while its description was awaited.
-	 * It answers at once when every hold asked does and no earlier call is still being described.
-	 */
+	/** In-turn holds may look things up first; a stopped turn opens no card. */
 	#needingIn(
 		tool: string,
 		input: Record<string, unknown>,
@@ -471,10 +473,7 @@ export class ConfirmationGate {
 		return refusal ? refusal([], false) : askSpeaker(this.#addressee, call);
 	}
 
-	/**
-	 * `#record` for a call that names approvers the speaker is not among: the text then lists who
-	 * may approve it, which looks their names up first.
-	 */
+	/** As in #record, looking up the named approvers when the speaker is not one. */
 	async #held(call: HeldCall): Promise<string> {
 		this.#remember(call);
 		const refusal = unlessNamed(

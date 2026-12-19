@@ -36,17 +36,22 @@ export function openGateCard(
 	tiers: ToolTiers | undefined,
 	requests: GateRequests | undefined,
 	speaker: SpeakerRef | undefined,
+	recovery?: {
+		acceptLate(prompt: string | undefined, approved: boolean): boolean;
+	},
 ): Promise<CardAnswer & { requester?: string }> {
 	const call = needing.held;
 	const requester = mayRelease(call, speaker?.principalId, speaker, tiers)
 		? speaker?.principalId
 		: undefined;
 	let pending = false;
+	const minTier = higherTier(tiers?.minTier(call.tool), call.minTier);
 	const result = askOnCard(ask.prompts, {
 		title: messages().confirmTitle(ask.asker),
 		message: approvalCardSized(call, sizeOf, {}, parameters),
 		signal: ask.signal,
-		minTier: higherTier(tiers?.minTier(call.tool), call.minTier),
+		minTier,
+		retainOnFailure: !!recovery,
 		wait: requests && {
 			// A late answer on the card: the text of the turn that tells the model, and the release it earned.
 			late: (late) => {
@@ -55,7 +60,8 @@ export function openGateCard(
 						!pending ||
 						!requests.answerable(call) ||
 						late.kind !== "approval" ||
-						!acceptsCard(call, late.approvedBy, requester)
+						!acceptsCard(call, late.approvedBy, requester) ||
+						(recovery && !recovery.acceptLate(late.prompt, late.approved))
 					)
 						return;
 				} else if (requests.reservation(call)) return;
@@ -81,7 +87,11 @@ export function openGateCard(
 	return result.then((answer) => {
 		pending = answer.answer === "pending";
 		// A pending personal card is now watched through the durable call, including its deadline.
-		if (pending && speakerOnly(call) && watch) watch.card = false;
+		if (pending && speakerOnly(call)) {
+			if (watch) watch.card = false;
+			// A restart must not lower the tier shown on the original card.
+			if (minTier) call.minTier = minTier;
+		}
 		return { ...answer, requester };
 	});
 }
