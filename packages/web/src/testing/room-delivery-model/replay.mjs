@@ -1,28 +1,52 @@
 // Standalone: intentionally red on the old implementation. Not a bun test file.
 import { equal, fail, deepStrictEqual as same } from "node:assert/strict";
+import { parseArgs } from "node:util";
 import { OwnerDesk } from "../../app/desk.ts";
 import { viewerOfSocket } from "../../app/socket-options.ts";
 import { Sockets } from "../../app/sockets.ts";
-import { HostAccess } from "../../host/access.ts";
-import { installFrames } from "../../host/frames.ts";
-import { HostRoomsService, ListedKinds } from "../../host/rooms-service.ts";
+import { HostApp } from "../../host/host-app.ts";
 import { WebAppRegistry } from "../../web-app.ts";
 
 const room = "app:board.room1234";
 const pair = ["host_card", "host_message"];
 const prompts = ["prompt", "prompt_closed"];
 const drain = () => new Promise((resolve) => setImmediate(resolve));
-const baseline = process.argv[2] === "--baseline";
-same(process.argv.slice(2), baseline ? ["--baseline"] : []);
+const {
+	values: { baseline, "reverse-subscriptions": reverse },
+} = parseArgs({
+	options: {
+		baseline: { type: "boolean" },
+		"reverse-subscriptions": { type: "boolean" },
+	},
+});
 const failures = [];
 let checks = 0;
+let directNotices = 0;
 
-// Only persistence, the room kind and transport are local fixtures. The delivery
-// chain, hold/release, membership handlers, desk and memo are the real ones.
-async function run(order, scenario) {
+// HostApp sends a direct room_changed on revocation, independently of the
+// room-audience room_changed. Record its provenance, never filter by type.
+// Direct sends are synchronous; held room callbacks enter send without this mark.
+class ObservedSockets extends Sockets {
+	direct;
+	deliver(frame, audience, except) {
+		if (!("connection" in audience) || audience.audience)
+			return super.deliver(frame, audience, except);
+		this.direct = audience.connection;
+		try {
+			return super.deliver(frame, audience, except);
+		} finally {
+			this.direct = undefined;
+		}
+	}
+}
+
+// Only persistence, the room kind, activity and transport are local fixtures.
+// HostApp installs the real access, revocation and membership handlers.
+async function run(order, revoked, scenario) {
 	const registry = new WebAppRegistry("app");
 	const logger = { warn: (...args) => fail(JSON.stringify(args)) };
-	const sockets = new Sockets(logger);
+	const sockets = new ObservedSockets(logger);
+	const controls = { a: [], b: [] };
 	const gates = { a: [], b: [] };
 	const buttons = Promise.withResolvers();
 	let block = false;
@@ -45,9 +69,13 @@ async function run(order, scenario) {
 			return ["ok"];
 		},
 	});
-	const access = new HostAccess({ registry, sockets, logger, now: () => 1 });
-	registry.setAccess(access);
-	sockets.setRoomReader((c, key) => access.readNow(c, key));
+	const desk = new OwnerDesk({
+		broadcast: (frame, key) => sockets.deliver(frame, { room: key }),
+		graceMs: 60_000,
+		namesOf: async () => [],
+		resume: () => {},
+		logger,
+	});
 	const frames = { a: [], b: [] };
 	const clients = {};
 	const stored = () => ({
@@ -59,12 +87,13 @@ async function run(order, scenario) {
 		createdAt: new Date(1),
 		updatedAt: new Date(1),
 	});
-	const rooms = new HostRoomsService({
+	const host = new HostApp({
 		registry,
 		sockets,
-		access,
+		desk,
+		app: { activityOf: () => ({ typing: false }) },
+		now: () => 1,
 		logger,
-		listed: new ListedKinds(),
 		cards: { create: async () => stored(), get: async () => stored() },
 		log: {
 			appendOnce: async () => ({
@@ -73,22 +102,10 @@ async function run(order, scenario) {
 			}),
 		},
 	});
-	registry.provide({ rooms });
-	const desk = new OwnerDesk({
-		broadcast: (frame, key) => sockets.deliver(frame, { room: key }),
-		graceMs: 60_000,
-		namesOf: async () => [],
-		resume: () => {},
-		logger,
-	});
+	host.install();
+	const { access } = host;
+	sockets.setRoomReader((c, key) => access.readNow(c, key));
 	const stop = new AbortController();
-	installFrames({
-		registry,
-		sockets,
-		access,
-		desk,
-		app: { activityOf: () => ({ typing: false }) },
-	});
 	function membership(type, id = "b") {
 		const connection = clients[id];
 		return registry.frameHandler(type)({
@@ -117,6 +134,7 @@ async function run(order, scenario) {
 		return result;
 	}
 	try {
+		// Order is the open Set's traversal order, not the time of subscription.
 		for (const id of order) {
 			const c = {
 				principal: { id, name: id },
@@ -133,11 +151,16 @@ async function run(order, scenario) {
 			sockets.add(c, {
 				data: c,
 				send(data) {
-					frames[id].push(JSON.parse(data).type);
+					const frame = JSON.parse(data);
+					if (sockets.direct === c) {
+						controls[id].push({ frame, subscribed: c.subscriptions.has(room) });
+					} else frames[id].push(frame.type);
 					return "sent";
 				},
 				close() {},
 			});
+		}
+		for (const id of reverse ? [...order].reverse() : order) {
 			await membership("subscribe", id);
 			equal(ready(id), true);
 		}
@@ -172,6 +195,17 @@ async function run(order, scenario) {
 					author: { name: "a", kind: "member" },
 				}),
 		});
+		same(
+			controls,
+			{
+				a: [],
+				b: revoked
+					? [{ frame: { type: "room_changed", room }, subscribed: false }]
+					: [],
+			},
+			"只在撤權並移除訂閱後，直接通知原連線一次",
+		);
+		directNotices += controls.b.length;
 		checks++;
 	} finally {
 		for (const gate of Object.values(gates).flat()) gate.resolve(false);
@@ -179,7 +213,7 @@ async function run(order, scenario) {
 		stop.abort();
 		desk.stop();
 		for (const c of Object.values(clients)) sockets.remove(c);
-		access.stop();
+		host.stop();
 		await drain();
 	}
 }
@@ -200,7 +234,7 @@ function expectFrames(label, actual, expected, old) {
 for (const order of ["ba", "ab"]) {
 	for (const allow of [true, false]) {
 		for (const mode of ["settled", "pending", "both-a", "both-b"]) {
-			await run(order, async (f) => {
+			await run(order, !allow, async (f) => {
 				const release = f.invalidate(mode.startsWith("both") ? undefined : "b");
 				await drain();
 				if (mode === "settled") await release.b(allow);
@@ -241,7 +275,7 @@ for (const order of ["ba", "ab"]) {
 
 for (const allow of [true, false]) {
 	for (const latestFirst of [true, false]) {
-		await run("b", async (f) => {
+		await run("b", !allow, async (f) => {
 			await f.card(true);
 			const old = f.invalidate("room");
 			await drain();
@@ -270,7 +304,7 @@ for (const allow of [true, false]) {
 }
 
 for (const leave of ["unsubscribe", "disconnect"]) {
-	await run("b", async (f) => {
+	await run("b", false, async (f) => {
 		const hold = f.invalidate("b");
 		f.ask();
 		f.abort();
@@ -283,7 +317,7 @@ for (const leave of ["unsubscribe", "disconnect"]) {
 	});
 }
 for (const leave of ["unsubscribe", "disconnect", "later", "rejoin"]) {
-	await run("b", async (f) => {
+	await run("b", false, async (f) => {
 		await f.card(true);
 		if (leave === "disconnect") f.disconnect();
 		else await f.membership("unsubscribe");
@@ -300,8 +334,11 @@ for (const leave of ["unsubscribe", "disconnect", "later", "rejoin"]) {
 		else same(f.frames.b, []);
 	});
 }
-console.log(`${checks} cases, ${failures.length} counterexamples`);
+console.log(
+	`${checks} cases, ${failures.length} counterexamples, ${directNotices} direct revocation notices`,
+);
 equal(checks, 26);
+equal(directNotices, 10);
 if (baseline) equal(failures.length, 11);
 else if (failures.length)
 	throw new AggregateError(failures, "房間收訊規則未通過");

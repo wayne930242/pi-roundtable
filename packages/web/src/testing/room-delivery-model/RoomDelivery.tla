@@ -4,8 +4,11 @@ EXTENDS Naturals, Sequences
 CONSTANTS Design, Fixes, Family, Order, Allow,
           DelayVeto, AcceptOld, BypassFinal, LoseWaiting, RepeatCard, SwapDesk
 
+\* emitted contains room-audience sends only. HostApp's direct revocation
+\* signal shares the room_changed wire type but is checked separately in replay.
 VARIABLES host, desk, reader, emitted
 
+\* Order is Sockets.each traversal (insertion into the open set), not subscribe time.
 People == IF Order = "b" THEN {"b"} ELSE {"a", "b"}
 First == IF Order = "ab" THEN "a" ELSE "b"
 Pair == Family \in {"single", "dual"}
