@@ -16,6 +16,7 @@ import { type HoldRule, holdChain } from "./core/plugin-api/holds.ts";
 import type { ManagedTool } from "./core/plugin-api/managed-approvals.ts";
 import { approvalOperationsMigration } from "./core/runtime/approval-migration.ts";
 import { ApprovalOperationStore } from "./core/runtime/approval-operation-store.ts";
+import { InvalidOperation } from "./core/runtime/approval-record.ts";
 import { managedSource } from "./core/runtime/managed-record.ts";
 import { describeDb } from "./core/testing/database.ts";
 import {
@@ -89,6 +90,7 @@ async function delivery(speaker = owner, declared = [first, second]) {
 				: undefined,
 		run: (_, turn) => {
 			effects.push(turn);
+			if (config.fail === "after-entry") throw new InvalidOperation();
 			return "Sent";
 		},
 	});
@@ -481,6 +483,22 @@ describeDb("managed hold policy on installed session tools", () => {
 			{ isError: false, content: [{ type: "text", text: "Sent" }] },
 		]);
 	});
+	test("original YOLO never claims nonexecution after tool entry", async () => {
+		const f = await delivery();
+		f.state.yolo = true;
+		f.state.occasion = true;
+		f.config.fail = "after-entry";
+		expect(await f.issue()).toEqual([]);
+		expect(f.effects).toHaveLength(1);
+		expect(f.state.auto).toHaveLength(1);
+		expect(f.state.models).toBe(2);
+		expect(f.state.results).toEqual([
+			{
+				isError: true,
+				content: [{ type: "text", text: "Invalid approval operation" }],
+			},
+		]);
+	});
 	for (const reason of ["source", "target", "audience", "mode", "claim"])
 		test(`original YOLO rechecks ${reason} after the last hook`, async () => {
 			const f = await delivery();
@@ -496,5 +514,19 @@ describeDb("managed hold policy on installed session tools", () => {
 			expect(await f.issue()).toEqual([]);
 			expect(f.effects).toEqual([]);
 			expect(f.state.auto).toEqual([]);
+			expect(f.state.models).toBe(2);
+			if (reason === "source" || reason === "claim") {
+				expect(f.state.proofs).toEqual(
+					reason === "claim" ? ["slot:auto"] : ["slot:auto", "source:auto"],
+				);
+				expect(f.state.results).toEqual([
+					{
+						isError: true,
+						content: [
+							{ type: "text", text: "This call did not run. Do not retry it." },
+						],
+					},
+				]);
+			}
 		});
 });
