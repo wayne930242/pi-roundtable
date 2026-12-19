@@ -272,7 +272,7 @@ describeDb("team turns with an explicit approval producer", () => {
 			h = setup(f);
 		h.script(1, "@doctor over to you", "@infra your turn", "Waiting.");
 		await h.router.handle(message(group, "@infra please deliver"));
-		const sessions = ["infra", "doctor", "infra"].map(
+		const sessions = ["infra", "doctor", "infra"].map<ChannelKey>(
 			(name) => `agentgroup:desk.group.crew.${name}`,
 		);
 		expect(h.turns.map((t) => t.agent?.session)).toEqual(sessions);
@@ -473,6 +473,9 @@ describeDb("team turns with an explicit approval producer", () => {
 				: "I couldn't verify which approval requests were published. Check their current status before repeating any action.";
 			expect(h.posts[0]?.reply.chunks.join("")).toBe(`Waiting.\n\n${notice}`);
 			expect(h.posts[0]?.open).toEqual(published);
+			expect(h.origins[0]?.published?.().map((key) => key.ref)).toEqual(
+				published,
+			);
 			expect(h.origins).toHaveLength(1);
 			expect(h.ended).toEqual(["ok"]);
 			expect(h.calls).toHaveLength(partial ? 2 : 1);
@@ -481,7 +484,7 @@ describeDb("team turns with an explicit approval producer", () => {
 			expect(await h.runtime.hasHeldActions(room)).toBe(partial);
 			if (partial) {
 				const card = required((await h.api.list(sam))[0]);
-				expect(card.ref).toBe(published[0]);
+				expect(card.ref).toBe(required(published[0]));
 				await h.api.decide(sam, press(card));
 				await f.queue.run(room, async () => {});
 				expect((await h.api.read(sam, card.ref))?.phase).toBe("succeeded");
@@ -551,6 +554,50 @@ describeDb("team turns with an explicit approval producer", () => {
 		expect(h.origins).toHaveLength(1);
 		expect(h.posts).toEqual([]);
 		expect(await h.api.list(sam)).toHaveLength(1);
+	});
+	test("an unclosed display block cannot swallow the publication notice", async () => {
+		const f = await make(),
+			h = setup(f);
+		f.state.valid = false;
+		h.script(1, "Waiting.\n\n```mermaid\nflowchart TD\n A-->B");
+		await h.router.handle(message(room, "deliver"));
+		const text = h.posts[0]?.reply.chunks.join("");
+		expect(text).toContain(messages().approvalPublicationUnknown);
+		expect(text).toContain("Waiting.");
+	});
+	test("a source cannot opt the running turn into reply attachments after it began", async () => {
+		const f = await make(),
+			h = setup(f);
+		const binding: NonNullable<BackgroundTurn["approval"]> = {
+			...h.approval,
+			occasion,
+		};
+		h.api.occasion("schedule", async () => ({ current: () => true }));
+		f.state.before = async () => {
+			Object.assign(binding, { originalReply: true });
+		};
+		h.script();
+		await h.router.background({ ...scheduled, approval: binding });
+		expect(binding.originalReply).toBe(true);
+		expect(h.posts[0]?.open).toHaveLength(1);
+		expect(h.posts[0]?.reply.scheduledApprovals).toBeUndefined();
+	});
+	test("Stop during real grace cancels the run and publishes no staged decision", async () => {
+		const f = await make(),
+			h = setup(f);
+		let stopped = false;
+		f.state.grace = async () => {
+			stopped = h.router.stop(room);
+			return undefined;
+		};
+		h.script();
+		await h.router.handle(message(room, "start"));
+		expect(stopped).toBe(true);
+		expect(h.ended).toEqual(["stopped"]);
+		expect(h.posts[0]?.reply.chunks).toEqual([messages().stoppedNotice]);
+		expect(await h.api.list(sam)).toEqual([]);
+		expect(await h.runtime.hasHeldActions(room)).toBe(false);
+		expect(f.effects).toEqual([]);
 	});
 	test("the task writer alone decides the staged origin after its history commit", async () => {
 		const f = await make(true, true),
