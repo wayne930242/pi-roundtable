@@ -165,10 +165,9 @@ export function registerTaskApprovals(
 				current: () => current() && access.current() === true,
 			};
 		},
-		async enqueue(call, requestId, signal, run) {
-			const current = currentCall(call);
-			if (!current || signal.aborted) return;
-			const veto = () => signal.aborted || !current();
+		async enqueue(call, requestId, signal, run, admission) {
+			if (!admission || !admission.current()) return;
+			const veto = () => signal.aborted || !admission.current();
 			const origin = await sql.begin((tx) => lockOrigin(tx, host, call));
 			if (!origin || veto()) return;
 			const manager = ledger.forOwner({
@@ -184,8 +183,9 @@ export function registerTaskApprovals(
 					resume: false,
 					requireUnclosed: true,
 					decision: { proof: call.proof, occurrence: call.occurrence, signal },
-					checkSession: async (tx) =>
-						!veto() && !!(await lockOrigin(tx, host, call)) && !veto(),
+					// Re-enters this source's locked origin and surface checks, with
+					// the original runtime-issued admission, not the initiating speaker.
+					checkSession: admission.recheck,
 					async recheck() {
 						signal.throwIfAborted();
 					},

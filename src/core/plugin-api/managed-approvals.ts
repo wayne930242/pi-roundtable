@@ -174,6 +174,12 @@ export interface ManagedSource {
 		requestId: string,
 		signal: AbortSignal,
 		run: () => Promise<void>,
+		/** Recheck the original admission and actor under the queue's own locks.
+		 * A source requiring this fence must reject an older runtime without it. */
+		admission?: {
+			current(): boolean;
+			recheck(tx: TransactionSQL): Promise<boolean>;
+		},
 	): Promise<void>;
 }
 

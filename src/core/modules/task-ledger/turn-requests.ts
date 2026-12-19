@@ -252,18 +252,17 @@ export function turnGuard(
 							// A decision spends its own pending request. It must never publish a
 							// model lease, supersede another reservation or admit a campaign.
 							if (!dispatch && !decision.signal.aborted) return false;
-							if (
-								dispatch &&
-								(dispatch.cancelled() ||
-									row.version !== version ||
-									!(await checkSession(tx)))
-							)
-								return false;
 							const [pending] =
 								await tx`UPDATE ledger_turn_requests SET pending=false WHERE lease=${lease} AND pending RETURNING 1`;
 							if (!dispatch) return effect(row.version);
-							if (!pending || admission.veto() !== false)
-								throw new TaskLedgerError("denied");
+							if (
+								!pending ||
+								dispatch.cancelled() ||
+								row.version !== version ||
+								!(await checkSession(tx)) ||
+								admission.veto() !== false
+							)
+								return false;
 							await tx`INSERT INTO ledger_approval_receipts (conversation_id,request_id,proof,occurrence)
 								VALUES (${id},${requestId},${decision.proof},${decision.occurrence})`;
 							if (admission.veto() !== false || !effect(row.version, true))
