@@ -4,6 +4,7 @@ import {
 	ada,
 	managedFixture,
 	press,
+	requester,
 	required,
 	sam,
 	stop,
@@ -39,7 +40,7 @@ describeDb("managed approvals in real Pi sessions", () => {
 		expect(f.effects[0]).toMatchObject({
 			items: ["a", "b"],
 			turn: {
-				speaker: sam,
+				speaker: requester,
 				approvedBy: { principalId: "sam", speakerId: sam.id },
 			},
 		});
