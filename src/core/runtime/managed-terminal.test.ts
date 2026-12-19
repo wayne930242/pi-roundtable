@@ -291,6 +291,28 @@ describeDb("native prompt ownership", () => {
 		await f.service().stop(sam, stop(required(cards[0])));
 		expect(closed).toEqual(["native:2", "native:1"]);
 	});
+	test("a sibling withdrawn during the publication reply never receives a key", async () => {
+		const f = await make(),
+			{ records } = native(f);
+		const origin = await f.stage(2, true);
+		using wait = delay(f);
+		const publishing = origin.commit();
+		try {
+			await wait.committed;
+			required(records[1]).local.abort();
+		} finally {
+			wait.resume();
+			await publishing;
+		}
+		origin.discard();
+		expect(records.map((r) => [r.closes, r.keys.length])).toEqual([
+			[0, 1],
+			[1, 0],
+		]);
+		expect((await f.service().list(sam)).map((c) => c.ref)).toEqual(
+			required(records[0]).keys,
+		);
+	});
 	test("losing the publication reply cannot expose or close a sibling twice", async () => {
 		const f = await make(),
 			{ records } = native(f);
