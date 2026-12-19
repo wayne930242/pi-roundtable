@@ -361,14 +361,13 @@ describeDb("one-time connector cards in the primary chat", () => {
 		await db`UPDATE web_connector_add_requests SET expires_at=now() WHERE id=${id}`;
 		expect(await (await call(page)).json()).toEqual({ cards: [] });
 		await ask("chat:agent.absent");
-		await host.context.services
-			.get(CONNECTOR_ADD_REQUESTS)
-			.create({
-				requestedBy: owner,
-				conversation: room,
-				name: UPSTREAM,
-				description: "private-token",
-			});
+		const requests = host.context.services.get(CONNECTOR_ADD_REQUESTS);
+		await requests.create({
+			requestedBy: owner,
+			conversation: room,
+			name: UPSTREAM,
+			description: "private-token",
+		});
 		const snapshot = await (await call(page)).json();
 		expect(snapshot).toEqual({
 			cards: [
