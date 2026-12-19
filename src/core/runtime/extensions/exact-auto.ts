@@ -102,24 +102,30 @@ export function prepareAuto(
 				!policy.supersede?.aborted &&
 				isDeepStrictEqual(input, original) &&
 				current();
+			// Only a negative proof before entry can certify that this call did not run.
+			const refused = Symbol();
 			try {
 				if (!valid()) throw new InvalidOperation();
 				const allowed = await check(structuredClone(original));
-				if (!allowed?.() || !valid()) throw new InvalidOperation();
+				const requireProof = () => {
+					if (!allowed?.()) throw refused;
+				};
+				requireProof();
+				if (!valid()) throw new InvalidOperation();
 				const fresh = await inspect();
-				if (
-					!fresh ||
-					fresh.supersede?.aborted ||
-					!matches(fresh) ||
-					!allowed() ||
-					!valid()
-				)
+				if (!fresh || fresh.supersede?.aborted || !matches(fresh))
 					throw new InvalidOperation();
+				requireProof();
+				if (!valid()) throw new InvalidOperation();
 				const by = approve(held, card);
-				if (!by || !isDeepStrictEqual(by, candidate) || !allowed() || !valid())
+				if (!by || !isDeepStrictEqual(by, candidate))
 					throw new InvalidOperation();
+				requireProof();
+				if (!valid()) throw new InvalidOperation();
 				return gate.withinGrant(id, { by }, run);
-			} catch {
+			} catch (error) {
+				if (error === refused)
+					throw new Error("This call did not run. Do not retry it.");
 				throw new InvalidOperation();
 			}
 		},
