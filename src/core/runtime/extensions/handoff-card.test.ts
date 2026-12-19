@@ -217,7 +217,8 @@ for (const outcome of [
 				describeInTurn: () => ({
 					text: "new",
 					...(personal && { approval: "speaker" as const }),
-					supersede: stop.signal,
+					// A later human request gets a fresh hold, not the retired card's signal.
+					supersede: stop.signal.aborted ? undefined : stop.signal,
 					onDeclined: () => {
 						declines++;
 					},
@@ -443,6 +444,35 @@ test("simultaneous copies of a new operation cannot get two cards or exchange an
 	expect(card.calls).toHaveLength(1);
 	expect(answers.map((a) => a.approvedOnCard)).toEqual([true, undefined]);
 	expect(answers[1]?.reason).toBeDefined();
+});
+
+test("previous card callbacks cannot borrow a handoff's speaker or add a message fallback to its batch", async () => {
+	for (const answer of ["approved", "unavailable"] as const) {
+		const gate = make(prior());
+		gate.beginTurn("ordinary", false, undefined, bo);
+		const saved = structuredClone(gate.pending());
+		const card = delayed();
+		const earlier = gate.decide("send", fresh, card.ask, turn(bo));
+		expect(card.calls).toHaveLength(1);
+		gate.endTurn();
+		handoff(gate);
+		card.answer.resolve(answer);
+		expect((await earlier).reason).toBeDefined();
+		expect(gate.pending()).toEqual(saved);
+	}
+});
+
+test("a previous lookup cannot add to the batch once a handoff takes over", async () => {
+	const lookup = Promise.withResolvers<string>();
+	const gate = make(prior(), { describeInTurn: () => lookup.promise });
+	gate.beginTurn("human", false, undefined, bo);
+	const saved = structuredClone(gate.pending());
+	const stale = gate.decide("send", fresh, undefined, turn(bo));
+	gate.endTurn();
+	handoff(gate);
+	lookup.resolve("send new");
+	expect((await stale).reason).toBeDefined();
+	expect(gate.pending()).toEqual(saved);
 });
 
 test("a handoff lookup cannot spend a human confirmation or open a card after its turn ends", async () => {
