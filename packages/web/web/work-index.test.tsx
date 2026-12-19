@@ -17,6 +17,7 @@ import { loadKit } from "./lib/kit.ts";
 import { navigate } from "./lib/router.ts";
 import { type AppConnection, setConnection } from "./lib/socket.ts";
 import { workCases } from "./work-index.cases.ts";
+import { workIndexRefreshCases } from "./work-index-refresh.cases.ts";
 import { viewport } from "./workspace-fixture.tsx";
 
 const chats = {
@@ -384,6 +385,7 @@ const fixture = () => ({
 });
 export type WorkFixture = ReturnType<typeof fixture>;
 workCases(fixture);
+workIndexRefreshCases(fixture);
 
 for (const [room, host] of [
 	[scribe.key, false],
