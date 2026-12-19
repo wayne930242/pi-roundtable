@@ -1,8 +1,23 @@
-import type { ChannelKey } from "pi-roundtable";
 import type { ClientFrame, RefusalCode } from "../api-types.ts";
-import type { Viewer } from "../web-app.ts";
 import type { Answerer, OwnerDesk } from "./desk.ts";
+import { cardRead, type LiveAdmission } from "./live-approval-access.ts";
 import type { SocketRouteOptions } from "./socket-options.ts";
+import type { AppSocket } from "./sockets.ts";
+
+/** Pin the waiting generation before socket authentication can cross grace. */
+export function capturePress(desk: OwnerDesk, frame: ClientFrame) {
+	if (frame.type === "approval" && "liveApprovals" in desk)
+		return desk.liveApprovals?.native(frame.prompt, frame.approved);
+}
+
+export function cardLogin(connection: AppSocket): Omit<LiveAdmission, "who"> {
+	return {
+		session: connection.session,
+		expiresAt: connection.expiresAt,
+		watchSession: connection.watchSession,
+		veto: () => connection.gated || connection.recheck === undefined,
+	};
+}
 
 /**
  * An answer to a card: who may give it is the card's own audience (the turn's speaker, the
@@ -17,21 +32,27 @@ export async function answerCard(
 		ClientFrame,
 		{ type: "approval" | "answer" | "answers" | "cancel" }
 	>,
+	login?: Omit<LiveAdmission, "who">,
+	press = capturePress(options.desk, frame),
 ): Promise<RefusalCode | undefined> {
 	const { desk, registry } = options;
+	if (press) return login ? press({ ...login, who }) : "forbidden";
 	const room = desk.roomOf(frame.prompt);
 	if (room !== undefined) {
-		if (registry.isHostRoom(room)) {
-			const viewer: Viewer = {
+		const read = cardRead(
+			registry,
+			{
 				principalId: who.principalId,
 				speakerId: who.speakerId,
 				tier: who.tier,
 				roles: who.roles ?? [],
 				name: who.name,
-			};
-			if (!(await registry.access.read(viewer, room as ChannelKey)))
-				return "unknown_prompt";
-		} else if (who.tier !== "owner") return "forbidden";
+			},
+			room,
+		);
+		if (typeof read === "boolean") {
+			if (!read) return "forbidden";
+		} else if (!(await read)) return "unknown_prompt";
 	}
 	switch (frame.type) {
 		case "approval":

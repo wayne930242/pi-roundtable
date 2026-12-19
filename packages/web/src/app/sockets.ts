@@ -1,5 +1,6 @@
 import type { ActorFacts, Logger, RouteSocket, Tier } from "pi-roundtable";
 import type { ServerFrame } from "../api-types.ts";
+import type { Authenticated } from "../auth/authenticator.ts";
 import type { TaskStatusStream } from "./task-status-stream.ts";
 
 /** One open WebSocket: who, what the page shows, and when its credential lapses. */
@@ -18,6 +19,7 @@ export interface AppSocket {
 	gated: boolean;
 	/** The session the socket came in on, for the recheck that asks whether it still stands. */
 	session?: string | undefined;
+	watchSession?: Authenticated["watchSession"];
 	/** The page is in view; a push goes out only when no socket is. */
 	visible: boolean;
 	/** The room the page shows, whose progress streams to it. */

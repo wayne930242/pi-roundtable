@@ -20,7 +20,7 @@ import type { Answerer } from "./desk.ts";
 import { parseClientFrame } from "./protocol.ts";
 import { changeQueued } from "./queued-frames.ts";
 import { say } from "./say.ts";
-import { answerCard } from "./socket-cards.ts";
+import { answerCard, capturePress, cardLogin } from "./socket-cards.ts";
 import {
 	armExpiry,
 	MAX_FRAME_BYTES,
@@ -101,6 +101,7 @@ export class SocketRoute {
 				roles: visitor.roles,
 				gated: false,
 				session: admission.session,
+				watchSession: admission.watchSession,
 				visible: false,
 				focus: undefined,
 				subscriptions: new Set<string>(),
@@ -320,6 +321,7 @@ export class SocketRoute {
 		}
 		// Every frame comes from a person admitted now, at the tier they hold now; a socket whose
 		// person is no longer admitted is closed rather than left to receive what the room's readers are shown.
+		const press = capturePress(this.#options.desk, frame);
 		const who = await this.#state(connection);
 		if (!who) {
 			this.#refuse(
@@ -340,13 +342,14 @@ export class SocketRoute {
 			this.#refuse(connection, "gated", "id" in frame ? frame.id : undefined);
 			return;
 		}
-		await this.#write(connection, who, frame);
+		await this.#write(connection, who, frame, press);
 	}
 
 	async #write(
 		connection: AppSocket,
 		who: Answerer,
 		frame: Exclude<ClientFrame, { type: "hello" | "visibility" | "focus" }>,
+		press: ReturnType<typeof capturePress>,
 	): Promise<void> {
 		const { rooms, conversations, registry } = this.#options;
 		let refused: RefusalCode | undefined;
@@ -390,7 +393,13 @@ export class SocketRoute {
 			case "answer":
 			case "answers":
 			case "cancel":
-				refused = await answerCard(this.#options, who, frame);
+				refused = await answerCard(
+					this.#options,
+					who,
+					frame,
+					cardLogin(connection),
+					press,
+				);
 				break;
 			case "subscribe":
 			case "unsubscribe":

@@ -9,6 +9,7 @@ import {
 	type Prompts,
 	QUESTIONNAIRE_LIMITS,
 	type QuestionnaireAnswer,
+	SYSTEM_PRINCIPAL,
 	withdrawalNote,
 } from "pi-roundtable";
 import type {
@@ -29,6 +30,7 @@ import {
 	questionnaireFrame,
 	wordingFrame,
 } from "./frames.ts";
+import { LiveApprovals, type LiveOrigin } from "./live-approvals.ts";
 
 /** How long a card stays open when no one answers it: 24 hours, as a held action does. */
 const CARD_TTL_MS = 24 * 3_600_000;
@@ -61,13 +63,22 @@ export type { Answerer, OwnerDeskOptions } from "./desk-types.ts";
 export class OwnerDesk {
 	readonly #open = new Map<string, Open>();
 	readonly #options: OwnerDeskOptions;
+	readonly #live?: LiveApprovals;
 
 	constructor(options: OwnerDeskOptions) {
 		this.#options = options;
+		if (options.liveApprovals)
+			this.#live = new LiveApprovals(options.liveApprovals, this.#open);
 	}
 
-	/** The prompts of a room for the scope's turn. */
-	prompts(room: ChannelKey, scope?: PromptScope): Prompts {
+	get liveApprovals():
+		| Pick<LiveApprovals, "list" | "read" | "decide" | "native">
+		| undefined {
+		return this.#live;
+	}
+
+	/** The prompts of a room for the scope's turn. Only a verified producer supplies an origin. */
+	prompts(room: ChannelKey, scope?: PromptScope, origin?: LiveOrigin): Prompts {
 		const { namesOf } = this.#options;
 		return {
 			confirm: async (
@@ -80,26 +91,46 @@ export class OwnerDesk {
 				options,
 			) => {
 				const speakerOnly = options?.speakerOnly === true;
-				const audience = approvalAudience(
-					scope,
-					minTier,
-					options?.approvers,
-					speakerOnly,
-				);
+				const named = options?.approvers;
+				const audience = approvalAudience(scope, minTier, named, speakerOnly);
 				if (!audience) return "unavailable";
-				const approvers = options?.approvers?.length
-					? await namesOf(options.approvers)
-					: undefined;
+				const approvers = named?.length ? await namesOf(named) : undefined;
 				const id = crypto.randomUUID();
+				// Explicit audiences and speaker-only presses still need their original path.
+				const live =
+					this.#live &&
+					origin &&
+					scope &&
+					scope.principalId !== SYSTEM_PRINCIPAL &&
+					named === undefined &&
+					!speakerOnly;
+				const callbacks = live
+					? {
+							approvedBy: options?.approvedBy?.bind(options),
+							approvedPrompt: options?.approvedPrompt?.bind(options),
+						}
+					: options;
+				const approval = details && boundedApproval(details);
 				return this.#post<Approval>({
 					room,
+					...(live
+						? {
+								origin: {
+									source: origin.source,
+									requester: origin.requester,
+									current: origin.current.bind(origin),
+								},
+							}
+						: {}),
 					frame: {
 						id,
 						kind: "approval",
 						title,
 						message,
 						purpose: options?.purpose ?? "action",
-						...(details ? { approval: boundedApproval(details) } : {}),
+						...(approval
+							? { approval: live ? structuredClone(approval) : approval }
+							: {}),
 						...(options?.wording
 							? { wording: wordingFrame(options.wording) }
 							: {}),
@@ -117,8 +148,8 @@ export class OwnerDesk {
 							? "approved"
 							: "declined",
 					approved: (by, prompt) => {
-						options?.approvedBy?.(approvedBy(by));
-						options?.approvedPrompt?.(prompt);
+						callbacks?.approvedBy?.(approvedBy(by));
+						callbacks?.approvedPrompt?.(prompt);
 					},
 					lateText: (ended, by, prompt) =>
 						ended.type === "approval"
@@ -211,7 +242,8 @@ export class OwnerDesk {
 	): RefusalCode | undefined {
 		const open = this.#open.get(prompt);
 		if (open?.frame.kind !== "approval") return "unknown_prompt";
-		if (!open.admits(from)) return "forbidden";
+		// A live answer must pass the asynchronous room and admission checks even on its native socket.
+		if (open.live || !open.admits(from)) return "forbidden";
 		open.end({ type: "approval", approved }, from);
 		return undefined;
 	}
@@ -282,7 +314,7 @@ export class OwnerDesk {
 			return Promise.resolve(card.cancelled);
 		const id = card.frame.id;
 		const frame = { ...card.frame, at: new Date().toISOString() };
-		return new Promise<T>((resolve) => {
+		return new Promise<T>((resolve, reject) => {
 			let late = false;
 			let grace: ReturnType<typeof setTimeout> | undefined;
 			const open: Open = {
@@ -290,12 +322,22 @@ export class OwnerDesk {
 				frame,
 				admits: card.admits,
 				abandon: () => onAbort(),
-				end: (ended, by) => {
-					if (!this.#open.has(id)) return;
+				end: (ended, by, requestId) => {
+					if (this.#open.get(id) !== open) return;
 					const answeredLate = late;
-					if (!answeredLate && ended.type === "approval" && ended.approved)
-						card.approved?.(by, id);
-					close(outcomeOf(ended), undefined, by, answerOf(ended));
+					const approve =
+						!answeredLate && ended.type === "approval" && ended.approved;
+					if (approve && !open.live) card.approved?.(by, id);
+					close(outcomeOf(ended), undefined, by, answerOf(ended), requestId);
+					// Claim and receipt precede any reentrant producer callback.
+					if (approve && open.live) {
+						try {
+							card.approved?.(by, id);
+						} catch (error) {
+							reject(error);
+							return;
+						}
+					}
 					if (!answeredLate) {
 						resolve(card.valueOf(ended));
 						return;
@@ -317,6 +359,7 @@ export class OwnerDesk {
 				note?: string,
 				by?: Answerer,
 				answer?: CardAnswer,
+				requestId?: string,
 			) => {
 				if (!this.#open.delete(id)) return;
 				clearTimeout(grace);
@@ -324,6 +367,16 @@ export class OwnerDesk {
 				signal?.removeEventListener("abort", onAbort);
 				supersede?.removeEventListener("abort", onWithdraw);
 				const closedAt = new Date().toISOString();
+				if (open.live && outcome !== "answered")
+					this.#live?.closed(open, {
+						ref: id,
+						generation: open.live.generation,
+						revision: 2,
+						outcome,
+						closedAt,
+						...(by ? { by: by.name } : {}),
+						...(requestId ? { requestId } : {}),
+					});
 				const ended = {
 					outcome,
 					...(note ? { note } : {}),
@@ -348,16 +401,25 @@ export class OwnerDesk {
 				close("withdrawn", withdrawalNote(supersede, ""));
 				if (!wasLate) resolve(card.cancelled);
 			};
-			const ttl = setTimeout(() => {
-				if (!this.#open.has(id)) return;
+			const expire = () => {
+				if (this.#open.get(id) !== open) return;
 				const wasLate = late;
 				close("expired");
 				if (!wasLate) resolve(card.expired);
-			}, ttlMs);
+			};
+			const ttl = setTimeout(expire, ttlMs);
+			if (card.origin)
+				open.live = {
+					origin: card.origin,
+					generation: crypto.randomUUID(),
+					expiresAt: Date.parse(frame.at) + ttlMs,
+					expire,
+				};
 			if (card.pending !== undefined)
 				grace = setTimeout(() => {
 					if (!this.#open.has(id)) return;
 					late = true;
+					delete open.live;
 					signal?.removeEventListener("abort", onAbort);
 					open.frame = { ...open.frame, late: true } as PromptFrame;
 					broadcast({ type: "prompt", room, prompt: open.frame }, room);
