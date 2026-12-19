@@ -7,8 +7,14 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
 describeDb("idle limit during a pending session recheck", () => {
-	for (const days of [1, 30]) {
-		test(`an older read cannot undo a visit under a ${days}-day policy`, async () => {
+	for (const { days, operation } of [
+		{ days: 1, operation: "recheck" },
+		{ days: 30, operation: "recheck" },
+		{ days: 1, operation: "visit" },
+		{ days: 30, operation: "visit" },
+		{ days: 1, operation: "logout" },
+	]) {
+		test(`an older read cannot undo a visit under a ${days}-day policy: ${operation}`, async () => {
 			const sql = new SQL(testDatabaseUrl);
 			try {
 				await WebSessions.migration.up(sql);
@@ -28,7 +34,9 @@ describeDb("idle limit during a pending session recheck", () => {
 						pending = false;
 						return result.then(async (rows: unknown) => {
 							clock += HOUR;
-							expect((await sessions.touch(token))?.id).toBe(session.id);
+							if (operation === "logout")
+								expect(await sessions.end(token)).toBe(session.id);
+							else expect((await sessions.touch(token))?.id).toBe(session.id);
 							return rows;
 						});
 					},
@@ -36,11 +44,25 @@ describeDb("idle limit during a pending session recheck", () => {
 				const sessions = new WebSessions(delayed, { days, now });
 				const watch = sessions.watch(session);
 				try {
-					expect(await sessions.alive(session.id)).toBe(true);
+					if (operation === "recheck") {
+						expect(await sessions.alive(session.id)).toBe(true);
+					} else {
+						clock += HOUR;
+						const delayedVisit = await sessions.touch(token);
+						if (operation === "logout") {
+							expect(delayedVisit).toBeUndefined();
+							expect(watch.veto()).toBe(true);
+							return;
+						}
+						expect(delayedVisit?.lastSeenAt.getTime()).toBe(clock);
+						expect(delayedVisit?.expiresAt.getTime()).toBe(clock + days * DAY);
+					}
 					clock += days * DAY - 1;
 					expect(watch.veto()).toBe(false);
+					expect(await sessions.alive(session.id)).toBe(true);
 					clock++;
 					expect(watch.veto()).toBe(true);
+					expect(await sessions.alive(session.id)).toBe(false);
 				} finally {
 					watch.close();
 					await original.end(token);
