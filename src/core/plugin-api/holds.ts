@@ -2,6 +2,7 @@ import { type Tier, tierAtLeast } from "../identity/speakers.ts";
 import type { ApprovalDetails } from "../interactions/prompts.ts";
 import { PluginError } from "../kernel/errors.ts";
 import type { ToolTurn } from "./define.ts";
+import { recordHoldRules } from "./hold-membership.ts";
 
 /**
  * How long the confirmation gate waits for a hold that looks things up before it describes the
@@ -391,6 +392,7 @@ export function holdChain(rules: readonly HoldRule[]): HoldCheck {
 			return commonApprovers(named as (readonly string[] | undefined)[]);
 		};
 	}
+	recordHoldRules(check, rules);
 	return check;
 }
 

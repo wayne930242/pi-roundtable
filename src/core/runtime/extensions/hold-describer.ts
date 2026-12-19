@@ -1,5 +1,6 @@
 import { messages } from "../../i18n/index.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
+import { hasHoldRule } from "../../plugin-api/hold-membership.ts";
 import {
 	type ClassedHold,
 	type HoldCheck,
@@ -8,6 +9,7 @@ import {
 	higherTier,
 	isPromise,
 } from "../../plugin-api/holds.ts";
+import { runnerShellRule } from "../../runner/runner-holds.ts";
 import type { ToolTiers } from "../tool-tiers.ts";
 import {
 	awaited,
@@ -17,6 +19,8 @@ import {
 	joinApprovers,
 	STOPPED,
 } from "./hold-lookups.ts";
+
+const FAILED = Symbol("failed description");
 
 /** A held call's description with its classes inside, for the gate to record with the call. */
 function withClasses(
@@ -73,20 +77,25 @@ export class HoldDescriber {
 	): R | Promise<R> {
 		const controller = new AbortController();
 		if (turn.signal?.aborted) controller.abort();
+		let owner = false;
 		let answer: ReturnType<NonNullable<HoldCheck["inTurn"]>>;
 		try {
-			answer = this.#ask(tool, input, turn.toolTurn(controller.signal));
+			const actor = turn.toolTurn(controller.signal);
+			owner = actor.speaker?.tier === "owner";
+			answer = this.#ask(tool, input, actor);
 		} catch {
 			if (turn.exact) return use(STOPPED);
-			answer = messages().holdGeneric(tool);
+			answer = this.#fallback(tool, input, owner);
 		}
 		const found: Described | Promise<Described> = isPromise(answer)
-			? awaited(
+			? awaited<HoldDescription | undefined | typeof FAILED>(
 					answer,
-					turn.exact ? STOPPED : messages().holdGeneric(tool),
+					turn.exact ? STOPPED : FAILED,
 					controller,
 					turn.signal,
 					this.#timeoutMs,
+				).then((result) =>
+					result === FAILED ? this.#fallback(tool, input, owner) : result,
 				)
 			: answer;
 		return this.#inOrder(
@@ -144,6 +153,24 @@ export class HoldDescriber {
 			toolTier,
 			minTier: higherTier(toolTier, ruleTier) ?? toolTier,
 		};
+	}
+
+	/** Recheck only the registered, synchronous runner policy: classesOf would
+	 * ask the failed rule again. Its bare name preserves the runner tier for
+	 * text confirmations, only on personal calls that cannot use yolo. */
+	#fallback(
+		tool: string,
+		input: Record<string, unknown>,
+		owner: boolean,
+	): HoldDescription {
+		const text = messages().holdGeneric(tool);
+		if (
+			owner ||
+			!hasHoldRule(this.#holds, runnerShellRule) ||
+			runnerShellRule.describe(tool, input, this.#context) === undefined
+		)
+			return text;
+		return { text, approval: "speaker", classes: [runnerShellRule.name] };
 	}
 
 	/** The holds' answer for the call, with its classes in the description when the holds report them. */
