@@ -109,12 +109,25 @@ async function setup(mode: "off" | "missing" | "wrong-server" | "on" = "on") {
 				}),
 	};
 	let registry: ConnectorRegistry;
+	const failures: unknown[] = [];
+	const successes: unknown[] = [];
 	try {
 		host = await testPlugin(mcpConnectors(options), { database: db.sql });
 		const actual = attach.mock.results[0]?.value;
 		if (!(actual instanceof ConnectorRegistry))
 			throw new Error("Missing connector registry");
 		registry = actual;
+		const { logger } = required(attach.mock.calls[0]?.[1]);
+		const errors = spyOn(logger, "error").mockImplementation((fields) => {
+			failures.push(fields);
+		});
+		const info = spyOn(logger, "info").mockImplementation((fields) => {
+			successes.push(fields);
+		});
+		cleanup.push(
+			() => errors.mockRestore(),
+			() => info.mockRestore(),
+		);
 	} finally {
 		attach.mockRestore();
 	}
@@ -130,7 +143,17 @@ async function setup(mode: "off" | "missing" | "wrong-server" | "on" = "on") {
 			rules,
 			input,
 		});
-	return { host, tool, registry, state, options, deletions, install };
+	return {
+		host,
+		tool,
+		registry,
+		state,
+		options,
+		deletions,
+		install,
+		failures,
+		successes,
+	};
 }
 
 describeDb("the connector plugin's installed connector_remove", () => {
@@ -188,6 +211,8 @@ describeDb("the connector plugin's installed connector_remove", () => {
 		expect(h.deletions).toEqual(["/servers/sv1", "/gateways/gw1"]);
 		expect(await rows()).toEqual([]);
 		expect(h.registry.list()).toEqual([]);
+		expect(h.failures).toEqual([]);
+		expect(h.successes).toEqual([{ connector: "notes" }]);
 		expect((await operations.locate(db.sql, card.ref))?.phase).toBe(
 			"succeeded",
 		);
@@ -293,6 +318,7 @@ describeDb("the connector plugin's installed connector_remove", () => {
 			expect(await rows()).toEqual([
 				reason === "replace" ? ["gw2", "sv2"] : ["gw1", "sv1"],
 			]);
+			expect([h.failures, h.successes]).toEqual([[], []]);
 		});
 	}
 	for (const reason of [
@@ -333,6 +359,17 @@ describeDb("the connector plugin's installed connector_remove", () => {
 			const record = required(await operations.locate(db.sql, card.ref));
 			expect(record.phase).toBe("failed");
 			expect(JSON.stringify(record)).not.toContain(endpoint);
+			expect(h.successes).toEqual([]);
+			expect(h.failures).toEqual([
+				{
+					connector: "notes",
+					gatewayId: "gw1",
+					serverId: "sv1",
+					pending: ["provider", "replacement", "gateway-error"].includes(reason)
+						? ["gateway"]
+						: ["server", "gateway"],
+				},
+			]);
 		});
 	}
 });
