@@ -39,6 +39,7 @@ function memoryChat(
 		silentApprovers?: boolean;
 		/** Lets an owner answer an approval that is the speaker's alone, as any approval. */
 		ignoresSpeakerOnly?: boolean;
+		personalReport?: "missing" | "wrong" | "auto";
 		/** Native polls, which its people vote in and delete. */
 		polls?: FakeSurfacePolls;
 	} = {},
@@ -50,6 +51,7 @@ function memoryChat(
 		{
 			settle: (answer: Approval) => void;
 			owners: boolean;
+			personal: boolean;
 			approvers?: readonly string[];
 			approvedBy?(by: ApprovedBy): void;
 		}
@@ -69,6 +71,13 @@ function memoryChat(
 		if (!may) return;
 		if (approved && named?.includes(who) && !options.silentApprovers)
 			prompt?.approvedBy?.({ principalId: who, speakerId: who, name: who });
+		if (approved && prompt?.personal && options.personalReport !== "missing")
+			prompt.approvedBy?.({
+				principalId: options.personalReport === "wrong" ? "0" : who,
+				speakerId: `account-${who}`,
+				name: who,
+				...(options.personalReport === "auto" ? { auto: "yolo" } : {}),
+			});
 		prompt?.settle(approved ? "approved" : "declined");
 	};
 	let deliver: ((message: InboundMessage) => void) | undefined;
@@ -124,6 +133,7 @@ function memoryChat(
 					const shared = scope?.escalate !== "none";
 					open.set(id, {
 						settle,
+						personal: given?.speakerOnly === true,
 						owners:
 							shared && !(given?.speakerOnly && !options.ignoresSpeakerOnly),
 						...(given?.approvers && (shared || options.approversInPrivate)
@@ -163,7 +173,7 @@ function memoryChat(
 		observations: () => seen,
 		answer: async (id, approved) => answerAs("1", id, approved),
 		speaker: {
-			id: "1",
+			id: "account-1",
 			name: "Ada",
 			tier: options.tier ?? "owner",
 			principalId: "1",
@@ -306,10 +316,40 @@ test("the contract catches a surface where an owner answers an approval that is 
 	]);
 });
 
+for (const [personalReport, reason] of [
+	["missing", "did not report"],
+	["wrong", "not 1"],
+	["auto", "automatic"],
+] as const) {
+	test(`personal press: the contract catches this report: ${personalReport}`, async () => {
+		const failures = await checkSurfaceContract(async () => {
+			const { owner: _owner, ...subject } = memoryChat({ personalReport });
+			return { ...subject, privateOnly: personalReport === "auto" };
+		});
+		expect(failures.map((failure) => failure.name)).toEqual([
+			"a speaker-only approval reports the person who pressed the button",
+		]);
+		expect(String(failures[0]?.error)).toContain(reason);
+	});
+}
+
+test("personal press: the contract accepts the principal, not the account id", async () => {
+	expect(await checkSurfaceContract(async () => memoryChat())).toEqual([]);
+});
+
+test("personal press: a surface without prompts has no button to press", async () => {
+	const failures = await checkSurfaceContract(async () => {
+		const subject = memoryChat();
+		const { prompts: _prompts, ...surface } = subject.surface;
+		return { ...subject, surface };
+	});
+	expect(failures).toEqual([]);
+});
+
 test("the contract skips the speaker-only check for a surface that does not declare it", async () => {
 	expect(
 		await checkSurfaceContract(async () => ({
-			...memoryChat({ ignoresSpeakerOnly: true }),
+			...memoryChat({ ignoresSpeakerOnly: true, personalReport: "missing" }),
 			speakerOnly: false,
 		})),
 	).toEqual([]);

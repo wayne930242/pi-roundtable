@@ -1,4 +1,4 @@
-import type { Approval } from "../interactions/prompts.ts";
+import type { Approval, ApprovedBy } from "../interactions/prompts.ts";
 import type { SurfaceCheck } from "./surface-contract.ts";
 import {
 	answeredOnlyByThem,
@@ -144,6 +144,58 @@ export const APPROVAL_CHECKS: readonly SurfaceCheck[] = [
 			subject.owner !== undefined,
 		run: (running) =>
 			answeredOnlyByThem(running, running.subject.owner, "private"),
+	},
+	{
+		name: "a speaker-only approval reports the person who pressed the button",
+		applies: (subject) =>
+			subject.surface.prompts !== undefined &&
+			subject.answer !== undefined &&
+			subject.speakerOnly === true,
+		run: async (running) => {
+			const { subject } = running;
+			const { surface, channel, answer, privateOnly } = subject;
+			const { principalId } = speakerOf(subject);
+			const scope = scopeOf(subject, privateOnly ? "private" : "shared");
+			const prompts = surface.prompts?.(channel, scope);
+			if (!prompts || !answer)
+				throw new ContractBroken("the surface shows no prompts");
+			const before = seen(running, "prompt").length;
+			let reported: ApprovedBy | undefined;
+			const result = prompts
+				.confirm(
+					"Approve?",
+					"Send it.",
+					undefined,
+					scope.tier,
+					undefined,
+					undefined,
+					{
+						speakerOnly: true,
+						approvedBy: (by) => {
+							reported = by;
+						},
+					},
+				)
+				.then((outcome) => ({ outcome, by: reported }));
+			await answer(await nextPrompt(running, before), true);
+			const { outcome, by } = await result;
+			expectThat(
+				outcome === "approved",
+				`the person's answer came back ${outcome}`,
+			);
+			expectThat(
+				by !== undefined,
+				"the approval did not report who pressed through approvedBy",
+			);
+			expectThat(
+				by?.principalId === principalId,
+				`the approval reported ${by?.principalId}, not ${principalId}`,
+			);
+			expectThat(
+				by?.auto === undefined,
+				"the person's press was reported as automatic",
+			);
+		},
 	},
 	{
 		name: "an approval that is the speaker's alone is not answered by an owner in a shared conversation",
