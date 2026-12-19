@@ -143,7 +143,29 @@ describeDb("opted-in task approvals", () => {
 				expect(cards).toHaveLength(count);
 				return required(cards[0]);
 			};
-			return { task, id, handle, issue, history, status };
+			async function revoke(reason: string) {
+				const sql = host.context.database();
+				if (reason === "assignment")
+					return book.change(
+						await book.change(task, { kind: "assign", agent: "guide" }),
+						{ kind: "assign", agent: "infra" },
+					);
+				if (reason === "archive") return book.change(task, { kind: "archive" });
+				if (reason === "revision")
+					return book.change(task, {
+						kind: "edit",
+						title: "different",
+						description: "different",
+					});
+				if (reason === "owner")
+					return sql`DELETE FROM principal_roles WHERE principal_id=${ada.principalId} AND role='owner'`;
+				if (reason === "login")
+					return sql`DELETE FROM principal_identities WHERE principal_id=${ada.principalId}`;
+				if (reason === "close")
+					return sql`INSERT INTO ledger_campaign_closings (conversation_id,result,evidence,unfinished) VALUES (${id},'done','file','[]')`;
+				throw new Error(reason);
+			}
+			return { task, id, handle, issue, history, status, revoke };
 		}
 		const wait = async (card: ManagedCard, phases: string[]) => {
 			const limit = Date.now() + 3000;
@@ -271,55 +293,111 @@ describeDb("opted-in task approvals", () => {
 		expect(await h.api.control(ada, card)).toBeUndefined();
 		expect(h.effects).toHaveLength(0);
 	});
-	for (const reason of [
+	const reasons = [
 		"assignment",
 		"archive",
 		"revision",
 		"owner",
 		"login",
 		"close",
-	] as const) {
+	];
+	for (const reason of reasons) {
 		test(`${reason} revokes the original operation, not just its listing`, async () => {
 			const h = await boot();
-			const { task, issue, id } = await h.prepare();
+			const { issue, id, status, revoke } = await h.prepare();
 			const card = await issue();
-			switch (reason) {
-				case "assignment":
-					await h.book.change(
-						await h.book.change(task, { kind: "assign", agent: "guide" }),
-						{ kind: "assign", agent: "infra" },
-					);
-					break;
-				case "archive":
-					await h.book.change(task, { kind: "archive" });
-					break;
-				case "revision":
-					await h.book.change(task, {
-						kind: "edit",
-						title: "different",
-						description: "different",
-					});
-					break;
-				case "owner":
-					await h.sql`DELETE FROM principal_roles WHERE principal_id=${ada.principalId} AND role='owner'`;
-					break;
-				case "login":
-					await h.sql`DELETE FROM principal_identities WHERE principal_id=${ada.principalId}`;
-					break;
-				case "close":
-					await h.sql`INSERT INTO ledger_campaign_closings (conversation_id,result,evidence,unfinished) VALUES (${id},'done','file','[]')`;
-					break;
-			}
+			await revoke(reason);
 			expect(await h.api.read(ada, card.ref)).toBeUndefined();
 			expect(await h.api.decide(ada, press(card))).toBeUndefined();
 			expect(await h.api.stop(ada, stop(card))).toBeUndefined();
 			expect(await h.ledger.approval?.(ada, card)).toBeUndefined();
+			if (reason === "revision" || reason === "close")
+				expect(await status()).toBe("idle");
 			expect(
 				await h.sql`SELECT 1 FROM ledger_approval_receipts WHERE conversation_id=${id}`,
 			).toHaveLength(0);
 			expect(h.effects).toHaveLength(0);
 		});
 	}
+	test("knight progress during the turn, after publication, in the queue and after success preserves the same operation", async () => {
+		const h = await boot(false);
+		const { task, handle } = await h.prepare();
+		let revision = task;
+		async function report() {
+			const { speaker, agent, channel } = required(h.turns.at(-1));
+			revision = await h.ledger
+				.forTurn({ speaker: required(speaker), agent, channel })
+				.change(revision, { kind: "progress", text: "report" });
+		}
+		h.core.setResponses([
+			fauxAssistantMessage(fauxToolCall(h.spec.name, { items: ["a", "b"] }), {
+				stopReason: "toolUse",
+			}),
+			async () => {
+				await report();
+				return fauxAssistantMessage("Waiting.");
+			},
+		]);
+		expect(await handle.handoff("go")).toMatchObject({
+			ok: true,
+			text: "Waiting.",
+		});
+		const card = required((await h.list())[0]),
+			decision = press(card);
+		await report();
+		expect((await h.api.read(ada, card.ref))?.phase).toBe("open");
+		const resume = Promise.withResolvers<void>();
+		const busy = h.queue.run(handle.channel, () => resume.promise);
+		try {
+			await h.api.decide(ada, decision);
+			expect(await reserved(h, decision.requestId)).toBe(true);
+			await report();
+		} finally {
+			resume.resolve();
+			await busy;
+		}
+		expect(await h.wait(card, ["succeeded"])).toBe("succeeded");
+		await report();
+		expect((await h.ledger.approval?.(ada, card))?.card.phase).toBe(
+			"succeeded",
+		);
+		expect(h.effects).toHaveLength(1);
+	});
+	for (const change of reasons)
+		test(`Stop and receipt after ${change} during effect`, async () => {
+			const h = await boot();
+			const { issue, revoke } = await h.prepare();
+			const card = await issue();
+			const ready = Promise.withResolvers<void>(),
+				done = Promise.withResolvers<void>();
+			h.state.effect = async () => {
+				ready.resolve();
+				await done.promise;
+			};
+			await h.api.decide(ada, press(card));
+			const revoked = change === "login" || change === "owner";
+			try {
+				await ready.promise;
+				await revoke(change);
+				expect((await h.api.control(ada, card))?.target).toBe(
+					revoked ? undefined : card.target,
+				);
+				expect(!!(await h.api.stop(ada, stop(card)))).toBe(!revoked);
+				expect(h.effects[0]?.turn.signal?.aborted).toBe(!revoked);
+			} finally {
+				done.resolve();
+			}
+			const terminal = await h.wait(card, [
+				"succeeded",
+				"stopped",
+				"unknown",
+				"failed",
+			]);
+			expect((await h.ledger.approval?.(ada, card))?.card.phase).toBe(
+				revoked ? undefined : terminal,
+			);
+			expect(h.effects).toHaveLength(1);
+		});
 	test("failed history or a lost final lease discards all staged calls", async () => {
 		const h = await boot();
 		const write = required(taskHistoryWriter(h.book));
@@ -589,7 +667,7 @@ describeDb("opted-in task approvals", () => {
 				provenance: "handoff",
 				unattended: true,
 			});
-			const card = required((await h.list())[0]);
+			const card = required((await h.list()).at(-1));
 			const id = required(h.turns.at(-1)?.agent?.task?.conversationId);
 			expect(await h.ledger.approval?.(ada, card)).toMatchObject({
 				conversationId: id,
@@ -604,8 +682,14 @@ describeDb("opted-in task approvals", () => {
 		expect(b.card.ref).not.toBe(a.card.ref);
 		expect(b.id).not.toBe(a.id);
 		expect(h.effects.map((e) => e.turn.channel)).toEqual([taskChannel(a.id)]);
+		const c = await fire();
+		expect(await h.list()).toHaveLength(2);
+		await h.api.decide(ada, press(c.card));
+		expect(await h.wait(c.card, ["succeeded"])).toBe("succeeded");
+		expect(h.effects[1]?.turn.channel).toBe(taskChannel(c.id));
+		expect((await h.api.read(ada, b.card.ref))?.phase).toBe("open");
 		await h.book.changeStandingSchedule?.(task.id, 0, "pause");
 		expect(await h.api.decide(ada, press(b.card))).toBeUndefined();
-		expect(h.effects).toHaveLength(1);
+		expect(h.effects).toHaveLength(2);
 	});
 });
