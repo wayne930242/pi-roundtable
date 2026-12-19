@@ -76,6 +76,28 @@ describeDb("PostgreSQL", () => {
 			expect(speakers()).toEqual(["coordinator"]);
 		});
 
+		test("another speaker's hold does not hide the seat's independent approval", async () => {
+			fx.runtime.held.set(fx.places.seatKey(opsGroup(), "infra"), {
+				selectionId: "agent",
+				heldAt: new Date(),
+				principalId: OWNER_SPEAKER.principalId,
+				calls: [
+					{
+						tool: "bash",
+						input: "{}",
+						action: "private",
+						holdClasses: ["runner-shell.write"],
+						originalPrincipalId: "p_7",
+					},
+					{ tool: "deploy", input: "{}", action: "ordinary" },
+				],
+			});
+			await round("@Coordinator yes, deploy it");
+			expect(
+				fx.runtime.turns.find((t) => t.agent?.name === "infra")?.confirmed,
+			).toBe(true);
+		});
+
 		test("a held approval still forces its seat beside the named member", async () => {
 			script.scores = { coordinator: 0.9, infra: 0.1, doctor: 0.9 };
 			fx.runtime.held.set(fx.places.seatKey(opsGroup(), "infra"), {
