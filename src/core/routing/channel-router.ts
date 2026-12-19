@@ -20,7 +20,7 @@ import type { IdentityService } from "../identity/identity-service.ts";
 import { HostStoppingError, PluginError } from "../kernel/errors.ts";
 import type { Logger } from "../kernel/log.ts";
 import { admitMessage } from "./admit-message.ts";
-import { checkBackground } from "./background-speaker.ts";
+import { checkBackground, deliverScheduled } from "./background-speaker.ts";
 import type { ChannelQueue } from "./channel-queue.ts";
 import { recoverFresh, restartChannel } from "./channel-restart.ts";
 import { tellDeleted, tellEdited } from "./claim-events.ts";
@@ -422,9 +422,7 @@ export class ChannelRouter implements ConversationPort {
 				const { approval } = turn;
 				if (approval === undefined)
 					return claim.background({ ...turn, speaker });
-				if (owner() !== claim || !claim.backgroundWithApproval)
-					return { status: "skipped", reason: "approval handler changed" };
-				return claim.backgroundWithApproval({ ...turn, speaker, approval });
+				return deliverScheduled(turn, speaker, principals, owner, claim);
 			});
 		} catch (error) {
 			if (error instanceof HostStoppingError) return stopping();

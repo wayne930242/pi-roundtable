@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type {
@@ -22,6 +22,9 @@ export interface PrecheckMcpServer {
 	url: string;
 	/** The tools the script may call; every other method and tool is refused. */
 	tools: readonly string[];
+	/** Managed saves only. Non-secret version of this account, provider and grant. The
+	 * host must change it whenever the registration or the account behind it changes. */
+	approvalGeneration?: string;
 	/** The bearer credential, read on each call on the host; never sent to the container. */
 	token?: () => string | undefined | Promise<string | undefined>;
 }
@@ -323,6 +326,24 @@ export function precheckScriptRunner(
 			: { timeoutMs: options.timeoutMs }),
 		describe: async (scope) => guide(await grant(scope)),
 		toolName: options.toolName ?? ((_server, tool) => tool),
+		async approvalProvider(scope, name, tool) {
+			const server = (await grant(scope)).find((s) => s.name === name);
+			if (!server?.approvalGeneration?.trim() || !server.tools.includes(tool))
+				return;
+			return createHash("sha256")
+				.update(
+					JSON.stringify([
+						name,
+						tool,
+						server.url,
+						server.approvalGeneration,
+						options.image,
+						options.entrypoint,
+						maxCalls,
+					]),
+				)
+				.digest("hex");
+		},
 		run: async (script, context) => runOne(script, context),
 	};
 

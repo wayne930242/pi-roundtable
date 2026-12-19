@@ -59,6 +59,9 @@ export interface DefinedRoundtable {
 
 /** Replaceable parts of the assembly, for a host that shares them with its own plugins. */
 export interface DefineOverrides {
+	/** Explicitly supply schedule evidence to opted-in managed sources. Does not register
+	 * a source or change tool selection. Saves require a versioned precheck provider. */
+	scheduleApprovals?: { firings?: true; saves?: true };
 	/** The model login the process shares; by default one is opened in the agent directory. */
 	modelRuntime?: ModelRuntime;
 	/**
@@ -395,6 +398,7 @@ export async function defineRoundtable(
 				dataDir: config.dataDir,
 				delegation: config.delegation,
 				perPrincipal: config.background.perPrincipal,
+				managedSaves: overrides.scheduleApprovals?.saves,
 				// A conversation's reports are the modules' to deliver.
 				...(errorReporter && "conversation" in errorReporter.destination
 					? { errorReporter }
@@ -441,7 +445,7 @@ export async function defineRoundtable(
 				: []),
 			agentInboxPlugin(name),
 			...config.plugins,
-			schedulerPlugin(),
+			schedulerPlugin(overrides.scheduleApprovals?.firings),
 			// After everything a poll's result turn reaches, as the scheduler is.
 			pollsPlugin(),
 		],

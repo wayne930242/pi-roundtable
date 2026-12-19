@@ -16,6 +16,7 @@ import { ada, press, required } from "../../testing/managed-fixture.ts";
 import { policySession } from "../../testing/managed-policy-session.ts";
 import { fakePrechecks, fakeScriptRunner } from "../../testing/prechecks.ts";
 import { precheckScriptHoldRule } from "./precheck-tools.ts";
+import { withScheduleSaves } from "./schedule-save-approvals.ts";
 import { PgScheduleStore } from "./schedule-store.ts";
 import { type OwnerSchedules, schedulesExtension } from "./schedules.ts";
 
@@ -32,8 +33,8 @@ async function setup(update = false, code = script) {
 		provider: "provider:1" as string | undefined,
 		name: "desk-send",
 		otherTier: "member" as Tier,
-		named: ["ada", "sam"],
-		extra: ["ada"],
+		named: ["ada", "sam"] as string[] | undefined,
+		extra: ["ada"] as string[] | undefined,
 		rule: "mail.send",
 		channel: undefined as `desk:${string}` | undefined,
 		delayed: false,
@@ -54,10 +55,7 @@ async function setup(update = false, code = script) {
 	const schedules: OwnerSchedules = {
 		store,
 		prechecks,
-		channelFor: async (c) => {
-			if (state.delayed) await state.run();
-			return state.channel ?? c;
-		},
+		channelFor: async (c) => state.channel ?? c,
 		holds: () => holds,
 	};
 	const options = {
@@ -89,24 +87,27 @@ async function setup(update = false, code = script) {
 	];
 	const holds = holdChain(rules);
 	const name = update ? "schedule_update" : "schedule_create";
-	const tool: SessionTool = {
+	const tool: SessionTool = withScheduleSaves({
 		name: "schedules",
 		phase: "tools",
-		managed: {
-			[name]: {
-				version: 1,
-				holdRule: rule.name,
-				bind: () => ({ target: "desk", provider: "pg" }),
-			},
-		},
 		snapshot: () => ({
 			revision: 0,
-			requiredTools: [name],
 			factory: (ctx) =>
-				schedulesExtension(schedules, ctx.homeChannel, undefined, ctx.speaker),
+				schedulesExtension(
+					{
+						...schedules,
+						channelFor: async (c, id) => {
+							if (state.delayed) await state.run();
+							return schedules.channelFor(c, id);
+						},
+					},
+					ctx.homeChannel,
+					undefined,
+					ctx.speaker,
+				),
 		}),
-	};
-	const input = update
+	});
+	const input: Record<string, number | string> = update
 		? { id: 0, precheck_script: code }
 		: { title: "daily", prompt: "check", time: "09:00", precheck_script: code };
 	const f = await policySession(db, cleanup, {
@@ -135,7 +136,7 @@ async function setup(update = false, code = script) {
 		settings: state,
 		runner,
 		rows: () => store.forChannel(f.channel),
-		id: input.id,
+		id: typeof input.id === "number" ? input.id : undefined,
 	};
 }
 
@@ -220,6 +221,30 @@ describeDb("the saved precheck is not a one-call release", () => {
 			await f.drain();
 			expect((await f.rows())[0]?.precheckScript).not.toBe(script);
 		});
+	test("overlapping equal script requests cannot borrow each other's provider or write plan", async () => {
+		const first = await setup(false, literal),
+			second = await setup(false, literal);
+		const [a, b] = await Promise.all([first.issue(), second.issue()]);
+		const paused = Promise.withResolvers<void>(),
+			resume = Promise.withResolvers<void>();
+		first.settings.delayed = true;
+		first.settings.run = async () => {
+			paused.resolve();
+			await resume.promise;
+		};
+		try {
+			await first.api().decide(ada, press(required(a[0])));
+			await paused.promise;
+			await second.api().decide(ada, press(required(b[0])));
+			await second.drain();
+			first.settings.provider = "moved";
+		} finally {
+			resume.resolve();
+			await first.drain();
+		}
+		expect(await first.rows()).toHaveLength(0);
+		expect(await second.rows()).toHaveLength(1);
+	});
 	test("an unknown provider cannot create a transferable approval", async () => {
 		const f = await setup();
 		f.settings.provider = undefined;
@@ -228,7 +253,7 @@ describeDb("the saved precheck is not a one-call release", () => {
 	});
 	test("a computed call with unknown named audience remains owner-only", async () => {
 		const f = await setup();
-		f.settings.extra = undefined as unknown as string[];
+		f.settings.extra = undefined;
 		const card = required((await f.issue())[0]);
 		expect(
 			(await operations.locate(db.sql, card.ref))?.binding.audience.approverIds,
@@ -249,10 +274,53 @@ describeDb("the saved precheck is not a one-call release", () => {
 	test("automatic save rechecks its provider after all original hooks", async () => {
 		const f = await setup(false, literal);
 		f.state.yolo = true;
+		f.settings.named = undefined;
+		f.settings.extra = undefined;
 		f.state.before = () => {
 			f.settings.provider = "provider:2";
 		};
 		expect(await f.issue()).toEqual([]);
 		expect(await f.rows()).toHaveLength(0);
+		expect(f.state.proofs).toContain("source:auto");
 	});
+	for (const auto of [false, true])
+		for (const change of [
+			"none",
+			"provider",
+			"definition",
+			"audience",
+			"source",
+			"occasion",
+		])
+			test(`${auto ? "automatic" : "manual"} conditional update after entry: ${change}`, async () => {
+				const f = await setup(true, literal);
+				f.state.yolo = auto;
+				f.state.occasion = true;
+				if (auto) {
+					f.settings.named = undefined;
+					f.settings.extra = undefined;
+				}
+				let entered = 0;
+				f.settings.delayed = true;
+				f.settings.run = async () => {
+					entered++;
+					if (change === "provider") f.settings.provider = "replacement";
+					if (change === "definition")
+						await store.update(f.channel, required(f.id), {
+							title: "elsewhere",
+						});
+					if (change === "audience") f.settings.named = ["ada"];
+					if (change === "source") f.state.current = false;
+					if (change === "occasion") f.state.claim = false;
+				};
+				const cards = await f.issue();
+				if (!auto) {
+					await f.api().decide(ada, press(required(cards[0])));
+					await f.drain();
+				} else expect(cards).toEqual([]);
+				expect(entered).toBe(1);
+				expect((await f.rows())[0]?.precheckScript).toBe(
+					change === "none" ? literal : undefined,
+				);
+			});
 });

@@ -96,10 +96,11 @@ function harness(unsupported = false) {
 		},
 	};
 	const principalOf = async () => state.principal;
+	const queue = new ChannelQueue();
 	const conversations = new ChannelRouter({
 		claims: [claim],
 		principals,
-		queue: new ChannelQueue(),
+		queue,
 		logger,
 		targets: (n) => (n === "owner" ? PERSONAL_TARGET : undefined),
 		surfaces: {
@@ -175,6 +176,7 @@ function harness(unsupported = false) {
 	const scheduler = new Scheduler(options);
 	return {
 		state,
+		queue,
 		entries,
 		checks,
 		work,
@@ -293,13 +295,15 @@ describeDb("a decision for one actual scheduled occurrence", () => {
 		"recover-tier",
 		"recover-remap",
 		"recover-deny",
+		"recover-dm",
+		"recover-throw",
 	])
 		test(`${mode}: no unbound retry or mismatched delivery`, async () => {
 			const h = harness(mode === "unsupported");
 			const s = h.state;
 			s.eligible = mode !== "denied";
 			s.enabled = mode !== "inactive";
-			s.direct = mode.endsWith("-dm");
+			s.direct = mode.endsWith("-dm") || mode === "recover-throw";
 			s.noValidator = mode === "missing-dm";
 			s.throws = mode === "throwing-dm";
 			s.valid = mode !== "invalid-dm";
@@ -313,6 +317,8 @@ describeDb("a decision for one actual scheduled occurrence", () => {
 				if (mode === "recover-tier") s.tier = "member";
 				if (mode === "recover-remap") s.principal = "new";
 				if (mode === "recover-deny") s.eligible = false;
+				if (mode === "recover-dm") s.valid = false;
+				if (mode === "recover-throw") s.throws = true;
 			};
 			await store.create(data());
 			await h.tick();
@@ -372,6 +378,33 @@ describeDb("a decision for one actual scheduled occurrence", () => {
 			await store.remove(row.id);
 		}
 	});
+	for (const mode of ["dm", "stop", "remap", "edit"])
+		test(`dispatch waiting for a busy channel rejects a late ${mode}`, async () => {
+			const h = harness();
+			h.state.direct = true;
+			const row = await store.create(data(false));
+			const blocked = Promise.withResolvers<void>();
+			const started = Promise.withResolvers<void>();
+			const wait = h.queue.run(row.channel, () => blocked.promise);
+			h.state.atCheck = () => started.resolve();
+			try {
+				await h.scheduler.tick();
+				await started.promise;
+				if (mode === "dm") h.state.valid = false;
+				if (mode === "stop") await h.scheduler.stop();
+				if (mode === "remap") h.state.principal = "moved";
+				if (mode === "edit")
+					await store.update(row.channel, row.id, { title: "replacement" });
+			} finally {
+				blocked.resolve();
+				await wait;
+				await h.scheduler.idle();
+				await store.remove(row.id);
+			}
+			expect(h.work).toHaveLength(1);
+			expect(h.origins).toHaveLength(1);
+			expect([...h.entries, ...h.plain]).toEqual([]);
+		});
 	test("text from a system report does not become a schedule origin", async () => {
 		const h = harness();
 		await h.runner.runErrorReport("desk:example", "schedule-1: approve");

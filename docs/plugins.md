@@ -3900,10 +3900,25 @@ For an agent or group room, `ChatSurface.approvals(input)` can return a `TurnApp
 The `SurfaceApprovalInput` names the channel and the speaker the router checked. Returning `undefined` leaves the turn unchanged.
 The team begins a separate origin for each turn, even when a group member speaks twice. It commits before posting the reply, or discards the origin if the turn fails or stops.
 
-For a scheduled turn, the scheduler can ask `SurfacePort.approvals` with `kind: "schedule"`, the original `turnId` and the claimed `occasion`.
-Pass the binding and that `occasion` as `BackgroundTurn.approval` to both `runsAs` and `background`.
-Set `originalReply: true` only for a verified personal destination.
-The router checks the channel's claim before precheck and again when the queued turn starts.
+Approving a precheck when you save a schedule lets the script call the listed tools on each run, subject to the runner's current grants.
+Approving a tool call from a scheduled turn releases only that call, even if the same schedule runs again.
+`defineRoundtable` accepts `scheduleApprovals` in its second argument, with two independent options, both off by default.
+Neither option registers a source or changes who can use a tool.
+
+With `saves: true`, a registered source can cover `schedule_create` and `schedule_update` on a host with the built-in PostgreSQL store and managed runtime.
+Register a script runner with `approvalProvider(scope, server, tool)` before preflight.
+Return a non-secret version that changes with the provider, account, registration or grant, or `undefined` if you cannot verify the version.
+For `pi-roundtable-sandbox`, put that version in `approvalGeneration` on each granted server.
+Before saving a held script, the card shows its destination, timing and calls, distinguishing fixed arguments from values computed at run time.
+The host checks the provider for every call, including calls that need no approval, and refuses to apply an edit to a different version of the schedule.
+
+With `firings: true`, the scheduler asks `SurfacePort.approvals` with `kind: "schedule"`, the verified speaker, the original `turnId` and the claimed `occasion`.
+The scheduler passes the same binding and `occasion` as `BackgroundTurn.approval` to both `runsAs` and `background`.
+Set `originalReply: true` only for a verified personal destination and supply `validateSchedule()` to recheck that destination and its link to the speaker.
+The router checks the claim and calls the validator before precheck, when the queued turn starts and after recovery.
+A missing required validator, `false` or an exception skips that turn.
+The source must still check current access under lock at each decision, Stop and effect.
+A one-time schedule disappears when claimed; deciding a pending call does not run the schedule or its precheck again.
 It skips a bound turn unless the claim implements `backgroundWithApproval` alongside `background`; it never falls back to `background`.
 Implement `backgroundWithApproval` only if the turn runner preserves the exact binding, occasion and turn ID through execution.
 The existing reply then carries `scheduledApprovals` from `ManagedOrigin.published()`, with no additional message.

@@ -59,6 +59,18 @@ export function schedulesEn(ctx: CatalogContext) {
 			held: readonly string[],
 		) =>
 			`save schedule ${schedule.title ? `"${schedule.title}" ` : schedule.id === undefined ? "" : `#${schedule.id} `}with a precheck script that, each time it runs, may: ${held.join("; ")}`,
+		precheckStanding: (
+			when: string,
+			destination: string,
+			creator: string,
+			tier: string,
+		) =>
+			`Save this precheck for ${destination}. ${when}. It runs for ${creator} at most as ${tier}. Each scheduled run can use the listed tools without asking again.`,
+		precheckComputed: "computed at each run; values may vary",
+		precheckLiteral: "literal",
+		precheckScriptCopy: "Full precheck script",
+		precheckRelative: (minutes: number) =>
+			`Once, ${minutes} minutes after saving, rounded up to the minute`,
 		precheckToolMayHold: (tool: string, rule: string) =>
 			`call ${tool}, which the ${rule} rule may hold depending on its input`,
 		scheduleChoice: (id: number, title: string, recurrence: string) =>
@@ -111,6 +123,18 @@ export function schedulesZhTW(
 			held: readonly string[],
 		) =>
 			`儲存排程${schedule.title ? `「${schedule.title}」` : schedule.id === undefined ? "" : ` #${schedule.id} `}，它的預檢腳本每次執行都可能：${held.join("；")}`,
+		precheckStanding: (
+			when: string,
+			destination: string,
+			creator: string,
+			tier: string,
+		) =>
+			`將預檢儲存到 ${destination}。${when}。排程以 ${creator} 的身分執行，權限最高為 ${tier}。每次預檢都能使用下列工具，不會再詢問。`,
+		precheckComputed: "每次執行時才計算，內容可能不同",
+		precheckLiteral: "固定輸入",
+		precheckScriptCopy: "完整預檢腳本",
+		precheckRelative: (minutes: number) =>
+			`單次，儲存後 ${minutes} 分鐘，向上取整到下一個整分`,
 		precheckToolMayHold: (tool: string, rule: string) =>
 			`呼叫 ${tool}（規則 ${rule} 會依輸入決定是否需要確認）`,
 		scheduleChoice: (id: number, title: string, recurrence: string) =>

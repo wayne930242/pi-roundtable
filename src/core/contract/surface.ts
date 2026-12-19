@@ -54,6 +54,10 @@ export interface TurnApproval {
 	readonly proof: string;
 	/** Only for a verified personal schedule destination. Attach locators to the existing reply. */
 	readonly originalReply?: true;
+	/** Re-prove this exact schedule destination before precheck and queued delivery. Required
+	 * for originalReply. A failure skips that firing, never falls back to an unbound turn.
+	 * Decisions and Stop still require the source's independent locked checks. */
+	validateSchedule?(): Promise<boolean>;
 }
 
 export type SurfaceApprovalInput = { channel: ChannelKey; speaker: Speaker } & (

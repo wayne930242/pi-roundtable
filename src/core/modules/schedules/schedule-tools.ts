@@ -7,10 +7,14 @@ import { type Tier, tierAtLeast } from "../../identity/speakers.ts";
 import { timeZone, zonedStamp } from "../../kernel/time.ts";
 import type { HoldCheck } from "../../plugin-api/holds.ts";
 import type { ScheduleStore } from "../../plugin-api/services.ts";
+import { takeConditions } from "../../runtime/extensions/exact-conditions.ts";
 import type { ScheduleToolName } from "../../shared/schedule-tools.ts";
 import { precheckCatalog } from "./precheck-catalog.ts";
-import { type PrecheckTool, precheckScriptTools } from "./precheck-tools.ts";
-import { PRECHECK_SCRIPT_CHARS, type PrecheckRegistry } from "./prechecks.ts";
+import {
+	type PrecheckTool,
+	precheckScriptTools,
+} from "./precheck-judgments.ts";
+import type { PrecheckRegistry } from "./prechecks.ts";
 import {
 	describeRecurrence,
 	nextRun,
@@ -18,7 +22,13 @@ import {
 	type Recurrence,
 	type RecurrenceInput,
 } from "./recurrence.ts";
-import type { NewSchedule, Schedule } from "./schedule-store.ts";
+import { planKey } from "./schedule-plan.ts";
+import {
+	type NewSchedule,
+	PgScheduleStore,
+	type Schedule,
+	type ScheduleChange,
+} from "./schedule-store.ts";
 import { timeLimitInput, timeLimitText } from "./time-limit.ts";
 
 const TITLE_CHARS = 80;
@@ -273,8 +283,8 @@ async function perPrincipalCreators(
 async function created(
 	ctx: ScheduleToolContext,
 	schedule: NewSchedule,
+	creators: string[] | undefined,
 ): Promise<Schedule> {
-	const creators = await perPrincipalCreators(ctx);
 	const { perPrincipal } = limitsOf(ctx);
 	if (!creators || perPrincipal === undefined || !ctx.store.createWithin)
 		return ctx.store.create(schedule);
@@ -310,38 +320,43 @@ function notTheHost(ctx: ScheduleToolContext, refusal: string): void {
 		);
 }
 
-/** Runs one schedule tool against the channel's schedules and returns the answer for the model. */
-export async function callScheduleTool(
+export type SchedulePlan =
+	| { kind: "create"; schedule: NewSchedule; creators?: string[] }
+	| { kind: "update"; schedule: Schedule; change: ScheduleChange };
+
+/** Resolve the same effective write for disclosure and execution, without saving anything. */
+export async function prepareScheduleSave(
 	ctx: ScheduleToolContext,
-	name: ScheduleToolName,
-	rawInput: Record<string, unknown>,
-): Promise<string> {
-	const input = rawInput as Input;
+	name: "schedule_create" | "schedule_update",
+	input: Input,
+): Promise<SchedulePlan> {
 	const limits = limitsOf(ctx);
-	switch (name) {
-		case "schedule_create": {
-			notTheHost(ctx, "set up no schedules; ask the owner to set it up");
-			const title = text(input, "title", TITLE_CHARS);
-			const prompt = text(input, "prompt", limits.promptChars);
-			const [recurrence, next] = timing(ctx, input);
-			const given = (name: string) =>
-				input[name] !== undefined && input[name] !== null;
-			if (given("precheck") && given("precheck_script"))
-				throw new ScheduleError("give precheck or precheck_script, not both");
-			const precheck = given("precheck")
-				? precheckName(ctx, input.precheck)
-				: undefined;
-			const script = given("precheck_script")
-				? precheckScript(ctx, input.precheck_script)
-				: undefined;
-			const timeLimitMinutes =
-				timeLimitInput(input.time_limit_minutes) ?? undefined;
-			const existing = await ctx.store.forChannel(ctx.channel);
-			if (existing.length >= limits.perChannel)
-				throw new ScheduleError(
-					`this channel already has ${existing.length} schedules, the most it may have; cancel one first`,
-				);
-			const made = await created(ctx, {
+	if (name === "schedule_create") {
+		notTheHost(ctx, "set up no schedules; ask the owner to set it up");
+		const title = text(input, "title", TITLE_CHARS);
+		const prompt = text(input, "prompt", limits.promptChars);
+		const [recurrence, next] = timing(ctx, input);
+		const given = (name: string) =>
+			input[name] !== undefined && input[name] !== null;
+		if (given("precheck") && given("precheck_script"))
+			throw new ScheduleError("give precheck or precheck_script, not both");
+		const precheck = given("precheck")
+			? precheckName(ctx, input.precheck)
+			: undefined;
+		const script = given("precheck_script")
+			? precheckScript(ctx, input.precheck_script)
+			: undefined;
+		const timeLimitMinutes =
+			timeLimitInput(input.time_limit_minutes) ?? undefined;
+		const existing = await ctx.store.forChannel(ctx.channel);
+		if (existing.length >= limits.perChannel)
+			throw new ScheduleError(
+				`this channel already has ${existing.length} schedules, the most it may have; cancel one first`,
+			);
+		return {
+			kind: "create",
+			creators: await perPrincipalCreators(ctx),
+			schedule: {
 				channel: ctx.channel,
 				target: ctx.target.name,
 				title,
@@ -356,14 +371,58 @@ export async function callScheduleTool(
 				...(script
 					? { precheckScript: script.script, precheckTools: script.tools }
 					: {}),
-			});
-			const checked = precheck
-				? `; precheck ${precheck} runs first`
-				: script
-					? "; its precheck script runs first"
-					: "";
-			return `Scheduled #${made.id} "${title}": ${describeRecurrence(recurrence)}, first run ${zonedStamp(next)} ${messages().zoneTime(timeZone())}${checked}${timeLimitText(made.timeLimitMinutes)}.`;
-		}
+			},
+		};
+	}
+	notTheHost(ctx, "change no schedules; ask the owner to change it");
+	const schedule = changeable(ctx, await own(ctx, input));
+	const change: Parameters<ScheduleToolContext["store"]["update"]>[2] = {};
+	if (input.title !== undefined)
+		change.title = text(input, "title", TITLE_CHARS);
+	if (input.prompt !== undefined)
+		change.prompt = text(input, "prompt", limits.promptChars);
+	if (hasTiming(input)) {
+		const [recurrence, next] = timing(ctx, input);
+		change.recurrence = recurrence;
+		change.nextRun = next;
+	}
+	// null removes one; a name must be registered, and a script replaces a name and back.
+	if (
+		input.precheck !== undefined &&
+		input.precheck !== null &&
+		input.precheck_script !== undefined &&
+		input.precheck_script !== null
+	)
+		throw new ScheduleError("give precheck or precheck_script, not both");
+	if (input.precheck !== undefined)
+		change.precheck =
+			input.precheck === null ? null : precheckName(ctx, input.precheck);
+	if (input.precheck_script === null) change.precheckScript = null;
+	else if (input.precheck_script !== undefined) {
+		const script = precheckScript(ctx, input.precheck_script);
+		change.precheckScript = script.script;
+		change.precheckTools = script.tools;
+	}
+	const timeLimit = timeLimitInput(input.time_limit_minutes);
+	if (timeLimit !== undefined) change.timeLimitMinutes = timeLimit;
+	if (change.precheck) change.precheckScript = null;
+	if (change.precheckScript) change.precheck = null;
+	if (Object.keys(change).length === 0)
+		throw new ScheduleError(
+			"give a title, prompt, timing, precheck, precheck_script, or time_limit_minutes to change",
+		);
+	return { kind: "update", schedule, change };
+}
+
+/** Runs one schedule tool against the channel's schedules and returns the answer for the model. */
+export async function callScheduleTool(
+	ctx: ScheduleToolContext,
+	name: ScheduleToolName,
+	rawInput: Record<string, unknown>,
+): Promise<string> {
+	const input = rawInput as Input;
+	limitsOf(ctx);
+	switch (name) {
 		case "schedule_list": {
 			if (input.id !== undefined) {
 				const schedule = await own(ctx, input);
@@ -387,55 +446,37 @@ export async function callScheduleTool(
 					: `It is ${zonedStamp(ctx.now)} in ${messages().zoneName(timeZone())}.\n${all.map((s) => line(s, across ? s.channel : undefined)).join("\n")}`;
 			return `${listed}${await precheckCatalog(ctx)}`;
 		}
+		case "schedule_create":
 		case "schedule_update": {
-			notTheHost(ctx, "change no schedules; ask the owner to change it");
-			const schedule = changeable(ctx, await own(ctx, input));
-			const change: Parameters<ScheduleToolContext["store"]["update"]>[2] = {};
-			if (input.title !== undefined)
-				change.title = text(input, "title", TITLE_CHARS);
-			if (input.prompt !== undefined)
-				change.prompt = text(input, "prompt", limits.promptChars);
-			if (hasTiming(input)) {
-				const [recurrence, next] = timing(ctx, input);
-				change.recurrence = recurrence;
-				change.nextRun = next;
-			}
-			// null removes one; a name must be registered, and a script replaces a name and back.
-			if (
-				input.precheck !== undefined &&
-				input.precheck !== null &&
-				input.precheck_script !== undefined &&
-				input.precheck_script !== null
-			)
-				throw new ScheduleError("give precheck or precheck_script, not both");
-			if (input.precheck !== undefined)
-				change.precheck =
-					input.precheck === null ? null : precheckName(ctx, input.precheck);
-			if (input.precheck_script === null) change.precheckScript = null;
-			else if (input.precheck_script !== undefined) {
-				const script = precheckScript(ctx, input.precheck_script);
-				change.precheckScript = script.script;
-				change.precheckTools = script.tools;
-			}
-			const timeLimit = timeLimitInput(input.time_limit_minutes);
-			if (timeLimit !== undefined) change.timeLimitMinutes = timeLimit;
-			if (change.precheck) change.precheckScript = null;
-			if (change.precheckScript) change.precheck = null;
-			if (Object.keys(change).length === 0)
-				throw new ScheduleError(
-					"give a title, prompt, timing, precheck, precheck_script, or time_limit_minutes to change",
-				);
-			const updated = await ctx.store.update(
-				schedule.channel,
-				schedule.id,
-				change,
-			);
-			if (!updated) throw new ScheduleError(`schedule #${schedule.id} is gone`);
+			const guard = takeConditions(input);
+			const plan = await prepareScheduleSave(ctx, name, input);
+			const { store } = ctx;
+			let updated: Schedule | undefined;
+			if (guard) {
+				if (
+					!(store instanceof PgScheduleStore) ||
+					guard.plan !== (await planKey(ctx, plan, input))
+				)
+					throw new ScheduleError("the approved schedule changed");
+				updated = await store.conditional(plan, limitsOf(ctx), guard.verify);
+			} else
+				updated =
+					plan.kind === "create"
+						? await created(ctx, plan.schedule, plan.creators)
+						: await store.update(
+								plan.schedule.channel,
+								plan.schedule.id,
+								plan.change,
+							);
+			if (!updated)
+				throw new ScheduleError(`schedule #${String(input.id)} is gone`);
 			const checked = updated.precheck
 				? `; precheck ${updated.precheck} runs first`
 				: updated.precheckScript
 					? "; its precheck script runs first"
 					: "";
+			if (plan.kind === "create")
+				return `Scheduled #${updated.id} "${updated.title}": ${describeRecurrence(updated.recurrence)}, first run ${zonedStamp(updated.nextRun)} ${messages().zoneTime(timeZone())}${checked}${timeLimitText(updated.timeLimitMinutes)}.`;
 			return `Updated #${updated.id} "${updated.title}": ${describeRecurrence(updated.recurrence)}, next run ${zonedStamp(updated.nextRun)}${checked}${timeLimitText(updated.timeLimitMinutes)}.`;
 		}
 		case "schedule_cancel": {

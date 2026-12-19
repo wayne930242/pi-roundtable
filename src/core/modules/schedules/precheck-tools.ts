@@ -8,95 +8,27 @@ import {
 	higherTier,
 } from "../../plugin-api/holds.ts";
 import type { ToolTiers } from "../../runtime/tool-tiers.ts";
+import {
+	type JudgedScriptCall,
+	judgedScriptCalls,
+} from "./precheck-judgments.ts";
 import type { PrecheckRegistry } from "./prechecks.ts";
+import {
+	describeSave,
+	type SaveScope,
+	saveAudience,
+} from "./schedule-save-approvals.ts";
 
-/**
- * An MCP tool a schedule's precheck script may call, as approved when the script was saved. The
- * runner lets the script call nothing else.
- */
-export interface PrecheckTool {
-	server: string;
-	tool: string;
-	/** What the host's hold rules said a call of it would do; set, the owner approved it on saving the script. */
-	held?: string;
-}
-
-import { readPrecheckScript } from "./precheck-script.ts";
-
+export {
+	type PrecheckTool,
+	precheckScriptTools,
+} from "./precheck-judgments.ts";
 export {
 	checkPrecheckScript,
 	PRECHECK_SCRIPT_CHARS,
 	type PrecheckScriptCall,
 	readPrecheckScript,
 } from "./precheck-script.ts";
-
-/**
- * The tools a script calls, each with what the host's hold rules say a call of it would do. A call
- * whose arguments are computed is judged by an empty input, or by a rule that says it may hold it.
- */
-export function precheckScriptTools(
-	script: unknown,
-	options: {
-		toolName: (server: string, tool: string) => string;
-		holds: HoldCheck;
-		context?: HoldContext;
-	},
-): PrecheckTool[] {
-	const tools = new Map<string, PrecheckTool>();
-	for (const call of judgedScriptCalls(script, options)) {
-		const key = `${call.server}\u0000${call.tool}`;
-		const known = tools.get(key);
-		if (!known)
-			tools.set(key, {
-				server: call.server,
-				tool: call.tool,
-				...(call.held ? { held: call.held } : {}),
-			});
-		else if (call.held && !known.held) known.held = call.held;
-	}
-	return [...tools.values()];
-}
-
-/** A call in a precheck script, judged: the name its rules know it by, its input, and what they say it would do. */
-interface JudgedScriptCall {
-	server: string;
-	tool: string;
-	name: string;
-	/** The arguments written out in the script; empty when it computes them. */
-	input: Record<string, unknown>;
-	/** Whether the script writes its arguments out, so `input` is what the call will be made with. */
-	literal: boolean;
-	held?: string;
-}
-
-/** Each call of the script, judged by the host's hold rules, one entry per call. */
-function judgedScriptCalls(
-	script: unknown,
-	options: {
-		toolName: (server: string, tool: string) => string;
-		holds: HoldCheck;
-		context?: HoldContext;
-	},
-): JudgedScriptCall[] {
-	const context = options.context ?? {};
-	return readPrecheckScript(script).calls.map((call) => {
-		const name = options.toolName(call.server, call.tool);
-		const input = call.args ?? {};
-		let held = options.holds(name, input, context);
-		if (!call.args && held === undefined) {
-			const rule = options.holds.mayHold?.(name);
-			if (rule !== undefined) held = messages().precheckToolMayHold(name, rule);
-		}
-		return {
-			server: call.server,
-			tool: call.tool,
-			name,
-			input,
-			literal: call.args !== undefined,
-			...(held ? { held } : {}),
-		};
-	});
-}
 
 const SCHEDULE_TOOLS = new Set(["schedule_create", "schedule_update"]);
 
@@ -110,6 +42,7 @@ export function precheckScriptHoldRule(options: {
 	prechecks: () => Partial<Pick<PrecheckRegistry, "scriptRunner">> | undefined;
 	holds: () => HoldCheck;
 	tiers?: () => ToolTiers;
+	saves?: SaveScope;
 }): HoldRule {
 	let judging = false;
 	/** The held calls a script being saved makes, each with the name the hold rules know its tool by and its input. */
@@ -153,7 +86,7 @@ export function precheckScriptHoldRule(options: {
 			return true;
 		});
 	};
-	return {
+	const rule: HoldRule = {
 		name: "precheck-scripts",
 		relay: true,
 		describe(tool, input, context) {
@@ -198,6 +131,8 @@ export function precheckScriptHoldRule(options: {
 		// Whoever approves must also be named for each held call the script makes: the principals
 		// every call names, and, where a call's approvers cannot be read, the owners alone.
 		approversInTurn(tool, input, context, turn) {
+			const sealed = saveAudience(context);
+			if (sealed && SCHEDULE_TOOLS.has(tool)) return sealed.ids;
 			const calls = scriptCalls(tool, input, context);
 			const holds = options.holds();
 			const lookup = holds.approversInTurn;
@@ -235,4 +170,21 @@ export function precheckScriptHoldRule(options: {
 			});
 		},
 	};
+	const { saves } = options;
+	if (saves)
+		rule.describeInTurn = (tool, input, context, turn) => {
+			const legacy = rule.describe(tool, input, context);
+			return legacy && exactContexts.has(context)
+				? describeSave(
+						saves,
+						options.holds(),
+						options.tiers?.(),
+						tool,
+						input,
+						context,
+						turn,
+					)
+				: legacy;
+		};
+	return rule;
 }

@@ -16,6 +16,7 @@ import {
 } from "../../plugin-api/holds.ts";
 import { InvalidOperation } from "../approval-record.ts";
 import type { ToolTiers } from "../tool-tiers.ts";
+import { conditionsOf } from "./exact-conditions.ts";
 import { notifyDeclined } from "./gate-refusals.ts";
 import {
 	awaited,
@@ -191,6 +192,7 @@ export async function exactPolicy(
 		return STOPPED;
 	const approvers = commonApprovers(lists);
 	return {
+		...conditionsOf(scope),
 		contributions,
 		toolTier,
 		minTier,

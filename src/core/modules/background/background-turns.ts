@@ -33,6 +33,29 @@ export function systemReportTurn(
 	});
 }
 
+export function scheduledTurn(
+	schedule: Schedule,
+	firedAt: Date,
+	principalId: string,
+	finding?: PrecheckFinding,
+): BackgroundTurn {
+	return {
+		channel: schedule.channel,
+		target: schedule.target,
+		author: {
+			principalId,
+			id: schedule.createdById,
+			name: schedule.createdByName,
+		},
+		tier: schedule.createdTier,
+		turnId: `schedule-${schedule.id}-${firedAt.getTime()}`,
+		text: scheduledTurnText(schedule, firedAt, finding),
+		...(schedule.timeLimitMinutes
+			? { timeLimitMs: schedule.timeLimitMinutes * 60_000 }
+			: {}),
+	};
+}
+
 export interface BackgroundTurnsOptions {
 	conversations: Pick<ConversationPort, "background" | "runsAs">;
 	/** Who a turn the process itself starts, such as a logged error's report, is written by. */
@@ -83,17 +106,7 @@ export class ConversationBackgroundTurns implements BackgroundTurns {
 		const { createdById } = schedule;
 		const principalId =
 			(await this.#options.principalOf?.(createdById)) ?? createdById;
-		return {
-			channel: schedule.channel,
-			target: schedule.target,
-			author: { principalId, id: createdById, name: schedule.createdByName },
-			tier: schedule.createdTier,
-			turnId: `schedule-${schedule.id}-${firedAt.getTime()}`,
-			text: scheduledTurnText(schedule, firedAt, finding),
-			...(schedule.timeLimitMinutes
-				? { timeLimitMs: schedule.timeLimitMinutes * 60_000 }
-				: {}),
-		};
+		return scheduledTurn(schedule, firedAt, principalId, finding);
 	}
 
 	/** A delegated task's report, answered in its channel under the same rules as a schedule. */
