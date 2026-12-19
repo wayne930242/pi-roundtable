@@ -12,6 +12,7 @@ interface Queued {
 	ticket: DispatchTicket;
 	check: ManagedCheck;
 	authorization: Authorization;
+	release(): Promise<void>;
 }
 
 /** A committed receipt never calls this path. Admission, the one ticket claim and
@@ -37,14 +38,33 @@ export class ManagedDispatch {
 		const {
 			payload: { call },
 		} = op.binding;
-		if (op.decision?.choice !== "approve") return;
+		if (op.decision?.choice !== "approve") {
+			void job.release();
+			return;
+		}
 		const { requestId } = op.decision;
 		const signal = this.#controls.attach(op.key.ref);
-		let started = false;
-		const run = async () => {
-			if (started || signal.aborted) return;
-			started = true;
-			await this.#run(job, signal);
+		let accepting = true;
+		let running: Promise<void> | undefined;
+		const finish = async () => {
+			try {
+				// Only a still-queued row can go stale. Never reissue a dispatched row.
+				await this.#controls.close(op, "invalidate");
+			} finally {
+				try {
+					await job.release();
+				} finally {
+					this.#controls.end(op.key.ref);
+				}
+			}
+		};
+		const run = () => {
+			if (!accepting || signal.aborted) return Promise.resolve();
+			accepting = false;
+			running = this.#run(job, signal).finally(finish);
+			// An adapter may return or throw without awaiting the work it started.
+			void running.catch(() => undefined);
+			return running;
 		};
 		const enqueue = () =>
 			source.enqueue
@@ -54,14 +74,8 @@ export class ManagedDispatch {
 			try {
 				await enqueue();
 			} finally {
-				started = true;
-				// Burn a queue rejection, revoked admission or uncertain claim. Only a
-				// still-queued row can go stale; a dispatched row cannot be reissued.
-				try {
-					await this.#controls.close(op, "invalidate");
-				} finally {
-					this.#controls.end(op.key.ref);
-				}
+				accepting = false;
+				await (running ?? finish());
 			}
 		})().catch(() => this.#controls.invalidate());
 	}

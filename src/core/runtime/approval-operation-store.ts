@@ -142,6 +142,15 @@ export class ApprovalOperationStore<P extends object> {
 		if (row) return operation(this.#source, row);
 	}
 
+	/** Last snapshot fence after all live audience lookups have returned. */
+	async openRefs(sql: SQL) {
+		const rows: { ref: string }[] =
+			await sql`SELECT ref FROM approval_operations
+			WHERE source=${this.#source.name} AND source_version=${this.#source.version}
+			AND phase='open' AND expires_at > clock_timestamp()`;
+		return new Set(rows.map((row) => row.ref));
+	}
+
 	async candidates(sql: SQL | TransactionSQL, scope?: string) {
 		const rows: OperationRow[] =
 			await sql`SELECT * FROM approval_operations WHERE source=${this.#source.name} AND source_version=${this.#source.version}

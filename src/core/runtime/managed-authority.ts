@@ -8,7 +8,7 @@ import type {
 	ManagedSource,
 } from "../plugin-api/managed-approvals.ts";
 import { InvalidOperation } from "./approval-record.ts";
-import type { Captured } from "./managed-origin.ts";
+import { type Captured, retired } from "./managed-origin.ts";
 import {
 	type HoldBinding,
 	human,
@@ -94,8 +94,10 @@ export class ManagedAuthority {
 			!grace?.withdraw?.aborted &&
 			proof.current() === true &&
 			this.current(binding, source);
+		if (retired(captured)) return;
 		if (!current()) throw new InvalidOperation();
 		const actual = await this.sessions.inspect(binding, signal);
+		if (retired(captured)) return;
 		if (!actual || !current()) throw new InvalidOperation();
 		return current;
 	}
@@ -129,7 +131,7 @@ export class ManagedAuthority {
 		const current = () =>
 			access.current() === true &&
 			isDeepStrictEqual(human(binding, access), actor) &&
-			(event.kind === "stop"
+			(event.kind === "stop" || event.kind === "control"
 				? access.stop === true
 				: mayDecide(binding, actor, access));
 		if (current()) return { actor, access, source, current };

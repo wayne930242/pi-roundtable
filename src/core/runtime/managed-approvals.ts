@@ -13,7 +13,12 @@ import { notifyDeclined } from "./extensions/gate-refusals.ts";
 import { ManagedAuthority } from "./managed-authority.ts";
 import { ManagedControls } from "./managed-controls.ts";
 import { ManagedDispatch } from "./managed-dispatch.ts";
-import { type Captured, ManagedOrigins } from "./managed-origin.ts";
+import {
+	type Captured,
+	closeGrace,
+	ManagedOrigins,
+	retired,
+} from "./managed-origin.ts";
 import { present, type RecordOfCall } from "./managed-record.ts";
 import type { SessionOwner } from "./managed-session.ts";
 
@@ -55,19 +60,40 @@ export class ManagedRuntime implements ManagedApprovals {
 		const committed = await sql.begin(async (tx) => {
 			const inserted = [];
 			for (const captured of calls) {
+				if (retired(captured)) continue;
 				const current = await this.#authority.publish(tx, captured, signal);
+				if (!current) continue;
 				const op = await store.publish(tx, captured.binding, async () =>
 					current(),
 				);
+				if (!op && retired(captured)) continue;
 				if (!op) throw new InvalidOperation();
 				inserted.push({ op, captured, current });
 			}
-			if (!inserted.every((item) => item.current()))
+			// Per-call withdrawal is not an origin failure. A denied source, reset
+			// or database error still rolls back publication of the entire turn.
+			const live = new Map<Captured, RecordOfCall>();
+			for (const { op, captured, current } of inserted) {
+				if (retired(captured)) await store.close(tx, op.key, "withdraw");
+				else if (!current()) throw new InvalidOperation();
+				else live.set(captured, op);
+			}
+			if (
+				signal.aborted ||
+				this.#controls.closed ||
+				inserted.some(
+					({ captured, current }) => !retired(captured) && !current(),
+				)
+			)
 				throw new InvalidOperation();
-			return inserted;
+			return live;
 		});
-		for (const { op, captured } of committed) {
-			if (signal.aborted || this.#controls.closed)
+		for (const captured of calls) {
+			const op = committed.get(captured);
+			if (!op) {
+				captured.hold.stop();
+				closeGrace(captured.grace);
+			} else if (signal.aborted || this.#controls.closed)
 				await this.#controls.close(op, "withdraw");
 			else this.#controls.bind(op, captured);
 		}
@@ -80,14 +106,19 @@ export class ManagedRuntime implements ManagedApprovals {
 			tx ?? this.#controls.sql,
 			key,
 		);
-		return (
-			this.origins.has(key) ||
-			rows.some(
-				(op) =>
-					!!this.#authority.source(op.binding) &&
-					(op.dispatched || this.#controls.valid(op)),
-			)
-		);
+		for (const candidate of rows) {
+			if (!this.#authority.source(candidate.binding)) continue;
+			if (candidate.phase === "open") {
+				if (this.#controls.valid(candidate)) return true;
+				continue;
+			}
+			const check = (lock: TransactionSQL) =>
+				this.#controls.read(lock, candidate);
+			const op = await (tx ? check(tx) : this.#controls.sql.begin(check));
+			if (op && ["queued", "dispatched", "stopping"].includes(op.phase))
+				return true;
+		}
+		return this.origins.has(key);
 	}
 	async list(admission: object) {
 		const cards: ManagedCard[] = [];
@@ -96,13 +127,28 @@ export class ManagedRuntime implements ManagedApprovals {
 		const views = [];
 		for (const candidate of await store.candidates(sql)) {
 			if (candidate.phase !== "open") continue;
-			const view = await this.#view(admission, candidate);
-			if (view) views.push(view);
+			const view = await this.#view(admission, candidate).catch(
+				() => undefined,
+			);
+			if (view) views.push({ view, candidate });
 		}
-		// A later source lookup may have revoked the admission for an earlier item.
-		for (const view of views) {
-			const card = view();
-			if (card?.phase === "open") cards.push(card);
+		if (!views.length) return cards;
+		// A later source lookup can change a prior card's audience or leave it
+		// queued. Refresh the rules together, then fence the snapshot in PostgreSQL.
+		const checked = await Promise.all(
+			views.map(async ({ view, candidate }) => {
+				if (!view()) return;
+				const policy = await this.#authority.sessions
+					.inspect(candidate.binding)
+					.catch(() => undefined);
+				if (policy) return { view, policy };
+			}),
+		);
+		const open = await store.openRefs(sql);
+		for (const item of checked) {
+			if (!item || item.policy.supersede?.aborted) continue;
+			const card = item.view();
+			if (card?.phase === "open" && open.has(card.ref)) cards.push(card);
 		}
 		return cards.sort(
 			(a, b) => a.heldAt - b.heldAt || a.ref.localeCompare(b.ref),
@@ -120,14 +166,13 @@ export class ManagedRuntime implements ManagedApprovals {
 		if (candidate) return (await this.#view(admission, candidate))?.();
 	}
 	async #view(admission: object, candidate: RecordOfCall) {
-		const { sql, store } = this.#controls;
-		return sql.begin(async (tx) => {
+		return this.#controls.sql.begin(async (tx) => {
 			const auth = await this.#authority.admit(tx, candidate, {
 				kind: "read",
 				admission,
 			});
 			if (!auth) return;
-			const op = await store.read(tx, candidate.key);
+			const op = await this.#controls.read(tx, candidate);
 			if (!op) return;
 			if (op.phase === "open" && !(await this.#inspect(op))) return;
 			const observed = this.#controls.captured(op);
@@ -165,6 +210,10 @@ export class ManagedRuntime implements ManagedApprovals {
 		const candidate = await this.#lookup(ref, generation);
 		if (!candidate) return;
 		const { sql, store } = this.#controls;
+		await using lease =
+			choice === "approve" && candidate.phase === "open"
+				? await this.#controls.leases.borrow(sql)
+				: undefined;
 		const check: ManagedCheck = {
 			kind: "decide",
 			admission,
@@ -174,7 +223,7 @@ export class ManagedRuntime implements ManagedApprovals {
 		const committed = await sql.begin(async (tx) => {
 			const auth = await this.#authority.admit(tx, candidate, check);
 			if (!auth) return;
-			const op = await store.read(tx, candidate.key);
+			const op = await this.#controls.read(tx, candidate);
 			if (!op || !auth.current()) return;
 			const { actor, access, source } = auth;
 			if (
@@ -202,6 +251,10 @@ export class ManagedRuntime implements ManagedApprovals {
 				async (_, row) => isDeepStrictEqual(row, op) && current(),
 			);
 			if (!result) return;
+			if (result.ticket) {
+				if (!lease) throw new InvalidOperation();
+				await lease.pin(ref);
+			}
 			if (!current()) throw new InvalidOperation();
 			return { result, auth, policy };
 		});
@@ -212,8 +265,14 @@ export class ManagedRuntime implements ManagedApprovals {
 			policy,
 		} = committed;
 		if (changed) {
-			if (ticket)
-				this.#dispatch.enqueue({ ticket, op, check, authorization: auth });
+			if (ticket && lease)
+				this.#dispatch.enqueue({
+					ticket,
+					op,
+					check,
+					authorization: auth,
+					release: lease.transfer(),
+				});
 			else {
 				const captured = this.#controls.captured(op);
 				if (
@@ -230,18 +289,55 @@ export class ManagedRuntime implements ManagedApprovals {
 		}
 		if (auth.current()) return present(op, auth.access);
 	}
+	async #lockedControl(
+		tx: TransactionSQL,
+		candidate: RecordOfCall,
+		event: ManagedCheck,
+	) {
+		const initial = await this.#authority.admit(tx, candidate, event);
+		if (!initial) return;
+		const op = await this.#controls.read(tx, candidate);
+		if (!op || !initial.current()) return;
+		// Waiting for the source lock may have changed an open card into a
+		// queued invocation. Prove Stop for the actual request, under both locks.
+		const auth =
+			op.decision?.requestId === candidate.decision?.requestId
+				? initial
+				: await this.#authority.admit(tx, op, event);
+		if (
+			auth &&
+			isDeepStrictEqual(initial.actor, auth.actor) &&
+			initial.current() &&
+			auth.current()
+		)
+			return { auth, op };
+	}
+	async control(admission: object, { ref, generation }: ManagedRef) {
+		if (!generation) return;
+		const candidate = await this.#lookup(ref, generation);
+		if (!candidate) return;
+		const locked = await this.#controls.sql.begin((tx) =>
+			this.#lockedControl(tx, candidate, { kind: "control", admission }),
+		);
+		if (!locked?.auth.current()) return;
+		const { op } = locked;
+		if (op.phase === "open" && !this.#controls.valid(op)) return;
+		if (["open", "queued", "dispatched"].includes(op.phase))
+			return { target: op.key.controlId };
+	}
 	async stop(admission: object, { ref, generation, requestId, target }: Stop) {
 		if (!generation) return;
 		const candidate = await this.#lookup(ref, generation);
 		if (!candidate || candidate.key.controlId !== target) return;
 		const { sql, store } = this.#controls;
 		const committed = await sql.begin(async (tx) => {
-			const auth = await this.#authority.admit(tx, candidate, {
+			const locked = await this.#lockedControl(tx, candidate, {
 				kind: "stop",
 				admission,
 				requestId,
 			});
-			if (!auth) return;
+			if (!locked) return;
+			const { auth } = locked;
 			const { actor } = auth;
 			const result = await store.stop(
 				tx,
@@ -258,8 +354,13 @@ export class ManagedRuntime implements ManagedApprovals {
 		});
 		if (!committed) return;
 		if (committed.result.changed) this.#controls.stop(ref);
-		if (committed.auth.current())
-			return present(committed.result.current, committed.auth.access);
+		if (committed.auth.current()) {
+			const { phase, stoppedAt, decision } = present(
+				committed.result.current,
+				committed.auth.access,
+			);
+			return { ref, generation, phase, stoppedAt, decision };
+		}
 	}
 	async reissue(admission: object, { ref, generation }: ManagedRef) {
 		if (!generation) return;

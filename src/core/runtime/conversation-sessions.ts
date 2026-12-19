@@ -5,6 +5,7 @@ import type {
 	ChannelKey,
 	PendingConfirmation,
 } from "../domain/conversation.ts";
+import { AgentRunError } from "../domain/errors.ts";
 import type { ThinkingLevel } from "../domain/models.ts";
 import type { TurnConversation, TurnRequest } from "../domain/ports.ts";
 import { isTaskChannel } from "../domain/task-channel.ts";
@@ -40,6 +41,7 @@ export class ConversationSessions {
 	readonly #factory: SessionFactory;
 	readonly #tiers: ToolTiers;
 	readonly #sessions = new Map<ChannelKey, Promise<ChannelSession>>();
+	readonly #opening = new Map<ChannelKey, Promise<ConfirmationGate>>();
 	/** A gate can outlive its Pi session, but not the workspace it judged calls in. */
 	readonly #gates = new Map<
 		ChannelKey,
@@ -93,6 +95,7 @@ export class ConversationSessions {
 	/** Disposes every open session. */
 	dispose(): void {
 		// A withdrawal after this must not touch what a later runtime keeps for the same conversations.
+		this.#opening.clear();
 		for (const { gate } of this.#gates.values()) gate.abandon();
 		for (const pending of this.#sessions.values()) {
 			void pending.then((current) => current.dispose()).catch(() => undefined);
@@ -110,11 +113,14 @@ export class ConversationSessions {
 		agent: boolean,
 		runner?: RunnerBinding,
 	): Promise<ConfirmationGate> {
-		let gate = this.#gates.get(key)?.gate;
-		if (!gate) {
+		const cached = this.#gates.get(key)?.gate ?? this.#opening.get(key);
+		if (cached) return cached;
+		// SessionFactory captures the gate in the tool context. Concurrent cold reads
+		// must share that instance, and a reset must fence a load still in flight.
+		const open = async () => {
 			const agents = agent ? this.#options.agents : undefined;
 			const inRunner = runner ? runnerGate(runner, this.#tiers) : undefined;
-			gate = new ConfirmationGate(
+			const gate = new ConfirmationGate(
 				this.#factory.link().holds,
 				this.#options.owner,
 				await this.#options.confirmations.load(key),
@@ -132,6 +138,10 @@ export class ConversationSessions {
 						: undefined;
 				},
 			);
+			if (this.#opening.get(key) !== opening)
+				throw new AgentRunError(
+					"The conversation was reset during restoration",
+				);
 			// A plugin's withdrawal of a held call is kept across a restart, unless the conversation was dropped since.
 			const own = gate;
 			gate.onHeldChange = (held) => {
@@ -147,8 +157,15 @@ export class ConversationSessions {
 			};
 			this.#gates.set(key, { gate, runner: runner?.conversation });
 			this.#restored.delete(key);
+			return gate;
+		};
+		const opening: Promise<ConfirmationGate> = open();
+		this.#opening.set(key, opening);
+		try {
+			return await opening;
+		} finally {
+			if (this.#opening.get(key) === opening) this.#opening.delete(key);
 		}
-		return gate;
 	}
 
 	/** What an agent's gate judges on the host; a chat-only host's agents have no shell, so none. */
@@ -202,6 +219,7 @@ export class ConversationSessions {
 						{ channel: key, archived },
 						"the conversation serves someone else now; its earlier history was archived",
 					);
+					this.#opening.delete(key);
 					this.#gates.delete(key);
 					this.#restored.delete(key);
 					await this.#options.confirmations.save(key, undefined);
@@ -398,6 +416,7 @@ export class ConversationSessions {
 	}
 
 	async #forgetGate(key: ChannelKey): Promise<void> {
+		this.#opening.delete(key);
 		this.#gates.get(key)?.gate.abandon();
 		this.#gates.delete(key);
 		this.#restored.delete(key);

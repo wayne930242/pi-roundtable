@@ -30,6 +30,14 @@ export interface Captured {
 	grace?: ManagedGrace;
 }
 
+export function retired({ binding, policy, grace }: Captured) {
+	return (
+		binding.expiresAt <= Date.now() ||
+		policy.supersede?.aborted ||
+		grace?.withdraw?.aborted
+	);
+}
+
 export function closeGrace(grace?: ManagedGrace) {
 	try {
 		grace?.close();
@@ -61,7 +69,7 @@ export class ManagedOrigins {
 					throw new InvalidOperation();
 				stage.ready = false;
 				try {
-					await this.#publish(stage.calls, stage.abort.signal);
+					await this.#publish([...stage.calls], stage.abort.signal);
 				} catch (error) {
 					this.#discard(stage);
 					throw error;
@@ -107,13 +115,7 @@ export class ManagedOrigins {
 	has(key: ChannelKey) {
 		return [...this.#pending].some(
 			(stage) =>
-				stage.key === key &&
-				stage.calls.some(
-					({ binding, policy, grace }) =>
-						binding.expiresAt > Date.now() &&
-						!policy.supersede?.aborted &&
-						!grace?.withdraw?.aborted,
-				),
+				stage.key === key && stage.calls.some((call) => !retired(call)),
 		);
 	}
 	forget(key?: ChannelKey) {
@@ -201,14 +203,24 @@ export class Stage {
 						throw new InvalidOperation();
 					const call = callOf(evidence.input);
 					const handoff = request.interactive && source.grace;
+					const expiry = Math.min(hold.expiresAt, heldAt + CONFIRMATION_TTL_MS);
+					const { supersede } = evidence.policy;
 					const grace = handoff
-						? await slot.waitForApproval(() =>
-								handoff(structuredClone(call), this.abort.signal),
-							)
+						? await slot.waitForApproval(() => {
+								const signals = [
+									this.abort.signal,
+									AbortSignal.timeout(Math.max(0, expiry - Date.now())),
+								];
+								if (supersede) signals.push(supersede);
+								const signal = AbortSignal.any(signals);
+								signal.throwIfAborted();
+								return handoff(structuredClone(call), signal);
+							})
 						: undefined;
 					try {
 						if (
 							this.abort.signal.aborted ||
+							Math.min(expiry, grace?.expiresAt ?? Infinity) <= Date.now() ||
 							grace?.withdraw?.aborted ||
 							evidence.policy.supersede?.aborted
 						)
@@ -222,7 +234,7 @@ export class Stage {
 								cs,
 								evidence,
 								heldAt,
-								Math.min(hold.expiresAt, heldAt + CONFIRMATION_TTL_MS),
+								expiry,
 								grace,
 								request.timeLimitMs,
 							),

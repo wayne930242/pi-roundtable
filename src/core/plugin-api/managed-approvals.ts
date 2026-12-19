@@ -78,6 +78,7 @@ export interface ManagedCheck {
 		| "publish"
 		| "read"
 		| "decide"
+		| "control"
 		| "stop"
 		| "reissue"
 		| "dispatch"
@@ -121,7 +122,8 @@ export interface ManagedSource {
 	resolve(call: ManagedCall): ManagedBinding | undefined;
 	/** Lock the origin before the operation, verify the original turn, requester, speaker and
 	 * batch rights, and derive current identity, visibility and independent permissions from
-	 * the server session. No actor is needed to publish. Missing proof refuses the request. */
+	 * the server session. No actor is needed to publish. Missing proof refuses the request.
+	 * Checks may repeat under lock; never cancel work here. Use the queued signal after commit. */
 	check(
 		tx: TransactionSQL,
 		call: ManagedCall,
@@ -162,9 +164,20 @@ export interface ManagedApprovals {
 		admission: object,
 		request: ManagedRef & { requestId: string; choice: "approve" | "decline" },
 	): Promise<ManagedCard | undefined>;
+	/** Exact Stop lookup for a reader with Stop authority but no decision rights. */
+	control(
+		admission: object,
+		key: ManagedRef,
+	): Promise<{ target: string } | undefined>;
 	stop(
 		admission: object,
 		request: ManagedRef & { requestId: string; target: string },
-	): Promise<ManagedCard | undefined>;
+	): Promise<
+		| Pick<
+				ManagedCard,
+				"ref" | "generation" | "phase" | "stoppedAt" | "decision"
+		  >
+		| undefined
+	>;
 	reissue(admission: object, key: ManagedRef): Promise<ManagedCard | undefined>;
 }

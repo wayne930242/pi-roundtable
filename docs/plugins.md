@@ -3881,9 +3881,16 @@ For `approval: "speaker"`, only the original requester may approve or decline, a
 A source must prove Stop authority separately.
 
 Use `list` and `read` with the server session to obtain `ManagedCard` views.
-A decision takes the card's `ManagedRef` (`ref` and `generation`), a fresh request UUID and a choice; Stop also needs the exact `target` the authorized view returned.
+A decision takes the card's `ManagedRef` (`ref` and `generation`), a fresh request UUID and a choice.
+Stop takes the same reference, its own request UUID and the exact `target`.
+A reader who can stop the call but cannot decide it can request just the target with `control(admission, key)`.
+The source must check both read and Stop rights for `control` and again for `stop`.
+These checks can repeat under lock; the queue's abort signal tells the source when Stop has committed.
+
 An approval receipt records a choice, not a successful effect.
-The runtime never retries an uncertain dispatch.
+While calls wait in the queue or run, the runtime reserves one PostgreSQL connection for their locks, so the pool needs at least two connections.
+If a host disappears, the next status or detail check can distinguish a lost queue entry from a dispatched call whose outcome is unknown.
+The runtime never retries either call.
 After Stop, `reissue` can give an undispatched, still valid durable call a new reference and control, but it cannot extend the original deadline or carry over approval.
 Only set `rebind` when the source can reconstruct the call and its hooks after restart; the runtime never revives a native prompt from history.
 

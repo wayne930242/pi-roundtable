@@ -1,6 +1,7 @@
-import type { SQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
 import type { ChannelKey } from "../domain/conversation.ts";
 import { ApprovalOperationStore } from "./approval-operation-store.ts";
+import { ManagedLeases, reconcile } from "./managed-leases.ts";
 import { type Captured, closeGrace } from "./managed-origin.ts";
 import { managedSource, type RecordOfCall } from "./managed-record.ts";
 
@@ -16,6 +17,11 @@ interface Watch {
  * transaction attaches an invocation, and Stop looks up that ref, never a channel. */
 export class ManagedControls {
 	readonly store = new ApprovalOperationStore(managedSource);
+	readonly leases = new ManagedLeases();
+	async read(tx: TransactionSQL, candidate: RecordOfCall) {
+		const op = await this.store.read(tx, candidate.key);
+		if (op) return reconcile(tx, this.store, op);
+	}
 	readonly #database: () => SQL;
 	readonly #watching = new Map<string, Watch>();
 	readonly #running = new Map<string, AbortController>();
