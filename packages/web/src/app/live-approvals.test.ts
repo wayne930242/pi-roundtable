@@ -231,7 +231,10 @@ for (const nativeFirst of [true, false]) {
 		const winner = nativeFirst ? await f.native(true) : await projected();
 		pause.resume();
 		const second = await loser;
+		expect(nativeFirst ? winner : second).toBeUndefined();
 		const receipt = nativeFirst ? second : winner;
+		if (!receipt || typeof receipt === "string")
+			throw new Error("no decision receipt");
 		expect(receipt).toMatchObject({
 			ref: command.ref,
 			generation: command.generation,
