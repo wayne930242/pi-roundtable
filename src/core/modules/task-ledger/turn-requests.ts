@@ -270,6 +270,18 @@ export function turnGuard(
 									dispatch.turnId,
 								);
 						}
+						// A reassigned draft can continue on a non-campaign link after
+						// opt-out. Witness its dispatch without inventing a campaign.
+						if (
+							handle &&
+							row.work &&
+							dispatch &&
+							!dispatch.cancelled() &&
+							(staged || !row.campaign_enabled)
+						) {
+							await tx`UPDATE ledger_turn_requests SET progress_after=${row.version} WHERE lease=${lease}`;
+							staged = true;
+						}
 						// A synchronous veto rolls back the tentative admission. Never wait for inference.
 						const applied =
 							handle && row.campaign_enabled && dispatch?.signal

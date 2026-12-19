@@ -112,6 +112,16 @@ export const campaignAdmissionMigration: Migration = {
 	},
 };
 
+export const campaignProgressMigration: Migration = {
+	name: "campaign-progress",
+	async up(sql) {
+		// The dispatch witness follows its exact request even on a legacy link.
+		// It never changes the campaign row (including its paging snapshot).
+		await sql`ALTER TABLE ledger_turn_requests ADD COLUMN IF NOT EXISTS progress_after integer
+			CHECK (progress_after > 0)`;
+	},
+};
+
 export const campaignClosingsMigration: Migration = {
 	name: "campaign-closings",
 	async up(sql) {

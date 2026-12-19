@@ -1,6 +1,7 @@
 import type { TransactionSQL } from "bun";
 import { type Actor, generation, type LedgerHost } from "./access.ts";
 import type { Opening } from "./draft-admission.ts";
+import { witnessEarlierCampaign, workerProgress } from "./draft-progress.ts";
 import {
 	type LedgerTask,
 	type TaskChange,
@@ -311,8 +312,12 @@ export async function applyChange(
 					document: task.description,
 				},
 			};
-			// As at assignment, previous notes remain in manager history, not the worker brief.
-			task.progress = "";
+			// A schedule may have dispatched first. Keep its progress, never an
+			// owner's draft note. The manual confirmation is not a second cutoff.
+			const [latest] = task.standing_request_id
+				? await tx`${workerProgress(tx, actor, id)} ORDER BY version DESC LIMIT 1`
+				: [];
+			task.progress = latest?.note ?? "";
 		}
 	} else if (change.kind === "edit") {
 		task.title = change.title;
@@ -324,7 +329,10 @@ export async function applyChange(
 			// An old assignment note is not part of the newly confirmed document.
 			task.handoff = "";
 		}
-	} else if (change.kind === "progress") task.progress = change.text;
+	} else if (change.kind === "progress") {
+		if (task.work) await witnessEarlierCampaign(tx, actor, task);
+		task.progress = change.text;
+	}
 	// Scheduled links never rewrite the draft or its manual confirmation.
 	const fields = timing
 		? tx``
