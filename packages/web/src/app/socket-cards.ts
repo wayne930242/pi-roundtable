@@ -1,8 +1,9 @@
 import type { ClientFrame, RefusalCode } from "../api-types.ts";
 import type { Viewer } from "../web-app.ts";
+import { sameCardViewer } from "./card-viewer.ts";
 import type { Answerer, OwnerDesk } from "./desk.ts";
 import type { LiveAdmission } from "./live-approval-access.ts";
-import type { SocketRouteOptions } from "./socket-options.ts";
+import { type SocketRouteOptions, viewerOfSocket } from "./socket-options.ts";
 import type { AppSocket } from "./sockets.ts";
 
 /** Pin the waiting generation before socket authentication can cross grace. */
@@ -12,11 +13,19 @@ export function capturePress(desk: OwnerDesk, frame: ClientFrame) {
 }
 
 export function cardLogin(connection: AppSocket): Omit<LiveAdmission, "who"> {
+	// Another frame can refresh this socket while admission awaits a reservation.
+	const viewer = {
+		...viewerOfSocket(connection),
+		roles: [...connection.roles],
+	};
 	return {
 		session: connection.session,
 		expiresAt: connection.expiresAt,
 		watchSession: connection.watchSession,
-		veto: () => connection.gated || connection.recheck === undefined,
+		veto: () =>
+			connection.gated ||
+			connection.recheck === undefined ||
+			!sameCardViewer(viewer, viewerOfSocket(connection)),
 	};
 }
 
