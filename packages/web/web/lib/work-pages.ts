@@ -24,8 +24,8 @@ import {
 	listing,
 	type TaskGrant,
 	useRead,
+	type useTaskBook,
 } from "./task-board-reads.ts";
-import type { useTaskOrigins } from "./task-origins.ts";
 import { useWorkVisit } from "./work-return.ts";
 
 /** Stored messages can arrive without a task status frame. Never append socket
@@ -78,22 +78,31 @@ const queryPath = (path: string, query: string, cursor?: string) =>
 	(cursor ? `&cursor=${encodeURIComponent(cursor)}` : "");
 
 /** Each API issues its own cursor. One click advances each incomplete stream once.
- * A new filter, login or refreshed first page ends all outstanding continuations. */
+ * The ledger's refreshed head invalidates the window, while a discussion's
+ * first page belongs to one particular detail receipt and pins the scope. */
 export function usePages<P extends Page>(
 	grant: TaskGrant,
-	cause: { depth: Map<string, number> },
+	cause: { depth: Map<string, number>; head?: Listing<P> },
 	path: string | undefined,
 	query: string,
-	first?: Listing<P>,
+	pinned?: Listing<P>,
 	begin?: (revocations: Listing<P>["revocations"]) => (page: P) => void,
 ) {
 	const board = useWorkVisit()?.memory.board;
-	const { depth } = cause;
+	const { depth, head } = cause;
 	const scope = useMemo(
-		() => ({ grant, path, query, first, depth }),
-		[grant, path, query, first, depth],
+		() => ({ grant, path, query, pinned, depth }),
+		[grant, path, query, pinned, depth],
 	);
+	const latest = useRef(head);
+	useLayoutEffect(() => {
+		latest.current = head;
+	}, [head]);
 	const [held, set] = useState<Stream<P> & { scope: typeof scope }>();
+	// A pending click belongs to this scope only. Persist depth for Files
+	// and reconnects only once the requested page actually arrives.
+	const requested = useRef<number>(undefined);
+	const rebuilding = useRef(false);
 	const loading = useRef<AbortController>(undefined);
 	const [busy, setBusy] = useState(false);
 	const stop = useCallback(() => {
@@ -102,12 +111,19 @@ export function usePages<P extends Page>(
 	}, []);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: abort the prior scope's continuation before rendering a different query
 	useLayoutEffect(() => {
+		requested.current = undefined;
+		rebuilding.current = false;
 		setBusy(false);
 		return stop;
 	}, [stop, scope]);
 	const read = useMemo(() => {
 		if (!path) return;
 		return async (signal: AbortSignal): Promise<LoadedStream<P>> => {
+			// Retire the old cursor, not the click. A queued rebuild picks up
+			// the latest head only after this entire window has settled.
+			stop();
+			rebuilding.current = true;
+			const first = pinned ?? latest.current;
 			// Continuations belong to the first request, not the time they arrive.
 			const revocations = first ? first.revocations : board?.revocations;
 			// Observe only accepted reads, never a reused first page or partial stream.
@@ -126,7 +142,7 @@ export function usePages<P extends Page>(
 				// survive Files, not old rows or another grant's opaque cursors.
 				const pages = [first?.value ?? (await load())];
 				const seen = new Set<string>();
-				while (pages.length < (depth.get(path) ?? 1)) {
+				while (pages.length < (requested.current ?? depth.get(path) ?? 1)) {
 					const last = pages.at(-1);
 					if (!last?.more) break;
 					if (!last.cursor || seen.has(last.cursor))
@@ -148,26 +164,34 @@ export function usePages<P extends Page>(
 				};
 			}
 		};
-	}, [grant, first, path, query, depth, board, begin]);
+	}, [grant, pinned, path, query, depth, board, begin, stop]);
 	const receive = useCallback(
 		({ observations, ...result }: LoadedStream<P>) => {
 			for (const observe of observations ?? []) observe();
-			stop();
+			rebuilding.current = false;
+			if (!result.failed && requested.current && scope.path) {
+				if (result.pages.length >= requested.current)
+					scope.depth.set(scope.path, requested.current);
+				requested.current = undefined;
+			}
 			setBusy(false);
 			set({ scope, ...result });
 		},
-		[scope, stop],
+		[scope],
 	);
 	useRead(grant, cause, read, receive);
+	const first = pinned ?? head;
 	const current = held?.scope === scope ? held : undefined;
 	const pages = current?.pages ?? (first ? [first.value] : []);
 	const last = pages.at(-1);
 	const cursor = last?.more ? last.cursor : undefined;
 	async function advance() {
-		if (!path || !cursor || loading.current || !current) return;
+		if (!path || !cursor || requested.current || !current) return;
+		requested.current = pages.length + 1;
+		setBusy(true);
+		if (rebuilding.current) return;
 		const controller = new AbortController();
 		loading.current = controller;
-		setBusy(true);
 		try {
 			const observe = begin?.(current.revocations);
 			const page = await grant.access<P>(
@@ -182,6 +206,7 @@ export function usePages<P extends Page>(
 			if (!controller.signal.aborted) {
 				observe?.(page);
 				depth.set(path, pages.length + 1);
+				requested.current = undefined;
 				set({ ...current, pages: [...pages, page], failed: false });
 			}
 		} catch {
@@ -198,18 +223,22 @@ export function usePages<P extends Page>(
 		pages,
 		revocations: current ? current.revocations : first?.revocations,
 		more: !!cursor,
-		busy,
+		busy: busy || (!!first && !current),
 		advance,
 		failed: current?.failed || (last?.more && !cursor),
 		loading: !!path && !current && !first,
 	};
 }
 
-export function useWorkPages(
-	grant: TaskGrant,
-	first: Listing<TasksView> | undefined,
-	origins: ReturnType<typeof useTaskOrigins>,
-) {
+export function useWorkPages({
+	grant,
+	denied,
+	listed: first,
+	origins,
+}: Pick<
+	ReturnType<typeof useTaskBook>,
+	"grant" | "denied" | "listed" | "origins"
+>) {
 	const board = useWorkVisit()?.memory.board;
 	const revocations = useSyncExternalStore(
 		board?.changed.subscribe ?? noop,
@@ -230,31 +259,31 @@ export function useWorkPages(
 	const change = useMemo(() => ({ cause, depth }), [cause, depth]);
 	// The task book refreshes the unfiltered first page. Its new snapshot
 	// starts the continuations; the frame itself still has the old cursor.
-	const unfiltered = useMemo(() => ({ depth }), [depth]);
+	const unfiltered = useMemo(() => ({ depth, head: first }), [depth, first]);
 	const ledger = usePages<TasksView>(
 		grant,
 		needle ? change : unfiltered,
-		first ? listing : undefined,
+		!denied && first ? listing : undefined,
 		needle,
-		needle ? undefined : first,
+		undefined,
 		origins.begin,
 	);
 	const sources = usePages<WorkSourcesView>(
 		grant,
 		change,
-		"tasks/sources?limit=25",
+		denied ? undefined : "tasks/sources?limit=25",
 		needle,
 	);
 	const receivers = usePages<WorkReceiversView>(
 		grant,
 		change,
-		"tasks/receivers?limit=25",
+		denied ? undefined : "tasks/receivers?limit=25",
 		needle,
 	);
 	const archive = usePages<ArchivedHistoryView>(
 		grant,
 		change,
-		past ? "archive/history?limit=25" : undefined,
+		!denied && past ? "archive/history?limit=25" : undefined,
 		needle,
 	);
 	const streams = [ledger, sources, receivers, archive];
