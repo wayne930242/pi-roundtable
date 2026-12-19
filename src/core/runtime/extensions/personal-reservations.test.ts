@@ -201,9 +201,11 @@ test("only a linked requester may retry on a real card, without extending the fi
 		ask: async () => undefined,
 		confirm: async (_t, _m, _s, _tier, _w, _d, options) => {
 			expect(options?.speakerOnly).toBe(true);
-			options?.approvedBy?.(
-				approverOf(linked) as NonNullable<ReturnType<typeof approverOf>>,
-			);
+			options?.approvedBy?.({
+				principalId: linked.principalId,
+				speakerId: linked.id,
+				name: linked.name,
+			});
 			options?.approvedPrompt?.("second-card");
 			return "approved";
 		},
@@ -409,7 +411,7 @@ test("seed 7331: personal reservations match a first-request clock across 80 int
 			if (elapsed - entry.at >= day) expected.delete(id);
 		if (pick(4) === 0) gate = make(gate.pending());
 		const who = [sam, bo, linked, owner][pick(4)] ?? owner;
-		const id = `項目\n"${pick(5)}`;
+		const id = `δοκιμή\n"${pick(5)}`;
 		const handoff = pick(5) === 0 && expected.size > 0;
 		begin(gate, who, handoff ? "task-handoff" : false);
 		await call(gate, who, { line: id });
