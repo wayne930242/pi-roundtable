@@ -89,7 +89,6 @@ async function fixture() {
 			access,
 			listed: new ListedKinds(),
 			now: Date.now,
-			logger,
 			log: partial<HostRoomsOptions["log"]>({
 				appendOnce: async () => ({ created: true, message }),
 				edit: async () => message,

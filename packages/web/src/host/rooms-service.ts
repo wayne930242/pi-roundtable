@@ -1,13 +1,12 @@
-import type { ChannelKey, Logger } from "pi-roundtable";
+import type { ChannelKey } from "pi-roundtable";
 import { PluginError } from "pi-roundtable";
 import type { ChannelContext } from "pi-roundtable/discord";
 import type { ServerFrame } from "../api-types.ts";
 import { MAX_MESSAGE_CHARS } from "../api-types.ts";
 import { type FileDir, isFileId, safeName } from "../app/files.ts";
-import { afterRoomRefresh } from "../app/room-delivery.ts";
 import type { RoomLog } from "../app/room-log.ts";
 import { viewerOfSocket } from "../app/socket.ts";
-import type { AppSocket, Sockets } from "../app/sockets.ts";
+import type { Sockets } from "../app/sockets.ts";
 import { imageTypeOf, keptType } from "../app/uploads.ts";
 import type {
 	HostCard,
@@ -29,12 +28,12 @@ const DAY_MS = 86_400_000;
 
 export interface HostRoomsOptions {
 	registry: Pick<WebAppRegistry, "hostKindOf" | "kinds">;
-	sockets: Pick<Sockets, "each" | "deliver" | "reaches">;
+	sockets: Pick<Sockets, "each" | "deliver" | "renderCard">;
 	log: Pick<RoomLog, "appendOnce" | "edit" | "remove" | "byReference" | "get">;
 	cards: Pick<HostCardLog, "create" | "update">;
 	/** The stored files, where `saveFile` keeps what a host saves. */
 	files: FileDir;
-	access: Pick<HostAccess, "forget" | "of">;
+	access: Pick<HostAccess, "forget" | "current">;
 	/** The most bytes of one saved file. */
 	maxFileBytes: number;
 	/** The same-origin URL of a room, and of one of its messages. */
@@ -47,7 +46,6 @@ export interface HostRoomsOptions {
 		options?: HostRoomContextOptions,
 	): Promise<ChannelContext | undefined>;
 	now?: () => number;
-	logger: Logger;
 }
 
 /** What each person's latest `list` of each kind answered: whether it was defined for them. */
@@ -113,8 +111,6 @@ export function markdownImageType(bytes: Uint8Array): string | undefined {
  */
 export class HostRoomsService implements HostRooms {
 	readonly #options: HostRoomsOptions;
-	/** One delivery at a time per room, so frames of quick changes arrive in the order they were made. */
-	readonly #chains = new Map<string, Promise<void>>();
 
 	constructor(options: HostRoomsOptions) {
 		this.#options = options;
@@ -304,26 +300,10 @@ export class HostRoomsService implements HostRooms {
 	/** Use the row returned by the write: a later lookup may already see the next update. */
 	#showCard(room: ChannelKey, stored: StoredHostCard): void {
 		const found = this.#found(room);
-		this.#chain(room, async () => {
-			const targets: AppSocket[] = [];
-			this.#options.sockets.each(
-				(connection) =>
-					!!connection.started && connection.subscriptions.has(room),
-				(connection) => targets.push(connection),
-			);
-			for (const connection of targets) {
-				const card = await afterRoomRefresh(connection, room, async () => {
-					if (!this.#options.sockets.reaches(connection, { room })) return;
-					const viewer = viewerOfSocket(connection);
-					const access = await this.#options.access.of(viewer, room);
-					if (access) return cardView(viewer, found, access, stored);
-				});
-				if (!card) continue;
-				this.#options.sockets.deliver(
-					{ type: "host_card", room, card },
-					{ connection, audience: { room } },
-				);
-			}
+		this.#options.sockets.renderCard(room, async (connection) => {
+			const access = this.#options.access.current(connection, room);
+			if (access)
+				return cardView(viewerOfSocket(connection), found, access, stored);
 		});
 	}
 
@@ -367,7 +347,7 @@ export class HostRoomsService implements HostRooms {
 		}
 		const { kind } = this.#found(room);
 		// Revoke pending grants now, even while an earlier card is waiting on buttons.
-		// Only delivery waits for both the previous frame and the followers' fresh grants.
+		// Each subscription waits for its own previous frame and fresh grant.
 		this.#options.access.forget({ room }).catch(() => undefined);
 		this.#deliver(room, { type: "room_changed", room });
 		this.#listChanged(kind.kind);
@@ -394,24 +374,6 @@ export class HostRoomsService implements HostRooms {
 
 	/** Puts a frame of a room on the sockets that follow it and may read it now, in order after earlier ones. */
 	#deliver(room: string, frame: ServerFrame): void {
-		this.#chain(room, async () => {
-			this.#options.sockets.deliver(frame, { room });
-		});
-	}
-
-	#chain(room: string, step: () => Promise<void>): void {
-		const previous = this.#chains.get(room) ?? Promise.resolve();
-		const next = previous
-			.then(step)
-			.catch((error: unknown) =>
-				this.#options.logger.warn(
-					{ room, err: error },
-					"a host room frame was not delivered",
-				),
-			);
-		this.#chains.set(room, next);
-		void next.then(() => {
-			if (this.#chains.get(room) === next) this.#chains.delete(room);
-		});
+		this.#options.sockets.deliver(frame, { room });
 	}
 }

@@ -106,7 +106,6 @@ export class HostApp {
 			context: (room, contextOptions) =>
 				this.#roomContext.peek(room, contextOptions),
 			now,
-			logger: options.logger,
 		});
 		this.#context = {
 			surface: options.surface,

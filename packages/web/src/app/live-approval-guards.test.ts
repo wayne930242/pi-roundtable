@@ -280,7 +280,6 @@ async function blockDelivery({
 			access,
 			sockets,
 			listed: new ListedKinds(),
-			logger: silentLogger(),
 			cards: partial<HostRoomsOptions["cards"]>({
 				create: async () => card,
 			}),

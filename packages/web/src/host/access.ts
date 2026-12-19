@@ -1,5 +1,5 @@
 import type { ChannelKey, Logger } from "pi-roundtable";
-import { dropRoom, holdRoom } from "../app/room-delivery.ts";
+import { dropRoom, roomDelivery } from "../app/room-delivery.ts";
 import { viewerOfSocket } from "../app/socket.ts";
 import type { AppSocket, Sockets } from "../app/sockets.ts";
 import type {
@@ -121,16 +121,16 @@ export class HostAccess implements HostRoomAccess {
 		return (await this.of(viewer, room)) !== undefined;
 	}
 
-	/** Whether the memo, still fresh, says this socket's person may read the room. */
-	readNow(connection: AppSocket, room: string): boolean {
+	/** The same fresh grant for starting a render and for checking the audience. */
+	current(connection: AppSocket, room: string): RoomAccess | undefined {
 		const found = this.#memo.get(
 			HostAccess.#key(connection.principal.id, room),
 		);
-		return (
-			found !== undefined &&
-			found.access !== undefined &&
-			this.#now() - found.at <= this.#ttl
-		);
+		if (found && this.#now() - found.at <= this.#ttl) return found.access;
+	}
+
+	readNow(connection: AppSocket, room: string): boolean {
+		return this.current(connection, room) !== undefined;
 	}
 
 	/** A missing entry is a superseded query, not a refusal by the kind. Register
@@ -187,7 +187,9 @@ export class HostAccess implements HostRoomAccess {
 					const key = HostAccess.#key(viewer.principalId, room);
 					const found = this.#memo.get(key);
 					if (found && this.#now() - found.at < olderThan) continue;
-					const release = where && holdRoom(connection, room);
+					const release =
+						where &&
+						roomDelivery(connection, room, this.#options.logger).hold();
 					asks.push(
 						this.#ask(viewer, room).then(
 							(entry) => {

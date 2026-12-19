@@ -1,7 +1,7 @@
 import type { ActorFacts, Logger, RouteSocket, Tier } from "pi-roundtable";
-import type { ServerFrame } from "../api-types.ts";
+import type { HostCardView, ServerFrame } from "../api-types.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
-import { afterRoomRefresh, dropRoom } from "./room-delivery.ts";
+import { dropRoom, roomDelivery } from "./room-delivery.ts";
 import type { TaskStatusStream } from "./task-status-stream.ts";
 
 /** One open WebSocket: who, what the page shows, and when its credential lapses. */
@@ -116,6 +116,36 @@ export class Sockets {
 		);
 	}
 
+	/** Capture each subscription at publication, before any asynchronous buttons.
+	 * The final send stays on that same subscription even if the socket rejoins. */
+	renderCard(
+		room: string,
+		render: (connection: AppSocket) => Promise<HostCardView | undefined>,
+	): void {
+		const audience = { room };
+		for (const connection of this.#open) {
+			if (
+				!connection.started ||
+				connection.gated ||
+				!connection.subscriptions.has(room)
+			)
+				continue;
+			const delivery = roomDelivery(connection, room, this.#logger);
+			delivery.enqueue(async () => {
+				if (connection.gated || !this.reaches(connection, audience)) return;
+				const card = await render(connection);
+				if (card)
+					delivery.whenReady(() =>
+						this.#sendRoom(
+							connection,
+							{ type: "host_card", room, card },
+							audience,
+						),
+					);
+			});
+		}
+	}
+
 	/**
 	 * Puts a frame on the sockets in `audience`, except `except`. A gated socket gets only what the
 	 * gate lets through. A dropped send is logged, never thrown.
@@ -134,24 +164,37 @@ export class Sockets {
 					(target.focus && connection.focus !== target.room)
 				)
 					continue;
-				// The desk broadcasts directly, outside the host room's frame chain.
-				const sent = afterRoomRefresh(connection, target.room, () => {
-					if (
-						this.#open.has(connection) &&
-						(!connection.gated || GATED_FRAMES.has(frame.type)) &&
-						this.reaches(connection, audience)
-					)
-						this.#send(connection, frame);
-				});
-				sent?.catch((error: unknown) =>
-					this.#logger.warn(
-						{ err: error },
-						"a deferred room frame was not delivered",
-					),
-				);
+				const delivery = roomDelivery(connection, target.room, this.#logger);
+				const send = () => this.#sendRoom(connection, frame, audience);
+				// Only room-audience host frames wait for earlier card renders.
+				// Direct revocation notices never enter this branch.
+				switch (frame.type) {
+					case "host_card":
+					case "host_message":
+					case "host_edited":
+					case "host_removed":
+					case "room_changed":
+						delivery.enqueue(send);
+						break;
+					default:
+						delivery.whenReady(send);
+				}
 			} else if (this.reaches(connection, audience))
 				this.#send(connection, frame);
 		}
+	}
+
+	#sendRoom(
+		connection: AppSocket,
+		frame: ServerFrame,
+		audience: Audience,
+	): void {
+		if (
+			this.#open.has(connection) &&
+			(!connection.gated || GATED_FRAMES.has(frame.type)) &&
+			this.reaches(connection, audience)
+		)
+			this.#send(connection, frame);
 	}
 
 	#send(connection: AppSocket, frame: ServerFrame): void {
