@@ -5,7 +5,7 @@ import type { BackgroundTurn, InboundMessage } from "../contract/channels.ts";
 import type { ChatSurface, TurnApproval } from "../contract/surface.ts";
 import type { ChannelKey, OutboundReply } from "../domain/conversation.ts";
 import type { TurnRequest } from "../domain/ports.ts";
-import { messages } from "../i18n/index.ts";
+import { catalogFor, messages } from "../i18n/index.ts";
 import { silentLogger } from "../kernel/log.ts";
 import type {
 	ManagedCall,
@@ -470,8 +470,9 @@ describeDb("team turns with an explicit approval producer", () => {
 			}
 			expect(h.posts).toHaveLength(1);
 			const notice = partial
-				? "無法確認哪些核准要求已送出。請先查看目前的核准狀態，不要重送。"
+				? catalogFor("zh-TW").approvalPublicationUnknown
 				: "I couldn't verify which approval requests were published. Check their current status before repeating any action.";
+			if (partial) expect(notice).toMatch(/\p{Script=Han}/u);
 			expect(h.posts[0]?.reply.chunks.join("")).toBe(`${notice}\n\nWaiting.`);
 			expect(h.posts[0]?.open).toEqual(published);
 			expect(h.origins[0]?.published?.().map((key) => key.ref)).toEqual(
