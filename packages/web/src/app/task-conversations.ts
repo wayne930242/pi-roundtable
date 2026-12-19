@@ -278,7 +278,13 @@ export class TaskConversations {
 			throw conflict();
 		if (op.action === "prepare") {
 			await recheck();
-			const created = await book.change(task, { kind: "newSession" });
+			const created = await book.change(
+				task,
+				{ kind: "newSession" },
+				needsSource(task)
+					? { lock: claim.checkSession, veto: claim.veto }
+					: undefined,
+			);
 			const session = created.sessions.at(-1);
 			if (!session) throw missing();
 			await recheck();

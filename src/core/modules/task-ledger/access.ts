@@ -5,10 +5,12 @@ import type { AgentTurnScope, ChannelKey } from "../../domain/sessions.ts";
 import { parseIdentity } from "../../identity/actor-facts.ts";
 import { contactLogin } from "../../identity/contact.ts";
 import type { IdentityService } from "../../identity/identity-port.ts";
+import { lockOwner } from "../../identity/owner-lock.ts";
+import type { IdentityRef } from "../../identity/principal-types.ts";
 import { SYSTEM_PRINCIPAL } from "../../identity/principal-store.ts";
 import type { Speaker } from "../../identity/speakers.ts";
 import type { AgentServer } from "../../plugin-api/services.ts";
-import { TaskLedgerError } from "./ledger.ts";
+import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
 
 export interface LedgerHost {
 	/** Applies only when preparing a link, never reinterprets a stored conversation. */
@@ -119,6 +121,32 @@ export function bindActor(
 				throw new TaskLedgerError("denied");
 			return { ...book, agent, generation: current, manager: true };
 		};
+	};
+}
+
+/** As in admission, lock the task and any assignment definitions before the
+ * owner, surface login and source. Even a rejected revision is private. */
+export function guardChange<T>(
+	apply: (tx: TransactionSQL, actor: Actor) => Promise<T>,
+	guard: NonNullable<Parameters<TaskLedgerView["change"]>[2]>,
+	identity?: IdentityRef,
+) {
+	const lock = guard.lock.bind(guard),
+		veto = guard.veto.bind(guard);
+	return async (tx: TransactionSQL, actor: Actor) => {
+		if (actor.agent !== null) throw new TaskLedgerError("denied");
+		const outcome = await apply(tx, actor).catch((error: unknown) => {
+			if (error instanceof TaskLedgerError) return error;
+			throw error;
+		});
+		if (
+			!(await lockOwner(tx, actor.owner, identity)) ||
+			(await lock(tx)) !== true ||
+			veto() !== false
+		)
+			throw new TaskLedgerError("denied");
+		if (outcome instanceof TaskLedgerError) throw outcome;
+		return outcome;
 	};
 }
 

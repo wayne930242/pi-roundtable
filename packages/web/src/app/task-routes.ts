@@ -465,11 +465,10 @@ export class TaskApi {
 			const { version, change } = update(body);
 			const current = await book.get(id);
 			if (!current) throw missing();
-			if (current.work) {
-				const drafts = handoffs();
-				await drafts.readTask(current, pageAccess);
-			} else await recheck();
-			return await deliver(await book.change({ id, version }, change));
+			if (!current.work) await recheck();
+			const guard =
+				current.work && (await handoffs().changeGuard(current, pageAccess));
+			return await deliver(await book.change({ id, version }, change, guard));
 		} catch (error) {
 			if (!(error instanceof TaskLedgerError)) throw error;
 			switch (error.code) {

@@ -341,7 +341,7 @@ export class WorkHandoff {
 
 	/** Confirm every link in one transaction after the final login, including
 	 * links through prepared sessions. Only the immediate link goes on the wire. */
-	async visibleSources(tasks: TaskSummary[], guard: TaskGuard) {
+	async #verifiedSources(tasks: TaskSummary[], guard: TaskGuard) {
 		const { sources, witnesses } = await guard.recheck(() =>
 			this.#resolve(tasks),
 		);
@@ -355,7 +355,29 @@ export class WorkHandoff {
 				if (stale.has(witness) || witness.veto()) sources.delete(id);
 		}
 		if (guard.veto()) throw missing();
-		return sources;
+		return { sources, witnesses };
+	}
+
+	async visibleSources(tasks: TaskSummary[], guard: TaskGuard) {
+		return (await this.#verifiedSources(tasks, guard)).sources;
+	}
+
+	/** Keep the proof from this read, not a fresh resolution after the task wait.
+	 * Links on independent tasks are optional and cannot veto their own edits. */
+	async changeGuard(
+		task: TaskSummary,
+		guard: TaskGuard,
+	): Promise<Parameters<TaskLedgerView["change"]>[2]> {
+		const { sources, witnesses } = await this.#verifiedSources([task], guard);
+		if (!needsSource(task)) return;
+		if (!sources.has(task.id)) throw missing();
+		const source = witnesses.get(task.id);
+		const login = sessionCheck(this.admission);
+		return {
+			lock: async (tx) =>
+				(await login(tx)) && (!source || (await source.lock(tx))),
+			veto: () => guard.veto() || !!source?.veto(),
+		};
 	}
 
 	async views(tasks: TaskSummary[], guard: TaskGuard) {
