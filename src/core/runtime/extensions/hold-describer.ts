@@ -124,7 +124,6 @@ export class HoldDescriber {
 			!judgment ||
 			judgment === STOPPED ||
 			judgment.supersede?.aborted ||
-			judgment.speakerOnly ||
 			!judgment.action.trim() ||
 			judgment.classes?.length !== 1 ||
 			judgment.classes[0] !== `tool:${tool}`

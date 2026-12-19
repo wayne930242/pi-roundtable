@@ -43,6 +43,8 @@ interface Binding {
 	/** Source session, definition, runner and policy generation. */
 	generation: string;
 	selection: string;
+	/** Opt in only with independent, live source proof of the original requester's principal. */
+	requesterPrincipalId?: string;
 	/** Only for a native decision on this very prompt. */
 	prompt?: string;
 	expiresAt?: number;
@@ -99,6 +101,7 @@ function rules({
 	copy,
 	classes,
 	approvers,
+	speakerOnly,
 	toolTier,
 	minTier,
 }: Policy) {
@@ -107,6 +110,7 @@ function rules({
 		copy,
 		classes,
 		approvers,
+		speakerOnly,
 		toolTier,
 		minTier,
 	});
@@ -211,11 +215,16 @@ export async function exactHeld(
 		!policy ||
 		stop?.aborted ||
 		!current() ||
+		(policy.speakerOnly &&
+			(!bound.requesterPrincipalId?.trim() ||
+				bound.requesterPrincipalId !== scope.speaker.principalId)) ||
 		!tierAtLeast(scope.speaker.tier, policy.toolTier)
 	)
 		return blocked;
 	const expected = rules(policy);
 	const admits = (actor: Speaker) =>
+		(!expected.speakerOnly ||
+			actor.principalId === bound.requesterPrincipalId) &&
 		tierAtLeast(actor.tier, expected.minTier) &&
 		mayApproveNamed(actor, {
 			approverIds: expected.approvers ? [...expected.approvers] : undefined,
