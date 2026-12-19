@@ -68,6 +68,18 @@ function guardedConfirm(
 				{
 					...options,
 					...(check.personal ? { speakerOnly: true } : {}),
+					// Admission for a receipt is not a grant. Recheck the reported answer
+					// below, including for older surfaces that do not ask before closing.
+					async admitNow(by) {
+						return (
+							namedApprover({ approverIds }, by) &&
+							(await check.admits(by?.principalId)) &&
+							!pending &&
+							!signal?.aborted &&
+							!options?.supersede?.aborted &&
+							cards === slot.cards
+						);
+					},
 					approvedBy(by) {
 						approver = { ...by };
 					},

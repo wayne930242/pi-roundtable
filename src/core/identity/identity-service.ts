@@ -70,7 +70,7 @@ export interface IdentityServiceOptions {
 /** The identity service over the principal store and the configured access rules. */
 export class PgIdentityService implements IdentityService, ContactAssessor {
 	/** The stored principals, written through it seen at once by this process. Core-internal: plugins get `identityView`. */
-	readonly store: PrincipalStore;
+	readonly store: CachingPrincipalStore;
 	readonly #rules: AccessRules;
 	readonly #logger: Logger;
 	readonly #profiles: ModelNames | undefined;
@@ -308,6 +308,13 @@ export class PgIdentityService implements IdentityService, ContactAssessor {
 			tier: tier ? lowest(tier, cap) : cap,
 			principalId: principal.id,
 		});
+	}
+
+	watchRevocations(id: string, login: string | ActorFacts, tier: Tier) {
+		if (typeof login === "string")
+			return this.store.watchRevocations(id, login, tier);
+		const role = factsTier(this.#rules, login) === tier ? undefined : tier;
+		return this.store.watchRevocations(id, identityOf(login), role);
 	}
 
 	async principalOf(identity: string): Promise<string | undefined> {

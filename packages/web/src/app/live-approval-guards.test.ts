@@ -1,5 +1,5 @@
-import { afterEach, expect, test } from "bun:test";
-import type { ChannelKey } from "pi-roundtable";
+import { afterEach, expect, jest, test } from "bun:test";
+import type { ApprovalOptions, ChannelKey } from "pi-roundtable";
 import { partial, silentLogger } from "pi-roundtable/testing";
 import { Gate } from "../gate.ts";
 import { HostAccess } from "../host/access.ts";
@@ -10,6 +10,7 @@ import {
 } from "../host/rooms-service.ts";
 import { viewerOf, WebAppRegistry } from "../web-app.ts";
 import { OwnerDesk } from "./desk.ts";
+import type { LiveAdmission } from "./live-approvals.ts";
 import { answerCard } from "./socket-cards.ts";
 import { type AppSocket, Sockets } from "./sockets.ts";
 
@@ -19,7 +20,7 @@ afterEach(() => {
 	for (const desk of desks.splice(0)) desk.stop();
 });
 
-async function fixture() {
+async function fixture(admitNow?: ApprovalOptions["admitNow"]) {
 	const registry = new WebAppRegistry("app");
 	const viewer = {
 		principal: { id: "ada", displayName: "Ada", disabled: false },
@@ -31,9 +32,10 @@ async function fixture() {
 		...viewerOf(viewer),
 		actor: { provider: "token", subject: "ada", name: "Ada" },
 	};
-	const admission = { who, veto: () => false };
+	const admission: LiveAdmission = { who, veto: () => false };
 	const state = {
 		allowed: true,
+		current: true,
 		failClose: false,
 		closes: 0,
 		rechecks: 0,
@@ -65,10 +67,11 @@ async function fixture() {
 	});
 	registry.setAccess(access);
 	const calls: string[] = [];
+	const gate = new Gate({ registry });
 	const desk = new OwnerDesk({
 		liveApprovals: {
 			registry,
-			gate: new Gate({ registry }),
+			gate,
 			authenticator: {
 				recheck: async () => {
 					state.rechecks++;
@@ -97,7 +100,7 @@ async function fixture() {
 		.prompts(
 			ROOM,
 			{ ...who, escalate: "owners" },
-			{ source: "Guide", requester: "Ada", current: () => true },
+			{ source: "Guide", requester: "Ada", current: () => state.current },
 		)
 		.confirm(
 			"Send?",
@@ -107,6 +110,7 @@ async function fixture() {
 			{ late: () => "report" },
 			undefined,
 			{
+				...(admitNow && { admitNow }),
 				approvedBy: (by) => calls.push(by.speakerId),
 				approvedPrompt: (id) => calls.push(id),
 			},
@@ -135,6 +139,9 @@ async function fixture() {
 	state.rechecks = 0;
 	return {
 		access,
+		admission,
+		gate,
+		source,
 		sockets,
 		registry,
 		viewer,
@@ -149,6 +156,125 @@ async function fixture() {
 		native,
 	};
 }
+
+async function pausedPress(pass: number) {
+	const entered = Promise.withResolvers<"checking">();
+	const release = Promise.withResolvers<boolean>();
+	let checks = 0;
+	const f = await fixture(async () => {
+		if (++checks !== pass) return true;
+		entered.resolve("checking");
+		return release.promise;
+	});
+	return { ...f, entered: entered.promise, release, checks: () => checks };
+}
+
+for (const loss of ["room", "login"]) {
+	test(`the second access pass still sees ${loss} loss during initial admission`, async () => {
+		const f = await pausedPress(1);
+		const pending = f.claim();
+		try {
+			expect(await Promise.race([f.entered, pending])).toBe("checking");
+			if (loss === "room") f.state.allowed = false;
+			else f.viewer.principal.disabled = true;
+		} finally {
+			f.release.resolve(true);
+		}
+		expect(await pending).toBeUndefined();
+		expect(f.calls).toEqual([]);
+		expect(f.state.closes).toBe(0);
+	});
+}
+
+for (const loss of [
+	"room",
+	"gate",
+	"login",
+	"role",
+	"source",
+	"denial",
+	"error",
+]) {
+	test(`a ${loss} veto during the final admission leaves the card unanswered`, async () => {
+		const f = await pausedPress(2);
+		let signedOut = false;
+		f.admission.session = "session";
+		f.admission.watchSession = () => ({
+			veto: () => signedOut,
+			close: () => {},
+		});
+		const pending = f.claim();
+		try {
+			expect(await Promise.race([f.entered, pending])).toBe("checking");
+			if (loss === "room") await f.access.forget({ room: ROOM });
+			if (loss === "gate") f.gate.changed(f.who.principalId);
+			if (loss === "login") signedOut = true;
+			if (loss === "role") f.viewer.roles.length = 0;
+			if (loss === "source") f.state.current = false;
+			if (loss === "error") f.release.reject(new Error("lookup failed"));
+		} finally {
+			f.release.resolve(loss !== "denial");
+		}
+		expect(await pending).toBeUndefined();
+		expect(f.calls).toEqual([]);
+		expect(f.state.closes).toBe(0);
+		signedOut = false;
+		f.viewer.roles = ["read"];
+		f.state.current = true;
+		expect(await f.read()).toMatchObject({
+			revision: 1,
+			generation: f.command.generation,
+		});
+	});
+}
+
+test("an invalid decision cannot ask for admission; a native winner cannot be claimed twice", async () => {
+	const f = await pausedPress(2);
+	for (const change of [
+		{ generation: "old" },
+		{ revision: 2 },
+		{ requestId: "bad" },
+	]) {
+		expect(
+			await f.source.decide(f.admission, { ...f.command, ...change }),
+		).toBeUndefined();
+	}
+	expect(f.checks()).toBe(0);
+	const pending = f.claim();
+	try {
+		expect(await Promise.race([f.entered, pending])).toBe("checking");
+		expect(await f.native()).toBeUndefined();
+	} finally {
+		f.release.resolve(true);
+	}
+	const receipt = await pending;
+	expect(receipt).toMatchObject({ outcome: "approved" });
+	expect(receipt?.requestId).toBeUndefined();
+	expect(await f.claim()).toEqual(receipt);
+	expect(await f.result).toBe("approved");
+	expect(f.calls).toEqual([f.who.speakerId, f.command.ref]);
+	expect(f.state.closes).toBe(1);
+});
+
+test("a card can expire during final admission before its timer fires", async () => {
+	jest.useFakeTimers();
+	try {
+		const f = await pausedPress(2);
+		const pending = f.claim();
+		try {
+			expect(await Promise.race([f.entered, pending])).toBe("checking");
+			jest.setSystemTime(Date.now() + 24 * 3_600_000);
+		} finally {
+			f.release.resolve(true);
+		}
+		expect(await pending).toMatchObject({ outcome: "expired" });
+		expect(await f.result).toBe("expired");
+		expect(f.calls).toEqual([]);
+		expect(f.state.closes).toBe(1);
+	} finally {
+		jest.useRealTimers();
+	}
+});
 
 for (const revoke of ["room", "role"]) {
 	test(`managed decisions never spend a warmed native read after ${revoke} revocation`, async () => {

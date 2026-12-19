@@ -59,4 +59,16 @@ export interface IdentityService {
 	 * IdentityError for text that is no identity.
 	 */
 	principalOf(identity: string): Promise<string | undefined>;
+	/**
+	 * Watch this host for a principal being disabled, their tier being revoked, or
+	 * their login being unlinked. Give the `<provider>:<subject>` for a lasting tier,
+	 * or the contact's facts (including its surface) when the rules can also give it.
+	 * Start before rechecking the login. `veto` only reports revocations since then,
+	 * never grants access. Close in `finally`.
+	 */
+	watchRevocations?(
+		principalId: string,
+		login: string | ActorFacts,
+		tier: Tier,
+	): { veto(): boolean; close(): void };
 }

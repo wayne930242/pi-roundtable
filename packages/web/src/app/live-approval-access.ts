@@ -1,7 +1,8 @@
 import { type ChannelKey, SYSTEM_PRINCIPAL } from "pi-roundtable";
 import type { Authenticated, Authenticator } from "../auth/authenticator.ts";
 import { Gate } from "../gate.ts";
-import type { WebAppRegistry } from "../web-app.ts";
+import type { LoginWatch } from "../visitors.ts";
+import { viewerOf, type WebAppRegistry } from "../web-app.ts";
 import { cardViewer, sameCardViewer } from "./card-viewer.ts";
 import type { Answerer } from "./desk-types.ts";
 
@@ -27,6 +28,10 @@ export async function withLiveAccess<T>(
 	admission: LiveAdmission,
 	rooms: ReadonlySet<ChannelKey>,
 	use: (who: Answerer, readable: ReadonlySet<ChannelKey>) => T,
+	admit?: (
+		who: Answerer,
+		readable: ReadonlySet<ChannelKey>,
+	) => Promise<boolean>,
 ): Promise<T | undefined> {
 	const { who, session, expiresAt } = admission;
 	const { actor, principalId, speakerId } = who;
@@ -50,6 +55,7 @@ export async function withLiveAccess<T>(
 		? access.watchRead?.(principalId, hostRooms)
 		: undefined;
 	const login = admission.watchSession?.();
+	let identity: LoginWatch | undefined;
 	let changed = false;
 	const off = host.gate.onChanged((id) => {
 		if (id === principalId) changed = true;
@@ -65,7 +71,7 @@ export async function withLiveAccess<T>(
 		who.actor?.subject !== subject ||
 		who.principalId !== principalId ||
 		who.speakerId !== speakerId;
-	const veto = () => invalidated() || login?.veto();
+	const veto = () => invalidated() || login?.veto() || identity?.veto();
 	const identify = async () => {
 		const check = await host.authenticator.recheck({ actor, session });
 		if ("refusal" in check || veto()) return;
@@ -76,14 +82,18 @@ export async function withLiveAccess<T>(
 			visitor.speakerId !== speakerId
 		)
 			return;
-		return cardViewer(visitor);
+		return { check, viewer: cardViewer(visitor) };
 	};
 	try {
 		// The socket's upgrade deadline can be stale. The first recheck reads
 		// the original session's current limit before identify tests the watch.
 		if (invalidated()) return;
-		const viewer = await identify();
-		if (!viewer) return;
+		const initial = await identify();
+		if (!initial) return;
+		const { viewer } = initial;
+		// Pin the verified login before both passes. The last recheck can return
+		// a frozen copy that will not reflect a revocation during admission.
+		identity = initial.check.watchRevocations?.();
 		const readable = new Set(rooms);
 		for (let pass = 0; pass < 2; pass++) {
 			// Do not reuse the ordinary page gate's five-second memo.
@@ -101,15 +111,31 @@ export async function withLiveAccess<T>(
 				}),
 			);
 			const fresh = await identify();
-			if (!fresh || !sameCardViewer(viewer, fresh)) return;
+			if (!fresh || !sameCardViewer(viewer, fresh.viewer)) return;
+			// The second pass catches access lost during the first admission.
+			// Admit again last: the login lookup itself can outlive a new reservation.
+			if (admit) {
+				if (veto() || !(await admit(viewer, readable))) return;
+				// The login can share mutable principal and role data with its caller.
+				const { visitor } = fresh.check;
+				if (
+					visitor.principal.disabled ||
+					!sameCardViewer(viewer, viewerOf(visitor))
+				)
+					return;
+			}
 		}
 		if (!veto()) return use({ ...viewer, actor }, readable);
 	} catch {
 		// Failed lookups must not disclose the card or fall back to a native press.
 		return;
 	} finally {
-		off();
-		login?.close();
-		watch?.close();
+		try {
+			identity?.close();
+		} finally {
+			off();
+			login?.close();
+			watch?.close();
+		}
 	}
 }

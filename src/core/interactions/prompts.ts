@@ -112,6 +112,13 @@ export interface ApprovalOptions {
 	 */
 	speakerOnly?: boolean;
 	/**
+	 * For a Yes while the turn is waiting, check the actual approver after the audience check,
+	 * before reporting or recording approval. Only `true` admits that press, and only if the same
+	 * card is still waiting. Failure leaves it unanswered. This grants nothing; still report the
+	 * approver and prompt on success. After grace use `PromptWait.approveLate` instead.
+	 */
+	admitNow?(by: ApprovedBy | undefined): Promise<boolean>;
+	/**
 	 * Called with who approved the call, before the approval resolves `approved`; not called for a
 	 * refusal, or by a surface that does not know who answered.
 	 */

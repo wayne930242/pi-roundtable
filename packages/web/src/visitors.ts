@@ -21,19 +21,48 @@ export interface Visitor {
 	roles: readonly string[];
 }
 
+export type LoginWatch = ReturnType<
+	NonNullable<IdentityService["watchRevocations"]>
+>;
+
+export interface VerifiedVisitor {
+	visitor: Visitor;
+	/** Opened only by a caller that must hold a login across further checks. */
+	watchRevocations?(): LoginWatch;
+}
+
 /** The visitor of a request, or why it is refused, for the operator's log. */
-export type Identified = { visitor: Visitor } | { refusal: string };
+export type Identified = VerifiedVisitor | { refusal: string };
+
+function verified(
+	identity: Pick<IdentityService, "watchRevocations">,
+	visitor: Visitor,
+	facts?: ActorFacts,
+): VerifiedVisitor {
+	const watch = "watchRevocations" in identity && identity.watchRevocations;
+	if (!watch) return { visitor };
+	const { principal, speakerId, tier } = visitor;
+	return {
+		visitor,
+		watchRevocations: watch.bind(
+			identity,
+			principal.id,
+			facts ?? speakerId,
+			tier,
+		),
+	};
+}
 
 /** The reads of `IDENTITY` the console uses; none of them makes or changes a principal. */
 export type ConsoleIdentity = Pick<
 	IdentityService,
-	"principalOf" | "principal" | "tierOf" | "owners"
+	"principalOf" | "principal" | "tierOf" | "owners" | "watchRevocations"
 >;
 
 /** The reads (and the one first-contact write) of `IDENTITY` that admitting members uses. */
 export type AccessIdentity = Pick<
 	IdentityService,
-	"principalOf" | "principal" | "peek" | "resolve"
+	"principalOf" | "principal" | "peek" | "resolve" | "watchRevocations"
 >;
 
 export interface VisitorOptions {
@@ -77,14 +106,12 @@ export function consoleVisitors(
 		const tier = await identity.tierOf(id);
 		if (tier !== "owner")
 			return { refusal: `principal ${id} holds no owner role` };
-		return {
-			visitor: {
-				principal,
-				tier,
-				speakerId: actor ? `${actor.provider}:${actor.subject}` : id,
-				roles: actor?.roles ?? [],
-			},
-		};
+		return verified(identity, {
+			principal,
+			tier,
+			speakerId: actor ? `${actor.provider}:${actor.subject}` : id,
+			roles: actor?.roles ?? [],
+		});
 	};
 
 	return async (actor) => {
@@ -165,13 +192,15 @@ export function accessVisitors(
 		if (!principal) return { refusal: "the principal is gone" };
 		if (principal.disabled)
 			return { refusal: `principal ${principal.id} is disabled` };
-		return {
-			visitor: {
+		return verified(
+			identity,
+			{
 				principal,
 				tier: speaker.tier,
 				speakerId: named,
 				roles: actor.roles ?? [],
 			},
-		};
+			facts,
+		);
 	};
 }

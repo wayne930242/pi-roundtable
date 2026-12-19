@@ -47,6 +47,10 @@ export function identityView(
 			frozenCopy(await service.speakerFor(principalId, tier)),
 		owners: async () => frozenCopy(await service.owners()),
 		principalOf: (identity) => service.principalOf(identity),
+		...("watchRevocations" in service &&
+			service.watchRevocations && {
+				watchRevocations: service.watchRevocations.bind(service),
+			}),
 	} satisfies IdentityService);
 	assessors.set(view, service);
 	const legacy = service.principalOfLegacyId?.bind(service);

@@ -528,10 +528,22 @@ describeDb("the identity plugin", () => {
 				"roles",
 				"speakerFor",
 				"tierOf",
+				"watchRevocations",
 			].sort(),
 		);
 		expect(Object.isFrozen(identity)).toBe(true);
 		expect("store" in identity).toBe(false);
+		const watch = identity.watchRevocations?.(
+			OWNER,
+			`discord:${OWNER}`,
+			"owner",
+		);
+		if (!watch) throw new Error("missing revocation watch");
+		expect(Object.isFrozen(watch)).toBe(true);
+		expect(Object.keys(watch).sort()).toEqual(["close", "veto"]);
+		expect(watch.veto()).toBe(false);
+		watch.close();
+		expect(watch.veto()).toBe(true);
 		expect(await identity.principal(OWNER)).toMatchObject({
 			id: OWNER,
 			displayName: "Ada",

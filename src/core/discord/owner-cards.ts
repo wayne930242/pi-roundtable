@@ -182,6 +182,7 @@ export class OwnerCards implements InteractionModule {
 									},
 								}
 							: {}),
+						admitNow: options?.admitNow?.bind(options),
 						approved: (by: Answerer, prompt: string) => {
 							if (by.approver) options?.approvedBy?.(by.approver);
 							options?.approvedPrompt?.(prompt);
@@ -272,6 +273,7 @@ export class OwnerCards implements InteractionModule {
 					? setTimeout(() => {
 							if (!this.#open.has(id)) return;
 							late = true;
+							delete open.admitNow;
 							if (wait.approveLate)
 								open.approveLate = lateApproval(open, id, wait.approveLate);
 							signal?.removeEventListener("abort", abort);
@@ -283,6 +285,7 @@ export class OwnerCards implements InteractionModule {
 			card.supersede?.addEventListener("abort", withdraw, { once: true });
 			const open: OpenCard = {
 				view,
+				admitNow: card.admitNow,
 				isOpen: () => this.#open.has(id),
 				touch: () => {
 					if (late || !this.#open.has(id)) return;
