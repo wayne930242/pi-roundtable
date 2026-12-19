@@ -1,5 +1,17 @@
 import type { AppSocket } from "./sockets.ts";
 
+// A pending subscribe can outlive an unsubscribe, even before the socket has
+// any membership to remove. A later attempt on the same socket is distinct.
+const joining = new WeakMap<AppSocket, Map<string, symbol>>();
+
+export function beginRoomJoin(connection: AppSocket, room: string) {
+	const rooms = joining.get(connection) ?? new Map<string, symbol>();
+	joining.set(connection, rooms);
+	const attempt = Symbol();
+	rooms.set(room, attempt);
+	return () => rooms.get(room) === attempt && rooms.delete(room);
+}
+
 interface Refresh {
 	complete(allowed: boolean): void;
 	waiting: ((allowed: boolean) => void)[];
@@ -26,6 +38,8 @@ export function holdRoom(connection: AppSocket, room: string) {
 }
 
 export function dropRoom(connection: AppSocket, room?: string): void {
+	if (room !== undefined) joining.get(connection)?.delete(room);
+	else joining.get(connection)?.clear();
 	const rooms = pending.get(connection);
 	if (!rooms) return;
 	if (room !== undefined) rooms.get(room)?.complete(false);

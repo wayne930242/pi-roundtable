@@ -4,7 +4,7 @@ import {
 	MAX_MESSAGE_CHARS,
 	type RefusalCode,
 } from "../api-types.ts";
-import { dropRoom } from "../app/room-delivery.ts";
+import { beginRoomJoin, dropRoom } from "../app/room-delivery.ts";
 import type { AppSocket, Audience } from "../app/sockets.ts";
 import type {
 	ActionResult,
@@ -137,7 +137,16 @@ export function installFrames(ctx: HostContext): void {
 				connection.subscriptions.size >= MAX_SUBSCRIPTIONS
 			)
 				return refuse("not_accepted");
-			if (!(await ctx.access.read(viewer, asRoom(frame.room))))
+			const finish = beginRoomJoin(connection, frame.room);
+			let allowed: boolean;
+			try {
+				allowed = await ctx.access.read(viewer, asRoom(frame.room));
+			} catch (error) {
+				finish();
+				throw error;
+			}
+			if (!finish()) return;
+			if (!allowed || !ctx.access.readNow(connection, frame.room))
 				return refuse("unknown_room");
 			connection.subscriptions.add(frame.room);
 			// A card that opened before the reader came is theirs to see, once they may read the room.

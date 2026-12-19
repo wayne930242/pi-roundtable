@@ -196,6 +196,7 @@ export class HostAccess implements HostRoomAccess {
 								if (!current || entry?.access) return;
 								// The person lost the room: stop following it and tell their page.
 								if (!connection.subscriptions.delete(room)) return;
+								dropRoom(connection, room);
 								if (connection.focus === room) connection.focus = undefined;
 								this.#options.revoked?.(connection, room);
 							},
