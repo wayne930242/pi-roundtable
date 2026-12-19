@@ -1,0 +1,49 @@
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks Exclusive or NoClosedEffect or NoClosedOffer or OneClose
+    lg1: Path to the Exclusive or NoClosedEffect or NoClosedOffer or OneClose bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Origin holds prompts / closes 0
+  s1: Publication committed / closes 0
+  s2: Published and refreshing / two owners / closes 0
+  s3: Published and refreshing / discard / closes 1
+  s4: Refresh complete / closes 0
+  s5: Refresh complete / discard / closes 0
+  s6: Refresh complete / discard / closes 1
+  s7: Card listed / discard / closes 0
+  s8: Card listed / discard / closes 1
+  s9: Released / discard / closes 1
+  s10: Released / discard / closes 2
+  s11: Tool ran / discard / closes 1
+  s12: Tool ran / discard / closes 2 / ran after close
+  s13: Released / discard / closes 2 / ran after close
+  [*] --> s0
+  s0 --> s1: Commit live prompts
+  s1 --> s2: Bind native prompt
+  s2 --> s3: Discard origin
+  s2 --> s4: Return from publication
+  s3 --> s6: Return from publication
+  s4 --> s5: Discard origin
+  s5 --> s7: List cards
+  s6 --> s8: List cards
+  s7 --> s9: Dispose remaining prompts
+  s7 --> s11: Approve the listed card
+  s8 --> s10: Dispose remaining prompts
+  s8 --> s12: Approve the listed card
+  s11 --> s9: Dispose remaining prompts
+  s12 --> s13: Dispose remaining prompts
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 breaks
+  class s2 bugPath
+  class s3 bugPath
+  class s6 bugPath
+  class s8 breaks
+  class s8 bugPath
+  class s10 breaks
+  class s12 breaks
+  class s12 bugPath
+  class s13 breaks

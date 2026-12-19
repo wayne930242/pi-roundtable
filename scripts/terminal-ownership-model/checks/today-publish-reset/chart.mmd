@@ -1,0 +1,39 @@
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks Exclusive or OneClose
+    lg1: Path to the Exclusive or OneClose bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Origin holds prompts / closes 0
+  s1: Publication committed / closes 0
+  s2: Published and refreshing / two owners / closes 0
+  s3: Published and refreshing / reset / closes 2
+  s4: Refresh complete / closes 0
+  s5: Refresh complete / reset / closes 1
+  s6: Refresh complete / reset / closes 2
+  s7: No card / reset / closes 1
+  s8: No card / reset / closes 2
+  s9: Released / reset / closes 1
+  s10: Released / reset / closes 2
+  [*] --> s0
+  s0 --> s1: Commit live prompts
+  s1 --> s2: Bind native prompt
+  s2 --> s3: Reset session
+  s2 --> s4: Return from publication
+  s3 --> s6: Return from publication
+  s4 --> s5: Reset session
+  s5 --> s7: List cards
+  s6 --> s8: List cards
+  s7 --> s9: Dispose remaining prompts
+  s8 --> s10: Dispose remaining prompts
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 breaks
+  class s2 bugPath
+  class s3 breaks
+  class s3 bugPath
+  class s6 breaks
+  class s8 breaks
+  class s10 breaks

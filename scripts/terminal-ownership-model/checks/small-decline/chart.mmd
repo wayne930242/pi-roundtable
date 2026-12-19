@@ -1,0 +1,9 @@
+stateDiagram-v2
+  s0: Awaiting decision
+  s1: declined / reply pending / callbacks 0
+  s2: declined / confirmed / close sent withdrawal / callbacks 1
+  s3: declined / confirmed / close sent withdrawal / repeated / callbacks 1
+  [*] --> s0
+  s0 --> s1: Commit decline
+  s1 --> s2: Receive commit reply
+  s2 --> s3: Repeat decision

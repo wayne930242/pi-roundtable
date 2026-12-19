@@ -1,0 +1,18 @@
+stateDiagram-v2
+  s0: Origin holds prompts / closes 0
+  s1: Publication committed / closes 0
+  s2: Published and refreshing / closes 0
+  s3: Published and refreshing / reset / closes 1
+  s4: Refresh complete / closes 0
+  s5: Refresh complete / reset / closes 1
+  s6: No card / reset / closes 1
+  s7: Released / reset / closes 1
+  [*] --> s0
+  s0 --> s1: Commit live prompts
+  s1 --> s2: Bind native prompt
+  s2 --> s3: Reset session
+  s2 --> s4: Return from publication
+  s3 --> s5: Return from publication
+  s4 --> s5: Reset session
+  s5 --> s6: List cards
+  s6 --> s7: Dispose remaining prompts

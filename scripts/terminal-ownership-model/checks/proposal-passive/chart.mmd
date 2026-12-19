@@ -1,0 +1,29 @@
+stateDiagram-v2
+  s0: Awaiting decision
+  s1: cancelled / reply pending / callbacks 0
+  s2: declined / reply pending / callbacks 0
+  s3: Decline rolled back
+  s4: cancelled / confirmed / callbacks 0
+  s5: cancelled / reply pending / early read / callbacks 0
+  s6: declined / confirmed / callbacks 1
+  s7: declined / reply pending / early read / callbacks 0
+  s8: cancelled / confirmed / early read / callbacks 0
+  s9: declined / confirmed / early read / callbacks 1
+  s10: cancelled / confirmed / repeated / callbacks 0
+  s11: declined / confirmed / repeated / callbacks 1
+  s12: cancelled / confirmed / early read / repeated / callbacks 0
+  s13: declined / confirmed / early read / repeated / callbacks 1
+  [*] --> s0
+  s0 --> s1: Commit cancellation
+  s0 --> s2: Commit decline
+  s0 --> s3: Roll back decline
+  s1 --> s4: Receive commit reply
+  s1 --> s5: Read receipt
+  s2 --> s6: Receive commit reply
+  s2 --> s7: Read receipt
+  s4 --> s10: Repeat decision
+  s5 --> s8: Receive commit reply
+  s6 --> s11: Repeat decision
+  s7 --> s9: Receive commit reply
+  s8 --> s12: Repeat decision
+  s9 --> s13: Repeat decision

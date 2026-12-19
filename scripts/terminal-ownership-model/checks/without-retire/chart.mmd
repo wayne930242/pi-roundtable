@@ -1,0 +1,170 @@
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks Independent or TerminalReceipt
+    lg1: Path to the Independent or TerminalReceipt bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Approval pending / pinned
+  s1: Approval rolled back / free
+  s2: Approved before attachment / queued / pinned
+  s3: Approved before attachment / queued / pinned / Stop rejected
+  s4: Approved before attachment / stopped / pinned / reply pending
+  s5: In the queue / queued / pinned
+  s6: Approved before attachment / stopped / pinned / abort sent
+  s7: Approved before attachment / stopped / pinned / signalled / reply pending / owner retry
+  s8: Approved before attachment / stopped / pinned / reply pending / peer refused
+  s9: In the queue / queued / pinned / Stop rejected
+  s10: In the queue / stopped / pinned / reply pending
+  s11: Approved before attachment / stopped / pinned / signalled / answered
+  s12: Approved before attachment / stopped / pinned / abort sent / owner retry
+  s13: Approved before attachment / stopped / pinned / abort sent / peer refused
+  s14: Approved before attachment / stopped / pinned / signalled / reply pending / owner retry / peer refused
+  s15: In the queue / stopped / pinned / abort sent
+  s16: In the queue / stopped / pinned / signalled / reply pending / owner retry
+  s17: In the queue / stopped / pinned / reply pending / peer refused
+  s18: Approved before attachment / stopped / pinned / signalled / answered / owner retry
+  s19: Approved before attachment / stopped / pinned / signalled / answered / peer refused
+  s20: Approved before attachment / stopped / pinned / abort sent / owner retry / peer refused
+  s21: In the queue / stopped / pinned / signalled / answered
+  s22: Queue returned / stopped / pinned / abort sent
+  s23: In the queue / stopped / pinned / abort sent / owner retry
+  s24: In the queue / stopped / pinned / abort sent / peer refused
+  s25: Queue returned / stopped / pinned / signalled / reply pending / owner retry
+  s26: In the queue / stopped / pinned / signalled / reply pending / owner retry / peer refused
+  s27: Retired / stopped / free / abort sent / queue resumed
+  s28: Retired / stopped / free / signalled / reply pending / owner retry / queue resumed
+  s29: Approved before attachment / stopped / pinned / signalled / answered / owner retry / peer refused
+  s30: In the queue / stopped / pinned / signalled / answered / no terminal receipt
+  s31: Queue returned / stopped / pinned / signalled / answered
+  s32: In the queue / stopped / pinned / signalled / answered / owner retry
+  s33: In the queue / stopped / pinned / signalled / answered / peer refused
+  s34: Queue returned / stopped / pinned / abort sent / owner retry
+  s35: Queue returned / stopped / pinned / abort sent / peer refused
+  s36: In the queue / stopped / pinned / abort sent / owner retry / peer refused
+  s37: Queue returned / stopped / pinned / signalled / reply pending / owner retry / peer refused
+  s38: Retired / stopped / free / signalled / answered / queue resumed
+  s39: Retired / stopped / free / abort sent / owner retry / queue resumed
+  s40: Retired / stopped / free / abort sent / peer refused / queue resumed
+  s41: Retired / stopped / free / signalled / reply pending / owner retry / peer refused / queue resumed
+  s42: Queue returned / stopped / pinned / signalled / answered / no terminal receipt
+  s43: In the queue / stopped / pinned / signalled / answered / owner retry / no terminal receipt
+  s44: Queue returned / stopped / pinned / signalled / answered / owner retry
+  s45: Queue returned / stopped / pinned / signalled / answered / peer refused
+  s46: In the queue / stopped / pinned / signalled / answered / owner retry / peer refused
+  s47: Queue returned / stopped / pinned / abort sent / owner retry / peer refused
+  s48: Retired / stopped / free / signalled / answered / no terminal receipt / queue resumed
+  s49: Retired / stopped / free / signalled / answered / owner retry / queue resumed
+  s50: Retired / stopped / free / signalled / answered / peer has receipt / queue resumed
+  s51: Retired / stopped / free / signalled / answered / peer refused / queue resumed
+  s52: Retired / stopped / free / abort sent / owner retry / peer refused / queue resumed
+  s53: Queue returned / stopped / pinned / signalled / answered / owner retry / no terminal receipt
+  s54: Queue returned / stopped / pinned / signalled / answered / owner retry / peer refused
+  s55: Retired / stopped / free / signalled / answered / owner retry / no terminal receipt / queue resumed
+  s56: Retired / stopped / free / signalled / answered / owner retry / peer has receipt / queue resumed
+  s57: Retired / stopped / free / signalled / answered / owner retry / peer refused / queue resumed
+  [*] --> s0
+  s0 --> s1: Reject approval at commit
+  s0 --> s2: Approve
+  s2 --> s3: Roll back Stop
+  s2 --> s4: Commit Stop
+  s2 --> s5: Hand off to queue
+  s3 --> s9: Hand off to queue
+  s4 --> s6: Deliver abort
+  s4 --> s7: Owner retries Stop
+  s4 --> s8: Peer retries before signal
+  s4 --> s10: Hand off to queue
+  s5 --> s9: Roll back Stop
+  s5 --> s10: Commit Stop
+  s6 --> s11: Return to caller
+  s6 --> s15: Hand off to queue
+  s7 --> s12: Deliver abort
+  s7 --> s16: Hand off to queue
+  s8 --> s13: Deliver abort
+  s8 --> s14: Owner retries Stop
+  s8 --> s17: Hand off to queue
+  s10 --> s15: Deliver abort
+  s10 --> s16: Owner retries Stop
+  s10 --> s17: Peer retries before signal
+  s11 --> s21: Hand off to queue
+  s12 --> s18: Return to caller
+  s12 --> s23: Hand off to queue
+  s13 --> s19: Return to caller
+  s13 --> s24: Hand off to queue
+  s14 --> s20: Deliver abort
+  s14 --> s26: Hand off to queue
+  s15 --> s21: Return to caller
+  s15 --> s22: Let queue resume
+  s16 --> s23: Deliver abort
+  s16 --> s25: Let queue resume
+  s17 --> s24: Deliver abort
+  s17 --> s26: Owner retries Stop
+  s18 --> s32: Hand off to queue
+  s19 --> s33: Hand off to queue
+  s20 --> s29: Return to caller
+  s20 --> s36: Hand off to queue
+  s21 --> s30: Peer retries after cleanup
+  s21 --> s31: Let queue resume
+  s22 --> s27: Release waiting pin
+  s22 --> s31: Return to caller
+  s23 --> s32: Return to caller
+  s23 --> s34: Let queue resume
+  s24 --> s33: Return to caller
+  s24 --> s35: Let queue resume
+  s25 --> s28: Release waiting pin
+  s25 --> s34: Deliver abort
+  s26 --> s36: Deliver abort
+  s26 --> s37: Let queue resume
+  s27 --> s38: Return to caller
+  s28 --> s39: Deliver abort
+  s29 --> s46: Hand off to queue
+  s30 --> s42: Let queue resume
+  s31 --> s38: Release waiting pin
+  s32 --> s43: Peer retries after cleanup
+  s32 --> s44: Let queue resume
+  s33 --> s30: Peer retries after cleanup
+  s33 --> s45: Let queue resume
+  s34 --> s39: Release waiting pin
+  s34 --> s44: Return to caller
+  s35 --> s40: Release waiting pin
+  s35 --> s45: Return to caller
+  s36 --> s46: Return to caller
+  s36 --> s47: Let queue resume
+  s37 --> s41: Release waiting pin
+  s37 --> s47: Deliver abort
+  s38 --> s50: Peer retries after cleanup
+  s39 --> s49: Return to caller
+  s40 --> s51: Return to caller
+  s41 --> s52: Deliver abort
+  s42 --> s48: Release waiting pin
+  s43 --> s53: Let queue resume
+  s44 --> s49: Release waiting pin
+  s45 --> s51: Release waiting pin
+  s46 --> s43: Peer retries after cleanup
+  s46 --> s54: Let queue resume
+  s47 --> s52: Release waiting pin
+  s47 --> s54: Return to caller
+  s49 --> s56: Peer retries after cleanup
+  s51 --> s50: Peer retries after cleanup
+  s52 --> s57: Return to caller
+  s53 --> s55: Release waiting pin
+  s54 --> s57: Release waiting pin
+  s57 --> s56: Peer retries after cleanup
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s2 bugPath
+  class s5 bugPath
+  class s10 bugPath
+  class s15 bugPath
+  class s21 breaks
+  class s21 bugPath
+  class s30 breaks
+  class s30 bugPath
+  class s32 breaks
+  class s33 breaks
+  class s42 breaks
+  class s43 breaks
+  class s46 breaks
+  class s48 breaks
+  class s53 breaks
+  class s55 breaks

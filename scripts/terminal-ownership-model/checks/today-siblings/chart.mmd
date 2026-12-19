@@ -1,0 +1,97 @@
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks Exclusive or NoClosedEffect or NoClosedOffer or OneClose
+    lg1: Path to the Exclusive or NoClosedEffect or NoClosedOffer or OneClose bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Origin holds prompts / closes 0 and 0
+  s1: Publication committed / closes 0 and 0
+  s2: Origin holds prompts / sibling withdrawn / closes 0 and 0
+  s3: Discarded before publication / closes 1 and 1
+  s4: Publication rolled back / closes 1 and 1
+  s5: Publication committed / sibling withdrawn / closes 0 and 0
+  s6: Published and refreshing / two owners / closes 0 and 0
+  s7: Discarded before publication / sibling withdrawn / closes 1 and 1
+  s8: Publication rolled back / sibling withdrawn / closes 1 and 1
+  s9: Published and refreshing / two owners / sibling withdrawn / closes 0 and 1
+  s10: Published and refreshing / discard / closes 1 and 1
+  s11: Refresh complete / closes 0 and 0
+  s12: Published and refreshing / discard / sibling withdrawn / closes 1 and 2
+  s13: Refresh complete / sibling withdrawn / closes 0 and 1
+  s14: Refresh complete / discard / closes 0 and 0
+  s15: Refresh complete / discard / closes 1 and 1
+  s16: Card listed / discard / closes 0 and 0
+  s17: Card listed / discard / closes 1 and 1
+  s18: Refresh complete / discard / sibling withdrawn / closes 0 and 1
+  s19: Refresh complete / discard / sibling withdrawn / closes 1 and 2
+  s20: Released / discard / closes 1 and 1
+  s21: Released / discard / closes 2 and 2
+  s22: Card listed / discard / sibling withdrawn / closes 0 and 1
+  s23: Card listed / discard / sibling withdrawn / closes 1 and 2
+  s24: Tool ran / discard / closes 1 and 0
+  s25: Tool ran / discard / closes 2 and 1 / ran after close
+  s26: Released / discard / closes 2 and 2 / ran after close
+  s27: Released / discard / sibling withdrawn / closes 1 and 1
+  s28: Released / discard / sibling withdrawn / closes 2 and 2
+  s29: Tool ran / discard / sibling withdrawn / closes 1 and 1
+  s30: Tool ran / discard / sibling withdrawn / closes 2 and 2 / ran after close
+  s31: Released / discard / sibling withdrawn / closes 2 and 2 / ran after close
+  [*] --> s0
+  s0 --> s1: Commit live prompts
+  s0 --> s2: Withdraw second prompt
+  s0 --> s3: Discard staged turn
+  s0 --> s4: Reject publication at commit
+  s1 --> s6: Bind native prompt
+  s2 --> s5: Commit live prompts
+  s2 --> s7: Discard staged turn
+  s2 --> s8: Reject publication at commit
+  s5 --> s9: Bind native prompt
+  s6 --> s10: Discard origin
+  s6 --> s11: Return from publication
+  s9 --> s12: Discard origin
+  s9 --> s13: Return from publication
+  s10 --> s15: Return from publication
+  s11 --> s14: Discard origin
+  s12 --> s19: Return from publication
+  s13 --> s18: Discard origin
+  s14 --> s16: List cards
+  s15 --> s17: List cards
+  s16 --> s20: Dispose remaining prompts
+  s16 --> s24: Approve the listed card
+  s17 --> s21: Dispose remaining prompts
+  s17 --> s25: Approve the listed card
+  s18 --> s22: List cards
+  s19 --> s23: List cards
+  s22 --> s27: Dispose remaining prompts
+  s22 --> s29: Approve the listed card
+  s23 --> s28: Dispose remaining prompts
+  s23 --> s30: Approve the listed card
+  s24 --> s20: Dispose remaining prompts
+  s25 --> s26: Dispose remaining prompts
+  s29 --> s27: Dispose remaining prompts
+  s30 --> s31: Dispose remaining prompts
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s5 bugPath
+  class s6 breaks
+  class s6 bugPath
+  class s9 breaks
+  class s9 bugPath
+  class s10 bugPath
+  class s12 breaks
+  class s12 bugPath
+  class s15 bugPath
+  class s17 breaks
+  class s17 bugPath
+  class s19 breaks
+  class s21 breaks
+  class s23 breaks
+  class s25 breaks
+  class s25 bugPath
+  class s26 breaks
+  class s28 breaks
+  class s30 breaks
+  class s31 breaks

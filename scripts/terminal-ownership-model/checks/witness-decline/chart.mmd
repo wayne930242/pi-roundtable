@@ -1,0 +1,50 @@
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks NoConfirmedRepeat or NoObserverFirst or NoRollback or NoSilentStop
+    lg1: Path to the NoConfirmedRepeat or NoObserverFirst or NoRollback or NoSilentStop bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Awaiting decision
+  s1: cancelled / reply pending / callbacks 0
+  s2: declined / reply pending / callbacks 0
+  s3: Decline rolled back
+  s4: cancelled / confirmed / close sent withdrawal / callbacks 0
+  s5: cancelled / reply pending / early read / close sent withdrawal / callbacks 0
+  s6: declined / confirmed / close sent withdrawal / callbacks 1
+  s7: declined / reply pending / early read / close sent withdrawal / callbacks 0
+  s8: cancelled / confirmed / early read / close sent withdrawal / callbacks 0
+  s9: declined / confirmed / early read / close sent withdrawal / callbacks 1
+  s10: cancelled / confirmed / close sent withdrawal / repeated / callbacks 0
+  s11: declined / confirmed / close sent withdrawal / repeated / callbacks 1
+  s12: cancelled / confirmed / early read / close sent withdrawal / repeated / callbacks 0
+  s13: declined / confirmed / early read / close sent withdrawal / repeated / callbacks 1
+  [*] --> s0
+  s0 --> s1: Commit cancellation
+  s0 --> s2: Commit decline
+  s0 --> s3: Roll back decline
+  s1 --> s4: Receive commit reply
+  s1 --> s5: Read receipt
+  s2 --> s6: Receive commit reply
+  s2 --> s7: Read receipt
+  s4 --> s10: Repeat decision
+  s5 --> s8: Receive commit reply
+  s6 --> s11: Repeat decision
+  s7 --> s9: Receive commit reply
+  s8 --> s12: Repeat decision
+  s9 --> s13: Repeat decision
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s3 breaks
+  class s3 bugPath
+  class s4 bugPath
+  class s7 breaks
+  class s7 bugPath
+  class s9 bugPath
+  class s10 breaks
+  class s10 bugPath
+  class s12 breaks
+  class s13 breaks
+  class s13 bugPath

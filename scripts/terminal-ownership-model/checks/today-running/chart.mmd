@@ -1,0 +1,37 @@
+stateDiagram-v2
+  s0: Approval pending / pinned
+  s1: Approval rolled back / free
+  s2: Approved before attachment / queued / pinned
+  s3: In the queue / queued / pinned
+  s4: Tool started / dispatched / pinned
+  s5: Tool started / dispatched / pinned / Stop rejected
+  s6: Tool started / stopping / pinned / reply pending
+  s7: Tool started / stopping / pinned / abort sent
+  s8: Tool started / stopping / pinned / signalled / reply pending / owner retry
+  s9: Tool settled / succeeded / pinned / Stop rejected
+  s10: Tool started / stopping / pinned / signalled / answered
+  s11: Tool started / stopping / pinned / abort sent / owner retry
+  s12: Tool settled / succeeded / free / Stop rejected
+  s13: Tool started / stopping / pinned / signalled / answered / owner retry
+  s14: Tool settled / stopped / pinned / signalled / answered
+  s15: Tool settled / stopped / free / signalled / answered
+  s16: Tool settled / stopped / pinned / signalled / answered / owner retry
+  s17: Tool settled / stopped / free / signalled / answered / owner retry
+  [*] --> s0
+  s0 --> s1: Reject approval at commit
+  s0 --> s2: Approve
+  s2 --> s3: Hand off to queue
+  s3 --> s4: Start tool
+  s4 --> s5: Roll back Stop
+  s4 --> s6: Commit Stop
+  s5 --> s9: Save result
+  s6 --> s7: Deliver abort
+  s6 --> s8: Owner retries Stop
+  s7 --> s10: Return to caller
+  s8 --> s11: Deliver abort
+  s9 --> s12: Release execution pin
+  s10 --> s14: Save result
+  s11 --> s13: Return to caller
+  s13 --> s16: Save result
+  s14 --> s15: Release execution pin
+  s16 --> s17: Release execution pin

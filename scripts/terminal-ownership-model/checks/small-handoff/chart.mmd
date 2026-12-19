@@ -1,0 +1,16 @@
+stateDiagram-v2
+  s0: Origin holds prompts / closes 0
+  s1: Publication committed / closes 0
+  s2: Published and refreshing / closes 0
+  s3: Refresh complete / closes 0
+  s4: Card listed / closes 0
+  s5: Released / closes 1
+  s6: Tool ran / closes 1
+  [*] --> s0
+  s0 --> s1: Commit live prompts
+  s1 --> s2: Bind native prompt
+  s2 --> s3: Return from publication
+  s3 --> s4: List cards
+  s4 --> s5: Dispose remaining prompts
+  s4 --> s6: Approve the listed card
+  s6 --> s5: Dispose remaining prompts

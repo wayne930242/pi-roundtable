@@ -1,0 +1,30 @@
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks OneClose
+    lg1: Path to the OneClose bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Origin holds prompts / closes 0 and 0
+  s1: Publication committed / closes 0 and 0
+  s2: Origin holds prompts / sibling withdrawn / closes 0 and 0
+  s3: Publication committed / sibling withdrawn / closes 0 and 0
+  s4: Discarded before reply / discard / closes 1 and 1
+  s5: Discarded before reply / discard / sibling withdrawn / closes 1 and 1
+  s6: Unbound rows withdrawn / discard / closes 1 and 1
+  s7: Unbound rows withdrawn / discard / sibling withdrawn / closes 1 and 2
+  [*] --> s0
+  s0 --> s1: Commit live prompts
+  s0 --> s2: Withdraw second prompt
+  s1 --> s4: Discard while awaiting reply
+  s2 --> s3: Commit live prompts
+  s3 --> s5: Discard while awaiting reply
+  s4 --> s6: Handle publication reply
+  s5 --> s7: Handle publication reply
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s5 bugPath
+  class s7 breaks
+  class s7 bugPath

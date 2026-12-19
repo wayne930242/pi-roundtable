@@ -1,0 +1,18 @@
+stateDiagram-v2
+  s0: Approval pending / pinned
+  s1: Approved before attachment / queued / pinned
+  s2: In the queue / queued / pinned
+  s3: In the queue / queued / pinned / signalled
+  s4: In the queue / withdrawn / pinned / signalled
+  s5: Retired / withdrawn / free / signalled
+  s6: Queue returned / withdrawn / pinned / signalled
+  s7: Retired / withdrawn / free / signalled / queue resumed
+  [*] --> s0
+  s0 --> s1: Approve
+  s1 --> s2: Hand off to queue
+  s2 --> s3: Abort the queue signal
+  s3 --> s4: Mark withdrawn
+  s4 --> s5: Release waiting pin
+  s4 --> s6: Let queue resume
+  s5 --> s7: Let queue resume
+  s6 --> s7: Release waiting pin

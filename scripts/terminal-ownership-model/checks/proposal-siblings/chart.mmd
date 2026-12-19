@@ -1,0 +1,49 @@
+stateDiagram-v2
+  s0: Origin holds prompts / closes 0 and 0
+  s1: Publication committed / closes 0 and 0
+  s2: Origin holds prompts / sibling withdrawn / closes 0 and 0
+  s3: Discarded before publication / closes 1 and 1
+  s4: Publication rolled back / closes 1 and 1
+  s5: Publication committed / sibling withdrawn / closes 0 and 0
+  s6: Discarded before publication / sibling withdrawn / closes 1 and 1
+  s7: Published and refreshing / closes 0 and 0
+  s8: Publication rolled back / sibling withdrawn / closes 1 and 1
+  s9: Published and refreshing / sibling withdrawn / closes 0 and 1
+  s10: Published and refreshing / discard / closes 0 and 0
+  s11: Refresh complete / closes 0 and 0
+  s12: Published and refreshing / discard / sibling withdrawn / closes 0 and 1
+  s13: Refresh complete / sibling withdrawn / closes 0 and 1
+  s14: Refresh complete / discard / closes 0 and 0
+  s15: Card listed / discard / closes 0 and 0
+  s16: Refresh complete / discard / sibling withdrawn / closes 0 and 1
+  s17: Released / discard / closes 1 and 1
+  s18: Card listed / discard / sibling withdrawn / closes 0 and 1
+  s19: Tool ran / discard / closes 1 and 0
+  s20: Released / discard / sibling withdrawn / closes 1 and 1
+  s21: Tool ran / discard / sibling withdrawn / closes 1 and 1
+  [*] --> s0
+  s0 --> s1: Commit live prompts
+  s0 --> s2: Withdraw second prompt
+  s0 --> s3: Discard staged turn
+  s0 --> s4: Reject publication at commit
+  s1 --> s7: Bind native prompt
+  s2 --> s5: Commit live prompts
+  s2 --> s6: Discard staged turn
+  s2 --> s8: Reject publication at commit
+  s5 --> s9: Bind native prompt
+  s7 --> s10: Discard origin
+  s7 --> s11: Return from publication
+  s9 --> s12: Discard origin
+  s9 --> s13: Return from publication
+  s10 --> s14: Return from publication
+  s11 --> s14: Discard origin
+  s12 --> s16: Return from publication
+  s13 --> s16: Discard origin
+  s14 --> s15: List cards
+  s15 --> s17: Dispose remaining prompts
+  s15 --> s19: Approve the listed card
+  s16 --> s18: List cards
+  s18 --> s20: Dispose remaining prompts
+  s18 --> s21: Approve the listed card
+  s19 --> s17: Dispose remaining prompts
+  s21 --> s20: Dispose remaining prompts

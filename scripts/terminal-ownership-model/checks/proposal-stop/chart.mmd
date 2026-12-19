@@ -1,0 +1,178 @@
+stateDiagram-v2
+  s0: Approval pending / pinned
+  s1: Approval rolled back / free
+  s2: Approved before attachment / queued / pinned
+  s3: Approved before attachment / queued / pinned / Stop rejected
+  s4: Approved before attachment / stopped / pinned / reply pending
+  s5: In the queue / queued / pinned
+  s6: Approved before attachment / stopped / pinned / abort sent
+  s7: Approved before attachment / stopped / pinned / signalled / reply pending / owner retry
+  s8: Approved before attachment / stopped / pinned / reply pending / peer refused
+  s9: In the queue / queued / pinned / Stop rejected
+  s10: In the queue / stopped / pinned / reply pending
+  s11: Approved before attachment / stopped / pinned / signalled / answered
+  s12: Approved before attachment / stopped / pinned / abort sent / owner retry
+  s13: Approved before attachment / stopped / pinned / abort sent / peer refused
+  s14: Approved before attachment / stopped / pinned / signalled / reply pending / owner retry / peer refused
+  s15: In the queue / stopped / pinned / abort sent
+  s16: In the queue / stopped / pinned / signalled / reply pending / owner retry
+  s17: In the queue / stopped / pinned / reply pending / peer refused
+  s18: Retired / stopped / free / abort sent
+  s19: Retired / stopped / free / signalled / reply pending / owner retry
+  s20: Approved before attachment / stopped / pinned / signalled / answered / owner retry
+  s21: Approved before attachment / stopped / pinned / signalled / answered / peer refused
+  s22: Approved before attachment / stopped / pinned / abort sent / owner retry / peer refused
+  s23: In the queue / stopped / pinned / signalled / answered
+  s24: Queue returned / stopped / pinned / abort sent
+  s25: In the queue / stopped / pinned / abort sent / owner retry
+  s26: In the queue / stopped / pinned / abort sent / peer refused
+  s27: Queue returned / stopped / pinned / signalled / reply pending / owner retry
+  s28: In the queue / stopped / pinned / signalled / reply pending / owner retry / peer refused
+  s29: Retired / stopped / free / signalled / answered
+  s30: Retired / stopped / free / abort sent / queue resumed
+  s31: Retired / stopped / free / abort sent / owner retry
+  s32: Retired / stopped / free / abort sent / peer refused
+  s33: Retired / stopped / free / signalled / reply pending / owner retry / queue resumed
+  s34: Retired / stopped / free / signalled / reply pending / owner retry / peer refused
+  s35: Approved before attachment / stopped / pinned / signalled / answered / owner retry / peer refused
+  s36: Queue returned / stopped / pinned / signalled / answered
+  s37: In the queue / stopped / pinned / signalled / answered / owner retry
+  s38: In the queue / stopped / pinned / signalled / answered / peer refused
+  s39: Queue returned / stopped / pinned / abort sent / owner retry
+  s40: Queue returned / stopped / pinned / abort sent / peer refused
+  s41: In the queue / stopped / pinned / abort sent / owner retry / peer refused
+  s42: Queue returned / stopped / pinned / signalled / reply pending / owner retry / peer refused
+  s43: Retired / stopped / free / signalled / answered / queue resumed
+  s44: Retired / stopped / free / signalled / answered / owner retry
+  s45: Retired / stopped / free / signalled / answered / peer has receipt
+  s46: Retired / stopped / free / signalled / answered / peer refused
+  s47: Retired / stopped / free / abort sent / owner retry / queue resumed
+  s48: Retired / stopped / free / abort sent / peer refused / queue resumed
+  s49: Retired / stopped / free / abort sent / owner retry / peer refused
+  s50: Retired / stopped / free / signalled / reply pending / owner retry / peer refused / queue resumed
+  s51: Queue returned / stopped / pinned / signalled / answered / owner retry
+  s52: Queue returned / stopped / pinned / signalled / answered / peer refused
+  s53: In the queue / stopped / pinned / signalled / answered / owner retry / peer refused
+  s54: Queue returned / stopped / pinned / abort sent / owner retry / peer refused
+  s55: Retired / stopped / free / signalled / answered / owner retry / queue resumed
+  s56: Retired / stopped / free / signalled / answered / peer has receipt / queue resumed after receipt
+  s57: Retired / stopped / free / signalled / answered / peer has receipt / queue resumed
+  s58: Retired / stopped / free / signalled / answered / owner retry / peer has receipt
+  s59: Retired / stopped / free / signalled / answered / peer refused / queue resumed
+  s60: Retired / stopped / free / signalled / answered / owner retry / peer refused
+  s61: Retired / stopped / free / abort sent / owner retry / peer refused / queue resumed
+  s62: Queue returned / stopped / pinned / signalled / answered / owner retry / peer refused
+  s63: Retired / stopped / free / signalled / answered / owner retry / peer has receipt / queue resumed after receipt
+  s64: Retired / stopped / free / signalled / answered / owner retry / peer has receipt / queue resumed
+  s65: Retired / stopped / free / signalled / answered / owner retry / peer refused / queue resumed
+  [*] --> s0
+  s0 --> s1: Reject approval at commit
+  s0 --> s2: Approve
+  s2 --> s3: Roll back Stop
+  s2 --> s4: Commit Stop
+  s2 --> s5: Hand off to queue
+  s3 --> s9: Hand off to queue
+  s4 --> s6: Deliver abort
+  s4 --> s7: Owner retries Stop
+  s4 --> s8: Peer retries before signal
+  s4 --> s10: Hand off to queue
+  s5 --> s9: Roll back Stop
+  s5 --> s10: Commit Stop
+  s6 --> s11: Return to caller
+  s6 --> s15: Hand off to queue
+  s7 --> s12: Deliver abort
+  s7 --> s16: Hand off to queue
+  s8 --> s13: Deliver abort
+  s8 --> s14: Owner retries Stop
+  s8 --> s17: Hand off to queue
+  s10 --> s15: Deliver abort
+  s10 --> s16: Owner retries Stop
+  s10 --> s17: Peer retries before signal
+  s11 --> s23: Hand off to queue
+  s12 --> s20: Return to caller
+  s12 --> s25: Hand off to queue
+  s13 --> s21: Return to caller
+  s13 --> s26: Hand off to queue
+  s14 --> s22: Deliver abort
+  s14 --> s28: Hand off to queue
+  s15 --> s18: Release waiting pin
+  s15 --> s23: Return to caller
+  s15 --> s24: Let queue resume
+  s16 --> s19: Release waiting pin
+  s16 --> s25: Deliver abort
+  s16 --> s27: Let queue resume
+  s17 --> s26: Deliver abort
+  s17 --> s28: Owner retries Stop
+  s18 --> s29: Return to caller
+  s18 --> s30: Let queue resume
+  s19 --> s31: Deliver abort
+  s19 --> s33: Let queue resume
+  s20 --> s37: Hand off to queue
+  s21 --> s38: Hand off to queue
+  s22 --> s35: Return to caller
+  s22 --> s41: Hand off to queue
+  s23 --> s29: Release waiting pin
+  s23 --> s36: Let queue resume
+  s24 --> s30: Release waiting pin
+  s24 --> s36: Return to caller
+  s25 --> s31: Release waiting pin
+  s25 --> s37: Return to caller
+  s25 --> s39: Let queue resume
+  s26 --> s32: Release waiting pin
+  s26 --> s38: Return to caller
+  s26 --> s40: Let queue resume
+  s27 --> s33: Release waiting pin
+  s27 --> s39: Deliver abort
+  s28 --> s34: Release waiting pin
+  s28 --> s41: Deliver abort
+  s28 --> s42: Let queue resume
+  s29 --> s43: Let queue resume
+  s29 --> s45: Peer retries after cleanup
+  s30 --> s43: Return to caller
+  s31 --> s44: Return to caller
+  s31 --> s47: Let queue resume
+  s32 --> s46: Return to caller
+  s32 --> s48: Let queue resume
+  s33 --> s47: Deliver abort
+  s34 --> s49: Deliver abort
+  s34 --> s50: Let queue resume
+  s35 --> s53: Hand off to queue
+  s36 --> s43: Release waiting pin
+  s37 --> s44: Release waiting pin
+  s37 --> s51: Let queue resume
+  s38 --> s46: Release waiting pin
+  s38 --> s52: Let queue resume
+  s39 --> s47: Release waiting pin
+  s39 --> s51: Return to caller
+  s40 --> s48: Release waiting pin
+  s40 --> s52: Return to caller
+  s41 --> s49: Release waiting pin
+  s41 --> s53: Return to caller
+  s41 --> s54: Let queue resume
+  s42 --> s50: Release waiting pin
+  s42 --> s54: Deliver abort
+  s43 --> s57: Peer retries after cleanup
+  s44 --> s55: Let queue resume
+  s44 --> s58: Peer retries after cleanup
+  s45 --> s56: Let queue resume
+  s46 --> s45: Peer retries after cleanup
+  s46 --> s59: Let queue resume
+  s47 --> s55: Return to caller
+  s48 --> s59: Return to caller
+  s49 --> s60: Return to caller
+  s49 --> s61: Let queue resume
+  s50 --> s61: Deliver abort
+  s51 --> s55: Release waiting pin
+  s52 --> s59: Release waiting pin
+  s53 --> s60: Release waiting pin
+  s53 --> s62: Let queue resume
+  s54 --> s61: Release waiting pin
+  s54 --> s62: Return to caller
+  s55 --> s64: Peer retries after cleanup
+  s58 --> s63: Let queue resume
+  s59 --> s57: Peer retries after cleanup
+  s60 --> s58: Peer retries after cleanup
+  s60 --> s65: Let queue resume
+  s61 --> s65: Return to caller
+  s62 --> s65: Release waiting pin
+  s65 --> s64: Peer retries after cleanup
