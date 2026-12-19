@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { describeDb } from "../testing/database.ts";
 import {
+	ada,
 	commitReplies,
 	managedFixture,
 	press,
@@ -183,7 +184,7 @@ describeDb("Stop commit and signal delivery", () => {
 		});
 });
 
-function native(f: Fixture, selfAbort = true) {
+function native(f: Fixture, selfAbort: boolean | "deferred" = true) {
 	const published = latch();
 	const records: {
 		local: AbortController;
@@ -206,7 +207,8 @@ function native(f: Fixture, selfAbort = true) {
 			},
 			close() {
 				record.closes++;
-				if (selfAbort) local.abort();
+				if (selfAbort === "deferred") queueMicrotask(() => local.abort());
+				else if (selfAbort) local.abort();
 			},
 		};
 	};
@@ -313,6 +315,90 @@ describeDb("native prompt ownership", () => {
 			required(records[0]).keys,
 		);
 	});
+	for (const scenario of ["refresh", "later sibling", "peer cancellation"])
+		test(`rejected post-commit withdrawal: ${scenario}`, async () => {
+			const f = await make(),
+				api = f.service(),
+				{ records } = native(f);
+			const origin = await f.stage(scenario === "later sibling" ? 3 : 2, true);
+			// Reject new withdrawals only; earlier fixtures share this table.
+			await f.sql`ALTER TABLE approval_operations ADD CONSTRAINT reject_second_withdrawal
+				CHECK (phase <> 'withdrawn' OR binding::jsonb #>> '{payload,prompt}' <> 'native:2') NOT VALID`;
+			const reads: ReturnType<typeof api.list>[] = [];
+			const unwatch = api.watch(() => {
+				// In the peer case, no observer should help the publisher retire the prompt.
+				if (scenario === "refresh") reads.push(api.list(sam));
+			});
+			using wait = delay(f);
+			try {
+				const publishing = origin.commit();
+				try {
+					await wait.committed;
+					for (const sibling of records.slice(1)) sibling.local.abort();
+					if (scenario === "peer cancellation") {
+						const [first] =
+							await f.sql`SELECT ref, generation, control_id AS target
+							FROM approval_operations WHERE scope_id=${f.key}
+							AND binding::jsonb #>> '{payload,prompt}'='native:1'`;
+						expect((await f.peer().service.stop(sam, stop(first)))?.phase).toBe(
+							"cancelled",
+						);
+					}
+				} finally {
+					wait.resume();
+					await expect(publishing).rejects.toMatchObject({ errno: "23514" });
+				}
+			} finally {
+				unwatch();
+				await f.sql`ALTER TABLE approval_operations DROP CONSTRAINT reject_second_withdrawal`;
+			}
+			const refreshed = await Promise.all(reads);
+			origin.discard();
+			await expect(origin.commit()).rejects.toThrow(
+				"Invalid approval operation",
+			);
+			const live = required(records[0]);
+			const cancelled = scenario === "peer cancellation";
+			expect(live.keys).toHaveLength(1);
+			expect(live.closes).toBe(Number(cancelled));
+			for (const sibling of records.slice(1)) {
+				expect(sibling.keys).toEqual([]);
+				expect(sibling.closes).toBe(1);
+			}
+			const rows: { ref: string; generation: string; phase: string }[] =
+				await f.sql`SELECT ref, generation, phase FROM approval_operations
+				WHERE scope_id=${f.key} ORDER BY binding::jsonb #>> '{payload,prompt}'`;
+			expect(rows.map((row) => row.phase)).toEqual([
+				cancelled ? "cancelled" : "open",
+				"open",
+				...(scenario === "later sibling" ? ["withdrawn"] : []),
+			]);
+			const { ref, generation } = required(rows[1]);
+			expect(await api.read(sam, ref)).toBeUndefined();
+			expect(
+				await api.decide(sam, {
+					ref,
+					generation,
+					choice: "approve",
+					requestId: crypto.randomUUID(),
+				}),
+			).toBeUndefined();
+			expect(await api.list(ada)).toEqual([]);
+			const cards = await api.list(sam);
+			expect(cards.map((c) => c.ref)).toEqual(cancelled ? [] : live.keys);
+			expect(f.effects).toHaveLength(0);
+			if (scenario === "refresh") {
+				expect(refreshed).toContainEqual(cards);
+				const request = press(required(cards[0]));
+				await api.decide(sam, request);
+				await f.drain();
+				expect((await api.decide(sam, request))?.phase).toBe("succeeded");
+				await f.drain();
+			}
+			f.restart();
+			expect(f.effects).toHaveLength(Number(scenario === "refresh"));
+			expect(records.map((r) => r.closes)).toEqual(records.map(() => 1));
+		});
 	test("a failed presenter cannot leave a usable prompt if its withdrawal fails", async () => {
 		const f = await make(),
 			api = f.service();
@@ -385,6 +471,7 @@ describeDb("confirmed decline writer", () => {
 		"opposite",
 		"withdraw",
 		"later withdrawal",
+		"deferred abort",
 		"supersede",
 		"revoke",
 		"audience",
@@ -396,7 +483,9 @@ describeDb("confirmed decline writer", () => {
 				api = f.service(),
 				{ records } = native(
 					f,
-					action !== "later withdrawal" && action !== "audience",
+					action === "deferred abort"
+						? "deferred"
+						: action !== "later withdrawal" && action !== "audience",
 				);
 			const card = required((await f.issue(1, true))[0]),
 				record = required(records[0]);
@@ -417,7 +506,8 @@ describeDb("confirmed decline writer", () => {
 				try {
 					await wait.committed;
 					if (action === "withdraw") record.local.abort();
-					if (action === "list") expect(await api.list(sam)).toEqual([]);
+					if (action === "list" || action === "deferred abort")
+						expect(await api.list(sam)).toEqual([]);
 					else if (action === "held")
 						expect(await f.runtime().hasHeldActions(f.key)).toBe(false);
 					else if (action === "peer")
