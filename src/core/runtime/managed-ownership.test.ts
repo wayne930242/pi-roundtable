@@ -158,6 +158,7 @@ describeDb("exact Stop and commit responses", () => {
 			const command = stop(required(card));
 			await api.decide(sam, press(required(card)));
 			f.state.canDecide = false;
+			// @ts-expect-error An untyped caller cannot supply a server admission.
 			expect(await peer.stop({}, command, unavailable)).toBeUndefined();
 			f.state.canStop = false;
 			expect(await peer.stop(ada, command, unavailable)).toBeUndefined();

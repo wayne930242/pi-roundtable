@@ -1,0 +1,190 @@
+import type {
+	AgentSession,
+	ToolDefinition,
+} from "@earendil-works/pi-coding-agent";
+import {
+	planOrder,
+	type SessionPlan,
+	type SessionTool,
+} from "../domain/sessions.ts";
+import type {
+	ManagedBinding,
+	ManagedCall,
+	ManagedSource,
+	ManagedTool,
+} from "../plugin-api/managed-approvals.ts";
+import { InvalidOperation } from "./approval-record.ts";
+
+interface Declaration {
+	owner: SessionTool;
+	path: string;
+	version: number;
+	rule: string;
+	spec: ManagedTool;
+	bind: ManagedTool["bind"];
+}
+
+/** A required name on a different extension is not proof of this registration. */
+function declaration(plan: SessionPlan, name: string): Declaration | undefined {
+	const owners = planOrder(plan).filter(
+		(tool) => tool.managed && Object.hasOwn(tool.managed, name),
+	);
+	const owner = owners[0];
+	const spec = owner?.managed?.[name];
+	if (
+		owners.length !== 1 ||
+		!owner ||
+		!spec ||
+		!Number.isSafeInteger(spec.version) ||
+		spec.version < 1 ||
+		typeof spec.bind !== "function" ||
+		!owner.snapshot().requiredTools?.includes(name)
+	)
+		return;
+	const rule = spec.holdRule ?? `tool:${name}`;
+	if (!rule.trim() || rule.includes(".")) return;
+	return {
+		owner,
+		path: `<inline:${owner.name}>`,
+		version: spec.version,
+		rule,
+		spec,
+		bind: spec.bind,
+	};
+}
+
+export interface RegisteredSource extends ManagedSource {
+	resolve(call: ManagedCall): ManagedBinding | undefined;
+	registration(tool: string): Declaration | undefined;
+}
+
+/** Resolve only after host linking. Pin one owner per name across every source. */
+export class ManagedTools {
+	readonly #bound = new Map<string, Declaration>();
+	readonly #plan: () => SessionPlan;
+	constructor(plan: () => SessionPlan) {
+		this.#plan = plan;
+	}
+	registration = (name: string) => {
+		const expected = this.#bound.get(name);
+		const live = declaration(this.#plan(), name);
+		if (
+			expected &&
+			live &&
+			expected.owner === live.owner &&
+			expected.path === live.path &&
+			expected.version === live.version &&
+			expected.rule === live.rule &&
+			expected.spec === live.spec &&
+			expected.bind === live.bind
+		)
+			return expected;
+	};
+	coverage() {
+		return Object.freeze(
+			[...this.#bound.keys()].filter((name) => this.registration(name)),
+		);
+	}
+	register(source: ManagedSource): RegisteredSource {
+		const tools = Object.freeze([...source.tools]);
+		const entries = tools.map((name) => {
+			const proof = this.#bound.has(name)
+				? this.registration(name)
+				: declaration(this.#plan(), name);
+			if (!proof) throw new InvalidOperation();
+			return [name, proof] as const;
+		});
+		const origin = source.resolve.bind(source);
+		const registered = Object.freeze({
+			name: source.name,
+			version: source.version,
+			tools,
+			registration: this.registration,
+			resolve: (call: ManagedCall) => {
+				const tool = this.registration(call.tool);
+				if (!tool || !tools.includes(call.tool)) return;
+				const facts = origin(structuredClone(call));
+				const bound = tool.bind.call(tool.spec, structuredClone(call));
+				if (!facts || !bound?.target?.trim() || !bound.provider?.trim()) return;
+				return { ...facts, target: bound.target, provider: bound.provider };
+			},
+			check: source.check.bind(source),
+			grace: source.grace?.bind(source),
+			enqueue: source.enqueue?.bind(source),
+		});
+		for (const [name, proof] of entries) this.#bound.set(name, proof);
+		return registered;
+	}
+}
+
+/** Pi can replace its registered definition and rebuild active wrappers without
+ * changing sourceInfo.path. Remember what the owner's factory actually installed,
+ * before any turn, not what happens to be active when a queued call resumes. */
+export class ManagedInstallations {
+	readonly #definitions = new Map<
+		string,
+		(session: AgentSession, owner: SessionTool) => boolean
+	>();
+	readonly #executors = new Map<string, () => boolean>();
+	observe(
+		owner: SessionTool,
+		original: ToolDefinition,
+		installed: ToolDefinition,
+	) {
+		const { name, execute, prepareArguments } = original;
+		if (!owner.managed || !Object.hasOwn(owner.managed, name)) return;
+		const scoped = installed.execute;
+		if (this.#definitions.has(name)) {
+			this.#definitions.set(name, () => false);
+			return;
+		}
+		this.#definitions.set(
+			name,
+			(session, expected) =>
+				owner === expected &&
+				original.execute === execute &&
+				original.prepareArguments === prepareArguments &&
+				session.getToolDefinition(name) === installed &&
+				installed.execute === scoped &&
+				installed.prepareArguments === prepareArguments,
+		);
+	}
+	pin(session: AgentSession) {
+		for (const tool of session.agent.state.tools) {
+			const { name, execute, prepareArguments } = tool;
+			if (!this.#definitions.has(name)) continue;
+			this.#executors.set(name, () => {
+				const active = session.agent.state.tools.find(
+					(entry) => entry.name === name,
+				);
+				return (
+					!active ||
+					(active.execute === execute &&
+						active.prepareArguments === prepareArguments)
+				);
+			});
+		}
+	}
+	path(session: AgentSession, name: string, expected: Declaration) {
+		const path = session.getAllTools().find((tool) => tool.name === name)
+			?.sourceInfo.path;
+		if (
+			path === expected.path &&
+			this.#definitions.get(name)?.(session, expected.owner) &&
+			this.#executors.get(name)?.()
+		)
+			return path;
+	}
+	verify(plan: SessionPlan, session: AgentSession) {
+		for (const tool of planOrder(plan))
+			for (const name of Object.keys(tool.managed ?? {})) {
+				const expected = declaration(plan, name);
+				if (
+					!expected ||
+					(session.getToolDefinition(name) &&
+						!this.path(session, name, expected))
+				)
+					throw new InvalidOperation();
+			}
+	}
+}

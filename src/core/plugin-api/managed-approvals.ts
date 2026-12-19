@@ -42,11 +42,39 @@ export interface ManagedCard extends ManagedRef {
 	target?: string;
 }
 
+/** A producer's durable locator for one claimed firing, not a reusable grant. */
+export interface ManagedOccasion {
+	readonly kind: "schedule" | "standing";
+	readonly proof: string;
+}
+
+/** Frozen by the trusted surface adapter. Never construct from a request body. */
+export interface ManagedAdmission {
+	readonly surface: string;
+	readonly principalId: string;
+	/** The authenticated speaker identity, not a display name. */
+	readonly identity: string;
+	current(): boolean;
+}
+
+/** A contribution owns the registration and effective target across all sources. */
+export interface ManagedTool {
+	/** Bump when registration or execution semantics change, including across restart. */
+	readonly version: number;
+	/** The one rule that describes this operation. Defaults to the defineTool rule. */
+	readonly holdRule?: string;
+	/** Synchronous, side-effect free. Return nothing if either versioned fact is unknown. */
+	bind(
+		call: Readonly<ManagedCall>,
+	): Pick<ManagedBinding, "target" | "provider"> | undefined;
+}
+
 /** Server only. proof is the producer's durable, non-secret origin locator, never a bearer token. */
 export interface ManagedCall {
 	turnId: string;
 	proof: string;
 	occurrence: string;
+	occasion?: ManagedOccasion;
 	channel: ChannelKey;
 	session: ChannelKey;
 	speaker: Speaker;
@@ -84,7 +112,7 @@ export interface ManagedCheck {
 		| "dispatch"
 		| "effect";
 	/** Opaque server session supplied by the adapter. Never accept an actor from the wire. */
-	admission?: object;
+	admission?: ManagedAdmission;
 	requestId?: string;
 	/** The original approved request for a queued or running target, never the Stop request. */
 	decisionRequestId?: string;
@@ -119,10 +147,12 @@ export interface ManagedGrace {
 export interface ManagedSource {
 	name: string;
 	version: number;
-	/** Registered defineTool contributions whose holds this source owns. */
+	/** Registered tools whose holds this source owns. */
 	tools: readonly string[];
-	/** Re-resolve the effective provider, target, policy and proven requester at use time. */
-	resolve(call: ManagedCall): ManagedBinding | undefined;
+	/** Only origin facts. The runtime obtains the target and provider from the tool. */
+	resolve(
+		call: ManagedCall,
+	): Omit<ManagedBinding, "target" | "provider"> | undefined;
 	/** Lock the origin before the operation, verify the original turn, requester, speaker and
 	 * batch rights, and derive current identity, visibility and independent permissions from
 	 * the server session. No actor is needed to publish. Missing proof refuses the request.
@@ -160,25 +190,49 @@ export interface ManagedOrigin {
 /** Built-in Pi runtime capability. Registration and passing the returned origin to a
  * turn are both required. An admission is an opaque, source-authenticated server object. */
 export interface ManagedApprovals {
+	/** Register after session linking, during preflight. Missing or ambiguous tool owners fail registration. */
 	register(source: ManagedSource): {
-		begin(origin: { turnId: string; proof: string }): ManagedOrigin;
+		begin(origin: {
+			turnId: string;
+			proof: string;
+			occasion?: ManagedOccasion;
+		}): ManagedOrigin;
 	};
+	/** The registered union, not proof of applicability to any particular turn. */
+	coverage(): readonly string[];
+	/** Recognize only the exact objects the adapter issued, e.g. via a private WeakSet. */
+	adapter(
+		surface: string,
+		issued: (admission: ManagedAdmission) => boolean,
+	): void;
+	/** Lock and revalidate this occurrence before source checks. Keep a synchronous veto
+	 * current across subsequent awaits, including the final policy lookup before execution. */
+	occasion(
+		kind: ManagedOccasion["kind"],
+		verify: (
+			tx: TransactionSQL,
+			call: ManagedCall,
+		) => Promise<Pick<ManagedAccess, "current"> | undefined>,
+	): void;
 	watch(invalidate: () => void): () => void;
-	list(admission: object): Promise<ManagedCard[]>;
-	read(admission: object, ref: string): Promise<ManagedCard | undefined>;
+	list(admission: ManagedAdmission): Promise<ManagedCard[]>;
+	read(
+		admission: ManagedAdmission,
+		ref: string,
+	): Promise<ManagedCard | undefined>;
 	decide(
-		admission: object,
+		admission: ManagedAdmission,
 		request: ManagedRef & { requestId: string; choice: "approve" | "decline" },
 	): Promise<ManagedCard | undefined>;
 	/** Exact Stop lookup for a reader with Stop authority but no decision rights. */
 	control(
-		admission: object,
+		admission: ManagedAdmission,
 		key: ManagedRef,
 	): Promise<{ target: string } | undefined>;
 	/** Only an authorized caller with the exact target can receive the optional
 	 * notice that this runtime cannot reach the executor. No receipt is returned. */
 	stop(
-		admission: object,
+		admission: ManagedAdmission,
 		request: ManagedRef & { requestId: string; target: string },
 		onUnavailable?: () => void,
 	): Promise<
@@ -188,5 +242,8 @@ export interface ManagedApprovals {
 		  >
 		| undefined
 	>;
-	reissue(admission: object, key: ManagedRef): Promise<ManagedCard | undefined>;
+	reissue(
+		admission: ManagedAdmission,
+		key: ManagedRef,
+	): Promise<ManagedCard | undefined>;
 }

@@ -5,8 +5,8 @@ import type {
 	ManagedBinding,
 	ManagedCall,
 	ManagedGrace,
+	ManagedOccasion,
 	ManagedOrigin,
-	ManagedSource,
 } from "../plugin-api/managed-approvals.ts";
 import { checkedBinding, InvalidOperation } from "./approval-record.ts";
 import type {
@@ -15,11 +15,13 @@ import type {
 	ExactSource,
 } from "./extensions/exact-held.ts";
 import { CONFIRMATION_TTL_MS } from "./extensions/held-calls.ts";
+import { validOccasion } from "./managed-proofs.ts";
 import {
 	captureBinding,
 	type HoldBinding,
 	managedSource,
 } from "./managed-record.ts";
+import type { RegisteredSource } from "./managed-tools.ts";
 import type { PromptSlot } from "./prompt-slot.ts";
 import type { ChannelSession } from "./runtime-types.ts";
 
@@ -57,10 +59,15 @@ export class ManagedOrigins {
 	}
 
 	begin(
-		source: ManagedSource,
-		locator: { turnId: string; proof: string },
+		source: RegisteredSource,
+		locator: { turnId: string; proof: string; occasion?: ManagedOccasion },
 	): ManagedOrigin {
-		const stage = new Stage(source, locator.turnId, locator.proof);
+		const stage = new Stage(
+			source,
+			locator.turnId,
+			locator.proof,
+			locator.occasion,
+		);
 		const handle: ManagedOrigin = Object.freeze({
 			commit: async () => {
 				if (!stage.ready || !this.#pending.has(stage))
@@ -131,10 +138,20 @@ export class Stage {
 	ready = false;
 	key?: ChannelKey;
 	detach?: () => void;
-	readonly #source: ManagedSource;
+	readonly #source: RegisteredSource;
+	readonly #occasion?: ManagedOccasion;
 	readonly #turnId: string;
 	readonly #proof: string;
-	constructor(source: ManagedSource, turnId: string, proof: string) {
+	constructor(
+		source: RegisteredSource,
+		turnId: string,
+		proof: string,
+		occasion?: ManagedOccasion,
+	) {
+		if (occasion !== undefined) {
+			this.#occasion = structuredClone(occasion);
+			if (!validOccasion(this.#occasion)) throw new InvalidOperation();
+		}
 		if (!turnId.trim() || !proof.trim()) throw new InvalidOperation();
 		this.#source = source;
 		this.#turnId = turnId;
@@ -177,6 +194,7 @@ export class Stage {
 			kind: request.kind ?? "owner",
 			turnId: this.#turnId,
 			proof: this.#proof,
+			...(this.#occasion ? { occasion: this.#occasion } : {}),
 			...(agent ? { agent } : {}),
 			...(origin ? { origin } : {}),
 			...(provenance ? { provenance } : {}),
@@ -187,6 +205,7 @@ export class Stage {
 		port.find = (tool): ExactSource | undefined => {
 			if (!source.tools.includes(tool)) return;
 			const occurrence = crypto.randomUUID();
+			const registration = source.registration(tool);
 			const heldAt = Date.now();
 			let initial: ManagedBinding | undefined;
 			const callOf = (input: ManagedCall["input"]): ManagedCall =>
@@ -194,10 +213,17 @@ export class Stage {
 			return {
 				tool,
 				context,
-				registration: `<inline:tool:${tool}>`,
+				registration: registration?.path ?? "",
+				holdRule: registration?.rule,
 				session: () => cs.session,
 				allowUnheld: true,
 				resolve: (input) => {
+					if (
+						!registration ||
+						!cs.tools.includes(tool) ||
+						!port.installations.path(cs.session, tool, registration)
+					)
+						return;
 					const proof = source.resolve(callOf(input));
 					if (!proof) return;
 					initial ??= structuredClone(proof);

@@ -46,6 +46,7 @@ import {
 } from "./extensions/private-memory.ts";
 import { selfCompactGuardExtension } from "./extensions/self-compact-guard.ts";
 import { surfaceFormattingExtension } from "./extensions/surface-formatting.ts";
+import { ManagedInstallations } from "./managed-tools.ts";
 import type { PromptSlot } from "./prompt-slot.ts";
 import type {
 	ChannelSession,
@@ -354,7 +355,10 @@ export class SessionFactory {
 				this.#deps.runTask({ turn: turnKey, home: channel }, task),
 		};
 		if (agent) context.agent = agent;
-		const managed: NonNullable<ChannelSession["managed"]> = { context };
+		const managed: NonNullable<ChannelSession["managed"]> = {
+			context,
+			installations: new ManagedInstallations(),
+		};
 		const resourceLoader = new DefaultResourceLoader({
 			cwd,
 			agentDir,
@@ -380,6 +384,7 @@ export class SessionFactory {
 							},
 						]),
 				...sessionExtensions(this.plan, context, {
+					installations: managed.installations,
 					// A task reads the files of its store only, never its channel's by id.
 					readAttachment: readAttachmentExtension(
 						attachmentDir,
@@ -420,7 +425,9 @@ export class SessionFactory {
 						worker ? undefined : deps.formatting(turnKey),
 					),
 					...(runner
-						? { runnerPrompt: runnerPromptExtension(runner, () => state.tools) }
+						? {
+								runnerPrompt: runnerPromptExtension(runner, () => state.tools),
+							}
 						: {}),
 					activeTools: activeToolsExtension(() => state.tools),
 				}),
@@ -465,6 +472,7 @@ export class SessionFactory {
 			}
 			await session.setModel(resolved);
 			await awaitTools(session, awaited, this.#options.mcpConnectTimeoutMs);
+			managed.installations.pin(session);
 			const commands = session.extensionRunner.getRegisteredCommands();
 			this.link().chatCommands?.loaded(commands);
 			session.subscribe((event) => {

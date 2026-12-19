@@ -40,6 +40,7 @@ import type { ShellEnv } from "../shared/child-env.ts";
 import { secretMaskExtension } from "../shared/secret-mask.ts";
 import type { ExactSource } from "./extensions/exact-held.ts";
 import type { MemoryDraws } from "./extensions/private-memory.ts";
+import type { ManagedInstallations } from "./managed-tools.ts";
 import type { PendingConfirmationStore } from "./pending-confirmation-store.ts";
 import { scopedCalls } from "./tool-call-scope.ts";
 import type { ToolTiers } from "./tool-tiers.ts";
@@ -221,13 +222,24 @@ export interface CoreExtensions {
 export function sessionExtensions(
 	plan: SessionPlan,
 	session: SessionContext,
-	core: CoreExtensions,
+	core: CoreExtensions & { installations?: ManagedInstallations },
 ): { name: string; factory: ExtensionFactory }[] {
+	const { installations } = core;
 	const contributed = (tools: readonly SessionTool[]) =>
 		tools.flatMap((tool) => {
 			const factory = tool.snapshot().factory(session);
 			return factory
-				? [{ name: tool.name, factory: scopedCalls(factory) }]
+				? [
+						{
+							name: tool.name,
+							factory: scopedCalls(
+								factory,
+								tool.managed
+									? installations?.observe.bind(installations, tool)
+									: undefined,
+							),
+						},
+					]
 				: [];
 		});
 	return [
@@ -269,6 +281,7 @@ export interface ChannelSession {
 	/** Bound only during an opted-in turn or its single queued continuation. */
 	managed?: {
 		context: SessionContext;
+		installations: ManagedInstallations;
 		find?: (tool: string) => ExactSource | undefined;
 	};
 	/** Whether the session was built with the workspace used by attach_file. */

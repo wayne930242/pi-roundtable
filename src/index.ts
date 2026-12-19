@@ -385,15 +385,18 @@ export type {
 } from "./core/plugin-api/holds.ts";
 export type {
 	ManagedAccess,
+	ManagedAdmission,
 	ManagedApprovals,
 	ManagedBinding,
 	ManagedCall,
 	ManagedCard,
 	ManagedCheck,
 	ManagedGrace,
+	ManagedOccasion,
 	ManagedOrigin,
 	ManagedRef,
 	ManagedSource,
+	ManagedTool,
 } from "./core/plugin-api/managed-approvals.ts";
 export type {
 	ActionEvent,

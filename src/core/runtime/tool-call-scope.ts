@@ -21,20 +21,26 @@ export function runningCalls(): readonly string[] {
  * A session part's extension whose tools each run within their call's id, so what a call starts,
  * a task's worker among them, knows which call it serves rather than every call running at once.
  */
-export function scopedCalls(factory: ExtensionFactory): ExtensionFactory {
+export function scopedCalls(
+	factory: ExtensionFactory,
+	observe?: (original: ToolDefinition, installed: ToolDefinition) => void,
+): ExtensionFactory {
 	return (pi) =>
 		factory(
 			new Proxy(pi, {
 				get(target, key) {
 					if (key === "registerTool")
-						return (tool: ToolDefinition) =>
-							target.registerTool({
+						return (tool: ToolDefinition) => {
+							const installed: ToolDefinition = {
 								...tool,
 								execute: (toolCallId, ...rest) =>
 									calls.run([...runningCalls(), toolCallId], () =>
 										tool.execute(toolCallId, ...rest),
 									),
-							});
+							};
+							observe?.(tool, installed);
+							return target.registerTool(installed);
+						};
 					const value: unknown = Reflect.get(target, key, target);
 					return typeof value === "function" ? value.bind(target) : value;
 				},

@@ -3,6 +3,7 @@ import type { TransactionSQL } from "bun";
 import type { ChannelKey } from "../domain/conversation.ts";
 import type {
 	ManagedAccess,
+	ManagedAdmission,
 	ManagedApprovals,
 	ManagedCard,
 	ManagedCheck,
@@ -42,11 +43,19 @@ export class ManagedRuntime implements ManagedApprovals {
 			publishStage(stage, this.#controls, this.#authority),
 		);
 	}
-	register(source: ManagedSource) {
+	adapter(...args: Parameters<ManagedApprovals["adapter"]>) {
+		this.#authority.proofs.adapter(...args);
+	}
+	occasion(...args: Parameters<ManagedApprovals["occasion"]>) {
+		this.#authority.proofs.occasion(...args);
+	}
+	coverage() {
+		return this.#authority.tools.coverage();
+	}
+	register(source: ManagedSource): ReturnType<ManagedApprovals["register"]> {
 		const registered = this.#authority.register(source);
 		return {
-			begin: (locator: { turnId: string; proof: string }) =>
-				this.origins.begin(registered, locator),
+			begin: (locator) => this.origins.begin(registered, locator),
 		};
 	}
 	watch(invalidate: () => void) {
@@ -73,7 +82,7 @@ export class ManagedRuntime implements ManagedApprovals {
 		}
 		return this.origins.has(key);
 	}
-	async list(admission: object) {
+	async list(admission: ManagedAdmission) {
 		const cards: ManagedCard[] = [];
 		if (!this.#authority.enabled || this.#controls.closed) return cards;
 		const { store, sql } = this.#controls;
@@ -114,7 +123,7 @@ export class ManagedRuntime implements ManagedApprovals {
 			return;
 		return op;
 	}
-	async read(admission: object, ref: string) {
+	async read(admission: ManagedAdmission, ref: string) {
 		const candidate = await this.#lookup(ref);
 		if (!candidate) return;
 		const view = await this.#view(admission, candidate, true);
@@ -130,7 +139,11 @@ export class ManagedRuntime implements ManagedApprovals {
 	#present(op: RecordOfCall, access: ManagedAccess) {
 		return present(op, access.stop === true && this.#controls.offersStop(op));
 	}
-	async #view(admission: object, candidate: RecordOfCall, detail = false) {
+	async #view(
+		admission: ManagedAdmission,
+		candidate: RecordOfCall,
+		detail = false,
+	) {
 		const committed = await this.#controls.transaction(async (tx) => {
 			const locked = await this.#locked(tx, candidate, {
 				kind: "read",
@@ -177,7 +190,7 @@ export class ManagedRuntime implements ManagedApprovals {
 		}
 	}
 	async decide(
-		admission: object,
+		admission: ManagedAdmission,
 		{ ref, generation, choice, requestId }: Answer,
 	) {
 		if (!generation || (choice !== "approve" && choice !== "decline")) return;
@@ -295,7 +308,7 @@ export class ManagedRuntime implements ManagedApprovals {
 				: await this.#authority.renew(tx, op, event, initial);
 		if (auth) return { auth, op };
 	}
-	async control(admission: object, { ref, generation }: ManagedRef) {
+	async control(admission: ManagedAdmission, { ref, generation }: ManagedRef) {
 		if (!generation) return;
 		const candidate = await this.#lookup(ref, generation);
 		if (!candidate) return;
@@ -314,7 +327,7 @@ export class ManagedRuntime implements ManagedApprovals {
 			return { target: op.key.controlId };
 	}
 	async stop(
-		admission: object,
+		admission: ManagedAdmission,
 		{ ref, generation, requestId, target }: Stop,
 		onUnavailable?: () => void,
 	) {
@@ -371,7 +384,7 @@ export class ManagedRuntime implements ManagedApprovals {
 			return { ref, generation, phase, stoppedAt, decision };
 		}
 	}
-	async reissue(admission: object, { ref, generation }: ManagedRef) {
+	async reissue(admission: ManagedAdmission, { ref, generation }: ManagedRef) {
 		if (!generation) return;
 		const prior = await this.#lookup(ref, generation);
 		if (

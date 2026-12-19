@@ -4,7 +4,6 @@ import { ownerAttachmentDir } from "../attachments/attachment-dir.ts";
 import type { ChannelKey } from "../domain/conversation.ts";
 import type { SessionContext } from "../domain/sessions.ts";
 import type { Speaker } from "../identity/speakers.ts";
-import type { ManagedSource } from "../plugin-api/managed-approvals.ts";
 import { toolTurn } from "../plugin-api/tool-turn.ts";
 import { runnerTiers } from "../runner/runner-tiers.ts";
 import { withoutReplyFiles } from "../shared/reply-files.ts";
@@ -16,6 +15,7 @@ import {
 	exactHeld,
 } from "./extensions/exact-held.ts";
 import { type HoldBinding, original, policyOf } from "./managed-record.ts";
+import type { ManagedTools, RegisteredSource } from "./managed-tools.ts";
 import { PromptSlot } from "./prompt-slot.ts";
 import type { RunningTurn } from "./running-turn.ts";
 import {
@@ -40,7 +40,7 @@ export interface SessionOwner {
 
 export interface Invocation {
 	binding: HoldBinding;
-	source: ManagedSource;
+	source: RegisteredSource;
 	actor: Speaker;
 	invocationId: string;
 	prompt?: string;
@@ -53,13 +53,25 @@ export interface Invocation {
  * Rebinding requires the original, still-current Pi history, not just a stored input. */
 export class ManagedSessions {
 	readonly #owner: SessionOwner;
-	constructor(owner: SessionOwner) {
+	readonly #tools: ManagedTools;
+	constructor(owner: SessionOwner, tools: ManagedTools) {
 		this.#owner = owner;
+		this.#tools = tools;
 	}
 
 	#selected(cs: ChannelSession, binding: HoldBinding) {
 		const { factory, tiers, options } = this.#owner;
-		const { call } = binding.payload;
+		const { call, registration, registrationVersion, holdRule } =
+			binding.payload;
+		const owner = this.#tools.registration(call.tool);
+		if (
+			!owner ||
+			owner.version !== registrationVersion ||
+			owner.rule !== holdRule ||
+			cs.managed?.installations.path(cs.session, call.tool, owner) !==
+				registration
+		)
+			return;
 		const runner = factory.runnerFor(
 			call.agent,
 			call.kind,
@@ -85,8 +97,16 @@ export class ManagedSessions {
 			},
 			runner ? runnerTiers(tiers, runner.settings.minTier) : tiers,
 		);
-		if (!selected.includes(call.tool)) return;
-		return { withheld, selected };
+		const registered = new Set(
+			cs.session.getAllTools().map((tool) => tool.name),
+		);
+		const offered = selected.filter((name) => registered.has(name));
+		if (
+			!offered.includes(call.tool) ||
+			!isDeepStrictEqual(offered, binding.payload.selected)
+		)
+			return;
+		return { withheld, selected: offered };
 	}
 
 	async #lookup(binding: HoldBinding, purpose: "inspect" | "invoke") {
@@ -176,7 +196,11 @@ export class ManagedSessions {
 		const actual = await gate.inspectExact(
 			call.tool,
 			structuredClone(call.input),
-			{ signal, toolTurn: (lookup) => toolTurn(context, lookup) },
+			{
+				signal,
+				holdRule: binding.payload.holdRule,
+				toolTurn: (lookup) => toolTurn(context, lookup),
+			},
 			purpose,
 		);
 		if (
@@ -239,6 +263,7 @@ export class ManagedSessions {
 		const exact: ExactSource = {
 			tool: call.tool,
 			registration: p.registration,
+			holdRule: p.holdRule,
 			context: port.context,
 			session: () => cs.session,
 			invocationId,

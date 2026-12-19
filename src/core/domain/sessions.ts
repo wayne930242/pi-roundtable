@@ -4,6 +4,7 @@ import type { Principal } from "../identity/principal-store.ts";
 import type { Speaker } from "../identity/speakers.ts";
 import type { ApprovedBy } from "../interactions/prompts.ts";
 import { PluginError } from "../kernel/errors.ts";
+import type { ManagedTool } from "../plugin-api/managed-approvals.ts";
 import type { WorkspaceFiles } from "../shared/workspace-files.ts";
 import type { ClientPort } from "./client.ts";
 
@@ -160,6 +161,8 @@ export interface SessionTool {
 	/** The extension's name, unique across sessions. */
 	name: string;
 	phase: "tools" | "compaction" | "mcp";
+	/** Optional binders for this extension's own requiredTools, keyed by registered name. */
+	managed?: Readonly<Record<string, ManagedTool>>;
 	/**
 	 * The compaction phase's marker: the `engine` its compactions record in their details, which is how
 	 * the core tells them from Pi's own.

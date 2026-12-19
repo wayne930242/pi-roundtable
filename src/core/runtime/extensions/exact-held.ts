@@ -54,6 +54,7 @@ interface Binding {
 export interface ExactSource {
 	readonly tool: string;
 	readonly registration: string;
+	readonly holdRule?: string;
 	readonly context: SessionContext;
 	session(): AgentSession;
 	/** Re-resolve from authoritative state. No binding means no actionable hold. */
@@ -162,6 +163,7 @@ export async function exactHeld(
 	let unheld = false;
 	const inspect = () =>
 		gate.inspectExact(event.toolName, structuredClone(input), {
+			holdRule: source.holdRule,
 			unheld: () => {
 				unheld = true;
 			},
@@ -199,8 +201,13 @@ export async function exactHeld(
 		!call ||
 		calls?.length !== 1 ||
 		call.name !== source.tool
-	)
+	) {
+		if (source.allowUnheld && !restoredAssistant) {
+			await inspect();
+			if (unheld && !stop?.aborted) return undefined;
+		}
 		return blocked;
+	}
 	const origin = structuredClone({ assistant, call, input });
 	const sessionId = session.sessionId;
 	const { execute, prepareArguments } = registered;
@@ -208,7 +215,12 @@ export async function exactHeld(
 	const scope = snapshot(ctx);
 	const files = ctx.workspace?.files;
 	const client = ctx.client?.();
-	const binding = source.resolve(structuredClone(input));
+	let binding: Binding | undefined;
+	try {
+		binding = source.resolve(structuredClone(input));
+	} catch {
+		// No binding can authorize a hold; an independently unheld call needs none.
+	}
 	const policy = await inspect();
 	if (unheld && source.allowUnheld && !restoredAssistant && !stop?.aborted)
 		return undefined;

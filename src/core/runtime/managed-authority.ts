@@ -9,6 +9,7 @@ import type {
 } from "../plugin-api/managed-approvals.ts";
 import { InvalidOperation } from "./approval-record.ts";
 import { type Captured, retired } from "./managed-origin.ts";
+import { ManagedProofs } from "./managed-proofs.ts";
 import {
 	type HoldBinding,
 	human,
@@ -16,20 +17,24 @@ import {
 	type RecordOfCall,
 } from "./managed-record.ts";
 import { ManagedSessions, type SessionOwner } from "./managed-session.ts";
+import { ManagedTools, type RegisteredSource } from "./managed-tools.ts";
 
 export interface Authorization {
 	actor: Speaker;
 	access: ManagedAccess;
-	source: ManagedSource;
+	source: RegisteredSource;
 	current(): boolean;
 }
 
 /** A capability is source-owned. The caller supplies neither an actor nor a policy. */
 export class ManagedAuthority {
-	readonly #sources = new Map<string, ManagedSource>();
+	readonly #sources = new Map<string, RegisteredSource>();
 	readonly sessions: ManagedSessions;
+	readonly proofs = new ManagedProofs();
+	readonly tools: ManagedTools;
 	constructor(owner: SessionOwner) {
-		this.sessions = new ManagedSessions(owner);
+		this.tools = new ManagedTools(() => owner.factory.plan);
+		this.sessions = new ManagedSessions(owner, this.tools);
 	}
 	get enabled() {
 		return this.#sources.size > 0;
@@ -47,15 +52,7 @@ export class ManagedAuthority {
 			this.#sources.has(source.name)
 		)
 			throw new InvalidOperation();
-		const registered = Object.freeze({
-			name: source.name,
-			version: source.version,
-			tools: Object.freeze([...source.tools]),
-			resolve: source.resolve.bind(source),
-			check: source.check.bind(source),
-			grace: source.grace?.bind(source),
-			enqueue: source.enqueue?.bind(source),
-		});
+		const registered = this.tools.register(source);
 		this.#sources.set(source.name, registered);
 		return registered;
 	}
@@ -68,10 +65,10 @@ export class ManagedAuthority {
 		)
 			return source;
 	}
-	current(binding: HoldBinding, source: ManagedSource) {
+	current(binding: HoldBinding, source: RegisteredSource) {
 		return Date.now() < binding.expiresAt && this.#sameSource(binding, source);
 	}
-	#sameSource(binding: HoldBinding, source: ManagedSource) {
+	#sameSource(binding: HoldBinding, source: RegisteredSource) {
 		const { call, proof } = binding.payload;
 		return (
 			proof.requesterPrincipalId === call.speaker.principalId &&
@@ -111,6 +108,8 @@ export class ManagedAuthority {
 		const { binding, grace, policy } = captured;
 		const source = this.source(binding);
 		if (!source) throw new InvalidOperation();
+		const witness = await this.proofs.witness(tx, binding.payload.call);
+		if (!witness) throw new InvalidOperation();
 		const proof = await source.check(
 			tx,
 			structuredClone(binding.payload.call),
@@ -118,6 +117,7 @@ export class ManagedAuthority {
 		);
 		const current = () =>
 			!!proof &&
+			witness() &&
 			!signal.aborted &&
 			!policy.supersede?.aborted &&
 			!grace?.withdraw?.aborted &&
@@ -140,8 +140,10 @@ export class ManagedAuthority {
 			key: { ref, generation },
 		} = op;
 		const source = this.source(binding);
-		if (!source || !event.admission || typeof event.admission !== "object")
-			return;
+		const { admission } = event;
+		if (!source || !admission || !this.proofs.current(admission)) return;
+		const witness = await this.proofs.witness(tx, binding.payload.call);
+		if (!witness || !this.proofs.current(admission)) return;
 		const access = await source.check(
 			tx,
 			structuredClone(binding.payload.call),
@@ -158,6 +160,10 @@ export class ManagedAuthority {
 		if (!person) return;
 		const actor = Object.freeze({ ...person });
 		const current = () =>
+			this.proofs.current(admission) &&
+			admission.principalId === actor.principalId &&
+			admission.identity === actor.id &&
+			witness() &&
 			access.current() === true &&
 			isDeepStrictEqual(human(binding, access), actor) &&
 			(event.kind === "stop" || event.kind === "control"

@@ -1,5 +1,6 @@
 import { messages } from "../../i18n/index.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
+import { singleHoldRule } from "../../plugin-api/hold-proofs.ts";
 import {
 	type ClassedHold,
 	type HoldCheck,
@@ -75,7 +76,12 @@ export class HoldDescriber {
 		if (turn.signal?.aborted) controller.abort();
 		let answer: ReturnType<NonNullable<HoldCheck["inTurn"]>>;
 		try {
-			answer = this.#ask(tool, input, turn.toolTurn(controller.signal));
+			answer = this.#ask(
+				tool,
+				input,
+				turn.toolTurn(controller.signal),
+				turn.holdRule,
+			);
 		} catch {
 			if (turn.exact) return use(STOPPED);
 			answer = messages().holdGeneric(tool);
@@ -133,8 +139,9 @@ export class HoldDescriber {
 			judgment === STOPPED ||
 			(purpose !== "receipt" && judgment.supersede?.aborted) ||
 			!judgment.action.trim() ||
-			judgment.classes?.length !== 1 ||
-			judgment.classes[0] !== `tool:${tool}`
+			(!turn.holdRule &&
+				(judgment.classes?.length !== 1 ||
+					judgment.classes[0] !== `tool:${tool}`))
 		)
 			return;
 		const toolTier = tiers.minTier(tool);
@@ -151,6 +158,7 @@ export class HoldDescriber {
 		tool: string,
 		input: Record<string, unknown>,
 		toolTurn: ToolTurn,
+		holdRule?: string,
 	): HoldDescription | undefined | Promise<HoldDescription | undefined> {
 		const classed = this.#holds.inTurnWithClasses;
 		if (!classed) {
@@ -171,7 +179,12 @@ export class HoldDescriber {
 			this.#context,
 			toolTurn,
 		);
-		return isPromise(answer) ? answer.then(withClasses) : withClasses(answer);
+		const verified = (held: ClassedHold | undefined) => {
+			if (held && holdRule && singleHoldRule.get(held) !== holdRule)
+				throw new Error("Unproven hold rule");
+			return withClasses(held);
+		};
+		return isPromise(answer) ? answer.then(verified) : verified(answer);
 	}
 
 	#inOrder<T, R>(

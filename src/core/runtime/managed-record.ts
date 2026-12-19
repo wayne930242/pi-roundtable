@@ -19,7 +19,6 @@ import type {
 	ManagedCall,
 	ManagedCard,
 	ManagedGrace,
-	ManagedSource,
 } from "../plugin-api/managed-approvals.ts";
 import {
 	type Binding,
@@ -30,6 +29,7 @@ import {
 import { approvalCardSized } from "./extensions/approval-card.ts";
 import type { ExactEvidence } from "./extensions/exact-held.ts";
 import { canonicalJson, mayApproveNamed } from "./extensions/held-calls.ts";
+import type { RegisteredSource } from "./managed-tools.ts";
 import type { ChannelSession } from "./runtime-types.ts";
 
 const closed = { additionalProperties: false };
@@ -61,6 +61,18 @@ const schema = Type.Object(
 				turnId: name,
 				proof: name,
 				occurrence: name,
+				occasion: Type.Optional(
+					Type.Object(
+						{
+							kind: Type.Union([
+								Type.Literal("schedule"),
+								Type.Literal("standing"),
+							]),
+							proof: name,
+						},
+						closed,
+					),
+				),
 				session: channel,
 				channel,
 				speaker,
@@ -104,6 +116,9 @@ const schema = Type.Object(
 		prepared: name,
 		context: name,
 		registration: name,
+		registrationVersion: Type.Integer({ minimum: 1 }),
+		holdRule: name,
+		selected: Type.Array(name),
 		policy: name,
 		minTier: tier,
 		message: name,
@@ -128,6 +143,9 @@ export interface ManagedPayload {
 	prepared: string;
 	context: string;
 	registration: string;
+	registrationVersion: number;
+	holdRule: string;
+	selected: readonly string[];
 	policy: string;
 	minTier: Tier;
 	message: string;
@@ -138,7 +156,7 @@ export type RecordOfCall = Operation<ManagedPayload>;
 export type HoldBinding = Binding<ManagedPayload>;
 export const managedSource: OperationSource<ManagedPayload> = {
 	name: "pi.registered",
-	version: 1,
+	version: 2,
 	accepts: (value): value is ManagedPayload => Value.Check(schema, value),
 };
 export function policyOf(policy: ExactEvidence["policy"]) {
@@ -219,7 +237,7 @@ export function original(
 }
 
 export function captureBinding(
-	source: ManagedSource,
+	source: RegisteredSource,
 	call: ManagedCall,
 	proof: ManagedBinding,
 	cs: ChannelSession,
@@ -240,7 +258,11 @@ export function captureBinding(
 		!isDeepStrictEqual(proof, source.resolve(structuredClone(call)))
 	)
 		throw new InvalidOperation();
-	const registration = `<inline:tool:${call.tool}>`;
+	const expected = source.registration(call.tool);
+	const registration =
+		expected && cs.managed?.installations.path(cs.session, call.tool, expected);
+	if (!expected || !registration || !cs.tools.includes(call.tool))
+		throw new InvalidOperation();
 	const detail = {
 		tool: call.tool,
 		input: canonicalJson(call.input),
@@ -263,6 +285,9 @@ export function captureBinding(
 		prepared: prepared(cs, evidence.call),
 		context: sessionStamp(cs),
 		registration,
+		registrationVersion: expected.version,
+		holdRule: expected.rule,
+		selected: [...cs.tools],
 		policy: policyOf(policy),
 		minTier: policy.minTier,
 		message,

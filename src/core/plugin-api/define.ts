@@ -22,6 +22,7 @@ import {
 } from "../shared/tool-result.ts";
 import type { WorkspaceFiles } from "../shared/workspace-files.ts";
 import { type HoldDescription, type HoldRule, isPromise } from "./holds.ts";
+import type { ManagedTool } from "./managed-approvals.ts";
 import { type RoundtablePlugin, refuseRemovedFields } from "./plugin.ts";
 import { ToolRefusal, toolTurn } from "./tool-turn.ts";
 
@@ -116,6 +117,8 @@ export interface ToolSpec<Schema extends TObject> {
 	parameters: Schema;
 	/** The lowest tier of speaker whose turns may call the tool; the operator's settings may change it. */
 	minTier: Tier;
+	/** Optional tool-owned proof for a managed hold. Does not enable a source. */
+	managed?: ManagedTool;
 	/** Whether agents carry the tool in their turns; default true. */
 	agent?: boolean;
 	/**
@@ -215,6 +218,7 @@ export function defineTool<Schema extends TObject>(
 	const session: SessionTool = {
 		name: `tool:${name}`,
 		phase: "tools",
+		...(spec.managed ? { managed: { [name]: spec.managed } } : {}),
 		snapshot: () => ({
 			revision: 0,
 			requiredTools: [name],

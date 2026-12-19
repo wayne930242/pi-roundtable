@@ -2,7 +2,7 @@ import { type Tier, tierAtLeast } from "../identity/speakers.ts";
 import type { ApprovalDetails } from "../interactions/prompts.ts";
 import { PluginError } from "../kernel/errors.ts";
 import type { ToolTurn } from "./define.ts";
-import { commonApprovers } from "./hold-proofs.ts";
+import { commonApprovers, singleHoldRule } from "./hold-proofs.ts";
 
 /**
  * How long the confirmation gate waits for a hold that looks things up before it describes the
@@ -363,12 +363,14 @@ export function holdChain(rules: readonly HoldRule[]): HoldCheck {
 		const classed = (holding: readonly Holding[]) => {
 			const first = holding.find((held) => held.description !== undefined);
 			if (first?.description === undefined) return undefined;
-			return {
+			const result = {
 				description: first.description,
 				classes: unionOf(
 					holding.map((held) => classesIn(held, names, tool, input, context)),
 				),
 			};
+			if (holding.length === 1) singleHoldRule.set(result, first.rule.name);
+			return result;
 		};
 		const found = ask(tool, input, context, turn, 0, true);
 		return isPromise(found) ? found.then(classed) : classed(found);

@@ -265,8 +265,6 @@ export function managedFixture(max?: number, task = false) {
 			version: 1,
 			tools: [name],
 			resolve: () => ({
-				target: state.target,
-				provider: state.provider,
 				generation: state.generation,
 				policy: state.policy,
 				requesterPrincipalId: state.requester,
@@ -346,7 +344,7 @@ export function managedFixture(max?: number, task = false) {
 				managed: managed ? { database: () => sql, queue } : undefined,
 			});
 			const service = runtime.managedApprovals;
-			service?.adapter?.("desk", (session) => state.issued.has(session));
+			service?.adapter("desk", (session) => state.issued.has(session));
 			const producer = service?.register(source);
 			return { runtime, service, producer };
 		}

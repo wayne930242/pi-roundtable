@@ -38,6 +38,7 @@ export async function preflightTools(
 			conversation,
 		);
 		try {
+			probe.managed?.installations.verify(factory.plan, probe.session);
 			for (const tool of probe.session.getAllTools()) registered.add(tool.name);
 		} finally {
 			probe.session.dispose();

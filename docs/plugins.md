@@ -3873,14 +3873,28 @@ Call `commit()` on that `ManagedOrigin` only after both the turn and its own his
 The runtime publishes nothing before commit.
 A source can hand off a pending native prompt through `grace`: `ManagedGrace.published` supplies the exact reference for a late answer or Stop, and `close` retires the prompt without sending a message.
 
-Register only `defineTool` calls with a single `tool:<name>` hold whose effective target, provider and policy the source can verify again.
-`resolve` supplies that `ManagedBinding` for each `ManagedCall`.
+The tool owner supplies a `ManagedTool` in `defineTool({ managed, ... })` or in `SessionTool.managed` under the registered name.
+A session extension must list the tool in its own `requiredTools` and register it at startup.
+Set `holdRule` to the single rule that describes the call if its name differs from `tool:<name>`.
+Bump `version` whenever the registration or its execution semantics change.
+For each `ManagedCall`, `bind` must return the current versioned target and provider, or `undefined` if either is unknown.
+The runtime combines these with the origin facts from `ManagedSource.resolve` to form the `ManagedBinding`.
+Register sources during plugin preflight, after session linking.
+`coverage()` lists the registered tool names across sources; it does not guarantee that a particular session offers a tool.
+
+For a schedule or standing task, pass `occasion: { kind, proof }` to `begin` with the non-secret key of the claimed occurrence.
+Register `occasion(kind, verify)` to lock and check that `ManagedOccasion` against the original call, even after restart.
+Return `undefined` on failure, otherwise return a `current()` check that can veto the operation after the transaction ends.
+A message needs no occasion.
 `check` locks the origin in the supplied transaction, verifies the original speaker, requester and any batch restrictions, and derives `ManagedAccess` for the requested `ManagedCheck` from the authenticated server session.
 Keep `current()` valid after the transaction: the runtime checks it again before an effect.
 For `approval: "speaker"`, only the original requester may approve or decline, and the tier and named approver rules still apply.
 A source must prove Stop authority separately.
 
-Use `list` and `read` with the server session to obtain `ManagedCard` views.
+The surface issues a frozen `ManagedAdmission` from the authenticated session, with its surface, principal, speaker identity and a live `current()` check.
+Register `adapter(surface, issued)` to recognize only the objects it issued, for example by keeping them in a private `WeakSet`.
+Never accept an actor or admission from a request body.
+Use `list` and `read` with that admission to obtain `ManagedCard` views.
 A decision takes the card's `ManagedRef` (`ref` and `generation`), a fresh request UUID and a choice.
 Stop takes the same reference, its own request UUID and the exact `target`.
 A reader who can stop the call but cannot decide it can request just the target with `control(admission, key)`.
@@ -5234,15 +5248,18 @@ Import from the entries listed below; source area files are internal.
 | `MODES` | `pi-roundtable` | value |
 | `MEMORY_KINDS` | `pi-roundtable` | value |
 | `ManagedAccess` | `pi-roundtable` | type |
+| `ManagedAdmission` | `pi-roundtable` | type |
 | `ManagedApprovals` | `pi-roundtable` | type |
 | `ManagedBinding` | `pi-roundtable` | type |
 | `ManagedCall` | `pi-roundtable` | type |
 | `ManagedCard` | `pi-roundtable` | type |
 | `ManagedCheck` | `pi-roundtable` | type |
 | `ManagedGrace` | `pi-roundtable` | type |
+| `ManagedOccasion` | `pi-roundtable` | type |
 | `ManagedOrigin` | `pi-roundtable` | type |
 | `ManagedRef` | `pi-roundtable` | type |
 | `ManagedSource` | `pi-roundtable` | type |
+| `ManagedTool` | `pi-roundtable` | type |
 | `MemberJoinedEvent` | `pi-roundtable` | type |
 | `Memory` | `pi-roundtable` | type |
 | `MemoryError` | `pi-roundtable` | value |
