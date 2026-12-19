@@ -7,6 +7,7 @@ import {
 import { lockOwner } from "../../identity/owner-lock.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Actor, LedgerHost } from "./access.ts";
+import { startOrigin } from "./approval-origins.ts";
 import {
 	admitCampaign,
 	checkCampaignRequest,
@@ -120,6 +121,16 @@ export function turnGuard(
 		unattended: !!opening?.scheduled,
 		async reserve(principal, taskId, id, requestId, admission) {
 			const lease = opening?.lease ?? crypto.randomUUID();
+			const decision = admission?.decision;
+			if (
+				decision &&
+				(!host.approvalProducer ||
+					opening ||
+					admission?.resume ||
+					!admission?.requireUnclosed ||
+					!admission.checkSession)
+			)
+				throw new TaskLedgerError("denied");
 			const requireUnclosed = admission?.requireUnclosed;
 			const checkSession = opening?.checkSession ?? admission?.checkSession;
 			const lock = async (
@@ -185,7 +196,9 @@ export function turnGuard(
 					!opening && row.work?.source !== undefined && !row.work.initial
 						? admission
 						: undefined;
-				const authorize = opening?.checkSession ?? draft?.checkSession;
+				const authorize = decision
+					? checkSession
+					: (opening?.checkSession ?? draft?.checkSession);
 				if (authorize && (await authorize(tx)) !== true)
 					throw new TaskLedgerError("denied");
 				if (row.campaign_enabled)
@@ -231,8 +244,32 @@ export function turnGuard(
 				},
 				async decide(handle, effect, stopper, dispatch) {
 					const accepted = await run(async (tx, actor) => {
-						const row = await lock(tx, actor, stopper, !handle);
+						const claiming = !!(decision && dispatch);
+						const row = await lock(tx, actor, stopper, !handle && !claiming);
 						if (!row || (handle && leases.get(handle) !== lease)) return false;
+						if (decision) {
+							if (handle || !admission || !checkSession) return false;
+							// A decision spends its own pending request. It must never publish a
+							// model lease, supersede another reservation or admit a campaign.
+							if (!dispatch && !decision.signal.aborted) return false;
+							if (
+								dispatch &&
+								(dispatch.cancelled() ||
+									row.version !== version ||
+									!(await checkSession(tx)))
+							)
+								return false;
+							const [pending] =
+								await tx`UPDATE ledger_turn_requests SET pending=false WHERE lease=${lease} AND pending RETURNING 1`;
+							if (!dispatch) return effect(row.version);
+							if (!pending || admission.veto() !== false)
+								throw new TaskLedgerError("denied");
+							await tx`INSERT INTO ledger_approval_receipts (conversation_id,request_id,proof,occurrence)
+								VALUES (${id},${requestId},${decision.proof},${decision.occurrence})`;
+							if (admission.veto() !== false || !effect(row.version, true))
+								throw new TaskLedgerError("denied");
+							return true;
+						}
 						const [current]: { pending: boolean }[] =
 							await tx`SELECT r.pending FROM ledger_turn_requests r
 							LEFT JOIN ledger_status_cards c ON c.conversation_id = r.conversation_id
@@ -293,6 +330,25 @@ export function turnGuard(
 							await tx`UPDATE ledger_turn_requests SET progress_after=${row.version} WHERE lease=${lease}`;
 							staged = true;
 						}
+						const origin =
+							handle &&
+							host.approvalProducer &&
+							dispatch?.speakerId &&
+							!dispatch.cancelled()
+								? await startOrigin(
+										tx,
+										host.approvalProducer,
+										actor,
+										row,
+										requestId,
+										dispatch.turnId,
+										dispatch.speakerId,
+										identity,
+										opening?.scheduled,
+									)
+								: undefined;
+						const invoke = () =>
+							effect(row.version, staged || !!origin, origin);
 						// A synchronous veto rolls back the tentative admission. Never wait for inference.
 						const applied =
 							handle && row.campaign_enabled && dispatch?.signal
@@ -304,9 +360,9 @@ export function turnGuard(
 											signal: dispatch.signal,
 											identity,
 										},
-										() => effect(row.version, staged),
+										invoke,
 									)
-								: effect(row.version, staged);
+								: invoke();
 						if (!applied) {
 							if (staged) throw new TaskLedgerError("denied");
 							return false;

@@ -10,6 +10,7 @@ import { exitedChild } from "../../testing/fixtures/task-runner.ts";
 import { testHost } from "../../testing/test-host.ts";
 import type { LedgerTask, TaskLedgerView, TaskStatusCard } from "./ledger.ts";
 import { statusFlow } from "./status-flow.ts";
+import { project } from "./status-store.ts";
 
 async function boot(team: string) {
 	const host = await testHost({
@@ -59,12 +60,10 @@ async function boot(team: string) {
 		const home = agentRoomKey("desk", "guide");
 		const agent = { name: "guide", home, session: home };
 		const turn = { speaker: ada, channel: home, agent };
+		const base = { ada, context: host.context, ledger, server, turn };
 		return {
-			ada,
-			context: host.context,
-			ledger,
-			server,
-			turn,
+			...base,
+			book: { owner: ada.principalId, team },
 			owner: ledger.forOwner(ada),
 			guide: ledger.forTurn(turn),
 			other: ledger.forOwner(await identity.speakerFor("bo")),
@@ -77,19 +76,16 @@ async function boot(team: string) {
 }
 
 async function session(book: TaskLedgerView, task?: LedgerTask) {
-	const next = await book.change(
-		task ?? (await book.create({ assignee: "scout" })),
-		{ kind: "newSession" },
-	);
+	const current = task ?? (await book.create({ assignee: "scout" }));
+	const next = await book.change(current, { kind: "newSession" });
 	const link = next.sessions.at(-1);
 	if (!link) throw new Error("missing task session");
 	return { task: next, id: link.conversationId };
 }
 
 async function card(book: TaskLedgerView, id: string) {
-	const matches = (await book.statusCards()).filter(
-		(row) => row.conversationId === id,
-	);
+	const cards = await book.statusCards();
+	const matches = cards.filter((row) => row.conversationId === id);
 	expect(matches).toHaveLength(1);
 	const [row] = matches;
 	if (!row) throw new Error("missing status card");
@@ -101,9 +97,7 @@ describeDb("status of a started ledger conversation", () => {
 	beforeAll(async () => {
 		h = await boot(crypto.randomUUID());
 	});
-	afterAll(async () => {
-		await h?.stop();
-	});
+	afterAll(() => h?.stop());
 
 	test("only a real start creates a card; ordinary activity and a successful finish keep its place", async () => {
 		const { owner, guide } = h;
@@ -251,7 +245,12 @@ describeDb("status of a started ledger conversation", () => {
 			const { owner } = h;
 			const { id, task } = await session(owner);
 			const run = await owner.startRun(id);
-			if (rule.event === "exit") {
+			if (rule.event === "approvals") {
+				await run.finish(1, rule.to === "idle" ? "waiting" : "idle");
+				const event = { kind: "approvals", status: rule.to } as const;
+				const sql = h.context.database();
+				await sql.begin((tx) => project(tx, h.book, id, event));
+			} else if (rule.event === "exit") {
 				await h.context.database()`UPDATE ledger_status_cards SET runner_pid = ${await exitedChild()} WHERE conversation_id = ${id}`;
 			} else if (rule.event === "availability") {
 				await h.server.team.archive(undefined, "scout");

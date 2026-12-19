@@ -10,9 +10,12 @@ import { SYSTEM_PRINCIPAL } from "../../identity/principal-store.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Speaker } from "../../identity/speakers.ts";
 import type { AgentServer } from "../../plugin-api/services.ts";
+import type { Producer } from "./approval-origins.ts";
 import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
 
 export interface LedgerHost {
+	/** Bound only at linked preflight, never on another ledger or runtime. */
+	approvalProducer?: Producer;
 	/** Applies only when preparing a link, never reinterprets a stored conversation. */
 	campaigns?: boolean;
 	/** A policy may veto a first closing under the task lock. Inspect durable state

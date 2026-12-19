@@ -1,5 +1,12 @@
 import type { PgAgentStore } from "../agents/agent-store.ts";
 import { type ServiceKey, serviceKey } from "../contract/services.ts";
+import type { LedgerHost } from "../modules/task-ledger/access.ts";
+import { approvalOriginsMigration } from "../modules/task-ledger/approval-origins.ts";
+import {
+	registerTaskApprovals,
+	type TaskApprovalPolicy,
+} from "../modules/task-ledger/approval-source.ts";
+import { approvalStatus } from "../modules/task-ledger/approval-status.ts";
 import { archiveHeartbeat } from "../modules/task-ledger/heartbeat.ts";
 import { historyMigration } from "../modules/task-ledger/history-schema.ts";
 import type { TaskLedger } from "../modules/task-ledger/ledger.ts";
@@ -41,13 +48,18 @@ export const TASK_LEDGER: ServiceKey<TaskLedger> = serviceKey<TaskLedger>(
 export function taskLedger({
 	autoArchive = false,
 	campaigns = false,
+	approvals,
 }: {
 	autoArchive?: boolean;
+	/** Opt in only the registered tools and authenticated task surfaces. */
+	approvals?: TaskApprovalPolicy;
 	/** Track actual dispatches on newly prepared links. Never backfill old conversations. */
 	campaigns?: boolean;
 } = {}): RoundtablePlugin {
+	let register: (() => void) | undefined;
 	return {
 		name: "task-ledger",
+		preflight: () => register?.(),
 		migrations: [
 			ledgerMigration,
 			statusMigration,
@@ -68,16 +80,22 @@ export function taskLedger({
 			standingReviewsMigration,
 			standingReviewDraftMigration,
 			campaignProgressMigration,
+			approvalOriginsMigration,
 		],
 		requires: autoArchive ? [AGENTS, IDENTITY, SCHEDULES] : [AGENTS, IDENTITY],
 		provides: [TASK_LEDGER],
 		setup(context) {
 			const { services } = context;
 			const server = services.get(AGENTS);
-			const host = { identity: services.get(IDENTITY), server, campaigns };
+			const host: LedgerHost = {
+				identity: services.get(IDENTITY),
+				server,
+				campaigns,
+			};
 			const sql = context.database();
 			const {
 				ledger,
+				publish,
 				forCampaignTurn,
 				coordinatorTodo,
 				itemChannel,
@@ -85,6 +103,8 @@ export function taskLedger({
 				recover,
 				sweep,
 			} = ledgerService(sql, host);
+			if (approvals)
+				register = () => registerTaskApprovals(sql, host, ledger, approvals);
 			// The CLI and a project's plugins may load different copies of the package.
 			const directory: typeof server.directory &
 				Partial<Pick<PgAgentStore, "projectAvailabilityWith">> =
@@ -100,11 +120,14 @@ export function taskLedger({
 				coordinatorTodo,
 			);
 			const recovery = { name: "task-recovery", start: recover };
-			if (!autoArchive) return { ...tools, services: [recovery] };
+			const monitors = approvals
+				? [recovery, approvalStatus(sql, host, publish, context.logger)]
+				: [recovery];
+			if (!autoArchive) return { ...tools, services: monitors };
 			return {
 				...tools,
 				services: [
-					recovery,
+					...monitors,
 					archiveHeartbeat(
 						() => sweep(services.get(SCHEDULES), context.queue),
 						context.logger,

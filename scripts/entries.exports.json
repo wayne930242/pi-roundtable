@@ -378,6 +378,8 @@
 			"SurfacePort",
 			"SurfaceRouting",
 			"SurfaceThreads",
+			"TaskApprovalLocation",
+			"TaskApprovalPolicy",
 			"TaskChange",
 			"TaskConversation",
 			"TaskLedger",

@@ -6,6 +6,7 @@ import type { Service } from "../../plugin-api/plugin.ts";
 import type { ScheduleStore } from "../../plugin-api/services.ts";
 import { PgScheduleStore } from "../schedules/schedule-store.ts";
 import { type Actor, bindActor, type LedgerHost } from "./access.ts";
+import { reconcileApprovals } from "./approval-status.ts";
 import { applyChange } from "./commands.ts";
 import { visible } from "./reads.ts";
 import { exited } from "./runner.ts";
@@ -133,6 +134,8 @@ export function archiveSweep(
 				const changed = await sql.begin(async (tx) => {
 					const actor = await verify(tx);
 					if (actor.team !== teamId || actor.owner !== owner.id) return;
+					if (host.approvalProducer)
+						await reconcileApprovals(tx, host, actor, task.id);
 					const cutoff = task.status === "completed" ? completed : inactive;
 					if (!(await stillQuiet(tx, actor, task, cutoff, localSchedules)))
 						return;

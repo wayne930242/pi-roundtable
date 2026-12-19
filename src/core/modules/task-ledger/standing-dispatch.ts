@@ -27,7 +27,7 @@ interface Due
  * dispatch or observes a turn already dispatched (which has its own Stop). */
 export async function checkTiming(
 	tx: TransactionSQL,
-	{ request, slot }: ScheduledOpening,
+	{ request, slot }: Pick<ScheduledOpening, "request" | "slot">,
 ) {
 	const [live] = await tx`SELECT 1 FROM ledger_standing_schedules
 		WHERE request_id=${request} AND slot=${slot} AND NOT paused AND NOT removed`;

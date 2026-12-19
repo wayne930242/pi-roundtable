@@ -1,0 +1,188 @@
+import type { TransactionSQL } from "bun";
+import type { Migration } from "../../db/migrations.ts";
+import { taskChannel } from "../../domain/task-channel.ts";
+import { lockOwner } from "../../identity/owner-lock.ts";
+import {
+	type IdentityRef,
+	SYSTEM_PRINCIPAL,
+} from "../../identity/principal-store.ts";
+import type {
+	ManagedApprovals,
+	ManagedCall,
+} from "../../plugin-api/managed-approvals.ts";
+import type { Actor, LedgerHost } from "./access.ts";
+import { TaskLedgerError } from "./ledger.ts";
+import { admittedBranch, type LiveLink, managerSession } from "./reads.ts";
+import { checkTiming, type ScheduledOpening } from "./standing-dispatch.ts";
+
+/** A ledger admission is not an approval. The runtime owns the one decision and
+ * result, including declines, cancellations and unknown outcomes. The receipt
+ * joins that decision request to its original turn without adding a message. */
+export const approvalOriginsMigration: Migration = {
+	name: "task-approval-origins",
+	async up(sql) {
+		await sql`CREATE TABLE IF NOT EXISTS ledger_approval_origins (
+			proof uuid PRIMARY KEY, turn_id text NOT NULL UNIQUE,
+			conversation_id text NOT NULL, request_id uuid NOT NULL,
+			team text NOT NULL, owner_id text NOT NULL, task_id text NOT NULL,
+			version integer NOT NULL, assignment_version integer NOT NULL,
+			agent text NOT NULL, birth text NOT NULL, speaker text NOT NULL,
+			login jsonb, campaign uuid, timing text, slot integer, due_at timestamptz,
+			waiting_revision integer,
+			CHECK ((timing IS NULL AND slot IS NULL AND due_at IS NULL) OR
+				(timing IS NOT NULL AND slot IS NOT NULL AND due_at IS NOT NULL AND campaign IS NOT NULL)),
+			UNIQUE (conversation_id, request_id), UNIQUE (conversation_id, proof),
+			FOREIGN KEY (conversation_id, request_id) REFERENCES ledger_turn_requests (conversation_id, request_id)
+		)`;
+		await sql`CREATE INDEX IF NOT EXISTS ledger_approval_waits ON ledger_approval_origins
+			(team,owner_id,task_id,conversation_id) WHERE waiting_revision IS NOT NULL`;
+		await sql`CREATE TABLE IF NOT EXISTS ledger_approval_receipts (
+			conversation_id text NOT NULL, request_id uuid PRIMARY KEY,
+			proof uuid NOT NULL, occurrence text NOT NULL,
+			FOREIGN KEY (conversation_id, request_id) REFERENCES ledger_turn_requests (conversation_id, request_id),
+			FOREIGN KEY (conversation_id, proof) REFERENCES ledger_approval_origins (conversation_id, proof)
+		)`;
+	},
+};
+
+export type Producer = ReturnType<ManagedApprovals["register"]>;
+
+/** Called after the actual opening (if any), while the task lock still protects
+ * the revision. A later human turn on a scheduled conversation is not a firing. */
+export async function startOrigin(
+	tx: TransactionSQL,
+	producer: Producer,
+	actor: Actor,
+	row: LiveLink,
+	requestId: string,
+	turnId: string,
+	speaker: string,
+	login?: IdentityRef,
+	timing?: ScheduledOpening,
+) {
+	const proof = crypto.randomUUID();
+	const id = row.conversation_id;
+	const [inserted] = await tx`INSERT INTO ledger_approval_origins
+		(proof, turn_id, conversation_id, request_id, team, owner_id, task_id, version,
+		assignment_version, agent, birth, speaker, login, campaign, timing, slot, due_at)
+		SELECT ${proof}, ${turnId}, ${id}, ${requestId}, ${actor.team}, ${actor.owner}, ${row.id}, ${row.version},
+		${row.assignment_version}, ${row.session_agent}, ${row.assignee_generation}, ${speaker}, ${login ?? null}::jsonb,
+		c.request_id, ${timing?.request ?? null}, ${timing?.slot ?? null}, ${timing?.due ?? null}
+		FROM ledger_messages m LEFT JOIN ledger_campaigns c USING (conversation_id)
+		WHERE m.conversation_id=${id} AND m.turn_id=${turnId} AND m.role <> 'assistant'
+		AND (c.request_id IS NOT NULL)=${row.campaign_enabled} RETURNING proof`;
+	if (!inserted) throw new TaskLedgerError("denied");
+	return producer.begin({
+		turnId,
+		proof,
+		...(timing && { occasion: { kind: "standing", proof } }),
+	});
+}
+
+export function taskScope(call: ManagedCall) {
+	const { agent, speaker, conversation } = call;
+	const scope = agent?.task;
+	if (
+		!scope ||
+		agent.group !== undefined ||
+		agent.home !== agent.session ||
+		agent.session !== call.session ||
+		call.session !== call.channel ||
+		call.channel !== taskChannel(scope.conversationId) ||
+		speaker.tier !== "owner" ||
+		speaker.principalId === SYSTEM_PRINCIPAL ||
+		(conversation.visibility === "private" &&
+			conversation.principalId !== speaker.principalId) ||
+		(call.occasion &&
+			(call.occasion.kind !== "standing" ||
+				call.occasion.proof !== call.proof ||
+				call.provenance !== "handoff"))
+	)
+		return;
+	return { ...scope, owner: speaker.principalId, agent: agent.name };
+}
+
+export interface TaskLocation {
+	team: string;
+	owner: string;
+	taskId: string;
+	conversationId: string;
+	assignmentVersion: number;
+	agent: string;
+	turnId: string;
+	standing?: { slot: number; due: Date };
+}
+
+/** Reuse the ledger resolver's execution lookup, not the owner's wider
+ * history visibility. Check campaign closure in a statement after locking. */
+export async function lockOrigin(
+	tx: TransactionSQL,
+	host: LedgerHost,
+	call: ManagedCall,
+	spend = true,
+) {
+	const scope = taskScope(call);
+	const server = host.server.team;
+	const team = server.teamId ?? server.guildId;
+	if (!scope || !team) return;
+	const { owner, taskId, conversationId: id, agent } = scope;
+	const actor: Actor = { team, owner, agent: null, manager: true };
+	const row = await managerSession(tx, host, actor, id, "write");
+	if (row?.id !== taskId || row.session_agent !== agent) return;
+	const [origin]: {
+		login: IdentityRef | null;
+		timing: string | null;
+		slot: number;
+		due: Date;
+	}[] = await tx`
+		SELECT o.login,o.timing,o.slot,o.due_at AS due FROM ledger_approval_origins o
+		JOIN ledger_messages m ON m.conversation_id=o.conversation_id AND m.turn_id=o.turn_id AND m.role=${call.provenance ?? "user"}
+		JOIN ledger_messages a ON a.conversation_id=m.conversation_id AND a.turn_id=m.turn_id AND a.role='assistant'
+		LEFT JOIN ledger_campaigns c ON c.conversation_id=o.conversation_id
+		WHERE o.proof=${call.proof} AND o.turn_id=${call.turnId} AND o.conversation_id=${id}
+		AND o.team=${team} AND o.owner_id=${owner} AND o.task_id=${taskId} AND o.agent=${agent}
+		AND o.speaker=${call.speaker.id} AND o.birth=${row.assignee_generation}
+		AND o.version=${row.version} AND o.assignment_version=${row.assignment_version}
+		AND o.campaign IS NOT DISTINCT FROM c.request_id AND (o.campaign IS NOT NULL)=${row.campaign_enabled}
+		AND NOT EXISTS (SELECT 1 FROM ledger_campaign_closings x WHERE x.conversation_id=o.conversation_id)
+		AND (o.timing IS NOT NULL)=${!!call.occasion}
+		AND (o.timing IS NULL OR (o.timing=${row.standing_request_id} AND o.campaign=o.request_id AND EXISTS (
+			SELECT 1 FROM ledger_standing_dispatches f JOIN ledger_standing_schedules s USING(request_id,slot)
+			JOIN ledger_standing_decisions d USING(request_id) JOIN ledger_standing_outings u USING(conversation_id,request_id)
+			WHERE f.conversation_id=o.conversation_id AND f.request_id=o.timing AND f.slot=o.slot AND f.due_at=o.due_at
+			AND d.status='confirmed' AND s.assignment_version=o.assignment_version
+			AND o.request_id=(SELECT r.request_id FROM ledger_turn_requests r WHERE r.conversation_id=o.conversation_id ORDER BY r.admission LIMIT 1))))`;
+	if (!origin || !(await lockOwner(tx, owner, origin.login ?? undefined)))
+		return;
+	if (origin.timing && spend) {
+		try {
+			await checkTiming(tx, { request: origin.timing, slot: origin.slot });
+		} catch (err) {
+			if (err instanceof TaskLedgerError) return;
+			throw err;
+		}
+	}
+	const location: TaskLocation = {
+		team,
+		...scope,
+		assignmentVersion: row.assignment_version,
+		turnId: call.turnId,
+		...(origin.timing && { standing: { slot: origin.slot, due: origin.due } }),
+	};
+	// Match workScope: a confirmed standing outing can already have admitted
+	// the branch even when there has been no manual opening on this link.
+	let draftSource: string | undefined;
+	if (!row.work?.initial && row.work?.source) {
+		const [work] =
+			await tx`SELECT ${admittedBranch(tx)} AS admitted FROM ledger_tasks t
+			WHERE t.team_id=${team} AND t.owner_id=${owner} AND t.id=${taskId}`;
+		if (!work) return;
+		if (!work.admitted) draftSource = row.work.source;
+	}
+	return {
+		location,
+		version: row.version,
+		login: origin.login ?? undefined,
+		draftSource,
+	};
+}
