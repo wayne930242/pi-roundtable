@@ -13,7 +13,7 @@ import type {
 	ApprovedBy,
 } from "../../interactions/prompts.ts";
 import { mayApproveNamed } from "./held-calls.ts";
-import { pinRequester, speakerOnly } from "./original-speaker.ts";
+import { mayRelease, pinRequester, speakerOnly } from "./original-speaker.ts";
 
 /**
  * The speaker of a turn as the gate records them; `name` is what an approval by their message is
@@ -131,10 +131,10 @@ export function unlessNamed(
 	addressee: OwnerIdentity,
 	isPrivate: boolean,
 ): ((names: string[], missing: boolean) => string) | undefined {
-	if (!call.approverIds || mayApproveNamed(speaker, call)) return undefined;
-	if (speakerOnly(call))
+	if (speakerOnly(call) && !mayRelease(call, speaker?.principalId, speaker))
 		return () =>
-			`This call did not run: it would ${call.action}. Only the original speaker can approve it, and they are not eligible. Do not ask anyone else to confirm.`;
+			`This call did not run: it would ${call.action}. Only the original speaker can approve it if eligible. Do not ask anyone else to confirm. If that person cannot be verified, a fresh request is required.`;
+	if (!call.approverIds || mayApproveNamed(speaker, call)) return undefined;
 	const o = ownerWords(addressee);
 	const anyone = (call.approverIds?.length ?? 0) > 0;
 	return (names, missing) => {
