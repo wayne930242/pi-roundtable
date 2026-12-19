@@ -169,6 +169,9 @@ export class ManagedControls {
 		try {
 			captured.grace?.published({ ref, generation });
 		} catch {
+			// A failed handoff is not a usable native prompt, even if the
+			// database later refuses to record its withdrawal.
+			this.release(ref);
 			withdraw();
 		}
 	}
