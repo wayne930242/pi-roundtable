@@ -46,21 +46,24 @@ function forSession(claim: Claim, task: LedgerTask, action?: string): Claim {
 	const drafts = claim.handoffs(action !== "files");
 	// Stop cancels exactly the original request. It cannot deliver history or start a turn.
 	if (action === "stop" || !needsSource(task)) return claim;
-	let lock: Awaited<ReturnType<WorkHandoff["requireTask"]>>;
+	let source: Awaited<ReturnType<WorkHandoff["sessionSource"]>>;
 	function recheck(): Promise<void>;
 	function recheck<T>(read: () => Promise<T>): Promise<T>;
-	function recheck<T>(read?: () => Promise<T>) {
-		return claim.recheck(async () => {
+	async function recheck<T>(read?: () => Promise<T>) {
+		const result = await claim.recheck(async () => {
 			const value = await read?.();
-			lock = await drafts.requireTask(task.id);
+			source = await drafts.sessionSource(task.id);
 			return value;
 		});
+		if (source?.veto() || claim.veto()) throw missing();
+		return result;
 	}
 	return {
 		...claim,
 		recheck,
+		veto: () => claim.veto() || !!source?.veto(),
 		checkSession: async (tx) =>
-			(await claim.checkSession(tx)) && (!lock || (await lock(tx))),
+			(await claim.checkSession(tx)) && (!source || (await source.lock(tx))),
 	};
 }
 

@@ -20,12 +20,16 @@ export function sourceOptions(
 	registry: Pick<ConversationRegistry, "get"> | undefined,
 ) {
 	const { archivedHistoryOwnerId: owner, exclude } = settings;
-	const excluded = async (key: ChannelKey) =>
-		!!features?.party?.contains(key) ||
-		!!exclude?.(key, await registry?.get(key));
+	const sourceVeto = async (key: ChannelKey) => {
+		if (features?.party?.contains(key)) return () => true;
+		const record = exclude && (await registry?.get(key));
+		return () => !!features?.party?.contains(key) || !!exclude?.(key, record);
+	};
+	const excluded = async (key: ChannelKey) => (await sourceVeto(key))();
 	return {
 		archivedHistory: owner ? { owner, excluded } : undefined,
 		excluded,
+		sourceVeto,
 	};
 }
 

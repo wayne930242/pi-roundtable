@@ -55,6 +55,8 @@ export interface OwnerAppOptions {
 	registry: WebAppRegistry;
 	/** Host and Party exclusions for the work index, independent of archive opt-in. */
 	excluded?(room: ChannelKey): Promise<boolean>;
+	/** Refresh the registry input before a write; re-evaluate live exclusions synchronously at commit. */
+	sourceVeto?(room: ChannelKey): Promise<() => boolean>;
 	archivedHistory?:
 		| {
 				owner: string;

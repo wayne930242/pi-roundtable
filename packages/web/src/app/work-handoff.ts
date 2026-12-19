@@ -1,5 +1,6 @@
 import type { TransactionSQL } from "bun";
 import {
+	type ChannelKey,
 	TaskLedgerError,
 	type TaskLedgerView,
 	type TaskSummary,
@@ -270,8 +271,25 @@ export class WorkHandoff {
 		if (scope.draftSource === undefined) return;
 		const proof = await this.#source(scope.draftSource);
 		if (!proof) throw missing();
-		if (proof !== true)
-			return (tx: TransactionSQL) => this.#lockRoom(tx, proof.link, proof.room);
+		if (proof !== true) return proof;
+	}
+
+	/** Keep the synchronous exclusions live until the last veto. Threads also
+	 * depend on their parent room. No other draft acquires its parent's grant. */
+	async sessionSource(taskId: string) {
+		const proof = await this.requireTask(taskId);
+		if (!proof) return;
+		const { link, room } = proof;
+		const { sourceVeto } = this.app.host;
+		const excluded = await sourceVeto?.(room.room as ChannelKey);
+		const parent =
+			room.kind === "thread" && room.origin
+				? await sourceVeto?.(room.origin as ChannelKey)
+				: undefined;
+		return {
+			lock: (tx: TransactionSQL) => this.#lockRoom(tx, link, room),
+			veto: () => !!excluded?.() || !!parent?.(),
+		};
 	}
 
 	/** Only transaction-local checks here: no nested pool checkout or verifier
