@@ -450,6 +450,7 @@ describeDb("scheduled branch after archived helper removal", () => {
 		"input",
 		"history writer",
 		"dispatch transaction",
+		"transaction exclusion",
 		"publication",
 		"last assignment",
 		"last exclusion",
@@ -482,11 +483,15 @@ describeDb("scheduled branch after archived helper removal", () => {
 						return save(input);
 					});
 				}
-				if (phase === "dispatch transaction") {
+				if (
+					phase === "dispatch transaction" ||
+					phase === "transaction exclusion"
+				) {
 					const check = must(request.checkSession);
 					request.checkSession = async (tx) => {
 						if (published && !crossed) {
-							await app.team.remove(must(archive));
+							if (phase === "transaction exclusion") app.controls.hide = key;
+							else await app.team.remove(must(archive));
 							crossed = true;
 						}
 						return check(tx);
@@ -553,6 +558,44 @@ describeDb("scheduled branch after archived helper removal", () => {
 			}
 		});
 	}
+	test("an exact Stop still cancels a published request after draft source loss, without revealing a receipt", async () => {
+		const { key, task, cid, path, send, requestId } =
+			await paused("before admission");
+		const open = must(app.team.taskConversation);
+		const submit = must(open.withSubmission);
+		const count = app.turns.length;
+		const stopped: unknown[] = [];
+		open.withSubmission = (speaker, manager, request, run) => {
+			const start = must(manager.startRun);
+			manager.startRun = async (id) => {
+				const lease = await start(id);
+				app.controls.hide = key;
+				for (const target of [crypto.randomUUID(), requestId]) {
+					const res = await http(`${path}/stop`, {
+						assignmentVersion: task.assignmentVersion,
+						requestId: target,
+					});
+					stopped.push(await res.json());
+				}
+				return lease;
+			};
+			return submit(speaker, manager, request, run);
+		};
+		try {
+			const response = await send("preserve this input");
+			expect(stopped).toEqual([{ stopped: false }, { stopped: true }]);
+			expect(response.status).toBe(404);
+			expect(await response.text()).not.toContain(cid);
+			expect(app.turns).toHaveLength(count);
+			expect(await app.book.campaign?.(cid)).toBeUndefined();
+			expect(
+				(await app.book.history(cid))?.messages.map((m) => m.text),
+			).toEqual([document, "preserve this input"]);
+		} finally {
+			open.withSubmission = submit;
+			delete app.controls.hide;
+		}
+	});
 	test("ordinary speech with a live source admits the paused branch; only the exact request can stop it after source loss", async () => {
 		const { key, task, cid, path, send, requestId } =
 			await paused("valid branch");
