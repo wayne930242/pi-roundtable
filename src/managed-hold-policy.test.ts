@@ -467,6 +467,20 @@ describeDb("managed hold policy on installed session tools", () => {
 			expect(f.effects[0]?.approvedBy?.auto).toBeUndefined();
 			expect(f.state.auto).toEqual([]);
 		});
+	test("original YOLO spends the unchanged schedule occurrence once", async () => {
+		const f = await delivery();
+		f.state.yolo = true;
+		f.state.occasion = true;
+		expect(await f.issue()).toEqual([]);
+		expect(f.state.proofs).toEqual(["slot:auto", "source:auto"]);
+		expect(f.effects).toHaveLength(1);
+		expect(f.effects[0]?.approvedBy?.auto).toBe("yolo");
+		expect(f.state.auto).toHaveLength(1);
+		expect(f.state.models).toBe(2);
+		expect(f.state.results).toEqual([
+			{ isError: false, content: [{ type: "text", text: "Sent" }] },
+		]);
+	});
 	for (const reason of ["source", "target", "audience", "mode", "claim"])
 		test(`original YOLO rechecks ${reason} after the last hook`, async () => {
 			const f = await delivery();

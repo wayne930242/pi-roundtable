@@ -53,6 +53,8 @@ export async function policySession(
 	});
 	const state = {
 		models: 0,
+		proofs: [] as string[],
+		results: [] as { isError: boolean; content: unknown }[],
 		judgments: 0,
 		auto: [] as AutoApproval[],
 		yolo: false,
@@ -139,11 +141,11 @@ export async function policySession(
 		});
 		const api = required(runtime.managedApprovals);
 		api.adapter("desk", (a) => a === ada || a === sam);
-		api.occasion("schedule", async (_tx, call) =>
-			call.occasion?.proof === "slot"
-				? { current: () => state.claim }
-				: undefined,
-		);
+		api.occasion("schedule", async (_tx, call, purpose) => {
+			if (call.occasion?.proof !== "slot") return;
+			state.proofs.push(`slot:${purpose}`);
+			return { current: () => state.claim };
+		});
 		const producer = api.register({
 			name: channel,
 			version: 1,
@@ -155,6 +157,7 @@ export async function policySession(
 				rebind: true,
 			}),
 			async check(_tx, call, event) {
+				state.proofs.push(`source:${event.kind}`);
 				state.check(event);
 				if (call.channel !== channel) return;
 				return {
@@ -190,7 +193,15 @@ export async function policySession(
 				fauxAssistantMessage([fauxToolCall(name, input)], {
 					stopReason: "toolUse",
 				}),
-				fauxAssistantMessage("Done."),
+				(context) => {
+					const last = context.messages.at(-1);
+					if (last?.role === "toolResult")
+						state.results.push({
+							isError: last.isError,
+							content: last.content,
+						});
+					return fauxAssistantMessage("Done.");
+				},
 			]);
 			const result = await live.runtime.runTurn({
 				channel,
