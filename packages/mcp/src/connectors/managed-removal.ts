@@ -3,7 +3,11 @@ import type { SQL } from "bun";
 import type { ManagedTool, ToolTurn } from "pi-roundtable";
 import type { Connector } from "./connector-results.ts";
 import type { McpConnectorsOptions } from "./connectors-plugin.ts";
-import type { ContextForgeAdmin } from "./contextforge.ts";
+
+type RemoveResource = (
+	kind: "gateways" | "servers",
+	id: string,
+) => Promise<unknown>;
 
 export interface Row {
 	name: string;
@@ -50,17 +54,17 @@ export class RemovalPlans {
 	readonly #client = randomUUID();
 	readonly #base: string;
 	readonly #prefix: string;
-	readonly #remove: ContextForgeAdmin["deleteBound"];
+	readonly #remove: RemoveResource;
 	readonly #generation: NonNullable<McpConnectorsOptions["managedRemoval"]>;
 	constructor(
 		base: string,
 		prefix: string,
-		admin: ContextForgeAdmin,
+		remove: RemoveResource,
 		generation: NonNullable<McpConnectorsOptions["managedRemoval"]>,
 	) {
 		this.#base = base;
 		this.#prefix = prefix;
-		this.#remove = admin.deleteBound.bind(admin);
+		this.#remove = remove;
 		this.#generation = generation;
 	}
 	remember(

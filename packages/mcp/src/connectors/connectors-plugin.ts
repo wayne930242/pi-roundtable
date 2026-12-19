@@ -152,7 +152,7 @@ export const CONNECTORS = serviceKey<Connectors>(
 	"pi-roundtable-mcp.connectors",
 );
 
-function checkOptions({ contextForge }: McpConnectorsOptions): string {
+export function gatewayOptions(contextForge: ContextForgeOptions) {
 	const base = URL.parse(contextForge.url);
 	if (base?.protocol !== "http:" && base?.protocol !== "https:")
 		throw new ConfigError(
@@ -162,7 +162,12 @@ function checkOptions({ contextForge }: McpConnectorsOptions): string {
 		throw new ConfigError("mcp-connectors: contextForge.jwtSecret is empty");
 	if (!contextForge.user)
 		throw new ConfigError("mcp-connectors: contextForge.user is empty");
-	return contextForge.url.replace(/\/+$/, "");
+	return {
+		contextForge: {
+			...contextForge,
+			url: contextForge.url.replace(/\/+$/, ""),
+		},
+	};
 }
 
 /**
@@ -176,7 +181,7 @@ function checkOptions({ contextForge }: McpConnectorsOptions): string {
  * never approves. No tool takes or shows a connector's URL.
  */
 export function mcpConnectors(options: McpConnectorsOptions): RoundtablePlugin {
-	const url = checkOptions(options);
+	const { url } = gatewayOptions(options.contextForge).contextForge;
 	const text = connectorMessages(options.messages);
 	let load: (() => Promise<void>) | undefined;
 	return definePlugin({
@@ -202,10 +207,14 @@ export function mcpConnectors(options: McpConnectorsOptions): RoundtablePlugin {
 			const { managedRemoval } = options;
 			const prefix = options.serverPrefix ?? DEFAULT_SERVER_PREFIX;
 			const removals = managedRemoval
-				? new RemovalPlans(url, prefix, admin, (instance) =>
-						options.managedRemoval === managedRemoval
-							? managedRemoval(instance)
-							: undefined,
+				? new RemovalPlans(
+						url,
+						prefix,
+						admin.deleteBound.bind(admin),
+						(instance) =>
+							options.managedRemoval === managedRemoval
+								? managedRemoval(instance)
+								: undefined,
 					)
 				: undefined;
 			const registry = ConnectorRegistry.attach(database(), {

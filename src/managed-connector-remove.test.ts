@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import { ConnectorRegistry } from "../packages/mcp/src/connectors/connector-registry.ts";
 import {
+	gatewayOptions,
 	type McpConnectorsOptions,
 	mcpConnectors,
 } from "../packages/mcp/src/connectors/connectors-plugin.ts";
@@ -23,11 +24,11 @@ const endpoint =
 	"https://upstream.invalid/hidden-path-42?private=never-in-proof";
 const admin = "https://forge.invalid";
 const input = { name: "notes" };
-const contextForge = {
+const gateway = gatewayOptions({
 	url: admin,
 	jwtSecret: "synthetic",
 	user: "operator@example.invalid",
-};
+});
 
 async function seed(id = "1") {
 	await db.sql`INSERT INTO owner_connectors(name, url, description, gateway_id, server_id, created_at)
@@ -88,7 +89,7 @@ async function setup(mode: "off" | "missing" | "wrong-server" | "on" = "on") {
 	cleanup.push(() => fetcher.mockRestore());
 	const attach = spyOn(ConnectorRegistry, "attach");
 	const options: McpConnectorsOptions = {
-		contextForge,
+		...gateway,
 		resyncIntervalMs: 0,
 		...(mode === "off"
 			? {}
