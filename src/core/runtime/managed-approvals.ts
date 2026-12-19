@@ -420,5 +420,6 @@ export class ManagedRuntime implements ManagedApprovals {
 	dispose() {
 		this.origins.forget();
 		this.#controls.dispose();
+		this.#dispatch.dispose();
 	}
 }

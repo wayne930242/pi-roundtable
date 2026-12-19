@@ -23,6 +23,7 @@ export class ManagedDispatch {
 	readonly #controls: ManagedControls;
 	readonly #authority: ManagedAuthority;
 	readonly #queue: Pick<QueuePort, "run">;
+	readonly #waiting = new Set<() => Promise<void>>();
 	constructor(
 		controls: ManagedControls,
 		authority: ManagedAuthority,
@@ -31,6 +32,12 @@ export class ManagedDispatch {
 		this.#controls = controls;
 		this.#authority = authority;
 		this.#queue = queue;
+	}
+	dispose() {
+		// An earlier turn may never release the queue. Close waiting jobs now;
+		// started invocations own their pins until settlement.
+		for (const retire of this.#waiting)
+			void retire().catch(() => this.#controls.invalidate());
 	}
 	enqueue(job: Queued) {
 		const {
@@ -46,7 +53,6 @@ export class ManagedDispatch {
 		}
 		const { requestId } = op.decision;
 		const { signal } = job;
-		let accepting = true;
 		let running: Promise<void> | undefined;
 		const finish = async () => {
 			try {
@@ -60,9 +66,15 @@ export class ManagedDispatch {
 				}
 			}
 		};
+		const retire = () => {
+			this.#waiting.delete(retire);
+			running ??= finish();
+			return running;
+		};
+		this.#waiting.add(retire);
 		const run = () => {
-			if (!accepting || signal.aborted) return Promise.resolve();
-			accepting = false;
+			if (signal.aborted || !this.#waiting.delete(retire))
+				return Promise.resolve();
 			running = this.#run(job, signal).finally(finish);
 			// An adapter may return or throw without awaiting the work it started.
 			void running.catch(() => undefined);
@@ -74,10 +86,9 @@ export class ManagedDispatch {
 				: this.#queue.run(call.session, run);
 		void (async () => {
 			try {
-				await enqueue();
+				if (!this.#controls.closed) await enqueue();
 			} finally {
-				accepting = false;
-				await (running ?? finish());
+				await retire();
 			}
 		})().catch(() => this.#controls.invalidate());
 	}
