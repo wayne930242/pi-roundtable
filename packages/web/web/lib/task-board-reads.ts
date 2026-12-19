@@ -37,6 +37,7 @@ import {
 } from "./task-board-model.ts";
 import { rememberClosing, useKnownClosing } from "./task-closings.ts";
 import { type TaskGrant, useGrant } from "./task-grant.ts";
+import { useTaskOrigins } from "./task-origins.ts";
 import { PrimaryStatus, useTaskStatus } from "./task-status.ts";
 import {
 	allowsNewConversation,
@@ -227,6 +228,8 @@ export function useTaskBook(
 ) {
 	const { grant, denied } = useGrant(owner);
 	const board = useWorkVisit()?.memory.board;
+	const origins = useTaskOrigins(grant);
+	const { begin, project } = origins;
 	const [snapshot, setBook] = useState<
 		Listing<TasksView> & { grant: TaskGrant }
 	>();
@@ -281,14 +284,16 @@ export function useTaskBook(
 		async (signal: AbortSignal) => ({
 			at: writes.current,
 			revocations: board?.revocations,
+			observe: begin(board?.revocations),
 			value: await grant.access<TasksView>(listing, signal),
 		}),
-		[grant, board],
+		[grant, board, begin],
 	);
 	const receive = useCallback(
-		({ at, value, revocations }: Awaited<ReturnType<typeof list>>) => {
+		({ at, value, revocations, observe }: Awaited<ReturnType<typeof list>>) => {
 			if (at !== writes.current) return;
 			observeListing(grant, value);
+			observe(value);
 			setBook((held) => ({
 				grant,
 				revocations,
@@ -366,6 +371,7 @@ export function useTaskBook(
 						try {
 							const key = `task:${selectedId}`;
 							const token = board?.revocations.get(key);
+							const observe = begin(board?.revocations);
 							const value = await grant.access<TaskDetailView>(
 								taskPath(selectedId),
 								signal,
@@ -374,7 +380,7 @@ export function useTaskBook(
 								throw new ApiFailure(t("Task unavailable."));
 							if (value.id !== selectedId)
 								throw new ApiFailure(t("Task unavailable."), undefined, 404);
-							return value;
+							return { value, observe };
 						} catch (error) {
 							if (
 								!signal.aborted &&
@@ -390,11 +396,15 @@ export function useTaskBook(
 						}
 					}
 				: undefined,
-		[selectedId, grant, board, check],
+		[selectedId, grant, board, check, begin],
 	);
 	const receiveDetail = useCallback(
-		(value: TaskDetailView) => {
+		({
+			value,
+			observe,
+		}: Awaited<ReturnType<NonNullable<typeof loadDetail>>>) => {
 			observeTask(grant, value);
+			observe({ tasks: [value] });
 			setDetail((held) =>
 				held?.grant === grant &&
 				held.value.id === value.id &&
@@ -402,19 +412,15 @@ export function useTaskBook(
 					? held
 					: { grant, value },
 			);
-			if (board) {
-				const key = `task:${value.id}`;
-				if (board.handoffs.get(key)?.sourced && !value.work?.source) {
-					board.handoffs.delete(key);
-					board.changed.emit();
-				}
-				setAvailability(board, key, true);
-			}
+			if (board) setAvailability(board, `task:${value.id}`, true);
 		},
 		[grant, board],
 	);
 	const detailFailed = useRead(grant, cause, loadDetail, receiveDetail, reject);
-	const book = detail ? replaceTask(listed, detail) : listed;
+	const book = useMemo(() => {
+		const merged = detail ? replaceTask(listed, detail) : listed;
+		return merged && { ...merged, tasks: merged.tasks.map(project) };
+	}, [listed, detail, project]);
 	const match = selectTask(
 		!current || detailFailed || !detail ? [] : (book?.tasks ?? []),
 		routeKey,
@@ -467,6 +473,7 @@ export function useTaskBook(
 		save,
 		refresh,
 		recheck,
+		origins,
 		listed: grant === accepted ? snapshot : undefined,
 		cause,
 		checking: accepted !== grant,
