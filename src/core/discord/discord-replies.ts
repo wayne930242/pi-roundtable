@@ -1,5 +1,6 @@
 import { AttachmentBuilder, type Client } from "discord.js";
 import type { ChannelKey, OutboundReply } from "../domain/conversation.ts";
+import type { InterimPosts } from "../domain/interim.ts";
 import type { Logger } from "../kernel/log.ts";
 
 export const DISCORD_PREFIX = "discord:";
@@ -13,6 +14,28 @@ export async function sendableChannel(client: Client, channel: ChannelKey) {
 	if (!target?.isSendable())
 		throw new Error(`channel ${channel} cannot receive messages`);
 	return target;
+}
+
+/** The channel's interim posts: ordinary messages, edited in place for the progress line. */
+export function discordInterim(
+	client: Client,
+	channel: ChannelKey,
+): InterimPosts | undefined {
+	if (!channel.startsWith(DISCORD_PREFIX)) return undefined;
+	return {
+		post: async (text) => {
+			const target = await sendableChannel(client, channel);
+			const message = await target.send({
+				content: text,
+				allowedMentions: { parse: ["users"] },
+			});
+			return {
+				edit: async (change) => {
+					await message.edit({ content: change });
+				},
+			};
+		},
+	};
 }
 
 /**
