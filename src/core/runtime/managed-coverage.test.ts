@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { Type } from "typebox";
 import type { ManagedAdmission } from "../plugin-api/managed-approvals.ts";
 import { describeDb } from "../testing/database.ts";
 import {
@@ -39,6 +40,51 @@ describeDb("managed producer proof", () => {
 		expect(f.effects.map((e) => e.items)).toEqual([["a", "b"]]);
 		expect(f.effects[0]?.turn.approvedBy?.principalId).toBe(sam.principalId);
 		expect(f.effects[0]?.ids).toHaveLength(1);
+	});
+	test("an unrelated late Pi registration preserves the queued decision and next hold", async () => {
+		const f = await fixture();
+		let late: (() => void) | undefined;
+		f.plan.mcp = [
+			...f.plan.mcp,
+			{
+				name: "late",
+				phase: "mcp",
+				snapshot: () => ({
+					revision: 0,
+					factory: () => (pi) => {
+						late = () =>
+							pi.registerTool({
+								name: "late_tool",
+								label: "late",
+								description: "Additional tool",
+								parameters: Type.Object({}),
+								execute: async () => {
+									throw new Error("Unselected tool ran");
+								},
+							});
+					},
+				}),
+			},
+		];
+		const card = required((await f.issue())[0]);
+		const release = Promise.withResolvers<void>();
+		const busy = f.queue.run(f.key, () => release.promise);
+		try {
+			expect((await f.service().decide(sam, press(card)))?.phase).toBe(
+				"queued",
+			);
+			required(late)();
+		} finally {
+			release.resolve();
+			await busy;
+			await f.drain();
+		}
+		const next = await f.issue();
+		expect([
+			(await store.locate(f.sql, card.ref))?.phase,
+			f.effects.length,
+			next.length,
+		]).toEqual(["succeeded", 1, 1]);
 	});
 	test("same-name same-path re-registration while queued does not inherit a decision", async () => {
 		const f = await fixture(true, false, true);
@@ -252,6 +298,45 @@ describeDb("managed producer proof", () => {
 		expect(f.effects).toHaveLength(0);
 	});
 	for (const kind of ["schedule", "standing"] as const) {
+		test(`${kind} can prove the original claim for exact Stop and receipts after spend eligibility ends`, async () => {
+			const f = await fixture();
+			let eligible = true;
+			const started = Promise.withResolvers<void>(),
+				finish = Promise.withResolvers<void>();
+			f.state.effect = async () => {
+				started.resolve();
+				await finish.promise;
+			};
+			f.state.occasion = { kind, proof: "claim:1" };
+			const api = f.service();
+			api.occasion(kind, async (_tx, call, purpose) => {
+				if (call.occasion?.proof !== "claim:1" || call.session !== f.key)
+					return;
+				const original =
+					purpose === "stop" || purpose === "control" || purpose === "receipt";
+				return { current: () => original || eligible };
+			});
+			const [a, b] = await f.issue(2);
+			const card = required(a);
+			await api.decide(sam, press(card));
+			try {
+				await started.promise;
+				eligible = false;
+				expect(await api.read(sam, required(b).ref)).toBeUndefined();
+				expect(await api.decide(sam, press(required(b)))).toBeUndefined();
+				expect(await api.control(sam, card)).toEqual({ target: card.target });
+				f.state.canStop = false;
+				expect(await api.stop(sam, stop(card))).toBeUndefined();
+				f.state.canStop = true;
+				expect((await api.stop(sam, stop(card)))?.phase).toBe("stopping");
+				expect(f.effects[0]?.turn.signal?.aborted).toBe(true);
+			} finally {
+				finish.resolve();
+				await f.drain();
+			}
+			expect((await api.read(sam, card.ref))?.phase).toBe("stopped");
+			expect(f.effects).toHaveLength(1);
+		});
 		test(`${kind} requires an occurrence verifier for publication`, async () => {
 			const f = await fixture();
 			f.state.occasion = { kind, proof: "claim:1" };
