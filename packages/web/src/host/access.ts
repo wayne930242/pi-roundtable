@@ -1,4 +1,5 @@
 import type { ChannelKey, Logger } from "pi-roundtable";
+import { dropRoom, holdRoom } from "../app/room-delivery.ts";
 import { viewerOfSocket } from "../app/socket.ts";
 import type { AppSocket, Sockets } from "../app/sockets.ts";
 import type {
@@ -79,6 +80,10 @@ export class HostAccess implements HostRoomAccess {
 		this.#memo.clear();
 		this.#inflight.clear();
 		this.#watches.clear();
+		this.#options.sockets.each(
+			() => true,
+			(connection) => dropRoom(connection),
+		);
 	}
 
 	/** One live approval request. Never join or populate the delivery memo: another
@@ -168,29 +173,34 @@ export class HostAccess implements HostRoomAccess {
 	}
 
 	/** A targeted refresh must not wait on another room's or person's lookup. */
-	#refresh(olderThan: number, where: ChangedAccess = {}): Promise<unknown> {
+	#refresh(olderThan: number, where?: ChangedAccess): Promise<unknown> {
 		const asks: Promise<unknown>[] = [];
 		this.#options.sockets.each(
 			(connection) =>
 				connection.subscriptions.size > 0 &&
-				(where.principalId === undefined ||
+				(where?.principalId === undefined ||
 					where.principalId === connection.principal.id),
 			(connection) => {
 				const viewer = viewerOfSocket(connection);
 				for (const room of [...connection.subscriptions]) {
-					if (where.room !== undefined && room !== where.room) continue;
+					if (where?.room !== undefined && room !== where.room) continue;
 					const key = HostAccess.#key(viewer.principalId, room);
 					const found = this.#memo.get(key);
 					if (found && this.#now() - found.at < olderThan) continue;
+					const release = where && holdRoom(connection, room);
 					asks.push(
-						this.#ask(viewer, room).then((entry) => {
-							if (!entry || entry.access || this.#memo.get(key) !== entry)
-								return;
-							// The person lost the room: stop following it and tell their page.
-							if (!connection.subscriptions.delete(room)) return;
-							if (connection.focus === room) connection.focus = undefined;
-							this.#options.revoked?.(connection, room);
-						}),
+						this.#ask(viewer, room).then(
+							(entry) => {
+								const current = entry && this.#memo.get(key) === entry;
+								release?.(!!current && !!entry?.access);
+								if (!current || entry?.access) return;
+								// The person lost the room: stop following it and tell their page.
+								if (!connection.subscriptions.delete(room)) return;
+								if (connection.focus === room) connection.focus = undefined;
+								this.#options.revoked?.(connection, room);
+							},
+							() => release?.(false),
+						),
 					);
 				}
 			},
@@ -226,7 +236,10 @@ export class HostAccess implements HostRoomAccess {
 			this.#memo.delete(key);
 			this.#inflight.delete(key);
 		}
+		// Install the follower holds before any listener can publish another frame.
+		// The actual kind reads start on the next microtask.
+		const refreshed = this.#refresh(0, where);
 		for (const listener of this.#listeners) listener(where);
-		return this.#refresh(0, where);
+		return refreshed;
 	}
 }

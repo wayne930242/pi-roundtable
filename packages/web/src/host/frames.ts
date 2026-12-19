@@ -4,6 +4,7 @@ import {
 	MAX_MESSAGE_CHARS,
 	type RefusalCode,
 } from "../api-types.ts";
+import { dropRoom } from "../app/room-delivery.ts";
 import type { AppSocket, Audience } from "../app/sockets.ts";
 import type {
 	ActionResult,
@@ -158,6 +159,7 @@ export function installFrames(ctx: HostContext): void {
 
 	registry.onFrame("unsubscribe", async ({ frame, connection }) => {
 		connection.subscriptions.delete(frame.room);
+		dropRoom(connection, frame.room);
 		if (connection.focus === frame.room) connection.focus = undefined;
 	});
 

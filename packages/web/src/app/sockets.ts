@@ -1,6 +1,7 @@
 import type { ActorFacts, Logger, RouteSocket, Tier } from "pi-roundtable";
 import type { ServerFrame } from "../api-types.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
+import { afterRoomRefresh, dropRoom } from "./room-delivery.ts";
 import type { TaskStatusStream } from "./task-status-stream.ts";
 
 /** One open WebSocket: who, what the page shows, and when its credential lapses. */
@@ -90,6 +91,7 @@ export class Sockets {
 		clearInterval(connection.recheck);
 		connection.recheck = undefined;
 		this.#open.delete(connection);
+		dropRoom(connection);
 	}
 
 	/** Whether the connection is in the audience now. */
@@ -120,10 +122,35 @@ export class Sockets {
 	 */
 	deliver(frame: ServerFrame, audience: Audience, except?: AppSocket): void {
 		for (const connection of this.#open) {
-			if (connection === except || !this.reaches(connection, audience))
-				continue;
+			if (connection === except) continue;
 			if (connection.gated && !GATED_FRAMES.has(frame.type)) continue;
-			this.#send(connection, frame);
+			if ("connection" in audience && audience.connection !== connection)
+				continue;
+			const target = "connection" in audience ? audience.audience : audience;
+			if (target && "room" in target) {
+				if (
+					!connection.started ||
+					!connection.subscriptions.has(target.room) ||
+					(target.focus && connection.focus !== target.room)
+				)
+					continue;
+				// The desk broadcasts directly, outside the host room's frame chain.
+				const sent = afterRoomRefresh(connection, target.room, () => {
+					if (
+						this.#open.has(connection) &&
+						(!connection.gated || GATED_FRAMES.has(frame.type)) &&
+						this.reaches(connection, audience)
+					)
+						this.#send(connection, frame);
+				});
+				sent?.catch((error: unknown) =>
+					this.#logger.warn(
+						{ err: error },
+						"a deferred room frame was not delivered",
+					),
+				);
+			} else if (this.reaches(connection, audience))
+				this.#send(connection, frame);
 		}
 	}
 
