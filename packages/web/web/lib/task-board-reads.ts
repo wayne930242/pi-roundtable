@@ -404,14 +404,7 @@ export function useTaskBook(
 					? held
 					: { grant, value },
 			);
-			if (board) {
-				const key = `task:${value.id}`;
-				if (board.handoffs.get(key)?.sourced && !value.work?.source) {
-					board.handoffs.delete(key);
-					board.changed.emit();
-				}
-				setAvailability(board, key, true);
-			}
+			if (board) setAvailability(board, `task:${value.id}`, true);
 		},
 		[grant, board],
 	);

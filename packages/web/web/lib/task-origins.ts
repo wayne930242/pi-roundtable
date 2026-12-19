@@ -15,47 +15,58 @@ interface Origin {
 	source: TaskWorkSource | undefined;
 }
 
+interface Snapshot {
+	grant: TaskGrant;
+	origins: ReadonlyMap<string, Origin>;
+}
+
 /** A source can move or disappear without editing its child. Order successful
  * reads by request, not response, without borrowing a row or granting access. */
 export function useTaskOrigins(grant: TaskGrant) {
 	const board = useWorkVisit()?.memory.board;
 	const sequence = useRef(0);
-	const [known, set] = useState<{
-		grant: TaskGrant;
-		origins: Map<string, Origin>;
-	}>();
+	// Several reads may settle before React renders. Decide draft retirement
+	// against the last accepted snapshot, never inside a state updater.
+	const latest = useRef<Snapshot>(undefined);
+	const [known, publish] = useState<Snapshot>();
 	const begin = useCallback(
 		(revocations: Listing<TasksView>["revocations"]) => {
 			const order = ++sequence.current;
 			return ({ tasks }: Pick<TasksView, "tasks">) => {
-				const rows = tasks.filter(({ id, work }) => {
+				const previous =
+					latest.current?.grant === grant ? latest.current.origins : undefined;
+				let origins: Map<string, Origin> | undefined;
+				let retired = false;
+				for (const { id, version, work } of tasks) {
 					const key = `task:${id}`;
-					return work && revocations?.get(key) === board?.revocations.get(key);
-				});
-				if (!rows.length) return;
-				set((held) => {
-					const origins = new Map(
-						held?.grant === grant ? held.origins : undefined,
-					);
-					for (const { id, version, work } of rows) {
-						const revocation = revocations?.get(`task:${id}`);
-						const prior = origins.get(id);
-						if (
-							prior &&
-							prior.revocation === revocation &&
-							(prior.version > version ||
-								(prior.version === version && prior.order > order))
-						)
-							continue;
-						origins.set(id, {
-							version,
-							order,
-							revocation,
-							source: work?.source,
-						});
+					const revocation = revocations?.get(key);
+					if (revocation !== board?.revocations.get(key)) continue;
+					const prior = (origins ?? previous)?.get(id);
+					const draft = board?.handoffs.get(key);
+					if (!work && !prior && !draft?.sourced) continue;
+					if (
+						prior &&
+						prior.revocation === revocation &&
+						(prior.version > version ||
+							(prior.version === version && prior.order > order))
+					)
+						continue;
+					origins ??= new Map(previous);
+					origins.set(id, { version, order, revocation, source: work?.source });
+					if (
+						board &&
+						!work?.source &&
+						draft?.sourced &&
+						(draft.version ?? 0) <= version
+					) {
+						board.handoffs.delete(key);
+						retired = true;
 					}
-					return { grant, origins };
-				});
+				}
+				if (!origins) return;
+				latest.current = { grant, origins };
+				publish(latest.current);
+				if (retired) board?.changed.emit();
 			};
 		},
 		[grant, board],
