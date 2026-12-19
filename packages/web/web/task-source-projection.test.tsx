@@ -135,6 +135,7 @@ async function boot(
 	read?: (
 		path: string,
 		query: URLSearchParams,
+		method: string,
 	) => Response | Promise<Response> | undefined,
 ) {
 	viewport(1440);
@@ -151,7 +152,7 @@ async function boot(
 		reads.push(path);
 		if (new Headers(init?.headers).get("x-task-principal") !== "owner")
 			return Response.json({}, { status: 403 });
-		const custom = read?.(path, url.searchParams);
+		const custom = read?.(path, url.searchParams, init?.method ?? "GET");
 		if (custom) return custom;
 		if (path === "tasks") return list();
 		if (path === "tasks/entry") return detail();
@@ -479,6 +480,209 @@ for (const update of ["search", "redirect", "preview", "assignment"]) {
 		});
 	});
 }
+
+const next = { ...session, conversationId: "second" };
+const started = (source?: TaskWorkSource): TaskDetailView => ({
+	...child(source, false),
+	standing: true,
+});
+const repeatPath = "tasks/entry/standing/start";
+const stopped = () =>
+	Response.json({ version: 5, status: "stopped", session: next });
+
+for (const source of [undefined, room]) {
+	test(`a stopped repeat keeps the search result's ${source ? "redirect" : "removal"} until the next task read`, async () => {
+		const repeat = Promise.withResolvers<Response>();
+		await boot(started(archive), (path) => {
+			if (path === repeatPath) return repeat.promise;
+		});
+		await go("task:entry");
+		expect(origin()).toBe(hrefFor("tasks", segmentKey(archive)));
+		await page.click(button("Continue manually") ?? null);
+		expect(reads).toContain(repeatPath);
+		list = () => listing(started(source));
+		await search();
+		const expected = source ? restored() : undefined;
+		expect(origin()).toBe(expected);
+
+		// Hold the automatic refresh so only the receipt advances the board.
+		const fresh = Promise.withResolvers<void>();
+		const checked = {
+			...started(source ? undefined : room),
+			version: 5,
+			sessions: [session, next],
+		};
+		list = () => fresh.promise.then(() => listing(checked));
+		detail = () => fresh.promise.then(() => Response.json(checked));
+		await page.act(() => repeat.resolve(stopped()));
+		const afterStop = origin();
+		expect(button("Conversation 2")).toBeDefined();
+		expect(button("Continue manually")?.disabled).toBeFalse();
+		expect(find(".standing-overview")?.textContent).toContain(
+			"Scheduled brief",
+		);
+		expect(reads.filter((path) => path === repeatPath)).toHaveLength(1);
+		await page.act(() => fresh.resolve());
+		expect(origin()).toBe(source ? undefined : restored());
+		expect(afterStop).toBe(expected);
+	});
+}
+
+test("two receipts without a task read still honor a search issued during the first start", async () => {
+	const first = Promise.withResolvers<Response>();
+	const second = Promise.withResolvers<Response>();
+	const searchResult = Promise.withResolvers<Response>();
+	let starts = 0;
+	await boot(started(room), (path, query) => {
+		if (path === repeatPath)
+			return ++starts === 1 ? first.promise : second.promise;
+		if (path === "tasks" && query.has("query")) return searchResult.promise;
+	});
+	await go("task:entry");
+	await page.click(button("Continue manually") ?? null);
+	await search();
+	const refreshDone = Promise.withResolvers<void>();
+	const third = { ...session, conversationId: "third" };
+	const updated = {
+		...started(),
+		version: 6,
+		sessions: [session, next, third],
+	};
+	list = () => refreshDone.promise.then(() => listing(updated));
+	detail = () => refreshDone.promise.then(() => Response.json(updated));
+	await page.act(() => first.resolve(stopped()));
+	await page.click(button("Continue manually") ?? null);
+	expect(starts).toBe(2);
+	await page.act(() => searchResult.resolve(listing(started())));
+	await page.act(() =>
+		second.resolve(
+			Response.json({ version: 6, status: "stopped", session: third }),
+		),
+	);
+	expect(button("Conversation 3")).toBeDefined();
+	const afterBoth = origin();
+	await page.act(() => refreshDone.resolve());
+	expect(afterBoth).toBeUndefined();
+});
+
+test("a stopped repeat from a prior login cannot add a session or restore a link", async () => {
+	const repeat = Promise.withResolvers<Response>();
+	await boot(started(archive), (path) => {
+		if (path === repeatPath) return repeat.promise;
+	});
+	await go("task:entry");
+	await page.click(button("Continue manually") ?? null);
+	expect(reads).toContain(repeatPath);
+	list = () => listing(started());
+	detail = () => Response.json(started());
+	await page.act(() => {
+		ready();
+	});
+	await page.act(() => repeat.resolve(stopped()));
+	expect(button("Conversation 1")).toBeDefined();
+	expect(button("Conversation 2")).toBeUndefined();
+	expect(origin()).toBeUndefined();
+});
+
+test("a new conversation on a reassigned branch cannot bring back its removed source", async () => {
+	const old = { ...session, conversationId: "original", assignmentVersion: 1 };
+	const reassigned = (source?: TaskWorkSource) => ({
+		...child(source, false),
+		work: { source, initial: { ...old, version: 1, document: "First draft" } },
+		sessions: [old, session],
+	});
+	const pending = Promise.withResolvers<Response>();
+	await boot(reassigned(room), (path) => {
+		if (path === "tasks/entry/sessions") return pending.promise;
+		if (path === "tasks/entry/sessions/second/history")
+			return Response.json({ session: next, messages: [] });
+	});
+	await go("outing");
+	expect(origin()).toBe(restored());
+	await page.click(button("New conversation") ?? null);
+	expect(reads).toContain("tasks/entry/sessions");
+	list = () => listing(reassigned());
+	detail = () => Response.json(reassigned());
+	await search();
+	expect(origin()).toBeUndefined();
+	await page.act(() =>
+		pending.resolve(Response.json({ version: 5, session: next })),
+	);
+	expect(window.location.pathname).toBe("/app/tasks/second");
+	expect(find(".task-content")?.textContent).toContain("Last reply");
+	expect(origin()).toBeUndefined();
+});
+
+test("a stopped campaign retry keeps the draft and the redirected source", async () => {
+	const pending = Promise.withResolvers<Response>();
+	const path = "tasks/entry/campaign-history/outing";
+	await boot(child(archive, false), (url) => {
+		if (url === `${path}/again`) return pending.promise;
+		if (url === "tasks/entry/sessions/outing/history")
+			return Response.json({ session, campaignClosed: true, messages: [] });
+		if (url === path)
+			return Response.json({
+				...session,
+				number: 1,
+				total: 1,
+				closed: true,
+				startedAt: at,
+				preview: "Done",
+				closing: {
+					...session,
+					closedAt: at,
+					result: "Done",
+					evidence: "Page 1",
+					unfinished: [],
+				},
+			});
+	});
+	await go("outing");
+	expect(origin()).toBe(hrefFor("tasks", segmentKey(archive)));
+	await page.click(button("Do it again · New campaign") ?? null);
+	const editor = () =>
+		page.container.querySelector<HTMLTextAreaElement>(
+			".campaign-footer textarea",
+		);
+	await page.act(() => {
+		const field = editor();
+		if (!field) throw Error("Missing campaign draft");
+		Object.getOwnPropertyDescriptor(
+			HTMLTextAreaElement.prototype,
+			"value",
+		)?.set?.call(field, "Review new data");
+		field.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	await page.click(find('.campaign-footer button[type="submit"]'));
+	expect(reads).toContain(`${path}/again`);
+	list = () => listing(child(room, false));
+	detail = () => Response.json(child(room, false));
+	await search();
+	expect(origin()).toBe(restored());
+	await page.act(() => pending.resolve(stopped()));
+	expect(editor()?.value).toBe("Review new data");
+	expect(find(".task-content")?.textContent).toContain("Original handoff");
+	expect(origin()).toBe(restored());
+});
+
+test("a full detail from completing the task outranks an older search", async () => {
+	const task = child(undefined, false);
+	await boot(task, (path, _, method) => {
+		if (path === "tasks/entry" && method === "POST")
+			return Response.json({
+				...child(room, false),
+				version: 5,
+				status: "completed",
+			});
+	});
+	await go("outing");
+	await search();
+	expect(origin()).toBeUndefined();
+	await page.click(find(".task-menu"));
+	await page.click(button("Complete") ?? null);
+	expect(find(".task-heading")?.textContent).toContain("Completed");
+	expect(origin()).toBe(restored());
+});
 
 test("an older task revision cannot override a newer listing's source", async () => {
 	await boot({ ...child(room), version: 5 });

@@ -107,10 +107,20 @@ export function replaceTask(
 		],
 	};
 }
+
+// A session receipt advances the task without checking its source. Keep the
+// last full task revision through board copies and successive receipts only.
+const carriedSourceAt = Symbol("carriedSourceAt");
+interface BoardTask extends TaskSummaryView {
+	[carriedSourceAt]?: number;
+}
+export const sourceVersion = (task: BoardTask) =>
+	task[carriedSourceAt] ?? task.version;
+
 export function prepared(
 	task: TaskSummaryView,
 	receipt: TaskSessionReceipt,
-): TaskSummaryView | undefined {
+): BoardTask | undefined {
 	const { session, version } = receipt;
 	if (
 		!currentAssignment(task, session) ||
@@ -119,7 +129,12 @@ export function prepared(
 		task.sessions.some((s) => s.conversationId === session.conversationId)
 	)
 		return;
-	return { ...task, version, sessions: [...task.sessions, session] };
+	return {
+		...task,
+		version,
+		[carriedSourceAt]: sourceVersion(task),
+		sessions: [...task.sessions, session],
+	};
 }
 
 function state(
