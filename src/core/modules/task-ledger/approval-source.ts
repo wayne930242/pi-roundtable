@@ -71,17 +71,15 @@ export function registerTaskApprovals(
 		if (agent?.status !== "active") return;
 		return () => directory.agent(scope.agent) === agent && queue.selected(call);
 	}
+	const originalTeam = team.teamId;
+	const sameBook = () => team.teamId === originalTeam;
 	api.occasion("standing", async (tx, call, purpose) => {
-		const current = currentCall(call);
+		const evidence = ["receipt", "stop", "control"].includes(purpose);
+		const current = evidence ? sameBook : currentCall(call);
 		if (
 			!call.occasion ||
 			!current ||
-			!(await lockOrigin(
-				tx,
-				host,
-				call,
-				!["receipt", "stop", "control"].includes(purpose),
-			))
+			!(await lockOrigin(tx, host, call, evidence ? "evidence" : "spend"))
 		)
 			return;
 		return { current };
@@ -92,7 +90,7 @@ export function registerTaskApprovals(
 		tools: policy.tools,
 		resolve(call) {
 			const scope = taskScope(call);
-			if (!scope || !currentCall(call)) return;
+			if (!scope || !sameBook()) return;
 			// The unguessable proof addresses one immutable admission, including
 			// its revision, assignment, definition, campaign and any timing.
 			return {
@@ -111,14 +109,24 @@ export function registerTaskApprovals(
 			};
 		},
 		async check(tx, call, event: ManagedCheck) {
-			const current = currentCall(call);
-			if (!current) return;
 			const { kind, admission, key } = event;
+			// Even after the task closes, the exact approved invocation is still
+			// stoppable. A stale, unspent card cannot acquire a new control.
+			const evidence =
+				event.receipt ||
+				((kind === "stop" || kind === "control") && !!event.decisionRequestId);
+			const current = evidence ? sameBook : currentCall(call);
+			if (!current) return;
 			if (kind !== "publish" && !admission) return;
 			if (admission && admission.principalId !== call.speaker.principalId)
 				return;
 			// The occasion verifier distinguishes an open read from a receipt.
-			const origin = await lockOrigin(tx, host, call, false);
+			const origin = await lockOrigin(
+				tx,
+				host,
+				call,
+				evidence ? "evidence" : "live",
+			);
 			if (!origin || !current()) return;
 			if (kind === "publish") return { current };
 			if (!admission || !key) return;

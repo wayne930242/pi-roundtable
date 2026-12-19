@@ -114,6 +114,8 @@ export interface ManagedCheck {
 	/** Opaque server session supplied by the adapter. Never accept an actor from the wire. */
 	admission?: ManagedAdmission;
 	requestId?: string;
+	/** A read of a non-open operation: prove its origin, not eligibility for another spend. */
+	receipt?: true;
 	/** The original approved request for a queued or running target, never the Stop request. */
 	decisionRequestId?: string;
 	choice?: "approve" | "decline";

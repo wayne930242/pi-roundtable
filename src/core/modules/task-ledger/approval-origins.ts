@@ -12,7 +12,12 @@ import type {
 } from "../../plugin-api/managed-approvals.ts";
 import type { Actor, LedgerHost } from "./access.ts";
 import { TaskLedgerError } from "./ledger.ts";
-import { admittedBranch, type LiveLink, managerSession } from "./reads.ts";
+import {
+	admittedBranch,
+	type LiveLink,
+	managerSession,
+	type TaskRow,
+} from "./reads.ts";
 import { checkTiming, type ScheduledOpening } from "./standing-dispatch.ts";
 
 /** A ledger admission is not an approval. The runtime owns the one decision and
@@ -113,13 +118,15 @@ export interface TaskLocation {
 	standing?: { slot: number; due: Date };
 }
 
-/** Reuse the ledger resolver's execution lookup, not the owner's wider
- * history visibility. Check campaign closure in a statement after locking. */
+/** A receipt and Stop of an approved invocation need the immutable origin in
+ * the authenticated owner's book, not permission to start another effect.
+ * Only a live grant may publish, decide or dispatch. Read closing and revision
+ * events in a new statement after acquiring the same lock as task writers. */
 export async function lockOrigin(
 	tx: TransactionSQL,
 	host: LedgerHost,
 	call: ManagedCall,
-	spend = true,
+	purpose: "spend" | "live" | "evidence" = "spend",
 ) {
 	const scope = taskScope(call);
 	const server = host.server.team;
@@ -127,26 +134,41 @@ export async function lockOrigin(
 	if (!scope || !team) return;
 	const { owner, taskId, conversationId: id, agent } = scope;
 	const actor: Actor = { team, owner, agent: null, manager: true };
-	const row = await managerSession(tx, host, actor, id, "write");
-	if (row?.id !== taskId || row.session_agent !== agent) return;
+	const evidence = purpose === "evidence";
+	let row: TaskRow;
+	if (evidence) {
+		const [book]: TaskRow[] =
+			await tx`SELECT * FROM ledger_tasks WHERE team_id=${team}
+			AND owner_id=${owner} AND id=${taskId} FOR UPDATE`;
+		if (!book) return;
+		row = book;
+	} else {
+		const live = await managerSession(tx, host, actor, id, "write");
+		if (live?.id !== taskId || live.session_agent !== agent) return;
+		row = live;
+	}
 	const [origin]: {
+		assignment: number;
 		login: IdentityRef | null;
 		timing: string | null;
 		slot: number;
 		due: Date;
 	}[] = await tx`
-		SELECT o.login,o.timing,o.slot,o.due_at AS due FROM ledger_approval_origins o
+		SELECT o.login,o.timing,o.slot,o.due_at AS due,o.assignment_version AS assignment FROM ledger_approval_origins o
+		JOIN ledger_events link ON link.conversation_id=o.conversation_id AND link.task_id=o.task_id
+			AND link.team_id=o.team AND link.owner_id=o.owner_id AND link.assignment_version=o.assignment_version
+			AND link.session_agent=o.agent AND link.campaign_enabled=(o.campaign IS NOT NULL)
 		JOIN ledger_messages m ON m.conversation_id=o.conversation_id AND m.turn_id=o.turn_id AND m.role=${call.provenance ?? "user"}
 		JOIN ledger_messages a ON a.conversation_id=m.conversation_id AND a.turn_id=m.turn_id AND a.role='assistant'
 		LEFT JOIN ledger_campaigns c ON c.conversation_id=o.conversation_id
 		WHERE o.proof=${call.proof} AND o.turn_id=${call.turnId} AND o.conversation_id=${id}
 		AND o.team=${team} AND o.owner_id=${owner} AND o.task_id=${taskId} AND o.agent=${agent}
-		AND o.speaker=${call.speaker.id} AND o.birth=${row.assignee_generation}
-		AND o.version<=${row.version} AND o.assignment_version=${row.assignment_version}
-		AND NOT EXISTS (SELECT 1 FROM ledger_events e WHERE e.team_id=o.team AND e.owner_id=o.owner_id
-			AND e.task_id=o.task_id AND e.version>o.version AND (e.change->>'kind' IN ('progress','newSession')) IS NOT TRUE)
-		AND o.campaign IS NOT DISTINCT FROM c.request_id AND (o.campaign IS NOT NULL)=${row.campaign_enabled}
-		AND NOT EXISTS (SELECT 1 FROM ledger_campaign_closings x WHERE x.conversation_id=o.conversation_id)
+		AND o.speaker=${call.speaker.id} AND o.campaign IS NOT DISTINCT FROM c.request_id
+		AND (${evidence} OR (o.birth=${row.assignee_generation} AND o.assignment_version=${row.assignment_version}
+			AND o.version<=${row.version} AND NOT EXISTS (SELECT 1 FROM ledger_events e
+				WHERE e.team_id=o.team AND e.owner_id=o.owner_id AND e.task_id=o.task_id AND e.version>o.version
+				AND (e.change->>'kind' IN ('progress','newSession')) IS NOT TRUE)
+			AND NOT EXISTS (SELECT 1 FROM ledger_campaign_closings x WHERE x.conversation_id=o.conversation_id)))
 		AND (o.timing IS NOT NULL)=${!!call.occasion}
 		AND (o.timing IS NULL OR (o.timing=${row.standing_request_id} AND o.campaign=o.request_id AND EXISTS (
 			SELECT 1 FROM ledger_standing_dispatches f JOIN ledger_standing_schedules s USING(request_id,slot)
@@ -156,7 +178,7 @@ export async function lockOrigin(
 			AND o.request_id=(SELECT r.request_id FROM ledger_turn_requests r WHERE r.conversation_id=o.conversation_id ORDER BY r.admission LIMIT 1))))`;
 	if (!origin || !(await lockOwner(tx, owner, origin.login ?? undefined)))
 		return;
-	if (origin.timing && spend) {
+	if (origin.timing && purpose === "spend") {
 		try {
 			await checkTiming(tx, { request: origin.timing, slot: origin.slot });
 		} catch (err) {
@@ -167,7 +189,7 @@ export async function lockOrigin(
 	const location: TaskLocation = {
 		team,
 		...scope,
-		assignmentVersion: row.assignment_version,
+		assignmentVersion: origin.assignment,
 		turnId: call.turnId,
 		...(origin.timing && { standing: { slot: origin.slot, due: origin.due } }),
 	};
