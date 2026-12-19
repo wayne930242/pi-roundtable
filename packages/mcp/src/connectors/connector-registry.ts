@@ -1,5 +1,5 @@
 import type { SQL } from "bun";
-import type { Logger, Migration } from "pi-roundtable";
+import type { Logger, Migration, ToolTurn } from "pi-roundtable";
 import type { VirtualServer } from "pi-roundtable/kit";
 import {
 	type Connector,
@@ -22,6 +22,7 @@ import {
 	ContextForgeError,
 	type GatewayTool,
 } from "./contextforge.ts";
+import { fromRow, type RemovalPlans, type Row } from "./managed-removal.ts";
 import { CONNECTOR_MESSAGES, type ConnectorMessages } from "./messages.ts";
 
 export {
@@ -41,16 +42,8 @@ export const DEFAULT_MAX_TOOL_NAME = 45;
 /** What a virtual server's name starts with, so ContextForge's own servers are never taken for a connector's. */
 export const DEFAULT_SERVER_PREFIX = "roundtable-conn-";
 
-interface Row {
-	name: string;
-	url: string;
-	description: string;
-	gateway_id: string;
-	server_id: string;
-	created_at: Date;
-}
-
 export interface ConnectorRegistryOptions {
+	removals?: RemovalPlans;
 	admin: Pick<
 		ContextForgeAdmin,
 		| "createGateway"
@@ -135,9 +128,9 @@ export class ConnectorRegistry {
 	/** Reads the stored connectors and resolves each one's server; one that cannot be reached is logged and left without a server. Changes `version`. */
 	async load(): Promise<void> {
 		const rows: Row[] = await this
-			.#sql`SELECT * FROM owner_connectors ORDER BY name`;
+			.#sql`SELECT *, xmin::text AS revision, ctid::text AS location FROM owner_connectors ORDER BY name`;
 		for (const row of rows) {
-			const connector = fromRow(row);
+			const connector = fromRow(row, this.#options.removals);
 			// One unreachable connector must not keep the host from starting.
 			try {
 				connector.server = await this.#options.resolve(
@@ -217,19 +210,31 @@ export class ConnectorRegistry {
 		const connector = this.#get(name);
 		const text = description.trim();
 		if (!text) throw new ConnectorError(this.#text.purposeEmpty);
-		await this
-			.#sql`UPDATE owner_connectors SET description = ${text} WHERE name = ${name}`;
+		const [row] = await this
+			.#sql`UPDATE owner_connectors SET description = ${text} WHERE name = ${name}
+			RETURNING name, gateway_id, server_id, xmin::text AS revision, ctid::text AS location`;
+		if (row) this.#options.removals?.remember(connector, row);
 		connector.description = text;
 		this.#version += 1;
 		return connector;
 	}
 
 	/** Deletes the connector, its virtual server, and the upstream server with its token. */
-	async remove(name: string): Promise<void> {
+	async remove(name: string, effect?: ToolTurn["managed"]): Promise<void> {
 		const connector = this.#get(name);
 		// Unknown from this call on: a resync that waits its turn is refused however long the row takes to go.
 		this.#removing.add(name);
 		try {
+			if (effect) {
+				const plans = this.#options.removals;
+				if (!plans) throw new ConnectorError("Unknown removal provider");
+				return await plans.remove(this.#sql, connector, effect, () => {
+					if (this.#connectors.get(name) === connector) {
+						this.#connectors.delete(name);
+						this.#version += 1;
+					}
+				});
+			}
 			await this.#sql`DELETE FROM owner_connectors WHERE name = ${name}`;
 			this.#connectors.delete(name);
 		} finally {
@@ -284,10 +289,11 @@ export class ConnectorRegistry {
 		const rows: Row[] = await this.#sql`
 			INSERT INTO owner_connectors (name, url, description, gateway_id, server_id)
 			VALUES (${name}, ${input.url}, ${input.description.trim()}, ${gateway.id}, ${serverId})
-			RETURNING *`;
+			RETURNING *, xmin::text AS revision, ctid::text AS location`;
 		const row = rows[0];
 		if (!row) throw new Error("connector row was not written");
-		const connector = { ...fromRow(row), server };
+		const connector = fromRow(row, this.#options.removals);
+		connector.server = server;
 		this.#connectors.set(name, connector);
 		this.#version += 1;
 		logger.info(
@@ -486,15 +492,4 @@ export class ConnectorRegistry {
 		if (serverId) await attempt("server", () => admin.deleteServer(serverId));
 		await attempt("gateway", () => admin.deleteGateway(gatewayId));
 	}
-}
-
-function fromRow(row: Row): Connector {
-	return {
-		name: row.name,
-		url: row.url,
-		description: row.description,
-		gatewayId: row.gateway_id,
-		serverId: row.server_id,
-		createdAt: row.created_at,
-	};
 }

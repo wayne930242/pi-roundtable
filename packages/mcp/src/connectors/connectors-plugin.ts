@@ -27,6 +27,7 @@ import {
 	contextForgeToken,
 	resolveVirtualServer,
 } from "./contextforge.ts";
+import { RemovalPlans } from "./managed-removal.ts";
 import { type ConnectorMessages, connectorMessages } from "./messages.ts";
 import { toolHintsHoldRule } from "./tool-hints.ts";
 
@@ -44,6 +45,13 @@ export interface ContextForgeOptions {
 
 export interface McpConnectorsOptions {
 	contextForge: ContextForgeOptions;
+	/** Opt in to binding connector_remove. Attest that both immutable, non-reused IDs
+	 * belong to this connector. Return a non-secret generation for the live provider,
+	 * account, grants and upstream credential; rotate on any change. Return undefined
+	 * when unproven. Never read a credential to construct this evidence. */
+	managedRemoval?: (
+		instance: Readonly<Pick<Connector, "name" | "gatewayId" | "serverId">>,
+	) => string | undefined;
 	/** The start of every connector's virtual server name in ContextForge; default `roundtable-conn-`. */
 	serverPrefix?: string;
 	/** Tools whose names are longer are left out of a connector's server; default 45. */
@@ -191,11 +199,21 @@ export function mcpConnectors(options: McpConnectorsOptions): RoundtablePlugin {
 				resolved.set(server.name, server);
 				return server;
 			};
+			const { managedRemoval } = options;
+			const prefix = options.serverPrefix ?? DEFAULT_SERVER_PREFIX;
+			const removals = managedRemoval
+				? new RemovalPlans(url, prefix, admin, (instance) =>
+						options.managedRemoval === managedRemoval
+							? managedRemoval(instance)
+							: undefined,
+					)
+				: undefined;
 			const registry = ConnectorRegistry.attach(database(), {
 				admin,
+				removals,
 				resolve,
 				logger,
-				serverPrefix: options.serverPrefix ?? DEFAULT_SERVER_PREFIX,
+				serverPrefix: prefix,
 				maxToolName: options.maxToolName ?? DEFAULT_MAX_TOOL_NAME,
 				...(options.resyncIntervalMs === undefined
 					? {}
@@ -233,7 +251,8 @@ export function mcpConnectors(options: McpConnectorsOptions): RoundtablePlugin {
 			return {
 				tools: connectorTools({
 					connectors,
-					remove: (name) => registry.remove(name),
+					removals,
+					remove: (name, effect) => registry.remove(name, effect),
 					// Read at each call: the web console sets up after this plugin, or not at all.
 					requests: () => services.find(CONNECTOR_ADD_REQUESTS),
 					command: () =>
@@ -241,7 +260,7 @@ export function mcpConnectors(options: McpConnectorsOptions): RoundtablePlugin {
 					text,
 				}),
 				holdRules: [
-					connectorHoldRule({ connectors, text }),
+					connectorHoldRule({ connectors, text, removals }),
 					toolHintsHoldRule({
 						servers: () => [...registry.servers(), ...resolved.values()],
 						messages: text,

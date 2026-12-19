@@ -49,34 +49,41 @@ async function setup(mode: "off" | "missing" | "wrong-server" | "on" = "on") {
 		onDelete: async (_path: string) => Response.json({ success: true }),
 	};
 	const fetcher = spyOn(globalThis, "fetch").mockImplementation(
-		async (url, init) => {
-			const path = String(url).split("?")[0]?.slice(admin.length) ?? "";
-			if (!String(url).startsWith(`${admin}/`))
-				throw new Error("Not the inert gateway");
-			if (init?.method === "DELETE") {
-				deletions.push(path);
-				return state.onDelete(path);
-			}
-			if (init?.method === "POST" || init?.method === "PUT")
-				return Response.json({ success: true });
-			if (path === "/servers")
-				return Response.json([
-					{
-						name: "roundtable-conn-notes",
-						id: mode === "wrong-server" ? "sv2" : "sv1",
-					},
-				]);
-			if (path.endsWith("/tools"))
-				return Response.json([
-					{
-						id: "t1",
-						name: "notes-read",
-						gatewaySlug: "notes",
-						gatewayId: "gw1",
-					},
-				]);
-			throw new Error("Unexpected request");
-		},
+		Object.assign(
+			async (url: unknown, init?: { method?: string }) => {
+				const path = String(url).split("?")[0]?.slice(admin.length) ?? "";
+				if (!String(url).startsWith(`${admin}/`))
+					throw new Error("Not the inert gateway");
+				if (init?.method === "DELETE") {
+					deletions.push(path);
+					return state.onDelete(path);
+				}
+				if (init?.method === "POST" || init?.method === "PUT")
+					return Response.json({ success: true });
+				if (path === "/servers")
+					return Response.json([
+						{
+							name: "roundtable-conn-notes",
+							id: mode === "wrong-server" ? "sv2" : "sv1",
+						},
+					]);
+				if (path.endsWith("/tools"))
+					return Response.json([
+						{
+							id: "t1",
+							name: "notes-read",
+							gatewaySlug: "notes",
+							gatewayId: "gw1",
+						},
+					]);
+				throw new Error("Unexpected request");
+			},
+			{
+				preconnect: () => {
+					throw new Error("Unexpected preconnect");
+				},
+			},
+		),
 	);
 	cleanup.push(() => fetcher.mockRestore());
 	const attach = spyOn(ConnectorRegistry, "attach");
@@ -103,7 +110,10 @@ async function setup(mode: "off" | "missing" | "wrong-server" | "on" = "on") {
 	let registry: ConnectorRegistry;
 	try {
 		host = await testPlugin(mcpConnectors(options), { database: db.sql });
-		registry = required(attach.mock.results[0]?.value);
+		const actual = attach.mock.results[0]?.value;
+		if (!(actual instanceof ConnectorRegistry))
+			throw new Error("Missing connector registry");
+		registry = actual;
 	} finally {
 		attach.mockRestore();
 	}

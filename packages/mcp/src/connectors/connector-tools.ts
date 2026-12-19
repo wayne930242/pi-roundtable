@@ -9,6 +9,7 @@ import {
 import { Type } from "typebox";
 import { displayUrl } from "./connector-input.ts";
 import { type Connector, ConnectorError } from "./connector-results.ts";
+import type { RemovalPlans } from "./managed-removal.ts";
 import type { ConnectorMessages } from "./messages.ts";
 
 /** What a one-time add request carries: never a URL or a token. */
@@ -44,7 +45,8 @@ const REMOVE = "connector_remove";
 
 export interface ConnectorToolsOptions {
 	connectors: () => readonly Connector[];
-	remove(name: string): Promise<void>;
+	remove(name: string, effect?: ToolTurn["managed"]): Promise<void>;
+	removals?: RemovalPlans;
 	/** The add requests, read at each call; undefined on a host without the web console's form. */
 	requests: () => ConnectorAddRequests | undefined;
 	/** The Discord command that adds a connector, such as `/rt connector add`; undefined without Discord. */
@@ -57,7 +59,7 @@ const hostOf = (connector: Connector, text: ConnectorMessages) =>
 
 /** Holds every `connector_remove` call with the connector's name and host, never its URL. */
 export function connectorHoldRule(
-	options: Pick<ConnectorToolsOptions, "connectors" | "text">,
+	options: Pick<ConnectorToolsOptions, "connectors" | "text" | "removals">,
 ): HoldRule {
 	return {
 		name: CONNECTOR_HOLD_RULE,
@@ -66,9 +68,13 @@ export function connectorHoldRule(
 			if (tool !== REMOVE) return undefined;
 			const name = typeof input.name === "string" ? input.name : "";
 			const found = options.connectors().find((c) => c.name === name);
+			const label =
+				found && options.removals
+					? `#${options.removals.label(found)}`
+					: undefined;
 			return options.text.removeHold(
 				name,
-				found ? hostOf(found, options.text) : "?",
+				label ?? (found ? hostOf(found, options.text) : "?"),
 			);
 		},
 	};
@@ -115,7 +121,7 @@ export const CONNECTOR_TOOL_PARAMETERS = {
 	connector_remove: REMOVE_PARAMETERS,
 } as const;
 
-type Turn = Pick<ToolTurn, "speaker" | "channel">;
+type Turn = Pick<ToolTurn, "speaker" | "channel" | "managed">;
 
 /** What the tools do, apart from their schemas. */
 export function connectorActs(options: ConnectorToolsOptions) {
@@ -173,8 +179,13 @@ export function connectorActs(options: ConnectorToolsOptions) {
 			ownerOnly(turn, text);
 			const { name } = known(args.name);
 			try {
-				await options.remove(name);
+				if (turn.managed) await options.remove(name, turn.managed);
+				else await options.remove(name);
 			} catch (error) {
+				if (turn.managed)
+					throw new ToolRefusal(
+						"Could not confirm removal of the approved connector.",
+					);
 				if (error instanceof ConnectorError)
 					throw new ToolRefusal(error.message);
 				throw error;
@@ -207,6 +218,7 @@ export function connectorTools(
 		}),
 		defineTool({
 			name: REMOVE,
+			managed: options.removals?.tool(CONNECTOR_HOLD_RULE, options.connectors),
 			description:
 				"Removes one of the owner's MCP connectors, with its token and its tools, after the owner approves it on a card.",
 			parameters: REMOVE_PARAMETERS,

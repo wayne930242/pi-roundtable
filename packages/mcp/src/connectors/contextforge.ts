@@ -407,6 +407,11 @@ export class ContextForgeAdmin {
 		await this.#send("DELETE", `/gateways/${encodeURIComponent(id)}`);
 	}
 
+	deleteBound(resource: "servers" | "gateways", id: string) {
+		const path = `/${resource}/${encodeURIComponent(id)}`;
+		return this.#send("DELETE", path, undefined, undefined, [], true);
+	}
+
 	async #send(
 		method: string,
 		path: string,
@@ -414,9 +419,11 @@ export class ContextForgeAdmin {
 		timeoutMs = 30_000,
 		/** Masked in error text, since a validation error may echo the request. */
 		secrets: readonly string[] = [],
+		exact = false,
 	): Promise<unknown> {
 		const response = await this.#fetch(`${this.#baseUrl}${path}`, {
 			method,
+			...(exact ? { redirect: "error" } : {}),
 			headers: {
 				authorization: `Bearer ${this.#token}`,
 				...(body === undefined ? {} : { "content-type": "application/json" }),
