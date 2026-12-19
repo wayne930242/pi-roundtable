@@ -6,13 +6,15 @@ import {
 	SYSTEM_PRINCIPAL,
 } from "pi-roundtable";
 import { promptSlot } from "pi-roundtable/kit";
-import { silentLogger } from "pi-roundtable/testing";
+import { partial, silentLogger } from "pi-roundtable/testing";
 import type { ClosedCard, ServerFrame } from "../api-types.ts";
 import { Gate } from "../gate.ts";
 import type { Visitor } from "../visitors.ts";
 import { type Answerer, OwnerDesk } from "./desk.ts";
 import type { LiveAdmission, LiveApprovalHost } from "./live-approvals.ts";
+import { SocketRoute, type SocketRouteOptions } from "./socket.ts";
 import { answerCard } from "./socket-cards.ts";
+import { type AppSocket, Sockets } from "./sockets.ts";
 
 const ROOM = "app:board.private" as ChannelKey;
 const ADA: Answerer = {
@@ -175,7 +177,7 @@ function fixture(ttlMs = 60_000) {
 		decision,
 		admission,
 		gate,
-		origin,
+		registry,
 		state,
 		pauseRead,
 		seen,
@@ -515,6 +517,88 @@ test("crossing grace never turns a pending decision into a late report", async (
 	expect(f.closed).toEqual([]);
 	expect(await f.native(true)).toBeUndefined();
 	expect(f.resumed).toEqual(["report"]);
+});
+
+test("a native press received before grace cannot become a late report during socket authentication", async () => {
+	jest.useFakeTimers();
+	const f = fixture();
+	const auth = Promise.withResolvers<void>();
+	const ready = Promise.withResolvers<void>();
+	let paused = false;
+	const route = new SocketRoute(
+		partial<SocketRouteOptions>({
+			origin: "https://app.example.test",
+			rooms: partial<SocketRouteOptions["rooms"]>({}),
+			conversations: partial<SocketRouteOptions["conversations"]>({}),
+			desk: f.desk,
+			registry: f.registry,
+			gate: f.gate,
+			sockets: new Sockets(silentLogger()),
+			authenticator: {
+				authenticate: async () => ({ refusal: "unused", status: 401 }),
+				recheck: async () => {
+					if (paused) await auth.promise;
+					return { visitor: f.state.visitor };
+				},
+			},
+			uploads: partial<SocketRouteOptions["uploads"]>({ maxBytes: 1 }),
+			taskLedger: undefined,
+			maxLifeMs: undefined,
+			now: Date.now,
+			recheckMs: 60_000,
+			characterOf: undefined,
+			opened: undefined,
+			presence: undefined,
+			audienceOf: () => ({ owners: true }),
+			logger: silentLogger(),
+		}),
+	).route();
+	const sent: ServerFrame[] = [];
+	const socket = {
+		data: {
+			principal: { id: "ada", name: "Ada" },
+			actor: ADA.actor,
+			expiresAt: undefined,
+			tier: ADA.tier,
+			speakerId: ADA.speakerId,
+			roles: [],
+			gated: false,
+			session: f.admission.session,
+			watchSession: f.admission.watchSession,
+			visible: false,
+			focus: undefined,
+			subscriptions: new Set<string>(),
+		} satisfies AppSocket,
+		send: (message: string | Uint8Array) => {
+			sent.push(JSON.parse(String(message)));
+			ready.resolve();
+			return "sent" as const;
+		},
+		close: () => {},
+	};
+	try {
+		route.open?.(socket);
+		await ready.promise;
+		const result = f.prompts.confirm("Coding", "Proceed?", undefined, "admin", {
+			graceMs: 10,
+			late: () => "report",
+		});
+		paused = true;
+		const answer = route.message(
+			socket,
+			JSON.stringify({ type: "approval", prompt: f.ref(), approved: true }),
+		);
+		jest.advanceTimersByTime(10);
+		expect(await result).toBe("pending");
+		auth.resolve();
+		await answer;
+		expect(f.resumed).toEqual([]);
+		expect(f.closed).toEqual([]);
+		expect(sent.at(-1)).toMatchObject({ type: "refused", prompt: f.ref() });
+	} finally {
+		auth.resolve();
+		route.close?.(socket, 1000, "");
+	}
 });
 
 test("no opt-in by inference: original audience rules, questions and plain producers remain native", async () => {
