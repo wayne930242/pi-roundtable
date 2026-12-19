@@ -1,0 +1,368 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+	createFauxCore,
+	fauxAssistantMessage,
+	fauxToolCall,
+} from "@earendil-works/pi-ai";
+import {
+	type AgentSession,
+	createAgentSession,
+	DefaultResourceLoader,
+	ModelRuntime,
+	SessionManager,
+	SettingsManager,
+} from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import type { SessionContext } from "../../domain/sessions.ts";
+import { defineTool, type ToolTurn } from "../../plugin-api/define.ts";
+import { holdChain } from "../../plugin-api/holds.ts";
+import { toolTurn } from "../../plugin-api/tool-turn.ts";
+import { secretMaskExtension } from "../../shared/secret-mask.ts";
+import { ANN, context, seat } from "../../testing/module-sessions.ts";
+import { TEST_OWNER } from "../../testing/owner.ts";
+import { runningCalls, scopedCalls } from "../tool-call-scope.ts";
+import { toolTiers } from "../tool-tiers.ts";
+import {
+	ConfirmationGate,
+	confirmationGateExtension,
+} from "./confirmation-gate.ts";
+import type { ExactHold, ExactSource } from "./exact-held.ts";
+
+const cleanup: (() => void)[] = [];
+afterEach(() => {
+	for (const dispose of cleanup.splice(0).reverse()) dispose();
+});
+
+const requester = {
+	id: "sam",
+	principalId: "p_sam",
+	name: "Sam",
+	tier: "member" as const,
+};
+const name = "send_bundle";
+
+async function fixture() {
+	const dir = mkdtempSync(join(tmpdir(), "exact-held-"));
+	cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+	const core = createFauxCore({ provider: "faux", models: [{ id: "faux-1" }] });
+	const modelRuntime = await ModelRuntime.create({
+		authPath: join(dir, "auth.json"),
+		modelsPath: null,
+		allowModelNetwork: false,
+		refreshOnCreate: false,
+	});
+	let models = 0;
+	modelRuntime.registerProvider("faux", {
+		api: core.api,
+		apiKey: "test",
+		baseUrl: "http://faux.invalid",
+		streamSimple: (...args) => {
+			models++;
+			return core.streamSimple(...args);
+		},
+		models: [
+			{
+				id: "faux-1",
+				name: "Faux",
+				reasoning: false,
+				input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 100_000,
+				maxTokens: 1_000,
+			},
+		],
+	});
+	const held: ExactHold[] = [];
+	const effects: {
+		target: string;
+		turn: ToolTurn;
+		items: string[];
+		calls: readonly string[];
+	}[] = [];
+	const hooks: string[] = [];
+	const state = {
+		target: "A:1",
+		provider: "mail:1",
+		admitted: true,
+		speaker: requester,
+		speech: false,
+		declines: 0,
+		before: async () => {},
+		effect: async (_turn: ToolTurn) => {},
+	};
+	const tool = defineTool({
+		name,
+		description: "Send the items to the selected mailbox.",
+		parameters: Type.Object({ items: Type.Array(Type.String()) }),
+		minTier: "member",
+		hold: () => ({
+			text: "Send bundle",
+			onDeclined: () => {
+				state.declines++;
+			},
+		}),
+		approvers: async () => [ANN.principalId],
+		run: async ({ items }, turn) => {
+			effects.push({
+				target: state.target,
+				items,
+				turn,
+				calls: runningCalls(),
+			});
+			await state.effect(turn);
+			return "sent private-value";
+		},
+	});
+	if (!tool.hold) throw new Error("missing hold");
+	const gate = new ConfirmationGate(
+		holdChain([tool.hold]),
+		TEST_OWNER,
+		undefined,
+		{},
+		toolTiers({ [name]: "member" }),
+	);
+	const ctx: SessionContext = {
+		...context(seat),
+		speaker: () => state.speaker,
+		byMessage: () => state.speech,
+		workspace: { workspace: dir },
+		provenance: () => "handoff",
+		approvedBy: (id) => gate.approvedBy(id),
+		approvedPrompt: (id) => gate.approvedPrompt(id),
+	};
+	const factory = tool.session.snapshot().factory(ctx);
+	if (!factory) throw new Error("missing factory");
+	let session: AgentSession;
+	const source: ExactSource = {
+		context: ctx,
+		session: () => session,
+		tool: name,
+		registration: `<inline:${tool.session.name}>`,
+		resolve: () => ({
+			target: state.target,
+			provider: state.provider,
+			generation: "seat:1",
+			selection: "mail",
+			prompt: "native:3",
+		}),
+		admits: (actor) => state.admitted && actor.principalId === ANN.principalId,
+		capture: (hold) => {
+			held.push(hold);
+		},
+	};
+	const loader = new DefaultResourceLoader({
+		cwd: dir,
+		agentDir: dir,
+		noExtensions: true,
+		noSkills: true,
+		noPromptTemplates: true,
+		noThemes: true,
+		noContextFiles: true,
+		extensionFactories: [
+			{ name: tool.session.name, factory: scopedCalls(factory) },
+			confirmationGateExtension(
+				gate,
+				undefined,
+				(signal) => toolTurn(ctx, signal),
+				source,
+			),
+			(pi) => {
+				pi.on("tool_call", async (event) => {
+					hooks.push(`call:${event.toolCallId}`);
+					await state.before();
+				});
+				pi.on("tool_result", (event) => {
+					hooks.push(`result:${event.toolCallId}`);
+				});
+			},
+			secretMaskExtension(() => ({ TEST_TOKEN: "private-value" })),
+		],
+	});
+	await loader.reload();
+	({ session } = await createAgentSession({
+		cwd: dir,
+		agentDir: dir,
+		modelRuntime,
+		model: modelRuntime.getModel("faux", "faux-1"),
+		resourceLoader: loader,
+		sessionManager: SessionManager.inMemory(dir),
+		settingsManager: SettingsManager.inMemory({}),
+	}));
+	cleanup.push(() => session.dispose());
+	session.setActiveToolsByName([name]);
+	async function issue(target = "A:1") {
+		state.target = target;
+		gate.beginTurn("mail", false, undefined, state.speaker);
+		core.setResponses([
+			fauxAssistantMessage([fauxToolCall(name, { items: '["a","b"]' })], {
+				stopReason: "toolUse",
+			}),
+			fauxAssistantMessage("Waiting."),
+		]);
+		const count = held.length;
+		await session.prompt("Send the bundle.");
+		gate.endTurn();
+		expect(session.getActiveToolNames()).toEqual([name]);
+		expect(effects).toHaveLength(0);
+		expect(gate.pending()).toBeUndefined();
+		expect(held).toHaveLength(count + 1);
+		const hold = held[count];
+		if (!hold) throw new Error("no occurrence captured");
+		return hold;
+	}
+	return { issue, state, session, gate, effects, hooks, models: () => models };
+}
+
+test("one prepared occurrence executes on its bound target without a model turn or a sibling credit", async () => {
+	const f = await fixture();
+	const a = await f.issue();
+	const b = await f.issue("B:2");
+	const other = await f.issue("B:2");
+	expect(new Set([a.id, b.id, other.id]).size).toBe(3);
+	const messages = structuredClone(f.session.messages);
+	const models = f.models();
+	const approved = b.approve(ANN);
+	if (!approved) throw new Error("approval refused");
+	expect(b.approve(ANN)).toBeUndefined();
+	const [result, duplicate] = await Promise.all([
+		approved.run(new AbortController().signal),
+		approved.run(new AbortController().signal),
+	]);
+	expect(duplicate.status).toBe("spent");
+	expect(result).toMatchObject({
+		status: "succeeded",
+		result: { content: [{ type: "text", text: "sent ****" }] },
+	});
+	expect(f.effects).toHaveLength(1);
+	expect(f.effects[0]).toMatchObject({
+		target: "B:2",
+		items: ["a", "b"],
+		calls: [approved.callId],
+		turn: {
+			speaker: requester,
+			agent: seat,
+			channel: seat.session,
+			provenance: "handoff",
+			approvedBy: {
+				principalId: ANN.principalId,
+				speakerId: ANN.id,
+				name: ANN.name,
+			},
+			approvedPrompt: "native:3",
+		},
+	});
+	expect(f.hooks).toEqual([
+		`call:${approved.callId}`,
+		`result:${approved.callId}`,
+	]);
+	expect(f.gate.approvedBy(approved.callId)).toBeUndefined();
+	expect(f.gate.approvedPrompt(approved.callId)).toBeUndefined();
+	expect(other.decline(ANN)).toBe(true);
+	expect(other.decline(ANN)).toBe(false);
+	expect(other.approve(ANN)).toBeUndefined();
+	expect(f.state.declines).toBe(1);
+	expect(f.models()).toBe(models);
+	expect(f.session.messages).toEqual(messages);
+	expect(f.gate.releasable(ANN)).toBeUndefined();
+});
+
+function approve(hold: ExactHold) {
+	const approval = hold.approve(ANN);
+	if (!approval) throw new Error("approval refused");
+	return approval;
+}
+
+test("changed target, provider, speaker, live authority or tool availability fences the queued decision", async () => {
+	const f = await fixture();
+	for (const invalidate of [
+		() => {
+			f.state.target = "B:2";
+		},
+		() => {
+			f.state.provider = "mail:2";
+		},
+		() => {
+			f.state.speaker = { ...requester, id: "other" };
+		},
+		() => {
+			f.state.speech = true;
+		},
+		() => {
+			f.state.admitted = false;
+		},
+		() => {
+			f.session.setActiveToolsByName([]);
+		},
+	]) {
+		const hold = await f.issue();
+		const dispatch = approve(hold);
+		invalidate();
+		expect((await dispatch.run(new AbortController().signal)).status).toBe(
+			"stale",
+		);
+		expect(hold.approve(ANN)).toBeUndefined();
+		Object.assign(f.state, {
+			provider: "mail:1",
+			speaker: requester,
+			admitted: true,
+			speech: false,
+		});
+	}
+	expect(f.effects).toHaveLength(0);
+});
+
+test("Stop before claim, in the queue, or in a hook prevents execution and never counts as decline", async () => {
+	const f = await fixture();
+	const open = await f.issue();
+	open.stop();
+	expect(open.approve(ANN)).toBeUndefined();
+	const queued = await f.issue();
+	const approval = approve(queued);
+	queued.stop();
+	expect((await approval.run(new AbortController().signal)).status).toBe(
+		"stopped",
+	);
+	const checking = await f.issue();
+	f.state.before = async () => checking.stop();
+	expect(
+		(await approve(checking).run(new AbortController().signal)).status,
+	).toBe("stopped");
+	const revoked = await f.issue();
+	f.state.before = async () => {
+		f.state.admitted = false;
+	};
+	expect(
+		(await approve(revoked).run(new AbortController().signal)).status,
+	).toBe("stale");
+	expect(f.effects).toHaveLength(0);
+	expect(f.state.declines).toBe(0);
+});
+
+test("Stop aborts only the running effect; an old handle cannot stop fresh issuance", async () => {
+	const f = await fixture();
+	const a = await f.issue();
+	const b = await f.issue();
+	const started = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	f.state.effect = async () => {
+		started.resolve();
+		await release.promise;
+	};
+	const first = approve(a);
+	const running = first.run(new AbortController().signal);
+	await started.promise;
+	a.stop();
+	expect(f.effects[0]?.turn.signal?.aborted).toBe(true);
+	release.resolve();
+	expect((await running).status).toBe("stopped");
+	expect(f.gate.approvedBy(first.callId)).toBeUndefined();
+	f.state.effect = async () => a.stop();
+	expect((await approve(b).run(new AbortController().signal)).status).toBe(
+		"succeeded",
+	);
+	expect(f.effects[1]?.turn.signal?.aborted).toBe(false);
+	expect(f.effects).toHaveLength(2);
+});
