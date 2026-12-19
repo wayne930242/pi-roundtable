@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { SQL } from "bun";
 import type { Speaker } from "../identity/speakers.ts";
@@ -14,6 +14,7 @@ import {
 	sam,
 	stop,
 } from "../testing/managed-fixture.ts";
+import { InterimPoster } from "./interim-text.ts";
 
 const tool = "deliver_bundle";
 const same = ["a", "b"];
@@ -80,6 +81,7 @@ async function offer(f: Fixture, options: Offer = {}) {
 		byMessage: true,
 		interactive,
 		confirmed,
+		interim: { post: async () => ({ edit: async () => {} }) },
 		selection: { id: "deliver", tools: [tool], groups: ["extra"] },
 		text: confirmed ? "Confirm." : "Please deliver.",
 		approvalOrigin: origin,
@@ -88,7 +90,7 @@ async function offer(f: Fixture, options: Offer = {}) {
 	return { origin, input, answer, commit: () => origin?.commit() };
 }
 
-async function rows(f: Fixture) {
+async function rows(f: Fixture): Promise<{ ref: string; phase: string }[]> {
 	return f.sql`SELECT ref,phase FROM approval_operations WHERE scope_id=${f.key} ORDER BY ref`;
 }
 
@@ -399,6 +401,95 @@ describeDb("a managed personal request reserves only its operation", () => {
 			await other;
 		}
 		expect(f.effects).toEqual([]);
+	});
+	for (const via of ["managed", "legacy"] as const)
+		test(`${via}: the last flush before presentation cannot outlive the reservation check`, async () => {
+			const { f, seen } = await make();
+			const first = required((await f.issue())[0]);
+			await f.service().stop(sam, stop(first));
+			const entered = barrier(),
+				resume = barrier();
+			const flush = InterimPoster.prototype.flush;
+			const hook = spyOn(
+				InterimPoster.prototype,
+				"flush",
+			).mockImplementationOnce(async function (this: InterimPoster) {
+				await flush.call(this);
+				entered.resolve();
+				await resume.promise;
+			});
+			f.state.speakerOnly = false;
+			const pending = offer(f, { via, interactive: true, peer: f.peer() });
+			try {
+				await entered.promise;
+				f.state.speakerOnly = true;
+				expect(await f.service().reissue(sam, first)).toBeDefined();
+			} finally {
+				resume.resolve();
+				hook.mockRestore();
+				(await pending).origin?.discard();
+			}
+			expect([seen.prompts, seen.grace]).toEqual([0, 0]);
+		});
+	test("an older ordinary card cannot replace or spend a newer personal request", async () => {
+		const { f } = await make();
+		f.state.speakerOnly = false;
+		await (await offer(f)).commit();
+		const older = required((await f.service().list(ada))[0]);
+		f.state.speakerOnly = true;
+		const personal = required((await f.issue())[0]);
+		f.state.speakerOnly = false;
+		expect(await f.service().read(ada, older.ref)).toBeUndefined();
+		expect(await f.service().decide(ada, press(older))).toBeUndefined();
+		await f.drain();
+		expect(f.effects).toEqual([]);
+		f.state.speakerOnly = true;
+		expect(await f.service().list(sam)).toEqual([personal]);
+	});
+	test("a withdrawn native stage no longer reserves the operation before commit", async () => {
+		const { f } = await make();
+		const cancel = new AbortController();
+		f.state.grace = async () => ({
+			prompt: "single",
+			expiresAt: Date.now() + 60_000,
+			withdraw: cancel.signal,
+			published() {},
+			close() {},
+		});
+		const stage = await f.stage(1, true);
+		await (await offer(f)).commit();
+		expect(await rows(f)).toHaveLength(0);
+		cancel.abort();
+		await (await offer(f)).commit();
+		await stage.commit();
+		expect(await f.service().list(ada)).toHaveLength(1);
+		expect(await f.service().list(sam)).toEqual([]);
+	});
+	test("seed 437: reorder speakers, payloads and restarts without moving a personal deadline", async () => {
+		const { f } = await make();
+		const card = required((await f.issue())[0]);
+		let seed = 437;
+		const next = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
+		const expected: string[][] = [];
+		for (let n = 0; n < 12; n++) {
+			const bits = next() >>> 16;
+			if (bits & 1) f.restart();
+			const actor = bits & 2 ? owner : member;
+			const extra = ["a", `b\u0000\n\\"圓桌:${bits}`];
+			const calls = bits & 4 ? [same, extra] : [extra, same];
+			f.state.held = false;
+			await (
+				await offer(f, {
+					speaker: actor,
+					via: bits & 8 ? "legacy" : "managed",
+					calls,
+				})
+			).commit();
+			f.state.held = true;
+			expected.push(extra);
+			expect(f.effects.map((e) => e.items)).toEqual(expected);
+			expect(await f.service().read(sam, card.ref)).toEqual(card);
+		}
 	});
 	test("a missing ledger is not permission or a diagnostic for the model", async () => {
 		const { f, seen } = await make();
