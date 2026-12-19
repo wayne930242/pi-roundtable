@@ -102,6 +102,36 @@ describeDb("the coding plugin's installed repo_push", () => {
 		expect(h.tool.minTier).toBe("owner");
 		expect(h.host.holds(h.tool.name, h.input, {})).toContain(h.origin);
 	});
+	for (const kind of ["https", "local", "revoked"]) {
+		test(`legacy cards keep their actual destination and host wording outside a live plan: ${kind}`, async () => {
+			const h = await pushCase();
+			const target =
+				kind === "https"
+					? "https://elsewhere.example.invalid/x/y.git"
+					: kind === "local"
+						? `${h.origin}.other`
+						: h.origin;
+			// The shelf fetches only from the fixture. Never contact or push to the alternate destination.
+			if (kind === "revoked") h.state.generation = "";
+			else {
+				await git(h.dir, "remote", "set-url", "--push", "origin", target);
+				expect(await h.report()).toContain(h.sha);
+			}
+			const describe = () => h.host.holds(h.tool.name, h.input, {});
+			expect(
+				describe() ===
+					`Push ${repo} commit ${h.input.sha} to ${target}, branch main`,
+			).toBe(true);
+			h.options.pushHoldText = (project, sha) => `Review ${project} at ${sha}`;
+			expect(describe()).toBe(`Review ${repo} at ${h.input.sha}`);
+			const f = await h.install();
+			expect(await f.issue()).toEqual([]);
+			expect(JSON.stringify(f.state.results)).toContain(
+				"The held operation is unavailable",
+			);
+			expect(await h.remote()).toBe(h.before);
+		});
+	}
 	test("the card names the full reported commit and branch; one press, one exact update", async () => {
 		const h = await pushCase();
 		const f = await h.install();
