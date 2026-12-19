@@ -433,17 +433,18 @@ export class ManagedRuntime implements ManagedApprovals {
 		const { store } = this.#controls;
 		const committed = await this.#controls.transaction(async (tx) => {
 			const event: ManagedCheck = { kind: "reissue", admission };
-			const auth = await this.#authority.admit(tx, prior, event);
-			if (!auth) return;
-			const policy = await this.#inspect(prior);
+			const locked = await this.#locked(tx, prior, event);
+			if (!locked) return;
+			const { auth, op: predecessor } = locked;
+			const policy = await this.#inspect(predecessor);
 			if (!policy) return;
 			let fresh: typeof auth | undefined;
-			const op = await store.reissue(tx, prior.key, async (_, row) => {
+			const op = await store.reissue(tx, predecessor.key, async (_, row) => {
 				fresh = await this.#authority.renew(tx, row, event, auth);
 				return (
 					!!fresh &&
 					!policy.supersede?.aborted &&
-					this.#authority.current(prior.binding, auth.source)
+					this.#authority.current(predecessor.binding, auth.source)
 				);
 			});
 			if (op && fresh) return { op, auth: fresh, policy };
