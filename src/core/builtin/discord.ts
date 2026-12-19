@@ -379,27 +379,31 @@ export function discordPlugin(options: DiscordOptions): RoundtablePlugin {
 			});
 			services.provide(DISCORD, {
 				connection: connected,
-				ownerSchedules: (requested) => {
-					if (scheduled || !identity)
-						throw new ConfigError(
-							"Owner schedules require one Discord owner claim and identity service",
-						);
-					const cards = new OwnerScheduleCards(
-						{
-							ownerId: options.ownerId,
-							identity,
-							connection: connected,
-							guard,
-							context: host,
-						},
-						requested,
-					);
-					collection.registrar.add({ module: cards.replies });
-					connected.approvals = cards.approvals;
-					connected.scheduledReplies = cards.replies;
-					scheduled = cards;
-					return cards;
-				},
+				...(identity
+					? {
+							ownerSchedules: (requested: OwnerScheduleOptions) => {
+								if (scheduled)
+									throw new ConfigError(
+										"Owner schedules require one Discord owner claim and identity service",
+									);
+								const cards = new OwnerScheduleCards(
+									{
+										ownerId: options.ownerId,
+										identity,
+										connection: connected,
+										guard,
+										context: host,
+									},
+									requested,
+								);
+								collection.registrar.add({ module: cards.replies });
+								connected.approvals = cards.approvals;
+								connected.scheduledReplies = cards.replies;
+								scheduled = cards;
+								return cards;
+							},
+						}
+					: {}),
 				commands: collection.registrar,
 				guard,
 				threads,
