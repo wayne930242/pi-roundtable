@@ -1,7 +1,7 @@
 import { type ChannelKey, SYSTEM_PRINCIPAL } from "pi-roundtable";
 import type { Authenticated, Authenticator } from "../auth/authenticator.ts";
 import { Gate } from "../gate.ts";
-import { type Viewer, viewerOf, type WebAppRegistry } from "../web-app.ts";
+import { viewerOf, type WebAppRegistry } from "../web-app.ts";
 import type { Answerer } from "./desk-types.ts";
 
 export interface LiveApprovalHost {
@@ -17,16 +17,6 @@ export interface LiveAdmission extends Pick<Authenticated, "watchSession"> {
 	expiresAt?: Date;
 	/** The connection/request or its source authorization has been invalidated. */
 	veto(): boolean;
-}
-
-/** Keep native agent-room admission synchronous. Only host rooms need a lookup. */
-export function cardRead(
-	registry: Pick<WebAppRegistry, "access" | "isHostRoom">,
-	viewer: Viewer,
-	room: ChannelKey,
-) {
-	if (!registry.isHostRoom(room)) return viewer.tier === "owner";
-	return registry.access.read(viewer, room);
 }
 
 /** A slow source lookup must not carry an earlier grant, login or gate through to a claim.
@@ -50,6 +40,14 @@ export async function withLiveAccess<T>(
 		(session !== undefined && !admission.watchSession)
 	)
 		return;
+	const { registry } = host;
+	const hostRooms = new Set(
+		[...rooms].filter((room) => registry.isHostRoom(room)),
+	);
+	const access = registry.access;
+	const watch = hostRooms.size
+		? access.watchRead?.(principalId, hostRooms)
+		: undefined;
 	const login = admission.watchSession?.();
 	let changed = false;
 	const off = host.gate.onChanged((id) => {
@@ -57,6 +55,8 @@ export async function withLiveAccess<T>(
 	});
 	const veto = () =>
 		changed ||
+		watch?.veto() ||
+		registry.access !== access ||
 		admission.veto() ||
 		login?.veto() ||
 		(expiresAt !== undefined && !(expiresAt.getTime() > Date.now())) ||
@@ -91,8 +91,10 @@ export async function withLiveAccess<T>(
 				return;
 			await Promise.all(
 				[...readable].map(async (room) => {
-					if (!(await cardRead(host.registry, viewer, room)))
-						readable.delete(room);
+					const allowed = hostRooms.has(room)
+						? await watch?.read(viewer, room)
+						: viewer.tier === "owner";
+					if (!allowed) readable.delete(room);
 				}),
 			);
 			const fresh = await identify();
@@ -111,5 +113,6 @@ export async function withLiveAccess<T>(
 	} finally {
 		off();
 		login?.close();
+		watch?.close();
 	}
 }

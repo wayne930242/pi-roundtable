@@ -9,7 +9,9 @@ import { promptSlot } from "pi-roundtable/kit";
 import { partial, silentLogger } from "pi-roundtable/testing";
 import type { ClosedCard, ServerFrame } from "../api-types.ts";
 import { Gate } from "../gate.ts";
+import { HostAccess } from "../host/access.ts";
 import type { Visitor } from "../visitors.ts";
+import type { HostRoomKind } from "../web-app.ts";
 import { type Answerer, OwnerDesk } from "./desk.ts";
 import type { LiveAdmission, LiveApprovalHost } from "./live-approvals.ts";
 import { SocketRoute, type SocketRouteOptions } from "./socket.ts";
@@ -68,14 +70,22 @@ function fixture(ttlMs = 60_000) {
 			},
 		],
 		waived: async () => false,
-		access: {
-			read: async () => {
-				const allowed = state.readable;
-				await state.lookup();
-				return allowed;
+		access: new HostAccess({
+			registry: {
+				hostKindOf: () => ({
+					id: "private",
+					kind: partial<HostRoomKind>({
+						access: async () => {
+							const allowed = state.readable;
+							await state.lookup();
+							return allowed ? { read: true, act: false, send: [] } : undefined;
+						},
+					}),
+				}),
 			},
-			readNow: () => true,
-		},
+			sockets: { each: () => {} },
+			logger: silentLogger(),
+		}),
 	};
 	const gate = new Gate({ registry });
 	const host: LiveApprovalHost = {

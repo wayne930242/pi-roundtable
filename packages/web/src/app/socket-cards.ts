@@ -1,6 +1,7 @@
 import type { ClientFrame, RefusalCode } from "../api-types.ts";
+import type { Viewer } from "../web-app.ts";
 import type { Answerer, OwnerDesk } from "./desk.ts";
-import { cardRead, type LiveAdmission } from "./live-approval-access.ts";
+import type { LiveAdmission } from "./live-approval-access.ts";
 import type { SocketRouteOptions } from "./socket-options.ts";
 import type { AppSocket } from "./sockets.ts";
 
@@ -39,20 +40,16 @@ export async function answerCard(
 	if (press) return login ? press({ ...login, who }) : "forbidden";
 	const room = desk.roomOf(frame.prompt);
 	if (room !== undefined) {
-		const read = cardRead(
-			registry,
-			{
+		if (registry.isHostRoom(room)) {
+			const viewer: Viewer = {
 				principalId: who.principalId,
 				speakerId: who.speakerId,
 				tier: who.tier,
 				roles: who.roles ?? [],
 				name: who.name,
-			},
-			room,
-		);
-		if (typeof read === "boolean") {
-			if (!read) return "forbidden";
-		} else if (!(await read)) return "unknown_prompt";
+			};
+			if (!(await registry.access.read(viewer, room))) return "unknown_prompt";
+		} else if (who.tier !== "owner") return "forbidden";
 	}
 	switch (frame.type) {
 		case "approval":
