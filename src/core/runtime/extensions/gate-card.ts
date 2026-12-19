@@ -26,7 +26,7 @@ import type { Watch } from "./withdrawals.ts";
 
 type Held = Extract<Needing, { held: HeldCall }>;
 
-/** Open the held call's card and record any release that arrives after this turn. */
+/** Without a request store, the card can only answer in this turn: no pending or late release. */
 export function openGateCard(
 	ask: { prompts: Prompts; asker: string; signal?: AbortSignal },
 	needing: Held,
@@ -34,7 +34,7 @@ export function openGateCard(
 	parameters: unknown,
 	sizeOf: FileSizeOf,
 	tiers: ToolTiers | undefined,
-	requests: GateRequests,
+	requests: GateRequests | undefined,
 	speaker: SpeakerRef | undefined,
 ): Promise<CardAnswer & { requester?: string }> {
 	const call = needing.held;
@@ -47,7 +47,7 @@ export function openGateCard(
 		message: approvalCardSized(call, sizeOf, {}, parameters),
 		signal: ask.signal,
 		minTier: higherTier(tiers?.minTier(call.tool), call.minTier),
-		wait: {
+		wait: requests && {
 			// A late answer on the card: the text of the turn that tells the model, and the release it earned.
 			late: (late) => {
 				if (speakerOnly(call)) {

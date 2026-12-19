@@ -462,6 +462,32 @@ test("previous card callbacks cannot borrow a handoff's speaker or add a message
 	}
 });
 
+test("a press from before the handoff cannot act after it either; the interrupted personal hold still needs its own card", async () => {
+	const gate = make(undefined, {
+		describeInTurn: () => ({ text: "send new", approval: "speaker" }),
+	});
+	gate.beginTurn("first", false, undefined, owner);
+	const card = delayed();
+	const earlier = gate.decide("send", fresh, card.ask, turn(owner));
+	const saved = structuredClone(gate.pending());
+	expect(saved?.calls[0]?.awaitingCard).toBe(true);
+	gate.endTurn();
+	handoff(gate, bo);
+	gate.endTurn();
+	gate.beginTurn("later", false, undefined, bo);
+	card.answer.resolve("approved");
+	expect((await earlier).reason).toBeDefined();
+	expect(gate.pending()).toEqual(saved);
+	expect(gate.releasable(owner)?.calls ?? []).toEqual([]);
+	gate.endTurn();
+	gate.beginTurn("retry", false, undefined, owner);
+	const retry = press(approverOf(owner), "new-card");
+	expect(
+		(await gate.decide("send", fresh, retry.ask, turn(owner))).approvedPrompt,
+	).toBe("new-card");
+	expect(gate.pending()).toBeUndefined();
+});
+
 test("a previous lookup cannot add to the batch once a handoff takes over", async () => {
 	const lookup = Promise.withResolvers<string>();
 	const gate = make(prior(), { describeInTurn: () => lookup.promise });

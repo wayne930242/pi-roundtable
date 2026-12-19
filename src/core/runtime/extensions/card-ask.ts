@@ -15,7 +15,7 @@ export interface CardAsk {
 	message: string;
 	signal: AbortSignal | undefined;
 	minTier: Tier | undefined;
-	wait: PromptWait;
+	wait: PromptWait | undefined;
 	details: ApprovalDetails;
 	approvers: readonly string[] | undefined;
 	/** Only the speaker may answer the card; see `HoldDescription`. */

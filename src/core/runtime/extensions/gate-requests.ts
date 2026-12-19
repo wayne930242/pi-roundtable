@@ -20,7 +20,7 @@ import {
 	requesterOf,
 	speakerOnly,
 } from "./original-speaker.ts";
-import { Withdrawals } from "./withdrawals.ts";
+import { type Watch, Withdrawals } from "./withdrawals.ts";
 
 type Key = Pick<HeldCall, "tool" | "input">;
 
@@ -160,6 +160,13 @@ export class GateRequests {
 			old.approverIds =
 				old.approverIds?.filter((id) => names.includes(id)) ?? names;
 		return true;
+	}
+
+	/** Leave an interrupted personal card reserved, just as after a restart. */
+	detachCard(call: HeldCall, watch?: Watch) {
+		if (!speakerOnly(call)) return watch?.end();
+		this.#cards.delete(call);
+		if (watch) watch.card = false;
 	}
 
 	closeCard(call: HeldCall, keep: boolean) {
