@@ -21,7 +21,7 @@ export function ownerTask(
 	const drafts = access.handoffs();
 	const veto = () => access.veto() || request.signal.aborted;
 	const recheck = async () => {
-		await access.recheck(() => drafts.requireTask(taskId));
+		await drafts.checkTask(taskId, access);
 		if (veto()) throw missing();
 	};
 	const checkSession = sessionCheck(admission);

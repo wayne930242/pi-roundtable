@@ -115,12 +115,9 @@ export class CampaignHistory {
 		taskId: string,
 		conversationId?: string,
 	) {
-		const { book, recheck, veto } = access;
+		const { book } = access;
 		const drafts = access.handoffs();
-		const check = async () => {
-			await recheck(() => drafts.requireTask(taskId));
-			if (veto()) throw missing();
-		};
+		const check = () => drafts.checkTask(taskId, access);
 		if (conversationId !== undefined) {
 			if (!conversationId || params.size) throw invalid();
 			await check();

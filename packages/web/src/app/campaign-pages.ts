@@ -81,9 +81,9 @@ export class CampaignPages {
 		kind: Resource,
 		id?: string,
 	) {
-		const { book, recheck, veto } = access;
+		const { book, veto } = access;
 		const drafts = access.handoffs();
-		const check = () => recheck(() => drafts.requireTask(taskId));
+		const check = () => drafts.checkTask(taskId, access);
 		if (id !== undefined) {
 			if (!id || params.size) throw invalid();
 			await check();

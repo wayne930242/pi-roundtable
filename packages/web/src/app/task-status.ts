@@ -61,7 +61,7 @@ export async function taskStatus(
 	// board after the reads, without touching unrelated tasks or the private cards.
 	if (drafts.length) {
 		const access = handoffs();
-		const visible = await access.visibleDrafts(drafts, guard);
+		const visible = await access.visibleSources(drafts, guard);
 		for (const task of drafts)
 			if (!visible.has(task.id)) titles.delete(task.id);
 	} else await guard.recheck();

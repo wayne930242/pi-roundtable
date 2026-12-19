@@ -277,7 +277,7 @@ export class WorkHandoff {
 	}
 
 	/** A campaign read needs no work fields or full task history. */
-	async requireTask(taskId: string) {
+	private async requireTask(taskId: string) {
 		const scope = await this.book.workScope?.(taskId);
 		if (!scope) throw missing();
 		if (scope.draftSource === undefined) return;
@@ -302,6 +302,22 @@ export class WorkHandoff {
 		if (stale.has(source) || source.veto()) throw missing();
 	}
 
+	/** Recheck the original login on both sides of the read, then confirm
+	 * its exact source. Only reads may be repeated by the guard. */
+	async checkTask<T>(
+		taskId: string,
+		guard: TaskGuard,
+		read?: () => Promise<T>,
+	) {
+		const { source, result } = await guard.recheck(async () => ({
+			source: await this.sessionSource(taskId),
+			result: await read?.(),
+		}));
+		if (source) await this.confirm(source);
+		if (guard.veto()) throw missing();
+		return result;
+	}
+
 	async #resolve(tasks: TaskSummary[]) {
 		const sources = new Map<string, TaskWorkSource>();
 		for (const task of tasks) {
@@ -310,24 +326,25 @@ export class WorkHandoff {
 			if (source) sources.set(task.id, source);
 		}
 		const allowed = await this.#readable([...sources.values()]);
-		return { sources, allowed };
-	}
-
-	/** A status card is not evidence of dispatch. Preserve the batch source
-	 * lookup, then revalidate its exact witnesses after the last login check. */
-	async visibleDrafts(tasks: TaskSummary[], guard: TaskGuard) {
-		const { sources, allowed } = await guard.recheck(() =>
-			this.#resolve(tasks),
-		);
-		const visible = new Set<string>();
 		const witnesses = new Map<string, WorkWitness>();
 		for (const [id, link] of sources) {
 			const proof = allowed.get(link);
-			if (!proof) continue;
+			if (!proof) {
+				sources.delete(id);
+				continue;
+			}
 			const witness = this.#witness(proof);
 			if (witness) witnesses.set(id, witness);
-			else visible.add(id);
 		}
+		return { sources, witnesses };
+	}
+
+	/** Confirm every link in one transaction after the final login, including
+	 * links through prepared sessions. Only the immediate link goes on the wire. */
+	async visibleSources(tasks: TaskSummary[], guard: TaskGuard) {
+		const { sources, witnesses } = await guard.recheck(() =>
+			this.#resolve(tasks),
+		);
 		if (witnesses.size) {
 			const stale = await WorkWitness.confirm(
 				this.app.host,
@@ -335,21 +352,21 @@ export class WorkHandoff {
 				witnesses.values(),
 			);
 			for (const [id, witness] of witnesses)
-				if (!stale.has(witness) && !witness.veto()) visible.add(id);
+				if (stale.has(witness) || witness.veto()) sources.delete(id);
 		}
 		if (guard.veto()) throw missing();
-		return visible;
+		return sources;
 	}
 
-	async views(tasks: TaskSummary[]) {
-		const { sources, allowed } = await this.#resolve(tasks);
+	async views(tasks: TaskSummary[], guard: TaskGuard) {
+		const sources = await this.visibleSources(tasks, guard);
 		const views = new Map<string, TaskWorkView>();
 		for (const task of tasks) {
 			const { id, work } = task;
 			if (!work) continue;
 			const view: TaskWorkView = {};
 			const source = sources.get(id);
-			if (source && allowed.has(source)) view.source = source;
+			if (source) view.source = source;
 			// A draft still needs source access. Once started, the child is an independent task.
 			else if (needsSource(task)) continue;
 			if (work.initial) {
@@ -368,10 +385,16 @@ export class WorkHandoff {
 		return views;
 	}
 
-	async view(task: TaskSummary) {
-		const work = (await this.views([task])).get(task.id);
+	async readTask(task: TaskSummary, guard: TaskGuard) {
+		const work = (await this.views([task], guard)).get(task.id);
 		if (!work) throw missing();
 		return work;
+	}
+
+	// The start preflight runs inside its own recheck and never delivers a view.
+	private async view(task: TaskSummary) {
+		const { sources } = await this.#resolve([task]);
+		if (needsSource(task) && !sources.has(task.id)) throw missing();
 	}
 
 	async start(id: string, guard: TaskGuard, repeatStanding = false) {

@@ -333,10 +333,7 @@ export class TaskApi {
 					function checkCampaign(): Promise<void>;
 					function checkCampaign<T>(read: () => Promise<T>): Promise<T>;
 					function checkCampaign<T>(read?: () => Promise<T>) {
-						return recheck(async () => {
-							await drafts.requireTask(taskId);
-							return read?.();
-						});
+						return drafts.checkTask(taskId, pageAccess, read);
 					}
 					return await this.conversations.handle(
 						request,
@@ -379,7 +376,7 @@ export class TaskApi {
 					await recheck();
 					return json(detail(task));
 				}
-				return json(detail(task, await recheck(() => drafts.view(task))));
+				return json(detail(task, await drafts.readTask(task, pageAccess)));
 			};
 			if (request.method === "GET") {
 				if (id === "status")
@@ -392,27 +389,36 @@ export class TaskApi {
 					return await deliver(task);
 				}
 				const params = new URL(request.url).searchParams;
-				let tasks: TaskSummary[];
-				let work: Map<string, TaskWorkView> | undefined;
+				const paged = params.has("limit") || params.has("cursor");
+				const finish = standingList.bind(
+					undefined,
+					request,
+					admission,
+					paged ? pageAccess : { ...pageAccess, handoffs },
+					this.handoff?.host.origin,
+					summary,
+				);
+				let tasks: TaskSummaryView[];
 				let paging: Pick<TasksView, "more" | "cursor"> | undefined;
-				if (params.has("limit") || params.has("cursor")) {
-					({ tasks, work, paging } = await this.#pages.read(
+				if (paged) {
+					({ tasks, paging } = await this.#pages.read(
 						params,
 						admission,
 						pageAccess,
+						finish,
 					));
-					if (veto()) throw missing();
 				} else {
-					tasks = await book.list({
+					const rows = await book.list({
 						query: params.get("query") ?? "",
 						previews: params.get("previews") === "1",
 					});
-					const drafts = tasks.some((task) => task.work)
-						? handoffs()
-						: undefined;
-					if (drafts) work = await recheck(() => drafts.views(tasks));
+					let work: Map<string, TaskWorkView> | undefined;
+					if (rows.some((task) => task.work))
+						work = await handoffs().views(rows, pageAccess);
 					else await recheck();
+					({ tasks } = await finish(rows, work));
 				}
+				if (veto()) throw missing();
 				return json({
 					...paging,
 					...(this.handoff &&
@@ -420,16 +426,7 @@ export class TaskApi {
 					...(this.handoff &&
 						supportsStanding(book) && { standing: true as const }),
 					...(this.handoff && supportsTodos(book) && { todos: true as const }),
-					tasks: await standingList(
-						request,
-						admission,
-						// Keep the original source lookup strategy through the final recheck.
-						paging ? pageAccess : { ...pageAccess, handoffs },
-						this.handoff?.host.origin,
-						tasks,
-						work,
-						summary,
-					),
+					tasks,
 					rules: this.directory
 						.agents()
 						.filter((agent) => agent.status === "active" && !isHelper(agent))
@@ -470,7 +467,7 @@ export class TaskApi {
 			if (!current) throw missing();
 			if (current.work) {
 				const drafts = handoffs();
-				await recheck(() => drafts.view(current));
+				await drafts.readTask(current, pageAccess);
 			} else await recheck();
 			return await deliver(await book.change({ id, version }, change));
 		} catch (error) {
