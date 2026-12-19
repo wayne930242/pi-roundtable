@@ -177,17 +177,19 @@ test("a queued task is dropped and never runs; the others keep their order", asy
 	const { shelf } = await fixture();
 	const work = stoppableWorker();
 	const { desk, results } = makeDesk(shelf, work.worker);
-	await desk.start(request());
-	await desk.start(request());
-	await desk.start(request());
-	expect(await desk.cancel(2, "Olive")).toMatchObject({ status: "dropped" });
+	const first = await desk.start(request());
+	const second = await desk.start(request());
+	const third = await desk.start(request());
+	expect(await desk.cancel(second.taskId, "Olive")).toMatchObject({
+		status: "dropped",
+	});
 	expect(desk.tasks().map(({ job, status }) => [job.id, status])).toEqual([
 		[1, "running"],
 		[3, "queued"],
 	]);
 	await work.committed;
-	await desk.cancel(1, "Olive");
-	await desk.cancel(3, "Olive");
+	await desk.cancel(first.taskId, "Olive");
+	await desk.cancel(third.taskId, "Olive");
 	await desk.idle();
 	expect(work.started).toEqual([1]);
 	const dropped = results.find((result) => result.job.id === 2);
@@ -203,10 +205,10 @@ test("a running task is aborted, keeps its commits unmerged, and frees its slot 
 	const work = stoppableWorker();
 	const { desk, results } = makeDesk(shelf, work.worker);
 	const before = await git(clone, "rev-parse", "HEAD");
-	await desk.start(request());
-	await desk.start(request());
+	const first = await desk.start(request());
+	const next = await desk.start(request());
 	await work.committed;
-	const result = await desk.cancel(1, "Olive (wrong brief)");
+	const result = await desk.cancel(first.taskId, "Olive (wrong brief)");
 	expect(work.aborted).toContain(1);
 	if (result.status !== "stopped") throw new Error(result.status);
 	expect(result.settled).toBe(true);
@@ -231,7 +233,7 @@ test("a running task is aborted, keeps its commits unmerged, and frees its slot 
 		`The branch ${result.branch} and its worktree ${result.dir} are kept.`,
 	);
 	expect(report).toContain("Write work.txt");
-	await desk.cancel(2, "Olive");
+	await desk.cancel(next.taskId, "Olive");
 	await desk.idle();
 });
 
@@ -264,12 +266,12 @@ test("cancelling a real worker ends its Pi session process and the shell process
 		},
 	};
 	const { desk } = makeDesk(shelf, worker);
-	await desk.start(request());
+	const { taskId } = await desk.start(request());
 	const workDir = await asking.promise;
 	const session = Number(readFileSync(join(workDir, "worker.pid"), "utf8"));
 	const shell = Number(readFileSync(join(workDir, "descendant.pid"), "utf8"));
 	expect([alive(session), alive(shell)]).toEqual([true, true]);
-	const result = await desk.cancel(1, "Olive");
+	const result = await desk.cancel(taskId, "Olive");
 	expect(result).toMatchObject({ status: "stopped", settled: true });
 	await until(
 		() => !alive(session) && !alive(shell),
@@ -311,9 +313,9 @@ test("a held action the cancelled worker waits on is closed", async () => {
 		},
 		{ prompts: () => prompts },
 	);
-	await desk.start(request());
+	const { taskId } = await desk.start(request());
 	await asked.promise;
-	expect(await desk.cancel(1, "Olive")).toMatchObject({
+	expect(await desk.cancel(taskId, "Olive")).toMatchObject({
 		status: "stopped",
 		commits: [],
 		settled: true,
@@ -325,22 +327,24 @@ test("a held action the cancelled worker waits on is closed", async () => {
 test("an unknown or finished task is refused", async () => {
 	const { shelf } = await fixture();
 	const { desk } = makeDesk(shelf, { run: async () => "done" });
-	await desk.start(request());
+	const { taskId } = await desk.start(request());
 	await desk.idle();
-	expect(await desk.cancel(1, "Olive")).toEqual({
+	expect(await desk.cancel(taskId, "Olive")).toEqual({
 		status: "refused",
 		reason:
-			"No running or queued coding task #1; it may have finished already.",
+			"No cancellable coding task with this taskId. Check repo_task_list.",
 	});
-	expect(await desk.cancel(99, "Olive")).toMatchObject({ status: "refused" });
+	expect(await desk.cancel(crypto.randomUUID(), "Olive")).toMatchObject({
+		status: "refused",
+	});
 });
 
 test("an agent sees and cancels only its own tasks; an owner sees and cancels any", async () => {
 	const { shelf } = await fixture();
 	const work = stoppableWorker();
 	const { desk } = makeDesk(shelf, work.worker);
-	await desk.start(request({ agent: "ada" }));
-	await desk.start(request({ agent: "bob" }));
+	const ada = await desk.start(request({ agent: "ada" }));
+	const bob = await desk.start(request({ agent: "bob" }));
 	expect(listTasks(desk, agentTurn("ada"))).toMatch(
 		/^#1 sample\/project, running since .*, started by ada: Implement the contract$/,
 	);
@@ -353,10 +357,16 @@ test("an agent sees and cancels only its own tasks; an owner sees and cancels an
 	expect(listTasks(desk, OWNER_TURN).split("\n")).toHaveLength(2);
 	expect(listTasks(desk, OWNER_TURN, "other/repo")).toContain("No running");
 	await expect(
-		cancelTask(desk, agentTurn("ada"), { repo: "sample/project", id: 2 }),
+		cancelTask(desk, agentTurn("ada"), {
+			repo: "sample/project",
+			taskId: bob.taskId,
+		}),
 	).rejects.toThrow("started by someone else");
 	expect(
-		await cancelTask(desk, agentTurn("bob"), { repo: "sample/project", id: 2 }),
+		await cancelTask(desk, agentTurn("bob"), {
+			repo: "sample/project",
+			taskId: bob.taskId,
+		}),
 	).toBe(
 		"Dropped coding task #2 in sample/project from the queue; it never ran.",
 	);
@@ -364,16 +374,75 @@ test("an agent sees and cancels only its own tasks; an owner sees and cancels an
 	expect(
 		await cancelTask(desk, OWNER_TURN, {
 			repo: "sample/project",
-			id: 1,
+			taskId: ada.taskId,
 			reason: "wrong brief",
 		}),
 	).toMatch(
 		/^Stopped coding task #1 in sample\/project\. Its commits \(1\) are kept, not merged, on the branch \S+ in the worktree \S+; inspect, merge or delete them\.$/,
 	);
 	await expect(
-		cancelTask(desk, OWNER_TURN, { repo: "sample/project", id: 1 }),
-	).rejects.toThrow("No running or queued coding task #1");
+		cancelTask(desk, OWNER_TURN, {
+			repo: "sample/project",
+			taskId: ada.taskId,
+		}),
+	).rejects.toThrow("No running or queued coding task with this taskId");
 	await desk.idle();
+});
+
+test("two live desks using the same shelf cannot cancel each other's #1", async () => {
+	const { shelf } = await fixture();
+	const first = stoppableWorker();
+	const second = stoppableWorker();
+	const a = makeDesk(shelf, first.worker).desk;
+	const b = makeDesk(shelf, second.worker).desk;
+	const left = await a.start(request());
+	await first.committed;
+	const right = await b.start(request());
+	await second.committed;
+	expect(left.id).toBe(right.id);
+	expect(left.taskId).not.toBe(right.taskId);
+	expect((await b.cancel(left.taskId, "Olive")).status).toBe("refused");
+	expect((await a.cancel(right.taskId, "Olive")).status).toBe("refused");
+	expect([first.aborted, second.aborted]).toEqual([[], []]);
+	expect(await b.cancel(right.taskId, "Olive")).toMatchObject({
+		status: "stopped",
+		branch: "worker/1-2",
+	});
+	expect([first.aborted, second.aborted]).toEqual([[], [1]]);
+	expect(await a.cancel(left.taskId, "Olive")).toMatchObject({
+		status: "stopped",
+		branch: "worker/1",
+	});
+});
+
+test("a taskId does not let another speaker or a host turn cancel the original speaker's task", async () => {
+	const { shelf } = await fixture();
+	const work = stoppableWorker();
+	const { desk } = makeDesk(shelf, work.worker);
+	const speaker = {
+		id: "o",
+		name: "Olive",
+		tier: "member" as const,
+		principalId: "person",
+	};
+	const { taskId, repo } = await desk.start(
+		request({ starter: { channel: "test:room", speaker } }),
+	);
+	await work.committed;
+	for (const principalId of ["someone-else", SYSTEM_PRINCIPAL]) {
+		const other = turn({ speaker: { ...speaker, principalId } });
+		expect(listTasks(desk, other)).not.toContain(taskId);
+		await expect(cancelTask(desk, other, { repo, taskId })).rejects.toThrow(
+			"started by someone else",
+		);
+	}
+	expect(work.aborted).toEqual([]);
+	const original = turn({ speaker });
+	expect(listTasks(desk, original)).toContain(taskId);
+	expect(await cancelTask(desk, original, { repo, taskId })).toStartWith(
+		"Stopped coding task #1",
+	);
+	expect(work.aborted).toEqual([1]);
 });
 
 test("the tools are registered, repo_task names repo_task_cancel, and the Settings page cancels for an owner only", async () => {
@@ -431,28 +500,30 @@ test("the tools are registered, repo_task names repo_task_cancel, and the Settin
 	const list = (await page.view({ tier: "owner" })).sections.find(
 		(section) => section.kind === "list",
 	);
-	expect(
-		list?.kind === "list" && list.rows.map((row) => row.actions?.[0]?.id),
-	).toEqual(["cancel:1", "cancel:2"]);
+	if (list?.kind !== "list") throw new Error("missing tasks");
+	const [running, queued] = list.rows.map((row) => row.actions?.[0]?.id);
+	if (!running || !queued) throw new Error("missing cancel actions");
+	expect([running, queued]).toEqual([
+		expect.stringMatching(/^cancel:[0-9a-f-]{36}$/),
+		expect.stringMatching(/^cancel:[0-9a-f-]{36}$/),
+	]);
 	expect(list?.kind === "list" && list.rows[1]?.actions?.[0]?.confirm).toBe(
 		"Drop coding task #2 from the queue?",
 	);
-	expect(await page.act({ tier: "admin" }, "cancel:2", {})).toEqual({
+	expect(await page.act({ tier: "admin" }, queued, {})).toEqual({
 		ok: false,
 		error: "Only an owner changes this.",
 	});
-	expect(
-		await page.act({ tier: "owner", name: "Olive" }, "cancel:2", {}),
-	).toEqual({
+	expect(await page.act({ tier: "owner", name: "Olive" }, queued, {})).toEqual({
 		ok: true,
 		notice: "Coding task #2 was dropped from the queue.",
 	});
-	expect(await page.act({ tier: "owner" }, "cancel:2", {})).toEqual({
+	expect(await page.act({ tier: "owner" }, queued, {})).toEqual({
 		ok: false,
-		error: "Coding task #2 is no longer running or queued.",
+		error: "This task can no longer be cancelled. Refresh the task list.",
 	});
 	await work.committed;
-	expect(await page.act({ tier: "owner" }, "cancel:1", {})).toMatchObject({
+	expect(await page.act({ tier: "owner" }, running, {})).toMatchObject({
 		ok: true,
 		notice: expect.stringContaining("was stopped; its commits stay on"),
 	});

@@ -21,8 +21,11 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"Stop coding task #{id}? Its commits stay on its branch, not merged.":
 		"要停止程式任務 #{id} 嗎？它的提交會留在自己的分支上，不會合併。",
 	"Drop coding task #{id} from the queue?": "要把程式任務 #{id} 移出佇列嗎？",
-	"Coding task #{id} is no longer running or queued.":
-		"程式任務 #{id} 已不在執行或排隊中。",
+	"This task is already stopping.": "這項任務已在停止中。",
+	"Integration has started or the final report is being prepared. It is too late to cancel.":
+		"已開始整合或正在準備最終回報，無法再取消。",
+	"This task can no longer be cancelled. Refresh the task list.":
+		"已無法取消這項任務，請重新整理任務清單。",
 	"Coding task #{id} was dropped from the queue.":
 		"程式任務 #{id} 已移出佇列。",
 	"Coding task #{id} was stopped; its commits stay on {branch}, not merged.":

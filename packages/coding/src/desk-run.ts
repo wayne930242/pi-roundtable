@@ -10,8 +10,8 @@ import { codingReport } from "./coding-report.ts";
 import type { DeskModes } from "./desk-modes.ts";
 import type {
 	CodingDeskOptions,
-	CodingJob,
 	CodingResult,
+	CodingStart,
 	HeldCallAnswer,
 } from "./desk-types.ts";
 import type { RepoGate } from "./repo-gate.ts";
@@ -36,9 +36,11 @@ function bounded(text: string, max: number): string {
 
 /** One task's state while it runs; the desk keeps it until the worker settles. */
 export interface Running {
-	job: CodingJob;
+	job: CodingStart;
 	controller: AbortController;
 	done?: Promise<void>;
+	/** Integration or final reporting has begun. No abort can undo it. */
+	finalizing?: boolean;
 	/** Who cancelled it; its branch is then kept, not merged. */
 	cancelledBy?: string;
 	/** The host's shutdown told it to stop; its branch is then kept, not merged. */
@@ -56,7 +58,7 @@ export interface RunContext {
 	modes: DeskModes;
 	gate: RepoGate;
 	/** Frees the job's slot and starts the next queued tasks. */
-	free(job: CodingJob): void;
+	free(job: CodingStart): void;
 	/** Delivers a report, which a shutdown waits for meanwhile. */
 	deliver(result: CodingResult): Promise<void>;
 }
@@ -67,7 +69,7 @@ export interface RunContext {
  */
 export async function runCodingJob(
 	ctx: RunContext,
-	job: CodingJob,
+	job: CodingStart,
 	run: Running,
 ): Promise<void> {
 	const { controller } = run;
@@ -84,6 +86,7 @@ export async function runCodingJob(
 	let interim: InterimPoster | undefined;
 	let timedOut: number | undefined;
 	let stoppedOutside = false;
+	let workerFinished = false;
 	let tree: WorkerTree | undefined;
 	let outcome: CodingResult["outcome"];
 	try {
@@ -98,7 +101,8 @@ export async function runCodingJob(
 				const thread = await threads.open(
 					job.origin,
 					`${job.repo} #${job.id}`,
-					threadText?.initial?.(job) ?? `Task:\n${job.task}`,
+					threadText?.initial?.(job) ??
+						`taskId: ${job.taskId}\nTask:\n${job.task}`,
 				);
 				if (thread) job.thread = thread;
 			} catch {
@@ -197,17 +201,18 @@ export async function runCodingJob(
 		}
 		if (controller.signal.aborted) message = "the worker was stopped";
 		if (stoppedOutside) message = stoppedOutsideText;
-		if (run.interrupted) message = interruptedText;
 		if (timedOut !== undefined)
 			message = `the worker ran out of time (${Math.round(timedOut / 60_000)} minutes)`;
-		if (run.cancelledBy !== undefined) message = cancelledText(run.cancelledBy);
 		outcome = { ok: false, error: message };
 	} finally {
+		workerFinished = !controller.signal.aborted;
 		cancel();
 		slot.unbind();
 		// What the worker wrote lands before its report.
 		await interim?.flush();
 	}
+	const stopReason = () =>
+		notMergedReason({ ...run, timedOut, stoppedOutside, workerFinished });
 	let integration: Integration | undefined;
 	// An aborted worker's commits stay on its branch for the owner to inspect, merge or delete.
 	if (tree && (controller.signal.aborted || run.interrupted || stoppedOutside))
@@ -215,11 +220,15 @@ export async function runCodingJob(
 			status: "refused",
 			branch: tree.branch,
 			dir: tree.dir,
-			reason: notMergedReason({ ...run, timedOut, stoppedOutside }),
+			reason: stopReason(),
 		};
 	else if (tree)
 		try {
-			integration = await ctx.gate.integrate(tree);
+			integration = await ctx.gate.integrate(tree, () => {
+				// A cancellation can win while this run waits for another merge or a push.
+				if (controller.signal.aborted) throw new AgentError(stopReason());
+				run.finalizing = true;
+			});
 		} catch (error) {
 			integration = {
 				status: "refused",
@@ -231,6 +240,12 @@ export async function runCodingJob(
 						: "the merge failed; inspect the clone and the worktree on the host",
 			};
 		}
+	run.finalizing = true;
+	// Shutdown after the worker returned prevents integration, not the worker's report.
+	if (run.cancelledBy !== undefined)
+		outcome = { ok: false, error: cancelledText(run.cancelledBy) };
+	else if (run.interrupted && !workerFinished && timedOut === undefined)
+		outcome = { ok: false, error: interruptedText };
 	let state: RepoState | undefined;
 	let commits: string[] =
 		integration?.status === "merged" ? integration.commits : [];

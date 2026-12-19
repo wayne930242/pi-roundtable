@@ -16,6 +16,7 @@ import {
 	droppedText,
 	hostStopping,
 	notStartedText,
+	unknownTask,
 	within,
 } from "./task-control.ts";
 
@@ -55,8 +56,8 @@ export class CodingDesk {
 	readonly #modes: DeskModes;
 	/** Every run until its report is delivered, for idle(). */
 	readonly #pending = new Set<Promise<void>>();
-	readonly #running = new Map<number, Running>();
-	readonly #queue: CodingJob[] = [];
+	readonly #running = new Map<string, Running>();
+	readonly #queue: CodingStart[] = [];
 	readonly #gate: RepoGate;
 	/** The channels of reports being delivered, one entry each, until `deliver` settles. */
 	readonly #delivering: ChannelKey[] = [];
@@ -144,21 +145,30 @@ export class CodingDesk {
 	/**
 	 * Cancels a task: a queued one never starts; a running one is stopped as a timeout stops it,
 	 * and its commits stay on its branch and worktree, not merged. Waits up to `waitMs` for the
-	 * worker to settle; the report reaches `deliver` as for any run.
+	 * worker to settle; the report reaches `deliver` as for any run. A task waiting for
+	 * its clone can still be cancelled, one already integrating cannot.
 	 */
-	async cancel(id: number, by: string, waitMs = 30_000): Promise<CancelResult> {
-		const queued = this.#queue.findIndex((job) => job.id === id);
+	async cancel(
+		taskId: string,
+		by: string,
+		waitMs = 30_000,
+	): Promise<CancelResult> {
+		const queued = this.#queue.findIndex((job) => job.taskId === taskId);
 		if (queued !== -1) {
 			const [job] = this.#queue.splice(queued, 1);
 			if (!job) throw new Error("unreachable");
 			this.#track(this.#drop(job, droppedText(by)));
 			return { status: "dropped", job };
 		}
-		const run = this.#running.get(id);
-		if (!run || run.cancelledBy !== undefined)
+		const run = this.#running.get(taskId);
+		if (!run) return { status: "refused", reason: unknownTask };
+		if (run.controller.signal.aborted)
+			return { status: "refused", reason: "This task is already stopping." };
+		if (run.finalizing)
 			return {
 				status: "refused",
-				reason: `No running or queued coding task #${id}; it may have finished already.`,
+				reason:
+					"Integration has started or the final report is being prepared. It is too late to cancel.",
 			};
 		run.cancelledBy = by;
 		run.controller.abort();
@@ -186,20 +196,20 @@ export class CodingDesk {
 	/**
 	 * The host's drain ran out of time: tells each running worker to stop, as a cancel does, so its
 	 * commits stay on its branch and its report names the worktree, and drops the queued tasks with
-	 * a report that they never ran. Starts nothing more. Whether any task was told.
+	 * a report that they never ran. Returns true while a task still needs the host's abort grace.
 	 */
 	interrupt(): boolean {
 		this.#stopped = true;
 		const queued = this.#queue.splice(0);
 		for (const job of queued) this.#track(this.#drop(job));
-		let told = queued.length > 0;
+		// Even a run already stopping or integrating needs time to enqueue its report.
+		const needsGrace = queued.length > 0 || this.#running.size > 0;
 		for (const run of this.#running.values()) {
-			if (run.interrupted) continue;
+			if (run.finalizing || run.controller.signal.aborted) continue;
 			run.interrupted = true;
 			run.controller.abort(hostStopping);
-			told = true;
 		}
-		return told;
+		return needsGrace;
 	}
 	/**
 	 * Stops the running workers as a host shutdown does and drops the queued tasks, telling each
@@ -210,6 +220,7 @@ export class CodingDesk {
 		this.#stopped = true;
 		for (const job of this.#queue.splice(0)) this.#track(this.#drop(job));
 		for (const run of this.#running.values()) {
+			if (run.finalizing || run.controller.signal.aborted) continue;
 			run.interrupted = true;
 			run.controller.abort(hostStopping);
 		}
@@ -225,7 +236,10 @@ export class CodingDesk {
 			);
 	}
 	async start(
-		request: Omit<CodingJob, "id" | "startedAt" | "startHead" | "thread">,
+		request: Omit<
+			CodingJob,
+			"id" | "taskId" | "startedAt" | "startHead" | "thread"
+		>,
 	): Promise<CodingStart> {
 		if (this.#stopped) throw new AgentError("The coding desk is stopped.");
 		if (this.#draining) throw new AgentError(notStartedText);
@@ -242,14 +256,20 @@ export class CodingDesk {
 				`All ${this.#maxWorkers} coding workers are busy and ${this.#queue.length} tasks are already waiting; try again after one reports back.`,
 			);
 		const now = new Date();
-		const job: CodingJob = {
+		const job: CodingStart = {
 			...request,
 			task,
 			id: this.#nextId++,
+			taskId: crypto.randomUUID(),
 			queuedAt: now,
 			startedAt: now,
 			startHead: "",
 		};
+		// Hosts see the live job as it acquires a branch and thread, but cannot re-key it.
+		Object.defineProperty(job, "taskId", {
+			writable: false,
+			configurable: false,
+		});
 		// Reserve before the first await, including startup state reads.
 		if (!full) {
 			this.#launch(job);
@@ -262,13 +282,13 @@ export class CodingDesk {
 		this.#pending.add(done);
 		void done.finally(() => this.#pending.delete(done));
 	}
-	#launch(job: CodingJob): void {
+	#launch(job: CodingStart): void {
 		job.startedAt = new Date();
 		const run: Running = { job, controller: new AbortController() };
 		run.settled = new Promise((resolve) => {
 			run.settle = resolve;
 		});
-		this.#running.set(job.id, run);
+		this.#running.set(job.taskId, run);
 		run.done = runCodingJob(this.#context(), job, run)
 			.catch(() => {
 				this.#options.logger.error(
@@ -283,8 +303,8 @@ export class CodingDesk {
 		this.#track(run.done);
 	}
 	/** Frees the job's slot and starts the next queued tasks. */
-	#free(job: CodingJob): void {
-		this.#running.delete(job.id);
+	#free(job: CodingStart): void {
+		this.#running.delete(job.taskId);
 		this.#fill();
 	}
 	#fill(): void {

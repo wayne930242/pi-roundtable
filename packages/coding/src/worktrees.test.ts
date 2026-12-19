@@ -69,10 +69,10 @@ for (const kind of [
 			},
 		});
 		try {
-			await desk.start(request());
+			const { taskId } = await desk.start(request());
 			if (kind === "cancelled") {
 				await written.promise;
-				expect(await desk.cancel(1, "Olive")).toMatchObject({
+				expect(await desk.cancel(taskId, "Olive")).toMatchObject({
 					status: "stopped",
 					branch: "worker/1-2",
 					dir,

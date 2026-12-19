@@ -7,7 +7,7 @@ import { AgentError } from "pi-roundtable/kit";
 import { type TString, Type } from "typebox";
 import type { CodingDesk } from "./coding-desk.ts";
 import type { RepoToolName } from "./coding-options.ts";
-import { callerName, mayControl, taskLine } from "./task-control.ts";
+import { callerName, mayControl, TASK_ID, taskLine } from "./task-control.ts";
 
 /** The repo_task_list answer: the running and queued tasks the turn may see. */
 export function listTasks(
@@ -31,27 +31,33 @@ export function listTasks(
 export async function cancelTask(
 	desk: Pick<CodingDesk, "tasks" | "cancel">,
 	turn: ToolTurn,
-	input: { repo: string; id: number; reason?: string },
+	input: { repo: string; taskId: string; reason?: string },
 ): Promise<string> {
+	const { taskId, repo } = input;
+	if (typeof taskId !== "string" || !TASK_ID.test(taskId) || "id" in input)
+		throw new AgentError(
+			"Use the taskId UUID from repo_task_list, not a task number.",
+		);
 	const task = desk
 		.tasks()
-		.find(({ job }) => job.id === input.id && job.repo === input.repo);
+		.find(({ job }) => job.taskId === taskId && job.repo === repo);
 	if (!task)
 		throw new AgentError(
-			`No running or queued coding task #${input.id} in ${input.repo}; it may have finished already. repo_task_list shows the tasks.`,
+			`No running or queued coding task with this taskId in ${repo}; it may have finished already. repo_task_list shows the tasks.`,
 		);
+	const { id } = task.job;
 	if (!mayControl(task.job, turn))
 		throw new AgentError(
-			`Coding task #${input.id} was started by someone else; only they or an owner may cancel it.`,
+			`Coding task #${id} was started by someone else; only they or an owner may cancel it.`,
 		);
 	const reason = input.reason?.trim();
 	const by = `${callerName(turn)}${reason ? ` (${reason.slice(0, 200)})` : ""}`;
-	const result = await desk.cancel(input.id, by);
+	const result = await desk.cancel(taskId, by);
 	switch (result.status) {
 		case "refused":
 			throw new AgentError(result.reason);
 		case "dropped":
-			return `Dropped coding task #${input.id} in ${input.repo} from the queue; it never ran.`;
+			return `Dropped coding task #${id} in ${repo} from the queue; it never ran.`;
 		case "stopped": {
 			const kept = result.branch
 				? ` Its commits (${result.commits.length}) are kept, not merged, on the branch ${result.branch}${result.dir ? ` in the worktree ${result.dir}` : ""}; inspect, merge or delete them.`
@@ -59,7 +65,7 @@ export async function cancelTask(
 			const pending = result.settled
 				? ""
 				: " The worker is still stopping; its report follows.";
-			return `Stopped coding task #${input.id} in ${input.repo}.${kept}${pending}`;
+			return `Stopped coding task #${id} in ${repo}.${kept}${pending}`;
 		}
 	}
 }
@@ -88,9 +94,9 @@ export function taskTools(
 			description: describe("repo_task_cancel"),
 			parameters: Type.Object({
 				repo: repoSchema("repo_task_cancel"),
-				id: Type.Integer({
-					minimum: 1,
-					...about("repo_task_cancel", "id"),
+				taskId: Type.String({
+					pattern: TASK_ID.source,
+					...about("repo_task_cancel", "taskId"),
 				}),
 				reason: Type.Optional(
 					Type.String({

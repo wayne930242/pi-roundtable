@@ -32,6 +32,7 @@ export function codingReport(result: CodingResult, started: string): string {
 	const merge = integrationText(integration, job.branch);
 	return [
 		`## Coding task #${job.id}: ${job.repo}`,
+		...(job.taskId ? [`taskId: ${job.taskId}`] : []),
 		`Started: ${started}`,
 		outcome.ok ? outcome.report : outcome.error,
 		"### Held",

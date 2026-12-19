@@ -55,15 +55,16 @@ export const DEFAULT_TOOL_TEXT: RepoToolTexts = deepFreeze({
 	},
 	repo_task_list: {
 		description:
-			"List running and queued coding tasks with id, repository, who started each, when, and the first line of its task. An agent sees the tasks it started; an owner sees all.",
+			"List running and queued coding tasks with their display number, taskId UUID, repository, starter, time and first line. Use repo and taskId from the same row to cancel. An agent sees the tasks it started; an owner sees all.",
 		parameters: { repo: "Only this repository, owner/repo." },
 	},
 	repo_task_cancel: {
 		description:
-			"Cancel a coding task by id. A queued task is dropped and never runs; a running worker is stopped, and its commits stay on its branch and worktree, not merged into the clone. An agent may cancel the tasks it started; an owner may cancel any.",
+			"Cancel a coding task using its repo and taskId UUID from repo_task_list, never its display number. A queued task is dropped; a running worker is stopped and its branch and worktree kept, unmerged. Once integration starts it is too late to cancel. An agent may cancel the tasks it started; an owner may cancel any.",
 		parameters: {
 			repo: REPO,
-			id: "The task's number, as #N.",
+			taskId:
+				"The exact UUID from repo_task_list for this task and repository.",
 			reason: "Why, for its report.",
 		},
 	},

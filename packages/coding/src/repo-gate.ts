@@ -48,8 +48,8 @@ export class RepoGate {
 			this.#shipping.delete(repo);
 		}
 	}
-	/** Integrations of one clone run one after another, and never during its report or push. */
-	async integrate(tree: WorkerTree): Promise<Integration> {
+	/** `begin` checks cancellation after all waits, immediately before touching the clone. */
+	async integrate(tree: WorkerTree, begin: () => void): Promise<Integration> {
 		const { repo } = tree;
 		const previous = this.#integrations.get(repo) ?? Promise.resolve();
 		const mine = previous
@@ -59,6 +59,7 @@ export class RepoGate {
 					await ship;
 					ship = this.#shipping.get(repo);
 				}
+				begin();
 				this.#integrating.add(repo);
 				try {
 					return await this.#shelf.integrate(tree);

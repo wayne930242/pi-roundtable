@@ -1,9 +1,12 @@
 import { SYSTEM_PRINCIPAL, type ToolTurn } from "pi-roundtable";
-import type { CodingJob } from "./coding-desk.ts";
+import type { CodingJob, CodingStart } from "./coding-desk.ts";
+
+export const TASK_ID =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 /** A running or queued coding task, as `CodingDesk.tasks` lists it. */
 export interface CodingTask {
-	job: CodingJob;
+	job: CodingStart;
 	status: "running" | "queued";
 	/** Its place in the queue, from 1, for a queued task. */
 	queuePosition?: number;
@@ -24,8 +27,11 @@ export type CancelResult =
 			commits: string[];
 			settled: boolean;
 	  }
-	/** No running or queued task has that id. */
+	/** No cancellable task has that UUID. */
 	| { status: "refused"; reason: string };
+
+export const unknownTask =
+	"No cancellable coding task with this taskId. Check repo_task_list.";
 
 /** What a cancelled run's report says in place of the worker's own. */
 export function cancelledText(by: string): string {
@@ -69,7 +75,7 @@ export function taskLine(task: CodingTask): string {
 			? `running since ${job.startedAt.toISOString()}`
 			: `queued (position ${task.queuePosition}) since ${(job.queuedAt ?? job.startedAt).toISOString()}`;
 	const first = job.task.split("\n", 1)[0]?.slice(0, 200) ?? "";
-	return `#${job.id} ${job.repo}, ${when}, started by ${who}: ${first}`;
+	return `#${job.id} ${job.repo}, ${when}, taskId: ${job.taskId}, started by ${who}: ${first}`;
 }
 
 /** The promise's value, or undefined when it takes longer than `ms`. */
@@ -113,10 +119,14 @@ export function notMergedReason(run: {
 	interrupted?: boolean | undefined;
 	timedOut?: number | undefined;
 	stoppedOutside?: boolean | undefined;
+	workerFinished: boolean;
 }): string {
 	if (run.cancelledBy !== undefined)
 		return `the task was cancelled by ${run.cancelledBy}`;
-	if (run.timedOut === undefined && run.interrupted) return interruptedReason;
+	if (run.timedOut === undefined && run.interrupted)
+		return run.workerFinished
+			? "the host shut down after the worker finished but before integration"
+			: interruptedReason;
 	if (run.stoppedOutside) return stoppedOutsideReason;
 	return `the worker was stopped${run.timedOut === undefined ? "" : ` after ${Math.round(run.timedOut / 60_000)} minutes without finishing`}; its work stays on its branch and worktree`;
 }
