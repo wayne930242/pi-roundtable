@@ -323,7 +323,18 @@ export class PgScheduleStore implements ScheduleStore {
 	): Promise<Schedule | undefined> {
 		const current = await this.get(id);
 		if (!current || current.channel !== channel) return undefined;
-		return this.#update(this.#sql, current, change);
+		const updated = await this.#update(this.#sql, current, change);
+		if (updated) return updated;
+
+		// A deletion may have committed while UPDATE waited. Check only for
+		// existence in a fresh statement; never retry against the winning row.
+		const [present] = await this.#sql`
+			SELECT 1 FROM schedules WHERE id = ${id} AND channel_key = ${channel}
+				AND created_by_id = ${current.createdById}`;
+		if (!present) return undefined;
+		throw new ScheduleError(
+			`schedule #${id} changed; check schedule_list before trying again`,
+		);
 	}
 
 	/** Never rebase an approved update onto a row read during the write. After every

@@ -14,6 +14,7 @@ import type {
 	ManagedCall,
 } from "../../plugin-api/managed-approvals.ts";
 import { pinSchedule, speakerOf } from "../../routing/background-speaker.ts";
+import { CONFIRMATION_TTL_MS } from "../../runtime/extensions/held-calls.ts";
 import { PERSONAL_TARGET } from "../../shared/personal-target.ts";
 import type { PrecheckFinding } from "./prechecks.ts";
 import { revisionOf } from "./schedule-occurrences.ts";
@@ -45,6 +46,13 @@ interface Origin
 	speaker: Speaker;
 	claim: string;
 	proof: string;
+	originalReply?: true;
+}
+interface ReplyProof {
+	origin: string;
+	approval: NonNullable<BackgroundTurn["approval"]>;
+	expiresAt: number;
+	timer: ReturnType<typeof setTimeout>;
 }
 interface Occurrence {
 	schedule_id: number | string;
@@ -56,8 +64,7 @@ const same = (a: Speaker, b: Speaker) =>
 	a.id === b.id && a.principalId === b.principalId && a.tier === b.tier;
 const denied = { skipped: "the scheduled approval could not be verified" };
 
-/** A verifier can check the owning claim's refusal but can never begin a second turn. The
- * source separately proves current surface admission and delivery identity under this lock. */
+/** Restartable claims need only the durable locator for their refusal check. */
 const verificationOnly = {
 	begin(): never {
 		throw new ScheduleError("a consumed schedule cannot be replayed");
@@ -66,11 +73,20 @@ const verificationOnly = {
 
 export class ScheduleFirings {
 	readonly #options: FiringOptions;
+	readonly #replies = new Map<string, ReplyProof>();
 	constructor(
 		options: FiringOptions,
 		private readonly stopped: AbortSignal,
 	) {
 		this.#options = options;
+		stopped.addEventListener(
+			"abort",
+			() => {
+				for (const reply of this.#replies.values()) clearTimeout(reply.timer);
+				this.#replies.clear();
+			},
+			{ once: true },
+		);
 		options.api.occasion("schedule", async (tx, call, purpose) => {
 			try {
 				return await this.#verify(
@@ -176,6 +192,7 @@ export class ScheduleFirings {
 			turnId,
 			speaker,
 			proof,
+			...(originalReply ? { originalReply } : {}),
 		};
 		return {
 			speaker,
@@ -186,14 +203,64 @@ export class ScheduleFirings {
 					approval,
 				};
 				// A skip has no occasion. The unique insert also fences a second dispatch.
+				const recorded = JSON.stringify(origin);
 				await sql`INSERT INTO schedule_occurrences (id,schedule_id,definition_id,due,fired,consumed,snapshot,origin,finding)
-					VALUES (${id},${schedule.id},${revision},${schedule.nextRun},${now},${consumed},${digest(schedule)},${JSON.stringify(origin)},${digest(finding ?? {})})`;
-				const result = await conversations.background(delivery);
+					VALUES (${id},${schedule.id},${revision},${schedule.nextRun},${now},${consumed},${digest(schedule)},${recorded},${digest(finding ?? {})})`;
+				const result = await this.#dispatch(delivery, recorded);
 				if (result.status === "skipped")
 					await sql`DELETE FROM schedule_occurrences WHERE id=${id}`;
 				return result;
 			},
 		};
+	}
+	#reply(id: string) {
+		const reply = this.#replies.get(id);
+		if (reply && Date.now() >= reply.expiresAt) {
+			clearTimeout(reply.timer);
+			this.#replies.delete(id);
+			return;
+		}
+		return reply;
+	}
+	/** Publication and automatic checks can run inside background(). Retain the registration,
+	 * not the delivery fence (which captures the live schedule). Bound even a stalled turn. */
+	async #dispatch(
+		turn: BackgroundTurn,
+		origin: string,
+	): Promise<ScheduledOutcome> {
+		const { conversations } = this.#options;
+		const { approval } = turn;
+		if (!approval?.originalReply) return conversations.background(turn);
+		if (this.stopped.aborted)
+			return { status: "skipped", reason: denied.skipped };
+		const id = approval.occasion.proof;
+		const timer = setTimeout(
+			() => this.#replies.delete(id),
+			CONFIRMATION_TTL_MS,
+		);
+		timer.unref();
+		this.#replies.set(id, {
+			origin,
+			approval: { ...approval },
+			timer,
+			expiresAt: Date.now() + CONFIRMATION_TTL_MS,
+		});
+		try {
+			const result = await conversations.background(turn);
+			if (result.status === "skipped") {
+				clearTimeout(timer);
+				this.#replies.delete(id);
+			}
+			return result;
+		} finally {
+			// The last sibling may have been held just before return. Only settlement
+			// moves this cleanup deadline; each hold keeps its own runtime expiry.
+			const reply = this.#reply(id);
+			if (reply) {
+				reply.expiresAt = Date.now() + CONFIRMATION_TTL_MS;
+				reply.timer.refresh();
+			}
+		}
 	}
 	async #verify(tx: TransactionSQL, call: ManagedCall, control: boolean) {
 		const { occasion } = call;
@@ -209,7 +276,9 @@ export class ScheduleFirings {
 			await tx`SELECT schedule_id,definition_id,consumed,origin FROM schedule_occurrences
 			WHERE id=${occasion.proof} AND finding IS NOT NULL FOR SHARE`;
 		if (!row) return;
-		const { proof, speaker, claim, ...turn } = JSON.parse(row.origin) as Origin;
+		const { proof, speaker, claim, originalReply, ...turn } = JSON.parse(
+			row.origin,
+		) as Origin;
 		if (
 			call.turnId !== turn.turnId ||
 			call.channel !== turn.channel ||
@@ -222,6 +291,8 @@ export class ScheduleFirings {
 		// has to prove read and Stop rights; a revoked schedule must not disable Stop.
 		const original = { current: () => true };
 		if (control) return original;
+		const reply = this.#reply(occasion.proof);
+		if (reply ? reply.origin !== row.origin : originalReply) return;
 		const { store, conversations, principalOf } = this.#options;
 		const guard = row.consumed
 			? original
@@ -234,12 +305,25 @@ export class ScheduleFirings {
 		const creator = turn.author.id;
 		if (((await principalOf(creator)) ?? creator) !== speaker.principalId)
 			return;
-		const approval = {
-			proof,
-			producer: verificationOnly,
-			occasion: { kind: "schedule" as const, proof: occasion.proof },
-		};
-		const route = pinSchedule(approval, speaker, async () => guard.current());
+		const current = () =>
+			guard.current() &&
+			(!originalReply || this.#reply(occasion.proof)?.origin === row.origin);
+		// A fresh router fence for each check: the claim recognizes its exact registration,
+		// but only the source revalidates the destination on this transaction.
+		const approval = reply
+			? Object.freeze({ ...reply.approval })
+			: {
+					proof,
+					producer: verificationOnly,
+					occasion: { kind: "schedule" as const, proof: occasion.proof },
+				};
+		// Only runsAs may use this probe. A captured refusal input cannot dispatch a turn.
+		let unused = true;
+		const route = pinSchedule(approval, speaker, async () => {
+			if (!unused) return false;
+			unused = false;
+			return current();
+		});
 		const runs = await conversations.runsAs({ ...turn, text: "", approval });
 		if (
 			"speaker" in runs &&
@@ -248,9 +332,7 @@ export class ScheduleFirings {
 		)
 			return {
 				current: () =>
-					guard.current() &&
-					route.current() &&
-					!!conversations.target(turn.target),
+					current() && route.current() && !!conversations.target(turn.target),
 			};
 	}
 }
