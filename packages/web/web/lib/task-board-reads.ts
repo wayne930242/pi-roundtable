@@ -8,6 +8,7 @@ import {
 	useState,
 } from "react";
 import type {
+	ServerFrame,
 	TaskDetailView,
 	TaskHistoryView,
 	TaskSessionView,
@@ -16,7 +17,7 @@ import type {
 } from "../../src/api-types.ts";
 import { ApiFailure } from "./api.ts";
 import type { CampaignLink } from "./campaign-link.ts";
-import { frameListeners } from "./frame-taps.ts";
+import { frameListeners, invalidatesTasks } from "./frame-taps.ts";
 import { useLive } from "./live.ts";
 import { translate as t } from "./messages.ts";
 import {
@@ -237,35 +238,25 @@ export function useTaskBook(
 	// A direct room is not the coordinator. Its sidebar needs task status only
 	// after the workspace listing itself has been authorized for this login.
 	const primary = useContext(PrimaryStatus);
-	const shared = primary !== undefined;
 	const local = useTaskStatus(
-		!shared && !denied && (!rail || accepted === grant),
+		primary === undefined && !denied && (!rail || accepted === grant),
 	);
 	const cards = primary ?? local;
 	const { version } = useLive();
 	const [revision, setRevision] = useState(0);
 	const refresh = useCallback(() => setRevision((n) => n + 1), []);
-	// A source grant can disappear without producing a task status card.
+	// Both shared and local snapshots refresh alongside the list. Reading the list
+	// on the frame and again when the cards arrive would repeat every page.
 	useEffect(() => {
-		function invalidate(frame: { type: string }) {
-			if (
-				frame.type === "changed" ||
-				frame.type === "room_changed" ||
-				frame.type === "list_changed" ||
-				(shared && frame.type === "task_status_changed")
-			)
-				refresh();
+		function invalidate(frame: ServerFrame) {
+			if (invalidatesTasks(frame)) refresh();
 		}
 		frameListeners.add(invalidate);
 		return () => {
 			frameListeners.delete(invalidate);
 		};
-	}, [refresh, shared]);
-	// The primary snapshot loads alongside the list. Refresh on its frame, not on first paint.
-	const cause = useMemo(
-		() => ({ cards: local, revision, version }),
-		[local, revision, version],
-	);
+	}, [refresh]);
+	const cause = useMemo(() => ({ revision, version }), [revision, version]);
 	const listed = useMemo(
 		() => visibleTasks(snapshot, board?.revocations),
 		[snapshot, board?.revocations],
