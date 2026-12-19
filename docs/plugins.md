@@ -3879,7 +3879,11 @@ The `SurfaceApprovalInput` names the channel and the speaker the router checked.
 The team begins a separate origin for each turn, even when a group member speaks twice. It commits before posting the reply, or discards the origin if the turn fails or stops.
 
 For a scheduled turn, the scheduler can ask `SurfacePort.approvals` with `kind: "schedule"`, the original `turnId` and the claimed `occasion`.
-Pass the binding and that `occasion` as `BackgroundTurn.approval`. Set `originalReply: true` only for a verified personal destination.
+Pass the binding and that `occasion` as `BackgroundTurn.approval` to both `runsAs` and `background`.
+Set `originalReply: true` only for a verified personal destination.
+The router checks the channel's claim before precheck and again when the queued turn starts.
+It skips a bound turn unless the claim implements `backgroundWithApproval` alongside `background`; it never falls back to `background`.
+Implement `backgroundWithApproval` only if the turn runner preserves the exact binding, occasion and turn ID through execution.
 The existing reply then carries `scheduledApprovals` from `ManagedOrigin.published()`, with no additional message.
 These references grant no rights. Recheck each with `read` and a fresh admission before showing a card.
 

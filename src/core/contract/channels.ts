@@ -310,6 +310,15 @@ export interface ChannelClaim {
 	): Admission | undefined;
 	/** A background turn in an owned channel; a claim without one skips them. */
 	background?(turn: BackgroundTurn): Promise<ScheduledOutcome>;
+	/** Explicit opt-in alongside `background`. Preserve the scheduler's turn ID, source and
+	 * occasion through execution. Without this hook the router skips bound turns even at
+	 * precheck; it never passes one to `background` instead. */
+	backgroundWithApproval?(
+		turn: BackgroundTurn & {
+			speaker: Speaker;
+			approval: NonNullable<BackgroundTurn["approval"]>;
+		},
+	): Promise<ScheduledOutcome>;
 	/**
 	 * Why `background` would skip the turn for its checked speaker, without running it; undefined
 	 * when it would not. The router asks it in `runsAs`, so work that must not happen for a turn

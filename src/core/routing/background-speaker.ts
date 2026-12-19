@@ -1,4 +1,8 @@
-import type { BackgroundRunsAs, BackgroundTurn } from "../contract/channels.ts";
+import type {
+	BackgroundRunsAs,
+	BackgroundTurn,
+	ChannelClaim,
+} from "../contract/channels.ts";
 import { IdentityError } from "../domain/errors.ts";
 import {
 	type IdentityService,
@@ -6,6 +10,34 @@ import {
 } from "../identity/identity-service.ts";
 import { SYSTEM_PRINCIPAL } from "../identity/principal-store.ts";
 import { isSystemTurn } from "./system-turns.ts";
+
+/** Schedule precheck and queued dispatch must check the same capability, before any claim hook. */
+export async function checkBackground(
+	turn: BackgroundTurn,
+	principals: Pick<IdentityService, "speakerFor"> | undefined,
+	owner: () => ChannelClaim | undefined,
+	queuedClaim?: ChannelClaim,
+): Promise<BackgroundRunsAs> {
+	const { approval } = turn;
+	const runs = await speakerOf(turn, principals);
+	if ("skipped" in runs) return runs;
+	const claim = owner();
+	if (
+		approval !== undefined &&
+		(typeof claim?.background !== "function" ||
+			typeof claim.backgroundWithApproval !== "function" ||
+			(queuedClaim && queuedClaim !== claim))
+	)
+		return {
+			skipped: "no matching conversation handles scheduled approvals here",
+		};
+	const refusal = claim?.backgroundRefusal?.({
+		...turn,
+		...(approval !== undefined && { approval }),
+		speaker: runs.speaker,
+	});
+	return refusal === undefined ? runs : { skipped: refusal };
+}
 
 /**
  * Who a background turn runs as, before its claim has the last word: the system principal for

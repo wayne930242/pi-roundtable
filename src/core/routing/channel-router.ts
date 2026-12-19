@@ -20,7 +20,7 @@ import type { IdentityService } from "../identity/identity-service.ts";
 import { HostStoppingError, PluginError } from "../kernel/errors.ts";
 import type { Logger } from "../kernel/log.ts";
 import { admitMessage } from "./admit-message.ts";
-import { speakerOf } from "./background-speaker.ts";
+import { checkBackground } from "./background-speaker.ts";
 import type { ChannelQueue } from "./channel-queue.ts";
 import { recoverFresh, restartChannel } from "./channel-restart.ts";
 import { tellDeleted, tellEdited } from "./claim-events.ts";
@@ -391,7 +391,10 @@ export class ChannelRouter implements ConversationPort {
 	 */
 	background(turn: BackgroundTurn): Promise<ScheduledOutcome> {
 		// Not part of a message's turn, even when work that turn started asks for it.
-		return underRecord(undefined, () => this.#background(turn));
+		// Pin a supplied binding across the queue. Unbound system turns carry object identity.
+		const { approval } = turn;
+		const queued = approval === undefined ? turn : { ...turn, approval };
+		return underRecord(undefined, () => this.#background(queued));
 	}
 
 	async #background(turn: BackgroundTurn): Promise<ScheduledOutcome> {
@@ -402,19 +405,26 @@ export class ChannelRouter implements ConversationPort {
 				reason: `no plugin contributes the background target "${turn.target}"`,
 			};
 		try {
-			return await this.#options.queue.run(turn.channel, async () => {
-				const claim = this.#owner(turn.channel);
+			const { queue, principals } = this.#options;
+			const owner = () => this.#owner(turn.channel);
+			return await queue.run(turn.channel, async () => {
+				const claim = owner();
 				if (!claim?.background)
 					return {
 						status: "skipped",
 						reason: "no conversation takes background turns here",
 					};
-				// Checked as the turn starts, in its place in the queue, so a change meanwhile counts.
-				const runs = await this.runsAs(turn);
+				const runs = await checkBackground(turn, principals, owner, claim);
 				if ("skipped" in runs)
 					return { status: "skipped", reason: runs.skipped };
 				await recoverFresh(this.#options, turn.channel, claim);
-				return claim.background({ ...turn, speaker: runs.speaker });
+				const { speaker } = runs;
+				const { approval } = turn;
+				if (approval === undefined)
+					return claim.background({ ...turn, speaker });
+				if (owner() !== claim || !claim.backgroundWithApproval)
+					return { status: "skipped", reason: "approval handler changed" };
+				return claim.backgroundWithApproval({ ...turn, speaker, approval });
 			});
 		} catch (error) {
 			if (error instanceof HostStoppingError) return stopping();
@@ -422,23 +432,10 @@ export class ChannelRouter implements ConversationPort {
 		}
 	}
 
-	/**
-	 * Who a background turn runs as: the system principal for the host's own turn, at its tier;
-	 * otherwise its author's principal, which must exist, be enabled, and hold a tier now, at the
-	 * lower of the turn's tier and theirs; and the claim that owns the channel must not refuse it
-	 * for that speaker (`backgroundRefusal`). Why not, when it may not run; throws when the identity
-	 * service cannot tell.
-	 */
-	async runsAs(turn: BackgroundTurn): Promise<BackgroundRunsAs> {
-		const runs = await speakerOf(turn, this.#options.principals);
-		if ("skipped" in runs) return runs;
-		// The claim that owns the channel has the last word, so work that must not start for a turn it
-		// would skip, such as a schedule's precheck, does not.
-		const refusal = this.#owner(turn.channel)?.backgroundRefusal?.({
-			...turn,
-			speaker: runs.speaker,
-		});
-		return refusal === undefined ? runs : { skipped: refusal };
+	runsAs(turn: BackgroundTurn): Promise<BackgroundRunsAs> {
+		return checkBackground(turn, this.#options.principals, () =>
+			this.#owner(turn.channel),
+		);
 	}
 
 	startFresh(channel: ChannelKey): Promise<string> {

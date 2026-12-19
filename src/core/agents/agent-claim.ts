@@ -115,12 +115,12 @@ export function agentClaim(options: AgentClaimOptions): ChannelClaim {
 		if (turn.target !== PERSONAL_TARGET.name && !poll)
 			return `the agent server answers only "${PERSONAL_TARGET.name}" and "${POLL_TARGET.name}" background turns`;
 		if (
-			turn.approval &&
+			turn.approval !== undefined &&
 			(poll ||
 				turn.report ||
 				turn.provenance ||
 				turn.speaker.principalId === SYSTEM_PRINCIPAL ||
-				turn.approval.occasion?.kind !== "schedule")
+				turn.approval?.occasion?.kind !== "schedule")
 		)
 			return "a scheduled approval requires its own firing and creator";
 		if (team.owns(turn.channel) === "group")
@@ -236,6 +236,32 @@ export function agentClaim(options: AgentClaimOptions): ChannelClaim {
 		};
 	};
 
+	const background: NonNullable<ChannelClaim["background"]> = async (turn) => {
+		// Who the turn runs as, checked by the router: its author's principal, at a tier they hold.
+		const { speaker } = turn;
+		if (!speaker)
+			return {
+				status: "skipped",
+				reason:
+					"a background turn reaches the agent server through the router, which says whom it runs as",
+			};
+		const reason = backgroundRefusal({ ...turn, speaker });
+		if (reason !== undefined) return { status: "skipped", reason };
+		return outcome(
+			await team.answerBackground(
+				turn.channel,
+				speaker,
+				turn.text,
+				turn.report === true,
+				turn.timeLimitMs,
+				turn.provenance,
+				turn.approval
+					? { turnId: turn.turnId, binding: turn.approval }
+					: undefined,
+			),
+		);
+	};
+
 	return {
 		name: "agent-server",
 		priority: AGENT_SERVER_PRIORITY,
@@ -247,31 +273,8 @@ export function agentClaim(options: AgentClaimOptions): ChannelClaim {
 		admit: (message) => admit(message),
 		admitGuarded: (message, check, accept) => admit(message, { check, accept }),
 		backgroundRefusal,
-		background: async (turn) => {
-			// Who the turn runs as, checked by the router: its author's principal, at a tier they hold.
-			const { speaker } = turn;
-			if (!speaker)
-				return {
-					status: "skipped",
-					reason:
-						"a background turn reaches the agent server through the router, which says whom it runs as",
-				};
-			const reason = backgroundRefusal({ ...turn, speaker });
-			if (reason !== undefined) return { status: "skipped", reason };
-			return outcome(
-				await team.answerBackground(
-					turn.channel,
-					speaker,
-					turn.text,
-					turn.report === true,
-					turn.timeLimitMs,
-					turn.provenance,
-					turn.approval
-						? { turnId: turn.turnId, binding: turn.approval }
-						: undefined,
-				),
-			);
-		},
+		background,
+		backgroundWithApproval: background,
 		stop: (channel) => {
 			// A group's round ends whole: the member speaking is stopped, and the ones waiting do not speak.
 			const sessions = team.stopRound(channel);
