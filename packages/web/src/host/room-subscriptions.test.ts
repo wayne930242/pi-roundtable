@@ -347,6 +347,21 @@ test("a second socket of one principal and a second room do not wait on buttons"
 	expect(desk.frames).toEqual(pair);
 });
 
+test("a change announced by the first viewer's button renderer follows the card for every reader", async () => {
+	const f = fixture();
+	const a = f.open("a");
+	const b = f.open("b");
+	await a.join();
+	await b.join();
+	f.controls.buttons = async (speaker) => {
+		if (speaker === "a") f.rooms.changed(room);
+	};
+	await f.card();
+	await drain();
+	expect(a.frames).toEqual(["card:first", "changed"]);
+	expect(b.frames).toEqual(["card:first", "changed"]);
+});
+
 test("a failed render does not lose another reader's card or poison later work", async () => {
 	const f = fixture();
 	const b = f.open("b");
