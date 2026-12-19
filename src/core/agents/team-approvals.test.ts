@@ -67,7 +67,8 @@ function setup(f: Fixture) {
 	const proof = "trusted:room";
 	const producer = api.register({
 		...f.source,
-		name: "team",
+		// Fixtures share a scratch database and rooms. Earlier sources must stay unregistered.
+		name: `team:${f.key}`,
 		async check(tx, call, event) {
 			if (event.kind === "publish") calls.push(call);
 			await f.state.check(event, tx);
@@ -573,8 +574,11 @@ describeDb("team turns with an explicit approval producer", () => {
 			occasion,
 		};
 		h.api.occasion("schedule", async () => ({ current: () => true }));
-		f.state.before = async () => {
+		const run = h.runtime.runTurn;
+		h.runtime.runTurn = async (request) => {
+			const result = await run(request);
 			Object.assign(binding, { originalReply: true });
+			return result;
 		};
 		h.script();
 		await h.router.background({ ...scheduled, approval: binding });
