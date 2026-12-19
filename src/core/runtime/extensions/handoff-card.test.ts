@@ -1,5 +1,8 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
-import type { PendingConfirmation } from "../../domain/conversation.ts";
+import type {
+	HeldCall,
+	PendingConfirmation,
+} from "../../domain/conversation.ts";
 import type { Speaker } from "../../identity/speakers.ts";
 import type {
 	Approval,
@@ -35,7 +38,7 @@ const fresh = { line: "new" };
 const turn = (speaker: Speaker) => ({
 	toolTurn: () => ({ speaker }) as ToolTurn,
 });
-const prior = (): PendingConfirmation => ({
+const prior = (): PendingConfirmation & { calls: [HeldCall, HeldCall] } => ({
 	heldAt: new Date(Date.now() - 10_000),
 	selectionId: "previous",
 	principalId: bo.principalId,
