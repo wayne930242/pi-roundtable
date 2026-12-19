@@ -151,6 +151,7 @@ let cards: TaskStatusCardView[];
 let read: (path: string) => Response | Promise<Response> | undefined;
 let send: (path: string) => Response | Promise<Response>;
 let supported: boolean;
+let locale: string | undefined;
 
 beforeAll(async () => {
 	page = await openPage();
@@ -183,6 +184,7 @@ beforeEach(() => {
 	overview = live;
 	cards = [];
 	supported = true;
+	locale = undefined;
 	read = () => undefined;
 	send = () => json({}, 409);
 	const mock = spyOn(globalThis, "fetch").mockImplementation((async (
@@ -193,6 +195,7 @@ beforeEach(() => {
 		if (path === "api/config")
 			return json({
 				title: "Work",
+				locale,
 				timeZone: "UTC",
 				mountPath: "/app",
 				panes: ["rooms", "workspace"],
@@ -591,6 +594,30 @@ test("a delayed read cannot cross login or a different authorized task", async (
 	expect(button("Start a campaign")).toBeUndefined();
 	expect(posts).toEqual([]);
 });
+
+for (const [language, ran, hint] of [
+	[
+		"en",
+		"Ran · Campaign 1",
+		"Review the handoff before the first manual start.",
+	],
+	["zh-TW", "已執行 · 第 1 場", "首次手動開工前，請先確認交接文件。"],
+] as const) {
+	test(`${language}: after a scheduled outing only the first manual start is pending`, async () => {
+		locale = language;
+		task = { ...base, work: {}, sessions: [old] };
+		overview = {
+			...live,
+			schedules: live.schedules.map((s) =>
+				s.slot === 0 ? { ...s, campaignNumber: 1 } : s,
+			),
+		};
+		await boot();
+		expect(get('[data-slot="0"]')?.textContent).toContain(ran);
+		expect(get(".standing-footer small")?.textContent).toBe(hint);
+		expect(posts).toEqual([]);
+	});
+}
 
 for (const entry of ["status card", "overview"])
 	test(`a scheduled outing before manual start opens its exact chat and Stop from the ${entry}`, async () => {
