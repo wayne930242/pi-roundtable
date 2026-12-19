@@ -809,6 +809,8 @@
 			"MemberRoles",
 			"OwnerCommandHandlers",
 			"OwnerOperations",
+			"OwnerScheduleOptions",
+			"OwnerSchedules",
 			"PanelContent",
 			"PostedMessage",
 			"PosterFile",

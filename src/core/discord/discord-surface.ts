@@ -53,6 +53,7 @@ import type { ChannelInfo, DiscordConnection } from "./connection.ts";
 import { readMessagesBefore, readThreadStarter } from "./context-reading.ts";
 import { discordPolls } from "./discord-polls.ts";
 import {
+	discordInterim,
 	DISCORD_PREFIX as PREFIX,
 	sendableChannel,
 	sendDiscordReply,
@@ -62,6 +63,7 @@ import { DISCORD_FORMATTING, pickFormatting } from "./formatting.ts";
 import { DEFAULT_FRESH_MARKER, postFreshMarker } from "./fresh-marker.ts";
 import { lateAnswerMessage, threadOf } from "./inbound-message.ts";
 import type { IntercomTexts } from "./intercom-cards.ts";
+import type { PrivateReplies } from "./managed-replies.ts";
 import {
 	explainIntents,
 	listenForJoins,
@@ -277,21 +279,7 @@ export class DiscordSurface
 
 	/** The channel's interim posts: ordinary messages, edited in place for the progress line. */
 	interim(channel: ChannelKey): InterimPosts | undefined {
-		if (!channel.startsWith(PREFIX)) return undefined;
-		return {
-			post: async (text) => {
-				const target = await this.#sendable(channel);
-				const message = await target.send({
-					content: text,
-					allowedMentions: { parse: ["users"] },
-				});
-				return {
-					edit: async (change) => {
-						await message.edit({ content: change });
-					},
-				};
-			},
-		};
+		return discordInterim(this.#client, channel);
 	}
 
 	/**
@@ -344,8 +332,17 @@ export class DiscordSurface
 		);
 	}
 
+	approvals?: ChatSurface["approvals"];
+	scheduledReplies?: PrivateReplies;
+
 	sendReply(channel: ChannelKey, reply: OutboundReply): Promise<void> {
-		return sendDiscordReply(this.#client, channel, reply, this.#options.logger);
+		return sendDiscordReply(
+			this.#client,
+			channel,
+			reply,
+			this.#options.logger,
+			this.scheduledReplies,
+		);
 	}
 
 	/** The divider that ends channel context's window; see `postFreshMarker`. */
