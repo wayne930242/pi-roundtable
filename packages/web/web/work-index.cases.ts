@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { TaskDetailView } from "../src/api-types.ts";
+import { tapFrame } from "./lib/frame-taps.ts";
 import { navigate } from "./lib/router.ts";
 import type { WorkFixture } from "./work-index.test.tsx";
 import { viewport } from "./workspace-fixture.tsx";
@@ -206,7 +207,11 @@ export function workCases(fixture: () => WorkFixture) {
 			await page.act(() => viewport(1024));
 			await shown(".split-list .task-row");
 			expect(!!find(".room-picture")).toBe(false);
-			await page.act(() => viewport(width));
+			await page.act(() => {
+				// Prime happy-dom's newly subscribed media queries before shrinking.
+				window.dispatchEvent(new Event("resize"));
+				viewport(width);
+			});
 			await shown(".room-picture");
 			expect(find("[data-primary] .composer textarea") === composer).toBe(true);
 			expect((composer as HTMLTextAreaElement).value).toBe("keep this draft");
@@ -224,6 +229,9 @@ export function workCases(fixture: () => WorkFixture) {
 			);
 			expect(!!find(".chat-list, .room-list, .room-picture")).toBe(false);
 			expect(
+				taskReads.filter((path) => path === "api/tasks/status"),
+			).toHaveLength(1);
+			expect(
 				taskReads.filter((path) => path.startsWith("api/tasks?")),
 			).toHaveLength(1);
 			await page.act(() => {
@@ -236,6 +244,13 @@ export function workCases(fixture: () => WorkFixture) {
 					(await shown(".split-list .work-index input")),
 			).toBe(true);
 			expect(window.location.pathname).toBe("/app/");
+			await page.act(() => tapFrame({ type: "task_status_changed" }));
+			expect(
+				taskReads.filter((path) => path === "api/tasks/status"),
+			).toHaveLength(2);
+			expect(
+				taskReads.filter((path) => path.startsWith("api/tasks?")),
+			).toHaveLength(2);
 			expect(posts).toEqual([]);
 		});
 	}

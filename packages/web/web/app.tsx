@@ -11,7 +11,6 @@ import {
 	NoticeBell,
 	Palette,
 	RoomConfirmHost,
-	RoomPage,
 	SheetHosts,
 } from "./app-pages.ts";
 import { ErrorBoundary } from "./components/boundary.tsx";
@@ -53,7 +52,7 @@ import { initSkins } from "./lib/skins.ts";
 import { openCards, tabTitle, useTabUnread } from "./lib/tab-count.ts";
 import { useWorkNavigation, WorkContext } from "./lib/work-return.ts";
 import { PANE_ICONS, PANE_LABELS } from "./pages/more.tsx";
-import { PaneBody } from "./pane-body.tsx";
+import { PaneBody, PrimaryRoom } from "./pane-body.tsx";
 
 export function App() {
 	const [config, setConfig] = useState<ConfigView>();
@@ -310,7 +309,7 @@ function Console({ config }: { config: ConfigView }) {
 		)
 	) : primary ? (
 		coordinator ? (
-			<RoomPage key={coordinator} roomKey={coordinator} primary={items} />
+			<PrimaryRoom roomKey={coordinator} items={items} wide={wide} />
 		) : (
 			<Loading />
 		)

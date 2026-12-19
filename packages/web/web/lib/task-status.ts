@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { createContext, useEffect, useState } from "react";
 import type {
 	ServerFrame,
 	TaskStatusCardView,
@@ -11,6 +11,11 @@ import type { TimelineItem } from "./rooms.ts";
 
 type Card = TaskStatusCardView;
 const EMPTY: readonly Card[] = [];
+
+/** The primary conversation and its rail or drawer share one owner subscription. */
+export const PrimaryStatus = createContext<readonly Card[] | undefined>(
+	undefined,
+);
 
 /** The response owns membership; the last accepted placement owns the position until it advances. */
 export function taskSnapshot(
