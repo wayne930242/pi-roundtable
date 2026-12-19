@@ -481,12 +481,13 @@ export class WorkHandoff {
 			} satisfies TaskTurnView);
 		} catch (error) {
 			if (error instanceof TaskLedgerError) {
-				// Both the preflight and a losing reservation can reveal a revision.
-				// Recheck the login, then the same proof, never a replacement source.
-				if (error.code === "conflict" && needsSource(task)) {
+				// Only these two errors are already indistinguishable from a hidden task.
+				if (error.code === "denied" || error.code === "not-found") throw error;
+				// Both preflight and reservation can reveal the revision or draft state.
+				if (needsSource(task)) {
 					await guard.recheck();
 					if (source) await this.confirm(source);
-					if (guard.veto()) throw missing();
+					if (guard.veto() || source?.veto()) throw missing();
 				}
 				throw error;
 			}
