@@ -38,7 +38,7 @@ afterEach(() => {
 	jest.useRealTimers();
 });
 
-function fixture(ttlMs = 60_000) {
+function fixture(ttlMs = 60_000, requester: PromptScope = scope) {
 	const frames: ServerFrame[] = [];
 	const closed: ClosedCard[] = [];
 	const resumed: string[] = [];
@@ -124,7 +124,7 @@ function fixture(ttlMs = 60_000) {
 		requester: "Ada",
 		current: () => state.current,
 	};
-	const prompts = desk.prompts(ROOM, scope, origin);
+	const prompts = desk.prompts(ROOM, requester, origin);
 	const confirm = (options?: ApprovalOptions, signal?: AbortSignal) =>
 		prompts.confirm(
 			"Send?",
@@ -614,6 +614,40 @@ test("a native press received before grace cannot become a late report during so
 	}
 });
 
+for (const options of [
+	{ approvers: [] },
+	{ speakerOnly: true, approvers: ["other"] },
+]) {
+	test(`a private speaker excluded by [${options.approvers}] gets no native or live card`, async () => {
+		const f = fixture();
+		const confirmed = f.confirm(options);
+		expect(await f.source().list(f.admission)).toEqual([]);
+		expect(f.frames).toEqual([]);
+		expect(await confirmed).toBe("unavailable");
+		expect(f.seen).toEqual([]);
+		expect(f.closed).toEqual([]);
+	});
+}
+
+test("an owner gets a native-only card for an empty approver list but a live card for an omitted list", async () => {
+	const f = fixture(undefined, { ...scope, tier: "owner" });
+	f.state.visitor.tier = "owner";
+	f.admission.who.tier = "owner";
+	const explicit = f.confirm({ approvers: [] });
+	const ref = f.ref();
+	expect(await f.source().list(f.admission)).toEqual([]);
+	expect(await f.native(true, ref)).toBeUndefined();
+	expect(await explicit).toBe("approved");
+	expect(await f.native(false, ref)).toBeDefined();
+	expect(f.seen).toEqual([ADA.speakerId, ref]);
+	expect(f.closed).toHaveLength(1);
+
+	const omitted = f.confirm();
+	expect((await f.decision()).ref).toBe(f.ref());
+	expect(await f.native(false)).toBeUndefined();
+	expect(await omitted).toBe("declined");
+});
+
 test("no opt-in by inference: original audience rules, questions and plain producers remain native", async () => {
 	const f = fixture();
 	const legacy = f.desk.prompts(ROOM, scope);
@@ -622,10 +656,9 @@ test("no opt-in by inference: original audience rules, questions and plain produ
 	expect(await f.native(true)).toBeUndefined();
 	expect(await result).toBe("approved");
 	for (const options of [
-		{ approvers: [] },
 		{ approvers: ["ada"] },
 		{ speakerOnly: true },
-		{ speakerOnly: true, approvers: ["other"] },
+		{ speakerOnly: true, approvers: ["ada"] },
 	]) {
 		const confirmed = f.confirm(options);
 		await Promise.resolve();

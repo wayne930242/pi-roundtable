@@ -58,14 +58,11 @@ export type { Answerer, OwnerDeskOptions } from "./desk-types.ts";
  * after a day. A turn that can be resumed stops waiting after the grace period while the card
  * stays open (`late`); answered then, the card starts a turn in its room with the answer.
  *
- * Who answers (the same rule as Discord's `CardAudiences`, so a room's readers cannot widen it):
- * - an approval that names approvers: a named approver who holds its tier now, or an owner;
- * - an approval that names none: the turn's speaker at its tier, and the owners when the scope
- *   escalates;
- * - a question: the speaker, and the owners when the scope escalates;
- * - a card that is the speaker's alone (`speakerOnly`): only the speaker's principal;
- * - without a scope: the owners.
- * It applies to approve, decline, answer and cancel alike, and the tier is the answerer's now.
+ * Room read access does not grant permission to answer. Approving and declining both require
+ * the call's tier and either ownership or a place on the approver list. An omitted list defaults
+ * to the speaker. Private and speaker-only approvals also require the speaker's principal.
+ * Questions are the speaker's and, where the scope escalates, the owners'. Without a scope only
+ * owners may answer, and speaker-only approvals are unavailable.
  */
 export class OwnerDesk {
 	readonly #open = new Map<string, Open>();
