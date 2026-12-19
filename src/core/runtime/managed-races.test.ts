@@ -10,6 +10,7 @@ import {
 } from "../testing/managed-fixture.ts";
 import { ApprovalOperationStore } from "./approval-operation-store.ts";
 import { managedSource } from "./managed-record.ts";
+import { PendingConfirmationStore } from "./pending-confirmation-store.ts";
 
 const barrier = () => Promise.withResolvers<void>();
 
@@ -180,6 +181,59 @@ describeDb("managed operation races", () => {
 		}
 		expect(f.effects).toHaveLength(0);
 	});
+	for (const phase of ["queued", "dispatched"] as const)
+		test(`a peer cannot advertise or acknowledge Stop for a ${phase} invocation`, async () => {
+			const f = await fixture();
+			const owner = f.service(),
+				peer = f.peer().service;
+			const card = required((await f.issue())[0]);
+			const request = press(card);
+			const busy = barrier(),
+				started = barrier(),
+				finish = barrier();
+			const occupied = f.queue.run(f.key, () => busy.promise);
+			f.state.effect = async () => {
+				started.resolve();
+				await finish.promise;
+			};
+			try {
+				await owner.decide(sam, request);
+				if (phase === "dispatched") {
+					busy.resolve();
+					await started.promise;
+				}
+				const current = required(await peer.read(sam, card.ref));
+				expect(current.phase).toBe(phase);
+				const observed = {
+					read: current.target,
+					control: await peer.control(sam, card),
+					list: (await peer.list(sam)).map((c) => c.target),
+					replayed: (await peer.decide(sam, request))?.target,
+					stop: (await peer.stop(sam, stop(card)))?.phase,
+				};
+				expect(observed).toEqual({
+					read: undefined,
+					control: undefined,
+					list: [],
+					replayed: undefined,
+					stop: undefined,
+				});
+				expect((await owner.control(sam, card))?.target).toBe(card.target);
+				expect((await owner.read(sam, card.ref))?.phase).toBe(phase);
+				expect((await owner.stop(sam, stop(card)))?.phase).toBe(
+					phase === "queued" ? "stopped" : "stopping",
+				);
+				if (phase === "dispatched")
+					expect(f.effects[0]?.turn.signal?.aborted).toBe(true);
+			} finally {
+				busy.resolve();
+				finish.resolve();
+				await occupied;
+				await f.drain();
+			}
+			expect(f.effects).toHaveLength(phase === "queued" ? 0 : 1);
+			expect((await peer.read(sam, card.ref))?.phase).toBe("stopped");
+		});
 	test("a Stop-only reader can discover the exact control without receiving an approval view", async () => {
 		const f = await fixture();
 		const api = f.service();
@@ -302,5 +356,61 @@ describeDb("managed operation races", () => {
 			await occupied;
 			await f.drain();
 		}
+	});
+});
+
+describeDb("managed admissions with a two-connection pool", () => {
+	const fixture = managedFixture(2);
+	async function cold() {
+		const f = await fixture();
+		const cards = await f.issue(2);
+		f.restart();
+		for (const migration of PendingConfirmationStore.migrations())
+			await migration.up(f.sql);
+		const store = await PendingConfirmationStore.attach(f.sql);
+		f.confirmations.load = (key) => store.load(key);
+		f.state.check = async (_, tx) => {
+			// Bound any regression rather than strand a test with all connections checked out.
+			await tx.unsafe(
+				"SET LOCAL idle_in_transaction_session_timeout = '900ms'",
+			);
+		};
+		return { f, first: required(cards[0]), other: required(cards[1]) };
+	}
+	test("direct approval after restart restores the real PostgreSQL gate without prewarming", async () => {
+		const { f, first } = await cold();
+		expect((await f.service().decide(sam, press(first)))?.phase).toBe("queued");
+		await f.drain();
+		expect(f.effects).toHaveLength(1);
+	});
+	test("concurrent cold reads and live rules can query the pool while a sibling waits", async () => {
+		const { f, first, other } = await cold();
+		const api = f.service();
+		await api.read(sam, first.ref);
+		const busy = barrier();
+		const occupied = f.queue.run(f.key, () => busy.promise);
+		try {
+			await api.decide(sam, press(first));
+			const peer = f.peer().service;
+			f.state.conversation = async () => {
+				await f.sql`SELECT 1`;
+			};
+			f.state.named = async () => {
+				const [row] = await f.sql`SELECT ${sam.principalId}::text AS id`;
+				return [row.id];
+			};
+			const [read, list] = await Promise.all([
+				peer.read(sam, other.ref),
+				peer.list(sam),
+			]);
+			expect(read?.phase).toBe("open");
+			expect(list.map((c) => c.ref)).toEqual([other.ref]);
+			expect((await api.read(sam, first.ref))?.phase).toBe("queued");
+		} finally {
+			busy.resolve();
+			await occupied;
+			await f.drain();
+		}
+		expect(f.effects).toHaveLength(1);
 	});
 });

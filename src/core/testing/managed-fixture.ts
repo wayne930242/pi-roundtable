@@ -8,6 +8,7 @@ import {
 	fauxToolCall,
 } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { SQL } from "bun";
 import { Type } from "typebox";
 import type { AgentRuntime } from "../contract/runtime.ts";
 import { compileSessionPlan } from "../domain/sessions.ts";
@@ -55,17 +56,22 @@ const stop = (card: Card) => ({
 	requestId: crypto.randomUUID(),
 });
 
-export function managedFixture() {
+export function managedFixture(max?: number) {
 	const cleanup: (() => void)[] = [];
 	let db: ScratchDatabase;
+	let sql: SQL;
 	beforeAll(async () => {
 		db = await scratchDatabase();
-		await approvalOperationsMigration.up(db.sql);
+		sql = max ? new SQL(db.url, { max }) : db.sql;
+		await approvalOperationsMigration.up(sql);
 	});
 	afterEach(() => {
 		for (const dispose of cleanup.splice(0).reverse()) dispose();
 	});
-	afterAll(() => db.drop());
+	afterAll(async () => {
+		if (sql !== db.sql) await sql.close();
+		await db.drop();
+	});
 	return fixture;
 	async function fixture(managed = true, customQueue = false) {
 		const dir = mkdtempSync(join(tmpdir(), "managed-pi-"));
@@ -104,6 +110,7 @@ export function managedFixture() {
 			withdraw: new AbortController(),
 			effect: async (_turn: ToolTurn) => {},
 			before: async () => {},
+			conversation: async () => {},
 			grace: undefined as Source["grace"],
 			enqueue: undefined as Source["enqueue"],
 			check: async (
@@ -225,6 +232,10 @@ export function managedFixture() {
 					},
 				},
 				confirmations,
+				conversationOf: async () => {
+					await state.conversation();
+					return undefined;
+				},
 				logger: silentLogger(),
 				toolTiers: toolTiers({ [name]: "member" }),
 				sessions: () => ({
@@ -238,7 +249,7 @@ export function managedFixture() {
 					agentTools: [name],
 					agentSelection: () => ({ tools: [name], groups: [] }),
 				}),
-				managed: managed ? { database: () => db.sql, queue } : undefined,
+				managed: managed ? { database: () => sql, queue } : undefined,
 			});
 			const service = runtime.managedApprovals;
 			const producer = service?.register(source);
@@ -284,7 +295,13 @@ export function managedFixture() {
 		}
 		return {
 			state,
-			sql: db.sql,
+			sql,
+			url: db.url,
+			peer() {
+				const peer = start();
+				cleanup.push(() => peer.runtime.dispose());
+				return { runtime: peer.runtime, service: required(peer.service) };
+			},
 			confirmations,
 			stage,
 			issue,
