@@ -23,7 +23,6 @@ import type { RoomLog } from "./room-log.ts";
 import type { Rooms } from "./rooms.ts";
 import { SegmentLog, type SegmentRoom } from "./segment-log.ts";
 import {
-	conflict,
 	invalid,
 	missing,
 	only,
@@ -455,14 +454,14 @@ export class WorkHandoff {
 			});
 		};
 		await recheck();
-		if (
-			Boolean(task.work.initial) !== repeatStanding ||
-			version !== task.version ||
-			assignmentVersion !== task.assignmentVersion ||
-			(!repeatStanding && task.standingReview !== confirmStandingOnce)
-		)
-			throw conflict();
 		try {
+			if (
+				Boolean(task.work.initial) !== repeatStanding ||
+				version !== task.version ||
+				assignmentVersion !== task.assignmentVersion ||
+				(!repeatStanding && task.standingReview !== confirmStandingOnce)
+			)
+				throw new TaskLedgerError("conflict");
 			const result = await start.call(
 				this.book,
 				{ id, version, assignmentVersion },
@@ -481,7 +480,16 @@ export class WorkHandoff {
 				status: result.status,
 			} satisfies TaskTurnView);
 		} catch (error) {
-			if (error instanceof TaskLedgerError) throw error;
+			if (error instanceof TaskLedgerError) {
+				// Both the preflight and a losing reservation can reveal a revision.
+				// Recheck the login, then the same proof, never a replacement source.
+				if (error.code === "conflict" && needsSource(task)) {
+					await guard.recheck();
+					if (source) await this.confirm(source);
+					if (guard.veto()) throw missing();
+				}
+				throw error;
+			}
 			// No runtime text or details in the receipt, including a late refusal.
 			throw missing();
 		}
