@@ -436,6 +436,126 @@ for (const held of [true, false]) {
 	});
 }
 
+test("a personal card keeps the original tool minimum even when tool and hold both relax", async () => {
+	const gate = make(
+		undefined,
+		{ describeInTurn: personal.describeInTurn },
+		toolTiers({ send: "admin" }),
+	);
+	begin(gate);
+	expect(
+		(await call(gate, surface(async () => "pending").prompts)).refused,
+	).toBe("pending");
+	gate.endTurn();
+	const before = gate.pending();
+	gate.abandon();
+	const restored = make(before);
+	const member: Speaker = { ...sam, tier: "member" };
+	begin(restored, member);
+	const card = approved(approverOf(member), "never");
+	blocked(await call(restored, card.prompts, member));
+	expect(card.cards).toEqual([]);
+	expect(restored.pending()).toEqual(before);
+});
+
+test("a reissued pending card can release once, but not on revoked rights, text, stale callbacks or mismatched input", async () => {
+	let revoked = false;
+	const gate = make(lost(), { approversInTurn: () => (revoked ? [] : [id]) });
+	begin(gate);
+	const fresh = surface(async () => "pending");
+	expect((await call(gate, fresh.prompts)).refused).toBe("pending");
+	gate.endTurn();
+	const wait = fresh.cards[0]?.[4];
+	if (!wait) throw new Error("no wait handler");
+	const late = (actor: Speaker) =>
+		wait.late({
+			kind: "approval",
+			approved: true,
+			by: actor.name,
+			prompt: "late-proof",
+			approvedBy: approverOf(actor),
+		});
+	expect(late(owner)).toBeUndefined();
+	expect(late(linked)).toContain("Make this call");
+	expect(late(sam)).toBeUndefined();
+	const card = approved(approverOf(sam), "duplicate");
+	begin(gate, sam, true);
+	blocked(await call(gate, card.prompts));
+	gate.endTurn();
+	revoked = true;
+	begin(gate);
+	blocked(await call(gate, card.prompts));
+	gate.endTurn();
+	revoked = false;
+	begin(gate);
+	expect(
+		await gate.decide(
+			"send",
+			{ ...input, data: { a: 1, b: [2, 1] } },
+			undefined,
+			turn(sam),
+		),
+	).toEqual({});
+	expect(await gate.decide("other", input, undefined, turn(sam))).toEqual({});
+	expect(await call(gate)).toEqual({
+		approvedBy: approverOf(linked),
+		approvedPrompt: "late-proof",
+	});
+	blocked(await call(gate, card.prompts));
+	expect(card.cards).toEqual([]);
+	expect(gate.pending()).toBeUndefined();
+});
+
+test("a failed post leaves the request withdrawable even when the next policy no longer holds it", async () => {
+	const stop = new AbortController();
+	const gate = make(lost(), {
+		describeInTurn: () => ({ text: "private action", supersede: stop.signal }),
+	});
+	begin(gate);
+	blocked(
+		await call(
+			gate,
+			surface(async () => {
+				throw new Error("surface error");
+			}).prompts,
+		),
+	);
+	gate.endTurn();
+	stop.abort();
+	expect(gate.pending()).toBeUndefined();
+	expect(gate.watching).toBe(0);
+});
+
+test("invalid rights, a missing requester or a relay cannot recover the old call", async () => {
+	for (const condition of ["missing", "system", "unknown minimum", "relay"]) {
+		const before = lost();
+		if (condition === "missing") delete before.principalId;
+		if (condition === "system") before.principalId = "system";
+		if (condition === "unknown minimum")
+			for (const item of before.calls)
+				Object.assign(item, { minTier: "unknown" });
+		const gate = make(before);
+		begin(gate);
+		const card = approved(approverOf(sam), "blocked");
+		blocked(
+			await gate.decide(
+				"send",
+				input,
+				{ prompts: card.prompts, asker: "agent" },
+				{
+					toolTurn: () =>
+						({
+							speaker: sam,
+							...(condition === "relay" && { provenance: "handoff" }),
+						}) as ToolTurn,
+				},
+			),
+		);
+		expect(card.cards).toEqual([]);
+		expect(gate.pending()).toEqual(before);
+	}
+});
+
 test("one current request, one new card even with overlapping lookups", async () => {
 	const gate = make(lost(), { describeInTurn: async () => undefined });
 	begin(gate);
