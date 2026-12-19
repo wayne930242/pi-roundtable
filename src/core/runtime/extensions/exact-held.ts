@@ -150,14 +150,10 @@ export async function exactHeld(
 	const stop = review?.signal ?? signal;
 	const input = event.input as Record<string, unknown>;
 	const { toolName } = event;
-	const reserved = () =>
-		gate.reservedForAnother(toolName, input, source.context.speaker());
-	if (
+	const blockedHere = () =>
 		stop?.aborted ||
-		event.parentToolCallId ||
-		toolName !== source.tool ||
-		reserved()
-	)
+		gate.reservedForAnother(toolName, input, source.context.speaker());
+	if (event.parentToolCallId || toolName !== source.tool || blockedHere())
 		return blocked;
 	let unheld = false;
 	const inspect = () =>
@@ -183,13 +179,7 @@ export async function exactHeld(
 		return undefined;
 	}
 	const allowUnheld = () => {
-		if (
-			!source.original ||
-			restoredAssistant ||
-			!unheld ||
-			stop?.aborted ||
-			reserved()
-		)
+		if (!source.original || restoredAssistant || !unheld || blockedHere())
 			return blocked;
 		source.original.prepare(toolName, event.toolCallId, input, async (run) => {
 			unheld = false;
@@ -197,8 +187,7 @@ export async function exactHeld(
 			if (
 				!unheld ||
 				(source.available && !(await source.available(input))) ||
-				reserved() ||
-				stop?.aborted
+				blockedHere()
 			)
 				throw new InvalidOperation();
 			return run();
