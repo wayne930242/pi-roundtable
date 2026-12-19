@@ -312,34 +312,40 @@ export function useTaskBook(
 	const id = routeKey?.startsWith("task:")
 		? routeKey.slice(5)
 		: (first?.taskId ?? (routeKey && board?.bindings.get(routeKey)));
-	const cursor = !id && routeKey && current?.more ? current.cursor : undefined;
-	// Old bookmarks contain just a conversation id. Scan the same authorized snapshot
-	// only to discover its owner task; never substitute a different conversation.
+	// Old bookmarks identify a conversation, not a page. Finish one walk under
+	// this grant; a miss or failure can then try the newest first page once.
+	const key =
+		!denied && !id && current?.more && current.cursor ? routeKey : undefined;
+	const latest = useRef(current);
+	useLayoutEffect(() => {
+		latest.current = current;
+	}, [current]);
 	const [resolved, setResolved] = useState<{
 		key: string;
 		grant: TaskGrant;
 		id?: string;
 	}>();
 	const locate = useMemo(() => {
-		if (!cursor || !routeKey) return;
+		if (!key) return;
+		// A queued refresh needs no second scan once we know which detail to check.
+		let ownerId: string | undefined;
 		return async (signal: AbortSignal) => {
 			const seen = new Set<string>();
-			let next: string | undefined = cursor;
-			while (next) {
+			let next = latest.current?.cursor;
+			while (next && !ownerId) {
 				if (seen.has(next)) throw new ApiFailure(t("Task unavailable."));
 				seen.add(next);
 				const page: TasksView = await grant.access(
 					`${listing}&cursor=${encodeURIComponent(next)}`,
 					signal,
 				);
-				const match = selectTask(page.tasks, routeKey);
-				if (match) return { key: routeKey, grant, id: match.taskId };
+				ownerId = selectTask(page.tasks, key)?.taskId;
 				next = page.more ? page.cursor : undefined;
 			}
-			return { key: routeKey, grant };
+			return { key, grant, id: ownerId };
 		};
-	}, [cursor, routeKey, grant]);
-	const locateFailed = useRead(grant, cause, locate, setResolved);
+	}, [key, grant]);
+	const locateFailed = useRead(grant, current ?? cause, locate, setResolved);
 	const selectedId =
 		id ??
 		(resolved?.key === routeKey && resolved?.grant === grant

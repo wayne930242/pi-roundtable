@@ -89,6 +89,7 @@ let custom: (
 	path: string,
 	query: URLSearchParams,
 	post: boolean,
+	signal?: AbortSignal | null,
 ) => Response | Promise<Response> | undefined;
 const json = (value: unknown, status = 200) => Response.json(value, { status });
 const find = (selector: string) =>
@@ -202,7 +203,7 @@ async function boot(
 			if (post) posts.push({ path, body: JSON.parse(String(init.body)) });
 			const url = new URL(path, "http://localhost/");
 			const query = url.searchParams;
-			const result = custom(url.pathname.slice(1), query, post);
+			const result = custom(url.pathname.slice(1), query, post, init?.signal);
 			if (result) return result;
 			if (path === "api/tasks?previews=1") return json(book);
 			if (path.startsWith(listing)) return json({ ...book, more: false });
