@@ -77,6 +77,13 @@ const queryPath = (path: string, query: string, cursor?: string) =>
 	(query ? `&query=${encodeURIComponent(query)}` : "") +
 	(cursor ? `&cursor=${encodeURIComponent(cursor)}` : "");
 
+function nextCursor(page: Page, seen: ReadonlySet<string | undefined>) {
+	if (!page.more) return;
+	if (!page.cursor || seen.has(page.cursor))
+		throw new ApiFailure(t("Task unavailable."));
+	return page.cursor;
+}
+
 /** Each API issues its own cursor. One click advances each incomplete stream once.
  * The ledger's refreshed head invalidates the window, while a discussion's
  * first page belongs to one particular detail receipt and pins the scope. */
@@ -85,11 +92,14 @@ export function usePages<P extends Page>(
 	cause: { depth: Map<string, number>; head?: Listing<P> },
 	path: string | undefined,
 	query: string,
-	pinned?: Listing<P>,
+	receipt?: Listing<P>,
 	begin?: (revocations: Listing<P>["revocations"]) => (page: P) => void,
 ) {
 	const board = useWorkVisit()?.memory.board;
 	const { depth, head } = cause;
+	// A complete head supersedes every older tail immediately.
+	const pinned =
+		receipt ?? (head?.value.more && head.value.cursor ? undefined : head);
 	const scope = useMemo(
 		() => ({ grant, path, query, pinned, depth }),
 		[grant, path, query, pinned, depth],
@@ -140,15 +150,18 @@ export function usePages<P extends Page>(
 			try {
 				// Rebuild the visible window under the new snapshot. Only counts
 				// survive Files, not old rows or another grant's opaque cursors.
-				const pages = [first?.value ?? (await load())];
+				const start = first?.value ?? (await load());
+				const pages = [start];
 				const seen = new Set<string>();
-				while (pages.length < (requested.current ?? depth.get(path) ?? 1)) {
-					const last = pages.at(-1);
-					if (!last?.more) break;
-					if (!last.cursor || seen.has(last.cursor))
-						throw new ApiFailure(t("Task unavailable."));
-					seen.add(last.cursor);
-					pages.push(await load(last.cursor));
+				let cursor = nextCursor(start, seen);
+				while (
+					cursor &&
+					pages.length < (requested.current ?? depth.get(path) ?? 1)
+				) {
+					seen.add(cursor);
+					const page = await load(cursor);
+					cursor = nextCursor(page, seen);
+					pages.push(page);
 				}
 				return { pages, revocations, failed: false, observations };
 			} catch (error) {
@@ -198,11 +211,7 @@ export function usePages<P extends Page>(
 				queryPath(path, query, cursor),
 				controller.signal,
 			);
-			if (
-				page.more &&
-				(!page.cursor || pages.some((one) => one.cursor === page.cursor))
-			)
-				throw new ApiFailure(t("Task unavailable."));
+			nextCursor(page, new Set(pages.map((one) => one.cursor)));
 			if (!controller.signal.aborted) {
 				observe?.(page);
 				depth.set(path, pages.length + 1);
