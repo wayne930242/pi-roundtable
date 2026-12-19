@@ -25,6 +25,7 @@ import {
 	type TaskGrant,
 	useRead,
 } from "./task-board-reads.ts";
+import type { useTaskOrigins } from "./task-origins.ts";
 import { useWorkVisit } from "./work-return.ts";
 
 /** Stored messages can arrive without a task status frame. Never append socket
@@ -68,6 +69,9 @@ interface Stream<P extends Page> {
 	pages: P[];
 	failed: boolean;
 }
+interface LoadedStream<P extends Page> extends Stream<P> {
+	observations?: (() => void)[];
+}
 const queryPath = (path: string, query: string, cursor?: string) =>
 	path +
 	(query ? `&query=${encodeURIComponent(query)}` : "") +
@@ -81,6 +85,7 @@ export function usePages<P extends Page>(
 	path: string | undefined,
 	query: string,
 	first?: Listing<P>,
+	begin?: (revocations: Listing<P>["revocations"]) => (page: P) => void,
 ) {
 	const board = useWorkVisit()?.memory.board;
 	const { depth } = cause;
@@ -102,16 +107,24 @@ export function usePages<P extends Page>(
 	}, [stop, scope]);
 	const read = useMemo(() => {
 		if (!path) return;
-		return async (signal: AbortSignal): Promise<Stream<P>> => {
+		return async (signal: AbortSignal): Promise<LoadedStream<P>> => {
 			// Continuations belong to the first request, not the time they arrive.
 			const revocations = first ? first.revocations : board?.revocations;
+			// Observe only accepted reads, never a reused first page or partial stream.
+			const observations: (() => void)[] = [];
+			const load = async (cursor?: string) => {
+				const observe = begin?.(revocations);
+				const page = await grant.access<P>(
+					queryPath(path, query, cursor),
+					signal,
+				);
+				if (observe) observations.push(() => observe(page));
+				return page;
+			};
 			try {
 				// Rebuild the visible window under the new snapshot. Only counts
 				// survive Files, not old rows or another grant's opaque cursors.
-				const pages = [
-					first?.value ??
-						(await grant.access<P>(queryPath(path, query), signal)),
-				];
+				const pages = [first?.value ?? (await load())];
 				const seen = new Set<string>();
 				while (pages.length < (depth.get(path) ?? 1)) {
 					const last = pages.at(-1);
@@ -119,11 +132,9 @@ export function usePages<P extends Page>(
 					if (!last.cursor || seen.has(last.cursor))
 						throw new ApiFailure(t("Task unavailable."));
 					seen.add(last.cursor);
-					pages.push(
-						await grant.access<P>(queryPath(path, query, last.cursor), signal),
-					);
+					pages.push(await load(last.cursor));
 				}
-				return { pages, revocations, failed: false };
+				return { pages, revocations, failed: false, observations };
 			} catch (error) {
 				// Hosts without an archive grant do not expose the route.
 				return {
@@ -137,9 +148,10 @@ export function usePages<P extends Page>(
 				};
 			}
 		};
-	}, [grant, first, path, query, depth, board]);
+	}, [grant, first, path, query, depth, board, begin]);
 	const receive = useCallback(
-		(result: Stream<P>) => {
+		({ observations, ...result }: LoadedStream<P>) => {
+			for (const observe of observations ?? []) observe();
 			stop();
 			setBusy(false);
 			set({ scope, ...result });
@@ -157,6 +169,7 @@ export function usePages<P extends Page>(
 		loading.current = controller;
 		setBusy(true);
 		try {
+			const observe = begin?.(current.revocations);
 			const page = await grant.access<P>(
 				queryPath(path, query, cursor),
 				controller.signal,
@@ -167,6 +180,7 @@ export function usePages<P extends Page>(
 			)
 				throw new ApiFailure(t("Task unavailable."));
 			if (!controller.signal.aborted) {
+				observe?.(page);
 				depth.set(path, pages.length + 1);
 				set({ ...current, pages: [...pages, page], failed: false });
 			}
@@ -194,6 +208,7 @@ export function usePages<P extends Page>(
 export function useWorkPages(
 	grant: TaskGrant,
 	first: Listing<TasksView> | undefined,
+	origins: ReturnType<typeof useTaskOrigins>,
 ) {
 	const board = useWorkVisit()?.memory.board;
 	const revocations = useSyncExternalStore(
@@ -219,6 +234,7 @@ export function useWorkPages(
 		first ? listing : undefined,
 		needle,
 		needle ? undefined : first,
+		origins.begin,
 	);
 	const sources = usePages<WorkSourcesView>(
 		grant,
@@ -259,7 +275,7 @@ export function useWorkPages(
 		setQuery,
 		past,
 		togglePast: () => setPast(!past),
-		tasks: [...tasks.values()],
+		tasks: [...tasks.values()].map(origins.project),
 		sources: sources.pages.flatMap((page) => page.entries),
 		receivers: receivers.pages.flatMap((page) => page.entries),
 		archive: archive.pages.flatMap((page) => page.entries),

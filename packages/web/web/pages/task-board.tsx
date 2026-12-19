@@ -93,7 +93,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		campaign,
 	);
 	const { book, task, history, selection, denied, grant, cause } = data;
-	const pages = useWorkPages(grant, data.listed);
+	const pages = useWorkPages(grant, data.listed, data.origins);
 	const supported = useTaskReturn(data, campaign, segment, !!rail);
 	const [sheet, setSheet] = useState<Sheet | undefined>(() =>
 		!rail && memory?.board.create
