@@ -12,32 +12,44 @@ export async function crossings(check, historical) {
 	for (const stage of ["login", "gate", "read"]) {
 		for (const outcome of ["leave", "close", "rejoin"]) {
 			if (historical && stage === "read") continue;
-			await run(async ({ a, ask, pause, post, notices }) => {
-				ask();
-				const release = pause(stage);
-				const old = a.send("subscribe");
-				await drain();
-				release.reached();
-				if (outcome === "close") a.close();
-				else await a.send("unsubscribe");
-				const again = outcome === "rejoin" ? a.send("subscribe") : undefined;
-				await drain();
-				same(a.frames, again && stage !== "read" ? fresh : []);
-				await release();
-				await Promise.all([old, again]);
-				await post();
-				same(notices, []);
-				check(
-					`${stage}:join-${outcome}`,
-					[a.member(), ...a.frames],
-					again ? joined : left,
-					outcome === "close"
-						? [true]
-						: again
-							? [true, ...fresh, ...delivered]
-							: joined,
-				);
-			});
+			await run(
+				async ({ a, ask, pause, post, notices, reads, observeWaiters }) => {
+					const shared = stage === "read" && outcome === "rejoin";
+					const waiters = shared ? observeWaiters() : undefined;
+					ask();
+					const release = pause(stage);
+					const old = a.send("subscribe");
+					await drain();
+					release.reached();
+					if (outcome === "close") a.close();
+					else await a.send("unsubscribe");
+					const again = outcome === "rejoin" ? a.send("subscribe") : undefined;
+					await drain();
+					same(a.frames, again && stage !== "read" ? fresh : []);
+					if (shared) {
+						same(waiters, ["start:1", "start:2"]);
+						equal(reads.length, 1, "Both joins await the same kind read");
+					}
+					await release();
+					await Promise.all([old, again]);
+					if (shared) {
+						same(waiters, ["start:1", "start:2", "settled:1", "settled:2"]);
+						equal(reads.length, 1, "No second kind read after settlement");
+					}
+					await post();
+					same(notices, []);
+					check(
+						`${stage}:join-${outcome}`,
+						[a.member(), ...a.frames],
+						again ? joined : left,
+						outcome === "close"
+							? [true]
+							: again
+								? [true, ...fresh, ...delivered]
+								: joined,
+					);
+				},
+			);
 		}
 	}
 	for (const stage of ["login", "gate"]) {

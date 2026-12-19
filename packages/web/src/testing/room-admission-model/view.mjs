@@ -41,6 +41,10 @@ export function state({ s }) {
 			`later frame ${progress[s.later]}`,
 			member,
 		);
+		if (s.action === "join" && s.later === "read" && s.first === "done")
+			parts.push(
+				s.join === 2 ? "new join still pending" : "new join cancelled",
+			);
 		if (s.gated) parts.push("gated");
 		if (s.old) parts.push("render pending");
 		if (s.fenced) parts.push("traffic stopped");
@@ -107,6 +111,12 @@ export function step(action, { s: from }, { s: to }) {
 		return id !== to.latest
 			? "Superseded lookup returns"
 			: `Check ${id} ${to.truth === "yes" ? "allows" : "denies"} reading`;
+	}
+	if (from.action === "join" && from.later === "read") {
+		if (action === "FirstGrant")
+			return "Earlier join handles shared grant first";
+		if (action === "LaterGrant" && from.first === "done")
+			return "New join handles same grant";
 	}
 	if (action === "FirstFrame")
 		return to.action === "leave" ? "Request leave" : "Request subscription";

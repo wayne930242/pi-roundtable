@@ -93,9 +93,15 @@ const mutants = [
 	["LoseWaiting", "between", gap],
 	["LoseNotice", "pending", ["DirectNotice"]],
 	["SharedQueue", "independent", ["HostDrained"]],
+	["EraseNewer", "join-rejoin", cancelled],
 ];
 for (const [fault, family, broken, design] of mutants)
-	add(fault, family, { fault, design }, broken);
+	add(
+		fault,
+		family,
+		{ fault, design, pause: fault === "EraseNewer" ? "read" : "login" },
+		broken,
+	);
 for (const [family, ...witnesses] of [
 	["pending", "NoLiftPending", "NoDenied"],
 	["gated", "NoGatedDenial"],
@@ -104,13 +110,14 @@ for (const [family, ...witnesses] of [
 	["renew", "NoRenewal"],
 	["race", "NoLateLeave"],
 	["join-close", "NoClosedGrant"],
+	["join-rejoin", "NoEarlierWaiter"],
 	["old-work", "NoCleanRelease"],
 	["overtake", "NoOvertake"],
 ])
 	add(
 		`witness-${family}`,
 		family,
-		family === "join-close" ? { pause: "read" } : {},
+		family.startsWith("join-") ? { pause: "read" } : {},
 		witnesses,
 		witnesses,
 	);

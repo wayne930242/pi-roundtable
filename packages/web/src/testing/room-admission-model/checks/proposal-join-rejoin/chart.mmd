@@ -10,7 +10,7 @@ stateDiagram-v2
   s5: First join checking access. later frame at gate. Not subscribed. traffic stopped
   s6: First join checking access. later frame left. Not subscribed
   s7: First join checking access. later frame checking access. Not subscribed
-  s8: First join checking access. later frame finished. Subscribed. received open
+  s8: First join finished. later frame checking access. Not subscribed. new join still pending
   s9: First join finished. later frame finished. Subscribed. received open
   s10: New post. Subscribed. queued new. received open
   s11: New post. Subscribed. received open. received new
@@ -22,7 +22,7 @@ stateDiagram-v2
   s4 --> s5: Later frame passes login
   s5 --> s6: Admit later frame
   s6 --> s7: Subscribe again
-  s7 --> s8: Grant later read
-  s8 --> s9: Grant earlier read
+  s7 --> s8: Earlier join handles shared grant first
+  s8 --> s9: New join handles same grant
   s9 --> s10: Publish new message
   s10 --> s11: Process next host message

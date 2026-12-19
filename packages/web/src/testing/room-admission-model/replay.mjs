@@ -97,14 +97,14 @@ if (!historical) {
 		for (const oldFirst of replace === "none" ? [false] : [false, true]) {
 			for (const allow of [true, false]) {
 				await run(async ({ a, ask, refresh, post, notices }) => {
-					let close;
-					await follow(a, () => {
-						close = ask();
-					});
+					await a.send("subscribe");
+					same(a.frames.splice(0), ["activity"]);
 					const first = await refresh();
 					let last = first;
 					if (replace === "before-leave") last = await refresh();
 					await refuse(a);
+					// Only the replay can reach this reader: the prompt opened while gated.
+					const close = ask();
 					if (replace === "after-refusal") last = await refresh();
 					await lift(a);
 					await post("one");
@@ -254,11 +254,17 @@ if (!historical) {
 		await post();
 		same(a.frames, gate);
 		await answer();
+		const beforeFinish = [...a.frames];
 		await finish();
+		same(
+			a.frames,
+			beforeFinish,
+			"New work must not wait for the obsolete renderer",
+		);
 		same(notices, []);
 		check(
 			"old-work",
-			streams(a.frames.slice(3)),
+			streams(beforeFinish.slice(3)),
 			[["post:new"], ["prompt:current"]],
 			[[], []],
 		);

@@ -2,7 +2,7 @@
 EXTENDS Naturals, Sequences
 
 CONSTANTS Design, Fixes, Family, Pause, DelayVeto, AcceptOld, BypassFinal,
-          ReuseRender, RepeatHost, SwapDesk, LoseWaiting, LoseNotice, SharedQueue
+          ReuseRender, RepeatHost, SwapDesk, LoseWaiting, LoseNotice, SharedQueue, EraseNewer
 VARIABLES s, emitted
 
 \* dispatch = c5b21369, intake = edcff5bc. Only the proposal preserves the
@@ -190,13 +190,16 @@ LaterGate ==
             IN Write([t EXCEPT !.later = "read", !.join = 2,
                                !.truth = IF Family = "read-empty" THEN "wait" ELSE @,
                                !.memo = IF Family = "read-empty" THEN "wait" ELSE @])
+\* HostAccess.#ask returns the same promise to both handlers only when the
+\* first join was already at read. Its earlier waiter runs with token 2 live.
+SharedRead == Family = "join-rejoin" /\ Pause = "read"
 RejoinFrame == /\ s.later = "again" /\ Write([s EXCEPT !.later = "read", !.join = 2])
 Grant(t, id) ==
-    IF t.join # id THEN t
+    IF t.join # id THEN IF EraseNewer /\ id = 1 THEN [t EXCEPT !.join = 0] ELSE t
     ELSE Desk([t EXCEPT !.member = TRUE, !.join = 0, !.truth = "yes", !.memo = "yes"], <<"open">>)
 LaterGrant ==
     /\ s.later = "read"
-    /\ ~SlowGrant \/ s.first = "done" \/ Family = "race"
+    /\ ~(SlowGrant \/ SharedRead) \/ s.first = "done" \/ Family = "race"
     /\ LET t == [s EXCEPT !.later = "done", !.d = <<"open">>, !.truth = "yes", !.memo = "yes",
                           !.hold = 0, !.pending = {}]
        IN Write(Grant(t, 2))
@@ -206,7 +209,7 @@ FinishRender ==
     /\ LET send == (~s.cancelled \/ ReuseRender) /\ Allowed(s)
        IN Record([s EXCEPT !.old = FALSE, !.host = IF send THEN Append(@, "old") ELSE @], send)
 Resume == s.first # Pause \/ Family = "login-stop" \/ (Family = "race" /\ s.later # "idle") \/
-          (IF SlowGrant THEN s.later = "read" ELSE s.later = "done" /\ ~s.old)
+          (IF SlowGrant \/ SharedRead THEN s.later = "read" ELSE s.later = "done" /\ ~s.old)
 FirstLogin ==
     /\ s.first = "login" /\ Resume
     /\ Write([s EXCEPT !.first = IF Family = "login-stop" THEN "closing" ELSE "gate"])
@@ -220,7 +223,8 @@ FirstGate ==
                 ELSE Leave(t))
 FirstGrant ==
     /\ s.first = "read" /\ Resume
-    /\ Record(Grant([s EXCEPT !.first = "done"], 1), s.join = 1)
+    /\ LET t == [s EXCEPT !.first = "done", !.truth = "yes", !.memo = "yes"]
+       IN Record(Grant(t, 1), s.join = 1)
 LiftAgain ==
     /\ Family = "late-gate" /\ s.gated
     /\ Write(Desk([s EXCEPT !.gated = FALSE, !.d = Append(@, "open")], <<"open">>))
@@ -278,6 +282,7 @@ NoOtherFirst == ~(s.hold # 0 /\ s.peer = <<"new">>)
 NoRenewal == ~(s.host = <<"new">> /\ s.desk = <<"fresh">>)
 NoLateLeave == ~(s.first = "login" /\ s.later = "done" /\ s.member /\ ~s.ticket)
 NoClosedGrant == ~(~s.open /\ s.first = "done" /\ ~s.member)
+NoEarlierWaiter == ~(s.first = "done" /\ s.later = "read" /\ s.memo = "yes" /\ s.join = 2 /\ ~s.member)
 NoCleanRelease == ~(s.phase = "one" /\ s.cancelled /\ ~s.old /\ s.desk = <<"open">> /\ s.host = <<"one">>)
 NoOvertake == ~(s.first = "retired" /\ s.host = <<"new">> /\ s.desk = <<"fresh">>)
 =============================================================================

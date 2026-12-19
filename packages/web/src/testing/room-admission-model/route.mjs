@@ -249,6 +249,20 @@ export async function run(scenario) {
 			},
 		};
 	}
+	// Observe the real read promises without replacing them or awaiting them here.
+	function observeWaiters() {
+		const events = [];
+		const read = host.access.read.bind(host.access);
+		let index = 0;
+		host.access.read = (viewer, key) => {
+			const id = ++index;
+			events.push(`start:${id}`);
+			const pending = read(viewer, key);
+			void pending.then(() => events.push(`settled:${id}`));
+			return pending;
+		};
+		return events;
+	}
 	async function refresh() {
 		const answer = pause("read");
 		registry.rooms.accessChanged("a");
@@ -267,6 +281,7 @@ export async function run(scenario) {
 			ask,
 			refresh,
 			reads,
+			observeWaiters,
 			notices: sockets.notices,
 			post: async (text = "new", key = room, afterPublication) => {
 				sockets.afterPublication = afterPublication;

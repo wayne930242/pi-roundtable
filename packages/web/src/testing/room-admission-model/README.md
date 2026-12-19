@@ -46,6 +46,9 @@ Each barrier must have entered its lookup before release.
 | A different subscriber and a second room on the original socket | Both receive their own posts before the first room's check returns. The original room still loses its replay and post. |
 
 The ten failures comprise the first pending case, three losses of both complete streams, two replacement gaps, two grants between events, one case with a blocked old card and withdrawn prompt, and the original subscription in the independence case.
+The literal regression starts with a prompt the reader has already seen, so it tests the missing replay.
+In the two-post replacement cases the prompt opens during the gate: the reader who gets only its close notice never got the prompt at all.
+`old-work` checks the new streams immediately after the grant, with the old render still blocked, and requires no further send when it finishes.
 The two streams are compared separately while both are pending.
 The baseline checks every send, including control frames, and distinguishes an attempted direct revocation from a room broadcast with the same wire type.
 
@@ -77,6 +80,12 @@ The other current controls pause a join during the room read itself, serialize l
 Login refusal requests a transport close; the replay invokes the actual close callback separately.
 Removing a socket need not empty its raw membership set, but a late grant must not add a subscription.
 The historical model label `dispatch` refers to `c5b21369`, not `18dc480e`.
+
+A join paused in login or at the gate has not begun a room read.
+A join paused in the room read itself can [share the same pending lookup](../../host/access.ts) with its replacement.
+The route probe checks that both handlers start before release, their read promises settle in registration order and the room kind receives exactly one lookup.
+The [first waiter](checks/proposal-join-rejoin/chart.mmd) sees the newer join still pending and must leave its token intact.
+The second waiter then adds the subscription and replays the prompt once.
 
 ## The proposed boundary
 
@@ -110,7 +119,7 @@ bun "$m/check.mjs"
 bun "$m/check.mjs" --only intake-pending
 ```
 
-The [checker](check.mjs) generates 72 [configurations](cases.mjs) and runs each in a fresh temporary directory.
+The [checker](check.mjs) generates 74 [configurations](cases.mjs) and runs each in a fresh temporary directory.
 `--size` counts distinct states without invariants and checks for paths that stop prematurely.
 For this count only, `AuditNext` adds a self-loop at complete states and enables deadlock detection.
 A missing pause boundary in the small case produces a four-state deadlock instead of a passing result.
@@ -176,10 +185,12 @@ Removing [tickets](checks/without-tickets/report.md) loses the pending join, its
 Removing [hold](checks/without-hold/report.md) loses the replay and post after refusal.
 `DelayVeto`, `AcceptOld` and `BypassFinal` retain an obsolete grant, honor a superseded answer or send without checking the memo.
 `ReuseRender`, `RepeatHost`, `SwapDesk`, `LoseWaiting`, `LoseNotice` and `SharedQueue` revive old work, duplicate a post, reverse the desk pair, erase pending work, suppress a direct notice or block the other reader.
+`EraseNewer` lets the first waiter delete its successor's token: membership and both drain checks fail.
 The checker requires the exact violations for each mutation and a negative control for every invariant.
 
-Nine witness runs add negated reachability claims that TLC must refute without breaking the delivery rules.
-They require both streams waiting after ungating, denial with and without a visible notice, both orders of replacement replies, an independent delivery before grant, a fresh replay, a late leave, a close followed by a stale completion, a clean release despite obsolete work, and a join overtaking leave.
+Ten witness runs add negated reachability claims that TLC must refute without breaking the delivery rules.
+`NoEarlierWaiter` must fail between the two handlers of a shared grant, before the current join adds membership.
+The other witnesses require both streams waiting after ungating, denial with and without a visible notice, both orders of replacement replies, an independent delivery before grant, a fresh replay, a late leave, a close followed by a stale completion, a clean release despite obsolete work, and a join overtaking leave.
 
 ## Bounds
 
