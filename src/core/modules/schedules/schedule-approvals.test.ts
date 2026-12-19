@@ -64,6 +64,7 @@ function harness(unsupported = false) {
 		skip: false,
 		supported: !unsupported,
 		atCheck: () => {},
+		atEntry: async () => {},
 		recover: () => {},
 	};
 	const claim: ChannelClaim = {
@@ -84,6 +85,7 @@ function harness(unsupported = false) {
 			return state.supported
 				? async (turn: BackgroundTurn) => {
 						entries.push(turn);
+						await state.atEntry();
 						return { status: "ran" } as const;
 					}
 				: undefined;
@@ -176,6 +178,7 @@ function harness(unsupported = false) {
 	const scheduler = new Scheduler(options);
 	let witness: Awaited<ReturnType<Verify>>;
 	return {
+		conversations,
 		current: () => witness?.current(),
 		restart: () => new Scheduler(options),
 		state,
@@ -330,6 +333,49 @@ describeDb("a decision for one actual scheduled occurrence", () => {
 		} finally {
 			await h.scheduler.stop();
 			await store.remove(row.id);
+		}
+	});
+	test("a refusal probe cannot dispatch the original reply again", async () => {
+		const h = harness();
+		h.state.direct = true;
+		await store.create(data());
+		try {
+			await h.tick();
+			expect(await h.verify(0, "decide")).toBe(true);
+			const probe = required(h.checks.at(-1));
+			expect((await h.conversations.background(probe)).status).toBe("skipped");
+			expect(h.entries).toHaveLength(1);
+			expect(h.plain).toHaveLength(0);
+			expect(await h.verify(0, "effect")).toBe(true);
+		} finally {
+			await h.scheduler.stop();
+		}
+	});
+	test("a stalled delivery cannot retain or revive an expired original reply", async () => {
+		const h = harness();
+		h.state.direct = true;
+		const entered = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		h.state.atEntry = async () => {
+			entered.resolve();
+			await finish.promise;
+		};
+		await store.create(data());
+		try {
+			await h.scheduler.tick();
+			await entered.promise;
+			expect(await h.verify(0, "publish")).toBe(true);
+			setSystemTime(new Date(Date.now() + day + 1));
+			expect(h.current()).toBe(false);
+			finish.resolve();
+			await h.scheduler.idle();
+			expect(await h.verify(0, "effect")).toBe(false);
+			expect(await h.verify(0, "control")).toBe(true);
+		} finally {
+			finish.resolve();
+			await h.scheduler.idle();
+			setSystemTime();
+			await h.scheduler.stop();
 		}
 	});
 	for (const loss of ["expiry", "shutdown", "restart"])
