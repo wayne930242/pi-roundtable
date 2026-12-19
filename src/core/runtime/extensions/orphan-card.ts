@@ -33,6 +33,14 @@ function blocked(refused: GateDecision["refused"] = "held"): GateDecision {
 	};
 }
 
+function stillOpen(): GateDecision {
+	return {
+		reason:
+			"The approval card is still open. This call did not run. Do not retry it.",
+		refused: "pending",
+	};
+}
+
 /** A stored card reserves an operation. Only a fresh, personal press can release it. */
 export async function recoverCard(
 	{ call, signal }: { call: HeldCall; signal: AbortSignal | undefined },
@@ -42,8 +50,7 @@ export async function recoverCard(
 	context: RecoveryContext,
 ): Promise<GateDecision> {
 	const { requests, speaker, tiers, describer } = context;
-	if (!signal || !turn || !tiers || !speaker || requests.answerable(call))
-		return blocked();
+	if (!signal || !turn || !tiers || !speaker) return blocked();
 	const signals = [signal];
 	if (ask?.signal) signals.push(ask.signal);
 	if (turn.signal) signals.push(turn.signal);
@@ -65,6 +72,7 @@ export async function recoverCard(
 	};
 	try {
 		if (!current()) return blocked();
+		if (requests.answerable(call)) return stillOpen();
 		const lookup = describer.describe(
 			call.tool,
 			structuredClone(input),
@@ -114,11 +122,7 @@ export async function recoverCard(
 				return blocked(watch?.withdrawn ? "withdrawn" : "held");
 			if (answer.answer === "pending") {
 				pending = true;
-				return {
-					reason:
-						"The approval card is still open. This call did not run. Do not retry it.",
-					refused: "pending",
-				};
+				return stillOpen();
 			}
 			if (answer.answer === "declined" || answer.answer === "cancelled") {
 				requests.closeCard(call, false);
