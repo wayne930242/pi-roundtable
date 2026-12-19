@@ -74,11 +74,6 @@ export class PromptSlot {
 
 	/** The turn's prompts, each open card counted as waiting; undefined when none is bound. */
 	get prompts(): Prompts | undefined {
-		return this.guardedPrompts();
-	}
-
-	/** The interim flush can wait behind a competing personal request. */
-	guardedPrompts(available?: () => Promise<boolean>): Prompts | undefined {
 		const prompts = this.#prompts;
 		if (!prompts) return undefined;
 		const { questionnaire } = prompts;
@@ -97,11 +92,18 @@ export class PromptSlot {
 							),
 					}
 				: {}),
-			confirm: (...args) =>
-				this.#waiting(async () => {
-					if (available && !(await available())) return "cancelled" as const;
-					return prompts.confirm(...args);
-				}),
+			confirm: (title, message, signal, minTier, wait, details, options) =>
+				this.#waiting(() =>
+					prompts.confirm(
+						title,
+						message,
+						signal,
+						minTier,
+						wait,
+						details,
+						options,
+					),
+				),
 			ask: (title, question: OwnerQuestion, signal, wait) =>
 				this.#waiting(() => prompts.ask(title, question, signal, wait)),
 		};

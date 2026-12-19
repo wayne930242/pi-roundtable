@@ -36,9 +36,18 @@ export function confirmationGateExtension(
 			const available = reservations
 				? () => reservations.permits(event.toolName, event.input)
 				: undefined;
-			const prompts = slot?.guardedPrompts(available);
+			const prompts = slot?.prompts;
 			let ask: Parameters<ConfirmationGate["review"]>[2];
 			if (prompts && slot) {
+				// The interim flush can wait behind a competing personal request.
+				const cards = slot.cards;
+				if (available && cards)
+					prompts.confirm = (...args) =>
+						slot.waitForApproval(async () => {
+							if (!(await available()) || cards !== slot.cards)
+								return "cancelled" as const;
+							return cards.confirm(...args);
+						});
 				ask = { prompts, asker: slot.asker };
 				if (ctx.signal) ask.signal = ctx.signal;
 			}
