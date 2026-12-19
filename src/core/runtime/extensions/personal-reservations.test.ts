@@ -4,7 +4,11 @@ import type {
 	PendingConfirmation,
 } from "../../domain/conversation.ts";
 import type { Speaker } from "../../identity/speakers.ts";
-import type { Approval, PromptWait } from "../../interactions/prompts.ts";
+import type {
+	Approval,
+	Prompts,
+	PromptWait,
+} from "../../interactions/prompts.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
 import { type HoldRule, holdChain } from "../../plugin-api/holds.ts";
 import { OWNER_SPEAKER as owner, TEST_OWNER } from "../../testing/owner.ts";
@@ -72,11 +76,7 @@ function ask(answer: Approval) {
 			asker: "agent",
 			prompts: {
 				ask: async () => undefined,
-				confirm: async (
-					...args: Parameters<
-						import("../../interactions/prompts.ts").Prompts["confirm"]
-					>
-				) => {
+				confirm: async (...args: Parameters<Prompts["confirm"]>) => {
 					if (args[4]) waits.push(args[4]);
 					return answer;
 				},
@@ -158,6 +158,65 @@ test("a legacy sandbox reservation binds only a known requester; a fresh request
 		const result = await gate.decide("bash", same, undefined, turn(owner));
 		expect(!!result.approvedBy).toBe(principalId !== sam.principalId);
 	}
+});
+
+test("an open card starts the original clock and a delayed response cannot renew it", async () => {
+	at(0);
+	const gate = make();
+	begin(gate, sam);
+	const answer = Promise.withResolvers<Approval>();
+	const opened = Promise.withResolvers<void>();
+	const prompts: Prompts = {
+		ask: async () => undefined,
+		confirm: async () => {
+			opened.resolve();
+			return answer.promise;
+		},
+	};
+	const deciding = gate.decide(
+		"send",
+		input,
+		{ asker: "agent", prompts },
+		turn(sam),
+	);
+	await opened.promise;
+	const held = structuredClone(gate.pending());
+	at(day - 20);
+	answer.resolve("pending");
+	await deciding;
+	expect(held?.heldAt.getTime()).toBe(now);
+	at(day + 1);
+	expect(gate.pending()).toBeUndefined();
+});
+
+test("only a linked requester may retry on a real card, without extending the first hold", async () => {
+	at(0);
+	const gate = make();
+	begin(gate, sam);
+	await call(gate, sam);
+	gate.endTurn();
+	at(day - 1000);
+	begin(gate, linked);
+	const prompts: Prompts = {
+		ask: async () => undefined,
+		confirm: async (_t, _m, _s, _tier, _w, _d, options) => {
+			expect(options?.speakerOnly).toBe(true);
+			options?.approvedBy?.(
+				approverOf(linked) as NonNullable<ReturnType<typeof approverOf>>,
+			);
+			options?.approvedPrompt?.("second-card");
+			return "approved";
+		},
+	};
+	const granted = await gate.decide(
+		"send",
+		same,
+		{ asker: "agent", prompts },
+		turn(linked),
+	);
+	expect(granted.approvedPrompt).toBe("second-card");
+	expect(granted.approvedBy).toEqual(approverOf(linked));
+	expect(gate.pending()).toBeUndefined();
 });
 
 test("partial release, append and repeat do not move either personal deadline", async () => {

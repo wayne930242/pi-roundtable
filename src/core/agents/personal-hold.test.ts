@@ -267,6 +267,52 @@ test("an unanswered personal card and its unspent late approval cannot become so
 	expect(await f.held()).toBeUndefined();
 });
 
+test("a withdrawal while the next turn saves cannot be undone by that older save", async () => {
+	const writing = Promise.withResolvers<void>();
+	const finish = Promise.withResolvers<void>();
+	const done = Promise.withResolvers<void>();
+	let stored: PendingConfirmation | undefined;
+	let saves = 0;
+	const f = await fixture(
+		[original, other],
+		true,
+		{
+			load: async () => structuredClone(stored),
+			save: async (_key, held) => {
+				const index = ++saves;
+				const snapshot = structuredClone(held);
+				if (index === 2) {
+					writing.resolve();
+					await finish.promise;
+				}
+				stored = snapshot;
+				if (index === 3) done.resolve();
+			},
+		},
+		"pending",
+	);
+	await f.send(MEMBER);
+	const sending = f.send(peer);
+	await writing.promise;
+	const declined = f.waits[0]?.late({
+		kind: "approval",
+		approved: false,
+		by: linked.name,
+		approvedBy: {
+			principalId: linked.principalId,
+			speakerId: linked.id,
+			name: linked.name,
+		},
+	});
+	finish.resolve();
+	await sending;
+	expect(declined).toContain("declined");
+	await done.promise;
+	expect(stored?.calls.map((c) => c.input)).toEqual([
+		JSON.stringify({ command: other }),
+	]);
+});
+
 describeDb("personal reservations", () => {
 	test("cold reads and replay after a database restart keep the first person and the remaining person's action separate", async () => {
 		const store = await openTestStore(PendingConfirmationStore);
