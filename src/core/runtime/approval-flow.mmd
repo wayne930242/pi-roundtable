@@ -1,0 +1,31 @@
+stateDiagram-v2
+    [*] --> open
+    open --> queued: approve
+    open --> declined: decline
+    open --> withdrawn: withdraw
+    open --> stale: invalidate
+    open --> expired: expire
+    open --> cancelled: stop
+    queued --> dispatched: dispatch
+    queued --> withdrawn: withdraw
+    queued --> stale: invalidate
+    queued --> expired: expire
+    queued --> stopped: stop
+    dispatched --> stopping: stop
+    dispatched --> succeeded: succeeded
+    dispatched --> failed: failed
+    dispatched --> stopped: stopped
+    dispatched --> unknown: unknown
+    stopping --> succeeded: succeeded
+    stopping --> failed: failed
+    stopping --> stopped: stopped
+    stopping --> unknown: unknown
+    declined --> [*]
+    withdrawn --> [*]
+    stale --> [*]
+    expired --> [*]
+    cancelled --> [*]
+    stopped --> [*]
+    succeeded --> [*]
+    failed --> [*]
+    unknown --> [*]
