@@ -112,6 +112,7 @@ export class HoldDescriber {
 		input: Record<string, unknown>,
 		turn: HoldTurn,
 		tiers?: ToolTiers,
+		purpose: "live" | "receipt" = "live",
 	) {
 		if (!tiers || !this.#holds.inTurnWithClasses) return;
 		const judgment = await this.describe(
@@ -124,7 +125,7 @@ export class HoldDescriber {
 		if (
 			!judgment ||
 			judgment === STOPPED ||
-			judgment.supersede?.aborted ||
+			(purpose === "live" && judgment.supersede?.aborted) ||
 			!judgment.action.trim() ||
 			judgment.classes?.length !== 1 ||
 			judgment.classes[0] !== `tool:${tool}`

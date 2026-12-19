@@ -9,7 +9,7 @@ import type {
 	ManagedRef,
 	ManagedSource,
 } from "../plugin-api/managed-approvals.ts";
-import { InvalidOperation } from "./approval-record.ts";
+import { InvalidOperation, validRequestId } from "./approval-record.ts";
 import { notifyDeclined } from "./extensions/gate-refusals.ts";
 import { ManagedAuthority } from "./managed-authority.ts";
 import { ManagedControls } from "./managed-controls.ts";
@@ -169,34 +169,52 @@ export class ManagedRuntime implements ManagedApprovals {
 	}
 	async read(admission: object, ref: string) {
 		const candidate = await this.#lookup(ref);
-		if (candidate) return (await this.#view(admission, candidate))?.();
+		if (!candidate) return;
+		const view = await this.#view(admission, candidate, true);
+		const card = view?.();
+		if (!card) return;
+		if (
+			(card.phase === "open" || card.target) &&
+			!(await this.#controls.unchanged(ref, card.phase))
+		)
+			return;
+		return view?.();
 	}
 	#present(op: RecordOfCall, access: ManagedAccess) {
 		return present(op, access.stop === true && this.#controls.offersStop(op));
 	}
-	async #view(admission: object, candidate: RecordOfCall) {
-		return this.#controls.transaction(async (tx) => {
-			const auth = await this.#authority.admit(tx, candidate, {
+	async #view(admission: object, candidate: RecordOfCall, detail = false) {
+		const committed = await this.#controls.transaction(async (tx) => {
+			const locked = await this.#locked(tx, candidate, {
 				kind: "read",
 				admission,
 			});
-			if (!auth) return;
-			const op = await this.#controls.read(tx, candidate);
-			if (!op) return;
-			if (op.phase === "open" && !(await this.#inspect(op))) return;
-			const observed = this.#controls.captured(op);
-			return () => {
-				if (this.#controls.closed || !auth.current()) return;
-				if (
-					op.phase === "open" &&
-					(this.#controls.captured(op) !== observed ||
-						!this.#controls.valid(op) ||
-						!this.#authority.current(op.binding, auth.source))
-				)
-					return;
-				return this.#present(op, auth.access);
-			};
+			if (!locked) return;
+			if (locked.op.phase === "open" && !(await this.#inspect(locked.op)))
+				return;
+			return { ...locked, observed: this.#controls.captured(locked.op) };
 		});
+		if (!committed) return;
+		const { auth, op, observed } = committed;
+		this.#controls.observe(op);
+		// Lists refresh their audiences together after the last sibling lookup.
+		if (
+			detail
+				? !(await this.#authority.projection(op, auth))
+				: op.phase !== "open"
+		)
+			return;
+		return () => {
+			if (this.#controls.closed || !auth.current()) return;
+			if (
+				op.phase === "open" &&
+				(this.#controls.captured(op) !== observed ||
+					!this.#controls.valid(op) ||
+					!this.#authority.current(op.binding, auth.source))
+			)
+				return;
+			return this.#present(op, auth.access);
+		};
 	}
 	async #inspect(op: RecordOfCall) {
 		const source = this.#authority.source(op.binding);
@@ -227,10 +245,9 @@ export class ManagedRuntime implements ManagedApprovals {
 			requestId,
 		};
 		const committed = await this.#controls.transaction(async (tx) => {
-			const auth = await this.#authority.admit(tx, candidate, check);
-			if (!auth) return;
-			const op = await this.#controls.read(tx, candidate);
-			if (!op || !auth.current()) return;
+			const locked = await this.#locked(tx, candidate, check);
+			if (!locked) return;
+			const { auth, op } = locked;
 			const { actor, access, source } = auth;
 			if (
 				access.approvedPrompt !== undefined &&
@@ -258,8 +275,18 @@ export class ManagedRuntime implements ManagedApprovals {
 			);
 			if (!result) return;
 			if (result.ticket) await lease.pin(tx, result.ticket.invocationId);
+			// Authority to press the open card is not proof for the new request.
+			const projection = result.ticket
+				? await this.#authority.renew(tx, result.current, check, auth)
+				: auth;
 			if (!current()) throw new InvalidOperation();
-			return { result, auth, policy };
+			return {
+				result,
+				auth,
+				policy,
+				projection,
+				captured: this.#controls.captured(op),
+			};
 		});
 		if (!committed) return;
 		const {
@@ -277,12 +304,13 @@ export class ManagedRuntime implements ManagedApprovals {
 					...lease.transfer(),
 				});
 			else {
-				const captured = this.#controls.captured(op);
+				// A concurrent receipt may already have retired the prompt.
+				const { captured } = committed;
 				if (
 					auth.current() &&
 					policy &&
 					!policy.supersede?.aborted &&
-					this.#controls.valid(op) &&
+					this.#controls.valid(op, captured) &&
 					this.#authority.current(op.binding, auth.source)
 				)
 					notifyDeclined(captured?.policy.onDeclined ?? policy.onDeclined);
@@ -290,9 +318,17 @@ export class ManagedRuntime implements ManagedApprovals {
 			}
 			this.#controls.invalidate();
 		}
-		if (auth.current()) return this.#present(op, auth.access);
+		this.#controls.observe(op);
+		const { projection } = committed;
+		if (!projection || !(await this.#authority.projection(op, projection)))
+			return;
+		const fresh =
+			!this.#controls.offersStop(op) ||
+			(await this.#controls.unchanged(ref, op.phase));
+		if (projection.current() && auth.current())
+			return fresh ? this.#present(op, projection.access) : present(op, false);
 	}
-	async #lockedControl(
+	async #locked(
 		tx: TransactionSQL,
 		candidate: RecordOfCall,
 		event: ManagedCheck,
@@ -301,42 +337,43 @@ export class ManagedRuntime implements ManagedApprovals {
 		if (!initial) return;
 		const op = await this.#controls.read(tx, candidate);
 		if (!op || !initial.current()) return;
-		// Waiting for the source lock may have changed an open card into a
-		// queued invocation. Prove Stop for the actual request, under both locks.
+		// A source lock wait can turn an open card into another request's
+		// decision. Reprove the locked winner for every view and command.
 		const auth =
 			op.decision?.requestId === candidate.decision?.requestId
 				? initial
-				: await this.#authority.admit(tx, op, event);
-		if (
-			auth &&
-			isDeepStrictEqual(initial.actor, auth.actor) &&
-			initial.current() &&
-			auth.current()
-		)
-			return { auth, op };
+				: await this.#authority.renew(tx, op, event, initial);
+		if (auth) return { auth, op };
 	}
 	async control(admission: object, { ref, generation }: ManagedRef) {
 		if (!generation) return;
 		const candidate = await this.#lookup(ref, generation);
 		if (!candidate) return;
 		const locked = await this.#controls.transaction((tx) =>
-			this.#lockedControl(tx, candidate, { kind: "control", admission }),
+			this.#locked(tx, candidate, { kind: "control", admission }),
 		);
-		if (!locked?.auth.current()) return;
-		const { op } = locked;
-		if (this.#controls.offersStop(op)) return { target: op.key.controlId };
+		if (!locked) return;
+		const { op, auth } = locked;
+		this.#controls.observe(op);
+		if (
+			this.#controls.offersStop(op) &&
+			(await this.#controls.unchanged(ref, op.phase)) &&
+			auth.current() &&
+			this.#controls.offersStop(op)
+		)
+			return { target: op.key.controlId };
 	}
 	async stop(
 		admission: object,
 		{ ref, generation, requestId, target }: Stop,
 		onUnavailable?: () => void,
 	) {
-		if (!generation) return;
+		if (!generation || !validRequestId(requestId)) return;
 		const candidate = await this.#lookup(ref, generation);
 		if (!candidate || candidate.key.controlId !== target) return;
 		const { store } = this.#controls;
 		const committed = await this.#controls.transaction(async (tx) => {
-			const locked = await this.#lockedControl(tx, candidate, {
+			const locked = await this.#locked(tx, candidate, {
 				kind: "stop",
 				admission,
 				requestId,
@@ -395,27 +432,31 @@ export class ManagedRuntime implements ManagedApprovals {
 			return;
 		const { store } = this.#controls;
 		const committed = await this.#controls.transaction(async (tx) => {
-			const auth = await this.#authority.admit(tx, prior, {
-				kind: "reissue",
-				admission,
-			});
+			const event: ManagedCheck = { kind: "reissue", admission };
+			const auth = await this.#authority.admit(tx, prior, event);
 			if (!auth) return;
 			const policy = await this.#inspect(prior);
 			if (!policy) return;
-			const op = await store.reissue(
-				tx,
-				prior.key,
-				async () =>
-					auth.current() &&
+			let fresh: typeof auth | undefined;
+			const op = await store.reissue(tx, prior.key, async (_, row) => {
+				fresh = await this.#authority.renew(tx, row, event, auth);
+				return (
+					!!fresh &&
 					!policy.supersede?.aborted &&
-					this.#authority.current(prior.binding, auth.source),
-			);
-			if (op) return { op, auth, policy };
+					this.#authority.current(prior.binding, auth.source)
+				);
+			});
+			if (op && fresh) return { op, auth: fresh, policy };
 		});
 		if (!committed) return;
 		this.#controls.bind(committed.op, { policy: committed.policy });
 		this.#controls.invalidate();
-		if (committed.auth.current() && this.#controls.valid(committed.op))
+		if (
+			(await this.#authority.projection(committed.op, committed.auth)) &&
+			(await this.#controls.unchanged(committed.op.key.ref, "open")) &&
+			committed.auth.current() &&
+			this.#controls.valid(committed.op)
+		)
 			return this.#present(committed.op, committed.auth.access);
 	}
 	async forget(key: ChannelKey) {

@@ -82,12 +82,14 @@ export class ManagedControls {
 		if (op) this.observe(op);
 		return op;
 	}
+	async unchanged(ref: string, phase: RecordOfCall["phase"]) {
+		return (await this.latest(ref))?.phase === phase;
+	}
 	captured(op: RecordOfCall) {
 		return this.#watching.get(op.key.ref)?.captured;
 	}
-	valid(op: RecordOfCall) {
+	valid(op: RecordOfCall, captured = this.captured(op)) {
 		if (this.closed || Date.now() >= op.binding.expiresAt) return false;
-		const captured = this.captured(op);
 		if (captured)
 			return (
 				!captured.policy.supersede?.aborted &&

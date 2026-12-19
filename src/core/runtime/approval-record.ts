@@ -129,6 +129,7 @@ export function checkedBinding<P extends object>(
 export const keyOf = (value: OperationKey) => checked(key, value);
 export const decisionOf = (value: Decision) => checked(decision, value);
 export const stopOf = (value: StopRequest) => checked(stop, value);
+export const validRequestId = (value: unknown) => Value.Check(uuid, value);
 
 export interface OperationRow {
 	ref: string;

@@ -156,6 +156,7 @@ export class ManagedSessions {
 	async inspect(
 		binding: HoldBinding,
 		signal?: AbortSignal,
+		purpose: "live" | "receipt" = "live",
 	): Promise<ExactEvidence["policy"] | undefined> {
 		await using found = await this.#lookup(binding, "inspect");
 		if (!found) return;
@@ -176,6 +177,7 @@ export class ManagedSessions {
 			call.tool,
 			structuredClone(call.input),
 			{ signal, toolTurn: (lookup) => toolTurn(context, lookup) },
+			purpose,
 		);
 		if (
 			actual &&

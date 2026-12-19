@@ -277,8 +277,15 @@ export class ConfirmationGate {
 		tool: string,
 		input: Record<string, unknown>,
 		turn: HoldTurn,
+		purpose: "live" | "receipt" = "live",
 	) {
-		return this.#describer.inspectExact(tool, input, turn, this.#tiers);
+		return this.#describer.inspectExact(
+			tool,
+			input,
+			turn,
+			this.#tiers,
+			purpose,
+		);
 	}
 
 	/** Returns the reason a call is held, or undefined to let it run. */

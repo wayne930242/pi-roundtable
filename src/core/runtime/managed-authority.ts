@@ -69,14 +69,43 @@ export class ManagedAuthority {
 			return source;
 	}
 	current(binding: HoldBinding, source: ManagedSource) {
+		return Date.now() < binding.expiresAt && this.#sameSource(binding, source);
+	}
+	#sameSource(binding: HoldBinding, source: ManagedSource) {
 		const { call, proof } = binding.payload;
 		return (
-			Date.now() < binding.expiresAt &&
 			proof.requesterPrincipalId === call.speaker.principalId &&
 			(!binding.audience.speakerOnly ||
 				proof.requesterPrincipalId !== SYSTEM_PRINCIPAL) &&
 			isDeepStrictEqual(proof, source.resolve(structuredClone(call)))
 		);
+	}
+	/** Expiry ends execution rights, not the right to read an authorized
+	 * receipt. A changed audience or source still removes the projection. */
+	async projection({ binding, phase }: RecordOfCall, auth: Authorization) {
+		if (!auth.current() || !this.#sameSource(binding, auth.source))
+			return false;
+		const policy = await this.sessions.inspect(
+			binding,
+			undefined,
+			phase === "open" ? "live" : "receipt",
+		);
+		return !!policy && auth.current() && this.#sameSource(binding, auth.source);
+	}
+	async renew(
+		tx: TransactionSQL,
+		op: RecordOfCall,
+		event: ManagedCheck,
+		first: Authorization,
+	) {
+		const actual = await this.admit(tx, op, event);
+		if (
+			actual &&
+			isDeepStrictEqual(first.actor, actual.actor) &&
+			first.current() &&
+			actual.current()
+		)
+			return actual;
 	}
 	async publish(tx: TransactionSQL, captured: Captured, signal: AbortSignal) {
 		const { binding, grace, policy } = captured;
