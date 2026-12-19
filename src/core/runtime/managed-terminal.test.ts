@@ -313,6 +313,43 @@ describeDb("native prompt ownership", () => {
 			required(records[0]).keys,
 		);
 	});
+	test("a failed presenter cannot leave a usable prompt if its withdrawal fails", async () => {
+		const f = await make(),
+			api = f.service();
+		let closes = 0;
+		f.state.grace = async () => ({
+			prompt: "native:broken",
+			expiresAt: Date.now() + 60000,
+			published() {
+				throw new Error("native handoff refused");
+			},
+			close() {
+				closes++;
+			},
+		});
+		const origin = await f.stage(1, true);
+		await f.sql.unsafe(
+			`CREATE FUNCTION fail_withdraw() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'lost withdrawal'; END; $$ LANGUAGE plpgsql`,
+		);
+		await f.sql.unsafe(
+			`CREATE TRIGGER lose_withdraw BEFORE UPDATE ON approval_operations FOR EACH ROW WHEN (NEW.phase = 'withdrawn') EXECUTE FUNCTION fail_withdraw()`,
+		);
+		try {
+			await origin.commit();
+			const [row] =
+				await f.sql`SELECT ref, generation FROM approval_operations WHERE scope_id=${f.key}`;
+			expect(await api.list(sam)).toEqual([]);
+			expect(await api.read(sam, row.ref)).toBeUndefined();
+			expect(await api.decide(sam, press(row))).toBeUndefined();
+			expect(closes).toBe(1);
+		} finally {
+			await f.sql.unsafe("DROP TRIGGER lose_withdraw ON approval_operations");
+			await f.sql.unsafe("DROP FUNCTION fail_withdraw()");
+		}
+		await f.drain();
+		f.restart();
+		expect([closes, f.effects.length]).toEqual([1, 0]);
+	});
 	test("losing the publication reply cannot expose or close a sibling twice", async () => {
 		const f = await make(),
 			{ records } = native(f);
