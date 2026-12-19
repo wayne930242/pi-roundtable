@@ -170,7 +170,19 @@ export class ManagedAuthority {
 		const person = human(binding, access);
 		if (!person) return;
 		const actor = Object.freeze({ ...person });
+		// Keep Stop and terminal receipts independent. All actionable views and
+		// decisions must still pass both reservations after source or queue waits.
+		const actionable =
+			event.kind === "dispatch" ||
+			event.kind === "effect" ||
+			event.kind === "reissue" ||
+			(op.phase === "open" &&
+				(event.kind === "read" || event.kind === "decide"));
+		const legacy = actionable
+			? await this.sessions.legacyFence(binding, actor)
+			: undefined;
 		const current = () =>
+			(!legacy || legacy()) &&
 			this.proofs.current(admission) &&
 			admission.principalId === actor.principalId &&
 			admission.identity === actor.id &&
@@ -185,11 +197,7 @@ export class ManagedAuthority {
 		// personal request. Independent Stop and receipt rights are unchanged.
 		if (
 			!binding.audience.speakerOnly &&
-			(event.kind === "dispatch" ||
-				event.kind === "effect" ||
-				event.kind === "reissue" ||
-				(op.phase === "open" &&
-					(event.kind === "read" || event.kind === "decide"))) &&
+			actionable &&
 			!(await allowedActor(tx, binding.payload.call, actor))
 		)
 			return;

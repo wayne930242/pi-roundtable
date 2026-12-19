@@ -139,12 +139,16 @@ export async function admitPublication(
 	return true;
 }
 
-export function allowedActor(
+export async function allowedActor(
 	tx: TransactionSQL,
 	call: ManagedCall,
 	actor: Speaker,
 ) {
-	return allowed(tx, call.session, match(call), actor);
+	const op = match(call);
+	const permitted = await allowed(tx, call.session, op, actor);
+	if (permitted !== "requester") return permitted;
+	// The approver cannot lend their identity to somebody else's earlier call.
+	return allowed(tx, call.session, op, call.speaker);
 }
 
 export interface PersonalStage {
@@ -228,9 +232,18 @@ export class PersonalReservations {
 	}
 	async #check(call: Match, actor: Speaker, own?: string) {
 		try {
-			return await managedTransaction(this.ports.database(), (tx) =>
+			const input = JSON.parse(call.input);
+			const legacyVeto = () =>
+				this.gate.reservedForAnother(call.tool, input, actor);
+			if (legacyVeto()) return false;
+			const access = await managedTransaction(this.ports.database(), (tx) =>
 				allowed(tx, this.session, call, actor, own),
 			);
+			if (!access || legacyVeto()) return false;
+			// An unidentified approver must not inherit the requesting turn's access.
+			return this.gate.reservedForAnother(call.tool, input, undefined)
+				? ("requester" as const)
+				: access;
 		} catch {
 			return false;
 		}
@@ -248,7 +261,11 @@ export class PersonalReservations {
 		let unlock: (() => Promise<void>) | undefined;
 		const admitted = await managedTransaction(sql, async (tx) => {
 			await lock(tx, session);
-			if (!(await allowed(tx, session, op, speaker))) return false;
+			if (
+				!(await allowed(tx, session, op, speaker)) ||
+				this.gate.reservedForAnother(call.tool, call.input, speaker)
+			)
+				return false;
 			if (!policy.speakerOnly) return true;
 			const tier =
 				policy.approvers && !policy.approvers.includes(speaker.principalId)

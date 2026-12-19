@@ -23,26 +23,30 @@ export async function publishStage(
 		const inserted = [];
 		for (const captured of calls) {
 			if (retired(captured)) continue;
-			const current = await authority.publish(tx, captured, signal);
+			const legacy = await authority.sessions.legacyFence(captured.binding);
+			if (!legacy()) continue;
+			const proven = await authority.publish(tx, captured, signal);
 			if (
-				!current ||
-				!(await admitPublication(tx, captured.binding, captured.reservation))
+				!proven ||
+				!(await admitPublication(tx, captured.binding, captured.reservation)) ||
+				!legacy()
 			)
 				continue;
+			const current = () => legacy() && proven();
 			const op = await store.publish(tx, captured.binding, async () =>
 				current(),
 			);
 			if (!op && retired(captured)) continue;
 			if (!op) throw new InvalidOperation();
-			inserted.push({ op, captured, current });
+			inserted.push({ op, captured, current, legacy });
 		}
 		// Per-call withdrawal is not an origin failure. A denied source, reset
 		// or database error still rolls back publication of the entire turn.
-		const live = new Map<Captured, RecordOfCall>();
-		for (const { op, captured, current } of inserted) {
+		const live = new Map<Captured, { op: RecordOfCall; legacy(): boolean }>();
+		for (const { op, captured, current, legacy } of inserted) {
 			if (retired(captured)) await store.close(tx, op.key, "withdraw");
 			else if (!current()) throw new InvalidOperation();
-			else live.set(captured, op);
+			else live.set(captured, { op, legacy });
 		}
 		if (
 			signal.aborted ||
@@ -54,9 +58,10 @@ export async function publishStage(
 	});
 	const withdrawn: RecordOfCall[] = [];
 	for (const captured of calls) {
-		const op = committed.get(captured);
+		const published = committed.get(captured);
+		const op = published?.op;
 		if (stage.take(captured)) {
-			if (op && !controls.closed && !retired(captured)) {
+			if (op && published.legacy() && !controls.closed && !retired(captured)) {
 				controls.bind(op, captured);
 				// A sibling withdrawal may still reject. Record only the exact handoffs,
 				// never the control ID, a pending row, or a refused native prompt.

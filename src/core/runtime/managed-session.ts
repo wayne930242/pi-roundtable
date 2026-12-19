@@ -63,6 +63,24 @@ export class ManagedSessions {
 		this.#tools = tools;
 	}
 
+	/** Capture the actual conversation gate, not the active turn's speaker or a
+	 * visibility-filtered batch. A reset invalidates every borrower of that gate. */
+	async legacyFence(binding: HoldBinding, actor?: Speaker) {
+		const { sessions, factory } = this.#owner;
+		const { call } = binding.payload;
+		const { session, agent, tool, input, speaker } = call;
+		const runner = factory.runnerFor(
+			agent,
+			call.kind,
+			agent?.home ?? call.channel,
+		);
+		const gate = await sessions.gate(session, !!agent, runner);
+		return () =>
+			sessions.ownsGate(session, gate, runner) &&
+			!gate.reservedForAnother(tool, input, speaker) &&
+			(!actor || !gate.reservedForAnother(tool, input, actor));
+	}
+
 	#selected(cs: ChannelSession, binding: HoldBinding) {
 		const { factory, tiers, options } = this.#owner;
 		const { call, registration, registrationVersion, holdRules } =

@@ -171,6 +171,11 @@ export class ConversationSessions {
 		}
 	}
 
+	ownsGate(key: ChannelKey, gate: ConfirmationGate, runner?: RunnerBinding) {
+		const cached = this.#gates.get(key);
+		return cached?.gate === gate && cached.runner === runner?.conversation;
+	}
+
 	/** What an agent's gate judges on the host; a chat-only host's agents have no shell, so none. */
 	#hostContext(agents: AgentSessions | undefined): HoldContext {
 		return agents && this.#options.agentTools !== "chat-only"
