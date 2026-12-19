@@ -412,7 +412,7 @@ export class ManagedRuntime implements ManagedApprovals {
 		// Every positive reply on a live call must first deliver the same abort.
 		if (committed.result.current.stop) committed.controller?.abort();
 		if (committed.result.changed) this.#controls.end(ref);
-		else this.#controls.observe(committed.result.current);
+		this.#controls.observe(committed.result.current);
 		if (committed.auth.current()) {
 			const { phase, stoppedAt, decision } = present(
 				committed.result.current,

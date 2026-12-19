@@ -14,6 +14,7 @@ interface Queued {
 	check: ManagedCheck;
 	authorization: Authorization;
 	signal: AbortSignal;
+	onTerminal(retire: () => void): void;
 	release(): Promise<void>;
 }
 
@@ -72,6 +73,15 @@ export class ManagedDispatch {
 			return running;
 		};
 		this.#waiting.add(retire);
+		// A terminal row and its delivered abort can precede attachment.
+		// Claim the same slot as run() before starting any asynchronous work.
+		// Never wait here for the pin's lane: an earlier COMMIT reply on that
+		// lane may itself be waiting for a concurrent Stop retry to return.
+		job.onTerminal(() => {
+			if (!this.#waiting.delete(retire)) return;
+			running = job.release().finally(() => this.#controls.invalidate());
+			void running.catch(() => undefined);
+		});
 		const run = () => {
 			if (signal.aborted || !this.#waiting.delete(retire))
 				return Promise.resolve();

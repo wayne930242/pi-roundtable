@@ -18,6 +18,8 @@ interface Watch {
 interface Invocation {
 	id: string;
 	controller: AbortController;
+	terminal?: true;
+	retireWaiting?(): void;
 }
 
 /** A durable decision is not a route to the executor's local abort signal. */
@@ -59,13 +61,23 @@ export class ManagedControls {
 	 * and the initiating runtime can lose the reply to its own COMMIT. */
 	observe(op: RecordOfCall) {
 		if (
-			op.phase !== "open" &&
-			op.phase !== "queued" &&
-			op.phase !== "dispatched" &&
-			op.phase !== "stopping" &&
-			this.#watching.has(op.key.ref)
+			op.phase === "open" ||
+			op.phase === "queued" ||
+			op.phase === "dispatched" ||
+			op.phase === "stopping"
 		)
-			this.end(op.key.ref);
+			return;
+		// A Stop writer may still be awaiting COMMIT. A reader cannot
+		// acknowledge or deliver that Stop merely by observing its row.
+		const running = this.#running.get(op.key.ref);
+		if (running && !op.dispatched && this.invocation(op)) {
+			if (op.phase !== "stopped") running.controller.abort();
+			if (running.controller.signal.aborted) {
+				running.terminal = true;
+				running.retireWaiting?.();
+			}
+		}
+		if (this.#watching.has(op.key.ref)) this.end(op.key.ref);
 	}
 	async candidates(key?: ChannelKey) {
 		const before = [...this.#watching].filter(
@@ -73,8 +85,13 @@ export class ManagedControls {
 		);
 		const rows = await this.store.candidates(this.sql, key);
 		const live = new Set(rows.map((op) => op.key.ref));
-		for (const [ref, watch] of before)
-			if (!live.has(ref) && this.#watching.get(ref) === watch) this.end(ref);
+		for (const [ref, watch] of before) {
+			if (live.has(ref) || this.#watching.get(ref) !== watch) continue;
+			// A candidate can disappear at its deadline before the database
+			// has recorded expiry. Do not remove the queue's timer on absence.
+			if (this.#running.has(ref)) await this.latest(ref);
+			else this.end(ref);
+		}
 		return rows;
 	}
 	async latest(ref: string) {
@@ -106,15 +123,30 @@ export class ManagedControls {
 			this.#running.get(ref)?.controller.abort();
 			void this.close(op, "withdraw").catch(() => this.invalidate());
 		};
-		const timer = setTimeout(
-			() => {
-				this.#running.get(ref)?.controller.abort();
-				this.release(ref);
-				this.invalidate();
-			},
-			Math.max(0, op.binding.expiresAt - Date.now()),
-		);
-		timer.unref?.();
+		const expire = async () => {
+			if (Date.now() < op.binding.expiresAt) return arm();
+			const running = this.#running.get(ref);
+			if (!running) return this.end(ref);
+			running.controller.abort();
+			// Expiry is written by a locked read. Signalling alone cannot
+			// release a queued claim; another reader could see it as orphaned.
+			const row = await this.transaction((tx) => this.store.read(tx, op.key));
+			if (row) this.observe(row);
+			if (this.captured(op) !== captured) return;
+			if (row?.phase === "queued" || row?.phase === "open") arm();
+			else this.end(ref);
+		};
+		let timer: ReturnType<typeof setTimeout>;
+		const arm = () => {
+			timer = setTimeout(
+				() => {
+					void expire().catch(() => this.invalidate());
+				},
+				Math.max(1, op.binding.expiresAt - Date.now()),
+			);
+			timer.unref?.();
+		};
+		arm();
 		const signals = [captured.policy.supersede, captured.grace?.withdraw];
 		const remove = () => {
 			clearTimeout(timer);
@@ -177,10 +209,15 @@ export class ManagedControls {
 			},
 			transfer() {
 				if (!bound || !unlock) throw new InvalidOperation();
-				const release = unlock;
+				const release = unlock,
+					invocation = bound;
 				unlock = undefined;
 				return {
-					signal: bound.controller.signal,
+					signal: invocation.controller.signal,
+					onTerminal(retire: () => void) {
+						invocation.retireWaiting = retire;
+						if (invocation.terminal) retire();
+					},
 					release: () => release().finally(detach),
 				};
 			},
@@ -205,8 +242,12 @@ export class ManagedControls {
 		const closed = await this.transaction((tx) =>
 			this.store.close(tx, op.key, reason),
 		);
-		if (closed?.changed) this.stop(op.key.ref);
-		else if (closed) this.observe(closed.current);
+		if (!closed) return;
+		// The queue itself can return before the Stop writer. Its owner
+		// must deliver the committed Stop before dropping the last pin.
+		if (closed.current.stop) this.invocation(closed.current)?.abort();
+		if (closed.changed && !this.#watching.has(op.key.ref)) this.invalidate();
+		this.observe(closed.current);
 	}
 	async forget(key: ChannelKey) {
 		const calls = await this.candidates(key);
