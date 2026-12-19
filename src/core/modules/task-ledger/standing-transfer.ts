@@ -198,8 +198,8 @@ class ReplacedSuggestion extends TaskLedgerError {
 	}
 }
 
-/** applyStanding holds the task and owner locks, and has tentatively spent the
- * request. Any failed check or write rolls back that decision as well. */
+/** applyStanding holds the task lock and has tentatively spent the request.
+ * A failed transfer or final owner check rolls back that decision as well. */
 export async function transfer(
 	tx: TransactionSQL,
 	host: LedgerHost,

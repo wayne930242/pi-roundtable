@@ -5,6 +5,7 @@ import { json } from "../http.ts";
 import { HttpError } from "./api-http.ts";
 import { missing } from "./task-http.ts";
 import type { PageAccess } from "./task-pages.ts";
+import type { WorkWitness } from "./work-witness.ts";
 
 /** A task source and its surface login can both change during a ledger call.
  * Only the source read can be retried, never the operation itself. */
@@ -19,12 +20,21 @@ export function ownerTask(
 	if ((request.method !== "GET" || from !== null) && from !== origin)
 		throw new HttpError(403, "Foreign origin.");
 	const drafts = access.handoffs();
-	const veto = () => access.veto() || request.signal.aborted;
+	const login = sessionCheck(admission);
+	let source: WorkWitness | undefined;
+	const veto = () =>
+		access.veto() || request.signal.aborted || !!source?.veto();
 	const recheck = async () => {
-		await drafts.checkTask(taskId, access);
+		if (request.method === "POST") {
+			source = await access.recheck(() => drafts.sessionSource(taskId));
+			if (source) await drafts.confirm(source);
+		} else await drafts.checkTask(taskId, access);
 		if (veto()) throw missing();
 	};
-	const checkSession = sessionCheck(admission);
+	// Pin the proof from this read, not a replacement resolved after waiting
+	// for the task. Independent branches have no source to lock.
+	const checkSession = async (tx: TransactionSQL) =>
+		(await login(tx)) && (!source || (await source.lock(tx)));
 	const deliver = async <T>(run: () => Promise<T>, expires = Infinity) => {
 		await recheck();
 		if (veto() || expires <= Date.now()) throw missing();
