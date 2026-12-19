@@ -108,7 +108,11 @@ export class ManagedAuthority {
 		const { binding, grace, policy } = captured;
 		const source = this.source(binding);
 		if (!source) throw new InvalidOperation();
-		const witness = await this.proofs.witness(tx, binding.payload.call);
+		const witness = await this.proofs.witness(
+			tx,
+			binding.payload.call,
+			"publish",
+		);
 		if (!witness) throw new InvalidOperation();
 		const proof = await source.check(
 			tx,
@@ -142,7 +146,13 @@ export class ManagedAuthority {
 		const source = this.source(binding);
 		const { admission } = event;
 		if (!source || !admission || !this.proofs.current(admission)) return;
-		const witness = await this.proofs.witness(tx, binding.payload.call);
+		const purpose =
+			event.kind === "read" && op.phase !== "open" ? "receipt" : event.kind;
+		const witness = await this.proofs.witness(
+			tx,
+			binding.payload.call,
+			purpose,
+		);
 		if (!witness || !this.proofs.current(admission)) return;
 		const access = await source.check(
 			tx,

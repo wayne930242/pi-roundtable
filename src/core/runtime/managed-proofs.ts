@@ -67,11 +67,16 @@ export class ManagedProofs {
 			return false;
 		}
 	}
-	async witness(tx: TransactionSQL, call: ManagedCall) {
+	async witness(
+		tx: TransactionSQL,
+		call: ManagedCall,
+		purpose: Parameters<Verify>[2],
+	) {
 		if (!call.occasion) return () => true;
 		const proof = await this.#occasions.get(call.occasion.kind)?.(
 			tx,
 			structuredClone(call),
+			purpose,
 		);
 		if (proof?.current() !== true) return;
 		return () => proof.current() === true;

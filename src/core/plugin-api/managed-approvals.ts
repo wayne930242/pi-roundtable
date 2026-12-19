@@ -205,13 +205,16 @@ export interface ManagedApprovals {
 		surface: string,
 		issued: (admission: ManagedAdmission) => boolean,
 	): void;
-	/** Lock and revalidate this occurrence before source checks. Keep a synchronous veto
-	 * current across subsequent awaits, including the final policy lookup before execution. */
+	/** Lock and revalidate this occurrence before source checks. For control, stop and
+	 * receipt (a read after the decision closed), prove the original occurrence independently
+	 * of eligibility to spend it. Keep a synchronous veto valid across subsequent awaits,
+	 * including the final policy lookup before execution. */
 	occasion(
 		kind: ManagedOccasion["kind"],
 		verify: (
 			tx: TransactionSQL,
 			call: ManagedCall,
+			purpose: ManagedCheck["kind"] | "receipt",
 		) => Promise<Pick<ManagedAccess, "current"> | undefined>,
 	): void;
 	watch(invalidate: () => void): () => void;

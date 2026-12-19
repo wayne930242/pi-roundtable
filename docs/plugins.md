@@ -3884,7 +3884,10 @@ Register sources during plugin preflight, after session linking.
 
 For a schedule or standing task, pass `occasion: { kind, proof }` to `begin` with the non-secret key of the claimed occurrence.
 Register `occasion(kind, verify)` to lock and check that `ManagedOccasion` against the original call, even after restart.
-Return `undefined` on failure, otherwise return a `current()` check that can veto the operation after the transaction ends.
+`verify(tx, call, purpose)` must distinguish permission to spend a claim from proof that the claim belongs to this operation.
+For `control`, `stop` and `receipt` (a read once the card is no longer open), verify the original claim even if the tool may no longer start.
+The source still checks the caller's rights.
+Return `undefined` on failure, otherwise return a `current()` check that can veto that purpose after the transaction ends.
 A message needs no occasion.
 `check` locks the origin in the supplied transaction, verifies the original speaker, requester and any batch restrictions, and derives `ManagedAccess` for the requested `ManagedCheck` from the authenticated server session.
 Keep `current()` valid after the transaction: the runtime checks it again before an effect.
