@@ -291,18 +291,17 @@ function relayNoteOf(options: RemoteMcpOptions, bound: Bound): string {
 /** The host's own turns, or the default ones over the core's runtime. */
 function conversationOf(
 	options: RemoteMcpOptions,
-	{ queue, turns, services }: PluginContext,
+	{ queue, turns, services, toolTiers, env }: PluginContext,
 ): RemoteConversation {
 	if (options.answer) return { answer: options.answer, claim: options.claim };
 	// The agent server is a built-in, set up before this plugin; a host without one runs remote
 	// turns on the core's runtime.
 	const agents = services.find(AGENTS);
-	if (agents)
-		return defaultConversation({ queue, turns, server: () => agents });
+	const parts = { queue, turns, toolTiers, runnerMinTier: env.runner?.minTier };
+	if (agents) return defaultConversation({ ...parts, server: () => agents });
 	const runtime = services.lazy(RUNTIME);
 	return defaultConversation({
-		queue,
-		turns,
+		...parts,
 		server: () => ({ runtime: runtime() }),
 	});
 }

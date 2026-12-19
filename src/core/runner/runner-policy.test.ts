@@ -97,6 +97,11 @@ describe("the runner-shell hold rule", () => {
 		const prompts: Prompts = {
 			confirm: async (_title, _message, _signal, tier, _wait, _d, options) => {
 				asked.push({ tier, options });
+				options?.approvedBy?.({
+					principalId: SAM.principalId,
+					speakerId: SAM.id,
+					name: SAM.name,
+				});
 				return "approved";
 			},
 			ask: async () => undefined,
@@ -112,6 +117,7 @@ describe("the runner-shell hold rule", () => {
 		expect(asked[0]?.options?.speakerOnly).toBe(true);
 		expect(asked[0]?.tier).toBe("member");
 		expect(decision.reason).toBeUndefined();
+		expect(decision.approvedBy?.principalId).toBe(SAM.principalId);
 	});
 
 	test("an owner's held command keeps the card every owner may answer, as a host shell hold does", async () => {

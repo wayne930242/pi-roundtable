@@ -23,30 +23,16 @@ export interface HoldContext {
 /**
  * What a hold that runs in a turn answers with: the description of the call, or the description
  * as `text` with a `copy` the owner's approval card offers beside it (see `ApprovalDetails.copy`),
- * a `supersede` signal to withdraw the call by, and `approval: "speaker"` to make the card the
- * speaker's alone.
+ * a `supersede` signal to withdraw the call by, and `approval: "speaker"` to reserve approval
+ * by card or message to the original speaker on any verified identity, even after a restart.
+ * The speaker must still hold the tier and, if the call names approvers, be named or an owner.
+ * No other owner or named approver may substitute. Tools requiring an actual press still check
+ * `ToolTurn.approvedPrompt` and `ToolTurn.approvedBy` in `run`: a message carries no prompt id.
  *
- * With `approval: "speaker"` only the speaker whose turn made the call may answer its card, on
- * any of their identities the surface knows and at the call's tier; no owner may answer it as an
- * owner (an owner who is the speaker answers as the speaker). A speaker below the call's tier, a
- * turn with no speaker, or a surface that cannot tell who the speaker is gets `unavailable` at
- * once and the call stays held. Combined with approvers the card is still the speaker's alone,
- * and the runtime accepts their press only when the approvers name them or they are an owner;
- * otherwise the call stays held. It governs the card only: a message that confirms the held call
- * is judged as for any call, so a tool that must act on the speaker's press alone checks
- * `ToolTurn.approvedPrompt` and `ToolTurn.approvedBy` in `run`. Anything but `"speaker"` leaves
- * the card as every card is.
- *
- * Aborting `supersede` withdraws the call the hold held, when the plugin no longer wants it
- * (a newer request replaced it, its subject is gone): its approval card is closed, also after
- * the turn stopped waiting on it, with the abort reason as its footer when that is a text
- * (`controller.abort("replaced by a newer request")`); the held call is forgotten, so a later
- * approval, on the card or by message, runs nothing; a turn still waiting on the card is told
- * the call was withdrawn. An approval that was answered before the abort stands: the call runs
- * once, or has run. Aborting again, or after the call ran or was answered, does nothing. A
- * signal that is already aborted when the hold answers refuses the call without a card, and
- * drops a confirmation of it, which is how a hold withdraws what a restart left held: the
- * signals do not survive a restart, but a repeated call is described again.
+ * Aborting `supersede` withdraws a pending call, closes its card (even after the turn ends)
+ * with any text abort reason as its footer, and tells a waiting turn. Later answers do nothing;
+ * an earlier approval stands. Signals do not survive a restart, but the hold is asked again:
+ * an already aborted signal refuses the call without a card and drops any confirmation.
  *
  * `classes` are the hold classes of the call, for a rule that describes it in a turn (see
  * `HoldRule.holdClasses`); a rule that leaves them out leaves its call unclassed.
@@ -363,13 +349,22 @@ export function holdChain(rules: readonly HoldRule[]): HoldCheck {
 		const classed = (holding: readonly Holding[]) => {
 			const first = holding.find((held) => held.description !== undefined);
 			if (first?.description === undefined) return undefined;
-			const result = {
-				description: first.description,
+			const description = first.description;
+			// The first rule supplies the copy, but any holding rule can reserve approval.
+			const personal = holding.some(
+				({ description: d }) =>
+					typeof d === "object" && d?.approval === "speaker",
+			);
+			const copy =
+				typeof description === "string" ? { text: description } : description;
+			return {
+				description: personal
+					? { ...copy, approval: "speaker" as const }
+					: description,
 				classes: unionOf(
 					holding.map((held) => classesIn(held, names, tool, input, context)),
 				),
 			};
-			return result;
 		};
 		const found = ask(tool, input, context, turn, 0, true);
 		return isPromise(found) ? found.then(classed) : classed(found);

@@ -63,6 +63,7 @@ const coordinator: AgentTurnScope = {
 function setup(
 	answer: (request: TurnRequest) => TurnResult | Promise<TurnResult>,
 	held?: PendingConfirmation,
+	runnerMinTier?: "member" | "admin",
 ) {
 	const posts: { channelId: string; post: AgentPost }[] = [];
 	/** Interim posts as `channelId name: text`, edits included. */
@@ -77,6 +78,7 @@ function setup(
 	const team = new TeamTurns({
 		owner: OWNER,
 		toolTiers: tiers,
+		...(runnerMinTier && { runnerMinTier }),
 		entryChannel: discordKey("1000"),
 		store,
 		places: testPlaces({
@@ -411,6 +413,45 @@ describe("approvals", () => {
 			"yes, run it",
 			NO_ATTACHMENTS,
 		);
+
+	test("an owner cannot submit another speaker's legacy runner request to the judge", async () => {
+		const { team, turns, judged } = setup(answer, {
+			...shell,
+			speakerId: "7",
+			principalId: "p_7",
+			calls: [
+				{
+					tool: "bash",
+					action: "write",
+					input: "{}",
+					holdClasses: ["runner-shell.write"],
+				},
+			],
+		});
+		await reply(team, "owner");
+		expect(judged).toEqual([]);
+		expect(turns[0]?.confirmed).toBeUndefined();
+	});
+
+	test("the original speaker needs the current sandbox tier, not the host shell tier", async () => {
+		const held = {
+			...shell,
+			speakerId: "7",
+			principalId: "2",
+			calls: [
+				{
+					tool: "bash",
+					action: "write",
+					input: "{}",
+					holdClasses: ["runner-shell.write"],
+				},
+			],
+		};
+		const { team, turns } = setup(answer, held, "admin");
+		await reply(team, "member");
+		await reply(team, "admin");
+		expect(turns.map((turn) => turn.confirmed)).toEqual([undefined, true]);
+	});
 
 	test("a speaker whose tier holds the held tool approves it", async () => {
 		const { team, turns, judged } = setup(answer, shell);

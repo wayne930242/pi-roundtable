@@ -1,6 +1,10 @@
 import type { TurnApproval } from "../contract/surface.ts";
 import type { TurnAttachments } from "../domain/attachment.ts";
-import type { ChannelKey, TurnResult } from "../domain/conversation.ts";
+import type {
+	ChannelKey,
+	PendingConfirmation,
+	TurnResult,
+} from "../domain/conversation.ts";
 import { AgentError } from "../domain/errors.ts";
 import type { RoundEnd, RoundProgress } from "../domain/round.ts";
 import { messages } from "../i18n/index.ts";
@@ -109,19 +113,18 @@ export class GroupTurns {
 		const forced = new Set(named);
 		const repliedTo = members.find((m) => m.displayName === repliedToName);
 		if (repliedTo) forced.add(repliedTo.name);
-		const approvals = new Map<string, boolean>();
+		const approvals = new Map<string, PendingConfirmation>();
 		for (const member of members) {
 			const pending = await runtime.heldActions(
 				places.seatKey(group, member.name, channel),
 			);
 			// Only a speaker whose tier holds the held tools may approve or wake a seat for them.
-			if (!pending || !this.#host.mayApprove(speaker, pending)) continue;
+			const batch = pending && this.#host.forApproval(speaker, pending);
+			if (!batch) continue;
 			if (delivery) await delivery.check();
 			forced.add(member.name);
-			approvals.set(
-				member.name,
-				await confirmations.approves(pending, replyText),
-			);
+			if (await confirmations.approves(batch, replyText))
+				approvals.set(member.name, batch);
 		}
 		// A message that names members is answered by them alone (and by a seat forced by a held
 		// approval or a reply target), so nobody is scored.
@@ -201,7 +204,7 @@ export class GroupTurns {
 				if (approval) extra.approval = { kind: "message", binding: approval };
 				if (first) {
 					extra.attachments = attachments;
-					if (approvals.get(name)) extra.confirmed = true;
+					extra.confirmed = approvals.get(name);
 				}
 				const scope = places.groupScope(member, group, channel);
 				control.sessions.add(scope.session);

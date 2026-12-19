@@ -43,7 +43,7 @@ const AGENT: AgentTurnScope = {
 	session: "fake:infra",
 	home: "fake:infra",
 };
-const TOOLS = ["deploy", "probe", "ship"];
+const TOOLS = ["deploy", "probe", "ship", "personal"];
 const SAM: Speaker = {
 	id: "7",
 	name: "Sam",
@@ -105,7 +105,14 @@ async function host(responses: FauxResponseStep[]) {
 			},
 		],
 	});
-	const ran = { deploy: 0, probe: 0, ship: [] as (ApprovedBy | undefined)[] };
+	const personal: { by: ApprovedBy | undefined; prompt: string | undefined }[] =
+		[];
+	const ran = {
+		deploy: 0,
+		probe: 0,
+		ship: [] as (ApprovedBy | undefined)[],
+		personal,
+	};
 	/** The signals the plugin withdraws a site's deploy by; a site without one is held by its text alone. */
 	const withdrawals = new Map<string, AbortController>();
 	let deps: RuntimeDeps | undefined;
@@ -156,6 +163,23 @@ async function host(responses: FauxResponseStep[]) {
 					},
 				],
 				tools: [
+					defineTool({
+						name: "personal",
+						description: "Edit the speaker's profile.",
+						parameters: Type.Object({}),
+						minTier: "member",
+						hold: () => ({
+							text: "edit profile",
+							approval: "speaker" as const,
+						}),
+						run: (_args, turn) => {
+							personal.push({
+								by: turn.approvedBy,
+								prompt: turn.approvedPrompt,
+							});
+							return "edited";
+						},
+					}),
 					defineTool({
 						name: "deploy",
 						description: "Deploy a site.",
@@ -287,6 +311,64 @@ const PRIVATE: TurnConversation = {
 const SHARED: TurnConversation = { visibility: "shared" };
 
 describe("held actions after a restart", () => {
+	for (const [label, speaker, runs] of [
+		["another owner", OWNER_SPEAKER, false],
+		[
+			"the same surface id now linked to another principal",
+			{ ...ADA, id: SAM.id },
+			false,
+		],
+		["a different identity of the requester", { ...SAM, id: "linked" }, true],
+	] as const) {
+		for (const visibility of ["private", "shared"] as const) {
+			test(`a ${visibility} confirmation by ${label} carries only the actual message grant`, async () => {
+				const h = await host([
+					...calling("personal", {}),
+					...calling("personal", {}),
+				]);
+				try {
+					const channel = `fake:${visibility}` as const;
+					const scope = (actor: Speaker): TurnConversation =>
+						visibility === "shared"
+							? SHARED
+							: { visibility, principalId: actor.principalId };
+					const conversation = scope(SAM);
+					expect(
+						(await h.turn(channel, "edit", { speaker: SAM, conversation })).ok,
+					).toBe(true);
+					expect(h.ran.personal).toEqual([]);
+					expect((await h.restart().heldActions(channel))?.principalId).toBe(
+						SAM.principalId,
+					);
+					expect(
+						(
+							await h.turn(channel, "yes", {
+								speaker,
+								confirmed: true,
+								conversation: scope(speaker),
+							})
+						).ok,
+					).toBe(true);
+					expect(h.ran.personal).toEqual(
+						runs
+							? [
+									{
+										by: {
+											principalId: SAM.principalId,
+											speakerId: speaker.id,
+											name: SAM.name,
+										},
+										prompt: undefined,
+									},
+								]
+							: [],
+					);
+				} finally {
+					await h.stop();
+				}
+			});
+		}
+	}
 	for (const [label, channel, conversation] of [
 		["a private conversation", "fake:dm", PRIVATE],
 		["a shared conversation", "fake:room", SHARED],

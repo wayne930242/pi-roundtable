@@ -15,13 +15,15 @@ export interface CardAsk {
 	message: string;
 	signal: AbortSignal | undefined;
 	minTier: Tier | undefined;
-	wait: PromptWait;
+	wait: PromptWait | undefined;
 	details: ApprovalDetails;
 	approvers: readonly string[] | undefined;
 	/** Only the speaker may answer the card; see `HoldDescription`. */
 	speakerOnly: boolean;
 	/** The call's watch, when its plugin may withdraw it. */
 	watch: Watch | undefined;
+	/** A failed replacement post still leaves the original call withdrawable. */
+	retainOnFailure?: boolean;
 }
 
 /** How a card came out: its answer, or `withdrawn` when the plugin took the call back first, and who approved it on which card. */
@@ -71,7 +73,7 @@ export async function askOnCard(
 		const answer = await Promise.race([asking, ask.watch.whenWithdrawn]);
 		return { ...found, answer };
 	} catch (error) {
-		ask.watch?.end();
+		if (!ask.retainOnFailure) ask.watch?.end();
 		throw error;
 	}
 }

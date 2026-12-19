@@ -26,7 +26,7 @@ export async function selectTurn(
 	const yolo = turnYolo(options, request);
 	// What this turn's message may release: a held call that named approvers is theirs alone.
 	let pending = request.confirmed
-		? gate.releasable(request.speaker)
+		? gate.releasable(request.speaker, request.confirmedCalls)
 		: gate.pending();
 	const reservations = channelSession.managed?.installations.reservations;
 	if (reservations && request.confirmed && pending) {

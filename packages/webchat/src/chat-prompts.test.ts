@@ -49,6 +49,45 @@ test("an approval goes to the conversation's person, only they answer it, and on
 	).toBeUndefined();
 });
 
+test("a speaker-only press reports the verified answerer and the actual prompt, in order", async () => {
+	const { chat, connect, say } = await linked();
+	const speaker = speakerOf("ada");
+	const conversation = chat.open(speaker, "helper");
+	const ada = connect("ada");
+	await say(ada, { type: "stop", conversation });
+	const prompts = chat.surface.prompts(
+		`web:${conversation}`,
+		promptScope(speaker, "private"),
+	);
+	if (!prompts) throw new Error("missing prompts");
+	const seen: unknown[] = [];
+	const asked = prompts.confirm(
+		"Approve?",
+		"Send",
+		undefined,
+		"member",
+		undefined,
+		undefined,
+		{
+			speakerOnly: true,
+			approvedBy: (by) => seen.push(by),
+			approvedPrompt: (id) => seen.push(id),
+		},
+	);
+	const shown = ada.frames.find((frame) => frame.type === "prompt");
+	if (shown?.type !== "prompt") throw new Error("no prompt");
+	await say(ada, { type: "approval", prompt: shown.prompt.id, approved: true });
+	expect(await asked).toBe("approved");
+	expect(seen).toEqual([
+		{
+			principalId: speaker.principalId,
+			speakerId: speaker.id,
+			name: speaker.name,
+		},
+		shown.prompt.id,
+	]);
+});
+
 test("an approval frame carries the structured details beside its unchanged text", async () => {
 	const { chat, connect, say } = await linked();
 	const conversation = chat.open(speakerOf("ada"), "helper");

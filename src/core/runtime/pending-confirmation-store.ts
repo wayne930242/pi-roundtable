@@ -14,6 +14,31 @@ interface Row {
 	principal_id: string | null;
 }
 
+/** A withdrawal can arrive while a turn is saving. Commit snapshots in order for each conversation. */
+export function orderedConfirmations(
+	store: Pick<PendingConfirmationStore, "load" | "save">,
+): Pick<PendingConfirmationStore, "load" | "save"> {
+	const writing = new Map<ChannelKey, Promise<void>>();
+	return {
+		async load(key) {
+			await writing.get(key);
+			return store.load(key);
+		},
+		async save(key, held) {
+			const snapshot = held && structuredClone(held);
+			const write = () => store.save(key, snapshot);
+			const previous = writing.get(key);
+			const current = previous ? previous.then(write, write) : write();
+			writing.set(key, current);
+			try {
+				await current;
+			} finally {
+				if (writing.get(key) === current) writing.delete(key);
+			}
+		},
+	};
+}
+
 /** Each owner channel's held actions, in the database, so a restart keeps them. */
 export class PendingConfirmationStore {
 	readonly #sql: SQL;

@@ -212,7 +212,10 @@ export async function openTaskConversation(
 										},
 										text,
 										{
-											confirmed: approved && live.speaker.tier === speaker.tier,
+											confirmed:
+												approved && live.speaker.tier === speaker.tier
+													? approved
+													: undefined,
 											taskFiles: finish !== undefined,
 											unattended: binding.guard?.unattended,
 										},

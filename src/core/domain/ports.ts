@@ -2,7 +2,7 @@ import type { Speaker } from "../identity/speakers.ts";
 import type { ManagedOrigin } from "../plugin-api/managed-approvals.ts";
 import type { TurnAttachments } from "./attachment.ts";
 import type { ClientPort } from "./client.ts";
-import type { ChannelKey } from "./conversation.ts";
+import type { ChannelKey, HeldCall } from "./conversation.ts";
 import type { InterimPosts } from "./interim.ts";
 import type { TurnProgress } from "./progress.ts";
 import type { AgentTurnScope, TurnSelection } from "./sessions.ts";
@@ -29,6 +29,8 @@ export interface TurnRequest {
 	 * those that named approvers the speaker is neither among nor an owner of, which stay pending.
 	 */
 	confirmed?: boolean;
+	/** Restricts confirmation to the calls submitted to the judge. Does not grant approval by itself. */
+	confirmedCalls?: readonly HeldCall[];
 	/** Set for a turn of an agent-server agent. */
 	agent?: AgentTurnScope;
 	/**

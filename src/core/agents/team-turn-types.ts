@@ -80,6 +80,8 @@ export interface TeamTurnsOptions {
 	selection: (scope: AgentTurnScope) => TurnSelection;
 	/** The lowest tier that may use each tool, which also decides who may approve a held one. */
 	toolTiers?: ToolTiers;
+	/** The current tier for the sandbox shell, distinct from the host's shell. */
+	runnerMinTier?: Speaker["tier"];
 	/** Judges whether an owner message approves held actions. */
 	confirmations: {
 		approves(pending: PendingConfirmation, reply: string): Promise<boolean>;
@@ -112,7 +114,7 @@ export interface TurnExtra {
 	attachments?: TurnAttachments;
 	/** A task history writer, not a chat surface, will collect the reply files. */
 	taskFiles?: boolean;
-	confirmed?: boolean;
+	confirmed?: PendingConfirmation;
 	steerable?: boolean;
 	/** A person's message started it. */
 	byMessage?: boolean;
@@ -129,7 +131,9 @@ export function turnFlags(extra: TurnExtra, approvalOrigin?: ManagedOrigin) {
 	return {
 		...(approvalOrigin ? { approvalOrigin } : {}),
 		...(extra.attachments ? { attachments: extra.attachments } : {}),
-		...(extra.confirmed ? { confirmed: true } : {}),
+		...(extra.confirmed
+			? { confirmed: true, confirmedCalls: extra.confirmed.calls }
+			: {}),
 		...(extra.steerable ? { steerable: true } : {}),
 		...(extra.byMessage ? { byMessage: true } : {}),
 		...(extra.interactive ? { interactive: true } : {}),
@@ -168,8 +172,11 @@ export interface TurnHost {
 	chunks(channel: ChannelKey, text: string): string[];
 	/** The agent's latest row. */
 	current(agent: Agent): Agent;
-	/** Whether the speaker's tier holds every tool of the held actions. */
-	mayApprove(speaker: Speaker, pending: PendingConfirmation): boolean;
+	/** Only calls the speaker may approve can wake a seat or go to the judge. */
+	forApproval(
+		speaker: Speaker,
+		pending: PendingConfirmation,
+	): PendingConfirmation | undefined;
 	turnChannel(scope: AgentTurnScope): ChannelKey;
 	/** The routing table. */
 	readonly routes: Routes;

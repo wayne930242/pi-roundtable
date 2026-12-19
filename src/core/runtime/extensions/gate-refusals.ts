@@ -1,7 +1,4 @@
-import type {
-	HeldCall,
-	PendingConfirmation,
-} from "../../domain/conversation.ts";
+import type { HeldCall } from "../../domain/conversation.ts";
 import type { HoldRefusal } from "../../domain/progress.ts";
 import {
 	type OwnerIdentity,
@@ -13,6 +10,7 @@ import type {
 	ApprovedBy,
 } from "../../interactions/prompts.ts";
 import { mayApproveNamed } from "./held-calls.ts";
+import { mayRelease, speakerOnly } from "./original-speaker.ts";
 
 /**
  * The speaker of a turn as the gate records them; `name` is what an approval by their message is
@@ -26,6 +24,10 @@ export type SpeakerRef = Pick<Speaker, "id" | "principalId"> & {
 /** A call an approval released, and who gave it, when that is known. */
 export interface Release {
 	call: HeldCall;
+	/** Who requested the call, not necessarily who approved it. */
+	requester?: string;
+	/** The original personal request must still be live when its grant is spent. */
+	until?: number;
 	by?: ApprovedBy;
 	/** The id of the card whose approval released the call, when one did. */
 	prompt?: string;
@@ -35,11 +37,11 @@ export interface Release {
 export type Needing =
 	| {
 			held: HeldCall;
+			/** A pending personal hold this turn could not release. Do not offer a replacement card. */
+			reserved?: true;
 			copy?: NonNullable<ApprovalDetails["copy"]>;
 			/** Aborts when the plugin withdraws the call; see `HoldDescription`. */
 			supersede?: AbortSignal;
-			/** The card is the speaker's alone; see `HoldDescription`. */
-			speakerOnly?: true;
 			/** Called when the call's card is declined; see `HoldDescription`. */
 			onDeclined?: () => void | Promise<void>;
 	  }
@@ -128,6 +130,9 @@ export function unlessNamed(
 	addressee: OwnerIdentity,
 	isPrivate: boolean,
 ): ((names: string[], missing: boolean) => string) | undefined {
+	if (speakerOnly(call) && !mayRelease(call, speaker?.principalId, speaker))
+		return () =>
+			`This call did not run: it would ${call.action}. Only the original speaker can approve it if eligible. Do not ask anyone else to confirm. If that person cannot be verified, a fresh request is required.`;
 	if (!call.approverIds || mayApproveNamed(speaker, call)) return undefined;
 	const o = ownerWords(addressee);
 	const anyone = (call.approverIds?.length ?? 0) > 0;
@@ -166,49 +171,6 @@ export async function namesOf(
 		names: [...new Set(names.filter((name): name is string => !!name))],
 		missing: names.some((name) => !name),
 	};
-}
-
-/**
- * The pending hold with `call` added: a partial release kept calls that name approvers, which
- * belong to no speaker, so what this turn holds is its speaker's from now.
- */
-export function remembered(
-	current: PendingConfirmation | undefined,
-	kept: PendingConfirmation | undefined,
-	selectionId: string,
-	speaker: SpeakerRef | undefined,
-	call: HeldCall,
-): PendingConfirmation {
-	// A partial release kept calls that name approvers, which belong to no speaker: what this turn
-	// holds is its speaker's, from now.
-	let pending = current;
-	if (pending && pending === kept) {
-		pending = { ...pending, calls: [...pending.calls] };
-		pending.selectionId = selectionId;
-		pending.heldAt = new Date();
-		delete pending.speakerId;
-		delete pending.principalId;
-		if (speaker) {
-			pending.speakerId = speaker.id;
-			pending.principalId = speaker.principalId;
-		}
-	}
-	pending ??= {
-		selectionId,
-		heldAt: new Date(),
-		calls: [],
-		...(speaker
-			? {
-					speakerId: speaker.id,
-					principalId: speaker.principalId,
-				}
-			: {}),
-	};
-	if (
-		!pending.calls.some((c) => c.tool === call.tool && c.input === call.input)
-	)
-		pending.calls.push(call);
-	return pending;
 }
 
 /** "a", "a or b", "a, b or c". */

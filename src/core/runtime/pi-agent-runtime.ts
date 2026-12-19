@@ -286,7 +286,7 @@ export class PiAgentRuntime implements AgentRuntime {
 				session,
 				gate,
 				toolCalls,
-				options: this.#options,
+				options: { logger, confirmations: this.#sessions.confirmations },
 				recordUsage: (usage) => this.#sessions.usage.set(key, usage),
 			});
 		}

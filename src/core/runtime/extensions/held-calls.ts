@@ -9,17 +9,6 @@ import type { ApprovedBy } from "../../interactions/prompts.ts";
 /** Held actions older than this cannot be approved any more. */
 export const CONFIRMATION_TTL_MS = 24 * 3_600_000;
 
-/** The held actions when they can still be approved at `now`; expired ones count as none. */
-export function unexpired(
-	pending: PendingConfirmation | undefined,
-	now = new Date(),
-): PendingConfirmation | undefined {
-	if (!pending) return undefined;
-	return now.getTime() - pending.heldAt.getTime() > CONFIRMATION_TTL_MS
-		? undefined
-		: pending;
-}
-
 /** Whether two held calls are the same call: the same tool with the same canonical input. */
 export function sameCall(
 	a: Pick<HeldCall, "tool" | "input">,
@@ -32,9 +21,10 @@ export function sameCall(
 export function spendApproval<R extends { call: HeldCall }>(
 	lists: readonly R[][],
 	call: Pick<HeldCall, "tool" | "input">,
+	allowed: (release: R) => boolean,
 ): R | undefined {
 	for (const list of lists) {
-		const at = list.findIndex((r) => sameCall(r.call, call));
+		const at = list.findIndex((r) => sameCall(r.call, call) && allowed(r));
 		const [spent] = at === -1 ? [] : list.splice(at, 1);
 		if (spent) return spent;
 	}

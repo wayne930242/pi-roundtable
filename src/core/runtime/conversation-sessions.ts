@@ -13,6 +13,7 @@ import type { HoldContext } from "../plugin-api/holds.ts";
 import { runnerGate } from "../runner/runner-session.ts";
 import type { RunnerBinding } from "../runner/runner-tools.ts";
 import { ConfirmationGate, unexpired } from "./extensions/confirmation-gate.ts";
+import { orderedConfirmations } from "./pending-confirmation-store.ts";
 import { PromptSlot } from "./prompt-slot.ts";
 import type {
 	AgentSessions,
@@ -38,6 +39,7 @@ type AgentMessage = AgentSession["messages"][number];
 /** The open sessions of a runtime's conversations and what is held for each of them. */
 export class ConversationSessions {
 	readonly #options: PiAgentRuntimeOptions;
+	readonly confirmations: PiAgentRuntimeOptions["confirmations"];
 	readonly #factory: SessionFactory;
 	readonly #tiers: ToolTiers;
 	readonly #sessions = new Map<ChannelKey, Promise<ChannelSession>>();
@@ -68,6 +70,7 @@ export class ConversationSessions {
 		tiers: ToolTiers,
 	) {
 		this.#options = options;
+		this.confirmations = orderedConfirmations(options.confirmations);
 		this.#factory = factory;
 		this.#tiers = tiers;
 	}
@@ -85,7 +88,7 @@ export class ConversationSessions {
 	 */
 	async held(key: ChannelKey): Promise<PendingConfirmation | undefined> {
 		if (!this.#gates.has(key) && !this.#restored.has(key)) {
-			const stored = await this.#options.confirmations.load(key);
+			const stored = await this.confirmations.load(key);
 			// A turn may have built the gate while the store was read; its held actions are the later ones.
 			if (!this.#gates.has(key)) this.#restored.set(key, stored);
 		}
@@ -123,7 +126,7 @@ export class ConversationSessions {
 			const gate = new ConfirmationGate(
 				this.#factory.link().holds,
 				this.#options.owner,
-				await this.#options.confirmations.load(key),
+				await this.confirmations.load(key),
 				inRunner?.context ?? this.#hostContext(agents),
 				inRunner?.tiers ?? this.#tiers,
 				// Owner sessions have no shell workspace but still send files from their own directory.
@@ -146,7 +149,7 @@ export class ConversationSessions {
 			const own = gate;
 			gate.onHeldChange = (held) => {
 				if (this.#gates.get(key)?.gate !== own) return;
-				this.#options.confirmations
+				this.confirmations
 					.save(key, held)
 					.catch((error: unknown) =>
 						this.#options.logger.error(
@@ -222,7 +225,7 @@ export class ConversationSessions {
 					this.#opening.delete(key);
 					this.#gates.delete(key);
 					this.#restored.delete(key);
-					await this.#options.confirmations.save(key, undefined);
+					await this.confirmations.save(key, undefined);
 				}
 				const home = agent?.home ?? channel;
 				const kind = request?.kind ?? "owner";
@@ -420,7 +423,7 @@ export class ConversationSessions {
 		this.#gates.get(key)?.gate.abandon();
 		this.#gates.delete(key);
 		this.#restored.delete(key);
-		await this.#options.confirmations.save(key, undefined);
+		await this.confirmations.save(key, undefined);
 	}
 
 	/** Drops the open session and everything held for the conversation, leaving its files. */

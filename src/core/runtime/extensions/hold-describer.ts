@@ -63,19 +63,23 @@ export class HoldDescriber {
 	/**
 	 * The call's description with the approvers the holds name, handed to `use` when every
 	 * description asked for before it has been used; at once when none is outstanding and the
-	 * holds answered at once. The holds must have an `inTurn` check.
+	 * holds answered at once. A retained action still needs the current approver lookup.
 	 */
 	describe<R>(
 		tool: string,
 		input: Record<string, unknown>,
 		turn: HoldTurn,
 		use: (judged: Judged) => R,
+		retainedAction?: string,
 	): R | Promise<R> {
 		const controller = new AbortController();
 		if (turn.signal?.aborted) controller.abort();
 		let answer: ReturnType<NonNullable<HoldCheck["inTurn"]>>;
 		try {
-			answer = this.#ask(tool, input, turn.toolTurn(controller.signal));
+			answer =
+				retainedAction !== undefined && !this.#holds.inTurn
+					? this.#holds(tool, input, this.#context)
+					: this.#ask(tool, input, turn.toolTurn(controller.signal));
 		} catch {
 			answer = messages().holdGeneric(tool);
 		}
@@ -88,9 +92,16 @@ export class HoldDescriber {
 					this.#timeoutMs,
 				)
 			: answer;
+		// A disconnected personal card still needs the current approver lookup,
+		// even when the current description alone would let this operation run.
+		const retain = (result: Described) => result ?? retainedAction;
 		return this.#inOrder(
 			joinApprovers(
-				found,
+				retainedAction === undefined
+					? found
+					: isPromise(found)
+						? found.then(retain)
+						: retain(found),
 				{
 					holds: this.#holds,
 					context: this.#context,
