@@ -57,6 +57,7 @@ class RoomDelivery {
 	}
 
 	enqueue(step: () => void | Promise<void>): void {
+		if (this.#closed) return;
 		this.#host.push(step);
 		void this.#drain();
 	}
@@ -64,9 +65,12 @@ class RoomDelivery {
 	/** At most one render is in flight. Waiting frames are plain jobs, not a
 	 * chain of promises retained by a stalled lookup or button renderer. */
 	async #drain(): Promise<void> {
-		if (this.#running || this.#refresh) return;
+		if (this.#running || this.#refresh || !this.#host.length) return;
 		this.#running = true;
 		try {
+			// Finish enqueuing the publication on every socket before the first
+			// renderer can call back into the host and publish another change.
+			await Promise.resolve();
 			while (!this.#refresh && this.#host.length) {
 				try {
 					const work = this.#host.shift()?.();
