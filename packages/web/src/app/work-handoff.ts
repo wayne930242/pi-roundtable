@@ -403,12 +403,18 @@ export class WorkHandoff {
 			? this.book.startNextCampaign
 			: this.book.startDraft;
 		if (!start) throw missing();
-		// Keep checking the pre-confirmation object even after the ledger has committed
-		// work.initial. No stale confirmation may turn into an implicit resume.
-		const recheck = () =>
-			guard.recheck(async () => {
-				await this.view(task);
+		// Resolve the original draft outside SQL, even after work.initial commits.
+		// This opening must still pin its source at reservation and dispatch.
+		const login = sessionCheck(this.admission);
+		let source: WorkWitness | undefined;
+		const recheck = async () => {
+			source = await guard.recheck(async () => {
+				if (!needsSource(task)) return;
+				const proof = await this.#source(task.work.source);
+				if (!proof) throw missing();
+				return this.#witness(proof);
 			});
+		};
 		await recheck();
 		if (
 			Boolean(task.work.initial) !== repeatStanding ||
@@ -424,8 +430,9 @@ export class WorkHandoff {
 				{
 					requestId,
 					recheck,
-					veto: guard.veto,
-					checkSession: sessionCheck(this.admission),
+					veto: () => guard.veto() || !!source?.veto(),
+					checkSession: async (tx) =>
+						(await login(tx)) && (!source || (await source.lock(tx))),
 					...(task.standing && !repeatStanding && { confirmStandingOnce }),
 				},
 			);
