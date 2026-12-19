@@ -354,7 +354,7 @@ function StandingOverview(props: Props) {
 					<small>
 						<Icon name="moon" size={16} />
 						{first
-							? t("Review the handoff before starting the first campaign.")
+							? t("Review the handoff before the first manual start.")
 							: t(
 									"Viewing does not wake the knight. A manual start opens a new campaign.",
 								)}
