@@ -108,7 +108,7 @@ describeDb("progress across the first actual draft outing", () => {
 		// A reservation can wait while the owner writes another note.
 		const open = must(h.server.team.taskConversation);
 		open.withSubmission = (speaker, manager, request, send) => {
-			const start = manager.startRun;
+			const start = must(manager.startRun);
 			manager.startRun = async (key) => {
 				const lease = await start(key);
 				await h.book.change(await h.saved(id), {
@@ -197,7 +197,7 @@ describeDb("progress across the first actual draft outing", () => {
 		const open = must(h.server.team.taskConversation);
 		const stops: (boolean | undefined)[] = [];
 		open.withSubmission = (speaker, manager, request, send) => {
-			const start = manager.startRun;
+			const start = must(manager.startRun);
 			manager.startRun = async (key) => {
 				const lease = await start(key);
 				const live = await h.open(key);
