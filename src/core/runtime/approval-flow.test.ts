@@ -9,7 +9,7 @@ import {
 	transitions,
 } from "./approval-flow.ts";
 
-const root = resolve(import.meta.dir, "../..");
+const root = resolve(import.meta.dir, "../../..");
 
 test("the transition diagram records every edge and terminal", () => {
 	const lines = ["stateDiagram-v2", "    [*] --> open"];
@@ -36,13 +36,23 @@ test("every unregistered phase/event pair leaves the operation unchanged", () =>
 	}
 });
 
-test("the operation store alone writes a transition", () => {
-	const writers: string[] = [];
-	for (const path of new Bun.Glob("**/*.ts").scanSync(root)) {
-		if (path.endsWith(".test.ts")) continue;
+test("only the operation store creates and transitions approvals", () => {
+	const writers = [];
+	for (const path of new Bun.Glob("{src,packages}/**/*.ts").scanSync(root)) {
+		if (path.endsWith(".test.ts") || path.includes("/node_modules/")) continue;
 		const source = readFileSync(resolve(root, path), "utf8");
-		for (const _ of source.matchAll(/\bupdate\s+approval_operations\b/gi))
-			writers.push(path);
+		for (const match of source.matchAll(
+			/\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO)\s+"?approval_operations\b/gi,
+		)) {
+			const methods = source
+				.slice(0, match.index)
+				.matchAll(/async\s+(#?\w+)\(/g);
+			writers.push([path, [...methods].at(-1)?.[1], match[1]?.toUpperCase()]);
+		}
 	}
-	expect(writers).toEqual(["core/runtime/approval-operation-store.ts"]);
+	const store = "src/core/runtime/approval-operation-store.ts";
+	expect(writers).toEqual([
+		[store, "#insert", "INSERT INTO"],
+		[store, "#apply", "UPDATE"],
+	]);
 });

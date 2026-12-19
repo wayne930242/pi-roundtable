@@ -1,4 +1,5 @@
 ---
-type: none
+type: Fixed
+packages: [web]
 ---
-Only tests opt in to the Web desk’s live approvals, which now honor a renewed OIDC session on an open socket.
+Overlapping requests can no longer overwrite a newer OIDC session expiry or treat a session as renewed after you sign out.
