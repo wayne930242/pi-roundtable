@@ -23,6 +23,7 @@ import {
 	type HoldBinding,
 	managedSource,
 } from "./managed-record.ts";
+import type { PersonalStage } from "./managed-reservations.ts";
 import { activeSelection, type RegisteredSource } from "./managed-tools.ts";
 import type { PromptSlot } from "./prompt-slot.ts";
 import type { ChannelSession } from "./runtime-types.ts";
@@ -32,6 +33,7 @@ export interface Captured {
 	hold: ExactHold;
 	policy: ExactEvidence["policy"];
 	grace?: ManagedGrace;
+	reservation?: PersonalStage;
 }
 
 export function retired({ binding, policy, grace }: Captured) {
@@ -79,11 +81,16 @@ export class ManagedOrigins {
 				if (!stage.ready || !this.#pending.has(stage))
 					throw new InvalidOperation();
 				stage.ready = false;
+				const claims = [...stage.calls].flatMap((c) => c.reservation ?? []);
 				try {
 					await this.#publish(stage);
 				} catch (error) {
 					this.#discard(stage);
 					throw error;
+				} finally {
+					// Publication already replaced its provisional rows. A different
+					// transaction on a pin's lane can be awaiting this commit's reply.
+					for (const claim of claims) claim.release();
 				}
 				this.#pending.delete(stage);
 			},
@@ -235,6 +242,9 @@ export class Stage {
 				holdRules: registration?.rules,
 				session: () => cs.session,
 				original,
+				available: async (input) =>
+					(await port.installations.reservations?.permits(tool, input)) ===
+					true,
 				auto: async (input) => {
 					if (
 						!initial?.policy?.trim() ||
@@ -270,19 +280,37 @@ export class Stage {
 					const handoff = request.interactive && source.grace;
 					const expiry = Math.min(hold.expiresAt, heldAt + CONFIRMATION_TTL_MS);
 					const { supersede } = evidence.policy;
-					const grace = handoff
-						? await slot.waitForApproval(() => {
-								const signals = [
-									this.abort.signal,
-									AbortSignal.timeout(Math.max(0, expiry - Date.now())),
-								];
-								if (supersede) signals.push(supersede);
-								const signal = AbortSignal.any(signals);
-								signal.throwIfAborted();
-								return handoff(structuredClone(call), signal);
-							})
-						: undefined;
+					const reservations = port.installations.reservations;
+					if (!reservations) throw new InvalidOperation();
+					const reservation = await reservations.stage(
+						call,
+						evidence.policy,
+						expiry,
+						this.abort.signal,
+					);
+					let grace: ManagedGrace | undefined;
 					try {
+						grace = handoff
+							? await slot.waitForApproval(async () => {
+									if (
+										!(await reservations.access(
+											tool,
+											call.input,
+											reservation?.id,
+										)) ||
+										Date.now() >= expiry
+									)
+										throw new InvalidOperation();
+									const signals = [
+										this.abort.signal,
+										AbortSignal.timeout(Math.max(0, expiry - Date.now())),
+									];
+									if (supersede) signals.push(supersede);
+									const signal = AbortSignal.any(signals);
+									signal.throwIfAborted();
+									return handoff(structuredClone(call), signal);
+								})
+							: undefined;
 						if (
 							this.abort.signal.aborted ||
 							!activeSelection(cs.session, cs.tools) ||
@@ -305,10 +333,18 @@ export class Stage {
 								request.timeLimitMs,
 							),
 						);
-						this.calls.add({ binding, hold, grace, policy: evidence.policy });
+						if (grace) reservation?.watch(grace);
+						this.calls.add({
+							binding,
+							hold,
+							grace,
+							policy: evidence.policy,
+							reservation,
+						});
 						slot.refuse(evidence.call.id, grace ? "pending" : "held");
 					} catch (error) {
 						closeGrace(grace);
+						reservation?.release();
 						throw error;
 					}
 				},

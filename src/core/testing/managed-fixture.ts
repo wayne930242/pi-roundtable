@@ -24,10 +24,12 @@ import { toolTurn } from "../plugin-api/tool-turn.ts";
 import { ChannelQueue } from "../routing/channel-queue.ts";
 import { approvalOperationsMigration } from "../runtime/approval-migration.ts";
 import { PiAgentRuntime } from "../runtime/pi-agent-runtime.ts";
+import type { PiAgentRuntimeOptions } from "../runtime/runtime-types.ts";
 import { runningCalls } from "../runtime/tool-call-scope.ts";
 import { toolTiers } from "../runtime/tool-tiers.ts";
 import { toolOutput } from "../shared/tool-result.ts";
 import { type ScratchDatabase, scratchDatabase } from "./fixture-database.ts";
+import { observeCommitReplies } from "./managed-commit-replies.ts";
 import { TEST_OWNER } from "./owner.ts";
 import { memoryHeldActions } from "./plugin-stand-ins.ts";
 
@@ -81,6 +83,7 @@ export function managedFixture(max?: number, task = false) {
 		db = await scratchDatabase();
 		sql = max ? new SQL(db.url, { max }) : db.sql;
 		await approvalOperationsMigration.up(sql);
+		observeCommitReplies(sql);
 	});
 	afterEach(() => {
 		for (const dispose of cleanup.splice(0).reverse()) dispose();
@@ -94,6 +97,8 @@ export function managedFixture(max?: number, task = false) {
 		managed = true,
 		customQueue = false,
 		extension = false,
+		options: Partial<PiAgentRuntimeOptions> = {},
+		unnamed = false,
 	) {
 		const dir = mkdtempSync(join(tmpdir(), "managed-pi-"));
 		cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
@@ -203,7 +208,7 @@ export function managedFixture(max?: number, task = false) {
 								state.declines++;
 							},
 						},
-			approvers: () => state.named(),
+			approvers: unnamed ? undefined : () => state.named(),
 			run,
 		};
 		const tool = defineTool(spec);
@@ -301,7 +306,7 @@ export function managedFixture(max?: number, task = false) {
 				? (...args) => required(state.enqueue)(...args)
 				: undefined,
 		};
-		function start() {
+		function start(database = sql) {
 			const runtime = new PiAgentRuntime({
 				owner: { ...TEST_OWNER, id: "ada" },
 				dataDir: dir,
@@ -346,7 +351,8 @@ export function managedFixture(max?: number, task = false) {
 					agentTools: [name],
 					agentSelection: () => ({ tools: [name], groups: [] }),
 				}),
-				managed: managed ? { database: () => sql, queue } : undefined,
+				managed: managed ? { database: () => database, queue } : undefined,
+				...options,
 			});
 			const service = runtime.managedApprovals;
 			service?.adapter("desk", (session) => state.issued.has(session));
@@ -401,14 +407,15 @@ export function managedFixture(max?: number, task = false) {
 		return {
 			core,
 			state,
+			core,
 			spec,
 			source,
 			plan,
 			contribution,
 			sql,
 			url: db.url,
-			peer() {
-				const peer = start();
+			peer(database = sql) {
+				const peer = start(database);
 				cleanup.push(() => peer.runtime.dispose());
 				return { runtime: peer.runtime, service: required(peer.service) };
 			},
@@ -454,41 +461,6 @@ export function managedFixture(max?: number, task = false) {
 		};
 	}
 }
-export { ada, press, required, sam, stop };
 
-// Hold or lose only the response of a real, successful COMMIT. Select the
-// transaction from the source callback, not by counting unrelated commits.
-export function commitReplies(sql: SQL) {
-	const replies = new WeakMap<TransactionSQL, () => Promise<void>>();
-	const begin = sql.begin;
-	const reserve = sql.reserve;
-	function intercept(client: SQL) {
-		client.begin = new Proxy(client.begin, {
-			async apply(start, context, [work]) {
-				let reply: (() => Promise<void>) | undefined;
-				const result = await Reflect.apply(start, context, [
-					async (tx: TransactionSQL) => {
-						const value = await work(tx);
-						reply = replies.get(tx);
-						return value;
-					},
-				]);
-				await reply?.();
-				return result;
-			},
-		});
-	}
-	intercept(sql);
-	sql.reserve = async (...args) => {
-		const client = await reserve.call(sql, ...args);
-		intercept(client);
-		return client;
-	};
-	return {
-		replies,
-		[Symbol.dispose]() {
-			sql.begin = begin;
-			sql.reserve = reserve;
-		},
-	};
-}
+export { commitReplies } from "./managed-commit-replies.ts";
+export { ada, owner, press, required, sam, stop };

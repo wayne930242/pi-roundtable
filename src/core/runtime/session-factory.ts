@@ -46,6 +46,7 @@ import {
 } from "./extensions/private-memory.ts";
 import { selfCompactGuardExtension } from "./extensions/self-compact-guard.ts";
 import { surfaceFormattingExtension } from "./extensions/surface-formatting.ts";
+import { reservationsFor } from "./managed-reservations.ts";
 import { ManagedInstallations } from "./managed-tools.ts";
 import type { PromptSlot } from "./prompt-slot.ts";
 import type {
@@ -355,9 +356,12 @@ export class SessionFactory {
 				this.#deps.runTask({ turn: turnKey, home: channel }, task),
 		};
 		if (agent) context.agent = agent;
+		const ports = this.#options.managed;
+		const who = context.speaker;
+		const claims = reservationsFor(ports, this.plan, turnKey, who, gate);
 		const managed: NonNullable<ChannelSession["managed"]> = {
 			context,
-			installations: new ManagedInstallations(),
+			installations: new ManagedInstallations(claims),
 		};
 		const resourceLoader = new DefaultResourceLoader({
 			cwd,
@@ -402,6 +406,7 @@ export class SessionFactory {
 						slot,
 						(signal) => toolTurn(context, signal),
 						(tool) => managed.find?.(tool),
+						claims,
 					),
 					askUser: askUserExtension(
 						slot,

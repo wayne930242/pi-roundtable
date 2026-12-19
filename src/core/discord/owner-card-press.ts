@@ -1,5 +1,6 @@
 import { type Interaction, MessageFlags } from "discord.js";
 import { messages } from "../i18n/index.ts";
+import type { PromptWait } from "../interactions/prompts.ts";
 import type { Logger } from "../kernel/log.ts";
 import type { DiscordUser } from "./discord-owners.ts";
 import type { Answerer, OpenCard } from "./owner-card-types.ts";
@@ -42,6 +43,33 @@ export function onFirstResponse(
 	}
 }
 
+/** Only the checked text can close this card as approved and start a turn. */
+export function lateApproval(
+	card: OpenCard,
+	prompt: string,
+	check: NonNullable<PromptWait["approveLate"]>,
+) {
+	return async (by: Answerer) => {
+		if (!card.isOpen()) return false;
+		let text: string | undefined;
+		try {
+			text = await check(
+				{
+					kind: "approval",
+					approved: true,
+					prompt,
+					by: by.user.name,
+					...(by.approver ? { approvedBy: by.approver } : {}),
+				},
+				card.isOpen,
+			);
+		} catch {
+			return false;
+		}
+		return typeof text === "string" && card.end("approved", by, text);
+	};
+}
+
 /**
  * Approve or Decline on an approval card. The press is deferred before the audience and the
  * approver are read, which may take a while; someone else is told so and the card is unchanged.
@@ -62,20 +90,22 @@ export async function answerApproval(
 	}
 	const approver = approved
 		? await card.audience.approver?.(user).catch((error: unknown) => {
-				logger.warn(
-					{ err: error },
-					"could not tell who approved; the call runs without an approver",
-				);
+				logger.warn({ err: error }, "could not identify the approver");
 				return undefined;
 			})
 		: undefined;
-	const accepted = card.end(
-		approved ? "approved" : "declined",
-		approver ? { ...by, approver } : by,
-	);
-	// The plugin withdrew the call, or another press answered, while this one was being checked.
+	const answerer = approver ? { ...by, approver } : by;
+	const accepted =
+		approved && card.approveLate
+			? await card.approveLate(answerer)
+			: card.end(approved ? "approved" : "declined", answerer);
+	// A denied press leaves the card open. Another press or withdrawal can also win during admission.
 	if (!accepted) {
-		await interaction.followUp(ephemeral(messages().cardInactive));
+		await interaction.followUp(
+			ephemeral(
+				card.isOpen() ? messages().cardNotApproved : messages().cardInactive,
+			),
+		);
 		return;
 	}
 	await interaction.editReply(

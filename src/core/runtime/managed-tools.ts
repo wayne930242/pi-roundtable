@@ -16,6 +16,7 @@ import type {
 } from "../plugin-api/managed-approvals.ts";
 import { InvalidOperation } from "./approval-record.ts";
 import { OriginalCalls } from "./extensions/exact-auto.ts";
+import type { PersonalReservations } from "./managed-reservations.ts";
 
 type ActiveTool = AgentSession["agent"]["state"]["tools"][number];
 
@@ -156,6 +157,7 @@ export class ManagedTools {
  * before any turn, not what happens to be active when a queued call resumes. */
 export class ManagedInstallations {
 	readonly original = new OriginalCalls();
+	constructor(readonly reservations?: PersonalReservations) {}
 	readonly #definitions = new Map<
 		string,
 		(session: AgentSession, owner: SessionTool) => boolean
@@ -170,7 +172,11 @@ export class ManagedInstallations {
 	) {
 		const { name, execute, prepareArguments } = original;
 		if (!owner.managed || !Object.hasOwn(owner.managed, name)) return;
-		const scoped = this.original.wrap(name, installed.execute);
+		const scoped = this.original.wrap(
+			name,
+			installed.execute,
+			this.reservations,
+		);
 		installed.execute = scoped;
 		if (this.#definitions.has(name)) {
 			this.#definitions.set(name, () => false);

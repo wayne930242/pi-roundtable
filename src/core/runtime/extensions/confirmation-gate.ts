@@ -90,7 +90,6 @@ export class ConfirmationGate {
 	#addressee: OwnerIdentity;
 	readonly #context: HoldContext;
 	readonly #tiers: ToolTiers | undefined;
-	/** Where the session's relative file paths resolve, for the sizes a card shows. */
 	/** The sizes a card shows of the files a call sends; none for a session the runner serves. */
 	readonly #fileSizes: FileSizeOf;
 	/** The name a principal goes by, for telling a speaker who may approve a call; undefined when unknown. */
@@ -148,11 +147,7 @@ export class ConfirmationGate {
 		return unexpired(this.#pending, now);
 	}
 
-	/**
-	 * The held calls a message from `speaker` may release: all of them, except those that named
-	 * approvers the speaker is neither among nor an owner of, which stay held whoever else asked for
-	 * them to run. Undefined when there are none.
-	 */
+	/** The calls this speaker can confirm, before checking managed reservations. */
 	releasable(speaker?: SpeakerRef): PendingConfirmation | undefined {
 		const pending = this.pending();
 		if (!pending) return undefined;
@@ -164,16 +159,9 @@ export class ConfirmationGate {
 			: { ...pending, calls };
 	}
 
-	/**
-	 * `addressee` is who the turn is for; without one, the owner. `speaker` is who spoke the turn,
-	 * recorded with what it holds by their id and principal; without one, only the owners may
-	 * approve them. A task handoff is not an answer: it leaves a pending batch alone.
-	 * When `confirmed` is true, the speaker's message approved the held calls, and they are
-	 * the approver the calls' `run` sees; a call that named approvers is released only when the
-	 * speaker is one of them or an owner, and otherwise stays held. `isPrivate` says the turn's
-	 * conversation is private to its speaker: they alone then answer its cards. `auto` may approve
-	 * a call without a card (yolo mode). `byMessage`: a person's message started the turn.
-	 */
+	/** A confirming message releases only the calls this speaker may approve
+	 * that also passed the turn's reservation check. The tool sees the speaker
+	 * as approver. A task handoff never answers a pending batch. */
 	beginTurn(
 		selectionId: string,
 		confirmed: boolean | "task-handoff",
@@ -182,6 +170,7 @@ export class ConfirmationGate {
 		isPrivate = false,
 		auto?: AutoApprover,
 		byMessage = false,
+		eligible?: readonly HeldCall[],
 	): void {
 		this.#selectionId = selectionId;
 		this.#speaker = speaker;
@@ -193,14 +182,18 @@ export class ConfirmationGate {
 		const by = approverOf(speaker);
 		const held = this.pending();
 		this.#preserving = handoff && held !== undefined;
-		const released = confirmed === true ? this.releasable(speaker) : undefined;
-		this.#approved = (released?.calls ?? []).map((call) => ({
+		const released =
+			confirmed === true
+				? this.releasable(speaker)?.calls.filter(
+						(call) => !eligible || eligible.includes(call),
+					)
+				: undefined;
+		this.#approved = (released ?? []).map((call) => ({
 			call,
 			...(by ? { by } : {}),
 		}));
 		const kept = (held?.calls ?? []).filter(
-			(call) =>
-				handoff || (confirmed === true && !released?.calls.includes(call)),
+			(call) => handoff || (confirmed === true && !released?.includes(call)),
 		);
 		this.#pending =
 			held && kept.length > 0 ? { ...held, calls: kept } : undefined;
@@ -269,6 +262,14 @@ export class ConfirmationGate {
 		this.#grants.set(toolCallId, grant);
 	}
 
+	grantFor(id: string) {
+		return this.#grants.get(id);
+	}
+
+	exactGrant(id: string) {
+		return this.#grants.exact(id);
+	}
+
 	withinGrant<T>(id: string, grant: Grant, run: () => Promise<T>): Promise<T> {
 		return this.#grants.within(id, grant, run);
 	}
@@ -314,14 +315,8 @@ export class ConfirmationGate {
 		return (await this.decide(tool, input, ask, turn)).reason;
 	}
 
-	/**
-	 * `review`, plus whether a card's approval released the call, so its result can say so:
-	 * the card's own message is shown to the person, never to the model. When a hold refuses the
-	 * call, `refused` says how, for the turn's progress to report beside the failed result.
-	 * With `turn`, a hold that looks things up as the turn's speaker is waited for before any card
-	 * opens, and a turn that stops meanwhile opens none. The tool's JSON Schema, as `parameters`,
-	 * has the card show the call as fields.
-	 */
+	/** Wait for the speaker's hold checks before opening a card. Report the
+	 * decision to the model and the refusal kind to progress, never card text. */
 	async decide(
 		tool: string,
 		input: Record<string, unknown>,
@@ -332,10 +327,15 @@ export class ConfirmationGate {
 		const found = this.#needingIn(tool, input, turn);
 		const needing = isPromise(found) ? await found : found;
 		if (needing === STOPPED) return { reason: "The turn was stopped." };
+		const blocked = {
+			reason: "The held operation is unavailable. It did not run.",
+		};
+		if (turn?.available && !(await turn.available())) return blocked;
 		if (!needing) return {};
 		if ("released" in needing) {
 			const { by, prompt } = needing.released;
 			return {
+				...(turn?.available && !by ? { anonymousRelease: true as const } : {}),
 				...(by ? { approvedBy: by } : {}),
 				...(prompt ? { approvedPrompt: prompt } : {}),
 			};
@@ -374,6 +374,10 @@ export class ConfirmationGate {
 			this.#tiers,
 			this.#late,
 		);
+		if (turn?.available && !(await turn.available())) {
+			watch?.end();
+			return blocked;
+		}
 		return gateCardDecision(answer, needing, watch, {
 			isPrivate: this.#private,
 			speaker: this.#speaker,

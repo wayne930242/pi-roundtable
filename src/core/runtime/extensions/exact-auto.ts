@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { InvalidOperation } from "../approval-record.ts";
+import type { PersonalReservations } from "../managed-reservations.ts";
 import type { ConfirmationGate } from "./confirmation-gate.ts";
 import type { ExactEvidence, ExactSource } from "./exact-held.ts";
 import { heldCall } from "./hold-lookups.ts";
@@ -31,11 +32,26 @@ export class OriginalCalls {
 			this.#active = undefined;
 		};
 	}
-	wrap(name: string, execute: Execute): Execute {
-		return (id, args, signal, ...rest) => {
+	wrap(
+		name: string,
+		execute: Execute,
+		reservations?: PersonalReservations,
+	): Execute {
+		return async (id, args, signal, ...rest) => {
 			const active = this.#active;
 			const run = () => execute(id, args, signal, ...rest);
-			if (!active?.tools.includes(name)) return run();
+			if (!active?.tools.includes(name)) {
+				// An earlier legacy hook may have waited behind another runtime's issuance.
+				// Never insert an await between an exact grant's final checks and execution.
+				if (
+					reservations &&
+					!reservations.exact(id) &&
+					(!(await reservations.permitsExecution(name, args, id)) ||
+						signal?.aborted)
+				)
+					throw new InvalidOperation();
+				return run();
+			}
 			if (typeof args !== "object" || !args) throw new InvalidOperation();
 			const call = active.pending.get(args);
 			active.pending.delete(args);
@@ -113,7 +129,12 @@ export function prepareAuto(
 				requireProof();
 				if (!valid()) throw new InvalidOperation();
 				const fresh = await inspect();
-				if (!fresh || fresh.supersede?.aborted || !matches(fresh))
+				if (
+					!fresh ||
+					fresh.supersede?.aborted ||
+					!matches(fresh) ||
+					(source.available && !(await source.available(original)))
+				)
 					throw new InvalidOperation();
 				requireProof();
 				if (!valid()) throw new InvalidOperation();

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	type ChannelKey,
+	type LateAnswer,
 	type PromptScope,
 	SYSTEM_PRINCIPAL,
 } from "pi-roundtable";
@@ -213,6 +214,80 @@ describe("how a card ends", () => {
 		expect(resumed).toEqual(["Ada: go on"]);
 		// Answered once; a second answer finds no card.
 		expect(instance.approve(ADA, promptId(), true)).toBe("unknown_prompt");
+	});
+
+	test("a refused late approval never reaches history, sockets or a new turn", async () => {
+		const { instance, frames, kept, resumed, promptId } = desk({ graceMs: 1 });
+		let allow = false;
+		const wait = {
+			late: () => "unchecked",
+			async approveLate(answer: LateAnswer, current?: () => boolean) {
+				await Promise.resolve();
+				expect(current?.()).toBe(true);
+				expect(answer).toMatchObject({
+					approved: true,
+					approvedBy: { principalId: ADA.principalId },
+					prompt: promptId(),
+				});
+				return allow ? "checked" : undefined;
+			},
+		};
+		try {
+			expect(
+				await instance
+					.prompts(ROOM, SCOPE)
+					.confirm("t", "m", undefined, "owner", wait),
+			).toBe("pending");
+			const id = promptId();
+			expect(await instance.approve(ADA, id, true)).toBe("forbidden");
+			expect(instance.isLate(id)).toBe(true);
+			expect(kept).toEqual([]);
+			expect(resumed).toEqual([]);
+			expect(frames.filter((frame) => frame.type === "prompt_closed")).toEqual(
+				[],
+			);
+			allow = true;
+			expect(await instance.approve(ADA, id, true)).toBeUndefined();
+			expect(resumed).toEqual(["Ada: checked"]);
+			expect(kept).toMatchObject([{ outcome: "approved", by: "Ada" }]);
+			expect(frames.at(-1)).toMatchObject({
+				type: "prompt_closed",
+				outcome: "approved",
+			});
+		} finally {
+			instance.stop();
+		}
+	});
+
+	test("a refusal wins while a late approval check is in flight", async () => {
+		const { instance, kept, resumed, promptId } = desk({ graceMs: 1 });
+		const release = Promise.withResolvers<void>();
+		const seen: boolean[] = [];
+		const wait = {
+			late: (answer: LateAnswer) =>
+				answer.kind === "approval" && !answer.approved
+					? "declined"
+					: "unchecked",
+			async approveLate(_answer: LateAnswer, current?: () => boolean) {
+				await release.promise;
+				seen.push(current?.() === true);
+				return "too late";
+			},
+		};
+		expect(
+			await instance
+				.prompts(ROOM, SCOPE)
+				.confirm("t", "m", undefined, "owner", wait),
+		).toBe("pending");
+		const id = promptId();
+		const checking = instance.approve(ADA, id, true);
+		const refused = instance.approve(BEA, id, false);
+		release.resolve();
+		expect(await checking).toBe("unknown_prompt");
+		expect(refused).toBeUndefined();
+		expect(seen).toEqual([false]);
+		expect(kept).toMatchObject([{ outcome: "declined", by: "Bea" }]);
+		expect(resumed).toEqual(["Bea: declined"]);
 	});
 
 	test("a turn's own grace period replaces the desk's, for a question and a questionnaire alike", async () => {

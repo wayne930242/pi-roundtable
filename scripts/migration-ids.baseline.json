@@ -27,6 +27,7 @@
 		"runtime/held-actions-speaker-hold",
 		"runtime/held-actions-principal",
 		"runtime/approval-operations-v1",
+		"runtime/approval-personal-stages-v1",
 		"agent-server/agents",
 		"agent-server/agents-guild",
 		"agent-server/agent-groups-channel-optional",

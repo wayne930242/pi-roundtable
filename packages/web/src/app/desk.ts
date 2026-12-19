@@ -22,7 +22,13 @@ import type {
 	ServerFrame,
 } from "../api-types.ts";
 import { approvalAudience, questionAudience } from "./desk-audience.ts";
-import { answerOf, approvedBy, outcomeOf, pendingOf } from "./desk-cards.ts";
+import {
+	answerOf,
+	approvedBy,
+	lateApproval,
+	outcomeOf,
+	pendingOf,
+} from "./desk-cards.ts";
 import type { Answerer, Card, Open, OwnerDeskOptions } from "./desk-types.ts";
 import {
 	askFrame,
@@ -151,6 +157,7 @@ export class OwnerDesk {
 						callbacks?.approvedBy?.(approvedBy(by));
 						callbacks?.approvedPrompt?.(prompt);
 					},
+					approveLate: wait?.approveLate?.bind(wait),
 					lateText: (ended, by, prompt) =>
 						ended.type === "approval"
 							? wait?.late({
@@ -239,11 +246,12 @@ export class OwnerDesk {
 		from: Answerer,
 		prompt: string,
 		approved: boolean,
-	): RefusalCode | undefined {
+	): RefusalCode | undefined | Promise<RefusalCode | undefined> {
 		const open = this.#open.get(prompt);
 		if (open?.frame.kind !== "approval") return "unknown_prompt";
 		// A live answer must pass the asynchronous room and admission checks even on its native socket.
 		if (open.live || !open.admits(from)) return "forbidden";
+		if (approved && open.approveLate) return open.approveLate(from);
 		open.end({ type: "approval", approved }, from);
 		return undefined;
 	}
@@ -322,7 +330,7 @@ export class OwnerDesk {
 				frame,
 				admits: card.admits,
 				abandon: () => onAbort(),
-				end: (ended, by, requestId) => {
+				end: (ended, by, requestId, checkedText) => {
 					if (this.#open.get(id) !== open) return;
 					const answeredLate = late;
 					const approve =
@@ -343,7 +351,7 @@ export class OwnerDesk {
 						return;
 					}
 					try {
-						const text = card.lateText?.(ended, by, id);
+						const text = checkedText ?? card.lateText?.(ended, by, id);
 						if (text === undefined) return;
 						Promise.resolve(this.#options.resume(room, by, text)).catch(
 							(error: unknown) =>
@@ -429,6 +437,12 @@ export class OwnerDesk {
 					if (!this.#open.has(id)) return;
 					late = true;
 					delete open.live;
+					if (card.approveLate)
+						open.approveLate = lateApproval(
+							open,
+							card.approveLate,
+							() => this.#open.get(id) === open,
+						);
 					signal?.removeEventListener("abort", onAbort);
 					open.frame = { ...open.frame, late: true } as PromptFrame;
 					broadcast({ type: "prompt", room, prompt: open.frame }, room);

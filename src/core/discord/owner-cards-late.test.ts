@@ -119,6 +119,62 @@ describe("OwnerCards after the grace period", () => {
 		expect(heard).toHaveLength(1);
 	});
 
+	test("a late approval waits for admission before editing or resuming", async () => {
+		const { fake, prompts, cards, wait, heard, resumed } = setup();
+		let allow = false;
+		const checked = {
+			...wait,
+			async approveLate(answer: LateAnswer, current?: () => boolean) {
+				await Promise.resolve();
+				expect(current?.()).toBe(true);
+				if (allow) return wait.late(answer);
+			},
+		};
+		expect(await prompts.confirm("t", "m", undefined, undefined, checked)).toBe(
+			"pending",
+		);
+		const id = fake.cardId();
+		const yes = () => press("button", `${CARD_PREFIX}${id}:yes`);
+		const denied = yes();
+		await cards.handle(denied.interaction);
+		expect(heard).toEqual([]);
+		expect(resumed).toEqual([]);
+		expect(denied.drawn).toEqual([]);
+		expect(denied.notices).toEqual([messages().cardNotApproved]);
+		allow = true;
+		const accepted = yes();
+		await cards.handle(accepted.interaction);
+		expect(heard).toMatchObject([
+			{ approvedBy: { principalId: OWNER }, prompt: id },
+		]);
+		expect(resumed.map((turn) => turn.text)).toEqual([
+			`late: ${JSON.stringify(heard[0])}`,
+		]);
+		expect(json(accepted.drawn[0])).toContain(messages().cardApproved);
+	});
+
+	test("a failed late check never falls back to approval or prevents a subsequent decline", async () => {
+		const { fake, prompts, cards, wait, heard, resumed } = setup();
+		const checked = {
+			...wait,
+			async approveLate() {
+				throw new Error("not public");
+			},
+		};
+		await prompts.confirm("t", "m", undefined, undefined, checked);
+		const id = fake.cardId();
+		const yes = press("button", `${CARD_PREFIX}${id}:yes`);
+		await cards.handle(yes.interaction);
+		expect(yes.drawn).toEqual([]);
+		expect(yes.notices).toEqual([messages().cardNotApproved]);
+		expect(resumed).toEqual([]);
+		await cards.handle(press("button", `${CARD_PREFIX}${id}:no`).interaction);
+		expect(heard).toEqual([
+			{ kind: "approval", approved: false, by: OWNER, prompt: id },
+		]);
+		expect(resumed).toHaveLength(1);
+	});
+
 	test("a late refusal starts a turn that says so", async () => {
 		const { fake, cards, prompts, resumed, heard, wait } = setup();
 		await prompts.confirm("t", "m", undefined, undefined, wait);

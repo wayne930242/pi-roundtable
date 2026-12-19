@@ -12,6 +12,8 @@ import { canonicalJson } from "./held-calls.ts";
 
 /** The turn a hold that looks things up sees; see `HoldRule.describeInTurn`. */
 export interface HoldTurn {
+	/** Recheck personal reservations after a wait, before offering or granting. */
+	available?(): Promise<boolean>;
 	/** Every describing rule in order, independent of the class union. */
 	holdRules?: readonly string[];
 	/** A complete exact lookup found no hold, distinct from a failed lookup. */

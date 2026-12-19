@@ -31,6 +31,7 @@ import { askPrompts } from "./owner-card-asks.ts";
 import {
 	answerApproval,
 	cancelQuestion,
+	lateApproval,
 	onFirstResponse,
 } from "./owner-card-press.ts";
 import {
@@ -169,6 +170,7 @@ export class OwnerCards implements InteractionModule {
 							? {
 									wait: {
 										pending: "pending",
+										approveLate: wait.approveLate?.bind(wait),
 										late: (value, by, prompt) =>
 											wait.late({
 												kind: "approval",
@@ -270,6 +272,8 @@ export class OwnerCards implements InteractionModule {
 					? setTimeout(() => {
 							if (!this.#open.has(id)) return;
 							late = true;
+							if (wait.approveLate)
+								open.approveLate = lateApproval(open, id, wait.approveLate);
 							signal?.removeEventListener("abort", abort);
 							resolve(wait.pending);
 						}, graceMs)
@@ -288,7 +292,7 @@ export class OwnerCards implements InteractionModule {
 				audience: card.audience,
 				picked: new Map(),
 				footer: card.footer,
-				end: (value, by) => {
+				end: (value, by, checkedText) => {
 					// Withdrawn or answered already: this answer changes nothing.
 					if (!this.#open.has(id)) return false;
 					const answeredLate = late;
@@ -296,7 +300,7 @@ export class OwnerCards implements InteractionModule {
 					settle(value as T, undefined);
 					if (!answeredLate || !wait || !resume) return true;
 					try {
-						const text = wait.late(value, by, id);
+						const text = checkedText ?? wait.late(value, by, id);
 						if (text === undefined) return true;
 						resume({
 							channelId,

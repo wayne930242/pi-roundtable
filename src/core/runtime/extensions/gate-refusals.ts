@@ -232,6 +232,8 @@ export type AutoApprover = (
 export interface GateDecision {
 	reason?: string;
 	approvedOnCard?: true;
+	/** A reservation check must distinguish an anonymous release from an unheld call. */
+	anonymousRelease?: true;
 	/** Who approved the call, when it was held and a surface or a confirming message said who. */
 	approvedBy?: ApprovedBy;
 	/** The id of the card whose approval released the call, in this turn or answered late; absent for a call a message confirmed. */
