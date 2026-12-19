@@ -32,6 +32,7 @@ import {
 } from "./coding-settings.ts";
 import type { CodingResult } from "./desk-types.ts";
 import { checkCount, checkMaxWorkers } from "./limits.ts";
+import { managedPushTool } from "./managed-push.ts";
 import { PiCodingWorker } from "./pi-coding-worker.ts";
 import { RepoShelf, reportPost } from "./repo-shelf.ts";
 import { taskTools } from "./task-tools.ts";
@@ -103,7 +104,9 @@ export function coding(options: CodingOptions) {
 			? { migrations: [CODING_SETTINGS_MIGRATION] }
 			: {}),
 		async setup(context) {
+			const { managedPush } = options;
 			const shelf = new RepoShelf(options.shelfDir, options.clone, {
+				managedPush,
 				diagnosticChars: options.diagnosticChars,
 				...(options.githubToken !== undefined
 					? { githubToken: options.githubToken }
@@ -351,6 +354,7 @@ export function coding(options: CodingOptions) {
 						name: "repo_push",
 						minTier: "owner",
 						description: describe("repo_push"),
+						managed: managedPushTool(options, shelf, ownerOwned),
 						parameters: Type.Object({
 							repo: repoSchema("repo_push"),
 							sha: Type.String({
@@ -361,15 +365,22 @@ export function coding(options: CodingOptions) {
 						hold: ({ repo, sha }) =>
 							ownerOwned(repo)
 								? undefined
-								: (options.pushHoldText?.(repo, sha) ??
-									shelf.pushDescription(repo, sha)),
-						run: ({ repo, sha }) =>
+								: ((!managedPush
+										? options.pushHoldText?.(repo, sha)
+										: undefined) ?? shelf.pushDescription(repo, sha)),
+						run: ({ repo, sha }, { managed }) =>
 							refusal(() =>
-								ship(
-									repo,
-									async () =>
-										`Pushed ${sha} to ${repo} ${await shelf.push(repo, sha)}.`,
-								),
+								ship(repo, async () => {
+									try {
+										return `Pushed ${sha} to ${repo} ${await shelf.push(repo, sha, managed)}.`;
+									} catch (error) {
+										if (managed)
+											throw new ToolRefusal(
+												"Could not complete the approved push.",
+											);
+										throw error;
+									}
+								}),
 							),
 					}),
 					defineTool({

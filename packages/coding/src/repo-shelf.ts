@@ -7,8 +7,11 @@ import {
 	renameSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import type { ToolTurn } from "pi-roundtable";
 import { AgentError, checkRepoName } from "pi-roundtable/kit";
+import type { CodingOptions } from "./coding-options.ts";
 import { GitRunner, ghCloneWith } from "./git-run.ts";
+import { PushPlans } from "./managed-push.ts";
 import { ciOnPush, summaryOf } from "./repo-metadata.ts";
 import type {
 	ChangeReport,
@@ -43,6 +46,7 @@ export class RepoShelf {
 	readonly dir: string;
 	readonly #clone: CloneCommand;
 	readonly #reports = new Map<string, ChangeReport>();
+	readonly #plans?: PushPlans;
 	readonly #adding = new Set<string>();
 	readonly #runner: GitRunner;
 	readonly #trees: WorkerTrees;
@@ -53,9 +57,11 @@ export class RepoShelf {
 		options: {
 			diagnosticChars?: number | undefined;
 			githubToken?: GithubToken | undefined;
+			managedPush?: CodingOptions["managedPush"];
 		} = {},
 	) {
 		this.dir = resolve(dir);
+		if (options.managedPush) this.#plans = new PushPlans(options.managedPush);
 		const { githubToken = process.env.GH_TOKEN } = options;
 		const token =
 			typeof githubToken === "function" ? githubToken : () => githubToken;
@@ -211,8 +217,23 @@ export class RepoShelf {
 			diffstat,
 			target,
 		};
+		this.#plans?.remember(dir, report);
 		this.#reports.set(repo, report);
 		return report;
+	}
+
+	/** A held push can use only the report this shelf still owns. */
+	pushBinding(repo: string, sha: string) {
+		try {
+			return this.#plans?.resolve(
+				this.dirOf(repo),
+				repo,
+				sha,
+				this.#reports.get(repo),
+			);
+		} catch {
+			return;
+		}
 	}
 
 	/** A synchronous hold description from the latest report, safe to show on an owner card. */
@@ -220,11 +241,17 @@ export class RepoShelf {
 		const report = this.#reports.get(repo);
 		if (!report || !/^[0-9a-f]{7,40}$/.test(sha) || !report.sha.startsWith(sha))
 			return `Push ${repo} commit ${sha}; request a fresh change report first`;
+		if (this.#plans)
+			return `Push ${repo} commit ${report.sha} to ${isAbsolute(report.target) ? "the local origin" : "GitHub"}, branch ${report.branch}`;
 		return `Push ${repo} commit ${sha} to ${report.target}, branch ${report.branch}`;
 	}
 
 	/** Pushes exactly HEAD, named by its sha, to the reported destination and default branch. */
-	async push(repo: string, sha: string): Promise<string> {
+	async push(
+		repo: string,
+		sha: string,
+		effect?: ToolTurn["managed"],
+	): Promise<string> {
 		const dir = this.dirOf(repo);
 		const head = await this.#git(dir, "rev-parse", "HEAD");
 		const report = this.#reports.get(repo);
@@ -240,6 +267,24 @@ export class RepoShelf {
 			throw new AgentError(
 				"The push destination changed; request a new report.",
 			);
+		if (effect) {
+			const { target, branch } = report;
+			const bound = this.pushBinding(repo, sha);
+			if (
+				!bound ||
+				effect.target !== bound.target ||
+				effect.provider !== bound.provider ||
+				!effect.current() ||
+				(await this.#git(dir, "remote", "get-url", "--all", "origin")) !==
+					target ||
+				(await this.#git(dir, "status", "--porcelain")) ||
+				!effect.current()
+			)
+				throw new AgentError("The approved clone changed.");
+			await this.#runner.approvedPush(dir, target, head, branch, effect);
+			if (this.#reports.get(repo) === report) this.#reports.delete(repo);
+			return branch;
+		}
 		const branch = await this.#defaultBranch(dir);
 		if (branch !== report.branch)
 			throw new AgentError("The default branch changed; request a new report.");

@@ -94,6 +94,14 @@ export interface CodingOptions {
 	/** Trusted host policy for additional owner-owned repositories, including future clones.
 	 * Only literal true grants an exemption. This never bypasses linked host hold rules. */
 	isOwnerRepo?: (repo: string) => boolean;
+	/** Opt in to binding held pushes, not to a source or permission. Resolve the exact
+	 * credential-free destination and a non-secret generation for the current Git
+	 * provider, account, grant, routing and ownership policy. Rotate on any change.
+	 * Return undefined if unknown. Use an absolute bare repository or the canonical
+	 * HTTPS GitHub destination for this owner/repo; never read credentials for proof. */
+	managedPush?: (
+		repo: string,
+	) => { destination: string; generation: string } | undefined;
 	/** Trusted wording for the approval card of a held `repo_push`. Default: names the repository, sha, target and branch. */
 	pushHoldText?: (repo: string, sha: string) => string;
 	/** Moves legacy standalone clones before the host reads shelf-linked skills. */

@@ -114,6 +114,7 @@ describeDb("the coding plugin's installed repo_push", () => {
 		expect(card.message).toContain("main");
 		expect(JSON.stringify([card, binding])).not.toContain(h.origin);
 		expect(await h.remote()).toBe(h.before);
+		const counts = [f.state.models, f.state.judgments];
 		const decision = press(card);
 		await f.api().decide(ada, decision);
 		await f.drain();
@@ -123,8 +124,11 @@ describeDb("the coding plugin's installed repo_push", () => {
 		await f.api().decide(ada, decision);
 		await f.drain();
 		expect(await h.remote()).toBe(h.sha);
+		expect([f.state.models, f.state.judgments]).toEqual(counts);
 		expect(await f.issue()).toEqual([]);
-		expect(f.state.judgments).toBe(0);
+		expect(JSON.stringify(f.state.results.at(-1))).toContain(
+			"The held operation is unavailable",
+		);
 	});
 	test("owner exemption still runs without provider evidence", async () => {
 		const h = await pushCase("owned");
@@ -150,7 +154,11 @@ describeDb("the coding plugin's installed repo_push", () => {
 			if (reason === "sha") h.input.sha = "0123456789abcdef";
 			const f = await h.install();
 			expect(await f.issue()).toEqual([]);
-			expect(f.state.judgments).toBe(0);
+			// One effort selection on the original turn, no second turn or release judge.
+			expect([f.state.models, f.state.judgments]).toEqual([2, 1]);
+			expect(JSON.stringify(f.state.results)).toContain(
+				"The held operation is unavailable",
+			);
 			expect(await h.remote()).toBe(h.before);
 		});
 	}

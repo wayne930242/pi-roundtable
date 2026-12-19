@@ -1,3 +1,4 @@
+import type { ToolTurn } from "pi-roundtable";
 import {
 	AgentError,
 	checkRepoName,
@@ -106,6 +107,57 @@ export class GitRunner {
 		cwd?: string,
 	): Promise<{ out: string; err: string; code: number }> {
 		return run(command, cwd, gitEnv(this.#token()));
+	}
+
+	/** Only a verified literal destination. Do not let Git expand it a second time,
+	 * add tags/submodules, or include a command diagnostic in a managed result. */
+	async approvedPush(
+		dir: string,
+		target: string,
+		sha: string,
+		branch: string,
+		effect: NonNullable<ToolTurn["managed"]>,
+	) {
+		const env = gitEnv(this.#token());
+		const git = ["git", "-C", dir, "-c", "http.followRedirects=false"];
+		const rewrites = Bun.spawn(
+			[
+				...git,
+				"config",
+				"--get-regexp",
+				"^url\\..*\\.(insteadof|pushinsteadof)$",
+			],
+			{ env, stdout: "ignore", stderr: "ignore", timeout: GIT_TIMEOUT_MS },
+		);
+		if ((await rewrites.exited) !== 1 || !effect.current())
+			throw new AgentError("Unverified push destination.");
+		const head = await run(
+			[...git, "ls-remote", "--symref", "--", target, "HEAD"],
+			undefined,
+			env,
+		);
+		if (
+			head.code !== 0 ||
+			head.out.split("\n")[0] !== `ref: refs/heads/${branch}\tHEAD` ||
+			!(await effect.verify()) ||
+			!effect.current()
+		)
+			throw new AgentError("The approved push changed.");
+		const pushed = await run(
+			[
+				...git,
+				"push",
+				"--quiet",
+				"--no-follow-tags",
+				"--recurse-submodules=no",
+				"--",
+				target,
+				`${sha}:refs/heads/${branch}`,
+			],
+			undefined,
+			env,
+		);
+		if (pushed.code) throw new AgentError("The approved push failed.");
 	}
 
 	/** `git -C dir <args>`, its stdout; a failure throws with the scrubbed stderr. */
