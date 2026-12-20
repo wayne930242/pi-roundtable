@@ -283,10 +283,11 @@ for (const [button, outcome, label] of [
 	test(`${button ?? "another tab"}: closing the native slot is neither a denial of access nor a receipt`, async () => {
 		await open(notice);
 		const ack = Promise.withResolvers<Response>();
-		const heldList = Promise.withResolvers<Response>();
+		const heldList = Promise.withResolvers<void>();
 		const receipt = Promise.withResolvers<Response>();
 		post = () => ack.promise;
-		list = () => heldList.promise;
+		// A fenced read and its replacement can overlap. Each fetch has its own body.
+		list = () => heldList.promise.then(empty);
 		detail = () => receipt.promise;
 		const head = find("dialog .sheet-head");
 		if (!head) throw new Error("Missing sheet heading");
@@ -320,7 +321,7 @@ for (const [button, outcome, label] of [
 				concealed("Loading…");
 			}
 			list = empty;
-			await page.act(() => heldList.resolve(empty()));
+			await page.act(() => heldList.resolve());
 			expect(reads).toContain(`api/approvals/${notice.ref}`);
 			concealed("Loading…");
 			await page.act(() =>
