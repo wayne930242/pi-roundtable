@@ -9,6 +9,7 @@ import {
 import { ApiFailure, request } from "./api.ts";
 import { ReceiptChecks, temporary } from "./approval-batch.ts";
 import { ApprovalBook, validRef } from "./approval-book.ts";
+import { scheduleExpiry } from "./approval-expiry.ts";
 import {
 	type ApprovalIndex,
 	emptyIndex,
@@ -45,7 +46,7 @@ export class ApprovalClient {
 	#book = new ApprovalBook();
 	#reads = 0;
 	#retry?: ReturnType<typeof setTimeout>;
-	#expiry?: ReturnType<typeof setTimeout>;
+	#expiry: ReturnType<typeof setTimeout> | undefined;
 	#delay = 1000;
 	readonly #pending = new Set<string>();
 	readonly #verify = new Set<string>();
@@ -173,23 +174,12 @@ export class ApprovalClient {
 	}
 	#show(next: ApprovalIndex) {
 		clearTimeout(this.#expiry);
-		if (next.open.length) {
-			const expiry = Math.min(...next.open.map((c) => Date.parse(c.expiresAt)));
-			this.#expiry = setTimeout(
-				() => {
-					const current = this.state().approvals;
-					if (current)
-						this.#show(
-							removeOpen(
-								current,
-								(card) => Date.parse(card.expiresAt) <= Date.now(),
-							),
-						);
-					this.refresh();
-				},
-				Math.min(2147483647, Math.max(0, expiry - Date.now())),
-			);
-		}
+		this.#expiry = scheduleExpiry(
+			next,
+			() => this.state().approvals,
+			(index) => this.#show(index),
+			() => this.refresh(),
+		);
 		const pending = new Set(this.#pending);
 		for (const ref of this.#verify) pending.add(`stop:${ref}`);
 		this.publish({ ...next, pending, verifying: new Set(this.#verify) });
