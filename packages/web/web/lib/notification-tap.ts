@@ -13,6 +13,7 @@ import { followUrl } from "./where.ts";
 let cancel: (() => void) | undefined;
 let gateReload = false;
 let binding: Promise<void> | undefined;
+let tapEpoch = 0;
 
 /** The config can already owe steps before the first socket frame. The page
  * finishing them must reload, not open (and lose) the dialog on its way out. */
@@ -36,6 +37,7 @@ export function useGateReload(gated: boolean) {
 }
 
 export function forgetNotification(base = new URL("./", document.baseURI)) {
+	tapEpoch++;
 	cancel?.();
 	clearLaunch(base);
 }
@@ -108,6 +110,49 @@ function exact(
 export function resumeNotification(base: URL) {
 	const launch = pendingLaunch(base);
 	if (launch && !cancel) exact(base, launch.ref, launch);
+}
+
+/** Only the active worker for this app may ask an uncontrolled document to
+ * receive an exact tap. Never advertise a viewer or any card in the reply. */
+export async function answerApprovalProbe(base: URL, event: MessageEvent) {
+	const [port] = event.ports;
+	if (!port) return;
+	const source = event.source;
+	const workers = navigator.serviceWorker;
+	const epoch = tapEpoch;
+	const { connects } = store.getState();
+	const current = () =>
+		epoch === tapEpoch && store.getState().connects === connects;
+	if (
+		!source ||
+		!("scriptURL" in source) ||
+		source.scriptURL !== new URL("sw.js", base).href ||
+		workers.controller
+	)
+		return port.close();
+	const registration = await workers
+		.getRegistration(base.href)
+		.catch(() => undefined);
+	const state = store.getState();
+	if (
+		!current() ||
+		registration?.scope !== base.href ||
+		registration.active !== source ||
+		!state.principal ||
+		state.forbidden ||
+		state.gate?.length ||
+		state.connection !== "open" ||
+		!state.approvals
+	)
+		return port.close();
+	const timer = setTimeout(() => port.close(), 2000);
+	port.onmessage = ({ data }) => {
+		clearTimeout(timer);
+		port.close();
+		if (data?.type === "roundtable:approval" && current())
+			notificationTap(base, data);
+	};
+	port.postMessage({ type: "roundtable:ready" });
 }
 
 export function notificationTap(base: URL, data: unknown) {

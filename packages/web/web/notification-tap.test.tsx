@@ -7,6 +7,7 @@ import {
 	spyOn,
 	test,
 } from "bun:test";
+import { partial } from "pi-roundtable/testing";
 import {
 	APP_PROTOCOL_VERSION,
 	type ManagedApprovalView,
@@ -214,6 +215,82 @@ for (const locale of ["en", "zh-TW"])
 		expect(selected()).toBeUndefined();
 		expect(heading()).toBe(label("No longer available"));
 	});
+
+test("only the active worker of this same mount can reach a hard-reloaded app, on one port for this login", async () => {
+	const { answerApprovalProbe, forgetNotification } = await import(
+		"./lib/notification-tap.ts"
+	);
+	await page.act(() => ready());
+	const url = location.href;
+	const source = partial<ServiceWorker>({ scriptURL: `${base.href}sw.js` });
+	const previous = Object.getOwnPropertyDescriptor(navigator, "serviceWorker");
+	const workers = {
+		controller: null,
+		getRegistration: async () => ({ active: source, scope: base.href }),
+	};
+	Object.defineProperty(navigator, "serviceWorker", {
+		configurable: true,
+		value: workers,
+	});
+	const replies: unknown[] = [];
+	const ports: MessagePort[] = [];
+	const probe = async (sender = source) => {
+		const { port1, port2 } = new MessageChannel();
+		ports.push(port1, port2);
+		port1.onmessage = (event) => replies.push(event.data);
+		await answerApprovalProbe(
+			base,
+			partial<MessageEvent>({
+				source: sender,
+				ports: [port2],
+				data: { type: "roundtable:probe" },
+			}),
+		);
+		await page.act(() => Bun.sleep(15));
+		return port1;
+	};
+	const deliver = (port: MessagePort) =>
+		page.act(async () => {
+			port.postMessage({ type: "roundtable:approval", approval: two.ref });
+			port.postMessage({ type: "roundtable:approval", approval: one.ref });
+			await Bun.sleep(20);
+		});
+	try {
+		await probe(partial<ServiceWorker>({ scriptURL: source.scriptURL }));
+		workers.getRegistration = async () => ({
+			active: source,
+			scope: `${base.href}other/`,
+		});
+		await probe();
+		workers.getRegistration = async () => ({
+			active: source,
+			scope: base.href,
+		});
+		await page.act(() =>
+			store.dispatch({ type: "connection", status: "reconnecting" }),
+		);
+		await probe();
+		expect(replies).toEqual([]);
+		await page.act(() => ready());
+		const old = await probe();
+		expect(replies).toEqual([{ type: "roundtable:ready" }]);
+		await page.act(() => ready());
+		await deliver(old);
+		expect(selected()).toBeUndefined();
+		const revoked = await probe();
+		forgetNotification(base);
+		await deliver(revoked);
+		expect(selected()).toBeUndefined();
+		await deliver(await probe());
+		expect(selected()).toBe(two.ref);
+		expect(location.href).toBe(url);
+		expect(history.state.rtWork).toBe("marker");
+	} finally {
+		for (const port of ports) port.close();
+		if (previous) Object.defineProperty(navigator, "serviceWorker", previous);
+		else Reflect.deleteProperty(navigator, "serviceWorker");
+	}
+});
 
 test("a second warm tap during a dismiss animation cannot be closed by the first timer", async () => {
 	await page.act(() => ready());

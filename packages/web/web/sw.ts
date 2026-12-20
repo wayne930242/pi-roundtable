@@ -27,8 +27,9 @@ interface WorkerNotificationEvent extends WorkerEvent {
 }
 interface WorkerWindow {
 	url: string;
+	frameType: string;
 	focus(): Promise<unknown>;
-	postMessage(message: unknown): void;
+	postMessage(message: unknown, transfer?: MessagePort[]): void;
 }
 interface WorkerScope {
 	registration: {
@@ -212,6 +213,60 @@ async function showPush(event: WorkerPushEvent): Promise<void> {
 	);
 }
 
+const appWindow = (window: WorkerWindow) => {
+	const url = scoped(window.url);
+	return (
+		url &&
+		!bypassed(url) &&
+		!url.searchParams.has("rt-open") &&
+		window.frameType !== "nested"
+	);
+};
+let latestTap = 0;
+
+/** A hard reload can bypass the worker. Offer only a blank, single-use port;
+ * the first listening app to confirm readiness gets the tap on that same port.
+ * No locator in a probe or a second window message after possible navigation. */
+async function offerTap(approval: string | null, tap: number) {
+	if (typeof MessageChannel === "undefined") return false;
+	const candidates = (
+		await scope.clients.matchAll({ type: "window", includeUncontrolled: true })
+	).filter((client) => client.frameType === "top-level" && appWindow(client));
+	if (!candidates.length || tap !== latestTap) return false;
+	const ports: MessagePort[] = [];
+	let timeout: ReturnType<typeof setTimeout> | undefined;
+	try {
+		const match = await new Promise<
+			{ client: WorkerWindow; port: MessagePort } | undefined
+		>((resolve) => {
+			timeout = setTimeout(() => resolve(undefined), 400);
+			for (const client of candidates) {
+				const { port1, port2 } = new MessageChannel();
+				ports.push(port1);
+				port1.onmessage = ({ data }) => {
+					if (data?.type === "roundtable:ready")
+						resolve({ client, port: port1 });
+				};
+				try {
+					client.postMessage({ type: "roundtable:probe" }, [port2]);
+				} catch {
+					port2.close();
+				}
+			}
+		});
+		if (!match || tap !== latestTap) return false;
+		await match.client.focus();
+		if (tap === latestTap)
+			match.port.postMessage({ type: "roundtable:approval", approval });
+		return true;
+	} catch {
+		return false;
+	} finally {
+		clearTimeout(timeout);
+		for (const port of ports) port.close();
+	}
+}
+
 /**
  * A tap opens exactly what the notification is about. With the app open in a window, that window
  * is brought forward and asked to go there in place; with no window, a new one opens at that
@@ -230,29 +285,28 @@ async function openFromNotification(
 		{ ...(tag ? { tag } : {}), ...(kind ? { kind } : {}) },
 		"opened",
 	);
+	const tap = approval === undefined ? undefined : ++latestTap;
 	const windows = await scope.clients.matchAll({
 		type: "window",
 		includeUncontrolled: approval === undefined,
 	});
-	const open = windows.find((window) => {
-		const client = scoped(window.url);
-		return (
-			client &&
-			(approval === undefined ||
-				(!bypassed(client) && client.search !== "?rt-open"))
-		);
-	});
-	if (open) {
-		await open.focus();
-		open.postMessage(
-			approval === undefined
-				? { type: "roundtable:open", url }
-				: { type: "roundtable:approval", approval },
-		);
-	} else
-		await scope.clients.openWindow(
-			approval === undefined ? url : `${base.href}?rt-open#${approval ?? ""}`,
-		);
+	if (approval !== undefined && tap !== undefined) {
+		if (tap !== latestTap) return;
+		const open = windows.find(appWindow);
+		if (open) {
+			await open.focus();
+			if (tap === latestTap)
+				open.postMessage({ type: "roundtable:approval", approval });
+		} else if (!(await offerTap(approval, tap)) && tap === latestTap) {
+			await scope.clients.openWindow(`${base.href}?rt-open#${approval ?? ""}`);
+		}
+	} else {
+		const open = windows.find((window) => scoped(window.url));
+		if (open) {
+			await open.focus();
+			open.postMessage({ type: "roundtable:open", url });
+		} else await scope.clients.openWindow(url);
+	}
 	await told;
 }
 

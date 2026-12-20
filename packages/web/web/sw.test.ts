@@ -9,7 +9,12 @@ interface Shown {
 
 /** Loads the worker over a stand-in for its global scope and returns what it did. */
 async function worker(
-	windows: { url: string }[] = [],
+	windows: {
+		url: string;
+		controlled?: boolean;
+		frameType?: string;
+		probe?: (port: MessagePort | undefined) => void;
+	}[] = [],
 	held: { tag: string }[] = [],
 ) {
 	const listeners = new Map<string, Listener>();
@@ -41,12 +46,25 @@ async function worker(
 		},
 		clients: {
 			claim: async () => undefined,
-			matchAll: async () =>
-				windows.map((window) => ({
-					url: window.url,
-					focus: async () => void focused.push(window.url),
-					postMessage: (message: unknown) => void told.push(message),
-				})),
+			matchAll: async ({
+				includeUncontrolled,
+			}: {
+				includeUncontrolled: boolean;
+			}) =>
+				windows
+					.filter(
+						(window) => includeUncontrolled || window.controlled !== false,
+					)
+					.map((window, index) => ({
+						id: String(index),
+						url: window.url,
+						frameType: window.frameType ?? "top-level",
+						focus: async () => void focused.push(window.url),
+						postMessage: (message: unknown, ports?: MessagePort[]) => {
+							told.push(message);
+							window.probe?.(ports?.[0]);
+						},
+					})),
 			openWindow: async (url: string) => void opened.push(url),
 		},
 		skipWaiting: async () => undefined,
@@ -401,6 +419,113 @@ test("an exact card or cap brings only the app forward, ahead of room routing, w
 		expect(open.told).toEqual([{ type: "roundtable:approval", approval: ref }]);
 		expect(open.opened).toEqual([]);
 	}
+});
+
+test("a hard-reloaded app accepts the exact tap on its own port, not via the first window", async () => {
+	const received: unknown[] = [];
+	const probes: string[] = [];
+	const hardReload = `${base}room/same`;
+	const sw = await worker([
+		...[
+			`${base}login`,
+			`${base}files/private`,
+			`${base}?rt-open`,
+			`${base}api/session`,
+			`${base}auth/logout`,
+			`${base}avatars/a`,
+			`${base}../other/`,
+			"https://other.test/console/",
+		].map((url) => ({ url, controlled: false, probe: () => probes.push(url) })),
+		{
+			url: base,
+			controlled: false,
+			frameType: "nested",
+			probe: () => probes.push("nested"),
+		},
+		{
+			url: `${base}old`,
+			controlled: false,
+			probe: (port) => {
+				probes.push("old");
+				port?.postMessage({ type: "unknown" });
+			},
+		},
+		{
+			url: hardReload,
+			controlled: false,
+			probe: (port) => {
+				probes.push("app");
+				if (!port) return;
+				port.onmessage = (event) => {
+					received.push(event.data);
+					port.close();
+				};
+				port.postMessage({ type: "roundtable:ready" });
+			},
+		},
+	]);
+	await tap(sw, exact);
+	expect(sw.opened).toEqual([]);
+	expect(sw.focused).toEqual([hardReload]);
+	expect(probes).toEqual(["old", "app"]);
+	expect(sw.told).toEqual([
+		{ type: "roundtable:probe" },
+		{ type: "roundtable:probe" },
+	]);
+	await Bun.sleep(10);
+	expect(received).toEqual([{ type: "roundtable:approval", approval: ref }]);
+});
+
+test("a controlled app wins; a URL match alone gets no locator when no app answers", async () => {
+	const stale = { url: `${base}room/old`, controlled: false };
+	const preferred = await worker([stale, { url: base }]);
+	await tap(preferred, exact);
+	expect(preferred.focused).toEqual([base]);
+	expect(preferred.told).toEqual([
+		{ type: "roundtable:approval", approval: ref },
+	]);
+	const cold = await worker([stale]);
+	await tap(cold, exact);
+	expect(cold.focused).toEqual([]);
+	expect(cold.told).toEqual([{ type: "roundtable:probe" }]);
+	expect(cold.opened).toEqual([`${base}?rt-open#${ref}`]);
+});
+
+test("a late reply to an older probe cannot re-open it over the newer tap", async () => {
+	const ports: MessagePort[] = [];
+	const received: unknown[] = [];
+	const sw = await worker([
+		{
+			url: base,
+			controlled: false,
+			probe: (port) => {
+				if (!port) return;
+				ports.push(port);
+				port.onmessage = (event) => received.push(event.data);
+			},
+		},
+	]);
+	const click = (approval: string) => {
+		const pending: Promise<void>[] = [];
+		sw.listeners.get("notificationclick")?.({
+			notification: { close() {}, data: { ...exact, approval } },
+			waitUntil: (task: Promise<void>) => pending.push(task),
+		});
+		return Promise.all(pending);
+	};
+	const second = crypto.randomUUID();
+	const old = click(ref);
+	await Bun.sleep(10);
+	const current = click(second);
+	await Bun.sleep(10);
+	ports[1]?.postMessage({ type: "roundtable:ready" });
+	ports[0]?.postMessage({ type: "roundtable:ready" });
+	await Promise.all([old, current]);
+	await Bun.sleep(10);
+	for (const port of ports) port.close();
+	expect(sw.opened).toEqual([]);
+	expect(sw.focused).toEqual([base]);
+	expect(received).toEqual([{ type: "roundtable:approval", approval: second }]);
 });
 
 test("cold approval opens under the worker mount with only a fragment locator, never the room or message", async () => {

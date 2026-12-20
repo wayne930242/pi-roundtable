@@ -51,6 +51,10 @@ if ("serviceWorker" in navigator) {
 			event.source.scriptURL !== new URL("sw.js", base).href
 		)
 			return;
-		void taps.then(({ notificationTap }) => notificationTap(base, event.data));
+		void taps.then(({ answerApprovalProbe, notificationTap }) => {
+			if (event.data?.type === "roundtable:probe")
+				return answerApprovalProbe(base, event);
+			notificationTap(base, event.data);
+		});
 	});
 }
