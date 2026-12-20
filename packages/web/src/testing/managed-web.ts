@@ -7,14 +7,17 @@ import {
 	fauxToolCall,
 } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { SQL } from "bun";
 import {
 	AGENTS,
 	type ChannelKey,
 	defineRoundtable,
 	defineTool,
+	type ManagedAdmission,
 	type PluginContext,
 	Roundtable,
 	type RouteSocket,
+	SCHEDULES,
 	type ToolTurn,
 	type WebSocketRoute,
 } from "pi-roundtable";
@@ -22,7 +25,11 @@ import { silentLogger, testDatabaseUrl } from "pi-roundtable/testing";
 import { Type } from "typebox";
 import type { ServerFrame } from "../api-types.ts";
 import { APP_PROTOCOL } from "../app/protocol.ts";
+import { cardLogin } from "../app/socket-cards.ts";
+import { viewerOfSocket } from "../app/socket-options.ts";
 import type { AppSocket } from "../app/sockets.ts";
+import { AppSurface } from "../app/surface.ts";
+import { WEB_APP } from "../web-app.ts";
 import { webConsole } from "../web-plugin.ts";
 import { ADA_DISCORD, BOB_DISCORD, ORIGIN, verifier } from "./app-host.ts";
 
@@ -35,9 +42,55 @@ export function need<T>(value: T | null | undefined): T {
 	return value;
 }
 
-/** Only the socket transport and the model's answers are synthetic. */
+export function barrier() {
+	const reached = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	return {
+		reached: reached.promise,
+		release: release.resolve,
+		wait: async () => {
+			reached.resolve();
+			await release.promise;
+		},
+	};
+}
+
+/** A distinct database for each host, including the scheduler and its actual ledger. */
 export async function managedWeb(enabled = true) {
+	const admin = new SQL(testDatabaseUrl, { max: 1 });
+	const name = `web_managed_${crypto.randomUUID().replaceAll("-", "")}`;
+	const url = new URL(testDatabaseUrl);
+	url.pathname = `/${name}`;
 	const dataDir = mkdtempSync(join(tmpdir(), "mw-"));
+	const drop = async () => {
+		try {
+			await admin.unsafe(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+		} finally {
+			await admin.close();
+			rmSync(dataDir, { recursive: true, force: true });
+		}
+	};
+	try {
+		await admin.unsafe(`CREATE DATABASE ${name}`);
+		const app = await boot(enabled, dataDir, url.href);
+		return {
+			...app,
+			close: async () => {
+				try {
+					await app.close();
+				} finally {
+					await drop();
+				}
+			},
+		};
+	} catch (error) {
+		await drop();
+		throw error;
+	}
+}
+
+/** Only the socket transport and the model's answers are synthetic. */
+async function boot(enabled: boolean, dataDir: string, url: string) {
 	writeFileSync(join(dataDir, "index.html"), "<html>app</html>");
 	const modelRuntime = await ModelRuntime.create({
 		authPath: join(dataDir, "auth.json"),
@@ -50,6 +103,10 @@ export async function managedWeb(enabled = true) {
 		models: 0,
 		declines: 0,
 		turns: 0,
+		gated: "",
+		excluded: false,
+		settle: async () => {},
+		supersede: new AbortController(),
 		speakerOnly: false,
 		target: "box:1",
 		before: async () => {},
@@ -88,6 +145,7 @@ export async function managedWeb(enabled = true) {
 		hold: ({ letter }) => ({
 			text: `Deliver ${letter}`,
 			copy: { text: letter },
+			supersede: state.supersede.signal,
 			...(state.speakerOnly ? { approval: "speaker" as const } : {}),
 			onDeclined: () => {
 				state.declines++;
@@ -102,6 +160,7 @@ export async function managedWeb(enabled = true) {
 	});
 	const options = {
 		origin: ORIGIN,
+		exclude: () => state.excluded,
 		verifier,
 		dataDir,
 		assetDir: dataDir,
@@ -112,10 +171,11 @@ export async function managedWeb(enabled = true) {
 	const plugin = webConsole(options);
 	let context!: PluginContext;
 	let route!: WebSocketRoute<AppSocket>;
+	let gate!: (id: string) => void;
 	const defined = await defineRoundtable(
 		{
 			dataDir,
-			database: { url: testDatabaseUrl },
+			database: { url },
 			http: { publicUrl: ORIGIN, socketPath: join(dataDir, "app.sock") },
 			model: "faux/faux-1",
 			effortPolicy: () => ({ fixed: "off" }),
@@ -173,6 +233,25 @@ export async function managedWeb(enabled = true) {
 						return contribution;
 					},
 				},
+				{
+					name: "approval-test-gate",
+					requires: [WEB_APP],
+					setup({ services }) {
+						const app = services.get(WEB_APP);
+						app.registerStep({
+							id: "ready",
+							label: "Ready",
+							open: { page: "ready" },
+							required: true,
+							done: async (viewer) => viewer.principalId !== state.gated,
+						});
+						gate = (id) => {
+							state.gated = id;
+							app.onboarding.changed(id);
+						};
+						return {};
+					},
+				},
 			],
 		},
 		{
@@ -181,23 +260,50 @@ export async function managedWeb(enabled = true) {
 			scheduleApprovals: { firings: true },
 		},
 	);
-	const host = new Roundtable(defined.options, defined.plugins);
+	// Defer the real scheduler's first tick until the team and faux provider are ready.
+	let start: (() => void | Promise<void>) | undefined;
+	const host = new Roundtable(
+		defined.options,
+		defined.plugins.map((plugin) =>
+			plugin.name !== "schedules"
+				? plugin
+				: {
+						...plugin,
+						async setup(input) {
+							const contribution = await plugin.setup(input);
+							const services = contribution.services?.map((service) => {
+								if (service.name !== "scheduler") return service;
+								start = service.start?.bind(service);
+								return { ...service, start: undefined };
+							});
+							return { ...contribution, services };
+						},
+					},
+		),
+	);
 	const sockets = new Set<RouteSocket<AppSocket>>();
 	const close = async () => {
 		for (const socket of sockets) socket.close();
 		await host.shutdown("test");
-		rmSync(dataDir, { recursive: true, force: true });
 	};
 	try {
 		await host.run();
 		const agents = context.services.get(AGENTS);
 		const runtime = agents.runtime;
 		const run = runtime.runTurn.bind(runtime);
-		runtime.runTurn = (input) => {
+		let started = Promise.withResolvers<void>();
+		runtime.runTurn = async (input) => {
+			started.resolve();
 			state.turns++;
-			return run(input);
+			const result = await run(input);
+			await state.settle();
+			return result;
 		};
+		const sql = context.database();
 		const surface = need(context.surfaces.of(single));
+		if (!(surface instanceof AppSurface))
+			throw new Error("missing Web surface");
+		const managed = surface.managed;
 		const api = need(runtime.managedApprovals);
 		const deadline = Date.now() + 5000;
 		while (!agents.directory.agent("robin") && Date.now() < deadline)
@@ -235,7 +341,20 @@ export async function managedWeb(enabled = true) {
 			await ready.promise;
 			const send = async (frame: object) =>
 				route.message(socket, JSON.stringify(frame));
+			const visit = <T>(use: (proof: ManagedAdmission) => Promise<T>) =>
+				need(managed).withAdmission(
+					{
+						who: { ...viewerOfSocket(socket.data), actor: socket.data.actor },
+						...cardLogin(socket.data),
+					},
+					use,
+				);
 			return {
+				visit,
+				list: () => visit((p) => api.list(p)),
+				read: (ref: string) => visit((p) => api.read(p, ref)),
+				stop: (prompt: string, room: string = single) =>
+					send({ type: "approval_stop", prompt, room }),
 				socket,
 				frames,
 				send,
@@ -258,15 +377,46 @@ export async function managedWeb(enabled = true) {
 			script(
 				...(room === group ? ["@robin over to you", "Waiting."] : ["Waiting."]),
 			);
+			started = Promise.withResolvers<void>();
 			await client.send({
 				type: "send",
 				room,
 				id: crypto.randomUUID(),
 				text: room === group ? "@finch please deliver" : "please deliver",
 			});
+			await started.promise;
 			await context.queue.run(room, async () => {});
 		}
+		async function fire() {
+			const schedules = context.services.get(SCHEDULES);
+			const now = new Date();
+			const schedule = await schedules.create({
+				channel: single,
+				target: "owner",
+				title: "Daily",
+				prompt: "please deliver",
+				createdById: ADA_DISCORD,
+				createdByName: "Ada",
+				createdTier: "owner",
+				nextRun: now,
+				recurrence: {
+					kind: "every",
+					startDate: now.toISOString().slice(0, 10),
+					time: "00:00",
+					everyDays: 1,
+				},
+			});
+			script("Waiting.");
+			started = Promise.withResolvers<void>();
+			await need(start)();
+			await started.promise;
+			await context.queue.run(single, async () => {});
+			return { schedule, schedules };
+		}
 		return {
+			fire,
+			gate,
+			sql,
 			context,
 			agents,
 			runtime,
