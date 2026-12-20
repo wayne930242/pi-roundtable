@@ -145,10 +145,15 @@ export async function answerApprovalProbe(base: URL, event: MessageEvent) {
 		!state.approvals
 	)
 		return port.close();
-	const timer = setTimeout(() => port.close(), 2000);
+	const close = () => {
+		// Some runtimes drain queued messages synchronously during close().
+		port.onmessage = null;
+		port.close();
+	};
+	const timer = setTimeout(close, 2000);
 	port.onmessage = ({ data }) => {
 		clearTimeout(timer);
-		port.close();
+		close();
 		if (data?.type === "roundtable:approval" && current())
 			notificationTap(base, data);
 	};
