@@ -343,6 +343,77 @@ describeDb("Web origin on the registered managed runtime", () => {
 			},
 		);
 	}
+	for (const choice of ["approve", "decline"] as const)
+		example(
+			`receipt exclusion hides the entire ${choice} result without changing the decision`,
+			async (h) => {
+				const actor = await h.open("owner2");
+				await h.issue();
+				const op = await only(h);
+				await actor.press(need(op.prompt), choice === "approve");
+				await drain(h);
+				const receipt = need(await actor.read(op.ref));
+				expect(receipt).toMatchObject({
+					ref: op.ref,
+					phase: choice === "approve" ? "succeeded" : "declined",
+					decision: { choice },
+				});
+				h.state.excluded = true;
+				expect(await actor.read(op.ref)).toBeUndefined();
+				h.state.excluded = false;
+				expect(await actor.read(op.ref)).toEqual(receipt);
+				expect(await actor.list()).toEqual([]);
+				expect([h.effects.length, h.state.declines]).toEqual(
+					choice === "approve" ? [1, 0] : [0, 1],
+				);
+			},
+		);
+	example(
+		"receipt exclusion takes effect during the final audience lookup",
+		async (h) => {
+			const actor = await h.open("owner2");
+			await h.issue();
+			const op = await only(h);
+			await actor.press(need(op.prompt));
+			await drain(h);
+			expect((await actor.read(op.ref))?.phase).toBe("succeeded");
+			const lookup = barrier();
+			h.state.audience = lookup.wait;
+			const reading = actor.read(op.ref);
+			await lookup.reached;
+			h.state.excluded = true;
+			lookup.release();
+			expect(await reading).toBeUndefined();
+			expect(h.effects).toHaveLength(1);
+		},
+	);
+	example(
+		"receipt exclusion hides a running target but does not revoke its exact Stop",
+		async (h) => {
+			const actor = await h.open("owner2");
+			await h.issue();
+			const op = await only(h);
+			const prompt = need(op.prompt);
+			const active = barrier();
+			h.state.effect = active.wait;
+			await actor.press(prompt);
+			await active.reached;
+			try {
+				const signal = need(h.effects[0]?.signal);
+				expect((await actor.read(op.ref))?.target).toBe(need(op.target));
+				h.state.excluded = true;
+				const hidden = await actor.read(op.ref);
+				expect(signal.aborted).toBe(false);
+				await actor.stop(prompt);
+				expect(signal.aborted).toBe(true);
+				expect(hidden).toBeUndefined();
+			} finally {
+				active.release();
+				await drain(h);
+			}
+			expect(h.effects).toHaveLength(1);
+		},
+	);
 	example(
 		"a room rename leaves the authorized original receipt readable, not spendable",
 		async (h) => {

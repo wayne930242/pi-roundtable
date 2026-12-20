@@ -105,6 +105,7 @@ async function boot(enabled: boolean, dataDir: string, url: string) {
 		turns: 0,
 		gated: "",
 		excluded: false,
+		audience: async () => {},
 		settle: async () => {},
 		supersede: new AbortController(),
 		speakerOnly: false,
@@ -151,7 +152,10 @@ async function boot(enabled: boolean, dataDir: string, url: string) {
 				state.declines++;
 			},
 		}),
-		approvers: async () => [],
+		approvers: async () => {
+			await state.audience();
+			return [];
+		},
 		run: async (_, turn) => {
 			effects.push(turn);
 			await state.effect(turn);
