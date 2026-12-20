@@ -17,6 +17,8 @@ let target: string | undefined;
 export interface WaitingView {
 	owner: string | undefined;
 	scope?: WaitingScope | undefined;
+	/** Only a room chip can bring a native question back in this surface. */
+	scroller?: WeakRef<HTMLElement>;
 	selection?: {
 		ref: string | undefined;
 		generation?: string;
@@ -122,7 +124,12 @@ export function openWaiting(
 					: [],
 			),
 		);
-		return present({ owner, scope, choices });
+		return present({
+			owner,
+			scope,
+			choices,
+			...(root && { scroller: new WeakRef(root) }),
+		});
 	}
 	if (only.kind === "approval") {
 		const {
@@ -151,7 +158,9 @@ export function openWaiting(
 			)
 		)
 			return;
-		if (root && showCard(root, id)) return;
+		// A lost chip is not a request to navigate from the global list.
+		if (root !== undefined && (!root?.isConnected || showCard(root, id)))
+			return;
 		target = id;
 		emit();
 		navigate("room", card.room);

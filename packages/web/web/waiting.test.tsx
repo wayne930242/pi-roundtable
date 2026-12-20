@@ -138,6 +138,7 @@ const closeAll = () => {
 		store.dispatch({ type: "prompt_closed", prompt: id, outcome: "approved" });
 };
 beforeEach(() => {
+	setRouting(undefined);
 	closeAll();
 	window.innerWidth = 390;
 	window.location.hash = "#/rooms";
@@ -306,6 +307,131 @@ test("in a room a waiting card out of view shows a chip that brings it back", as
 		expect(chip()).toBeNull();
 	} finally {
 		history.mockRestore();
+	}
+});
+
+for (const mount of [undefined, "/console"])
+	for (const wanted of ["parent", "thread"])
+		test(`chip picker brings the ${wanted} question into the original ${mount ?? "hash"} conversation`, async () => {
+			setRouting(mount);
+			const url = `${mount ?? "/#"}/room/${encodeURIComponent(SCOUT)}?draft=keep`;
+			history.replaceState({ rtWork: "work" }, "", url);
+			const start = location.href;
+			const messages = spyOn(api, "messages").mockResolvedValue({
+				messages: [said(SCOUT, 1), said(SCOUT, 2)],
+				more: false,
+				cards: [],
+			});
+			const upload = spyOn(api, "upload").mockResolvedValue({
+				id: "proof",
+				name: "notes.txt",
+				type: "text/plain",
+				size: 5,
+			});
+			try {
+				await open(SCOUT, "parent", "Same room question");
+				await open(THREAD, "thread", "Thread question");
+				await page.render(
+					<ConfigContext.Provider value={config}>
+						<RoomPage roomKey={SCOUT} />
+						<WaitingSheetHost />
+					</ConfigContext.Provider>,
+				);
+				await page.act(() => settle(120));
+				const root = page.container.querySelector(".room-scroll");
+				const draft = page.container.querySelector("textarea");
+				const file = page.container.querySelector('input[type="file"]');
+				if (!root || !draft || !file) throw new Error("Missing conversation");
+				await page.act(() => {
+					Object.getOwnPropertyDescriptor(
+						Object.getPrototypeOf(draft),
+						"value",
+					)?.set?.call(draft, "Still editing");
+					draft.dispatchEvent(new Event("input", { bubbles: true }));
+					Object.defineProperty(file, "files", {
+						value: [new File(["notes"], "notes.txt")],
+					});
+					file.dispatchEvent(new Event("change", { bubbles: true }));
+				});
+				const attachment = page.container.querySelector(
+					'.attached-chip[data-state="ready"]',
+				);
+				expect(attachment?.textContent).toContain("notes.txt");
+				const slot = root.querySelector<HTMLElement>(`[data-card="${wanted}"]`);
+				if (!slot) throw new Error("Missing question");
+				const scrolls: ScrollIntoViewOptions[] = [];
+				Reflect.set(slot, "scrollIntoView", (opts: ScrollIntoViewOptions) =>
+					scrolls.push(opts),
+				);
+				await page.act(() => {
+					report(true);
+					reportOf(slot, false);
+				});
+				currentTarget = wanted;
+				await page.click(page.container.querySelector("button.waiting-chip"));
+				const rows = document.querySelectorAll(
+					"dialog[open] .waiting-list button",
+				);
+				expect(rows).toHaveLength(2);
+				await page.click(rows[wanted === "parent" ? 0 : 1] ?? null);
+				await page.act(() => settle());
+				expect(document.querySelector("dialog[open]")).toBeNull();
+				expect(currentRoute()).toEqual({ pane: "room", key: SCOUT });
+				expect(history.state).toEqual({ rtWork: "work" });
+				expect(location.href).toBe(start);
+				expect(scrolls).toMatchObject([{ block: "center" }]);
+				expect(slot.hasAttribute("data-lit")).toBe(true);
+				expect(document.activeElement === slot.querySelector(".prompt")).toBe(
+					true,
+				);
+				expect(page.container.querySelector("textarea") === draft).toBe(true);
+				expect(draft.value).toBe("Still editing");
+				expect(
+					page.container.querySelector('.attached-chip[data-state="ready"]') ===
+						attachment,
+				).toBe(true);
+			} finally {
+				upload.mockRestore();
+				messages.mockRestore();
+			}
+		});
+
+test("a picker from a detached scroller cannot light its old card or redirect a different surface", async () => {
+	history.replaceState(
+		{ rtWork: "work" },
+		"",
+		`/#/room/${encodeURIComponent(SCOUT)}`,
+	);
+	const messages = spyOn(api, "messages").mockResolvedValue({
+		messages: [],
+		more: false,
+		cards: [],
+	});
+	try {
+		await open(SCOUT, "native", "First");
+		await open(THREAD, "child", "Child");
+		const surface = (shown: boolean) => (
+			<ConfigContext.Provider value={config}>
+				{shown && <RoomPage roomKey={SCOUT} />}
+				<WaitingSheetHost />
+			</ConfigContext.Provider>
+		);
+		await page.render(surface(true));
+		await page.act(() => settle(120));
+		const slot = page.container.querySelector('[data-card="child"]');
+		expect(slot?.isConnected).toBe(true);
+		await page.click(page.container.querySelector("button.waiting-chip"));
+		await page.render(surface(false));
+		expect(slot?.isConnected).toBe(false);
+		currentTarget = "child";
+		await page.click(
+			document.querySelectorAll("dialog[open] .waiting-list button")[1] ?? null,
+		);
+		await page.act(() => settle());
+		expect(slot?.hasAttribute("data-lit")).toBe(false);
+		expect(currentRoute()).toEqual({ pane: "room", key: SCOUT });
+	} finally {
+		messages.mockRestore();
 	}
 });
 

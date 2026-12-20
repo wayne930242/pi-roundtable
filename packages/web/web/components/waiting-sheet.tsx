@@ -197,7 +197,13 @@ function Picker({ rows, view }: { rows: WaitingEntry[]; view: WaitingView }) {
 					<li key={`${row.kind}:${row.id}`}>
 						<button
 							type="button"
-							onClick={() => openWaiting([row], view.scope)}
+							onClick={() =>
+								openWaiting(
+									[row],
+									view.scope,
+									view.scroller ? (view.scroller.deref() ?? null) : undefined,
+								)
+							}
 						>
 							<strong>
 								{row.kind === "approval"
