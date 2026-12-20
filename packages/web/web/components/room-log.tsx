@@ -201,7 +201,7 @@ export function RoomLog(props: {
 								className="slot"
 								data-approval-slot=""
 								data-card={row.item.prompt}
-								key={`approval:${row.item.approval.ref}`}
+								key={`approval:${row.item.ref}`}
 							>
 								<ExactApprovalCard
 									card={row.item.approval}

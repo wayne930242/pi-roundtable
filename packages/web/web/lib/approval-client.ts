@@ -16,6 +16,7 @@ import {
 	isOpen,
 	nativeAnswer,
 	originalPrompt,
+	recheckOpen,
 	removeOpen,
 	sourceRoom,
 } from "./approval-index.ts";
@@ -123,7 +124,7 @@ export class ApprovalClient {
 		const index = this.state().approvals;
 		if (index?.byPrompt.has(prompt)) {
 			this.#reads++;
-			this.#show(removeOpen(index, (card) => originalPrompt(card) === prompt));
+			this.#show(recheckOpen(index, (card) => originalPrompt(card) === prompt));
 		}
 		this.refresh();
 	}
@@ -237,7 +238,7 @@ export class ApprovalClient {
 			// Keep the existing expiry timer until this batch publishes its snapshot.
 			const held = this.state().approvals;
 			if (held)
-				this.publish(removeOpen(held, (card) => !next.byRef.has(card.ref)));
+				this.publish(recheckOpen(held, (card) => !next.byRef.has(card.ref)));
 			if (!current()) return;
 			for (const card of next.open) {
 				missing.delete(card.ref);

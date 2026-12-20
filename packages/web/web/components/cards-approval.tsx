@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useCallback, useContext, useRef } from "react";
 import type {
 	ApprovalDetail,
 	PromptApproval,
@@ -33,7 +33,7 @@ export function ApprovalCard({
 	const { sent, send } = useAnswering(card);
 	const index = useSelector((state) => state.approvals);
 	const exact = index?.byPrompt.get(frame.id);
-	if (exact)
+	if (exact || index?.checkingPrompts?.has(frame.id))
 		return (
 			<ExactApprovalCard card={exact} timeZone={timeZone} slot={frame.id} />
 		);
@@ -156,7 +156,8 @@ export function ExactApprovalCard({
 	slot,
 	dialog,
 }: {
-	card: ApprovalDetail;
+	/** Only an invalidated inline slot can have a position without a detail. */
+	card: ApprovalDetail | undefined;
 	timeZone: string;
 	dialog?: boolean;
 	/** Only an existing room slot can supply its original wording after the operation ends. */
@@ -169,8 +170,32 @@ export function ExactApprovalCard({
 		(state) => (slot ? state.cards[slot]?.frame : undefined),
 		slot,
 	);
-	if (index?.byRef.get(card.ref) !== card) return null;
+	// Ref cleanup runs before React detaches the article. Measure once, including
+	// any expanded details, without retaining the article or its contents.
+	const height = useRef(0);
+	const measure = useCallback((node: HTMLElement | null) => {
+		if (node)
+			return () => {
+				height.current = node.getBoundingClientRect().height;
+			};
+	}, []);
+	if (!index || (card && index.byRef.get(card.ref) !== card)) return null;
 	installApprovalStyle();
+	if (!card || index.verifying?.has(card.ref)) {
+		if (dialog) return null;
+		return (
+			<article
+				key="checking"
+				className="prompt prompt-action exact-approval"
+				inert
+				ref={(node) => {
+					if (node && height.current) node.style.height = `${height.current}px`;
+				}}
+			>
+				{t("Loading…")}
+			</article>
+		);
+	}
 	const active = isOpen(card);
 	const source = approvalSource(card, rooms, tasks);
 	const view = card.kind === "live" && card.revision === 2 ? undefined : card;
@@ -190,6 +215,7 @@ export function ExactApprovalCard({
 	const date = active ? card.expiresAt : status.at;
 	return (
 		<article
+			ref={measure}
 			className="prompt prompt-action exact-approval"
 			data-approval={card.ref}
 			data-ended={active ? undefined : "true"}

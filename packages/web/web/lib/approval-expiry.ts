@@ -1,4 +1,4 @@
-import { type ApprovalIndex, removeOpen } from "./approval-index.ts";
+import { type ApprovalIndex, recheckOpen } from "./approval-index.ts";
 
 /** The earliest deadline invalidates local controls before the next read. */
 export function scheduleExpiry(
@@ -14,7 +14,7 @@ export function scheduleExpiry(
 			const held = current();
 			if (held)
 				show(
-					removeOpen(held, (card) => Date.parse(card.expiresAt) <= Date.now()),
+					recheckOpen(held, (card) => Date.parse(card.expiresAt) <= Date.now()),
 				);
 			refresh();
 		},

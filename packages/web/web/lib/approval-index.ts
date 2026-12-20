@@ -35,6 +35,8 @@ export interface ApprovalIndex {
 	open: readonly Approval[];
 	/** Only cards first seen waiting here. An old notification may open a receipt, not insert it. */
 	inline: ReadonlyMap<string, number>;
+	/** While inline has a position but no detail, suppress the matching native fallback too. */
+	checkingPrompts?: ReadonlyMap<string, string>;
 	pending: ReadonlySet<string>;
 	/** An absent projection is inconclusive until the exact lookup settles. */
 	misses?: ReadonlyMap<string, "missing" | "retrying">;
@@ -81,6 +83,21 @@ export function removeOpen(
 		),
 		inline: new Map([...index.inline].filter(([ref]) => !refs.has(ref))),
 	};
+}
+
+/** A fresh list, native close or deadline invalidates the operation immediately.
+ * Retain only the timeline position and opaque slot binding until the batch settles. */
+export function recheckOpen(
+	index: ApprovalIndex,
+	remove: (card: Approval) => boolean,
+): ApprovalIndex {
+	const next = removeOpen(index, remove);
+	if (next === index) return index;
+	const checkingPrompts = new Map(index.checkingPrompts);
+	for (const [prompt, card] of index.byPrompt) {
+		if (!next.byRef.has(card.ref)) checkingPrompts.set(prompt, card.ref);
+	}
+	return { ...next, inline: index.inline, checkingPrompts };
 }
 
 export type TaskScope = Pick<

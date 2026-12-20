@@ -4,7 +4,12 @@ import type { ChatItem } from "./task-status.ts";
 
 export type PrimaryItem =
 	| ChatItem
-	| { kind: "approval"; approval: ApprovalDetail; prompt?: string };
+	| {
+			kind: "approval";
+			ref: string;
+			approval: ApprovalDetail | undefined;
+			prompt?: string;
+	  };
 
 /** A projection takes the place of its original slot, including one carried up from a child.
  * Keep the slot's id for visibility tracking, never use it as an operation reference. */
@@ -13,27 +18,33 @@ export function withApprovals(
 	index?: ApprovalIndex,
 ): PrimaryItem[] {
 	if (!index?.inline.size) return items;
-	const time = (card: ApprovalDetail) => index.inline.get(card.ref) ?? Infinity;
 	const slots = new Map<string, string>();
 	const rest = items.filter((item) => {
 		if (item.kind !== "card" || item.card.frame.kind !== "approval")
 			return true;
-		const card = index.byPrompt.get(item.id);
-		if (!card || !index.inline.has(card.ref)) return true;
-		slots.set(card.ref, item.id);
+		const ref =
+			index.byPrompt.get(item.id)?.ref ?? index.checkingPrompts?.get(item.id);
+		if (!ref || !index.inline.has(ref)) return true;
+		slots.set(ref, item.id);
 		return false;
 	});
-	const cards = [...index.byRef.values()]
-		.filter((card) => index.inline.has(card.ref))
-		.sort((a, b) => time(a) - time(b) || a.ref.localeCompare(b.ref));
+	const cards = [...index.inline].sort(
+		([a, first], [b, second]) => first - second || a.localeCompare(b),
+	);
 	const result: PrimaryItem[] = [];
 	let next = 0;
 	const before = (at: number) => {
-		let approval = cards[next];
-		while (approval && time(approval) < at) {
-			const prompt = slots.get(approval.ref);
-			result.push({ kind: "approval", approval, ...(prompt && { prompt }) });
-			approval = cards[++next];
+		let slot = cards[next];
+		while (slot && slot[1] < at) {
+			const [ref] = slot;
+			const prompt = slots.get(ref);
+			result.push({
+				kind: "approval",
+				ref,
+				approval: index.byRef.get(ref),
+				...(prompt && { prompt }),
+			});
+			slot = cards[++next];
 		}
 	};
 	for (const item of rest) {

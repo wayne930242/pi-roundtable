@@ -29,11 +29,27 @@ export class ReceiptChecks {
 
 	/** Do not wait for unrelated reads to finish before withdrawing this dialog. */
 	deny(ref: string, held: ApprovalIndex | undefined) {
-		if (!held || !this.#watched.has(ref)) return;
+		if (!held) return;
+		const watched = this.#watched.has(ref);
+		if (!watched && !held.inline.has(ref)) return;
 		this.#denied.add(ref);
 		const misses = new Map(held.misses);
-		misses.set(ref, "missing");
-		return { ...held, misses };
+		if (watched) misses.set(ref, "missing");
+		const inline = new Map(held.inline);
+		inline.delete(ref);
+		return {
+			...held,
+			misses,
+			inline,
+			checkingPrompts: new Map(
+				[...(held.checkingPrompts ?? [])].filter(([, id]) => id !== ref),
+			),
+			open: held.open.filter((card) => card.ref !== ref),
+			byRef: new Map([...held.byRef].filter(([id]) => id !== ref)),
+			byPrompt: new Map(
+				[...held.byPrompt].filter(([, card]) => card.ref !== ref),
+			),
+		};
 	}
 
 	settle(
