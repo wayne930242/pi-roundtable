@@ -54,6 +54,10 @@ dialog.sheet:has(.waiting-content) .sheet-body { padding: var(--space-4); }
  color: var(--muted); font-size: var(--text-xs); }
 .approval-next button { margin-inline-start: auto; color: var(--accent-ink); min-width: 0; max-width: 100%; }
 .approval-next button svg { flex: none; }
+.waiting-action, .approval-next button span {
+ min-width: 0; max-width: 100%; overflow-wrap: anywhere; overflow: hidden;
+ display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
 .waiting-list { list-style: none; padding: 0; margin: 0; }
 .waiting-list button { display: grid; width: 100%; justify-items: start; justify-content: stretch;
  text-align: start; color: inherit; background: transparent; border: none; white-space: normal; overflow-wrap: anywhere; }

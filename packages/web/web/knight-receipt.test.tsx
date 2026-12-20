@@ -76,6 +76,7 @@ let page: TestPage;
 let restore: () => void;
 let list: () => Response | Promise<Response>;
 let detail: () => Response | Promise<Response>;
+let otherDetail: () => Response | Promise<Response>;
 let post: () => Response | Promise<Response>;
 const reads: string[] = [];
 const writes: { path: string; body: unknown }[] = [];
@@ -137,7 +138,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
 	reads.length = writes.length = 0;
-	detail = post = missing;
+	detail = otherDetail = post = missing;
 	const get = spyOn(globalThis, "fetch").mockImplementation((async (
 		url,
 		init,
@@ -149,7 +150,7 @@ beforeEach(() => {
 		}
 		reads.push(path);
 		if (path === "api/approvals") return list();
-		return path === `api/approvals/${notice.ref}` ? detail() : missing();
+		return path === `api/approvals/${notice.ref}` ? detail() : otherDetail();
 	}) as typeof fetch);
 	restore = () => get.mockRestore();
 });
@@ -201,6 +202,41 @@ test("the phone picker and switch use authorized action text, not the common tit
 	expect(next?.textContent).not.toContain("private-");
 	await page.click(next);
 	expect(selected()).toBe(handout.ref);
+	expect(writes).toEqual([]);
+});
+
+test("an ordinary approval uses its readable action but a question keeps its title", async () => {
+	await open(notice, handout);
+	const ordinary = operation("Publish minutes");
+	list = () => {
+		const next = snapshot(notice, handout);
+		next.native.push({
+			prompt: ordinary.prompt,
+			kind: "ordinary",
+			canDecide: true,
+		});
+		return Response.json(next);
+	};
+	await page.act(() => {
+		store.dispatch({ type: "prompt", room, prompt: ordinary.frame });
+		store.dispatch({
+			type: "prompt",
+			room,
+			prompt: {
+				kind: "ask",
+				id: "question",
+				title: "Which room?",
+				question: "Choose a room",
+				options: [],
+				multi: false,
+				allowOther: true,
+			},
+		});
+	});
+	const labels = rows().map((el) => el.querySelector("strong")?.textContent);
+	expect(labels).toContain("Which room?");
+	expect(labels).toContain("Publish minutes");
+	expect(dialog()?.textContent).not.toContain("private-input");
 	expect(writes).toEqual([]);
 });
 
@@ -264,6 +300,7 @@ for (const [button, outcome, label] of [
 		try {
 			if (button) await press(button);
 			await closed(outcome);
+			if (observer.takeRecords().length) seen.push(heading());
 			concealed("Loading…");
 			expect(find(".waiting-chip")).toBeNull();
 			if (button) {
@@ -296,6 +333,7 @@ for (const [button, outcome, label] of [
 			expect(heading()).toBe(label);
 			expect(selected()).toBe(notice.ref);
 			expect(find("dialog .actions button")).toBeNull();
+			expect(seen).toContain("Loading…");
 			expect(seen).not.toContain("No longer available");
 			expect(writes).toHaveLength(button ? 1 : 0);
 			if (button)
@@ -325,6 +363,28 @@ test("a fresh list missing the selection hides its controls while a competing re
 	expect(heading()).toBe("Approved");
 	expect(selected()).toBe(notice.ref);
 	expect(find(".approval-next")).toBeNull();
+	expect(writes).toEqual([]);
+});
+
+test("a denied selection does not keep loading behind an unrelated slow receipt", async () => {
+	await open(notice, handout);
+	const index = [notice.ref, handout.ref].sort().indexOf(notice.ref);
+	await page.click(rows()[index] ?? null);
+	const check = Promise.withResolvers<Response>();
+	const held = Promise.withResolvers<Response>();
+	list = empty;
+	detail = () => check.promise;
+	otherDetail = () => held.promise;
+	try {
+		await closed("declined");
+		expect(reads).toContain(`api/approvals/${handout.ref}`);
+		concealed("Loading…");
+		await page.act(() => check.resolve(missing()));
+		concealed("No longer available");
+	} finally {
+		await page.act(() => held.resolve(new Response(null, { status: 503 })));
+	}
+	concealed("No longer available");
 	expect(writes).toEqual([]);
 });
 

@@ -7,6 +7,7 @@ import {
 	type StopReceipt,
 } from "../../src/api-types.ts";
 import { ApiFailure, request } from "./api.ts";
+import { ReceiptChecks, temporary } from "./approval-batch.ts";
 import { ApprovalBook, validRef } from "./approval-book.ts";
 import {
 	type ApprovalIndex,
@@ -191,7 +192,7 @@ export class ApprovalClient {
 		}
 		const pending = new Set(this.#pending);
 		for (const ref of this.#verify) pending.add(`stop:${ref}`);
-		this.publish({ ...next, pending });
+		this.publish({ ...next, pending, verifying: new Set(this.#verify) });
 	}
 	/** Pin a dialog's exact locator, even before a cold start has received its first list. */
 	watch(ref: string) {
@@ -241,6 +242,13 @@ export class ApprovalClient {
 				...this.#recent,
 				...this.#watch.keys(),
 			]);
+			const lookups = new ReceiptChecks(this.#watch.keys(), next, this.#verify);
+			// An omitted open card cannot be answered while we fetch its receipt.
+			// Keep the existing expiry timer until this batch publishes its snapshot.
+			const held = this.state().approvals;
+			if (held)
+				this.publish(removeOpen(held, (card) => !next.byRef.has(card.ref)));
+			if (!current()) return;
 			for (const card of next.open) {
 				missing.delete(card.ref);
 				this.#follow.add(card.ref);
@@ -267,6 +275,9 @@ export class ApprovalClient {
 						}
 					}
 					this.#follow.delete(ref);
+					const refusal = lookups.deny(ref, this.state().approvals);
+					if (refusal) this.publish(refusal);
+					if (!current()) return;
 					this.#recent.delete(ref);
 				}),
 			);
@@ -296,6 +307,7 @@ export class ApprovalClient {
 				this.#verify.delete(ref);
 				next = receipt;
 			}
+			next.misses = lookups.settle(missing, confirmed, next);
 			this.#show(next);
 			if (retry) later();
 			else this.#delay = 1000;
@@ -448,13 +460,4 @@ export class ApprovalClient {
 			}
 		}
 	}
-}
-function temporary(error: unknown) {
-	return (
-		!(error instanceof ApiFailure) ||
-		!error.status ||
-		error.status >= 500 ||
-		error.status === 408 ||
-		error.status === 429
-	);
 }

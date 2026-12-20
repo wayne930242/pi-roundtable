@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { useSelector } from "../lib/app-store.ts";
-import type { Approval, WaitingEntry } from "../lib/approval-index.ts";
+import { validRef } from "../lib/approval-book.ts";
+import type { WaitingEntry } from "../lib/approval-index.ts";
 import {
 	approvalSource,
 	approvalStatus,
@@ -21,12 +22,21 @@ import { ExactApprovalCard } from "./cards-approval.tsx";
 import { Icon } from "./icons.tsx";
 import { Sheet } from "./sheet.tsx";
 
-function titleOf(card: Approval) {
-	return (
-		card.frame?.title ||
-		(card.kind === "managed" && card.message) ||
-		t("Awaiting approval")
-	);
+function titleOf(row: WaitingEntry) {
+	const frame = row.kind === "approval" ? row.approval.frame : row.card.frame;
+	if (frame && frame.kind !== "approval") return frame.title;
+	let label = frame?.approval?.action.trim() || frame?.title.trim();
+	// Without a Web frame use only the action heading or a plain summary.
+	// The rest of a managed message can include the tool and all its arguments.
+	if (!label && row.kind === "approval" && row.approval.kind === "managed") {
+		const [line, more] = row.approval.message.split(/[\r\n]/, 2);
+		label =
+			line?.trim().match(/^\*\*(.+)\*\*$/)?.[1] ||
+			(more === undefined ? line?.trim() : undefined);
+	}
+	const text = (label || t("Awaiting approval")).replace(/\s+/g, " ");
+	const points = Array.from(text);
+	return points.length > 80 ? `${points.slice(0, 79).join("")}…` : text;
 }
 
 export function WaitingSheetHost() {
@@ -45,11 +55,20 @@ function WaitingSheet({ view }: { view: WaitingView }) {
 	const { selection, scope } = view;
 	const rows = useWaiting(scope);
 	const detail = useApproval(selection?.ref, selection?.generation);
-	const status = useSelector((state) =>
-		state.forbidden || state.gate?.length ? undefined : state.approvals?.status,
+	const index = useSelector((state) =>
+		state.forbidden || state.gate?.length ? undefined : state.approvals,
 	);
-	const checking = !!detail && selection?.beforeRefresh?.deref() === detail;
-	const card = status === "ready" && !checking ? detail : undefined;
+	const ref = selection?.ref;
+	const miss = ref && index?.misses?.get(ref);
+	const status = miss === "retrying" ? "unavailable" : index?.status;
+	const checking =
+		ref &&
+		validRef(ref) &&
+		!miss &&
+		(!index?.byRef.has(ref) ||
+			index.verifying?.has(ref) ||
+			(!!detail && selection.beforeRefresh?.deref() === detail));
+	const card = status === "ready" && !checking && !miss ? detail : undefined;
 	const wording = useSelector(
 		(state) => {
 			const slot = selection?.prompt;
@@ -88,7 +107,7 @@ function WaitingSheet({ view }: { view: WaitingView }) {
 				).label
 			: status === "unavailable"
 				? t("Reconnecting…")
-				: status === "checking" || checking
+				: status === "checking" || (status === "ready" && checking)
 					? t("Loading…")
 					: t("No longer available");
 	const others =
@@ -149,7 +168,11 @@ function WaitingSheet({ view }: { view: WaitingView }) {
 												key={row.id}
 												onClick={() => openWaiting([row], scope)}
 											>
-												{t("View “{title}”", { title: titleOf(row.approval) })}
+												<span>
+													{t("View “{title}”", {
+														title: titleOf(row),
+													})}
+												</span>
 												<Icon name="chevron" size={16} />
 											</button>
 										),
@@ -201,10 +224,14 @@ function Picker({ rows, view }: { rows: WaitingEntry[]; view: WaitingView }) {
 								)
 							}
 						>
-							<strong>
-								{row.kind === "approval"
-									? titleOf(row.approval)
-									: row.card.frame.title}
+							<strong
+								className={
+									row.kind === "approval" || row.card.frame.kind === "approval"
+										? "waiting-action"
+										: undefined
+								}
+							>
+								{titleOf(row)}
 							</strong>
 							<span className="meta">
 								{source}

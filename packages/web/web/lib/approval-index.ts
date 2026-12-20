@@ -36,6 +36,10 @@ export interface ApprovalIndex {
 	/** Only cards first seen waiting here. An old notification may open a receipt, not insert it. */
 	inline: ReadonlyMap<string, number>;
 	pending: ReadonlySet<string>;
+	/** An absent projection is inconclusive until the exact lookup settles. */
+	misses?: ReadonlyMap<string, "missing" | "retrying">;
+	/** A write needs a read-back, distinct from an outstanding decision or Stop. */
+	verifying?: ReadonlySet<string>;
 }
 export function emptyIndex(status: ApprovalIndex["status"]): ApprovalIndex {
 	return {
@@ -155,6 +159,7 @@ export function waitingIndex(
 	}
 	if (!approvals) return rows;
 	for (const approval of approvals.open) {
+		if (approvals.verifying?.has(approval.ref)) continue;
 		if (scope && !inScope(state, approval, scope)) continue;
 		const prompt = originalPrompt(approval);
 		rows.push({
