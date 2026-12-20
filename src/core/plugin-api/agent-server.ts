@@ -5,6 +5,7 @@ import type { PendingConfirmation } from "../domain/conversation.ts";
 import type { IdentityRef } from "../identity/principal-store.ts";
 import type { AgentWorkspace, AvatarStudio } from "./agent-assets.ts";
 import type { AgentDirectory } from "./agent-directory.ts";
+import type { ManagedCall } from "./managed-approvals.ts";
 import type { AgentTeam } from "./services.ts";
 
 /** What the agent server builds, for the plugins set up after it. */
@@ -87,6 +88,18 @@ export interface AgentServer {
 			} | null;
 		},
 	): Promise<boolean>;
+	/** Pin the active room and any seat on this transaction, including the team's
+	 * real session key and tool selection. Not a viewer or speaker grant. */
+	approvalSeat?(
+		tx: TransactionSQL,
+		call: ManagedCall,
+	): Promise<
+		| {
+				generation: string;
+				current(): boolean;
+		  }
+		| undefined
+	>;
 	/** The runtime every agent-server turn runs on: the same one `RUNTIME` provides. */
 	runtime: AgentRuntime;
 	/** Decides whether the owner's reply approves the actions the assistant held for them. */

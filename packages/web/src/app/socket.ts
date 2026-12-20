@@ -387,6 +387,7 @@ export class SocketRoute {
 				});
 				break;
 			case "approval":
+			case "approval_stop":
 			case "answer":
 			case "answers":
 			case "cancel":

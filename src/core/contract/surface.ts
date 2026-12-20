@@ -8,6 +8,7 @@ import type { InterimMessage, InterimPosts } from "../domain/interim.ts";
 import type { TurnProgress } from "../domain/progress.ts";
 import type { RoundProgress } from "../domain/round.ts";
 import type { ChannelKey } from "../domain/sessions.ts";
+import type { IdentityRef } from "../identity/principal-store.ts";
 import type { Speaker } from "../identity/speakers.ts";
 import type { PromptScope, Prompts } from "../interactions/prompts.ts";
 import { PluginError } from "../kernel/errors.ts";
@@ -60,8 +61,15 @@ export interface TurnApproval {
 	validateSchedule?(): Promise<boolean>;
 }
 
-export type SurfaceApprovalInput = { channel: ChannelKey; speaker: Speaker } & (
-	| { kind: "agent" | "group" }
+export type SurfaceApprovalInput = {
+	channel: ChannelKey;
+	speaker: Speaker;
+} & (
+	| {
+			kind: "agent" | "group";
+			/** Only a verified contact supplies a login. The legacy speaker ID need not be one. */
+			login?: Readonly<IdentityRef>;
+	  }
 	| {
 			kind: "schedule";
 			turnId: string;

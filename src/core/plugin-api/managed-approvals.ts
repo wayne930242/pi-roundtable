@@ -6,6 +6,7 @@ import type {
 	TurnSelection,
 } from "../domain/sessions.ts";
 import type { Speaker } from "../identity/speakers.ts";
+import type { ApprovalDetails } from "../interactions/prompts.ts";
 
 export interface ManagedRef {
 	ref: string;
@@ -148,6 +149,10 @@ export interface ManagedGrace {
 	withdraw?: AbortSignal;
 	/** Connect the native pending prompt to this exact decision and Stop, not a text resumption. */
 	published(key: ManagedRef): void;
+	/** A committed decision on this generation, not an execution result. A receipt
+	 * can arrive before the writer, in which case the actor's name is omitted.
+	 * A close alone is never an approval. */
+	decided?(choice: "approve" | "decline", by?: string): void;
 	close(): void;
 }
 
@@ -176,6 +181,16 @@ export interface ManagedSource {
 	grace?(
 		call: ManagedCall,
 		signal: AbortSignal,
+		/** Display data from the exact policy. Reserve the prompt now; present only at published(). */
+		presentation?: {
+			title: string;
+			message: string;
+			details: ApprovalDetails;
+			speakerOnly: boolean;
+			approvers?: readonly string[];
+			heldAt: number;
+			expiresAt: number;
+		},
 	): Promise<ManagedGrace | undefined>;
 	/** For a source with its own admission queue, e.g. a task. Must queue on the original
 	 * session, bind requestId to its Stop and call run only after its admission commits. */

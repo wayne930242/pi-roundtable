@@ -1,6 +1,7 @@
 import type { ChannelKey, TurnResult } from "../domain/conversation.ts";
 import type { TurnRequest } from "../domain/ports.ts";
 import { isTaskHelperChannel, isTodoChannel } from "../domain/task-channel.ts";
+import { messages } from "../i18n/index.ts";
 import type {
 	ManagedAccess,
 	ManagedBinding,
@@ -22,6 +23,7 @@ import { validOccasion } from "./managed-proofs.ts";
 import {
 	captureBinding,
 	type HoldBinding,
+	managedPresentation,
 	managedSource,
 } from "./managed-record.ts";
 import type { PersonalStage } from "./managed-reservations.ts";
@@ -309,7 +311,16 @@ export class Stage {
 									if (supersede) signals.push(supersede);
 									const signal = AbortSignal.any(signals);
 									signal.throwIfAborted();
-									return handoff(structuredClone(call), signal);
+									return handoff(
+										structuredClone(call),
+										signal,
+										structuredClone({
+											title: messages().confirmTitle(slot.asker),
+											heldAt,
+											expiresAt: expiry,
+											...managedPresentation(call, cs, evidence.policy),
+										}),
+									);
 								})
 							: undefined;
 						if (

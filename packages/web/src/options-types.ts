@@ -250,6 +250,9 @@ export interface WebConsoleOptions {
 	 * it, so changing it starts every room over.
 	 */
 	surface?: string;
+	/** Opt in to exact decisions for these registered tools in agent and group rooms.
+	 * Scheduled calls additionally require the host's verified firing support. */
+	managedApprovals?: { tools: readonly string[] };
 	/**
 	 * How long a turn waits on its approval or question card before it goes on without the answer,
 	 * in seconds; default 120, as on Discord. The card stays open for a day, and an answer given
@@ -391,6 +394,7 @@ export interface ResolvedOptions {
 		scratch: boolean;
 	};
 	surface: string;
+	managedApprovals?: WebConsoleOptions["managedApprovals"];
 	cardGraceSeconds: number;
 	uploadMaxBytes: number;
 	push: {

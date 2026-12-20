@@ -45,6 +45,7 @@ import {
 	SKILLS,
 } from "../plugin-api/services.ts";
 import { agentPromptExtension } from "../runtime/extensions/agent-prompt.ts";
+import { approvalSeat } from "./approval-seat.ts";
 import { archiveSources } from "./archive-sources.ts";
 import { agentOnly } from "./session-tool.ts";
 import { lockWorkSource, workSources } from "./work-sources.ts";
@@ -361,6 +362,7 @@ export function agentServerPlugin(
 				archiveSources: archiveSources(() => context.database(), teamId),
 				workSources: workSources(() => context.database(), teamId),
 				lockWorkSource: lockWorkSource(teamId),
+				approvalSeat: approvalSeat(built, store, places),
 				runtime: running,
 				approvals: confirmations,
 				avatars: studio,

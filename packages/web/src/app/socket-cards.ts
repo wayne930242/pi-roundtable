@@ -8,8 +8,15 @@ import type { AppSocket } from "./sockets.ts";
 
 /** Pin the waiting generation before socket authentication can cross grace. */
 export function capturePress(desk: OwnerDesk, frame: ClientFrame) {
+	if (frame.type === "approval_stop")
+		return desk.managed?.capture(frame.prompt, "stop", frame.room);
 	if (frame.type === "approval" && "liveApprovals" in desk)
-		return desk.liveApprovals?.native(frame.prompt, frame.approved);
+		return (
+			desk.managed?.capture(
+				frame.prompt,
+				frame.approved ? "approve" : "decline",
+			) ?? desk.liveApprovals?.native(frame.prompt, frame.approved)
+		);
 }
 
 export function cardLogin(connection: AppSocket): Omit<LiveAdmission, "who"> {
@@ -40,13 +47,14 @@ export async function answerCard(
 	who: Answerer,
 	frame: Extract<
 		ClientFrame,
-		{ type: "approval" | "answer" | "answers" | "cancel" }
+		{ type: "approval" | "approval_stop" | "answer" | "answers" | "cancel" }
 	>,
 	login?: Omit<LiveAdmission, "who">,
 	press = capturePress(options.desk, frame),
 ): Promise<RefusalCode | undefined> {
 	const { desk, registry } = options;
 	if (press) return login ? press({ ...login, who }) : "forbidden";
+	if (frame.type === "approval_stop") return "unknown_prompt";
 	const room = desk.roomOf(frame.prompt);
 	if (room !== undefined) {
 		if (registry.isHostRoom(room)) {

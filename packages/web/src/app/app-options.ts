@@ -37,6 +37,7 @@ export interface OwnerAppOptions {
 	dataDir: string;
 	/** How long a turn waits on its card before it goes on without the answer, in seconds. */
 	cardGraceSeconds: number;
+	managedApprovals?: ResolvedOptions["managedApprovals"];
 	/** The most bytes of one uploaded file. */
 	uploadMaxBytes: number;
 	/** How many days a stored file of an agent room is kept; default 30. */

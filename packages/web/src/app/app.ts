@@ -32,6 +32,7 @@ import { OwnerDesk } from "./desk.ts";
 import { FileDir } from "./files.ts";
 import { postHelpersEnded } from "./helpers-ended.ts";
 import { RoomLayout } from "./layout.ts";
+import { WebApprovals } from "./managed-source.ts";
 import { Presence } from "./presence.ts";
 import { roomLayoutService } from "./room-layout-service.ts";
 import { RoomLog } from "./room-log.ts";
@@ -178,7 +179,11 @@ export class OwnerApp {
 			registry.isHostRoom(room) ? { room } : { owners: true };
 		// The desk starts a late answer's turn through the socket route, which is made after it.
 		let route: SocketRoute | undefined;
+		const managed =
+			options.managedApprovals &&
+			new WebApprovals(options, options.managedApprovals.tools);
 		const desk = new OwnerDesk({
+			managed,
 			broadcast: (frame, room) => sockets.deliver(frame, audienceOf(room)),
 			graceMs: options.cardGraceSeconds * 1000,
 			closed: (card) => cards.record(card),
@@ -235,6 +240,10 @@ export class OwnerApp {
 			activity: () => presence?.schedule(),
 			logger,
 		});
+		if (managed) {
+			surface.managed = managed;
+			surface.approvals = managed.approvals;
+		}
 		presence = new Presence({
 			team: agents.team,
 			sockets,

@@ -70,6 +70,7 @@ export function webConsole(options: WebConsoleOptions): RoundtablePlugin {
 	const schedules = settings.panes.includes("schedules");
 	// The agents' webhook tools, which setup contributes, reach the webhooks once it has made them.
 	const slot: WebhooksSlot = {};
+	let app: OwnerApp | undefined;
 	const migrations = [
 		...(rooms
 			? [
@@ -109,7 +110,17 @@ export function webConsole(options: WebConsoleOptions): RoundtablePlugin {
 				? [MEMORY]
 				: []),
 		],
-		setup: (context) => build(settings, context, slot),
+		setup: (context) =>
+			build(settings, context, slot, (created) => {
+				app = created;
+			}),
+		...(settings.managedApprovals && {
+			preflight() {
+				if (!app?.surface.managed)
+					throw new Error("web-console: managedApprovals requires a Web app");
+				app.surface.managed.register();
+			},
+		}),
 	});
 }
 
@@ -119,6 +130,7 @@ async function build(
 	settings: ResolvedOptions,
 	context: Context,
 	slot: WebhooksSlot,
+	created: (app: OwnerApp | undefined) => void,
 ) {
 	const { services, queue, logger, env } = context;
 	const { presentation, legacyNavigation } = settings;
@@ -361,6 +373,7 @@ async function build(
 					origin: settings.origin,
 					dataDir: settings.dataDir,
 					cardGraceSeconds: settings.cardGraceSeconds,
+					managedApprovals: settings.managedApprovals,
 					uploadMaxBytes: settings.uploadMaxBytes,
 					uploadKeepDays: settings.uploadKeepDays,
 					events: context.events,
@@ -397,6 +410,7 @@ async function build(
 					logger,
 				})
 			: undefined;
+	created(app);
 	if (app) {
 		services.provide(ROOM_LAYOUT, app.roomLayout);
 		listeners.push(() => app.changed());

@@ -8,6 +8,7 @@ import type {
 import type { AgentRuntime } from "../contract/runtime.ts";
 import { parseChannelKey, type SurfacePort } from "../contract/surface.ts";
 import type { ChannelKey } from "../domain/conversation.ts";
+import { contactLogin } from "../identity/contact.ts";
 import type { OwnerIdentity } from "../identity/owner-identity.ts";
 import { SYSTEM_PRINCIPAL } from "../identity/principal-store.ts";
 import { addressee, attributed, type Speaker } from "../identity/speakers.ts";
@@ -206,7 +207,13 @@ export function agentClaim(options: AgentClaimOptions): ChannelClaim {
 					forwarder,
 					context: owned === "agent",
 				});
-				const input = { channel, speaker, kind: owned };
+				const login = contactLogin(speaker);
+				const input = {
+					channel,
+					speaker,
+					kind: owned,
+					...(login && { login }),
+				};
 				const approval = surface.approvals
 					? surface.approvals(input)
 					: surface.of?.(channel)?.approvals?.(input);

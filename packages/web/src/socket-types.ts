@@ -60,6 +60,8 @@ export type ClientFrame =
 			mode?: "note" | "turn";
 	  }
 	| { type: "stop"; room: string }
+	/** Only the managed operation originally published under this prompt in this room. */
+	| { type: "approval_stop"; room: string; prompt: string }
 	/** Answers an interactive block of an agent's reply: the server sends the answer to the agent as the owner's next message, once. `accepted` or `block_refused` echoes `id`. */
 	| {
 			type: "block_answer";

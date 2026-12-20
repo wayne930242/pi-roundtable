@@ -19,6 +19,7 @@ import type { ChannelSupport } from "pi-roundtable/kit";
 import type { RoomFile, RoomMessage, RoundView } from "../api-types.ts";
 import { APP_FORMATTING, HOST_FORMATTING } from "./app-formatting.ts";
 import { typeByName } from "./files.ts";
+import type { WebApprovals } from "./managed-source.ts";
 import { QueuedDelivery } from "./queued-delivery.ts";
 import type { NewRoomMessage } from "./room-log.ts";
 import { RoomRestarts } from "./room-resets.ts";
@@ -68,6 +69,8 @@ export interface RoomActivity {
 export class AppSurface implements ChatSurface {
 	readonly surface: string;
 	readonly agentRooms = true;
+	managed?: WebApprovals;
+	approvals?: ChatSurface["approvals"];
 	/** Its agent and group rooms are the owners' alone (see `authz.ts`), so a host with a runner keeps an agent's room on the host. */
 	readonly agentRoomsOwnersOnly = true;
 	readonly label = "the web app";

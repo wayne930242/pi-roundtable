@@ -163,7 +163,22 @@ export function resolveOptions(options: WebConsoleOptions): ResolvedOptions {
 	if (options.modes !== undefined && options.modes !== false)
 		fail("modes can only be false, to leave the mode switches out");
 	const panes = checkPanes(options.panes, admission);
-	const { archivedHistoryOwnerId } = options;
+	const { archivedHistoryOwnerId, managedApprovals } = options;
+	if (managedApprovals !== undefined) {
+		const tools = managedApprovals?.tools;
+		if (
+			!panes.owner.includes("rooms") ||
+			!Array.isArray(tools) ||
+			!tools.length ||
+			tools.some(
+				(name) => typeof name !== "string" || !name || name.trim() !== name,
+			) ||
+			new Set(tools).size !== tools.length
+		)
+			fail(
+				"managedApprovals needs the rooms pane and a nonempty list of distinct registered tools",
+			);
+	}
 	if (
 		archivedHistoryOwnerId !== undefined &&
 		(typeof archivedHistoryOwnerId !== "string" ||
@@ -221,6 +236,9 @@ export function resolveOptions(options: WebConsoleOptions): ResolvedOptions {
 		panesGiven: panes.given,
 		workspace: checkWorkspace(options, options.dataDir ?? "data"),
 		surface: checkSurface(options.surface),
+		...(managedApprovals && {
+			managedApprovals: { tools: [...managedApprovals.tools] },
+		}),
 		cardGraceSeconds: checkGrace(options.cardGraceSeconds),
 		uploadMaxBytes: checkUploadMax(options.uploadMaxBytes),
 		push: checkPush(options, origin),

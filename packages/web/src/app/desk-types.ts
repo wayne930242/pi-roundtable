@@ -34,6 +34,7 @@ export interface Answerer {
 }
 
 export interface OwnerDeskOptions {
+	managed?: import("./managed-source.ts").WebApprovals | undefined;
 	/** Internal opt-in: only confirmations with an explicit source binding participate. */
 	liveApprovals?: LiveApprovalHost;
 	/** Puts a frame about a room on the sockets that may have it: the owners' for an agent room, the room's readers' for a host room. */

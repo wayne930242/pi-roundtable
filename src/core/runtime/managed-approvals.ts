@@ -92,8 +92,20 @@ export class ManagedRuntime implements ManagedApprovals {
 				if (!waiting) return true;
 				// An edit can revoke a pending operation without a decision. It
 				// must not hide other holds or count as activity until its expiry.
-				const live = (lock: TransactionSQL) =>
-					waiting(lock, structuredClone(candidate.binding.payload.call));
+				const live = async (lock: TransactionSQL) => {
+					const { call } = candidate.binding.payload;
+					// Only the occasion adapter can prove that this firing is still current.
+					const witness = await this.#authority.proofs.witness(
+						lock,
+						call,
+						"read",
+					);
+					return (
+						!!witness &&
+						(await waiting(lock, structuredClone(call))) &&
+						witness()
+					);
+				};
 				if (
 					(await (tx ? live(tx) : this.#controls.transaction(live))) &&
 					this.#controls.valid(candidate)
@@ -294,6 +306,11 @@ export class ManagedRuntime implements ManagedApprovals {
 			});
 			this.#controls.invalidate();
 		}
+		// Only the writer can attribute the choice. The invocation retains its own Stop.
+		if (changed)
+			this.#controls.decided(op, () =>
+				auth.current() && projection?.current() ? auth.actor.name : undefined,
+			);
 		const declined = changed && op.phase === "declined";
 		if (!declined) this.#controls.observe(op);
 		try {
@@ -402,7 +419,10 @@ export class ManagedRuntime implements ManagedApprovals {
 		// Another Stop can see the write before its writer receives COMMIT.
 		// Every positive reply on a live call must first deliver the same abort.
 		if (committed.result.current.stop) committed.controller?.abort();
-		if (committed.result.changed) this.#controls.end(ref);
+		if (committed.result.changed) {
+			this.#controls.decided(committed.result.current);
+			this.#controls.end(ref);
+		}
 		this.#controls.observe(committed.result.current);
 		if (committed.auth.current()) {
 			const { phase, stoppedAt, decision } = present(

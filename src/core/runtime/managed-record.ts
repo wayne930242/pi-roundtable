@@ -26,7 +26,10 @@ import {
 	type Operation,
 	type OperationSource,
 } from "./approval-record.ts";
-import { approvalCardSized } from "./extensions/approval-card.ts";
+import {
+	approvalCardSized,
+	approvalDetailsSized,
+} from "./extensions/approval-card.ts";
 import type { ExactEvidence } from "./extensions/exact-held.ts";
 import { canonicalJson, mayApproveNamed } from "./extensions/held-calls.ts";
 import type { RegisteredSource } from "./managed-tools.ts";
@@ -236,6 +239,25 @@ export function original(
 	return entry.message;
 }
 
+export function managedPresentation(
+	call: ManagedCall,
+	cs: ChannelSession,
+	policy: ExactEvidence["policy"],
+) {
+	const detail = {
+		tool: call.tool,
+		input: canonicalJson(call.input),
+		action: policy.action,
+	};
+	const parameters = cs.session.getToolDefinition(call.tool)?.parameters;
+	return {
+		message: approvalCardSized(detail, () => undefined, {}, parameters),
+		details: approvalDetailsSized(detail, () => undefined, policy.copy),
+		speakerOnly: policy.speakerOnly === true,
+		...(policy.approvers && { approvers: [...policy.approvers] }),
+	};
+}
+
 export function captureBinding(
 	source: RegisteredSource,
 	call: ManagedCall,
@@ -263,13 +285,7 @@ export function captureBinding(
 		expected && cs.managed?.installations.path(cs.session, call.tool, expected);
 	if (!expected || !registration || !cs.tools.includes(call.tool))
 		throw new InvalidOperation();
-	const detail = {
-		tool: call.tool,
-		input: canonicalJson(call.input),
-		action: policy.action,
-	};
-	const parameters = cs.session.getToolDefinition(call.tool)?.parameters;
-	const message = approvalCardSized(detail, () => undefined, {}, parameters);
+	const { message } = managedPresentation(call, cs, policy);
 	if (message.length > 32_000 || (policy.copy?.text.length ?? 0) > 20_000)
 		throw new InvalidOperation();
 	const payload: ManagedPayload = {

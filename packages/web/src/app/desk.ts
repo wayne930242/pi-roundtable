@@ -68,9 +68,12 @@ export class OwnerDesk {
 	readonly #open = new Map<string, Open>();
 	readonly #options: OwnerDeskOptions;
 	readonly #live?: LiveApprovals;
+	readonly managed: OwnerDeskOptions["managed"];
 
 	constructor(options: OwnerDeskOptions) {
 		this.#options = options;
+		this.managed = options.managed;
+		this.managed?.attach(options);
 		if (options.liveApprovals)
 			this.#live = new LiveApprovals(options.liveApprovals, this.#open);
 	}
@@ -223,10 +226,13 @@ export class OwnerDesk {
 
 	/** The open cards as frames with their rooms, to send again when a socket opens; each goes only to those who may have its room. */
 	openFrames(): { room: ChannelKey; frame: ServerFrame }[] {
-		return [...this.#open.values()].map((open) => ({
+		const frames: { room: ChannelKey; frame: ServerFrame }[] = [
+			...this.#open.values(),
+		].map((open) => ({
 			room: open.room,
 			frame: { type: "prompt", room: open.room, prompt: open.frame },
 		}));
+		return frames.concat(this.managed?.cards.openFrames() ?? []);
 	}
 
 	/** The room a card belongs to, while it is open. */
@@ -475,6 +481,7 @@ export class OwnerDesk {
 
 	/** Closes every open card as cancelled and clears their timers, when the app stops. */
 	stop(): void {
+		this.managed?.dispose();
 		for (const open of [...this.#open.values()]) open.abandon();
 	}
 }

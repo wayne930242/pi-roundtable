@@ -50,6 +50,7 @@ export class ManagedControls {
 	readonly #database: () => SQL;
 	readonly #watching = new Map<string, Watch>();
 	readonly #closedByWatch = new WeakMap<Observed, AbortSignal>();
+	readonly #notified = new WeakSet<Observed>();
 	readonly #running = new Map<string, Invocation>();
 	readonly #listeners = new Set<() => void>();
 	closed = false;
@@ -73,6 +74,23 @@ export class ManagedControls {
 				/* Publication already committed. */
 			}
 	}
+	/** A receipt read can precede its writer's COMMIT reply. Deliver the choice
+	 * once, before closing the prompt. This never invokes the policy hook. */
+	decided(op: RecordOfCall, by?: () => string | undefined) {
+		const captured = this.captured(op);
+		if (
+			!op.decision ||
+			!captured?.grace?.decided ||
+			this.#notified.has(captured)
+		)
+			return;
+		this.#notified.add(captured);
+		try {
+			captured.grace.decided(op.decision.choice, by?.());
+		} catch {
+			/* A lost notification cannot undo a committed decision. */
+		}
+	}
 	/** Only use committed observations: a peer can cancel an open prompt,
 	 * and the initiating runtime can lose the reply to its own COMMIT. */
 	observe(op: RecordOfCall) {
@@ -93,6 +111,7 @@ export class ManagedControls {
 				running.retireWaiting?.();
 			}
 		}
+		this.decided(op);
 		if (this.#watching.has(op.key.ref)) this.end(op.key.ref);
 	}
 	async candidates(key?: ChannelKey) {
@@ -106,7 +125,10 @@ export class ManagedControls {
 			// A candidate can disappear at its deadline before the database
 			// has recorded expiry. Do not remove the queue's timer on absence.
 			if (this.#running.has(ref)) await this.latest(ref);
-			else this.end(ref);
+			else {
+				if (watch.captured.grace?.decided) await this.latest(ref);
+				if (this.#watching.get(ref) === watch) this.end(ref);
+			}
 		}
 		return rows;
 	}

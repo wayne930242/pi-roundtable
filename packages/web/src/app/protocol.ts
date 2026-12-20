@@ -217,7 +217,16 @@ export function parseClientFrame(
 				? { type: "read", room: value.room, upTo: value.upTo }
 				: undefined;
 		case "stop":
-			return isId(value.room) ? { type: "stop", room: value.room } : undefined;
+			// Never drop an exact address and stop an unrelated room turn.
+			return isId(value.room) && Object.keys(value).length === 2
+				? { type: "stop", room: value.room }
+				: undefined;
+		case "approval_stop":
+			return isId(value.room) &&
+				isId(value.prompt) &&
+				Object.keys(value).length === 3
+				? { type: "approval_stop", room: value.room, prompt: value.prompt }
+				: undefined;
 		case "edit_queued":
 			return isId(value.room) &&
 				isMessageId(value.message) &&
@@ -252,7 +261,9 @@ export function parseClientFrame(
 				: undefined;
 		}
 		case "approval":
-			return isId(value.prompt) && typeof value.approved === "boolean"
+			return isId(value.prompt) &&
+				typeof value.approved === "boolean" &&
+				Object.keys(value).length === 3
 				? { type: "approval", prompt: value.prompt, approved: value.approved }
 				: undefined;
 		case "answer": {
