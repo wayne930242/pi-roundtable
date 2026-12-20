@@ -54,10 +54,29 @@ export function nativeAnswer(index: ApprovalIndex | undefined, prompt: string) {
 	if (!index) return true;
 	const hint = index.native.get(prompt);
 	return (
+		index.status === "ready" &&
 		hint?.kind === "ordinary" &&
 		hint.canDecide === true &&
 		!index.pending.has(prompt)
 	);
+}
+
+/** A close or an expiry invalidates one open occurrence, not unrelated waiting cards. */
+export function removeOpen(
+	index: ApprovalIndex,
+	remove: (card: Approval) => boolean,
+): ApprovalIndex {
+	const refs = new Set(index.open.filter(remove).map((card) => card.ref));
+	if (!refs.size) return index;
+	return {
+		...index,
+		open: index.open.filter((card) => !refs.has(card.ref)),
+		byRef: new Map([...index.byRef].filter(([ref]) => !refs.has(ref))),
+		byPrompt: new Map(
+			[...index.byPrompt].filter(([, card]) => !refs.has(card.ref)),
+		),
+		inline: new Map([...index.inline].filter(([ref]) => !refs.has(ref))),
+	};
 }
 
 export type TaskScope = Pick<
@@ -115,11 +134,7 @@ export function waitingIndex(
 	scope?: WaitingScope,
 ): WaitingEntry[] {
 	const { approvals } = state;
-	if (
-		approvals &&
-		(state.gate?.length || state.forbidden || state.connection !== "open")
-	)
-		return [];
+	if (approvals && (state.gate?.length || state.forbidden)) return [];
 	const rows: WaitingEntry[] = [];
 	for (const id of state.cardOrder) {
 		const card = state.cards[id];

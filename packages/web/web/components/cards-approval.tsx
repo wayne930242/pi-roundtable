@@ -38,7 +38,7 @@ export function ApprovalCard({
 			<ExactApprovalCard card={exact} timeZone={timeZone} slot={frame.id} />
 		);
 	const hint = index?.native.get(frame.id);
-	if (index && !card.outcome && !hint) return null;
+	// The room socket delivered this readable frame. A hint governs answering, not reading.
 	const ordinary = !index || hint?.kind === "ordinary";
 	const timeout = frame.purpose === "turn-timeout";
 	const disabled = sent || !nativeAnswer(index, frame.id);
@@ -182,7 +182,8 @@ export function ExactApprovalCard({
 	const message = view?.kind === "managed" ? view.message : frame?.message;
 	const copy =
 		frame?.approval?.copy ?? (view?.kind === "managed" ? view.copy : undefined);
-	const stopping = index.pending.has(`stop:${card.ref}`);
+	const stopping =
+		index.status !== "ready" || index.pending.has(`stop:${card.ref}`);
 	const disabled = stopping || index.pending.has(card.ref);
 	const date = active ? card.expiresAt : status.at;
 	return (
@@ -203,7 +204,7 @@ export function ExactApprovalCard({
 						{active
 							? t("Expires {at}", { at: when(date, timeZone) })
 							: when(date, timeZone)}{" "}
-						· {timeZone}
+						{timeZone === "Asia/Taipei" ? t("(Taipei)") : `· ${timeZone}`}
 					</time>
 				) : null}
 			</header>

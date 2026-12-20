@@ -678,7 +678,7 @@ test("the built-in catalog, server dates and order of equal-time operations surv
 		old = operation();
 	old.expiresAt = new Date(0).toISOString();
 	snapshot.cards = [old, b, a];
-	await boot({ ...settings, locale: "zh-TW" });
+	await boot({ ...settings, locale: "zh-TW", timeZone: "Asia/Taipei" });
 	expect(
 		all(".messages > [data-mid],.messages [data-approval]").map(
 			(el) => el.dataset.mid ?? el.dataset.approval,
@@ -689,5 +689,8 @@ test("the built-in catalog, server dates and order of equal-time operations surv
 	);
 	expect(full(a.ref)?.textContent).toContain(ZH_TW.Decline ?? "missing");
 	expect(full(a.ref)?.querySelector("time")?.dateTime).toBe(a.expiresAt);
+	expect(full(a.ref)?.querySelector("time")?.textContent).toContain(
+		ZH_TW["(Taipei)"] ?? "missing",
+	);
 	expect(waitingIndex(store.getState())).toHaveLength(2);
 });

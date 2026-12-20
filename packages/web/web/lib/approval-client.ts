@@ -13,6 +13,8 @@ import {
 	emptyIndex,
 	isOpen,
 	nativeAnswer,
+	originalPrompt,
+	removeOpen,
 	sourceRoom,
 } from "./approval-index.ts";
 import type { Action, CardState, RoomsState } from "./rooms-types.ts";
@@ -20,6 +22,8 @@ import type { Action, CardState, RoomsState } from "./rooms-types.ts";
 interface Login {
 	owner: string;
 	controller: AbortController;
+	reading: boolean;
+	dirty: boolean;
 }
 const stoppable = (card: ApprovalDetail) =>
 	card.kind === "managed" &&
@@ -79,7 +83,7 @@ export class ApprovalClient {
 			case "prompt_closed":
 				this.#book.close(action.prompt);
 				this.#pending.delete(action.prompt);
-				this.refresh(true);
+				this.#dropSlot(action.prompt);
 				break;
 			case "prompt": {
 				const projection = state.approvals.byPrompt.get(action.prompt.id);
@@ -89,30 +93,37 @@ export class ApprovalClient {
 					(action.prompt.kind !== "approval" ||
 						action.room !== sourceRoom(projection))
 				)
-					this.refresh(true);
+					this.#dropSlot(action.prompt.id);
 				else if (action.prompt.kind === "approval") this.refresh();
 				break;
 			}
 			case "history_loaded":
-				for (const card of action.cards ?? [])
-					if (card.frame.kind === "approval") this.#book.close(card.frame.id);
-				if (
-					action.cards?.some((c) => state.approvals?.byPrompt.has(c.frame.id))
-				)
-					this.refresh(true);
+				for (const { frame } of action.cards ?? []) {
+					if (frame.kind !== "approval") continue;
+					this.#book.close(frame.id);
+					if (state.approvals.byPrompt.has(frame.id)) this.#dropSlot(frame.id);
+				}
 				break;
 			case "refused":
 				if (action.prompt && this.#pending.delete(action.prompt))
-					this.refresh(true);
+					this.refresh();
 				break;
 			case "changed":
 			case "task_status_changed":
 			case "room_changed":
 			case "list_changed":
 			case "approvals_changed":
-				this.refresh(true);
+				this.refresh();
 				break;
 		}
+	}
+	#dropSlot(prompt: string) {
+		const index = this.state().approvals;
+		if (index?.byPrompt.has(prompt)) {
+			this.#reads++;
+			this.#show(removeOpen(index, (card) => originalPrompt(card) === prompt));
+		}
+		this.refresh();
 	}
 	#reset(enabled: boolean) {
 		this.#login?.controller.abort();
@@ -136,8 +147,14 @@ export class ApprovalClient {
 			this.publish(emptyIndex("unavailable"));
 			return;
 		}
-		this.#login = { owner: principal.id, controller: new AbortController() };
-		this.refresh(true);
+		this.#login = {
+			owner: principal.id,
+			controller: new AbortController(),
+			reading: false,
+			dirty: false,
+		};
+		this.#show(emptyIndex("checking"));
+		this.refresh();
 	}
 	#request<T>(
 		login: Login,
@@ -158,11 +175,23 @@ export class ApprovalClient {
 		if (next.open.length) {
 			const expiry = Math.min(...next.open.map((c) => Date.parse(c.expiresAt)));
 			this.#expiry = setTimeout(
-				() => this.refresh(true),
+				() => {
+					const current = this.state().approvals;
+					if (current)
+						this.#show(
+							removeOpen(
+								current,
+								(card) => Date.parse(card.expiresAt) <= Date.now(),
+							),
+						);
+					this.refresh();
+				},
 				Math.min(2147483647, Math.max(0, expiry - Date.now())),
 			);
 		}
-		this.publish({ ...next, pending: new Set(this.#pending) });
+		const pending = new Set(this.#pending);
+		for (const ref of this.#verify) pending.add(`stop:${ref}`);
+		this.publish({ ...next, pending });
 	}
 	/** Pin a dialog's exact locator, even before a cold start has received its first list. */
 	watch(ref: string) {
@@ -175,16 +204,24 @@ export class ApprovalClient {
 			else this.#watch.delete(ref);
 		};
 	}
-	refresh(purge = false) {
+	/** Invalidation carries no content: keep the last authorized view mounted. A burst
+	 * can queue one more read but cannot starve the one already in flight. */
+	refresh() {
 		const login = this.#login;
 		if (!login) return;
 		clearTimeout(this.#retry);
-		if (purge) this.#show(emptyIndex("checking"));
-		const read = ++this.#reads;
-		// A replay can bring every native prompt in the same turn.
+		if (login.reading) {
+			login.dirty = true;
+			return;
+		}
+		login.reading = true;
 		queueMicrotask(() => {
-			if (this.#login === login && read === this.#reads)
-				void this.#read(login, read);
+			if (this.#login !== login) return;
+			login.dirty = false;
+			void this.#read(login, ++this.#reads).finally(() => {
+				login.reading = false;
+				if (this.#login === login && login.dirty) this.refresh();
+			});
 		});
 	}
 	async #read(login: Login, read: number) {
@@ -196,35 +233,9 @@ export class ApprovalClient {
 		try {
 			const list = await this.#request<ApprovalSnapshot>(login, "");
 			if (!current()) return;
-			// Even a stale open list must not unlock a lost submission. Require a fresh detail
-			// of that generation as well, or an independently authorized terminal receipt.
 			const confirmed = new Map<string, ApprovalDetail>();
 			let retry = false;
-			await Promise.all(
-				[...this.#verify].map(async (ref) => {
-					try {
-						const detail = await this.#request<ApprovalDetail>(
-							login,
-							`/${ref}`,
-						);
-						if (detail?.ref === ref) confirmed.set(ref, detail);
-					} catch (error) {
-						if (temporary(error)) retry = true;
-					}
-				}),
-			);
-			if (!current()) return;
-			const cards = list.cards.filter((card) => {
-				if (!this.#verify.has(card.ref)) return true;
-				const detail = confirmed.get(card.ref);
-				return (
-					detail &&
-					isOpen(detail) &&
-					detail.kind === card.kind &&
-					detail.generation === card.generation
-				);
-			});
-			const next = this.#book.snapshot({ ...list, cards }, this.state());
+			let next = this.#book.snapshot(list, this.state());
 			const missing = new Set([
 				...this.#follow,
 				...this.#recent,
@@ -234,15 +245,8 @@ export class ApprovalClient {
 				missing.delete(card.ref);
 				this.#follow.add(card.ref);
 			}
-			this.#show({ ...next, status: missing.size ? "checking" : "ready" });
-			for (const ref of this.#verify) {
-				missing.delete(ref);
-				const detail = confirmed.get(ref);
-				if (!detail) continue;
-				if (next.byRef.has(ref) || this.#receipt(login, ref, detail))
-					this.#verify.delete(ref);
-			}
-			if (!current()) return;
+			// Never unlock an uncertain submission on a list alone.
+			for (const ref of this.#verify) missing.add(ref);
 			await Promise.all(
 				[...missing].map(async (ref) => {
 					try {
@@ -251,8 +255,10 @@ export class ApprovalClient {
 							`/${ref}`,
 						);
 						if (!current()) return;
-						if (detail && detail.ref === ref && isOpen(detail)) return;
-						if (detail && this.#receipt(login, ref, detail)) return;
+						if (detail?.ref === ref) {
+							confirmed.set(ref, detail);
+							return;
+						}
 					} catch (error) {
 						if (!current()) return;
 						if (temporary(error)) {
@@ -265,21 +271,62 @@ export class ApprovalClient {
 				}),
 			);
 			if (!current()) return;
-			const index = this.state().approvals;
-			if (index?.status === "checking")
-				this.#show({ ...index, status: "ready" });
+			// A native slot might have closed or arrived during a detail request, even
+			// before we published its first projection.
+			if (missing.size) next = this.#book.snapshot(list, this.state());
+			// Reconcile detail reads before a single publish. A dialog watching a terminal
+			// receipt must not see a temporary absence or lose its place on refresh.
+			next = removeOpen(next, (card) => {
+				if (Date.parse(card.expiresAt) <= Date.now()) return true;
+				if (!this.#verify.has(card.ref)) return false;
+				const detail = confirmed.get(card.ref);
+				if (
+					!detail ||
+					!isOpen(detail) ||
+					detail.kind !== card.kind ||
+					detail.generation !== card.generation
+				)
+					return true;
+				this.#verify.delete(card.ref);
+				return false;
+			});
+			for (const [ref, detail] of confirmed) {
+				const receipt = this.#receipt(login, ref, detail, next);
+				if (!receipt) continue;
+				this.#verify.delete(ref);
+				next = receipt;
+			}
+			this.#show(next);
 			if (retry) later();
 			else this.#delay = 1000;
 		} catch (error) {
 			if (!current()) return;
-			this.#show(emptyIndex("unavailable"));
-			if (temporary(error)) later();
+			const previous = this.state().approvals;
+			const next =
+				temporary(error) && previous ? previous : emptyIndex("unavailable");
+			// A failed shared read is not a native close. Keep only the classification
+			// needed to count known ordinary prompts; unavailable never permits a press.
+			const native = new Map(
+				[...(previous?.native ?? [])].filter(
+					([, hint]) => hint.kind === "ordinary",
+				),
+			);
+			this.#show({ ...next, native, status: "unavailable" });
+			if (
+				temporary(error) ||
+				(error instanceof ApiFailure && error.status === 404)
+			)
+				later();
 		}
 	}
-	#receipt(login: Login, ref: string, card: ApprovalDetail) {
-		const index = this.state().approvals;
-		const next = index && this.#book.receipt(index, login.owner, ref, card);
-		if (!next) return false;
+	#receipt(
+		login: Login,
+		ref: string,
+		card: ApprovalDetail,
+		index: ApprovalIndex,
+	) {
+		const next = this.#book.receipt(index, login.owner, ref, card);
+		if (!next) return;
 		if (
 			card.kind === "managed" &&
 			["queued", "dispatched", "stopping"].includes(card.phase)
@@ -293,8 +340,7 @@ export class ApprovalClient {
 			if (this.#recent.size > 12 && !first.done)
 				this.#recent.delete(first.value);
 		}
-		this.#show(next);
-		return true;
+		return next;
 	}
 
 	/** The ordinary socket path remains native. Lock all copies until close or refusal. */
@@ -348,15 +394,15 @@ export class ApprovalClient {
 		const lock = stop ? `stop:${ref}` : ref;
 		if (
 			!login ||
-			!index ||
+			index?.status !== "ready" ||
 			index.byRef.get(ref) !== card ||
-			this.#pending.has(lock) ||
-			this.#pending.has(`stop:${ref}`)
+			index.pending.has(lock) ||
+			index.pending.has(`stop:${ref}`)
 		)
 			return;
 		this.#pending.add(lock);
 		this.#show(index);
-		let taken = false;
+		let taken: ApprovalIndex | undefined;
 		try {
 			const result = await this.#request<ApprovalDetail | StopReceipt>(
 				login,
@@ -372,19 +418,32 @@ export class ApprovalClient {
 			if (stop && "stoppedAt" in result && result.stoppedAt)
 				this.#book.stopped(ref);
 			if ("kind" in result && !isOpen(result)) this.#book.retire(ref);
-			if (!stop && "kind" in result && read === this.#reads)
-				taken = this.#receipt(login, ref, result);
+			const held = this.state().approvals;
+			if (
+				!stop &&
+				"kind" in result &&
+				read === this.#reads &&
+				held?.byRef.get(ref) === card
+			)
+				taken = this.#receipt(login, ref, result, held);
 		} catch {
 			// A missing acknowledgement is not a decline. Read back this exact operation, never resubmit.
 		} finally {
 			if (this.#login === login) {
 				this.#pending.delete(lock);
-				const held = this.state().approvals;
-				if (taken && held) this.#show(held);
+				// An older list may still be in flight. A write, unlike a content-free
+				// signal, fences that read before it can undo the known result.
+				if (login.reading) {
+					this.#reads++;
+					login.dirty = true;
+				}
+				if (taken) this.#show(taken);
 				else {
 					this.#follow.add(ref);
 					this.#verify.add(ref);
-					this.refresh(true);
+					const held = this.state().approvals;
+					if (held) this.#show(held);
+					this.refresh();
 				}
 			}
 		}

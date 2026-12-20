@@ -124,6 +124,7 @@ export const ZH_TW_APP: Readonly<Record<string, string>> = {
 	Approve: "核准",
 	"Approve once": "核准這一次",
 	"Awaiting approval": "待核准",
+	"(Taipei)": "（臺北）",
 	"Requested by {name}": "申請人：{name}",
 	"Task {id}": "任務 {id}",
 	"Personal schedule": "個人排程",

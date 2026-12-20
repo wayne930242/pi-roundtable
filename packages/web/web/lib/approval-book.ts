@@ -162,10 +162,8 @@ export class ApprovalBook {
 				!Number.isFinite(Date.parse(card.at))
 			)
 				continue;
-			if (!(Date.parse(card.expiresAt) > Date.now())) {
-				this.retire(card.ref);
-				continue;
-			}
+			// The local clock can be ahead. Only a source outcome is a tombstone.
+			if (!(Date.parse(card.expiresAt) > Date.now())) continue;
 			const prompt = originalPrompt(card);
 			if (prompt) {
 				const hint = hints.get(prompt),

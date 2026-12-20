@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import type {
 	ApprovalSnapshot,
 	ManagedApprovalView,
@@ -6,6 +6,7 @@ import type {
 } from "../src/api-types.ts";
 import { ApprovalBook } from "./lib/approval-book.ts";
 import {
+	emptyIndex,
 	nativeAnswer,
 	type WaitingScope,
 	waitingIndex,
@@ -145,6 +146,13 @@ test("a single waiting index includes no-slot, task, personal and ordinary work 
 	expect(ids(state, { room: "source" })).toEqual(
 		[source.ref, "ask", "ordinary"].sort(),
 	);
+	expect(
+		ids({
+			...state,
+			connection: "reconnecting",
+			approvals: emptyIndex("unavailable"),
+		}),
+	).toEqual(["ask"]);
 	expect(ids(state, { room: "helper" })).toEqual([source.ref]);
 	expect(ids(state, { room: "helper", seat: "seat-one" })).toEqual([
 		source.ref,
@@ -248,6 +256,22 @@ test("the native UUID joins one eligible operation; rejected hints, mismatched o
 		expect(list([invalid], true).open).toHaveLength(0);
 	authority.close(slot);
 	expect(list([held], true).open).toHaveLength(0);
+});
+
+test("a fast client clock is not an authoritative terminal receipt", () => {
+	const book = new ApprovalBook(),
+		state = setup(),
+		card = managed();
+	const list = () => book.snapshot({ cards: [card], native: [] }, state);
+	const clock = spyOn(Date, "now").mockReturnValue(
+		Date.parse(card.expiresAt) + 1000,
+	);
+	try {
+		expect(list().open).toEqual([]);
+	} finally {
+		clock.mockRestore();
+	}
+	expect(list().open).toEqual([card]);
 });
 
 test("receipts and Stop never downgrade to a replayed open or earlier execution phase", () => {
