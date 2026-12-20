@@ -53,6 +53,9 @@ dialog.sheet:has(.waiting-content) .sheet-body { padding: var(--space-4); }
  background: linear-gradient(var(--border),var(--border)) top / 100% 1px no-repeat;
  color: var(--muted); font-size: var(--text-xs); }
 .approval-next button { margin-inline-start: auto; color: var(--accent-ink); min-width: 0; max-width: 100%; }
+.approval-next button:hover:not(:disabled),
+.approval-next button:active:not(:disabled),
+.approval-next button:focus-visible { background: var(--accent-soft); }
 .approval-next button svg { flex: none; }
 .waiting-action, .approval-next button span {
  min-width: 0; max-width: 100%; overflow-wrap: anywhere; overflow: hidden;
