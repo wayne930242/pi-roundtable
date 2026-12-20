@@ -4,6 +4,7 @@ import {
 	beforeAll,
 	beforeEach,
 	expect,
+	jest,
 	spyOn,
 	test,
 } from "bun:test";
@@ -17,6 +18,7 @@ import WaitingChip from "./components/waiting-chip.tsx";
 import { WaitingSheetHost } from "./components/waiting-sheet.tsx";
 import { openPage, releaseDom, type TestPage } from "./dom.ts";
 import { store } from "./lib/app-store.ts";
+import { waitingIndex } from "./lib/approval-index.ts";
 import { ConfigContext } from "./lib/config.ts";
 import { loadBuiltInMessages } from "./lib/messages.ts";
 import { closeWaitingList, openNotification } from "./lib/waiting.ts";
@@ -255,6 +257,25 @@ test("equal action labels keep the exact bindings and the other-card button neve
 	expect(writes).toEqual([]);
 });
 
+test("a generic multiline tool block is not an action name in either selector", async () => {
+	const { prompt: _prompt, frame: _frame, ...other } = handout;
+	await open(notice, {
+		...other,
+		message: "internal_tool(private-input)\r\nraw arguments",
+	});
+	expect(
+		rows()
+			.map((el) => el.querySelector("strong")?.textContent)
+			.sort(),
+	).toEqual(["Awaiting approval", notice.frame.approval.action].sort());
+	await page.click(
+		rows().find((el) => el.textContent.includes("Notify")) ?? null,
+	);
+	expect(find(".approval-next button")?.textContent).toBe(
+		"View “Awaiting approval”",
+	);
+});
+
 test("no-slot summaries do not copy the tool block into either button, even for long text", async () => {
 	const {
 		prompt: _prompt,
@@ -395,6 +416,12 @@ test("a lost write stays hidden until an exact read, even if a list still offers
 	detail = () => held.promise;
 	await press("Decline");
 	concealed("Loading…");
+	const state = store.getState();
+	expect(state.approvals?.open.map((card) => card.ref)).toEqual([notice.ref]);
+	expect(state.approvals?.verifying?.has(notice.ref)).toBe(true);
+	expect(waitingIndex(state)).toEqual([]);
+	expect(waitingIndex(state, { room })).toEqual([]);
+	expect(find(".waiting-chip")).toBeNull();
 	await page.act(() => held.resolve(missing()));
 	concealed("No longer available");
 	expect(store.getState().approvals?.pending.has(`stop:${notice.ref}`)).toBe(
@@ -402,6 +429,74 @@ test("a lost write stays hidden until an exact read, even if a list still offers
 	);
 	expect(writes).toHaveLength(1);
 });
+
+for (const outcome of ["expired", "skew", "disconnect", "denied", "mismatch"]) {
+	test(`a fast local clock withdraws controls without inferring a missing receipt: ${outcome}`, async () => {
+		jest.useFakeTimers();
+		try {
+			const card = {
+				...notice,
+				expiresAt: new Date(Date.now() + 5000).toISOString(),
+			};
+			await open(card);
+			expect(selected()).toBe(card.ref);
+			const original = store.getState().approvals?.byRef.get(card.ref);
+			if (!original) throw new Error("Missing open operation");
+			detail =
+				outcome === "denied"
+					? missing
+					: () =>
+							Response.json(
+								outcome === "mismatch"
+									? { ...card, generation: crypto.randomUUID() }
+									: card,
+							);
+			const advance = (ms: number) =>
+				page.act(() => {
+					jest.advanceTimersByTime(ms);
+				});
+			await advance(5001);
+			const count = () =>
+				reads.filter((path) => path.endsWith(card.ref)).length;
+			expect(count()).toBe(1);
+			expect(waitingIndex(store.getState())).toEqual([]);
+			await store.approvals.decide(original, "approve");
+			await store.approvals.stop(original);
+			expect(writes).toEqual([]);
+			if (outcome === "denied" || outcome === "mismatch") {
+				concealed("No longer available");
+				await advance(60000);
+				expect(count()).toBe(1);
+				return;
+			}
+			concealed("Loading…");
+			if (outcome === "disconnect") {
+				await page.act(() =>
+					store.dispatch({ type: "connection", status: "reconnecting" }),
+				);
+				await advance(60000);
+				concealed("Reconnecting…");
+				expect(count()).toBe(1);
+				return;
+			}
+			if (outcome === "expired")
+				detail = () => Response.json({ ...card, phase: "expired" });
+			await advance(1000);
+			expect(count()).toBe(2);
+			if (outcome === "skew") {
+				concealed("Check your device clock and reopen this card.");
+				await advance(60000);
+				expect(count()).toBe(2);
+				detail = () => Response.json({ ...card, phase: "expired" });
+				await refresh();
+			}
+			expect(heading()).toBe("Expired");
+			expect(find("dialog .actions button")).toBeNull();
+		} finally {
+			jest.useRealTimers();
+		}
+	});
+}
 
 test("a temporarily failed receipt is not a refusal; a restored read can confirm expiry", async () => {
 	await open(notice);
