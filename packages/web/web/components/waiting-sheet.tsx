@@ -49,7 +49,9 @@ function WaitingSheet({ view }: { view: WaitingView }) {
 	const { selection, scope } = view;
 	const rows = useWaiting(scope);
 	const detail = useApproval(selection?.ref, selection?.generation);
-	const status = useSelector((state) => state.approvals?.status);
+	const status = useSelector((state) =>
+		state.forbidden || state.gate?.length ? undefined : state.approvals?.status,
+	);
 	const checking = !!detail && selection?.beforeRefresh?.deref() === detail;
 	const card = status === "ready" && !checking ? detail : undefined;
 	const wording = useSelector(
@@ -88,9 +90,11 @@ function WaitingSheet({ view }: { view: WaitingView }) {
 					card,
 					card.kind === "managed" ? card.frame?.wording : wording,
 				).label
-			: status === "checking" || checking
-				? t("Loading…")
-				: t("No longer available");
+			: status === "unavailable"
+				? t("Reconnecting…")
+				: status === "checking" || checking
+					? t("Loading…")
+					: t("No longer available");
 	const others =
 		card && view.choices
 			? rows.filter(

@@ -11,11 +11,13 @@ import {
 	APP_PROTOCOL_VERSION,
 	type ManagedApprovalView,
 } from "../src/api-types.ts";
+import { ZH_TW } from "../src/i18n/zh-tw.ts";
 import { SwitcherDrawer, useSwitcher } from "./components/switcher.tsx";
 import { WaitingSheetHost } from "./components/waiting-sheet.tsx";
 import { openPage, releaseDom, type TestPage } from "./dom.ts";
 import { store } from "./lib/app-store.ts";
 import { ConfigContext } from "./lib/config.ts";
+import { loadBuiltInMessages } from "./lib/messages.ts";
 import { notificationTap, resumeNotification } from "./lib/notification-tap.ts";
 import { setRouting } from "./lib/router.ts";
 import { closeWaitingList } from "./lib/waiting.ts";
@@ -23,10 +25,10 @@ import { closeWaitingList } from "./lib/waiting.ts";
 let page: TestPage;
 let restore: () => void;
 const base = new URL("http://localhost/console/");
-const ready = (approvals = true) =>
+const ready = (approvals = true, principal: string = crypto.randomUUID()) =>
 	store.dispatch({
 		type: "ready",
-		principal: crypto.randomUUID(),
+		principal,
 		protocol: APP_PROTOCOL_VERSION,
 		name: "Reader",
 		uploads: { perMessage: 1, maxBytes: 100 },
@@ -114,6 +116,7 @@ afterEach(async () => {
 	ready(false);
 	store.dispatch({ type: "connection", status: "closed" });
 	restore();
+	await loadBuiltInMessages(undefined);
 	expect(writes).toEqual([]);
 });
 
@@ -175,6 +178,42 @@ test("no stale decision while a warm tap rechecks a login, or after it loses adm
 	expect(history.state?.rtWaiting).toBeUndefined();
 	expect(find("dialog[open]")).toBeNull();
 });
+
+for (const locale of ["en", "zh-TW"])
+	test(`a reconnect hides the operation, checks it again and distinguishes loss from absence (${locale})`, async () => {
+		await loadBuiltInMessages(locale);
+		const label = (text: string) => (locale === "en" ? text : ZH_TW[text]);
+		const heading = () => find("dialog[open] .waiting-heading")?.textContent;
+		const viewer = crypto.randomUUID();
+		await page.act(() => ready(true, viewer));
+		await tap(one.ref);
+		expect(selected()).toBe(one.ref);
+		await page.act(() =>
+			store.dispatch({ type: "connection", status: "reconnecting" }),
+		);
+		expect(selected()).toBeUndefined();
+		expect(heading()).toBe(label("Reconnecting…"));
+		expect(find("dialog[open] .actions")).toBeNull();
+		const checking = Promise.withResolvers<Response>();
+		hold = checking.promise;
+		await page.act(() => ready(true, viewer));
+		expect(heading()).toBe(label("Loading…"));
+		expect(selected()).toBeUndefined();
+		await page.act(() => {
+			checking.resolve(Response.json({ cards, native: [] }));
+		});
+		expect(selected()).toBe(one.ref);
+		expect(heading()).toBe(label("Awaiting approval"));
+		hold = Promise.resolve(new Response(null, { status: 503 }));
+		await tap(one.ref);
+		expect(selected()).toBeUndefined();
+		expect(heading()).toBe(label("Reconnecting…"));
+		hold = undefined;
+		cards = [two];
+		await page.act(() => store.dispatch({ type: "approvals_changed" }));
+		expect(selected()).toBeUndefined();
+		expect(heading()).toBe(label("No longer available"));
+	});
 
 test("a second warm tap during a dismiss animation cannot be closed by the first timer", async () => {
 	await page.act(() => ready());
