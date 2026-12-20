@@ -111,13 +111,15 @@ export async function approvalRoute(
 			} else {
 				if (size !== 3) return;
 				const prior = (await projection.read(ref))?.();
-				if (
-					prior?.generation !== generation ||
-					(!prior.decision && prior.phase !== "open")
-				)
-					return;
-				const receipt = await api.decide(proof, answer);
-				if (!receipt?.decision) return;
+				if (prior) {
+					if (prior.generation !== generation) return;
+					if (prior.decision) return json(prior);
+					if (prior.phase !== "open") return;
+					await api.decide(proof, answer);
+				}
+				// A native claim can retire our open read before delivery. Only a
+				// separately authorized receipt can resolve the race; never press again.
+				return winner(projection, ref, generation);
 			}
 			return detail(desk, login, projection, ref);
 		});
@@ -125,6 +127,21 @@ export async function approvalRoute(
 	} catch {
 		// A failed read or uncertain commit is not a decline or a reason to retry.
 		return unavailable();
+	}
+}
+
+/** A read can lose its Stop target at each forward phase transition. Allow
+ * one fresh lookup after each of queued, dispatched and stopping. */
+async function winner(
+	projection: ApprovalProjection,
+	ref: string,
+	generation: string,
+) {
+	for (let i = 0; i < 4 && projection.proof.current(); i++) {
+		const card = (await projection.read(ref))?.();
+		if (!card) continue;
+		if (card.generation === generation && card.decision) return json(card);
+		return;
 	}
 }
 

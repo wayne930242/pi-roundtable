@@ -66,6 +66,34 @@ describeDb("registered approval HTTP", () => {
 		},
 	);
 	example(
+		"a native winner between the Web read and claim is re-read, never replayed",
+		async (h) => {
+			const card = await issue(h);
+			const read = h.api.read.bind(h.api),
+				decide = h.api.decide.bind(h.api);
+			let raced = false,
+				claims = 0;
+			h.api.decide = (...args) => {
+				claims++;
+				return decide(...args);
+			};
+			h.api.read = async (...args) => {
+				const snapshot = await read(...args);
+				if (!raced && snapshot?.phase === "open") {
+					raced = true;
+					await h.client.press(need(card.prompt), false);
+				}
+				return snapshot;
+			};
+			expect(
+				await login(h)(`/${card.ref}/decision`, decision(card)),
+			).toMatchObject({ phase: "declined", decision: { choice: "decline" } });
+			expect(claims).toBe(1);
+			expect(h.state.declines).toBe(1);
+			expect(h.effects).toHaveLength(0);
+		},
+	);
+	example(
 		"only an exact target can stop; a receipt is not the next operation",
 		async (h) => {
 			const card = await issue(h);
