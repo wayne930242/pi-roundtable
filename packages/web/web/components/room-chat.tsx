@@ -10,8 +10,10 @@ import {
 } from "react";
 import type { TaskStatusCardView } from "../../src/api-types.ts";
 import { useSelector } from "../lib/app-store.ts";
+import { useConfig } from "../lib/config.ts";
 import { hostUi } from "../lib/frame-taps.ts";
 import { translate as t } from "../lib/messages.ts";
+import { coordinatorHome, listedCoordinator } from "../lib/primary-chat.ts";
 import { roomWaiting } from "../lib/room-surface.ts";
 import { timeline } from "../lib/rooms.ts";
 import { useStickToEnd } from "../lib/stick-to-end.ts";
@@ -53,6 +55,15 @@ export function RoomChat(props: {
 	}));
 	const { loaded, error } = useRoomHistory(roomKey);
 	const requests = useConnectorCards(props.primary === true);
+	const config = useConfig();
+	const primary = props.primary && coordinatorHome(config);
+	const approvals = useSelector(
+		(state) =>
+			primary && listedCoordinator(state) === roomKey
+				? state.approvals
+				: undefined,
+		JSON.stringify([primary, roomKey]),
+	);
 	const waiting = useSelector(
 		(state) => roomWaiting(state, roomKey) > 0,
 		roomKey,
@@ -109,7 +120,8 @@ export function RoomChat(props: {
 		if (!first || loadingOlder) return;
 		setLoadingOlder(true);
 		// The primary chat anchors the actual reading row even when a status changes during the fetch.
-		if (!props.tasks) prepend.current = scroller.current?.scrollHeight;
+		if (!props.tasks && !approvals)
+			prepend.current = scroller.current?.scrollHeight;
 		const done = await loadOlderMessages(roomKey);
 		if (!done) prepend.current = undefined;
 		setLoadingOlder(false);
@@ -118,6 +130,7 @@ export function RoomChat(props: {
 	const log = {
 		roomKey,
 		tasks: props.tasks,
+		approvals,
 		enterAfter: mountedLast.current,
 		quotable: !room?.view?.readOnly,
 	};
@@ -148,6 +161,7 @@ export function RoomChat(props: {
 					{loaded &&
 					items.length === 0 &&
 					!props.tasks?.length &&
+					!approvals?.inline.size &&
 					!requests.length ? (
 						<Empty>{t("No messages yet. Say hello.")}</Empty>
 					) : null}
@@ -155,6 +169,7 @@ export function RoomChat(props: {
 						<ReadingPosition
 							scroller={scroller}
 							cards={props.tasks}
+							approvals={approvals}
 							first={room?.messages[0]?.id}
 							away={away}
 							adjust={adjust}

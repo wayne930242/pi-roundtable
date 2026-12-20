@@ -5,6 +5,7 @@ import type {
 	TaskStatusCardView,
 } from "../../src/api-types.ts";
 import { useSelector } from "../lib/app-store.ts";
+import type { ApprovalIndex } from "../lib/approval-index.ts";
 import { noReads, useHost } from "../lib/host-state.ts";
 import { installHostStyle } from "../lib/host-style.ts";
 import { translate as t } from "../lib/messages.ts";
@@ -55,6 +56,7 @@ export default function ReadLog(props: {
 	enterAfter: number | undefined;
 	quotable: boolean;
 	tasks?: readonly TaskStatusCardView[] | undefined;
+	approvals?: ApprovalIndex | undefined;
 	scroller: RefObject<HTMLElement | null>;
 	/** A host room: its messages are drawn by author kind. */
 	host?: boolean;
@@ -139,6 +141,7 @@ export default function ReadLog(props: {
 			enterAfter={props.enterAfter}
 			quotable={props.quotable}
 			tasks={props.tasks}
+			approvals={props.approvals}
 			decor={decor}
 		/>
 	);

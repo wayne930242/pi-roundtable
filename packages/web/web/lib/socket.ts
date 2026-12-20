@@ -1,5 +1,13 @@
-import type { ClientFrame, ServerFrame } from "../../src/api-types.ts";
-import { APP_CLOSE_EXPIRED, APP_CLOSE_FORBIDDEN } from "../../src/api-types.ts";
+import type {
+	ApprovalServerFrame,
+	ClientFrame,
+	ServerFrame,
+} from "../../src/api-types.ts";
+import {
+	APP_CLOSE_EXPIRED,
+	APP_CLOSE_FORBIDDEN,
+	APPROVAL_PROTOCOL,
+} from "../../src/api-types.ts";
 import { store } from "./app-store.ts";
 import { tapFrame } from "./frame-taps.ts";
 import type { PendingSend } from "./rooms.ts";
@@ -13,7 +21,7 @@ const FLUSH_FALLBACK_MS = 120;
 export const noticeInbox: ServerFrame[] = [];
 export const noticeSink: { take?: (frame: ServerFrame) => void } = {};
 
-const isServerFrame = (value: unknown): value is ServerFrame =>
+const isServerFrame = (value: unknown): value is ApprovalServerFrame =>
 	typeof value === "object" &&
 	value !== null &&
 	typeof (value as { type?: unknown }).type === "string";
@@ -25,7 +33,7 @@ const isServerFrame = (value: unknown): value is ServerFrame =>
  */
 export class AppConnection {
 	readonly #url: URL;
-	readonly #protocol: string;
+	readonly #protocols: string[];
 	#socket: WebSocket | undefined;
 	#attempt = 0;
 	#retry: ReturnType<typeof setTimeout> | undefined;
@@ -37,11 +45,18 @@ export class AppConnection {
 	#flushing: number | undefined;
 	#fallback: ReturnType<typeof setTimeout> | undefined;
 
-	constructor(protocol: string, base: string = document.baseURI) {
+	constructor(
+		protocol: string,
+		base: string = document.baseURI,
+		approvals?: string,
+	) {
 		const url = new URL("api/socket", base);
 		url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
 		this.#url = url;
-		this.#protocol = protocol;
+		this.#protocols =
+			approvals === APPROVAL_PROTOCOL
+				? [protocol, APPROVAL_PROTOCOL]
+				: [protocol];
 	}
 
 	start(): void {
@@ -50,6 +65,7 @@ export class AppConnection {
 		document.addEventListener("visibilitychange", this.#visibility);
 		addEventListener("online", this.#wake);
 		addEventListener("pageshow", this.#wake);
+		addEventListener("focus", this.#refresh);
 	}
 
 	stop(): void {
@@ -58,6 +74,9 @@ export class AppConnection {
 		document.removeEventListener("visibilitychange", this.#visibility);
 		removeEventListener("online", this.#wake);
 		removeEventListener("pageshow", this.#wake);
+		removeEventListener("focus", this.#refresh);
+		if (store.getState().approvals)
+			store.dispatch({ type: "connection", status: "closed" });
 		this.#socket?.close(1000, "page closed");
 	}
 
@@ -105,6 +124,8 @@ export class AppConnection {
 		this.say(pending.room, pending.text, pending.files, pending.mode);
 	}
 
+	readonly #refresh = () => store.approvals.refresh();
+
 	readonly #visibility = () => {
 		this.send({
 			type: "visibility",
@@ -115,7 +136,8 @@ export class AppConnection {
 
 	/** The page came back or the network did: try at once instead of waiting out the backoff. */
 	readonly #wake = () => {
-		if (this.#stopped || this.#socket) return;
+		if (this.#stopped) return;
+		if (this.#socket) return this.#refresh();
 		clearTimeout(this.#retry);
 		this.#connect();
 	};
@@ -127,14 +149,17 @@ export class AppConnection {
 			status: this.#attempt === 0 ? "connecting" : "reconnecting",
 		});
 		let opened = false;
-		const socket = new WebSocket(this.#url, [this.#protocol]);
+		const socket = new WebSocket(this.#url, this.#protocols);
 		this.#socket = socket;
 		socket.onopen = () => {
 			opened = true;
 			this.#attempt = 0;
 			this.#expired = false;
 		};
-		socket.onmessage = (event) => this.#onMessage(String(event.data));
+		socket.onmessage = (event) => {
+			if (!this.#stopped && socket === this.#socket)
+				this.#onMessage(String(event.data));
+		};
 		socket.onclose = (event) => {
 			this.#socket = undefined;
 			this.#flush();
@@ -170,6 +195,12 @@ export class AppConnection {
 			return;
 		}
 		if (!isServerFrame(frame)) return;
+		if (frame.type === "approvals_changed") {
+			if (this.#protocols.includes(APPROVAL_PROTOCOL)) store.dispatch(frame);
+			return;
+		}
+		if (frame.type === "ready" && !this.#protocols.includes(APPROVAL_PROTOCOL))
+			delete frame.approvals;
 		if (frame.type === "progress" && frame.event.type === "text") {
 			this.#queueText(frame.room, frame.event.delta);
 			return;
@@ -222,10 +253,13 @@ let connection: AppConnection | undefined;
 /** Opens the page's connection, once; `make` builds it where the page's own is not wanted. */
 export function startConnection(
 	protocol: string,
-	make: (protocol: string) => AppConnection = (p) => new AppConnection(p),
+	make?: (protocol: string) => AppConnection,
+	approvals?: string,
 ): AppConnection {
 	if (!connection) {
-		connection = make(protocol);
+		connection = make
+			? make(protocol)
+			: new AppConnection(protocol, undefined, approvals);
 		connection.start();
 	}
 	return connection;

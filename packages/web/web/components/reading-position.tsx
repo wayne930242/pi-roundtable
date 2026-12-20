@@ -1,7 +1,10 @@
 import { Component, type ReactNode, type RefObject } from "react";
 import type { TaskStatusCardView } from "../../src/api-types.ts";
 
+import type { ApprovalIndex } from "../lib/approval-index.ts";
+
 interface PositionProps {
+	approvals?: ApprovalIndex | undefined;
 	scroller: RefObject<HTMLDivElement | null>;
 	cards: readonly TaskStatusCardView[] | undefined;
 	first: number | undefined;
@@ -23,19 +26,22 @@ export class ReadingPosition extends Component<
 	Anchor | null
 > {
 	override getSnapshotBeforeUpdate(previous: PositionProps): Anchor | null {
-		const { cards, scroller, away, first } = this.props;
+		const { cards, approvals, scroller, away, first } = this.props;
 		const box = scroller.current;
 		if (
 			!box ||
-			!cards ||
+			(!cards && !approvals && !previous.approvals) ||
 			!away ||
-			(cards === previous.cards && first === previous.first)
+			(cards === previous.cards &&
+				approvals === previous.approvals &&
+				first === previous.first)
 		)
 			return null;
 		const top = box.getBoundingClientRect().top;
 		for (const row of box.querySelectorAll<HTMLElement>(
 			".messages > :is([data-mid], [data-card], .line)",
 		)) {
+			if (row.hasAttribute("data-approval-slot")) continue;
 			const rect = row.getBoundingClientRect();
 			if (rect.bottom <= top) continue;
 			// A moved card or prepend can toggle the author line above the same text.
@@ -52,7 +58,11 @@ export class ReadingPosition extends Component<
 	) {
 		if (anchor?.row.isConnected)
 			this.props.adjust(anchor.row.getBoundingClientRect().top - anchor.y);
-		else if (this.props.cards !== previous.cards && !this.props.away)
+		else if (
+			(this.props.cards !== previous.cards ||
+				this.props.approvals !== previous.approvals) &&
+			!this.props.away
+		)
 			this.props.adjust(0);
 	}
 

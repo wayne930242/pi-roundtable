@@ -153,6 +153,12 @@ export function reduce(state: RoomsState, action: Action): RoomsState {
 			});
 		case "prompt": {
 			const known = state.cards[action.prompt.id];
+			if (
+				state.approvals &&
+				known?.outcome &&
+				action.prompt.kind === "approval"
+			)
+				return state;
 			const after = known
 				? known.after
 				: (state.rooms[action.room]?.messages.at(-1)?.id ?? 0);
@@ -298,6 +304,7 @@ export function reduce(state: RoomsState, action: Action): RoomsState {
 		case "gate":
 			return { ...state, gate: action.steps };
 		// The host cards, the notices and the read marks are handled by the pages that show them; a refused block answer by the block that sent it.
+		case "approvals_changed":
 		case "task_status_changed":
 		case "block_refused":
 		case "host_card":

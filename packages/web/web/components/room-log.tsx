@@ -2,13 +2,16 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { RoomMessage, TaskStatusCardView } from "../../src/api-types.ts";
 import { api, messageOf } from "../lib/api.ts";
 import { store, useSelector } from "../lib/app-store.ts";
+import type { ApprovalIndex } from "../lib/approval-index.ts";
+import { type PrimaryItem, withApprovals } from "../lib/approval-timeline.ts";
 import { useCharacters } from "../lib/characters.ts";
 import { useConfig } from "../lib/config.ts";
 import { dayKey, dayLabel } from "../lib/format.ts";
 import { useLive } from "../lib/live.ts";
 import { ROOM_PAGE, timeline } from "../lib/rooms.ts";
-import { type ChatItem, withTaskStatus } from "../lib/task-status.ts";
+import { withTaskStatus } from "../lib/task-status.ts";
 import { toast } from "../lib/toast.ts";
+import { ExactApprovalCard } from "./cards-approval.tsx";
 import { LiveRow, MessageRow, PendingRow } from "./message-row.tsx";
 import { RoomCardBody } from "./room-card.tsx";
 import { TaskStatusCard } from "./task-status-card.tsx";
@@ -95,7 +98,7 @@ export interface RowDecor {
 }
 
 interface Row {
-	item: ChatItem;
+	item: PrimaryItem;
 	header: boolean;
 	day: string | undefined;
 }
@@ -109,7 +112,7 @@ const headerOf = (message: RoomMessage, before: RoomMessage | undefined) =>
 	Date.parse(message.at) - Date.parse(before.at) > PAUSE_MS;
 
 /** The timeline with, for each stored message, whether it shows its author and whether a new day starts at it. */
-function useRows(items: ChatItem[], timeZone: string, now: number): Row[] {
+function useRows(items: PrimaryItem[], timeZone: string, now: number): Row[] {
 	return useMemo(() => {
 		let before: RoomMessage | undefined;
 		let lastDay: string | undefined;
@@ -123,6 +126,7 @@ function useRows(items: ChatItem[], timeZone: string, now: number): Row[] {
 				before = undefined;
 				return { item, header: true, day: starts };
 			}
+			if (item.kind === "approval") before = undefined;
 			if (item.kind !== "message")
 				return { item, header: true, day: undefined };
 			const day = dayKey(item.message.at, timeZone);
@@ -163,6 +167,7 @@ export function RoomLog(props: {
 	enterAfter: number | undefined;
 	quotable: boolean;
 	tasks?: readonly TaskStatusCardView[] | undefined;
+	approvals?: ApprovalIndex | undefined;
 	decor?: RowDecor;
 }) {
 	const config = useConfig();
@@ -178,14 +183,33 @@ export function RoomLog(props: {
 		(state) => state.rooms[props.roomKey]?.view?.readOnly === false,
 	);
 	const items = useMemo(
-		() => withTaskStatus(timeline(parts, props.roomKey), props.tasks ?? []),
-		[parts, props.roomKey, props.tasks],
+		() =>
+			withApprovals(
+				withTaskStatus(timeline(parts, props.roomKey), props.tasks ?? []),
+				props.approvals,
+			),
+		[parts, props.roomKey, props.tasks, props.approvals],
 	);
 	const rows = useRows(items, config.timeZone, now);
 	return (
 		<ol className="messages">
 			{rows.map((row) => {
 				switch (row.item.kind) {
+					case "approval":
+						return (
+							<li
+								className="slot"
+								data-approval-slot=""
+								data-card={row.item.prompt}
+								key={`approval:${row.item.approval.ref}`}
+							>
+								<ExactApprovalCard
+									card={row.item.approval}
+									slot={row.item.prompt}
+									timeZone={config.timeZone}
+								/>
+							</li>
+						);
 					case "task":
 						return (
 							<RowFragment

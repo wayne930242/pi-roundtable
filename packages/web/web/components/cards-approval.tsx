@@ -1,7 +1,23 @@
-import type { PromptApproval, PromptFrame } from "../../src/api-types.ts";
+import { useContext } from "react";
+import type {
+	ApprovalDetail,
+	PromptApproval,
+	PromptFrame,
+} from "../../src/api-types.ts";
+import { store, useSelector } from "../lib/app-store.ts";
+import { canStop } from "../lib/approval-client.ts";
+import { isOpen, nativeAnswer } from "../lib/approval-index.ts";
+import {
+	approvalSource,
+	approvalStatus,
+} from "../lib/approval-presentation.ts";
+import { installApprovalStyle } from "../lib/approval-style.ts";
+import { when } from "../lib/format.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { CardState } from "../lib/rooms.ts";
+import { PrimaryStatus } from "../lib/task-status.ts";
 import { Collapse, CopyButton, Shell, useAnswering } from "./cards-shell.tsx";
+import { PageCharacter } from "./character.tsx";
 import { Icon } from "./icons.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
 
@@ -15,9 +31,23 @@ export function ApprovalCard({
 	frame: Extract<PromptFrame, { kind: "approval" }>;
 }) {
 	const { sent, send } = useAnswering(card);
+	const index = useSelector((state) => state.approvals);
+	const exact = index?.byPrompt.get(frame.id);
+	if (exact)
+		return (
+			<ExactApprovalCard card={exact} timeZone={timeZone} slot={frame.id} />
+		);
+	const hint = index?.native.get(frame.id);
+	if (index && !card.outcome && !hint) return null;
+	const ordinary = !index || hint?.kind === "ordinary";
 	const timeout = frame.purpose === "turn-timeout";
+	const disabled = sent || !nativeAnswer(index, frame.id);
 	const answer = (approved: boolean) =>
-		send({ type: "approval", prompt: frame.id, approved });
+		store.approvals.native(
+			card,
+			() => send({ type: "approval", prompt: frame.id, approved }),
+			index !== undefined,
+		);
 	const { approval } = frame;
 	return (
 		<Shell
@@ -37,14 +67,14 @@ export function ApprovalCard({
 					{t("Only the person this turn answers can approve it.")}
 				</p>
 			) : null}
-			{frame.approvers?.length ? (
+			{frame.approvers?.length && !index ? (
 				<p className="hint">
 					{t("{names} can approve this, and so can an owner.", {
 						names: frame.approvers.join(", "),
 					})}
 				</p>
 			) : null}
-			{frame.late && !card.outcome ? (
+			{frame.late && !card.outcome && ordinary ? (
 				<p className="hint">
 					{t(
 						"The turn stopped waiting. Your answer starts a new turn in this room.",
@@ -56,13 +86,17 @@ export function ApprovalCard({
 					<button
 						type="button"
 						className="secondary"
-						disabled={sent}
+						disabled={disabled}
 						onClick={() => answer(false)}
 					>
 						{frame.wording?.decline ??
 							(timeout ? t("Stop turn") : t("Decline"))}
 					</button>
-					<button type="button" disabled={sent} onClick={() => answer(true)}>
+					<button
+						type="button"
+						disabled={disabled}
+						onClick={() => answer(true)}
+					>
 						{frame.wording?.approve ?? (timeout ? t("Continue") : t("Approve"))}
 					</button>
 				</div>
@@ -112,5 +146,134 @@ function ApprovalDetails({ approval }: { approval: PromptApproval }) {
 				</p>
 			) : null}
 		</details>
+	);
+}
+
+/** The same control in a native slot, the primary conversation and an exact dialog. */
+export function ExactApprovalCard({
+	card,
+	timeZone,
+	slot,
+}: {
+	card: ApprovalDetail;
+	timeZone: string;
+	/** Only an existing room slot can supply its original wording after the operation ends. */
+	slot?: string | undefined;
+}) {
+	const index = useSelector((state) => state.approvals);
+	const rooms = useSelector((state) => state.rooms);
+	const tasks = useContext(PrimaryStatus);
+	const native = useSelector(
+		(state) => (slot ? state.cards[slot]?.frame : undefined),
+		slot,
+	);
+	if (index?.byRef.get(card.ref) !== card) return null;
+	installApprovalStyle();
+	const active = isOpen(card);
+	const source = approvalSource(card, rooms, tasks);
+	const view = card.kind === "live" && card.revision === 2 ? undefined : card;
+	const frame =
+		view?.frame ??
+		(slot && index.byPrompt.get(slot) === card && native?.kind === "approval"
+			? native
+			: undefined);
+	const status = approvalStatus(card, frame?.wording);
+	const timeout = frame?.purpose === "turn-timeout";
+	const message = view?.kind === "managed" ? view.message : frame?.message;
+	const copy =
+		frame?.approval?.copy ?? (view?.kind === "managed" ? view.copy : undefined);
+	const stopping = index.pending.has(`stop:${card.ref}`);
+	const disabled = stopping || index.pending.has(card.ref);
+	const date = active ? card.expiresAt : status.at;
+	return (
+		<article
+			className="prompt prompt-action exact-approval"
+			data-approval={card.ref}
+			data-ended={active ? undefined : "true"}
+			aria-label={frame?.title || status.label}
+		>
+			<header className="prompt-head">
+				<span className="prompt-icon">
+					<Icon name={timeout ? "timer" : "shield"} size={18} />
+				</span>
+				<strong>{status.label}</strong>
+				{date ? (
+					<time dateTime={date}>
+						<Icon name="timer" size={16} />
+						{active
+							? t("Expires {at}", { at: when(date, timeZone) })
+							: when(date, timeZone)}{" "}
+						· {timeZone}
+					</time>
+				) : null}
+			</header>
+			{frame?.title ? (
+				<strong className="approval-title">{frame.title}</strong>
+			) : null}
+			{message ? <MessageMarkdown source={message} /> : null}
+			{frame?.approval ? <ApprovalDetails approval={frame.approval} /> : null}
+			{active && copy ? <CopyButton copy={copy} /> : null}
+			{active && card.kind === "managed" ? (
+				<p className="hint">
+					{t(
+						"Approval allows only this operation at its source. Declining does not start a turn.",
+					)}
+				</p>
+			) : null}
+			{active && frame?.wording?.footer ? (
+				<p className="hint">{frame.wording.footer}</p>
+			) : null}
+			{status.note ? <p className="hint">{status.note}</p> : null}
+			<footer>
+				{source && view ? (
+					<div className="approval-source">
+						<PageCharacter
+							spec={source.character}
+							name={source.presenter}
+							size={36}
+						/>
+						<span>
+							<strong>{source.label}</strong>
+							<small>
+								{t("Requested by {name}", { name: view.requester })}
+							</small>
+						</span>
+					</div>
+				) : null}
+				<div className="actions">
+					{canStop(card) ? (
+						<button
+							type="button"
+							disabled={stopping}
+							className="secondary"
+							onClick={() => void store.approvals.stop(card)}
+						>
+							{t("Stop operation")}
+						</button>
+					) : null}
+					{active ? (
+						<>
+							<button
+								type="button"
+								className="secondary"
+								disabled={disabled}
+								onClick={() => void store.approvals.decide(card, "decline")}
+							>
+								{frame?.wording?.decline ??
+									(timeout ? t("Stop turn") : t("Decline"))}
+							</button>
+							<button
+								type="button"
+								disabled={disabled}
+								onClick={() => void store.approvals.decide(card, "approve")}
+							>
+								{frame?.wording?.approve ??
+									(timeout ? t("Continue") : t("Approve once"))}
+							</button>
+						</>
+					) : null}
+				</div>
+			</footer>
+		</article>
 	);
 }

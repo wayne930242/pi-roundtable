@@ -15,6 +15,7 @@ import type {
 	ServerFrame,
 	UploadView,
 } from "../../src/api-types.ts";
+import type { ApprovalIndex } from "./approval-index.ts";
 import type { ToolChip } from "./tool-chip.ts";
 
 // The owner app's state: a pure reducer over the socket's frames and the page's own actions, so
@@ -97,6 +98,7 @@ export interface RoomState {
 }
 
 export interface RoomsState {
+	approvals?: ApprovalIndex | undefined;
 	connection: "connecting" | "open" | "reconnecting" | "closed";
 	/** The person signed in, with the knight they made for themselves when they made one. */
 	principal?: {
@@ -139,6 +141,7 @@ export interface RoomsState {
 
 /** What the page does itself, beside the server's frames. */
 export type LocalAction =
+	| { type: "approvals_changed" }
 	| { type: "connection"; status: RoomsState["connection"] }
 	| { type: "forbidden" }
 	| {

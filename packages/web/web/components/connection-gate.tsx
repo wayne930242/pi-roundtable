@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
+import { ConfigContext } from "../lib/config.ts";
 import { type AppConnection, startConnection } from "../lib/socket.ts";
 
 /**
@@ -11,6 +12,10 @@ export function ConnectionGate(props: {
 	make?: (protocol: string) => AppConnection;
 	children: ReactNode;
 }) {
-	startConnection(props.protocol, props.make);
+	startConnection(
+		props.protocol,
+		props.make,
+		useContext(ConfigContext)?.app?.approvals,
+	);
 	return props.children;
 }

@@ -438,6 +438,8 @@ function Console({ config }: { config: ConfigView }) {
 						key={JSON.stringify([
 							work?.memory.owner,
 							work?.memory.generation,
+							// Unmount the old chat even if loading the gate suspends.
+							gated || forbidden,
 							pageKey(pane, route.key, wide),
 						])}
 					>

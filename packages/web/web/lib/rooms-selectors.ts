@@ -1,4 +1,5 @@
 import type { RoomFile, RoomMessage, RoomMode } from "../../src/api-types.ts";
+import { waitingIndex } from "./approval-index.ts";
 import { type RoomCard, roomCards } from "./room-surface.ts";
 import type { CardState, PendingSend, RoomsState } from "./rooms-types.ts";
 
@@ -6,6 +7,8 @@ import type { CardState, PendingSend, RoomsState } from "./rooms-types.ts";
 
 /** How many cards of the room wait for an answer. */
 export function waitingCards(state: RoomsState, room: string): number {
+	if (state.approvals)
+		return waitingIndex(state, { room, direct: true }).length;
 	return state.cardOrder.filter((id) => {
 		const card = state.cards[id];
 		return card?.room === room && !card.outcome;

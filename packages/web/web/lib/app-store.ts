@@ -1,4 +1,5 @@
 import { useRef, useSyncExternalStore } from "react";
+import { ApprovalClient } from "./approval-client.ts";
 import { type Action, initialState, type RoomsState, reduce } from "./rooms.ts";
 
 /** The owner app's state, one for the page. Pages read it through `useSelector`. */
@@ -8,15 +9,24 @@ class Store {
 
 	getState = (): RoomsState => this.#state;
 
+	readonly approvals = new ApprovalClient(this.getState, (approvals) => {
+		if (approvals === this.#state.approvals) return;
+		this.#state = { ...this.#state, approvals };
+		for (const listener of this.#listeners) listener();
+	});
+
 	subscribe = (listener: () => void): (() => void) => {
 		this.#listeners.add(listener);
 		return () => this.#listeners.delete(listener);
 	};
 
 	dispatch = (action: Action): void => {
-		const next = reduce(this.#state, action);
-		if (next === this.#state) return;
+		const previous = this.#state;
+		const next = reduce(previous, action);
 		this.#state = next;
+		// Observe even content-free frames, before any route can read a new login.
+		this.approvals.receive(action);
+		if (next === previous || this.#state !== next) return;
 		for (const listener of this.#listeners) listener();
 	};
 }
