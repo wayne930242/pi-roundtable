@@ -1,7 +1,24 @@
 import type { ApprovedBy, PromptWait } from "pi-roundtable";
-import type { CardAnswer, PromptOutcome, RefusalCode } from "../api-types.ts";
+import type {
+	CardAnswer,
+	ClosedCard,
+	PromptOutcome,
+	RefusalCode,
+} from "../api-types.ts";
 
-import type { Answerer, Ended, Open } from "./desk-types.ts";
+import type { Answerer, Ended, Open, OwnerDeskOptions } from "./desk-types.ts";
+
+export function keepCard(options: OwnerDeskOptions, card: ClosedCard): void {
+	const { closed, logger } = options;
+	if (!closed) return;
+	const failed = (error: unknown) =>
+		logger.warn({ room: card.room, err: error }, "a card was not kept");
+	try {
+		Promise.resolve(closed(card)).catch(failed);
+	} catch (error) {
+		failed(error);
+	}
+}
 
 /** What a card tells a turn that may stop waiting, and how long it waits first; nothing without a `wait`. */
 export function pendingOf(wait: PromptWait | undefined): {

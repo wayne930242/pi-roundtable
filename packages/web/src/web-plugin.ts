@@ -12,7 +12,6 @@ import {
 	ROOM_LAYOUT,
 	type RoundtablePlugin,
 	SCHEDULES,
-	SKILLS,
 	TASK_LEDGER,
 } from "pi-roundtable";
 import { DISCORD } from "pi-roundtable/discord";
@@ -46,6 +45,7 @@ import { accessVisitors, consoleVisitors } from "./visitors.ts";
 import { WEB_APP, WebAppRegistry } from "./web-app.ts";
 import { checkRegistered } from "./web-plugin-checks.ts";
 import { accessViewOf, hostedLinks } from "./web-plugin-hosted.ts";
+import { webSkills } from "./web-skills.ts";
 import { mountWebhooks } from "./webhooks/mount.ts";
 import { WebhookStore } from "./webhooks/store.ts";
 import { type WebhooksSlot, webhookTools } from "./webhooks/tools.ts";
@@ -207,24 +207,7 @@ async function build(
 		throw new Error(
 			"web-console: admission access needs the PROFILES service; a plugin that replaces IDENTITY must provide PROFILES too",
 		);
-	// An agent's skills are chosen from what the Skills pane lists when the host supplies it, else from the addon's own catalog.
-	const skillRegistry = services.find(SKILLS);
-	const skills = skillRegistry
-		? {
-				catalog: () =>
-					features?.skills
-						? features.skills.catalog()
-						: skillRegistry.catalog(),
-				carried: (agent: string) => skillRegistry.carried(agent).skills,
-				attach: (
-					agent: string,
-					add: readonly string[],
-					remove: readonly string[],
-				) => skillRegistry.attach(agent, add, remove),
-				documents: skillRegistry,
-				groups: skillRegistry,
-			}
-		: undefined;
+	const skills = webSkills(services, features);
 	// The prompts plugin is always on; a host that replaced it may leave it out.
 	const prompts = services.find(PROMPTS);
 	const listeners: (() => void)[] = [];

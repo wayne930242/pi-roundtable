@@ -25,6 +25,7 @@ import { PushService } from "../push/triggers.ts";
 import type { OwnerAppOptions } from "./app-options.ts";
 import { sweepApp } from "./app-sweep.ts";
 import { ArchivedHistory } from "./archived-history.ts";
+import { autoApproved } from "./auto-approved.ts";
 import { BlockAnswering } from "./block-answering.ts";
 import { CardLog } from "./card-log.ts";
 import { OwnerDesk } from "./desk.ts";
@@ -413,9 +414,14 @@ export class OwnerApp {
 			}),
 			modes.onAutoApproved((entry) => {
 				if (!rooms.ownsKey(entry.channel)) return;
-				this.#autoApproved(entry.channel, entry.tool, entry.action).catch(
-					(error: unknown) =>
-						logger.warn({ err: error }, "a yolo approval was not recorded"),
+				autoApproved(
+					this.surface,
+					sockets,
+					entry.channel,
+					entry.tool,
+					entry.action,
+				).catch((error: unknown) =>
+					logger.warn({ err: error }, "a yolo approval was not recorded"),
 				);
 			}),
 		);
@@ -476,23 +482,5 @@ export class OwnerApp {
 
 	#sweep(): void {
 		sweepApp(this.#uploads, this.#host, this.#options.logger);
-	}
-
-	/** Records and shows that yolo mode approved a held call in a room. */
-	async #autoApproved(
-		room: ChannelKey,
-		tool: string,
-		action: string,
-	): Promise<void> {
-		await this.surface.publish({
-			room,
-			kind: "system",
-			author: "Yolo mode",
-			text: `Yolo mode approved: ${action}`,
-		});
-		this.#sockets.deliver(
-			{ type: "auto_approved", room, tool, action },
-			{ owners: true },
-		);
 	}
 }

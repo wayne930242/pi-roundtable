@@ -14,7 +14,6 @@ import {
 } from "pi-roundtable";
 import type {
 	CardAnswer,
-	ClosedCard,
 	PromptAnswer,
 	PromptFrame,
 	PromptOutcome,
@@ -26,6 +25,7 @@ import {
 	answerOf,
 	approvedBy,
 	immediateApproval,
+	keepCard,
 	lateApproval,
 	outcomeOf,
 	pendingOf,
@@ -399,7 +399,12 @@ export class OwnerDesk {
 					...(answer ? { answer } : {}),
 				};
 				// Kept before the sockets are told, so a page that reloads on the news finds it.
-				this.#keep({ room, frame: open.frame, ...ended, closedAt });
+				keepCard(this.#options, {
+					room,
+					frame: open.frame,
+					...ended,
+					closedAt,
+				});
 				try {
 					broadcast(
 						{ type: "prompt_closed", prompt: id, ...ended, closedAt },
@@ -466,18 +471,6 @@ export class OwnerDesk {
 				logger.warn({ room, err: error }, "a card's listener failed");
 			}
 		});
-	}
-
-	#keep(card: ClosedCard): void {
-		const { closed, logger } = this.#options;
-		if (!closed) return;
-		const failed = (error: unknown) =>
-			logger.warn({ room: card.room, err: error }, "a card was not kept");
-		try {
-			Promise.resolve(closed(card)).catch(failed);
-		} catch (error) {
-			failed(error);
-		}
 	}
 
 	/** Closes every open card as cancelled and clears their timers, when the app stops. */

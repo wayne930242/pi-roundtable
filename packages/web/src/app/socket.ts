@@ -32,6 +32,7 @@ import {
 	viewerOfSocket,
 } from "./socket-options.ts";
 import { sendMessage } from "./socket-send.ts";
+import { stopRoom } from "./socket-stop.ts";
 import type { AppSocket } from "./sockets.ts";
 import { TaskStatusStream } from "./task-status-stream.ts";
 
@@ -371,14 +372,7 @@ export class SocketRoute {
 					await this.#plugged(connection, "hostStop", frame);
 					return;
 				}
-				// The agent rooms are the owners'.
-				if (who.tier !== "owner") {
-					refused = "forbidden";
-					break;
-				}
-				const room = await rooms.resolve(frame.room);
-				if (!room || room.readOnly) refused = "unknown_room";
-				else conversations.stop(room.key);
+				refused = await stopRoom(rooms, conversations, who, frame.room);
 				break;
 			}
 			case "block_answer":
