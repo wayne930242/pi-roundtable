@@ -1,7 +1,12 @@
 import { parse, toText } from "pi-better-show";
 import type { IdentityService, Logger } from "pi-roundtable";
 import type { NewOutboxRow, PushOutbox } from "./outbox.ts";
-import type { PushPayload, PushSender, SendResult } from "./sender.ts";
+import type {
+	ApprovalDelivery,
+	PushPayload,
+	PushSender,
+	SendResult,
+} from "./sender.ts";
 import type { PushSubscriptions, Subscription } from "./subscriptions.ts";
 
 /** The most characters of a message a notification shows. */
@@ -63,6 +68,8 @@ interface Event {
 	tag: string;
 	/** Only this person's devices; default every owner's. */
 	principalId?: string;
+	/** Never serialized or queued: an external sender cannot prove a live grant. */
+	locator?: (target: Subscription) => ApprovalDelivery;
 }
 
 /**
@@ -94,12 +101,18 @@ export class PushService {
 	}
 
 	/** A card opened in a room: an approval or a question waits for an owner. */
-	card(room: string, title: string, longRunningCap: boolean): Promise<void> {
+	card(
+		room: string,
+		title: string,
+		longRunningCap: boolean,
+		locator?: Event["locator"],
+	): Promise<void> {
 		if (this.#options.hostRoom?.(room)) return Promise.resolve();
 		return this.#push({
 			kind: longRunningCap ? "cap" : "card",
 			title: longRunningCap ? "Long-running cap reached" : "Card waiting",
 			text: title,
+			...(locator && { locator }),
 			room,
 			tag: room,
 		});
@@ -175,7 +188,10 @@ export class PushService {
 			if (!sender) return;
 			await Promise.all(
 				targets.map(async (target) =>
-					this.#settle(target, await sender.send(target, payload)),
+					this.#settle(
+						target,
+						await sender.send(target, payload, event.locator?.(target)),
+					),
 				),
 			);
 		} catch (error) {

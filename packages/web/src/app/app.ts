@@ -16,6 +16,7 @@ import { webPushChannel } from "../push/channel.ts";
 import type { OwnerAppOptions } from "./app-options.ts";
 import { appPush } from "./app-push.ts";
 import { sweepApp } from "./app-sweep.ts";
+import { approvalLocator } from "./approval-push.ts";
 import { approvalRoute } from "./approval-routes.ts";
 import { ArchivedHistory } from "./archived-history.ts";
 import { autoApproved } from "./auto-approved.ts";
@@ -95,7 +96,7 @@ export class OwnerApp {
 		// The host rooms read their context once the surface exists; the surface asks for it per turn.
 		let hostApp: HostApp | undefined;
 		const threads = new WebThreads(options.database);
-		const { mutes, characters, mounted, push } = appPush(
+		const { mutes, characters, mounted, push, subscriptions } = appPush(
 			options,
 			sockets,
 			threads,
@@ -125,7 +126,11 @@ export class OwnerApp {
 					frame.kind === "approval" &&
 					frame.purpose === "turn-timeout" &&
 					modes.peek(room).longRunning;
-				push.card(room, frame.title, cap).catch(() => undefined);
+				const locator =
+					frame.kind === "approval"
+						? approvalLocator(desk, sockets, subscriptions, frame.id)
+						: undefined;
+				push.card(room, frame.title, cap, locator).catch(() => undefined);
 			},
 			resume: async (room, by, text) => {
 				if (!route) throw new Error("the app socket route is not ready");

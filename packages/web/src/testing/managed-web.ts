@@ -16,6 +16,7 @@ import {
 	type ManagedAdmission,
 	type PluginContext,
 	Roundtable,
+	type RoundtablePlugin,
 	type RouteSocket,
 	SCHEDULES,
 	type ToolTurn,
@@ -32,6 +33,7 @@ import { AppSurface } from "../app/surface.ts";
 import { WEB_APP } from "../web-app.ts";
 import { webConsole } from "../web-plugin.ts";
 import { ADA_DISCORD, BOB_DISCORD, ORIGIN, verifier } from "./app-host.ts";
+import { withPushFetch } from "./push.ts";
 
 export const single = "app:agent.finch";
 export const group = "app:group.wings";
@@ -55,8 +57,13 @@ export function barrier() {
 	};
 }
 
+interface Extras {
+	push?: typeof fetch;
+	plugins?: RoundtablePlugin[];
+	discord?: (plugin: RoundtablePlugin) => RoundtablePlugin;
+}
 /** A distinct database for each host, including the scheduler and its actual ledger. */
-export async function managedWeb(enabled = true) {
+export async function managedWeb(enabled = true, extras: Extras = {}) {
 	const admin = new SQL(testDatabaseUrl, { max: 1 });
 	const name = `web_managed_${crypto.randomUUID().replaceAll("-", "")}`;
 	const url = new URL(testDatabaseUrl);
@@ -72,7 +79,7 @@ export async function managedWeb(enabled = true) {
 	};
 	try {
 		await admin.unsafe(`CREATE DATABASE ${name}`);
-		const app = await boot(enabled, dataDir, url.href);
+		const app = await boot(enabled, dataDir, url.href, extras);
 		return {
 			...app,
 			close: async () => {
@@ -90,7 +97,12 @@ export async function managedWeb(enabled = true) {
 }
 
 /** Only the socket transport and the model's answers are synthetic. */
-async function boot(enabled: boolean, dataDir: string, url: string) {
+async function boot(
+	enabled: boolean,
+	dataDir: string,
+	url: string,
+	extras: Extras,
+) {
 	writeFileSync(join(dataDir, "index.html"), "<html>app</html>");
 	const modelRuntime = await ModelRuntime.create({
 		authPath: join(dataDir, "auth.json"),
@@ -172,7 +184,9 @@ async function boot(enabled: boolean, dataDir: string, url: string) {
 		cardGraceSeconds: 0.02,
 		...(enabled ? { managedApprovals: { tools: [toolName] } } : {}),
 	};
-	const plugin = webConsole(options);
+	const plugin = webConsole(
+		extras.push ? withPushFetch(options, extras.push) : options,
+	);
 	let context!: PluginContext;
 	let route!: WebSocketRoute<AppSocket>;
 	let gate!: (id: string) => void;
@@ -180,6 +194,10 @@ async function boot(enabled: boolean, dataDir: string, url: string) {
 		{
 			dataDir,
 			database: { url },
+			...(extras.discord && {
+				owner: { id: ADA_DISCORD, name: "Ada" },
+				discord: { token: "inert" },
+			}),
 			http: { publicUrl: ORIGIN, socketPath: join(dataDir, "app.sock") },
 			model: "faux/faux-1",
 			effortPolicy: () => ({ fixed: "off" }),
@@ -205,6 +223,7 @@ async function boot(enabled: boolean, dataDir: string, url: string) {
 				prompt: "You deliver letters.",
 			})),
 			plugins: [
+				...(extras.plugins ?? []),
 				{
 					name: "letters",
 					setup: () => ({
@@ -269,20 +288,22 @@ async function boot(enabled: boolean, dataDir: string, url: string) {
 	const host = new Roundtable(
 		defined.options,
 		defined.plugins.map((plugin) =>
-			plugin.name !== "schedules"
-				? plugin
-				: {
-						...plugin,
-						async setup(input) {
-							const contribution = await plugin.setup(input);
-							const services = contribution.services?.map((service) => {
-								if (service.name !== "scheduler") return service;
-								start = service.start?.bind(service);
-								return { ...service, start: undefined };
-							});
-							return { ...contribution, services };
+			plugin.name === "discord" && extras.discord
+				? extras.discord(plugin)
+				: plugin.name !== "schedules"
+					? plugin
+					: {
+							...plugin,
+							async setup(input) {
+								const contribution = await plugin.setup(input);
+								const services = contribution.services?.map((service) => {
+									if (service.name !== "scheduler") return service;
+									start = service.start?.bind(service);
+									return { ...service, start: undefined };
+								});
+								return { ...contribution, services };
+							},
 						},
-					},
 		),
 	);
 	const sockets = new Set<RouteSocket<AppSocket>>();

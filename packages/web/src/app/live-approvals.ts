@@ -218,6 +218,20 @@ export class LiveApprovals {
 		);
 	}
 
+	async notify(admission: LiveAdmission, ref: string, post: () => void) {
+		const open = this.#open.get(ref);
+		if (!open?.live) return;
+		await withLiveAccess(
+			this.#host,
+			admission,
+			new Set([open.room]),
+			(who, readable) => {
+				const eligible = this.#eligible(ref, who, readable);
+				if (eligible && "open" in eligible && eligible.open === open) post();
+			},
+		);
+	}
+
 	async read(admission: LiveAdmission, ref: string) {
 		const guard = this.#guard(ref);
 		if (!guard) return;

@@ -78,12 +78,7 @@ export class OwnerDesk {
 			this.#live = new LiveApprovals(options.liveApprovals, this.#open);
 	}
 
-	get liveApprovals():
-		| Pick<
-				LiveApprovals,
-				"list" | "read" | "decide" | "native" | "snapshot" | "watch" | "owns"
-		  >
-		| undefined {
+	get liveApprovals(): Omit<LiveApprovals, "changed" | "closed"> | undefined {
 		return this.#live;
 	}
 

@@ -81,5 +81,5 @@ export function appPush(
 		urlOf: options.push.urlOf,
 		logger,
 	});
-	return { mutes, characters, mounted, push };
+	return { mutes, characters, mounted, push, subscriptions };
 }
