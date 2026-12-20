@@ -295,6 +295,73 @@ describeDb("Web origin on the registered managed runtime", () => {
 			expect(h.state.turns).toBe(2);
 		},
 	);
+	for (const change of [
+		"display name",
+		"requester link",
+		"group host",
+	] as const) {
+		example(
+			`the original owner's Stop survives a ${change} change only for an already approved call`,
+			async (h) => {
+				const actor = await h.open("owner2");
+				const room = change === "group host" ? group : single;
+				if (room === group)
+					await h.agents.team.createGroup({
+						name: "wings",
+						displayName: "Wings",
+						members: ["finch", "robin"],
+					});
+				await h.issue(room);
+				if (room === single) await h.issue();
+				const cards = need(await actor.list());
+				expect(cards).toHaveLength(2);
+				const [a, b] = [need(cards[0]), need(cards[1])];
+				const active = barrier();
+				h.state.effect = active.wait;
+				await actor.press(need(a.prompt));
+				await active.reached;
+				const { agent, signal } = need(h.effects[0]);
+				try {
+					if (change === "display name")
+						await h.agents.team.update("finch", { displayName: "Finch Two" });
+					else if (change === "requester link")
+						await h.sql`DELETE FROM principal_identities WHERE principal_id=${ADA_DISCORD}`;
+					else await h.agents.team.updateGroup("wings", { host: "robin" });
+					expect(await actor.visit((p) => h.api.control(p, b))).toBeUndefined();
+					await actor.stop(need(b.prompt), room);
+					expect(need(signal).aborted).toBe(false);
+					expect(await actor.visit((p) => h.api.control(p, a))).toEqual({
+						target: need(a.target),
+					});
+					await actor.stop(need(a.prompt), room);
+					expect(need(signal).aborted).toBe(true);
+				} finally {
+					active.release();
+					await h.context.queue.run(need(agent).session, async () => {});
+				}
+				expect(h.effects).toHaveLength(1);
+			},
+		);
+	}
+	example(
+		"a room rename leaves the authorized original receipt readable, not spendable",
+		async (h) => {
+			const actor = await h.open("owner2");
+			await h.issue();
+			const op = await only(h);
+			await actor.press(need(op.prompt));
+			await drain(h);
+			await h.agents.team.update("finch", { displayName: "Finch Two" });
+			expect(await actor.read(op.ref)).toMatchObject({
+				phase: "succeeded",
+				decision: { choice: "approve" },
+			});
+			expect(await actor.visit((p) => h.api.control(p, op))).toBeUndefined();
+			await actor.press(need(op.prompt));
+			await drain(h);
+			expect(h.effects).toHaveLength(1);
+		},
+	);
 	example(
 		"no approval after a group edit and restore, even with the same names and host",
 		async (h) => {
