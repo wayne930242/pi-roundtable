@@ -1,4 +1,3 @@
-import { useLayoutEffect, useRef } from "react";
 import { store } from "./app-store.ts";
 import {
 	clearLaunch,
@@ -7,34 +6,12 @@ import {
 	locator,
 	pendingLaunch,
 } from "./approval-launch.ts";
+import { gateReload } from "./gate-reload.ts";
 import { openNotification } from "./waiting.ts";
 import { followUrl } from "./where.ts";
 
 let cancel: (() => void) | undefined;
-let gateReload = false;
-let binding: Promise<void> | undefined;
 let tapEpoch = 0;
-
-/** The config can already owe steps before the first socket frame. The page
- * finishing them must reload, not open (and lose) the dialog on its way out. */
-export function useGateReload(gated: boolean) {
-	const wasGated = useRef(gated);
-	useLayoutEffect(() => {
-		gateReload ||= gated;
-		if (wasGated.current && !gated) {
-			const reload = () => window.location.reload();
-			if (binding) void binding.then(reload);
-			else reload();
-		}
-		wasGated.current = gated;
-	}, [gated]);
-	useLayoutEffect(
-		() => () => {
-			gateReload = false;
-		},
-		[],
-	);
-}
 
 export function forgetNotification(base = new URL("./", document.baseURI)) {
 	tapEpoch++;
@@ -58,7 +35,7 @@ function exact(
 		unsubscribe();
 		clearTimeout(timer);
 		window.removeEventListener("pagehide", stop);
-		binding = undefined;
+		gateReload.binding = undefined;
 		cancel = undefined;
 	};
 	const discard = () => {
@@ -79,15 +56,15 @@ function exact(
 			return discard();
 		if (!viewer || state.connection !== "open") return;
 		owner = viewer;
-		gated ||= gateReload || !!state.gate?.length;
+		gated ||= gateReload.pending || !!state.gate?.length;
 		if (gated && !launch && ref) launch = keepLaunch(base, ref, at);
 		if (launch && !checked && (gated || launch.bound)) {
-			binding ??= launch
+			gateReload.binding ??= launch
 				.bind(viewer)
 				.catch(() => false)
 				.then((matches) => {
 					if (cancel !== discard) return;
-					binding = undefined;
+					gateReload.binding = undefined;
 					if (!matches) return discard();
 					checked = true;
 					show();

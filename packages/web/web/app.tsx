@@ -24,6 +24,7 @@ import { WorkBack } from "./components/work-back.tsx";
 import { api, messageOf, setPushSubscribe } from "./lib/api.ts";
 import { useSelector } from "./lib/app-store.ts";
 import { ConfigContext } from "./lib/config.ts";
+import { useGateReload } from "./lib/gate-reload.ts";
 import { setHomeMode } from "./lib/home-mode.ts";
 import { LiveContext, useLiveSource } from "./lib/live.ts";
 import { initLook } from "./lib/look.ts";
@@ -33,7 +34,6 @@ import {
 	setPresentation,
 	translate as t,
 } from "./lib/messages.ts";
-import { useGateReload } from "./lib/notification-tap.ts";
 import { GATE_ROUTES, knownPane } from "./lib/page-routes.ts";
 import {
 	coordinatorHome,
