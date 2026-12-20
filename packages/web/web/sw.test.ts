@@ -372,6 +372,86 @@ test("a tap on a card or reply push opens its room and posts no receipt", async 
 	expect(sw.receipts).toEqual([]);
 });
 
+const ref = "adeabdde-b44c-4ca2-a797-3135a2d63684";
+const base = "https://app.example.test/console/";
+const exact = {
+	kind: "card",
+	title: "Card waiting",
+	tag: "app:agent.a",
+	room: "app:agent.a",
+	url: "/console/room/app%3Aagent.a",
+	approval: ref,
+};
+async function tap(sw: Awaited<ReturnType<typeof worker>>, payload: object) {
+	await sw.fire("push", push(payload));
+	await sw.fire("notificationclick", {
+		notification: { close() {}, data: sw.shown[0]?.options.data },
+	});
+	expect(sw.receipts).toEqual([]);
+}
+
+test("an exact card or cap brings only the app forward, ahead of room routing, without a receipt", async () => {
+	for (const kind of ["card", "cap"]) {
+		const open = await worker([
+			{ url: `${base}login` },
+			{ url: `${base}#/rooms` },
+		]);
+		await tap(open, { ...exact, kind });
+		expect(open.focused).toEqual([`${base}#/rooms`]);
+		expect(open.told).toEqual([{ type: "roundtable:approval", approval: ref }]);
+		expect(open.opened).toEqual([]);
+	}
+});
+
+test("cold approval opens under the worker mount with only a fragment locator, never the room or message", async () => {
+	const cold = await worker([{ url: "https://app.example.test/console-2/" }]);
+	await tap(cold, { ...exact, url: "/console/#/room/app%3Aagent.a" });
+	expect(cold.opened).toEqual([`${base}?rt-open#${ref}`]);
+	expect(cold.told).toEqual([]);
+});
+
+test("the one-off cold launch bridges the login redirect in this tab without caching or embedding the ref", async () => {
+	const sw = await worker();
+	await tap(sw, exact);
+	const target = new URL(sw.opened[0] ?? "");
+	target.hash = "";
+	let response: Response | undefined;
+	sw.listeners.get("fetch")?.({
+		request: { url: target.href, method: "GET", mode: "navigate" },
+		respondWith(value: Response) {
+			response = value;
+		},
+	});
+	expect(response?.headers.get("cache-control")).toBe("no-store");
+	const html = await response?.text();
+	expect(html).not.toContain(ref);
+	expect(html).toContain(
+		"sessionStorage.setItem('rt-open:' + location.pathname",
+	);
+	expect(html).toContain("location.replace('./')");
+	const nonce = html?.match(/nonce="([a-f0-9-]+)"/)?.[1];
+	expect(nonce).toBeDefined();
+	expect(response?.headers.get("content-security-policy")).toContain(
+		`script-src 'nonce-${nonce}'`,
+	);
+});
+
+test("malformed or out-of-scope approval links never degrade to another locator or room jump", async () => {
+	for (const invalid of [
+		{ approval: "" },
+		{ approval: [ref] },
+		{ approval: `${ref}?x` },
+		{ url: "/outside/" },
+		{ url: "https://other.example.test/console/" },
+	]) {
+		const open = await worker([{ url: base }]);
+		await tap(open, { ...exact, ...invalid });
+		expect(open.told).toEqual([
+			{ type: "roundtable:approval", approval: null },
+		]);
+	}
+});
+
 test("a tap whose address is outside the app opens the app, never the address", async () => {
 	const sw = await worker([]);
 	await sw.fire("notificationclick", {

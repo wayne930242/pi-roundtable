@@ -25,6 +25,10 @@ const compact = () =>
 export function Sheet(props: {
 	open: boolean;
 	title: string;
+	/** A status heading with a visible close label, in addition to the dialog's accessible title. */
+	heading?: ReactNode;
+	/** History-backed sheets give up their own step before another tap can replace them. */
+	immediate?: boolean;
 	onClose(): void;
 	children: ReactNode;
 	/** `palette` is a wide, top-aligned panel for the room switcher; `features` is a popover beside the chat home's grid button on a wide screen. */
@@ -59,14 +63,14 @@ export function Sheet(props: {
 		const dialog = ref.current;
 		if (!dialog || closing.current) return;
 		closing.current = true;
-		if (reducedMotion()) {
+		if (props.immediate || reducedMotion()) {
 			finish();
 			return;
 		}
 		dialog.dataset.state = "closing";
 		dialog.style.removeProperty("transform");
 		setTimeout(finish, CLOSE_MS);
-	}, [finish]);
+	}, [finish, props.immediate]);
 
 	useEffect(() => {
 		const dialog = ref.current;
@@ -172,14 +176,15 @@ export function Sheet(props: {
 					onPointerUp={onPointerUp}
 					onPointerCancel={onPointerUp}
 				>
-					<h2 title={props.title}>{props.title}</h2>
+					<h2 title={props.title}>{props.heading ?? props.title}</h2>
 					<button
 						type="button"
-						className="icon-button"
+						className={props.heading ? "sheet-close" : "icon-button"}
 						aria-label={t("Close")}
 						onClick={dismiss}
 					>
 						<Icon name="close" />
+						{props.heading ? t("Close") : null}
 					</button>
 				</div>
 			)}

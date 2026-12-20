@@ -1,3 +1,4 @@
+import { waitingIndex } from "./approval-index.ts";
 import type { RoomsState } from "./rooms.ts";
 import { signal } from "./signal.ts";
 
@@ -19,7 +20,7 @@ export const useTabUnread = (): number => use(() => unread);
 
 /** How many cards wait for an answer, in every room. */
 export const openCards = (state: RoomsState): number =>
-	state.cardOrder.filter((id) => !state.cards[id]?.outcome).length;
+	waitingIndex(state).length;
 
 /** The tab's title: the page's own, led by `(N) ` while anything waits. */
 export const tabTitle = (title: string, count: number): string =>

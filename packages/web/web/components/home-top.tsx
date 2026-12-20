@@ -1,10 +1,11 @@
 import { Suspense } from "react";
 import { NoticeBell } from "../app-pages.ts";
 import { useSelector } from "../lib/app-store.ts";
+import { useWaiting } from "../lib/approvals.ts";
 import { useConfig } from "../lib/config.ts";
 import { openMeMenu } from "../lib/menus.ts";
 import { plural, translate as t } from "../lib/messages.ts";
-import { openCards } from "../lib/tab-count.ts";
+import { openWaiting } from "../lib/waiting.ts";
 import { PersonPicture } from "./host-picture.tsx";
 import { Icon } from "./icons.tsx";
 import { LedgerLink } from "./ledger-link.tsx";
@@ -17,7 +18,8 @@ import { LedgerLink } from "./ledger-link.tsx";
 export function HomeTop(props: { onAdd(button: HTMLElement): void }) {
 	const config = useConfig();
 	const me = useSelector((state) => state.principal);
-	const waiting = useSelector(openCards);
+	const rows = useWaiting();
+	const waiting = rows.length;
 	const lost = useSelector(
 		(state) =>
 			state.connection === "reconnecting" || state.connection === "closed",
@@ -56,9 +58,7 @@ export function HomeTop(props: { onAdd(button: HTMLElement): void }) {
 					type="button"
 					className="chats-waiting"
 					aria-label={label}
-					onClick={() =>
-						import("../lib/waiting.ts").then((m) => m.openWaiting())
-					}
+					onClick={() => openWaiting(rows)}
 				>
 					<Icon name="hourglass" size={16} />
 					<span>{label}</span>

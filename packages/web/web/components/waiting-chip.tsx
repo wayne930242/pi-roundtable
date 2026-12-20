@@ -1,9 +1,14 @@
 import { type RefObject, useEffect, useState } from "react";
-import { useSelector } from "../lib/app-store.ts";
+import { useWaiting } from "../lib/approvals.ts";
 import { installStyle } from "../lib/lazy-style.ts";
 import { plural } from "../lib/messages.ts";
-import { roomCards } from "../lib/room-surface.ts";
-import { cardSlot, showCard, targetShown, useTarget } from "../lib/waiting.ts";
+import {
+	cardSlot,
+	openWaiting,
+	showCard,
+	targetShown,
+	useTarget,
+} from "../lib/waiting.ts";
 import { Icon } from "./icons.tsx";
 
 /** How long after a jump a log drawn anew shows the card again. */
@@ -58,48 +63,62 @@ export default function WaitingChip(props: {
 }) {
 	installStyle("waiting", WAITING_CSS);
 	const { roomKey, scroller, loaded } = props;
-	const ids = useSelector(
-		(state) =>
-			roomCards(state, roomKey)
-				.filter((entry) => entry.card.outcome === undefined)
-				.map((entry) => entry.id)
-				.join(" "),
-		roomKey,
-	);
+	const scope = { room: roomKey };
+	const rows = useWaiting(scope);
+	const ids = JSON.stringify(rows.map((row) => `${row.kind}:${row.id}`));
 	const target = useTarget();
-	const [hidden, setHidden] = useState<string[]>([]);
+	const jumping = rows.some(
+		(row) => row.kind === "native" && row.id === target,
+	);
+	const [visible, setVisible] = useState<ReadonlySet<string>>(new Set());
 
 	// Which of the room's waiting cards the scroller does not show. The log draws its slots anew
 	// when its full version replaces the first one: each card is watched on the slot that stands
 	// now, and what a slot taken out of the page reports no longer counts.
 	useEffect(() => {
 		const root = scroller.current;
+		setVisible(new Set());
 		if (!root || !loaded || typeof IntersectionObserver === "undefined") return;
-		const inView = new Map<string, boolean>();
+		const wanted = new Set<string>(JSON.parse(ids));
+		const inView = new Set<string>();
 		const watched = new Map<string, Element>();
+		const key = (slot: HTMLElement) =>
+			slot.dataset.approval
+				? `approval:${slot.dataset.approval}`
+				: `native:${slot.dataset.card}`;
 		const watch = new IntersectionObserver(
 			(entries) => {
 				for (const entry of entries) {
-					const id = (entry.target as HTMLElement).dataset.card;
-					if (id && watched.get(id) === entry.target)
-						inView.set(id, entry.isIntersecting);
+					const id = key(entry.target as HTMLElement);
+					if (watched.get(id) !== entry.target) continue;
+					if (entry.isIntersecting && entry.intersectionRatio !== 0)
+						inView.add(id);
+					else inView.delete(id);
 				}
-				setHidden([...inView].flatMap(([id, shown]) => (shown ? [] : [id])));
+				setVisible(new Set(inView));
 			},
 			{ root },
 		);
 		const attach = () => {
 			// One pass over the log's slots per batch of changes, however many cards wait.
 			const slots = new Map<string, HTMLElement>();
-			for (const slot of root.querySelectorAll<HTMLElement>("[data-card]"))
-				if (slot.dataset.card) slots.set(slot.dataset.card, slot);
-			for (const id of ids.split(" ")) {
-				const slot = id ? slots.get(id) : undefined;
+			for (const slot of root.querySelectorAll<HTMLElement>(
+				"[data-card], [data-approval]",
+			))
+				slots.set(key(slot), slot);
+			for (const id of wanted) {
+				const slot = slots.get(id);
 				const old = watched.get(id);
-				if (!slot || slot === old) continue;
-				if (old) watch.unobserve(old);
-				watched.set(id, slot);
-				watch.observe(slot);
+				if (slot === old) continue;
+				if (old) {
+					watch.unobserve(old);
+					watched.delete(id);
+					if (inView.delete(id)) setVisible(new Set(inView));
+				}
+				if (slot) {
+					watched.set(id, slot);
+					watch.observe(slot);
+				}
 			}
 		};
 		attach();
@@ -118,7 +137,7 @@ export default function WaitingChip(props: {
 	// shown again if the log is drawn anew meanwhile (its full version loads after the first paint).
 	useEffect(() => {
 		const root = scroller.current;
-		if (!root || !loaded || !target || !ids.split(" ").includes(target)) return;
+		if (!root || !loaded || !target || !jumping) return;
 		let shown: HTMLElement | undefined;
 		const show = () => {
 			const slot = cardSlot(root, target);
@@ -138,17 +157,17 @@ export default function WaitingChip(props: {
 			redrawn?.disconnect();
 			clearTimeout(done);
 		};
-	}, [loaded, target, ids, scroller]);
+	}, [loaded, target, jumping, scroller]);
 
-	const count = ids ? ids.split(" ").length : 0;
-	const [first] = hidden;
+	const count = rows.length;
+	const hidden = rows.some((row) => !visible.has(`${row.kind}:${row.id}`));
 	return (
 		<div className="waiting-chip-slot">
-			{first && count ? (
+			{hidden ? (
 				<button
 					type="button"
 					className="waiting-chip"
-					onClick={() => showCard(scroller.current, first)}
+					onClick={() => openWaiting(rows, scope, scroller.current)}
 				>
 					<Icon name="shield" size={16} />
 					{plural(

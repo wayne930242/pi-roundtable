@@ -1,56 +1,161 @@
-// The cards that wait on the person, and the way to them: the top bar's button asks for them with
-// `openWaiting`, which goes straight to a single card or opens the list (`WaitingSheetHost`), and a
-// jump leaves the card as the room's target, which `waiting-chip.tsx` scrolls to once the room
-// shows it. The server only sends a socket the cards its person may answer, so every open card in
-// the state is one of theirs. A lazy module: the button imports it on its first press.
-
+import { useLayoutEffect } from "react";
+import type { ApprovalDetail } from "../../src/api-types.ts";
 import { store } from "./app-store.ts";
+import {
+	type WaitingEntry,
+	type WaitingScope,
+	waitingIndex,
+} from "./approval-index.ts";
 import { reducedMotion } from "./motion.ts";
-import type { CardState, RoomsState } from "./rooms.ts";
 import { navigate } from "./router.ts";
 import { signal } from "./signal.ts";
 
 const { emit, use } = signal();
-let listOpen = false;
 let target: string | undefined;
 
-/** The open cards, oldest first. */
-export function waitingList(
-	state: Pick<RoomsState, "cards" | "cardOrder">,
-): Array<{ id: string; card: CardState }> {
-	return state.cardOrder.flatMap((id) => {
-		const card = state.cards[id];
-		return card && !card.outcome ? [{ id, card }] : [];
+/** Keep only a locator, never a copy of a card or a grant. A notification has no picker scope. */
+export interface WaitingView {
+	owner: string | undefined;
+	scope?: WaitingScope | undefined;
+	selection?: {
+		ref: string | undefined;
+		generation?: string;
+		prompt?: string;
+		beforeRefresh?: WeakRef<ApprovalDetail>;
+	};
+	/** Only the original picker's choices may be offered as alternatives. */
+	choices?: ReadonlyMap<string, string> | undefined;
+}
+let view: WaitingView | undefined;
+export function useWaitingView() {
+	useLayoutEffect(() => {
+		// Forward or reload can land on a closed dialog step. Never resurrect it or
+		// mistake the copied marker for a second still-active dialog.
+		const clear = () => {
+			if (layer || !history.state?.rtWaiting) return;
+			const { rtWaiting: _closed, ...prior } = history.state;
+			history.replaceState(prior, "", location.href);
+		};
+		clear();
+		window.addEventListener("popstate", clear);
+		return () => window.removeEventListener("popstate", clear);
+	}, []);
+	return use(() => view);
+}
+
+// One Back step for the whole interaction, including picker and deliberate switches.
+// Don't replay a route, close the underlying switcher or ask an editor to discard work.
+let layer:
+	| { token: string; url: string; focus: Element | null; after?: () => void }
+	| undefined;
+function leave() {
+	const last = layer;
+	window.removeEventListener("popstate", onPop, true);
+	layer = undefined;
+	view = undefined;
+	emit();
+	queueMicrotask(() => {
+		if (!layer && last?.focus instanceof HTMLElement && last.focus.isConnected)
+			last.focus.focus({ preventScroll: true });
+		last?.after?.();
+	});
+}
+function onPop(event: PopStateEvent) {
+	if (!layer || history.state?.rtWaiting === layer.token) return;
+	if (location.href === layer.url) event.stopImmediatePropagation();
+	leave();
+}
+function present(next: WaitingView) {
+	if (layer?.after) {
+		layer.after = () => present(next);
+		return;
+	}
+	if (!layer) {
+		const token = crypto.randomUUID();
+		layer = { token, url: location.href, focus: document.activeElement };
+		history.pushState({ ...history.state, rtWaiting: token }, "", layer.url);
+		window.addEventListener("popstate", onPop, true);
+	}
+	view = next;
+	emit();
+}
+function dismiss(then: () => void) {
+	if (!layer) return then();
+	if (layer.after) return;
+	layer.after = then;
+	if (history.state?.rtWaiting === layer.token) history.back();
+	else leave();
+}
+export const closeWaitingList = () => dismiss(() => {});
+
+export function openNotification(ref: string | undefined) {
+	const state = store.getState();
+	const card = ref ? state.approvals?.byRef.get(ref) : undefined;
+	present({
+		owner: state.principal?.id,
+		// The last authorized object is not a fresh admission after the app was in
+		// the background. Don't retain it or reveal it on a new notification.
+		selection: {
+			ref,
+			...(card && {
+				generation: card.generation,
+				beforeRefresh: new WeakRef(card),
+			}),
+		},
 	});
 }
 
-/** One card waiting: its room, at the card. Several: the list of them. */
-export function openWaiting(): void {
-	const open = waitingList(store.getState());
-	const [only] = open;
-	if (open.length === 1 && only) jumpToCard(only.id);
-	else if (open.length > 1) {
-		listOpen = true;
-		emit();
+/** The caller passes the rows actually drawn. Never look up a new sole card on a delayed tap. */
+export function openWaiting(
+	rows: readonly WaitingEntry[],
+	scope?: WaitingScope,
+	root?: HTMLElement | null,
+) {
+	const owner = store.getState().principal?.id;
+	const [only] = rows;
+	if (!only) return;
+	if (rows.length > 1) {
+		const choices = new Map(
+			rows.flatMap((row) =>
+				row.kind === "approval"
+					? [[row.id, row.approval.generation] as const]
+					: [],
+			),
+		);
+		return present({ owner, scope, choices });
 	}
-}
-
-export function closeWaitingList(): void {
-	if (!listOpen) return;
-	listOpen = false;
-	emit();
-}
-
-export const useWaitingList = (): boolean => use(() => listOpen);
-
-/** Opens the card's room (a dispatch thread is a room too), to show the card there. */
-export function jumpToCard(id: string): void {
-	const card = store.getState().cards[id];
-	if (!card) return;
-	listOpen = false;
-	target = id;
-	emit();
-	navigate("room", card.room);
+	if (only.kind === "approval") {
+		const {
+			id: ref,
+			approval: { generation },
+			prompt,
+		} = only;
+		const choices = view?.choices;
+		present({
+			owner,
+			scope,
+			choices,
+			selection: { ref, generation, ...(prompt && { prompt }) },
+		});
+		return;
+	}
+	// Native questions and legacy cards keep their original in-room jump or navigation.
+	const { id, card } = only;
+	dismiss(() => {
+		const state = store.getState();
+		if (
+			state.principal?.id !== owner ||
+			!waitingIndex(state, scope).some(
+				(row) =>
+					row.kind === "native" && row.id === id && row.card.room === card.room,
+			)
+		)
+			return;
+		if (root && showCard(root, id)) return;
+		target = id;
+		emit();
+		navigate("room", card.room);
+	});
 }
 
 /** The card a jump left for the room to show; none once it was shown. */

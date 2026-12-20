@@ -42,20 +42,15 @@ if ("serviceWorker" in navigator) {
 	navigator.serviceWorker
 		.register(new URL("sw.js", base), { scope: base.href })
 		.catch((error: unknown) => console.warn("service worker failed", error));
-	// A tap on a notification while the app is open: the worker asks the page to go there.
+	const taps = import("./lib/notification-tap.ts");
+	void taps.then(({ resumeNotification }) => resumeNotification(base));
 	navigator.serviceWorker.addEventListener("message", (event) => {
-		const data: unknown = event.data;
 		if (
-			typeof data !== "object" ||
-			data === null ||
-			(data as { type?: unknown }).type !== "roundtable:open"
+			!event.source ||
+			!("scriptURL" in event.source) ||
+			event.source.scriptURL !== new URL("sw.js", base).href
 		)
 			return;
-		const url = URL.parse(String((data as { url?: unknown }).url), base);
-		// In place when the address is the app's; otherwise as a page load.
-		if (url)
-			import("./lib/where.ts").then(
-				(where) => where.followUrl(url) || window.location.assign(url),
-			);
+		void taps.then(({ notificationTap }) => notificationTap(base, event.data));
 	});
 }

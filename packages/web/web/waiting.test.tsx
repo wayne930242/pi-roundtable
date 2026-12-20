@@ -10,10 +10,12 @@ import {
 import { partial } from "pi-roundtable/testing";
 import type {
 	ConfigView,
+	ManagedApprovalView,
 	PromptFrame,
 	RoomMessage,
 	RoomView,
 } from "../src/api-types.ts";
+import { APP_PROTOCOL_VERSION } from "../src/api-types.ts";
 import { WaitingButton } from "./components/waiting-button.tsx";
 import { WaitingSheetHost } from "./components/waiting-sheet.tsx";
 import { openPage, releaseDom, type TestPage } from "./dom.ts";
@@ -107,8 +109,13 @@ const report = (shown: boolean) => {
 
 let page: TestPage;
 const realObserver = globalThis.IntersectionObserver;
+let restoreCommands: () => void;
 beforeAll(async () => {
 	page = await openPage();
+	const commands = spyOn(api, "roomCommands").mockResolvedValue({
+		commands: [],
+	});
+	restoreCommands = () => commands.mockRestore();
 	setRouting(undefined);
 	setConnection(
 		partial<AppConnection>({ send: () => true, focus: () => undefined }),
@@ -119,6 +126,7 @@ beforeAll(async () => {
 	await import("./lib/waiting.ts");
 });
 afterAll(async () => {
+	restoreCommands();
 	Reflect.set(globalThis, "IntersectionObserver", realObserver);
 	setConnection(undefined);
 	await page.unmount();
@@ -297,6 +305,80 @@ test("in a room a waiting card out of view shows a chip that brings it back", as
 		);
 		expect(chip()).toBeNull();
 	} finally {
+		history.mockRestore();
+	}
+});
+
+test("a visible exact article suppresses only that entry, never a sibling without a slot", async () => {
+	const prompt = crypto.randomUUID();
+	const frame = approval(prompt, "Send it?");
+	if (frame.kind !== "approval") throw new Error("Missing approval");
+	const card: ManagedApprovalView = {
+		kind: "managed",
+		ref: crypto.randomUUID(),
+		generation: crypto.randomUUID(),
+		origin: { kind: "web", room: GUIDE, seat: "guide", turnId: "turn" },
+		presenter: "Guide",
+		requester: "Reader",
+		at: new Date().toISOString(),
+		expiresAt: new Date(Date.now() + 60000).toISOString(),
+		phase: "open",
+		message: "Send it?",
+	};
+	const cards: ManagedApprovalView[] = [{ ...card, prompt, frame }];
+	const fetch = spyOn(globalThis, "fetch").mockImplementation((async () =>
+		Response.json({
+			cards,
+			native: [{ kind: "managed", prompt, canDecide: true }],
+		})) as typeof globalThis.fetch);
+	const history = spyOn(api, "messages").mockResolvedValue({
+		messages: [],
+		cards: [],
+		more: false,
+	});
+	try {
+		await page.act(() => {
+			store.dispatch({
+				type: "ready",
+				protocol: APP_PROTOCOL_VERSION,
+				principal: "ada",
+				name: "Ada",
+				uploads: { perMessage: 4, maxBytes: 1000 },
+				approvals: true,
+			});
+			store.dispatch({ type: "prompt", room: GUIDE, prompt: frame });
+		});
+		await page.render(
+			<ConfigContext.Provider value={config}>
+				<RoomPage roomKey={GUIDE} />
+			</ConfigContext.Provider>,
+		);
+		await page.act(() => settle(100));
+		const article = page.container.querySelector("[data-approval]");
+		if (!article) throw new Error("Missing exact slot");
+		await page.act(() => reportOf(article, true));
+		expect(page.container.querySelector(".waiting-chip")).toBeNull();
+		cards.push({
+			...card,
+			ref: crypto.randomUUID(),
+			generation: crypto.randomUUID(),
+			message: "No slot",
+		});
+		await page.act(() => store.dispatch({ type: "approvals_changed" }));
+		await page.act(() => report(true));
+		expect(
+			page.container.querySelector(".waiting-chip")?.textContent,
+		).toContain("2 cards");
+	} finally {
+		await page.render(null);
+		store.dispatch({
+			type: "ready",
+			protocol: APP_PROTOCOL_VERSION,
+			principal: "ada",
+			name: "Ada",
+			uploads: { perMessage: 4, maxBytes: 1000 },
+		});
+		fetch.mockRestore();
 		history.mockRestore();
 	}
 });

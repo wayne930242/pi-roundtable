@@ -3,6 +3,8 @@
 // Event handlers sit side by side at the bottom; a new capability adds its own
 // `scope.addEventListener(...)` there and leaves the fetch handler alone.
 
+import { launchPage, locator } from "./lib/approval-launch.ts";
+
 declare const __PRECACHE__: readonly string[];
 declare const __VERSION__: string;
 
@@ -102,20 +104,31 @@ interface PushMessage {
 	kind?: unknown;
 	badge?: unknown;
 	urgency?: unknown;
+	approval?: unknown;
 }
 
 const text = (value: unknown, max: number): string | undefined =>
 	typeof value === "string" && value ? value.slice(0, max) : undefined;
 
-/** A link the notification opens: a path under the app's scope on this origin, else the app itself. */
-function openTarget(value: unknown): string {
-	if (typeof value !== "string") return base.href;
+function scoped(value: unknown) {
+	if (typeof value !== "string") return;
 	const url = URL.parse(value, base);
 	return url &&
 		url.origin === base.origin &&
 		url.pathname.startsWith(base.pathname)
-		? url.href
-		: base.href;
+		? url
+		: undefined;
+}
+
+/** Only a card or a long-running cap can carry a locator. Its absence is the old room push. */
+function exact(data: PushMessage | null) {
+	if (
+		!data ||
+		(data.kind !== "card" && data.kind !== "cap") ||
+		!("approval" in data)
+	)
+		return;
+	return scoped(data.url) ? locator(data.approval) : null;
 }
 
 /**
@@ -175,6 +188,7 @@ async function showPush(event: WorkerPushEvent): Promise<void> {
 				shown.close();
 		return;
 	}
+	const approval = exact(message);
 	await scope.registration.showNotification(
 		text(message.title, 120) ?? "Roundtable",
 		{
@@ -185,7 +199,8 @@ async function showPush(event: WorkerPushEvent): Promise<void> {
 			// An urgent notice stays until the person deals with it.
 			...(message.urgency === "high" ? { requireInteraction: true } : {}),
 			data: {
-				url: openTarget(message.url),
+				url: scoped(message.url)?.href ?? base.href,
+				...(approval !== undefined && { approval }),
 				...(tag ? { tag } : {}),
 				...(kind ? { kind } : {}),
 			},
@@ -206,12 +221,9 @@ async function openFromNotification(
 	event: WorkerNotificationEvent,
 ): Promise<void> {
 	event.notification.close();
-	const data = event.notification.data as {
-		url?: unknown;
-		tag?: unknown;
-		kind?: unknown;
-	} | null;
-	const url = openTarget(data?.url);
+	const data = event.notification.data as PushMessage | null;
+	const approval = exact(data);
+	const url = scoped(data?.url)?.href ?? base.href;
 	const tag = text(data?.tag, 200);
 	const kind = text(data?.kind, 16);
 	const told = receipt(
@@ -220,13 +232,27 @@ async function openFromNotification(
 	);
 	const windows = await scope.clients.matchAll({
 		type: "window",
-		includeUncontrolled: true,
+		includeUncontrolled: approval === undefined,
 	});
-	const open = windows.find((window) => window.url.startsWith(base.href));
+	const open = windows.find((window) => {
+		const client = scoped(window.url);
+		return (
+			client &&
+			(approval === undefined ||
+				(!bypassed(client) && client.search !== "?rt-open"))
+		);
+	});
 	if (open) {
 		await open.focus();
-		open.postMessage({ type: "roundtable:open", url });
-	} else await scope.clients.openWindow(url);
+		open.postMessage(
+			approval === undefined
+				? { type: "roundtable:open", url }
+				: { type: "roundtable:approval", approval },
+		);
+	} else
+		await scope.clients.openWindow(
+			approval === undefined ? url : `${base.href}?rt-open#${approval ?? ""}`,
+		);
 	await told;
 }
 
@@ -264,7 +290,13 @@ scope.addEventListener("fetch", (event: WorkerFetchEvent) => {
 	if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname))
 		return;
 	if (bypassed(url)) return;
-	if (request.mode === "navigate") event.respondWith(shellFirst(request));
+	if (
+		request.mode === "navigate" &&
+		url.pathname === base.pathname &&
+		url.search === "?rt-open"
+	)
+		event.respondWith(launchPage());
+	else if (request.mode === "navigate") event.respondWith(shellFirst(request));
 	else if (
 		precached.has(url.origin + url.pathname) ||
 		LAZY.test(url.pathname) ||

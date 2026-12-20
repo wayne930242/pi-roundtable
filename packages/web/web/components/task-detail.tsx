@@ -33,6 +33,7 @@ import {
 	type useTaskDrafts,
 } from "./task-composer.tsx";
 import { TaskPortrait } from "./task-index.tsx";
+import { TaskWaiting } from "./task-waiting.tsx";
 import { BranchText, BranchTools } from "./work-branch.tsx";
 
 interface DetailProps
@@ -333,6 +334,11 @@ export function TaskDetail(props: DetailProps) {
 					)
 				}
 			/>
+			{selected &&
+				current.includes(selected) &&
+				!closed &&
+				history &&
+				"messages" in history && <TaskWaiting target={selected} />}
 			<div className="task-content">
 				<div className="task-heading">
 					<TaskPortrait agent={task.assignee} size={phone ? 44 : 64} />

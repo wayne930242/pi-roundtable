@@ -29,6 +29,7 @@ import { MessageMarkdown } from "./message-markdown.tsx";
 import { StandingProposal, visibleRequests } from "./standing-proposal.tsx";
 import { TaskComposer, useTaskDrafts } from "./task-composer.tsx";
 import { TaskPortrait } from "./task-index.tsx";
+import { TaskWaiting } from "./task-waiting.tsx";
 import { OpenTodos } from "./todo-board.tsx";
 
 function CampaignComposer({
@@ -353,6 +354,11 @@ export function CampaignThread({
 				</div>
 				<CampaignMenu task={task} action={action} />
 			</header>
+			{!closed &&
+				record.taskId === task.id &&
+				record.assignmentVersion === task.assignmentVersion && (
+					<TaskWaiting target={record} />
+				)}
 			{context?.todos && !closed && (
 				<OpenTodos
 					board={{ kind: "campaign", taskId: task.id, conversationId: cid }}

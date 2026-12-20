@@ -10,11 +10,11 @@ import {
 } from "react";
 import type { TaskStatusCardView } from "../../src/api-types.ts";
 import { useSelector } from "../lib/app-store.ts";
+import { waitingIndex } from "../lib/approval-index.ts";
 import { useConfig } from "../lib/config.ts";
 import { hostUi } from "../lib/frame-taps.ts";
 import { translate as t } from "../lib/messages.ts";
 import { coordinatorHome, listedCoordinator } from "../lib/primary-chat.ts";
-import { roomWaiting } from "../lib/room-surface.ts";
 import { timeline } from "../lib/rooms.ts";
 import { useStickToEnd } from "../lib/stick-to-end.ts";
 import { useWorkReading } from "../lib/work-reading.ts";
@@ -65,7 +65,7 @@ export function RoomChat(props: {
 		JSON.stringify([primary, roomKey]),
 	);
 	const waiting = useSelector(
-		(state) => roomWaiting(state, roomKey) > 0,
+		(state) => waitingIndex(state, { room: roomKey }).length > 0,
 		roomKey,
 	);
 	const [loadingOlder, setLoadingOlder] = useState(false);
