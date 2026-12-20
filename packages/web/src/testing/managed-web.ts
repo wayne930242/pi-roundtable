@@ -195,7 +195,6 @@ async function boot(
 			dataDir,
 			database: { url },
 			...(extras.discord && {
-				owner: { id: ADA_DISCORD, name: "Ada" },
 				discord: { token: "inert" },
 			}),
 			http: { publicUrl: ORIGIN, socketPath: join(dataDir, "app.sock") },
@@ -414,11 +413,11 @@ async function boot(
 			await started.promise;
 			await context.queue.run(room, async () => {});
 		}
-		async function fire() {
+		async function fire(channel: ChannelKey = single) {
 			const schedules = context.services.get(SCHEDULES);
 			const now = new Date();
 			const schedule = await schedules.create({
-				channel: single,
+				channel,
 				target: "owner",
 				title: "Daily",
 				prompt: "please deliver",
@@ -437,7 +436,7 @@ async function boot(
 			started = Promise.withResolvers<void>();
 			await need(start)();
 			await started.promise;
-			await context.queue.run(single, async () => {});
+			await context.queue.run(channel, async () => {});
 			return { schedule, schedules };
 		}
 		return {
