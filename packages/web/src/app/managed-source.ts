@@ -145,8 +145,14 @@ export class WebApprovals {
 			}))
 		)
 			return;
+		// Historical proof skips the live seat. Only a receipt read needs the
+		// room's exclusion veto through delivery, not an approved call's Stop.
+		const receiptVeto = event.receipt
+			? await this.#host.sourceVeto?.(call.channel, tx)
+			: undefined;
 		const current = () =>
 			seat() &&
+			(!event.receipt || receiptVeto?.() === false) &&
 			admission.current() &&
 			this.#api === agents.runtime.managedApprovals;
 		if (!current()) return;
