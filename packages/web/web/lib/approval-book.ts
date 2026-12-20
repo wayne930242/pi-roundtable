@@ -66,7 +66,18 @@ export class ApprovalBook {
 		this.#step.set(ref, Math.max(3, this.#step.get(ref) ?? 0));
 	}
 
-	#bind(card: ApprovalDetail, owner: string) {
+	/** A server-open detail may corroborate clock skew, never grant a new binding. */
+	locallyExpired(card: ApprovalDetail, owner: string) {
+		return (
+			isOpen(card) &&
+			!this.#retired.has(card.ref) &&
+			Number.isFinite(Date.parse(card.at)) &&
+			Date.parse(card.expiresAt) <= Date.now() &&
+			this.#bind(card, owner, false)
+		);
+	}
+
+	#bind(card: ApprovalDetail, owner: string, remember = true) {
 		const { ref, generation, kind } = card;
 		if (!validRef(ref) || !validRef(generation)) return false;
 		const prior = this.#keys.get(ref);
@@ -128,8 +139,9 @@ export class ApprovalBook {
 		if (source) {
 			if (this.#sources.has(ref) && this.#sources.get(ref) !== source)
 				return false;
-			this.#sources.set(ref, source);
+			if (remember) this.#sources.set(ref, source);
 		}
+		if (!remember) return true;
 		if (prompt) this.#prompts.set(prompt, ref);
 		this.#keys.set(ref, {
 			generation,

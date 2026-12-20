@@ -207,6 +207,64 @@ for (const answer of ["local", "other tab"]) {
 	});
 }
 
+test("the primary slot also survives a server-open reply past the local deadline, but not a second one", async () => {
+	const op = operation("private operation", 0);
+	list.cards = [op];
+	await mount();
+	const [slot] = slots();
+	if (!slot) throw new Error("Missing primary slot");
+	measure(slot, 321);
+	const now = spyOn(Date, "now").mockReturnValue(Date.parse(op.expiresAt) + 1);
+	detail = async () => Response.json(op);
+	try {
+		await refresh();
+		expect(slots()[0] === slot).toBe(true);
+		reserved(slot, 321);
+		await refresh();
+		expect(slots()).toHaveLength(0);
+		expect(waitingIndex(store.getState())).toEqual([]);
+		expect(writes).toEqual([]);
+	} finally {
+		now.mockRestore();
+	}
+});
+
+test("a refusal removes only that pending slot before an unrelated detail settles", async () => {
+	const op = operation("private operation", 1000),
+		neighbor = operation("Neighbor", 0);
+	list.cards = [op, neighbor];
+	await mount();
+	const [a, b] = slots();
+	if (!a || !b) throw new Error("Missing primary slots");
+	measure(a, 323);
+	measure(b, 330);
+	const refused = Promise.withResolvers<void>();
+	const held = Promise.withResolvers<void>();
+	list.cards = [];
+	detail = async (path) => {
+		if (path.endsWith(op.ref)) {
+			await refused.promise;
+			return new Response(null, { status: 404 });
+		}
+		await held.promise;
+		return Response.json({ ...neighbor, phase: "expired" });
+	};
+	try {
+		await refresh();
+		reserved(a, 323);
+		await page.act(() => refused.resolve());
+		expect(a.isConnected).toBe(false);
+		reserved(b, 330);
+	} finally {
+		await page.act(() => {
+			refused.resolve();
+			held.resolve();
+		});
+	}
+	expect(slots()).toHaveLength(1);
+	expect(b.textContent).toContain("Expired");
+});
+
 for (const loss of ["denied", "disconnect", "principal"]) {
 	test(`a pending primary slot does not survive ${loss} or a stale reply`, async () => {
 		const op = operation("private operation", 0);

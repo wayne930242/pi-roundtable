@@ -9,7 +9,7 @@ import {
 import { ApiFailure, request } from "./api.ts";
 import { ReceiptChecks, temporary } from "./approval-batch.ts";
 import { ApprovalBook, validRef } from "./approval-book.ts";
-import { scheduleExpiry } from "./approval-expiry.ts";
+import { pastDeadline, scheduleExpiry } from "./approval-expiry.ts";
 import {
 	type ApprovalIndex,
 	emptyIndex,
@@ -47,7 +47,7 @@ export class ApprovalClient {
 	#book = new ApprovalBook();
 	#reads = 0;
 	#retry?: ReturnType<typeof setTimeout>;
-	#expiry: ReturnType<typeof setTimeout> | undefined;
+	#expiry?: ReturnType<typeof setTimeout>;
 	#delay = 1000;
 	readonly #pending = new Set<string>();
 	readonly #verify = new Set<string>();
@@ -175,12 +175,14 @@ export class ApprovalClient {
 	}
 	#show(next: ApprovalIndex) {
 		clearTimeout(this.#expiry);
-		this.#expiry = scheduleExpiry(
-			next,
-			() => this.state().approvals,
-			(index) => this.#show(index),
-			() => this.refresh(),
-		);
+		if (next.open.length) {
+			this.#expiry = scheduleExpiry(
+				next,
+				() => this.state().approvals,
+				(index) => this.#show(index),
+				() => this.refresh(),
+			);
+		}
 		const pending = new Set(this.#pending);
 		for (const ref of this.#verify) pending.add(`stop:${ref}`);
 		this.publish({ ...next, pending, verifying: new Set(this.#verify) });
@@ -279,7 +281,8 @@ export class ApprovalClient {
 			// Reconcile detail reads before a single publish. A dialog watching a terminal
 			// receipt must not see a temporary absence or lose its place on refresh.
 			next = removeOpen(next, (card) => {
-				if (Date.parse(card.expiresAt) <= Date.now()) return true;
+				if (pastDeadline(card) || pastDeadline(confirmed.get(card.ref)))
+					return true;
 				if (!this.#verify.has(card.ref)) return false;
 				const detail = confirmed.get(card.ref);
 				if (
@@ -298,7 +301,15 @@ export class ApprovalClient {
 				this.#verify.delete(ref);
 				next = receipt;
 			}
-			next.misses = lookups.settle(missing, confirmed, next);
+			const recheck = lookups.settle(
+				missing,
+				confirmed,
+				next,
+				this.state().approvals,
+				(card) => this.#book.locallyExpired(card, login.owner),
+			);
+			if (recheck && !retry)
+				this.#retry = setTimeout(() => this.refresh(), 1000);
 			this.#show(next);
 			if (retry) later();
 			else this.#delay = 1000;

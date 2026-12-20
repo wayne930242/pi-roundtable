@@ -56,14 +56,43 @@ export class ReceiptChecks {
 		requested: ReadonlySet<string>,
 		confirmed: ReadonlyMap<string, ApprovalDetail>,
 		next: ApprovalIndex,
+		held: ApprovalIndex | undefined,
+		locallyExpired: (card: ApprovalDetail) => boolean,
 	) {
-		const misses = new Map<string, "missing" | "retrying">();
-		for (const ref of this.#watched) {
-			if (next.byRef.has(ref)) continue;
-			const retry =
-				requested.has(ref) && !confirmed.has(ref) && !this.#denied.has(ref);
-			misses.set(ref, retry ? "retrying" : "missing");
+		const misses = new Map<string, "missing" | "retrying" | "clock">();
+		const clock = new Set<string>();
+		for (const [ref, detail] of confirmed) {
+			if (!next.byRef.has(ref) && locallyExpired(detail)) clock.add(ref);
 		}
-		return misses;
+		// One follow-up per continuous clock discrepancy, even for inline-only cards.
+		// Keep the position during that read, but don't leave an indefinite spinner.
+		const retry = new Set([...clock].filter((ref) => !held?.clock?.has(ref)));
+		if (retry.size && held) {
+			const inline = new Map(next.inline);
+			for (const ref of retry) {
+				const at = held.inline.get(ref);
+				if (at !== undefined) inline.set(ref, at);
+			}
+			next.inline = inline;
+			const prompts = new Map(
+				[...(held.checkingPrompts ?? [])].filter(([, ref]) => retry.has(ref)),
+			);
+			for (const [prompt, card] of held.byPrompt) {
+				if (retry.has(card.ref)) prompts.set(prompt, card.ref);
+			}
+			next.checkingPrompts = prompts;
+		}
+		next.clock = clock;
+		for (const ref of this.#watched) {
+			if (next.byRef.has(ref) || retry.has(ref)) continue;
+			const temporary =
+				requested.has(ref) && !confirmed.has(ref) && !this.#denied.has(ref);
+			misses.set(
+				ref,
+				clock.has(ref) ? "clock" : temporary ? "retrying" : "missing",
+			);
+		}
+		next.misses = misses;
+		return retry.size > 0;
 	}
 }

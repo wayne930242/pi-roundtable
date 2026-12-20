@@ -140,6 +140,8 @@ export const ZH_TW_APP: Readonly<Record<string, string>> = {
 	"Operation failed": "操作失敗",
 	"Result unknown": "執行結果不明",
 	"No longer available": "這張卡片已無法使用",
+	"Check your device clock and reopen this card.":
+		"請確認裝置時間，再重新開啟這張卡片。",
 	"Approval allows only this operation at its source. Declining does not start a turn.":
 		"核准只允許在原處執行這次操作。拒絕不會開啟新回合。",
 	"Approval is not a result. Check the source for the outcome.":

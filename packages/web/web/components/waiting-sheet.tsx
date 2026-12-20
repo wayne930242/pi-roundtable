@@ -109,7 +109,9 @@ function WaitingSheet({ view }: { view: WaitingView }) {
 				? t("Reconnecting…")
 				: status === "checking" || (status === "ready" && checking)
 					? t("Loading…")
-					: t("No longer available");
+					: miss === "clock"
+						? t("Check your device clock and reopen this card.")
+						: t("No longer available");
 	const others =
 		card && view.choices
 			? rows.filter(

@@ -39,7 +39,9 @@ export interface ApprovalIndex {
 	checkingPrompts?: ReadonlyMap<string, string>;
 	pending: ReadonlySet<string>;
 	/** An absent projection is inconclusive until the exact lookup settles. */
-	misses?: ReadonlyMap<string, "missing" | "retrying">;
+	misses?: ReadonlyMap<string, "missing" | "retrying" | "clock">;
+	/** Server still reports open past the local deadline. Never a grant. */
+	clock?: ReadonlySet<string>;
 	/** A write needs a read-back, distinct from an outstanding decision or Stop. */
 	verifying?: ReadonlySet<string>;
 }
