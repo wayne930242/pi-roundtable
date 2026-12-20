@@ -107,6 +107,7 @@ describeDb("registered approval HTTP", () => {
 		await http(`/${card.ref}?choice=approve`, undefined, 404);
 		await login(h, "owner2", ADA_DISCORD)(path, request, 404);
 		await login(h, "unknown")(path, request, 403);
+		await http(path, request, 404, { "x-expire-ms": "1" });
 		expect(await http()).toMatchObject({ cards: [{ ref: card.ref }] });
 		h.state.supersede.abort();
 		await http(path, request, 404);
@@ -209,6 +210,23 @@ describeDb("registered approval HTTP", () => {
 			};
 			await http(`/${card.ref}`, undefined, 404);
 			expect(h.state.excluded).toBe(true);
+		},
+	);
+	example(
+		"a gate change during a registered HTTP read vetoes the whole response",
+		async (h) => {
+			const card = await issue(h);
+			const block = barrier();
+			h.state.audience = block.wait;
+			const result = login(h)(`/${card.ref}`, undefined, 404);
+			try {
+				await block.reached;
+				h.gate(ADA_DISCORD);
+			} finally {
+				block.release();
+				await result;
+			}
+			expect(h.effects).toEqual([]);
 		},
 	);
 	example(

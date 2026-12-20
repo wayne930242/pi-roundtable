@@ -118,6 +118,13 @@ describeDb("registered private and ledger approvals", () => {
 			expect(
 				await http(`/${card.ref}/decision`, decision(card, "decline")),
 			).toMatchObject({ origin, phase: "declined" });
+			// Another, still-open hold may not inherit the restored seat.
+			h.script("Waiting again.");
+			expect(await handle.handoff("Send again")).toMatchObject({ ok: true });
+			const open = need((await h.client.list())?.[0]);
+			expect(open.ref).not.toBe(card.ref);
+			const after = need(await book.history(conversationId)).messages;
+			expect(after).toHaveLength(messages.length + 2);
 			const updated = await book.change(
 				await book.change(task, { kind: "assign", agent: "robin" }),
 				{ kind: "assign", agent: "finch" },
@@ -127,9 +134,10 @@ describeDb("registered private and ledger approvals", () => {
 				origin,
 				phase: "declined",
 			});
-			expect(need(await book.history(conversationId)).messages).toEqual(
-				messages,
-			);
+			await http(`/${open.ref}`, undefined, 404);
+			await http(`/${open.ref}/decision`, decision(open), 404);
+			expect(await http()).toMatchObject({ cards: [] });
+			expect(need(await book.history(conversationId)).messages).toEqual(after);
 			expect(h.state.declines).toBe(1);
 			expect(h.effects).toEqual([]);
 		} finally {
