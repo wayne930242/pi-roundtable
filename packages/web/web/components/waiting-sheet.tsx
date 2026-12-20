@@ -1,10 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { useSelector } from "../lib/app-store.ts";
-import {
-	type Approval,
-	isOpen,
-	type WaitingEntry,
-} from "../lib/approval-index.ts";
+import type { Approval, WaitingEntry } from "../lib/approval-index.ts";
 import {
 	approvalSource,
 	approvalStatus,
@@ -131,15 +127,11 @@ function WaitingSheet({ view }: { view: WaitingView }) {
 						data-approved={approved || undefined}
 					>
 						<ExactApprovalCard
+							dialog
 							card={card}
 							timeZone={timeZone}
 							slot={selection.prompt}
 						/>
-						{isOpen(card) && (
-							<p className="hint close-hint">
-								{t("Closing leaves this card waiting.")}
-							</p>
-						)}
 						{others.length > 0 && (
 							<div className="approval-next">
 								<span>

@@ -329,9 +329,11 @@ for (const phone of [true, false])
 		const label = (key: string) =>
 			phone ? (ZH_TW[key] ?? "missing translation") : key;
 		expect(action(label("Approve once"))?.disabled).toBe(false);
-		expect(dialog()?.textContent).toContain(
-			label("Closing leaves this card waiting."),
-		);
+		const hint = dialog()?.querySelector(".close-hint");
+		expect(hint?.textContent).toBe(label("Closing leaves this card waiting."));
+		expect(
+			dialog()?.querySelector(".close-hint, .actions")?.className,
+		).toContain("close-hint");
 		snapshot.cards = [other];
 		details.set(first.ref, {
 			...first,
@@ -342,6 +344,7 @@ for (const phone of [true, false])
 		expect(selected()).toBe(first.ref);
 		expect(action(label("Decline"))).toBeNull();
 		expect(action(label("Approve once"))).toBeNull();
+		expect(dialog()?.querySelector(".close-hint")).toBeNull();
 		expect(dialog()?.textContent).toContain(label("Approved"));
 		expect(dialog()?.textContent).toContain(
 			label("Approval is not a result. Check the source for the outcome."),
@@ -407,6 +410,8 @@ test("a dialog and an inline card share a decision lock and exact independent St
 	await settle();
 	const pending = Promise.withResolvers<Response>();
 	post = () => pending.promise;
+	expect(document.querySelectorAll(".close-hint")).toHaveLength(1);
+	expect(dialog()?.querySelector(".close-hint")).not.toBeNull();
 	await page.click(action("Skip"));
 	const buttons = [
 		...document.querySelectorAll<HTMLButtonElement>("[data-approval] button"),

@@ -48,7 +48,7 @@ dialog.sheet:has(.waiting-content) .sheet-body { padding: var(--space-4); }
 .approval-dialog .exact-approval .actions button { overflow-wrap: anywhere; max-width: 100%; }
 .approval-dialog .exact-approval > .hint { order: 3; margin: 0; }
 .approval-dialog[data-approved] .exact-approval > .hint { background: var(--success-soft); border-radius: var(--radius); padding: var(--space-3); }
-.approval-dialog .close-hint { margin: 0; font-size: var(--text-xs); }
+.approval-dialog .close-hint { order: 3; margin: 0; font-size: var(--text-xs); }
 .approval-next { flex-wrap: wrap; justify-content: space-between; padding-top: var(--space-2);
  background: linear-gradient(var(--border),var(--border)) top / 100% 1px no-repeat;
  color: var(--muted); font-size: var(--text-xs); }

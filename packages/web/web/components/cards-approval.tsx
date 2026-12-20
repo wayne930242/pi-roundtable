@@ -154,9 +154,11 @@ export function ExactApprovalCard({
 	card,
 	timeZone,
 	slot,
+	dialog,
 }: {
 	card: ApprovalDetail;
 	timeZone: string;
+	dialog?: boolean;
 	/** Only an existing room slot can supply its original wording after the operation ends. */
 	slot?: string | undefined;
 }) {
@@ -241,6 +243,11 @@ export function ExactApprovalCard({
 						</span>
 					</div>
 				) : null}
+				{dialog && active && (
+					<p className="hint close-hint">
+						{t("Closing leaves this card waiting.")}
+					</p>
+				)}
 				<div className="actions">
 					{canStop(card) ? (
 						<button
