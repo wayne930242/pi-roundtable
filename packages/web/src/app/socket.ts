@@ -1,12 +1,6 @@
-import type {
-	ChannelKey,
-	RouteSocket,
-	WebSocketAccept,
-	WebSocketRoute,
-} from "pi-roundtable";
+import type { ChannelKey, RouteSocket, WebSocketRoute } from "pi-roundtable";
 import {
 	APP_CLOSE_FORBIDDEN,
-	APP_PROTOCOL,
 	APP_PROTOCOL_VERSION,
 	type ClientFrame,
 	type GateStepView,
@@ -21,6 +15,7 @@ import { parseClientFrame } from "./protocol.ts";
 import { changeQueued } from "./queued-frames.ts";
 import { captureMembership } from "./room-delivery.ts";
 import { say } from "./say.ts";
+import { acceptSocket } from "./socket-accept.ts";
 import { answerCard, capturePress, cardLogin } from "./socket-cards.ts";
 import {
 	armExpiry,
@@ -63,52 +58,10 @@ export class SocketRoute {
 			maxMessageBytes: MAX_FRAME_BYTES,
 			maxBufferedBytes: 4 * 1024 * 1024,
 			rate: { messages: 600, perMs: 60_000 },
-			accept: (request) => this.#accept(request),
+			accept: (request) => acceptSocket(this.#options, request),
 			open: (socket) => this.#open(socket),
 			message: (socket, message) => this.#message(socket, message),
 			close: (socket) => this.#options.sockets.remove(socket.data),
-		};
-	}
-
-	async #accept(request: Request): Promise<WebSocketAccept<AppSocket>> {
-		if (URL.parse(request.url)?.pathname !== this.#options.path)
-			return new Response("Not Found", { status: 404 });
-		const offered = (request.headers.get("sec-websocket-protocol") ?? "")
-			.split(",")
-			.map((value) => value.trim());
-		if (!offered.includes(APP_PROTOCOL))
-			return new Response(`Offer the ${APP_PROTOCOL} subprotocol`, {
-				status: 400,
-			});
-		const admission = await this.#options.authenticator.authenticate(request);
-		if ("refusal" in admission) {
-			this.#options.logger.info(
-				{ refusal: admission.refusal },
-				"an app socket was refused",
-			);
-			return new Response(
-				admission.status === 401 ? "Unauthorized" : "Forbidden",
-				{ status: admission.status },
-			);
-		}
-		const { visitor } = admission;
-		const { principal } = visitor;
-		return {
-			data: {
-				principal: { id: principal.id, name: principal.displayName },
-				actor: admission.actor,
-				expiresAt: admission.expiresAt,
-				tier: visitor.tier,
-				speakerId: visitor.speakerId,
-				roles: visitor.roles,
-				gated: false,
-				session: admission.session,
-				watchSession: admission.watchSession,
-				visible: false,
-				focus: undefined,
-				subscriptions: new Set<string>(),
-			},
-			headers: { "Sec-WebSocket-Protocol": APP_PROTOCOL },
 		};
 	}
 

@@ -1,28 +1,20 @@
 import { join } from "node:path";
 import type {
-	ChannelKey,
 	DirectChannelProvider,
 	RoomLayoutService,
 	WebSocketRoute,
 } from "pi-roundtable";
-import { channelKey, isHelper, roomOf } from "pi-roundtable";
 import { APP_CLOSE_EXPIRED } from "../api-types.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
 import { connectorCardReader } from "../connector-requests/cards.ts";
 import { HostCardLog } from "../host/cards.ts";
 import { HostApp } from "../host/host-app.ts";
 import { RoomReads } from "../host/reads.ts";
-import { mountNotices, type NoticesMount } from "../notices/mount.ts";
-import { PersonCharacters } from "../profile/characters.ts";
+import type { NoticesMount } from "../notices/mount.ts";
 import type { PushApi } from "../push/api.ts";
 import { webPushChannel } from "../push/channel.ts";
-import { EndpointPolicy } from "../push/endpoint.ts";
-import { PushMutes, roomMuted } from "../push/mutes.ts";
-import { QuietClock } from "../push/quiet-hours.ts";
-import { PushSender } from "../push/sender.ts";
-import { PushSubscriptions } from "../push/subscriptions.ts";
-import { PushService } from "../push/triggers.ts";
 import type { OwnerAppOptions } from "./app-options.ts";
+import { appPush } from "./app-push.ts";
 import { sweepApp } from "./app-sweep.ts";
 import { ArchivedHistory } from "./archived-history.ts";
 import { autoApproved } from "./auto-approved.ts";
@@ -102,72 +94,11 @@ export class OwnerApp {
 		// The host rooms read their context once the surface exists; the surface asks for it per turn.
 		let hostApp: HostApp | undefined;
 		const threads = new WebThreads(options.database);
-		const subscriptions = new PushSubscriptions(options.database);
-		const mutes = new PushMutes(options.database);
-		const policy = new EndpointPolicy(options.push.endpointHosts);
-		const quietClock = options.push.quietHours
-			? new QuietClock(options.push.quietHours, options.push.timeZone)
-			: undefined;
-		const quiet = quietClock
-			? (at: number) => quietClock.quietAt(at)
-			: undefined;
-		const held = roomMuted(
-			mutes,
-			threads,
-			channelKey(options.surface, "thread."),
-		);
-		const characters = new PersonCharacters(options.database);
-		const mounted = mountNotices({
-			database: options.database,
-			logger,
-			registry: options.registry,
-			gate: options.gate,
+		const { mutes, characters, mounted, push } = appPush(
+			options,
 			sockets,
-			identity,
-			...(options.extras.profiles ? { profiles: options.extras.profiles } : {}),
-			characters,
-			subscriptions,
-			policy,
-			mount: options.mount,
-			routing: options.extras.routing,
-			push: options.extras.push,
-			...(quiet ? { quiet } : {}),
-			...(options.push.vapid ? { vapid: options.push.vapid } : {}),
-			onboarding: options.extras.onboarding,
-		});
-		const push = new PushService({
-			hostRoom: (room) => options.registry.isHostRoom(room),
-			subscriptions,
-			// The app signs only with its own key; with an external sender it queues for it instead.
-			...(options.push.vapid
-				? {
-						sender: new PushSender({
-							vapid: options.push.vapid,
-							subject: options.push.subject,
-							policy,
-							...(options.push.fetch ? { fetch: options.push.fetch } : {}),
-							logger,
-						}),
-					}
-				: {}),
-			...(mounted.route ? { route: mounted.route } : {}),
-			identity,
-			visible: (principalId) => sockets.anyVisible(principalId),
-			preview: options.push.preview,
-			...(quiet ? { quiet } : {}),
-			muted: async (room) => {
-				const named = roomOf(room as ChannelKey, [options.surface]);
-				// A temp knight's answers reach its knight's room, which pushes; its own room stays quiet.
-				if (
-					named?.kind === "agent" &&
-					isHelper(agents.directory.agent(named.name))
-				)
-					return true;
-				return held(room);
-			},
-			urlOf: options.push.urlOf,
-			logger,
-		});
+			threads,
+		);
 		this.#mounted = mounted;
 		this.#push = mounted.pushApi;
 		const { registry } = options;
