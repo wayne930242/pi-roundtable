@@ -10,6 +10,7 @@ import { api } from "./api.ts";
 import { store } from "./app-store.ts";
 import type { MenuSpec } from "./menu-items.ts";
 import { translate as t } from "./messages.ts";
+import { forgetNotification } from "./notification-tap.ts";
 import { disablePush } from "./push.ts";
 import { navigate } from "./router.ts";
 import { resolvedTheme, setTheme } from "./theme.ts";
@@ -23,6 +24,7 @@ export interface MeMenuOptions {
 
 /** Stops this device's pushes, then posts the logout form so the server clears the cookie. */
 async function logOut(): Promise<void> {
+	forgetNotification();
 	await disablePush().catch(() => undefined);
 	const form = document.createElement("form");
 	form.method = "post";

@@ -33,6 +33,7 @@ import {
 	setPresentation,
 	translate as t,
 } from "./lib/messages.ts";
+import { useGateReload } from "./lib/notification-tap.ts";
 import { GATE_ROUTES, knownPane } from "./lib/page-routes.ts";
 import {
 	coordinatorHome,
@@ -143,12 +144,7 @@ function Console({ config }: { config: ConfigView }) {
 	);
 	const listing = useRoomsSync(hasApp, live.version, work?.listing);
 	const listingFailed = listing.failed;
-	const wasGated = useRef(gated);
-	useEffect(() => {
-		// The last step was finished: load the page again, so it comes up with everything the person may now see.
-		if (wasGated.current && !gated) window.location.reload();
-		wasGated.current = gated;
-	}, [gated]);
+	useGateReload(gated);
 	const waiting = useSelector(openCards);
 	// The notices and unread messages, counted by the tab dot's module (a chunk that loads after the first paint).
 	const unread = useTabUnread();

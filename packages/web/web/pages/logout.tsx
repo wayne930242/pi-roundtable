@@ -1,6 +1,7 @@
 import type { SessionView } from "../../src/api-types.ts";
 import { Icon } from "../components/icons.tsx";
 import { translate as t } from "../lib/messages.ts";
+import { forgetNotification } from "../lib/notification-tap.ts";
 import { disablePush } from "../lib/push.ts";
 
 /**
@@ -17,6 +18,7 @@ export function LogoutForm({ auth }: { auth: SessionView["auth"] }) {
 			action="auth/logout"
 			onSubmit={(event) => {
 				event.preventDefault();
+				forgetNotification();
 				const form = event.currentTarget;
 				disablePush()
 					.catch(() => undefined)
