@@ -96,6 +96,8 @@ export interface AgentServer {
 	): Promise<
 		| {
 				generation: string;
+				/** Stable room birth for lockWorkSource after a seat or presentation edit. */
+				roomCreatedAt: string;
 				current(): boolean;
 		  }
 		| undefined

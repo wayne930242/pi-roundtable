@@ -112,7 +112,14 @@ export class WebApprovals {
 		});
 	}
 	readonly #check: ManagedSource["check"] = async (tx, call, event) => {
-		const seat = await this.#seats.lock(tx, call, event);
+		const historical =
+			event.receipt === true ||
+			(!!event.decisionRequestId &&
+				(event.kind === "control" || event.kind === "stop"));
+		const evidence = historical ? this.#seats.evidence(call) : undefined;
+		const seat = historical
+			? evidence?.current
+			: await this.#seats.lock(tx, call, event);
 		if (!seat || !this.#producer) return;
 		if (event.kind === "publish" || event.kind === "auto")
 			return { current: seat };
@@ -134,7 +141,7 @@ export class WebApprovals {
 			!(await agents.lockWorkSource?.(tx, {
 				ownerId: actor.principalId,
 				identity,
-				definition: null,
+				definition: evidence?.definition ?? null,
 			}))
 		)
 			return;

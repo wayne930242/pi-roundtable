@@ -65,23 +65,25 @@ export function approvalSeat(
 		const id = team.teamId;
 		await tx`SELECT pg_advisory_xact_lock_shared(hashtextextended(${definitionNameLock("agent", agent.name)},0))`;
 		const [a] =
-			await tx`SELECT extract(epoch FROM a.created_at)::text AS birth, a.xmin::text AS revision
+			await tx`SELECT to_char(a.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS birth, a.xmin::text AS revision
 			FROM agents a WHERE a.guild_id=${id} AND a.name=${agent.name} AND a.status='active' AND a.parent IS NULL
 			AND a.prompt=${agent.prompt} AND a.model IS NOT DISTINCT FROM ${agent.model ?? null}
 			AND a.thinking IS NOT DISTINCT FROM ${agent.thinking ?? null}
 			AND NOT EXISTS (SELECT 1 FROM agents b WHERE b.name=a.name AND b.guild_id<>a.guild_id) FOR SHARE OF a`;
 		if (!a || !current()) return;
 		const version = [id, a.birth, a.revision];
+		let roomCreatedAt: string = a.birth;
 		if (group) {
 			await tx`SELECT pg_advisory_xact_lock_shared(hashtextextended(${definitionNameLock("group", group.name)},0))`;
 			const [g] =
-				await tx`SELECT extract(epoch FROM g.created_at)::text AS birth, g.xmin::text AS revision
+				await tx`SELECT to_char(g.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS birth, g.xmin::text AS revision
 				FROM agent_groups g WHERE g.guild_id=${id} AND g.name=${group.name} AND g.status='active'
 				AND g.members=${group.members.join(",")} AND g.host=${group.host}
 				AND NOT EXISTS (SELECT 1 FROM agent_groups b WHERE b.name=g.name AND b.guild_id<>g.guild_id) FOR SHARE OF g`;
 			if (!g || !current()) return;
 			version.push(g.birth, g.revision);
+			roomCreatedAt = g.birth;
 		}
-		return { generation: JSON.stringify(version), current };
+		return { generation: JSON.stringify(version), roomCreatedAt, current };
 	};
 }

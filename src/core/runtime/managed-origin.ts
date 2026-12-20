@@ -4,6 +4,7 @@ import { isTaskHelperChannel, isTodoChannel } from "../domain/task-channel.ts";
 import { messages } from "../i18n/index.ts";
 import type {
 	ManagedAccess,
+	ManagedApprovals,
 	ManagedBinding,
 	ManagedCall,
 	ManagedGrace,
@@ -69,7 +70,7 @@ export class ManagedOrigins {
 
 	begin(
 		source: RegisteredSource,
-		locator: { turnId: string; proof: string; occasion?: ManagedOccasion },
+		locator: Parameters<ReturnType<ManagedApprovals["register"]>["begin"]>[0],
 	): ManagedOrigin {
 		const stage = new Stage(
 			source,
@@ -78,13 +79,32 @@ export class ManagedOrigins {
 			locator.proof,
 			locator.occasion,
 		);
+		let committing = false;
+		let settled = locator.settled;
+		const abandoned = () => finish();
+		const finish = (deadline?: number) => {
+			if (!settled) return;
+			stage.abort.signal.removeEventListener("abort", abandoned);
+			const notify = settled;
+			settled = undefined;
+			try {
+				notify(deadline);
+			} catch {
+				/* A watch cannot undo a committed handoff. */
+			}
+		};
+		// A reset or failed turn discards the stage without calling handle.discard().
+		if (settled)
+			stage.abort.signal.addEventListener("abort", abandoned, { once: true });
 		const handle: ManagedOrigin = Object.freeze({
 			published: () => structuredClone(stage.published),
 			commit: async () => {
 				if (!stage.ready || !this.#pending.has(stage))
 					throw new InvalidOperation();
 				stage.ready = false;
-				const claims = [...stage.calls].flatMap((c) => c.reservation ?? []);
+				committing = true;
+				const calls = [...stage.calls];
+				const claims = calls.flatMap((c) => c.reservation ?? []);
 				try {
 					await this.#publish(stage);
 				} catch (error) {
@@ -94,12 +114,23 @@ export class ManagedOrigins {
 					// Publication already replaced its provisional rows. A different
 					// transaction on a pin's lane can be awaiting this commit's reply.
 					for (const claim of claims) claim.release();
+					// A reentrant discard does not own already transferred siblings.
+					if (settled)
+						finish(
+							stage.published.length
+								? calls.reduce(
+										(last, c) => Math.max(last, c.binding.expiresAt),
+										0,
+									)
+								: undefined,
+						);
 				}
 				this.#pending.delete(stage);
 			},
 			discard: () => {
 				this.#unused.delete(handle);
 				this.#discard(stage);
+				if (!committing) finish();
 			},
 		});
 		this.#unused.set(handle, stage);

@@ -230,6 +230,9 @@ export interface ManagedApprovals {
 			turnId: string;
 			proof: string;
 			occasion?: ManagedOccasion;
+			/** Release per-turn watches after discard or an empty commit. Otherwise
+			 * keep them through the last possible deadline of the published calls. */
+			settled?(latestDeadline: number | undefined): void;
 		}): ManagedOrigin;
 	};
 	/** The registered union, not proof of applicability to any particular turn. */

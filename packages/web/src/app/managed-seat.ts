@@ -15,7 +15,11 @@ import type { OwnerAppOptions } from "./app-options.ts";
 interface Origin {
 	input: SurfaceApprovalInput;
 	proof: string;
-	published: Map<string, { generation: string; current(): boolean }>;
+	published: Map<
+		string,
+		{ generation: string; roomCreatedAt: string; current(): boolean }
+	>;
+	writable(): boolean;
 	current(agent: string): boolean;
 	retire(): void;
 }
@@ -83,19 +87,27 @@ export class WebSeats {
 		);
 		if (!group && isHelper(members.get(room.name))) return;
 		const proof = crypto.randomUUID();
+		// Stop and receipts depend on the same writable room, not on another
+		// person's live login, a particular member or the current tool selection.
+		const writable = () =>
+			!this.#stopped &&
+			host.agents === agents &&
+			agents.team === team &&
+			agents.directory === directory &&
+			host.identity === identity &&
+			host.registry === registry &&
+			registry.surface === this.#surface &&
+			team.teamId === this.#team &&
+			!registry.isHostRoom(channel) &&
+			team.owns(channel) === room.kind &&
+			(group
+				? directory.group(room.name)?.status === "active"
+				: directory.agent(room.name)?.status === "active" &&
+					!isHelper(directory.agent(room.name)));
 		const current = (name: string) => {
 			const agent = members.get(name);
 			return (
-				!this.#stopped &&
-				host.agents === agents &&
-				agents.team === team &&
-				agents.directory === directory &&
-				host.identity === identity &&
-				host.registry === registry &&
-				registry.surface === this.#surface &&
-				team.teamId === this.#team &&
-				!registry.isHostRoom(channel) &&
-				team.owns(channel) === room.kind &&
+				writable() &&
 				(!group ||
 					(directory.group(room.name) === group &&
 						group.status === "active" &&
@@ -132,24 +144,31 @@ export class WebSeats {
 						speaker.tier,
 					);
 					if (!watch) throw new PluginError("Missing Web requester watch");
+					let timer: ReturnType<typeof setTimeout> | undefined;
 					const retire = () => {
 						clearTimeout(timer);
-						this.#origins.delete(turnId);
-						watch.close();
+						if (this.#origins.delete(turnId)) watch.close();
 					};
-					// The same round may return to a seat. Pin each run separately,
-					// including occurrences with no native prompt to close.
-					const timer = setTimeout(retire, 24 * 3_600_000);
-					timer.unref?.();
+					const settled = (deadline?: number) => {
+						if (this.#stopped || deadline === undefined) return retire();
+						// Start after handoff, never at turn start. The runtime has already
+						// armed each exact invocation's abort for its actual deadline.
+						timer = setTimeout(
+							retire,
+							Math.max(1, deadline - Date.now() + 60_000),
+						);
+						timer.unref?.();
+					};
 					this.#origins.set(turnId, {
 						input,
 						proof,
 						published: new Map(),
+						writable,
 						current: (name) => !watch.veto() && current(name),
 						retire,
 					});
 					try {
-						return producer.begin({ ...locator, proof });
+						return producer.begin({ ...locator, proof, settled });
 					} catch (error) {
 						retire();
 						throw error;
@@ -181,7 +200,7 @@ export class WebSeats {
 		if (
 			input.channel !== call.channel ||
 			!isDeepStrictEqual(input.speaker, call.speaker) ||
-			!origin.current(call.agent.name) ||
+			!origin.writable() ||
 			(input.kind === "group") !== (call.agent.group !== undefined) ||
 			(input.kind === "schedule"
 				? call.turnId !== input.turnId ||
@@ -192,8 +211,15 @@ export class WebSeats {
 			return;
 		return origin;
 	}
+	#live(call: ManagedCall) {
+		const origin = this.#match(call);
+		if (call.agent && origin?.current(call.agent.name)) return origin;
+	}
+	/** The runtime asks for binding equality on receipt reads too. A published
+	 * binding can still be identified after losing permission to spend it. */
 	resolve(call: ManagedCall) {
-		if (!this.#match(call)) return;
+		if (!this.#match(call)?.published.has(call.occurrence) && !this.#live(call))
+			return;
 		return {
 			generation: JSON.stringify([
 				this.#team,
@@ -212,8 +238,25 @@ export class WebSeats {
 			this.#match(call)?.published.get(call.occurrence)?.current() === true
 		);
 	}
-	async lock(tx: TransactionSQL, call: ManagedCall, event?: ManagedCheck) {
+	/** Authorize only a committed receipt or an approved call's original Stop.
+	 * The caller must lock this birth with the viewer's own owner grant. */
+	evidence(call: ManagedCall) {
 		const origin = this.#match(call);
+		const birth = origin?.published.get(call.occurrence)?.roomCreatedAt;
+		const room = roomOf(call.channel, [this.#surface]);
+		if (!origin || !birth || !room) return;
+		return {
+			definition: {
+				kind: room.kind,
+				name: room.name,
+				status: "active" as const,
+				createdAt: birth,
+			},
+			current: () => this.#match(call) === origin,
+		};
+	}
+	async lock(tx: TransactionSQL, call: ManagedCall, event?: ManagedCheck) {
+		const origin = this.#live(call);
 		if (!origin) return;
 		const { input } = origin;
 		const { agents, sourceVeto } = this.#host;
@@ -222,20 +265,24 @@ export class WebSeats {
 			identity: input.kind === "schedule" ? null : (input.login ?? null),
 			definition: null,
 		});
-		if (!grant || !sourceVeto || !this.#match(call)) return;
+		if (!grant || !sourceVeto || this.#live(call) !== origin) return;
 		const veto = await sourceVeto(call.channel, tx);
-		if (veto() || !this.#match(call)) return;
+		if (veto() || this.#live(call) !== origin) return;
 		const seat = await agents.approvalSeat?.(tx, call);
 		if (!seat) return;
 		const id = call.occurrence;
 		const current = () =>
-			this.#match(call) === origin &&
+			this.#live(call) === origin &&
 			!veto() &&
 			seat.current() &&
 			(event?.kind === "auto" ||
 				origin.published.get(id)?.generation === seat.generation);
 		if (event?.kind === "publish" && !origin.published.has(id))
-			origin.published.set(id, { generation: seat.generation, current });
+			origin.published.set(id, {
+				generation: seat.generation,
+				roomCreatedAt: seat.roomCreatedAt,
+				current,
+			});
 		if (current()) return current;
 	}
 }
