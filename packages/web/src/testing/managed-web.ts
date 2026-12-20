@@ -313,13 +313,15 @@ async function boot(enabled: boolean, dataDir: string, url: string) {
 		while (!agents.directory.agent("robin") && Date.now() < deadline)
 			await Bun.sleep(10);
 		need(agents.directory.agent("robin"));
-		async function open(actor = "owner") {
+		async function open(actor = "owner", approvals = false) {
 			const accepted = await route.accept(
 				new Request(`${ORIGIN}/console/api/socket`, {
 					headers: {
 						origin: ORIGIN,
 						"x-actor": actor,
-						"sec-websocket-protocol": APP_PROTOCOL,
+						"sec-websocket-protocol": approvals
+							? `${APP_PROTOCOL}, roundtable.approvals.v1`
+							: APP_PROTOCOL,
 					},
 				}),
 			);
@@ -418,6 +420,7 @@ async function boot(enabled: boolean, dataDir: string, url: string) {
 			return { schedule, schedules };
 		}
 		return {
+			socketPath: join(dataDir, "app.sock"),
 			fire,
 			gate,
 			sql,

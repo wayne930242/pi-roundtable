@@ -263,6 +263,13 @@ export interface ManagedApprovals {
 		) => Promise<Pick<ManagedAccess, "current"> | undefined>,
 	): void;
 	watch(invalidate: () => void): () => void;
+	/** Synchronous delivery fence for the exact object returned by list or read.
+	 * After composing other sources, drop the view if its original proof no longer
+	 * holds. The turn identifies one occurrence, never a permission to replay it. */
+	delivery?(
+		admission: ManagedAdmission,
+		card: ManagedCard,
+	): { turnId: string; scheduled?: true } | undefined;
 	list(admission: ManagedAdmission): Promise<ManagedCard[]>;
 	read(
 		admission: ManagedAdmission,

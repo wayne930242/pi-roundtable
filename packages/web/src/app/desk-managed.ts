@@ -36,6 +36,17 @@ export class ManagedDesk {
 		const entry = this.#entries.get(prompt);
 		if (entry && (entry.open || stop)) return entry;
 	}
+	view(prompt: string, key: ManagedRef) {
+		const entry = this.#entries.get(prompt);
+		if (
+			entry?.open &&
+			entry.key.ref === key.ref &&
+			entry.key.generation === key.generation &&
+			entry.visible() &&
+			entry.frame.kind === "approval"
+		)
+			return structuredClone(entry.frame);
+	}
 	openFrames() {
 		const frames: { room: ChannelKey; frame: ServerFrame }[] = [];
 		for (const { room, frame, open, visible } of this.#entries.values())

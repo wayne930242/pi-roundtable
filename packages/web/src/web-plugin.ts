@@ -15,7 +15,7 @@ import {
 	TASK_LEDGER,
 } from "pi-roundtable";
 import { DISCORD } from "pi-roundtable/discord";
-import type { PaneName } from "./api-types.ts";
+import { APPROVAL_PROTOCOL, type PaneName } from "./api-types.ts";
 import { APP_MIGRATIONS, OwnerApp } from "./app/app.ts";
 import { sourceOptions } from "./app/archived-history.ts";
 import { APP_PROTOCOL } from "./app/protocol.ts";
@@ -277,6 +277,7 @@ async function build(
 					app: {
 						surface: settings.surface,
 						protocol: APP_PROTOCOL,
+						...(settings.managedApprovals && { approvals: APPROVAL_PROTOCOL }),
 						...(settings.modes ? {} : { modes: false as const }),
 						...(settings.home === "chats" ? { home: "chats" as const } : {}),
 						...(settings.openCoordinator && { openCoordinator: true as const }),
@@ -374,6 +375,7 @@ async function build(
 					dataDir: settings.dataDir,
 					cardGraceSeconds: settings.cardGraceSeconds,
 					managedApprovals: settings.managedApprovals,
+					approvalLedger: () => services.find(TASK_LEDGER),
 					uploadMaxBytes: settings.uploadMaxBytes,
 					uploadKeepDays: settings.uploadKeepDays,
 					events: context.events,

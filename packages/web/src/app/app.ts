@@ -16,6 +16,7 @@ import { webPushChannel } from "../push/channel.ts";
 import type { OwnerAppOptions } from "./app-options.ts";
 import { appPush } from "./app-push.ts";
 import { sweepApp } from "./app-sweep.ts";
+import { approvalRoute } from "./approval-routes.ts";
 import { ArchivedHistory } from "./archived-history.ts";
 import { autoApproved } from "./auto-approved.ts";
 import { BlockAnswering } from "./block-answering.ts";
@@ -115,6 +116,7 @@ export class OwnerApp {
 			new WebApprovals(options, options.managedApprovals.tools);
 		const desk = new OwnerDesk({
 			managed,
+			...(managed && { liveApprovals: options }),
 			broadcast: (frame, room) => sockets.deliver(frame, audienceOf(room)),
 			graceMs: options.cardGraceSeconds * 1000,
 			closed: (card) => cards.record(card),
@@ -374,6 +376,8 @@ export class OwnerApp {
 		admission: Authenticated,
 	): Promise<Response | undefined> {
 		const parts = partsOf(rest);
+		if (parts?.[0] === "api" && parts[1] === "approvals")
+			return approvalRoute(this.#options, this.#desk, request, rest, admission);
 		const pushed = parts
 			? await this.#push.handle(request, parts, admission)
 			: undefined;

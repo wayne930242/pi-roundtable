@@ -30,6 +30,8 @@ export interface ConfigView {
 		surface: string;
 		/** The WebSocket subprotocol to offer. */
 		protocol: string;
+		/** Additional socket offer and availability of the shared approval routes. */
+		approvals?: string;
 		/** False when the host leaves the yolo and long-running switches out (`modes: false`). */
 		modes?: false;
 		/** `chats` when the host opens the app on the chat list; absent for the arranged room list. */

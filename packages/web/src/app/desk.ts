@@ -79,7 +79,10 @@ export class OwnerDesk {
 	}
 
 	get liveApprovals():
-		| Pick<LiveApprovals, "list" | "read" | "decide" | "native">
+		| Pick<
+				LiveApprovals,
+				"list" | "read" | "decide" | "native" | "snapshot" | "watch" | "owns"
+		  >
 		| undefined {
 		return this.#live;
 	}
@@ -398,6 +401,7 @@ export class OwnerDesk {
 						...(by ? { by: by.name } : {}),
 						...(requestId ? { requestId } : {}),
 					});
+				if (open.live) this.#live?.changed();
 				const ended = {
 					outcome,
 					...(note ? { note } : {}),
@@ -454,7 +458,9 @@ export class OwnerDesk {
 				grace = setTimeout(() => {
 					if (!this.#open.has(id)) return;
 					late = true;
+					const live = open.live;
 					delete open.live;
+					if (live) this.#live?.changed();
 					delete open.admitNow;
 					if (card.approveLate)
 						open.approveLate = lateApproval(
@@ -470,6 +476,7 @@ export class OwnerDesk {
 			signal?.addEventListener("abort", onAbort, { once: true });
 			supersede?.addEventListener("abort", onWithdraw, { once: true });
 			this.#open.set(id, open);
+			if (open.live) this.#live?.changed();
 			broadcast({ type: "prompt", room, prompt: open.frame }, room);
 			try {
 				this.#options.opened?.(room, open.frame);

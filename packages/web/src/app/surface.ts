@@ -10,7 +10,6 @@ import {
 	type OutboundReply,
 	PluginError,
 	type PostAuthor,
-	type PromptScope,
 	type Prompts,
 	roomOf,
 	type TurnProgress,
@@ -413,8 +412,10 @@ export class AppSurface implements ChatSurface {
 		await (await this.prepareFresh(channel, "restart"))();
 	}
 
-	prompts(channel: ChannelKey, scope?: PromptScope): Prompts | undefined {
-		return this.#options.desk.prompts(channel, scope);
+	prompts(
+		...args: Parameters<AppSurfaceOptions["desk"]["prompts"]>
+	): Prompts | undefined {
+		return this.#options.desk.prompts(...args);
 	}
 
 	interim(channel: ChannelKey, as?: PostAuthor): InterimPosts {

@@ -1,6 +1,7 @@
 import {
 	type ManagedAdmission,
 	type ManagedApprovals,
+	type ManagedRef,
 	type ManagedSource,
 	PluginError,
 	type Speaker,
@@ -19,6 +20,7 @@ interface Visitor {
 	actor: Speaker;
 	identity: { provider: string; subject: string };
 	native?: NativeCard;
+	rooms: Map<string, { generation: string; room: string; seat: string }>;
 }
 
 /** Exactly one adapter for this Web surface. The projected card and its native
@@ -39,6 +41,19 @@ export class WebApprovals {
 	}
 	attach(desk: OwnerDeskOptions) {
 		this.#cards = new ManagedDesk(desk, (call) => this.#seats.visible(call));
+	}
+	get runtime() {
+		if (
+			this.#producer &&
+			this.#api === this.#host.agents.runtime.managedApprovals
+		)
+			return this.#api;
+		return undefined;
+	}
+	room(proof: ManagedAdmission, key: ManagedRef) {
+		const origin = this.#visitors.get(proof)?.rooms.get(key.ref);
+		if (origin?.generation === key.generation)
+			return { room: origin.room, seat: origin.seat };
 	}
 	get cards() {
 		if (!this.#cards) throw new PluginError("Missing Web approval desk");
@@ -106,6 +121,7 @@ export class WebApprovals {
 			this.#visitors.set(proof, {
 				actor,
 				identity: { provider, subject },
+				rooms: new Map(),
 				native,
 			});
 			return use(proof);
@@ -156,6 +172,12 @@ export class WebApprovals {
 			admission.current() &&
 			this.#api === agents.runtime.managedApprovals;
 		if (!current()) return;
+		if (event.kind === "read" && call.agent)
+			visitor.rooms.set(key.ref, {
+				generation: key.generation,
+				room: call.channel,
+				seat: call.agent.name,
+			});
 		// Active agent/group rooms are writable by owners. The runtime intersects
 		// this decision permission with the original tier, named and personal rules;
 		// Stop is an independent room capability, not a consequence of that decision.

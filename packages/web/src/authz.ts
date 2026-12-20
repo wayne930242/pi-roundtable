@@ -53,6 +53,11 @@ export const ROUTES: readonly Rule[] = [
 	row("*", "api/notes", "V"),
 	row("*", "api/notes/:id", "V"),
 	row("*", "api/principals", "V"),
+	// Only original sources can grant a decision or a Stop.
+	row(["GET"], "api/approvals", "V"),
+	row(["GET"], "api/approvals/:ref", "V"),
+	row(["POST"], "api/approvals/:ref/decision", "V"),
+	row(["POST"], "api/approvals/:ref/stop", "V"),
 	// Each owner has a separate book, even where the agent rooms are shared.
 	row(["GET", "POST"], "api/tasks", "O", true),
 	row(["GET", "POST"], "api/tasks/:id", "O", true),

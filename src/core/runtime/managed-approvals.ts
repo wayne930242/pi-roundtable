@@ -14,6 +14,7 @@ import { InvalidOperation, validRequestId } from "./approval-record.ts";
 import { notifyDeclined } from "./extensions/gate-refusals.ts";
 import { ManagedAuthority } from "./managed-authority.ts";
 import { ManagedControls } from "./managed-controls.ts";
+import { ManagedDelivery } from "./managed-delivery.ts";
 import { ManagedDispatch } from "./managed-dispatch.ts";
 import { pinned } from "./managed-leases.ts";
 import { ManagedOrigins } from "./managed-origin.ts";
@@ -30,6 +31,8 @@ export class ManagedRuntime implements ManagedApprovals {
 	readonly #authority: ManagedAuthority;
 	readonly #controls: ManagedControls;
 	readonly #dispatch: ManagedDispatch;
+	readonly #delivery = new ManagedDelivery();
+	readonly delivery = this.#delivery.current;
 	constructor(owner: SessionOwner) {
 		const ports = owner.options.managed;
 		if (!ports) throw new InvalidOperation();
@@ -204,7 +207,7 @@ export class ManagedRuntime implements ManagedApprovals {
 				: op.phase !== "open"
 		)
 			return;
-		return () => {
+		const view = () => {
 			if (this.#controls.closed || !auth.current()) return;
 			if (
 				op.phase === "open" &&
@@ -215,6 +218,7 @@ export class ManagedRuntime implements ManagedApprovals {
 				return;
 			return this.#present(op, auth.access);
 		};
+		return () => this.#delivery.track(admission, op.binding.payload.call, view);
 	}
 	async #inspect(op: RecordOfCall) {
 		const source = this.#authority.source(op.binding);

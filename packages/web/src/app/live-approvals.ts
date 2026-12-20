@@ -1,5 +1,11 @@
 import type { ChannelKey } from "pi-roundtable";
-import type { PromptFrame, PromptOutcome, RefusalCode } from "../api-types.ts";
+import type {
+	LiveApprovalView,
+	NativeApproval,
+	PromptFrame,
+	PromptOutcome,
+	RefusalCode,
+} from "../api-types.ts";
 import { approvedBy } from "./desk-cards.ts";
 import type { Answerer, Open } from "./desk-types.ts";
 import {
@@ -75,6 +81,20 @@ export class LiveApprovals {
 	readonly #host: LiveApprovalHost;
 	readonly #open: ReadonlyMap<string, Open>;
 	readonly #closed = new Map<string, Terminal>();
+	readonly #listeners = new Set<() => void>();
+
+	watch(listener: () => void) {
+		this.#listeners.add(listener);
+		return () => {
+			this.#listeners.delete(listener);
+		};
+	}
+	changed() {
+		for (const listener of this.#listeners) listener();
+	}
+	owns(ref: string) {
+		return !!this.#guard(ref);
+	}
 
 	constructor(host: LiveApprovalHost, open: ReadonlyMap<string, Open>) {
 		this.#host = host;
@@ -142,6 +162,40 @@ export class LiveApprovals {
 			requester: origin.requester,
 			expiresAt: new Date(expiresAt).toISOString(),
 		};
+	}
+
+	/** Native audience hints never add an ordinary card to the projected list. */
+	async snapshot<T>(
+		admission: LiveAdmission,
+		send: (cards: LiveApprovalView[], native: NativeApproval[]) => T,
+	) {
+		const rooms = new Set<ChannelKey>();
+		for (const open of this.#open.values())
+			if (open.frame.kind === "approval") rooms.add(open.room);
+		if (!rooms.size) return send([], []);
+		return withLiveAccess(this.#host, admission, rooms, (who, readable) => {
+			const cards: LiveApprovalView[] = [];
+			const native: NativeApproval[] = [];
+			for (const [prompt, open] of this.#open) {
+				if (open.frame.kind !== "approval" || !readable.has(open.room))
+					continue;
+				const view = open.live ? this.#view(prompt, who, readable) : undefined;
+				if (this.#open.get(prompt) !== open) continue;
+				native.push({
+					prompt,
+					kind: open.live ? "live" : "ordinary",
+					canDecide: open.live ? view?.revision === 1 : open.admits(who),
+				});
+				if (view?.revision === 1 && view.frame.at)
+					cards.push({
+						...view,
+						kind: "live",
+						at: view.frame.at,
+						room: open.room,
+					});
+			}
+			return send(cards, native);
+		});
 	}
 
 	async list(admission: LiveAdmission): Promise<LiveProjection[]> {
