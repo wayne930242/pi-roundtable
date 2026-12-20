@@ -1,4 +1,4 @@
-import type { PromptFrame } from "../../src/api-types.ts";
+import type { PromptApproval, PromptFrame } from "../../src/api-types.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { CardState } from "../lib/rooms.ts";
 import { Collapse, CopyButton, Shell, useAnswering } from "./cards-shell.tsx";
@@ -28,46 +28,7 @@ export function ApprovalCard({
 			title={frame.title}
 		>
 			<MessageMarkdown source={frame.message} />
-			{approval ? (
-				<details className="prompt-details">
-					<summary>{t("Details")}</summary>
-					<dl className="facts">
-						<div>
-							<dt>{t("Tool")}</dt>
-							<dd>{approval.tool}</dd>
-						</div>
-						<div>
-							<dt>{t("Action")}</dt>
-							<dd>{approval.action}</dd>
-						</div>
-					</dl>
-					{Object.keys(approval.input).length ? (
-						<pre className="prompt-input">
-							{JSON.stringify(approval.input, null, 2)}
-						</pre>
-					) : null}
-					{approval.files?.length ? (
-						<ul className="prompt-files">
-							{approval.files.map((file) => (
-								<li key={file.path}>
-									<Icon name="file" size={14} />
-									<code>{file.path}</code>
-									{file.bytes === undefined ? null : (
-										<span className="meta">{file.bytes} B</span>
-									)}
-								</li>
-							))}
-						</ul>
-					) : null}
-					{approval.truncated ? (
-						<p className="hint">
-							{t(
-								"Long values are cut here; the action runs with the full text.",
-							)}
-						</p>
-					) : null}
-				</details>
-			) : null}
+			{approval ? <ApprovalDetails approval={approval} /> : null}
 			{approval?.copy && !card.outcome ? (
 				<CopyButton copy={approval.copy} />
 			) : null}
@@ -110,5 +71,46 @@ export function ApprovalCard({
 				) : null}
 			</Collapse>
 		</Shell>
+	);
+}
+
+function ApprovalDetails({ approval }: { approval: PromptApproval }) {
+	return (
+		<details className="prompt-details">
+			<summary>{t("Details")}</summary>
+			<dl className="facts">
+				<div>
+					<dt>{t("Tool")}</dt>
+					<dd>{approval.tool}</dd>
+				</div>
+				<div>
+					<dt>{t("Action")}</dt>
+					<dd>{approval.action}</dd>
+				</div>
+			</dl>
+			{Object.keys(approval.input).length ? (
+				<pre className="prompt-input">
+					{JSON.stringify(approval.input, null, 2)}
+				</pre>
+			) : null}
+			{approval.files?.length ? (
+				<ul className="prompt-files">
+					{approval.files.map((file) => (
+						<li key={file.path}>
+							<Icon name="file" size={14} />
+							<code>{file.path}</code>
+							{file.bytes === undefined ? null : (
+								<span className="meta">{file.bytes} B</span>
+							)}
+						</li>
+					))}
+				</ul>
+			) : null}
+			{approval.truncated ? (
+				<p className="hint">
+					{t("Long values are cut here; the action runs with the full text.")}
+				</p>
+			) : null}
+		</details>
 	);
 }
