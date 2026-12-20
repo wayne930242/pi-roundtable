@@ -14,6 +14,30 @@ const barrier = () => Promise.withResolvers<void>();
 
 describeDb("proof for the projected occurrence", () => {
 	const fixture = managedFixture();
+	test("an origin releases its requester watch on reset, or keeps it through the last handoff deadline", async () => {
+		const f = await fixture();
+		const producer = f.service().register({ ...f.source, name: "watched" });
+		const notices: (number | undefined)[] = [];
+		const stage = () =>
+			f.stage(1, false, false, {
+				begin: (locator) =>
+					producer.begin({
+						...locator,
+						settled: (until) => notices.push(until),
+					}),
+			});
+		const pending = await stage();
+		await f.runtime().startFresh(f.key);
+		expect(notices).toHaveLength(1);
+		expect(notices[0]).toBeUndefined();
+		pending.discard();
+		const live = await stage();
+		await live.commit();
+		live.discard();
+		const card = required((await f.service().list(sam))[0]);
+		expect(notices).toHaveLength(2);
+		expect(notices[1]).toBe(card.expiresAt);
+	});
 	for (const revoke of ["stop", "decision"])
 		test(`a source lock wait requires new ${revoke} proof on the winning decision`, async () => {
 			const f = await fixture();
