@@ -328,11 +328,16 @@ describeDb("proof for the projected occurrence", () => {
 		const f = await fixture(),
 			api = f.service();
 		let closed = 0;
+		const events: string[] = [];
 		f.state.grace = async () => ({
 			prompt: "native:decline",
 			expiresAt: Date.now() + 60000,
 			published() {},
+			decided(choice) {
+				events.push(choice);
+			},
 			close() {
+				events.push("closed");
 				closed++;
 			},
 		});
@@ -357,6 +362,7 @@ describeDb("proof for the projected occurrence", () => {
 			await decision;
 		}
 		expect([closed, f.state.declines]).toEqual([1, 1]);
+		expect(events).toEqual(["decline", "closed"]);
 	});
 	test("disposing an executor retires queued jobs without waiting for unrelated work", async () => {
 		const f = await fixture(),
