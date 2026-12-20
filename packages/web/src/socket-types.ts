@@ -109,6 +109,7 @@ export type ServerFrame =
 	| {
 			type: "ready";
 			protocol: typeof APP_PROTOCOL_VERSION;
+			approvals?: true;
 			principal: string;
 			name: string;
 			/** The knight the person made for themselves, when they made one. */
@@ -176,6 +177,8 @@ export type ServerFrame =
 	| { type: "changed"; connectorSources?: true }
 	/** Owner only: refresh the task status snapshot, not the room list. */
 	| { type: "task_status_changed" }
+	/** Negotiated, no locator or contents. Re-read with the current login. */
+	| { type: "approvals_changed" }
 	/** A host room's message, edit or removal, and its cards; sent to the sockets subscribed to the room. */
 	| { type: "host_message"; room: string; message: RoomMessage }
 	| { type: "host_edited"; room: string; message: RoomMessage }

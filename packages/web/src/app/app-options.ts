@@ -60,7 +60,7 @@ export interface OwnerAppOptions {
 	/** Host and Party exclusions for the work index, independent of archive opt-in. */
 	excluded?(room: ChannelKey): Promise<boolean>;
 	/** Pin the registry input and re-evaluate live exclusions at the final veto. */
-	sourceVeto?(room: ChannelKey, tx: TransactionSQL): Promise<() => boolean>;
+	sourceVeto?(room: ChannelKey, tx?: TransactionSQL): Promise<() => boolean>;
 	archivedHistory?:
 		| {
 				owner: string;

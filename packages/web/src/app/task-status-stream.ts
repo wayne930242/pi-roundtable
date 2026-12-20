@@ -94,6 +94,7 @@ export class TaskStatusStream {
 			connection.gated
 		)
 			return;
+		connection.approvals?.refresh();
 		this.options.sockets.deliver(
 			{ type: "task_status_changed" },
 			{ connection, audience: { principal: who.principalId } },

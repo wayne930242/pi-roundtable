@@ -10,6 +10,7 @@ import {
 	type RoomMessage,
 } from "../api-types.ts";
 import type { PluggedFrames } from "../web-app.ts";
+import { ApprovalStream } from "./approval-stream.ts";
 import type { Answerer } from "./desk.ts";
 import { parseClientFrame } from "./protocol.ts";
 import { changeQueued } from "./queued-frames.ts";
@@ -70,6 +71,8 @@ export class SocketRoute {
 		const { sockets, taskLedger, maxLifeMs, now = Date.now } = this.#options;
 		sockets.add(connection, socket);
 		if (!armExpiry(socket, now(), maxLifeMs)) return;
+		if (connection.approvalEvents)
+			connection.approvals = new ApprovalStream(connection, this.#options);
 		if (taskLedger)
 			connection.taskStatus = new TaskStatusStream(
 				connection,
@@ -78,15 +81,18 @@ export class SocketRoute {
 				() => this.#state(connection),
 			);
 		connection.recheck = setInterval(() => {
-			this.#state(connection).catch((error: unknown) =>
-				this.#options.logger.warn(
-					{ err: error },
-					"an app socket's person was not looked up",
-				),
-			);
+			this.#state(connection)
+				.then(() => connection.approvals?.refresh())
+				.catch((error: unknown) =>
+					this.#options.logger.warn(
+						{ err: error },
+						"an app socket's person was not looked up",
+					),
+				);
 		}, this.#options.recheckMs ?? RECHECK_MS);
 		this.#begin(connection).catch((error: unknown) => {
 			connection.taskStatus?.stop();
+			connection.approvals?.stop();
 			this.#options.logger.warn({ err: error }, "an app socket did not start");
 			socket.close(APP_CLOSE_FORBIDDEN, "forbidden");
 		});
@@ -111,6 +117,7 @@ export class SocketRoute {
 			{
 				type: "ready",
 				protocol: APP_PROTOCOL_VERSION,
+				...(connection.approvals && { approvals: true as const }),
 				principal: connection.principal.id,
 				name: connection.principal.name,
 				...(character ? { character } : {}),
@@ -124,6 +131,7 @@ export class SocketRoute {
 		);
 		// The socket is started before the hook runs, so the frames it sends reach the socket.
 		connection.started = true;
+		connection.approvals?.refresh();
 		await this.#options
 			.opened?.(connection)
 			.catch((error: unknown) =>
@@ -169,6 +177,10 @@ export class SocketRoute {
 		const { authenticator, sockets, gate } = this.#options;
 		const visitor = await recheckSocket(connection, authenticator);
 		if (!visitor) return undefined;
+		const changed =
+			connection.tier !== visitor.tier ||
+			connection.speakerId !== visitor.speakerId ||
+			connection.roles.join("\n") !== visitor.roles.join("\n");
 		connection.tier = visitor.tier;
 		connection.roles = visitor.roles;
 		connection.speakerId = visitor.speakerId;
@@ -182,6 +194,8 @@ export class SocketRoute {
 		const steps = await gate.required(viewerOfSocket(connection));
 		this.#steps.set(connection, steps);
 		connection.gated = steps.length > 0;
+		connection.approvals?.sync();
+		if (changed) connection.approvals?.refresh();
 		const stream = connection.taskStatus;
 		stream?.sync();
 		while (stream?.pending) await stream.pending;
@@ -211,9 +225,11 @@ export class SocketRoute {
 		this.#options.sockets.each(
 			(c) => c.principal.id === principalId,
 			(c) => {
-				this.#state(c).catch((error: unknown) =>
-					this.#options.logger.warn({ err: error }, "a gate was not read"),
-				);
+				this.#state(c)
+					.then(() => c.approvals?.refresh())
+					.catch((error: unknown) =>
+						this.#options.logger.warn({ err: error }, "a gate was not read"),
+					);
 			},
 		);
 	}

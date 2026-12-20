@@ -56,12 +56,7 @@ export async function approvalRoute(
 				!sameCardViewer(viewer, viewerOf(admission.visitor)),
 		};
 		const result = await web.withAdmission(login, async (proof) => {
-			const projection = new ApprovalProjection(
-				web,
-				api,
-				proof,
-				host.approvalLedger?.(),
-			);
+			const projection = new ApprovalProjection(web, api, proof, web.ledger);
 			if (rest === "api/approvals" && request.method === "GET")
 				return projection.list(desk, login, (snapshot) => json(snapshot));
 			const [, , ref, action] = rest.split("/");

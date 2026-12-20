@@ -81,11 +81,12 @@ export async function recheckSocket(
 	});
 	if (
 		!("refusal" in checked) &&
-		(!connection.taskStatus ||
+		((!connection.taskStatus && !connection.approvals) ||
 			checked.visitor.principal.id === connection.principal.id)
 	)
 		return checked.visitor;
 	connection.taskStatus?.stop();
+	connection.approvals?.stop();
 	const expired = "refusal" in checked && checked.status === 401;
 	connection.socket?.close(
 		expired ? APP_CLOSE_EXPIRED : APP_CLOSE_FORBIDDEN,
@@ -108,6 +109,7 @@ export function armExpiry(
 	if (wait === Infinity) return true;
 	const expire = () => {
 		connection.taskStatus?.stop();
+		connection.approvals?.stop();
 		socket.close(APP_CLOSE_EXPIRED, "expired");
 	};
 	if (wait <= 0) {

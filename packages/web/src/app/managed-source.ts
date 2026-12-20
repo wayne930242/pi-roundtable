@@ -42,6 +42,9 @@ export class WebApprovals {
 	attach(desk: OwnerDeskOptions) {
 		this.#cards = new ManagedDesk(desk, (call) => this.#seats.visible(call));
 	}
+	get ledger() {
+		return this.#host.approvalLedger?.();
+	}
 	get runtime() {
 		if (
 			this.#producer &&

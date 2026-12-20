@@ -1,6 +1,7 @@
 import type { ActorFacts, Logger, RouteSocket, Tier } from "pi-roundtable";
 import type { HostCardView, ServerFrame } from "../api-types.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
+import type { ApprovalStream } from "./approval-stream.ts";
 import { dropRoom, followsRoom, roomDelivery } from "./room-delivery.ts";
 import type { TaskStatusStream } from "./task-status-stream.ts";
 
@@ -30,6 +31,8 @@ export interface AppSocket {
 	/** Set once `ready` and the replay went out: until then nothing but a frame addressed to the socket reaches it. */
 	started?: boolean;
 	taskStatus?: TaskStatusStream;
+	approvalEvents?: true;
+	approvals?: ApprovalStream;
 	socket?: RouteSocket<AppSocket>;
 	/** Closes the socket when its credential lapses or the cap on its life is reached. */
 	expiry?: ReturnType<typeof setTimeout>;
@@ -86,6 +89,7 @@ export class Sockets {
 
 	remove(connection: AppSocket): void {
 		connection.taskStatus?.stop();
+		connection.approvals?.stop();
 		clearTimeout(connection.expiry);
 		connection.expiry = undefined;
 		clearInterval(connection.recheck);
@@ -235,6 +239,7 @@ export class Sockets {
 		for (const connection of [...this.#open]) {
 			if (!where(connection)) continue;
 			connection.taskStatus?.stop();
+			connection.approvals?.stop();
 			connection.socket?.close(code, reason);
 		}
 	}

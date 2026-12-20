@@ -10,6 +10,7 @@ export interface LiveApprovalHost {
 	registry: Pick<WebAppRegistry, "access" | "isHostRoom" | "steps" | "waived">;
 	authenticator: Pick<Authenticator, "recheck">;
 	gate: Pick<Gate, "onChanged">;
+	sourceVeto?(room: ChannelKey): Promise<() => boolean>;
 }
 
 /** Built from an admitted connection or request, never from decision fields. */
@@ -95,6 +96,11 @@ export async function withLiveAccess<T>(
 		// a frozen copy that will not reflect a revocation during admission.
 		identity = initial.check.watchRevocations?.();
 		const readable = new Set(rooms);
+		const exclusions = new Map<ChannelKey, () => boolean>();
+		const filter = () => {
+			for (const [room, excluded] of exclusions)
+				if (excluded()) readable.delete(room);
+		};
 		for (let pass = 0; pass < 2; pass++) {
 			// Do not reuse the ordinary page gate's five-second memo.
 			if (
@@ -108,12 +114,15 @@ export async function withLiveAccess<T>(
 						? await watch?.read(viewer, room)
 						: viewer.tier === "owner";
 					if (!allowed) readable.delete(room);
+					else if (host.sourceVeto)
+						exclusions.set(room, await host.sourceVeto(room));
 				}),
 			);
 			const fresh = await identify();
 			if (!fresh || !sameCardViewer(viewer, fresh.viewer)) return;
 			// The second pass catches access lost during the first admission.
 			// Admit again last: the login lookup itself can outlive a new reservation.
+			filter();
 			if (admit) {
 				if (veto() || !(await admit(viewer, readable))) return;
 				// The login can share mutable principal and role data with its caller.
@@ -125,6 +134,7 @@ export async function withLiveAccess<T>(
 					return;
 			}
 		}
+		filter();
 		if (!veto()) return use({ ...viewer, actor }, readable);
 	} catch {
 		// Failed lookups must not disclose the card or fall back to a native press.
