@@ -326,11 +326,21 @@ test("a visible exact article suppresses only that entry, never a sibling withou
 		message: "Send it?",
 	};
 	const cards: ManagedApprovalView[] = [{ ...card, prompt, frame }];
-	const fetch = spyOn(globalThis, "fetch").mockImplementation((async () =>
-		Response.json({
+	const read = async (url: Parameters<typeof globalThis.fetch>[0]) => {
+		if (String(url) !== "api/approvals")
+			return new Response(null, { status: 404 });
+		return Response.json({
 			cards,
 			native: [{ kind: "managed", prompt, canDecide: true }],
-		})) as typeof globalThis.fetch);
+		});
+	};
+	const fetch = spyOn(globalThis, "fetch").mockImplementation(
+		Object.assign(read, {
+			preconnect() {
+				throw new Error("Unexpected preconnect");
+			},
+		}),
+	);
 	const history = spyOn(api, "messages").mockResolvedValue({
 		messages: [],
 		cards: [],
