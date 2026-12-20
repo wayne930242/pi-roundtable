@@ -1,5 +1,9 @@
 import type { ActorFacts, Logger, RouteSocket, Tier } from "pi-roundtable";
-import type { HostCardView, ServerFrame } from "../api-types.ts";
+import type {
+	ApprovalServerFrame,
+	HostCardView,
+	ServerFrame,
+} from "../api-types.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
 import type { ApprovalStream } from "./approval-stream.ts";
 import { dropRoom, followsRoom, roomDelivery } from "./room-delivery.ts";
@@ -201,7 +205,18 @@ export class Sockets {
 			this.#send(connection, frame);
 	}
 
-	#send(connection: AppSocket, frame: ServerFrame): void {
+	/** Never broadcast an approval change, including to other sessions of the same person. */
+	invalidateApprovals(connection: AppSocket) {
+		if (
+			this.#open.has(connection) &&
+			connection.approvalEvents &&
+			connection.started &&
+			!connection.gated
+		)
+			this.#send(connection, { type: "approvals_changed" });
+	}
+
+	#send(connection: AppSocket, frame: ApprovalServerFrame): void {
 		const result = connection.socket?.send(JSON.stringify(frame));
 		if (result === "dropped")
 			this.#logger.warn(

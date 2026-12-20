@@ -51,8 +51,7 @@ export class ApprovalStream {
 		watch.reading = true;
 		this.#check(watch)
 			.catch(() => {
-				// On a lost proof, invalidate only a previously visible snapshot.
-				this.#update(watch, new Map());
+				// A failed lookup authorizes no signal. The next recheck tries again.
 			})
 			.finally(() => {
 				watch.reading = false;
@@ -74,7 +73,7 @@ export class ApprovalStream {
 			who: { ...viewerOfSocket(connection), actor: connection.actor },
 			...cardLogin(connection),
 		};
-		const states = await web.withAdmission(login, async (proof) => {
+		await web.withAdmission(login, async (proof) => {
 			const projection = new ApprovalProjection(web, api, proof, web.ledger);
 			const active = await Promise.all(
 				[...watch.seen.keys()].map((ref) => projection.read(ref)),
@@ -87,10 +86,9 @@ export class ApprovalStream {
 						states.set(card.ref, card.phase);
 				}
 				for (const card of cards) states.set(card.ref, card.generation);
-				return states;
+				if (proof.current()) this.#update(watch, states);
 			});
 		});
-		this.#update(watch, states ?? new Map());
 	}
 	#update(watch: Watch, states: Map<string, string>) {
 		const { connection } = this;
@@ -105,11 +103,7 @@ export class ApprovalStream {
 			states.size !== watch.seen.size ||
 			[...states].some(([ref, status]) => watch.seen.get(ref) !== status);
 		watch.seen = states;
-		if (changed)
-			this.options.sockets.deliver(
-				{ type: "approvals_changed" },
-				{ connection },
-			);
+		if (changed) this.options.sockets.invalidateApprovals(connection);
 	}
 	#release() {
 		const watch = this.#watch;

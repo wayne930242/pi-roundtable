@@ -11,7 +11,8 @@ describeDb("registered private and ledger approvals", () => {
 		const fixture = privateSchedule();
 		const h = await managedWeb(true, fixture.extras);
 		try {
-			await h.fire(dm);
+			const { schedule, schedules } = await h.fire(dm, true);
+			expect(await schedules.get(schedule.id)).toBeUndefined();
 			const card = need((await h.client.list())?.[0]);
 			const http = login(h);
 			const list = await http();

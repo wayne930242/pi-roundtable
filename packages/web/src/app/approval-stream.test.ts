@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
 import { describeDb } from "pi-roundtable/testing";
-import type { ServerFrame } from "../api-types.ts";
+import type { ApprovalServerFrame } from "../api-types.ts";
 import { ADA_DISCORD } from "../testing/app-host.ts";
 import { decision, login, runWeb } from "../testing/approval-http.ts";
 import { need, single } from "../testing/managed-web.ts";
 
-const changes = (frames: ServerFrame[]) =>
-	frames.filter((f) => String(f.type) === "approvals_changed");
+const changes = (frames: ApprovalServerFrame[]) =>
+	frames.filter((f) => f.type === "approvals_changed");
 async function until(predicate: () => boolean) {
 	const deadline = Date.now() + 5_000;
 	while (!predicate() && Date.now() < deadline) await Bun.sleep(10);
@@ -29,6 +29,11 @@ describeDb("approval channel", () => {
 				};
 				const watching = await h.open("owner", true);
 				expect(listeners.size).toBe(1);
+				expect(watching.frames[0]).toMatchObject({
+					type: "ready",
+					approvals: true,
+				});
+				expect(h.client.frames[0]).not.toHaveProperty("approvals");
 				const other = await h.open("owner2", true);
 				expect(listeners.size).toBe(2);
 				h.state.speakerOnly = true;

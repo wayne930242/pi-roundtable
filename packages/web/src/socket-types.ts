@@ -177,8 +177,6 @@ export type ServerFrame =
 	| { type: "changed"; connectorSources?: true }
 	/** Owner only: refresh the task status snapshot, not the room list. */
 	| { type: "task_status_changed" }
-	/** Negotiated, no locator or contents. Re-read with the current login. */
-	| { type: "approvals_changed" }
 	/** A host room's message, edit or removal, and its cards; sent to the sockets subscribed to the room. */
 	| { type: "host_message"; room: string; message: RoomMessage }
 	| { type: "host_edited"; room: string; message: RoomMessage }
@@ -205,6 +203,10 @@ export type ServerFrame =
 			/** ISO time. */
 			at: string;
 	  };
+
+/** Only for clients that offered the approvals protocol alongside the app
+ * protocol. Keep the original, exhaustive app-v1 frame set unchanged. */
+export type ApprovalServerFrame = ServerFrame | { type: "approvals_changed" };
 
 /** A turn's live view, as the core reports it. */
 export type AppProgress =

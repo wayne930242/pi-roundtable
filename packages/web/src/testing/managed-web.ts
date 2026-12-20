@@ -24,7 +24,7 @@ import {
 } from "pi-roundtable";
 import { silentLogger, testDatabaseUrl } from "pi-roundtable/testing";
 import { Type } from "typebox";
-import type { ServerFrame } from "../api-types.ts";
+import type { ApprovalServerFrame } from "../api-types.ts";
 import { APP_PROTOCOL } from "../app/protocol.ts";
 import { cardLogin } from "../app/socket-cards.ts";
 import { viewerOfSocket } from "../app/socket-options.ts";
@@ -346,12 +346,12 @@ async function boot(
 				}),
 			);
 			if (accepted instanceof Response) throw new Error("socket refused");
-			const frames: ServerFrame[] = [];
+			const frames: ApprovalServerFrame[] = [];
 			const ready = Promise.withResolvers<void>();
 			const socket: RouteSocket<AppSocket> = {
 				data: accepted.data,
 				send(message) {
-					const frame: ServerFrame = JSON.parse(String(message));
+					const frame: ApprovalServerFrame = JSON.parse(String(message));
 					frames.push(frame);
 					if (frame.type === "ready") ready.resolve();
 					return "sent";
@@ -413,7 +413,7 @@ async function boot(
 			await started.promise;
 			await context.queue.run(room, async () => {});
 		}
-		async function fire(channel: ChannelKey = single) {
+		async function fire(channel: ChannelKey = single, once = false) {
 			const schedules = context.services.get(SCHEDULES);
 			const now = new Date();
 			const schedule = await schedules.create({
@@ -425,12 +425,18 @@ async function boot(
 				createdByName: "Ada",
 				createdTier: "owner",
 				nextRun: now,
-				recurrence: {
-					kind: "every",
-					startDate: now.toISOString().slice(0, 10),
-					time: "00:00",
-					everyDays: 1,
-				},
+				recurrence: once
+					? {
+							kind: "once",
+							date: now.toISOString().slice(0, 10),
+							time: "00:00",
+						}
+					: {
+							kind: "every",
+							startDate: now.toISOString().slice(0, 10),
+							time: "00:00",
+							everyDays: 1,
+						},
 			});
 			script("Waiting.");
 			started = Promise.withResolvers<void>();
