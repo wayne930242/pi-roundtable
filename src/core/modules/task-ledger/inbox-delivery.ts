@@ -50,6 +50,39 @@ export async function checkDelivery(
 	await tx`UPDATE ledger_task_inbox SET dispatched=${lease} WHERE ordinal IN ${tx(batch.ordinals)}`;
 }
 
+/** Reopening projects every old card to idle. Require actual work in this
+ * open period: an admitted campaign or, on legacy links, a recorded reply.
+ * Choose the latest dispatch before testing its closing, so a finished main
+ * cannot send a post back to an older outing. Message order also covers a
+ * host switching between campaign and legacy links. */
+async function idleMain(
+	tx: TransactionSQL,
+	{ team, owner, taskId }: Target,
+	task: TaskRow,
+) {
+	const [latest]: { id: string; idle: boolean }[] = await tx`
+		WITH started AS (
+			SELECT e.conversation_id AS id, c.status='idle' AND x.conversation_id IS NULL AS idle,
+				m.ordinal, p.dispatch_order, max(p.dispatch_order) OVER () AS newest
+			FROM ledger_events e JOIN ledger_status_cards c USING(conversation_id)
+			LEFT JOIN ledger_campaigns p USING(conversation_id)
+			LEFT JOIN ledger_campaign_closings x USING(conversation_id)
+			JOIN LATERAL (
+				SELECT ordinal, open_version FROM ledger_messages
+				WHERE conversation_id=e.conversation_id AND (role='assistant' OR id=p.message_id)
+				ORDER BY ordinal DESC LIMIT 1
+			) m ON true
+			WHERE e.team_id=${team} AND e.owner_id=${owner} AND e.task_id=${taskId}
+			AND e.assignment_version=${task.assignment_version} AND e.session_agent=${task.assignee}
+			AND (NOT e.campaign_enabled OR p.conversation_id IS NOT NULL)
+			AND m.open_version >= coalesce((SELECT max(version) FROM ledger_events
+				WHERE team_id=${team} AND owner_id=${owner} AND task_id=${taskId} AND change->>'kind'='reopen'), 1)
+		)
+		SELECT id, idle FROM started WHERE dispatch_order IS NULL OR dispatch_order=newest
+		ORDER BY ordinal DESC LIMIT 1`;
+	return latest?.idle ? latest.id : undefined;
+}
+
 /** The task lock serializes link choice with posting, closing and assignment.
  * The existing queue owns the turn itself; never hold a transaction while it runs. */
 export async function prepareDelivery(
@@ -99,11 +132,14 @@ export async function prepareDelivery(
 		AND e.session_agent=${task.assignee} AND x.conversation_id IS NULL AND (c.status='waiting' OR e.conversation_id=${preferred})
 		ORDER BY (e.conversation_id=${preferred}) DESC NULLS LAST, c.updated_at DESC LIMIT 1`;
 	let conversationId = current?.id;
+	if (!conversationId) {
+		// A retained assignment can predate the entry's role. Neither an idle
+		// link nor a successor may start a new duty for a fixed entry.
+		if (host.server.directory.isFixedEntry?.(task.assignee)) return;
+		conversationId = await idleMain(tx, target, task);
+	}
 	let version = task.version;
 	if (!conversationId) {
-		// A retained assignment can predate the entry's role. Keep its posts
-		// unread rather than starting a new worker under the fixed entry.
-		if (host.server.directory.isFixedEntry?.(task.assignee)) return;
 		const { result } = await applyChange(
 			tx,
 			host,
