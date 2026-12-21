@@ -297,7 +297,7 @@ describeDb("task turns in the agent server", () => {
 		expect(roomTraffic).toEqual([]);
 	}, 15000);
 
-	test("only a dequeued turn starts a lease; sibling conversations interleave and a late callback cannot report on the next turn", async () => {
+	test("a sibling waits to publish until the main finishes and a late callback cannot report on the next turn", async () => {
 		const { book, ada, open, runtime, queue, card } = h;
 		const a = await h.session();
 		const b = await h.session(a.task);
@@ -318,12 +318,18 @@ describeDb("task turns in the agent server", () => {
 		const running = first.handoff(canary);
 		const turn = await one.started;
 		const next = again.run(canary);
+		const queued = b.conversation.run(canary);
 		try {
 			// Admission precedes the queue, but never waits for the first model turn.
 			const deadline = Date.now() + 3000;
-			while (queue.size(first.channel) !== 2 && Date.now() < deadline)
+			while (
+				(queue.size(first.channel) !== 2 ||
+					!queue.size(b.conversation.channel)) &&
+				Date.now() < deadline
+			)
 				await Bun.sleep(10);
 			expect(queue.size(first.channel)).toBe(2);
+			expect(queue.size(b.conversation.channel)).toBe(1);
 			expect(starts).toEqual([a.id]);
 			expect(turn).toMatchObject({
 				provenance: "handoff",
@@ -333,9 +339,9 @@ describeDb("task turns in the agent server", () => {
 			expect(turn.interim).toBeUndefined();
 			const initial = await card(a.id);
 			expect(initial).toMatchObject({ status: "running", revision: 1 });
-			expect(await b.conversation.run(canary)).toMatchObject({ ok: true });
-			const sibling = await card(b.id);
-			expect(sibling).toMatchObject({ status: "idle", revision: 2 });
+			expect(
+				(await book.statusCards()).some((c) => c.conversationId === b.id),
+			).toBe(false);
 			turn.progress?.(tool);
 			turn.progress?.({ ...tool, id: "2" });
 			turn.progress?.(end);
@@ -385,13 +391,16 @@ describeDb("task turns in the agent server", () => {
 				placement: initial.placement,
 				placedAt: initial.placedAt,
 			});
+			expect(await queued).toMatchObject({ ok: true });
+			const sibling = await card(b.id);
+			expect(sibling).toMatchObject({ status: "idle", revision: 2 });
 			expect((await book.statusCards()).at(-1)).toEqual(sibling);
 			expect(await book.get(b.task.id)).toEqual(b.task);
 			expect(h.roomTraffic).toEqual([]);
 		} finally {
 			one.resume();
 			two.resume();
-			await Promise.allSettled([running, next, ...updates]);
+			await Promise.allSettled([running, next, queued, ...updates]);
 		}
 	});
 

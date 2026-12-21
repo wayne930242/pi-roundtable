@@ -47,14 +47,11 @@ export async function checkDelivery(
 	if (rows.length !== batch.ordinals.length)
 		throw new TaskLedgerError("conflict");
 	if (!lease) return;
-	const [active] =
-		await tx`SELECT 1 FROM ledger_task_mains WHERE lease=${lease}`;
-	if (!active) throw new TaskLedgerError("denied");
 	await tx`UPDATE ledger_task_inbox SET dispatched=${lease} WHERE ordinal IN ${tx(batch.ordinals)}`;
 }
 
 /** The task lock serializes link choice with posting, closing and assignment.
- * The existing queue owns the turn itself; never hold a connection while it runs. */
+ * The existing queue owns the turn itself; never hold a transaction while it runs. */
 export async function prepareDelivery(
 	tx: TransactionSQL,
 	host: LedgerHost,
@@ -63,7 +60,8 @@ export async function prepareDelivery(
 	const { team, owner, taskId } = target;
 	const actor: Actor = { team, owner, agent: null, manager: true };
 	const [task]: TaskRow[] =
-		await tx`SELECT t.* FROM ledger_tasks t WHERE ${visible(tx, actor)} AND t.id=${taskId} FOR UPDATE`;
+		await tx`SELECT t.* FROM ledger_tasks t WHERE ${visible(tx, actor)} AND t.id=${taskId}
+		AND EXISTS (SELECT 1 ${unread(tx, target)}) FOR UPDATE`;
 	if (!task?.assignee || task.status !== "open" || (await occupied(tx, target)))
 		return;
 	const entries: Entry[] =

@@ -65,7 +65,7 @@ class Invocation {
 		return this.#reservation?.draft;
 	}
 
-	withinMain(run: () => Promise<TurnResult>) {
+	withinMain<T>(run: () => Promise<T>) {
 		return this.#reservation?.withinMain?.(run) ?? run();
 	}
 
@@ -300,18 +300,20 @@ export class TaskInvocations {
 				try {
 					if (signal.aborted) stop();
 					if (!(await turn.reserve()) || turn.cancelled) return;
-					await queue.run(binding.channel, async () => {
-						if (turn.cancelled) return;
-						await turn.dispatch(
-							undefined,
-							id,
-							async () => {
-								await run();
-								return { ok: true, text: "" };
-							},
-							() => signal.aborted,
-						);
-					});
+					await queue.run(binding.channel, () =>
+						turn.withinMain(async () => {
+							if (turn.cancelled) return;
+							await turn.dispatch(
+								undefined,
+								id,
+								async () => {
+									await run();
+									return { ok: true, text: "" };
+								},
+								() => signal.aborted,
+							);
+						}),
+					);
 				} finally {
 					signal.removeEventListener("abort", stop);
 					await stopping;

@@ -261,6 +261,12 @@ export function turnGuard(
 						const claiming = !!(decision && dispatch);
 						const row = await lock(tx, actor, stopper, !handle && !claiming);
 						if (!row || (handle && leases.get(handle) !== lease)) return false;
+						if (
+							dispatch &&
+							!(await tx`SELECT 1 FROM ledger_task_mains WHERE lease=${lease}`)
+								.length
+						)
+							return false;
 						if (decision) {
 							if (handle || !admission || !checkSession) return false;
 							// A decision spends its own pending request. It must never publish a

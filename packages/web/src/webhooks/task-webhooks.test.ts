@@ -171,6 +171,11 @@ describeDb("task-target webhooks on the owner's HTTP listener", () => {
 		const running = handle.run("hold-open");
 		try {
 			await until(async () => app.pending.get(handle.channel));
+			// The pin is visible to another connection even without a trusted PID.
+			const [pin] =
+				await sql`SELECT pg_try_advisory_xact_lock(hashtextextended(lease::text,560)) AS orphan
+				FROM ledger_task_mains WHERE task_id=${id}`;
+			expect(pin?.orphan).toBe(false);
 			const replies = await Promise.all(
 				["untrusted-a", "untrusted-b"].map((text) => post(url, text)),
 			);
@@ -251,6 +256,49 @@ describeDb("task-target webhooks on the owner's HTTP listener", () => {
 			current = reopened;
 		}
 	});
+
+	test("an orphaned main and its exact status lease from a different boot do not block owner or inbox turns", async () => {
+		for (const via of ["owner", "inbox"]) {
+			const task = await app.book.change(
+				await app.book.create({ assignee: "guide" }),
+				{ kind: "newSession" },
+			);
+			const id = task.sessions[0]?.conversationId;
+			if (!id) throw new Error("missing link");
+			await app.book.startRun(id);
+			const scope = via === "owner" ? "a".repeat(64) : null;
+			const pid = via === "owner" ? 4242 : 1;
+			const [old] =
+				await sql`UPDATE ledger_status_cards SET runner_scope=${scope},runner_pid=${scope ? pid : null},runner_lease=CASE WHEN ${!!scope} THEN lease END WHERE conversation_id=${id} RETURNING lease`;
+			await sql`INSERT INTO ledger_turn_requests(conversation_id,request_id,lease,pending) VALUES (${id},${crypto.randomUUID()},${old.lease},false)`;
+			await sql`INSERT INTO ledger_task_mains(team_id,owner_id,task_id,lease,runner_scope,runner_pid) VALUES (${team},${principal("owner")},${task.id},${old.lease},${scope},${pid})`;
+			if (via === "owner") {
+				const { version, assignmentVersion } = task;
+				const response = await rest(
+					app,
+					`tasks/${task.id}/sessions/${id}/send`,
+					{
+						method: "POST",
+						body: JSON.stringify({
+							version,
+							assignmentVersion,
+							text: "resume owner",
+						}),
+					},
+				);
+				expect(response.status).toBe(200);
+				expect(await response.json()).toMatchObject({ status: "answered" });
+			} else {
+				const { url } = await make(task.id);
+				expect((await post(url, "resume inbox")).status).toBe(204);
+				await done(task.id);
+			}
+			expect(app.turns.at(-1)?.agent?.task?.taskId).toBe(task.id);
+			expect(
+				await sql`SELECT 1 FROM ledger_task_mains WHERE lease=${old.lease}`,
+			).toHaveLength(0);
+		}
+	}, 12_000);
 
 	test("a competing host cannot steal a live main, but recovers its unread handoff after an actual process exit", async () => {
 		await app.stop();
