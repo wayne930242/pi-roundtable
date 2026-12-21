@@ -46,6 +46,7 @@ export function RoomMenu(props: {
 	parent?: string | undefined;
 	/** A council's room: opens the sheet where it is edited or another is picked. */
 	onEditCouncil?(): void;
+	onWebhooks?(): void;
 	onClose(): void;
 	onAskYolo(): void;
 	onAskStartOver(): void;
@@ -405,6 +406,17 @@ export function RoomMenu(props: {
 			onClose={props.onClose}
 			variant={primary ? "features" : "sheet"}
 		>
+			{props.onWebhooks && (
+				<button
+					type="button"
+					className="menu-item menu-link"
+					aria-haspopup="dialog"
+					onClick={props.onWebhooks}
+				>
+					<Icon name="bolt" />
+					{t("Webhook")}
+				</button>
+			)}
 			{primary && <RoomThreadsButton room={props.room} />}
 			{menu}
 		</Sheet>

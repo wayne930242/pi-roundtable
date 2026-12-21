@@ -50,6 +50,23 @@ export const ZH_TW_WEBHOOKS: Readonly<Record<string, string>> = {
 		"要撤銷{name}嗎？它的網址會立即失效。",
 	// 所有騎士的 Webhook 頁面
 	"New webhook": "新增 Webhook",
+	"Webhook format · Show original handoff": "Webhook 格式 · 查看交接原文",
+	"Task recipient: {name} (you)": "任務收件人：{name}（你）",
+	"Task recipient: {name} (another owner)":
+		"任務收件人：{name}（另一位擁有者）",
+	"Receive tasks myself": "改由我收件",
+	"Webhook settings saved.": "已儲存 Webhook 收件設定。",
+	"Search entries or tasks": "搜尋入口或任務",
+	"Previous tasks": "上一頁任務",
+	"Next tasks": "下一頁任務",
+	"Other knight rooms": "其他騎士的聊天室",
+	"Create new URL": "建立新網址",
+	"Changing the destination creates a new URL. The old URL keeps sending to its original destination. Update the sending service, then revoke the old URL yourself.":
+		"更換收件對象會建立新網址。舊網址仍會送到原處，請先更新外部服務使用的網址，再手動撤銷舊網址。",
+	"This URL is shown only once. Anyone with it can send notifications. Keep it secret. Update the sending service before revoking any old URL.":
+		"這個網址只顯示一次。任何拿到網址的人都能送出通知，請妥善保管。若要換址，請先更新外部服務，再撤銷舊網址。",
+	"This webhook is about to expire. Create a new webhook instead.":
+		"這個 Webhook 即將到期，請另建 Webhook。",
 	"Webhook destinations": "收件設定",
 	"Each webhook sends notifications to one fixed entry or one task.":
 		"每個 Webhook 只把通知送到一個固定入口或一項任務。",

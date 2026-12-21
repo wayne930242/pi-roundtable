@@ -6,6 +6,7 @@ import { Icon } from "../components/icons.tsx";
 import { PickKnight } from "../components/preset-parts.tsx";
 import { SearchField } from "../components/search-field.tsx";
 import { Empty, Failure, Loading } from "../components/states.tsx";
+import { WebhookManagement } from "../components/webhook-management.tsx";
 import {
 	RevokeWebhook,
 	WebhookForm,
@@ -13,10 +14,14 @@ import {
 	WebhookUrlDialog,
 } from "../components/webhook-parts.tsx";
 import { openAgentSheet } from "../lib/agent-sheet.ts";
+import { useSelector } from "../lib/app-store.ts";
 import { useCharacters } from "../lib/characters.ts";
+import { useConfig } from "../lib/config.ts";
 import { installStyle } from "../lib/lazy-style.ts";
 import { translate as t } from "../lib/messages.ts";
+import { listedEntries, taskWorkspace } from "../lib/primary-chat.ts";
 import { useFetched } from "../lib/use-fetched.ts";
+import { reloadHooks, useHookScope } from "../lib/webhook-owner.ts";
 import { webhooksApi } from "../lib/webhooks-api.ts";
 
 /** The search field shows once the list is longer than this. */
@@ -49,6 +54,31 @@ const WEBHOOKS_CSS = `
  */
 export default function WebhooksPage() {
 	installStyle("webhooks-page", WEBHOOKS_CSS);
+	const config = useConfig();
+	const scope = useHookScope();
+	if (
+		(config.tier && config.tier !== "owner") ||
+		!config.panes.includes("webhooks")
+	)
+		return null;
+	if (!taskWorkspace(config)) return <Legacy />;
+	if (!scope) return <Loading />;
+	return (
+		<WebhookManagement
+			key={JSON.stringify(scope)}
+			scope={scope}
+			rooms={(rows) => (
+				<details>
+					<summary>{t("Other knight rooms")}</summary>
+					<Legacy rooms={rows} />
+				</details>
+			)}
+		/>
+	);
+}
+
+function Legacy({ rooms }: { rooms?: WebhookOverviewView[] }) {
+	const entries = useSelector(listedEntries);
 	const [version, setVersion] = useState(0);
 	const [query, setQuery] = useState("");
 	const [choosing, setChoosing] = useState(false);
@@ -57,12 +87,12 @@ export default function WebhooksPage() {
 	const [revoking, setRevoking] = useState<WebhookOverviewView>();
 	const characters = useCharacters();
 	const { data, error } = useFetched(
-		() => webhooksApi.all(),
+		() => (rooms ? Promise.resolve(rooms) : webhooksApi.all()),
 		`webhooks:${version}`,
 	);
-	const reload = () => setVersion((n) => n + 1);
+	const reload = () => (rooms ? reloadHooks() : setVersion((n) => n + 1));
 	const words = query.trim().toLowerCase();
-	const hooks = data ?? [];
+	const hooks = rooms ?? data ?? [];
 	const shownHooks = hooks.filter(
 		(hook) =>
 			!words ||
@@ -85,8 +115,8 @@ export default function WebhooksPage() {
 				</button>
 			</div>
 			{error ? <Failure message={error} /> : null}
-			{!data && !error ? <Loading /> : null}
-			{data?.length === 0 ? (
+			{!rooms && !data && !error ? <Loading /> : null}
+			{(rooms ?? data)?.length === 0 ? (
 				<Empty>
 					{t(
 						"No webhooks yet. A webhook is a URL another service, such as CI, posts to, and what it posts shows in a knight's room.",
@@ -132,6 +162,7 @@ export default function WebhooksPage() {
 			})}
 			<PickKnight
 				open={choosing}
+				except={rooms ? entries.map((entry) => entry.name) : undefined}
 				title={t("Which knight it belongs to")}
 				confirmLabel={t("Continue")}
 				onClose={() => setChoosing(false)}

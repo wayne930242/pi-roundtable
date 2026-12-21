@@ -51,6 +51,27 @@ function picked(button: HTMLButtonElement, messages: readonly Message[]) {
 		: { message: message.id, text };
 }
 
+export function OriginalText({
+	raw,
+	toggle,
+}: {
+	raw: boolean;
+	toggle(): void;
+}) {
+	return (
+		<button
+			type="button"
+			className="icon-button"
+			aria-pressed={raw}
+			aria-label={t("Select original text")}
+			title={t("Select original text")}
+			onClick={toggle}
+		>
+			<Icon name="notes" size={19} />
+		</button>
+	);
+}
+
 export function BranchTools({
 	source,
 	title,
@@ -95,17 +116,8 @@ export function BranchTools({
 	};
 	return (
 		<>
-			{!!messages.length && (
-				<button
-					type="button"
-					className="icon-button"
-					aria-pressed={raw}
-					aria-label={t("Select original text")}
-					title={t("Select original text")}
-					onClick={toggle}
-				>
-					<Icon name="notes" size={19} />
-				</button>
+			{!labeled && !!messages.length && (
+				<OriginalText raw={raw} toggle={toggle} />
 			)}
 			<button
 				type="button"

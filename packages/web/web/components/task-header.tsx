@@ -13,6 +13,7 @@ import type {
 } from "../lib/task-workspace.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import { Icon } from "./icons.tsx";
+import { OriginalText } from "./work-branch.tsx";
 
 interface Props
 	extends Pick<TaskWorkspaceProps, "onAction" | "viewer" | "history" | "busy"> {
@@ -20,6 +21,7 @@ interface Props
 	view?: TaskView;
 	backRef: Ref<HTMLButtonElement>;
 	branch?: ReactNode;
+	original?: { raw: boolean; toggle(): void };
 	selected?: TaskConversation;
 	promoted?: "complete" | "reopen" | "assign";
 }
@@ -87,6 +89,13 @@ export function TaskHeader(props: Props & { quick?: boolean }) {
 			{viewer === "manager" && view && (
 				<>
 					{branch}
+					{quick &&
+						props.original &&
+						props.history &&
+						"messages" in props.history &&
+						!!props.history.messages.length && (
+							<OriginalText {...props.original} />
+						)}
 					{!quick && <NewConversation {...props} />}
 					<button
 						type="button"

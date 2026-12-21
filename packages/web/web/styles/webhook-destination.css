@@ -1,3 +1,19 @@
+.webhook-open[hidden] {
+	display: none;
+}
+.hook-new {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: end;
+	gap: var(--space-2);
+	border: 0;
+	margin: 0;
+	padding: 0;
+}
+.hook-new input {
+	width: 100%;
+	min-width: 0;
+}
 .hook-list > ul,
 .hook-list > p {
 	margin: 0;
@@ -163,13 +179,23 @@
 		width: min(42rem, calc(100vw - 4rem));
 		max-height: 94dvh;
 	}
+}
+@media (min-width: 1024px) {
 	dialog.sheet:has(.hook-panel) {
-		margin: 4rem 6vw auto auto;
-		max-height: calc(100dvh - 5rem);
+		width: min(29rem, calc(100vw - 2rem));
+		margin: var(--hook-top, 4rem) var(--hook-right, 6vw) auto auto;
+		max-height: calc(100dvh - var(--hook-top, 4rem) - 1rem);
 	}
 	.hook-choice > .meta,
 	.hook-choice > label:has(input[type="checkbox"]) {
 		margin-inline-start: 1.6rem;
+	}
+}
+@media (max-width: 1023px) {
+	dialog.sheet:has(.hook-panel) {
+		margin: auto auto 0;
+		width: min(100%, 36rem);
+		border-radius: var(--radius) var(--radius) 0 0;
 	}
 }
 @media (max-width: 719px) {

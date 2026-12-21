@@ -33,9 +33,11 @@ import {
 	TaskComposer,
 	type useTaskDrafts,
 } from "./task-composer.tsx";
+import { TaskHandoff } from "./task-handoff.tsx";
 import { NewConversation, TaskHeader } from "./task-header.tsx";
 import { TaskPortrait } from "./task-index.tsx";
 import { TaskWaiting } from "./task-waiting.tsx";
+import { WebhookButton } from "./webhook-button.tsx";
 import { BranchText, BranchTools } from "./work-branch.tsx";
 
 interface DetailProps
@@ -142,7 +144,7 @@ function TaskMessages({
 					<div>
 						<BranchText message={message} raw={raw}>
 							{message.from === "handoff" ? (
-								<div className="work-text">{message.text}</div>
+								<TaskHandoff text={message.text} />
 							) : (
 								<MessageMarkdown source={message.text} />
 							)}
@@ -339,6 +341,8 @@ export function TaskDetail(props: DetailProps) {
 				quick={quick}
 				promoted={promoted}
 				branch={!quick && branch}
+				history={history}
+				original={{ raw, toggle: () => setRaw(!raw) }}
 			/>
 			{selected &&
 				current.includes(selected) &&
@@ -352,7 +356,7 @@ export function TaskDetail(props: DetailProps) {
 						<h2>{view.title}</h2>
 						<span>{heading(view, quick)}</span>
 					</div>
-					{quick && !!(stop || start || decision || branch) && (
+					{quick && viewer === "manager" && (
 						<div className="task-next">
 							{stop ||
 								start ||
@@ -375,6 +379,7 @@ export function TaskDetail(props: DetailProps) {
 										{decision === "complete" ? t("Complete task") : t("Reopen")}
 									</button>
 								))}
+							<WebhookButton view={view} />
 							{branch}
 						</div>
 					)}

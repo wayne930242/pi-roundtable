@@ -122,6 +122,31 @@ describeDb("shared room webhook settings", () => {
 		}
 	}, 20000);
 
+	test("a shared hook operation pinned to an earlier login cannot create a report URL or revoke one", async () => {
+		const app = await fixed();
+		try {
+			const { webhook } = await make(app, false);
+			const swapped = {
+				who: "other",
+				headers: { "x-task-principal": encodeURIComponent(app.owner) },
+			};
+			const create = await rest(app, route, {
+				...swapped,
+				method: "POST",
+				body: JSON.stringify({ name: "Delayed", createTask: false }),
+			});
+			const remove = await rest(app, `${route}/${webhook.id}`, {
+				...swapped,
+				method: "DELETE",
+			});
+			expect([create.status, remove.status]).toEqual([404, 404]);
+			const rows = await lists(app, webhook.id);
+			expect(rows).toHaveLength(2);
+		} finally {
+			await app.stop();
+		}
+	}, 20000);
+
 	test("only an explicit takeover changes books; any owner can turn filing off", async () => {
 		const app = await fixed();
 		try {

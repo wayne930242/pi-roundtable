@@ -33,6 +33,7 @@ export function allowsNewConversation(
 			history &&
 			matchesTarget(selected, history) &&
 			"messages" in history &&
+			!history.requiresReassignment &&
 			!history.campaignClosed
 		)
 	);

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { WebhookView } from "../../src/webhooks/types.ts";
 import { translate as t } from "../lib/messages.ts";
 import { Icon } from "./icons.tsx";
@@ -17,6 +18,8 @@ export interface DeliveredHook {
 interface PanelProps {
 	owner: true;
 	scope: string;
+	anchor?: HTMLElement;
+	status?: ReactNode;
 	target: HookDestination;
 	rows: readonly DeliveredHook[];
 	onClose(): void;
@@ -43,7 +46,33 @@ export function WebhookPanel(props: PanelProps | { owner: false }) {
 			: `${t("Webhooks for this task")} · ${name}`;
 	return (
 		<WebhookSheet title={title} onClose={onClose}>
-			<div className="hook-panel" key={props.scope}>
+			<div
+				className="hook-panel"
+				key={props.scope}
+				ref={(el) => {
+					const sheet = el?.closest("dialog");
+					const anchor = props.anchor;
+					if (!sheet || !anchor) return;
+					const position = () => {
+						const rect = anchor.getBoundingClientRect();
+						sheet.style.setProperty(
+							"--hook-top",
+							`${Math.max(12, Math.min(rect.bottom + 8, window.innerHeight - 320))}px`,
+						);
+						sheet.style.setProperty(
+							"--hook-right",
+							`${Math.max(12, Math.min(window.innerWidth - rect.right, window.innerWidth - 480))}px`,
+						);
+					};
+					position();
+					window.addEventListener("resize", position);
+					return () => {
+						window.removeEventListener("resize", position);
+						sheet.style.removeProperty("--hook-top");
+						sheet.style.removeProperty("--hook-right");
+					};
+				}}
+			>
 				{name.length > 24 && <strong className="hook-identity">{name}</strong>}
 				<p className="meta">
 					{target.kind === "entry"
@@ -54,33 +83,35 @@ export function WebhookPanel(props: PanelProps | { owner: false }) {
 								"Notifications go to this conversation for the task's lead knight.",
 							)}
 				</p>
-				{matches.length ? (
-					<ul>
-						{matches.map((row) => (
-							<li key={row.hook.id}>
-								<div>
-									<WebhookDetails hook={row.hook} />
-									{row.destination.kind === "entry" && (
-										<EntryPolicy createTask={row.destination.createTask} />
-									)}
-								</div>
-								<button
-									type="button"
-									className="secondary"
-									onClick={() => onEdit(row)}
-								>
-									{t("Set destination")}
-								</button>
-							</li>
-						))}
-					</ul>
-				) : (
-					<Empty>{t("No webhooks yet.")}</Empty>
-				)}
+				{props.status ??
+					(matches.length ? (
+						<ul>
+							{matches.map((row) => (
+								<li key={row.hook.id}>
+									<div>
+										<WebhookDetails hook={row.hook} />
+										{row.destination.kind === "entry" && (
+											<EntryPolicy createTask={row.destination.createTask} />
+										)}
+									</div>
+									<button
+										type="button"
+										className="secondary"
+										onClick={() => onEdit(row)}
+									>
+										{t("Set destination")}
+									</button>
+								</li>
+							))}
+						</ul>
+					) : (
+						<Empty>{t("No webhooks yet.")}</Empty>
+					))}
 				<div className="actions">
 					<button
 						type="button"
 						className="secondary"
+						disabled={!!props.status}
 						onClick={() =>
 							onCreate(
 								target.kind === "entry"

@@ -30,6 +30,7 @@ export function WebhookDetails({ hook }: { hook: WebhookView }) {
 				<strong>{hook.name}</strong>
 				{hook.once ? <Badge>{t("One post")}</Badge> : null}
 			</div>
+			{hook.taskRecipient && <FilingRecipient recipient={hook.taskRecipient} />}
 			<p className="meta">
 				<span className="hook-origin">
 					{hook.createdBy === "owner"
@@ -48,6 +49,22 @@ export function WebhookDetails({ hook }: { hook: WebhookView }) {
 					: t("Never expires")}
 			</p>
 		</>
+	);
+}
+
+export function FilingRecipient({
+	recipient,
+}: {
+	recipient: NonNullable<WebhookView["taskRecipient"]>;
+}) {
+	return (
+		<p className="meta hook-filing">
+			{recipient.isMe
+				? t("Task recipient: {name} (you)", { name: recipient.displayName })
+				: t("Task recipient: {name} (another owner)", {
+						name: recipient.displayName,
+					})}
+		</p>
 	);
 }
 
@@ -123,19 +140,7 @@ export function WebhookForm(props: {
 					onChange={(event) => setName(event.target.value)}
 				/>
 			</label>
-			<label htmlFor={expiryId}>
-				{t("Expires")}
-				<Select
-					id={expiryId}
-					value={expiry}
-					onChange={(event) => setExpiry(event.target.value)}
-				>
-					<option value="">{t("Never")}</option>
-					<option value="60">{t("1 hour")}</option>
-					<option value="1440">{t("1 day")}</option>
-					<option value="10080">{t("7 days")}</option>
-				</Select>
-			</label>
+			<WebhookExpiry id={expiryId} value={expiry} change={setExpiry} />
 			{failure ? <Failure message={failure} /> : null}
 			<div className="actions">
 				<button type="submit" disabled={busy || !name.trim()}>
@@ -146,9 +151,35 @@ export function WebhookForm(props: {
 	);
 }
 
+export function WebhookExpiry({
+	id,
+	value,
+	change,
+}: {
+	id: string;
+	value: string;
+	change(value: string): void;
+}) {
+	return (
+		<label htmlFor={id}>
+			{t("Expires")}
+			<Select
+				id={id}
+				value={value}
+				onChange={(event) => change(event.target.value)}
+			>
+				<option value="">{t("Never")}</option>
+				<option value="60">{t("1 hour")}</option>
+				<option value="1440">{t("1 day")}</option>
+				<option value="10080">{t("7 days")}</option>
+			</Select>
+		</label>
+	);
+}
+
 /** A new webhook's URL, shown this once. */
 export function WebhookUrlDialog(props: {
-	shown: { name: string; url: string } | undefined;
+	shown: { name: string; url: string; destination?: boolean } | undefined;
 	onClose(): void;
 }) {
 	const { shown } = props;
@@ -158,9 +189,13 @@ export function WebhookUrlDialog(props: {
 				? {
 						shown: {
 							title: t("Webhook URL of {name}", { name: shown.name }),
-							note: t(
-								"This URL is shown only this once, and anyone who has it can post into this room. Keep it in a secret store, such as a GitHub secret, never in a repository or a message.",
-							),
+							note: shown.destination
+								? t(
+										"This URL is shown only once. Anyone with it can send notifications. Keep it secret. Update the sending service before revoking any old URL.",
+									)
+								: t(
+										"This URL is shown only this once, and anyone who has it can post into this room. Keep it in a secret store, such as a GitHub secret, never in a repository or a message.",
+									),
 							label: t("Webhook URL"),
 							url: shown.url,
 						},

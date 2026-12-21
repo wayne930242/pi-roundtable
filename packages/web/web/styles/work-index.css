@@ -254,6 +254,22 @@
 [data-phone] .task-next > :is(button) {
 	min-height: var(--touch);
 }
+@media (max-width: 440px) {
+	[data-phone] .task-next {
+		gap: var(--space-1);
+	}
+	[data-phone] .task-next > button,
+	[data-phone] .task-detail .task-next button.icon-button[data-labeled] {
+		padding-inline: var(--space-2);
+	}
+}
+.hook-record {
+	padding: var(--space-2);
+	border-radius: var(--radius-sm);
+	background: var(--surface-2);
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
 [data-phone] .task-detail[data-quick] .task-return {
 	width: auto;
 	min-width: 0;

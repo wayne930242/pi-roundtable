@@ -17,7 +17,7 @@ export type HookDestination =
 
 /** Only identity and policy cross the save boundary, never a task status or a start flag. */
 export type HookSelection =
-	| { kind: "entry"; entryId: string; createTask: boolean }
+	| { kind: "entry"; entryId: string; createTask: boolean; takeOver?: true }
 	| { kind: "task"; taskId: string };
 
 /** A filtered picker, single row or context panel cannot tell which other recipients share a name. */

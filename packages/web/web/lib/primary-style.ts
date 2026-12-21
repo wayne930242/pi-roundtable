@@ -43,6 +43,8 @@ export function installPrimaryStyle() {
 .work-shortcuts svg { flex:none; }
 @media(max-width:359px) { .work-shortcuts svg { display:none; } }
 [data-primary] .room-head .waiting-button[data-work] { display:inline-flex; flex:none; min-height:var(--touch); color:var(--warn); background:var(--surface-2); border:1px solid color-mix(in srgb,var(--warn) 44%,var(--border)); }
+[data-primary] .webhook-open[hidden] { display:none; }
+[data-primary] .webhook-open { border-radius:var(--radius-full); min-height:var(--touch); }
 [data-primary] .entry-schedules { max-width:44%; border-radius:var(--radius-full); padding:0 var(--space-3); gap:var(--space-2); }
 .entry-schedules span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .entry-schedules svg { flex:none; }

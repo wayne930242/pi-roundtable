@@ -9,6 +9,7 @@ import { RoomChat } from "../components/room-chat.tsx";
 import { Empty, Loading } from "../components/states.tsx";
 import { RoomSwitcher, useSwitcher } from "../components/switcher.tsx";
 import { WaitingButton } from "../components/waiting-button.tsx";
+import { useEntryWebhook } from "../components/webhook-button.tsx";
 import { WorkLinks } from "../components/work-menu.tsx";
 import { openAgentSheet } from "../lib/agent-sheet.ts";
 import { api } from "../lib/api.ts";
@@ -96,6 +97,15 @@ export function RoomPage({
 	const menuButton = useRef<HTMLButtonElement>(null);
 	// Beside the room list (wide screens) the room needs no drawer; elsewhere a swipe right brings one.
 	const switcher = useSwitcher(!useMedia("(min-width: 1024px)"));
+	const webhook = useEntryWebhook(
+		roomKey,
+		switcher.enabled,
+		menuButton.current,
+		() => {
+			setMenu(false);
+			setMenuOpened(false);
+		},
+	);
 
 	// The page shows this room, so its progress streams here.
 	useEffect(() => {
@@ -298,6 +308,7 @@ export function RoomPage({
 									<EntrySchedules key={connects} room={roomKey} />
 								</Suspense>
 							)}
+						{workspace && webhook.button}
 						{primary ? null : <WaitingButton />}
 						{!primary && chatsHome() ? (
 							<Suspense fallback={null}>
@@ -332,6 +343,7 @@ export function RoomPage({
 							</button>
 							<button
 								className="work-board"
+								title={t("Open task board")}
 								type="button"
 								aria-haspopup="dialog"
 								onClick={switcher.show}
@@ -454,6 +466,7 @@ export function RoomPage({
 						displayName={name}
 						readOnly={view?.readOnly ?? false}
 						parent={parent}
+						onWebhooks={workspace ? webhook.show : undefined}
 						onClose={() => setMenu(false)}
 						onAskYolo={() => {
 							setMenu(false);

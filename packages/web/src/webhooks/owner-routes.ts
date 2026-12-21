@@ -29,6 +29,13 @@ export async function webhookRoute(
 ): Promise<Response | undefined> {
 	const bad = (source: string, status: number) =>
 		json({ error: message(presentation, source) }, status);
+	// A newer login can replace a tab's cookie while its old socket is open.
+	// Honor the same optional precondition even for a plain POST or DELETE.
+	const matched = PATH.exec(rest);
+	if (rest !== "api/webhooks" && !matched) return undefined;
+	const pin = request.headers.get("x-task-principal");
+	if (pin !== null && (!owner || pin !== encodeURIComponent(owner.viewer.id)))
+		return bad("There is no such webhook.", 404);
 	const list = async (agent?: string) => {
 		try {
 			return json({
@@ -47,7 +54,6 @@ export async function webhookRoute(
 	};
 	if (rest === "api/webhooks")
 		return request.method === "GET" ? list() : bad("Method not allowed.", 405);
-	const matched = PATH.exec(rest);
 	if (!matched) return undefined;
 	let agent: string;
 	let id: string | undefined;

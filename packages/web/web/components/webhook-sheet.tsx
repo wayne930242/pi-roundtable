@@ -1,4 +1,11 @@
-import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
+import {
+	createContext,
+	type ReactNode,
+	type RefObject,
+	useContext,
+	useLayoutEffect,
+	useRef,
+} from "react";
 import { flushSync } from "react-dom";
 import { Sheet } from "./sheet.tsx";
 import { installDestinationStyle } from "./webhook-recipient.tsx";
@@ -15,12 +22,50 @@ interface Step {
 // A panel and its editor are siblings. Their cleanups can run in either order,
 // but history traversal is asynchronous: consume the whole closed suffix at once.
 const steps: Step[] = [];
+const Forward = createContext<((token: string) => void) | undefined>(undefined);
+
+/** Remember just the last action's identifiers for this mounted owner and layer.
+ * Forward rebuilds from the current listing, never from a saved draft or URL. */
+export function useWebhookForward<T>(
+	action: T | undefined,
+	restore: (action: T) => void,
+) {
+	const saved = useRef<{ action: T; token: string; url: string } | undefined>(
+		undefined,
+	);
+	const show = useRef(restore);
+	show.current = restore;
+	useLayoutEffect(() => {
+		const visit = (event: PopStateEvent) => {
+			const step = saved.current;
+			if (
+				!step ||
+				window.history.state?.rtHook !== step.token ||
+				location.href !== step.url ||
+				steps.some((s) => s.token === step.token)
+			)
+				return;
+			event.stopImmediatePropagation();
+			show.current(step.action);
+		};
+		window.addEventListener("popstate", visit, true);
+		return () => window.removeEventListener("popstate", visit, true);
+	}, []);
+	return {
+		Provider: Forward.Provider,
+		value: (token: string) => {
+			if (action !== undefined)
+				saved.current = { action, token, url: location.href };
+		},
+	};
+}
 const opening: Step[] = [];
 let traversing = false;
 
 function push(step: Step) {
 	const { history } = window;
-	history.pushState({ ...history.state, rtHook: step.token }, "", step.url);
+	if (history.state?.rtHook !== step.token)
+		history.pushState({ ...history.state, rtHook: step.token }, "", step.url);
 	steps.push(step);
 	window.addEventListener("popstate", onPop, true);
 }
@@ -90,13 +135,20 @@ export function WebhookSheet(props: {
 	const latest = useRef({ busy: props.busy, close: props.onClose });
 	latest.current = { busy: props.busy, close: props.onClose };
 	const opener = useRef<Element | null>(null);
+	const remember = useRef(useContext(Forward));
 	useLayoutEffect(() => {
 		// Strict Mode can run the second setup after showModal has moved focus.
 		opener.current ??= document.activeElement;
 		const focus = opener.current;
+		const current = window.history.state?.rtHook;
+		const token =
+			remember.current && current && !steps.some((s) => s.token === current)
+				? current
+				: crypto.randomUUID();
+		remember.current?.(token);
 		const step: Step = {
 			url: window.location.href,
-			token: crypto.randomUUID(),
+			token,
 			live: true,
 			busy: () => latest.current.busy?.current ?? false,
 			close: () => latest.current.close(),

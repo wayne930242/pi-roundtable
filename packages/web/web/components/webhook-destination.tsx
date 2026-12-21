@@ -10,10 +10,12 @@ import type { WebhookView } from "../../src/webhooks/types.ts";
 import { messageOf } from "../lib/api.ts";
 import { translate as t } from "../lib/messages.ts";
 import { signal } from "../lib/signal.ts";
-import { Checkbox, Radio, Select } from "./fields.tsx";
+import { type NewHook, sameDestination } from "../lib/webhook-owner.ts";
+import { Checkbox, Radio, Select, TextField } from "./fields.tsx";
 import { SearchField } from "./search-field.tsx";
 import { Failure } from "./states.tsx";
 import { holdOpen } from "./task-rule-sheet.tsx";
+import { FilingRecipient, WebhookExpiry } from "./webhook-parts.tsx";
 import {
 	entryLabeler,
 	type HookDestination,
@@ -29,11 +31,17 @@ export interface DestinationEditor {
 	owner: true;
 	/** Change with the owner/grant. The caller supplies only currently permitted choices. */
 	scope: string;
-	hook: Pick<WebhookView, "id" | "name">;
+	hook: Pick<WebhookView, "id" | "name" | "taskRecipient">;
+	creating?: boolean;
+	paging?: {
+		search(query: string): void;
+		controls: React.ReactNode;
+		loading: boolean;
+	};
 	initial?: HookDestination;
 	entries: readonly HookEntry[];
 	tasks: readonly HookTask[];
-	onSave(selection: HookSelection): Promise<void>;
+	onSave(selection: HookSelection, input?: NewHook): Promise<void>;
 	onClose(): void;
 }
 
@@ -41,22 +49,38 @@ export function WebhookDestinationDialog(
 	props: DestinationEditor | { owner: false },
 ) {
 	const submitting = useRef(false);
+	const [error, setError] = useState<{ key: string; message: string }>();
 	if (!props.owner) return null;
 	const { initial, scope, hook } = props;
+	const subject = JSON.stringify([scope, hook.id]);
 	const key = JSON.stringify([
 		scope,
 		hook.id,
 		initial?.kind,
 		initial?.kind === "task" ? initial.task.id : initial?.entry.id,
 		initial?.kind === "entry" && initial.createTask,
+		hook.taskRecipient?.isMe,
+		hook.taskRecipient?.displayName,
 	]);
 	return (
 		<WebhookSheet
-			title={t("Set destination: {name}", { name: hook.name })}
+			title={
+				props.creating
+					? t("New webhook")
+					: t("Set destination: {name}", { name: hook.name })
+			}
 			onClose={props.onClose}
 			busy={submitting}
 		>
-			<Editor key={key} {...props} submitting={submitting} />
+			<Editor
+				key={key}
+				{...props}
+				submitting={submitting}
+				failure={error?.key === subject ? error.message : undefined}
+				setFailure={(message) =>
+					setError(message ? { key: subject, message } : undefined)
+				}
+			/>
 		</WebhookSheet>
 	);
 }
@@ -113,14 +137,23 @@ function Editor({
 	initial,
 	entries,
 	tasks,
+	creating,
+	paging,
 	onSave,
 	onClose,
 	submitting,
-}: DestinationEditor & { submitting: RefObject<boolean> }) {
+	failure,
+	setFailure,
+}: DestinationEditor & {
+	submitting: RefObject<boolean>;
+	failure?: string;
+	setFailure(message?: string): void;
+}) {
 	const group = useId();
+	const [name, setName] = useState("");
+	const [expiry, setExpiry] = useState("");
 	const entryLabel = entryLabeler(entries);
 	const [draft, setDraft] = useState(() => draftFrom(initial));
-	const [failure, setFailure] = useState<string>();
 	const writeKey = JSON.stringify([scope, hook.id]);
 	const [writer] = useState(() => Symbol());
 	const pending = writes.use(() => writers.get(writeKey));
@@ -183,24 +216,49 @@ function Editor({
 		setFailure(undefined);
 		setDraft(next);
 	};
-	const save = async (event: SyntheticEvent<HTMLFormElement>) => {
+	const selection: HookSelection = entry
+		? { kind: "entry", entryId: draft.entryId, createTask: draft.createTask }
+		: { kind: "task", taskId: draft.taskId };
+	const replacing =
+		!creating &&
+		initial &&
+		(chosen || selected) &&
+		!sameDestination(initial, selection);
+	const recipient =
+		!replacing &&
+		chosen &&
+		initial?.kind === "entry" &&
+		initial.entry.id === chosen.id
+			? hook.taskRecipient
+			: undefined;
+	const takeover = recipient && !recipient.isMe && entry && draft.createTask;
+	const save = async (
+		event: SyntheticEvent<HTMLFormElement | HTMLButtonElement>,
+	) => {
 		event.preventDefault();
+		if (takeover && !(event.currentTarget instanceof HTMLButtonElement)) return;
 		const sheet = event.currentTarget.closest("dialog");
 		if (!sheet?.open || sheet.dataset.dragging) return;
-		if (submitting.current || writers.has(writeKey) || (!chosen && !selected))
+		if (
+			submitting.current ||
+			writers.has(writeKey) ||
+			(!chosen && !selected) ||
+			(creating && !name.trim())
+		)
 			return;
 		submitting.current = true;
 		writers.set(writeKey, writer);
 		writes.emit();
 		setFailure(undefined);
 		try {
-			if (entry)
-				await onSave({
-					kind: "entry",
-					entryId: draft.entryId,
-					createTask: draft.createTask,
+			if (creating)
+				await onSave(selection, {
+					name: name.trim(),
+					...(expiry && { expiresInMinutes: Number(expiry) }),
 				});
-			else await onSave({ kind: "task", taskId: draft.taskId });
+			else if (takeover && selection.kind === "entry") {
+				await onSave({ ...selection, takeOver: true });
+			} else await onSave(selection);
 		} catch (error) {
 			if (current.current) setFailure(messageOf(error));
 			return;
@@ -218,6 +276,25 @@ function Editor({
 			onSubmit={save}
 			aria-busy={busy}
 		>
+			{creating && (
+				<fieldset className="hook-new" disabled={busy}>
+					<label>
+						{t("Webhook name")}
+						<TextField
+							required
+							autoComplete="off"
+							maxLength={80}
+							value={name}
+							onChange={(e) => setName(e.target.value)}
+						/>
+					</label>
+					<WebhookExpiry
+						id={`${group}-expiry`}
+						value={expiry}
+						change={setExpiry}
+					/>
+				</fieldset>
+			)}
 			<p className="meta">
 				{t("Each webhook sends notifications to just one destination.")}
 			</p>
@@ -253,6 +330,7 @@ function Editor({
 					</Select>
 				</div>
 				<p className="meta">{t("Report only by default.")}</p>
+				{recipient && <FilingRecipient recipient={recipient} />}
 				{chosen && entryLabel(chosen) !== chosen.name && (
 					<strong className="hook-identity">{entryLabel(chosen)}</strong>
 				)}
@@ -283,7 +361,10 @@ function Editor({
 						name={group}
 						value="task"
 						checked={!entry}
-						onChange={() => change({ kind: "task", taskId: "", query: "" })}
+						onChange={() => {
+							paging?.search("");
+							change({ kind: "task", taskId: "", query: "" });
+						}}
 					/>
 					{t("Existing task")}
 				</label>
@@ -296,9 +377,10 @@ function Editor({
 					<SearchField
 						label={t("Search by task name")}
 						value={query}
-						onChange={(value) =>
-							change({ kind: "task", taskId: "", query: value })
-						}
+						onChange={(value) => {
+							paging?.search(value);
+							change({ kind: "task", taskId: "", query: value });
+						}}
 					/>
 					<div className="hook-results" ref={resultList}>
 						{results.map((task) => (
@@ -314,10 +396,11 @@ function Editor({
 								<TaskStatus task={task} />
 							</button>
 						))}
-						{!results.length && (
+						{!results.length && !paging?.loading && (
 							<p className="meta">{t("No matching tasks.")}</p>
 						)}
 					</div>
+					{paging?.controls}
 				</fieldset>
 				<div aria-live="polite">
 					{selected && (
@@ -354,6 +437,13 @@ function Editor({
 					)}
 				</div>
 			</fieldset>
+			{replacing && (
+				<p role="status" className="hook-notice">
+					{t(
+						"Changing the destination creates a new URL. The old URL keeps sending to its original destination. Update the sending service, then revoke the old URL yourself.",
+					)}
+				</p>
+			)}
 			{failure && <Failure message={failure} />}
 			<div className="actions">
 				<button
@@ -366,10 +456,21 @@ function Editor({
 				</button>
 				<button
 					ref={retry}
-					type="submit"
-					disabled={busy || (!chosen && !selected)}
+					type={takeover ? "button" : "submit"}
+					onClick={takeover ? save : undefined}
+					disabled={
+						busy || (!chosen && !selected) || (creating && !name.trim())
+					}
 				>
-					{busy ? t("Saving…") : t("Save")}
+					{busy
+						? t("Saving…")
+						: takeover
+							? t("Receive tasks myself")
+							: replacing
+								? t("Create new URL")
+								: creating
+									? t("Make a webhook")
+									: t("Save")}
 				</button>
 				{busy && (
 					<button
