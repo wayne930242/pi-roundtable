@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { StandingRequestView, WorkSchedule } from "../../src/api-types.ts";
+import { useSelector } from "../lib/app-store.ts";
 import { useConfig } from "../lib/config.ts";
 import { clock, dayKey, dayLabel, today, when } from "../lib/format.ts";
 import { plural, translate as t } from "../lib/messages.ts";
+import { listedEntries } from "../lib/primary-chat.ts";
 import {
 	keyForTask,
 	matchesTarget,
@@ -17,6 +19,9 @@ import { describeRecurrence } from "../pages/schedules.tsx";
 import { Icon } from "./icons.tsx";
 import { SearchField } from "./search-field.tsx";
 import { TaskPortrait } from "./task-index.tsx";
+import { WaitingButton } from "./waiting-button.tsx";
+import { WorkEntries } from "./work-entries.tsx";
+import { type LeaveIndex, WorkFooter } from "./work-menu.tsx";
 
 export function scheduleSummary(schedules: WorkSchedule[], zone: string) {
 	const next = schedules.map((s) => s.nextRun).sort()[0];
@@ -164,6 +169,7 @@ function label(
 
 interface Props {
 	pages: WorkPages;
+	leave?: LeaveIndex;
 	requests?: StandingRequestView[];
 	views: TaskView[];
 	phone: boolean;
@@ -177,6 +183,7 @@ interface Props {
 }
 export function WorkIndex({
 	pages,
+	leave = (then) => then(),
 	requests,
 	views,
 	phone,
@@ -188,12 +195,16 @@ export function WorkIndex({
 	create,
 	retry,
 }: Props) {
-	const { timeZone } = useConfig();
-	const memory = useWorkVisit()?.memory.board;
-	const index = useRef<HTMLElement>(null);
+	const { timeZone, app } = useConfig();
+	const visit = useWorkVisit();
+	const memory = visit?.memory.board;
+	const quick = !!visit && !app?.legacyNavigation;
+	const listed = useSelector(listedEntries);
+	const entries = quick ? listed : [];
+	const index = useRef<HTMLDivElement>(null);
 	const [folds, setFolds] = useState(() => memory?.folds ?? new Set<string>());
 	const query = pages.query.trim();
-	const roots = workTree(pages, views);
+	const roots = workTree(pages, views, entries.length > 0);
 	const heading = {
 		active: t("In progress"),
 		deferred: t("Set aside"),
@@ -353,103 +364,117 @@ export function WorkIndex({
 	}
 	return (
 		<nav
-			ref={index}
 			className="task-index work-index"
+			data-quick={quick || undefined}
 			aria-label={t("Task board")}
 		>
-			<div className="task-index-head">
-				<button className="task-return" type="button" onClick={home}>
-					<Icon name="back" size={18} />
-					<span className="task-clip">{mainLabel}</span>
-				</button>
-				<h1>{t("Task board")}</h1>
-				<button
-					className="task-blank"
-					type="button"
-					aria-label={t("New task")}
-					onClick={create}
-				>
-					<Icon name="plus" size={phone ? 22 : 18} />
-					{!phone && t("New task")}
-				</button>
-			</div>
-			<SearchField
-				value={pages.query}
-				onChange={pages.setQuery}
-				label={t("Search tasks, conversations and handoffs")}
-			/>
-			{query && (
-				<button
-					type="button"
-					className="secondary work-filter"
-					aria-pressed={pages.past}
-					onClick={pages.togglePast}
-				>
-					{pages.past && <Icon name="check" size={16} />}
-					{t("Include completed and archived")}
-				</button>
-			)}
-			{pages.failed && (
-				<p role="alert">
-					{t("Could not load tasks.")}{" "}
-					<button type="button" className="link-button" onClick={retry}>
-						{t("Refresh tasks")}
-					</button>
-				</p>
-			)}
-			{!roots.length && !pages.failed && (
-				<p role="status">
-					{pages.busy
-						? t("Loading…")
-						: query
-							? t("No matching tasks.")
-							: t("No tasks yet.")}
-				</p>
-			)}
-			{query ? (
-				<>
-					{!!roots.length && (
-						<p>{plural(roots.length, "{count} result", "{count} results")}</p>
+			<div className="work-scroll" ref={index}>
+				{quick && (
+					<WorkEntries
+						entries={entries}
+						current={currentRoom}
+						leave={leave}
+						home={home}
+					/>
+				)}
+				<div className="task-index-head">
+					{!entries.some((entry) => entry.coordinator) && (
+						<button className="task-return" type="button" onClick={home}>
+							<Icon name="back" size={18} />
+							<span className="task-clip">{mainLabel}</span>
+						</button>
 					)}
-					{roots.map(render)}
-				</>
-			) : (
-				(["active", "deferred", "regular", "past"] as const).map((group) => {
-					const rows = roots.filter((row) => row.group === group);
-					return (
-						rows.length > 0 && (
-							<section key={group}>
-								<h2>
-									{heading[group]}{" "}
-									<span className="task-count">{rows.length}</span>
-								</h2>
-								{rows.map(render)}
-							</section>
-						)
-					);
-				})
-			)}
-			{!query && (
-				<button
-					type="button"
-					className="link-button task-all work-fold"
-					aria-expanded={pages.past}
-					onClick={pages.togglePast}
-				>
-					{heading.past}
-					<Icon name="chevron" size={16} />
-				</button>
-			)}
-			{pages.more && (
-				<button
-					type="button"
-					className="secondary work-filter"
-					disabled={pages.busy}
-					onClick={pages.advance}
-				>
-					{t("Load more")}
-				</button>
-			)}
+					<h1>{t("Task board")}</h1>
+					<button
+						className="task-blank"
+						type="button"
+						aria-label={t("New task")}
+						onClick={create}
+					>
+						<Icon name="plus" size={phone ? 22 : 18} />
+						{(!phone || !!entries.length) && t("New task")}
+					</button>
+				</div>
+				<SearchField
+					value={pages.query}
+					onChange={pages.setQuery}
+					label={t("Search tasks, conversations and handoffs")}
+				/>
+				{quick && <WaitingButton work="index" />}
+				{query && (
+					<button
+						type="button"
+						className="secondary work-filter"
+						aria-pressed={pages.past}
+						onClick={pages.togglePast}
+					>
+						{pages.past && <Icon name="check" size={16} />}
+						{t("Include completed and archived")}
+					</button>
+				)}
+				{pages.failed && (
+					<p role="alert">
+						{t("Could not load tasks.")}{" "}
+						<button type="button" className="link-button" onClick={retry}>
+							{t("Refresh tasks")}
+						</button>
+					</p>
+				)}
+				{!roots.length && !pages.failed && (
+					<p role="status">
+						{pages.busy
+							? t("Loading…")
+							: query
+								? t("No matching tasks.")
+								: t("No tasks yet.")}
+					</p>
+				)}
+				{query ? (
+					<>
+						{!!roots.length && (
+							<p>{plural(roots.length, "{count} result", "{count} results")}</p>
+						)}
+						{roots.map(render)}
+					</>
+				) : (
+					(["active", "deferred", "regular", "past"] as const).map((group) => {
+						const rows = roots.filter((row) => row.group === group);
+						return (
+							rows.length > 0 && (
+								<section key={group}>
+									<h2>
+										{heading[group]}{" "}
+										<span className="task-count">{rows.length}</span>
+									</h2>
+									{rows.map(render)}
+								</section>
+							)
+						);
+					})
+				)}
+				{!query && (
+					<button
+						type="button"
+						className="link-button task-all work-fold"
+						aria-expanded={pages.past}
+						onClick={pages.togglePast}
+					>
+						{heading.past}
+						<Icon name="chevron" size={16} />
+					</button>
+				)}
+				{pages.more && (
+					<button
+						type="button"
+						className="secondary work-filter"
+						disabled={pages.busy}
+						onClick={pages.advance}
+					>
+						{t("Load more")}
+					</button>
+				)}
+			</div>
+			{quick && <WorkFooter leave={leave} />}
 		</nav>
 	);
 }

@@ -1,7 +1,8 @@
 import type { TaskStatusCardView } from "../../src/api-types.ts";
 import { ago, when } from "../lib/format.ts";
 import { translate as t } from "../lib/messages.ts";
-import { hrefFor } from "../lib/router.ts";
+import { hrefFor, navigate } from "../lib/router.ts";
+import { useWorkVisit } from "../lib/work-return.ts";
 import { PageCharacter } from "./character.tsx";
 import { Icon, type IconName } from "./icons.tsx";
 
@@ -40,13 +41,34 @@ export function TaskStatusCard({
 	timeZone: string;
 }) {
 	const [icon, label] = statusLabel(card.status);
+	const visit = useWorkVisit();
 	return (
 		<li
 			className="task-status"
 			data-task-conversation={card.conversationId}
 			data-status={card.status}
 		>
-			<a href={hrefFor("tasks", card.conversationId)}>
+			<a
+				href={hrefFor("tasks", card.conversationId)}
+				onClick={(event) => {
+					if (
+						!visit ||
+						event.button ||
+						event.metaKey ||
+						event.ctrlKey ||
+						event.altKey ||
+						event.shiftKey
+					)
+						return;
+					event.preventDefault();
+					const cardMarker = crypto.randomUUID();
+					visit.memory.board.homeCards.set(cardMarker, {
+						taskId: card.taskId,
+						conversationId: card.conversationId,
+					});
+					navigate("tasks", card.conversationId, { cardMarker });
+				}}
+			>
 				<PageCharacter
 					spec={card.character}
 					name={card.agent}

@@ -15,6 +15,7 @@ import { chatsHome } from "../lib/home-mode.ts";
 import { translate as t } from "../lib/messages.ts";
 import { blocksSwipe, overPage, Swipe } from "../lib/swipe.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
+import { DrawerSheets } from "./work-sheet.tsx";
 
 // The rows load apart from the drawer's gesture code: they are only drawn once it opens, and are fetched when it is mounted.
 // A host with the chat home gets the home's own layout; the others keep the sections.
@@ -28,14 +29,24 @@ type DrawerState = "closed" | "dragging" | "open";
 
 /** The history entry the open drawer stands on, so the system Back closes it before it leaves the room. */
 const ENTRY = { rtSwitcher: true };
+function leaveDrawer() {
+	if (window.history.state?.rtWorkSheet) window.history.go(-2);
+	else window.history.back();
+}
 const onEntry = (): boolean =>
 	Boolean(
 		(window.history.state as { rtSwitcher?: boolean } | null)?.rtSwitcher,
 	);
 
+function clearDrawerStep() {
+	const { rtSwitcher, rtDrawer, rtWorkSheet, ...route } = window.history.state;
+	window.history.replaceState(Object.keys(route).length ? route : null, "");
+}
+
 /** What the drawer needs from `useSwitcher`. */
 export interface DrawerProps {
 	state: DrawerState;
+	drawerId?: string;
 	root: RefObject<HTMLDivElement | null>;
 	panel: RefObject<HTMLDivElement | null>;
 	/** Closes the drawer by stepping back off its history entry, then runs `then`. */
@@ -62,8 +73,10 @@ export function useSwitcher(enabled: boolean): {
 	show(): void;
 	drawer: DrawerProps;
 } {
-	const work = !!useWorkVisit();
-	const [open, setOpen] = useState(false);
+	const memory = useWorkVisit()?.memory;
+	const work = !!memory;
+	const [opened, setOpened] = useState<{ id?: string }>();
+	const open = !!opened;
 	const [dragging, setDragging] = useState(false);
 	/** Counts the fingers let go, so the paint is cleared after each, even one whose drag never rendered. */
 	const [lifts, setLifts] = useState(0);
@@ -75,6 +88,11 @@ export function useSwitcher(enabled: boolean): {
 	const live = useRef(false);
 	/** The drawer stands on its own history entry. */
 	const pushed = useRef(false);
+	// Only the same mounted work surface and owner can restore this drawer on Forward.
+	const drawerId = useRef<string | undefined>(undefined);
+	const leaving = useRef(false);
+	const active = useRef(enabled);
+	active.current = enabled;
 	const after = useRef<(() => void) | undefined>(undefined);
 	const returnTo = useRef<Element | null>(null);
 
@@ -91,23 +109,30 @@ export function useSwitcher(enabled: boolean): {
 
 	const commitOpen = useCallback(() => {
 		if (!pushed.current) {
-			window.history.pushState(ENTRY, "", window.location.href);
+			drawerId.current = work ? crypto.randomUUID() : undefined;
+			window.history.pushState(
+				work ? { ...ENTRY, rtDrawer: drawerId.current } : ENTRY,
+				"",
+				window.location.href,
+			);
 			pushed.current = true;
 		}
 		returnTo.current = document.activeElement;
-		setOpen(true);
-	}, []);
+		setOpened({ id: drawerId.current });
+	}, [work]);
 
 	const close = useCallback(
 		(then?: () => void) => {
 			release();
 			if (!pushed.current) {
-				setOpen(false);
+				setOpened(undefined);
 				then?.();
 				return;
 			}
+			if (leaving.current) return;
+			leaving.current = true;
 			after.current = then;
-			window.history.back();
+			leaveDrawer();
 		},
 		[release],
 	);
@@ -115,32 +140,62 @@ export function useSwitcher(enabled: boolean): {
 	// The step back off the drawer's entry (the system Back, or `close`) is what closes it.
 	useEffect(() => {
 		const onPop = () => {
-			if (pushed.current && !onEntry()) {
+			// A disabled switcher in the rail must not clear its parent's live step.
+			if (!pushed.current && !active.current) return;
+			if (onEntry()) {
+				if (
+					drawerId.current &&
+					window.history.state.rtDrawer === drawerId.current
+				) {
+					if (!pushed.current) {
+						pushed.current = true;
+						commitOpen();
+					}
+					return;
+				}
+				if (!work && pushed.current) return;
+				// A reload or another owner can leave old drawer steps behind this one.
+				clearDrawerStep();
+			}
+			if (pushed.current) {
 				release();
 				pushed.current = false;
-				setOpen(false);
+				leaving.current = false;
+				setOpened(undefined);
 				const then = after.current;
 				after.current = undefined;
 				then?.();
-			} else if (!pushed.current && onEntry())
-				// Forward onto an entry of a drawer that is gone: it is a copy of the page now.
-				window.history.replaceState(null, "", window.location.href);
+			}
 		};
 		window.addEventListener("popstate", onPop);
 		return () => {
 			window.removeEventListener("popstate", onPop);
-			if (pushed.current && onEntry()) {
-				// The split view replaces a mounted room at the desktop breakpoint.
-				// Consume the drawer step instead of leaving a duplicate room on Back.
-				if (work && matchMedia("(min-width: 1024px)").matches)
-					window.history.back();
-				else window.history.replaceState(null, "", window.location.href);
+			if (pushed.current && onEntry() && !leaving.current) {
+				// Split view or a different owner can replace the whole drawer.
+				if (work) {
+					leaving.current = true;
+					leaveDrawer();
+				} else window.history.replaceState(null, "", window.location.href);
 			}
 		};
-	}, [work, release]);
+	}, [work, release, commitOpen]);
+
+	const previous = useRef(memory);
+	useEffect(() => {
+		if (previous.current === memory) return;
+		previous.current = memory;
+		drawerId.current = undefined;
+		after.current = undefined;
+		if (open) close();
+	}, [memory, open, close]);
 
 	useEffect(() => {
-		if (!work || enabled) return;
+		if (!work) return;
+		if (enabled) {
+			if (!pushed.current && onEntry()) clearDrawerStep();
+			return;
+		}
+		drawerId.current = undefined;
 		if (open) close();
 		else release();
 	}, [work, enabled, open, close, release]);
@@ -175,7 +230,7 @@ export function useSwitcher(enabled: boolean): {
 			if (opens) commitOpen();
 			else if (from === "open") {
 				// Closed at once, not when Back lands: the panel slides on from where the finger left it.
-				setOpen(false);
+				setOpened(undefined);
 				close();
 			}
 		};
@@ -232,6 +287,7 @@ export function useSwitcher(enabled: boolean): {
 		},
 		drawer: {
 			state: dragging ? "dragging" : open ? "open" : "closed",
+			drawerId: opened?.id,
 			root,
 			panel,
 			close,
@@ -275,6 +331,11 @@ export function SwitcherDrawer(
 			inert={state === "closed"}
 			onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
 				if (event.key === "Escape" && state !== "closed") {
+					if (
+						event.target instanceof Element &&
+						event.target.closest("dialog[open]")
+					)
+						return;
 					event.stopPropagation();
 					close();
 				}
@@ -295,7 +356,9 @@ export function SwitcherDrawer(
 				tabIndex={-1}
 			>
 				{state === "closed" ? null : (
-					<Suspense fallback={null}>{props.children}</Suspense>
+					<DrawerSheets drawerId={props.drawerId}>
+						<Suspense fallback={null}>{props.children}</Suspense>
+					</DrawerSheets>
 				)}
 			</div>
 		</div>

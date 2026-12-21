@@ -29,6 +29,7 @@ export interface TaskConversation extends TaskTarget {
 /** Index order and the formatted timestamps come from the host. Newest conversation first. */
 export interface WorkspaceTask {
 	id: string;
+	version?: number;
 	assignmentVersion: number;
 	assignee: TaskAgent | null;
 	fixedAssignee?: boolean;
@@ -68,7 +69,12 @@ export type TaskAction =
 	| { kind: "main" | "back" | "blank" }
 	| { kind: "open"; selection: NonNullable<TaskSelection> }
 	| { kind: "switch"; selection: TaskTarget }
-	| { kind: "menu"; taskId: string; anchor: HTMLButtonElement }
+	| {
+			kind: "menu";
+			taskId: string;
+			anchor: HTMLButtonElement;
+			promoted?: "complete" | "reopen" | "assign";
+	  }
 	| { kind: "stop"; target: TaskTarget }
 	| {
 			kind: "assign" | "start" | "new";

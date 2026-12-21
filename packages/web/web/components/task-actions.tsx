@@ -7,12 +7,14 @@ import type {
 import { useConfig } from "../lib/config.ts";
 import { translate as t } from "../lib/messages.ts";
 import { hrefFor } from "../lib/router.ts";
+import { useWorkVisit } from "../lib/work-return.ts";
 import { Dialog } from "./dialog.tsx";
 import { TextArea, TextField } from "./fields.tsx";
 import { holdOpen, TaskRuleSheet } from "./task-rule-sheet.tsx";
 
 interface TaskActionsProps {
 	mode: "menu" | "assign";
+	promoted?: "complete" | "reopen" | "assign";
 	suspended?: boolean;
 	task: TaskSummaryView;
 	mainLabel: string;
@@ -24,6 +26,7 @@ interface TaskActionsProps {
 /** The form keeps the revision the owner saw. A new assignment must never inherit an open form. */
 export function TaskActions({
 	mode,
+	promoted,
 	suspended,
 	task,
 	mainLabel,
@@ -31,7 +34,11 @@ export function TaskActions({
 	change,
 	onClose,
 }: TaskActionsProps) {
-	const files = useConfig().panes.includes("workspace");
+	const config = useConfig();
+	const work = useWorkVisit();
+	const files =
+		config.panes.includes("workspace") &&
+		(!work || config.app?.legacyNavigation);
 	const [view, setView] = useState<"menu" | "assign" | "edit" | "progress">(
 		mode,
 	);
@@ -139,29 +146,34 @@ export function TaskActions({
 									>
 										{t("Update progress")}
 									</button>
-									{(!task.work || task.work.initial) && (
+									{(promoted !== "assign" || stale) &&
+										(!task.work || task.work.initial) && (
+											<button
+												type="button"
+												className="secondary"
+												onClick={() => setView("assign")}
+											>
+												{t("Assign rule")}
+											</button>
+										)}
+									{(promoted !== "complete" || stale) && (
 										<button
 											type="button"
-											className="secondary"
-											onClick={() => setView("assign")}
+											onClick={() => void submit({ kind: "complete" })}
 										>
-											{t("Assign rule")}
+											{t("Complete")}
 										</button>
 									)}
-									<button
-										type="button"
-										onClick={() => void submit({ kind: "complete" })}
-									>
-										{t("Complete")}
-									</button>
 								</>
 							) : (
-								<button
-									type="button"
-									onClick={() => void submit({ kind: "reopen" })}
-								>
-									{t("Reopen")}
-								</button>
+								(promoted !== "reopen" || stale) && (
+									<button
+										type="button"
+										onClick={() => void submit({ kind: "reopen" })}
+									>
+										{t("Reopen")}
+									</button>
+								)
 							)}
 							{task.status !== "archived" && (
 								<button

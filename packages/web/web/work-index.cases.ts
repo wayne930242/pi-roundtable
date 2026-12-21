@@ -39,7 +39,7 @@ export function workCases(fixture: () => WorkFixture) {
 		await page.click(home);
 		await shown("[data-primary] .room-head h1");
 		denied = false;
-		await page.click(await shown('.room-head a[href="/app/tasks"]'));
+		await page.click(await shown(".work-shortcuts .work-board"));
 		await shown(".task-index");
 		await type(".task-index input", "Cobalt");
 		await changed();

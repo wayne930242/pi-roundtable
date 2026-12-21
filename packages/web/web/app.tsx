@@ -37,6 +37,7 @@ import {
 import { GATE_ROUTES, knownPane } from "./lib/page-routes.ts";
 import {
 	coordinatorHome,
+	fixedRoom,
 	listedCoordinator,
 	taskWorkspace,
 } from "./lib/primary-chat.ts";
@@ -236,12 +237,13 @@ function Console({ config }: { config: ConfigView }) {
 		!gated &&
 		!forbidden;
 	const listed = useSelector((state) => state.listed);
-	const coordinator = useSelector(
-		(state) => (entry ? listedCoordinator(state) : undefined),
-		String(entry),
+	const fixedKey = work && route.pane === "room" ? route.key : undefined;
+	const primaryKey = useSelector(
+		(state) =>
+			entry ? listedCoordinator(state) : fixedRoom(state, fixedKey)?.key,
+		JSON.stringify([entry, fixedKey]),
 	);
-	const primary =
-		entry && (coordinator !== undefined || (!listed && !listingFailed));
+	const primary = !!primaryKey || (entry && !listed && !listingFailed);
 	const first = entry ? "rooms" : (config.panes[0] ?? "conversations");
 	const known = (name: string) =>
 		knownPane(name, config.panes, hasApp, chats, tasks);
@@ -304,8 +306,8 @@ function Console({ config }: { config: ConfigView }) {
 			<Loading />
 		)
 	) : primary ? (
-		coordinator ? (
-			<PrimaryRoom roomKey={coordinator} items={items} wide={wide} />
+		primaryKey ? (
+			<PrimaryRoom roomKey={primaryKey} items={items} wide={wide} />
 		) : (
 			<Loading />
 		)
@@ -436,7 +438,7 @@ function Console({ config }: { config: ConfigView }) {
 							work?.memory.generation,
 							// Unmount the old chat even if loading the gate suspends.
 							gated || forbidden,
-							pageKey(pane, route.key, wide),
+							primary ? "primary" : pageKey(pane, route.key, wide),
 						])}
 					>
 						<ErrorBoundary resetKey={`${pane}/${route.key ?? ""}`}>
@@ -447,7 +449,9 @@ function Console({ config }: { config: ConfigView }) {
 									</div>
 								}
 							>
-								<WorkContext.Provider value={work}>{body}</WorkContext.Provider>
+								<WorkContext.Provider value={work && { ...work, items }}>
+									{body}
+								</WorkContext.Provider>
 							</Suspense>
 						</ErrorBoundary>
 					</main>

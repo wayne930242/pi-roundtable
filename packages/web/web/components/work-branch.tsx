@@ -59,7 +59,9 @@ export function BranchTools({
 	messages,
 	raw,
 	toggle,
+	labeled,
 }: {
+	labeled?: boolean;
 	source: Branch["source"];
 	title: string;
 	draftKey: string;
@@ -110,6 +112,7 @@ export function BranchTools({
 				className="icon-button"
 				aria-label={label}
 				title={label}
+				data-labeled={labeled || undefined}
 				onPointerDown={(event) => {
 					captured.current = picked(event.currentTarget, messages);
 				}}
@@ -131,6 +134,7 @@ export function BranchTools({
 				}}
 			>
 				<Icon name="branch" />
+				{labeled && label}
 			</button>
 			{open && !lost && (
 				<Sheet title={label} open onClose={close}>

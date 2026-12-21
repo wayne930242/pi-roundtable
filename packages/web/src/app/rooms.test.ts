@@ -15,11 +15,13 @@ function rooms(
 	coordinator: string | undefined,
 	last: Map<string, unknown> = new Map(),
 	groups: AgentGroup[] = [],
+	isFixedEntry?: (name: string) => boolean,
 ) {
 	return new Rooms({
 		surface: "app",
 		mount: "/console",
 		directory: {
+			isFixedEntry,
 			agents: () => agents,
 			agent: (name) => agents.find((one) => one.name === name),
 			groups: () => groups,
@@ -54,6 +56,22 @@ test("the coordinator's room says so, and no other room does", async () => {
 		["scout", false, undefined],
 		["infra", false, undefined],
 	]);
+});
+
+test("the directory marks mixed intake rooms, not other active or archived agents", async () => {
+	const listed = await rooms(
+		[agent("worker"), agent("guide"), agent("infra"), agent("old", "archived")],
+		"guide",
+		new Map(),
+		[],
+		(name) => name !== "worker",
+	).list();
+	expect(
+		listed.filter((room) => room.fixedEntry).map((room) => room.name),
+	).toEqual(["guide", "infra"]);
+	expect(
+		(await rooms([agent("guide")], "guide").list())[0]?.fixedEntry,
+	).toBeUndefined();
 });
 
 test("with no coordinator the first active agent is home, but nobody is the coordinator", async () => {

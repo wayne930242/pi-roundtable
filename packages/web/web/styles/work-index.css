@@ -9,8 +9,262 @@
 .switcher-panel .work-index {
 	touch-action: pan-y pinch-zoom;
 }
+.work-index.task-index {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	min-width: 0;
+}
+.work-scroll {
+	flex: 1;
+	overflow: auto;
+	min-height: 0;
+	overscroll-behavior: contain;
+	touch-action: pan-y pinch-zoom;
+}
 .switcher-panel .work-index {
-	padding-block: 0;
+	padding-block: var(--space-4);
+}
+.entry-section {
+	margin: 0 var(--space-3) var(--space-5);
+}
+.entry-section > span {
+	color: var(--muted);
+	font-size: var(--text-xs);
+	margin-left: var(--space-2);
+	letter-spacing: 0.08em;
+}
+.work-entries {
+	display: flex;
+	min-width: 0;
+	gap: 2px;
+	padding: 3px;
+	margin: var(--space-1) 0 0;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-full);
+	background: var(--bg);
+}
+.work-entries button,
+.entry-list button {
+	flex: 1 1 0;
+	min-width: 0;
+	min-height: 36px;
+	padding: 0 var(--space-2);
+	justify-content: start;
+	gap: var(--space-2);
+	background: transparent;
+	border: 0;
+	color: var(--muted);
+	font-size: var(--text-base);
+}
+.entry-list button {
+	width: 100%;
+	min-height: var(--touch);
+}
+.entry-list .task-clip {
+	white-space: normal;
+	text-align: left;
+	overflow-wrap: anywhere;
+}
+.work-entries button {
+	padding-inline: 4px;
+	gap: 4px;
+	justify-content: center;
+}
+.work-entries .work-overflow {
+	font-size: var(--text-sm);
+	justify-content: center;
+	gap: 2px;
+	padding-inline: 2px;
+}
+.work-overflow small {
+	display: block;
+	text-overflow: ellipsis;
+	overflow: hidden;
+}
+.entry-section .entry-name {
+	display: block;
+	line-height: 1.25;
+}
+.work-entries .task-clip:has(.entry-name) {
+	line-height: 1.2;
+}
+.work-entries .entry-name {
+	font-family: var(--font-mono);
+	font-size: var(--text-xs);
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	overflow: hidden;
+}
+.work-entries button:is([aria-current], :hover:not(:disabled)),
+.entry-list button:is([aria-current], :hover:not(:disabled)) {
+	background: var(--surface-2);
+	color: var(--text);
+}
+.work-entries button[aria-current],
+.entry-list button[aria-current] {
+	font-weight: var(--weight-bold);
+	background: var(--surface-3);
+}
+.entry-section + .task-index-head:not(:has(.task-return)) {
+	display: flex;
+	justify-content: space-between;
+	background: none;
+	min-height: 0;
+}
+.entry-section + .task-index-head h1 {
+	background: none;
+	margin: 0;
+	padding: 0 var(--space-2);
+	font-size: var(--text-xl);
+}
+.entry-section + .task-index-head .task-blank {
+	width: auto;
+	margin: 0;
+	padding-inline: var(--space-3);
+	min-height: 36px;
+}
+.work-footer {
+	display: flex;
+	gap: var(--space-2);
+	margin: var(--space-2) var(--space-3) 0;
+	padding-top: var(--space-4);
+	background: var(--task-line) top / 100% 1px no-repeat;
+}
+.work-footer > :is(a.menu-link, button) {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex: 1 1 0;
+	min-width: 0;
+	min-height: 40px;
+	gap: var(--space-1);
+	padding: 2px;
+	text-align: center;
+	font: 500 var(--text-sm) / 1.25 var(--font);
+	color: var(--text);
+	background: transparent;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-full);
+	text-decoration: none;
+}
+.work-footer > :is(a.menu-link, button):hover {
+	background: var(--surface-2);
+	border-color: var(--accent);
+}
+.work-footer svg {
+	flex: none;
+}
+.work-menu .menu-item {
+	display: flex;
+	gap: var(--space-3);
+	align-items: center;
+	justify-content: start;
+	min-height: var(--touch);
+	padding: var(--space-2);
+	color: var(--text);
+	font-size: var(--text-base);
+	cursor: pointer;
+}
+.work-menu summary {
+	list-style: none;
+}
+.work-menu details > :not(summary) {
+	padding-inline-start: var(--space-4);
+}
+.work-index .waiting-button[data-work] {
+	display: flex;
+	width: calc(100% - 2 * var(--space-3));
+	margin: var(--space-2) var(--space-3) 0;
+	min-height: 40px;
+	justify-content: start;
+	gap: var(--space-2);
+	border-radius: var(--radius);
+	background: var(--surface-2);
+	color: var(--warn);
+	border: 1px solid color-mix(in srgb, var(--warn) 44%, var(--border));
+}
+.work-index .waiting-button[data-work]:hover:not(:disabled) {
+	background: var(--surface-3);
+}
+.work-index .waiting-button svg:last-child {
+	margin-left: auto;
+	color: var(--muted);
+}
+:where([data-phone]) .work-entries button,
+[data-phone] .work-footer > :is(a.menu-link, button),
+[data-phone] .work-index .waiting-button {
+	min-height: var(--touch);
+}
+[data-phone] :is(.work-footer, .entry-section) {
+	margin-inline: var(--space-2);
+}
+[data-phone] .work-footer {
+	gap: var(--space-1);
+	padding-top: var(--space-3);
+}
+[data-phone] .work-index .waiting-button {
+	width: calc(100% - 2 * var(--space-2));
+	margin-inline: var(--space-2);
+}
+@media (max-width: 359px) {
+	[data-phone] .work-footer > :is(a, button) svg {
+		display: none;
+	}
+}
+.task-detail[data-quick] .task-heading {
+	flex-wrap: wrap;
+}
+.task-detail[data-quick] .task-heading > div:first-of-type {
+	flex: 1;
+	min-width: 7rem;
+}
+.task-next {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	flex-wrap: wrap;
+}
+.task-next:empty {
+	display: none;
+}
+.task-next :is(.task-stop, .task-start) {
+	margin: 0;
+}
+.task-next > button,
+.task-detail button.icon-button[data-labeled] {
+	gap: var(--space-1);
+	padding: 0 var(--space-3);
+	min-height: 40px;
+	width: auto;
+	font-size: var(--text-sm);
+}
+.task-detail button.icon-button[data-labeled] {
+	border: 1px solid var(--border);
+	color: var(--text);
+	background: var(--surface);
+}
+.task-detail button.icon-button[data-labeled]:hover:not(:disabled) {
+	background: var(--surface-2);
+}
+[data-phone] .task-next {
+	flex-basis: 100%;
+	margin-top: var(--space-2);
+}
+[data-phone] .task-next > :is(button) {
+	min-height: var(--touch);
+}
+[data-phone] .task-detail[data-quick] .task-return {
+	width: auto;
+	min-width: 0;
+	max-width: 75%;
+}
+[data-phone] .task-detail[data-quick] .task-return .task-clip {
+	display: block;
+}
+[data-phone] .task-detail[data-quick] .task-menu {
+	width: var(--touch);
+	min-width: var(--touch);
 }
 .work-index .work-line {
 	display: flex;
@@ -165,4 +419,10 @@
 }
 [data-phone] .work-detail .task-content {
 	padding-top: 0;
+}
+[data-phone] .task-detail[data-quick] .task-content {
+	padding-top: var(--space-1);
+}
+[data-phone] .work-index[data-quick] .task-row {
+	background-image: none;
 }

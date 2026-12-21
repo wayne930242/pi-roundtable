@@ -99,29 +99,33 @@ export function pageKey(pane: string, key: string | undefined, wide: boolean) {
 export function navigate(
 	pane: string,
 	key?: string,
-	options: { replace?: boolean } = {},
+	options: { replace?: boolean; cardMarker?: string } = {},
 ): void {
 	const href = hrefFor(pane, key);
 	const replace = options.replace === true;
 	if (blocker) {
 		blocker(() => {
 			releaseGuard?.();
-			go(href, replace);
+			go(href, replace, options.cardMarker);
 		});
 		return;
 	}
-	go(href, replace);
+	go(href, replace, options.cardMarker);
 }
 
-function go(href: string, replace: boolean): void {
+function go(href: string, replace: boolean, cardMarker?: string): void {
 	// A step that only stands in for another leaves no history entry behind it, so Back does not return to it.
 	if (replace) {
 		window.history.replaceState(null, "", href);
 		window.dispatchEvent(new PopStateEvent("popstate"));
 		return;
 	}
-	if (mountPath) {
-		window.history.pushState(null, "", href);
+	if (mountPath || cardMarker) {
+		window.history.pushState(
+			cardMarker ? { rtCard: cardMarker } : null,
+			"",
+			href,
+		);
 		window.dispatchEvent(new PopStateEvent("popstate"));
 	} else window.location.hash = href.slice(1);
 }
@@ -136,7 +140,8 @@ export function useRoute(): Route {
 			// A history step can land on the very same file with a different work origin.
 			// Update the visit without moving the file itself or replaying its entrance.
 			if (next.pane === shown.current.pane && next.key === shown.current.key) {
-				if (window.history.state?.rtWork) setRoute(next);
+				if (window.history.state?.rtWork || next.pane === "tasks")
+					setRoute(next);
 				return;
 			}
 			// A move inside the files pane changes what one pane lists; a cross-fade of the whole page would flash it.

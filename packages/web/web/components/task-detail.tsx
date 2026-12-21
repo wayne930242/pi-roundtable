@@ -1,12 +1,13 @@
 import {
 	type ReactNode,
 	type Ref,
+	useContext,
 	useState,
 	useSyncExternalStore,
 } from "react";
+import { ConfigContext } from "../lib/config.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 import {
-	allowsNewConversation,
 	canStart,
 	conversationCount,
 	groupLabel,
@@ -32,6 +33,7 @@ import {
 	TaskComposer,
 	type useTaskDrafts,
 } from "./task-composer.tsx";
+import { NewConversation, TaskHeader } from "./task-header.tsx";
 import { TaskPortrait } from "./task-index.tsx";
 import { TaskWaiting } from "./task-waiting.tsx";
 import { BranchText, BranchTools } from "./work-branch.tsx";
@@ -42,84 +44,12 @@ interface DetailProps
 		"viewer" | "onAction" | "history" | "onFirst" | "busy" | "onRetry"
 	> {
 	phone: boolean;
-	branch?: ReactNode;
 	tabs?: ReactNode;
 	closedFooter?: ReactNode;
 	backRef: Ref<HTMLButtonElement>;
 	view?: TaskView;
 	selected?: TaskConversation;
 	draft: ReturnType<typeof useTaskDrafts>;
-}
-
-function TaskHeader({
-	view,
-	phone,
-	onAction,
-	viewer,
-	backRef,
-	busy,
-	selected,
-	branch,
-	history,
-}: DetailProps) {
-	const manage = viewer === "manager";
-	return (
-		<div className="task-toolbar">
-			{phone && (
-				<button
-					type="button"
-					className="task-return"
-					ref={backRef}
-					aria-label={t("Back to task board")}
-					onClick={() => onAction({ kind: "back" })}
-				>
-					<Icon name="back" />
-					<span>{t("Task board")}</span>
-				</button>
-			)}
-			{manage && view && (
-				<>
-					{branch}
-					{view.task.status === "open" &&
-						allowsNewConversation(selected, history) &&
-						!view.task.fixedAssignee &&
-						!requiresWorkStart(view.task) &&
-						view.current.length > 0 &&
-						(!selected || view.current.includes(selected)) && (
-							<button
-								disabled={busy?.has(`prepare:${view.task.id}`)}
-								type="button"
-								className="secondary task-new"
-								onClick={() =>
-									onAction({
-										kind: "new",
-										taskId: view.task.id,
-										assignmentVersion: view.task.assignmentVersion,
-									})
-								}
-							>
-								<Icon name="plus" size={18} />
-								{t("New conversation")}
-							</button>
-						)}
-					<button
-						type="button"
-						className="icon-button task-menu"
-						aria-label={t("Task actions")}
-						onClick={(event) =>
-							onAction({
-								kind: "menu",
-								taskId: view.task.id,
-								anchor: event.currentTarget,
-							})
-						}
-					>
-						<Icon name="more" />
-					</button>
-				</>
-			)}
-		</div>
-	);
 }
 
 function ConversationList({
@@ -234,7 +164,7 @@ function TaskMessages({
 	);
 }
 
-function heading(view: TaskView) {
+function heading(view: TaskView, quick: boolean) {
 	const { task, current, state, group } = view;
 	const name = task.assignee?.name;
 	return [
@@ -242,7 +172,7 @@ function heading(view: TaskView) {
 			(view.invoked
 				? t("Knight: {name}", { name })
 				: t("Rule: {name}", { name })),
-		group === "deferred" && groupLabel(group),
+		group === "deferred" && (!quick || !view.invoked) && groupLabel(group),
 		current.length > 0 && conversationCount(current.length),
 		state === "paused" && current.length > 1
 			? t("All paused")
@@ -272,6 +202,8 @@ function UnsentDocument({ task }: Pick<TaskView, "task">) {
 export function TaskDetail(props: DetailProps) {
 	const { view, phone, selected, draft, onAction, viewer } = props;
 	const context = useHandoff();
+	const legacy = useContext(ConfigContext)?.app?.legacyNavigation;
+	const quick = !!context && !legacy;
 	const [raw, setRaw] = useState(false);
 	if (!view)
 		return (
@@ -316,36 +248,97 @@ export function TaskDetail(props: DetailProps) {
 		!history.messages.length &&
 		!requiresWorkStart(task) &&
 		!running;
+	const target = { taskId: task.id, assignmentVersion: task.assignmentVersion };
+	const branch = viewer === "manager" &&
+		selected &&
+		history &&
+		"messages" in history && (
+			<BranchTools
+				key={`branch:${targetKey(selected)}`}
+				labeled={quick}
+				source={{
+					kind: "task",
+					taskId: task.id,
+					conversationId: selected.conversationId,
+				}}
+				title={view.title}
+				draftKey={targetKey(selected)}
+				messages={history.messages}
+				raw={raw}
+				toggle={() => setRaw(!raw)}
+			/>
+		);
 	const reassign =
 		editable &&
 		(task.fixedAssignee || unstarted) &&
 		(!task.work || task.work.initial) &&
 		(fresh || (writable && unstarted && !running));
-	const start = task.assignee && !reassign;
-	const target = { taskId: task.id, assignmentVersion: task.assignmentVersion };
+	const assigned = task.assignee && !reassign;
+	const offerStart =
+		reassign || ((fresh || empty) && (!task.assignee || canStart(task)));
+	const start = offerStart && (
+		<button
+			type="button"
+			className="task-start"
+			disabled={preparing}
+			onClick={() =>
+				onAction({
+					kind: assigned ? "start" : "assign",
+					...target,
+					...(selected && { target: targetOf(selected) }),
+				})
+			}
+		>
+			{assigned ? t("Start knight") : t("Assign rule")}
+		</button>
+	);
+	const stop = running &&
+		(editable || props.busy?.has(targetKey(selected))) && (
+			<button
+				key={context?.writes.stopKey ?? targetKey(selected)}
+				className="task-stop"
+				type="button"
+				disabled={props.busy?.has(`stop:${targetKey(selected)}`)}
+				onClick={() => onAction({ kind: "stop", target: targetOf(selected) })}
+			>
+				{t("Stop")}
+			</button>
+		);
+	const version = task.version;
+	const canDecide =
+		quick &&
+		version !== undefined &&
+		viewer === "manager" &&
+		!task.standing &&
+		!preparing &&
+		!unstarted &&
+		!start &&
+		!stop &&
+		(!selected ||
+			(current.includes(selected) &&
+				!selected.readOnly &&
+				history &&
+				"messages" in history));
+	const decision =
+		canDecide &&
+		(task.status === "completed"
+			? "reopen"
+			: view.state === "paused"
+				? "complete"
+				: undefined);
+	const promoted =
+		quick && offerStart && !assigned ? "assign" : decision || undefined;
 	return (
-		<section className="task-detail" aria-label={view.title}>
+		<section
+			className="task-detail"
+			data-quick={quick || undefined}
+			aria-label={view.title}
+		>
 			<TaskHeader
 				{...props}
-				branch={
-					selected &&
-					history &&
-					"messages" in history && (
-						<BranchTools
-							key={targetKey(selected)}
-							source={{
-								kind: "task",
-								taskId: task.id,
-								conversationId: selected.conversationId,
-							}}
-							title={view.title}
-							draftKey={targetKey(selected)}
-							messages={history.messages}
-							raw={raw}
-							toggle={() => setRaw(!raw)}
-						/>
-					)
-				}
+				quick={quick}
+				promoted={promoted}
+				branch={!quick && branch}
 			/>
 			{selected &&
 				current.includes(selected) &&
@@ -357,8 +350,34 @@ export function TaskDetail(props: DetailProps) {
 					<TaskPortrait agent={task.assignee} size={phone ? 44 : 64} />
 					<div>
 						<h2>{view.title}</h2>
-						<span>{heading(view)}</span>
+						<span>{heading(view, quick)}</span>
 					</div>
+					{quick && !!(stop || start || decision || branch) && (
+						<div className="task-next">
+							{stop ||
+								start ||
+								(decision && version !== undefined && (
+									<button
+										type="button"
+										key={`${task.id}:${version}`}
+										disabled={props.busy?.has(`task:${task.id}`)}
+										onClick={() =>
+											void context.writes.change({
+												version,
+												change: { kind: decision },
+											})
+										}
+									>
+										<Icon
+											name={decision === "complete" ? "check" : "refresh"}
+											size={16}
+										/>
+										{decision === "complete" ? t("Complete task") : t("Reopen")}
+									</button>
+								))}
+							{branch}
+						</div>
+					)}
 				</div>
 				{props.tabs}
 				{source && <WorkOrigin source={source} />}
@@ -397,23 +416,8 @@ export function TaskDetail(props: DetailProps) {
 					</button>
 				)}
 				{reassign && <p>{t("Assign another knight before starting work.")}</p>}
-				{(reassign ||
-					((fresh || empty) && (!task.assignee || canStart(task)))) && (
-					<button
-						type="button"
-						className="task-start"
-						disabled={preparing}
-						onClick={() =>
-							onAction({
-								kind: start ? "start" : "assign",
-								...target,
-								...(selected && { target: targetOf(selected) }),
-							})
-						}
-					>
-						{start ? t("Start knight") : t("Assign rule")}
-					</button>
-				)}
+				{!quick && start}
+				{quick && <NewConversation {...props} />}
 				<ConversationList
 					chats={current}
 					selected={selected}
@@ -465,17 +469,7 @@ export function TaskDetail(props: DetailProps) {
 				)}
 				{selected && !canSend && <p>{t("Read-only")}</p>}
 			</div>
-			{running && (editable || props.busy?.has(targetKey(selected))) && (
-				<button
-					key={context?.writes.stopKey ?? targetKey(selected)}
-					className="task-stop"
-					type="button"
-					disabled={props.busy?.has(`stop:${targetKey(selected)}`)}
-					onClick={() => onAction({ kind: "stop", target: targetOf(selected) })}
-				>
-					{t("Stop")}
-				</button>
-			)}
+			{!quick && stop}
 			{canSend &&
 				!running &&
 				history &&
@@ -490,7 +484,7 @@ export function TaskDetail(props: DetailProps) {
 						reopen={!editable}
 					/>
 				))}
-			{fresh && start && live && (
+			{fresh && assigned && live && (
 				<TaskComposer chat={target} draft={draft} disabled={preparing} />
 			)}
 		</section>

@@ -11,6 +11,7 @@ import {
 } from "../src/api-types.ts";
 import { App } from "./app.tsx";
 import { openPage, releaseDom, type TestPage } from "./dom.ts";
+import { fastNavCases } from "./fast-navigation.cases.ts";
 import { store } from "./lib/app-store.ts";
 import { tapFrame } from "./lib/frame-taps.ts";
 import { loadKit } from "./lib/kit.ts";
@@ -166,12 +167,12 @@ async function boot(
 		if (path === "api/config") return Response.json(settings);
 		if (path === "api/rooms")
 			return Response.json({ rooms, hidden: [], folders: [], pins: [] });
-		for (const room of rooms) {
-			const base = `api/rooms/${encodeURIComponent(room.key)}`;
+		for (const { view } of Object.values(store.getState().rooms)) {
+			const base = `api/rooms/${encodeURIComponent(view?.key ?? "")}`;
 			if (path === `${base}/commands`) return Response.json({ commands: [] });
 			if (path.startsWith(`${base}/messages?`))
 				return Response.json({
-					messages: room.last ? [room.last] : [],
+					messages: view?.last ? [view.last] : [],
 					cards: [],
 					more: false,
 				});
@@ -311,8 +312,7 @@ test("the same owner can open the listed agent and read its stored reply", async
 test("Files opened from the coordinator returns to that same home via its back link", async () => {
 	await boot();
 	await coordinatorHome();
-	await page.click(await shown('[aria-label="Room menu"]'));
-	await page.click(await shown('dialog[open] a[href="/app/workspace"]'));
+	await page.click(await shown('.work-shortcuts a[href="/app/workspace"]'));
 	await backFromFiles();
 	await coordinatorHome();
 });
@@ -320,9 +320,9 @@ test("Files opened from the coordinator returns to that same home via its back l
 test("an empty task ledger still offers the owner's existing conversation in the board", async () => {
 	await boot();
 	await coordinatorHome();
-	await page.click(await shown('.room-head a[href="/app/tasks"]'));
-	const index = await shown(".task-index");
-	expect(window.location.pathname).toBe("/app/tasks");
+	await page.click(await shown(".work-shortcuts .work-board"));
+	const index = await shown(".switcher-panel .task-index");
+	expect(window.location.pathname).toBe("/app/");
 	expect(taskReads).toContain(listing);
 	const state = store.getState();
 	expect(state.order).toContain(scribe.key);
@@ -385,6 +385,7 @@ const fixture = () => ({
 	type,
 });
 export type WorkFixture = ReturnType<typeof fixture>;
+fastNavCases(fixture);
 workCases(fixture);
 workIndexRefreshCases(fixture);
 

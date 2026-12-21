@@ -30,14 +30,21 @@ export type WorkRow = {
 
 /** Never infer a relationship from titles, agent names, or the current segment. An
  * unmatched child remains reachable even if its parent isn't in this search/page. */
-export function workTree(pages: WorkPages, views: TaskView[]) {
+export function workTree(
+	pages: WorkPages,
+	views: TaskView[],
+	separate = false,
+) {
 	const rows = new Map<string, WorkRow>();
 	const conversations = new Map<string, string>();
 	const segments = new Map<string, string>();
 	const segmentId = ({ room, generation, segment }: ArchivedSegment) =>
 		JSON.stringify([room, generation, segment]);
 	const destinations = new Set<string>();
+	// Omit sources before attaching task branches: their children stay reachable as roots.
+	const historyOnly = separate && !pages.query.trim();
 	for (const entry of pages.sources) {
+		if (historyOnly && !pages.past) continue;
 		if (
 			!pages.past &&
 			!pages.query &&
@@ -53,8 +60,9 @@ export function workTree(pages: WorkPages, views: TaskView[]) {
 			key,
 			entry,
 			kind: "room",
-			group:
-				entry.current && !entry.readOnly && entry.schedules.length
+			group: historyOnly
+				? "past"
+				: entry.current && !entry.readOnly && entry.schedules.length
 					? "regular"
 					: !entry.current || entry.dismissed || entry.hidden || entry.closed
 						? "past"
@@ -81,6 +89,7 @@ export function workTree(pages: WorkPages, views: TaskView[]) {
 		});
 	}
 	for (const entry of pages.receivers) {
+		if (historyOnly && !pages.past) continue;
 		const id = JSON.stringify([entry.room, entry.generation]);
 		if (destinations.has(id)) continue;
 		const key = `receiver:${id}`;
@@ -88,7 +97,7 @@ export function workTree(pages: WorkPages, views: TaskView[]) {
 			key,
 			entry,
 			kind: "receiver",
-			group: "regular",
+			group: historyOnly ? "past" : "regular",
 			at: "",
 			branches: [],
 			records: [],
@@ -135,7 +144,9 @@ export function workTree(pages: WorkPages, views: TaskView[]) {
 						? conversations.get(
 								JSON.stringify([link.taskId, link.conversationId]),
 							)
-						: segmentKey(link);
+						: historyOnly
+							? undefined
+							: segmentKey(link);
 		} else if (row.kind !== "receiver" && row.entry.parent)
 			row.parent = segments.get(segmentId(row.entry.parent));
 	}

@@ -16,24 +16,29 @@ import { Confirm } from "./confirm.tsx";
 import { Select, TextField } from "./fields.tsx";
 import { SecretUrlDialog } from "./secret-url-dialog.tsx";
 import { Badge, Failure } from "./states.tsx";
+import {
+	type HookDestination,
+	WebhookRecipient,
+} from "./webhook-recipient.tsx";
 
 /** One webhook: who made it, its use and its expiry, never its URL. */
-export function WebhookRow(props: { hook: WebhookView; onRevoke(): void }) {
-	const { hook } = props;
+export function WebhookDetails({ hook }: { hook: WebhookView }) {
 	const { timeZone } = useConfig();
 	return (
-		<li className="grant" data-webhook={hook.id}>
+		<>
 			<div className="card-head">
 				<strong>{hook.name}</strong>
 				{hook.once ? <Badge>{t("One post")}</Badge> : null}
 			</div>
 			<p className="meta">
-				{hook.createdBy === "owner"
-					? t("Made by an owner")
-					: t("Made by the knight")}
-				{" · "}
-				{t("Created {at}", { at: when(hook.created, timeZone) })}
-				{" · "}
+				<span className="hook-origin">
+					{hook.createdBy === "owner"
+						? t("Made by an owner")
+						: t("Made by the knight")}
+					{" · "}
+					{t("Created {at}", { at: when(hook.created, timeZone) })}
+					{" · "}
+				</span>
 				{hook.lastUsed
 					? t("Last used {at}", { at: when(hook.lastUsed, timeZone) })
 					: t("Never used")}
@@ -42,7 +47,33 @@ export function WebhookRow(props: { hook: WebhookView; onRevoke(): void }) {
 					? t("Expires {at}", { at: when(hook.expiresAt, timeZone) })
 					: t("Never expires")}
 			</p>
+		</>
+	);
+}
+
+/** Legacy lists have no destination data and must not offer an edit action. */
+export function WebhookRow(props: {
+	hook: WebhookView;
+	delivery?: {
+		destination: HookDestination;
+		onEdit(): void;
+	};
+	onRevoke(): void;
+}) {
+	const { hook, delivery } = props;
+	return (
+		<li
+			className={delivery ? "grant hook-bound" : "grant"}
+			data-webhook={hook.id}
+		>
+			<WebhookDetails hook={hook} />
+			{delivery && <WebhookRecipient {...delivery} />}
 			<div className="actions">
+				{delivery && (
+					<button type="button" className="secondary" onClick={delivery.onEdit}>
+						{t("Set destination")}
+					</button>
+				)}
 				<button type="button" className="danger" onClick={props.onRevoke}>
 					{t("Revoke")}
 				</button>

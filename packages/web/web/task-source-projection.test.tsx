@@ -678,8 +678,7 @@ test("a full detail from completing the task outranks an older search", async ()
 	await go("outing");
 	await search();
 	expect(origin()).toBeUndefined();
-	await page.click(find(".task-menu"));
-	await page.click(button("Complete") ?? null);
+	await page.click(button("Complete task") ?? null);
 	expect(find(".task-heading")?.textContent).toContain("Completed");
 	expect(origin()).toBe(restored());
 });

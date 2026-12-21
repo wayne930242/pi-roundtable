@@ -13,7 +13,9 @@ export function useTaskReturn(
 	segment: SegmentLink | undefined,
 	rail: boolean,
 ) {
-	const memory = useWorkVisit()?.memory;
+	const visit = useWorkVisit();
+	const memory = visit?.memory;
+	const fromHome = visit?.fromHome;
 	const { book, task, denied } = data;
 	const session = data.standingOverview ? undefined : data.session;
 	const supported =
@@ -32,12 +34,23 @@ export function useTaskReturn(
 			memory.last = {
 				pane: "tasks",
 				taskId: task.id,
+				...(fromHome === task.id && { fromHome: true as const }),
 				...(campaign && { campaigns: true as const, todo: campaign.todo }),
 				...(session && {
 					session: { ...targetOf(session), agent: session.agent },
 				}),
 			};
 		} else memory.last = { pane: "tasks" };
-	}, [memory, denied, task, session, segment, rail, campaign, remember]);
+	}, [
+		memory,
+		denied,
+		task,
+		session,
+		segment,
+		rail,
+		campaign,
+		remember,
+		fromHome,
+	]);
 	return supported;
 }

@@ -260,6 +260,7 @@ export function workspaceTasks(
 			.reverse();
 		return {
 			id: task.id,
+			version: task.version,
 			assignmentVersion: task.assignmentVersion,
 			title: task.title,
 			status: task.status,

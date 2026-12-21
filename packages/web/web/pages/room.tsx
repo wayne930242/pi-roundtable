@@ -9,6 +9,7 @@ import { RoomChat } from "../components/room-chat.tsx";
 import { Empty, Loading } from "../components/states.tsx";
 import { RoomSwitcher, useSwitcher } from "../components/switcher.tsx";
 import { WaitingButton } from "../components/waiting-button.tsx";
+import { WorkLinks } from "../components/work-menu.tsx";
 import { openAgentSheet } from "../lib/agent-sheet.ts";
 import { api } from "../lib/api.ts";
 import { store, useSelector } from "../lib/app-store.ts";
@@ -48,6 +49,8 @@ const RoomThreadsButton = lazy(() =>
 		default: m.RoomThreadsButton,
 	})),
 );
+
+const EntrySchedules = lazy(() => import("../components/entry-schedules.tsx"));
 
 // The room's menu is read only when it is opened.
 const RoomMenu = lazy(() =>
@@ -104,7 +107,8 @@ export function RoomPage({
 	const connects = useSelector((state) => state.connects);
 	const [checked, setChecked] = useState<number>();
 	const rechecked = checked === connects;
-	const work = !!useWorkVisit();
+	const visit = useWorkVisit();
+	const work = !!visit;
 	const inList = useSelector((state) => state.order.includes(roomKey), roomKey);
 	const [direct, setDirect] = useState<number>();
 	const unknown = listed && (!view || (work && !inList && direct !== connects));
@@ -221,7 +225,12 @@ export function RoomPage({
 						/>
 					) : null}
 				</h1>
-				<span className="room-status" data-working={room?.typing || undefined}>
+				<span
+					className="room-status"
+					data-entry={(workspace && view?.fixedEntry) || undefined}
+					data-working={room?.typing || undefined}
+				>
+					{workspace && view?.fixedEntry && `${t("Fixed entry")} · `}
 					{view?.helper ? (
 						<>
 							{t("Temp knight")} ·{" "}
@@ -241,7 +250,7 @@ export function RoomPage({
 						t("Read-only")
 					) : room?.typing ? (
 						t("Working…")
-					) : view?.home ? (
+					) : view?.home && !workspace ? (
 						t("Home")
 					) : (
 						t("Idle")
@@ -280,12 +289,15 @@ export function RoomPage({
 				<>
 					<header className="room-head">
 						{lead}
-						{workspace ? (
-							<a className="task-board-link" href={hrefFor("tasks")}>
-								<Icon name="board" size={18} />
-								{t("Open task board")}
-							</a>
-						) : null}
+						{workspace && switcher.enabled && <WaitingButton work="phone" />}
+						{workspace &&
+							!switcher.enabled &&
+							open &&
+							config.panes.includes("schedules") && (
+								<Suspense fallback={null}>
+									<EntrySchedules key={connects} room={roomKey} />
+								</Suspense>
+							)}
 						{primary ? null : <WaitingButton />}
 						{!primary && chatsHome() ? (
 							<Suspense fallback={null}>
@@ -306,6 +318,30 @@ export function RoomPage({
 							<Icon name={primary ? "more" : "menu"} />
 						</button>
 					</header>
+					{workspace && switcher.enabled && visit && (
+						<nav className="work-shortcuts" aria-label={t("Panes")}>
+							<button
+								type="button"
+								onClick={() => {
+									visit.memory.board.create = true;
+									navigate("tasks");
+								}}
+							>
+								<Icon name="plus" size={18} />
+								{t("New task")}
+							</button>
+							<button
+								className="work-board"
+								type="button"
+								aria-haspopup="dialog"
+								onClick={switcher.show}
+							>
+								<Icon name="board" size={18} />
+								{t("Task board")}
+							</button>
+							<WorkLinks />
+						</nav>
+					)}
 					{!open ? (
 						<div className="offline-banner" role="status">
 							<span className="spinner" aria-hidden="true" />
@@ -319,7 +355,7 @@ export function RoomPage({
 					/>
 					<RoomChat
 						primary={!!primary}
-						tasks={workspace ? tasks : undefined}
+						tasks={workspace && view?.coordinator ? tasks : undefined}
 						roomKey={roomKey}
 						name={name}
 						composer={(toEnd) =>

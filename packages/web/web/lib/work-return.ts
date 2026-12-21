@@ -6,6 +6,7 @@ import {
 	useReducer,
 } from "react";
 import type { TaskSessionView } from "../../src/api-types.ts";
+import type { NavItem } from "../app-chrome.tsx";
 import type { StandingDraft } from "../components/standing-editor.tsx";
 import { store, useSelector } from "./app-store.ts";
 import {
@@ -33,6 +34,7 @@ export type WorkSource =
 	| {
 			pane: "tasks";
 			taskId?: string;
+			fromHome?: true;
 			campaigns?: true;
 			todo?: TodoLink;
 			session?: Pick<
@@ -99,6 +101,7 @@ export function taskMemory() {
 		>(),
 		create: false,
 		search: false,
+		homeCards: new Map<string, { taskId: string; conversationId: string }>(),
 		bindings: new Map<string, string>(),
 		segments: new Map<
 			string,
@@ -150,6 +153,8 @@ export function setAvailability(board: Board, key: string, available: boolean) {
 		board.handoffs.delete(key);
 		if (key.startsWith("task:")) {
 			const id = key.slice(5);
+			for (const [marker, card] of board.homeCards)
+				if (card.taskId === id) board.homeCards.delete(marker);
 			board.choices.delete(id);
 			board.standingWrites.delete(id);
 			board.standingRetries.delete(key);
@@ -205,6 +210,8 @@ class WorkMemory {
 }
 
 interface WorkVisit {
+	items?: readonly NavItem[];
+	fromHome?: string;
 	memory: WorkMemory;
 	source: WorkSource;
 	shared: boolean;
@@ -217,7 +224,18 @@ function openVisit(memory: WorkMemory, route: Route): WorkVisit {
 	if (route.pane === "tasks") {
 		const prior = memory.last;
 		const session = memory.shared && prior.pane === "tasks" && prior.session;
+		const card = memory.board.homeCards.get(window.history.state?.rtCard);
+		const fromHome =
+			card && route.key === card.conversationId
+				? card.taskId
+				: session &&
+						prior.pane === "tasks" &&
+						prior.fromHome &&
+						route.key === session.conversationId
+					? session.taskId
+					: undefined;
 		return {
+			fromHome,
 			memory,
 			source: { pane: "tasks" },
 			shared: false,

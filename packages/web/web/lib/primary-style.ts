@@ -16,7 +16,7 @@ export function installPrimaryStyle() {
 }
 [data-primary] .room-head::before, [data-primary] .room-head::after, [data-primary] .room-status { display: none; }
 [data-primary] .room-head .icon-button { color: var(--text); }
-.task-board-link, [data-primary] .to-end {
+[data-primary] .to-end {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -32,13 +32,23 @@ export function installPrimaryStyle() {
 }
 .primary-menu { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); margin-bottom: var(--space-3); }
 .primary-menu .menu-item { overflow-wrap: anywhere; color: var(--text); }
-.work-menu .menu-item { display: flex; gap: var(--space-3); align-items:center; justify-content:start; min-height:var(--touch); padding:var(--space-2); color:var(--text); font-size:var(--text-base); cursor:pointer; }
-.work-menu summary { list-style:none; }
-.work-menu details > :not(summary) { padding-inline-start:var(--space-4); }
-.work-menu details:last-child { background:linear-gradient(var(--border),var(--border)) top / 100% 1px no-repeat; padding-top:var(--space-2); margin-top:var(--space-2); }
-@media (min-width:720px) {
- dialog.sheet.features:has(.work-menu) { inset:calc(3.625rem + var(--safe-top)) 2rem auto auto; margin:0; width:min(20rem,90vw); max-height:calc(100dvh - 5rem); }
- dialog.sheet:has(.work-menu) .sheet-head { display:none; }
+.work-shortcuts { display:flex; gap:var(--space-1); padding:var(--space-2) var(--space-3); }
+[data-primary]:has(.work-shortcuts) .room-head :is(.room-picture,.icon-button) { min-width:var(--touch); min-height:var(--touch); }
+.work-shortcuts > :is(button, a.menu-link) {
+ display:flex; flex:1 1 0; align-items:center; justify-content:center; gap:var(--space-1);
+ min-height:var(--touch); min-width:0; padding:2px; border:1px solid var(--border); border-radius:var(--radius-full);
+ background:var(--surface); color:var(--text); font:500 var(--text-sm)/1.2 var(--font); text-align:center; overflow-wrap:anywhere; text-decoration:none;
+}
+.work-shortcuts > :is(button, a.menu-link):hover { border-color:var(--accent); background:var(--surface-2); }
+.work-shortcuts svg { flex:none; }
+@media(max-width:359px) { .work-shortcuts svg { display:none; } }
+[data-primary] .room-head .waiting-button[data-work] { display:inline-flex; flex:none; min-height:var(--touch); color:var(--warn); background:var(--surface-2); border:1px solid color-mix(in srgb,var(--warn) 44%,var(--border)); }
+[data-primary] .entry-schedules { max-width:44%; border-radius:var(--radius-full); padding:0 var(--space-3); gap:var(--space-2); }
+.entry-schedules span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.entry-schedules svg { flex:none; }
+@media(min-width:1024px) {
+ .split:has(> .split-detail > [data-primary]) { grid-template-columns:clamp(20rem,31vw,27.5rem) minmax(0,1fr); }
+ [data-primary] .room-status[data-entry] { display:block; }
 }
 [data-primary] .room-content, [data-primary] .composer { max-width: 47rem; padding-inline: var(--space-4); }
 [data-primary] .room-content { justify-content: flex-start; padding-top: var(--space-3); }
@@ -93,7 +103,7 @@ export function installPrimaryStyle() {
 	border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
 	background: var(--gold-wash, var(--accent-soft));
 }
-.task-status > a:hover, .task-board-link:hover { border-color: var(--accent); text-decoration: none; }
+.task-status > a:hover { border-color: var(--accent); text-decoration: none; }
 .task-copy { flex: 1; min-width: 0; }
 .task-status .task-heading { display: flex; align-items: baseline; gap: var(--space-2); justify-content: space-between; }
 .task-heading time { white-space: nowrap; font-size: var(--text-xs); }
@@ -165,9 +175,8 @@ export function installPrimaryStyle() {
 }
 @media (min-width: 720px) {
 	[data-primary] .room-head { padding: calc(14px + var(--safe-top)) 2rem 14px; gap: var(--space-3); }
-	[data-primary] .room-head .icon-button, .task-board-link { background: var(--surface); border: 1px solid var(--border); min-height: 36px; height: 36px; }
+	[data-primary] .room-head .icon-button { background: var(--surface); border: 1px solid var(--border); min-height: 36px; height: 36px; }
 	[data-primary] .room-head .icon-button { min-width: 36px; width: 36px; border-radius: var(--radius-full); }
-	.task-board-link { min-width: 8.25rem; }
 	[data-primary] .composer { padding-bottom: calc(clamp(12px, 5vh, 44px) + var(--safe-bottom)); }
 	[data-primary] .message { gap: var(--space-3); }
 	.task-status { margin-inline-start: 44px; }

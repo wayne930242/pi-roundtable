@@ -192,6 +192,8 @@ export interface RoomView {
 	home: boolean;
 	/** The coordinator's room: the team's entry, which cannot be archived. */
 	coordinator?: true;
+	/** Configured intake room. A navigation hint, not a grant. */
+	fixedEntry?: true;
 	/** The agent's picture, a path under the mount, for notification icons; absent for groups and threads. */
 	avatar?: string;
 	/** An agent room's character; a group page looks its members' up in the agent rooms. */

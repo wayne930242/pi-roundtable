@@ -1,9 +1,9 @@
 import { useWaiting } from "../lib/approvals.ts";
-import { plural } from "../lib/messages.ts";
+import { plural, translate as t } from "../lib/messages.ts";
 import { Icon } from "./icons.tsx";
 
 /** The cards waiting on the person, in the always-visible chrome; a press goes to them. Gone at zero. */
-export function WaitingButton() {
+export function WaitingButton({ work }: { work?: "index" | "phone" } = {}) {
 	const rows = useWaiting();
 	const count = rows.length;
 	if (!count) return null;
@@ -12,6 +12,7 @@ export function WaitingButton() {
 		<button
 			type="button"
 			className="waiting-button"
+			data-work={work}
 			aria-label={label}
 			title={label}
 			onClick={() =>
@@ -19,7 +20,16 @@ export function WaitingButton() {
 			}
 		>
 			<Icon name="shield" size={16} />
-			{count}
+			{work === "index" ? (
+				<>
+					{plural(count, "{count} card to approve", "{count} cards to approve")}
+					<Icon name="chevron" size={16} />
+				</>
+			) : work ? (
+				t("Pending {count}", { count })
+			) : (
+				count
+			)}
 		</button>
 	);
 }

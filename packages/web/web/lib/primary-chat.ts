@@ -34,6 +34,26 @@ export function listedCoordinator(state: RoomsState): string | undefined {
 	});
 }
 
+function fixedAgent(state: RoomsState, key: string) {
+	if (state.hidden.includes(key)) return;
+	const view = state.rooms[key]?.view;
+	if (
+		view?.kind === "agent" &&
+		view.fixedEntry &&
+		!view.helper &&
+		!view.readOnly
+	)
+		return view;
+}
+
+export function fixedRoom(state: RoomsState, key: string | undefined) {
+	if (key && state.order.includes(key)) return fixedAgent(state, key);
+}
+
+export function listedEntries(state: RoomsState) {
+	return state.order.flatMap((key) => fixedAgent(state, key) ?? []);
+}
+
 export function listedCoordinatorName(state: RoomsState): string | undefined {
 	const key = listedCoordinator(state);
 	const view = key ? state.rooms[key]?.view : undefined;

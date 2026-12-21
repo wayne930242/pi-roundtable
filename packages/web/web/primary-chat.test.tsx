@@ -195,7 +195,7 @@ afterEach(async () => {
 	store.dispatch({ type: "rooms_loaded", rooms: [] });
 });
 
-test("the workspace menu keeps management but offers work instead of a roster or round table", async () => {
+test("the workspace room menu contains only contextual controls, not a duplicate board or global settings", async () => {
 	await boot();
 	expect(store.getState().focus).toBe(guide.key);
 	expect(window.location.pathname).toBe("/app/");
@@ -204,24 +204,19 @@ test("the workspace menu keeps management but offers work instead of a roster or
 	expect(find(".room-head h1")?.textContent).toBe("Current guide");
 	expect(find(".room-head svg")).not.toBeNull();
 	expect(find(".composer textarea")).not.toBeNull();
-	expect(find('.room-head a[href="/app/tasks"]')).not.toBeNull();
+	expect(find('.room-head a[href="/app/tasks"]')).toBeNull();
 	await page.click(find('[aria-label="Room menu"]'));
 	await settle();
 	expect(find("dialog[open]")?.textContent).toContain("Start over");
-	expect(find('dialog a[href="/app/settings"]')).not.toBeNull();
-	expect(find('dialog a[href="/app/schedules"]')).not.toBeNull();
+	expect(find('dialog a[href="/app/settings"]')).toBeNull();
+	expect(find('dialog a[href="/app/schedules"]')).toBeNull();
 	expect(hrefFor("rooms")).toBe("/app/rooms");
 	expect(
 		!!find('dialog a[href="/app/rooms"], dialog a[href="/app/table"]'),
 	).toBe(false);
-	expect(find("dialog[open]")?.textContent).toContain("Knight templates");
-	expect(find("dialog[open]")?.textContent).toContain("New task");
-	await page.click(find('dialog a[href="/app/tasks"]'));
-	expect(window.location.pathname).toBe("/app/tasks");
-	expect(find(".room-head")).toBeNull();
-	await page.act(() => window.history.back());
-	await settle();
-	expect(find('.room-head a[href="/app/tasks"]')).not.toBeNull();
+	expect(find("dialog[open]")?.textContent).not.toContain("Knight templates");
+	expect(find("dialog[open]")?.textContent).not.toContain("New task");
+	expect(find("dialog[open] details")).toBeNull();
 });
 
 test("a coordinator without a task workspace still links to the list", async () => {

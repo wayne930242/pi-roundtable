@@ -18,6 +18,7 @@ import { TodoPane } from "../components/todo-pane.tsx";
 import { WorkDetail } from "../components/work-detail.tsx";
 import { WorkIndex } from "../components/work-index.tsx";
 import { NewTask, type NewWork } from "../components/work-new.tsx";
+import { WorkRail } from "../components/work-rail.tsx";
 import { useSelector } from "../lib/app-store.ts";
 import { campaignLink } from "../lib/campaign-link.ts";
 import { useConfig } from "../lib/config.ts";
@@ -61,7 +62,12 @@ export default function TaskBoardPage(props: BoardProps) {
 type Sheet =
 	| { mode: "new"; flow: string; panel: NewWork; routeKey?: string }
 	| { mode: "create" }
-	| { mode: "menu" | "assign"; original: TaskSummaryView; routeKey?: string };
+	| {
+			mode: "menu" | "assign";
+			original: TaskSummaryView;
+			routeKey?: string;
+			promoted?: "complete" | "reopen" | "assign";
+	  };
 
 function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	installStyle("task-board", css);
@@ -174,6 +180,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 						mode: input.kind,
 						original: task,
 						routeKey,
+						promoted: input.kind === "menu" ? input.promoted : undefined,
 					});
 				return;
 			case "new":
@@ -232,6 +239,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	const index = book && (
 		<WorkIndex
 			pages={pages}
+			leave={go}
 			requests={standing?.rows}
 			views={workspaceTasks(
 				{ ...book, tasks: pages.tasks },
@@ -263,22 +271,9 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	);
 	if (rail)
 		return (
-			<div className="task-workspace work-rail" data-phone={phone || undefined}>
-				{data.checking || !book ? (
-					error ? (
-						<p role="alert">
-							{error}{" "}
-							<button type="button" onClick={data.refresh}>
-								{t("Refresh tasks")}
-							</button>
-						</p>
-					) : (
-						<Loading />
-					)
-				) : (
-					index
-				)}
-			</div>
+			<WorkRail phone={phone} error={error} refresh={data.refresh} leave={go}>
+				{!data.checking && index}
+			</WorkRail>
 		);
 	const panel =
 		sheet?.mode === "new" && sheet.routeKey === routeKey
@@ -488,6 +483,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 								suspended={suspended}
 								mainLabel={mainLabel}
 								mode={sheet.mode}
+								promoted={sheet.promoted}
 								rules={book.rules}
 								change={writes.change}
 								onClose={close}

@@ -48,7 +48,10 @@ export interface RoomsOptions {
 	surface: string;
 	/** The mount, whose `avatars/` serves the pictures. */
 	mount: string;
-	directory: Pick<AgentDirectory, "agents" | "agent" | "groups" | "group">;
+	directory: Pick<
+		AgentDirectory,
+		"agents" | "agent" | "groups" | "group" | "isFixedEntry"
+	>;
 	team: Pick<AgentTeam, "coordinator">;
 	avatars: Pick<AvatarStudio, "url">;
 	threads: Pick<WebThreads, "get" | "list">;
@@ -265,6 +268,10 @@ export class Rooms {
 					avatar: this.avatarOf(agent),
 					character: characterOf(agent),
 					...(agent.name === coordinator ? { coordinator: true as const } : {}),
+					...(!isHelper(agent) &&
+						directory.isFixedEntry?.(agent.name) && {
+							fixedEntry: true as const,
+						}),
 					...(agent.parent
 						? {
 								helper: {

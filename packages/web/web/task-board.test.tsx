@@ -20,6 +20,7 @@ import {
 } from "../src/api-types.ts";
 import { App } from "./app.tsx";
 import { openPage, releaseDom, type TestPage } from "./dom.ts";
+import { taskShortcutCases } from "./fast-task.cases.ts";
 import { legacyCases } from "./legacy-navigation.cases.ts";
 import { api } from "./lib/api.ts";
 import { store } from "./lib/app-store.ts";
@@ -144,9 +145,7 @@ const button = (name: string) =>
 const click = (name: string) => page.click(button(name));
 const go = (key?: string) => page.act(() => navigate("tasks", key));
 const field = () =>
-	page.container.querySelector(
-		".task-composer textarea",
-	) as HTMLTextAreaElement | null;
+	page.container.querySelector<HTMLTextAreaElement>(".task-composer textarea");
 async function type(value: string, selector = ".task-composer textarea") {
 	const input = find(selector);
 	if (!input) throw new Error(`Missing ${selector}`);
@@ -289,7 +288,7 @@ const fixture = () => ({
 	gets,
 	button,
 	ready,
-	switchLogin: (name: string) => {
+	switchLogin(name: string) {
 		login = name;
 	},
 	task,
@@ -313,6 +312,7 @@ const fixture = () => ({
 	},
 });
 export type BoardFixture = ReturnType<typeof fixture>;
+taskShortcutCases(fixture, config);
 legacyCases(fixture, config);
 recoveryCases(fixture);
 stopCases(fixture);
@@ -590,17 +590,15 @@ test("menu writes ledger decisions with current revisions; reassignment uses onl
 		return json(next);
 	};
 	await boot("B");
-	const menu = async (name: string) => {
-		await click("Task actions");
-		await click(name);
-	};
+	const menu = (name: string) => click("Task actions").then(() => click(name));
 	await menu("Edit task");
 	await type("A title", "dialog input");
 	await click("Save");
 	await menu("Update progress");
 	await type("Review", "dialog textarea");
 	await click("Save");
-	await menu("Complete");
+	await click("Complete task");
+	await click("Reopen");
 	await menu("Archive");
 	await menu("Reopen");
 	await menu("Assign rule");
@@ -612,6 +610,7 @@ test("menu writes ledger decisions with current revisions; reassignment uses onl
 			{ kind: "edit", title: "A title", description: "Two pages" },
 			{ kind: "progress", text: "Review" },
 			{ kind: "complete" },
+			{ kind: "reopen" },
 			{ kind: "archive" },
 			{ kind: "reopen" },
 			{ kind: "assign", agent: "writer", handoff: "Selected only" },

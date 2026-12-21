@@ -18,7 +18,6 @@ import { RoomThreadsButton } from "./room-threads.tsx";
 import { Sheet } from "./sheet.tsx";
 import { Switch } from "./switch.tsx";
 import { WaitingButton } from "./waiting-button.tsx";
-import { WorkMenu } from "./work-menu.tsx";
 
 const YOLO_ID = "room-menu-yolo";
 const LONG_ID = "room-menu-long";
@@ -406,18 +405,8 @@ export function RoomMenu(props: {
 			onClose={props.onClose}
 			variant={primary ? "features" : "sheet"}
 		>
-			{primary ? (
-				<WorkMenu
-					key={String(props.open)}
-					items={primary}
-					room={props.room}
-					close={props.onClose}
-				>
-					{menu}
-				</WorkMenu>
-			) : (
-				menu
-			)}
+			{primary && <RoomThreadsButton room={props.room} />}
+			{menu}
 		</Sheet>
 	);
 }

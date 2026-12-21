@@ -280,8 +280,7 @@ test("a coordinator draft and reading position survive nested Files and another 
 	await shown("[data-mid]");
 	await writeDraft();
 	(await shown(".room-scroll")).scrollTop = 123;
-	await page.click(await shown('[aria-label="Room menu"]'));
-	await page.click(await shown('dialog[open] a[href="/app/workspace"]'));
+	await page.click(await shown('.work-shortcuts a[href="/app/workspace"]'));
 	await page.click(await shown(".ws-page a"));
 	await shown(".ws-head");
 	await go("settings");

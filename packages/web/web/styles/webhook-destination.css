@@ -1,0 +1,220 @@
+.hook-list > ul,
+.hook-list > p {
+	margin: 0;
+	padding: 0;
+}
+.hook-list > .card-head {
+	justify-content: space-between;
+}
+.hook-list .card-head strong {
+	overflow-wrap: anywhere;
+	min-width: 0;
+}
+.hook-bound > .card-head {
+	justify-content: start;
+}
+.hook-recipient:where(:has(.badge)) .meta {
+	flex-basis: 100%;
+}
+.hook-editor,
+.hook-panel,
+.hook-panel ul,
+.hook-choice,
+.hook-search,
+.hook-results,
+.hook-bound {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-3);
+	margin: 0;
+	padding: 0;
+	overflow-wrap: anywhere;
+}
+.hook-editor p,
+.hook-panel p,
+.hook-bound p {
+	margin: 0;
+}
+.hook-bound,
+.hook-choice {
+	padding: var(--space-3);
+	border: 1px solid var(--border);
+	background: var(--surface);
+	border-radius: var(--radius);
+	gap: var(--space-2);
+}
+.hook-bound {
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+}
+.hook-bound > .meta,
+.hook-bound > .card-head {
+	grid-column: 1 / -1;
+}
+.hook-recipient,
+.hook-notice {
+	border-radius: var(--radius-sm);
+	padding: var(--space-2) var(--space-3);
+	font-size: var(--text-sm);
+}
+.hook-recipient {
+	background: var(--surface-2);
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--space-1) var(--space-3);
+}
+.hook-notice {
+	background: var(--warn-soft);
+	color: var(--warn);
+}
+.hook-choice[data-selected="true"],
+.hook-results button[aria-pressed="true"] {
+	border-color: var(--accent);
+	box-shadow: inset 0 0 0 1px var(--accent);
+	background: var(--accent-soft);
+}
+.hook-entry,
+.hook-panel li {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+	gap: var(--space-2);
+	align-items: center;
+}
+.hook-choice label:not(.search-field) {
+	flex-direction: row;
+	align-items: center;
+	color: var(--text);
+	font-weight: var(--weight-medium);
+	cursor: pointer;
+	gap: var(--space-2);
+}
+.hook-choice label:not(.search-field) input {
+	flex: none;
+	margin: 0;
+}
+.hook-choice .select,
+.hook-entry select {
+	width: 100%;
+}
+.hook-short {
+	display: none;
+}
+.hook-search,
+.hook-results {
+	gap: var(--space-1);
+}
+.hook-results {
+	grid-auto-rows: max-content;
+	max-height: 10rem;
+	overflow-y: auto;
+	padding: var(--space-1);
+}
+.hook-results button.secondary {
+	justify-content: space-between;
+	text-align: start;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	min-height: 2.75rem;
+}
+.hook-results button.secondary[aria-pressed="true"] {
+	background: var(--surface);
+	border-color: var(--accent);
+}
+.hook-results button.secondary .badge {
+	flex: none;
+}
+.hook-results button.secondary > span:first-child,
+.hook-recipient > *,
+.hook-identity {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.hook-identity {
+	display: block;
+}
+.sheet:has(.hook-panel) > .sheet-head h2 {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.hook-editor > .actions {
+	position: sticky;
+	bottom: 0;
+	background: var(--surface);
+	padding-block: var(--space-2);
+}
+.hook-editor > .actions button {
+	min-width: 7rem;
+}
+.hook-editor .hook-leave {
+	grid-column: 1 / -1;
+}
+.hook-panel li {
+	grid-template-columns: minmax(0, 1fr) auto;
+}
+.hook-panel .actions {
+	justify-content: space-between;
+}
+@media (min-width: 720px) {
+	dialog.sheet:has(.hook-editor) {
+		width: min(42rem, calc(100vw - 4rem));
+		max-height: 94dvh;
+	}
+	dialog.sheet:has(.hook-panel) {
+		margin: 4rem 6vw auto auto;
+		max-height: calc(100dvh - 5rem);
+	}
+	.hook-choice > .meta,
+	.hook-choice > label:has(input[type="checkbox"]) {
+		margin-inline-start: 1.6rem;
+	}
+}
+@media (max-width: 719px) {
+	dialog.sheet:has(.hook-editor) {
+		max-height: 94dvh;
+	}
+	.hook-bound {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.hook-bound .actions,
+	.hook-editor .actions {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+	}
+	.hook-bound .actions {
+		grid-template-columns: 1.6fr 1fr;
+	}
+	.hook-panel button,
+	.hook-list > .card-head button,
+	.hook-editor .actions button,
+	.hook-bound .actions button {
+		min-height: 2.75rem;
+		min-width: 0;
+		white-space: normal;
+	}
+	.hook-choice select {
+		min-height: 2.75rem;
+		white-space: nowrap;
+	}
+	.hook-bound .hook-origin {
+		display: none;
+	}
+	.hook-choice label:not(.search-field) {
+		min-height: 2.25rem;
+	}
+	.hook-long {
+		display: none;
+	}
+	.hook-short {
+		display: inline;
+	}
+	.hook-recipient .meta {
+		flex-basis: 100%;
+	}
+	.hook-panel .actions button {
+		flex: auto;
+	}
+}
