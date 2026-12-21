@@ -56,6 +56,12 @@ export function currentScope(scope: HookScope) {
 		state.connects === scope.connects
 	);
 }
+/** Owner-pinned reads and writes can also answer 404 when the browser login changed. */
+export function hookAccessDenied(error: unknown) {
+	return (
+		error instanceof ApiFailure && [401, 403, 404].includes(error.status ?? 0)
+	);
+}
 const changed = signal();
 let revision = 0;
 export function reloadHooks() {

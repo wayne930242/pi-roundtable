@@ -6,7 +6,11 @@ import { translate as t } from "../lib/messages.ts";
 import { listedEntries } from "../lib/primary-chat.ts";
 import { navigate } from "../lib/router.ts";
 import { toast } from "../lib/toast.ts";
-import { beginHookSave } from "../lib/webhook-feedback.ts";
+import {
+	beginHookSave,
+	type HookReturn,
+	hookReturn,
+} from "../lib/webhook-feedback.ts";
 import {
 	currentScope,
 	type HookScope,
@@ -85,7 +89,7 @@ function usePages() {
 type Action =
 	| { kind: "create" }
 	| { kind: "edit" | "revoke"; id: string; target: string };
-function targetKey(d: HookDestination) {
+export function targetKey(d: HookDestination) {
 	return d.kind === "task" ? `task:${d.task.id}` : `entry:${d.entry.id}`;
 }
 function actionFor(kind: "edit" | "revoke", row: DeliveredHook): Action {
@@ -234,12 +238,28 @@ function Edit({
 			? initial.task
 			: undefined;
 	const active = useRef(false);
+	const focus = useRef<HookReturn>(undefined);
+	const panel = target && targetKey(target);
 	useLayoutEffect(() => {
 		active.current = true;
+		// Capture before showModal. A touch or Forward may not have focused a button.
+		const container = document.querySelector(
+			panel ? "dialog[open] .hook-panel" : ".hook-list",
+		);
+		const opener = document.activeElement;
+		const create = container?.querySelector<HTMLElement>(".actions > button");
+		focus.current ??= hookReturn(
+			opener instanceof HTMLButtonElement && container?.contains(opener)
+				? opener
+				: null,
+			panel
+				? { panel, create: create ? new WeakRef(create) : undefined }
+				: "page",
+		);
 		return () => {
 			active.current = false;
 		};
-	}, []);
+	}, [panel]);
 	return (
 		<WebhookDestinationDialog
 			owner
@@ -267,7 +287,12 @@ function Edit({
 					const made = await saveDestination(scope, selection, source);
 					report(
 						made
-							? { made, path: hookPath(selection), destination: true }
+							? {
+									made,
+									path: hookPath(selection),
+									destination: true,
+									focus: focus.current,
+								}
 							: { text: t("Webhook settings saved."), tone: "info" },
 					);
 				} catch (error) {

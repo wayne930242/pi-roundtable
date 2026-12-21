@@ -188,15 +188,15 @@ test("the round table ships as two lazy chunks: the WebGL scene stays small enou
 	const dir = mkdtempSync(join(tmpdir(), "web-console-table-"));
 	await buildPage(dir);
 	const scripts = readdirSync(dir).filter((name) => name.endsWith(".js"));
-	const only = (prefix: string) => {
-		const found = scripts.filter((name) => name.startsWith(prefix));
+	const only = (pattern: RegExp) => {
+		const found = scripts.filter((name) => pattern.test(name));
 		expect(found).toHaveLength(1);
 		return found[0] ?? "";
 	};
 	const gzipped = (name: string) =>
 		gzipSync(readFileSync(join(dir, name)), { level: 9 }).length;
-	expect(gzipped(only("chunk-table3d-"))).toBeLessThanOrEqual(160 * 1024);
-	expect(gzipped(only("chunk-table2d-"))).toBeLessThanOrEqual(5 * 1024);
+	expect(gzipped(only(/^chunk-table3d-/))).toBeLessThanOrEqual(160 * 1024);
+	expect(gzipped(only(/^chunk-table2d-/))).toBeLessThanOrEqual(5 * 1024);
 	for (const name of scripts) {
 		const carries = readFileSync(join(dir, name), "utf8").includes(
 			"WebGLRenderer",
@@ -205,7 +205,9 @@ test("the round table ships as two lazy chunks: the WebGL scene stays small enou
 	}
 	// The round table's own code is reached through the page's lazy imports only: its entry module is
 	// a chunk, and no other file carries the wrapper it builds.
-	const entry = only("chunk-entry-");
+	// Match the hash immediately after `entry` so `entry-schedules` cannot count as the table.
+	const entry = only(/^chunk-entry-[a-z0-9]{6,}\.js$/);
+	expect(readFileSync(join(dir, "index.html"), "utf8")).not.toContain(entry);
 	for (const name of scripts)
 		expect(
 			readFileSync(join(dir, name), "utf8").includes("rt-table-stage"),

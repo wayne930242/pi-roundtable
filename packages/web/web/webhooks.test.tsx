@@ -163,6 +163,22 @@ test("makes a webhook with an expiry and shows its URL once, with a copy button 
 	expect(page.container.textContent).not.toContain("SECRET-TOKEN");
 });
 
+test("the legacy name keeps keyboard focus during and after a refused save", async () => {
+	await show();
+	const field = document.querySelector<HTMLInputElement>("form input");
+	if (!field?.form) throw new Error("missing legacy name");
+	const pending = Promise.withResolvers<never>();
+	spyOn(webhooksApi, "create").mockImplementationOnce(() => pending.promise);
+	await setValue(field, "Build");
+	field.focus();
+	await page.act(() => field.form?.requestSubmit());
+	const focused = document.activeElement === field && !field.disabled;
+	await page.act(() => pending.reject(new ApiFailure("Refused")));
+	expect(page.container.textContent).toContain("Refused");
+	expect(focused).toBe(true);
+	expect(document.activeElement === field).toBe(true);
+});
+
 test("says why a webhook was not made", async () => {
 	await show();
 	const name = document.querySelector<HTMLInputElement>("form input");

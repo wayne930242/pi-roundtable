@@ -18,7 +18,7 @@ import {
 	useHookScope,
 } from "../lib/webhook-owner.ts";
 import { Icon } from "./icons.tsx";
-import { WebhookManagement } from "./webhook-management.tsx";
+import { targetKey, WebhookManagement } from "./webhook-management.tsx";
 import type { HookDestination, HookEntry } from "./webhook-recipient.tsx";
 import { useWebhookForward } from "./webhook-sheet.tsx";
 
@@ -116,6 +116,16 @@ function Control({
 				: (await listTarget(scope, target, signal)).length,
 	).data;
 	const forward = useWebhookForward(open ? true : undefined, setOpen);
+	// The old panel and its buttons disappear on reconnect. Mark the current way back in.
+	const destination = targetKey(target);
+	useLayoutEffect(() => {
+		const button = phone ? menu : anchor.current;
+		if (!button) return;
+		button.dataset.hookTrigger = destination;
+		return () => {
+			delete button.dataset.hookTrigger;
+		};
+	}, [destination, phone, menu]);
 	const wasOpen = useRef(false);
 	useImperativeHandle(trigger, () => () => setOpen(true), []);
 	useLayoutEffect(() => {

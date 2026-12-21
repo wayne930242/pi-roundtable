@@ -17,8 +17,12 @@ import { useConfig } from "../lib/config.ts";
 import { when } from "../lib/format.ts";
 import { translate as t } from "../lib/messages.ts";
 import { toast } from "../lib/toast.ts";
-import { beginHookSave } from "../lib/webhook-feedback.ts";
-import { currentScope, type HookScope } from "../lib/webhook-owner.ts";
+import { beginHookSave, hookReturn } from "../lib/webhook-feedback.ts";
+import {
+	currentScope,
+	type HookScope,
+	hookAccessDenied,
+} from "../lib/webhook-owner.ts";
 import { roomHookPath, roomWebhooks } from "../lib/webhooks-api.ts";
 import { Confirm } from "./confirm.tsx";
 import { Select, TextField } from "./fields.tsx";
@@ -107,17 +111,27 @@ export function WebhookRow(props: {
 	);
 }
 
+/** Only input and the submission lock may outlive a connection. Never keep the reply here. */
+export function useRoomDraft() {
+	const [name, setName] = useState("");
+	const [expiry, setExpiry] = useState("");
+	const [busy, setBusy] = useState(false);
+	const pending = useRef(false);
+	const nameId = useId();
+	return { nameId, name, setName, expiry, setExpiry, busy, setBusy, pending };
+}
+
 /** Makes a webhook of the knight's room: a name and an optional expiry. */
 export function WebhookForm(props: {
 	agent: string;
 	scope?: HookScope;
+	draft?: ReturnType<typeof useRoomDraft>;
 	onMade(made: CreatedWebhookView): void;
 }) {
-	const [name, setName] = useState("");
-	const [expiry, setExpiry] = useState("");
+	const local = useRoomDraft();
+	const { nameId, name, setName, expiry, setExpiry, busy, setBusy, pending } =
+		props.draft ?? local;
 	const [failure, setFailure] = useState<string>();
-	const [busy, setBusy] = useState(false);
-	const nameId = useId();
 	const expiryId = useId();
 	const active = useRef(false);
 	useLayoutEffect(() => {
@@ -126,27 +140,43 @@ export function WebhookForm(props: {
 			active.current = false;
 		};
 	}, []);
-	const create = async (event: SyntheticEvent) => {
+	const create = async (event: SyntheticEvent<HTMLFormElement>) => {
 		event.preventDefault();
+		if (pending.current || !name.trim()) return;
+		pending.current = true;
 		setBusy(true);
 		setFailure(undefined);
 		const { scope, agent } = props;
 		let report: ReturnType<typeof beginHookSave> | undefined;
 		try {
 			if (scope) report = beginHookSave(scope, active);
+			const focus =
+				scope &&
+				hookReturn(
+					event.currentTarget
+						.closest("details")
+						?.querySelector(".card-head button") ?? null,
+					props.draft ? { field: nameId } : "page",
+				);
 			const made = await roomWebhooks(scope).create(agent, {
 				name: name.trim(),
 				...(expiry ? { expiresInMinutes: Number(expiry) } : {}),
 			});
-			report?.({ made, path: roomHookPath(agent), destination: false });
-			if (scope && (!active.current || !currentScope(scope))) return;
+			report?.({ made, path: roomHookPath(agent), destination: false, focus });
 			setName("");
+			if (props.draft) setExpiry("");
+			if (scope && (!active.current || !currentScope(scope))) return;
 			props.onMade(made);
 		} catch (refused) {
+			if (props.draft && hookAccessDenied(refused)) {
+				setName("");
+				setExpiry("");
+			}
 			if (scope && (!active.current || !currentScope(scope)))
 				report?.({ text: messageOf(refused), tone: "danger" });
 			else setFailure(messageOf(refused));
 		} finally {
+			pending.current = false;
 			setBusy(false);
 		}
 	};
@@ -157,13 +187,19 @@ export function WebhookForm(props: {
 				<TextField
 					id={nameId}
 					value={name}
+					readOnly={props.scope && busy}
 					maxLength={80}
 					required
 					autoComplete="off"
 					onChange={(event) => setName(event.target.value)}
 				/>
 			</label>
-			<WebhookExpiry id={expiryId} value={expiry} change={setExpiry} />
+			<WebhookExpiry
+				id={expiryId}
+				value={expiry}
+				change={setExpiry}
+				disabled={props.scope && busy}
+			/>
 			{failure ? <Failure message={failure} /> : null}
 			<div className="actions">
 				<button type="submit" disabled={busy || !name.trim()}>
@@ -178,16 +214,19 @@ export function WebhookExpiry({
 	id,
 	value,
 	change,
+	disabled,
 }: {
 	id: string;
 	value: string;
 	change(value: string): void;
+	disabled?: boolean;
 }) {
 	return (
 		<label htmlFor={id}>
 			{t("Expires")}
 			<Select
 				id={id}
+				disabled={disabled}
 				value={value}
 				onChange={(event) => change(event.target.value)}
 			>
