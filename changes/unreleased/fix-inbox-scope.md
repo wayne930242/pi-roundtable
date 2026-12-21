@@ -1,8 +1,6 @@
 ---
-type: Fixed
-packages: [core]
+type: none
 ---
-If an assignee becomes a fixed entry before a conversation starts, pending task webhooks now wait for reassignment without logging repeated dispatch warnings.
-The new assignee receives the pending posts once.
-
-The `TaskLedger` webhook types now describe the calls available to plugins without exposing the host’s internal ledger and approval types.
+In the unreleased task workspace, if the assigned knight becomes a fixed entry before a conversation starts, pending webhook posts wait for reassignment without repeated dispatch warnings.
+The new knight receives each pending post once.
+The `TaskLedger` webhook signatures describe the same calls without exposing internal ledger and approval types.

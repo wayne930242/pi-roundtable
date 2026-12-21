@@ -43,13 +43,15 @@ export interface TaskLedger {
 				once?: boolean;
 				expiresInMinutes?: number | null;
 			}): Promise<{
-				webhook: Awaited<
-					ReturnType<
-						ReturnType<
-							NonNullable<ReturnType<TaskLedger["forOwner"]>["webhooks"]>
-						>["list"]
-					>
-				>["webhooks"][number];
+				webhook: {
+					id: string;
+					name: string;
+					once: boolean;
+					created: string;
+					createdBy: "owner";
+					expiresAt: string | null;
+					lastUsed: string | null;
+				};
 				token: string;
 			}>;
 			revoke(id: string): Promise<boolean>;
