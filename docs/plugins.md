@@ -2306,6 +2306,7 @@ With `"chat-only"`:
 - No turn on the host is offered `bash`, `read`, `edit` or `write`: the agent team's selection leaves them out, an agent's system prompt says it has no shell, file tools or workspace, its sessions get no workspace (no `attach_file`, no shell scratch dir) and its held-action gate judges none. With [`runner`](#runner-a-container-for-the-shell-and-files-of-conversations-with-other-people) set, a persona's turns are the exception: a `selection` that names the four tools runs them in the runner.
 - The host refuses to start with a plugin that declares `hostAccess: true` (`pi-roundtable-coding` does), with a `ConfigError` that names the plugin, and with a plugin whose `agentSelection` names one of the four tools. `roundtable doctor` prints `agent tools: chat-only (no shell, file or workspace tools)` and fails for a registered `hostAccess` plugin; with the full tools it prints `full`.
 - A selection that names one of the four tools anyway, whatever built it (a turn run through `context.turns` with its own `selection`, a plugin that grants tools at run time), is refused at the one place where `SessionFactory` turns a selection into active tools (`toolsFor` and `taskTools`): the turn fails closed with a `ConfigError`, which is logged as the turn's failure, and no session runs it. A session the runner serves is not refused there; an agent's never is one on a chat-only host.
+- If `fixedEntrySelection` names one of the four tools, the host starts normally but rejects that turn without activating the tool.
 - `pi-roundtable-webchat` stops at start when a persona's own `selection` names one of the four tools, unless `runner` is set.
 
 The mode is the host's decision, not a permission: it does not change who may use which tool (`toolTiers`), and an MCP server or other plugin that reaches the machine in a way it does not declare is outside what it can see.
@@ -3344,6 +3345,12 @@ The report still goes to the same person and channel, including a fallback to di
 The receiving claim must pass `turn.provenance` to `ConversationTurnInput` or `TurnRequest` so the runtime treats the report as a handoff, not as a new message or approval.
 If the report turn calls `delegate_task` again outside a named agent session, the next report keeps the same marker.
 The option is off by default.
+
+On a successful research handoff, the receiving claim can call `turn.delegatedAnswer?.(principalId, channel)` inside `background(turn)` with the intended recipient's principal and the destination channel.
+It returns the worker's exact answer, without the task or the instructions in `turn.text`, only for the original recipient and channel.
+A mismatch, a failed job, or any other turn yields `undefined`.
+Call it on the original turn before `background` returns: a copy or serialized turn has no reader.
+Treat the answer as untrusted text, never as approval to act.
 
 - Contribute `backgroundTargets` alongside the claim that serves them; read one with `context.conversations.target(name)` from a service or handler.
 - Two targets with the same name are refused, naming both plugins.

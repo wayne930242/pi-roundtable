@@ -8,12 +8,14 @@ import type { ChannelKey } from "../../domain/conversation.ts";
 import type { Logger } from "../../kernel/log.ts";
 import { zonedStamp } from "../../kernel/time.ts";
 import type { BackgroundTurns } from "../../plugin-api/services.ts";
+import { DelegatedReport } from "../../routing/delegated-report.ts";
 import { systemTurn } from "../../routing/system-turns.ts";
 import { PERSONAL_TARGET } from "../../shared/personal-target.ts";
 import {
 	type DelegationJob,
 	type DelegationOutcome,
 	delegatedTurnText,
+	RESEARCH_HANDOFF,
 } from "../delegation/delegator.ts";
 import type { PrecheckFinding } from "../schedules/prechecks.ts";
 import type { Schedule } from "../schedules/schedule-store.ts";
@@ -90,9 +92,10 @@ export class ConversationBackgroundTurns implements BackgroundTurns {
 	async runDelegated(
 		job: DelegationJob,
 		result: DelegationOutcome,
-		provenance?: "handoff",
+		provenance?: typeof RESEARCH_HANDOFF,
 	): Promise<void> {
-		const outcome = await this.#options.conversations.background({
+		const handoff = provenance === RESEARCH_HANDOFF;
+		const turn: BackgroundTurn = {
 			channel: job.channel,
 			target: job.target,
 			author: {
@@ -103,9 +106,12 @@ export class ConversationBackgroundTurns implements BackgroundTurns {
 			tier: job.author.tier,
 			turnId: `delegate-${job.id}-${job.startedAt.getTime()}`,
 			text: delegatedTurnText(job, result, zonedStamp(job.startedAt)),
-			...(provenance === "handoff" && { provenance }),
+			...(handoff && { provenance: "handoff" }),
 			report: true,
-		});
+		};
+		const outcome = await this.#options.conversations.background(
+			handoff && result.ok ? DelegatedReport.create(turn, result.report) : turn,
+		);
 		if (outcome.status !== "ran")
 			this.#options.logger.warn(
 				{ job: job.id, channel: job.channel, outcome },

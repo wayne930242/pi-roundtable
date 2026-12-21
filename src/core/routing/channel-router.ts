@@ -24,6 +24,7 @@ import { checkBackground, deliverScheduled } from "./background-speaker.ts";
 import type { ChannelQueue } from "./channel-queue.ts";
 import { recoverFresh, restartChannel } from "./channel-restart.ts";
 import { tellDeleted, tellEdited } from "./claim-events.ts";
+import { checkedTurn, DelegatedReport } from "./delegated-report.ts";
 import { ForwardJoin } from "./forward-join.ts";
 import { guardedMessage } from "./guarded-message.ts";
 import type { MessageObservers } from "./message-observers.ts";
@@ -398,6 +399,7 @@ export class ChannelRouter implements ConversationPort {
 	}
 
 	async #background(turn: BackgroundTurn): Promise<ScheduledOutcome> {
+		const report = DelegatedReport.take(turn);
 		if (this.#options.queue.closed) return stopping();
 		if (!this.#options.targets(turn.target))
 			return {
@@ -419,10 +421,12 @@ export class ChannelRouter implements ConversationPort {
 					return { status: "skipped", reason: runs.skipped };
 				await recoverFresh(this.#options, turn.channel, claim);
 				const { speaker } = runs;
-				const { approval } = turn;
-				if (approval === undefined)
-					return claim.background({ ...turn, speaker });
-				return deliverScheduled(turn, speaker, principals, owner, claim);
+				if (turn.approval !== undefined)
+					return deliverScheduled(turn, speaker, principals, owner, claim);
+				const admitted = checkedTurn(turn, speaker);
+				if (!report) return claim.background(admitted);
+				const deliver = claim.background.bind(claim);
+				return report(admitted, deliver, () => owner() === claim);
 			});
 		} catch (error) {
 			if (error instanceof HostStoppingError) return stopping();

@@ -15,6 +15,9 @@ import type {
 	DispatchThreads,
 } from "../../threads/dispatch-threads.ts";
 
+/** Internal only: neither tool arguments nor a plugin's extra string argument opt a job in. */
+export const RESEARCH_HANDOFF = Symbol("research handoff");
+
 export interface DelegationJob {
 	id: number;
 	/** Where the report comes back as a turn. */
@@ -51,7 +54,7 @@ export interface DelegatorOptions {
 	deliver: (
 		job: DelegationJob,
 		outcome: DelegationOutcome,
-		provenance?: "handoff",
+		provenance?: typeof RESEARCH_HANDOFF,
 	) => Promise<void>;
 	/** Each job's thread in its origin; without it every job reports in its channel only. */
 	threads?: Pick<DispatchThreads, "open">;
@@ -83,7 +86,7 @@ export class DefaultDelegator implements Delegator {
 	start(
 		request: DelegationRequest,
 		// Only the built-in tool supplies this, separate from the public request and returned job.
-		provenance?: "handoff",
+		provenance?: typeof RESEARCH_HANDOFF,
 	): DelegationJob {
 		if (this.#options.draining?.())
 			throw new DelegationError(new HostStoppingError().message);
@@ -144,7 +147,10 @@ export class DefaultDelegator implements Delegator {
 		await Promise.all([...this.#running.values()].map(({ done }) => done));
 	}
 
-	async #run(job: DelegationJob, provenance?: "handoff"): Promise<void> {
+	async #run(
+		job: DelegationJob,
+		provenance?: typeof RESEARCH_HANDOFF,
+	): Promise<void> {
 		const {
 			worker,
 			deliver,

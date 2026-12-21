@@ -10,6 +10,7 @@ import {
 } from "../identity/identity-service.ts";
 import { SYSTEM_PRINCIPAL } from "../identity/principal-store.ts";
 import type { Speaker } from "../identity/speakers.ts";
+import { checkedTurn } from "./delegated-report.ts";
 import { isSystemTurn } from "./system-turns.ts";
 
 type Binding = NonNullable<BackgroundTurn["approval"]>;
@@ -52,7 +53,10 @@ export async function deliverScheduled(
 	}
 	if (!approval || owner() !== claim || !claim.backgroundWithApproval)
 		return { status: "skipped", reason: "approval handler changed" } as const;
-	return claim.backgroundWithApproval({ ...turn, speaker, approval });
+	return claim.backgroundWithApproval({
+		...checkedTurn(turn, speaker),
+		approval,
+	});
 }
 
 /** Schedule precheck and queued dispatch must check the same capability, before any claim hook. */
@@ -95,9 +99,8 @@ export async function checkBackground(
 			skipped: "no matching conversation handles scheduled approvals here",
 		};
 	const refusal = claim?.backgroundRefusal?.({
-		...turn,
+		...checkedTurn(turn, runs.speaker),
 		...(approval !== undefined && { approval }),
-		speaker: runs.speaker,
 	});
 	return refusal === undefined ? runs : { skipped: refusal };
 }

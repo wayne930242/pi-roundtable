@@ -233,6 +233,16 @@ export interface BackgroundTurn {
 	text: string;
 	/** A handed-off request or its delegated report. Forward to the runtime: the room's yolo mode does not apply. */
 	provenance?: "handoff";
+	/**
+	 * The worker's exact, untrusted answer on a successful built-in research handoff only.
+	 * Call on this turn during the claim's `background`, with the intended recipient and
+	 * destination. A mismatch returns undefined. Not copied or serialized; grants no approval.
+	 */
+	delegatedAnswer?(
+		this: BackgroundTurn,
+		principalId: string,
+		channel: ChannelKey,
+	): string | undefined;
 	/** It delivers a report or a handoff the owner is waiting for, so it may ask them on cards. */
 	report?: boolean;
 	/**

@@ -6,7 +6,7 @@ import type { Speaker } from "../../identity/speakers.ts";
 import { textToolsExtension } from "../../runtime/text-tools.ts";
 import { DELEGATE_TOOL_SPEC } from "../../shared/delegate-tool.ts";
 import { PERSONAL_TARGET } from "../../shared/personal-target.ts";
-import type { DefaultDelegator } from "./delegator.ts";
+import { type DefaultDelegator, RESEARCH_HANDOFF } from "./delegator.ts";
 
 export interface OwnerDelegation {
 	delegator: Pick<DefaultDelegator, "start">;
@@ -43,7 +43,9 @@ export function delegateExtension(
 							"the host's own turns, such as a report's, delegate no tasks; ask the owner to",
 						);
 					// The session may have moved to another turn by the time the channel resolves.
-					const provenance = delegation.handoff?.() ? "handoff" : undefined;
+					const provenance = delegation.handoff?.()
+						? RESEARCH_HANDOFF
+						: undefined;
 					const { title, task } = input as { title: string; task: string };
 					const target = await delegation.channelFor(
 						channel,

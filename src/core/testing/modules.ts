@@ -5,7 +5,7 @@ import { discordAdminPlugin } from "../builtin/discord-admin.ts";
 import { type ModulesOptions, modulesPlugin } from "../builtin/modules.ts";
 import { skillsPlugin } from "../builtin/skills.ts";
 import { memoryPlugin } from "../builtin/stores.ts";
-import type { BackgroundTurn } from "../contract/channels.ts";
+import type { BackgroundTurn, ConversationPort } from "../contract/channels.ts";
 import type { ConversationRegistry } from "../conversations/conversation-registry.ts";
 import type { ChannelKey } from "../domain/conversation.ts";
 import type { IdentityService } from "../identity/identity-service.ts";
@@ -79,6 +79,8 @@ export async function setUpModules(
 		discord?: boolean;
 		/** Whether a plugin contributes the owner's background target, as the agent server does; default true. */
 		ownerTarget?: boolean;
+		/** Route each recorded report through a real queue and claim when supplied. */
+		background?: ConversationPort["background"];
 		/** Whether a claim owns a channel; by default the Discord channels are owned and no other. */
 		owns?: (channel: ChannelKey) => boolean;
 		/** Whether the claim owning a channel takes background turns; by default every owned channel's does. */
@@ -233,7 +235,7 @@ export async function setUpModules(
 			takesSystemReports: options.takesSystemReports ?? owns,
 			background: async (turn: BackgroundTurn) => {
 				record.reportTurns.push(turn);
-				return { status: "ran" };
+				return options.background?.(turn) ?? { status: "ran" };
 			},
 		},
 		surfaces,
