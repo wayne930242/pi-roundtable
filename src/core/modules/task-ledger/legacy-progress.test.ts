@@ -140,6 +140,26 @@ describeDb("draft handoff evidence across campaign upgrades", () => {
 			expect(await view.list({ query: "before speech" })).toEqual([]);
 		});
 
+	test("a draft campaign records both dispatches but only the opening sets a progress cutoff", async () => {
+		const h = await boot(crypto.randomUUID(), true);
+		const saved = await initial(h, "answered");
+		const id = must(saved.work?.initial).conversationId;
+		await h.book.change(saved, { kind: "progress", text: "after opening" });
+		expect((await (await h.open(id)).run("continue")).ok).toBe(true);
+		const rows =
+			await h.sql`SELECT m.role, r.progress_after FROM ledger_turn_requests r
+			LEFT JOIN ledger_messages m ON m.conversation_id=r.conversation_id
+			AND m.turn_id=r.dispatch_turn_id AND m.role <> 'assistant'
+			WHERE r.conversation_id=${id} ORDER BY r.admission`;
+		expect([...rows]).toEqual([
+			{ role: "handoff", progress_after: saved.version },
+			{ role: "user", progress_after: null },
+		]);
+		const { agent, channel, speaker } = must(h.runtime.turns[1]);
+		const view = h.ledger.forTurn({ agent, channel, speaker });
+		expect((await view.get(saved.id))?.progress).toBe("after opening");
+	});
+
 	test("an older successful standing repeat proves its exact manual handoff even if the initial attempt stopped", async () => {
 		const h = await boot(crypto.randomUUID(), true);
 		const saved = await initial(h, "published");
