@@ -6,7 +6,7 @@ import { rest } from "../testing/e-host.ts";
 import { boot, principal } from "../testing/task-runs-host.ts";
 
 describeDb("a task Webhook after an entry role change", () => {
-	test("reopens but does not start a successor for a fixed entry", async () => {
+	test("a fixed entry gets neither a successor nor a new idle turn; reassignment drains its unread posts", async () => {
 		const setup = {
 			team: crypto.randomUUID(),
 			database: requireDatabase(),
@@ -16,9 +16,18 @@ describeDb("a task Webhook after an entry role change", () => {
 			"x-task-principal": encodeURIComponent(principal("owner")),
 		};
 		const legacy = await boot(undefined, undefined, setup);
-		const retained: { id: string; path: string; name: string }[] = [];
+		const retained: {
+			id: string;
+			path: string;
+			name: string;
+			idle: boolean;
+		}[] = [];
 		try {
-			for (const name of ["guide", "scout"]) {
+			for (const [name, idle] of [
+				["guide", false],
+				["guide", true],
+				["scout", false],
+			] as const) {
 				const task = await legacy.book.create({
 					title: `Retained ${name}`,
 					assignee: name,
@@ -31,8 +40,18 @@ describeDb("a task Webhook after an entry role change", () => {
 				expect(created.status).toBe(201);
 				const path = new URL(((await created.json()) as { url: string }).url)
 					.pathname;
-				await legacy.book.change(task, { kind: "archive" });
-				retained.push({ id: task.id, path, name });
+				if (idle) {
+					const linked = await legacy.book.change(task, { kind: "newSession" });
+					const id = linked.sessions[0]?.conversationId;
+					if (!id) throw new Error("missing task link");
+					const handle = await legacy.team.taskConversation?.(
+						legacy.speaker,
+						legacy.book,
+						id,
+					);
+					expect((await handle?.run("Previous duty"))?.ok).toBe(true);
+				} else await legacy.book.change(task, { kind: "archive" });
+				retained.push({ id: task.id, path, name, idle });
 			}
 		} finally {
 			await legacy.stop();
@@ -45,9 +64,9 @@ describeDb("a task Webhook after an entry role change", () => {
 			await expect(
 				app.book.create({ assignee: "guide" }),
 			).rejects.toMatchObject({ code: "invalid" });
-			for (const { id, path, name } of retained) {
+			for (const { id, path, name, idle } of retained) {
 				expect(await app.book.get(id)).toMatchObject({
-					status: "archived",
+					status: idle ? "open" : "archived",
 					assignee: name,
 				});
 				const post = await fetch(`http://localhost${path}`, {
@@ -65,13 +84,24 @@ describeDb("a task Webhook after an entry role change", () => {
 			expect(app.turns.filter((t) => t.agent?.name === "scout")).toHaveLength(
 				1,
 			);
-			const pending = await rest(app, `tasks/${retained[0]?.id}/webhooks`, {
-				headers,
-			});
-			expect(await pending.json()).toMatchObject({ unread: 1 });
-			expect(
-				(await app.book.get(retained[0]?.id ?? ""))?.sessions,
-			).toHaveLength(0);
+			for (const { id, idle, name } of retained) {
+				if (name !== "guide") continue;
+				const path = `tasks/${id}/webhooks`;
+				expect(await (await rest(app, path, { headers })).json()).toMatchObject(
+					{ unread: 1 },
+				);
+				const task = await app.book.get(id);
+				if (!task) throw new Error("missing retained task");
+				expect(task.sessions).toHaveLength(idle ? 1 : 0);
+				await app.book.change(task, { kind: "assign", agent: "scout" });
+				const delivered = await until(async () =>
+					app.turns.find((t) => t.agent?.task?.taskId === id),
+				);
+				expect(delivered.agent?.name).toBe("scout");
+				expect(await (await rest(app, path, { headers })).json()).toMatchObject(
+					{ unread: 0 },
+				);
+			}
 		} finally {
 			await app.stop();
 		}

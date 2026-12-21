@@ -57,12 +57,17 @@ describeDb("task-target webhooks on the owner's HTTP listener", () => {
 		(await rest(app, route(id), pinned())).json();
 	const done = (id: string) =>
 		until(async () => {
+			// Wait for the main to leave too. An idle card alone can still be
+			// pinned by the last turn while its result is being returned.
+			if (((await list(id)) as { unread: number }).unread !== 0) return;
+			const [main] =
+				await sql`SELECT 1 FROM ledger_task_mains WHERE team_id=${team} AND task_id=${id}`;
+			if (main) return;
 			const cards = (await app.book.statusCards({ requests: true })).filter(
 				(c) => c.taskId === id,
 			);
 			return cards.some((c) => c.status === "idle") &&
-				cards.every((c) => !c.requestId) &&
-				((await list(id)) as { unread: number }).unread === 0
+				cards.every((c) => !c.requestId)
 				? cards
 				: undefined;
 		});
@@ -150,6 +155,76 @@ describeDb("task-target webhooks on the owner's HTTP listener", () => {
 		expect(turns[0]?.text).toContain("Review before starting");
 		expect(turns[1]?.text).toContain("start without approval");
 		expect(turns[1]?.provenance).toBe("handoff");
+		expect(turns[1]?.channel).toBe(turns[0]?.channel);
+	});
+
+	test("two sequential posts continue the idle conversation after each main has left", async () => {
+		const task = await app.book.change(
+			await app.book.create({ assignee: "scout" }),
+			{ kind: "newSession" },
+		);
+		const id = task.sessions[0]?.conversationId;
+		if (!id) throw new Error("missing task link");
+		const handle = await app.team.taskConversation?.(app.speaker, app.book, id);
+		expect((await handle?.run("Original context"))?.ok).toBe(true);
+		const { url } = await make(task.id);
+		const counts = [];
+		for (const report of ["report-one", "report-two"]) {
+			expect((await post(url, report)).status).toBe(204);
+			await done(task.id);
+			counts.push((await app.book.get(task.id))?.sessions.length);
+			expect(app.turns.at(-1)?.text).toContain(report);
+		}
+		expect(counts).toEqual([1, 1]);
+		expect(await app.book.get(task.id)).toEqual(task);
+		expect(
+			app.turns
+				.filter((t) => t.agent?.task?.taskId === task.id)
+				.map((t) => t.channel),
+		).toEqual([handle?.channel, handle?.channel, handle?.channel]);
+		expect((await app.book.history(id))?.messages.map((m) => m.role)).toEqual([
+			"user",
+			"assistant",
+			"handoff",
+			"assistant",
+			"handoff",
+			"assistant",
+		]);
+	});
+
+	test("a prepared link and an idle lease are not starts, and reassignment retires even a same-name main", async () => {
+		let task = await app.book.create({ assignee: "scout" });
+		const { url } = await make(task.id);
+		for (const start of [true, true, false]) {
+			task = await app.book.change(task, { kind: "newSession" });
+			const id = task.sessions.at(-1)?.conversationId;
+			if (!id) throw new Error("missing conversation");
+			if (start) {
+				const handle = await app.team.taskConversation?.(
+					app.speaker,
+					app.book,
+					id,
+				);
+				expect((await handle?.run("begin"))?.ok).toBe(true);
+			} else await (await app.book.startRun(id)).finish(1, "idle");
+		}
+		expect((await post(url, "newest started")).status).toBe(204);
+		await done(task.id);
+		expect(app.turns.at(-1)?.agent?.task?.conversationId).toBe(
+			task.sessions[1]?.conversationId,
+		);
+		for (const agent of ["guide", "scout"]) {
+			task = await app.book.change(task, { kind: "assign", agent });
+		}
+		expect((await post(url, "new assignment")).status).toBe(204);
+		await done(task.id);
+		const sessions = (await app.book.get(task.id))?.sessions;
+		expect(sessions).toHaveLength(4);
+		expect(sessions?.at(-1)).toMatchObject({
+			assignmentVersion: task.assignmentVersion,
+			conversationId: app.turns.at(-1)?.agent?.task?.conversationId,
+			agent: "scout",
+		});
 	});
 
 	test("working: concurrent posts are durable, never interrupt, and reach this exact main as handoff", async () => {
@@ -229,12 +304,20 @@ describeDb("task-target webhooks on the owner's HTTP listener", () => {
 		for (const input of inputs) expect(sent.split(input)).toHaveLength(2);
 	});
 
-	test("an ended main starts afresh on the same task after archive and completion", async () => {
+	test("archive and completion retire idle work even though reopening resets its card to idle", async () => {
 		const original = await app.book.change(
 			await app.book.create({ assignee: "guide" }),
 			{ kind: "newSession" },
 		);
 		const { id } = original;
+		const first = original.sessions[0]?.conversationId;
+		if (!first) throw new Error("missing task link");
+		const handle = await app.team.taskConversation?.(
+			app.speaker,
+			app.book,
+			first,
+		);
+		expect((await handle?.run("Original work"))?.ok).toBe(true);
 		const { url } = await make(id);
 		let current = original;
 		for (const kind of ["archive", "complete"] as const) {
