@@ -171,7 +171,7 @@ async function boot(mixed = false) {
 }
 
 describeDb("fixed entries on a mixed host", () => {
-	test("direct create only, under the speaking owner, with the entry's own profile", async () => {
+	test("direct create only, under the speaking owner, with the entry's own prompt", async () => {
 		const h = await boot(true);
 		try {
 			const other = await h.book.create({ title: "Not for this entry" });

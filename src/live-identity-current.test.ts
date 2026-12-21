@@ -1,26 +1,26 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
-import { OwnerDesk } from "../../../packages/web/src/app/desk.ts";
-import { answerCard } from "../../../packages/web/src/app/socket-cards.ts";
-import { createAuthenticator } from "../../../packages/web/src/auth/authenticator.ts";
-import { Gate } from "../../../packages/web/src/gate.ts";
-import { HostAccess } from "../../../packages/web/src/host/access.ts";
+import { OwnerDesk } from "../packages/web/src/app/desk.ts";
+import { answerCard } from "../packages/web/src/app/socket-cards.ts";
+import { createAuthenticator } from "../packages/web/src/auth/authenticator.ts";
+import { Gate } from "../packages/web/src/gate.ts";
+import { HostAccess } from "../packages/web/src/host/access.ts";
 import {
 	accessVisitors,
 	consoleVisitors,
-} from "../../../packages/web/src/visitors.ts";
-import { viewerOf, WebAppRegistry } from "../../../packages/web/src/web-app.ts";
-import { runMigrations } from "../db/migrations.ts";
-import { silentLogger } from "../kernel/log.ts";
-import { describeDb } from "../testing/database.ts";
+} from "../packages/web/src/visitors.ts";
+import { viewerOf, WebAppRegistry } from "../packages/web/src/web-app.ts";
+import { runMigrations } from "./core/db/migrations.ts";
+import { identityMigrations } from "./core/identity/identity-schema.ts";
+import { PgIdentityService } from "./core/identity/identity-service.ts";
+import { identityView } from "./core/identity/identity-view.ts";
+import { PgPrincipalStore } from "./core/identity/principal-store.ts";
+import { silentLogger } from "./core/kernel/log.ts";
+import { describeDb } from "./core/testing/database.ts";
 import {
 	type ScratchDatabase,
 	scratchDatabase,
-} from "../testing/fixture-database.ts";
-import { identityMigrations } from "./identity-schema.ts";
-import { PgIdentityService } from "./identity-service.ts";
-import { identityView } from "./identity-view.ts";
-import { PgPrincipalStore } from "./principal-store.ts";
+} from "./core/testing/fixture-database.ts";
 
 const actor = {
 	provider: "oidc:issuer",

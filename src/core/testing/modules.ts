@@ -5,6 +5,7 @@ import { discordAdminPlugin } from "../builtin/discord-admin.ts";
 import { type ModulesOptions, modulesPlugin } from "../builtin/modules.ts";
 import { skillsPlugin } from "../builtin/skills.ts";
 import { memoryPlugin } from "../builtin/stores.ts";
+import type { BackgroundTurn } from "../contract/channels.ts";
 import type { ConversationRegistry } from "../conversations/conversation-registry.ts";
 import type { ChannelKey } from "../domain/conversation.ts";
 import type { IdentityService } from "../identity/identity-service.ts";
@@ -45,8 +46,9 @@ import type { DispatchThreads } from "../threads/dispatch-threads.ts";
 export interface ModuleRecord {
 	/** Where each delegation job's thread opened. */
 	threadOrigins: (ChannelKey | undefined)[];
-	/** The channel each delegated report came back to. */
-	reportChannels: ChannelKey[];
+	/** The background turns handed to the conversation port, in delivery order. */
+	reportTurns: BackgroundTurn[];
+	readonly reportChannels: ChannelKey[];
 	/** How often anything asked the connection for the primary owner's messages, which the modules no longer read. */
 	ownerChannelAsked: number;
 	/** Whose direct channel was asked for, in order. */
@@ -92,7 +94,7 @@ export async function setUpModules(
 		 * Each principal's direct messages on the stand-in Discord provider, the host's only direct
 		 * channel; by default the owner's are `OWNER_CHANNEL`, and without Discord there is none.
 		 */
-		direct?: Readonly<Record<string, ChannelKey>>;
+		direct?: Readonly<Record<string, ChannelKey | Promise<ChannelKey>>>;
 		/**
 		 * Whether the stand-in provider reaches the network, read at each `reaches`, which throws
 		 * while it does not; `knows` answers from its records either way. Default always.
@@ -102,6 +104,8 @@ export async function setUpModules(
 		owners?: readonly Principal[];
 		/** The operator's tool tiers; by default none, so notify stays the owners'. */
 		toolTiers?: Readonly<Record<string, Tier>>;
+		/** Use the assembled modules plugin instead of building one here. */
+		plugin?: RoundtablePlugin;
 		/** The modules' options besides the test's own. */
 		modules?: Partial<ModulesOptions>;
 	} = {},
@@ -113,7 +117,10 @@ export async function setUpModules(
 }> {
 	const record: ModuleRecord = {
 		threadOrigins: [],
-		reportChannels: [],
+		reportTurns: [],
+		get reportChannels() {
+			return this.reportTurns.map((turn) => turn.channel);
+		},
 		ownerChannelAsked: 0,
 		directAsked: [],
 		notified: [],
@@ -138,21 +145,25 @@ export async function setUpModules(
 				},
 			]
 		: [];
-	const plugin = modulesPlugin({
-		owner: MODULES_OWNER,
-		assistant: "Assistant",
-		// SAFETY: a worker of the test's own replaces the one that would read the runtime.
-		modelRuntime: {} as ModelRuntime,
-		agentDir: "/tmp/agent",
-		dataDir: "/tmp/data",
-		delegation: {
-			model: { provider: "test", id: "worker" },
-			thinking: "low",
-			worker: { run: async () => "found it" },
-		},
-		...(options.errorReporter ? { errorReporter: options.errorReporter } : {}),
-		...options.modules,
-	});
+	const plugin =
+		options.plugin ??
+		modulesPlugin({
+			owner: MODULES_OWNER,
+			assistant: "Assistant",
+			// SAFETY: a worker of the test's own replaces the one that would read the runtime.
+			modelRuntime: {} as ModelRuntime,
+			agentDir: "/tmp/agent",
+			dataDir: "/tmp/data",
+			delegation: {
+				model: { provider: "test", id: "worker" },
+				thinking: "low",
+				worker: { run: async () => "found it" },
+			},
+			...(options.errorReporter
+				? { errorReporter: options.errorReporter }
+				: {}),
+			...options.modules,
+		});
 	const services = new ServiceRegistry([plugin]);
 	// SAFETY: the tools under test read no store; each stub is asked for nothing else.
 	services.preset(MEMORY, {} as MemoryStore);
@@ -220,8 +231,8 @@ export async function setUpModules(
 			owns,
 			takesBackground: options.takesBackground ?? owns,
 			takesSystemReports: options.takesSystemReports ?? owns,
-			background: async (turn: { channel: ChannelKey }) => {
-				record.reportChannels.push(turn.channel);
+			background: async (turn: BackgroundTurn) => {
+				record.reportTurns.push(turn);
 				return { status: "ran" };
 			},
 		},

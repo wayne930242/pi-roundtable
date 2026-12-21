@@ -1,21 +1,27 @@
 import { expect, jest, spyOn, test } from "bun:test";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
-import { OwnerDesk } from "../../../packages/web/src/app/desk.ts";
-import { answerCard } from "../../../packages/web/src/app/socket-cards.ts";
-import { Gate } from "../../../packages/web/src/gate.ts";
-import { HostAccess } from "../../../packages/web/src/host/access.ts";
-import { WebAppRegistry } from "../../../packages/web/src/web-app.ts";
-import { CARD_PREFIX, OwnerCards } from "../discord/owner-cards.ts";
-import { fakeChannel, json, press } from "../discord/owner-cards-fixture.ts";
-import { messages } from "../i18n/index.ts";
-import type { Speaker } from "../identity/speakers.ts";
+import { OwnerDesk } from "../packages/web/src/app/desk.ts";
+import { answerCard } from "../packages/web/src/app/socket-cards.ts";
+import { Gate } from "../packages/web/src/gate.ts";
+import { HostAccess } from "../packages/web/src/host/access.ts";
+import { WebAppRegistry } from "../packages/web/src/web-app.ts";
+import { CARD_PREFIX, OwnerCards } from "./core/discord/owner-cards.ts";
+import {
+	fakeChannel,
+	json,
+	press,
+} from "./core/discord/owner-cards-fixture.ts";
+import { messages } from "./core/i18n/index.ts";
+import type { Speaker } from "./core/identity/speakers.ts";
 import {
 	type ApprovedBy,
 	type PromptScope,
 	promptScope,
-} from "../interactions/prompts.ts";
-import { silentLogger } from "../kernel/log.ts";
-import { describeDb } from "../testing/database.ts";
+} from "./core/interactions/prompts.ts";
+import { silentLogger } from "./core/kernel/log.ts";
+import { ApprovalOperationStore } from "./core/runtime/approval-operation-store.ts";
+import { toolTiers } from "./core/runtime/tool-tiers.ts";
+import { describeDb } from "./core/testing/database.ts";
 import {
 	commitReplies,
 	managedFixture,
@@ -24,10 +30,8 @@ import {
 	required,
 	sam,
 	stop,
-} from "../testing/managed-fixture.ts";
-import { mapIdentity } from "../testing/map-identity.ts";
-import { ApprovalOperationStore } from "./approval-operation-store.ts";
-import { toolTiers } from "./tool-tiers.ts";
+} from "./core/testing/managed-fixture.ts";
+import { mapIdentity } from "./core/testing/map-identity.ts";
 
 const tool = "deliver_bundle";
 const items = ["a", "b"];

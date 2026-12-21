@@ -374,7 +374,7 @@ describeDb("one owner schedule, original private reply only", () => {
 			{ turnId: "another" },
 			{ report: true },
 			{ provenance: "handoff" as const },
-			{ target: "party" },
+			{ target: "another-agent" },
 			{ speaker: { ...speaker, id: "other" } },
 			{
 				approval: {

@@ -62,6 +62,9 @@ export interface DefineOverrides {
 	/** Explicitly supply schedule evidence to opted-in managed sources. Does not register
 	 * a source or change tool selection. Saves require a versioned precheck provider. */
 	scheduleApprovals?: { firings?: true; saves?: true };
+	/** Keep handoff provenance on built-in delegate_task reports outside named agent sessions.
+	 * Off by default. The receiving claim must forward the background turn's provenance. */
+	delegationHandoff?: true;
 	/** The model login the process shares; by default one is opened in the agent directory. */
 	modelRuntime?: ModelRuntime;
 	/**
@@ -397,6 +400,7 @@ export async function defineRoundtable(
 				agentDir: config.agentDir,
 				dataDir: config.dataDir,
 				delegation: config.delegation,
+				delegationHandoff: overrides.delegationHandoff,
 				perPrincipal: config.background.perPrincipal,
 				managedSaves: overrides.scheduleApprovals?.saves,
 				// A conversation's reports are the modules' to deliver.

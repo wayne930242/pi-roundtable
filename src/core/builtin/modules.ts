@@ -59,6 +59,7 @@ import { TASK_LEDGER } from "./task-ledger.ts";
 
 export interface ModulesOptions {
 	managedSaves?: true;
+	delegationHandoff?: true;
 	/**
 	 * Reports the process's own errors to a conversation, connected when the modules start; one
 	 * that reports to an agent is the agent server's to connect.
@@ -183,7 +184,8 @@ export function modulesPlugin(options: ModulesOptions): RoundtablePlugin {
 						thinking: options.delegation.thinking,
 					}),
 				targets: (name) => conversations.target(name),
-				deliver: (job, outcome) => background.runDelegated(job, outcome),
+				deliver: (job, outcome, provenance) =>
+					background.runDelegated(job, outcome, provenance),
 				...(threads ? { threads } : {}),
 				draining: () => queue.draining ?? queue.closed,
 				logger,
@@ -338,7 +340,14 @@ export function modulesPlugin(options: ModulesOptions): RoundtablePlugin {
 					fixed("delegate", (session) =>
 						offered(session, () =>
 							delegateExtension(
-								{ delegator, channelFor: delegateChannelFor },
+								{
+									delegator,
+									channelFor: delegateChannelFor,
+									handoff: () =>
+										options.delegationHandoff === true &&
+										!session.agent &&
+										session.provenance?.() === "handoff",
+								},
 								session.homeChannel,
 								session.turnChannel,
 								session.speaker,

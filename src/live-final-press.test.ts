@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
-import { OwnerDesk } from "../../../packages/web/src/app/desk.ts";
-import { answerCard } from "../../../packages/web/src/app/socket-cards.ts";
-import { Gate } from "../../../packages/web/src/gate.ts";
-import { HostAccess } from "../../../packages/web/src/host/access.ts";
-import { WebAppRegistry } from "../../../packages/web/src/web-app.ts";
-import type { Speaker } from "../identity/speakers.ts";
-import { silentLogger } from "../kernel/log.ts";
-import { describeDb } from "../testing/database.ts";
+import { OwnerDesk } from "../packages/web/src/app/desk.ts";
+import { answerCard } from "../packages/web/src/app/socket-cards.ts";
+import { Gate } from "../packages/web/src/gate.ts";
+import { HostAccess } from "../packages/web/src/host/access.ts";
+import { WebAppRegistry } from "../packages/web/src/web-app.ts";
+import type { Speaker } from "./core/identity/speakers.ts";
+import { silentLogger } from "./core/kernel/log.ts";
+import { describeDb } from "./core/testing/database.ts";
 import {
 	managedFixture,
 	owner,
@@ -15,7 +15,7 @@ import {
 	required,
 	sam,
 	stop,
-} from "../testing/managed-fixture.ts";
+} from "./core/testing/managed-fixture.ts";
 
 const login = (person: Speaker) => ({
 	who: {

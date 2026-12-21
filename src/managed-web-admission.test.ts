@@ -1,21 +1,25 @@
 import { expect, test } from "bun:test";
 import { tmpdir } from "node:os";
-import type { LiveAdmission } from "../../../packages/web/src/app/live-approval-access.ts";
-import { registerWebAdmissions } from "../../../packages/web/src/app/managed-admission.ts";
-import { createAuthenticator } from "../../../packages/web/src/auth/authenticator.ts";
-import { OidcLogin } from "../../../packages/web/src/auth/oidc.ts";
-import { WebSessions } from "../../../packages/web/src/auth/sessions.ts";
-import { Gate } from "../../../packages/web/src/gate.ts";
-import { checkAuth } from "../../../packages/web/src/options-auth.ts";
+import type { LiveAdmission } from "../packages/web/src/app/live-approval-access.ts";
+import { registerWebAdmissions } from "../packages/web/src/app/managed-admission.ts";
+import { createAuthenticator } from "../packages/web/src/auth/authenticator.ts";
+import { OidcLogin } from "../packages/web/src/auth/oidc.ts";
+import { WebSessions } from "../packages/web/src/auth/sessions.ts";
+import { Gate } from "../packages/web/src/gate.ts";
+import { checkAuth } from "../packages/web/src/options-auth.ts";
 import {
 	accessVisitors,
 	type LoginWatch,
-} from "../../../packages/web/src/visitors.ts";
-import { viewerOf, WebAppRegistry } from "../../../packages/web/src/web-app.ts";
-import { runMigrations } from "../db/migrations.ts";
-import { silentLogger } from "../kernel/log.ts";
-import type { ManagedAdmission } from "../plugin-api/managed-approvals.ts";
-import { describeDb } from "../testing/database.ts";
+} from "../packages/web/src/visitors.ts";
+import { viewerOf, WebAppRegistry } from "../packages/web/src/web-app.ts";
+import { runMigrations } from "./core/db/migrations.ts";
+import { identityMigrations } from "./core/identity/identity-schema.ts";
+import { PgIdentityService } from "./core/identity/identity-service.ts";
+import { identityView } from "./core/identity/identity-view.ts";
+import { PgPrincipalStore } from "./core/identity/principal-store.ts";
+import { silentLogger } from "./core/kernel/log.ts";
+import type { ManagedAdmission } from "./core/plugin-api/managed-approvals.ts";
+import { describeDb } from "./core/testing/database.ts";
 import {
 	managedFixture,
 	press,
@@ -23,11 +27,7 @@ import {
 	required,
 	sam,
 	stop,
-} from "../testing/managed-fixture.ts";
-import { identityMigrations } from "./identity-schema.ts";
-import { PgIdentityService } from "./identity-service.ts";
-import { identityView } from "./identity-view.ts";
-import { PgPrincipalStore } from "./principal-store.ts";
+} from "./core/testing/managed-fixture.ts";
 
 const surface = "board";
 const origin = "https://board.example.test";

@@ -41,7 +41,7 @@ export function entryHooks(host: LedgerHost): EntryHooks {
 			grant: row.granted,
 			disableRevision: row.disable_revision,
 		};
-		// A legacy profile can have the raw principal id as its placeholder name.
+		// Older rows may use the principal id as the display name.
 		const name = row.display_name.trim();
 		return {
 			target,

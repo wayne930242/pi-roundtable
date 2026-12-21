@@ -3331,6 +3331,14 @@ A turn naming the system principal (`SYSTEM_PRINCIPAL`) runs only when the host 
 A schedule stores its creator's principal as `createdById` and runs as them; a delegated task's report runs as the person whose turn delegated it.
 In a turn nobody is named for, the schedule and delegation tools refuse.
 
+To keep handoff provenance on research reports, call `defineRoundtable(config, { delegationHandoff: true })`.
+Outside named agent sessions, the built-in `delegate_task` then checks `session.provenance?.()` when called.
+If it returns `"handoff"`, the report's `BackgroundTurn` carries `provenance: "handoff"` whether the worker succeeds or fails.
+The report still goes to the same person and channel, including a fallback to direct messages.
+The receiving claim must pass `turn.provenance` to `ConversationTurnInput` or `TurnRequest` so the runtime treats the report as a handoff, not as a new message or approval.
+If the report turn calls `delegate_task` again outside a named agent session, the next report keeps the same marker.
+The option is off by default.
+
 - Contribute `backgroundTargets` alongside the claim that serves them; read one with `context.conversations.target(name)` from a service or handler.
 - Two targets with the same name are refused, naming both plugins.
 - The core's `modules` plugin contributes `PERSONAL_TARGET` (name `"owner"`, exported from the main entry; `OWNER_TARGET` is a deprecated alias) on every host, for every person's conversations whose claim answers background turns, such as the agents' and an app's owner conversation.

@@ -342,6 +342,12 @@ export function coding(options: CodingOptions) {
 											report,
 											direct,
 											standard,
+											{
+												...(turn.provenance
+													? { provenance: turn.provenance }
+													: {}),
+												hasAgent: !!turn.agent,
+											},
 										) ?? standard;
 									if (options.postChangeReport)
 										await options.postChangeReport(turn, text.post);

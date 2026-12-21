@@ -66,7 +66,7 @@ describe("core boundary", () => {
 		// A word starting with one of these names a concept the core must not know: a consumer's
 		// party channels, profile catalogue, connectors, or its web-research worker.
 		const concept = /(?<![a-z])(party|profile|connector|sol-?worker)/i;
-		// The only allowed lines are the agent panel's `/<root> profile` subcommand: a user-visible
+		// These files may name the agent panel's `/<root> profile` subcommand: a user-visible
 		// command of the agent server that shows an agent's own profile, not a consumer's catalogue.
 		const allowed: Record<string, string> = {
 			"src/core/discord/agent-commands.ts":
@@ -110,6 +110,12 @@ describe("core boundary", () => {
 				.split("\n")
 				.flatMap((text, index) => {
 					if (!concept.test(text)) return [];
+					// Docker Compose option, not a consumer catalogue.
+					if (
+						path === "src/core/modules/host-shell/shell-deletion.ts" &&
+						text.trim() === '"--profile",'
+					)
+						return [];
 					if (personProfiles.has(path) && !otherConcept.test(text)) return [];
 					if (path in allowed && panelCommand.test(text)) return [];
 					return [`${path}:${index + 1}: ${text.trim()}`];

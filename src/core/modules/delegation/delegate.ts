@@ -3,13 +3,15 @@ import type { ChannelKey } from "../../domain/conversation.ts";
 import { DelegationError } from "../../domain/errors.ts";
 import { SYSTEM_PRINCIPAL } from "../../identity/principal-store.ts";
 import type { Speaker } from "../../identity/speakers.ts";
-import type { Delegator } from "../../plugin-api/services.ts";
 import { textToolsExtension } from "../../runtime/text-tools.ts";
 import { DELEGATE_TOOL_SPEC } from "../../shared/delegate-tool.ts";
 import { PERSONAL_TARGET } from "../../shared/personal-target.ts";
+import type { DefaultDelegator } from "./delegator.ts";
 
 export interface OwnerDelegation {
-	delegator: Pick<Delegator, "start">;
+	delegator: Pick<DefaultDelegator, "start">;
+	/** Whether the running turn passes its handoff on to the report. */
+	handoff?: () => boolean;
 	/** The chat channel a conversation's reports go to, as for schedules, asked with the asker's principal. */
 	channelFor: (channel: ChannelKey, principalId: string) => Promise<ChannelKey>;
 }
@@ -40,24 +42,29 @@ export function delegateExtension(
 						throw new DelegationError(
 							"the host's own turns, such as a report's, delegate no tasks; ask the owner to",
 						);
+					// The session may have moved to another turn by the time the channel resolves.
+					const provenance = delegation.handoff?.() ? "handoff" : undefined;
 					const { title, task } = input as { title: string; task: string };
 					const target = await delegation.channelFor(
 						channel,
 						author.principalId,
 					);
-					const job = delegation.delegator.start({
-						channel: target,
-						origin,
-						target: PERSONAL_TARGET.name,
-						author: {
-							principalId: author.principalId,
-							id: author.id,
-							name: author.name,
-							tier: author.tier,
+					const job = delegation.delegator.start(
+						{
+							channel: target,
+							origin,
+							target: PERSONAL_TARGET.name,
+							author: {
+								principalId: author.principalId,
+								id: author.id,
+								name: author.name,
+								tier: author.tier,
+							},
+							title,
+							task,
 						},
-						title,
-						task,
-					});
+						provenance,
+					);
 					const where =
 						target === channel ? "here" : `in ${author.name}'s direct messages`;
 					return `Delegated as task #${job.id}; the report comes back ${where} as a new turn.`;

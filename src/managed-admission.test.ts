@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
-import { WebSessions } from "../../../packages/web/src/auth/sessions.ts";
-import { describeDb } from "../testing/database.ts";
+import { WebSessions } from "../packages/web/src/auth/sessions.ts";
+import { describeDb } from "./core/testing/database.ts";
 import {
 	managedFixture,
 	press,
 	requester,
 	required,
-} from "../testing/managed-fixture.ts";
+} from "./core/testing/managed-fixture.ts";
 
 describeDb("managed adapter lifetime", () => {
 	const make = managedFixture();

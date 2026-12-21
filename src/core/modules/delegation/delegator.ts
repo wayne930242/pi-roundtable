@@ -6,7 +6,10 @@ import type { Tier } from "../../identity/speakers.ts";
 import { HostStoppingError } from "../../kernel/errors.ts";
 import type { Logger } from "../../kernel/log.ts";
 import { timeZone } from "../../kernel/time.ts";
-import type { Delegator } from "../../plugin-api/services.ts";
+import type {
+	DelegationRequest,
+	Delegator,
+} from "../../plugin-api/services.ts";
 import type {
 	DispatchThread,
 	DispatchThreads,
@@ -45,7 +48,11 @@ export interface DelegatorOptions {
 	/** Resolves a job's target; an unknown one, or one without `delegation`, is refused with a DelegationError. */
 	targets(name: string): BackgroundTarget | undefined;
 	/** Posts the finished job back in its channel; never rejects. */
-	deliver: (job: DelegationJob, outcome: DelegationOutcome) => Promise<void>;
+	deliver: (
+		job: DelegationJob,
+		outcome: DelegationOutcome,
+		provenance?: "handoff",
+	) => Promise<void>;
 	/** Each job's thread in its origin; without it every job reports in its channel only. */
 	threads?: Pick<DispatchThreads, "open">;
 	logger: Logger;
@@ -74,7 +81,9 @@ export class DefaultDelegator implements Delegator {
 
 	/** Starts a job and returns at once; throws DelegationError on bad input or a full channel. */
 	start(
-		request: Omit<DelegationJob, "id" | "startedAt" | "thread">,
+		request: DelegationRequest,
+		// Only the built-in tool supplies this, separate from the public request and returned job.
+		provenance?: "handoff",
 	): DelegationJob {
 		if (this.#options.draining?.())
 			throw new DelegationError(new HostStoppingError().message);
@@ -118,7 +127,9 @@ export class DefaultDelegator implements Delegator {
 			id: this.#nextId++,
 			startedAt: new Date(),
 		};
-		const done = this.#run(job).finally(() => this.#running.delete(job.id));
+		const done = this.#run(job, provenance).finally(() =>
+			this.#running.delete(job.id),
+		);
 		this.#running.set(job.id, { job, done });
 		return job;
 	}
@@ -133,7 +144,7 @@ export class DefaultDelegator implements Delegator {
 		await Promise.all([...this.#running.values()].map(({ done }) => done));
 	}
 
-	async #run(job: DelegationJob): Promise<void> {
+	async #run(job: DelegationJob, provenance?: "handoff"): Promise<void> {
 		const {
 			worker,
 			deliver,
@@ -176,7 +187,7 @@ export class DefaultDelegator implements Delegator {
 				? messages().delegationDone(outcome.report)
 				: messages().delegationFailed(outcome.error),
 		);
-		await deliver(job, outcome).catch((error: unknown) =>
+		await deliver(job, outcome, provenance).catch((error: unknown) =>
 			logger.error({ job: job.id, err: error }, "delegated report not posted"),
 		);
 	}

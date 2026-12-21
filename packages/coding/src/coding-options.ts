@@ -55,12 +55,14 @@ export interface CodingPresentation {
 	): string;
 	/**
 	 * Separate the owner's posted record from the model's shipping instructions. `defaults` is the
-	 * package's own pair, so a hook can append to either.
+	 * package's own pair, so a hook can append to either. `context` describes the calling
+	 * turn for wording only; it grants no permission.
 	 */
 	changeReport?(
 		report: ChangeReport,
 		direct: boolean,
 		defaults: { post: string; result: string },
+		context?: { readonly provenance?: "handoff"; readonly hasAgent: boolean },
 	): { post: string; result: string };
 	/** The repo_task result for a started task; `defaultText` is the package's, which names `repo_task_cancel`. */
 	taskStarted?(

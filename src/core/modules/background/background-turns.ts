@@ -90,6 +90,7 @@ export class ConversationBackgroundTurns implements BackgroundTurns {
 	async runDelegated(
 		job: DelegationJob,
 		result: DelegationOutcome,
+		provenance?: "handoff",
 	): Promise<void> {
 		const outcome = await this.#options.conversations.background({
 			channel: job.channel,
@@ -102,6 +103,7 @@ export class ConversationBackgroundTurns implements BackgroundTurns {
 			tier: job.author.tier,
 			turnId: `delegate-${job.id}-${job.startedAt.getTime()}`,
 			text: delegatedTurnText(job, result, zonedStamp(job.startedAt)),
+			...(provenance === "handoff" && { provenance }),
 			report: true,
 		});
 		if (outcome.status !== "ran")

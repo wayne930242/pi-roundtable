@@ -231,7 +231,7 @@ export interface BackgroundTurn {
 		readonly occasion: ManagedOccasion & { kind: "schedule" };
 	};
 	text: string;
-	/** A person's inbox request. Pass this on to the runtime: the room's yolo mode does not apply. */
+	/** A handed-off request or its delegated report. Forward to the runtime: the room's yolo mode does not apply. */
 	provenance?: "handoff";
 	/** It delivers a report or a handoff the owner is waiting for, so it may ask them on cards. */
 	report?: boolean;
