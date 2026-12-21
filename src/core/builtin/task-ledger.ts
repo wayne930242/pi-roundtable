@@ -10,6 +10,7 @@ import { approvalStatus } from "../modules/task-ledger/approval-status.ts";
 import { archiveHeartbeat } from "../modules/task-ledger/heartbeat.ts";
 import { historyMigration } from "../modules/task-ledger/history-schema.ts";
 import {
+	inboxDispatchedMigration,
 	inboxMigration,
 	legacyDispatchMigration,
 } from "../modules/task-ledger/inbox-schema.ts";
@@ -88,6 +89,7 @@ export function taskLedger({
 			approvalOriginsMigration,
 			inboxMigration,
 			legacyDispatchMigration,
+			inboxDispatchedMigration,
 		],
 		requires: autoArchive ? [AGENTS, IDENTITY, SCHEDULES] : [AGENTS, IDENTITY],
 		provides: [TASK_LEDGER],

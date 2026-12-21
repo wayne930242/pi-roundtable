@@ -48,3 +48,11 @@ export const inboxMigration: Migration = {
 		)`;
 	},
 };
+
+export const inboxDispatchedMigration: Migration = {
+	name: "task-inbox-dispatched",
+	async up(sql) {
+		await sql`CREATE INDEX IF NOT EXISTS ledger_task_inbox_dispatched
+			ON ledger_task_inbox(dispatched) WHERE dispatched IS NOT NULL`;
+	},
+};

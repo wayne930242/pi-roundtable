@@ -68,6 +68,7 @@
 		"task-ledger/task-approval-origins",
 		"task-ledger/task-inbox",
 		"task-ledger/legacy-dispatch-turn",
+		"task-ledger/task-inbox-dispatched",
 		"coding/settings",
 		"line/inbox",
 		"line/messages",

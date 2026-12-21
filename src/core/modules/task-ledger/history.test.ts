@@ -71,6 +71,9 @@ async function boot(team: string, formerIds: string[] = []) {
 		const bo = await identity.speakerFor("bo");
 		const home = agentRoomKey("desk", "scribe");
 		return {
+			runtime: server.runtime,
+			sql: host.context.database(),
+			incoming: ledger.incoming,
 			owner: ledger.forOwner(ada),
 			other: ledger.forOwner(bo),
 			coordinator: ledger.forTurn({
@@ -199,6 +202,83 @@ describeDb("task workspace history", () => {
 			const preview = task?.sessions[0]?.preview;
 			expect(preview?.text).toBe(text.slice(0, 160));
 			expect(preview).not.toHaveProperty("webhookName");
+		}
+	});
+
+	test("only the owner sees the hook on the exact handoff spent by a dispatch", async () => {
+		await h.stop();
+		try {
+			h = await boot(crypto.randomUUID());
+			// A failed reply leaves the delivered handoff as the latest line.
+			h.runtime.runTurn = async () => ({
+				ok: false,
+				error: new Error("offline"),
+			});
+			const { sql, owner, coordinator } = h;
+			const task = await owner.create({ assignee: "scout" });
+			async function hook(taskId: string, name: string) {
+				const hooks = owner.webhooks?.({
+					taskId,
+					checkSession: async () => true,
+					veto: () => false,
+				});
+				if (!hooks) throw new Error("missing webhooks");
+				return hooks.create({ name });
+			}
+			const { webhook, token } = await hook(task.id, "Reports");
+			const accept = await h.incoming?.(webhook.id, token);
+			expect(await accept?.("Build ready")).toBe(true);
+			const deadline = Date.now() + 3000;
+			for (;;) {
+				const [spent] = await sql`SELECT 1 FROM ledger_task_inbox i
+					JOIN ledger_turn_requests r ON r.lease=i.dispatched
+					WHERE i.hook_id=${webhook.id} AND NOT r.pending`;
+				if (spent) break;
+				if (Date.now() >= deadline) throw new Error("dispatch did not settle");
+				await Bun.sleep(10);
+			}
+			const current = await owner.get(task.id);
+			if (!current) throw new Error("missing task");
+			const session = latest(current);
+			const id = session.conversationId;
+			const input = (await owner.history(id))?.messages.at(-1);
+			if (input?.role !== "handoff") throw new Error("missing delivery");
+			async function preview(view: TaskLedgerView, conversation = id) {
+				const rows = await view.list({ previews: true });
+				const line = rows
+					.find((row) => row.id === task.id)
+					?.sessions.find((s) => s.conversationId === conversation)?.preview;
+				expect(line?.text).toBe(input?.text.slice(0, 160));
+				return line;
+			}
+			expect(await preview(owner)).toHaveProperty("webhookName", "Reports");
+			expect(await preview(coordinator)).not.toHaveProperty("webhookName");
+
+			// Keep the receipt and message identical except for one match at a time.
+			await sql`UPDATE ledger_messages SET role='user' WHERE conversation_id=${id}`;
+			expect(await preview(owner)).not.toHaveProperty("webhookName");
+			await sql`UPDATE ledger_messages SET role='handoff' WHERE conversation_id=${id}`;
+			const foreign = await hook((await owner.create()).id, "Other task");
+			await sql`UPDATE ledger_task_inbox SET hook_id=${foreign.webhook.id} WHERE hook_id=${webhook.id}`;
+			expect(await preview(owner)).not.toHaveProperty("webhookName");
+			await sql`UPDATE ledger_task_inbox SET hook_id=${webhook.id} WHERE hook_id=${foreign.webhook.id}`;
+			expect(await preview(owner)).toHaveProperty("webhookName", "Reports");
+
+			const write = writer(owner);
+			const other = latest(await owner.change(current, { kind: "newSession" }));
+			await write({
+				...request(other, input.text),
+				role: "handoff",
+				turnId: input.turnId,
+			});
+			expect(await preview(owner, other.conversationId)).not.toHaveProperty(
+				"webhookName",
+			);
+			await write({ ...request(session, input.text), role: "handoff" });
+			expect(await preview(owner)).not.toHaveProperty("webhookName");
+		} finally {
+			await h.stop();
+			h = await boot(crypto.randomUUID());
 		}
 	});
 
