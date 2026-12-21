@@ -83,10 +83,10 @@ export async function managedWeb(enabled = true, extras: Extras = {}) {
 		let running = true;
 		return {
 			...app,
-			async restart() {
+			async restart(fixedEntry?: string) {
 				await app.close();
 				running = false;
-				app = await boot(enabled, dataDir, url.href, extras);
+				app = await boot(enabled, dataDir, url.href, extras, fixedEntry);
 				running = true;
 				return app;
 			},
@@ -110,6 +110,7 @@ async function boot(
 	dataDir: string,
 	url: string,
 	extras: Extras,
+	fixedEntry?: string,
 ) {
 	writeFileSync(join(dataDir, "index.html"), "<html>app</html>");
 	const modelRuntime = await ModelRuntime.create({
@@ -226,6 +227,7 @@ async function boot(
 			},
 			agents: ["finch", "robin"].map((name) => ({
 				name,
+				...(name === fixedEntry && { fixedEntry: true }),
 				displayName: name,
 				prompt: "You deliver letters.",
 			})),

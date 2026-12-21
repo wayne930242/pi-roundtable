@@ -217,7 +217,10 @@ export interface TasksView {
 	/** Owner boards, single-item controls and completed record lookup. */
 	todos?: true;
 	tasks: TaskSummaryView[];
+	/** The only candidates for new assignments or starts, including on older clients. */
 	rules: TaskRuleView[];
+	/** Active knights for existing work. Omitted when identical to rules or on older hosts. */
+	directory?: TaskRuleView[];
 	/** GET tasks with limit or cursor only. Repeat query, status and previews on each page. */
 	more?: boolean;
 	cursor?: string;
@@ -311,6 +314,9 @@ export interface TaskStopView {
 /** GET …/history?after=<next>&limit=25. Files download from …/files/:id under this same session. */
 export interface TaskHistoryView {
 	session: TaskSessionView;
+	/** The knight is now a fixed entry and this link has no record of dispatch.
+	 * A message left by a cancelled request alone does not count. */
+	requiresReassignment?: true;
 	/** This link requires an explicit campaign choice. The receipt has its own authorized route. */
 	campaignClosed?: true;
 	messages: {

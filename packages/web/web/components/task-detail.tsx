@@ -82,6 +82,7 @@ function TaskHeader({
 					{branch}
 					{view.task.status === "open" &&
 						allowsNewConversation(selected, history) &&
+						!view.task.fixedAssignee &&
 						!requiresWorkStart(view.task) &&
 						view.current.length > 0 &&
 						(!selected || view.current.includes(selected)) && (
@@ -294,7 +295,13 @@ export function TaskDetail(props: DetailProps) {
 		selected &&
 		current.includes(selected) &&
 		!selected.readOnly;
-	const canSend = writable && (!closed || (editable && !!props.closedFooter));
+	const unstarted =
+		history &&
+		"messages" in history &&
+		(history.requiresReassignment ||
+			(task.fixedAssignee && !history.messages.length));
+	const canSend =
+		writable && !unstarted && (!closed || (editable && !!props.closedFooter));
 	const fresh =
 		editable && !requiresWorkStart(task) && !current.length && !selected;
 	const preparing = props.busy?.has(`prepare:${task.id}`) ?? false;
@@ -309,6 +316,12 @@ export function TaskDetail(props: DetailProps) {
 		!history.messages.length &&
 		!requiresWorkStart(task) &&
 		!running;
+	const reassign =
+		editable &&
+		(task.fixedAssignee || unstarted) &&
+		(!task.work || task.work.initial) &&
+		(fresh || (writable && unstarted && !running));
+	const start = task.assignee && !reassign;
 	const target = { taskId: task.id, assignmentVersion: task.assignmentVersion };
 	return (
 		<section className="task-detail" aria-label={view.title}>
@@ -383,20 +396,22 @@ export function TaskDetail(props: DetailProps) {
 						{t("Current assignment")}
 					</button>
 				)}
-				{(fresh || empty) && (!task.assignee || canStart(task)) && (
+				{reassign && <p>{t("Assign another knight before starting work.")}</p>}
+				{(reassign ||
+					((fresh || empty) && (!task.assignee || canStart(task)))) && (
 					<button
 						type="button"
 						className="task-start"
 						disabled={preparing}
 						onClick={() =>
 							onAction({
-								kind: task.assignee ? "start" : "assign",
+								kind: start ? "start" : "assign",
 								...target,
 								...(selected && { target: targetOf(selected) }),
 							})
 						}
 					>
-						{task.assignee ? t("Start knight") : t("Assign rule")}
+						{start ? t("Start knight") : t("Assign rule")}
 					</button>
 				)}
 				<ConversationList
@@ -475,7 +490,7 @@ export function TaskDetail(props: DetailProps) {
 						reopen={!editable}
 					/>
 				))}
-			{fresh && task.assignee && live && (
+			{fresh && start && live && (
 				<TaskComposer chat={target} draft={draft} disabled={preparing} />
 			)}
 		</section>

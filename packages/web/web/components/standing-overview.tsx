@@ -212,7 +212,7 @@ function StandingOverview(props: Props) {
 	const current = unavailable ? undefined : view;
 	const changed = !!current && !confirmedAssignment(task, current);
 	const offerStart =
-		first || (task.assignee && (task.work ? !changed : canStart(task)));
+		first || (knight.assignable && (task.work ? !changed : canStart(task)));
 	const controls = current && writes.standing;
 	const busy = ["opening", "prepare", "task", "schedule"].some((kind) =>
 		writes.busy.has(`${kind}:${id}`),
@@ -353,11 +353,13 @@ function StandingOverview(props: Props) {
 				<footer className="standing-footer">
 					<small>
 						<Icon name="moon" size={16} />
-						{first
-							? t("Review the handoff before the first manual start.")
-							: t(
-									"Viewing does not wake the knight. A manual start opens a new campaign.",
-								)}
+						{task.assignee && !knight.assignable
+							? t("Assign another knight before starting a new campaign.")
+							: first
+								? t("Review the handoff before the first manual start.")
+								: t(
+										"Viewing does not wake the knight. A manual start opens a new campaign.",
+									)}
 					</small>
 					{!!current.schedules.length && (
 						<button
@@ -377,7 +379,11 @@ function StandingOverview(props: Props) {
 							disabled={busy}
 							onClick={start}
 						>
-							{current.nextRun ? t("Start a campaign") : t("Continue manually")}
+							{first && task.assignee && !knight.assignable
+								? t("Edit task")
+								: current.nextRun
+									? t("Start a campaign")
+									: t("Continue manually")}
 						</button>
 					)}
 				</footer>

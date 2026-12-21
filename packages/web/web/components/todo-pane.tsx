@@ -48,15 +48,7 @@ function StopTurn({ writes }: { writes: Writes }) {
 	);
 }
 
-function Composer({
-	item,
-	writes,
-	available,
-}: {
-	item: TaskTodoView;
-	writes: Writes;
-	available: boolean;
-}) {
+function Composer({ item, writes }: { item: TaskTodoView; writes: Writes }) {
 	const knight = useKnight(item.assignee);
 	const { draft, turn, busy } = writes;
 	const text = draft?.assignment === item.assignmentVersion ? draft.text : "";
@@ -67,6 +59,8 @@ function Composer({
 				<p role="alert">
 					{t("The turn may still be running. Stop it before starting again.")}
 				</p>
+			) : !turn && !knight.assignable ? (
+				<p>{t("Assign another knight before starting work.")}</p>
 			) : (
 				<p>
 					<Icon name="moon" size={17} />
@@ -120,7 +114,7 @@ function Composer({
 					<button
 						type="button"
 						key={JSON.stringify([item.id, item.version, item.assignee])}
-						disabled={busy || !available}
+						disabled={busy || !knight.assignable}
 						onClick={() => void writes.start(item)}
 					>
 						<Icon name="bolt" size={16} />
@@ -181,8 +175,6 @@ function ItemPane({
 		task.status === "open" &&
 		(link.kind === "standing" ||
 			(record && !record.closed && canAsk(task, record)));
-	const available =
-		context?.rules.some((r) => r.name === item?.assignee) ?? false;
 	return (
 		<section className="task-detail campaign-thread todo-detail">
 			<header className="campaign-header">
@@ -323,7 +315,7 @@ function ItemPane({
 						)}
 					</div>
 					{writable ? (
-						<Composer item={item} writes={writes} available={available} />
+						<Composer item={item} writes={writes} />
 					) : (
 						<footer className="task-footer todo-footer">
 							<p>{t("Read-only")}</p>

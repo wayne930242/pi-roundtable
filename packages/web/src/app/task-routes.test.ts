@@ -17,6 +17,8 @@ async function boot({
 	openCoordinator = true,
 	ledger = true,
 	mixed = false,
+	team = crypto.randomUUID(),
+	campaigns = false,
 } = {}) {
 	const dataDir = mkdtempSync(join(tmpdir(), "web-tasks-"));
 	const socket = join(dataDir, "app.sock");
@@ -32,9 +34,10 @@ async function boot({
 	};
 	const host = await testHost({
 		discord: false,
+		isolatedTodos: campaigns,
 		config: {
 			dataDir,
-			team: { id: crypto.randomUUID() },
+			team: { id: team },
 			http: { publicUrl: ORIGIN, socketPath: socket },
 			access: {
 				owners: ["owner", "other", "gated", "switching"].map((name) => ({
@@ -55,7 +58,7 @@ async function boot({
 			coordinator: "guide",
 		},
 		plugins: [
-			...(ledger ? [taskLedger()] : []),
+			...(ledger ? [taskLedger({ campaigns })] : []),
 			webConsole({
 				dataDir,
 				assetDir,
@@ -454,6 +457,197 @@ describeDb("task metadata in the owner app", () => {
 });
 
 describeDb("mixed host assignment targets", () => {
+	test("opt-in preserves the owner's directory and existing work, not new destinations", async () => {
+		const team = crypto.randomUUID();
+		const headers = { "x-task-principal": principal("owner") };
+		const legacy = await boot({ team, campaigns: true });
+		async function seed() {
+			await until(
+				async () =>
+					legacy.services.get(AGENTS).directory.agent("retired")?.character,
+			);
+			const { rules } = (await (
+				await rest(legacy, "tasks")
+			).json()) as TasksView;
+			const book = legacy.services
+				.get(TASK_LEDGER)
+				.forOwner(
+					await legacy.services.get(IDENTITY).speakerFor(principal("owner")),
+				);
+			const task = await book.change(
+				await book.create({ title: "Original brief", assignee: "retired" }),
+				{ kind: "newSession" },
+			);
+			const cid = task.sessions[0]?.conversationId;
+			if (!cid) throw new Error("missing session");
+			const path = `tasks/${task.id}`;
+			const send = `${path}/sessions/${cid}/send`;
+			const revision = {
+				version: task.version,
+				assignmentVersion: task.assignmentVersion,
+			};
+			expect(
+				(
+					await rest(legacy, send, {
+						headers,
+						...post({ ...revision, text: "First" }),
+					})
+				).status,
+			).toBe(200);
+			const item = await book.createTodo?.({
+				conversationId: cid,
+				title: "Verify",
+				assignee: "guide",
+			});
+			if (!item) throw new Error("missing to-do");
+			const board = `${path}/campaigns/${cid}/todos`;
+			const detail = await (await rest(legacy, path, { headers })).json();
+			const draft = await book.create({
+				work: {},
+				assignee: "retired",
+				description: "Saved handoff",
+			});
+			const blank = await book.create({ assignee: "retired" });
+			const ready = await book.change(
+				await book.create({ assignee: "retired", title: "Prepared" }),
+				{ kind: "newSession" },
+			);
+			const saved = { draft, blank, ready };
+			return { rules, path, detail, send, revision, item, board, saved };
+		}
+		const prior = await seed().finally(() => legacy.stop());
+		const app = await boot({ team, campaigns: true, mixed: true });
+		try {
+			await until(
+				async () =>
+					app.services.get(AGENTS).directory.agent("retired")?.character,
+			);
+			const { rules, path, detail, send, revision, item, board } = prior;
+			const http = (url: string, body?: unknown) =>
+				rest(app, url, { headers, ...(body !== undefined && post(body)) });
+			expect(await (await http(path)).json()).toEqual(detail);
+			expect((await rest(app, path, { who: "other" })).status).toBe(404);
+			const other = await rest(app, "tasks", { who: "other" });
+			expect(((await other.json()) as TasksView).tasks).toEqual([]);
+			for (const assignee of ["guide", "retired"]) {
+				expect(
+					(
+						await http(path, {
+							version: revision.version,
+							change: { kind: "assign", agent: assignee },
+						})
+					).status,
+				).toBe(400);
+				expect((await http(board, { title: "New", assignee })).status).toBe(
+					400,
+				);
+				expect(
+					(
+						await http(`${board}/${item.id}/assign`, {
+							version: item.version,
+							assignee,
+						})
+					).status,
+				).toBe(400);
+			}
+			expect((await http(send, { ...revision, text: "Continue" })).status).toBe(
+				200,
+			);
+			expect(
+				(
+					await http(`${board}/${item.id}/discussion`, {
+						assignmentVersion: item.assignmentVersion,
+						text: "Original item",
+					})
+				).status,
+			).toBe(200);
+			const { draft, blank, ready } = prior.saved;
+			const before = app.turns();
+			const todo = `${board}/${item.id}`;
+			const startTodo = (version: number) =>
+				http(`${todo}/start`, { version, requestId: crypto.randomUUID() });
+			const start = ({
+				version,
+				assignmentVersion,
+			}: Pick<TaskDetailView, "version" | "assignmentVersion">) =>
+				http(`tasks/${draft.id}/start`, {
+					version,
+					assignmentVersion,
+					requestId: crypto.randomUUID(),
+				});
+			expect((await startTodo(item.version)).status).toBe(409);
+			expect((await start(draft)).status).toBe(409);
+			const first = { version: 1, assignmentVersion: 1 };
+			expect((await http(`tasks/${blank.id}/sessions`, first)).status).toBe(
+				409,
+			);
+			const prepared = `tasks/${ready.id}/sessions/${ready.sessions[0]?.conversationId}`;
+			expect((await http(`${prepared}/start`, revision)).status).toBe(409);
+			expect(
+				(await http(`${prepared}/send`, { ...revision, text: "First" })).status,
+			).toBe(409);
+			expect(await (await http(`${prepared}/history`)).json()).toMatchObject({
+				messages: [],
+				requiresReassignment: true,
+			});
+			const complete = await http(`tasks/${ready.id}`, {
+				version: ready.version,
+				change: { kind: "complete" },
+			});
+			expect(complete.status).toBe(200);
+			expect(
+				(
+					await http(`${prepared}/resume`, {
+						...revision,
+						version: ready.version + 1,
+						text: "First",
+					})
+				).status,
+			).toBe(409);
+			expect(await (await http(`tasks/${ready.id}`)).json()).toMatchObject({
+				status: "completed",
+				version: ready.version + 1,
+			});
+			expect(await (await http(`tasks/${draft.id}`)).json()).toMatchObject({
+				sessions: [],
+				version: 1,
+				assignee: "retired",
+			});
+			const assigned = await http(`${todo}/assign`, {
+				version: item.version,
+				assignee: "scout",
+			});
+			expect(assigned.status).toBe(200);
+			const change = {
+				version: draft.version,
+				change: { kind: "assign", agent: "scout" },
+			};
+			const outsider = { who: "other", ...post(change) };
+			const hidden = await rest(app, `tasks/${draft.id}`, outsider);
+			expect(hidden.status).toBe(404);
+			const updated = await http(`tasks/${draft.id}`, change);
+			expect(updated.status).toBe(200);
+			expect((await start(draft)).status).toBe(409);
+			expect((await startTodo(item.version)).status).toBe(409);
+			expect(app.turns()).toBe(before);
+			expect((await startTodo(item.version + 1)).status).toBe(200);
+			const opened = await start((await updated.json()) as TaskDetailView);
+			expect(await opened.json()).toMatchObject({
+				session: { agent: "scout", assignmentVersion: 2 },
+			});
+			for (const url of ["tasks", "tasks?limit=5"]) {
+				const view = (await (await http(url)).json()) as TasksView;
+				expect(view.rules.map((rule) => rule.name)).toEqual(["scout"]);
+				expect(view.directory).toEqual(rules);
+				expect(JSON.stringify(view.directory)).not.toContain(
+					"Private instructions",
+				);
+			}
+		} finally {
+			await app.stop();
+		}
+	}, 30_000);
+
 	test("both lists and direct writes exclude fixed entries without hiding their rooms", async () => {
 		const app = await boot({ mixed: true });
 		try {

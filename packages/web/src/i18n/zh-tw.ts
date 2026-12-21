@@ -67,6 +67,12 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"Back to campaign {number}": "回到第 {number} 場",
 	Assignee: "指派",
 	"Change assignee": "更改指派",
+	"Assign another knight before starting work.":
+		"請先改派其他騎士，再開始工作。",
+	"Assign another knight before starting a new campaign.":
+		"要另開一場戰役，請先改派其他騎士。",
+	"Choose another knight and save the draft before starting.":
+		"請先改派其他騎士並存草稿，再按「開始」。",
 	Change: "更換",
 	Prerequisites: "前置",
 	"{count} outstanding": "還有 {count} 件未完成",

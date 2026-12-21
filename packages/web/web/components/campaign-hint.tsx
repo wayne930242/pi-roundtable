@@ -1,5 +1,7 @@
 import type { CampaignRecord } from "../../src/api-types.ts";
 import { translate as t } from "../lib/messages.ts";
+import { fixedAssignee } from "../lib/task-board-model.ts";
+import { useHandoff } from "../lib/work-handoff.ts";
 
 export function CampaignHint({
 	record,
@@ -8,6 +10,7 @@ export function CampaignHint({
 	record: CampaignRecord;
 	repeat: boolean;
 }) {
+	const book = useHandoff();
 	return (
 		<div className="campaign-hint">
 			<div>
@@ -16,6 +19,9 @@ export function CampaignHint({
 					{ number: record.number },
 				)}
 			</div>
+			{book && fixedAssignee(book, record.agent) && (
+				<div>{t("Assign another knight before starting a new campaign.")}</div>
+			)}
 			{repeat && (
 				<div>
 					{t(

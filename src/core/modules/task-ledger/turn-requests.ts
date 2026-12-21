@@ -6,7 +6,7 @@ import {
 } from "../../domain/task-turn-guard.ts";
 import { lockOwner } from "../../identity/owner-lock.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
-import type { Actor, LedgerHost } from "./access.ts";
+import { type Actor, type LedgerHost, requiresReassignment } from "./access.ts";
 import { startOrigin } from "./approval-origins.ts";
 import {
 	admitCampaign,
@@ -24,7 +24,7 @@ import { appendDelivery } from "./history-writes.ts";
 import { checkDelivery, type Delivery } from "./inbox-delivery.ts";
 import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
 import type { mainTurn } from "./main-turn.ts";
-import { managerSession } from "./reads.ts";
+import { type LiveLink, managerSession } from "./reads.ts";
 import { checkTiming } from "./standing-dispatch.ts";
 
 interface Publication {
@@ -65,10 +65,13 @@ export function claimPublication(manager: TaskLedgerView, id: string) {
  * alone: admission numbers are allocated under the very same task lock. */
 export async function beginPublication(
 	tx: TransactionSQL,
-	id: string,
-	version: number,
+	host: LedgerHost,
+	row: LiveLink,
 	issued?: Publication,
 ) {
+	const { conversation_id: id, version } = row;
+	if (await requiresReassignment(tx, host, row))
+		throw new TaskLedgerError("conflict");
 	if (!issued) {
 		await tx`UPDATE ledger_turn_requests SET pending = false WHERE conversation_id = ${id} AND pending`;
 		return;
@@ -198,7 +201,11 @@ export function turnGuard(
 						row.campaign_document !== null)
 				)
 					await checkOpening(tx, id);
-				if (!opening) await checkPreparedLink(tx, row);
+				if (!opening) {
+					if (!decision && (await requiresReassignment(tx, host, row)))
+						throw new TaskLedgerError("conflict");
+					await checkPreparedLink(tx, row);
+				}
 				// On a prepared branch, reserve (including reopen), input and first
 				// dispatch are separate commits. Each needs its own source lock.
 				const draft =
@@ -319,6 +326,12 @@ export function turnGuard(
 								WHERE conversation_id=${id} AND turn_id=${dispatch.turnId} AND role='user'`;
 							if (!speech) throw new TaskLedgerError("conflict");
 						}
+						if (
+							handle &&
+							!dispatch?.cancelled() &&
+							(await requiresReassignment(tx, host, row))
+						)
+							throw new TaskLedgerError("conflict");
 						let staged = false;
 						if (delivery && handle && !dispatch?.cancelled()) {
 							if (!dispatch) throw new TaskLedgerError("denied");

@@ -153,6 +153,15 @@ async function rt(
 	}
 }
 
+function taskCreated(brief: string, live: () => boolean) {
+	try {
+		if (live()) return toolText(brief);
+	} catch {
+		// The session may be gone, but both creation paths have already committed.
+	}
+	return toolText("Task created. Do not retry.");
+}
+
 export function ledgerTools(
 	ledger: TaskLedger,
 	server: AgentServer,
@@ -177,6 +186,8 @@ export function ledgerTools(
 	): SessionTool {
 		toolTiers[name] = "owner";
 		const campaign = name === "rt" || name === "todo";
+		const recheckReader =
+			name === "task_todo" || name === "task_search" || name === "task_get";
 		const groups: TaskToolGroup[] =
 			name === "task_create" && createAtEntry
 				? [primary, ENTRY_TOOL_GROUP]
@@ -259,19 +270,11 @@ export function ledgerTools(
 												: ledger.forTurn(turn);
 										if (!book) throw new ToolRefusal(unavailable);
 										const live = liveReader(session, turn, group, inScope);
-										const text = await invoke(
-											book,
-											input as Static<S>,
-											turn,
-											live,
-										);
-										if (
-											(name === "task_create" ||
-												name === "task_todo" ||
-												name === "task_search" ||
-												name === "task_get") &&
-											!live()
-										)
+										const args = input as Static<S>;
+										const text = await invoke(book, args, turn, live);
+										if (name === "task_create")
+											return { ...taskCreated(text, live), details };
+										if (recheckReader && !live())
 											throw new ToolRefusal(unavailable);
 										return { ...toolText(text), details };
 									} catch (error) {
@@ -351,7 +354,9 @@ export function ledgerTools(
 				turn.agent &&
 				server.directory.isFixedEntry?.(turn.agent.name)
 					? createAtEntry(turn, { title, description }, live)
-					: current(await book.create({ title, description })),
+					: current(
+							await book.create({ title, description }, async () => live()),
+						),
 		),
 		tool(
 			BOOK_TOOL_GROUP,

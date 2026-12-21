@@ -165,6 +165,7 @@ async function history(
 		throw missing();
 	return json({
 		session: sessionView(page.session),
+		requiresReassignment: page.requiresReassignment,
 		...((await closing(book, session)) && { campaignClosed: true as const }),
 		messages: page.messages.map(({ id, turnId, role, text, at, files }) => ({
 			id,

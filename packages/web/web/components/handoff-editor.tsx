@@ -8,10 +8,12 @@ import { useConfig } from "../lib/config.ts";
 import { when } from "../lib/format.ts";
 import { translate as t } from "../lib/messages.ts";
 import { hrefFor } from "../lib/router.ts";
+import { fixedAssignee } from "../lib/task-board-model.ts";
 import {
 	documentFields,
 	documentOf,
 	type HandoffFields,
+	handoffHint,
 	useHandoff,
 } from "../lib/work-handoff.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
@@ -81,6 +83,7 @@ function Editor({
 	branch,
 	phone,
 	rules,
+	directory,
 	writes,
 	onClose,
 	onMenu,
@@ -98,7 +101,9 @@ function Editor({
 	);
 	const [failed, setFailed] = useState(false);
 	const [review, setReview] = useState<string>();
-	const reviewing = review && review === original?.standingReview && !cached;
+	const reassign = fixedAssignee({ rules, directory }, original?.assignee);
+	const reviewing =
+		!reassign && review && review === original?.standingReview && !cached;
 	const busy =
 		writes.busy.has(original ? `task:${original.id}` : "create") ||
 		(!!original && writes.busy.has(`opening:${original.id}`));
@@ -119,10 +124,18 @@ function Editor({
 	};
 	const selection = form.selection;
 	const selected = !!selection && form.alternative === undefined;
-	const rule = rules.find((r) => r.name === form.assignee);
+	const candidate = rules.find((r) => r.name === form.assignee);
+	// Saving an unchanged recipient never issues an assignment.
+	const rule =
+		candidate ??
+		(original?.assignee === form.assignee
+			? directory?.find((r) => r.name === form.assignee)
+			: undefined);
+	const portrait = rule ? { name: rule.name, spec: rule.character } : null;
 	const missing = !!form.assignee && !rule;
 	const description = documentOf(form);
 	const disabled = busy || !!stale || missing;
+	const canStart = !reassign && !!candidate && !!description.trim() && !branch;
 	function update(fields: Partial<HandoffFields>) {
 		if (busy || stale) return;
 		setReview(undefined);
@@ -136,7 +149,7 @@ function Editor({
 		}
 	}
 	async function submit(start: boolean) {
-		if (disabled || (start && (!rule || !description.trim() || branch))) return;
+		if (disabled || (start && !canStart)) return;
 		setFailed(false);
 		const ok = await writes.handoff(
 			{
@@ -257,14 +270,7 @@ function Editor({
 				) : (
 					<>
 						<div className="task-heading">
-							{!phone && (
-								<TaskPortrait
-									agent={
-										rule ? { name: rule.name, spec: rule.character } : null
-									}
-									size={60}
-								/>
-							)}
+							{!phone && <TaskPortrait agent={portrait} size={60} />}
 							<div>
 								{!phone && <h2>{form.title || title}</h2>}
 								<span>
@@ -400,10 +406,7 @@ function Editor({
 					<label>
 						{t("Assign to")}
 						<span className="handoff-recipient">
-							<TaskPortrait
-								agent={rule ? { name: rule.name, spec: rule.character } : null}
-								size={30}
-							/>
+							<TaskPortrait agent={portrait} size={30} />
 							<Select
 								value={form.assignee ?? ""}
 								onChange={(e) =>
@@ -411,9 +414,11 @@ function Editor({
 								}
 							>
 								<option value="">{t("Unassigned")}</option>
-								{missing && (
-									<option disabled value={form.assignee ?? ""}>
-										{t("That rule is no longer available. Choose another.")}
+								{form.assignee && !candidate && (
+									<option disabled hidden={!!rule} value={form.assignee}>
+										{rule
+											? rule.displayName || rule.name
+											: t("That rule is no longer available. Choose another.")}
 									</option>
 								)}
 								{rules.map((r) => (
@@ -452,13 +457,7 @@ function Editor({
 				{!branch && !reviewing && (
 					<p>
 						<Icon name="file" size={16} />
-						{original?.standing
-							? t(
-									"Saving does not notify the knight. If the document or knight has changed, you must confirm both before work starts.",
-								)
-							: t(
-									"Saving does not notify the knight. Start sends this document and begins work.",
-								)}
+						{handoffHint(reassign, original?.standing)}
 					</p>
 				)}
 				<div className="handoff-buttons">
@@ -483,7 +482,7 @@ function Editor({
 								<button
 									type="button"
 									key={original?.version}
-									disabled={disabled || !rule || !description.trim()}
+									disabled={disabled || !canStart}
 									onClick={() => void submit(true)}
 								>
 									{t("Start")}

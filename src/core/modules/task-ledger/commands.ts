@@ -3,6 +3,7 @@ import {
 	type Actor,
 	assignmentGeneration,
 	type Book,
+	checkNewWork,
 	generation,
 	type LedgerHost,
 } from "./access.ts";
@@ -236,6 +237,7 @@ export async function applyChange(
 	if (!timing && task.version !== version)
 		throw new TaskLedgerError("conflict");
 	const status = transition(task.status, kind, actor.manager);
+	if (kind === "newSession" && task.assignee) checkNewWork(host, task.assignee);
 	let projection: TaskProjection | undefined;
 	let repeatBrief: { document: string; briefVersion?: number } | undefined;
 	if (

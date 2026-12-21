@@ -24,6 +24,7 @@ import { when } from "../lib/format.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 import { navigate } from "../lib/router.ts";
 import { useCampaignRepeat } from "../lib/standing-overview.ts";
+import { taskDirectory } from "../lib/task-board-model.ts";
 import type { TaskGrant } from "../lib/task-board-reads.ts";
 import { targetKey } from "../lib/task-view.ts";
 import type { TaskAction } from "../lib/task-workspace.ts";
@@ -134,8 +135,11 @@ export function CampaignMenu({
 }
 
 export function useKnight(name: string | null) {
-	const rule = useHandoff()?.rules.find((r) => r.name === name);
+	const book = useHandoff();
+	const rule = book && taskDirectory(book).find((r) => r.name === name);
 	return {
+		available: !!rule,
+		assignable: !!book?.rules.some((r) => r.name === name),
 		name: rule?.displayName || name || t("Unassigned"),
 		spec: rule?.character,
 	};
@@ -207,11 +211,9 @@ function Expanded({
 	query: string;
 	open(mode?: CampaignMode): void;
 }) {
-	const context = useHandoff();
+	const knight = useKnight(record.agent);
 	const repeat = useCampaignRepeat(task, grant, cause, supportsStanding);
-	const ask =
-		canAsk(task, record) &&
-		context?.rules.some((rule) => rule.name === record.agent);
+	const ask = canAsk(task, record) && knight.available;
 	return (
 		<>
 			{record.closing && <Closing closing={record.closing} query={query} />}

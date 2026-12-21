@@ -1,15 +1,16 @@
 import type { TransactionSQL } from "bun";
 import type { ReplyFile } from "../../domain/conversation.ts";
-import type { Actor } from "./access.ts";
+import { type Actor, type LedgerHost, requiresReassignment } from "./access.ts";
 import { text } from "./commands.ts";
 import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
 import { link } from "./reads.ts";
 
 type Page = NonNullable<Awaited<ReturnType<TaskLedgerView["history"]>>>;
 
-/** No runtime or active assignment lookup. The event, not the current assignee, owns the page. */
+/** The event owns the page. A start restriction never limits history access. */
 export async function history(
 	tx: TransactionSQL,
+	host: LedgerHost,
 	actor: Actor,
 	conversationId: string,
 	after: string | undefined,
@@ -22,10 +23,11 @@ export async function history(
 		task_id: string;
 		conversation_id: string;
 		session_agent: string;
+		campaign_enabled: boolean;
 		assignment_version: number;
 		at: Date;
 	}[] = await tx`
-		SELECT task_id, conversation_id, session_agent, assignment_version, at FROM ledger_events
+		SELECT task_id, conversation_id, session_agent, campaign_enabled, assignment_version, at FROM ledger_events
 		WHERE team_id = ${actor.team} AND owner_id = ${actor.owner}
 			AND conversation_id = ${text(conversationId)} FOR KEY SHARE`;
 	if (!event) return undefined;
@@ -49,6 +51,9 @@ export async function history(
 	if (more) messages.pop();
 	return {
 		session: link(event.task_id, event),
+		...((await requiresReassignment(tx, host, event)) && {
+			requiresReassignment: true as const,
+		}),
 		messages,
 		...(more ? { next: messages.at(-1)?.id } : {}),
 	};

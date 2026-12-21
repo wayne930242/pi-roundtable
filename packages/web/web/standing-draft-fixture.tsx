@@ -126,6 +126,7 @@ export function draftBoard() {
 		settings: object,
 		width = 1440,
 		refuse?: () => Response | undefined,
+		mixed = false,
 	) {
 		posts.length = 0;
 		viewport(width);
@@ -158,6 +159,10 @@ export function draftBoard() {
 			decidedAt: null,
 			review,
 		};
+		const directory = ["scribe", "proof", "guide"].map((name) => ({
+			name,
+			displayName: mixed && name === "guide" ? "Coordinator" : name,
+		}));
 		let spent = false;
 		const fetcher = spyOn(globalThis, "fetch").mockImplementation((async (
 			input,
@@ -185,10 +190,8 @@ export function draftBoard() {
 					campaigns: true,
 					todos: true,
 					standing: true,
-					rules: ["scribe", "proof", "guide"].map((name) => ({
-						name,
-						displayName: name,
-					})),
+					rules: mixed ? directory.slice(0, 1) : directory,
+					...(mixed && { directory }),
 				});
 			if (path === "tasks/status") return Response.json({ cards: [] });
 			if (path === "tasks/audit") return Response.json(task);

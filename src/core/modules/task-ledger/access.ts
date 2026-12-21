@@ -12,6 +12,7 @@ import type { Speaker } from "../../identity/speakers.ts";
 import type { AgentServer } from "../../plugin-api/services.ts";
 import type { Producer } from "./approval-origins.ts";
 import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
+import type { LiveLink } from "./reads.ts";
 
 export interface LedgerHost {
 	/** Bound only at linked preflight, never on another ledger or runtime. */
@@ -161,8 +162,40 @@ export function guardChange<T>(
 	};
 }
 
-/** Only a new destination needs this check. Existing links and their history
- * still refer to the original assignment, including after a configuration change. */
+/** Keep the public conflict code while distinguishing a retained fixed entry from a stale revision. */
+export class FixedEntryConflict extends TaskLedgerError {
+	constructor() {
+		super("conflict");
+	}
+}
+
+export function checkNewWork(host: LedgerHost, name: string) {
+	if (host.server.directory.isFixedEntry?.(name))
+		throw new FixedEntryConflict();
+}
+
+/** Only a dispatch on this exact link authorizes continuing the conversation.
+ * Input, the initial confirmation and even publication can all precede a veto.
+ * Legacy links have no campaign: look for a dispatch witness or a real reply. */
+export async function requiresReassignment(
+	tx: TransactionSQL,
+	host: LedgerHost,
+	link: Pick<
+		LiveLink,
+		"conversation_id" | "session_agent" | "campaign_enabled"
+	>,
+) {
+	if (!host.server.directory.isFixedEntry?.(link.session_agent)) return false;
+	const id = link.conversation_id;
+	const [started] = link.campaign_enabled
+		? await tx`SELECT 1 FROM ledger_campaigns WHERE conversation_id=${id}`
+		: await tx`SELECT 1 FROM ledger_turn_requests WHERE conversation_id=${id} AND progress_after IS NOT NULL
+			UNION ALL SELECT 1 FROM ledger_messages WHERE conversation_id=${id} AND role='assistant'
+			UNION ALL SELECT 1 FROM ledger_approval_origins WHERE conversation_id=${id} LIMIT 1`;
+	return !started;
+}
+
+/** Existing links and their history still refer to the original assignment. */
 export async function assignmentGeneration(
 	tx: TransactionSQL,
 	host: LedgerHost,

@@ -311,7 +311,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 			},
 			history(conversationId, { after, limit = 25 } = {}) {
 				return run((tx, actor) =>
-					history(tx, actor, conversationId, after, limit),
+					history(tx, host, actor, conversationId, after, limit),
 				);
 			},
 			historyFile(conversationId, fileId) {
@@ -362,7 +362,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 									row.campaign_document !== null)
 							)
 								await checkOpening(tx, conversationId);
-							await beginPublication(tx, conversationId, row.version, issued);
+							await beginPublication(tx, host, row, issued);
 						}
 						const outcome = await project(tx, actor, conversationId, event);
 						return {

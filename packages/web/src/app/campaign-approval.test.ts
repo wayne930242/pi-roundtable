@@ -250,6 +250,34 @@ describeDb("registered task approvals", () => {
 			}
 		}, 30000);
 
+	test("a retained assignment keeps its exact approval after the knight becomes a fixed entry", async () => {
+		const h = await boot(true);
+		try {
+			const { send, link, conversationId } = await h.prepare();
+			await send();
+			const card = await h.card();
+			const next = await h.restart("finch");
+			next.state.speakerOnly = true;
+			expect(next.agents.directory.isFixedEntry?.("finch")).toBe(true);
+			const book = next.context.services.get(TASK_LEDGER).forOwner({
+				...(await next.context.services.get(IDENTITY).speakerFor(ADA_DISCORD)),
+				identity,
+				id,
+			});
+			await expect(
+				book.change(link, { kind: "newSession" }),
+			).rejects.toMatchObject({ code: "conflict" });
+			expect(await next.client.read(card.ref)).toMatchObject({ phase: "open" });
+			expect((await approve(next, card, h.http)).phase).toBe("succeeded");
+			expect(
+				next.effects.map((effect) => effect.agent?.task?.conversationId),
+			).toEqual([conversationId]);
+			expect(next.state.turns).toBe(0);
+		} finally {
+			await h.close();
+		}
+	}, 30000);
+
 	test("a decline requires the same authority; exact Stop never transfers to the next hold", async () => {
 		const h = await boot(true);
 		try {

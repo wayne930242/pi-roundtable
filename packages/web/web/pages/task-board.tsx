@@ -384,6 +384,13 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 			}
 		/>
 	);
+	const handoff = book && {
+		rules: book.rules,
+		directory: book.directory,
+		writes,
+		phone,
+		todos: book.todos === true,
+	};
 	return (
 		<>
 			{!grant.connected ? (
@@ -418,14 +425,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 					{data.checking ? (
 						<Loading />
 					) : (
-						<HandoffContext.Provider
-							value={{
-								rules: book.rules,
-								writes,
-								phone,
-								todos: book.todos === true,
-							}}
-						>
+						<HandoffContext.Provider value={handoff}>
 							<TaskWorkspace
 								index={index}
 								tabs={overview && <OverviewTabs {...overview} />}

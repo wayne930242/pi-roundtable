@@ -187,6 +187,20 @@ function eventText(
 	}
 }
 
+export function taskDirectory(book: Pick<TasksView, "directory" | "rules">) {
+	return book.directory ?? book.rules;
+}
+
+export function fixedAssignee(
+	book: Pick<TasksView, "directory" | "rules">,
+	name: string | null | undefined,
+) {
+	return (
+		!!book.directory?.some((r) => r.name === name) &&
+		!book.rules.some((r) => r.name === name)
+	);
+}
+
 export function workspaceTasks(
 	book: TasksView,
 	cards: readonly TaskStatusCardView[],
@@ -195,7 +209,7 @@ export function workspaceTasks(
 	running: ReadonlySet<string>,
 	history?: TaskHistory,
 ): WorkspaceTask[] {
-	const byName = new Map(book.rules.map((rule) => [rule.name, rule]));
+	const byName = new Map(taskDirectory(book).map((rule) => [rule.name, rule]));
 	const byId = new Map(cards.map((card) => [card.conversationId, card]));
 	const agent = (name: string) => ({
 		name: byName.get(name)?.displayName || name,
@@ -265,6 +279,7 @@ export function workspaceTasks(
 					? clock(task.updatedAt, timeZone)
 					: dayLabel(task.updatedAt, Date.now(), timeZone),
 			assignee: task.assignee ? agent(task.assignee) : null,
+			fixedAssignee: fixedAssignee(book, task.assignee),
 			conversations,
 			events:
 				detail?.id === task.id && detail.version === task.version

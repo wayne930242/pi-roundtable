@@ -1,0 +1,359 @@
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { CATALOG } from "pi-roundtable/characters";
+import {
+	APP_PROTOCOL_VERSION,
+	type TaskRuleView,
+	type TasksView,
+	type TaskTodoView,
+} from "../src/api-types.ts";
+import { App } from "./app.tsx";
+import {
+	at,
+	base,
+	campaignRead,
+	config,
+	get,
+	json,
+	latest,
+	old,
+	page,
+	rooms,
+	root,
+	running,
+	type,
+} from "./campaign-history-fixture.ts";
+import { store } from "./lib/app-store.ts";
+import { workspaceTasks } from "./lib/task-board-model.ts";
+import { viewport } from "./workspace-fixture.tsx";
+
+const scribe: TaskRuleView = {
+	name: "scribe",
+	displayName: "The editor",
+	character: { v: 1, class: "knight", ...CATALOG.classes.knight.preset },
+};
+const scout = { name: "scout", displayName: "The scout" };
+const guide = { name: "guide", displayName: "The guide" };
+const listing: TasksView = {
+	tasks: [base],
+	rules: [scout],
+	directory: [guide, scribe, scout],
+	campaigns: true,
+	todos: true,
+	more: false,
+};
+const todo: TaskTodoView = {
+	id: "check",
+	title: "Verify totals",
+	createdBy: null,
+	createdAt: at,
+	assignee: "guide",
+	version: 3,
+	assignmentVersion: 2,
+	progress: { status: "pending" },
+	dependencies: [],
+	unmetDependencies: 0,
+	threadId: null,
+	result: null,
+	completedAt: null,
+};
+const board = "api/tasks/entry/campaigns/latest/todos";
+const posts: { path: string; body: unknown }[] = [];
+const button = (label: string) =>
+	[...page.container.querySelectorAll("button")].find(
+		(el) =>
+			el.getAttribute("aria-label") === label ||
+			el.textContent.trim() === label,
+	);
+const click = (label: string) => page.click(button(label) ?? null);
+let restore: (() => void) | undefined;
+afterEach(async () => {
+	await page.render(null);
+	restore?.();
+	store.dispatch({ type: "rooms_loaded", rooms: [] });
+});
+async function boot(key: string, view = listing, task = base) {
+	viewport(1440);
+	store.dispatch({
+		type: "ready",
+		protocol: APP_PROTOCOL_VERSION,
+		principal: "owner",
+		name: "Owner",
+		uploads: { perMessage: 3, maxBytes: 100 },
+	});
+	window.history.replaceState(
+		null,
+		"",
+		`/app/tasks/${encodeURIComponent(key)}`,
+	);
+	posts.length = 0;
+	let item = todo;
+	const mock = spyOn(globalThis, "fetch").mockImplementation((async (
+		input,
+		init,
+	) => {
+		const url = new URL(String(input), "http://localhost/");
+		const path = url.pathname.slice(1);
+		if (path === "api/config") return json(config);
+		if (path === "api/rooms") return json(rooms);
+		if (path === "api/workspace") return json({ roots: [] });
+		if (new Headers(init?.headers).get("x-task-principal") !== "owner")
+			return json({}, 403);
+		if (init?.method === "POST") {
+			posts.push({ path, body: JSON.parse(String(init.body)) });
+			if (path === `${root}/old/followup`)
+				return json({ session: old, version: 4, status: "answered" });
+			if (path === `${board}/check/assign`) {
+				item = { ...item, assignee: "scout", version: 4, assignmentVersion: 4 };
+				return json(item);
+			}
+			if (path === `${board}/check/start`) return json({ status: "answered" });
+			if (path === "api/tasks/entry") {
+				task = { ...task, assignee: "scout", version: 5, assignmentVersion: 5 };
+				return json(task);
+			}
+			if (path === "api/tasks/entry/sessions") {
+				const session = { ...latest, agent: "scout", assignmentVersion: 5 };
+				task = { ...task, version: 6, sessions: [...task.sessions, session] };
+				return json({ session, version: 6 });
+			}
+			if (path.endsWith("/latest/send"))
+				return json({
+					session: task.sessions.at(-1),
+					version: 6,
+					status: "answered",
+				});
+			if (path === "api/tasks/entry/start")
+				return json({
+					session: {
+						...latest,
+						agent: task.assignee,
+						assignmentVersion: task.assignmentVersion,
+					},
+					version: task.version + 1,
+					status: "answered",
+				});
+			return json({}, 400);
+		}
+		if (path === "api/tasks") return json({ ...view, tasks: [task] });
+		if (path === board) return json({ todos: [item], total: 1, more: false });
+		if (path === `${board}/check`) return json(item);
+		if (path.endsWith("/unused/history"))
+			return json({
+				session: base.sessions[0],
+				messages: [
+					{ id: "m", role: "user", text: "Cancelled input", files: [] },
+				],
+				requiresReassignment: true,
+			});
+		if (path.endsWith("/discussion"))
+			return json({ threadId: null, comments: [], more: false });
+		if (path.endsWith("/assignments"))
+			return json({ assignments: [], more: false });
+		return campaignRead(path, url.searchParams, task, true);
+	}) as typeof fetch);
+	restore = () => mock.mockRestore();
+	await page.render(<App />);
+	await page.act(() => Bun.sleep(20));
+}
+
+test("the directory preserves portraits and the original conversation without overriding a read-only card", async () => {
+	await boot("latest");
+	const [task] = workspaceTasks(listing, [], base, "UTC", new Set());
+	expect(task?.assignee).toEqual({
+		name: scribe.displayName,
+		spec: scribe.character,
+	});
+	expect(task?.conversations[0]?.readOnly).toBe(false);
+	const card = {
+		...running("blocked"),
+		...latest,
+		status: "idle" as const,
+		readOnly: true,
+	};
+	const [locked] = workspaceTasks(listing, [card], base, "UTC", new Set());
+	expect(locked?.conversations[0]?.readOnly).toBe(true);
+	expect(get(".task-detail")?.textContent).toContain(scribe.displayName);
+	expect(get(".task-detail svg.av")).toBeTruthy();
+	expect(get(".task-composer textarea")).toBeTruthy();
+});
+
+test("a fixed knight can still answer about the exact closed campaign", async () => {
+	await boot("campaigns:entry");
+	await click("Load more campaigns");
+	await click("Campaign 1");
+	expect(button("Ask about this campaign")).toBeDefined();
+	expect(!!button("Run again with current data")).toBe(false);
+	expect(get(".campaign-closing")?.textContent).toContain(scribe.displayName);
+	await click("Ask about this campaign");
+	expect(!!button("Do it again · New campaign")).toBe(false);
+	await type(".campaign-footer textarea", "Which table?");
+	await click("Send");
+	expect(posts).toMatchObject([
+		{
+			path: `${root}/old/followup`,
+			body: { text: "Which table?", assignmentVersion: 1 },
+		},
+	]);
+});
+
+test("the existing to-do can be discussed, but starts only after explicit reassignment", async () => {
+	await boot("todo:entry:latest:check");
+	expect(button("Start work")?.disabled).toBe(true);
+	expect(get(".todo-facts")?.textContent).toContain(guide.displayName);
+	expect(get(".todo-footer textarea")).toBeTruthy();
+	await click("Start work");
+	expect(posts).toEqual([]);
+	await click("Change assignee");
+	expect(get('dialog [aria-label="The scout"]')).toBeTruthy();
+	expect(
+		get('dialog [aria-label="The guide"], dialog [aria-label="The editor"]'),
+	).toBeNull();
+	await page.click(get('dialog [aria-label="The scout"]'));
+	await click("Reassign to The scout");
+	expect(posts).toEqual([
+		{ path: `${board}/check/assign`, body: { assignee: "scout", version: 3 } },
+	]);
+	await click("Start work");
+	expect(posts[1]).toMatchObject({
+		path: `${board}/check/start`,
+		body: { version: 4 },
+	});
+});
+
+test("new to-dos never use the display directory as a picker", async () => {
+	await boot("campaigns:entry:latest");
+	await click("New to-do");
+	expect(get('dialog [aria-label="The scout"]')).toBeTruthy();
+	expect(
+		get('dialog [aria-label="The guide"], dialog [aria-label="The editor"]'),
+	).toBeNull();
+});
+
+test("new tasks and handoffs only offer assignment targets", async () => {
+	await boot("latest");
+	await click("New task");
+	expect(get('.work-choices [aria-label="The scout"]')).toBeTruthy();
+	expect(
+		get(
+			'.work-choices [aria-label="The guide"], .work-choices [aria-label="The editor"]',
+		),
+	).toBeNull();
+	await click("Write a handoff first");
+	expect(
+		[...page.container.querySelectorAll(".handoff-recipient option")].map(
+			(el) => el.getAttribute("value"),
+		),
+	).toEqual(["", "scout"]);
+	expect(posts).toEqual([]);
+});
+
+test("the saved handoff keeps its old recipient until saved, then requires a separate Start", async () => {
+	await boot("task:entry", listing, { ...base, work: {}, sessions: [] });
+	expect(button("Start")?.disabled).toBe(true);
+	expect(button("Save draft")?.disabled).toBe(false);
+	const select = page.container.querySelector<HTMLSelectElement>(
+		".handoff-recipient select",
+	);
+	if (!select) throw new Error("Missing recipient");
+	expect(select.value).toBe(scribe.name);
+	const current = select.options[select.selectedIndex];
+	expect(current?.textContent).toContain(scribe.displayName);
+	expect(current?.hidden).toBe(true);
+	expect(
+		[...select.options].filter((el) => !el.disabled).map((el) => el.value),
+	).toEqual(["", "scout"]);
+	await page.act(() => {
+		select.value = "scout";
+		select.dispatchEvent(new Event("change", { bubbles: true }));
+	});
+	expect(button("Start")?.disabled).toBe(true);
+	expect(posts).toEqual([]);
+	await click("Save draft");
+	expect(posts).toEqual([
+		{
+			path: "api/tasks/entry",
+			body: { version: 4, change: { kind: "assign", agent: "scout" } },
+		},
+	]);
+	expect(button("Start")?.disabled).toBe(false);
+	await click("Start");
+	expect(posts[1]).toEqual({
+		path: "api/tasks/entry/start",
+		body: { assignmentVersion: 5, version: 5, requestId: expect.any(String) },
+	});
+});
+
+test("a blank assignment waits for an explicit choice before its first message", async () => {
+	await boot("task:entry", listing, {
+		...base,
+		work: undefined,
+		sessions: [],
+		title: "",
+		description: "",
+	});
+	expect(!!get(".task-composer textarea")).toBe(false);
+	await click("Assign rule");
+	await page.click(get('dialog label:nth-of-type(2) input[type="radio"]'));
+	await click("Assign");
+	expect(posts).toEqual([
+		{
+			path: "api/tasks/entry",
+			body: { version: 4, change: { kind: "assign", agent: "scout" } },
+		},
+	]);
+	await type(".task-composer textarea", "First request");
+	await click("Send");
+	expect(posts.slice(1)).toMatchObject([
+		{
+			path: "api/tasks/entry/sessions",
+			body: { version: 5, assignmentVersion: 5 },
+		},
+		{
+			path: "api/tasks/entry/sessions/latest/send",
+			body: { version: 6, assignmentVersion: 5, text: "First request" },
+		},
+	]);
+});
+
+test("a cancelled input on a prepared link is readable but not a start", async () => {
+	await boot("unused", listing, { ...base, work: undefined });
+	expect(get(".task-history")?.textContent).toContain("Cancelled input");
+	expect(!!get(".task-composer textarea")).toBe(false);
+	expect(!!button("Start knight")).toBe(false);
+	expect(!!button("New conversation")).toBe(false);
+	await click("Assign rule");
+	expect(get(".task-rule-sheet")?.textContent).toContain(scout.displayName);
+	expect(posts).toEqual([]);
+});
+
+test("a standing repeat requires an eligible knight even when the original confirmation matches", async () => {
+	await boot(
+		"task:entry",
+		{ ...listing, standing: true },
+		{ ...base, standing: true },
+	);
+	expect(get(".standing-overview")?.textContent).toContain(scribe.displayName);
+	expect(!!button("Continue manually")).toBe(false);
+	expect(!!button("Start a campaign")).toBe(false);
+	expect(posts).toEqual([]);
+});
+
+test("task reassignment offers neither fixed entry", async () => {
+	await boot("latest");
+	await click("Task actions");
+	await click("Assign rule");
+	expect(get(".task-rule-sheet")?.textContent).toContain(scout.displayName);
+	expect(get(".task-rule-sheet")?.textContent).not.toContain(
+		scribe.displayName,
+	);
+	expect(get(".task-rule-sheet")?.textContent).not.toContain(guide.displayName);
+});
+
+test("a missing knight is not made available by a mixed host", async () => {
+	await boot("todo:entry:latest:check", {
+		...listing,
+		directory: [scribe, scout],
+	});
+	expect(button("Start work")?.disabled).toBe(true);
+	expect(get(".todo-facts")?.textContent).not.toContain(guide.displayName);
+});

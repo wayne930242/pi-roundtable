@@ -37,6 +37,7 @@ export interface DocumentWrite {
 export const HandoffContext = createContext<
 	| {
 			rules: TaskRuleView[];
+			directory?: TaskRuleView[];
 			writes: ReturnType<typeof useTaskWrites>;
 			phone: boolean;
 			todos?: boolean;
@@ -44,6 +45,18 @@ export const HandoffContext = createContext<
 	| undefined
 >(undefined);
 export const useHandoff = () => useContext(HandoffContext);
+
+export function handoffHint(reassign: boolean, standing?: boolean) {
+	if (reassign)
+		return t("Choose another knight and save the draft before starting.");
+	return standing
+		? t(
+				"Saving does not notify the knight. If the document or knight has changed, you must confirm both before work starts.",
+			)
+		: t(
+				"Saving does not notify the knight. Start sends this document and begins work.",
+			);
+}
 
 /** The owner sees the exact text being saved. Extra fields are ordinary text, not file capabilities. */
 export function documentOf(fields: HandoffFields) {

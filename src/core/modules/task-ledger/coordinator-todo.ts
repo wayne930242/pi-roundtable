@@ -2,7 +2,13 @@ import type { SQL } from "bun";
 import { type Static, Type } from "typebox";
 import type { AgentTurnScope } from "../../domain/sessions.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
-import { bindActor, coordinatorIdentity, type LedgerHost } from "./access.ts";
+import { ToolRefusal } from "../../plugin-api/tool-turn.ts";
+import {
+	bindActor,
+	coordinatorIdentity,
+	FixedEntryConflict,
+	type LedgerHost,
+} from "./access.ts";
 import { campaignAccess } from "./campaign-access.ts";
 import { text } from "./commands.ts";
 import { type TaskLedger, TaskLedgerError } from "./ledger.ts";
@@ -190,7 +196,15 @@ export function coordinatorTodoTool(
 					veto: () => !live(),
 				});
 				if (!startTodo) throw new TaskLedgerError("denied");
-				const status = await startTodo({ id, version }, requestId);
+				const status = await startTodo({ id, version }, requestId).catch(
+					(error: unknown) => {
+						if (!(error instanceof FixedEntryConflict)) throw error;
+						if (!live()) throw new TaskLedgerError("denied");
+						throw new ToolRefusal(
+							"The assignee is now a fixed entry. Reassign this todo to an eligible knight before starting it.",
+						);
+					},
+				);
 				if (!live()) throw new TaskLedgerError("denied");
 				// Inference outlives the admission locks. Check the reader again before returning.
 				return run({ id }, "read", async () =>

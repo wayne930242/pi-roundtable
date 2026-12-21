@@ -6,7 +6,12 @@ import { coordinatorSupport, todoRuntime } from "../../domain/todo-runtime.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Speaker } from "../../identity/speakers.ts";
 import { withoutReplyFiles } from "../../shared/reply-files.ts";
-import { type Book, generation, type LedgerHost } from "./access.ts";
+import {
+	type Book,
+	checkNewWork,
+	generation,
+	type LedgerHost,
+} from "./access.ts";
 import { text } from "./commands.ts";
 import {
 	type TaskLedger,
@@ -75,6 +80,7 @@ async function check(
 	const [same] =
 		await tx`SELECT 1 FROM ledger_todos WHERE id=${id} AND assignee_generation=${birth ?? null}`;
 	if (!birth || !same) throw new TaskLedgerError("denied");
+	checkNewWork(host, todo.assignee);
 	return { todo, birth };
 }
 

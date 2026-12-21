@@ -77,6 +77,17 @@ test("phone: a deleted suggestion never falls back to the current knight", async
 	expect(posts[0]?.body).toMatchObject(proposal);
 });
 
+test("a past review keeps its author but a now-fixed nominee cannot be confirmed", async () => {
+	await boot(proposal, 1440, undefined, true);
+	expect(board.page.container.textContent).toContain("Draft by Coordinator");
+	expect(field("assignee").value).toBe("");
+	expect(
+		[...field("assignee").querySelectorAll("option")].map((el) => el.value),
+	).toEqual(["", "scribe"]);
+	expect(button(confirm)?.disabled).toBe(true);
+	expect(posts).toEqual([]);
+});
+
 test("legacy reviews keep manual timing, never parse the original free text", async () => {
 	await boot({});
 	expect(field("assignee").value).toBe("scribe");

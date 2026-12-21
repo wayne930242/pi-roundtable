@@ -31,6 +31,7 @@ export interface WorkspaceTask {
 	id: string;
 	assignmentVersion: number;
 	assignee: TaskAgent | null;
+	fixedAssignee?: boolean;
 	title: string;
 	status: "open" | "completed" | "archived";
 	standing?: true;
@@ -55,7 +56,11 @@ export interface TaskMessage {
 /** Pass the target the response belongs to, not the target selected when it arrives. */
 export type TaskHistory = TaskTarget &
 	(
-		| { messages: readonly TaskMessage[]; campaignClosed?: true }
+		| {
+				messages: readonly TaskMessage[];
+				campaignClosed?: true;
+				requiresReassignment?: true;
+		  }
 		| { error: string }
 	);
 

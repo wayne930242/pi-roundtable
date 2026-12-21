@@ -460,13 +460,13 @@ export type { LedgerTask, TaskSession, TaskSummary } from "./ledger-tasks.ts";
 		change: TaskChange,
 		guard?: { lock(tx: TransactionSQL): Promise<boolean>; veto(): boolean },
 	): Promise<LedgerTask>;
-	/** Manager only. Oldest first across archives and assignments. Pass next as after. 1–50 messages (default 25), up to 1 MiB each. */
-	history(
+	/** Manager only. Oldest first across archives and assignments. Pass next as after. 1–50 messages (default 25), up to 1 MiB each. */ history(
 		conversationId: string,
 		page?: { after?: string; limit?: number },
 	): Promise<
 		| {
 				session: TaskSession;
+				requiresReassignment?: true;
 				messages: {
 					id: string;
 					turnId: string;

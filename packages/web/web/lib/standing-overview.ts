@@ -9,6 +9,7 @@ import { campaignPath } from "./campaign-history.ts";
 import { translate as t } from "./messages.ts";
 import { taskPath } from "./task-board-model.ts";
 import { type TaskGrant, useRead } from "./task-board-reads.ts";
+import { useHandoff } from "./work-handoff.ts";
 import { useWorkVisit } from "./work-return.ts";
 
 /** A timing without a next run isn't evidence of execution: a reassignment or
@@ -74,6 +75,7 @@ export function useCampaignRepeat(
 	cause: object,
 	supportsStanding: boolean,
 ) {
+	const assignable = useHandoff()?.rules.some((r) => r.name === task.assignee);
 	const needsBrief = !!task.standing && !!task.work;
 	const { view } = useStandingOverview(
 		task,
@@ -83,8 +85,9 @@ export function useCampaignRepeat(
 		needsBrief && supportsStanding,
 	);
 	return (
-		!needsBrief ||
-		(supportsStanding && !!view && confirmedAssignment(task, view))
+		!!assignable &&
+		(!needsBrief ||
+			(supportsStanding && !!view && confirmedAssignment(task, view)))
 	);
 }
 

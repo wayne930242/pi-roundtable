@@ -148,6 +148,7 @@ function useHistory(
 			const path = `${chatPath(target)}/history?limit=25`;
 			let after: string | undefined;
 			let campaignClosed: true | undefined;
+			let requiresReassignment: true | undefined;
 			do {
 				const page: TaskHistoryView = await grant
 					.access<TaskHistoryView>(
@@ -174,6 +175,7 @@ function useHistory(
 					(page.next && cursors.has(page.next))
 				)
 					throw new ApiFailure(t("Task unavailable."));
+				requiresReassignment ||= page.requiresReassignment;
 				if (page.campaignClosed && !campaignClosed) {
 					campaignClosed = true;
 					// Retire the open composer now, without exposing a partial transcript.
@@ -186,7 +188,12 @@ function useHistory(
 				after = page.next;
 				if (after) cursors.add(after);
 			} while (after);
-			const value = { ...targetOf(target), messages, campaignClosed };
+			const value = {
+				...targetOf(target),
+				messages,
+				campaignClosed,
+				requiresReassignment,
+			};
 			return { value, revocations, agent, grant };
 		};
 	}, [conversationId, taskId, assignmentVersion, agent, grant, board, current]);
