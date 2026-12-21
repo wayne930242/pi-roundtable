@@ -140,6 +140,13 @@ test("published declarations match the signature report and the remaining leak b
 		expect(text).not.toContain("/internal/");
 });
 
+test("the task ledger ports expose no package-private declarations", () => {
+	const reached = api.leaks.filter(({ references }) =>
+		references.some((path) => /^main:(TaskLedger|TASK_LEDGER) via /.test(path)),
+	);
+	expect(reached.map(({ id }) => id)).toEqual([]);
+});
+
 test("published MemoryView exposes no guard-only legacyOwner attribution", () => {
 	const report = api;
 	expect(

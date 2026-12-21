@@ -6,18 +6,14 @@ import type { Speaker } from "../../identity/speakers.ts";
 import { type Book, bindBook, generation, type LedgerHost } from "./access.ts";
 import { fileUnassigned, text } from "./commands.ts";
 import { TaskLedgerError } from "./ledger-error.ts";
+import type { TaskLedger } from "./ledger-port.ts";
 
-/** A trusted surface keeps this with the credential, never in the public view or the report. */
-interface EntryTarget extends Book {
-	agent: string;
-	generation: string;
-	grant: string;
-	disableRevision: string | null;
-}
+type EntryHooks = NonNullable<TaskLedger["entryHooks"]>;
+type EntryTarget = Parameters<EntryHooks["receive"]>[0];
 
 /** The surface locks the URL and commits its receipt on the same transaction.
  * No owner or agent view, task id, assignment or dispatch escapes into a turn. */
-export function entryHooks(host: LedgerHost) {
+export function entryHooks(host: LedgerHost): EntryHooks {
 	async function current(
 		tx: TransactionSQL,
 		book: Book,

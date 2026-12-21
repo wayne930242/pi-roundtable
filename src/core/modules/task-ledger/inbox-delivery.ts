@@ -1,6 +1,11 @@
 import type { TransactionSQL } from "bun";
 import { lockOwner } from "../../identity/owner-lock.ts";
-import { type Actor, generation, type LedgerHost } from "./access.ts";
+import {
+	type Actor,
+	generation,
+	type LedgerHost,
+	requiresReassignment,
+} from "./access.ts";
 import { applyChange } from "./commands.ts";
 import type { Target } from "./inbox-hooks.ts";
 import { TaskLedgerError } from "./ledger-error.ts";
@@ -129,13 +134,19 @@ export async function prepareDelivery(
 	// Preserve the exact active/waiting conversation seen at receipt, unless
 	// reassignment or a closing has since retired it. Never pick an agent room.
 	const preferred = entries.find((entry) => entry.preferred)?.preferred ?? null;
-	const [current]: { id: string }[] =
-		await tx`SELECT e.conversation_id AS id FROM ledger_events e
+	const [current]: Pick<
+		LiveLink,
+		"conversation_id" | "session_agent" | "campaign_enabled"
+	>[] =
+		await tx`SELECT e.conversation_id, e.session_agent, e.campaign_enabled FROM ledger_events e
 		LEFT JOIN ledger_status_cards c USING(conversation_id) LEFT JOIN ledger_campaign_closings x USING(conversation_id)
 		WHERE e.team_id=${team} AND e.owner_id=${owner} AND e.task_id=${taskId} AND e.assignment_version=${task.assignment_version}
 		AND e.session_agent=${task.assignee} AND x.conversation_id IS NULL AND (c.status='waiting' OR e.conversation_id=${preferred})
 		ORDER BY (e.conversation_id=${preferred}) DESC NULLS LAST, c.updated_at DESC LIMIT 1`;
-	let conversationId = current?.id;
+	// A crash can leave a pin before the first dispatch. Do not queue a
+	// reservation the fixed-entry guard will reject on every scan.
+	if (current && (await requiresReassignment(tx, host, current))) return;
+	let conversationId = current?.conversation_id;
 	if (!conversationId) {
 		// A retained assignment can predate the entry's role. Neither an idle
 		// link nor a successor may start a new duty for a fixed entry.

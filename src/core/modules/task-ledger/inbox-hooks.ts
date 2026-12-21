@@ -5,41 +5,21 @@ import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Actor, Book, LedgerHost } from "./access.ts";
 import { applyChange, text } from "./commands.ts";
 import { TaskLedgerError } from "./ledger-error.ts";
+import type { TaskLedger } from "./ledger-port.ts";
 import { type TaskRow, visible } from "./reads.ts";
 
 export interface Target extends Book {
 	taskId: string;
 }
 
-interface Settings {
-	name: string;
-	once?: boolean;
-	expiresInMinutes?: number | null;
-}
-
-interface Hook {
-	id: string;
-	name: string;
-	once: boolean;
-	created: string;
-	createdBy: "owner";
-	expiresAt: string | null;
-	lastUsed: string | null;
-}
-
-interface Guard {
-	taskId: string;
-	checkSession(tx: TransactionSQL): Promise<boolean>;
-	veto(): boolean;
-}
-
-export interface OwnerWebhookView {
-	webhooks?(guard: Guard): {
-		list(): Promise<{ webhooks: Hook[]; unread: number }>;
-		create(input: Settings): Promise<{ webhook: Hook; token: string }>;
-		revoke(id: string): Promise<boolean>;
-	};
-}
+export type OwnerWebhookView = Pick<
+	ReturnType<TaskLedger["forOwner"]>,
+	"webhooks"
+>;
+type Webhooks = NonNullable<OwnerWebhookView["webhooks"]>;
+type Hook = Awaited<
+	ReturnType<ReturnType<Webhooks>["list"]>
+>["webhooks"][number];
 
 interface Row {
 	id: string;
@@ -67,7 +47,7 @@ export function ownerWebhooks(
 		operation: (tx: TransactionSQL, actor: Actor) => Promise<T>,
 	) => Promise<T>,
 	identity?: IdentityRef,
-): NonNullable<OwnerWebhookView["webhooks"]> {
+): Webhooks {
 	return (guard) => {
 		const id = text(guard.taskId);
 		const checked = <T>(
@@ -144,7 +124,7 @@ export function incomingHook(
 	host: LedgerHost,
 	wake: (target: Target) => void,
 	publish: (book: Book) => Promise<unknown>,
-) {
+): NonNullable<TaskLedger["incoming"]> {
 	return async (id: string, token: string) => {
 		const team = host.server.team.teamId ?? host.server.team.guildId;
 		if (!team || !/^[\w-]{12}$/.test(id) || !/^[\w-]{43}$/.test(token)) return;

@@ -1394,19 +1394,10 @@
 		"src/core/modules/skills/skill-store.d.ts#SkillGroup": "interface SkillGroup {\n    name: string;\n    description: string;\n    skills: string[];\n}",
 		"src/core/modules/skills/skill-tools.d.ts#SKILL_LIST_TOOL": "declare const SKILL_LIST_TOOL = \"skill_list\";",
 		"src/core/modules/skills/skill-tools.d.ts#skillListExtension": "declare function skillListExtension(registry: Pick<SkillRegistry, \"list\">): ExtensionFactory;",
-		"src/core/modules/task-ledger/access.d.ts#Book": "interface Book {\n    owner: string;\n    team: string;\n}",
-		"src/core/modules/task-ledger/access.d.ts#LedgerHost": "interface LedgerHost {\n    \n    approvalProducer?: Producer;\n    \n    campaigns?: boolean;\n    \n    checkClosing?(tx: TransactionSQL, campaign: Book & {\n        taskId: string;\n        conversationId: string;\n    }): Promise<void>;\n    identity: IdentityService;\n    server: AgentServer;\n}",
-		"src/core/modules/task-ledger/approval-origins.d.ts#Producer": "type Producer = ReturnType<ManagedApprovals[\"register\"]>;",
 		"src/core/modules/task-ledger/approval-origins.d.ts#TaskLocation": "interface TaskLocation {\n    team: string;\n    owner: string;\n    taskId: string;\n    conversationId: string;\n    assignmentVersion: number;\n    agent: string;\n    turnId: string;\n    standing?: {\n        slot: number;\n        due: Date;\n    };\n}",
 		"src/core/modules/task-ledger/approval-source.d.ts#TaskApprovalPolicy": "interface TaskApprovalPolicy {\n    tools: readonly string[];\n    authorize(tx: TransactionSQL, admission: ManagedAdmission, task: Readonly<TaskLocation & {\n        draftSource?: string;\n    }>): Promise<(Pick<ManagedAccess, \"actor\" | \"read\" | \"decide\" | \"stop\" | \"current\"> & {\n        \n        identity: IdentityRef | null;\n    }) | undefined>;\n}",
-		"src/core/modules/task-ledger/inbox-hooks.d.ts#Guard": "interface Guard {\n    taskId: string;\n    checkSession(tx: TransactionSQL): Promise<boolean>;\n    veto(): boolean;\n}",
-		"src/core/modules/task-ledger/inbox-hooks.d.ts#Hook": "interface Hook {\n    id: string;\n    name: string;\n    once: boolean;\n    created: string;\n    createdBy: \"owner\";\n    expiresAt: string | null;\n    lastUsed: string | null;\n}",
-		"src/core/modules/task-ledger/inbox-hooks.d.ts#incomingHook": "declare function incomingHook(sql: SQL, host: LedgerHost, wake: (target: Target) => void, publish: (book: Book) => Promise<unknown>): (id: string, token: string) => Promise<((payload: string) => Promise<boolean>) | undefined>;",
-		"src/core/modules/task-ledger/inbox-hooks.d.ts#OwnerWebhookView": "interface OwnerWebhookView {\n    webhooks?(guard: Guard): {\n        list(): Promise<{\n            webhooks: Hook[];\n            unread: number;\n        }>;\n        create(input: Settings): Promise<{\n            webhook: Hook;\n            token: string;\n        }>;\n        revoke(id: string): Promise<boolean>;\n    };\n}",
-		"src/core/modules/task-ledger/inbox-hooks.d.ts#Settings": "interface Settings {\n    name: string;\n    once?: boolean;\n    expiresInMinutes?: number | null;\n}",
-		"src/core/modules/task-ledger/inbox-hooks.d.ts#Target": "interface Target extends Book {\n    taskId: string;\n}",
 		"src/core/modules/task-ledger/ledger-error.d.ts#TaskLedgerError": "declare class TaskLedgerError extends Error {\n    readonly code: \"denied\" | \"not-found\" | \"conflict\" | \"invalid\" | \"transition\";\n    name: string;\n    constructor(code: \"denied\" | \"not-found\" | \"conflict\" | \"invalid\" | \"transition\");\n}",
-		"src/core/modules/task-ledger/ledger-port.d.ts#TaskLedger": "interface TaskLedger {\n    \n    approval?(admission: ManagedAdmission, key: ManagedRef): Promise<(TaskLocation & {\n        card: ManagedCard;\n    }) | undefined>;\n    \n    forOwner(speaker: Speaker & {\n        identity?: IdentityRef;\n    }): TaskLedgerView & OwnerWebhookView;\n    \n    incoming?: ReturnType<typeof incomingHook>;\n    \n    forTurn(turn: Pick<ToolTurn, \"speaker\" | \"channel\" | \"agent\">): TaskLedgerView;\n}",
+		"src/core/modules/task-ledger/ledger-port.d.ts#TaskLedger": "interface TaskLedger {\n    \n    approval?(admission: ManagedAdmission, key: ManagedRef): Promise<(TaskLocation & {\n        card: ManagedCard;\n    }) | undefined>;\n    \n    forOwner(speaker: Speaker & {\n        identity?: IdentityRef;\n    }): TaskLedgerView & {\n        webhooks?(guard: {\n            taskId: string;\n            checkSession(tx: TransactionSQL): Promise<boolean>;\n            veto(): boolean;\n        }): {\n            list(): Promise<{\n                webhooks: {\n                    id: string;\n                    name: string;\n                    once: boolean;\n                    created: string;\n                    createdBy: \"owner\";\n                    expiresAt: string | null;\n                    lastUsed: string | null;\n                }[];\n                unread: number;\n            }>;\n            create(input: {\n                name: string;\n                once?: boolean;\n                expiresInMinutes?: number | null;\n            }): Promise<{\n                webhook: Awaited<ReturnType<ReturnType<NonNullable<ReturnType<TaskLedger[\"forOwner\"]>[\"webhooks\"]>>[\"list\"]>>[\"webhooks\"][number];\n                token: string;\n            }>;\n            revoke(id: string): Promise<boolean>;\n        };\n    };\n    \n    incoming?: (id: string, token: string) => Promise<((payload: string) => Promise<boolean>) | undefined>;\n    \n    entryHooks?: {\n        canManage: (tx: TransactionSQL, principal: string, identity?: IdentityRef) => Promise<boolean>;\n        authorize(agent: string, speaker: Speaker, login?: IdentityRef): Promise<(tx: TransactionSQL) => Promise<Parameters<NonNullable<TaskLedger[\"entryHooks\"]>[\"receive\"]>[0]>>;\n        \n        receive(target: {\n            team: string;\n            owner: string;\n            agent: string;\n            generation: string;\n            grant: string;\n            disableRevision: string | null;\n        }, agent: string): Promise<((tx: TransactionSQL) => Promise<{\n            displayName: string;\n            file(label: string, content: string): Promise<void>;\n        } | undefined>) | undefined>;\n    };\n    \n    forTurn(turn: Pick<ToolTurn, \"speaker\" | \"channel\" | \"agent\">): TaskLedgerView;\n}",
 		"src/core/modules/task-ledger/ledger-status.d.ts#TaskRunLease": "interface TaskRunLease {\n    update(sequence: number, status: \"running\" | \"using-tool\" | \"writing\" | \"waiting\" | \"blocked\"): Promise<boolean>;\n    \n    finish(sequence: number, status: \"idle\" | \"stopped\" | \"waiting\" | \"blocked\"): Promise<boolean>;\n}",
 		"src/core/modules/task-ledger/ledger-status.d.ts#TaskStatusCard": "interface TaskStatusCard {\n    conversationId: string;\n    \n    requestId?: string;\n    taskId: string;\n    agent: string;\n    assignmentVersion: number;\n    status: Parameters<TaskRunLease[\"update\"]>[1] | Parameters<TaskRunLease[\"finish\"]>[1] | \"done\" | \"archived\" | \"reassigned\";\n    revision: number;\n    updatedAt: Date;\n    placedAt: Date;\n    placement: number;\n    \n    readOnly: boolean;\n}",
 		"src/core/modules/task-ledger/ledger-tasks.d.ts#LedgerTask": "interface LedgerTask extends TaskSummary {\n    \n    history: readonly {\n        version: number;\n        at: Date;\n        agent: string | null;\n        change: TaskChange | ({\n            kind: \"create\";\n        } & Pick<TaskSummary, \"title\" | \"description\" | \"assignee\">);\n    }[];\n}",
@@ -1848,74 +1839,7 @@
 				"main:AgentTeam via src/core/modules/prompts/prompt-history.d.ts#PromptVersion",
 				"main:PROMPTS via src/core/modules/prompts/prompt-history.d.ts#PromptVersion",
 				"main:PromptDocuments via src/core/modules/prompts/prompt-history.d.ts#PromptVersion",
-				"main:PromptVersion via src/core/modules/prompts/prompt-history.d.ts#PromptVersion",
-				"main:TASK_LEDGER via src/core/modules/prompts/prompt-history.d.ts#PromptVersion",
-				"main:TaskLedger via src/core/modules/prompts/prompt-history.d.ts#PromptVersion"
-			]
-		},
-		{
-			"id": "src/core/modules/task-ledger/access.d.ts#Book",
-			"references": [
-				"main:TASK_LEDGER via src/core/modules/task-ledger/access.d.ts#LedgerHost",
-				"main:TASK_LEDGER via src/core/modules/task-ledger/inbox-hooks.d.ts#incomingHook",
-				"main:TaskLedger via src/core/modules/task-ledger/access.d.ts#LedgerHost",
-				"main:TaskLedger via src/core/modules/task-ledger/inbox-hooks.d.ts#incomingHook"
-			]
-		},
-		{
-			"id": "src/core/modules/task-ledger/access.d.ts#LedgerHost",
-			"references": [
-				"main:TASK_LEDGER via src/core/modules/task-ledger/inbox-hooks.d.ts#incomingHook",
-				"main:TaskLedger via src/core/modules/task-ledger/inbox-hooks.d.ts#incomingHook"
-			]
-		},
-		{
-			"id": "src/core/modules/task-ledger/approval-origins.d.ts#Producer",
-			"references": [
-				"main:TASK_LEDGER via src/core/modules/task-ledger/access.d.ts#LedgerHost",
-				"main:TaskLedger via src/core/modules/task-ledger/access.d.ts#LedgerHost"
-			]
-		},
-		{
-			"id": "src/core/modules/task-ledger/inbox-hooks.d.ts#Guard",
-			"references": [
-				"main:TASK_LEDGER via src/core/modules/task-ledger/inbox-hooks.d.ts#OwnerWebhookView",
-				"main:TaskLedger via src/core/modules/task-ledger/inbox-hooks.d.ts#OwnerWebhookView"
-			]
-		},
-		{
-			"id": "src/core/modules/task-ledger/inbox-hooks.d.ts#Hook",
-			"references": [
-				"main:TASK_LEDGER via src/core/modules/task-ledger/inbox-hooks.d.ts#OwnerWebhookView",
-				"main:TaskLedger via src/core/modules/task-ledger/inbox-hooks.d.ts#OwnerWebhookView"
-			]
-		},
-		{
-			"id": "src/core/modules/task-ledger/inbox-hooks.d.ts#incomingHook",
-			"references": [
-				"main:TASK_LEDGER via src/core/modules/task-ledger/ledger-port.d.ts#TaskLedger",
-				"main:TaskLedger via src/core/modules/task-ledger/ledger-port.d.ts#TaskLedger"
-			]
-		},
-		{
-			"id": "src/core/modules/task-ledger/inbox-hooks.d.ts#OwnerWebhookView",
-			"references": [
-				"main:TASK_LEDGER via src/core/modules/task-ledger/ledger-port.d.ts#TaskLedger",
-				"main:TaskLedger via src/core/modules/task-ledger/ledger-port.d.ts#TaskLedger"
-			]
-		},
-		{
-			"id": "src/core/modules/task-ledger/inbox-hooks.d.ts#Settings",
-			"references": [
-				"main:TASK_LEDGER via src/core/modules/task-ledger/inbox-hooks.d.ts#OwnerWebhookView",
-				"main:TaskLedger via src/core/modules/task-ledger/inbox-hooks.d.ts#OwnerWebhookView"
-			]
-		},
-		{
-			"id": "src/core/modules/task-ledger/inbox-hooks.d.ts#Target",
-			"references": [
-				"main:TASK_LEDGER via src/core/modules/task-ledger/inbox-hooks.d.ts#incomingHook",
-				"main:TaskLedger via src/core/modules/task-ledger/inbox-hooks.d.ts#incomingHook"
+				"main:PromptVersion via src/core/modules/prompts/prompt-history.d.ts#PromptVersion"
 			]
 		}
 	],

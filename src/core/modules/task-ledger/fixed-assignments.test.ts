@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
+import { SQL } from "bun";
 import { agentRoomKey } from "../../agents/team-keys.ts";
-import { describeDb } from "../../testing/database.ts";
+import { describeDb, requireDatabase } from "../../testing/database.ts";
 import { draftHost } from "../../testing/fixtures/draft-host.ts";
 import { registeredTools, toolNamed } from "../../testing/run-tool.ts";
+import { prepareDelivery } from "./inbox-delivery.ts";
 import type { LedgerTask } from "./ledger.ts";
 
 function boot(team = crypto.randomUUID(), fixedEntry = true, campaigns = true) {
@@ -377,6 +379,77 @@ describeDb("fixed entries on a mixed host", () => {
 				await h.stop();
 			}
 		});
+
+	for (const campaigns of [true, false])
+		test(`a pinned receipt waits quietly for reassignment only on a never-dispatched link (campaigns=${campaigns})`, async () => {
+			const team = crypto.randomUUID();
+			const legacy = await boot(team, false, campaigns);
+			const guard = (taskId: string) => ({
+				taskId,
+				checkSession: async () => true,
+				veto: () => false,
+			});
+			async function pin(started: boolean) {
+				const task = await legacy.book.change(
+					await legacy.book.create({ assignee: "scribe" }),
+					{ kind: "newSession" },
+				);
+				const { conversationId } = need(task.sessions[0]);
+				if (started)
+					expect(
+						(await (await legacy.open(conversationId)).run("Begin")).ok,
+					).toBe(true);
+				const hooks = need(legacy.book.webhooks?.(guard(task.id)));
+				const { webhook } = await hooks.create({ name: "Build" });
+				return { task, conversationId, hook: webhook.id };
+			}
+			async function seed() {
+				const bare = await legacy.book.create({ assignee: "scribe" });
+				return { bare, prepared: await pin(false), started: await pin(true) };
+			}
+			const { bare, prepared, started } = await seed().finally(() =>
+				legacy.stop(),
+			);
+			// Restore the exact durable state between preparation and reservation,
+			// without letting the previous host's scanner spend either receipt.
+			await using pool = new SQL(requireDatabase());
+			for (const { hook, conversationId } of [prepared, started])
+				await pool`INSERT INTO ledger_task_inbox(hook_id,payload,preferred) VALUES (${hook},'Build ready',${conversationId})`;
+			const h = await boot(team, true, campaigns);
+			try {
+				const target = { team, owner: team, taskId: prepared.task.id };
+				const scan = () => h.sql.begin((tx) => prepareDelivery(tx, h, target));
+				const hooks = need(h.book.webhooks?.(guard(target.taskId)));
+				for (let i = 0; i < 2; i++) expect(await scan()).toBeUndefined();
+				expect((await hooks.list()).unread).toBe(1);
+				expect(await h.book.get(target.taskId)).toEqual(prepared.task);
+				const waitForTurn = async (taskId: string) => {
+					const until = Date.now() + 6000;
+					const turn = () =>
+						h.runtime.turns.find((t) => t.agent?.task?.taskId === taskId);
+					while (!turn() && Date.now() < until) await Bun.sleep(20);
+					return need(turn());
+				};
+				expect(
+					(await waitForTurn(started.task.id)).agent?.task?.conversationId,
+				).toBe(started.conversationId);
+				const assign = { kind: "assign", agent: "scout" } as const;
+				await h.book.change(bare, assign);
+				await h.book.change(prepared.task, assign);
+				const received = await waitForTurn(target.taskId);
+				expect(received.agent?.name).toBe("scout");
+				expect(received.text).toContain("Build ready");
+				expect((await hooks.list()).unread).toBe(0);
+				expect(await scan()).toBeUndefined();
+				expect((await h.book.get(bare.id))?.sessions).toHaveLength(0);
+			} finally {
+				await h.stop();
+			}
+			expect(h.runtime.turns.map((turn) => turn.agent?.name)).toEqual([
+				"scribe",
+				"scout",
+			]);
+		}, 20_000);
 
 	test("a closed campaign still accepts follow-ups, never another dispatch from its old assignment", async () => {
 		const team = crypto.randomUUID();
