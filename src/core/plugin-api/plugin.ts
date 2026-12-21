@@ -249,6 +249,10 @@ export interface Contribution {
 	 * set that changes while the process runs, such as connected servers, stays current.
 	 */
 	agentSelection?: () => ToolSelection;
+	/** Replaces only this plugin's `agentSelection` in a fixed entry's own room.
+	 * Receives the agent's stable name, including the coordinator on a mixed team.
+	 * Read per turn; neither registers tools nor grants permission to use them. */
+	fixedEntrySelection?: (name: string) => ToolSelection;
 }
 
 /** The parts a contribution may have; any other key is a mistake the host names. */
@@ -272,6 +276,7 @@ export const CONTRIBUTION_KEYS = [
 	"seeds",
 	"prompt",
 	"agentSelection",
+	"fixedEntrySelection",
 	"requiredTools",
 ] as const satisfies readonly (keyof Contribution)[];
 
@@ -298,6 +303,8 @@ export interface LinkedSessions {
 	agentToolsWithheldFromHelpers?: readonly string[];
 	/** Every plugin's agent selection merged, read before each agent turn. */
 	agentSelection(): ToolSelection;
+	/** As `agentSelection`, with each opting-in plugin's replacement for the given fixed entry. */
+	fixedEntrySelection?(name: string): ToolSelection;
 	/** Told which commands each built session registers, so only declared commands that exist are listed; a host that links sessions by hand may leave it out, and then no declared command is listed. */
 	chatCommands?: {
 		loaded(

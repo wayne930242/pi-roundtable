@@ -48,8 +48,8 @@ export interface AgentTeamOptions
 	 * are dressed.
 	 */
 	refreshAvatars?: boolean;
-	/** The tools and groups the plugins give every agent, read before each agent turn. */
-	pluginSelection: () => ToolSelection;
+	/** Read before each turn. Only a verified fixed entry's own room supplies a name. */
+	pluginSelection: (fixedEntry?: string) => ToolSelection;
 	models: AgentModels;
 	schedules: {
 		forChannel(channel: ChannelKey): Promise<{ id: number }[]>;

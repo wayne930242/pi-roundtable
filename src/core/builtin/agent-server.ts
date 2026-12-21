@@ -302,7 +302,12 @@ export function agentServerPlugin(
 				pluginTools: () => context.sessions().agentTools,
 				pluginWithheldFromHelpers: () =>
 					context.sessions().agentToolsWithheldFromHelpers ?? [],
-				pluginSelection: () => context.sessions().agentSelection(),
+				pluginSelection: (fixedEntry) => {
+					const linked = context.sessions();
+					return fixedEntry !== undefined && linked.fixedEntrySelection
+						? linked.fixedEntrySelection(fixedEntry)
+						: linked.agentSelection();
+				},
 				events: context.events,
 				owner: options.owner,
 				toolTiers: context.toolTiers,

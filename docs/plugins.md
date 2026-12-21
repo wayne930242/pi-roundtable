@@ -2259,8 +2259,14 @@ export const links = definePlugin({
 
 ### `agentSelection`: tools every agent carries
 
-`agentSelection` runs before each turn, keeping the selection current as the process runs.
+By default the host calls `agentSelection()` before each turn, even when it reuses a session.
 It names tools and tool groups; a tool still has to pass the speaker's tier.
+
+To choose different tools in each fixed entry's own room, return `fixedEntrySelection(name)` from `setup`.
+It receives only the agent's stable name and replaces that plugin's `agentSelection()` for the turn.
+Marking any seed `fixedEntry: true` also makes the coordinator a fixed entry.
+Other agents, group seats, tasks, and calls to `context.sessions().agentSelection()` keep the unscoped selection.
+For tools that only the selection should offer, set `agent: false` in `defineTool`; otherwise the host adds them to every agent's tools independently of the selection.
 
 <!-- example: examples/selection.ts -->
 ```ts
@@ -5020,7 +5026,7 @@ These are the messages as the code writes them, with `<...>` where your names go
 | `plugin <name>: setup is missing. Give the function that returns what the plugin adds.` | Add `setup` |
 | `plugin <name> adds nothing. Give it a part (tools, services, channels, and so on), a migration, or a provider, or remove it.` | Return a part from `setup`, or remove the plugin from `roundtable.config.ts` |
 | `plugin <name>: setup must return an object of the parts it adds; return {} to add none.` | Return an object, not `undefined` |
-| `plugin <name>: setup returned an unknown part "<key>". Did you mean "<closest>"? The parts are services, events, http, holdRules, piPackages, chatCommands, sessionTools, channels, surfaces, personas, backgroundTargets, directChannels, dashboard, tools, seeds, prompt, agentSelection, requiredTools.` | Fix the key; `migrations`, `providers`, and `preflight` belong on the plugin, not in what `setup` returns |
+| `plugin <name>: setup returned an unknown part "<key>". Did you mean "<closest>"? The parts are services, events, http, holdRules, piPackages, chatCommands, sessionTools, channels, surfaces, places, personas, backgroundTargets, directChannels, dashboard, tools, toolTiers, seeds, prompt, agentSelection, fixedEntrySelection, requiredTools.` | Fix the key; `migrations`, `providers`, and `preflight` belong on the plugin, not in what `setup` returns |
 
 ### Tools
 

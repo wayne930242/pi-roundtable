@@ -80,7 +80,10 @@ export interface Registry {
 	tools: ToolContribution[];
 	seeds: AgentSeed[];
 	prompt: PromptSection[];
-	agentSelections: (() => ToolSelection)[];
+	agentSelections: Pick<
+		Contribution,
+		"agentSelection" | "fixedEntrySelection"
+	>[];
 	requiredTools: string[];
 }
 
@@ -175,9 +178,14 @@ function checkSeedCharacters(
 
 /** The selections' tools and groups, each once, in the order the plugins gave them. */
 function mergeSelections(
-	selections: readonly (() => ToolSelection)[],
+	selections: Registry["agentSelections"],
+	fixedEntry?: string,
 ): ToolSelection {
-	const read = selections.map((selection) => selection());
+	const read = selections.flatMap(({ agentSelection, fixedEntrySelection }) => {
+		if (fixedEntry !== undefined && fixedEntrySelection)
+			return fixedEntrySelection(fixedEntry);
+		return agentSelection ? agentSelection() : [];
+	});
 	return {
 		tools: [...new Set(read.flatMap((s) => s.tools))],
 		groups: [...new Set(read.flatMap((s) => s.groups))],
@@ -271,6 +279,8 @@ export async function collectContributions(
 			tools = [],
 			seeds = [],
 			prompt = [],
+			agentSelection,
+			fixedEntrySelection,
 			requiredTools = [],
 		} = contribution;
 		const parts = [
@@ -291,7 +301,7 @@ export async function collectContributions(
 			seeds,
 			prompt,
 			requiredTools,
-			contribution.agentSelection ? [contribution.agentSelection] : [],
+			agentSelection || fixedEntrySelection ? [contribution] : [],
 			Object.keys(contribution.toolTiers ?? {}),
 		];
 		const declares =
@@ -354,13 +364,14 @@ export async function collectContributions(
 				registry.holdRules.push(tool.hold);
 			}
 		}
-		if (contribution.agentSelection) {
-			if (context.env.agentTools === "chat-only")
+		if (agentSelection || fixedEntrySelection) {
+			// Startup has no verified room. The runtime checks the turn's live selection.
+			if (context.env.agentTools === "chat-only" && contribution.agentSelection)
 				refuseShellTools(
 					contribution.agentSelection().tools,
 					`plugin ${plugin.name}: agentSelection`,
 				);
-			registry.agentSelections.push(contribution.agentSelection);
+			registry.agentSelections.push({ agentSelection, fixedEntrySelection });
 		}
 		if (events) registry.handlers.push({ plugin: plugin.name, events });
 		registry.routes.push(...http);
@@ -413,6 +424,10 @@ export function linkSessions(registry: Registry): LinkedSessions {
 			t.agent && t.withheldFromHelpers ? [t.name] : [],
 		),
 		agentSelection: () => mergeSelections(registry.agentSelections),
+		...(registry.agentSelections.some((s) => s.fixedEntrySelection) && {
+			fixedEntrySelection: (name: string) =>
+				mergeSelections(registry.agentSelections, name),
+		}),
 		chatCommands: registry.chatCommandSources,
 	};
 }

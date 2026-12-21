@@ -406,9 +406,12 @@ export async function testPlugin(
 		seeds: registry.seeds,
 		prompt: registry.prompt,
 		requiredTools: registry.requiredTools,
-		...(registry.agentSelections.length > 0
-			? { agentSelection: linked.agentSelection }
-			: {}),
+		...(registry.agentSelections.some((s) => s.agentSelection) && {
+			agentSelection: linked.agentSelection,
+		}),
+		...(linked.fixedEntrySelection && {
+			fixedEntrySelection: linked.fixedEntrySelection,
+		}),
 	};
 	// The plugin's own surfaces start as services; the injected ones start beside them, after.
 	const deliver = (message: InboundMessage) =>

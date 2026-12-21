@@ -9,7 +9,7 @@ import {
 	taskTool,
 	WITHHELD_FROM_HELPERS,
 } from "./agent-tools.ts";
-import { taskToolGroup } from "./task-tool-scope.ts";
+import { agentToolScope, type ToolDirectory } from "./task-tool-scope.ts";
 import type { AgentTeamOptions } from "./team-options.ts";
 
 /** The tools every agent turn runs with: the plugins', plus the shell and agent tools. */
@@ -21,7 +21,7 @@ export function teamSelection(
 		| "pluginWithheldFromHelpers"
 		| "agentTools"
 		| "helpers"
-	> & { store?: Pick<AgentTeamOptions["store"], "agent" | "placeOwner"> },
+	> & { store?: ToolDirectory },
 	scope?: AgentTurnScope,
 	coordinator: () => string | undefined = () => undefined,
 ): TurnSelection {
@@ -37,9 +37,12 @@ export function teamSelection(
 					: SHELL_TOOLS.filter((t) => !withheld.includes(t)),
 		};
 	}
-	const plugged = options.pluginSelection();
-	const taskGroup =
-		options.store && taskToolGroup(scope, options.store, coordinator);
+	const { taskGroup, fixedEntry } =
+		(options.store && agentToolScope(scope, options.store, coordinator)) ?? {};
+	const plugged =
+		fixedEntry === undefined
+			? options.pluginSelection()
+			: options.pluginSelection(fixedEntry);
 	// A temp knight cannot make knights, groups or schedules, nor archive anything: the tools are
 	// not offered to its turns, which stops a chain of them multiplying.
 	const helper =

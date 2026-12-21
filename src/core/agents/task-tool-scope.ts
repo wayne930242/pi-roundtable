@@ -16,12 +16,17 @@ export type TaskToolGroup =
 	| typeof TASK_TOOL_GROUP
 	| typeof ENTRY_TOOL_GROUP;
 
-/** Registration and selection agree on the room. The ledger checks the live grant on each call. */
-export function taskToolGroup(
+export type ToolDirectory = Pick<
+	AgentDirectory,
+	"agent" | "placeOwner" | "isFixedEntry"
+>;
+
+/** Derive both facts from the same live seat, before reading any plugin's tool names. */
+export function agentToolScope(
 	scope: AgentTurnScope | undefined,
-	directory: Pick<AgentDirectory, "agent" | "placeOwner" | "isFixedEntry">,
+	directory: ToolDirectory,
 	coordinator: () => string | undefined,
-): TaskToolGroup | undefined {
+): { taskGroup: TaskToolGroup; fixedEntry?: string } | undefined {
 	if (!scope || scope.group !== undefined || scope.session !== scope.home)
 		return undefined;
 	const agent = directory.agent(scope.name);
@@ -35,13 +40,27 @@ export function taskToolGroup(
 		return scope.task?.taskId &&
 			scope.task.conversationId &&
 			scope.home === `agenttask:${scope.task.conversationId}`
-			? TASK_TOOL_GROUP
+			? { taskGroup: TASK_TOOL_GROUP }
 			: undefined;
 	}
 	const owner = directory.placeOwner?.(scope.home);
 	if (owner?.kind !== "agent" || owner.name !== scope.name) return undefined;
-	if (scope.name === coordinator()) return BOOK_TOOL_GROUP;
-	return directory.isFixedEntry?.(scope.name) ? ENTRY_TOOL_GROUP : undefined;
+	const manages = scope.name === coordinator();
+	if (directory.isFixedEntry?.(scope.name))
+		return {
+			taskGroup: manages ? BOOK_TOOL_GROUP : ENTRY_TOOL_GROUP,
+			fixedEntry: agent.name,
+		};
+	return manages ? { taskGroup: BOOK_TOOL_GROUP } : undefined;
+}
+
+/** Registration and selection agree on the room. The ledger checks the live grant on each call. */
+export function taskToolGroup(
+	scope: AgentTurnScope | undefined,
+	directory: ToolDirectory,
+	coordinator: () => string | undefined,
+): TaskToolGroup | undefined {
+	return agentToolScope(scope, directory, coordinator)?.taskGroup;
 }
 
 /** A task may start from its handoff. Forwarding a message into the main room is not direct speech. */

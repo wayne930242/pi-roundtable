@@ -309,6 +309,33 @@ test("the harness returns the agent selection a plugin contributes", async () =>
 	await harness.stop();
 });
 
+test("an entry-only selection is a contribution and needs no invented entry at startup", async () => {
+	const names: string[] = [];
+	const harness = await testPlugin(
+		definePlugin({
+			name: "profiles",
+			setup: () => ({
+				fixedEntrySelection(name) {
+					names.push(name);
+					return { tools: ["note_add"], groups: [name] };
+				},
+			}),
+		}),
+		{ env: { agentTools: "chat-only" } },
+	);
+	try {
+		expect(names).toEqual([]);
+		expect(harness.contribution.agentSelection).toBeUndefined();
+		expect(harness.contribution.fixedEntrySelection?.("guide")).toEqual({
+			tools: ["note_add"],
+			groups: ["guide"],
+		});
+		expect(names).toEqual(["guide"]);
+	} finally {
+		await harness.stop();
+	}
+});
+
 test("the harness says which provider slots are filled, by the plugin or by the options", async () => {
 	const seen: string[][] = [];
 	const reader = definePlugin({
