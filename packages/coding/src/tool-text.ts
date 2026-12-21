@@ -60,7 +60,7 @@ export const DEFAULT_TOOL_TEXT: RepoToolTexts = deepFreeze({
 	},
 	repo_task_cancel: {
 		description:
-			"Cancel a coding task using its repo and taskId UUID from repo_task_list, never its display number. A queued task is dropped; a running worker is stopped and its branch and worktree kept, unmerged. Once integration starts it is too late to cancel. An agent may cancel the tasks it started; an owner may cancel any.",
+			"Cancel a coding task using its repo and taskId UUID from repo_task_list, never its display number. A queued task is dropped. Cancellation stops an active worker or prevents a finished worker’s changes from being integrated. In either case, the branch and worktree are kept unmerged. Once integration starts it is too late to cancel. An agent may cancel the tasks it started; an owner may cancel any.",
 		parameters: {
 			repo: REPO,
 			taskId:

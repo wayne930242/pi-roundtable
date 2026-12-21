@@ -295,6 +295,9 @@ test("cancelling before integration does not send the finished report to the can
 		await new Promise<void>((resolve) => setImmediate(resolve));
 		const answer = cancelTask(desk, OWNER_TURN, { repo, taskId });
 		release.resolve();
+		expect(await answer).toStartWith(
+			"Cancelled coding task #1 in sample/project.",
+		);
 		expect(await answer).toContain("not merged");
 		expect(await answer).not.toMatch(/original recipient|worker was stopped/);
 		await desk.idle();
@@ -452,7 +455,7 @@ test("an agent sees and cancels only its own tasks; an owner sees and cancels an
 			reason: "wrong brief",
 		}),
 	).toMatch(
-		/^Stopped coding task #1 in sample\/project\. Its commits \(1\) are kept, not merged, on the branch \S+ in the worktree \S+; inspect, merge or delete them\.$/,
+		/^Cancelled coding task #1 in sample\/project\. Its commits \(1\) are kept, not merged, on the branch \S+ in the worktree \S+; inspect, merge or delete them\.$/,
 	);
 	await expect(
 		cancelTask(desk, OWNER_TURN, {
@@ -514,7 +517,7 @@ test("a taskId does not let another speaker or a host turn cancel the original s
 	const original = turn({ speaker });
 	expect(listTasks(desk, original)).toContain(taskId);
 	expect(await cancelTask(desk, original, { repo, taskId })).toStartWith(
-		"Stopped coding task #1",
+		"Cancelled coding task #1",
 	);
 	expect(work.aborted).toEqual([1]);
 });

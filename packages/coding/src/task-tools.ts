@@ -64,7 +64,7 @@ export async function cancelTask(
 			const kept = result.branch
 				? ` Its commits (${result.commits.length}) are kept, not merged, on the branch ${result.branch}${result.dir ? ` in the worktree ${result.dir}` : ""}; inspect, merge or delete them.`
 				: " It had not made its worktree yet.";
-			return `Stopped coding task #${id} in ${repo}.${kept}`;
+			return `Cancelled coding task #${id} in ${repo}.${kept}`;
 		}
 	}
 }

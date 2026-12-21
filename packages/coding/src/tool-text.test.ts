@@ -120,6 +120,7 @@ test("the default text names every repository tool and is what the model reads w
 	});
 	expect(cancel?.parameters.properties.id).toBeUndefined();
 	expect(cancel?.description).toContain("taskId");
+	expect(cancel?.description).toContain("finished worker");
 	expect(tools.repo_task_list?.description).toContain("taskId");
 	for (const name of REPO_TOOLS) {
 		const text = DEFAULT_TOOL_TEXT[name];

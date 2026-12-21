@@ -154,7 +154,7 @@ test("a restart reuses both numbers, never the running or queued Web and tool id
 		"Dropped coding task #2",
 	);
 	expect(await next.cancel({ repo, taskId: keys[0] })).toStartWith(
-		"Stopped coding task #1",
+		"Cancelled coding task #1",
 	);
 	expect(next.aborted).toEqual(["First"]);
 	expect(await next.list()).toContain("No running");
