@@ -21,7 +21,12 @@ export const principal = (name: string) => `task-runs-${name}`;
 export async function boot(
 	locale?: string,
 	link?: LinkProver,
-	isolated?: { team: string; database: string; root: string },
+	isolated?: {
+		team: string;
+		database: string;
+		root: string;
+		fixedEntry?: string;
+	},
 ) {
 	const dataDir = mkdtempSync(join(isolated?.root ?? tmpdir(), "task-runs-"));
 	const socket = join(dataDir, "app.sock");
@@ -59,6 +64,7 @@ export async function boot(
 			},
 			agents: ["guide", "scout"].map((name) => ({
 				name,
+				...(isolated?.fixedEntry === name && { fixedEntry: true }),
 				displayName: name,
 				prompt: "private instructions",
 			})),

@@ -101,6 +101,9 @@ export async function prepareDelivery(
 	let conversationId = current?.id;
 	let version = task.version;
 	if (!conversationId) {
+		// A retained assignment can predate the entry's role. Keep its posts
+		// unread rather than starting a new worker under the fixed entry.
+		if (host.server.directory.isFixedEntry?.(task.assignee)) return;
 		const { result } = await applyChange(
 			tx,
 			host,
