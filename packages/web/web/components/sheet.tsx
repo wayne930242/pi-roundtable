@@ -25,6 +25,7 @@ const compact = () =>
 export function Sheet(props: {
 	open: boolean;
 	title: string;
+	ariaLabel?: string;
 	/** A status heading with a visible close label, in addition to the dialog's accessible title. */
 	heading?: ReactNode;
 	/** History-backed sheets give up their own step before another tap can replace them. */
@@ -144,7 +145,7 @@ export function Sheet(props: {
 								? "sheet full"
 								: "sheet"
 			}
-			aria-label={props.title}
+			aria-label={props.ariaLabel ?? props.title}
 			// `cancel` and `close` rise through the React tree: a sheet inside a sheet must not close its parent.
 			onCancel={(event) => {
 				if (event.target !== event.currentTarget) return;

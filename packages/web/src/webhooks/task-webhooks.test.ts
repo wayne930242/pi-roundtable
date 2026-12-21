@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { SQL } from "bun";
 import { describeDb, requireDatabase } from "pi-roundtable/testing";
+import type { TasksView } from "../api-types.ts";
 import { until } from "../testing/app-fixture.ts";
 import { ORIGIN, rest } from "../testing/e-host.ts";
 import { withOrigin } from "../testing/task-run-origin.ts";
@@ -435,7 +436,8 @@ describeDb("task-target webhooks on the owner's HTTP listener", () => {
 
 	test("a pending post survives restart and waits for assignment; a reassignment cannot overlap the outgoing main", async () => {
 		const task = await app.book.create();
-		const { url } = await make(task.id, { once: true });
+		const name = `Reports "<&>" ${"📣".repeat(32)}`;
+		const { url } = await make(task.id, { once: true, name });
 		expect((await post(url, "hold-open queue")).status).toBe(204);
 		await app.stop();
 		app = await start();
@@ -469,5 +471,28 @@ describeDb("task-target webhooks on the owner's HTTP listener", () => {
 		app = await start();
 		expect(await list(task.id)).toMatchObject({ unread: 0 });
 		expect(app.turns).toHaveLength(0);
+		const previews = async (path: string, who = "owner") => {
+			const result = (await (
+				await rest(app, path, pinned(who))
+			).json()) as TasksView;
+			return result.tasks.find((item) => item.id === task.id)?.sessions;
+		};
+		const path = "tasks?previews=1&limit=25";
+		const sessions = await previews(path);
+		const oldId = sessions?.[0]?.conversationId;
+		if (!oldId) throw new Error("missing previous assignment");
+		const body = (await app.book.history(oldId))?.messages[0]?.text;
+		if (!body) throw new Error("missing handoff");
+		expect(body).toStartWith("Incoming task Webhook.");
+		expect(old.text).toEndWith(body);
+		expect(sessions?.[0]?.preview).toEqual({
+			text: [...body].slice(0, 160).join(""),
+			webhookName: name,
+			at: expect.any(String),
+			count: 1,
+		});
+		expect(sessions?.[1]?.preview).not.toHaveProperty("webhookName");
+		expect((await previews("tasks"))?.[0]?.preview).toBeUndefined();
+		expect(await previews(path, "other")).toBeUndefined();
 	}, 20_000);
 });

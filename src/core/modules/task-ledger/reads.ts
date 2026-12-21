@@ -300,6 +300,7 @@ export async function listTasks(
 			| {
 					preview_at: Date;
 					excerpt: string;
+					webhook_name: string | null;
 					messages: number;
 					file_name: string | null;
 			  }
@@ -311,6 +312,15 @@ export async function listTasks(
 			AND s.conversation_id IS NOT NULL AND (${actor.manager} OR s.conversation_id = ${actor.manager ? null : actor.conversationId})
 		LEFT JOIN LATERAL (
 			SELECT m.at AS preview_at, left(m.body, 160) AS excerpt,
+				-- A handoff can copy the envelope. Only an exact spent receipt identifies a delivery.
+				CASE WHEN ${actor.agent === null} AND m.role='handoff' AND starts_with(m.body, 'Incoming task Webhook.') THEN (
+					SELECT h.name FROM ledger_turn_requests r
+					JOIN ledger_task_inbox i ON i.dispatched=r.lease
+					JOIN ledger_task_webhooks h ON h.id=i.hook_id
+					WHERE r.conversation_id=m.conversation_id AND r.dispatch_turn_id=m.turn_id
+					AND h.team_id=s.team_id AND h.owner_id=s.owner_id AND h.task_id=s.task_id
+					ORDER BY i.ordinal LIMIT 1
+				) END AS webhook_name,
 				(SELECT count(*)::int FROM ledger_messages n WHERE n.conversation_id = s.conversation_id ${asOf(tx`n.xmin`)}) AS messages,
 				(SELECT f.name FROM ledger_result_files f WHERE f.message_id = m.id ${asOf(tx`f.xmin`)} ORDER BY f.slot LIMIT 1) AS file_name
 			FROM ledger_messages m WHERE ${include} AND m.conversation_id = s.conversation_id ${asOf(tx`m.xmin`)}
@@ -335,6 +345,7 @@ export async function listTasks(
 				...session,
 				preview: {
 					text: row.excerpt,
+					...(row.webhook_name !== null && { webhookName: row.webhook_name }),
 					at: row.preview_at,
 					count: row.messages,
 					...(row.file_name !== null && { fileName: row.file_name }),

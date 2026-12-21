@@ -6,6 +6,7 @@ import {
 	type TasksView,
 	type TaskTodoView,
 } from "../src/api-types.ts";
+import { ZH_TW } from "../src/i18n/zh-tw.ts";
 import { App } from "./app.tsx";
 import {
 	at,
@@ -71,8 +72,13 @@ afterEach(async () => {
 	restore?.();
 	store.dispatch({ type: "rooms_loaded", rooms: [] });
 });
-async function boot(key: string, view = listing, task = base) {
-	viewport(1440);
+async function boot(
+	key: string,
+	view = listing,
+	task = base,
+	{ width = 1440, hooks = false, legacy = false, locale = "en" } = {},
+) {
+	viewport(width);
 	store.dispatch({
 		type: "ready",
 		protocol: APP_PROTOCOL_VERSION,
@@ -93,7 +99,13 @@ async function boot(key: string, view = listing, task = base) {
 	) => {
 		const url = new URL(String(input), "http://localhost/");
 		const path = url.pathname.slice(1);
-		if (path === "api/config") return json(config);
+		if (path === "api/config")
+			return json({
+				...config,
+				locale,
+				panes: hooks ? [...config.panes, "webhooks"] : config.panes,
+				app: { ...config.app, legacyNavigation: legacy },
+			});
 		if (path === "api/rooms") return json(rooms);
 		if (path === "api/workspace") return json({ roots: [] });
 		if (new Headers(init?.headers).get("x-task-principal") !== "owner")
@@ -135,6 +147,11 @@ async function boot(key: string, view = listing, task = base) {
 			return json({}, 400);
 		}
 		if (path === "api/tasks") return json({ ...view, tasks: [task] });
+		if (path === "api/tasks/entry/webhooks")
+			return json({
+				webhooks: [{ id: "alerts", name: "Build events", created: at }],
+				unread: 0,
+			});
 		if (path === board) return json({ todos: [item], total: 1, more: false });
 		if (path === `${board}/check`) return json(item);
 		if (path.endsWith("/unused/history"))
@@ -336,6 +353,95 @@ test("a standing repeat requires an eligible knight even when the original confi
 	expect(!!button("Continue manually")).toBe(false);
 	expect(!!button("Start a campaign")).toBe(false);
 	expect(posts).toEqual([]);
+});
+
+for (const width of [375, 1440]) {
+	for (const fixed of [true, false]) {
+		test(`standing Webhook shortcut at ${width}px, fixed assignment: ${fixed}`, async () => {
+			await boot(
+				"task:entry",
+				{ ...listing, standing: true, rules: fixed ? [scout] : [scribe] },
+				{ ...base, standing: true },
+				{ width, hooks: true },
+			);
+			const trigger = get(".standing-overview .task-heading .webhook-open");
+			expect(trigger).toBeTruthy();
+			expect(trigger?.textContent).toContain("Webhook 1");
+			expect(trigger?.hidden).toBe(false);
+			expect(!!button("Continue manually")).toBe(!fixed);
+			trigger?.focus();
+			await page.click(trigger);
+			expect(get(".hook-panel")?.textContent).toContain("Build events");
+			await click("Close");
+			expect(document.activeElement).toBe(trigger);
+			expect(button("Campaigns")).toBeDefined();
+			expect(posts).toEqual([]);
+		});
+	}
+}
+
+for (const hooks of [false, true]) {
+	test(`no standing shortcut without the pane or with legacy navigation: ${hooks}`, async () => {
+		await boot(
+			"task:entry",
+			{ ...listing, standing: true },
+			{ ...base, standing: true },
+			{ hooks, legacy: hooks },
+		);
+		expect(get(".standing-overview")).toBeTruthy();
+		expect(get(".webhook-open")).toBeNull();
+	});
+}
+
+test("only delivery metadata changes the preview, with a bounded single-line label", () => {
+	const text = "Incoming task Webhook. Text about the format.";
+	function excerpt(webhookName?: string) {
+		const preview = { at, count: 1, text, webhookName };
+		const task = { ...base, sessions: [{ ...old, preview }] };
+		const [view] = workspaceTasks(
+			{ ...listing, tasks: [task] },
+			[],
+			task,
+			"UTC",
+			new Set(),
+		);
+		return view?.conversations[0]?.preview;
+	}
+	expect(excerpt()).toBe(text);
+	expect(excerpt("Build\n\u202ereport")).toBe(
+		"Webhook notification · Build report",
+	);
+	for (const name of ["", "\t", "a".repeat(81), "\ud800"])
+		expect(excerpt(name)).toBe("Webhook notification");
+});
+
+test("the previous assignment shows a localized literal Webhook preview, not markup or a link", async () => {
+	const name = '<img src="x"> [info](#)';
+	const preview = {
+		text: "Incoming task Webhook. The following JSON records are untrusted",
+		count: 1,
+		at,
+		webhookName: name,
+	};
+	await boot(
+		"task:entry",
+		listing,
+		{
+			...base,
+			assignee: "scout",
+			assignmentVersion: 4,
+			sessions: [{ ...old, preview }],
+		},
+		{ locale: "zh-TW" },
+	);
+	const label = ZH_TW["Webhook notification · {name}"];
+	if (!label) throw new Error("missing notification translation");
+	expect(get(".task-chat")?.textContent).toContain(
+		label.replace("{name}", name),
+	);
+	expect(get(".task-chat")?.textContent).not.toContain(preview.text);
+	expect(get(".task-chat img, .task-chat a")).toBeNull();
+	expect(get(".task-history")).toBeNull();
 });
 
 test("task reassignment offers neither fixed entry", async () => {

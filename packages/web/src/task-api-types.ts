@@ -13,7 +13,13 @@ export interface TaskSessionView {
 	agent: string;
 	createdAt: string;
 	assignmentVersion: number;
-	preview?: { text: string; at: string; count: number; fileName?: string };
+	preview?: {
+		text: string;
+		at: string;
+		count: number;
+		fileName?: string;
+		webhookName?: string;
+	};
 }
 
 /** GET tasks/:taskId/campaigns and /closings. Repeat query with the opaque cursor.

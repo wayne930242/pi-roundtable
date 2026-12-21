@@ -27,6 +27,7 @@ import { Icon } from "./icons.tsx";
 import { StandingProposal } from "./standing-proposal.tsx";
 import { TaskPortrait } from "./task-index.tsx";
 import { StandingBoard } from "./todo-board.tsx";
+import { WebhookButton } from "./webhook-button.tsx";
 
 interface TabProps extends CampaignProps {
 	campaigns: boolean;
@@ -226,17 +227,21 @@ function StandingOverview(props: Props) {
 		current?.schedules,
 		total,
 	]);
+	const title = task.title.trim() || t("Untitled task");
 	const heading = (
 		<div className="task-heading">
 			<TaskPortrait agent={knight} size={phone ? 32 : 60} />
 			<div>
-				<h2>{task.title.trim() || t("Untitled task")}</h2>
+				<h2>{title}</h2>
 				<span>
 					{knight.name} · {t("Standing task")}
 					{!phone &&
 						total !== undefined &&
 						` · ${plural(total, "{count} campaign", "{count} campaigns")}`}
 				</span>
+			</div>
+			<div className="task-next">
+				<WebhookButton view={{ task, title }} />
 			</div>
 		</div>
 	);

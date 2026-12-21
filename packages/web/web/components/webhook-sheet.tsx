@@ -127,6 +127,7 @@ export function leaveWebhookPanel(after: () => void) {
 
 export function WebhookSheet(props: {
 	title: string;
+	ariaLabel?: string;
 	children: ReactNode;
 	busy?: RefObject<boolean>;
 	onClose(): void;
@@ -169,7 +170,13 @@ export function WebhookSheet(props: {
 		};
 	}, []);
 	return (
-		<Sheet open immediate title={props.title} onClose={props.onClose}>
+		<Sheet
+			open
+			immediate
+			title={props.title}
+			ariaLabel={props.ariaLabel}
+			onClose={props.onClose}
+		>
 			{props.children}
 		</Sheet>
 	);

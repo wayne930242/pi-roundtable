@@ -51,6 +51,8 @@ export const ZH_TW_WEBHOOKS: Readonly<Record<string, string>> = {
 	// 所有騎士的 Webhook 頁面
 	"New webhook": "新增 Webhook",
 	"Webhook format · Show original handoff": "Webhook 格式 · 查看交接原文",
+	"Webhook notification": "Webhook 通知",
+	"Webhook notification · {name}": "Webhook 通知 · {name}",
 	"Task recipient: {name} (you)": "任務收件人：{name}（你）",
 	"Task recipient: {name} (another owner)":
 		"任務收件人：{name}（另一位擁有者）",

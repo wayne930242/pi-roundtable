@@ -43,9 +43,15 @@ export function WebhookPanel(props: PanelProps | { owner: false }) {
 	const title =
 		target.kind === "entry"
 			? t("Webhooks for {name}", { name })
-			: `${t("Webhooks for this task")} · ${name}`;
+			: `${target.task.name} · ${t("Webhooks for this task")}`;
 	return (
-		<WebhookSheet title={title} onClose={onClose}>
+		<WebhookSheet
+			title={title}
+			ariaLabel={
+				target.kind === "task" ? `${title} · ${target.task.id}` : undefined
+			}
+			onClose={onClose}
+		>
 			<div
 				className="hook-panel"
 				key={props.scope}
@@ -73,7 +79,9 @@ export function WebhookPanel(props: PanelProps | { owner: false }) {
 					};
 				}}
 			>
-				{name.length > 24 && <strong className="hook-identity">{name}</strong>}
+				{(target.kind === "task" || name.length > 24) && (
+					<strong className="hook-identity">{name}</strong>
+				)}
 				<p className="meta">
 					{target.kind === "entry"
 						? t(

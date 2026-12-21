@@ -40,7 +40,14 @@ export interface TaskSummary {
 	updatedAt: Date;
 	/** Oldest first. Only managers see earlier assignments or requested message previews. */
 	sessions: readonly (TaskSession & {
-		preview?: { text: string; at: Date; count: number; fileName?: string };
+		preview?: {
+			text: string;
+			at: Date;
+			count: number;
+			fileName?: string;
+			/** Owner only. The first webhook in the delivered batch. */
+			webhookName?: string;
+		};
 	})[];
 }
 

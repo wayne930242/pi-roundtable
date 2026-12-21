@@ -23,7 +23,7 @@ import type { HookDestination, HookEntry } from "./webhook-recipient.tsx";
 import { useWebhookForward } from "./webhook-sheet.tsx";
 
 interface Props {
-	view?: TaskView;
+	view?: { task: Pick<TaskView["task"], "id" | "status">; title: string };
 	entry?: HookEntry;
 	trigger?: Ref<() => void>;
 	phone?: boolean;
@@ -72,6 +72,7 @@ export function WebhookButton(props: Props) {
 		!config ||
 		!taskWorkspace(config) ||
 		!config.panes.includes("webhooks") ||
+		config.app?.legacyNavigation ||
 		!scope
 	)
 		return null;

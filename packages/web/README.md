@@ -175,6 +175,13 @@ A permanent knight's room takes posts from outside, as a Discord webhook's post 
 - **The Webhooks page** (`#/webhooks`, under **More**; the pane `webhooks`) lists every knight's live webhooks in one place, grouped by knight, from `GET api/webhooks` (`{ webhooks: [{ agent, agentDisplayName, id, name, createdBy, created, lastUsed, expiresAt, once }] }`, by knight and then age, never a token). It revokes one with a confirm, makes one for a knight picked from the permanent ones (the URL shown once), and a knight's name opens its sheet on the **More** tab. The default panes include it; a host with an explicit `panes` list adds `webhooks` itself, as with `presets`.
 - **The knight itself** has the tools `webhook_create { name, expires_in_minutes?, once? }` (answers the URL once), `webhook_list` and `webhook_revoke { id }`, which act only on its own room's webhooks. Each knight may have 10 webhooks that never expire and 20 that do; an expiry is at most 7 days. A `once` webhook is revoked by its first accepted post. The tools tell the knight to keep the URL only in a secret store, such as a GitHub secret or a file of mode 0600.
 
+#### Checking webhooks for an existing task
+
+In the task workspace, owners can open **Webhook** beside the task name, including on a standing task's overview.
+If two tasks have the same name, check the full task ID below the panel heading.
+When the last message in a conversation is a webhook delivery, the preview names the first webhook in the batch, even after reassignment.
+Open the conversation to read the full handoff.
+
 #### Filing a task from a fixed entry
 
 New and existing URLs report to the room without creating tasks by default.

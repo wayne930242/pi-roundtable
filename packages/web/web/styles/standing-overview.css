@@ -1,11 +1,18 @@
 .standing-overview .task-heading {
 	background: none;
 	min-width: 0;
+	flex-wrap: wrap;
 }
-.standing-overview .task-heading > div {
+.standing-overview .task-heading > div:first-of-type {
+	flex: 1 1 6rem;
 	min-width: 0;
+	overflow-wrap: anywhere;
 }
-.standing-overview .task-heading h2 {
+.standing-overview .task-heading .task-next {
+	flex-basis: auto;
+	margin-top: 0;
+}
+.standing-overview .task-heading > div > h2 {
 	margin: 0;
 }
 .standing-panel {
@@ -110,13 +117,13 @@
 	flex: 1;
 	padding: 0;
 }
-[data-phone] .standing-overview h2 {
+[data-phone] .standing-overview .task-heading > div > h2 {
 	font-size: var(--text-base);
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
 }
-[data-phone] .standing-overview .task-heading span {
+[data-phone] .standing-overview .task-heading > div > span {
 	font-size: var(--text-xs);
 }
 [data-phone] .standing-panel {

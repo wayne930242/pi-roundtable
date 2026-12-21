@@ -3588,6 +3588,8 @@ Only `false` lets the operation proceed, and the core still checks the assignmen
 `book.list({ query })` searches completed and archived tasks too, and `book.get(id)` includes their history.
 For an owner or coordinator, `book.list({ previews: true })` adds a `preview` to each conversation that has messages.
 It gives the message count, the time and first 160 characters of the latest message, and the name of its first attachment, if any.
+If the latest message is a task webhook delivery, the owner's preview also includes `webhookName`, the name of the first webhook in the batch.
+The ledger checks the delivery record, so copying the handoff text does not set this field.
 Delegated sessions never receive previews.
 
 For a completed or archived task, a manager can call `await book.reopenSession({ id, version }, conversationId)` before continuing the chosen conversation.

@@ -258,11 +258,39 @@ for (const target of [report, { kind: "task", task: twins[1] }] as const) {
 			/>,
 		);
 		const label = `${recipient.id} · ${recipient.name}`;
-		expect(get(".sheet-head h2").textContent).toContain(label);
-		expect(get("dialog").getAttribute("aria-label")).toContain(label);
+		const title = get(".sheet-head h2").textContent;
+		if (target.kind === "task") {
+			expect(title).toStartWith(target.task.name);
+			expect(title).not.toContain(target.task.id);
+			expect(get(".hook-identity").textContent).toContain(label);
+		} else expect(title).toContain(label);
+		const accessible = get("dialog").getAttribute("aria-label");
+		expect(accessible).toContain(title);
+		expect(accessible).toContain(recipient.id);
 		expect(page.container.querySelectorAll(".hook-panel li")).toHaveLength(1);
 	});
 }
+
+test("the task panel keeps a long ID out of the visible heading and in the details", async () => {
+	const task = { ...tasks[0], id: crypto.randomUUID(), name: "Release checks" };
+	await render(
+		<WebhookPanel
+			owner
+			scope="owner-1"
+			target={{ kind: "task", task }}
+			rows={[]}
+			onEdit={() => {}}
+			onCreate={() => {}}
+			onAll={() => {}}
+			onClose={() => {}}
+		/>,
+	);
+	expect(get(".sheet-head h2").textContent).toBe(
+		"Release checks · Webhooks for this task",
+	);
+	expect(get(".hook-identity").textContent).toContain(task.id);
+	expect(get("dialog").getAttribute("aria-label")).toContain(task.id);
+});
 
 test("entry opt-in is per selection, disambiguates fourth entry, no start or stale task fields", async () => {
 	const { sent, show } = editor();
