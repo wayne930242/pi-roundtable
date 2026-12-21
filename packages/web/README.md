@@ -21,6 +21,7 @@ Then only a person whose principal holds the owner role gets in.
 
 - [Requirements](#requirements) and [Install](#install)
 - [The owner app](#the-owner-app): rooms, cards, [modes](#modes-yolo-and-long-running), [dispatch threads](#dispatch-threads), [incoming webhooks](#incoming-webhooks), [pins and folders](#pins-and-folders), [the chat home](#the-chat-home), [uploads](#uploads), [characters](#characters-in-the-page), [the Camelot look](#the-camelot-look), [the round table](#the-round-table), [the files pane](#the-files-pane)
+- [The task board](#the-task-board) and [reading archived conversations](#reading-archived-conversations)
 - [Members and the gate](#members-and-the-gate): [who is let in](#who-is-let-in), what each tier sees, and the steps owed before the app opens
 - [Install on a device](#install-on-a-device) and [Notifications](#notifications)
 - [Authentication](#authentication) and the [threat model](#threat-model)
@@ -93,7 +94,9 @@ On a host with a single owner who reaches the listener alone, for instance over 
 
 The plugin adds the route `/console` (a redirect to `/console/`) and `/console/…` to the `public` listener, and a line with the app's address to the dashboard message.
 Open `<origin>/console/`; the page is the app.
-Sign in with the mode you chose; Home, the coordinator's room, heads the room list.
+Sign in with the mode you chose.
+Home, the coordinator's room, heads the room list.
+See [The task board](#the-task-board) for opening the app directly to that chat.
 
 ## The owner app
 
@@ -181,6 +184,8 @@ In the task workspace, owners can open **Webhook** beside the task name, includi
 If two tasks have the same name, check the full task ID below the panel heading.
 When the last message in a conversation is a webhook delivery, the preview names the first webhook in the batch, even after reassignment.
 Open the conversation to read the full handoff.
+With campaigns enabled, a verified webhook opening also supplies the name shown on the open campaign's list row.
+After closing, that preview shows the recorded result.
 
 #### Filing a task from a fixed entry
 
@@ -381,6 +386,36 @@ Links to specific rooms and pages keep their destinations.
 - **The collapsed row.** One row at the end, **Hidden N · Archived M**, opens the hidden-and-archived page: the hidden rooms with **Unhide**, then the archived knights and groups with **Restore**; deleting one for good is behind its **⋯** menu and asks first.
 - **Everything else.** The bottom of the home has a grid button and the search (the room palette, ⌘K). The grid opens **All features**, a sheet on a phone and a popover on a wide screen, in four groups built from `panes`, the host's main pages and the fixed entries: Organize (folders and order, schedules, cards waiting, hidden and archived), Work (files, round table, overview, conversations and the host's pages), Knights (notes, skills, presets, webhooks) and System (connectors, settings, profile, the color scheme), with the connection state at the foot. A host with fewer panes shows fewer tiles.
 - **Chrome.** There is no tab bar and no rail; every page other than the home and a room has a bar with a back control to the home. From 1024 px the home is a 380 px column and the open room fills the rest; from 720 to 1024 px the column is the page and a room replaces it, as on a phone. The room switcher, the search and the keyboard shortcuts list rooms in the home's order, hidden ones left out of the switcher and last in the search.
+
+## The task board
+
+Register [`taskLedger()`](../../docs/plugins.md#keep-tasks-and-their-session-links) before `webConsole`, keep the owner's `rooms` pane, and set `appearance.openCoordinator: true` to enable the task workspace.
+The workspace is for signed-in owners who have completed any required gate steps.
+The app root opens the coordinator's chat when that room is listed.
+The sidebar on a wide screen and the drawer on a phone show the task board.
+**More settings → Knight templates** opens the existing knight profiles and the form for a new knight.
+Set `appearance.legacyNavigation: true` to start at the configured room or chat list instead; the list links to the board, and existing task and conversation links still work.
+Back from Files or another shared page opened from a conversation restores that conversation's reading position and unsent text while the same owner still has access.
+A direct Files bookmark returns to the coordinator's chat when the task workspace is active.
+
+**New task** offers two ways to begin.
+Choose a knight under **Start a conversation** and send the first message, or use **Write a handoff first** to save a draft without starting a turn.
+Assigning a knight does not dispatch the task.
+**Start** sends the confirmed handoff; pressing it in two tabs does not start a second copy.
+An owner can also branch from a conversation they can read, including read-only history, without restoring it.
+That creates a separate task and conversation; the knight receives the confirmed text, not the source history or its attachments.
+
+Search the board for tasks and existing conversations.
+Resume a current conversation in place, without creating a task; earlier segments and archived rooms are read-only.
+Archived room search is a [separate opt-in](#reading-archived-conversations).
+The board shows upcoming schedule reports on the current conversation.
+After a room starts over, look under scheduled work for the report destination and next run until the room has a new message.
+[Incoming webhooks](#incoming-webhooks) normally report to their room; an owner can separately enable task filing for a fixed entry.
+
+With `taskLedger({ campaigns: true })`, a campaign records one task conversation's opening turn and the brief it started with.
+A closing records the result, evidence and unfinished work without completing the task.
+A standing task can run on a schedule the owner confirmed; each run opens its own campaign from the confirmed handoff and keeps the task's existing to-dos.
+The owner can pause or remove the schedule and continue manually.
 
 ## Members and the gate
 
@@ -781,7 +816,7 @@ Every option is checked when the plugin is created, so a bad setting stops the h
 | `uploads` | `{ keepDays: 30 }` | `uploads.keepDays`: how many days a stored file of the app's agent rooms is kept, a whole number from 1 to 3650. A host kind's own `retention.fileDays` decides for its rooms. |
 | `push` | on, with an `https` origin | Web Push; its keys are in the table below, and [Notifications](#notifications) describes the whole. |
 | `icons` | the package's own | `{ dir }`: a directory of the five install icons, see [Install on a device](#install-on-a-device). |
-| `appearance.legacyNavigation` | `false` | When `appearance.openCoordinator` and the task ledger are enabled, set this to `true` to show the owner’s home list with a link to the task board instead of opening the coordinator’s chat. |
+| `appearance.legacyNavigation` | `false` | On a host with the [task workspace](#the-task-board), show the configured room or chat list at the app root instead of opening the coordinator's chat. The list links to the task board. |
 | `appearance` | `{ look: "modern", home: "rooms", openCoordinator: false }` | `appearance.look` sets the default look and manifest splash colors (`modern` or `camelot`); the owner can switch looks in the app. `appearance.home` chooses the `rooms` or `chats` list. With `appearance.openCoordinator` on, the app root opens the coordinator’s chat if listed, otherwise the chosen list (see [The chat home](#the-chat-home)). |
 | `title` | `Roundtable` | The page's heading, `<title>` (set in the served HTML, so a tab and a search result have it before the script runs), `og:title` and the installed app's name. |
 | `description` | a line derived from `title` | The page's `<meta name="description">` and `og:description`, for search results and link previews. |
@@ -980,6 +1015,8 @@ A room's key is `<surface>:<kind>.<id>`, with an id of 8 to 64 letters, digits, 
 With `archivedHistoryOwnerId` set, only the named owner can use these two routes, even if another owner can list the archive.
 Both requests need `X-Task-Principal: <encodeURIComponent(principalId)>` for the signed-in account and a live identity link that `AGENTS.archiveSources` can verify.
 The header catches a change of account between tabs; it grants no access.
+If you set `archivedHistoryOwnerId` on an agent server that does not provide `AGENTS.archiveSources`, the console logs one warning at startup and still starts.
+Both routes return `404` while that capability is absent.
 
 - `GET api/archive/history?query=…&limit=…` returns the newest match in each conversation segment. Pass the last entry's `message` as `before` for the next page.
 - `GET api/archive/history/<room>?generation=…&segment=…` reads only that segment. URL-encode the entry's `room` and copy its `generation` and `segment`. Use `message` to end the page at a hit, or `before` or `after` to page from a message in that segment.

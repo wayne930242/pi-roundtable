@@ -3526,6 +3526,12 @@ Messages in a room are admitted by the agent server's claim like those in a Disc
 The claim reads the attachments of a room's message through the surface's `readAttachment`, so a ref the surface made is never fetched over the network; a surface without it has its refs downloaded from their URLs.
 `AGENTS.team.owns(key)` answers for a room too, only while its agent or group is active, and `AGENTS.team.coordinator()` names the coordinator, the agent in the entry channel, or on a host without Discord the one `coordinator` names.
 
+`AGENTS.workSources` and `AGENTS.archiveSources` are optional capabilities for looking up exact room definitions in a team's live owner and session snapshot.
+`workSources` checks active agents and groups; `archiveSources` checks archived agent definitions and always requires a linked owner identity.
+Pass `checkSession(tx)` to verify the original login in the same snapshot, and recheck before delivering a result.
+A definition's `createdAt` carries UTC microseconds; its `generation` identifies that birth rather than a later restore.
+These lookups do not replace the surface's checks for reading a conversation or file.
+
 #### Keep tasks and their session links
 
 Register `taskLedger()` before the plugins that read `TASK_LEDGER` on a host with the built-in agent server and PostgreSQL.
@@ -3548,8 +3554,27 @@ const task = await book.change(assigned, { kind: "newSession" });
 ```
 
 Assignment records a definition and an optional handoff summary.
-Each `newSession` adds a separate conversation ID to `task.sessions`, even for the same definition on the same task.
+For a task without a saved handoff draft, `newSession` prepares a conversation and adds its ID to `task.sessions`.
 Neither operation starts work.
+
+For an owner-confirmed handoff, call `book.create({ work: {}, description })` to save the draft, then assign a knight.
+On explicit confirmation, call `book.startDraft({ id, version, assignmentVersion }, request)` with the revision the owner saw, a fresh request UUID and the original session checks.
+Supply the synchronous `veto` and asynchronous `recheck` from that login, and use `checkSession(tx)` when the credential must be verified inside the admission transaction.
+The ledger records the confirmed text in `work.initial` and sends that text as the handoff.
+The first assignment cannot use `newSession` to bypass this confirmation, even after the draft has started.
+An ordinary message that reaches the new conversation before the opening handoff is admitted fails with `conflict` and does not enter its history.
+
+An opening reservation renews a 60-second window while it prepares to dispatch.
+After an unexpected interruption, a competing request conflicts until the window expires or the host verifies that the local process exited.
+When a competing request takes over, it revokes the old reservation under the task lock so a delayed opener cannot dispatch.
+Expiration alone is not proof that the executor exited.
+After an interrupted confirmation, reread the task and check `work.initial` for the saved conversation.
+Resume that conversation if the owner chooses to continue; do not replay the confirmation or resend the handoff.
+
+For a branch, `work: { source }` can keep a non-blank source locator of at most 8,192 UTF-8 bytes.
+Pass a transactional `checkSource` when creating the branch, and recheck the original source grant before serving or starting an undispatched draft.
+The locator grants no access to the original messages or files and is not sent to the assignee.
+Use `book.workScope(taskId, conversationId?)` for the owner's current work scope without exposing earlier history.
 Before resuming a conversation, call `book.resolveSession(conversationId)` with the chosen ID.
 It returns `undefined` for a closed task or an earlier assignment, even if the same definition takes over again.
 To open that conversation, pass the authenticated speaker, their own `book` as the `TaskSessionResolver`, and the chosen ID to `team.taskConversation` (`OpenTaskConversation`).
@@ -3623,8 +3648,14 @@ While that assignment is open, the session can use `task_defer` to file a separa
 The tool calls `await ledger.forTurn(turn).defer({ title, description })` and returns the new task ID.
 The task stays unassigned, and filing it gives the session no access to it.
 Reassignment revokes the old sessions immediately.
-The next session sees the task and handoff summary, without the previous assignment's progress or conversation IDs.
-Only the owner and coordinator can look up those earlier links.
+The next session sees the task and handoff summary without the previous assignment's progress.
+General task lookup does not expose predecessor conversation IDs to the assignee; the owner and coordinator can look up those earlier links.
+
+With `taskLedger({ campaigns: true })`, the first dispatched turn of a new task conversation opens a campaign and pins its opening and brief.
+Managers can inspect that snapshot with `book.campaign(conversationId)`.
+A live campaign worker can call `book.closeCampaign({ result, evidence, unfinished })` to record the outcome without completing the task.
+Workers can search or read earlier closings on the same task with `book.listClosingsPage` and `book.closing`, including those of predecessors.
+The closing's conversation ID locates the campaign; it grants no access to predecessor messages, files or handoff text.
 
 #### Show the status of a task conversation
 
@@ -3879,6 +3910,13 @@ The web chat shows prompts to the conversation's person only: its owners are not
 `confirm(title, message, signal?, minTier?, wait?, details?, options?)` takes the approval twice: `message` is the card as markdown text, and the optional `details` (`ApprovalDetails`: `{ action, tool, input, files? }`) is the same held call as data, with its whole input (the web chat cuts it only past 256 KiB and says so with `truncated`), and each file it sends by path as `{ path, bytes? }`.
 The confirmation gate and a coding worker's cards pass both.
 `options` (`ApprovalOptions`) says who else may approve the call and hears who did: `approvers`, the principal ids that approve it instead of the speaker (see [who answers a prompt](#who-answers-a-prompt-promptscope)), `speakerOnly`, true when the card is the speaker's alone and no owner may answer it (see [a hold that makes its card the speaker's alone](#a-hold-that-makes-its-card-the-speakers-alone); a surface that cannot honour it resolves `unavailable` instead of showing the card to the owners), and `approvedBy(by)`, which a surface that knows who answered calls with `{ principalId, speakerId, name, owner? }` (`ApprovedBy`; `owner` when they approved as an owner) before `confirm` resolves `approved`. `approvedPrompt(prompt)` is called, likewise before `confirm` resolves `approved`, with the id of the card that approved the call, for `ToolTurn.approvedPrompt`; a surface whose cards have no stable id leaves it uncalled. A surface may ignore all three for a call that names no approvers. For one that does, the runtime accepts the approval only from a surface that calls `approvedBy` with a named principal or an `owner`, so a surface that cannot say who answered must not offer such a call to a shared conversation.
+`ApprovalOptions.admitNow(by)` checks the actual approver after the audience check for a Yes pressed while the turn is waiting (also for a No when `guardDecision` is present).
+Only `true` admits that press, and only if the same card is still waiting.
+The callback checks eligibility; it does not authorize or record a decision.
+On a committed Yes, report `approvedBy` and then `approvedPrompt` before resolving `approved`.
+If the grace period ends before an in-flight press commits, leave it unanswered; the person must press again and the surface must use `PromptWait.approveLate` for a late Yes.
+If the producer supplies `guardDecision`, settle the decision only inside its synchronous `commit` callback after rechecking that the press is still current.
+
 A surface that shows text, such as Discord, uses `message` and reads only `details.copy` (below); the web chat sends `details` to the client as the prompt frame's `approval`, beside the unchanged `title` and `message`.
 A surface or a `Prompts` of your own may ignore it: nothing requires reading it.
 
@@ -4015,6 +4053,15 @@ A message needs no occasion.
 Keep `current()` valid after the transaction: the runtime checks it again before an effect.
 For `approval: "speaker"`, only the original requester may approve or decline, and the tier and named approver rules still apply.
 A source must prove Stop authority separately.
+When `check` receives `kind: "read"` with `ManagedCheck.receipt: true`, verify the original operation and the reader's current access to its receipt, not permission to spend the call again.
+`ManagedSource.waiting(tx, call)` is a status projection: under the supplied transaction, check whether the open call still has a valid source.
+A positive projection does not authorize showing, deciding or releasing the call.
+
+If the source supplies `enqueue`, queue the exact invocation on the original session and bind its request ID to Stop.
+The fifth argument is an optional admission guard.
+Call `admission.recheck(tx)` under the queue's transaction locks to recheck the original admission and actor, and honor `admission.current()` across later waits.
+Run the invocation only after admission commits.
+A source that requires this guard must reject an older runtime that does not supply it.
 
 The surface issues a frozen `ManagedAdmission` from the authenticated session, with its surface, principal, speaker identity and a live `current()` check.
 Register `adapter(surface, issued)` to recognize only the objects it issued, for example by keeping them in a private `WeakSet`.

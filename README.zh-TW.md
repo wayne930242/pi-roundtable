@@ -150,6 +150,13 @@ npx pi-roundtable init my-desk --adapter web
 `limits.clientCalls.maxArgsBytes` 限制傳給瀏覽器的呼叫參數大小，以 UTF-8 編碼的 JSON 計算，預設為 16 KiB；瀏覽器從 `ready.clientCalls.maxArgsBytes` 取得上限。
 工具可將 `turn.client.call(...)` 回傳的 `result.callId` 寫入稽核紀錄，用來比對瀏覽器收到的呼叫。
 
+## 擁有者網頁的任務
+
+在 [pi-roundtable-web](packages/web) 啟用 [`taskLedger()`](docs/plugins.md#keep-tasks-and-their-session-links)，並設定 `appearance.openCoordinator: true`，擁有者就能使用[任務看板](packages/web/README.md#the-task-board)（英文）。
+看板可查找既有對話和排程回報；新任務可以在送出第一則訊息時開始，也可以先存交接稿，稍後確認啟動。
+從有權讀取的歷史對話另開任務時，新任務只帶已確認的交接稿，不會讓接手的騎士讀到原對話或檔案。
+任務的工作批次（campaign）和封存對話搜尋須分別啟用。
+
 ## MCP connector
 
 獨立套件 [pi-roundtable-mcp](https://www.npmjs.com/package/pi-roundtable-mcp) 用兩個外掛，把 bot 雙向接上 MCP：

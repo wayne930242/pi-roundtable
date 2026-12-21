@@ -155,6 +155,13 @@ Web chat exposes the same image limit as `limits.modelImagesPerMessage`.
 For browser calls, `limits.clientCalls.maxArgsBytes` bounds the UTF-8 JSON arguments (default 16 KiB); the client receives the limit in `ready.clientCalls.maxArgsBytes`.
 A tool can record `result.callId` from `turn.client.call(...)` to match its audit entry to the browser's call.
 
+## Tasks in the owner app
+
+Enable [`taskLedger()`](docs/plugins.md#keep-tasks-and-their-session-links) and `appearance.openCoordinator: true` in [pi-roundtable-web](packages/web) to give owners a [task board](packages/web/README.md#the-task-board).
+Owners can find existing conversations and scheduled reports, open a chat that starts on the first message, or save a handoff and confirm it later.
+A branch from readable history starts a separate task with the confirmed handoff; it does not give the new assignee access to the original conversation or files.
+Campaigns and archived conversation search are separate opt-ins.
+
 ## MCP connectors
 
 The separate package [pi-roundtable-mcp](https://www.npmjs.com/package/pi-roundtable-mcp) connects the bot to the MCP ecosystem in both directions, with two plugins:
