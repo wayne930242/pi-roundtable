@@ -92,9 +92,16 @@ See [Configure](/configure/settings/).
 
 ### See and cancel them yourself
 
-`/roundtable schedule list` shows every channel's schedules.
+In the web app, open **Schedules**, or **All schedules** from the task board when that shortcut is available.
+The list shows the next run and where the report goes; open the room link to read reports there.
+Cancel a schedule to stop future runs without removing reports already posted.
+A conversation with a schedule can appear under **Standing tasks** on the task board even before the first report arrives; an empty destination has no conversation history to open yet.
+That room schedule is separate from a standing task’s campaign schedule, which is managed on the task itself.
+See the [Web package](/plugins/web-package/) for standing tasks.
+
+In Discord, `/roundtable schedule list` shows every channel's schedules.
 `/roundtable schedule cancel` cancels one, with an autocomplete list to pick from.
-Only you can use the command, and the answer is visible only to you.
+Only the owner can use these commands, and the answer is visible only to them.
 
 ## Delegated work
 
@@ -127,9 +134,10 @@ Every Friday at 16:00, check the open tasks and send me the list by direct messa
 
 ## Where things are delivered
 
-Everything an agent sends goes back to the conversation the work came from, on its surface.
-A schedule made in a web app room runs in that room, and its report and any notice it sends stay in the web app; one made in a Discord channel stays in Discord.
-The same holds for a delegated or coding task's thread and report, a question card, a timeout card, and a message between agents: `message_agent` without a conversation reaches the other agent's room when sent from a room, and its Discord channel when sent from Discord.
+A room schedule runs in the conversation that owns it: a web room gets its own report, and a Discord channel gets its own report.
+A standing-task schedule puts the work in a campaign on that task, not in the coordinator’s chat.
+A report is part of the conversation; a direct notice such as one requested with `notify` goes to the person.
+Ordinary replies and cards follow their originating conversation; [routing settings](/configure/settings/) and plugins can choose other destinations for supported background work.
 
 Only when the conversation's own surface cannot reach you, for example you have no web app on a host where the schedule ran in a conversation without one, does a notice go to another surface, and the host logs that it did, naming both surfaces.
 The web app may also push to your phone a notice that Discord delivered: that echo goes only to you, never into a conversation.
