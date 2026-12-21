@@ -152,10 +152,10 @@ npx pi-roundtable init my-desk --adapter web
 
 ## 擁有者網頁的任務
 
-在 [pi-roundtable-web](packages/web) 啟用 [`taskLedger()`](docs/plugins.md#keep-tasks-and-their-session-links)，並設定 `appearance.openCoordinator: true`，擁有者就能使用[任務看板](packages/web/README.md#the-task-board)（英文）。
-看板可查找既有對話和排程回報；新任務可以在送出第一則訊息時開始，也可以先存交接稿，稍後確認啟動。
+在 [pi-roundtable-web](packages/web) 啟用 [`taskLedger()`](docs/plugins.md#keep-tasks-and-their-session-links)，並設定 `appearance.openCoordinator: true`，擁有者就能使用[任務板](packages/web/README.md#the-task-board)（英文）。
+任務板可查找既有對話和排程回報；新任務可以在送出第一則訊息時開始，也可以先存交接稿，稍後確認啟動。
 從有權讀取的歷史對話另開任務時，新任務只帶已確認的交接稿，不會讓接手的騎士讀到原對話或檔案。
-任務的工作批次（campaign）和封存對話搜尋須分別啟用。
+戰役（campaign）和封存對話搜尋須分別啟用。
 
 ## MCP connector
 

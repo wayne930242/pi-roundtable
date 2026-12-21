@@ -391,30 +391,39 @@ Links to specific rooms and pages keep their destinations.
 
 Register [`taskLedger()`](../../docs/plugins.md#keep-tasks-and-their-session-links) before `webConsole`, keep the owner's `rooms` pane, and set `appearance.openCoordinator: true` to enable the task workspace.
 The workspace is for signed-in owners who have completed any required gate steps.
-The app root opens the coordinator's chat when that room is listed.
-The sidebar on a wide screen and the drawer on a phone show the task board.
-**More settings → Knight templates** opens the existing knight profiles and the form for a new knight.
-Set `appearance.legacyNavigation: true` to start at the configured room or chat list instead; the list links to the board, and existing task and conversation links still work.
+By default, the app root opens the coordinator's chat if the coordinator is listed and not hidden; otherwise it shows the configured room or chat list.
+In the coordinator-first layout, the sidebar on a wide screen and the drawer on a phone show the task board.
+Under **More settings**, expand **Knight templates** and choose a knight to open its profile or **New knight** to open the creation form.
 Back from Files or another shared page opened from a conversation restores that conversation's reading position and unsent text while the same owner still has access.
-A direct Files bookmark returns to the coordinator's chat when the task workspace is active.
+A direct Files bookmark returns to the coordinator's chat if it is available.
+
+Set `appearance.legacyNavigation: true` to start at the configured list instead.
+The list links to the board, and existing task and conversation links still work.
+A direct Files bookmark returns to the configured list, while Files opened from the board returns to the board.
 
 **New task** offers two ways to begin.
 Choose a knight under **Start a conversation** and send the first message, or use **Write a handoff first** to save a draft without starting a turn.
 Assigning a knight does not dispatch the task.
 **Start** sends the confirmed handoff; pressing it in two tabs does not start a second copy.
-An owner can also branch from a conversation they can read, including read-only history, without restoring it.
-That creates a separate task and conversation; the knight receives the confirmed text, not the source history or its attachments.
+In a readable conversation, including read-only history, choose **Create branch task**, then **Save branch draft**.
+Saving creates only a draft and does not restore the source.
+Open the saved task, assign a knight if needed, and select **Start** to send the confirmed handoff in a separate conversation.
+The assigned knight receives the confirmed text, not the source history or its attachments.
 
 Search the board for tasks and existing conversations.
+Select **Include completed and archived** when searching, or open **Past and archived** when browsing, to find older work.
 Resume a current conversation in place, without creating a task; earlier segments and archived rooms are read-only.
 Archived room search is a [separate opt-in](#reading-archived-conversations).
 The board shows upcoming schedule reports on the current conversation.
-After a room starts over, look under scheduled work for the report destination and next run until the room has a new message.
+After a room starts over and before its first new message, search by room name and expand the **Scheduled work** row to see the next run.
+When browsing, that row appears under **Standing tasks**, or under **Past and archived** when the board lists fixed entries separately.
 [Incoming webhooks](#incoming-webhooks) normally report to their room; an owner can separately enable task filing for a fixed entry.
 
-With `taskLedger({ campaigns: true })`, a campaign records one task conversation's opening turn and the brief it started with.
+With `taskLedger({ campaigns: true })`, the first dispatched turn of a new task conversation opens a campaign.
+Open the task's **Campaigns** tab to find its opening and the brief it started with.
 A closing records the result, evidence and unfinished work without completing the task.
-A standing task can run on a schedule the owner confirmed; each run opens its own campaign from the confirmed handoff and keeps the task's existing to-dos.
+Timed standing tasks also need the host's scheduler to pick up `TASK_LEDGER`.
+Each scheduled run that dispatches opens its own campaign from the owner's confirmed handoff and keeps the standing task's to-do board.
 The owner can pause or remove the schedule and continue manually.
 
 ## Members and the gate
@@ -1016,7 +1025,7 @@ With `archivedHistoryOwnerId` set, only the named owner can use these two routes
 Both requests need `X-Task-Principal: <encodeURIComponent(principalId)>` for the signed-in account and a live identity link that `AGENTS.archiveSources` can verify.
 The header catches a change of account between tabs; it grants no access.
 If you set `archivedHistoryOwnerId` on an agent server that does not provide `AGENTS.archiveSources`, the console logs one warning at startup and still starts.
-Both routes return `404` while that capability is absent.
+Valid history requests to either route return `404` while that capability is absent.
 
 - `GET api/archive/history?query=…&limit=…` returns the newest match in each conversation segment. Pass the last entry's `message` as `before` for the next page.
 - `GET api/archive/history/<room>?generation=…&segment=…` reads only that segment. URL-encode the entry's `room` and copy its `generation` and `segment`. Use `message` to end the page at a hit, or `before` or `after` to page from a message in that segment.

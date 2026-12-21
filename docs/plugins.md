@@ -3559,20 +3559,27 @@ Neither operation starts work.
 
 For an owner-confirmed handoff, call `book.create({ work: {}, description })` to save the draft, then assign a knight.
 On explicit confirmation, call `book.startDraft({ id, version, assignmentVersion }, request)` with the revision the owner saw, a fresh request UUID and the original session checks.
-Supply the synchronous `veto` and asynchronous `recheck` from that login, and use `checkSession(tx)` when the credential must be verified inside the admission transaction.
-The ledger records the confirmed text in `work.initial` and sends that text as the handoff.
-The first assignment cannot use `newSession` to bypass this confirmation, even after the draft has started.
-An ordinary message that reaches the new conversation before the opening handoff is admitted fails with `conflict` and does not enter its history.
+Tie the synchronous `veto` and asynchronous `recheck` to the original login.
+The ledger commits the confirmed revision, document and conversation link in `work.initial`; this record does not prove the handoff dispatched.
+When the handoff does dispatch, it sends the confirmed text.
+A draft cannot use plain `newSession` before its first confirmation, even if it was reassigned, or afterward on the confirmed assignment.
+For a non-standing task, a later assignment can prepare a new link.
+Ordinary speech conflicts while the opening reservation is live and does not enter the conversation's history.
 
 An opening reservation renews a 60-second window while it prepares to dispatch.
 After an unexpected interruption, a competing request conflicts until the window expires or the host verifies that the local process exited.
 When a competing request takes over, it revokes the old reservation under the task lock so a delayed opener cannot dispatch.
 Expiration alone is not proof that the executor exited.
 After an interrupted confirmation, reread the task and check `work.initial` for the saved conversation.
-Resume that conversation if the owner chooses to continue; do not replay the confirmation or resend the handoff.
+Once the reservation clears, the owner can send a new message on the same link even if the handoff never dispatched.
+Clearing can follow expiry, a verified local exit or cancellation.
+Do not replay the confirmation or resend the handoff.
 
 For a branch, `work: { source }` can keep a non-blank source locator of at most 8,192 UTF-8 bytes.
-Pass a transactional `checkSource` when creating the branch, and recheck the original source grant before serving or starting an undispatched draft.
+Pass a transactional `checkSource` at creation, and recheck access before serving an undispatched branch.
+The ledger cannot resolve an opaque source locator for you.
+When starting a source-backed draft, keep the original source witness in `recheck` and `veto`.
+In `checkSession(tx)`, verify the original login and lock and recheck that same source witness in the transaction, both at reservation and at final dispatch.
 The locator grants no access to the original messages or files and is not sent to the assignee.
 Use `book.workScope(taskId, conversationId?)` for the owner's current work scope without exposing earlier history.
 Before resuming a conversation, call `book.resolveSession(conversationId)` with the chosen ID.
@@ -3913,9 +3920,13 @@ The confirmation gate and a coding worker's cards pass both.
 `ApprovalOptions.admitNow(by)` checks the actual approver after the audience check for a Yes pressed while the turn is waiting (also for a No when `guardDecision` is present).
 Only `true` admits that press, and only if the same card is still waiting.
 The callback checks eligibility; it does not authorize or record a decision.
-On a committed Yes, report `approvedBy` and then `approvedPrompt` before resolving `approved`.
-If the grace period ends before an in-flight press commits, leave it unanswered; the person must press again and the surface must use `PromptWait.approveLate` for a late Yes.
-If the producer supplies `guardDecision`, settle the decision only inside its synchronous `commit` callback after rechecking that the press is still current.
+On a committed Yes, call `approvedBy` if the responder is known and then `approvedPrompt` if the card has a stable ID, before resolving `approved`.
+Call neither callback for a No.
+If grace ends before an in-flight Yes commits and the card remains open, leave it unanswered and require a fresh press.
+For that late Yes, pass a current-card check and await `PromptWait.approveLate` if supplied, as described below; never fall back to `late` after refusal.
+Without `approveLate`, a late Yes uses `PromptWait.late`.
+If supplied, `guardDecision` covers either choice while waiting and a late No, but never a late Yes.
+For a guarded decision, settle it only inside the synchronous `commit` callback after rechecking that the press is still current.
 
 A surface that shows text, such as Discord, uses `message` and reads only `details.copy` (below); the web chat sends `details` to the client as the prompt frame's `approval`, beside the unchanged `title` and `message`.
 A surface or a `Prompts` of your own may ignore it: nothing requires reading it.
