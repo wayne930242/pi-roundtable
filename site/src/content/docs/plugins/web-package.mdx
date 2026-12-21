@@ -130,11 +130,14 @@ From 23:00 to 08:00 on the console's time zone an agent's post and a notice are 
 | `panes` | `rooms`, `table`, `workspace`, `overview`, `schedules`, `conversations`, `notes`, `presets`, `webhooks` | Ordered subset of those panes plus `skills` and `connectors`; `presets` lists every knight's temp-knight presets, `webhooks` every knight's incoming webhooks; `schedules`, `table`, `workspace`, `presets` and `webhooks` need `rooms`, and `workspace` needs a place to show. An explicit list is kept as written. With `admission: "access"` the default adds `profile`, and `{ owner, admin?, member }` chooses per tier; of the owners' panes only `table` may be named for a member or an admin (with that tier's `rooms`). |
 | `workspace` | the agents' directories | What the Files pane shows. `workspace.roots` adds places, each with `workspace.roots.id`, `workspace.roots.label`, `workspace.roots.dir` and `workspace.roots.writable` (false unless set); `workspace.agents` and `workspace.scratch` set to `false` leave the agents' working or scratch directory out. A `dir` that is or contains `dataDir` stops the start. |
 | `surface` | `app` | Key prefix of the app's rooms. Changing it starts every room over. |
+| `managedApprovals` | off | Enable approvals for individual tool calls in agent and group rooms. Requires the owner’s `rooms` pane and the built-in runtime, identity and team services. Scheduled calls also require the host to verify the scheduled run. |
+| `managedApprovals.tools` | required when enabled | List at least one registered tool by name. Names must be distinct, nonempty and free of leading or trailing whitespace. |
 | `cardGraceSeconds` | `120` | How long a turn waits on a card, above 0 and at most 3600. |
 | `uploadMaxBytes` | 100 MiB | Largest file one person uploads, 1 byte to 4 GiB. |
 | `uploads` | `{ keepDays: 30 }` | `uploads.keepDays`: days a stored file of the app's agent rooms is kept, 1 to 3650. A host kind's own `retention.fileDays` decides for its rooms. |
 | `push` | on with an https origin | Web Push; keys below. |
 | `icons` | shipped icons | `{ dir }`: a directory of the five install icons. |
+| `appearance.legacyNavigation` | `false` | When `appearance.openCoordinator` and the task ledger are enabled, set this to `true` to show the owner’s home list with a link to the task board instead of opening the coordinator’s chat. |
 | `appearance` | `{ look: "modern", home: "rooms", openCoordinator: false }` | `appearance.look` is `modern` or `camelot`. `appearance.home` chooses `rooms` (the arranged room list) or `chats` (the chat list). With `appearance.openCoordinator` on, the app root opens the coordinator’s chat if listed, otherwise the chosen list. |
 | `title` | `Roundtable` | Page heading, `<title>` (in the served HTML), `og:title`, and installed app name. |
 | `description` | derived from `title` | `<meta name="description">` and `og:description`, for search results and link previews. |
