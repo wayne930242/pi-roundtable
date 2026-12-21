@@ -47,7 +47,7 @@ Open `https://app.example.com/console/`; the page is the app.
 | --- | --- |
 | Rooms | Home first, then agents, groups, and dispatch threads, with badges for working, a card waiting, yolo, and long-running. A thread is a card; swipe a finished one to the right, hold it, right-click it, or press Delete on it to clear it from the list, with Undo for a few seconds. The room list's menu, and each folder's, can mark everything read and clear every finished thread at once, again with Undo. |
 | A room | Messages with the author's character, Markdown, files, a live progress strip, a composer with upload and Stop. |
-| Cards | Approvals with details, questions, questionnaires, and the card at a turn's time limit, answered in the room by any owner. |
+| Cards | Approvals with details, questions, questionnaires, and time-limit cards. Open the card in its conversation; only the card's audience can answer. |
 | Agent profile | Name, prompt, model, thinking level, and the character creator. |
 | Schedules | The team's schedules, with a confirmed cancel. |
 | Table | A round table that is a council: one agent group, at most eight members, at the podiums, with the group's room in a dialogue box under it. A sheet with a tick list edits the group in place or saves the ticks as another council. Host rooms are not seated for owners; they are in the room list. A member or an admin gets it only where the host names it for their tier: it then seats the host rooms they may list, eight at most. |
@@ -59,12 +59,10 @@ The Files pane shows the agents' working directory and scratch directory (and th
 The table is a 3D scene where the browser has WebGL and an SVG table where it has not; add `?nogl` to the page address to see the SVG one.
 Seat names are drawn at 11 px or more; where a canvas is too small for that, the seats are listed as buttons under it.
 
-A turn waits `cardGraceSeconds` (120 by default) for a card; then it goes on without the answer, and the card stays open for a day.
-An answer given later starts a new turn in the room.
+For an ordinary question or approval card, a turn waits `cardGraceSeconds` (120 by default); then it goes on without the answer, and the card stays open for a day.
+A late answer to an ordinary question or approval card can start a new turn in the room.
+Managed approvals and time-limit cards follow their own controls.
 Files of any kind up to `uploadMaxBytes` (100 MiB by default) are streamed to disk and given to the agent; a Cloudflare free plan caps a request body at 100 MB.
-
-With `archivedHistoryOwnerId` set, only the named owner can search with `GET api/archive/history?query=…` and read a segment with `GET api/archive/history/<room>?generation=…&segment=…`.
-Send `X-Task-Principal` with the signed-in principal id encoded by `encodeURIComponent` on both requests.
 
 ### Yolo and long-running mode
 
@@ -92,12 +90,110 @@ A room can be hidden from its menu: it keeps answering, running schedules and pu
 The person's picture opens their account menu: profile, settings, connectors, the scheme, and logging out. The rest (arranging, schedules, files, the round table, the knights' notes, skills, presets and webhooks) is behind the grid button, as a sheet of tiles on a phone and a compact two-column menu on a wide screen; there is no tab bar or rail, and from 1024 px the home is a 380 px column beside the open room, whose top row and bottom bar stay in place while the list scrolls.
 Dispatch threads and temp knights are reached from a control in their room's header.
 
+### Open the task board and return to chat
+
+The task board is opt-in.
+On a host with the built-in agent server and PostgreSQL, register `taskLedger()` from `pi-roundtable` before `webConsole()` and set `appearance.openCoordinator: true` on the web package.
+Keep `rooms` in the owner’s panes.
+The app opens the coordinator’s chat if the room is listed; a missing coordinator leaves the configured room or chat list in place.
+With `openCoordinator` alone, the room menu still offers **Chat list**, but there is no task board.
+
+From the coordinator’s chat, select **Task board** or the portrait with that label.
+The board’s **Fixed entries** opens the coordinator or another designated entry; choose the coordinator to return home.
+On a phone, the back button in a task opened from the board returns to the board; a task opened from a status card in the coordinator’s chat returns to the coordinator instead.
+
+To keep the room or chat list as the landing page on a host with both options enabled, set `appearance.legacyNavigation: true`.
+Open **Task board** from that list; the ledger stays available, but the fixed-entry shortcuts and the task and entry header Webhook buttons are not shown in this layout.
+
+### Create, assign and start a task
+
+In the task workspace, choose **New task** on the board.
+The picker offers two ways to set up work:
+
+- Under **Start a conversation**, choose a knight template and send the first message to create the task and start work; leaving the empty chat creates no task.
+- To prepare work for later, choose **Write a handoff first**, describe the work and the deliverable, and use **Save draft**.
+  Choosing a template in **Assign to** records the assignment when saved; **Start** sends the handoff to the selected knight.
+
+A template holds the knight’s instructions, model and other settings.
+With non-legacy navigation, edit a template under **More settings** → **Knight templates**; with legacy navigation, choose **Edit knight** from the knight’s room menu.
+For a task that offers **Assign rule**, choose the rule and confirm **Assign**; use **Start knight** separately to start work.
+After reassignment, the replacement receives the handoff, not the previous knight’s messages.
+The owner can still read them under **Previous assignments · Read-only**.
+
+To hand off part of a conversation, open it on the task board and choose **Create branch task**.
+Choose **Start blank** for an empty document.
+To include a passage, use **Select original text** in the source conversation and highlight the passage before opening the branch editor; leave **Use selected text** selected.
+Edit the **Handoff document (editable)** and choose **Save branch draft**.
+Reopen the branch draft, choose a knight if needed, and press **Start** to send the handoff.
+The branch keeps a link to the source for readers who still have access; the knight receives only the handoff.
+Copy needed excerpts into the document; original attachments do not follow the branch, and a reference name grants no file access.
+
+### Find earlier work and archived conversations
+
+Open **Past and archived** from the task board, or enter a search and select **Include completed and archived**.
+Expand **Earlier records** when it appears under a conversation.
+Reading a conversation does not start a turn; earlier segments and archived conversations are read-only.
+Archiving a task keeps its conversations and files, and is separate from archiving a knight or group.
+Automatic task archiving is off unless the host enables `taskLedger({ autoArchive: true })`.
+
+Open **More settings** → **Archived** in the non-legacy task board, or **Archived** from the room-list team controls, to find archived knights and groups and **Restore** them.
+Hiding a room removes it from the home list and switcher without stopping it; use **Hidden and archived** in the chat-list layout to unhide it.
+To read an archived knight’s or temp knight’s web conversations without restoring them, use **Past and archived** or **Include completed and archived** on the board.
+Set `archivedHistoryOwnerId` to the owner’s principal ID, not their login name.
+This history appears only for that owner, with `rooms` and an individual login (OIDC or an identifying verifier) still linked to their account.
+Other owners may be able to list or restore archived entries, but they cannot use this read-only history access.
+For API access, search with `GET api/archive/history?query=…`; use the URL-encoded `room` and the returned `generation` and `segment` in `GET api/archive/history/<room>?generation=…&segment=…`.
+Send the signed-in principal ID encoded with `encodeURIComponent` in `X-Task-Principal` on both requests; the header does not grant access.
+
+### Campaigns and standing tasks
+
+A campaign is a numbered round of work on a task.
+Enable `taskLedger({ campaigns: true })` to track campaigns on newly prepared task conversations; existing conversations are not backfilled.
+Opening a draft or assigning it does not create a campaign.
+A campaign appears when work starts on a campaign-enabled conversation.
+When the knight submits a **Closing record**, the record keeps the result, evidence and unfinished work without marking the task complete.
+
+Open **Campaigns** on the task to read its rounds; **Include closing records** also searches results, evidence and unfinished work.
+On a closed round whose current assignment still allows replies, choose **Follow up in campaign …** to ask about existing evidence.
+Where **Do it again · New campaign** is offered, choose it and send new instructions to run the work again in a separate campaign.
+Previous assignments stay read-only.
+
+On a task that offers **Request standing task**, submit the request and wait for the coordinator’s duplicate check and draft.
+Choose **Review and confirm**, check the ongoing responsibilities and assignment, and provide at least one valid schedule: once, weekly, every few days, or the last occurrence of a selected weekday each month.
+If any campaign is open, select one as the source of unfinished to-dos before choosing **Confirm standing task**.
+A request alone does not change the assignment or activate a schedule.
+A scheduled run that starts work opens a campaign on the standing task.
+Use **Manage schedules** to check, pause or remove schedules without clearing the task or its to-do board; if there is no next run, use **Continue manually** when offered.
+For room schedules and report delivery, see [Schedules and background work](/agents/schedules-and-background/).
+
+Managed approvals are separate opt-ins: `managedApprovals: { tools: [...] }` on the web package covers listed tools in agent and group rooms, while `taskLedger({ approvals: { tools, authorize } })` configures task conversations with an authorized surface adapter.
+Without the task policy, task turns keep their existing confirmations.
+On the non-legacy task board, a count labelled **… cards to approve** opens cards waiting for the signed-in person.
+Open the card and approve or decline the specific call; for a managed task approval, only the task’s owner with the adapter’s permission can decide.
+The decision does not send a chat message or start a campaign.
+
 ### Incoming webhooks
 
-A permanent knight's room takes JSON posts from outside, as a Discord webhook's post in its channel does: `POST <mountPath>/hooks/<id>/<token>` with `{ "content": "...", "username": "..." }` (or any JSON, shown as a fenced block, at most 16 KB, 30 posts a minute) shows in the room marked **Webhook** and starts the knight's report turn, as untrusted input.
+A permanent knight’s room accepts a JSON object or array at `POST <mountPath>/hooks/<id>/<token>` (at most 16 KB, 30 posts a minute).
+A body such as `{ "content": "...", "username": "..." }` appears in the room marked **Webhook**; other objects and arrays appear as a code block.
+The post stays in that room and is treated as untrusted input; the host’s integration routing can send the report turn elsewhere.
 The path needs no session, so a sign-in proxy must let `<mountPath>/hooks/` through; `webhookOrigin` names a separate public hostname for the URL.
 The owner makes and revokes webhooks in the knight's sheet (**More**) or, for every knight at once, on the **Webhooks** page (`#/webhooks`, the pane `webhooks`; a host with an explicit `panes` list adds it), and the knight with `webhook_create`, `webhook_list` and `webhook_revoke`, for its own room only.
 The URL is shown once and only the token's hash is stored.
+
+With the task workspace and the **Webhooks** pane available, open **Webhooks** → **New webhook**, enter a name, choose one destination, and select **Make a webhook**:
+
+- For **Fixed entry**, pick the entry.
+  The notification posts there and is routed for reporting as usual.
+  **Create one task for every notification** (also labelled **Create tasks without starting them**) additionally files an unassigned, unstarted task in the opted-in owner’s task board.
+- For **Existing task**, search by task name and select the task.
+  The URL takes a JSON object or array and keeps the whole payload for that task rather than formatting it as a room post.
+  Saving the URL leaves a completed or archived task closed; an accepted notification can reopen it.
+  A notification can wait in the task inbox if no eligible lead knight is available or the task is already occupied.
+
+In the non-legacy layout, use **Webhook** on a task or fixed-entry header to work with that destination, or **All webhooks** to manage and revoke URLs.
+Changing a destination creates a new URL; update the sender before revoking the old one, which still points to its original destination.
+Keep the URL in a secret store; anyone with it can post without signing in.
 
 ## Install on a device and notifications
 
