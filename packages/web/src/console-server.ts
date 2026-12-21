@@ -209,7 +209,7 @@ export class ConsoleServer {
 			return request.method === "GET"
 				? this.#diagrams.serve(request)
 				: new Response("Method not allowed", { status: 405 });
-		const hooks = await this.#options.webhooks?.route(request, rest);
+		const hooks = await this.#options.webhooks?.route(request, rest, admission);
 		if (hooks) return hooks;
 		const owned = await this.#options.app?.handle(request, rest, admission);
 		if (owned) return owned;

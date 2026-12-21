@@ -1,7 +1,29 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import type { SQL } from "bun";
-import type { Migration } from "pi-roundtable";
+import { isDeepStrictEqual } from "node:util";
+import type { SQL, TransactionSQL } from "bun";
+import type { Migration, TaskLedger } from "pi-roundtable";
 import type { WebhookView } from "./types.ts";
+
+type EntryHooks = NonNullable<TaskLedger["entryHooks"]>;
+type EntryTarget = Parameters<EntryHooks["receive"]>[0];
+type Resolve = NonNullable<Awaited<ReturnType<EntryHooks["receive"]>>>;
+type Recipient = Awaited<ReturnType<Resolve>>;
+
+export interface EntryReader {
+	id: string;
+	check(tx: TransactionSQL): Promise<void>;
+}
+
+export interface EntrySetting {
+	bind(
+		tx: TransactionSQL,
+		previous: EntryTarget | null,
+	): Promise<EntryTarget | null>;
+	check(): void;
+}
+
+export class WebhookGone extends Error {}
+export class WebhookSettingsChanged extends Error {}
 
 /** A webhook as the store keeps it; never its token, only the token's SHA-256. */
 export interface StoredWebhook {
@@ -14,6 +36,7 @@ export interface StoredWebhook {
 	lastUsedAt: Date | undefined;
 	expiresAt: Date | undefined;
 	once: boolean;
+	target: EntryTarget | null;
 }
 
 interface Row {
@@ -26,6 +49,7 @@ interface Row {
 	last_used_at: Date | null;
 	expires_at: Date | null;
 	once: boolean;
+	task_target: EntryTarget | null;
 }
 
 const hashOf = (token: string): string =>
@@ -40,6 +64,7 @@ const stored = (row: Row): StoredWebhook => ({
 	lastUsedAt: row.last_used_at ? new Date(row.last_used_at) : undefined,
 	expiresAt: row.expires_at ? new Date(row.expires_at) : undefined,
 	once: row.once,
+	target: row.task_target,
 });
 
 /** What a list shows of a webhook: never the token or its hash. */
@@ -84,23 +109,61 @@ export class WebhookStore {
 		},
 	};
 
+	static readonly migrations: readonly Migration[] = [
+		WebhookStore.migration,
+		{
+			name: "web-webhooks-entry-target",
+			up: async (sql) => {
+				await sql`ALTER TABLE web_webhooks ADD COLUMN IF NOT EXISTS task_target jsonb`;
+			},
+		},
+	];
+
 	/** Makes a webhook; the token is returned this once and only its hash is kept. */
-	async create(hook: {
-		agent: string;
-		name: string;
-		createdBy: string;
-		expiresAt?: Date;
-		once?: boolean;
-	}): Promise<{ hook: StoredWebhook; token: string }> {
+	async create(
+		hook: {
+			agent: string;
+			name: string;
+			createdBy: string;
+			expiresAt?: Date;
+			once?: boolean;
+		},
+		setting?: EntrySetting,
+	): Promise<{ hook: StoredWebhook; token: string }> {
 		const id = randomBytes(9).toString("base64url");
 		const token = randomBytes(32).toString("base64url");
-		const [row]: Row[] = await this.#sql`
-			INSERT INTO web_webhooks (id, agent, name, token_hash, created_by, expires_at, once)
-			VALUES (${id}, ${hook.agent}, ${hook.name}, ${hashOf(token)}, ${hook.createdBy},
-				${hook.expiresAt ?? null}, ${hook.once === true})
-			RETURNING *`;
-		if (!row) throw new Error("the webhook was not stored");
-		return { hook: stored(row), token };
+		return this.#sql.begin(async (tx) => {
+			const target = setting ? await setting.bind(tx, null) : null;
+			const [row]: Row[] = await tx`
+				INSERT INTO web_webhooks (id, agent, name, token_hash, created_by, expires_at, once, task_target)
+				VALUES (${id}, ${hook.agent}, ${hook.name}, ${hashOf(token)}, ${hook.createdBy},
+					${hook.expiresAt ?? null}, ${hook.once === true}, ${target}::jsonb)
+				RETURNING *`;
+			if (!row) throw new Error("the webhook was not stored");
+			setting?.check();
+			return { hook: stored(row), token };
+		});
+	}
+
+	/** Keep the room and credential. Lock the same row as an in-flight receipt. */
+	async configure(
+		agent: string,
+		id: string,
+		setting: EntrySetting,
+	): Promise<void> {
+		await this.#sql.begin(async (tx) => {
+			const [live]: Pick<Row, "task_target">[] =
+				await tx`SELECT task_target FROM web_webhooks WHERE agent=${agent} AND id=${id}
+				AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp()) FOR UPDATE`;
+			if (!live) throw new WebhookGone();
+			const target = await setting.bind(tx, live.task_target);
+			const [saved] =
+				await tx`UPDATE web_webhooks SET task_target=${target}::jsonb
+				WHERE id=${id} AND agent=${agent} AND revoked_at IS NULL
+				AND (expires_at IS NULL OR expires_at>clock_timestamp()) RETURNING 1`;
+			if (!saved) throw new WebhookGone();
+			setting.check();
+		});
 	}
 
 	/** The agent's live webhooks, the oldest first. */
@@ -141,17 +204,93 @@ export class WebhookStore {
 		return timingSafeEqual(given, kept) && row ? stored(row) : undefined;
 	}
 
-	/**
-	 * Takes a post for the webhook: records its use, and revokes a `once` webhook with it. False when
-	 * it was revoked or expired meanwhile, as when two posts race for a `once` webhook.
-	 */
-	async accept(id: string): Promise<boolean> {
-		const rows: Row[] = await this.#sql`
-			UPDATE web_webhooks SET last_used_at = now(),
-				revoked_at = CASE WHEN once THEN now() ELSE NULL END
-			WHERE id = ${id} AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())
-			RETURNING *`;
-		return rows.length > 0;
+	/** The tier lookup can need a separate connection. Do it before locking
+	 * the URL, then check the exact binding and all durable facts under lock.
+	 * Retry a changed setting once, never a write or a failed transaction. */
+	async #withTarget<T>(
+		hook: StoredWebhook,
+		entry: EntryHooks | undefined,
+		token: string | undefined,
+		use: (
+			tx: TransactionSQL,
+			recipient: Recipient,
+			live: StoredWebhook,
+		) => Promise<T>,
+	): Promise<T> {
+		for (let attempt = 0; attempt < 2; attempt++) {
+			const resolve = hook.target
+				? await entry?.receive(hook.target, hook.agent)
+				: undefined;
+			const result = await this.#sql.begin(async (tx) => {
+				const [row]: (Row & { bound: boolean })[] = await tx`
+					SELECT *, task_target IS NOT NULL AS bound
+					FROM web_webhooks WHERE id=${hook.id} AND agent=${hook.agent}
+					${token === undefined ? tx`` : tx`AND token_hash=${hashOf(token)}`}
+					AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp()) FOR UPDATE`;
+				if (!row) throw new WebhookGone();
+				const live = stored(row);
+				if (!isDeepStrictEqual(live.target, hook.target))
+					return { retry: true as const, live };
+				const recipient = await resolve?.(tx);
+				if (row.bound && !recipient)
+					await tx`UPDATE web_webhooks SET task_target=NULL WHERE id=${live.id}`;
+				return { retry: false as const, value: await use(tx, recipient, live) };
+			});
+			if (!result.retry) return result.value;
+			hook = result.live;
+		}
+		throw new WebhookSettingsChanged();
+	}
+
+	/** A live target is private to the owners. The tools never request this projection. */
+	async recipient(
+		hook: StoredWebhook,
+		entry: EntryHooks | undefined,
+		viewer?: EntryReader,
+	) {
+		if (hook.target === null) return;
+		try {
+			return await this.#withTarget(
+				hook,
+				entry,
+				undefined,
+				async (tx, recipient, live) => {
+					if (!recipient || !viewer) return;
+					await viewer.check(tx);
+					return {
+						displayName: recipient.displayName,
+						isMe: live.target?.owner === viewer.id,
+					};
+				},
+			);
+		} catch (error) {
+			if (!(error instanceof WebhookGone)) throw error;
+		}
+	}
+
+	/** A role or service can disappear for an entire boot without a single post. */
+	async reconcile(entry: EntryHooks | undefined) {
+		const rows: Row[] = await this.#sql`SELECT * FROM web_webhooks
+			WHERE revoked_at IS NULL AND task_target IS NOT NULL AND (expires_at IS NULL OR expires_at>now())`;
+		for (const row of rows) await this.recipient(stored(row), entry);
+	}
+
+	/** Do not take a once URL or leave a task if the room write fails. */
+	async accept<T>(
+		hook: StoredWebhook,
+		token: string,
+		entry: EntryHooks | undefined,
+		record: (tx: TransactionSQL, recipient: Recipient) => Promise<T>,
+	): Promise<T> {
+		return this.#withTarget(hook, entry, token, async (tx, recipient) => {
+			const result = await record(tx, recipient);
+			const [taken] =
+				await tx`UPDATE web_webhooks SET last_used_at=clock_timestamp(),
+				revoked_at=CASE WHEN once THEN clock_timestamp() END WHERE id=${hook.id}
+				AND (expires_at IS NULL OR expires_at>clock_timestamp()) RETURNING 1`;
+			if (!taken) throw new WebhookGone();
+			return result;
+		});
 	}
 
 	/** Marks the webhooks whose expiry passed as revoked; how many. */

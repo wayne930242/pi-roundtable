@@ -26,6 +26,7 @@ export async function boot(
 		database: string;
 		root: string;
 		fixedEntry?: string;
+		openCoordinator?: boolean;
 	},
 ) {
 	const dataDir = mkdtempSync(join(isolated?.root ?? tmpdir(), "task-runs-"));
@@ -119,7 +120,7 @@ export async function boot(
 				admission: "access",
 				...(link && { onboarding: { links: { [link.provider]: "required" } } }),
 				panes: { owner: ["rooms", "profile"], member: ["profile"] },
-				appearance: { openCoordinator: true },
+				appearance: { openCoordinator: isolated?.openCoordinator ?? true },
 				...(locale && { presentation: { locale } }),
 				verifier(request) {
 					const name = request.headers.get("x-actor");

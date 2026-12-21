@@ -35,6 +35,7 @@ import {
 import { CompletedTodos } from "./completed-todos.ts";
 import { coordinatorTodoTool } from "./coordinator-todo.ts";
 import { checkOpening, type Opening } from "./draft-admission.ts";
+import { entryHooks } from "./entry-hooks.ts";
 import { archiveSweep } from "./heartbeat.ts";
 import { history, historyFile } from "./history-reads.ts";
 import { historyWriter } from "./history-writes.ts";
@@ -442,6 +443,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 	}
 	const ledger: TaskLedger = {
 		incoming: inbox.incoming,
+		entryHooks: entryHooks(host),
 		forOwner: (speaker) =>
 			view(
 				bindActor(host, speaker),

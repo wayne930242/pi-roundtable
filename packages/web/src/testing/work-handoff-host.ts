@@ -143,6 +143,7 @@ export async function bootLogin(campaigns = false) {
 }
 
 export async function bootHandoff(options?: {
+	fixedEntry?: string;
 	timeZone?: string;
 	campaigns?: boolean;
 	auth?: WebAuthOptions;
@@ -193,6 +194,7 @@ export async function bootHandoff(options?: {
 			},
 			agents: ["guide", "scout", "old"].map((name) => ({
 				name,
+				...(options?.fixedEntry === name && { fixedEntry: true }),
 				displayName: name,
 				prompt: "Review the task.",
 			})),

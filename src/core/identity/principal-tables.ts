@@ -60,6 +60,20 @@ export const PRINCIPAL_SELF_LINKS = async (sql: SQL): Promise<void> => {
 		CHECK (source IN ('config', 'plugin', 'cli', 'jit', 'legacy', 'self'))`;
 };
 
+/** A disable and re-enable can happen between two checks, even on another
+ * host. Keep a private revision on the row already locked by lockOwner. */
+export const PRINCIPAL_DISABLE_REVISION = async (sql: SQL): Promise<void> => {
+	await sql`ALTER TABLE principals ADD COLUMN IF NOT EXISTS disable_revision uuid`;
+	await sql`CREATE OR REPLACE FUNCTION principal_disabled() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			NEW.disable_revision := gen_random_uuid();
+			RETURN NEW;
+		END $$`;
+	await sql`CREATE OR REPLACE TRIGGER principal_disable_revision BEFORE UPDATE OF disabled_at ON principals
+		FOR EACH ROW WHEN (OLD.disabled_at IS NULL AND NEW.disabled_at IS NOT NULL)
+		EXECUTE FUNCTION principal_disabled()`;
+};
+
 /** Which linked account represents each person (`PROFILES.choose`): only the choice, never a name or a picture address. */
 export const PRINCIPAL_PROFILE_CHOICES = async (sql: SQL): Promise<void> => {
 	await sql`

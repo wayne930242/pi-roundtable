@@ -7,6 +7,7 @@ import type {
 	ManagedRef,
 } from "../../plugin-api/managed-approvals.ts";
 import type { TaskLocation } from "./approval-origins.ts";
+import type { entryHooks } from "./entry-hooks.ts";
 import type { incomingHook, OwnerWebhookView } from "./inbox-hooks.ts";
 import type { TaskLedgerView } from "./ledger.ts";
 
@@ -25,6 +26,8 @@ export interface TaskLedger {
 	): TaskLedgerView & OwnerWebhookView;
 	/** A webhook token permits a deposit, never task reads or owner actions. */
 	incoming?: ReturnType<typeof incomingHook>;
+	/** Trusted surface only: bind a fixed entry to the consenting owner and file an unassigned notification. */
+	entryHooks?: ReturnType<typeof entryHooks>;
 	/** Pass the actual host turn, not tool arguments. An agentless turn has no ledger access. */
 	forTurn(
 		turn: Pick<ToolTurn, "speaker" | "channel" | "agent">,

@@ -36,7 +36,7 @@ describeDb("incoming webhooks", () => {
 	beforeAll(async () => {
 		// The table is created if absent and never dropped: the host-migrated ledger would not recreate it.
 		sql = new SQL(testDatabaseUrl, { max: 4 });
-		await WebhookStore.migration.up(sql);
+		for (const migration of WebhookStore.migrations) await migration.up(sql);
 		store = new WebhookStore(sql);
 	});
 	afterAll(async () => {

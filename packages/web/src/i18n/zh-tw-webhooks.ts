@@ -14,6 +14,11 @@ export const ZH_TW_WEBHOOKS: Readonly<Record<string, string>> = {
 	"Only an active permanent knight has webhooks.":
 		"只有啟用中的正式騎士才有 Webhook。",
 	"There is no such webhook.": "沒有這個 Webhook。",
+	"Invalid webhook setting.": "Webhook 設定無效。",
+	"Another owner receives these tasks. Choose to receive them yourself to change this.":
+		"目前由另一位擁有者收件。若要接收之後的任務，請選擇「改由我收件」。",
+	"Webhook settings changed. Refresh and try again.":
+		"Webhook 設定已變更，請重新整理後再試。",
 	"The request body is not valid.": "請求內容無效。",
 	// 騎士設定的「更多」分頁
 	Webhooks: "Webhook",

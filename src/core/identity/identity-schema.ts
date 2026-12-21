@@ -8,6 +8,7 @@ import {
 	SYSTEM_PRINCIPAL,
 } from "./principal-store.ts";
 import {
+	PRINCIPAL_DISABLE_REVISION,
 	PRINCIPAL_PLUGIN_LINKS,
 	PRINCIPAL_PROFILE_CHOICES,
 	PRINCIPAL_SELF_LINKS,
@@ -274,6 +275,7 @@ export function identityMigrations(
 		{ name: "principals-plugin-links", up: PRINCIPAL_PLUGIN_LINKS },
 		{ name: "principals-self-links", up: PRINCIPAL_SELF_LINKS },
 		{ name: "principal-profile-choices", up: PRINCIPAL_PROFILE_CHOICES },
+		{ name: "principal-disable-revision", up: PRINCIPAL_DISABLE_REVISION },
 		{
 			name: "backfill",
 			runs: "every-boot",

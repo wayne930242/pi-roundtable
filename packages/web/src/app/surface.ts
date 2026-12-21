@@ -173,9 +173,9 @@ export class AppSurface implements ChatSurface {
 		return this.started;
 	}
 
-	/** The guarded turn stored its owner's message in the authorization transaction. */
+	/** A guarded turn or webhook stored the message in its authorization transaction. */
 	resumed(channel: ChannelKey, message: RoomMessage) {
-		this.#noteAsked(channel);
+		if (message.kind !== "integration") this.#noteAsked(channel);
 		this.#show(message);
 	}
 

@@ -8,6 +8,10 @@ export interface WebhookView {
 	created: string;
 	lastUsed: string | null;
 	expiresAt: string | null;
+	/** Only configurable fixed entries include this flag; absent means report only. */
+	createTask?: boolean;
+	/** Owner lists only, and only when filing is active. Names need not be unique. */
+	taskRecipient?: { displayName: string; isMe: boolean };
 	/** It is revoked after its first accepted post. */
 	once: boolean;
 }

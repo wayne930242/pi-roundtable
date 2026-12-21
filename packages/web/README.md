@@ -168,11 +168,37 @@ A permanent knight's room takes posts from outside, as a Discord webhook's post 
 
 - **The URL** is `<webhookOrigin or origin><mountPath>/hooks/<id>/<token>`. The token is 32 random bytes; only its SHA-256 is stored, it is compared in constant time, and the URL is shown once, when the webhook is made. The path needs no session and no proxy token, so a proxy in front of the console must let `<mountPath>/hooks/` through (or serve it on its own hostname, set as `webhookOrigin`).
 - **A post** is `POST` with a JSON body of at most 16 KB. With `content` (or `text`), a non-blank string of at most 4000 characters, the message is that text, by `username` (at most 80 characters) or else the webhook's name; any other object or array shows as a fenced `json` block, cut to fit. It answers `204`; a body that is not JSON `400`, one too large `413`, another method `405`, more than 30 posts a minute `429`, and an unknown id, a wrong token, a revoked or expired webhook or an archived knight the same bare `404`.
-- **The owner** manages a knight's webhooks in its sheet's **More** tab, or with `GET api/agents/<name>/webhooks` (`{ webhooks: [{ id, name, createdBy, created, lastUsed, expiresAt, once }] }`, never a token), `POST api/agents/<name>/webhooks` with `{ name, expiresInMinutes?, once? }` (answers `201 { webhook, url }`, the URL this once) and `DELETE api/agents/<name>/webhooks/<id>`. All are the owners'.
+- **Owners** manage a knight's webhooks together in its sheet's **More** tab or through the API.
+  `GET api/agents/<name>/webhooks` lists `{ webhooks: [{ id, name, createdBy, created, lastUsed, expiresAt, once }] }` without tokens.
+  `POST api/agents/<name>/webhooks` takes `{ name, expiresInMinutes?, once?, createTask? }` and answers `201 { webhook, url }`, showing the URL only once.
+  `DELETE api/agents/<name>/webhooks/<id>` revokes the URL.
 - **The Webhooks page** (`#/webhooks`, under **More**; the pane `webhooks`) lists every knight's live webhooks in one place, grouped by knight, from `GET api/webhooks` (`{ webhooks: [{ agent, agentDisplayName, id, name, createdBy, created, lastUsed, expiresAt, once }] }`, by knight and then age, never a token). It revokes one with a confirm, makes one for a knight picked from the permanent ones (the URL shown once), and a knight's name opens its sheet on the **More** tab. The default panes include it; a host with an explicit `panes` list adds `webhooks` itself, as with `presets`.
 - **The knight itself** has the tools `webhook_create { name, expires_in_minutes?, once? }` (answers the URL once), `webhook_list` and `webhook_revoke { id }`, which act only on its own room's webhooks. Each knight may have 10 webhooks that never expire and 20 that do; an expiry is at most 7 days. A `once` webhook is revoked by its first accepted post. The tools tell the knight to keep the URL only in a secret store, such as a GitHub secret or a file of mode 0600.
 
-The webhooks are kept in `web_webhooks` (migration `web-webhooks`).
+#### Filing a task from a fixed entry
+
+New and existing URLs report to the room without creating tasks by default.
+When the web app has a task ledger, an owner can set `createTask: true` on a fixed entry's webhook at creation or send `PATCH api/agents/<name>/webhooks/<id>` with `{ "createTask": true }`.
+Each accepted post then also creates one unassigned task in that owner's book.
+The post cannot select a recipient, read the book, approve a request or start work.
+
+Both owner lists include `createTask` where filing is available.
+While it is on, `taskRecipient` gives the recipient's `displayName` and `isMe`, which identifies the signed-in owner even when two names match.
+The knight's tools cannot see the recipient or enable filing.
+
+- If another owner receives the tasks, `PATCH` with `createTask` set to `true` alone returns `409`.
+  To receive future tasks instead, an owner sends `{ "createTask": true, "takeOver": true }`.
+  No owner can enable filing for someone else.
+- Any owner can turn filing off with `{ "createTask": false }`.
+  A successful `PATCH` returns `204` and changes neither the URL nor existing tasks.
+
+If the recipient loses eligibility, the entry changes role or definition, or the ledger becomes unavailable on a later boot, the webhook returns to reporting only.
+An owner must enable filing again.
+A database error during receipt returns `503` and rolls back the room message, the task and use of a `once` URL together.
+
+Migration `web-webhooks` creates `web_webhooks`.
+Migration `web-webhooks-entry-target` adds the nullable `task_target` column and leaves existing URLs unbound.
+Migration `principal-disable-revision` records a new revision each time an account is disabled, so re-enabling it between posts cannot revive an old recipient setting.
 
 ### Making and arranging agents
 

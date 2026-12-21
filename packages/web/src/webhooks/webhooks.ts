@@ -8,10 +8,18 @@ import {
 } from "pi-roundtable";
 import type { RoomMessage } from "../api-types.ts";
 import { coreMessageId } from "../app/queued-delivery.ts";
-import type { NewRoomMessage } from "../app/room-log.ts";
+import { type NewRoomMessage, RoomLog } from "../app/room-log.ts";
+import type { AppSurface } from "../app/surface.ts";
 import { readLimited } from "../request-body.ts";
 import { postOf } from "./post-body.ts";
-import { type StoredWebhook, viewOf, type WebhookStore } from "./store.ts";
+import {
+	type EntryReader,
+	type EntrySetting,
+	type StoredWebhook,
+	viewOf,
+	WebhookGone,
+	type WebhookStore,
+} from "./store.ts";
 import {
 	type CreatedWebhookView,
 	MAX_EXPIRING_WEBHOOKS,
@@ -41,11 +49,14 @@ export class WebhookError extends Error {
 export interface WebhooksOptions {
 	store: WebhookStore;
 	incoming?: TaskLedger["incoming"];
-	directory: Pick<AgentDirectory, "agent">;
+	entryHooks?: TaskLedger["entryHooks"];
+	directory: Pick<AgentDirectory, "agent" | "isFixedEntry">;
 	/** The app's surface: where a post is shown and handed to the host. */
 	surface: {
 		publish(row: NewRoomMessage): Promise<RoomMessage>;
 		deliver(message: InboundMessage): void;
+		resumed?: AppSurface["resumed"];
+		readonly started?: boolean;
 	};
 	/** The key prefix of the rooms, such as `app`. */
 	surfaceName: string;
@@ -95,24 +106,51 @@ export class Webhooks {
 		return `${this.#options.base}/hooks/${id}/${token}`;
 	}
 
-	async list(agent: string): Promise<WebhookView[]> {
-		return (await this.#options.store.list(agent)).map(viewOf);
+	configurable(agent: string): boolean {
+		return (
+			!!this.#options.entryHooks &&
+			this.#options.directory.isFixedEntry?.(agent) === true
+		);
+	}
+
+	configure(agent: string, id: string, setting: EntrySetting): Promise<void> {
+		return this.#options.store.configure(agent, id, setting);
+	}
+
+	reconcile() {
+		return this.#options.store.reconcile(this.#options.entryHooks);
+	}
+
+	async #view(hook: StoredWebhook, viewer?: EntryReader): Promise<WebhookView> {
+		const view = viewOf(hook);
+		if (!viewer) return view;
+		const { store, entryHooks } = this.#options;
+		const recipient = await store.recipient(hook, entryHooks, viewer);
+		if (this.configurable(hook.agent)) {
+			view.createTask = !!recipient;
+			if (recipient) view.taskRecipient = recipient;
+		}
+		return view;
+	}
+
+	async list(agent: string, viewer?: EntryReader): Promise<WebhookView[]> {
+		const hooks = await this.#options.store.list(agent);
+		return Promise.all(hooks.map((hook) => this.#view(hook, viewer)));
 	}
 
 	/** The live webhooks of every active permanent knight, by knight and then the oldest first. */
-	async listAll(): Promise<WebhookOverviewView[]> {
-		return (await this.#options.store.listAll()).flatMap((hook) =>
-			this.permanent(hook.agent)
-				? [
-						{
-							agent: hook.agent,
-							agentDisplayName:
-								this.#options.directory.agent(hook.agent)?.displayName ??
-								hook.agent,
-							...viewOf(hook),
-						},
-					]
-				: [],
+	async listAll(viewer?: EntryReader): Promise<WebhookOverviewView[]> {
+		const hooks = await this.#options.store.listAll();
+		return Promise.all(
+			hooks
+				.filter((hook) => this.permanent(hook.agent))
+				.map(async (hook) => ({
+					agent: hook.agent,
+					agentDisplayName:
+						this.#options.directory.agent(hook.agent)?.displayName ??
+						hook.agent,
+					...(await this.#view(hook, viewer)),
+				})),
 		);
 	}
 
@@ -121,9 +159,15 @@ export class Webhooks {
 		agent: string,
 		given: { name: unknown; expiresInMinutes?: unknown; once?: unknown },
 		createdBy: string,
+		setting?: EntrySetting,
 	): Promise<CreatedWebhookView> {
 		const name = typeof given.name === "string" ? given.name.trim() : "";
-		if (!name || name.length > MAX_WEBHOOK_NAME)
+		if (
+			!name ||
+			name.length > MAX_WEBHOOK_NAME ||
+			name.includes("\0") ||
+			!name.isWellFormed()
+		)
 			throw new WebhookError(
 				400,
 				"A webhook needs a name of 1 to 80 characters.",
@@ -158,16 +202,21 @@ export class Webhooks {
 				409,
 				"This knight already has 10 webhooks that never expire. Revoke one first.",
 			);
-		const { hook, token } = await this.#options.store.create({
-			agent,
-			name,
-			createdBy,
-			...(expiring
-				? { expiresAt: new Date(this.#now() + minutes * MINUTE_MS) }
-				: {}),
-			once: given.once === true,
-		});
-		return { webhook: viewOf(hook), url: this.urlOf(hook.id, token) };
+		const { hook, token } = await this.#options.store.create(
+			{
+				agent,
+				name,
+				createdBy,
+				...(expiring
+					? { expiresAt: new Date(this.#now() + minutes * MINUTE_MS) }
+					: {}),
+				once: given.once === true,
+			},
+			setting,
+		);
+		const webhook = viewOf(hook);
+		if (this.configurable(agent)) webhook.createTask = !!hook.target;
+		return { webhook, url: this.urlOf(hook.id, token) };
 	}
 
 	revoke(agent: string, id: string): Promise<boolean> {
@@ -183,6 +232,16 @@ export class Webhooks {
 		if (rest.startsWith("hooks/tasks/")) return this.#task(request, rest);
 		const [, id, token, ...more] = rest.split("/");
 		if (!id || !token || more.length > 0) return notFound();
+		try {
+			return await this.#room(request, id, token);
+		} catch (error) {
+			if (error instanceof WebhookGone) return notFound();
+			this.#options.logger.warn("Room webhook receipt unavailable.");
+			return status(503, "Unavailable");
+		}
+	}
+
+	async #room(request: Request, id: string, token: string): Promise<Response> {
 		const hook = await this.#options.store.verify(id, token);
 		if (!hook || !this.permanent(hook.agent)) return notFound();
 		if (!this.#allowed(hook.id))
@@ -197,8 +256,15 @@ export class Webhooks {
 		}
 		const post = postOf(body);
 		if (!post) return status(400, "The body is not a JSON object or array");
-		if (!(await this.#options.store.accept(hook.id))) return notFound();
-		await this.#show(hook, post.text, post.author ?? hook.name);
+		const author = post.author ?? hook.name;
+		if (author.includes("\0") || post.text.includes("\0"))
+			return status(400, "Invalid webhook text");
+		await this.#show(
+			hook,
+			token,
+			post.text.toWellFormed(),
+			author.toWellFormed(),
+		);
 		return new Response(null, { status: 204 });
 	}
 
@@ -235,32 +301,57 @@ export class Webhooks {
 	/** Shows the post in the agent's room, and hands it to the host as a webhook's. */
 	async #show(
 		hook: StoredWebhook,
+		token: string,
 		text: string,
 		author: string,
 	): Promise<void> {
 		const room = agentRoomKey(this.#options.surfaceName, hook.agent);
-		const { surface } = this.#options;
-		const shown = await surface.publish({
+		const { surface, store, entryHooks } = this.#options;
+		const row: NewRoomMessage = {
 			room,
 			kind: "integration",
 			author,
 			text,
 			files: [],
-		});
-		// The turn names the webhook as its maker named it; the name a post gives itself is only shown.
-		surface.deliver({
-			channel: room,
-			messageId: coreMessageId(shown.id),
-			authorId: `webhook:${hook.id}`,
-			authorName: hook.name,
-			authorIsBot: true,
-			integration: { id: hook.id, own: false },
-			isDirect: false,
-			mentionsBot: false,
-			repliesToBot: false,
-			text,
-			attachments: [],
-		});
+		};
+		const stored = await store.accept(
+			hook,
+			token,
+			entryHooks,
+			async (tx, recipient) => {
+				if (!this.permanent(hook.agent)) throw new WebhookGone();
+				if (surface.started === false || (recipient && !surface.resumed))
+					throw new Error("The room surface is unavailable");
+				await recipient?.file(hook.name, text);
+				return surface.resumed ? new RoomLog(tx).append(row) : undefined;
+			},
+		);
+		const shown = stored ?? (await surface.publish(row));
+		// A socket or turn failure after commit cannot be retried as another deposit.
+		try {
+			if (stored) surface.resumed?.(room, stored);
+		} catch {
+			this.#options.logger.warn("Room webhook broadcast failed.");
+		}
+		try {
+			// The turn names the webhook as its maker named it; the name a post gives itself is only shown.
+			surface.deliver({
+				channel: room,
+				messageId: coreMessageId(shown.id),
+				authorId: `webhook:${hook.id}`,
+				authorName: hook.name,
+				authorIsBot: true,
+				integration: { id: hook.id, own: false },
+				isDirect: false,
+				mentionsBot: false,
+				repliesToBot: false,
+				text,
+				attachments: [],
+			});
+		} catch {
+			if (!stored) throw new Error("Room webhook delivery failed.");
+			this.#options.logger.warn("Room webhook report failed.");
+		}
 	}
 
 	/** Counts a post against the webhook's limit; false when it has made its posts this minute. */

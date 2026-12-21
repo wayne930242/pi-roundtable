@@ -68,14 +68,13 @@ export function webConsole(options: WebConsoleOptions): RoundtablePlugin {
 	const { auth } = settings;
 	const rooms = settings.panes.includes("rooms");
 	const schedules = settings.panes.includes("schedules");
-	// The agents' webhook tools, which setup contributes, reach the webhooks once it has made them.
 	const slot: WebhooksSlot = {};
 	let app: OwnerApp | undefined;
 	const migrations = [
 		...(rooms
 			? [
 					...APP_MIGRATIONS,
-					WebhookStore.migration,
+					...WebhookStore.migrations,
 					ConnectorAddRequestStore.migration,
 				]
 			: []),
@@ -226,7 +225,6 @@ async function build(
 	const changed = () => {
 		for (const listener of listeners) listener();
 	};
-	// A broken page stops startup here, before anything connects.
 	const assets = loadAssets(settings.assetDir);
 	const gate = new Gate({ registry: webApp });
 	const hosted = hostedLinks(webApp, logger);
@@ -438,7 +436,8 @@ async function build(
 						database: context.database(),
 						directory: services.get(AGENTS).directory,
 						surface: app.surface,
-						...(taskLedger && { incoming: taskLedger.incoming }),
+						...(taskLedger && { taskLedger }),
+						access: { authenticator, gate, registry: webApp },
 						origin: settings.webhookOrigin,
 						mount: settings.mount,
 						...(presentation && { presentation }),
@@ -461,8 +460,9 @@ async function build(
 		services: [
 			{
 				name: "web-console",
-				start: () => {
+				async start() {
 					checkRegistered(settings, webApp, agents, logger);
+					await slot.current?.reconcile();
 					webApp.seal();
 					server.start();
 					app?.start();
