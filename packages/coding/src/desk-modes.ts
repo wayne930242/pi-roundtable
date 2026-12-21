@@ -56,7 +56,10 @@ export class DeskModes {
 			return { yolo: false, longRunning: false };
 		const mode = modes.peek(job.starter.channel);
 		return {
-			yolo: job.starter.provenance !== "handoff" && mode.yolo === true,
+			yolo:
+				!job.starter.taskScoped &&
+				job.starter.provenance !== "handoff" &&
+				mode.yolo === true,
 			longRunning: mode.longRunning === true,
 		};
 	}

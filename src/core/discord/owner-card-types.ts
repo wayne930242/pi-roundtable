@@ -60,7 +60,7 @@ export interface LateTurn {
 /** Where and by whom a card was answered. */
 export interface Answerer {
 	user: DiscordUser;
-	/** Who approved, for an approval card they approved. */
+	/** The identity used to check an approval card press. */
 	approver?: ApprovedBy;
 	messageId?: string;
 	guildId?: string;
@@ -85,6 +85,7 @@ export interface OpenCard {
 	end(value: unknown, by: Answerer, checkedText?: string): boolean;
 	/** Cleared at grace. An outstanding immediate check may not become a late approval. */
 	admitNow?: ApprovalOptions["admitNow"];
+	guardDecision?: ApprovalOptions["guardDecision"];
 	/** Installed at grace for a Yes that needs fresh admission before the card can close. */
 	approveLate?(by: Answerer): Promise<boolean>;
 	/**
@@ -144,6 +145,7 @@ export interface CardSpec<T> {
 		graceMs?: number;
 	};
 	admitNow?: ApprovalOptions["admitNow"];
+	guardDecision?: ApprovalOptions["guardDecision"];
 	/** Hears who approved the card, before it resolves approved in its turn. */
 	approved?(by: Answerer, prompt: string): void;
 }

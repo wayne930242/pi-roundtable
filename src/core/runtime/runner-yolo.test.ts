@@ -6,6 +6,7 @@ import {
 } from "@earendil-works/pi-ai";
 import type { Speaker } from "../identity/speakers.ts";
 import type { ApprovalOptions, Prompts } from "../interactions/prompts.ts";
+import { type Autonomy, DEFAULT_AUTONOMY } from "../modes/autonomy.ts";
 import type { AutoApproval } from "../modes/conversation-modes.ts";
 import { FakeRunner } from "../testing/fake-runner.ts";
 import {
@@ -22,7 +23,12 @@ afterEach(disposeRunnerHosts);
  * One turn of `speaker` in the guest conversation, whose yolo mode is `yolo`, running `command`
  * through the runner's bash; each card is recorded and approved, as is each approval yolo reports.
  */
-async function held(speaker: Speaker, yolo: boolean, command: string) {
+async function held(
+	speaker: Speaker,
+	yolo: boolean,
+	command: string,
+	autonomy?: Autonomy,
+) {
 	const runner = new FakeRunner();
 	const cards: (ApprovalOptions | undefined)[] = [];
 	const prompts: Prompts = {
@@ -40,6 +46,7 @@ async function held(speaker: Speaker, yolo: boolean, command: string) {
 	const approvals: AutoApproval[] = [];
 	const runtime = await runnerHost({
 		agentTools: "full",
+		...(autonomy ? { autonomy } : {}),
 		runner,
 		prompts,
 		modes: {
@@ -66,6 +73,21 @@ async function held(speaker: Speaker, yolo: boolean, command: string) {
 }
 
 describe("yolo mode in a conversation the runner serves", () => {
+	test("only enrolled conversations classify queries separately, without changing a member's card", async () => {
+		const autonomy = {
+			...DEFAULT_AUTONOMY,
+			yolo: { allow: ["shell.query"], card: [] },
+		};
+		const query = "sudo --version";
+		expect((await held(OWNER_SPEAKER, true, query)).cards).toHaveLength(1);
+		const result = await held(OWNER_SPEAKER, true, query, autonomy);
+		expect(result.cards).toHaveLength(0);
+		expect(result.approvals[0]?.classes).toEqual(["runner-shell.query"]);
+		const member = await held(MEMBER, true, query, autonomy);
+		expect(member.cards[0]?.speakerOnly).toBe(true);
+		expect(member.approvals).toEqual([]);
+	});
+
 	test("an owner's write outside the workspace runs without a card, as a host shell write does", async () => {
 		const { cards, approvals, ran } = await held(
 			OWNER_SPEAKER,

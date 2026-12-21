@@ -18,6 +18,8 @@ export interface LiveAdmission extends Pick<Authenticated, "watchSession"> {
 	who: Answerer;
 	session?: string;
 	expiresAt?: Date;
+	/** A native press can be the first lookup to see a new principal on its socket. */
+	socket?: { readonly relinked?: boolean; relink(): void };
 	/** The connection/request or its source authorization has been invalidated. */
 	veto(): boolean;
 }
@@ -33,6 +35,7 @@ export async function withLiveAccess<T>(
 		who: Answerer,
 		readable: ReadonlySet<ChannelKey>,
 	) => Promise<boolean>,
+	guard?: (who: Answerer, commit: () => void) => Promise<void>,
 ): Promise<T | undefined> {
 	const { who, session, expiresAt } = admission;
 	const { actor, principalId, speakerId } = who;
@@ -74,14 +77,15 @@ export async function withLiveAccess<T>(
 		who.speakerId !== speakerId;
 	const veto = () => invalidated() || login?.veto() || identity?.veto();
 	const identify = async () => {
+		if (admission.socket?.relinked) return;
 		const check = await host.authenticator.recheck({ actor, session });
-		if ("refusal" in check || veto()) return;
+		if ("refusal" in check) return;
 		const { visitor } = check;
-		if (
-			visitor.principal.disabled ||
-			visitor.principal.id !== principalId ||
-			visitor.speakerId !== speakerId
-		)
+		if (visitor.principal.id !== principalId) {
+			admission.socket?.relink();
+			return;
+		}
+		if (veto() || visitor.principal.disabled || visitor.speakerId !== speakerId)
 			return;
 		return { check, viewer: cardViewer(visitor) };
 	};
@@ -123,15 +127,21 @@ export async function withLiveAccess<T>(
 			// The second pass catches access lost during the first admission.
 			// Admit again last: the login lookup itself can outlive a new reservation.
 			filter();
-			if (admit) {
-				if (veto() || !(await admit(viewer, readable))) return;
-				// The login can share mutable principal and role data with its caller.
-				const { visitor } = fresh.check;
-				if (
-					visitor.principal.disabled ||
-					!sameCardViewer(viewer, viewerOf(visitor))
-				)
-					return;
+			// The login can share mutable principal and role data with its caller.
+			const { visitor } = fresh.check;
+			const unchanged = () =>
+				!visitor.principal.disabled &&
+				sameCardViewer(viewer, viewerOf(visitor));
+			if (admit && (veto() || !(await admit(viewer, readable)) || !unchanged()))
+				return;
+			if (pass === 1 && guard) {
+				let result: T | undefined;
+				await guard(viewer, () => {
+					filter();
+					if (!veto() && unchanged())
+						result = use({ ...viewer, actor }, readable);
+				});
+				return result;
 			}
 		}
 		filter();

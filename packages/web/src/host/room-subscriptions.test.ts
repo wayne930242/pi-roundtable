@@ -48,7 +48,6 @@ afterEach(async () => {
 	for (const close of cleanups.splice(0)) close();
 	await drain();
 });
-
 function fixture() {
 	const registry = new WebAppRegistry("app");
 	const warnings: unknown[] = [];
@@ -65,8 +64,8 @@ function fixture() {
 		kind: "board",
 		label: "Board",
 		list: async () => undefined,
-		access: async ({ principalId }, id) => {
-			reads.push(`${principalId}:${id}`);
+		access: async ({ principalId, speakerId }, id) => {
+			reads.push(`${principalId}:${speakerId}:${id}`);
 			const gate = gates.get(principalId)?.shift();
 			if (gate && !(await gate)) return;
 			return { read: true, act: true, send: [] };
@@ -350,7 +349,11 @@ test("a second socket of one principal and a second room do not wait on buttons"
 	await f.post();
 	await f.post("elsewhere", other);
 	await drain();
-	expect(f.reads).toEqual(["a:room1234", "a:room5678"]);
+	expect(f.reads).toEqual([
+		"a:phone:room1234",
+		"a:desk:room1234",
+		"a:phone:room5678",
+	]);
 	expect(phone.frames).toEqual(["post:elsewhere"]);
 	expect(desk.frames).toEqual(pair);
 	await finish();

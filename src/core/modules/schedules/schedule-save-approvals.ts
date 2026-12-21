@@ -18,8 +18,8 @@ import type { ToolTiers } from "../../runtime/tool-tiers.ts";
 import {
 	type JudgedScriptCall,
 	judgedScriptCalls,
-	toolsOf,
 } from "./precheck-judgments.ts";
+import { scopedTools } from "./precheck-scope.ts";
 import { describeRecurrence } from "./recurrence.ts";
 import { scheduleContext } from "./schedule-context.ts";
 import { digest, planKey } from "./schedule-plan.ts";
@@ -169,11 +169,7 @@ export async function describeSave(
 		holds,
 		context,
 	});
-	if (
-		!calls.some((c) => c.held) ||
-		!isDeepStrictEqual(write.precheckTools, toolsOf(calls))
-	)
-		changed();
+	if (!calls.some((c) => c.held)) changed();
 	const evidence = [];
 	for (const call of calls) {
 		turn.signal?.throwIfAborted();
@@ -190,6 +186,7 @@ export async function describeSave(
 		evidence.push({ call, provider, tier: tiers.minTier(name), rules });
 	}
 	if (
+		!isDeepStrictEqual(write.precheckTools, scopedTools(evidence)) ||
 		!provenRules(holds) ||
 		!isDeepStrictEqual(
 			calls,

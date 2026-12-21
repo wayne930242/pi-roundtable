@@ -4,6 +4,7 @@ import {
 	BOOK_TOOL_GROUP,
 	type TaskToolGroup,
 } from "../../agents/task-tool-scope.ts";
+import { campaignRevision } from "../../domain/campaign-tools.ts";
 import type { ChannelKey, SessionTool } from "../../domain/sessions.ts";
 import { TASK_TOOL_GROUP } from "../../domain/task-channel.ts";
 import type { LedgerToolName } from "../../domain/task-tool-names.ts";
@@ -13,6 +14,7 @@ import type { ToolTurn } from "../../plugin-api/define.ts";
 import type { AgentServer } from "../../plugin-api/services.ts";
 import { ToolRefusal, toolTurn } from "../../plugin-api/tool-turn.ts";
 import { toolError, toolText } from "../../shared/tool-result.ts";
+import { bindCampaignTool } from "./campaign-access.ts";
 import { type CampaignView, campaignContext } from "./campaign-context.ts";
 import type { coordinatorTodoTool } from "./coordinator-todo.ts";
 import {
@@ -183,18 +185,22 @@ export function ledgerTools(
 		) => Promise<string>,
 	): SessionTool {
 		toolTiers[name] = "owner";
-		return {
+		const campaign = name === "rt" || name === "todo";
+		const contribution: SessionTool = {
 			name: `tool:${name}`,
 			phase: "tools",
 			// Conditional tools must not be required by preflight's ordinary sessions.
 			snapshot: () => {
 				const grant = campaignTurn.getStore();
 				const item = name === "todo" ? itemChannel?.() : undefined;
-				const campaign = name === "rt" || name === "todo";
 				const enabled =
 					!campaign || (grant?.ledger === ledger && !grant.signal.aborted);
 				return {
-					revision: item ? 2 : enabled ? 0 : 1,
+					revision: item
+						? campaignRevision.item
+						: enabled
+							? campaignRevision.active
+							: campaignRevision.idle,
 					groups: !item && enabled ? [{ name: group, tools: [name] }] : [],
 					factory(session) {
 						function inScope() {
@@ -286,6 +292,8 @@ export function ledgerTools(
 				};
 			},
 		};
+		if (campaign) bindCampaignTool(ledger, contribution, name);
+		return contribution;
 	}
 
 	const sessionTools = [

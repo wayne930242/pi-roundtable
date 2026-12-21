@@ -377,16 +377,9 @@ async function blockDelivery({
 		},
 		close: () => {},
 	});
-	await access.of(
-		{
-			principalId: "bea",
-			speakerId: follower.speakerId,
-			name: "Bea",
-			tier: follower.tier,
-			roles: follower.roles,
-		},
-		ROOM,
-	);
+	const reader = access.reader(follower);
+	if (!reader) throw new Error("missing socket reader");
+	await access.of(reader, ROOM);
 	state.beforeButtons = () => {
 		blocked.resolve();
 		return resume.promise;

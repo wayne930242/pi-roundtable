@@ -24,7 +24,7 @@ import { approvalAudience, questionAudience } from "./desk-audience.ts";
 import {
 	answerOf,
 	approvedBy,
-	immediateApproval,
+	checkedDecision,
 	keepCard,
 	lateApproval,
 	outcomeOf,
@@ -157,6 +157,7 @@ export class OwnerDesk {
 						callbacks?.approvedPrompt?.(prompt);
 					},
 					admitNow: options?.admitNow?.bind(options),
+					guardDecision: options?.guardDecision?.bind(options),
 					approveLate: wait?.approveLate?.bind(wait),
 					lateText: (ended, by, prompt) =>
 						ended.type === "approval"
@@ -254,14 +255,14 @@ export class OwnerDesk {
 		if (open?.frame.kind !== "approval") return "unknown_prompt";
 		// A live answer must pass the asynchronous room and admission checks even on its native socket.
 		if (open.live || !open.admits(from)) return "forbidden";
-		if (approved && open.admitNow)
-			return immediateApproval(
+		if (approved && open.approveLate) return open.approveLate(from);
+		if (open.guardDecision || (approved && open.admitNow))
+			return checkedDecision(
 				open,
-				open.admitNow,
+				approved,
 				{ ...from },
 				() => this.#open.get(prompt) === open,
 			);
-		if (approved && open.approveLate) return open.approveLate(from);
 		open.end({ type: "approval", approved }, from);
 		return undefined;
 	}
@@ -340,6 +341,7 @@ export class OwnerDesk {
 				frame,
 				admits: card.admits,
 				admitNow: card.admitNow,
+				guardDecision: card.guardDecision,
 				abandon: () => onAbort(),
 				end: (ended, by, requestId, checkedText) => {
 					if (this.#open.get(id) !== open) return;

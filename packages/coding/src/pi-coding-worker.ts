@@ -28,6 +28,8 @@ export interface PiCodingWorkerOptions {
 	holds?: HoldCheck;
 	/** Trusted host policy boundary for writes; defaults to the individual clone. */
 	workspace?: string;
+	/** Use the same Bash effect classes for the worker's own check and all linked checks. */
+	bashEffects?: true;
 	/**
 	 * The host's scratch dir: the worker's shell runs with TMPDIR pointing to it, and writes and
 	 * removals inside it run without a hold, as in the agents' shell.
@@ -241,6 +243,9 @@ export class PiCodingWorker implements CodingWorker {
 							try {
 								const context = {
 									workspace: this.#options.workspace ?? job.dir,
+									...(this.#options.bashEffects
+										? { bashEffects: true as const }
+										: {}),
 									...(this.#options.scratchDir
 										? { scratchDir: this.#options.scratchDir }
 										: {}),

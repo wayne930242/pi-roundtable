@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { HoldCheck } from "pi-roundtable";
+import { holdChain, shellHoldRuleFor } from "pi-roundtable/kit";
 import type { CodingJob } from "./coding-desk.ts";
 import { PiCodingWorker } from "./pi-coding-worker.ts";
 import { hostStopping } from "./task-control.ts";
@@ -297,6 +298,33 @@ test("trusted host prompt and workspace carry into the process without bypassing
 	const pid = Number(readFileSync(join(repoDir, "worker.pid"), "utf8"));
 	expect(running(pid)).toBe(false);
 }, 30_000);
+
+test("the worker and linked host classify the same query without dropping a third rule", async () => {
+	const { job, agentDir, repoDir } = fixture();
+	writeFileSync(join(repoDir, "classify-query"), "");
+	const seen: (readonly string[] | undefined)[] = [];
+	for (const enrolled of [false, true]) {
+		const worker = new PiCodingWorker({
+			agentDir,
+			...(enrolled ? { bashEffects: true as const } : {}),
+			packages: [
+				fileURLToPath(new URL("./testing/faux-provider.ts", import.meta.url)),
+			],
+			holds: holdChain([
+				shellHoldRuleFor(),
+				{ name: "private", describe: () => "manual", yolo: "never" },
+			]),
+		});
+		await worker.run(job, AbortSignal.timeout(10_000), async (call) => {
+			seen.push(call.holdClasses);
+			return "held";
+		});
+	}
+	expect(seen).toEqual([
+		["shell.disk", "private.yolo-never"],
+		["shell.query", "private.yolo-never"],
+	]);
+});
 
 test("a held call carries the hold classes of every check that holds it", async () => {
 	const { job, agentDir } = fixture();

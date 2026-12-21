@@ -111,6 +111,16 @@ describe("setLocale", () => {
 		expect(messages().stopLabel).toBe("停止");
 	});
 
+	test("an unaccepted answer leaves the card open without assuming approval", () => {
+		setLocale("en", CTX);
+		const english = messages().cardNotApproved;
+		setLocale("zh-TW", CTX);
+		expect([english, messages().cardNotApproved]).toEqual([
+			"That answer was not accepted. The card is still open.",
+			"這次回覆沒有生效，卡片仍待回答。",
+		]);
+	});
+
 	test("an override replaces one message and leaves the others", () => {
 		setLocale("en", { ...CTX, overrides: { stopLabel: "Halt" } });
 		expect(messages().stopLabel).toBe("Halt");

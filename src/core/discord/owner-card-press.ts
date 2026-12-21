@@ -71,18 +71,29 @@ export function lateApproval(
 }
 
 /** A check that loses the race with grace cannot stand in for a late press. */
-async function immediateApproval(
+async function checkedDecision(
 	card: OpenCard,
-	check: NonNullable<OpenCard["admitNow"]>,
+	check: OpenCard["admitNow"],
 	by: Answerer,
+	approved: boolean,
 ) {
-	if (!card.isOpen() || card.admitNow !== check) return false;
+	const current = () => card.isOpen() && card.admitNow === check;
+	if (!current()) return false;
+	let accepted = false;
+	const commit = () => {
+		if (current()) accepted = card.end(approved ? "approved" : "declined", by);
+	};
 	try {
-		if ((await check(by.approver && { ...by.approver })) !== true) return false;
+		if (check && (await check(by.approver && { ...by.approver })) !== true)
+			return false;
+		if (!current()) return false;
+		if (card.guardDecision)
+			await card.guardDecision(by.approver && { ...by.approver }, commit);
+		else commit();
 	} catch {
-		return false;
+		return accepted;
 	}
-	return card.admitNow === check && card.end("approved", by);
+	return accepted;
 }
 
 /**
@@ -98,24 +109,26 @@ export async function answerApproval(
 	logger: Logger,
 ): Promise<void> {
 	if (!interaction.isButton()) return;
-	const check = approved && card.admitNow;
+	const check = card.admitNow;
 	await interaction.deferUpdate();
 	if (!(await card.audience.allows(user))) {
 		await interaction.followUp(ephemeral(card.audience.refusal));
 		return;
 	}
-	const approver = approved
-		? await card.audience.approver?.(user).catch((error: unknown) => {
-				logger.warn({ err: error }, "could not identify the approver");
-				return undefined;
-			})
-		: undefined;
+	const approver =
+		approved || card.guardDecision
+			? await card.audience.approver?.(user).catch((error: unknown) => {
+					logger.warn({ err: error }, "could not identify the approver");
+					return undefined;
+				})
+			: undefined;
 	const answerer = approver ? { ...by, approver } : by;
-	const accepted = check
-		? await immediateApproval(card, check, answerer)
-		: approved && card.approveLate
+	const accepted =
+		approved && !check && card.approveLate
 			? await card.approveLate(answerer)
-			: card.end(approved ? "approved" : "declined", answerer);
+			: card.guardDecision || (approved && check)
+				? await checkedDecision(card, check, answerer, approved)
+				: card.end(approved ? "approved" : "declined", answerer);
 	// A denied press leaves the card open. Another press or withdrawal can also win during admission.
 	if (!accepted) {
 		await interaction.followUp(

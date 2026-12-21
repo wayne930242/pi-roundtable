@@ -2,9 +2,12 @@ import type {
 	BackgroundRunsAs,
 	ScheduledOutcome,
 } from "../../contract/channels.ts";
+import { messages } from "../../i18n/index.ts";
+import { SYSTEM_PRINCIPAL } from "../../identity/principal-store.ts";
 import type { Logger } from "../../kernel/log.ts";
 import type { HoldCheck } from "../../plugin-api/holds.ts";
 import type { ScheduleStore } from "../../plugin-api/services.ts";
+import type { DirectChannels } from "../../presence/direct-channels.ts";
 import {
 	type PrecheckFinding,
 	type PrecheckRegistry,
@@ -12,6 +15,7 @@ import {
 } from "./prechecks.ts";
 import { nextRun, nextStandingRun } from "./recurrence.ts";
 import { type FiringOptions, ScheduleFirings } from "./schedule-firings.ts";
+import { revisionOf } from "./schedule-occurrences.ts";
 import { SchedulePrechecks } from "./schedule-prechecks.ts";
 import type { Schedule } from "./schedule-store.ts";
 import type { StandingTiming } from "./standing.ts";
@@ -39,7 +43,10 @@ export const PRECHECK_STOP_MS = 15_000;
 export const LATE_LIMIT_MS = 12 * 3_600_000;
 
 export interface SchedulerOptions {
-	store: Pick<ScheduleStore, "due" | "claim" | "recordStatus">;
+	store: Pick<ScheduleStore, "due" | "claim" | "recordStatus"> &
+		Partial<Pick<ScheduleStore, "get">>;
+	/** Scope refusals are private: never use the schedule channel's public note. */
+	directChannels?: Pick<DirectChannels, "notify">;
 	runner: ScheduledRunner;
 	approvals?: FiringOptions;
 	standing?: (now: Date) => Promise<StandingTiming[]>;
@@ -107,6 +114,8 @@ export class Scheduler {
 			this.#firings = new ScheduleFirings(
 				options.approvals,
 				this.#stopping.signal,
+				options.logger,
+				options.now,
 			);
 		this.#prechecks = new SchedulePrechecks({
 			prechecks: options.prechecks,
@@ -188,6 +197,8 @@ export class Scheduler {
 				);
 			}
 			await this.#standing(now);
+			if (this.#firings && !this.#stopping.signal.aborted && !this.#draining())
+				await this.#firings.retention.sweep(now);
 		} catch (error) {
 			logger.error({ err: error }, "schedule check failed");
 		} finally {
@@ -263,11 +274,45 @@ export class Scheduler {
 				await this.#record(schedule, `skipped: ${runs.skipped}`);
 				return;
 			}
+			const { id, principalId, tier } = runs.speaker;
+			const current = async () => {
+				if (
+					this.#stopping.signal.aborted ||
+					this.#draining() ||
+					id !== schedule.createdById ||
+					!principalId?.trim() ||
+					principalId === SYSTEM_PRINCIPAL
+				)
+					return false;
+				if (bound) return bound.current();
+				const fresh = await this.#runsAs(schedule);
+				return (
+					"speaker" in fresh &&
+					fresh.speaker.id === id &&
+					fresh.speaker.principalId === principalId &&
+					fresh.speaker.tier === tier
+				);
+			};
+			const verify = async () => {
+				if (!(await current())) return false;
+				// A one-shot was consumed by claim. For a recurring row, reject even an edit back.
+				if (schedule.recurrence.kind !== "once") {
+					const live = await this.#options.store.get?.(schedule.id);
+					if (
+						!live ||
+						!revisionOf(schedule) ||
+						revisionOf(live) !== revisionOf(schedule)
+					)
+						return false;
+				}
+				return !this.#stopping.signal.aborted && !this.#draining();
+			};
 			const decision = await this.#prechecks.run(
-				bound ? structuredClone(schedule) : schedule,
+				bound || schedule.precheckScript ? structuredClone(schedule) : schedule,
 				name,
 				bound ? new Date(firedAt) : firedAt,
-				runs.speaker.tier,
+				tier,
+				verify,
 			);
 			if (this.#stopping.signal.aborted) {
 				await this.#record(
@@ -275,6 +320,26 @@ export class Scheduler {
 					"skipped: the host stopped during its precheck",
 				);
 				return;
+			}
+			if (decision.kind === "refused") {
+				const { directChannels } = this.#options;
+				try {
+					if (directChannels && principalId && (await verify()))
+						await directChannels.notify(
+							schedule.channel,
+							principalId,
+							messages().precheckScopeRefused(schedule.id),
+						);
+				} catch {
+					logger.warn(
+						{ schedule: schedule.id },
+						"precheck refusal could not be delivered",
+					);
+				}
+				return this.#record(
+					schedule,
+					"skipped: precheck approval scope not verified",
+				);
 			}
 			if (decision.kind === "skip") {
 				await this.#skip(schedule, decision.note);

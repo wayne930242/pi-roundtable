@@ -83,8 +83,15 @@ export class ManagedSessions {
 
 	#selected(cs: ChannelSession, binding: HoldBinding) {
 		const { factory, tiers, options } = this.#owner;
-		const { call, registration, registrationVersion, holdRules } =
-			binding.payload;
+		const {
+			call,
+			registration,
+			registrationVersion,
+			holdRules,
+			campaign,
+			source,
+		} = binding.payload;
+		if (campaign && !this.#tools.settled(source, cs, campaign)) return;
 		const owner = this.#tools.registration(call.tool);
 		if (
 			!owner ||

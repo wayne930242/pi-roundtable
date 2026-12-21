@@ -23,6 +23,7 @@ export async function sendMessage(
 	const note = frame.mode === "note";
 	if (note && !(await rooms.notesOn())) return refuse("bad_frame");
 	const room = await rooms.resolve(frame.room);
+	if (connection.relinked) return;
 	if (!room) return refuse("unknown_room");
 	if (room.readOnly) return refuse("read_only");
 	const text = frame.text.trim();

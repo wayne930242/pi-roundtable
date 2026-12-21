@@ -79,12 +79,20 @@ export async function managedWeb(enabled = true, extras: Extras = {}) {
 	};
 	try {
 		await admin.unsafe(`CREATE DATABASE ${name}`);
-		const app = await boot(enabled, dataDir, url.href, extras);
+		let app = await boot(enabled, dataDir, url.href, extras);
+		let running = true;
 		return {
 			...app,
+			async restart() {
+				await app.close();
+				running = false;
+				app = await boot(enabled, dataDir, url.href, extras);
+				running = true;
+				return app;
+			},
 			close: async () => {
 				try {
-					await app.close();
+					if (running) await app.close();
 				} finally {
 					await drop();
 				}
@@ -447,6 +455,7 @@ async function boot(
 		}
 		return {
 			socketPath: join(dataDir, "app.sock"),
+			startScheduler: () => need(start)(),
 			fire,
 			gate,
 			sql,

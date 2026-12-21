@@ -11,6 +11,8 @@ export interface PrecheckTool {
 	tool: string;
 	/** What the host's hold rules said a call of it would do; set, the owner approved it on saving the script. */
 	held?: string;
+	/** Per-call fingerprints made by the host on save. Older name-only records carry no input approval. */
+	scope?: string[];
 }
 
 /**

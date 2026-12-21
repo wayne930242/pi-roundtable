@@ -3,7 +3,13 @@ import type { ApprovalDetails } from "../interactions/prompts.ts";
 import { PluginError } from "../kernel/errors.ts";
 import type { ToolTurn } from "./define.ts";
 import { recordHoldRules } from "./hold-membership.ts";
-import { commonApprovers, exactContexts, pinHoldChain } from "./hold-proofs.ts";
+import {
+	classedDescription,
+	commonApprovers,
+	exactContexts,
+	type Holding,
+	pinHoldChain,
+} from "./hold-proofs.ts";
 
 /**
  * How long the confirmation gate waits for a hold that looks things up before it describes the
@@ -19,6 +25,8 @@ export interface HoldContext {
 	scratchDir?: string;
 	/** Set when the session's tools run in the runner: `workspace` and `scratchDir` are its paths. */
 	runner?: true;
+	/** Split Bash queries and major deletions from their program classes. Set by allowing `shell.query`. */
+	bashEffects?: true;
 }
 
 /**
@@ -348,20 +356,10 @@ export function holdChain(rules: readonly HoldRule[]): HoldCheck {
 	};
 	check.inTurnWithClasses = (tool, input, context, turn) => {
 		const classed = (holding: readonly Holding[]) => {
-			const first = holding.find((held) => held.description !== undefined);
-			if (first?.description === undefined) return undefined;
-			const description = first.description;
-			// The first rule supplies the copy, but any holding rule can reserve approval.
-			const personal = holding.some(
-				({ description: d }) =>
-					typeof d === "object" && d?.approval === "speaker",
-			);
-			const copy =
-				typeof description === "string" ? { text: description } : description;
+			const description = classedDescription(holding);
+			if (description === undefined) return undefined;
 			return {
-				description: personal
-					? { ...copy, approval: "speaker" as const }
-					: description,
+				description,
 				classes: unionOf(
 					holding.map((held) => classesIn(held, names, tool, input, context)),
 				),
@@ -435,12 +433,6 @@ export function validClasses(
 	return [
 		...new Set(rule.relay ? [...ids, `${rule.name}.relay`] : ids),
 	] as string[];
-}
-
-/** A rule's description, if it gave one, and the rule; a rule whose lookup failed has none. */
-interface Holding {
-	description: HoldDescription | undefined;
-	rule: HoldRule;
 }
 
 /** The classes of a held call: those its description names, else its rule's. */

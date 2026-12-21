@@ -9,6 +9,7 @@ import { ScheduleError } from "../../domain/errors.ts";
 import type { IdentityService } from "../../identity/identity-service.ts";
 import { SYSTEM_PRINCIPAL } from "../../identity/principal-store.ts";
 import type { Speaker } from "../../identity/speakers.ts";
+import type { Logger } from "../../kernel/log.ts";
 import type {
 	ManagedApprovals,
 	ManagedCall,
@@ -19,6 +20,11 @@ import { PERSONAL_TARGET } from "../../shared/personal-target.ts";
 import type { PrecheckFinding } from "./prechecks.ts";
 import { revisionOf } from "./schedule-occurrences.ts";
 import { digest } from "./schedule-plan.ts";
+import {
+	dispatchSnapshot,
+	rewindPublication,
+	ScheduleRetention,
+} from "./schedule-retention.ts";
 import {
 	type PgScheduleStore,
 	type Schedule,
@@ -36,6 +42,7 @@ export interface FiringOptions {
 }
 interface Bound {
 	speaker: Speaker;
+	current(): Promise<boolean>;
 	run(finding?: PrecheckFinding): Promise<ScheduledOutcome>;
 }
 interface Origin
@@ -59,6 +66,7 @@ interface Occurrence {
 	definition_id: string;
 	consumed: boolean;
 	origin: string;
+	snapshot: string;
 }
 const same = (a: Speaker, b: Speaker) =>
 	a.id === b.id && a.principalId === b.principalId && a.tier === b.tier;
@@ -74,11 +82,19 @@ const verificationOnly = {
 export class ScheduleFirings {
 	readonly #options: FiringOptions;
 	readonly #replies = new Map<string, ReplyProof>();
+	readonly retention: ScheduleRetention;
 	constructor(
 		options: FiringOptions,
 		private readonly stopped: AbortSignal,
+		logger: Logger,
+		now?: () => Date,
 	) {
 		this.#options = options;
+		this.retention = new ScheduleRetention(
+			scheduleDatabase(options.store),
+			logger,
+			now,
+		);
 		stopped.addEventListener(
 			"abort",
 			() => {
@@ -89,11 +105,7 @@ export class ScheduleFirings {
 		);
 		options.api.occasion("schedule", async (tx, call, purpose) => {
 			try {
-				return await this.#verify(
-					tx,
-					call,
-					purpose === "control" || purpose === "stop" || purpose === "receipt",
-				);
+				return await this.#verify(tx, call, purpose);
 			} catch {
 				return undefined;
 			}
@@ -196,19 +208,28 @@ export class ScheduleFirings {
 		};
 		return {
 			speaker,
+			current: async () => {
+				const runs = await conversations.runsAs(bound);
+				return (
+					"speaker" in runs &&
+					same(speaker, runs.speaker) &&
+					route.current() &&
+					!this.stopped.aborted
+				);
+			},
 			run: async (finding) => {
 				const delivery = {
 					...scheduledTurn(schedule, now, principal, finding),
 					turnId,
 					approval,
 				};
-				// A skip has no occasion. The unique insert also fences a second dispatch.
+				// The unique insert also fences a second dispatch.
 				const recorded = JSON.stringify(origin);
+				const snapshot = digest(schedule);
 				await sql`INSERT INTO schedule_occurrences (id,schedule_id,definition_id,due,fired,consumed,snapshot,origin,finding)
-					VALUES (${id},${schedule.id},${revision},${schedule.nextRun},${now},${consumed},${digest(schedule)},${recorded},${digest(finding ?? {})})`;
+					VALUES (${id},${schedule.id},${revision},${schedule.nextRun},${now},${consumed},${dispatchSnapshot(snapshot)},${recorded},${digest(finding ?? {})})`;
 				const result = await this.#dispatch(delivery, recorded);
-				if (result.status === "skipped")
-					await sql`DELETE FROM schedule_occurrences WHERE id=${id}`;
+				await this.retention.settle(id, snapshot, result);
 				return result;
 			},
 		};
@@ -262,7 +283,11 @@ export class ScheduleFirings {
 			}
 		}
 	}
-	async #verify(tx: TransactionSQL, call: ManagedCall, control: boolean) {
+	async #verify(
+		tx: TransactionSQL,
+		call: ManagedCall,
+		purpose: Parameters<Parameters<ManagedApprovals["occasion"]>[1]>[2],
+	) {
 		const { occasion } = call;
 		if (
 			occasion?.kind !== "schedule" ||
@@ -272,9 +297,10 @@ export class ScheduleFirings {
 			call.session !== (call.agent?.session ?? call.channel)
 		)
 			return;
+		const publishing = purpose === "publish" || purpose === "reissue";
 		const [row]: Occurrence[] =
-			await tx`SELECT schedule_id,definition_id,consumed,origin FROM schedule_occurrences
-			WHERE id=${occasion.proof} AND finding IS NOT NULL FOR SHARE`;
+			await tx`SELECT schedule_id,definition_id,consumed,origin,snapshot FROM schedule_occurrences
+			WHERE id=${occasion.proof} AND finding IS NOT NULL ${publishing ? tx`FOR UPDATE` : tx`FOR SHARE`}`;
 		if (!row) return;
 		const { proof, speaker, claim, originalReply, ...turn } = JSON.parse(
 			row.origin,
@@ -290,7 +316,8 @@ export class ScheduleFirings {
 		// Control is about this occurrence, not permission to spend it. The source still
 		// has to prove read and Stop rights; a revoked schedule must not disable Stop.
 		const original = { current: () => true };
-		if (control) return original;
+		if (purpose === "control" || purpose === "stop" || purpose === "receipt")
+			return original;
 		const reply = this.#reply(occasion.proof);
 		if (reply ? reply.origin !== row.origin : originalReply) return;
 		const { store, conversations, principalOf } = this.#options;
@@ -329,10 +356,12 @@ export class ScheduleFirings {
 			"speaker" in runs &&
 			same(speaker, runs.speaker) &&
 			route.name() === claim
-		)
+		) {
+			if (publishing) await rewindPublication(tx, occasion.proof, row.snapshot);
 			return {
 				current: () =>
 					current() && route.current() && !!conversations.target(turn.target),
 			};
+		}
 	}
 }

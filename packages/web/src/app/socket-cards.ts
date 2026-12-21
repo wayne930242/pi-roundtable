@@ -4,7 +4,7 @@ import { sameCardViewer } from "./card-viewer.ts";
 import type { Answerer, OwnerDesk } from "./desk.ts";
 import type { LiveAdmission } from "./live-approval-access.ts";
 import { type SocketRouteOptions, viewerOfSocket } from "./socket-options.ts";
-import type { AppSocket } from "./sockets.ts";
+import type { AppSocket, Sockets } from "./sockets.ts";
 
 /** Pin the waiting generation before socket authentication can cross grace. */
 export function capturePress(desk: OwnerDesk, frame: ClientFrame) {
@@ -18,6 +18,8 @@ export function capturePress(desk: OwnerDesk, frame: ClientFrame) {
 			) ?? desk.liveApprovals?.native(frame.prompt, frame.approved)
 		);
 }
+
+type CardLogin = Omit<LiveAdmission, "who">;
 
 export function cardLogin(connection: AppSocket): Omit<LiveAdmission, "who"> {
 	// Another frame can refresh this socket while admission awaits a reservation.
@@ -36,6 +38,21 @@ export function cardLogin(connection: AppSocket): Omit<LiveAdmission, "who"> {
 	};
 }
 
+export function cardPressLogin(
+	connection: AppSocket,
+	sockets: Sockets,
+): CardLogin {
+	return {
+		...cardLogin(connection),
+		socket: {
+			get relinked() {
+				return connection.relinked;
+			},
+			relink: () => sockets.relink(connection),
+		},
+	};
+}
+
 /**
  * An answer to a card: who may give it is the card's own audience (the turn's speaker, the
  * named approvers, the owners where the scope escalates), which the room's access cannot widen.
@@ -49,7 +66,7 @@ export async function answerCard(
 		ClientFrame,
 		{ type: "approval" | "approval_stop" | "answer" | "answers" | "cancel" }
 	>,
-	login?: Omit<LiveAdmission, "who">,
+	login?: CardLogin,
 	press = capturePress(options.desk, frame),
 ): Promise<RefusalCode | undefined> {
 	const { desk, registry } = options;
@@ -65,7 +82,11 @@ export async function answerCard(
 				roles: who.roles ?? [],
 				name: who.name,
 			};
-			if (!(await registry.access.read(viewer, room))) return "unknown_prompt";
+			if (
+				!(await registry.access.read(viewer, room)) ||
+				login?.socket?.relinked
+			)
+				return "unknown_prompt";
 		} else if (who.tier !== "owner") return "forbidden";
 	}
 	switch (frame.type) {

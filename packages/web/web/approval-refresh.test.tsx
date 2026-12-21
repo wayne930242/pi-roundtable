@@ -9,7 +9,9 @@ import {
 } from "bun:test";
 import { partial } from "pi-roundtable/testing";
 import {
+	APP_PROTOCOL,
 	APP_PROTOCOL_VERSION,
+	APPROVAL_PROTOCOL,
 	type ApprovalSnapshot,
 	type ClientFrame,
 	type ManagedApprovalView,
@@ -22,7 +24,7 @@ import { useApproval, useWaiting } from "./lib/approvals.ts";
 import { ConfigContext } from "./lib/config.ts";
 import { loadKit } from "./lib/kit.ts";
 import type { Action } from "./lib/rooms.ts";
-import { type AppConnection, setConnection } from "./lib/socket.ts";
+import { AppConnection, setConnection } from "./lib/socket.ts";
 
 let page: TestPage;
 let restore: () => void;
@@ -252,4 +254,76 @@ test("a replay storm cannot starve the first list: one read runs, one trails, an
 	expect(exact()).toBeNull();
 	expect(twin()).toBeNull();
 	expect(waiting()).toBe("0");
+});
+
+test("a socket close drops negotiated counts, not readable frames or questions; replay alone grants nothing", async () => {
+	let socket: Socket | undefined;
+	class Socket {
+		onclose?: (event: { code: number }) => void;
+		constructor() {
+			socket = this;
+		}
+		close() {
+			socket = undefined;
+		}
+	}
+	const original = globalThis.WebSocket;
+	Reflect.set(globalThis, "WebSocket", Socket);
+	const connection = new AppConnection(
+		APP_PROTOCOL,
+		document.baseURI,
+		APPROVAL_PROTOCOL,
+	);
+	const question = {
+		id: crypto.randomUUID(),
+		kind: "ask",
+		title: "Question",
+		question: "When?",
+		multi: false,
+		allowOther: true,
+	} as const;
+	const replay: Action[] = [
+		{ type: "prompt", room, prompt },
+		{ type: "prompt", room, prompt: other },
+		{ type: "prompt", room, prompt: { ...question, options: [] } },
+	];
+	const disabled = () =>
+		[...(local()?.querySelectorAll("button") ?? [])].map((b) => b.disabled);
+	try {
+		connection.start();
+		serve = () => Response.json(list);
+		await actions(ready, ...replay);
+		await page.render(<Surface watch={false} />);
+		expect(waiting()).toBe("3");
+		expect(disabled()).toEqual([false, false]);
+		const before = local();
+		await page.act(() => socket?.onclose?.({ code: 1006 }));
+		expect(store.getState().connection).toBe("reconnecting");
+		expect(store.getState().approvals?.native.size).toBe(0);
+		expect(store.getState().approvals?.byRef.size).toBe(0);
+		expect(waiting()).toBe("1");
+		expect(local() === before).toBe(true);
+		expect(disabled()).toEqual([true, true]);
+		const held = Promise.withResolvers<Response>();
+		serve = () => held.promise;
+		await page.act(() => {
+			window.dispatchEvent(new Event("online"));
+		});
+		await actions(ready, ...replay);
+		expect(waiting()).toBe("1");
+		expect(disabled()).toEqual([true, true]);
+		await page.act(() => held.resolve(Response.json(ordinary)));
+		expect(waiting()).toBe("2");
+		expect(disabled()).toEqual([false, false]);
+		await actions({
+			type: "prompt_closed",
+			prompt: prompt.id,
+			outcome: "declined",
+		});
+		expect(waiting()).toBe("1");
+		expect(writes).toEqual([]);
+	} finally {
+		await page.act(() => connection.stop());
+		Reflect.set(globalThis, "WebSocket", original);
+	}
 });

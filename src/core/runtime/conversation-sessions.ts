@@ -132,7 +132,12 @@ export class ConversationSessions {
 				this.#factory.link().holds,
 				this.#options.owner,
 				await this.confirmations.load(key),
-				inRunner?.context ?? this.#hostContext(agents),
+				{
+					...(inRunner?.context ?? this.#hostContext(agents)),
+					...(this.#options.autonomy?.yolo.allow.includes("shell.query")
+						? { bashEffects: true }
+						: {}),
+				},
 				inRunner?.tiers ?? this.#tiers,
 				// Owner sessions have no shell workspace but still send files from their own directory.
 				runner?.workspace ??

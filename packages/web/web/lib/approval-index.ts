@@ -74,7 +74,17 @@ export function removeOpen(
 	index: ApprovalIndex,
 	remove: (card: Approval) => boolean,
 ): ApprovalIndex {
-	const refs = new Set(index.open.filter(remove).map((card) => card.ref));
+	return removeRefs(
+		index,
+		new Set(index.open.filter(remove).map((card) => card.ref)),
+	);
+}
+
+/** A refused read also withdraws receipts and their Stop controls. */
+export function removeRefs(
+	index: ApprovalIndex,
+	refs: ReadonlySet<string>,
+): ApprovalIndex {
 	if (!refs.size) return index;
 	return {
 		...index,

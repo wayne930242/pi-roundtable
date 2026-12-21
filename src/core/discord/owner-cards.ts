@@ -183,6 +183,7 @@ export class OwnerCards implements InteractionModule {
 								}
 							: {}),
 						admitNow: options?.admitNow?.bind(options),
+						guardDecision: options?.guardDecision?.bind(options),
 						approved: (by: Answerer, prompt: string) => {
 							if (by.approver) options?.approvedBy?.(by.approver);
 							options?.approvedPrompt?.(prompt);
@@ -286,6 +287,7 @@ export class OwnerCards implements InteractionModule {
 			const open: OpenCard = {
 				view,
 				admitNow: card.admitNow,
+				guardDecision: card.guardDecision,
 				isOpen: () => this.#open.has(id),
 				touch: () => {
 					if (late || !this.#open.has(id)) return;

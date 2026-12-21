@@ -16,6 +16,7 @@ export function beginRoomJoin(connection: AppSocket, room: string) {
 /** One subscription, not one principal. No grant lives here: each send still
  * checks the socket and its current room audience without yielding. */
 class RoomDelivery {
+	readonly #connection: AppSocket;
 	readonly #room: string;
 	readonly #logger: Logger;
 	readonly #waiting: (() => void)[] = [];
@@ -24,7 +25,8 @@ class RoomDelivery {
 	#running = false;
 	#closed = false;
 
-	constructor(room: string, logger: Logger) {
+	constructor(connection: AppSocket, room: string, logger: Logger) {
+		this.#connection = connection;
 		this.#room = room;
 		this.#logger = logger;
 	}
@@ -45,7 +47,7 @@ class RoomDelivery {
 			return;
 		}
 		this.#refresh = undefined;
-		while (!this.#refresh && this.#waiting.length) {
+		while (!this.#refresh && this.#waiting.length && this.#ready()) {
 			try {
 				this.#waiting.shift()?.();
 			} catch (error) {
@@ -58,7 +60,7 @@ class RoomDelivery {
 	/** A leave request retires even a running render. If the gate refuses
 	 * the leave, only the pending check still belongs to the reader. */
 	fence(): RoomDelivery {
-		const next = new RoomDelivery(this.#room, this.#logger);
+		const next = new RoomDelivery(this.#connection, this.#room, this.#logger);
 		if (this.#refresh) {
 			this.#refresh.target = next;
 			next.#refresh = this.#refresh;
@@ -67,17 +69,31 @@ class RoomDelivery {
 		return next;
 	}
 
+	/** Reconcile shared roles at publication (even behind a stalled check)
+	 * and again before taking work off either queue. A mismatch installs a
+	 * hold synchronously, before the ordinary audience check could drop it. */
+	#ready(onChange?: "defer"): boolean {
+		if (!this.#closed) this.#connection.roomReader?.recheck(onChange);
+		return !this.#closed && !this.#refresh;
+	}
+
 	/** Ordinary broadcasts such as desk prompts need no host render. A card
 	 * already rendered may also encounter a new hold at the point of send. */
-	whenReady(send: () => void): void {
-		if (this.#closed) return;
-		if (this.#refresh) this.#waiting.push(send);
-		else send();
+	whenReady(send: () => void, onChange?: "defer"): void {
+		if (this.#ready(onChange)) send();
+		else if (!this.#closed) this.#waiting.push(send);
 	}
 
 	enqueue(step: () => void | Promise<void>): void {
 		if (this.#closed) return;
 		this.#host.push(step);
+		if (this.#ready()) void this.#drain();
+	}
+
+	/** A render whose viewer changed still owns the front of the queue. */
+	retry(step: () => Promise<void>): void {
+		if (this.#closed) return;
+		this.#host.unshift(step);
 		void this.#drain();
 	}
 
@@ -90,7 +106,7 @@ class RoomDelivery {
 			// Finish enqueuing the publication on every socket before the first
 			// renderer can call back into the host and publish another change.
 			await Promise.resolve();
-			while (!this.#refresh && this.#host.length) {
+			while (!this.#refresh && this.#host.length && this.#ready()) {
 				try {
 					const work = this.#host.shift()?.();
 					if (work) await work;
@@ -130,7 +146,7 @@ export function roomDelivery(
 	subscriptions.set(connection, rooms);
 	let delivery = rooms.get(room);
 	if (!delivery) {
-		delivery = new RoomDelivery(room, logger);
+		delivery = new RoomDelivery(connection, room, logger);
 		rooms.set(room, delivery);
 	}
 	return delivery;
@@ -143,6 +159,7 @@ export function dropRoom(connection: AppSocket, room?: string): void {
 		rooms?.get(room)?.cancel();
 		rooms?.delete(room);
 	} else {
+		connection.roomReader?.close();
 		admissions.get(connection)?.clear();
 		joining.get(connection)?.clear();
 		for (const delivery of rooms?.values() ?? []) delivery.cancel();
@@ -167,6 +184,7 @@ const admissions = new WeakMap<AppSocket, Map<string, PendingMembership>>();
  * membership; the socket still follows the room if the gate refuses the leave. */
 export function followsRoom(connection: AppSocket, room: string): boolean {
 	return (
+		!connection.relinked &&
 		connection.subscriptions.has(room) &&
 		!admissions.get(connection)?.get(room)?.unsubscribe
 	);

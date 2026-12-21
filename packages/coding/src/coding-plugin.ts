@@ -121,6 +121,9 @@ export function coding(options: CodingOptions) {
 					packages: options.workerPackages,
 					agentDir: options.agentDir,
 					workspace: options.workerWorkspace,
+					...(options.autonomy?.yolo?.allow?.includes("shell.query")
+						? { bashEffects: true }
+						: {}),
 					...(context.env.scratchDir
 						? { scratchDir: context.env.scratchDir }
 						: {}),
@@ -444,6 +447,7 @@ export function coding(options: CodingOptions) {
 												starter: {
 													channel: turn.channel,
 													...(provenance ? { provenance } : {}),
+													...(turn.agent?.task ? { taskScoped: true } : {}),
 													speaker: {
 														id: speaker.id,
 														principalId: speaker.principalId,

@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import type { HoldContext, HoldRule } from "../../plugin-api/holds.ts";
 import { COMMAND_PREFIX_WORDS, EXPANDED, lexShell } from "./shell-lexer.ts";
+import { REDIRECTS } from "./shell-lexer-types.ts";
 import {
 	bindingCounts,
 	deviceTarget,
@@ -10,10 +11,13 @@ import {
 	forgetRebound,
 	type LineState,
 	lineState,
-	rmHeld,
 	writable,
 } from "./shell-paths.ts";
-import { type Held, type ShellClass, verbHeld } from "./shell-programs.ts";
+import {
+	type Held,
+	programReasons,
+	type ShellClass,
+} from "./shell-programs.ts";
 import {
 	readsUnseenScript,
 	recordWrites,
@@ -24,8 +28,6 @@ import {
 import {
 	ENV_PRINTED,
 	type ShellPolicy,
-	secretFileRead,
-	secretPrinted,
 	secretReadHeld,
 	secretRedirect,
 } from "./shell-secrets.ts";
@@ -65,9 +67,6 @@ export const SHELL_TOOLS = Object.freeze([
 	"edit",
 	"write",
 ] as const);
-
-/** The words the lexer gives a redirection operator. */
-const REDIRECTS: ReadonlySet<string> = new Set(["<", ">", ">>", "dup"]);
 
 /** Why a command whose name is not known until it runs is held. */
 const DYNAMIC_NAME: Held = {
@@ -162,43 +161,29 @@ function findExec(args: readonly string[]): string[] | undefined {
 	return stop === -1 ? rest : rest.slice(0, stop);
 }
 
-/** The class of each program that is held whatever its arguments. */
-const ALWAYS_HELD_CLASS: ReadonlyMap<string, ShellClass> = new Map([
-	["sudo", "shell.privilege"],
-	["su", "shell.privilege"],
-	["doas", "shell.privilege"],
-	["dd", "shell.disk"],
-	["shutdown", "shell.power"],
-	["reboot", "shell.power"],
-	["poweroff", "shell.power"],
-	["halt", "shell.power"],
-	["kill", "shell.kill"],
-	["pkill", "shell.kill"],
-	["killall", "shell.kill"],
-]);
-
 /** Every reason one simple command is held, the redirections first; reads the line's state as it is before it. */
 function heldReasons(
 	words: string[],
 	state: LineState,
 	policy: ShellPolicy,
+	literal: boolean,
+	readWrite: ReadonlySet<number> | undefined,
 ): Held[] {
 	const found: Held[] = [];
 	for (let i = 0; i < words.length; i++) {
 		const op = words[i];
-		if (op === ">" || op === ">>") {
-			const target = words[i + 1];
-			if (target && !writable(target, state))
-				found.push({
-					reason: `writes to ${target}`,
-					class: deviceTarget(target, state) ? "shell.disk" : "shell.write",
-				});
+		const target = words[i + 1];
+		if ((op === ">" || op === ">>") && target && !writable(target, state))
+			found.push({
+				reason: `writes to ${target}`,
+				class: deviceTarget(target, state) ? "shell.disk" : "shell.write",
+			});
+		if (op === "<" || readWrite?.has(i)) {
+			const secret = secretRedirect(target, state, policy);
+			if (secret) found.push(secret);
 		}
-		const secret =
-			op === "<" ? secretRedirect(words[i + 1], state, policy) : undefined;
-		if (secret) found.push(secret);
 	}
-	return [...found, ...programHeld(words, state, policy)];
+	return [...found, ...programHeld(words, state, policy, literal)];
 }
 
 /** Why the program a simple command runs is held, apart from its redirections. */
@@ -206,8 +191,9 @@ function programHeld(
 	words: string[],
 	state: LineState,
 	policy: ShellPolicy,
+	literal = false,
+	prefix: string[] = [],
 ): Held[] {
-	const prefix: string[] = [];
 	// A redirection is no part of the command: not its operator nor its target.
 	const own = words.filter(
 		(w, i) => !REDIRECTS.has(w) && !REDIRECTS.has(words[i - 1] ?? ""),
@@ -222,7 +208,11 @@ function programHeld(
 	if (!word) {
 		if (prefix.includes("xargs") && prefix.at(-1) !== "xargs")
 			return [DYNAMIC_SCRIPT];
-		return prefix.includes("env") ? [ENV_PRINTED] : [];
+		if (!prefix.includes("env")) return [];
+		return state.bashEffects &&
+			(prefix.includes("env info") || prefix.includes("command info"))
+			? [{ reason: "looks up env or its usage", class: "shell.query" }]
+			: [ENV_PRINTED];
 	}
 	const head = commandName(word, state);
 	if (head === undefined) {
@@ -265,15 +255,6 @@ function programHeld(
 		const script = trapScript(args);
 		if (script !== undefined) return scriptHeld(script, state, policy);
 	}
-	const always = ALWAYS_HELD_CLASS.get(name);
-	if (always) return [{ reason: name, class: always }];
-	if (/^mkfs(\..+)?$/.test(name))
-		return [{ reason: name, class: "shell.disk" }];
-	if (name === "rm") {
-		// xargs adds operands nobody can see here.
-		const reason = prefix.includes("xargs") ? "rm" : rmHeld(args, state);
-		return reason ? [{ reason, class: "shell.rm" }] : [];
-	}
 	if (name === "eval") {
 		// What eval runs is its arguments after expansion: all of them must be known.
 		const known = args.map((arg) => expandName(arg, state));
@@ -285,15 +266,25 @@ function programHeld(
 		const script = shellScript(args);
 		if (script !== undefined) return scriptHeld(script, state, policy);
 	}
+	// Only direct calls keep the literal argument boundaries the lexer established.
+	const found = programReasons(
+		name,
+		args,
+		prefix,
+		state,
+		policy,
+		literal && argv === own,
+	);
 	if (name === "find") {
 		const exec = findExec(args);
-		if (exec) return programHeld(exec, state, policy);
+		if (exec) {
+			const late = exec.some((arg) => arg.includes("{}"));
+			found.push(
+				...programHeld(exec, state, policy, false, late ? ["find -exec"] : []),
+			);
+		}
 	}
-	const secret =
-		secretPrinted(name, args) ?? secretFileRead(name, args, state, policy);
-	if (secret) return [secret];
-	const held = verbHeld(name, args, prefix, state, policy);
-	return held ? [held] : [];
+	return found;
 }
 
 /** Whether a simple command evaluates arithmetic without `(( ))`: `let`, `declare -i`, `[[ a -eq b ]]`. */
@@ -344,6 +335,7 @@ function commandHeld(
 	command: string,
 	outer: LineState,
 	policy: ShellPolicy,
+	fixed?: Set<string[]>,
 ): Held[] {
 	const state: LineState = {
 		...lineState(command, outer.workspace, undefined),
@@ -352,11 +344,12 @@ function commandHeld(
 			...outer.bound,
 			...lineState(command, outer.workspace, undefined).bound,
 		]),
+		...(outer.bashEffects ? { bashEffects: true } : {}),
 		roots: outer.roots,
 		vars: new Map(outer.vars),
 		cwd: outer.cwd,
 	};
-	const lexed = lexShell(command);
+	const lexed = lexShell(command, fixed);
 	// A line the lexer cannot read could run anything.
 	if (lexed.unreadable) return [UNREADABLE];
 	const found: Held[] = [];
@@ -368,7 +361,9 @@ function commandHeld(
 		found.push(DYNAMIC_SCRIPT);
 	let counts: Map<string, number> | undefined;
 	for (const words of lexed.commands) {
-		found.push(...heldReasons(words, state, policy));
+		const literal = fixed?.has(words) ?? false;
+		const readWrite = lexed.readWrite.get(words);
+		found.push(...heldReasons(words, state, policy, literal, readWrite));
 		const [first, ...rest] = program(words);
 		recordWrites(words, first ? teeOperands(first, rest) : [], state);
 		follow(program(words), state);
@@ -435,8 +430,9 @@ function judge(
 		context.scratchDir,
 	);
 	if (toolName === "bash") {
+		if (context.bashEffects) state.bashEffects = true;
 		const command = typeof input.command === "string" ? input.command : "";
-		const found = commandHeld(command, state, policy);
+		const found = commandHeld(command, state, policy, new Set());
 		const [first] = found;
 		return first
 			? {

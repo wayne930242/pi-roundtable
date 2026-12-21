@@ -66,7 +66,10 @@ export function schedulesEn(ctx: CatalogContext) {
 			tier: string,
 		) =>
 			`Save this precheck for ${destination}. ${when}. It runs for ${creator} at most as ${tier}. Each scheduled run can use the listed tools without asking again.`,
-		precheckComputed: "computed at each run; values may vary",
+		precheckScopeRefused: (id: number) =>
+			`Schedule #${id} skipped this run because the precheck could not verify its approval. To expand its scope, save the script again for approval.`,
+		precheckComputed:
+			"computed at each run; a call that needs approval must match an approved fixed input",
 		precheckLiteral: "literal",
 		precheckScriptCopy: "Full precheck script",
 		precheckRelative: (minutes: number) =>
@@ -130,7 +133,10 @@ export function schedulesZhTW(
 			tier: string,
 		) =>
 			`將預檢儲存到 ${destination}。${when}。排程以 ${creator} 的身分執行，權限最高為 ${tier}。每次預檢都能使用下列工具，不會再詢問。`,
-		precheckComputed: "每次執行時才計算，內容可能不同",
+		precheckScopeRefused: (id: number) =>
+			`排程 #${id} 無法確認預檢操作是否在核准範圍內，已略過這次執行。如要擴大範圍，請重新儲存腳本並取得核准。`,
+		precheckComputed:
+			"每次執行時才計算，需要核准的操作必須符合已核准的固定輸入",
 		precheckLiteral: "固定輸入",
 		precheckScriptCopy: "完整預檢腳本",
 		precheckRelative: (minutes: number) =>

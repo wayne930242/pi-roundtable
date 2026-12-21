@@ -282,7 +282,9 @@ export class LiveApprovals {
 	): Promise<LiveReceipt | undefined> {
 		const guard = this.#guard(ref);
 		if (!guard) return;
-		const check = approved && this.#open.get(ref)?.admitNow;
+		const open = this.#open.get(ref);
+		const guardDecision = open?.guardDecision;
+		const check = (approved || guardDecision) && open?.admitNow;
 		return withLiveAccess(
 			this.#host,
 			admission,
@@ -308,6 +310,13 @@ export class LiveApprovals {
 							eligible.live.generation === generation &&
 							(await check(approvedBy(who))) === true
 						);
+					}
+				: undefined,
+			guardDecision
+				? async (who, commit) => {
+						// A concurrent winner left only a receipt, not a new decision.
+						if (this.#open.get(ref) !== open) return commit();
+						await guardDecision(approvedBy(who), commit);
 					}
 				: undefined,
 		);

@@ -3,6 +3,7 @@ import type {
 	AgentSession,
 	ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
+import { campaignTools } from "../domain/campaign-tools.ts";
 import {
 	planOrder,
 	type SessionPlan,
@@ -16,7 +17,9 @@ import type {
 } from "../plugin-api/managed-approvals.ts";
 import { InvalidOperation } from "./approval-record.ts";
 import { OriginalCalls } from "./extensions/exact-auto.ts";
+import { campaignPlan } from "./managed-campaign.ts";
 import type { PersonalReservations } from "./managed-reservations.ts";
+import type { ChannelSession } from "./runtime-types.ts";
 
 type ActiveTool = AgentSession["agent"]["state"]["tools"][number];
 
@@ -88,6 +91,7 @@ export function activeSelection(
 }
 
 export interface RegisteredSource extends ManagedSource {
+	campaign: ReturnType<typeof campaignPlan>;
 	resolve(call: ManagedCall): ManagedBinding | undefined;
 	registration(tool: string): Declaration | undefined;
 }
@@ -95,9 +99,16 @@ export interface RegisteredSource extends ManagedSource {
 /** Resolve only after host linking. Pin one owner per name across every source. */
 export class ManagedTools {
 	readonly #bound = new Map<string, Declaration>();
+	readonly #campaigns = new Map<
+		string,
+		NonNullable<RegisteredSource["campaign"]>
+	>();
 	readonly #plan: () => SessionPlan;
 	constructor(plan: () => SessionPlan) {
 		this.#plan = plan;
+	}
+	settled(source: string, cs: ChannelSession, stamp: string) {
+		return this.#campaigns.get(source)?.settled(cs, stamp);
 	}
 	registration = (name: string) => {
 		const expected = this.#bound.get(name);
@@ -130,7 +141,10 @@ export class ManagedTools {
 			return [name, proof] as const;
 		});
 		const origin = source.resolve.bind(source);
+		const campaign = campaignPlan(source, this.#plan);
+		if (campaign) this.#campaigns.set(source.name, campaign);
 		const registered = Object.freeze({
+			campaign,
 			name: source.name,
 			version: source.version,
 			tools,
@@ -172,13 +186,15 @@ export class ManagedInstallations {
 		installed: ToolDefinition,
 	) {
 		const { name, execute, prepareArguments } = original;
-		if (!owner.managed || !Object.hasOwn(owner.managed, name)) return;
-		const scoped = this.original.wrap(
-			name,
-			installed.execute,
-			this.reservations,
-		);
-		installed.execute = scoped;
+		// Turn-only extensions need the same identity witness but never a release wrapper.
+		if (owner.managed && Object.hasOwn(owner.managed, name))
+			installed.execute = this.original.wrap(
+				name,
+				installed.execute,
+				this.reservations,
+			);
+		else if (campaignTools.tools.get(owner)?.name !== name) return;
+		const scoped = installed.execute;
 		if (this.#definitions.has(name)) {
 			this.#definitions.set(name, () => false);
 			return;
@@ -215,7 +231,11 @@ export class ManagedInstallations {
 			this.#executors.set(active, active.execute);
 		return this.#executors.get(active) === active.execute;
 	}
-	path(session: AgentSession, name: string, expected: Declaration) {
+	path(
+		session: AgentSession,
+		name: string,
+		expected: Pick<Declaration, "path" | "owner">,
+	) {
 		const path = session.getAllTools().find((tool) => tool.name === name)
 			?.sourceInfo.path;
 		if (

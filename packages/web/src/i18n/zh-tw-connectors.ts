@@ -2,6 +2,11 @@
 export const ZH_TW_CONNECTORS: Readonly<Record<string, string>> = {
 	// 伺服器的拒絕訊息
 	"There is no such add request.": "這個新增連結不存在、已過期或已用過。",
+	Connector: "連接器",
+	"Single-use link": "單次連結",
+	"Source: {name}": "來源：{name}",
+	"Opens the form only.": "只開啟表單。",
+	"Expires {at} ({zone})": "{at} 到期（{zone}）",
 	"Open form": "開啟表單",
 	"From a thread in {name}": "來自 {name} 的討論串",
 	"From a thread": "來自討論串",

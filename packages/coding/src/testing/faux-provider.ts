@@ -24,10 +24,12 @@ export default function fauxProvider(pi: ExtensionAPI) {
 	const core = createFauxCore({ provider: "faux", models: [{ id: "worker" }] });
 	core.setResponses([
 		fauxAssistantMessage(
-			fauxToolCall("write", {
-				path: join(process.cwd(), "..", "approval-marker.txt"),
-				content: "approved",
-			}),
+			existsSync(join(process.cwd(), "classify-query"))
+				? fauxToolCall("bash", { command: "dd --version" })
+				: fauxToolCall("write", {
+						path: join(process.cwd(), "..", "approval-marker.txt"),
+						content: "approved",
+					}),
 			{ stopReason: "toolUse" },
 		),
 		(context) =>

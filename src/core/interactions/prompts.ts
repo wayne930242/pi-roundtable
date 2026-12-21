@@ -115,9 +115,16 @@ export interface ApprovalOptions {
 	 * For a Yes while the turn is waiting, check the actual approver after the audience check,
 	 * before reporting or recording approval. Only `true` admits that press, and only if the same
 	 * card is still waiting. Failure leaves it unanswered. This grants nothing; still report the
-	 * approver and prompt on success. After grace use `PromptWait.approveLate` instead.
+	 * approver and prompt on success. After grace use `PromptWait.approveLate` instead. With
+	 * `guardDecision`, check a No the same way.
 	 */
 	admitNow?(by: ApprovedBy | undefined): Promise<boolean>;
+	/**
+	 * After admission, close the card only inside `commit`, synchronously and only if the same
+	 * press is still valid. Applies to either choice while waiting and to a late No. A late Yes
+	 * uses `PromptWait.approveLate` instead. Never report approval for a No.
+	 */
+	guardDecision?(by: ApprovedBy | undefined, commit: () => void): Promise<void>;
 	/**
 	 * Called with who approved the call, before the approval resolves `approved`; not called for a
 	 * refusal, or by a surface that does not know who answered.

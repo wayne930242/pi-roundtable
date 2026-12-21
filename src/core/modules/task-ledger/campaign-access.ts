@@ -1,9 +1,33 @@
 import type { TransactionSQL } from "bun";
+import { campaignTools } from "../../domain/campaign-tools.ts";
+import type { SessionTool } from "../../domain/sessions.ts";
 import { lockOwner } from "../../identity/owner-lock.ts";
 import type { Actor } from "./access.ts";
 import { TaskLedgerError } from "./ledger.ts";
 import { currentSession } from "./reads.ts";
 import { campaignTurn } from "./turn-requests.ts";
+
+/** Only the original turn may attest that this installation expires on return. */
+export function bindCampaignTool(
+	ledger: object,
+	owner: SessionTool,
+	name: string,
+) {
+	campaignTools.tools.set(owner, {
+		ledger,
+		name,
+		snapshot: owner.snapshot,
+		active(call) {
+			const grant = campaignTurn.getStore();
+			return (
+				grant?.ledger === ledger &&
+				!grant.signal.aborted &&
+				grant.turnId === call.turnId &&
+				grant.conversationId === call.agent?.task?.conversationId
+			);
+		},
+	});
+}
 
 /** Bind on view creation, not first use. Neither a retained view nor a sibling
  * session can borrow the lease of a later dispatch. */

@@ -212,6 +212,39 @@ test("only an authoritative request renders, once, and its action opens the orig
 	expect(actions).toEqual([]);
 });
 
+for (const [locale, title, marker, hint, action] of [
+	[
+		"en-GB",
+		"Connector · notes",
+		"Single-use link",
+		"Opens the form only.",
+		"Open form",
+	],
+	[
+		"zh-TW",
+		"\u9023\u63a5\u5668 · notes",
+		"\u55ae\u6b21\u9023\u7d50",
+		"\u53ea\u958b\u555f\u8868\u55ae\u3002",
+		"\u958b\u555f\u8868\u55ae",
+	],
+] as const) {
+	test(`${locale}: connector context stays outside the single form action`, async () => {
+		await boot({ ...config, locale, timeZone: "Asia/Taipei" });
+		await answer(0, [card()]);
+		const request = select("[data-connector-request]");
+		expect(request?.querySelector("strong")?.textContent).toBe(title);
+		expect(request?.textContent).toContain(marker);
+		expect(request?.textContent).toContain(hint);
+		expect(request?.querySelector("time")?.textContent).toContain(
+			"Asia/Taipei",
+		);
+		expect(request?.querySelectorAll("a, button")).toHaveLength(1);
+		expect(link()?.textContent).toContain(action);
+		expect(link()?.querySelector("strong, time")).toBeNull();
+		expect(link()?.querySelector("svg")).not.toBeNull();
+	});
+}
+
 test("hash mounting, other-tab claim, out-of-order refresh, reconnect and account change", async () => {
 	await boot({ ...config, mountPath: undefined });
 	await answer(0, [card()]);

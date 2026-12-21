@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type {
@@ -12,6 +12,7 @@ import {
 	type ContainerSpec,
 	DockerContainerDriver,
 } from "./container-driver.ts";
+import { grantProvider, runGrant } from "./precheck-grant.ts";
 import { boundedText, DUMMY_KEY, isRecord } from "./protocol.ts";
 
 /** An MCP server a precheck script may call, with only the listed tools. */
@@ -22,7 +23,7 @@ export interface PrecheckMcpServer {
 	url: string;
 	/** The tools the script may call; every other method and tool is refused. */
 	tools: readonly string[];
-	/** Managed saves only. Non-secret version of this account, provider and grant. The
+	/** Non-secret version of this account, provider and grant. The
 	 * host must change it whenever the registration or the account behind it changes. */
 	approvalGeneration?: string;
 	/** The bearer credential, read on each call on the host; never sent to the container. */
@@ -193,12 +194,21 @@ function jsonRpcMessage(
  */
 export function precheckBroker(options: {
 	servers: readonly PrecheckMcpServer[];
+	scope?: PrecheckScriptContext["scope"];
 	signal: AbortSignal;
 	maxCalls: number;
 	fetchImpl?: (url: string, init: RequestInit) => Promise<Response>;
 }): (request: Request) => Promise<Response> {
 	let remaining = options.maxCalls;
 	let active = false;
+	let refused = false;
+	const deny = (status = 403) => {
+		if (!refused && options.scope) {
+			refused = true;
+			options.scope.deny();
+		}
+		return new Response("MCP method or tool refused", { status });
+	};
 	return async (request) => {
 		let url: URL;
 		try {
@@ -216,7 +226,8 @@ export function precheckBroker(options: {
 			!server ||
 			(auth !== null && auth !== `Bearer ${DUMMY_KEY}`)
 		)
-			return new Response("not found", { status: 404 });
+			return deny(404);
+		if (refused) return deny();
 		if (options.signal.aborted)
 			return new Response("run ended", { status: 410 });
 		if (active) return new Response("one call at a time", { status: 409 });
@@ -225,6 +236,7 @@ export function precheckBroker(options: {
 		active = true;
 		remaining--;
 		let secret = "";
+		let checked = false;
 		try {
 			const body: unknown = JSON.parse(
 				await boundedText(request.body, 64 * 1024),
@@ -238,8 +250,25 @@ export function precheckBroker(options: {
 				!server.tools.includes(params.name) ||
 				!(params.arguments === undefined || isRecord(params.arguments))
 			)
-				return new Response("MCP method or tool refused", { status: 403 });
-			secret = (await server.token?.()) ?? "";
+				return deny();
+			const args = params.arguments ?? {};
+			const tool = params.name;
+			const authorized = async () =>
+				!options.scope ||
+				(await options.scope.allow(
+					server.name,
+					tool,
+					structuredClone(args),
+				)) === true;
+			if (!(await authorized()) || refused || options.signal.aborted)
+				return deny();
+			if (server.token) {
+				secret = (await server.token()) ?? "";
+				// A credential lookup may have yielded while the provider or schedule changed.
+				if (!(await authorized()) || refused || options.signal.aborted)
+					return deny();
+			}
+			checked = true;
 			const upstream = await (options.fetchImpl ?? fetch)(server.url, {
 				method: "POST",
 				redirect: "error",
@@ -252,7 +281,7 @@ export function precheckBroker(options: {
 					jsonrpc: "2.0",
 					id: 1,
 					method: "tools/call",
-					params: { name: params.name, arguments: params.arguments ?? {} },
+					params: { name: params.name, arguments: args },
 				}),
 				signal: AbortSignal.any([options.signal, request.signal]),
 			});
@@ -276,6 +305,7 @@ export function precheckBroker(options: {
 			// Only the JSON-RPC message leaves: no upstream headers, cookies, or redirects.
 			return Response.json(message);
 		} catch {
+			if (!checked && options.scope) return deny();
 			// Never expose upstream URLs, headers, credentials, or exception text.
 			return new Response("broker call failed", { status: 502 });
 		} finally {
@@ -295,7 +325,7 @@ function guide(servers: readonly PrecheckMcpServer[]): string {
 		"`result` is `{ wake: false, note? }` to skip the turn (the note, if any, is posted in small text) or `{ wake: true, context }` to wake you with `context`. Anything else, a throw, or running too long wakes you with the error.",
 		"`today` is the date in the host's time zone (YYYY-MM-DD); pass it to tools instead of computing dates in UTC. `firedAt` is a Date and `timeZone` an IANA zone.",
 		"Await each call before making the next; calls do not run in parallel. console output is discarded; only the returned result counts.",
-		'Write each call as mcp.call("server", "tool", args) or mcp.json(...), with server and tool as strings: the host reads them when the script is saved, and each run may call only those. A script that calls a tool needing the owner\'s approval waits for it when saved, once.',
+		'Write each call as mcp.call("server", "tool", args) or mcp.json(...), with server and tool as strings: the host reads them when the script is saved, and each run may call only those. Write fixed arguments for calls that require approval. Each run checks them against the approved inputs; a mismatch skips that run.',
 		"`await mcp.call(server, tool, args)` returns the MCP tool result; `await mcp.json(server, tool, args)` returns its structured content, or its first text content parsed as JSON. A tool error throws.",
 		"The script runs in a container with no network, no files of the host, and no credentials; it reaches only the tools below.",
 		reach,
@@ -320,7 +350,9 @@ export function precheckScriptRunner(
 		checkServers(servers, options.allowHttpMcp ?? false);
 		return servers;
 	};
+	const provider = grantProvider(options, maxCalls);
 	return {
+		checksScope: true,
 		...(options.timeoutMs === undefined
 			? {}
 			: { timeoutMs: options.timeoutMs }),
@@ -328,21 +360,7 @@ export function precheckScriptRunner(
 		toolName: options.toolName ?? ((_server, tool) => tool),
 		async approvalProvider(scope, name, tool) {
 			const server = (await grant(scope)).find((s) => s.name === name);
-			if (!server?.approvalGeneration?.trim() || !server.tools.includes(tool))
-				return;
-			return createHash("sha256")
-				.update(
-					JSON.stringify([
-						name,
-						tool,
-						server.url,
-						server.approvalGeneration,
-						options.image,
-						options.entrypoint,
-						maxCalls,
-					]),
-				)
-				.digest("hex");
+			return server && provider(server, tool);
 		},
 		run: async (script, context) => runOne(script, context),
 	};
@@ -352,22 +370,16 @@ export function precheckScriptRunner(
 		context: PrecheckScriptContext,
 	): Promise<PrecheckResult> {
 		const { schedule, signal } = context;
-		// Only what the grant allows and the owner approved with the script: the broker refuses the rest.
-		const approved = new Set(
-			context.tools.map(({ server, tool }) => `${server}\u0000${tool}`),
-		);
-		const servers = (
-			await grant({
+		const live = () =>
+			grant({
 				channel: schedule.channel,
 				target: schedule.target,
 				tier: context.tier,
-			})
-		).flatMap((server) => {
-			const tools = server.tools.filter((tool) =>
-				approved.has(`${server.name}\u0000${tool}`),
-			);
-			return tools.length > 0 ? [{ ...server, tools }] : [];
-		});
+			});
+		const granted = await runGrant(context, live, provider);
+		if (!granted) return { wake: false };
+		const { servers, scope } = granted;
+		const done = new AbortController();
 		const dirs: string[] = [];
 		let listener: Awaited<ReturnType<typeof listenBroker>> | undefined;
 		try {
@@ -382,7 +394,8 @@ export function precheckScriptRunner(
 				socket,
 				precheckBroker({
 					servers,
-					signal,
+					scope,
+					signal: AbortSignal.any([signal, done.signal]),
 					maxCalls,
 					...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
 				}),
@@ -428,6 +441,8 @@ export function precheckScriptRunner(
 			// The core checks the result's shape; a wrong one wakes the turn with what it was.
 			return answer.result as PrecheckResult;
 		} finally {
+			granted.finish();
+			done.abort();
 			await listener?.stop(true);
 			// A cleanup failure is logged by nobody but must not replace the script's answer.
 			for (const dir of dirs)

@@ -105,31 +105,36 @@ export function ConnectorCard({ card }: { card: Card }) {
 		? card.source
 			? t("From a thread in {name}", { name: card.source })
 			: t("From a thread")
-		: card.source && t("From {name}", { name: card.source });
+		: card.source && t("Source: {name}", { name: card.source });
+	const title = `${t("Connector")}${card.name ? ` · ${card.name}` : ""}`;
+	const expiry = t("Expires {at} ({zone})", {
+		at: when(card.expiresAt, timeZone),
+		zone: timeZone,
+	});
 	return (
-		<article
-			className="task-status"
-			data-status="waiting"
-			data-connector-request={card.id}
-		>
-			<a href={`${hrefFor("connectors")}?add=${encodeURIComponent(card.id)}`}>
-				<Icon name="connectors" size={24} />
-				<span className="task-copy">
-					<span className="task-title">
-						<strong>
-							{t("Add connector")}
-							{card.name ? ` · ${card.name}` : ""}
-						</strong>
-						{origin ? ` · ${origin}` : null}
+		<article data-connector-request={card.id} data-status="waiting">
+			<div className="request-heading">
+				<Icon name="chain" size={18} />
+				<strong>{title}</strong>
+				<span>{t("Single-use link")}</span>
+			</div>
+			<div className="request-context">
+				{origin && <span>{origin}</span>}
+				<span>{t("Opens the form only.")}</span>
+			</div>
+			<div className="request-footer">
+				<time dateTime={card.expiresAt}>
+					<Icon name="schedules" size={18} />
+					{expiry}
+				</time>
+				<a href={`${hrefFor("connectors")}?add=${encodeURIComponent(card.id)}`}>
+					{t("Open form")}
+					<Icon name="openForm" size={18} />
+					<span className="visually-hidden">
+						{` — ${[title, origin, expiry].filter(Boolean).join(" · ")}`}
 					</span>
-					<span className="task-state">{t("Open form")}</span>
-					{" · "}
-					<time dateTime={card.expiresAt}>
-						{t("Expires {at}", { at: when(card.expiresAt, timeZone) })}
-					</time>
-				</span>
-				<Icon name="chevron" size={16} />
-			</a>
+				</a>
+			</div>
 		</article>
 	);
 }

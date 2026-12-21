@@ -18,7 +18,7 @@ import {
 } from "../../testing/fixture-database.ts";
 import { useTestLocale } from "../../testing/locale.ts";
 import { required } from "../../testing/managed-fixture.ts";
-import { fakePrechecks } from "../../testing/prechecks.ts";
+import { fakePrechecks, fakeScriptRunner } from "../../testing/prechecks.ts";
 import { ConversationBackgroundTurns } from "../background/background-turns.ts";
 import { type NewSchedule, PgScheduleStore } from "./schedule-store.ts";
 import { Scheduler } from "./scheduler.ts";
@@ -167,7 +167,15 @@ function harness(unsupported = false) {
 				: { wake: true, context: "only-this-finding" };
 		},
 	});
+	const notices: string[] = [];
 	const options = {
+		directChannels: {
+			notify: async (_origin: string, id: string) => {
+				notices.push(id);
+				return true;
+			},
+		},
+		holds: () => () => undefined,
 		store,
 		logger,
 		runner,
@@ -179,6 +187,8 @@ function harness(unsupported = false) {
 	let witness: Awaited<ReturnType<Verify>>;
 	return {
 		conversations,
+		prechecks,
+		notices,
 		current: () => witness?.current(),
 		restart: () => new Scheduler(options),
 		state,
@@ -578,6 +588,41 @@ describeDb("a decision for one actual scheduled occurrence", () => {
 			expect(h.origins).toHaveLength(1);
 			expect([...h.entries, ...h.plain]).toEqual([]);
 		});
+	for (const loss of ["none", "destination", "definition", "principal"]) {
+		test(`managed precheck refusal rechecks the original route before a direct notice: ${loss}`, async () => {
+			const f = harness();
+			f.state.direct = true;
+			const row = await store.create({
+				...data(false),
+				precheck: undefined,
+				precheckScript:
+					'export default ({mcp}) => mcp.call("desk","summary",{days:1})',
+				precheckTools: [],
+			});
+			await db.sql`UPDATE schedules SET precheck_tools=NULL WHERE id=${row.id}`;
+			let calls = 0;
+			const runner = fakeScriptRunner(async (_, context) => {
+				if (
+					!context.scope ||
+					(await context.scope.allow("desk", "summary", { days: 2 }))
+				)
+					calls++;
+				if (loss === "destination") f.state.valid = false;
+				if (loss === "definition")
+					await store.update(row.channel, row.id, { prompt: "different" });
+				if (loss === "principal") f.state.principal = "other";
+				return { wake: true, context: "not used" };
+			});
+			f.prechecks.useScriptRunner({ ...runner, checksScope: true });
+			await f.tick();
+			await f.tick();
+			expect(runner.calls).toHaveLength(1);
+			expect([calls, f.entries.length, f.plain.length]).toEqual([0, 0, 0]);
+			expect(f.notices).toEqual(loss === "none" ? ["ada"] : []);
+			await f.scheduler.stop();
+			await store.remove(row.id);
+		});
+	}
 	test("text from a system report does not become a schedule origin", async () => {
 		const h = harness();
 		await h.runner.runErrorReport("desk:example", "schedule-1: approve");

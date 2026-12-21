@@ -3,6 +3,7 @@ import { basename } from "node:path";
 import type { PushPolicy } from "./git-push.ts";
 import { type LineState, resolvePath } from "./shell-paths.ts";
 import type { Held, ShellClass } from "./shell-programs.ts";
+import { searchInputs } from "./shell-search.ts";
 
 /** What the shell rule lets run: its push policy, and the files that hold secrets. */
 export interface ShellPolicy extends PushPolicy {
@@ -229,9 +230,14 @@ export function secretFileRead(
 	args: readonly string[],
 	state: LineState,
 	policy: ShellPolicy,
+	literal: boolean,
 ): Held | undefined {
 	if (!READERS.has(name)) return undefined;
-	for (const arg of args) {
+	// A script can supply extra options from outside the visible argument list.
+	const config = name === "rg" ? "RIPGREP_CONFIG_PATH" : "GREP_OPTIONS";
+	const inputs =
+		literal && !state.bound.has(config) ? searchInputs(name, args) : args;
+	for (const arg of inputs) {
 		const file = secretFile(arg, state, policy);
 		if (file !== undefined)
 			return { reason: `reads the secret file ${file}`, class: SECRET_READ };

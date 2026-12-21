@@ -1,9 +1,8 @@
 import { expect, test } from "bun:test";
 import type { ChannelKey } from "pi-roundtable";
 import { partial, silentLogger } from "pi-roundtable/testing";
-import type { RoomMessage } from "../api-types.ts";
+import type { RoomMessage, ServerFrame } from "../api-types.ts";
 import { OwnerDesk } from "../app/desk.ts";
-import { viewerOfSocket } from "../app/socket-options.ts";
 import { type AppSocket, Sockets } from "../app/sockets.ts";
 import { WebAppRegistry } from "../web-app.ts";
 import { HostAccess } from "./access.ts";
@@ -23,19 +22,30 @@ async function fixture() {
 	const entered = Promise.withResolvers<void>();
 	const buttons = Promise.withResolvers<void>();
 	const grant = Promise.withResolvers<boolean>();
-	let reads = 0;
+	const roles = ["read"];
+	const reads: string[][] = [];
+	const renders: string[][] = [];
+	const shown: number[] = [];
+	const controls = {
+		read: () => grant.promise,
+		render: () => {},
+	};
 	registry.registerRoomKind({
 		kind: "board",
 		label: "Board",
 		list: async () => undefined,
-		access: async () => {
-			if (++reads > 1 && !(await grant.promise)) return;
+		access: async (viewer) => {
+			reads.push([...viewer.roles]);
+			if (reads.length > 1 && !(await controls.read())) return;
 			return { read: true, act: true, send: [] };
 		},
-		buttons: async () => {
+		buttons: async (viewer) => {
+			renders.push([...viewer.roles]);
+			const allowed = viewer.roles.includes("observer") ? [] : ["open"];
+			controls.render();
 			entered.resolve();
 			await buttons.promise;
-			return ["open"];
+			return allowed;
 		},
 	});
 	const access = new HostAccess({ registry, sockets, logger });
@@ -48,7 +58,7 @@ async function fixture() {
 		actor: undefined,
 		expiresAt: undefined,
 		tier: "owner",
-		roles: ["read"],
+		roles,
 		gated: false,
 		visible: true,
 		focus: room,
@@ -58,12 +68,17 @@ async function fixture() {
 	sockets.add(connection, {
 		data: connection,
 		send: (data) => {
-			frames.push(JSON.parse(String(data)).type);
+			const frame: ServerFrame = JSON.parse(String(data));
+			frames.push(frame.type);
+			if (frame.type === "host_card")
+				shown.push(frame.card.buttons?.length ?? 0);
 			return "sent";
 		},
 		close: () => {},
 	});
-	await access.of(viewerOfSocket(connection), room);
+	const viewer = access.reader(connection);
+	if (!viewer) throw new Error("missing socket reader");
+	await access.of(viewer, room);
 	const card = {
 		id: "old",
 		room,
@@ -122,6 +137,18 @@ async function fixture() {
 	};
 	return {
 		rooms: registry.rooms,
+		roles,
+		controls,
+		reads,
+		renders,
+		shown,
+		frames,
+		grant,
+		buttons,
+		connection,
+		granted: () => access.readNow(connection, room),
+		post: () =>
+			sockets.deliver({ type: "host_message", room, message }, { room }),
 		card,
 		ask,
 		stop,
@@ -136,6 +163,132 @@ async function fixture() {
 		},
 	};
 }
+
+test("a temporary in-place mismatch cannot revive the grant before the queue runs", async () => {
+	const f = await fixture();
+	try {
+		expect(f.granted()).toBe(true);
+		f.roles.push("observer");
+		expect(f.granted()).toBe(false);
+		f.post();
+		f.roles.pop();
+		expect(f.granted()).toBe(false);
+		f.post();
+		expect(await f.finish(true)).toEqual({
+			before: [],
+			after: ["host_message", "host_message"],
+		});
+		expect(f.reads).toEqual([["read"], ["read"]]);
+	} finally {
+		f.close();
+	}
+});
+
+for (const allowed of [true, false]) {
+	for (const [boundary, ...first] of [
+		["queued post", "host_message"],
+		["queued card", "host_card"],
+		["buttons", "host_card"],
+		["desk", "prompt", "prompt_closed"],
+	] as const) {
+		test(`in-place roles at ${boundary}: fresh grant ${allowed}`, async () => {
+			const f = await fixture();
+			try {
+				const change = () => f.roles.push("observer");
+				if (boundary === "queued post") {
+					f.post();
+					change();
+				} else if (boundary === "desk") {
+					change();
+					void f.ask();
+					f.stop.abort();
+				} else {
+					if (boundary === "buttons") {
+						f.controls.render = () => {
+							if (f.renders.length === 1) change();
+						};
+					}
+					const stored = f.rooms.card(room, f.card);
+					// After storage, before the first render microtask.
+					if (boundary === "queued card") queueMicrotask(change);
+					await stored;
+					f.buttons.resolve();
+				}
+				await drain();
+				expect(f.reads).toEqual([["read"], ["read", "observer"]]);
+				f.post();
+				const sent = await f.finish(allowed);
+				expect(sent).toEqual({
+					before: [],
+					after: allowed ? [...first, "host_message"] : [],
+				});
+				if (boundary === "queued card" || boundary === "buttons") {
+					expect(f.shown).toEqual(allowed ? [0] : []);
+					expect(f.renders).toEqual([
+						...(boundary === "buttons" ? [["read"]] : []),
+						...(allowed ? [["read", "observer"]] : []),
+					]);
+				}
+			} finally {
+				f.close();
+			}
+		});
+	}
+}
+
+for (const latest of [true, false]) {
+	test(`in-place roles at enqueue replace a stalled read: fresh grant ${latest}`, async () => {
+		const f = await fixture();
+		const old = Promise.withResolvers<boolean>();
+		try {
+			f.controls.read = () => old.promise;
+			f.rooms.accessChanged("bea");
+			await drain();
+			f.controls.read = () => f.grant.promise;
+			f.roles.push("observer");
+			await f.rooms.card(room, f.card);
+			f.post();
+			await drain();
+			expect(f.reads).toEqual([["read"], ["read"], ["read", "observer"]]);
+			const sent = await f.finish(latest);
+			expect(sent).toEqual({
+				before: [],
+				after: latest ? ["host_card", "host_message"] : [],
+			});
+			old.resolve(!latest);
+			await drain();
+			expect(f.frames).toEqual(sent.after);
+			expect(f.connection.subscriptions.has(room)).toBe(latest);
+		} finally {
+			old.resolve(false);
+			f.close();
+		}
+	});
+}
+
+test("a renderer that keeps changing roles waits for an independent check instead of spinning", async () => {
+	const f = await fixture();
+	try {
+		f.buttons.resolve();
+		f.grant.resolve(true);
+		f.controls.render = () => {
+			// A finite tripwire also catches an unbounded microtask retry loop.
+			if (f.renders.length <= 4) f.roles.push("observer");
+		};
+		await f.rooms.card(room, f.card);
+		f.post();
+		await drain();
+		expect([f.renders.length, f.frames]).toEqual([2, []]);
+		f.controls.render = () => {};
+		f.rooms.accessChanged("bea");
+		await drain();
+		expect(f.renders).toHaveLength(3);
+		expect(f.frames).toEqual(["host_card", "host_message"]);
+		expect(f.shown).toEqual([0]);
+	} finally {
+		f.close();
+	}
+});
 
 for (const [op, frame] of [
 	["post", "host_message"],

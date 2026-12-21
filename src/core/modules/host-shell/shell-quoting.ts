@@ -1,5 +1,23 @@
 /** Reading the quoted and delimited pieces of a command line that do not nest: `$'…'` and here-documents. */
 
+/**
+ * Outside quotes, these can change the argument list: expansions, escapes, whitespace only
+ * the lexer splits on, and compound redirects the lexer may split across simple commands.
+ * An ordinary redirect is fine: its operator and target are taken out together.
+ */
+export function uncertainArguments(
+	ch: string,
+	next: string | undefined,
+): boolean {
+	return (
+		"$`*?[{}~\\".includes(ch) ||
+		(/\s/.test(ch) && !" \t\n".includes(ch)) ||
+		(ch === "&" && next === ">") ||
+		(ch === "<" && next === "<") ||
+		((ch === "<" || ch === ">") && next === "(")
+	);
+}
+
 /** Whether a line continuation follows a character that starts a longer token (`$\⏎(`, `<<\⏎EOF`). */
 export function continuedToken(src: string): boolean {
 	return /[$<>{,(]\\\n/.test(src);
@@ -217,8 +235,7 @@ export function redirectOperator(
 		op += ">";
 		end++;
 	}
-	if (op === "<>") op = ">"; // opens the file for writing too
-	if (op === ">" && src[end] === "|") end++; // `>|` forces the overwrite
+	if ((op === ">" || op === "<>") && src[end] === "|") end++; // `>|` forces the overwrite
 	if (src[end] === "&") {
 		const digit = /\s*[0-9-]/y.test(src.slice(end + 1, end + 65));
 		const blank = " \t\n".includes(src[end + 1] ?? "\n");

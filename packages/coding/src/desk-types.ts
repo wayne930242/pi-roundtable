@@ -25,6 +25,8 @@ export interface CodingStarter {
 	speaker: CodingSpeaker;
 	/** A handoff follows long-running mode but never yolo. */
 	provenance?: "handoff";
+	/** A task conversation follows long-running mode but never yolo, even without a handoff. */
+	taskScoped?: true;
 }
 export interface CodingJob {
 	/** Desk-local display number, also used to name the worker branch. */

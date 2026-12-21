@@ -12,6 +12,7 @@ import type {
 import type { QueuePort } from "../contract/channels.ts";
 import type { ImageDrawer } from "../contract/providers.ts";
 import type { AgentSessions, LoadedSkill } from "../contract/runtime.ts";
+import { campaignTools } from "../domain/campaign-tools.ts";
 import type { ChannelKey } from "../domain/conversation.ts";
 import type { InterimTextMode } from "../domain/interim.ts";
 import type {
@@ -235,7 +236,7 @@ export function sessionExtensions(
 							name: tool.name,
 							factory: scopedCalls(
 								factory,
-								tool.managed
+								tool.managed || campaignTools.tools.has(tool)
 									? installations?.observe.bind(installations, tool)
 									: undefined,
 							),

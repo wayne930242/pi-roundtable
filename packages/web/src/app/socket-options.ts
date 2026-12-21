@@ -10,6 +10,7 @@ import type { Authenticator } from "../auth/authenticator.ts";
 import type { Gate } from "../gate.ts";
 import type { Viewer, WebAppRegistry } from "../web-app.ts";
 import type { BlockAnswering } from "./block-answering.ts";
+import { sameRoles } from "./card-viewer.ts";
 import type { OwnerDesk } from "./desk.ts";
 import type { Presence } from "./presence.ts";
 import type { Rooms } from "./rooms.ts";
@@ -70,24 +71,105 @@ export interface SocketRouteOptions {
 	now?: () => number;
 }
 
-/** The socket cannot switch a subscription to a different owner's book. */
+// Login checks overlap. An earlier success may finish its frame, but must
+// not roll back reader facts a later check has already installed.
+interface LoginChecks {
+	issued: number;
+	applied: number;
+	/** Older checks can still edit the shared array after the newest answer. */
+	pending: Set<number>;
+	/** An answer received during a newer check has no reliable role snapshot. */
+	confirmed: readonly string[] | undefined;
+}
+const checks = new WeakMap<AppSocket, LoginChecks>();
+
+/** A verifier can edit the previous login's roles before returning its decision.
+ * Wait through the checks already issued when that edit was observed. Further
+ * frames cannot move the target unless the roles change again. */
+export function pendingRoleCheck(connection: AppSocket) {
+	const order = checks.get(connection);
+	if (!order) return;
+	const through = order.issued;
+	const olderOnly = order.applied === through;
+	if (olderOnly && !order.pending.size) return;
+	const reader = connection.roomReader;
+	const previous =
+		!reader || olderOnly
+			? order.confirmed
+			: (reader.viewer?.roles ?? reader.login?.roles);
+	if (previous && sameRoles(previous, connection.roles)) return;
+	const done = Promise.withResolvers<void>();
+	return {
+		// A superseded check can restore the current roles, never replace them.
+		roles: olderOnly && previous ? previous : [...connection.roles],
+		pending: () => {
+			if (!olderOnly) return order.applied < through;
+			if (order.applied > through) return false;
+			for (const ticket of order.pending) if (ticket < through) return true;
+			return false;
+		},
+		ready: done.promise,
+		release: done.resolve,
+	};
+}
+
+/** A different principal ends the admission regardless of ticket order or ledger. */
 export async function recheckSocket(
 	connection: AppSocket,
 	authenticator: Pick<Authenticator, "recheck">,
+	sockets: Sockets,
 ) {
-	const checked = await authenticator.recheck({
-		actor: connection.actor,
-		session: connection.session,
-	});
-	if (
-		!("refusal" in checked) &&
-		((!connection.taskStatus && !connection.approvals) ||
-			checked.visitor.principal.id === connection.principal.id)
-	)
-		return checked.visitor;
+	if (connection.relinked) return;
+	const order: LoginChecks = checks.get(connection) ?? {
+		issued: 0,
+		applied: 0,
+		pending: new Set(),
+		confirmed: [...connection.roles],
+	};
+	checks.set(connection, order);
+	const ticket = ++order.issued;
+	order.pending.add(ticket);
+	let checked: Awaited<ReturnType<Authenticator["recheck"]>>;
+	try {
+		checked = await authenticator.recheck({
+			actor: connection.actor,
+			session: connection.session,
+		});
+	} finally {
+		order.pending.delete(ticket);
+	}
+	if (connection.relinked) return;
+	if (!("refusal" in checked)) {
+		const { visitor } = checked;
+		if (visitor.principal.id !== connection.principal.id) {
+			sockets.relink(connection);
+			return;
+		}
+		if (ticket > order.applied) {
+			order.applied = ticket;
+			order.confirmed =
+				ticket === order.issued ? [...visitor.roles] : undefined;
+			connection.tier = visitor.tier;
+			connection.roles = visitor.roles;
+			connection.speakerId = visitor.speakerId;
+			connection.principal.name = visitor.principal.displayName;
+			connection.roomReader?.recheck();
+		} else {
+			// Ignoring the late reply alone would leave its in-place edits on
+			// the socket. Detach only if the last editor left a mismatch.
+			if (
+				!order.pending.size &&
+				order.confirmed &&
+				!sameRoles(order.confirmed, connection.roles)
+			)
+				connection.roles = [...order.confirmed];
+			if (connection.roomReader?.login) connection.roomReader.recheck();
+		}
+		return visitor;
+	}
 	connection.taskStatus?.stop();
 	connection.approvals?.stop();
-	const expired = "refusal" in checked && checked.status === 401;
+	const expired = checked.status === 401;
 	connection.socket?.close(
 		expired ? APP_CLOSE_EXPIRED : APP_CLOSE_FORBIDDEN,
 		expired ? "expired" : "forbidden",

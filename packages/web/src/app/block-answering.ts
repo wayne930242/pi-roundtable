@@ -16,6 +16,7 @@ import {
 import type { Answerer } from "./desk.ts";
 import type { RoomLog } from "./room-log.ts";
 import type { Rooms } from "./rooms.ts";
+import type { AppSocket } from "./sockets.ts";
 import type { AppSurface } from "./surface.ts";
 
 export interface BlockAnsweringDeps {
@@ -80,15 +81,18 @@ export class BlockAnswering {
 			stored: (message: RoomMessage) => void | Promise<void>,
 			check: () => Promise<void>,
 		) => Promise<void>,
+		connection?: AppSocket,
 	): Promise<BlockOutcome> {
 		const { rooms, log, surface } = this.#deps;
 		// The agent rooms are the owners', and a message needs the actor their credential vouched for.
 		if (who.tier !== "owner" || !who.actor) return refused("forbidden");
 		const room = await rooms.resolve(frame.room);
+		if (connection?.relinked) return refused("forbidden");
 		if (!room) return refused("unknown_room");
 		if (room.readOnly) return refused("read_only");
 		if (!surface.started) return refused("not_accepted");
 		const reply = await log.answerable(room.key, frame.message);
+		if (connection?.relinked) return refused("forbidden");
 		if (!reply) return refused("unanswerable");
 		const block = parse(reply.text).find(
 			(one): one is BlockSegment =>

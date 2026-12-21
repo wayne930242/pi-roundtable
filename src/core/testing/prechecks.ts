@@ -77,6 +77,7 @@ export function fakeScriptRunner(
 	const calls: FakeScriptRunner["calls"] = [];
 	return {
 		calls,
+		checksScope: true,
 		...(options.timeoutMs === undefined
 			? {}
 			: { timeoutMs: options.timeoutMs }),

@@ -6,13 +6,16 @@ export function cardViewer(visitor: Visitor): Viewer {
 	return { ...viewerOf(visitor), roles: [...visitor.roles] };
 }
 
+export function sameRoles(a: readonly string[], b: readonly string[]): boolean {
+	return a.length === b.length && a.every((role, i) => role === b[i]);
+}
+
 export function sameCardViewer(a: Viewer, b: Viewer): boolean {
 	return (
 		a.principalId === b.principalId &&
 		a.speakerId === b.speakerId &&
 		a.tier === b.tier &&
 		a.name === b.name &&
-		a.roles.length === b.roles.length &&
-		a.roles.every((role, i) => role === b.roles[i])
+		sameRoles(a.roles, b.roles)
 	);
 }

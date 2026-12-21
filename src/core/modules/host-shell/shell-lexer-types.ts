@@ -1,5 +1,12 @@
 /** The words, marks and records the shell lexer shares with the hold rule. */
 
+/** The words the lexer gives a redirection operator. */
+export const REDIRECTS: ReadonlySet<string> = new Set(["<", ">", ">>", "dup"]);
+
+/** A line longer than this or a substitution deeper than this is not read. */
+export const MAX_LENGTH = 200_000;
+export const MAX_DEPTH = 48;
+
 /** Words that can start a command line before the command itself: `then sudo ls` runs `sudo`. */
 export const COMMAND_PREFIX_WORDS: ReadonlySet<string> = new Set([
 	"if",
@@ -30,6 +37,8 @@ export const EXPANDED = "\uE000";
 /** The commands of a line, or `unreadable` when the lexer could not tell what bash would run. */
 export interface Lexed {
 	commands: string[][];
+	/** Positions of `>` words that also open their targets for input, by simple command. */
+	readWrite: ReadonlyMap<string[], ReadonlySet<number>>;
 	unreadable: boolean;
 	/** Whether the line evaluates arithmetic (`(( ))`, `$(( ))`, `$[ ]`), which runs a `$(` held in a variable's value. */
 	arithmetic: boolean;
@@ -46,8 +55,19 @@ export interface Pending {
 }
 
 /** What every lexer of one line shares: how deep the substitutions go, and what the line turned out to hold. */
-export interface Shared {
-	depth: number;
-	arithmetic: boolean;
-	literalSubstitution: boolean;
+export class Shared {
+	depth = 0;
+	arithmetic = false;
+	literalSubstitution = false;
+	readonly readWrite = new Map<string[], Set<number>>();
+
+	/** Keep the write word for existing consumers. A quoted `<>` is an argument, never a redirect. */
+	redirect(words: string[], op: string) {
+		if (op === "<>") {
+			const positions = this.readWrite.get(words) ?? new Set<number>();
+			positions.add(words.length);
+			this.readWrite.set(words, positions);
+			words.push(">");
+		} else words.push(op);
+	}
 }

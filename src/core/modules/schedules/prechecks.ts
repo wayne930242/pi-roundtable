@@ -77,6 +77,17 @@ export interface PrecheckScope {
 export interface PrecheckScriptContext extends PrecheckContext {
 	/** The MCP tools the script may call, as approved when it was saved; the runner must refuse every other call. */
 	tools: readonly { server: string; tool: string }[];
+	/** Host-only. Check each normalized request before dispatch. Never expose this to a script. */
+	scope?: {
+		allow(
+			server: string,
+			tool: string,
+			input: Record<string, unknown>,
+			provider?: string,
+		): Promise<boolean>;
+		/** An unverifiable request or grant also refuses the rest of this firing. */
+		deny(): void;
+	};
 	/** The host's IANA time zone, such as `Asia/Taipei`. */
 	timeZone: string;
 	/** The date in that zone when it fired, `YYYY-MM-DD`, so a script never reads a UTC date by mistake. */
@@ -89,6 +100,8 @@ export interface PrecheckScriptContext extends PrecheckContext {
  * pi-roundtable-sandbox's `precheckScriptRunner`, through `PRECHECKS.useScriptRunner`.
  */
 export interface PrecheckScriptRunner {
+	/** Enforces context.scope at the trusted dispatch boundary, even when the script ignores a refusal. */
+	checksScope?: true;
 	/** Runs one script; its answer is checked like a host precheck's, and a throw wakes the turn with the error. */
 	run(
 		script: string,
@@ -102,7 +115,7 @@ export interface PrecheckScriptRunner {
 	 * to be saved.
 	 */
 	toolName(server: string, tool: string): string;
-	/** For managed saves only: resolve the actual provider and its non-secret generation in
+	/** Resolve the actual provider and its non-secret generation in
 	 * this scope. Change it on account, endpoint, registration or grant changes. Unknown
 	 * means no transferable approval; never read or return credentials to identify a tool. */
 	approvalProvider?(

@@ -79,6 +79,14 @@ export function program(words: string[], prefix: string[] = []): string[] {
 		if (takesArgument) {
 			prefix.push(wrapper);
 			rest = rest.slice(1);
+			if (wrapper === "command" && /^-[pVv]*[Vv]/.test(rest[0] ?? ""))
+				prefix.push("command info");
+			if (
+				wrapper === "env" &&
+				rest.length === 1 &&
+				/^(--help|--version)$/.test(rest[0] ?? "")
+			)
+				prefix.push("env info");
 			// Wrapper options (with the argument some take) and the timeout's duration.
 			while (
 				rest[0] !== undefined &&

@@ -14,6 +14,8 @@ import {
  * earlier with literal values, and the directory the last `cd` moved to.
  */
 export interface LineState {
+	/** Classify the effects of each Bash command, including in nested scripts. */
+	bashEffects?: true;
 	/** The shared workspace, where a command line starts. */
 	workspace: string;
 	/** Directories a command writes and removes in without a hold: the workspace and the scratch dir. */
@@ -162,7 +164,7 @@ export function under(path: string, root: string): boolean {
 }
 
 /** The real path of `path`: its nearest existing ancestor's real path, joined with the rest. */
-function realPath(path: string): string {
+export function realPath(path: string): string {
 	let existing = path;
 	while (!existsSync(existing) && dirname(existing) !== existing)
 		existing = dirname(existing);
@@ -234,8 +236,12 @@ function targetPath(word: string, state: LineState): string {
 
 /** Whether a write to the word reaches a device node, such as a disk, rather than `/dev/null`. */
 export function deviceTarget(word: string, state: LineState): boolean {
-	// A target the line cannot expand may be any device, so it is read as one.
-	if (/[$`]/.test(word) && resolvePath(word, state) === undefined) return true;
+	// The default policy treats an unresolved path as a possible device. The effect policy
+	// needs a device destination, not a variable or a standard output stream.
+	if (/[$`]/.test(word) && resolvePath(word, state) === undefined)
+		return !state.bashEffects || word.startsWith("/dev/");
 	const path = targetPath(word, state);
+	if (state.bashEffects && /^\/dev\/(?:stdout|stderr|fd\/[12])$/.test(path))
+		return false;
 	return path !== "/dev/null" && under(path, "/dev");
 }

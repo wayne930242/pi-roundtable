@@ -54,6 +54,7 @@ describeDb("managed effects from an actual scheduled turn", () => {
 		});
 		const logger = silentLogger();
 		const state = { work: 0, turns: 0, origins: 0 };
+		let clock = now;
 		const trace = { begins: 0, lateValidation: 0, plain: 0, refused: false };
 		const checks = new Set<string>();
 		f.state.check = async ({ kind }) => {
@@ -165,7 +166,7 @@ describeDb("managed effects from an actual scheduled turn", () => {
 				runner,
 				prechecks,
 				logger,
-				now: () => now,
+				now: () => clock,
 				approvals: {
 					store,
 					conversations,
@@ -194,7 +195,8 @@ describeDb("managed effects from an actual scheduled turn", () => {
 			scheduler,
 			first: required(cards[0]),
 			second: required(cards[1]),
-			restart: async () => {
+			restart: async (afterDays = 0) => {
+				clock = new Date(+clock + afterDays * 86_400_000);
 				f.restart();
 				await tick(start());
 			},
@@ -261,6 +263,24 @@ describeDb("managed effects from an actual scheduled turn", () => {
 		expect(f.effects).toHaveLength(1);
 		expect(state).toEqual({ work: 1, turns: 1, origins: 1 });
 		expect(f.state.models).toBe(2);
+	});
+	test("retention cannot take away a pending sibling or either historical receipt", async () => {
+		const { f, first, second, restart } = await fire();
+		const declined = await f.service().decide(sam, press(first, "decline"));
+		expect(declined?.phase).toBe("declined");
+		await restart(90);
+		expect((await f.service().read(sam, first.ref))?.decision).toEqual(
+			declined?.decision,
+		);
+		expect((await f.service().read(sam, second.ref))?.phase).toBe("open");
+		const stopped = await f.service().stop(sam, stop(second));
+		expect(stopped?.phase).toBe("cancelled");
+		await restart(90);
+		expect((await f.service().read(sam, first.ref))?.phase).toBe("declined");
+		expect((await f.service().read(sam, second.ref))?.stoppedAt).toBe(
+			stopped?.stoppedAt,
+		);
+		expect(f.effects).toHaveLength(0);
 	});
 	test("a queued effect cannot use a deleted definition, and its other call can still be stopped", async () => {
 		const { f, store, row, state, first, second } = await fire(false);

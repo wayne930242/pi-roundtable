@@ -2,7 +2,7 @@ import type { Tier } from "../../identity/speakers.ts";
 import type { Logger } from "../../kernel/log.ts";
 import { timeZone, zonedStamp } from "../../kernel/time.ts";
 import type { HoldCheck } from "../../plugin-api/holds.ts";
-import { type PrecheckTool, precheckScriptTools } from "./precheck-tools.ts";
+import { firingScope, firingTools, legacyScope } from "./precheck-scope.ts";
 import {
 	type Precheck,
 	type PrecheckOutcome,
@@ -40,11 +40,19 @@ export class SchedulePrechecks {
 		name: string,
 		firedAt: Date,
 		tier: Tier,
-	): Promise<PrecheckOutcome> {
+		current: () => Promise<boolean>,
+	): Promise<PrecheckOutcome | { kind: "refused" }> {
 		const { logger } = this.#options;
+		let refused = false;
+		const refusal = {
+			deny: () => {
+				refused = true;
+			},
+			denied: () => refused,
+		};
 		let decision: PrecheckOutcome;
 		try {
-			const precheck = this.#resolve(schedule, firedAt);
+			const precheck = this.#resolve(schedule, firedAt, current, refusal);
 			decision =
 				typeof precheck === "string"
 					? { kind: "failed", error: precheck }
@@ -62,11 +70,14 @@ export class SchedulePrechecks {
 							},
 						);
 		} catch (error) {
+			if (schedule.precheckScript) refusal.deny();
 			decision = {
 				kind: "failed",
 				error: `the precheck could not be looked up: ${error instanceof Error ? error.message : String(error)}`,
 			};
 		}
+		// The script cannot undo a refused broker call by catching it, returning a note, or timing out.
+		if (refused) return { kind: "refused" };
 		// A warning, not an error: the woken turn carries the error already, and an error line would
 		// wake the ops agent's report turn for the same failure.
 		if (decision.kind === "failed")
@@ -108,7 +119,12 @@ export class SchedulePrechecks {
 	 * The schedule's precheck: a registered one by name, or its script through the host's runner.
 	 * A script never runs in this process; without a runner it fails, and the turn still runs.
 	 */
-	#resolve(schedule: Schedule, firedAt: Date): Precheck | string {
+	#resolve(
+		schedule: Schedule,
+		firedAt: Date,
+		current: () => Promise<boolean>,
+		refusal: { deny(): void; denied(): boolean },
+	): Precheck | string {
 		const { prechecks } = this.#options;
 		if (schedule.precheck)
 			return (
@@ -119,8 +135,11 @@ export class SchedulePrechecks {
 		const runner = prechecks?.scriptRunner?.();
 		if (!runner)
 			return "this host has no precheck script runner, so the script did not run";
-		const tools = this.#tools(schedule, script, runner.toolName.bind(runner));
-		if (typeof tools === "string") return tools;
+		const tools = firingTools(schedule, runner, this.#options.holds);
+		if (!tools || (tools.length > 0 && runner.checksScope !== true)) {
+			refusal.deny();
+			return "the precheck scope could not be verified";
+		}
 		const zone = timeZone();
 		return {
 			name: SCRIPT_PRECHECK,
@@ -131,39 +150,19 @@ export class SchedulePrechecks {
 			run: (context) =>
 				runner.run(script, {
 					...context,
+					scope: firingScope({
+						tools,
+						legacy: legacyScope(schedule),
+						runner,
+						holds: this.#options.holds,
+						current,
+						signal: context.signal,
+						...refusal,
+					}),
 					timeZone: zone,
 					today: zonedStamp(firedAt).slice(0, 10),
 					tools: tools.map(({ server, tool }) => ({ server, tool })),
 				}),
 		};
-	}
-
-	/**
-	 * The tools a script may call: those approved when it was saved, or, for a script saved before
-	 * they were recorded, those it calls when none of them is held. Otherwise why it cannot run.
-	 */
-	#tools(
-		schedule: Schedule,
-		script: string,
-		toolName: (server: string, tool: string) => string,
-	): PrecheckTool[] | string {
-		if (schedule.precheckTools) return schedule.precheckTools;
-		const save =
-			"save it again with schedule_update, so the owner can approve the tools it calls";
-		const holds = this.#options.holds?.();
-		if (!holds)
-			return `this script was saved before its tools were recorded, and this host cannot check them; ${save}`;
-		let tools: PrecheckTool[];
-		try {
-			tools = precheckScriptTools(script, { toolName, holds });
-		} catch (error) {
-			return `this script was saved before its tools were recorded and cannot be checked now (${error instanceof Error ? error.message : String(error)}); fix it and ${save}`;
-		}
-		const held = tools.flatMap((t) =>
-			t.held ? [`${t.server}/${t.tool}`] : [],
-		);
-		if (held.length > 0)
-			return `this script was saved before its tools were recorded and calls tools that need the owner's approval (${held.join(", ")}), so it did not run; ${save}`;
-		return tools;
 	}
 }

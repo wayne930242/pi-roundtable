@@ -7,6 +7,7 @@ import {
 import type { Answerer } from "./desk.ts";
 import { coreMessageId } from "./queued-delivery.ts";
 import type { Rooms } from "./rooms.ts";
+import type { AppSocket } from "./sockets.ts";
 import type { AppSurface } from "./surface.ts";
 
 export interface QueuedFrameDeps {
@@ -25,13 +26,14 @@ export async function changeQueued(
 	frame: Extract<ClientFrame, { type: "edit_queued" | "cancel_queued" }>,
 	who: Answerer,
 	deps: QueuedFrameDeps,
+	connection?: AppSocket,
 ): Promise<RefusalCode | undefined> {
 	if (who.tier !== "owner") return "forbidden";
 	const room = await deps.rooms.resolve(frame.room);
 	if (!room) return "unknown_room";
 	if (room.readOnly) return "read_only";
 	return inTurn(deps.surface, room.key, () =>
-		apply(frame, who, deps, room.key),
+		apply(frame, who, deps, room.key, connection),
 	);
 }
 
@@ -72,9 +74,12 @@ async function apply(
 	who: Answerer,
 	deps: QueuedFrameDeps,
 	roomKey: ChannelKey,
+	connection?: AppSocket,
 ): Promise<RefusalCode | undefined> {
+	if (connection?.relinked) return "forbidden";
 	const room = { key: roomKey };
 	const stored = await deps.surface.delivery.stored(room.key, frame.message);
+	if (connection?.relinked) return "forbidden";
 	if (stored?.kind !== "owner") return "not_queued";
 	if (stored.principalId !== who.principalId) return "forbidden";
 	const by = { principalId: who.principalId };

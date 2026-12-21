@@ -34,6 +34,9 @@ interface Shown {
 }
 interface Recovery {
 	timer?: ReturnType<typeof setTimeout>;
+	/** The displayed controls were verified, but a sibling is still missing. */
+	verifiedRevision?: number;
+	exhausted?: true;
 }
 interface View {
 	input: Firing;
@@ -41,6 +44,7 @@ interface View {
 	message: Reply;
 	shown?: Shown;
 	last?: string;
+	stopping?: string;
 	recovery?: Recovery;
 	pending: Promise<void>;
 	revision: number;
@@ -52,6 +56,9 @@ const clearReply = () => ({
 	embeds: [],
 	allowedMentions: { parse: [] },
 });
+function canDecide(card: ManagedCard | undefined) {
+	return card?.phase === "open" && Date.now() < card.expiresAt;
+}
 function cancelRecovery(view: View) {
 	clearTimeout(view.recovery?.timer);
 	view.recovery = undefined;
@@ -152,7 +159,8 @@ export class PrivateReplies implements InteractionModule {
 			if (view.shown?.id !== id || this.#views.get(message.id) !== view)
 				return true;
 			if (pending !== view.pending) continue;
-			if (!view.recovery) break;
+			if (!view.recovery || view.recovery.verifiedRevision === view.revision)
+				break;
 			if (checked) return true;
 			checked = true;
 			await this.#refresh(view);
@@ -164,13 +172,17 @@ export class PrivateReplies implements InteractionModule {
 			if (next) await this.#refresh(view, next);
 			return true;
 		}
+		const stopping = customId === `${id}:stop` && page.target;
+		if (stopping && view.stopping === id) return true;
 		const admission = this.#admit(view.input, page.key);
 		const request = { ...page.key, requestId: crypto.randomUUID() };
 		try {
-			if (customId === `${id}:stop` && page.target) {
-				await service.stop(admission, { ...request, target: page.target });
+			if (!admission.current()) return true;
+			if (stopping) {
+				view.stopping = id;
+				await service.stop(admission, { ...request, target: stopping });
 			} else if (
-				page.card?.phase === "open" &&
+				canDecide(page.card) &&
 				page.part === page.total - 1 &&
 				(customId === `${id}:approve` || customId === `${id}:decline`)
 			) {
@@ -181,28 +193,39 @@ export class PrivateReplies implements InteractionModule {
 			}
 		} finally {
 			await this.#refresh(view);
+			if (stopping && view.stopping === id) view.stopping = undefined;
 		}
 		return true;
 	}
 	#recover(view: View) {
 		if (!view.shown) return false;
-		if (view.recovery?.timer) return true;
-		// The last invalidation may itself have been terminal. Re-read once
-		// after the outage, then at most until the last known card expires.
-		// A Stop-only projection has no expiry, so gets just the first retry.
-		const delay = view.recovery
-			? (view.shown.page.card?.expiresAt ?? 0) - Date.now()
-			: 5_000;
-		if (delay <= 0) return false;
+		if (view.recovery) return !view.recovery.exhausted;
+		// A Stop can outlive the hold. Recheck at 5 and 15 seconds, then
+		// fence even a delayed lookup at 30. Presses never reset this budget.
 		const recovery: Recovery = {};
 		view.recovery = recovery;
-		recovery.timer = setTimeout(() => {
-			recovery.timer = undefined;
-			void view.pending.then(() => {
-				if (view.recovery === recovery) void this.#refresh(view);
-			});
-		}, delay);
-		recovery.timer.unref?.();
+		const arm = (delay: number, ...later: number[]) => {
+			recovery.timer = setTimeout(() => {
+				if (view.recovery !== recovery) return;
+				const [next, ...rest] = later;
+				if (next === undefined) {
+					// A sibling's timeout must not revoke a healthy visible Stop.
+					if (recovery.verifiedRevision === view.revision)
+						return cancelRecovery(view);
+					recovery.exhausted = true;
+					void this.#refresh(view);
+					return;
+				}
+				arm(next, ...rest);
+				const pending = view.pending;
+				void pending.then(() => {
+					if (view.recovery === recovery && view.pending === pending)
+						void this.#refresh(view);
+				});
+			}, delay);
+			recovery.timer.unref?.();
+		};
+		arm(5_000, 10_000, 15_000);
 		return true;
 	}
 	#refresh(view: View, desired?: Page) {
@@ -223,8 +246,14 @@ export class PrivateReplies implements InteractionModule {
 				const order = view.refs.filter((key) => key !== focus);
 				if (focus) order.push(focus);
 				const parts = new Map<ManagedRef, Page[]>();
+				let missingSibling = false;
 				for (const key of order) {
+					if (view.recovery?.exhausted) break;
 					const admission = this.#admit(view.input, key);
+					if (!admission.current()) {
+						parts.clear();
+						break;
+					}
 					let card: ManagedCard | undefined;
 					let target: string | undefined;
 					try {
@@ -239,12 +268,21 @@ export class PrivateReplies implements InteractionModule {
 							(card.generation !== key.generation || card.ref !== key.ref)
 						)
 							continue;
+						if (card?.phase === "open" && !canDecide(card)) card = undefined;
 						target = card
 							? card.target
 							: (await this.#service?.control(admission, key))?.target;
 					} catch {
 						if (!current()) return;
-						if (admission.current() && this.#recover(view)) return;
+						if (admission.current()) {
+							// Retry the visible operation even if a sibling is still down.
+							// Never reuse that sibling's previous projection.
+							if (view.recovery && key !== focus) {
+								missingSibling = true;
+								continue;
+							}
+							if (this.#recover(view)) return;
+						}
 						parts.clear();
 						break;
 					}
@@ -272,7 +310,6 @@ export class PrivateReplies implements InteractionModule {
 					);
 				}
 				if (!current()) return;
-				cancelRecovery(view);
 				const pages = view.refs.flatMap((key) => parts.get(key) ?? []);
 				const i = wanted
 					? pages.findIndex(
@@ -280,7 +317,7 @@ export class PrivateReplies implements InteractionModule {
 						)
 					: 0;
 				const page = pages[i];
-				const live = pages.some((p) => p.card?.phase === "open" || p.target);
+				const live = pages.some((p) => canDecide(p.card) || p.target);
 				if (!page) {
 					if (view.shown) await view.message.edit(clearReply());
 					retire();
@@ -305,13 +342,34 @@ export class PrivateReplies implements InteractionModule {
 				const fingerprint = JSON.stringify(body);
 				if (view.last !== fingerprint) {
 					editing = true;
-					await view.message.edit(body);
+					try {
+						await view.message.edit(body);
+					} catch (error) {
+						// Only this Stop is identical on both possible displays. Force
+						// a fresh proof and successful edit before accepting a press.
+						if (
+							bound() &&
+							page.target &&
+							old?.id === shown.id &&
+							this.#admit(view.input, page.key).current() &&
+							this.#recover(view)
+						) {
+							view.last = undefined;
+							return;
+						}
+						throw error;
+					}
 				}
 				// A queued revision must start from the page the edit actually put on screen.
-				if (!bound()) return;
+				if (!bound() || view.recovery?.exhausted) return;
 				view.last = fingerprint;
 				view.shown = shown;
-				if (!live) retire();
+				// A terminal page can still lead to a live sibling. Keep the
+				// same retry budget until the missing pages are accounted for.
+				if (missingSibling && view.recovery) {
+					if (live) view.recovery.verifiedRevision = revision;
+				} else if (live) cancelRecovery(view);
+				else retire();
 			})
 			.catch(async () => {
 				if (!bound()) return;
@@ -350,7 +408,7 @@ function render(
 		style,
 	});
 	if (previous && live) controls.push(button("previous", "←"));
-	if (card?.phase === "open" && page.part === page.total - 1) {
+	if (canDecide(card) && page.part === page.total - 1) {
 		controls.push(button("approve", labels.cardRunLabel, ButtonStyle.Success));
 		controls.push(
 			button("decline", labels.cardCancelLabel, ButtonStyle.Danger),

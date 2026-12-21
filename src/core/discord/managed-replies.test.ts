@@ -456,6 +456,210 @@ test("only the final part offers a decision, including after a failed page looku
 	]);
 });
 
+async function outage(h: ReturnType<typeof fixture>) {
+	h.publish();
+	await settle();
+	jest.advanceTimersByTime(6_000);
+	await settle();
+}
+
+for (const projection of ["control", "queued", "dispatched"] as const) {
+	for (const wake of ["press", "timer"]) {
+		test(`${projection} Stop survives six seconds offline; ${wake} restores only the same Stop`, async () => {
+			jest.useFakeTimers();
+			const a = card("a");
+			const h = fixture(a);
+			const read = h.port.read;
+			h.port.read = async () => undefined;
+			h.port.control = async () => a.target;
+			await h.post();
+			const stop = h.button("stop");
+			if (projection === "control") h.port.control = unavailable;
+			else {
+				a.phase = projection;
+				a.expiresAt = Date.now() - 1;
+				h.port.read = read;
+				h.publish();
+				await settle();
+				expect(h.button("stop")).toBe(stop);
+				h.port.read = unavailable;
+			}
+			await outage(h);
+			if (projection === "control") h.port.control = async () => a.target;
+			else h.port.read = read;
+			if (wake === "timer") {
+				const reads = h.reads.length;
+				jest.advanceTimersByTime(9_000);
+				await settle();
+				expect(h.reads.length).toBeGreaterThan(reads);
+				expect(jest.getTimerCount()).toBe(0);
+			}
+			expect(h.calls).toEqual([]);
+			await Promise.all([h.click(stop), h.click(stop)]);
+			await h.click(stop);
+			expect(h.calls).toEqual([
+				{ ref: "a", generation: a.generation, action: "stop:a" },
+			]);
+			expect(h.edits.at(-1)?.components).toEqual([]);
+			expect(jest.getTimerCount()).toBe(0);
+		});
+	}
+}
+
+for (const applied of [true, false]) {
+	test(`a lost same-Stop edit response (applied=${applied}) never reopens the decision`, async () => {
+		jest.useFakeTimers();
+		const a = card("a");
+		const h = fixture(a);
+		await h.post();
+		const approve = h.button("approve");
+		const decline = h.button("decline");
+		const stop = h.button("stop");
+		const edit = h.port.edit;
+		h.port.edit = async (body) => {
+			h.port.edit = edit;
+			if (applied) await edit(body);
+			throw fault;
+		};
+		a.phase = "queued";
+		h.publish();
+		await settle();
+		await h.click(approve);
+		await h.click(decline);
+		expect(h.button("stop")).toBe(stop);
+		await h.click(stop);
+		expect(h.calls.map((c) => c.action)).toEqual(["stop:a"]);
+		expect(jest.getTimerCount()).toBe(0);
+	});
+}
+
+for (const action of ["approve", "stop"]) {
+	test(`a failing sibling cannot block a fresh ${action} on the visible operation`, async () => {
+		const h = fixture(card("a"), card("b"));
+		await h.post();
+		const id = h.button(action);
+		const read = h.port.read;
+		h.port.read = (ref) => (ref === "b" ? unavailable() : read(ref));
+		h.publish();
+		await settle();
+		await h.click(id);
+		expect(h.calls).toEqual([
+			{
+				ref: "a",
+				generation: "generation:a",
+				action: action === "stop" ? "stop:a" : action,
+			},
+		]);
+	});
+}
+
+for (const terminal of [true, false]) {
+	test(`a sibling's Stop returns without another event (terminal focus=${terminal})`, async () => {
+		jest.useFakeTimers();
+		const h = fixture(card("a"), card("b"));
+		await h.post();
+		if (terminal) await h.click(h.button("decline"));
+		const read = h.port.read;
+		h.port.read = (ref) => (ref === "b" ? unavailable() : read(ref));
+		await outage(h);
+		h.port.read = read;
+		jest.advanceTimersByTime(9_000);
+		await settle();
+		await h.click(h.button("next"));
+		const stop = h.button("stop");
+		await Promise.all([h.click(stop), h.click(stop)]);
+		expect(h.calls.filter((c) => c.ref === "b")).toEqual([
+			{ ref: "b", generation: "generation:b", action: "stop:b" },
+		]);
+		expect(jest.getTimerCount()).toBe(0);
+	});
+}
+
+test("a delayed open snapshot does not renew either answer past expiry", async () => {
+	jest.useFakeTimers();
+	const a = card("a");
+	a.expiresAt = Date.now() + 7_000;
+	const h = fixture(a);
+	await h.post();
+	const approve = h.button("approve");
+	const decline = h.button("decline");
+	h.port.read = unavailable;
+	await outage(h);
+	const pending = Promise.withResolvers<ManagedCard>();
+	h.port.read = () => pending.promise;
+	const click = h.click(approve);
+	await settle();
+	jest.advanceTimersByTime(2_000);
+	pending.resolve(a);
+	await click;
+	await h.click(decline);
+	expect(h.calls).toEqual([]);
+	expect(jest.getTimerCount()).toBe(0);
+});
+
+for (const end of ["closed", "revoked", "finished", "replaced", "timeout"]) {
+	test(`a delayed control cannot restore the old Stop after ${end}`, async () => {
+		jest.useFakeTimers();
+		const h = fixture(card("a"));
+		h.port.read = async () => undefined;
+		h.port.control = async () => "target";
+		await h.post();
+		const stop = h.button("stop");
+		h.port.control = unavailable;
+		await outage(h);
+		const delayed = Promise.withResolvers<string>();
+		h.port.control = () => delayed.promise;
+		const press = h.click(stop);
+		await settle();
+		expect(h.reads).toHaveLength(4);
+		if (end === "revoked") h.port.active = false;
+		if (end === "timeout") jest.advanceTimersByTime(60_000);
+		const closing = end === "closed" && h.close();
+		if (end === "finished" || end === "replaced") {
+			h.port.control = async () => (end === "finished" ? undefined : "new");
+			h.publish();
+		}
+		delayed.resolve("target");
+		await Promise.all([press, closing]);
+		h.port.active = true;
+		h.port.control = async () => "target";
+		h.publish();
+		await h.click(stop);
+		await settle();
+		expect(h.calls).toEqual([]);
+		expect(jest.getTimerCount()).toBe(0);
+		if (end === "closed") expect(h.edits).toHaveLength(1);
+		else if (end === "replaced") expect(h.button("stop")).not.toBe(stop);
+		else expect(h.edits.at(-1)?.components).toEqual([]);
+	});
+}
+
+test("persistent control failure uses a finite budget even under repeated invalidations", async () => {
+	jest.useFakeTimers();
+	const h = fixture(card("a"));
+	h.port.read = async () => undefined;
+	h.port.control = async () => "target";
+	await h.post();
+	const stop = h.button("stop");
+	h.port.control = unavailable;
+	await outage(h);
+	expect(jest.getTimerCount()).toBe(1);
+	for (let i = 0; i < 6; i++) {
+		h.publish();
+		await h.click(stop);
+		jest.advanceTimersByTime(5_000);
+		await settle();
+	}
+	expect(jest.getTimerCount()).toBe(0);
+	expect(h.edits.at(-1)?.components).toEqual([]);
+	const count = h.reads.length;
+	h.port.control = async () => "target";
+	h.publish();
+	await h.click(stop);
+	expect(h.reads).toHaveLength(count);
+	expect(h.calls).toEqual([]);
+});
+
 test("no delayed first display, even when a handoff arrives after close", async () => {
 	const h = fixture(card("a"));
 	const read = h.port.read;

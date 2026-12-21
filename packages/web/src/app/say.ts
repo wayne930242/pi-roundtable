@@ -69,7 +69,8 @@ export async function say(
 		);
 	const actor = who.actor;
 	const send = async () => {
-		if (check) await check();
+		if (check && !except?.relinked) await check();
+		if (except?.relinked) return;
 		const message = await surface.publish(
 			{
 				room,
@@ -83,6 +84,8 @@ export async function say(
 		);
 		uploads.use(files.map((file) => file.id));
 		await stored?.(message);
+		// The message and its files already exist. Do not start a new turn.
+		if (except?.relinked) return;
 		const inbound: InboundMessage = {
 			channel: room,
 			messageId: coreMessageId(message.id),

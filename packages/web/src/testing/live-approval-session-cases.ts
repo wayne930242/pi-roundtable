@@ -69,6 +69,7 @@ async function open(login: Login) {
 	const { data } = accepted;
 	const ready = Promise.withResolvers<void>();
 	const sent: ServerFrame[] = [];
+	const closed: number[] = [];
 	const socket: RouteSocket<AppSocket> = {
 		data,
 		send: (message) => {
@@ -78,6 +79,7 @@ async function open(login: Login) {
 			return "sent";
 		},
 		close: (code) => {
+			closed.push(code ?? 1000);
 			route.close?.(socket, code ?? 1000, "");
 			ready.reject(new Error("socket closed before ready"));
 		},
@@ -96,6 +98,7 @@ async function open(login: Login) {
 	);
 	return {
 		sent,
+		closed,
 		confirm() {
 			const result = prompts.confirm("Send?", "Note");
 			const frame = sent.at(-1);
@@ -107,7 +110,7 @@ async function open(login: Login) {
 					socket,
 					JSON.stringify({ type: "approval", prompt, approved: true }),
 				);
-			return { prompt, press, result };
+			return { prompt, press, result, room: () => desk.roomOf(prompt) };
 		},
 		check: () => authenticator.recheck(data),
 		visit: async () => {
@@ -206,16 +209,24 @@ export function liveApprovalSessionCases(signIn: SignIn) {
 					login.at(login.idle + HOUR - 1);
 				else login.at(login.idle - 1);
 				const card = connection.confirm();
+				const before = [...connection.sent];
 				// The socket rechecks once, then the live guard checks three times.
 				remaining = 4;
 				await card.press();
 				expect(remaining).toBe(0);
 				if (loss === "shorter idle policy")
 					expect(await connection.check()).toMatchObject({ status: 401 });
-				expect(connection.sent.at(-1)).toMatchObject({
-					type: "refused",
-					prompt: card.prompt,
-				});
+				if (loss === "principal") {
+					// A terminal socket must not even receive a refusal for the old prompt.
+					expect(connection.closed).toEqual([4401]);
+					expect(connection.sent).toEqual(before);
+					expect(card.room()).toBe("app:agent.guide");
+				} else {
+					expect(connection.sent.at(-1)).toMatchObject({
+						type: "refused",
+						prompt: card.prompt,
+					});
+				}
 				expect(connection.sent.some((f) => f.type === "prompt_closed")).toBe(
 					false,
 				);

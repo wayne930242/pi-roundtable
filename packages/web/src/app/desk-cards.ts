@@ -50,20 +50,31 @@ export function answerOf(ended: Ended): CardAnswer | undefined {
 	return undefined;
 }
 
-/** Never reinterpret a Yes that crossed grace as a late approval. */
-export async function immediateApproval(
+/** Do not reinterpret an in-flight choice as a late answer after grace. */
+export async function checkedDecision(
 	open: Open,
-	check: NonNullable<Open["admitNow"]>,
+	approved: boolean,
 	by: Answerer,
 	current: () => boolean,
 ): Promise<RefusalCode | undefined> {
+	const { frame, admitNow, guardDecision } = open;
+	const valid = () => current() && open.frame === frame;
+	let accepted = false;
+	const commit = () => {
+		if (!valid()) return;
+		open.end({ type: "approval", approved }, by);
+		accepted = true;
+	};
 	try {
-		if ((await check(approvedBy(by))) !== true) return "forbidden";
+		if (admitNow && (await admitNow(approvedBy(by))) !== true)
+			return "forbidden";
+		if (!valid()) return "unknown_prompt";
+		if (guardDecision) await guardDecision(approvedBy(by), commit);
+		else commit();
 	} catch {
-		return "forbidden";
+		if (!accepted) return "forbidden";
 	}
-	if (!current() || open.admitNow !== check) return "unknown_prompt";
-	open.end({ type: "approval", approved: true }, by);
+	if (!accepted) return valid() ? "forbidden" : "unknown_prompt";
 }
 
 /** Do not write a receipt until this particular press has been admitted. */

@@ -17,7 +17,7 @@ import { changeQueued } from "./queued-frames.ts";
 import { captureMembership } from "./room-delivery.ts";
 import { say } from "./say.ts";
 import { acceptSocket } from "./socket-accept.ts";
-import { answerCard, capturePress, cardLogin } from "./socket-cards.ts";
+import { answerCard, capturePress, cardPressLogin } from "./socket-cards.ts";
 import {
 	armExpiry,
 	MAX_FRAME_BYTES,
@@ -91,6 +91,7 @@ export class SocketRoute {
 				);
 		}, this.#options.recheckMs ?? RECHECK_MS);
 		this.#begin(connection).catch((error: unknown) => {
+			if (connection.relinked) return;
 			connection.taskStatus?.stop();
 			connection.approvals?.stop();
 			this.#options.logger.warn({ err: error }, "an app socket did not start");
@@ -105,12 +106,12 @@ export class SocketRoute {
 	async #begin(connection: AppSocket): Promise<void> {
 		const { sockets, uploads, characterOf } = this.#options;
 		const who = await this.#state(connection, { announce: false });
-		if (!who) return;
+		if (!who || connection.relinked) return;
 		const character = await characterOf?.(connection.principal.id);
 		// A gate change during character lookup can start or replace a subscription.
 		const stream = connection.taskStatus;
 		while (stream?.pending) await stream.pending;
-		if (stream?.stopped()) return;
+		if (connection.relinked || stream?.stopped()) return;
 		const owed = this.#steps.get(connection) ?? [];
 		this.#owed.set(connection, owed.map((step) => step.id).join(","));
 		sockets.deliver(
@@ -140,8 +141,7 @@ export class SocketRoute {
 					"an app socket was not given its notices",
 				),
 			);
-		if (connection.gated) return;
-		this.#replay(connection);
+		if (!connection.relinked && !connection.gated) this.#replay(connection);
 	}
 
 	/** Sends a socket the open cards it may have and the table of who is busy, and starts its live frames. */
@@ -175,16 +175,14 @@ export class SocketRoute {
 		options: { announce: boolean } = { announce: true },
 	): Promise<Answerer | undefined> {
 		const { authenticator, sockets, gate } = this.#options;
-		const visitor = await recheckSocket(connection, authenticator);
-		if (!visitor) return undefined;
+		const { tier, speakerId } = connection;
+		const roles = connection.roles.join("\n");
+		const admitted = await recheckSocket(connection, authenticator, sockets);
+		if (!admitted || connection.relinked) return;
 		const changed =
-			connection.tier !== visitor.tier ||
-			connection.speakerId !== visitor.speakerId ||
-			connection.roles.join("\n") !== visitor.roles.join("\n");
-		connection.tier = visitor.tier;
-		connection.roles = visitor.roles;
-		connection.speakerId = visitor.speakerId;
-		connection.principal.name = visitor.principal.displayName;
+			tier !== connection.tier ||
+			speakerId !== connection.speakerId ||
+			roles !== connection.roles.join("\n");
 		// A page the person may not show is not shown: a focus on an agent room is the owners'.
 		if (
 			connection.focus !== undefined &&
@@ -192,6 +190,7 @@ export class SocketRoute {
 		)
 			connection.focus = undefined;
 		const steps = await gate.required(viewerOfSocket(connection));
+		if (connection.relinked) return;
 		this.#steps.set(connection, steps);
 		connection.gated = steps.length > 0;
 		connection.approvals?.sync();
@@ -199,7 +198,7 @@ export class SocketRoute {
 		const stream = connection.taskStatus;
 		stream?.sync();
 		while (stream?.pending) await stream.pending;
-		if (stream?.stopped()) return undefined;
+		if (connection.relinked || stream?.stopped()) return;
 		// Until ready reports the latest steps, no gate frame may overtake it.
 		if (options.announce && connection.started) {
 			const current = this.#steps.get(connection) ?? [];
@@ -263,6 +262,7 @@ export class SocketRoute {
 		raw: string | Uint8Array,
 	): Promise<void> {
 		const connection = socket.data;
+		if (connection.relinked) return;
 		const frame = parseClientFrame(raw);
 		if (!frame) {
 			this.#refuse(connection, "bad_frame");
@@ -295,6 +295,7 @@ export class SocketRoute {
 		const press = capturePress(this.#options.desk, frame);
 		const membership = captureMembership(connection, frame);
 		const who = await this.#state(connection);
+		if (connection.relinked) return;
 		const current = membership?.(!!who && !connection.gated);
 		if (!who) {
 			this.#refuse(
@@ -341,7 +342,13 @@ export class SocketRoute {
 					await this.#plugged(connection, "hostStop", frame);
 					return;
 				}
-				refused = await stopRoom(rooms, conversations, who, frame.room);
+				refused = await stopRoom(
+					rooms,
+					conversations,
+					who,
+					frame.room,
+					connection,
+				);
 				break;
 			}
 			case "block_answer":
@@ -349,11 +356,7 @@ export class SocketRoute {
 				return;
 			case "edit_queued":
 			case "cancel_queued":
-				refused = await changeQueued(frame, who, {
-					rooms,
-					surface: this.#options.surface,
-					conversations,
-				});
+				refused = await changeQueued(frame, who, this.#options, connection);
 				break;
 			case "approval":
 			case "approval_stop":
@@ -364,7 +367,7 @@ export class SocketRoute {
 					this.#options,
 					who,
 					frame,
-					cardLogin(connection),
+					cardPressLogin(connection, this.#options.sockets),
 					press,
 				);
 				break;
@@ -429,6 +432,7 @@ export class SocketRoute {
 			who,
 			(key, text, stored, check) =>
 				say(this.#options, key, who, text, [], connection, stored, check),
+			connection,
 		);
 		this.#options.sockets.deliver(
 			outcome.ok

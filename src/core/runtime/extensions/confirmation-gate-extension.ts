@@ -30,8 +30,23 @@ function guardedConfirm(
 			if (!check) throw new ReservationDenied();
 			const approverIds = options?.approvers && [...options.approvers];
 			let pending = false;
+			// A late Yes is released inside its claim, before its card can close.
+			let settled = false;
 			let approver: ApprovedBy | undefined;
 			let prompt: string | undefined;
+			const waiting = () =>
+				!settled && !pending && !signal?.aborted && cards === slot.cards;
+			const guardDecision = async (
+				by: ApprovedBy | undefined,
+				commit: () => void,
+			) => {
+				if (!namedApprover({ approverIds }, by)) return;
+				const late = pending;
+				await check.claim(by?.principalId, () => {
+					if (!options?.supersede?.aborted && (late ? pending : waiting()))
+						commit();
+				});
+			};
 			const guarded: PromptWait | undefined = wait && {
 				...wait,
 				late(reply) {
@@ -53,9 +68,14 @@ function guardedConfirm(
 						options?.supersede?.aborted
 					)
 						return;
-					// No await between the last check and recording the one-shot release.
-					pending = false;
-					return wait.late(answer);
+					let text: string | undefined;
+					await guardDecision(by, () => {
+						if (!pending || (current && current() !== true)) return;
+						pending = false;
+						settled = true;
+						text = wait.late(answer);
+					});
+					return text;
 				},
 			};
 			const answer = await cards.confirm(
@@ -74,12 +94,11 @@ function guardedConfirm(
 						return (
 							namedApprover({ approverIds }, by) &&
 							(await check.admits(by?.principalId)) &&
-							!pending &&
-							!signal?.aborted &&
-							!options?.supersede?.aborted &&
-							cards === slot.cards
+							waiting() &&
+							!options?.supersede?.aborted
 						);
 					},
+					guardDecision,
 					approvedBy(by) {
 						approver = { ...by };
 					},

@@ -17,6 +17,7 @@ import type { SessionTool } from "../../domain/sessions.ts";
 import type { Speaker } from "../../identity/speakers.ts";
 import type { Prompts } from "../../interactions/prompts.ts";
 import { silentLogger } from "../../kernel/log.ts";
+import type { Autonomy } from "../../modes/autonomy.ts";
 import type { ConversationModes } from "../../modes/conversation-modes.ts";
 import type {
 	AgentTools,
@@ -149,6 +150,7 @@ function plugins(
 /** What a test host is made of; see `runnerHost`. */
 export interface RunnerHostOptions {
 	agentTools: AgentTools;
+	autonomy?: Autonomy;
 	runner?: FakeRunner;
 	steps: FauxResponseStep[];
 	prompts?: Prompts;
@@ -213,6 +215,7 @@ export async function runnerHost(options: RunnerHostOptions) {
 			model: { provider: "faux", id: "faux-1" },
 			thinking: "off",
 			judgeThreshold: 0.6,
+			...(options.autonomy ? { autonomy: options.autonomy } : {}),
 			agents,
 		},
 		async () => options.confirmations ?? held,

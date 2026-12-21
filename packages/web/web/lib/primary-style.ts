@@ -99,7 +99,60 @@ export function installPrimaryStyle() {
 .task-heading time { white-space: nowrap; font-size: var(--text-xs); }
 .task-title, .task-status .task-detail { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-title strong { color: var(--text); font-size: var(--text-base); }
-[data-connector-request] .task-title { white-space: normal; overflow-wrap: anywhere; }
+[data-connector-request] {
+	--form-ink: light-dark(#274779, #c4d6ff);
+	--form-edge: light-dark(#57709a, #84a1cd);
+	display: grid;
+	gap: 14px;
+	margin-block: 10px;
+	padding: 16px 22px;
+	border: 1px solid light-dark(#a1b4ce, #485f88);
+	border-radius: 16px;
+	background: linear-gradient(light-dark(#edf3ff, #202e4c), var(--surface));
+	color: var(--text);
+	font-size: 15px;
+	overflow-wrap: anywhere;
+	overflow-anchor: none;
+}
+[data-connector-request] :is(.request-heading, .request-context, .request-footer, time, a) {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+[data-connector-request] > div { flex-wrap: wrap; gap: 10px; }
+[data-connector-request] svg { flex: none; }
+[data-connector-request] .request-heading svg {
+	box-sizing: content-box;
+	padding: 6px;
+	border-radius: 9px;
+	background: light-dark(#dce8fc, #2b3d61);
+	color: var(--form-ink);
+}
+[data-connector-request] strong { flex: 1; min-width: 6em; font-size: 17px; }
+[data-connector-request] .request-heading span { margin-inline-start: auto; color: var(--form-ink); font-size: 13px; }
+[data-connector-request] .request-context { gap: 4px 1em; }
+[data-connector-request] .request-footer { margin-top: 8px; }
+[data-connector-request] time { color: var(--muted); font-size: 13px; }
+[data-connector-request] a {
+	margin-inline-start: auto;
+	justify-content: center;
+	min-height: 44px;
+	min-width: min(134px, 100%);
+	padding: 6px 14px;
+	border: 1px solid var(--form-edge);
+	border-radius: 10px;
+	background: light-dark(#e1ecff, #213251);
+	color: var(--form-ink);
+	font-weight: 600;
+	text-decoration: none;
+}
+[data-connector-request] a:hover { border-color: currentColor; text-decoration: underline; }
+[data-connector-request] a:focus-visible { outline: 2px solid var(--form-ink); outline-offset: 3px; }
+@media (max-width: 719px) {
+	[data-connector-request] { margin-block: 7px; padding: 16px; }
+	[data-connector-request] .request-footer { margin-top: 0; row-gap: 18px; }
+	[data-connector-request] time { flex-basis: 100%; }
+}
 .task-status .task-state { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--accent-ink); vertical-align: bottom; }
 .task-status[data-status="done"] .task-state { color: var(--success); }
 .task-status[data-status="blocked"] .task-state { color: var(--danger); }

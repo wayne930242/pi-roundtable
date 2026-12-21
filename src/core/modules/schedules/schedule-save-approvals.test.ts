@@ -15,6 +15,7 @@ import { useTestLocale } from "../../testing/locale.ts";
 import { ada, press, required } from "../../testing/managed-fixture.ts";
 import { policySession } from "../../testing/managed-policy-session.ts";
 import { fakePrechecks, fakeScriptRunner } from "../../testing/prechecks.ts";
+import { firingScope } from "./precheck-scope.ts";
 import { precheckScriptHoldRule } from "./precheck-tools.ts";
 import { withScheduleSaves } from "./schedule-save-approvals.ts";
 import { PgScheduleStore } from "./schedule-store.ts";
@@ -134,6 +135,7 @@ async function setup(update = false, code = script) {
 	return {
 		...f,
 		settings: state,
+		holds,
 		runner,
 		rows: () => store.forChannel(f.channel),
 		id: typeof input.id === "number" ? input.id : undefined,
@@ -183,10 +185,36 @@ describeDb("the saved precheck is not a one-call release", () => {
 		const rows = await f.rows();
 		expect(rows).toHaveLength(1);
 		expect(rows[0]?.precheckScript).toBe(script);
-		expect(rows[0]?.precheckTools).toEqual([
-			{ server: "desk", tool: "send", held: "Send mail" },
-			{ server: "archive", tool: "read" },
+		const tools = required(rows[0]?.precheckTools);
+		expect(tools).toEqual([
+			{
+				server: "desk",
+				tool: "send",
+				held: "Send mail",
+				scope: [expect.any(String), expect.any(String)],
+			},
+			{ server: "archive", tool: "read", scope: [expect.any(String)] },
 		]);
+		let refused = false;
+		const scope = firingScope({
+			tools,
+			legacy: false,
+			runner: f.runner,
+			holds: () => f.holds,
+			current: async () => true,
+			signal: new AbortController().signal,
+			deny: () => {
+				refused = true;
+			},
+			denied: () => refused,
+		});
+		expect(
+			await scope.allow("desk", "send", { to: "Ada" }, f.settings.provider),
+		).toBe(true);
+		expect(
+			await scope.allow("archive", "read", { days: 2 }, f.settings.provider),
+		).toBe(false);
+		expect(refused).toBe(true);
 	});
 	for (const change of [
 		"provider",

@@ -91,8 +91,10 @@ export class HostPagesService implements HostPages {
 		viewer: Viewer,
 		id: string,
 		press: { action: string; input?: FormValues },
+		connection?: AppSocket,
 	): Promise<PageOutcome> {
 		const page = await this.visible(viewer, id);
+		if (connection?.relinked) return { refused: "forbidden" };
 		if (!page?.act) return { refused: "unknown" };
 		let result: ActionResult;
 		try {

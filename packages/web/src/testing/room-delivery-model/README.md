@@ -8,9 +8,9 @@ If B loses access, the server removes the subscription and tells B's page to ref
 
 Each socket now has a [queue per room](../../app/room-delivery.ts).
 Leaving a room cancels that subscription's unfinished work, even if the same socket subscribes again before a card finishes rendering.
-A new subscription still gets [open prompts and current activity](../../host/frames.ts#L140) once authorized.
-The permission memo still uses the principal and room as its key.
-Two sockets for one principal can share a grant without sharing a queue.
+A new subscription still gets [open prompts and current activity](../../host/frames.ts#L167) once authorized.
+Each socket now has its own [room grants](../../host/room-grants.ts), even when two logins report identical roles for the same principal.
+The [login tests](../../host/room-grants.test.ts) cover the cases outside this model: concurrent requests, a second sign-in and changes to the viewer while a check or card render is pending.
 
 ## Run the checks
 
@@ -81,7 +81,7 @@ The 15 passing controls were four checks settled before publication, two early d
 
 A room broadcast and the direct revocation notice both use `room_changed`.
 The replay distinguishes a send addressed directly to the socket from a send to the room audience and checks both paths.
-In all ten denial cases the server [removes membership](../../host/access.ts#L201) before [notifying the socket directly](../../host/host-app.ts#L84) exactly once.
+In all ten denial cases the server [removes membership](../../host/access.ts#L214) before [notifying the socket directly](../../host/host-app.ts#L84) exactly once.
 The other 16 cases have no direct notice.
 The model's `emitted` includes only room-audience sends, including the host's `room_changed` broadcast.
 
@@ -89,19 +89,19 @@ The model's `emitted` includes only room-audience sends, including the host's `r
 
 | Rule | What must hold |
 | --- | --- |
-| `VetoNow` | [Invalidation](../../host/access.ts#L221) makes the previous read grant unusable in the same turn. |
-| `LatestWins` | Only the [current lookup](../../host/access.ts#L138) can populate the memo. An older answer cannot release or cancel a newer [hold](../../app/room-delivery.ts#L33). |
-| `GrantedAtSend` | Every room frame in a batch has a live, readable subscription [at send time](../../app/sockets.ts#L187), including after asynchronous buttons. |
-| `NoRevival` | [Unsubscribe](../../host/frames.ts#L171) and [disconnect](../../app/sockets.ts#L87) cancel old work. A new subscription cannot inherit it. |
+| `VetoNow` | [Invalidation](../../host/access.ts#L256) makes the previous read grant unusable in the same turn. |
+| `LatestWins` | Only the [current lookup](../../host/room-grants.ts#L85) can populate the memo. An older answer cannot release or cancel a newer [hold](../../app/room-delivery.ts#L35). |
+| `GrantedAtSend` | Every room frame in a batch has a live, readable subscription [at send time](../../app/sockets.ts#L232), including after asynchronous buttons. |
+| `NoRevival` | [Unsubscribe](../../host/frames.ts#L182) and [disconnect](../../app/sockets.ts#L121) cancel old work. A new subscription cannot inherit it. |
 | `HostOrder`, `HostDrained` | Each subscription receives host frames in publication order, once each. An authorized original reader has the whole sequence when delivery work drains. |
 | `DeskOrder`, `DeskDrained` | A prompt precedes its close notice. Both reach an authorized reader once, even if held through a replacement check. |
 
 `Card` and `Post` follow successful storage, not the start of a write.
 The old room chain awaited each target's access and buttons in turn before broadcasting the next frame.
-Now [card publication](../../host/rooms-service.ts#L301) uses the stored version returned by the write and [queues a render per subscription](../../app/sockets.ts#L121).
+Now [card publication](../../host/rooms-service.ts#L301) uses the stored version returned by the write and [queues a render per subscription](../../app/sockets.ts#L156).
 `Begin` and `Finish` separate the two sides of that render.
 `TailFrame` represents the following message or change notice.
-Each [host queue](../../app/room-delivery.ts#L67) waits only for its own render and grant.
+Each [host queue](../../app/room-delivery.ts#L87) waits only for its own render and grant.
 The [desk](../../app/app.ts#L181) sends prompts independently; the rules do not order the two streams against each other.
 
 `Refresh` models `accessChanged`, `Changed` models `changed(room)` with a room broadcast, and `Replace` invalidates B's first lookup again.

@@ -584,6 +584,37 @@ describeDb("task status in the coordinator chat", () => {
 	}
 });
 
+describeDb("socket identity on a real host", () => {
+	for (const ledger of [false, true]) {
+		test(`ledger=${ledger}: a relink requires a fresh upgrade before another write`, async () => {
+			const app = await boot({ ledger });
+			try {
+				const first = await app.ready();
+				app.actor.subject = "other";
+				const room = "app:agent.guide";
+				const note = { type: "send", mode: "note", room, text: "hello" };
+				first.send({ ...note, id: "old" });
+				await until(
+					async () => first.closed ?? first.frames.find(ofType("accepted")),
+				);
+				expect(first.frames.filter(ofType("accepted"))).toEqual([]);
+				expect(first.closed?.code).toBe(4401);
+				expect(app.watches.size).toBe(0);
+				const fresh = await app.connect();
+				const other = principal("other");
+				expect((await fresh.take(ofType("ready"))).principal).toBe(other);
+				expect(app.watches.size).toBe(ledger ? 1 : 0);
+				fresh.send({ ...note, id: "new" });
+				const accepted = await fresh.take(ofType("accepted"));
+				expect(accepted.message.principalId).toBe(other);
+			} finally {
+				await app.reset();
+				await app.stop();
+			}
+		});
+	}
+});
+
 describeDb("hosts without a task workspace", () => {
 	test("without a ledger, repeated gate checks during character lookup never overtake ready", async () => {
 		const app = await boot({ ledger: false });

@@ -51,16 +51,17 @@ export async function actInRoom(
 		card?: string;
 		input?: Readonly<Record<string, string | readonly string[]>>;
 	},
+	connection?: AppSocket,
 ): Promise<ActOutcome> {
 	const found = hostRoomOf(ctx, room);
 	if (!found) return { refused: "unknown" };
 	const access = await ctx.access.of(viewer, room);
 	if (!access) return { refused: "unknown" };
-	if (!access.act) return { refused: "forbidden" };
+	if (!access.act || connection?.relinked) return { refused: "forbidden" };
 	let offered: readonly HostAction[];
 	if (press.card !== undefined) {
 		const card = await ctx.cards.get(room, press.card);
-		if (!card) return { refused: "unknown" };
+		if (!card || connection?.relinked) return { refused: "unknown" };
 		offered = await buttonsFor(viewer, found, access, card);
 	} else {
 		const header = await found.kind
@@ -75,7 +76,7 @@ export async function actInRoom(
 		offered = header?.actions ?? [];
 	}
 	const button = offered.find((one) => one.id === press.action);
-	if (!button) return { refused: "forbidden" };
+	if (!button || connection?.relinked) return { refused: "forbidden" };
 	if (!found.kind.act) return { refused: "unknown" };
 	const checked = checkInput(
 		button.form as FormSpec | undefined,
@@ -128,64 +129,87 @@ export const readAudience = (
 export function installFrames(ctx: HostContext): void {
 	const { registry } = ctx;
 
-	registry.onFrame(
-		"subscribe",
-		async ({ frame, viewer, connection, refuse }) => {
-			if (!hostRoomOf(ctx, frame.room)) return refuse("unknown_room");
-			if (
-				!connection.subscriptions.has(frame.room) &&
-				connection.subscriptions.size >= MAX_SUBSCRIPTIONS
-			)
-				return refuse("not_accepted");
-			const finish = beginRoomJoin(connection, frame.room);
-			let allowed: boolean;
-			try {
-				allowed = await ctx.access.read(viewer, asRoom(frame.room));
-			} catch (error) {
-				finish();
-				throw error;
-			}
-			if (!finish()) return;
-			if (!allowed || !ctx.access.readNow(connection, frame.room))
-				return refuse("unknown_room");
-			connection.subscriptions.add(frame.room);
-			// A card that opened before the reader came is theirs to see, once they may read the room.
-			for (const { room, frame: card } of ctx.desk.openFrames())
-				if (room === frame.room)
-					ctx.sockets.deliver(card, {
-						connection,
-						audience: { room: frame.room },
-					});
-			// So is a turn already running: a seat at the round table shows it from the first frame, not after the next change.
-			const activity = ctx.app.activityOf(asRoom(frame.room));
-			if (activity.typing)
-				ctx.sockets.deliver(
-					{ type: "activity", room: frame.room, ...activity },
-					{ connection, audience: { room: frame.room } },
-				);
-		},
-	);
+	registry.onFrame("subscribe", async ({ frame, connection, refuse }) => {
+		if (!hostRoomOf(ctx, frame.room)) return refuse("unknown_room");
+		if (
+			!connection.subscriptions.has(frame.room) &&
+			connection.subscriptions.size >= MAX_SUBSCRIPTIONS
+		)
+			return refuse("not_accepted");
+		let viewer = ctx.access.reader(connection);
+		// A verifier editing shared roles has not denied this join. Leave,
+		// disconnect and a later join can still cancel it during that wait.
+		while (!viewer && connection.roomReader?.login) {
+			const current = beginRoomJoin(connection, frame.room);
+			await connection.roomReader.login.ready;
+			if (!current()) return;
+			if (connection.gated) return refuse("gated");
+			viewer = ctx.access.reader(connection);
+		}
+		if (!viewer) return refuse("unknown_room");
+		const finish = beginRoomJoin(connection, frame.room);
+		let allowed: boolean;
+		try {
+			allowed = await ctx.access.read(viewer, asRoom(frame.room));
+		} catch (error) {
+			finish();
+			throw error;
+		}
+		if (!finish()) return;
+		if (
+			!allowed ||
+			connection.roomReader?.viewer !== viewer ||
+			!ctx.access.readNow(connection, frame.room)
+		)
+			return refuse("unknown_room");
+		connection.subscriptions.add(frame.room);
+		// A card that opened before the reader came is theirs to see, once they may read the room.
+		for (const { room, frame: card } of ctx.desk.openFrames())
+			if (room === frame.room)
+				ctx.sockets.deliver(card, {
+					connection,
+					audience: { room: frame.room },
+				});
+		// So is a turn already running: a seat at the round table shows it from the first frame, not after the next change.
+		const activity = ctx.app.activityOf(asRoom(frame.room));
+		if (activity.typing)
+			ctx.sockets.deliver(
+				{ type: "activity", room: frame.room, ...activity },
+				{ connection, audience: { room: frame.room } },
+			);
+	});
 
 	registry.onFrame("unsubscribe", async ({ frame, connection }) => {
 		// The same cleanup runs if a new subscribe overtakes this frame at login.
 		leaveRoom(connection, frame.room);
 	});
 
-	registry.onFrame("act", async ({ frame, viewer, refuse }) => {
+	registry.onFrame("act", async ({ frame, viewer, connection, refuse }) => {
 		if (frame.page !== undefined) {
-			const outcome = await ctx.pages.act(viewer, frame.page, {
-				action: frame.action,
-				...(frame.input ? { input: frame.input } : {}),
-			});
+			const outcome = await ctx.pages.act(
+				viewer,
+				frame.page,
+				{
+					action: frame.action,
+					...(frame.input ? { input: frame.input } : {}),
+				},
+				connection,
+			);
 			if ("refused" in outcome) return refuse("forbidden", frame.id);
 			if (!outcome.result.ok) return refuse("not_accepted", frame.id);
 			return;
 		}
-		const outcome = await actInRoom(ctx, viewer, frame.room ?? "", {
-			action: frame.action,
-			...(frame.card === undefined ? {} : { card: frame.card }),
-			...(frame.input ? { input: frame.input } : {}),
-		});
+		const outcome = await actInRoom(
+			ctx,
+			viewer,
+			frame.room ?? "",
+			{
+				action: frame.action,
+				...(frame.card === undefined ? {} : { card: frame.card }),
+				...(frame.input ? { input: frame.input } : {}),
+			},
+			connection,
+		);
 		if ("refused" in outcome)
 			return refuse(
 				outcome.refused === "unknown" ? "unknown_room" : "forbidden",
@@ -196,6 +220,7 @@ export function installFrames(ctx: HostContext): void {
 
 	registry.onFrame("read", async ({ frame, viewer, connection, refuse }) => {
 		const audience = await readableAudience(ctx, viewer, frame.room);
+		if (connection.relinked) return;
 		if (!audience) return refuse("unknown_room");
 		const mark = await ctx.reads.advance(
 			frame.room,
@@ -214,18 +239,21 @@ export function installFrames(ctx: HostContext): void {
 			},
 			audience,
 		);
-		void connection;
 	});
 
 	registry.onFrame("hostSend", async (context) => hostSend(ctx, context));
 
-	registry.onFrame("hostStop", async ({ frame, viewer, refuse }) => {
-		if (!hostRoomOf(ctx, frame.room)) return refuse("unknown_room");
-		const access = await ctx.access.of(viewer, frame.room);
-		if (!access) return refuse("unknown_room");
-		if (!access.send.includes("turn")) return refuse("forbidden");
-		ctx.conversations.stop(asRoom(frame.room));
-	});
+	registry.onFrame(
+		"hostStop",
+		async ({ frame, viewer, connection, refuse }) => {
+			if (!hostRoomOf(ctx, frame.room)) return refuse("unknown_room");
+			const access = await ctx.access.of(viewer, frame.room);
+			if (connection.relinked) return;
+			if (!access) return refuse("unknown_room");
+			if (!access.send.includes("turn")) return refuse("forbidden");
+			ctx.conversations.stop(asRoom(frame.room));
+		},
+	);
 }
 
 /**
@@ -259,6 +287,7 @@ async function hostSend(
 	const found = hostRoomOf(ctx, frame.room);
 	if (!found) return reject("unknown_room");
 	const access = await ctx.access.of(viewer, frame.room);
+	if (connection.relinked) return;
 	if (!access) return reject("unknown_room");
 	const mode = frame.mode ?? "turn";
 	if (!access.send.includes(mode)) return reject("forbidden");
@@ -282,6 +311,7 @@ async function hostSend(
 			);
 			return reject("not_accepted");
 		}
+		if (connection.relinked) return;
 		if (verdict !== "accepted") return reject("not_accepted");
 	}
 	const expiresAt = found.kind.retention
@@ -303,6 +333,7 @@ async function hostSend(
 		files.map((file) => file.id),
 		{ room: frame.room, ...(expiresAt === undefined ? {} : { expiresAt }) },
 	);
+	if (connection.relinked) return;
 	ctx.sockets.deliver(
 		{ type: "accepted", id: frame.id, room: frame.room, message },
 		{ connection },
@@ -325,7 +356,7 @@ async function hostSend(
 			},
 			{ room: frame.room },
 		);
-	if (mode !== "turn" || !connection.actor) return;
+	if (connection.relinked || mode !== "turn" || !connection.actor) return;
 	// The router never records a lower tier from these facts: the app is not the authority on roles.
 	const actor: ActorFacts = {
 		...connection.actor,

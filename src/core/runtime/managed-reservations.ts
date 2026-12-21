@@ -241,6 +241,35 @@ export class PersonalReservations {
 				const now = await this.#check(call, actor);
 				return now === "free" || (now === "requester" && same);
 			},
+			// A free snapshot can go stale even while its COMMIT reply is in flight.
+			// Order the synchronous card claim with both staging and publication.
+			// No writes here: losing the reply cannot undo a claim already made.
+			claim: async (principal: string | undefined, commit: () => void) => {
+				const same = principal === actor.principalId;
+				if (personal && !same) return;
+				let claimed = false;
+				try {
+					await managedTransaction(this.ports.database(), async (tx) => {
+						await lock(tx, this.session);
+						const now = await allowed(tx, this.session, call, actor, {
+							handoff: this.gate.taskHandoff,
+						});
+						if (!now || (now === "requester" && !same)) return;
+						if (
+							this.gate.reservedForAnother(
+								call.tool,
+								JSON.parse(call.input),
+								same ? actor : undefined,
+							)
+						)
+							return;
+						commit();
+						claimed = true;
+					});
+				} catch (error) {
+					if (!claimed) throw error;
+				}
+			},
 		};
 	}
 	async permitsCall(call: Match, actor: Speaker) {

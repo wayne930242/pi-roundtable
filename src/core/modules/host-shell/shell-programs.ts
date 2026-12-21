@@ -1,10 +1,18 @@
 import { assistantName } from "../../i18n/index.ts";
 import { ownPush } from "./git-push.ts";
-import { deviceTarget, type LineState, writable } from "./shell-paths.ts";
+import { effectsOf, gitEffects } from "./shell-effects.ts";
+import {
+	deviceTarget,
+	type LineState,
+	rmHeld,
+	writable,
+} from "./shell-paths.ts";
 import {
 	ghTokenPrinted,
 	gitCredentialRead,
 	type ShellPolicy,
+	secretFileRead,
+	secretPrinted,
 } from "./shell-secrets.ts";
 
 /**
@@ -13,9 +21,12 @@ import {
  * and `shell.push` (a plain `git push` the push policy holds), and cards the rest unless
  * `autonomy.yolo.allow` lists them. `shell.unreadable` is a line the rule could not read to the
  * end, so it holds what it cannot tell apart from a destructive command. `shell.secret-read` prints
- * the environment or reads a file that holds a secret.
+ * the environment or reads a file that holds a secret. Allowing `shell.query` opts in to splitting
+ * queries and `shell.major-delete` out of program classes, without approving the latter.
  */
 export const SHELL_CLASSES = Object.freeze([
+	"shell.query",
+	"shell.major-delete",
 	"shell.privilege",
 	"shell.disk",
 	"shell.power",
@@ -120,14 +131,72 @@ function rewritesRemote(arg: string): boolean {
 	);
 }
 
-/** Why a program that is held only with some arguments is, when it is; each has a single reason. */
-export function verbHeld(
+const PROGRAM_CLASS: ReadonlyMap<string, ShellClass> = new Map([
+	["sudo", "shell.privilege"],
+	["su", "shell.privilege"],
+	["doas", "shell.privilege"],
+	["dd", "shell.disk"],
+	["shutdown", "shell.power"],
+	["reboot", "shell.power"],
+	["poweroff", "shell.power"],
+	["halt", "shell.power"],
+	["kill", "shell.kill"],
+	["pkill", "shell.kill"],
+	["killall", "shell.kill"],
+]);
+
+function lateOperands(prefix: string[]): boolean {
+	return prefix.includes("xargs") || prefix.includes("find -exec");
+}
+
+/** Refine one program at a time, never a whole list or another rule's classes. */
+export function programReasons(
 	name: string,
 	args: string[],
 	prefix: string[],
 	state: LineState,
 	policy: ShellPolicy,
+	literal: boolean,
+): Held[] {
+	const held = programHold(name, args, prefix, state, policy, literal);
+	if (state.bashEffects) {
+		if (prefix.includes("command info"))
+			return held
+				? [{ reason: "looks up a command", class: "shell.query" }]
+				: [];
+		const effects = effectsOf(
+			name,
+			args,
+			state,
+			policy,
+			held,
+			lateOperands(prefix),
+		);
+		if (effects) return effects;
+	}
+	return held ? [held] : [];
+}
+
+/** The original policy, also the fallback for a program with no more specific effect. */
+function programHold(
+	name: string,
+	args: string[],
+	prefix: string[],
+	state: LineState,
+	policy: ShellPolicy,
+	literal: boolean,
 ): Held | undefined {
+	const always = PROGRAM_CLASS.get(name);
+	if (always) return { reason: name, class: always };
+	if (/^mkfs(\..+)?$/.test(name)) return { reason: name, class: "shell.disk" };
+	if (name === "rm") {
+		const reason = prefix.includes("xargs") ? "rm" : rmHeld(args, state);
+		return reason ? { reason, class: "shell.rm" } : undefined;
+	}
+	const secret =
+		secretPrinted(name, args) ??
+		secretFileRead(name, args, state, policy, literal);
+	if (secret) return secret;
 	const verbs = args.filter((a) => !a.startsWith("-"));
 	const because = (
 		held: boolean,
@@ -236,10 +305,17 @@ function gitHeld(
 	policy: ShellPolicy,
 ): Held | undefined {
 	const [globals, [verb, ...rest]] = gitCommand(args);
+	if (state.bashEffects) {
+		const effect = gitEffects(verb, rest, state, policy);
+		if (effect && !(effect.class === "shell.query" && lateOperands(prefix)))
+			return effect;
+	}
 	const credential = gitCredentialRead(verb, rest);
 	if (credential) return credential;
 	if (verb === "push") {
-		const plain = !prefix.some((w) => w.startsWith("GIT_"));
+		const plain =
+			!prefix.some((w) => w.startsWith("GIT_")) &&
+			!(state.bashEffects && lateOperands(prefix));
 		if (plain && ownPush(globals, rest, state, policy)) return undefined;
 		if (
 			rest.some(

@@ -280,13 +280,9 @@ describe("scheduler precheck behavior", () => {
 		await runScheduler(h);
 
 		expect(runner.calls).toEqual([]);
-		expect(h.runs.map((run) => run.finding)).toEqual([
-			{
-				precheck: "script",
-				error:
-					"this script was saved before its tools were recorded and calls tools that need the owner's approval (weather/forecast), so it did not run; save it again with schedule_update, so the owner can approve the tools it calls",
-			},
-		]);
+		expect(h.runs).toEqual([]);
+		expect(h.notes).toEqual([]);
+		expect(h.statuses[0]?.status).toContain("skipped: precheck approval");
 	});
 
 	test("legacy scripts run with derived tools when hold rules hold none", async () => {

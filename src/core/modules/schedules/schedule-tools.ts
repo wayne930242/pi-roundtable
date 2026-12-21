@@ -10,10 +10,8 @@ import type { ScheduleStore } from "../../plugin-api/services.ts";
 import { takeConditions } from "../../runtime/extensions/exact-conditions.ts";
 import type { ScheduleToolName } from "../../shared/schedule-tools.ts";
 import { precheckCatalog } from "./precheck-catalog.ts";
-import {
-	type PrecheckTool,
-	precheckScriptTools,
-} from "./precheck-judgments.ts";
+import type { PrecheckTool } from "./precheck-judgments.ts";
+import { precheckScript } from "./precheck-scope.ts";
 import type { PrecheckRegistry } from "./prechecks.ts";
 import {
 	describeRecurrence,
@@ -131,30 +129,6 @@ function precheckName(ctx: ScheduleToolContext, value: unknown): string {
 				: `there is no precheck "${name}"; this host registers none`,
 		);
 	return name;
-}
-
-/**
- * A precheck script the host's sandbox runs, with the tools it calls: those the hold rules hold
- * were approved by the owner through the confirmation gate before this call ran. Refused when the
- * host has no runner for scripts.
- */
-function precheckScript(
-	ctx: ScheduleToolContext,
-	value: unknown,
-): { script: string; tools: PrecheckTool[] } {
-	const runner = ctx.prechecks?.scriptRunner?.();
-	if (!runner) {
-		const names = (ctx.prechecks?.list() ?? []).map((p) => p.name);
-		throw new ScheduleError(
-			`this host runs no precheck scripts; ${names.length ? `attach a registered precheck instead: ${names.join(", ")}` : "it registers no prechecks either"}`,
-		);
-	}
-	const script = typeof value === "string" ? value : "";
-	const tools = precheckScriptTools(value, {
-		toolName: (server, tool) => runner.toolName(server, tool),
-		holds: ctx.holds?.() ?? (() => undefined),
-	});
-	return { script, tools };
 }
 
 /** The tools a script may call, the owner's approvals marked. */
@@ -344,7 +318,11 @@ export async function prepareScheduleSave(
 			? precheckName(ctx, input.precheck)
 			: undefined;
 		const script = given("precheck_script")
-			? precheckScript(ctx, input.precheck_script)
+			? await precheckScript(ctx, input.precheck_script, {
+					channel: ctx.channel,
+					target: ctx.target.name,
+					tier: ctx.author.tier,
+				})
 			: undefined;
 		const timeLimitMinutes =
 			timeLimitInput(input.time_limit_minutes) ?? undefined;
@@ -399,7 +377,11 @@ export async function prepareScheduleSave(
 			input.precheck === null ? null : precheckName(ctx, input.precheck);
 	if (input.precheck_script === null) change.precheckScript = null;
 	else if (input.precheck_script !== undefined) {
-		const script = precheckScript(ctx, input.precheck_script);
+		const script = await precheckScript(ctx, input.precheck_script, {
+			channel: schedule.channel,
+			target: schedule.target,
+			tier: schedule.createdTier,
+		});
 		change.precheckScript = script.script;
 		change.precheckTools = script.tools;
 	}

@@ -122,6 +122,7 @@ const schema = Type.Object(
 		registrationVersion: Type.Integer({ minimum: 1 }),
 		holdRules: Type.Array(name, { minItems: 1, uniqueItems: true }),
 		selected: Type.Array(name),
+		campaign: Type.Optional(name),
 		policy: name,
 		minTier: tier,
 		message: name,
@@ -149,6 +150,7 @@ export interface ManagedPayload {
 	registrationVersion: number;
 	holdRules: readonly string[];
 	selected: readonly string[];
+	campaign?: string;
 	policy: string;
 	minTier: Tier;
 	message: string;
@@ -192,7 +194,11 @@ function prepared(cs: ChannelSession, call: ToolCall) {
 		}),
 	);
 }
-export function sessionStamp(cs: ChannelSession) {
+export function sessionStamp(
+	cs: ChannelSession,
+	revisions = cs.revisions,
+	campaign?: string,
+) {
 	const ctx = cs.managed?.context;
 	if (!ctx) throw new InvalidOperation();
 	return canonicalJson({
@@ -204,7 +210,8 @@ export function sessionStamp(cs: ChannelSession) {
 		scratch: ctx.workspace?.scratchDir,
 		attachments: ctx.attachmentDir,
 		runner: cs.runner?.conversation,
-		revisions: cs.revisions,
+		revisions,
+		...(campaign && { campaign }),
 		skills: cs.skills,
 	});
 }
@@ -215,7 +222,7 @@ export function original(
 ): AssistantMessage | undefined {
 	if (
 		history.getSessionId() !== p.sessionId ||
-		sessionStamp(cs) !== p.context ||
+		sessionStamp(cs, cs.revisions, p.campaign) !== p.context ||
 		!cs.session
 			.getAllTools()
 			.some(
@@ -311,6 +318,13 @@ export function captureBinding(
 		...(grace ? { prompt: grace.prompt } : {}),
 	};
 	if (!original(cs, payload)) throw new InvalidOperation();
+	// Validate the actual call first. Only its continuation sees the settled plan.
+	const campaign = source.campaign?.capture(cs, call);
+	if (campaign) {
+		payload.campaign = campaign.stamp;
+		payload.context = sessionStamp(cs, campaign.revisions, campaign.stamp);
+		payload.selected = campaign.selected;
+	}
 	return {
 		origin: {
 			channel: call.channel,

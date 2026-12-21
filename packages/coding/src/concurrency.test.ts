@@ -646,7 +646,11 @@ test("yolo is read live, and acts only for an owner's turn other than the host's
 
 test("the starter's long-running mode extends the worker's time, up to the host's cap", async () => {
 	const { shelf } = await fixture();
-	const run = async (longRunning: boolean, longRunningMaxMs: number) => {
+	const run = async (
+		longRunning: boolean,
+		longRunningMaxMs: number,
+		taskScoped?: true,
+	) => {
 		const made = desk({
 			shelf,
 			timeoutMs: 60,
@@ -665,11 +669,17 @@ test("the starter's long-running mode extends the worker's time, up to the host'
 				},
 			},
 		});
-		await made.desk.start(request({ starter: OWNER_STARTER }));
+		await made.desk.start(
+			request({ starter: { ...OWNER_STARTER, taskScoped } }),
+		);
 		await made.desk.idle();
 		return made.results[0]?.outcome;
 	};
 	expect(await run(true, 1_000)).toEqual({ ok: true, report: "finished" });
+	expect(await run(true, 1_000, true)).toEqual({
+		ok: true,
+		report: "finished",
+	});
 	expect(await run(false, 1_000)).toMatchObject({
 		ok: false,
 		error: expect.stringContaining("ran out of time"),

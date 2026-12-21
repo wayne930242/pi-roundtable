@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { SQL, TransactionSQL } from "bun";
 import { taskApprovalQueue } from "../../agents/task-approvals.ts";
+import { campaignTools } from "../../domain/campaign-tools.ts";
 import { ConfigError } from "../../domain/errors.ts";
 import { lockOwner } from "../../identity/owner-lock.ts";
 import type { IdentityRef } from "../../identity/principal-store.ts";
@@ -10,6 +11,7 @@ import type {
 	ManagedCall,
 	ManagedCheck,
 	ManagedRef,
+	ManagedSource,
 } from "../../plugin-api/managed-approvals.ts";
 import type { LedgerHost } from "./access.ts";
 import {
@@ -84,7 +86,7 @@ export function registerTaskApprovals(
 			return;
 		return { current };
 	});
-	host.approvalProducer = api.register({
+	const source: ManagedSource = {
 		name: "task",
 		version: 1,
 		tools: policy.tools,
@@ -206,7 +208,9 @@ export function registerTaskApprovals(
 				run,
 			);
 		},
-	});
+	};
+	campaignTools.sources.set(source, ledger);
+	host.approvalProducer = api.register(source);
 	// The locator comes from the same locked read as the card. A receipt is
 	// never looked up by title, room, current knight, or the last task turn.
 	ledger.approval = async (admission, { ref, generation }) => {

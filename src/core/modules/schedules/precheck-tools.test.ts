@@ -606,9 +606,10 @@ describeDb("precheck script tools over PostgreSQL", () => {
 		await callScheduleTool(ctx, "schedule_create", input(MAILS));
 		const [saved] = await store.forChannel("discord:health");
 		expect(saved?.precheckTools).toEqual([
-			{ server: "health", tool: "garmin-get-hrv" },
+			{ server: "health", tool: "garmin-get-hrv", scope: [expect.any(String)] },
 			{
 				server: "google",
+				scope: [expect.any(String)],
 				tool: "send-gmail-message",
 				held: "send an email to someone",
 			},
@@ -627,9 +628,10 @@ describeDb("precheck script tools over PostgreSQL", () => {
 			id: saved.id,
 			time: "09:30",
 		});
-		expect((await store.get(saved.id))?.precheckTools).toEqual([
-			{ server: "health", tool: "garmin-get-hrv" },
-		]);
+		expect((await store.get(saved.id))?.precheckTools).toEqual(
+			saved.precheckTools,
+		);
+		expect(saved.precheckTools?.[0]?.scope).toHaveLength(1);
 		await scheduler.tick();
 		await scheduler.idle();
 		expect(runner.calls[0]?.context.tools).toEqual([
@@ -637,7 +639,7 @@ describeDb("precheck script tools over PostgreSQL", () => {
 		]);
 	});
 
-	test("a script saved before tools were recorded runs if it calls no held tool, and otherwise wakes the agent to save it again", async () => {
+	test("a script saved before tools were recorded runs if it calls no held tool, and otherwise skips only this run", async () => {
 		const { runner, turns, scheduler } = setup();
 		const admin = new SQL(testDatabaseUrl);
 		try {
@@ -657,15 +659,11 @@ describeDb("precheck script tools over PostgreSQL", () => {
 			await insert(MAILS);
 			await scheduler.tick();
 			await scheduler.idle();
-			// The held script never ran; the turn wakes with why.
 			expect(runner.calls).toHaveLength(1);
-			expect(turns.map((t) => t.finding)).toEqual([
-				{
-					precheck: "script",
-					error:
-						"this script was saved before its tools were recorded and calls tools that need the owner's approval (google/send-gmail-message), so it did not run; save it again with schedule_update, so the owner can approve the tools it calls",
-				},
-			]);
+			expect(turns).toEqual([]);
+			expect(
+				(await store.forChannel("discord:health"))[0]?.lastStatus,
+			).toContain("skipped: precheck approval");
 		} finally {
 			await admin.close();
 		}

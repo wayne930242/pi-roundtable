@@ -1,10 +1,12 @@
 import type { ActorFacts, Logger, RouteSocket, Tier } from "pi-roundtable";
-import type {
-	ApprovalServerFrame,
-	HostCardView,
-	ServerFrame,
+import {
+	APP_CLOSE_EXPIRED,
+	type ApprovalServerFrame,
+	type HostCardView,
+	type ServerFrame,
 } from "../api-types.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
+import type { Viewer } from "../web-app.ts";
 import type { ApprovalStream } from "./approval-stream.ts";
 import { dropRoom, followsRoom, roomDelivery } from "./room-delivery.ts";
 import type { TaskStatusStream } from "./task-status-stream.ts";
@@ -32,6 +34,19 @@ export interface AppSocket {
 	focus: string | undefined;
 	/** The host rooms the socket follows. */
 	subscriptions: Set<string>;
+	/** Terminal for this admission, even if a later lookup returns the original person. */
+	relinked?: true;
+	/** Private to this admission. The host retires it on any change of reader facts. */
+	roomReader?: {
+		viewer: Viewer | undefined;
+		login?: {
+			roles: readonly string[];
+			pending(): boolean;
+			ready: Promise<void>;
+		};
+		recheck(onChange?: "defer"): void;
+		close(): void;
+	};
 	/** Set once `ready` and the replay went out: until then nothing but a frame addressed to the socket reaches it. */
 	started?: boolean;
 	taskStatus?: TaskStatusStream;
@@ -91,19 +106,36 @@ export class Sockets {
 		this.#open.add(connection);
 	}
 
+	/** Retire the admission before asking the transport to close. Only a fresh
+	 * upgrade may use the new principal, so request a reconnect, not a ban. */
+	relink(connection: AppSocket): void {
+		if (connection.relinked) return;
+		connection.relinked = true;
+		connection.started = false;
+		connection.visible = false;
+		connection.focus = undefined;
+		connection.subscriptions.clear();
+		try {
+			this.remove(connection);
+		} finally {
+			connection.socket?.close(APP_CLOSE_EXPIRED, "expired");
+		}
+	}
+
 	remove(connection: AppSocket): void {
-		connection.taskStatus?.stop();
-		connection.approvals?.stop();
+		this.#open.delete(connection);
 		clearTimeout(connection.expiry);
 		connection.expiry = undefined;
 		clearInterval(connection.recheck);
 		connection.recheck = undefined;
-		this.#open.delete(connection);
 		dropRoom(connection);
+		connection.taskStatus?.stop();
+		connection.approvals?.stop();
 	}
 
 	/** Whether the connection is in the audience now. */
 	reaches(connection: AppSocket, audience: Audience): boolean {
+		if (connection.relinked) return false;
 		if ("connection" in audience)
 			return (
 				audience.connection === connection &&
@@ -139,18 +171,28 @@ export class Sockets {
 			)
 				continue;
 			const delivery = roomDelivery(connection, room, this.#logger);
-			delivery.enqueue(async () => {
+			let retried = false;
+			const show = async () => {
 				if (connection.gated || !this.reaches(connection, audience)) return;
+				const reader = connection.roomReader;
 				const card = await render(connection);
-				if (card)
-					delivery.whenReady(() =>
-						this.#sendRoom(
-							connection,
-							{ type: "host_card", room, card },
-							audience,
-						),
+				if (!card) return;
+				// If rendering itself keeps changing roles, leave the card first in
+				// line for the next independent check instead of spinning on buttons.
+				const send = () => {
+					if (reader !== connection.roomReader) {
+						retried = true;
+						return delivery.retry(show);
+					}
+					this.#sendRoom(
+						connection,
+						{ type: "host_card", room, card },
+						audience,
 					);
-			});
+				};
+				delivery.whenReady(send, retried ? "defer" : undefined);
+			};
+			delivery.enqueue(show);
 		}
 	}
 

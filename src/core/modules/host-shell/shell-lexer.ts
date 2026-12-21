@@ -15,8 +15,11 @@ import {
 	EXPANDED,
 	KEYWORDS_BEFORE_CASE,
 	type Lexed,
+	MAX_DEPTH,
+	MAX_LENGTH,
 	type Pending,
-	type Shared,
+	REDIRECTS,
+	Shared,
 } from "./shell-lexer-types.ts";
 import {
 	ansiQuoted,
@@ -27,21 +30,19 @@ import {
 	readDelimiter,
 	redirectOperator,
 	Unreadable,
+	uncertainArguments,
 } from "./shell-quoting.ts";
 
 export { COMMAND_PREFIX_WORDS, EXPANDED, type Lexed };
 
-/** A line longer than this is not read. */
-const MAX_LENGTH = 200_000;
-/** Nested substitutions deeper than this are not read. */
-const MAX_DEPTH = 48;
-
 const isSpace = (ch: string) => /\s/.test(ch);
 
-/** Splits a command line into simple commands of words; quotes are removed, operators separate. */
-export function lexShell(command: string): Lexed {
+/** `fixed` collects direct commands with literal arguments, before quote removal loses that distinction. */
+export function lexShell(command: string, fixed?: Set<string[]>): Lexed {
+	const shared = new Shared();
 	const gone = {
 		commands: [],
+		readWrite: shared.readWrite,
 		unreadable: true,
 		arithmetic: false,
 		literalSubstitution: false,
@@ -49,13 +50,12 @@ export function lexShell(command: string): Lexed {
 	if (command.length > MAX_LENGTH) return gone;
 	// A line continuation inside a token is not read the way bash joins it.
 	if (continuedToken(command)) return gone;
-	const shared = { depth: 0, arithmetic: false, literalSubstitution: false };
 	try {
 		// Bash drops a NUL byte from the script it reads.
 		const lexer = new Lexer(command.replaceAll("\0", ""), shared, false);
-		const commands = lexer.list("eof");
 		return {
-			commands,
+			commands: lexer.list("eof", fixed),
+			readWrite: shared.readWrite,
 			unreadable: false,
 			arithmetic: shared.arithmetic,
 			literalSubstitution: shared.literalSubstitution,
@@ -97,11 +97,12 @@ class Lexer {
 	 * The commands from here to the end of the text, or, for `paren`, to the `)` that closes the
 	 * substitution that starts here.
 	 */
-	list(end: "eof" | "paren"): string[][] {
+	list(end: "eof" | "paren", fixed?: Set<string[]>): string[][] {
 		const id = ++this.#calls;
 		const s = this.src;
 		const out: string[][] = [];
 		let words: string[] = [];
+		let literal = true;
 		let word = "";
 		let inWord = false;
 		// Whether the word was written without a quote, escape or expansion, so it may be a keyword.
@@ -132,6 +133,8 @@ class Lexer {
 					patternBase = words.length + 1;
 				}
 			}
+			// A literal spelled like a redirect would be lost when collecting argv.
+			if (REDIRECTS.has(word)) literal = false;
 			words.push(word);
 			word = "";
 			inWord = false;
@@ -139,6 +142,8 @@ class Lexer {
 		};
 		const endCommand = () => {
 			endWord();
+			if (literal && words.length) fixed?.add(words);
+			literal = true;
 			if (words.length > 0) arith.add(words);
 			words = [];
 			patternBase = 0;
@@ -151,6 +156,7 @@ class Lexer {
 		while (this.pos < s.length) {
 			const ch = s[this.pos] as string;
 			const next = s[this.pos + 1];
+			if (fixed && uncertainArguments(ch, next)) literal = false;
 			if (ch === "\\") {
 				if (next === undefined) this.pos++;
 				else if (next === "\n") this.pos += 2;
@@ -162,13 +168,14 @@ class Lexer {
 			} else if (ch === "'") {
 				const close = s.indexOf("'", this.pos + 1);
 				const stop = close === -1 ? s.length : close;
-				const literal = s.slice(this.pos + 1, stop);
-				this.#literal(literal);
-				quoted(literal);
+				const text = s.slice(this.pos + 1, stop);
+				this.#literal(text);
+				quoted(text);
 				this.pos = stop + 1;
 			} else if (ch === '"') {
-				this.pos++;
+				const start = ++this.pos;
 				quoted(this.#doubleQuoted(out));
+				if (/[$`\\]/.test(s.slice(start, this.pos))) literal = false;
 			} else if (ch === "$") {
 				if (next === "'") quoted(this.#ansiQuoted());
 				else if (next === '"') {
@@ -275,7 +282,7 @@ class Lexer {
 				}
 				// Redirections become their own words, so their targets can be checked.
 				const found = redirectOperator(s, this.pos);
-				words.push(found.op);
+				this.shared.redirect(words, found.op);
 				if (found.closes) words.push("-");
 				this.pos = found.end;
 			} else {

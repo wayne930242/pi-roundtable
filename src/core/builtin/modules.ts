@@ -367,6 +367,7 @@ export function schedulerPlugin(managedFirings?: true): RoundtablePlugin {
 			env,
 			logger,
 			surfaces,
+			directChannels,
 			sessions,
 			queue,
 		}) => {
@@ -398,6 +399,7 @@ export function schedulerPlugin(managedFirings?: true): RoundtablePlugin {
 			};
 			const scheduler = new Scheduler({
 				store: schedules,
+				directChannels,
 				approvals: managedFirings ? approvals() : undefined,
 				standing: standingSchedules(services.find(TASK_LEDGER)),
 				runner: services.get(BACKGROUND_TURNS),

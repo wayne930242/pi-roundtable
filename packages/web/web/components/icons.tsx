@@ -36,6 +36,9 @@ const PATHS = {
 	skills:
 		"M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4V4Z",
 	connectors: "M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0V8ZM12 18v3",
+	chain:
+		"M9 7l3-3a5.5 5.5 0 0 1 8 8l-3 3M15 17l-3 3a5.5 5.5 0 0 1-8-8l3-3M9 15l6-6",
+	openForm: "M11 5H4v15h15v-7M13 3h8v8M21 3 10 14",
 	trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
 	plus: "M12 5v14M5 12h14",
 	archive: "M4 5h16v4H4zM6 9v10h12V9M10 13h4",
