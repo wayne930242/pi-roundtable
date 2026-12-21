@@ -16,12 +16,26 @@ import { testHost } from "./test-host.ts";
 export function taskApprovalFixture() {
 	const fixture = managedFixture(undefined, true);
 	let shutdown: (() => Promise<void>) | undefined;
+	let prior:
+		| { team: string; fixture: Awaited<ReturnType<typeof fixture>> }
+		| undefined;
 	afterEach(async () => {
 		await shutdown?.();
 		shutdown = undefined;
+		prior = undefined;
 	});
-	return async function boot(campaigns = true, optIn = true) {
-		const f = await fixture(true, false, true);
+	return async function boot(
+		campaigns = true,
+		optIn = true,
+		team = crypto.randomUUID(),
+	) {
+		await shutdown?.();
+		shutdown = undefined;
+		// A restart must keep the original Pi history or every receipt is hidden.
+		const previous = prior?.team === team ? prior.fixture : undefined;
+		previous?.restart();
+		const f = previous ?? (await fixture(true, false, true));
+		prior = { team, fixture: f };
 		const api = f.service(),
 			runtime = f.runtime();
 		const register = api.register.bind(api);
@@ -33,7 +47,6 @@ export function taskApprovalFixture() {
 					return source.check(tx, call, event);
 				},
 			});
-		const team = crypto.randomUUID();
 		const login = { provider: "desk", subject: "8" };
 		f.state.named = async () => [ada.principalId];
 		const turns: TurnRequest[] = [];
@@ -172,6 +185,7 @@ export function taskApprovalFixture() {
 			serviceSql: f.sql,
 			sql: host.context.database(),
 			book,
+			resume: (id: string) => open(speaker, book, id),
 			turns,
 			prepare,
 			script,

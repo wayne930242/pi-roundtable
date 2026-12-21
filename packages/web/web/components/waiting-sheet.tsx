@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useContext, useLayoutEffect, useRef } from "react";
 import { useSelector } from "../lib/app-store.ts";
 import { validRef } from "../lib/approval-book.ts";
 import type { WaitingEntry } from "../lib/approval-index.ts";
@@ -11,9 +11,11 @@ import { useConfig } from "../lib/config.ts";
 import { ago } from "../lib/format.ts";
 import { useLive } from "../lib/live.ts";
 import { plural, translate as t } from "../lib/messages.ts";
+import { PrimaryStatus } from "../lib/task-status.ts";
 import {
 	closeWaitingList,
 	openWaiting,
+	useWaitingSource,
 	useWaitingView,
 	type WaitingView,
 } from "../lib/waiting.ts";
@@ -46,7 +48,12 @@ export function WaitingSheetHost() {
 	useLayoutEffect(() => {
 		if (changed) closeWaitingList();
 	}, [changed]);
-	return !changed && view ? <WaitingSheet view={view} /> : null;
+	const tasks = useWaitingSource(view?.scope);
+	return !changed && view ? (
+		<PrimaryStatus.Provider value={tasks}>
+			<WaitingSheet view={view} />
+		</PrimaryStatus.Provider>
+	) : null;
 }
 
 function WaitingSheet({ view }: { view: WaitingView }) {
@@ -198,6 +205,7 @@ function WaitingSheet({ view }: { view: WaitingView }) {
 
 function Picker({ rows, view }: { rows: WaitingEntry[]; view: WaitingView }) {
 	const rooms = useSelector((state) => state.rooms);
+	const tasks = useContext(PrimaryStatus);
 	const { now } = useLive();
 	const { timeZone } = useConfig();
 	return (
@@ -208,7 +216,7 @@ function Picker({ rows, view }: { rows: WaitingEntry[]; view: WaitingView }) {
 				const parent = room?.parent ? rooms[room.parent]?.view : undefined;
 				const source =
 					row.kind === "approval"
-						? approvalSource(row.approval, rooms)?.label
+						? approvalSource(row.approval, rooms, tasks, view.owner)?.label
 						: parent
 							? `${parent.displayName} › ${room?.displayName ?? ""}`
 							: (room?.displayName ?? row.card.room);

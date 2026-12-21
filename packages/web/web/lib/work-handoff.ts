@@ -3,6 +3,7 @@ import type {
 	TaskCreateInput,
 	TaskDetailView,
 	TaskRuleView,
+	TaskStatusCardView,
 	TaskSummaryView,
 	TaskUpdateInput,
 	TaskWorkInput,
@@ -41,6 +42,7 @@ export const HandoffContext = createContext<
 			writes: ReturnType<typeof useTaskWrites>;
 			phone: boolean;
 			todos?: boolean;
+			cards?: readonly TaskStatusCardView[];
 	  }
 	| undefined
 >(undefined);

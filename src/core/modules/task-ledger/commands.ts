@@ -7,6 +7,7 @@ import {
 	generation,
 	type LedgerHost,
 } from "./access.ts";
+import { retireEditedApprovals } from "./approval-origins.ts";
 import type { Opening } from "./draft-admission.ts";
 import { witnessEarlierCampaign, workerProgress } from "./draft-progress.ts";
 import {
@@ -407,6 +408,13 @@ export async function applyChange(
 		return { result: { version: recorded.version }, changed: false };
 	}
 	const result = await detail(tx, actor, recorded);
+	if (kind === "edit" && host.approvalProducer)
+		await retireEditedApprovals(
+			tx,
+			actor,
+			id,
+			result.sessions.map((s) => s.conversationId),
+		);
 	const changed = projection
 		? await projectTask(tx, actor, id, projection)
 		: false;

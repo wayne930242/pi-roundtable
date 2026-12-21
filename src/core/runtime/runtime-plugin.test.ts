@@ -162,6 +162,32 @@ describe("the runtime plugin's turn policy", () => {
 });
 
 describeDb("runtime migration from channel holds", () => {
+	test("upgrading leaves existing stale operations unmarked", async () => {
+		const db = await scratchDatabase();
+		try {
+			const plugin = runtimePlugin(options());
+			const id = "approval-task-edit-retirement-v1";
+			await runMigrations(db.sql, [
+				{
+					name: plugin.name,
+					migrations: plugin.migrations?.filter((m) => m.name !== id),
+				},
+			]);
+			await db.sql`INSERT INTO approval_operations
+				(ref,generation,control_id,source,source_version,scope_id,binding,expires_at,phase)
+				VALUES (gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),'legacy',1,'old','{}',now(),'stale')`;
+			expect((await runMigrations(db.sql, [plugin])).applied).toEqual([
+				`runtime/${id}`,
+			]);
+			const [old] =
+				await db.sql`SELECT phase, retired_by_task_edit FROM approval_operations`;
+			expect(old).toEqual({ phase: "stale", retired_by_task_edit: false });
+			expect((await runMigrations(db.sql, [plugin])).applied).toEqual([]);
+		} finally {
+			await db.drop();
+		}
+	});
+
 	test("boot creates an empty operation ledger without inferring authority from old holds", async () => {
 		const db = await scratchDatabase();
 		try {
@@ -184,6 +210,7 @@ describeDb("runtime migration from channel holds", () => {
 			expect(upgrade.applied).toEqual([
 				"runtime/approval-operations-v1",
 				"runtime/approval-personal-stages-v1",
+				"runtime/approval-task-edit-retirement-v1",
 			]);
 			expect(await db.sql`SELECT * FROM approval_personal_stages`).toHaveLength(
 				0,
@@ -208,6 +235,7 @@ describe("the runtime plugin", () => {
 			"held-actions-principal",
 			"approval-operations-v1",
 			"approval-personal-stages-v1",
+			"approval-task-edit-retirement-v1",
 		]);
 		expect(plugin.provides?.map((key) => key.id)).toEqual([
 			"roundtable.runtime",

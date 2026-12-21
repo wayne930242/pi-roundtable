@@ -30,6 +30,7 @@
 		"runtime/held-actions-principal",
 		"runtime/approval-operations-v1",
 		"runtime/approval-personal-stages-v1",
+		"runtime/approval-task-edit-retirement-v1",
 		"agent-server/agents",
 		"agent-server/agents-guild",
 		"agent-server/agent-groups-channel-optional",

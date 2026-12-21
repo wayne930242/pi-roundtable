@@ -16,7 +16,9 @@ import type {
 import type { LedgerHost } from "./access.ts";
 import {
 	lockOrigin,
+	retiredByEdit,
 	type TaskLocation,
+	taskBinding,
 	taskScope,
 } from "./approval-origins.ts";
 import type { TaskLedger } from "./ledger.ts";
@@ -91,24 +93,7 @@ export function registerTaskApprovals(
 		version: 1,
 		tools: policy.tools,
 		resolve(call) {
-			const scope = taskScope(call);
-			if (!scope || !sameBook()) return;
-			// The unguessable proof addresses one immutable admission, including
-			// its revision, assignment, definition, campaign and any timing.
-			return {
-				generation: JSON.stringify([
-					team.teamId,
-					scope.owner,
-					scope.taskId,
-					scope.conversationId,
-					scope.agent,
-					call.turnId,
-					call.proof,
-				]),
-				policy: "owner-book:1",
-				requesterPrincipalId: scope.owner,
-				rebind: true,
-			};
+			if (sameBook()) return taskBinding(originalTeam, call);
 		},
 		async waiting(tx, call) {
 			const current = currentCall(call);
@@ -137,6 +122,12 @@ export function registerTaskApprovals(
 			if (kind === "publish") return { current };
 			if (!admission || !key) return;
 			const { location, draftSource } = origin;
+			if (
+				event.receipt &&
+				!event.decisionRequestId &&
+				(await retiredByEdit(tx, key))
+			)
+				return;
 			const access = await authorize(
 				tx,
 				admission,

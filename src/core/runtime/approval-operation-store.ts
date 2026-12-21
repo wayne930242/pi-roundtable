@@ -213,6 +213,42 @@ export class ApprovalOperationStore<P extends object> {
 		return this.#change(tx, current, "stop", null, request);
 	}
 
+	/** A stale operation can predate the edit. Only its winning writer knows why. */
+	async retiredByTaskEdit(
+		tx: TransactionSQL,
+		{ ref, generation }: Pick<OperationKey, "ref" | "generation">,
+	) {
+		const [row] = await tx`SELECT retired_by_task_edit FROM approval_operations
+			WHERE source=${this.#source.name} AND source_version=${this.#source.version}
+			AND ref=${ref} AND generation=${generation}`;
+		return row?.retired_by_task_edit === true;
+	}
+
+	/** The caller holds the task lock. Unlike close(), this cannot retire a
+	 * queued decision: #apply compares the exact open row again at the write. */
+	async retirePendingByTaskEdit(
+		tx: TransactionSQL,
+		scopes: string[],
+		invalid: (binding: Binding<P>) => Promise<boolean>,
+	) {
+		if (!scopes.length) return;
+		const rows: OperationRow[] = await tx`
+			SELECT * FROM approval_operations WHERE source=${this.#source.name} AND source_version=${this.#source.version}
+			AND scope_id IN ${tx(scopes)} AND phase='open' AND expires_at > clock_timestamp() ORDER BY ref`;
+		for (const row of rows) {
+			let current: Operation<P>;
+			try {
+				current = operation(this.#source, row);
+			} catch (error) {
+				// An unreadable reservation proves nothing. Leave it in place.
+				if (error instanceof InvalidOperation) continue;
+				throw error;
+			}
+			if ((await invalid(current.binding)) === true)
+				await this.#apply(tx, current, "invalidate", "task-edit");
+		}
+	}
+
 	/** Source withdrawal or proven binding invalidation, not an actor denial. */
 	async close(
 		tx: TransactionSQL,
@@ -280,7 +316,7 @@ export class ApprovalOperationStore<P extends object> {
 		decision: Answer | null = null,
 		stop: StopRequest | null = null,
 	): Promise<Change<P>> {
-		const next = await this.#apply(tx, current, event, decision, stop);
+		const next = await this.#apply(tx, current, event, { decision, stop });
 		if (next) return { changed: true, current: next };
 		// A composable source recheck may itself have fenced the row in this transaction.
 		const winner = await this.read(tx, current.key);
@@ -295,9 +331,15 @@ export class ApprovalOperationStore<P extends object> {
 		tx: TransactionSQL,
 		current: Operation<P>,
 		event: ApprovalEvent,
-		decision: Answer | null = null,
-		stop: StopRequest | null = null,
+		change:
+			| { decision: Answer | null; stop: StopRequest | null }
+			| "task-edit" = { decision: null, stop: null },
 	): Promise<Operation<P> | undefined> {
+		const edit = change === "task-edit";
+		if (edit && (current.phase !== "open" || event !== "invalidate"))
+			throw new InvalidOperation();
+		const decision = edit ? null : change.decision;
+		const stop = edit ? null : change.stop;
 		const next = nextPhase(current.phase, event);
 		if (!next) return;
 		const { ref, generation, controlId } = current.key;
@@ -307,6 +349,7 @@ export class ApprovalOperationStore<P extends object> {
 				decision_xid=CASE WHEN ${decision !== null} THEN pg_current_xact_id() ELSE decision_xid END,
 				stop=COALESCE(stop, ${stop}::jsonb || jsonb_build_object('at', floor(extract(epoch FROM clock_timestamp())*1000))),
 				dispatched=dispatched OR ${event === "dispatch"}
+				${edit ? tx`, retired_by_task_edit=true` : tx``}
 			WHERE ref=${ref} AND generation=${generation} AND control_id=${controlId} AND phase=${current.phase}
 			AND source=${this.#source.name} AND source_version=${this.#source.version} AND binding=${canonicalJson(current.binding)}
 			AND (${event !== "dispatch"} OR decision_xid <> pg_current_xact_id())

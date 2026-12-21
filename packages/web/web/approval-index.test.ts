@@ -172,20 +172,25 @@ test("a single waiting index includes no-slot, task, personal and ordinary work 
 		"Personal schedule",
 	);
 	expect(
-		approvalSource(task, state.rooms, [
-			{
-				...book,
-				agent: "source",
-				assignmentVersion: 10,
-				readOnly: false,
-				placement: 1,
-				placedAt: at,
-				updatedAt: at,
-				revision: 1,
-				status: "waiting",
-				title: "Replacement",
-			},
-		])?.label,
+		approvalSource(
+			task,
+			state.rooms,
+			[
+				{
+					...book,
+					agent: "source",
+					assignmentVersion: 10,
+					readOnly: false,
+					placement: 1,
+					placedAt: at,
+					updatedAt: at,
+					revision: 1,
+					status: "waiting",
+					title: "Replacement",
+				},
+			],
+			book.owner,
+		)?.label,
 	).not.toContain("Replacement");
 	expect(Object.keys(state.rooms)).toEqual([
 		"source",

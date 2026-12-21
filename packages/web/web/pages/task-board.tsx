@@ -381,6 +381,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	);
 	const handoff = book && {
 		rules: book.rules,
+		cards: data.cards,
 		directory: book.directory,
 		writes,
 		phone,

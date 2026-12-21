@@ -9,8 +9,15 @@ import {
 import type {
 	ManagedApprovals,
 	ManagedCall,
+	ManagedRef,
 } from "../../plugin-api/managed-approvals.ts";
-import type { Actor, LedgerHost } from "./access.ts";
+import { ApprovalOperationStore } from "../../runtime/approval-operation-store.ts";
+import { validRequestId } from "../../runtime/approval-record.ts";
+import {
+	type HoldBinding,
+	managedSource,
+} from "../../runtime/managed-record.ts";
+import type { Actor, Book, LedgerHost } from "./access.ts";
 import { TaskLedgerError } from "./ledger.ts";
 import {
 	admittedBranch,
@@ -67,6 +74,9 @@ export async function startOrigin(
 ) {
 	const proof = crypto.randomUUID();
 	const id = row.conversation_id;
+	// A host without a producer may have committed the edit. Prove it under
+	// the task lock before this turn consults any reservation.
+	await retireEditedApprovals(tx, actor, row.id, [id]);
 	const [inserted] = await tx`INSERT INTO ledger_approval_origins
 		(proof, turn_id, conversation_id, request_id, team, owner_id, task_id, version,
 		assignment_version, agent, birth, speaker, login, campaign, timing, slot, due_at)
@@ -105,6 +115,111 @@ export function taskScope(call: ManagedCall) {
 	)
 		return;
 	return { ...scope, owner: speaker.principalId, agent: agent.name };
+}
+
+export function taskBinding(team: string, call: ManagedCall) {
+	const scope = taskScope(call);
+	if (!scope) return;
+	return {
+		generation: JSON.stringify([
+			team,
+			scope.owner,
+			scope.taskId,
+			scope.conversationId,
+			scope.agent,
+			call.turnId,
+			call.proof,
+		]),
+		policy: "owner-book:1",
+		requesterPrincipalId: scope.owner,
+		rebind: true,
+	};
+}
+
+const operations = new ApprovalOperationStore(managedSource);
+
+/** Match the first revoking revision after this admission, not just any
+ * later edit. A closed campaign, replaced agent or disabled firing can also
+ * have revoked the grant while its operation still looks open. */
+async function edited(
+	tx: TransactionSQL,
+	book: Book,
+	taskId: string,
+	{ scope, origin, audience, payload }: HoldBinding,
+) {
+	const { call, proof } = payload;
+	const task = call.agent?.task;
+	if (
+		payload.source !== "task" ||
+		payload.version !== 1 ||
+		!task ||
+		task.taskId !== taskId ||
+		!validRequestId(task.conversationId) ||
+		!validRequestId(call.proof) ||
+		call.speaker.principalId !== book.owner ||
+		scope.id !== call.session ||
+		origin.channel !== call.channel ||
+		origin.turn !== call.turnId ||
+		origin.requester !== book.owner ||
+		origin.speaker !== call.speaker.id ||
+		origin.presenter !== call.agent?.name
+	)
+		return false;
+	const binding = taskBinding(book.team, call);
+	if (
+		!binding ||
+		scope.generation !== binding.generation ||
+		proof.generation !== binding.generation ||
+		proof.requesterPrincipalId !== book.owner ||
+		proof.policy !== binding.policy ||
+		audience.policy !== binding.policy ||
+		!proof.rebind
+	)
+		return false;
+	const [prior] =
+		await tx`SELECT o.turn_id, o.agent, o.speaker FROM ledger_approval_origins o
+		JOIN ledger_events link ON link.conversation_id=o.conversation_id AND link.task_id=o.task_id
+			AND link.team_id=o.team AND link.owner_id=o.owner_id AND link.assignment_version=o.assignment_version
+			AND link.session_agent=o.agent AND link.version<=o.version
+		JOIN ledger_tasks t ON t.team_id=o.team AND t.owner_id=o.owner_id AND t.id=o.task_id
+			AND t.assignment_version=o.assignment_version AND t.assignee=o.agent AND t.assignee_generation=o.birth
+		JOIN agents a ON a.guild_id=o.team AND a.name=o.agent AND extract(epoch FROM a.created_at)::text=o.birth
+		JOIN LATERAL (
+			SELECT e.assignment_version, e.change->>'kind' AS kind FROM ledger_events e
+			WHERE e.team_id=o.team AND e.owner_id=o.owner_id AND e.task_id=o.task_id AND e.version>o.version
+			AND (e.change->>'kind' IN ('progress','newSession')) IS NOT TRUE
+			ORDER BY e.version LIMIT 1
+		) revoked ON revoked.assignment_version=o.assignment_version AND revoked.kind='edit'
+		WHERE o.team=${book.team} AND o.owner_id=${book.owner} AND o.task_id=${taskId}
+		AND o.conversation_id=${task.conversationId} AND o.proof=${call.proof}
+		AND NOT EXISTS (SELECT 1 FROM ledger_campaign_closings x WHERE x.conversation_id=o.conversation_id)
+		AND (o.timing IS NOT NULL)=${!!call.occasion}
+		AND (o.timing IS NULL OR EXISTS (SELECT 1 FROM ledger_standing_schedules s
+			WHERE s.request_id=o.timing AND s.slot=o.slot AND NOT s.paused AND NOT s.removed))
+		FOR SHARE OF a`;
+	return (
+		prior?.turn_id === call.turnId &&
+		prior.agent === call.agent?.name &&
+		prior.speaker === call.speaker.id
+	);
+}
+
+export function retireEditedApprovals(
+	tx: TransactionSQL,
+	book: Book,
+	taskId: string,
+	conversations: string[],
+) {
+	return operations.retirePendingByTaskEdit(
+		tx,
+		conversations.map(taskChannel),
+		(binding) => edited(tx, book, taskId, binding),
+	);
+}
+
+/** Retiring an unspent card must not turn it into a readable receipt. */
+export function retiredByEdit(tx: TransactionSQL, key: ManagedRef) {
+	return operations.retiredByTaskEdit(tx, key);
 }
 
 export interface TaskLocation {

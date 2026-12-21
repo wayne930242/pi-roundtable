@@ -32,6 +32,7 @@ import { RUNNER } from "../runner/runner-port.ts";
 import {
 	approvalOperationsMigration,
 	approvalStagesMigration,
+	approvalTaskEditRetirementMigration,
 } from "./approval-migration.ts";
 import {
 	BRIDGE_MEMORY_FIX,
@@ -158,6 +159,7 @@ export function runtimePlugin(
 			...PendingConfirmationStore.migrations(),
 			approvalOperationsMigration,
 			approvalStagesMigration,
+			approvalTaskEditRetirementMigration,
 		],
 		provides: [RUNTIME],
 		preflight: async () => {

@@ -1,7 +1,11 @@
 import { useLayoutEffect } from "react";
-import type { ApprovalDetail } from "../../src/api-types.ts";
+import type {
+	ApprovalDetail,
+	TaskStatusCardView,
+} from "../../src/api-types.ts";
 import { store } from "./app-store.ts";
 import {
+	type TaskScope,
 	type WaitingEntry,
 	type WaitingScope,
 	waitingIndex,
@@ -9,9 +13,35 @@ import {
 import { reducedMotion } from "./motion.ts";
 import { navigate } from "./router.ts";
 import { signal } from "./signal.ts";
+import { matchesTarget } from "./task-view.ts";
 
 const { emit, use } = signal();
 let target: string | undefined;
+
+// The sheet lives outside the board. Bind only the opening button's exact row
+// to its scope object, never to a reusable task id or a history entry.
+const sources = new WeakMap<TaskScope, readonly TaskStatusCardView[]>();
+const changed = signal();
+export function useTaskSource(
+	scope: TaskScope,
+	cards?: readonly TaskStatusCardView[],
+) {
+	const card = cards?.find((row) => matchesTarget(row, scope));
+	useLayoutEffect(() => {
+		if (!card) return;
+		sources.set(scope, [card]);
+		changed.emit();
+		return () => {
+			sources.delete(scope);
+			changed.emit();
+		};
+	}, [scope, card]);
+}
+export function useWaitingSource(scope?: WaitingScope) {
+	return changed.use(() =>
+		scope && "taskId" in scope ? sources.get(scope) : undefined,
+	);
+}
 
 /** Keep only a locator, never a copy of a card or a grant. A notification has no picker scope. */
 export interface WaitingView {

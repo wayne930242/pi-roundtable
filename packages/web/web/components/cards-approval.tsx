@@ -166,6 +166,7 @@ export function ExactApprovalCard({
 	const index = useSelector((state) => state.approvals);
 	const rooms = useSelector((state) => state.rooms);
 	const tasks = useContext(PrimaryStatus);
+	const owner = useSelector((state) => state.principal?.id);
 	const native = useSelector(
 		(state) => (slot ? state.cards[slot]?.frame : undefined),
 		slot,
@@ -197,7 +198,7 @@ export function ExactApprovalCard({
 		);
 	}
 	const active = isOpen(card);
-	const source = approvalSource(card, rooms, tasks);
+	const source = approvalSource(card, rooms, tasks, owner);
 	const view = card.kind === "live" && card.revision === 2 ? undefined : card;
 	const frame =
 		view?.frame ??

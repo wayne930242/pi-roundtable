@@ -1,9 +1,11 @@
+import { useMemo } from "react";
 import { useSelector } from "../lib/app-store.ts";
 import { useWaiting } from "../lib/approvals.ts";
 import { plural } from "../lib/messages.ts";
 import type { TaskTarget } from "../lib/task-workspace.ts";
-import { openWaiting } from "../lib/waiting.ts";
+import { openWaiting, useTaskSource } from "../lib/waiting.ts";
 import { installWaitingStyle } from "../lib/waiting-style.ts";
+import { useHandoff } from "../lib/work-handoff.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import { Icon } from "./icons.tsx";
 
@@ -17,7 +19,11 @@ export function TaskWaiting({ target }: { target: TaskTarget }) {
 
 function TaskButton({ owner, target }: { owner: string; target: TaskTarget }) {
 	const { taskId, conversationId, assignmentVersion } = target;
-	const scope = { owner, taskId, conversationId, assignmentVersion };
+	const scope = useMemo(
+		() => ({ owner, taskId, conversationId, assignmentVersion }),
+		[owner, taskId, conversationId, assignmentVersion],
+	);
+	useTaskSource(scope, useHandoff()?.cards);
 	const rows = useWaiting(scope);
 	if (!rows.length) return null;
 	installWaitingStyle();

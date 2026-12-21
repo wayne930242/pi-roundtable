@@ -518,6 +518,14 @@ describeDb("opted-in task approvals", () => {
 		expect((await h.api.read(ada, b.card.ref))?.phase).toBe("open");
 		await h.book.changeStandingSchedule?.(task.id, 0, "pause");
 		expect(await h.api.decide(ada, press(b.card))).toBeUndefined();
+		await h.book.change(required(await h.book.get(task.id)), {
+			kind: "edit",
+			title: "revised",
+			description: "",
+		});
+		await required(h.runtime.managedApprovals).forget(taskChannel(b.id));
+		expect((await h.api.read(ada, b.card.ref))?.phase).toBe("stale");
+		expect((await h.ledger.approval?.(ada, b.card))?.card.phase).toBe("stale");
 		expect(h.effects).toHaveLength(2);
 	});
 });

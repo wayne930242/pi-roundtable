@@ -12,6 +12,7 @@ export function approvalSource(
 	card: ApprovalDetail,
 	rooms: RoomsState["rooms"],
 	tasks?: readonly TaskStatusCardView[],
+	owner?: string,
 ) {
 	if (card.kind === "live" && card.revision === 2) return;
 	const presenter = card.kind === "managed" ? card.presenter : card.source;
@@ -19,10 +20,15 @@ export function approvalSource(
 	if (origin?.kind === "personal")
 		return { presenter, label: `${presenter} · ${t("Personal schedule")}` };
 	if (origin?.kind === "task") {
-		const task = tasks?.find((row) =>
-			matchesTask(origin, { ...row, owner: origin.owner }),
+		const task = tasks?.find(
+			(row) =>
+				owner !== undefined &&
+				row.agent === origin.agent &&
+				matchesTask(origin, { ...row, owner }),
 		);
-		const name = task?.title.trim() || t("Task {id}", { id: origin.taskId });
+		const name = task
+			? task.title.trim() || t("Untitled task")
+			: t("Task {id}", { id: origin.taskId });
 		return {
 			presenter,
 			label: [

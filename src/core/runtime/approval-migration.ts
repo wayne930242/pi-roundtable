@@ -63,3 +63,13 @@ export const approvalOperationsMigration: Migration = {
 		await approvalStagesMigration.up(sql);
 	},
 };
+
+/** Older stale rows carry no evidence of what invalidated them. */
+export const approvalTaskEditRetirementMigration: Migration = {
+	name: "approval-task-edit-retirement-v1",
+	async up(sql) {
+		await sql`ALTER TABLE approval_operations ADD COLUMN IF NOT EXISTS
+			retired_by_task_edit boolean NOT NULL DEFAULT false
+			CHECK (NOT retired_by_task_edit OR (phase='stale' AND decision IS NULL))`;
+	},
+};
