@@ -3,6 +3,7 @@ import { Icon } from "../components/icons.tsx";
 import { translate as t } from "../lib/messages.ts";
 import { forgetNotification } from "../lib/notification-tap.ts";
 import { disablePush } from "../lib/push.ts";
+import { forgetHookFeedback } from "../lib/webhook-feedback.ts";
 
 /**
  * The Log out button, for a sign-in the app keeps a session of (`password` and `oidc`); a proxy's
@@ -18,6 +19,7 @@ export function LogoutForm({ auth }: { auth: SessionView["auth"] }) {
 			action="auth/logout"
 			onSubmit={(event) => {
 				event.preventDefault();
+				forgetHookFeedback();
 				forgetNotification();
 				const form = event.currentTarget;
 				disablePush()

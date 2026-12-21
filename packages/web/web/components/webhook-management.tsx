@@ -6,9 +6,11 @@ import { translate as t } from "../lib/messages.ts";
 import { listedEntries } from "../lib/primary-chat.ts";
 import { navigate } from "../lib/router.ts";
 import { toast } from "../lib/toast.ts";
+import { beginHookSave } from "../lib/webhook-feedback.ts";
 import {
 	currentScope,
 	type HookScope,
+	hookPath,
 	listPage,
 	listTarget,
 	reloadHooks,
@@ -23,7 +25,6 @@ import { holdOpen } from "./task-rule-sheet.tsx";
 import { WebhookDestinationDialog } from "./webhook-destination.tsx";
 import { WebhookDestinationList } from "./webhook-destination-list.tsx";
 import { type DeliveredHook, WebhookPanel } from "./webhook-panel.tsx";
-import { showWebhookUrl } from "./webhook-receipts.tsx";
 import {
 	type HookDestination,
 	type HookTask,
@@ -261,17 +262,21 @@ function Edit({
 			onSave={async (selection, input) => {
 				const source = row ?? input;
 				if (!source) throw new Error(t("Invalid webhook setting."));
+				const report = beginHookSave(scope, active);
 				try {
 					const made = await saveDestination(scope, selection, source);
-					if (!currentScope(scope)) return;
-					if (made) showWebhookUrl(scope, made);
-					else toast(t("Webhook settings saved."));
+					report(
+						made
+							? { made, path: hookPath(selection), destination: true }
+							: { text: t("Webhook settings saved."), tone: "info" },
+					);
 				} catch (error) {
-					if (!currentScope(scope)) return;
-					if (!active.current) toast(messageOf(error), "danger");
+					if (!active.current || !currentScope(scope)) {
+						report({ text: messageOf(error), tone: "danger" });
+						return;
+					}
+					reloadHooks();
 					throw error;
-				} finally {
-					if (currentScope(scope)) reloadHooks();
 				}
 			}}
 		/>

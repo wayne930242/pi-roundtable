@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import type { TasksView } from "../../src/api-types.ts";
 import type {
 	CreatedWebhookView,
@@ -14,6 +14,7 @@ import type {
 } from "../components/webhook-recipient.tsx";
 import { ApiFailure, messageOf, taskRequest } from "./api.ts";
 import { store, useSelector } from "./app-store.ts";
+import { ConfigContext } from "./config.ts";
 import { useLive } from "./live.ts";
 import { translate as t } from "./messages.ts";
 import { signal } from "./signal.ts";
@@ -22,15 +23,27 @@ import { taskPath } from "./task-board-model.ts";
 export interface HookScope {
 	owner: string;
 	connects: number;
+	workspace: string;
+}
+export function useHookWorkspace() {
+	const config = useContext(ConfigContext);
+	return JSON.stringify([
+		config?.app?.surface,
+		config?.mountPath,
+		config?.panes.includes("webhooks"),
+	]);
 }
 export function useHookScope() {
-	return useSelector((state) =>
-		state.connection === "open" &&
-		!state.forbidden &&
-		!state.gate?.length &&
-		state.principal
-			? { owner: state.principal.id, connects: state.connects }
-			: undefined,
+	const workspace = useHookWorkspace();
+	return useSelector(
+		(state) =>
+			state.connection === "open" &&
+			!state.forbidden &&
+			!state.gate?.length &&
+			state.principal
+				? { owner: state.principal.id, connects: state.connects, workspace }
+				: undefined,
+		workspace,
 	);
 }
 export function currentScope(scope: HookScope) {
@@ -202,6 +215,11 @@ function replacement(hook: WebhookView): NewHook {
 		);
 	return { ...options, expiresInMinutes };
 }
+export function hookPath(selection: HookSelection) {
+	return selection.kind === "task"
+		? `${taskPath(selection.taskId)}/webhooks`
+		: `agents/${encodeURIComponent(selection.entryId)}/webhooks`;
+}
 export function saveDestination(
 	scope: HookScope,
 	selection: HookSelection,
@@ -230,11 +248,7 @@ export function saveDestination(
 		);
 	}
 	const input = "hook" in source ? replacement(source.hook) : source;
-	const route =
-		selection.kind === "task"
-			? `${taskPath(selection.taskId)}/webhooks`
-			: `agents/${encodeURIComponent(selection.entryId)}/webhooks`;
-	return taskRequest<CreatedWebhookView>(scope.owner, route, {
+	return taskRequest<CreatedWebhookView>(scope.owner, hookPath(selection), {
 		method: "POST",
 		body: JSON.stringify({
 			...input,

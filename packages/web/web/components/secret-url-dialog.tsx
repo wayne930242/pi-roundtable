@@ -1,16 +1,18 @@
 import { translate as t } from "../lib/messages.ts";
 import { toast } from "../lib/toast.ts";
-import { Dialog } from "./dialog.tsx";
 import { TextField } from "./fields.tsx";
+import { Sheet } from "./sheet.tsx";
 
 /** A secret URL, shown this once with a copy button: what it is for and that it is not shown again is `note`. */
 export function SecretUrlDialog(props: {
 	shown?: { title: string; note: string; label: string; url: string };
+	immediate?: boolean;
 	onClose(): void;
 }) {
 	const { shown } = props;
 	return (
-		<Dialog
+		<Sheet
+			immediate={props.immediate}
 			open={shown !== undefined}
 			title={shown?.title ?? ""}
 			onClose={props.onClose}
@@ -41,6 +43,6 @@ export function SecretUrlDialog(props: {
 					</button>
 				</div>
 			</div>
-		</Dialog>
+		</Sheet>
 	);
 }

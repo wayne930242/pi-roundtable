@@ -1,7 +1,13 @@
 // The parts the knight sheet's Webhooks section and the Webhooks page share: a webhook's row, the
 // form that makes one, the dialog that shows its URL once, and the confirm that revokes it.
 
-import { type SyntheticEvent, useId, useState } from "react";
+import {
+	type SyntheticEvent,
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import type {
 	CreatedWebhookView,
 	WebhookView,
@@ -11,7 +17,9 @@ import { useConfig } from "../lib/config.ts";
 import { when } from "../lib/format.ts";
 import { translate as t } from "../lib/messages.ts";
 import { toast } from "../lib/toast.ts";
-import { webhooksApi } from "../lib/webhooks-api.ts";
+import { beginHookSave } from "../lib/webhook-feedback.ts";
+import { currentScope, type HookScope } from "../lib/webhook-owner.ts";
+import { roomHookPath, roomWebhooks } from "../lib/webhooks-api.ts";
 import { Confirm } from "./confirm.tsx";
 import { Select, TextField } from "./fields.tsx";
 import { SecretUrlDialog } from "./secret-url-dialog.tsx";
@@ -102,6 +110,7 @@ export function WebhookRow(props: {
 /** Makes a webhook of the knight's room: a name and an optional expiry. */
 export function WebhookForm(props: {
 	agent: string;
+	scope?: HookScope;
 	onMade(made: CreatedWebhookView): void;
 }) {
 	const [name, setName] = useState("");
@@ -110,19 +119,33 @@ export function WebhookForm(props: {
 	const [busy, setBusy] = useState(false);
 	const nameId = useId();
 	const expiryId = useId();
+	const active = useRef(false);
+	useLayoutEffect(() => {
+		active.current = true;
+		return () => {
+			active.current = false;
+		};
+	}, []);
 	const create = async (event: SyntheticEvent) => {
 		event.preventDefault();
 		setBusy(true);
 		setFailure(undefined);
+		const { scope, agent } = props;
+		let report: ReturnType<typeof beginHookSave> | undefined;
 		try {
-			const made = await webhooksApi.create(props.agent, {
+			if (scope) report = beginHookSave(scope, active);
+			const made = await roomWebhooks(scope).create(agent, {
 				name: name.trim(),
 				...(expiry ? { expiresInMinutes: Number(expiry) } : {}),
 			});
+			report?.({ made, path: roomHookPath(agent), destination: false });
+			if (scope && (!active.current || !currentScope(scope))) return;
 			setName("");
 			props.onMade(made);
 		} catch (refused) {
-			setFailure(messageOf(refused));
+			if (scope && (!active.current || !currentScope(scope)))
+				report?.({ text: messageOf(refused), tone: "danger" });
+			else setFailure(messageOf(refused));
 		} finally {
 			setBusy(false);
 		}
@@ -185,6 +208,7 @@ export function WebhookUrlDialog(props: {
 	const { shown } = props;
 	return (
 		<SecretUrlDialog
+			immediate={shown?.destination !== undefined}
 			{...(shown
 				? {
 						shown: {
@@ -209,6 +233,7 @@ export function WebhookUrlDialog(props: {
 /** Asks before revoking a knight's webhook; `hook` open asks. */
 export function RevokeWebhook(props: {
 	agent: string;
+	scope?: HookScope;
 	hook: WebhookView | undefined;
 	onClose(): void;
 	onRevoked(): void;
@@ -223,7 +248,8 @@ export function RevokeWebhook(props: {
 			onClose={props.onClose}
 			onConfirm={async () => {
 				if (!hook) return;
-				await webhooksApi.revoke(props.agent, hook.id);
+				await roomWebhooks(props.scope).revoke(props.agent, hook.id);
+				if (props.scope && !currentScope(props.scope)) return;
 				toast(t("Revoked."));
 				props.onRevoked();
 			}}

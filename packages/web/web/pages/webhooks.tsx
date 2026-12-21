@@ -21,7 +21,11 @@ import { installStyle } from "../lib/lazy-style.ts";
 import { translate as t } from "../lib/messages.ts";
 import { listedEntries, taskWorkspace } from "../lib/primary-chat.ts";
 import { useFetched } from "../lib/use-fetched.ts";
-import { reloadHooks, useHookScope } from "../lib/webhook-owner.ts";
+import {
+	type HookScope,
+	reloadHooks,
+	useHookScope,
+} from "../lib/webhook-owner.ts";
 import { webhooksApi } from "../lib/webhooks-api.ts";
 
 /** The search field shows once the list is longer than this. */
@@ -70,14 +74,19 @@ export default function WebhooksPage() {
 			rooms={(rows) => (
 				<details>
 					<summary>{t("Other knight rooms")}</summary>
-					<Legacy rooms={rows} />
+					<Legacy rooms={rows} scope={scope} />
 				</details>
 			)}
 		/>
 	);
 }
 
-function Legacy({ rooms }: { rooms?: WebhookOverviewView[] }) {
+function Legacy({
+	rooms,
+	scope,
+}:
+	| { rooms: WebhookOverviewView[]; scope: HookScope }
+	| { rooms?: never; scope?: never }) {
 	const entries = useSelector(listedEntries);
 	const [version, setVersion] = useState(0);
 	const [query, setQuery] = useState("");
@@ -177,8 +186,10 @@ function Legacy({ rooms }: { rooms?: WebhookOverviewView[] }) {
 					<WebhookForm
 						key={making}
 						agent={making}
+						scope={scope}
 						onMade={(made) => {
 							setMaking(undefined);
+							if (scope) return;
 							setShown({ name: made.webhook.name, url: made.url });
 							reload();
 						}}
@@ -187,6 +198,7 @@ function Legacy({ rooms }: { rooms?: WebhookOverviewView[] }) {
 			</Dialog>
 			<WebhookUrlDialog shown={shown} onClose={() => setShown(undefined)} />
 			<RevokeWebhook
+				scope={scope}
 				agent={revoking?.agent ?? ""}
 				hook={revoking}
 				onClose={() => setRevoking(undefined)}

@@ -19,14 +19,21 @@ export function toast(
 	text: string,
 	tone: Toast["tone"] = "info",
 	action?: Toast["action"],
+	until?: AbortSignal,
 ): void {
+	if (until?.aborted) return;
 	const id = next++;
 	toasts = [
 		...toasts.slice(-2),
 		{ id, text, tone, ...(action ? { action } : {}) },
 	];
 	emit();
-	setTimeout(() => dismissToast(id), TOAST_MS);
+	const dismiss = () => {
+		until?.removeEventListener("abort", dismiss);
+		dismissToast(id);
+	};
+	until?.addEventListener("abort", dismiss);
+	setTimeout(dismiss, TOAST_MS);
 }
 
 export function dismissToast(id: number): void {

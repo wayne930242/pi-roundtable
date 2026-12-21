@@ -14,6 +14,7 @@ import { forgetNotification } from "./notification-tap.ts";
 import { disablePush } from "./push.ts";
 import { navigate } from "./router.ts";
 import { resolvedTheme, setTheme } from "./theme.ts";
+import { forgetHookFeedback } from "./webhook-feedback.ts";
 
 export interface MeMenuOptions {
 	/** The host serves the profile pane; where it does not, the route opens nothing. */
@@ -24,6 +25,7 @@ export interface MeMenuOptions {
 
 /** Stops this device's pushes, then posts the logout form so the server clears the cookie. */
 async function logOut(): Promise<void> {
+	forgetHookFeedback();
 	forgetNotification();
 	await disablePush().catch(() => undefined);
 	const form = document.createElement("form");

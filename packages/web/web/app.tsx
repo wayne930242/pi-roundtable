@@ -20,6 +20,7 @@ import { Icon, type IconName } from "./components/icons.tsx";
 import { Failure, Loading } from "./components/states.tsx";
 import { Toaster } from "./components/toaster.tsx";
 import { WaitingButton } from "./components/waiting-button.tsx";
+import { WebhookReceipts } from "./components/webhook-receipts.tsx";
 import { WorkBack } from "./components/work-back.tsx";
 import { api, messageOf, setPushSubscribe } from "./lib/api.ts";
 import { useSelector } from "./lib/app-store.ts";
@@ -55,7 +56,6 @@ import { openCards, tabTitle, useTabUnread } from "./lib/tab-count.ts";
 import { useWorkNavigation, WorkContext } from "./lib/work-return.ts";
 import { PANE_ICONS, PANE_LABELS } from "./pages/more.tsx";
 import { PaneBody, PrimaryRoom } from "./pane-body.tsx";
-
 export function App() {
 	const [config, setConfig] = useState<ConfigView>();
 	const [error, setError] = useState<string>();
@@ -482,6 +482,7 @@ function Console({ config }: { config: ConfigView }) {
 				)}
 			</div>
 			<Toaster />
+			{tasks && <WebhookReceipts />}
 			{hasApp ? (
 				<Suspense fallback={null}>
 					<ActionMenuHost />

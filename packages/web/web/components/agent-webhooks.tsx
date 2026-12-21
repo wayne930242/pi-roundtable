@@ -1,8 +1,11 @@
 import { useId, useState } from "react";
 import type { WebhookView } from "../../src/webhooks/types.ts";
+import { useConfig } from "../lib/config.ts";
 import { translate as t } from "../lib/messages.ts";
+import { taskWorkspace } from "../lib/primary-chat.ts";
 import { useReloadable } from "../lib/use-reloadable.ts";
-import { webhooksApi } from "../lib/webhooks-api.ts";
+import { type HookScope, useHookScope } from "../lib/webhook-owner.ts";
+import { roomWebhooks } from "../lib/webhooks-api.ts";
 import { Empty, Failure, Loading } from "./states.tsx";
 import {
 	RevokeWebhook,
@@ -13,8 +16,22 @@ import {
 
 /** The More tab's webhooks of a permanent knight: what posts into its room from outside, and how to make one. */
 export function AgentWebhooks(props: { agent: string }) {
-	const { agent } = props;
-	const { data, error, reload } = useReloadable(() => webhooksApi.list(agent));
+	const workspace = taskWorkspace(useConfig());
+	const scope = useHookScope();
+	if (workspace && !scope) return null;
+	return (
+		<Room
+			key={JSON.stringify([props.agent, workspace && scope])}
+			agent={props.agent}
+			scope={workspace ? scope : undefined}
+		/>
+	);
+}
+
+function Room({ agent, scope }: { agent: string; scope?: HookScope }) {
+	const { data, error, reload } = useReloadable(() =>
+		roomWebhooks(scope).list(agent),
+	);
 	const [shown, setShown] = useState<{ name: string; url: string }>();
 	const [revoking, setRevoking] = useState<WebhookView>();
 	const titleId = useId();
@@ -42,14 +59,16 @@ export function AgentWebhooks(props: { agent: string }) {
 			) : null}
 			<WebhookForm
 				agent={agent}
+				scope={scope}
 				onMade={(made) => {
-					setShown({ name: made.webhook.name, url: made.url });
+					if (!scope) setShown({ name: made.webhook.name, url: made.url });
 					reload();
 				}}
 			/>
 			<WebhookUrlDialog shown={shown} onClose={() => setShown(undefined)} />
 			<RevokeWebhook
 				agent={agent}
+				scope={scope}
 				hook={revoking}
 				onClose={() => setRevoking(undefined)}
 				onRevoked={reload}
