@@ -94,6 +94,43 @@ describeDb("owner campaign history and explicit submissions", () => {
 		const id = opening.conversationId;
 		expect(opening.preview).toStartWith("Incoming task Webhook.");
 		expect(opening.webhookName).toBe("Build reports");
+		async function ownerCampaign(conversationId: string) {
+			const page = await book.listCampaignsPage?.({
+				taskId,
+				conversationId,
+				limit: 1,
+			});
+			const campaign = page?.campaigns[0];
+			if (!campaign) throw new Error("missing owner campaign");
+			expect(campaign.conversationId).toBe(conversationId);
+			return campaign;
+		}
+		expect((await ownerCampaign(id)).webhookName).toBe("Build reports");
+		const [scope]: { team_id: string; owner_id: string }[] =
+			await sql`SELECT team_id, owner_id FROM ledger_task_webhooks WHERE id=${webhook.id}`;
+		if (!scope) throw new Error("missing hook scope");
+		// Keep the task number and spent receipt fixed. Change only one scope key at a time.
+		for (const [team, owner] of [
+			[crypto.randomUUID(), scope.owner_id],
+			[scope.team_id, crypto.randomUUID()],
+		] as const) {
+			await sql.begin(async (tx) => {
+				await tx`INSERT INTO ledger_tasks (team_id,owner_id,id,title,description)
+					VALUES (${team},${owner},${taskId},'Other task','')`;
+				await tx`UPDATE ledger_task_webhooks SET team_id=${team}, owner_id=${owner} WHERE id=${webhook.id}`;
+			});
+			try {
+				const campaign = await ownerCampaign(id);
+				expect(campaign.preview).toBe(opening.preview);
+				expect(campaign).not.toHaveProperty("webhookName");
+			} finally {
+				await sql.begin(async (tx) => {
+					await tx`UPDATE ledger_task_webhooks SET team_id=${scope.team_id}, owner_id=${scope.owner_id} WHERE id=${webhook.id}`;
+					await tx`DELETE FROM ledger_tasks WHERE team_id=${team} AND owner_id=${owner} AND id=${taskId}`;
+				});
+			}
+			expect((await ownerCampaign(id)).webhookName).toBe("Build reports");
+		}
 		expect(await get(`${root}/${id}`)).toMatchObject(opening);
 		expect((await read(root, undefined, "other")).status).toBe(404);
 		const home = agentRoomKey(app.surface, "guide");
@@ -117,13 +154,22 @@ describeDb("owner campaign history and explicit submissions", () => {
 		await book.change(current, { kind: "assign", agent: "old" });
 		closing();
 		await deliver(2);
+		// Spending the receipt can precede the worker's closing.
+		const closed = await until(async () => {
+			const latest = (await book.listCampaignsPage?.({ taskId, limit: 1 }))
+				?.campaigns[0];
+			return latest?.closed ? latest : undefined;
+		});
 		delete app.controls.during;
+		expect(closed.preview).toBe(report.result);
+		expect(closed).not.toHaveProperty("webhookName");
 		const head = await page("?limit=1");
 		expect(head.campaigns[0]).toMatchObject({
 			closed: true,
 			preview: report.result,
 		});
 		expect(head.campaigns[0]).not.toHaveProperty("webhookName");
+		expect(head.campaigns[0]?.conversationId).toBe(closed.conversationId);
 		if (!head.more) throw new Error("missing cursor");
 		expect(
 			(await page(`?limit=1&cursor=${encodeURIComponent(head.cursor)}`))
