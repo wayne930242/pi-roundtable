@@ -56,10 +56,7 @@ export interface Service {
 	busy?(): string[];
 	/** As the shutdown begins to wait for work, before the drain: from here on the service should start no work of its own. */
 	beginDrain?(): void;
-	/**
-	 * At the drain limit, ask the work listed by `busy` to stop gently. Return true if it needs
-	 * the abort grace before `stop`, even if it is already stopping or only cleanup remains.
-	 */
+	/** At the drain limit, ask busy work to stop gently. Return true if it needs the abort grace to finish, even for cleanup alone. */
 	abort?(): boolean;
 }
 
