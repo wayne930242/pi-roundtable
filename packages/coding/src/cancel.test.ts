@@ -237,6 +237,80 @@ test("a running task is aborted, keeps its commits unmerged, and frees its slot 
 	await desk.idle();
 });
 
+test("a pending cancellation promises neither a report nor a final commit count", async () => {
+	const { shelf } = await fixture();
+	const started = gate();
+	const release = gate();
+	const { desk, results } = makeDesk(shelf, {
+		async run(job) {
+			await commit(job.dir, "partial.txt", "partial");
+			started.resolve();
+			await release.promise;
+			return "late worker output";
+		},
+	});
+	const { repo, taskId } = await desk.start(request());
+	try {
+		await started.promise;
+		const answer = await cancelTask(
+			{
+				tasks: () => desk.tasks(),
+				cancel: (id, by) => desk.cancel(id, by, 0),
+			},
+			OWNER_TURN,
+			{ repo, taskId },
+		);
+		expect(answer).toBe(
+			"Cancellation requested for coding task #1 in sample/project. The task is still stopping; its commits will not be merged into the clone.",
+		);
+		expect(results).toHaveLength(0);
+	} finally {
+		release.resolve();
+		await desk.idle();
+	}
+	expect(results[0]).toMatchObject({
+		outcome: {
+			ok: false,
+			error: expect.stringContaining("worker was stopped"),
+		},
+		integration: { status: "refused" },
+		commits: [expect.stringContaining("Write partial.txt")],
+	});
+});
+
+test("cancelling before integration does not send the finished report to the canceller", async () => {
+	const { shelf } = await fixture();
+	const finished = gate();
+	const release = gate();
+	const { desk, results } = makeDesk(shelf, {
+		async run() {
+			finished.resolve();
+			return "For the original recipient only.";
+		},
+	});
+	const shipping = desk.ship(request().repo, () => release.promise);
+	try {
+		const { repo, taskId } = await desk.start(request({ agent: "ada" }));
+		await finished.promise;
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		const answer = cancelTask(desk, OWNER_TURN, { repo, taskId });
+		release.resolve();
+		expect(await answer).toContain("not merged");
+		expect(await answer).not.toMatch(/original recipient|worker was stopped/);
+		await desk.idle();
+		expect(results).toMatchObject([
+			{
+				job: { agent: "ada", channel: "test:room" },
+				outcome: { ok: true, report: "For the original recipient only." },
+				integration: { status: "refused" },
+			},
+		]);
+	} finally {
+		release.resolve();
+		await shipping;
+	}
+});
+
 test("cancelling a real worker ends its Pi session process and the shell processes it started", async () => {
 	const { shelf } = await fixture();
 	const dir = mkdtempSync(join(tmpdir(), "coding-cancel-pi-"));

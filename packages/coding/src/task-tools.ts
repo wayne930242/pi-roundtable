@@ -59,13 +59,12 @@ export async function cancelTask(
 		case "dropped":
 			return `Dropped coding task #${id} in ${repo} from the queue; it never ran.`;
 		case "stopped": {
+			if (!result.settled)
+				return `Cancellation requested for coding task #${id} in ${repo}. The task is still stopping; its commits will not be merged into the clone.`;
 			const kept = result.branch
 				? ` Its commits (${result.commits.length}) are kept, not merged, on the branch ${result.branch}${result.dir ? ` in the worktree ${result.dir}` : ""}; inspect, merge or delete them.`
 				: " It had not made its worktree yet.";
-			const pending = result.settled
-				? ""
-				: " The worker is still stopping; its report follows.";
-			return `Stopped coding task #${id} in ${repo}.${kept}${pending}`;
+			return `Stopped coding task #${id} in ${repo}.${kept}`;
 		}
 	}
 }

@@ -2,7 +2,12 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { servicePair, silentLogger, testPlugin } from "pi-roundtable/testing";
 import { type SettingsPage, WEB_APP } from "./coding-settings.ts";
-import { CodingDesk, type CodingResult, coding } from "./index.ts";
+import {
+	CodingDesk,
+	type CodingResult,
+	coding,
+	codingReport,
+} from "./index.ts";
 import { gate, request, stops } from "./testing/coding-fixture.ts";
 import { change, fixture, git, removeTemp } from "./testing/repo-fixture.ts";
 
@@ -278,7 +283,7 @@ test("a cancellation accepted behind a shipping operation keeps the worker's com
 				dir = job.dir;
 				await change(dir);
 				finished.resolve();
-				return "done";
+				return "Finished the change.";
 			},
 		},
 	});
@@ -296,14 +301,20 @@ test("a cancellation accepted behind a shipping operation keeps the worker's com
 			settled: true,
 		});
 		await desk.idle();
-		expect(results[0]).toMatchObject({
-			outcome: {
-				ok: false,
-				error: expect.stringContaining("cancelled by Olive"),
-			},
+		const [result] = results;
+		expect(results).toHaveLength(1);
+		if (!result) throw new Error("missing report");
+		expect(result).toMatchObject({
+			outcome: { ok: true, report: "Finished the change." },
 			integration: { status: "refused", dir },
 			commits: [expect.stringContaining("Add change.txt")],
 		});
+		const text = codingReport(result, "now");
+		expect(text).toContain("Finished the change.");
+		expect(text).toContain(
+			"Not merged: the task was cancelled by Olive after the worker finished but before integration",
+		);
+		expect(text).not.toContain("worker was stopped");
 		expect(existsSync(dir)).toBe(true);
 		expect(await git(clone, "rev-parse", "HEAD")).toBe(base);
 	} finally {

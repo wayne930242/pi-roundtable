@@ -132,9 +132,11 @@ The host's own turns, such as a report's, count as the agent they run for.
 A queued task leaves the queue and never starts; its report says it was cancelled before it ran.
 A running worker is aborted the way a timeout aborts it, and held actions it was waiting on are closed.
 Its commits are kept on its branch and worktree and are not rebased into the clone; the report says "cancelled by <name>" and names the branch, the worktree path and the commits, to inspect, merge or delete.
-The tool waits up to 30 seconds for the worker to settle and answers with the branch and the number of commits kept.
-Cancelling frees the slot, so the next queued task starts.
-A worker waiting for a report or push can still be cancelled; once integration begins the desk refuses cancellation.
+The tool waits up to 30 seconds for the task to settle before giving the branch and the number of commits kept.
+If the task is still stopping, the tool says so without promising a report or giving a provisional count.
+The slot becomes available when the task settles.
+If the worker has finished but its branch is waiting for another merge, report or push, cancellation prevents integration and preserves the worker's report for its usual recipients.
+Once integration begins the desk refuses cancellation.
 The Settings page `coding-workers` lists the running and queued tasks, each with a Cancel action that asks first; only an owner may use it.
 `desk.cancel(taskId, by)` returns a `CancelResult`: `dropped`, `stopped` (with `branch`, `dir`, `commits` and whether the worker `settled`), or `refused` with a reason.
 Use the `taskId` from `await desk.start(request)` or `desk.tasks()[i].job.taskId`.

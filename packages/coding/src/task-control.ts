@@ -16,8 +16,8 @@ export type CancelResult =
 	/** The task was queued and is dropped; it never ran. */
 	| { status: "dropped"; job: CodingJob }
 	/**
-	 * The worker was stopped. Its commits stay on `branch` in the worktree `dir`, unmerged;
-	 * `settled` is false when the worker had not settled yet as the answer was given.
+	 * Cancellation prevents integration even if the worker already finished. Its commits stay
+	 * on `branch` in the worktree `dir`; `commits` is provisional while `settled` is false.
 	 */
 	| {
 			status: "stopped";
@@ -122,7 +122,7 @@ export function notMergedReason(run: {
 	workerFinished: boolean;
 }): string {
 	if (run.cancelledBy !== undefined)
-		return `the task was cancelled by ${run.cancelledBy}`;
+		return `the task was cancelled by ${run.cancelledBy}${run.workerFinished ? " after the worker finished but before integration" : ""}`;
 	if (run.timedOut === undefined && run.interrupted)
 		return run.workerFinished
 			? "the host shut down after the worker finished but before integration"

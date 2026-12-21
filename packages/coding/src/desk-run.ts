@@ -241,8 +241,8 @@ export async function runCodingJob(
 			};
 		}
 	run.finalizing = true;
-	// Shutdown after the worker returned prevents integration, not the worker's report.
-	if (run.cancelledBy !== undefined)
+	// After the worker returns, cancellation or shutdown prevents integration, not its report.
+	if (run.cancelledBy !== undefined && !workerFinished)
 		outcome = { ok: false, error: cancelledText(run.cancelledBy) };
 	else if (run.interrupted && !workerFinished && timedOut === undefined)
 		outcome = { ok: false, error: interruptedText };

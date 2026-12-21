@@ -10,7 +10,7 @@ export interface DrainOptions {
 	limitMs?: number;
 	/** How often it looks again; one second by default. */
 	intervalMs?: number;
-	/** The most work told to stop at the limit gets to end; ABORT_GRACE_MS by default. */
+	/** The most time left for work to finish or clean up after the limit; ABORT_GRACE_MS by default. */
 	abortGraceMs?: number;
 	sleep?: (ms: number) => Promise<void>;
 	now?: () => number;
@@ -40,9 +40,9 @@ export async function waitUntilIdle(options: DrainOptions): Promise<string[]> {
 }
 
 /**
- * Waits for running work up to the limit; if some is left, tells it to stop (`abort` says whether
- * it told any) and gives it the abort grace to end. Returns what the limit ran out on, even when stopping it worked, so the
- * caller can hand it over as cut short.
+ * Waits up to the limit, then calls `abort` if work remains. A true result requests the abort
+ * grace to finish or clean up. Returns what was busy at the limit, even if it finished during
+ * the grace period, so the caller can hand it over as cut short.
  */
 export async function drainWork(
 	options: DrainOptions & { abort: (left: string[]) => boolean },
@@ -50,7 +50,6 @@ export async function drainWork(
 	const { abort, abortGraceMs = ABORT_GRACE_MS, ...waiting } = options;
 	const left = await waitUntilIdle(waiting);
 	if (left.length === 0) return left;
-	// Work nothing could be told to stop would only be waited for in vain.
 	if (abort(left)) await waitUntilIdle({ ...waiting, limitMs: abortGraceMs });
 	return left;
 }
@@ -74,7 +73,7 @@ export function beginServicesDrain(
 
 /**
  * Tells each service that still has work to stop it, as `Service.abort` says; a failure is
- * logged and the rest are still told. Whether any service told some work.
+ * logged and the rest are still told. Returns whether any service requested the abort grace.
  */
 export function abortServices(
 	services: readonly Pick<Service, "name" | "busy" | "abort">[],
