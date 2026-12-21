@@ -166,7 +166,8 @@ describeDb("task-target webhooks on the owner's HTTP listener", () => {
 		const id = task.sessions[0]?.conversationId;
 		if (!id) throw new Error("missing task link");
 		const handle = await app.team.taskConversation?.(app.speaker, app.book, id);
-		expect((await handle?.run("Original context"))?.ok).toBe(true);
+		if (!handle) throw new Error("missing task conversation");
+		expect((await handle.run("Original context")).ok).toBe(true);
 		const { url } = await make(task.id);
 		const counts = [];
 		for (const report of ["report-one", "report-two"]) {
@@ -181,7 +182,7 @@ describeDb("task-target webhooks on the owner's HTTP listener", () => {
 			app.turns
 				.filter((t) => t.agent?.task?.taskId === task.id)
 				.map((t) => t.channel),
-		).toEqual([handle?.channel, handle?.channel, handle?.channel]);
+		).toEqual([handle.channel, handle.channel, handle.channel]);
 		expect((await app.book.history(id))?.messages.map((m) => m.role)).toEqual([
 			"user",
 			"assistant",
