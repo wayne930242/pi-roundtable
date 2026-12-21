@@ -27,6 +27,20 @@ export function providerSurface(provider: DirectChannelProvider): string {
 	return provider.surface ?? provider.name;
 }
 
+/** Recheck a previously bound channel without trying a substitute provider. */
+export async function matchesDirectChannel(
+	channels: Pick<DirectChannels, "providers">,
+	providerName: string,
+	principalId: string,
+	channel: ChannelKey,
+): Promise<boolean> {
+	const surface = surfaceOf(channel);
+	const provider = channels
+		.providers()
+		.find((p) => p.name === providerName && providerSurface(p) === surface);
+	return (await provider?.reaches(principalId)) === channel;
+}
+
 /**
  * The one place that decides where a notice or run for a person goes, from the origin of the work.
  * A provider on the origin's surface is tried first; another surface is tried only when none there

@@ -26,6 +26,7 @@ import type {
 } from "../plugin-api/managed-approvals.ts";
 import type { PluginContext } from "../plugin-api/plugin.ts";
 import { AGENTS, CONVERSATIONS } from "../plugin-api/services.ts";
+import { matchesDirectChannel } from "../presence/delivery-router.ts";
 import { PERSONAL_TARGET } from "../shared/personal-target.ts";
 import type { DiscordConnection } from "./connection.ts";
 import type { CommandGuard } from "./interaction-module.ts";
@@ -179,11 +180,13 @@ export class OwnerScheduleCards implements OwnerSchedules {
 		const { identity, context, ownerId } = this.#ports;
 		const id = this.#options.principalId;
 		if (!this.#active(channel) || !this.#owner(speaker)) return false;
-		const provider = context.directChannels
-			.providers()
-			.find((p) => p.name === "discord" && (p.surface ?? p.name) === "discord");
 		if (
-			(await provider?.reaches(id)) !== channel ||
+			!(await matchesDirectChannel(
+				context.directChannels,
+				"discord",
+				id,
+				channel,
+			)) ||
 			!(await this.#direct(channel))
 		)
 			return false;

@@ -13,7 +13,6 @@ import type {
 	TaskDetailView,
 	TaskSummaryView,
 	TasksView,
-	TaskUpdateInput,
 	TaskWorkView,
 } from "../api-types.ts";
 import type { Authenticated, Authenticator } from "../auth/authenticator.ts";
@@ -33,8 +32,8 @@ import {
 	invalid,
 	missing,
 	only,
-	revision,
 	sessionView,
+	taskUpdate,
 } from "./task-http.ts";
 import { TaskPages } from "./task-pages.ts";
 import { taskStatus } from "./task-status.ts";
@@ -51,43 +50,6 @@ function creation(body: Record<string, unknown>): TaskCreateInput {
 		assignee:
 			body.assignee === null ? null : (optionalText(body, "assignee") ?? null),
 	};
-}
-
-function changeOf(input: unknown): TaskUpdateInput["change"] {
-	if (typeof input !== "object" || input === null || Array.isArray(input))
-		throw invalid();
-	const { kind, title, description, agent, handoff, text } = input as Record<
-		string,
-		unknown
-	>;
-	switch (kind) {
-		case "edit":
-			only(input, "kind", "title", "description");
-			if (typeof title !== "string" || typeof description !== "string")
-				throw invalid();
-			return { kind, title, description };
-		case "assign":
-			only(input, "kind", "agent", "handoff");
-			if (agent !== null && typeof agent !== "string") throw invalid();
-			if (handoff !== undefined && typeof handoff !== "string") throw invalid();
-			return { kind, agent, handoff: handoff ?? "" };
-		case "progress":
-			only(input, "kind", "text");
-			if (typeof text !== "string") throw invalid();
-			return { kind, text };
-		case "complete":
-		case "archive":
-		case "reopen":
-			only(input, "kind");
-			return { kind };
-		default:
-			throw invalid();
-	}
-}
-
-function update(body: Record<string, unknown>): TaskUpdateInput {
-	only(body, "version", "change");
-	return { version: revision(body.version), change: changeOf(body.change) };
 }
 
 function summary(task: TaskSummary, work?: TaskWorkView): TaskSummaryView {
@@ -472,7 +434,7 @@ export class TaskApi {
 					),
 				);
 			}
-			const { version, change } = update(body);
+			const { version, change } = taskUpdate(body);
 			const current = await book.get(id);
 			if (!current) throw missing();
 			if (!current.work) await recheck();

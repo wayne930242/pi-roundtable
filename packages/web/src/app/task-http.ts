@@ -1,5 +1,5 @@
 import type { TaskSummary } from "pi-roundtable";
-import type { TaskSessionView } from "../api-types.ts";
+import type { TaskSessionView, TaskUpdateInput } from "../api-types.ts";
 import { bad, HttpError } from "./api-http.ts";
 
 /** Only pass reads: a gate change can repeat the lookup before returning its result. */
@@ -33,6 +33,43 @@ export function revision(value: unknown): number {
 	if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1)
 		throw invalid();
 	return value;
+}
+
+function changeOf(input: unknown): TaskUpdateInput["change"] {
+	if (typeof input !== "object" || input === null || Array.isArray(input))
+		throw invalid();
+	const { kind, title, description, agent, handoff, text } = input as Record<
+		string,
+		unknown
+	>;
+	switch (kind) {
+		case "edit":
+			only(input, "kind", "title", "description");
+			if (typeof title !== "string" || typeof description !== "string")
+				throw invalid();
+			return { kind, title, description };
+		case "assign":
+			only(input, "kind", "agent", "handoff");
+			if (agent !== null && typeof agent !== "string") throw invalid();
+			if (handoff !== undefined && typeof handoff !== "string") throw invalid();
+			return { kind, agent, handoff: handoff ?? "" };
+		case "progress":
+			only(input, "kind", "text");
+			if (typeof text !== "string") throw invalid();
+			return { kind, text };
+		case "complete":
+		case "archive":
+		case "reopen":
+			only(input, "kind");
+			return { kind };
+		default:
+			throw invalid();
+	}
+}
+
+export function taskUpdate(body: Record<string, unknown>): TaskUpdateInput {
+	only(body, "version", "change");
+	return { version: revision(body.version), change: changeOf(body.change) };
 }
 
 export function sessionView({

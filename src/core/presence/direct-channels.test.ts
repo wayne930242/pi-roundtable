@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ChannelKey } from "../domain/conversation.ts";
+import { matchesDirectChannel } from "./delivery-router.ts";
 import {
 	type DirectChannelProvider,
 	directChannelsPort,
@@ -24,6 +25,31 @@ function inbox(
 }
 
 describe("the direct channels", () => {
+	test("rechecking a bound channel never queries another provider or surface", async () => {
+		const bound = inbox("chat", { ada: "chat:ada", bo: "chat:bo" });
+		const other = {
+			...inbox("other", {}),
+			surface: "chat",
+			reaches: async () => {
+				throw new Error("unexpected fallback");
+			},
+		};
+		const matches = (principal: string, provider: DirectChannelProvider) =>
+			matchesDirectChannel(
+				{ providers: () => [other, provider] },
+				"chat",
+				principal,
+				"chat:ada",
+			);
+		expect(await matches("ada", bound)).toBe(true);
+		expect(await matches("bo", bound)).toBe(false);
+		expect(await matches("unknown", bound)).toBe(false);
+		expect(await matches("ada", { ...bound, name: "second" })).toBe(false);
+		expect(
+			await matches("ada", { ...other, name: "chat", surface: "elsewhere" }),
+		).toBe(false);
+	});
+
 	test("reach a person on the origin's surface first, and on another only when none there reaches them", async () => {
 		const first = inbox("first", { ada: "first:ada" });
 		const second = inbox("second", { ada: "second:ada", bo: "second:bo" });
