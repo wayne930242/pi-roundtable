@@ -1,5 +1,11 @@
 import type { TransactionSQL } from "bun";
-import { type Actor, generation, type LedgerHost } from "./access.ts";
+import {
+	type Actor,
+	assignmentGeneration,
+	type Book,
+	generation,
+	type LedgerHost,
+} from "./access.ts";
 import type { Opening } from "./draft-admission.ts";
 import { witnessEarlierCampaign, workerProgress } from "./draft-progress.ts";
 import {
@@ -75,9 +81,11 @@ export function command(input: TaskChange): TaskChange {
 
 type Change = LedgerTask["history"][number]["change"];
 
+type Author = Book & { agent: string | null };
+
 async function appendEvent(
 	tx: TransactionSQL,
-	actor: Actor,
+	actor: Author,
 	row: TaskRow | undefined,
 	change: Change,
 	link?: {
@@ -104,9 +112,7 @@ async function assignment(
 	agent: string | null,
 ) {
 	if (agent === null) return null;
-	const id = await generation(tx, host, team, agent);
-	if (!id) throw new TaskLedgerError("invalid");
-	return id;
+	return assignmentGeneration(tx, host, team, agent);
 }
 
 export async function createTask(
@@ -131,18 +137,22 @@ export async function deferTask(
 	// Keep the source locked through insertion. A reassignment that won the lock revokes this grant.
 	if (actor.manager || !(await currentSession(tx, actor, actor.conversationId)))
 		throw new TaskLedgerError("denied");
-	const draft = await insertTask(
-		tx,
-		actor,
-		{ title, description, assignee: null },
-		null,
-	);
+	const draft = await fileUnassigned(tx, actor, title, description);
 	return draft.id;
+}
+
+export function fileUnassigned(
+	tx: TransactionSQL,
+	author: Book & { agent: string },
+	title: string,
+	description: string,
+) {
+	return insertTask(tx, author, { title, description, assignee: null }, null);
 }
 
 async function insertTask(
 	tx: TransactionSQL,
-	actor: Actor,
+	actor: Author,
 	input: Pick<TaskSummary, "title" | "description" | "assignee">,
 	assigned: string | null,
 	work?: { source?: string },
@@ -320,7 +330,7 @@ export async function applyChange(
 			throw new TaskLedgerError("conflict");
 		if (
 			!task.assignee ||
-			(await assignment(tx, host, actor.team, task.assignee)) !==
+			(await generation(tx, host, actor.team, task.assignee)) !==
 				task.assignee_generation
 		)
 			throw new TaskLedgerError("invalid");

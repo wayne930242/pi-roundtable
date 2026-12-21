@@ -10,12 +10,16 @@ import type { AgentDirectory } from "../plugin-api/services.ts";
 import { isHelper } from "./agent-rules.ts";
 
 export const BOOK_TOOL_GROUP = "roundtable:task-book";
-export type TaskToolGroup = typeof BOOK_TOOL_GROUP | typeof TASK_TOOL_GROUP;
+export const ENTRY_TOOL_GROUP = "roundtable:task-intake";
+export type TaskToolGroup =
+	| typeof BOOK_TOOL_GROUP
+	| typeof TASK_TOOL_GROUP
+	| typeof ENTRY_TOOL_GROUP;
 
 /** Registration and selection agree on the room. The ledger checks the live grant on each call. */
 export function taskToolGroup(
 	scope: AgentTurnScope | undefined,
-	directory: Pick<AgentDirectory, "agent" | "placeOwner">,
+	directory: Pick<AgentDirectory, "agent" | "placeOwner" | "isFixedEntry">,
 	coordinator: () => string | undefined,
 ): TaskToolGroup | undefined {
 	if (!scope || scope.group !== undefined || scope.session !== scope.home)
@@ -34,11 +38,10 @@ export function taskToolGroup(
 			? TASK_TOOL_GROUP
 			: undefined;
 	}
-	if (scope.name !== coordinator()) return undefined;
 	const owner = directory.placeOwner?.(scope.home);
-	return owner?.kind === "agent" && owner.name === scope.name
-		? BOOK_TOOL_GROUP
-		: undefined;
+	if (owner?.kind !== "agent" || owner.name !== scope.name) return undefined;
+	if (scope.name === coordinator()) return BOOK_TOOL_GROUP;
+	return directory.isFixedEntry?.(scope.name) ? ENTRY_TOOL_GROUP : undefined;
 }
 
 /** A task may start from its handoff. Forwarding a message into the main room is not direct speech. */
@@ -65,7 +68,9 @@ export function forTaskToolTurn(
 ): TurnSelection {
 	const groups = selection.groups.filter(
 		(group) =>
-			(group !== BOOK_TOOL_GROUP && group !== TASK_TOOL_GROUP) ||
+			(group !== BOOK_TOOL_GROUP &&
+				group !== TASK_TOOL_GROUP &&
+				group !== ENTRY_TOOL_GROUP) ||
 			(channel === scope.home &&
 				allowsTaskTools(group, speaker, byMessage, provenance)),
 	);

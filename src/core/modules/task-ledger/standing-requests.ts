@@ -3,8 +3,8 @@ import { lockOwner } from "../../identity/owner-lock.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import {
 	type Actor,
+	assignmentGeneration,
 	type Book,
-	generation,
 	type LedgerHost,
 } from "./access.ts";
 import type { campaignAccess } from "./campaign-access.ts";
@@ -199,8 +199,7 @@ async function applyStanding(
 		const birth =
 			assignee === null
 				? null
-				: await generation(tx, event.host, actor.team, assignee);
-		if (birth === undefined) throw new TaskLedgerError("invalid");
+				: await assignmentGeneration(tx, event.host, actor.team, assignee);
 		await tx`INSERT INTO ledger_standing_reviews
 			(request_id,agent,generation,task_version,duplicate_check,document,assignee,assignee_generation,schedules)
 			VALUES (${id},${actor.agent},${actor.generation},${taskVersion},${duplicateCheck},${document},

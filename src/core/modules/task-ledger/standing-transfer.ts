@@ -9,8 +9,8 @@ import {
 } from "../schedules/recurrence.ts";
 import {
 	type Actor,
+	assignmentGeneration,
 	type Book,
-	generation,
 	type LedgerHost,
 } from "./access.ts";
 import { applyChange, text } from "./commands.ts";
@@ -214,8 +214,7 @@ export async function transfer(
 	if (!task || task.standing_request_id || task.version !== taskVersion)
 		throw new TaskLedgerError("conflict");
 	const source = await openSource(tx, actor, task, input.source);
-	const birth = await generation(tx, host, actor.team, assignee);
-	if (!birth) throw new TaskLedgerError("invalid");
+	const birth = await assignmentGeneration(tx, host, actor.team, assignee);
 	if (task.suggested_generation !== null && task.suggested_generation !== birth)
 		throw new ReplacedSuggestion();
 	if (task.assignee === assignee && task.assignee_generation !== birth)

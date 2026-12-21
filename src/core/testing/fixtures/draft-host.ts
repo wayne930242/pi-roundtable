@@ -1,3 +1,4 @@
+import type { AgentSeed } from "../../agents/agent-rules.ts";
 import { FakeRuntime } from "../../agents/agent-team-fake-runtime.ts";
 import { TASK_LEDGER, taskLedger } from "../../builtin/task-ledger.ts";
 import { bindTodoRuntime } from "../../domain/todo-runtime.ts";
@@ -20,7 +21,9 @@ export async function draftHost(
 		campaigns = false,
 		formerIds = [],
 		principal = team,
+		extraAgents = [],
 	}: {
+		extraAgents?: AgentSeed[];
 		campaigns?: boolean;
 		formerIds?: string[];
 		principal?: string;
@@ -35,11 +38,14 @@ export async function draftHost(
 			team: { id: team, formerIds },
 			access: { owners: [{ name: "Ada", principal }] },
 			coordinator: "guide",
-			agents: ["guide", "scout"].map((name) => ({
-				name,
-				displayName: name,
-				prompt: "Answer questions.",
-			})),
+			agents: [
+				...extraAgents,
+				...["guide", "scout"].map((name) => ({
+					name,
+					displayName: name,
+					prompt: "Answer questions.",
+				})),
+			],
 		},
 		plugins: [taskLedger({ campaigns }), appRooms],
 	});

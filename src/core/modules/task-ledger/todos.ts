@@ -1,4 +1,4 @@
-import { generation, type LedgerHost } from "./access.ts";
+import { assignmentGeneration, type LedgerHost } from "./access.ts";
 import { text } from "./commands.ts";
 import { TaskLedgerError } from "./ledger.ts";
 import type { TodoScope, todoAccess } from "./todo-access.ts";
@@ -46,12 +46,12 @@ function writable(scope: TodoScope, item?: Todo, version?: number) {
 }
 
 async function recipient(scope: TodoScope, host: LedgerHost, name: string) {
-	if (!scope.actor.manager) {
-		if (name !== scope.actor.agent) throw new TaskLedgerError("denied");
-		return scope.actor.generation;
-	}
-	const current = await generation(scope.tx, host, scope.actor.team, name);
-	if (!current) throw new TaskLedgerError("invalid");
+	const { actor, tx } = scope;
+	if (!actor.manager && name !== actor.agent)
+		throw new TaskLedgerError("denied");
+	const current = await assignmentGeneration(tx, host, actor.team, name);
+	if (!actor.manager && current !== actor.generation)
+		throw new TaskLedgerError("denied");
 	return current;
 }
 

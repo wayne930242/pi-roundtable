@@ -13,7 +13,11 @@ import { webConsole } from "../web-plugin.ts";
 
 const principal = (name: string) => `task-web-${name}`;
 
-async function boot({ openCoordinator = true, ledger = true } = {}) {
+async function boot({
+	openCoordinator = true,
+	ledger = true,
+	mixed = false,
+} = {}) {
 	const dataDir = mkdtempSync(join(tmpdir(), "web-tasks-"));
 	const socket = join(dataDir, "app.sock");
 	const assetDir = join(dataDir, "assets");
@@ -46,6 +50,7 @@ async function boot({ openCoordinator = true, ledger = true } = {}) {
 				name,
 				displayName: `Knight ${name}`,
 				prompt: `Private instructions for ${name}`,
+				...(mixed && name === "retired" && { fixedEntry: true }),
 			})),
 			coordinator: "guide",
 		},
@@ -446,6 +451,33 @@ describeDb("task metadata in the owner app", () => {
 		expect(other.tasks).toEqual([]);
 		expect(app.turns()).toBe(before);
 	});
+});
+
+describeDb("mixed host assignment targets", () => {
+	test("both lists and direct writes exclude fixed entries without hiding their rooms", async () => {
+		const app = await boot({ mixed: true });
+		try {
+			await until(async () =>
+				app.services.get(AGENTS).directory.agent("retired"),
+			);
+			for (const path of ["tasks", "tasks?limit=5"]) {
+				const response = await rest(app, path, {
+					headers: { "x-task-principal": principal("owner") },
+				});
+				expect(response.status).toBe(200);
+				const { rules } = (await response.json()) as TasksView;
+				expect(rules.map((rule) => rule.name)).toEqual(["scout"]);
+			}
+			for (const assignee of ["guide", "retired"]) {
+				expect(
+					(await rest(app, `rooms/app%3Aagent.${assignee}/messages`)).status,
+				).toBe(200);
+				expect((await rest(app, "tasks", post({ assignee }))).status).toBe(400);
+			}
+		} finally {
+			await app.stop();
+		}
+	}, 30_000);
 });
 
 describeDb("the app without a task workspace", () => {

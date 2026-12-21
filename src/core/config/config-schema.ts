@@ -130,6 +130,7 @@ export const configSchema = shape({
 				name: text,
 				displayName: text,
 				prompt: text,
+				fixedEntry: optional(bool),
 				character: optional(characterInput),
 				avatarPrompt: optional(text),
 				channelId: optional(text),

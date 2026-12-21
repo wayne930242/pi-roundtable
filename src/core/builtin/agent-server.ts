@@ -225,7 +225,13 @@ export function agentServerPlugin(
 			// A temp knight's conversations follow the modes of the one that made it.
 			// Where the agents are, through the place providers the host links once every plugin is set up.
 			const places = new TeamPlaces(store, store.places, context.places);
-			store.readPlacesWith(places);
+			const entries = new Set<string>();
+			store.readPlacesWith(
+				places,
+				(name) =>
+					entries.has(name) ||
+					(entries.size > 0 && built.coordinator() === name),
+			);
 			context.services.find(MODES)?.trackOrigins(modeOrigins(store, places));
 			const running = context.services.get(RUNTIME);
 			const judge = providers.judge;
@@ -264,7 +270,12 @@ export function agentServerPlugin(
 				logger,
 			});
 			// The surfaces the rules name are registered by the time every plugin has set up.
-			linkRoutes = () => routes.validate({ names: surfaces.names?.() ?? [] });
+			linkRoutes = () => {
+				routes.validate({ names: surfaces.names?.() ?? [] });
+				// All seed plugins are linked. A stored room never opts in by its mere existence.
+				for (const seed of context.sessions().seeds)
+					if (seed.fixedEntry === true) entries.add(seed.name);
+			};
 			const built: AgentServerTeam = new AgentServerTeam({
 				...(options.speakers ? { speakers: options.speakers } : {}),
 				routes,

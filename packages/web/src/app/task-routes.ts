@@ -136,7 +136,7 @@ export class TaskApi {
 
 	constructor(
 		private readonly ledger: TaskLedger,
-		private readonly directory: Pick<AgentDirectory, "agents">,
+		private readonly directory: Pick<AgentDirectory, "agents" | "isFixedEntry">,
 		private readonly auth: Pick<Authenticator, "recheck">,
 		private readonly gate: Pick<Gate, "required" | "onChanged">,
 		private readonly conversations: TaskConversations,
@@ -434,7 +434,12 @@ export class TaskApi {
 					tasks,
 					rules: this.directory
 						.agents()
-						.filter((agent) => agent.status === "active" && !isHelper(agent))
+						.filter(
+							(agent) =>
+								agent.status === "active" &&
+								!isHelper(agent) &&
+								!this.directory.isFixedEntry?.(agent.name),
+						)
 						.map((agent) => ({
 							name: agent.name,
 							displayName: agent.displayName,

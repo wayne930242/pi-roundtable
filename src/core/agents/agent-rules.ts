@@ -99,6 +99,9 @@ export interface AgentGroup {
 
 export interface AgentSeed {
 	name: string;
+	/** An intake room with its own profile, not a new task or to-do destination.
+	 * Marking any seed also makes the coordinator a fixed entry, with its existing management rights. */
+	fixedEntry?: boolean;
 	displayName: string;
 	prompt: string;
 	/** The agent's look, resolved over the class preset; without one the team suggests it from the role. */

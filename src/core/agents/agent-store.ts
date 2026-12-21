@@ -78,6 +78,7 @@ export class PgAgentStore extends AgentGroupStore implements AgentDirectory {
 	readonly presets: HelperPresets;
 	/** How the team reads a key as a place, once the agent server has linked; until then no key is anyone's. */
 	#reading: Pick<TeamPlaces, "ownerOf"> | undefined;
+	#fixedEntry?: (name: string) => boolean;
 
 	private constructor(
 		sql: SQL,
@@ -141,8 +142,16 @@ export class PgAgentStore extends AgentGroupStore implements AgentDirectory {
 	}
 
 	/** Lets `placeOwner` read keys the way the team does: through the host's place providers. */
-	readPlacesWith(places: Pick<TeamPlaces, "ownerOf">): void {
+	readPlacesWith(
+		places: Pick<TeamPlaces, "ownerOf">,
+		fixedEntry?: (name: string) => boolean,
+	): void {
 		this.#reading = places;
+		this.#fixedEntry = fixedEntry;
+	}
+
+	isFixedEntry(name: string): boolean {
+		return this.#fixedEntry?.(name) ?? false;
 	}
 
 	placeOwner(

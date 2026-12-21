@@ -56,24 +56,13 @@ export function coordinatorIdentity(channel: ChannelKey, reader: Speaker) {
 	);
 }
 
-/** Snapshot the authenticated context before any await, but recheck its privileges on every call. */
-export function bindActor(
-	host: LedgerHost,
+/** A book identifies the owner and team, not permission to read their tasks. */
+export function bindBook(
+	{ identity, server: { team } }: LedgerHost,
 	speaker: Speaker | undefined,
-	turn?: {
-		channel: ChannelKey;
-		agent: AgentTurnScope | undefined;
-	},
 ) {
 	const owner = speaker?.principalId;
 	const tier = speaker?.tier;
-	const scope = turn?.agent && { ...turn.agent };
-	const task = scope?.task && { ...scope.task };
-	const channel = turn?.channel;
-	const {
-		identity,
-		server: { team, directory },
-	} = host;
 	return async () => {
 		if (
 			!owner ||
@@ -84,7 +73,26 @@ export function bindActor(
 			throw new TaskLedgerError("denied");
 		const teamId = team.teamId ?? team.guildId;
 		if (!teamId) throw new TaskLedgerError("denied");
-		const book = { owner, team: teamId };
+		return { owner, team: teamId };
+	};
+}
+
+/** Snapshot the authenticated context before any await, but recheck its privileges on every call. */
+export function bindActor(
+	host: LedgerHost,
+	speaker: Speaker | undefined,
+	turn?: {
+		channel: ChannelKey;
+		agent: AgentTurnScope | undefined;
+	},
+) {
+	const authorize = bindBook(host, speaker);
+	const scope = turn?.agent && { ...turn.agent };
+	const task = scope?.task && { ...scope.task };
+	const channel = turn?.channel;
+	const { team, directory } = host.server;
+	return async () => {
+		const book = await authorize();
 		return async (tx: TransactionSQL): Promise<Actor> => {
 			if (!turn) return { ...book, agent: null, manager: true };
 			if (
@@ -95,7 +103,7 @@ export function bindActor(
 			)
 				throw new TaskLedgerError("denied");
 			const agent = scope.name;
-			const current = await generation(tx, host, teamId, agent);
+			const current = await generation(tx, host, book.team, agent);
 			if (!current) throw new TaskLedgerError("denied");
 			// A delegated session remains a worker even when it runs the coordinator's definition.
 			if (scope.task !== undefined) {
@@ -151,6 +159,20 @@ export function guardChange<T>(
 		if (outcome instanceof TaskLedgerError) throw outcome;
 		return outcome;
 	};
+}
+
+/** Only a new destination needs this check. Existing links and their history
+ * still refer to the original assignment, including after a configuration change. */
+export async function assignmentGeneration(
+	tx: TransactionSQL,
+	host: LedgerHost,
+	team: string,
+	name: string,
+) {
+	const birth = await generation(tx, host, team, name);
+	if (!birth || host.server.directory.isFixedEntry?.(name))
+		throw new TaskLedgerError("invalid");
+	return birth;
 }
 
 /** A deleted name can be reused. Bind grants and session links to the definition that held it.

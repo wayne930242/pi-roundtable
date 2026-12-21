@@ -4,6 +4,8 @@ import type { ChannelKey } from "../domain/sessions.ts";
 /** The read half of the agent store: every inbound message asks, and only this process changes them. */
 export interface AgentDirectory {
 	agents(): Agent[];
+	/** Configured intake role, including the coordinator on a mixed host. Not a liveness or access check. */
+	isFixedEntry?(name: string): boolean;
 	agent(name: string): Agent | undefined;
 	/** The agent, or throws AgentError when it is unknown or archived. */
 	activeAgent(name: string): Agent;

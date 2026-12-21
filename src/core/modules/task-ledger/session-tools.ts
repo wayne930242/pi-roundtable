@@ -2,6 +2,7 @@ import { type Static, type TObject, Type } from "typebox";
 import {
 	allowsTaskTools,
 	BOOK_TOOL_GROUP,
+	ENTRY_TOOL_GROUP,
 	type TaskToolGroup,
 } from "../../agents/task-tool-scope.ts";
 import { campaignRevision } from "../../domain/campaign-tools.ts";
@@ -18,12 +19,17 @@ import { bindCampaignTool } from "./campaign-access.ts";
 import { type CampaignView, campaignContext } from "./campaign-context.ts";
 import type { coordinatorTodoTool } from "./coordinator-todo.ts";
 import {
-	type LedgerTask,
 	type TaskLedger,
 	TaskLedgerError,
 	type TaskLedgerView,
 } from "./ledger.ts";
-import { groupOf, liveReader } from "./session-access.ts";
+import {
+	current,
+	type entryCreator,
+	groupOf,
+	liveReader,
+	unavailable,
+} from "./session-access.ts";
 import {
 	reviewInput,
 	type standingReviewTool,
@@ -37,7 +43,6 @@ import {
 } from "./todo-tool.ts";
 import { campaignTurn } from "./turn-requests.ts";
 
-const unavailable = "This task is not available here.";
 const refusals: Record<TaskLedgerError["code"], string> = {
 	denied: unavailable,
 	"not-found": unavailable,
@@ -45,21 +50,6 @@ const refusals: Record<TaskLedgerError["code"], string> = {
 	invalid: "Check the task fields and the agent name, if any.",
 	transition: "The task's current status does not allow that change.",
 };
-
-/** The worker gets the current brief, not session links or a revision log, even on writes. */
-function current(task: LedgerTask | undefined) {
-	if (!task) throw new ToolRefusal(unavailable);
-	return JSON.stringify({
-		id: task.id,
-		version: task.version,
-		status: task.status,
-		title: task.title,
-		description: task.description,
-		assignee: task.assignee,
-		handoff: task.handoff,
-		progress: task.progress,
-	});
-}
 
 const version = Type.Integer({ minimum: 1 });
 const id = Type.String({ minLength: 1 });
@@ -170,10 +160,11 @@ export function ledgerTools(
 	itemChannel?: () => ChannelKey | undefined,
 	review?: ReturnType<typeof standingReviewTool>,
 	coordinator?: ReturnType<typeof coordinatorTodoTool>,
+	createAtEntry?: ReturnType<typeof entryCreator>,
 ) {
 	const toolTiers: Record<string, "owner"> = {};
 	function tool<S extends TObject>(
-		group: TaskToolGroup,
+		primary: TaskToolGroup,
 		name: LedgerToolName,
 		description: string,
 		parameters: S,
@@ -186,6 +177,10 @@ export function ledgerTools(
 	): SessionTool {
 		toolTiers[name] = "owner";
 		const campaign = name === "rt" || name === "todo";
+		const groups: TaskToolGroup[] =
+			name === "task_create" && createAtEntry
+				? [primary, ENTRY_TOOL_GROUP]
+				: [primary];
 		const contribution: SessionTool = {
 			name: `tool:${name}`,
 			phase: "tools",
@@ -201,8 +196,13 @@ export function ledgerTools(
 						: enabled
 							? campaignRevision.active
 							: campaignRevision.idle,
-					groups: !item && enabled ? [{ name: group, tools: [name] }] : [],
+					groups:
+						!item && enabled
+							? groups.map((group) => ({ name: group, tools: [name] }))
+							: [],
 					factory(session) {
+						const group = item ? primary : groupOf(session, server);
+						if (!group || !groups.includes(group)) return null;
 						function inScope() {
 							if (item)
 								return (
@@ -266,7 +266,8 @@ export function ledgerTools(
 											live,
 										);
 										if (
-											(name === "task_todo" ||
+											(name === "task_create" ||
+												name === "task_todo" ||
 												name === "task_search" ||
 												name === "task_get") &&
 											!live()
@@ -337,7 +338,7 @@ export function ledgerTools(
 		tool(
 			BOOK_TOOL_GROUP,
 			"task_create",
-			"Create an unassigned task. Both fields can be blank. No work starts.",
+			"When the owner asks directly, create an unassigned task. Both fields can be blank. No work starts.",
 			Type.Object(
 				{
 					title: Type.Optional(Type.String()),
@@ -345,8 +346,12 @@ export function ledgerTools(
 				},
 				closed,
 			),
-			async (book, { title, description }) =>
-				current(await book.create({ title, description })),
+			async (book, { title, description }, turn, live) =>
+				createAtEntry &&
+				turn.agent &&
+				server.directory.isFixedEntry?.(turn.agent.name)
+					? createAtEntry(turn, { title, description }, live)
+					: current(await book.create({ title, description })),
 		),
 		tool(
 			BOOK_TOOL_GROUP,
@@ -367,7 +372,7 @@ export function ledgerTools(
 		tool(
 			BOOK_TOOL_GROUP,
 			"task_assign",
-			"Only when the owner chooses: assign or reassign to a permanent agent, or pass null to unassign. Replaces the handoff summary, clears current progress and revokes old sessions. No work starts.",
+			"Only when the owner chooses: assign or reassign to a permanent agent that is not a fixed entry, or pass null to unassign. Replaces the handoff summary, clears current progress and revokes old sessions. No work starts.",
 			Type.Object(
 				{
 					...target,
@@ -441,7 +446,7 @@ export function ledgerTools(
 			tool(
 				BOOK_TOOL_GROUP,
 				"task_standing_review",
-				`List standing requests with action=list (optional taskId, limit 1–100, cursor; repeat filters). For an unreviewed pending request, check all pages of similar work with task_search (repeat its filters with cursor until more is false) and read the current task with task_get. Use action=review once with request id and version, taskId and taskVersion, duplicateCheck describing what you found, and document proposing long-term duties. Suggest an active permanent agent by name in assignee and one or more structured schedules in the host time zone ${timeZone()} (HH:mm, dates YYYY-MM-DD). Omit unknown suggestions for manual entry. Never invent a match. Only the owner can edit and confirm the proposal; this does not merge, assign, schedule or start work.`,
+				`List standing requests with action=list (optional taskId, limit 1–100, cursor; repeat filters). For an unreviewed pending request, check all pages of similar work with task_search (repeat its filters with cursor until more is false) and read the current task with task_get. Use action=review once with request id and version, taskId and taskVersion, duplicateCheck describing what you found, and document proposing long-term duties. Suggest an active permanent agent other than a fixed entry by name in assignee and one or more structured schedules in the host time zone ${timeZone()} (HH:mm, dates YYYY-MM-DD). Omit unknown suggestions for manual entry. Never invent a match. Only the owner can edit and confirm the proposal; this does not merge, assign, schedule or start work.`,
 				reviewInput,
 				(_book, input, turn, live) => review(turn, input, live),
 			),

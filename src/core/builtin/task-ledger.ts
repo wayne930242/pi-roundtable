@@ -24,6 +24,7 @@ import {
 	workDraftsMigration,
 } from "../modules/task-ledger/schema.ts";
 import { ledgerService } from "../modules/task-ledger/service.ts";
+import { entryCreator } from "../modules/task-ledger/session-access.ts";
 import { ledgerTools } from "../modules/task-ledger/session-tools.ts";
 import { standingReviewTool } from "../modules/task-ledger/standing-review-tool.ts";
 import {
@@ -121,6 +122,7 @@ export function taskLedger({
 				itemChannel,
 				campaigns ? standingReviewTool(sql, host) : undefined,
 				coordinatorTodo,
+				entryCreator(sql, host),
 			);
 			const recovery = { name: "task-recovery", start: recover };
 			const monitors = approvals

@@ -8,6 +8,7 @@ import { agentRoomKey } from "../../agents/team-keys.ts";
 import { TASK_LEDGER, taskLedger } from "../../builtin/task-ledger.ts";
 import { NO_ATTACHMENTS } from "../../domain/attachment.ts";
 import type { ChannelKey } from "../../domain/sessions.ts";
+import { withLogin } from "../../identity/contact.ts";
 import { SYSTEM_PRINCIPAL } from "../../identity/principal-store.ts";
 import { AGENTS, IDENTITY } from "../../plugin-api/services.ts";
 import {
@@ -53,7 +54,7 @@ class Runtime extends FakeRuntime {
 	}
 }
 
-async function boot() {
+async function boot(mixed = false) {
 	const runtime = new Runtime();
 	const names = ["guide", "scout"];
 	const host = await testHost({
@@ -75,10 +76,20 @@ async function boot() {
 			},
 		},
 		plugins: [
-			taskLedger(),
+			taskLedger({ campaigns: mixed }),
 			{
 				name: "desk",
 				setup: () => ({
+					seeds: mixed
+						? [
+								{
+									name: "scribe",
+									displayName: "Editor",
+									prompt: "Edit manuscripts.",
+									fixedEntry: true,
+								},
+							]
+						: [],
 					surfaces: [
 						{
 							surface: "desk",
@@ -99,7 +110,8 @@ async function boot() {
 			throw new Error("expected agent team");
 		const deadline = Date.now() + 3000;
 		while (
-			names.some((name) => !directory.agent(name)) &&
+			(names.some((name) => !directory.agent(name)) ||
+				(mixed && !directory.agent("scribe"))) &&
 			Date.now() < deadline
 		)
 			await Bun.sleep(10);
@@ -139,6 +151,8 @@ async function boot() {
 		}
 		return {
 			host,
+			ledger,
+			directory,
 			runtime,
 			team,
 			ada,
@@ -155,6 +169,176 @@ async function boot() {
 		throw error;
 	}
 }
+
+describeDb("fixed entries on a mixed host", () => {
+	test("direct create only, under the speaking owner, with the entry's own profile", async () => {
+		const h = await boot(true);
+		try {
+			const other = await h.book.create({ title: "Not for this entry" });
+			await h.direct(h.ada, "scribe");
+			expect(h.team.systemPrompt(home("scribe"))).toContain(
+				"Edit manuscripts.",
+			);
+			expect(h.selected()).toEqual(["task_create"]);
+			const { names, call } = await h.session();
+			expect(names).toEqual(["task_create"]);
+			const before = h.runtime.turns.length;
+			const created = JSON.parse(
+				await call("task_create", {
+					title: "Proofread",
+					description: "Check chapter one",
+					owner: "bo",
+					assignee: "scout",
+					work: {},
+				}),
+			);
+			expect(created).toMatchObject({
+				title: "Proofread",
+				description: "Check chapter one",
+				assignee: null,
+				version: 1,
+			});
+			expect(await h.book.get(created.id)).toMatchObject({
+				sessions: [],
+				history: [{ agent: "scribe", change: { kind: "create" } }],
+			});
+			expect(await h.other.get(created.id)).toBeUndefined();
+			expect(h.runtime.turns.length).toBe(before);
+			const view = h.ledger.forTurn({
+				speaker: h.ada,
+				channel: room("scribe"),
+				agent: home("scribe"),
+			});
+			for (const attempt of [
+				() => view.create(),
+				() => view.get(other.id),
+				() => view.list(),
+				() => view.listPage?.({ limit: 1 }),
+				() => view.change(other, { kind: "assign", agent: "scout" }),
+				() => view.change(other, { kind: "complete" }),
+				() => view.startRun(other.id),
+				() => view.statusCards(),
+				() => view.history(other.id),
+			])
+				await expect(attempt()).rejects.toMatchObject({ code: "denied" });
+			await h.direct(h.bo, "scribe");
+			const second = JSON.parse(await call("task_create", { title: "For Bo" }));
+			expect(await h.book.get(second.id)).toBeUndefined();
+			expect(await h.other.get(second.id)).toMatchObject({ title: "For Bo" });
+			await h.direct(h.ada, "scout");
+			expect(h.selected()).toEqual([]);
+			await h.direct();
+			expect(h.selected()).toContain("task_assign");
+			const main = await h.session();
+			expect(
+				JSON.parse(await main.call("task_get", { id: other.id })),
+			).toMatchObject({ title: other.title });
+			const receipt = JSON.parse(
+				await main.call("task_create", { title: "Coordinator" }),
+			);
+			expect(receipt).toMatchObject({ assignee: null });
+			for (const agent of ["guide", "scribe"]) {
+				await main.call("task_assign", {
+					id: receipt.id,
+					version: receipt.version,
+					agent,
+				});
+				expect(await h.book.get(receipt.id)).toMatchObject({
+					assignee: null,
+					version: 1,
+				});
+			}
+		} finally {
+			await h.host.stop();
+		}
+	});
+
+	test("a linked account cannot create after unlink or a change of reader during the call", async () => {
+		const h = await boot(true);
+		try {
+			const sql = h.host.context.database();
+			const { principalId } = h.ada;
+			const login = { provider: "entry-test", subject: crypto.randomUUID() };
+			await sql`INSERT INTO principal_identities(provider,subject,principal_id,source) VALUES (${login.provider},${login.subject},${principalId},'cli')`;
+			const reader = withLogin({ ...h.ada }, login);
+			await h.direct(reader, "scribe");
+			const { context, call, tools } = await h.session();
+			const saved = JSON.parse(
+				await call("task_create", { title: "Requested" }),
+			);
+			const switched = call("task_create", { title: "Wrong reader" });
+			context.speaker = () => h.bo;
+			expect(await switched).toContain("not available");
+			context.speaker = () => reader;
+			const tool = toolNamed(tools, "task_create");
+			expect(
+				(await tool.execute("stop", {}, AbortSignal.abort())).isError,
+			).toBe(true);
+			await sql`DELETE FROM principal_identities WHERE provider=${login.provider} AND subject=${login.subject}`;
+			expect(await call("task_create", {})).toContain("not available");
+			expect((await h.book.list()).map((t) => t.id)).toEqual([saved.id]);
+			expect(await h.other.list()).toEqual([]);
+		} finally {
+			await h.host.stop();
+		}
+	});
+
+	test("reused tools reject reports, relays, system, revoked logins, wrong rooms and archived entries", async () => {
+		const h = await boot(true);
+		try {
+			await h.direct(h.ada, "scribe");
+			const { call, context, names } = await h.session();
+			expect(names).toEqual(["task_create"]);
+			const denied = async () =>
+				expect(
+					await call("task_create", {
+						title: "Not requested",
+						byMessage: true,
+						speaker: h.ada,
+					}),
+				).toContain("not available");
+			for (const provenance of [undefined, "handoff"] as const) {
+				await h.team.answerBackground(
+					room("scribe"),
+					h.ada,
+					"Report",
+					true,
+					undefined,
+					provenance,
+				);
+				expect(h.selected()).toEqual([]);
+				await denied();
+			}
+			for (const speaker of [
+				{ ...h.ada, principalId: SYSTEM_PRINCIPAL },
+				{ ...h.ada, tier: "member" as const },
+				withLogin({ ...h.ada }, { provider: "desk", subject: "revoked" }),
+			]) {
+				await h.direct(speaker, "scribe");
+				await denied();
+			}
+			await h.direct(h.ada, "scribe");
+			const direct = context.byMessage;
+			context.byMessage = () => false;
+			await denied();
+			context.byMessage = direct;
+			context.turnChannel = room("guide");
+			await denied();
+			context.turnChannel = room("scribe");
+			if (!(h.directory instanceof PgAgentStore))
+				throw new Error("expected store");
+			await h.directory.updateAgent("scribe", { displayName: "Scout" });
+			await expect(h.book.create({ assignee: "scribe" })).rejects.toMatchObject(
+				{ code: "invalid" },
+			);
+			await h.directory.archiveAgent("scribe");
+			await denied();
+			expect(await h.book.list()).toEqual([]);
+		} finally {
+			await h.host.stop();
+		}
+	});
+});
 
 describeDb("opt-in ledger tools on agent turns", () => {
 	let h: Awaited<ReturnType<typeof boot>>;
