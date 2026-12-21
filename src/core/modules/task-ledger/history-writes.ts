@@ -11,6 +11,7 @@ import type { Actor, LedgerHost } from "./access.ts";
 import { checkUnclosed } from "./campaigns.ts";
 import { text } from "./commands.ts";
 import type { Opening } from "./draft-admission.ts";
+import { checkDelivery, type Delivery } from "./inbox-delivery.ts";
 import { TaskLedgerError } from "./ledger.ts";
 import { managerSession } from "./reads.ts";
 import { project } from "./status-store.ts";
@@ -97,6 +98,20 @@ async function append(
 	}
 }
 
+/** An inbox input is already durable. Add its visible handoff only in the
+ * transaction that spends it, never on an abandoned attempt before dispatch. */
+export function appendDelivery(
+	tx: TransactionSQL,
+	delivery: Delivery,
+	turnId: string,
+) {
+	return append(tx, delivery.conversationId, turnId, {
+		role: "handoff",
+		body: delivery.message,
+		files: [],
+	});
+}
+
 /** Commit the visible request before inference. The completion closure cannot change its scope.
  * Both commits recheck the manager and lock the live assignment against archive or reassignment. */
 export function historyWriter(
@@ -110,6 +125,7 @@ export function historyWriter(
 	leases: WeakMap<object, string>,
 	opening?: Opening,
 	identity?: IdentityRef,
+	delivery?: Delivery,
 ) {
 	return async ({
 		principalId,
@@ -166,7 +182,11 @@ export function historyWriter(
 				// A cancelled first request may have no message. An empty history is never
 				// permission to replay that confirmation through a legacy handoff route.
 				const initial = row.work?.initial;
-				if (
+				if (delivery && message.role !== "assistant") {
+					if (message.role !== "handoff" || message.body !== delivery.message)
+						throw new TaskLedgerError("denied");
+					await checkDelivery(tx, delivery, row);
+				} else if (
 					message.role === "handoff" &&
 					((row.work && row.standing_request_id) ||
 						row.campaign_document !== null ||
@@ -208,7 +228,8 @@ export function historyWriter(
 							FROM ledger_status_cards c WHERE c.conversation_id=${conversationId}
 							AND o.conversation_id=c.conversation_id AND o.turn_id=${turnId}`;
 				}
-				await append(tx, conversationId, turnId, message);
+				if (!delivery || message.role === "assistant")
+					await append(tx, conversationId, turnId, message);
 				if (message.role !== "assistant") validate?.(row.version);
 				return { result: undefined, changed };
 			});

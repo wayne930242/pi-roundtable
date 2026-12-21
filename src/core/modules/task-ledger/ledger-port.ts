@@ -7,6 +7,7 @@ import type {
 	ManagedRef,
 } from "../../plugin-api/managed-approvals.ts";
 import type { TaskLocation } from "./approval-origins.ts";
+import type { incomingHook, OwnerWebhookView } from "./inbox-hooks.ts";
 import type { TaskLedgerView } from "./ledger.ts";
 
 export type { TaskChange } from "./ledger-tasks.ts";
@@ -19,7 +20,11 @@ export interface TaskLedger {
 	): Promise<(TaskLocation & { card: ManagedCard }) | undefined>;
 	/** Pass the signed-in owner's server-resolved speaker, never a tool's speaker. When
 	 * authenticated by a linked account, pin that identity through the final turn decision. */
-	forOwner(speaker: Speaker & { identity?: IdentityRef }): TaskLedgerView;
+	forOwner(
+		speaker: Speaker & { identity?: IdentityRef },
+	): TaskLedgerView & OwnerWebhookView;
+	/** A webhook token permits a deposit, never task reads or owner actions. */
+	incoming?: ReturnType<typeof incomingHook>;
 	/** Pass the actual host turn, not tool arguments. An agentless turn has no ledger access. */
 	forTurn(
 		turn: Pick<ToolTurn, "speaker" | "channel" | "agent">,

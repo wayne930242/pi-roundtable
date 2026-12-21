@@ -20,7 +20,10 @@ import {
 	type Opening,
 	protectRequest,
 } from "./draft-admission.ts";
+import { appendDelivery } from "./history-writes.ts";
+import { checkDelivery, type Delivery } from "./inbox-delivery.ts";
 import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
+import type { mainTurn } from "./main-turn.ts";
 import { managerSession } from "./reads.ts";
 import { checkTiming } from "./standing-dispatch.ts";
 
@@ -113,13 +116,15 @@ export function turnGuard(
 	leases: WeakMap<object, string>,
 	run: <T>(operation: Work<T>) => Promise<T>,
 	write: <T>(operation: Work<{ result: T; changed: boolean }>) => Promise<T>,
+	main: ReturnType<typeof mainTurn>,
 	identity?: IdentityRef,
 	opening?: Opening,
+	delivery?: Delivery,
 ): TaskTurnGuard {
 	return {
 		ledger,
 		identity,
-		unattended: !!opening?.scheduled,
+		unattended: !!opening?.scheduled || !!delivery,
 		async reserve(principal, taskId, id, requestId, admission) {
 			const lease = opening?.lease ?? crypto.randomUUID();
 			const decision = admission?.decision;
@@ -161,7 +166,7 @@ export function turnGuard(
 			)
 				throw new TaskLedgerError("denied");
 			if (admission && (admission.resume || opening)) await admission.recheck();
-			const { version, draft } = await write(async (tx, actor) => {
+			const { version, draft, target } = await write(async (tx, actor) => {
 				const change =
 					opening && admission
 						? await applyChange(
@@ -222,7 +227,11 @@ export function turnGuard(
 				if (admission && admission.veto() !== false)
 					throw new TaskLedgerError("denied");
 				return {
-					result: { version: row.version, draft },
+					result: {
+						version: row.version,
+						draft,
+						target: { team: actor.team, owner: actor.owner, taskId },
+					},
 					changed: change?.changed ?? false,
 				};
 			});
@@ -230,6 +239,7 @@ export function turnGuard(
 			return {
 				version,
 				draft,
+				withinMain: main(target, lease, !!delivery),
 				pending: () =>
 					run(async (tx, actor) => {
 						if (!(await lock(tx, actor))) return false;
@@ -304,6 +314,13 @@ export function turnGuard(
 							if (!speech) throw new TaskLedgerError("conflict");
 						}
 						let staged = false;
+						if (delivery && handle && !dispatch?.cancelled()) {
+							if (!dispatch) throw new TaskLedgerError("denied");
+							await checkUnclosed(tx, id);
+							await checkDelivery(tx, delivery, row, lease);
+							await appendDelivery(tx, delivery, dispatch.turnId);
+							staged = true;
+						}
 						if (handle && row.campaign_enabled) {
 							// Older hosts share this registry but cannot identify the input
 							// or distinguish dispatch from a cancelled start. Never guess.
@@ -313,12 +330,9 @@ export function turnGuard(
 								await checkTiming(tx, opening.scheduled);
 							}
 							if (!dispatch.cancelled())
-								staged = await admitCampaign(
-									tx,
-									row,
-									requestId,
-									dispatch.turnId,
-								);
+								staged =
+									(await admitCampaign(tx, row, requestId, dispatch.turnId)) ||
+									staged;
 						}
 						// A reassigned draft can continue on a non-campaign link after
 						// opt-out. Witness its dispatch without inventing a campaign.
@@ -370,6 +384,10 @@ export function turnGuard(
 							if (staged) throw new TaskLedgerError("denied");
 							return false;
 						}
+						// An explicit Stop after publication can win just before model
+						// dispatch. Do not automatically wake that batch again.
+						if (delivery && !handle)
+							await tx`UPDATE ledger_task_inbox SET stopped_by=${lease} WHERE ordinal IN ${tx(delivery.ordinals)} AND preferred=${id} AND dispatched IS NULL AND stopped_by IS NULL`;
 						if ((!handle && current.pending) || (opening && handle))
 							await tx`UPDATE ledger_turn_requests SET pending = false, opening_until = NULL WHERE lease = ${lease}`;
 						return true;

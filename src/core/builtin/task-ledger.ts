@@ -9,6 +9,7 @@ import {
 import { approvalStatus } from "../modules/task-ledger/approval-status.ts";
 import { archiveHeartbeat } from "../modules/task-ledger/heartbeat.ts";
 import { historyMigration } from "../modules/task-ledger/history-schema.ts";
+import { inboxMigration } from "../modules/task-ledger/inbox-schema.ts";
 import type { TaskLedger } from "../modules/task-ledger/ledger.ts";
 import {
 	campaignAdmissionMigration,
@@ -81,6 +82,7 @@ export function taskLedger({
 			standingReviewDraftMigration,
 			campaignProgressMigration,
 			approvalOriginsMigration,
+			inboxMigration,
 		],
 		requires: autoArchive ? [AGENTS, IDENTITY, SCHEDULES] : [AGENTS, IDENTITY],
 		provides: [TASK_LEDGER],
@@ -100,6 +102,7 @@ export function taskLedger({
 				coordinatorTodo,
 				itemChannel,
 				availability,
+				inbox,
 				recover,
 				sweep,
 			} = ledgerService(sql, host);
@@ -123,6 +126,7 @@ export function taskLedger({
 			const monitors = approvals
 				? [recovery, approvalStatus(sql, host, publish, context.logger)]
 				: [recovery];
+			monitors.push(inbox(context.logger));
 			if (!autoArchive) return { ...tools, services: monitors };
 			return {
 				...tools,

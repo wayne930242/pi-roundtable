@@ -65,6 +65,10 @@ class Invocation {
 		return this.#reservation?.draft;
 	}
 
+	withinMain(run: () => Promise<TurnResult>) {
+		return this.#reservation?.withinMain?.(run) ?? run();
+	}
+
 	get cancelled() {
 		return this.#phase === "stopped" || this.decision?.signal.aborted === true;
 	}
@@ -254,7 +258,7 @@ export class TaskInvocations {
 		run: (turn: Invocation) => Promise<TurnResult>,
 	) {
 		const enqueue = (turn: Invocation) =>
-			queue.run(binding.channel, () => run(turn));
+			queue.run(binding.channel, () => turn.withinMain(() => run(turn)));
 		const admitted = requestId ? this.capture(binding, requestId) : undefined;
 		if (admitted?.prepared && binding.guard === admitted.binding.guard) {
 			admitted.prepared = false;

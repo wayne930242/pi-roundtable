@@ -1,5 +1,5 @@
 import type { SQL } from "bun";
-import type { AgentDirectory, Logger } from "pi-roundtable";
+import type { AgentDirectory, Logger, TaskLedger } from "pi-roundtable";
 import type { AppSurface } from "../app/surface.ts";
 import type { ConsolePresentation } from "../features.ts";
 import { webhookRoute } from "./owner-routes.ts";
@@ -18,6 +18,7 @@ export interface WebhookRoutes {
 /** Makes the webhooks of the app's agent rooms, and hands them to the agents' tools through `slot`. */
 export function mountWebhooks(parts: {
 	database: SQL;
+	incoming?: TaskLedger["incoming"];
 	directory: Pick<AgentDirectory, "agent">;
 	surface: AppSurface;
 	/** The public origin a webhook's URL starts with, and the console's mount. */
@@ -29,6 +30,7 @@ export function mountWebhooks(parts: {
 }): WebhookRoutes {
 	const webhooks = new Webhooks({
 		store: new WebhookStore(parts.database),
+		incoming: parts.incoming,
 		directory: parts.directory,
 		surface: parts.surface,
 		surfaceName: parts.surface.surface,

@@ -45,6 +45,10 @@ async function stillQuiet(
 	// A standing request can predate the first conversation. Like a held action,
 	// it protects the task until a decision, which counts as activity on open work.
 	const [active] = await tx`
+		SELECT 1 FROM ledger_task_inbox i JOIN ledger_task_webhooks h ON h.id=i.hook_id
+		WHERE h.team_id=${actor.team} AND h.owner_id=${actor.owner} AND h.task_id=${task.id}
+			AND i.dispatched IS NULL AND i.stopped_by IS NULL
+		UNION ALL
 		SELECT 1 FROM ledger_standing_requests r LEFT JOIN ledger_standing_decisions d ON d.request_id=r.id
 		WHERE r.team_id=${actor.team} AND r.owner_id=${actor.owner} AND r.task_id=${task.id}
 			AND (d.request_id IS NULL OR (${task.status === "open"} AND d.decided_at > ${cutoff}))

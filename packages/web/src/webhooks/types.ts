@@ -12,6 +12,12 @@ export interface WebhookView {
 	once: boolean;
 }
 
+/** Unread deposits survive consumption or revocation of their original URL. */
+export interface TaskWebhooksView {
+	webhooks: WebhookView[];
+	unread: number;
+}
+
 /** A webhook as the owner's Webhooks page lists it, with its knight. */
 export interface WebhookOverviewView extends WebhookView {
 	agent: string;

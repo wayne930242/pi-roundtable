@@ -33,6 +33,8 @@ export interface OwnerAppOptions {
 	mount: string;
 	/** The console's own origin. */
 	origin: string;
+	/** The public origin for incoming links, when different from the console. */
+	webhookOrigin?: string;
 	/** The host's data directory, whose `web/` holds the app's files. */
 	dataDir: string;
 	/** How long a turn waits on its card before it goes on without the answer, in seconds. */

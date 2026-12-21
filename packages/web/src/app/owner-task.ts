@@ -25,7 +25,7 @@ export function ownerTask(
 	const veto = () =>
 		access.veto() || request.signal.aborted || !!source?.veto();
 	const recheck = async () => {
-		if (request.method === "POST") {
+		if (request.method === "POST" || request.method === "DELETE") {
 			source = await access.recheck(() => drafts.sessionSource(taskId));
 			if (source) await drafts.confirm(source);
 		} else await drafts.checkTask(taskId, access);

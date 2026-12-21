@@ -25,9 +25,11 @@ import { CampaignPages } from "./campaign-pages.ts";
 import { readCampaign } from "./campaigns.ts";
 import {
 	applyChange,
+	checkRevision,
 	command,
 	createTask,
 	deferTask,
+	listFilters,
 	text,
 } from "./commands.ts";
 import { CompletedTodos } from "./completed-todos.ts";
@@ -36,6 +38,9 @@ import { checkOpening, type Opening } from "./draft-admission.ts";
 import { archiveSweep } from "./heartbeat.ts";
 import { history, historyFile } from "./history-reads.ts";
 import { historyWriter } from "./history-writes.ts";
+import { taskInbox } from "./inbox.ts";
+import type { Delivery } from "./inbox-delivery.ts";
+import { type OwnerWebhookView, ownerWebhooks } from "./inbox-hooks.ts";
 import {
 	type TaskLedger,
 	TaskLedgerError,
@@ -70,26 +75,6 @@ import {
 } from "./turn-requests.ts";
 import { draft, draftStarter, messageStarter } from "./work-drafts.ts";
 
-function checkRevision(id: string, version: number) {
-	text(id);
-	if (!Number.isSafeInteger(version) || version < 1)
-		throw new TaskLedgerError("invalid");
-}
-
-function listFilters({
-	query = "",
-	status,
-	previews,
-}: Parameters<TaskLedgerView["list"]>[0] = {}) {
-	text(query);
-	if (
-		status !== undefined &&
-		!["open", "completed", "archived"].includes(status)
-	)
-		throw new TaskLedgerError("invalid");
-	return { query, status: status ?? null, previews: previews === true };
-}
-
 export function ledgerService(sql: SQL, host: LedgerHost) {
 	const pages = new TaskPages();
 	const campaignPages = new CampaignPages();
@@ -102,6 +87,9 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 	const publish = (book: Book) =>
 		Promise.allSettled([...listeners].map((notify) => notify(book)));
 	const recovery = runnerRecovery(sql, host, publish);
+	const unattended = (speaker: Speaker, source: Opening | Delivery) =>
+		view(bindActor(host, speaker), speaker.id, speaker, source);
+	const inbox = taskInbox(sql, host, publish, recovery.start, unattended);
 	async function availability(tx: TransactionSQL, team: string, name: string) {
 		const owners = await projectAvailability(tx, team, name);
 		return async () => {
@@ -112,10 +100,12 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		authorize: ReturnType<typeof bindActor>,
 		speakerId: string | undefined,
 		owner?: Speaker & { identity?: IdentityRef },
-		opening?: Opening,
+		source?: Opening | Delivery,
 		campaignOnly?: Pick<ToolTurn, "signal">,
 		turn?: Parameters<TaskLedger["forTurn"]>[0],
-	): CampaignView {
+	): CampaignView & OwnerWebhookView {
+		const delivery = source && "ordinals" in source ? source : undefined;
+		const opening = source && "lease" in source ? source : undefined;
 		const itemTurn = turn && dispatch.bind(turn);
 		const identity = owner?.identity;
 		const readerLogin =
@@ -184,7 +174,8 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				publish,
 				guard,
 			);
-		const scoped: CampaignView = {
+		const scoped: CampaignView & OwnerWebhookView = {
+			...(owner && { webhooks: ownerWebhooks(transaction, identity) }),
 			...(campaignOnly && { campaignContext: campaignReader(todos) }),
 			...todoOperations(host, todos),
 			...dispatch.controls(todos, speakerId, identity),
@@ -276,9 +267,11 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				checkRevision(id, version);
 				const apply = (tx: TransactionSQL, actor: Actor) =>
 					applyChange(tx, host, actor, id, version, change);
-				return guard
+				const result = await (guard
 					? write(guardChange(apply, guard, identity))
-					: write(apply, run);
+					: write(apply, run));
+				if (change.kind === "assign" || change.kind === "reopen") inbox.scan();
+				return result;
 			},
 			async get(id) {
 				text(id);
@@ -428,7 +421,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		};
 		bindTaskHistory(
 			scoped,
-			historyWriter(host, write, leases, opening, identity),
+			historyWriter(host, write, leases, opening, identity, delivery),
 		);
 		bindTaskTurnGuard(
 			scoped,
@@ -439,13 +432,16 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				leases,
 				transaction,
 				write,
+				inbox.main,
 				identity,
 				opening,
+				delivery,
 			),
 		);
 		return scoped;
 	}
 	const ledger: TaskLedger = {
+		incoming: inbox.incoming,
 		forOwner: (speaker) =>
 			view(
 				bindActor(host, speaker),
@@ -466,12 +462,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 			),
 	};
 	if (host.campaigns)
-		bindStandingSchedules(
-			ledger,
-			standingDispatch(sql, host, (speaker, opening) =>
-				view(bindActor(host, speaker), speaker.id, speaker, opening),
-			),
-		);
+		bindStandingSchedules(ledger, standingDispatch(sql, host, unattended));
 	// Campaign tools require a live campaign for ordinary task reads and progress too.
 	// Keep this factory private to the plugin, not on the public task ledger.
 	function forCampaignTurn(turn: ToolTurn) {
@@ -493,6 +484,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 			: undefined,
 		itemChannel: dispatch.itemChannel,
 		availability,
+		inbox: inbox.service,
 		recover: recovery.start,
 		sweep: archiveSweep(sql, host, publish),
 	};

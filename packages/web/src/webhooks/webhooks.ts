@@ -4,6 +4,7 @@ import {
 	type InboundMessage,
 	isHelper,
 	type Logger,
+	type TaskLedger,
 } from "pi-roundtable";
 import type { RoomMessage } from "../api-types.ts";
 import { coreMessageId } from "../app/queued-delivery.ts";
@@ -39,6 +40,7 @@ export class WebhookError extends Error {
 
 export interface WebhooksOptions {
 	store: WebhookStore;
+	incoming?: TaskLedger["incoming"];
 	directory: Pick<AgentDirectory, "agent">;
 	/** The app's surface: where a post is shown and handed to the host. */
 	surface: {
@@ -178,6 +180,7 @@ export class Webhooks {
 	 */
 	async post(request: Request, rest: string): Promise<Response> {
 		if (request.method !== "POST") return status(405, "Method not allowed");
+		if (rest.startsWith("hooks/tasks/")) return this.#task(request, rest);
 		const [, id, token, ...more] = rest.split("/");
 		if (!id || !token || more.length > 0) return notFound();
 		const hook = await this.#options.store.verify(id, token);
@@ -197,6 +200,36 @@ export class Webhooks {
 		if (!(await this.#options.store.accept(hook.id))) return notFound();
 		await this.#show(hook, post.text, post.author ?? hook.name);
 		return new Response(null, { status: 204 });
+	}
+
+	/** Keep the full external record. Do not normalize it to a room author or
+	 * interpolate credentials, payloads or database errors into HTTP failures. */
+	async #task(request: Request, rest: string): Promise<Response> {
+		const [, , id, token, ...more] = rest.split("/");
+		if (!id || !token || more.length) return notFound();
+		try {
+			const accept = await this.#options.incoming?.(id, token);
+			if (!accept) return notFound();
+			if (!this.#allowed(`task:${id}`))
+				return status(429, "Too many posts; try again in a minute");
+			const raw = await readLimited(request, MAX_POST_BYTES);
+			if (!raw) return status(413, "The body is over 16 KB");
+			let payload: string;
+			try {
+				payload = new TextDecoder("utf-8", { fatal: true }).decode(raw);
+				const data: unknown = JSON.parse(payload);
+				if (!data || typeof data !== "object")
+					return status(400, "The body is not a JSON object or array");
+			} catch {
+				return status(400, "The body is not JSON");
+			}
+			return (await accept(payload))
+				? new Response(null, { status: 204 })
+				: notFound();
+		} catch {
+			this.#options.logger.warn("Task webhook deposit unavailable.");
+			return status(503, "Unavailable");
+		}
 	}
 
 	/** Shows the post in the agent's room, and hands it to the host as a webhook's. */

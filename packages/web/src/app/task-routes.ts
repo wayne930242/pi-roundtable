@@ -20,6 +20,7 @@ import type { Authenticated, Authenticator } from "../auth/authenticator.ts";
 import type { Gate } from "../gate.ts";
 import { json } from "../http.ts";
 import { viewerOf } from "../web-app.ts";
+import { taskWebhooks } from "../webhooks/task-routes.ts";
 import { bodyOf, HttpError, optionalText } from "./api-http.ts";
 import { CampaignHistory, supportsHistory } from "./campaign-history.ts";
 import { CampaignPages } from "./campaign-pages.ts";
@@ -271,6 +272,7 @@ export class TaskApi {
 				checkSession: sessionCheck(admission),
 			};
 			const pageAccess = {
+				host: this.handoff?.host,
 				book,
 				recheck,
 				veto,
@@ -279,6 +281,8 @@ export class TaskApi {
 			};
 			if (parts.length > 3) {
 				const kind = parts[3];
+				if (kind === "webhooks")
+					return await taskWebhooks(request, admission, pageAccess, parts);
 				if (id && kind === "standing") {
 					if (!this.handoff || !supportsStanding(book)) throw missing();
 					return await this.#standing.handle(

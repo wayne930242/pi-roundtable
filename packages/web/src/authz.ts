@@ -64,6 +64,8 @@ export const ROUTES: readonly Rule[] = [
 	row(["GET"], "api/tasks/sources/:room", "O", true),
 	row(["POST"], "api/tasks/sources/:room/resume", "O", true),
 	row(["POST"], "api/tasks/:id/start", "O", true),
+	row(["GET", "POST"], "api/tasks/:id/webhooks", "O", true),
+	row(["DELETE"], "api/tasks/:id/webhooks/:hook", "O", true),
 	row(["GET"], "api/tasks/:id/standing", "O", true),
 	row(["GET", "POST"], "api/tasks/:id/standing/requests", "O", true),
 	row(["GET"], "api/tasks/:id/standing/requests/:request", "O", true),

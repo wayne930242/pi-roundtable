@@ -262,7 +262,7 @@ describeDb("the owner's task conversations over HTTP", () => {
 		}
 	});
 
-	test("a long turn stops independently, not the knight's other session or its room", async () => {
+	test("a second conversation on one task waits for the main; Stop only ends the first", async () => {
 		const task = await app.book.create({ assignee: "scout" });
 		const first = await prepare(task);
 		const second = await prepare({ ...task, version: first.version });
@@ -285,18 +285,15 @@ describeDb("the owner's task conversations over HTTP", () => {
 				),
 			);
 			expect((await rest(app, `${a}/start`, post(input))).status).toBe(409);
-			const fast = await rest(
+			const queued = rest(
 				app,
 				`${b}/send`,
 				post({ ...input, text: "separate" }),
 			);
-			expect(await fast.json()).toMatchObject({
-				session: second.session,
-				status: "answered",
-			});
-			await app.book.change(
-				{ id: task.id, version: second.version },
-				{ kind: "progress", text: "still working" },
+			const other = `agenttask:${second.session.conversationId}` as const;
+			await until(
+				async () =>
+					app.queue.size(other) || app.turns.find((r) => r.channel === other),
 			);
 			expect(await (await rest(app, `${b}/stop`, stop)).json()).toEqual({
 				stopped: false,
@@ -309,6 +306,7 @@ describeDb("the owner's task conversations over HTTP", () => {
 				(await rest(app, `${a}/stop`, post({ assignmentVersion: 99 }))).status,
 			).toBe(409);
 			expect(app.pending.has(channel)).toBe(true);
+			expect(app.turns.some((r) => r.channel === other)).toBe(false);
 			expect(await (await rest(app, `${a}/stop`, stop)).json()).toEqual({
 				stopped: true,
 			});
@@ -316,6 +314,10 @@ describeDb("the owner's task conversations over HTTP", () => {
 				...first,
 				version: second.version,
 				status: "stopped",
+			});
+			expect(await (await queued).json()).toMatchObject({
+				session: second.session,
+				status: "answered",
 			});
 			expect(app.stops.slice(before)).toEqual([channel]);
 		} finally {

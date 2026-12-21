@@ -6,6 +6,7 @@ import {
 	type LedgerTask,
 	type TaskChange,
 	TaskLedgerError,
+	type TaskLedgerView,
 	type TaskSummary,
 } from "./ledger.ts";
 import { currentSession, detail, type TaskRow, visible } from "./reads.ts";
@@ -22,6 +23,26 @@ export function text(value: string): string {
 	)
 		throw new TaskLedgerError("invalid");
 	return value;
+}
+
+export function checkRevision(id: string, version: number) {
+	text(id);
+	if (!Number.isSafeInteger(version) || version < 1)
+		throw new TaskLedgerError("invalid");
+}
+
+export function listFilters({
+	query = "",
+	status,
+	previews,
+}: Parameters<TaskLedgerView["list"]>[0] = {}) {
+	text(query);
+	if (
+		status !== undefined &&
+		!["open", "completed", "archived"].includes(status)
+	)
+		throw new TaskLedgerError("invalid");
+	return { query, status: status ?? null, previews: previews === true };
 }
 
 /** Snapshot only the event's own fields before any await. Extra properties must not reach history. */
@@ -161,7 +182,7 @@ export function applyChange(
 	id: string,
 	version: number,
 	change: TaskChange,
-	opening?: undefined,
+	opening?: "inbox",
 	standingRequestId?: string,
 ): Promise<{ result: LedgerTask; changed: boolean }>;
 export function applyChange(
@@ -180,9 +201,11 @@ export async function applyChange(
 	id: string,
 	version: number,
 	change: TaskChange,
-	opening?: Opening,
+	start?: Opening | "inbox",
 	standingRequestId?: string,
 ) {
+	const delivery = start === "inbox";
+	const opening = delivery ? undefined : start;
 	const kind = change.kind;
 	if (
 		opening &&
@@ -248,11 +271,20 @@ export async function applyChange(
 		// an ordinary task. Only a reviewed first start or a bound repeat may
 		// create a link, including a new outing from a closed campaign.
 		if (task.standing_request_id) {
-			if (opening?.again) repeatBrief = await standingBrief(tx, task);
-			if (task.work && (!opening || (opening.again && !repeatBrief)))
+			if (opening?.again || delivery)
+				repeatBrief = await standingBrief(tx, task);
+			if (
+				task.work &&
+				(delivery ? !repeatBrief : !opening || (opening.again && !repeatBrief))
+			)
 				throw new TaskLedgerError("conflict");
 		}
-		if (opening?.from !== undefined) {
+		if (delivery) {
+			// A webhook may start a successor, never approve or replace a work
+			// draft. The campaign reader pins the original document for this assignment.
+			if (actor.agent !== null || (task.work && !initial && !repeatBrief))
+				throw new TaskLedgerError("denied");
+		} else if (opening?.from !== undefined) {
 			// The closed outing, not an arbitrary prepared link, must still belong
 			// to this assignment. An owner message cannot first-start a draft.
 			if (!opening.again || !host.campaigns)

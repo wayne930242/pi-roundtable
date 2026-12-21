@@ -63,6 +63,7 @@ async function boot(team: string, autoArchive = false) {
 		const book = ledger.forOwner(speaker);
 		return {
 			book,
+			ledger,
 			queue: host.context.queue,
 			server,
 			schedules,
@@ -129,6 +130,26 @@ describeDb("task archive heartbeat", () => {
 				);
 			}
 		}
+	});
+
+	test("an unread deposit protects even an unassigned task after its once URL is spent", async () => {
+		const task = await h.book.create();
+		const hooks = h.book.webhooks?.({
+			taskId: task.id,
+			checkSession: async () => true,
+			veto: () => false,
+		});
+		if (!hooks) throw new Error("missing task hooks");
+		const { webhook, token } = await hooks.create({
+			name: "Report",
+			once: true,
+		});
+		const accept = await h.ledger.incoming?.(webhook.id, token);
+		expect(await accept?.("{}")).toBe(true);
+		await h.age(task, ago(31));
+		await h.sweep();
+		expect((await h.book.get(task.id))?.status).toBe("open");
+		expect(await hooks.list()).toEqual({ webhooks: [], unread: 1 });
 	});
 
 	test("protect every live, waiting or blocked conversation, even if its sibling stopped", async () => {
