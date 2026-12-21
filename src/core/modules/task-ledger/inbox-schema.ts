@@ -1,5 +1,16 @@
 import type { Migration } from "../../db/migrations.ts";
 
+export const legacyDispatchMigration: Migration = {
+	name: "legacy-dispatch-turn",
+	async up(sql) {
+		// A saved input can precede cancellation. Older requests cannot reliably
+		// be matched to inputs by order, so leave their turn ids unknown.
+		await sql`ALTER TABLE ledger_turn_requests ADD COLUMN IF NOT EXISTS dispatch_turn_id text`;
+		await sql`CREATE INDEX IF NOT EXISTS ledger_dispatched_turns ON ledger_turn_requests
+			(conversation_id, dispatch_turn_id) WHERE dispatch_turn_id IS NOT NULL`;
+	},
+};
+
 export const inboxMigration: Migration = {
 	name: "task-inbox",
 	async up(sql) {

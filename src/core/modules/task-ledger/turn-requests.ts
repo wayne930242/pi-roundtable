@@ -340,16 +340,16 @@ export function turnGuard(
 									(await admitCampaign(tx, row, requestId, dispatch.turnId)) ||
 									staged;
 						}
-						// A reassigned draft can continue on a non-campaign link after
-						// opt-out. Witness its dispatch without inventing a campaign.
+						// A legacy turn can stop before any reply. Witness the exact
+						// dispatched input, not a later saved but cancelled message.
 						if (
 							handle &&
-							row.work &&
 							dispatch &&
 							!dispatch.cancelled() &&
-							(staged || !row.campaign_enabled)
+							(!row.campaign_enabled || (row.work && staged))
 						) {
-							await tx`UPDATE ledger_turn_requests SET progress_after=${row.version} WHERE lease=${lease}`;
+							await tx`UPDATE ledger_turn_requests SET progress_after=${row.version},
+								dispatch_turn_id=${row.campaign_enabled ? null : dispatch.turnId} WHERE lease=${lease}`;
 							staged = true;
 						}
 						const origin =

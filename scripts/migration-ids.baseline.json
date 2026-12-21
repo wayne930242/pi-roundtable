@@ -65,6 +65,7 @@
 		"task-ledger/campaign-progress",
 		"task-ledger/task-approval-origins",
 		"task-ledger/task-inbox",
+		"task-ledger/legacy-dispatch-turn",
 		"coding/settings",
 		"line/inbox",
 		"line/messages",
