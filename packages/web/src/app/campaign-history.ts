@@ -40,6 +40,8 @@ function project(taskId: string, row: Row): CampaignRow {
 		number,
 		closed,
 		preview,
+		...(!closed &&
+			row.webhookName !== undefined && { webhookName: row.webhookName }),
 		startedAt: startedAt.toISOString(),
 		createdAt: createdAt.toISOString(),
 	};
@@ -80,6 +82,8 @@ async function exact(
 		assignmentVersion !== row.assignmentVersion
 	)
 		throw missing();
+	// A closing may have landed between the page and receipt reads.
+	delete record.webhookName;
 	return {
 		...record,
 		total: page.total,

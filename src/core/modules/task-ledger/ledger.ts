@@ -51,7 +51,7 @@ export type { LedgerTask, TaskSession, TaskSummary } from "./ledger-tasks.ts";
 		taskId: string,
 		conversationId?: string,
 	): Promise<{ draftSource?: string } | undefined>;
-	/** Managers only. Newest dispatch first. Repeat filters with the cursor. Match the agent, saved brief, opening and optionally closing. Numbers count admissions only. */
+	/** Managers only. Newest dispatch first. Repeat filters with the cursor. Match the agent, saved brief, opening and optionally closing. Numbers count admissions only. Only owners see webhookName for verified openings without a closing. */
 	listCampaignsPage?(
 		filter: Parameters<NonNullable<TaskLedgerView["listClosingsPage"]>>[0] & {
 			includeClosings?: boolean;
@@ -66,8 +66,7 @@ export type { LedgerTask, TaskSession, TaskSummary } from "./ledger-tasks.ts";
 				title: string;
 				number: number;
 				closed: boolean;
-				preview: string;
-			})[];
+			} & { preview: string; webhookName?: string })[];
 		} & ({ more: true; cursor: string } | { more: false; cursor?: never })
 	>;
 	/** Manager's exact main thread. No prepared, legacy or mismatched link. */

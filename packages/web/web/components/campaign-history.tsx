@@ -24,7 +24,7 @@ import { when } from "../lib/format.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 import { navigate } from "../lib/router.ts";
 import { useCampaignRepeat } from "../lib/standing-overview.ts";
-import { taskDirectory } from "../lib/task-board-model.ts";
+import { conversationPreview, taskDirectory } from "../lib/task-board-model.ts";
 import type { TaskGrant } from "../lib/task-board-reads.ts";
 import { targetKey } from "../lib/task-view.ts";
 import type { TaskAction } from "../lib/task-workspace.ts";
@@ -442,7 +442,13 @@ export function CampaignHistory({
 												{row.closed
 													? t("Closing record")
 													: t("No closing record yet")}{" "}
-												· {mark(row.preview, needle)}
+												·{" "}
+												{mark(
+													row.closed
+														? row.preview
+														: conversationPreview(row.preview, row.webhookName),
+													needle,
+												)}
 											</small>
 										)}
 									</button>

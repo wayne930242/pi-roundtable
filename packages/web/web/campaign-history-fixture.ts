@@ -113,7 +113,13 @@ export const row = (link: typeof old, number: number) => ({
 	preview: link === old ? report.result : "Fresh numbers",
 });
 export const first = {
-	campaigns: [row(latest, 2)],
+	campaigns: [
+		{
+			...row(latest, 2),
+			preview: "Incoming task Webhook.",
+			webhookName: "Build\n\u202e<b>",
+		},
+	],
 	total: 2,
 	matches: 2,
 	more: true,

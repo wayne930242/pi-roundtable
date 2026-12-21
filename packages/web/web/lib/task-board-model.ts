@@ -201,12 +201,9 @@ export function fixedAssignee(
 	);
 }
 
-function conversationPreview(
-	preview: TaskSummaryView["sessions"][number]["preview"],
-) {
+export function conversationPreview(text: string, name?: string) {
 	// The excerpt alone cannot distinguish a delivery from a copied handoff.
-	const name = preview?.webhookName;
-	if (typeof name !== "string") return preview?.text ?? "";
+	if (typeof name !== "string") return text;
 	const label =
 		name.length <= 80 && name.isWellFormed()
 			? name.replace(/[\p{Bidi_Control}\p{Cc}\s]+/gu, " ").trim()
@@ -267,7 +264,10 @@ export function workspaceTasks(
 						card?.status === "reassigned" ||
 						(task.status === "open" && card?.readOnly === true),
 					updated: when(preview?.at ?? session.createdAt, timeZone),
-					preview: conversationPreview(preview),
+					preview: conversationPreview(
+						preview?.text ?? "",
+						preview?.webhookName,
+					),
 					messageCount: count,
 					fileName: preview?.fileName,
 				};

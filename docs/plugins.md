@@ -3592,6 +3592,11 @@ If the latest message is a task webhook delivery, the owner's preview also inclu
 The ledger checks the delivery record, so copying the handoff text does not set this field.
 Delegated sessions never receive previews.
 
+For the owner, `book.listCampaignsPage()` checks the opening message rather than the latest message.
+If a verified webhook delivery opened the campaign, the row includes `webhookName` until the campaign closes, even after reassignment.
+The web console shows the notification name in the list, but the `preview` field and search still use the original text.
+After closing, the preview shows the result.
+
 For a completed or archived task, a manager can call `await book.reopenSession({ id, version }, conversationId)` before continuing the chosen conversation.
 The ledger checks the revision, the link to this task, the current assignment and the original knight definition in the same transaction that reopens the task.
 If another knight took over, even if the old name was assigned again, the task stays closed.

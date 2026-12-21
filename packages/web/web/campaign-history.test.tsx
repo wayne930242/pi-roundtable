@@ -447,7 +447,8 @@ test("desktop: search, include closings, reset cursors and inspect an off-page c
 	expect(get(".task-content")?.textContent).toContain("Thread latest");
 	expect(button("Campaigns")).toBeDefined();
 	await click("Campaigns");
-	expect(get(".campaign-list")?.textContent).toContain("Fresh numbers");
+	const preview = get(".campaign-summary small.task-clip")?.textContent;
+	expect(preview).toEndWith(" · Webhook notification · Build <b>");
 	await click("Load more campaigns");
 	expect(
 		reads.some(

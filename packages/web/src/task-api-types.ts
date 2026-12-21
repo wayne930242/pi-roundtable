@@ -155,6 +155,7 @@ export interface CampaignRow extends TaskCampaignView {
 	number: number;
 	closed: boolean;
 	preview: string;
+	webhookName?: string;
 }
 export type CampaignHistoryView = {
 	campaigns: CampaignRow[];

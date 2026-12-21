@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
-import type { TaskSummary } from "pi-roundtable";
+import { agentRoomKey, type TaskSummary } from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
+import type { CampaignHistoryView } from "../api-types.ts";
 import { until } from "../testing/app-fixture.ts";
 import { rest } from "../testing/e-host.ts";
 import { bootHandoff } from "../testing/work-handoff-host.ts";
@@ -61,6 +62,78 @@ describeDb("owner campaign history and explicit submissions", () => {
 		expect((await handle?.run(text))?.ok).toBe(true);
 		delete app.controls.during;
 	}
+	test("only an owner's open campaign shows the exact opening delivery across assignment and pages", async () => {
+		const { book, ledger, host } = app;
+		const sql = host.context.database();
+		const { id: taskId } = await book.create({ assignee: "scout" });
+		const root = `tasks/${taskId}/campaign-history`;
+		const page = async (query = "") =>
+			(await get(root + query)) as CampaignHistoryView;
+		async function hook(id: string) {
+			const hooks = book.webhooks?.({
+				taskId: id,
+				checkSession: async () => true,
+				veto: () => false,
+			});
+			if (!hooks) throw new Error("missing hooks");
+			return hooks.create({ name: "Build reports" });
+		}
+		const { webhook, token } = await hook(taskId);
+		async function deliver(count: number) {
+			const accept = await ledger.incoming?.(webhook.id, token);
+			expect(await accept?.("ready")).toBe(true);
+			await until(async () => {
+				const spent =
+					await sql`SELECT 1 FROM ledger_task_inbox i JOIN ledger_turn_requests r ON r.lease=i.dispatched WHERE i.hook_id=${webhook.id} AND NOT r.pending`;
+				return spent.length === count ? true : undefined;
+			});
+		}
+		await deliver(1);
+		const opening = (await page()).campaigns[0];
+		if (!opening) throw new Error("missing campaign");
+		const id = opening.conversationId;
+		expect(opening.preview).toStartWith("Incoming task Webhook.");
+		expect(opening.webhookName).toBe("Build reports");
+		expect(await get(`${root}/${id}`)).toMatchObject(opening);
+		expect((await read(root, undefined, "other")).status).toBe(404);
+		const home = agentRoomKey(app.surface, "guide");
+		const manager = ledger.forTurn({
+			speaker: app.speaker,
+			channel: home,
+			agent: { name: "guide", home, session: home },
+		});
+		expect(
+			(await manager.listCampaignsPage?.({ taskId, limit: 1 }))?.campaigns[0],
+		).not.toHaveProperty("webhookName");
+		await sql`UPDATE ledger_messages SET role='user' WHERE conversation_id=${id} AND role='handoff'`;
+		expect((await page()).campaigns[0]).not.toHaveProperty("webhookName");
+		await sql`UPDATE ledger_messages SET role='handoff' WHERE conversation_id=${id} AND role='user'`;
+		const foreign = await hook((await book.create()).id);
+		await sql`UPDATE ledger_task_inbox SET hook_id=${foreign.webhook.id} WHERE hook_id=${webhook.id}`;
+		expect((await page()).campaigns[0]).not.toHaveProperty("webhookName");
+		await sql`UPDATE ledger_task_inbox SET hook_id=${webhook.id} WHERE hook_id=${foreign.webhook.id}`;
+		const current = await book.get(taskId);
+		if (!current) throw new Error("missing task");
+		await book.change(current, { kind: "assign", agent: "old" });
+		closing();
+		await deliver(2);
+		delete app.controls.during;
+		const head = await page("?limit=1");
+		expect(head.campaigns[0]).toMatchObject({
+			closed: true,
+			preview: report.result,
+		});
+		expect(head.campaigns[0]).not.toHaveProperty("webhookName");
+		if (!head.more) throw new Error("missing cursor");
+		expect(
+			(await page(`?limit=1&cursor=${encodeURIComponent(head.cursor)}`))
+				.campaigns,
+		).toEqual([opening]);
+		expect((await page("?query=Incoming")).matches).toBe(2);
+		const spoof = await prepare(await book.get(taskId));
+		await run(spoof.id, opening.preview);
+		expect((await page()).campaigns[0]).not.toHaveProperty("webhookName");
+	}, 15000);
 	test("one dispatch-ordered snapshot, stable real numbers, literal closing matches, ties, late dispatch and closing", async () => {
 		const late = await prepare();
 		const a = await prepare(late.task),

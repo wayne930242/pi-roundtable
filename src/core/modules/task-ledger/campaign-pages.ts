@@ -5,7 +5,7 @@ import type { Actor } from "./access.ts";
 import { text } from "./commands.ts";
 import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
 import { PageCursors } from "./list-pages.ts";
-import { admittedBranch, visible } from "./reads.ts";
+import { admittedBranch, deliveryName, visible } from "./reads.ts";
 
 interface Position {
 	boundary: string;
@@ -125,7 +125,8 @@ async function read(
 			: tx``;
 	};
 	const rows: (Page["campaigns"][number] &
-		Position & { total: number; matches: number })[] = await tx`
+		Position & { total: number; matches: number; delivery: string | null })[] =
+		await tx`
 		WITH outings AS (
 			SELECT e.conversation_id, e.session_agent AS agent, e.assignment_version AS "assignmentVersion",
 				e.at AS "createdAt", c.started_at AS "startedAt", e.version,
@@ -133,7 +134,7 @@ async function read(
 			FROM ledger_events e JOIN ledger_campaigns c USING (conversation_id)
 			WHERE e.team_id=${actor.team} AND e.owner_id=${actor.owner} AND e.task_id=${taskId} ${visibleAtStart("campaign")}
 		), hits AS (
-			SELECT o.*, c.title, left(coalesce(x.result,m.body),160) AS preview, x.conversation_id IS NOT NULL AS closed
+			SELECT o.*, c.title, c.message_id, left(coalesce(x.result,m.body),160) AS preview, x.conversation_id IS NOT NULL AS closed
 			FROM outings o JOIN ledger_campaigns c USING (conversation_id)
 			JOIN ledger_messages m ON m.id=c.message_id AND m.conversation_id=o.conversation_id
 			LEFT JOIN ledger_campaign_closings x ON x.conversation_id=o.conversation_id ${visibleAtStart("closing")}
@@ -146,8 +147,10 @@ async function read(
 		), counts AS (SELECT (SELECT count(*)::int FROM outings) AS total, count(*)::int AS matches FROM hits)
 		SELECT counts.*, h.conversation_id AS "conversationId", ${taskId}::text AS "taskId", h.agent,
 			h."assignmentVersion", h."createdAt", h."startedAt", h.title, h.number, h.closed, h.preview,
+			${deliveryName(tx, actor, tx`${taskId}`, tx`NOT h.closed`)} AS delivery,
 			h."startedAt"::text AS boundary, h.version, pg_current_snapshot()::text AS snapshot
 		FROM counts LEFT JOIN (SELECT * FROM hits ${boundary} ORDER BY "startedAt" DESC, version DESC LIMIT ${limit + 1}) h ON true
+		LEFT JOIN ledger_messages m ON m.id=h.message_id AND m.conversation_id=h.conversation_id
 		ORDER BY h."startedAt" DESC, h.version DESC`;
 	const last = rows.length > limit ? rows[limit - 1] : undefined;
 	return {
@@ -156,7 +159,20 @@ async function read(
 		campaigns: rows
 			.slice(0, limit)
 			.filter((row) => row.conversationId !== null)
-			.map(({ boundary, version, snapshot, total, matches, ...item }) => item),
+			.map(
+				({
+					boundary,
+					version,
+					snapshot,
+					total,
+					matches,
+					delivery,
+					...item
+				}) => ({
+					...item,
+					...(delivery !== null && { webhookName: delivery }),
+				}),
+			),
 		...finish(
 			last && {
 				boundary: last.boundary,
