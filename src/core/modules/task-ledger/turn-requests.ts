@@ -340,16 +340,15 @@ export function turnGuard(
 									(await admitCampaign(tx, row, requestId, dispatch.turnId)) ||
 									staged;
 						}
-						// A legacy turn can stop before any reply. Witness the exact
-						// dispatched input, not a later saved but cancelled message.
-						if (
-							handle &&
-							dispatch &&
-							!dispatch.cancelled() &&
-							(!row.campaign_enabled || (row.work && staged))
-						) {
-							await tx`UPDATE ledger_turn_requests SET progress_after=${row.version},
-								dispatch_turn_id=${row.campaign_enabled ? null : dispatch.turnId} WHERE lease=${lease}`;
+						// A turn can stop before a reply. Record its exact input even when
+						// the dispatch does not establish a draft progress cutoff.
+						if (handle && dispatch && !dispatch.cancelled()) {
+							const progress =
+								!row.campaign_enabled || (row.work && staged)
+									? tx`progress_after=${row.version},`
+									: tx``;
+							await tx`UPDATE ledger_turn_requests SET ${progress} dispatch_turn_id=${dispatch.turnId}
+								WHERE lease=${lease}`;
 							staged = true;
 						}
 						const origin =

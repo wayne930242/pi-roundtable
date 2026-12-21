@@ -51,7 +51,7 @@ export async function checkDelivery(
 }
 
 /** Reopening projects every old card to idle. Require actual work in this
- * open period: an admitted campaign, a witnessed legacy input or a reply.
+ * open period: an exact dispatch, or an opening, origin or reply from an older host.
  * Choose the latest dispatch before testing its closing, so a finished main
  * cannot send a post back to an older outing. Message order also covers a
  * host switching between campaign and legacy links. */
@@ -70,11 +70,10 @@ async function idleMain(
 			JOIN LATERAL (
 				SELECT ordinal, open_version FROM ledger_messages msg
 				WHERE msg.conversation_id=e.conversation_id AND (role='assistant' OR msg.id=p.message_id
-					OR (NOT e.campaign_enabled AND (
-						EXISTS (SELECT 1 FROM ledger_turn_requests r WHERE r.conversation_id=e.conversation_id
-							AND r.dispatch_turn_id=msg.turn_id AND r.progress_after IS NOT NULL)
-						OR EXISTS (SELECT 1 FROM ledger_approval_origins o WHERE o.conversation_id=e.conversation_id
-							AND o.turn_id=msg.turn_id))))
+					OR EXISTS (SELECT 1 FROM ledger_turn_requests r WHERE r.conversation_id=msg.conversation_id
+						AND r.dispatch_turn_id=msg.turn_id)
+					OR EXISTS (SELECT 1 FROM ledger_approval_origins o WHERE o.conversation_id=msg.conversation_id
+						AND o.turn_id=msg.turn_id))
 				ORDER BY ordinal DESC LIMIT 1
 			) m ON true
 			WHERE e.team_id=${team} AND e.owner_id=${owner} AND e.task_id=${taskId}
