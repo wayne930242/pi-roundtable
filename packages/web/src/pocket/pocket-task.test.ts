@@ -75,6 +75,69 @@ describeDb("private task links", () => {
 		expect(app.state.turns).toBe(0);
 	});
 
+	test("only the submitted description reaches the task, once, up to 64 KiB of UTF-8", async () => {
+		const id = crypto.randomUUID();
+		const note = await app.put(id, { body: "unshared draft" });
+		const description = "📝".repeat(16383) + "\r\n  ";
+		const input = {
+			requestId: crypto.randomUUID(),
+			title: "Deliver this",
+			assignee: "scout",
+			description,
+		};
+		for (const bad of [null, 2, `${description}x`, "\u0000", "\ud800"]) {
+			const response = await app.request(`/${id}/task`, "POST", {
+				...input,
+				description: bad,
+			});
+			expect(response.status).toBe(400);
+		}
+		expect((await app.put(id)).tasks).toEqual([]);
+		const receipt = await app.task(id, input);
+		expect(await app.task(id, { ...input, description: "retry" })).toEqual(
+			receipt,
+		);
+		const task = await app.book.get(receipt.task.id);
+		expect(task?.description).toBe(description);
+		expect(JSON.stringify(task)).not.toContain(note.body);
+		expect(JSON.stringify(task)).not.toContain(id);
+		expect(receipt.note.body).toBe(note.body);
+		expect(app.state.turns).toBe(0);
+	});
+
+	test("a note starts from the task brief once; clipping a title cannot split a UTF-8 character", async () => {
+		const prefix = "a".repeat(508) + "中";
+		const task = await app.book.create({
+			title: `${prefix}📝x`,
+			description: "  # Start\r\n- [ ] next  \n",
+		});
+		const input = { requestId: crypto.randomUUID(), taskId: task.id };
+		const note = await app.post("from-task", input);
+		expect(note.title).toBe(prefix);
+		expect(note.body).toBe(task.description);
+		const edit = await app.request(`/${note.id}`, "PATCH", {
+			version: note.version,
+			title: "mine",
+			body: "revised",
+		});
+		expect(edit.status).toBe(200);
+		expect(await app.post("from-task", input)).toEqual(await edit.json());
+	});
+
+	test("an oversized source description is refused rather than silently clipped", async () => {
+		const task = await app.book.create({
+			title: "too large",
+			description: "a".repeat(65537),
+		});
+		const before = await app.page();
+		const response = await app.request("/from-task", "POST", {
+			requestId: crypto.randomUUID(),
+			taskId: task.id,
+		});
+		expect(response.status).toBe(400);
+		expect(await app.page()).toEqual(before);
+	});
+
 	test("fixed entries cannot be assigned, nor can a stranger file from this note", async () => {
 		const id = crypto.randomUUID();
 		await app.put(id);
@@ -141,9 +204,14 @@ describeDb("private task links", () => {
 	});
 
 	test("a stored link grants no read, including on replay, and a changed verifier or gate after a ledger read hides the entire response", async () => {
-		const task = await app.book.create({ title: "sensitive" });
+		const task = await app.book.create({ title: "original" });
 		const request = { requestId: crypto.randomUUID(), taskId: task.id };
 		const note = await app.post("from-task", request);
+		const updated = await app.book.change(task, {
+			kind: "edit",
+			title: "sensitive",
+			description: "new brief",
+		});
 		expect(
 			(await app.request("/from-task", "POST", request, "other")).status,
 		).toBe(404);
@@ -169,7 +237,8 @@ describeDb("private task links", () => {
 			for (action of ["lost", "source"]) {
 				const current = await app.put(note.id);
 				expect(current.tasks).toEqual([]);
-				expect(JSON.stringify(current)).not.toContain(task.title);
+				expect(JSON.stringify(current)).not.toContain(updated.title);
+				expect(current.title).toBe(task.title);
 				expect((await app.request("/from-task", "POST", request)).status).toBe(
 					404,
 				);
@@ -177,7 +246,7 @@ describeDb("private task links", () => {
 			for (action of ["gate", "refused"]) {
 				const hidden = await app.request();
 				expect(hidden.status).toBe(404);
-				expect(await hidden.text()).not.toContain(task.title);
+				expect(await hidden.text()).not.toContain(updated.title);
 				app.gate(false);
 			}
 		} finally {
