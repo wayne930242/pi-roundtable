@@ -71,6 +71,19 @@ const oneLine = (value: unknown): value is string =>
 	value.isWellFormed() &&
 	!/[\n\r\0]/.test(value);
 
+/** Characters that show nothing, break the line or turn the text around them, so a text reads otherwise than it is stored. */
+const UNSEEN =
+	/[\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\ufff9-\ufffb]|(?!\t)\p{Cc}/gu;
+/** The sign after an emoji or in a keycap that asks for its picture or its plain form. */
+const EMOJI_FORM =
+	/(?<=\p{Extended_Pictographic})[\ufe0e\ufe0f]|(?<=[0-9#*])\ufe0f(?=\u20e3)/gu;
+
+/** Whether `text` holds an unseen character that `before` does not. The joiners of an emoji or a script come from a paragraph that has them. */
+const bringsUnseen = (text: string, before: string) =>
+	(text.replace(EMOJI_FORM, "").match(UNSEEN) ?? []).some(
+		(one) => !before.includes(one),
+	);
+
 function proposal(item: unknown, lines: string[]): Proposal | undefined {
 	if (!shaped(item, "at", "after", "reason")) return undefined;
 	const { at, reason } = item;
@@ -86,7 +99,9 @@ function proposal(item: unknown, lines: string[]): Proposal | undefined {
 		!oneLine(written) ||
 		!oneLine(reason) ||
 		reason.length > MAX_REASON_CHARS ||
-		Buffer.byteLength(written) > MAX_AFTER_BYTES
+		Buffer.byteLength(written) > MAX_AFTER_BYTES ||
+		bringsUnseen(written, before) ||
+		bringsUnseen(reason, before)
 	)
 		return undefined;
 	const after = written + ending;
