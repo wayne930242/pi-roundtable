@@ -348,8 +348,8 @@ export function useTaskBook(
 		talk: talk ? said : undefined,
 		/** The page is the steady shell's, where a task opens as its conversation. */
 		steady: !!steady,
-		/** A turn that failed has its own card on the page; one campaign's own page draws none. */
-		tellsFailure: !!steady && !campaign?.conversationId,
+		/** The steady shell's pages say of a turn that failed that it did. */
+		tellsFailure: !!steady,
 		detail,
 		cards,
 		save,

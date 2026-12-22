@@ -59,6 +59,13 @@ export class ApiFailure extends Error {
 	}
 }
 
+/** The host turned the request away. Any other failure, as of a proxy or the network, tells nothing of what it did. */
+export const turnedAway = (failure: unknown): boolean =>
+	failure instanceof ApiFailure &&
+	failure.status !== undefined &&
+	failure.status >= 400 &&
+	failure.status < 500;
+
 const serverText = (text: string | undefined): string | undefined =>
 	text === undefined ? undefined : t(text);
 

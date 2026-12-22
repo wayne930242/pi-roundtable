@@ -1,9 +1,10 @@
 import type {
 	TaskDetailView,
+	TaskHistoryView,
 	TaskSessionReceipt,
 	TaskTurnView,
 } from "../../src/api-types.ts";
-import { taskRequest } from "./api.ts";
+import { taskRequest, turnedAway } from "./api.ts";
 import { translate as t } from "./messages.ts";
 import { chatPath, prepared, taskPath } from "./task-board-model.ts";
 
@@ -34,5 +35,14 @@ export async function startTask(
 		version: next.version,
 		assignmentVersion: next.assignmentVersion,
 		requestId: crypto.randomUUID(),
-	}).catch(failed);
+	}).catch(async (failure) => {
+		// A turn can outlast a proxy, or the phone's connection: its conversation tells whether it began.
+		const read = turnedAway(failure)
+			? undefined
+			: await taskRequest<TaskHistoryView>(
+					owner,
+					`${chatPath(receipt.session)}/history?limit=25&latest=1`,
+				).catch(() => undefined);
+		if (!read?.messages.some(({ role }) => role === "handoff")) failed();
+	});
 }

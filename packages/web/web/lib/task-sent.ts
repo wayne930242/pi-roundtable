@@ -6,7 +6,7 @@ import type {
 	TaskSummaryView,
 	TaskTurnView,
 } from "../../src/api-types.ts";
-import { ApiFailure } from "./api.ts";
+import { turnedAway } from "./api.ts";
 import {
 	chatPath,
 	currentAssignment,
@@ -91,13 +91,6 @@ function drop(
 	changed.emit();
 }
 
-/** The host turned the request away. Any other failure, as of a proxy or the network, tells nothing of the send. */
-const refused = (failure: unknown) =>
-	failure instanceof ApiFailure &&
-	failure.status !== undefined &&
-	failure.status >= 400 &&
-	failure.status < 500;
-
 /**
  * Whether the host has the words of a send whose turn it says has failed, or whose answer was lost:
  * a turn can outlast a proxy's patience, and a phone that sleeps. Then the conversation and the
@@ -181,7 +174,7 @@ export function useTaskSent(
 			before: Before | undefined,
 		) =>
 		async (failure: unknown): Promise<TaskTurnView> => {
-			if (refused(failure) || !(await landed(link, text, before)))
+			if (turnedAway(failure) || !(await landed(link, text, before)))
 				throw failure;
 			return { version, session: link, status: "answered" };
 		};
@@ -189,7 +182,7 @@ export function useTaskSent(
 	const unnamed =
 		(source: TaskSummaryView, text?: string) =>
 		async (failure: unknown): Promise<TaskTurnView> => {
-			if (refused(failure)) throw failure;
+			if (turnedAway(failure)) throw failure;
 			const now = await grant
 				.access<TaskDetailView>(taskPath(source.id))
 				.catch(() => undefined);

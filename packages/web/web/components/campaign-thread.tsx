@@ -1,4 +1,10 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+	useContext,
+	useLayoutEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import type { CampaignRecord } from "../../src/api-types.ts";
 import { canAsk, useCampaignRecord } from "../lib/campaign-history.ts";
 import { installCampaignHistoryStyle } from "../lib/campaign-history-style.ts";
@@ -22,7 +28,7 @@ import { type CampaignProps, Closing, useKnight } from "./campaign-history.tsx";
 import { TextArea } from "./fields.tsx";
 import { Icon } from "./icons.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
-import { SendNote } from "./send-note.tsx";
+import { SendNote, SendNotes } from "./send-note.tsx";
 import { StandingProposal, visibleRequests } from "./standing-proposal.tsx";
 import { TaskComposer, useTaskDrafts } from "./task-composer.tsx";
 import { TaskPortrait } from "./task-index.tsx";
@@ -55,6 +61,8 @@ function CampaignComposer({
 	const ordinary = useSyncExternalStore(board.changed.subscribe, () =>
 		board.drafts.get(key),
 	);
+	const tell = useContext(SendNotes);
+	const lock = mode === "again" ? `repeat:${key}` : key;
 	const busy = draft?.status === "sending" || context?.writes.busy.has(key);
 	const select = (next: CampaignMode) => {
 		board.campaignMode.set(key, next);
@@ -138,13 +146,7 @@ function CampaignComposer({
 				</div>
 			)}
 			{(draft?.status === "failed" || ordinary?.status === "failed") && (
-				<SendNote
-					lock={
-						draft?.status === "failed" && mode === "again"
-							? `repeat:${key}`
-							: key
-					}
-				/>
+				<SendNote lock={draft?.status === "failed" ? lock : key} />
 			)}
 			{mode && (
 				<form
@@ -160,9 +162,10 @@ function CampaignComposer({
 						readOnly={busy}
 						placeholder={label}
 						aria-label={label}
-						onChange={(event) =>
-							save({ text: event.currentTarget.value, status: "editing" })
-						}
+						onChange={(event) => {
+							if (draft?.status === "failed") tell?.(undefined, lock);
+							save({ text: event.currentTarget.value, status: "editing" });
+						}}
 						onKeyDown={(event) => {
 							if (
 								event.key !== "Enter" ||
@@ -404,6 +407,13 @@ export function CampaignThread({
 						</div>
 					</div>
 				))}
+				{chat.state === "failed" && (
+					<p role="alert">
+						{t(
+							"This turn ended with an error, so nothing was answered. What you wrote is kept.",
+						)}
+					</p>
+				)}
 			</div>
 			{!writable ? (
 				<p>{t("Read-only")}</p>
