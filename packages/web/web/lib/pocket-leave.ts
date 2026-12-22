@@ -48,10 +48,7 @@ export function mayLeave(book: PocketBook): Promise<boolean> {
 
 async function leave(book: PocketBook): Promise<boolean> {
 	if (!book.unsent()) return true;
-	const word = setTimeout(
-		() => toast(t("Sending your notes first…")),
-		SOON_MS,
-	);
+	const word = setTimeout(() => toast(t("Sending your notes first…")), SOON_MS);
 	const end = Date.now() + SEND_MS;
 	book.flush();
 	while (book.sending && Date.now() < end)

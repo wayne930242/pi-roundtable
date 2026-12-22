@@ -26,9 +26,7 @@ export function useCards(
 ): { cards: Cards; drawn: { body: string; cards: Cards } } {
 	const last = useRef<{ body: string; cards: Cards }>({ body, cards: [] });
 	const drawn = last.current;
-	const cards = busy
-		? carryCards(drawn.cards, drawn.body, body)
-		: suggestions;
+	const cards = busy ? carryCards(drawn.cards, drawn.body, body) : suggestions;
 	const owed = busy && cards !== suggestions;
 	const [, redraw] = useReducer((count: number) => count + 1, 0);
 	useEffect(() => {
@@ -65,9 +63,7 @@ export function heightsAbove(
 	const edge = scrollerOf(root)?.getBoundingClientRect().top ?? 0;
 	return new Map(
 		cards.flatMap(({ id, at }): [string, number][] => {
-			const card = root.querySelector<HTMLElement>(
-				`[data-suggestion="${id}"]`,
-			);
+			const card = root.querySelector<HTMLElement>(`[data-suggestion="${id}"]`);
 			if (!card) return [];
 			return card.getBoundingClientRect().top < edge ||
 				(line !== undefined && at < line)

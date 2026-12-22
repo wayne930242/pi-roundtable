@@ -221,8 +221,7 @@ export function PocketBody({
 	handle.current = {
 		toggleItem() {
 			const node = nodes.current.get(writing.current ?? -1);
-			const at =
-				node && caretOf(fields, writing.current, node.selectionStart);
+			const at = node && caretOf(fields, writing.current, node.selectionStart);
 			// The empty field under a list is on no line yet.
 			const lines = body.split("\n").length;
 			apply(toggleItem(body, at && at.line < lines ? at : undefined));

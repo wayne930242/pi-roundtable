@@ -15,9 +15,7 @@ const AWAY_MS = 2000;
 
 /** Whether the person is with this page: its tab is in front, or was a moment ago. */
 function useHere(): boolean {
-	const [here, setHere] = useState(
-		() => document.visibilityState !== "hidden",
-	);
+	const [here, setHere] = useState(() => document.visibilityState !== "hidden");
 	useEffect(() => {
 		let away: ReturnType<typeof setTimeout> | undefined;
 		const follow = () => {

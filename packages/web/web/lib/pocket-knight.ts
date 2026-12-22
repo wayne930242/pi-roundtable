@@ -42,10 +42,7 @@ export async function sendAway(book: PocketBook, id: string): Promise<void> {
 }
 
 const say = (failure: unknown) =>
-	toast(
-		problemOf(failure),
-		failure instanceof OutOfReach ? "info" : "danger",
-	);
+	toast(problemOf(failure), failure instanceof OutOfReach ? "info" : "danger");
 
 /** Puts a suggestion in the note, as one change of it that one press takes back. */
 export async function take(
@@ -65,9 +62,7 @@ export async function take(
 			},
 		);
 		if (stale)
-			return toast(
-				t("The text has changed, so this suggestion was not used."),
-			);
+			return toast(t("The text has changed, so this suggestion was not used."));
 		toast(t("Suggestion used"), "info", {
 			label: t("Undo"),
 			run: () => putBack(book, id, note.body, { ...one, at }),
@@ -89,10 +84,10 @@ function putBack(
 	const lines = taken.split("\n");
 	lines[at] = before;
 	const body = mergeText(taken, now.body, lines.join("\n"));
-	if (body === undefined)
-		return toast(
-			t("This paragraph was changed again, so it stays as it is."),
-		);
+	if (body === undefined) {
+		toast(t("This paragraph was changed again, so it stays as it is."));
+		return;
+	}
 	book.edit(id, { body });
 	book.flush(id);
 }

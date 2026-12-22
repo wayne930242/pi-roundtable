@@ -256,7 +256,11 @@ export class PocketBook {
 		let problem: unknown;
 		await this.#run(one, async () => {
 			try {
-				answer = await this.server.change(`${id}/${path}`, method, body?.(base));
+				answer = await this.server.change(
+					`${id}/${path}`,
+					method,
+					body?.(base),
+				);
 				this.#answered(one, answer.note);
 			} catch (error) {
 				problem = error;

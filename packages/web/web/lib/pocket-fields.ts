@@ -55,8 +55,7 @@ export function nameFields(
 	const names = blocks.map((_block, n) => {
 		const free = (held[n] ?? []).filter(
 			(one) =>
-				!taken.has(one) &&
-				(one !== writing || written < 0 || n === written),
+				!taken.has(one) && (one !== writing || written < 0 || n === written),
 		);
 		const name = free.find((one) => one === writing) ?? free[0] ?? another();
 		taken.add(name);

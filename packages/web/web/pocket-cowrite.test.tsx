@@ -159,7 +159,9 @@ const turn = (away: boolean) =>
 test("a knight is invited from the note's header, reads this note only while it is open, and is sent away", async () => {
 	await open({ body: "First\nSecond" });
 	const door = await guest();
-	expect(door.getAttribute("aria-label")).toBe("Invite a knight to write along");
+	expect(door.getAttribute("aria-label")).toBe(
+		"Invite a knight to write along",
+	);
 	await settle(50);
 	expect(looks()).toEqual([]);
 	await f.page.click(door);
@@ -176,7 +178,10 @@ test("a knight is invited from the note's header, reads this note only while it 
 	await until(() => note()?.knight === "scribe", "invited");
 	await until(() => looks().length === 1, "it looks");
 	expect(looks()).toEqual([[true, "page-1"]]);
-	await until(() => !document.querySelector("dialog[open]"), "the sheet closed");
+	await until(
+		() => !document.querySelector("dialog[open]"),
+		"the sheet closed",
+	);
 	const there = await guest();
 	expect(there.getAttribute("aria-label")).toBe("Blue pencil is writing along");
 	expect(there.querySelector(".av-host")).not.toBeNull();
@@ -188,7 +193,10 @@ test("a knight is invited from the note's header, reads this note only while it 
 	await f.page.click(there);
 	await f.shown("dialog[open]", "Blue pencil is writing along");
 	await f.page.click(await button("dialog[open]", "Keep writing together"));
-	await until(() => !document.querySelector("dialog[open]"), "the sheet closed");
+	await until(
+		() => !document.querySelector("dialog[open]"),
+		"the sheet closed",
+	);
 	expect(note()?.knight).toBe("scribe");
 	await f.page.click(there);
 	await f.page.click(await button("dialog[open]", "Ask it to leave"));
@@ -461,7 +469,10 @@ test("taking a suggestion saves the waiting words first, then changes the one pa
 		.slice(before)
 		.filter((call) => !call.path.endsWith("/look"));
 	expect(steps.map((call) => call.method)).toEqual(["PATCH", "POST"]);
-	expect(steps[0]?.body).toEqual({ version: 1, body: "One\nTwo\nThree and more" });
+	expect(steps[0]?.body).toEqual({
+		version: 1,
+		body: "One\nTwo\nThree and more",
+	});
 	expect(steps[1]?.body).toEqual({ version: 2 });
 	expect(note()).toMatchObject({
 		version: 3,
@@ -471,7 +482,10 @@ test("taking a suggestion saves the waiting words first, then changes the one pa
 	// The text went on: only the taken paragraph goes back.
 	await write(field(0), "Zero\nOne\nTwo and a half\nThree and more");
 	await f.page.click(await button(".toast", "Undo"));
-	await until(() => note()?.body === "Zero\nOne\nTwo\nThree and more", "undone");
+	await until(
+		() => note()?.body === "Zero\nOne\nTwo\nThree and more",
+		"undone",
+	);
 	expect(sheet()).toEqual(["Zero\nOne\nTwo\nThree and more"]);
 });
 
@@ -556,7 +570,9 @@ test("a suggestion answered by the keyboard leaves the focus on its paragraph", 
 			suggest(2, "Three", "Number three"),
 		],
 	});
-	const [take] = (await f.shown(".pocket-suggestion")).querySelectorAll("button");
+	const [take] = (await f.shown(".pocket-suggestion")).querySelectorAll(
+		"button",
+	);
 	// A press of a key on a button is a click no pointer made.
 	await f.page.act(() => {
 		take?.focus();
@@ -608,7 +624,9 @@ test("a note that opens drawn says that suggestions wait, and shows them where i
 	await f.shown(".pocket-read");
 	server.beside(uuid(1), { suggestions: [suggest(0, "Plan", "The plan")] });
 	await tell(uuid(1));
-	await f.page.click(await f.shown(".pocket-editor .pocket-chip", "1 suggestion"));
+	await f.page.click(
+		await f.shown(".pocket-editor .pocket-chip", "1 suggestion"),
+	);
 	expect(sheet()).toEqual(["Plan", "<The plan>", body.slice(5)]);
 });
 
@@ -633,11 +651,11 @@ test("in zh-TW the whole exchange is worded by the catalog", async () => {
 	await f.shown("dialog[open]", said("{name} is writing along"));
 	await button("dialog[open]", said("Keep writing together"));
 	await f.page.click(await button("dialog[open]", said("Ask it to leave")));
-	await f.shown(
-		".toast",
-		said("{name} left and can no longer read this note"),
+	await f.shown(".toast", said("{name} left and can no longer read this note"));
+	await until(
+		() => !document.querySelector("dialog[open]"),
+		"the sheet closed",
 	);
-	await until(() => !document.querySelector("dialog[open]"), "the sheet closed");
 	expect(await label()).toBe(said("Invite a knight to write along"));
 	await f.page.click(await guest());
 	const sheet = await f.shown(

@@ -56,7 +56,13 @@ export function TaskChip({ task, link }: { task: PocketTask; link?: boolean }) {
 }
 
 /** Who writes along with the person, and what of it waits for an answer. */
-export function KnightWords({ knight, count }: { knight: string; count: number }) {
+export function KnightWords({
+	knight,
+	count,
+}: {
+	knight: string;
+	count: number;
+}) {
 	return (
 		<>
 			<Face name={knight} size={20} />

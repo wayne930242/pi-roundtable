@@ -18,7 +18,8 @@ interface Question {
 const HAN = /\p{Script=Han}/u;
 /** "First settle the time and whom to ask", and "Without a time and a person it is easily forgotten". */
 const SETTLE = "\u5148\u78ba\u8a8d\u6642\u9593\u548c\u8981\u627e\u7684\u4eba";
-const FORGOTTEN = "\u5c11\u4e86\u6642\u9593\u548c\u5c0d\u8c61\uff0c\u4e4b\u5f8c\u5bb9\u6613\u5fd8\u8a18\u3002";
+const FORGOTTEN =
+	"\u5c11\u4e86\u6642\u9593\u548c\u5c0d\u8c61\uff0c\u4e4b\u5f8c\u5bb9\u6613\u5fd8\u8a18\u3002";
 /** A paragraph as it might be better, and why; none for one that says enough already. */
 function idea(text: string): { after: string; reason: string } | undefined {
 	if (text.length < 8 || /^\s*(?:```|>|\d+\.|- \w+:)/.test(text)) return;
@@ -77,7 +78,10 @@ export async function askKnight(
 	await send(`${id}/knight`, "PUT", { agent });
 	const socket = new WebSocket(
 		`${origin.replace("http", "ws")}/console/api/socket`,
-		{ protocols: [APP_PROTOCOL, POCKET_PROTOCOL], headers: { origin } } as never,
+		{
+			protocols: [APP_PROTOCOL, POCKET_PROTOCOL],
+			headers: { origin },
+		} as never,
 	);
 	const page = await new Promise<string>((resolve, reject) => {
 		socket.onerror = () => reject(new Error("the socket did not open"));
@@ -86,8 +90,10 @@ export async function askKnight(
 			if (frame.type === "ready") resolve(frame.page);
 		};
 	});
-	const look = async (open: boolean): Promise<PocketNote> =>
-		(await send(`${id}/look`, "POST", { version: 1, open, page })).json();
+	const look = async (open: boolean) => {
+		const answer = await send(`${id}/look`, "POST", { version: 1, open, page });
+		return (await answer.json()) as PocketNote;
+	};
 	let note = await look(true);
 	for (let tries = 0; !note.suggestions.length && tries < 40; tries += 1) {
 		await Bun.sleep(250);
