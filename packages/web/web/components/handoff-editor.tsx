@@ -23,6 +23,7 @@ import {
 	useHandoff,
 } from "../lib/work-handoff.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
+import { BranchStart, overPassage } from "./branch-start.tsx";
 import { Select, TextArea, TextField } from "./fields.tsx";
 import { Icon } from "./icons.tsx";
 import { StandingReview } from "./standing-review.tsx";
@@ -36,6 +37,8 @@ export interface Branch {
 	title: string;
 	source: TaskWorkSource;
 	selection?: TaskWorkInput["selection"];
+	/** The passage it was opened with is in the conversation no more. */
+	gone?: true;
 }
 function proof(
 	source: TaskWorkSource,
@@ -107,9 +110,8 @@ function Editor({
 				}),
 		assignee: original?.assignee ?? null,
 		selection: branch?.selection,
+		...(branch?.gone && { gone: true }),
 	};
-	const selection = form.selection;
-	const selected = !!selection && form.alternative === undefined;
 	const candidate = rules.find((r) => r.name === form.assignee);
 	// Saving an unchanged recipient never issues an assignment.
 	const rule =
@@ -144,7 +146,7 @@ function Editor({
 				...(made && { request: made.request }),
 				branch,
 				work: branch
-					? proof(branch.source, selected ? selection : undefined)
+					? proof(branch.source, overPassage(form) ? form.selection : undefined)
 					: {},
 				title: form.title,
 				description,
@@ -211,52 +213,12 @@ function Editor({
 			)}
 			<div className="task-content">
 				{branch ? (
-					<>
-						<p>
-							{t(
-								"Branch from “{title}” with a separate handoff and conversation.",
-								{ title: branch.title },
-							)}
-						</p>
-						<div className="branch-mode">
-							<button
-								type="button"
-								aria-pressed={!selected}
-								disabled={busy}
-								onClick={() => {
-									if (selected)
-										update({
-											alternative: form.document,
-											document: form.blank ?? "",
-										});
-								}}
-							>
-								{t("Start blank")}
-							</button>
-							<button
-								type="button"
-								aria-pressed={selected}
-								disabled={!selection || busy}
-								onClick={() => {
-									if (form.alternative !== undefined)
-										update({
-											document: form.alternative,
-											alternative: undefined,
-											blank: form.document,
-										});
-								}}
-							>
-								{t("Use selected text")}
-							</button>
-						</div>
-						{!selection && (
-							<p>
-								{t(
-									"To include text, select a passage in the original message first.",
-								)}
-							</p>
-						)}
-					</>
+					<BranchStart
+						title={branch.title}
+						form={form}
+						busy={busy}
+						update={update}
+					/>
 				) : (
 					<>
 						{!under && (

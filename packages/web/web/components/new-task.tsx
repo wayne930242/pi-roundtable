@@ -5,8 +5,9 @@ import type { useBoard } from "../lib/board-state.ts";
 import { MadeBefore } from "../lib/made-before.ts";
 import { translate as t } from "../lib/messages.ts";
 import { listedEntries } from "../lib/primary-chat.ts";
-import type { NewWords } from "../lib/task-creates.ts";
+import type { NewTaskWords, NewWords } from "../lib/task-creates.ts";
 import { toast } from "../lib/toast.ts";
+import { taskMemory } from "../lib/work-return.ts";
 import { TextField } from "./fields.tsx";
 import { Icon } from "./icons.tsx";
 import { Sheet } from "./sheet.tsx";
@@ -67,7 +68,7 @@ function byArrow(event: KeyboardEvent<HTMLDivElement>) {
 /**
  * What to do and who does it. Keeping it starts nobody; Start gives it to the knight at once, and
  * without words opens an empty conversation with them. What was typed is still there after the
- * sheet closed unused.
+ * sheet closed unused, and so is why it did not become a task.
  */
 export function NewTaskSheet({
 	board,
@@ -81,14 +82,14 @@ export function NewTaskSheet({
 	close(): void;
 }) {
 	const { data, writes, memory } = board;
-	const kept = memory?.board.newTask;
+	const [own] = useState(taskMemory);
+	const held = memory?.board ?? own;
+	const kept = held.changed.use(() => held.newTask);
 	const [title, setTitle] = useState(kept?.title ?? "");
 	const [who, setWho] = useState<string | null>(kept?.assignee ?? null);
 	// The host makes one task of it, however often it is sent after an answer was lost.
-	const [requestId, renew] = useState(
-		() => kept?.requestId ?? crypto.randomUUID(),
-	);
-	const [problem, report] = useState<string | MadeBefore>();
+	const [first] = useState(() => kept?.requestId ?? crypto.randomUUID());
+	const [unnamed, setUnnamed] = useState(false);
 	const [busy, setBusy] = useState(false);
 	// The fixed entries are spoken with in their own conversations and take no tasks.
 	const entries = useSelector((state) =>
@@ -97,50 +98,64 @@ export function NewTaskSheet({
 	const rules =
 		data.book?.rules.filter((rule) => !entries.includes(rule.name)) ?? [];
 	const chosen = rules.find((rule) => rule.name === who);
-	const hold = (next: Partial<NewWords>) => {
-		// An answer that came meanwhile can have ended the request these words began with.
-		const id = memory?.board.newTask?.requestId ?? requestId;
-		const held = { requestId: id, title, assignee: who, ...next };
-		if (memory) memory.board.newTask = held;
-		return held;
+	const put = (next: NewTaskWords | undefined) => {
+		held.newTask = next;
+		held.changed.emit();
+	};
+	/** The words on the screen, as they are sent now. */
+	const send = (assignee: string | null): NewWords => {
+		const { requestId = first, missed } = held.newTask ?? {};
+		const sent = { requestId, title, assignee };
+		put({ ...sent, missed });
+		return sent;
 	};
 	const edit = (next: { title?: string; assignee?: string | null }) => {
-		const held = hold(next);
-		setTitle(held.title);
-		setWho(held.assignee);
-		report(undefined);
+		// An answer that came meanwhile can have ended the request these words began with.
+		const { requestId = crypto.randomUUID(), missed } = held.newTask ?? {};
+		const words = { requestId, missed, title, assignee: who, ...next };
+		put(words);
+		setTitle(words.title);
+		setWho(words.assignee);
+		setUnnamed(false);
+	};
+	/** What is held now is still of the request that was sent, and its words are still the ones sent. */
+	const since = (sent: NewWords) => {
+		const now = held.newTask;
+		const asked = now?.requestId === sent.requestId;
+		const same =
+			asked && now.title === sent.title && now.assignee === sent.assignee;
+		return { now, asked, same };
 	};
 	/** Ends the words that were sent. Others, typed for the next task since, stay and are a request of their own. */
 	const saved = (sent: NewWords) => {
-		const held = memory?.board.newTask;
-		if (!memory || held?.requestId !== sent.requestId) return;
-		const same = held.title === sent.title && held.assignee === sent.assignee;
-		memory.board.newTask = same
-			? undefined
-			: { ...held, requestId: crypto.randomUUID() };
+		const { now, asked, same } = since(sent);
+		if (same) put(undefined);
+		else if (now && asked)
+			put({ ...now, requestId: crypto.randomUUID(), problem: undefined });
 	};
 	const words = title.trim();
-	/** What was typed stays, for a task of its own where an earlier request had made one of other words. */
+	/** What was typed stays and says why, for a task of its own where an earlier request had made one of other words. */
 	const failed = (sent: NewWords, before: MadeBefore | undefined) => {
 		setBusy(false);
-		if (before) {
-			const next = crypto.randomUUID();
-			renew(next);
-			const held = memory?.board.newTask;
-			if (memory && held?.requestId === sent.requestId)
-				memory.board.newTask = { ...held, requestId: next };
-			return report(before);
-		}
-		report(
-			t(
-				"Check the task list before trying again. Your changes may already be saved.",
-			),
+		const { now, asked, same } = since(sent);
+		const requestId = crypto.randomUUID();
+		const look = t(
+			"Check the task list before trying again. Your changes may already be saved.",
 		);
+		if (now && same)
+			put({ ...now, ...(before && { requestId }), problem: before ?? look });
+		// Typed over since, it is named beside the words of the next task.
+		else
+			put({
+				...(now ?? { title: "", assignee: null }),
+				requestId: now && !asked ? now.requestId : requestId,
+				missed: sent.title.trim() || t("Untitled task"),
+			});
 	};
 	async function keep() {
 		if (busy) return;
 		setBusy(true);
-		const sent = hold({ assignee: chosen?.name ?? null });
+		const sent = send(chosen?.name ?? null);
 		const made = await writes.keep({ ...sent, title: words });
 		if (!made || made instanceof MadeBefore) return failed(sent, made);
 		saved(sent);
@@ -149,20 +164,21 @@ export function NewTaskSheet({
 	}
 	async function start() {
 		if (busy) return;
-		if (!chosen) return report(t("Choose a knight to start with."));
+		if (!chosen) return setUnnamed(true);
 		if (!words) {
-			saved(hold({}));
+			saved(send(chosen.name));
 			return show({ kind: "direct", assignee: chosen.name });
 		}
 		setBusy(true);
 		// Once the task is there the sheet goes, also from under a person who went to another page.
-		const sent = hold({ assignee: chosen.name });
+		const sent = send(chosen.name);
 		const made = await writes.begin(
 			{ ...sent, title: words },
 			{ made: () => saved(sent), opened: close },
 		);
 		if (!made || made instanceof MadeBefore) failed(sent, made);
 	}
+	const problem = unnamed ? t("Choose a knight to start with.") : kept?.problem;
 	return (
 		<Sheet
 			title={t("New task")}
@@ -216,18 +232,26 @@ export function NewTaskSheet({
 						<button
 							type="button"
 							className="link-button"
-							onClick={() =>
+							onClick={() => {
+								if (kept) put({ ...kept, problem: undefined });
 								board.action({
 									kind: "open",
 									selection: { taskId: problem.task.id },
-								})
-							}
+								});
+							}}
 						>
 							{t("Open that task")}
 						</button>
 					</p>
 				) : (
 					problem && <p role="alert">{problem}</p>
+				)}
+				{kept?.missed !== undefined && (
+					<p role="alert">
+						{t("“{title}” may not have been saved. Check the task list.", {
+							title: kept.missed,
+						})}
+					</p>
 				)}
 				<div className="new-acts">
 					<button type="submit" className="secondary" disabled={busy}>

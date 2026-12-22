@@ -8,7 +8,7 @@ What waits for you stands at the end of the conversation: an approval, a questio
 
 When a turn fails after its message was saved, the card of the failure is all that says so: the message stands in the conversation and is gone from the box, for a first message, a reopened task, a campaign and "Try again" alike. When it is not certain that the message was saved, it is back in the box, with one note to look at the conversation before sending again.
 
-A new task is a short sheet: what is to be done, who takes it, and whether to keep it for later or start. What was typed is kept when the sheet closes.
+A new task is a short sheet: what is to be done, who takes it, and whether to keep it for later or start. What was typed is kept when the sheet closes, and if it could not be saved the sheet says so beside it.
 
 `GET tasks/:id/conversations/:conversationId/history` takes `latest=1` and `before=` to read back from the newest message and answers with `earlier`, and a status card has `failure: "timeout"` when its turn ended at the time limit. While a host of an older version writes to the same database, a turn that it ends with another error can still be shown as ended at the time limit.
 
@@ -16,4 +16,4 @@ A new task is a short sheet: what is to be done, who takes it, and whether to ke
 
 A sheet left open on a page of the steady shell closes when that page goes out of view, where it kept the next page from taking any press. One that holds what you typed or chose, such as a branch task, a prompt or a skill, is there again with it when you come back, and so is a URL that is shown only once. What you typed in "Edit task", "Update progress" or "Assign knight" is in the form when you open it again, until you save it or close the form.
 
-What a task's write that went wrong says waits on the page it belongs to, whatever you do elsewhere meanwhile, and is gone once you have seen it and go elsewhere. A branch or a handoff that is saved after you left its page is done with, and takes you nowhere.
+What a task's write that went wrong says waits on the page it belongs to, whatever you do elsewhere meanwhile, and is gone once you have seen it and go elsewhere. A write that a reconnect cut off is told there too. A branch whose quoted message is deleted keeps what you typed, says that the passage is gone, and can be saved without it. A branch or a handoff that is saved after you left its page is done with, and takes you nowhere.

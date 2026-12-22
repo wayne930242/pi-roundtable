@@ -165,7 +165,7 @@ test("a passage picked in one conversation does not delete the branch written in
 	expect(await branched()).toBe("Fold the maps");
 });
 
-test("a branch goes once its conversation was read and has the quoted message no more", async () => {
+test("a branch keeps its words, and only its quote goes, once its conversation was read and has the quoted message no more", async () => {
 	const board: TaskBoard = { tasks: [started("Outline", 1)] };
 	await boot(board);
 	await row("Outline");
@@ -174,8 +174,8 @@ test("a branch goes once its conversation was read and has the quoted message no
 	board.said = { "chat:Outline": [said("new", "assistant", "Did it anew")] };
 	await changed();
 	await f.shown(`${PAGE} .bubble`, "anew");
-	await until(() => !f.find(BRANCH), "the form is gone");
-	expect(await branched()).toBe("");
+	await f.shown(`${BRANCH} [role="status"]`, "The selected passage is gone");
+	expect(await branched()).toBe("Fold the maps by county");
 });
 
 // ── F002: what went wrong after the person left ──

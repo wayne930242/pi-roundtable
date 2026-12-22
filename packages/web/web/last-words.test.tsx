@@ -137,6 +137,40 @@ test("a message deleted while the person is elsewhere takes no word of the branc
 	await f.shown(`${BRANCH} [role="status"]`, GONE);
 });
 
+for (const [name, refused] of [
+	["refused", true],
+	["saved", false],
+] as const)
+	test(`a message deleted while its branch is on its way leaves the words of one that is ${name}`, async () => {
+		const { board, answer } = making(refused ? "refused" : "made");
+		const host = await boot(board);
+		await row("Outline");
+		await branch();
+		await f.type(FIELD, "Fold the maps by county");
+		await press(`${BRANCH} button`, "Save branch draft");
+		await until(() => host.posted("api/tasks").length, "sent");
+		board.said = { "chat:Outline": [said("new", "assistant", "Done anew")] };
+		await changed();
+		await f.shown(`${PAGE} .bubble`, "Done anew");
+		await answer();
+		if (!refused) {
+			await until(() => !f.find(BRANCH), "saved");
+			await f.go("tasks", "chat:Outline");
+			await f.shown(`${PAGE} .bubble`, "Done anew");
+			await menu("Create branch task");
+			expect(await words(FIELD)).toBe("");
+			return;
+		}
+		await f.shown(`${BRANCH} [role="status"]`, GONE);
+		expect(await words(FIELD)).toBe("Fold the maps by county");
+		await press(`${BRANCH} button`, "Save branch draft");
+		await until(() => host.posted("api/tasks").length === 2, "sent again");
+		const sent = host.posted("api/tasks").map(({ body }) => body);
+		expect(sent[0]?.work).toHaveProperty("selection");
+		expect(sent[1]?.work).not.toHaveProperty("selection");
+		expect(sent[1]?.requestId).toBe(sent[0]?.requestId);
+	});
+
 // ── F001c: Start on a handoff, and then leaving ──
 
 for (const [name, review] of [
@@ -242,6 +276,17 @@ for (const width of [390, 1440])
 		expect(await words(`${SHEET} input`)).toBe("");
 		expect(!!f.find(ALERT)).toBe(false);
 	});
+
+test("a new task cut off by a reconnect says why with its words", async () => {
+	const { answer } = await keepAndLeave("made");
+	await f.ready();
+	await answer();
+	await settle();
+	await f.go("tasks");
+	await blank();
+	expect(await words(`${SHEET} input`)).toBe("Sort the maps");
+	await f.shown(ALERT, LIST);
+});
 
 test("words typed over a new task that then fails leave that task's name with the reason", async () => {
 	const { host, answer } = await keepAndLeave("refused");

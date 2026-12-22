@@ -1,6 +1,6 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { translate as t } from "../lib/messages.ts";
-import { useHandoff } from "../lib/work-handoff.ts";
+import { useHandoff, withoutPassage } from "../lib/work-handoff.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import { type Branch, HandoffEditor } from "./handoff-editor.tsx";
 import { Icon } from "./icons.tsx";
@@ -103,15 +103,24 @@ export function useBranch({
 		!!messages &&
 		!partial &&
 		!messages.some((m) => m.id === quoted);
+	// What is on its way is left as it was sent, until its answer is there.
+	const busy = !!ctx?.writes.busy.has("create");
 	useLayoutEffect(() => {
-		if (!lost) return;
-		board?.handoffs.delete(draftKey);
-		setOpen((held) => (held?.key === draftKey ? undefined : held));
-	}, [lost, draftKey, board]);
+		if (!lost || busy || !board) return;
+		if (cached) {
+			board.handoffs.set(draftKey, withoutPassage(cached));
+			board.changed.emit();
+		}
+		setOpen((held) =>
+			held?.key === draftKey
+				? { ...held, selection: undefined, gone: true }
+				: held,
+		);
+	}, [lost, busy, cached, draftKey, board]);
 	if (!ctx || !board) return;
 	/** The person gives the draft up; a page that only goes out of view does not come here. */
 	const close = () => {
-		if (ctx.writes.busy.has("create")) return;
+		if (busy) return;
 		board.handoffs.delete(draftKey);
 		setOpen((held) => (held?.key === draftKey ? undefined : held));
 	};
@@ -125,7 +134,7 @@ export function useBranch({
 				selection: cached ? cached.selection : picked,
 			}),
 		// The one of another conversation waits until that one is open again.
-		form: own && !lost && (
+		form: own && (
 			<Sheet title={t("Create branch task")} open holdsWords onClose={close}>
 				<HandoffEditor branch={own} onClose={close} />
 			</Sheet>

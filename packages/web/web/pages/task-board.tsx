@@ -7,6 +7,7 @@ import { SwitcherDrawer, useSwitcher } from "../components/switcher.tsx";
 import { TaskActions } from "../components/task-actions.tsx";
 import { TaskTop } from "../components/task-notes.tsx";
 import { TaskRuleSheet } from "../components/task-rule-sheet.tsx";
+import { TaskWarning } from "../components/task-warning.tsx";
 import { WorkDetail } from "../components/work-detail.tsx";
 import { WorkIndex } from "../components/work-index.tsx";
 import { NewTask } from "../components/work-new.tsx";
@@ -107,7 +108,7 @@ function OwnerBoard({
 			</div>
 		);
 	}
-	const error = data.failed ? t("Could not load tasks.") : writes.error;
+	const errors = data.failed ? [t("Could not load tasks.")] : writes.errors();
 	const selected = segment
 		? segmentKey(segment)
 		: task
@@ -147,7 +148,12 @@ function OwnerBoard({
 	);
 	if (rail)
 		return (
-			<WorkRail phone={phone} error={error} refresh={data.refresh} leave={go}>
+			<WorkRail
+				phone={phone}
+				error={errors.at(-1)}
+				refresh={data.refresh}
+				leave={go}
+			>
 				{!data.checking && index}
 			</WorkRail>
 		);
@@ -243,21 +249,13 @@ function OwnerBoard({
 			{!grant.connected ? (
 				<p role="status">{t("Reconnecting…")}</p>
 			) : (
-				error && (
-					<div role="alert" className="task-warning">
-						{error}
-						<button
-							type="button"
-							className="link-button"
-							onClick={() => {
-								writes.clearError();
-								data.refresh();
-							}}
-						>
-							{t("Refresh tasks")}
-						</button>
-					</div>
-				)
+				<TaskWarning
+					lines={errors}
+					refresh={() => {
+						writes.clearError();
+						data.refresh();
+					}}
+				/>
 			)}
 			{!book ? (
 				data.failed ? (

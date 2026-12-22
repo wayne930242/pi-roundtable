@@ -25,10 +25,26 @@ export interface HandoffFields {
 	references: { id: string; name: string }[];
 	delivery: string;
 	selection?: TaskWorkInput["selection"];
-	alternative?: string;
-	blank?: string;
+	alternative?: string | undefined;
+	blank?: string | undefined;
+	/** The passage it was to take along is in the conversation no more. */
+	gone?: true;
 	/** The request that makes its task: sent again after a lost answer it is the same one. */
 	requestId?: string;
+}
+/** The draft once its passage is gone. Every word that was typed stays, in both of its documents where there are two. */
+export function withoutPassage({
+	selection,
+	alternative,
+	blank,
+	...held
+}: HandoffFields): HandoffFields {
+	const over = alternative ?? held.document;
+	if (over !== selection?.text)
+		return { ...held, gone: true, alternative, blank };
+	// The passage as it was taken is nobody's own words.
+	const document = alternative === undefined ? (blank ?? "") : held.document;
+	return { ...held, gone: true, document };
 }
 export interface DocumentWrite {
 	original?: TaskSummaryView;

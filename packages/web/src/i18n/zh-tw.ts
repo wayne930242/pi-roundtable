@@ -352,6 +352,8 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"Use selected text": "用選取的文字",
 	"To include text, select a passage in the original message first.":
 		"要帶入原對話的文字，先在對話裡選取一段。",
+	"The selected passage is gone from the conversation. You can still save the branch without it.":
+		"選取的文字已經不在對話裡了。分支仍然可以儲存，只是不再引用那段文字。",
 	"The knight receives only the document above.":
 		"接手的騎士只會收到上面這份文件。",
 	"Original messages and attachments stay behind. Paste anything needed into the document.":
@@ -432,6 +434,8 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 		"這個守則已無法使用，請重新選擇。",
 	"Check the task list before trying again. Your changes may already be saved.":
 		"這次變更可能已經儲存。請先確認任務清單，再決定是否重試。",
+	"“{title}” may not have been saved. Check the task list.":
+		"「{title}」可能沒有存好，請先確認任務清單。",
 	"Current assignment": "回到目前的指派",
 	"First message draft": "尚未指定對話的首則草稿",
 	"Restore draft": "將草稿帶入這段對話",
