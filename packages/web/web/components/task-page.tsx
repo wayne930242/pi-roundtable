@@ -1,5 +1,6 @@
 import { type ReactNode, useRef, useState } from "react";
 import type { useBoard } from "../lib/board-state.ts";
+import { useCampaignStart } from "../lib/campaign-start.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 import { usePageBack } from "../lib/page-back.ts";
 import {
@@ -45,9 +46,19 @@ const actLabel = (act: PageAct): string => {
 };
 
 /** The one step that fits how the task stands now. */
-function ActButton({ board, state }: { board: Board; state: PageState }) {
+function ActButton({
+	board,
+	state,
+	handoff,
+}: {
+	board: Board;
+	state: PageState;
+	/** Opens the handoff that was never sent, on the overview. */
+	handoff(): void;
+}) {
 	const { act, chat, past, summary, sure } = state;
 	const { writes, action } = board;
+	const campaign = useCampaignStart(board, state, handoff);
 	if (!act) return null;
 	const { id, version, assignmentVersion } = summary;
 	const target = chat && !past ? targetOf(chat) : undefined;
@@ -60,6 +71,7 @@ function ActButton({ board, state }: { board: Board; state: PageState }) {
 				return target && action({ kind: "stop", target });
 			case "assign":
 			case "start":
+				if (state.campaign) return campaign.run();
 				return action({
 					kind: act,
 					taskId: id,
@@ -67,11 +79,7 @@ function ActButton({ board, state }: { board: Board; state: PageState }) {
 					...(target && { target }),
 				});
 			case "campaign":
-				// Its handoff was never sent, and is looked at before the first start by hand.
-				if (summary.work && !summary.work.initial)
-					return navigate("tasks", tabKey("about", id));
-				if (summary.work) return void writes.standing?.repeat(() => true);
-				return action({ kind: "start", taskId: id, assignmentVersion });
+				return campaign.run();
 			case "complete":
 			case "reopen":
 				return void writes.change({ version, change: { kind: act } });
@@ -87,7 +95,7 @@ function ActButton({ board, state }: { board: Board; state: PageState }) {
 				!sure ||
 				(act === "stop"
 					? !!target && writes.busy.has(`stop:${targetKey(target)}`)
-					: busy)
+					: busy || (act === "campaign" && !campaign.ready))
 			}
 			onClick={run}
 		>
@@ -207,6 +215,7 @@ export function TaskPage({
 	// The page stays drawn under the list on the way back, and its menu does not.
 	const [menu, setMenu] = useSheetAt(board.address);
 	const [raw, setRaw] = useState(false);
+	const [handoff, setHandoff] = useState(false);
 	const page = useRef<HTMLElement>(null);
 	const menuButton = useRef<HTMLButtonElement>(null);
 	useFocusBack(menuButton, menu);
@@ -261,7 +270,11 @@ export function TaskPage({
 					open: () => setMenu(true),
 				}}
 			>
-				<ActButton board={board} state={state} />
+				<ActButton
+					board={board}
+					state={state}
+					handoff={() => setHandoff(true)}
+				/>
 			</PageLead>
 			<div className="page-bar">
 				<Tabs board={board} state={state} tab={tab} />
@@ -281,7 +294,12 @@ export function TaskPage({
 						}
 					/>
 				) : tab === "about" ? (
-					<TaskAbout board={board} state={state} />
+					<TaskAbout
+						board={board}
+						state={state}
+						handoff={handoff}
+						setHandoff={setHandoff}
+					/>
 				) : (
 					children
 				)}
@@ -291,6 +309,7 @@ export function TaskPage({
 					board={board}
 					state={state}
 					close={() => setMenu(false)}
+					handoff={() => setHandoff(true)}
 					webhooks={webhooks}
 					raw={
 						tab === "talk" && messages.length

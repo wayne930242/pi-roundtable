@@ -74,6 +74,7 @@ export function useBoard({
 		segment,
 		rail || steady?.open === false,
 		steady && address === undefined,
+		!!about,
 	);
 	const { sheet, setSheet, blank, close, latest } = useTaskSheet(
 		address,

@@ -19,6 +19,7 @@ import { FirstDraft, type useTaskDrafts } from "./task-composer.tsx";
 import { UnsentDocument } from "./task-detail.tsx";
 import { TaskHandoff } from "./task-handoff.tsx";
 import { TaskNeeds } from "./task-needs.tsx";
+import { TaskNotes } from "./task-notes.tsx";
 import type { Turn } from "./turns.tsx";
 import { BranchText } from "./work-branch.tsx";
 
@@ -182,6 +183,7 @@ function Conversation({ board, state, draft, raw, goOn }: TalkProps) {
 				turns={chat && !said ? undefined : all}
 				earlier={!!talk?.earlier}
 				older={talk?.older ?? (async () => undefined)}
+				origin={<TaskNotes task={task.id} made={summary.createdAt} />}
 			>
 				{fresh && sent === undefined && (said || !chat) && (
 					<p className="talk-empty">

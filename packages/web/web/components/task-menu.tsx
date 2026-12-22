@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 import type { useBoard } from "../lib/board-state.ts";
+import { useCampaignStart } from "../lib/campaign-start.ts";
 import { useConfig } from "../lib/config.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { PageState } from "../lib/page-state.ts";
@@ -14,6 +15,7 @@ export function TaskMenu({
 	state,
 	raw,
 	branch,
+	handoff,
 	webhooks,
 	close,
 }: {
@@ -22,6 +24,8 @@ export function TaskMenu({
 	/** The messages as they were written, where some were read. */
 	raw: { on: boolean; toggle(): void } | undefined;
 	branch: (() => void) | undefined;
+	/** Opens the handoff that was never sent, on the overview. */
+	handoff(): void;
 	webhooks: RefObject<(() => void) | null>;
 	close(): void;
 }) {
@@ -30,6 +34,7 @@ export function TaskMenu({
 	const { data, writes, standing, setSheet, action } = board;
 	const { summary, view, act, canOpen } = state;
 	const { task } = data;
+	const campaign = useCampaignStart(board, state, handoff);
 	const files = panes.includes("workspace");
 	const run = (then: () => void) => () => {
 		close();
@@ -94,6 +99,15 @@ export function TaskMenu({
 				<MenuGroup name={t("Task")}>
 					{open && (
 						<>
+							{state.campaign && act !== "campaign" && act !== "start" && (
+								<MenuRow
+									icon="schedules"
+									disabled={!campaign.ready || busy}
+									run={run(campaign.run)}
+								>
+									{summary.standing ? t("Start a campaign") : t("Start")}
+								</MenuRow>
+							)}
 							<MenuRow icon="list" run={form("edit")}>
 								{t("Edit task")}
 							</MenuRow>

@@ -390,7 +390,7 @@ export function StandingOverview(props: Props) {
 							{manage ? t("Done") : t("Manage schedules")}
 						</button>
 					)}
-					{offerStart && (first || !under) && (
+					{offerStart && !under && (
 						<button
 							key={gesture}
 							type="button"

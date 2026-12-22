@@ -1,9 +1,10 @@
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import type { useBoard } from "../lib/board-state.ts";
 import { translate as t } from "../lib/messages.ts";
-import type { PageState } from "../lib/page-state.ts";
+import { type PageState, unsent } from "../lib/page-state.ts";
 import { tabKey } from "../lib/page-tab.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
+import { HandoffEditor } from "./handoff-editor.tsx";
 import { StandingOverview } from "./standing-overview.tsx";
 import { StandingProposal } from "./standing-proposal.tsx";
 import { ConversationList } from "./task-chats.tsx";
@@ -24,9 +25,14 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 export function TaskAbout({
 	board,
 	state,
+	handoff,
+	setHandoff,
 }: {
 	board: ReturnType<typeof useBoard>;
 	state: PageState;
+	/** The handoff that was never sent is open, over everything else the overview tells. */
+	handoff: boolean;
+	setHandoff(open: boolean): void;
 }) {
 	const { data, standing, memory, action } = board;
 	const { summary, view, chat } = state;
@@ -75,6 +81,10 @@ export function TaskAbout({
 			</ol>
 		</section>
 	);
+	if (handoff && shared && task.status === "open" && unsent(summary))
+		return (
+			<HandoffEditor original={shared.task} onClose={() => setHandoff(false)} />
+		);
 	if (shared && data.standingOverview)
 		return (
 			<StandingOverview

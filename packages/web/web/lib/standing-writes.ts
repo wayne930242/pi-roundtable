@@ -25,13 +25,13 @@ export function standingWrites(
 		grant,
 		task,
 		standingOverview,
-		talk,
+		steady,
 		failed,
 	}: ReturnType<typeof useTaskBook>,
 	{ current, authorized, once, save, select }: Actions,
 ) {
 	if (
-		!(standingOverview || talk) ||
+		!(standingOverview || steady) ||
 		failed ||
 		!task?.standing ||
 		task.status !== "open"
@@ -76,7 +76,7 @@ export function standingWrites(
 					return false;
 				if (result.status === "answered" && visible() && valid())
 					select(
-						talk
+						steady
 							? result.session.conversationId
 							: campaignKey(id, result.session.conversationId),
 					);

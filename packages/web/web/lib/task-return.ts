@@ -14,6 +14,8 @@ export function useTaskReturn(
 	rail: boolean,
 	/** The list is what shows, whatever is still drawn of the page before it. */
 	listed = false,
+	/** A tab beside the conversation is what is open. */
+	about = false,
 ) {
 	const visit = useWorkVisit();
 	const memory = visit?.memory;
@@ -38,6 +40,7 @@ export function useTaskReturn(
 				pane: "tasks",
 				taskId: task.id,
 				...(fromHome === task.id && { fromHome: true as const }),
+				...(about && { about: true as const }),
 				...(campaign && { campaigns: true as const, todo: campaign.todo }),
 				...(session && {
 					session: { ...targetOf(session), agent: session.agent },
@@ -55,6 +58,7 @@ export function useTaskReturn(
 		remember,
 		fromHome,
 		listed,
+		about,
 	]);
 	return supported;
 }

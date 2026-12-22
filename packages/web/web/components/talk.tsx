@@ -57,6 +57,8 @@ export function Talk(props: {
 	turns: readonly Turn[] | undefined;
 	earlier: boolean;
 	older(): Promise<void>;
+	/** What stands above the first message of all. */
+	origin?: ReactNode;
 	/** What stands after the last message. */
 	children?: ReactNode;
 }) {
@@ -149,6 +151,7 @@ export function Talk(props: {
 							{reading ? t("Loading…") : t("Load earlier messages")}
 						</button>
 					)}
+					{turns && !earlier && props.origin}
 					{turns && <Turns turns={turns} />}
 					{props.children}
 				</div>

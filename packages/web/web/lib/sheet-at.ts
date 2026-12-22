@@ -1,9 +1,4 @@
-import {
-	type RefObject,
-	useCallback,
-	useLayoutEffect,
-	useState,
-} from "react";
+import { type RefObject, useCallback, useLayoutEffect, useState } from "react";
 
 /**
  * Whether a sheet of a page is open. The steady shell keeps a page drawn after its address is gone,

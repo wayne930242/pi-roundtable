@@ -295,7 +295,7 @@ afterAll(async () => {
 	await releaseDom();
 	Reflect.set(globalThis, "EventSource", events);
 });
-async function boot(width = 1440, key = "task:book") {
+async function boot(width = 1440, key = "overview:book") {
 	viewport(width);
 	ready("owner");
 	window.history.replaceState(
@@ -307,7 +307,7 @@ async function boot(width = 1440, key = "task:book") {
 	await page.act(() => Bun.sleep(20));
 }
 
-test("desktop: a standing branch is a single top-level row; opening it reads live slots and the confirmed brief, never the last chat", async () => {
+test("desktop: a standing branch is a single top-level row; its overview reads live slots and the confirmed brief", async () => {
 	await boot(1440, "old");
 	expect(page.container.textContent).toContain("Chat old");
 	const row = get(".work-index .task-row");
@@ -319,25 +319,26 @@ test("desktop: a standing branch is a single top-level row; opening it reads liv
 	);
 	reads.length = 0;
 	await page.click(row);
+	expect(page.container.textContent).toContain("Chat old");
+	await click("Task overview");
 	const text = get(".standing-overview")?.textContent;
-	expect(text).toContain(confirmation.document);
-	expect(text).not.toContain(base.description);
-	expect(text).toContain("Once on 2026-12-02 at 10:00");
-	expect(text).toContain("Last Fri of every month at 08:30");
-	expect(text).toContain("Every day at 18:00");
-	expect(text).not.toContain("14:44");
-	expect(text).toContain(timeZone);
+	for (const part of [
+		confirmation.document,
+		"Once on 2026-12-02 at 10:00",
+		"Last Fri of every month at 08:30",
+		"Every day at 18:00",
+		timeZone,
+		"Citations",
+		"Table 3",
+	])
+		expect(text).toContain(part);
+	for (const part of [base.description, "14:44"])
+		expect(text).not.toContain(part);
 	expect(get(`time[datetime="${due}"]`)?.textContent).toContain("18:00");
-	expect(text).toContain("Citations");
-	expect(text).toContain("Table 3");
-	expect(button("Campaigns")?.textContent).toContain("1");
 	expect(button("Start a campaign")).toBeDefined();
-	expect(reads.some((path) => path.endsWith("/history"))).toBe(false);
 	await click("Campaigns");
 	expect(get(".campaign-list")).toBeTruthy();
-	await click("Task overview");
-	expect(get(".standing-overview")).toBeTruthy();
-	await click("Completed");
+	await click("Completed 0");
 	expect(window.location.pathname).toContain("completed-todos");
 	expect(posts).toEqual([]);
 });
@@ -350,17 +351,18 @@ test("phone: no next run retains progress, offers manual continuation and Files 
 	);
 	expect(get(".todo-board")?.textContent).toContain("Scribe");
 	expect(button("Manage schedules")).toBeDefined();
-	expect(button("Continue manually")).toBeDefined();
+	expect(button("Start a campaign")?.disabled).toBe(false);
 	expect(get(".work-index")).toBeNull();
 	await page.act(() => navigate("workspace"));
 	await page.act(() => Bun.sleep(20));
 	expect(get(".topbar .work-back")?.getAttribute("href")).toBe(
-		hrefFor("tasks", "task:book"),
+		hrefFor("tasks", "overview:book"),
 	);
-	await page.act(() => navigate("tasks", "task:book"));
-	await click("Back to task board");
+	await page.act(() => navigate("tasks", "overview:book"));
+	await click("Back to Tasks");
 	expect(get(".work-index .task-row")?.textContent).toContain("No next run");
 	await page.click(get(".work-index .task-row"));
+	await click("Task overview");
 	expect(get(".standing-overview")).toBeTruthy();
 	expect(posts).toEqual([]);
 });
@@ -412,7 +414,7 @@ test("only an explicit repeat starts one fresh campaign; a lost response never r
 	await boot(390);
 	const pending = Promise.withResolvers<Response>();
 	send = () => pending.promise;
-	const start = button("Continue manually");
+	const start = button("Start a campaign");
 	await page.click(start ?? null);
 	await page.click(start ?? null);
 	expect(posts).toEqual([
@@ -434,7 +436,8 @@ test("the repeat opens only the receipt's new session, not the newest row", asyn
 		return json({ version: 9, status: "answered", session: next });
 	};
 	await click("Start a campaign");
-	expect(get(".campaign-thread")?.textContent).toContain("Chat next");
+	expect(window.location.pathname).toBe("/app/tasks/next");
+	expect(get(".turns")?.textContent).toContain("Chat next");
 	expect(posts).toHaveLength(1);
 });
 
@@ -455,18 +458,18 @@ for (const prepared of [false, true]) {
 					? json({ session: current, messages: [] })
 					: undefined;
 		await boot();
-		await click("Conversation 2");
+		await page.click(get(".task-chat"));
 		expect(window.location.pathname).toBe("/app/tasks/latest");
-		expect(get(".task-history")?.textContent).toContain(
-			prepared ? "No messages yet." : "Chat latest",
+		expect(get(".turns")?.textContent).toContain(
+			prepared ? "No campaign has started yet." : "Chat latest",
 		);
 		expect(get(".task-detail textarea")).toBeTruthy();
-		expect(!!button(prepared ? "Start knight" : "New conversation")).toBe(
-			false,
-		);
+		expect(!!button("Start")).toBe(false);
+		await click("Task actions");
+		expect(!!button("New conversation")).toBe(false);
+		await click("Close");
 		expect(posts).toEqual([]);
-		await click("Task overview");
-		await click("Continue manually");
+		await click("Start a campaign");
 		expect(posts).toEqual([
 			{
 				path: `${standing}/start`,
@@ -483,7 +486,7 @@ for (const prepared of [false, true]) {
 test("returning to the same assignee cannot repeat a prior confirmation", async () => {
 	task = { ...base, assignmentVersion: 3 };
 	await boot();
-	expect(!!button("Start a campaign")).toBe(false);
+	expect(button("Start a campaign")?.disabled).toBe(true);
 	expect(page.container.textContent).toContain(
 		"The assignment changed after confirmation.",
 	);
@@ -494,9 +497,9 @@ test("a second tab rereads unchanged revisions on a status hint", async () => {
 	await boot();
 	expect(get(`time[datetime="${due}"]`)).toBeTruthy();
 	overview = none;
-	await page.act(() => tapFrame({ type: "task_status_changed" }));
+	await refresh();
 	expect(get(`time[datetime="${due}"]`)).toBeNull();
-	expect(button("Continue manually")).toBeDefined();
+	expect(button("Start a campaign")).toBeDefined();
 	expect(posts).toEqual([]);
 });
 
@@ -504,17 +507,17 @@ test("a first manual handoff goes to the editable draft without starting or allo
 	task = { ...base, assignmentVersion: 3, work: {}, sessions: [] };
 	overview = none;
 	await boot();
-	await click("Continue manually");
-	expect(get(".handoff-editor")).toBeTruthy();
-	expect(button("Start")).toBeDefined();
+	expect(!!button("Start a campaign")).toBe(false);
+	await click("Conversation");
+	expect(button("Start", get(".handoff-editor") ?? undefined)).toBeDefined();
 	expect(posts).toEqual([]);
 });
 
-for (const [label, view] of [
-	["Start a campaign", live],
-	["Continue manually", none],
+for (const [name, view] of [
+	["with", live],
+	["without", none],
 ] as const) {
-	test(`${label} needs a nonblank handoff only for ordinary manual starts`, async () => {
+	test(`Start a campaign ${name} a next run needs a nonblank handoff only for ordinary manual starts`, async () => {
 		overview = view;
 		task = {
 			...base,
@@ -524,17 +527,17 @@ for (const [label, view] of [
 			handoff: "",
 		};
 		await boot();
-		expect(!!button(label)).toBe(false);
+		expect(!!button("Start a campaign")).toBe(false);
 		expect(button("Manage schedules")).toBeDefined();
 		task = { ...task, version: 9, handoff: "Review references" };
 		await refresh();
-		expect(button(label)?.disabled).toBe(false);
+		expect(button("Start a campaign")?.disabled).toBe(false);
 		task = { ...task, version: 10, handoff: "", work: base.work };
 		await refresh();
-		expect(button(label)?.disabled).toBe(false);
+		expect(button("Start a campaign")?.disabled).toBe(false);
 		task = { ...task, version: 11, work: {}, sessions: [] };
 		await refresh();
-		await click(label);
+		await click("Conversation");
 		expect(get(".handoff-editor")).toBeTruthy();
 		expect(button("Start")?.disabled).toBe(true);
 		expect(posts).toEqual([]);
@@ -579,7 +582,7 @@ test("a changed revision cancels pending gestures and a denied read clears priva
 	read = (path) => (path === standing ? json({}, 404) : undefined);
 	await refresh();
 	expect(page.container.textContent).not.toContain(confirmation.document);
-	expect(button("Start a campaign")).toBeUndefined();
+	expect(button("Start a campaign")?.disabled).toBe(true);
 	expect(posts).toEqual([]);
 });
 
@@ -635,13 +638,12 @@ for (const entry of ["status card", "overview"])
 		if (entry === "status card") await boot(390, old.conversationId);
 		else {
 			await boot();
-			await page.click(get(".standing-chats summary"));
-			await click("Conversation 1");
+			await page.click(get(".task-chat:last-child"));
 		}
 		expect(window.location.pathname).toBe("/app/tasks/old");
 		expect(reads).toContain(`${root}/sessions/old/history`);
 		expect(button("Start")?.textContent).toBeUndefined();
-		expect(get(".task-history")?.textContent).toContain("Chat old");
+		expect(get(".turns")?.textContent).toContain("Chat old");
 		expect(page.container.textContent).not.toContain("Chat latest");
 		expect(posts).toEqual([]);
 		send = () => json({ stopped: true });
@@ -652,7 +654,7 @@ for (const entry of ["status card", "overview"])
 				body: { assignmentVersion: 1, requestId: "run-old" },
 			},
 		]);
-		await click("Task overview");
+		await click("Task actions");
 		await click("Start a campaign");
 		expect(get(".handoff-editor")).toBeTruthy();
 		expect(button("Start")).toBeDefined();

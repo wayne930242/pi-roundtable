@@ -17,6 +17,7 @@ import {
 	todoKey,
 } from "./campaign-link.ts";
 import { clearDrafts } from "./drafts.ts";
+import { tabKey } from "./page-tab.ts";
 import { fixedRoom } from "./primary-chat.ts";
 import { hrefFor, type Route } from "./router.ts";
 import { signal } from "./signal.ts";
@@ -41,6 +42,8 @@ export type WorkSource =
 			taskId?: string;
 			fromHome?: true;
 			campaigns?: true;
+			/** Its overview, beside the conversation of it. */
+			about?: true;
 			todo?: TodoLink;
 			session?: Pick<
 				TaskSessionView,
@@ -61,10 +64,12 @@ export function workHref(source: WorkSource) {
 			"tasks",
 			source.todo
 				? todoKey(source.todo)
-				: source.campaigns && source.taskId
-					? campaignKey(source.taskId, source.session?.conversationId)
-					: (source.session?.conversationId ??
-						(source.taskId ? `task:${source.taskId}` : undefined)),
+				: source.about && source.taskId
+					? tabKey("about", source.taskId)
+					: source.campaigns && source.taskId
+						? campaignKey(source.taskId, source.session?.conversationId)
+						: (source.session?.conversationId ??
+							(source.taskId ? `task:${source.taskId}` : undefined)),
 		);
 	return hrefFor(source.pane);
 }

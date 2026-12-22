@@ -346,6 +346,8 @@ export function useTaskBook(
 		/** The conversation that is open, before the task itself is read too. */
 		present,
 		talk: talk ? said : undefined,
+		/** The page is the steady shell's, where a task opens as its conversation. */
+		steady: !!steady,
 		detail,
 		cards,
 		save,

@@ -452,7 +452,11 @@ export function useTaskWrites(
 						if (!next || !authorized(targetKey(result.session)) || !save(next))
 							return false;
 						if (result.status === "answered")
-							select(campaignKey(task.id, result.session.conversationId));
+							select(
+								book.talk
+									? result.session.conversationId
+									: campaignKey(task.id, result.session.conversationId),
+							);
 					}
 					return (
 						result.status === "answered" ||

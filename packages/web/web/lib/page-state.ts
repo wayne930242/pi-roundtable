@@ -16,7 +16,11 @@ import {
 	taskView,
 } from "./task-view.ts";
 import { askOf, askWords, standingWords } from "./task-words.ts";
-import type { TaskConversation, TaskHistory } from "./task-workspace.ts";
+import type {
+	TaskConversation,
+	TaskHistory,
+	WorkspaceTask,
+} from "./task-workspace.ts";
 
 /** The one step the head of a task's page offers, by how the task stands. */
 export type PageAct =
@@ -47,10 +51,27 @@ export interface PageState {
 	stranded: boolean;
 	/** Its knight works in the open conversation now. */
 	running: boolean;
+	/** The next campaign of a standing task, or a handoff never sent, can be started by hand. */
+	campaign: boolean;
 	note: string;
 	act: PageAct | undefined;
 	canOpen: boolean;
 }
+
+/** Its handoff was written and never sent. */
+export const unsent = ({
+	work,
+}: {
+	work?: { initial?: unknown } | undefined;
+}): boolean => !!work && !work.initial;
+
+/** An unsent handoff names its knight itself, and is looked at before the first start. */
+const startsCampaigns = (task: WorkspaceTask): boolean =>
+	unsent(task) ||
+	(!!task.standing &&
+		!!task.assignee &&
+		!task.fixedAssignee &&
+		(!!task.work || canStart(task)));
 
 function stepOf({
 	view,
@@ -60,6 +81,7 @@ function stepOf({
 	draft,
 	stranded,
 	running,
+	campaign,
 }: Omit<PageState, "act" | "note" | "canOpen">): PageAct | undefined {
 	const { task } = view;
 	// A message to a finished task works before the task is open again.
@@ -69,9 +91,10 @@ function stepOf({
 	if (past) return;
 	// The document has the way to start it at its foot, beside what it would send.
 	if (draft) return;
+	if (campaign) return task.standing ? "campaign" : "start";
 	if (!task.assignee || stranded) return "assign";
 	// A fixed entry takes no work, and a campaign would go to it.
-	if (task.standing) return task.fixedAssignee ? "assign" : "campaign";
+	if (task.standing) return task.fixedAssignee ? "assign" : undefined;
 	const empty = said
 		? !said.messages.length && !said.campaignClosed
 		: chat?.invoked === false;
@@ -145,8 +168,7 @@ export function usePageState(
 			? history
 			: undefined;
 	const editable = workspace.status === "open";
-	const draft =
-		editable && !!workspace.work && !workspace.work.initial && !chat;
+	const draft = editable && unsent(workspace) && !chat;
 	const running = !!chat && !past && !chat.readOnly && chat.state === "working";
 	const stranded =
 		editable &&
@@ -155,7 +177,7 @@ export function usePageState(
 		(!!said?.requiresReassignment ||
 			(!!workspace.fixedAssignee &&
 				(said ? !said.messages.length : !chat || chat.invoked === false))) &&
-		(!workspace.work || !!workspace.work.initial);
+		!unsent(workspace);
 	const parts = {
 		summary,
 		view,
@@ -166,6 +188,7 @@ export function usePageState(
 		draft,
 		stranded,
 		running,
+		campaign: editable && !draft && startsCampaigns(workspace),
 	};
 	const approval = chat
 		? waitsIn(waiting, chat.conversationId)

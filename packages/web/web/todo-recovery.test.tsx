@@ -465,7 +465,9 @@ test("the phone shows the unfinished-only hint below the pinned board, outside t
 for (const route of ["task:book", "campaigns:book"]) {
 	test(`only the selected task supplies a bounded, unfiltered completed count: ${route}`, async () => {
 		await boot(route, false, 1440);
-		expect(button("Completed")?.textContent.trim()).toBe("Completed 23");
+		expect(get(".page-tabs button:last-child")?.textContent.trim()).toBe(
+			"Completed 23",
+		);
 		expect(
 			reads
 				.filter((url) => url.pathname.includes("todos"))
@@ -476,14 +478,15 @@ for (const route of ["task:book", "campaigns:book"]) {
 				? json({ todos: [], more: false, total: 0 })
 				: undefined;
 		await change();
-		expect(button("Completed")?.textContent.trim()).toBe("Completed 0");
+		expect(get(".page-tabs button:last-child")?.textContent.trim()).toBe(
+			"Completed 0",
+		);
 	});
 }
 
 test("the completed tab counts the whole task, even in a restored search, without item fetches", async () => {
 	await boot("completed-todos:book", false, 1440);
-	const tab = () =>
-		get('.campaign-tabs [aria-current="page"]')?.textContent.trim();
+	const tab = () => get('.page-tabs [aria-current="page"]')?.textContent.trim();
 	expect(tab()).toBe("Completed 23");
 	await type("Private", 'input[aria-label="Search completed to-dos"]');
 	expect(page.container.textContent).toContain("1 to-do found");
@@ -497,11 +500,12 @@ test("the completed tab counts the whole task, even in a restored search, withou
 		reads.filter(
 			(u) => u.pathname === completed && !u.searchParams.has("query"),
 		),
-	).toHaveLength(1);
+		// The tab stayed, and its count with it.
+	).toHaveLength(0);
 	expect(reads.some((u) => u.pathname.startsWith(`${completed}/`))).toBe(false);
 	read = (path, q) =>
 		path === completed && !q.has("query") ? json({}, 404) : undefined;
-	await click("Refresh to-dos");
+	await change();
 	expect(tab()).toBe("Completed");
 	expect(posts).toHaveLength(0);
 });

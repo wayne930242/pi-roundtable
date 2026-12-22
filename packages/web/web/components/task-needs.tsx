@@ -131,12 +131,13 @@ export function TaskNeeds({
 		!standing.failed &&
 		(!!standing.state.notice ||
 			!!standing.check ||
+			!!standing.retryId ||
 			standing.rows?.some((row) => row.review));
 	return (
 		<>
 			{open && decides && (
 				<section className="task-need">
-					<StandingProposal model={standing} closed />
+					<StandingProposal model={standing} closed={!standing.retryId} />
 				</section>
 			)}
 			{open &&
