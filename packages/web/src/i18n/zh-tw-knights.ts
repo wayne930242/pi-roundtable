@@ -127,10 +127,10 @@ export const ZH_TW_KNIGHTS: Readonly<Record<string, string>> = {
 	"Owner channels": "擁有者頻道",
 	"Direct messages and channels where the owner talks to a knight.":
 		"擁有者與騎士交談的私訊與頻道。",
-	"Bot server channels": "機器人伺服器頻道",
-	"The bot server's one-to-one channels.": "機器人伺服器的一對一頻道。",
+	"Bot server channels": "Bot 伺服器頻道",
+	"The bot server's one-to-one channels.": "Bot 伺服器的一對一頻道。",
 	"Group channels": "群組頻道",
-	"The bot server's group channels.": "機器人伺服器的群組頻道。",
+	"The bot server's group channels.": "Bot 伺服器的群組頻道。",
 	"Outside AI clients": "外部 AI 用戶端",
 	"Conversations an outside AI client holds over MCP.":
 		"Discord 以外的 AI 用戶端透過 MCP 進行的對話。",
@@ -175,7 +175,7 @@ export const ZH_TW_KNIGHTS: Readonly<Record<string, string>> = {
 	"{count} waiting": "{count} 項等待中",
 	"Knight and group status; starting over archives the conversation and preserves memory.":
 		"騎士與群組的狀態；重新開始會封存對話並保留記憶。",
-	"Bot server": "機器人伺服器",
+	"Bot server": "Bot 伺服器",
 	Context: "上下文",
 	"Conversations opened through remote MCP; after deletion the session ID cannot be resumed.":
 		"透過遠端 MCP 開啟的對話；刪除後無法再用該工作階段 ID 接續。",

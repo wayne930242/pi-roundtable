@@ -100,6 +100,9 @@ export function ScheduleToggle({
 	);
 }
 
+const knight = ({ room, label }: ScheduleView) =>
+	room ? <a href={hrefFor("room", room)}>{label}</a> : label;
+
 /** What is scheduled to run by itself, with a way to cancel each. */
 export function SchedulesPage() {
 	const config = useConfig();
@@ -130,46 +133,21 @@ export function SchedulesPage() {
 					<li key={schedule.id} className="card schedule">
 						<div className="schedule-main">
 							<div className="card-head">
-								<strong>
-									{schedule.title}
-									{steady && (
-										<>
-											{" "}
-											· {describeRecurrence(schedule.recurrence)} ·{" "}
-											{schedule.room ? (
-												<a href={hrefFor("room", schedule.room)}>
-													{schedule.label}
-												</a>
-											) : (
-												schedule.label
-											)}
-										</>
-									)}
-								</strong>
+								<strong>{schedule.title}</strong>
 								{schedule.lastStatus ? (
 									<Badge>{scheduleStatus(schedule.lastStatus)}</Badge>
 								) : null}
 							</div>
 							<p className="meta">
-								{!steady && `${describeRecurrence(schedule.recurrence)} · `}
+								{describeRecurrence(schedule.recurrence)} ·{" "}
+								{steady && <>{knight(schedule)} · </>}
 								{schedule.nextRun && !schedule.paused
 									? t("next {when}", { when: when(schedule.nextRun, timeZone) })
 									: t("Paused")}
 							</p>
 							<p className="schedule-prompt">{schedule.prompt}</p>
 							<p className="meta">
-								{!steady && (
-									<>
-										{schedule.room ? (
-											<a href={hrefFor("room", schedule.room)}>
-												{schedule.label}
-											</a>
-										) : (
-											schedule.label
-										)}{" "}
-										·{" "}
-									</>
-								)}
+								{!steady && <>{knight(schedule)} · </>}
 								{t("set by {name}", { name: schedule.createdBy })}
 							</p>
 						</div>

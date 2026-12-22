@@ -21,6 +21,22 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"External connections": "連接外部",
 	Personal: "我的",
 	"Appearance, notifications and account": "外觀、通知與帳號",
+	// The notebook's refusals
+	"Expected a UUID.": "需要 UUID。",
+	"The JSON request exceeds 400 KiB.": "JSON 請求超過 400 KiB。",
+	"Expected UTF-8 JSON.": "需要 UTF-8 編碼的 JSON。",
+	"Invalid pocket fields.": "筆記欄位無效。",
+	"pinned must be a boolean.": "pinned 必須是 true 或 false。",
+	"Invalid paper color.": "沒有這種紙色。",
+	"Give a field to save.": "請給要儲存的欄位。",
+	"Give the task a title.": "請給任務標題。",
+	"Invalid pocket cursor.": "筆記的分頁位置無效。",
+	"Use archived=0 or 1 and a limit from 1 to 100.":
+		"archived 請用 0 或 1，limit 請用 1 到 100。",
+	"That request ID already belongs to a different link.":
+		"這個請求 ID 已經用在另一個連結上。",
+	"That knight cannot be invited.": "這位騎士不能受邀。",
+	"open must be a boolean.": "open 必須是 true 或 false。",
 	// Campaign and standing to-dos
 	"Back to completed to-dos": "回到已完成的待辦",
 	"To-do for {title}": "{title}的待辦",

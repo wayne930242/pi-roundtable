@@ -20,7 +20,7 @@
 	min-width: 0;
 }
 .hook-list > ul,
-.hook-list > p {
+.hook-list > p:not(.empty) {
 	margin: 0;
 	padding: 0;
 }
