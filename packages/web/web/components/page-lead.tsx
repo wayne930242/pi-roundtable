@@ -17,6 +17,8 @@ export function PageLead(props: {
 	back: { name: string; go(): void } | undefined;
 	agent: TaskAgent | null;
 	title: string;
+	/** Whose it is, before how it stands. Where both do not fit, the name gives way. */
+	who?: string | undefined;
 	note: string;
 	/** The step that fits now. */
 	children?: ReactNode;
@@ -48,7 +50,10 @@ export function PageLead(props: {
 			<TaskPortrait agent={props.agent} size={PORTRAIT} />
 			<div className="lead-text">
 				<h2 title={props.title}>{props.title}</h2>
-				<small>{props.note}</small>
+				<small>
+					{props.who && <span className="lead-who">{props.who}</span>}
+					<span>{props.who ? ` · ${props.note}` : props.note}</span>
+				</small>
 			</div>
 			{props.children}
 			{menu && (

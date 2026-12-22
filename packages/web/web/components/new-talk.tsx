@@ -37,7 +37,8 @@ export function NewTalk({
 				back={{ name: t("New task"), go: close }}
 				agent={{ name: assignee, spec: rule?.character }}
 				title={t("New chat")}
-				note={`${name} · ${t("Not started")}`}
+				who={name}
+				note={t("Not started")}
 			/>
 			<Talk
 				place={flow}

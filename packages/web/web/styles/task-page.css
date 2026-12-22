@@ -54,10 +54,23 @@
 	line-height: 1.35;
 }
 
+/* Whose it is gives way to how it stands. */
 .lead-text small {
+	display: flex;
 	min-height: 1.4em;
 	color: var(--muted);
 	font: 400 var(--text-sm) / 1.4 var(--font);
+}
+
+.lead-text small > span {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: pre;
+}
+
+.lead-text small > .lead-who {
+	flex-shrink: 1000;
 }
 
 .page-lead .icon-button {

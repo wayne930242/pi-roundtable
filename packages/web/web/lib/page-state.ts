@@ -102,7 +102,7 @@ function stepOf({
 	return "complete";
 }
 
-/** The knight's name and how the task stands, as its row in the column says it. */
+/** How the task stands, as its row in the column says it. */
 function noteOf(
 	{
 		summary,
@@ -121,14 +121,13 @@ function noteOf(
 			: undefined;
 	const state =
 		own === undefined || (own === "paused" && !view.invoked) ? view.state : own;
-	const words = taskWords({
+	return taskWords({
 		state,
 		approval,
 		standingDecision: summary.standingDecision,
 		standingPending: task.standingPending,
 		next: task.standing ? standingWords(summary, zone) : undefined,
 	});
-	return [task.assignee?.name, words].filter(Boolean).join(" · ");
 }
 
 export function usePageState(

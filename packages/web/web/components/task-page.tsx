@@ -261,6 +261,7 @@ export function TaskPage({
 				back={phone ? back : undefined}
 				agent={view.task.assignee}
 				title={view.title}
+				who={view.task.assignee?.name}
 				note={state.note}
 				menu={{
 					ref: menuButton,
