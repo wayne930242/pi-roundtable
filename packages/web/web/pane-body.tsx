@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { lazy, type ReactNode } from "react";
 import type { ConfigView, GateStepView } from "../src/api-types.ts";
 import type { NavItem } from "./app-chrome.tsx";
 import {
@@ -24,10 +24,13 @@ import {
 import { Failure } from "./components/states.tsx";
 import { translate as t } from "./lib/messages.ts";
 import { PAGE_ROUTES } from "./lib/page-routes.ts";
+import { steadyWorkspace } from "./lib/primary-chat.ts";
 import { PrimaryStatus, useTaskStatus } from "./lib/task-status.ts";
 import { useWorkVisit } from "./lib/work-return.ts";
 import { MorePage } from "./pages/more.tsx";
 import { RoomsPage } from "./pages/rooms.tsx";
+
+const Directory = lazy(() => import("./pages/more-directory.tsx"));
 
 export function PrimaryRoom({
 	roomKey,
@@ -160,6 +163,13 @@ export function PaneBody(props: {
 		case "prompts":
 			return <PromptsPage />;
 		case "more":
+			if (
+				steadyWorkspace(config) &&
+				route.key &&
+				(["groups", "roster"].includes(route.key) ||
+					(route.key === "archive" && app?.home !== "chats"))
+			)
+				return <Directory section={route.key} />;
 			return <MorePage items={moreItems} />;
 		case "overview":
 			return (

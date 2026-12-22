@@ -15,6 +15,12 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	...ZH_TW_SETTINGS,
 	...ZH_TW_PEOPLE,
 	...ZH_TW_CONNECTORS,
+	"Knight roster": "騎士名單",
+	"Helper templates": "小幫手範本",
+	Memory: "記憶",
+	"External connections": "連接外部",
+	Personal: "我的",
+	"Appearance, notifications and account": "外觀、通知與帳號",
 	// Campaign and standing to-dos
 	"Back to completed to-dos": "回到已完成的待辦",
 	"To-do for {title}": "{title}的待辦",
