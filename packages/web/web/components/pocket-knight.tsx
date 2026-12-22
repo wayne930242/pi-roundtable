@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
+import { useSelector } from "../lib/app-store.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { PocketBook } from "../lib/pocket-book.ts";
 import { useKnightName } from "../lib/pocket-knight.ts";
@@ -65,8 +66,11 @@ const LAST_MS = 900;
 
 /** Where the note stands: its saving, and beside a knight what that one waits for or does. */
 export function Standing({ paper }: { paper: Paper }) {
-	const { knight, looking, state } = paper;
+	const { knight, state } = paper;
 	const name = useKnightName(knight);
+	// A reading ends with the connection, and the page is not told of it.
+	const online = useSelector((now) => now.connection === "open");
+	const looking = paper.looking && online;
 	const quiet = state === "saved" || state === "saving";
 	const beside = quiet && knight !== null;
 	const passes = beside && (looking || state === "saving");

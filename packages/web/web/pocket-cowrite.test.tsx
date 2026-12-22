@@ -347,10 +347,17 @@ test("a quiet word in the header says that the knight is thinking", async () => 
 	).toBeNull();
 	server.beside(uuid(1), { looking: false });
 	await tell(uuid(1));
-	await until(
-		() => state() === "Blue pencil can see this note too",
-		"it goes back by itself",
+	const rests = () => state() === "Blue pencil can see this note too";
+	await until(rests, "it goes back by itself");
+
+	// The reading stops with the connection, and nobody is there to tell the page.
+	server.beside(uuid(1), { looking: true });
+	await tell(uuid(1));
+	expect(rests()).toBe(false);
+	await f.page.act(() =>
+		store.dispatch({ type: "connection", status: "reconnecting" }),
 	);
+	await until(rests, "no one thinks without a connection");
 });
 
 test("a suggestion stands under its paragraph with what goes, what comes and why", async () => {
