@@ -477,9 +477,8 @@ test("the answer to one new task leaves the words of the next", async () => {
 	const board: TaskBoard = { tasks: [started("Outline", 1)] };
 	const gate = Promise.withResolvers<void>();
 	const make = (body: Record<string, unknown>) => {
-		const made = aTask(String(body.requestId), 0, {
-			title: String(body.title),
-		});
+		const { requestId, ...words } = body;
+		const made = aTask(String(requestId), 0, words);
 		board.tasks = [made, ...(board.tasks ?? [])];
 		return { ...made, history: [] };
 	};
@@ -608,6 +607,7 @@ test("a changed handoff saved after the person left is done with", async () => {
 // ── F006: a URL that is shown once ──
 
 test("the URL that is shown only once comes back with its page, and never after another login", async () => {
+	const STEP = { id: "a", label: "A", required: true, open: { page: "a" } };
 	const URL_ONCE = "https://bot.example.test/mcp/SECRET";
 	spies.push(
 		spyOn(connectorsApi, "grants").mockImplementation(async () => ({
@@ -655,8 +655,7 @@ test("the URL that is shown only once comes back with its page, and never after 
 	expect(document.documentElement.outerHTML).not.toContain("SECRET");
 	for (const leave of [
 		() => f.ready("another"),
-		() =>
-			f.page.act(() => store.dispatch({ type: "gate", steps: ["password"] })),
+		() => f.page.act(() => store.dispatch({ type: "gate", steps: [STEP] })),
 	]) {
 		await f.ready();
 		await make();
