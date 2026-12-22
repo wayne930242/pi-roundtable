@@ -44,11 +44,6 @@
 
 /* ── A suggestion ──────────────────────────────────────────────────────────────────────────────── */
 
-/* Cards come and go above what is being read; lib/pocket-cards.ts holds the text still, and a browser that did so too would move it twice. */
-.pocket-text {
-	overflow-anchor: none;
-}
-
 /* Padding and no margin, so its height is all the room it takes. */
 .pocket-suggested {
 	padding: 8px 0 12px;
