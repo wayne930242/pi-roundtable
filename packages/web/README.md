@@ -413,6 +413,8 @@ A direct Files bookmark returns to the configured list, while Files opened from 
 
 Set `appearance.pocket: true` to give each owner a private notebook in the task workspace with legacy navigation off.
 The notebook is separate from the memory notes that knights use.
+It opens from the bottom bar on a phone, from the rail on a wide screen, and as a panel beside a conversation.
+What the owner writes stays on the device until the server has saved it, so it survives a lost connection and a reload. The page deletes these copies when the login changes or ends.
 Creating a task from a note shares the text the page submits as the task description. It does not give the knight access to the note or start a turn.
 Creating a note from a task copies its title and description once. Later edits to either copy leave the other alone.
 The note shows the task's current status only while the owner can read the task.
@@ -427,6 +429,9 @@ Closing the note, losing the connection, archiving the note or the knight, or se
 The invitation stays until the owner sends the knight away, so opening the note again resumes the reading.
 Active knights and fixed entries can be invited; temp knights cannot.
 A note's text goes nowhere until its owner invites a knight.
+
+`GET pocket` under `<mount>/api/` lists the notes, pinned and newest first, with `q`, `archived=1`, `limit` and the `cursor` of the page before.
+`ids`, up to 100 separated by commas, or `task`, the ID of a linked task, reads exactly those notes, archived or not.
 
 The notes API accepts these two requests under `<mount>/api/`. Use a fresh UUID for `requestId` and reuse it on retries.
 

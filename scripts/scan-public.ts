@@ -188,6 +188,7 @@ const CJK_FILES = [
 	"packages/web/src/i18n/zh-tw-batch.ts",
 	"packages/web/src/i18n/zh-tw-knights.ts",
 	"packages/web/src/i18n/zh-tw-people.ts",
+	"packages/web/src/i18n/zh-tw-pocket.ts",
 	"packages/web/src/i18n/zh-tw-settings.ts",
 	"packages/web/src/i18n/zh-tw-rows.ts",
 	"packages/web/src/i18n/zh-tw-webhooks.ts",

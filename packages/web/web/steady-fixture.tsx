@@ -76,7 +76,11 @@ export const config: ConfigView = {
 	},
 };
 
-type Answer = (path: string, query: URLSearchParams) => unknown;
+type Answer = (
+	path: string,
+	query: URLSearchParams,
+	init?: RequestInit,
+) => unknown;
 
 export interface SteadyFixture {
 	page: TestPage;
@@ -209,7 +213,7 @@ export async function steadyFixture(): Promise<SteadyFixture> {
 				const url = new URL(String(input), "http://localhost/");
 				const at = url.pathname.slice(1);
 				reads.push(at + url.search);
-				const own = await answer?.(at, url.searchParams);
+				const own = await answer?.(at, url.searchParams, init);
 				if (own instanceof Response) return own;
 				if (own !== undefined) return Response.json(own);
 				if (at === "api/config") return Response.json(settings);

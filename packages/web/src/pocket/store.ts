@@ -55,14 +55,24 @@ export class PocketStore {
 		private readonly check: Check,
 	) {}
 
-	async page({ archived, q, limit, after }: ReturnType<typeof query>) {
+	/** Notes named by ID or by a linked task come wherever they are filed. */
+	async page(asked: ReturnType<typeof query>) {
+		const { archived, ids, task, q, limit, after } = asked;
 		const {
 			sql,
 			scope: { team, owner },
 		} = this;
 		const rows: Paper[] =
 			await sql`SELECT ${columns(sql)} FROM web_pocket_notes n
-			WHERE team_id=${team} AND owner_id=${owner} AND (archived_at IS NOT NULL)=${archived}
+			WHERE team_id=${team} AND owner_id=${owner}
+			${ids || task ? sql`` : sql`AND (archived_at IS NOT NULL)=${archived}`}
+			${ids ? sql`AND id=ANY(${sql.array(ids, "UUID")})` : sql``}
+			${
+				task
+					? sql`AND EXISTS (SELECT 1 FROM web_pocket_links l WHERE l.team_id=n.team_id AND l.owner_id=n.owner_id
+				AND l.note_id=n.id AND l.task_id=${task})`
+					: sql``
+			}
 			${q ? sql`AND (strpos(lower(title), lower(${q}))>0 OR strpos(lower(body), lower(${q}))>0)` : sql``}
 			${after ? sql`AND (pinned, updated_at, id)<(${after.pinned}, ${after.stamp}::timestamptz, ${after.id}::uuid)` : sql``}
 			ORDER BY pinned DESC, updated_at DESC, id DESC LIMIT ${limit + 1}`;

@@ -101,4 +101,33 @@ describeDb("pocket storage through the owner API", () => {
 				.status,
 		).toBe(409);
 	});
+
+	test("a page reads the notes it names, or those of a task, wherever they are filed", async () => {
+		const [open, filed, other] = [
+			crypto.randomUUID(),
+			crypto.randomUUID(),
+			crypto.randomUUID(),
+		] as const;
+		for (const id of [open, filed, other]) await app.put(id, { body: "named" });
+		await app.put(other, { body: "someone else's" }, "other");
+		const { task } = await app.task(filed, {
+			requestId: crypto.randomUUID(),
+			title: "From the filed one",
+			assignee: null,
+		});
+		await app.post(`${filed}/archive`);
+		const ids = async (query: string, who?: string) =>
+			(await app.page(query, who)).notes.map((note) => note.id).sort();
+		expect(await ids(`?ids=${open},${filed}`)).toEqual([open, filed].sort());
+		expect(await ids(`?ids=${open},${filed}`, "other")).toEqual([]);
+		expect(await ids(`?task=${task.id}`)).toEqual([filed]);
+		expect(await ids(`?task=${task.id}`, "other")).toEqual([]);
+		for (const query of [
+			"?ids=",
+			"?ids=not-one",
+			"?task=not-one",
+			`?ids=${Array.from({ length: 101 }, () => open)}`,
+		])
+			expect((await app.request(query)).status).toBe(400);
+	});
 });
