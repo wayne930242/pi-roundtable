@@ -104,7 +104,8 @@ test("a queued message that carries a block answer offers Cancel but not Edit, s
 	await page.render(
 		<Row message={queued(41, "User picked: b", { answer: true })} />,
 	);
-	await settle(120);
+	// The row's own code comes later; React draws it only inside `act`.
+	await page.act(() => settle(120));
 	await page.act(async () => {
 		q("li.message")?.dispatchEvent(
 			new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
