@@ -1,7 +1,7 @@
 // A turn that fails after its message was sent: once the conversation the host returns holds the
 // words, only the failure card speaks. Where that is not certain, the words are back in the box.
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
-import type { TaskSessionView } from "../src/api-types.ts";
+import type { TaskSessionView, TaskSummaryView } from "../src/api-types.ts";
 import { tapFrame } from "./lib/frame-taps.ts";
 import {
 	desk,
@@ -405,6 +405,83 @@ test("a campaign done again that fails opens its own conversation, with the word
 		"chat:Weekly:2",
 	);
 });
+
+for (const [name, over, at, begin] of [
+	[
+		"a handoff",
+		{ sessions: [], description: "Read the maps", work: {} },
+		"start",
+		`${PAGE} .handoff-editor`,
+	],
+	[
+		"a campaign started by hand",
+		{
+			standing: true,
+			work: {
+				initial: {
+					version: 1,
+					assignmentVersion: 1,
+					conversationId: "chat:Weekly",
+					agent: "scribe",
+					document: "Read the maps",
+				},
+			},
+		},
+		"standing/start",
+		`${PAGE} .page-lead`,
+	],
+] as const)
+	test(`${name} whose turn fails opens with the failure card alone`, async () => {
+		const task = started("Weekly", 1, over as Partial<TaskSummaryView>);
+		const board: TaskBoard = { tasks: [task], said: {} };
+		const session: TaskSessionView = {
+			taskId: "Weekly",
+			agent: "scribe",
+			conversationId: "chat:Weekly:next",
+			assignmentVersion: 1,
+			createdAt: daysAgo(0),
+		};
+		let begun = 0;
+		await boot(board, undefined, {
+			answer: (path, _query, init) => {
+				if (init?.method !== "POST" || path !== `api/tasks/Weekly/${at}`)
+					return;
+				begun++;
+				board.tasks = [
+					{
+						...task,
+						version: 2,
+						sessions: [...task.sessions, session],
+						work: task.work?.initial
+							? task.work
+							: {
+									initial: {
+										...session,
+										version: 1,
+										document: "Read the maps",
+									},
+								},
+					},
+				];
+				board.said = {
+					...board.said,
+					"chat:Weekly:next": [said("h", "handoff", "Read the maps")],
+				};
+				board.cards = [
+					{
+						...card("Weekly", "blocked"),
+						conversationId: "chat:Weekly:next",
+					},
+				];
+				return { version: 2, session, status: "failed" };
+			},
+		});
+		await open("Weekly");
+		await press(begin, "Start");
+		await until(() => begun, "begun");
+		await quiet();
+		expect(begun).toBe(1);
+	});
 
 test("words back in the box are explained once", async () => {
 	await boot(chat(), () => refused());
