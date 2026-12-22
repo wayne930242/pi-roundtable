@@ -14,6 +14,13 @@ function signedIn() {
 	return forbidden || gate?.length ? undefined : principal?.id;
 }
 
+/**
+ * The writes that are answered at once. The others wait for a turn to end, which goes on without the
+ * page: that a sleeping phone cut off their answer says nothing about them, and the page shows how
+ * they are.
+ */
+const PROMPT = /^(create$|(task|prepare|schedule):)/;
+
 /** One write at a time under each lock, and what those that went wrong say. */
 export function useTaskLocks(
 	{
@@ -58,7 +65,8 @@ export function useTaskLocks(
 			const trouble = { text, at: key, made, place: place() };
 			if (grant.active()) return tell(trouble);
 			// Cut off by a reconnect, it waits for the same person, who may still see the task then.
-			if (owner === undefined || signedIn() !== owner) return;
+			if (!PROMPT.test(key) || owner === undefined || signedIn() !== owner)
+				return;
 			const holds = ({ task }: Place) =>
 				board?.revocations.get(`task:${task}`) ===
 				revocations?.get(`task:${task}`);

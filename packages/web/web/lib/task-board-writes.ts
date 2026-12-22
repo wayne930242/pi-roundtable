@@ -115,7 +115,7 @@ export function useTaskWrites(
 		}
 		if (open) navigate("tasks", key);
 	}
-	const { before, kept } = useTaskSent(book, settleError);
+	const { before, kept, cutOff } = useTaskSent(book, settleError);
 	function change(input: TaskUpdateInput) {
 		if (!task || input.version !== task.version) return Promise.resolve(false);
 		return once(`task:${task.id}`, async () => {
@@ -171,6 +171,9 @@ export function useTaskWrites(
 					return "unsaved";
 				if (result.status === "failed") return await kept(link, text, held);
 				return result.status === "answered" || result.status === "stopped";
+			} catch (failure) {
+				if (!grant.active()) cutOff(link, text, held);
+				throw failure;
 			} finally {
 				setPending((held) => {
 					const next = new Map(held);
@@ -389,6 +392,10 @@ export function useTaskWrites(
 						result.status === "answered" ||
 						(mode === "followup" && result.status === "stopped")
 					);
+				} catch (failure) {
+					if (mode === "followup" && !grant.active())
+						cutOff(session, text, held);
+					throw failure;
 				} finally {
 					if (mode === "followup")
 						setPending((held) => {
