@@ -103,11 +103,17 @@ export async function requestStanding({
 		}
 		expect(window.location.pathname).toBe(`/app/tasks/${cid}`);
 		expect(page.container.textContent).toContain("Check this table");
-		const button = [...page.container.querySelectorAll("button")].find(
-			(el) => el.textContent.trim() === "Request standing task",
-		);
-		await page.click(button ?? null);
-		await settle();
+		const press = async (label: string) => {
+			const button = [...page.container.querySelectorAll("button")].find(
+				(el) =>
+					el.getAttribute("aria-label") === label ||
+					el.textContent.trim() === label,
+			);
+			await page.click(button ?? null);
+			await settle();
+		};
+		await press("Task actions");
+		await press("Request standing task");
 		expect(page.container.textContent).toContain("Cancel request");
 	} finally {
 		await page.unmount();

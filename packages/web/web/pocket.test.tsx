@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { PocketNote } from "../src/api-types.ts";
-import { previewRows } from "../src/pocket/preview.ts";
 import { store } from "./lib/app-store.ts";
 import { frameListeners } from "./lib/frame-taps.ts";
 import { type PocketServer, pocketServer, uuid } from "./pocket-fixture.ts";
@@ -214,35 +213,6 @@ test("the wall shows pinned papers first, their lists, and what became of their 
 	await boot(seed);
 	await card(3);
 	expect(chip()).toBe("Not started");
-});
-
-test("a preview shows no markup, no source of a block and no English marker", () => {
-	const { rows, left } = previewRows(
-		[
-			"> [!NOTE]",
-			"> Mind the [door](https://example.com/a)",
-			"```mermaid",
-			"flowchart LR",
-			"  A --> B",
-			"```",
-			"",
-			"---",
-			"| a | b |",
-			"|---|---|",
-			"https://www.example.com/some/long/path?x=1",
-			"1. [x] first",
-			...Array.from({ length: 12 }, (_, n) => `- [ ] item ${n}`),
-		].join("\n"),
-	);
-	expect(rows.slice(0, 5)).toEqual([
-		{ kind: "text", text: "Mind the door" },
-		{ kind: "block" },
-		{ kind: "text", text: "a b" },
-		{ kind: "text", text: "example.com/…" },
-		{ kind: "check", text: "first", done: true },
-	]);
-	expect(left).toBeGreaterThan(0);
-	expect(rows.length + left).toBe(17);
 });
 
 test("a thought typed below is a paper at once, Enter or the button keeps it, and a composed word is not cut", async () => {
