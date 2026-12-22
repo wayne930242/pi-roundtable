@@ -91,6 +91,28 @@ test("a resize between a phone and a desktop keeps the same nodes", async () => 
 	await same([".task-index .task-row", task.title], row);
 });
 
+test("the modes that are on are one line under the header, and its sheet turns each off", async () => {
+	const on = { ...guide, mode: { yolo: true, longRunning: true } };
+	await f.boot({ width: 390, rooms: [on, scribe] });
+	const line = await f.shown(`${home} .steady-mode`);
+	expect(line.textContent).toBe("YoloLong-runningOn");
+	expect(f.find(".mode-banner")).toBeNull();
+	await f.page.click(line);
+	const [, long] = (
+		await f.shown("dialog[open] .steady-modes")
+	).querySelectorAll("button");
+	f.reads.length = 0;
+	await f.page.click(long ?? null);
+	expect(f.reads).toEqual([`api/rooms/${encodeURIComponent(guide.key)}/mode`]);
+	await f.page.act(() =>
+		store.dispatch({
+			type: "rooms_loaded",
+			rooms: [{ ...on, mode: { yolo: false, longRunning: false } }, scribe],
+		}),
+	);
+	expect(f.find(`${home} .steady-mode`)).toBeNull();
+});
+
 test("a page out of view is inert, holds no focus and marks nothing read", async () => {
 	const rects = HTMLElement.prototype.getBoundingClientRect;
 	HTMLElement.prototype.getBoundingClientRect = () =>
