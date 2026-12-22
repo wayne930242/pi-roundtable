@@ -168,7 +168,10 @@ test("writing in a note moves it only when what it is sorted by changed", async 
 	byAge.edit(uuid(1), { title: "Zebra" });
 	await until(() => byAge.unsent() === 0, "saved");
 	expect(titles(byAge)).toEqual(["Cow", "dog", "Zebra"]);
-	const [first, second] = [byAge.add("New"), byAge.add("Newer")];
+	const first = byAge.add("New");
+	// Notes of one millisecond go by their ids.
+	await Bun.sleep(3);
+	const second = byAge.add("Newer");
 	const newest = () =>
 		byAge
 			.papers()
