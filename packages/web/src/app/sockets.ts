@@ -54,6 +54,8 @@ export interface AppSocket {
 	approvalEvents?: true;
 	/** A fresh check of this upgrade's login, only on pages that offered the notebook protocol. */
 	pocketAccess?: () => PocketAccess;
+	/** Names this connection to its own page, which says by it what notes it has open. */
+	page?: string;
 	approvals?: ApprovalStream;
 	socket?: RouteSocket<AppSocket>;
 	/** Closes the socket when its credential lapses or the cap on its life is reached. */
@@ -94,6 +96,7 @@ export class Sockets {
 	readonly #open = new Set<AppSocket>();
 	readonly #logger: Logger;
 	#reader: RoomReader = () => false;
+	readonly #left: ((connection: AppSocket) => void)[] = [];
 
 	constructor(logger: Logger) {
 		this.#logger = logger;
@@ -102,6 +105,11 @@ export class Sockets {
 	/** Sets who may read which host room; until it is set, no host room frame reaches anyone. */
 	setRoomReader(reader: RoomReader): void {
 		this.#reader = reader;
+	}
+
+	/** Hears of each connection that goes, whoever closed it. */
+	onLeft(listener: (connection: AppSocket) => void): void {
+		this.#left.push(listener);
 	}
 
 	add(connection: AppSocket, socket: RouteSocket<AppSocket>): void {
@@ -134,6 +142,7 @@ export class Sockets {
 		dropRoom(connection);
 		connection.taskStatus?.stop();
 		connection.approvals?.stop();
+		for (const left of this.#left) left(connection);
 	}
 
 	/** Whether the connection is in the audience now. */

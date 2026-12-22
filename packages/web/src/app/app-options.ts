@@ -2,6 +2,7 @@ import type { SQL, TransactionSQL } from "bun";
 import type {
 	AgentServer,
 	ChannelKey,
+	Completions,
 	ConversationModes,
 	ConversationPort,
 	EventSink,
@@ -119,6 +120,8 @@ export interface OwnerAppOptions {
 	/** Only when the coordinator entry and the task ledger are both enabled. */
 	taskLedger?: TaskLedger;
 	pocket?: true;
+	/** The one-off model call an invited knight reads a note with; present with `pocket`. */
+	completions?: Completions;
 	conversations: ConversationPort;
 	/** Called after a change the other pages should refetch. */
 	changed(): void;

@@ -5,6 +5,7 @@ import { ModelRegistry, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { agentInboxPlugin } from "../builtin/agent-inbox.ts";
 import { agentServerPlugin, LOCAL_TEAM_ID } from "../builtin/agent-server.ts";
 import { channelContextPlugin } from "../builtin/channel-context.ts";
+import { completionsPlugin } from "../builtin/completions.ts";
 import { discordFormerChannelOps, discordPlugin } from "../builtin/discord.ts";
 import { discordAdminPlugin } from "../builtin/discord-admin.ts";
 import { identityPlugin } from "../builtin/identity.ts";
@@ -414,6 +415,7 @@ export async function defineRoundtable(
 				dataDir: config.dataDir,
 				delegation: config.delegation,
 			}),
+			completionsPlugin(modelRuntime),
 			...(assembly?.admin ?? []),
 			...(agentTeam?.skills ?? []),
 			conversationsPlugin(

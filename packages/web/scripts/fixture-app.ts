@@ -281,6 +281,9 @@ host = await testHost({
 						"notes",
 						"skills",
 						"connectors",
+						...(process.env.FIXTURE_TASKS === "1"
+							? (["presets", "webhooks"] as const)
+							: []),
 						...(process.env.FIXTURE_PROFILE === "1"
 							? ["profile" as const]
 							: []),

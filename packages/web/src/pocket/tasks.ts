@@ -7,6 +7,7 @@ import { HttpError } from "../app/api-http.ts";
 import { missing } from "../app/task-http.ts";
 import { needsSource, type WorkHandoff } from "../app/work-handoff.ts";
 import type { PocketAccess } from "./access.ts";
+import type { Cowriting } from "./cowrite.ts";
 import {
 	DuplicateRequest,
 	type Paper,
@@ -29,6 +30,7 @@ export class PocketTasks {
 		private readonly book: TaskLedgerView,
 		private readonly drafts: WorkHandoff,
 		private readonly access: PocketAccess,
+		private readonly beside: Pick<Cowriting, "view">,
 	) {}
 
 	async #task(id: string) {
@@ -61,10 +63,15 @@ export class PocketTasks {
 			const { id, title, status, assignee, progress } = task;
 			views.set(id, { id, title, status, assignee, progress });
 		}
-		return rows.map(({ links, ...row }) => ({
-			...row,
-			tasks: links.flatMap((id) => views.get(id) ?? []),
-		}));
+		const beside = await this.beside.view(this.access, rows);
+		return rows.map((paper) => {
+			const { links, guest: _guest, ...row } = paper;
+			return {
+				...row,
+				tasks: links.flatMap((id) => views.get(id) ?? []),
+				...beside(paper),
+			};
+		});
 	}
 
 	async note(row: Paper) {

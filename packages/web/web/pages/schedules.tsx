@@ -7,7 +7,11 @@ import { api, messageOf } from "../lib/api.ts";
 import { useConfig } from "../lib/config.ts";
 import { when } from "../lib/format.ts";
 import { translate as t, wording } from "../lib/messages.ts";
-import { legacyNavigation, taskWorkspace } from "../lib/primary-chat.ts";
+import {
+	legacyNavigation,
+	steadyWorkspace,
+	taskWorkspace,
+} from "../lib/primary-chat.ts";
 import { hrefFor } from "../lib/router.ts";
 import { scheduleStatus } from "../lib/schedule-status.ts";
 import { toast } from "../lib/toast.ts";
@@ -96,9 +100,14 @@ export function ScheduleToggle({
 	);
 }
 
+const knight = ({ room, label }: ScheduleView) =>
+	room ? <a href={hrefFor("room", room)}>{label}</a> : label;
+
 /** What is scheduled to run by itself, with a way to cancel each. */
 export function SchedulesPage() {
-	const { timeZone } = useConfig();
+	const config = useConfig();
+	const { timeZone } = config;
+	const steady = steadyWorkspace(config);
 	const [revision, setRevision] = useState(0);
 	const [cancelling, setCancelling] = useState<ScheduleView>();
 	const { data, error } = useFetched(
@@ -131,18 +140,15 @@ export function SchedulesPage() {
 							</div>
 							<p className="meta">
 								{describeRecurrence(schedule.recurrence)} ·{" "}
-								{schedule.nextRun
+								{steady && <>{knight(schedule)} · </>}
+								{schedule.nextRun && !schedule.paused
 									? t("next {when}", { when: when(schedule.nextRun, timeZone) })
 									: t("Paused")}
 							</p>
 							<p className="schedule-prompt">{schedule.prompt}</p>
 							<p className="meta">
-								{schedule.room ? (
-									<a href={hrefFor("room", schedule.room)}>{schedule.label}</a>
-								) : (
-									schedule.label
-								)}{" "}
-								· {t("set by {name}", { name: schedule.createdBy })}
+								{!steady && <>{knight(schedule)} · </>}
+								{t("set by {name}", { name: schedule.createdBy })}
 							</p>
 						</div>
 						<ScheduleToggle

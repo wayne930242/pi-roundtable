@@ -4,16 +4,14 @@ export {
 	OWNER_TARGET,
 } from "./core/agents/agent-claim.ts";
 export {
+	type Agent,
+	type AgentGroup,
+	type AgentSeed,
+	type AgentStatus,
 	characterOf,
 	helperSurface,
 	isHelper,
 } from "./core/agents/agent-rules.ts";
-export type {
-	Agent,
-	AgentGroup,
-	AgentSeed,
-	AgentStatus,
-} from "./core/agents/agent-store.ts";
 export type { AvatarMode } from "./core/agents/agent-tools.ts";
 export type { HelpersEnded, HelperTeam } from "./core/agents/helper-ops.ts";
 export {
@@ -441,7 +439,9 @@ export {
 	BACKGROUND_TURNS,
 	type BackgroundTurns,
 	CHANNEL_CONTEXT,
+	COMPLETIONS,
 	CONVERSATIONS,
+	type Completions,
 	DELEGATION,
 	type DelegationRequest,
 	type Delegator,

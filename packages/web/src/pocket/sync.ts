@@ -12,7 +12,7 @@ interface Revision {
 	version: number;
 }
 
-function active(c: AppSocket) {
+export function active(c: AppSocket) {
 	return (
 		!!c.pocketAccess &&
 		!!c.started &&

@@ -314,11 +314,6 @@
 	backdrop-filter: none;
 }
 
-/* A page that says its own name says it once. */
-.steady-pane:has(> .steady-body .page h1) > .topbar h1 {
-	display: none;
-}
-
 .entry-switch {
 	flex: 1;
 	min-width: 0;
@@ -475,30 +470,4 @@
 	flex: 1;
 	flex-direction: column;
 	min-height: 0;
-}
-
-.steady-more .work-menu {
-	margin: 4px 16px 20px;
-	overflow: hidden;
-	border-radius: 15px;
-	background: var(--surface);
-}
-
-.steady-more .work-menu .menu-item {
-	width: 100%;
-	min-height: 50px;
-	padding: 0 15px;
-	border: 0;
-	border-radius: 0;
-	background: none;
-	text-decoration: none;
-}
-
-.steady-more .work-menu .menu-item:hover {
-	background: var(--surface-2);
-}
-
-.steady-more .work-menu > * + .menu-item,
-.steady-more .work-menu > * + details {
-	border-top: 1px solid var(--border);
 }
