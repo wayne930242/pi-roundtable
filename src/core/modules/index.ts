@@ -60,12 +60,13 @@ export type { TaskLocation as TaskApprovalLocation } from "./task-ledger/approva
 export type { TaskApprovalPolicy } from "./task-ledger/approval-source.ts";
 export {
 	type LedgerTask,
-	type TaskChange,
-	type TaskLedger,
 	TaskLedgerError,
 	type TaskLedgerView,
-	type TaskRunLease,
 	type TaskSession,
-	type TaskStatusCard,
 	type TaskSummary,
 } from "./task-ledger/ledger.ts";
+export type { TaskChange, TaskLedger } from "./task-ledger/ledger-port.ts";
+export type {
+	TaskRunLease,
+	TaskStatusCard,
+} from "./task-ledger/ledger-status.ts";

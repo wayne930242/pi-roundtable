@@ -3,6 +3,7 @@
 // works, and enough of the past to page through.
 import { SQL } from "bun";
 import type { testHost } from "pi-roundtable/testing";
+import { seedTaskTalks } from "./fixture-talks.ts";
 import { tasksOn } from "./fixture-tasks.ts";
 
 const RESTART = "Conversation started over";
@@ -102,6 +103,7 @@ export async function seedColumn(
 	});
 	await seedTalks(database, owner);
 	await startTasks(host, owner);
+	await seedTaskTalks(host, database, owner);
 }
 
 /** One task that waits for an answer and one its knight works on. Their turns end with the fixture. */

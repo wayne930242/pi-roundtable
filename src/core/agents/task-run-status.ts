@@ -1,11 +1,15 @@
 import type { TurnResult } from "../domain/conversation.ts";
 import type { TurnProgress } from "../domain/progress.ts";
 import type { CommitTaskReply } from "../domain/task-history.ts";
+import { TurnTimeoutError } from "../domain/turn-timeout.ts";
 import type { Logger } from "../kernel/log.ts";
 import type { TaskTurnLease } from "../plugin-api/task-conversation.ts";
 
 type Activity = Parameters<TaskTurnLease["update"]>[1];
 type Outcome = Parameters<TaskTurnLease["finish"]>[1];
+
+const failureOf = (error: unknown) =>
+	error instanceof TurnTimeoutError ? "timeout" : undefined;
 
 /** Own one lease for one turn. A superseded turn must not deliver its answer. */
 export async function withTaskRunStatus(
@@ -44,6 +48,7 @@ export async function withTaskRunStatus(
 
 	let result: TurnResult;
 	let outcome: Outcome;
+	let failure: ReturnType<typeof failureOf>;
 	try {
 		result = await run(progress);
 		closed = true;
@@ -53,12 +58,18 @@ export async function withTaskRunStatus(
 				await commit(result, { lease, sequence: ++sequence, status: outcome });
 				return result;
 			}
-		} else outcome = result.stopped ? "stopped" : "blocked";
+		} else {
+			outcome = result.stopped ? "stopped" : "blocked";
+			if (!result.stopped) failure = failureOf(result.error);
+		}
 	} catch (error) {
 		closed = true;
 		// A rejected history transaction leaves its lease open unless it was superseded.
-		await lease.finish(++sequence, "blocked");
+		await lease.finish(++sequence, "blocked", failureOf(error));
 		throw error;
 	}
-	return (await lease.finish(++sequence, outcome)) ? result : undefined;
+	const ended = failure
+		? lease.finish(++sequence, outcome, failure)
+		: lease.finish(++sequence, outcome);
+	return (await ended) ? result : undefined;
 }

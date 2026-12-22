@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useKit } from "../lib/kit.ts";
 import { installStyle } from "../lib/lazy-style.ts";
 import { translate as t } from "../lib/messages.ts";
+import { usePane } from "../lib/pane.ts";
 import css from "../styles/task-rule-sheet.css" with { type: "text" };
 import { Dialog } from "./dialog.tsx";
 import { Radio, TextArea } from "./fields.tsx";
@@ -64,7 +65,12 @@ function RuleForm({
 	onSubmit,
 }: TaskRuleSheetProps) {
 	const create = mode === "create";
-	const title = create ? t("New task") : t("Assign rule");
+	const steady = !!usePane();
+	const title = create
+		? t("New task")
+		: steady
+			? t("Assign knight")
+			: t("Assign rule");
 	const kit = useKit();
 	const [text, setText] = useState("");
 	const [agent, setAgent] = useState<string | null | undefined>(
@@ -166,7 +172,7 @@ function RuleForm({
 					</p>
 				)}
 				<fieldset disabled={busy}>
-					<legend>{t("Which rule?")}</legend>
+					<legend>{steady ? t("Which knight?") : t("Which rule?")}</legend>
 					<label>
 						<Radio
 							name="task-rule"
@@ -202,9 +208,13 @@ function RuleForm({
 					))}
 				</fieldset>
 				<p>
-					{t(
-						"Choosing a rule does not start work. Start the knight or send the first message when you’re ready.",
-					)}
+					{steady
+						? t(
+								"Choosing a knight does not start work. It starts when you press Start or send the first message.",
+							)
+						: t(
+								"Choosing a rule does not start work. Start the knight or send the first message when you’re ready.",
+							)}
 				</p>
 			</form>
 		</Dialog>

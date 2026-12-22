@@ -1,8 +1,6 @@
-import {
-	TaskLedgerError,
-	type TaskRunLease,
-	type TaskStatusCard,
-} from "./ledger.ts";
+import { TaskLedgerError } from "./ledger.ts";
+import type { TaskFailure } from "./ledger-history.ts";
+import type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
 
 type Phase = "absent" | "open" | "done" | "archived" | "reassigned";
 type Status = TaskStatusCard["status"];
@@ -13,6 +11,7 @@ type RunEvent = {
 		status: Parameters<TaskRunLease[K]>[1];
 		sequence: number;
 		lease: string;
+		failure?: TaskFailure | undefined;
 	};
 }[keyof TaskRunLease];
 export type CardEvent =

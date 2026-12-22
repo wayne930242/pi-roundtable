@@ -6,8 +6,6 @@ import type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
 import type { LedgerTask, TaskSession, TaskSummary } from "./ledger-tasks.ts";
 
 export { TaskLedgerError } from "./ledger-error.ts";
-export type { TaskChange, TaskLedger } from "./ledger-port.ts";
-export type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
 export type { LedgerTask, TaskSession, TaskSummary } from "./ledger-tasks.ts";
 /** Recheck the authenticated owner's team and principal on every operation. */ export interface TaskLedgerView {
 	/** Draft: work: {}. After insert, checkSource receives the transaction and new task ID
@@ -404,12 +402,9 @@ export type { LedgerTask, TaskSession, TaskSummary } from "./ledger-tasks.ts";
 		} & ({ more: true; cursor: string } | { more: false; cursor?: never })
 	>;
 	/** Managers only. Unfinished standing work even between campaigns. */
-	listStandingTodosPage?(filter: {
-		taskId: string;
-		query?: string;
-		limit: number;
-		cursor?: string;
-	}): ReturnType<NonNullable<TaskLedgerView["listTodosPage"]>>;
+	listStandingTodosPage?(
+		filter: Parameters<NonNullable<TaskLedgerView["listClosingsPage"]>>[0],
+	): ReturnType<NonNullable<TaskLedgerView["listTodosPage"]>>;
 	/** Only the first comment creates a thread. Comments do not change the work revision. */
 	commentTodo?(
 		item: { id: string; assignmentVersion: number },
@@ -460,9 +455,13 @@ export type { LedgerTask, TaskSession, TaskSummary } from "./ledger-tasks.ts";
 		change: TaskChange,
 		guard?: { lock(tx: TransactionSQL): Promise<boolean>; veto(): boolean },
 	): Promise<LedgerTask>;
-	/** Manager only. Oldest first across archives and assignments. Pass next as after. 1–50 messages (default 25), up to 1 MiB each. */ history(
+	/** Manager only. Oldest first across archives and assignments. Pass next as after, or earlier as before. Messages of up to 1 MiB each. */
+	history(
 		conversationId: string,
-		page?: { after?: string; limit?: number },
+		range?:
+			| { limit?: number; after?: string; before?: never; latest?: never }
+			| { limit?: number; before: string; after?: never; latest?: never }
+			| { limit?: number; latest: true; after?: never; before?: never },
 	): Promise<
 		| {
 				session: TaskSession;
@@ -476,6 +475,7 @@ export type { LedgerTask, TaskSession, TaskSummary } from "./ledger-tasks.ts";
 					files: { id: string; name: string; size: number }[];
 				}[];
 				next?: string;
+				earlier?: string;
 		  }
 		| undefined
 	>;

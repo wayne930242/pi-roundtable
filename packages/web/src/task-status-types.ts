@@ -22,6 +22,8 @@ export interface TaskStatusCardView {
 		| "done"
 		| "archived"
 		| "reassigned";
+	/** Why a `blocked` turn ended, where the host can tell; absent for any other error. */
+	failure?: "timeout";
 	revision: number;
 	updatedAt: string;
 	/** Only a new placement changes where the card stands among the messages. */
@@ -29,6 +31,9 @@ export interface TaskStatusCardView {
 	placement: number;
 	readOnly: boolean;
 	title: string;
+	/** A request to make the task a standing one is open, and with a decision it waits for the owner. */
+	standingPending?: true;
+	standingDecision?: true;
 	detail?: string;
 	character?: CharacterSpec;
 }

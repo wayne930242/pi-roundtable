@@ -8,7 +8,8 @@ import { describeDb } from "../../testing/database.ts";
 import { exitedChild } from "../../testing/fixtures/task-runner.ts";
 import { appRooms } from "../../testing/prompt-capture-rooms.ts";
 import { type TestHost, testHost } from "../../testing/test-host.ts";
-import type { LedgerTask, TaskLedgerView, TaskStatusCard } from "./ledger.ts";
+import type { LedgerTask, TaskLedgerView } from "./ledger.ts";
+import type { TaskStatusCard } from "./ledger-status.ts";
 import { project } from "./status-store.ts";
 
 class Runtime extends FakeRuntime {

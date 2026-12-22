@@ -522,7 +522,7 @@ test("Files cannot inherit an assignment page or restore one after access change
 });
 
 test("a standing item is read under its board, not the latest campaign; old hosts have no controls or probes", async () => {
-	await boot(1440, "task:book", "standing");
+	await boot(1440, "overview:book", "standing");
 	await click(base.title);
 	expect(reads.some((u) => u.pathname === `/${standing}/source`)).toBe(true);
 	expect(reads.some((u) => u.pathname.includes("/campaigns/later/todos"))).toBe(
@@ -553,7 +553,7 @@ test("completed search follows opaque pages and resets; exact result, origin and
 							},
 				)
 			: undefined;
-	await click("Completed");
+	await page.click(find(".page-tabs button:last-child"));
 	const search = 'input[aria-label="Search completed to-dos"]';
 	await type("A & B", search);
 	await click("Load more");
@@ -595,7 +595,7 @@ test("phone: a result with no completion campaign makes no claim; discussion den
 			: path === `${completed}/saved`
 				? json(standalone)
 				: undefined;
-	await click("Completed");
+	await page.click(find(".page-tabs button:last-child"));
 	await click(done.title);
 	expect(text()).toContain(done.result);
 	expect(text()).not.toContain("Completed in campaign");

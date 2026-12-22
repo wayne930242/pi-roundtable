@@ -541,7 +541,7 @@
 	grid-template-columns: minmax(0, 1fr);
 }
 
-[data-steady] .task-workspace[data-alone] .task-detail {
+[data-steady] .task-workspace[data-alone] .task-detail:not(.task-page) {
 	padding-top: calc(var(--space-2) + var(--safe-top));
 }
 

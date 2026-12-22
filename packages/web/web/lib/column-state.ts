@@ -112,6 +112,8 @@ export function useColumn(
 				undefined,
 				timeZone,
 				running,
+				undefined,
+				true,
 			).map((task) => taskView(task, "manager")),
 			waiting: waitingPlaces(cards),
 			entries: new Set(entries),

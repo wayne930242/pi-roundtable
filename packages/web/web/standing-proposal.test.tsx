@@ -455,7 +455,6 @@ test("desktop: owner sees the real paged proposal and chooses another campaign, 
 		},
 	]);
 });
-
 test("phone: a campaign proposal without a coordinator review has no invented draft or check, and can be refused", async () => {
 	proposal = original;
 	await boot(390, "campaigns:audit:second");
@@ -465,12 +464,11 @@ test("phone: a campaign proposal without a coordinator review has no invented dr
 	await twice("Keep as a regular task");
 	expect(posts).toEqual([{ path: `${exact}/refuse`, body: { version: 1 } }]);
 });
-
 test("owner initiation from task overview is unbound, uses a UUID once, and cancelling a request only sends its version", async () => {
 	task = { ...base, standingPending: undefined };
 	proposal = undefined;
 	await boot(390);
-	expect(button(request)).toBeDefined();
+	await click("Task actions");
 	await twice(request);
 	expect(posts).toEqual([
 		{
@@ -479,10 +477,10 @@ test("owner initiation from task overview is unbound, uses a UUID once, and canc
 		},
 	]);
 	expect(button(open)).toBeUndefined();
+	await click("Task overview");
 	await click("Cancel request");
 	expect(posts[1]).toEqual({ path: `${exact}/cancel`, body: { version: 1 } });
 });
-
 test("an empty first page of open campaigns is not proof that none is open", async () => {
 	closed.add("second");
 	await boot();
@@ -551,9 +549,10 @@ test("a lost response is reconciled by exact reads, not another confirmation", a
 			? json({ todos, more: false })
 			: saved(path, query);
 	await page.act(() => tapFrame({ type: "changed" }));
+	await click("Task overview");
 	expect(get(".todo-board")?.textContent).toContain("Transferred");
 	expect(get(".standing-overview")?.textContent).toContain(task.description);
-	expect(button("Continue manually")).toBeDefined();
+	expect(button("Start a campaign")).toBeDefined();
 	expect(get(".standing-proposals")).toBeNull();
 	expect(posts).toHaveLength(1);
 });
@@ -589,7 +588,6 @@ test("phone cancel is a single terminal decision and never activates a schedule"
 	expect(posts).toEqual([{ path: `${exact}/cancel`, body: { version: 2 } }]);
 	expect(get(".campaign-thread")).toBeTruthy();
 });
-
 test("returning to a safe draft retains edits but not a selection or an old confirmation gesture", async () => {
 	await boot();
 	await edit();
@@ -607,7 +605,6 @@ test("returning to a safe draft retains edits but not a selection or an old conf
 	expect(button(confirm)?.disabled).toBe(true);
 	expect(posts).toEqual([]);
 });
-
 test("failed preview continuation never exposes a partial list or allows a transfer", async () => {
 	await boot();
 	await edit();
@@ -695,6 +692,8 @@ test("a late preview cannot replace another campaign after navigation", async ()
 	);
 	expect(text()).not.toContain("Wrong campaign");
 	await page.act(() => navigate("tasks"));
-	expect(get("[name=standing-document]")).toBeNull();
+	expect(!!get(".steady-pane:not([inert]) [name=standing-document]")).toBe(
+		false,
+	);
 	expect(posts).toEqual([]);
 });

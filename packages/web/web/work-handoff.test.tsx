@@ -115,7 +115,18 @@ const value = (selector: string) =>
 	(get(selector) as HTMLTextAreaElement | null)?.value;
 const documentField = ".handoff-editor textarea[name=document]";
 const rule = ".handoff-editor select";
-const first = ".task-composer textarea";
+const first = '[data-pane="board"] .composer textarea';
+const log = '[data-pane="board"] .turns';
+/** An empty conversation with a knight: the sheet of a new task, without words. */
+const speak = async (name: string) => {
+	await click(name);
+	await click("Start");
+};
+/** A branch, and the switch to the original text, are in the menu of the page. */
+const menu = async (name: string) => {
+	await click("Task actions");
+	await click(name);
+};
 const changed = () => page.act(() => tapFrame({ type: "changed" }));
 function ready(principal = "owner") {
 	store.dispatch({
@@ -269,6 +280,8 @@ const fixture = {
 	documentField,
 	rule,
 	first,
+	speak,
+	menu,
 	changed,
 	draft,
 	opened,
@@ -299,11 +312,10 @@ for (const width of [390, 1440])
 	test(`new task at ${width}: choosing and switching leave no row; first send alone creates, links and sends once`, async () => {
 		await boot(undefined, undefined, width);
 		await click("New task");
-		expect(page.container.textContent).toContain("Start a conversation");
-		await click("Reader");
+		await speak("Reader");
 		await edit(first, "My first message");
-		await click("Change template");
-		await click("Writer");
+		await click("Back to New task");
+		await speak("Writer");
 		expect(value(first)).toBe("My first message");
 		expect(posts).toEqual([]);
 		const target = { ...session, agent: "writer" };
@@ -436,9 +448,9 @@ test("the in-flight draft is stoppable by its own receipt, even if it stops befo
 	await page.act(() =>
 		result.resolve(json({ session, version: 2, status: "stopped" })),
 	);
-	expect(!!button("Start knight")).toBe(false);
+	expect(!!button("Start")).toBe(false);
 	expect(!!button("New conversation")).toBe(false);
-	expect(get(".task-history")?.textContent).toContain("Keep exactly this.");
+	expect(get(log)?.textContent).toContain("Keep exactly this.");
 	task = draft({
 		...opened(),
 		version: 3,
@@ -447,7 +459,7 @@ test("the in-flight draft is stoppable by its own receipt, even if it stops befo
 	});
 	await changed();
 	await go("task:entry");
-	expect(button("Start knight")).toBeDefined();
+	expect(button("Start")).toBeDefined();
 	expect(get(first)).not.toBeNull();
 	expect(posts).toHaveLength(2);
 });
@@ -499,7 +511,7 @@ for (const kind of ["archive", "room", "task"] as const)
 				? draft({ work: undefined, sessions: [session] })
 				: undefined,
 		);
-		await click("Select original text");
+		await menu("Select original text");
 		const node = get(".branch-raw")?.firstChild;
 		if (!node) throw new Error("No selectable Markdown");
 		const range = document.createRange();
@@ -507,7 +519,7 @@ for (const kind of ["archive", "room", "task"] as const)
 		range.setEnd(node, 16);
 		window.getSelection()?.removeAllRanges();
 		window.getSelection()?.addRange(range);
-		await click("Create branch task");
+		await menu("Create branch task");
 		expect(value(documentField)).toBe("**chosen**");
 		await edit(documentField, "Revised only.");
 		await edit(rule, "reader");
@@ -534,7 +546,7 @@ for (const kind of ["archive", "room", "task"] as const)
 
 test("blank branch on a phone never inherits the source or its attachments, and denial hides the editor and message", async () => {
 	await boot(segmentKey(source), undefined, 390);
-	await click("Create branch task");
+	await menu("Create branch task");
 	expect(value(documentField)).toBe("");
 	await edit(documentField, "Local only");
 	post = () => {
@@ -566,7 +578,7 @@ test("a competing tab already started this draft: reread its one conversation wi
 	};
 	await click("Start");
 	expect(posts.map((item) => item.path)).toEqual([`${root}/start`]);
-	expect(get(".task-history")?.textContent).toContain("Keep exactly this.");
+	expect(get(log)?.textContent).toContain("Keep exactly this.");
 	expect(!!get(documentField)).toBe(false);
 	await changed();
 	await page.act(() => ready());
@@ -624,7 +636,7 @@ test("a saved reference is a name in the visible document; a reordered assignmen
 test("lost first link leaves the unsent text on its task, not in a new task or a replay", async () => {
 	await boot();
 	await click("New task");
-	await click("Reader");
+	await speak("Reader");
 	await edit(first, "Hold this");
 	const delayed = Promise.withResolvers<Response>();
 	post = ({ path }) => {
@@ -635,7 +647,7 @@ test("lost first link leaves the unsent text on its task, not in a new task or a
 		return delayed.promise;
 	};
 	await click("Send");
-	expect(value(first)).toBe("Hold this");
+	expect(get(`${log} [data-pending]`)?.textContent).toContain("Hold this");
 	expect(button("Sending…")?.disabled).toBe(true);
 	await page.act(() => delayed.resolve(json({}, 500)));
 	expect(value(first)).toBe("Hold this");

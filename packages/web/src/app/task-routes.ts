@@ -34,16 +34,21 @@ import {
 	only,
 	sessionView,
 	taskUpdate,
+	taskUuid,
 } from "./task-http.ts";
 import { TaskPages } from "./task-pages.ts";
+import { createOnce } from "./task-requests.ts";
 import { taskStatus } from "./task-status.ts";
 import { supportsTodos, TodoRoutes } from "./todo-routes.ts";
 import { type HandoffHost, WorkHandoff, workLogin } from "./work-handoff.ts";
 import { workInput } from "./work-reference.ts";
 
 function creation(body: Record<string, unknown>): TaskCreateInput {
-	only(body, "title", "description", "assignee", "work");
+	only(body, "title", "description", "assignee", "work", "requestId");
 	return {
+		...(body.requestId !== undefined && {
+			requestId: taskUuid(body.requestId),
+		}),
 		...(body.work !== undefined && { work: workInput(body.work) }),
 		title: optionalText(body, "title") ?? "",
 		description: optionalText(body, "description") ?? "",
@@ -416,8 +421,9 @@ export class TaskApi {
 			// Reading the body may take time. Never switch books under an admitted write.
 			await recheck();
 			if (id === undefined) {
-				const { work, ...fields } = creation(body);
-				if (!work) return await deliver(await book.create(fields));
+				const { work, requestId, ...fields } = creation(body);
+				const create = createOnce(book, owner.principalId, requestId);
+				if (!work) return await deliver(await create(fields));
 				const drafts = handoffs();
 				const { work: saved, witness } = await recheck(() =>
 					drafts.draft(work),
@@ -426,7 +432,7 @@ export class TaskApi {
 				if (veto() || witness?.veto()) throw missing();
 				const login = sessionCheck(admission);
 				return await deliver(
-					await book.create(
+					await create(
 						{ ...fields, work: saved },
 						witness
 							? async (tx) =>

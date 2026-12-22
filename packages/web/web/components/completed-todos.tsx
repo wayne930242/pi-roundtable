@@ -13,8 +13,8 @@ import { useTodoRecord, useTodos } from "../lib/todo-reads.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
 import { usePages } from "../lib/work-pages.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
+import { CampaignMenu, ListHeading, ListToolbar } from "./campaign-head.tsx";
 import {
-	CampaignMenu,
 	type CampaignProps,
 	CampaignTabs,
 	mark,
@@ -22,7 +22,6 @@ import {
 } from "./campaign-history.tsx";
 import { Icon } from "./icons.tsx";
 import { SearchField } from "./search-field.tsx";
-import { TaskPortrait } from "./task-index.tsx";
 import { AssignmentHistory, TodoCreator } from "./todo-attribution.tsx";
 import { Discussion, TodoUnavailable } from "./todo-discussion.tsx";
 
@@ -306,27 +305,9 @@ export function CompletedTodos(props: Props) {
 				detail
 			) : (
 				<>
-					<div className="task-toolbar">
-						{phone && (
-							<button
-								type="button"
-								className="task-return"
-								onClick={() => action({ kind: "back" })}
-							>
-								<Icon name="back" />
-								{t("Task board")}
-							</button>
-						)}
-						<CampaignMenu action={action} task={task} />
-					</div>
+					<ListToolbar action={action} task={task} />
 					<div className="task-content" ref={scroll}>
-						<div className="task-heading">
-							<TaskPortrait agent={knight} size={phone ? 44 : 64} />
-							<div>
-								<h2>{task.title || t("Untitled task")}</h2>
-								<span>{knight.name}</span>
-							</div>
-						</div>
+						<ListHeading task={task} knight={knight} />
 						<CampaignTabs
 							taskId={task.id}
 							active="completed"

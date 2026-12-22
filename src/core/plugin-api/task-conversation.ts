@@ -9,10 +9,11 @@ export interface TaskTurnLease {
 		sequence: number,
 		activity: "running" | "using-tool" | "writing",
 	): Promise<boolean>;
-	/** False when this turn no longer owns the conversation. */
+	/** False when this turn no longer owns the conversation. `failure` says why a blocked turn ended. */
 	finish(
 		sequence: number,
 		status: "idle" | "stopped" | "waiting" | "blocked",
+		failure?: "timeout",
 	): Promise<boolean>;
 }
 

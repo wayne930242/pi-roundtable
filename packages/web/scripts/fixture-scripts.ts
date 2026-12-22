@@ -1,6 +1,6 @@
-import { promptScope, THREADS } from "pi-roundtable";
+import { promptScope, THREADS, TurnTimeoutError } from "pi-roundtable";
 import type { TestHost } from "pi-roundtable/testing";
-import { BLOCKS_REPLY } from "./fixture-samples.ts";
+import { BLOCKS_REPLY, WIDE_REPLY } from "./fixture-samples.ts";
 
 export const sleep = (ms: number) =>
 	new Promise((resolve) => setTimeout(resolve, ms));
@@ -8,7 +8,7 @@ export const sleep = (ms: number) =>
 export type Script = (
 	request: TurnRequest,
 	signal: AbortSignal,
-) => Promise<{ ok: true; text: string }>;
+) => Promise<{ ok: true; text: string } | { ok: false; error: Error }>;
 
 type TurnProgress = import("pi-roundtable").TurnProgress;
 type TurnRequest = Parameters<
@@ -33,6 +33,24 @@ export function fixtureScripts(env: ScriptEnv): Record<string, Script> {
 
 	return {
 		blocks: async () => ({ ok: true, text: BLOCKS_REPLY }),
+		wide: async () => ({ ok: true, text: WIDE_REPLY }),
+		overtime: async () => ({
+			ok: false,
+			error: new TurnTimeoutError(
+				{
+					limit: "turn",
+					limitMs: 600_000,
+					workedMs: 600_000,
+					running: [],
+					compacting: false,
+					tools: [],
+					graceMs: 0,
+					end: "timeout",
+					unasked: true,
+				},
+				"the turn reached its time limit",
+			),
+		}),
 		approve: async (request, signal) => {
 			const result = await promptsOf(request).confirm(
 				"Run the deploy?",

@@ -12,6 +12,7 @@ import { stamp, when } from "./format.ts";
 import { listPreview } from "./list-preview.ts";
 import { translate as t } from "./messages.ts";
 import { matchesTarget, targetKey, targetOf } from "./task-view.ts";
+import { turnState } from "./task-words.ts";
 import type {
 	TaskConversation,
 	TaskHistory,
@@ -138,20 +139,13 @@ export function prepared(
 	};
 }
 
+/** The page without the steady shell knows no failed turn apart from one that asked something. */
 function state(
 	status: TaskStatusCardView["status"] | undefined,
+	steady: boolean,
 ): TaskConversation["state"] {
-	switch (status) {
-		case "running":
-		case "using-tool":
-		case "writing":
-			return "working";
-		case "waiting":
-		case "blocked":
-			return "waiting";
-		default:
-			return "paused";
-	}
+	const now = turnState(status);
+	return now === "failed" && !steady ? "waiting" : now;
 }
 
 /** Who a task that has not started is for. The steady shell calls them what every other place does. */
@@ -226,8 +220,8 @@ export function workspaceTasks(
 	timeZone: string,
 	running: ReadonlySet<string>,
 	history?: TaskHistory,
-	/** Its events say "knight", not "rule". */
-	knights = false,
+	/** For the steady shell: its events say "knight", not "rule", and a failed turn is told from a question. */
+	steady = false,
 ): WorkspaceTask[] {
 	const byName = new Map(taskDirectory(book).map((rule) => [rule.name, rule]));
 	const byId = new Map(cards.map((card) => [card.conversationId, card]));
@@ -247,7 +241,7 @@ export function workspaceTasks(
 						: undefined;
 				const activity = running.has(targetKey(session))
 					? "working"
-					: state(card?.status);
+					: state(card?.status, steady);
 				const { preview } = session;
 				const count = Math.max(
 					preview?.count ?? 0,
@@ -307,7 +301,7 @@ export function workspaceTasks(
 							version: event.version,
 							at: when(event.at, timeZone),
 							by: event.agent ? agent(event.agent).name : t("You"),
-							text: eventText(event, byName, knights),
+							text: eventText(event, byName, steady),
 						}))
 					: undefined,
 		};
@@ -321,6 +315,7 @@ export function taskMessage(
 	return {
 		id: message.id,
 		text: message.text,
+		at: message.at,
 		from:
 			message.role === "user"
 				? "you"
@@ -329,6 +324,7 @@ export function taskMessage(
 					: "knight",
 		files: message.files.map((file) => ({
 			name: file.name,
+			size: file.size,
 			href: `api/${chatPath(target)}/files/${encodeURIComponent(file.id)}`,
 		})),
 	};

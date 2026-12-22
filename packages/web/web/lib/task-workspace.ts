@@ -1,5 +1,6 @@
 import type { CharacterSpec } from "pi-roundtable/characters";
 import type { TaskWorkSource, TaskWorkView } from "../../src/api-types.ts";
+import type { TurnState } from "./task-words.ts";
 
 export interface TaskTarget {
 	taskId: string;
@@ -17,7 +18,7 @@ export interface TaskAgent {
 export interface TaskConversation extends TaskTarget {
 	agent: TaskAgent;
 	title: string;
-	state: "working" | "waiting" | "paused";
+	state: TurnState;
 	updated: string;
 	preview: string;
 	messageCount: number;
@@ -50,8 +51,9 @@ export interface WorkspaceTask {
 export interface TaskMessage {
 	id: string;
 	from: "you" | "knight" | "handoff";
-	files?: readonly { name: string; href: string }[];
+	files?: readonly { name: string; href: string; size?: number }[];
 	text: string;
+	at?: string;
 }
 
 /** Pass the target the response belongs to, not the target selected when it arrives. */

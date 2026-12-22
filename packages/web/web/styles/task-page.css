@@ -1,0 +1,500 @@
+/*
+ * A page opened from the task column: a head of one height, a row of tabs under it, and one part
+ * that scrolls. Nothing above the conversation changes its height with what is read, so an answer
+ * moves nothing.
+ */
+
+.task-workspace:has(> .task-page) {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.task-workspace .task-page {
+	width: 100%;
+	max-width: none;
+	margin: 0;
+	padding: 0;
+}
+
+/* ── Head ──────────────────────────────────────────────────────────────────────────────────────── */
+
+.page-lead {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 11px;
+	min-height: calc(64px + var(--safe-top));
+	padding: calc(10px + var(--safe-top)) 14px 6px 20px;
+}
+
+[data-phone] .page-lead {
+	padding-left: 6px;
+	gap: 8px;
+}
+
+.page-lead > :not(.lead-text) {
+	flex: none;
+}
+
+.lead-text {
+	flex: 1;
+	min-width: 0;
+}
+
+.page-lead h2,
+.lead-text small {
+	display: block;
+	margin: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.page-lead h2 {
+	font-size: 1.125rem;
+	line-height: 1.35;
+}
+
+/* Whose it is gives way to how it stands. */
+.lead-text small {
+	display: flex;
+	min-height: 1.4em;
+	color: var(--muted);
+	font: 400 var(--text-sm) / 1.4 var(--font);
+}
+
+.lead-text small > span {
+	flex: none;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: pre;
+}
+
+.lead-text small > .lead-who {
+	flex-shrink: 1;
+	min-width: 0;
+}
+
+.page-lead .icon-button {
+	width: var(--touch);
+	min-width: var(--touch);
+	height: var(--touch);
+	min-height: var(--touch);
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--muted);
+}
+
+.page-lead .icon-button:hover {
+	background: var(--surface-2);
+	color: var(--text);
+}
+
+.task-workspace .lead-act {
+	min-height: var(--touch);
+	max-width: 9rem;
+	padding: 0 16px;
+	border-radius: 12px;
+	white-space: nowrap;
+}
+
+/* ── Tabs, and the conversation that is open ───────────────────────────────────────────────────── */
+
+.page-bar {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 12px;
+	min-height: var(--touch);
+	padding: 0 14px 0 20px;
+	border-bottom: 1px solid var(--border);
+}
+
+.page-tabs {
+	display: flex;
+	flex: 1;
+	gap: 18px;
+	min-width: 0;
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+
+.page-tabs::-webkit-scrollbar {
+	display: none;
+}
+
+.task-workspace .page-tabs button,
+.task-workspace .page-switch {
+	flex: none;
+	min-height: var(--touch);
+	padding: 0 1px;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	color: var(--muted);
+	font: 400 var(--text-sm) / 1.4 var(--font);
+	white-space: nowrap;
+}
+
+.task-workspace .page-tabs button:is(:hover, [aria-current]) {
+	color: var(--text);
+}
+
+.task-workspace .page-tabs button[aria-current] {
+	box-shadow: inset 0 -2px var(--accent);
+	font-weight: 600;
+}
+
+.task-workspace .page-tabs button:focus-visible {
+	outline-offset: -2px;
+}
+
+.task-workspace .page-switch {
+	display: block;
+	flex: 0 1 auto;
+	min-width: 5.5rem;
+	max-width: 14rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.page-switch svg {
+	margin-left: 4px;
+	vertical-align: -2px;
+	transform: rotate(90deg);
+}
+
+.page-chats.task-workspace {
+	display: block;
+	height: auto;
+}
+
+/* The sheet's own title already says what the first list is. */
+.page-chats > .task-chats:first-child > h3 {
+	display: none;
+}
+
+/* ── Conversation ──────────────────────────────────────────────────────────────────────────────── */
+
+.talk {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+}
+
+/* The words start under the head and the newest ones stand at the box, however few there are. */
+.task-page[data-primary] .turns {
+	justify-content: flex-start;
+	padding-bottom: 20px;
+}
+
+.task-page .bubble {
+	max-width: 100%;
+	overflow-wrap: anywhere;
+}
+
+.task-page .bubble :is(pre, table, .table-scroll) {
+	max-width: 100%;
+}
+
+/* A table wider than the bubble scrolls in it; its words are not broken letter by letter to fit. */
+.task-page .bubble :is(th, td) {
+	overflow-wrap: normal;
+}
+
+/* A knight's own conversation keeps its place by the height of its rows, so each has its true one. */
+.work-detail .message {
+	content-visibility: visible;
+}
+
+.task-page .message[data-hit] .bubble {
+	outline: 2px solid var(--accent);
+	outline-offset: 4px;
+	border-radius: 6px;
+}
+
+.turn-tag {
+	display: block;
+	color: var(--muted);
+	font-size: var(--text-xs);
+}
+
+.talk-wait,
+.talk-empty,
+.about-none {
+	margin: 24px auto;
+	color: var(--muted);
+	text-align: center;
+}
+
+/* A read that is quick shows no word of waiting. */
+.talk-wait {
+	animation: talk-late 160ms 400ms var(--ease-out) backwards;
+}
+
+@keyframes talk-late {
+	from {
+		opacity: 0;
+	}
+}
+
+.talk-progress {
+	margin: 0 0 0 40px;
+}
+
+.talk-unsent:empty {
+	display: none;
+}
+
+.talk-foot,
+.talk-unsent,
+.talk-choice {
+	flex: none;
+	width: 100%;
+	max-width: 47rem;
+	margin: 0 auto;
+	padding: 12px 20px calc(16px + var(--safe-bottom));
+	color: var(--muted);
+	font-size: var(--text-sm);
+}
+
+.talk-foot svg {
+	vertical-align: -3px;
+}
+
+/* ── What waits for the person ─────────────────────────────────────────────────────────────────── */
+
+.task-need {
+	min-width: 0;
+	margin: 6px 0 0 40px;
+	overflow-anchor: none;
+}
+
+.need-card {
+	display: flex;
+	gap: 11px;
+	padding: 14px 16px 15px;
+	border-radius: 14px;
+	background: var(--surface);
+}
+
+.need-card > svg {
+	flex: none;
+	margin-top: 2px;
+	color: var(--accent);
+}
+
+.need-card > div {
+	flex: 1;
+	min-width: 0;
+}
+
+.need-card p {
+	margin: 2px 0 0;
+	color: var(--muted);
+}
+
+.need-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 11px;
+}
+
+.task-workspace .need-row button {
+	min-height: var(--touch);
+	border-radius: 12px;
+}
+
+[data-phone] :is(.task-need, .talk-progress) {
+	margin-left: 0;
+}
+
+/* ── Overview ──────────────────────────────────────────────────────────────────────────────────── */
+
+.task-page .task-content {
+	padding: 18px 20px calc(24px + var(--safe-bottom));
+}
+
+.task-page .task-content > * {
+	width: 100%;
+	max-width: 47rem;
+	margin-inline: auto;
+}
+
+.task-page .task-content > :first-child {
+	margin-top: 0;
+}
+
+.task-page .campaign-list {
+	padding-top: 0;
+}
+
+.task-page .about-part p {
+	margin: 0;
+	white-space: pre-wrap;
+}
+
+.about-events {
+	display: grid;
+	gap: 10px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.about-events small {
+	color: var(--muted);
+}
+
+.about-events div {
+	white-space: pre-wrap;
+}
+
+/* ── Menu ──────────────────────────────────────────────────────────────────────────────────────── */
+
+.page-menu {
+	display: grid;
+	gap: 14px;
+}
+
+.page-menu h3 {
+	margin: 0 0 2px;
+	color: var(--muted);
+	font: 400 var(--text-sm) / 1.4 var(--font);
+	letter-spacing: 0;
+}
+
+.page-menu :is(button, a) {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 12px;
+	width: 100%;
+	min-height: 48px;
+	padding: 6px 10px;
+	border: 0;
+	border-radius: 12px;
+	background: none;
+	color: var(--text);
+	font-weight: 400;
+	text-align: start;
+	text-decoration: none;
+}
+
+.page-menu :is(button, a):hover:not(:disabled) {
+	background: var(--surface-2);
+}
+
+.page-menu svg {
+	flex: none;
+	color: var(--muted);
+}
+
+.page-menu [aria-pressed="true"],
+.page-menu [aria-pressed="true"] svg {
+	color: var(--accent-ink);
+}
+
+/* ── New task ──────────────────────────────────────────────────────────────────────────────────── */
+
+.new-task {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 16px;
+}
+
+.new-task > label,
+.new-who {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 6px;
+	color: var(--muted);
+	font-size: var(--text-sm);
+}
+
+.new-task input {
+	min-height: 48px;
+	border-radius: 12px;
+	background: var(--bg);
+	color: var(--text);
+	font-size: 1rem;
+}
+
+.new-who > div {
+	display: flex;
+	gap: 7px;
+	padding: 3px 2px 6px;
+	overflow-x: auto;
+	scrollbar-width: thin;
+}
+
+.new-who [role="radio"] {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 5px;
+	width: 80px;
+	padding: 8px 4px;
+	border: 0;
+	border-radius: 12px;
+	background: none;
+	color: var(--muted);
+	font: 400 var(--text-sm) / 1.3 var(--font);
+	overflow-wrap: anywhere;
+}
+
+.new-who [aria-checked="true"] {
+	background: var(--surface-2);
+	box-shadow: inset 0 0 0 1.5px var(--accent);
+	color: var(--text);
+}
+
+.new-task [role="alert"] {
+	margin: 0;
+	color: var(--danger);
+}
+
+.new-acts {
+	display: flex;
+	gap: 9px;
+}
+
+.new-acts button {
+	flex: 1;
+	min-height: 48px;
+	border-radius: 12px;
+}
+
+.new-other {
+	display: grid;
+	justify-items: center;
+	gap: 6px;
+}
+
+.new-other > button {
+	min-height: var(--touch);
+	gap: 6px;
+	color: var(--muted);
+}
+
+@media (max-width: 359px) {
+	.page-tabs {
+		gap: 14px;
+	}
+
+	.task-workspace .lead-act {
+		padding: 0 11px;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.talk-wait {
+		animation: none;
+	}
+}

@@ -16,13 +16,9 @@ import {
 	taskMemory,
 	useWorkVisit,
 } from "../lib/work-return.ts";
+import { CampaignMenu } from "./campaign-head.tsx";
 import { CampaignHint } from "./campaign-hint.tsx";
-import {
-	CampaignMenu,
-	type CampaignProps,
-	Closing,
-	useKnight,
-} from "./campaign-history.tsx";
+import { type CampaignProps, Closing, useKnight } from "./campaign-history.tsx";
 import { TextArea } from "./fields.tsx";
 import { Icon } from "./icons.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";

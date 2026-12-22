@@ -12,11 +12,11 @@ import type { Opening } from "./draft-admission.ts";
 import { witnessEarlierCampaign, workerProgress } from "./draft-progress.ts";
 import {
 	type LedgerTask,
-	type TaskChange,
 	TaskLedgerError,
 	type TaskLedgerView,
 	type TaskSummary,
 } from "./ledger.ts";
+import type { TaskChange } from "./ledger-port.ts";
 import { currentSession, detail, type TaskRow, visible } from "./reads.ts";
 import { checkTiming, type ScheduledOpening } from "./standing-dispatch.ts";
 import { standingBrief, standingReview } from "./standing-review.ts";

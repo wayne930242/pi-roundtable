@@ -21,7 +21,7 @@ import {
 	taskBinding,
 	taskScope,
 } from "./approval-origins.ts";
-import type { TaskLedger } from "./ledger.ts";
+import type { TaskLedger } from "./ledger-port.ts";
 
 /** A surface can narrow, never replace, the task manager's grant. Recheck the
  * actual session and any required work-source access in the given transaction. */

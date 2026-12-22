@@ -206,7 +206,7 @@ test("a link to a conversation of a finished task opens it, though the column re
 		},
 		{ path: "/app/tasks/chat%3AOld%20notes" },
 	);
-	expect(text(await f.shown(".task-heading"))).toContain("Old notes");
+	expect(text(await f.shown(".page-lead"))).toContain("Old notes");
 });
 
 test("a list that cannot be read says so and keeps the rows it had", async () => {
@@ -489,7 +489,7 @@ test("a conversation read from the column is read", async () => {
 					: answer(path, query),
 		});
 		await f.page.click(await f.shown(".task-row", "Quill"));
-		await f.shown(".work-message");
+		await f.shown(".work-detail .message");
 		await f.page.act(() => Bun.sleep(40));
 		expect(f.sent).toContainEqual({
 			type: "read",
@@ -504,7 +504,7 @@ test("a conversation read from the column is read", async () => {
 test("a task nobody has started names its knight, not a rule", async () => {
 	await boot({ tasks: [aTask("Fold the maps", 1)] });
 	await f.page.click(await f.shown(".task-row", "Fold the maps"));
-	const heading = await f.shown(".task-heading");
-	expect(text(heading)).toContain("Knight: Blue pencil");
+	const lead = await f.shown(".page-lead", "Blue pencil · Not started");
+	expect(text(lead)).toContain("Fold the maps");
 	expect(text(await f.shown(".task-detail"))).not.toContain("Rule:");
 });

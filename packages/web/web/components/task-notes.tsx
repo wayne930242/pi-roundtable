@@ -20,7 +20,7 @@ export function TaskTop(props: ComponentProps<typeof OverviewTabs>) {
 }
 
 /** The notes of a task, each a way to its paper: the one it was made from, and those made from it. */
-function TaskNotes({ task, made }: { task: string; made: string }) {
+export function TaskNotes({ task, made }: { task: string; made: string }) {
 	installPocketStyle();
 	const book = usePocket();
 	useEffect(() => {
@@ -48,7 +48,15 @@ function TaskNotes({ task, made }: { task: string; made: string }) {
 }
 
 /** The task menu's way to a note of its own. */
-export function NoteFromTask({ task, done }: { task: string; done(): void }) {
+export function NoteFromTask({
+	task,
+	done,
+	icon,
+}: {
+	task: string;
+	done(): void;
+	icon?: boolean;
+}) {
 	const book = usePocket();
 	const [requestId] = useState(() => crypto.randomUUID());
 	const [busy, setBusy] = useState(false);
@@ -56,7 +64,7 @@ export function NoteFromTask({ task, done }: { task: string; done(): void }) {
 	return (
 		<button
 			type="button"
-			className="secondary"
+			className={icon ? undefined : "secondary"}
 			disabled={busy}
 			onClick={() => {
 				setBusy(true);
@@ -75,6 +83,7 @@ export function NoteFromTask({ task, done }: { task: string; done(): void }) {
 				);
 			}}
 		>
+			{icon && <Icon name="paper" size={20} />}
 			{t("Make it a note")}
 		</button>
 	);

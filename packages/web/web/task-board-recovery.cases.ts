@@ -11,7 +11,7 @@ export function recoveryCases(fixture: () => BoardFixture) {
 		setBook([task({ sessions: [{ ...link("B"), agent: "different" }] })]);
 		await boot("B");
 		expect(page.container.textContent).toContain("Task unavailable.");
-		expect(button("Start knight")).toBeNull();
+		expect(button("Start")).toBeNull();
 		expect(field()).toBeNull();
 		expect(gets.some((url) => url.includes("/history?"))).toBe(false);
 	});
@@ -28,6 +28,7 @@ export function recoveryCases(fixture: () => BoardFixture) {
 			setRead,
 			task,
 			type,
+			button,
 		} = fixture();
 		const first = link("first");
 		setBook([task({ sessions: [first, link("latest")] })]);
@@ -45,7 +46,10 @@ export function recoveryCases(fixture: () => BoardFixture) {
 			url === "api/tasks/status" ? json({ cards: [card] }) : undefined,
 		);
 		await boot("first");
-		expect(field()).toBeNull();
+		// Words can be written while the knight works, and are not sent into its turn.
+		await type("Later");
+		expect(button("Send")?.disabled).toBe(true);
+		await type("");
 		card.status = "stopped";
 		card.readOnly = true;
 		card.revision++;
@@ -58,7 +62,7 @@ export function recoveryCases(fixture: () => BoardFixture) {
 		expect(posts).toEqual([]);
 		setPost(() => json({ session: first, version: 5, status: "answered" }));
 		await type("Continue here");
-		await click("Wake and send");
+		await click("Send");
 		expect(posts).toEqual([
 			{
 				path: "api/tasks/brief/sessions/first/send",
@@ -78,7 +82,7 @@ export function recoveryCases(fixture: () => BoardFixture) {
 		const late = Promise.withResolvers<Response>();
 		setPost(() => late.promise);
 		await boot("task:brief");
-		await click("Start knight");
+		await click("Start");
 		setBook([]);
 		await page.act(() => ready("another"));
 		await page.act(() =>
@@ -126,17 +130,16 @@ export function recoveryCases(fixture: () => BoardFixture) {
 		const { page, boot, type, switchLogin, find, click, posts } = fixture();
 		await boot();
 		await click("New task");
-		await click("Blank task");
-		await type("Private title", "dialog textarea");
-		const form = find("dialog[open] .task-rule-sheet");
-		expect(form?.querySelector("textarea")?.value).toBe("Private title");
+		await type("Private title", "dialog input");
+		const form = find("dialog[open] .new-task");
+		expect(form?.querySelector("input")?.value).toBe("Private title");
 		switchLogin("another");
-		await click("Create");
+		await click("Keep for later");
 		expect(posts).toHaveLength(0);
 		expect(form?.isConnected).toBe(false);
-		expect(
-			find("dialog[open], .task-rule-sheet, .task-workspace") !== null,
-		).toBe(false);
+		expect(find("dialog[open], .new-task, .task-workspace") !== null).toBe(
+			false,
+		);
 		expect(page.container.textContent).toContain("Task unavailable.");
 	});
 	test("another tab changes the login before search, without a new ready frame", async () => {
@@ -177,7 +180,7 @@ export function recoveryCases(fixture: () => BoardFixture) {
 			});
 			await boot("task:brief");
 			await type("Not the handoff");
-			await click(outcome === "start" ? "Start knight" : "Send");
+			await click(outcome === "start" ? "Start" : "Send");
 			expect(field()?.value).toBe("");
 			await go();
 			await go("new");
@@ -300,9 +303,9 @@ export function recoveryCases(fixture: () => BoardFixture) {
 				await boot("previous");
 				expect(field()).toBeNull();
 				await click("Current assignment");
-				expect(find(".task-history")).toBeNull();
+				expect(find(".turns .message")).toBeNull();
 				expect(field()?.value).toBe("");
-				expect(find(".task-start")?.textContent).toBe("Start knight");
+				expect(find(".page-lead .lead-act")?.textContent).toBe("Start");
 				expect(posts).toEqual([]);
 			} finally {
 				window.innerWidth = prior;
@@ -330,10 +333,10 @@ export function recoveryCases(fixture: () => BoardFixture) {
 			});
 			await boot("B");
 			await type("Did it arrive?");
-			await click(outcome === "resume" ? "Reopen and send" : "Wake and send");
+			await click("Send");
 			expect(posts).toHaveLength(1);
 			expect(field()?.value).toBe("Did it arrive?");
-			expect(find('.task-footer [role="alert"]')?.textContent).toContain(
+			expect(find('.composer [role="alert"]')?.textContent).toContain(
 				"Check the conversation",
 			);
 		});
@@ -345,39 +348,42 @@ export function recoveryCases(fixture: () => BoardFixture) {
 		});
 		await boot();
 		await click("New task");
-		await click("Blank task");
-		await type("One task", "dialog textarea");
-		await click("Create");
+		await type("One task", "dialog input");
+		await click("Keep for later");
 		expect(posts).toHaveLength(1);
 		expect(find('dialog [role="alert"]')?.textContent).toContain(
 			"Check the task list",
 		);
 	});
-	test("an invalidation during a delayed second page still publishes that history and catches up", async () => {
+	test("an invalidation during a delayed read still publishes that history and catches up", async () => {
 		const { page, boot, changed, setRead, link, message, find, field } =
 			fixture();
 		const late = Promise.withResolvers<Response>();
 		const later = Promise.withResolvers<Response>();
 		const session = link("B");
-		let pages = 0;
+		let reads = 0;
 		setRead((url) => {
 			if (!url.includes("/B/history?")) return;
-			if (url.includes("after="))
-				return ++pages === 1 ? late.promise : later.promise;
-			return json({ session, messages: [message("First")], next: "cursor" });
+			reads++;
+			if (reads === 1) return json({ session, messages: [message("First")] });
+			return reads === 2 ? late.promise : later.promise;
 		});
 		await boot("B");
 		await changed();
 		await changed();
 		await page.act(() =>
-			late.resolve(json({ session, messages: [message("Second")] })),
+			late.resolve(
+				json({ session, messages: [message("First"), message("Second")] }),
+			),
 		);
-		expect(find(".task-history")?.textContent).toContain("Second");
+		expect(find(".turns")?.textContent).toContain("Second");
 		expect(field()).not.toBeNull();
 		await page.act(() =>
-			later.resolve(json({ session, messages: [message("Updated")] })),
+			later.resolve(
+				json({ session, messages: [message("Second"), message("Updated")] }),
+			),
 		);
-		expect(find(".task-history")?.textContent).toContain("Updated");
+		expect(find(".turns")?.textContent).toContain("Updated");
 	});
 	test("a list started before creation cannot drop the new task or its open draft", async () => {
 		const {
@@ -409,14 +415,14 @@ export function recoveryCases(fixture: () => BoardFixture) {
 		await changed();
 		expect(lists).toBe(1);
 		await click("New task");
-		await click("Blank task");
-		await type(entry.title, "dialog textarea");
-		await click("Create");
+		await type(entry.title, "dialog input");
+		await click("Keep for later");
+		await page.click(find(".column-row"));
 		await click("Task actions");
 		await click("Edit task");
 		await type("Keep this edit", "dialog input");
 		const checkDraft = () => {
-			expect(find(".task-heading h2")?.textContent).toBe(entry.title);
+			expect(find(".page-lead h2")?.textContent).toBe(entry.title);
 			expect((find("dialog input") as HTMLInputElement | null)?.value).toBe(
 				"Keep this edit",
 			);
@@ -446,5 +452,26 @@ export function recoveryCases(fixture: () => BoardFixture) {
 		expect((find("dialog input") as HTMLInputElement | null)?.value).toBe(
 			"Do not close",
 		);
+	});
+	test("a refused metadata update keeps its fields through a newer revision", async () => {
+		const { boot, click, type, page, posts, setPost, setBook, task } =
+			fixture();
+		await boot("B");
+		await click("Task actions");
+		await click("Edit task");
+		await type("Keep this", "dialog input");
+		setPost(() => {
+			setBook([task({ version: 8 })]);
+			return json({}, 409);
+		});
+		await click("Save");
+		expect(
+			page.container.querySelector<HTMLInputElement>("dialog input")?.value,
+		).toBe("Keep this");
+		expect(posts).toHaveLength(1);
+		setPost(() => json(task({ version: 9, title: "Keep this" })));
+		await click("Save");
+		expect(posts.at(-1)?.body.version).toBe(8);
+		expect(page.container.textContent).toContain("Keep this");
 	});
 }

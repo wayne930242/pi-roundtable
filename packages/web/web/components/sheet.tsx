@@ -7,6 +7,7 @@ import {
 } from "react";
 import { translate as t } from "../lib/messages.ts";
 import { reducedMotion } from "../lib/motion.ts";
+import { usePane } from "../lib/pane.ts";
 import { Icon } from "./icons.tsx";
 
 /** How far a drag must go, or how fast it must be, to dismiss the sheet. */
@@ -21,6 +22,7 @@ const compact = () =>
  * A modal that rises from the bottom edge on a phone, where it can be dragged down to dismiss, and
  * sits in the middle of the screen elsewhere. It is the browser's own `<dialog>`, so focus stays
  * inside it and Escape closes it; the opening and closing are animated on `transform` and `opacity`.
+ * A sheet of a kept page closes as that page goes out of view, where it would hold the whole window.
  */
 export function Sheet(props: {
 	open: boolean;
@@ -44,15 +46,23 @@ export function Sheet(props: {
 		undefined,
 	);
 	const { open, onClose } = props;
+	const pane = usePane();
 	const restoreFocus = useRef(props.restoreFocus);
 	restoreFocus.current = props.restoreFocus;
 	const closing = useRef(false);
 	/** The parent closed it already, so the closing animation reports nothing back. */
 	const quiet = useRef(false);
+	const leaving = useRef<ReturnType<typeof setTimeout>>(undefined);
+	/** This component closed the dialog, so the browser's `close` event, which comes later, is no news. */
+	const own = useRef(false);
 
 	const finish = useCallback(() => {
+		clearTimeout(leaving.current);
 		const dialog = ref.current;
-		if (dialog?.open) dialog.close();
+		if (dialog?.open) {
+			own.current = true;
+			dialog.close();
+		}
 		restoreFocus.current?.()?.focus();
 		closing.current = false;
 		if (quiet.current) quiet.current = false;
@@ -70,13 +80,14 @@ export function Sheet(props: {
 		}
 		dialog.dataset.state = "closing";
 		dialog.style.removeProperty("transform");
-		setTimeout(finish, CLOSE_MS);
+		leaving.current = setTimeout(finish, CLOSE_MS);
 	}, [finish, props.immediate]);
 
 	useEffect(() => {
 		const dialog = ref.current;
 		if (!dialog) return;
-		if (open && !dialog.open) {
+		const show = () => {
+			if (dialog.open || pane?.shown === false) return;
 			dialog.dataset.state = "opening";
 			dialog.showModal();
 			// The next frame lets the opening state paint, so the change to `open` animates.
@@ -85,13 +96,20 @@ export function Sheet(props: {
 					dialog.dataset.state = "open";
 				}),
 			);
-		}
+		};
+		if (open) show();
 		// Closed from outside, for instance after Confirm: it still slides away rather than vanishing.
 		if (!open && dialog.open && !closing.current) {
 			quiet.current = true;
 			dismiss();
 		}
-	}, [open, dismiss]);
+		// An owner that keeps it open, as while it saves, has it back with the page.
+		return pane?.subscribe(() => {
+			if (!pane.shown) {
+				if (dialog.open) finish();
+			} else if (open) show();
+		});
+	}, [open, dismiss, finish, pane]);
 
 	const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
 		if (!compact()) return;
@@ -157,7 +175,8 @@ export function Sheet(props: {
 			}}
 			onClose={(event) => {
 				if (event.target !== event.currentTarget) return;
-				if (!closing.current) onClose();
+				if (own.current) own.current = false;
+				else if (!closing.current) onClose();
 			}}
 		>
 			<div

@@ -248,7 +248,11 @@ export type TaskWorkInput =
 			selection: { message: string; text: string };
 	  };
 
-export type TaskCreateInput = Partial<TaskFields> & { work?: TaskWorkInput };
+export type TaskCreateInput = Partial<TaskFields> & {
+	work?: TaskWorkInput;
+	/** A UUID of this request. Sent again, as after a lost answer, it returns the task it made and changes nothing of it. */
+	requestId?: string;
+};
 
 /** A session can appear in history but can never be requested by a metadata write. */
 export interface TaskUpdateInput {
@@ -320,7 +324,8 @@ export interface TaskStopView {
 	stopped: boolean;
 }
 
-/** GET …/history?after=<next>&limit=25. Files download from …/files/:id under this same session. */
+/** GET …/history?after=<next>&limit=25 reads on from the oldest message; `latest=1`, then `before=<earlier>`,
+ * reads back from the newest. A page is oldest first either way. Files download from …/files/:id under this same session. */
 export interface TaskHistoryView {
 	session: TaskSessionView;
 	/** The knight is now a fixed entry and this link has no record of dispatch.
@@ -337,4 +342,6 @@ export interface TaskHistoryView {
 		files: { id: string; name: string; size: number }[];
 	}[];
 	next?: string;
+	/** There are older messages than this page, read back, has. */
+	earlier?: string;
 }

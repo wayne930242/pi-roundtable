@@ -18,11 +18,8 @@ import { toolError, toolText } from "../../shared/tool-result.ts";
 import { bindCampaignTool } from "./campaign-access.ts";
 import { type CampaignView, campaignContext } from "./campaign-context.ts";
 import type { coordinatorTodoTool } from "./coordinator-todo.ts";
-import {
-	type TaskLedger,
-	TaskLedgerError,
-	type TaskLedgerView,
-} from "./ledger.ts";
+import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
+import type { TaskLedger } from "./ledger-port.ts";
 import {
 	current,
 	type entryCreator,

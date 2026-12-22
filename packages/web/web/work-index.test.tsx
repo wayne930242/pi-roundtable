@@ -396,10 +396,15 @@ async function clickText(selector: string, text: string) {
 		) ?? null,
 	);
 }
+/** A knight's conversation as the kept page draws it, and as the page of another shell does. */
+export const TALK = ".task-detail .room-scroll, .task-content";
+export const ROW = ".task-detail .message, .work-message";
+export const BOX = ".task-detail .composer textarea, .task-composer textarea";
+export const SEND = ".task-detail .composer button, .task-composer button";
 const openSource = async () => {
 	await shown(".task-index .task-row");
 	await clickText(".task-index", scribe.displayName);
-	await shown(".task-content [data-mid='42']");
+	await shown(".task-detail [data-mid='42']");
 };
 
 const fixture = () => ({
@@ -505,8 +510,8 @@ test("a refused resume is read again, not replayed, and a now historical segment
 			});
 	});
 	await openSource();
-	await type(".task-composer textarea", "Still there?");
-	const send = await shown(".task-composer button");
+	await type(BOX, "Still there?");
+	const send = await shown(SEND);
 	await page.click(send);
 	await page.click(send);
 	expect(posts).toEqual([
@@ -523,7 +528,7 @@ test("a refused resume is read again, not replayed, and a now historical segment
 	await page.act(() => result.resolve(json({}, 404)));
 	expect((await shown('[data-mid="43"]')).textContent).toContain("Cancelled");
 	expect(page.container.textContent).toContain("Read-only");
-	expect(!!find("textarea")).toBe(false);
+	expect(!!find(BOX)).toBe(false);
 	await changed();
 	expect(posts).toHaveLength(1);
 });
@@ -535,26 +540,26 @@ test("Files returns to the exact segment with its draft; a denied read removes i
 	);
 	await openSource();
 	const href = window.location.pathname;
-	await type(".task-composer textarea", "Draft only here");
-	(await shown(".task-content")).scrollTop = 155;
+	await type(BOX, "Draft only here");
+	(await shown(TALK)).scrollTop = 155;
 	await page.act(() => navigate("workspace"));
 	await shown(".ws-page");
 	const back = await shown(".work-back");
 	expect(back.getAttribute("href")).toBe(href);
 	expect(JSON.stringify(window.history.state)).not.toContain("Draft only here");
 	await page.click(back);
-	expect(
-		((await shown(".task-composer textarea")) as HTMLTextAreaElement).value,
-	).toBe("Draft only here");
-	expect((await shown(".task-content")).scrollTop).toBe(155);
+	expect(((await shown(BOX)) as HTMLTextAreaElement).value).toBe(
+		"Draft only here",
+	);
+	expect((await shown(TALK)).scrollTop).toBe(155);
 	denied = true;
 	await changed();
 	expect(page.container.textContent).not.toContain(reply.text);
-	expect(page.container.querySelectorAll(".task-composer")).toHaveLength(0);
+	expect(page.container.querySelectorAll(BOX)).toHaveLength(0);
 	denied = false;
 	await page.act(() => navigate("tasks"));
 	await openSource();
-	expect((find("textarea") as HTMLTextAreaElement).value).toBe("");
+	expect((find(BOX) as HTMLTextAreaElement).value).toBe("");
 });
 
 test("archive hits and dismissed children retain the exact parent, not a newer namesake", async () => {
@@ -607,7 +612,7 @@ test("archive hits and dismissed children retain the exact parent, not a newer n
 	await clickText(".task-index", "Archived notebook");
 	expect((await shown(".task-content")).textContent).toContain("Archived ink");
 	expect(find(".task-content")?.textContent).toContain("1 file was removed");
-	expect(page.container.querySelectorAll(".task-composer")).toHaveLength(0);
+	expect(page.container.querySelectorAll(BOX)).toHaveLength(0);
 	expect(posts).toEqual([]);
 });
 
@@ -648,7 +653,7 @@ test("only a live destination shows all schedules; a receiver with no history st
 	});
 	expect((await shown(".task-index")).textContent).toContain("Waiting inbox");
 	await openSource();
-	const details = await shown(".task-content details");
+	const details = await shown(".work-schedules");
 	expect(details.textContent).toContain("Weekly report");
 	expect(details.textContent).toContain("Monthly report");
 	expect(posts).toEqual([]);

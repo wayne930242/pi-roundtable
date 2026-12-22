@@ -14,13 +14,14 @@ import {
 	inboxMigration,
 	legacyDispatchMigration,
 } from "../modules/task-ledger/inbox-schema.ts";
-import type { TaskLedger } from "../modules/task-ledger/ledger.ts";
+import type { TaskLedger } from "../modules/task-ledger/ledger-port.ts";
 import {
 	campaignAdmissionMigration,
 	campaignClosingsMigration,
 	campaignNumbersMigration,
 	campaignProgressMigration,
 	draftAdmissionMigration,
+	failuresMigration,
 	ledgerMigration,
 	requestsMigration,
 	runnersMigration,
@@ -90,6 +91,7 @@ export function taskLedger({
 			inboxMigration,
 			legacyDispatchMigration,
 			inboxDispatchedMigration,
+			failuresMigration,
 		],
 		requires: autoArchive ? [AGENTS, IDENTITY, SCHEDULES] : [AGENTS, IDENTITY],
 		provides: [TASK_LEDGER],

@@ -1,8 +1,5 @@
-import {
-	type TaskChange,
-	TaskLedgerError,
-	type TaskSummary,
-} from "./ledger.ts";
+import { TaskLedgerError, type TaskSummary } from "./ledger.ts";
+import type { TaskChange } from "./ledger-port.ts";
 
 type Status = TaskSummary["status"];
 interface Rule {

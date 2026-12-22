@@ -4,6 +4,7 @@ import { translate as t } from "./messages.ts";
 import type { PocketBook } from "./pocket-book.ts";
 import type { Paper } from "./pocket-paper.ts";
 import type { TaskView } from "./task-view.ts";
+import { strongest, turnState } from "./task-words.ts";
 import { toast } from "./toast.ts";
 
 /** The colours a paper comes in. */
@@ -95,21 +96,33 @@ export function save(
 	book.flush(id);
 }
 
+/** The cards of the task as it is given now; one of a knight who had it before says nothing of it. */
+const ownCards = (
+	{ id }: PocketTask,
+	cards: readonly TaskStatusCardView[],
+): TaskStatusCardView[] =>
+	cards.filter((card) => card.taskId === id && card.status !== "reassigned");
+
+/** The conversation of a note's task that waits for the person, or stopped by an error. */
+export function askingCard(
+	task: PocketTask,
+	cards: readonly TaskStatusCardView[],
+): TaskStatusCardView | undefined {
+	const state = taskState(task, cards);
+	return state === "waiting" || state === "failed"
+		? ownCards(task, cards).findLast((card) => turnState(card.status) === state)
+		: undefined;
+}
+
 /** Where a note's task stands, by the live cards of its conversations: without one no knight has begun. */
 export function taskState(
 	task: PocketTask,
 	cards: readonly TaskStatusCardView[],
 ): TaskView["state"] {
 	if (task.status !== "open") return task.status;
-	const own = cards.filter((card) => card.taskId === task.id);
-	if (own.some(({ status }) => status === "waiting" || status === "blocked"))
-		return "waiting";
-	if (
-		own.some(({ status }) =>
-			["running", "using-tool", "writing"].includes(status),
-		)
-	)
-		return "working";
+	const own = ownCards(task, cards);
+	const now = strongest(own.map(({ status }) => turnState(status)));
+	if (now !== "paused") return now;
 	if (own.length) return "paused";
 	return task.assignee ? "ready" : "unassigned";
 }

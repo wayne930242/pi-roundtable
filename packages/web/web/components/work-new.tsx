@@ -101,7 +101,7 @@ function Blank({
 
 /** Keep interrupted work behind an explicit choice, separate from starting fresh.
  * A pending first send can still migrate to its real task while this list is open. */
-function Interrupted({
+export function Interrupted({
 	board,
 	flow,
 	show,

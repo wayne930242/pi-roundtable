@@ -293,52 +293,52 @@ test("a coordinator draft and reading position survive nested Files and another 
 
 test("the selected task conversation keeps its draft and position on browser Back and in-page return", async () => {
 	await boot(`tasks/${encodeURIComponent(first.conversationId)}`, false, 1280);
-	await shown(".task-content", `Page ${first.conversationId}`);
+	await shown(".turns", `Page ${first.conversationId}`);
 	await writeDraft();
-	(await shown(".task-content")).scrollTop = 213;
+	(await shown('[data-pane="board"] .room-scroll')).scrollTop = 213;
 	await go("workspace");
 	await shown(".ws-page");
 	await page.act(() => window.history.back());
-	await shown(".task-content", `Page ${first.conversationId}`);
+	await shown(".turns", `Page ${first.conversationId}`);
 	expect(((await shown("textarea")) as HTMLTextAreaElement).value).toBe(draft);
-	expect((await shown(".task-content")).scrollTop).toBe(213);
+	expect((await shown('[data-pane="board"] .room-scroll')).scrollTop).toBe(213);
 	await go("workspace", file);
 	await shown(".ws-file-title");
 	await backTo(task.title, hrefFor("tasks", first.conversationId));
-	await shown(".task-content", `Page ${first.conversationId}`);
+	await shown(".turns", `Page ${first.conversationId}`);
 	expect(((await shown("textarea")) as HTMLTextAreaElement).value).toBe(draft);
 });
 
 test("hash routing returns to the exact read-only history, not the latest assignment", async () => {
 	await boot("tasks/history", true);
-	await shown(".task-content", "Page history");
-	(await shown(".task-content")).scrollTop = 142;
+	await shown(".turns", "Page history");
+	(await shown('[data-pane="board"] .room-scroll')).scrollTop = 142;
 	await go("workspace");
 	await shown(".ws-page");
 	await go("workspace", file);
 	await shown(".ws-file-title");
 	await backTo(task.title, "#/tasks/history");
-	await shown(".task-content", "Page history");
-	expect((await shown(".task-content")).scrollTop).toBe(142);
+	await shown(".turns", "Page history");
+	expect((await shown('[data-pane="board"] .room-scroll')).scrollTop).toBe(142);
 	expect(!!find("textarea")).toBe(false);
 });
 
 test("return authorization uses the direct GET even if the task left the first page", async () => {
 	await boot("tasks/history");
-	await shown(".task-content", "Page history");
+	await shown(".turns", "Page history");
 	reads.length = 0;
 	nextPage = true;
 	await go("workspace", file);
 	await shown(".topbar .back-link", task.title);
 	expect(reads).toEqual(["api/tasks/copy"]);
 	await backTo(task.title, hrefFor("tasks", "history"));
-	await shown(".task-content", "Page history");
+	await shown(".turns", "Page history");
 	expect(!!find("textarea")).toBe(false);
 });
 
 test("a task-only link returns to the conversation that was actually open", async () => {
 	await boot("tasks/task%3Acopy");
-	await shown(".task-content", "Page last");
+	await shown(".turns", "Page last");
 	await go("workspace");
 	await shown(".ws-page");
 	book = {
@@ -346,7 +346,7 @@ test("a task-only link returns to the conversation that was actually open", asyn
 		sessions: [...task.sessions, { ...last, conversationId: "newer" }],
 	};
 	await backTo(task.title, hrefFor("tasks", last.conversationId));
-	await shown(".task-content", "Page last");
+	await shown(".turns", "Page last");
 });
 
 test("losing a listed room while in Files cannot reveal its retained view or draft on Back", async () => {
@@ -377,7 +377,7 @@ test("a room source keeps only its numeric message and survives a second trip to
 	await go("workspace");
 	await shown(".ws-page");
 	await go("tasks", "history");
-	await shown(".task-content", "Page history");
+	await shown(".turns", "Page history");
 	await go("workspace");
 	await shown(".topbar .back-link", task.title);
 	await page.act(() => window.history.go(-2));
@@ -412,7 +412,7 @@ test("old list and table bookmarks offer the task board", async () => {
 
 test("an unsaved file blocks both the return link and browser Back", async () => {
 	await boot("tasks/last");
-	await shown(".task-content", "Page last");
+	await shown(".turns", "Page last");
 	await go("workspace", file);
 	await shown(".ws-file-title");
 	const { EditorView } = await import("@codemirror/view");
@@ -442,17 +442,17 @@ test("an unsaved file blocks both the return link and browser Back", async () =>
 	expect(editor.state.doc.toString()).toBe("Edited Hello");
 	await page.act(() => window.history.back());
 	await answer("Discard");
-	await shown(".task-content", "Page last");
+	await shown(".turns", "Page last");
 });
 
 test("a handoff sheet keeps unsaved text on same-owner reconnect but not on viewer switch", async () => {
 	await boot("tasks/last");
-	await shown(".task-content", "Page last");
+	await shown(".turns", "Page last");
 	await page.click(await shown('[aria-label="Task actions"]'));
-	const dialog = await shown("dialog[open]", "Assign rule");
+	const dialog = await shown("dialog[open]", "Assign knight");
 	await page.click(
 		[...dialog.querySelectorAll("button")].find(
-			(button) => button.textContent === "Assign rule",
+			(button) => button.textContent === "Assign knight",
 		) ?? null,
 	);
 	const selector = "dialog[open] textarea";
@@ -466,7 +466,7 @@ test("a handoff sheet keeps unsaved text on same-owner reconnect but not on view
 
 test("reconnect hides the old title until reauthorized; a later denial removes the target", async () => {
 	await boot("tasks/last");
-	await shown(".task-content", "Page last");
+	await shown(".turns", "Page last");
 	await writeDraft();
 	await go("workspace");
 	await shown(".topbar .back-link", task.title);

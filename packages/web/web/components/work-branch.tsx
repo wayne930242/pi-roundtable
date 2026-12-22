@@ -28,7 +28,7 @@ export function BranchText({
 
 /** Never infer Markdown from rendered text. A transformed or multi-message
  * range isn't a proof; the original-text switch gives a literal selection. */
-function picked(button: HTMLButtonElement, messages: readonly Message[]) {
+export function picked(button: HTMLElement, messages: readonly Message[]) {
 	const selection = window.getSelection();
 	if (selection?.rangeCount !== 1 || selection.isCollapsed) return;
 	const range = selection.getRangeAt(0);
@@ -72,48 +72,79 @@ export function OriginalText({
 	);
 }
 
-export function BranchTools({
-	source,
-	title,
-	draftKey,
-	forget,
-	messages,
-	raw,
-	toggle,
-	labeled,
-}: {
-	labeled?: boolean;
+interface BranchSource {
 	source: Branch["source"];
 	title: string;
 	draftKey: string;
 	forget?(): void;
 	messages: readonly Message[];
-	raw: boolean;
-	toggle(): void;
-}) {
+	/** Older messages than these are not read yet, so a passage missing here is not known to be gone. */
+	partial?: boolean;
+}
+
+/** The form of a branch from one conversation: what opens it, with the passage it takes along, and the form. */
+export function useBranch({
+	source,
+	title,
+	draftKey,
+	forget,
+	messages,
+	partial,
+}: BranchSource) {
 	const ctx = useHandoff();
 	const board = useWorkVisit()?.memory.board;
 	const [open, setOpen] = useState<Branch>();
-	const captured = useRef<Branch["selection"]>(undefined);
 	const cached = board?.handoffs.get(draftKey);
 	const selection = cached?.selection ?? open?.selection;
 	const lost =
 		!!selection &&
-		!messages.some(
-			(m) => m.id === selection.message && m.text.includes(selection.text),
-		);
+		!messages.some((m) =>
+			m.id === selection.message ? m.text.includes(selection.text) : false,
+		) &&
+		!(partial && !messages.some((m) => m.id === selection.message));
 	useLayoutEffect(() => {
 		if (!lost) return;
 		board?.handoffs.delete(draftKey);
 		setOpen(undefined);
 	}, [lost, draftKey, board]);
-	if (!ctx || !board) return null;
-	const label = t("Create branch task");
+	if (!ctx || !board) return;
 	const close = () => {
 		if (ctx.writes.busy.has("create")) return;
 		board.handoffs.delete(draftKey);
 		setOpen(undefined);
 	};
+	return {
+		open: (picked: Branch["selection"]) =>
+			setOpen({
+				key: draftKey,
+				forget,
+				source,
+				title,
+				selection: cached ? cached.selection : picked,
+			}),
+		form: open && !lost && (
+			<Sheet title={t("Create branch task")} open onClose={close}>
+				<HandoffEditor branch={open} onClose={close} />
+			</Sheet>
+		),
+	};
+}
+
+export function BranchTools({
+	raw,
+	toggle,
+	labeled,
+	...branch
+}: Omit<BranchSource, "partial"> & {
+	labeled?: boolean;
+	raw: boolean;
+	toggle(): void;
+}) {
+	const { messages } = branch;
+	const captured = useRef<Branch["selection"]>(undefined);
+	const form = useBranch(branch);
+	if (!form) return null;
+	const label = t("Create branch task");
 	return (
 		<>
 			{!labeled && !!messages.length && (
@@ -136,23 +167,13 @@ export function BranchTools({
 						picked(event.currentTarget, messages) ??
 						(event.detail ? captured.current : undefined);
 					captured.current = undefined;
-					setOpen({
-						key: draftKey,
-						forget,
-						source,
-						title,
-						selection: cached ? cached.selection : selection,
-					});
+					form.open(selection);
 				}}
 			>
 				<Icon name="branch" />
 				{labeled && label}
 			</button>
-			{open && !lost && (
-				<Sheet title={label} open onClose={close}>
-					<HandoffEditor branch={open} onClose={close} />
-				</Sheet>
-			)}
+			{form.form}
 		</>
 	);
 }

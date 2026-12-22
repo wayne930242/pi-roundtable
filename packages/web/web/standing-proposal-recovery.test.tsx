@@ -90,7 +90,7 @@ const get = (selector: string) =>
 	page.container.querySelector<HTMLElement>(selector);
 const button = (name: string) =>
 	[...page.container.querySelectorAll("button")].find(
-		(el) => el.textContent.trim() === name,
+		(el) => (el.getAttribute("aria-label") ?? el.textContent.trim()) === name,
 	);
 const click = (name: string) => page.click(button(name) ?? null);
 const twice = (name: string) =>
@@ -404,7 +404,6 @@ test("a prior assignment counts and previews only unfinished history across page
 	await click(confirm);
 	expect(posts[0]?.body.source).toBe("first");
 });
-
 test("another campaign’s request does not open this thread at its oldest message", async () => {
 	await boot(thread("first"));
 	expect(get(".standing-request")).toBeNull();
@@ -440,15 +439,10 @@ test("an unstarted handoff still says Not started with standing requests enabled
 	task = { ...base, work: {}, sessions: [], standingPending: undefined };
 	proposal = undefined;
 	await boot();
+	expect(!!get(".handoff-editor")).toBe(true);
+	expect(get(".page-lead small")?.textContent).toContain("Not started");
+	await click("Task actions");
 	expect(button(request)).toBeDefined();
-	expect(get(".handoff-editor .task-heading")?.textContent).toContain(
-		"Not started",
-	);
-});
-test("the decline action’s accessible name matches its visible label", async () => {
-	await boot(thread("second"), 390);
-	const el = button(decline);
-	expect(el?.getAttribute("aria-label") ?? el?.textContent).toContain(decline);
 });
 test("the board distinguishes awaiting a coordinator from ready for the owner and never guesses on an unavailable read", async () => {
 	proposal = pending;
@@ -476,6 +470,8 @@ for (const width of [390, 1440])
 		expect(get(".standing-proposals")?.textContent).toContain(
 			"Campaign 1 is also open",
 		);
+		// Its accessible name is its label, by which `button` finds it.
+		expect(button(decline)?.textContent).toContain(decline);
 		await click(review);
 		const editor = get(".standing-editor");
 		expect(editor?.textContent).toContain(
@@ -504,7 +500,7 @@ for (const key of ["second", "task:audit"])
 			)?.set?.call(el, "Keep this draft");
 			el.dispatchEvent(new Event("input", { bubbles: true }));
 		});
-		const stale = button("Wake and send");
+		const stale = button("Send");
 		if (!stale) throw new Error("Missing send");
 		const link = sessions[1];
 		const receipt = {
@@ -534,18 +530,17 @@ for (const key of ["second", "task:audit"])
 		submit = () => json({}, 409);
 		await refresh();
 		try {
-			expect(button("Wake and send")).toBe(stale);
+			expect(button("Send")).toBe(stale);
 			await page.act(() => closing.resolve());
 			await page.click(stale);
 			expect(posts).toEqual([]);
-			expect(button("Wake and send")).toBeUndefined();
+			expect(button("Send")).toBeUndefined();
 		} finally {
 			await page.act(() => lag.resolve());
 		}
 		expect(get(".campaign-mode")).toBeTruthy();
 		expect(page.container.textContent).toContain("Keep this draft");
 	});
-
 test("a closed campaign is not presented as another transfer option", async () => {
 	closed.add("first");
 	await boot();
@@ -560,7 +555,6 @@ test("a closed campaign is not presented as another transfer option", async () =
 		"Campaign 1 keeps its own list",
 	);
 });
-
 test("an undelivered confirmation stays locked until an exact manual check, which only restores the owner’s edited form", async () => {
 	await boot();
 	await edit();
@@ -603,7 +597,7 @@ for (const action of ["refuse", "cancel"])
 	test(`manual recovery of ${action} does not replay the action or change its version`, async () => {
 		proposal = action === "refuse" ? pending : owner;
 		const name = action === "refuse" ? decline : "Cancel request";
-		await boot();
+		await boot("overview:audit");
 		await twice(name);
 		expect(button(name)?.disabled).toBe(true);
 		await twice(check);
@@ -619,13 +613,16 @@ for (const cid of [undefined, "first"])
 		proposal = undefined;
 		task = { ...base, standingPending: undefined };
 		await boot(cid && thread(cid));
+		if (!cid) await click("Task actions");
 		await twice(request);
 		expect(posts).toHaveLength(1);
 		expect(posts[0]?.body).toEqual({
 			requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
 			...(cid && { conversationId: cid }),
 		});
+		if (!cid) await click("Task actions");
 		expect(button(request)?.disabled).toBe(true);
+		if (!cid) await click("Close");
 		override = (path, query) =>
 			path === list
 				? query.has("cursor")
@@ -650,6 +647,7 @@ for (const cid of [undefined, "first"])
 test("a late initiation that appears after the check prevents a second write", async () => {
 	proposal = undefined;
 	await boot();
+	await click("Task actions");
 	await click(request);
 	await click(check);
 	proposal = owner;
@@ -686,6 +684,7 @@ test("a recovered initiation stays with its own origin and is rechecked before p
 test("a delayed second page that finds a pending owner request leaves no retry action", async () => {
 	proposal = undefined;
 	await boot();
+	await click("Task actions");
 	await click(request);
 	override = (path, query) =>
 		path === list

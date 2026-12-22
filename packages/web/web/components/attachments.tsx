@@ -186,6 +186,42 @@ export default function Attachments(props: {
 	);
 }
 
+/** The files of a message in a task's conversation, which the host serves at addresses of their own. */
+export function TaskAttachments({
+	files,
+}: {
+	files: readonly { name: string; href: string; size?: number }[];
+}) {
+	installStyle("attachments", ATTACHMENTS_CSS);
+	const label = t("Attachments ({count})", { count: files.length });
+	return (
+		<section className="attachments" aria-label={label}>
+			<div className="attachments-head">
+				<Icon name="attach" size={16} />
+				<span>{label}</span>
+			</div>
+			<ul className="files">
+				{files.map((file) => (
+					<li key={file.href}>
+						<a
+							className="file-chip"
+							href={file.href}
+							download={file.name}
+							title={file.name}
+						>
+							<Icon name="file" size={16} />
+							<span className="file-name">{file.name}</span>
+							{file.size !== undefined && (
+								<span className="file-size">{size(file.size)}</span>
+							)}
+						</a>
+					</li>
+				))}
+			</ul>
+		</section>
+	);
+}
+
 /** A bubble taller than this share of the window offers a jump to its attachments. */
 const TALL_SHARE = 0.9;
 

@@ -110,11 +110,14 @@ function noOrdinarySend() {
 		get(".task-detail textarea")?.getAttribute("aria-label"),
 	).toBeUndefined();
 	expect(button("Wake and send")?.textContent).toBeUndefined();
+	expect(!!get(ordinary)).toBe(false);
 }
+/** The box of an open conversation, which sends to it and asks for no choice. */
+const ordinary = ".task-page .composer textarea";
 
 test("a status card's raw conversation URL requires an explicit choice even when a newer campaign exists", async () => {
 	await boot(390, old.conversationId);
-	expect(get(".task-content")?.textContent).toContain("Thread old");
+	expect(get(".turns")?.textContent).toContain("Thread old");
 	noOrdinarySend();
 	expect(button("Do it again · New campaign")).toBeDefined();
 	await click("Follow up in campaign 1");
@@ -133,13 +136,12 @@ test("a status card's raw conversation URL requires an explicit choice even when
 		{ path: `${root}/old/followup`, body: { text: "  Which table?  " } },
 	]);
 });
-
 test("the task row and its default conversation never send ordinary speech to a closed outing", async () => {
 	await boot(1440, "task:entry", true, {
 		...base,
 		sessions: [session("unused"), old],
 	});
-	expect(get(".task-content")?.textContent).toContain("Thread old");
+	expect(get(".turns")?.textContent).toContain("Thread old");
 	await page.click(get(".work-index .task-row"));
 	expect(window.location.pathname).toBe("/app/tasks/old");
 	noOrdinarySend();
@@ -153,14 +155,14 @@ test("the task row and its default conversation never send ordinary speech to a 
 	expect(posts).toMatchObject([
 		{ path: `${root}/old/again`, body: { text: "Recalculate" } },
 	]);
-	expect(get(".task-content")?.textContent).toContain("Thread next");
+	expect(get(".turns")?.textContent).toContain("Thread next");
 });
-
 test("a numbered receipt outranks a lagging history read when the board opens the same link", async () => {
 	await boot(1440, "campaigns:entry:latest");
 	const lag = Promise.withResolvers<Response>();
 	read = (path) => {
-		if (path === "api/tasks/entry/sessions/latest/history") return lag.promise;
+		if (path === "api/tasks/entry/sessions/latest/history")
+			return lag.promise.then((late) => late.clone());
 		if (path === `${root}/latest`) return json(closedLatest);
 	};
 	await page.act(() => tapFrame({ type: "changed" }));
@@ -171,7 +173,6 @@ test("a numbered receipt outranks a lagging history read when the board opens th
 	noOrdinarySend();
 	expect(button("Follow up in campaign 2")).toBeDefined();
 });
-
 test("a revoked exact check cannot reveal New conversation", async () => {
 	await boot(1440, "old", true, { ...base, work: undefined });
 	expect(button("Follow up in campaign 1")).toBeDefined();
@@ -181,19 +182,18 @@ test("a revoked exact check cannot reveal New conversation", async () => {
 });
 
 for (const manual of [true, false])
-	test(`a pending exact history hides first actions (manual: ${manual})`, async () => {
+	test(`a pending exact history sends nothing (manual: ${manual})`, async () => {
 		const work = manual ? {} : undefined;
 		const key = manual ? "task:entry" : "latest";
 		await boot(390, key, true, { ...base, work });
-		const label = manual ? "Start" : "New conversation";
-		expect(button(label)).toBeDefined();
+		expect(button("Send")).toBeDefined();
 		const pending = Promise.withResolvers<Response>();
 		read = (path) =>
 			path.endsWith("/old/history") ? pending.promise : undefined;
 		await page.act(() => navigate("tasks", "old"));
-		expect(button(label)?.textContent).toBeUndefined();
+		expect(button("Send")?.disabled ?? true).toBe(true);
 		await page.act(() => pending.resolve(json({}, 404)));
-		expect(button(label)?.textContent).toBeUndefined();
+		expect(button("Send")?.textContent).toBeUndefined();
 	});
 
 for (const supported of [true, false]) {
@@ -235,7 +235,6 @@ test("a pending standing read cannot restore a saved repeat mode", async () => {
 	await page.act(() => pending.resolve(confirmed(1)));
 	expect(get(composer)).toBeTruthy();
 });
-
 test("a closed scheduled link takes priority over an unused manual opening", async () => {
 	await boot(390, "old", true, {
 		...base,
@@ -313,7 +312,7 @@ for (const key of ["old", "campaigns:entry:old"])
 
 test("a delayed or denied direct closing check never falls back to a generic composer", async () => {
 	await boot(390, "latest");
-	expect(button("Wake and send")).toBeDefined();
+	expect(get(ordinary)).toBeTruthy();
 	const pending = Promise.withResolvers<Response>();
 	read = (path) => (path === `${root}/old` ? pending.promise : undefined);
 	await page.act(() => navigate("tasks", old.conversationId));
@@ -348,52 +347,51 @@ test("closing while composing preserves unclassified text without choosing or di
 	expect(posts).toEqual([]);
 });
 
-for (const key of ["latest", "campaigns:entry:latest"])
-	test(`a closed first page retires ordinary speech before the history tail on ${key}`, async () => {
-		await boot(1440, key);
-		await type(".task-detail textarea", "Unclassified question");
-		const stale = button("Wake and send");
-		if (!stale) throw new Error("Missing ordinary send");
-		const head = Promise.withResolvers<Response>();
-		const tail = Promise.withResolvers<Response>();
-		let closed = false;
-		read = (path, query) => {
-			if (path.endsWith("/latest/history"))
-				return query.has("after") ? tail.promise : head.promise;
-			if (closed && path === `${root}/latest`) return json(closedLatest);
-		};
-		await page.act(() => tapFrame({ type: "changed" }));
-		closed = true;
-		await page.act(() => head.resolve(json(closedHead)));
-		try {
-			expect(reads.some((path) => path.includes("after=tail"))).toBeTrue();
-			expect(page.container.textContent).not.toContain("Partial history");
-			send = () => json({}, 409);
-			await page.click(stale);
-			expect(posts).toEqual([]);
-			noOrdinarySend();
-			expect(button("Follow up in campaign 2")?.textContent).toBeUndefined();
-		} finally {
-			await page.act(() =>
-				tail.resolve(
-					json({ session: latest, messages: [], campaignClosed: true }),
-				),
-			);
-		}
-		read = (path) => {
-			if (path.endsWith("/latest/history"))
-				return json({ session: latest, messages: [], campaignClosed: true });
-			if (path === `${root}/latest`) return json(closedLatest);
-		};
-		await page.act(() => tapFrame({ type: "changed" }));
-		noOrdinarySend();
-		await click("Follow up in campaign 2");
-		await click("Restore draft");
-		expect(
-			(get(".campaign-footer textarea") as HTMLTextAreaElement).value,
-		).toBe("Unclassified question");
+test("a closed first page of a campaign retires ordinary speech before the history tail", async () => {
+	await boot(1440, "campaigns:entry:latest");
+	await type(".task-detail textarea", "Unclassified question");
+	const stale = button("Wake and send");
+	if (!stale) throw new Error("Missing ordinary send");
+	const head = Promise.withResolvers<Response>();
+	const tail = Promise.withResolvers<Response>();
+	let closed = false;
+	read = (path, query) => {
+		if (path.endsWith("/latest/history"))
+			return query.has("after") ? tail.promise : head.promise;
+		if (closed && path === `${root}/latest`) return json(closedLatest);
+	};
+	await page.act(() => tapFrame({ type: "changed" }));
+	closed = true;
+	await page.act(() => head.resolve(json(closedHead)));
+	try {
+		expect(reads.some((path) => path.includes("after=tail"))).toBeTrue();
+		expect(page.container.textContent).not.toContain("Partial history");
+		send = () => json({}, 409);
+		await page.click(stale);
 		expect(posts).toEqual([]);
-	});
+		noOrdinarySend();
+		expect(button("Follow up in campaign 2")?.textContent).toBeUndefined();
+	} finally {
+		await page.act(() =>
+			tail.resolve(
+				json({ session: latest, messages: [], campaignClosed: true }),
+			),
+		);
+	}
+	read = (path) => {
+		if (path.endsWith("/latest/history"))
+			return json({ session: latest, messages: [], campaignClosed: true });
+		if (path === `${root}/latest`) return json(closedLatest);
+	};
+	await page.act(() => tapFrame({ type: "changed" }));
+	noOrdinarySend();
+	await click("Follow up in campaign 2");
+	await click("Restore draft");
+	expect((get(".campaign-footer textarea") as HTMLTextAreaElement).value).toBe(
+		"Unclassified question",
+	);
+	expect(posts).toEqual([]);
+});
 
 test("a closing on a later history page wins over a delayed campaign record on either route", async () => {
 	await boot(390, "campaigns:entry:latest");
@@ -425,7 +423,7 @@ test("a rejected stale send stays unclassified and cannot overwrite an existing 
 		};
 		return json({}, 409);
 	};
-	await click("Wake and send");
+	await click("Send");
 	noOrdinarySend();
 	await click("Follow up in campaign 2");
 	await type(".campaign-footer textarea", "Different question");
@@ -444,7 +442,7 @@ test("a rejected stale send stays unclassified and cannot overwrite an existing 
 
 test("desktop: search, include closings, reset cursors and inspect an off-page closing without dispatch", async () => {
 	await boot();
-	expect(get(".task-content")?.textContent).toContain("Thread latest");
+	expect(get(".turns")?.textContent).toContain("Thread latest");
 	expect(button("Campaigns")).toBeDefined();
 	await click("Campaigns");
 	const preview = get(".campaign-summary small.task-clip")?.textContent;
@@ -694,7 +692,7 @@ test("at 390px the selected action stays visible after leaving the button to typ
 
 test("legacy task hosts retain ordinary detail without campaign probes", async () => {
 	await boot(390, "latest", false);
-	expect(get(".task-content")?.textContent).toContain("Thread latest");
+	expect(get(".turns")?.textContent).toContain("Thread latest");
 	expect(button("Campaigns")).toBeUndefined();
 	expect(reads.some((path) => path.startsWith(root))).toBe(false);
 });

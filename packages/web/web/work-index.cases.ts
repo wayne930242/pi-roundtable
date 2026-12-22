@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { TaskDetailView } from "../src/api-types.ts";
 import { tapFrame } from "./lib/frame-taps.ts";
 import { navigate } from "./lib/router.ts";
-import type { WorkFixture } from "./work-index.test.tsx";
+import { BOX, ROW, SEND, TALK, type WorkFixture } from "./work-index.test.tsx";
 
 export function workCases(fixture: () => WorkFixture) {
 	test("fresh listings can restore a missing Files destination but not its draft", async () => {
@@ -29,7 +29,7 @@ export function workCases(fixture: () => WorkFixture) {
 			}
 		});
 		await openSource();
-		await type("textarea", "Private, do not restore");
+		await type(BOX, "Private, do not restore");
 		denied = true;
 		await page.act(() => navigate("workspace"));
 		await shown(".ws-page");
@@ -45,7 +45,7 @@ export function workCases(fixture: () => WorkFixture) {
 		expect(hits).toBeGreaterThan(0);
 		expect(find(".task-index")?.textContent).toContain(source.displayName);
 		await openSource();
-		expect((find("textarea") as HTMLTextAreaElement).value).toBe("");
+		expect((find(BOX) as HTMLTextAreaElement).value).toBe("");
 	});
 	test("a refresh started before a page denial cannot restore the segment", async () => {
 		const {
@@ -75,10 +75,10 @@ export function workCases(fixture: () => WorkFixture) {
 		await openSource();
 		refresh = true;
 		await changed();
-		await clickText(".task-content", "Load earlier messages");
+		await clickText(TALK, "Load earlier messages");
 		expect(!!find(".work-detail [role=alert]")).toBe(true);
 		await page.act(() => old.resolve(json(data)));
-		expect(!!find(".work-message, .work-detail textarea")).toBe(false);
+		expect(!!find(`${ROW}, ${BOX}`)).toBe(false);
 	});
 	test("a missing Files destination leaves another segment draft intact", async () => {
 		const {
@@ -122,17 +122,17 @@ export function workCases(fixture: () => WorkFixture) {
 						});
 		});
 		await openSource();
-		await type("textarea", "First still authorized");
+		await type(BOX, "First still authorized");
 		await clickText(".task-index", next.displayName);
 		await shown('[data-mid="55"]');
-		await type("textarea", "Second denied");
+		await type(BOX, "Second denied");
 		denied = true;
 		await page.act(() => navigate("workspace"));
 		await shown(".ws-page");
 		expect((await shown(".work-back")).getAttribute("href")).toBe("/app/");
 		await page.act(() => navigate("tasks"));
 		await openSource();
-		expect((find("textarea") as HTMLTextAreaElement).value).toBe(
+		expect((find(BOX) as HTMLTextAreaElement).value).toBe(
 			"First still authorized",
 		);
 	});
@@ -169,8 +169,8 @@ export function workCases(fixture: () => WorkFixture) {
 		await shown(".task-row");
 		await clickText(".task-index", source.displayName);
 		await shown('[data-mid="140"]');
-		expect(find(".work-message")?.dataset.mid).toBe("91");
-		(await shown(".task-content")).scrollTop = 175;
+		expect(find(ROW)?.dataset.mid).toBe("91");
+		(await shown(TALK)).scrollTop = 175;
 		await page.act(() => navigate("workspace"));
 		await shown(".ws-page");
 		last++;
@@ -183,10 +183,10 @@ export function workCases(fixture: () => WorkFixture) {
 				await changed();
 				await shown(`[data-mid="${id}"]`);
 			}
-			expect(find(".work-message")?.dataset.mid).toBe("91");
-			expect(find(".task-content")?.scrollTop).toBe(175);
+			expect(find(ROW)?.dataset.mid).toBe("91");
+			expect(find(TALK)?.scrollTop).toBe(175);
 		}
-		await clickText(".task-content", "Load earlier messages");
+		await clickText(TALK, "Load earlier messages");
 		await shown('[data-mid="41"]');
 	});
 	for (const width of [1024, 1440]) {
@@ -291,7 +291,7 @@ export function workCases(fixture: () => WorkFixture) {
 		await clickText(".task-index", branch.title);
 		expect((await shown(".task-heading")).textContent).toContain(branch.title);
 		await page.click(await shown(".task-detail .work-origin"));
-		expect((await shown(".work-message")).textContent).toContain(reply.text);
+		expect((await shown(ROW)).textContent).toContain(reply.text);
 		expect(posts).toEqual([]);
 	});
 	test("a schedule report appears in the open current segment, not only on the next visit", async () => {
@@ -326,9 +326,7 @@ export function workCases(fixture: () => WorkFixture) {
 		await openSource();
 		reported = true;
 		await changed();
-		expect(find(".task-content")?.textContent).toContain(
-			"Second scheduled report",
-		);
+		expect(find(TALK)?.textContent).toContain("Second scheduled report");
 		expect(posts).toEqual([]);
 	});
 	test("search depth survives live refresh and Files with fresh cursors, not saved results", async () => {
@@ -359,7 +357,7 @@ export function workCases(fixture: () => WorkFixture) {
 		await type(".task-index input", "Cobalt");
 		await clickText(".task-index", "Load more");
 		await clickText(".task-index", "Page two 1");
-		await shown(".work-message");
+		await shown(ROW);
 		version++;
 		await changed();
 		expect(find(".task-index")?.textContent).toContain("Page two 2");
@@ -380,11 +378,11 @@ export function workCases(fixture: () => WorkFixture) {
 			refused && path === base ? json({}, 404) : undefined,
 		);
 		await openSource();
-		await type(".task-composer textarea", "Retained private draft");
+		await type(BOX, "Retained private draft");
 		refused = true;
 		await changed();
 		expect(page.container.textContent).not.toContain(reply.text);
-		expect(page.container.querySelectorAll(".task-composer").length).toBe(0);
+		expect(page.container.querySelectorAll(BOX).length).toBe(0);
 	});
 	test("a delayed message page cannot restore revoked content", async () => {
 		const {
@@ -409,7 +407,7 @@ export function workCases(fixture: () => WorkFixture) {
 				: json({ ...source, messages: [reply], more: true, newer: false });
 		});
 		await openSource();
-		await clickText(".task-content", "Load earlier messages");
+		await clickText(TALK, "Load earlier messages");
 		refused = true;
 		await changed();
 		await page.act(() =>
@@ -454,18 +452,18 @@ export function workCases(fixture: () => WorkFixture) {
 				});
 		});
 		await openSource();
-		await type("textarea", "First message");
-		await page.click(await shown(".task-composer button"));
+		await type(BOX, "First message");
+		await page.click(await shown(SEND));
 		expect((await shown('[data-mid="43"]')).textContent).toContain(
 			"Stored on server",
 		);
-		expect(((await shown("textarea")) as HTMLTextAreaElement).value).toBe("");
-		await type("textarea", "Pending message");
-		await page.click(await shown(".task-composer button"));
+		expect(((await shown(BOX)) as HTMLTextAreaElement).value).toBe("");
+		await type(BOX, "Pending message");
+		await page.click(await shown(SEND));
 		await ready("another");
 		await page.act(() => late.resolve(json({ ...source, message: 44 })));
 		expect(page.container.textContent).not.toContain("Stored on server");
-		expect(page.container.querySelectorAll("textarea").length).toBe(0);
+		expect(page.container.querySelectorAll(BOX).length).toBe(0);
 		expect(posts).toHaveLength(2);
 	});
 }

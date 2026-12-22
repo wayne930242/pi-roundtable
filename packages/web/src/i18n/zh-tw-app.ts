@@ -1,3 +1,4 @@
+import { ZH_TW_PAGES } from "./zh-tw-pages.ts";
 import { ZH_TW_ROWS } from "./zh-tw-rows.ts";
 
 /** The built-in zh-TW wording of the app frame, files, cards, the character creator, the composer and room rows: part of `ZH_TW`. */
@@ -261,6 +262,7 @@ export const ZH_TW_APP: Readonly<Record<string, string>> = {
 	"{count} file": "{count} 個檔案",
 	"{count} files": "{count} 個檔案",
 	// 訊息列、模式橫幅與進度
+	...ZH_TW_PAGES,
 	...ZH_TW_ROWS,
 	"Inherited from {name}": "沿用 {name} 的模式",
 	"Long-running on": "長時間執行已開啟",

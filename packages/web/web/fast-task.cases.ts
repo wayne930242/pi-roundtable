@@ -34,29 +34,28 @@ export function taskShortcutCases(
 		viewport(390);
 		await boot(undefined, config, true);
 		await page.click(find(".task-status a"));
-		expect(find(".task-toolbar .task-return")?.textContent).toContain(
-			"The guide",
+		expect(find(".page-back")?.getAttribute("aria-label")).toBe(
+			"Back to The guide",
 		);
-		expect(find(".task-heading .task-next")?.textContent).toContain(
-			"Complete task",
-		);
+		expect(find(".page-lead .lead-act")?.textContent).toBe("Complete");
 		await click("Task actions");
-		expect(find(".task-actions")?.textContent).not.toContain("Complete");
-		expect(find(".task-actions")?.textContent).toContain("Archive");
+		expect(find(".page-menu")?.textContent).not.toContain("Complete");
+		expect(find(".page-menu")?.textContent).toContain("Archive");
+		await click("Close");
 		await go();
 		await page.act(() => window.history.back());
 		await click("Back to The guide");
 		expect(window.location.pathname).toBe("/app/");
 		await go();
 		await page.click(find(".task-index .task-row"));
-		await click("Back to task board");
+		await click("Back to Tasks");
 		expect(window.location.pathname).toBe("/app/tasks");
 		expect(posts).toEqual([]);
 	});
 	test("the previous assignment cannot acquire a primary action for the current knight", async () => {
 		const { boot, find, posts } = fixture();
 		await boot("past");
-		expect(!!find(".task-next button:not(.icon-button)")).toBe(false);
+		expect(!!find(".page-lead .lead-act")).toBe(false);
 		expect(posts).toEqual([]);
 	});
 }

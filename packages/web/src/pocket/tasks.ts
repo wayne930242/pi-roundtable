@@ -23,7 +23,7 @@ import type {
 } from "./types.ts";
 
 /** The link stores no snapshot and confers no authority. Reuse the task board's
- * source rules for drafts and project only the five public summary fields. */
+ * source rules for drafts and project only the public summary fields. */
 export class PocketTasks {
 	constructor(
 		private readonly store: PocketStore,
@@ -61,7 +61,16 @@ export class PocketTasks {
 		for (const task of tasks) {
 			if (needsSource(task) && !readable?.has(task.id)) continue;
 			const { id, title, status, assignee, progress } = task;
-			views.set(id, { id, title, status, assignee, progress });
+			const { standingPending, standingDecision } = task;
+			views.set(id, {
+				id,
+				title,
+				status,
+				assignee,
+				progress,
+				...(standingPending && { standingPending }),
+				...(standingDecision && { standingDecision }),
+			});
 		}
 		const beside = await this.beside.view(this.access, rows);
 		return rows.map((paper) => {

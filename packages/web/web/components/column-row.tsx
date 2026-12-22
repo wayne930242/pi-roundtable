@@ -1,8 +1,9 @@
 import type { ColumnRow as Row } from "../lib/column-rows.ts";
-import { stamp, when } from "../lib/format.ts";
+import { stamp } from "../lib/format.ts";
 import { listPreview } from "../lib/list-preview.ts";
 import { translate as t } from "../lib/messages.ts";
-import { stateLabel } from "../lib/task-view.ts";
+import { taskWords } from "../lib/task-view.ts";
+import { askWords, standingWords } from "../lib/task-words.ts";
 import type { TaskAgent } from "../lib/task-workspace.ts";
 import { TaskPortrait } from "./task-index.tsx";
 import { mark, scheduleSummary } from "./work-label.tsx";
@@ -12,13 +13,6 @@ const PORTRAIT = 38;
 const LEAD = 14;
 
 type TaskRow = Extract<Row, { kind: "task" }>;
-
-const asks = (ask: NonNullable<Row["ask"]>) =>
-	({
-		answer: t("Waiting for your answer"),
-		approval: t("Waiting for your approval"),
-		decision: t("Your decision"),
-	})[ask];
 
 const holds = (text: string | undefined, query: string) =>
 	!!query && !!text?.toLowerCase().includes(query.toLowerCase());
@@ -30,18 +24,11 @@ function excerpt(source: string, query: string) {
 	return at <= LEAD ? text : `…${text.slice(at - LEAD)}`;
 }
 
-function standing(
-	{ nextRun, standingSummary: held }: TaskRow["summary"],
-	zone: string,
-) {
+function standing(summary: TaskRow["summary"], zone: string) {
+	const count = summary.standingSummary?.outstandingCount;
 	return [
-		nextRun
-			? t("next {when}", { when: when(nextRun, held?.timeZone ?? zone) })
-			: nextRun === null
-				? t("No next run")
-				: t("Standing task"),
-		!!held?.outstandingCount &&
-			t("To-dos: {count}", { count: held.outstandingCount }),
+		standingWords(summary, zone),
+		!!count && t("To-dos: {count}", { count }),
 	];
 }
 
@@ -49,12 +36,21 @@ function standing(
 function taskState(row: TaskRow, zone: string) {
 	const { task, state, current } = row.view;
 	const progress = listPreview(task.progress ?? "");
-	if (row.ask) return [asks(row.ask)];
+	const says = {
+		state,
+		approval: row.ask === "approval",
+		standingDecision: row.summary.standingDecision,
+		standingPending: task.standingPending,
+	};
+	if (row.ask) return [taskWords(says)];
 	if (row.section === "standing") return standing(row.summary, zone);
-	if (state === "working") return [progress || stateLabel(state)];
-	if (task.standingPending) return [t("Standing request pending")];
-	if (state === "paused") return [t("Idle"), current[0]?.preview || progress];
-	return [stateLabel(state)];
+	if (state === "working" && progress) return [progress];
+	return [
+		taskWords(says),
+		state === "paused" &&
+			!task.standingPending &&
+			(current[0]?.preview || progress),
+	];
 }
 
 function taskLine(row: TaskRow, query: string, zone: string) {
@@ -74,12 +70,14 @@ function taskLine(row: TaskRow, query: string, zone: string) {
 
 function roomLine(row: Exclude<Row, TaskRow>, query: string, zone: string) {
 	if (row.kind === "receiver")
-		return row.ask ? asks(row.ask) : scheduleSummary(row.entry.schedules, zone);
+		return row.ask
+			? askWords(row.ask)
+			: scheduleSummary(row.entry.schedules, zone);
 	const said = excerpt(row.entry.preview, query);
 	const state = () => {
 		// What a search found is the line, where the state would push it past the cut.
 		if (row.section && holds(said, query)) return [said];
-		if (row.ask) return [asks(row.ask)];
+		if (row.ask) return [askWords(row.ask)];
 		if (row.kind === "archive") return [t("Archived"), said];
 		const { entry } = row;
 		if (row.section === "standing")

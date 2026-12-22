@@ -42,12 +42,9 @@ import { historyWriter } from "./history-writes.ts";
 import { taskInbox } from "./inbox.ts";
 import type { Delivery } from "./inbox-delivery.ts";
 import { type OwnerWebhookView, ownerWebhooks } from "./inbox-hooks.ts";
-import {
-	type TaskLedger,
-	TaskLedgerError,
-	type TaskLedgerView,
-	type TaskRunLease,
-} from "./ledger.ts";
+import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
+import type { TaskLedger } from "./ledger-port.ts";
+import type { TaskRunLease } from "./ledger-status.ts";
 import { PageCursors, TaskPages } from "./list-pages.ts";
 import {
 	detail,
@@ -310,9 +307,9 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 					);
 				});
 			},
-			history(conversationId, { after, limit = 25 } = {}) {
+			history(conversationId, range = {}) {
 				return run((tx, actor) =>
-					history(tx, host, actor, conversationId, after, limit),
+					history(tx, host, actor, conversationId, range),
 				);
 			},
 			historyFile(conversationId, fileId) {
@@ -376,8 +373,8 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				const handle: TaskRunLease = {
 					update: (sequence, status) =>
 						report({ kind: "update", lease, sequence, status }),
-					finish: (sequence, status) =>
-						report({ kind: "finish", lease, sequence, status }),
+					finish: (sequence, status, failure) =>
+						report({ kind: "finish", lease, sequence, status, failure }),
 				};
 				markTaskLease(handle);
 				leases.set(handle, lease);
