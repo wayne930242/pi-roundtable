@@ -181,7 +181,7 @@ export class PocketBook {
 	}
 	release(id: string): void {
 		const found = this.#entries.get(id);
-		if (!found?.composing) return;
+		if (!found?.composing || this.#closed) return;
 		found.composing = false;
 		const { later } = found;
 		found.later = undefined;
@@ -367,7 +367,6 @@ export class PocketBook {
 	}
 	#settled(one: Entry) {
 		if (this.#closed) return;
-		this.#drafts.keep(one);
 		if (!pending(one.held)) one.failed = false;
 		this.#changed(one);
 	}

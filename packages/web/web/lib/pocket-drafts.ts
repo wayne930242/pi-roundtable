@@ -63,6 +63,8 @@ export class PocketDrafts {
 		const earlier = newer && this.#earlier.get(held)?.take(note);
 		const taken = arrive(held, note, one.composing, earlier);
 		if (taken && newer && !earlier) this.#earlier.delete(held);
+		// Reading an unchanged wall must not replace the copies another page is choosing between.
+		if (taken && (newer || !one.kept)) this.keep(one);
 		return taken;
 	}
 }
