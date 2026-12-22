@@ -54,14 +54,23 @@ function carryCards(cards: Cards, old: string, next: string): Cards {
 	});
 }
 
-/** The height of each card that stands above what the person looks at: above the edge of what is in view, or above the line of the caret. */
-export function heightsAbove(
+/** The cards as they stand on the page. */
+export interface Stand {
+	cards: Cards;
+	/** The height of each card above what the person looks at: above the edge of what is in view, or above the line of the caret. */
+	above: ReadonlyMap<string, number>;
+	/** How far the text is scrolled. */
+	top: number;
+}
+
+export function standOf(
 	root: HTMLElement,
 	cards: Cards,
 	line: number | undefined,
-): Map<string, number> {
-	const edge = scrollerOf(root)?.getBoundingClientRect().top ?? 0;
-	return new Map(
+): Stand {
+	const scroller = scrollerOf(root);
+	const edge = scroller?.getBoundingClientRect().top ?? 0;
+	const above = new Map(
 		cards.flatMap(({ id, at }): [string, number][] => {
 			const card = root.querySelector<HTMLElement>(`[data-suggestion="${id}"]`);
 			if (!card) return [];
@@ -71,6 +80,7 @@ export function heightsAbove(
 				: [];
 		}),
 	);
+	return { cards, above, top: scroller?.scrollTop ?? 0 };
 }
 
 const scrollerOf = (root: HTMLElement) =>
@@ -89,19 +99,21 @@ export function endOf(
 		: { line, column: text.replace(/\r$/, "").length };
 }
 
-/** The cards as they stood in one text, with `heightsAbove` of them. */
-export interface Stand {
-	cards: Cards;
-	above: ReadonlyMap<string, number>;
-}
-
-/** Scrolls by the cards that came and went above, so that everything else stays where it was. */
-export function holdStill(root: HTMLElement, before: Stand, now: Stand): void {
-	const gone = ({ above }: Stand, { cards }: Stand) =>
+/** Scrolls by the cards that came and went above since `before`, so that everything else stays where it was. */
+export function holdStill(
+	root: HTMLElement,
+	before: Stand,
+	cards: Cards,
+	line: number | undefined,
+): void {
+	const scroller = scrollerOf(root);
+	if (!scroller) return;
+	const now = standOf(root, cards, line);
+	const only = ({ above }: Stand, { cards }: Stand) =>
 		[...above]
 			.filter(([id]) => !cards.some((one) => one.id === id))
 			.reduce((sum, [, height]) => sum + height, 0);
-	const by = gone(now, before) - gone(before, now);
-	const scroller = scrollerOf(root);
-	if (by && scroller) scroller.scrollTop += by;
+	const by = only(now, before) - only(before, now);
+	// Counted from where it stood: the browser may have scrolled a text that got shorter by itself.
+	if (by) scroller.scrollTop = before.top + by;
 }

@@ -14,10 +14,10 @@ import type { PocketBook } from "../lib/pocket-book.ts";
 import {
 	type Cards,
 	endOf,
-	heightsAbove,
 	holdStill,
 	linesOf,
 	sameCards,
+	standOf,
 	useCards,
 } from "../lib/pocket-cards.ts";
 import {
@@ -125,9 +125,9 @@ export function PocketBody({
 		(drawn.body !== body || linesOf(drawn.cards) !== cuts)
 			? carryCaret(drawn.body, body, stood)
 			: undefined;
-	const above =
+	const stand =
 		root.current && !sameCards(drawn.cards, cards)
-			? heightsAbove(root.current, drawn.cards, stood?.line)
+			? standOf(root.current, drawn.cards, stood?.line)
 			: undefined;
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: another text, or another line of a card, makes other fields
@@ -159,18 +159,11 @@ export function PocketBody({
 		}
 		const to = caret.current ?? place;
 		caret.current = undefined;
+		if (stand && root.current)
+			holdStill(root.current, stand, cards, (to ?? stood)?.line);
 		const spot = to && placeOf(fields, to);
 		const node = spot && nodes.current.get(spot.name);
 		if (node) putCaret(node, spot.at);
-		if (above && root.current)
-			holdStill(
-				root.current,
-				{ cards: drawn.cards, above },
-				{
-					cards,
-					above: heightsAbove(root.current, cards, (to ?? stood)?.line),
-				},
-			);
 	});
 
 	const apply = (edit: Edit) => {
