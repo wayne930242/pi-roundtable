@@ -1,5 +1,6 @@
 import type { PocketNote } from "../../src/api-types.ts";
 import { DeviceCopies } from "./pocket-copies.ts";
+import { Earlier } from "./pocket-earlier.ts";
 import { arrive, type Held, known, pending, received } from "./pocket-held.ts";
 import { beside, together } from "./pocket-join.ts";
 import { JOT } from "./pocket-jot.ts";
@@ -8,6 +9,7 @@ import type { Entry } from "./pocket-paper.ts";
 /** The notes a page keeps on the device while they wait for the server or a choice of words. */
 export class PocketDrafts {
 	readonly #copies: DeviceCopies<Held>;
+	readonly #earlier = new WeakMap<Held, Earlier>();
 	constructor(owner: string, storage: Storage | undefined) {
 		this.#copies = new DeviceCopies(owner, storage);
 	}
@@ -19,8 +21,19 @@ export class PocketDrafts {
 
 	read(id: string): Held | undefined {
 		const held = together(this.#copies.read(id));
-		if (held && !pending(held)) this.#copies.drop(id);
+		if (held) this.#kept(held);
 		return held;
+	}
+
+	#kept(held: Held) {
+		if (!pending(held)) {
+			this.#copies.drop(held.id);
+			this.#earlier.delete(held);
+		} else if (!beside(held)) {
+			const earlier = this.#earlier.get(held) ?? new Earlier();
+			earlier.keep(held.words);
+			this.#earlier.set(held, earlier);
+		}
 	}
 
 	/** The copy goes once the server has everything. */
@@ -30,9 +43,8 @@ export class PocketDrafts {
 		// not the old alternatives: any that still wait are in the copies that took their place.
 		if (one.kept && held.others && this.#copies.lost(held.id))
 			held.others = undefined;
-		const waits = pending(held);
-		one.kept = !waits || this.#copies.keep(held.id, held);
-		if (!waits) this.#copies.drop(held.id);
+		one.kept = !pending(held) || this.#copies.keep(held.id, held);
+		if (one.kept) this.#kept(held);
 	}
 
 	take(one: Entry, note: PocketNote): boolean {
@@ -46,6 +58,11 @@ export class PocketDrafts {
 				one.held = this.read(note.id) ?? received(note);
 			}
 		}
-		return arrive(one.held, note, one.composing);
+		const { held } = one;
+		const newer = note.version > (known(held)?.version ?? 0);
+		const earlier = newer && this.#earlier.get(held)?.take(note);
+		const taken = arrive(held, note, one.composing, earlier);
+		if (taken && newer && !earlier) this.#earlier.delete(held);
+		return taken;
 	}
 }

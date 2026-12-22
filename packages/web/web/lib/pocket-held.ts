@@ -96,6 +96,7 @@ export function arrive(
 	held: Held,
 	note: PocketNote,
 	composing = false,
+	earlier = false,
 ): boolean {
 	const last = known(held);
 	if (last && note.version <= last.version) {
@@ -109,7 +110,7 @@ export function arrive(
 	const { words, sent } = held;
 	const from = held.base ?? sent;
 	const merged =
-		sent && sameWords(sent, note)
+		earlier || (sent && sameWords(sent, note))
 			? words
 			: from
 				? mergeWords(from, words, note)
