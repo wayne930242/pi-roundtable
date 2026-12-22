@@ -40,6 +40,8 @@ function remembered(view: TaskView, choices: Map<string, Choice>) {
 export function TaskWorkspace(
 	props: TaskWorkspaceProps & {
 		index?: ReactNode;
+		/** The index stands in a pane of its own: this draws only what is open from it. */
+		alone?: boolean;
 		tabs?: ReactNode;
 		closedFooter?: ReactNode;
 		segment?: ReactNode;
@@ -49,10 +51,10 @@ export function TaskWorkspace(
 	installTaskWorkspaceStyle();
 	const { viewer, selection, onAction } = props;
 	const phone = useMedia(
-		props.index ? "(max-width: 1023px)" : "(max-width: 799px)",
+		props.index || props.alone ? "(max-width: 1023px)" : "(max-width: 799px)",
 	);
 	const board = useWorkVisit()?.memory.board;
-	const original = props.index ? undefined : board;
+	const original = props.index || props.alone ? undefined : board;
 	const root = useRef<HTMLDivElement>(null);
 	const [query, setQuery] = useState(board?.query ?? "");
 	const [expanded, setExpanded] = useState(board?.expanded ?? false);
@@ -95,7 +97,8 @@ export function TaskWorkspace(
 			board.position.set(key, box.scrollTop);
 		};
 	}, [board, key, ready]);
-	const indexShown = !phone || (!props.segment && selection === null);
+	const indexShown =
+		!props.alone && (!phone || (!props.segment && selection === null));
 	useLayoutEffect(() => {
 		const box = root.current?.querySelector<HTMLElement>(".task-index");
 		if (!original || !box || !indexShown) return;
@@ -126,6 +129,7 @@ export function TaskWorkspace(
 			ref={root}
 			className="task-workspace"
 			data-phone={phone || undefined}
+			data-alone={props.alone || undefined}
 			data-work-swipe={props.surface ? true : undefined}
 			{...props.surface}
 		>
@@ -177,7 +181,8 @@ export function TaskWorkspace(
 						onRetry={props.onRetry}
 					/>
 				) : (
-					!phone && (
+					!phone &&
+					!props.alone && (
 						<p className="task-choose">
 							{t("Select a task to see its conversations.")}
 						</p>

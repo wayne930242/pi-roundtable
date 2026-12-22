@@ -1,11 +1,4 @@
-import {
-	lazy,
-	type ReactNode,
-	Suspense,
-	useEffect,
-	useRef,
-	useState,
-} from "react";
+import { lazy, type ReactNode, Suspense, useRef, useState } from "react";
 import type { RoomView } from "../../src/api-types.ts";
 import { openMenu } from "../lib/action-menu.ts";
 import { useSelector } from "../lib/app-store.ts";
@@ -17,6 +10,7 @@ import { useMedia } from "../lib/media.ts";
 import { withoutLeadingAiMention } from "../lib/mention.ts";
 import { seatMenuOf } from "../lib/menus.ts";
 import { translate as t } from "../lib/messages.ts";
+import { useRoomFocus } from "../lib/pane.ts";
 import { useRoomCommands } from "../lib/room-commands.ts";
 import { askRoomConfirm } from "../lib/room-confirm.ts";
 import { useConnection } from "../lib/socket.ts";
@@ -136,10 +130,7 @@ export function CouncilView(props: {
 	const [addressed, setAddressed] = useState(false);
 
 	// The council's room streams its progress here, in either mode.
-	useEffect(() => {
-		connection.focus(roomKey);
-		return () => connection.focus(undefined);
-	}, [connection, roomKey]);
+	useRoomFocus(roomKey);
 
 	const name = view?.displayName ?? roomKey;
 	const commands = useRoomCommands(roomKey, name, false);

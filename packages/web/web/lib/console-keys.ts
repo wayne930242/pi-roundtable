@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { onScreen } from "./pane.ts";
 import { navigate } from "./router.ts";
 import { isSearchKey } from "./search-key.ts";
 import type { useWorkNavigation } from "./work-return.ts";
@@ -20,8 +21,7 @@ export function useConsoleKeys(
 				event.preventDefault();
 				if (work && !work.shared) {
 					if (document.querySelector("dialog[open]")) return;
-					const input =
-						document.querySelector<HTMLInputElement>(".work-index input");
+					const input = onScreen(".work-index input");
 					if (input) return input.focus();
 					work.memory.board.search = true;
 					return navigate("tasks");

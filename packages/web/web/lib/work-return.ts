@@ -26,9 +26,13 @@ import { currentQuery } from "./where.ts";
 import type { HandoffFields } from "./work-handoff.ts";
 import { type SegmentLink, segmentKey } from "./work-segment.ts";
 
+/** The roots that are one page of their own: another page can be opened from them and goes back there. */
+const ROOT_PANES = ["", "more"] as const;
+export type RootPane = (typeof ROOT_PANES)[number];
+
 /** Only identifiers from an open work surface. Never interpret a URL as a return destination. */
 export type WorkSource =
-	| { pane: "" }
+	| { pane: RootPane }
 	| { pane: "room"; key: string; message?: number }
 	| { pane: "segment"; link: SegmentLink }
 	| {
@@ -61,7 +65,7 @@ export function workHref(source: WorkSource) {
 					: (source.session?.conversationId ??
 						(source.taskId ? `task:${source.taskId}` : undefined)),
 		);
-	return hrefFor("");
+	return hrefFor(source.pane);
 }
 
 export interface RoomPosition {
@@ -209,7 +213,7 @@ class WorkMemory {
 	last: WorkSource = { pane: "" };
 }
 
-interface WorkVisit {
+export interface WorkVisit {
 	items?: readonly NavItem[];
 	fromHome?: string;
 	memory: WorkMemory;
@@ -257,7 +261,9 @@ function openVisit(memory: WorkMemory, route: Route): WorkVisit {
 			},
 		};
 	}
-	if (!route.pane) return { memory, shared: false, source: { pane: "" } };
+	const root = ROOT_PANES.find((pane) => pane === route.pane);
+	if (root !== undefined)
+		return { memory, shared: false, source: { pane: root } };
 	// A Back/Forward traversal can enter the same file from two different conversations.
 	// After a reload or login the opaque marker no longer resolves, just like a bookmark.
 	const marker = window.history.state?.rtWork;
@@ -314,11 +320,13 @@ export function useWorkNavigation(
 			}
 		});
 	}, [owner]);
-	// Recheck the listing before mounting a room again. A reconnect in the open chat
-	// does not replace its DOM (or move the reader).
-	const listing = useMemo(
-		() => memory && { memory, shared: visit?.shared },
-		[memory, visit?.shared],
+	// Recheck the listing for each owner, and with legacy navigation before a room mounts
+	// again. A reconnect in the open chat does not replace its DOM (or move the reader).
+	const shared = legacy && visit?.shared;
+	const listing = useMemo(() => memory && { memory, shared }, [memory, shared]);
+	const current = useMemo(
+		() => visit && { ...visit, listing },
+		[visit, listing],
 	);
 	// Keep the owner's board memory across visits, but leave ordinary rooms and their
 	// switchers on the configured list. A file opened from the board still returns there.
@@ -331,5 +339,5 @@ export function useWorkNavigation(
 		)
 	)
 		return undefined;
-	return visit && { ...visit, listing };
+	return current;
 }

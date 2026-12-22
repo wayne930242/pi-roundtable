@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { TaskSummaryView } from "../../src/api-types.ts";
 import type { NewWork } from "../components/work-new.tsx";
 import { useWorkVisit } from "./work-return.ts";
@@ -16,10 +16,13 @@ type Sheet =
 /** The form or menu open over the board, and the drafts of a new task that outlive it. */
 export function useTaskSheet(
 	routeKey: string | undefined,
-	/** The rail opens no form. */
-	rail: boolean,
+	phone: boolean,
+	/** The rail opens no form; a shell that keeps the board mounted is told when one takes the detail's place. */
+	shell: "rail" | ((forming: boolean) => void) | undefined,
 ) {
-	const memory = useWorkVisit()?.memory;
+	const visit = useWorkVisit();
+	const memory = visit?.memory;
+	const rail = shell === "rail";
 	const [sheet, setSheet] = useState<Sheet | undefined>(() =>
 		!rail && memory?.board.create
 			? {
@@ -30,9 +33,32 @@ export function useTaskSheet(
 				}
 			: undefined,
 	);
+	const blank = useCallback(
+		() =>
+			setSheet({
+				mode: "new",
+				flow: crypto.randomUUID(),
+				panel: { kind: "choose" },
+				routeKey,
+			}),
+		[routeKey],
+	);
+	// A board that stays mounted is asked for a new task by the visit, not by its first render.
+	const visited = useRef(visit);
 	useLayoutEffect(() => {
-		if (memory && !rail) memory.board.create = false;
-	}, [memory, rail]);
+		if (!memory || rail) return;
+		if (visited.current !== visit && memory.board.create) blank();
+		visited.current = visit;
+		memory.board.create = false;
+	}, [memory, rail, visit, blank]);
+	const forming =
+		sheet?.mode === "new" &&
+		sheet.routeKey === routeKey &&
+		!(phone && sheet.panel.kind === "choose");
+	const tell = typeof shell === "function" ? shell : undefined;
+	useLayoutEffect(() => {
+		tell?.(forming);
+	}, [tell, forming]);
 	const latest = useRef(sheet);
 	useLayoutEffect(() => {
 		latest.current = sheet;
@@ -50,13 +76,6 @@ export function useTaskSheet(
 				board.newTasks.delete(flow);
 		};
 	}, [sheet, memory]);
-	const blank = () =>
-		setSheet({
-			mode: "new",
-			flow: crypto.randomUUID(),
-			panel: { kind: "choose" },
-			routeKey,
-		});
 	// A delayed save or a sheet's closing animation can finish after another form opened.
 	const close = () => setSheet((held) => (held === sheet ? undefined : held));
 	return { sheet, setSheet, blank, close, latest };

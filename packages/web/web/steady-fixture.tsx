@@ -236,7 +236,11 @@ export async function steadyFixture(): Promise<SteadyFixture> {
 									kind: "agent",
 									agent: room.name,
 									author: room.displayName,
-									text: `Answer from ${room.name}`,
+									// Another viewer's answer is another one, so what is left of the owner's shows.
+									text:
+										store.getState().principal?.id === "owner"
+											? `Answer from ${room.name}`
+											: "Answer for someone else",
 									at: task.createdAt,
 									files: [],
 								},

@@ -1,8 +1,10 @@
-import { lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useContext, useRef, useState } from "react";
 import type { NavItem } from "../app-chrome.tsx";
 import { Composer } from "../components/composer.tsx";
+import { EntrySwitch } from "../components/entry-switch.tsx";
 import { Icon } from "../components/icons.tsx";
 import { ModeBanner } from "../components/mode-banner.tsx";
+import { ModeLine } from "../components/mode-line.tsx";
 import { RoomChat } from "../components/room-chat.tsx";
 import { RoomLead } from "../components/room-lead.tsx";
 import { Empty, Loading } from "../components/states.tsx";
@@ -17,6 +19,7 @@ import { chatsHome } from "../lib/home-mode.ts";
 import { useMedia } from "../lib/media.ts";
 import { withoutLeadingAiMention } from "../lib/mention.ts";
 import { translate as t } from "../lib/messages.ts";
+import { usePane, useRoomFocus } from "../lib/pane.ts";
 import { installPrimaryStyle } from "../lib/primary-style.ts";
 import { useRoomAccess } from "../lib/room-access.ts";
 import { useRoomCommands } from "../lib/room-commands.ts";
@@ -69,7 +72,6 @@ export function RoomPage({
 	const room = useSelector((state) => state.rooms[roomKey]);
 	const open = useSelector((state) => state.connection === "open");
 	const limits = useSelector((state) => state.limits);
-	const rooms = useSelector((state) => state.rooms);
 	const view = room?.view;
 	const commands = useRoomCommands(
 		roomKey,
@@ -77,7 +79,10 @@ export function RoomPage({
 		view?.kind === "agent" && !view.readOnly,
 	);
 	// A dispatch thread has no character of its own; it wears its parent room's.
-	const parentView = view?.parent ? rooms[view.parent]?.view : undefined;
+	const parentView = useSelector(
+		(state) => (view?.parent ? state.rooms[view.parent]?.view : undefined),
+		view?.parent,
+	);
 	const character = view?.character ?? parentView?.character;
 	const accent = useAccentStyle(character);
 	const [menu, setMenu] = useState(false);
@@ -90,22 +95,16 @@ export function RoomPage({
 	const [addressed, setAddressed] = useState(false);
 	const menuButton = useRef<HTMLButtonElement>(null);
 	// Beside the room list (wide screens) the room needs no drawer; elsewhere a swipe right brings one.
-	const switcher = useSwitcher(!useMedia("(min-width: 1024px)"));
-	const webhook = useEntryWebhook(
-		roomKey,
-		switcher.enabled,
-		menuButton.current,
-		() => {
-			setMenu(false);
-			setMenuOpened(false);
-		},
-	);
+	const pane = usePane();
+	const phone = !useMedia("(min-width: 1024px)");
+	const switcher = useSwitcher(phone && !pane);
+	const webhook = useEntryWebhook(roomKey, phone, menuButton.current, () => {
+		setMenu(false);
+		setMenuOpened(false);
+	});
 
 	// The page shows this room, so its progress streams here.
-	useEffect(() => {
-		connection.focus(roomKey);
-		return () => connection.focus(undefined);
-	}, [connection, roomKey]);
+	useRoomFocus(roomKey);
 
 	const visit = useWorkVisit();
 	const work = !!visit;
@@ -139,7 +138,8 @@ export function RoomPage({
 		<section
 			className="room"
 			data-room={roomKey}
-			data-primary={primary ? "" : undefined}
+			data-primary={primary || pane ? "" : undefined}
+			data-detail={(pane && !primary) || undefined}
 			style={accent}
 			{...switcher.surface}
 			onDragOver={(event) => {
@@ -164,21 +164,25 @@ export function RoomPage({
 			) : (
 				<>
 					<header className="room-head">
-						<RoomLead
-							roomKey={roomKey}
-							name={name}
-							view={view}
-							parent={parentView}
-							character={character}
-							typing={room?.typing === true}
-							primary={!!primary}
-							workspace={workspace}
-							back={{ href: back, label }}
-							openDrawer={switcher.enabled ? switcher.show : undefined}
-						/>
+						{pane && primary ? (
+							<EntrySwitch current={roomKey} muted={view?.muted === true} />
+						) : (
+							<RoomLead
+								roomKey={roomKey}
+								name={name}
+								view={view}
+								parent={parentView}
+								character={character}
+								typing={room?.typing === true}
+								primary={!!primary}
+								workspace={workspace}
+								back={{ href: back, label }}
+								openDrawer={switcher.enabled ? switcher.show : undefined}
+							/>
+						)}
 						{workspace && switcher.enabled && <WaitingButton work="phone" />}
 						{workspace &&
-							!switcher.enabled &&
+							!phone &&
 							open &&
 							config.panes.includes("schedules") && (
 								<Suspense fallback={null}>
@@ -186,7 +190,7 @@ export function RoomPage({
 								</Suspense>
 							)}
 						{workspace && webhook.button}
-						{primary ? null : <WaitingButton />}
+						{primary || pane ? null : <WaitingButton />}
 						{!primary && chatsHome() ? (
 							<Suspense fallback={null}>
 								<RoomThreadsButton room={roomKey} />
@@ -203,7 +207,7 @@ export function RoomPage({
 								setMenu(true);
 							}}
 						>
-							<Icon name={primary ? "more" : "menu"} />
+							<Icon name={primary || pane ? "more" : "menu"} />
 						</button>
 					</header>
 					{workspace && switcher.enabled && visit && (
@@ -237,11 +241,20 @@ export function RoomPage({
 							{t("Reconnecting… messages wait here until it is back.")}
 						</div>
 					) : null}
-					<ModeBanner
-						room={roomKey}
-						mode={mine && (mine.yolo || mine.longRunning) ? mine : undefined}
-						approved={room?.autoApproved ?? 0}
-					/>
+					{pane ? (
+						<ModeLine
+							room={roomKey}
+							name={name}
+							mode={mine}
+							approved={room?.autoApproved ?? 0}
+						/>
+					) : (
+						<ModeBanner
+							room={roomKey}
+							mode={mine && (mine.yolo || mine.longRunning) ? mine : undefined}
+							approved={room?.autoApproved ?? 0}
+						/>
+					)}
 					<RoomChat
 						primary={!!primary}
 						tasks={workspace && view?.coordinator ? tasks : undefined}
@@ -366,7 +379,7 @@ export function RoomPage({
 					/>
 				</Suspense>
 			) : null}
-			<RoomSwitcher {...switcher.drawer} current={roomKey} />
+			{pane ? null : <RoomSwitcher {...switcher.drawer} current={roomKey} />}
 		</section>
 	);
 }

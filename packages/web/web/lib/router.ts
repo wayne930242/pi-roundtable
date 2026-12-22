@@ -10,9 +10,16 @@ export interface Route {
 let mountPath: string | undefined;
 /** The pane the root path shows. */
 let homePane = "";
-export function setRouting(mount: string | undefined, home = ""): void {
+/** The shell keeps its pages mounted and moves them itself, so a change of route is no transition of the whole page. */
+let still = false;
+export function setRouting(
+	mount: string | undefined,
+	home = "",
+	steady = false,
+): void {
 	mountPath = mount;
 	homePane = home;
+	still = steady;
 }
 /** The path the page is mounted under, if it routes by path. */
 export const mountOf = (): string | undefined => mountPath;
@@ -145,10 +152,13 @@ export function useRoute(): Route {
 				return;
 			}
 			// A move inside the files pane changes what one pane lists; a cross-fade of the whole page would flash it.
-			if (next.pane === "workspace" && shown.current.pane === "workspace")
+			if (
+				still ||
+				(next.pane === "workspace" && shown.current.pane === "workspace")
+			)
 				setRoute(next);
 			else transition(() => setRoute(next));
-			window.scrollTo(0, 0);
+			if (!still) window.scrollTo(0, 0);
 		};
 		window.addEventListener("hashchange", onChange);
 		window.addEventListener("popstate", onChange);

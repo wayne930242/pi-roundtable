@@ -25,6 +25,7 @@ import { useFollowEnd } from "../lib/follow-end.ts";
 import type { Mentionable } from "../lib/mention-pick.ts";
 import { translate as t } from "../lib/messages.ts";
 import { reducedMotion } from "../lib/motion.ts";
+import { useRoomFocus } from "../lib/pane.ts";
 import {
 	useReadReporting,
 	useShownReadReporting,
@@ -220,11 +221,7 @@ export function DialogueBox(props: DialogueBoxProps) {
 	const history = useRoomHistory(roomKey);
 	// The room streams its progress to this page while the box speaks in it.
 	const streams = props.streams !== false;
-	useEffect(() => {
-		if (!streams) return;
-		connection.focus(roomKey);
-		return () => connection.focus(undefined);
-	}, [connection, roomKey, streams]);
+	useRoomFocus(roomKey, streams);
 	const limits = useSelector((state) => state.limits);
 	const cards = useSelector((state) => boxCards(state, roomKey), roomKey);
 	const characters = useCharacters();

@@ -3,6 +3,7 @@ import type { StandingRequestView } from "../../src/api-types.ts";
 import { useSelector } from "../lib/app-store.ts";
 import { useConfig } from "../lib/config.ts";
 import { plural, translate as t } from "../lib/messages.ts";
+import { useInView } from "../lib/pane.ts";
 import { listedEntries } from "../lib/primary-chat.ts";
 import { keyForTask, matchesTarget, type TaskView } from "../lib/task-view.ts";
 import type { WorkPages } from "../lib/work-pages.ts";
@@ -30,6 +31,27 @@ interface Props {
 	home(): void;
 	create(): void;
 	retry(): void;
+	/** The shell keeps this list mounted, and has its own way to the entries and everything else. */
+	steady?: boolean;
+}
+
+/**
+ * The rows once every part of the list has answered, and until the next complete answer the rows
+ * that were there. The tasks, the conversations and the entries each arrive alone, and a list drawn
+ * from the first of them shows rows that the next one takes away again.
+ */
+function useSettledRows(tree: WorkRow[], pages: WorkPages, steady: boolean) {
+	const listed = useSelector((state) => state.listed);
+	const revocations = useWorkVisit()?.memory.board.revocations;
+	const held = useRef<{ rows: WorkRow[]; revocations: typeof revocations }>(
+		undefined,
+	);
+	if (!steady) return tree;
+	if (!pages.waiting && listed) held.current = { rows: tree, revocations };
+	// A refusal since then may have been for any of them.
+	return held.current?.revocations === revocations
+		? (held.current?.rows ?? [])
+		: [];
 }
 export function WorkIndex({
 	pages,
@@ -44,6 +66,7 @@ export function WorkIndex({
 	home,
 	create,
 	retry,
+	steady = false,
 }: Props) {
 	const { timeZone, app } = useConfig();
 	const visit = useWorkVisit();
@@ -54,17 +77,27 @@ export function WorkIndex({
 	const index = useRef<HTMLDivElement>(null);
 	const [folds, setFolds] = useState(() => memory?.folds ?? new Set<string>());
 	const query = pages.query.trim();
-	const roots = workTree(pages, views, entries.length > 0);
+	const tree = workTree(pages, views, entries.length > 0);
+	const roots = useSettledRows(tree, pages, steady);
 	const heading = {
 		active: t("In progress"),
 		deferred: t("Set aside"),
 		regular: t("Standing tasks"),
 		past: t("Past and archived"),
 	};
+	useInView(() => {
+		if (!steady) return undefined;
+		if (pages.failed) retry();
+		if (memory?.search) {
+			memory.search = false;
+			index.current?.querySelector("input")?.focus();
+		}
+		return undefined;
+	}, "index");
 	const ready = useRef(false);
 	// A detail can remain open while its parent listing loses access. Check
 	// again when the viewer returns to that index, not on every failed read.
-	const retryOnMount = useRef(pages.failed ? retry : undefined);
+	const retryOnMount = useRef(pages.failed && !steady ? retry : undefined);
 	useLayoutEffect(() => {
 		retryOnMount.current?.();
 		retryOnMount.current = undefined;
@@ -219,7 +252,7 @@ export function WorkIndex({
 			aria-label={t("Task board")}
 		>
 			<div className="work-scroll" ref={index}>
-				{quick && (
+				{quick && !steady && (
 					<WorkEntries
 						entries={entries}
 						current={currentRoom}
@@ -228,13 +261,13 @@ export function WorkIndex({
 					/>
 				)}
 				<div className="task-index-head">
-					{!entries.some((entry) => entry.coordinator) && (
+					{!steady && !entries.some((entry) => entry.coordinator) && (
 						<button className="task-return" type="button" onClick={home}>
 							<Icon name="back" size={18} />
 							<span className="task-clip">{mainLabel}</span>
 						</button>
 					)}
-					<h1>{t("Task board")}</h1>
+					<h1>{steady ? t("Tasks") : t("Task board")}</h1>
 					<button
 						className="task-blank"
 						type="button"
@@ -242,7 +275,7 @@ export function WorkIndex({
 						onClick={create}
 					>
 						<Icon name="plus" size={phone ? 22 : 18} />
-						{(!phone || !!entries.length) && t("New task")}
+						{(!phone || steady || !!entries.length) && t("New task")}
 					</button>
 				</div>
 				<SearchField
@@ -272,7 +305,7 @@ export function WorkIndex({
 				)}
 				{!roots.length && !pages.failed && (
 					<p role="status">
-						{pages.busy
+						{pages.busy || (steady && pages.waiting)
 							? t("Loading…")
 							: query
 								? t("No matching tasks.")
@@ -324,7 +357,7 @@ export function WorkIndex({
 					</button>
 				)}
 			</div>
-			{quick && <WorkFooter leave={leave} />}
+			{quick && !steady && <WorkFooter leave={leave} />}
 		</nav>
 	);
 }

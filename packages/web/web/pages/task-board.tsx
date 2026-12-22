@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { BoardPanes } from "../components/board-panes.tsx";
 import { CampaignPane } from "../components/campaign-pane.tsx";
 import { ClosedChoice } from "../components/campaign-thread.tsx";
 import {
@@ -20,6 +21,7 @@ import { useConfig } from "../lib/config.ts";
 import { installStyle } from "../lib/lazy-style.ts";
 import { useMedia } from "../lib/media.ts";
 import { translate as t } from "../lib/messages.ts";
+import { onScreen } from "../lib/pane.ts";
 import { listedCoordinatorName } from "../lib/primary-chat.ts";
 import { navigate } from "../lib/router.ts";
 import { useStandingProposal } from "../lib/standing-proposal.ts";
@@ -43,6 +45,19 @@ import { TaskWorkspace } from "./task-workspace.tsx";
 interface BoardProps {
 	routeKey: string | undefined;
 	rail?: { current: string; close?(then: () => void): void };
+	/** Set by the shell that keeps the board mounted: the list and what is open from it are two panes of it. */
+	steady?: {
+		/** The list is in view. */
+		index: boolean;
+		/** What is open from the list is in view. */
+		detail: boolean;
+		/** The address is one of the board's; else it holds the last one it had. */
+		open: boolean;
+		/** The room that is open beside the list. */
+		room: string | undefined;
+		/** A new task's form stands in the detail's place. */
+		forming(open: boolean): void;
+	};
 }
 
 /** Nothing in the workspace, including pending drafts and dialogs, outlives the socket owner. */
@@ -55,7 +70,12 @@ export default function TaskBoardPage(props: BoardProps) {
 	);
 }
 
-function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
+function OwnerBoard({
+	owner,
+	routeKey,
+	rail,
+	steady,
+}: BoardProps & { owner: string }) {
 	installStyle("task-board", css);
 	installTaskWorkspaceStyle();
 	installStyle("work-index", workCss);
@@ -86,10 +106,16 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	);
 	const { book, task, history, selection, denied, grant, cause } = data;
 	const pages = useWorkPages(data);
-	const supported = useTaskReturn(data, campaign, segment, !!rail);
+	const supported = useTaskReturn(
+		data,
+		campaign,
+		segment,
+		!!rail || steady?.open === false,
+	);
 	const { sheet, setSheet, blank, close, latest } = useTaskSheet(
 		routeKey,
-		!!rail,
+		phone,
+		rail ? "rail" : steady?.forming,
 	);
 	const flow = sheet?.mode === "new" ? sheet.flow : undefined;
 	const writes = useTaskWrites(data, routeKey, sheet);
@@ -151,6 +177,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		phone &&
 			!!visit &&
 			!rail &&
+			!steady &&
 			!sheet &&
 			!denied &&
 			!data.checking &&
@@ -164,12 +191,13 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 			if (!rail || visit?.source.pane !== "" || visit.shared)
 				return navigate("");
 			if (!phone)
-				document
-					.querySelector<HTMLElement>("[data-primary] .composer textarea")
-					?.focus({ preventScroll: true });
+				onScreen("[data-primary] .composer textarea")?.focus({
+					preventScroll: true,
+				});
 		});
 	function open(key: string) {
-		if (rail || key !== routeKey) return go(() => navigate("tasks", key));
+		if (rail || key !== routeKey || steady?.open === false)
+			return go(() => navigate("tasks", key));
 		if (switcher.enabled) switcher.drawer.close();
 		// Picking a restored result may not change the URL. Retry the denied
 		// detail itself without remounting a readable conversation or its draft.
@@ -179,8 +207,8 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		} else if (!data.detail) data.recheck();
 		else if (history && "error" in history) data.refresh();
 	}
-	if (data.denied)
-		return (
+	if (data.denied) {
+		const refused = (
 			<div className="page">
 				<p role="alert">{t("Task unavailable.")}</p>
 				<button type="button" onClick={home}>
@@ -188,6 +216,12 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 				</button>
 			</div>
 		);
+		return steady ? (
+			<BoardPanes {...steady} phone={phone} list={refused} open={refused} />
+		) : (
+			refused
+		);
+	}
 	const error = data.failed ? t("Could not load tasks.") : writes.error;
 	const index = book && (
 		<WorkIndex
@@ -202,9 +236,16 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 				writes.busy,
 			).map((task) => taskView(task, "manager"))}
 			phone={phone}
-			currentRoom={rail?.current}
+			steady={!!steady}
+			currentRoom={rail?.current ?? steady?.room}
 			selected={
-				segment ? segmentKey(segment) : task ? `task:${task.id}` : undefined
+				steady?.open === false
+					? ""
+					: segment
+						? segmentKey(segment)
+						: task
+							? `task:${task.id}`
+							: steady && ""
 			}
 			mainLabel={mainLabel}
 			open={open}
@@ -214,7 +255,8 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 				data.refresh();
 			}}
 			create={() => {
-				if (!rail) return go(() => action({ kind: "blank" }));
+				if (!rail && steady?.open !== false)
+					return go(() => action({ kind: "blank" }));
 				go(() => {
 					if (memory) memory.board.create = true;
 					navigate("tasks");
@@ -315,7 +357,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		phone,
 		todos: book.todos === true,
 	};
-	return (
+	const detail = (
 		<>
 			{!grant.connected ? (
 				<p role="status">{t("Reconnecting…")}</p>
@@ -351,7 +393,8 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 					) : (
 						<HandoffContext.Provider value={handoff}>
 							<TaskWorkspace
-								index={index}
+								index={steady ? undefined : index}
+								alone={!!steady}
 								tabs={overview && <OverviewTabs {...overview} />}
 								closedFooter={closed && <ClosedChoice {...closed} />}
 								surface={switcher.enabled ? switcher.surface : undefined}
@@ -387,7 +430,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 									</div>
 								</SwitcherDrawer>
 							)}
-							{overlay && chooser}
+							{!steady && overlay && chooser}
 						</HandoffContext.Provider>
 					)}
 					{sheet &&
@@ -421,5 +464,31 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 				</>
 			)}
 		</>
+	);
+	if (!steady) return detail;
+	return (
+		<BoardPanes
+			{...steady}
+			phone={phone}
+			list={
+				<>
+					<WorkRail
+						phone={phone}
+						error={error}
+						refresh={data.refresh}
+						leave={go}
+						steady
+					>
+						{index}
+					</WorkRail>
+					{handoff && (
+						<HandoffContext.Provider value={handoff}>
+							{overlay && chooser}
+						</HandoffContext.Provider>
+					)}
+				</>
+			}
+			open={detail}
+		/>
 	);
 }

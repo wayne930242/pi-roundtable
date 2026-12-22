@@ -75,6 +75,50 @@ for (const width of [1440, 390]) {
 	});
 }
 
+test("a page out of view is inert, holds no focus and marks nothing read", async () => {
+	const rects = HTMLElement.prototype.getBoundingClientRect;
+	HTMLElement.prototype.getBoundingClientRect = () =>
+		new DOMRect(0, 0, 300, 50);
+	try {
+		await f.boot({ width: 390 });
+		const log = await f.shown(`${home} .room-scroll`);
+		await f.page.act(() => Bun.sleep(30));
+		expect(f.sent).toContainEqual({ type: "read", room: guide.key, upTo: 81 });
+		await f.go("tasks");
+		expect(log.isConnected).toBe(true);
+		expect(reachable(log)).toBe(false);
+		expect(store.getState().focus).toBeUndefined();
+		f.sent.length = 0;
+		await f.page.act(() =>
+			store.dispatch({
+				type: "message",
+				room: guide.key,
+				message: {
+					id: 82,
+					room: guide.key,
+					kind: "agent",
+					agent: "guide",
+					author: "The guide",
+					text: "While you were away",
+					at: "2026-10-12T01:05:00Z",
+					files: [],
+				},
+			}),
+		);
+		// A read is sent at most once a second.
+		await f.page.act(() => Bun.sleep(1100));
+		expect(log.textContent).toContain("While you were away");
+		expect(f.sent.filter((frame) => frame.type === "read")).toEqual([]);
+		await f.go("");
+		await f.page.act(() => Bun.sleep(30));
+		expect(store.getState().focus).toBe(guide.key);
+		expect(f.sent).toContainEqual({ type: "read", room: guide.key, upTo: 82 });
+	} finally {
+		HTMLElement.prototype.getBoundingClientRect = rects;
+	}
+});
+
+// A refusal stands until the page loads again, so it comes last.
 for (const loss of ["another login", "a gate", "a refusal"]) {
 	test(`${loss} drops every kept page at once`, async () => {
 		await f.boot({ width: 390 });
@@ -125,46 +169,3 @@ for (const loss of ["another login", "a gate", "a refusal"]) {
 			expect(text).not.toContain(secret);
 	});
 }
-
-test("a page out of view is inert, holds no focus and marks nothing read", async () => {
-	const rects = HTMLElement.prototype.getBoundingClientRect;
-	HTMLElement.prototype.getBoundingClientRect = () =>
-		new DOMRect(0, 0, 300, 50);
-	try {
-		await f.boot({ width: 390 });
-		const log = await f.shown(`${home} .room-scroll`);
-		await f.page.act(() => Bun.sleep(30));
-		expect(f.sent).toContainEqual({ type: "read", room: guide.key, upTo: 81 });
-		await f.go("tasks");
-		expect(log.isConnected).toBe(true);
-		expect(reachable(log)).toBe(false);
-		expect(store.getState().focus).toBeUndefined();
-		f.sent.length = 0;
-		await f.page.act(() =>
-			store.dispatch({
-				type: "message",
-				room: guide.key,
-				message: {
-					id: 82,
-					room: guide.key,
-					kind: "agent",
-					agent: "guide",
-					author: "The guide",
-					text: "While you were away",
-					at: "2026-10-12T01:05:00Z",
-					files: [],
-				},
-			}),
-		);
-		// A read is sent at most once a second.
-		await f.page.act(() => Bun.sleep(1100));
-		expect(log.textContent).toContain("While you were away");
-		expect(f.sent.filter((frame) => frame.type === "read")).toEqual([]);
-		await f.go("");
-		await f.page.act(() => Bun.sleep(30));
-		expect(store.getState().focus).toBe(guide.key);
-		expect(f.sent).toContainEqual({ type: "read", room: guide.key, upTo: 82 });
-	} finally {
-		HTMLElement.prototype.getBoundingClientRect = rects;
-	}
-});

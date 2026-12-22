@@ -2,13 +2,13 @@ import { useEffect, useState } from "react";
 import type { ConfigView } from "../src/api-types.ts";
 import { ConnectionGate } from "./components/connection-gate.tsx";
 import { Failure, Loading } from "./components/states.tsx";
-import { Console } from "./console.tsx";
+import { Console, loadShell } from "./console.tsx";
 import { api, messageOf, setPushSubscribe } from "./lib/api.ts";
 import { ConfigContext } from "./lib/config.ts";
 import { setHomeMode } from "./lib/home-mode.ts";
 import { initLook } from "./lib/look.ts";
 import { loadBuiltInMessages, setPresentation } from "./lib/messages.ts";
-import { coordinatorHome } from "./lib/primary-chat.ts";
+import { coordinatorHome, steadyWorkspace } from "./lib/primary-chat.ts";
 import { setRouting } from "./lib/router.ts";
 import { initSkins } from "./lib/skins.ts";
 
@@ -30,10 +30,12 @@ export function App() {
 				setRouting(
 					loaded.mountPath,
 					coordinatorHome(loaded) ? "" : loaded.panes[0],
+					steadyWorkspace(loaded),
 				);
 				setHomeMode(loaded.app?.home === "chats" ? "chats" : "rooms");
 				setPushSubscribe(loaded.push?.subscribe);
 				document.documentElement.lang = loaded.locale ?? "en";
+				await loadShell(loaded);
 				setConfig(loaded);
 				document.title = loaded.title;
 			})

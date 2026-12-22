@@ -24,12 +24,15 @@ export function WorkRail({
 	refresh,
 	children,
 	leave,
+	steady,
 }: {
 	phone: boolean;
 	error?: string;
 	refresh(): void;
 	children: ReactNode;
 	leave: LeaveIndex;
+	/** The shell has its own way to everything else. */
+	steady?: boolean;
 }) {
 	return (
 		<div className="task-workspace work-rail" data-phone={phone || undefined}>
@@ -48,8 +51,12 @@ export function WorkRail({
 							<Loading />
 						)}
 					</div>
-					<PendingEntries error={error} />
-					<WorkFooter leave={leave} />
+					{!steady && (
+						<>
+							<PendingEntries error={error} />
+							<WorkFooter leave={leave} />
+						</>
+					)}
 				</div>
 			)}
 		</div>

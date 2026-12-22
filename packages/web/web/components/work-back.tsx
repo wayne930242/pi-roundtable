@@ -25,6 +25,7 @@ import {
 	segmentKey,
 	segmentRead,
 } from "../lib/work-segment.ts";
+import { PANE_LABELS } from "../pages/more.tsx";
 import { Character } from "./character.tsx";
 import { Icon } from "./icons.tsx";
 
@@ -252,15 +253,17 @@ export function WorkBack({ board, fresh }: { board: boolean; fresh: boolean }) {
 	const back: Destination =
 		board || (source?.pane === "tasks" && !source.taskId)
 			? { label: t("Task board"), href: hrefFor("tasks") }
-			: (task ??
-				direct ?? {
-					label: room?.displayName || room?.name || t("Home"),
-					href:
-						source?.pane === "room" && room?.key === source.key
-							? workHref(source)
-							: hrefFor(""),
-					...(room && { agent: { name: room.name, spec: room.character } }),
-				});
+			: source?.pane === "more"
+				? { label: t(PANE_LABELS.more), href: workHref(source) }
+				: (task ??
+					direct ?? {
+						label: room?.displayName || room?.name || t("Home"),
+						href:
+							source?.pane === "room" && room?.key === source.key
+								? workHref(source)
+								: hrefFor(""),
+						...(room && { agent: { name: room.name, spec: room.character } }),
+					});
 	return (
 		<a
 			className="back-link work-back"

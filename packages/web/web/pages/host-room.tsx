@@ -26,6 +26,7 @@ import { installHostStyle } from "../lib/host-style.ts";
 import { useMedia } from "../lib/media.ts";
 import { withoutLeadingAiMention } from "../lib/mention.ts";
 import { translate as t } from "../lib/messages.ts";
+import { usePane, useRoomFocus } from "../lib/pane.ts";
 import { ROOM_PAGE } from "../lib/rooms.ts";
 import { hrefFor } from "../lib/router.ts";
 import { useConnection } from "../lib/socket.ts";
@@ -157,6 +158,7 @@ export function HostRoomPage({ roomKey }: { roomKey: string }) {
 	const content = useRef<HTMLDivElement>(null);
 	const { away, onScroll, onGrow, toEnd, restore } = useStickToEnd(scroller);
 	const work = useWorkVisit();
+	const pane = usePane();
 	const back = hrefFor(work ? "tasks" : "rooms");
 	const label = work ? t("Back to task board") : t("Back to rooms");
 	const [loadingOlder, setLoadingOlder] = useState(false);
@@ -169,19 +171,18 @@ export function HostRoomPage({ roomKey }: { roomKey: string }) {
 	const prepend = useRef<number | undefined>(undefined);
 	const loaded = view !== undefined;
 	// Beside the room list (wide screens) the room needs no drawer; elsewhere a swipe right brings one.
-	const switcher = useSwitcher(!useMedia("(min-width: 1024px)"));
+	const switcher = useSwitcher(!useMedia("(min-width: 1024px)") && !pane);
 
 	// The page follows the room's frames while it shows it, once the host let it in; a reconnect follows it again.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a new connection must ask again
 	useEffect(() => {
 		if (!where || gone || !loaded) return;
 		connection.send({ type: "subscribe", room: roomKey });
-		connection.focus(roomKey);
 		return () => {
-			connection.focus(undefined);
 			connection.send({ type: "unsubscribe", room: roomKey });
 		};
 	}, [connection, roomKey, connects, gone, loaded]);
+	useRoomFocus(roomKey, !!where && !gone && loaded);
 
 	if (loaded && mountedLast.current === undefined)
 		mountedLast.current = room?.messages.at(-1)?.id ?? 0;
@@ -232,6 +233,8 @@ export function HostRoomPage({ roomKey }: { roomKey: string }) {
 	const target = useRef<number | undefined>(undefined);
 	useEffect(() => {
 		const read = () => {
+			// The address names a message of the page in view, not of this one behind it.
+			if (pane && !pane.shown) return;
 			const wanted = Number(currentQuery().get("message"));
 			target.current =
 				Number.isSafeInteger(wanted) && wanted > 0 ? wanted : undefined;
@@ -239,7 +242,7 @@ export function HostRoomPage({ roomKey }: { roomKey: string }) {
 		if (!work?.memory.positions.has(roomKey)) read();
 		window.addEventListener("popstate", read);
 		return () => window.removeEventListener("popstate", read);
-	}, [work?.memory, roomKey]);
+	}, [work?.memory, roomKey, pane]);
 	const first = room?.messages[0]?.id;
 	const more = room?.more === true;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a message arriving or an older page loading is when the target may be found
@@ -455,7 +458,7 @@ export function HostRoomPage({ roomKey }: { roomKey: string }) {
 						: {})}
 				/>
 			) : null}
-			<RoomSwitcher {...switcher.drawer} current={roomKey} />
+			{pane ? null : <RoomSwitcher {...switcher.drawer} current={roomKey} />}
 		</section>
 	);
 }

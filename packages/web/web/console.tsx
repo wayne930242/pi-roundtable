@@ -7,6 +7,7 @@ import {
 	RoomConfirmHost,
 	SheetHosts,
 } from "./app-pages.ts";
+import { Loading } from "./components/states.tsx";
 import { Toaster } from "./components/toaster.tsx";
 import { WebhookReceipts } from "./components/webhook-receipts.tsx";
 import { useSelector } from "./lib/app-store.ts";
@@ -14,12 +15,24 @@ import { useConsoleKeys } from "./lib/console-keys.ts";
 import { useGateReload } from "./lib/gate-reload.ts";
 import { LiveContext, useLiveSource } from "./lib/live.ts";
 import { useNavItems } from "./lib/nav-items.ts";
-import { taskWorkspace } from "./lib/primary-chat.ts";
+import {
+	listedCoordinator,
+	steadyWorkspace,
+	taskWorkspace,
+} from "./lib/primary-chat.ts";
 import { useRoomsSync } from "./lib/rooms-sync.ts";
 import { useRoute } from "./lib/router.ts";
 import { openCards, tabTitle, useTabUnread } from "./lib/tab-count.ts";
 import { useWorkNavigation } from "./lib/work-return.ts";
-import { PageShell } from "./page-shell.tsx";
+import { PageShell, type ShellProps } from "./page-shell.tsx";
+import type { SteadyShell } from "./steady-shell.tsx";
+
+// The task workspace's shell is a part of its own, read before the first draw where it is used: every other host does without it.
+let Steady: typeof SteadyShell | undefined;
+export async function loadShell(config: ConfigView): Promise<void> {
+	if (steadyWorkspace(config))
+		Steady = (await import("./steady-shell.tsx")).SteadyShell;
+}
 
 /** The page once its config is in: what it knows of the visit, the shell that draws it, and what lies over every page. */
 export function Console({ config }: { config: ConfigView }) {
@@ -78,20 +91,44 @@ export function Console({ config }: { config: ConfigView }) {
 
 	const items = useNavItems(config, hasApp, gated);
 
+	// Behind a gate, for a person refused, or with no coordinator to open on, the shell of one page at a time stands.
+	const listed = useSelector((state) => state.listed);
+	const coordinator = useSelector(listedCoordinator);
+	const steady =
+		steadyWorkspace(config) &&
+		!gated &&
+		!forbidden &&
+		(coordinator !== undefined || (!listed && !listing.failed));
+	const shell: ShellProps = {
+		config,
+		live,
+		route,
+		items,
+		owed,
+		forbidden,
+		work,
+		listing,
+		waiting,
+		openPalette: () => setPalette(true),
+	};
 	return (
 		<LiveContext.Provider value={live}>
-			<PageShell
-				config={config}
-				live={live}
-				route={route}
-				items={items}
-				owed={owed}
-				forbidden={forbidden}
-				work={work}
-				listing={listing}
-				waiting={waiting}
-				openPalette={() => setPalette(true)}
-			/>
+			{!steady ? (
+				<PageShell {...shell} />
+			) : work && Steady ? (
+				// The person and their grant name the shell: another login drops every page it kept.
+				<Steady
+					key={JSON.stringify([work.memory.owner, work.memory.generation])}
+					{...shell}
+					work={work}
+				/>
+			) : (
+				<div className="app" data-home="chats">
+					<main className="route">
+						<Loading />
+					</main>
+				</div>
+			)}
 			<Toaster />
 			{tasks && <WebhookReceipts />}
 			{hasApp ? (

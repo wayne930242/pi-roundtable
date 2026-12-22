@@ -125,6 +125,8 @@ export interface RoomsState {
 	cardOrder: string[];
 	/** The room the page shows, whose progress streams to it. */
 	focus: string | undefined;
+	/** Rooms whose page stays mounted out of view: each keeps the messages it shows. */
+	mounted: readonly string[];
 	/** Counts `changed` frames: the room list is fetched again when it moves. */
 	revision: number;
 	/** Invalidates connector snapshots when a source grant changes. */
@@ -176,6 +178,8 @@ export type LocalAction =
 			cards?: ClosedCard[];
 	  }
 	| { type: "focused"; room: string | undefined }
+	/** The rooms whose pages the page keeps mounted, in view or not. */
+	| { type: "mounted"; rooms: readonly string[] }
 	| {
 			type: "queued";
 			id: string;
@@ -215,6 +219,7 @@ export function initialState(): RoomsState {
 		cards: {},
 		cardOrder: [],
 		focus: undefined,
+		mounted: [],
 		revision: 0,
 		connectorSources: 0,
 		connects: 0,

@@ -40,6 +40,7 @@ export function reduce(state: RoomsState, action: Action): RoomsState {
 				...prior,
 				// Focus belongs to the mounted route, like the socket's hello, not to the viewer.
 				focus: state.focus,
+				mounted: state.mounted,
 				forbidden: state.forbidden,
 				connection: "open",
 				principal: {
@@ -258,7 +259,12 @@ export function reduce(state: RoomsState, action: Action): RoomsState {
 			const left = state.focus;
 			const rooms = { ...state.rooms };
 			// What the page stops showing goes back to its latest page.
-			if (left && left !== action.room && rooms[left])
+			if (
+				left &&
+				left !== action.room &&
+				rooms[left] &&
+				!state.mounted.includes(left)
+			)
 				rooms[left] = trimmed(rooms[left] as RoomState);
 			// What the turn streamed before the page looked at the room is not shown.
 			// A failure the person has now seen is over.
@@ -271,6 +277,13 @@ export function reduce(state: RoomsState, action: Action): RoomsState {
 				rooms[action.room] = { ...kept, progress: NO_PROGRESS };
 			}
 			return resolvedPruned({ ...state, focus: action.room, rooms });
+		}
+		case "mounted": {
+			const rooms = { ...state.rooms };
+			for (const key of state.mounted)
+				if (key !== state.focus && !action.rooms.includes(key) && rooms[key])
+					rooms[key] = trimmed(rooms[key] as RoomState);
+			return resolvedPruned({ ...state, mounted: action.rooms, rooms });
 		}
 		case "queued":
 			return withRoom(state, action.room, (room) => ({
