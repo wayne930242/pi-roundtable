@@ -447,8 +447,7 @@ test("the caret keeps its place among the words while others change around it", 
 test("a closing that was not heard is said again, unless the note is open again or the connection is gone", async () => {
 	const { id } = server.put({ body: "One", knight: "scribe" });
 	const book = open();
-	const said = () =>
-		server.calls.filter((call) => call.path.endsWith("/look"));
+	const said = () => server.calls.filter((call) => call.path.endsWith("/look"));
 	const say = (word: boolean, page = "page-1") =>
 		tell(book.server, id, { open: word, page, version: 1 });
 	const connect = (page: string) =>
