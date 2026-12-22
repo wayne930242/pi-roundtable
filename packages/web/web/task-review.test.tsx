@@ -263,7 +263,8 @@ test("a task that was made for nobody is not started when a knight was chosen af
 	await f.type(`${SHEET} input`, "Sort the maps");
 	await press(`${SHEET} button`, "Blue pencil");
 	await press(`${SHEET} button`, "Start");
-	// Its page says how it stands.
+	// The sheet says that it is there, and its page says how it stands.
+	await press(`${SHEET} [role="alert"] button`, "Open that task");
 	await f.shown(LEAD, "Unassigned");
 	expect(host.posted("/start")).toEqual([]);
 });
@@ -296,15 +297,23 @@ for (const [change, retyped, starts] of [
 		await f.shown(`${SHEET} [role="alert"]`, "Check the task list");
 		await f.type(`${SHEET} input`, retyped);
 		await press(`${SHEET} button`, "Start");
-		await until(() => !f.find(SHEET), "done");
-		// Its page shows the words it was made with.
-		await f.shown(LEAD, "Sort the maps");
-		if (starts)
+		if (starts) {
+			await until(() => !f.find(SHEET), "done");
+			await f.shown(LEAD, "Sort the maps");
 			await until(() => host.posted("/start").length === 1, "started");
-		else {
-			await f.shown(LEAD, "Not started");
-			expect(host.posted("/start")).toEqual([]);
+			return;
 		}
+		// The sheet keeps the new words and says that the first task is there.
+		await f.shown(
+			`${SHEET} [role="alert"]`,
+			"“Sort the maps” was already made",
+		);
+		const field = (await f.shown(`${SHEET} input`)) as HTMLInputElement;
+		expect(field.value).toBe(retyped);
+		await press(`${SHEET} [role="alert"] button`, "Open that task");
+		await f.shown(LEAD, "Sort the maps");
+		await f.shown(LEAD, "Not started");
+		expect(host.posted("/start")).toEqual([]);
 	});
 
 // ── F008: one word for how a task stands ──

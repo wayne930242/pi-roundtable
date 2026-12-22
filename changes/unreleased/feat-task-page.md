@@ -12,6 +12,8 @@ A new task is a short sheet: what is to be done, who takes it, and whether to ke
 
 `GET tasks/:id/conversations/:conversationId/history` takes `latest=1` and `before=` to read back from the newest message and answers with `earlier`, and a status card has `failure: "timeout"` when its turn ended at the time limit. While a host of an older version writes to the same database, a turn that it ends with another error can still be shown as ended at the time limit.
 
-`POST tasks` takes a `requestId`: sent again after a lost answer it returns the task it made, so pressing Start twice makes no second one. Status cards and a note's tasks have `standingPending` and `standingDecision`, so a task reads the same in the task list, on its page, on its card and on a note.
+`POST tasks` takes a `requestId`: sent again after a lost answer it returns the task it made, so pressing Start twice makes no second one. The first message to a knight and a handoff send one too. If that task was made of other words, or something has happened to it since, it is left as it is: the page says that it was already made and keeps what was typed, and sending again makes another task. Status cards and a note's tasks have `standingPending`, `standingDecision` and, for a standing task, `nextRun`, so a task reads the same in the task list, on its page, on its card and on a note.
 
-A sheet left open on a page of the steady shell closes when that page goes out of view, where it kept the next page from taking any press.
+A sheet left open on a page of the steady shell closes when that page goes out of view, where it kept the next page from taking any press. One that holds what you typed or chose, such as a branch task, a prompt or a skill, is there again with it when you come back.
+
+What a task's write that went wrong says stands on the page it belongs to, and is gone once you have seen it and go elsewhere.

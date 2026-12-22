@@ -40,7 +40,7 @@ function Blank({
 	change(): void;
 }) {
 	const ctx = useHandoff();
-	const draft = useTaskDrafts(() => false, ctx?.writes.direct(rule.name));
+	const draft = useTaskDrafts(() => false, ctx?.writes.direct(rule.name, flow));
 	const agent = { name: rule.name, spec: rule.character };
 	const name = rule.displayName || rule.name;
 	const busy = ctx?.writes.busy.has("create");

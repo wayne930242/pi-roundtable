@@ -102,6 +102,7 @@ function RuleForm({
 		<Dialog
 			open
 			title={title}
+			holdsWords
 			onClose={() => {
 				if (!busy) onCancel();
 			}}

@@ -176,6 +176,7 @@ export function PresetSheet(props: {
 					: t("New preset")
 			}
 			size="wide"
+			holdsWords={!readOnly}
 			onClose={props.onClose}
 		>
 			{picking ? (

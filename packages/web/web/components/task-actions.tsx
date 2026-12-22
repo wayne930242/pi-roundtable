@@ -95,6 +95,7 @@ export function TaskActions({
 			title={
 				menu ? t("Task actions") : edit ? t("Edit task") : t("Update progress")
 			}
+			holdsWords={!menu}
 			onClose={() => {
 				if (!busy) onClose();
 			}}

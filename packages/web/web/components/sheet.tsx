@@ -22,7 +22,8 @@ const compact = () =>
  * A modal that rises from the bottom edge on a phone, where it can be dragged down to dismiss, and
  * sits in the middle of the screen elsewhere. It is the browser's own `<dialog>`, so focus stays
  * inside it and Escape closes it; the opening and closing are animated on `transform` and `opacity`.
- * A sheet of a kept page closes as that page goes out of view, where it would hold the whole window.
+ * A sheet of a kept page closes as that page goes out of view, where it would hold the whole window;
+ * one that holds words is only put away until the page is back.
  */
 export function Sheet(props: {
 	open: boolean;
@@ -32,6 +33,12 @@ export function Sheet(props: {
 	heading?: ReactNode;
 	/** History-backed sheets give up their own step before another tap can replace them. */
 	immediate?: boolean;
+	/**
+	 * What the person typed or chose in it would be lost with it. It is put away with its page and shown
+	 * again with it, and `onClose` tells of the person's own dismissal alone.
+	 */
+	holdsWords?: boolean | undefined;
+	/** The person dismissed it, or the page of a sheet that holds no words went out of view. */
 	onClose(): void;
 	children: ReactNode;
 	/** `palette` is a wide, top-aligned panel for the room switcher; `features` is a popover beside the chat home's grid button on a wide screen. */
@@ -45,29 +52,32 @@ export function Sheet(props: {
 	const drag = useRef<{ y: number; at: number; dy: number } | undefined>(
 		undefined,
 	);
-	const { open, onClose } = props;
+	const { open, holdsWords, onClose } = props;
 	const pane = usePane();
 	const restoreFocus = useRef(props.restoreFocus);
 	restoreFocus.current = props.restoreFocus;
 	const closing = useRef(false);
-	/** The parent closed it already, so the closing animation reports nothing back. */
+	/** The parent closed it already, so its closing reports nothing back. */
 	const quiet = useRef(false);
 	const leaving = useRef<ReturnType<typeof setTimeout>>(undefined);
-	/** This component closed the dialog, so the browser's `close` event, which comes later, is no news. */
-	const own = useRef(false);
+	/** How often this component closed the dialog itself: the browser's `close` event, which comes later, is no news then. */
+	const own = useRef(0);
+
+	const shut = useCallback(() => {
+		const dialog = ref.current;
+		if (!dialog?.open) return;
+		own.current += 1;
+		dialog.close();
+	}, []);
 
 	const finish = useCallback(() => {
 		clearTimeout(leaving.current);
-		const dialog = ref.current;
-		if (dialog?.open) {
-			own.current = true;
-			dialog.close();
-		}
+		shut();
 		restoreFocus.current?.()?.focus();
 		closing.current = false;
 		if (quiet.current) quiet.current = false;
 		else onClose();
-	}, [onClose]);
+	}, [shut, onClose]);
 
 	/** Animates out, then closes. */
 	const dismiss = useCallback(() => {
@@ -97,19 +107,28 @@ export function Sheet(props: {
 				}),
 			);
 		};
-		if (open) show();
-		// Closed from outside, for instance after Confirm: it still slides away rather than vanishing.
-		if (!open && dialog.open && !closing.current) {
+		if (open) {
+			// Opened again while it still slides away: it stays.
+			if (quiet.current) {
+				clearTimeout(leaving.current);
+				quiet.current = false;
+				closing.current = false;
+				dialog.dataset.state = "open";
+			}
+			show();
+		} else if (dialog.open) {
+			// Closed from outside, for instance after Confirm: it still slides away rather than vanishing.
 			quiet.current = true;
 			dismiss();
 		}
 		// An owner that keeps it open, as while it saves, has it back with the page.
 		return pane?.subscribe(() => {
-			if (!pane.shown) {
-				if (dialog.open) finish();
-			} else if (open) show();
+			if (pane.shown) {
+				if (open) show();
+			} else if (holdsWords && !closing.current) shut();
+			else if (dialog.open) finish();
 		});
-	}, [open, dismiss, finish, pane]);
+	}, [open, holdsWords, dismiss, finish, shut, pane]);
 
 	const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
 		if (!compact()) return;
@@ -175,7 +194,7 @@ export function Sheet(props: {
 			}}
 			onClose={(event) => {
 				if (event.target !== event.currentTarget) return;
-				if (own.current) own.current = false;
+				if (own.current) own.current -= 1;
 				else if (!closing.current) onClose();
 			}}
 		>

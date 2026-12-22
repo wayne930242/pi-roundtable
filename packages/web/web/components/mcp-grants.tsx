@@ -379,6 +379,7 @@ export function McpGrants() {
 			<Dialog
 				open={authorizing}
 				title={t("Authorize a channel")}
+				holdsWords
 				onClose={() => setAuthorizing(false)}
 			>
 				{authorizing && data ? (
@@ -396,6 +397,7 @@ export function McpGrants() {
 			<Dialog
 				open={describing !== undefined}
 				title={t("What outside AI clients see")}
+				holdsWords
 				onClose={() => setDescribing(undefined)}
 			>
 				{describing ? (

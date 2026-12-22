@@ -65,7 +65,10 @@ export function askWords(ask: Ask): string {
 
 /** When a standing task goes out next, in its own time zone. */
 export function standingWords(
-	{ nextRun, standingSummary: held }: TaskSummaryView,
+	{
+		nextRun,
+		standingSummary: held,
+	}: Pick<TaskSummaryView, "nextRun" | "standingSummary">,
 	zone: string,
 ): string {
 	return nextRun
@@ -74,3 +77,10 @@ export function standingWords(
 			? t("No next run")
 			: t("Standing task");
 }
+
+/** The same of what the host tells of a task on its card and on a note: only a standing one has `nextRun`. */
+export const nextWords = (
+	task: Pick<TaskSummaryView, "nextRun">,
+	zone: string,
+): string | undefined =>
+	task.nextRun === undefined ? undefined : standingWords(task, zone);

@@ -117,6 +117,8 @@ export function taskMemory() {
 				newest?: string;
 			}
 		>(),
+		/** The request that makes the task of a first message, by its flow, until the task is there. */
+		firstRequests: new Map<string, string>(),
 		create: false,
 		search: false,
 		homeCards: new Map<string, { taskId: string; conversationId: string }>(),

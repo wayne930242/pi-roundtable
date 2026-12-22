@@ -70,6 +70,7 @@ export class PocketTasks {
 				progress,
 				...(standingPending && { standingPending }),
 				...(standingDecision && { standingDecision }),
+				...(task.standing && { nextRun: task.nextRun?.toISOString() ?? null }),
 			});
 		}
 		const beside = await this.beside.view(this.access, rows);

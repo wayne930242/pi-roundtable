@@ -203,6 +203,7 @@ export function NotesPage() {
 			<Dialog
 				open={editing !== undefined}
 				title={editing?.note ? t("Edit note") : t("Add note")}
+				holdsWords
 				onClose={() => setEditing(undefined)}
 			>
 				{editing ? (

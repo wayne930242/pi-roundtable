@@ -24,14 +24,6 @@ function excerpt(source: string, query: string) {
 	return at <= LEAD ? text : `…${text.slice(at - LEAD)}`;
 }
 
-function standing(summary: TaskRow["summary"], zone: string) {
-	const count = summary.standingSummary?.outstandingCount;
-	return [
-		standingWords(summary, zone),
-		!!count && t("To-dos: {count}", { count }),
-	];
-}
-
 /** What a task's line says after its knight: what it waits for, else what it is at. */
 function taskState(row: TaskRow, zone: string) {
 	const { task, state, current } = row.view;
@@ -43,7 +35,13 @@ function taskState(row: TaskRow, zone: string) {
 		standingPending: task.standingPending,
 	};
 	if (row.ask) return [taskWords(says)];
-	if (row.section === "standing") return standing(row.summary, zone);
+	if (row.section === "standing") {
+		const count = row.summary.standingSummary?.outstandingCount;
+		return [
+			taskWords({ ...says, next: standingWords(row.summary, zone) }),
+			!!count && t("To-dos: {count}", { count }),
+		];
+	}
 	if (state === "working" && progress) return [progress];
 	return [
 		taskWords(says),

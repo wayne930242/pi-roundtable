@@ -108,6 +108,7 @@ export function useBranch({
 		setOpen(undefined);
 	}, [lost, draftKey, board]);
 	if (!ctx || !board) return;
+	/** The person gives the draft up; a page that only goes out of view does not come here. */
 	const close = () => {
 		if (ctx.writes.busy.has("create")) return;
 		board.handoffs.delete(draftKey);
@@ -122,8 +123,9 @@ export function useBranch({
 				title,
 				selection: cached ? cached.selection : picked,
 			}),
-		form: open && !lost && (
-			<Sheet title={t("Create branch task")} open onClose={close}>
+		// The one of another conversation waits until that one is open again.
+		form: open?.key === draftKey && !lost && (
+			<Sheet title={t("Create branch task")} open holdsWords onClose={close}>
 				<HandoffEditor branch={open} onClose={close} />
 			</Sheet>
 		),

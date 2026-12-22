@@ -116,6 +116,7 @@ export function TodoSheet(props: Props) {
 		<Sheet
 			open
 			title={props.kind === "create" ? t("New to-do") : t("Assign to")}
+			holdsWords
 			onClose={props.close}
 		>
 			<form

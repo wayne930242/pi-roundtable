@@ -2,8 +2,10 @@ import { type KeyboardEvent, useState } from "react";
 import type { TaskRuleView } from "../../src/api-types.ts";
 import { useSelector } from "../lib/app-store.ts";
 import type { useBoard } from "../lib/board-state.ts";
+import { MadeBefore } from "../lib/made-before.ts";
 import { translate as t } from "../lib/messages.ts";
 import { listedEntries } from "../lib/primary-chat.ts";
+import type { NewWords } from "../lib/task-creates.ts";
 import { toast } from "../lib/toast.ts";
 import { TextField } from "./fields.tsx";
 import { Icon } from "./icons.tsx";
@@ -83,8 +85,10 @@ export function NewTaskSheet({
 	const [title, setTitle] = useState(kept?.title ?? "");
 	const [who, setWho] = useState<string | null>(kept?.assignee ?? null);
 	// The host makes one task of it, however often it is sent after an answer was lost.
-	const [requestId] = useState(() => kept?.requestId ?? crypto.randomUUID());
-	const [problem, report] = useState<string>();
+	const [requestId, renew] = useState(
+		() => kept?.requestId ?? crypto.randomUUID(),
+	);
+	const [problem, report] = useState<string | MadeBefore>();
 	const [busy, setBusy] = useState(false);
 	// The fixed entries are spoken with in their own conversations and take no tasks.
 	const entries = useSelector((state) =>
@@ -93,21 +97,32 @@ export function NewTaskSheet({
 	const rules =
 		data.book?.rules.filter((rule) => !entries.includes(rule.name)) ?? [];
 	const chosen = rules.find((rule) => rule.name === who);
-	const edit = (next: { title?: string; assignee?: string | null }) => {
+	const hold = (next: Partial<NewWords>) => {
 		const held = { requestId, title, assignee: who, ...next };
-		setTitle(held.title);
-		setWho(held.assignee);
-		report(undefined);
 		if (memory)
 			memory.board.newTask =
 				held.title || held.assignee !== null ? held : undefined;
+		return held;
+	};
+	const edit = (next: { title?: string; assignee?: string | null }) => {
+		const held = hold(next);
+		setTitle(held.title);
+		setWho(held.assignee);
+		report(undefined);
 	};
 	const saved = () => {
 		if (memory) memory.board.newTask = undefined;
 	};
 	const words = title.trim();
-	const failed = () => {
+	/** What was typed stays, for a task of its own where an earlier request had made one of other words. */
+	const failed = (before: MadeBefore | undefined) => {
 		setBusy(false);
+		if (before) {
+			const next = crypto.randomUUID();
+			renew(next);
+			hold({ requestId: next });
+			return report(before);
+		}
 		report(
 			t(
 				"Check the task list before trying again. Your changes may already be saved.",
@@ -117,15 +132,12 @@ export function NewTaskSheet({
 	async function keep() {
 		if (busy) return;
 		setBusy(true);
-		const input = { title: words, assignee: chosen?.name ?? null };
-		const made = await writes.keep({ requestId, ...input });
-		if (!made) return failed();
+		const assignee = chosen?.name ?? null;
+		const made = await writes.keep({ requestId, title: words, assignee });
+		if (!made || made instanceof MadeBefore) return failed(made);
 		saved();
 		close();
-		// A lost answer had kept it before these words: its page shows what it says.
-		if (made.title !== input.title || made.assignee !== input.assignee)
-			board.action({ kind: "open", selection: { taskId: made.id } });
-		else toast(t("Kept for later"));
+		toast(t("Kept for later"));
 	}
 	async function start() {
 		if (busy) return;
@@ -135,9 +147,12 @@ export function NewTaskSheet({
 			return show({ kind: "direct", assignee: chosen.name });
 		}
 		setBusy(true);
-		// Once the task is there its page opens, and the sheet goes with the address.
-		const input = { requestId, title: words, assignee: chosen.name };
-		if (!(await writes.begin(input, saved))) failed();
+		// Once the task is there the sheet goes, also from under a person who went to another page.
+		const made = await writes.begin(
+			{ requestId, title: words, assignee: chosen.name },
+			{ made: saved, opened: close },
+		);
+		if (!made || made instanceof MadeBefore) failed(made);
 	}
 	return (
 		<Sheet
@@ -186,7 +201,25 @@ export function NewTaskSheet({
 						))}
 					</div>
 				</div>
-				{problem && <p role="alert">{problem}</p>}
+				{problem instanceof MadeBefore ? (
+					<p role="alert">
+						{problem.message}{" "}
+						<button
+							type="button"
+							className="link-button"
+							onClick={() =>
+								board.action({
+									kind: "open",
+									selection: { taskId: problem.task.id },
+								})
+							}
+						>
+							{t("Open that task")}
+						</button>
+					</p>
+				) : (
+					problem && <p role="alert">{problem}</p>
+				)}
 				<div className="new-acts">
 					<button type="submit" className="secondary" disabled={busy}>
 						{t("Keep for later")}

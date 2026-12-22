@@ -27,6 +27,9 @@ export const ZH_TW_PAGES: Readonly<Record<string, string>> = {
 	"Nothing more is written down yet.": "還沒有其他記錄。",
 	"Choose a knight to start with.": "先選一位騎士才能開始。",
 	"Kept for later": "已放進留待處理",
+	"“{title}” was already made when you sent this before, and was not changed now. Send again to make another task.":
+		"上次送出時，「{title}」其實已經建立了，這次沒有改動它。再送一次，就會另外建立一個任務。",
+	"Open that task": "打開那個任務",
 	"The knight starts, and the task appears in the list, when you send the first message.":
 		"送出第一則訊息後，騎士才會開始，任務也才會出現在列表裡。",
 	"That knight is no longer available. Choose another.":

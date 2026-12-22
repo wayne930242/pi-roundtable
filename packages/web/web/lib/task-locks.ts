@@ -1,7 +1,9 @@
-import { useCallback, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { ApiFailure } from "./api.ts";
+import { MadeBefore } from "./made-before.ts";
 import { translate as t } from "./messages.ts";
 import type { useTaskBook } from "./task-board-reads.ts";
+import { type Place, useTrouble } from "./task-place.ts";
 import type { TaskSendResult } from "./task-workspace.ts";
 
 /** One write at a time under each lock, and what the last one that went wrong says. */
@@ -12,10 +14,14 @@ export function useTaskLocks(
 		recheck,
 	}: Pick<ReturnType<typeof useTaskBook>, "grant" | "refresh" | "recheck">,
 	current: () => boolean,
+	/** The page in view, if it is one of the board's. */
+	here: Place | undefined,
+	/** The page a write that goes wrong now belongs to. */
+	place: () => Place,
 ) {
 	const locks = useRef(new Set<string>());
 	const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-	const [trouble, setTrouble] = useState<{ text: string; at: string }>();
+	const { trouble, say: tell, clear, move } = useTrouble(here);
 	async function once<T extends TaskSendResult>(
 		key: string,
 		write: () => Promise<T>,
@@ -24,8 +30,9 @@ export function useTaskLocks(
 		if (!grant.active() || locks.current.has(key)) return false;
 		locks.current.add(key);
 		setBusy(new Set(locks.current));
-		const say = (text: string) => setTrouble({ text, at: key });
-		setTrouble(undefined);
+		const say = (text: string, made = false) =>
+			tell({ text, at: key, made, place: place() });
+		clear();
 		try {
 			const ok = await write();
 			if (!ok && grant.active()) say(t("Check the task before trying again."));
@@ -40,9 +47,12 @@ export function useTaskLocks(
 			if (onMissing && current() && key !== "create") recheck();
 			if (grant.active())
 				say(
-					failure instanceof ApiFailure && failure.status === 409
-						? t("This task changed. Check it before trying again.")
-						: t("Check the task before trying again."),
+					failure instanceof MadeBefore
+						? failure.message
+						: failure instanceof ApiFailure && failure.status === 409
+							? t("This task changed. Check it before trying again.")
+							: t("Check the task before trying again."),
+					failure instanceof MadeBefore,
 				);
 			return false;
 		} finally {
@@ -51,13 +61,15 @@ export function useTaskLocks(
 			if (grant.active()) refresh();
 		}
 	}
-	/** Clears it all, or only what went wrong under one lock. */
-	const clearError = useCallback(
-		(key?: string) =>
-			setTrouble((held) =>
-				key === undefined || held?.at === key ? undefined : held,
-			),
-		[],
-	);
-	return { once, busy, error: trouble?.text, errorAt: trouble?.at, clearError };
+	return {
+		once,
+		busy,
+		error: trouble?.text,
+		/** The lock of the write that `error` is about. */
+		errorAt: trouble?.at,
+		/** What `error` says where the task of an earlier request stands in the way. */
+		madeBefore: trouble?.made ? trouble.text : undefined,
+		clearError: clear,
+		moveError: move,
+	};
 }

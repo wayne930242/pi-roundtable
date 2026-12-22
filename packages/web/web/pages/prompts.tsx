@@ -148,6 +148,7 @@ function PromptEditor({ id, onClose }: { id: string; onClose(): void }) {
 			open
 			title={view ? promptText(view.label) : t("Main prompts")}
 			size="full"
+			holdsWords
 			onClose={onClose}
 		>
 			{error ? <Failure message={error} /> : null}

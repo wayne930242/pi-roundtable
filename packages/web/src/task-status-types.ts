@@ -34,6 +34,8 @@ export interface TaskStatusCardView {
 	/** A request to make the task a standing one is open, and with a decision it waits for the owner. */
 	standingPending?: true;
 	standingDecision?: true;
+	/** Standing tasks only: when the task goes out next, null when no schedule remains due. */
+	nextRun?: string | null;
 	detail?: string;
 	character?: CharacterSpec;
 }

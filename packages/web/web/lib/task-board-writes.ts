@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type {
 	CampaignMessage,
-	TaskCreateInput,
 	TaskDetailView,
 	TaskSessionInput,
 	TaskSessionReceipt,
@@ -22,8 +21,10 @@ import {
 } from "./task-board-model.ts";
 import type { useTaskBook } from "./task-board-reads.ts";
 import { knownClosed } from "./task-closings.ts";
+import { type First, taskCreates } from "./task-creates.ts";
 import { useTaskLocks } from "./task-locks.ts";
 import { type Opening, useOpeningTarget } from "./task-opening.ts";
+import type { Place } from "./task-place.ts";
 import { EMPTY, useTaskSent } from "./task-sent.ts";
 import { taskStops } from "./task-stops.ts";
 import {
@@ -52,6 +53,8 @@ export function useTaskWrites(
 	book: Book,
 	routeKey: string | undefined,
 	sheet: object | undefined,
+	/** The page in view, if it is one of the board's. */
+	place: Place | undefined,
 ) {
 	const { grant, task, session, save: record } = book;
 	const board = useWorkVisit()?.memory.board;
@@ -85,50 +88,25 @@ export function useTaskWrites(
 			route.key === routeKey
 		);
 	}
-	function select(key: string) {
-		if (current()) navigate("tasks", key);
-	}
-	const { once, busy, error, errorAt, clearError } = useTaskLocks(
+	// What a write begun here goes wrong with belongs to this page, or to the one it opens itself.
+	const origin: Place = place ?? { key: routeKey };
+	let own = origin;
+	const { once, busy, clearError, moveError, ...said } = useTaskLocks(
 		book,
 		current,
+		place,
+		() => own,
 	);
+	function select(key: string) {
+		const open = current();
+		if (open || own === origin) {
+			const next = { key };
+			moveError(own, next);
+			own = next;
+		}
+		if (open) navigate("tasks", key);
+	}
 	const { before, kept } = useTaskSent(book, clearError);
-	/** Without `then` nothing is opened: the task only stands in the list. */
-	async function make(
-		input: TaskCreateInput,
-		then?: (made: TaskDetailView) => void,
-	) {
-		let made: TaskDetailView | undefined;
-		await once("create", async () => {
-			const result = await grant.access<TaskDetailView>(
-				"tasks",
-				undefined,
-				input,
-			);
-			if (!result.id || !save(result)) return false;
-			made = result;
-			then?.(result);
-			return true;
-		});
-		return made;
-	}
-	const create = async (input: TaskCreateInput) =>
-		!!(await make(input, ({ id }) => select(keyForTask({ taskId: id }))));
-	/** Makes a task and has its knight start on it; `made` hears that it is saved, before the turn ends. */
-	async function begin(
-		input: { requestId: string; title: string; assignee: string },
-		made: () => void,
-	) {
-		const task = await make(input);
-		if (!task) return false;
-		made();
-		// After a lost answer it can have an earlier title or knight, on which this starts nobody.
-		const own = task.title === input.title && task.assignee === input.assignee;
-		const started = own && (await allocate("start", undefined, task));
-		// Not started, it is a task like any other, and its page says what went wrong.
-		if (!started) select(keyForTask({ taskId: task.id }));
-		return true;
-	}
 	function change(input: TaskUpdateInput) {
 		if (!task || input.version !== task.version) return Promise.resolve(false);
 		return once(`task:${task.id}`, async () => {
@@ -196,7 +174,7 @@ export function useTaskWrites(
 	}
 	async function allocate(
 		kind: "new" | "start" | "first",
-		first?: { text: string; attach(link: TaskTarget): void },
+		first?: First,
 		source = task,
 	) {
 		if (
@@ -223,62 +201,14 @@ export function useTaskWrites(
 			)
 				return false;
 			if (source.standing && kind === "start" && !current()) return false;
-			first?.attach(receipt.session);
+			first?.attach?.(receipt.session);
 			select(receipt.session.conversationId);
+			first?.opened?.();
 			if (requestId)
 				started = turn(next, receipt.session, first?.text, requestId, EMPTY);
 			return true;
 		});
 		return started ?? linked;
-	}
-	function direct(
-		assignee: string,
-	): NonNullable<TaskWorkspaceProps["onFirst"]> {
-		return async (text, attach) => {
-			let created: TaskDetailView | undefined;
-			if (!current() || !text.trim()) return false;
-			await once("create", async () => {
-				const result = await grant.access<TaskDetailView>("tasks", undefined, {
-					assignee,
-				} satisfies TaskCreateInput);
-				if (
-					!result.id ||
-					result.assignee !== assignee ||
-					result.work ||
-					result.status !== "open" ||
-					result.sessions.length ||
-					result.version !== 1 ||
-					result.assignmentVersion !== 1
-				)
-					return false;
-				if (!save(result)) return false;
-				created = result;
-				return true;
-			});
-			if (!created || !authorized(`task:${created.id}`)) return false;
-			let linked = false;
-			const result =
-				current() &&
-				(await allocate(
-					"first",
-					{
-						text,
-						attach(target) {
-							linked = true;
-							attach(target);
-						},
-					},
-					created,
-				));
-			if (!linked && grant.active() && authorized(`task:${created.id}`)) {
-				attach({
-					taskId: created.id,
-					assignmentVersion: created.assignmentVersion,
-				});
-				select(keyForTask({ taskId: created.id }));
-			}
-			return result;
-		};
 	}
 	const [openings, setOpenings] = useState(new Map<string, Opening>());
 	function confirm(source: TaskSummaryView, confirmStandingOnce?: string) {
@@ -458,10 +388,16 @@ export function useTaskWrites(
 		);
 	}
 	return {
-		create,
-		keep: (input: TaskCreateInput) => make(input),
-		begin,
-		direct,
+		...taskCreates({
+			grant,
+			board,
+			current,
+			authorized,
+			once,
+			save,
+			select,
+			allocate,
+		}),
 		handoff,
 		confirmStanding,
 		change,
@@ -480,9 +416,7 @@ export function useTaskWrites(
 			kept: (link) => kept(link, undefined, EMPTY),
 		}),
 		busy: live && session ? new Set(busy).add(targetKey(session)) : busy,
-		error,
-		/** The lock of the write that `error` is about. */
-		errorAt,
+		...said,
 		clearError,
 	};
 }

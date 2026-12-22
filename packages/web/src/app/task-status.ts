@@ -25,9 +25,10 @@ export async function taskStatus(
 	);
 	const titles = new Map(tasks.map(({ id, title }) => [id, title]));
 	const standing = new Map(
-		tasks.map(({ id, standingPending, standingDecision }) => [
+		tasks.map(({ id, standingPending, standingDecision, ...task }) => [
 			id,
 			{
+				...(task.standing && { nextRun: task.nextRun?.toISOString() ?? null }),
 				...(standingPending && { standingPending }),
 				...(standingDecision && { standingDecision }),
 			},
