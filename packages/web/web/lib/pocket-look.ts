@@ -93,7 +93,7 @@ export function useLooking(book: PocketBook, paper: Paper): void {
 		if (!from || state !== "saved" || !fresh.current) return;
 		const rest = setTimeout(
 			() => say.current(true, from),
-			typed.current.at + REST_MS - Date.now(),
+			Math.max(0, typed.current.at + REST_MS - Date.now()),
 		);
 		return () => clearTimeout(rest);
 	}, [from, state, words]);

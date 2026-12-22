@@ -1,12 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { translate as t } from "../lib/messages.ts";
 import type { PocketBook } from "../lib/pocket-book.ts";
-import {
-	invite,
-	problemOf,
-	sendAway,
-	useKnightName,
-} from "../lib/pocket-knight.ts";
+import { invite, problemOf, useKnightName } from "../lib/pocket-knight.ts";
 import type { Paper } from "../lib/pocket-paper.ts";
 import { toast } from "../lib/toast.ts";
 import { useKnights } from "./knight-picker.tsx";
@@ -105,7 +100,7 @@ export function PocketKnightSheet({
 							aria-disabled={asking || undefined}
 							onClick={() =>
 								ask(async () => {
-									await sendAway(book, id);
+									await book.sendAway(id);
 									toast(
 										t("{name} left and can no longer read this note", { name }),
 									);

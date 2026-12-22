@@ -37,10 +37,6 @@ export async function invite(
 	return !stale;
 }
 
-export async function sendAway(book: PocketBook, id: string): Promise<void> {
-	await book.ask(id, "DELETE", "knight");
-}
-
 const say = (failure: unknown) =>
 	toast(problemOf(failure), failure instanceof OutOfReach ? "info" : "danger");
 

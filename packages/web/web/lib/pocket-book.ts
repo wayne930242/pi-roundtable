@@ -270,6 +270,18 @@ export class PocketBook {
 		throw problem instanceof ApiFailure ? problem : new OutOfReach();
 	}
 
+	/** Ends the reading of a note's knight. It waits for nothing: not for words on their way, nor for ones that cannot go. */
+	async sendAway(id: string): Promise<void> {
+		let answer: Answer;
+		try {
+			answer = await this.server.change(`${id}/knight`, "DELETE");
+		} catch (error) {
+			throw error instanceof ApiFailure ? error : new OutOfReach();
+		}
+		this.#take(answer.note);
+		this.#changed();
+	}
+
 	/** Takes a suggestion off the note at once; `putBack` when its answer did not arrive. */
 	answer(id: string, suggestion: string, putBack = false): void {
 		const found = this.#entries.get(id);
