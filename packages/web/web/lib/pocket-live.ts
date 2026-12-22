@@ -52,7 +52,6 @@ export function usePocketKeeper(
 }
 
 function keep(owner: string) {
-	forgetNotes(owner);
 	const book = new PocketBook({ owner });
 	const changed = new Set<string>();
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -115,7 +114,7 @@ function keep(owner: string) {
 			// A step this person still owes can close the notebook while they write.
 			book.jot.leave();
 			book.close();
-			// The login ended, or is another person's: this one's copies go with it.
+			// The login ended, or is another person's: what was written here since goes too.
 			const { forbidden, principal } = store.getState();
 			if (forbidden) forgetNotes();
 			else if (principal) forgetNotes(principal.id);

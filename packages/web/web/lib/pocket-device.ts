@@ -34,7 +34,7 @@ let ended = 0;
 /** Counts the logins that ended while the page was open: a page still open keeps nothing after that. */
 export const loginsEnded = (): number => ended;
 
-/** Drops every copy that is not `except`'s; without one the login is over, and all of them go. */
+/** Drops every copy that is not `except`'s, at each sign-in; without one the login is over, and all of them go. */
 export function forgetNotes(except?: string, storage = local()): void {
 	if (except === undefined) ended += 1;
 	if (!storage) return;
