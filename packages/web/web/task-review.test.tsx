@@ -268,6 +268,45 @@ test("a task that was made for nobody is not started when a knight was chosen af
 	expect(host.posted("/start")).toEqual([]);
 });
 
+for (const [change, retyped, starts] of [
+	["other words", "Sort the letters", false],
+	["only a space at the end", "Sort the maps ", true],
+] as const)
+	test(`Start after a lost answer and ${change} ${starts ? "starts the task" : "starts nobody on the words that were replaced"}`, async () => {
+		let made: TaskSummaryView | undefined;
+		const board: TaskBoard = {
+			tasks: [started("Outline", 1)],
+			// The host keeps the words as they came first, and that answer is lost.
+			write: (path, body) => {
+				if (path !== "api/tasks") return undefined;
+				if (made) return { ...made, history: [] };
+				made = aTask("made", 0, {
+					title: String(body.title),
+					assignee: body.assignee as string,
+				});
+				board.tasks = [made, started("Outline", 1)];
+				return Response.json({}, { status: 502 });
+			},
+		};
+		const host = await boot(board);
+		await press(".task-blank");
+		await f.type(`${SHEET} input`, "Sort the maps");
+		await press(`${SHEET} button`, "Blue pencil");
+		await press(`${SHEET} button`, "Start");
+		await f.shown(`${SHEET} [role="alert"]`, "Check the task list");
+		await f.type(`${SHEET} input`, retyped);
+		await press(`${SHEET} button`, "Start");
+		await until(() => !f.find(SHEET), "done");
+		// Its page shows the words it was made with.
+		await f.shown(LEAD, "Sort the maps");
+		if (starts)
+			await until(() => host.posted("/start").length === 1, "started");
+		else {
+			await f.shown(LEAD, "Not started");
+			expect(host.posted("/start")).toEqual([]);
+		}
+	});
+
 // ── F008: one word for how a task stands ──
 
 const gone = { ...card("Backup", "reassigned"), readOnly: true };
