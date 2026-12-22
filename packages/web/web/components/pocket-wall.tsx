@@ -3,6 +3,7 @@ import {
 	type RefObject,
 	Suspense,
 	useEffect,
+	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
@@ -11,9 +12,9 @@ import { composingKey } from "../lib/ime.ts";
 import { translate as t } from "../lib/messages.ts";
 import { useInView } from "../lib/pane.ts";
 import { usePaperWall } from "../lib/paper-wall.ts";
-import { PAPERS } from "../lib/pocket-actions.ts";
+import { noteJot } from "../lib/pocket-actions.ts";
 import type { PocketBook } from "../lib/pocket-book.ts";
-import { grow } from "../lib/pocket-fields.ts";
+import { grow, putText } from "../lib/pocket-fields.ts";
 import { usePocket } from "../lib/pocket-live.ts";
 import { showPocketPanel } from "../lib/pocket-panel.ts";
 import type { View } from "../lib/pocket-paper.ts";
@@ -281,20 +282,21 @@ function More({ busy, load }: { busy: boolean; load(): void }) {
 /** Type, then Enter or the button: the thought is a paper at once. */
 function Quick({ book, added }: { book: PocketBook; added(id: string): void }) {
 	const box = useRef<HTMLTextAreaElement>(null);
-	const [ready, setReady] = useState(book.jot.trim() !== "");
+	const { text } = book.jot;
+	const [ready, setReady] = useState(text.trim() !== "");
+	useLayoutEffect(() => {
+		if (box.current) grow(box.current);
+	}, []);
+	// The words can go without this box: a logout makes a note of them, and another page can use them.
+	useLayoutEffect(() => {
+		if (!box.current || box.current.value === text) return;
+		putText(box.current, text);
+		setReady(text.trim() !== "");
+	});
 	const add = () => {
-		const field = box.current;
-		if (!field?.value.trim()) return;
-		// Each new paper takes the next colour, so a wall of short thoughts is told apart.
-		const count = book.papers().length;
-		const id = book.add(field.value, {
-			color: PAPERS.filter((one) => one !== "rose")[count % 4] ?? "vellum",
-		});
-		field.value = "";
-		book.jot = "";
-		grow(field);
-		field.focus();
-		setReady(false);
+		const id = noteJot(book);
+		if (id === undefined) return;
+		box.current?.focus();
 		added(id);
 	};
 	return (
@@ -311,10 +313,10 @@ function Quick({ book, added }: { book: PocketBook; added(id: string): void }) {
 				className="pocket-jot"
 				aria-label={t("Jot something down…")}
 				placeholder={t("Jot something down…")}
-				defaultValue={book.jot}
+				defaultValue={text}
 				enterKeyHint="done"
 				onInput={({ currentTarget }) => {
-					book.jot = currentTarget.value;
+					book.jot.text = currentTarget.value;
 					grow(currentTarget);
 					setReady(currentTarget.value.trim() !== "");
 				}}

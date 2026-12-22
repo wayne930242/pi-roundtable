@@ -13,7 +13,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { ConfigView, PocketNote } from "../src/api-types.ts";
 import { store } from "./lib/app-store.ts";
+import { noteJot } from "./lib/pocket-actions.ts";
 import { PocketBook } from "./lib/pocket-book.ts";
+import { mayLeave } from "./lib/pocket-leave.ts";
 import {
 	deviceStorage,
 	type PocketServer,
@@ -497,6 +499,46 @@ for (const [how, event] of [
 		expect(kept()).not.toContain("Half a thought");
 	});
 }
+
+test("what one page made a note of is gone from the box of another, and what two pages wrote is all there", async () => {
+	online();
+	const a = open();
+	a.jot.text = "Half a thought";
+	a.jot.leave();
+	const b = open();
+	expect(b.jot.text).toBe("Half a thought");
+	expect(b.unsent()).toBe(0);
+	noteJot(b);
+	a.jot.back();
+	expect(a.jot.text).toBe("");
+	await saved(b);
+	expect(keys()).toEqual([]);
+
+	a.jot.text = "From one";
+	b.jot.text = "From the other";
+	a.jot.leave();
+	b.jot.leave();
+	b.jot.back();
+	expect(b.jot.text).toBe("From the other");
+	const next = open();
+	expect(next.jot.text).toBe("From one\nFrom the other");
+	next.jot.leave();
+	expect(keys()).toEqual(["rt-pocket:owner:jot"]);
+	b.jot.back();
+	expect(b.jot.text).toBe("From one\nFrom the other");
+});
+
+test("a logout takes along what another page left in its box", async () => {
+	online();
+	const a = open();
+	const b = open();
+	a.jot.text = "Left in the other tab";
+	a.jot.leave();
+	b.jot.text = "Written here";
+	expect(await mayLeave(b)).toBe(true);
+	expect(bodies()).toEqual(["Written here\nLeft in the other tab"]);
+	expect(keys()).toEqual([]);
+});
 
 test("words taken out of the box again do not come back", async () => {
 	await boot();

@@ -16,6 +16,7 @@ import {
 	wordsOf,
 } from "./pocket-held.ts";
 import { beside, chosen, together } from "./pocket-join.ts";
+import { JOT, Jot } from "./pocket-jot.ts";
 import type { Words } from "./pocket-merge.ts";
 import {
 	type Entry,
@@ -46,8 +47,8 @@ export class PocketBook {
 	readonly owner: string;
 	/** Counts the changes, for a view that draws the book. */
 	revision = 0;
-	/** What is typed and not a note yet: it stays while the box it stands in comes and goes. */
-	jot = "";
+	/** What is typed and not a note yet. */
+	readonly jot: Jot;
 	readonly #device: DeviceCopies<Held>;
 	/** Its requests, in the name of the notebook's login. */
 	readonly server: PocketServer;
@@ -72,6 +73,7 @@ export class PocketBook {
 		this.#retry = options.retry ?? 3000;
 		this.#delay = this.#retry;
 		this.#device = new DeviceCopies(options.owner, options.storage);
+		this.jot = new Jot(options.owner, options.storage, () => this.#changed());
 		this.server = new PocketServer(options.owner);
 		this.#walls = new PocketWalls({
 			read: (query) => this.server.read(query),
@@ -83,7 +85,7 @@ export class PocketBook {
 			failed: () => this.#later(),
 			changed: () => this.#changed(),
 		});
-		for (const id of this.#device.names()) {
+		for (const id of this.#copied()) {
 			const held = together(this.#device.read(id));
 			if (!held) continue;
 			this.#entries.set(id, { ...entry(held), failed: true });
@@ -257,12 +259,16 @@ export class PocketBook {
 		this.#changed(found);
 	}
 
+	/** The notes this device holds a copy of, whichever page wrote it. */
+	#copied(): string[] {
+		return this.#device.names().filter((name) => name !== JOT);
+	}
 	/** How many notes the server is not known to have, those another page of this device keeps included. */
 	unsent(): number {
 		const waiting = [...this.#entries.values()]
 			.filter((one) => pending(one.held))
 			.map((one) => one.held.id);
-		return new Set([...waiting, ...this.#device.names()]).size;
+		return new Set([...waiting, ...this.#copied()]).size;
 	}
 	/** Whether something is on its way to the server now. */
 	get sending(): boolean {

@@ -85,11 +85,15 @@ function keep(owner: string) {
 		book.again();
 	};
 	const onOnline = () => book.again();
-	const onVisible = () => {
-		if (document.visibilityState === "hidden") book.flush();
-		else book.wake();
+	const onHide = () => {
+		book.jot.leave();
+		book.flush();
 	};
-	const onHide = () => book.flush();
+	const onVisible = () => {
+		if (document.visibilityState === "hidden") return onHide();
+		book.jot.back();
+		book.wake();
+	};
 	frameListeners.add(onFrame);
 	const off = store.subscribe(onStore);
 	window.addEventListener("online", onOnline);
@@ -108,6 +112,8 @@ function keep(owner: string) {
 			window.removeEventListener("online", onOnline);
 			window.removeEventListener("pagehide", onHide);
 			document.removeEventListener("visibilitychange", onVisible);
+			// A step this person still owes can close the notebook while they write.
+			book.jot.leave();
 			book.close();
 			// The login ended, or is another person's: this one's copies go with it.
 			const { forbidden, principal } = store.getState();

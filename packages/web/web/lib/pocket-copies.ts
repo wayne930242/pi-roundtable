@@ -57,6 +57,13 @@ export class DeviceCopies<T> {
 		);
 	}
 
+	/** Whether another page wrote to, or dropped, some of what this page stood for: it stands for none of it then. */
+	lost(name: string): boolean {
+		const whole = this.#own(name).length === (this.#seen.get(name)?.size ?? 0);
+		if (!whole) this.#seen.delete(name);
+		return !whole;
+	}
+
 	/** Keeps a copy in the place of what this page stands for; false when the device has no room for it. */
 	keep(name: string, copy: T): boolean {
 		const { storage } = this;

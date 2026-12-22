@@ -25,6 +25,19 @@ export function paperName(color: PaperColor): string {
 	}
 }
 
+/** Makes a note of what stands in the box. Each takes the next colour, so a wall of short thoughts is told apart. */
+export function noteJot(book: PocketBook): string | undefined {
+	const { text } = book.jot;
+	if (!text.trim()) return undefined;
+	const id = book.add(text, {
+		color:
+			PAPERS.filter((one) => one !== "rose")[book.papers().length % 4] ??
+			"vellum",
+	});
+	book.jot.clear();
+	return id;
+}
+
 /** Archives a note, which one press brings back. */
 export function putAway(book: PocketBook, id: string): void {
 	book.archive(id);
