@@ -39,6 +39,8 @@ export interface View {
 export interface Entry {
 	held: Held;
 	kept: boolean;
+	/** Some of its words are from before a logout, so none of them go to the device until it is saved. */
+	old?: boolean;
 	/** It was written here since the wall took its order: it stays drawn past what was read of the wall. */
 	own: boolean;
 	/** The last try did not bring it to the server. */

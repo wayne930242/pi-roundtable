@@ -11,7 +11,9 @@ interface Before extends Omit<Words, "body"> {
 /**
  * Another page can send any copy it read while this one went on typing. Remember the exact words
  * until the server has them, without keeping a whole note for every keystroke. The trail belongs
- * only to this page: it is neither written to the device nor sent with the note.
+ * only to this page: it is neither written to the device nor sent with the note. A text that another
+ * device happens to save word for word as an earlier one here counts as this page's own, so what was
+ * typed after it takes its place without a question: that is accepted.
  */
 export class Earlier {
 	readonly #edits: Before[] = [];

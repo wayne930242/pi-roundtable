@@ -28,18 +28,20 @@ export function paperName(color: PaperColor): string {
 
 /** Makes a note of what stands in the box. Each takes the next colour, so a wall of short thoughts is told apart. */
 export function noteJot(book: PocketBook): string | undefined {
-	const { text } = book.jot;
+	const { jot } = book;
+	const { text } = jot;
 	if (!text.trim()) return undefined;
 	// A page beside this one may have used the thought. Never send a replacement the person has not seen.
-	book.jot.back();
-	if (book.jot.text !== text) return undefined;
-	const id = book.add(text, {
-		color:
-			PAPERS.filter((one) => one !== "rose")[book.papers().length % 4] ??
-			"vellum",
-	});
-	book.jot.clear();
-	return id;
+	jot.back();
+	if (jot.text !== text) return undefined;
+	const { id, old } = jot;
+	const color =
+		PAPERS.filter((one) => one !== "rose")[book.papers().length % 4] ??
+		"vellum";
+	const note =
+		id && book.paper(id) ? id : book.add(text, { color }, { id, old });
+	jot.clear();
+	return note;
 }
 
 /** The orders of the wall, for a menu that marks the present one. */
