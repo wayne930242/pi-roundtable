@@ -47,9 +47,7 @@ export function ConversationList({
 							<span className="task-when">
 								{previous
 									? chat.agent.name
-									: word(
-											chat.invoked === false ? "ready" : chat.state,
-										)}{" "}
+									: word(chat.invoked === false ? "ready" : chat.state)}{" "}
 								· {chat.updated}
 							</span>
 						</span>

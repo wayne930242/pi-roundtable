@@ -85,11 +85,7 @@ function Failed({
 					})
 			: undefined;
 	return (
-		<Need
-			icon="reset"
-			title={t("Stopped by an error")}
-			text={reasonOf(card)}
-		>
+		<Need icon="reset" title={t("Stopped by an error")} text={reasonOf(card)}>
 			{again && (
 				<button type="button" disabled={busy || !state.sure} onClick={again}>
 					{t("Try again")}

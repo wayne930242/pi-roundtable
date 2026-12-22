@@ -87,8 +87,7 @@ function OwnerBoard({
 				});
 		});
 	function open(key: string) {
-		if (rail || key !== routeKey)
-			return go(() => navigate("tasks", key));
+		if (rail || key !== routeKey) return go(() => navigate("tasks", key));
 		if (switcher.enabled) switcher.drawer.close();
 		// Picking a restored result may not change the URL. Retry the denied
 		// detail itself without remounting a readable conversation or its draft.

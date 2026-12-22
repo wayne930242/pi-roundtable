@@ -20,7 +20,11 @@ export function PageLead(props: {
 	note: string;
 	/** The step that fits now. */
 	children?: ReactNode;
-	menu?: { ref?: Ref<HTMLButtonElement>; hold?(button: HTMLElement): void; open(): void };
+	menu?: {
+		ref?: Ref<HTMLButtonElement>;
+		hold?(button: HTMLElement): void;
+		open(): void;
+	};
 }) {
 	const { back, menu } = props;
 	const way = useRef<HTMLButtonElement>(null);

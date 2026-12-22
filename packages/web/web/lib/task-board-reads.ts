@@ -275,6 +275,16 @@ export function useTaskBook(
 			: undefined;
 	const glance =
 		task ?? book?.tasks.find((item) => !!seen && item.id === seen.taskId);
+	/** What the address names was looked for, and is not there or not for this person. */
+	const missing =
+		!!current &&
+		routeKey !== undefined &&
+		!glance &&
+		(selectedId
+			? detailFailed ||
+				!!detail ||
+				!!board?.unavailable.has(`task:${selectedId}`)
+			: !key || (resolved?.key === routeKey && resolved?.grant === grant));
 	const talk = !campaign && !!steady?.talk;
 	const present = usePresentSession(
 		steady ? glance : undefined,
@@ -345,6 +355,7 @@ export function useTaskBook(
 		listed: grant === accepted ? snapshot : undefined,
 		cause,
 		checking: accepted !== grant,
+		missing,
 		failed: failed || locateFailed || detailFailed,
 	};
 }

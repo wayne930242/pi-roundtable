@@ -25,7 +25,6 @@ export const ZH_TW_PAGES: Readonly<Record<string, string>> = {
 		"這一回合超過時間上限，沒有完成回覆。你寫的內容都還在。",
 	"Say something else": "接著說",
 	"Nothing more is written down yet.": "還沒有其他記錄。",
-	"Say what needs doing first.": "先寫下要完成什麼。",
 	"Choose a knight to start with.": "先選一位騎士才能開始。",
 	"Kept for later": "已放進留待處理",
 	"The knight starts, and the task appears in the list, when you send the first message.":

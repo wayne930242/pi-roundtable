@@ -233,7 +233,8 @@ test("the tabs under the header hold the overview, the campaigns and what is com
 	});
 	const lead = await open("Outline");
 	const tabs = () => all(`${PAGE} .page-tabs button`);
-	const current = () => text(tabs().find((tab) => tab.ariaCurrent === "page"));
+	const current = () =>
+		text(tabs().find((tab) => tab.getAttribute("aria-current") === "page"));
 	expect(current()).toBe("Conversation");
 	await until(
 		() =>
@@ -375,24 +376,25 @@ test("back names where it goes: the tasks, the conversation or the notebook", as
 		},
 	);
 	const back = async () => f.shown(`${LEAD} .page-back`);
+	const named = async () => (await back()).getAttribute("aria-label");
 	await open("Outline");
-	expect((await back()).ariaLabel).toBe("Back to Tasks");
+	expect(await named()).toBe("Back to Tasks");
 	await f.page.click(await back());
 	expect(window.location.pathname).toBe("/app/tasks");
 	await f.go("");
 	await f.page.click(await f.shown(".task-status a"));
 	await f.shown(LEAD, "Outline");
-	expect((await back()).ariaLabel).toBe("Back to The guide");
+	expect(await named()).toBe("Back to The guide");
 	// Another tab of the task is no other place to have come from.
 	await press(`${PAGE} .page-tabs`, "Task overview");
-	expect((await back()).ariaLabel).toBe("Back to The guide");
+	expect(await named()).toBe("Back to The guide");
 	await f.page.click(await back());
 	expect(window.location.pathname).toBe("/app/");
 	await f.go("pocket");
 	await f.shown(".pocket-wall");
 	await f.go("tasks", "task:Outline");
 	await f.shown(LEAD, "Outline");
-	expect((await back()).ariaLabel).toBe("Back to Notebook");
+	expect(await named()).toBe("Back to Notebook");
 	await f.page.click(await back());
 	expect(window.location.pathname).toBe("/app/pocket");
 });
@@ -463,7 +465,7 @@ for (const width of [390, 1440])
 		const host = await newTask({}, { width });
 		const who = all(`${SHEET} [role="radio"]`);
 		expect(who.map(text)).toEqual(["Nobody yet", "Blue pencil", "Quill"]);
-		expect(who[0]?.ariaChecked).toBe("true");
+		expect(who[0]?.getAttribute("aria-checked")).toBe("true");
 		await f.type(`${SHEET} input`, "Sort the maps");
 		await press(SHEET, "Keep for later");
 		await f.shown(".task-row", "Sort the maps");

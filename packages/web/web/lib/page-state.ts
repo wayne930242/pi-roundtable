@@ -4,8 +4,8 @@ import type { useBoard } from "./board-state.ts";
 import { waitingPlaces, waitsIn } from "./column-rows.ts";
 import { useConfig } from "./config.ts";
 import { translate as t } from "./messages.ts";
-import { useChoice } from "./task-choice.ts";
 import { workspaceTasks } from "./task-board-model.ts";
+import { useChoice } from "./task-choice.ts";
 import {
 	allowsNewConversation,
 	canStart,
@@ -52,12 +52,15 @@ export interface PageState {
 	canOpen: boolean;
 }
 
-function stepOf(
-	{ view, chat, past, said, draft, stranded, running }: Omit<
-		PageState,
-		"act" | "note" | "canOpen"
-	>,
-): PageAct | undefined {
+function stepOf({
+	view,
+	chat,
+	past,
+	said,
+	draft,
+	stranded,
+	running,
+}: Omit<PageState, "act" | "note" | "canOpen">): PageAct | undefined {
 	const { task } = view;
 	if (task.status !== "open") return "reopen";
 	if (running) return "stop";
@@ -75,10 +78,12 @@ function stepOf(
 
 /** The knight's name and how the task stands, as its row in the column says it. */
 function noteOf(
-	{ summary, view, chat, past }: Pick<
-		PageState,
-		"summary" | "view" | "chat" | "past"
-	>,
+	{
+		summary,
+		view,
+		chat,
+		past,
+	}: Pick<PageState, "summary" | "view" | "chat" | "past">,
 	approval: boolean,
 	zone: string,
 ): string {
@@ -125,6 +130,8 @@ export function usePageState(
 	const chat =
 		open &&
 		[...view.current, ...view.previous].find((one) => matchesTarget(one, open));
+	// A link the task does not own opens nothing, and never another conversation instead.
+	if (open && !chat) return;
 	const past = !!chat && !view.current.includes(chat);
 	const said =
 		chat && history && "messages" in history && matchesTarget(chat, history)

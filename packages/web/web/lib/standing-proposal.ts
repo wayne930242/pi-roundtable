@@ -73,7 +73,10 @@ function useRequestOrigin(
 		task,
 		raw && offer ? { probe: link.conversationId } : undefined,
 	);
-	if (task && [`task:${task.id}`, tabKey("about", task.id)].includes(routeKey ?? ""))
+	if (
+		task &&
+		[`task:${task.id}`, tabKey("about", task.id)].includes(routeKey ?? "")
+	)
 		return null;
 	if (!link) return;
 	// The numbered thread already requires its own exact campaign receipt.

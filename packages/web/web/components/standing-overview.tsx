@@ -264,22 +264,24 @@ export function StandingOverview(props: Props) {
 	};
 	return (
 		<section className="task-detail standing-overview">
-			{!under && (<header className="task-toolbar">
-				{phone && (
-					<>
-						<button
-							type="button"
-							className="task-return"
-							aria-label={t("Back to task board")}
-							onClick={back}
-						>
-							<Icon name="back" />
-						</button>
-						{heading}
-					</>
-				)}
-				<CampaignMenu {...props} />
-			</header>)}
+			{!under && (
+				<header className="task-toolbar">
+					{phone && (
+						<>
+							<button
+								type="button"
+								className="task-return"
+								aria-label={t("Back to task board")}
+								onClick={back}
+							>
+								<Icon name="back" />
+							</button>
+							{heading}
+						</>
+					)}
+					<CampaignMenu {...props} />
+				</header>
+			)}
 			<div className="task-content" ref={content}>
 				{!phone && !under && heading}
 				{campaigns && (

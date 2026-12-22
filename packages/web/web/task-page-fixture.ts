@@ -239,7 +239,31 @@ export function taskHost(board: TaskBoard) {
 				if (path === `${base}/campaign-history`)
 					return { campaigns: [], total: 0, matches: 0, more: false };
 				if (path === `${base}/completed-todos`)
-					return { todos: [], total: 4, more: false };
+					return {
+						todos: [
+							{
+								id: "maps",
+								title: "Fold the maps",
+								assignee: "scribe",
+								version: 2,
+								assignmentVersion: 1,
+								threadId: null,
+								createdAt: daysAgo(3),
+								dependencies: [],
+								progress: { status: "pending", summary: "" },
+								result: "Folded",
+								completedAt: daysAgo(2),
+								completedBy: "scribe",
+								sourceConversationId: "one",
+								sourceNumber: 1,
+								completionConversationId: null,
+								completionNumber: null,
+							},
+						],
+						total: 4,
+						more: true,
+						cursor: "older",
+					};
 				if (path === `${base}/todos`)
 					return { todos: [], total: 0, more: false };
 				if (path === `${base}/webhooks`) return { webhooks: [] };

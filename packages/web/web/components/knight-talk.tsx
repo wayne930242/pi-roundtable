@@ -274,11 +274,7 @@ export function KnightTalk({
 							</MenuRow>
 						)}
 						{!!messages.length && (
-							<MenuRow
-								icon="notes"
-								pressed={raw}
-								run={run(() => setRaw(!raw))}
-							>
+							<MenuRow icon="notes" pressed={raw} run={run(() => setRaw(!raw))}>
 								{t("Select original text")}
 							</MenuRow>
 						)}

@@ -98,7 +98,13 @@ export function SteadyBoard({
 					close={() => show({ kind: "choose" })}
 				/>
 			) : (
-				<NewTask key={flow} flow={flow} panel={panel} show={show} close={leave} />
+				<NewTask
+					key={flow}
+					flow={flow}
+					panel={panel}
+					show={show}
+					close={leave}
+				/>
 			)}
 		</div>
 	);
@@ -247,21 +253,19 @@ export function SteadyBoard({
 									{standingReview(standing) || page}
 								</div>
 							)}
-							{sheet &&
-								sheet.mode !== "new" &&
-								sheet.mode !== "create" && (
-									<TaskActions
-										key={`${sheet.original.id}:${sheet.mode}`}
-										task={task ?? sheet.original}
-										suspended={board.suspended}
-										mainLabel={board.mainLabel}
-										mode={sheet.mode}
-										promoted={sheet.promoted}
-										rules={book.rules}
-										change={writes.change}
-										onClose={close}
-									/>
-								)}
+							{sheet && sheet.mode !== "new" && sheet.mode !== "create" && (
+								<TaskActions
+									key={`${sheet.original.id}:${sheet.mode}`}
+									task={task ?? sheet.original}
+									suspended={board.suspended}
+									mainLabel={board.mainLabel}
+									mode={sheet.mode}
+									promoted={sheet.promoted}
+									rules={book.rules}
+									change={writes.change}
+									onClose={close}
+								/>
+							)}
 						</HandoffContext.Provider>
 					)}
 				</>

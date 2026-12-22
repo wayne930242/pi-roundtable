@@ -54,7 +54,9 @@ function byArrow(event: KeyboardEvent<HTMLDivElement>) {
 	const all = [
 		...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]'),
 	];
-	const at = all.findIndex((one) => one.ariaChecked === "true");
+	const at = all.findIndex(
+		(one) => one.getAttribute("aria-checked") === "true",
+	);
 	const next = all[(at + by + all.length) % all.length];
 	next?.focus();
 	next?.click();
@@ -112,7 +114,6 @@ export function NewTaskSheet({
 	};
 	async function keep() {
 		if (busy) return;
-		if (!words) return report(t("Say what needs doing first."));
 		setBusy(true);
 		if (!(await writes.keep({ title: words, assignee: chosen?.name ?? null })))
 			return failed();
@@ -161,11 +162,7 @@ export function NewTaskSheet({
 				</label>
 				<div className="new-who">
 					<span id="new-who">{t("Who takes it")}</span>
-					<div
-						role="radiogroup"
-						aria-labelledby="new-who"
-						onKeyDown={byArrow}
-					>
+					<div role="radiogroup" aria-labelledby="new-who" onKeyDown={byArrow}>
 						<Who
 							name={t("Nobody yet")}
 							rule={undefined}

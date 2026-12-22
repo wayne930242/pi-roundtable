@@ -2,7 +2,11 @@ import { type ReactNode, useRef, useState } from "react";
 import type { useBoard } from "../lib/board-state.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 import { usePageBack } from "../lib/page-back.ts";
-import { type PageAct, type PageState, usePageState } from "../lib/page-state.ts";
+import {
+	type PageAct,
+	type PageState,
+	usePageState,
+} from "../lib/page-state.ts";
 import { type PageTab, tabKey, UnderHead } from "../lib/page-tab.ts";
 import { navigate } from "../lib/router.ts";
 import { targetKey, targetOf } from "../lib/task-view.ts";
@@ -13,8 +17,8 @@ import { Icon } from "./icons.tsx";
 import { PageLead } from "./page-lead.tsx";
 import { Sheet } from "./sheet.tsx";
 import { TaskAbout } from "./task-about.tsx";
-import { useTaskDrafts } from "./task-composer.tsx";
 import { ConversationList } from "./task-chats.tsx";
+import { useTaskDrafts } from "./task-composer.tsx";
 import { TaskMenu } from "./task-menu.tsx";
 import { TaskTalk } from "./task-talk.tsx";
 import { WebhookButton } from "./webhook-button.tsx";
@@ -224,7 +228,11 @@ export function TaskPage({
 				<PageLead
 					back={phone ? back : undefined}
 					agent={null}
-					title={data.failed ? t("Task unavailable.") : t("Loading…")}
+					title={
+						data.failed || data.missing || data.glance
+							? t("Task unavailable.")
+							: t("Loading…")
+					}
 					note=""
 				/>
 			</section>

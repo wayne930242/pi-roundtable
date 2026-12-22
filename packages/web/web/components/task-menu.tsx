@@ -41,8 +41,7 @@ export function TaskMenu({
 		});
 	const change = (kind: "complete" | "archive") =>
 		run(() => {
-			if (task)
-				void writes.change({ version: task.version, change: { kind } });
+			if (task) void writes.change({ version: task.version, change: { kind } });
 		});
 	const open = !!task && summary.status === "open";
 	const busy = writes.busy.has(`task:${summary.id}`);

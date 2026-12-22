@@ -8,11 +8,7 @@ import {
 import type { useBoard } from "../lib/board-state.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { PageState } from "../lib/page-state.ts";
-import {
-	requiresWorkStart,
-	targetKey,
-	targetOf,
-} from "../lib/task-view.ts";
+import { requiresWorkStart, targetKey, targetOf } from "../lib/task-view.ts";
 import type { TaskMessage } from "../lib/task-workspace.ts";
 import { ClosedChoice } from "./campaign-thread.tsx";
 import { HandoffEditor } from "./handoff-editor.tsx";
@@ -202,7 +198,11 @@ function Conversation({ board, state, draft, raw, goOn }: TalkProps) {
 				{(unread || talk?.failed) && (
 					<p role="alert">
 						{unread ?? t("Could not load this conversation.")}{" "}
-						<button type="button" className="link-button" onClick={data.refresh}>
+						<button
+							type="button"
+							className="link-button"
+							onClick={data.refresh}
+						>
 							{t("Try again")}
 						</button>
 					</p>
