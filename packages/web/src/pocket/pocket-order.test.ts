@@ -66,9 +66,9 @@ describeDb("the orders of the notebook", () => {
 		const all = ids(14);
 		const at = (n: number) => all[n] as string;
 		// Written in another order than they are read in.
-		await put(at(5), "筆記");
+		await put(at(5), "\u7b46\u8a18");
 		await put(at(9), "𠀀");
-		await put(at(1), "標題", "apple");
+		await put(at(1), "\u6a19\u984c", "apple");
 		await put(at(13), "", "- [ ] cherry\n- [x] apple");
 		await put(at(0), "  ", "> [!NOTE]\n---\n## **Date** of it");
 		await put(at(7), "APPLE");

@@ -158,6 +158,9 @@ describe("the built-in zh-TW catalog", () => {
 		expect(ZH_TW.Skills).toBe("技能");
 		expect(ZH_TW.Connectors).toBe("連接器");
 		expect(ZH_TW.Settings).toBe("設定");
+		expect(ZH_TW["Last edited"]).toBe("最近修改");
+		expect(ZH_TW["Last created"]).toBe("最近建立");
+		expect(ZH_TW.Title).toBe("標題");
 		expect(ZH_TW["character.class.wizard"]).toBe("巫師");
 		expect(ZH_TW["character.class.knight"]).toBe("騎士");
 		expect(ZH_TW["character.class.healer"]).toBe("治療師");
