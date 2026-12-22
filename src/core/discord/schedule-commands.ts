@@ -58,6 +58,7 @@ function section(schedule: Schedule, label: TargetLabel): string {
 			? `${schedule.prompt.slice(0, PROMPT_PREVIEW)}…`
 			: schedule.prompt;
 	const text = messages();
+	const recurrence = describeRecurrence(schedule.recurrence);
 	const last = schedule.lastRun
 		? text.scheduleLastRun(
 				unix(schedule.lastRun),
@@ -71,10 +72,9 @@ function section(schedule: Schedule, label: TargetLabel): string {
 			channelMention(schedule),
 			plain(label(schedule.target)),
 		),
-		text.scheduleNextRun(
-			describeRecurrence(schedule.recurrence),
-			unix(schedule.nextRun),
-		),
+		schedule.paused
+			? text.schedulePaused(recurrence)
+			: text.scheduleNextRun(recurrence, unix(schedule.nextRun)),
 		text.scheduleSetBy(plain(schedule.createdByName), last),
 		...(schedule.precheck
 			? [text.schedulePrecheck(plain(schedule.precheck))]

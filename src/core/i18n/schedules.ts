@@ -47,6 +47,7 @@ export function schedulesEn(ctx: CatalogContext) {
 			`; last run <t:${unix}:R> (${status})`,
 		scheduleNextRun: (recurrence: string, unix: number) =>
 			`${recurrence}; next run <t:${unix}:f>`,
+		schedulePaused: (recurrence: string) => `${recurrence}; paused`,
 		scheduleSetBy: (name: string, lastRun: string) =>
 			`Set by ${name}${lastRun}`,
 		schedulePrecheck: (name: string) => `Checked first by precheck ${name}`,
@@ -114,6 +115,7 @@ export function schedulesZhTW(
 			`；上次 <t:${unix}:R>（${status}）`,
 		scheduleNextRun: (recurrence: string, unix: number) =>
 			`${recurrence}；下次 <t:${unix}:f>`,
+		schedulePaused: (recurrence: string) => `${recurrence}；已暫停`,
 		scheduleSetBy: (name: string, lastRun: string) =>
 			`由 ${name} 設定${lastRun}`,
 		schedulePrecheck: (name: string) => `先由預檢 ${name} 判斷`,
