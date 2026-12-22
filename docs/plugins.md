@@ -75,6 +75,26 @@ The tools are the plugin's to bound: the worker has no tier, no hold and no conv
 A file a tool produces reaches the person only through the tool that called `run`: collect it and call `turn.attachFile` after `run` returns, as the [browser package source][browser-source] does with screenshots.
 The `worker-sessions` plugin provides the service on every host.
 
+#### One model call
+
+A plugin that needs one answer and no tools, such as a check of a text, asks `COMPLETIONS`:
+
+```ts
+const { model } = context.services.get(AGENTS).team.modelOf("scout");
+const answer = await context.services.get(COMPLETIONS).complete({
+	system: "Answer with yes or no.",
+	text: "Is this text in English? ...",
+	model,
+	signal: AbortSignal.timeout(30_000),
+});
+```
+
+The model reads `system` and `text` and nothing else: the host adds no prompt, tool, history or memory, stores nothing, and shows the call in no room.
+`thinking` defaults to `off`.
+`complete` rejects with an `AgentRunError` when the model fails or answers nothing, and with the signal's reason as soon as `signal` aborts.
+The answer is what the model wrote, so check it before you act on it.
+The `completions` plugin provides the service on every host.
+
 #### Helpers for a Pi session of your own
 
 Use the kit's building blocks for a plugin that runs Pi itself, such as a coding worker:
@@ -280,6 +300,7 @@ The built-in plugins provide these, from the main entry:
 | `CHANNEL_CONTEXT` | `ChannelContexts` | `channel-context` | `read(message, options?)` gives the context of one addressed message, from the surface whose key prefix its channel carries: the messages posted there since the assistant last posted, or `undefined` for a surface without `channelContext`, a channel that is not shared, and when nothing new was said. See [Channel context](#channel-context-what-was-said-around-an-addressed-message) |
 | `ROOM_LAYOUT` | `RoomLayoutService` | `web-console` (pi-roundtable-web, with its rooms pane) | The groups of the app's room list by agent and group names: `view()` (the groups in order with their active rooms, and the pinned rooms), `place(name, group)` (into a group, last, made when missing; `null` for none), `arrange(entries)` (the listed groups and rooms first in order, the rest where they were). A change runs under the layout's lock, a wrong name refuses it whole, and every open page updates. The agent tools' `group` and `room_arrange` read it; absent on a host without the app, read it with `find` |
 | `WORKER_SESSIONS` | `WorkerSessions` | `worker-sessions` | Fresh Pi sessions for a plugin's own workers, on the host's model login: `delegation` is the host's delegation `model` and `thinking`, and `run({ task, signal, prompt, extensions, toolNames, model?, thinking?, aborted? })` runs the task in a session that has only the tools `extensions` register and `toolNames` names (no built-in tool, skill, context file, memory or agent tool) and returns the worker's final answer; see [Workers of your own](#workers-of-your-own) |
+| `COMPLETIONS` | `Completions` | `completions` | One model call outside every conversation: `complete({ system, text, model, thinking?, signal })` sends the two texts as they are, with no tool, history or memory, and resolves to the model's text; see [One model call](#one-model-call) |
 
 The data types the ports use (`Schedule`, `NewSchedule`, `Agent`, `AgentGroup`, `TeamStatus`, `Memory`, `SkillSet`, `DelegationJob`, and so on) are in the main entry too.
 Your plugins run after the built-ins, so they can read every key above.
@@ -5031,7 +5052,7 @@ The host's `run()` handles startup:
    The runtime plugin builds the runtime later, in its own setup: from the `runtime` slot when a plugin fills it, else the Pi runtime.
 2. The database is opened and every plugin's migrations run, in plugin order.
 3. Every plugin's `setup` runs, in plugin order.
-   The order is the built-ins (`identity`, `memory`, `schedule-store`, `prechecks`, `discord`, `modules`, `worker-sessions`, `discord-admin`, `skills`, `conversations`, `runtime`, `agent-server`, `seeds`; an addon that is switched off is not there, and without Discord neither are `discord` or `discord-admin`, nor, without `agents`, `skills`, `agent-server` or `seeds`), then yours in the order of `plugins` in `roundtable.config.ts`, then the built-in `schedules`, so a due schedule fires only once everything it can reach is running.
+   The order is the built-ins (`identity`, `memory`, `schedule-store`, `prechecks`, `discord`, `modules`, `worker-sessions`, `completions`, `discord-admin`, `skills`, `conversations`, `runtime`, `agent-server`, `seeds`; an addon that is switched off is not there, and without Discord neither are `discord` or `discord-admin`, nor, without `agents`, `skills`, `agent-server` or `seeds`), then yours in the order of `plugins` in `roundtable.config.ts`, then the built-in `schedules`, so a due schedule fires only once everything it can reach is running.
 4. The contributions are linked: tool tiers, hold rules, the session plan, the channel router, and the events.
    From here `sessions()`, `conversations`, `surfaces`, `turns`, and `dashboard()` work.
 5. Every plugin's `preflight` runs, in plugin order.
@@ -5137,7 +5158,7 @@ These are the messages as the code writes them, with `<...>` where your names go
 | `no runtime provider is configured: the runtime plugin builds the Pi runtime when no plugin fills the runtime slot; read the running one from services.get(RUNTIME)` | Only a plugin that calls `providers.runtime` without `providers.filled.has("runtime")` sees it; read `services.get(RUNTIME)` instead |
 | `session tool <name> takes a core extension name. Rename it.` | Pick a name other than the core's |
 | `plugin <name>: setup failed: the database was queried during setup…` (from `Roundtable.check()`, `roundtable doctor` or `start`) | A plugin's `setup` ran a query. Take `database()` in setup and query from a service's `start` or from a handler |
-| `two plugins are named <name>.` (from `roundtable doctor`) | Rename yours; the built-in plugins are `identity`, `memory`, `schedule-store`, `prechecks`, `discord`, `modules`, `worker-sessions`, `discord-admin`, `skills`, `conversations`, `runtime`, `agent-server`, `seeds`, and `schedules` |
+| `two plugins are named <name>.` (from `roundtable doctor`) | Rename yours; the built-in plugins are `identity`, `memory`, `schedule-store`, `prechecks`, `discord`, `modules`, `worker-sessions`, `completions`, `discord-admin`, `skills`, `conversations`, `runtime`, `agent-server`, `seeds`, and `schedules` |
 | `migration <plugin>/<name> is declared twice` | A plugin declares two migrations with one name: rename one (the same name in two plugins is fine) |
 | `/<root> <name> is added twice`, `/<name> is registered twice` | Give each slash command and subcommand its own name |
 | `route <name> is registered twice`, `routes <a> and <b> overlap on listener <id>` | Give each route its own name and a path no other route can take |
@@ -5584,6 +5605,8 @@ Import from the entries listed below; source area files are internal.
 | `WorkerSessions` | `pi-roundtable` | type |
 | `WorkerSessionRequest` | `pi-roundtable` | type |
 | `WORKER_SESSIONS` | `pi-roundtable` | value |
+| `COMPLETIONS` | `pi-roundtable` | value |
+| `Completions` | `pi-roundtable` | type |
 | `SkillSet` | `pi-roundtable` | type |
 | `SkillSource` | `pi-roundtable` | type |
 | `SkillsConfig` | `pi-roundtable` | type |

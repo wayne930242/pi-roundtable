@@ -42,6 +42,7 @@ import { WebThreads } from "./threads.ts";
 import { Uploads } from "./uploads.ts";
 import { WorkSources } from "./work-sources.ts";
 
+export { pocketOptions } from "../pocket/routes.ts";
 export { APP_MIGRATIONS } from "./migrations.ts";
 
 /** Changes closer together than this reach the sockets as one `changed` frame. */
@@ -234,10 +235,11 @@ export class OwnerApp {
 			logger,
 		});
 		hostApp.install();
-		if (options.pocket && options.taskLedger)
+		if (options.pocket && options.taskLedger && options.completions)
 			this.pocket = new PocketApi(
 				{ host: options, rooms, log },
 				options.taskLedger,
+				options.completions,
 				sockets,
 			);
 		const sources = { rooms, threads, access: hostApp.access, sockets };
@@ -434,7 +436,7 @@ export class OwnerApp {
 		clearTimeout(this.#pending);
 		this.#pending = undefined;
 		for (const unsubscribe of this.#unsubscribe.splice(0)) unsubscribe();
-		this.pocket?.sync.stop();
+		this.pocket?.stop();
 		this.#host.stop();
 		this.#mounted.stop().catch(() => undefined);
 		this.#desk.stop();

@@ -119,6 +119,7 @@ export class SocketRoute {
 				type: "ready",
 				protocol: APP_PROTOCOL_VERSION,
 				...(connection.approvals && { approvals: true as const }),
+				...(connection.page && { page: connection.page }),
 				principal: connection.principal.id,
 				name: connection.principal.name,
 				...(character ? { character } : {}),

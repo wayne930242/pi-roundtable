@@ -1,7 +1,7 @@
 import { bad, MAX_BODY_BYTES } from "../app/api-http.ts";
 import { revision } from "../app/task-http.ts";
 import { readLimited } from "../request-body.ts";
-import type { PocketNote, PocketTaskInput } from "./types.ts";
+import type { PocketLookInput, PocketNote, PocketTaskInput } from "./types.ts";
 
 const TITLE_BYTES = 512;
 const NOTE_BYTES = 64 * 1024;
@@ -12,6 +12,7 @@ export type Fields = Partial<
 export type Save =
 	| { kind: "create"; fields: Fields }
 	| { kind: "edit"; version: number; fields: Fields }
+	| { kind: "take"; version: number; suggestion: string }
 	| { kind: "archive" | "restore" };
 
 export function uuid(id: unknown) {
@@ -55,6 +56,25 @@ export async function input(request: Request, ...keys: string[]) {
 	return body as Record<string, unknown>;
 }
 
+export const bodyField = (value: unknown) => ({
+	body: text(value, "body", NOTE_BYTES),
+});
+
+export async function lookInput(request: Request): Promise<PocketLookInput> {
+	const { version, open, page } = await input(
+		request,
+		"version",
+		"open",
+		"page",
+	);
+	if (typeof open !== "boolean") throw bad("open must be a boolean.");
+	return {
+		version: revision(version),
+		open,
+		...(page !== undefined && { page: uuid(page) }),
+	};
+}
+
 export async function saveInput(request: Request): Promise<Save> {
 	const patch = request.method === "PATCH";
 	const body = await input(
@@ -68,8 +88,7 @@ export async function saveInput(request: Request): Promise<Save> {
 	const fields: Fields = {};
 	if (body.title !== undefined)
 		fields.title = text(body.title, "title", TITLE_BYTES);
-	if (body.body !== undefined)
-		fields.body = text(body.body, "body", NOTE_BYTES);
+	if (body.body !== undefined) Object.assign(fields, bodyField(body.body));
 	if (body.pinned !== undefined) {
 		if (typeof body.pinned !== "boolean")
 			throw bad("pinned must be a boolean.");

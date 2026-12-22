@@ -1,5 +1,32 @@
 import type { Migration } from "pi-roundtable";
 
+/** The invitation, and what the invited knight proposed. Neither is a change of the note, so its version stays. */
+export const pocketKnightsMigration: Migration = {
+	name: "web-pocket-knights",
+	async up(sql) {
+		await sql`CREATE TABLE IF NOT EXISTS web_pocket_knights (
+			team_id text NOT NULL, owner_id text NOT NULL, note_id uuid NOT NULL,
+			invite uuid NOT NULL, agent text NOT NULL,
+			born text NOT NULL, -- the knight's creation time: a later one of the same name was not invited
+			read_hash text, -- of the title and body it read last
+			invited_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+			PRIMARY KEY (team_id, owner_id, note_id),
+			FOREIGN KEY (team_id, owner_id, note_id) REFERENCES web_pocket_notes (team_id, owner_id, id)
+		)`;
+		await sql`CREATE TABLE IF NOT EXISTS web_pocket_suggestions (
+			team_id text NOT NULL, owner_id text NOT NULL, id uuid NOT NULL,
+			note_id uuid NOT NULL, invite uuid NOT NULL,
+			place integer NOT NULL CHECK (place >= 0),
+			old_text text NOT NULL, new_text text NOT NULL, reason text NOT NULL,
+			state text NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting','skipped','taken')),
+			created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+			PRIMARY KEY (team_id, owner_id, id),
+			FOREIGN KEY (team_id, owner_id, note_id) REFERENCES web_pocket_notes (team_id, owner_id, id)
+		)`;
+		await sql`CREATE INDEX IF NOT EXISTS web_pocket_suggested ON web_pocket_suggestions (team_id, owner_id, note_id, state)`;
+	},
+};
+
 export const pocketMigration: Migration = {
 	name: "web-pocket-notes",
 	async up(sql) {

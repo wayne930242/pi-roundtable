@@ -16,7 +16,7 @@ import {
 } from "pi-roundtable";
 import { DISCORD } from "pi-roundtable/discord";
 import { APPROVAL_PROTOCOL, type PaneName } from "./api-types.ts";
-import { APP_MIGRATIONS, OwnerApp } from "./app/app.ts";
+import { APP_MIGRATIONS, OwnerApp, pocketOptions } from "./app/app.ts";
 import { sourceOptions } from "./app/archived-history.ts";
 import { APP_PROTOCOL } from "./app/protocol.ts";
 import { UPLOAD_FRAMING_BYTES } from "./app/uploads.ts";
@@ -133,7 +133,7 @@ async function build(
 ) {
 	const { services, queue, logger, env } = context;
 	const { presentation, legacyNavigation } = settings;
-	const pocket = settings.pocket ? { pocket: settings.pocket } : {};
+	const pocket = pocketOptions(settings, services);
 	// What the other plugins register their rooms, pages and steps in: sealed when the web service starts.
 	const webApp = new WebAppRegistry(settings.surface);
 	services.provide(WEB_APP, webApp);

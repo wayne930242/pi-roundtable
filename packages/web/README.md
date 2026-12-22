@@ -418,12 +418,35 @@ Creating a note from a task copies its title and description once. Later edits t
 The note shows the task's current status only while the owner can read the task.
 Archiving or restoring one does not change the other.
 
+An owner can invite one knight to write a note with them.
+**The note's title and text then go to that knight's model**, with the knight's own prompt and the changes the owner declined.
+The model gets no tools, other notes, linked tasks, conversations or memory, and the call appears in no room and is not stored as a conversation.
+It reads only while a page has the note open, and only text it has not read: at most once every 15 seconds for one note, one note at a time for each owner, and for at most 60 seconds.
+It cannot change the note. It proposes a change to one paragraph with a short reason, at most three at a time, and the note changes only when the owner takes one.
+Closing the note, losing the connection, archiving the note or the knight, or sending the knight away stops a reading in progress and drops its answer.
+The invitation stays until the owner sends the knight away, so opening the note again resumes the reading.
+Active knights and fixed entries can be invited; temp knights cannot.
+A note's text goes nowhere until its owner invites a knight.
+
 The notes API accepts these two requests under `<mount>/api/`. Use a fresh UUID for `requestId` and reuse it on retries.
 
 - `POST pocket/:id/task` takes `{ requestId, title, assignee, description? }` and returns `{ note, task }`. Set `assignee` to a knight's name or `null`. If you omit `description`, the task has an empty description. The server never fills it from the note or passes the note ID to the ledger.
 - `POST pocket/from-task` takes `{ requestId, taskId }` and returns the linked note. The title keeps as many whole characters as fit in 512 UTF-8 bytes. A retry returns the same note with any later edits intact.
 
 Both requests return `400` if the description exceeds 64 KiB in UTF-8.
+
+Each note also carries `knight` (a name or `null`), `looking` (whether the model has the note now) and `suggestions`, a list of `{ id, at, before, after, reason }`.
+`at` is the index of the paragraph when the body is split on `\n`, and `before` is that paragraph exactly.
+These requests return the note. None but `take` changes its `version`.
+
+- `PUT pocket/:id/knight` takes `{ agent }`. It returns `409 { current }` when another knight is there and `400` for a knight that cannot be invited.
+- `DELETE pocket/:id/knight` ends the invitation and drops the waiting suggestions.
+- `POST pocket/:id/look` takes `{ version, open, page }`. Send it with `open: true` when the page opens the note, about 1.2 seconds after typing stops, and after a reconnect; send `open: false` when the note closes. `page` is the `page` of the socket's `ready` frame, and the note counts as open until that socket closes. Without `page`, the note counts as open until any of the login's current sockets closes. An older `version` is not refused; the answer is the current note.
+- `POST pocket/:id/suggestions/:sid/take` takes `{ version }` and saves the change like an edit. It returns `409 { current }` for an old version or a suggestion that no longer waits.
+- `POST pocket/:id/suggestions/:sid/skip` declines a suggestion. The same change of the same text is not proposed again.
+
+An edit of a paragraph removes its suggestion. An edit elsewhere keeps the suggestion and updates `at`.
+An archived knight and its suggestions are hidden until the knight is restored.
 
 **New task** offers two ways to begin.
 Choose a knight under **Start a conversation** and send the first message, or use **Write a handoff first** to save a draft without starting a turn.
@@ -849,7 +872,7 @@ Every option is checked when the plugin is created, so a bad setting stops the h
 | `uploads` | `{ keepDays: 30 }` | `uploads.keepDays`: how many days a stored file of the app's agent rooms is kept, a whole number from 1 to 3650. A host kind's own `retention.fileDays` decides for its rooms. |
 | `push` | on, with an `https` origin | Web Push; its keys are in the table below, and [Notifications](#notifications) describes the whole. |
 | `icons` | the package's own | `{ dir }`: a directory of the five install icons, see [Install on a device](#install-on-a-device). |
-| `appearance.pocket` | `false` | Enable private Markdown notes for each owner in the [task workspace](#the-task-board) with legacy navigation off. Titles can use up to 512 UTF-8 bytes and bodies up to 64 KiB. |
+| `appearance.pocket` | `false` | Enable private Markdown notes for each owner in the [task workspace](#the-task-board) with legacy navigation off. An owner can invite a knight to a note, whose text then goes to that knight's model. Titles can use up to 512 UTF-8 bytes and bodies up to 64 KiB. |
 | `appearance.legacyNavigation` | `false` | On a host with the [task workspace](#the-task-board), show the configured room or chat list at the app root instead of opening the coordinator's chat. The list links to the task board. |
 | `appearance` | `{ look: "modern", home: "rooms", openCoordinator: false }` | `appearance.look` sets the default look and manifest splash colors (`modern`, `camelot` or `vellum`); the owner can switch looks in the app. `appearance.home` chooses the `rooms` or `chats` list. With `appearance.openCoordinator` on, the app root opens the coordinator’s chat if listed, otherwise the chosen list (see [The chat home](#the-chat-home)). |
 | `title` | `Roundtable` | The page's heading, `<title>` (set in the served HTML, so a tab and a search result have it before the script runs), `og:title` and the installed app's name. |
@@ -1061,7 +1084,7 @@ Reading neither restores an agent nor marks messages as read, and files keep the
 ## App protocol
 
 The `rooms` pane's page and any client of your own talk to the host in this protocol. A page opens one WebSocket at `<mount>/api/socket` with the subprotocol `roundtable.app.v1`. The upgrade passes the same authenticator as every request and must come from the console's own origin; the socket closes with `4401` when the credential lapses.
-When `config.app.pocket` is true, offer `roundtable.pocket.v1` alongside `roundtable.app.v1` to receive `{ type: "pocket", ids: string[] }` when notes or linked tasks change.
+When `config.app.pocket` is true, offer `roundtable.pocket.v1` alongside `roundtable.app.v1` to receive `{ type: "pocket", ids: string[] }` when notes, their suggestions or linked tasks change, and a `page` in `ready` that names this socket for `pocket/:id/look`.
 The server still selects `roundtable.app.v1` and sends no notebook frames to older clients.
 
 - Page to server: `hello {visible, focus?}`, `visibility`, `focus {room?}`, `send {id, room, text, uploads?}`, `stop {room}`, `approval {prompt, approved}`, `answer {prompt, answer}`, `answers {prompt, answers, note?}`, `cancel {prompt}`; for a host room also `subscribe {room}`, `unsubscribe {room}`, `act {id, room, action, card?, input?}` and `read {room, upTo}`.

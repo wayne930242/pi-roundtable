@@ -2,7 +2,13 @@ import { expect } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGENTS, IDENTITY, TASK_LEDGER, taskLedger } from "pi-roundtable";
+import {
+	AGENTS,
+	IDENTITY,
+	type RoundtablePlugin,
+	TASK_LEDGER,
+	taskLedger,
+} from "pi-roundtable";
 import { testHost } from "pi-roundtable/testing";
 import type {
 	ConfigView,
@@ -16,7 +22,13 @@ import { webConsole } from "../web-plugin.ts";
 import { until } from "./app-fixture.ts";
 import { Client, ORIGIN, ofType, rest } from "./e-host.ts";
 
-export async function pocketHost(pocket = true, legacyNavigation = false) {
+const KNIGHTS = ["guide", "scout", "fixed"];
+
+export async function pocketHost(
+	pocket = true,
+	legacyNavigation = false,
+	plugins: RoundtablePlugin[] = [],
+) {
 	const dataDir = mkdtempSync(join(tmpdir(), "pocket-"));
 	const socket = join(dataDir, "app.sock");
 	const assetDir = join(dataDir, "assets");
@@ -44,7 +56,7 @@ export async function pocketHost(pocket = true, legacyNavigation = false) {
 				members: { identities: ["pocket:member"] },
 				provisioning: { app: "admitted" },
 			},
-			agents: ["guide", "scout", "fixed"].map((name) => ({
+			agents: KNIGHTS.map((name) => ({
 				name,
 				displayName: `Knight ${name}`,
 				prompt: `You are ${name}.`,
@@ -90,10 +102,16 @@ export async function pocketHost(pocket = true, legacyNavigation = false) {
 					};
 				},
 			},
+			...plugins,
 		],
 	});
 	const { services } = host.context;
-	await until(async () => services.get(AGENTS).directory.agent("scout"));
+	await until(async () => services.get(AGENTS).directory.agent("fixed"));
+	// A room key names no team, so a knight of the same name that another file's host left in the
+	// database would make this team's rooms nobody's.
+	const sql = host.context.database();
+	const names = [...KNIGHTS, "scout-1", "gone", "reborn"];
+	await sql`DELETE FROM agents WHERE guild_id<>${team} AND name=ANY(${sql.array(names, "TEXT")})`;
 	const ledger = services.get(TASK_LEDGER);
 	const book = ledger.forOwner(
 		await services.get(IDENTITY).speakerFor("pocket-owner"),
@@ -123,7 +141,8 @@ export async function pocketHost(pocket = true, legacyNavigation = false) {
 		team,
 		ledger,
 		book,
-		sql: host.context.database(),
+		agents: services.get(AGENTS),
+		sql,
 		request,
 		config: async (who = "owner") =>
 			(await read<ConfigView>(rest({ socket }, "config", { who }))).app,

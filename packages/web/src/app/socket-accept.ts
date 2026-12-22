@@ -45,6 +45,7 @@ export async function acceptSocket(
 			...(options.pocket &&
 				offered.includes(POCKET_PROTOCOL) && {
 					pocketAccess: options.pocket.login(request, admission),
+					page: crypto.randomUUID(),
 				}),
 			...(options.desk.managed &&
 				offered.includes(APPROVAL_PROTOCOL) && {
