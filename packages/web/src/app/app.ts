@@ -247,6 +247,7 @@ export class OwnerApp {
 			origin: options.origin,
 			authenticator: options.authenticator,
 			...(options.taskLedger && { taskLedger: options.taskLedger }),
+			...(this.pocket && { pocket: this.pocket.sync }),
 			...(options.socketLifeMs === undefined
 				? {}
 				: { maxLifeMs: options.socketLifeMs }),

@@ -102,6 +102,7 @@ export function pocketAccess(
 		return value;
 	}
 	return {
+		speaker,
 		scope: { team, owner },
 		veto,
 		recheck,

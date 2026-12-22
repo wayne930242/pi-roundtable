@@ -14,6 +14,7 @@ interface Revision {
 
 function active(c: AppSocket) {
 	return (
+		!!c.pocketAccess &&
 		!!c.started &&
 		c.tier === "owner" &&
 		!c.gated &&
@@ -33,6 +34,16 @@ export class PocketSync {
 		private readonly host: OwnerAppOptions,
 		private readonly sockets: Sockets,
 	) {}
+
+	login(request: Request, admission: Authenticated) {
+		// Session logins recheck the original session, not a new cookie. A proxy can
+		// revoke its assertion independently of changes to the principal or tier.
+		const assertion =
+			this.host.authMode === "verifier"
+				? new Request(request.url, { headers: request.headers })
+				: undefined;
+		return () => pocketAccess(this.host, admission, assertion);
+	}
 
 	start() {
 		this.#timer = setInterval(() => {
@@ -92,30 +103,16 @@ export class PocketSync {
 	}
 
 	async #deliver(c: AppSocket, { owner, team }: Scope, ids: string[]) {
-		const admission: Authenticated = {
-			visitor: {
-				principal: {
-					id: owner,
-					displayName: c.principal.name,
-					disabled: false,
-				},
-				roles: c.roles,
-				speakerId: c.speakerId,
-				tier: c.tier,
-			},
-			...(c.actor && { actor: c.actor }),
-			...(c.session && { session: c.session }),
-			...(c.expiresAt && { expiresAt: c.expiresAt }),
-			...(c.watchSession && { watchSession: c.watchSession }),
-		};
-		const access = pocketAccess(this.host, admission);
+		const access = c.pocketAccess?.();
+		if (!access) return;
 		try {
 			await access.recheck();
 			if (
 				team !== access.scope.team ||
 				access.veto() ||
 				!active(c) ||
-				c.speakerId !== admission.visitor.speakerId
+				owner !== access.scope.owner ||
+				c.speakerId !== access.speaker
 			)
 				return;
 			for (let at = 0; at < ids.length; at += 500)

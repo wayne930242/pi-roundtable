@@ -13,6 +13,9 @@ import type { ClosedCard } from "./prompt-types.ts";
 /** The WebSocket subprotocol of `<mount>/api/socket`; a later incompatible version gets a new name. */
 export const APP_PROTOCOL = "roundtable.app.v1";
 
+/** Offer alongside app v1 to receive private notebook invalidations. */
+export const POCKET_PROTOCOL = "roundtable.pocket.v1";
+
 /** The version `ready` reports. */
 export const APP_PROTOCOL_VERSION = 1;
 
