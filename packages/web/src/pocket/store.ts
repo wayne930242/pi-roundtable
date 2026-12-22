@@ -1,14 +1,28 @@
 import type { SQL, TransactionSQL } from "bun";
 import { missing } from "../app/task-http.ts";
-import { type Fields, type query, type Save, taskBrief } from "./input.ts";
+import {
+	bodyField,
+	type Fields,
+	type query,
+	type Save,
+	taskBrief,
+} from "./input.ts";
+import {
+	type Guest,
+	lockNote,
+	moveSuggestions,
+	takeSuggestion,
+} from "./knight-store.ts";
 import type { PocketNote } from "./types.ts";
 
 export interface Scope {
 	team: string;
 	owner: string;
 }
-export interface Paper extends Omit<PocketNote, "tasks"> {
+export interface Paper
+	extends Omit<PocketNote, "tasks" | "knight" | "looking"> {
 	links: string[];
+	guest: Guest | null;
 }
 export interface Receipt {
 	note: string;
@@ -17,7 +31,7 @@ export interface Receipt {
 }
 export class DuplicateRequest extends Error {}
 
-type Check = (tx: TransactionSQL) => Promise<void>;
+export type Check = (tx: TransactionSQL) => Promise<void>;
 
 function columns(sql: SQL | TransactionSQL) {
 	return sql`id::text, version, title, body, color, pinned,
@@ -25,7 +39,12 @@ function columns(sql: SQL | TransactionSQL) {
 		to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",
 		to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "updatedAt",
 		ARRAY(SELECT task_id FROM web_pocket_links l WHERE l.team_id=n.team_id AND l.owner_id=n.owner_id
-			AND l.note_id=n.id ORDER BY linked_at, request_id) AS links`;
+			AND l.note_id=n.id ORDER BY linked_at, request_id) AS links,
+		(SELECT json_build_object('agent', agent, 'born', born) FROM web_pocket_knights k
+			WHERE k.team_id=n.team_id AND k.owner_id=n.owner_id AND k.note_id=n.id) AS guest,
+		(SELECT coalesce(json_agg(json_build_object('id', id, 'at', place, 'before', old_text, 'after', new_text, 'reason', reason)
+			ORDER BY place), '[]') FROM web_pocket_suggestions s
+			WHERE s.team_id=n.team_id AND s.owner_id=n.owner_id AND s.note_id=n.id AND state='waiting') AS suggestions`;
 }
 
 /** Bind every lookup, conflict and retry to the admitted book. A client UUID is never global. */
@@ -76,10 +95,17 @@ export class PocketStore {
 		const { team, owner } = this.scope;
 		return this.sql.begin(async (tx) => {
 			let changed: boolean;
+			let reworded = false;
 			if (command.kind === "create")
 				changed = await this.#insert(tx, id, command.fields);
 			else {
-				const edit = command.kind === "edit" ? command : undefined;
+				const old = await lockNote(tx, this.scope, id);
+				const edit =
+					command.kind === "take"
+						? await this.#taken(tx, id, command, old)
+						: command.kind === "edit"
+							? command
+							: undefined;
 				const fields = edit?.fields;
 				const archive = command.kind === "archive";
 				const rows =
@@ -90,11 +116,37 @@ export class PocketStore {
 					WHERE team_id=${team} AND owner_id=${owner} AND id=${id}
 					AND ${edit ? tx`version=${edit.version}` : tx`(archived_at IS NULL)=${archive}`} RETURNING id`;
 				changed = rows.length === 1;
+				if (changed && fields) {
+					const { title = old.title, body = old.body } = fields;
+					reworded = title !== old.title || body !== old.body;
+					await moveSuggestions(tx, this.scope, id, old.body, body);
+				}
 			}
 			const row = await this.get(id, tx);
 			await this.check(tx);
-			return { row, changed, stale: !changed && command.kind === "edit" };
+			return {
+				row,
+				changed,
+				reworded,
+				stale: !changed && (command.kind === "edit" || command.kind === "take"),
+			};
 		});
+	}
+
+	/** A taken suggestion is an edit of the body. One that no longer waits on this text is a stale edit. */
+	async #taken(
+		tx: TransactionSQL,
+		id: string,
+		{ version, suggestion }: Extract<Save, { kind: "take" }>,
+		old: { version: number; body: string },
+	): Promise<{ version: number; fields: Fields }> {
+		const body =
+			version === old.version
+				? await takeSuggestion(tx, this.scope, id, suggestion, old.body)
+				: undefined;
+		return body === undefined
+			? { version: 0, fields: {} } // no note has version 0
+			: { version, fields: bodyField(body) };
 	}
 
 	async receipt(requestId: string): Promise<Receipt | undefined> {

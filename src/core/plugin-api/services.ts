@@ -140,6 +140,12 @@ export const DELEGATION: ServiceKey<Delegator> = serviceKey<Delegator>(
 export const WORKER_SESSIONS: ServiceKey<WorkerSessions> =
 	serviceKey<WorkerSessions>("roundtable.worker-sessions");
 /**
+ * Single model calls that see only the text they are given. Provided by the `completions` plugin.
+ */
+export const COMPLETIONS: ServiceKey<Completions> = serviceKey<Completions>(
+	"roundtable.completions",
+);
+/**
  * The remembered facts of each speaker. Provided by the `memory` plugin, an addon: read it with
  * `find` when your plugin works without memory, and with `get` when it cannot.
  */
@@ -433,6 +439,26 @@ export interface WorkerSessions {
 	};
 	/** Rejects with an `AgentRunError` when the worker ends without an answer. */
 	run(request: WorkerSessionRequest): Promise<string>;
+}
+
+/**
+ * Asks a model of the host once, outside every conversation: no tools, no history, no memory, and
+ * nothing added to the request. The call is stored nowhere and shows in no room.
+ */
+export interface Completions {
+	/** The model's text. Rejects with an `AgentRunError` for a failed or empty answer. */
+	complete(request: {
+		/** The whole system prompt. */
+		system: string;
+		/** The one user message. */
+		text: string;
+		/** `<provider>/<id>`, such as an agent's from `AgentTeam.modelOf`. */
+		model: string;
+		/** Default "off". */
+		thinking?: ThinkingLevel;
+		/** Aborting it ends the call; `complete` then rejects with the signal's reason, whatever the provider does. */
+		signal: AbortSignal;
+	}): Promise<string>;
 }
 
 /** Remembered facts, each speaker's own; every agent shares the memory of whoever is speaking. */

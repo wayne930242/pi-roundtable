@@ -1,0 +1,134 @@
+.steady-more nav {
+	max-width: 680px;
+	margin: 0 auto;
+	padding: 4px 16px 30px;
+}
+.steady-more .steady-head {
+	width: 100%;
+	max-width: 680px;
+	margin-inline: auto;
+}
+.steady-more nav h2 {
+	margin: 26px 4px 8px;
+	color: var(--muted);
+	font: inherit;
+	font-size: 0.8125rem;
+}
+.more-rows {
+	overflow: hidden;
+	border-radius: 15px;
+	background: var(--surface);
+}
+.more-rows > :is(a, button) {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	position: relative;
+	width: 100%;
+	min-height: 50px;
+	padding: 8px 15px;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	color: inherit;
+	text-decoration: none;
+	text-align: start;
+	font: inherit;
+	justify-content: start;
+}
+.more-rows > * + *::before {
+	content: "";
+	position: absolute;
+	inset: 0 0 auto 45px;
+	height: 1px;
+	background: var(--border);
+}
+.more-rows > :is(a, button):hover {
+	background: var(--surface-2);
+}
+.more-rows span {
+	flex: 1;
+	overflow-wrap: anywhere;
+}
+.more-rows :is(svg, small) {
+	color: var(--muted);
+}
+.more-rows small {
+	font-size: 0.8125rem;
+	max-width: 50%;
+	overflow-wrap: anywhere;
+}
+.steady-pane > .steady-body .page-head > h1,
+.steady-pane > .steady-body .page-head:not(:has(> :not(h1))),
+.steady-pane :is([data-webhooks-page], [data-presets-page]) > .card-head > h2,
+.steady-pane [data-webhooks-page] .hook-list > .card-head > h2,
+.steady-pane[data-pane="page:skills/"]
+	.page
+	> .stack
+	> .card-head:first-child
+	> h2,
+.steady-pane[data-pane="page:notes/"]
+	.page
+	> .stack
+	> .card-head:first-child
+	> div
+	> h2 {
+	display: none;
+}
+.steady-pane[data-pane^="page:"] > .topbar[data-work] h1 {
+	display: block;
+	font-size: 1.2rem;
+}
+.steady-pane > .steady-body .page {
+	overflow-wrap: anywhere;
+	min-width: 0;
+}
+.steady-body .schedule .card-head {
+	flex-wrap: wrap;
+}
+.steady-body .schedule > button {
+	flex: none;
+	white-space: nowrap;
+}
+[data-steady="phone"] .steady-body .schedule {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: end;
+	align-items: center;
+}
+[data-steady="phone"] .steady-body .schedule-main {
+	flex: 1 0 100%;
+	min-width: 0;
+}
+.steady-pane[data-pane="page:skills/"] .card-head:has(> strong) {
+	justify-content: flex-start;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+.steady-pane[data-pane="page:skills/"] .card-head:has(> strong) > strong {
+	flex: 1 1 50%;
+}
+.steady-pane[data-pane="page:notes/"] .toolbar {
+	flex-wrap: wrap;
+}
+.steady-pane[data-pane="page:notes/"] .toolbar input {
+	flex: 1 1 12rem;
+}
+.steady-body .page .actions {
+	flex-wrap: wrap;
+}
+.steady-body .page .actions button {
+	width: auto;
+}
+.steady-body .page :is(input, select, textarea, fieldset) {
+	min-width: 0;
+	max-width: 100%;
+}
+.steady-body .page .segmented label {
+	white-space: nowrap;
+}
+.steady-body .page table {
+	display: block;
+	max-width: 100%;
+	overflow-x: auto;
+}

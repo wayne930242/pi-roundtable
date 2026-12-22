@@ -8,6 +8,7 @@ import { useConfig } from "../lib/config.ts";
 import { hostUi } from "../lib/frame-taps.ts";
 import { type PageLook, setLook, useLook } from "../lib/look.ts";
 import { translate as t, wording } from "../lib/messages.ts";
+import { steadyWorkspace } from "../lib/primary-chat.ts";
 import {
 	disablePush,
 	enablePush,
@@ -200,7 +201,8 @@ export function SettingsPage() {
 			<header className="page-head">
 				<h1>{t("Settings")}</h1>
 			</header>
-			{config.pages?.some((page) => page.place === "settings") ? (
+			{!steadyWorkspace(config) &&
+			config.pages?.some((page) => page.place === "settings") ? (
 				<Suspense fallback={null}>
 					<HostSettingsPages />
 				</Suspense>
