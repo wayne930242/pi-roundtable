@@ -125,8 +125,7 @@ export class DeviceCopies<T> {
 		if (!this.#active(true)) return;
 		const key = keyOf(this.owner, name);
 		try {
-			if (value === undefined) this.storage?.removeItem(key);
-			else this.storage?.setItem(key, JSON.stringify(value));
+			this.storage?.setItem(key, JSON.stringify(value));
 		} catch {
 			// No room: the other pages then keep words they could have let go.
 		}

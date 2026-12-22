@@ -112,8 +112,15 @@ const saved = (...pages: PocketBook[]) =>
 			),
 		"saved",
 	);
+/** Where the device keeps words. The list of the thoughts that are notes now has ids alone. */
 const keys = () =>
-	Array.from({ length: device.length }, (_, at) => device.key(at) ?? "");
+	Array.from({ length: device.length }, (_, at) => device.key(at) ?? "").filter(
+		(key) =>
+			key !== "rt-pocket:owner:jot-used" ||
+			!/^\["[0-9a-f-]{36}"(,"[0-9a-f-]{36}")*\]$/.test(
+				device.getItem(key) ?? "",
+			),
+	);
 const bodies = () => [...server.notes.values()].map((note) => note.body);
 
 /** Two pages with one note of the server open, and then no connection. */

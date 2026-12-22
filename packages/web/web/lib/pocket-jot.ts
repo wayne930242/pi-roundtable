@@ -6,7 +6,10 @@ export const JOT = "jot";
 const USED = `${JOT}-used`;
 /** The pages that still show a thought hear of its note soon, so the last few are enough. */
 const MOST_USED = 100;
-/** How many ids a thought carries: each rest of a long typing adds one. */
+/**
+ * How many ids a thought carries: each rest of a long typing adds one. The first and the last of
+ * them stay, for another page most likely opened at one of those.
+ */
 const MOST_IDS = 20;
 
 /** A thought of the box. */
@@ -143,10 +146,9 @@ export class Jot {
 		const { text } = this;
 		const [only, ...more] = this.#left;
 		if (only && !more.length && only.text === text) return only;
-		return {
-			text,
-			ids: [crypto.randomUUID(), ...this.#held()].slice(0, MOST_IDS),
-		};
+		const ids = [crypto.randomUUID(), ...this.#held()];
+		ids.splice(MOST_IDS / 2, ids.length - MOST_IDS);
+		return { text, ids };
 	}
 
 	/** The page goes out of view. */
@@ -167,7 +169,6 @@ export class Jot {
 			// A page that joined these words to others, or wrote on after them, has them still.
 			return !there.some((one) => holds(one, text));
 		});
-		const gone = this.#left.flatMap(({ ids }) => ids);
 		if (own.length === this.#left.length) {
 			// They are on the device no longer, so they go back there.
 			this.text = this.#text;
@@ -183,16 +184,7 @@ export class Jot {
 			this.#old = "0".repeat(this.#text.length);
 			this.kept = true;
 		}
-		this.#tell(used.filter((id) => !gone.includes(id)));
 		this.changed();
-	}
-
-	/** Says which thoughts are notes now, for the pages that still show them. */
-	#tell(used: string[]) {
-		this.#device.share(
-			USED,
-			used.length ? used.slice(0, MOST_USED) : undefined,
-		);
 	}
 
 	/** Takes in what other pages left, for a login that ends takes it off the device. */
@@ -200,6 +192,7 @@ export class Jot {
 		this.back();
 		const more = this.#found(this.#text);
 		if (!more.length) return;
+		this.#left.push(...more);
 		const texts = more.map(({ text }) => text);
 		this.#put((this.#text.trim() ? [this.#text, ...texts] : texts).join("\n"));
 	}
@@ -209,8 +202,11 @@ export class Jot {
 		clearTimeout(this.#rest);
 		const made = this.#held();
 		this.#device.drop(JOT);
-		if (made.length)
-			this.#tell([...made, ...(this.#device.shared<string[]>(USED) ?? [])]);
+		// The pages that still show one of them hear so, however late.
+		if (made.length) {
+			const used = this.#device.shared<string[]>(USED) ?? [];
+			this.#device.share(USED, [...made, ...used].slice(0, MOST_USED));
+		}
 		this.#left = [];
 		this.#text = this.#old = "";
 		this.kept = true;
