@@ -42,6 +42,7 @@ export const pocketMigration: Migration = {
 			body text NOT NULL DEFAULT '' CHECK (octet_length(body) <= 65536),
 			color text NOT NULL DEFAULT 'vellum' CHECK (color IN ('vellum','sage','sky','rose','stone')),
 			pinned boolean NOT NULL DEFAULT false,
+			title_key text COLLATE "C" NOT NULL DEFAULT '', -- what the order of titles goes by (order.ts)
 			archived_at timestamptz,
 			created_at timestamptz NOT NULL DEFAULT statement_timestamp(),
 			updated_at timestamptz NOT NULL DEFAULT statement_timestamp(),

@@ -55,33 +55,53 @@ const plain = (line: string) =>
 			),
 	);
 
-/** The first rows of a body in plain words, and how many items of its lists the card leaves out. */
-export function previewRows(
-	body: string,
-	most = 8,
-): { rows: PreviewRow[]; left: number } {
+/** The rows of a body in turn, with `words` for what a line says. */
+function* rowsOf(body: string, words = plain): Generator<PreviewRow> {
 	const lines = body.split("\n").map(bare);
 	const inFence = fenced(lines);
-	const all: PreviewRow[] = [];
-	lines.forEach((line, at) => {
+	for (const [at, line] of lines.entries()) {
 		if (inFence[at]) {
-			if (!inFence[at - 1]) all.push({ kind: "block" });
-			return;
+			if (!inFence[at - 1]) yield { kind: "block" };
+			continue;
 		}
 		const check = CHECK.exec(`${line} `);
 		if (check)
-			all.push({
+			yield {
 				kind: "check",
-				text: plain(line.slice(check[0].length)),
+				text: words(line.slice(check[0].length)),
 				done: check[2] !== " ",
-			});
+			};
 		else if (!NOISE.test(line)) {
-			const text = plain(line);
-			if (text) all.push({ kind: "text", text });
+			const text = words(line);
+			if (text) yield { kind: "text", text };
 		}
-	});
+	}
+}
+
+/** How many rows a card shows. */
+const MOST_ROWS = 8;
+
+/** The first rows of a body in plain words, and how many items of its lists the card leaves out. */
+export function previewRows(
+	body: string,
+	most = MOST_ROWS,
+): { rows: PreviewRow[]; left: number } {
+	const all = [...rowsOf(body)];
 	return {
 		rows: all.slice(0, most),
 		left: all.slice(most).length,
 	};
+}
+
+/** The first words a card shows of a body; nothing when it shows none. */
+export function firstWords(body: string): string {
+	// The server reads them at every save, and a long line of brackets would hold it up.
+	const start = (line: string) => plain([...line].slice(0, 1000).join(""));
+	let row = 0;
+	for (const one of rowsOf(body, start)) {
+		if (one.kind !== "block" && one.text) return one.text;
+		row += 1;
+		if (row === MOST_ROWS) break;
+	}
+	return "";
 }

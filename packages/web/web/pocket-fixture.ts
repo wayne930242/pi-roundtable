@@ -22,6 +22,8 @@ export function pocketServer(seed: Fields[] = []) {
 	const notes = new Map<string, PocketNote>();
 	/** Which task each request made, so a retry makes no second one. */
 	const receipts = new Map<string, { note: string; task: PocketTask }>();
+	/** The note each page ended with, as it was then, by its cursor. */
+	const ends = new Map<string, { order: string; last: PocketNote }>();
 	const calls: PocketCall[] = [];
 	let clock = Date.parse("2026-10-12T01:00:00Z");
 	let made = 0;
@@ -169,16 +171,23 @@ export function pocketServer(seed: Fields[] = []) {
 		const q = (query.get("q") ?? "").toLowerCase();
 		const limit = Number(query.get("limit") ?? 30);
 		const order = query.get("order") ?? "edited";
-		// Its cursors count the notes before them and, but for the default order, name theirs.
-		const [at = "", of = "edited"] = (
-			query.get("cursor") ?? `0:${order}`
-		).split(":");
-		if (!["edited", "created", "title"].includes(order) || of !== order)
+		const cursor = query.get("cursor");
+		const after = cursor === null ? undefined : ends.get(cursor);
+		if (
+			!["edited", "created", "title"].includes(order) ||
+			(cursor !== null && after?.order !== order)
+		)
 			return Response.json({ error: "Bad order." }, { status: 400 });
-		const from = Number(at);
 		const firstWords = ({ title, body }: PocketNote) =>
 			(title.trim() || (body.split("\n")[0] ?? "")).toLowerCase();
 		const later = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
+		const compare = (a: PocketNote, b: PocketNote) =>
+			Number(b.pinned) - Number(a.pinned) ||
+			(order === "title"
+				? later(firstWords(b), firstWords(a)) || later(b.id, a.id)
+				: order === "created"
+					? later(a.createdAt, b.createdAt)
+					: later(a.updatedAt, b.updatedAt));
 		const all = [...notes.values()]
 			.filter((note) =>
 				ids
@@ -188,23 +197,13 @@ export function pocketServer(seed: Fields[] = []) {
 						: (note.archivedAt !== null) === (query.get("archived") === "1") &&
 							`${note.title}\n${note.body}`.toLowerCase().includes(q),
 			)
-			.sort(
-				(a, b) =>
-					Number(b.pinned) - Number(a.pinned) ||
-					(order === "title"
-						? later(firstWords(b), firstWords(a)) || later(b.id, a.id)
-						: order === "created"
-							? later(a.createdAt, b.createdAt)
-							: later(a.updatedAt, b.updatedAt)),
-			);
-		const rows = all.slice(from, from + limit);
-		return Response.json({
-			notes: rows,
-			next:
-				from + limit < all.length
-					? `${from + limit}${order === "edited" ? "" : `:${order}`}`
-					: null,
-		});
+			.filter((note) => !after || compare(note, after.last) > 0)
+			.sort(compare);
+		const rows = all.slice(0, limit);
+		const last = all.length > limit ? rows.at(-1) : undefined;
+		const next = last ? `${order}:${last.id}:${last.version}` : null;
+		if (last && next) ends.set(next, { order, last });
+		return Response.json({ notes: rows, next });
 	}
 
 	function write(

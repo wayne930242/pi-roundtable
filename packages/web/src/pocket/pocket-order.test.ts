@@ -40,7 +40,7 @@ describeDb("the orders of the notebook", () => {
 		};
 	};
 	const ids = (count: number) =>
-		Array.from({ length: count }, () => crypto.randomUUID()).sort();
+		Array.from({ length: count }, (): string => crypto.randomUUID()).sort();
 	const patch = async (note: PocketNote, fields: object) => {
 		const answer = await app.request(`/${note.id}`, "PATCH", {
 			version: note.version,
@@ -128,12 +128,11 @@ describeDb("the orders of the notebook", () => {
 		for (const order of ["newest", "Title", "toString"])
 			expect((await app.request(`?order=${order}`)).status).toBe(400);
 		expect((await app.request("?order=")).status).toBe(400);
-		const head = (cursors.title ?? "").replace(/\.[^.]*$/, "");
-		for (const bad of ["%%", "gA", "AA", "YQ=="])
-			expect([bad, await status("title", `${head}.${bad}`)]).toEqual([
-				bad,
-				400,
-			]);
+		const [mark, pinned, , id] = (cursors.title ?? "").split(".");
+		for (const bad of ["%%", "gA", "AA", "YQ=="]) {
+			const cursor = [mark, pinned, bad, id].join(".");
+			expect([bad, await status("title", cursor)]).toEqual([bad, 400]);
+		}
 	});
 
 	test("the database and the page sort any titles alike", async () => {

@@ -125,7 +125,6 @@ for (const order of ["title", "created", "edited"])
 		const now = titles(book);
 		expect(now.filter((one) => shown.includes(one))).toEqual(shown);
 		expect(now.filter((one) => one.startsWith("T40 new"))).toHaveLength(32);
-		expect(now.includes("T99 new")).toBe(order !== "title");
 		while (book.more()) await book.load({ next: true });
 		expect(book.papers()).toHaveLength(108);
 	});
@@ -162,6 +161,7 @@ test("writing in a note moves it only when what it is sorted by changed", async 
 	expect(titles(byTitle)).toEqual(["Ant", "Bee", "Cow"]);
 	byTitle.edit(uuid(2), { title: "dog" });
 	expect(titles(byTitle)).toEqual(["Ant", "Cow", "dog"]);
+	await until(() => byTitle.unsent() === 0, "saved");
 	byTitle.close();
 	const byAge = open("created");
 	await byAge.load();
@@ -292,7 +292,7 @@ test("the menu marks the present order, and one chosen by key is drawn at once, 
 	resolve();
 	await until(() => cards()[1] === "apple", "it is read in this order");
 	expect(cards()).toHaveLength(30);
-	expect(cards()[5]).toBe(name(0));
+	expect(cards()[4]).toBe(name(0));
 	expect((await f.shown(".pocket-more")).textContent).toBe("Load more");
 	await showMenu();
 	expect(items()).toEqual(wanted("Title"));

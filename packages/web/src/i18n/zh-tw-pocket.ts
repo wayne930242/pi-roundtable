@@ -4,6 +4,8 @@ export const ZH_TW_POCKET: Readonly<Record<string, string>> = {
 	"Pocket notebook": "隨身筆記",
 	"Notebook menu": "筆記選單",
 	"Archived notes": "封存的筆記",
+	"Last edited": "最近修改",
+	"Last created": "最近建立",
 	"Search the notebook": "搜尋筆記",
 	"Put away": "收起",
 	"Jot something down…": "記點什麼…",
