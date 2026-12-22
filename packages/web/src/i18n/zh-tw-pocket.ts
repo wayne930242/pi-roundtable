@@ -11,6 +11,7 @@ export const ZH_TW_POCKET: Readonly<Record<string, string>> = {
 	"No notes yet. Drop the first one below.": "還沒有筆記。在下面記第一則吧。",
 	"No note says that.": "沒有筆記寫到這個。",
 	"The notebook could not be read.": "讀不到筆記。",
+	"The notebook is unavailable.": "筆記現在無法使用。",
 	"The notebook is out of reach. What you write is kept here.":
 		"現在連不上筆記。你寫的會先留在這台裝置。",
 	"Empty note": "空白筆記",
@@ -59,6 +60,7 @@ export const ZH_TW_POCKET: Readonly<Record<string, string>> = {
 	"{name} can see this note too": "{name}也看得到這則",
 	"Waiting for you to pause": "等你停筆",
 	"{name} is thinking": "{name}正在想",
+	"{name} cannot read this note now": "{name}現在讀不到這則",
 	"{name} suggests": "{name}建議改成",
 	"Use this": "採用",
 	"No thanks": "不用",
