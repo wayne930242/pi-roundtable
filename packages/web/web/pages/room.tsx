@@ -51,6 +51,7 @@ const RoomThreadsButton = lazy(() =>
 );
 
 const EntrySchedules = lazy(() => import("../components/entry-schedules.tsx"));
+const PocketButton = lazy(() => import("../components/pocket-button.tsx"));
 
 // The room's menu is read only when it is opened.
 const RoomMenu = lazy(() =>
@@ -190,6 +191,11 @@ export function RoomPage({
 								</Suspense>
 							)}
 						{workspace && webhook.button}
+						{pane && primary && !phone && config.app?.pocket ? (
+							<Suspense fallback={null}>
+								<PocketButton />
+							</Suspense>
+						) : null}
 						{primary || pane ? null : <WaitingButton />}
 						{!primary && chatsHome() ? (
 							<Suspense fallback={null}>

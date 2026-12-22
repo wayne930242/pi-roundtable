@@ -2,6 +2,7 @@ import type { SVGProps } from "react";
 import type { HomeIconName } from "../lib/home-icons.ts";
 import type { HostGlyphName } from "../lib/host-icons.ts";
 import type { LayoutIconName } from "../lib/layout-icons.ts";
+import type { PocketIconName } from "../lib/pocket-icons.ts";
 
 // A small set of line icons on a 24px grid, drawn here so the page loads nothing else.
 const PATHS = {
@@ -65,7 +66,8 @@ export type IconName =
 	| keyof typeof PATHS
 	| LayoutIconName
 	| HomeIconName
-	| HostGlyphName;
+	| HostGlyphName
+	| PocketIconName;
 
 /** Icons that modules loaded later bring with them, so the first load carries only what it draws. */
 const added: Record<string, string> = {};

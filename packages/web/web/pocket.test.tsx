@@ -147,6 +147,7 @@ const button = (scope: string, text: string) =>
 
 test("the notebook is the third place of a phone's bar and the second of the rail, and is absent without the option", async () => {
 	await boot();
+	await f.shown(".steady-nav");
 	const places = () =>
 		[...f.page.container.querySelectorAll(".steady-nav a")].map((one) =>
 			one.getAttribute("data-root"),
@@ -159,7 +160,7 @@ test("the notebook is the third place of a phone's bar and the second of the rai
 	expect(places()).toEqual(["conversation", "pocket", "more"]);
 	await f.reset();
 	await f.boot({ width: 390, path: "/app/pocket", settings: config });
-	await f.shown(".steady-nav");
+	await until(() => places().length > 0, "the bar");
 	expect(places()).toEqual(["conversation", "tasks", "more"]);
 	expect(f.find(".pocket-wall")).toBeNull();
 	expect(f.reads.filter((path) => path.startsWith("api/pocket"))).toEqual([]);
@@ -596,6 +597,8 @@ test("a task shows the note it came from, and its menu makes a note of it", asyn
 			{
 				title: "Origin",
 				body: "Words",
+				// The task was made later; a note made from it is younger than it.
+				createdAt: "2026-10-11T01:00:00.000000Z",
 				tasks: [
 					{
 						id: task.id,
@@ -617,6 +620,7 @@ test("a task shows the note it came from, and its menu makes a note of it", asyn
 		path: "pocket/from-task",
 		body: { taskId: task.id },
 	});
+	await f.shown(".pocket-from", "Made into a note");
 	await f.page.click(chip);
 	expect(window.location.pathname).toBe(`/app/pocket/${uuid(1)}`);
 	await f.page.click(await f.shown('.pocket-editor [aria-label="Back"]'));

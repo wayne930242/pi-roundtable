@@ -2,14 +2,12 @@ import { useMemo, useState } from "react";
 import { BoardPanes } from "../components/board-panes.tsx";
 import { CampaignPane } from "../components/campaign-pane.tsx";
 import { ClosedChoice } from "../components/campaign-thread.tsx";
-import {
-	OverviewRoute,
-	OverviewTabs,
-} from "../components/standing-overview.tsx";
+import { OverviewRoute } from "../components/standing-overview.tsx";
 import { standingReview } from "../components/standing-proposal.tsx";
 import { Loading } from "../components/states.tsx";
 import { SwitcherDrawer, useSwitcher } from "../components/switcher.tsx";
 import { TaskActions } from "../components/task-actions.tsx";
+import { TaskTop } from "../components/task-notes.tsx";
 import { TaskRuleSheet } from "../components/task-rule-sheet.tsx";
 import { WorkDetail } from "../components/work-detail.tsx";
 import { WorkIndex } from "../components/work-index.tsx";
@@ -395,7 +393,7 @@ function OwnerBoard({
 							<TaskWorkspace
 								index={steady ? undefined : index}
 								alone={!!steady}
-								tabs={overview && <OverviewTabs {...overview} />}
+								tabs={overview && <TaskTop {...overview} />}
 								closedFooter={closed && <ClosedChoice {...closed} />}
 								surface={switcher.enabled ? switcher.surface : undefined}
 								segment={

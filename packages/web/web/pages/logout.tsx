@@ -2,6 +2,7 @@ import type { SessionView } from "../../src/api-types.ts";
 import { Icon } from "../components/icons.tsx";
 import { translate as t } from "../lib/messages.ts";
 import { forgetNotification } from "../lib/notification-tap.ts";
+import { forgetNotes } from "../lib/pocket-device.ts";
 import { disablePush } from "../lib/push.ts";
 import { forgetHookFeedback } from "../lib/webhook-feedback.ts";
 
@@ -21,6 +22,7 @@ export function LogoutForm({ auth }: { auth: SessionView["auth"] }) {
 				event.preventDefault();
 				forgetHookFeedback();
 				forgetNotification();
+				forgetNotes();
 				const form = event.currentTarget;
 				disablePush()
 					.catch(() => undefined)

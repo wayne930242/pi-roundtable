@@ -91,6 +91,61 @@
 	left: var(--steady-column);
 }
 
+/* A page that takes the whole stage can have one at its side, as the notebook's wall has the open note. */
+.app[data-steady="wide"] {
+	--steady-aside: min(560px, 48%);
+	--steady-panel: 350px;
+}
+
+.app[data-steady="wide"] .steady-pane[data-place="aside"] {
+	z-index: 2;
+	left: auto;
+	width: var(--steady-aside);
+	border-left: 1px solid var(--border);
+}
+
+.app[data-steady="wide"]
+	.steady-stage[data-aside]
+	.steady-pane[data-place="full"] {
+	right: var(--steady-aside);
+}
+
+/* The notebook beside a conversation; where the two do not both fit, it lies over its edge. */
+.pocket-panel {
+	position: absolute;
+	inset: 0 0 0 auto;
+	z-index: 4;
+	display: flex;
+	flex-direction: column;
+	width: var(--steady-panel);
+	background: var(--steady-ground);
+	transition:
+		transform 240ms var(--ease-out),
+		visibility 0s;
+}
+
+.pocket-panel:not([data-shown]) {
+	visibility: hidden;
+	transform: translate3d(100%, 0, 0);
+	transition:
+		transform 240ms var(--ease-out),
+		visibility 0s 240ms;
+}
+
+@media (min-width: 1280px) {
+	.app[data-steady="wide"]
+		.steady-stage[data-panel]
+		.steady-pane[data-place="main"] {
+		right: var(--steady-panel);
+	}
+}
+
+@media (max-width: 1279px) {
+	.pocket-panel[data-shown] {
+		box-shadow: -24px 0 60px var(--scrim);
+	}
+}
+
 .steady-body {
 	flex: 1;
 	min-height: 0;

@@ -1,4 +1,5 @@
 import {
+	lazy,
 	type ReactNode,
 	Suspense,
 	useEffect,
@@ -28,6 +29,9 @@ import { LiveContext } from "./lib/live.ts";
 import { useMedia } from "./lib/media.ts";
 import { translate as t } from "./lib/messages.ts";
 import { knownPane } from "./lib/page-routes.ts";
+import "./lib/pocket-icons.ts";
+import { PocketContext, usePocketKeeper } from "./lib/pocket-live.ts";
+import { usePocketPanel } from "./lib/pocket-panel.ts";
 import {
 	fixedRoom,
 	listedCoordinator,
@@ -48,9 +52,11 @@ import {
 	FILES,
 	INDEX,
 	type KeptPage,
+	PAPER,
 	pageOf,
 	underRoute,
 	visited,
+	WALL,
 } from "./lib/steady-pages.ts";
 import { PrimaryStatus, useTaskStatus } from "./lib/task-status.ts";
 import { warmPage } from "./lib/warm-page.ts";
@@ -62,6 +68,9 @@ import css from "./styles/steady-shell.css" with { type: "text" };
 import workCss from "./styles/work-index.css" with { type: "text" };
 
 const MorePage = warmPage(() => import("./pages/steady-more.tsx"));
+const PocketPage = warmPage(() => import("./pages/pocket.tsx"));
+const PocketEditor = warmPage(() => import("./components/pocket-editor.tsx"));
+const PocketPanel = lazy(() => import("./components/pocket-panel.tsx"));
 
 /** A place the bar or the rail switches to. */
 interface Root extends NavRoot {
@@ -72,7 +81,12 @@ interface Root extends NavRoot {
 }
 
 /** The roots in the order the bar shows them. A root of one page needs its row here and its pane among `ROOT_PANES`. */
-function useRoots(entry: string | undefined, waiting: number, wide: boolean) {
+function useRoots(
+	entry: string | undefined,
+	waiting: number,
+	wide: boolean,
+	pocket: boolean,
+) {
 	const name = useSelector(listedCoordinatorName);
 	const coordinator = useSelector(listedCoordinator);
 	return useMemo((): Root[] => {
@@ -93,6 +107,17 @@ function useRoots(entry: string | undefined, waiting: number, wide: boolean) {
 				phoneOnly: true,
 				count: waiting,
 			},
+			...(pocket
+				? [
+						{
+							pane: WALL,
+							label: t("Notebook"),
+							icon: "paper",
+							place: "full",
+							body: <PocketPage />,
+						} as const,
+					]
+				: []),
 			{
 				pane: "more",
 				label: t("More"),
@@ -102,7 +127,7 @@ function useRoots(entry: string | undefined, waiting: number, wide: boolean) {
 				body: <MorePage />,
 			},
 		];
-	}, [entry, coordinator, name, waiting, wide]);
+	}, [entry, coordinator, name, waiting, wide, pocket]);
 }
 
 /**
@@ -119,6 +144,9 @@ export function SteadyShell(
 	installStyle("steady-more", moreCss);
 	const { config, live, items, work, listing } = shell;
 	const wide = useMedia("(min-width: 1024px)");
+	const pocket = config.app?.pocket === true;
+	const book = usePocketKeeper(pocket, work.memory.owner);
+	const panelOpen = usePocketPanel();
 	const chats = config.app?.home === "chats";
 	const coordinator = useSelector(listedCoordinator);
 	// The tasks are read once this login's own list has named the coordinator.
@@ -130,6 +158,7 @@ export function SteadyShell(
 	useSelector((state) => state.order);
 	const route: Route =
 		!shell.route.pane ||
+		(pocket && shell.route.pane === WALL) ||
 		knownPane(shell.route.pane, config.panes, true, chats, true)
 			? shell.route
 			: { ...shell.route, pane: config.panes[0] ?? "rooms" };
@@ -140,7 +169,7 @@ export function SteadyShell(
 		.sort((a, b) => b.used - a.used)
 		.map((page) => entryOf(page.id))
 		.find((key) => key && inConversation(key));
-	const roots = useRoots(lastEntry ?? coordinator, shell.waiting, wide);
+	const roots = useRoots(lastEntry ?? coordinator, shell.waiting, wide, pocket);
 	const single = new Map(
 		roots.flatMap((root) => (root.body ? [[root.pane, root] as const] : [])),
 	);
@@ -181,23 +210,32 @@ export function SteadyShell(
 	const recent = [...kept].sort((a, b) => b.used - a.used);
 	const place = (id: string): Root["place"] =>
 		id === FILES ? "full" : (single.get(id)?.place ?? "main");
+	// A note opened from the wall lies beside it; from anywhere else it takes the place of what it was opened from.
+	const fromWall = work.source.pane === WALL;
+	const aside = wide && page === PAPER && fromWall ? PAPER : undefined;
+	if (aside) mount(WALL, { pane: WALL });
+	const base = aside ? WALL : page;
 	// Beside the list, or a root that stands in its place, the last page read stays open.
 	const beside =
 		page === INDEX
 			? home?.id
-			: (recent.find(({ id }) => id !== INDEX && place(id) === "main")?.id ??
-				home?.id);
-	const full = !!page && place(page) === "full";
+			: (recent.find(
+					({ id }) => id !== INDEX && id !== PAPER && place(id) === "main",
+				)?.id ?? home?.id);
+	const full = !!base && place(base) === "full";
 	const main =
 		!wide || full || (page && page !== INDEX && place(page) === "main")
-			? page
+			? base
 			: beside;
 	if (wide && home && main === home.id) mount(home.id, home.route);
 	if (kept !== pages) setPages(kept);
 	const column =
 		page && place(page) === "column" && page !== INDEX ? page : INDEX;
 	const shown = (id: string) =>
-		wide ? id === main || (!full && id === column) : id === page;
+		wide
+			? id === main || id === aside || (!full && id === column)
+			: id === page;
+	const panel = pocket && wide && !full && panelOpen;
 
 	const rooms = JSON.stringify(
 		kept.flatMap(({ id }) =>
@@ -216,6 +254,7 @@ export function SteadyShell(
 		page?: string | undefined;
 		under?: string | undefined;
 		main?: string | undefined;
+		aside?: string | undefined;
 		column: string;
 		wide: boolean;
 	}>(undefined);
@@ -231,7 +270,7 @@ export function SteadyShell(
 	};
 	useLayoutEffect(() => {
 		const was = before.current;
-		before.current = { page, under: underPage, main, column, wide };
+		before.current = { page, under: underPage, main, aside, column, wide };
 		if (!was || was.wide !== wide) return stopMoving();
 		if (wide) {
 			if (was.main !== main || was.column !== column) stopMoving();
@@ -242,6 +281,8 @@ export function SteadyShell(
 				const next = element(id);
 				if (id !== old && next) fadeIn(next, element(old));
 			}
+			const paper = element(aside);
+			if (paper && !was.aside) stepIn(paper, null, 1);
 			return;
 		}
 		if (was.page === page) return;
@@ -262,9 +303,10 @@ export function SteadyShell(
 		const idle = setTimeout(() => {
 			for (const page of [TaskBoardPage, MorePage, SettingsPage, SchedulesPage])
 				page.warm();
+			if (pocket) for (const page of [PocketPage, PocketEditor]) page.warm();
 		}, 1500);
 		return () => clearTimeout(idle);
-	}, []);
+	}, [pocket]);
 
 	const slide: Slide = {
 		enabled: !wide && !!under && named === page,
@@ -322,6 +364,7 @@ export function SteadyShell(
 		if (!page) return !root.pane;
 		if (single.has(page)) return root.pane === page;
 		if (entryOf(page)) return !root.pane;
+		if (page === PAPER) return root.pane === (fromWall || !wide ? WALL : "");
 		if (page.startsWith("page:")) return root.pane === "more";
 		return wide ? !root.pane : root.pane === "tasks";
 	});
@@ -339,67 +382,84 @@ export function SteadyShell(
 				wide={wide}
 				covered={!wide && !!under}
 			/>
-			<main ref={stage} className="route steady-stage">
+			<main
+				ref={stage}
+				className="route steady-stage"
+				data-panel={panel || undefined}
+				data-aside={!!aside || undefined}
+			>
 				<SlideContext.Provider value={slide}>
 					<PrimaryStatus.Provider value={cards}>
-						{boardMounted ? (
-							<WorkContext.Provider value={board.current.visit}>
-								<LiveContext.Provider value={board.current.live}>
-									<Kept name={BOARD}>
-										<TaskBoardPage
-											routeKey={board.current.key}
-											steady={{
-												index: shown(INDEX),
-												detail: shown(BOARD),
-												open: boardOpen,
-												room: route.pane === "room" ? route.key : undefined,
-												forming: setForming,
-											}}
-										/>
-									</Kept>
-								</LiveContext.Provider>
-							</WorkContext.Provider>
-						) : null}
-						{kept.map((one) => {
-							const { id } = one;
-							if (id === INDEX || id === BOARD) return null;
-							const entry = entryOf(id);
-							const room = entry ?? (id.startsWith("room:") || undefined);
-							return (
-								<SteadyPane
-									key={id}
-									id={id}
-									place={place(id)}
-									detail={!isRoot(id)}
-									shown={shown(id)}
-								>
-									<WorkContext.Provider value={visit}>
-										<Kept name={id}>
-											{room && !listing.checked ? (
-												waitingPage
-											) : entry ? (
-												<RoomPage roomKey={entry} primary={items} />
-											) : (
-												(single.get(id)?.body ?? (
-													<PageBody page={one} shell={shell} phone={!wide} />
-												))
-											)}
+						<PocketContext.Provider value={book}>
+							{boardMounted ? (
+								<WorkContext.Provider value={board.current.visit}>
+									<LiveContext.Provider value={board.current.live}>
+										<Kept name={BOARD}>
+											<TaskBoardPage
+												routeKey={board.current.key}
+												steady={{
+													index: shown(INDEX),
+													detail: shown(BOARD),
+													open: boardOpen,
+													room: route.pane === "room" ? route.key : undefined,
+													forming: setForming,
+												}}
+											/>
 										</Kept>
-									</WorkContext.Provider>
-								</SteadyPane>
-							);
-						})}
-						{!page && !coordinator ? (
-							<div className="steady-pane" data-place="main" data-shown="">
-								{listing.failed ? (
-									<div className="page">
-										<Failure message={t("This room is not available.")} />
-									</div>
-								) : (
-									waitingPage
-								)}
-							</div>
-						) : null}
+									</LiveContext.Provider>
+								</WorkContext.Provider>
+							) : null}
+							{kept.map((one) => {
+								const { id } = one;
+								if (id === INDEX || id === BOARD) return null;
+								const entry = entryOf(id);
+								const room = entry ?? (id.startsWith("room:") || undefined);
+								return (
+									<SteadyPane
+										key={id}
+										id={id}
+										place={id === aside ? "aside" : place(id)}
+										detail={!isRoot(id)}
+										shown={shown(id)}
+									>
+										<WorkContext.Provider value={visit}>
+											<Kept name={id}>
+												{room && !listing.checked ? (
+													waitingPage
+												) : id === PAPER ? (
+													<PocketEditor
+														key={one.route.key}
+														id={one.route.key ?? ""}
+													/>
+												) : entry ? (
+													<RoomPage roomKey={entry} primary={items} />
+												) : (
+													(single.get(id)?.body ?? (
+														<PageBody page={one} shell={shell} phone={!wide} />
+													))
+												)}
+											</Kept>
+										</WorkContext.Provider>
+									</SteadyPane>
+								);
+							})}
+							{!page && !coordinator ? (
+								<div className="steady-pane" data-place="main" data-shown="">
+									{listing.failed ? (
+										<div className="page">
+											<Failure message={t("This room is not available.")} />
+										</div>
+									) : (
+										waitingPage
+									)}
+								</div>
+							) : null}
+							{pocket && wide ? (
+								<Suspense fallback={null}>
+									<PocketPanel shown={panel} />
+								</Suspense>
+							) : null}
+						</PocketContext.Provider>
 					</PrimaryStatus.Provider>
 				</SlideContext.Provider>
 			</main>

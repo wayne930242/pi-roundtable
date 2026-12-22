@@ -154,35 +154,49 @@ export function mergeWords(
 	};
 }
 
+/** Where each line of `old`, and the end after its last one, stands in `next`; none for a line that is gone. */
+export function linesAfter(old: string, next: string): (number | undefined)[] {
+	const lines = old.split("\n");
+	const to: (number | undefined)[] = [];
+	let shift = 0;
+	for (const { from, to: until, lines: now } of hunks(
+		lines,
+		next.split("\n"),
+	)) {
+		while (to.length < from) to.push(to.length + shift);
+		// What is put in at the very end stands where the end was.
+		if (from === lines.length) break;
+		while (to.length < until)
+			to.push(to.length - from < now.length ? to.length + shift : undefined);
+		shift += now.length - (until - from);
+	}
+	while (to.length <= lines.length) to.push(to.length + shift);
+	return to;
+}
+
 /** Where a caret at `at` in `old` stands in `next`: among the same words, wherever they went. */
 export function moveCaret(old: string, next: string, at: number): number {
-	const lines = old.split("\n");
+	const before = old.slice(0, at).split("\n");
+	const line = before.length - 1;
 	const now = next.split("\n");
-	let line = 0;
-	let column = at;
-	while (line < lines.length - 1 && column > (lines[line]?.length ?? 0)) {
-		column -= (lines[line]?.length ?? 0) + 1;
-		line += 1;
-	}
-	let to = line;
-	for (const hunk of hunks(lines, now)) {
-		if (hunk.from > line || (!put(hunk) && hunk.to > line)) {
-			if (hunk.from > line) break;
-			// The caret's own line was changed.
-			const start = to - (line - hunk.from);
-			const same = Math.min(line - hunk.from, hunk.lines.length - 1);
-			if (same < 0) return ends(now, start - 1);
-			column = along(lines[line] ?? "", hunk.lines[same] ?? "", column);
-			to = start + same;
-			break;
-		}
-		to += hunk.lines.length - (hunk.to - hunk.from);
-	}
-	return ends(now, to - 1) + (to > 0 ? 1 : 0) + column;
+	const start = (one: number) =>
+		now.slice(0, one).reduce((sum, text) => sum + text.length + 1, 0);
+	const places = linesAfter(old, next);
+	const to = places[line];
+	if (to !== undefined)
+		return (
+			start(to) +
+			along(
+				old.split("\n")[line] ?? "",
+				now[to] ?? "",
+				before[line]?.length ?? 0,
+			)
+		);
+	// Its line is gone: the end of the one above.
+	const above = places.slice(0, line).findLast((one) => one !== undefined);
+	return above === undefined ? 0 : start(above) + (now[above]?.length ?? 0);
 }
-/** The end of a line, counted from the start of the text. */
-const ends = (lines: readonly string[], line: number) =>
-	lines.slice(0, line + 1).join("\n").length;
+
 /** The same place in a line that was changed before or after it. */
 function along(old: string, next: string, at: number): number {
 	const shorter = Math.min(old.length, next.length);

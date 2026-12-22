@@ -32,6 +32,7 @@ export interface Paper extends Words {
 	state: "saved" | "saving" | "unsent" | "refused" | "clash";
 	/** False when the device has no room for a copy: closing the page would lose it. */
 	kept: boolean;
+	createdAt: string;
 	tasks: PocketTask[];
 	/** What the server says of the knight invited to the note, for the part that shows it. */
 	knight: string | null;
@@ -82,6 +83,8 @@ export class PocketBook {
 	readonly owner: string;
 	/** Counts the changes, for a view that draws the book. */
 	revision = 0;
+	/** What is typed and not a note yet: it stays while the box it stands in comes and goes. */
+	jot = "";
 	readonly #device: DeviceNotes<Held>;
 	readonly #entries = new Map<string, Entry>();
 	readonly #listings = new Map<string, Listing>();
@@ -282,6 +285,13 @@ export class PocketBook {
 		});
 	}
 
+	/** Reads again what is known here, and sends what waits: the connection was away. */
+	again(): void {
+		this.wake();
+		if (this.#entries.size) this.refresh().catch(() => undefined);
+		if (this.#listings.has(listed({}))) this.load();
+	}
+
 	/** Makes a task of the note. The same `requestId` never makes a second one. */
 	async makeTask(
 		id: string,
@@ -309,12 +319,18 @@ export class PocketBook {
 		this.#changed();
 		return note.id;
 	}
-	/** The notes a task was made from, or that were made from it. */
-	async aboutTask(task: string): Promise<string[]> {
+	/** Reads the notes a task belongs to, which `notesOf` then names. */
+	async aboutTask(task: string): Promise<void> {
 		const page = await this.#read(new URLSearchParams({ task }));
 		for (const note of page.notes) this.#take(note);
 		this.#changed();
-		return page.notes.map((note) => note.id);
+	}
+	/** The notes known here that a task was made from, or that were made from it, the oldest first. */
+	notesOf(task: string): Paper[] {
+		return [...this.#entries.values()]
+			.map(paperOf)
+			.filter(({ tasks }) => tasks.some((one) => one.id === task))
+			.sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
 	}
 
 	/** Nothing more is written, sent or drawn; what waits stays on the device. */
@@ -500,6 +516,7 @@ function paperOf(one: Entry): Paper {
 						? "unsent"
 						: "saving",
 		kept: one.kept,
+		createdAt: note?.createdAt ?? held.at,
 		tasks: note?.tasks ?? [],
 		knight: note?.knight ?? null,
 		looking: note?.looking ?? false,

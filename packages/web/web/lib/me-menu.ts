@@ -11,6 +11,7 @@ import { store } from "./app-store.ts";
 import type { MenuSpec } from "./menu-items.ts";
 import { translate as t } from "./messages.ts";
 import { forgetNotification } from "./notification-tap.ts";
+import { forgetNotes } from "./pocket-device.ts";
 import { disablePush } from "./push.ts";
 import { navigate } from "./router.ts";
 import { resolvedTheme, setTheme } from "./theme.ts";
@@ -27,6 +28,7 @@ export interface MeMenuOptions {
 async function logOut(): Promise<void> {
 	forgetHookFeedback();
 	forgetNotification();
+	forgetNotes();
 	await disablePush().catch(() => undefined);
 	const form = document.createElement("form");
 	form.method = "post";

@@ -10,6 +10,7 @@ import { hrefFor } from "../lib/router.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import { Dialog } from "./dialog.tsx";
 import { TextArea, TextField } from "./fields.tsx";
+import { NoteFromTask } from "./task-notes.tsx";
 import { holdOpen, TaskRuleSheet } from "./task-rule-sheet.tsx";
 
 interface TaskActionsProps {
@@ -175,6 +176,7 @@ export function TaskActions({
 									</button>
 								)
 							)}
+							<NoteFromTask task={task.id} done={onClose} />
 							{task.status !== "archived" && (
 								<button
 									type="button"

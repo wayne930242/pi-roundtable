@@ -1,0 +1,74 @@
+import { useContext } from "react";
+import type { PocketTask } from "../../src/api-types.ts";
+import { useCharacters } from "../lib/characters.ts";
+import { useCharacterStyle } from "../lib/look.ts";
+import { translate as t } from "../lib/messages.ts";
+import { taskState } from "../lib/pocket-actions.ts";
+import type { Paper } from "../lib/pocket-book.ts";
+import { hrefFor } from "../lib/router.ts";
+import { PrimaryStatus } from "../lib/task-status.ts";
+import { stateLabel } from "../lib/task-view.ts";
+import { Character } from "./character.tsx";
+import { Icon } from "./icons.tsx";
+
+/** A knight's face, small enough to stand in a line. */
+export function Face({ name, size }: { name: string; size: number }) {
+	const { look } = useCharacterStyle();
+	return (
+		<Character
+			name={name}
+			spec={useCharacters()[name]}
+			look={look}
+			size={size}
+			live={false}
+		/>
+	);
+}
+
+/** What became of the note: who has its task, and how far it is. */
+export function TaskChip({ task, link }: { task: PocketTask; link?: boolean }) {
+	const cards = useContext(PrimaryStatus);
+	const state = taskState(task, cards ?? []);
+	const inside = (
+		<>
+			{task.assignee ? (
+				<Face name={task.assignee} size={20} />
+			) : (
+				<Icon name="list" size={14} />
+			)}
+			{stateLabel(state)}
+		</>
+	);
+	return link ? (
+		<a
+			className="pocket-chip"
+			data-state={state}
+			href={hrefFor("tasks", `task:${task.id}`)}
+			title={task.title}
+		>
+			{inside}
+		</a>
+	) : (
+		<span className="pocket-chip" data-state={state}>
+			{inside}
+		</span>
+	);
+}
+
+/** Where a note stands that is not saved yet, in the words the editor and its card share. */
+export function standing({ state, kept }: Paper): string {
+	switch (state) {
+		case "saved":
+			return t("All saved");
+		case "saving":
+			return t("Saving…");
+		case "refused":
+			return t("Too long to save");
+		case "clash":
+			return t("Two versions");
+		case "unsent":
+			return kept
+				? t("Waiting to be sent")
+				: t("Not sent, and lost if you close the page");
+	}
+}

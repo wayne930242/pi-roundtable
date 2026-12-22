@@ -8,6 +8,9 @@ export const INDEX = "tasks";
 export const BOARD = "board";
 const ENTRY = "entry:";
 export const FILES = "page:workspace";
+/** The notebook's wall is a root; the note open from it, or from a task or the panel, is one page that changes note. */
+export const WALL = "pocket";
+export const PAPER = "page:pocket";
 
 export const entryPage = (room: string): string => ENTRY + room;
 /** The fixed entry's room a page shows, if it is one. */
@@ -35,6 +38,7 @@ export function pageOf(
 	if (roots.has(pane) && !key) return pane;
 	// The files change place inside their page; every other page is named by its whole address.
 	if (pane === "workspace") return FILES;
+	if (pane === WALL) return PAPER;
 	return `page:${pane}/${key ?? ""}`;
 }
 
