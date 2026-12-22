@@ -408,6 +408,7 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"{count} branches": "{count} 個分支",
 	"{count} result": "找到 {count} 項",
 	"{count} results": "找到 {count} 項",
+	"{count} or more results": "找到 {count} 項以上",
 	Dismissed: "已收起",
 	Conversation: "對話",
 	Assign: "指定",

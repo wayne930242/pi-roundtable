@@ -374,11 +374,13 @@ function PagedList({
 				if (at.scrollHeight - at.scrollTop - at.clientHeight < NEAR_END) more();
 			}}
 		>
-			{list && query && !list.more && (
+			{list && query && (
 				<p role="status">
-					{shown
-						? plural(shown, "{count} result", "{count} results")
-						: t("No matching tasks.")}
+					{list.more
+						? t("{count} or more results", { count: shown })
+						: shown
+							? plural(shown, "{count} result", "{count} results")
+							: t("No matching tasks.")}
 				</p>
 			)}
 			{children}

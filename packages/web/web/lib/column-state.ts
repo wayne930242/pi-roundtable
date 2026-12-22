@@ -44,7 +44,6 @@ export interface OpenList {
 	query: string;
 	past(row: ColumnRow): boolean;
 	more: boolean;
-	failed: boolean;
 	/** Nothing is on its way, so another page can be asked for. */
 	still: boolean;
 	advance(): void;
@@ -140,8 +139,7 @@ export function useColumn(
 						(row) => !current.has(row.key),
 					),
 			past: (row) => isPast(row, context),
-			more: rest.more,
-			failed: rest.failed,
+			more: open.data.more,
 			still: rest.ready && !rest.busy && !rest.failed && open.query === query,
 			advance: rest.advance,
 		};

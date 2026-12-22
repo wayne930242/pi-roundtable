@@ -364,6 +364,13 @@ test("a search covers both layers, says which are past, and clears to the same p
 	);
 	expect(past).toEqual(["", "Past", "Past"]);
 	expect(text(f.find(FOUND))).toContain("3 results");
+	// The count stands there while there is more to read, so its line moves no row when all of it is.
+	board.page = 1;
+	const count = f.find(`${FOUND} [role=status]`);
+	await changed();
+	await until(() => text(count).startsWith("3 results"), "all pages");
+	expect(f.find(`${FOUND} [role=status]`) === count).toBe(true);
+	board.page = 25;
 	// The entry's own name finds nothing; what was said in it does.
 	await f.type(".task-index input", "word of the guide");
 	await until(() => rows(FOUND).join() === "The guide", "a hit in an entry");
