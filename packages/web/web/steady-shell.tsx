@@ -30,6 +30,7 @@ import { installStyle } from "./lib/lazy-style.ts";
 import { LiveContext } from "./lib/live.ts";
 import { useMedia } from "./lib/media.ts";
 import { translate as t } from "./lib/messages.ts";
+import { moreLabel } from "./lib/more-label.ts";
 import { knownPane } from "./lib/page-routes.ts";
 import {
 	fixedRoom,
@@ -60,6 +61,7 @@ import { warmPage } from "./lib/warm-page.ts";
 import { WorkContext, type WorkVisit } from "./lib/work-return.ts";
 import type { ShellProps } from "./page-shell.tsx";
 import { PaneBody } from "./pane-body.tsx";
+import moreCss from "./styles/steady-more.css" with { type: "text" };
 import css from "./styles/steady-shell.css" with { type: "text" };
 import workCss from "./styles/work-index.css" with { type: "text" };
 
@@ -138,8 +140,13 @@ function PageBody({
 		);
 		return host ? <HostRoomPage roomKey={key} /> : <RoomPage roomKey={key} />;
 	}
-	const current =
-		pane === "prompts" ? "settings" : pane === "p" ? `p/${key}` : pane;
+	const current = pane === "p" || pane === "more" ? `${pane}/${key}` : pane;
+	const hostTitle =
+		pane === "p"
+			? config.pages?.find(
+					(page) => page.id === key && page.place === "settings",
+				)?.label
+			: undefined;
 	return (
 		<>
 			{pane === "agent" && key ? null : (
@@ -148,7 +155,10 @@ function PageBody({
 						board={pane === "rooms" || pane === "table"}
 						fresh={listing.fresh}
 					/>
-					<h1>{barTitle(pane, items, current, config.title)}</h1>
+					<h1>
+						{hostTitle ??
+							moreLabel(current, barTitle(pane, items, current, config.title))}
+					</h1>
 				</header>
 			)}
 			<div
@@ -187,6 +197,7 @@ export function SteadyShell(
 	// The switch in the header is dressed by the list's styles, which else come with the list.
 	installStyle("work-index", workCss);
 	installStyle("steady-shell", css);
+	installStyle("steady-more", moreCss);
 	const { config, live, items, work, listing } = shell;
 	const wide = useMedia("(min-width: 1024px)");
 	const chats = config.app?.home === "chats";
