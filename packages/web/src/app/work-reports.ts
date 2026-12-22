@@ -17,6 +17,7 @@ export async function workReports(
 		id,
 		title,
 		nextRun,
+		paused,
 		recurrence,
 		channel,
 		createdAt,
@@ -30,10 +31,21 @@ export async function workReports(
 				: createdAt.getTime() < Date.parse(source.born);
 		if (earlier) continue;
 		const list = result.get(channel) ?? [];
-		list.push({ id, title, nextRun: nextRun.toISOString(), recurrence });
+		list.push({
+			id,
+			title,
+			nextRun: paused ? null : nextRun.toISOString(),
+			...(paused && { paused: true }),
+			recurrence,
+		});
 		result.set(channel, list);
 	}
 	for (const list of result.values())
-		list.sort((a, b) => a.nextRun.localeCompare(b.nextRun) || a.id - b.id);
+		list.sort(
+			(a, b) =>
+				Number(!!a.paused) - Number(!!b.paused) ||
+				(a.nextRun ?? "").localeCompare(b.nextRun ?? "") ||
+				a.id - b.id,
+		);
 	return result;
 }

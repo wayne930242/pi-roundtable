@@ -14,6 +14,7 @@ import { sectionFold } from "../lib/folds.ts";
 import { ago } from "../lib/format.ts";
 import { hostUi } from "../lib/frame-taps.ts";
 import { nestedHelper } from "../lib/helper-nesting.ts";
+import { listPreview } from "../lib/list-preview.ts";
 import { useLive } from "../lib/live.ts";
 import type { PressProps } from "../lib/long-press.ts";
 import { useMenuPress } from "../lib/menu-press.ts";
@@ -25,12 +26,7 @@ import { hrefFor } from "../lib/router.ts";
 /** What a message reads as in a list, on one line. */
 export function previewOf(text: string, files: number): string {
 	// Markdown marks would show as stray symbols in one line.
-	const flat = text
-		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-		.replace(/(^|\s)([-*+]|\d+\.)\s/g, "$1")
-		.replace(/[*_`#>~]+/g, "")
-		.replace(/\s+/g, " ")
-		.trim();
+	const flat = listPreview(text);
 	if (flat) return flat.slice(0, 140);
 	return files ? plural(files, "{count} file", "{count} files") : "";
 }

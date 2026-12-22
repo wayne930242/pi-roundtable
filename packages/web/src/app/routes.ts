@@ -318,7 +318,7 @@ export class AppApi {
 			return this.#options.tasks.handle(request, parts, admission, owner);
 		}
 		if (area === "schedules")
-			return this.#scheduleApi.schedules(method, id, admission);
+			return this.#scheduleApi.schedules(request, id, admission, parts.length);
 		const owner = () => this.#owner(admission);
 		if (area === "agents") return this.#team.agents(request, parts, owner);
 		if (area === "groups") return this.#team.groups(request, parts, owner);

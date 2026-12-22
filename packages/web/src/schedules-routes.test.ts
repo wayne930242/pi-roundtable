@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import type { Tier } from "pi-roundtable";
+import { ScheduleError, type Tier } from "pi-roundtable";
 import { recordingLogger } from "pi-roundtable/testing";
 import type { SchedulesView } from "./api-types.ts";
 import type { ResolvedRoom } from "./app/rooms.ts";
@@ -93,6 +93,21 @@ function setup(modeSwitches = true, inherited = false) {
 		schedules: {
 			all: async () => stored,
 			get: async (id: number) => stored.find((one) => one.id === id),
+			update: async (
+				channel: string,
+				id: number,
+				change: { paused: boolean },
+			) => {
+				const current = stored.find(
+					(one) => one.id === id && one.channel === channel,
+				);
+				if (!current) return;
+				if (!change.paused && id === 3)
+					throw new ScheduleError(
+						"That time has passed. Set a new time before resuming.",
+					);
+				return Object.assign(current, change);
+			},
 			remove: async (id: number) => {
 				removed.push(id);
 				return true;
@@ -153,6 +168,39 @@ beforeEach(() => {
 });
 
 describe("schedules for a member", () => {
+	test("pause and resume have deletion scope, including aliases; no other edit is exposed", async () => {
+		const server = setup();
+		const patch = (id: number, paused: boolean) =>
+			call(server, "PATCH", `schedules/${id}`, { paused });
+		expect((await patch(2, true)).status).toBe(404);
+		expect((await patch(2, false)).status).toBe(404);
+		expect((await patch(99, false)).status).toBe(404);
+		expect(
+			(
+				await call(server, "PATCH", "schedules/1", {
+					paused: true,
+					title: "No",
+				})
+			).status,
+		).toBe(400);
+		expect(
+			(await call(server, "PATCH", "schedules/1", { paused: "false" })).status,
+		).toBe(400);
+		expect((await patch(1, true)).status).toBe(200);
+		expect((await patch(3, true)).status).toBe(200);
+		const list = async () =>
+			((await (await call(server, "GET", "schedules")).json()) as SchedulesView)
+				.schedules;
+		expect((await list()).map((s) => s.nextRun)).toEqual([null, null]);
+		expect((await patch(1, false)).status).toBe(200);
+		expect((await patch(3, false)).status).toBe(409);
+		expect((await list())[0]?.nextRun).toBeString();
+		expect((await list())[1]?.paused).toBe(true);
+		who = { id: "owner", tier: "owner" };
+		expect((await patch(2, true)).status).toBe(200);
+		expect((await patch(2, false)).status).toBe(200);
+		expect(removed).toEqual([]);
+	});
 	test("the list holds the member's own, 0.8 ones included, and names no room", async () => {
 		const answer = await call(setup(), "GET", "schedules");
 		const view = (await answer.json()) as SchedulesView;

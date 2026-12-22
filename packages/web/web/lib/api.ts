@@ -280,6 +280,11 @@ export const api = {
 			method: "DELETE",
 		}),
 	schedules: () => request<SchedulesView>("schedules"),
+	setSchedulePaused: (id: number, paused: boolean) =>
+		request<{ ok: true }>(`schedules/${id}`, {
+			method: "PATCH",
+			body: JSON.stringify({ paused }),
+		}),
 	cancelSchedule: (id: number) =>
 		request<{ ok: true }>(`schedules/${id}`, { method: "DELETE" }),
 	models: () => request<ModelsView>("models"),

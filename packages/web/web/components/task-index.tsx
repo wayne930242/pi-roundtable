@@ -1,4 +1,5 @@
 import type { Ref } from "react";
+import { listPreview } from "../lib/list-preview.ts";
 import { useCharacterStyle } from "../lib/look.ts";
 import { translate as t } from "../lib/messages.ts";
 import {
@@ -48,7 +49,7 @@ function TaskLabel({ view, phone }: { view: TaskView; phone: boolean }) {
 	const { task, title, current, state, invoked } = view;
 	const preview =
 		current[0]?.preview ||
-		task.progress ||
+		listPreview(task.progress ?? "") ||
 		(current.length ? t("No messages yet.") : undefined);
 	const subtitle = phone
 		? preview ||

@@ -5,7 +5,7 @@ import type { ScheduleView } from "./session-types.ts";
 /** Only the current destination in a room receives schedule reports. */
 export type WorkSchedule = Pick<
 	ScheduleView,
-	"id" | "title" | "recurrence" | "nextRun"
+	"id" | "title" | "recurrence" | "nextRun" | "paused"
 >;
 
 /** A scheduled room awaiting its first message, not a segment or a write target. */

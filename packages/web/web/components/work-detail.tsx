@@ -24,6 +24,12 @@ import { TaskPortrait } from "./task-index.tsx";
 import { BranchText, BranchTools } from "./work-branch.tsx";
 import { ScheduleList, scheduleSummary } from "./work-index.tsx";
 
+export function workAuthor(message: Pick<RoomMessage, "kind" | "author">) {
+	return message.kind === "system" && message.author === "Knight"
+		? t("Knight")
+		: message.author;
+}
+
 function Message({
 	message,
 	zone,
@@ -43,7 +49,7 @@ function Message({
 			data-owner={message.kind === "owner" || undefined}
 		>
 			<span>
-				{message.author} ·{" "}
+				{workAuthor(message)} ·{" "}
 				<time dateTime={message.at}>{when(message.at, zone)}</time>
 			</span>
 			{message.delivery === "cancelled" && <strong>{t("Cancelled")}</strong>}

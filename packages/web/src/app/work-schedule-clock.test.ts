@@ -167,6 +167,20 @@ describeDb("schedule creation time", () => {
 				populated.entries[0]?.schedules,
 				afterTie.entries[0]?.schedules,
 			]).toEqual([[fresh], [fresh], [fresh, atBirth]]);
+			const toggle = (paused: boolean) =>
+				rest({ socket }, `schedules/${fresh.id}`, {
+					method: "PATCH",
+					body: JSON.stringify({ paused }),
+					headers: { "content-type": "application/json" },
+				});
+			expect((await toggle(true)).status).toBe(200);
+			const linked = async () =>
+				(await read("sources")).entries[0]?.schedules.find(
+					(s) => s.id === fresh.id,
+				);
+			expect(await linked()).toEqual({ ...fresh, paused: true, nextRun: null });
+			expect((await toggle(false)).status).toBe(200);
+			expect((await linked())?.nextRun).toBeString();
 		} finally {
 			await host.stop();
 			rmSync(root, { recursive: true, force: true });

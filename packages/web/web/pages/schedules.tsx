@@ -3,11 +3,13 @@ import type { ScheduleView } from "../../src/api-types.ts";
 import { Confirm } from "../components/confirm.tsx";
 import { Icon } from "../components/icons.tsx";
 import { Badge, Empty, Failure, Loading } from "../components/states.tsx";
-import { api } from "../lib/api.ts";
+import { api, messageOf } from "../lib/api.ts";
 import { useConfig } from "../lib/config.ts";
 import { when } from "../lib/format.ts";
 import { translate as t, wording } from "../lib/messages.ts";
+import { legacyNavigation, taskWorkspace } from "../lib/primary-chat.ts";
 import { hrefFor } from "../lib/router.ts";
+import { scheduleStatus } from "../lib/schedule-status.ts";
 import { toast } from "../lib/toast.ts";
 import { useFetched } from "../lib/use-fetched.ts";
 
@@ -57,6 +59,43 @@ export function describeRecurrence(recurrence: unknown): string {
 	}
 }
 
+export function ScheduleToggle({
+	schedule,
+	refresh,
+}: {
+	schedule: Pick<ScheduleView, "id" | "title" | "paused">;
+	refresh: () => void;
+}) {
+	const config = useConfig();
+	const [busy, setBusy] = useState(false);
+	if (!taskWorkspace(config) || legacyNavigation(config)) return null;
+	return (
+		<button
+			type="button"
+			className="secondary"
+			disabled={busy}
+			aria-label={
+				schedule.paused
+					? t("Resume {title}", { title: schedule.title })
+					: t("Pause {title}", { title: schedule.title })
+			}
+			onClick={async () => {
+				setBusy(true);
+				try {
+					await api.setSchedulePaused(schedule.id, !schedule.paused);
+					refresh();
+				} catch (error) {
+					toast(messageOf(error), "danger");
+				} finally {
+					setBusy(false);
+				}
+			}}
+		>
+			{schedule.paused ? t("Resume") : t("Pause")}
+		</button>
+	);
+}
+
 /** What is scheduled to run by itself, with a way to cancel each. */
 export function SchedulesPage() {
 	const { timeZone } = useConfig();
@@ -87,12 +126,14 @@ export function SchedulesPage() {
 							<div className="card-head">
 								<strong>{schedule.title}</strong>
 								{schedule.lastStatus ? (
-									<Badge>{schedule.lastStatus}</Badge>
+									<Badge>{scheduleStatus(schedule.lastStatus)}</Badge>
 								) : null}
 							</div>
 							<p className="meta">
 								{describeRecurrence(schedule.recurrence)} ·{" "}
-								{t("next {when}", { when: when(schedule.nextRun, timeZone) })}
+								{schedule.nextRun
+									? t("next {when}", { when: when(schedule.nextRun, timeZone) })
+									: t("Paused")}
 							</p>
 							<p className="schedule-prompt">{schedule.prompt}</p>
 							<p className="meta">
@@ -104,6 +145,10 @@ export function SchedulesPage() {
 								· {t("set by {name}", { name: schedule.createdBy })}
 							</p>
 						</div>
+						<ScheduleToggle
+							schedule={schedule}
+							refresh={() => setRevision((v) => v + 1)}
+						/>
 						<button
 							type="button"
 							className="icon-button danger-icon"
