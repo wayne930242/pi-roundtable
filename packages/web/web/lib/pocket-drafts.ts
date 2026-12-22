@@ -16,13 +16,30 @@ export class PocketDrafts {
 
 	/** The notes this device holds a copy of, whichever page wrote it. */
 	names(): string[] {
-		return this.#copies.names().filter((name) => name !== JOT);
+		return this.#copies.names().filter((name) => !name.startsWith(JOT));
 	}
 
 	read(id: string): Held | undefined {
 		const held = together(this.#copies.read(id));
 		if (held) this.#kept(held);
 		return held;
+	}
+
+	/**
+	 * The login has a mark, perhaps another one than before. A logout can have come between, and what
+	 * was written before it is not for the device again: such a note stays off it until it is saved.
+	 */
+	renew(entries: Iterable<Entry>): boolean {
+		if (!this.#copies.renew()) return false;
+		for (const one of entries) {
+			const { id } = one.held;
+			const stands = this.#copies.stands(id);
+			if (!pending(one.held) || (one.kept && stands)) continue;
+			one.old = true;
+			one.kept = false;
+			one.paper = undefined;
+		}
+		return true;
 	}
 
 	#kept(held: Held) {
@@ -43,7 +60,8 @@ export class PocketDrafts {
 		// not the old alternatives: any that still wait are in the copies that took their place.
 		if (one.kept && held.others && this.#copies.lost(held.id))
 			held.others = undefined;
-		one.kept = !pending(held) || this.#copies.keep(held.id, held);
+		if (!pending(held)) one.old = false;
+		one.kept = !pending(held) || (!one.old && this.#copies.keep(held.id, held));
 		if (one.kept) this.#kept(held);
 	}
 

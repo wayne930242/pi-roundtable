@@ -8,6 +8,7 @@ import type {
 import type { PocketOrder } from "../../src/pocket/order.ts";
 import { ApiFailure } from "./api.ts";
 import { translate as t } from "./messages.ts";
+import { onMark } from "./pocket-device.ts";
 import { PocketDrafts } from "./pocket-drafts.ts";
 import { nextStep, pending, received } from "./pocket-held.ts";
 import { beside, chosen } from "./pocket-join.ts";
@@ -55,6 +56,7 @@ export class PocketBook {
 	readonly #retry: number;
 	#delay: number;
 	#again: ReturnType<typeof setTimeout> | undefined;
+	readonly #unmark: () => void;
 	#waking = false;
 	#closed = false;
 
@@ -69,7 +71,19 @@ export class PocketBook {
 		this.#retry = options.retry ?? 3000;
 		this.#delay = this.#retry;
 		this.#drafts = new PocketDrafts(options.owner, options.storage);
-		this.jot = new Jot(options.owner, options.storage, () => this.#changed());
+		this.jot = new Jot(
+			options.owner,
+			options.storage,
+			this.#quiet,
+			() => this.#changed(),
+			(id) => this.#entries.has(id),
+		);
+		this.#unmark = onMark((owner) => {
+			if (owner !== this.owner) return;
+			const other = this.#drafts.renew(this.#entries.values());
+			this.jot.renew();
+			if (other) this.#changed();
+		});
 		this.server = new PocketServer(options.owner);
 		this.#storage = options.storage;
 		const order = orderOf(options.owner, options.storage);
@@ -140,9 +154,18 @@ export class PocketBook {
 		this.#changed();
 	}
 
-	/** Writes a new note and returns its id: it is here before the server has it. */
-	add(body: string, words: Partial<Words> = {}): string {
-		const id = crypto.randomUUID();
+	/**
+	 * Writes a new note and returns its id: it is here before the server has it. `id` is the one its
+	 * words had before; `old` keeps words from before the login off the device.
+	 */
+	add(
+		body: string,
+		words: Partial<Words> = {},
+		{
+			id = crypto.randomUUID(),
+			old = false,
+		}: { id?: string | undefined; old?: boolean | undefined } = {},
+	): string {
 		const made = entry({
 			id,
 			at: new Date().toISOString(),
@@ -150,6 +173,7 @@ export class PocketBook {
 			archived: false,
 		});
 		if (this.#closed) return id;
+		made.old = old;
 		this.#entries.set(id, made);
 		this.#touched(made, true);
 		return id;
@@ -196,7 +220,7 @@ export class PocketBook {
 		if (!found || !beside(found.held) || this.#closed) return;
 		const mine = found.held.words;
 		found.held = chosen(found.held, which === "mine" ? which : "theirs");
-		if (which === "both") this.add(mine.body, mine);
+		if (which === "both") this.add(mine.body, mine, { old: found.old });
 		this.#touched(found, true);
 	}
 
@@ -289,9 +313,9 @@ export class PocketBook {
 	/** Reads again what is known here, and sends what waits: the connection was away. */
 	again(): void {
 		for (const one of this.#entries.values()) one.refused = false;
+		this.#walls.again();
 		this.wake();
 		if (this.#entries.size) this.refresh().catch(() => undefined);
-		this.#walls.again();
 	}
 
 	/** A note the server has: one it does not know yet is sent first. */
@@ -346,6 +370,8 @@ export class PocketBook {
 	/** Nothing more is written, sent or drawn; what waits stays on the device. */
 	close(): void {
 		this.#closed = true;
+		this.#unmark();
+		this.jot.close();
 		clearTimeout(this.#again);
 		for (const one of this.#entries.values()) clearTimeout(one.timer);
 		this.#listeners.clear();

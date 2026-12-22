@@ -26,6 +26,8 @@ interface Listing {
 	state?: "loading" | "ready" | "failed" | undefined;
 	known?: Known | undefined;
 	running?: Promise<void> | undefined;
+	/** The connection was away since this reading set out, so it can lack what was made meanwhile. */
+	stale?: boolean;
 }
 /** Names a view: two that ask for the same papers are one. */
 const listed = ({ archived = false, q = "" }: View, order: PocketOrder) =>
@@ -132,7 +134,11 @@ export class PocketWalls {
 			})
 			.finally(() => {
 				listing.running = undefined;
-				book.changed();
+				// A wall that could not be read is read from its top by the next try.
+				if (listing.stale && listing.state === "ready") {
+					if (order === this.#order) this.load(view);
+					else this.#listings.delete(key);
+				} else book.changed();
 			});
 		this.#listings.set(key, listing);
 		book.changed();
@@ -206,9 +212,12 @@ export class PocketWalls {
 	}
 	/** Reads both walls again where they were read. Other orders wait until they are next shown. */
 	again(): void {
-		for (const [key, { order, view }] of this.#listings) {
+		for (const [key, listing] of this.#listings) {
+			const { order, view, running } = listing;
 			if (order !== this.#order) this.#listings.delete(key);
-			else if (!view.q?.trim()) this.load(view);
+			else if (view.q?.trim()) continue;
+			else if (running) listing.stale = true;
+			else this.load(view);
 		}
 	}
 }

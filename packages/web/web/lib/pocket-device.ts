@@ -35,19 +35,41 @@ const loginKey = (owner: string) => `${LOGIN}${encodeURIComponent(owner)}`;
 let ended = 0;
 let login: { storage: Storage; mark: string | null } | undefined;
 
+/** Two tabs that sign in at once can each find no mark and write one. The last one stands. */
+const SETTLE_MS = 250;
+let settling: ReturnType<typeof setTimeout> | undefined;
+const marked = new Set<(owner: string) => void>();
+/** Tells an open notebook who signed in: the mark of that login can be another one than before. */
+export function onMark(listener: (owner: string) => void): () => void {
+	marked.add(listener);
+	return () => void marked.delete(listener);
+}
+
 /** The pages of this login share a mark. Removing it needs no room, even on a full device. */
 export function signInForNotes(owner: string, storage = local()): void {
 	forgetNotes(owner, storage);
+	clearTimeout(settling);
 	if (!storage) return;
 	const key = loginKey(owner);
-	login = { storage, mark: storage.getItem(key) };
-	if (login.mark !== null) return;
-	try {
-		storage.setItem(key, crypto.randomUUID());
-		login.mark = storage.getItem(key);
-	} catch {
-		// A full device still has words to read but no safe place to write.
-	}
+	const page = { storage, mark: storage.getItem(key) };
+	login = page;
+	const tell = () => {
+		for (const listener of [...marked]) listener(owner);
+	};
+	if (page.mark === null)
+		try {
+			storage.setItem(key, crypto.randomUUID());
+			page.mark = storage.getItem(key);
+		} catch {
+			// A full device still has words to read but no safe place to write.
+		}
+	tell();
+	settling = setTimeout(() => {
+		const mark = storage.getItem(key);
+		if (mark === null || mark === page.mark) return;
+		page.mark = mark;
+		tell();
+	}, SETTLE_MS);
 }
 
 /** A page can outlive a logout in another tab, even until the same person signs in again. */
@@ -64,7 +86,10 @@ export function noteLogin(owner: string, storage: Storage | undefined) {
 
 /** Drops every copy that is not `except`'s, at each sign-in; without one the login is over, and all of them go. */
 export function forgetNotes(except?: string, storage = local()): void {
-	if (except === undefined) ended += 1;
+	if (except === undefined) {
+		ended += 1;
+		clearTimeout(settling);
+	}
 	if (!storage) return;
 	const own = except === undefined ? undefined : keyOf(except);
 	const current = except === undefined ? undefined : loginKey(except);
