@@ -16,6 +16,7 @@ import { MessageMarkdown } from "./message-markdown.tsx";
 import { Talk } from "./talk.tsx";
 import { TalkComposer } from "./talk-composer.tsx";
 import { FirstDraft, type useTaskDrafts } from "./task-composer.tsx";
+import { UnsentDocument } from "./task-detail.tsx";
 import { TaskHandoff } from "./task-handoff.tsx";
 import { TaskNeeds } from "./task-needs.tsx";
 import type { Turn } from "./turns.tsx";
@@ -217,6 +218,11 @@ function Conversation({ board, state, draft, raw, goOn }: TalkProps) {
 				)}
 				<TaskNeeds board={board} state={state} goOn={goOn} />
 			</Talk>
+			{sure && task.work && (
+				<div className="talk-unsent">
+					<UnsentDocument task={task} />
+				</div>
+			)}
 			{chat && !past && (
 				<FirstDraft chat={chat} draft={draft} writable={open && !hold} />
 			)}

@@ -60,7 +60,11 @@ export function PageLead(props: {
 					aria-haspopup="dialog"
 					// A tap here drops the selection, so what was selected is taken as the finger lands.
 					onPointerDown={(event) => menu.hold?.(event.currentTarget)}
-					onClick={menu.open}
+					onClick={(event) => {
+						// A key pressed on it was no finger.
+						if (event.detail === 0) menu.hold?.(event.currentTarget);
+						menu.open();
+					}}
 				>
 					<Icon name="more" />
 				</button>

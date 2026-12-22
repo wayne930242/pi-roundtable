@@ -6,7 +6,7 @@ import type { PageState } from "../lib/page-state.ts";
 import { hrefFor } from "../lib/router.ts";
 import { MenuGroup, MenuLink, MenuRow, PageMenu } from "./page-menu.tsx";
 import { NoteFromTask } from "./task-notes.tsx";
-import { useWebhooksOffered } from "./webhook-button.tsx";
+import { useWebhooksOffered, WebhookCount } from "./webhook-button.tsx";
 
 /** Everything a task can do beside the one step of its head, in groups. */
 export function TaskMenu({
@@ -131,6 +131,7 @@ export function TaskMenu({
 					{hooks && (
 						<MenuRow icon="bolt" run={run(() => webhooks.current?.())}>
 							{t("Webhook")}
+							<WebhookCount view={{ task: view.task, title: view.title }} />
 						</MenuRow>
 					)}
 					{files && (

@@ -58,6 +58,7 @@ const todo: TaskTodoView = {
 	completedAt: null,
 };
 const board = "api/tasks/entry/campaigns/latest/todos";
+const BOX = '[data-pane="board"] .composer textarea';
 const posts: { path: string; body: unknown }[] = [];
 const button = (label: string) =>
 	[...page.container.querySelectorAll("button")].find(
@@ -191,7 +192,7 @@ test("the directory preserves portraits and the original conversation without ov
 	expect(locked?.conversations[0]?.readOnly).toBe(true);
 	expect(get(".task-detail")?.textContent).toContain(scribe.displayName);
 	expect(get(".task-detail svg.av")).toBeTruthy();
-	expect(get(".task-composer textarea")).toBeTruthy();
+	expect(get(BOX)).toBeTruthy();
 });
 
 test("a fixed knight can still answer about the exact closed campaign", async () => {
@@ -249,12 +250,11 @@ test("new to-dos never use the display directory as a picker", async () => {
 test("new tasks and handoffs only offer assignment targets", async () => {
 	await boot("latest");
 	await click("New task");
-	expect(get('.work-choices [aria-label="The scout"]')).toBeTruthy();
 	expect(
-		get(
-			'.work-choices [aria-label="The guide"], .work-choices [aria-label="The editor"]',
+		[...page.container.querySelectorAll('.new-task [role="radio"]')].map(
+			(el) => el.textContent,
 		),
-	).toBeNull();
+	).toEqual(["Nobody yet", "The scout"]);
 	await click("Write a handoff first");
 	expect(
 		[...page.container.querySelectorAll(".handoff-recipient option")].map(
@@ -308,8 +308,8 @@ test("a blank assignment waits for an explicit choice before its first message",
 		title: "",
 		description: "",
 	});
-	expect(!!get(".task-composer textarea")).toBe(false);
-	await click("Assign rule");
+	expect(!!get(BOX)).toBe(false);
+	await click("Assign knight");
 	await page.click(get('dialog label:nth-of-type(2) input[type="radio"]'));
 	await click("Assign");
 	expect(posts).toEqual([
@@ -318,7 +318,7 @@ test("a blank assignment waits for an explicit choice before its first message",
 			body: { version: 4, change: { kind: "assign", agent: "scout" } },
 		},
 	]);
-	await type(".task-composer textarea", "First request");
+	await type(BOX, "First request");
 	await click("Send");
 	expect(posts.slice(1)).toMatchObject([
 		{
@@ -334,22 +334,23 @@ test("a blank assignment waits for an explicit choice before its first message",
 
 test("a cancelled input on a prepared link is readable but not a start", async () => {
 	await boot("unused", listing, { ...base, work: undefined });
-	expect(get(".task-history")?.textContent).toContain("Cancelled input");
-	expect(!!get(".task-composer textarea")).toBe(false);
-	expect(!!button("Start knight")).toBe(false);
+	expect(get(".turns")?.textContent).toContain("Cancelled input");
+	expect(!!get(BOX)).toBe(false);
+	expect(!!button("Start")).toBe(false);
 	expect(!!button("New conversation")).toBe(false);
-	await click("Assign rule");
+	await click("Assign knight");
 	expect(get(".task-rule-sheet")?.textContent).toContain(scout.displayName);
 	expect(posts).toEqual([]);
 });
 
 test("a standing repeat requires an eligible knight even when the original confirmation matches", async () => {
 	await boot(
-		"task:entry",
+		"overview:entry",
 		{ ...listing, standing: true },
 		{ ...base, standing: true },
 	);
-	expect(get(".standing-overview")?.textContent).toContain(scribe.displayName);
+	expect(get(".page-lead .lead-act")?.textContent).toBe("Assign knight");
+	expect(get(".page-lead small")?.textContent).toContain(scribe.displayName);
 	expect(!!button("Continue manually")).toBe(false);
 	expect(!!button("Start a campaign")).toBe(false);
 	expect(posts).toEqual([]);
@@ -357,23 +358,24 @@ test("a standing repeat requires an eligible knight even when the original confi
 
 for (const width of [375, 1440]) {
 	for (const fixed of [true, false]) {
-		test(`standing Webhook shortcut at ${width}px, fixed assignment: ${fixed}`, async () => {
+		test(`the Webhooks of a standing task are in its menu at ${width}px, fixed assignment: ${fixed}`, async () => {
 			await boot(
 				"task:entry",
 				{ ...listing, standing: true, rules: fixed ? [scout] : [scribe] },
 				{ ...base, standing: true },
 				{ width, hooks: true },
 			);
-			const trigger = get(".standing-overview .task-heading .webhook-open");
-			expect(trigger).toBeTruthy();
-			expect(trigger?.textContent).toContain("Webhook 1");
-			expect(trigger?.hidden).toBe(false);
-			expect(!!button("Continue manually")).toBe(!fixed);
-			trigger?.focus();
-			await page.click(trigger);
+			expect(!!button("Start a campaign")).toBe(!fixed);
+			await click("Task actions");
+			await page.act(() => Bun.sleep(5));
+			// A press puts the focus on the row, and the row is gone with its sheet.
+			button("Webhook 1")?.focus();
+			await click("Webhook 1");
 			expect(get(".hook-panel")?.textContent).toContain("Build events");
 			await click("Close");
-			expect(document.activeElement).toBe(trigger);
+			expect(document.activeElement?.getAttribute("aria-label")).toBe(
+				"Task actions",
+			);
 			expect(button("Campaigns")).toBeDefined();
 			expect(posts).toEqual([]);
 		});
@@ -383,13 +385,15 @@ for (const width of [375, 1440]) {
 for (const hooks of [false, true]) {
 	test(`no standing shortcut without the pane or with legacy navigation: ${hooks}`, async () => {
 		await boot(
-			"task:entry",
+			hooks ? "task:entry" : "overview:entry",
 			{ ...listing, standing: true },
 			{ ...base, standing: true },
 			{ hooks, legacy: hooks },
 		);
 		expect(get(".standing-overview")).toBeTruthy();
 		expect(get(".webhook-open")).toBeNull();
+		await click("Task actions");
+		expect(!!button("Webhook")).toBe(false);
 	});
 }
 
@@ -424,7 +428,7 @@ test("the previous assignment shows a localized literal Webhook preview, not mar
 		webhookName: name,
 	};
 	await boot(
-		"task:entry",
+		"overview:entry",
 		listing,
 		{
 			...base,
@@ -441,13 +445,12 @@ test("the previous assignment shows a localized literal Webhook preview, not mar
 	);
 	expect(get(".task-chat")?.textContent).not.toContain(preview.text);
 	expect(get(".task-chat img, .task-chat a")).toBeNull();
-	expect(get(".task-history")).toBeNull();
 });
 
 test("task reassignment offers neither fixed entry", async () => {
 	await boot("latest");
 	await click("Task actions");
-	await click("Assign rule");
+	await click("Assign knight");
 	expect(get(".task-rule-sheet")?.textContent).toContain(scout.displayName);
 	expect(get(".task-rule-sheet")?.textContent).not.toContain(
 		scribe.displayName,

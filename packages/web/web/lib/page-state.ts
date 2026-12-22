@@ -70,7 +70,8 @@ function stepOf({
 	// The document has the way to start it at its foot, beside what it would send.
 	if (draft) return;
 	if (!task.assignee || stranded) return "assign";
-	if (task.standing) return "campaign";
+	// A fixed entry takes no work, and a campaign would go to it.
+	if (task.standing) return task.fixedAssignee ? "assign" : "campaign";
 	const empty = said
 		? !said.messages.length && !said.campaignClosed
 		: chat?.invoked === false;

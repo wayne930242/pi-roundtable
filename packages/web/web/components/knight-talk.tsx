@@ -12,6 +12,7 @@ import { plural, translate as t } from "../lib/messages.ts";
 import { usePageBack } from "../lib/page-back.ts";
 import { useReadReporting } from "../lib/read-reporting.ts";
 import { hrefFor } from "../lib/router.ts";
+import { useFocusBack, useSheetAt } from "../lib/sheet-at.ts";
 import { taskDirectory } from "../lib/task-board-model.ts";
 import type { TaskGrant } from "../lib/task-board-reads.ts";
 import { openTeamSheet } from "../lib/team-sheet.ts";
@@ -77,10 +78,13 @@ export function KnightTalk({
 	grant,
 	link,
 	phone,
+	address,
 }: {
 	grant: TaskGrant;
 	link: SegmentLink;
 	phone: boolean;
+	/** None while the list lies over it. */
+	address: string | undefined;
 }) {
 	const { timeZone, panes } = useConfig();
 	const board = useWorkVisit()?.memory.board;
@@ -88,7 +92,9 @@ export function KnightTalk({
 	const { root, page, denied, error, refresh, moving, extend, draft } = history;
 	const me = useSelector((state) => state.principal?.id);
 	const back = usePageBack();
-	const [menu, setMenu] = useState(false);
+	const [menu, setMenu] = useSheetAt(address);
+	const menuButton = useRef<HTMLButtonElement>(null);
+	useFocusBack(menuButton, menu);
 	const [raw, setRaw] = useState(false);
 	const taken = useRef<Branch["selection"]>(undefined);
 	const { kind, room, generation, segment } = link;
@@ -168,6 +174,7 @@ export function KnightTalk({
 				note={[status, live?.folder?.name].filter(Boolean).join(" · ")}
 				{...(page && {
 					menu: {
+						ref: menuButton,
 						hold: (button: HTMLElement) => {
 							taken.current = picked(button, messages);
 						},
@@ -291,7 +298,7 @@ export function KnightTalk({
 					)}
 				</PageMenu>
 			)}
-			{branch?.form}
+			{address !== undefined && page && branch?.form}
 		</section>
 	);
 }

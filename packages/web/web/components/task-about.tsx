@@ -7,7 +7,6 @@ import { useHandoff } from "../lib/work-handoff.ts";
 import { StandingOverview } from "./standing-overview.tsx";
 import { StandingProposal } from "./standing-proposal.tsx";
 import { ConversationList } from "./task-chats.tsx";
-import { UnsentDocument } from "./task-detail.tsx";
 import { TaskNotes } from "./task-notes.tsx";
 import { StandingBoard } from "./todo-board.tsx";
 import { WorkOrigin } from "./work-origin.tsx";
@@ -30,7 +29,7 @@ export function TaskAbout({
 	state: PageState;
 }) {
 	const { data, standing, memory, action } = board;
-	const { summary, view, chat, sure } = state;
+	const { summary, view, chat } = state;
 	const { task } = view;
 	const todos = useHandoff()?.todos;
 	const box = useRef<HTMLDivElement>(null);
@@ -96,7 +95,6 @@ export function TaskAbout({
 			{notes}
 			{task.source && <WorkOrigin source={task.source} />}
 			{standing && <StandingProposal model={standing} closed />}
-			{sure && task.work && <UnsentDocument task={task} />}
 			{task.description && (
 				<Part title={t("Description")}>{task.description}</Part>
 			)}

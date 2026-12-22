@@ -150,6 +150,7 @@ export function SteadyBoard({
 			link={segment}
 			grant={grant}
 			phone={phone}
+			address={address}
 		/>
 	) : board.routeKey === undefined ? null : tab ? (
 		<TaskPage
@@ -175,13 +176,15 @@ export function SteadyBoard({
 		? segmentKey(segment)
 		: data.glance && `task:${data.glance.id}`;
 	function open(key: string) {
-		if (key !== address || !steady.open) return navigate("tasks", key);
-		// Picking the open row again reads a page that was refused once more.
-		if (segment) {
-			if (memory?.board.unavailable.has(segmentKey(segment)))
-				board.retrySegment((n) => n + 1);
-		} else if (!data.detail) data.recheck();
-		else if (history && "error" in history) data.refresh();
+		// The page drawn last is still there. Picking its row reads what was refused of it once more.
+		if (key === board.routeKey) {
+			if (segment) {
+				if (memory?.board.unavailable.has(segmentKey(segment)))
+					board.retrySegment((n) => n + 1);
+			} else if (!data.detail) data.recheck();
+			else if (history && "error" in history) data.refresh();
+		}
+		if (key !== address || !steady.open) navigate("tasks", key);
 	}
 	function create() {
 		if (steady.open) return action({ kind: "blank" });
@@ -253,20 +256,21 @@ export function SteadyBoard({
 									{standingReview(standing) || page}
 								</div>
 							)}
-							{sheet && sheet.mode !== "new" && sheet.mode !== "create" && (
-								<TaskActions
-									key={`${sheet.original.id}:${sheet.mode}`}
-									task={task ?? sheet.original}
-									suspended={board.suspended}
-									mainLabel={board.mainLabel}
-									mode={sheet.mode}
-									promoted={sheet.promoted}
-									rules={book.rules}
-									change={writes.change}
-									onClose={close}
-								/>
-							)}
 						</HandoffContext.Provider>
+					)}
+					{/* It hides itself, and keeps what was typed, while the person is checked again. */}
+					{book && sheet && sheet.mode !== "new" && sheet.mode !== "create" && (
+						<TaskActions
+							key={`${sheet.original.id}:${sheet.mode}`}
+							task={task ?? sheet.original}
+							suspended={board.suspended}
+							mainLabel={board.mainLabel}
+							mode={sheet.mode}
+							promoted={sheet.promoted}
+							rules={book.rules}
+							change={writes.change}
+							onClose={close}
+						/>
 					)}
 				</>
 			}

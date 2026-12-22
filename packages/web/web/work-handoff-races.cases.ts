@@ -14,6 +14,8 @@ export function handoffRaces(f: HandoffFixture) {
 		documentField,
 		rule,
 		first,
+		speak,
+		menu,
 		changed,
 		draft,
 		opened,
@@ -26,7 +28,7 @@ export function handoffRaces(f: HandoffFixture) {
 		await boot("task:entry", draft());
 		await edit(documentField, "Authorized local copy");
 		await go(segmentKey(source));
-		await click("Create branch task");
+		await menu("Create branch task");
 		await edit(documentField, "Source copy");
 		f.post = () => json({}, 404);
 		await click("Save branch draft");
@@ -114,7 +116,7 @@ export function handoffRaces(f: HandoffFixture) {
 				event !== "lost source",
 			);
 			expect(
-				f.page.container.querySelector(".task-history")?.textContent,
+				f.page.container.querySelector(".turns")?.textContent,
 			).not.toContain("Local only");
 			expect(f.posts.map((p) => p.path)).toEqual(
 				event === "conflict" ? [root] : [],
@@ -126,7 +128,8 @@ export function handoffRaces(f: HandoffFixture) {
 				await boot(undefined, draft());
 				await click("New task");
 				const direct = kind === "direct";
-				await click(direct ? "Reader" : "Write a handoff first");
+				if (direct) await speak("Reader");
+				else await click("Write a handoff first");
 				const field = direct ? first : documentField;
 				await edit(field, "Recover exactly this");
 				if (!direct) await edit(rule, "reader");
@@ -141,9 +144,8 @@ export function handoffRaces(f: HandoffFixture) {
 				if (via === "home") await go();
 				if (via !== "New task") await click("New task");
 				expect(f.page.container.textContent).toContain("Recover exactly this");
-				await click("Writer");
+				await speak("Writer");
 				expect(value(first)).toBe("");
-				await click("Back to task board");
 				await click("New task");
 				const resume =
 					f.page.container.querySelector<HTMLButtonElement>(".work-recovery");
@@ -152,11 +154,12 @@ export function handoffRaces(f: HandoffFixture) {
 				if (!direct) expect(value(rule)).toBe("reader");
 				else
 					expect(
-						f.page.container.querySelector(".work-blank .task-heading")
-							?.textContent,
+						f.page.container.querySelector(".page-lead")?.textContent,
 					).toContain("Reader");
-				await click(direct ? "Back to task board" : "Cancel");
-				await click("New task");
+				// Leaving a conversation keeps its words until they are taken out.
+				if (direct) await edit(first, "");
+				await click(direct ? "Back to New task" : "Cancel");
+				if (!direct) await click("New task");
 				expect(f.page.container.textContent).not.toContain(
 					"Recover exactly this",
 				);
@@ -165,7 +168,7 @@ export function handoffRaces(f: HandoffFixture) {
 	test("a new login cannot recover an interrupted initial message or handoff", async () => {
 		await boot();
 		await click("New task");
-		await click("Reader");
+		await speak("Reader");
 		await edit(first, "Original login");
 		await click("New task");
 		await click("Write a handoff first");
@@ -178,18 +181,18 @@ export function handoffRaces(f: HandoffFixture) {
 		expect(f.page.container.querySelectorAll(".work-recovery").length).toBe(0);
 		expect(f.posts).toHaveLength(0);
 	});
-	test("Back and Cancel end a new task flow; reconnect does not", async () => {
+	test("Cancel ends a new task flow; Back keeps its words, and reconnect does too", async () => {
 		await boot();
 		await click("New task");
-		await click("Reader");
+		await speak("Reader");
 		await edit(first, "Reader only");
 		await f.page.act(() => ready());
 		expect(value(first)).toBe("Reader only");
-		await click("Back to task board");
-		await click("New task");
-		await click("Writer");
-		expect(value(first)).toBe("");
-		await click("Change template");
+		await click("Back to New task");
+		await speak("Writer");
+		expect(value(first)).toBe("Reader only");
+		await edit(first, "");
+		await click("Back to New task");
 		await click("Write a handoff first");
 		await edit(documentField, "Abandoned");
 		await edit(rule, "reader");
@@ -205,12 +208,13 @@ export function handoffRaces(f: HandoffFixture) {
 	test("draft assignment never offers a legacy summary; post-start reassignment still does", async () => {
 		await boot("task:entry", draft());
 		await click("Task actions");
-		expect(!!button("Assign rule")).toBe(false);
+		expect(!!button("Assign knight")).toBe(false);
 		await go();
 		f.task = opened();
+		await changed();
 		await go("task:entry");
 		await click("Task actions");
-		await click("Assign rule");
+		await click("Assign knight");
 		expect(f.page.container.textContent).toContain(
 			"The new knight gets only this summary",
 		);

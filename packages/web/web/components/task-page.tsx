@@ -9,6 +9,7 @@ import {
 } from "../lib/page-state.ts";
 import { type PageTab, tabKey, UnderHead } from "../lib/page-tab.ts";
 import { navigate } from "../lib/router.ts";
+import { useFocusBack, useSheetAt } from "../lib/sheet-at.ts";
 import { targetKey, targetOf } from "../lib/task-view.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
 import { CompletedCount } from "./campaign-history.tsx";
@@ -97,7 +98,7 @@ function ActButton({ board, state }: { board: Board; state: PageState }) {
 
 /** Names the open conversation of a task that has several, and opens another. */
 function Switch({ board, state }: { board: Board; state: PageState }) {
-	const [open, setOpen] = useState(false);
+	const [open, setOpen] = useSheetAt(board.address);
 	const { view, chat } = state;
 	const count = view.current.length + view.previous.length;
 	if (!chat || count < 2) return null;
@@ -203,10 +204,12 @@ export function TaskPage({
 	const state = usePageState(board);
 	const back = usePageBack();
 	const draft = useTaskDrafts(writes.onSend, writes.onFirst);
-	const [menu, setMenu] = useState(false);
+	// The page stays drawn under the list on the way back, and its menu does not.
+	const [menu, setMenu] = useSheetAt(board.address);
 	const [raw, setRaw] = useState(false);
 	const page = useRef<HTMLElement>(null);
 	const menuButton = useRef<HTMLButtonElement>(null);
+	useFocusBack(menuButton, menu);
 	const webhooks = useRef<() => void>(null);
 	const taken = useRef<Branch["selection"]>(undefined);
 	const chat = state?.chat;
@@ -301,7 +304,7 @@ export function TaskPage({
 					}
 				/>
 			)}
-			{branch?.form}
+			{board.address !== undefined && state.said && branch?.form}
 			{state.sure && (
 				<WebhookButton
 					view={{ task: view.task, title: view.title }}

@@ -42,6 +42,35 @@ export function useWebhooksOffered(): boolean {
 	);
 }
 
+/** How many webhooks a task has, once it is known. */
+export function WebhookCount({ view }: { view: NonNullable<Props["view"]> }) {
+	const scope = useHookScope();
+	return scope && <Count scope={scope} target={taskTarget(view)} />;
+}
+function Count(props: { scope: HookScope; target: HookDestination }) {
+	const { data } = useHookRead(
+		props.scope,
+		"count",
+		async (signal) =>
+			(await listTarget(props.scope, props.target, signal)).length,
+	);
+	return data ? ` ${data}` : null;
+}
+
+function taskTarget({
+	task,
+	title,
+}: NonNullable<Props["view"]>): HookDestination {
+	return {
+		kind: "task",
+		task: {
+			id: task.id,
+			name: title,
+			state: task.status === "open" ? "active" : task.status,
+		},
+	};
+}
+
 export function useEntryWebhook(
 	key: string,
 	phone: boolean,
@@ -91,14 +120,7 @@ export function WebhookButton(props: Props) {
 		return null;
 	const { view, entry } = props;
 	const target: HookDestination | undefined = view
-		? {
-				kind: "task",
-				task: {
-					id: view.task.id,
-					name: view.title,
-					state: view.task.status === "open" ? "active" : view.task.status,
-				},
-			}
+		? taskTarget(view)
 		: entry
 			? { kind: "entry", entry, createTask: false }
 			: undefined;
