@@ -2,7 +2,13 @@ import { expect } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGENTS, IDENTITY, TASK_LEDGER, taskLedger } from "pi-roundtable";
+import {
+	AGENTS,
+	IDENTITY,
+	type RoundtablePlugin,
+	TASK_LEDGER,
+	taskLedger,
+} from "pi-roundtable";
 import { testHost } from "pi-roundtable/testing";
 import type {
 	ConfigView,
@@ -16,7 +22,11 @@ import { webConsole } from "../web-plugin.ts";
 import { until } from "./app-fixture.ts";
 import { Client, ORIGIN, ofType, rest } from "./e-host.ts";
 
-export async function pocketHost(pocket = true, legacyNavigation = false) {
+export async function pocketHost(
+	pocket = true,
+	legacyNavigation = false,
+	plugins: RoundtablePlugin[] = [],
+) {
 	const dataDir = mkdtempSync(join(tmpdir(), "pocket-"));
 	const socket = join(dataDir, "app.sock");
 	const assetDir = join(dataDir, "assets");
@@ -90,6 +100,7 @@ export async function pocketHost(pocket = true, legacyNavigation = false) {
 					};
 				},
 			},
+			...plugins,
 		],
 	});
 	const { services } = host.context;
@@ -123,6 +134,7 @@ export async function pocketHost(pocket = true, legacyNavigation = false) {
 		team,
 		ledger,
 		book,
+		agents: services.get(AGENTS),
 		sql: host.context.database(),
 		request,
 		config: async (who = "owner") =>
