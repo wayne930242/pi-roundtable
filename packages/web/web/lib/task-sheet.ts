@@ -7,7 +7,7 @@ type Sheet =
 	| { mode: "new"; flow: string; panel: NewWork; routeKey?: string }
 	| { mode: "create" }
 	| {
-			mode: "menu" | "assign";
+			mode: "menu" | "assign" | "edit" | "progress";
 			original: TaskSummaryView;
 			routeKey?: string;
 			promoted?: "complete" | "reopen" | "assign";

@@ -1,13 +1,16 @@
 import { useContext } from "react";
 import type { PocketTask } from "../../src/api-types.ts";
+import { useWaiting } from "../lib/approvals.ts";
 import { useCharacters } from "../lib/characters.ts";
+import { waitingPlaces } from "../lib/column-rows.ts";
 import { useCharacterStyle } from "../lib/look.ts";
 import { translate as t } from "../lib/messages.ts";
 import { taskState } from "../lib/pocket-actions.ts";
 import type { Paper } from "../lib/pocket-paper.ts";
 import { hrefFor } from "../lib/router.ts";
 import { PrimaryStatus } from "../lib/task-status.ts";
-import { stateLabel } from "../lib/task-view.ts";
+import { steadyLabel } from "../lib/task-view.ts";
+import { askOf, askWords } from "../lib/task-words.ts";
 import { Character } from "./character.tsx";
 import { Icon } from "./icons.tsx";
 
@@ -29,6 +32,8 @@ export function Face({ name, size }: { name: string; size: number }) {
 export function TaskChip({ task, link }: { task: PocketTask; link?: boolean }) {
 	const cards = useContext(PrimaryStatus);
 	const state = taskState(task, cards ?? []);
+	const approval = waitingPlaces(useWaiting()).tasks.has(task.id);
+	const ask = askOf({ state, approval: approval && task.status === "open" });
 	const inside = (
 		<>
 			{task.assignee ? (
@@ -36,7 +41,7 @@ export function TaskChip({ task, link }: { task: PocketTask; link?: boolean }) {
 			) : (
 				<Icon name="list" size={14} />
 			)}
-			{stateLabel(state)}
+			{ask ? askWords(ask) : steadyLabel(state)}
 		</>
 	);
 	return link ? (

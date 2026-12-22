@@ -1,5 +1,7 @@
+import { useContext } from "react";
 import type { TaskSummaryView } from "../../src/api-types.ts";
 import { translate as t } from "../lib/messages.ts";
+import { UnderHead } from "../lib/page-tab.ts";
 import type { TaskAction, TaskAgent } from "../lib/task-workspace.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
 import { Icon } from "./icons.tsx";
@@ -27,7 +29,9 @@ export function CampaignMenu({ task, action }: HeadProps) {
 
 /** The way back and the menu over a list of a task. */
 export function ListToolbar({ task, action }: HeadProps) {
+	const under = useContext(UnderHead);
 	const phone = useHandoff()?.phone;
+	if (under) return null;
 	return (
 		<div className="task-toolbar">
 			{phone && (
@@ -55,7 +59,9 @@ export function ListHeading({
 	knight: TaskAgent;
 	note?: string;
 }) {
+	const under = useContext(UnderHead);
 	const phone = useHandoff()?.phone;
+	if (under) return null;
 	return (
 		<div className="task-heading">
 			<TaskPortrait agent={knight} size={phone ? 44 : 64} />

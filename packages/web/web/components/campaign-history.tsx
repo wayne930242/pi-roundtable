@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
 	CampaignHistoryView,
 	CampaignRecord,
@@ -22,6 +22,7 @@ import {
 import { useConfig } from "../lib/config.ts";
 import { when } from "../lib/format.ts";
 import { plural, translate as t } from "../lib/messages.ts";
+import { UnderHead } from "../lib/page-tab.ts";
 import { navigate } from "../lib/router.ts";
 import { useCampaignRepeat } from "../lib/standing-overview.ts";
 import { conversationPreview, taskDirectory } from "../lib/task-board-model.ts";
@@ -46,7 +47,7 @@ export interface CampaignProps {
 }
 
 /** The completed endpoint counts matches, not the entire task when filtered. */
-function CompletedCount({
+export function CompletedCount({
 	taskId,
 	grant,
 	cause,
@@ -78,6 +79,7 @@ export function CampaignTabs({
 }) {
 	installCampaignHistoryStyle();
 	const todos = useHandoff()?.todos;
+	if (useContext(UnderHead)) return null;
 	return (
 		<nav className="campaign-tabs">
 			<button

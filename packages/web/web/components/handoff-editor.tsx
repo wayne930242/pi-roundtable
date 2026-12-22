@@ -1,4 +1,9 @@
-import { type ReactNode, useState, useSyncExternalStore } from "react";
+import {
+	type ReactNode,
+	useContext,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import type {
 	TaskSummaryView,
 	TaskWorkInput,
@@ -7,7 +12,7 @@ import type {
 import { useConfig } from "../lib/config.ts";
 import { when } from "../lib/format.ts";
 import { translate as t } from "../lib/messages.ts";
-import { hrefFor } from "../lib/router.ts";
+import { UnderHead } from "../lib/page-tab.ts";
 import { fixedAssignee } from "../lib/task-board-model.ts";
 import {
 	documentFields,
@@ -17,33 +22,12 @@ import {
 	useHandoff,
 } from "../lib/work-handoff.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
-import { segmentKey } from "../lib/work-segment.ts";
 import { Select, TextArea, TextField } from "./fields.tsx";
 import { Icon } from "./icons.tsx";
 import { StandingReview } from "./standing-review.tsx";
 import { TaskPortrait } from "./task-index.tsx";
 import { holdOpen } from "./task-rule-sheet.tsx";
-
-export function WorkOrigin({ source }: { source: TaskWorkSource }) {
-	const board = useWorkVisit()?.memory.board;
-	if (!board) return null;
-	return (
-		<a
-			className="work-origin"
-			href={hrefFor(
-				"tasks",
-				source.kind === "task" ? source.conversationId : segmentKey(source),
-			)}
-			onClick={() => {
-				if (source.kind === "task")
-					board.bindings.set(source.conversationId, source.taskId);
-			}}
-		>
-			<Icon name="back" size={16} />
-			{t("Open the original conversation")}
-		</a>
-	);
-}
+import { WorkOrigin } from "./work-origin.tsx";
 
 export interface Branch {
 	key: string;
@@ -94,6 +78,7 @@ function Editor({
 		board: NonNullable<ReturnType<typeof useWorkVisit>>["memory"]["board"];
 	}) {
 	const { timeZone } = useConfig();
+	const under = useContext(UnderHead) && !branch;
 	const key = branch ? branch.key : original ? `task:${original.id}` : flow;
 	const { handoffs, changed } = board;
 	const cached = useSyncExternalStore(changed.subscribe, () =>
@@ -173,7 +158,7 @@ function Editor({
 	const save = (
 		<button
 			type="button"
-			className={phone && !branch ? "link-button" : "secondary"}
+			className={phone && !branch && !under ? "link-button" : "secondary"}
 			disabled={disabled}
 			onClick={() => void submit(false)}
 		>
@@ -196,7 +181,7 @@ function Editor({
 			ref={branch && busy ? holdOpen : undefined}
 			className={`handoff-editor${branch ? " branch-editor" : " task-detail"}`}
 		>
-			{!branch && (
+			{!branch && !under && (
 				<div className="task-toolbar">
 					{cancel}
 					{phone ? (
@@ -269,23 +254,25 @@ function Editor({
 					</>
 				) : (
 					<>
-						<div className="task-heading">
-							{!phone && <TaskPortrait agent={portrait} size={60} />}
-							<div>
-								{!phone && <h2>{form.title || title}</h2>}
-								<span>
-									{[
-										title,
-										original && when(original.createdAt, timeZone),
-										!original?.work?.initial &&
-											!original?.sessions.length &&
-											t("Not started"),
-									]
-										.filter(Boolean)
-										.join(" · ")}
-								</span>
+						{!under && (
+							<div className="task-heading">
+								{!phone && <TaskPortrait agent={portrait} size={60} />}
+								<div>
+									{!phone && <h2>{form.title || title}</h2>}
+									<span>
+										{[
+											title,
+											original && when(original.createdAt, timeZone),
+											!original?.work?.initial &&
+												!original?.sessions.length &&
+												t("Not started"),
+										]
+											.filter(Boolean)
+											.join(" · ")}
+									</span>
+								</div>
 							</div>
-						</div>
+						)}
 						{tabs}
 						{original?.work?.source && (
 							<WorkOrigin source={original.work.source} />
@@ -477,7 +464,7 @@ function Editor({
 							<small>
 								{cached ? t("Unsaved changes") : original ? t("Saved") : null}
 							</small>
-							{!phone && save}
+							{(!phone || under) && save}
 							{!reviewing && (
 								<button
 									type="button"

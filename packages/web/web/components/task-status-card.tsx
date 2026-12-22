@@ -1,7 +1,11 @@
 import type { TaskStatusCardView } from "../../src/api-types.ts";
+import { useWaiting } from "../lib/approvals.ts";
+import { waitsIn } from "../lib/column-rows.ts";
 import { ago, when } from "../lib/format.ts";
 import { translate as t } from "../lib/messages.ts";
+import { usePane } from "../lib/pane.ts";
 import { hrefFor, navigate } from "../lib/router.ts";
+import { askOf, askWords, turnState } from "../lib/task-words.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import { PageCharacter } from "./character.tsx";
 import { Icon, type IconName } from "./icons.tsx";
@@ -40,7 +44,16 @@ export function TaskStatusCard({
 	now: number;
 	timeZone: string;
 }) {
-	const [icon, label] = statusLabel(card.status);
+	const steady = !!usePane();
+	const waiting = useWaiting();
+	const ask =
+		steady &&
+		askOf({
+			state: turnState(card.status),
+			approval: !card.readOnly && waitsIn(waiting, card.conversationId),
+		});
+	const [icon, plain] = statusLabel(card.status);
+	const label = ask ? askWords(ask) : plain;
 	const visit = useWorkVisit();
 	return (
 		<li

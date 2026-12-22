@@ -17,6 +17,7 @@ import {
 	todoKey,
 } from "./campaign-link.ts";
 import { clearDrafts } from "./drafts.ts";
+import { fixedRoom } from "./primary-chat.ts";
 import { hrefFor, type Route } from "./router.ts";
 import { signal } from "./signal.ts";
 import type { StandingWrite } from "./standing-proposal.ts";
@@ -101,7 +102,12 @@ export function taskMemory() {
 		changed: signal(),
 		choices: new Map<
 			string,
-			{ assignmentVersion: number; target: TaskTarget }
+			{
+				assignmentVersion: number;
+				target: TaskTarget;
+				/** The task's newest conversation as this one was chosen: a newer one ends the choice. */
+				newest?: string;
+			}
 		>(),
 		create: false,
 		search: false,
@@ -128,6 +134,12 @@ export function taskMemory() {
 		expanded: false,
 		index: 0,
 		position: new Map<string, number>(),
+		/** Where a conversation that is not at its end was left: the first row in view, and how far from the top. */
+		places: new Map<string, { id: string; offset: number }>(),
+		/** What a new task's sheet held as it closed without being used. */
+		newTask: undefined as
+			| { title: string; assignee: string | null }
+			| undefined,
 	};
 }
 
@@ -143,6 +155,7 @@ export function setAvailability(board: Board, key: string, available: boolean) {
 		// In-flight list snapshots keep the tokens from when their first read began.
 		board.revocations = new Map(board.revocations).set(key, Symbol());
 		board.position.delete(key);
+		board.places.delete(key);
 		board.titles.delete(key);
 		board.segments.delete(key);
 		board.drafts.delete(key);
@@ -211,6 +224,8 @@ class WorkMemory {
 	readonly positions = new Map<string, RoomPosition>();
 	board = taskMemory();
 	last: WorkSource = { pane: "" };
+	/** The page beside the tasks that was open last: a task opened from it goes back to it. */
+	before: Route | undefined;
 	/** Nothing was open yet: a page opened now came from its address. */
 	fresh = true;
 }
@@ -218,6 +233,8 @@ class WorkMemory {
 export interface WorkVisit {
 	items?: readonly NavItem[];
 	fromHome?: string;
+	/** The page this task was opened from, where that is not the list of tasks. */
+	from?: Route | undefined;
 	memory: WorkMemory;
 	source: WorkSource;
 	shared: boolean;
@@ -225,6 +242,16 @@ export interface WorkVisit {
 }
 export const WorkContext = createContext<WorkVisit | undefined>(undefined);
 export const useWorkVisit = () => useContext(WorkContext);
+
+/** A task goes back to a root, to a conversation that is one, or to a note, but not to a note opened from a task. */
+function opensTasks(route: Route, { source }: WorkVisit): Route | undefined {
+	const { pane, key } = route;
+	if (pane === "room")
+		return key && fixedRoom(store.getState(), key) ? route : undefined;
+	if (!ROOT_PANES.some((root) => root === pane)) return;
+	const loops = source.pane === "tasks" || source.pane === "segment";
+	return key === undefined || (pane === "pocket" && !loops) ? route : undefined;
+}
 
 function openVisit(memory: WorkMemory, route: Route): WorkVisit {
 	if (route.pane === "tasks") {
@@ -242,6 +269,7 @@ function openVisit(memory: WorkMemory, route: Route): WorkVisit {
 					: undefined;
 		return {
 			fromHome,
+			from: route.key === undefined ? undefined : memory.before,
 			memory,
 			source: { pane: "tasks" },
 			shared: false,
@@ -302,6 +330,8 @@ export function useWorkNavigation(
 		if (!visit) return;
 		const { memory, source } = visit;
 		memory.fresh = false;
+		if (route.pane !== "tasks") memory.before = opensTasks(route, visit);
+		else if (route.key === undefined) memory.before = undefined;
 		// The board registers the resolved session in its child layout effect.
 		if (visit.shared || source.pane !== "tasks") memory.last = source;
 		memory.shared = visit.shared;
@@ -312,7 +342,7 @@ export function useWorkNavigation(
 		memory.entries.set(marker, source);
 		if (!prior?.rtWork)
 			window.history.replaceState({ ...prior, rtWork: marker }, "");
-	}, [visit]);
+	}, [visit, route]);
 	// Clear the room composer's non-React cache before another viewer can mount it.
 	useLayoutEffect(() => {
 		if (!owner) return;

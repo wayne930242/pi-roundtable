@@ -4,6 +4,7 @@ import { translate as t } from "./messages.ts";
 import type { PocketBook } from "./pocket-book.ts";
 import type { Paper } from "./pocket-paper.ts";
 import type { TaskView } from "./task-view.ts";
+import { strongest, turnState } from "./task-words.ts";
 import { toast } from "./toast.ts";
 
 /** The colours a paper comes in. */
@@ -89,14 +90,8 @@ export function taskState(
 ): TaskView["state"] {
 	if (task.status !== "open") return task.status;
 	const own = cards.filter((card) => card.taskId === task.id);
-	if (own.some(({ status }) => status === "waiting" || status === "blocked"))
-		return "waiting";
-	if (
-		own.some(({ status }) =>
-			["running", "using-tool", "writing"].includes(status),
-		)
-	)
-		return "working";
+	const now = strongest(own.map(({ status }) => turnState(status)));
+	if (now !== "paused") return now;
 	if (own.length) return "paused";
 	return task.assignee ? "ready" : "unassigned";
 }

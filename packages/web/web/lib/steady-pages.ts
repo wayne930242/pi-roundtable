@@ -57,8 +57,7 @@ export function underRoute(
 	visit: WorkVisit,
 	page: string,
 ): Route {
-	if (page === BOARD)
-		return { pane: route.key && visit.fromHome ? "" : "tasks" };
+	if (page === BOARD) return (route.key && visit.from) || { pane: "tasks" };
 	if (page.startsWith("room:")) return { pane: "tasks" };
 	return routeOf(visit.source);
 }

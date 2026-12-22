@@ -126,17 +126,39 @@ export function useTaskWrites(
 			if (grant.active()) refresh();
 		}
 	}
-	function create(input: TaskCreateInput) {
-		return once("create", async () => {
+	/** Without `then` nothing is opened: the task only stands in the list. */
+	async function make(
+		input: TaskCreateInput,
+		then?: (made: TaskDetailView) => void,
+	) {
+		let made: TaskDetailView | undefined;
+		await once("create", async () => {
 			const result = await grant.access<TaskDetailView>(
 				"tasks",
 				undefined,
 				input,
 			);
 			if (!result.id || !save(result)) return false;
-			select(keyForTask({ taskId: result.id }));
+			made = result;
+			then?.(result);
 			return true;
 		});
+		return made;
+	}
+	const create = async (input: TaskCreateInput) =>
+		!!(await make(input, ({ id }) => select(keyForTask({ taskId: id }))));
+	/** Makes a task and has its knight start on it; `made` hears that it is saved, before the turn ends. */
+	async function begin(
+		input: { title: string; assignee: string },
+		made: () => void,
+	) {
+		const task = await make(input);
+		if (!task) return false;
+		made();
+		const started = await allocate("start", undefined, task);
+		// Not started, it is a task like any other, and its page says what went wrong.
+		if (!started) select(keyForTask({ taskId: task.id }));
+		return true;
 	}
 	function change(input: TaskUpdateInput) {
 		if (!task || input.version !== task.version) return Promise.resolve(false);
@@ -452,6 +474,8 @@ export function useTaskWrites(
 	}
 	return {
 		create,
+		keep: async (input: TaskCreateInput) => !!(await make(input)),
+		begin,
 		direct,
 		handoff,
 		confirmStanding,

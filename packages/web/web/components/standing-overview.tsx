@@ -1,4 +1,10 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useContext,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import type {
 	StandingScheduleReceipt,
 	StandingView,
@@ -6,6 +12,7 @@ import type {
 import { when } from "../lib/format.ts";
 import { installStyle } from "../lib/lazy-style.ts";
 import { plural, translate as t } from "../lib/messages.ts";
+import { UnderHead } from "../lib/page-tab.ts";
 import {
 	confirmedAssignment,
 	useStandingOverview,
@@ -22,12 +29,13 @@ import {
 	CampaignTabs,
 	useKnight,
 } from "./campaign-history.tsx";
-import { HandoffEditor, WorkOrigin } from "./handoff-editor.tsx";
+import { HandoffEditor } from "./handoff-editor.tsx";
 import { Icon } from "./icons.tsx";
 import { StandingProposal } from "./standing-proposal.tsx";
 import { TaskPortrait } from "./task-index.tsx";
 import { StandingBoard } from "./todo-board.tsx";
 import { WebhookButton } from "./webhook-button.tsx";
+import { WorkOrigin } from "./work-origin.tsx";
 
 interface TabProps extends CampaignProps {
 	campaigns: boolean;
@@ -147,6 +155,8 @@ function Timings({
 }
 
 interface Props extends TabProps {
+	/** What else is told of the task, under all this. */
+	children?: ReactNode;
 	retry(): void;
 	onMenu(): void;
 }
@@ -170,11 +180,12 @@ export function OverviewRoute(props: Props & { standing: boolean }) {
 	);
 }
 
-function StandingOverview(props: Props) {
+export function StandingOverview(props: Props) {
 	installStyle("standing-overview", css);
 	const { task, grant, cause, action, campaigns, retry } = props;
 	const { id, version, assignmentVersion } = task;
 	const context = useHandoff();
+	const under = useContext(UnderHead);
 	const knight = useKnight(task.assignee);
 	const board = useWorkVisit()?.memory.board;
 	const { view, total, failed, refresh } = useStandingOverview(
@@ -253,7 +264,7 @@ function StandingOverview(props: Props) {
 	};
 	return (
 		<section className="task-detail standing-overview">
-			<header className="task-toolbar">
+			{!under && (<header className="task-toolbar">
 				{phone && (
 					<>
 						<button
@@ -268,9 +279,9 @@ function StandingOverview(props: Props) {
 					</>
 				)}
 				<CampaignMenu {...props} />
-			</header>
+			</header>)}
 			<div className="task-content" ref={content}>
-				{!phone && heading}
+				{!phone && !under && heading}
 				{campaigns && (
 					<CampaignTabs
 						taskId={id}
@@ -323,7 +334,7 @@ function StandingOverview(props: Props) {
 						</section>
 					)}
 				{changed && <p>{t("The assignment changed after confirmation.")}</p>}
-				{task.sessions.length > 0 && (
+				{!under && task.sessions.length > 0 && (
 					<details className="standing-chats">
 						<summary>{t("Conversations")}</summary>
 						{task.sessions.map((session, i) => (
@@ -353,6 +364,7 @@ function StandingOverview(props: Props) {
 						</button>
 					</div>
 				))}
+				{props.children}
 			</div>
 			{current && controls && (
 				<footer className="standing-footer">
@@ -376,7 +388,7 @@ function StandingOverview(props: Props) {
 							{manage ? t("Done") : t("Manage schedules")}
 						</button>
 					)}
-					{offerStart && (
+					{offerStart && (first || !under) && (
 						<button
 							key={gesture}
 							type="button"

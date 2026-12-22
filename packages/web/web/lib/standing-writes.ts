@@ -21,10 +21,21 @@ interface Actions {
 /** Use the board's locks across route changes. Only a receipt can name the new
  * conversation; a concurrent scheduled dispatch might also have arrived. */
 export function standingWrites(
-	{ grant, task, standingOverview, failed }: ReturnType<typeof useTaskBook>,
+	{
+		grant,
+		task,
+		standingOverview,
+		talk,
+		failed,
+	}: ReturnType<typeof useTaskBook>,
 	{ current, authorized, once, save, select }: Actions,
 ) {
-	if (!standingOverview || failed || !task?.standing || task.status !== "open")
+	if (
+		!(standingOverview || talk) ||
+		failed ||
+		!task?.standing ||
+		task.status !== "open"
+	)
 		return;
 	const { id, version, assignmentVersion } = task;
 	const path = `${taskPath(id)}/standing`;
@@ -64,7 +75,11 @@ export function standingWrites(
 				if (!next || !authorized(targetKey(result.session)) || !save(next))
 					return false;
 				if (result.status === "answered" && visible() && valid())
-					select(campaignKey(id, result.session.conversationId));
+					select(
+						talk
+							? result.session.conversationId
+							: campaignKey(id, result.session.conversationId),
+					);
 				return result.status === "answered" || result.status === "stopped";
 			});
 		},

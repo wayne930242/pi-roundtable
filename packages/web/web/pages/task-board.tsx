@@ -1,4 +1,3 @@
-import { BoardPanes } from "../components/board-panes.tsx";
 import { CampaignPane } from "../components/campaign-pane.tsx";
 import { ClosedChoice } from "../components/campaign-thread.tsx";
 import { OverviewRoute } from "../components/standing-overview.tsx";
@@ -6,7 +5,6 @@ import { standingReview } from "../components/standing-proposal.tsx";
 import { Loading } from "../components/states.tsx";
 import { SwitcherDrawer, useSwitcher } from "../components/switcher.tsx";
 import { TaskActions } from "../components/task-actions.tsx";
-import { boardPlace, TaskColumn } from "../components/task-column.tsx";
 import { TaskTop } from "../components/task-notes.tsx";
 import { TaskRuleSheet } from "../components/task-rule-sheet.tsx";
 import { WorkDetail } from "../components/work-detail.tsx";
@@ -29,35 +27,29 @@ import { segmentKey } from "../lib/work-segment.ts";
 import { installWorkStyle } from "../lib/work-style.ts";
 import css from "../styles/task-board.css" with { type: "text" };
 import handoffCss from "../styles/work-handoff.css" with { type: "text" };
+import { SteadyBoard, type SteadyBoardProps } from "./steady-board.tsx";
 import { TaskWorkspace } from "./task-workspace.tsx";
 
 interface BoardProps {
 	routeKey: string | undefined;
 	rail?: { current: string; close?(then: () => void): void };
 	/** Set by the shell that keeps the board mounted: the list and what is open from it are two panes of it. */
-	steady?: {
-		/** The list is in view. */
-		index: boolean;
-		/** What is open from the list is in view. */
-		detail: boolean;
-		/** The address is one of the board's; else it holds the last one it had. */
-		open: boolean;
-		/** The room that is open beside the list. */
-		room: string | undefined;
-		/** Names the page the address shows. */
-		place: string;
-		/** A new task's form stands in the detail's place. */
-		forming(open: boolean): void;
-	};
+	steady?: SteadyBoardProps;
 }
 
 /** Nothing in the workspace, including pending drafts and dialogs, outlives the socket owner. */
 export default function TaskBoardPage(props: BoardProps) {
 	const owner = useSelector((state) => state.principal?.id);
-	return owner ? (
-		<OwnerBoard key={owner} owner={owner} {...props} />
+	installStyle("task-board", css);
+	installTaskWorkspaceStyle();
+	installWorkStyle();
+	installStyle("work-handoff", handoffCss);
+	const { routeKey, rail, steady } = props;
+	if (!owner) return <Loading />;
+	return steady ? (
+		<SteadyBoard key={owner} owner={owner} address={routeKey} steady={steady} />
 	) : (
-		<Loading />
+		<OwnerBoard key={owner} owner={owner} routeKey={routeKey} rail={rail} />
 	);
 }
 
@@ -65,24 +57,18 @@ function OwnerBoard({
 	owner,
 	routeKey,
 	rail,
-	steady,
-}: BoardProps & { owner: string }) {
-	installStyle("task-board", css);
-	installTaskWorkspaceStyle();
-	installWorkStyle();
-	installStyle("work-handoff", handoffCss);
+}: Omit<BoardProps, "steady"> & { owner: string }) {
 	const { timeZone } = useConfig();
-	const board = useBoard({ owner, routeKey, rail: !!rail, steady });
+	const board = useBoard({ owner, routeKey, rail: !!rail });
 	const { phone, mainLabel, visit, memory, data, segment, campaign } = board;
 	const { book, task, history, selection, denied, grant, cause } = data;
 	const { sheet, setSheet, close, latest, flow, writes, standing } = board;
 	const { supported, suspended, action, segmentRetry, retrySegment } = board;
-	const pages = useWorkPages(data, !!steady);
+	const pages = useWorkPages(data);
 	const switcher = useSwitcher(
 		phone &&
 			!!visit &&
 			!rail &&
-			!steady &&
 			!sheet &&
 			!denied &&
 			!data.checking &&
@@ -101,7 +87,7 @@ function OwnerBoard({
 				});
 		});
 	function open(key: string) {
-		if (rail || key !== routeKey || steady?.open === false)
+		if (rail || key !== routeKey)
 			return go(() => navigate("tasks", key));
 		if (switcher.enabled) switcher.drawer.close();
 		// Picking a restored result may not change the URL. Retry the denied
@@ -113,18 +99,13 @@ function OwnerBoard({
 		else if (history && "error" in history) data.refresh();
 	}
 	if (data.denied) {
-		const refused = (
+		return (
 			<div className="page">
 				<p role="alert">{t("Task unavailable.")}</p>
 				<button type="button" onClick={home}>
 					{t("Back")}
 				</button>
 			</div>
-		);
-		return steady ? (
-			<BoardPanes {...steady} phone={phone} list={refused} open={refused} />
-		) : (
-			refused
 		);
 	}
 	const error = data.failed ? t("Could not load tasks.") : writes.error;
@@ -134,14 +115,13 @@ function OwnerBoard({
 			? `task:${task.id}`
 			: undefined;
 	const create = () => {
-		if (!rail && steady?.open !== false)
-			return go(() => action({ kind: "blank" }));
+		if (!rail) return go(() => action({ kind: "blank" }));
 		go(() => {
 			if (memory) memory.board.create = true;
 			navigate("tasks");
 		});
 	};
-	const index = book && !steady && (
+	const index = book && (
 		<WorkIndex
 			pages={pages}
 			leave={go}
@@ -209,7 +189,6 @@ function OwnerBoard({
 			timeZone,
 			writes.busy,
 			history,
-			!!steady,
 		);
 	const supportsStanding = !!book?.standing;
 	const common = task && { task, grant, cause, action, supportsStanding };
@@ -260,7 +239,7 @@ function OwnerBoard({
 		phone,
 		todos: book.todos === true,
 	};
-	const detail = (
+	return (
 		<>
 			{!grant.connected ? (
 				<p role="status">{t("Reconnecting…")}</p>
@@ -297,7 +276,6 @@ function OwnerBoard({
 						<HandoffContext.Provider value={handoff}>
 							<TaskWorkspace
 								index={index || undefined}
-								alone={!!steady}
 								tabs={overview && <TaskTop {...overview} />}
 								closedFooter={closed && <ClosedChoice {...closed} />}
 								surface={switcher.enabled ? switcher.surface : undefined}
@@ -333,7 +311,7 @@ function OwnerBoard({
 									</div>
 								</SwitcherDrawer>
 							)}
-							{!steady && overlay && chooser}
+							{overlay && chooser}
 						</HandoffContext.Provider>
 					)}
 					{sheet &&
@@ -367,32 +345,5 @@ function OwnerBoard({
 				</>
 			)}
 		</>
-	);
-	if (!steady) return detail;
-	return (
-		<BoardPanes
-			{...steady}
-			phone={phone}
-			list={
-				<>
-					<TaskColumn
-						data={data}
-						running={writes.busy}
-						place={steady.open ? boardPlace(routeKey) : steady.place}
-						selected={steady.open ? selected : undefined}
-						room={steady.room}
-						open={open}
-						create={create}
-						retry={data.refresh}
-					/>
-					{handoff && (
-						<HandoffContext.Provider value={handoff}>
-							{overlay && chooser}
-						</HandoffContext.Provider>
-					)}
-				</>
-			}
-			open={detail}
-		/>
 	);
 }

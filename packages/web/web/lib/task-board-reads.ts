@@ -31,11 +31,13 @@ import {
 	taskPath,
 	visibleTasks,
 } from "./task-board-model.ts";
+import { usePresentSession } from "./task-choice.ts";
 import { type TaskGrant, useGrant } from "./task-grant.ts";
 import { useHistory } from "./task-history-reads.ts";
 import { useTaskOrigins } from "./task-origins.ts";
 import { useRead } from "./task-read.ts";
 import { PrimaryStatus, useTaskStatus } from "./task-status.ts";
+import { useTaskTalk } from "./task-talk.ts";
 import {
 	allowsNewConversation,
 	matchesTarget,
@@ -56,6 +58,8 @@ export function useTaskBook(
 	campaign?: CampaignLink,
 	/** The list it reads. One of the open tasks alone does not hold every task a link can name. */
 	path = listing,
+	/** The steady shell shows a task from its list until the task itself is read; `talk` says its conversation is what is open. */
+	steady?: { talk: boolean },
 ) {
 	const { grant, denied } = useGrant(owner);
 	const board = useWorkVisit()?.memory.board;
@@ -264,6 +268,19 @@ export function useTaskBook(
 		routeKey,
 	);
 	const task = book?.tasks.find((item) => item.id === match?.taskId);
+	// Only the page's head stands on the list's own row, and never one that was refused since.
+	const seen =
+		steady && !match && current && !board?.unavailable.has(`task:${selectedId}`)
+			? selectTask(book?.tasks ?? [], routeKey)
+			: undefined;
+	const glance =
+		task ?? book?.tasks.find((item) => !!seen && item.id === seen.taskId);
+	const talk = !campaign && !!steady?.talk;
+	const present = usePresentSession(
+		steady ? glance : undefined,
+		routeKey,
+		board,
+	);
 	const session = campaign
 		? book?.campaigns
 			? task?.sessions.find(
@@ -275,14 +292,23 @@ export function useTaskBook(
 		: task && match
 			? "conversationId" in match
 				? task.sessions.find((s) => matchesTarget(match, s))
-				: task.sessions.findLast((s) => currentAssignment(task, s))
+				: talk
+					? present
+					: task.sessions.findLast((s) => currentAssignment(task, s))
 			: undefined;
 	const selection = session ? targetOf(session) : match;
 	// The overview is a task destination, not permission to read a chat.
 	const overview = !campaign && routeKey === `task:${task?.id}`;
-	const standingOverview = !!(overview && book?.standing && task?.standing);
-	const chat = standingOverview ? undefined : session;
-	const history = useHistory(grant, cause, chat);
+	const standingOverview =
+		!talk && !!(overview && book?.standing && task?.standing);
+	const chat = standingOverview || (steady && !campaign) ? undefined : session;
+	const forward = useHistory(grant, cause, chat);
+	const said = useTaskTalk(
+		grant,
+		cause,
+		talk ? (session ?? present) : undefined,
+	);
+	const history = talk ? said.history : forward;
 	// A scheduled campaign can own a conversation before the first manual start.
 	// Only pre-campaign hosts still use a conversation link to enter the draft.
 	const draftOverview = !!(
@@ -306,6 +332,10 @@ export function useTaskBook(
 		standingOverview,
 		draftOverview,
 		history,
+		glance,
+		/** The conversation that is open, before the task itself is read too. */
+		present,
+		talk: talk ? said : undefined,
 		detail,
 		cards,
 		save,

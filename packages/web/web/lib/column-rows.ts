@@ -6,6 +6,7 @@ import type {
 } from "../../src/api-types.ts";
 import { sourceRoom, type WaitingEntry } from "./approval-index.ts";
 import type { TaskView } from "./task-view.ts";
+import { type Ask, askOf } from "./task-words.ts";
 import { segmentKey } from "./work-segment.ts";
 
 // What the task column lists, and where each row stands. Everything the lists hold is one row once:
@@ -22,9 +23,6 @@ export type Section = (typeof SECTIONS)[number];
 
 /** How long a conversation without a schedule stays among the recent ones. */
 const RECENT_MS = 30 * 86_400_000;
-
-/** What a row that waits on the person wants of them. */
-type Ask = "answer" | "approval" | "decision";
 
 export type ColumnRow = {
 	key: string;
@@ -100,6 +98,20 @@ function placeOf(
 	return room ? { room } : undefined;
 }
 
+/** Whether a card to approve waits in this very conversation. */
+export const waitsIn = (
+	entries: readonly WaitingEntry[],
+	conversation: string,
+): boolean =>
+	entries.some((entry) => {
+		const place = placeOf(entry);
+		return (
+			place !== undefined &&
+			"conversation" in place &&
+			place.conversation === conversation
+		);
+	});
+
 /** The cards that no row of the column stands for: one of a fixed entry, or of a room not listed here. */
 export function unplaced(
 	entries: readonly WaitingEntry[],
@@ -160,15 +172,13 @@ function taskRow(
 ) {
 	const open = summary.status === "open";
 	const card = open ? waiting.tasks.get(summary.id) : undefined;
-	const ask: Ask | undefined = !open
-		? undefined
-		: card
-			? "approval"
-			: view.state === "waiting"
-				? "answer"
-				: summary.standingDecision
-					? "decision"
-					: undefined;
+	const ask = open
+		? askOf({
+				state: view.state,
+				approval: !!card,
+				decision: summary.standingDecision,
+			})
+		: undefined;
 	const section: Section | undefined = !open
 		? undefined
 		: ask

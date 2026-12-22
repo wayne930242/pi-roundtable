@@ -29,6 +29,19 @@ interface Props {
 	phone?: boolean;
 	menu?: HTMLButtonElement | null;
 }
+/** Whether this host lets the person manage webhooks here. */
+export function useWebhooksOffered(): boolean {
+	const config = useContext(ConfigContext);
+	const scope = useHookScope();
+	return (
+		!!config &&
+		!!scope &&
+		taskWorkspace(config) &&
+		config.panes.includes("webhooks") &&
+		!config.app?.legacyNavigation
+	);
+}
+
 export function useEntryWebhook(
 	key: string,
 	phone: boolean,

@@ -1,5 +1,6 @@
 import type { TaskSummaryView } from "../../src/api-types.ts";
 import { plural, translate as t } from "./messages.ts";
+import { askWords, strongest } from "./task-words.ts";
 import type {
 	TaskConversation,
 	TaskHistory,
@@ -89,7 +90,9 @@ type TaskState =
 export function stateLabel(state: TaskState): string {
 	switch (state) {
 		case "waiting":
-			return t("Waiting for your answer");
+			return askWords("answer");
+		case "failed":
+			return askWords("failed");
 		case "working":
 			return t("In progress");
 		case "paused":
@@ -104,6 +107,10 @@ export function stateLabel(state: TaskState): string {
 			return t("Archived");
 	}
 }
+
+/** The steady shell's word for a state: a task nobody works on now is idle, whoever ended its last turn. */
+export const steadyLabel = (state: TaskState): string =>
+	state === "paused" ? t("Idle") : stateLabel(state);
 
 export const groupLabel = (group: TaskView["group"]) =>
 	({
@@ -142,18 +149,17 @@ export function taskView(
 			previous.push(chat);
 	}
 	const invoked = current.some((c) => c.invoked ?? true);
+	const busiest = strongest(current.map((c) => c.state));
 	const state: TaskState =
 		task.status !== "open"
 			? task.status
-			: current.some((c) => c.state === "waiting")
-				? "waiting"
-				: current.some((c) => c.state === "working")
-					? "working"
-					: invoked
-						? "paused"
-						: task.assignee
-							? "ready"
-							: "unassigned";
+			: busiest !== "paused"
+				? busiest
+				: invoked
+					? "paused"
+					: task.assignee
+						? "ready"
+						: "unassigned";
 	return {
 		task,
 		current,
@@ -164,7 +170,7 @@ export function taskView(
 		group:
 			task.status !== "open"
 				? "past"
-				: state === "waiting" || state === "working"
+				: busiest !== "paused"
 					? "active"
 					: "deferred",
 	};

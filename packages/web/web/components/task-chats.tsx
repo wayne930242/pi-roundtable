@@ -1,5 +1,11 @@
 import { plural, translate as t } from "../lib/messages.ts";
-import { stateLabel, targetKey, targetOf } from "../lib/task-view.ts";
+import { usePane } from "../lib/pane.ts";
+import {
+	stateLabel,
+	steadyLabel,
+	targetKey,
+	targetOf,
+} from "../lib/task-view.ts";
 import type {
 	TaskConversation,
 	TaskWorkspaceProps,
@@ -17,6 +23,7 @@ export function ConversationList({
 	onAction: TaskWorkspaceProps["onAction"];
 	previous: boolean;
 }) {
+	const word = usePane() ? steadyLabel : stateLabel;
 	if (!chats.length) return null;
 	return (
 		<section className="task-chats">
@@ -40,7 +47,7 @@ export function ConversationList({
 							<span className="task-when">
 								{previous
 									? chat.agent.name
-									: stateLabel(
+									: word(
 											chat.invoked === false ? "ready" : chat.state,
 										)}{" "}
 								· {chat.updated}

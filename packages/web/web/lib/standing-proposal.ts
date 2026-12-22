@@ -14,6 +14,7 @@ import { ApiFailure } from "./api.ts";
 import { useCampaignRecord } from "./campaign-history.ts";
 import { campaignKey } from "./campaign-link.ts";
 import { translate as t } from "./messages.ts";
+import { tabKey } from "./page-tab.ts";
 import { currentRoute } from "./router.ts";
 import { invalidateRequest, watchRequest } from "./standing-preflight.ts";
 import {
@@ -72,7 +73,8 @@ function useRequestOrigin(
 		task,
 		raw && offer ? { probe: link.conversationId } : undefined,
 	);
-	if (task && routeKey === `task:${task.id}`) return null;
+	if (task && [`task:${task.id}`, tabKey("about", task.id)].includes(routeKey ?? ""))
+		return null;
 	if (!link) return;
 	// The numbered thread already requires its own exact campaign receipt.
 	if (

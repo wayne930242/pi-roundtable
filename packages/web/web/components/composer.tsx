@@ -25,6 +25,7 @@ import {
 } from "../lib/attach.ts";
 import { draftOf, keepDraft, onDraftInserted } from "../lib/drafts.ts";
 import { size as bytes } from "../lib/format.ts";
+import { useGrowing } from "../lib/growing-box.ts";
 import { composingKey } from "../lib/ime.ts";
 import { hasLeadingAiMention } from "../lib/mention.ts";
 import type { Mentionable } from "../lib/mention-pick.ts";
@@ -142,18 +143,7 @@ export function Composer(props: {
 		element.setSelectionRange(text.length, text.length);
 	}, [text]);
 
-	// Grows with the text up to eight lines, then scrolls. Below the cap it never scrolls: scrollHeight
-	// is a whole number of pixels while the box's padding is not, so a box set to it can be a fraction
-	// short of its text, and a desktop browser that always draws scrollbars would draw one.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: the text is what changes the height
-	useEffect(() => {
-		const element = area.current;
-		if (!element) return;
-		element.style.height = "auto";
-		const full = element.scrollHeight;
-		element.style.height = `${Math.min(full, COMPOSER_MAX_HEIGHT)}px`;
-		element.style.overflowY = full > COMPOSER_MAX_HEIGHT ? "auto" : "hidden";
-	}, [text]);
+	useGrowing(area, text, COMPOSER_MAX_HEIGHT);
 
 	const attach = (list: File[]) => {
 		if (sendingNow.current) return;

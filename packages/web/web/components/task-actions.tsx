@@ -14,7 +14,7 @@ import { NoteFromTask } from "./task-notes.tsx";
 import { holdOpen, TaskRuleSheet } from "./task-rule-sheet.tsx";
 
 interface TaskActionsProps {
-	mode: "menu" | "assign";
+	mode: "menu" | "assign" | "edit" | "progress";
 	promoted?: "complete" | "reopen" | "assign";
 	suspended?: boolean;
 	task: TaskSummaryView;

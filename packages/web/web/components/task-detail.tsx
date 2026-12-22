@@ -7,7 +7,6 @@ import {
 } from "react";
 import { ConfigContext } from "../lib/config.ts";
 import { translate as t } from "../lib/messages.ts";
-import { usePane } from "../lib/pane.ts";
 import { assigned } from "../lib/task-board-model.ts";
 import {
 	canStart,
@@ -27,7 +26,6 @@ import type {
 } from "../lib/task-workspace.ts";
 import { documentOf, useHandoff } from "../lib/work-handoff.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
-import { WorkOrigin } from "./handoff-editor.tsx";
 import { Icon } from "./icons.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
 import { ConversationList } from "./task-chats.tsx";
@@ -42,6 +40,7 @@ import { TaskPortrait } from "./task-index.tsx";
 import { TaskWaiting } from "./task-waiting.tsx";
 import { WebhookButton } from "./webhook-button.tsx";
 import { BranchText, BranchTools } from "./work-branch.tsx";
+import { WorkOrigin } from "./work-origin.tsx";
 
 interface DetailProps
 	extends Pick<
@@ -115,11 +114,11 @@ function TaskMessages({
 	);
 }
 
-function heading(view: TaskView, quick: boolean, steady: boolean) {
+function heading(view: TaskView, quick: boolean) {
 	const { task, current, state, group } = view;
 	const name = task.assignee?.name;
 	return [
-		name && assigned(name, view.invoked || steady),
+		name && assigned(name, view.invoked),
 		group === "deferred" && (!quick || !view.invoked) && groupLabel(group),
 		current.length > 0 && conversationCount(current.length),
 		state === "paused" && current.length > 1
@@ -130,7 +129,7 @@ function heading(view: TaskView, quick: boolean, steady: boolean) {
 		.join(" · ");
 }
 
-function UnsentDocument({ task }: Pick<TaskView, "task">) {
+export function UnsentDocument({ task }: Pick<TaskView, "task">) {
 	const board = useWorkVisit()?.memory.board;
 	const key = `task:${task.id}`;
 	const local = useSyncExternalStore(
@@ -152,7 +151,6 @@ export function TaskDetail(props: DetailProps) {
 	const context = useHandoff();
 	const legacy = useContext(ConfigContext)?.app?.legacyNavigation;
 	const quick = !!context && !legacy;
-	const steady = !!usePane();
 	const [raw, setRaw] = useState(false);
 	if (!view)
 		return (
@@ -301,7 +299,7 @@ export function TaskDetail(props: DetailProps) {
 					<TaskPortrait agent={task.assignee} size={phone ? 44 : 64} />
 					<div>
 						<h2>{view.title}</h2>
-						<span>{heading(view, quick, steady)}</span>
+						<span>{heading(view, quick)}</span>
 					</div>
 					{quick && viewer === "manager" && (
 						<div className="task-next">
