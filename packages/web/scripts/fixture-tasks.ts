@@ -17,7 +17,7 @@ export function fixtureAppearance(): Pick<WebConsoleOptions, "appearance"> {
 		appearance: {
 			...(look && { look }),
 			...(chats && { home: "chats" as const }),
-			...(tasksOn && { openCoordinator: true }),
+			...(tasksOn && { openCoordinator: true, pocket: true }),
 		},
 	};
 }
