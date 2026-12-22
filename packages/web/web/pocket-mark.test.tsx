@@ -307,6 +307,46 @@ test("the start of a thought goes from another page once the whole of it is a no
 	expect(open().jot.text).toBe("");
 });
 
+test("a thought another page took in for a logout goes with the note it became, also where the login stayed", async () => {
+	const { a, b } = shared("Call the mill");
+	b.jot.text = "Buy tea";
+	b.jot.leave();
+	a.jot.text = "Call the mill at noon";
+	a.jot.leave();
+	a.jot.gather();
+	expect(a.jot.text).toBe("Call the mill at noon\nBuy tea");
+	noteJot(a);
+	await until(() => bodies().length === 1, "sent");
+	b.jot.leave();
+	expect(b.jot.text).toBe("");
+	expect(open().jot.text).toBe("");
+});
+
+test("a page that hears late of a note leaves no thought for the next one", async () => {
+	const { a, b } = shared("Call the mill");
+	const c = open();
+	noteJot(b);
+	await until(() => bodies().length === 1, "sent");
+	for (const page of [a, c]) page.jot.leave();
+	expect(c.jot.text).toBe("");
+	expect(open().jot.text).toBe("");
+});
+
+test("the start of a thought goes from another page however long the typing went on", async () => {
+	const a = open(device, 5);
+	a.jot.text = "Call";
+	a.jot.leave();
+	const b = open();
+	for (let word = 1; word <= 40; word += 1) {
+		a.jot.text += ` ${word}`;
+		a.jot.leave();
+	}
+	noteJot(a);
+	await until(() => bodies().length === 1, "sent");
+	b.jot.leave();
+	expect(b.jot.text).toBe("");
+});
+
 test("the same thought written a second time is a second note", async () => {
 	const book = open();
 	for (const count of [1, 2]) {
