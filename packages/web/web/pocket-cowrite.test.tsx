@@ -210,6 +210,53 @@ test("a knight is invited from the note's header, reads this note only while it 
 	expect(looks().at(-1)).toEqual([false, "page-1"]);
 });
 
+test("a knight leaves at once, whatever becomes of the words that wait", async () => {
+	// The words are refused, and so stay on the device.
+	await open(
+		{ body: "First", knight: "scribe" },
+		{
+			answer: async (_path, _query, init) =>
+				init?.method === "PATCH"
+					? Response.json({ error: "Too long." }, { status: 413 })
+					: undefined,
+		},
+	);
+	await write(field(0), "First, refused");
+	await until(() => state() !== "All saved", "the words wait");
+	await settle(900);
+	await f.page.click(await guest());
+	await f.page.click(await button("dialog[open]", "Ask it to leave"));
+	await until(() => note()?.knight === null, "sent away");
+	await until(
+		() => !document.querySelector("dialog[open]"),
+		"the sheet closed",
+	);
+	expect(field(0).value).toBe("First, refused");
+	await f.reset();
+	localStorage.clear();
+
+	// A save hangs on a bad line; its answer still names the knight and comes last.
+	await open({ body: "First", knight: "scribe" });
+	let release = () => {};
+	server.hold = new Promise((done) => {
+		release = done;
+	});
+	await write(field(0), "First, slowly");
+	await until(
+		() => server.writes().some(({ method }) => method === "PATCH"),
+		"the save is on its way",
+	);
+	await f.page.click(await guest());
+	await f.page.click(await button("dialog[open]", "Ask it to leave"));
+	await until(() => note()?.knight === null, "sent away before the save ends");
+	await f.page.act(() => release());
+	await until(() => state() === "All saved", "saved, and alone again");
+	expect(note()?.body).toBe("First, slowly");
+	expect((await guest()).getAttribute("aria-label")).toBe(
+		"Invite a knight to write along",
+	);
+});
+
 test("a note the server does not have is saved before the invitation", async () => {
 	await boot();
 	server.down = true;
