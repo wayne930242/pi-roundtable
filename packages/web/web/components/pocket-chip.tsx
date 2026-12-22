@@ -2,7 +2,7 @@ import { useContext } from "react";
 import type { PocketTask } from "../../src/api-types.ts";
 import { useCharacters } from "../lib/characters.ts";
 import { useCharacterStyle } from "../lib/look.ts";
-import { translate as t } from "../lib/messages.ts";
+import { plural, translate as t } from "../lib/messages.ts";
 import { taskState } from "../lib/pocket-actions.ts";
 import type { Paper } from "../lib/pocket-paper.ts";
 import { hrefFor } from "../lib/router.ts";
@@ -52,6 +52,18 @@ export function TaskChip({ task, link }: { task: PocketTask; link?: boolean }) {
 		<span className="pocket-chip" data-state={state}>
 			{inside}
 		</span>
+	);
+}
+
+/** Who writes along with the person, and what of it waits for an answer. */
+export function KnightWords({ knight, count }: { knight: string; count: number }) {
+	return (
+		<>
+			<Face name={knight} size={20} />
+			{count
+				? plural(count, "{count} suggestion", "{count} suggestions")
+				: t("Writing along")}
+		</>
 	);
 }
 

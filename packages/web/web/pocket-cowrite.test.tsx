@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { PocketNote, PocketSuggestion } from "../src/api-types.ts";
 import { APP_PROTOCOL_VERSION } from "../src/api-types.ts";
+import { ZH_TW } from "../src/i18n/zh-tw.ts";
 import { store } from "./lib/app-store.ts";
 import { frameListeners } from "./lib/frame-taps.ts";
 import { type PocketServer, pocketServer, uuid } from "./pocket-fixture.ts";
@@ -391,7 +392,7 @@ test("a suggestion that arrives leaves the caret, a selection and a composed wor
 	expect([node.selectionStart, node.selectionEnd]).toEqual([1, 11]);
 	await f.page.act(() => {
 		node.setSelectionRange(1, 1);
-		node.dispatchEvent(new Event("select", { bubbles: true }));
+		document.dispatchEvent(new Event("selectionchange"));
 	});
 	await until(() => cards().length === 1, "shown once nothing is selected");
 	expect(node.value).toBe("One\nTwo");
@@ -413,16 +414,16 @@ test("a suggestion that arrives leaves the caret, a selection and a composed wor
 	expect(cards()).toEqual([]);
 	expect(node.value).toBe("One\nTwo\nTㄋㄧhree");
 	await f.page.act(() => {
-		node.value = "One\nTwo\nT你hree";
+		node.value = "One\nTwo\nT\u4f60hree";
 		node.setSelectionRange(10, 10);
 		node.dispatchEvent(
-			new CompositionEvent("compositionend", { bubbles: true, data: "你" }),
+			new CompositionEvent("compositionend", { bubbles: true, data: "\u4f60" }),
 		);
 	});
-	expect(sheet()).toEqual(["One\nTwo", "< and a half>", "T你hree"]);
+	expect(sheet()).toEqual(["One\nTwo", "< and a half>", "T\u4f60hree"]);
 	expect(document.activeElement).toBe(node);
 	expect(node.selectionStart).toBe(2);
-	await until(() => note()?.body === "One\nTwo\nT你hree", "saved");
+	await until(() => note()?.body === "One\nTwo\nT\u4f60hree", "saved");
 });
 
 test("while words wait to be saved a suggestion follows its paragraph, and goes when that one is edited", async () => {
@@ -452,7 +453,7 @@ test("taking a suggestion saves the waiting words first, then changes the one pa
 	await write(field(1), "Three and more");
 	const before = server.writes().length;
 	await f.page.click(await button(".pocket-suggestion", "Use this"));
-	await f.shown(".toast", "Used");
+	await f.shown(".toast", "Suggestion used");
 	const steps = server
 		.writes()
 		.slice(before)
@@ -479,7 +480,7 @@ test("undo leaves a paragraph that was written on since", async () => {
 		suggestions: [suggest(1, "Two", "Two and a half")],
 	});
 	await f.page.click(await button(".pocket-suggestion", "Use this"));
-	await f.shown(".toast", "Used");
+	await f.shown(".toast", "Suggestion used");
 	await write(field(0), "One\nTwo and a half, or three");
 	await f.page.click(await button(".toast", "Undo"));
 	await f.shown(".toast", "was changed again");
@@ -609,38 +610,37 @@ test("a note that opens drawn says that suggestions wait, and shows them where i
 	expect(sheet()).toEqual(["Plan", "<The plan>", body.slice(5)]);
 });
 
-test("in zh-TW the whole exchange is worded as the design words it", async () => {
+test("in zh-TW the whole exchange is worded by the catalog", async () => {
+	const said = (key: string) => (ZH_TW[key] ?? "").replace("{name}", "Desk");
 	await open(
 		{
-			body: "讓舊船長再出現一次。",
-			knight: "scribe",
-			suggestions: [
-				suggest(0, "讓舊船長再出現一次。", "讓舊船長回來。", "比較短。"),
-			],
+			body: "One",
+			knight: "desk",
+			suggestions: [suggest(0, "One", "Number one")],
 		},
 		{ settings: { ...pocketConfig, locale: "zh-TW" } },
 	);
-	expect((await guest()).getAttribute("aria-label")).toBe(
-		"Blue pencil正在共筆",
-	);
-	expect(state()).toBe("Blue pencil也看得到這則");
-	const card = await f.shown(".pocket-suggestion", "Blue pencil建議改成");
-	expect([...card.querySelectorAll("button")].map((one) => one.textContent)).toEqual(
-		["採用", "不用"],
-	);
+	const label = async () => (await guest()).getAttribute("aria-label");
+	expect(await label()).toBe(said("{name} is writing along"));
+	expect(state()).toBe(said("{name} can see this note too"));
+	const card = await f.shown(".pocket-suggestion", said("{name} suggests"));
+	expect(
+		[...card.querySelectorAll("button")].map((one) => one.textContent),
+	).toEqual([said("Use this"), said("No thanks")]);
 	await f.page.click(await guest());
-	const there = await f.shown("dialog[open]", "Blue pencil正在共筆");
-	expect(there.textContent).toContain(
-		"你的筆記裡，它只讀得到這一則。每次你打開，它會接著看，有想法就提建議，你按「採用」才會改。",
+	await f.shown("dialog[open]", said("{name} is writing along"));
+	await button("dialog[open]", said("Keep writing together"));
+	await f.page.click(await button("dialog[open]", said("Ask it to leave")));
+	await f.shown(
+		".toast",
+		said("{name} left and can no longer read this note"),
 	);
-	await button("dialog[open]", "繼續共筆");
-	await f.page.click(await button("dialog[open]", "請它離開"));
-	await f.shown(".toast", "Blue pencil已離開，讀不到這則筆記了");
 	await until(() => !document.querySelector("dialog[open]"), "the sheet closed");
-	expect((await guest()).getAttribute("aria-label")).toBe("邀請騎士共筆");
+	expect(await label()).toBe(said("Invite a knight to write along"));
 	await f.page.click(await guest());
-	const invitation = await f.shown("dialog[open]", "邀請騎士共筆");
-	expect(invitation.textContent).toContain(
-		"你的筆記裡，它只讀得到這一則。它只提建議，不會自己改內容。一則筆記一次請一位。",
+	const sheet = await f.shown(
+		"dialog[open]",
+		said("Invite a knight to write along"),
 	);
+	expect(sheet.textContent).not.toMatch(/knight|note/i);
 });

@@ -19,6 +19,9 @@ export type Block =
 const CHECK = /^(\s*(?:[-*+]|\d{1,9}[.)])\s+)\[([ xX])\](\s)/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
+/** What stands before the text of a list's item with a box; nothing for any other line. */
+export const itemLead = (line: string): string => CHECK.exec(line)?.[0] ?? "";
+
 const bare = (line: string) => (line.endsWith("\r") ? line.slice(0, -1) : line);
 /** What a text field makes of line ends. */
 const shown = (raw: string) => raw.replace(/\r\n?/g, "\n");

@@ -50,6 +50,7 @@ export function reduce(state: RoomsState, action: Action): RoomsState {
 				},
 				limits: action.uploads,
 				connects: state.connects + 1,
+				page: action.page,
 				gate: action.gate ?? [],
 				cardOrder: prior.cardOrder.filter((id) => !gone.has(id)),
 				cards: Object.fromEntries(

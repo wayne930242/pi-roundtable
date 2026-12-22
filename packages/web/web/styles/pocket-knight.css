@@ -1,0 +1,138 @@
+/*
+ * A knight beside a note: its face in the header, the sheet that asks it there, and its suggestions
+ * between the paragraphs. The colours of a paper are pocket.css's.
+ */
+
+.pocket-guest .av-host {
+	border-radius: 50%;
+	box-shadow: 0 0 0 2px var(--gold, var(--accent));
+}
+
+/* What the knight does is a sentence, which a phone's header has two lines for. */
+.pocket-state[data-knight] {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	line-clamp: 2;
+	line-height: 1.35;
+	white-space: normal;
+}
+
+/* ── The sheet ─────────────────────────────────────────────────────────────────────────────────── */
+
+.pocket-invite > p {
+	margin: 0 0 14px;
+	color: var(--muted);
+	line-height: 1.6;
+}
+
+.pocket-invite > p[role="alert"] {
+	color: var(--text);
+}
+
+.pocket-invite [aria-disabled],
+.pocket-answers [aria-disabled] {
+	opacity: 0.6;
+}
+
+@media (min-width: 1024px) {
+	.pocket-invite .pocket-knights {
+		flex-wrap: wrap;
+	}
+}
+
+/* ── A suggestion ──────────────────────────────────────────────────────────────────────────────── */
+
+/* Cards come and go above what is being read; lib/pocket-cards.ts holds the text still, and a browser that did so too would move it twice. */
+.pocket-text {
+	overflow-anchor: none;
+}
+
+/* Padding and no margin, so its height is all the room it takes. */
+.pocket-suggested {
+	padding: 8px 0 12px;
+}
+
+.pocket-suggestion {
+	padding: 11px 13px 12px;
+	border-radius: 10px;
+	background: #fffdf6;
+	box-shadow: 0 1px 0 rgb(0 0 0 / 0.1);
+	font-size: 0.9375rem;
+	line-height: 1.6;
+}
+
+.pocket-suggestion[data-enters] {
+	animation: pocket-suggested 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes pocket-suggested {
+	from {
+		opacity: 0;
+		transform: translate3d(0, -8px, 0);
+	}
+}
+
+.pocket-suggestion header {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	margin-bottom: 5px;
+	font-size: 0.8125rem;
+}
+
+.pocket-suggestion p {
+	margin: 0;
+}
+
+.pocket-change {
+	white-space: pre-wrap;
+}
+
+.pocket-change del {
+	color: #6a665a;
+	text-decoration: line-through;
+}
+
+.pocket-change ins {
+	padding: 1px 0;
+	border-radius: 3px;
+	background: #cfe3c4;
+	text-decoration: none;
+	-webkit-box-decoration-break: clone;
+	box-decoration-break: clone;
+}
+
+.pocket-suggestion .pocket-reason {
+	margin: 4px 0 9px;
+	color: #5d5a4c;
+	font-size: 0.8125rem;
+}
+
+.pocket-suggestion .pocket-answers {
+	display: flex;
+	gap: 8px;
+}
+
+.pocket-answers button,
+.pocket-answers button:hover:not(:disabled) {
+	min-height: var(--touch);
+	border: 0;
+	background: #2a3763;
+	color: #fff;
+}
+
+.pocket-answers button.secondary,
+.pocket-answers button.secondary:hover:not(:disabled) {
+	background: #e6e1cf;
+	color: #23221c;
+}
+
+/* What waits in the written view, as the drawn view tells it. */
+button.pocket-chip,
+button.pocket-chip:hover:not(:disabled) {
+	border: 0;
+	background: var(--surface-2);
+	color: var(--text);
+	font-weight: 400;
+}

@@ -263,4 +263,22 @@ describe("choosing the catalog by locale", () => {
 		}))
 			expect({ key, wording: ZH_TW[key] }).toEqual({ key, wording });
 	});
+
+	test("writing a note with a knight is worded as the design words it", () => {
+		for (const [key, wording] of Object.entries({
+			"Invite a knight to write along": "邀請騎士共筆",
+			"{name} is writing along": "{name}正在共筆",
+			"Keep writing together": "繼續共筆",
+			"Writing along": "共筆中",
+			"{count} suggestions": "{count} 則建議",
+			"{name} suggests": "{name}建議改成",
+			"Use this": "採用",
+			"No thanks": "不用",
+			"Ask it to leave": "請它離開",
+			"Suggestion used": "已採用",
+			"Waiting for you to pause": "等你停筆",
+			"{name} is thinking": "{name}正在想",
+		}))
+			expect({ key, wording: ZH_TW[key] }).toEqual({ key, wording });
+	});
 });

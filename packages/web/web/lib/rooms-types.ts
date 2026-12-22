@@ -133,6 +133,8 @@ export interface RoomsState {
 	connectorSources: number;
 	/** Counts `ready` frames: a room's latest page is fetched again when it moves. */
 	connects: number;
+	/** The open connection's own name, by which this page says what note it has open. */
+	page?: string | undefined;
 	/** The last refusal that belongs to no send, to be shown once. */
 	refusal: RefusalCode | undefined;
 	/** The socket was closed because the person is no longer admitted. */

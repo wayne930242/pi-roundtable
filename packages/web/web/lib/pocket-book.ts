@@ -20,29 +20,22 @@ import {
 	type Entry,
 	entry,
 	fits,
+	type Listing,
+	listed,
 	type Paper,
 	paperOf,
 	stamp,
 	type View,
 } from "./pocket-paper.ts";
-import { PocketServer } from "./pocket-server.ts";
+import { type Answer, OutOfReach, PocketServer } from "./pocket-server.ts";
 
 // The notebook of one login: what the page shows is what the person wrote, at once, and the server
 // follows. Whatever the server is not known to have is also kept on the device (`pocket-device.ts`);
 // what each side has, and which request comes next, is `pocket-held.ts`; what a view draws of it is
 // `pocket-paper.ts`.
 
-interface Listing {
-	view: View;
-	state: "loading" | "ready" | "failed";
-	next: string | null;
-	running?: Promise<void> | undefined;
-}
-
 const MOST_IDS = 100;
 const SLOWEST_RETRY = 60_000;
-const listed = ({ archived = false, q = "" }: View) =>
-	`${archived ? 1 : 0}${q.trim().toLowerCase()}`;
 
 export class PocketBook {
 	readonly owner: string;
@@ -51,7 +44,8 @@ export class PocketBook {
 	/** What is typed and not a note yet: it stays while the box it stands in comes and goes. */
 	jot = "";
 	readonly #device: DeviceNotes<Held>;
-	readonly #server: PocketServer;
+	/** Its requests, in the name of the notebook's login. */
+	readonly server: PocketServer;
 	readonly #entries = new Map<string, Entry>();
 	readonly #listings = new Map<string, Listing>();
 	readonly #listeners = new Set<() => void>();
@@ -73,7 +67,7 @@ export class PocketBook {
 		this.#retry = options.retry ?? 3000;
 		this.#delay = this.#retry;
 		this.#device = new DeviceNotes(options.owner, options.storage);
-		this.#server = new PocketServer(options.owner);
+		this.server = new PocketServer(options.owner);
 		for (const held of this.#device.all())
 			this.#entries.set(held.id, { ...entry(held), failed: true });
 	}
@@ -131,7 +125,7 @@ export class PocketBook {
 			...(view.q?.trim() && { q: view.q.trim() }),
 			...(cursor && { cursor }),
 		});
-		listing.running = this.#server
+		listing.running = this.server
 			.read(query)
 			.then((page) => {
 				const last = page.notes.at(-1);
@@ -162,7 +156,7 @@ export class PocketBook {
 	async refresh(ids: readonly string[] = [...this.#entries.keys()]) {
 		for (let at = 0; at < ids.length; at += MOST_IDS) {
 			const some = ids.slice(at, at + MOST_IDS).join(",");
-			const page = await this.#server.read(
+			const page = await this.server.read(
 				new URLSearchParams({ ids: some, limit: String(MOST_IDS) }),
 			);
 			for (const note of page.notes) this.#take(note);
@@ -240,6 +234,59 @@ export class PocketBook {
 				this.#now(one);
 	}
 
+	/**
+	 * Asks the server to change a note in another way than by its words, such as whose knight reads
+	 * it. The words go first, and nothing else of the note is on its way meanwhile; the note that
+	 * comes back is taken in, also when the change was refused for it.
+	 */
+	async ask(
+		id: string,
+		method: string,
+		path: string,
+		body?: (note: PocketNote) => object,
+	): Promise<Answer> {
+		const found = this.#entries.get(id);
+		if (found) {
+			do await this.#now(found);
+			while ((found.running || found.timer) && !found.failed);
+			if (found.failed && pending(found.held)) throw new OutOfReach();
+		}
+		const { one, base } = await this.#sent(id);
+		let answer: Answer | undefined;
+		let problem: unknown;
+		await this.#run(one, async () => {
+			try {
+				answer = await this.server.change(`${id}/${path}`, method, body?.(base));
+				this.#answered(one, answer.note);
+			} catch (error) {
+				problem = error;
+			}
+		});
+		if (answer) return answer;
+		throw problem instanceof ApiFailure ? problem : new OutOfReach();
+	}
+
+	/** Takes a suggestion off the note at once; `putBack` when its answer did not arrive. */
+	answer(id: string, suggestion: string, putBack = false): void {
+		const found = this.#entries.get(id);
+		if (!found) return;
+		if (putBack) found.answered.delete(suggestion);
+		else found.answered.add(suggestion);
+		this.#changed(found);
+	}
+
+	/** How many notes the server is not known to have, those another page of this device keeps included. */
+	unsent(): number {
+		const waiting = [...this.#entries.values()]
+			.filter((one) => pending(one.held))
+			.map((one) => one.held.id);
+		return new Set([...waiting, ...this.#device.ids()]).size;
+	}
+	/** Whether something is on its way to the server now. */
+	get sending(): boolean {
+		return [...this.#entries.values()].some((one) => one.running);
+	}
+
 	/** Reads the walls that could not be read, and sends what waits, oldest first, so the notes keep
 	 * the order they were written in. */
 	wake(): void {
@@ -270,21 +317,26 @@ export class PocketBook {
 		if (this.#listings.has(listed({}))) this.load();
 	}
 
+	/** A note the server has: one it does not know yet is sent first. */
+	async #sent(id: string): Promise<{ one: Entry; base: PocketNote }> {
+		const one = this.#entries.get(id);
+		if (!one) throw new Error(t("The note is not here."));
+		if (!one.held.base) await this.#now(one);
+		const { base } = one.held;
+		if (base) return { one, base };
+		throw new Error(t("The note is still waiting to be sent. Try again."));
+	}
 	/** Makes a task of the note. The same `requestId` never makes a second one. */
 	async makeTask(
 		id: string,
 		input: Omit<PocketTaskInput, "description">,
 	): Promise<PocketTask> {
-		const found = this.#entries.get(id);
-		if (!found) throw new Error(t("The note is not here."));
-		if (!found.held.base) await this.#now(found);
-		if (!found.held.base)
-			throw new Error(t("The note is still waiting to be sent. Try again."));
-		const receipt = await this.#server.ask<PocketTaskReceipt>(
+		const { one } = await this.#sent(id);
+		const receipt = await this.server.ask<PocketTaskReceipt>(
 			`pocket/${id}/task`,
 			{
 				method: "POST",
-				body: { ...input, description: found.held.words.body },
+				body: { ...input, description: one.held.words.body },
 			},
 		);
 		this.#take(receipt.note);
@@ -292,7 +344,7 @@ export class PocketBook {
 		return receipt.task;
 	}
 	async fromTask(input: PocketFromTaskInput): Promise<string> {
-		const note = await this.#server.ask<PocketNote>("pocket/from-task", {
+		const note = await this.server.ask<PocketNote>("pocket/from-task", {
 			method: "POST",
 			body: input,
 		});
@@ -302,7 +354,7 @@ export class PocketBook {
 	}
 	/** Reads the notes a task belongs to, which `notesOf` then names. */
 	async aboutTask(task: string): Promise<void> {
-		const page = await this.#server.read(new URLSearchParams({ task }));
+		const page = await this.server.read(new URLSearchParams({ task }));
 		for (const note of page.notes) this.#take(note);
 		this.#changed();
 	}
@@ -375,15 +427,20 @@ export class PocketBook {
 		clearTimeout(one.timer);
 		one.timer = undefined;
 		one.due = true;
-		one.running ??= this.#send(one).finally(() => {
-			one.running = undefined;
-			const { later } = one;
-			if (!later || one.composing || this.#closed) return;
-			one.later = undefined;
-			this.#take(later);
-		});
-		await one.running;
+		await (one.running ?? this.#run(one, () => this.#send(one)));
 		return !one.failed;
+	}
+	/** One request about a note at a time; what arrived or was asked for meanwhile comes after it. */
+	#run(one: Entry, job: () => Promise<void>): Promise<void> {
+		one.running = job().finally(() => {
+			one.running = undefined;
+			if (one.composing || this.#closed) return;
+			const { later } = one;
+			one.later = undefined;
+			if (later) this.#take(later);
+			if (one.due && !one.timer && !one.running) this.#now(one);
+		});
+		return one.running;
 	}
 	async #send(one: Entry): Promise<void> {
 		const { held } = one;
@@ -399,7 +456,7 @@ export class PocketBook {
 					this.#device.keep(held);
 				}
 				try {
-					this.#answered(one, await this.#server.send(held.id, step));
+					this.#answered(one, await this.server.send(held.id, step));
 				} catch (error) {
 					if (this.#closed) return;
 					this.#failed(one, error);
