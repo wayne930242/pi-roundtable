@@ -25,7 +25,6 @@ import {
 	segmentKey,
 	segmentRead,
 } from "../lib/work-segment.ts";
-import { PANE_LABELS } from "../pages/more.tsx";
 import { Character } from "./character.tsx";
 import { Icon } from "./icons.tsx";
 
@@ -254,7 +253,7 @@ export function WorkBack({ board, fresh }: { board: boolean; fresh: boolean }) {
 		board || (source?.pane === "tasks" && !source.taskId)
 			? { label: t("Task board"), href: hrefFor("tasks") }
 			: source?.pane === "more"
-				? { label: t(PANE_LABELS.more), href: workHref(source) }
+				? { label: t("More"), href: workHref(source) }
 				: (task ??
 					direct ?? {
 						label: room?.displayName || room?.name || t("Home"),
