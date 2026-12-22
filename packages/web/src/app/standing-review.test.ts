@@ -83,7 +83,7 @@ describeDb("standing review through the coordinator room and owner API", () => {
 			tab.close();
 		}
 	}
-	async function marker(id: string, pending: boolean) {
+	async function marker(id: string, pending: boolean, drafted = false) {
 		const detail = await read<unknown>(`tasks/${id}`);
 		const boards = await Promise.all([
 			read<TasksView>("tasks"),
@@ -96,6 +96,8 @@ describeDb("standing review through the coordinator room and owner API", () => {
 			expect(row).toBeDefined();
 			if (pending) expect(row).toHaveProperty("standingPending", true);
 			else expect(row).not.toHaveProperty("standingPending");
+			if (drafted) expect(row).toHaveProperty("standingDecision", true);
+			else expect(row).not.toHaveProperty("standingDecision");
 			expect(JSON.stringify(row)).not.toContain(draft.duplicateCheck);
 		}
 	}
@@ -201,11 +203,12 @@ describeDb("standing review through the coordinator room and owner API", () => {
 			requests: [reviewed],
 			more: false,
 		});
-		await marker(task.id, true);
+		await marker(task.id, true, true);
 		expect(await app.book.standingSchedules?.(task.id)).toEqual([]);
 		expect(await app.book.get(task.id)).toEqual({
 			...task,
 			standingPending: true,
+			standingDecision: true,
 		});
 		const confirm = {
 			version: 2,

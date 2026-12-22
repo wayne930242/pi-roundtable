@@ -67,7 +67,8 @@ export interface WorkResumeReceipt extends ArchivedSegment {
 	message: number;
 }
 
-/** GET tasks/sources?query=…&limit=… */
+/** GET tasks/sources?query=…&limit=…. With `current=1` only the segment each open room
+ * continues now: no earlier segments, and no closed or dismissed threads. */
 export interface WorkSourcesView {
 	entries: WorkSourceEntry[];
 	more: boolean;

@@ -61,6 +61,7 @@ function summary(task: TaskSummary, work?: TaskWorkView): TaskSummaryView {
 		description: task.description,
 		status: task.status,
 		...(task.standingPending && { standingPending: true as const }),
+		...(task.standingDecision && { standingDecision: true as const }),
 		...(task.standing && {
 			standing: true as const,
 			...(task.standingReview && { standingReview: task.standingReview }),

@@ -56,13 +56,17 @@ export class SearchSnapshots {
 
 	async open<T extends SegmentRoom>(
 		sql: SQL,
-		{ query, before, cursor }: Search,
+		{ query, before, cursor, current }: Search,
 		admission: Authenticated,
 		grant: Grant<T>,
 	) {
 		// Numeric before is a live search. It cannot acquire a snapshot mid-walk.
 		if (before !== undefined) return { rooms: await grant(), before };
-		const context = searchContext(admission, query);
+		// A query never holds NUL, so a cursor of one filter cannot continue the other.
+		const context = searchContext(
+			admission,
+			current ? `${query}\0current` : query,
+		);
 		const position =
 			cursor === null ? undefined : this.#cursors.read(context, cursor);
 		const saved = position && this.read(position.snapshot);

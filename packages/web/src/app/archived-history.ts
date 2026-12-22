@@ -41,12 +41,13 @@ export function segmentParameters(
 	request: Request,
 	room?: string,
 	invalid = () => bad("Invalid archive request."),
+	filters: readonly "current"[] = [],
 ): Search | (Selection & { room: string }) {
 	const params = new URL(request.url).searchParams;
 	const allowed =
 		room !== undefined
 			? ["generation", "segment", "message", "before", "after", "limit"]
-			: ["query", "before", "cursor", "limit"];
+			: ["query", "before", "cursor", "limit", ...filters];
 	for (const key of params.keys()) {
 		if (!allowed.includes(key) || params.getAll(key).length !== 1)
 			throw invalid();
@@ -65,7 +66,15 @@ export function segmentParameters(
 		if (query.length > 1000 || query.includes("\0")) throw invalid();
 		const cursor = params.get("cursor");
 		if (cursor !== null && (!cursor || params.has("before"))) throw invalid();
-		return { query, before: id("before"), cursor, limit };
+		const current = params.get("current");
+		if (current !== null && current !== "1") throw invalid();
+		return {
+			query,
+			before: id("before"),
+			cursor,
+			limit,
+			...(current && { current: true as const }),
+		};
 	}
 	const generation = params.get("generation");
 	const segment = id("segment");

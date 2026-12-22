@@ -384,6 +384,47 @@ describeDb("paging a live source search", () => {
 			expect(ids(await search(`${work}?query=${noise}`))).toEqual([]);
 	});
 
+	test("current=1 lists the segment each open room continues, and only its own cursor continues it", async () => {
+		const query = "continues";
+		const url = `${work}?query=${query}&limit=1`;
+		const restart = (name: string) =>
+			app.log.append({
+				room: key(name),
+				author: "App",
+				kind: "system",
+				text: START_OVER_TEXT,
+			});
+		await append(key(active[1]), query);
+		await restart(active[1]);
+		const later = await append(key(active[1]), query);
+		// Started over and not used since: no segment of it continues.
+		await append(key(active[2]), query);
+		await restart(active[2]);
+		const threads = new WebThreads(app.sql);
+		const open = await threads.open(key(active[0]), "Open work");
+		const running = await append(channelKey(surface, open.id), query);
+		const ended = await threads.open(key(active[0]), "Ended work");
+		await append(channelKey(surface, ended.id), query);
+		await app.sql`UPDATE web_threads SET open=false WHERE id=${ended.id}`;
+		expect(ids(await search(`${work}?query=${query}`))).toHaveLength(5);
+		const first = await search(`${url}&current=1`);
+		expect(ids(first)).toEqual([running.id]);
+		const next = continuation(first);
+		const second = await search(`${url}&current=1&${next}`);
+		expect(ids(second)).toEqual([later.id]);
+		expect(second.more).toBe(false);
+		await denied(`${url}&${next}`);
+		const plain = continuation(await search(url));
+		await denied(`${url}&current=1&${plain}`);
+		for (const wrong of [
+			`${url}&current=0`,
+			`${url}&current=`,
+			`${archive}?current=1`,
+			`tasks/receivers?current=1`,
+		])
+			await denied(wrong);
+	});
+
 	test("bad work list and detail parameters report a task error, not an archive error", async () => {
 		for (const path of [
 			work,

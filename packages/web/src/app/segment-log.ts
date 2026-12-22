@@ -41,6 +41,8 @@ interface Hit {
 
 export interface Search {
 	query: string;
+	/** Only the segment a room continues now, one for each room. */
+	current?: true;
 	before: number | undefined;
 	cursor: string | null;
 	limit: number;
@@ -99,7 +101,8 @@ export class SegmentLog {
 			JOIN web_room_history m ON m.room = a.room AND m.created_at >= a.born
 			${visible ? this.#membership(visible) : this.sql``}
 		), divided AS (
-			SELECT *, count(*) FILTER (WHERE divider) OVER (PARTITION BY room ORDER BY id) AS part
+			SELECT *, count(*) FILTER (WHERE divider) OVER (PARTITION BY room ORDER BY id) AS part,
+				count(*) FILTER (WHERE divider) OVER (PARTITION BY room) AS parts
 			FROM marked
 		), segments AS (
 			SELECT *, min(id) OVER same AS segment, max(id) OVER same AS last_id
@@ -161,10 +164,12 @@ export class SegmentLog {
 		) END`;
 	}
 
+	/** `open` leaves rooms out of a search for current segments; the grant still covers them. */
 	async read<T extends SegmentRoom>(
 		input: Search | (Selection & { room: string }),
 		admission: Authenticated,
 		grant: Grant<T>,
+		open: (room: T) => boolean = () => true,
 	) {
 		if ("room" in input) {
 			const rooms = await grant();
@@ -172,16 +177,18 @@ export class SegmentLog {
 			if (!source) throw notFound();
 			return { rooms, result: await this.page(source, input) };
 		}
-		const { query, limit } = input;
+		const { query, limit, current } = input;
 		const walk = await this.#snapshots.open(this.sql, input, admission, grant);
 		const { rooms, before } = walk;
+		const searched = [...rooms.values()].filter((one) => !current || open(one));
 		// Sequence reservations need not have an xid, and delivery updates change xmin.
 		// Pin the visible ids (including dividers) in the same statement as the hits.
 		const visibility =
 			before === undefined ? this.#visibility(limit) : this.sql`NULL`;
 		const rows: Hit[] = await this.sql`
-			${this.#segments([...rooms.values()], walk.visible)}, hits AS (
+			${this.#segments(searched, walk.visible)}, hits AS (
 				SELECT *, strpos(lower(text), lower(${query})) AS pos FROM segments
+				${current ? this.sql`WHERE part = parts` : this.sql``}
 			), newest AS (
 				SELECT DISTINCT ON (segment) room, segment, id, created_at,
 					substr(text, greatest(1, pos - 60), 240) AS preview
