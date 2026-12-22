@@ -8,7 +8,8 @@ import { ServiceRegistry } from "../../registry/services.ts";
 import { describeDb } from "../../testing/database.ts";
 import { exitedChild } from "../../testing/fixtures/task-runner.ts";
 import { testHost } from "../../testing/test-host.ts";
-import type { LedgerTask, TaskLedgerView, TaskStatusCard } from "./ledger.ts";
+import type { LedgerTask, TaskLedgerView } from "./ledger.ts";
+import type { TaskStatusCard } from "./ledger-status.ts";
 import { statusFlow } from "./status-flow.ts";
 import { project } from "./status-store.ts";
 

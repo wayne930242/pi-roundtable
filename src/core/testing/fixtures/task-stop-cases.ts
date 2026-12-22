@@ -5,7 +5,7 @@ import type {
 	HistoryHost,
 } from "../../agents/task-run-history.test.ts";
 import type { TurnRequest } from "../../domain/ports.ts";
-import type { TaskStatusCard } from "../../modules/task-ledger/ledger.ts";
+import type { TaskStatusCard } from "../../modules/task-ledger/ledger-status.ts";
 import { FakeRunner } from "../fake-runner.ts";
 import type { RunnerHostOptions, runnerHost } from "./runner-host.ts";
 

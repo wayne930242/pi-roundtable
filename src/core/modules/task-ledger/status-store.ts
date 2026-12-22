@@ -1,10 +1,8 @@
 import type { TransactionSQL } from "bun";
 import type { Actor, Book } from "./access.ts";
-import {
-	type TaskFailure,
-	TaskLedgerError,
-	type TaskStatusCard,
-} from "./ledger.ts";
+import { TaskLedgerError } from "./ledger.ts";
+import type { TaskFailure } from "./ledger-history.ts";
+import type { TaskStatusCard } from "./ledger-status.ts";
 import { visible } from "./reads.ts";
 import { runnerScope } from "./runner.ts";
 import {

@@ -1,19 +1,11 @@
 import type { TransactionSQL } from "bun";
 import type { ReplyFile } from "../../domain/conversation.ts";
 import type { StandingRecurrence } from "../schedules/recurrence.ts";
-import type { TaskHistoryPage, TaskHistoryRange } from "./ledger-history.ts";
 import type { TaskChange } from "./ledger-port.ts";
 import type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
 import type { LedgerTask, TaskSession, TaskSummary } from "./ledger-tasks.ts";
 
 export { TaskLedgerError } from "./ledger-error.ts";
-export type { TaskHistoryPage, TaskHistoryRange } from "./ledger-history.ts";
-export type { TaskChange, TaskLedger } from "./ledger-port.ts";
-export type {
-	TaskFailure,
-	TaskRunLease,
-	TaskStatusCard,
-} from "./ledger-status.ts";
 export type { LedgerTask, TaskSession, TaskSummary } from "./ledger-tasks.ts";
 /** Recheck the authenticated owner's team and principal on every operation. */ export interface TaskLedgerView {
 	/** Draft: work: {}. After insert, checkSource receives the transaction and new task ID
@@ -410,12 +402,9 @@ export type { LedgerTask, TaskSession, TaskSummary } from "./ledger-tasks.ts";
 		} & ({ more: true; cursor: string } | { more: false; cursor?: never })
 	>;
 	/** Managers only. Unfinished standing work even between campaigns. */
-	listStandingTodosPage?(filter: {
-		taskId: string;
-		query?: string;
-		limit: number;
-		cursor?: string;
-	}): ReturnType<NonNullable<TaskLedgerView["listTodosPage"]>>;
+	listStandingTodosPage?(
+		filter: Parameters<NonNullable<TaskLedgerView["listClosingsPage"]>>[0],
+	): ReturnType<NonNullable<TaskLedgerView["listTodosPage"]>>;
 	/** Only the first comment creates a thread. Comments do not change the work revision. */
 	commentTodo?(
 		item: { id: string; assignmentVersion: number },
@@ -469,8 +458,27 @@ export type { LedgerTask, TaskSession, TaskSummary } from "./ledger-tasks.ts";
 	/** Manager only. Oldest first across archives and assignments. Pass next as after, or earlier as before. Messages of up to 1 MiB each. */
 	history(
 		conversationId: string,
-		range?: TaskHistoryRange,
-	): Promise<TaskHistoryPage | undefined>;
+		range?:
+			| { limit?: number; after?: string; before?: never; latest?: never }
+			| { limit?: number; before: string; after?: never; latest?: never }
+			| { limit?: number; latest: true; after?: never; before?: never },
+	): Promise<
+		| {
+				session: TaskSession;
+				requiresReassignment?: true;
+				messages: {
+					id: string;
+					turnId: string;
+					role: "user" | "handoff" | "assistant";
+					text: string;
+					at: Date;
+					files: { id: string; name: string; size: number }[];
+				}[];
+				next?: string;
+				earlier?: string;
+		  }
+		| undefined
+	>;
 	/** Manager only. Use the file id on a message from this conversation, never its name. */
 	historyFile(
 		conversationId: string,

@@ -1,9 +1,6 @@
-import {
-	type TaskFailure,
-	TaskLedgerError,
-	type TaskRunLease,
-	type TaskStatusCard,
-} from "./ledger.ts";
+import { TaskLedgerError } from "./ledger.ts";
+import type { TaskFailure } from "./ledger-history.ts";
+import type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
 
 type Phase = "absent" | "open" | "done" | "archived" | "reassigned";
 type Status = TaskStatusCard["status"];

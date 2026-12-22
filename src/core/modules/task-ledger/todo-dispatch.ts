@@ -13,11 +13,8 @@ import {
 	type LedgerHost,
 } from "./access.ts";
 import { text } from "./commands.ts";
-import {
-	type TaskLedger,
-	TaskLedgerError,
-	type TaskLedgerView,
-} from "./ledger.ts";
+import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
+import type { TaskLedger } from "./ledger-port.ts";
 import { runnerScope } from "./runner.ts";
 import type { OwnerBoard, TodoScope, todoAccess } from "./todo-access.ts";
 import { one, type Todo } from "./todo-records.ts";

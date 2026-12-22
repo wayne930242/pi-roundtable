@@ -11,7 +11,8 @@ import {
 } from "./access.ts";
 import { campaignAccess } from "./campaign-access.ts";
 import { text } from "./commands.ts";
-import { type TaskLedger, TaskLedgerError } from "./ledger.ts";
+import { TaskLedgerError } from "./ledger.ts";
+import type { TaskLedger } from "./ledger-port.ts";
 import { PageCursors } from "./list-pages.ts";
 import { onBoard, todoAccess } from "./todo-access.ts";
 import type { todoDispatch } from "./todo-dispatch.ts";

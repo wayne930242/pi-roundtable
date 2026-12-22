@@ -42,12 +42,9 @@ import { historyWriter } from "./history-writes.ts";
 import { taskInbox } from "./inbox.ts";
 import type { Delivery } from "./inbox-delivery.ts";
 import { type OwnerWebhookView, ownerWebhooks } from "./inbox-hooks.ts";
-import {
-	type TaskLedger,
-	TaskLedgerError,
-	type TaskLedgerView,
-	type TaskRunLease,
-} from "./ledger.ts";
+import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
+import type { TaskLedger } from "./ledger-port.ts";
+import type { TaskRunLease } from "./ledger-status.ts";
 import { PageCursors, TaskPages } from "./list-pages.ts";
 import {
 	detail,

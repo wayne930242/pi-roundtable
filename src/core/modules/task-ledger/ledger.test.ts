@@ -14,6 +14,7 @@ import {
 } from "../../testing/run-tool.ts";
 import { testHost } from "../../testing/test-host.ts";
 import type * as tasks from "./ledger.ts";
+import type { TaskChange } from "./ledger-port.ts";
 import { transitions } from "./transitions.ts";
 
 const names = ["guide", "scout", "scribe"];
@@ -504,7 +505,7 @@ describeDb("the task ledger on a host", () => {
 		expect(task.history).toHaveLength(25);
 	});
 
-	const changes: Record<tasks.TaskChange["kind"], tasks.TaskChange> = {
+	const changes: Record<TaskChange["kind"], TaskChange> = {
 		assign: { kind: "assign", agent: "scribe" },
 		edit: { kind: "edit", title: "Changed", description: "New" },
 		progress: { kind: "progress", text: "More" },

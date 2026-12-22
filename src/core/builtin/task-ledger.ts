@@ -14,7 +14,7 @@ import {
 	inboxMigration,
 	legacyDispatchMigration,
 } from "../modules/task-ledger/inbox-schema.ts";
-import type { TaskLedger } from "../modules/task-ledger/ledger.ts";
+import type { TaskLedger } from "../modules/task-ledger/ledger-port.ts";
 import {
 	campaignAdmissionMigration,
 	campaignClosingsMigration,

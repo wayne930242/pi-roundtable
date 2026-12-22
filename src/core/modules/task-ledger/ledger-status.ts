@@ -5,16 +5,14 @@ export interface TaskRunLease {
 		sequence: number,
 		status: "running" | "using-tool" | "writing" | "waiting" | "blocked",
 	): Promise<boolean>;
-	/** Close this turn, not the task. Only a ledger change can complete a task. */
+	/** Close this turn, not the task. Only a ledger change can complete a task.
+	 * `failure` is why it ended without an answer, where the host can tell: a category, never the error's own words. */
 	finish(
 		sequence: number,
 		status: "idle" | "stopped" | "waiting" | "blocked",
-		failure?: TaskFailure,
+		failure?: "timeout",
 	): Promise<boolean>;
 }
-
-/** Why a turn ended without an answer, where the host can tell. A category, never the error's own words. */
-export type TaskFailure = "timeout";
 
 /** Key by conversationId, reconcile by revision, and interleave with chat by placedAt then placement. */
 export interface TaskStatusCard {
@@ -31,7 +29,7 @@ export interface TaskStatusCard {
 		| "archived"
 		| "reassigned";
 	/** Of a `blocked` card only; absent for any other error. */
-	failure?: TaskFailure;
+	failure?: Parameters<TaskRunLease["finish"]>[2];
 	revision: number;
 	updatedAt: Date;
 	placedAt: Date;
