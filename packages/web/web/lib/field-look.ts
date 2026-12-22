@@ -280,6 +280,17 @@ input[type="radio"][data-size="lg"] {
 	outline: 2px solid var(--accent);
 }
 
+/* Three choices with a picture each do not fit side by side on a phone: the picture stands over its name. */
+@media (max-width: 480px) {
+	.segmented[data-wide] label {
+		flex-direction: column;
+		gap: 4px;
+		padding: 8px 4px;
+		text-align: center;
+		white-space: nowrap;
+	}
+}
+
 .segmented[data-tone="danger"] {
 	--field-tone: var(--danger);
 }

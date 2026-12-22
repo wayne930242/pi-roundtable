@@ -169,7 +169,7 @@
 }
 
 .steady-nav a > span {
-	max-width: 100%;
+	max-width: 62px;
 	padding-inline: 2px;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -333,21 +333,36 @@
 }
 
 .entry-switch .work-entries button {
-	flex: 0 1 auto;
+	flex: 0 4 auto;
+	min-width: var(--touch);
 	min-height: var(--touch);
+	justify-content: flex-start;
 	gap: 9px;
+	overflow: hidden;
 	padding: 6px 14px 6px 6px;
 	border-radius: 24px;
 	font-size: var(--text-base);
 }
 
+/* The open one keeps its name the longest; the others give way first, down to their picture. */
 .entry-switch .work-entries button[aria-current] {
+	flex-shrink: 1;
+	min-width: 6.5rem;
 	background: var(--surface);
 	color: var(--text);
 }
 
 .entry-switch .work-entries button .av-host {
 	flex: none;
+}
+
+/* A name of any length stays on one line: the whole of it is the button's title. */
+.entry-switch .work-entries .task-clip {
+	min-width: 0;
+	overflow: hidden;
+	text-align: start;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .entry-switch h1 {
@@ -434,6 +449,13 @@
 .steady-switch {
 	flex: none;
 	color: var(--accent-ink);
+}
+
+/* The hint names the knight, and a long name must not make the empty box taller. */
+[data-steady] .composer textarea::placeholder {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 /* ── The task column ───────────────────────────────────────────────────────────────────────────── */

@@ -86,6 +86,13 @@ export async function seedTasks(
 		recheck: async () => undefined,
 		veto: () => false,
 	});
+	// More words than any row or header has room for.
+	await book.create({
+		title:
+			"Reading list, speakers, venues and sign-up page of the first quarter, all in one proposal that can be sent as it is",
+		description: `${"Every meeting names its topic, its pages and its speaker. ".repeat(12)}https://example.com/${"an-address-without-a-break-".repeat(6)}`,
+		assignee: "archivist",
+	});
 	await book.create({
 		title: "Newsletter archive",
 		description: "Sort last year's issues by topic.",

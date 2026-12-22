@@ -64,11 +64,12 @@ export function RoomPage({
 	roomKey: string;
 	primary?: readonly NavItem[];
 }) {
+	const pane = usePane();
 	const connection = useConnection();
 	const config = useConfig();
 	const workspace = !!primary && config.app?.taskWorkspace === true;
 	const tasks = useContext(PrimaryStatus);
-	if (primary) installPrimaryStyle();
+	if (primary || pane) installPrimaryStyle();
 	const room = useSelector((state) => state.rooms[roomKey]);
 	const open = useSelector((state) => state.connection === "open");
 	const limits = useSelector((state) => state.limits);
@@ -95,7 +96,6 @@ export function RoomPage({
 	const [addressed, setAddressed] = useState(false);
 	const menuButton = useRef<HTMLButtonElement>(null);
 	// Beside the room list (wide screens) the room needs no drawer; elsewhere a swipe right brings one.
-	const pane = usePane();
 	const phone = !useMedia("(min-width: 1024px)");
 	const switcher = useSwitcher(phone && !pane);
 	const webhook = useEntryWebhook(roomKey, phone, menuButton.current, () => {
