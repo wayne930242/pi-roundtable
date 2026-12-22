@@ -10,7 +10,6 @@ import { keyOf, keysOf, local, loginsEnded } from "./pocket-device.ts";
 export class DeviceCopies<T> {
 	/** What this page last read or wrote under a name, by the key it is at. */
 	readonly #seen = new Map<string, Map<string, string>>();
-	readonly #page = crypto.randomUUID();
 	readonly #login = loginsEnded();
 	constructor(
 		private readonly owner: string,
@@ -71,7 +70,10 @@ export class DeviceCopies<T> {
 		const text = JSON.stringify(copy);
 		const plain = keyOf(this.owner, name);
 		const [
-			key = storage.getItem(plain) === null ? plain : `${plain}:${this.#page}`,
+			// Never a key used before: a page that read the copy there may have written its own in its place.
+			key = storage.getItem(plain) === null
+				? plain
+				: `${plain}:${crypto.randomUUID()}`,
 			...rest
 		] = this.#own(name);
 		try {

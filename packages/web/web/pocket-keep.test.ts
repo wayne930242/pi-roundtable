@@ -213,6 +213,24 @@ test("a page that saves its words leaves the copy of another page, whose words c
 	expect(keys()).toEqual([]);
 });
 
+test("a page does not write where it once wrote when another page has its words there", async () => {
+	const { id, a, b } = await twoPages("One\nTwo\nThree\nFour");
+	await write(a, id, "One, a\nTwo\nThree\nFour");
+	await write(b, id, "One\nTwo, b\nThree\nFour");
+	// It has the words of both, and the first page has gone on since.
+	const c = open();
+	await write(a, id, "One, a again\nTwo\nThree\nFour");
+	await write(c, id, "One, a\nTwo, b\nThree, c\nFour");
+	await write(b, id, "One\nTwo, b\nThree\nFour, b");
+	for (const page of [a, b, c]) page.close();
+	const next = open();
+	const all = JSON.stringify(
+		[next.paper(id)?.body, next.paper(id)?.theirs?.body].sort(),
+	);
+	for (const words of ["One, a again", "Two, b", "Three, c", "Four, b"])
+		expect(all).toContain(words);
+});
+
 test("a new note two pages wrote on before the server had it is one note with both their words", async () => {
 	online();
 	server.down = true;
@@ -305,7 +323,7 @@ test("whatever three pages write, in reach or not, every word of it is on the se
 		seed = (seed * 48_271) % 2_147_483_647;
 		return seed % below;
 	};
-	for (let round = 0; round < 12; round += 1) {
+	for (let round = 0; round < 20; round += 1) {
 		server = pocketServer();
 		device = deviceStorage();
 		const { id } = server.put({ body: "one\ntwo\nthree" });
@@ -314,9 +332,16 @@ test("whatever three pages write, in reach or not, every word of it is on the se
 		const marks: string[] = [];
 		for (let step = 0; step < 14; step += 1) {
 			server.down = random(3) > 0;
+			// The server can also take the words and its answer never arrive.
+			server.lose = random(3) ? 0 : 1;
 			const at = random(pages.length);
 			const page = pages[at] as PocketBook;
-			const lines = (page.paper(id)?.body ?? "").split("\n");
+			const body = page.paper(id)?.body;
+			if (body === undefined) {
+				await page.load();
+				continue;
+			}
+			const lines = body.split("\n");
 			const mark = `<${round}.${step}>`;
 			marks.push(mark);
 			// A word is only ever added, so each one must still be somewhere.
@@ -333,6 +358,7 @@ test("whatever three pages write, in reach or not, every word of it is on the se
 		for (const page of pages) page.close();
 		await Bun.sleep(5);
 		server.down = false;
+		server.lose = 0;
 		for (;;) {
 			const last = open();
 			last.wake();
