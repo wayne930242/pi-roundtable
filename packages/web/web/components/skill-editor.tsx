@@ -102,6 +102,7 @@ export function SkillEditor(props: {
 			open
 			title={name ?? t("New skill")}
 			size="full"
+			holdsWords
 			onClose={props.onClose}
 		>
 			{error ? <Failure message={error} /> : null}

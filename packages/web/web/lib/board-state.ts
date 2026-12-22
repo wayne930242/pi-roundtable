@@ -89,6 +89,18 @@ export function useBoard({
 		beside ? { ...data, session: task && data.present } : data,
 		address,
 		sheet,
+		steady?.open === false
+			? undefined
+			: address === undefined
+				? { key: address }
+				: {
+						key: address,
+						task: about || campaign?.taskId || data.glance?.id,
+						conversation: campaign
+							? campaign.conversationId
+							: (steady ? data.talk && data.present : data.session)
+									?.conversationId,
+					},
 	);
 	const standing = useStandingProposal(
 		data,

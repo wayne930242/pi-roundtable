@@ -6,7 +6,7 @@ import { translate as t } from "../lib/messages.ts";
 import { usePane } from "../lib/pane.ts";
 import { hrefFor, navigate } from "../lib/router.ts";
 import { type TaskState, taskWords } from "../lib/task-view.ts";
-import { turnState } from "../lib/task-words.ts";
+import { nextWords, turnState } from "../lib/task-words.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import { PageCharacter } from "./character.tsx";
 import { Icon, type IconName } from "./icons.tsx";
@@ -58,7 +58,10 @@ export function TaskStatusCard({
 	const label =
 		steady && card.status !== "reassigned"
 			? taskWords({
-					...(!card.readOnly && card),
+					...(!card.readOnly && {
+						...card,
+						next: nextWords(card, timeZone),
+					}),
 					state: cardState(card.status),
 					approval: !card.readOnly && waitsIn(waiting, card.conversationId),
 				})

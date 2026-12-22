@@ -9,10 +9,12 @@ import type {
 	TaskWorkInput,
 } from "../../src/api-types.ts";
 import { ApiFailure } from "./api.ts";
+import { MadeBefore } from "./made-before.ts";
 import { translate as t } from "./messages.ts";
 import { taskPath } from "./task-board-model.ts";
 import type { TaskGrant } from "./task-board-reads.ts";
 import type { useTaskWrites } from "./task-board-writes.ts";
+import type { taskMemory } from "./work-return.ts";
 
 export interface HandoffFields {
 	sourced?: boolean;
@@ -25,6 +27,8 @@ export interface HandoffFields {
 	selection?: TaskWorkInput["selection"];
 	alternative?: string;
 	blank?: string;
+	/** The request that makes its task: sent again after a lost answer it is the same one. */
+	requestId?: string;
 }
 export interface DocumentWrite {
 	original?: TaskSummaryView;
@@ -34,6 +38,14 @@ export interface DocumentWrite {
 	description: string;
 	assignee: string | null;
 	start: boolean;
+	/** Of a task still to be made. */
+	request?: {
+		id: string;
+		/** It was sent before, and its answer did not come. */
+		again: boolean;
+		/** Its task was made of other words: what is written now needs another request. */
+		taken(): void;
+	};
 }
 export const HandoffContext = createContext<
 	| {
@@ -105,6 +117,27 @@ export function documentFields(text: string) {
 		: original;
 }
 
+/** Puts the request that makes a new task with its draft, where it stays until the host has answered it. */
+export function requested(
+	{ handoffs, changed }: ReturnType<typeof taskMemory>,
+	key: string,
+	{ requestId: before, ...fields }: HandoffFields,
+) {
+	const id = before ?? crypto.randomUUID();
+	const held: HandoffFields = { ...fields, requestId: id };
+	const put = (next: HandoffFields) => {
+		handoffs.set(key, next);
+		changed.emit();
+	};
+	put(held);
+	const request: DocumentWrite["request"] = {
+		id,
+		again: before !== undefined,
+		taken: () => handoffs.get(key) === held && put(fields),
+	};
+	return { held, request };
+}
+
 function check(ok: boolean) {
 	if (!ok) throw new ApiFailure(t("Check the task before trying again."));
 }
@@ -121,11 +154,24 @@ export async function persistDocument(
 	let saved: TaskSummaryView;
 	if (!original) {
 		saved = await grant.access<TaskDetailView>("tasks", undefined, {
+			...(input.request && { requestId: input.request.id }),
 			title,
 			description,
 			assignee,
 			work,
 		} satisfies TaskCreateInput);
+		if (
+			input.request?.again &&
+			saved.id &&
+			(saved.version !== 1 ||
+				saved.sessions.length ||
+				saved.title !== title ||
+				saved.description !== description ||
+				saved.assignee !== assignee)
+		) {
+			input.request.taken();
+			throw new MadeBefore(saved);
+		}
 		check(!!saved.id && saved.version === 1 && saved.assignmentVersion === 1);
 	} else {
 		check(

@@ -68,7 +68,12 @@ export function NameDialog(props: {
 		}
 	};
 	return (
-		<Dialog open={ask !== undefined} title={title} onClose={props.onClose}>
+		<Dialog
+			open={ask !== undefined}
+			title={title}
+			holdsWords
+			onClose={props.onClose}
+		>
 			<form className="stack" onSubmit={submit}>
 				<label htmlFor={id}>{t("Name")}</label>
 				<TextField

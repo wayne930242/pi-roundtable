@@ -8,6 +8,8 @@ import { Sheet } from "./sheet.tsx";
 export function Dialog(props: {
 	open: boolean;
 	title: string;
+	/** See `Sheet`: what was typed or chosen in it outlasts its page being out of view. */
+	holdsWords?: boolean | undefined;
 	onClose(): void;
 	children: ReactNode;
 	size?: "default" | "wide" | "full";
@@ -16,6 +18,7 @@ export function Dialog(props: {
 		<Sheet
 			open={props.open}
 			title={props.title}
+			holdsWords={props.holdsWords}
 			onClose={props.onClose}
 			{...(props.size && props.size !== "default" ? { size: props.size } : {})}
 		>

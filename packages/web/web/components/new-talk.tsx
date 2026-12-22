@@ -21,10 +21,10 @@ export function NewTalk({
 	const context = useHandoff();
 	const rule = context?.rules.find((one) => one.name === assignee);
 	const name = rule?.displayName || assignee;
-	const draft = useTaskDrafts(() => false, context?.writes.direct(assignee))(
-		{ taskId: flow, assignmentVersion: 0 },
-		false,
-	);
+	const draft = useTaskDrafts(
+		() => false,
+		context?.writes.direct(assignee, flow),
+	)({ taskId: flow, assignmentVersion: 0 }, false);
 	const written = useSyncExternalStore(draft.subscribe, draft.read, draft.read);
 	const sent = written?.status === "sending" ? written.text : undefined;
 	return (
@@ -74,6 +74,7 @@ export function NewTalk({
 				edit={draft.edit}
 				send={() => void draft.send()}
 				lock="create"
+				says={context?.writes.madeBefore}
 				hold={!rule || context?.writes.busy.has("create")}
 			/>
 		</section>

@@ -3,6 +3,7 @@ import type { PocketTask } from "../../src/api-types.ts";
 import { useWaiting } from "../lib/approvals.ts";
 import { useCharacters } from "../lib/characters.ts";
 import { waitingPlaces } from "../lib/column-rows.ts";
+import { useConfig } from "../lib/config.ts";
 import { useCharacterStyle } from "../lib/look.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 import { askingCard, taskState } from "../lib/pocket-actions.ts";
@@ -10,6 +11,7 @@ import type { Paper } from "../lib/pocket-paper.ts";
 import { hrefFor } from "../lib/router.ts";
 import { PrimaryStatus } from "../lib/task-status.ts";
 import { taskWords } from "../lib/task-view.ts";
+import { nextWords } from "../lib/task-words.ts";
 import { Character } from "./character.tsx";
 import { Icon } from "./icons.tsx";
 
@@ -29,6 +31,7 @@ export function Face({ name, size }: { name: string; size: number }) {
 
 /** What became of the note: who has its task, and how far it is. */
 export function TaskChip({ task, link }: { task: PocketTask; link?: boolean }) {
+	const { timeZone } = useConfig();
 	const cards = useContext(PrimaryStatus);
 	const state = taskState(task, cards ?? []);
 	const approval = waitingPlaces(useWaiting()).tasks.get(task.id);
@@ -42,7 +45,12 @@ export function TaskChip({ task, link }: { task: PocketTask; link?: boolean }) {
 			) : (
 				<Icon name="list" size={14} />
 			)}
-			{taskWords({ ...task, state, approval: !!approval })}
+			{taskWords({
+				...task,
+				state,
+				approval: !!approval,
+				next: nextWords(task, timeZone),
+			})}
 		</>
 	);
 	return link ? (

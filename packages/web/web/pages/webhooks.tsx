@@ -180,6 +180,7 @@ function Legacy({
 			<Dialog
 				open={making !== undefined}
 				title={t("New webhook")}
+				holdsWords
 				onClose={() => setMaking(undefined)}
 			>
 				{making ? (

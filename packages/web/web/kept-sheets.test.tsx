@@ -525,16 +525,18 @@ test("a branch saved as it was opened, and again after a lost answer, makes one 
 });
 
 test("a host that does not know the request id makes nothing, and the words stay", async () => {
-	await boot({
+	const board: TaskBoard = {
 		tasks: [started("Outline", 1)],
 		write: (path, body) =>
 			path === "api/tasks" && "requestId" in body ? lost(400) : undefined,
-	});
+	};
+	await boot(board);
 	await speak("Start with the maps");
 	await failed();
 	await f.shown(`${PAGE} [role="alert"]`, "before trying again");
 	expect(await words(BOX)).toBe("Start with the maps");
-	await f.go("tasks");
+	await f.reset();
+	await boot(board);
 	await write("Read the maps");
 	await press(`${HANDOFF} button`, "Save draft");
 	await f.shown(`${HANDOFF} [role=alert]`, "before trying again");
@@ -545,14 +547,15 @@ test("a host that does not know the request id makes nothing, and the words stay
 
 // ── F011: a standing task ──
 
-for (const [nextRun, word] of [
-	["2026-12-28T07:30:00Z", "next "],
-	[null, "No next run"],
+for (const [nextRun, status, word] of [
+	["2026-12-28T07:30:00Z", "idle", "next "],
+	[null, "idle", "No next run"],
+	["2026-12-28T07:30:00Z", "running", "In progress"],
 ] as const)
 	test(`a standing task reads "${word.trim()}" in its row, its head, its card and its chip`, async () => {
 		const task = { ...standingTask("Weekly"), nextRun };
 		await boot(
-			{ tasks: [task], cards: [{ ...card("Weekly", "idle"), nextRun }] },
+			{ tasks: [task], cards: [{ ...card("Weekly", status), nextRun }] },
 			{ width: 1440, path: "/app/", note: true },
 		);
 		const says = text(await f.shown(".task-status .task-state"));

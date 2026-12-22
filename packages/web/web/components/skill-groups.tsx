@@ -85,6 +85,7 @@ export function SkillGroups(props: {
 						? t("Edit {name}", { name: editing.group.name })
 						: t("New skill group")
 				}
+				holdsWords
 				onClose={() => setEditing(undefined)}
 			>
 				{editing ? (

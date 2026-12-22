@@ -19,6 +19,7 @@ import {
 	documentOf,
 	type HandoffFields,
 	handoffHint,
+	requested,
 	useHandoff,
 } from "../lib/work-handoff.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
@@ -127,8 +128,8 @@ function Editor({
 		handoffs.set(key, { ...form, ...fields });
 		changed.emit();
 	}
-	function clear() {
-		if (handoffs.get(key) === cached) {
+	function clear(held = cached) {
+		if (handoffs.get(key) === held) {
 			handoffs.delete(key);
 			changed.emit();
 		}
@@ -136,9 +137,11 @@ function Editor({
 	async function submit(start: boolean) {
 		if (disabled || (start && !canStart)) return;
 		setFailed(false);
+		const made = original ? undefined : requested(board, key, form);
 		const ok = await writes.handoff(
 			{
 				original,
+				...(made && { request: made.request }),
 				branch,
 				work: branch
 					? proof(branch.source, selected ? selection : undefined)
@@ -149,7 +152,7 @@ function Editor({
 				start,
 			},
 			(next) => {
-				clear();
+				clear(made?.held);
 				setReview(next);
 			},
 		);
@@ -287,7 +290,7 @@ function Editor({
 							<p>{cached.title}</p>
 							<pre>{documentOf(cached)}</pre>
 						</details>
-						<button type="button" className="secondary" onClick={clear}>
+						<button type="button" className="secondary" onClick={() => clear()}>
 							{t("Use current version")}
 						</button>
 					</div>

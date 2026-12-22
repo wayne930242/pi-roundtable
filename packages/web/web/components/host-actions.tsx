@@ -86,6 +86,7 @@ export function HostActions(props: {
 				<Dialog
 					open
 					title={asking.form.title}
+					holdsWords
 					onClose={() => setAsking(undefined)}
 				>
 					<HostForm

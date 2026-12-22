@@ -18,6 +18,8 @@ export function TalkComposer(props: {
 	send(): void;
 	/** What its send is locked by. */
 	lock?: string | undefined;
+	/** Why words that did not go out are back, where that is known better. */
+	says?: string | undefined;
 	/** Text can be written and kept, and not sent now. */
 	hold?: boolean | undefined;
 	maxLength?: number;
@@ -39,7 +41,9 @@ export function TalkComposer(props: {
 				if (ready) props.send();
 			}}
 		>
-			{draft?.status === "failed" && <SendNote lock={props.lock} />}
+			{draft?.status === "failed" && (
+				<SendNote lock={props.lock} says={props.says} />
+			)}
 			{props.children}
 			<div className="composer-row">
 				<BareTextArea

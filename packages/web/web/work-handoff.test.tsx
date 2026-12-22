@@ -67,6 +67,8 @@ const opened = () =>
 		},
 		sessions: [session],
 	});
+/** The request that makes a task, which one lost answer does not turn into two. */
+const made = expect.any(String);
 const root = "api/tasks/entry";
 const raw = "Other **chosen** end.\nDo not deliver the rest.";
 const source = {
@@ -341,7 +343,7 @@ for (const width of [390, 1440])
 		await page.click(send);
 		await page.click(send);
 		expect(posts).toEqual([
-			{ path: "api/tasks", body: { assignee: "writer" } },
+			{ path: "api/tasks", body: { requestId: made, assignee: "writer" } },
 			{ path: `${root}/sessions`, body: { version: 1, assignmentVersion: 1 } },
 			{
 				path: `${root}/sessions/one/send`,
@@ -400,6 +402,7 @@ test("a saved unassigned handoff stays asleep through assignment, confirmation u
 		{
 			path: "api/tasks",
 			body: {
+				requestId: made,
 				title: "",
 				description: "  Only **this**.\n",
 				assignee: null,
@@ -528,6 +531,7 @@ for (const kind of ["archive", "room", "task"] as const)
 			{
 				path: "api/tasks",
 				body: {
+					requestId: made,
 					title: "",
 					description: "Revised only.",
 					assignee: "reader",
@@ -558,6 +562,7 @@ test("blank branch on a phone never inherits the source or its attachments, and 
 		{
 			path: "api/tasks",
 			body: {
+				requestId: made,
 				title: "",
 				description: "Local only",
 				assignee: null,

@@ -140,6 +140,7 @@ export function PocketTaskSheet({
 		<Sheet
 			open={open}
 			title={t("Make the note a task")}
+			holdsWords
 			onClose={() => {
 				if (!busy) onClose();
 			}}

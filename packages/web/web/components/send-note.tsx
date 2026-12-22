@@ -9,9 +9,12 @@ export const SendNotes = createContext<
 /** At a box whose words came back: look first, then send again. */
 export function SendNote({
 	lock,
+	says,
 }: {
 	/** What the send of this box is locked by, as `useTaskLocks` names what went wrong. */
 	lock: string | undefined;
+	/** Why its words are back, where that is known better. */
+	says?: string | undefined;
 }) {
 	const tell = useContext(SendNotes);
 	useLayoutEffect(() => {
@@ -20,9 +23,10 @@ export function SendNote({
 	}, [tell, lock]);
 	return (
 		<p role="alert">
-			{t(
-				"Check the conversation before trying again. If the message was not sent, you can use this draft.",
-			)}
+			{says ??
+				t(
+					"Check the conversation before trying again. If the message was not sent, you can use this draft.",
+				)}
 		</p>
 	);
 }

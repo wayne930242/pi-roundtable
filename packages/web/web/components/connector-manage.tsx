@@ -309,6 +309,7 @@ export function ConnectorManage() {
 			<Dialog
 				open={adding}
 				title={t("Add an MCP connector")}
+				holdsWords
 				onClose={closeAdd}
 			>
 				{adding ? (
@@ -325,6 +326,7 @@ export function ConnectorManage() {
 			<Dialog
 				open={editing !== undefined}
 				title={t("Edit purpose of {name}", { name: editing?.name ?? "" })}
+				holdsWords
 				onClose={() => setEditing(undefined)}
 			>
 				{editing ? (

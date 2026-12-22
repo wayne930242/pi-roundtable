@@ -310,6 +310,7 @@ export function CouncilSheet(props: {
 		<Sheet
 			open={props.open}
 			title={t("Council")}
+			holdsWords
 			onClose={props.onClose}
 			size="default"
 		>
