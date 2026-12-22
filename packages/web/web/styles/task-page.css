@@ -155,6 +155,11 @@
 	height: auto;
 }
 
+/* The sheet's own title already says what the first list is. */
+.page-chats > .task-chats:first-child > h3 {
+	display: none;
+}
+
 /* ── Conversation ──────────────────────────────────────────────────────────────────────────────── */
 
 .talk {
@@ -178,6 +183,11 @@
 
 .task-page .bubble :is(pre, table, .table-scroll) {
 	max-width: 100%;
+}
+
+/* A table wider than the bubble scrolls in it; its words are not broken letter by letter to fit. */
+.task-page .bubble :is(th, td) {
+	overflow-wrap: normal;
 }
 
 /* A knight's own conversation keeps its place by the height of its rows, so each has its true one. */
@@ -284,7 +294,7 @@
 	border-radius: 12px;
 }
 
-[data-phone] .task-need {
+[data-phone] :is(.task-need, .talk-progress) {
 	margin-left: 0;
 }
 
@@ -298,6 +308,14 @@
 	width: 100%;
 	max-width: 47rem;
 	margin-inline: auto;
+}
+
+.task-page .task-content > :first-child {
+	margin-top: 0;
+}
+
+.task-page .campaign-list {
+	padding-top: 0;
 }
 
 .task-page .about-part p {
