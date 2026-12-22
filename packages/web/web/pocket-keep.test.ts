@@ -386,7 +386,7 @@ test("whatever three pages write, in reach or not, every word of it is on the se
 
 test("a note that is too long, or waits for a choice, holds back none of the later ones after a reload", async () => {
 	const { id, a } = await twoPages("Meet at noon");
-	const long = a.add("長".repeat(23_000));
+	const long = a.add("\u9577".repeat(23_000));
 	await Bun.sleep(3);
 	await write(a, id, "Meet at one");
 	await Bun.sleep(3);
