@@ -1,4 +1,8 @@
-import { PAGE_COLORS } from "../../src/page-colors.ts";
+import {
+	PAGE_COLORS,
+	PAGE_LOOKS,
+	type PageLook,
+} from "../../src/page-colors.ts";
 import { signal } from "./signal.ts";
 
 /** What the person picked: a scheme, or whatever the system prefers. */
@@ -33,7 +37,7 @@ export function resolvedTheme(): "light" | "dark" {
 
 /** The page's background in a look and scheme, which the browser's toolbar takes. */
 export const themeColorOf = (
-	look: "modern" | "camelot",
+	look: PageLook,
 	scheme: "light" | "dark",
 ): string => PAGE_COLORS[look][scheme];
 
@@ -44,9 +48,8 @@ export const themeColorOf = (
 export function paintThemeColor(): void {
 	requestAnimationFrame(() => {
 		const look =
-			document.documentElement.dataset.look === "camelot"
-				? "camelot"
-				: "modern";
+			PAGE_LOOKS.find((one) => one === document.documentElement.dataset.look) ??
+			"modern";
 		let metas = [
 			...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'),
 		];

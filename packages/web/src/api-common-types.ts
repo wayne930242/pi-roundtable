@@ -1,3 +1,4 @@
+import type { PageLook } from "./page-colors.ts";
 import type { PaneName } from "./panes.ts";
 
 /** What an agent is doing in a room, while it works. */
@@ -13,7 +14,7 @@ export interface ConfigView {
 	/** The IANA zone the page formats times and event dates in: the host's `env.timeZone`. */
 	timeZone: string;
 	/** The page's look unless the owner picked one in the app; the server always sends it. */
-	look?: "modern" | "camelot";
+	look?: PageLook;
 	/** The six `#rrggbb` skin tones every character is drawn with, which a look's `skin` index picks from: the host's `characters.skins`, the kit's own by default. */
 	characterSkins?: readonly string[];
 	locale?: string;

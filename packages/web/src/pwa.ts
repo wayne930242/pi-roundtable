@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AssetBundle } from "./assets.ts";
-import { PAGE_COLORS } from "./page-colors.ts";
+import { PAGE_COLORS, PAGE_LOOKS, type PageLook } from "./page-colors.ts";
 
 /** The manifest's splash colours under each look; modern keeps the page's own. */
 const LOOK_COLORS = {
@@ -14,6 +14,10 @@ const LOOK_COLORS = {
 		theme: PAGE_COLORS.camelot.light,
 		background: PAGE_COLORS.camelot.dark,
 	},
+	vellum: {
+		theme: PAGE_COLORS.vellum.dark,
+		background: PAGE_COLORS.vellum.dark,
+	},
 } as const;
 
 /**
@@ -21,10 +25,11 @@ const LOOK_COLORS = {
  * an inline script, because the page's policy allows scripts from itself only; the page loads it
  * in the head, where it blocks the first paint for the few bytes it is. It does what `initLook`
  * and `initTheme` do once the bundle runs (`rt-look` and `rt-theme`, in `web/lib`): the device's
- * own look wins over the host's, and the toolbar colour follows the look and the scheme.
+ * own look wins over the host's, and the toolbar colour follows the look and the scheme. On a
+ * vellum host only a look picked there wins (`rt-look-host`): one picked before is of another page.
  */
-export const themeInitScript = (host: "modern" | "camelot"): string =>
-	`(function(){try{var C=${JSON.stringify(PAGE_COLORS)};var l=localStorage.getItem("rt-look");if(l!=="modern"&&l!=="camelot")l="${host}";var t=localStorage.getItem("rt-theme");var r=document.documentElement;r.dataset.look=l;var x=t==="light"||t==="dark";if(x)r.dataset.theme=t;var m=document.querySelectorAll('meta[name="theme-color"]');for(var i=0;i<m.length;i++){var s=x?t:(m[i].getAttribute("media")||"").indexOf("dark")>-1?"dark":"light";m[i].setAttribute("content",C[l][s])}}catch(e){}})();\n`;
+export const themeInitScript = (host: PageLook): string =>
+	`(function(){try{var C=${JSON.stringify(PAGE_COLORS)};var l=localStorage.getItem("rt-look");if(${JSON.stringify(PAGE_LOOKS)}.indexOf(l)<0${host === "vellum" ? '||localStorage.getItem("rt-look-host")!=="vellum"' : ""})l="${host}";var t=localStorage.getItem("rt-theme");var r=document.documentElement;r.dataset.look=l;var x=t==="light"||t==="dark";if(x)r.dataset.theme=t;var m=document.querySelectorAll('meta[name="theme-color"]');for(var i=0;i<m.length;i++){var s=x?t:(m[i].getAttribute("media")||"").indexOf("dark")>-1?"dark":"light";m[i].setAttribute("content",C[l][s])}}catch(e){}})();\n`;
 
 /** The script for a modern host. */
 export const THEME_INIT_SCRIPT = themeInitScript("modern");
@@ -61,14 +66,14 @@ export interface PwaOptions {
 	title: string;
 	assets: AssetBundle;
 	iconsDir?: string;
-	look?: "modern" | "camelot";
+	look?: PageLook;
 }
 
 /** The web app manifest for a console served under `mount`; its icon URLs are relative to it. */
 function manifestFor(
 	mount: string,
 	title: string,
-	look: "modern" | "camelot" = "modern",
+	look: PageLook = "modern",
 ): string {
 	const base = `${mount}/`;
 	return JSON.stringify({

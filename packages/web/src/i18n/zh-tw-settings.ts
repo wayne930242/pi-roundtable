@@ -63,6 +63,9 @@ export const ZH_TW_SETTINGS: Readonly<Record<string, string>> = {
 	Camelot: "卡美洛",
 	"Parchment by day, night castle by night, gold rules and wax seals.":
 		"白天是羊皮紙，夜晚是夜間城堡，搭配金色分隔線與蠟封印章。",
+	Vellum: "箋紙",
+	"Ink blue with one gold, and headings in a serif.":
+		"墨藍底色配一種金色，標題用襯線字。",
 
 	// 技能、圓桌與對話記錄
 	"All knights": "所有騎士",

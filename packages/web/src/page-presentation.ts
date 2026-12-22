@@ -1,9 +1,9 @@
 import type { ConsolePresentation } from "./features.ts";
 import { escapeHtml } from "./http.ts";
-import { PAGE_COLORS } from "./page-colors.ts";
+import { PAGE_COLORS, type PageLook } from "./page-colors.ts";
 
 /** The tags that make the page installable; their URLs resolve against the base, so they follow it. */
-const pwaTags = (look: "modern" | "camelot"): string =>
+const pwaTags = (look: PageLook): string =>
 	'<link rel="manifest" href="./manifest.webmanifest" crossorigin="use-credentials">' +
 	`<meta name="theme-color" content="${PAGE_COLORS[look].light}" media="(prefers-color-scheme: light)">` +
 	`<meta name="theme-color" content="${PAGE_COLORS[look].dark}" media="(prefers-color-scheme: dark)">` +
@@ -50,7 +50,7 @@ export function presentPage(
 	body: Uint8Array,
 	mount: string | undefined,
 	presentation: ConsolePresentation | undefined,
-	look: "modern" | "camelot" = "modern",
+	look: PageLook = "modern",
 	meta?: PageMeta,
 ): Uint8Array<ArrayBuffer> | string {
 	// Not in web/index.html: the bundler would try to resolve and rewrite these URLs.

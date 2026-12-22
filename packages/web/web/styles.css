@@ -6,6 +6,9 @@
 /* The optional Camelot look, which re-colours the tokens and adds its details under [data-look="camelot"]. */
 @import "./styles/camelot.css";
 
+/* The Vellum look, tokens and shapes under [data-look="vellum"]. */
+@import "./styles/vellum.css";
+
 * {
 	box-sizing: border-box;
 }
@@ -1030,6 +1033,16 @@ button.yolo-action:hover:not(:disabled) {
 }
 .look-swatch[data-swatch="camelot"] i:nth-child(3) {
 	background: light-dark(#b98a2c, #e6b94c);
+}
+
+.look-swatch[data-swatch="vellum"] i:nth-child(1) {
+	background: light-dark(#f3f4f7, #121829);
+}
+.look-swatch[data-swatch="vellum"] i:nth-child(2) {
+	background: light-dark(#e3e7f0, #253050);
+}
+.look-swatch[data-swatch="vellum"] i:nth-child(3) {
+	background: light-dark(#755104, #e8bf5c);
 }
 
 /* A composed character. Its size comes from the style prop (CSSOM, so the CSP stays as it is). */

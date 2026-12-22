@@ -19,6 +19,7 @@ import type {
 import type { ConnectorAddRequests } from "./connector-requests/requests.ts";
 import type { ConsoleFeatures, ConsolePresentation } from "./features.ts";
 import type { Gate } from "./gate.ts";
+import type { PageLook } from "./page-colors.ts";
 import type { Visitor } from "./visitors.ts";
 
 /** What the app adds to the page's config for one visitor, where it admits more than the owners. */
@@ -85,7 +86,7 @@ export interface ConsolePorts {
 	connectorRequests?: Pick<ConnectorAddRequests, "route">;
 	presentation?: ConsolePresentation;
 	mountPath?: string;
-	look?: "modern" | "camelot";
+	look?: PageLook;
 	/** The host's six skin tones, which the page draws every character with. */
 	characterSkins?: readonly string[];
 	/** Present when the owner app is served: its rooms' key prefix, for the page. */

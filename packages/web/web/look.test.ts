@@ -36,9 +36,30 @@ test("a device's own pick wins over the host's, and picking nothing goes back to
 	expect(attribute()).toBe("camelot");
 });
 
+test("a pick made under another host look does not hide a host that turned to vellum", () => {
+	localStorage.clear();
+	initLook("modern");
+	setLook("camelot");
+	initLook("vellum");
+	expect(attribute()).toBe("vellum");
+	// Picked again there, it stands, on this start and the next.
+	setLook("camelot");
+	expect(attribute()).toBe("camelot");
+	initLook("vellum");
+	expect(attribute()).toBe("camelot");
+	// A pick from before the page remembered the host's look counts as one of another host look.
+	localStorage.removeItem("rt-look-host");
+	initLook("vellum");
+	expect(attribute()).toBe("vellum");
+	initLook("modern");
+	expect(attribute()).toBe("camelot");
+});
+
 test("the character look is the page look with the scheme", () => {
 	expect(characterLookOf("modern", "light")).toBe("modern-light");
 	expect(characterLookOf("camelot", "dark")).toBe("camelot-dark");
+	// Vellum wears the Camelot drawings.
+	expect(characterLookOf("vellum", "light")).toBe("camelot-light");
 });
 
 test("changing the look or the scheme repaints the toolbar colour tags", async () => {

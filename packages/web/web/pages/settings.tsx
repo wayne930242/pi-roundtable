@@ -56,6 +56,11 @@ const LOOKS: { value: PageLook; label: string; hint: string }[] = [
 			"Parchment by day, night castle by night, gold rules and wax seals.",
 		),
 	},
+	{
+		value: "vellum",
+		label: wording("Vellum"),
+		hint: wording("Ink blue with one gold, and headings in a serif."),
+	},
 ];
 
 /** Push on this device, and the devices that get it. */
