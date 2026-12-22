@@ -1,6 +1,10 @@
 // The notebook's server in memory, behind the routes the page calls, for the tests of the notebook.
 // It can be out of reach, or take a save and lose the answer, as a bad connection does.
-import type { PocketNote, PocketTask } from "../src/api-types.ts";
+import type {
+	PocketNote,
+	PocketSuggestion,
+	PocketTask,
+} from "../src/api-types.ts";
 
 type Fields = Partial<PocketNote>;
 
@@ -59,6 +63,16 @@ export function pocketServer(seed: Fields[] = []) {
 		notes.set(id, next);
 		return next;
 	};
+	const beside = (
+		id: string,
+		fields: Pick<Fields, "knight" | "looking" | "suggestions">,
+	): PocketNote => {
+		const old = notes.get(id);
+		if (!old) throw new Error(`no note ${id}`);
+		const next = { ...old, ...fields };
+		notes.set(id, next);
+		return next;
+	};
 	for (const fields of seed) put(fields);
 
 	const server = {
@@ -71,8 +85,14 @@ export function pocketServer(seed: Fields[] = []) {
 		/** While set, every write waits for it before it is answered. */
 		hold: undefined as Promise<void> | undefined,
 		put,
+		/** The next such request about a note's knight is refused. */
+		refuse: undefined as
+			| { ask: "knight" | "look" | "take" | "skip"; status: number }
+			| undefined,
 		/** What another device saves. */
 		change,
+		/** What the knight does beside a note: it moves without a new version of it. */
+		beside,
 		writes: () => calls.filter((call) => call.method !== "GET"),
 		/** The answer to a request of the notebook, or none for any other. */
 		async answer(
@@ -96,6 +116,46 @@ export function pocketServer(seed: Fields[] = []) {
 			return response;
 		},
 	};
+
+	/** The suggestions whose paragraph still reads as it did, where it stands now. */
+	function standing(suggestions: PocketSuggestion[], body: string) {
+		const lines = body.split("\n");
+		return suggestions.flatMap((one) => {
+			const at = lines.indexOf(one.before);
+			return at < 0 ? [] : [{ ...one, at }];
+		});
+	}
+
+	function knightly(
+		method: string,
+		note: PocketNote,
+		{ agent, version }: Record<string, unknown>,
+		action: string | undefined,
+		sid: string | undefined,
+		decision: string | undefined,
+	): Response {
+		const { id, knight, suggestions, body } = note;
+		if (action === "look") return Response.json(note);
+		if (action === "knight") {
+			if (method === "DELETE")
+				return Response.json(
+					beside(id, { knight: null, looking: false, suggestions: [] }),
+				);
+			return knight && knight !== agent
+				? Response.json({ current: note }, { status: 409 })
+				: Response.json(beside(id, { knight: String(agent) }));
+		}
+		const one = suggestions.find((each) => each.id === sid);
+		const rest = suggestions.filter((each) => each !== one);
+		if (decision === "skip")
+			return Response.json(beside(id, { suggestions: rest }));
+		const lines = body.split("\n");
+		if (!one || version !== note.version || lines[one.at] !== one.before)
+			return Response.json({ current: note }, { status: 409 });
+		lines[one.at] = one.after;
+		change(id, { body: lines.join("\n") });
+		return Response.json(beside(id, { suggestions: rest }));
+	}
 
 	function page(query: URLSearchParams): Response {
 		const ids = query.get("ids")?.split(",");
@@ -126,12 +186,23 @@ export function pocketServer(seed: Fields[] = []) {
 
 	function write(
 		method: string,
-		[id = "", action]: string[],
+		[id = "", action, sid, decision]: string[],
 		query: URLSearchParams,
 		body: Record<string, unknown>,
 	): Response {
 		if (method === "GET") return page(query);
 		const note = notes.get(id);
+		if (["knight", "look", "suggestions"].includes(action ?? "")) {
+			if (!note) return Response.json({ error: "Not found." }, { status: 404 });
+			const { refuse } = server;
+			if (refuse?.ask !== (decision ?? action))
+				return knightly(method, note, body, action, sid, decision);
+			server.refuse = undefined;
+			return Response.json(
+				{ error: "The notebook is unavailable." },
+				{ status: refuse?.status ?? 500 },
+			);
+		}
 		if (method === "PUT") return Response.json(note ?? put({ ...body, id }));
 		if (id === "from-task")
 			return Response.json(
@@ -154,7 +225,10 @@ export function pocketServer(seed: Fields[] = []) {
 			const { version, ...fields } = body;
 			if (version !== note.version)
 				return Response.json({ current: note }, { status: 409 });
-			return Response.json(change(id, fields));
+			const next = change(id, fields);
+			return Response.json(
+				beside(id, { suggestions: standing(next.suggestions, next.body) }),
+			);
 		}
 		if (action === "archive" || action === "restore") {
 			const archivedAt = action === "archive" ? stamp() : null;
