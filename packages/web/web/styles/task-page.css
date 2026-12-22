@@ -63,14 +63,16 @@
 }
 
 .lead-text small > span {
-	min-width: 0;
+	flex: none;
+	max-width: 100%;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: pre;
 }
 
 .lead-text small > .lead-who {
-	flex-shrink: 1000;
+	flex-shrink: 1;
+	min-width: 0;
 }
 
 .page-lead .icon-button {
