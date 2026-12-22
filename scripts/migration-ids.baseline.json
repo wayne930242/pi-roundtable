@@ -106,6 +106,7 @@
 		"web-console/web-push-outbox",
 		"web-console/web-push-prefs",
 		"web-console/web-onboarding",
+		"web-console/web-pocket-notes",
 		"web-console/web-webhooks",
 		"web-console/web-webhooks-entry-target",
 		"web-console/web-connector-add-requests",

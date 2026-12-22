@@ -9,6 +9,7 @@ export type * from "./block-answer-types.ts";
 export type * from "./console-types.ts";
 export type * from "./message-types.ts";
 export { OWNER_ONLY_PANES, PANES, type PaneName } from "./panes.ts";
+export type * from "./pocket/types.ts";
 export type * from "./preset-types.ts";
 export type * from "./prompt-types.ts";
 export * from "./room-types.ts";

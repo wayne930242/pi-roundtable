@@ -248,6 +248,7 @@ export class ConsoleApi {
 			view.app = {
 				...view.app,
 				taskWorkspace: true,
+				...(this.#ports.pocket && { pocket: true as const }),
 				...(this.#ports.legacyNavigation && {
 					legacyNavigation: true as const,
 				}),

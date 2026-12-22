@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { describeDb } from "pi-roundtable/testing";
+import type { PocketNote } from "../api-types.ts";
 import { APP_MIGRATIONS } from "../app/migrations.ts";
 import { pocketHost } from "../testing/pocket-host.ts";
 
@@ -45,7 +46,7 @@ describeDb("pocket storage through the owner API", () => {
 			),
 		);
 		expect(writes.map((r) => r.status).sort()).toEqual([200, 409]);
-		const winner = await writes.find((r) => r.ok)?.json();
+		const winner = (await writes.find((r) => r.ok)?.json()) as PocketNote;
 		expect(winner).toMatchObject({
 			id,
 			version: 2,
@@ -60,7 +61,11 @@ describeDb("pocket storage through the owner API", () => {
 	});
 
 	test("literal, case-insensitive title and body search with stable pin and time pagination", async () => {
-		const ids = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+		const ids = [
+			crypto.randomUUID(),
+			crypto.randomUUID(),
+			crypto.randomUUID(),
+		] as const;
 		for (const [index, id] of ids.entries())
 			await app.put(id, {
 				title: index === 0 ? "Match%_" : "",

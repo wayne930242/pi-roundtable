@@ -5,6 +5,20 @@ import { ORIGIN, ofType } from "../testing/e-host.ts";
 import { pocketHost } from "../testing/pocket-host.ts";
 import { refuse } from "../verifier.ts";
 
+describeDb("disabled notebook", () => {
+	for (const legacy of [false, true]) {
+		test(`no route or field with opt-in and legacy navigation both ${legacy}`, async () => {
+			const other = await pocketHost(legacy, legacy);
+			try {
+				expect(await other.config()).not.toHaveProperty("pocket");
+				expect((await other.request()).status).toBe(404);
+			} finally {
+				await other.stop();
+			}
+		});
+	}
+});
+
 describeDb("private pocket routes", () => {
 	let app: Awaited<ReturnType<typeof pocketHost>>;
 	beforeAll(async () => {
@@ -25,15 +39,6 @@ describeDb("private pocket routes", () => {
 			pocket: true,
 		});
 		expect(await app.config("member")).not.toHaveProperty("pocket");
-		for (const legacy of [false, true]) {
-			const other = await pocketHost(legacy, legacy);
-			try {
-				expect(await other.config()).not.toHaveProperty("pocket");
-				expect((await other.request()).status).toBe(404);
-			} finally {
-				await other.stop();
-			}
-		}
 	});
 
 	test("owner, tier, gate, credential and page principal are checked before even a conflict receipt", async () => {

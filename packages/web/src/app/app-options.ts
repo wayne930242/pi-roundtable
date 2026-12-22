@@ -118,6 +118,7 @@ export interface OwnerAppOptions {
 	connectorCards?: Pick<ConnectorAddRequestStore, "pending">;
 	/** Only when the coordinator entry and the task ledger are both enabled. */
 	taskLedger?: TaskLedger;
+	pocket?: true;
 	conversations: ConversationPort;
 	/** Called after a change the other pages should refetch. */
 	changed(): void;

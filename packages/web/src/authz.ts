@@ -181,7 +181,22 @@ function partsOf(rest: string): string[] | undefined {
 const governed = (parts: readonly string[]): boolean =>
 	parts[0] === "api" || parts[0] === "avatars";
 
+export function pocketPath(rest: string) {
+	const parts = partsOf(rest);
+	return parts?.[0] === "api" && parts[1] === "pocket";
+}
+
+const POCKET_RULES = [
+	row(["GET"], "api/pocket", "O", true),
+	row(["PUT", "PATCH"], "api/pocket/:id", "O", true),
+	row(["POST"], "api/pocket/from-task", "O", true),
+	row(["POST"], "api/pocket/:id/archive", "O", true),
+	row(["POST"], "api/pocket/:id/restore", "O", true),
+	row(["POST"], "api/pocket/:id/task", "O", true),
+];
+
 export interface Subject {
+	pocket?: boolean;
 	tier: Tier;
 	/** A required onboarding step stands undone. */
 	gated: boolean;
@@ -205,7 +220,8 @@ export function decide(
 	const parts = partsOf(rest);
 	if (!parts) return { allow: false, status: 404, reason: "undecodable path" };
 	if (!governed(parts)) return { allow: true };
-	const found = ROUTES.filter((rule) => matches(rule.path, parts));
+	const rules = subject.pocket && parts[1] === "pocket" ? POCKET_RULES : ROUTES;
+	const found = rules.filter((rule) => matches(rule.path, parts));
 	if (found.length === 0)
 		return { allow: false, status: 404, reason: "not in the table" };
 	const exact = found.find(

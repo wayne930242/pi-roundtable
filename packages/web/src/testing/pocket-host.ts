@@ -74,15 +74,13 @@ export async function pocketHost(pocket = true, legacyNavigation = false) {
 				name: "pocket-probe",
 				requires: [WEB_APP],
 				setup({ services }) {
-					services
-						.get(WEB_APP)
-						.registerStep({
-							id: "ready",
-							label: "Ready",
-							required: true,
-							open: { page: "ready" },
-							done: async () => !state.gated,
-						});
+					services.get(WEB_APP).registerStep({
+						id: "ready",
+						label: "Ready",
+						required: true,
+						open: { page: "ready" },
+						done: async () => !state.gated,
+					});
 					return {
 						events: {
 							turnStarted: () => {

@@ -7,7 +7,7 @@ import type {
 	Unauthenticated,
 } from "./auth/authenticator.ts";
 import { allowedNext, nextOfPath } from "./auth/next.ts";
-import { type Decision, decide } from "./authz.ts";
+import { type Decision, decide, pocketPath } from "./authz.ts";
 import type { ConsoleApi } from "./console-api.ts";
 import { DiagramService } from "./diagram-route.ts";
 import { type ConsolePresentation, message } from "./features.ts";
@@ -18,6 +18,7 @@ import {
 	type PageMeta,
 	presentPage,
 } from "./page-presentation.ts";
+import { hiddenPocket } from "./pocket/routes.ts";
 import { hasMarkSvg, isPublicStatic, servePwa } from "./pwa.ts";
 import type { Visitor } from "./visitors.ts";
 import { viewerOf } from "./web-app.ts";
@@ -58,6 +59,7 @@ export interface ConsoleServerOptions {
 	 * before the console's API does, and its WebSocket takes the upgrades of the console's route.
 	 */
 	app?: {
+		readonly pocket?: object;
 		handle(
 			request: Request,
 			rest: string,
@@ -191,18 +193,22 @@ export class ConsoleServer {
 		}
 		const open = await this.#options.authenticator.open?.(request, rest);
 		if (open) return open;
+		const pocket = !!this.#options.app?.pocket && pocketPath(rest);
 		const admission = await this.#options.authenticator.authenticate(request);
-		if ("refusal" in admission) return this.#refused(request, rest, admission);
+		if ("refusal" in admission)
+			return pocket ? hiddenPocket() : this.#refused(request, rest, admission);
 		if (path === this.#options.mount)
 			return new Response(null, {
 				status: 302,
 				headers: { location: this.#base },
 			});
 		const decision = decide(request.method, rest, {
+			pocket,
 			tier: admission.visitor.tier,
 			gated: await this.#gated(admission.visitor),
 		});
-		if (!decision.allow) return this.#denied(decision);
+		if (!decision.allow)
+			return pocket ? hiddenPocket() : this.#denied(decision);
 		if (rest === "api/events" && request.method === "GET")
 			return this.#events();
 		if (rest === "api/diagram")

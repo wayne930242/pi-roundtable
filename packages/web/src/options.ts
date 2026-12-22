@@ -199,8 +199,12 @@ export function resolveOptions(options: WebConsoleOptions): ResolvedOptions {
 	const look = options.appearance?.look ?? "modern";
 	if (look !== "modern" && look !== "camelot")
 		fail("appearance.look must be modern or camelot");
-	const { openCoordinator = false, legacyNavigation = false } =
-		options.appearance ?? {};
+	const {
+		openCoordinator = false,
+		legacyNavigation = false,
+		pocket = false,
+	} = options.appearance ?? {};
+	if (typeof pocket !== "boolean") fail("appearance.pocket must be a boolean");
 	if (typeof legacyNavigation !== "boolean")
 		fail("appearance.legacyNavigation must be a boolean");
 	if (typeof openCoordinator !== "boolean")
@@ -252,6 +256,9 @@ export function resolveOptions(options: WebConsoleOptions): ResolvedOptions {
 		home,
 		openCoordinator,
 		legacyNavigation,
+		...(pocket &&
+			openCoordinator &&
+			!legacyNavigation && { pocket: true as const }),
 		relayNotes: options.relayNotes ?? [DEFAULT_RELAY_NOTE],
 		exclude: options.exclude,
 		assetDir: options.assetDir,
