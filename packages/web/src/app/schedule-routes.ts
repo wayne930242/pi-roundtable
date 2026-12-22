@@ -90,12 +90,21 @@ export class ScheduleApi {
 				if (typeof body.paused !== "boolean" || Object.keys(body).length !== 1)
 					throw bad("Choose pause or resume.");
 				try {
-					if (
-						!(await schedules.update(found.channel, number, {
-							paused: body.paused,
-						}))
-					)
-						throw new HttpError(404, "There is no such schedule.");
+					const changed = await schedules.update(found.channel, number, {
+						paused: body.paused,
+					});
+					if (!changed) throw new HttpError(404, "There is no such schedule.");
+					// A store of the host's own may know no pause and pass the word over.
+					if (body.paused && !changed.paused)
+						throw new HttpError(
+							501,
+							"This host cannot pause schedules. The schedule still runs.",
+						);
+					if (!body.paused && changed.paused)
+						throw new HttpError(
+							409,
+							"The schedule changed. Reload and try again.",
+						);
 				} catch (error) {
 					if (!(error instanceof ScheduleError)) throw error;
 					if (
