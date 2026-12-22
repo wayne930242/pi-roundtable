@@ -28,24 +28,37 @@ export async function pocketHost(
 	pocket = true,
 	legacyNavigation = false,
 	plugins: RoundtablePlugin[] = [],
+	{
+		team = crypto.randomUUID(),
+		formerIds = [],
+		model,
+	}: {
+		/** The team's id, a new one unless given, and the ids it had before. */
+		team?: string;
+		formerIds?: string[];
+		/** What the knights' models are, on a host whose own `COMPLETIONS` is asked. */
+		model?: string;
+	} = {},
 ) {
 	const dataDir = mkdtempSync(join(tmpdir(), "pocket-"));
 	const socket = join(dataDir, "app.sock");
 	const assetDir = join(dataDir, "assets");
 	mkdirSync(assetDir);
 	writeFileSync(join(assetDir, "index.html"), "<html>app</html>");
-	const team = crypto.randomUUID();
 	const state = {
 		gated: false,
 		refused: false,
 		expires: undefined as Date | undefined,
 		turns: 0,
+		/** Set, a check of the gate waits for it. */
+		hold: undefined as (() => Promise<void>) | undefined,
 	};
 	const host = await testHost({
 		discord: false,
 		config: {
 			dataDir,
-			team: { id: team },
+			team: { id: team, formerIds },
+			...(model && { model }),
 			http: { publicUrl: ORIGIN, socketPath: socket },
 			access: {
 				owners: ["owner", "other"].map((name) => ({
@@ -91,7 +104,10 @@ export async function pocketHost(
 						label: "Ready",
 						required: true,
 						open: { page: "ready" },
-						done: async () => !state.gated,
+						done: async () => {
+							await state.hold?.();
+							return !state.gated;
+						},
 					});
 					return {
 						events: {
@@ -143,6 +159,7 @@ export async function pocketHost(
 		book,
 		agents: services.get(AGENTS),
 		sql,
+		logger: host.context.logger,
 		request,
 		config: async (who = "owner") =>
 			(await read<ConfigView>(rest({ socket }, "config", { who }))).app,

@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { APP_PROTOCOL_VERSION } from "../src/api-types.ts";
+import { store } from "./lib/app-store.ts";
 import { PocketBook } from "./lib/pocket-book.ts";
 import { forgetNotes } from "./lib/pocket-device.ts";
 import { mergeText, moveCaret } from "./lib/pocket-merge.ts";
+import { tell } from "./lib/pocket-tell.ts";
 import { blocksOf, retype } from "./lib/pocket-text.ts";
 import {
 	deviceStorage,
@@ -440,6 +443,49 @@ test("the caret keeps its place among the words while others change around it", 
 		expect([to, at]).toEqual([to, to.indexOf("|")]);
 	}
 });
+
+test("a closing that was not heard is said again, unless the note is open again or the connection is gone", async () => {
+	const { id } = server.put({ body: "One", knight: "scribe" });
+	const book = open();
+	const said = () =>
+		server.calls.filter((call) => call.path.endsWith("/look"));
+	const say = (word: boolean, page = "page-1") =>
+		tell(book.server, id, { open: word, page, version: 1 });
+	const connect = (page: string) =>
+		store.dispatch({
+			type: "ready",
+			protocol: APP_PROTOCOL_VERSION,
+			page,
+			principal: "owner",
+			name: "owner",
+			uploads: { perMessage: 3, maxBytes: 1000 },
+		});
+	/** Longer than the wait before it is said again. */
+	const again = () => Bun.sleep(1300);
+	connect("page-1");
+
+	server.refuse = { ask: "look", status: 503 };
+	say(false);
+	await until(() => said().length === 1, "said");
+	// Opened again before the next try, which would close what the person reads.
+	say(true);
+	await until(() => said().length === 2, "opened");
+	await again();
+	expect(said().map(({ body }) => body.open)).toEqual([false, true]);
+
+	// What the server refuses it has heard.
+	server.refuse = { ask: "look", status: 404 };
+	say(false);
+	await again();
+	expect(said()).toHaveLength(3);
+
+	server.refuse = { ask: "look", status: 503 };
+	say(false);
+	await until(() => said().length === 4, "said once more");
+	connect("page-2");
+	await again();
+	expect(said()).toHaveLength(4);
+}, 10_000);
 
 test("a knight leaves at once, whatever becomes of the words that wait", async () => {
 	const { id } = server.put({ body: "First", knight: "scribe" });
