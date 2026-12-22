@@ -3,7 +3,6 @@ import { useWaiting } from "./approvals.ts";
 import type { useBoard } from "./board-state.ts";
 import { waitingPlaces, waitsIn } from "./column-rows.ts";
 import { useConfig } from "./config.ts";
-import { translate as t } from "./messages.ts";
 import { workspaceTasks } from "./task-board-model.ts";
 import { useChoice } from "./task-choice.ts";
 import {
@@ -11,11 +10,11 @@ import {
 	canStart,
 	matchesTarget,
 	requiresWorkStart,
-	steadyLabel,
 	type TaskView,
 	taskView,
+	taskWords,
 } from "./task-view.ts";
-import { askOf, askWords, standingWords } from "./task-words.ts";
+import { standingWords } from "./task-words.ts";
 import type {
 	TaskConversation,
 	TaskHistory,
@@ -122,17 +121,13 @@ function noteOf(
 			: undefined;
 	const state =
 		own === undefined || (own === "paused" && !view.invoked) ? view.state : own;
-	const ask =
-		task.status === "open"
-			? askOf({ state, approval, decision: summary.standingDecision })
-			: undefined;
-	const words = ask
-		? askWords(ask)
-		: task.status === "open" && state !== "working" && task.standing
-			? standingWords(summary, zone)
-			: state !== "working" && task.standingPending
-				? t("Standing request pending")
-				: steadyLabel(state);
+	const words = taskWords({
+		state,
+		approval,
+		standingDecision: summary.standingDecision,
+		standingPending: task.standingPending,
+		next: task.standing ? standingWords(summary, zone) : undefined,
+	});
 	return [task.assignee?.name, words].filter(Boolean).join(" · ");
 }
 

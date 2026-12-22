@@ -248,7 +248,11 @@ export type TaskWorkInput =
 			selection: { message: string; text: string };
 	  };
 
-export type TaskCreateInput = Partial<TaskFields> & { work?: TaskWorkInput };
+export type TaskCreateInput = Partial<TaskFields> & {
+	work?: TaskWorkInput;
+	/** A UUID of this request. Sent again, as after a lost answer, it returns the task it made and changes nothing of it. */
+	requestId?: string;
+};
 
 /** A session can appear in history but can never be requested by a metadata write. */
 export interface TaskUpdateInput {

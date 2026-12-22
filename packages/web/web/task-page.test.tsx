@@ -470,7 +470,7 @@ for (const width of [390, 1440])
 		await press(SHEET, "Keep for later");
 		await f.shown(".task-row", "Sort the maps");
 		expect(host.writes.map(({ path }) => path)).toEqual(["api/tasks"]);
-		expect(host.writes[0]?.body).toEqual({
+		expect(host.writes[0]?.body).toMatchObject({
 			title: "Sort the maps",
 			assignee: null,
 		});
@@ -485,7 +485,7 @@ test("Start gives a new task to its knight, and asks for one first", async () =>
 	await press(SHEET, "Blue pencil");
 	await press(SHEET, "Start");
 	await until(() => host.posted("/start").length, "started");
-	expect(host.posted("api/tasks")[0]?.body).toEqual({
+	expect(host.posted("api/tasks")[0]?.body).toMatchObject({
 		title: "Sort the maps",
 		assignee: "scribe",
 	});

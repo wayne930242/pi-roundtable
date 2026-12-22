@@ -24,6 +24,15 @@ export async function taskStatus(
 		(task) => cardTasks.has(task.id) && needsSource(task),
 	);
 	const titles = new Map(tasks.map(({ id, title }) => [id, title]));
+	const standing = new Map(
+		tasks.map(({ id, standingPending, standingDecision }) => [
+			id,
+			{
+				...(standingPending && { standingPending }),
+				...(standingDecision && { standingDecision }),
+			},
+		]),
+	);
 	// Match the board's session order, not the order in which cards appeared.
 	const numbers = new Map<string, number>();
 	for (const task of tasks) {
@@ -55,6 +64,7 @@ export async function taskStatus(
 			placement: row.placement,
 			readOnly: row.readOnly,
 			title: titles.get(row.taskId) ?? "",
+			...(!row.readOnly && standing.get(row.taskId)),
 			...(character ? { character } : {}),
 		};
 	});

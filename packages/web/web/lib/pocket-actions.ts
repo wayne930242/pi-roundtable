@@ -83,13 +83,31 @@ export function save(
 	book.flush(id);
 }
 
+/** The cards of the task as it is given now; one of a knight who had it before says nothing of it. */
+const ownCards = (
+	{ id }: PocketTask,
+	cards: readonly TaskStatusCardView[],
+): TaskStatusCardView[] =>
+	cards.filter((card) => card.taskId === id && card.status !== "reassigned");
+
+/** The conversation of a note's task that waits for the person, or stopped by an error. */
+export function askingCard(
+	task: PocketTask,
+	cards: readonly TaskStatusCardView[],
+): TaskStatusCardView | undefined {
+	const state = taskState(task, cards);
+	return state === "waiting" || state === "failed"
+		? ownCards(task, cards).findLast((card) => turnState(card.status) === state)
+		: undefined;
+}
+
 /** Where a note's task stands, by the live cards of its conversations: without one no knight has begun. */
 export function taskState(
 	task: PocketTask,
 	cards: readonly TaskStatusCardView[],
 ): TaskView["state"] {
 	if (task.status !== "open") return task.status;
-	const own = cards.filter((card) => card.taskId === task.id);
+	const own = ownCards(task, cards);
 	const now = strongest(own.map(({ status }) => turnState(status)));
 	if (now !== "paused") return now;
 	if (own.length) return "paused";

@@ -8,4 +8,8 @@ What waits for you stands at the end of the conversation: an approval, a questio
 
 A new task is a short sheet: what is to be done, who takes it, and whether to keep it for later or start. What was typed is kept when the sheet closes.
 
-`GET tasks/:id/conversations/:conversationId/history` takes `latest=1` and `before=` to read back from the newest message and answers with `earlier`, and a status card has `failure: "timeout"` when its turn ended at the time limit.
+`GET tasks/:id/conversations/:conversationId/history` takes `latest=1` and `before=` to read back from the newest message and answers with `earlier`, and a status card has `failure: "timeout"` when its turn ended at the time limit. While a host of an older version writes to the same database, a turn that it ends with another error can still be shown as ended at the time limit.
+
+`POST tasks` takes a `requestId`: sent again after a lost answer it returns the task it made, so pressing Start twice makes no second one. Status cards and a note's tasks have `standingPending` and `standingDecision`, so a task reads the same in the task list, on its page, on its card and on a note.
+
+A sheet left open on a page of the steady shell closes when that page goes out of view, where it kept the next page from taking any press.

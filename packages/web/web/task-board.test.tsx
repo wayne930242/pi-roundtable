@@ -459,7 +459,10 @@ test("blank creation and assigning a rule never run a turn; only real first text
 	await click("New task");
 	await click("Keep for later");
 	expect(posts).toEqual([
-		{ path: "api/tasks", body: { title: "", assignee: null } },
+		{
+			path: "api/tasks",
+			body: { requestId: expect.any(String), title: "", assignee: null },
+		},
 	]);
 	await page.click(find(".column-row"));
 	await click("Assign knight");

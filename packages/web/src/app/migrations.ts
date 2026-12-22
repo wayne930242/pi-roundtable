@@ -13,6 +13,7 @@ import { CardLog } from "./card-log.ts";
 import { RoomLayout } from "./layout.ts";
 import { RoomLog } from "./room-log.ts";
 import { roomResetsMigration } from "./room-resets.ts";
+import { taskRequestsMigration } from "./task-requests.ts";
 import { WebThreads } from "./threads.ts";
 
 /** The tables the app keeps; the plugin lists them as its own migrations. */
@@ -43,4 +44,5 @@ export const APP_MIGRATIONS: readonly Migration[] = [
 	...NOTICE_MIGRATIONS,
 	pocketMigration,
 	pocketKnightsMigration,
+	taskRequestsMigration,
 ];

@@ -5,12 +5,11 @@ import { useCharacters } from "../lib/characters.ts";
 import { waitingPlaces } from "../lib/column-rows.ts";
 import { useCharacterStyle } from "../lib/look.ts";
 import { translate as t } from "../lib/messages.ts";
-import { taskState } from "../lib/pocket-actions.ts";
+import { askingCard, taskState } from "../lib/pocket-actions.ts";
 import type { Paper } from "../lib/pocket-paper.ts";
 import { hrefFor } from "../lib/router.ts";
 import { PrimaryStatus } from "../lib/task-status.ts";
-import { steadyLabel } from "../lib/task-view.ts";
-import { askOf, askWords } from "../lib/task-words.ts";
+import { taskWords } from "../lib/task-view.ts";
 import { Character } from "./character.tsx";
 import { Icon } from "./icons.tsx";
 
@@ -32,8 +31,10 @@ export function Face({ name, size }: { name: string; size: number }) {
 export function TaskChip({ task, link }: { task: PocketTask; link?: boolean }) {
 	const cards = useContext(PrimaryStatus);
 	const state = taskState(task, cards ?? []);
-	const approval = waitingPlaces(useWaiting()).tasks.has(task.id);
-	const ask = askOf({ state, approval: approval && task.status === "open" });
+	const approval = waitingPlaces(useWaiting()).tasks.get(task.id);
+	// What asks for the person is opened where it asks.
+	const asks =
+		approval?.conversation ?? askingCard(task, cards ?? [])?.conversationId;
 	const inside = (
 		<>
 			{task.assignee ? (
@@ -41,14 +42,14 @@ export function TaskChip({ task, link }: { task: PocketTask; link?: boolean }) {
 			) : (
 				<Icon name="list" size={14} />
 			)}
-			{ask ? askWords(ask) : steadyLabel(state)}
+			{taskWords({ ...task, state, approval: !!approval })}
 		</>
 	);
 	return link ? (
 		<a
 			className="pocket-chip"
 			data-state={state}
-			href={hrefFor("tasks", `task:${task.id}`)}
+			href={hrefFor("tasks", asks ?? `task:${task.id}`)}
 			title={task.title}
 		>
 			{inside}

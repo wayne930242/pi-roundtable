@@ -44,15 +44,17 @@ export async function history(
 		from = message.ordinal;
 	}
 	const back = latest === true || before !== undefined;
+	// Each direction in the index's own order, so that a page of a long conversation reads only its rows.
+	const rows = back
+		? tx`m.ordinal < coalesce(${from}::bigint, 9223372036854775807) ORDER BY m.ordinal DESC`
+		: tx`m.ordinal > coalesce(${from}::bigint, 0) ORDER BY m.ordinal`;
 	const messages: TaskHistoryPage["messages"] = await tx`
 		SELECT m.id, m.turn_id AS "turnId", m.role, m.body AS text, m.at,
 			(SELECT coalesce(json_agg(json_build_object(
 				'id', f.id, 'name', f.name, 'size', octet_length(f.data)) ORDER BY f.slot), '[]')
 			 FROM ledger_result_files f WHERE f.message_id = m.id) AS files
 		FROM ledger_messages m
-		WHERE m.conversation_id = ${conversationId} AND (${from}::bigint IS NULL
-			OR CASE WHEN ${back} THEN m.ordinal < ${from}::bigint ELSE m.ordinal > ${from}::bigint END)
-		ORDER BY CASE WHEN ${back} THEN -m.ordinal ELSE m.ordinal END LIMIT ${limit + 1}`;
+		WHERE m.conversation_id = ${conversationId} AND ${rows} LIMIT ${limit + 1}`;
 	const more = messages.length > limit;
 	if (more) messages.pop();
 	if (back) messages.reverse();

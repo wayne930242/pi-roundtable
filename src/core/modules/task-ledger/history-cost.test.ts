@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { TASK_LEDGER, taskLedger } from "../../builtin/task-ledger.ts";
-import { IDENTITY } from "../../plugin-api/services.ts";
+import { AGENTS, IDENTITY } from "../../plugin-api/services.ts";
 import { describeDb } from "../../testing/database.ts";
 import { testHost } from "../../testing/test-host.ts";
 import type { Actor, LedgerHost } from "./access.ts";
@@ -44,6 +44,10 @@ describeDb("what a page of a long task conversation costs", () => {
 		});
 		try {
 			const { services } = host.context;
+			const { directory } = services.get(AGENTS);
+			const deadline = Date.now() + 3000;
+			while (!directory.agent("scout") && Date.now() < deadline)
+				await Bun.sleep(10);
 			const sql = host.context.database();
 			const speaker = await services.get(IDENTITY).speakerFor("ada");
 			const book = services.get(TASK_LEDGER).forOwner(speaker);

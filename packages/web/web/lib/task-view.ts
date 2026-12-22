@@ -1,6 +1,6 @@
 import type { TaskSummaryView } from "../../src/api-types.ts";
 import { plural, translate as t } from "./messages.ts";
-import { askWords, strongest } from "./task-words.ts";
+import { askOf, askWords, strongest } from "./task-words.ts";
 import type {
 	TaskConversation,
 	TaskHistory,
@@ -80,7 +80,7 @@ export const matchesTarget = (left: TaskTarget, right: TaskTarget) =>
 	left.assignmentVersion === right.assignmentVersion &&
 	left.conversationId === right.conversationId;
 
-type TaskState =
+export type TaskState =
 	| TaskConversation["state"]
 	| "unassigned"
 	| "ready"
@@ -111,6 +111,32 @@ export function stateLabel(state: TaskState): string {
 /** The steady shell's word for a state: a task nobody works on now is idle, whoever ended its last turn. */
 export const steadyLabel = (state: TaskState): string =>
 	state === "paused" ? t("Idle") : stateLabel(state);
+
+/**
+ * How a task stands, in the one word that its row, the head of its page, its card in the coordinator's
+ * conversation and the chip of a note all say: what it wants of the person, else what it is at.
+ */
+export function taskWords(task: {
+	state: TaskState;
+	/** A card to approve waits in it. */
+	approval?: boolean | undefined;
+	standingDecision?: boolean | undefined;
+	standingPending?: boolean | undefined;
+	/** When a standing task goes out next, for a place that says so. */
+	next?: string | undefined;
+}): string {
+	const { state } = task;
+	const over = state === "completed" || state === "archived";
+	const ask = over
+		? undefined
+		: askOf({ ...task, decision: task.standingDecision });
+	if (ask) return askWords(ask);
+	if (over || state === "working") return steadyLabel(state);
+	if (task.next) return task.next;
+	return task.standingPending
+		? t("Standing request pending")
+		: steadyLabel(state);
+}
 
 export const groupLabel = (group: TaskView["group"]) =>
 	({

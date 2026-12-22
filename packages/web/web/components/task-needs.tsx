@@ -73,10 +73,11 @@ function Failed({
 }) {
 	const { writes } = board;
 	const { messages } = state.said ?? {};
-	const last = messages?.findLast((message) => message.from === "you");
+	// What failed is the turn of the last message. An older one was answered, and is not asked for again.
+	const last = messages?.at(-1);
 	const busy = writes.busy.has(targetKey(chat));
 	const again =
-		last?.text.trim() && !chat.readOnly
+		last?.from === "you" && last.text.trim() && !chat.readOnly
 			? () =>
 					void writes.onSend({
 						...targetOf(chat),

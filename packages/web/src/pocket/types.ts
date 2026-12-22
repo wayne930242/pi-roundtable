@@ -2,7 +2,13 @@ import type { TaskSummaryView } from "../task-api-types.ts";
 
 export type PocketTask = Pick<
 	TaskSummaryView,
-	"id" | "title" | "status" | "assignee" | "progress"
+	| "id"
+	| "title"
+	| "status"
+	| "assignee"
+	| "progress"
+	| "standingPending"
+	| "standingDecision"
 >;
 
 export interface PocketNote {

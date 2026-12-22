@@ -497,7 +497,7 @@ test("a temporary failure retries on the same socket, keeping existing cards unt
 	expect(find(".task-detail")?.textContent).toContain("Slide five");
 	await page.act(() => Bun.sleep(1100));
 	await answer(3, [card({ revision: 2, status: "done" })]);
-	expect(find(".task-detail")?.textContent).toContain("Done");
+	expect(find(".task-detail")?.textContent).toContain("Completed");
 	await changed();
 	await answer(4, [], 503);
 	await page.render(null);

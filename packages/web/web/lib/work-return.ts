@@ -143,7 +143,7 @@ export function taskMemory() {
 		places: new Map<string, { id: string; offset: number }>(),
 		/** What a new task's sheet held as it closed without being used. */
 		newTask: undefined as
-			| { title: string; assignee: string | null }
+			| { requestId: string; title: string; assignee: string | null }
 			| undefined,
 	};
 }

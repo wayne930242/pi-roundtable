@@ -1,6 +1,6 @@
 // What an independent review of the task page found, each as the person meets it.
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
-import type { TaskSummaryView } from "../src/api-types.ts";
+import type { TaskStatusCardView, TaskSummaryView } from "../src/api-types.ts";
 import { Sheet } from "./components/sheet.tsx";
 import { SteadyPane } from "./components/steady-pane.tsx";
 import { store } from "./lib/app-store.ts";
@@ -271,7 +271,13 @@ test("a task that was made for nobody is not started when a knight was chosen af
 // ── F008: one word for how a task stands ──
 
 const gone = { ...card("Backup", "reassigned"), readOnly: true };
-for (const [name, task, cards, word, over] of [
+const STANDS: [
+	name: string,
+	task: TaskSummaryView,
+	cards: TaskStatusCardView[],
+	word: string,
+	over: Partial<TaskBoard>,
+][] = [
 	[
 		"stopped by the person",
 		started("Backup", 1),
@@ -303,7 +309,7 @@ for (const [name, task, cards, word, over] of [
 	[
 		"a standing request to decide",
 		started("Backup", 1, { standingPending: true, standingDecision: true }),
-		[{ ...card("Backup", "idle"), standingDecision: true as const }],
+		[{ ...card("Backup", "idle"), standingDecision: true }],
 		"Your decision",
 		{ requests: [standingRequest("Backup")] },
 	],
@@ -314,9 +320,10 @@ for (const [name, task, cards, word, over] of [
 		"Not started",
 		{},
 	],
-] as const)
+];
+for (const [name, task, cards, word, over] of STANDS)
 	test(`the column, the head, the card and the note's chip say the same of a task ${name}`, async () => {
-		const board: TaskBoard = { tasks: [task], cards: [...cards], ...over };
+		const board: TaskBoard = { tasks: [task], cards, ...over };
 		await boot(board, { width: 1440, path: "/app/", note: true });
 		// The card of a conversation that was taken away says that; the others say how the task stands.
 		const said = cards[0] === gone ? "Reassigned" : word;

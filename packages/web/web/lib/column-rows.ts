@@ -38,7 +38,7 @@ export type ColumnRow = {
 			kind: "task";
 			view: TaskView;
 			summary: TaskSummaryView;
-			/** The conversation that holds the card it waits with. */
+			/** The conversation that asks for the person. */
 			card?: string;
 	  }
 	| { kind: "room"; entry: WorkSourceEntry }
@@ -179,6 +179,12 @@ function taskRow(
 				decision: summary.standingDecision,
 			})
 		: undefined;
+	// What asks is opened where it asks, not at the newest conversation.
+	const asks =
+		card?.conversation ??
+		(ask === "answer" || ask === "failed"
+			? view.current.find((chat) => chat.state === view.state)?.conversationId
+			: undefined);
 	const section: Section | undefined = !open
 		? undefined
 		: ask
@@ -197,7 +203,7 @@ function taskRow(
 		at: summary.updatedAt,
 		running: open && view.state === "working",
 		...(ask && { ask }),
-		...(card && { card: card.conversation }),
+		...(asks !== undefined && { card: asks }),
 	};
 }
 

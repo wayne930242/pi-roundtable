@@ -149,13 +149,15 @@ export function useTaskWrites(
 		!!(await make(input, ({ id }) => select(keyForTask({ taskId: id }))));
 	/** Makes a task and has its knight start on it; `made` hears that it is saved, before the turn ends. */
 	async function begin(
-		input: { title: string; assignee: string },
+		input: { requestId: string; title: string; assignee: string },
 		made: () => void,
 	) {
 		const task = await make(input);
 		if (!task) return false;
 		made();
-		const started = await allocate("start", undefined, task);
+		// A lost answer can have left it for nobody or another knight, whom this does not start.
+		const own = task.assignee === input.assignee;
+		const started = own && (await allocate("start", undefined, task));
 		// Not started, it is a task like any other, and its page says what went wrong.
 		if (!started) select(keyForTask({ taskId: task.id }));
 		return true;
@@ -478,7 +480,7 @@ export function useTaskWrites(
 	}
 	return {
 		create,
-		keep: async (input: TaskCreateInput) => !!(await make(input)),
+		keep: (input: TaskCreateInput) => make(input),
 		begin,
 		direct,
 		handoff,

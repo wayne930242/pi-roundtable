@@ -2,7 +2,7 @@ import type { ColumnRow as Row } from "../lib/column-rows.ts";
 import { stamp } from "../lib/format.ts";
 import { listPreview } from "../lib/list-preview.ts";
 import { translate as t } from "../lib/messages.ts";
-import { stateLabel } from "../lib/task-view.ts";
+import { taskWords } from "../lib/task-view.ts";
 import { askWords, standingWords } from "../lib/task-words.ts";
 import type { TaskAgent } from "../lib/task-workspace.ts";
 import { TaskPortrait } from "./task-index.tsx";
@@ -36,12 +36,21 @@ function standing(summary: TaskRow["summary"], zone: string) {
 function taskState(row: TaskRow, zone: string) {
 	const { task, state, current } = row.view;
 	const progress = listPreview(task.progress ?? "");
-	if (row.ask) return [askWords(row.ask)];
+	const says = {
+		state,
+		approval: row.ask === "approval",
+		standingDecision: row.summary.standingDecision,
+		standingPending: task.standingPending,
+	};
+	if (row.ask) return [taskWords(says)];
 	if (row.section === "standing") return standing(row.summary, zone);
-	if (state === "working") return [progress || stateLabel(state)];
-	if (task.standingPending) return [t("Standing request pending")];
-	if (state === "paused") return [t("Idle"), current[0]?.preview || progress];
-	return [stateLabel(state)];
+	if (state === "working" && progress) return [progress];
+	return [
+		taskWords(says),
+		state === "paused" &&
+			!task.standingPending &&
+			(current[0]?.preview || progress),
+	];
 }
 
 function taskLine(row: TaskRow, query: string, zone: string) {

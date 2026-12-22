@@ -31,6 +31,9 @@ export interface TaskStatusCardView {
 	placement: number;
 	readOnly: boolean;
 	title: string;
+	/** A request to make the task a standing one is open, and with a decision it waits for the owner. */
+	standingPending?: true;
+	standingDecision?: true;
 	detail?: string;
 	character?: CharacterSpec;
 }

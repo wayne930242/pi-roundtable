@@ -5,7 +5,8 @@ import { ago, when } from "../lib/format.ts";
 import { translate as t } from "../lib/messages.ts";
 import { usePane } from "../lib/pane.ts";
 import { hrefFor, navigate } from "../lib/router.ts";
-import { askOf, askWords, turnState } from "../lib/task-words.ts";
+import { type TaskState, taskWords } from "../lib/task-view.ts";
+import { turnState } from "../lib/task-words.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import { PageCharacter } from "./character.tsx";
 import { Icon, type IconName } from "./icons.tsx";
@@ -35,6 +36,13 @@ function statusLabel(status: TaskStatusCardView["status"]): [IconName, string] {
 	}
 }
 
+const cardState = (status: TaskStatusCardView["status"]): TaskState =>
+	status === "done"
+		? "completed"
+		: status === "archived"
+			? "archived"
+			: turnState(status);
+
 export function TaskStatusCard({
 	card,
 	now,
@@ -46,14 +54,20 @@ export function TaskStatusCard({
 }) {
 	const steady = !!usePane();
 	const waiting = useWaiting();
-	const ask =
-		steady &&
-		askOf({
-			state: turnState(card.status),
-			approval: !card.readOnly && waitsIn(waiting, card.conversationId),
-		});
 	const [icon, plain] = statusLabel(card.status);
-	const label = ask ? askWords(ask) : plain;
+	const label =
+		steady && card.status !== "reassigned"
+			? taskWords({
+					...(!card.readOnly && card),
+					state: cardState(card.status),
+					approval: !card.readOnly && waitsIn(waiting, card.conversationId),
+				})
+			: plain;
+	/** What a knight at work does just now, after the word its row and its page have too. */
+	const doing =
+		steady && (card.status === "using-tool" || card.status === "writing")
+			? plain
+			: undefined;
 	const visit = useWorkVisit();
 	return (
 		<li
@@ -105,6 +119,7 @@ export function TaskStatusCard({
 						<span className="task-state">
 							<Icon name={icon} size={14} />
 							{label}
+							{doing && ` · ${doing}`}
 						</span>
 						{card.conversationNumber ? (
 							<span>

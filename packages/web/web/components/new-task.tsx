@@ -82,6 +82,8 @@ export function NewTaskSheet({
 	const kept = memory?.board.newTask;
 	const [title, setTitle] = useState(kept?.title ?? "");
 	const [who, setWho] = useState<string | null>(kept?.assignee ?? null);
+	// The host makes one task of it, however often it is sent after an answer was lost.
+	const [requestId] = useState(() => kept?.requestId ?? crypto.randomUUID());
 	const [problem, report] = useState<string>();
 	const [busy, setBusy] = useState(false);
 	// The fixed entries are spoken with in their own conversations and take no tasks.
@@ -92,7 +94,7 @@ export function NewTaskSheet({
 		data.book?.rules.filter((rule) => !entries.includes(rule.name)) ?? [];
 	const chosen = rules.find((rule) => rule.name === who);
 	const edit = (next: { title?: string; assignee?: string | null }) => {
-		const held = { title, assignee: who, ...next };
+		const held = { requestId, title, assignee: who, ...next };
 		setTitle(held.title);
 		setWho(held.assignee);
 		report(undefined);
@@ -115,11 +117,15 @@ export function NewTaskSheet({
 	async function keep() {
 		if (busy) return;
 		setBusy(true);
-		if (!(await writes.keep({ title: words, assignee: chosen?.name ?? null })))
-			return failed();
+		const input = { title: words, assignee: chosen?.name ?? null };
+		const made = await writes.keep({ requestId, ...input });
+		if (!made) return failed();
 		saved();
 		close();
-		toast(t("Kept for later"));
+		// A lost answer had kept it before these words: its page shows what it says.
+		if (made.title !== input.title || made.assignee !== input.assignee)
+			board.action({ kind: "open", selection: { taskId: made.id } });
+		else toast(t("Kept for later"));
 	}
 	async function start() {
 		if (busy) return;
@@ -130,8 +136,8 @@ export function NewTaskSheet({
 		}
 		setBusy(true);
 		// Once the task is there its page opens, and the sheet goes with the address.
-		if (!(await writes.begin({ title: words, assignee: chosen.name }, saved)))
-			failed();
+		const input = { requestId, title: words, assignee: chosen.name };
+		if (!(await writes.begin(input, saved))) failed();
 	}
 	return (
 		<Sheet
