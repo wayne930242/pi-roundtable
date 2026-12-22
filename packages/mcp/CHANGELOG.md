@@ -5,6 +5,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-22
+
+### Added
+
+- Hosts can opt in to managed approval for `repo_push` and `connector_remove` by supplying provider evidence and registering a source. A push approval applies only to the reported commit and destination, and a removal approval cannot transfer to a new connector with the same name. Tools can use `ToolTurn.managed` to recheck an approval after a wait, just before acting.
+
+### Fixed
+
+- Only the original speaker can confirm a call held with `approval: "speaker"`, by card or message, even after a restart. Older `runner-shell` holds without an audience flag also require the original speaker. If the record cannot identify them, make a fresh request. Hosts with their own reply judge can check these restrictions with `mayConfirmSpeakerHolds` from `pi-roundtable/kit`.
+- While a call awaits its original speaker’s approval, nobody else in the conversation can repeat it, even with automatic approval. Other messages and new requests leave the original 24-hour deadline intact. Hosts can use `confirmationForSpeaker` to send the judge only the calls a speaker can confirm and pass those calls back as `confirmedCalls`.
+
 ## [0.61.0] - 2026-12-16
 
 - Release in lockstep with pi-roundtable 0.61.0 (Task conversations, resumable history and live status cards); no package-specific behavior changes.

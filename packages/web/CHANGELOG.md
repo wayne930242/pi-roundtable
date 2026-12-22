@@ -5,6 +5,165 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-22
+
+### Added
+
+- Owners can search a task’s numbered campaigns on the web, optionally including closing records. They can ask a follow-up in the original thread or send new instructions to start another campaign on the same task without replacing the earlier result.
+- Owners can search a task’s campaigns and closing records one page at a time or open either record directly by conversation ID. A prepared session appears in the campaign list only after dispatch.
+- Owners can open a to-do from a campaign or a standing task, discuss it and change its assignee without waking a knight. Start work and Stop apply to that to-do alone. The Completed tab searches recorded results and links back to the original campaign.
+- Owners can search a task’s completed todos by title or result and read each discussion through the web API. Each result names the agent who completed it and, when recorded, the campaign in which they finished it.
+- Owners can open their one-time connector requests from cards in the coordinator chat. Each card shows when the link expires and opens the existing form. Only submitting the form adds the connector.
+- Owners can set a fixed entry’s webhook to create one unassigned task per notification without starting work. Both new and existing fixed entry webhooks report notifications without creating tasks by default. Both owner lists show who receives the tasks. Any owner can choose to receive future tasks or turn off filing without changing the URL or moving existing tasks.
+- Set `fixedEntry: true` on an agent in `agents` to let an owner create an unassigned task by asking in that agent’s room. The agent keeps its own profile and cannot read or manage other tasks from the room. Neither fixed entries nor the coordinator can receive new task or to-do assignments on that host. The coordinator keeps its management tools, and existing assignments stay in place.
+- Standing tasks can now run on the last occurrence of a weekday each month, such as the last Friday at 16:00. The new `StandingRecurrence` type and the Web API accept `{ "kind": "monthly-last-weekday", "weekday": "fri", "time": "16:00" }` as a schedule. The task keeps the time zone in effect at confirmation.
+- The task board shows how many schedules and unfinished to-dos each standing task has, with the next run in the time zone set at confirmation. A one-time schedule shows its campaign number only if that schedule started the campaign.
+- The task board now lists each standing task once, with its schedules and unfinished to-dos together in the overview. You can pause or remove an individual schedule and start a campaign manually even when no run is scheduled.
+- Owners can request a standing task or review a knight’s proposal from the task board. Before confirming, they can edit the coordinator’s draft, choose a knight and schedules, and see which unfinished items will carry over from the campaign they select.
+- The coordinator can suggest an assignee and one or more schedules in `task_standing_review`. The owner can edit these suggestions alongside the proposed duties before confirming the standing task.
+- The owner’s task list and task details now flag pending requests to make a task standing. The coordinator can use `task_standing_review` to record what it found when checking for similar work and draft a long-term handoff. The owner can read the draft alongside the original proposal and edit it before confirming.
+- `TaskLedgerView.listPage({ limit: 25 })` and `GET api/tasks?limit=25` return up to 25 tasks at a time, with or without a search query. Choose a `limit` from 1 to 100 and send the workspace’s `x-task-principal` header on each web request. When `more` is true, repeat the same filters with the returned `cursor` to read the next page. `list()` and requests without `limit` or `cursor` still return the full list of matches.
+- Owners can see who registered a todo and page through its assignments, even after completion. Older todos without a recorded creator leave that field blank.
+- `ManagedApprovals.adapter` can now keep a login under watch after the approval request returns. The optional `lifetime` hooks recheck the same login before dispatch and execution and release the watch when the queued operation ends.
+- On hosts with shared approvals enabled, owners can review and answer eligible requests in the main knight’s chat without sending a message. Each card names the source and requester, and shows the decision separately from the result.
+- Hosts can opt in to managed approvals for selected tools with `webConsole({ managedApprovals: { tools } })`. The original Web card and the approval service share one decision for each tool call, even after the grace period. Approving a call starts no new turn. Each group member's call has its own Stop target. A scheduled approval covers only the call from that run.
+- With managed approvals enabled, Web clients can list the requests a person may answer, read a decision receipt, and stop a specific operation when the source permits it. Clients that offer `roundtable.approvals.v1` receive `approvals_changed` without card contents. The built-in push sender can include a card reference in an existing notification after it verifies the recipient’s access.
+- Owners can review proposals in the web API and turn a task into standing work with one confirmation. They choose which campaign’s unfinished todos to carry over and can edit the brief, assignee and schedules before confirming. Pausing or removing the last schedule leaves the board available for a manual start.
+- Owners can use the web API to page through campaign and standing task boards, read results, join a discussion, and create or reassign a todo. Assigning a todo does not start work. Owners can start a single item and stop that specific request.
+- Owners can manage webhooks from a fixed entry, a task or the Webhooks page. A fixed entry reports notifications by default. Owners can see who receives new tasks, choose to receive them instead or turn off task creation without changing the URL. Choosing a different destination creates a new URL. The old URL keeps sending to the original destination until you revoke it or it expires.
+- Set `archivedHistoryOwnerId` to let one signed-in owner search and read archived agents’ and helpers’ web conversations through `GET api/archive/history` without restoring them. Each start-over marks a separate conversation. The built-in agent server now offers `AGENTS.archiveSources` to check the owner’s linked identity and the archived agents’ creation times in the same snapshot as the caller’s session.
+- On hosts that enable the task workspace, **New task** lets you open a blank chat and start with your first message, or write and save a handoff to confirm later. You can branch from readable history without restoring it; the assigned knight receives the confirmed handoff, not the original conversation or its attachments.
+- Owners can save a handoff through `POST api/tasks` and start the confirmed revision once with `POST api/tasks/:id/start`. For a branch, the server checks the owner's source access without granting it to the assigned agent.
+- On hosts with the task workspace, owners can search their existing web conversations through `GET api/tasks/sources` and open the exact conversation even after a room starts over. Only the current conversation shows upcoming schedule reports.
+- `AGENTS.workSources` checks the owner's live grant and identifies active agents and groups by their creation time.
+- Owners can resume the current conversation through `POST api/tasks/sources/:room/resume`. The server rechecks the conversation and the owner's access before delivery, so a message cannot reach a new conversation started in another tab. If the server saves the message but refuses delivery, the original text stays in the conversation marked `cancelled`.
+- Surfaces can submit a guarded message through `ConversationPort.handleGuarded` to a claim that implements `ChannelClaim.admitGuarded`. The `record` option on `AgentServer.workSources` lets a surface save the message in the transaction that checks the owner's access and the room's identity.
+- Open a to-do on a phone or desktop to see who created it and who reassigned it, even after completion. The assignment history lists the most recent changes first and keeps them separate from discussion comments.
+- Open a knight’s approval notification to review and answer that request without leaving the conversation or losing a draft. Closing the dialog leaves the request pending.
+- Owners can create and revoke webhooks for individual tasks. A post reopens a completed or archived task and waits for an assignment if needed. Only one knight works on the task at a time, and a post never approves a pending action.
+
+### Changed
+
+- Core and Web now use `pi-better-show` 0.11.0 for message blocks. Web still shows the exact text before sending a multi-value or hidden-value answer.
+- Connector requests in the main chat now show when the single-use link expires, including the time zone. Only **Open form** opens the form. It does not approve the request.
+- On hosts that enable the task workspace, the sidebar and phone drawer now show the task board. You can search tasks and existing conversations together, check when the next report is due, and resume a conversation without starting a new task. Earlier segments and archived conversations are read-only.
+- In the owner task workspace, switch between fixed entry rooms above the task list and search for past conversations below them. On a phone, open a new task, the board, files, schedules or pending cards directly from the main chat. The action beside a task’s title changes as work progresses, from assigning a rule to starting the knight, stopping a run, completing the task or reopening it.
+
+### Fixed
+
+- Approval cards now show “Untitled task” and the conversation number instead of an internal ID when the matching task has a blank title.
+- Fixed entries with the same display name now show each knight’s unique name, including in More entries.
+- On phones, Back closes More entries or More settings and returns focus to its button without closing the drawer.
+- The web API now withholds campaign and closing records if the owner signs out or loses access while it checks the task source.
+- Web search results and message pages now link helpers and dispatch threads to the conversation they came from, even after archiving. The link appears only when the reader can open both conversations and the recorded origin and creation time identify a single segment.
+- After a room starts over, owners can still find its schedules and next run times through `GET api/tasks/receivers`. The first new message puts the schedules back on the current conversation in `GET api/tasks/sources`.
+- A stalled approval refresh no longer blocks new cards until the page reconnects. If the server cannot confirm a decision or Stop, the console no longer checks the same missing receipt on every update or lets an old list restore the controls.
+- The web console now logs one warning at startup if `archivedHistoryOwnerId` is set but the agent server lacks `AGENTS.archiveSources`. The console still starts, and requests for archived history still return 404.
+- The Traditional Chinese console now shows the error for an invalid archive history request in Chinese instead of English.
+- Live progress updates no longer collapse a to-do’s expanded assignment history or reload its first page.
+- Campaign history now shows follow-up questions exactly as the owner wrote them. Only the agent receives the instruction to explain the existing evidence without repeating the work.
+- When a webhook opens a campaign, the owner's campaign list now shows the verified notification name instead of the delivery instructions, even after reassignment. The closing result takes its place when the campaign ends.
+- Campaign summaries and the to-do board heading stay readable on hover and after a tap. Searching campaign history or completed to-dos no longer triggers automatic zoom on touch screens in the desktop layout.
+- If an owner loses access to a room while the coordinator chat loads, the chat no longer shows connector requests from that room.
+- Links from the task board and status cards now ask owners to choose between a follow-up in the closed campaign and a new campaign on the same task. The server rejects ordinary messages from stale tabs, even if the campaign closes while a message is queued.
+- If a new turn starts while you’re pressing Stop, releasing the button no longer stops the new turn.
+- An empty approver list now means only owners may approve or decline a Web card. On private and speaker-only cards, the speaker must also meet the approver and tier requirements when answering. An unauthorized answer leaves the card open.
+- Creating a task draft from a source no longer returns a 404 when onboarding steps refresh without changing the owner's access.
+- When a knight becomes a fixed entry, existing tasks keep the knight’s name and portrait. Owners can still follow up in conversations where that knight has already worked.
+- Selecting the coordinator from the work list on the home page no longer adds a second visit to your browser history. On a wide screen, the message box regains focus.
+- After you load more tasks, a status update now refreshes each page of the unfiltered list once, starting with the first page.
+- Task webhooks now continue the current assignee's latest idle conversation instead of starting a new one for each post. Closing the conversation or reassigning the task keeps later posts out of that conversation.
+- Discord and the web console no longer show an approval when an action becomes reserved for its requester and someone else presses Run during the grace period. The card stays open for a valid answer. Custom surfaces can check the press before showing approval by awaiting `ApprovalOptions.admitNow` when present.
+- Bookmarks and status cards now open the exact conversation even when other tasks keep updating and the conversation is past the first 25 tasks.
+- If the work list refreshes after you click **Load more**, you no longer have to click again to see the next page.
+- The View button stays legible when you hover, tap or focus it. While the app checks an approval receipt, the primary chat holds the card’s place without showing the old request or its controls. If your clock says an approval has expired but the server still lists it as open, the app checks again instead of reporting the card as missing.
+- The waiting list and the button for switching requests now show what each approval would allow, without listing tool arguments.
+- When a request closes here or in another tab, the dialog checks the result without briefly saying the request is no longer available.
+- A late approval on an older card no longer releases a call reserved for someone else, even after the reservation ends. Discord and the web console leave the card open when the check fails. A refused approval no longer tells the model that the turn stopped.
+- Custom surfaces must use `PromptWait.approveLate` when present for a late Yes and wait for its text before showing approval or starting a turn. `PromptWait.late` stays synchronous and returns no text for an approval that needs this check.
+- If an action becomes reserved for its requester while an earlier card is open, Discord and the web console now leave that card open when anyone else tries to approve or decline it. The requester still needs permission to answer the earlier card.
+- Custom surfaces that receive `ApprovalOptions.guardDecision` must check `admitNow` for both choices while the turn waits and close the card inside the guard’s callback. After the wait, use the guard for a decline and `PromptWait.approveLate` for an approval.
+- Hosts with `appearance.openCoordinator: true` and `taskLedger()` can set `appearance.legacyNavigation: true` to restore the chat or room list without disabling the task board. Owners can open the board from the list or follow existing task and conversation links.
+- Overlapping requests can no longer overwrite a newer OIDC session expiry or treat a session as renewed after you sign out.
+- If an action becomes reserved for its requester while the web console rechecks a login, someone else’s approval no longer closes the live card or appears in its history. The requester can still approve the same card. The card also stays open if the console learns during the check that the person pressing Run has lost access.
+- If the same host disables an account, lowers its tier, or unlinks its login while the web console checks an approval, the live card stays open and records no approval. Once access is restored, the person can approve the original card.
+- The standing task overview now asks you to review the handoff before the first manual start, even if a scheduled campaign has already run.
+- The work list now appears beside the coordinator chat when you open the app on a wide screen. Resizing the window keeps your draft in place.
+- If a group finishes saving between the two access checks for a scheduled report search, the search now continues without it instead of returning a 404. A new search includes the group if it matches.
+- When a group name is reused, the work list no longer shows schedules created for the former group in the same millisecond as the new group. The optional `ScheduleStore.summaries()` method preserves microseconds without changing the `Date` values returned by `all()`.
+- If the assigned knight becomes a fixed entry, reassign the task or to-do before starting work or running another campaign. Reassignment alone does not wake the new knight.
+- When a branch first runs on a schedule, removing its source no longer hides the branch from its owner. The owner can still read its campaigns and pause or remove the schedule.
+- When a schedule runs before the first manual start, the status card and conversation links now open that run’s transcript instead of the draft editor. Stop targets only the selected run.
+- The Pi `task_search` tool returns up to 10 tasks at a time (`limit` 1–100) with `more` and a `cursor`; repeat the same `query` and `status` with the cursor to read the next page. A coordinator checking a standing request for duplicate work now reads every page, so a completed match after the first page is no longer missed, and a search whose reader was lost or switched is refused.
+- Later pages of a task search (`TaskLedgerView.listPage`, `GET api/tasks`, `task_search`) keep the message and file-name matches of the first page and each session's preview, message count and file name. Messages and files saved after the first page, or still being saved when it was read, appear when you search again without the cursor.
+- The task board now removes a branch’s link to the original conversation when the owner loses access and updates the link when the conversation moves into or out of the archive. A delayed response can no longer bring back the old link.
+- Opening a new conversation or stopping a repeat campaign no longer brings back a link that the task board has removed or redirected.
+- After a reassigned standing task runs with one-time approval, you can still ask about the closed campaign. The campaign list and conversation no longer offer to run the task again under the previous assignment’s approval.
+- On hosts without standing task support, opening a closed campaign no longer requests unavailable standing settings. You can still ask follow-up questions.
+- The standing review tool names the host’s time zone when the coordinator drafts a schedule. If another knight now has the suggested knight’s name, the task board explains why the owner must choose a different knight.
+- If the document or knight has changed since you approved a standing draft, the first manual start now asks you to review both. Confirming sends the document once without changing the schedule or future handoffs.
+- After a saved task becomes a standing task, owners start new handoffs from the task overview even if they changed knights during conversion. Sending the first message in a previously prepared conversation no longer shares unconfirmed draft edits with the knight.
+- After reassignment, a standing request still shows the original campaign’s unfinished items but no longer says that campaign can continue working.
+- If a standing request or decision gets no reply, the owner can check its status and try again without reloading the page. Checking never resends the request or decision.
+- A pending request no longer opens an unrelated campaign at its oldest message. The task board distinguishes requests awaiting review from those ready for the owner, and the confirmation form names the campaigns that keep their own lists.
+- A standing request made from a conversation opened through the task board or a status card now identifies the exact campaign. While the request is pending, the knight cannot close that campaign with unfinished to-dos. The owner still chooses which campaign’s to-dos to transfer at confirmation.
+- Owners can manually continue a task after assigning it to someone else during conversion to a standing task, even after removing the last schedule. The new campaign uses the document confirmed at conversion, not later draft edits.
+- A standing task no longer offers a repeat after reassignment, even if it returns to the same knight. Pausing or removing a schedule refreshes the owner's other tabs. The Traditional Chinese label for a paused schedule now differs from the pause button.
+- The coordinator chat now removes a draft’s status card when the owner loses access to the original conversation, even if the task’s status hasn’t changed.
+- If the owner signs out or loses access while the web API checks a task’s source or revision, the API now withholds task details and stops pending edits and handoffs. Changes already saved stay in the task history.
+- On tablets, the task search box and message composer now keep their 16px text even when the screen is 800px wide or wider.
+- You can stop work you started even after the to-do becomes read-only. If access lapses, Refresh checks the campaign, to-do and discussion again before showing Stop, without restoring old drafts or restarting work. Files no longer checks unsupported to-do links on older hosts.
+- The Completed tab shows the task’s total even during a search. On phones, a note below the campaign list explains that it shows only unfinished to-dos.
+- When you make a reassigned task a standing task, the preview now counts and lists unfinished items from the earlier campaign you choose.
+- If a schedule pauses before a branch first runs and its source becomes unavailable, an open tab can no longer show the draft’s conversation, files or status, start work, or use that conversation to create another branch. Branches that already started remain available to their owner.
+- The waiting card notification stays centered over the conversation as it appears and when you press it.
+- The Web console no longer returns approval receipts for excluded conversations, even if the host excludes a conversation while the console is checking access.
+- After access returns, a new search finds the task or conversation without reopening the board. Drafts removed when access ended stay deleted.
+- On the new board, New task offers a conversation or a handoff without a separate Blank task option.
+- On phones, swipe right from a task or an earlier conversation to open the task board without leaving your draft.
+- Creating a group while someone searches for scheduled report destinations no longer interrupts the search with a 404. The new group appears on the next search if it matches.
+- When an owner restores an archived agent or group, old work links open the original conversation read-only. If the room log fails to save a start-over divider, the old conversation stays read-only even after the host restarts.
+- If the sending tab disconnects after the server accepts a resumed conversation, other tabs with access now show the owner's message before the reply. The reply no longer triggers a push notification as if nobody had asked for it.
+- `ConversationPort.handleGuarded` now calls the optional `onAccepted` callback after the final claim check, before the turn proceeds.
+- On hosts that enable the task workspace, Back from Files and other shared pages returns to the conversation you left, with your reading position and unsent text intact. A file bookmark takes you back to the coordinator chat.
+- Work and archive searches now keep the next page’s URL short even when thousands of messages are being updated or deleted. Messages and rooms that become visible after the first page wait for a new search instead of displacing a result or causing a 404. Searches can now page through gaps left by deleted messages or reserved IDs, even when the IDs span more than 65,536 separate ranges. Each endpoint keeps up to 256 paged searches for at most 15 minutes, sharing a budget of 65,536 room and exclusion records and 4 MiB for message ID ranges and bitmaps. Each search counts every room and thread in its scope, including those with no matches. If the server cannot fit a single paged search in that budget, it returns a 404 instead of a partial page. If a search expires or the server evicts it to make room for another, repeat the query without the cursor.
+- Work and archive searches could miss the first message sent in the same millisecond that a group or agent was created. New messages now keep microsecond timestamps so a room can show that first message without including earlier messages from a room with the same name.
+- New messages could make a conversation disappear from the next page of work or archive search results, or make the request fail with a 404. For `GET api/tasks/sources` and `GET api/archive/history`, repeat the query with the returned `cursor` to keep the original order, or omit it to see new messages. The older `before` parameter still pages through live results.
+- Work searches match a thread’s title and messages but ignore its internal `thread.<uuid>` name.
+- Work searches now recheck thread titles in one batch per access check instead of querying each thread separately.
+- Owners can now open Webhook settings from a standing task's heading on phones and desktops. The panel shows the task name first and keeps the full ID in the details. When the latest message is a webhook notification, the conversation preview names the webhook instead of showing instructions for the knight.
+- A slow permission check or card button lookup no longer delays other readers in a host room. Each subscription receives cards, updates and messages in order, and leaving the room cancels its unfinished deliveries. Rejoining still shows open questions.
+- If you save a standing draft without an assignee, you can reopen the handoff from the overview and choose a knight before the first manual start.
+- If the host stops supporting standing requests while the task board checks a new request or retry, the board no longer sends it. A request from a conversation also stops if the host drops campaign support.
+- If the reply to a standing task confirmation is lost, the task board now checks the saved assignment and your edits before reporting whether the decision matched.
+- The standing overview no longer offers a manual start when the current title, description and handoff are all blank. You can still edit a draft before its first campaign or repeat a campaign from the confirmed handoff.
+- Starting a standing draft from its overview now opens the conversation you started. Stop targets that run even if another conversation opens later.
+- When a refresh finds the owner’s missing standing request, the task board clears the retry notice and stops any retry it has not yet sent. After cancelling that request, the owner can start a new one. A knight’s proposal in the same campaign no longer counts as the owner’s request.
+- The approval dialog’s Close button stays readable when you hover over it, press it, or focus it with the keyboard.
+- Choosing a waiting question in a conversation now brings it into view there, even when it came from a thread.
+- An approval notification can reuse an open tab after a hard reload and still open the original request after sign-in.
+- The dialog now distinguishes a lost connection from a missing request and explains what closing it does before the decision buttons.
+- If the first turn in a new task conversation fails or stops before a reply, the next Webhook notification starts a new conversation instead of returning to an older one.
+- If a campaign follow-up fails or stops before a reply, the next task Webhook notification starts a new conversation instead of returning to a legacy conversation.
+- On phones, Forward reopens More settings or More entries after Back closes it, so the next Back still closes just that menu.
+- Long knight names no longer stretch the fixed entry buttons. When entries share a title, the buttons show a short part of each name that tells them apart, and More entries lists the full names.
+- Readers who cannot leave a host room until they complete a required step no longer miss open questions or new messages when the restriction lifts. If a permission check is still in progress, delivery waits for the latest check to confirm they can read the room.
+- Readers who keep access to a host room no longer miss messages or cards when a custom verifier changes their roles in place.
+- The standing draft editor again explains that saving does not notify the knight. If the document or knight changes, you must confirm both before work starts.
+- Approvals opened from a task now show its title and conversation number instead of an internal ID when the task status matches the assignment. The approval card also shows the agent’s portrait when available.
+
+### Security
+
+- Signing out on another host before dispatch now stops the knight from acting on a pending task message, resuming a task, answering a follow-up or starting another campaign. Signing back in as the same owner does not revive the request. Messages already saved stay in the conversation history.
+- For a branch that has never run, the console now rejects the first manual confirmation if the owner loses access to the source before the console saves it. If access ends after confirmation but before dispatch, the owner keeps the confirmed branch and the knight does not start work.
+- If access to a source ends during the final login check, the web console now hides drafts that depend on it, including their previews and standing settings. Tasks that have already run stay on the board without the source link.
+- If the owner loses access to a required source while a draft edit waits for the task lock, the web console now rejects the edit without adding a revision to the task history. If access ends while the owner tries to start the draft, the console no longer reveals whether the revision is current or the draft is ready to start.
+- If the owner loses access to a draft’s source before the console saves a standing request, decision or schedule change, the console now rejects the change. Previously, a confirmation could reassign the task, replace its brief and schedule a run even though the console returned 404.
+- Signing out on another host before dispatch now stops the knight from starting a draft or repeating a standing task. A handoff already saved in the conversation stays in its history.
+- When a custom verifier changes roles during a first room subscription, the server now waits for confirmation before sending messages or cards under the new roles.
+- Signing in again no longer grants access to a host room based on a previous login. When a connection reports a change of identity or roles, the server pauses delivery until the room confirms that the reader still has access.
+- If a login now belongs to a different person, the web app disconnects and verifies the new identity on reconnect. The server immediately stops sending messages to the old connection and drops its pending actions.
+
 ## [0.61.0] - 2026-12-16
 
 ### Added

@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-22
+
+### Added
+
+- Hosts can opt in to separate approvals for saving a scheduled precheck and releasing one tool call from a scheduled turn. The save card lists the tools the script can use on each run and identifies arguments it computes at run time. Deciding a pending call never runs the schedule again.
+
+### Security
+
+- Scheduled prechecks now verify each tool call against the inputs approved when the script was saved. If the host cannot verify a call, it skips that run without waking the agent and sends the requester a private notice when possible. To approve different inputs or replace an old approval that recorded only tool names, save the script again with fixed arguments.
+
 ## [0.61.0] - 2026-12-16
 
 - Release in lockstep with pi-roundtable 0.61.0 (Task conversations, resumable history and live status cards); no package-specific behavior changes.

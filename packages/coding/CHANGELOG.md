@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-22
+
+### Added
+
+- Hosts can opt in to managed approval for `repo_push` and `connector_remove` by supplying provider evidence and registering a source. A push approval applies only to the reported commit and destination, and a removal approval cannot transfer to a new connector with the same name. Tools can use `ToolTurn.managed` to recheck an approval after a wait, just before acting.
+- `CodingPresentation.changeReport` now accepts an optional fourth argument so hosts can tailor instructions to whether the turn came from a handoff and whether an agent is present.
+
+### Changed
+
+- `repo_task_cancel` and `CodingDesk.cancel` now require a task UUID (`taskId`) instead of a number, so an old cancellation cannot stop a different task after a restart. Use the UUID from `repo_task_list` or `CodingDesk.start` and reload open Settings pages. The desk explains when integration has started or a task is already stopping. During shutdown, runs still integrating or stopping get the host's grace period to report. A worker that finished before integration keeps its original report if shutdown prevents the merge.
+
+### Fixed
+
+- `repo_task_cancel` now confirms cancellation without saying it stopped a worker that had already finished and was waiting for integration.
+- Coding workers keep uncommitted changes even when they made no commits or Git hides untracked files. The report names the retained branch and worktree and explains why cleanup stopped. Pass the original `WorkerTree` from `addWorktree` to `integrate` or `removeWorktree`, not a copy. Cleanup refuses to delete a moved branch. Check `Integration.cleanup` for cleanup failures even when the merge succeeded.
+- Add `shell.query` to `autonomy.yolo.allow` to let yolo approve queries such as `sudo --version` and `git config --list --name-only` without approving privileged commands or credential reads. With that setting, deleting a GitHub repository, removing Docker volumes, or clearing the workspace requires confirmation by default (`shell.major-delete`), even when yolo may approve routine cleanup. The host, runner and coding worker use the same setting. Callers that use `holdChain` directly can set `HoldContext.bashEffects` to `true` to get the same classifications.
+- Cancelling a coding task after the worker finishes but before integration keeps the worker's report and explains why its branch was not merged. While cancellation is pending, `repo_task_cancel` no longer promises a report or gives a premature commit count.
+- The `Service.abort` documentation now explains how to request the shutdown grace period when work is already stopping or only cleanup remains.
+
+### Security
+
+- Coding workers started from task conversations now ask for approval on held calls even when the conversation has yolo mode on.
+
 ## [0.61.0] - 2026-12-16
 
 - Release in lockstep with pi-roundtable 0.61.0 (Task conversations, resumable history and live status cards); no package-specific behavior changes.

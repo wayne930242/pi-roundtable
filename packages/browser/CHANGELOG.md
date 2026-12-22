@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-22
+
+- Release in lockstep with pi-roundtable 0.62.0 (one task board, approvals in place, Better Show 0.11.0); no package-specific behavior changes.
+
 ## [0.61.0] - 2026-12-16
 
 - Release in lockstep with pi-roundtable 0.61.0 (Task conversations, resumable history and live status cards); no package-specific behavior changes.

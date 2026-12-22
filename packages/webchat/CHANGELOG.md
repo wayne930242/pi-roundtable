@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-22
+
+### Fixed
+
+- Only the original speaker can confirm a call held with `approval: "speaker"`, by card or message, even after a restart. Older `runner-shell` holds without an audience flag also require the original speaker. If the record cannot identify them, make a fresh request. Hosts with their own reply judge can check these restrictions with `mayConfirmSpeakerHolds` from `pi-roundtable/kit`.
+
 ## [0.61.0] - 2026-12-16
 
 - Release in lockstep with pi-roundtable 0.61.0 (Task conversations, resumable history and live status cards); no package-specific behavior changes.
