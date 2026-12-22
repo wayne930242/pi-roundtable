@@ -20,19 +20,18 @@ import {
 	type Entry,
 	entry,
 	fits,
-	type Listing,
-	listed,
 	type Paper,
 	paperOf,
 	stamp,
 	type View,
 } from "./pocket-paper.ts";
 import { type Answer, OutOfReach, PocketServer } from "./pocket-server.ts";
+import { PocketWalls } from "./pocket-walls.ts";
 
 // The notebook of one login: what the page shows is what the person wrote, at once, and the server
 // follows. Whatever the server is not known to have is also kept on the device (`pocket-device.ts`);
 // what each side has, and which request comes next, is `pocket-held.ts`; what a view draws of it is
-// `pocket-paper.ts`.
+// `pocket-paper.ts`, and how far the server's notes were read is `pocket-walls.ts`.
 
 const MOST_IDS = 100;
 const SLOWEST_RETRY = 60_000;
@@ -47,7 +46,7 @@ export class PocketBook {
 	/** Its requests, in the name of the notebook's login. */
 	readonly server: PocketServer;
 	readonly #entries = new Map<string, Entry>();
-	readonly #listings = new Map<string, Listing>();
+	readonly #walls: PocketWalls;
 	readonly #listeners = new Set<() => void>();
 	readonly #quiet: number;
 	readonly #retry: number;
@@ -68,6 +67,16 @@ export class PocketBook {
 		this.#delay = this.#retry;
 		this.#device = new DeviceNotes(options.owner, options.storage);
 		this.server = new PocketServer(options.owner);
+		this.#walls = new PocketWalls({
+			read: (query) => this.server.read(query),
+			knows: (id) => this.#entries.has(id),
+			take: (note) => this.#take(note),
+			reached: () => {
+				this.#delay = this.#retry;
+			},
+			failed: () => this.#later(),
+			changed: () => this.#changed(),
+		});
 		for (const held of this.#device.all())
 			this.#entries.set(held.id, { ...entry(held), failed: true });
 	}
@@ -101,55 +110,15 @@ export class PocketBook {
 		return found && paperOf(found);
 	}
 
-	listing(view: View = {}): Listing["state"] | undefined {
-		return this.#listings.get(listed(view))?.state;
+	listing(view: View = {}) {
+		return this.#walls.state(view);
 	}
 	more(view: View = {}): boolean {
-		return (this.#listings.get(listed(view))?.next ?? null) !== null;
+		return this.#walls.more(view);
 	}
-
 	/** Reads a wall's first page, or its `next`. A failure is the listing's state, not an error. */
-	load({ next = false, ...view }: View & { next?: boolean } = {}) {
-		const key = listed(view);
-		const old = this.#listings.get(key);
-		if (old?.running) return old.running;
-		const cursor = next ? old?.next : undefined;
-		if (next && !cursor) return Promise.resolve();
-		const listing: Listing = {
-			view,
-			state: "loading",
-			next: old?.next ?? null,
-		};
-		const query = new URLSearchParams({
-			...(view.archived && { archived: "1" }),
-			...(view.q?.trim() && { q: view.q.trim() }),
-			...(cursor && { cursor }),
-		});
-		listing.running = this.server
-			.read(query)
-			.then((page) => {
-				const last = page.notes.at(-1);
-				// Read again, a first page that ends in a paper known before leaves no gap behind it.
-				if (next || old?.state !== "ready" || !this.#knew(last))
-					listing.next = page.next;
-				for (const note of page.notes) this.#take(note);
-				listing.state = "ready";
-				this.#delay = this.#retry;
-			})
-			.catch(() => {
-				listing.state = "failed";
-				this.#later();
-			})
-			.finally(() => {
-				listing.running = undefined;
-				this.#changed();
-			});
-		this.#listings.set(key, listing);
-		this.#changed();
-		return listing.running;
-	}
-	#knew(note: PocketNote | undefined) {
-		return note !== undefined && this.#entries.has(note.id);
+	load(view?: View & { next?: boolean }): Promise<void> {
+		return this.#walls.load(view);
 	}
 
 	/** Reads notes again, all the known ones when none are named, and one that is not known yet. */
@@ -296,8 +265,7 @@ export class PocketBook {
 		if (this.#closed) return;
 		clearTimeout(this.#again);
 		this.#again = undefined;
-		for (const { state, view } of this.#listings.values())
-			if (state === "failed" && !view.q) this.load(view);
+		this.#walls.retry();
 		if (this.#waking) return;
 		this.#waking = true;
 		const waiting = [...this.#entries.values()]
@@ -317,7 +285,7 @@ export class PocketBook {
 	again(): void {
 		this.wake();
 		if (this.#entries.size) this.refresh().catch(() => undefined);
-		if (this.#listings.has(listed({}))) this.load();
+		this.#walls.again();
 	}
 
 	/** A note the server has: one it does not know yet is sent first. */

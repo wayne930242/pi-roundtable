@@ -32,17 +32,6 @@ export interface View {
 	q?: string;
 }
 
-/** What the device has read of one view. */
-export interface Listing {
-	view: View;
-	state: "loading" | "ready" | "failed";
-	next: string | null;
-	running?: Promise<void> | undefined;
-}
-/** Names a view: two that ask for the same papers are one. */
-export const listed = ({ archived = false, q = "" }: View): string =>
-	`${archived ? 1 : 0}${q.trim().toLowerCase()}`;
-
 /** What the notebook keeps of a note while the page is open. */
 export interface Entry {
 	held: Held;
