@@ -316,7 +316,7 @@ test("only the selected campaign's open items are pinned above its scroll area; 
 	expect(find(".campaign-thread .task-content")?.textContent).not.toContain(
 		base.title,
 	);
-	expect(find(".task-workspace > .task-index")).toBeTruthy();
+	expect(find(".steady-pane[data-shown] > .task-index")).toBeTruthy();
 	await click("Open to-dos for this campaign");
 	expect(button(base.title)).toBeUndefined();
 	await click("Open to-dos for this campaign");

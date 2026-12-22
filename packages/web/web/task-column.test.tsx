@@ -160,6 +160,9 @@ test("a row says who and how it stands, in one line, with its time and what is u
 		"Blue pencil · Waiting for your answer",
 	);
 	expect(await line("Weekly digest")).toBe("Blue pencil · Your decision");
+	expect(await line("Monthly sums")).toBe(
+		"Blue pencil · Standing request pending",
+	);
 	expect(await line("Outline")).toBe(
 		"Blue pencil · Sorting the second chapter",
 	);
