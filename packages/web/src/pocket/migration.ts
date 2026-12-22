@@ -47,8 +47,12 @@ export const pocketMigration: Migration = {
 			updated_at timestamptz NOT NULL DEFAULT statement_timestamp(),
 			PRIMARY KEY (team_id, owner_id, id)
 		)`;
-		await sql`CREATE INDEX IF NOT EXISTS web_pocket_page ON web_pocket_notes
-			(team_id, owner_id, (archived_at IS NOT NULL), pinned DESC, updated_at DESC, id DESC)`;
+		// One for each wall. PostgreSQL turns "is archived = false" into "archived_at IS NULL", which no
+		// index over that expression serves.
+		await sql`CREATE INDEX IF NOT EXISTS web_pocket_wall ON web_pocket_notes
+			(team_id, owner_id, pinned DESC, updated_at DESC, id DESC) WHERE archived_at IS NULL`;
+		await sql`CREATE INDEX IF NOT EXISTS web_pocket_archive ON web_pocket_notes
+			(team_id, owner_id, pinned DESC, updated_at DESC, id DESC) WHERE archived_at IS NOT NULL`;
 		// The link doubles as the immutable request receipt. No task fields or note content cross the boundary.
 		await sql`CREATE TABLE IF NOT EXISTS web_pocket_links (
 			team_id text NOT NULL, owner_id text NOT NULL, request_id uuid NOT NULL,
