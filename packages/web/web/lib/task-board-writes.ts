@@ -10,9 +10,7 @@ import type {
 	TaskTurnView,
 	TaskUpdateInput,
 } from "../../src/api-types.ts";
-import { ApiFailure } from "./api.ts";
 import { type CampaignMode, campaignKey } from "./campaign-link.ts";
-import { translate as t } from "./messages.ts";
 import { currentRoute, navigate } from "./router.ts";
 import { standingWrites } from "./standing-writes.ts";
 import {
@@ -24,6 +22,7 @@ import {
 } from "./task-board-model.ts";
 import type { useTaskBook } from "./task-board-reads.ts";
 import { knownClosed } from "./task-closings.ts";
+import { useTaskLocks } from "./task-locks.ts";
 import { type Opening, useOpeningTarget } from "./task-opening.ts";
 import { taskStops } from "./task-stops.ts";
 import {
@@ -53,7 +52,7 @@ export function useTaskWrites(
 	routeKey: string | undefined,
 	sheet: object | undefined,
 ) {
-	const { grant, task, session, save: record, refresh, recheck } = book;
+	const { grant, task, session, save: record } = book;
 	const board = useWorkVisit()?.memory.board;
 	// Bind every receipt to the authorization of the initiating action. A
 	// later list or direct regrant cannot authorize this write's next step.
@@ -73,12 +72,9 @@ export function useTaskWrites(
 	useLayoutEffect(() => {
 		activeSheet.current = sheet;
 	}, [sheet]);
-	const locks = useRef(new Set<string>());
-	const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
 	const [pending, setPending] = useState<ReadonlyMap<string, string>>(
 		new Map(),
 	);
-	const [error, setError] = useState<string>();
 	function current() {
 		const route = currentRoute();
 		return (
@@ -91,41 +87,7 @@ export function useTaskWrites(
 	function select(key: string) {
 		if (current()) navigate("tasks", key);
 	}
-	async function once<T extends TaskSendResult>(
-		key: string,
-		write: () => Promise<T>,
-		onMissing?: () => void,
-	) {
-		if (!grant.active() || locks.current.has(key)) return false;
-		locks.current.add(key);
-		setBusy(new Set(locks.current));
-		setError(undefined);
-		try {
-			const ok = await write();
-			if (!ok && grant.active())
-				setError(t("Check the task before trying again."));
-			return ok;
-		} catch (failure) {
-			if (
-				grant.active() &&
-				failure instanceof ApiFailure &&
-				failure.status === 404
-			)
-				onMissing?.();
-			if (onMissing && current() && key !== "create") recheck();
-			if (grant.active())
-				setError(
-					failure instanceof ApiFailure && failure.status === 409
-						? t("This task changed. Check it before trying again.")
-						: t("Check the task before trying again."),
-				);
-			return false;
-		} finally {
-			locks.current.delete(key);
-			setBusy(new Set(locks.current));
-			if (grant.active()) refresh();
-		}
-	}
+	const { once, busy, error, clearError } = useTaskLocks(book, current);
 	/** Without `then` nothing is opened: the task only stands in the list. */
 	async function make(
 		input: TaskCreateInput,
@@ -495,6 +457,6 @@ export function useTaskWrites(
 		standing: standingWrites(book, { current, authorized, once, save, select }),
 		busy: live && session ? new Set(busy).add(targetKey(session)) : busy,
 		error,
-		clearError: () => setError(undefined),
+		clearError,
 	};
 }
