@@ -71,6 +71,7 @@ const MorePage = warmPage(() => import("./pages/steady-more.tsx"));
 const PocketPage = warmPage(() => import("./pages/pocket.tsx"));
 const PocketEditor = warmPage(() => import("./components/pocket-editor.tsx"));
 const PocketPanel = lazy(() => import("./components/pocket-panel.tsx"));
+const PocketLeave = lazy(() => import("./components/pocket-leave.tsx"));
 
 /** A place the bar or the rail switches to. */
 interface Root extends NavRoot {
@@ -457,6 +458,11 @@ export function SteadyShell(
 							{pocket && wide ? (
 								<Suspense fallback={null}>
 									<PocketPanel shown={panel} />
+								</Suspense>
+							) : null}
+							{pocket ? (
+								<Suspense fallback={null}>
+									<PocketLeave />
 								</Suspense>
 							) : null}
 						</PocketContext.Provider>

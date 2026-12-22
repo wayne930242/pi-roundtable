@@ -11,7 +11,7 @@ import { store } from "./app-store.ts";
 import type { MenuSpec } from "./menu-items.ts";
 import { translate as t } from "./messages.ts";
 import { forgetNotification } from "./notification-tap.ts";
-import { forgetNotes } from "./pocket-device.ts";
+import { forgetNotes, notesMayGo } from "./pocket-device.ts";
 import { disablePush } from "./push.ts";
 import { navigate } from "./router.ts";
 import { resolvedTheme, setTheme } from "./theme.ts";
@@ -26,6 +26,7 @@ export interface MeMenuOptions {
 
 /** Stops this device's pushes, then posts the logout form so the server clears the cookie. */
 async function logOut(): Promise<void> {
+	if (!(await notesMayGo())) return;
 	forgetHookFeedback();
 	forgetNotification();
 	forgetNotes();

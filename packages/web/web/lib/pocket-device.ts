@@ -17,6 +17,18 @@ const local = (): Storage | undefined => {
 const keys = (storage: Storage) =>
 	Array.from({ length: storage.length }, (_, at) => storage.key(at) ?? "");
 
+type Leave = () => Promise<boolean>;
+let leave: Leave | undefined;
+/** What the open notebook does before a logout drops its copies: false keeps the person here. */
+export function onLogout(next: Leave): () => void {
+	leave = next;
+	return () => {
+		if (leave === next) leave = undefined;
+	};
+}
+export const notesMayGo = async (): Promise<boolean> =>
+	(await leave?.()) ?? true;
+
 /** Counts the logins that ended while the page was open: a page still open keeps nothing after that. */
 let ended = 0;
 
@@ -55,6 +67,16 @@ export class DeviceNotes<T extends { id: string }> {
 				return [];
 			}
 		});
+	}
+
+	/** The notes this device holds a copy of, whichever page wrote it. */
+	ids(): string[] {
+		const own = keyOf(this.owner);
+		return this.storage
+			? keys(this.storage).flatMap((key) =>
+					key.startsWith(own) ? [key.slice(own.length)] : [],
+				)
+			: [];
 	}
 
 	/** Keeps a copy; false when the device has no room for it. */

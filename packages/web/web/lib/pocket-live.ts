@@ -9,7 +9,8 @@ import type { ServerFrame } from "../../src/api-types.ts";
 import { store } from "./app-store.ts";
 import { frameListeners } from "./frame-taps.ts";
 import { PocketBook } from "./pocket-book.ts";
-import { forgetNotes } from "./pocket-device.ts";
+import { forgetNotes, onLogout } from "./pocket-device.ts";
+import { dropQuestion, mayLeave } from "./pocket-leave.ts";
 
 // The notebook of the login a page is open for: one book for all that draws it, told what changed
 // elsewhere, and sending what waits when the connection or the page comes back.
@@ -55,14 +56,18 @@ function keep(owner: string) {
 	const book = new PocketBook({ owner });
 	const changed = new Set<string>();
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	// One reading at a time: whether a knight reads a note moves without a version, so the last answer counts.
+	let reading: Promise<void> = Promise.resolve();
 	const soon = (ms: number) => {
 		timer ??= setTimeout(() => {
 			timer = undefined;
-			const ids = [...changed];
-			changed.clear();
-			book.refresh(ids).catch(() => {
-				for (const id of ids) changed.add(id);
-				soon(AGAIN_MS);
+			reading = reading.then(() => {
+				const ids = [...changed];
+				changed.clear();
+				return book.refresh(ids).catch(() => {
+					for (const id of ids) changed.add(id);
+					soon(AGAIN_MS);
+				});
 			});
 		}, ms);
 	};
@@ -90,10 +95,13 @@ function keep(owner: string) {
 	window.addEventListener("online", onOnline);
 	window.addEventListener("pagehide", onHide);
 	document.addEventListener("visibilitychange", onVisible);
+	const stay = onLogout(() => mayLeave(book));
 	book.wake();
 	return {
 		book,
 		stop() {
+			stay();
+			dropQuestion();
 			clearTimeout(timer);
 			frameListeners.delete(onFrame);
 			off();
