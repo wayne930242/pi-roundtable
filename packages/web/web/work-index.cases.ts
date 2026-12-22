@@ -39,7 +39,7 @@ export function workCases(fixture: () => WorkFixture) {
 		await page.click(home);
 		await shown("[data-primary] .room-head h1");
 		denied = false;
-		await page.click(await shown(".work-shortcuts .work-board"));
+		await page.click(await shown('.steady-nav [data-root="tasks"]'));
 		await shown(".task-index");
 		await type(".task-index input", "Cobalt");
 		await changed();
@@ -175,6 +175,7 @@ export function workCases(fixture: () => WorkFixture) {
 		await page.act(() => navigate("workspace"));
 		await shown(".ws-page");
 		last++;
+		await changed();
 		await page.click(await shown(".work-back"));
 		await shown('[data-mid="141"]');
 		for (const id of [141, 142]) {
@@ -190,10 +191,9 @@ export function workCases(fixture: () => WorkFixture) {
 		await shown('[data-mid="41"]');
 	});
 	for (const width of [390, 1023]) {
-		test(`home avatar at ${width} opens work; Back and resize preserve the same composer`, async () => {
-			const { boot, config, shown, page, type, find, reply, posts } = fixture();
-			await boot("/app/", config, width);
-			const composer = await shown("[data-primary] .composer textarea");
+		test(`a room avatar at ${width} opens work; Back and resize preserve the draft`, async () => {
+			const { bootRoom, shown, page, type, find, reply, posts } = fixture();
+			await bootRoom(width);
 			await type(".composer textarea", "keep this draft");
 			const picture = await shown(".room-picture");
 			picture.focus();
@@ -213,8 +213,9 @@ export function workCases(fixture: () => WorkFixture) {
 				viewport(width);
 			});
 			await shown(".room-picture");
-			expect(find("[data-primary] .composer textarea") === composer).toBe(true);
-			expect((composer as HTMLTextAreaElement).value).toBe("keep this draft");
+			expect((find(".composer textarea") as HTMLTextAreaElement).value).toBe(
+				"keep this draft",
+			);
 			expect(posts).toEqual([]);
 		});
 	}
@@ -224,7 +225,7 @@ export function workCases(fixture: () => WorkFixture) {
 				fixture();
 			await boot("/app/", config, width);
 			await shown("[data-primary] .composer");
-			expect((await shown(".split-list .task-row")).textContent).toContain(
+			expect((await shown(".task-index .task-row")).textContent).toContain(
 				reply.text,
 			);
 			expect(!!find(".chat-list, .room-list, .room-picture")).toBe(false);
@@ -240,8 +241,7 @@ export function workCases(fixture: () => WorkFixture) {
 				);
 			});
 			expect(
-				document.activeElement ===
-					(await shown(".split-list .work-index input")),
+				document.activeElement === (await shown(".work-index input")),
 			).toBe(true);
 			expect(window.location.pathname).toBe("/app/");
 			await page.act(() => tapFrame({ type: "task_status_changed" }));
@@ -396,6 +396,7 @@ export function workCases(fixture: () => WorkFixture) {
 		await page.act(() => navigate("workspace"));
 		await shown(".ws-page");
 		version++;
+		await changed();
 		await page.click(await shown(".work-back"));
 		expect((await shown(".task-index .task-row")).textContent).toContain(
 			"Page two 3",
@@ -413,7 +414,7 @@ export function workCases(fixture: () => WorkFixture) {
 		refused = true;
 		await changed();
 		expect(page.container.textContent).not.toContain(reply.text);
-		expect(page.container.querySelectorAll("textarea").length).toBe(0);
+		expect(page.container.querySelectorAll(".task-composer").length).toBe(0);
 	});
 	test("a delayed message page cannot restore revoked content", async () => {
 		const {

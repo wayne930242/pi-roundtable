@@ -17,7 +17,7 @@ import {
 } from "../src/api-types.ts";
 import { ZH_TW } from "../src/i18n/zh-tw.ts";
 import { App } from "./app.tsx";
-import { openPage, releaseDom, type TestPage } from "./dom.ts";
+import { inReach, openPage, releaseDom, type TestPage } from "./dom.ts";
 import { store } from "./lib/app-store.ts";
 import { tapFrame } from "./lib/frame-taps.ts";
 import { loadKit } from "./lib/kit.ts";
@@ -124,8 +124,7 @@ const item: TaskTodoView = {
 const root = "api/tasks/book",
 	standing = `${root}/standing`;
 const json = (value: unknown, status = 200) => Response.json(value, { status });
-const get = (selector: string) =>
-	page.container.querySelector<HTMLElement>(selector);
+const get = (selector: string) => inReach(page.container, selector);
 const button = (label: string, scope = page.container) =>
 	[...scope.querySelectorAll("button")].find(
 		(b) =>

@@ -75,6 +75,11 @@ export function SteadyNav(props: {
 					data-root={root.pane || "conversation"}
 					data-end={root.end || undefined}
 					aria-current={root.pane === current ? "page" : undefined}
+					onClick={(event) => {
+						// Pressed where it already stands, it is no visit of its own to go back from.
+						if (event.currentTarget.href === window.location.href)
+							event.preventDefault();
+					}}
 				>
 					<Icon name={root.icon} size={21} />
 					<span>{root.label}</span>

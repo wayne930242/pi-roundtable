@@ -181,8 +181,10 @@ export function SteadyShell(
 	const { config, live, items, work, listing } = shell;
 	const wide = useMedia("(min-width: 1024px)");
 	const chats = config.app?.home === "chats";
-	const cards = useTaskStatus(true);
 	const coordinator = useSelector(listedCoordinator);
+	// The tasks are read once this login's own list has named the coordinator.
+	const ready = listing.checked && coordinator !== undefined;
+	const cards = useTaskStatus(ready);
 	const inConversation = (key: string) =>
 		key === coordinator || !!fixedRoom(store.getState(), key);
 	// The list says which rooms are entries, so another one draws the shell again.
@@ -377,8 +379,8 @@ export function SteadyShell(
 		...(boardShown && { live }),
 	};
 	const boardMounted =
-		wide || kept.some(({ id }) => id === INDEX || id === BOARD);
-	const ready = listing.checked;
+		boardOpen ||
+		(ready && (wide || kept.some(({ id }) => id === INDEX || id === BOARD)));
 	const current = roots.find((root) => {
 		if (!page) return !root.pane;
 		if (single.has(page)) return root.pane === page;
@@ -436,7 +438,7 @@ export function SteadyShell(
 								>
 									<WorkContext.Provider value={visit}>
 										<Kept name={id}>
-											{room && !ready ? (
+											{room && !listing.checked ? (
 												waitingPage
 											) : entry ? (
 												<RoomPage roomKey={entry} primary={items} />

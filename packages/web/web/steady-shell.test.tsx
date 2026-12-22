@@ -75,6 +75,22 @@ for (const width of [1440, 390]) {
 	});
 }
 
+test("a resize between a phone and a desktop keeps the same nodes", async () => {
+	await f.boot({
+		width: 390,
+		path: `/app/room/${encodeURIComponent(scribe.key)}`,
+	});
+	await f.type(`${room} .composer textarea`, "half a thought");
+	const composer = await f.shown(`${room} .composer textarea`);
+	await f.resize(1440);
+	const row = await f.shown(".task-index .task-row", task.title);
+	await same([`${room} .composer textarea`], composer);
+	await f.resize(390);
+	await same([`${room} .composer textarea`], composer);
+	await f.go("tasks");
+	await same([".task-index .task-row", task.title], row);
+});
+
 test("a page out of view is inert, holds no focus and marks nothing read", async () => {
 	const rects = HTMLElement.prototype.getBoundingClientRect;
 	HTMLElement.prototype.getBoundingClientRect = () =>

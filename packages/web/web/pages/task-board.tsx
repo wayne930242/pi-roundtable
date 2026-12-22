@@ -479,7 +479,8 @@ function OwnerBoard({
 						leave={go}
 						steady
 					>
-						{index}
+						{/* What another connection was allowed to read is not this one's until it is asked. */}
+						{!data.checking && index}
 					</WorkRail>
 					{handoff && (
 						<HandoffContext.Provider value={handoff}>

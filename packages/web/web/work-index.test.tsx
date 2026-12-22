@@ -10,7 +10,7 @@ import {
 	type WorkSourceEntry,
 } from "../src/api-types.ts";
 import { App } from "./app.tsx";
-import { openPage, releaseDom, type TestPage } from "./dom.ts";
+import { inReach, openPage, releaseDom, type TestPage } from "./dom.ts";
 import { fastNavCases } from "./fast-navigation.cases.ts";
 import { store } from "./lib/app-store.ts";
 import { tapFrame } from "./lib/frame-taps.ts";
@@ -62,6 +62,8 @@ const reply: RoomMessage = {
 	files: [],
 };
 const rooms = [guide, { ...scribe, last: reply }];
+/** What the next boot lists. */
+let listed = rooms;
 const book: TasksView = {
 	tasks: [],
 	rules: rooms.map(({ name, displayName }) => ({ name, displayName })),
@@ -93,8 +95,7 @@ let custom: (
 	signal?: AbortSignal | null,
 ) => Response | Promise<Response> | undefined;
 const json = (value: unknown, status = 200) => Response.json(value, { status });
-const find = (selector: string) =>
-	page.container.querySelector<HTMLElement>(selector);
+const find = (selector: string) => inReach(page.container, selector);
 let page: TestPage;
 let restore: () => void;
 const taskReads: string[] = [];
@@ -138,6 +139,7 @@ afterAll(async () => {
 afterEach(async () => {
 	await page.render(null);
 	restore();
+	listed = rooms;
 	store.dispatch({ type: "rooms_loaded", rooms: [] });
 });
 
@@ -166,7 +168,12 @@ async function boot(
 		const path = String(input);
 		if (path === "api/config") return Response.json(settings);
 		if (path === "api/rooms")
-			return Response.json({ rooms, hidden: [], folders: [], pins: [] });
+			return Response.json({
+				rooms: listed,
+				hidden: [],
+				folders: [],
+				pins: [],
+			});
 		for (const { view } of Object.values(store.getState().rooms)) {
 			const base = `api/rooms/${encodeURIComponent(view?.key ?? "")}`;
 			if (path === `${base}/commands`) return Response.json({ commands: [] });
@@ -237,10 +244,26 @@ async function boot(
 	await page.render(<App />);
 }
 
+/** A room of a workspace that lists no coordinator: there the pages are not kept, and the work opens as a drawer. */
+function bootRoom(
+	width = 390,
+	handler?: typeof custom,
+	room = scribe.key,
+	settings = config,
+) {
+	listed = [{ ...guide, coordinator: undefined }, ...rooms.slice(1)];
+	return boot(
+		`/app/room/${encodeURIComponent(room)}`,
+		settings,
+		width,
+		handler,
+	);
+}
+
 async function shown(selector: string) {
 	const deadline = Date.now() + 1000;
 	do {
-		const node = page.container.querySelector<HTMLElement>(selector);
+		const node = find(selector);
 		if (node?.checkVisibility()) return node;
 		await page.act(() => Bun.sleep(10));
 	} while (Date.now() < deadline);
@@ -312,7 +335,7 @@ test("the same owner can open the listed agent and read its stored reply", async
 test("Files opened from the coordinator returns to that same home via its back link", async () => {
 	await boot();
 	await coordinatorHome();
-	await page.click(await shown('.work-shortcuts a[href="/app/workspace"]'));
+	await page.act(() => navigate("workspace"));
 	await backFromFiles();
 	await coordinatorHome();
 });
@@ -320,9 +343,10 @@ test("Files opened from the coordinator returns to that same home via its back l
 test("an empty task ledger still offers the owner's existing conversation in the board", async () => {
 	await boot();
 	await coordinatorHome();
-	await page.click(await shown(".work-shortcuts .work-board"));
-	const index = await shown(".switcher-panel .task-index");
-	expect(window.location.pathname).toBe("/app/");
+	await page.click(await shown('.steady-nav [data-root="tasks"]'));
+	await shown(".task-index .task-row");
+	const index = await shown(".task-index");
+	expect(window.location.pathname).toBe("/app/tasks");
 	expect(taskReads).toContain(listing);
 	const state = store.getState();
 	expect(state.order).toContain(scribe.key);
@@ -369,6 +393,7 @@ const openSource = async () => {
 const fixture = () => ({
 	base,
 	boot,
+	bootRoom,
 	changed,
 	clickText,
 	config,
@@ -394,10 +419,11 @@ for (const [room, host] of [
 	["app:inbox.one", true],
 ] as const) {
 	test(`the same work list replaces both switchers for ${room} and survives 1023/1024`, async () => {
-		await boot(
-			`/app/room/${encodeURIComponent(room)}`,
-			host ? { ...config, kinds: [{ kind: "inbox", label: "Inbox" }] } : config,
+		await bootRoom(
 			1440,
+			undefined,
+			room,
+			host ? { ...config, kinds: [{ kind: "inbox", label: "Inbox" }] } : config,
 		);
 		const rail = await shown(".split-list");
 		expect(!!rail.querySelector(".chat-list, .room-list")).toBe(false);
@@ -427,11 +453,10 @@ for (const [room, host] of [
 	});
 }
 
-test("right swipe on home opens work, not the list of rules; a pick removes the drawer's own history step", async () => {
-	await boot();
-	await coordinatorHome();
+test("right swipe on a room opens work, not the list of rules; a pick removes the drawer's own history step", async () => {
+	await bootRoom();
 	const surface = await shown(".room-scroll");
-	await type(".composer textarea", "home draft");
+	await type(".composer textarea", "room draft");
 	await page.act(() => {
 		for (const [type, clientX] of [
 			["pointerdown", 40],
@@ -453,19 +478,15 @@ test("right swipe on home opens work, not the list of rules; a pick removes the 
 	await openSource();
 	expect((find("textarea") as HTMLTextAreaElement).value).toBe("");
 	await page.act(() => window.history.back());
-	await shown("[data-primary] .composer textarea");
-	expect((find("textarea") as HTMLTextAreaElement).value).toBe("home draft");
+	await shown(".composer textarea");
+	expect((find("textarea") as HTMLTextAreaElement).value).toBe("room draft");
 	expect(!!find('.switcher[data-state="open"]')).toBe(false);
 });
 
 for (const status of [200, 500])
 	test(`the ${status} empty source list cannot be filled with rooms or rules`, async () => {
-		await boot(
-			`/app/room/${encodeURIComponent(scribe.key)}`,
-			config,
-			1440,
-			(path) =>
-				path === "api/tasks/sources" ? json(empty, status) : undefined,
+		await bootRoom(1440, (path) =>
+			path === "api/tasks/sources" ? json(empty, status) : undefined,
 		);
 		const rail = await shown(".split-list .task-index");
 		expect(choices(rail).join(" ")).not.toContain(scribe.displayName);
@@ -595,7 +616,7 @@ test("Files returns to the exact segment with its draft; a denied read removes i
 	denied = true;
 	await changed();
 	expect(page.container.textContent).not.toContain(reply.text);
-	expect(!!find("textarea")).toBe(false);
+	expect(page.container.querySelectorAll(".task-composer")).toHaveLength(0);
 	denied = false;
 	await page.act(() => navigate("tasks"));
 	await openSource();
@@ -652,7 +673,7 @@ test("archive hits and dismissed children retain the exact parent, not a newer n
 	await clickText(".task-index", "Archived notebook");
 	expect((await shown(".task-content")).textContent).toContain("Archived ink");
 	expect(find(".task-content")?.textContent).toContain("1 file was removed");
-	expect(!!find("textarea")).toBe(false);
+	expect(page.container.querySelectorAll(".task-composer")).toHaveLength(0);
 	expect(posts).toEqual([]);
 });
 

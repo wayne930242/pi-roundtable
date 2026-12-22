@@ -14,13 +14,13 @@ import { type AppConnection, setConnection } from "./lib/socket.ts";
 import { viewport } from "./workspace-fixture.tsx";
 
 const at = "2026-10-12T01:00:00Z";
+// No coordinator is listed: with one, the pages are kept and a swipe goes back (steady-swipe.test.tsx).
 const guide: RoomView = {
 	key: "app:agent.guide",
 	kind: "agent",
 	name: "guide",
 	displayName: "The guide",
 	home: true,
-	coordinator: true,
 	readOnly: false,
 	typing: false,
 	stoppable: false,

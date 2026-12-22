@@ -12,10 +12,10 @@ export function BoardPanes(props: {
 }) {
 	return (
 		<>
-			<SteadyPane id={INDEX} place="column" shown={props.index}>
+			<SteadyPane id={INDEX} place="column" shown={props.index} follows>
 				{props.list}
 			</SteadyPane>
-			<SteadyPane id={BOARD} place="main" detail shown={props.detail}>
+			<SteadyPane id={BOARD} place="main" detail shown={props.detail} follows>
 				{props.open}
 			</SteadyPane>
 		</>

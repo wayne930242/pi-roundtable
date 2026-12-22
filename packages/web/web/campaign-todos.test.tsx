@@ -6,7 +6,7 @@ import {
 	type TaskTodoView,
 } from "../src/api-types.ts";
 import { App } from "./app.tsx";
-import { openPage, releaseDom, type TestPage } from "./dom.ts";
+import { inReach, openPage, releaseDom, type TestPage } from "./dom.ts";
 import { store } from "./lib/app-store.ts";
 import { clearDrafts, draftOf, keepDraft } from "./lib/drafts.ts";
 import { tapFrame } from "./lib/frame-taps.ts";
@@ -105,8 +105,7 @@ let read: (
 	q: URLSearchParams,
 ) => Response | Promise<Response> | undefined;
 let send: (path: string) => Response | Promise<Response>;
-const find = (selector: string) =>
-	page.container.querySelector<HTMLElement>(selector);
+const find = (selector: string) => inReach(page.container, selector);
 const text = () => page.container.textContent;
 const button = (label: string) =>
 	[...page.container.querySelectorAll("button")].find(
@@ -356,7 +355,7 @@ test("create on the exact open board with explicit assignee and optional prerequ
 test("phone: first comment, assignment and another comment keep the same thread and never start a turn", async () => {
 	await boot(390);
 	await click(base.title);
-	expect(find(".task-workspace[data-work-swipe]")).toBeTruthy();
+	expect(find(".steady-pane[data-detail] .task-workspace")).toBeTruthy();
 	expect(find(".task-index")).toBeNull();
 	await type("Check the table");
 	send = (path) => {
@@ -494,7 +493,10 @@ test("Files cannot inherit an assignment page or restore one after access change
 	await page.act(() => navigate("workspace"));
 	await page.act(() => Bun.sleep(20));
 	expect(reads.some((u) => u.pathname.endsWith("/assignments"))).toBe(false);
-	expect(text()).not.toContain("private-writer");
+	// The to-do stays open behind the files, without its assignments.
+	const files = find(".steady-pane[data-shown]")?.textContent;
+	expect(files).toContain("Files");
+	expect(files).not.toContain("private-writer");
 	expect(text()).not.toContain("private-previous");
 	read = (path) => (path === log ? json({}, 404) : undefined);
 	await page.click(find(".topbar .work-back"));

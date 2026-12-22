@@ -96,6 +96,7 @@ export interface SteadyFixture {
 	shown(selector: string, text?: string): Promise<HTMLElement>;
 	go(pane: string, key?: string): Promise<void>;
 	ready(principal?: string): Promise<void>;
+	resize(width: number): Promise<void>;
 	type(selector: string, text: string): Promise<void>;
 	reset(): Promise<void>;
 	close(): Promise<void>;
@@ -173,6 +174,12 @@ export async function steadyFixture(): Promise<SteadyFixture> {
 		shown,
 		go: (pane, key) => page.act(() => navigate(pane, key)),
 		ready: (principal = "owner") => page.act(() => signIn(principal)),
+		// Happy DOM starts a new media query at false; the first event sets it to what it matches.
+		resize: (width) =>
+			page.act(() => {
+				window.dispatchEvent(new Event("resize"));
+				viewport(width);
+			}),
 		type: async (selector, text) => {
 			const field = await shown(selector);
 			await page.act(() => {

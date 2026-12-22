@@ -1,4 +1,10 @@
-import { createContext, useContext, useEffect, useRef } from "react";
+import {
+	createContext,
+	useContext,
+	useEffect,
+	useRef,
+	useSyncExternalStore,
+} from "react";
 import { signal } from "./signal.ts";
 import { useConnection } from "./socket.ts";
 
@@ -65,6 +71,17 @@ export function useInView(
 			leave?.();
 		};
 	}, [pane, subject]);
+}
+
+const always = () => () => undefined;
+
+/** Whether the page is in view, for the little that must not outlive the visit; it draws again as that changes. */
+export function useShown(): boolean {
+	const pane = usePane();
+	return useSyncExternalStore(
+		pane?.subscribe ?? always,
+		() => pane?.shown ?? true,
+	);
 }
 
 /** While the page is in view and `ready`, it is the room whose progress streams here. */

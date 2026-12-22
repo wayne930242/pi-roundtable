@@ -9,7 +9,7 @@ import {
 	type TaskSessionView,
 } from "../src/api-types.ts";
 import { App } from "./app.tsx";
-import { openPage, releaseDom, type TestPage } from "./dom.ts";
+import { inReach, openPage, releaseDom, type TestPage } from "./dom.ts";
 import { store } from "./lib/app-store.ts";
 import { clearDrafts } from "./lib/drafts.ts";
 import { tapFrame } from "./lib/frame-taps.ts";
@@ -73,8 +73,7 @@ let nextPage: boolean;
 const reads: string[] = [];
 let book: TaskDetailView;
 let pending: Promise<void> | undefined;
-const find = (selector: string) =>
-	page.container.querySelector<HTMLElement>(selector);
+const find = (selector: string) => inReach(page.container, selector);
 const ready = (principal = "owner") =>
 	store.dispatch({
 		type: "ready",
@@ -280,11 +279,13 @@ test("a coordinator draft and reading position survive nested Files and another 
 	await shown("[data-mid]");
 	await writeDraft();
 	(await shown(".room-scroll")).scrollTop = 123;
-	await page.click(await shown('.work-shortcuts a[href="/app/workspace"]'));
+	await go("more");
+	await page.click(await shown('.steady-more a[href="/app/workspace"]'));
 	await page.click(await shown(".ws-page a"));
 	await shown(".ws-head");
 	await go("settings");
-	await backTo(guide.displayName, hrefFor(""));
+	await backTo("More", hrefFor("more"));
+	await page.click(await shown('.steady-nav [data-root="conversation"]'));
 	await shown("[data-primary] [data-mid]");
 	expect((await shown(".room-scroll")).scrollTop).toBe(123);
 	expect(((await shown("textarea")) as HTMLTextAreaElement).value).toBe(draft);
@@ -358,9 +359,12 @@ test("losing a listed room while in Files cannot reveal its retained view or dra
 	await page.act(() => store.dispatch({ type: "rooms_loaded", rooms }));
 	await page.act(() => window.history.back());
 	await page.act(() => Bun.sleep(40));
-	expect(page.container.textContent).not.toContain(writer.displayName);
+	const room = await shown(".steady-pane[data-shown]");
+	expect(room.textContent).not.toContain(writer.displayName);
+	// Not in a page out of view either: only the ledger still names the task's knight.
 	expect(page.container.textContent).not.toContain("Answer from writer");
-	expect(!!find("textarea")).toBe(false);
+	expect(page.container.innerHTML).not.toContain(draft);
+	expect(!!room.querySelector("textarea")).toBe(false);
 });
 
 test("a room source keeps only its numeric message and survives a second trip to Files", async () => {

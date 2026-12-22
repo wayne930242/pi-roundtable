@@ -24,8 +24,8 @@ export const SlideContext = createContext<Slide>({
 
 /**
  * One kept page of the steady shell. In view it draws as any page; out of view it keeps its nodes,
- * its scroll position and its drafts, is inert, and draws nothing new until it comes back, but for
- * what it hears itself (a message for its room).
+ * its scroll position and its drafts, is inert, and draws nothing its shell hands it until it comes
+ * back, but for what it hears itself (a message for its room, the loss of it).
  */
 export function SteadyPane(props: {
 	id: string;
@@ -34,6 +34,11 @@ export function SteadyPane(props: {
 	/** On a phone a detail lies over its root and the bottom bar. */
 	detail?: boolean;
 	shown: boolean;
+	/**
+	 * Out of view it still takes what its shell draws: its parent, and not the page, is told when
+	 * something in it may no longer be read, and that must not wait until the page is seen again.
+	 */
+	follows?: boolean;
 	children: ReactNode;
 }) {
 	const { shown } = props;
@@ -51,7 +56,7 @@ export function SteadyPane(props: {
 		drop: slide.drop,
 	});
 	const held = useRef({ live, children: props.children });
-	if (shown) held.current = { live, children: props.children };
+	if (shown || props.follows) held.current = { live, children: props.children };
 	return (
 		<div
 			className="steady-pane"
