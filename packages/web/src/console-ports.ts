@@ -41,6 +41,7 @@ export interface ConsolePorts {
 	/** The task workspace's gate, only on hosts with the coordinator entry and the ledger. */
 	taskGate?: Pick<Gate, "required">;
 	legacyNavigation?: boolean;
+	pocket?: true;
 	/**
 	 * The pages and kinds of room the host registered, as far as this visitor may see them. The
 	 * config carries them whatever the admission, but only when there are any, so a host that

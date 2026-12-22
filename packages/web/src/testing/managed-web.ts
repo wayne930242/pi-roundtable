@@ -58,6 +58,7 @@ export function barrier() {
 }
 
 interface Extras {
+	pocket?: boolean;
 	push?: typeof fetch;
 	plugins?: RoundtablePlugin[];
 	discord?: (plugin: RoundtablePlugin) => RoundtablePlugin;
@@ -190,6 +191,9 @@ async function boot(
 		dataDir,
 		assetDir: dataDir,
 		panes: ["rooms"] as const,
+		...(extras.pocket && {
+			appearance: { openCoordinator: true, pocket: true },
+		}),
 		cardGraceSeconds: 0.02,
 		...(enabled ? { managedApprovals: { tools: [toolName] } } : {}),
 	};

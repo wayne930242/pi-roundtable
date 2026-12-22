@@ -133,6 +133,7 @@ async function build(
 ) {
 	const { services, queue, logger, env } = context;
 	const { presentation, legacyNavigation } = settings;
+	const pocket = settings.pocket ? { pocket: settings.pocket } : {};
 	// What the other plugins register their rooms, pages and steps in: sealed when the web service starts.
 	const webApp = new WebAppRegistry(settings.surface);
 	services.provide(WEB_APP, webApp);
@@ -151,7 +152,6 @@ async function build(
 		typeof settings.features === "function"
 			? await settings.features(context)
 			: settings.features;
-	// The Connectors page also serves the MCP authorizations alone.
 	const served = {
 		skills: features?.skills,
 		connectors: features?.connectors ?? features?.mcpGrants,
@@ -247,7 +247,7 @@ async function build(
 		panes,
 		tierPanes,
 		...(access ? { access } : {}),
-		...(taskLedger && { taskGate: gate, legacyNavigation }),
+		...(taskLedger && { taskGate: gate, legacyNavigation, ...pocket }),
 		hosted,
 		sessionsDir: settings.sessionsDir,
 		...(team ? { team } : {}),
@@ -404,7 +404,7 @@ async function build(
 					...(workspace ? { workspace } : {}),
 					modes: services.get(MODES),
 					identity,
-					...(taskLedger && { taskLedger }),
+					...(taskLedger && { taskLedger, ...pocket }),
 					...(schedules && { schedules: services.get(SCHEDULES) }),
 					conversations: context.conversations,
 					changed,

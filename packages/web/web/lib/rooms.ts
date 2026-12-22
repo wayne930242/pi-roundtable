@@ -306,6 +306,7 @@ export function reduce(state: RoomsState, action: Action): RoomsState {
 		// The host cards, the notices and the read marks are handled by the pages that show them; a refused block answer by the block that sent it.
 		case "approvals_changed":
 		case "task_status_changed":
+		case "pocket":
 		case "block_refused":
 		case "host_card":
 		case "room_changed":

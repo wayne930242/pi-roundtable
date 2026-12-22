@@ -354,6 +354,8 @@ export interface WebConsoleOptions {
 		home?: "rooms" | "chats";
 		/** At the app root, open the listed coordinator's room if available; otherwise show `home`. */
 		openCoordinator?: boolean;
+		/** Give each owner a private notebook in the non-legacy task workspace. */
+		pocket?: boolean;
 		/** On an enabled task workspace, show the old home list with a link to the board. */
 		legacyNavigation?: boolean;
 	};
@@ -427,6 +429,7 @@ export interface ResolvedOptions {
 	look: "modern" | "camelot";
 	home: "rooms" | "chats";
 	openCoordinator: boolean;
+	pocket?: true;
 	legacyNavigation: boolean;
 	relayNotes: readonly string[];
 	exclude:

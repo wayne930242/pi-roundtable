@@ -40,6 +40,8 @@ export interface ConfigView {
 		openCoordinator?: true;
 		/** The signed-in owner can open the task board and see conversation status. */
 		taskWorkspace?: true;
+		/** A private notebook in this owner's task workspace. */
+		pocket?: true;
 		/** Use the configured list instead of the coordinator home and work switchers. */
 		legacyNavigation?: true;
 	};

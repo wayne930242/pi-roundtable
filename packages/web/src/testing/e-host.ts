@@ -214,9 +214,10 @@ export class Client {
 	static async open(
 		boot: Pick<EHost, "socket">,
 		who: string,
+		protocols = [APP_PROTOCOL],
 	): Promise<Client | undefined> {
 		const ws = new WebSocket(`ws+unix://${boot.socket}:/console/api/socket`, {
-			protocols: [APP_PROTOCOL],
+			protocols,
 			headers: { origin: ORIGIN, "x-actor": who },
 		} as never);
 		const opened = await new Promise<boolean>((resolve) => {
@@ -225,6 +226,10 @@ export class Client {
 			ws.onclose = () => resolve(false);
 		});
 		return opened ? new Client(ws) : undefined;
+	}
+
+	get protocol() {
+		return this.#ws.protocol;
 	}
 
 	send(frame: Record<string, unknown>): void {

@@ -10,11 +10,12 @@ export type { TaskChange, TaskLedger } from "./ledger-port.ts";
 export type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
 export type { LedgerTask, TaskSession, TaskSummary } from "./ledger-tasks.ts";
 /** Recheck the authenticated owner's team and principal on every operation. */ export interface TaskLedgerView {
-	/** Draft: work: {}. Pin owner-only sources with checkSource. */ create(
+	/** Draft: work: {}. After insert, checkSource receives the transaction and new task ID
+	 * to pin owner-only sources or record a link. Returning false rolls back both. */ create(
 		input?: Partial<Pick<TaskSummary, "title" | "description" | "assignee">> & {
 			work?: { source?: string };
 		},
-		checkSource?: (tx: TransactionSQL) => Promise<boolean>,
+		checkSource?: (tx: TransactionSQL, taskId?: string) => Promise<boolean>,
 	): Promise<LedgerTask>;
 	/** Owner confirms via fresh UUID and withSubmission login checks. After interruption reread; resume work.initial, never restart. */
 	startDraft(

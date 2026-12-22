@@ -1,5 +1,9 @@
 import type { WebSocketAccept } from "pi-roundtable";
-import { APP_PROTOCOL, APPROVAL_PROTOCOL } from "../api-types.ts";
+import {
+	APP_PROTOCOL,
+	APPROVAL_PROTOCOL,
+	POCKET_PROTOCOL,
+} from "../api-types.ts";
 import type { SocketRouteOptions } from "./socket-options.ts";
 import type { AppSocket } from "./sockets.ts";
 
@@ -38,6 +42,10 @@ export async function acceptSocket(
 			speakerId: visitor.speakerId,
 			roles: visitor.roles,
 			gated: false,
+			...(options.pocket &&
+				offered.includes(POCKET_PROTOCOL) && {
+					pocketAccess: options.pocket.login(request, admission),
+				}),
 			...(options.desk.managed &&
 				offered.includes(APPROVAL_PROTOCOL) && {
 					approvalEvents: true as const,

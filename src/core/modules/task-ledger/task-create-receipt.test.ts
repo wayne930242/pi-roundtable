@@ -67,6 +67,21 @@ describeDb("task_create receipts", () => {
 		for (const h of hosts.splice(0)) await h.stop();
 	});
 
+	test("the create guard sees the returned task ID inside the inserting transaction", async () => {
+		const h = await draftHost(crypto.randomUUID());
+		hosts.push(h);
+		let seen: string | undefined;
+		const created = await h.book.create(input, async (tx, id?: string) => {
+			seen = id;
+			if (id)
+				expect(await tx`SELECT id FROM ledger_tasks WHERE id=${id}`).toEqual([
+					{ id },
+				]);
+			return true;
+		});
+		expect(seen).toBe(created.id);
+	});
+
 	for (const agent of ["scribe", "guide"] as const) {
 		for (const interruption of ["abort", "switch", "closed session"]) {
 			test(`${agent}: ${interruption} after commit hides the brief without inviting a retry`, async () => {

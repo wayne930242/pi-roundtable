@@ -6,6 +6,7 @@ import {
 	type ServerFrame,
 } from "../api-types.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
+import type { PocketAccess } from "../pocket/access.ts";
 import type { Viewer } from "../web-app.ts";
 import type { ApprovalStream } from "./approval-stream.ts";
 import { dropRoom, followsRoom, roomDelivery } from "./room-delivery.ts";
@@ -51,6 +52,8 @@ export interface AppSocket {
 	started?: boolean;
 	taskStatus?: TaskStatusStream;
 	approvalEvents?: true;
+	/** A fresh check of this upgrade's login, only on pages that offered the notebook protocol. */
+	pocketAccess?: () => PocketAccess;
 	approvals?: ApprovalStream;
 	socket?: RouteSocket<AppSocket>;
 	/** Closes the socket when its credential lapses or the cap on its life is reached. */

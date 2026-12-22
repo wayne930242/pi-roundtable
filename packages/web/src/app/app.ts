@@ -11,6 +11,7 @@ import { HostCardLog } from "../host/cards.ts";
 import { HostApp } from "../host/host-app.ts";
 import { RoomReads } from "../host/reads.ts";
 import type { NoticesMount } from "../notices/mount.ts";
+import { PocketApi } from "../pocket/routes.ts";
 import type { PushApi } from "../push/api.ts";
 import { webPushChannel } from "../push/channel.ts";
 import type { OwnerAppOptions } from "./app-options.ts";
@@ -56,6 +57,7 @@ const SWEEP_EVERY_MS = 3_600_000;
  */
 export class OwnerApp {
 	readonly surface: AppSurface;
+	readonly pocket?: PocketApi;
 	readonly websocket: WebSocketRoute<AppSocket>;
 	/** Reaches an owner through the app: a line in the home room, and a push to their devices. */
 	readonly directChannel: DirectChannelProvider;
@@ -232,6 +234,12 @@ export class OwnerApp {
 			logger,
 		});
 		hostApp.install();
+		if (options.pocket && options.taskLedger)
+			this.pocket = new PocketApi(
+				{ host: options, rooms, log },
+				options.taskLedger,
+				sockets,
+			);
 		const sources = { rooms, threads, access: hostApp.access, sockets };
 		this.#host = hostApp;
 		route = new SocketRoute({
@@ -239,6 +247,7 @@ export class OwnerApp {
 			origin: options.origin,
 			authenticator: options.authenticator,
 			...(options.taskLedger && { taskLedger: options.taskLedger }),
+			...(this.pocket && { pocket: this.pocket.sync }),
 			...(options.socketLifeMs === undefined
 				? {}
 				: { maxLifeMs: options.socketLifeMs }),
@@ -381,6 +390,8 @@ export class OwnerApp {
 		admission: Authenticated,
 	): Promise<Response | undefined> {
 		const parts = partsOf(rest);
+		if (this.pocket && parts?.[0] === "api" && parts[1] === "pocket")
+			return this.pocket.handle(request, parts.slice(2), admission);
 		if (parts?.[0] === "api" && parts[1] === "approvals")
 			return approvalRoute(this.#options, this.#desk, request, rest, admission);
 		const pushed = parts
@@ -410,6 +421,7 @@ export class OwnerApp {
 	start(): void {
 		this.#uploads.adopt();
 		this.#host.start();
+		this.pocket?.sync.start();
 		this.#mounted.start();
 		this.#sweep();
 		this.#sweeper = setInterval(() => this.#sweep(), SWEEP_EVERY_MS);
@@ -422,6 +434,7 @@ export class OwnerApp {
 		clearTimeout(this.#pending);
 		this.#pending = undefined;
 		for (const unsubscribe of this.#unsubscribe.splice(0)) unsubscribe();
+		this.pocket?.sync.stop();
 		this.#host.stop();
 		this.#mounted.stop().catch(() => undefined);
 		this.#desk.stop();
