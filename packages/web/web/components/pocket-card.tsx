@@ -9,7 +9,7 @@ import type { Paper } from "../lib/pocket-paper.ts";
 import { previewRows } from "../lib/pocket-text.ts";
 import { hrefFor } from "../lib/router.ts";
 import { Icon } from "./icons.tsx";
-import { standing, TaskChip } from "./pocket-chip.tsx";
+import { KnightWords, standing, TaskChip } from "./pocket-chip.tsx";
 
 function Preview({ paper }: { paper: Paper }) {
 	const { rows, left } = previewRows(paper.body);
@@ -121,6 +121,14 @@ export const PocketCard = memo(function PocketCard({
 					{paper.tasks.map((task) => (
 						<TaskChip key={task.id} task={task} />
 					))}
+					{paper.knight ? (
+						<span className="pocket-chip">
+							<KnightWords
+								knight={paper.knight}
+								count={paper.suggestions.length}
+							/>
+						</span>
+					) : null}
 					{paper.state === "saved" || paper.state === "saving" ? null : (
 						<span className="pocket-unsent" data-state={paper.state}>
 							{standing(paper)}

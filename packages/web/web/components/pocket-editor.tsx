@@ -9,12 +9,13 @@ import {
 } from "react";
 import { BLOCK_HINT } from "../lib/block-hint.ts";
 import { composingKey } from "../lib/ime.ts";
-import { translate as t } from "../lib/messages.ts";
+import { plural, translate as t } from "../lib/messages.ts";
 import { useInView } from "../lib/pane.ts";
 import { PAPERS, paperName, putAway, save } from "../lib/pocket-actions.ts";
 import type { PocketBook } from "../lib/pocket-book.ts";
 import { putText } from "../lib/pocket-fields.ts";
 import { usePocket } from "../lib/pocket-live.ts";
+import { useLooking } from "../lib/pocket-look.ts";
 import type { Paper } from "../lib/pocket-paper.ts";
 import { installPocketStyle } from "../lib/pocket-style.ts";
 import {
@@ -31,7 +32,8 @@ import { BareTextArea } from "./bare-fields.tsx";
 import { Icon } from "./icons.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
 import { type BodyHandle, PocketBody, useComposing } from "./pocket-body.tsx";
-import { standing, TaskChip } from "./pocket-chip.tsx";
+import { KnightWords, TaskChip } from "./pocket-chip.tsx";
+import { KnightButton, Standing } from "./pocket-knight.tsx";
 import { Failure, Loading } from "./states.tsx";
 
 const PocketTaskSheet = lazy(() =>
@@ -112,14 +114,18 @@ function Open({
 	leave(): void;
 }) {
 	const { id, title, body, color, pinned, archived, tasks, state } = paper;
-	// A note with something to draw is shown drawn; any other opens ready to be written in.
-	const [drawn, setDrawn] = useState(() => BLOCK_HINT.test(body));
+	const { knight, suggestions } = paper;
+	// A note with something to draw is shown drawn; any other, and one with a suggestion to answer,
+	// opens ready to be written in.
+	const [drawn, setDrawn] = useState(
+		() => BLOCK_HINT.test(body) && !suggestions.length,
+	);
 	const [making, setMaking] = useState(false);
 	const writer = useRef<BodyHandle>(undefined);
 	const sheet = useRef<HTMLDivElement>(null);
 	const links = linksOf(body);
-	const quiet = state === "saved" || state === "saving";
 	const [task] = tasks.slice(-1);
+	useLooking(book, paper);
 	return (
 		<section
 			className="pocket-editor"
@@ -128,14 +134,10 @@ function Open({
 		>
 			<header className="steady-head pocket-head">
 				{back}
-				<span
-					className="pocket-state"
-					data-state={state}
-					role={quiet ? undefined : "status"}
-				>
-					{standing(paper)}
-				</span>
-				{/* Who writes along with the person is shown and invited here. */}
+				<Standing paper={paper} />
+				{archived && knight === null ? null : (
+					<KnightButton book={book} paper={paper} />
+				)}
 				<button
 					type="button"
 					className="icon-button"
@@ -186,8 +188,35 @@ function Open({
 							tick={(line) => book.edit(id, { body: tick(body, line) })}
 						/>
 					) : (
-						<PocketBody book={book} id={id} body={body} handle={writer} />
+						<PocketBody
+							book={book}
+							id={id}
+							body={body}
+							suggestions={suggestions}
+							knight={knight ?? ""}
+							handle={writer}
+						/>
 					)}
+					<p className="visually-hidden" role="status">
+						{suggestions.length
+							? plural(
+									suggestions.length,
+									"{count} suggestion",
+									"{count} suggestions",
+								)
+							: null}
+					</p>
+					{drawn && knight && suggestions.length ? (
+						<p className="pocket-tasks">
+							<button
+								type="button"
+								className="pocket-chip"
+								onClick={() => setDrawn(false)}
+							>
+								<KnightWords knight={knight} count={suggestions.length} />
+							</button>
+						</p>
+					) : null}
 					{links.length ? (
 						<p className="pocket-links">
 							{links.map((url) => (

@@ -40,6 +40,44 @@ export const ZH_TW_POCKET: Readonly<Record<string, string>> = {
 	"Blue paper": "淺藍紙",
 	"Rose paper": "玫瑰紙",
 	"Gray paper": "淺灰紙",
+	// A knight beside the note
+	"Invite a knight to write along": "邀請騎士共筆",
+	"{name} is writing along": "{name}正在共筆",
+	"Of your notes, the knight can read only this one. It only makes suggestions and never changes the text itself. A note has one knight at a time.":
+		"你的筆記裡，它只讀得到這一則。它只提建議，不會自己改內容。一則筆記一次請一位。",
+	"Of your notes, it can read only this one. Each time you open it, the knight reads on and suggests what comes to mind. Nothing changes until you press “Use this”.":
+		"你的筆記裡，它只讀得到這一則。每次你打開，它會接著看，有想法就提建議，你按「採用」才會改。",
+	"{name} is here already. A note has one knight at a time.":
+		"已經請了{name}，一則筆記一次請一位。",
+	"Ask it to leave": "請它離開",
+	"Keep writing together": "繼續共筆",
+	"{name} left and can no longer read this note":
+		"{name}已離開，讀不到這則筆記了",
+	"Writing along": "共筆中",
+	"{count} suggestion": "{count} 則建議",
+	"{count} suggestions": "{count} 則建議",
+	"{name} can see this note too": "{name}也看得到這則",
+	"Waiting for you to pause": "等你停筆",
+	"{name} is thinking": "{name}正在想",
+	"{name} suggests": "{name}建議改成",
+	"Use this": "採用",
+	"No thanks": "不用",
+	"Suggestion used": "已採用",
+	"The text has changed, so this suggestion was not used.":
+		"內容已經改過，這則建議沒有採用。",
+	"This paragraph was changed again, so it stays as it is.":
+		"這一段後來又改過，先留著現在的樣子。",
+	"This needs a connection. What you write is still kept.":
+		"要連上線才能這樣做，你寫的內容會照常留著。",
+	// Logging out with notes that wait
+	"Sending your notes first…": "先把筆記送出…",
+	"Some notes are not sent yet": "有筆記還沒送出",
+	"{count} note has not been sent and will be gone if you log out now.":
+		"還有 {count} 則筆記沒送出，現在登出就會不見。",
+	"{count} notes have not been sent and will be gone if you log out now.":
+		"還有 {count} 則筆記沒送出，現在登出就會不見。",
+	"Log out anyway": "還是登出",
+	"Stay signed in": "先不登出",
 	// Between a note and its task
 	"Make it a task": "轉成任務",
 	"Make the note a task": "把筆記轉成任務",

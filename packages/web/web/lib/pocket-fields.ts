@@ -18,30 +18,46 @@ const another = () => {
 	return last;
 };
 
-/** Names the blocks of `body`: one keeps the name of the block its lines stood in, the one written in first. */
+/** Whether a line is the block's. The field under a list stands at the end, on no line of its own. */
+const has = ({ from, to }: Block, line: number) =>
+	line >= from && line < Math.max(to, from + 1);
+
+/**
+ * Names the blocks of `body`: one keeps the name of the block its lines stood in, the one written in
+ * first. Where that one is cut in two, its name goes with `line`, the line of the caret.
+ */
 export function nameFields(
 	before: Fields | undefined,
 	body: string,
 	blocks: readonly Block[],
 	writing: number | undefined,
+	line?: number,
 ): Fields {
 	const to = before ? linesAfter(before.body, body) : [];
+	const held = blocks.map((block) =>
+		(before?.names ?? []).filter((_name, n) => {
+			const old = before?.blocks[n];
+			return (
+				old !== undefined &&
+				to
+					.slice(old.from, Math.max(old.to, old.from + 1))
+					.some((one) => one !== undefined && has(block, one))
+			);
+		}),
+	);
+	const written =
+		line !== undefined && writing !== undefined
+			? blocks.findIndex(
+					(block, n) => has(block, line) && held[n]?.includes(writing),
+				)
+			: -1;
 	const taken = new Set<number>();
-	const names = blocks.map((block) => {
-		const held =
-			before?.names.filter((name, n) => {
-				const old = before.blocks[n];
-				if (!old || taken.has(name)) return false;
-				// The field under a list stands at the end, on no line of its own.
-				const lines = to.slice(old.from, Math.max(old.to, old.from + 1));
-				return lines.some(
-					(line) =>
-						line !== undefined &&
-						line >= block.from &&
-						line < Math.max(block.to, block.from + 1),
-				);
-			}) ?? [];
-		const name = held.find((one) => one === writing) ?? held[0] ?? another();
+	const names = blocks.map((_block, n) => {
+		const free = (held[n] ?? []).filter(
+			(one) =>
+				!taken.has(one) && (one !== writing || written < 0 || n === written),
+		);
+		const name = free.find((one) => one === writing) ?? free[0] ?? another();
 		taken.add(name);
 		return name;
 	});
@@ -81,14 +97,44 @@ export function putCaret(node: HTMLTextAreaElement, at: number): void {
 		node.setSelectionRange(at, at);
 }
 
+/** The place in the body of a caret that stands at `at` in a field. */
+export function caretOf(
+	{ blocks, names }: Fields,
+	name: number | undefined,
+	at: number,
+): Caret | undefined {
+	const block = blocks[names.indexOf(name ?? -1)];
+	if (!block) return undefined;
+	const above = block.text.slice(0, at).split("\n");
+	return {
+		line: block.from + above.length - 1,
+		column:
+			(above.at(-1)?.length ?? 0) + (block.kind === "check" ? block.lead : 0),
+	};
+}
+
+/** Where a caret of `old` stands in `next`: among the same words, wherever they went. */
+export function carryCaret(old: string, next: string, caret: Caret): Caret {
+	if (old === next) return caret;
+	const lines = old.split("\n");
+	// The field under a list has no line, and stays under it.
+	if (caret.line >= lines.length)
+		return { line: next.split("\n").length, column: 0 };
+	const start = lines
+		.slice(0, caret.line)
+		.reduce((sum, text) => sum + text.length + 1, 0);
+	const before = next
+		.slice(0, moveCaret(old, next, start + caret.column))
+		.split("\n");
+	return { line: before.length - 1, column: before.at(-1)?.length ?? 0 };
+}
+
 /** Which field a caret of the body stands in, and where in it. */
 export function placeOf(
 	{ blocks, names }: Fields,
 	{ line, column }: Caret,
 ): { name: number; at: number } | undefined {
-	const n = blocks.findIndex(
-		({ from, to }) => line >= from && line < Math.max(to, from + 1),
-	);
+	const n = blocks.findIndex((one) => has(one, line));
 	const block = blocks[n];
 	const name = names[n];
 	if (!block || name === undefined) return undefined;

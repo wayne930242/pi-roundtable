@@ -4,12 +4,14 @@ import type {
 	PocketTask,
 } from "../../src/api-types.ts";
 import { type Held, known, pending, wordsOf } from "./pocket-held.ts";
-import type { Words } from "./pocket-merge.ts";
+import { linesAfter, type Words } from "./pocket-merge.ts";
 
 // A note as the notebook holds it (`Entry`) and as a view draws it (`Paper`).
 
 export interface Paper extends Words {
 	id: string;
+	/** The server's, 0 until it has the note. */
+	version: number;
 	archived: boolean;
 	/** `unsent`: out of reach, it goes out later; `refused`: too long; `clash`: `theirs` differs. */
 	state: "saved" | "saving" | "unsent" | "refused" | "clash";
@@ -17,16 +19,28 @@ export interface Paper extends Words {
 	kept: boolean;
 	createdAt: string;
 	tasks: PocketTask[];
-	/** What the server says of the knight invited to the note, for the part that shows it. */
+	/** The knight invited to the note, and whether its model reads the note now. */
 	knight: string | null;
 	looking: boolean;
-	suggestions: PocketSuggestion[];
+	/** What waits for an answer, each at the line of `body` its paragraph stands at. */
+	suggestions: readonly PocketSuggestion[];
 	theirs?: Words;
 }
 export interface View {
 	archived?: boolean;
 	q?: string;
 }
+
+/** What the device has read of one view. */
+export interface Listing {
+	view: View;
+	state: "loading" | "ready" | "failed";
+	next: string | null;
+	running?: Promise<void> | undefined;
+}
+/** Names a view: two that ask for the same papers are one. */
+export const listed = ({ archived = false, q = "" }: View): string =>
+	`${archived ? 1 : 0}${q.trim().toLowerCase()}`;
 
 /** What the notebook keeps of a note while the page is open. */
 export interface Entry {
@@ -41,6 +55,8 @@ export interface Entry {
 	timer?: ReturnType<typeof setTimeout> | undefined;
 	running?: Promise<void> | undefined;
 	paper?: Paper | undefined;
+	/** The suggestions answered here: a page of notes read before the server knew brings none of them back. */
+	answered: Set<string>;
 }
 
 const TITLE_BYTES = 512;
@@ -59,8 +75,25 @@ export const entry = (held: Held): Entry => ({
 	failed: false,
 	composing: false,
 	due: false,
+	answered: new Set(),
 });
 export const stamp = (held: Held) => held.base?.updatedAt ?? held.at;
+
+const NONE: readonly PocketSuggestion[] = [];
+/** The suggestions the server made for its text, in the words that stand here now: one whose paragraph was written on is left out. */
+function placed({ held, answered }: Entry): readonly PocketSuggestion[] {
+	const { base, words, theirs } = held;
+	if (!base?.knight || !base.suggestions.length || theirs) return NONE;
+	const lines = words.body.split("\n");
+	const to =
+		base.body === words.body ? undefined : linesAfter(base.body, words.body);
+	return base.suggestions.flatMap((one) => {
+		const at = to ? to[one.at] : one.at;
+		return at === undefined || lines[at] !== one.before || answered.has(one.id)
+			? []
+			: [{ ...one, at }];
+	});
+}
 
 /** The note as a view draws it: the same object until the note changes. */
 export function paperOf(one: Entry): Paper {
@@ -68,6 +101,7 @@ export function paperOf(one: Entry): Paper {
 	const note = known(held);
 	one.paper ??= {
 		id: held.id,
+		version: note?.version ?? 0,
 		...held.words,
 		archived: held.archived,
 		state: held.theirs
@@ -84,7 +118,7 @@ export function paperOf(one: Entry): Paper {
 		tasks: note?.tasks ?? [],
 		knight: note?.knight ?? null,
 		looking: note?.looking ?? false,
-		suggestions: note?.suggestions ?? [],
+		suggestions: placed(one),
 		...(held.theirs && { theirs: wordsOf(held.theirs) }),
 	};
 	return one.paper;
