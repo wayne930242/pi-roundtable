@@ -1,6 +1,7 @@
 import {
 	lazy,
 	type ReactNode,
+	type RefObject,
 	Suspense,
 	useEffect,
 	useLayoutEffect,
@@ -31,6 +32,28 @@ const ReadLog = lazy(() => hostUi().then((ui) => ({ default: ui.ReadLog })));
 
 // The chip that brings back a waiting card out of view, and a jump's card, load while a card waits here.
 const WaitingChip = lazy(() => import("./waiting-chip.tsx"));
+
+/**
+ * Brings the end back in view when the log takes its stand-in's place. For a moment the scroller
+ * holds neither, so the browser moves it to its start, and a log as tall as its stand-in is no
+ * growth to follow. A new observer reports once in any case, when the rows have their real height.
+ */
+function Drawn(props: {
+	content: RefObject<HTMLElement | null>;
+	then(): void;
+}) {
+	const { content, then } = props;
+	useLayoutEffect(() => {
+		if (!content.current || typeof ResizeObserver === "undefined") return;
+		const once = new ResizeObserver(() => {
+			once.disconnect();
+			then();
+		});
+		once.observe(content.current);
+		return () => once.disconnect();
+	}, [content, then]);
+	return null;
+}
 
 /**
  * A room's conversation as a chat: its messages and cards in a list that opens at the end and keeps
@@ -176,6 +199,7 @@ export function RoomChat(props: {
 						>
 							<Suspense fallback={<RoomLog {...log} />}>
 								<ReadLog {...log} scroller={scroller} />
+								<Drawn content={content} then={onGrow} />
 							</Suspense>
 						</ReadingPosition>
 					)}
