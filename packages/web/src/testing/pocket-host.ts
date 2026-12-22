@@ -22,6 +22,8 @@ import { webConsole } from "../web-plugin.ts";
 import { until } from "./app-fixture.ts";
 import { Client, ORIGIN, ofType, rest } from "./e-host.ts";
 
+const KNIGHTS = ["guide", "scout", "fixed"];
+
 export async function pocketHost(
 	pocket = true,
 	legacyNavigation = false,
@@ -54,7 +56,7 @@ export async function pocketHost(
 				members: { identities: ["pocket:member"] },
 				provisioning: { app: "admitted" },
 			},
-			agents: ["guide", "scout", "fixed"].map((name) => ({
+			agents: KNIGHTS.map((name) => ({
 				name,
 				displayName: `Knight ${name}`,
 				prompt: `You are ${name}.`,
@@ -104,16 +106,12 @@ export async function pocketHost(
 		],
 	});
 	const { services } = host.context;
-	await until(async () => services.get(AGENTS).directory.agent("scout"));
+	await until(async () => services.get(AGENTS).directory.agent("fixed"));
 	// A room key names no team, so a knight of the same name that another file's host left in the
 	// database would make this team's rooms nobody's.
-	const { directory } = services.get(AGENTS);
 	const sql = host.context.database();
-	const names = sql.array(
-		[...directory.agents().map((one) => one.name), "scout-1", "gone", "reborn"],
-		"TEXT",
-	);
-	await sql`DELETE FROM agents WHERE guild_id<>${team} AND name=ANY(${names})`;
+	const names = [...KNIGHTS, "scout-1", "gone", "reborn"];
+	await sql`DELETE FROM agents WHERE guild_id<>${team} AND name=ANY(${sql.array(names, "TEXT")})`;
 	const ledger = services.get(TASK_LEDGER);
 	const book = ledger.forOwner(
 		await services.get(IDENTITY).speakerFor("pocket-owner"),
