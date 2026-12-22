@@ -22,8 +22,8 @@ const NOTES: Seed[] = [
 		archived: true,
 	},
 	{
-		title: "看完的書",
-		body: "1. 夜航\n2. 山屋的一年\n3. 茶與地圖\n\n想再讀一次《山屋的一年》，抄下第三章的天氣紀錄。",
+		title: "Books I finished",
+		body: "1. Night flight\n2. A year in the hut\n3. Tea and maps\n\nRead the second one again and copy the weather log of chapter three.",
 		color: "stone",
 	},
 	{
@@ -32,17 +32,17 @@ const NOTES: Seed[] = [
 		color: "sky",
 	},
 	{
-		body: "把書報室的訊息做成圖卡，每週一張就好，字不要多。",
-		task: { title: "書報室圖卡", assignee: "scout" },
+		body: "Turn the reading room's news into one picture a week, with few words.",
+		task: { title: "Reading room pictures", assignee: "scout" },
 	},
 	{
-		title: "週末採買",
-		body: "- [x] 咖啡豆\n- [ ] 貓砂\n- [ ] 檯燈燈泡（E27，暖色）\n- [ ] 寄出給印刷廠的包裹",
+		title: "Weekend shopping",
+		body: "- [x] Coffee beans\n- [ ] Cat litter\n- [ ] A bulb for the desk lamp (E27, warm)\n- [ ] Send the parcel to the printer",
 		color: "sage",
 	},
 	{
-		title: "要問醫生",
-		body: "最近三週的睡眠時間，還有早上手麻的狀況。上次開的藥剩兩顆。",
+		title: "Ask the doctor",
+		body: "Hours of sleep in the last three weeks, and the numb hand in the morning. Two pills left.",
 		color: "rose",
 		pinned: true,
 	},

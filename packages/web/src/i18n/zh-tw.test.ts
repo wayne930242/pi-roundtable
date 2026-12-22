@@ -242,4 +242,25 @@ describe("choosing the catalog by locale", () => {
 			message({ locale: "fr", messages: { Rooms: "Salons" } }, "Rooms"),
 		).toBe("Salons");
 	});
+
+	test("the notebook and what it offers are worded as the design words them", () => {
+		for (const [key, wording] of Object.entries({
+			Notebook: "筆記",
+			"Pocket notebook": "隨身筆記",
+			"Jot something down…": "記點什麼…",
+			"Saving…": "儲存中…",
+			"All saved": "已儲存",
+			"Waiting to be sent": "尚未送出",
+			"Make it a task": "轉成任務",
+			"Make the note a task": "把筆記轉成任務",
+			"What the note says goes to the knight with it.":
+				"筆記內容會一起交給騎士",
+			"Nobody yet": "先不指派",
+			"Keep for later": "先留著",
+			"See the task": "看任務",
+			"From a note": "來自筆記",
+			"Make it a note": "做成筆記",
+		}))
+			expect({ key, wording: ZH_TW[key] }).toEqual({ key, wording });
+	});
 });

@@ -251,11 +251,11 @@ test("while a word is being composed nothing changes under it; what came waits",
 	server.change(id, { body: "One\nTwo\nThree" });
 	await book.refresh([id]);
 	expect(book.paper(id)?.body).toBe("One\nTwo");
-	book.edit(id, { body: "One 你好\nTwo" });
+	book.edit(id, { body: "One \u4f60\u597d\nTwo" });
 	book.release(id);
-	expect(book.paper(id)?.body).toBe("One 你好\nTwo\nThree");
+	expect(book.paper(id)?.body).toBe("One \u4f60\u597d\nTwo\nThree");
 	await saved(book, id);
-	expect(stored(id)?.body).toBe("One 你好\nTwo\nThree");
+	expect(stored(id)?.body).toBe("One \u4f60\u597d\nTwo\nThree");
 });
 
 test("what another device changed, archived or put on a task arrives; an older answer does not undo it", async () => {
@@ -312,7 +312,7 @@ test("a note too long to save stays here and is not sent", async () => {
 	const { id } = server.put({ body: "A" });
 	const book = open();
 	await book.load();
-	book.edit(id, { body: "長".repeat(22_000) });
+	book.edit(id, { body: "\u9577".repeat(22_000) });
 	book.flush(id);
 	expect(book.paper(id)?.state).toBe("refused");
 	expect(server.writes()).toEqual([]);

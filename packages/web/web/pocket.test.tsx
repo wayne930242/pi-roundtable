@@ -430,13 +430,13 @@ test("words that arrive from elsewhere leave the caret and a word being composed
 	expect(node.value).toBe("Zero\nOne\nTㄋㄧwo\nThree");
 	expect(server.writes()).toEqual([]);
 	await f.page.act(() => {
-		node.value = "Zero\nOne\nT你wo\nThree";
+		node.value = "Zero\nOne\nT\u4f60wo\nThree";
 		node.setSelectionRange(11, 11);
 		node.dispatchEvent(
-			new CompositionEvent("compositionend", { bubbles: true, data: "你" }),
+			new CompositionEvent("compositionend", { bubbles: true, data: "\u4f60" }),
 		);
 	});
-	const both = "Zero\nOne\nT你wo\nThree\nFour";
+	const both = "Zero\nOne\nT\u4f60wo\nThree\nFour";
 	expect(node.value).toBe(both);
 	expect(node.selectionStart).toBe(11);
 	await until(() => note(1)?.body === both, "both are saved");
@@ -680,24 +680,4 @@ test("another login sees nothing of the notes and finds no copy on the device", 
 	);
 	expect(f.page.container.textContent).not.toContain("Private");
 	expect(JSON.stringify({ ...localStorage })).not.toContain("Private");
-});
-
-test("the notebook speaks the boss's words in zh-TW", () => {
-	for (const [key, wording] of Object.entries({
-		Notebook: "筆記",
-		"Pocket notebook": "隨身筆記",
-		"Jot something down…": "記點什麼…",
-		"Saving…": "儲存中…",
-		"All saved": "已儲存",
-		"Waiting to be sent": "尚未送出",
-		"Make it a task": "轉成任務",
-		"Make the note a task": "把筆記轉成任務",
-		"What the note says goes to the knight with it.": "筆記內容會一起交給騎士",
-		"Nobody yet": "先不指派",
-		"Keep for later": "先留著",
-		"See the task": "看任務",
-		"From a note": "來自筆記",
-		"Make it a note": "做成筆記",
-	}))
-		expect({ key, wording: ZH_TW[key] }).toEqual({ key, wording });
 });

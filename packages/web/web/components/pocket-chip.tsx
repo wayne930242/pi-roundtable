@@ -4,7 +4,7 @@ import { useCharacters } from "../lib/characters.ts";
 import { useCharacterStyle } from "../lib/look.ts";
 import { translate as t } from "../lib/messages.ts";
 import { taskState } from "../lib/pocket-actions.ts";
-import type { Paper } from "../lib/pocket-book.ts";
+import type { Paper } from "../lib/pocket-paper.ts";
 import { hrefFor } from "../lib/router.ts";
 import { PrimaryStatus } from "../lib/task-status.ts";
 import { stateLabel } from "../lib/task-view.ts";

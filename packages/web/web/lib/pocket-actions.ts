@@ -1,7 +1,8 @@
 import type { PocketTask, TaskStatusCardView } from "../../src/api-types.ts";
 import type { MenuItem } from "./action-menu.ts";
 import { translate as t } from "./messages.ts";
-import type { Paper, PocketBook } from "./pocket-book.ts";
+import type { PocketBook } from "./pocket-book.ts";
+import type { Paper } from "./pocket-paper.ts";
 import type { TaskView } from "./task-view.ts";
 import { toast } from "./toast.ts";
 

@@ -1,63 +1,37 @@
 import type {
 	PocketFromTaskInput,
 	PocketNote,
-	PocketPage,
-	PocketSuggestion,
 	PocketTask,
 	PocketTaskInput,
 	PocketTaskReceipt,
 } from "../../src/api-types.ts";
-import { ApiFailure, taskRequest } from "./api.ts";
+import { ApiFailure } from "./api.ts";
 import { translate as t } from "./messages.ts";
 import { DeviceNotes } from "./pocket-device.ts";
 import {
 	arrive,
 	type Held,
-	known,
 	nextStep,
 	pending,
-	type Step,
 	wordsOf,
 } from "./pocket-held.ts";
 import type { Words } from "./pocket-merge.ts";
+import {
+	type Entry,
+	entry,
+	fits,
+	type Paper,
+	paperOf,
+	stamp,
+	type View,
+} from "./pocket-paper.ts";
+import { PocketServer } from "./pocket-server.ts";
 
 // The notebook of one login: what the page shows is what the person wrote, at once, and the server
 // follows. Whatever the server is not known to have is also kept on the device (`pocket-device.ts`);
-// what each side has, and which request comes next, is `pocket-held.ts`.
+// what each side has, and which request comes next, is `pocket-held.ts`; what a view draws of it is
+// `pocket-paper.ts`.
 
-export interface Paper extends Words {
-	id: string;
-	archived: boolean;
-	/** `unsent`: out of reach, it goes out later; `refused`: too long; `clash`: `theirs` differs. */
-	state: "saved" | "saving" | "unsent" | "refused" | "clash";
-	/** False when the device has no room for a copy: closing the page would lose it. */
-	kept: boolean;
-	createdAt: string;
-	tasks: PocketTask[];
-	/** What the server says of the knight invited to the note, for the part that shows it. */
-	knight: string | null;
-	looking: boolean;
-	suggestions: PocketSuggestion[];
-	theirs?: Words;
-}
-export interface View {
-	archived?: boolean;
-	q?: string;
-}
-
-interface Entry {
-	held: Held;
-	kept: boolean;
-	failed: boolean;
-	composing: boolean;
-	/** What arrived while a word was being composed. */
-	later?: PocketNote | undefined;
-	/** It is to be sent now, not when the typing rests. */
-	due: boolean;
-	timer?: ReturnType<typeof setTimeout> | undefined;
-	running?: Promise<void> | undefined;
-	paper?: Paper | undefined;
-}
 interface Listing {
 	view: View;
 	state: "loading" | "ready" | "failed";
@@ -65,18 +39,8 @@ interface Listing {
 	running?: Promise<void> | undefined;
 }
 
-const TITLE_BYTES = 512;
-const BODY_BYTES = 64 * 1024;
 const MOST_IDS = 100;
 const SLOWEST_RETRY = 60_000;
-/** A request that hangs on a bad line counts as lost. */
-const PATIENCE = 20_000;
-
-const bytes = (text: string) => new TextEncoder().encode(text).length;
-const fits = ({ title, body }: Words): boolean =>
-	bytes(title) <= TITLE_BYTES &&
-	bytes(body) <= BODY_BYTES &&
-	!/\0/.test(title + body);
 const listed = ({ archived = false, q = "" }: View) =>
 	`${archived ? 1 : 0}${q.trim().toLowerCase()}`;
 
@@ -87,6 +51,7 @@ export class PocketBook {
 	/** What is typed and not a note yet: it stays while the box it stands in comes and goes. */
 	jot = "";
 	readonly #device: DeviceNotes<Held>;
+	readonly #server: PocketServer;
 	readonly #entries = new Map<string, Entry>();
 	readonly #listings = new Map<string, Listing>();
 	readonly #listeners = new Set<() => void>();
@@ -108,6 +73,7 @@ export class PocketBook {
 		this.#retry = options.retry ?? 3000;
 		this.#delay = this.#retry;
 		this.#device = new DeviceNotes(options.owner, options.storage);
+		this.#server = new PocketServer(options.owner);
 		for (const held of this.#device.all())
 			this.#entries.set(held.id, { ...entry(held), failed: true });
 	}
@@ -165,7 +131,8 @@ export class PocketBook {
 			...(view.q?.trim() && { q: view.q.trim() }),
 			...(cursor && { cursor }),
 		});
-		listing.running = this.#read(query)
+		listing.running = this.#server
+			.read(query)
 			.then((page) => {
 				const last = page.notes.at(-1);
 				// Read again, a first page that ends in a paper known before leaves no gap behind it.
@@ -195,7 +162,7 @@ export class PocketBook {
 	async refresh(ids: readonly string[] = [...this.#entries.keys()]) {
 		for (let at = 0; at < ids.length; at += MOST_IDS) {
 			const some = ids.slice(at, at + MOST_IDS).join(",");
-			const page = await this.#read(
+			const page = await this.#server.read(
 				new URLSearchParams({ ids: some, limit: String(MOST_IDS) }),
 			);
 			for (const note of page.notes) this.#take(note);
@@ -313,16 +280,19 @@ export class PocketBook {
 		if (!found.held.base) await this.#now(found);
 		if (!found.held.base)
 			throw new Error(t("The note is still waiting to be sent. Try again."));
-		const receipt = await this.#ask<PocketTaskReceipt>(`pocket/${id}/task`, {
-			method: "POST",
-			body: { ...input, description: found.held.words.body },
-		});
+		const receipt = await this.#server.ask<PocketTaskReceipt>(
+			`pocket/${id}/task`,
+			{
+				method: "POST",
+				body: { ...input, description: found.held.words.body },
+			},
+		);
 		this.#take(receipt.note);
 		this.#changed();
 		return receipt.task;
 	}
 	async fromTask(input: PocketFromTaskInput): Promise<string> {
-		const note = await this.#ask<PocketNote>("pocket/from-task", {
+		const note = await this.#server.ask<PocketNote>("pocket/from-task", {
 			method: "POST",
 			body: input,
 		});
@@ -332,7 +302,7 @@ export class PocketBook {
 	}
 	/** Reads the notes a task belongs to, which `notesOf` then names. */
 	async aboutTask(task: string): Promise<void> {
-		const page = await this.#read(new URLSearchParams({ task }));
+		const page = await this.#server.read(new URLSearchParams({ task }));
 		for (const note of page.notes) this.#take(note);
 		this.#changed();
 	}
@@ -429,7 +399,7 @@ export class PocketBook {
 					this.#device.keep(held);
 				}
 				try {
-					this.#answered(one, await this.#step(held.id, step));
+					this.#answered(one, await this.#server.send(held.id, step));
 				} catch (error) {
 					if (this.#closed) return;
 					this.#failed(one, error);
@@ -437,24 +407,6 @@ export class PocketBook {
 				}
 				if (one.composing && one.later) break;
 			}
-		}
-	}
-	async #step(id: string, step: Step): Promise<PocketNote> {
-		try {
-			return await this.#ask<PocketNote>(
-				`pocket/${id}${step.method === "POST" ? `/${step.action}` : ""}`,
-				{
-					method: step.method,
-					...(step.method !== "POST" && { body: step.body }),
-				},
-			);
-		} catch (error) {
-			const current =
-				error instanceof ApiFailure && error.status === 409
-					? (error.body as { current?: PocketNote }).current
-					: undefined;
-			if (current) return current;
-			throw error;
 		}
 	}
 	#answered(one: Entry, note: PocketNote) {
@@ -479,62 +431,9 @@ export class PocketBook {
 		this.#delay = Math.min(this.#delay * 2, SLOWEST_RETRY);
 	}
 
-	#read(query: URLSearchParams): Promise<PocketPage> {
-		const search = query.toString();
-		return this.#ask<PocketPage>(`pocket${search ? `?${search}` : ""}`);
-	}
-	#ask<T>(
-		path: string,
-		{ method = "GET", body }: { method?: string; body?: unknown } = {},
-	): Promise<T> {
-		const text = body === undefined ? undefined : JSON.stringify(body);
-		return taskRequest<T>(this.owner, path, {
-			method,
-			signal: AbortSignal.timeout(PATIENCE),
-			...(text !== undefined && { body: text }),
-			// A save outlives the page that is being left; a browser takes 64 KiB of these.
-			...(method !== "GET" && { keepalive: (text?.length ?? 0) < 20_000 }),
-		});
-	}
 	#changed(one?: Entry) {
 		if (one) one.paper = undefined;
 		this.revision += 1;
 		for (const listener of [...this.#listeners]) listener();
 	}
-}
-
-const entry = (held: Held): Entry => ({
-	held,
-	kept: true,
-	failed: false,
-	composing: false,
-	due: false,
-});
-const stamp = (held: Held) => held.base?.updatedAt ?? held.at;
-
-function paperOf(one: Entry): Paper {
-	const { held } = one;
-	const note = known(held);
-	one.paper ??= {
-		id: held.id,
-		...held.words,
-		archived: held.archived,
-		state: held.theirs
-			? "clash"
-			: !pending(held)
-				? "saved"
-				: !fits(held.words)
-					? "refused"
-					: one.failed
-						? "unsent"
-						: "saving",
-		kept: one.kept,
-		createdAt: note?.createdAt ?? held.at,
-		tasks: note?.tasks ?? [],
-		knight: note?.knight ?? null,
-		looking: note?.looking ?? false,
-		suggestions: note?.suggestions ?? [],
-		...(held.theirs && { theirs: wordsOf(held.theirs) }),
-	};
-	return one.paper;
 }

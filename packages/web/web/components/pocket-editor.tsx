@@ -11,9 +11,10 @@ import { BLOCK_HINT } from "../lib/block-hint.ts";
 import { translate as t } from "../lib/messages.ts";
 import { useInView } from "../lib/pane.ts";
 import { PAPERS, paperName, putAway, save } from "../lib/pocket-actions.ts";
-import type { Paper, PocketBook } from "../lib/pocket-book.ts";
+import type { PocketBook } from "../lib/pocket-book.ts";
 import { putText } from "../lib/pocket-fields.ts";
 import { usePocket } from "../lib/pocket-live.ts";
+import type { Paper } from "../lib/pocket-paper.ts";
 import { installPocketStyle } from "../lib/pocket-style.ts";
 import {
 	blocksOf,
