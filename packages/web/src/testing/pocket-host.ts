@@ -138,7 +138,10 @@ export async function pocketHost(pocket = true, legacyNavigation = false) {
 				request(`/${id}/task`, "POST", body),
 			),
 		async ready(who = "owner") {
-			const client = await Client.open({ socket }, who);
+			const client = await Client.open({ socket }, who, [
+				"roundtable.app.v1",
+				"roundtable.pocket.v1",
+			]);
 			if (!client) throw new Error("socket not admitted");
 			clients.add(client);
 			await client.take(ofType("ready"));

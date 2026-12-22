@@ -1,9 +1,59 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { taskLedger } from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
+import { APP_PROTOCOL, APPROVAL_PROTOCOL } from "../api-types.ts";
 import { resolveOptions } from "../options.ts";
-import { ORIGIN, ofType } from "../testing/e-host.ts";
+import { Client, ORIGIN, ofType, rest } from "../testing/e-host.ts";
+import { managedWeb } from "../testing/managed-web.ts";
 import { pocketHost } from "../testing/pocket-host.ts";
 import { refuse } from "../verifier.ts";
+
+describeDb("pocket protocol negotiation", () => {
+	test("a legacy page keeps app v1 without the new frame; pocket works alone or with approvals", async () => {
+		const host = await managedWeb(true, {
+			pocket: true,
+			plugins: [taskLedger()],
+		});
+		const target = { socket: host.socketPath };
+		const pages: Client[] = [];
+		async function open(...features: string[]) {
+			const page = await Client.open(target, "owner", [
+				APP_PROTOCOL,
+				...features,
+			]);
+			if (!page) throw new Error("connection refused");
+			pages.push(page);
+			const ready = await page.take(ofType("ready"));
+			expect(page.protocol).toBe(APP_PROTOCOL);
+			expect(ready.approvals).toBe(
+				features.includes(APPROVAL_PROTOCOL) ? true : undefined,
+			);
+			return page;
+		}
+		try {
+			const old = await open();
+			const approvals = await open(APPROVAL_PROTOCOL);
+			const pocket = await open("roundtable.pocket.v1");
+			const both = await open(APPROVAL_PROTOCOL, "roundtable.pocket.v1");
+			const id = crypto.randomUUID();
+			const response = await rest(target, `pocket/${id}`, {
+				method: "PUT",
+				body: "{}",
+			});
+			expect(response.status).toBe(200);
+			for (const page of [pocket, both])
+				expect(await page.take(ofType("pocket"))).toEqual({
+					type: "pocket",
+					ids: [id],
+				});
+			for (const page of [old, approvals])
+				expect(await page.sees(ofType("pocket"), 100)).toBe(false);
+		} finally {
+			for (const page of pages) page.close();
+			await host.close();
+		}
+	}, 20000);
+});
 
 describeDb("disabled notebook", () => {
 	for (const legacy of [false, true]) {
