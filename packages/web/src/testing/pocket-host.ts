@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
 	AGENTS,
 	IDENTITY,
+	type Logger,
 	type RoundtablePlugin,
 	TASK_LEDGER,
 	taskLedger,
@@ -53,6 +54,24 @@ export async function pocketHost(
 		/** Set, a check of the gate waits for it. */
 		hold: undefined as (() => Promise<void>) | undefined,
 	};
+	const web = webConsole({
+		dataDir,
+		assetDir,
+		origin: ORIGIN,
+		admission: "access",
+		panes: { owner: ["rooms", "profile"], member: ["profile"] },
+		appearance: { openCoordinator: true, pocket, legacyNavigation },
+		verifier(request) {
+			const name = request.headers.get("x-actor");
+			if (!name || state.refused) return refuse("no assertion");
+			return admitAs(
+				{ provider: "pocket", subject: name, name },
+				state.expires,
+			);
+		},
+	});
+	/** The web plugin's own logger: the host gives each plugin one. */
+	let logger: Logger | undefined;
 	const host = await testHost({
 		discord: false,
 		config: {
@@ -79,22 +98,13 @@ export async function pocketHost(
 		},
 		plugins: [
 			taskLedger(),
-			webConsole({
-				dataDir,
-				assetDir,
-				origin: ORIGIN,
-				admission: "access",
-				panes: { owner: ["rooms", "profile"], member: ["profile"] },
-				appearance: { openCoordinator: true, pocket, legacyNavigation },
-				verifier(request) {
-					const name = request.headers.get("x-actor");
-					if (!name || state.refused) return refuse("no assertion");
-					return admitAs(
-						{ provider: "pocket", subject: name, name },
-						state.expires,
-					);
+			{
+				...web,
+				setup(context) {
+					logger = context.logger;
+					return web.setup(context);
 				},
-			}),
+			},
 			{
 				name: "pocket-probe",
 				requires: [WEB_APP],
@@ -121,6 +131,7 @@ export async function pocketHost(
 			...plugins,
 		],
 	});
+	if (!logger) throw new Error("the web plugin was not set up");
 	const { services } = host.context;
 	await until(async () => services.get(AGENTS).directory.agent("fixed"));
 	// A room key names no team, so a knight of the same name that another file's host left in the
@@ -159,7 +170,7 @@ export async function pocketHost(
 		book,
 		agents: services.get(AGENTS),
 		sql,
-		logger: host.context.logger,
+		logger,
 		request,
 		config: async (who = "owner") =>
 			(await read<ConfigView>(rest({ socket }, "config", { who }))).app,
