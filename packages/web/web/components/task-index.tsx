@@ -1,5 +1,5 @@
 import type { Ref } from "react";
-import { listPreview } from "../lib/list-preview.ts";
+import { listPreview } from "../../src/list-preview.ts";
 import { useCharacterStyle } from "../lib/look.ts";
 import { translate as t } from "../lib/messages.ts";
 import {

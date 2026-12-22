@@ -39,6 +39,21 @@ export function noteJot(book: PocketBook): string | undefined {
 	return id;
 }
 
+/** The orders of the wall, for a menu that marks the present one. */
+export const orderItems = (book: PocketBook): MenuItem[] =>
+	(
+		[
+			["edited", t("Last edited")],
+			["created", t("Last created")],
+			["title", t("Title")],
+		] as const
+	).map(([order, label]) => ({
+		id: order,
+		label,
+		checked: order === book.order,
+		run: () => book.sort(order),
+	}));
+
 /** Archives a note, which one press brings back. */
 export function putAway(book: PocketBook, id: string): void {
 	book.archive(id);

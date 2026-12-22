@@ -12,7 +12,7 @@ import { composingKey } from "../lib/ime.ts";
 import { translate as t } from "../lib/messages.ts";
 import { useInView } from "../lib/pane.ts";
 import { usePaperWall } from "../lib/paper-wall.ts";
-import { noteJot } from "../lib/pocket-actions.ts";
+import { noteJot, orderItems } from "../lib/pocket-actions.ts";
 import type { PocketBook } from "../lib/pocket-book.ts";
 import { grow, putText } from "../lib/pocket-fields.ts";
 import { usePocket } from "../lib/pocket-live.ts";
@@ -51,14 +51,14 @@ export function PocketWall({
 	const [making, setMaking] = useState<string>();
 	const fresh = useRef<string>(undefined);
 	const view: View = { archived, q: searching ? q : "" };
-	const wanted = JSON.stringify(view);
+	const wanted = JSON.stringify([view, book?.order]);
 	const asked = searching && q.trim() !== "";
 
 	useInView(() => {
 		if (book && !asked && book.listing(view) !== "ready") book.load(view);
 		return undefined;
 	}, `${wanted} ${book?.owner}`);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `wanted` holds the view
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `wanted` holds the view and its order
 	useEffect(() => {
 		if (!book || !asked) return;
 		const rest = setTimeout(() => book.load(view), ASK_MS);
@@ -113,6 +113,7 @@ export function PocketWall({
 										icon: "archive",
 										run: () => setArchived(true),
 									},
+									...(book ? orderItems(book) : []),
 								],
 								at: { x: box.left, y: box.bottom },
 								via: "key",
@@ -194,8 +195,17 @@ function Papers({
 	makeTask(id: string): void;
 }) {
 	const list = useRef<HTMLUListElement>(null);
+	const scroller = useRef<HTMLDivElement>(null);
 	const papers = book.papers(view);
 	const state = book.listing(view);
+	// Another order begins at its top. Before the papers move: they glide from where they are seen.
+	const { order } = book;
+	const drawn = useRef(order);
+	useLayoutEffect(() => {
+		if (drawn.current === order) return;
+		drawn.current = order;
+		if (scroller.current) scroller.current.scrollTop = 0;
+	}, [order]);
 	usePaperWall(list, papers.map((paper) => paper.id).join(" "), fresh);
 	const retry = (
 		<button type="button" className="secondary" onClick={() => book.load(view)}>
@@ -203,7 +213,7 @@ function Papers({
 		</button>
 	);
 	return (
-		<div className="steady-body pocket-scroll">
+		<div ref={scroller} className="steady-body pocket-scroll">
 			{state === "failed" ? (
 				<div className="pocket-notice">
 					{papers.length ? (
@@ -239,7 +249,9 @@ function Papers({
 			) : state === "failed" ? null : (
 				<Loading />
 			)}
-			{book.more(view) && state !== "failed" ? (
+			{book.more(view) &&
+			state !== "failed" &&
+			(papers.length || state === "ready") ? (
 				<More
 					busy={state === "loading"}
 					load={() => book.load({ ...view, next: true })}

@@ -2,6 +2,7 @@ import type { SQL, TransactionSQL } from "bun";
 import { missing } from "../app/task-http.ts";
 import {
 	bodyField,
+	cursorOf,
 	type Fields,
 	type query,
 	type Save,
@@ -13,6 +14,7 @@ import {
 	moveSuggestions,
 	takeSuggestion,
 } from "./knight-store.ts";
+import { titleKey } from "./order.ts";
 import type { PocketNote } from "./types.ts";
 
 export interface Scope {
@@ -60,13 +62,19 @@ export class PocketStore {
 	 * a bare "id" is the text that is selected, which the wall's index does not hold.
 	 */
 	async page(asked: ReturnType<typeof query>) {
-		const { archived, ids, task, q, limit, after } = asked;
+		const { archived, ids, task, q, limit, order, after } = asked;
 		const {
 			sql,
 			scope: { team, owner },
 		} = this;
-		const rows: Paper[] =
-			await sql`SELECT ${columns(sql)} FROM web_pocket_notes n
+		const { column, key } = {
+			edited: { column: sql`updated_at`, key: "updatedAt" as const },
+			created: { column: sql`created_at`, key: "createdAt" as const },
+			title: { column: sql`title_key`, key: "titleKey" as const },
+		}[order];
+		const up = order === "title";
+		const rows: (Paper & { titleKey: string })[] =
+			await sql`SELECT ${columns(sql)}, title_key AS "titleKey" FROM web_pocket_notes n
 			WHERE team_id=${team} AND owner_id=${owner}
 			${ids || task ? sql`` : archived ? sql`AND archived_at IS NOT NULL` : sql`AND archived_at IS NULL`}
 			${ids ? sql`AND id=ANY(${sql.array(ids, "UUID")})` : sql``}
@@ -77,12 +85,21 @@ export class PocketStore {
 					: sql``
 			}
 			${q ? sql`AND (strpos(lower(title), lower(${q}))>0 OR strpos(lower(body), lower(${q}))>0)` : sql``}
-			${after ? sql`AND (pinned, updated_at, id)<(${after.pinned}, ${after.stamp}::timestamptz, ${after.id}::uuid)` : sql``}
-			ORDER BY pinned DESC, updated_at DESC, n.id DESC LIMIT ${limit + 1}`;
+			${
+				!after
+					? sql``
+					: up
+						? sql`AND (pinned<${after.pinned} OR pinned=${after.pinned} AND (${column}, id)>(${after.key}, ${after.id}::uuid))`
+						: sql`AND (pinned, ${column}, id)<(${after.pinned}, ${after.key}::timestamptz, ${after.id}::uuid)`
+			}
+			ORDER BY pinned DESC, ${up ? sql`${column}, n.id` : sql`${column} DESC, n.id DESC`} LIMIT ${limit + 1}`;
 		const last = rows.length > limit ? rows[limit - 1] : undefined;
 		return {
-			rows: rows.slice(0, limit),
-			next: last ? `${Number(last.pinned)}.${last.updatedAt}.${last.id}` : null,
+			// The title's key stays in the store: a page makes its own from the words.
+			rows: rows
+				.slice(0, limit)
+				.map(({ titleKey: _key, ...row }): Paper => row),
+			next: last ? cursorOf(order, { ...last, key: last[key] }) : null,
 		};
 	}
 
@@ -99,8 +116,8 @@ export class PocketStore {
 		const { team, owner } = this.scope;
 		const { title = "", body = "", color = "vellum", pinned = false } = fields;
 		const rows =
-			await tx`INSERT INTO web_pocket_notes (team_id, owner_id, id, title, body, color, pinned)
-			VALUES (${team},${owner},${id},${title},${body},${color},${pinned}) ON CONFLICT DO NOTHING RETURNING id`;
+			await tx`INSERT INTO web_pocket_notes (team_id, owner_id, id, title, body, title_key, color, pinned)
+			VALUES (${team},${owner},${id},${title},${body},${titleKey({ title, body })},${color},${pinned}) ON CONFLICT DO NOTHING RETURNING id`;
 		return rows.length === 1;
 	}
 
@@ -120,17 +137,17 @@ export class PocketStore {
 							? command
 							: undefined;
 				const fields = edit?.fields;
+				const { title = old.title, body = old.body } = fields ?? {};
 				const archive = command.kind === "archive";
 				const rows =
 					await tx`UPDATE web_pocket_notes SET version=version+1, updated_at=clock_timestamp(),
-					title=coalesce(${fields?.title ?? null}, title), body=coalesce(${fields?.body ?? null}, body),
+					title=${title}, body=${body}, title_key=${titleKey({ title, body })},
 					color=coalesce(${fields?.color ?? null}, color), pinned=coalesce(${fields?.pinned ?? null}, pinned),
 					archived_at=${edit ? tx`archived_at` : archive ? tx`clock_timestamp()` : tx`NULL`}
 					WHERE team_id=${team} AND owner_id=${owner} AND id=${id}
 					AND ${edit ? tx`version=${edit.version}` : tx`(archived_at IS NULL)=${archive}`} RETURNING id`;
 				changed = rows.length === 1;
 				if (changed && fields) {
-					const { title = old.title, body = old.body } = fields;
 					reworded = title !== old.title || body !== old.body;
 					await moveSuggestions(tx, this.scope, id, old.body, body);
 				}

@@ -1,6 +1,7 @@
 import { bad, MAX_BODY_BYTES } from "../app/api-http.ts";
 import { revision } from "../app/task-http.ts";
 import { readLimited } from "../request-body.ts";
+import { type Place, POCKET_ORDERS, type PocketOrder } from "./order.ts";
 import type { PocketLookInput, PocketNote, PocketTaskInput } from "./types.ts";
 
 const TITLE_BYTES = 512;
@@ -145,19 +146,35 @@ export async function taskInput(request: Request): Promise<PocketTaskInput> {
 	};
 }
 
-function cursor(raw: string) {
-	const match = /^([01])\.(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z)\.(.+)$/.exec(
-		raw,
-	);
-	const stamp = match?.[2];
-	if (
-		!stamp ||
-		!Number.isFinite(Date.parse(stamp)) ||
-		new Date(stamp).toISOString() !== `${stamp.slice(0, 23)}Z` ||
-		stamp.startsWith("0000")
-	)
-		throw bad("Invalid pocket cursor.");
-	return { pinned: match?.[1] === "1", stamp, id: uuid(match?.[3]) };
+/** Every order but the default one names itself in its cursors, for one means nothing in another. */
+const cursorMark = (order: PocketOrder) =>
+	order === "edited" ? "" : `${order}.`;
+
+export const cursorOf = (order: PocketOrder, { pinned, key, id }: Place) =>
+	`${cursorMark(order)}${Number(pinned)}.${order === "title" ? Buffer.from(key).toString("base64url") : key}.${id}`;
+
+function stampKey(stamp: string) {
+	return /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(stamp) &&
+		Number.isFinite(Date.parse(stamp)) &&
+		new Date(stamp).toISOString() === `${stamp.slice(0, 23)}Z` &&
+		!stamp.startsWith("0000")
+		? stamp
+		: undefined;
+}
+function wordsKey(coded: string) {
+	const key = Buffer.from(coded, "base64url").toString();
+	return Buffer.from(key).toString("base64url") === coded && !key.includes("\0")
+		? key
+		: undefined;
+}
+function cursor(raw: string, order: PocketOrder): Place {
+	const mark = cursorMark(order);
+	const match = raw.startsWith(mark)
+		? /^([01])\.(.*)\.([^.]+)$/.exec(raw.slice(mark.length))
+		: null;
+	const key = (order === "title" ? wordsKey : stampKey)(match?.[2] ?? "");
+	if (!match || key === undefined) throw bad("Invalid pocket cursor.");
+	return { pinned: match[1] === "1", key, id: uuid(match[3]) };
 }
 
 export function query(url: string) {
@@ -170,12 +187,16 @@ export function query(url: string) {
 	if (!/^(?:[1-9]\d?|100)$/.test(limit) || !/^[01]$/.test(archived))
 		throw bad("Use archived=0 or 1 and a limit from 1 to 100.");
 	if (ids && ids.length > 100) throw bad("Name at most 100 notes.");
+	const wanted = params.get("order") ?? "edited";
+	const order = POCKET_ORDERS.find((one) => one === wanted);
+	if (!order) throw bad("Use order=edited, created or title.");
 	return {
 		archived: archived === "1",
 		ids: ids?.map(uuid),
 		task: task === null ? undefined : uuid(task),
 		q: text(params.get("q") ?? "", "q", 1024),
 		limit: Number(limit),
-		after: after ? cursor(after) : undefined,
+		order,
+		after: after ? cursor(after, order) : undefined,
 	};
 }

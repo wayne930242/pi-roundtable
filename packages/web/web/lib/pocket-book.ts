@@ -5,6 +5,7 @@ import type {
 	PocketTaskInput,
 	PocketTaskReceipt,
 } from "../../src/api-types.ts";
+import type { PocketOrder } from "../../src/pocket/order.ts";
 import { ApiFailure } from "./api.ts";
 import { translate as t } from "./messages.ts";
 import { DeviceCopies } from "./pocket-copies.ts";
@@ -18,13 +19,13 @@ import {
 import { beside, chosen, together } from "./pocket-join.ts";
 import { JOT, Jot } from "./pocket-jot.ts";
 import type { Words } from "./pocket-merge.ts";
+import { keepOrder, orderOf } from "./pocket-order.ts";
 import {
 	type Entry,
 	entry,
 	fits,
 	type Paper,
 	paperOf,
-	stamp,
 	type View,
 } from "./pocket-paper.ts";
 import {
@@ -54,6 +55,7 @@ export class PocketBook {
 	readonly server: PocketServer;
 	readonly #entries = new Map<string, Entry>();
 	readonly #walls: PocketWalls;
+	readonly #storage: Storage | undefined;
 	readonly #listeners = new Set<() => void>();
 	readonly #quiet: number;
 	readonly #retry: number;
@@ -75,20 +77,24 @@ export class PocketBook {
 		this.#device = new DeviceCopies(options.owner, options.storage);
 		this.jot = new Jot(options.owner, options.storage, () => this.#changed());
 		this.server = new PocketServer(options.owner);
-		this.#walls = new PocketWalls({
-			read: (query) => this.server.read(query),
-			knows: (id) => this.#entries.has(id),
-			take: (note) => this.#take(note),
-			reached: () => {
-				this.#delay = this.#retry;
+		this.#storage = options.storage;
+		const order = orderOf(options.owner, options.storage);
+		this.#walls = new PocketWalls(
+			{
+				read: (query) => this.server.read(query),
+				take: (note) => this.#take(note),
+				reached: () => {
+					this.#delay = this.#retry;
+				},
+				failed: () => this.#later(),
+				changed: () => this.#changed(),
 			},
-			failed: () => this.#later(),
-			changed: () => this.#changed(),
-		});
+			order,
+		);
 		for (const id of this.#copied()) {
 			const held = together(this.#device.read(id));
 			if (!held) continue;
-			this.#entries.set(id, { ...entry(held), failed: true });
+			this.#entries.set(id, { ...entry(held), own: true, failed: true });
 			if (!pending(held)) this.#device.drop(id);
 		}
 	}
@@ -98,24 +104,20 @@ export class PocketBook {
 		return () => void this.#listeners.delete(listener);
 	};
 
-	/** The papers of a wall this device has read, in the server's order; what is not saved yet first. */
+	/** The papers of a wall, as far as this device knows it without a gap. */
 	papers(view: View = {}): Paper[] {
-		const q = view.q?.trim().toLowerCase() ?? "";
-		return [...this.#entries.values()]
-			.filter(
-				({ held }) =>
-					held.archived === (view.archived ?? false) &&
-					(!q ||
-						held.words.title.toLowerCase().includes(q) ||
-						held.words.body.toLowerCase().includes(q)),
-			)
-			.sort(
-				(a, b) =>
-					Number(b.held.words.pinned) - Number(a.held.words.pinned) ||
-					Number(!b.held.base) - Number(!a.held.base) ||
-					(stamp(a.held) < stamp(b.held) ? 1 : -1),
-			)
-			.map(paperOf);
+		return this.#walls.papers(this.#entries.values(), view);
+	}
+	/** What every wall of the notebook is sorted by; the device keeps it for this login. */
+	get order(): PocketOrder {
+		return this.#walls.order;
+	}
+	sort(order: PocketOrder): void {
+		keepOrder(this.owner, order, this.#storage);
+		if (order === this.order) return;
+		for (const one of this.#entries.values()) one.own = pending(one.held);
+		this.#walls.sort(order);
+		this.#changed();
 	}
 	paper(id: string): Paper | undefined {
 		const found = this.#entries.get(id);
@@ -362,6 +364,7 @@ export class PocketBook {
 
 	/** Something was written here. */
 	#touched(one: Entry, now: boolean) {
+		one.own = true;
 		this.#keep(one);
 		one.refused = false;
 		clearTimeout(one.timer);

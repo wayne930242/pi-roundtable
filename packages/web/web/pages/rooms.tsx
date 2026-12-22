@@ -1,5 +1,6 @@
 import { lazy, memo, type ReactNode, Suspense, useMemo, useRef } from "react";
 import { isStartOver, type RoomView } from "../../src/api-types.ts";
+import { listPreview } from "../../src/list-preview.ts";
 import { Icon } from "../components/icons.tsx";
 import { LedgerLink } from "../components/ledger-link.tsx";
 import { ReadReveal, useReadSwipe } from "../components/read-swipe.tsx";
@@ -14,7 +15,6 @@ import { sectionFold } from "../lib/folds.ts";
 import { ago } from "../lib/format.ts";
 import { hostUi } from "../lib/frame-taps.ts";
 import { nestedHelper } from "../lib/helper-nesting.ts";
-import { listPreview } from "../lib/list-preview.ts";
 import { useLive } from "../lib/live.ts";
 import type { PressProps } from "../lib/long-press.ts";
 import { useMenuPress } from "../lib/menu-press.ts";

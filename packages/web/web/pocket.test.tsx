@@ -1,9 +1,9 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { PocketNote } from "../src/api-types.ts";
 import { ZH_TW } from "../src/i18n/zh-tw.ts";
+import { previewRows } from "../src/pocket/preview.ts";
 import { store } from "./lib/app-store.ts";
 import { frameListeners } from "./lib/frame-taps.ts";
-import { previewRows } from "./lib/pocket-text.ts";
 import { type PocketServer, pocketServer, uuid } from "./pocket-fixture.ts";
 import {
 	config,

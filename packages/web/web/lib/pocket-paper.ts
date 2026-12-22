@@ -39,6 +39,8 @@ export interface View {
 export interface Entry {
 	held: Held;
 	kept: boolean;
+	/** It was written here since the wall took its order: it stays drawn past what was read of the wall. */
+	own: boolean;
 	/** The last try did not bring it to the server. */
 	failed: boolean;
 	/** The server will not take these words, so they are not sent again by themselves. */
@@ -69,12 +71,12 @@ export const fits = ({ title, body }: Words): boolean =>
 export const entry = (held: Held): Entry => ({
 	held,
 	kept: true,
+	own: false,
 	failed: false,
 	composing: false,
 	due: false,
 	answered: new Set(),
 });
-export const stamp = (held: Held) => held.base?.updatedAt ?? held.at;
 
 const NONE: readonly PocketSuggestion[] = [];
 /** The suggestions the server made for its text, in the words that stand here now: one whose paragraph was written on is left out. */

@@ -431,6 +431,7 @@ Active knights and fixed entries can be invited; temp knights cannot.
 A note's text goes nowhere until its owner invites a knight.
 
 `GET pocket` under `<mount>/api/` lists the notes, pinned and newest first, with `q`, `archived=1`, `limit` and the `cursor` of the page before.
+`order=created` lists the newest created first and `order=title` goes by title, or by the first words of a note without one, regardless of case; `order=edited` is the default. Pinned notes come first in each. A `cursor` works only with the order it came from, and any other returns `400`.
 `ids`, up to 100 separated by commas, or `task`, the ID of a linked task, reads exactly those notes, archived or not.
 
 The notes API accepts these two requests under `<mount>/api/`. Use a fresh UUID for `requestId` and reuse it on retries.
