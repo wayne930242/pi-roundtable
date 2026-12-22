@@ -273,14 +273,14 @@ export class SocketRoute {
 		// frames that waited on it could land out of order.
 		switch (frame.type) {
 			case "hello":
-				connection.visible = frame.visible;
+				this.#options.sockets.show(connection, frame.visible);
 				connection.focus =
 					frame.focus !== undefined && this.#mayFocus(connection, frame.focus)
 						? frame.focus
 						: undefined;
 				break;
 			case "visibility":
-				connection.visible = frame.visible;
+				this.#options.sockets.show(connection, frame.visible);
 				break;
 			case "focus":
 				connection.focus =

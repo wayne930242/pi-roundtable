@@ -8,4 +8,6 @@ export const READING = {
 	runMs: 60_000,
 	/** How often a run asks whether the login, the gate and the page still stand. */
 	watchMs: 500,
+	/** How long a page is out of view before the notes it has open count as closed; a glance elsewhere is shorter. */
+	awayMs: 5_000,
 };

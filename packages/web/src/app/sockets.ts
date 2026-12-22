@@ -31,6 +31,8 @@ export interface AppSocket {
 	watchSession?: Authenticated["watchSession"];
 	/** The page is in view; a push goes out only when no socket is. */
 	visible: boolean;
+	/** Since when the page has said that it is out of view (epoch ms). */
+	hiddenAt?: number | undefined;
 	/** The room the page shows, whose progress streams to it. */
 	focus: string | undefined;
 	/** The host rooms the socket follows. */
@@ -97,6 +99,7 @@ export class Sockets {
 	readonly #logger: Logger;
 	#reader: RoomReader = () => false;
 	readonly #left: ((connection: AppSocket) => void)[] = [];
+	readonly #shown: ((connection: AppSocket, away: number) => void)[] = [];
 
 	constructor(logger: Logger) {
 		this.#logger = logger;
@@ -110,6 +113,24 @@ export class Sockets {
 	/** Hears of each connection that goes, whoever closed it. */
 	onLeft(listener: (connection: AppSocket) => void): void {
 		this.#left.push(listener);
+	}
+
+	/** Hears of each page that comes back into view, and how long it was away in ms. */
+	onShown(listener: (connection: AppSocket, away: number) => void): void {
+		this.#shown.push(listener);
+	}
+
+	/** Takes a page's word on whether it is in view. */
+	show(connection: AppSocket, visible: boolean): void {
+		connection.visible = visible;
+		const { hiddenAt } = connection;
+		if (!visible) {
+			connection.hiddenAt ??= Date.now();
+			return;
+		}
+		connection.hiddenAt = undefined;
+		if (hiddenAt === undefined) return;
+		for (const shown of this.#shown) shown(connection, Date.now() - hiddenAt);
 	}
 
 	add(connection: AppSocket, socket: RouteSocket<AppSocket>): void {

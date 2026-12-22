@@ -19,9 +19,10 @@ export interface Paper extends Words {
 	kept: boolean;
 	createdAt: string;
 	tasks: PocketTask[];
-	/** The knight invited to the note, and whether its model reads the note now. */
+	/** The knight invited to the note, whether its model reads the note now, and whether there is no such model. */
 	knight: string | null;
 	looking: boolean;
+	unable: boolean;
 	/** What waits for an answer, each at the line of `body` its paragraph stands at. */
 	suggestions: readonly PocketSuggestion[];
 	theirs?: Words;
@@ -118,6 +119,7 @@ export function paperOf(one: Entry): Paper {
 		tasks: note?.tasks ?? [],
 		knight: note?.knight ?? null,
 		looking: note?.looking ?? false,
+		unable: note?.unable ?? false,
 		suggestions: placed(one),
 		...(held.theirs && { theirs: wordsOf(held.theirs) }),
 	};

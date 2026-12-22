@@ -20,6 +20,8 @@ export interface PocketNote {
 	knight: string | null;
 	/** The knight's model is reading the note now. */
 	looking: boolean;
+	/** This host has no such model as the knight's, so it cannot read the note now. */
+	unable: boolean;
 	suggestions: PocketSuggestion[];
 }
 
@@ -42,7 +44,8 @@ export interface PocketKnightInput {
 /**
  * POST pocket/:id/look, when a page opens the note, when typing rests, and with `open: false` when
  * it closes. `page` is the `page` of this page's `ready` frame: the note counts as open until that
- * socket closes. Look again after a reconnect.
+ * socket closes, though not while the page has said for a few seconds that it is out of view. Look
+ * again after a reconnect, and send a close that failed again.
  */
 export interface PocketLookInput {
 	version: number;

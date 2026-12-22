@@ -20,7 +20,7 @@ export interface Scope {
 	owner: string;
 }
 export interface Paper
-	extends Omit<PocketNote, "tasks" | "knight" | "looking"> {
+	extends Omit<PocketNote, "tasks" | "knight" | "looking" | "unable"> {
 	links: string[];
 	guest: Guest | null;
 }

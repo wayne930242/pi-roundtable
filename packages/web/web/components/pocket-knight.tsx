@@ -80,7 +80,9 @@ export function Standing({ paper }: { paper: Paper }) {
 			? t("Waiting for you to pause")
 			: looking
 				? t("{name} is thinking", { name })
-				: t("{name} can see this note too", { name });
+				: paper.unable
+					? t("{name} cannot read this note now", { name })
+					: t("{name} can see this note too", { name });
 	// Between one passing word and the next the resting one would only flicker.
 	const [passing, setPassing] = useState<string>();
 	useEffect(() => {
