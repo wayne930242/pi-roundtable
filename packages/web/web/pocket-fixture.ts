@@ -168,7 +168,17 @@ export function pocketServer(seed: Fields[] = []) {
 		const task = query.get("task");
 		const q = (query.get("q") ?? "").toLowerCase();
 		const limit = Number(query.get("limit") ?? 30);
-		const from = Number(query.get("cursor") ?? 0);
+		const order = query.get("order") ?? "edited";
+		// Its cursors count the notes before them and, but for the default order, name theirs.
+		const [at = "", of = "edited"] = (
+			query.get("cursor") ?? `0:${order}`
+		).split(":");
+		if (!["edited", "created", "title"].includes(order) || of !== order)
+			return Response.json({ error: "Bad order." }, { status: 400 });
+		const from = Number(at);
+		const firstWords = ({ title, body }: PocketNote) =>
+			(title.trim() || (body.split("\n")[0] ?? "")).toLowerCase();
+		const later = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
 		const all = [...notes.values()]
 			.filter((note) =>
 				ids
@@ -181,12 +191,19 @@ export function pocketServer(seed: Fields[] = []) {
 			.sort(
 				(a, b) =>
 					Number(b.pinned) - Number(a.pinned) ||
-					(a.updatedAt < b.updatedAt ? 1 : -1),
+					(order === "title"
+						? later(firstWords(b), firstWords(a)) || later(b.id, a.id)
+						: order === "created"
+							? later(a.createdAt, b.createdAt)
+							: later(a.updatedAt, b.updatedAt)),
 			);
 		const rows = all.slice(from, from + limit);
 		return Response.json({
 			notes: rows,
-			next: from + limit < all.length ? String(from + limit) : null,
+			next:
+				from + limit < all.length
+					? `${from + limit}${order === "edited" ? "" : `:${order}`}`
+					: null,
 		});
 	}
 
