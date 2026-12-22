@@ -26,6 +26,8 @@ export const ZH_TW_POCKET: Readonly<Record<string, string>> = {
 	"Two versions": "有兩份內容",
 	"This note was also changed on another device.":
 		"這則筆記在另一台裝置上也改過。",
+	"This note was also changed on another page of this device.":
+		"這則筆記在這台裝置的另一個頁面上也改過。",
 	"Keep both": "兩份都留",
 	"Keep what is written below": "留下面這份",
 	"Take the other one": "換成另一份",

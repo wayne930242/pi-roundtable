@@ -4,6 +4,7 @@ import type {
 	PocketTask,
 } from "../../src/api-types.ts";
 import { type Held, known, pending, wordsOf } from "./pocket-held.ts";
+import { beside } from "./pocket-join.ts";
 import { linesAfter, type Words } from "./pocket-merge.ts";
 
 // A note as the notebook holds it (`Entry`) and as a view draws it (`Paper`).
@@ -25,7 +26,9 @@ export interface Paper extends Words {
 	unable: boolean;
 	/** What waits for an answer, each at the line of `body` its paragraph stands at. */
 	suggestions: readonly PocketSuggestion[];
+	/** The other text of a `clash`, and whether it was written on this device, on another page. */
 	theirs?: Words;
+	here?: boolean;
 }
 export interface View {
 	archived?: boolean;
@@ -72,8 +75,8 @@ export const stamp = (held: Held) => held.base?.updatedAt ?? held.at;
 const NONE: readonly PocketSuggestion[] = [];
 /** The suggestions the server made for its text, in the words that stand here now: one whose paragraph was written on is left out. */
 function placed({ held, answered }: Entry): readonly PocketSuggestion[] {
-	const { base, words, theirs } = held;
-	if (!base?.knight || !base.suggestions.length || theirs) return NONE;
+	const { base, words } = held;
+	if (!base?.knight || !base.suggestions.length || beside(held)) return NONE;
 	const lines = words.body.split("\n");
 	const to =
 		base.body === words.body ? undefined : linesAfter(base.body, words.body);
@@ -89,12 +92,13 @@ function placed({ held, answered }: Entry): readonly PocketSuggestion[] {
 export function paperOf(one: Entry): Paper {
 	const { held } = one;
 	const note = known(held);
+	const other = beside(held);
 	one.paper ??= {
 		id: held.id,
 		version: note?.version ?? 0,
 		...held.words,
 		archived: held.archived,
-		state: held.theirs
+		state: other
 			? "clash"
 			: !pending(held)
 				? "saved"
@@ -110,7 +114,7 @@ export function paperOf(one: Entry): Paper {
 		looking: note?.looking ?? false,
 		unable: note?.unable ?? false,
 		suggestions: placed(one),
-		...(held.theirs && { theirs: wordsOf(held.theirs) }),
+		...(other && { theirs: wordsOf(other), here: !held.theirs }),
 	};
 	return one.paper;
 }

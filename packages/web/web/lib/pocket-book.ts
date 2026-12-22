@@ -7,7 +7,7 @@ import type {
 } from "../../src/api-types.ts";
 import { ApiFailure } from "./api.ts";
 import { translate as t } from "./messages.ts";
-import { DeviceNotes } from "./pocket-device.ts";
+import { DeviceCopies } from "./pocket-copies.ts";
 import {
 	arrive,
 	type Held,
@@ -15,6 +15,7 @@ import {
 	pending,
 	wordsOf,
 } from "./pocket-held.ts";
+import { beside, chosen, together } from "./pocket-join.ts";
 import type { Words } from "./pocket-merge.ts";
 import {
 	type Entry,
@@ -29,7 +30,7 @@ import { type Answer, OutOfReach, PocketServer } from "./pocket-server.ts";
 import { PocketWalls } from "./pocket-walls.ts";
 
 // The notebook of one login: what the page shows is what the person wrote, at once, and the server
-// follows. Whatever the server is not known to have is also kept on the device (`pocket-device.ts`);
+// follows. Whatever the server is not known to have is also kept on the device (`pocket-copies.ts`);
 // what each side has, and which request comes next, is `pocket-held.ts`; what a view draws of it is
 // `pocket-paper.ts`, and how far the server's notes were read is `pocket-walls.ts`.
 
@@ -42,7 +43,7 @@ export class PocketBook {
 	revision = 0;
 	/** What is typed and not a note yet: it stays while the box it stands in comes and goes. */
 	jot = "";
-	readonly #device: DeviceNotes<Held>;
+	readonly #device: DeviceCopies<Held>;
 	/** Its requests, in the name of the notebook's login. */
 	readonly server: PocketServer;
 	readonly #entries = new Map<string, Entry>();
@@ -65,7 +66,7 @@ export class PocketBook {
 		this.#quiet = options.quiet ?? 500;
 		this.#retry = options.retry ?? 3000;
 		this.#delay = this.#retry;
-		this.#device = new DeviceNotes(options.owner, options.storage);
+		this.#device = new DeviceCopies(options.owner, options.storage);
 		this.server = new PocketServer(options.owner);
 		this.#walls = new PocketWalls({
 			read: (query) => this.server.read(query),
@@ -77,8 +78,12 @@ export class PocketBook {
 			failed: () => this.#later(),
 			changed: () => this.#changed(),
 		});
-		for (const held of this.#device.all())
-			this.#entries.set(held.id, { ...entry(held), failed: true });
+		for (const id of this.#device.names()) {
+			const held = together(this.#device.read(id));
+			if (!held) continue;
+			this.#entries.set(id, { ...entry(held), failed: true });
+			if (!pending(held)) this.#device.drop(id);
+		}
 	}
 
 	readonly subscribe = (listener: () => void): (() => void) => {
@@ -183,15 +188,12 @@ export class PocketBook {
 		else this.#settled(found);
 	}
 
-	/** Settles two texts that could not be merged; `both` keeps this device's as a note of its own. */
+	/** Settles two texts that could not be merged; `both` keeps this one as a note of its own. */
 	choose(id: string, which: "mine" | "theirs" | "both"): void {
 		const found = this.#entries.get(id);
-		const theirs = found?.held.theirs;
-		if (!found || !theirs || this.#closed) return;
+		if (!found || !beside(found.held) || this.#closed) return;
 		const mine = found.held.words;
-		found.held.base = theirs;
-		found.held.theirs = undefined;
-		if (which !== "mine") found.held.words = wordsOf(theirs);
+		found.held = chosen(found.held, which === "mine" ? which : "theirs");
 		if (which === "both") this.add(mine.body, mine);
 		this.#touched(found, true);
 	}
@@ -252,7 +254,7 @@ export class PocketBook {
 		const waiting = [...this.#entries.values()]
 			.filter((one) => pending(one.held))
 			.map((one) => one.held.id);
-		return new Set([...waiting, ...this.#device.ids()]).size;
+		return new Set([...waiting, ...this.#device.names()]).size;
 	}
 	/** Whether something is on its way to the server now. */
 	get sending(): boolean {
@@ -347,7 +349,7 @@ export class PocketBook {
 
 	/** Something was written here. */
 	#touched(one: Entry, now: boolean) {
-		one.kept = this.#device.keep(one.held);
+		this.#keep(one);
 		clearTimeout(one.timer);
 		one.timer = undefined;
 		if (now) this.#now(one);
@@ -357,16 +359,18 @@ export class PocketBook {
 			}, this.#quiet);
 		this.#changed(one);
 	}
-	/** The copy goes once the server has everything. */
 	#settled(one: Entry) {
 		if (this.#closed) return;
-		if (pending(one.held)) one.kept = this.#device.keep(one.held);
-		else {
-			this.#device.drop(one.held.id);
-			one.kept = true;
-			one.failed = false;
-		}
+		this.#keep(one);
+		if (!pending(one.held)) one.failed = false;
 		this.#changed(one);
+	}
+	/** The copy goes once the server has everything. */
+	#keep(one: Entry) {
+		const { held } = one;
+		const waits = pending(held);
+		one.kept = !waits || this.#device.keep(held.id, held);
+		if (!waits) this.#device.drop(held.id);
 	}
 	#take(note: PocketNote) {
 		if (this.#closed) return;
@@ -414,17 +418,17 @@ export class PocketBook {
 		return one.running;
 	}
 	async #send(one: Entry): Promise<void> {
-		const { held } = one;
 		while (one.due && !this.#closed && !(one.composing && one.later)) {
 			one.due = false;
 			for (;;) {
+				const { held } = one;
 				const step = nextStep(held);
 				// Words typed meanwhile wait for their own rest.
 				if (!step || one.timer || this.#closed) break;
 				if (step.method !== "POST") {
 					if (!held.sent && !fits(held.words)) break;
 					held.sent ??= held.words;
-					this.#device.keep(held);
+					this.#keep(one);
 				}
 				try {
 					this.#answered(one, await this.server.send(held.id, step));

@@ -15,6 +15,9 @@ export interface Held {
 	sent?: Words | undefined;
 	/** The server's note whose words cannot be merged with these; the person chooses. */
 	theirs?: PocketNote | undefined;
+	/** What other pages of this device wrote on the note that cannot be merged with these words, each
+	 * as its page had it (`pocket-join.ts`); the person chooses between them too. */
+	others?: Held[] | undefined;
 }
 
 export type Step =
@@ -37,7 +40,8 @@ export const sameWords = (a: Words, b: Words): boolean =>
 /** The newest note of the server this device has read. */
 export const known = (held: Held): PocketNote | undefined =>
 	held.theirs ?? held.base;
-const put = (note: PocketNote | undefined): boolean =>
+/** Whether the server has the note in the archive. */
+export const filed = (note: PocketNote | undefined): boolean =>
 	(note?.archivedAt ?? null) !== null;
 
 /** Only what changed goes out, so a colour cannot touch the bytes of the text. */
@@ -52,8 +56,8 @@ function changes(base: Words, next: Words): Partial<Words> {
 
 /** The next request that brings the server up to this device, or none. */
 export function nextStep(held: Held): Step | undefined {
-	const { base, theirs, words, sent } = held;
-	if (!theirs) {
+	const { base, theirs, others, words, sent } = held;
+	if (!theirs && !others) {
 		const next = sent ?? words;
 		if (!base) return { method: "PUT", body: next };
 		if (!sameWords(base, next))
@@ -62,7 +66,8 @@ export function nextStep(held: Held): Step | undefined {
 				body: { version: base.version, ...changes(base, next) },
 			};
 	}
-	if (held.archived !== put(known(held)))
+	const note = known(held);
+	if (note && held.archived !== filed(note))
 		return { method: "POST", action: held.archived ? "archive" : "restore" };
 	return undefined;
 }
@@ -70,6 +75,7 @@ export function nextStep(held: Held): Step | undefined {
 /** Whether the device holds something the server is not known to have. */
 export const pending = (held: Held): boolean =>
 	held.theirs !== undefined ||
+	held.others !== undefined ||
 	held.sent !== undefined ||
 	nextStep(held) !== undefined;
 
@@ -103,7 +109,7 @@ export function arrive(
 					: undefined;
 	if (composing && merged && !sameWords(merged, words)) return false;
 	// An archive asked for here stands; else the note is where the server has it.
-	if (held.archived === put(last)) held.archived = put(note);
+	if (held.archived === filed(last)) held.archived = filed(note);
 	held.sent = undefined;
 	if (merged) {
 		held.words = merged;
