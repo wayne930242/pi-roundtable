@@ -3,10 +3,11 @@
 // in the conversation, and a turn that goes on is no failure.
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { store } from "./lib/app-store.ts";
+import { campaignKey } from "./lib/campaign-link.ts";
 import { onBoard } from "./on-board-fixture.ts";
 import { type SteadyFixture, steadyFixture } from "./steady-fixture.tsx";
-import { card, started } from "./task-column-fixture.ts";
-import { said, type TaskBoard } from "./task-page-fixture.ts";
+import { card, daysAgo, started } from "./task-column-fixture.ts";
+import { said, standingTask, type TaskBoard } from "./task-page-fixture.ts";
 
 let f: SteadyFixture;
 beforeAll(async () => {
@@ -185,4 +186,52 @@ test("a second new task waits for the first to be made, and nothing is said of i
 	await settle();
 	expect((keep as HTMLButtonElement).disabled).toBe(false);
 	expect(host.posted("api/tasks")).toHaveLength(1);
+});
+
+test("a turn that outlasts the proxy and then fails says so on its campaign's own page", async () => {
+	const [first] = standingTask("Weekly").sessions;
+	if (!first) throw new Error("no campaign");
+	const link = { ...first, conversationId: "talk-1" };
+	const task = { ...standingTask("Weekly"), sessions: [link] };
+	const at = { conversationId: link.conversationId };
+	const lines = [said("a", "assistant", "Did it")];
+	const board: TaskBoard = {
+		tasks: [task],
+		said: { "talk-1": lines },
+	};
+	board.write = (path, body) => {
+		if (!path.endsWith("/send")) return;
+		board.said = {
+			"talk-1": [...lines, said("new", "user", String(body.text))],
+		};
+		board.cards = [{ ...card("Weekly", "running"), ...at }];
+		return lost(524);
+	};
+	const record = {
+		...link,
+		startedAt: daysAgo(2),
+		number: 1,
+		total: 1,
+		closed: false,
+		preview: "",
+	};
+	await boot(board, {
+		answer: (path) =>
+			path === "api/tasks/Weekly/campaign-history/talk-1" ? record : undefined,
+	});
+	await f.go("tasks", campaignKey("Weekly", "talk-1"));
+	const box = `${PAGE} .task-composer textarea`;
+	await f.shown(`${PAGE} .campaign-message`, "Did it");
+	await f.type(box, "Skip the north");
+	await press(`${PAGE} .task-composer [type="submit"]`);
+	await f.shown(`${PAGE} .campaign-message`, "Skip the north");
+	await settle();
+	expect(notes()).toEqual([]);
+	board.cards = [{ ...card("Weekly", "blocked"), ...at, revision: 2 }];
+	await changed();
+	await f.shown(
+		`${PAGE} .campaign-thread [role="alert"]`,
+		"ended with an error",
+	);
+	expect(await words(box)).toBe("");
 });

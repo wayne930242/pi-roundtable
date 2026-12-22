@@ -6,13 +6,17 @@ import type {
 import { taskRequest } from "./api.ts";
 import { translate as t } from "./messages.ts";
 import { chatPath, prepared, taskPath } from "./task-board-model.ts";
-import { toast } from "./toast.ts";
 
 /**
  * Starts the knight of a task made just now, as the board's own Start does: a conversation is linked,
  * and its first turn begins. Resolves once the turn was asked for; the turn itself takes as long as it takes.
+ * `failed` hears later that it did not begin.
  */
-export async function startTask(owner: string, id: string): Promise<void> {
+export async function startTask(
+	owner: string,
+	id: string,
+	failed: () => void,
+): Promise<void> {
 	const post = <T>(path: string, body: object) =>
 		taskRequest<T>(owner, path, {
 			method: "POST",
@@ -30,10 +34,5 @@ export async function startTask(owner: string, id: string): Promise<void> {
 		version: next.version,
 		assignmentVersion: next.assignmentVersion,
 		requestId: crypto.randomUUID(),
-	}).catch(() =>
-		toast(
-			t("The knight could not start. Open the task to try again."),
-			"danger",
-		),
-	);
+	}).catch(failed);
 }

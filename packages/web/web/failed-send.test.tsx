@@ -427,6 +427,17 @@ for (const [how, end] of ENDS)
 		);
 	});
 
+test("changing a question that is back in a closed campaign's box ends what was said of it", async () => {
+	const { board, answer } = closed();
+	await boot(board, () => refused(), { answer });
+	await open("Weekly");
+	await ask("Follow up", "Why the north?");
+	await until(() => words(ASK) === "Why the north?", "the words are back");
+	await f.type(ASK, "Why the north, then?");
+	await settle();
+	expect(notes()).toEqual([]);
+});
+
 for (const [name, over, at, begin] of [
 	[
 		"a handoff",

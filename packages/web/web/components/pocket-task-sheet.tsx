@@ -72,26 +72,28 @@ export function PocketTaskSheet({
 			});
 			// The task is made, and a second press here would only find the same one again, for the
 			// knight chosen first: from now on it is started on its own page.
-			const begun =
-				!start ||
-				(task.assignee === knight &&
-					(await startTask(book.owner, task.id).then(
-						() => true,
-						() => false,
-					)));
 			const see = {
 				label: t("See the task"),
 				run: () => navigate("tasks", `task:${task.id}`),
 			};
+			const idle = () =>
+				toast(
+					t("The knight could not start. Open the task to try again."),
+					"danger",
+					see,
+				);
+			const begun =
+				!start ||
+				(task.assignee === knight &&
+					(await startTask(book.owner, task.id, idle).then(
+						() => true,
+						() => false,
+					)));
 			const name = knights.find((one) => one.name === knight)?.displayName;
 			setOpen(false);
 			setTimeout(() => {
 				if (!begun) {
-					toast(
-						t("The knight could not start. Open the task to try again."),
-						"danger",
-						see,
-					);
+					idle();
 					return onClose();
 				}
 				seal(
