@@ -145,6 +145,8 @@ test.skipIf(
 		const root = mkdtempSync(join(tmpdir(), "sb-precheck-"));
 		const image = "pi-roundtable-sandbox:precheck-test";
 		let mcpCalls = 0;
+		const checked: unknown[] = [];
+		let denied = false;
 		const mcp = Bun.serve({
 			hostname: "127.0.0.1",
 			port: 0,
@@ -226,10 +228,24 @@ test.skipIf(
 				timeZone: "Asia/Taipei",
 				today: "2026-10-04",
 				tools: [{ server: "health", tool: "get-hrv" }],
+				// The scheduler always supplies this; without it the broker refuses every call.
+				scope: {
+					allow: async (server, tool, input) => {
+						checked.push([server, tool, input]);
+						return true;
+					},
+					deny: () => {
+						denied = true;
+					},
+				},
 				signal: AbortSignal.timeout(60_000),
 			});
 			expect(result).toEqual({ wake: true, context: "blocked 2026-10-04 22" });
 			expect(mcpCalls).toBe(1);
+			// Checked before the credential is read and again after.
+			const call = ["health", "get-hrv", { date: "2026-10-04" }];
+			expect(checked).toEqual([call, call]);
+			expect(denied).toBe(false);
 			expect(readdirSync(runRoot)).toEqual([]);
 		} finally {
 			await mcp.stop(true);
