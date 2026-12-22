@@ -48,7 +48,8 @@ export class Earlier {
 			const before = this.#edits[--at];
 			if (!before) return false;
 			const { from, to, was, title, color, pinned } = before;
-			const body = words.body.slice(0, from) + was + words.body.slice(to);
+			const body: string =
+				words.body.slice(0, from) + was + words.body.slice(to);
 			words = { title, color, pinned, body };
 		}
 		this.#edits.splice(0, at + 1);
