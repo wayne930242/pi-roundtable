@@ -6,6 +6,8 @@ In the steady shell a task opens as its conversation, drawn as the coordinator's
 
 What waits for you stands at the end of the conversation: an approval, a question, a standing request to decide, or a turn that ended with an error, with its reason and a way to try again. Such a turn reads "Stopped by an error" in the task list, the head and the status card alike, and no longer claims that the knight asked something.
 
+When a turn fails after its message was saved, the card of the failure is all that says so: the message stands in the conversation and is gone from the box, for a first message, a reopened task, a campaign and "Try again" alike. When it is not certain that the message was saved, it is back in the box, with one note to look at the conversation before sending again.
+
 A new task is a short sheet: what is to be done, who takes it, and whether to keep it for later or start. What was typed is kept when the sheet closes.
 
 `GET tasks/:id/conversations/:conversationId/history` takes `latest=1` and `before=` to read back from the newest message and answers with `earlier`, and a status card has `failure: "timeout"` when its turn ended at the time limit. While a host of an older version writes to the same database, a turn that it ends with another error can still be shown as ended at the time limit.

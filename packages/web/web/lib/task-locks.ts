@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { ApiFailure } from "./api.ts";
 import { translate as t } from "./messages.ts";
 import type { useTaskBook } from "./task-board-reads.ts";
@@ -15,7 +15,7 @@ export function useTaskLocks(
 ) {
 	const locks = useRef(new Set<string>());
 	const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-	const [error, setError] = useState<string>();
+	const [trouble, setTrouble] = useState<{ text: string; at: string }>();
 	async function once<T extends TaskSendResult>(
 		key: string,
 		write: () => Promise<T>,
@@ -24,11 +24,11 @@ export function useTaskLocks(
 		if (!grant.active() || locks.current.has(key)) return false;
 		locks.current.add(key);
 		setBusy(new Set(locks.current));
-		setError(undefined);
+		const say = (text: string) => setTrouble({ text, at: key });
+		setTrouble(undefined);
 		try {
 			const ok = await write();
-			if (!ok && grant.active())
-				setError(t("Check the task before trying again."));
+			if (!ok && grant.active()) say(t("Check the task before trying again."));
 			return ok;
 		} catch (failure) {
 			if (
@@ -39,7 +39,7 @@ export function useTaskLocks(
 				onMissing?.();
 			if (onMissing && current() && key !== "create") recheck();
 			if (grant.active())
-				setError(
+				say(
 					failure instanceof ApiFailure && failure.status === 409
 						? t("This task changed. Check it before trying again.")
 						: t("Check the task before trying again."),
@@ -51,5 +51,13 @@ export function useTaskLocks(
 			if (grant.active()) refresh();
 		}
 	}
-	return { once, busy, error, clearError: () => setError(undefined) };
+	/** Clears it all, or only what went wrong under one lock. */
+	const clearError = useCallback(
+		(key?: string) =>
+			setTrouble((held) =>
+				key === undefined || held?.at === key ? undefined : held,
+			),
+		[],
+	);
+	return { once, busy, error: trouble?.text, errorAt: trouble?.at, clearError };
 }

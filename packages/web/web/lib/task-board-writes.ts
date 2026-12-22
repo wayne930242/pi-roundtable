@@ -24,6 +24,7 @@ import type { useTaskBook } from "./task-board-reads.ts";
 import { knownClosed } from "./task-closings.ts";
 import { useTaskLocks } from "./task-locks.ts";
 import { type Opening, useOpeningTarget } from "./task-opening.ts";
+import { EMPTY, useTaskSent } from "./task-sent.ts";
 import { taskStops } from "./task-stops.ts";
 import {
 	canStart,
@@ -87,7 +88,11 @@ export function useTaskWrites(
 	function select(key: string) {
 		if (current()) navigate("tasks", key);
 	}
-	const { once, busy, error, clearError } = useTaskLocks(book, current);
+	const { once, busy, error, errorAt, clearError } = useTaskLocks(
+		book,
+		current,
+	);
+	const { before, kept } = useTaskSent(book, clearError);
 	/** Without `then` nothing is opened: the task only stands in the list. */
 	async function make(
 		input: TaskCreateInput,
@@ -148,6 +153,7 @@ export function useTaskWrites(
 		link: TaskSessionView,
 		text?: string,
 		requestId = crypto.randomUUID(),
+		held = text === undefined ? EMPTY : before(link),
 	) {
 		const start = text === undefined;
 		if (
@@ -177,6 +183,7 @@ export function useTaskWrites(
 				if (!sameLink(link, result.session)) return false;
 				if (!start && result.status === "stopped" && result.unsaved === true)
 					return "unsaved";
+				if (result.status === "failed") return await kept(link, text, held);
 				return result.status === "answered" || result.status === "stopped";
 			} finally {
 				setPending((held) => {
@@ -219,7 +226,7 @@ export function useTaskWrites(
 			first?.attach(receipt.session);
 			select(receipt.session.conversationId);
 			if (requestId)
-				started = turn(next, receipt.session, first?.text, requestId);
+				started = turn(next, receipt.session, first?.text, requestId, EMPTY);
 			return true;
 		});
 		return started ?? linked;
@@ -310,6 +317,8 @@ export function useTaskWrites(
 					)
 						return false;
 					follow(result.session.conversationId);
+					if (result.status === "failed")
+						return await kept(result.session, undefined, EMPTY);
 					return result.status === "answered" || result.status === "stopped";
 				} finally {
 					setOpenings((held) => {
@@ -392,6 +401,7 @@ export function useTaskWrites(
 		const key = targetKey(session);
 		const valid = () => authorized(`task:${task.id}`) && authorized(key);
 		if (!valid()) return Promise.resolve(false);
+		const held = mode === "again" ? EMPTY : before(session);
 		return once(
 			mode === "again" ? `repeat:${key}` : key,
 			async () => {
@@ -415,14 +425,21 @@ export function useTaskWrites(
 						const next = prepared(task, result);
 						if (!next || !authorized(targetKey(result.session)) || !save(next))
 							return false;
-						if (result.status === "answered")
-							select(
-								book.talk
-									? result.session.conversationId
-									: campaignKey(task.id, result.session.conversationId),
-							);
 					}
+					const failed =
+						result.status === "failed" &&
+						(await kept(result.session, text, held));
+					if (
+						mode === "again" &&
+						(result.status === "answered" || (failed && valid()))
+					)
+						select(
+							book.talk
+								? result.session.conversationId
+								: campaignKey(task.id, result.session.conversationId),
+						);
 					return (
+						failed ||
 						result.status === "answered" ||
 						(mode === "followup" && result.status === "stopped")
 					);
@@ -454,9 +471,18 @@ export function useTaskWrites(
 		onFirst,
 		onSend,
 		...taskStops(book, pending, live, once),
-		standing: standingWrites(book, { current, authorized, once, save, select }),
+		standing: standingWrites(book, {
+			current,
+			authorized,
+			once,
+			save,
+			select,
+			kept: (link) => kept(link, undefined, EMPTY),
+		}),
 		busy: live && session ? new Set(busy).add(targetKey(session)) : busy,
 		error,
+		/** The lock of the write that `error` is about. */
+		errorAt,
 		clearError,
 	};
 }

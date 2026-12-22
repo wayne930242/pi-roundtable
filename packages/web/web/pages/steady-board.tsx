@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { BoardPanes } from "../components/board-panes.tsx";
 import { CampaignPane } from "../components/campaign-pane.tsx";
 import { KnightTalk } from "../components/knight-talk.tsx";
 import { NewTalk } from "../components/new-talk.tsx";
 import { NewTaskSheet } from "../components/new-task.tsx";
+import { SendNotes } from "../components/send-note.tsx";
 import { standingReview } from "../components/standing-proposal.tsx";
 import { Loading } from "../components/states.tsx";
 import { TaskActions } from "../components/task-actions.tsx";
@@ -50,6 +52,7 @@ export function SteadyBoard({
 	installStyle("task-page", css);
 	const { timeZone } = useConfig();
 	const board = useBoard({ owner, routeKey: address, steady });
+	const [noted, setNoted] = useState<string>();
 	const { data, writes, standing, sheet, setSheet, close, latest } = board;
 	const { phone, memory, campaign, segment, supported, action, flow } = board;
 	const { book, task, history, grant, cause } = data;
@@ -163,7 +166,11 @@ export function SteadyBoard({
 	) : (
 		records
 	);
-	const error = data.failed ? t("Could not load tasks.") : writes.error;
+	const error = data.failed
+		? t("Could not load tasks.")
+		: noted === undefined || noted !== writes.errorAt
+			? writes.error
+			: undefined;
 	const handoff = book && {
 		rules: book.rules,
 		cards: data.cards,
@@ -247,15 +254,17 @@ export function SteadyBoard({
 						(board.routeKey !== undefined || !book) && <Loading />
 					) : (
 						<HandoffContext.Provider value={handoff}>
-							{form || (
-								<div
-									className="task-workspace"
-									data-alone=""
-									data-phone={phone || undefined}
-								>
-									{standingReview(standing) || page}
-								</div>
-							)}
+							<SendNotes.Provider value={setNoted}>
+								{form || (
+									<div
+										className="task-workspace"
+										data-alone=""
+										data-phone={phone || undefined}
+									>
+										{standingReview(standing) || page}
+									</div>
+								)}
+							</SendNotes.Provider>
 						</HandoffContext.Provider>
 					)}
 					{/* It hides itself, and keeps what was typed, while the person is checked again. */}

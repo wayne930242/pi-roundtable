@@ -218,7 +218,12 @@ test("what was typed beside Try again stays in the box as it is", async () => {
 test("what was typed in another conversation while a send failed stays there, and nothing is said over it", async () => {
 	const gate = Promise.withResolvers<void>();
 	await boot(
-		{ tasks: [several("Outline", 2)] },
+		{
+			tasks: [several("Outline", 2)],
+			said: {
+				"chat:Outline:2": [said("a", "assistant", "Which region?")],
+			},
+		},
 		async ({ keep, fail }) => {
 			await gate.promise;
 			keep();
@@ -226,7 +231,7 @@ test("what was typed in another conversation while a send failed stays there, an
 		},
 		{ path: `/app/tasks/${encodeURIComponent("chat:Outline:2")}` },
 	);
-	await f.shown(`${PAGE} .bubble`, "Did Outline");
+	await f.shown(`${PAGE} .bubble`, "Which region?");
 	await send("The north one");
 	await f.go("tasks", "chat:Outline");
 	await until(() => words() === "", "the other box");
@@ -514,6 +519,39 @@ test("the words of a send whose conversation cannot be read are back in the box"
 	await f.shown(`${PAGE} .bubble`, "The north one");
 	await settle();
 	expect(words()).toBe("The north one, and the south");
+});
+
+test("an equal message read in by scrolling up is not taken for one that is not in the conversation", async () => {
+	const gate = Promise.withResolvers<void>();
+	await boot(
+		{
+			tasks: [started("Outline", 1)],
+			said: {
+				"chat:Outline": Array.from({ length: 40 }, (_, at) =>
+					said(`m${at}`, at % 2 ? "assistant" : "user", `Word ${at}`),
+				),
+			},
+		},
+		async ({ fail }) => {
+			await gate.promise;
+			return fail();
+		},
+	);
+	await open("Outline");
+	await f.shown(`${PAGE} .bubble`, "Word 39");
+	expect(all(`${PAGE} .bubble`).map(text)).not.toContain("Word 2");
+	await send("Word 2");
+	const scroller = await f.shown(`${PAGE} .room-scroll`);
+	await f.page.act(() => {
+		scroller.scrollTop = 0;
+		scroller.dispatchEvent(new Event("scroll"));
+	});
+	await f.shown(`${PAGE} .bubble`, "Word 0");
+	await f.page.act(() => gate.resolve());
+	await until(() => words() === "Word 2", "the words are back");
+	await settle();
+	expect(words()).toBe("Word 2");
+	expect(notes().length).toBeGreaterThan(0);
 });
 
 test("the words of a send stopped before it was saved are back in the box", async () => {

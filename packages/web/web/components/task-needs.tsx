@@ -79,11 +79,19 @@ function Failed({
 	const again =
 		last?.from === "you" && last.text.trim() && !chat.readOnly
 			? () =>
-					void writes.onSend({
-						...targetOf(chat),
-						kind: "send",
-						text: last.text,
-					})
+					// A closed campaign takes a question about it, and no other message.
+					void (state.said?.campaignClosed
+						? writes.campaign(
+								targetOf(chat),
+								"followup",
+								last.text,
+								crypto.randomUUID(),
+							)
+						: writes.onSend({
+								...targetOf(chat),
+								kind: "send",
+								text: last.text,
+							}))
 			: undefined;
 	return (
 		<Need icon="reset" title={t("Stopped by an error")} text={reasonOf(card)}>

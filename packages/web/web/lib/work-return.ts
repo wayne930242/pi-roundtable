@@ -22,6 +22,8 @@ import { fixedRoom } from "./primary-chat.ts";
 import { hrefFor, type Route } from "./router.ts";
 import { signal } from "./signal.ts";
 import type { StandingWrite } from "./standing-proposal.ts";
+import type { Unread } from "./task-sent.ts";
+import { targetKey } from "./task-view.ts";
 import type { TaskTarget } from "./task-workspace.ts";
 import type { TodoMemory } from "./todo-board.ts";
 import { currentQuery } from "./where.ts";
@@ -92,6 +94,7 @@ export interface TaskDraft {
 export function taskMemory() {
 	return {
 		drafts: new Map<string, TaskDraft>(),
+		unread: new Set<Unread>(),
 		todos: new Map<string, TodoMemory>(),
 		standingDrafts: new Map<string, StandingDraft>(),
 		standingWrites: new Map<string, StandingWrite>(),
@@ -159,6 +162,9 @@ export function setAvailability(board: Board, key: string, available: boolean) {
 		board.unavailable.add(key);
 		// In-flight list snapshots keep the tokens from when their first read began.
 		board.revocations = new Map(board.revocations).set(key, Symbol());
+		for (const sent of board.unread)
+			if (key === targetKey(sent.link) || key === `task:${sent.link.taskId}`)
+				board.unread.delete(sent);
 		board.position.delete(key);
 		board.places.delete(key);
 		board.titles.delete(key);
