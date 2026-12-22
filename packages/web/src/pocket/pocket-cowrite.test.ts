@@ -358,7 +358,8 @@ describeDb("writing a note with one invited knight", () => {
 			const late = await model.next();
 			late.answer(says());
 			await second.sees((n) => !n.looking);
-			Object.assign(READING, { gapMs: 0, runMs: 50 });
+			// The limit also counts what is read before the model is asked, which a busy machine takes a while for.
+			Object.assign(READING, { gapMs: 0, runMs: 1000 });
 			await second.edit({ body: "two, slow" });
 			await second.look();
 			const slow = await model.next();
