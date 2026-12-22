@@ -48,6 +48,7 @@ import { fileURLToPath } from "node:url";
 import { SQL } from "bun";
 import { buildPage } from "./build-page.ts";
 import { seedArchive, seedWorkspaces } from "./fixture-bulk.ts";
+import { seedColumn } from "./fixture-column.ts";
 import { fixtureConnectorFeatures } from "./fixture-connectors.ts";
 import { SAMPLE } from "./fixture-samples.ts";
 
@@ -436,12 +437,7 @@ await say("app:agent.guide", "Hello! What can you do for me?");
 await sleep(1200);
 await say("app:agent.scout", "Give me a short status.");
 await sleep(1200);
-if (tasksOn)
-	await (await import("./fixture-column.ts")).seedColumn(
-		host,
-		url.toString(),
-		"100000000000000001",
-	);
+await seedColumn(host, url.toString(), "100000000000000001");
 
 const control = Bun.serve({
 	port: port + 1,

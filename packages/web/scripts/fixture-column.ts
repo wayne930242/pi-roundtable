@@ -3,6 +3,7 @@
 // works, and enough of the past to page through.
 import { SQL } from "bun";
 import type { testHost } from "pi-roundtable/testing";
+import { tasksOn } from "./fixture-tasks.ts";
 
 const RESTART = "Conversation started over";
 
@@ -91,6 +92,7 @@ export async function seedColumn(
 	database: string,
 	owner: string,
 ): Promise<void> {
+	if (!tasksOn) return;
 	const { SCHEDULES } = await import("pi-roundtable");
 	await host.context.services.get(SCHEDULES).create({
 		channel: "app:agent.baker",
