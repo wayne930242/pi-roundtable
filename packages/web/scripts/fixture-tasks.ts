@@ -2,7 +2,7 @@ import type { testHost } from "pi-roundtable/testing";
 import type { WebConsoleOptions } from "../src/options-types.ts";
 
 // The task workspace of the fixture (FIXTURE_TASKS=1): a coordinator, a second fixed entry, and
-// tasks in every section of the list, two of them with a conversation and one with a schedule.
+// tasks in every section of the list. `fixture-column.ts` adds the conversations beside them.
 
 export const tasksOn = process.env.FIXTURE_TASKS === "1";
 
@@ -57,8 +57,8 @@ export async function seedTasks(
 		.get(TASK_LEDGER)
 		.forOwner(await services.get(IDENTITY).speakerFor(owner));
 
-	// Enough of the past to fill its section, which stays folded until it is opened.
-	for (let issue = 1; issue <= 24; issue += 1) {
+	// Enough of the past to page through.
+	for (let issue = 1; issue <= 60; issue += 1) {
 		const task = await book.create({
 			title: `Meeting notes ${issue}`,
 			description: "Clean up the notes and send them round.",

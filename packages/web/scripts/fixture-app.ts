@@ -17,7 +17,7 @@
 //                                 both open to notes and turns) and a host page, for trying the host rooms
 //   FIXTURE_OWNERS                `2` makes two owners, Ada and Bob, who sign in by the `fixture_owner` cookie (`ada`, the default, or `bob`),
 //                                 so the agent rooms have two readers and the composer offers @AI and notes
-//   FIXTURE_AGENTS                how many agents the host has, 3 to 12 (default 3)
+//   FIXTURE_AGENTS                how many agents the host has, 3 to 12 (default 3, and 9 with FIXTURE_TASKS)
 //   FIXTURE_COUNCIL               how many members the group "crew", the council on the round table, has, 2 to 8
 //                                 (default 2): the scripted scout, archivist and guide, then the extra agents
 //   FIXTURE_PROFILE               `1` adds the profile pane to the owner's panes, which an owners-only host does not serve by default
@@ -51,7 +51,12 @@ import { seedArchive, seedWorkspaces } from "./fixture-bulk.ts";
 import { fixtureConnectorFeatures } from "./fixture-connectors.ts";
 import { SAMPLE } from "./fixture-samples.ts";
 
-import { fixtureAppearance, seedTasks, taskPlugins } from "./fixture-tasks.ts";
+import {
+	fixtureAppearance,
+	seedTasks,
+	taskPlugins,
+	tasksOn,
+} from "./fixture-tasks.ts";
 import { seedWorkspace } from "./fixture-workspace.ts";
 
 // The host serves the built page and stops at start-up without one: build it here when it is missing.
@@ -94,7 +99,7 @@ const MEMBER_IDENTITY = "discord:300000000000000013";
 
 const seats = Math.min(
 	12,
-	Math.max(3, Number(process.env.FIXTURE_AGENTS ?? 3)),
+	Math.max(3, Number(process.env.FIXTURE_AGENTS ?? (tasksOn ? 9 : 3))),
 );
 // The first three are the scripted agents; the rest only sit, so the table can be seen full.
 const EXTRA = [
@@ -428,6 +433,12 @@ await say("app:agent.guide", "Hello! What can you do for me?");
 await sleep(1200);
 await say("app:agent.scout", "Give me a short status.");
 await sleep(1200);
+if (tasksOn)
+	await (await import("./fixture-column.ts")).seedColumn(
+		host,
+		url.toString(),
+		"100000000000000001",
+	);
 
 const control = Bun.serve({
 	port: port + 1,
