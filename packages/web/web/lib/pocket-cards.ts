@@ -56,10 +56,7 @@ function carryCards(cards: Cards, old: string, next: string): Cards {
 	});
 }
 
-/**
- * The height of each card that stands above what the person looks at: above the line of the caret,
- * or without one above the edge of what is in view.
- */
+/** The height of each card that stands above what the person looks at: above the edge of what is in view, or above the line of the caret. */
 export function heightsAbove(
 	root: HTMLElement,
 	cards: Cards,
@@ -72,11 +69,10 @@ export function heightsAbove(
 				`[data-suggestion="${id}"]`,
 			);
 			if (!card) return [];
-			const above =
-				line === undefined
-					? card.getBoundingClientRect().top < edge
-					: at < line;
-			return above ? [[id, card.offsetHeight]] : [];
+			return card.getBoundingClientRect().top < edge ||
+				(line !== undefined && at < line)
+				? [[id, card.offsetHeight]]
+				: [];
 		}),
 	);
 }

@@ -138,7 +138,7 @@ export function PocketBody({
 				body,
 				blocksOf(body, new Set(cards.map((one) => one.at))),
 				writing.current,
-				place?.line,
+				(caret.current ?? place)?.line,
 			),
 		[body, cuts],
 	);

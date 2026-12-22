@@ -26,6 +26,8 @@ beforeAll(async () => {
 });
 afterEach(async () => {
 	hidden(false);
+	for (const close of shownAll('.toast [aria-label="Dismiss"]'))
+		await f.page.click(close);
 	await f.reset();
 	localStorage.clear();
 });
