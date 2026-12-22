@@ -73,6 +73,7 @@ describeDb("pause schedules", () => {
 		const [due] = await store.due(new Date());
 		if (!due) throw Error("missing due");
 		const [link] = await store.summaries();
+		if (!link) throw Error("missing linked summary");
 		expect(await toggle(id, true)).toContain("paused");
 		expect(await store.due(new Date())).toEqual([]);
 		expect(await store.claim(due, undefined, new Date())).toBe(false);

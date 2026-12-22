@@ -1,11 +1,17 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import type { ConfigView, ScheduleView } from "../src/api-types.ts";
+import { ZH_TW } from "../src/i18n/zh-tw.ts";
 import { openPage, releaseDom, type TestPage } from "./dom.ts";
 import { ConfigContext } from "./lib/config.ts";
 import { listPreview } from "./lib/list-preview.ts";
 import { loadBuiltInMessages } from "./lib/messages.ts";
 import { scheduleStatus } from "./lib/schedule-status.ts";
 
+function zh(key: string) {
+	const value = ZH_TW[key];
+	if (!value) throw new Error(`Missing translation: ${key}`);
+	return value;
+}
 let page: TestPage;
 beforeAll(async () => {
 	page = await openPage();
@@ -32,7 +38,7 @@ const row: ScheduleView = {
 	room: "app:guide",
 	channel: "app:guide",
 	label: "Guide",
-	title: "每日報告",
+	title: "Daily",
 	prompt: "Read",
 	recurrence: { kind: "every", everyDays: 1, time: "12:00" },
 	nextRun: "2099-01-01T12:00:00Z",
@@ -67,23 +73,26 @@ test("page and entry controls pause and resume; legacy navigation has no new but
 				<SchedulesPage />
 			</ConfigContext.Provider>,
 		);
-		const query = (label: string) =>
-			document.querySelector(`[aria-label="${label}「每日報告」"]`);
-		expect(page.container.textContent).toContain("已完成");
-		expect(page.container.textContent).toContain("下次");
-		await page.click(query("暫停"));
-		expect(page.container.textContent).toContain("已暫停");
-		expect(page.container.textContent).not.toContain("下次");
-		expect(query("恢復")).not.toBeNull();
+		const query = (label: "Pause {title}" | "Resume {title}") =>
+			document.querySelector(
+				`[aria-label="${zh(label).replace("{title}", row.title)}"]`,
+			);
+		const next = zh("next {when}").replace("{when}", "");
+		expect(page.container.textContent).toContain(zh("Completed"));
+		expect(page.container.textContent).toContain(next);
+		await page.click(query("Pause {title}"));
+		expect(page.container.textContent).toContain(zh("Paused"));
+		expect(page.container.textContent).not.toContain(next);
+		expect(query("Resume {title}")).not.toBeNull();
 		await page.render(
 			<ConfigContext.Provider value={config}>
 				<EntrySchedules room="app:guide" />
 			</ConfigContext.Provider>,
 		);
-		expect(page.container.textContent).toContain("已暫停");
+		expect(page.container.textContent).toContain(zh("Paused"));
 		await page.click(page.container.querySelector(".entry-schedules"));
-		await page.click(query("恢復"));
-		expect(page.container.textContent).toContain("下次");
+		await page.click(query("Resume {title}"));
+		expect(page.container.textContent).toContain(next);
 		expect(writes).toEqual([
 			[expect.stringContaining("schedules/3"), { paused: true }],
 			[expect.stringContaining("schedules/3"), { paused: false }],
@@ -103,7 +112,7 @@ test("page and entry controls pause and resume; legacy navigation has no new but
 				<SchedulesPage />
 			</ConfigContext.Provider>,
 		);
-		expect(query("暫停")).toBeNull();
+		expect(query("Pause {title}")).toBeNull();
 	} finally {
 		mock.mockRestore();
 		await page.render(null);
@@ -111,43 +120,54 @@ test("page and entry controls pause and resume; legacy navigation has no new but
 });
 
 for (const [status, text] of [
-	["ran", "已完成"],
-	["running", "執行中"],
-	["skipped: unknown", "已略過"],
-	["failed: error", "執行失敗"],
-	["skipped by precheck", "預先檢查後略過"],
-	["skipped by precheck (note)", "預先檢查後略過"],
-	["skipped: missed while offline", "離線期間錯過，已略過"],
-	["skipped: the host stopped before its run", "執行前服務已停止"],
-	["skipped: the host stopped during its precheck", "預先檢查時服務已停止"],
+	["ran", "Completed"],
+	["running", "Running"],
+	["skipped: unknown", "Skipped"],
+	["failed: error", "Run failed"],
+	["skipped by precheck", "Skipped after the precheck"],
+	["skipped by precheck (note)", "Skipped after the precheck"],
+	["skipped: missed while offline", "Skipped while offline"],
+	["skipped: the host stopped before its run", "Stopped before the run"],
+	[
+		"skipped: the host stopped during its precheck",
+		"Stopped during the precheck",
+	],
 	[
 		"skipped: precheck approval scope not verified",
-		"無法確認預先檢查的授權範圍，已略過",
+		"Skipped because precheck approval could not be verified",
 	],
 	[
 		"skipped: the scheduled approval could not be verified",
-		"無法確認排程授權，已略過",
+		"Skipped because schedule approval could not be verified",
 	],
-	["failed: schedule could not be dispatched", "無法開始執行"],
-	["precheck failed (truncated", "預先檢查失敗，仍已要求執行。"],
-	["unknown_code", "目前無法取得執行結果。"],
+	["failed: schedule could not be dispatched", "Could not start the run"],
+	["precheck failed (truncated", "Precheck failed. Run requested."],
+	["unknown_code", "The run result is unavailable."],
 ] as const)
-	test(`localized ${status}`, () => expect(scheduleStatus(status)).toBe(text));
+	test(`localized ${status}`, () => {
+		expect(scheduleStatus(status)).toBe(zh(text));
+		expect(scheduleStatus(status)).not.toMatch(/[a-z]/i);
+	});
 for (const [prefix, label] of [
-	["woken by precheck; ", "預先檢查要求執行："],
-	["precheck failed (error), woke; ", "預先檢查失敗，仍已要求執行："],
+	["woken by precheck; ", "Precheck requested a run: {result}"],
+	[
+		"precheck failed (error), woke; ",
+		"Precheck failed. Run requested: {result}",
+	],
 ] as const)
 	for (const [status, text] of [
-		["ran", "已完成"],
-		["skipped: reason", "已略過"],
-		["failed: reason", "執行失敗"],
+		["ran", "Completed"],
+		["skipped: reason", "Skipped"],
+		["failed: reason", "Run failed"],
 	] as const)
 		test(`${prefix}${status}`, () =>
-			expect(scheduleStatus(prefix + status)).toBe(label + text));
+			expect(scheduleStatus(prefix + status)).toBe(
+				zh(label).replace("{result}", zh(text)),
+			));
 
 test("only the system placeholder is translated", async () => {
 	const { workAuthor } = await import("./components/work-detail.tsx");
-	expect(workAuthor({ kind: "system", author: "Knight" })).toBe("騎士");
+	expect(workAuthor({ kind: "system", author: "Knight" })).toBe(zh("Knight"));
 	expect(workAuthor({ kind: "agent", author: "Knight" })).toBe("Knight");
 	expect(workAuthor({ kind: "system", author: "Other" })).toBe("Other");
 });
@@ -155,14 +175,14 @@ test("task, room and archive previews flatten markup, not stored content", async
 	const { conversationPreview } = await import("./lib/task-board-model.ts");
 	const { previewOf } = await import("./pages/rooms.tsx");
 	const source =
-		"# **報告**\n| 日期 | 結果 |\n|---|:---:|\n| `今天` | [通過](https://example.org/a(b)) |";
+		"# **Report**\n| Day | Result |\n|---|:---:|\n| `Today` | [Pass](https://example.org/a(b)) |";
 	const message = { text: source };
 	for (const preview of [
 		conversationPreview(message.text),
 		previewOf(message.text, 0),
 		listPreview(message.text),
 	])
-		expect(preview).toBe("報告 日期 結果 今天 通過");
+		expect(preview).toBe("Report Day Result Today Pass");
 	expect(listPreview("|---|\n- [x] **done** `file_name` #12")).toBe(
 		"done file_name #12",
 	);
