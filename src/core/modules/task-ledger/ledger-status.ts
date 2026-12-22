@@ -9,8 +9,12 @@ export interface TaskRunLease {
 	finish(
 		sequence: number,
 		status: "idle" | "stopped" | "waiting" | "blocked",
+		failure?: TaskFailure,
 	): Promise<boolean>;
 }
+
+/** Why a turn ended without an answer, where the host can tell. A category, never the error's own words. */
+export type TaskFailure = "timeout";
 
 /** Key by conversationId, reconcile by revision, and interleave with chat by placedAt then placement. */
 export interface TaskStatusCard {
@@ -26,6 +30,8 @@ export interface TaskStatusCard {
 		| "done"
 		| "archived"
 		| "reassigned";
+	/** Of a `blocked` card only; absent for any other error. */
+	failure?: TaskFailure;
 	revision: number;
 	updatedAt: Date;
 	placedAt: Date;

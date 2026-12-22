@@ -1,6 +1,10 @@
 import type { TransactionSQL } from "bun";
 import type { Actor, Book } from "./access.ts";
-import { TaskLedgerError, type TaskStatusCard } from "./ledger.ts";
+import {
+	type TaskFailure,
+	TaskLedgerError,
+	type TaskStatusCard,
+} from "./ledger.ts";
 import { visible } from "./reads.ts";
 import { runnerScope } from "./runner.ts";
 import {
@@ -29,18 +33,24 @@ export async function statusCards(
 	requests = false,
 ): Promise<TaskStatusCard[]> {
 	if (!actor.manager) throw new TaskLedgerError("denied");
-	const rows: (Omit<TaskStatusCard, "placement" | "placedAt" | "requestId"> & {
+	const rows: (Omit<
+		TaskStatusCard,
+		"placement" | "placedAt" | "requestId" | "failure"
+	> & {
 		placement: string;
 		requestId: string | null;
+		failure: TaskFailure | null;
 	})[] = await tx`
 		SELECT e.conversation_id AS "conversationId", e.task_id AS "taskId", e.session_agent AS agent,
-			e.assignment_version AS "assignmentVersion", c.status, c.revision, c.updated_at AS "updatedAt", c.placement,
+			e.assignment_version AS "assignmentVersion", c.status,
+			CASE WHEN c.status = 'blocked' THEN c.failure END AS failure, c.revision, c.updated_at AS "updatedAt", c.placement,
 			(SELECT r.request_id FROM ledger_turn_requests r WHERE ${requests} AND r.conversation_id = e.conversation_id AND r.lease = c.lease) AS "requestId",
 			(NOT (${current(tx)}) OR a.status IS DISTINCT FROM 'active') AS "readOnly"
 		${linkedCards(tx)}
 		WHERE ${visible(tx, actor)} ORDER BY c.placement, e.conversation_id`;
-	return rows.map(({ requestId, ...row }) => ({
+	return rows.map(({ requestId, failure, ...row }) => ({
 		...row,
+		...(failure && { failure }),
 		...(requestId && { requestId }),
 		placement: Number(row.placement),
 		placedAt: new Date(Math.floor(Number(row.placement) / 1000)),
@@ -72,6 +82,7 @@ function rename(previous: CardState | undefined) {
 }
 
 interface StoredCard extends CardState {
+	failure: TaskFailure | null;
 	revision: number;
 	placement: string;
 	runner_scope: string | null;
@@ -88,7 +99,7 @@ export async function project(
 	event: CardEvent | { kind: "rename" },
 ) {
 	const [previous]: StoredCard[] = await tx`
-		SELECT status, revision, placement, lease, last_sequence, runner_scope, runner_pid, runner_lease
+		SELECT status, failure, revision, placement, lease, last_sequence, runner_scope, runner_pid, runner_lease
 		FROM ledger_status_cards WHERE conversation_id = ${id}`;
 	const next =
 		event.kind === "rename" ? rename(previous) : advance(previous, event);
@@ -114,13 +125,20 @@ export async function project(
 			: next.lease
 				? previous
 				: undefined;
+	// Only the end of a turn says why it failed. A rename keeps it; whatever else follows drops it.
+	const failure =
+		next.status !== "blocked"
+			? null
+			: "sequence" in event
+				? (event.failure ?? null)
+				: (previous?.failure ?? null);
 	const [written] = await tx`
-		INSERT INTO ledger_status_cards AS c (conversation_id, status, revision, updated_at, placement, lease, last_sequence,
+		INSERT INTO ledger_status_cards AS c (conversation_id, status, failure, revision, updated_at, placement, lease, last_sequence,
 			runner_scope, runner_pid, runner_lease)
-		VALUES (${id}, ${next.status}, ${revision}, clock_timestamp(), ${position}, ${next.lease}, ${next.sequence},
+		VALUES (${id}, ${next.status}, ${failure}, ${revision}, clock_timestamp(), ${position}, ${next.lease}, ${next.sequence},
 			${runner?.runner_scope ?? null}, ${runner?.runner_pid ?? null}, ${runner?.runner_lease ?? null})
 		ON CONFLICT (conversation_id) DO UPDATE SET
-			status = excluded.status, revision = excluded.revision, placement = excluded.placement,
+			status = excluded.status, failure = excluded.failure, revision = excluded.revision, placement = excluded.placement,
 			updated_at = CASE WHEN ${activity} THEN excluded.updated_at ELSE c.updated_at END,
 			lease = excluded.lease, last_sequence = excluded.last_sequence,
 			runner_scope = excluded.runner_scope, runner_pid = excluded.runner_pid, runner_lease = excluded.runner_lease

@@ -70,6 +70,7 @@
 		"task-ledger/task-inbox",
 		"task-ledger/legacy-dispatch-turn",
 		"task-ledger/task-inbox-dispatched",
+		"task-ledger/turn-failures",
 		"coding/settings",
 		"line/inbox",
 		"line/messages",

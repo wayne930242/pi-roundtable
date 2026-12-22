@@ -1,4 +1,5 @@
 import {
+	type TaskFailure,
 	TaskLedgerError,
 	type TaskRunLease,
 	type TaskStatusCard,
@@ -13,6 +14,7 @@ type RunEvent = {
 		status: Parameters<TaskRunLease[K]>[1];
 		sequence: number;
 		lease: string;
+		failure?: TaskFailure | undefined;
 	};
 }[keyof TaskRunLease];
 export type CardEvent =

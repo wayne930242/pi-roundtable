@@ -2,10 +2,9 @@ import type { TransactionSQL } from "bun";
 import type { ReplyFile } from "../../domain/conversation.ts";
 import { type Actor, type LedgerHost, requiresReassignment } from "./access.ts";
 import { text } from "./commands.ts";
-import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
+import { TaskLedgerError } from "./ledger.ts";
+import type { TaskHistoryPage, TaskHistoryRange } from "./ledger-history.ts";
 import { link } from "./reads.ts";
-
-type Page = NonNullable<Awaited<ReturnType<TaskLedgerView["history"]>>>;
 
 /** The event owns the page. A start restriction never limits history access. */
 export async function history(
@@ -13,11 +12,16 @@ export async function history(
 	host: LedgerHost,
 	actor: Actor,
 	conversationId: string,
-	after: string | undefined,
-	limit: number,
-): Promise<Page | undefined> {
+	{ after, before, latest, limit = 25 }: TaskHistoryRange,
+): Promise<TaskHistoryPage | undefined> {
 	if (!actor.manager) throw new TaskLedgerError("denied");
-	if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50)
+	const cursor = after ?? before;
+	if (
+		!Number.isSafeInteger(limit) ||
+		limit < 1 ||
+		limit > 50 ||
+		[after, before, latest].filter((one) => one !== undefined).length > 1
+	)
 		throw new TaskLedgerError("invalid");
 	const [event]: {
 		task_id: string;
@@ -31,31 +35,35 @@ export async function history(
 		WHERE team_id = ${actor.team} AND owner_id = ${actor.owner}
 			AND conversation_id = ${text(conversationId)} FOR KEY SHARE`;
 	if (!event) return undefined;
-	let start = "0";
-	if (after !== undefined) {
-		const [cursor]: { ordinal: string }[] = await tx`
+	let from: string | null = null;
+	if (cursor !== undefined) {
+		const [message]: { ordinal: string }[] = await tx`
 			SELECT ordinal::text FROM ledger_messages
-			WHERE conversation_id = ${conversationId} AND id = ${text(after)}`;
-		if (!cursor) throw new TaskLedgerError("invalid");
-		start = cursor.ordinal;
+			WHERE conversation_id = ${conversationId} AND id = ${text(cursor)}`;
+		if (!message) throw new TaskLedgerError("invalid");
+		from = message.ordinal;
 	}
-	const messages: Page["messages"] = await tx`
+	const back = latest === true || before !== undefined;
+	const messages: TaskHistoryPage["messages"] = await tx`
 		SELECT m.id, m.turn_id AS "turnId", m.role, m.body AS text, m.at,
 			(SELECT coalesce(json_agg(json_build_object(
 				'id', f.id, 'name', f.name, 'size', octet_length(f.data)) ORDER BY f.slot), '[]')
 			 FROM ledger_result_files f WHERE f.message_id = m.id) AS files
 		FROM ledger_messages m
-		WHERE m.conversation_id = ${conversationId} AND m.ordinal > ${start}::bigint
-		ORDER BY m.ordinal LIMIT ${limit + 1}`;
+		WHERE m.conversation_id = ${conversationId} AND (${from}::bigint IS NULL
+			OR CASE WHEN ${back} THEN m.ordinal < ${from}::bigint ELSE m.ordinal > ${from}::bigint END)
+		ORDER BY CASE WHEN ${back} THEN -m.ordinal ELSE m.ordinal END LIMIT ${limit + 1}`;
 	const more = messages.length > limit;
 	if (more) messages.pop();
+	if (back) messages.reverse();
 	return {
 		session: link(event.task_id, event),
 		...((await requiresReassignment(tx, host, event)) && {
 			requiresReassignment: true as const,
 		}),
 		messages,
-		...(more ? { next: messages.at(-1)?.id } : {}),
+		...(more &&
+			(back ? { earlier: messages[0]?.id } : { next: messages.at(-1)?.id })),
 	};
 }
 

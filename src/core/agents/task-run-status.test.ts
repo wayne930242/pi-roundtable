@@ -10,6 +10,7 @@ import {
 	type TaskSettlement,
 	taskHistoryWriter,
 } from "../domain/task-history.ts";
+import { type TurnTimeout, TurnTimeoutError } from "../domain/turn-timeout.ts";
 import {
 	type LedgerTask,
 	TaskLedgerError,
@@ -144,7 +145,7 @@ function onCommit(
 
 function traced(manager: TaskLedgerView) {
 	const starts: string[] = [];
-	const reports: (string | number)[][] = [];
+	const reports: (string | number | undefined)[][] = [];
 	const updates: Promise<boolean>[] = [];
 	const { startRun } = manager;
 	manager.startRun = async (id) => {
@@ -461,13 +462,23 @@ describeDb("task turns in the agent server", () => {
 		const blocked = await card(id);
 		expect(blocked.status).toBe("blocked");
 		expect(blocked.placement).toBeGreaterThan(waiting.placement);
+		expect(blocked.failure).toBeUndefined();
+		// A time limit is a reason of its own, and only until the next turn.
+		const { runTurn } = runtime;
+		const error = new TurnTimeoutError({} as TurnTimeout, canary);
+		runtime.runTurn = async () => ({ ok: false, error });
+		await conversation.run(canary);
+		runtime.runTurn = runTurn;
+		expect(await card(id)).toMatchObject({
+			status: "blocked",
+			failure: "timeout",
+		});
 		runtime.held.clear();
 		runtime.during = undefined;
 		expect(await conversation.run("done")).toMatchObject({ ok: true });
-		expect(await card(id)).toMatchObject({
-			status: "idle",
-			placement: blocked.placement,
-		});
+		const over = await card(id);
+		expect(over).toMatchObject({ status: "idle" });
+		expect(over).not.toHaveProperty("failure");
 		expect(await book.get(task.id)).toEqual(task);
 	});
 

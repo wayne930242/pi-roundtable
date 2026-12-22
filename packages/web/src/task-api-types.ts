@@ -320,7 +320,8 @@ export interface TaskStopView {
 	stopped: boolean;
 }
 
-/** GET …/history?after=<next>&limit=25. Files download from …/files/:id under this same session. */
+/** GET …/history?after=<next>&limit=25 reads on from the oldest message; `latest=1`, then `before=<earlier>`,
+ * reads back from the newest. A page is oldest first either way. Files download from …/files/:id under this same session. */
 export interface TaskHistoryView {
 	session: TaskSessionView;
 	/** The knight is now a fixed entry and this link has no record of dispatch.
@@ -337,4 +338,6 @@ export interface TaskHistoryView {
 		files: { id: string; name: string; size: number }[];
 	}[];
 	next?: string;
+	/** There are older messages than this page, read back, has. */
+	earlier?: string;
 }

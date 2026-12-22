@@ -191,3 +191,13 @@ export const statusMigration: Migration = {
 			)`;
 	},
 };
+
+export const failuresMigration: Migration = {
+	name: "turn-failures",
+	async up(sql) {
+		// Null for a turn that failed before this column, and for any error that is no category.
+		// An older host does not clear it, so a reader takes it for a blocked card only.
+		await sql`ALTER TABLE ledger_status_cards ADD COLUMN IF NOT EXISTS failure text
+			CHECK (failure IN ('timeout'))`;
+	},
+};

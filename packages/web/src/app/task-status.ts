@@ -48,6 +48,7 @@ export async function taskStatus(
 			...(conversationNumber && { conversationNumber }),
 			assignmentVersion: row.assignmentVersion,
 			status: row.status,
+			...(row.failure && { failure: row.failure }),
 			revision: row.revision,
 			updatedAt: row.updatedAt.toISOString(),
 			placedAt: row.placedAt.toISOString(),

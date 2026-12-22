@@ -310,9 +310,9 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 					);
 				});
 			},
-			history(conversationId, { after, limit = 25 } = {}) {
+			history(conversationId, range = {}) {
 				return run((tx, actor) =>
-					history(tx, host, actor, conversationId, after, limit),
+					history(tx, host, actor, conversationId, range),
 				);
 			},
 			historyFile(conversationId, fileId) {
@@ -376,8 +376,8 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				const handle: TaskRunLease = {
 					update: (sequence, status) =>
 						report({ kind: "update", lease, sequence, status }),
-					finish: (sequence, status) =>
-						report({ kind: "finish", lease, sequence, status }),
+					finish: (sequence, status, failure) =>
+						report({ kind: "finish", lease, sequence, status, failure }),
 				};
 				markTaskLease(handle);
 				leases.set(handle, lease);

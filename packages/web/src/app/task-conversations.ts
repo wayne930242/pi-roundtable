@@ -138,23 +138,38 @@ async function closing(book: TaskLedgerView, session: TaskSession) {
 	return record;
 }
 
+type TaskHistoryRange = NonNullable<Parameters<TaskLedgerView["history"]>[1]>;
+const RANGE = ["after", "before", "latest"] as const;
+
+/** One of `after`, `before` and `latest=1` at most; without them the oldest messages. */
+function range(request: Request): TaskHistoryRange {
+	const query = new URL(request.url).searchParams;
+	const keys = [...query.keys()];
+	const from = RANGE.filter((key) => query.has(key));
+	const limit = query.get("limit");
+	const [key] = from;
+	const value = key && query.get(key);
+	if (
+		new Set(keys).size !== keys.length ||
+		keys.length !== from.length + Number(limit !== null) ||
+		from.length > 1 ||
+		(limit !== null && !/^[1-9]\d?$/.test(limit)) ||
+		(key && !value) ||
+		(key === "latest" && value !== "1")
+	)
+		throw invalid();
+	return {
+		...(limit !== null && { limit: Number(limit) }),
+		...(key === "latest" ? { latest: true } : key && { [key]: value }),
+	} as TaskHistoryRange;
+}
+
 async function history(
 	book: TaskLedgerView,
 	session: TaskSession,
 	request: Request,
 ) {
-	const query = new URL(request.url).searchParams;
-	for (const key of query.keys())
-		if ((key !== "limit" && key !== "after") || query.getAll(key).length !== 1)
-			throw invalid();
-	const limit = query.get("limit");
-	const after = query.get("after");
-	if ((limit !== null && !/^[1-9]\d?$/.test(limit)) || after === "")
-		throw invalid();
-	const page = await book.history(session.conversationId, {
-		...(limit !== null && { limit: Number(limit) }),
-		...(after !== null && { after }),
-	});
+	const page = await book.history(session.conversationId, range(request));
 	if (
 		!page ||
 		page.session.taskId !== session.taskId ||
@@ -180,6 +195,7 @@ async function history(
 			})),
 		})),
 		...(page.next && { next: page.next }),
+		...(page.earlier && { earlier: page.earlier }),
 	} satisfies TaskHistoryView);
 }
 

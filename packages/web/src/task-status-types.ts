@@ -22,6 +22,8 @@ export interface TaskStatusCardView {
 		| "done"
 		| "archived"
 		| "reassigned";
+	/** Why a `blocked` turn ended, where the host can tell; absent for any other error. */
+	failure?: "timeout";
 	revision: number;
 	updatedAt: string;
 	/** Only a new placement changes where the card stands among the messages. */
