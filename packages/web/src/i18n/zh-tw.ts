@@ -33,6 +33,7 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"Invalid pocket cursor.": "筆記的分頁位置無效。",
 	"Use archived=0 or 1 and a limit from 1 to 100.":
 		"archived 請用 0 或 1，limit 請用 1 到 100。",
+	"Name at most 100 notes.": "一次最多指定 100 則筆記。",
 	"That request ID already belongs to a different link.":
 		"這個請求 ID 已經用在另一個連結上。",
 	"That knight cannot be invited.": "這位騎士不能受邀。",

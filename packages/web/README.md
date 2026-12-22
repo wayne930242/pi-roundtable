@@ -428,6 +428,9 @@ The invitation stays until the owner sends the knight away, so opening the note 
 Active knights and fixed entries can be invited; temp knights cannot.
 A note's text goes nowhere until its owner invites a knight.
 
+`GET pocket` under `<mount>/api/` lists the notes, pinned and newest first, with `q`, `archived=1`, `limit` and the `cursor` of the page before.
+`ids`, up to 100 separated by commas, or `task`, the ID of a linked task, reads exactly those notes, archived or not.
+
 The notes API accepts these two requests under `<mount>/api/`. Use a fresh UUID for `requestId` and reuse it on retries.
 
 - `POST pocket/:id/task` takes `{ requestId, title, assignee, description? }` and returns `{ note, task }`. Set `assignee` to a knight's name or `null`. If you omit `description`, the task has an empty description. The server never fills it from the note or passes the note ID to the ledger.
