@@ -166,6 +166,7 @@ for (const choice of ["mine", "theirs", "both"] as const) {
 			state: "clash",
 			body: first,
 			theirs: { body: second },
+			here: true,
 		} as const;
 		let next = open();
 		expect(next.paper(id)).toMatchObject(clash);
