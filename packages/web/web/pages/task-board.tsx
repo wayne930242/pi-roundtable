@@ -1,4 +1,3 @@
-import { useMemo, useState } from "react";
 import { BoardPanes } from "../components/board-panes.tsx";
 import { CampaignPane } from "../components/campaign-pane.tsx";
 import { ClosedChoice } from "../components/campaign-thread.tsx";
@@ -15,28 +14,18 @@ import { WorkIndex } from "../components/work-index.tsx";
 import { NewTask } from "../components/work-new.tsx";
 import { WorkRail } from "../components/work-rail.tsx";
 import { useSelector } from "../lib/app-store.ts";
-import { campaignLink } from "../lib/campaign-link.ts";
-import { openListing } from "../lib/column-pages.ts";
+import { useBoard } from "../lib/board-state.ts";
 import { useConfig } from "../lib/config.ts";
 import { installStyle } from "../lib/lazy-style.ts";
-import { useMedia } from "../lib/media.ts";
 import { translate as t } from "../lib/messages.ts";
 import { onScreen } from "../lib/pane.ts";
-import { listedCoordinatorName } from "../lib/primary-chat.ts";
 import { navigate } from "../lib/router.ts";
-import { useStandingProposal } from "../lib/standing-proposal.ts";
 import { workspaceTasks } from "../lib/task-board-model.ts";
-import { useTaskBook } from "../lib/task-board-reads.ts";
-import { useTaskWrites } from "../lib/task-board-writes.ts";
-import { useTaskReturn } from "../lib/task-return.ts";
-import { useTaskSheet } from "../lib/task-sheet.ts";
-import { keyForTask, taskView } from "../lib/task-view.ts";
-import type { TaskAction } from "../lib/task-workspace.ts";
+import { taskView } from "../lib/task-view.ts";
 import { installTaskWorkspaceStyle } from "../lib/task-workspace-style.ts";
 import { HandoffContext } from "../lib/work-handoff.ts";
 import { useWorkPages } from "../lib/work-pages.ts";
-import { useWorkVisit } from "../lib/work-return.ts";
-import { segmentKey, segmentLink } from "../lib/work-segment.ts";
+import { segmentKey } from "../lib/work-segment.ts";
 import { installWorkStyle } from "../lib/work-style.ts";
 import css from "../styles/task-board.css" with { type: "text" };
 import handoffCss from "../styles/work-handoff.css" with { type: "text" };
@@ -82,100 +71,13 @@ function OwnerBoard({
 	installTaskWorkspaceStyle();
 	installWorkStyle();
 	installStyle("work-handoff", handoffCss);
-	const phone = useMedia("(max-width: 1023px)");
-	const config = useConfig();
-	const mainLabel = useSelector((state) => {
-		if (config.app?.legacyNavigation) return t("Back");
-		return listedCoordinatorName(state) || t("Back");
-	});
-	const visit = useWorkVisit();
-	const memory = visit?.memory;
-	const segment = useMemo(() => segmentLink(routeKey), [routeKey]);
-	const campaign = useMemo(
-		() => (rail ? undefined : campaignLink(routeKey)),
-		[rail, routeKey],
-	);
-	const [segmentRetry, retrySegment] = useState(0);
-	const data = useTaskBook(
-		owner,
-		segment || rail
-			? undefined
-			: campaign
-				? `task:${campaign.taskId}`
-				: (visit?.routeKey ?? routeKey),
-		!!rail,
-		campaign,
-		steady && openListing,
-	);
+	const { timeZone } = useConfig();
+	const board = useBoard({ owner, routeKey, rail: !!rail, steady });
+	const { phone, mainLabel, visit, memory, data, segment, campaign } = board;
 	const { book, task, history, selection, denied, grant, cause } = data;
+	const { sheet, setSheet, close, latest, flow, writes, standing } = board;
+	const { supported, suspended, action, segmentRetry, retrySegment } = board;
 	const pages = useWorkPages(data, !!steady);
-	const supported = useTaskReturn(
-		data,
-		campaign,
-		segment,
-		!!rail || steady?.open === false,
-	);
-	const { sheet, setSheet, blank, close, latest } = useTaskSheet(
-		routeKey,
-		phone,
-		rail ? "rail" : steady?.forming,
-	);
-	const flow = sheet?.mode === "new" ? sheet.flow : undefined;
-	const writes = useTaskWrites(data, routeKey, sheet);
-	const standing = useStandingProposal(
-		data,
-		routeKey,
-		!rail &&
-			!sheet &&
-			(!campaign || !!campaign.conversationId) &&
-			!(history && "error" in history),
-	);
-	// Retain local form state, not its DOM, while this exact assignment is rechecked.
-	const suspended = data.checking || (!task && !data.detail && !data.failed);
-	if (
-		sheet &&
-		sheet.mode !== "create" &&
-		(sheet.routeKey !== routeKey ||
-			(sheet.mode !== "new" &&
-				!suspended &&
-				(sheet.original.id !== task?.id ||
-					sheet.original.assignmentVersion !== task.assignmentVersion)))
-	)
-		close();
-	function action(input: TaskAction) {
-		switch (input.kind) {
-			case "main":
-				return navigate("");
-			case "back":
-				return navigate("tasks");
-			case "blank":
-				return blank();
-			case "switch":
-			case "open":
-				return navigate("tasks", keyForTask(input.selection));
-			case "stop":
-				return writes.stop(input.target);
-			case "assign":
-			case "menu":
-				if (task && task.id === input.taskId)
-					setSheet({
-						mode: input.kind,
-						original: task,
-						routeKey,
-						promoted: input.kind === "menu" ? input.promoted : undefined,
-					});
-				return;
-			case "new":
-			case "start":
-				if (
-					task?.id === input.taskId &&
-					task.assignmentVersion === input.assignmentVersion
-				) {
-					if (input.kind === "new") void writes.prepare();
-					else void writes.start(input.target);
-				}
-		}
-	}
 	const switcher = useSwitcher(
 		phone &&
 			!!visit &&
@@ -248,7 +150,7 @@ function OwnerBoard({
 				{ ...book, tasks: pages.tasks },
 				data.cards,
 				undefined,
-				config.timeZone,
+				timeZone,
 				writes.busy,
 			).map((task) => taskView(task, "manager"))}
 			phone={phone}
@@ -304,7 +206,7 @@ function OwnerBoard({
 			book,
 			data.cards,
 			data.detail,
-			config.timeZone,
+			timeZone,
 			writes.busy,
 			history,
 			!!steady,

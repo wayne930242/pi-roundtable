@@ -16,8 +16,8 @@ import { useHandoff } from "../lib/work-handoff.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import { describeRecurrence } from "../pages/schedules.tsx";
 import css from "../styles/standing-overview.css" with { type: "text" };
+import { CampaignMenu } from "./campaign-head.tsx";
 import {
-	CampaignMenu,
 	type CampaignProps,
 	CampaignTabs,
 	useKnight,

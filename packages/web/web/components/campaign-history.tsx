@@ -33,10 +33,10 @@ import type { TodoProps } from "../lib/todo-reads.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
 import { usePages } from "../lib/work-pages.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
+import { ListHeading, ListToolbar } from "./campaign-head.tsx";
 import { CampaignHint } from "./campaign-hint.tsx";
 import { Icon } from "./icons.tsx";
 import { SearchField } from "./search-field.tsx";
-import { TaskPortrait } from "./task-index.tsx";
 
 export interface CampaignProps {
 	task: TaskSummaryView;
@@ -113,24 +113,6 @@ export function CampaignTabs({
 				</button>
 			)}
 		</nav>
-	);
-}
-
-export function CampaignMenu({
-	task,
-	action,
-}: Pick<CampaignProps, "task" | "action">) {
-	return (
-		<button
-			type="button"
-			className="icon-button task-menu"
-			aria-label={t("Task actions")}
-			onClick={(event) =>
-				action({ kind: "menu", taskId: task.id, anchor: event.currentTarget })
-			}
-		>
-			<Icon name="more" />
-		</button>
 	);
 }
 
@@ -327,32 +309,17 @@ export function CampaignHistory({
 	}
 	return (
 		<section className="task-detail campaign-list">
-			<div className="task-toolbar">
-				{phone && (
-					<button
-						className="task-return"
-						type="button"
-						onClick={() => action({ kind: "back" })}
-					>
-						<Icon name="back" />
-						{t("Task board")}
-					</button>
-				)}
-				<CampaignMenu action={action} task={task} />
-			</div>
+			<ListToolbar action={action} task={task} />
 			<div ref={box} className="task-content">
-				<div className="task-heading">
-					<TaskPortrait agent={knight} size={phone ? 44 : 64} />
-					<div>
-						<h2>{task.title || t("Untitled task")}</h2>
-						<span>
-							{knight.name}
-							{ready &&
-								first &&
-								` · ${plural(first.total, "{count} campaign", "{count} campaigns")}`}
-						</span>
-					</div>
-				</div>
+				<ListHeading
+					task={task}
+					knight={knight}
+					note={
+						ready && first
+							? ` · ${plural(first.total, "{count} campaign", "{count} campaigns")}`
+							: undefined
+					}
+				/>
 				<CampaignTabs
 					taskId={task.id}
 					active
