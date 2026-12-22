@@ -221,6 +221,19 @@ for (const choice of ["mine", "theirs", "both"] as const) {
 	});
 }
 
+test("reading the wall first does not let the onlooker outlive the choice in the other page", async () => {
+	const { id, first, second } = await clash();
+	await second.load();
+	first.choose(id, "mine");
+	await idle(first);
+	await second.refresh([id]);
+	await idle(second);
+	const next = open();
+	await next.load();
+	expect(next.paper(id)).toMatchObject({ body: "Meet at one", state: "saved" });
+	expect(next.unsent()).toBe(0);
+});
+
 test("a page still showing the choice does not undo a choice of the server's words", async () => {
 	const { id } = server.put({ body: "Meet at noon" });
 	const first = open();
@@ -277,6 +290,26 @@ for (const how of ["a list", "a save"] as const) {
 		expect(open().unsent()).toBe(0);
 	});
 }
+
+test("successive copies from the middle of an edit still belong to this page", async () => {
+	const { id } = server.put({ title: "Trip", body: "Tea and bread" });
+	const book = open();
+	await book.load();
+	const first = { title: "North", body: "Tea, milk and bread" };
+	const second = { title: "North", body: "Tea, coffee and bread" };
+	const last = { title: "South", body: "Tea and cake" };
+	book.edit(id, first);
+	book.edit(id, second);
+	book.edit(id, last);
+	for (const words of [first, second]) {
+		server.change(id, words);
+		await book.refresh([id]);
+		expect(book.paper(id)).toMatchObject({ ...last, state: "saving" });
+	}
+	book.flush(id);
+	await idle(book);
+	expect(server.notes.get(id)).toMatchObject(last);
+});
 
 test("words another page changed on the same line are still a choice", async () => {
 	const { id } = server.put({ body: "Tea" });
