@@ -185,7 +185,8 @@ test("standing request writes and chart follow the registered flow", () => {
 	for (const file of new Bun.Glob("{src,packages}/**/*.ts").scanSync({
 		cwd: root,
 	})) {
-		if (file.endsWith(".test.ts") || file.includes("/node_modules/")) continue;
+		// Development scripts are not published.
+		if (/\.test\.ts$|\/(node_modules|scripts)\//.test(file)) continue;
 		const source = readFileSync(join(root, file), "utf8");
 		for (const match of source.matchAll(writes)) {
 			const fn = [
@@ -194,9 +195,7 @@ test("standing request writes and chart follow the registered flow", () => {
 			writers.push(`${file}:${fn}:${match[1]}`);
 		}
 	}
-	// The development fixture stands in for the coordinator's own tool; it is not published.
-	const fixture = "packages/web/scripts/fixture-talks.ts:review:reviews";
-	expect(writers.filter((writer) => writer !== fixture)).toEqual(
+	expect(writers).toEqual(
 		["requests", "reviews", "decisions"].map(
 			(table) =>
 				`src/core/modules/task-ledger/standing-requests.ts:applyStanding:${table}`,
