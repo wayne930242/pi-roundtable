@@ -42,12 +42,10 @@ const TALKS: Talk[] = [
 	{ name: "smith", author: "Smith", text: "The hinges are done.", days: 47 },
 ];
 
-/** Ages the knights, writes their conversations, and leaves two of them unread. */
+/** Writes the knights' conversations, and leaves two of them unread. */
 async function seedTalks(database: string, owner: string): Promise<void> {
 	const sql = new SQL(database);
 	try {
-		// Nothing said before a knight was made belongs to it.
-		await sql`UPDATE agents SET created_at = now() - interval '120 days'`;
 		const write = (
 			room: string,
 			kind: "agent" | "system",

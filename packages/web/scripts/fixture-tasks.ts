@@ -47,11 +47,13 @@ export async function taskPlugins() {
 	];
 }
 
-/** Makes the tasks, as the owner. */
+/** Ages the knights and makes the tasks, as the owner. */
 export async function seedTasks(
 	host: Awaited<ReturnType<typeof testHost>>,
 	owner: string,
 ): Promise<void> {
+	// Nothing said before a knight was made belongs to it, and a task knows its knight by that time.
+	await host.context.database()`UPDATE agents SET created_at = now() - interval '120 days'`;
 	if (!tasksOn) return;
 	const { IDENTITY, TASK_LEDGER } = await import("pi-roundtable");
 	const { services } = host.context;
