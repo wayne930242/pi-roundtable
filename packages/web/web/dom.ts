@@ -49,3 +49,12 @@ export async function openPage(): Promise<TestPage> {
 export async function releaseDom(): Promise<void> {
 	if (GlobalRegistrator.isRegistered) await GlobalRegistrator.unregister();
 }
+
+/** The first element a selector names that is not in a kept page out of view. */
+export const inReach = (
+	root: ParentNode,
+	selector: string,
+): HTMLElement | null =>
+	[...root.querySelectorAll<HTMLElement>(selector)].find(
+		(node) => !node.closest(".steady-pane[inert]"),
+	) ?? null;

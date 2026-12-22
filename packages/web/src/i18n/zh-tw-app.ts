@@ -22,6 +22,13 @@ export const ZH_TW_APP: Readonly<Record<string, string>> = {
 	"Round table": "圓桌",
 	Settings: "設定",
 	More: "更多",
+	Tasks: "任務",
+	On: "已開啟",
+	"Modes of this conversation": "這段對話的模式",
+	"Turn on": "開啟",
+	"Held actions are approved without asking.":
+		"保留的操作會直接核准，不再詢問。",
+	"Turns go on past their time limit.": "回合超過時間上限仍會繼續。",
 	Reload: "重新載入",
 	"Something went wrong": "發生了一些問題",
 	"The app was updated while this page was open, so part of it could not load.":

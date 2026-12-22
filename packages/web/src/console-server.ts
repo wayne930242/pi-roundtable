@@ -13,6 +13,7 @@ import { DiagramService } from "./diagram-route.ts";
 import { type ConsolePresentation, message } from "./features.ts";
 import type { Gate } from "./gate.ts";
 import { json } from "./http.ts";
+import type { PageLook } from "./page-colors.ts";
 import {
 	defaultDescription,
 	type PageMeta,
@@ -85,7 +86,7 @@ export interface ConsoleServerOptions {
 	title?: string;
 	/** Where the install icons come from; default the ones this package ships. */
 	iconsDir?: string;
-	look?: "modern" | "camelot";
+	look?: PageLook;
 	/** The console's own origin, for the absolute `og:image` of a link preview. */
 	origin?: string;
 	/** What the page says about itself in a search result and a link preview; default derived from the title. */

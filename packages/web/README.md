@@ -283,7 +283,7 @@ Every agent is drawn as its composed character (`pi-roundtable/characters`). The
 - **State.** `thinking`, `working`, `waiting` (a card is open), `done`, `error` and `sleepy` come from the `activity`, `presence` and prompt frames; `working` elsewhere (Discord, another room) counts, `done` lasts 2.5 s, a failed turn stays `error` until the next turn or the room is opened (at most ten minutes), and an agent quiet for eight hours, or between 01:00 and 06:00 local time with nothing in the last hour, is `sleepy`. Under `prefers-reduced-motion` the characters stand still and the state shows as a badge.
 - **Accent.** The character's primary color, shaded to be readable in the scheme, is `--agent-accent` on the room's row, header, progress strip and composer.
 - **Creator.** The profile's "Look" section edits a draft of the character: the 24 classes, eight palettes and custom primary, secondary and trim colors, and strips for hat, outfit, prop, hair, beard, accessory, build, skin and hair color, each drawn on the current look. "Suggest from role" and "Randomize" fill the draft, Save sends `PUT api/agents/<name>/character` and shows a refused field under its strip, and leaving with unsaved changes asks first. Every label is a message key, `character.class.<id>`, `character.<kind>.<id>` and `character.palette.<name>`, with the English name as the default.
-- **Look.** `ConfigView.look` (the `appearance.look` option) goes on the page as `data-look` on `<html>`; Settings picks Modern or Camelot per device (`localStorage` `rt-look`), and the characters take the shield frame under Camelot.
+- **Look.** `ConfigView.look` (the `appearance.look` option) goes on the page as `data-look` on `<html>`; Settings picks Modern, Camelot or Vellum per device (`localStorage` `rt-look`), and the characters take the shield frame under Camelot and Vellum. On a host whose own look is Vellum only a pick made on such a host counts (`rt-look-host`), so an older pick does not hide it.
 
 ### The Camelot look
 
@@ -293,6 +293,12 @@ Every agent is drawn as its composed character (`pi-roundtable/characters`). The
 - **Type.** Headings use the system serif stack (`Iowan Old Style`, Palatino, `Songti TC`, `Noto Serif TC`, Georgia); nothing is fetched.
 - **Details.** Gold rules under page titles and the room header, with corner marks on the header; the shield frame on every character; a wax seal in the agent's accent that is stamped on an approval card when it turns approved while the page shows it, and sits still on a card the room shows already approved (the seal hangs over the card's lower corner, so the card keeps its height); and a candle and a row of runes on the progress strip, the candle flickering and the runes shimmering while the turn works. Each moves with `transform` or `opacity` only and stands still under `prefers-reduced-motion`.
 - **Toolbar color.** The `theme-color` tags follow the look and the scheme: parchment or night castle under Camelot, the plain page's colors under Modern. The pre-paint script (`theme-init.js`) also puts `data-look` on the page, so a Camelot host never flashes the Modern look first.
+
+### The Vellum look
+
+`appearance.look: "vellum"` is a quieter page: ink blue with one gold (`#121829` by night, `#f3f4f7` by day), system serif headings, and filled shapes in place of outlines.
+It wears Camelot's characters and none of its rules, seals or candles, and it fetches nothing.
+Its text colors meet 4.5:1 on every surface, in both schemes.
 
 ### The round table
 
@@ -392,8 +398,12 @@ Links to specific rooms and pages keep their destinations.
 Register [`taskLedger()`](../../docs/plugins.md#keep-tasks-and-their-session-links) before `webConsole`, keep the owner's `rooms` pane, and set `appearance.openCoordinator: true` to enable the task workspace.
 The workspace is for signed-in owners who have completed any required gate steps.
 By default, the app root opens the coordinator's chat if the coordinator is listed and not hidden; otherwise it shows the configured room or chat list.
-In the coordinator-first layout, the sidebar on a wide screen and the drawer on a phone show the task board.
-Under **More settings**, expand **Knight templates** and choose a knight to open its profile or **New knight** to open the creation form.
+The conversation, the tasks and **More** are the places of the workspace: a bar at the foot of a phone, a rail from 1024 px with the task list always beside it.
+Each page stays open once it was visited, up to six rooms and pages beside those places, so going back to one finds its scroll position and its draft and loads nothing again.
+A page out of view is inert and marks no message read, and another login, a gate step or a refusal drops them all at once.
+On a phone a room or a task slides over the place it was opened from, and a swipe to the right takes it back.
+The fixed entries switch in the header of the conversation, and the line under it names the modes that are on and opens a sheet that turns them off.
+Under **More**, expand **Knight templates** and choose a knight to open its profile or **New knight** to open the creation form.
 Back from Files or another shared page opened from a conversation restores that conversation's reading position and unsent text while the same owner still has access.
 A direct Files bookmark returns to the coordinator's chat if it is available.
 
@@ -841,7 +851,7 @@ Every option is checked when the plugin is created, so a bad setting stops the h
 | `icons` | the package's own | `{ dir }`: a directory of the five install icons, see [Install on a device](#install-on-a-device). |
 | `appearance.pocket` | `false` | Enable private Markdown notes for each owner in the [task workspace](#the-task-board) with legacy navigation off. Titles can use up to 512 UTF-8 bytes and bodies up to 64 KiB. |
 | `appearance.legacyNavigation` | `false` | On a host with the [task workspace](#the-task-board), show the configured room or chat list at the app root instead of opening the coordinator's chat. The list links to the task board. |
-| `appearance` | `{ look: "modern", home: "rooms", openCoordinator: false }` | `appearance.look` sets the default look and manifest splash colors (`modern` or `camelot`); the owner can switch looks in the app. `appearance.home` chooses the `rooms` or `chats` list. With `appearance.openCoordinator` on, the app root opens the coordinator’s chat if listed, otherwise the chosen list (see [The chat home](#the-chat-home)). |
+| `appearance` | `{ look: "modern", home: "rooms", openCoordinator: false }` | `appearance.look` sets the default look and manifest splash colors (`modern`, `camelot` or `vellum`); the owner can switch looks in the app. `appearance.home` chooses the `rooms` or `chats` list. With `appearance.openCoordinator` on, the app root opens the coordinator’s chat if listed, otherwise the chosen list (see [The chat home](#the-chat-home)). |
 | `title` | `Roundtable` | The page's heading, `<title>` (set in the served HTML, so a tab and a search result have it before the script runs), `og:title` and the installed app's name. |
 | `description` | a line derived from `title` | The page's `<meta name="description">` and `og:description`, for search results and link previews. |
 | `presentation` | English | `{ locale, messages }`: locale controls dates and document language, and `zh-TW` also selects the [built-in Traditional Chinese wording](#presentation-and-built-in-zh-tw); English source strings are dictionary keys for labels, descriptions, confirmations, and API errors. |
@@ -1101,7 +1111,7 @@ The fixture host has two owners, so the Notes pane shows its principal picker.
 
 `bun run fixture:app` starts the owner app over a scratch PostgreSQL database (`ROUNDTABLE_TEST_DATABASE_URL`, whose server may create a database; the fixture makes one and drops it when it stops) with two scripted agents and a group, no Discord, and no authentication on a loopback port (4180).
 Start a message with a keyword and the agent acts it out: `approve` (a held action with details), `ask`, `quiz` (a questionnaire), `timeout` (the time-limit card), `late` (a card the turn stops waiting on), `stream` (streamed text and tool chips), `dispatch` (a coding job in a thread) or `exchange` (the agent asks the scout in a thread).
-`LOOK=camelot` starts the host in the Camelot look, `FIXTURE_AGENTS` gives the host up to twelve agents, and `FIXTURE_COUNCIL` makes the group `crew`, the council on the round table, up to eight members of them.
+`LOOK=camelot` or `LOOK=vellum` starts the host in that look, `FIXTURE_TASKS=1` makes it a task workspace with a second fixed entry, tasks in every section and schedules, `FIXTURE_AGENTS` gives the host up to twelve agents, and `FIXTURE_COUNCIL` makes the group `crew`, the council on the round table, up to eight members of them.
 The header of `scripts/fixture-app.ts` lists the control port that sends a message as the owner and sets a room's modes.
 
 The page is React, bundled with Bun's bundler into relative URLs, so it works under any `mountPath`.

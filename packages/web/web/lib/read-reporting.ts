@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useRef } from "react";
 import { useSelector } from "./app-store.ts";
+import { usePane } from "./pane.ts";
 import { type AppConnection, useConnection } from "./socket.ts";
 
 /**
@@ -45,6 +46,7 @@ export function useReadReporting(
 ): void {
 	const connection = useConnection();
 	const connects = useSelector((state) => state.connects);
+	const pane = usePane();
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a new connection says the server may have lost the cursor
 	useEffect(() => {
 		const root = scroller.current;
@@ -53,7 +55,9 @@ export function useReadReporting(
 		let frame: number | undefined;
 		const measure = () => {
 			frame = undefined;
-			if (document.visibilityState !== "visible") return;
+			// A page kept behind another one has boxes too, and nobody reads them.
+			if (document.visibilityState !== "visible" || pane?.shown === false)
+				return;
 			const box = root.getBoundingClientRect();
 			let seen = 0;
 			for (const item of root.querySelectorAll<HTMLElement>("[data-mid]")) {
@@ -71,8 +75,10 @@ export function useReadReporting(
 		window.addEventListener("resize", schedule);
 		const watcher = new MutationObserver(schedule);
 		watcher.observe(root, { childList: true, subtree: true });
+		const stop = pane?.subscribe(schedule);
 		schedule();
 		return () => {
+			stop?.();
 			root.removeEventListener("scroll", schedule);
 			document.removeEventListener("visibilitychange", schedule);
 			window.removeEventListener("resize", schedule);
@@ -80,7 +86,7 @@ export function useReadReporting(
 			sender.stop();
 			if (frame !== undefined) cancelAnimationFrame(frame);
 		};
-	}, [connection, room, scroller, connects]);
+	}, [connection, room, scroller, connects, pane]);
 }
 
 /**
@@ -95,6 +101,7 @@ export function useShownReadReporting(
 ): void {
 	const connection = useConnection();
 	const connects = useSelector((state) => state.connects);
+	const pane = usePane();
 	const shown = useRef<number | undefined>(undefined);
 	shown.current = showing ? upTo : undefined;
 	const sender = useRef<ReturnType<typeof readSender>>(undefined);
@@ -103,19 +110,30 @@ export function useShownReadReporting(
 		const own = readSender(connection, room);
 		sender.current = own;
 		const offer = () => {
-			if (document.visibilityState === "visible" && shown.current !== undefined)
+			if (
+				document.visibilityState === "visible" &&
+				pane?.shown !== false &&
+				shown.current !== undefined
+			)
 				own.offer(shown.current);
 		};
 		document.addEventListener("visibilitychange", offer);
+		const stop = pane?.subscribe(offer);
 		offer();
 		return () => {
+			stop?.();
 			document.removeEventListener("visibilitychange", offer);
 			own.stop();
 			if (sender.current === own) sender.current = undefined;
 		};
-	}, [connection, room, connects]);
+	}, [connection, room, connects, pane]);
 	useEffect(() => {
-		if (showing && upTo !== undefined && document.visibilityState === "visible")
+		if (
+			showing &&
+			upTo !== undefined &&
+			document.visibilityState === "visible" &&
+			pane?.shown !== false
+		)
 			sender.current?.offer(upTo);
-	}, [showing, upTo]);
+	}, [showing, upTo, pane]);
 }

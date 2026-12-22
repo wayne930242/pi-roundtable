@@ -7,7 +7,7 @@ import { useCharacters, useRoomStates } from "../lib/characters.ts";
 import { hostUi } from "../lib/frame-taps.ts";
 import { useHostedTable, useHostSeats } from "../lib/host-seats.ts";
 import { useKit } from "../lib/kit.ts";
-import { useCharacterStyle, useLook } from "../lib/look.ts";
+import { artOf, useCharacterStyle, useLook } from "../lib/look.ts";
 import { translate as t, wording } from "../lib/messages.ts";
 import { marksOf, speakerOfRound } from "../lib/round-view.ts";
 import { navigate } from "../lib/router.ts";
@@ -173,7 +173,7 @@ export interface RoundTableProps {
 export function RoundTable(props: RoundTableProps) {
 	const { variant = "full", onHandle } = props;
 	const kit = useKit();
-	const look = useLook();
+	const look = artOf(useLook());
 	const style = useCharacterStyle();
 	const skins = useSkins();
 	const characters = useCharacters();

@@ -350,8 +350,8 @@ test("under camelot the page names the look's toolbar colours, and the pre-paint
 		'content="#0f1726" media="(prefers-color-scheme: dark)"',
 	);
 	const run = (
-		host: "modern" | "camelot",
-		stored: { theme?: string; look?: string },
+		host: "modern" | "camelot" | "vellum",
+		stored: { theme?: string; look?: string; host?: string },
 	) => {
 		const metas = ["light", "dark"].map((scheme) => ({
 			content: "",
@@ -364,7 +364,11 @@ test("under camelot the page names the look's toolbar colours, and the pre-paint
 		new Function("localStorage", "document", themeInitScript(host))(
 			{
 				getItem: (key: string) =>
-					(key === "rt-theme" ? stored.theme : stored.look) ?? null,
+					({
+						"rt-theme": stored.theme,
+						"rt-look": stored.look,
+						"rt-look-host": stored.host,
+					})[key] ?? null,
 			},
 			{ documentElement: root, querySelectorAll: () => metas },
 		);
@@ -395,4 +399,11 @@ test("under camelot the page names the look's toolbar colours, and the pre-paint
 		theme: "light",
 		colours: ["#f4ead5", "#f4ead5"],
 	});
+	// A vellum host shows itself to a device whose pick was made under another look.
+	expect(run("vellum", { look: "modern", host: "modern" })).toEqual({
+		look: "vellum",
+		theme: undefined,
+		colours: ["#f3f4f7", "#121829"],
+	});
+	expect(run("vellum", { look: "modern", host: "vellum" }).look).toBe("modern");
 });

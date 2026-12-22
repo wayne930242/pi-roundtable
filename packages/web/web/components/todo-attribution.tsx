@@ -10,6 +10,7 @@ import type { TodoLink } from "../lib/campaign-link.ts";
 import { useConfig } from "../lib/config.ts";
 import { when } from "../lib/format.ts";
 import { translate as t } from "../lib/messages.ts";
+import { useShown } from "../lib/pane.ts";
 import { listedCoordinator } from "../lib/primary-chat.ts";
 import type { TaskGrant } from "../lib/task-board-reads.ts";
 import { todoPath } from "../lib/todo-board.ts";
@@ -116,17 +117,19 @@ function assignmentRows(item: TaskTodoView, pages: TaskTodoAssignmentsView[]) {
 	return rows;
 }
 
-/** Mounted only for the selected, readable detail. Neither the rows nor their
- * cursors belong to Files, the results list, or a later authorization. */
-export function AssignmentHistory({
-	grant,
-	link,
-	item,
-}: {
+interface HistoryProps {
 	grant: TaskGrant;
 	link: TodoLink;
 	item: TaskTodoView;
-}) {
+}
+
+/** Mounted only for the selected, readable detail, while it is in view. Neither the rows nor their
+ * cursors belong to Files, the results list, or a later authorization. */
+export function AssignmentHistory(props: HistoryProps) {
+	return useShown() ? <Assignments {...props} /> : null;
+}
+
+function Assignments({ grant, link, item }: HistoryProps) {
 	const path =
 		link.id === item.id ? `${todoPath(link)}/assignments?limit=3` : undefined;
 	const { assignmentVersion, assignee } = item;

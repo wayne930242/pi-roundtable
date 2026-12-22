@@ -1,6 +1,7 @@
 import type { RoomView } from "../../src/api-types.ts";
 import { store } from "../lib/app-store.ts";
 import { translate as t } from "../lib/messages.ts";
+import { onScreen } from "../lib/pane.ts";
 import { fixedRoom } from "../lib/primary-chat.ts";
 import { navigate } from "../lib/router.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
@@ -32,11 +33,14 @@ export function WorkEntries({
 	current,
 	leave,
 	home,
+	heading = false,
 }: {
 	entries: RoomView[];
 	current?: string;
 	leave: LeaveIndex;
 	home(): void;
+	/** The switch is the header of the conversation: the open entry is its title. */
+	heading?: boolean;
 }) {
 	const owner = useWorkVisit()?.memory.owner;
 	const overflow = entries.length > 3 ? entries.slice(2) : [];
@@ -69,13 +73,14 @@ export function WorkEntries({
 			if (state.principal?.id !== owner || !fixedRoom(state, entry.key)) return;
 			if (current !== entry.key) navigate("room", entry.key);
 			else
-				document
-					.querySelector<HTMLElement>("[data-primary] .composer textarea")
-					?.focus({ preventScroll: true });
+				onScreen("[data-primary] .composer textarea")?.focus({
+					preventScroll: true,
+				});
 		});
 	}
 	function button(entry: RoomView, inList = false) {
 		const { title, tag, full } = identity(entry);
+		const Name = heading && !inList && current === entry.key ? "h1" : "span";
 		return (
 			<button
 				key={entry.key}
@@ -87,19 +92,19 @@ export function WorkEntries({
 			>
 				<TaskPortrait
 					agent={{ name: entry.name, spec: entry.character }}
-					size={24}
+					size={heading && !inList ? 32 : 24}
 				/>
-				<span className="task-clip">
+				<Name className="task-clip">
 					{label(entry)}
 					{tag && <small className="entry-name">{inList ? full : tag}</small>}
-				</span>
+				</Name>
 			</button>
 		);
 	}
 	const selected = active && identity(active);
 	return (
-		<div className="entry-section">
-			<span>{t("Fixed entries")}</span>
+		<div className={heading ? "entry-switch" : "entry-section"}>
+			{!heading && <span>{t("Fixed entries")}</span>}
 			<fieldset className="work-entries" aria-label={t("Fixed entries")}>
 				{(overflow.length ? entries.slice(0, 2) : entries).map((entry) =>
 					button(entry),

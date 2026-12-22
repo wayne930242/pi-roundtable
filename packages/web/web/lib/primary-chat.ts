@@ -18,6 +18,11 @@ export function legacyNavigation(config: ConfigView): boolean {
 	return taskWorkspace(config) && config.app?.legacyNavigation === true;
 }
 
+/** The task workspace in its own shell: its pages stay mounted and one switch shows another. */
+export function steadyWorkspace(config: ConfigView): boolean {
+	return taskWorkspace(config) && !legacyNavigation(config);
+}
+
 export function coordinatorHome(config: ConfigView): boolean {
 	return coordinatorEnabled(config) && !legacyNavigation(config);
 }
@@ -52,6 +57,14 @@ export function fixedRoom(state: RoomsState, key: string | undefined) {
 
 export function listedEntries(state: RoomsState) {
 	return state.order.flatMap((key) => fixedAgent(state, key) ?? []);
+}
+
+/** The entries of the conversation root: the coordinator first, then the other fixed ones. */
+export function conversationEntries(state: RoomsState) {
+	const key = listedCoordinator(state);
+	const first = key ? state.rooms[key]?.view : undefined;
+	const rest = listedEntries(state).filter((view) => view.key !== key);
+	return first ? [first, ...rest] : rest;
 }
 
 export function listedCoordinatorName(state: RoomsState): string | undefined {

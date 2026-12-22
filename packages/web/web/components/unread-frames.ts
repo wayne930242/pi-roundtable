@@ -7,6 +7,7 @@ import {
 	useState,
 } from "react";
 import type { RoomMessage } from "../../src/api-types.ts";
+import { usePane } from "../lib/pane.ts";
 
 /** How long a message must stand mostly in view of a touch screen before its frame goes. */
 export const GLANCE_MS = 1500;
@@ -27,9 +28,9 @@ interface Arrivals {
 	watched: Set<number>;
 }
 
-/** Whether the person is looking at the end of the log: the page is in view and the scroller rests at its end. */
-function watching(root: HTMLElement | null): boolean {
-	if (document.visibilityState !== "visible") return false;
+/** Whether the person is looking at the end of the log: the page is `inView` and the scroller rests at its end. */
+function watching(root: HTMLElement | null, inView: boolean): boolean {
+	if (document.visibilityState !== "visible" || !inView) return false;
 	return (
 		!root || root.scrollHeight - root.scrollTop - root.clientHeight < NEAR_END
 	);
@@ -64,6 +65,7 @@ export function useUnreadFrames(props: {
 	shared: boolean;
 }): ReadonlySet<number> {
 	const { room, scroller, messages, began, enterAfter, me, shared } = props;
+	const pane = usePane();
 	const arrivals = useRef<Arrivals>({ seen: undefined, watched: new Set() });
 	const [, setVersion] = useState(0);
 	const gone = cleared.get(room) ?? NONE;
@@ -73,7 +75,7 @@ export function useUnreadFrames(props: {
 	if (enterAfter !== undefined && messages) {
 		const book = arrivals.current;
 		book.seen ??= enterAfter;
-		const atEnd = watching(scroller.current);
+		const atEnd = watching(scroller.current, pane?.shown !== false);
 		let newest = book.seen;
 		for (const message of messages) {
 			if (message.id <= book.seen) continue;
@@ -183,7 +185,11 @@ export function useUnreadFrames(props: {
 						id,
 						setTimeout(() => {
 							pending.delete(id);
-							if (document.visibilityState === "visible") clear(id);
+							if (
+								document.visibilityState === "visible" &&
+								pane?.shown !== false
+							)
+								clear(id);
 						}, GLANCE_MS),
 					);
 				}
@@ -196,18 +202,21 @@ export function useUnreadFrames(props: {
 		for (const item of items) observer.observe(item);
 		// Coming back to the page counts again from now: what was in view meanwhile was not seen.
 		const resume = () => {
-			if (document.visibilityState !== "visible") return;
+			if (document.visibilityState !== "visible" || pane?.shown === false)
+				return;
 			for (const item of items) {
 				observer.unobserve(item);
 				observer.observe(item);
 			}
 		};
 		document.addEventListener("visibilitychange", resume);
+		const unfollow = pane?.subscribe(resume);
 		return () => {
+			unfollow?.();
 			document.removeEventListener("visibilitychange", resume);
 			observer.disconnect();
 		};
-	}, [scroller, clear, any, key]);
+	}, [scroller, clear, any, key, pane]);
 	useEffect(() => {
 		const pending = timers.current;
 		return () => {

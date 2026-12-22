@@ -1,10 +1,7 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { TaskSummaryView } from "../../src/api-types.ts";
-import { CampaignHistory } from "../components/campaign-history.tsx";
-import {
-	CampaignThread,
-	ClosedChoice,
-} from "../components/campaign-thread.tsx";
+import { useMemo, useState } from "react";
+import { BoardPanes } from "../components/board-panes.tsx";
+import { CampaignPane } from "../components/campaign-pane.tsx";
+import { ClosedChoice } from "../components/campaign-thread.tsx";
 import {
 	OverviewRoute,
 	OverviewTabs,
@@ -14,10 +11,9 @@ import { Loading } from "../components/states.tsx";
 import { SwitcherDrawer, useSwitcher } from "../components/switcher.tsx";
 import { TaskActions } from "../components/task-actions.tsx";
 import { TaskRuleSheet } from "../components/task-rule-sheet.tsx";
-import { TodoPane } from "../components/todo-pane.tsx";
 import { WorkDetail } from "../components/work-detail.tsx";
 import { WorkIndex } from "../components/work-index.tsx";
-import { NewTask, type NewWork } from "../components/work-new.tsx";
+import { NewTask } from "../components/work-new.tsx";
 import { WorkRail } from "../components/work-rail.tsx";
 import { useSelector } from "../lib/app-store.ts";
 import { campaignLink } from "../lib/campaign-link.ts";
@@ -25,6 +21,7 @@ import { useConfig } from "../lib/config.ts";
 import { installStyle } from "../lib/lazy-style.ts";
 import { useMedia } from "../lib/media.ts";
 import { translate as t } from "../lib/messages.ts";
+import { onScreen } from "../lib/pane.ts";
 import { listedCoordinatorName } from "../lib/primary-chat.ts";
 import { navigate } from "../lib/router.ts";
 import { useStandingProposal } from "../lib/standing-proposal.ts";
@@ -32,6 +29,7 @@ import { workspaceTasks } from "../lib/task-board-model.ts";
 import { useTaskBook } from "../lib/task-board-reads.ts";
 import { useTaskWrites } from "../lib/task-board-writes.ts";
 import { useTaskReturn } from "../lib/task-return.ts";
+import { useTaskSheet } from "../lib/task-sheet.ts";
 import { keyForTask, taskView } from "../lib/task-view.ts";
 import type { TaskAction } from "../lib/task-workspace.ts";
 import { installTaskWorkspaceStyle } from "../lib/task-workspace-style.ts";
@@ -47,6 +45,19 @@ import { TaskWorkspace } from "./task-workspace.tsx";
 interface BoardProps {
 	routeKey: string | undefined;
 	rail?: { current: string; close?(then: () => void): void };
+	/** Set by the shell that keeps the board mounted: the list and what is open from it are two panes of it. */
+	steady?: {
+		/** The list is in view. */
+		index: boolean;
+		/** What is open from the list is in view. */
+		detail: boolean;
+		/** The address is one of the board's; else it holds the last one it had. */
+		open: boolean;
+		/** The room that is open beside the list. */
+		room: string | undefined;
+		/** A new task's form stands in the detail's place. */
+		forming(open: boolean): void;
+	};
 }
 
 /** Nothing in the workspace, including pending drafts and dialogs, outlives the socket owner. */
@@ -59,17 +70,12 @@ export default function TaskBoardPage(props: BoardProps) {
 	);
 }
 
-type Sheet =
-	| { mode: "new"; flow: string; panel: NewWork; routeKey?: string }
-	| { mode: "create" }
-	| {
-			mode: "menu" | "assign";
-			original: TaskSummaryView;
-			routeKey?: string;
-			promoted?: "complete" | "reopen" | "assign";
-	  };
-
-function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
+function OwnerBoard({
+	owner,
+	routeKey,
+	rail,
+	steady,
+}: BoardProps & { owner: string }) {
 	installStyle("task-board", css);
 	installTaskWorkspaceStyle();
 	installStyle("work-index", workCss);
@@ -100,38 +106,18 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 	);
 	const { book, task, history, selection, denied, grant, cause } = data;
 	const pages = useWorkPages(data);
-	const supported = useTaskReturn(data, campaign, segment, !!rail);
-	const [sheet, setSheet] = useState<Sheet | undefined>(() =>
-		!rail && memory?.board.create
-			? {
-					mode: "new",
-					flow: crypto.randomUUID(),
-					panel: { kind: "choose" },
-					routeKey,
-				}
-			: undefined,
+	const supported = useTaskReturn(
+		data,
+		campaign,
+		segment,
+		!!rail || steady?.open === false,
 	);
-	useLayoutEffect(() => {
-		if (memory && !rail) memory.board.create = false;
-	}, [memory, rail]);
+	const { sheet, setSheet, blank, close, latest } = useTaskSheet(
+		routeKey,
+		phone,
+		rail ? "rail" : steady?.forming,
+	);
 	const flow = sheet?.mode === "new" ? sheet.flow : undefined;
-	const visibleSheet = useRef(sheet);
-	useLayoutEffect(() => {
-		visibleSheet.current = sheet;
-		if (!memory || sheet?.mode !== "new") return;
-		const board = memory.board;
-		const { flow, panel } = sheet;
-		if (panel.kind === "direct") board.newTasks.set(flow, panel.assignee);
-		else if (panel.kind === "handoff" && !board.newTasks.has(flow))
-			board.newTasks.set(flow, null);
-		return () => {
-			if (
-				!board.handoffs.has(flow) &&
-				!board.drafts.has(JSON.stringify([flow, 0]))
-			)
-				board.newTasks.delete(flow);
-		};
-	}, [sheet, memory]);
 	const writes = useTaskWrites(data, routeKey, sheet);
 	const standing = useStandingProposal(
 		data,
@@ -141,8 +127,6 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 			(!campaign || !!campaign.conversationId) &&
 			!(history && "error" in history),
 	);
-	// A delayed save or a sheet's closing animation can finish after another form opened.
-	const close = () => setSheet((held) => (held === sheet ? undefined : held));
 	// Retain local form state, not its DOM, while this exact assignment is rechecked.
 	const suspended = data.checking || (!task && !data.detail && !data.failed);
 	if (
@@ -162,12 +146,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 			case "back":
 				return navigate("tasks");
 			case "blank":
-				return setSheet({
-					mode: "new",
-					flow: crypto.randomUUID(),
-					panel: { kind: "choose" },
-					routeKey,
-				});
+				return blank();
 			case "switch":
 			case "open":
 				return navigate("tasks", keyForTask(input.selection));
@@ -198,6 +177,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		phone &&
 			!!visit &&
 			!rail &&
+			!steady &&
 			!sheet &&
 			!denied &&
 			!data.checking &&
@@ -211,12 +191,13 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 			if (!rail || visit?.source.pane !== "" || visit.shared)
 				return navigate("");
 			if (!phone)
-				document
-					.querySelector<HTMLElement>("[data-primary] .composer textarea")
-					?.focus({ preventScroll: true });
+				onScreen("[data-primary] .composer textarea")?.focus({
+					preventScroll: true,
+				});
 		});
 	function open(key: string) {
-		if (rail || key !== routeKey) return go(() => navigate("tasks", key));
+		if (rail || key !== routeKey || steady?.open === false)
+			return go(() => navigate("tasks", key));
 		if (switcher.enabled) switcher.drawer.close();
 		// Picking a restored result may not change the URL. Retry the denied
 		// detail itself without remounting a readable conversation or its draft.
@@ -226,8 +207,8 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		} else if (!data.detail) data.recheck();
 		else if (history && "error" in history) data.refresh();
 	}
-	if (data.denied)
-		return (
+	if (data.denied) {
+		const refused = (
 			<div className="page">
 				<p role="alert">{t("Task unavailable.")}</p>
 				<button type="button" onClick={home}>
@@ -235,6 +216,12 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 				</button>
 			</div>
 		);
+		return steady ? (
+			<BoardPanes {...steady} phone={phone} list={refused} open={refused} />
+		) : (
+			refused
+		);
+	}
 	const error = data.failed ? t("Could not load tasks.") : writes.error;
 	const index = book && (
 		<WorkIndex
@@ -249,9 +236,16 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 				writes.busy,
 			).map((task) => taskView(task, "manager"))}
 			phone={phone}
-			currentRoom={rail?.current}
+			steady={!!steady}
+			currentRoom={rail?.current ?? steady?.room}
 			selected={
-				segment ? segmentKey(segment) : task ? `task:${task.id}` : undefined
+				steady?.open === false
+					? ""
+					: segment
+						? segmentKey(segment)
+						: task
+							? `task:${task.id}`
+							: steady && ""
 			}
 			mainLabel={mainLabel}
 			open={open}
@@ -261,7 +255,8 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 				data.refresh();
 			}}
 			create={() => {
-				if (!rail) return go(() => action({ kind: "blank" }));
+				if (!rail && steady?.open !== false)
+					return go(() => action({ kind: "blank" }));
 				go(() => {
 					if (memory) memory.board.create = true;
 					navigate("tasks");
@@ -286,7 +281,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 			panel={panel}
 			close={() => {
 				// A dismissal animation can finish after the owner moved to another form.
-				if (visibleSheet.current !== sheet) return;
+				if (latest.current !== sheet) return;
 				if (panel.kind === "handoff") memory?.board.handoffs.delete(flow);
 				else memory?.board.drafts.delete(JSON.stringify([flow, 0]));
 				close();
@@ -324,44 +319,19 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 			cid: history.conversationId,
 			retry: data.refresh,
 		};
-	const campaignPane =
-		campaign &&
-		(campaigns && supported ? (
-			campaign.todo ? (
-				<TodoPane key={campaign.taskId} link={campaign.todo} {...campaigns} />
-			) : campaign.conversationId ? (
-				<CampaignThread
-					standing={standing}
-					key={routeKey}
-					cid={campaign.conversationId}
-					{...campaigns}
-					history={history}
-					retry={data.refresh}
-					chat={tasks
-						?.find((item) => item.id === campaign.taskId)
-						?.conversations.find(
-							(chat) => chat.conversationId === campaign.conversationId,
-						)}
-				/>
-			) : (
-				<CampaignHistory key={campaign.taskId} {...campaigns} />
-			)
-		) : (
-			<section className="task-detail">
-				<button
-					type="button"
-					className="task-return"
-					onClick={() => action({ kind: "back" })}
-				>
-					{t("Back to task board")}
-				</button>
-				<p role="status">
-					{data.failed || !book?.campaigns || data.detail
-						? t("Task unavailable.")
-						: t("Loading…")}
-				</p>
-			</section>
-		));
+	const campaignPane = campaign && (
+		<CampaignPane
+			routeKey={routeKey}
+			link={campaign}
+			campaigns={(supported && campaigns) || undefined}
+			standing={standing}
+			history={history}
+			retry={data.refresh}
+			tasks={tasks}
+			missing={data.failed || !book?.campaigns || !!data.detail}
+			back={() => action({ kind: "back" })}
+		/>
+	);
 	const overview = common && {
 		...common,
 		campaigns: !!book?.campaigns,
@@ -387,7 +357,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 		phone,
 		todos: book.todos === true,
 	};
-	return (
+	const detail = (
 		<>
 			{!grant.connected ? (
 				<p role="status">{t("Reconnecting…")}</p>
@@ -423,7 +393,8 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 					) : (
 						<HandoffContext.Provider value={handoff}>
 							<TaskWorkspace
-								index={index}
+								index={steady ? undefined : index}
+								alone={!!steady}
 								tabs={overview && <OverviewTabs {...overview} />}
 								closedFooter={closed && <ClosedChoice {...closed} />}
 								surface={switcher.enabled ? switcher.surface : undefined}
@@ -459,7 +430,7 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 									</div>
 								</SwitcherDrawer>
 							)}
-							{overlay && chooser}
+							{!steady && overlay && chooser}
 						</HandoffContext.Provider>
 					)}
 					{sheet &&
@@ -493,5 +464,32 @@ function OwnerBoard({ owner, routeKey, rail }: BoardProps & { owner: string }) {
 				</>
 			)}
 		</>
+	);
+	if (!steady) return detail;
+	return (
+		<BoardPanes
+			{...steady}
+			phone={phone}
+			list={
+				<>
+					<WorkRail
+						phone={phone}
+						error={error}
+						refresh={data.refresh}
+						leave={go}
+						steady
+					>
+						{/* What another connection was allowed to read is not this one's until it is asked. */}
+						{!data.checking && index}
+					</WorkRail>
+					{handoff && (
+						<HandoffContext.Provider value={handoff}>
+							{overlay && chooser}
+						</HandoffContext.Provider>
+					)}
+				</>
+			}
+			open={detail}
+		/>
 	);
 }

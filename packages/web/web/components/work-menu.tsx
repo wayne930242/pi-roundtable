@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { NavItem } from "../app-chrome.tsx";
 import { openAgentSheet } from "../lib/agent-sheet.ts";
 import { useSelector } from "../lib/app-store.ts";
@@ -108,12 +109,15 @@ export function WorkFooter({ leave }: { leave: LeaveIndex }) {
 	);
 }
 
-function WorkMenu({
+export function WorkMenu({
 	items,
 	leave,
+	children,
 }: {
 	items: readonly NavItem[];
 	leave: LeaveIndex;
+	/** What stands before the items. */
+	children?: ReactNode;
 }) {
 	const chats = useConfig().app?.home === "chats";
 	const knights = useKnights();
@@ -125,6 +129,7 @@ function WorkMenu({
 	);
 	return (
 		<nav className="work-menu" aria-label={t("Panes")}>
+			{children}
 			{items
 				.filter(
 					(item) =>

@@ -7,6 +7,7 @@ import type {
 import type { PaneName } from "./api-types.ts";
 import type { WorkspaceRoot } from "./app/workspace-files.ts";
 import type { ConsoleFeatures, ConsolePresentation } from "./features.ts";
+import type { PageLook } from "./page-colors.ts";
 import type { QuietWindow } from "./push/quiet-hours.ts";
 import type { RequestVerifier } from "./verifier.ts";
 /**
@@ -344,13 +345,13 @@ export interface WebConsoleOptions {
 	/** Where the install icons come from; default the ones this package ships. */
 	icons?: { dir: string };
 	/**
-	 * How the page looks: `look` is `modern` (default) or `camelot`, and the page's owner can switch it
+	 * How the page looks: `look` is `modern` (default), `camelot` or `vellum`, and the page's owner can switch it
 	 * in the app. `home` is what the app opens on: `rooms` (default) the arranged room list, or
 	 * `chats` the chat list: pinned rooms as big avatars, one list by latest activity, folders as
 	 * chips, hidden and archived rooms behind one row, and everything else behind a grid button.
 	 */
 	appearance?: {
-		look?: "modern" | "camelot";
+		look?: PageLook;
 		home?: "rooms" | "chats";
 		/** At the app root, open the listed coordinator's room if available; otherwise show `home`. */
 		openCoordinator?: boolean;
@@ -426,7 +427,7 @@ export interface ResolvedOptions {
 	title: string;
 	description: string | undefined;
 	iconsDir: string | undefined;
-	look: "modern" | "camelot";
+	look: PageLook;
 	home: "rooms" | "chats";
 	openCoordinator: boolean;
 	pocket?: true;

@@ -22,7 +22,7 @@ import { Files } from "./message-row.tsx";
 import { Sheet } from "./sheet.tsx";
 import { TaskPortrait } from "./task-index.tsx";
 import { BranchText, BranchTools } from "./work-branch.tsx";
-import { ScheduleList, scheduleSummary } from "./work-index.tsx";
+import { ScheduleList, scheduleSummary } from "./work-label.tsx";
 
 export function workAuthor(message: Pick<RoomMessage, "kind" | "author">) {
 	return message.kind === "system" && message.author === "Knight"

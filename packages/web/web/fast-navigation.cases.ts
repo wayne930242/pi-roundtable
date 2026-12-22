@@ -8,8 +8,8 @@ import { viewport } from "./workspace-fixture.tsx";
 export function fastNavCases(fixture: () => WorkFixture) {
 	for (const trigger of [".work-overflow", ".work-footer button.secondary"]) {
 		test(`Forward restores ${trigger} without a blank Back step`, async () => {
-			const { boot, page, shown, find, type } = fixture();
-			await boot("/app/");
+			const { bootRoom, page, shown, find, type } = fixture();
+			await bootRoom();
 			await type(".composer textarea", "unfinished");
 			const route = { rtCard: "card", rtWork: "visit" };
 			window.history.replaceState(route, "");
@@ -50,8 +50,8 @@ export function fastNavCases(fixture: () => WorkFixture) {
 			).toBe("unfinished");
 		});
 		test(`Back dismisses only ${trigger} and restores focus`, async () => {
-			const { boot, page, shown, find } = fixture();
-			await boot("/app/");
+			const { bootRoom, page, shown, find } = fixture();
+			await bootRoom();
 			await page.click(await shown(".room-picture"));
 			await shown(".work-index input");
 			await page.act(loadTwins);
@@ -68,8 +68,8 @@ export function fastNavCases(fixture: () => WorkFixture) {
 	}
 	for (const open of ["portrait", "swipe", "resize"]) {
 		test(`a stale sheet never opens on ${open}, Back or retry`, async () => {
-			const { boot, page, shown, find } = fixture();
-			await boot("/app/");
+			const { bootRoom, page, shown, find } = fixture();
+			await bootRoom();
 			await shown(".room-picture");
 			if (open === "resize") {
 				await page.click(await shown(".room-picture"));
@@ -137,8 +137,8 @@ export function fastNavCases(fixture: () => WorkFixture) {
 		});
 	}
 	test("Forward cannot leave a hidden menu step when no fixed entries remain", async () => {
-		const { boot, page, find, shown } = fixture();
-		await boot("/app/");
+		const { bootRoom, page, find, shown } = fixture();
+		await bootRoom();
 		await page.click(await shown(".room-picture"));
 		await shown(".work-index input");
 		await page.act(loadTwins);
@@ -146,11 +146,12 @@ export function fastNavCases(fixture: () => WorkFixture) {
 		await shown("dialog[open] .entry-list");
 		await page.act(() => window.history.back());
 		const guide = store.getState().rooms["app:agent.guide"]?.view;
-		if (!guide) throw Error("no guide");
+		const open = store.getState().rooms["app:agent.scribe"]?.view;
+		if (!guide || !open) throw Error("no guide");
 		await page.act(() =>
 			store.dispatch({
 				type: "rooms_loaded",
-				rooms: [{ ...guide, fixedEntry: undefined }],
+				rooms: [{ ...guide, fixedEntry: undefined }, open],
 			}),
 		);
 		await page.act(() => window.history.forward());
@@ -161,10 +162,10 @@ export function fastNavCases(fixture: () => WorkFixture) {
 	});
 	for (const failed of [false, true]) {
 		test(`Forward shows the entry step while the index ${failed ? "fails" : "reloads"}`, async () => {
-			const { boot, config, page, shown, json } = fixture();
+			const { bootRoom, page, shown, json } = fixture();
 			const listing = Promise.withResolvers<Response>();
 			let reloading = false;
-			await boot("/app/", config, 390, (path) =>
+			await bootRoom(390, (path) =>
 				reloading && path === "api/tasks" ? listing.promise : undefined,
 			);
 			await page.click(await shown(".room-picture"));
@@ -203,9 +204,9 @@ export function fastNavCases(fixture: () => WorkFixture) {
 		});
 	}
 	test("More settings stays open when the loaded index replaces the loading footer", async () => {
-		const { boot, config, page, shown, find, json } = fixture();
+		const { bootRoom, page, shown, find, json } = fixture();
 		const listing = Promise.withResolvers<Response>();
-		await boot("/app/", config, 390, (path) =>
+		await bootRoom(390, (path) =>
 			path === "api/tasks" ? listing.promise : undefined,
 		);
 		await page.click(await shown(".room-picture"));
@@ -226,7 +227,8 @@ export function fastNavCases(fixture: () => WorkFixture) {
 	});
 	function loadTwins(names = ["operations-east", "operations-west", "news"]) {
 		const guide = store.getState().rooms["app:agent.guide"]?.view;
-		if (!guide) throw Error("no guide");
+		const open = store.getState().rooms["app:agent.scribe"]?.view;
+		if (!guide || !open) throw Error("no guide");
 		const character = resolveCharacter({ class: "scribe" });
 		const twins = names.map(
 			(name): RoomView => ({
@@ -242,15 +244,15 @@ export function fastNavCases(fixture: () => WorkFixture) {
 		);
 		store.dispatch({
 			type: "rooms_loaded",
-			rooms: [{ ...guide, fixedEntry: true }, ...twins],
+			rooms: [{ ...guide, fixedEntry: true }, ...twins, open],
 		});
 	}
 	for (const action of ["select", "owner", "resize"]) {
 		test(`no drawer or sheet step remains after ${action}`, async () => {
-			const { boot, page, shown, ready, find } = fixture();
+			const { bootRoom, page, shown, ready, find } = fixture();
 			window.history.replaceState(null, "", "/app/rooms");
 			window.history.pushState(null, "", "/app/");
-			await boot("/app/");
+			await bootRoom();
 			await page.click(await shown(".room-picture"));
 			await shown(".work-index input");
 			await page.act(loadTwins);
@@ -260,13 +262,13 @@ export function fastNavCases(fixture: () => WorkFixture) {
 			else if (action === "resize") await page.act(() => viewport(1024));
 			else {
 				await page.click(row);
-				await shown("[data-primary] .room-head");
+				await shown(".room-head");
 				expect(store.getState().focus).toBe("app:agent.operations-west");
 				await page.act(() => window.history.back());
 			}
 			expect(!!find("dialog[open]")).toBe(false);
 			expect(window.history.state?.rtSwitcher).toBeFalsy();
-			expect(window.location.pathname).toBe("/app/");
+			expect(window.location.pathname).toBe("/app/room/app%3Aagent.scribe");
 			await page.act(() => window.history.back());
 			expect(window.location.pathname).toBe("/app/rooms");
 		});
@@ -379,7 +381,6 @@ export function fastNavCases(fixture: () => WorkFixture) {
 			expect(find(".task-index")?.textContent).not.toContain(
 				source.displayName,
 			);
-			expect(!!find('.work-footer a[href="/app/schedules"]')).toBe(false);
 			if (count <= 3) {
 				expect(!!find(".work-overflow")).toBe(false);
 				await page.click(row.querySelector("button:last-child"));
@@ -402,20 +403,11 @@ export function fastNavCases(fixture: () => WorkFixture) {
 				window.dispatchEvent(new Event("resize"));
 				viewport(390);
 			});
-			await shown(".work-shortcuts");
 			expect((find(".composer textarea") as HTMLTextAreaElement).value).toBe(
 				"only here",
 			);
-			await page.click(await shown(".room-picture"));
 			await page.click(await shown(".work-overflow"));
-			const choice = await shown("dialog[open] .entry-list button");
-			await page.act(() => {
-				choice.dispatchEvent(
-					new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-				);
-			});
-			// The browser sends cancel to the sheet, not to the drawer behind it.
-			expect(!!find('.switcher[data-state="open"]')).toBe(true);
+			await shown("dialog[open] .entry-list button");
 			expect(posts).toEqual([]);
 		});
 	}

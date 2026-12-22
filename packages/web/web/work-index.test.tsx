@@ -10,13 +10,14 @@ import {
 	type WorkSourceEntry,
 } from "../src/api-types.ts";
 import { App } from "./app.tsx";
-import { openPage, releaseDom, type TestPage } from "./dom.ts";
+import { inReach, openPage, releaseDom, type TestPage } from "./dom.ts";
 import { fastNavCases } from "./fast-navigation.cases.ts";
 import { store } from "./lib/app-store.ts";
 import { tapFrame } from "./lib/frame-taps.ts";
 import { loadKit } from "./lib/kit.ts";
 import { navigate } from "./lib/router.ts";
 import { type AppConnection, setConnection } from "./lib/socket.ts";
+import { workDrawerCases } from "./work-drawer.cases.ts";
 import { workCases } from "./work-index.cases.ts";
 import { workIndexRefreshCases } from "./work-index-refresh.cases.ts";
 import { viewport } from "./workspace-fixture.tsx";
@@ -62,6 +63,8 @@ const reply: RoomMessage = {
 	files: [],
 };
 const rooms = [guide, { ...scribe, last: reply }];
+/** What the next boot lists. */
+let listed = rooms;
 const book: TasksView = {
 	tasks: [],
 	rules: rooms.map(({ name, displayName }) => ({ name, displayName })),
@@ -93,8 +96,7 @@ let custom: (
 	signal?: AbortSignal | null,
 ) => Response | Promise<Response> | undefined;
 const json = (value: unknown, status = 200) => Response.json(value, { status });
-const find = (selector: string) =>
-	page.container.querySelector<HTMLElement>(selector);
+const find = (selector: string) => inReach(page.container, selector);
 let page: TestPage;
 let restore: () => void;
 const taskReads: string[] = [];
@@ -138,6 +140,7 @@ afterAll(async () => {
 afterEach(async () => {
 	await page.render(null);
 	restore();
+	listed = rooms;
 	store.dispatch({ type: "rooms_loaded", rooms: [] });
 });
 
@@ -166,7 +169,12 @@ async function boot(
 		const path = String(input);
 		if (path === "api/config") return Response.json(settings);
 		if (path === "api/rooms")
-			return Response.json({ rooms, hidden: [], folders: [], pins: [] });
+			return Response.json({
+				rooms: listed,
+				hidden: [],
+				folders: [],
+				pins: [],
+			});
 		for (const { view } of Object.values(store.getState().rooms)) {
 			const base = `api/rooms/${encodeURIComponent(view?.key ?? "")}`;
 			if (path === `${base}/commands`) return Response.json({ commands: [] });
@@ -237,10 +245,26 @@ async function boot(
 	await page.render(<App />);
 }
 
+/** A room of a workspace that lists no coordinator: there the pages are not kept, and the work opens as a drawer. */
+function bootRoom(
+	width = 390,
+	handler?: typeof custom,
+	room = scribe.key,
+	settings = config,
+) {
+	listed = [{ ...guide, coordinator: undefined }, ...rooms.slice(1)];
+	return boot(
+		`/app/room/${encodeURIComponent(room)}`,
+		settings,
+		width,
+		handler,
+	);
+}
+
 async function shown(selector: string) {
 	const deadline = Date.now() + 1000;
 	do {
-		const node = page.container.querySelector<HTMLElement>(selector);
+		const node = find(selector);
 		if (node?.checkVisibility()) return node;
 		await page.act(() => Bun.sleep(10));
 	} while (Date.now() < deadline);
@@ -312,7 +336,7 @@ test("the same owner can open the listed agent and read its stored reply", async
 test("Files opened from the coordinator returns to that same home via its back link", async () => {
 	await boot();
 	await coordinatorHome();
-	await page.click(await shown('.work-shortcuts a[href="/app/workspace"]'));
+	await page.act(() => navigate("workspace"));
 	await backFromFiles();
 	await coordinatorHome();
 });
@@ -320,9 +344,10 @@ test("Files opened from the coordinator returns to that same home via its back l
 test("an empty task ledger still offers the owner's existing conversation in the board", async () => {
 	await boot();
 	await coordinatorHome();
-	await page.click(await shown(".work-shortcuts .work-board"));
-	const index = await shown(".switcher-panel .task-index");
-	expect(window.location.pathname).toBe("/app/");
+	await page.click(await shown('.steady-nav [data-root="tasks"]'));
+	await shown(".task-index .task-row");
+	const index = await shown(".task-index");
+	expect(window.location.pathname).toBe("/app/tasks");
 	expect(taskReads).toContain(listing);
 	const state = store.getState();
 	expect(state.order).toContain(scribe.key);
@@ -368,8 +393,12 @@ const openSource = async () => {
 
 const fixture = () => ({
 	base,
+	agent: scribe,
 	boot,
+	bootRoom,
 	changed,
+	choices,
+	empty,
 	clickText,
 	config,
 	find,
@@ -388,93 +417,7 @@ export type WorkFixture = ReturnType<typeof fixture>;
 fastNavCases(fixture);
 workCases(fixture);
 workIndexRefreshCases(fixture);
-
-for (const [room, host] of [
-	[scribe.key, false],
-	["app:inbox.one", true],
-] as const) {
-	test(`the same work list replaces both switchers for ${room} and survives 1023/1024`, async () => {
-		await boot(
-			`/app/room/${encodeURIComponent(room)}`,
-			host ? { ...config, kinds: [{ kind: "inbox", label: "Inbox" }] } : config,
-			1440,
-		);
-		const rail = await shown(".split-list");
-		expect(!!rail.querySelector(".chat-list, .room-list")).toBe(false);
-		expect((await shown(".split-list .task-row")).textContent).toContain(
-			reply.text,
-		);
-		// happy-dom initializes a new MediaQueryList listener to false, not its actual match.
-		await page.act(() => {
-			window.dispatchEvent(new Event("resize"));
-			viewport(1023);
-		});
-		const picture = await shown(".room-picture");
-		picture.focus();
-		await page.click(picture);
-		expect((await shown(".switcher-panel .task-row")).textContent).toContain(
-			reply.text,
-		);
-		expect(document.activeElement === find(".switcher-panel")).toBe(true);
-		await page.act(() => window.history.back());
-		await shown('.switcher[data-state="closed"]');
-		expect(document.activeElement === picture).toBe(true);
-		await page.act(() => viewport(1024));
-		await shown(".split-list .task-row");
-		expect(!!find(".room-picture")).toBe(false);
-		await openSource();
-		expect(posts).toEqual([]);
-	});
-}
-
-test("right swipe on home opens work, not the list of rules; a pick removes the drawer's own history step", async () => {
-	await boot();
-	await coordinatorHome();
-	const surface = await shown(".room-scroll");
-	await type(".composer textarea", "home draft");
-	await page.act(() => {
-		for (const [type, clientX] of [
-			["pointerdown", 40],
-			["pointermove", 200],
-			["pointermove", 252],
-			["pointerup", 252],
-		] as const)
-			surface.dispatchEvent(
-				new PointerEvent(type, {
-					pointerType: "touch",
-					pointerId: 1,
-					bubbles: true,
-					clientX,
-					clientY: 300,
-				}),
-			);
-	});
-	await shown('.switcher[data-state="open"] .task-row');
-	await openSource();
-	expect((find("textarea") as HTMLTextAreaElement).value).toBe("");
-	await page.act(() => window.history.back());
-	await shown("[data-primary] .composer textarea");
-	expect((find("textarea") as HTMLTextAreaElement).value).toBe("home draft");
-	expect(!!find('.switcher[data-state="open"]')).toBe(false);
-});
-
-for (const status of [200, 500])
-	test(`the ${status} empty source list cannot be filled with rooms or rules`, async () => {
-		await boot(
-			`/app/room/${encodeURIComponent(scribe.key)}`,
-			config,
-			1440,
-			(path) =>
-				path === "api/tasks/sources" ? json(empty, status) : undefined,
-		);
-		const rail = await shown(".split-list .task-index");
-		expect(choices(rail).join(" ")).not.toContain(scribe.displayName);
-		expect(
-			!!rail.querySelector(
-				status === 500 ? '[role="alert"]' : '[role="status"]',
-			),
-		).toBe(true);
-	});
+workDrawerCases(fixture);
 
 test("a search pins every page and an obsolete query cannot repaint any result", async () => {
 	const late = Promise.withResolvers<Response>();
@@ -595,7 +538,7 @@ test("Files returns to the exact segment with its draft; a denied read removes i
 	denied = true;
 	await changed();
 	expect(page.container.textContent).not.toContain(reply.text);
-	expect(!!find("textarea")).toBe(false);
+	expect(page.container.querySelectorAll(".task-composer")).toHaveLength(0);
 	denied = false;
 	await page.act(() => navigate("tasks"));
 	await openSource();
@@ -652,7 +595,7 @@ test("archive hits and dismissed children retain the exact parent, not a newer n
 	await clickText(".task-index", "Archived notebook");
 	expect((await shown(".task-content")).textContent).toContain("Archived ink");
 	expect(find(".task-content")?.textContent).toContain("1 file was removed");
-	expect(!!find("textarea")).toBe(false);
+	expect(page.container.querySelectorAll(".task-composer")).toHaveLength(0);
 	expect(posts).toEqual([]);
 });
 

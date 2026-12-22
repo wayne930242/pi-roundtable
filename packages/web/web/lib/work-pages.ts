@@ -322,6 +322,8 @@ export function useWorkPages({
 		archive: archive.pages.flatMap((page) => page.entries),
 		busy: streams.some((s) => s.busy || s.loading),
 		more: streams.some((s) => s.more),
+		/** Some part of the list has not answered yet for this query and grant. */
+		waiting: !denied && (!first || streams.some((s) => s.loading)),
 		failed: streams.some((s) => s.failed),
 		advance: () => {
 			for (const stream of streams) void stream.advance();

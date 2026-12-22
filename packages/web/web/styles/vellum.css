@@ -1,0 +1,126 @@
+/*
+ * The Vellum look: a quiet page in ink blue with one gold, headings in the system serif, and
+ * filled shapes where the other looks draw outlines. The characters are the Camelot drawings.
+ *
+ * Like Camelot it costs nothing at run time: no image, no web font. Each text colour meets 4.5:1
+ * and each accent 3:1 on the surfaces it sits on (web/vellum.test.ts checks the tokens).
+ */
+
+:root[data-look="vellum"] {
+	/* What stands under the page: the bar and the rail. */
+	--desk: light-dark(#d9dde6, #0e1320);
+	--bg: light-dark(#f3f4f7, #121829);
+	--surface: light-dark(#ffffff, #1b2338);
+	--surface-2: light-dark(#e3e7f0, #253050);
+	--surface-3: light-dark(#d5dbe8, #303c60);
+	--raised: light-dark(#ffffff, #1b2338);
+	--border: light-dark(#e2e3e8, #252a3a);
+	--border-strong: light-dark(#c3c9d8, #3d4766);
+	--control-border: light-dark(#7a8396, #7b829a);
+	--scrim: light-dark(rgb(27 37 64 / 0.33), rgb(5 8 16 / 0.6));
+
+	--text: light-dark(#1c2338, #eceadf);
+	--muted: light-dark(#4c566e, #aeb4c7);
+	--on-accent: light-dark(#ffffff, #221a06);
+
+	/* Gold by night, and by day the darker gold that reads on paper. */
+	--accent: light-dark(#755104, #e8bf5c);
+	--accent-strong: light-dark(#5c3f02, #f2d07a);
+	--accent-soft: light-dark(#ede7db, #2c2c2f);
+	--accent-ink: light-dark(#6b4a04, #f0cf7c);
+	--gold: light-dark(#755104, #e8bf5c);
+	--gold-soft: light-dark(#e2e3e8, #252a3a);
+	--gold-wash: light-dark(#ede7db, #2c2c2f);
+
+	--success: light-dark(#17664a, #7fc8a9);
+	--success-soft: light-dark(#dcefe6, #17302b);
+	--warn: light-dark(#764c02, #f0b95b);
+	--warn-soft: light-dark(#f5e8cd, #33291a);
+	--danger: light-dark(#a33125, #f4a197);
+	--danger-soft: light-dark(#f8dfdb, #3a2029);
+	--yolo: light-dark(#8c3f07, #ffa664);
+	--yolo-soft: light-dark(#f7e3d3, #37261f);
+	--long: light-dark(#6237b0, #bfa6f7);
+	--long-soft: light-dark(#ebe3f8, #2a2547);
+
+	--code-bg: light-dark(#ffffff, #0e1320);
+	--code-fg: light-dark(#1c2338, #eceadf);
+	--code-gutter-bg: light-dark(#f3f4f7, #121829);
+	--code-gutter: light-dark(#4c566e, #aeb4c7);
+	--code-selection: light-dark(#d5dbe8, #303c60);
+	--code-active-line: light-dark(#f3f4f7, #1b2338);
+	--code-keyword: light-dark(#755104, #e8bf5c);
+	--code-string: light-dark(#17664a, #7fc8a9);
+	--code-number: light-dark(#8c3f07, #ffa664);
+	--code-comment: light-dark(#4c566e, #aeb4c7);
+	--code-type: light-dark(#6237b0, #bfa6f7);
+	--code-function: light-dark(#1f4a80, #8fb4ff);
+	--code-meta: light-dark(#764c02, #f0b95b);
+
+	--radius: 12px;
+	--radius-lg: 18px;
+	--shadow-1: none;
+
+	--font: -apple-system, "PingFang TC", "Noto Sans TC", system-ui, sans-serif;
+	--font-heading:
+		"Iowan Old Style", "Songti TC", "Noto Serif TC", Georgia, serif;
+}
+
+[data-look="vellum"] :is(h1, h2, h3) {
+	font-family: var(--font-heading);
+	font-weight: 600;
+	letter-spacing: 0.02em;
+}
+
+/* Filled where the other looks outline. */
+[data-look="vellum"] button:not(.icon-button) {
+	min-height: var(--touch);
+}
+
+[data-look="vellum"] button.secondary {
+	border-color: transparent;
+	background: var(--surface-2);
+}
+
+[data-look="vellum"] button.secondary:hover:not(:disabled) {
+	background: var(--surface-3);
+}
+
+[data-look="vellum"] .card {
+	border-color: transparent;
+	border-radius: 15px;
+}
+
+[data-look="vellum"] .sheet {
+	border-color: transparent;
+	background: var(--surface);
+}
+
+[data-look="vellum"] .prompt {
+	border-color: transparent;
+	border-radius: 14px;
+	background: var(--surface);
+}
+
+[data-look="vellum"] .composer-row {
+	border-color: var(--border);
+	border-radius: 24px;
+	background: var(--surface);
+}
+
+[data-look="vellum"] .composer-row:focus-within {
+	border-color: var(--accent);
+	outline: none;
+}
+
+/* The coordinator's own styles load with its page, so these say the page they are on too. */
+:root[data-look="vellum"]
+	.app
+	.message[data-mine]:not([data-pending="failed"])
+	.bubble {
+	border-radius: 18px 18px 5px 18px;
+}
+
+:root[data-look="vellum"] .app .room {
+	background: var(--bg);
+}

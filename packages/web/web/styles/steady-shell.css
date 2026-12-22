@@ -1,0 +1,565 @@
+/*
+ * The steady shell of a task workspace: the switch between the roots, and the pages it keeps
+ * mounted, each in a pane of its own over the same stage. A pane out of view is hidden and not
+ * taken out of the layout, so it keeps its scroll position. Only transform and opacity move.
+ */
+
+.app[data-steady] {
+	--steady-rail: 78px;
+	--steady-column: 372px;
+	--steady-bar: 60px;
+	--steady-ground: var(--desk, var(--surface));
+	--steady-pip: var(--gold, var(--accent));
+	display: block;
+}
+
+.steady-stage {
+	position: absolute;
+	inset: 0;
+	overflow: clip;
+}
+
+.app[data-steady="wide"] .steady-stage {
+	left: calc(var(--steady-rail) + var(--safe-left));
+}
+
+/* ── Panes ─────────────────────────────────────────────────────────────────────────────────────── */
+
+.steady-pane {
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	background: var(--bg);
+}
+
+/* Out of view it stands beside the stage, so a scene that draws only while it is seen rests. */
+.steady-pane:not([data-shown], [data-under], [data-moving]) {
+	visibility: hidden;
+	transform: translate3d(-200%, 0, 0);
+}
+
+.steady-pane[data-under] {
+	z-index: 0;
+}
+
+.steady-pane[data-moving] {
+	z-index: 3;
+	will-change: transform, opacity;
+}
+
+.steady-pane > :is(.room, .task-workspace, .page) {
+	flex: 1;
+	min-height: 0;
+}
+
+.app[data-steady="phone"] .steady-pane:not([data-detail]) {
+	bottom: calc(var(--steady-bar) + 14px + var(--safe-bottom));
+}
+
+.app[data-steady="phone"] .steady-pane[data-detail] {
+	z-index: 8;
+	box-shadow: -24px 0 60px var(--scrim);
+}
+
+.app[data-steady="phone"] .steady-pane[data-detail][data-under] {
+	z-index: 7;
+}
+
+.app[data-steady="phone"] .steady-pane[data-detail][data-moving] {
+	z-index: 9;
+	visibility: visible;
+}
+
+/* The finger moves the page sideways; the browser scrolls it up and down. */
+.app[data-steady="phone"]
+	.steady-pane[data-detail]
+	:is(.room-scroll, .task-content, .steady-body),
+.app[data-steady="phone"] .steady-pane[data-detail] {
+	touch-action: pan-y pinch-zoom;
+}
+
+.app[data-steady="wide"] .steady-pane[data-place="column"] {
+	right: auto;
+	width: var(--steady-column);
+	border-right: 1px solid var(--border);
+}
+
+.app[data-steady="wide"] .steady-pane[data-place="main"] {
+	left: var(--steady-column);
+}
+
+.steady-body {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	overflow-x: hidden;
+	overscroll-behavior: contain;
+}
+
+.steady-body[data-fill] {
+	display: flex;
+	flex-direction: column;
+	overflow: clip;
+}
+
+/* ── The switch between the roots ──────────────────────────────────────────────────────────────── */
+
+.steady-nav {
+	position: absolute;
+	z-index: 5;
+	display: flex;
+	background: var(--steady-ground);
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+.app[data-steady="phone"] .steady-nav {
+	inset: auto 0 0;
+	height: calc(var(--steady-bar) + 14px + var(--safe-bottom));
+	padding: 6px calc(10px + var(--safe-right)) calc(14px + var(--safe-bottom))
+		calc(10px + var(--safe-left));
+}
+
+.app[data-steady="wide"] .steady-nav {
+	inset: 0 auto 0 0;
+	flex-direction: column;
+	gap: 4px;
+	width: calc(var(--steady-rail) + var(--safe-left));
+	padding: calc(16px + var(--safe-top)) 8px calc(16px + var(--safe-bottom))
+		calc(8px + var(--safe-left));
+}
+
+.steady-nav a {
+	position: relative;
+	z-index: 1;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 2px;
+	min-width: 0;
+	border-radius: 14px;
+	color: var(--muted);
+	font-size: 0.75rem;
+	line-height: 1.35;
+	text-decoration: none;
+	transition: color var(--dur-fast);
+}
+
+.app[data-steady="phone"] .steady-nav a {
+	flex: 1 1 0;
+	height: 54px;
+}
+
+.app[data-steady="wide"] .steady-nav a {
+	flex: none;
+	height: 60px;
+}
+
+.app[data-steady="wide"] .steady-nav a[data-end] {
+	margin-top: auto;
+}
+
+.steady-nav a[aria-current],
+.steady-nav a:hover {
+	color: var(--text);
+}
+
+.steady-nav a > span {
+	max-width: 62px;
+	padding-inline: 2px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* The pill holds the icon and the name of the chosen root. */
+.steady-glow {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 68px;
+	height: 54px;
+	border-radius: 14px;
+	background: var(--surface-2);
+}
+
+.steady-glow[data-placed] {
+	transition: transform 260ms var(--ease-out);
+}
+
+.app[data-steady="wide"] .steady-glow {
+	width: 62px;
+	height: 60px;
+}
+
+.steady-pip {
+	position: absolute;
+	top: 2px;
+	left: calc(50% + 7px);
+	min-width: 17px;
+	padding: 0 4px;
+	border-radius: 9px;
+	background: var(--steady-pip);
+	color: var(--on-accent);
+	font-size: 0.6875rem;
+	font-weight: 700;
+	line-height: 17px;
+	text-align: center;
+}
+
+/* While a phone's keyboard is up the bar would stand between it and the box being typed in. */
+@media (pointer: coarse) {
+	.app[data-steady="phone"]:has(
+		.steady-pane[data-shown] :is(textarea, input):focus
+	) {
+		& .steady-nav {
+			visibility: hidden;
+		}
+
+		& .steady-pane:not([data-detail]) {
+			bottom: 0;
+		}
+	}
+}
+
+/* ── Headers ───────────────────────────────────────────────────────────────────────────────────── */
+
+.steady-head,
+[data-steady] .steady-pane .task-index-head {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	min-height: 62px;
+	margin: 0;
+	padding: calc(14px + var(--safe-top)) 20px 8px;
+	background: none;
+}
+
+.steady-head h1,
+[data-steady] .steady-pane .task-index-head h1 {
+	flex: 1;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	background: none;
+	font-size: 1.5625rem;
+	line-height: 1.2;
+}
+
+[data-steady] .steady-pane .task-index-head .task-blank {
+	width: auto;
+	height: auto;
+	min-height: var(--touch);
+	margin: 0;
+	padding: 0 18px;
+	border: 0;
+	border-radius: 12px;
+	background: var(--surface-2);
+	color: var(--text);
+	font-size: var(--text-base);
+}
+
+[data-steady] .steady-pane .room-head {
+	min-height: 62px;
+	padding: calc(10px + var(--safe-top)) 14px 8px;
+	border-bottom: 0;
+	background: none;
+	box-shadow: none;
+	backdrop-filter: none;
+}
+
+[data-steady="wide"] .steady-pane .room-head {
+	padding-inline: 20px;
+}
+
+[data-steady] .steady-pane .room-head::before,
+[data-steady] .steady-pane .room-head::after {
+	display: none;
+}
+
+[data-steady] .steady-pane .room-head .icon-button {
+	flex: none;
+	width: var(--touch);
+	min-width: var(--touch);
+	height: var(--touch);
+	min-height: var(--touch);
+	border: 0;
+	border-radius: 12px;
+	background: transparent;
+	color: var(--muted);
+}
+
+[data-steady] .steady-pane .room-head .icon-button:hover {
+	background: var(--surface);
+	color: var(--text);
+}
+
+[data-steady] .room[data-detail] .room-status {
+	display: block;
+}
+
+[data-steady="wide"] .steady-pane .room-back {
+	display: none;
+}
+
+[data-steady] .topbar[data-work] {
+	padding-top: calc(var(--space-2) + var(--safe-top));
+	background: none;
+	backdrop-filter: none;
+}
+
+/* A page that says its own name says it once. */
+.steady-pane:has(> .steady-body .page h1) > .topbar h1 {
+	display: none;
+}
+
+.entry-switch {
+	flex: 1;
+	min-width: 0;
+}
+
+.entry-switch .work-entries {
+	gap: 4px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+}
+
+.entry-switch .work-entries button {
+	flex: 0 4 auto;
+	min-width: var(--touch);
+	min-height: var(--touch);
+	justify-content: flex-start;
+	gap: 9px;
+	overflow: hidden;
+	padding: 6px 14px 6px 6px;
+	border-radius: 24px;
+	font-size: var(--text-base);
+}
+
+/* The open one keeps its name the longest; the others give way first, down to their picture. */
+.entry-switch .work-entries button[aria-current] {
+	flex-shrink: 1;
+	min-width: 6.5rem;
+	background: var(--surface);
+	color: var(--text);
+}
+
+.entry-switch .work-entries button .av-host {
+	flex: none;
+}
+
+/* A name of any length stays on one line: the whole of it is the button's title. */
+.entry-switch .work-entries .task-clip {
+	min-width: 0;
+	overflow: hidden;
+	text-align: start;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.entry-switch h1 {
+	font-size: 1.0625rem;
+	line-height: 1.3;
+}
+
+.entry-switch .work-entries .work-overflow {
+	padding-left: 14px;
+}
+
+/* ── The mode line and its sheet ───────────────────────────────────────────────────────────────── */
+
+.steady-mode {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 9px;
+	min-height: 32px;
+	margin-top: -4px;
+	padding: 0 20px;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	color: var(--muted);
+	font-size: var(--text-sm);
+	font-weight: 400;
+}
+
+.steady-mode span::before {
+	content: "";
+	display: inline-block;
+	width: 7px;
+	height: 7px;
+	margin-right: 6px;
+	border-radius: 50%;
+	background: var(--yolo);
+	vertical-align: 1px;
+}
+
+.steady-mode span[data-mode="longRunning"]::before {
+	background: var(--long);
+}
+
+.steady-mode small {
+	font-size: inherit;
+}
+
+.steady-modes {
+	margin: 0;
+	padding: 0;
+	overflow: hidden;
+	border-radius: 15px;
+	background: var(--surface-2);
+	list-style: none;
+}
+
+.steady-modes li + li {
+	border-top: 1px solid var(--border);
+}
+
+.steady-modes button {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	width: 100%;
+	min-height: 60px;
+	padding: 10px 15px;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	color: var(--text);
+	text-align: start;
+}
+
+.steady-modes small {
+	display: block;
+	color: var(--muted);
+	font-weight: 400;
+}
+
+.steady-switch {
+	flex: none;
+	color: var(--accent-ink);
+}
+
+/* The hint names the knight, and a long name must not make the empty box taller. */
+[data-steady] .composer textarea::placeholder {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* ── The task column ───────────────────────────────────────────────────────────────────────────── */
+
+[data-steady] .steady-pane .task-index {
+	flex: 1;
+	padding: 0;
+	background: none;
+}
+
+[data-steady] .steady-pane > .work-rail {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+
+[data-steady] .steady-pane .task-index .search-field {
+	min-height: var(--touch);
+	margin: 4px 16px 10px;
+	border: 0;
+	border-radius: 13px;
+	background: var(--surface);
+}
+
+[data-steady] .steady-pane .task-index h2 {
+	margin: 0;
+	padding: 16px 20px 4px;
+	font-size: var(--text-md);
+}
+
+[data-steady] .steady-pane .task-index .task-row {
+	gap: 13px;
+	min-height: 60px;
+	padding: 9px 20px;
+	border-radius: 0;
+	background-image: none;
+}
+
+[data-steady] .steady-pane .task-index .task-row[aria-current] {
+	background-color: var(--surface);
+}
+
+[data-steady] .steady-pane .task-index .work-fold {
+	display: flex;
+	justify-content: space-between;
+	width: 100%;
+	min-height: var(--touch);
+	margin: 6px 0 0;
+	padding: 0 20px;
+}
+
+[data-steady] .steady-pane .task-index .work-filter {
+	margin: 6px 16px;
+}
+
+[data-steady] .steady-pane .task-index .work-scroll {
+	padding-bottom: 20px;
+}
+
+[data-steady] .steady-pane .work-index .waiting-button {
+	width: calc(100% - 32px);
+	margin: 0 16px 6px;
+	min-height: var(--touch);
+}
+
+[data-steady] .task-workspace[data-alone] {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+[data-steady] .task-workspace[data-alone] .task-detail {
+	padding-top: calc(var(--space-2) + var(--safe-top));
+}
+
+/* ── More ──────────────────────────────────────────────────────────────────────────────────────── */
+
+.steady-more {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.steady-more .work-menu {
+	margin: 4px 16px 20px;
+	overflow: hidden;
+	border-radius: 15px;
+	background: var(--surface);
+}
+
+.steady-more .work-menu .menu-item {
+	width: 100%;
+	min-height: 50px;
+	padding: 0 15px;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	text-decoration: none;
+}
+
+.steady-more .work-menu .menu-item:hover {
+	background: var(--surface-2);
+}
+
+.steady-more .work-menu > * + .menu-item,
+.steady-more .work-menu > * + details {
+	border-top: 1px solid var(--border);
+}

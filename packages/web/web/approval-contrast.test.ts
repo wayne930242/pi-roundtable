@@ -11,6 +11,10 @@ const themes = {
 		source("styles/camelot.css"),
 		/:root\[data-look="camelot"\]\s*{([^}]*)}/,
 	),
+	vellum: lightDarkTokens(
+		source("styles/vellum.css"),
+		/:root\[data-look="vellum"\]\s*{([^}]*)}/,
+	),
 };
 
 // Happy DOM has no pointer or light-dark(). Give states equal-specificity
@@ -27,7 +31,7 @@ test.each([
 		"muted",
 	],
 ] as const)(
-	"%s stays legible on focus, press and sticky touch hover in both looks",
+	"%s stays legible on focus, press and sticky touch hover in every look",
 	async (label, markup, ink) => {
 		const page = await openPage();
 		try {

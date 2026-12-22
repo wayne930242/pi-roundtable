@@ -78,6 +78,7 @@ test("the index uses the standing zone and outstanding count, including a real z
 			<WorkIndex
 				pages={{
 					query: "",
+					waiting: false,
 					past: false,
 					visible: () => true,
 					tasks: rows,

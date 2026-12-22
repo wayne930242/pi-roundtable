@@ -194,6 +194,7 @@ export function onMessage(
 	message: RoomMessage,
 	accepted?: string,
 ): RoomsState {
+	const whole = state.focus === roomKey || state.mounted.includes(roomKey);
 	const updated = withRoom(state, roomKey, (room) => {
 		const pending = accepted
 			? room.pending.filter((one) => one.id !== accepted)
@@ -217,10 +218,10 @@ export function onMessage(
 			progress: replies ? NO_PROGRESS : room.progress,
 			pending,
 		};
-		return state.focus === roomKey ? next : trimmed(next);
+		return whole ? next : trimmed(next);
 	});
 	// A room the page left trimmed gives up the cards that stood before what it kept.
-	return state.focus === roomKey ? updated : resolvedPruned(updated);
+	return whole ? updated : resolvedPruned(updated);
 }
 
 /**

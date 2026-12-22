@@ -15,7 +15,7 @@ import {
 	type TaskStatusCardView,
 } from "../src/api-types.ts";
 import { App } from "./app.tsx";
-import { openPage, releaseDom, type TestPage } from "./dom.ts";
+import { inReach, openPage, releaseDom, type TestPage } from "./dom.ts";
 import { api } from "./lib/api.ts";
 import { store } from "./lib/app-store.ts";
 import { tapFrame } from "./lib/frame-taps.ts";
@@ -120,6 +120,7 @@ beforeAll(async () => {
 	await Promise.all([
 		loadKit(),
 		import("./pages/room.tsx"),
+		import("./pages/task-board.tsx"),
 		import("./components/host-ui.tsx"),
 		import("./components/room-menu.tsx"),
 	]);
@@ -199,7 +200,7 @@ test("the workspace room menu contains only contextual controls, not a duplicate
 	await boot();
 	expect(store.getState().focus).toBe(guide.key);
 	expect(window.location.pathname).toBe("/app/");
-	expect(!!find(".split-list")).toBe(true);
+	expect(!!find('.steady-pane[data-pane="tasks"]')).toBe(true);
 	expect(!!find(".chat-list, .room-list, .rail, .tabbar, .topbar")).toBe(false);
 	expect(find(".room-head h1")?.textContent).toBe("Current guide");
 	expect(find(".room-head svg")).not.toBeNull();
@@ -252,22 +253,25 @@ test("no opt-in, non-owner, missing coordinator, a stale room_viewed, or a group
 
 test("malformed deep links are not bare entries and a missing coordinator falls back to the chosen list, even with another pane first", async () => {
 	await boot("/app/room/%");
-	expect(Boolean(find("[data-primary]"))).toBe(false);
-	expect(requests).toHaveLength(0);
+	expect(Boolean(inReach(document, "[data-primary]"))).toBe(false);
 	await page.render(null);
 	rooms = [other];
+	requests.length = 0;
 	await boot("/app/", { ...config, panes: ["schedules", "rooms"] });
 	expect(find(".room-list")).not.toBeNull();
+	expect(requests).toHaveLength(0);
 });
 
-test("deep links keep the ordinary room even for this coordinator; listing loss removes the primary view", async () => {
+test("a deep link to the coordinator is its conversation; listing loss removes it", async () => {
 	await boot(`/app/room/${encodeURIComponent(guide.key)}`);
 	expect(find(".room-head")).not.toBeNull();
-	expect(find(".room-back")).not.toBeNull();
-	await changed();
-	expect(requests).toHaveLength(0);
+	expect(find(".entry-switch [aria-current]")).not.toBeNull();
+	expect(find(".room-back")).toBeNull();
+	const composer = find(".composer textarea");
+	expect(requests).toHaveLength(1);
 	await page.act(() => navigate(""));
 	await settle();
+	expect(find(".composer textarea") === composer).toBe(true);
 	expect(requests).toHaveLength(1);
 	await page.act(() =>
 		store.dispatch({ type: "rooms_loaded", rooms: [other] }),

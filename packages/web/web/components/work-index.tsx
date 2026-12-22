@@ -1,189 +1,22 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import type { StandingRequestView, WorkSchedule } from "../../src/api-types.ts";
+import type { StandingRequestView } from "../../src/api-types.ts";
 import { useSelector } from "../lib/app-store.ts";
 import { useConfig } from "../lib/config.ts";
-import { clock, dayKey, dayLabel, today, when } from "../lib/format.ts";
-import { listPreview } from "../lib/list-preview.ts";
 import { plural, translate as t } from "../lib/messages.ts";
+import { useInView } from "../lib/pane.ts";
 import { listedEntries } from "../lib/primary-chat.ts";
-import {
-	keyForTask,
-	matchesTarget,
-	stateLabel,
-	type TaskView,
-} from "../lib/task-view.ts";
+import { keyForTask, matchesTarget, type TaskView } from "../lib/task-view.ts";
 import type { WorkPages } from "../lib/work-pages.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
-import { schedulesOf, segmentKey } from "../lib/work-segment.ts";
+import { segmentKey } from "../lib/work-segment.ts";
 import { type WorkRow, workTree } from "../lib/work-tree.ts";
-import { describeRecurrence, ScheduleToggle } from "../pages/schedules.tsx";
 import { Icon } from "./icons.tsx";
 import { SearchField } from "./search-field.tsx";
 import { TaskPortrait } from "./task-index.tsx";
 import { WaitingButton } from "./waiting-button.tsx";
 import { WorkEntries } from "./work-entries.tsx";
+import { mark, rowLabel, ScheduleList } from "./work-label.tsx";
 import { type LeaveIndex, WorkFooter } from "./work-menu.tsx";
-
-export function scheduleSummary(schedules: WorkSchedule[], zone: string) {
-	const next = schedules
-		.map((s) => s.nextRun)
-		.filter(Boolean)
-		.sort()[0];
-	return [
-		plural(schedules.length, "{count} schedule", "{count} schedules"),
-		next
-			? t("next {when}", { when: when(next, zone) })
-			: schedules.length && t("Paused"),
-	]
-		.filter(Boolean)
-		.join(" · ");
-}
-export function ScheduleList({
-	schedules,
-	refresh,
-}: {
-	schedules: WorkSchedule[];
-	refresh?: () => void;
-}) {
-	const { timeZone } = useConfig();
-	return (
-		<ul className="work-reports">
-			{schedules.map((s) => (
-				<li key={s.id}>
-					<span>{describeRecurrence(s.recurrence)}</span>
-					<strong>{s.title}</strong>
-					<time dateTime={s.nextRun ?? undefined}>
-						{s.nextRun
-							? t("next {when}", { when: when(s.nextRun, timeZone) })
-							: t("Paused")}
-					</time>
-					{refresh && <ScheduleToggle schedule={s} refresh={refresh} />}
-				</li>
-			))}
-		</ul>
-	);
-}
-
-function mark(text: string, query: string) {
-	const at = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1;
-	return at < 0 ? (
-		text
-	) : (
-		<>
-			{text.slice(0, at)}
-			<mark>{text.slice(at, at + query.length)}</mark>
-			{text.slice(at + query.length)}
-		</>
-	);
-}
-function pendingLabel(id: string, requests?: StandingRequestView[]) {
-	if (!requests?.length || requests[0]?.taskId !== id)
-		return t("Standing request pending");
-	return requests.some((row) => row.review)
-		? t("Standing request pending · Your decision")
-		: t("Standing request pending · Awaiting review");
-}
-function label(
-	row: WorkRow,
-	query: string,
-	phone: boolean,
-	zone: string,
-	requests?: StandingRequestView[],
-) {
-	if (row.kind === "task") {
-		const { task, title, state, current } = row.view;
-		if (row.standing && task.status === "open") {
-			const { nextRun, standingSummary: summary } = row.standing;
-			const next =
-				nextRun === null
-					? t("No next run")
-					: nextRun && Number.isFinite(Date.parse(nextRun))
-						? t("next {when}", {
-								when: when(nextRun, summary?.timeZone ?? zone),
-							})
-						: t("Standing task");
-			return {
-				title,
-				agent: task.assignee,
-				state: summary
-					? [
-							plural(
-								summary.scheduleCount,
-								"{count} schedule",
-								"{count} schedules",
-							),
-							next,
-							t("To-dos: {count}", { count: summary.outstandingCount }),
-						].join(" · ")
-					: next,
-				note: task.assignee?.name || "",
-				date: task.updated,
-				tone: "regular",
-			};
-		}
-		const preview =
-			current[0]?.preview || task.progress || task.description || task.handoff;
-		const hit =
-			query &&
-			[preview, task.description, task.handoff, task.progress].find((text) =>
-				text?.toLowerCase().includes(query.toLowerCase()),
-			);
-		return {
-			title,
-			agent: task.assignee,
-			state: task.standingPending
-				? pendingLabel(task.id, requests)
-				: stateLabel(state),
-			note:
-				listPreview(hit || (phone && preview) || "") ||
-				task.assignee?.name ||
-				"",
-			date: task.updated,
-			tone: task.standingPending ? "waiting" : state,
-		};
-	}
-	const { entry } = row;
-	const title = entry.displayName || entry.name;
-	const agent = { name: entry.name };
-	if (row.kind === "receiver")
-		return {
-			title,
-			agent,
-			state: t("Scheduled work"),
-			note: scheduleSummary(row.entry.schedules, zone),
-			tone: "regular",
-			date: "",
-		};
-	const live = row.kind === "room" ? row.entry : undefined;
-	const schedules = live ? schedulesOf(live) : [];
-	const state = !live
-		? t("Archived")
-		: live.dismissed
-			? t("Dismissed")
-			: live.kind === "thread"
-				? t("Thread · read-only")
-				: !live.current
-					? t("Earlier conversation")
-					: schedules.length
-						? scheduleSummary(schedules, zone)
-						: live.kind === "group"
-							? t("Group")
-							: live.helper
-								? t("Temp knight")
-								: t("Conversation");
-	const date =
-		dayKey(row.at, zone) === today(zone)
-			? clock(row.at, zone)
-			: dayLabel(row.at, Date.now(), zone);
-	const note = [
-		live?.folder?.name,
-		live?.hidden && t("Hidden"),
-		listPreview(row.entry.preview),
-	]
-		.filter(Boolean)
-		.join(" · ");
-	return { title, agent, state, note, date, tone: row.group };
-}
 
 interface Props {
 	pages: WorkPages;
@@ -198,6 +31,27 @@ interface Props {
 	home(): void;
 	create(): void;
 	retry(): void;
+	/** The shell keeps this list mounted, and has its own way to the entries and everything else. */
+	steady?: boolean;
+}
+
+/**
+ * The rows once every part of the list has answered, and until the next complete answer the rows
+ * that were there. The tasks, the conversations and the entries each arrive alone, and a list drawn
+ * from the first of them shows rows that the next one takes away again.
+ */
+function useSettledRows(tree: WorkRow[], pages: WorkPages, steady: boolean) {
+	const listed = useSelector((state) => state.listed);
+	const revocations = useWorkVisit()?.memory.board.revocations;
+	const held = useRef<{ rows: WorkRow[]; revocations: typeof revocations }>(
+		undefined,
+	);
+	if (!steady) return tree;
+	if (!pages.waiting && listed) held.current = { rows: tree, revocations };
+	// A refusal since then may have been for any of them.
+	return held.current?.revocations === revocations
+		? (held.current?.rows ?? [])
+		: [];
 }
 export function WorkIndex({
 	pages,
@@ -212,6 +66,7 @@ export function WorkIndex({
 	home,
 	create,
 	retry,
+	steady = false,
 }: Props) {
 	const { timeZone, app } = useConfig();
 	const visit = useWorkVisit();
@@ -222,17 +77,27 @@ export function WorkIndex({
 	const index = useRef<HTMLDivElement>(null);
 	const [folds, setFolds] = useState(() => memory?.folds ?? new Set<string>());
 	const query = pages.query.trim();
-	const roots = workTree(pages, views, entries.length > 0);
+	const tree = workTree(pages, views, entries.length > 0);
+	const roots = useSettledRows(tree, pages, steady);
 	const heading = {
 		active: t("In progress"),
 		deferred: t("Set aside"),
 		regular: t("Standing tasks"),
 		past: t("Past and archived"),
 	};
+	useInView(() => {
+		if (!steady) return undefined;
+		if (pages.failed) retry();
+		if (memory?.search) {
+			memory.search = false;
+			index.current?.querySelector("input")?.focus();
+		}
+		return undefined;
+	}, "index");
 	const ready = useRef(false);
 	// A detail can remain open while its parent listing loses access. Check
 	// again when the viewer returns to that index, not on every failed read.
-	const retryOnMount = useRef(pages.failed ? retry : undefined);
+	const retryOnMount = useRef(pages.failed && !steady ? retry : undefined);
 	useLayoutEffect(() => {
 		retryOnMount.current?.();
 		retryOnMount.current = undefined;
@@ -285,7 +150,7 @@ export function WorkIndex({
 	}
 	function render(row: WorkRow) {
 		const { key, branches, records } = row;
-		const item = label(row, query, phone, timeZone, requests);
+		const item = rowLabel(row, query, phone, timeZone, requests);
 		const active = currentRoom
 			? row.kind === "room" &&
 				row.entry.room === currentRoom &&
@@ -387,7 +252,7 @@ export function WorkIndex({
 			aria-label={t("Task board")}
 		>
 			<div className="work-scroll" ref={index}>
-				{quick && (
+				{quick && !steady && (
 					<WorkEntries
 						entries={entries}
 						current={currentRoom}
@@ -396,13 +261,13 @@ export function WorkIndex({
 					/>
 				)}
 				<div className="task-index-head">
-					{!entries.some((entry) => entry.coordinator) && (
+					{!steady && !entries.some((entry) => entry.coordinator) && (
 						<button className="task-return" type="button" onClick={home}>
 							<Icon name="back" size={18} />
 							<span className="task-clip">{mainLabel}</span>
 						</button>
 					)}
-					<h1>{t("Task board")}</h1>
+					<h1>{steady ? t("Tasks") : t("Task board")}</h1>
 					<button
 						className="task-blank"
 						type="button"
@@ -410,7 +275,7 @@ export function WorkIndex({
 						onClick={create}
 					>
 						<Icon name="plus" size={phone ? 22 : 18} />
-						{(!phone || !!entries.length) && t("New task")}
+						{(!phone || steady || !!entries.length) && t("New task")}
 					</button>
 				</div>
 				<SearchField
@@ -440,7 +305,7 @@ export function WorkIndex({
 				)}
 				{!roots.length && !pages.failed && (
 					<p role="status">
-						{pages.busy
+						{pages.busy || (steady && pages.waiting)
 							? t("Loading…")
 							: query
 								? t("No matching tasks.")
@@ -492,7 +357,7 @@ export function WorkIndex({
 					</button>
 				)}
 			</div>
-			{quick && <WorkFooter leave={leave} />}
+			{quick && !steady && <WorkFooter leave={leave} />}
 		</nav>
 	);
 }

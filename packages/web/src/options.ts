@@ -17,6 +17,7 @@ import {
 	type ResolvedOptions,
 	type WebConsoleOptions,
 } from "./options-types.ts";
+import { PAGE_LOOKS } from "./page-colors.ts";
 
 export * from "./options-types.ts";
 
@@ -197,8 +198,8 @@ export function resolveOptions(options: WebConsoleOptions): ResolvedOptions {
 			"ownerId is empty. Leave it out: the console finds each visitor's principal, and a verifier that reports no actor speaks for the primary owner",
 		);
 	const look = options.appearance?.look ?? "modern";
-	if (look !== "modern" && look !== "camelot")
-		fail("appearance.look must be modern or camelot");
+	if (!PAGE_LOOKS.includes(look))
+		fail("appearance.look must be modern, camelot or vellum");
 	const {
 		openCoordinator = false,
 		legacyNavigation = false,
