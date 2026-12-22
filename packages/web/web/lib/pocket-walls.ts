@@ -201,13 +201,14 @@ export class PocketWalls {
 	/** Reads the walls that could not be read; a search is the person's to ask for again. */
 	retry(): void {
 		for (const { state, view, order } of [...this.#listings.values()])
-			if (state === "failed" && order === this.#order && !view.q)
+			if (state === "failed" && order === this.#order && !view.q?.trim())
 				this.load(view);
 	}
-	/** Reads the first wall again, where it was read. Those of another order are read when they are next shown. */
+	/** Reads both walls again where they were read. Other orders wait until they are next shown. */
 	again(): void {
-		for (const [key, { order }] of this.#listings)
+		for (const [key, { order, view }] of this.#listings) {
 			if (order !== this.#order) this.#listings.delete(key);
-		if (this.#listings.has(listed({}, this.#order))) this.load();
+			else if (!view.q?.trim()) this.load(view);
+		}
 	}
 }

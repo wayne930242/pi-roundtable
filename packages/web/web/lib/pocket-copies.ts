@@ -1,4 +1,4 @@
-import { keyOf, keysOf, local, loginsEnded } from "./pocket-device.ts";
+import { keyOf, keysOf, local, noteLogin } from "./pocket-device.ts";
 
 /**
  * What one page keeps on the device under a name, such as a note's id. Two pages can keep something
@@ -10,14 +10,17 @@ import { keyOf, keysOf, local, loginsEnded } from "./pocket-device.ts";
 export class DeviceCopies<T> {
 	/** What this page last read or wrote under a name, by the key it is at. */
 	readonly #seen = new Map<string, Map<string, string>>();
-	readonly #login = loginsEnded();
+	readonly #active: ReturnType<typeof noteLogin>;
 	constructor(
 		private readonly owner: string,
 		private readonly storage = local(),
-	) {}
+	) {
+		this.#active = noteLogin(owner, storage);
+	}
 
 	/** The names something is kept under, whichever page wrote it. */
 	names(): string[] {
+		if (!this.#active()) return [];
 		const own = keyOf(this.owner);
 		const names = (this.storage ? keysOf(this.storage) : []).flatMap((key) =>
 			key.startsWith(own) ? (key.slice(own.length).split(":", 1)[0] ?? []) : [],
@@ -31,7 +34,7 @@ export class DeviceCopies<T> {
 		const plain = keyOf(this.owner, name);
 		const seen = this.#seen.get(name) ?? new Map<string, string>();
 		this.#seen.set(name, seen);
-		if (!storage) return [];
+		if (!storage || !this.#active()) return [];
 		return keysOf(storage)
 			.filter((key) => key === plain || key.startsWith(`${plain}:`))
 			.sort()
@@ -58,6 +61,8 @@ export class DeviceCopies<T> {
 
 	/** Whether another page wrote to, or dropped, some of what this page stood for: it stands for none of it then. */
 	lost(name: string): boolean {
+		// A logout is no choice about the words still on screen.
+		if (!this.#active()) return false;
 		const whole = this.#own(name).length === (this.#seen.get(name)?.size ?? 0);
 		if (!whole) this.#seen.delete(name);
 		return !whole;
@@ -66,7 +71,7 @@ export class DeviceCopies<T> {
 	/** Keeps a copy in the place of what this page stands for; false when the device has no room for it. */
 	keep(name: string, copy: T): boolean {
 		const { storage } = this;
-		if (!storage || this.#login !== loginsEnded()) return false;
+		if (!storage || !this.#active(true)) return false;
 		const text = JSON.stringify(copy);
 		const plain = keyOf(this.owner, name);
 		const [
@@ -81,6 +86,10 @@ export class DeviceCopies<T> {
 		} catch {
 			return false;
 		}
+		if (!this.#active()) {
+			if (storage.getItem(key) === text) storage.removeItem(key);
+			return false;
+		}
 		// Only once their words are safe in the one above.
 		for (const old of rest) storage.removeItem(old);
 		this.#seen.set(name, new Map([[key, text]]));
@@ -89,6 +98,7 @@ export class DeviceCopies<T> {
 
 	/** Drops what this page stands for: the server has it all. */
 	drop(name: string): void {
+		if (!this.#active()) return;
 		for (const key of this.#own(name)) this.storage?.removeItem(key);
 		this.#seen.delete(name);
 	}

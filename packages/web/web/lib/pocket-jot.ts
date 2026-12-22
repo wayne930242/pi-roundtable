@@ -10,6 +10,8 @@ export const JOT = "jot";
  */
 export class Jot {
 	text: string;
+	/** False once the device had no room for the words that stand here. */
+	kept = true;
 	/** What this page left on the device, or found there. */
 	#left: string;
 	readonly #device: DeviceCopies<string>;
@@ -23,32 +25,44 @@ export class Jot {
 	}
 
 	/** What other pages left, each text once. */
-	#found(): string {
-		return [...new Set(this.#device.read(JOT))].join("\n");
+	#found(except?: string): string {
+		const texts = new Set(this.#device.read(JOT));
+		if (except !== undefined) texts.delete(except);
+		return [...texts].join("\n");
 	}
 
 	/** The page goes out of view. */
 	leave(): void {
-		if (!this.text.trim()) this.#device.drop(JOT);
-		else if (this.#device.keep(JOT, this.text)) this.#left = this.text;
+		this.back();
+		const empty = !this.text.trim();
+		if (empty) this.#device.drop(JOT);
+		const kept = empty || this.#device.keep(JOT, this.text);
+		if (kept) this.#left = this.text;
+		if (kept !== this.kept) {
+			this.kept = kept;
+			this.changed();
+		}
 	}
 
 	/** The page is in view again. Another one may have used what this one left, or written on. */
 	back(): void {
 		if (this.text !== this.#left || !this.#device.lost(JOT)) return;
 		this.text = this.#left = this.#found();
+		this.kept = true;
 		this.changed();
 	}
 
 	/** Takes in what other pages left, for a login that ends takes it off the device. */
 	gather(): void {
-		const more = this.#found();
+		this.back();
+		const more = this.#found(this.text);
 		if (more) this.text = this.text.trim() ? `${this.text}\n${more}` : more;
 	}
 
 	/** The words are a note now. */
 	clear(): void {
 		this.text = this.#left = "";
+		this.kept = true;
 		this.#device.drop(JOT);
 		this.changed();
 	}

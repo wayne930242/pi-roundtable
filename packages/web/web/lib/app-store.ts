@@ -1,6 +1,6 @@
 import { useRef, useSyncExternalStore } from "react";
 import { ApprovalClient } from "./approval-client.ts";
-import { forgetNotes } from "./pocket-device.ts";
+import { signInForNotes } from "./pocket-device.ts";
 import { type Action, initialState, type RoomsState, reduce } from "./rooms.ts";
 
 /** The owner app's state, one for the page. Pages read it through `useSelector`. */
@@ -23,7 +23,7 @@ class Store {
 
 	dispatch = (action: Action): void => {
 		// What another login left of its notebook goes before any part of the page hears who signed in.
-		if (action.type === "ready") forgetNotes(action.principal);
+		if (action.type === "ready") signInForNotes(action.principal);
 		const previous = this.#state;
 		const next = reduce(previous, action);
 		this.#state = next;

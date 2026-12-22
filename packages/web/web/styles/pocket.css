@@ -373,6 +373,18 @@
 	line-height: 1.5;
 }
 
+.pocket-quick:has(.pocket-jot-warning) {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.pocket-jot-warning {
+	grid-column: 1 / -1;
+	padding: 0 12px 8px 0;
+	color: var(--danger);
+	font-size: var(--text-sm);
+}
+
 .pocket-quick .icon-button {
 	flex: none;
 	border: 0;
