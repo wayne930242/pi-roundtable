@@ -265,6 +265,10 @@
 	font-size: var(--text-base);
 }
 
+[data-steady] .steady-pane .task-index-head .task-blank:hover {
+	background: color-mix(in srgb, var(--text) 8%, var(--surface-2));
+}
+
 [data-steady] .steady-pane .room-head {
 	min-height: 62px;
 	padding: calc(10px + var(--safe-top)) 14px 8px;
@@ -386,6 +390,11 @@
 	color: var(--muted);
 	font-size: var(--text-sm);
 	font-weight: 400;
+}
+
+.steady-mode:hover:not(:disabled) {
+	background: none;
+	color: var(--text);
 }
 
 .steady-mode span::before {

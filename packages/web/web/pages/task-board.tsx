@@ -39,9 +39,9 @@ import { HandoffContext } from "../lib/work-handoff.ts";
 import { useWorkPages } from "../lib/work-pages.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import { segmentKey, segmentLink } from "../lib/work-segment.ts";
+import { installWorkStyle } from "../lib/work-style.ts";
 import css from "../styles/task-board.css" with { type: "text" };
 import handoffCss from "../styles/work-handoff.css" with { type: "text" };
-import workCss from "../styles/work-index.css" with { type: "text" };
 import { TaskWorkspace } from "./task-workspace.tsx";
 
 interface BoardProps {
@@ -82,7 +82,7 @@ function OwnerBoard({
 }: BoardProps & { owner: string }) {
 	installStyle("task-board", css);
 	installTaskWorkspaceStyle();
-	installStyle("work-index", workCss);
+	installWorkStyle();
 	installStyle("work-handoff", handoffCss);
 	const phone = useMedia("(max-width: 1023px)");
 	const config = useConfig();
