@@ -208,6 +208,8 @@ const CJK_FILES = [
  * come from a library (addresses, credentials, names) run over them.
  */
 const BUILT_DIRECTORIES = ["packages/web/dist/"];
+/** The content hash the bundler puts in a built file's name; other built files and the precache list repeat it. */
+const HASHED = /-([a-z0-9]{8})\.[a-z0-9]+$/;
 
 // pi-lens-ignore: high-complexity — one flat list of the documentation and private address ranges a public tree may name
 function allowedIp(ip: string): boolean {
@@ -241,14 +243,22 @@ export function scanTree(
 ): Finding[] {
 	const root = resolve(dir);
 	const findings: Finding[] = [];
-	for (const path of tree(root)) {
-		const file = relative(root, path).split(sep).join("/");
+	const files = tree(root).map((path) => ({
+		path,
+		file: relative(root, path).split(sep).join("/"),
+	}));
+	const isBuilt = (file: string) =>
+		BUILT_DIRECTORIES.some((directory) => file.startsWith(directory));
+	const hashes = new Set(
+		files.flatMap(({ file }) =>
+			isBuilt(file) ? (HASHED.exec(file)?.[1] ?? []) : [],
+		),
+	);
+	for (const { path, file } of files) {
 		const bytes = readFileSync(path);
 		if (bytes.includes(0)) continue;
 		const lines = bytes.toString("utf8").split("\n");
-		const built = BUILT_DIRECTORIES.some((directory) =>
-			file.startsWith(directory),
-		);
+		const built = isBuilt(file);
 		for (const [index, line] of lines.entries()) {
 			const add = (kind: FindingKind, text: string) =>
 				findings.push({
@@ -269,9 +279,14 @@ export function scanTree(
 			for (const pattern of CREDENTIALS)
 				for (const match of line.matchAll(pattern))
 					if (match[0]) add("credential", match[0]);
+			const words = built
+				? line.replace(/\b[a-z0-9]{8}\b/g, (word) =>
+						hashes.has(word) ? "" : word,
+					)
+				: line;
 			for (const match of [
-				...line.matchAll(NAMES),
-				...line.matchAll(CAMEL_NAMES),
+				...words.matchAll(NAMES),
+				...words.matchAll(CAMEL_NAMES),
 			])
 				if (
 					match[0] &&

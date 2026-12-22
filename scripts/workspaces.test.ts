@@ -165,6 +165,38 @@ test("built web bundles skip the Chinese and snowflake checks, but not credentia
 	}
 });
 
+test("the content hash in a built file's name is no name, but the same letters elsewhere are", () => {
+	const dir = mkdtempSync(resolve(tmpdir(), "roundtable-scan-"));
+	// Built at run time, so this file does not trip the scan it tests.
+	const name = ["j", "ev"].join("");
+	const dist = resolve(dir, "packages/web/dist");
+	try {
+		mkdirSync(dist, { recursive: true });
+		writeFileSync(resolve(dist, `chunk-index-${name}dzd05.js`), "");
+		writeFileSync(
+			resolve(dist, "index.js"),
+			`import"./chunk-index-${name}dzd05.js";const list=["${name}dzd05"];\n`,
+		);
+		expect(scanTree(dir)).toEqual([]);
+		writeFileSync(
+			resolve(dist, "leak.js"),
+			`const a="${name}",b="${name}dzd06";\n`,
+		);
+		writeFileSync(resolve(dir, "source.ts"), `const a="${name}dzd05";\n`);
+		expect(
+			scanTree(dir)
+				.map(({ file, kind }) => `${file} ${kind}`)
+				.sort(),
+		).toEqual([
+			"packages/web/dist/leak.js name",
+			"packages/web/dist/leak.js name",
+			"source.ts name",
+		]);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("the whole tree passes the public scan CI runs", () => {
 	expect(trackedFindings()).toEqual([]);
 });
