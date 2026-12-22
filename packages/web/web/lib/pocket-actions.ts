@@ -30,6 +30,9 @@ export function paperName(color: PaperColor): string {
 export function noteJot(book: PocketBook): string | undefined {
 	const { text } = book.jot;
 	if (!text.trim()) return undefined;
+	// A page beside this one may have used the thought. Never send a replacement the person has not seen.
+	book.jot.back();
+	if (book.jot.text !== text) return undefined;
 	const id = book.add(text, {
 		color:
 			PAPERS.filter((one) => one !== "rose")[book.papers().length % 4] ??

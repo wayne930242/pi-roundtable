@@ -353,6 +353,11 @@ function Quick({ book, added }: { book: PocketBook; added(id: string): void }) {
 			>
 				<Icon name="plus" />
 			</button>
+			{ready && !book.jot.kept ? (
+				<span role="status" className="pocket-jot-warning">
+					{t("Not sent, and lost if you close the page")}
+				</span>
+			) : null}
 		</form>
 	);
 }

@@ -30,15 +30,47 @@ export function onLogout(next: Leave): () => void {
 export const notesMayGo = async (): Promise<boolean> =>
 	(await leave?.()) ?? true;
 
+const LOGIN = "rt-pocket-login:";
+const loginKey = (owner: string) => `${LOGIN}${encodeURIComponent(owner)}`;
 let ended = 0;
-/** Counts the logins that ended while the page was open: a page still open keeps nothing after that. */
-export const loginsEnded = (): number => ended;
+let login: { storage: Storage; mark: string | null } | undefined;
+
+/** The pages of this login share a mark. Removing it needs no room, even on a full device. */
+export function signInForNotes(owner: string, storage = local()): void {
+	forgetNotes(owner, storage);
+	if (!storage) return;
+	const key = loginKey(owner);
+	login = { storage, mark: storage.getItem(key) };
+	if (login.mark !== null) return;
+	try {
+		storage.setItem(key, crypto.randomUUID());
+		login.mark = storage.getItem(key);
+	} catch {
+		// A full device still has words to read but no safe place to write.
+	}
+}
+
+/** A page can outlive a logout in another tab, even until the same person signs in again. */
+export function noteLogin(owner: string, storage: Storage | undefined) {
+	const here = ended;
+	const key = loginKey(owner);
+	const page = login && login.storage === storage ? login : undefined;
+	const mark = page ? page.mark : storage?.getItem(key);
+	return (writing = false) =>
+		here === ended &&
+		!(writing && page && mark === null) &&
+		mark === storage?.getItem(key);
+}
 
 /** Drops every copy that is not `except`'s, at each sign-in; without one the login is over, and all of them go. */
 export function forgetNotes(except?: string, storage = local()): void {
 	if (except === undefined) ended += 1;
 	if (!storage) return;
 	const own = except === undefined ? undefined : keyOf(except);
+	const current = except === undefined ? undefined : loginKey(except);
+	// Close the other pages' way back to the device before clearing what they left.
+	for (const key of keysOf(storage))
+		if (key.startsWith(LOGIN) && key !== current) storage.removeItem(key);
 	for (const key of keysOf(storage))
 		if (key.startsWith(PREFIX) && !(own && key.startsWith(own)))
 			storage.removeItem(key);

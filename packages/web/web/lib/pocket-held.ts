@@ -37,6 +37,15 @@ export const sameWords = (a: Words, b: Words): boolean =>
 	a.color === b.color &&
 	a.pinned === b.pinned;
 
+/** A note just as the server has it. */
+export const received = (note: PocketNote): Held => ({
+	id: note.id,
+	at: note.updatedAt,
+	words: wordsOf(note),
+	archived: note.archivedAt !== null,
+	base: note,
+});
+
 /** The newest note of the server this device has read. */
 export const known = (held: Held): PocketNote | undefined =>
 	held.theirs ?? held.base;
@@ -87,6 +96,7 @@ export function arrive(
 	held: Held,
 	note: PocketNote,
 	composing = false,
+	earlier = false,
 ): boolean {
 	const last = known(held);
 	if (last && note.version <= last.version) {
@@ -100,7 +110,7 @@ export function arrive(
 	const { words, sent } = held;
 	const from = held.base ?? sent;
 	const merged =
-		sent && sameWords(sent, note)
+		earlier || (sent && sameWords(sent, note))
 			? words
 			: from
 				? mergeWords(from, words, note)
