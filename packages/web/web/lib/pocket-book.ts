@@ -8,16 +8,10 @@ import type {
 import type { PocketOrder } from "../../src/pocket/order.ts";
 import { ApiFailure } from "./api.ts";
 import { translate as t } from "./messages.ts";
-import { DeviceCopies } from "./pocket-copies.ts";
-import {
-	arrive,
-	type Held,
-	nextStep,
-	pending,
-	wordsOf,
-} from "./pocket-held.ts";
-import { beside, chosen, together } from "./pocket-join.ts";
-import { JOT, Jot } from "./pocket-jot.ts";
+import { PocketDrafts } from "./pocket-drafts.ts";
+import { nextStep, pending, received } from "./pocket-held.ts";
+import { beside, chosen } from "./pocket-join.ts";
+import { Jot } from "./pocket-jot.ts";
 import type { Words } from "./pocket-merge.ts";
 import { keepOrder, orderOf } from "./pocket-order.ts";
 import {
@@ -37,7 +31,7 @@ import {
 import { PocketWalls } from "./pocket-walls.ts";
 
 // The notebook of one login: what the page shows is what the person wrote, at once, and the server
-// follows. Whatever the server is not known to have is also kept on the device (`pocket-copies.ts`);
+// follows. Whatever the server is not known to have is also kept on the device (`pocket-drafts.ts`);
 // what each side has, and which request comes next, is `pocket-held.ts`; what a view draws of it is
 // `pocket-paper.ts`, and how far the server's notes were read is `pocket-walls.ts`.
 
@@ -50,7 +44,7 @@ export class PocketBook {
 	revision = 0;
 	/** What is typed and not a note yet. */
 	readonly jot: Jot;
-	readonly #device: DeviceCopies<Held>;
+	readonly #drafts: PocketDrafts;
 	/** Its requests, in the name of the notebook's login. */
 	readonly server: PocketServer;
 	readonly #entries = new Map<string, Entry>();
@@ -74,7 +68,7 @@ export class PocketBook {
 		this.#quiet = options.quiet ?? 500;
 		this.#retry = options.retry ?? 3000;
 		this.#delay = this.#retry;
-		this.#device = new DeviceCopies(options.owner, options.storage);
+		this.#drafts = new PocketDrafts(options.owner, options.storage);
 		this.jot = new Jot(options.owner, options.storage, () => this.#changed());
 		this.server = new PocketServer(options.owner);
 		this.#storage = options.storage;
@@ -91,11 +85,10 @@ export class PocketBook {
 			},
 			order,
 		);
-		for (const id of this.#copied()) {
-			const held = together(this.#device.read(id));
-			if (!held) continue;
-			this.#entries.set(id, { ...entry(held), own: true, failed: true });
-			if (!pending(held)) this.#device.drop(id);
+		for (const id of this.#drafts.names()) {
+			const held = this.#drafts.read(id);
+			if (held)
+				this.#entries.set(id, { ...entry(held), own: true, failed: true });
 		}
 	}
 
@@ -192,7 +185,7 @@ export class PocketBook {
 		found.composing = false;
 		const { later } = found;
 		found.later = undefined;
-		if (later) arrive(found.held, later);
+		if (later) this.#drafts.take(found, later);
 		if (pending(found.held)) this.#touched(found, false);
 		else this.#settled(found);
 	}
@@ -261,16 +254,12 @@ export class PocketBook {
 		this.#changed(found);
 	}
 
-	/** The notes this device holds a copy of, whichever page wrote it. */
-	#copied(): string[] {
-		return this.#device.names().filter((name) => name !== JOT);
-	}
 	/** How many notes the server is not known to have, those another page of this device keeps included. */
 	unsent(): number {
 		const waiting = [...this.#entries.values()]
 			.filter((one) => pending(one.held))
 			.map((one) => one.held.id);
-		return new Set([...waiting, ...this.#copied()]).size;
+		return new Set([...waiting, ...this.#drafts.names()]).size;
 	}
 	/** Whether something is on its way to the server now. */
 	get sending(): boolean {
@@ -365,7 +354,7 @@ export class PocketBook {
 	/** Something was written here. */
 	#touched(one: Entry, now: boolean) {
 		one.own = true;
-		this.#keep(one);
+		this.#drafts.keep(one);
 		one.refused = false;
 		clearTimeout(one.timer);
 		one.timer = undefined;
@@ -378,35 +367,19 @@ export class PocketBook {
 	}
 	#settled(one: Entry) {
 		if (this.#closed) return;
-		this.#keep(one);
+		this.#drafts.keep(one);
 		if (!pending(one.held)) one.failed = false;
 		this.#changed(one);
-	}
-	/** The copy goes once the server has everything. */
-	#keep(one: Entry) {
-		const { held } = one;
-		const waits = pending(held);
-		one.kept = !waits || this.#device.keep(held.id, held);
-		if (!waits) this.#device.drop(held.id);
 	}
 	#take(note: PocketNote) {
 		if (this.#closed) return;
 		const old = this.#entries.get(note.id);
 		if (!old) {
-			this.#entries.set(
-				note.id,
-				entry({
-					id: note.id,
-					at: note.updatedAt,
-					words: wordsOf(note),
-					archived: note.archivedAt !== null,
-					base: note,
-				}),
-			);
+			this.#entries.set(note.id, entry(received(note)));
 			return;
 		}
 		// The answer on its way knows more of this note than a list read beside it.
-		if (old.running || !arrive(old.held, note, old.composing)) {
+		if (old.running || !this.#drafts.take(old, note)) {
 			if (!old.later || old.later.version <= note.version) old.later = note;
 			return;
 		}
@@ -445,7 +418,7 @@ export class PocketBook {
 				if (step.method !== "POST") {
 					if (!held.sent && !fits(held.words)) break;
 					held.sent ??= held.words;
-					this.#keep(one);
+					this.#drafts.keep(one);
 				}
 				try {
 					this.#answered(one, await this.server.send(held.id, step));
@@ -462,7 +435,7 @@ export class PocketBook {
 		if (this.#closed) return;
 		one.failed = false;
 		this.#delay = this.#retry;
-		if (!arrive(one.held, note, one.composing)) one.later = note;
+		if (!this.#drafts.take(one, note)) one.later = note;
 		this.#settled(one);
 	}
 	#failed(one: Entry, error: unknown) {

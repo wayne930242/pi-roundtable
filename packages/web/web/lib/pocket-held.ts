@@ -37,6 +37,15 @@ export const sameWords = (a: Words, b: Words): boolean =>
 	a.color === b.color &&
 	a.pinned === b.pinned;
 
+/** A note just as the server has it. */
+export const received = (note: PocketNote): Held => ({
+	id: note.id,
+	at: note.updatedAt,
+	words: wordsOf(note),
+	archived: note.archivedAt !== null,
+	base: note,
+});
+
 /** The newest note of the server this device has read. */
 export const known = (held: Held): PocketNote | undefined =>
 	held.theirs ?? held.base;
