@@ -1,7 +1,7 @@
 import type { StandingRequestView, WorkSchedule } from "../../src/api-types.ts";
+import { listPreview } from "../../src/list-preview.ts";
 import { useConfig } from "../lib/config.ts";
 import { stamp, when } from "../lib/format.ts";
-import { listPreview } from "../lib/list-preview.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 import { stateLabel } from "../lib/task-view.ts";
 import { schedulesOf } from "../lib/work-segment.ts";

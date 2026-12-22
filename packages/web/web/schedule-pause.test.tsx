@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import type { ConfigView, ScheduleView } from "../src/api-types.ts";
 import { ZH_TW } from "../src/i18n/zh-tw.ts";
+import { listPreview } from "../src/list-preview.ts";
 import { openPage, releaseDom, type TestPage } from "./dom.ts";
 import { ConfigContext } from "./lib/config.ts";
-import { listPreview } from "./lib/list-preview.ts";
 import { loadBuiltInMessages } from "./lib/messages.ts";
 import { scheduleStatus } from "./lib/schedule-status.ts";
 

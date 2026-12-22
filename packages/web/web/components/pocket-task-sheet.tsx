@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type RefObject, useId, useState } from "react";
+import { previewRows } from "../../src/pocket/preview.ts";
 import { messageOf } from "../lib/api.ts";
 import { useSelector } from "../lib/app-store.ts";
 import { translate as t } from "../lib/messages.ts";
@@ -6,7 +7,6 @@ import { onScreen } from "../lib/pane.ts";
 import type { PocketBook } from "../lib/pocket-book.ts";
 import { seal } from "../lib/pocket-seal.ts";
 import { startTask } from "../lib/pocket-start.ts";
-import { previewRows } from "../lib/pocket-text.ts";
 import {
 	conversationEntries,
 	listedCoordinatorName,

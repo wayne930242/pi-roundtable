@@ -1,6 +1,6 @@
+import { listPreview } from "../../src/list-preview.ts";
 import type { ColumnRow as Row } from "../lib/column-rows.ts";
 import { stamp, when } from "../lib/format.ts";
-import { listPreview } from "../lib/list-preview.ts";
 import { translate as t } from "../lib/messages.ts";
 import { stateLabel } from "../lib/task-view.ts";
 import type { TaskAgent } from "../lib/task-workspace.ts";

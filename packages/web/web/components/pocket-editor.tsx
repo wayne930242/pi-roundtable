@@ -7,6 +7,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { hostOf } from "../../src/pocket/preview.ts";
 import { BLOCK_HINT } from "../lib/block-hint.ts";
 import { composingKey } from "../lib/ime.ts";
 import { plural, translate as t } from "../lib/messages.ts";
@@ -18,13 +19,7 @@ import { usePocket } from "../lib/pocket-live.ts";
 import { useLooking } from "../lib/pocket-look.ts";
 import type { Paper } from "../lib/pocket-paper.ts";
 import { installPocketStyle } from "../lib/pocket-style.ts";
-import {
-	blocksOf,
-	hostOf,
-	itemLine,
-	linksOf,
-	tick,
-} from "../lib/pocket-text.ts";
+import { blocksOf, itemLine, linksOf, tick } from "../lib/pocket-text.ts";
 import { navigate } from "../lib/router.ts";
 import { PAPER, underRoute } from "../lib/steady-pages.ts";
 import { useWorkVisit, workHref } from "../lib/work-return.ts";

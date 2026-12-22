@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { previewRows } from "../../src/pocket/preview.ts";
 import { openMenu } from "../lib/action-menu.ts";
 import { useCardSwipe } from "../lib/card-swipe.ts";
 import { useLongPress } from "../lib/long-press.ts";
@@ -6,7 +7,6 @@ import { translate as t } from "../lib/messages.ts";
 import { paperMenu, putAway } from "../lib/pocket-actions.ts";
 import type { PocketBook } from "../lib/pocket-book.ts";
 import type { Paper } from "../lib/pocket-paper.ts";
-import { previewRows } from "../lib/pocket-text.ts";
 import { hrefFor } from "../lib/router.ts";
 import { Icon } from "./icons.tsx";
 import { KnightWords, standing, TaskChip } from "./pocket-chip.tsx";

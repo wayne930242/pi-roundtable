@@ -8,8 +8,8 @@ import type {
 	TaskSummaryView,
 	TasksView,
 } from "../../src/api-types.ts";
+import { listPreview } from "../../src/list-preview.ts";
 import { stamp, when } from "./format.ts";
-import { listPreview } from "./list-preview.ts";
 import { translate as t } from "./messages.ts";
 import { matchesTarget, targetKey, targetOf } from "./task-view.ts";
 import type {
