@@ -1,5 +1,6 @@
 import type { testHost } from "pi-roundtable/testing";
 import type { WebConsoleOptions } from "../src/options-types.ts";
+import { knightPlugin } from "./fixture-knight.ts";
 
 // The task workspace of the fixture (FIXTURE_TASKS=1): a coordinator, a second fixed entry, and
 // tasks in every section of the list, two of them with a conversation and one with a schedule.
@@ -22,12 +23,13 @@ export function fixtureAppearance(): Pick<WebConsoleOptions, "appearance"> {
 	};
 }
 
-/** The ledger, and the entry beside the coordinator. */
+/** The ledger, the knight that reads notes, and the entry beside the coordinator. */
 export async function taskPlugins() {
 	if (!tasksOn) return [];
 	const { definePlugin, taskLedger } = await import("pi-roundtable");
 	return [
 		taskLedger({ campaigns: true }),
+		await knightPlugin(),
 		definePlugin({
 			name: "fixture-entry",
 			setup: () => ({

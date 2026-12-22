@@ -1,7 +1,9 @@
+import { askKnight } from "./fixture-knight.ts";
 import { tasksOn } from "./fixture-tasks.ts";
 
 // The notebook of the fixture (FIXTURE_TASKS=1): papers of every colour, a list, a note with
-// blocks, one that is archived and one that became a task. FIXTURE_NOTES adds that many more.
+// blocks, one that is archived, one that became a task and one a knight writes along with, its
+// suggestion waiting. FIXTURE_NOTES adds that many more.
 
 const MORE = Number(process.env.FIXTURE_NOTES ?? 0);
 
@@ -12,6 +14,7 @@ interface Seed {
 	pinned?: boolean;
 	archived?: true;
 	task?: { title: string; assignee: string | null };
+	knight?: string;
 }
 
 const NOTES: Seed[] = [
@@ -41,6 +44,12 @@ const NOTES: Seed[] = [
 		color: "sage",
 	},
 	{
+		title: "The next evening",
+		body: "The room under the lighthouse is not explained yet.\nLet the old captain come back once more.\nWhoever carries the lamp speaks first.",
+		color: "stone",
+		knight: "archivist",
+	},
+	{
 		title: "Ask the doctor",
 		body: "Hours of sleep in the last three weeks, and the numb hand in the morning. Two pills left.",
 		color: "rose",
@@ -58,6 +67,7 @@ export async function seedNotes(origin: string): Promise<void> {
 			...(body && { body: JSON.stringify(body) }),
 		});
 		if (!answer.ok) throw new Error(`notes: ${answer.status}`);
+		return answer;
 	};
 	const more = Array.from(
 		{ length: MORE },
@@ -66,10 +76,11 @@ export async function seedNotes(origin: string): Promise<void> {
 			color: ["vellum", "sage", "sky", "stone"][n % 4] ?? "vellum",
 		}),
 	);
-	for (const { archived, task, ...words } of [...more, ...NOTES]) {
+	for (const { archived, task, knight, ...words } of [...more, ...NOTES]) {
 		const id = crypto.randomUUID();
 		await send(id, "PUT", words);
 		if (archived) await send(`${id}/archive`, "POST");
+		if (knight) await askKnight(origin, send, id, knight);
 		if (task)
 			await send(`${id}/task`, "POST", {
 				...task,
