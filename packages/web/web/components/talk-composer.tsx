@@ -1,11 +1,11 @@
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, useContext, useRef } from "react";
 import { useGrowing } from "../lib/growing-box.ts";
 import { composingKey } from "../lib/ime.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { TaskDraft } from "../lib/work-return.ts";
 import { BareTextArea } from "./bare-fields.tsx";
 import { Icon } from "./icons.tsx";
-import { SendNote } from "./send-note.tsx";
+import { SendNote, SendNotes } from "./send-note.tsx";
 
 /** The tallest the box grows; the stylesheet's `max-height` matches it. */
 const MAX_HEIGHT = 200;
@@ -27,6 +27,7 @@ export function TalkComposer(props: {
 	children?: ReactNode;
 }) {
 	const { draft, hold } = props;
+	const tell = useContext(SendNotes);
 	const sending = draft?.status === "sending";
 	// What is on its way stands among the messages, so the box is free of it.
 	const text = sending ? "" : (draft?.text ?? "");
@@ -55,7 +56,10 @@ export function TalkComposer(props: {
 					aria-label={props.hint}
 					enterKeyHint="send"
 					readOnly={sending}
-					onChange={(event) => props.edit(event.currentTarget.value)}
+					onChange={(event) => {
+						if (draft?.status === "failed") tell?.(undefined, props.lock);
+						props.edit(event.currentTarget.value);
+					}}
 					onKeyDown={(event) => {
 						if (
 							event.key !== "Enter" ||

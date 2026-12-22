@@ -115,7 +115,7 @@ export function useTaskWrites(
 		}
 		if (open) navigate("tasks", key);
 	}
-	const { before, kept, cutOff } = useTaskSent(book, settleError);
+	const { before, kept, unanswered, unnamed } = useTaskSent(book, settleError);
 	function change(input: TaskUpdateInput) {
 		if (!task || input.version !== task.version) return Promise.resolve(false);
 		return once(`task:${task.id}`, async () => {
@@ -161,19 +161,18 @@ export function useTaskWrites(
 		return once(key, async () => {
 			setPending((held) => new Map(held).set(key, requestId));
 			try {
-				const result = await grant.access<TaskTurnView>(
-					`${chatPath(link)}/${action}`,
-					undefined,
-					{ ...revision(source), requestId, ...(!start && { text }) },
-				);
+				const result = await grant
+					.access<TaskTurnView>(`${chatPath(link)}/${action}`, undefined, {
+						...revision(source),
+						requestId,
+						...(!start && { text }),
+					})
+					.catch(unanswered(source, link, text, held));
 				if (!sameLink(link, result.session)) return false;
 				if (!start && result.status === "stopped" && result.unsaved === true)
 					return "unsaved";
 				if (result.status === "failed") return await kept(link, text, held);
 				return result.status === "answered" || result.status === "stopped";
-			} catch (failure) {
-				if (!grant.active()) cutOff(link, text, held);
-				throw failure;
 			} finally {
 				setPending((held) => {
 					const next = new Map(held);
@@ -243,15 +242,13 @@ export function useTaskWrites(
 					}),
 				);
 				try {
-					const result = await grant.access<TaskTurnView>(
-						`${taskPath(source.id)}/start`,
-						undefined,
-						{
+					const result = await grant
+						.access<TaskTurnView>(`${taskPath(source.id)}/start`, undefined, {
 							...revision(source),
 							requestId,
 							...(confirmStandingOnce && { confirmStandingOnce }),
-						},
-					);
+						})
+						.catch(unnamed(source));
 					if (
 						!currentAssignment(source, result.session) ||
 						result.version !== source.version + 1
@@ -356,11 +353,17 @@ export function useTaskWrites(
 				if (mode === "followup")
 					setPending((held) => new Map(held).set(key, requestId));
 				try {
-					const result = await grant.access<TaskTurnView>(
-						`${taskPath(task.id)}/campaign-history/${encodeURIComponent(session.conversationId)}/${mode}`,
-						undefined,
-						{ ...revision(task), text, requestId } satisfies CampaignMessage,
-					);
+					const result = await grant
+						.access<TaskTurnView>(
+							`${taskPath(task.id)}/campaign-history/${encodeURIComponent(session.conversationId)}/${mode}`,
+							undefined,
+							{ ...revision(task), text, requestId } satisfies CampaignMessage,
+						)
+						.catch(
+							mode === "again"
+								? unnamed(task, text)
+								: unanswered(task, session, text, held),
+						);
 					if (!valid()) return false;
 					if (mode === "followup") {
 						if (
@@ -392,10 +395,6 @@ export function useTaskWrites(
 						result.status === "answered" ||
 						(mode === "followup" && result.status === "stopped")
 					);
-				} catch (failure) {
-					if (mode === "followup" && !grant.active())
-						cutOff(session, text, held);
-					throw failure;
 				} finally {
 					if (mode === "followup")
 						setPending((held) => {
@@ -437,8 +436,10 @@ export function useTaskWrites(
 			save,
 			select,
 			kept: (link) => kept(link, undefined, EMPTY),
+			unnamed,
 		}),
 		busy: live && session ? new Set(busy).add(targetKey(session)) : busy,
+		settleError,
 		...said,
 	};
 }

@@ -153,7 +153,7 @@ export function NewTaskSheet({
 			});
 	};
 	async function keep() {
-		if (busy) return;
+		if (wait) return;
 		setBusy(true);
 		const sent = send(chosen?.name ?? null);
 		const made = await writes.keep({ ...sent, title: words });
@@ -163,7 +163,7 @@ export function NewTaskSheet({
 		toast(t("Kept for later"));
 	}
 	async function start() {
-		if (busy) return;
+		if (wait) return;
 		if (!chosen) return setUnnamed(true);
 		if (!words) {
 			saved(send(chosen.name));
@@ -178,6 +178,8 @@ export function NewTaskSheet({
 		);
 		if (!made || made instanceof MadeBefore) failed(sent, made);
 	}
+	// Only one task is made at a time; words for the next can be typed meanwhile.
+	const wait = busy || writes.busy.has("create");
 	const problem = unnamed ? t("Choose a knight to start with.") : kept?.problem;
 	return (
 		<Sheet
@@ -254,11 +256,11 @@ export function NewTaskSheet({
 					</p>
 				)}
 				<div className="new-acts">
-					<button type="submit" className="secondary" disabled={busy}>
+					<button type="submit" className="secondary" disabled={wait}>
 						{t("Keep for later")}
 					</button>
-					<button type="button" disabled={busy} onClick={() => void start()}>
-						{busy ? t("Saving…") : t("Start")}
+					<button type="button" disabled={wait} onClick={() => void start()}>
+						{wait ? t("Saving…") : t("Start")}
 					</button>
 				</div>
 				<div className="new-other">

@@ -19,6 +19,8 @@ interface Actions {
 	save(task: TaskSummaryView): boolean;
 	/** The host has the handoff of a turn that failed, and the page's card says that it did. */
 	kept(link: TaskSessionView): Promise<boolean>;
+	/** Finds the campaign of a start that brought no answer. */
+	unnamed(source: TaskSummaryView): (failure: unknown) => Promise<TaskTurnView>;
 	select(link: TaskTarget, key?: string): void;
 }
 
@@ -32,7 +34,7 @@ export function standingWrites(
 		steady,
 		failed,
 	}: ReturnType<typeof useTaskBook>,
-	{ current, authorized, once, save, select, kept }: Actions,
+	{ current, authorized, once, save, select, kept, unnamed }: Actions,
 ) {
 	if (
 		!(standingOverview || steady) ||
@@ -66,15 +68,13 @@ export function standingWrites(
 		repeat(visible: () => boolean) {
 			if (!task.work?.initial || !valid()) return;
 			return once(`opening:${id}`, async () => {
-				const result = await grant.access<TaskTurnView>(
-					`${path}/start`,
-					undefined,
-					{
+				const result = await grant
+					.access<TaskTurnView>(`${path}/start`, undefined, {
 						version,
 						assignmentVersion,
 						requestId: crypto.randomUUID(),
-					} satisfies TaskDraftStartInput,
-				);
+					} satisfies TaskDraftStartInput)
+					.catch(unnamed(task));
 				const next = prepared(task, result);
 				if (!next || !authorized(targetKey(result.session)) || !save(next))
 					return false;

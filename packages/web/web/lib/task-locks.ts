@@ -19,7 +19,7 @@ function signedIn() {
  * page: that a sleeping phone cut off their answer says nothing about them, and the page shows how
  * they are.
  */
-const PROMPT = /^(create$|(task|prepare|schedule):)/;
+const PROMPT = /^(create$|(task|prepare|schedule|stop):)/;
 
 /** One write at a time under each lock, and what those that went wrong say. */
 export function useTaskLocks(

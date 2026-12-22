@@ -519,6 +519,17 @@ test("words back in the box are explained once", async () => {
 	expect(notes()).toHaveLength(1);
 });
 
+test("changing words that are back in the box ends what was said of them", async () => {
+	await boot(chat(), () => refused());
+	await open("Outline");
+	await f.shown(`${PAGE} .bubble`, "Which region?");
+	await send("The north one");
+	await until(() => words() === "The north one", "the words are back");
+	await f.type(BOX, "The north one, please");
+	await settle();
+	expect(notes()).toEqual([]);
+});
+
 test("a first message that could not go out is explained once", async () => {
 	const board: TaskBoard = { tasks: [aTask("Folded", 1)] };
 	await boot(board, undefined, {

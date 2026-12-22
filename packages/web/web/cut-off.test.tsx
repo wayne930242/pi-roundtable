@@ -143,3 +143,46 @@ for (const stays of [true, false])
 		await settle();
 		expect(notes()).toEqual([]);
 	});
+
+test("a stop that a reconnect cut off is told", async () => {
+	const answer = Promise.withResolvers<void>();
+	const board: TaskBoard = {
+		tasks: [started("Outline", 1)],
+		said: { "chat:Outline": [said("a", "assistant", "Did it")] },
+		cards: [{ ...card("Outline", "running"), requestId: "turn-1" }],
+	};
+	board.write = (path) =>
+		path.endsWith("/stop") ? answer.promise.then(() => lost()) : undefined;
+	const host = await boot(board);
+	await open("chat:Outline");
+	await press(`${PAGE} button`, "Stop");
+	await until(() => host.posted("/stop").length, "asked to stop");
+	await f.page.act(() =>
+		store.dispatch({ type: "connection", status: "reconnecting" }),
+	);
+	await f.page.act(() => answer.resolve());
+	await f.ready();
+	await settle();
+	expect(notes()).toHaveLength(1);
+});
+
+test("a second new task waits for the first to be made, and nothing is said of it", async () => {
+	const answer = Promise.withResolvers<void>();
+	const board: TaskBoard = { tasks: [started("Outline", 1)] };
+	board.write = (path) =>
+		path === "api/tasks" ? answer.promise.then(() => lost()) : undefined;
+	const host = await boot(board);
+	await press(".task-blank");
+	await f.type(`${SHEET} input`, "Sort the maps");
+	await press(`${SHEET} button`, "Keep for later");
+	await until(() => host.posted("api/tasks").length, "sent");
+	await f.go("tasks", "chat:Outline");
+	await f.go("tasks");
+	await press(".task-blank");
+	const keep = await f.shown(`${SHEET} button`, "Keep for later");
+	expect((keep as HTMLButtonElement).disabled).toBe(true);
+	await f.page.act(() => answer.resolve());
+	await settle();
+	expect((keep as HTMLButtonElement).disabled).toBe(false);
+	expect(host.posted("api/tasks")).toHaveLength(1);
+});

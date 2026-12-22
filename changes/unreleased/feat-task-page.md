@@ -6,7 +6,7 @@ In the steady shell a task opens as its conversation, drawn as the coordinator's
 
 What waits for you stands at the end of the conversation: an approval, a question, a standing request to decide, or a turn that ended with an error, with its reason and a way to try again. Such a turn reads "Stopped by an error" in the task list, the head and the status card alike, and no longer claims that the knight asked something.
 
-When a turn fails after its message was saved, the card of the failure is all that says so: the message stands in the conversation and is gone from the box, for a first message, a reopened task, a campaign and "Try again" alike. When it is not certain that the message was saved, it is back in the box, with one note to look at the conversation before sending again. The same holds when the connection went while a knight worked, as on a phone that sleeps: a message that arrived leaves the box as soon as the conversation shows it.
+When a turn fails after its message was saved, the card of the failure is all that says so: the message stands in the conversation and is gone from the box, for a first message, a reopened task, a campaign and "Try again" alike. When it is not certain that the message was saved, it is back in the box, with one note to look at the conversation before sending again. The same holds when the answer was lost while a knight worked, as on a phone that sleeps or behind a proxy that ends long requests: a message that arrived leaves the box as soon as the conversation shows it.
 
 A new task is a short sheet: what is to be done, who takes it, and whether to keep it for later or start. What was typed is kept when the sheet closes, and if it could not be saved the sheet says so beside it.
 

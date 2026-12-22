@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { BoardPanes } from "../components/board-panes.tsx";
 import { CampaignPane } from "../components/campaign-pane.tsx";
 import { KnightTalk } from "../components/knight-talk.tsx";
@@ -54,6 +54,14 @@ export function SteadyBoard({
 	const { timeZone } = useConfig();
 	const board = useBoard({ owner, routeKey: address, steady });
 	const [noted, setNoted] = useState<string>();
+	const { settleError } = board.writes;
+	const tell = useCallback(
+		(lock: string | undefined, over?: string) => {
+			setNoted(lock);
+			if (over) settleError(over);
+		},
+		[settleError],
+	);
 	const { data, writes, standing, sheet, setSheet, close, latest } = board;
 	const { phone, memory, campaign, segment, supported, action, flow } = board;
 	const { book, task, history, grant, cause } = data;
@@ -245,7 +253,7 @@ export function SteadyBoard({
 						(board.routeKey !== undefined || !book) && <Loading />
 					) : (
 						<HandoffContext.Provider value={handoff}>
-							<SendNotes.Provider value={setNoted}>
+							<SendNotes.Provider value={tell}>
 								{form || (
 									<div
 										className="task-workspace"
