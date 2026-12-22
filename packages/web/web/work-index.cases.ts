@@ -3,7 +3,6 @@ import type { TaskDetailView } from "../src/api-types.ts";
 import { tapFrame } from "./lib/frame-taps.ts";
 import { navigate } from "./lib/router.ts";
 import type { WorkFixture } from "./work-index.test.tsx";
-import { viewport } from "./workspace-fixture.tsx";
 
 export function workCases(fixture: () => WorkFixture) {
 	test("fresh listings can restore a missing Files destination but not its draft", async () => {
@@ -190,35 +189,6 @@ export function workCases(fixture: () => WorkFixture) {
 		await clickText(".task-content", "Load earlier messages");
 		await shown('[data-mid="41"]');
 	});
-	for (const width of [390, 1023]) {
-		test(`a room avatar at ${width} opens work; Back and resize preserve the draft`, async () => {
-			const { bootRoom, shown, page, type, find, reply, posts } = fixture();
-			await bootRoom(width);
-			await type(".composer textarea", "keep this draft");
-			const picture = await shown(".room-picture");
-			picture.focus();
-			await page.click(picture);
-			expect((await shown(".switcher-panel .task-row")).textContent).toContain(
-				reply.text,
-			);
-			await page.act(() => window.history.back());
-			await shown('.switcher[data-state="closed"]');
-			expect(document.activeElement === picture).toBe(true);
-			await page.act(() => viewport(1024));
-			await shown(".split-list .task-row");
-			expect(!!find(".room-picture")).toBe(false);
-			await page.act(() => {
-				// Prime happy-dom's newly subscribed media queries before shrinking.
-				window.dispatchEvent(new Event("resize"));
-				viewport(width);
-			});
-			await shown(".room-picture");
-			expect((find(".composer textarea") as HTMLTextAreaElement).value).toBe(
-				"keep this draft",
-			);
-			expect(posts).toEqual([]);
-		});
-	}
 	for (const width of [1024, 1440]) {
 		test(`direct home at ${width} keeps the coordinator beside one searchable work index`, async () => {
 			const { boot, config, shown, find, page, taskReads, posts, reply } =

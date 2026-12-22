@@ -17,6 +17,7 @@ import { tapFrame } from "./lib/frame-taps.ts";
 import { loadKit } from "./lib/kit.ts";
 import { navigate } from "./lib/router.ts";
 import { type AppConnection, setConnection } from "./lib/socket.ts";
+import { workDrawerCases } from "./work-drawer.cases.ts";
 import { workCases } from "./work-index.cases.ts";
 import { workIndexRefreshCases } from "./work-index-refresh.cases.ts";
 import { viewport } from "./workspace-fixture.tsx";
@@ -392,9 +393,12 @@ const openSource = async () => {
 
 const fixture = () => ({
 	base,
+	agent: scribe,
 	boot,
 	bootRoom,
 	changed,
+	choices,
+	empty,
 	clickText,
 	config,
 	find,
@@ -413,89 +417,7 @@ export type WorkFixture = ReturnType<typeof fixture>;
 fastNavCases(fixture);
 workCases(fixture);
 workIndexRefreshCases(fixture);
-
-for (const [room, host] of [
-	[scribe.key, false],
-	["app:inbox.one", true],
-] as const) {
-	test(`the same work list replaces both switchers for ${room} and survives 1023/1024`, async () => {
-		await bootRoom(
-			1440,
-			undefined,
-			room,
-			host ? { ...config, kinds: [{ kind: "inbox", label: "Inbox" }] } : config,
-		);
-		const rail = await shown(".split-list");
-		expect(!!rail.querySelector(".chat-list, .room-list")).toBe(false);
-		expect((await shown(".split-list .task-row")).textContent).toContain(
-			reply.text,
-		);
-		// happy-dom initializes a new MediaQueryList listener to false, not its actual match.
-		await page.act(() => {
-			window.dispatchEvent(new Event("resize"));
-			viewport(1023);
-		});
-		const picture = await shown(".room-picture");
-		picture.focus();
-		await page.click(picture);
-		expect((await shown(".switcher-panel .task-row")).textContent).toContain(
-			reply.text,
-		);
-		expect(document.activeElement === find(".switcher-panel")).toBe(true);
-		await page.act(() => window.history.back());
-		await shown('.switcher[data-state="closed"]');
-		expect(document.activeElement === picture).toBe(true);
-		await page.act(() => viewport(1024));
-		await shown(".split-list .task-row");
-		expect(!!find(".room-picture")).toBe(false);
-		await openSource();
-		expect(posts).toEqual([]);
-	});
-}
-
-test("right swipe on a room opens work, not the list of rules; a pick removes the drawer's own history step", async () => {
-	await bootRoom();
-	const surface = await shown(".room-scroll");
-	await type(".composer textarea", "room draft");
-	await page.act(() => {
-		for (const [type, clientX] of [
-			["pointerdown", 40],
-			["pointermove", 200],
-			["pointermove", 252],
-			["pointerup", 252],
-		] as const)
-			surface.dispatchEvent(
-				new PointerEvent(type, {
-					pointerType: "touch",
-					pointerId: 1,
-					bubbles: true,
-					clientX,
-					clientY: 300,
-				}),
-			);
-	});
-	await shown('.switcher[data-state="open"] .task-row');
-	await openSource();
-	expect((find("textarea") as HTMLTextAreaElement).value).toBe("");
-	await page.act(() => window.history.back());
-	await shown(".composer textarea");
-	expect((find("textarea") as HTMLTextAreaElement).value).toBe("room draft");
-	expect(!!find('.switcher[data-state="open"]')).toBe(false);
-});
-
-for (const status of [200, 500])
-	test(`the ${status} empty source list cannot be filled with rooms or rules`, async () => {
-		await bootRoom(1440, (path) =>
-			path === "api/tasks/sources" ? json(empty, status) : undefined,
-		);
-		const rail = await shown(".split-list .task-index");
-		expect(choices(rail).join(" ")).not.toContain(scribe.displayName);
-		expect(
-			!!rail.querySelector(
-				status === 500 ? '[role="alert"]' : '[role="status"]',
-			),
-		).toBe(true);
-	});
+workDrawerCases(fixture);
 
 test("a search pins every page and an obsolete query cannot repaint any result", async () => {
 	const late = Promise.withResolvers<Response>();
