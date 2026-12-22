@@ -20,6 +20,12 @@ const listings = () =>
 	f.reads.filter((path) => path.startsWith("api/tasks?")).length;
 const home = `.room[data-room="${guide.key}"]`;
 const room = `.room[data-room="${scribe.key}"]`;
+/** The very same node. A node itself in an expectation prints the whole page when it fails. */
+const same = async (at: Parameters<typeof f.shown>, node: Element) =>
+	expect({ at, same: (await f.shown(...at)) === node }).toEqual({
+		at,
+		same: true,
+	});
 
 for (const width of [1440, 390]) {
 	test(`at ${width}, tasks, conversation, a room, schedules and back keep the same nodes, scroll, draft and list`, async () => {
@@ -37,7 +43,7 @@ for (const width of [1440, 390]) {
 		const list = await f.shown(".work-scroll");
 		list.scrollTop = 45;
 		await f.go("");
-		expect(await f.shown(`${home} .composer textarea`)).toBe(composer);
+		await same([`${home} .composer textarea`], composer);
 
 		await f.go("room", scribe.key);
 		await f.shown(`${room} [data-mid]`, "Answer from scribe");
@@ -51,18 +57,18 @@ for (const width of [1440, 390]) {
 		await f.shown(".look-swatch");
 
 		await f.go("tasks");
-		expect(await f.shown(".task-index .task-row", task.title)).toBe(row);
+		await same([".task-index .task-row", task.title], row);
 		expect(list.isConnected).toBe(true);
 		expect(list.scrollTop).toBe(45);
 		await f.go("room", scribe.key);
-		expect(await f.shown(`${room} .composer textarea`)).toBe(other);
+		await same([`${room} .composer textarea`], other);
 		expect(other.value).toBe("for the scribe");
 		await f.go("schedules");
-		expect(await f.shown(".schedule")).toBe(schedule);
+		await same([".schedule"], schedule);
 		await f.go("");
-		expect(await f.shown(`${home} .composer textarea`)).toBe(composer);
+		await same([`${home} .composer textarea`], composer);
 		expect(composer.value).toBe("half a thought");
-		expect(await f.shown(`${home} .room-scroll`)).toBe(log);
+		await same([`${home} .room-scroll`], log);
 		expect(log.scrollTop).toBe(123);
 		expect(listings()).toBe(1);
 		expect(f.reads.filter((path) => path === "api/rooms")).toHaveLength(1);
