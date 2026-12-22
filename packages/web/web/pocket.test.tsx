@@ -166,7 +166,20 @@ test("the notebook is the third place of a phone's bar and the second of the rai
 });
 
 test("the wall shows pinned papers first, their lists, and what became of their task, in plain words", async () => {
-	await boot([
+	const running = {
+		conversationId: "first",
+		taskId: task.id,
+		agent: "scribe",
+		assignmentVersion: 1,
+		status: "running",
+		revision: 1,
+		updatedAt: task.createdAt,
+		placedAt: task.createdAt,
+		placement: 1,
+		readOnly: false,
+		title: task.title,
+	};
+	const seed: Partial<PocketNote>[] = [
 		{ title: "Quote", body: "## Heading\n**Bold** and `code`" },
 		{ title: "Weekend", body: "- [x] coffee\n- [ ] cat litter", color: "sage" },
 		{
@@ -182,7 +195,11 @@ test("the wall shows pinned papers first, their lists, and what became of their 
 			],
 		},
 		{ title: "Ask the doctor", body: "Sleep", pinned: true, color: "rose" },
-	]);
+	];
+	await boot(seed, {
+		answer: (path) =>
+			path === "api/tasks/status" ? { cards: [running] } : undefined,
+	});
 	await card(4);
 	expect(cards()).toEqual([4, 3, 2, 1].map(uuid));
 	expect((await card(1)).textContent).toBe("QuoteHeadingBold and code");
@@ -190,9 +207,13 @@ test("the wall shows pinned papers first, their lists, and what became of their 
 	expect(list.closest<HTMLElement>("[data-paper]")?.dataset.paper).toBe("sage");
 	expect(list.querySelectorAll(".pocket-row[data-done]")).toHaveLength(1);
 	expect(list.textContent).toContain("cat litter");
-	expect((await card(3)).querySelector(".pocket-chip")?.textContent).toBe(
-		"Paused",
-	);
+	const chip = () => f.find(".pocket-wall .pocket-chip")?.textContent;
+	await until(() => chip() === "In progress", "the knight at work");
+	// A task no knight has begun says so.
+	await f.reset();
+	await boot(seed);
+	await card(3);
+	expect(chip()).toBe("Not started");
 });
 
 test("a preview shows no markup, no source of a block and no English marker", () => {
@@ -268,7 +289,7 @@ test("a thought kept out of reach says so on its paper and goes out when the con
 	const mark = await f.shown(".pocket-item .pocket-unsent");
 	expect(mark.textContent).toBe("Waiting to be sent");
 	server.down = false;
-	await f.page.act(() => window.dispatchEvent(new Event("online")));
+	await f.page.act(() => void window.dispatchEvent(new Event("online")));
 	await until(() => server.notes.size === 2, "it is sent");
 	await until(() => !f.find(".pocket-unsent"), "the mark goes");
 });
@@ -466,13 +487,11 @@ test("a menu does what a swipe does, by a key too, and the archive brings a pape
 	await key(await card(1), "F10", { shiftKey: true });
 	await f.page.click(await f.shown('[role="menuitem"]', "Pin"));
 	await until(() => note(1)?.pinned === true, "pinned");
-	await f.page.act(() =>
-		f
-			.find(".pocket-card")
-			?.dispatchEvent(
-				new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
-			),
-	);
+	await f.page.act(() => {
+		f.find(".pocket-card")?.dispatchEvent(
+			new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+		);
+	});
 	await f.page.click(await f.shown('[role="menuitem"]', "Archive"));
 	await until(() => note(1)?.archivedAt !== null, "archived");
 	expect(cards()).toEqual([]);

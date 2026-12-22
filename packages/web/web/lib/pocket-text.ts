@@ -264,7 +264,7 @@ export function linksOf(body: string): string[] {
 		...new Set(
 			[...body.matchAll(LINK)]
 				.map(([url]) => trimmed(url))
-				.filter(URL.canParse),
+				.filter((url) => URL.canParse(url)),
 		),
 	];
 }

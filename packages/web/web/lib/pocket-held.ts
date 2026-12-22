@@ -84,11 +84,10 @@ export function arrive(
 ): boolean {
 	const last = known(held);
 	if (last && note.version <= last.version) {
-		// A task moves without a new version of its note.
+		// A task or a suggestion moves without a new version of its note.
 		if (note.version === last.version) {
-			const now = { ...last, tasks: note.tasks };
-			if (held.theirs) held.theirs = now;
-			else held.base = now;
+			if (held.theirs) held.theirs = note;
+			else held.base = note;
 		}
 		return true;
 	}

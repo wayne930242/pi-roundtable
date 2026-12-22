@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { PocketBook } from "./lib/pocket-book.ts";
 import { forgetNotes } from "./lib/pocket-device.ts";
-import { mergeText } from "./lib/pocket-merge.ts";
+import { mergeText, moveCaret } from "./lib/pocket-merge.ts";
 import { blocksOf, retype } from "./lib/pocket-text.ts";
 import {
 	deviceStorage,
@@ -350,6 +350,8 @@ test("a merge keeps every line either side wrote, and takes an untouched side as
 	// Next to each other is not on top of each other.
 	expect(mergeText("a\nb", "A\nb", "a\nB")).toBe("A\nB");
 	expect(mergeText("a", "a\nmine", "a\ntheirs")).toBe("a\ntheirs\nmine");
+	// What this device put in and did not hear back about is not put in twice.
+	expect(mergeText("a", "a\nmine", "a\nmine\ntheirs")).toBe("a\nmine\ntheirs");
 	expect(mergeText("a\nb", "a\nx", "a\ny")).toBeUndefined();
 	expect(mergeText("a\nb", "a\nsame", "a\nsame")).toBe("a\nsame");
 	expect(mergeText("a\nb\nc", "a\nc", "a\nb, kept\nc")).toBeUndefined();
@@ -406,4 +408,24 @@ test("an edit leaves every byte it did not touch, line ends and blocks included"
 		[0, 2],
 		[2, 3],
 	]);
+});
+
+test("the caret keeps its place among the words while others change around it", () => {
+	// `|` is the caret, in the old text and in the new one.
+	for (const [from, to] of [
+		["One\nTw|o", "Zero\nOne\nTw|o\nThree"],
+		["One\n|Two", "One\nand a half\n|Two"],
+		["One\nTwo|", "One, more\nTwo|"],
+		["One two| three", "One, two| three"],
+		["Gone\nSta|y", "Sta|y"],
+		["Keep\nGo|ne", "Keep|"],
+		["|", "New|"],
+	] as const) {
+		const at = moveCaret(
+			from.replace("|", ""),
+			to.replace("|", ""),
+			from.indexOf("|"),
+		);
+		expect([to, at]).toEqual([to, to.indexOf("|")]);
+	}
 });

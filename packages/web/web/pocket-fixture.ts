@@ -39,6 +39,9 @@ export function pocketServer(seed: Fields[] = []) {
 			createdAt: at,
 			updatedAt: at,
 			tasks: [],
+			knight: null,
+			looking: false,
+			suggestions: [],
 			...fields,
 		};
 		notes.set(note.id, note);

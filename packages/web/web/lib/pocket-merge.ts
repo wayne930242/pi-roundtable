@@ -80,6 +80,12 @@ function overlap(a: Hunk, b: Hunk): boolean {
 	return put(b) ? inside(b.from, a) : a.from < b.to && b.from < a.to;
 }
 
+const starts = (long: readonly string[], short: readonly string[]) =>
+	short.every((line, at) => line === long[at]);
+/** Lines put in at one place by both; those that carry on from the other's are not put in twice. */
+const both = (a: Hunk, b: Hunk) =>
+	starts(b.lines, a.lines) ? b.lines : [...b.lines, ...a.lines];
+
 /** Two edits of one text as one, or nothing where both changed the same paragraph. */
 export function mergeText(
 	base: string,
@@ -104,7 +110,7 @@ export function mergeText(
 				a.lines.join("\n") === b.lines.join("\n");
 			// Lines both put in at one place stand one after the other: neither took anything away.
 			if (!same && !(put(a) && put(b))) return undefined;
-			next = same ? a : { ...a, lines: [...b.lines, ...a.lines] };
+			next = same || starts(a.lines, b.lines) ? a : { ...a, lines: both(a, b) };
 			mine.shift();
 			other.shift();
 		} else if (
@@ -146,4 +152,45 @@ export function mergeWords(
 		color: pick(base.color, ours.color, theirs.color),
 		pinned: pick(base.pinned, ours.pinned, theirs.pinned),
 	};
+}
+
+/** Where a caret at `at` in `old` stands in `next`: among the same words, wherever they went. */
+export function moveCaret(old: string, next: string, at: number): number {
+	const lines = old.split("\n");
+	const now = next.split("\n");
+	let line = 0;
+	let column = at;
+	while (line < lines.length - 1 && column > (lines[line]?.length ?? 0)) {
+		column -= (lines[line]?.length ?? 0) + 1;
+		line += 1;
+	}
+	let to = line;
+	for (const hunk of hunks(lines, now)) {
+		if (hunk.from > line || (!put(hunk) && hunk.to > line)) {
+			if (hunk.from > line) break;
+			// The caret's own line was changed.
+			const start = to - (line - hunk.from);
+			const same = Math.min(line - hunk.from, hunk.lines.length - 1);
+			if (same < 0) return ends(now, start - 1);
+			column = along(lines[line] ?? "", hunk.lines[same] ?? "", column);
+			to = start + same;
+			break;
+		}
+		to += hunk.lines.length - (hunk.to - hunk.from);
+	}
+	return ends(now, to - 1) + (to > 0 ? 1 : 0) + column;
+}
+/** The end of a line, counted from the start of the text. */
+const ends = (lines: readonly string[], line: number) =>
+	lines.slice(0, line + 1).join("\n").length;
+/** The same place in a line that was changed before or after it. */
+function along(old: string, next: string, at: number): number {
+	const shorter = Math.min(old.length, next.length);
+	let head = 0;
+	while (head < shorter && old[head] === next[head]) head += 1;
+	if (at <= head && at < old.length) return at;
+	let tail = 0;
+	while (tail < shorter - head && old.at(-1 - tail) === next.at(-1 - tail))
+		tail += 1;
+	return next.length - Math.min(old.length - at, tail);
 }

@@ -2,6 +2,7 @@ import type {
 	PocketFromTaskInput,
 	PocketNote,
 	PocketPage,
+	PocketSuggestion,
 	PocketTask,
 	PocketTaskInput,
 	PocketTaskReceipt,
@@ -32,6 +33,10 @@ export interface Paper extends Words {
 	/** False when the device has no room for a copy: closing the page would lose it. */
 	kept: boolean;
 	tasks: PocketTask[];
+	/** What the server says of the knight invited to the note, for the part that shows it. */
+	knight: string | null;
+	looking: boolean;
+	suggestions: PocketSuggestion[];
 	theirs?: Words;
 }
 export interface View {
@@ -397,7 +402,7 @@ export class PocketBook {
 					this.#device.keep(held);
 				}
 				try {
-					this.#answered(one, step, await this.#step(held.id, step));
+					this.#answered(one, await this.#step(held.id, step));
 				} catch (error) {
 					if (this.#closed) return;
 					this.#failed(one, error);
@@ -425,7 +430,7 @@ export class PocketBook {
 			throw error;
 		}
 	}
-	#answered(one: Entry, _step: Step, note: PocketNote) {
+	#answered(one: Entry, note: PocketNote) {
 		if (this.#closed) return;
 		one.failed = false;
 		this.#delay = this.#retry;
@@ -464,7 +469,6 @@ export class PocketBook {
 	}
 	#changed(one?: Entry) {
 		if (one) one.paper = undefined;
-		else for (const each of this.#entries.values()) each.paper = undefined;
 		this.revision += 1;
 		for (const listener of [...this.#listeners]) listener();
 	}
@@ -481,6 +485,7 @@ const stamp = (held: Held) => held.base?.updatedAt ?? held.at;
 
 function paperOf(one: Entry): Paper {
 	const { held } = one;
+	const note = known(held);
 	one.paper ??= {
 		id: held.id,
 		...held.words,
@@ -495,7 +500,10 @@ function paperOf(one: Entry): Paper {
 						? "unsent"
 						: "saving",
 		kept: one.kept,
-		tasks: known(held)?.tasks ?? [],
+		tasks: note?.tasks ?? [],
+		knight: note?.knight ?? null,
+		looking: note?.looking ?? false,
+		suggestions: note?.suggestions ?? [],
 		...(held.theirs && { theirs: wordsOf(held.theirs) }),
 	};
 	return one.paper;
