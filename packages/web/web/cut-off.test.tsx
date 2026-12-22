@@ -1,0 +1,145 @@
+// A phone that sleeps while a knight works ends the connection, and every answer that is waited for
+// with it. What the host had by then is no trouble: a message it has leaves the box once it is read
+// in the conversation, and a turn that goes on is no failure.
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { store } from "./lib/app-store.ts";
+import { onBoard } from "./on-board-fixture.ts";
+import { type SteadyFixture, steadyFixture } from "./steady-fixture.tsx";
+import { card, started } from "./task-column-fixture.ts";
+import { said, type TaskBoard } from "./task-page-fixture.ts";
+
+let f: SteadyFixture;
+beforeAll(async () => {
+	f = await steadyFixture();
+});
+afterEach(async () => {
+	await f.reset();
+	localStorage.clear();
+});
+afterAll(() => f.close());
+
+const PAGE = '.steady-pane[data-pane="board"]';
+const LEAD = `${PAGE} .page-lead`;
+const SHEET = "dialog[open] .new-task";
+const BOX = `${PAGE} .composer textarea`;
+const { text, settle, until, press, words, changed, open, boot, lost } =
+	onBoard(() => f);
+const notes = () =>
+	[...f.page.container.querySelectorAll(`${PAGE} [role="alert"]`)]
+		.map(text)
+		.filter((one) => one.includes("before trying again"));
+const mine = (what: string) =>
+	[
+		...f.page.container.querySelectorAll(`${PAGE} .turns .message[data-mine]`),
+	].filter((one) => text(one).includes(what)).length;
+
+/** A host whose turn goes on for as long as the test holds it; `keep` is when it has the words. */
+async function working(keep: "before" | "meanwhile" | "never") {
+	const turn = Promise.withResolvers<void>();
+	const lines = [said("a", "assistant", "Did it")];
+	const board: TaskBoard = {
+		tasks: [started("Outline", 1), started("Letters", 2)],
+		said: { "chat:Outline": lines },
+	};
+	const has = (what: string) => {
+		board.said = {
+			...board.said,
+			"chat:Outline": [...lines, said("new", "user", what)],
+		};
+		board.cards = [card("Outline", "running")];
+	};
+	board.write = (path, body) => {
+		if (!path.endsWith("/send")) return;
+		if (keep === "before") has(String(body.text));
+		return turn.promise.then(() => lost());
+	};
+	const host = await boot(board);
+	await open("chat:Outline");
+	await f.type(BOX, "Fold the maps");
+	await press(`${PAGE} .composer-send`);
+	await until(() => host.posted("/send").length, "sent");
+	if (keep === "before") {
+		await changed();
+		await until(() => mine("Fold the maps") === 1, "shown");
+	}
+	/** The phone sleeps, and wakes. */
+	const sleep = async () => {
+		await f.page.act(() =>
+			store.dispatch({ type: "connection", status: "reconnecting" }),
+		);
+		await f.page.act(() => turn.resolve());
+		await settle();
+		if (keep === "meanwhile") has("Fold the maps");
+		await f.ready();
+		await settle();
+	};
+	return { board, host, sleep, has };
+}
+
+for (const keep of ["before", "meanwhile"] as const)
+	test(`a message the host had ${keep === "before" ? "before the connection went" : "when it was back"} leaves the box, and nothing is said over it`, async () => {
+		const { host, sleep } = await working(keep);
+		await sleep();
+		await until(() => mine("Fold the maps") === 1, "shown");
+		expect(await words(BOX)).toBe("");
+		expect(notes()).toEqual([]);
+		await open("chat:Letters");
+		await open("chat:Outline");
+		expect(notes()).toEqual([]);
+		expect(await words(BOX)).toBe("");
+		expect(host.posted("/send")).toHaveLength(1);
+	});
+
+test("a message the host did not get before the connection went is in the box with one note", async () => {
+	const { sleep, has } = await working("never");
+	await sleep();
+	expect(await words(BOX)).toBe("Fold the maps");
+	expect(notes()).toHaveLength(1);
+	// It had it after all, and only told so later.
+	has("Fold the maps");
+	await changed();
+	await until(() => mine("Fold the maps") === 1, "shown");
+	expect(await words(BOX)).toBe("");
+	expect(notes()).toEqual([]);
+});
+
+test("words changed in the box since are another message, and stay", async () => {
+	const { sleep, has } = await working("never");
+	await sleep();
+	await f.type(BOX, "Fold the maps by county");
+	has("Fold the maps");
+	await changed();
+	await until(() => mine("Fold the maps") === 1, "shown");
+	expect(await words(BOX)).toBe("Fold the maps by county");
+});
+
+for (const stays of [true, false])
+	test(`a start whose knight still works says nothing after a reconnect where the person ${stays ? "stayed" : "left"}`, async () => {
+		const turn = Promise.withResolvers<void>();
+		const board: TaskBoard = { tasks: [started("Outline", 1)] };
+		board.write = (path) => {
+			if (!path.endsWith("/start")) return;
+			board.cards = [card("made1", "running")];
+			return turn.promise.then(() => lost());
+		};
+		const host = await boot(board);
+		await press(".task-blank");
+		await f.type(`${SHEET} input`, "Sort the maps");
+		await press(`${SHEET} button`, "Blue pencil");
+		await press(`${SHEET} button`, "Start");
+		await until(() => host.posted("/start").length, "started");
+		await f.shown(LEAD, "Sort the maps");
+		const { pathname } = window.location;
+		if (!stays) await f.go("tasks", "chat:Outline");
+		await f.page.act(() =>
+			store.dispatch({ type: "connection", status: "reconnecting" }),
+		);
+		await f.page.act(() => turn.resolve());
+		await f.ready();
+		await settle();
+		if (!stays)
+			await f.go("tasks", decodeURIComponent(pathname.split("/").at(-1) ?? ""));
+		await f.shown(LEAD, "Sort the maps");
+		await settle();
+		expect(notes()).toEqual([]);
+	});
