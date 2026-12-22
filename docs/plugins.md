@@ -91,7 +91,9 @@ const answer = await context.services.get(COMPLETIONS).complete({
 
 The model reads `system` and `text` and nothing else: the host adds no prompt, tool, history or memory, stores nothing, and shows the call in no room.
 `thinking` defaults to `off`.
-`complete` rejects with an `AgentRunError` when the model fails or answers nothing, and with the signal's reason as soon as `signal` aborts.
+`complete` rejects with an `AgentRunError` when the model fails or answers nothing, with a `ConfigError` when the host has no such model, and with the signal's reason as soon as `signal` aborts.
+A model that a Pi package brings (`piPackages`) can be asked from the start of the host's services on, before any conversation has run: Pi's runtime loads the packages in its preflight.
+A host whose `runtime` provider is another one does not have those models.
 The answer is what the model wrote, so check it before you act on it.
 The `completions` plugin provides the service on every host.
 
@@ -427,6 +429,9 @@ definePlugin({
 	},
 });
 ```
+
+`update` answers with the schedule as it is stored after the change, `paused` included, and a paused schedule is never `due` and never claimed.
+A store that does not keep `paused` leaves it out of the answer; the host then tells the person that the schedule still runs.
 
 The host checks replacements before setup:
 

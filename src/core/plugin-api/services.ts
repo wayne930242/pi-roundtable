@@ -350,7 +350,11 @@ export interface ScheduleStore {
 			createdAt: string;
 		})[]
 	>;
-	/** Applies a change to one of the channel's schedules; undefined when it has no such schedule. */
+	/**
+	 * Applies a change to one of the channel's schedules; undefined when it has no such schedule. It
+	 * answers with the schedule as it is stored now, so `paused` too: a caller that asked for a pause
+	 * and reads none in the answer tells the person that the schedule still runs.
+	 */
 	update(
 		channel: ChannelKey,
 		id: number,
@@ -358,6 +362,7 @@ export interface ScheduleStore {
 	): Promise<Schedule | undefined>;
 	/** Deletes a schedule, only from the given channel when one is given. */
 	remove(id: number, channel?: ChannelKey): Promise<Schedule | undefined>;
+	/** The schedules whose next run has come. A paused one is never due, and `claim` never takes it. */
 	due(now: Date): Promise<Schedule[]>;
 	/** Takes a due schedule before it runs: moves it to its next run, or deletes it when there is none; false when another claim won. */
 	claim(
@@ -446,7 +451,12 @@ export interface WorkerSessions {
  * nothing added to the request. The call is stored nowhere and shows in no room.
  */
 export interface Completions {
-	/** The model's text. Rejects with an `AgentRunError` for a failed or empty answer. */
+	/**
+	 * The model's text. Rejects with an `AgentRunError` for a failed or empty answer, and with a
+	 * `ConfigError` when the host has no such model. The models that the plugins' `piPackages` bring
+	 * are there before the host's services start, whether or not a conversation has run: Pi's runtime
+	 * loads the packages in its preflight. A host with another `runtime` provider does not have them.
+	 */
 	complete(request: {
 		/** The whole system prompt. */
 		system: string;
