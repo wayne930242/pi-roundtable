@@ -17,6 +17,8 @@ interface Trouble {
 	place: Place;
 	/** Where the person has seen it. */
 	seen?: Place | undefined;
+	/** Whether it may still be told on its page; without it, it always may. */
+	holds?: ((place: Place) => boolean) | undefined;
 }
 
 /** The tabs of a task are one page, whatever its address; another conversation of it is another one. */
@@ -32,6 +34,10 @@ function stands({ place, seen }: Trouble, here: Place | undefined): boolean {
 			conversation === here.conversation)
 	);
 }
+
+/** It says anew what the same write said on the same page. Another one there is told beside it. */
+const replaces = (next: Trouble, one: Trouble) =>
+	one.at === next.at && stands(one, next.place);
 
 /** What it says is seen at `here` now. The same one where that is known already. */
 function shownAt(trouble: Trouble, here: Place): Trouble {
@@ -50,8 +56,8 @@ function shownAt(trouble: Trouble, here: Place): Trouble {
 }
 
 /**
- * What the writes that went wrong say, each on the page it belongs to, which says one of them at a
- * time. It waits there until the person has seen it, and is gone for good once they go elsewhere.
+ * What the writes that went wrong say, each on the page it belongs to. It waits there until the
+ * person has seen it, and is gone for good once they go elsewhere.
  * `here` is the page in view, if it is one of the board's; `heard` is false while that page has
  * something else to say first, as during a reconnect.
  */
@@ -76,7 +82,7 @@ export function useTrouble(here: Place | undefined, heard: boolean) {
 	const say = useCallback(
 		(what: Omit<Trouble, "seen">) =>
 			setTroubles((held) => [
-				...held.filter((one) => !stands(one, what.place)),
+				...held.filter((one) => !replaces(what, one)),
 				what,
 			]),
 		[],
@@ -95,17 +101,25 @@ export function useTrouble(here: Place | undefined, heard: boolean) {
 	const move = useCallback(
 		(from: Place, place: Place) =>
 			setTroubles((held) => {
-				const own = held.filter((one) => one.place === from);
+				const own = held
+					.filter((one) => one.place === from)
+					.map((one) => ({ ...one, place, seen: undefined }));
 				if (!own.length) return held;
 				return [
-					...held.filter((one) => one.place !== from && !stands(one, place)),
-					...own.map((one) => ({ ...one, place, seen: undefined })),
+					...held.filter(
+						(one) =>
+							one.place !== from && !own.some((next) => replaces(next, one)),
+					),
+					...own,
 				];
 			}),
 		[],
 	);
 	return {
-		trouble: troubles.findLast((one) => stands(one, here)),
+		/** Those of the page in view, the newest last. */
+		troubles: troubles.filter(
+			(one) => stands(one, here) && one.holds?.(one.place) !== false,
+		),
 		say,
 		begin,
 		settle,

@@ -1,12 +1,20 @@
 import { useRef, useState } from "react";
 import { ApiFailure } from "./api.ts";
+import { store } from "./app-store.ts";
 import { MadeBefore } from "./made-before.ts";
 import { translate as t } from "./messages.ts";
 import type { useTaskBook } from "./task-board-reads.ts";
 import { type Place, useTrouble } from "./task-place.ts";
 import type { TaskSendResult } from "./task-workspace.ts";
+import { useWorkVisit } from "./work-return.ts";
 
-/** One write at a time under each lock, and what the last one that went wrong says. */
+/** Who is signed in; nobody while a gate or a refusal stands before the board. */
+function signedIn() {
+	const { principal, forbidden, gate } = store.getState();
+	return forbidden || gate?.length ? undefined : principal?.id;
+}
+
+/** One write at a time under each lock, and what those that went wrong say. */
 export function useTaskLocks(
 	{
 		grant,
@@ -23,10 +31,11 @@ export function useTaskLocks(
 	/** The page a write that goes wrong now belongs to. */
 	place: () => Place,
 ) {
+	const board = useWorkVisit()?.memory.board;
 	const locks = useRef(new Set<string>());
 	const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
 	const {
-		trouble,
+		troubles,
 		say: tell,
 		begin,
 		settle,
@@ -36,16 +45,29 @@ export function useTaskLocks(
 		key: string,
 		write: () => Promise<T>,
 		onMissing?: () => void,
+		/** The form it was sent from says itself what went wrong. */
+		quiet = false,
 	) {
 		if (!grant.active() || locks.current.has(key)) return false;
 		locks.current.add(key);
 		setBusy(new Set(locks.current));
-		const say = (text: string, made = false) =>
-			tell({ text, at: key, made, place: place() });
+		const owner = signedIn();
+		const revocations = board?.revocations;
+		function say(text: string, made = false) {
+			if (quiet) return;
+			const trouble = { text, at: key, made, place: place() };
+			if (grant.active()) return tell(trouble);
+			// Cut off by a reconnect, it waits for the same person, who may still see the task then.
+			if (owner === undefined || signedIn() !== owner) return;
+			const holds = ({ task }: Place) =>
+				board?.revocations.get(`task:${task}`) ===
+				revocations?.get(`task:${task}`);
+			tell({ ...trouble, holds });
+		}
 		begin();
 		try {
 			const ok = await write();
-			if (!ok && grant.active()) say(t("Check the task before trying again."));
+			if (!ok) say(t("Check the task before trying again."));
 			return ok;
 		} catch (failure) {
 			if (
@@ -55,15 +77,14 @@ export function useTaskLocks(
 			)
 				onMissing?.();
 			if (onMissing && current() && key !== "create") recheck();
-			if (grant.active())
-				say(
-					failure instanceof MadeBefore
-						? failure.message
-						: failure instanceof ApiFailure && failure.status === 409
-							? t("This task changed. Check it before trying again.")
-							: t("Check the task before trying again."),
-					failure instanceof MadeBefore,
-				);
+			say(
+				failure instanceof MadeBefore
+					? failure.message
+					: failure instanceof ApiFailure && failure.status === 409
+						? t("This task changed. Check it before trying again.")
+						: t("Check the task before trying again."),
+				failure instanceof MadeBefore,
+			);
 			return false;
 		} finally {
 			locks.current.delete(key);
@@ -74,11 +95,16 @@ export function useTaskLocks(
 	return {
 		once,
 		busy,
-		error: trouble?.text,
-		/** The lock of the write that `error` is about. */
-		errorAt: trouble?.at,
-		/** What `error` says where the task of an earlier request stands in the way. */
-		madeBefore: trouble?.made ? trouble.text : undefined,
+		/** What the last one says. */
+		error: troubles.at(-1)?.text,
+		/** What they all say, each thing once, but for the one a box on the page tells of itself. */
+		errors: (noted?: string) => [
+			...new Set(
+				troubles.filter((one) => one.at !== noted).map((one) => one.text),
+			),
+		],
+		/** What is said where the task of an earlier request stands in the way. */
+		madeBefore: troubles.findLast((one) => one.made)?.text,
 		clearError: begin,
 		settleError: settle,
 		moveError: move,

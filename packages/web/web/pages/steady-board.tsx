@@ -10,6 +10,7 @@ import { Loading } from "../components/states.tsx";
 import { TaskActions } from "../components/task-actions.tsx";
 import { boardPlace, TaskColumn } from "../components/task-column.tsx";
 import { TaskPage } from "../components/task-page.tsx";
+import { TaskWarning } from "../components/task-warning.tsx";
 import { NewTask, type NewWork } from "../components/work-new.tsx";
 import { useBoard } from "../lib/board-state.ts";
 import { useConfig } from "../lib/config.ts";
@@ -166,11 +167,9 @@ export function SteadyBoard({
 	) : (
 		records
 	);
-	const error = data.failed
-		? t("Could not load tasks.")
-		: noted === undefined || noted !== writes.errorAt
-			? writes.error
-			: undefined;
+	const errors = data.failed
+		? [t("Could not load tasks.")]
+		: writes.errors(noted);
 	const handoff = book && {
 		rules: book.rules,
 		cards: data.cards,
@@ -234,21 +233,13 @@ export function SteadyBoard({
 					{!grant.connected ? (
 						<p role="status">{t("Reconnecting…")}</p>
 					) : (
-						error && (
-							<div role="alert" className="task-warning">
-								{error}
-								<button
-									type="button"
-									className="link-button"
-									onClick={() => {
-										writes.clearError();
-										data.refresh();
-									}}
-								>
-									{t("Refresh tasks")}
-								</button>
-							</div>
-						)
+						<TaskWarning
+							lines={errors}
+							refresh={() => {
+								writes.clearError();
+								data.refresh();
+							}}
+						/>
 					)}
 					{!handoff || !book || data.checking ? (
 						(board.routeKey !== undefined || !book) && <Loading />

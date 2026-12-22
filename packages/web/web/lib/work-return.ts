@@ -22,6 +22,7 @@ import { fixedRoom } from "./primary-chat.ts";
 import { hrefFor, type Route } from "./router.ts";
 import { signal } from "./signal.ts";
 import type { StandingWrite } from "./standing-proposal.ts";
+import type { NewTaskWords } from "./task-creates.ts";
 import type { FormWords, TaskForm } from "./task-forms.ts";
 import type { Unread } from "./task-sent.ts";
 import { targetKey } from "./task-view.ts";
@@ -149,10 +150,8 @@ export function taskMemory() {
 		position: new Map<string, number>(),
 		/** Where a conversation that is not at its end was left: the first row in view, and how far from the top. */
 		places: new Map<string, { id: string; offset: number }>(),
-		/** What a new task's sheet held as it closed without being used. */
-		newTask: undefined as
-			| { requestId: string; title: string; assignee: string | null }
-			| undefined,
+		/** What a new task's sheet holds until the task is there. */
+		newTask: undefined as NewTaskWords | undefined,
 	};
 }
 

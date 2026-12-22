@@ -19,6 +19,14 @@ export interface NewWords {
 	assignee: string | null;
 }
 
+/** What was typed for a new task, and what is known of it. */
+export interface NewTaskWords extends NewWords {
+	/** Why these words are not known to be a task. */
+	problem?: string | MadeBefore | undefined;
+	/** The name of the task sent before them, which they were typed over and which then went wrong. */
+	missed?: string | undefined;
+}
+
 /** What goes with the first turn of a conversation that is made for it. */
 export interface First {
 	text?: string;
@@ -32,7 +40,12 @@ interface Actions {
 	board: ReturnType<typeof taskMemory> | undefined;
 	current(): boolean;
 	authorized(key: string): boolean;
-	once(key: string, write: () => Promise<boolean>): Promise<boolean>;
+	once(
+		key: string,
+		write: () => Promise<boolean>,
+		onMissing?: undefined,
+		quiet?: boolean,
+	): Promise<boolean>;
 	save(task: TaskSummaryView): boolean;
 	select(to: { taskId: string }): void;
 	allocate(
@@ -60,13 +73,13 @@ export function taskCreates({
 	select,
 	allocate,
 }: Actions) {
-	/** Without `then` nothing is opened: the task only stands in the list. */
+	/** Without `then` nothing is opened: the task only stands in the list, and its sheet says what went wrong. */
 	async function make(
 		input: TaskCreateInput,
 		then?: (made: TaskDetailView) => void,
 	) {
 		let made: TaskDetailView | undefined;
-		await once("create", async () => {
+		const write = async () => {
 			const result = await grant.access<TaskDetailView>(
 				"tasks",
 				undefined,
@@ -76,7 +89,8 @@ export function taskCreates({
 			made = result;
 			then?.(result);
 			return true;
-		});
+		};
+		await once("create", write, undefined, !then);
 		return made;
 	}
 	const create = async (input: TaskCreateInput) =>

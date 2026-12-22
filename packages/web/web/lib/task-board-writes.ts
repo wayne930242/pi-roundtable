@@ -297,12 +297,12 @@ export function useTaskWrites(
 				const saved = await persistDocument(grant, input, valid);
 				if (!valid() || !save(saved)) return false;
 				const left = !current();
-				const starts = input.start && !saved.standingReview;
 				accepted(input.start ? saved.standingReview : undefined, left);
-				if (starts && !left) confirm(saved);
+				if (input.start && !saved.standingReview && !left) confirm(saved);
 				if (!input.original) select({ taskId: saved.id });
-				// A start is given up with the page, and the task's own page then says to look.
-				return !(starts && left);
+				// A start is given up with the page, also one that has to be looked at first: nobody was
+				// started, and the task's own page then says to look.
+				return !(input.start && left);
 			},
 			() => {
 				if (input.branch?.forget) input.branch.forget();

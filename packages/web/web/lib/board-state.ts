@@ -83,24 +83,32 @@ export function useBoard({
 		rail ? "rail" : steady?.forming,
 	);
 	const flow = sheet?.mode === "new" ? sheet.flow : undefined;
+	/** The page in view, on which what went wrong there is told. */
+	function place() {
+		if (steady?.open === false) return;
+		// In the steady shell a new task's form stands where the page would, and the list alone shows none.
+		if (
+			steady &&
+			sheet?.mode === "new" &&
+			sheet.routeKey === address &&
+			sheet.panel.kind !== "choose"
+		)
+			return { key: sheet.flow };
+		if (address === undefined) return steady ? undefined : { key: address };
+		const open = steady ? data.talk && data.present : data.session;
+		return {
+			key: address,
+			task: about || campaign?.taskId || data.glance?.id,
+			conversation: (campaign ?? open)?.conversationId,
+		};
+	}
 	// Beside the conversation the head of the page still acts on the one that would open.
 	const beside = steady && !data.talk && !campaign?.conversationId;
 	const writes = useTaskWrites(
 		beside ? { ...data, session: task && data.present } : data,
 		address,
 		sheet,
-		steady?.open === false
-			? undefined
-			: address === undefined
-				? { key: address }
-				: {
-						key: address,
-						task: about || campaign?.taskId || data.glance?.id,
-						conversation: campaign
-							? campaign.conversationId
-							: (steady ? data.talk && data.present : data.session)
-									?.conversationId,
-					},
+		place(),
 	);
 	const standing = useStandingProposal(
 		data,
