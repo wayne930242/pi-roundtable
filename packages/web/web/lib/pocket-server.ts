@@ -61,7 +61,7 @@ export class PocketServer {
 					? (error.body as { current?: PocketNote }).current
 					: undefined;
 			if (current) return { note: current, stale: true };
-			throw error;
+			throw error instanceof ApiFailure ? error : new OutOfReach();
 		}
 	}
 }

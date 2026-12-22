@@ -252,33 +252,20 @@ export class PocketBook {
 			if (found.failed && pending(found.held)) throw new OutOfReach();
 		}
 		const { one, base } = await this.#sent(id);
-		let answer: Answer | undefined;
-		let problem: unknown;
-		await this.#run(one, async () => {
-			try {
-				answer = await this.server.change(
-					`${id}/${path}`,
-					method,
-					body?.(base),
-				);
-				this.#answered(one, answer.note);
-			} catch (error) {
-				problem = error;
-			}
-		});
-		if (answer) return answer;
-		throw problem instanceof ApiFailure ? problem : new OutOfReach();
+		const answer = this.server.change(`${id}/${path}`, method, body?.(base));
+		await this.#run(one, () =>
+			answer.then(
+				({ note }) => this.#answered(one, note),
+				() => undefined,
+			),
+		);
+		return answer;
 	}
 
 	/** Ends the reading of a note's knight. It waits for nothing: not for words on their way, nor for ones that cannot go. */
 	async sendAway(id: string): Promise<void> {
-		let answer: Answer;
-		try {
-			answer = await this.server.change(`${id}/knight`, "DELETE");
-		} catch (error) {
-			throw error instanceof ApiFailure ? error : new OutOfReach();
-		}
-		this.#take(answer.note);
+		const { note } = await this.server.change(`${id}/knight`, "DELETE");
+		this.#take(note);
 		this.#changed();
 	}
 

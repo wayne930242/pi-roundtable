@@ -440,3 +440,42 @@ test("the caret keeps its place among the words while others change around it", 
 		expect([to, at]).toEqual([to, to.indexOf("|")]);
 	}
 });
+
+test("a knight leaves at once, whatever becomes of the words that wait", async () => {
+	const { id } = server.put({ body: "First", knight: "scribe" });
+	const book = open();
+	await book.refresh([id]);
+	const answer = server.answer;
+	// The words are refused, and so stay on the device.
+	server.answer = async (path, query, init) =>
+		init?.method === "PATCH"
+			? Response.json({ error: "Too long." }, { status: 413 })
+			: answer(path, query, init);
+	book.edit(id, { body: "First, refused" });
+	await until(() => book.paper(id)?.state === "unsent", "refused");
+	await book.sendAway(id);
+	expect(stored(id)?.knight).toBeNull();
+	expect(book.paper(id)).toMatchObject({
+		body: "First, refused",
+		knight: null,
+	});
+
+	// A save hangs on a bad line; its answer still names the knight and comes last.
+	server.answer = answer;
+	server.beside(id, { knight: "scribe" });
+	await book.refresh([id]);
+	await saved(book, id);
+	const line = Promise.withResolvers<void>();
+	server.answer = async (path, query, init) => {
+		const response = await answer(path, query, init);
+		if (init?.method === "PATCH") await line.promise;
+		return response;
+	};
+	book.edit(id, { body: "First, slowly" });
+	await until(() => stored(id)?.body === "First, slowly", "on its way");
+	await book.sendAway(id);
+	expect(stored(id)?.knight).toBeNull();
+	line.resolve();
+	await saved(book, id);
+	expect(book.paper(id)).toMatchObject({ body: "First, slowly", knight: null });
+});
