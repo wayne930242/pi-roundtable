@@ -3,6 +3,7 @@ import type { StandingRequestView, WorkSchedule } from "../../src/api-types.ts";
 import { useSelector } from "../lib/app-store.ts";
 import { useConfig } from "../lib/config.ts";
 import { clock, dayKey, dayLabel, today, when } from "../lib/format.ts";
+import { listPreview } from "../lib/list-preview.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 import { listedEntries } from "../lib/primary-chat.ts";
 import {
@@ -15,7 +16,7 @@ import type { WorkPages } from "../lib/work-pages.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import { schedulesOf, segmentKey } from "../lib/work-segment.ts";
 import { type WorkRow, workTree } from "../lib/work-tree.ts";
-import { describeRecurrence } from "../pages/schedules.tsx";
+import { describeRecurrence, ScheduleToggle } from "../pages/schedules.tsx";
 import { Icon } from "./icons.tsx";
 import { SearchField } from "./search-field.tsx";
 import { TaskPortrait } from "./task-index.tsx";
@@ -24,15 +25,26 @@ import { WorkEntries } from "./work-entries.tsx";
 import { type LeaveIndex, WorkFooter } from "./work-menu.tsx";
 
 export function scheduleSummary(schedules: WorkSchedule[], zone: string) {
-	const next = schedules.map((s) => s.nextRun).sort()[0];
+	const next = schedules
+		.map((s) => s.nextRun)
+		.filter(Boolean)
+		.sort()[0];
 	return [
 		plural(schedules.length, "{count} schedule", "{count} schedules"),
-		next && t("next {when}", { when: when(next, zone) }),
+		next
+			? t("next {when}", { when: when(next, zone) })
+			: schedules.length && t("Paused"),
 	]
 		.filter(Boolean)
 		.join(" · ");
 }
-export function ScheduleList({ schedules }: { schedules: WorkSchedule[] }) {
+export function ScheduleList({
+	schedules,
+	refresh,
+}: {
+	schedules: WorkSchedule[];
+	refresh?: () => void;
+}) {
 	const { timeZone } = useConfig();
 	return (
 		<ul className="work-reports">
@@ -40,9 +52,12 @@ export function ScheduleList({ schedules }: { schedules: WorkSchedule[] }) {
 				<li key={s.id}>
 					<span>{describeRecurrence(s.recurrence)}</span>
 					<strong>{s.title}</strong>
-					<time dateTime={s.nextRun}>
-						{t("next {when}", { when: when(s.nextRun, timeZone) })}
+					<time dateTime={s.nextRun ?? undefined}>
+						{s.nextRun
+							? t("next {when}", { when: when(s.nextRun, timeZone) })
+							: t("Paused")}
 					</time>
+					{refresh && <ScheduleToggle schedule={s} refresh={refresh} />}
 				</li>
 			))}
 		</ul>
@@ -119,7 +134,10 @@ function label(
 			state: task.standingPending
 				? pendingLabel(task.id, requests)
 				: stateLabel(state),
-			note: hit || (phone && preview) || task.assignee?.name || "",
+			note:
+				listPreview(hit || (phone && preview) || "") ||
+				task.assignee?.name ||
+				"",
 			date: task.updated,
 			tone: task.standingPending ? "waiting" : state,
 		};
@@ -160,7 +178,7 @@ function label(
 	const note = [
 		live?.folder?.name,
 		live?.hidden && t("Hidden"),
-		row.entry.preview,
+		listPreview(row.entry.preview),
 	]
 		.filter(Boolean)
 		.join(" · ");

@@ -148,6 +148,12 @@ export function scheduleToolSpecs(
 				"Change one of this channel's schedules: its title, its prompt, its timing (timing fields replace the old timing), its precheck, or its time limit. A run can use this to keep its own prompt current, such as adding what it already reported.",
 			parameters: Type.Object({
 				id: Type.Integer({ description: "Schedule id." }),
+				paused: Type.Optional(
+					Type.Boolean({
+						description:
+							"True pauses future runs; false resumes from now without catching up. Give a new time for a past one-time run.",
+					}),
+				),
 				title: Type.Optional(Type.String()),
 				prompt: Type.Optional(
 					Type.String({ description: "The whole new prompt." }),

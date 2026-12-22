@@ -1,7 +1,8 @@
+import { ScheduleError } from "pi-roundtable";
 import type { SchedulesView, ScheduleView } from "../api-types.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
 import { json } from "../http.ts";
-import { bad, HttpError } from "./api-http.ts";
+import { bad, bodyOf, HttpError } from "./api-http.ts";
 
 import type { AppApiOptions } from "./routes-options.ts";
 
@@ -34,10 +35,13 @@ export class ScheduleApi {
 	}
 
 	async schedules(
-		method: string,
+		request: Request,
 		id: string | undefined,
 		admission: Authenticated,
+		depth: number,
 	): Promise<Response> {
+		const { method } = request;
+		if (depth > 3) throw new HttpError(404, "There is no such schedule.");
 		const { schedules, rooms } = this.#options;
 		if (!schedules) throw new HttpError(404, "This pane is not served.");
 		const { tier, principal } = admission.visitor;
@@ -61,7 +65,8 @@ export class ScheduleApi {
 					title: schedule.title,
 					prompt: schedule.prompt,
 					recurrence: schedule.recurrence,
-					nextRun: schedule.nextRun.toISOString(),
+					nextRun: schedule.paused ? null : schedule.nextRun.toISOString(),
+					...(schedule.paused && { paused: true }),
 					...(schedule.lastRun
 						? { lastRun: schedule.lastRun.toISOString() }
 						: {}),
@@ -71,20 +76,43 @@ export class ScheduleApi {
 			}
 			return json({ schedules: views } satisfies SchedulesView);
 		}
-		if (method === "DELETE" && id) {
+		if ((method === "DELETE" || method === "PATCH") && id) {
 			const number = Number(id);
 			if (!Number.isInteger(number)) throw bad("The schedule id is a number.");
-			// Another person's schedule is not there to remove, for anyone but the owners.
-			if (!owner) {
-				const found = await schedules.get(number);
-				if (
-					!found ||
-					!(await this.#ownSchedule(found.createdById, principal.id))
-				)
-					throw new HttpError(404, "There is no such schedule.");
-			}
-			const removed = await schedules.remove(number);
-			if (!removed) throw new HttpError(404, "There is no such schedule.");
+			const found = await schedules.get(number);
+			if (
+				!found ||
+				(!owner && !(await this.#ownSchedule(found.createdById, principal.id)))
+			)
+				throw new HttpError(404, "There is no such schedule.");
+			if (method === "PATCH") {
+				const body = await bodyOf(request);
+				if (typeof body.paused !== "boolean" || Object.keys(body).length !== 1)
+					throw bad("Choose pause or resume.");
+				try {
+					if (
+						!(await schedules.update(found.channel, number, {
+							paused: body.paused,
+						}))
+					)
+						throw new HttpError(404, "There is no such schedule.");
+				} catch (error) {
+					if (!(error instanceof ScheduleError)) throw error;
+					if (
+						error.message ===
+						"That time has passed. Set a new time before resuming."
+					)
+						throw new HttpError(
+							409,
+							"That time has passed. Ask a knight to set a new time before resuming.",
+						);
+					throw new HttpError(
+						409,
+						"The schedule changed. Reload and try again.",
+					);
+				}
+			} else if (!(await schedules.remove(number)))
+				throw new HttpError(404, "There is no such schedule.");
 			this.#options.changed();
 			return json({ ok: true });
 		}

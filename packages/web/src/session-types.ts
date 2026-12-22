@@ -146,7 +146,8 @@ export interface ScheduleView {
 	prompt: string;
 	/** The schedule's recurrence as the core stores it. */
 	recurrence: unknown;
-	nextRun: string;
+	nextRun: string | null;
+	paused?: boolean;
 	lastRun?: string;
 	lastStatus?: string;
 	createdBy: string;

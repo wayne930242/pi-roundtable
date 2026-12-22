@@ -66,7 +66,7 @@ export interface AppApiOptions {
 	conversations: Pick<ConversationPort, "startFresh">;
 	identity: Pick<IdentityService, "principal">;
 	/** Present when the schedules pane is served. */
-	schedules?: Pick<ScheduleStore, "all" | "get" | "remove">;
+	schedules?: Pick<ScheduleStore, "all" | "get" | "remove" | "update">;
 	connectorCards?: ReturnType<typeof connectorCardReader>;
 	tasks?: TaskApi;
 	sources?: WorkSources;

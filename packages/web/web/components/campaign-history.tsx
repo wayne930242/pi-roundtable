@@ -444,9 +444,10 @@ export function CampaignHistory({
 													: t("No closing record yet")}{" "}
 												·{" "}
 												{mark(
-													row.closed
-														? row.preview
-														: conversationPreview(row.preview, row.webhookName),
+													conversationPreview(
+														row.preview,
+														row.closed ? undefined : row.webhookName,
+													),
 													needle,
 												)}
 											</small>

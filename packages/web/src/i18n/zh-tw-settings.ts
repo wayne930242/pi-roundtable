@@ -6,6 +6,30 @@ export const ZH_TW_SETTINGS: Readonly<Record<string, string>> = {
 		"「{title}」不會再執行。已經執行過的紀錄會保留在對話中。",
 	"Cancel {title}": "取消「{title}」",
 	"Cancel schedule": "取消排程",
+	Resume: "恢復",
+	"Resume {title}": "恢復「{title}」",
+	"Pause {title}": "暫停「{title}」",
+	Running: "執行中",
+	"Run failed": "執行失敗",
+	"Skipped after the precheck": "預先檢查後略過",
+	"Precheck requested a run: {result}": "預先檢查要求執行：{result}",
+	"Precheck failed. Run requested.": "預先檢查失敗，仍已要求執行。",
+	"Precheck failed. Run requested: {result}":
+		"預先檢查失敗，仍已要求執行：{result}",
+	"Skipped while offline": "離線期間錯過，已略過",
+	"Stopped before the run": "執行前服務已停止",
+	"Stopped during the precheck": "預先檢查時服務已停止",
+	"Skipped because precheck approval could not be verified":
+		"無法確認預先檢查的授權範圍，已略過",
+	"Skipped because schedule approval could not be verified":
+		"無法確認排程授權，已略過",
+	"Could not start the run": "無法開始執行",
+	"The run result is unavailable.": "目前無法取得執行結果。",
+	"Choose pause or resume.": "請選擇暫停或恢復。",
+	"That time has passed. Ask a knight to set a new time before resuming.":
+		"原訂時間已過。請讓騎士設定新時間後再恢復排程。",
+	"The schedule changed. Reload and try again.":
+		"排程已變更，請重新載入後再試。",
 	"Cancel this schedule?": "要取消這個排程嗎？",
 	"Every {count} days at {time}": "每 {count} 天 {time}",
 	"Every day at {time}": "每天 {time}",

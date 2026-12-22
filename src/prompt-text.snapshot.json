@@ -2484,6 +2484,10 @@
 							"type": "integer",
 							"description": "Schedule id."
 						},
+						"paused": {
+							"type": "boolean",
+							"description": "True pauses future runs; false resumes from now without catching up. Give a new time for a past one-time run."
+						},
 						"title": {
 							"type": "string"
 						},
@@ -4929,6 +4933,10 @@
 							"type": "integer",
 							"description": "Schedule id."
 						},
+						"paused": {
+							"type": "boolean",
+							"description": "True pauses future runs; false resumes from now without catching up. Give a new time for a past one-time run."
+						},
 						"title": {
 							"type": "string"
 						},
@@ -6644,6 +6652,10 @@
 						"id": {
 							"type": "integer",
 							"description": "Schedule id."
+						},
+						"paused": {
+							"type": "boolean",
+							"description": "True pauses future runs; false resumes from now without catching up. Give a new time for a past one-time run."
 						},
 						"title": {
 							"type": "string"
@@ -9415,6 +9427,10 @@
 							"type": "integer",
 							"description": "Schedule id."
 						},
+						"paused": {
+							"type": "boolean",
+							"description": "True pauses future runs; false resumes from now without catching up. Give a new time for a past one-time run."
+						},
 						"title": {
 							"type": "string"
 						},
@@ -10697,6 +10713,10 @@
 						"id": {
 							"type": "integer",
 							"description": "Schedule id."
+						},
+						"paused": {
+							"type": "boolean",
+							"description": "True pauses future runs; false resumes from now without catching up. Give a new time for a past one-time run."
 						},
 						"title": {
 							"type": "string"

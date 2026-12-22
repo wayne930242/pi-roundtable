@@ -11,12 +11,13 @@ import { ScheduleList, scheduleSummary } from "./work-index.tsx";
 export default function EntrySchedules({ room }: { room: string }) {
 	const { timeZone } = useConfig();
 	const [open, setOpen] = useState(false);
+	const [revision, setRevision] = useState(0);
 	const { data, error } = useFetched(
 		async () =>
 			(await api.schedules()).schedules.filter(
 				(schedule) => schedule.room === room,
 			),
-		room,
+		`${room}:${revision}`,
 	);
 	if (error || !data?.length) return null;
 	return (
@@ -32,7 +33,10 @@ export default function EntrySchedules({ room }: { room: string }) {
 			</button>
 			{open && (
 				<Sheet open title={t("Schedules")} onClose={() => setOpen(false)}>
-					<ScheduleList schedules={data} />
+					<ScheduleList
+						schedules={data}
+						refresh={() => setRevision((v) => v + 1)}
+					/>
 				</Sheet>
 			)}
 		</>

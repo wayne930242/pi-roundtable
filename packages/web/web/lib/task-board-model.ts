@@ -9,6 +9,7 @@ import type {
 	TasksView,
 } from "../../src/api-types.ts";
 import { clock, dayKey, dayLabel, today, when } from "./format.ts";
+import { listPreview } from "./list-preview.ts";
 import { translate as t } from "./messages.ts";
 import { matchesTarget, targetKey, targetOf } from "./task-view.ts";
 import type {
@@ -203,7 +204,7 @@ export function fixedAssignee(
 
 export function conversationPreview(text: string, name?: string) {
 	// The excerpt alone cannot distinguish a delivery from a copied handoff.
-	if (typeof name !== "string") return text;
+	if (typeof name !== "string") return listPreview(text);
 	const label =
 		name.length <= 80 && name.isWellFormed()
 			? name.replace(/[\p{Bidi_Control}\p{Cc}\s]+/gu, " ").trim()
