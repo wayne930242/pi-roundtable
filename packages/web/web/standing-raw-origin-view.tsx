@@ -72,6 +72,7 @@ export async function requestStanding({
 	try {
 		await Promise.all([
 			loadKit(),
+			import("./steady-shell.tsx"),
 			import("./pages/task-board.tsx"),
 			import("./components/host-ui.tsx"),
 		]);

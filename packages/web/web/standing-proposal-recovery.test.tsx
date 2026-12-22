@@ -126,6 +126,7 @@ let page: TestPage;
 let task: TaskDetailView;
 let proposal: StandingRequestView | undefined;
 let closed: Set<string>;
+let legacyNavigation: boolean;
 let restore: () => void;
 let height: PropertyDescriptor | undefined;
 let override: (
@@ -177,6 +178,7 @@ beforeEach(() => {
 	task = base;
 	proposal = reviewed;
 	closed = new Set();
+	legacyNavigation = false;
 	posts.length = reads.length = 0;
 	override = () => undefined;
 	submit = () => {
@@ -208,6 +210,7 @@ beforeEach(() => {
 					home: "chats",
 					taskWorkspace: true,
 					openCoordinator: true,
+					legacyNavigation,
 				},
 			});
 		if (path === "api/rooms")
@@ -326,7 +329,6 @@ async function edit() {
 	await fill("time", "16:00");
 	await choose("first");
 }
-
 for (const [assignee, assignmentVersion, current] of [
 	["scribe", 1, true],
 	["guide", 2, false],
@@ -450,6 +452,7 @@ test("the decline action’s accessible name matches its visible label", async (
 });
 test("the board distinguishes awaiting a coordinator from ready for the owner and never guesses on an unavailable read", async () => {
 	proposal = pending;
+	legacyNavigation = true;
 	await boot();
 	expect(index()).toContain("Awaiting review");
 	proposal = reviewed;

@@ -75,23 +75,14 @@ export function workIndexRefreshCases(fixture: () => WorkFixture) {
 		await shown(".chat-list");
 		expect(window.location.pathname).toBe("/app/");
 	});
-	for (const route of ["/app/", "/app/tasks"]) {
+	for (const route of ["/app/tasks"]) {
 		test(`a status frame rebuilds the ledger only from the fresh head at ${route}`, async () => {
-			const {
-				boot,
-				clickText,
-				config,
-				find,
-				json,
-				page,
-				posts,
-				shown,
-				source,
-			} = fixture();
+			const { boot, clickText, paged, find, json, page, posts, shown, source } =
+				fixture();
 			const head = Promise.withResolvers<Response>();
 			const calls: (string | null)[] = [];
 			let updating = false;
-			await boot(route, config, 1440, (path, q) => {
+			await boot(route, paged, 1440, (path, q) => {
 				if (updating && path === "api/tasks/sources")
 					return json({
 						entries: [{ ...source, displayName: "Fresh source" }],
@@ -129,11 +120,11 @@ export function workIndexRefreshCases(fixture: () => WorkFixture) {
 		});
 	}
 	test("a paged ledger search refreshes before the unfiltered head arrives", async () => {
-		const { boot, clickText, config, json, page, shown, type } = fixture();
+		const { boot, clickText, paged, json, page, shown, type } = fixture();
 		const head = Promise.withResolvers<Response>();
 		let version = 1;
 		const calls: (string | null)[] = [];
-		await boot("/app/", config, 1440, (path, q) => {
+		await boot("/app/tasks", paged, 1440, (path, q) => {
 			if (path !== "api/tasks") return;
 			if (!q.has("query")) return version === 2 ? head.promise : undefined;
 			if (q.get("query") !== "invoice") return json({}, 400);
@@ -157,11 +148,11 @@ export function workIndexRefreshCases(fixture: () => WorkFixture) {
 		expect(calls).toEqual([null, "page-1", null, "page-2"]);
 	});
 	test("returning to a failed ledger retries from a new head and keeps its depth", async () => {
-		const { boot, changed, clickText, config, json, openSource, page, shown } =
+		const { boot, changed, clickText, paged, json, openSource, page, shown } =
 			fixture();
 		let version = 1;
 		const calls: (string | null)[] = [];
-		await boot("/app/tasks", config, 390, (path, q) => {
+		await boot("/app/tasks", paged, 390, (path, q) => {
 			if (path !== "api/tasks") return;
 			const cursor = q.get("cursor");
 			calls.push(cursor);
@@ -183,6 +174,7 @@ export function workIndexRefreshCases(fixture: () => WorkFixture) {
 	});
 }
 
+const now = new Date().toISOString();
 const draft: TaskStatusCardView = {
 	taskId: "sourced-draft",
 	conversationId: "private /?#",
@@ -192,8 +184,8 @@ const draft: TaskStatusCardView = {
 	status: "running",
 	revision: 1,
 	placement: 1,
-	placedAt: "2026-10-12T01:00:00Z",
-	updatedAt: "2026-10-12T01:00:00Z",
+	placedAt: now,
+	updatedAt: now,
 	readOnly: false,
 };
 const ordinary: TaskStatusCardView = {
@@ -309,20 +301,12 @@ function statusOriginCases(fixture: () => WorkFixture) {
 		expect(posts).toEqual([]);
 	});
 
-	for (const route of ["/app/", "/app/tasks"]) {
+	for (const route of ["/app/tasks"]) {
 		test(`one source invalidation refreshes status and each loaded ledger page once at ${route}`, async () => {
-			const {
-				boot,
-				changed,
-				clickText,
-				config,
-				json,
-				posts,
-				shown,
-				taskReads,
-			} = fixture();
+			const { boot, changed, clickText, paged, json, posts, shown, taskReads } =
+				fixture();
 			let cursor = "old";
-			await boot(route, config, 1440, (path, query) => {
+			await boot(route, paged, 1440, (path, query) => {
 				if (path !== "api/tasks") return;
 				const after = query.get("cursor");
 				return json(

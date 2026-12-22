@@ -196,6 +196,8 @@ export interface TaskSummaryView {
 	standing?: true;
 	/** An ordinary open task has one or more pending standing requests. */
 	standingPending?: true;
+	/** One of those requests is drafted and waits for the owner's decision, not for the coordinator. */
+	standingDecision?: true;
 	/** When present, review description and assignee before the first manual start. */
 	standingReview?: string;
 	/** Standing tasks only. Null when no schedule remains due. */

@@ -17,6 +17,8 @@ export interface TaskSummary {
 	standing?: true;
 	/** Owner only. An open, ordinary task has at least one undecided request. */
 	standingPending?: true;
+	/** Owner only. The coordinator has drafted at least one of those requests, so the owner can decide it. */
+	standingDecision?: true;
 	/** Owner only. Review this revision's description and assignee before the first manual start. */
 	standingReview?: string;
 	/** Owner only. A branch with an admitted campaign but no manual opening no longer depends on its source. */

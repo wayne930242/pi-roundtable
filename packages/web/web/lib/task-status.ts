@@ -11,6 +11,8 @@ import type { TimelineItem } from "./rooms.ts";
 
 type Card = TaskStatusCardView;
 const EMPTY: readonly Card[] = [];
+/** Whether the cards are an answer of the host, and not what stands in until one comes. */
+export const statusKnown = (cards: readonly Card[]) => cards !== EMPTY;
 
 /** The primary conversation and its rail or drawer share one owner subscription. */
 export const PrimaryStatus = createContext<readonly Card[] | undefined>(
@@ -85,6 +87,12 @@ export function useTaskStatus(enabled: boolean): readonly Card[] {
 				if (!status || status >= 500 || status === 408 || status === 429) {
 					// The last invalidation may be the only one. Keep the snapshot until a real answer.
 					if (current() && sequence === asked) {
+						// A list that waits for the first answer goes on without it.
+						setSnapshot((held) =>
+							held?.owner === owner && held.connects === connects
+								? held
+								: { owner, connects, cards: [] },
+						);
 						retry = setTimeout(refresh, delay);
 						delay = Math.min(30_000, 2 * delay);
 					}

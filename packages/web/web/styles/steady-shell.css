@@ -338,6 +338,10 @@
 	font-size: var(--text-base);
 }
 
+[data-steady] .steady-pane .task-index-head .task-blank:hover {
+	background: color-mix(in srgb, var(--text) 8%, var(--surface-2));
+}
+
 [data-steady] .steady-pane .room-head {
 	min-height: 62px;
 	padding: calc(10px + var(--safe-top)) 14px 8px;
@@ -461,6 +465,11 @@
 	font-weight: 400;
 }
 
+.steady-mode:hover:not(:disabled) {
+	background: none;
+	color: var(--text);
+}
+
 .steady-mode span::before {
 	content: "";
 	display: inline-block;
@@ -526,68 +535,7 @@
 	white-space: nowrap;
 }
 
-/* ── The task column ───────────────────────────────────────────────────────────────────────────── */
-
-[data-steady] .steady-pane .task-index {
-	flex: 1;
-	padding: 0;
-	background: none;
-}
-
-[data-steady] .steady-pane > .work-rail {
-	display: flex;
-	flex-direction: column;
-	min-height: 0;
-}
-
-[data-steady] .steady-pane .task-index .search-field {
-	min-height: var(--touch);
-	margin: 4px 16px 10px;
-	border: 0;
-	border-radius: 13px;
-	background: var(--surface);
-}
-
-[data-steady] .steady-pane .task-index h2 {
-	margin: 0;
-	padding: 16px 20px 4px;
-	font-size: var(--text-md);
-}
-
-[data-steady] .steady-pane .task-index .task-row {
-	gap: 13px;
-	min-height: 60px;
-	padding: 9px 20px;
-	border-radius: 0;
-	background-image: none;
-}
-
-[data-steady] .steady-pane .task-index .task-row[aria-current] {
-	background-color: var(--surface);
-}
-
-[data-steady] .steady-pane .task-index .work-fold {
-	display: flex;
-	justify-content: space-between;
-	width: 100%;
-	min-height: var(--touch);
-	margin: 6px 0 0;
-	padding: 0 20px;
-}
-
-[data-steady] .steady-pane .task-index .work-filter {
-	margin: 6px 16px;
-}
-
-[data-steady] .steady-pane .task-index .work-scroll {
-	padding-bottom: 20px;
-}
-
-[data-steady] .steady-pane .work-index .waiting-button {
-	width: calc(100% - 32px);
-	margin: 0 16px 6px;
-	min-height: var(--touch);
-}
+/* ── What is open from the task column ─────────────────────────────────────────────────────────── */
 
 [data-steady] .task-workspace[data-alone] {
 	grid-template-columns: minmax(0, 1fr);

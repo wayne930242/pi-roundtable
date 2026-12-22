@@ -494,8 +494,8 @@ test("desktop: search, include closings, reset cursors and inspect an off-page c
 test("phone: explicit choice, separate drafts, one repeat despite double submit and an exact destination", async () => {
 	await boot(390, "campaigns:entry:old");
 	expect(get(".campaign-thread")?.textContent).toContain(report.evidence);
-	expect(get(".task-index")).toBeNull();
-	expect(get(".task-workspace[data-work-swipe]")).toBeTruthy();
+	expect(!!get(".steady-pane[data-shown] .task-index")).toBe(false);
+	expect(get(".steady-pane[data-detail] .task-workspace")).toBeTruthy();
 	await click("Follow up in campaign 1");
 	await type(composer, "Where from?");
 	await click("Do it again · New campaign");

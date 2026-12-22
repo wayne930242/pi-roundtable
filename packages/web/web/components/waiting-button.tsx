@@ -1,10 +1,19 @@
+import type { WaitingEntry } from "../lib/approval-index.ts";
 import { useWaiting } from "../lib/approvals.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 import { Icon } from "./icons.tsx";
 
 /** The cards waiting on the person, in the always-visible chrome; a press goes to them. Gone at zero. */
-export function WaitingButton({ work }: { work?: "index" | "phone" } = {}) {
-	const rows = useWaiting();
+export function WaitingButton({
+	work,
+	rows: some,
+}: {
+	work?: "index" | "phone";
+	/** Only these cards, where the others have a row of their own. */
+	rows?: readonly WaitingEntry[];
+} = {}) {
+	const all = useWaiting();
+	const rows = some ?? all;
 	const count = rows.length;
 	if (!count) return null;
 	const label = plural(count, "{count} card waiting", "{count} cards waiting");

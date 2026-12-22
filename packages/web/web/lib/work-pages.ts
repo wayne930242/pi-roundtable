@@ -86,14 +86,15 @@ function nextCursor(page: Page, seen: ReadonlySet<string | undefined>) {
  * first page belongs to one particular detail receipt and pins the scope. */
 export function usePages<P extends Page>(
 	grant: TaskGrant,
-	cause: { depth: Map<string, number>; head?: Listing<P> },
+	/** `whole` reads the list to its end, for a caller that shows all of it. */
+	cause: { depth: Map<string, number>; head?: Listing<P>; whole?: true },
 	path: string | undefined,
 	query: string,
 	receipt?: Listing<P>,
 	begin?: (revocations: Listing<P>["revocations"]) => (page: P) => void,
 ) {
 	const board = useWorkVisit()?.memory.board;
-	const { depth, head } = cause;
+	const { depth, head, whole } = cause;
 	// A complete head supersedes every older tail immediately.
 	const pinned =
 		receipt ?? (head?.value.more && head.value.cursor ? undefined : head);
@@ -154,7 +155,7 @@ export function usePages<P extends Page>(
 				let cursor = nextCursor(start, seen);
 				while (
 					cursor &&
-					pages.length < (requested.current ?? depth.get(path) ?? 1)
+					(whole || pages.length < (requested.current ?? depth.get(path) ?? 1))
 				) {
 					seen.add(cursor);
 					const page = await load(cursor);
@@ -177,7 +178,7 @@ export function usePages<P extends Page>(
 				};
 			}
 		};
-	}, [grant, pinned, path, query, depth, board, begin, stop]);
+	}, [grant, pinned, path, query, depth, whole, board, begin, stop]);
 	const receive = useCallback(
 		({ observations, ...result }: LoadedStream<P>) => {
 			for (const observe of observations ?? []) observe();
@@ -239,15 +240,20 @@ export function usePages<P extends Page>(
 	};
 }
 
-export function useWorkPages({
-	grant,
-	denied,
-	listed: first,
-	origins,
-}: Pick<
-	ReturnType<typeof useTaskBook>,
-	"grant" | "denied" | "listed" | "origins"
->) {
+export function useWorkPages(
+	{
+		grant,
+		denied: refused,
+		listed: first,
+		origins,
+	}: Pick<
+		ReturnType<typeof useTaskBook>,
+		"grant" | "denied" | "listed" | "origins"
+	>,
+	/** The list is not shown, so nothing is read for it. */
+	unused = false,
+) {
+	const denied = refused || unused;
 	const board = useWorkVisit()?.memory.board;
 	const revocations = useSyncExternalStore(
 		board?.changed.subscribe ?? noop,
@@ -322,8 +328,6 @@ export function useWorkPages({
 		archive: archive.pages.flatMap((page) => page.entries),
 		busy: streams.some((s) => s.busy || s.loading),
 		more: streams.some((s) => s.more),
-		/** Some part of the list has not answered yet for this query and grant. */
-		waiting: !denied && (!first || streams.some((s) => s.loading)),
 		failed: streams.some((s) => s.failed),
 		advance: () => {
 			for (const stream of streams) void stream.advance();

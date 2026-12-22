@@ -246,7 +246,7 @@ export function workCases(fixture: () => WorkFixture) {
 		const {
 			boot,
 			clickText,
-			config,
+			paged,
 			find,
 			json,
 			page,
@@ -278,7 +278,7 @@ export function workCases(fixture: () => WorkFixture) {
 			history: [],
 			sessions: [],
 		};
-		await boot("/app/tasks", config, 1440, (path, q) => {
+		await boot("/app/tasks", paged, 1440, (path, q) => {
 			if (path === "api/tasks/task-2") return json(branch);
 			if (path === "api/tasks")
 				return q.has("cursor")
@@ -336,7 +336,7 @@ export function workCases(fixture: () => WorkFixture) {
 			boot,
 			changed,
 			clickText,
-			config,
+			paged,
 			find,
 			json,
 			page,
@@ -345,7 +345,7 @@ export function workCases(fixture: () => WorkFixture) {
 			type,
 		} = fixture();
 		let version = 1;
-		await boot("/app/tasks", config, 1440, (path, q) => {
+		await boot("/app/tasks", paged, 1440, (path, q) => {
 			if (path !== "api/tasks/sources" || !q.has("query")) return;
 			if (q.has("cursor"))
 				return q.get("cursor") === `cursor-${version}`

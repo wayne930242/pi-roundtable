@@ -35,6 +35,16 @@ const config: ConfigView = {
 	tier: "owner",
 	app: { ...chats, openCoordinator: true, taskWorkspace: true },
 };
+/** A shell of one page at a time, whose task board lists its rows a page at a time too. */
+const paged: ConfigView = {
+	...config,
+	app: {
+		...chats,
+		openCoordinator: true,
+		taskWorkspace: true,
+		legacyNavigation: true,
+	},
+};
 const agent = (name: string, displayName: string): RoomView => ({
 	key: `app:agent.${name}`,
 	kind: "agent",
@@ -58,7 +68,8 @@ const reply: RoomMessage = {
 	kind: "agent",
 	agent: scribe.name,
 	author: scribe.displayName,
-	at: "2026-10-12T01:00:00Z",
+	// Yesterday: the column lists the conversations of the last month.
+	at: new Date(Date.now() - 86_400_000).toISOString(),
 	text: "The second draft is ready.",
 	files: [],
 };
@@ -69,7 +80,7 @@ const book: TasksView = {
 	tasks: [],
 	rules: rooms.map(({ name, displayName }) => ({ name, displayName })),
 };
-const listing = "api/tasks?previews=1&limit=25";
+const listing = /^api\/tasks\?previews=1&limit=(25|100&status=open)/;
 const source: WorkSourceEntry = {
 	room: scribe.key,
 	generation: "b".repeat(64),
@@ -215,7 +226,7 @@ async function boot(
 			const result = custom(url.pathname.slice(1), query, post, init?.signal);
 			if (result) return result;
 			if (path === "api/tasks?previews=1") return json(book);
-			if (path.startsWith(listing)) return json({ ...book, more: false });
+			if (listing.test(path)) return json({ ...book, more: false });
 			if (path.startsWith("api/tasks/sources?"))
 				return json({
 					entries: query.has("query") ? [] : [source],
@@ -348,7 +359,7 @@ test("an empty task ledger still offers the owner's existing conversation in the
 	await shown(".task-index .task-row");
 	const index = await shown(".task-index");
 	expect(window.location.pathname).toBe("/app/tasks");
-	expect(taskReads).toContain(listing);
+	expect(taskReads.some((path) => listing.test(path))).toBe(true);
 	const state = store.getState();
 	expect(state.order).toContain(scribe.key);
 	expect(state.hidden).not.toContain(scribe.key);
@@ -405,6 +416,7 @@ const fixture = () => ({
 	json,
 	openSource,
 	page,
+	paged,
 	posts,
 	ready,
 	reply,
@@ -421,7 +433,7 @@ workDrawerCases(fixture);
 
 test("a search pins every page and an obsolete query cannot repaint any result", async () => {
 	const late = Promise.withResolvers<Response>();
-	await boot("/app/tasks", config, 390, (path, q) => {
+	await boot("/app/tasks", paged, 390, (path, q) => {
 		if (path !== "api/tasks/sources") return;
 		if (q.get("query") === "old") return late.promise;
 		if (q.get("query") === "a&b")
@@ -567,7 +579,7 @@ test("archive hits and dismissed children retain the exact parent, not a newer n
 		dismissed: true,
 		readOnly: true,
 	};
-	await boot("/app/tasks", config, 1440, (path, q) => {
+	await boot("/app/tasks", paged, 1440, (path, q) => {
 		if (path === "api/archive/history")
 			return json({ entries: [entry], more: false });
 		if (path === "api/tasks/sources")

@@ -61,11 +61,11 @@ import {
 import { PrimaryStatus, useTaskStatus } from "./lib/task-status.ts";
 import { warmPage } from "./lib/warm-page.ts";
 import { WorkContext, type WorkVisit } from "./lib/work-return.ts";
+import { installWorkStyle } from "./lib/work-style.ts";
 import type { ShellProps } from "./page-shell.tsx";
 import { PageBody, waitingPage } from "./steady-page.tsx";
 import moreCss from "./styles/steady-more.css" with { type: "text" };
 import css from "./styles/steady-shell.css" with { type: "text" };
-import workCss from "./styles/work-index.css" with { type: "text" };
 
 const MorePage = warmPage(() => import("./pages/steady-more.tsx"));
 const PocketPage = warmPage(() => import("./pages/pocket.tsx"));
@@ -139,7 +139,7 @@ export function SteadyShell(
 	shell: ShellProps & { work: NonNullable<ShellProps["work"]> },
 ) {
 	// The switch in the header is dressed by the list's styles, which else come with the list.
-	installStyle("work-index", workCss);
+	installWorkStyle();
 	installStyle("steady-shell", css);
 	installStyle("steady-more", moreCss);
 	const { config, live, items, work, listing } = shell;
@@ -402,6 +402,7 @@ export function SteadyShell(
 													detail: shown(BOARD),
 													open: boardOpen,
 													room: route.pane === "room" ? route.key : undefined,
+													place: page ?? "",
 													forming: setForming,
 												}}
 											/>

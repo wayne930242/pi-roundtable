@@ -70,12 +70,12 @@ export function pageIntentCases(fixture: () => WorkFixture) {
 	describe("page intent", () => {
 		test("a cold conversation bookmark reaches its exact reply while status updates keep changing the first cursor", async () => {
 			const f = fixture();
-			const { boot, config, page, json, find, posts, taskReads } = f;
+			const { boot, paged, page, json, find, posts, taskReads } = f;
 			const pending = Promise.withResolvers<void>();
 			const later = Promise.withResolvers<void>();
 			const cursors: string[] = [];
 			let generation = 0;
-			await boot(route, config, 1440, (path, q) => {
+			await boot(route, paged, 1440, (path, q) => {
 				if (path !== "api/tasks") return detail(path);
 				const cursor = q.get("cursor");
 				if (!cursor) return json(head(`cursor-${generation}`));
@@ -108,11 +108,11 @@ export function pageIntentCases(fixture: () => WorkFixture) {
 		for (const reason of ["miss", "error"]) {
 			test(`a bookmark ${reason} catches up once from the latest head`, async () => {
 				const f = fixture();
-				const { boot, config, page, json, find, posts } = f;
+				const { boot, paged, page, json, find, posts } = f;
 				const pending = Promise.withResolvers<void>();
 				const cursors: string[] = [];
 				let generation = 0;
-				await boot(route, config, 1440, (path, q) => {
+				await boot(route, paged, 1440, (path, q) => {
 					if (path !== "api/tasks") return detail(path);
 					const cursor = q.get("cursor");
 					if (!cursor) return json(head(`page-${generation}`));
@@ -143,11 +143,11 @@ export function pageIntentCases(fixture: () => WorkFixture) {
 		]) {
 			test(`a pending bookmark cannot outlive the ${change} boundary`, async () => {
 				const f = fixture();
-				const { boot, config, page, json, ready, taskReads, posts } = f;
+				const { boot, paged, page, json, ready, taskReads, posts } = f;
 				const pending = Promise.withResolvers<void>();
 				let last: AbortSignal | undefined;
 				let changed = false;
-				await boot(route, config, 1440, (path, q, _, signal) => {
+				await boot(route, paged, 1440, (path, q, _, signal) => {
 					if (path !== "api/tasks") return detail(path);
 					if (changed) {
 						if (change === "denial") return json({}, 403);
@@ -174,13 +174,13 @@ export function pageIntentCases(fixture: () => WorkFixture) {
 
 		test("a transferred click finishes one full window under continuing status traffic, then catches up", async () => {
 			const f = fixture();
-			const { boot, config, page, json, clickText, shown, posts } = f;
+			const { boot, paged, page, json, clickText, shown, posts } = f;
 			const pending = Promise.withResolvers<Response>();
 			const replacement = Promise.withResolvers<Response>();
 			const latest = Promise.withResolvers<void>();
 			const calls: string[] = [];
 			let generation = 0;
-			await boot("/app/tasks", config, 1440, (path, q) => {
+			await boot("/app/tasks", paged, 1440, (path, q) => {
 				if (path !== "api/tasks") return;
 				const cursor = q.get("cursor");
 				if (!cursor) return json(head(`page-${generation}`));
@@ -208,11 +208,11 @@ export function pageIntentCases(fixture: () => WorkFixture) {
 
 		test("a terminal first page retires a pending rebuild before its stale tail can return", async () => {
 			const f = fixture();
-			const { boot, config, page, json, clickText, shown, posts } = f;
+			const { boot, paged, page, json, clickText, shown, posts } = f;
 			const late = Promise.withResolvers<Response>();
 			let pending: AbortSignal | undefined;
 			let generation = 0;
-			await boot("/app/tasks", config, 1440, (path, q, _, signal) => {
+			await boot("/app/tasks", paged, 1440, (path, q, _, signal) => {
 				if (path !== "api/tasks") return;
 				if (generation === 2) return json(tail("Only remaining task"));
 				if (!q.has("cursor")) return json(head(`cursor-${generation}`));
@@ -239,10 +239,10 @@ export function pageIntentCases(fixture: () => WorkFixture) {
 
 		test("a transferred click rejects a looping continuation just like a direct click", async () => {
 			const f = fixture();
-			const { boot, config, page, json, clickText, find, posts } = f;
+			const { boot, paged, page, json, clickText, find, posts } = f;
 			const old = Promise.withResolvers<Response>();
 			let cursor = "original";
-			await boot("/app/tasks", config, 1440, (path, q) => {
+			await boot("/app/tasks", paged, 1440, (path, q) => {
 				if (path !== "api/tasks") return;
 				if (!q.has("cursor")) return json(head(cursor));
 				if (cursor === "original") return old.promise;
@@ -266,11 +266,11 @@ export function pageIntentCases(fixture: () => WorkFixture) {
 
 		test("a click during a search refresh joins the new window without reading the old cursor", async () => {
 			const f = fixture();
-			const { boot, config, page, json, type, clickText, find, posts } = f;
+			const { boot, paged, page, json, type, clickText, find, posts } = f;
 			const fresh = Promise.withResolvers<Response>();
 			const cursors: string[] = [];
 			let refresh = false;
-			await boot("/app/tasks", config, 1440, (path, q) => {
+			await boot("/app/tasks", paged, 1440, (path, q) => {
 				if (path !== "api/tasks" || q.get("query") !== "head") return;
 				const cursor = q.get("cursor");
 				if (!cursor) return refresh ? fresh.promise : json(head("old"));
@@ -288,10 +288,10 @@ export function pageIntentCases(fixture: () => WorkFixture) {
 		});
 
 		test("retry after a failed continuation uses the fresh cursor to fulfill the original click", async () => {
-			const { boot, config, json, shown, clickText, find, posts } = fixture();
+			const { boot, paged, json, shown, clickText, find, posts } = fixture();
 			const calls: string[] = [];
 			let retry = false;
-			await boot("/app/tasks", config, 1440, (path, q) => {
+			await boot("/app/tasks", paged, 1440, (path, q) => {
 				if (path !== "api/tasks") return;
 				const cursor = q.get("cursor");
 				if (!cursor) return json(head(retry ? "new" : "old"));
@@ -314,12 +314,12 @@ export function pageIntentCases(fixture: () => WorkFixture) {
 		for (const change of ["search", "inclusion", "ready", "owner", "denial"]) {
 			test(`the ${change} boundary drops an unfinished click, its depth and late rows`, async () => {
 				const f = fixture();
-				const { boot, config, json, page, type, clickText, ready, posts } = f;
+				const { boot, paged, json, page, type, clickText, ready, posts } = f;
 				const pending = Promise.withResolvers<void>();
 				const calls: string[] = [];
 				let last: AbortSignal | undefined;
 				let changed = false;
-				await boot("/app/tasks", config, 1440, (path, q, _, signal) => {
+				await boot("/app/tasks", paged, 1440, (path, q, _, signal) => {
 					if (path !== "api/tasks") return;
 					if (changed && change === "denial") return json({}, 403);
 					const cursor = q.get("cursor");
@@ -346,7 +346,7 @@ export function pageIntentCases(fixture: () => WorkFixture) {
 
 		test("an archive 404 is optional only on the first page, not on a transferred click", async () => {
 			const f = fixture();
-			const { boot, config, page, json, source, type, clickText, shown } = f;
+			const { boot, paged, page, json, source, type, clickText, shown } = f;
 			const old = Promise.withResolvers<Response>();
 			const calls: (string | null)[] = [];
 			let phase = "absent";
@@ -358,7 +358,7 @@ export function pageIntentCases(fixture: () => WorkFixture) {
 					more: !!cursor,
 					cursor,
 				});
-			await boot("/app/tasks", config, 1440, (path, q) => {
+			await boot("/app/tasks", paged, 1440, (path, q) => {
 				if (path !== "api/archive/history" || q.get("query") !== "ink") return;
 				const cursor = q.get("cursor");
 				calls.push(cursor);
@@ -402,7 +402,6 @@ export function pageIntentCases(fixture: () => WorkFixture) {
 		});
 
 		for (const stream of [
-			"home",
 			"board",
 			"search",
 			"archive",
@@ -413,7 +412,7 @@ export function pageIntentCases(fixture: () => WorkFixture) {
 				const f = fixture();
 				const {
 					boot,
-					config,
+					paged,
 					json,
 					page,
 					clickText,
@@ -456,25 +455,20 @@ export function pageIntentCases(fixture: () => WorkFixture) {
 						more: !!cursor,
 						cursor,
 					});
-				await boot(
-					stream === "home" ? "/app/" : "/app/tasks",
-					config,
-					1440,
-					(url, q) => {
-						if (url !== path || q.get("query") !== (search ? "match" : null))
-							return;
-						const cursor = q.get("cursor");
-						if (!cursor)
-							return path === "api/tasks"
-								? json(head(refreshing ? "fresh" : "old"))
-								: result("First", refreshing ? "fresh" : "old");
-						calls.push(cursor);
-						if (cursor === "old")
-							return pending.promise.then(() => result("Late match"));
-						if (cursor === "fresh") return result("Second match");
-						return json({}, 410);
-					},
-				);
+				await boot("/app/tasks", paged, 1440, (url, q) => {
+					if (url !== path || q.get("query") !== (search ? "match" : null))
+						return;
+					const cursor = q.get("cursor");
+					if (!cursor)
+						return path === "api/tasks"
+							? json(head(refreshing ? "fresh" : "old"))
+							: result("First", refreshing ? "fresh" : "old");
+					calls.push(cursor);
+					if (cursor === "old")
+						return pending.promise.then(() => result("Late match"));
+					if (cursor === "fresh") return result("Second match");
+					return json({}, 410);
+				});
 				if (search) await type(".task-index input", "match");
 				if (stream === "archive")
 					await clickText(".task-index", "Include completed and archived");

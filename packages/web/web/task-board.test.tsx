@@ -110,6 +110,7 @@ const message = (
 	files: [],
 });
 const base = "api/tasks?previews=1&limit=25";
+const open = "api/tasks?previews=1&limit=100&status=open";
 const json = (value: unknown, status = 200) => Response.json(value, { status });
 interface Post {
 	path: string;
@@ -250,7 +251,7 @@ beforeEach(() => {
 		if (url === "api/tasks/status") return json({ cards });
 		if (/^api\/tasks\/(sources|receivers)\?/.test(url))
 			return json({ entries: [], more: false });
-		if (url === base) return json({ tasks: book, rules });
+		if (url === base || url === open) return json({ tasks: book, rules });
 		if (url.startsWith(`${base}&query=`)) return json({ tasks: [], rules });
 		for (const entry of book) {
 			if (url === `api/tasks/${entry.id}`) return json(entry);
@@ -333,7 +334,7 @@ test("board routes require an enabled owner app; the list returns to the same li
 	await boot();
 	expect(find(".task-index")).not.toBeNull();
 	expect(find(".rail,.tabbar,.topbar")).toBeNull();
-	expect(gets).toContain(base);
+	expect(gets).toContain(open);
 	await click("The guide");
 	expect(window.location.pathname).toBe("/app/");
 	expect(find(".room-head h1")?.textContent).toBe("The guide");
@@ -468,7 +469,7 @@ test("blank creation and assigning a rule never run a turn; only real first text
 			body: { version: 1, change: { kind: "assign", agent: "writer" } },
 		},
 	]);
-	expect(text()).toContain("Rule: Copy");
+	expect(text()).toContain("Knight: Copy");
 	expect(button("Start knight")).toBeNull();
 	await type("Real request");
 	await click("Send");
@@ -617,7 +618,7 @@ test("menu writes ledger decisions with current revisions; reassignment uses onl
 		].map((change, i) => ({ path: root, body: { version: i + 5, change } })),
 	);
 	expect(find(".task-history")).toBeNull();
-	expect(text()).toContain("Rule: Copy");
+	expect(text()).toContain("Knight: Copy");
 });
 
 test("live status and reconnect refresh the book; a late history or previous owner cannot publish into the next view", async () => {
@@ -651,7 +652,7 @@ test("live status and reconnect refresh the book; a late history or previous own
 	expect(text()).toContain("Reconnected");
 	expect(field()?.value).toBe("Private");
 	const old = Promise.withResolvers<Response>();
-	read = (url) => (url === base ? old.promise : undefined);
+	read = (url) => (url === open ? old.promise : undefined);
 	await changed();
 	read = () => undefined;
 	book = [];

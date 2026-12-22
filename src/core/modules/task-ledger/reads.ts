@@ -17,6 +17,7 @@ export interface TaskRow {
 	status: TaskSummary["status"];
 	standing_request_id: string | null;
 	standing_pending?: boolean;
+	standing_decision?: boolean;
 	standing_review?: string | null;
 	admitted_branch?: boolean;
 	next_run?: Date | null;
@@ -97,11 +98,18 @@ export function link(
 	};
 }
 
-function pending(tx: TransactionSQL, actor: Actor, taskId?: string) {
+/** An undecided request, or only one the coordinator has already drafted for the owner's decision. */
+function pending(
+	tx: TransactionSQL,
+	actor: Actor,
+	taskId?: string,
+	drafted = false,
+) {
 	return tx`EXISTS (SELECT 1 FROM ledger_standing_requests r
 		WHERE r.team_id=${actor.team} AND r.owner_id=${actor.owner}
 		AND r.task_id=${taskId === undefined ? tx`t.id` : tx`${taskId}`}
-		AND NOT EXISTS (SELECT 1 FROM ledger_standing_decisions d WHERE d.request_id=r.id))`;
+		AND NOT EXISTS (SELECT 1 FROM ledger_standing_decisions d WHERE d.request_id=r.id)
+		${drafted ? tx`AND EXISTS (SELECT 1 FROM ledger_standing_reviews v WHERE v.request_id=r.id)` : tx``})`;
 }
 
 function summary(
@@ -121,6 +129,9 @@ function summary(
 		...(actor.manager && t.standing_request_id && { standing: true as const }),
 		...(actor.agent === null &&
 			t.standing_pending && { standingPending: true as const }),
+		...(actor.agent === null &&
+			t.standing_pending &&
+			t.standing_decision && { standingDecision: true as const }),
 		...(actor.agent === null &&
 			t.standing_review && { standingReview: t.standing_review }),
 		...(actor.agent === null &&
@@ -181,8 +192,10 @@ export async function detail(
 		task.standing_review = next?.standing_review;
 		task.admitted_branch = next?.admitted_branch;
 	} else if (actor.agent === null && task.status === "open") {
-		const [row] = await tx`SELECT ${pending(tx, actor, task.id)} AS pending`;
+		const [row] = await tx`SELECT ${pending(tx, actor, task.id)} AS pending,
+			${pending(tx, actor, task.id, true)} AS decision`;
 		task.standing_pending = row?.pending;
+		task.standing_decision = row?.decision;
 	}
 	const [pin]: { brief: Brief }[] = actor.manager
 		? []
@@ -274,6 +287,7 @@ export async function listTasks(
 	const timing =
 		actor.agent === null
 			? tx`, (t.status='open' AND t.standing_request_id IS NULL AND ${pending(tx, actor)}) AS standing_pending,
+			(t.status='open' AND t.standing_request_id IS NULL AND ${pending(tx, actor, undefined, true)}) AS standing_decision,
 			${standingFields(tx)}`
 			: tx``;
 	const notes = actor.manager

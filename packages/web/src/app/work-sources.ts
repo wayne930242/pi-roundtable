@@ -70,13 +70,16 @@ export class WorkSources {
 		const access = workAccess(this.host, this.rooms, request, admission);
 		let archive: ReturnType<typeof archiveAccess> | undefined;
 		try {
-			const input = segmentParameters(request, room, invalid);
+			const input = segmentParameters(request, room, invalid, ["current"]);
 			const {
 				rooms: scope,
 				result,
 				finish,
-			} = await this.#log.read(input, admission, (excluded) =>
-				access.scope(undefined, { excluded }),
+			} = await this.#log.read(
+				input,
+				admission,
+				(excluded) => access.scope(undefined, { excluded }),
+				({ closed, dismissed }) => !closed && !dismissed,
 			);
 			const keys = [
 				...new Set(
