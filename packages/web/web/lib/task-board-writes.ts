@@ -155,8 +155,8 @@ export function useTaskWrites(
 		const task = await make(input);
 		if (!task) return false;
 		made();
-		// A lost answer can have left it for nobody or another knight, whom this does not start.
-		const own = task.assignee === input.assignee;
+		// After a lost answer it can have an earlier title or knight, on which this starts nobody.
+		const own = task.title === input.title && task.assignee === input.assignee;
 		const started = own && (await allocate("start", undefined, task));
 		// Not started, it is a task like any other, and its page says what went wrong.
 		if (!started) select(keyForTask({ taskId: task.id }));
