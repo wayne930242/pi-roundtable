@@ -240,8 +240,11 @@ const cards = (root = ".pocket-wall") =>
 	[...f.page.container.querySelectorAll<HTMLElement>(`${root} .pocket-item`)]
 		.filter((one) => !one.closest("[inert]"))
 		.map((one) => one.querySelector("h3")?.textContent ?? "");
-const showMenu = async () =>
-	f.page.click(await f.shown('[aria-label="Notebook menu"]'));
+/** The code that draws a menu comes after the page. */
+const showMenu = async () => {
+	await f.page.click(await f.shown('[aria-label="Notebook menu"]'));
+	await f.shown('[role^="menuitem"]');
+};
 const items = () =>
 	[...f.page.container.querySelectorAll('[role^="menuitem"]')].map((one) => [
 		one.textContent,
