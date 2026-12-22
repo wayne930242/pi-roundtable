@@ -100,7 +100,7 @@ describeDb("pause schedules", () => {
 		let count = 0;
 		const scheduler = new Scheduler({
 			store,
-			logger: silentLogger,
+			logger: silentLogger(),
 			now: () => now,
 			runner: {
 				runsAs: runsAsCreator,
