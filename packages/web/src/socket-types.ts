@@ -110,6 +110,8 @@ export type ServerFrame =
 			type: "ready";
 			protocol: typeof APP_PROTOCOL_VERSION;
 			approvals?: true;
+			/** This connection's own name, on a page that offered the notebook protocol: `pocket/:id/look` takes it. */
+			page?: string;
 			principal: string;
 			name: string;
 			/** The knight the person made for themselves, when they made one. */

@@ -193,6 +193,10 @@ const POCKET_RULES = [
 	row(["POST"], "api/pocket/:id/archive", "O", true),
 	row(["POST"], "api/pocket/:id/restore", "O", true),
 	row(["POST"], "api/pocket/:id/task", "O", true),
+	row(["PUT", "DELETE"], "api/pocket/:id/knight", "O", true),
+	row(["POST"], "api/pocket/:id/look", "O", true),
+	row(["POST"], "api/pocket/:id/suggestions/:suggestion/take", "O", true),
+	row(["POST"], "api/pocket/:id/suggestions/:suggestion/skip", "O", true),
 ];
 
 export interface Subject {

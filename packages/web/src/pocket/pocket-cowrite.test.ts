@@ -183,6 +183,9 @@ describeDb("writing a note with one invited knight", () => {
 		// Its own proposal, once taken, does not come back after an undo.
 		await it.edit({ body: note.body });
 		await it.look();
+		expect(await model.quiet()).toBe(true);
+		await it.edit({ body: `${note.body}more` });
+		await it.look();
 		(await model.next()).answer(says(fix(3, "  better"), fix(3, "  best")));
 		expect(
 			(await it.sees((n) => n.suggestions.length === 2)).suggestions[1]?.after,
@@ -500,7 +503,6 @@ describeDb("writing a note with one invited knight", () => {
 	test("open pages hear when a run starts and ends", async () => {
 		const it = await desk("tell me");
 		await it.invite();
-		await it.client.take(ofType("pocket"));
 		await it.client.take(ofType("pocket"));
 		await it.look();
 		const call: ModelCall = await model.next();

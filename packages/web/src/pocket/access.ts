@@ -103,6 +103,11 @@ export function pocketAccess(
 	}
 	return {
 		speaker,
+		session,
+		/** The linked account the owner's grant is pinned to; null for a login that names none. */
+		identity: actor
+			? { provider: actor.provider, subject: actor.subject }
+			: null,
 		scope: { team, owner },
 		veto,
 		recheck,

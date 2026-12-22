@@ -105,6 +105,15 @@ export async function pocketHost(
 	});
 	const { services } = host.context;
 	await until(async () => services.get(AGENTS).directory.agent("scout"));
+	// A room key names no team, so a knight of the same name that another file's host left in the
+	// database would make this team's rooms nobody's.
+	const { directory } = services.get(AGENTS);
+	const sql = host.context.database();
+	const names = sql.array(
+		[...directory.agents().map((one) => one.name), "scout-1", "gone", "reborn"],
+		"TEXT",
+	);
+	await sql`DELETE FROM agents WHERE guild_id<>${team} AND name=ANY(${names})`;
 	const ledger = services.get(TASK_LEDGER);
 	const book = ledger.forOwner(
 		await services.get(IDENTITY).speakerFor("pocket-owner"),
@@ -135,7 +144,7 @@ export async function pocketHost(
 		ledger,
 		book,
 		agents: services.get(AGENTS),
-		sql: host.context.database(),
+		sql,
 		request,
 		config: async (who = "owner") =>
 			(await read<ConfigView>(rest({ socket }, "config", { who }))).app,

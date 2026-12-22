@@ -1,16 +1,36 @@
-import { type TaskLedger, TaskLedgerError } from "pi-roundtable";
+import {
+	COMPLETIONS,
+	type Completions,
+	type PluginContext,
+	type TaskLedger,
+	TaskLedgerError,
+} from "pi-roundtable";
 import { HttpError } from "../app/api-http.ts";
 import type { Sockets } from "../app/sockets.ts";
-import { invalid, missing } from "../app/task-http.ts";
+import { invalid, missing, revision } from "../app/task-http.ts";
 import { type HandoffHost, WorkHandoff } from "../app/work-handoff.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
 import { json } from "../http.ts";
 import { type PocketAccess, pocketAccess } from "./access.ts";
-import { input, query, saveInput, taskInput, uuid } from "./input.ts";
-import { PocketStore } from "./store.ts";
+import { besideAction, Cowriting } from "./cowrite.ts";
+import {
+	input,
+	query,
+	type Save,
+	saveInput,
+	taskInput,
+	uuid,
+} from "./input.ts";
+import { type Paper, PocketStore } from "./store.ts";
 import { PocketSync } from "./sync.ts";
 import { PocketTasks } from "./tasks.ts";
 import type { PocketPage } from "./types.ts";
+
+/** What the app needs of the host to serve the notebook; nothing where it is off. */
+export const pocketOptions = (
+	{ pocket }: { pocket?: true },
+	services: PluginContext["services"],
+) => (pocket ? { pocket, completions: services.get(COMPLETIONS) } : {});
 
 export function hiddenPocket() {
 	return json({ error: missing().message }, 404);
@@ -18,12 +38,22 @@ export function hiddenPocket() {
 
 export class PocketApi {
 	readonly sync: PocketSync;
+	readonly #beside: Cowriting;
 	constructor(
 		private readonly app: HandoffHost,
 		private readonly ledger: TaskLedger,
+		completions: Completions,
 		sockets: Sockets,
 	) {
 		this.sync = new PocketSync(app.host, sockets);
+		this.#beside = new Cowriting(app, completions, sockets, (scope, ids) =>
+			this.sync.changed(scope, ids),
+		);
+	}
+
+	stop() {
+		this.sync.stop();
+		this.#beside.reader.stop();
 	}
 
 	async handle(
@@ -89,9 +119,11 @@ export class PocketApi {
 			book,
 			new WorkHandoff(this.app, request, admission, book, true, "optional"),
 			access,
+			this.#beside,
 		);
 		const { method } = request;
-		const [key, action] = parts;
+		const [key, ...rest] = parts;
+		const [action, suggestion, decision] = rest;
 		if (method === "GET" && !parts.length) {
 			const { rows, next } = await store.page(query(request.url));
 			return json({
@@ -99,7 +131,7 @@ export class PocketApi {
 				next,
 			} satisfies PocketPage);
 		}
-		if (!key || parts.length > 2) throw missing();
+		if (!key || (parts.length > 2 && action !== "suggestions")) throw missing();
 		if (method === "POST" && key === "from-task" && !action) {
 			const body = await input(request, "requestId", "taskId");
 			await access.recheck();
@@ -118,17 +150,42 @@ export class PocketApi {
 			this.sync.changed(access.scope, [id]);
 			return json(receipt);
 		}
-		const command =
-			!action && (method === "PUT" || method === "PATCH")
-				? await saveInput(request)
-				: method === "POST" && (action === "archive" || action === "restore")
-					? ({ kind: action } as const)
-					: undefined;
+		const answer = async (row: Paper, stale: boolean) => {
+			const note = await tasks.note(row);
+			return stale ? json({ current: note }, 409) : json(note);
+		};
+		const beside = besideAction(method, rest);
+		if (beside) {
+			const { stale } = await this.#beside.handle(
+				beside,
+				request,
+				{ store, access, login: this.sync.login(request, admission) },
+				id,
+				suggestion,
+			);
+			return answer(await store.get(id), stale);
+		}
+		let command: Save | undefined;
+		if (!action && (method === "PUT" || method === "PATCH"))
+			command = await saveInput(request);
+		else if (method !== "POST") throw missing();
+		else if (action === "archive" || action === "restore")
+			command = { kind: action };
+		else if (action === "suggestions" && decision === "take") {
+			const { version } = await input(request, "version");
+			command = {
+				kind: "take",
+				version: revision(version),
+				suggestion: uuid(suggestion),
+			};
+		}
 		if (!command) throw missing();
 		await access.recheck();
-		const { row, changed, stale } = await store.save(id, command);
+		const { row, changed, stale, reworded } = await store.save(id, command);
+		const { reader } = this.#beside;
+		if (command.kind === "archive") reader.shut(access.scope, id);
+		else if (reworded) reader.reworded(access.scope, id);
 		if (changed) this.sync.changed(access.scope, [id]);
-		const note = await tasks.note(row);
-		return stale ? json({ current: note }, 409) : json(note);
+		return answer(row, stale);
 	}
 }
