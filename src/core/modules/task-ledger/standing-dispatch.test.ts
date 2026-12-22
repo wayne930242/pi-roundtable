@@ -243,7 +243,8 @@ describeDb("standing dispatch on the host scheduler", () => {
 			description: "old draft",
 		});
 		const { input, task } = await confirm(h, draft, [once]);
-		expect(task.nextRun).toEqual(zonedInstant(once.date, once.time));
+		const nextRun = zonedInstant(once.date, once.time);
+		expect(task).toMatchObject({ nextRun, nextRunZone: timeZone() });
 		await h.book.change(task, {
 			kind: "edit",
 			title: "hidden",
@@ -464,9 +465,8 @@ describeDb("standing dispatch on the host scheduler", () => {
 				standing: true,
 				status: "open",
 			});
-			expect(
-				(await h.book.listPage?.({ limit: 1 }))?.tasks[0]?.nextRun,
-			).toBeNull();
+			const [listed] = (await h.book.listPage?.({ limit: 1 }))?.tasks ?? [];
+			expect([listed?.nextRun, listed?.nextRunZone]).toEqual([null, undefined]);
 			const manual = must(await h.book.startNextCampaign?.(current, submit()));
 			expect(manual.status).toBe("answered");
 			expect(
