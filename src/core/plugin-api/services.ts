@@ -351,9 +351,8 @@ export interface ScheduleStore {
 		})[]
 	>;
 	/**
-	 * Applies a change to one of the channel's schedules; undefined when it has no such schedule. It
-	 * answers with the schedule as it is stored now, so `paused` too: a caller that asked for a pause
-	 * and reads none in the answer tells the person that the schedule still runs.
+	 * Applies a change to one of the channel's schedules; undefined when it has no such schedule. It answers
+	 * with the schedule as stored: a pause that was asked for and is not in the answer is told as not made.
 	 */
 	update(
 		channel: ChannelKey,
@@ -452,10 +451,9 @@ export interface WorkerSessions {
  */
 export interface Completions {
 	/**
-	 * The model's text. Rejects with an `AgentRunError` for a failed or empty answer, and with a
-	 * `ConfigError` when the host has no such model. The models that the plugins' `piPackages` bring
-	 * are there before the host's services start, whether or not a conversation has run: Pi's runtime
-	 * loads the packages in its preflight. A host with another `runtime` provider does not have them.
+	 * The model's text. Rejects with an `AgentRunError` for a failed or empty answer, and with a `ConfigError`
+	 * when the host has no such model. Pi's runtime loads the models of the plugins' `piPackages` in its
+	 * preflight, before the host's services start; a host with another `runtime` provider does not have them.
 	 */
 	complete(request: {
 		/** The whole system prompt. */
