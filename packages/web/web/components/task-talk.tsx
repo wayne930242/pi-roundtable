@@ -157,7 +157,7 @@ function Conversation({ board, state, draft, raw, goOn }: TalkProps) {
 	const closed = said?.campaignClosed === true;
 	const usable = !!chat && !past && !chat.readOnly && !stranded;
 	const open = chat
-		? usable && !closed
+		? usable && !closed && !unread
 		: editable &&
 			!!task.assignee &&
 			!stranded &&
@@ -166,11 +166,7 @@ function Conversation({ board, state, draft, raw, goOn }: TalkProps) {
 	const nothing = said && !said.messages.length && document === undefined;
 	const fresh = !chat || (said ? !!nothing : chat.invoked === false);
 	const hold =
-		!sure ||
-		running ||
-		!!unread ||
-		(!!chat && !said) ||
-		writes.busy.has(`prepare:${task.id}`);
+		!sure || running || (chat ? !said : writes.busy.has(`prepare:${task.id}`));
 	const foot = (text: string, action?: ReactNode) => (
 		<p className="talk-foot">
 			{text} {action}

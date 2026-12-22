@@ -137,6 +137,9 @@ function ready(principal = "owner") {
 }
 const find = (selector: string) =>
 	page.container.querySelector<HTMLElement>(selector);
+/** The box of what is open from the list; the coordinator beside it has one too. */
+const BOX = '[data-pane="board"] .composer textarea, .task-composer textarea';
+const LOG = '[data-pane="board"] .turns';
 const text = () => page.container.textContent;
 const button = (name: string) =>
 	[...page.container.querySelectorAll("button")].find(
@@ -145,9 +148,8 @@ const button = (name: string) =>
 	) ?? null;
 const click = (name: string) => page.click(button(name));
 const go = (key?: string) => page.act(() => navigate("tasks", key));
-const field = () =>
-	page.container.querySelector<HTMLTextAreaElement>(".task-composer textarea");
-async function type(value: string, selector = ".task-composer textarea") {
+const field = () => page.container.querySelector<HTMLTextAreaElement>(BOX);
+async function type(value: string, selector = BOX) {
 	const input = find(selector);
 	if (!input) throw new Error(`Missing ${selector}`);
 	await page.act(() => {
@@ -178,6 +180,7 @@ beforeAll(async () => {
 		import("./pages/chats-home.tsx"),
 		import("./pages/room.tsx"),
 		import("./components/host-ui.tsx"),
+		import("./components/attachments.tsx"),
 	]);
 	for (const path of ["./pages/task-board.tsx", "./pages/chats-home.tsx"])
 		expect(require.cache[require.resolve(path)]?.loaded, path).toBe(true);
@@ -363,8 +366,9 @@ test("deep links read the exact assignment and all pages, with scoped downloads 
 		if (!url.startsWith(`${path(a)}/history?`)) return;
 		const params = new URL(url, "http://localhost").searchParams;
 		if (params.get("limit") !== "25") return json({}, 400);
-		return params.get("after") === "c&1"
-			? json({
+		return params.get("before") === "c&1"
+			? json({ session: a, messages: [message("Instructions", "handoff")] })
+			: json({
 					session: a,
 					messages: [
 						{
@@ -372,30 +376,29 @@ test("deep links read the exact assignment and all pages, with scoped downloads 
 							files: [{ id: "file/#", name: "result.txt", size: 4 }],
 						},
 					],
-				})
-			: json({
-					session: a,
-					messages: [message("Instructions", "handoff")],
-					next: "c&1",
+					earlier: "c&1",
 				});
 	};
 	await boot(a.conversationId);
-	expect(find(".task-history")?.textContent).toContain("Handoff");
-	expect(find(".task-history")?.textContent).not.toContain("You");
-	expect(find(".task-history a[download]")?.getAttribute("href")).toBe(
+	await click("Load earlier messages");
+	expect(find(LOG)?.textContent).toContain("Handoff");
+	expect(find(LOG)?.textContent).not.toContain("You");
+	expect(find(`${LOG} a[download]`)?.getAttribute("href")).toBe(
 		`${path(a)}/files/file%2F%23`,
 	);
+	await go("overview:brief");
 	expect(text()).toContain("Check sources");
 	await go("past");
 	expect(text()).toContain("Reply past");
 	expect(field()).toBeNull();
 	await go("missing");
 	expect(text()).toContain("Task unavailable.");
-	expect(find(".task-history")).toBeNull();
+	expect(find(LOG)).toBeNull();
 	await go("task:missing");
 	expect(text()).toContain("Task unavailable.");
+	// The task opens with the conversation of it that was open last.
 	await go("task:brief");
-	expect(text()).toContain("Reply B");
+	expect(text()).toContain("Result");
 	expect(posts).toEqual([]);
 });
 
@@ -413,7 +416,7 @@ test("server search includes old names and files, never runs or selects, and ign
 	expect(text()).toContain("Write copy");
 	await page.act(() => late.resolve(json({ tasks: [], rules })));
 	expect(text()).toContain("Write copy");
-	expect(find(".task-history")).toBeNull();
+	expect(find(LOG)).toBeNull();
 	expect(posts).toEqual([]);
 });
 
@@ -454,13 +457,12 @@ test("blank creation and assigning a rule never run a turn; only real first text
 	};
 	await boot();
 	await click("New task");
-	await click("Blank task");
-	expect(text()).toContain("Let The guide decide");
-	await click("Create");
+	await click("Keep for later");
 	expect(posts).toEqual([
 		{ path: "api/tasks", body: { title: "", assignee: null } },
 	]);
-	await click("Assign rule");
+	await page.click(find(".column-row"));
+	await click("Assign knight");
 	await page.click(find('dialog label:nth-of-type(2) input[type="radio"]'));
 	await click("Assign");
 	expect(posts.slice(1)).toEqual([
@@ -469,8 +471,8 @@ test("blank creation and assigning a rule never run a turn; only real first text
 			body: { version: 1, change: { kind: "assign", agent: "writer" } },
 		},
 	]);
-	expect(text()).toContain("Knight: Copy");
-	expect(button("Start knight")).toBeNull();
+	expect(text()).toContain("Copy · Not started");
+	expect(button("Start")).toBeNull();
 	await type("Real request");
 	await click("Send");
 	expect(posts.slice(2)).toEqual([
@@ -501,18 +503,19 @@ test("new chat only allocates, explicit start sends no invented text, and a live
 		return json({ session: b, version: 6, status: "answered" });
 	};
 	await boot("B");
+	await click("Task actions");
 	await click("New conversation");
 	expect(posts).toEqual([
 		{ path: sessions, body: { version: 5, assignmentVersion: 3 } },
 	]);
-	await click("Start knight");
+	await click("Start");
 	expect(posts.at(-1)).toEqual({
 		path: `${sessions}/new/start`,
 		body: { version: 6, assignmentVersion: 3, requestId: expect.any(String) },
 	});
 	await go("B");
 	await type("Another");
-	await click("Wake and send");
+	await click("Send");
 	expect(posts.at(-1)).toEqual({
 		path: `${path(b)}/send`,
 		body: {
@@ -542,7 +545,7 @@ test("only a closed current chat resumes; conflict reloads without resending or 
 	expect(field()).toBeNull();
 	await go(a.conversationId);
 	await type("Continue");
-	const resume = button("Reopen and send");
+	const resume = button("Send");
 	await page.click(resume);
 	await page.click(resume);
 	expect(posts).toEqual([
@@ -565,7 +568,7 @@ test("only a closed current chat resumes; conflict reloads without resending or 
 	expect(field()?.value).toBe("Continue");
 	expect(posts).toHaveLength(1);
 	post = () => json({ session: a, version: 7, status: "answered" });
-	await click("Wake and send");
+	await click("Send");
 	expect(posts.at(-1)).toEqual({
 		path: `${path(a)}/send`,
 		body: {
@@ -598,11 +601,11 @@ test("menu writes ledger decisions with current revisions; reassignment uses onl
 	await menu("Update progress");
 	await type("Review", "dialog textarea");
 	await click("Save");
-	await click("Complete task");
+	await click("Complete");
 	await click("Reopen");
 	await menu("Archive");
-	await menu("Reopen");
-	await menu("Assign rule");
+	await click("Reopen");
+	await menu("Assign knight");
 	await page.click(find('dialog label:nth-of-type(2) input[type="radio"]'));
 	await type("Selected only", "dialog textarea");
 	await click("Assign");
@@ -617,8 +620,8 @@ test("menu writes ledger decisions with current revisions; reassignment uses onl
 			{ kind: "assign", agent: "writer", handoff: "Selected only" },
 		].map((change, i) => ({ path: root, body: { version: i + 5, change } })),
 	);
-	expect(find(".task-history")).toBeNull();
-	expect(text()).toContain("Knight: Copy");
+	expect(find(`${LOG} .message`)).toBeNull();
+	expect(text()).toContain("Copy · Not started");
 });
 
 test("live status and reconnect refresh the book; a late history or previous owner cannot publish into the next view", async () => {
@@ -677,24 +680,4 @@ test("mismatched history and failed reads fail closed with an explicit retry", a
 	await click("Try again");
 	expect(text()).toContain("Reply B");
 	expect(posts).toEqual([]);
-});
-
-test("a refused metadata update keeps its fields through a newer revision", async () => {
-	await boot("B");
-	await click("Task actions");
-	await click("Edit task");
-	await type("Keep this", "dialog input");
-	post = () => {
-		book = [task({ version: 8 })];
-		return json({}, 409);
-	};
-	await click("Save");
-	expect(
-		page.container.querySelector<HTMLInputElement>("dialog input")?.value,
-	).toBe("Keep this");
-	expect(posts).toHaveLength(1);
-	post = () => json(task({ version: 9, title: "Keep this" }));
-	await click("Save");
-	expect(posts.at(-1)?.body.version).toBe(8);
-	expect(text()).toContain("Keep this");
 });

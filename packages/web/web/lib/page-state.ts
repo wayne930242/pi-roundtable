@@ -62,8 +62,11 @@ function stepOf({
 	running,
 }: Omit<PageState, "act" | "note" | "canOpen">): PageAct | undefined {
 	const { task } = view;
-	if (task.status !== "open") return "reopen";
+	// A message to a finished task works before the task is open again.
 	if (running) return "stop";
+	if (task.status !== "open") return "reopen";
+	// What the task needs next is not of a conversation of an assignment before this one.
+	if (past) return;
 	// The document has the way to start it at its foot, beside what it would send.
 	if (draft) return;
 	if (!task.assignee || stranded) return "assign";
@@ -71,7 +74,7 @@ function stepOf({
 	const empty = said
 		? !said.messages.length && !said.campaignClosed
 		: chat?.invoked === false;
-	if ((!chat || (empty && !past)) && !requiresWorkStart(task))
+	if ((!chat || empty) && !requiresWorkStart(task))
 		return canStart(task) ? "start" : undefined;
 	return "complete";
 }
@@ -89,7 +92,10 @@ function noteOf(
 ): string {
 	const { task } = view;
 	// Of several conversations the head speaks of the open one.
-	const own = task.status === "open" && !past ? chat?.state : undefined;
+	const own =
+		!past && (task.status === "open" || chat?.state === "working")
+			? chat?.state
+			: undefined;
 	const state =
 		own === undefined || (own === "paused" && !view.invoked) ? view.state : own;
 	const ask =

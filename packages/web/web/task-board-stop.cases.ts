@@ -65,15 +65,7 @@ export function stopCases(fixture: () => BoardFixture) {
 			await boot(allocate ? "task:brief" : "B");
 			try {
 				if (action !== "start") await type("Work");
-				await click(
-					action === "start"
-						? "Start knight"
-						: action === "first"
-							? "Send"
-							: action === "send"
-								? "Wake and send"
-								: "Reopen and send",
-				);
+				await click(action === "start" ? "Start" : "Send");
 				const turn = posts.at(-1);
 				expect(turn?.path).toBe(
 					`${sessions}/${session.conversationId}/${action === "first" ? "send" : action}`,
@@ -122,13 +114,7 @@ export function stopCases(fixture: () => BoardFixture) {
 			await boot(action === "first" ? "task:brief" : "B");
 			const text = "  Keep\nthis  ";
 			await type(text);
-			await click(
-				action === "first"
-					? "Send"
-					: action === "send"
-						? "Wake and send"
-						: "Reopen and send",
-			);
+			await click("Send");
 			expect(field()?.value).toBe(text);
 			expect(field()?.readOnly).toBe(false);
 			expect(find('[role="alert"]')?.textContent).toBeUndefined();
@@ -136,7 +122,7 @@ export function stopCases(fixture: () => BoardFixture) {
 			expect(field()?.value).toBe("Edited");
 			expect(posts).toHaveLength(action === "first" ? 2 : 1);
 			setPost(() => json({ session, version: 6, status: "stopped" }));
-			await click(action === "first" ? "Send" : "Wake and send");
+			await click("Send");
 			expect(field()?.value).toBe("");
 			expect(posts.at(-1)?.body.text).toBe("Edited");
 		});
@@ -160,7 +146,7 @@ export function stopCases(fixture: () => BoardFixture) {
 			setPost(() => pending.promise);
 			await boot("B");
 			await type("Private");
-			await click("Wake and send");
+			await click("Send");
 			if (switchOwner) await page.act(() => ready("other"));
 			else await go("A /?#");
 			await type("Newer");

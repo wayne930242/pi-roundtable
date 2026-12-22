@@ -226,6 +226,8 @@ class WorkMemory {
 	last: WorkSource = { pane: "" };
 	/** The page beside the tasks that was open last: a task opened from it goes back to it. */
 	before: Route | undefined;
+	/** The same for each step of the browser's history, which its Back and Forward return to. */
+	readonly origins = new Map<string, Route>();
 	/** Nothing was open yet: a page opened now came from its address. */
 	fresh = true;
 }
@@ -269,7 +271,10 @@ function openVisit(memory: WorkMemory, route: Route): WorkVisit {
 					: undefined;
 		return {
 			fromHome,
-			from: route.key === undefined ? undefined : memory.before,
+			from:
+				route.key === undefined
+					? undefined
+					: (memory.origins.get(window.history.state?.rtFrom) ?? memory.before),
 			memory,
 			source: { pane: "tasks" },
 			shared: false,
@@ -330,8 +335,16 @@ export function useWorkNavigation(
 		if (!visit) return;
 		const { memory, source } = visit;
 		memory.fresh = false;
-		if (route.pane !== "tasks") memory.before = opensTasks(route, visit);
-		else if (route.key === undefined) memory.before = undefined;
+		memory.before =
+			route.pane === "tasks" ? visit.from : opensTasks(route, visit);
+		if (visit.from && !memory.origins.has(window.history.state?.rtFrom)) {
+			const step = crypto.randomUUID();
+			memory.origins.set(step, visit.from);
+			window.history.replaceState(
+				{ ...window.history.state, rtFrom: step },
+				"",
+			);
+		}
 		// The board registers the resolved session in its child layout effect.
 		if (visit.shared || source.pane !== "tasks") memory.last = source;
 		memory.shared = visit.shared;
