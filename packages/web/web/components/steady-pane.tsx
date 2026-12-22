@@ -29,8 +29,8 @@ export const SlideContext = createContext<Slide>({
  */
 export function SteadyPane(props: {
 	id: string;
-	/** Where it stands on a wide screen: in the column, beside it, or over both. */
-	place: "column" | "main" | "full";
+	/** Where it stands on a wide screen: in the column, beside it, over both, or at the side of such a one. */
+	place: "column" | "main" | "full" | "aside";
 	/** On a phone a detail lies over its root and the bottom bar. */
 	detail?: boolean;
 	shown: boolean;

@@ -6,7 +6,8 @@
 //   PORT                          the app (default 4180); PORT + 1 is the control port below
 //   LOOK                          the host's look, `modern` (default), `camelot` or `vellum`
 //   HOME_CHATS                   `1` opens the app on the chat list (`appearance.home: "chats"`)
-//   FIXTURE_TASKS                `1` makes it a task workspace: a coordinator, a second fixed entry, tasks in every section and schedules
+//   FIXTURE_TASKS                `1` makes it a task workspace: a coordinator, a second fixed entry, tasks in every section, schedules and a notebook
+//   FIXTURE_NOTES                 how many more notes the notebook holds (default 0)
 //   LOCALE                       the presentation locale, for example `zh-TW` (default: none, English)
 //   FIXTURE_SKILLS               `registry` lists the host's real skill registry (the built-in skills, plus
 //                                 two written ones made at start) so the skill editor works; default: the fake catalog below
@@ -49,8 +50,8 @@ import { SQL } from "bun";
 import { buildPage } from "./build-page.ts";
 import { seedArchive, seedWorkspaces } from "./fixture-bulk.ts";
 import { fixtureConnectorFeatures } from "./fixture-connectors.ts";
+import { seedNotes } from "./fixture-notes.ts";
 import { SAMPLE } from "./fixture-samples.ts";
-
 import { fixtureAppearance, seedTasks, taskPlugins } from "./fixture-tasks.ts";
 import { seedWorkspace } from "./fixture-workspace.ts";
 
@@ -385,6 +386,7 @@ await services.get(SCHEDULES).create({
 });
 
 await seedTasks(host, "100000000000000001");
+await seedNotes(origin);
 
 /** Sends a message to a room as the owner, over the app's own socket. */
 async function say(room: string, text: string): Promise<void> {

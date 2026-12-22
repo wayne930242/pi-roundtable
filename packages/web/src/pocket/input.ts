@@ -165,10 +165,15 @@ export function query(url: string) {
 	const archived = params.get("archived") ?? "0";
 	const limit = params.get("limit") ?? "30";
 	const after = params.get("cursor");
+	const ids = params.get("ids")?.split(",");
+	const task = params.get("task");
 	if (!/^(?:[1-9]\d?|100)$/.test(limit) || !/^[01]$/.test(archived))
 		throw bad("Use archived=0 or 1 and a limit from 1 to 100.");
+	if (ids && ids.length > 100) throw bad("Name at most 100 notes.");
 	return {
 		archived: archived === "1",
+		ids: ids?.map(uuid),
+		task: task === null ? undefined : uuid(task),
 		q: text(params.get("q") ?? "", "q", 1024),
 		limit: Number(limit),
 		after: after ? cursor(after) : undefined,

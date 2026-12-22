@@ -27,7 +27,7 @@ import type { HandoffFields } from "./work-handoff.ts";
 import { type SegmentLink, segmentKey } from "./work-segment.ts";
 
 /** The roots that are one page of their own: another page can be opened from them and goes back there. */
-const ROOT_PANES = ["", "more"] as const;
+const ROOT_PANES = ["", "pocket", "more"] as const;
 export type RootPane = (typeof ROOT_PANES)[number];
 
 /** Only identifiers from an open work surface. Never interpret a URL as a return destination. */
@@ -211,6 +211,8 @@ class WorkMemory {
 	readonly positions = new Map<string, RoomPosition>();
 	board = taskMemory();
 	last: WorkSource = { pane: "" };
+	/** Nothing was open yet: a page opened now came from its address. */
+	fresh = true;
 }
 
 export interface WorkVisit {
@@ -262,14 +264,19 @@ function openVisit(memory: WorkMemory, route: Route): WorkVisit {
 		};
 	}
 	const root = ROOT_PANES.find((pane) => pane === route.pane);
-	if (root !== undefined)
+	// A note is a page over the place it was opened from; from its own address that is the wall.
+	const note = root === "pocket" && route.key !== undefined;
+	const home: WorkSource = { pane: note ? "pocket" : "" };
+	if (root !== undefined && !note)
 		return { memory, shared: false, source: { pane: root } };
 	// A Back/Forward traversal can enter the same file from two different conversations.
 	// After a reload or login the opaque marker no longer resolves, just like a bookmark.
 	const marker = window.history.state?.rtWork;
 	const source = marker
-		? (memory.entries.get(marker) ?? { pane: "" as const })
-		: memory.last;
+		? (memory.entries.get(marker) ?? home)
+		: memory.fresh
+			? home
+			: memory.last;
 	return { memory, shared: true, source };
 }
 
@@ -294,6 +301,7 @@ export function useWorkNavigation(
 	useLayoutEffect(() => {
 		if (!visit) return;
 		const { memory, source } = visit;
+		memory.fresh = false;
 		// The board registers the resolved session in its child layout effect.
 		if (visit.shared || source.pane !== "tasks") memory.last = source;
 		memory.shared = visit.shared;

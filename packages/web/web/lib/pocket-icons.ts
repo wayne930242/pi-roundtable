@@ -1,0 +1,13 @@
+import { addIcons } from "../components/icons.tsx";
+import "./layout-icons.ts";
+
+// The icons the notebook draws beside the shared ones. They load with the shell that shows it.
+const PATHS = {
+	paper: "M5 4h14v11l-5 5H5zM14 20v-5h5",
+	"side-panel": "M4 5h16v14H4zM14 5v14",
+	ticked: "M5 5h14v14H5zM8.500 12.200l2.500 2.500 4.500-5.200",
+} as const;
+
+export type PocketIconName = keyof typeof PATHS;
+
+addIcons(PATHS);
