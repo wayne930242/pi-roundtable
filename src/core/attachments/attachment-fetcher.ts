@@ -8,6 +8,7 @@ import type {
 	StoredAttachment,
 } from "../domain/attachment.ts";
 import { PluginError } from "../kernel/errors.ts";
+import { untilAborted } from "../shared/until-aborted.ts";
 import { plainText } from "./attachment-name.ts";
 
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
@@ -125,19 +126,6 @@ class IdleWatch {
 	stop(): void {
 		clearTimeout(this.#timer);
 	}
-}
-
-/** Rejects with the signal's reason when it aborts, so a fetch that ignores the signal still ends. */
-function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-	if (signal.aborted) return Promise.reject(signal.reason);
-	let onAbort: (() => void) | undefined;
-	const aborted = new Promise<never>((_, reject) => {
-		onAbort = () => reject(signal.reason);
-		signal.addEventListener("abort", onAbort, { once: true });
-	});
-	return Promise.race([work, aborted]).finally(() => {
-		if (onAbort) signal.removeEventListener("abort", onAbort);
-	});
 }
 
 /** The refusal for a file over the limit, such as `larger than 25 MB (26214401 bytes)`. */

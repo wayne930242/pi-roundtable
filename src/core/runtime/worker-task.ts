@@ -34,7 +34,10 @@ export function promptTask(session: AgentSession, text: string): Promise<void> {
 }
 
 /** The host's model for `<provider>/<id>`; throws ConfigError when it has none. */
-export function hostModel(runtime: ModelRuntime, model: string) {
+export function hostModel(
+	runtime: Pick<ModelRuntime, "getModel">,
+	model: string,
+) {
 	const ref = parseModelRef(model);
 	const resolved = ref && runtime.getModel(ref.provider, ref.id);
 	if (!resolved)
