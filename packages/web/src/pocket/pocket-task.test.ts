@@ -106,7 +106,7 @@ describeDb("private task links", () => {
 	});
 
 	test("a note starts from the task brief once; clipping a title cannot split a UTF-8 character", async () => {
-		const prefix = `${"a".repeat(508)}中`;
+		const prefix = `${"a".repeat(508)}€`;
 		const task = await app.book.create({
 			title: `${prefix}📝x`,
 			description: "  # Start\r\n- [ ] next  \n",
@@ -121,7 +121,7 @@ describeDb("private task links", () => {
 			body: "revised",
 		});
 		expect(edit.status).toBe(200);
-		expect(await app.post("from-task", input)).toEqual(await edit.json());
+		expect(await edit.json()).toEqual(await app.post("from-task", input));
 	});
 
 	test("an oversized source description is refused rather than silently clipped", async () => {
