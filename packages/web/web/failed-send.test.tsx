@@ -164,20 +164,32 @@ const quiet = async (held = "") => {
 	expect(text(f.find(PAGE))).not.toContain("First message draft");
 };
 const refused = (status = 500) => Response.json({}, { status });
+/** How a request can end once the host has the words: a proxy ends one that waits too long. */
+const ENDS = [
+	["fails", (view: unknown) => view],
+	["outlasts the proxy", () => refused(524)],
+	["loses its answer", () => Promise.reject(new TypeError("lost"))],
+] as const;
 
-test("a message that was saved before its turn failed leaves the box, and only the failure card speaks", async () => {
-	const host = await boot(chat());
-	await open("Outline");
-	await f.shown(`${PAGE} .bubble`, "Which region?");
-	await send("The north one");
-	await quiet();
-	expect(mine().filter((one) => one.includes("The north one"))).toHaveLength(1);
-	expect(host.posted("/send")).toHaveLength(1);
-	// Another tab of the task says nothing over its head either.
-	await press(`${PAGE} .page-tabs`, "Task overview");
-	await f.shown(`${PAGE} .task-content`);
-	expect(notes()).toEqual([]);
-});
+for (const [how, end] of ENDS)
+	test(`a message that was saved before its turn ${how} leaves the box, and only the failure card speaks`, async () => {
+		const host = await boot(chat(), ({ keep, fail }) => {
+			keep();
+			return end(fail());
+		});
+		await open("Outline");
+		await f.shown(`${PAGE} .bubble`, "Which region?");
+		await send("The north one");
+		await quiet();
+		expect(mine().filter((one) => one.includes("The north one"))).toHaveLength(
+			1,
+		);
+		expect(host.posted("/send")).toHaveLength(1);
+		// Another tab of the task says nothing over its head either.
+		await press(`${PAGE} .page-tabs`, "Task overview");
+		await f.shown(`${PAGE} .task-content`);
+		expect(notes()).toEqual([]);
+	});
 
 test("Try again sends once, and when it fails again only the card says so, on every tab", async () => {
 	const board = chat();
@@ -362,49 +374,58 @@ const ask = async (mode: string, what: string) => {
 	await f.page.click(await f.shown(`${PAGE} .campaign-footer [type="submit"]`));
 };
 
-test("a follow-up in a closed campaign follows the same rule, and is tried again as one", async () => {
-	const { board, answer } = closed();
-	const host = await boot(board, undefined, { answer });
-	await open("Weekly");
-	await ask("Follow up", "Why the north?");
-	await until(() => host.posted("/followup").length, "asked");
-	await changed();
-	await f.shown(`${PAGE} .task-need`, FAILED);
-	await settle();
-	expect(notes()).toEqual([]);
-	expect(words(ASK)).toBe("");
-	await again();
-	await until(() => host.posted("/followup").length === 2, "asked again");
-	await settle();
-	expect(host.posted("/followup")[1]?.body.text).toBe("Why the north?");
-	expect(notes()).toEqual([]);
-	expect(host.posted("/send")).toEqual([]);
-});
+for (const [how, end] of ENDS)
+	test(`a follow-up in a closed campaign whose turn ${how} follows the same rule, and is tried again as one`, async () => {
+		const { board, answer } = closed();
+		const host = await boot(
+			board,
+			({ keep, fail }) => {
+				keep();
+				return end(fail());
+			},
+			{ answer },
+		);
+		await open("Weekly");
+		await ask("Follow up", "Why the north?");
+		await until(() => host.posted("/followup").length, "asked");
+		await changed();
+		await f.shown(`${PAGE} .task-need`, FAILED);
+		await settle();
+		expect(notes()).toEqual([]);
+		expect(words(ASK)).toBe("");
+		await again();
+		await until(() => host.posted("/followup").length === 2, "asked again");
+		await settle();
+		expect(host.posted("/followup")[1]?.body.text).toBe("Why the north?");
+		expect(notes()).toEqual([]);
+		expect(host.posted("/send")).toEqual([]);
+	});
 
-test("a campaign done again that fails opens its own conversation, with the words in it", async () => {
-	const { board, answer } = closed();
-	const [task] = board.tasks ?? [];
-	const [link] = task?.sessions ?? [];
-	if (!task || !link) throw new Error("no campaign");
-	const next = { ...link, conversationId: "chat:Weekly:2" };
-	const host = await boot(
-		board,
-		({ keep, fail }) => {
-			board.tasks = [{ ...task, version: 2, sessions: [link, next] }];
-			keep(next);
-			return fail(next);
-		},
-		{ answer },
-	);
-	await open("Weekly");
-	await ask("Do it again", "The south this time");
-	await until(() => host.posted("/again").length, "asked");
-	await f.shown(`${PAGE} .bubble`, "The south this time");
-	await quiet();
-	expect(decodeURIComponent(window.location.pathname)).toEndWith(
-		"chat:Weekly:2",
-	);
-});
+for (const [how, end] of ENDS)
+	test(`a campaign done again whose turn ${how} opens its own conversation, with the words in it`, async () => {
+		const { board, answer } = closed();
+		const [task] = board.tasks ?? [];
+		const [link] = task?.sessions ?? [];
+		if (!task || !link) throw new Error("no campaign");
+		const next = { ...link, conversationId: "chat:Weekly:2" };
+		const host = await boot(
+			board,
+			({ keep, fail }) => {
+				board.tasks = [{ ...task, version: 2, sessions: [link, next] }];
+				keep(next);
+				return end(fail(next));
+			},
+			{ answer },
+		);
+		await open("Weekly");
+		await ask("Do it again", "The south this time");
+		await until(() => host.posted("/again").length, "asked");
+		await f.shown(`${PAGE} .bubble`, "The south this time");
+		await quiet();
+		expect(decodeURIComponent(window.location.pathname)).toEndWith(
+			"chat:Weekly:2",
+		);
+	});
 
 for (const [name, over, at, begin] of [
 	[
@@ -431,57 +452,58 @@ for (const [name, over, at, begin] of [
 		`${PAGE} .page-lead`,
 	],
 ] as const)
-	test(`${name} whose turn fails opens with the failure card alone`, async () => {
-		const task = started("Weekly", 1, over as Partial<TaskSummaryView>);
-		const board: TaskBoard = { tasks: [task], said: {} };
-		const session: TaskSessionView = {
-			taskId: "Weekly",
-			agent: "scribe",
-			conversationId: "chat:Weekly:next",
-			assignmentVersion: 1,
-			createdAt: daysAgo(0),
-		};
-		let begun = 0;
-		await boot(board, undefined, {
-			answer: (path, _query, init) => {
-				if (init?.method !== "POST" || path !== `api/tasks/Weekly/${at}`)
-					return;
-				begun++;
-				board.tasks = [
-					{
-						...task,
-						version: 2,
-						sessions: [...task.sessions, session],
-						work: task.work?.initial
-							? task.work
-							: {
-									initial: {
-										...session,
-										version: 1,
-										document: "Read the maps",
+	for (const [how, end] of ENDS)
+		test(`${name} whose turn ${how} opens with the failure card alone`, async () => {
+			const task = started("Weekly", 1, over as Partial<TaskSummaryView>);
+			const board: TaskBoard = { tasks: [task], said: {} };
+			const session: TaskSessionView = {
+				taskId: "Weekly",
+				agent: "scribe",
+				conversationId: "chat:Weekly:next",
+				assignmentVersion: 1,
+				createdAt: daysAgo(0),
+			};
+			let begun = 0;
+			await boot(board, undefined, {
+				answer: (path, _query, init) => {
+					if (init?.method !== "POST" || path !== `api/tasks/Weekly/${at}`)
+						return;
+					begun++;
+					board.tasks = [
+						{
+							...task,
+							version: 2,
+							sessions: [...task.sessions, session],
+							work: task.work?.initial
+								? task.work
+								: {
+										initial: {
+											...session,
+											version: 1,
+											document: "Read the maps",
+										},
 									},
-								},
-					},
-				];
-				board.said = {
-					...board.said,
-					"chat:Weekly:next": [said("h", "handoff", "Read the maps")],
-				};
-				board.cards = [
-					{
-						...card("Weekly", "blocked"),
-						conversationId: "chat:Weekly:next",
-					},
-				];
-				return { version: 2, session, status: "failed" };
-			},
+						},
+					];
+					board.said = {
+						...board.said,
+						"chat:Weekly:next": [said("h", "handoff", "Read the maps")],
+					};
+					board.cards = [
+						{
+							...card("Weekly", "blocked"),
+							conversationId: "chat:Weekly:next",
+						},
+					];
+					return end({ version: 2, session, status: "failed" });
+				},
+			});
+			await open("Weekly");
+			await press(begin, "Start");
+			await until(() => begun, "begun");
+			await quiet();
+			expect(begun).toBe(1);
 		});
-		await open("Weekly");
-		await press(begin, "Start");
-		await until(() => begun, "begun");
-		await quiet();
-		expect(begun).toBe(1);
-	});
 
 test("words back in the box are explained once", async () => {
 	await boot(chat(), () => refused());
@@ -543,13 +565,7 @@ for (const [name, turn] of [
 	["was refused", () => refused()],
 	["met a changed task", () => refused(409)],
 	["was refused though a message like it came in", refusedBeside],
-	[
-		"lost its answer",
-		({ keep }: Turn) => {
-			keep();
-			throw new TypeError("connection lost");
-		},
-	],
+	["lost its answer", () => Promise.reject(new TypeError("lost"))],
 	["failed and is not in the conversation", ({ fail }: Turn) => fail()],
 ] as const)
 	test(`the words of a send that ${name} are back in the box, and the page says to look first`, async () => {
