@@ -114,6 +114,7 @@ describeDb("coordinator drafts standing settings without applying them", () => {
 		expect(await app.book.get(task.id)).toEqual({
 			...task,
 			standingPending: true,
+			standingDecision: true,
 		});
 		expect(await app.book.standingSchedules?.(task.id)).toEqual([]);
 		expect(await app.book.standingSettings?.(task.id)).toBeUndefined();
@@ -258,6 +259,7 @@ describeDb("coordinator drafts standing settings without applying them", () => {
 		expect(await app.book.get(task.id)).toEqual({
 			...task,
 			standingPending: true,
+			standingDecision: true,
 		});
 		expect(await app.book.standingSchedules?.(task.id)).toEqual([]);
 		expect((await read(`${exact}/confirm`, confirm)).status).toBe("confirmed");
