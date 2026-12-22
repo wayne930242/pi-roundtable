@@ -171,7 +171,12 @@ function Open({
 			<div className="pocket-paper" ref={sheet}>
 				<div className="pocket-text">
 					{state === "clash" && paper.theirs ? (
-						<Clash book={book} id={id} theirs={paper.theirs} />
+						<Clash
+							book={book}
+							id={id}
+							theirs={paper.theirs}
+							here={paper.here}
+						/>
 					) : null}
 					<Title
 						book={book}
@@ -388,14 +393,20 @@ function Clash({
 	book,
 	id,
 	theirs,
+	here,
 }: {
 	book: PocketBook;
 	id: string;
 	theirs: { title: string; body: string };
+	here: boolean | undefined;
 }) {
 	return (
 		<section className="pocket-clash" role="alert">
-			<strong>{t("This note was also changed on another device.")}</strong>
+			<strong>
+				{here
+					? t("This note was also changed on another page of this device.")
+					: t("This note was also changed on another device.")}
+			</strong>
 			<div className="pocket-theirs">
 				{theirs.title ? <b>{theirs.title}</b> : null}
 				{theirs.body}

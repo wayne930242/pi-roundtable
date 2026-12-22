@@ -1,10 +1,12 @@
 import { translate as t } from "./messages.ts";
+import { noteJot } from "./pocket-actions.ts";
 import type { PocketBook } from "./pocket-book.ts";
 import { signal } from "./signal.ts";
 import { toast } from "./toast.ts";
 
 // A logout drops the copies this device keeps of notes. What the server does not have yet is sent
-// first, and what cannot be sent goes only when the person says so.
+// first, and what cannot be sent goes only when the person says so. What stands in the box is a note
+// from then on, for no draft outlasts the login.
 
 /** How long a logout waits for the notes to be sent. */
 const SEND_MS = 4000;
@@ -47,6 +49,8 @@ export function mayLeave(book: PocketBook): Promise<boolean> {
 }
 
 async function leave(book: PocketBook): Promise<boolean> {
+	book.jot.gather();
+	noteJot(book);
 	if (!book.unsent()) return true;
 	const word = setTimeout(() => toast(t("Sending your notes first…")), SOON_MS);
 	const end = Date.now() + SEND_MS;

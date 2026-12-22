@@ -1,0 +1,95 @@
+import { keyOf, keysOf, local, loginsEnded } from "./pocket-device.ts";
+
+/**
+ * What one page keeps on the device under a name, such as a note's id. Two pages can keep something
+ * under the same name: the first has the plain key, and one that finds there what it never read
+ * writes beside it, under a key with a name of its own. So no page writes over, or drops, words it
+ * does not know. The page that reads several copies stands for all of them from then on: what it
+ * keeps next holds the words of each, and takes their place.
+ */
+export class DeviceCopies<T> {
+	/** What this page last read or wrote under a name, by the key it is at. */
+	readonly #seen = new Map<string, Map<string, string>>();
+	readonly #login = loginsEnded();
+	constructor(
+		private readonly owner: string,
+		private readonly storage = local(),
+	) {}
+
+	/** The names something is kept under, whichever page wrote it. */
+	names(): string[] {
+		const own = keyOf(this.owner);
+		const names = (this.storage ? keysOf(this.storage) : []).flatMap((key) =>
+			key.startsWith(own) ? (key.slice(own.length).split(":", 1)[0] ?? []) : [],
+		);
+		return [...new Set(names)];
+	}
+
+	/** The copies under a name that this page does not stand for yet, the plain one first. */
+	read(name: string): T[] {
+		const { storage } = this;
+		const plain = keyOf(this.owner, name);
+		const seen = this.#seen.get(name) ?? new Map<string, string>();
+		this.#seen.set(name, seen);
+		if (!storage) return [];
+		return keysOf(storage)
+			.filter((key) => key === plain || key.startsWith(`${plain}:`))
+			.sort()
+			.flatMap((key) => {
+				const text = storage.getItem(key) ?? "";
+				if (seen.get(key) === text) return [];
+				try {
+					const copy: T = JSON.parse(text);
+					seen.set(key, text);
+					return [copy];
+				} catch {
+					storage.removeItem(key);
+					return [];
+				}
+			});
+	}
+
+	/** The keys of what this page stands for, without those another page wrote to or dropped since. */
+	#own(name: string): string[] {
+		return [...(this.#seen.get(name) ?? [])].flatMap(([key, text]) =>
+			this.storage?.getItem(key) === text ? [key] : [],
+		);
+	}
+
+	/** Whether another page wrote to, or dropped, some of what this page stood for: it stands for none of it then. */
+	lost(name: string): boolean {
+		const whole = this.#own(name).length === (this.#seen.get(name)?.size ?? 0);
+		if (!whole) this.#seen.delete(name);
+		return !whole;
+	}
+
+	/** Keeps a copy in the place of what this page stands for; false when the device has no room for it. */
+	keep(name: string, copy: T): boolean {
+		const { storage } = this;
+		if (!storage || this.#login !== loginsEnded()) return false;
+		const text = JSON.stringify(copy);
+		const plain = keyOf(this.owner, name);
+		const [
+			// Never a key used before: a page that read the copy there may have written its own in its place.
+			key = storage.getItem(plain) === null
+				? plain
+				: `${plain}:${crypto.randomUUID()}`,
+			...rest
+		] = this.#own(name);
+		try {
+			storage.setItem(key, text);
+		} catch {
+			return false;
+		}
+		// Only once their words are safe in the one above.
+		for (const old of rest) storage.removeItem(old);
+		this.#seen.set(name, new Map([[key, text]]));
+		return true;
+	}
+
+	/** Drops what this page stands for: the server has it all. */
+	drop(name: string): void {
+		for (const key of this.#own(name)) this.storage?.removeItem(key);
+		this.#seen.delete(name);
+	}
+}

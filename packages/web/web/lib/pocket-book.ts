@@ -7,7 +7,7 @@ import type {
 } from "../../src/api-types.ts";
 import { ApiFailure } from "./api.ts";
 import { translate as t } from "./messages.ts";
-import { DeviceNotes } from "./pocket-device.ts";
+import { DeviceCopies } from "./pocket-copies.ts";
 import {
 	arrive,
 	type Held,
@@ -15,24 +15,30 @@ import {
 	pending,
 	wordsOf,
 } from "./pocket-held.ts";
+import { beside, chosen, together } from "./pocket-join.ts";
+import { JOT, Jot } from "./pocket-jot.ts";
 import type { Words } from "./pocket-merge.ts";
 import {
 	type Entry,
 	entry,
 	fits,
-	type Listing,
-	listed,
 	type Paper,
 	paperOf,
 	stamp,
 	type View,
 } from "./pocket-paper.ts";
-import { type Answer, OutOfReach, PocketServer } from "./pocket-server.ts";
+import {
+	type Answer,
+	answered,
+	OutOfReach,
+	PocketServer,
+} from "./pocket-server.ts";
+import { PocketWalls } from "./pocket-walls.ts";
 
 // The notebook of one login: what the page shows is what the person wrote, at once, and the server
-// follows. Whatever the server is not known to have is also kept on the device (`pocket-device.ts`);
+// follows. Whatever the server is not known to have is also kept on the device (`pocket-copies.ts`);
 // what each side has, and which request comes next, is `pocket-held.ts`; what a view draws of it is
-// `pocket-paper.ts`.
+// `pocket-paper.ts`, and how far the server's notes were read is `pocket-walls.ts`.
 
 const MOST_IDS = 100;
 const SLOWEST_RETRY = 60_000;
@@ -41,13 +47,13 @@ export class PocketBook {
 	readonly owner: string;
 	/** Counts the changes, for a view that draws the book. */
 	revision = 0;
-	/** What is typed and not a note yet: it stays while the box it stands in comes and goes. */
-	jot = "";
-	readonly #device: DeviceNotes<Held>;
+	/** What is typed and not a note yet. */
+	readonly jot: Jot;
+	readonly #device: DeviceCopies<Held>;
 	/** Its requests, in the name of the notebook's login. */
 	readonly server: PocketServer;
 	readonly #entries = new Map<string, Entry>();
-	readonly #listings = new Map<string, Listing>();
+	readonly #walls: PocketWalls;
 	readonly #listeners = new Set<() => void>();
 	readonly #quiet: number;
 	readonly #retry: number;
@@ -66,10 +72,25 @@ export class PocketBook {
 		this.#quiet = options.quiet ?? 500;
 		this.#retry = options.retry ?? 3000;
 		this.#delay = this.#retry;
-		this.#device = new DeviceNotes(options.owner, options.storage);
+		this.#device = new DeviceCopies(options.owner, options.storage);
+		this.jot = new Jot(options.owner, options.storage, () => this.#changed());
 		this.server = new PocketServer(options.owner);
-		for (const held of this.#device.all())
-			this.#entries.set(held.id, { ...entry(held), failed: true });
+		this.#walls = new PocketWalls({
+			read: (query) => this.server.read(query),
+			knows: (id) => this.#entries.has(id),
+			take: (note) => this.#take(note),
+			reached: () => {
+				this.#delay = this.#retry;
+			},
+			failed: () => this.#later(),
+			changed: () => this.#changed(),
+		});
+		for (const id of this.#copied()) {
+			const held = together(this.#device.read(id));
+			if (!held) continue;
+			this.#entries.set(id, { ...entry(held), failed: true });
+			if (!pending(held)) this.#device.drop(id);
+		}
 	}
 
 	readonly subscribe = (listener: () => void): (() => void) => {
@@ -101,55 +122,15 @@ export class PocketBook {
 		return found && paperOf(found);
 	}
 
-	listing(view: View = {}): Listing["state"] | undefined {
-		return this.#listings.get(listed(view))?.state;
+	listing(view: View = {}) {
+		return this.#walls.state(view);
 	}
 	more(view: View = {}): boolean {
-		return (this.#listings.get(listed(view))?.next ?? null) !== null;
+		return this.#walls.more(view);
 	}
-
 	/** Reads a wall's first page, or its `next`. A failure is the listing's state, not an error. */
-	load({ next = false, ...view }: View & { next?: boolean } = {}) {
-		const key = listed(view);
-		const old = this.#listings.get(key);
-		if (old?.running) return old.running;
-		const cursor = next ? old?.next : undefined;
-		if (next && !cursor) return Promise.resolve();
-		const listing: Listing = {
-			view,
-			state: "loading",
-			next: old?.next ?? null,
-		};
-		const query = new URLSearchParams({
-			...(view.archived && { archived: "1" }),
-			...(view.q?.trim() && { q: view.q.trim() }),
-			...(cursor && { cursor }),
-		});
-		listing.running = this.server
-			.read(query)
-			.then((page) => {
-				const last = page.notes.at(-1);
-				// Read again, a first page that ends in a paper known before leaves no gap behind it.
-				if (next || old?.state !== "ready" || !this.#knew(last))
-					listing.next = page.next;
-				for (const note of page.notes) this.#take(note);
-				listing.state = "ready";
-				this.#delay = this.#retry;
-			})
-			.catch(() => {
-				listing.state = "failed";
-				this.#later();
-			})
-			.finally(() => {
-				listing.running = undefined;
-				this.#changed();
-			});
-		this.#listings.set(key, listing);
-		this.#changed();
-		return listing.running;
-	}
-	#knew(note: PocketNote | undefined) {
-		return note !== undefined && this.#entries.has(note.id);
+	load(view?: View & { next?: boolean }): Promise<void> {
+		return this.#walls.load(view);
 	}
 
 	/** Reads notes again, all the known ones when none are named, and one that is not known yet. */
@@ -214,15 +195,12 @@ export class PocketBook {
 		else this.#settled(found);
 	}
 
-	/** Settles two texts that could not be merged; `both` keeps this device's as a note of its own. */
+	/** Settles two texts that could not be merged; `both` keeps this one as a note of its own. */
 	choose(id: string, which: "mine" | "theirs" | "both"): void {
 		const found = this.#entries.get(id);
-		const theirs = found?.held.theirs;
-		if (!found || !theirs || this.#closed) return;
+		if (!found || !beside(found.held) || this.#closed) return;
 		const mine = found.held.words;
-		found.held.base = theirs;
-		found.held.theirs = undefined;
-		if (which !== "mine") found.held.words = wordsOf(theirs);
+		found.held = chosen(found.held, which === "mine" ? which : "theirs");
 		if (which === "both") this.add(mine.body, mine);
 		this.#touched(found, true);
 	}
@@ -255,8 +233,11 @@ export class PocketBook {
 		const answer = this.server.change(`${id}/${path}`, method, body?.(base));
 		await this.#run(one, () =>
 			answer.then(
-				({ note }) => this.#answered(one, note),
-				() => undefined,
+				({ note }) => {
+					this.#answered(one, note);
+					return true;
+				},
+				() => true,
 			),
 		);
 		return answer;
@@ -278,12 +259,16 @@ export class PocketBook {
 		this.#changed(found);
 	}
 
+	/** The notes this device holds a copy of, whichever page wrote it. */
+	#copied(): string[] {
+		return this.#device.names().filter((name) => name !== JOT);
+	}
 	/** How many notes the server is not known to have, those another page of this device keeps included. */
 	unsent(): number {
 		const waiting = [...this.#entries.values()]
 			.filter((one) => pending(one.held))
 			.map((one) => one.held.id);
-		return new Set([...waiting, ...this.#device.ids()]).size;
+		return new Set([...waiting, ...this.#copied()]).size;
 	}
 	/** Whether something is on its way to the server now. */
 	get sending(): boolean {
@@ -296,18 +281,15 @@ export class PocketBook {
 		if (this.#closed) return;
 		clearTimeout(this.#again);
 		this.#again = undefined;
-		for (const { state, view } of this.#listings.values())
-			if (state === "failed" && !view.q) this.load(view);
+		this.#walls.retry();
 		if (this.#waking) return;
 		this.#waking = true;
 		const waiting = [...this.#entries.values()]
-			.filter((one) => pending(one.held) && !one.timer)
+			.filter((one) => pending(one.held) && !one.timer && !one.refused)
 			.sort((a, b) => (a.held.at < b.held.at ? -1 : 1));
 		(async () => {
-			for (const one of waiting) {
-				const reached = await this.#now(one);
-				if (!reached) break;
-			}
+			// One that is refused, or waits for a choice, holds back none of the others.
+			for (const one of waiting) if (!(await this.#now(one))) break;
 		})().finally(() => {
 			this.#waking = false;
 		});
@@ -315,9 +297,10 @@ export class PocketBook {
 
 	/** Reads again what is known here, and sends what waits: the connection was away. */
 	again(): void {
+		for (const one of this.#entries.values()) one.refused = false;
 		this.wake();
 		if (this.#entries.size) this.refresh().catch(() => undefined);
-		if (this.#listings.has(listed({}))) this.load();
+		this.#walls.again();
 	}
 
 	/** A note the server has: one it does not know yet is sent first. */
@@ -379,7 +362,8 @@ export class PocketBook {
 
 	/** Something was written here. */
 	#touched(one: Entry, now: boolean) {
-		one.kept = this.#device.keep(one.held);
+		this.#keep(one);
+		one.refused = false;
 		clearTimeout(one.timer);
 		one.timer = undefined;
 		if (now) this.#now(one);
@@ -389,16 +373,18 @@ export class PocketBook {
 			}, this.#quiet);
 		this.#changed(one);
 	}
-	/** The copy goes once the server has everything. */
 	#settled(one: Entry) {
 		if (this.#closed) return;
-		if (pending(one.held)) one.kept = this.#device.keep(one.held);
-		else {
-			this.#device.drop(one.held.id);
-			one.kept = true;
-			one.failed = false;
-		}
+		this.#keep(one);
+		if (!pending(one.held)) one.failed = false;
 		this.#changed(one);
+	}
+	/** The copy goes once the server has everything. */
+	#keep(one: Entry) {
+		const { held } = one;
+		const waits = pending(held);
+		one.kept = !waits || this.#device.keep(held.id, held);
+		if (!waits) this.#device.drop(held.id);
 	}
 	#take(note: PocketNote) {
 		if (this.#closed) return;
@@ -426,15 +412,14 @@ export class PocketBook {
 	}
 
 	/** Sends the note until the server has all of it; false when the server was out of reach. */
-	async #now(one: Entry): Promise<boolean> {
+	#now(one: Entry): Promise<boolean> {
 		clearTimeout(one.timer);
 		one.timer = undefined;
 		one.due = true;
-		await (one.running ?? this.#run(one, () => this.#send(one)));
-		return !one.failed;
+		return one.running ?? this.#run(one, () => this.#send(one));
 	}
 	/** One request about a note at a time; what arrived or was asked for meanwhile comes after it. */
-	#run(one: Entry, job: () => Promise<void>): Promise<void> {
+	#run(one: Entry, job: () => Promise<boolean>): Promise<boolean> {
 		one.running = job().finally(() => {
 			one.running = undefined;
 			if (one.composing || this.#closed) return;
@@ -445,29 +430,30 @@ export class PocketBook {
 		});
 		return one.running;
 	}
-	async #send(one: Entry): Promise<void> {
-		const { held } = one;
+	async #send(one: Entry): Promise<boolean> {
+		one.refused = false;
 		while (one.due && !this.#closed && !(one.composing && one.later)) {
 			one.due = false;
 			for (;;) {
+				const { held } = one;
 				const step = nextStep(held);
 				// Words typed meanwhile wait for their own rest.
 				if (!step || one.timer || this.#closed) break;
 				if (step.method !== "POST") {
 					if (!held.sent && !fits(held.words)) break;
 					held.sent ??= held.words;
-					this.#device.keep(held);
+					this.#keep(one);
 				}
 				try {
 					this.#answered(one, await this.server.send(held.id, step));
 				} catch (error) {
-					if (this.#closed) return;
-					this.#failed(one, error);
-					return;
+					if (!this.#closed) this.#failed(one, error);
+					return answered(error);
 				}
 				if (one.composing && one.later) break;
 			}
 		}
+		return true;
 	}
 	#answered(one: Entry, note: PocketNote) {
 		if (this.#closed) return;
@@ -479,10 +465,11 @@ export class PocketBook {
 	#failed(one: Entry, error: unknown) {
 		const status = error instanceof ApiFailure ? error.status : undefined;
 		// Refused for what it says: the same words would be refused again.
-		if (status === 400 || status === 413) one.held.sent = undefined;
+		one.refused = status === 400 || status === 413;
+		if (one.refused) one.held.sent = undefined;
 		one.failed = true;
 		this.#changed(one);
-		this.#later();
+		if (!one.refused) this.#later();
 	}
 	/** Tries again by itself, more slowly each time the server stays out of reach. */
 	#later() {

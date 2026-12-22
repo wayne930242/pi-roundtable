@@ -4,6 +4,7 @@ import type {
 	PocketTask,
 } from "../../src/api-types.ts";
 import { type Held, known, pending, wordsOf } from "./pocket-held.ts";
+import { beside } from "./pocket-join.ts";
 import { linesAfter, type Words } from "./pocket-merge.ts";
 
 // A note as the notebook holds it (`Entry`) and as a view draws it (`Paper`).
@@ -25,36 +26,31 @@ export interface Paper extends Words {
 	unable: boolean;
 	/** What waits for an answer, each at the line of `body` its paragraph stands at. */
 	suggestions: readonly PocketSuggestion[];
+	/** The other text of a `clash`, and whether it was written on this device, on another page. */
 	theirs?: Words;
+	here?: boolean;
 }
 export interface View {
 	archived?: boolean;
 	q?: string;
 }
 
-/** What the device has read of one view. */
-export interface Listing {
-	view: View;
-	state: "loading" | "ready" | "failed";
-	next: string | null;
-	running?: Promise<void> | undefined;
-}
-/** Names a view: two that ask for the same papers are one. */
-export const listed = ({ archived = false, q = "" }: View): string =>
-	`${archived ? 1 : 0}${q.trim().toLowerCase()}`;
-
 /** What the notebook keeps of a note while the page is open. */
 export interface Entry {
 	held: Held;
 	kept: boolean;
+	/** The last try did not bring it to the server. */
 	failed: boolean;
+	/** The server will not take these words, so they are not sent again by themselves. */
+	refused?: boolean;
 	composing: boolean;
 	/** What arrived while a word was being composed. */
 	later?: PocketNote | undefined;
 	/** It is to be sent now, not when the typing rests. */
 	due: boolean;
 	timer?: ReturnType<typeof setTimeout> | undefined;
-	running?: Promise<void> | undefined;
+	/** What is on its way: false in the end when the server was out of reach. */
+	running?: Promise<boolean> | undefined;
 	paper?: Paper | undefined;
 	/** The suggestions answered here: a page of notes read before the server knew brings none of them back. */
 	answered: Set<string>;
@@ -83,8 +79,8 @@ export const stamp = (held: Held) => held.base?.updatedAt ?? held.at;
 const NONE: readonly PocketSuggestion[] = [];
 /** The suggestions the server made for its text, in the words that stand here now: one whose paragraph was written on is left out. */
 function placed({ held, answered }: Entry): readonly PocketSuggestion[] {
-	const { base, words, theirs } = held;
-	if (!base?.knight || !base.suggestions.length || theirs) return NONE;
+	const { base, words } = held;
+	if (!base?.knight || !base.suggestions.length || beside(held)) return NONE;
 	const lines = words.body.split("\n");
 	const to =
 		base.body === words.body ? undefined : linesAfter(base.body, words.body);
@@ -100,12 +96,13 @@ function placed({ held, answered }: Entry): readonly PocketSuggestion[] {
 export function paperOf(one: Entry): Paper {
 	const { held } = one;
 	const note = known(held);
+	const other = beside(held);
 	one.paper ??= {
 		id: held.id,
 		version: note?.version ?? 0,
 		...held.words,
 		archived: held.archived,
-		state: held.theirs
+		state: other
 			? "clash"
 			: !pending(held)
 				? "saved"
@@ -121,7 +118,7 @@ export function paperOf(one: Entry): Paper {
 		looking: note?.looking ?? false,
 		unable: note?.unable ?? false,
 		suggestions: placed(one),
-		...(held.theirs && { theirs: wordsOf(held.theirs) }),
+		...(other && { theirs: wordsOf(other), here: !held.theirs }),
 	};
 	return one.paper;
 }
