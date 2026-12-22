@@ -7,14 +7,19 @@ import { HttpError } from "../app/api-http.ts";
 import { missing } from "../app/task-http.ts";
 import { needsSource, type WorkHandoff } from "../app/work-handoff.ts";
 import type { PocketAccess } from "./access.ts";
-import type { taskInput } from "./input.ts";
 import {
 	DuplicateRequest,
 	type Paper,
 	type PocketStore,
 	type Receipt,
 } from "./store.ts";
-import type { PocketNote, PocketTask } from "./types.ts";
+import type {
+	PocketFromTaskInput,
+	PocketNote,
+	PocketTask,
+	PocketTaskInput,
+	PocketTaskReceipt,
+} from "./types.ts";
 
 /** The link stores no snapshot and confers no authority. Reuse the task board's
  * source rules for drafts and project only the five public summary fields. */
@@ -92,20 +97,21 @@ export class PocketTasks {
 
 	async create(
 		id: string,
-		{ requestId, title, assignee }: Awaited<ReturnType<typeof taskInput>>,
-	) {
+		{ requestId, title, assignee, description }: PocketTaskInput,
+	): Promise<PocketTaskReceipt> {
 		await this.store.get(id);
 		const link = await this.#once(requestId, async () => {
-			// No description, draft source, conversation or note ID is sent to a knight.
-			await this.book.create({ title, assignee }, (tx) =>
-				this.store.recordCreated(tx, requestId, id),
+			// Never infer a description from the private note or attach it as a source.
+			await this.book.create(
+				{ title, assignee, ...(description !== undefined && { description }) },
+				(tx, taskId) => this.store.recordCreated(tx, requestId, id, taskId),
 			);
 		});
 		if (link.fromTask || link.note !== id) throw reused();
 		return this.#read(link);
 	}
 
-	async fromTask(requestId: string, id: string) {
+	async fromTask({ requestId, taskId: id }: PocketFromTaskInput) {
 		const link = await this.#once(requestId, async () => {
 			const task = await this.#task(id);
 			if (!task || task.id !== id) throw missing();

@@ -252,7 +252,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				const work = draft(input.work);
 				return run(async (tx, actor) => {
 					const task = await createTask(tx, host, actor, values, work);
-					if (checkSource && (await checkSource(tx)) !== true)
+					if (checkSource && (await checkSource(tx, task.id)) !== true)
 						throw new TaskLedgerError("denied");
 					return task;
 				});

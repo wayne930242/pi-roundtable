@@ -403,10 +403,17 @@ A direct Files bookmark returns to the configured list, while Files opened from 
 
 Set `appearance.pocket: true` to give each owner a private notebook in the task workspace with legacy navigation off.
 The notebook is separate from the memory notes that knights use.
-Creating a task from a note sends only the task title and optional assignee to the ledger, never the note body, and starts no turn.
-Creating a note from a task leaves the note blank and links it to the task.
+Creating a task from a note shares the text the page submits as the task description. It does not give the knight access to the note or start a turn.
+Creating a note from a task copies its title and description once. Later edits to either copy leave the other alone.
 The note shows the task's current status only while the owner can read the task.
 Archiving or restoring one does not change the other.
+
+The notes API accepts these two requests under `<mount>/api/`. Use a fresh UUID for `requestId` and reuse it on retries.
+
+- `POST pocket/:id/task` takes `{ requestId, title, assignee, description? }` and returns `{ note, task }`. Set `assignee` to a knight's name or `null`. If you omit `description`, the task has an empty description. The server never fills it from the note or passes the note ID to the ledger.
+- `POST pocket/from-task` takes `{ requestId, taskId }` and returns the linked note. The title keeps as many whole characters as fit in 512 UTF-8 bytes. A retry returns the same note with any later edits intact.
+
+Both requests return `400` if the description exceeds 64 KiB in UTF-8.
 
 **New task** offers two ways to begin.
 Choose a knight under **Start a conversation** and send the first message, or use **Write a handoff first** to save a draft without starting a turn.

@@ -1,6 +1,6 @@
 import type { SQL, TransactionSQL } from "bun";
 import { missing } from "../app/task-http.ts";
-import type { Fields, query, Save } from "./input.ts";
+import { type Fields, type query, type Save, taskBrief } from "./input.ts";
 import type { PocketNote } from "./types.ts";
 
 export interface Scope {
@@ -126,13 +126,14 @@ export class PocketStore {
 
 	async fromTask(
 		requestId: string,
-		task: { id: string; version: number },
+		task: { id: string; version: number; title: string; description: string },
 		checkSource: Check,
 	) {
 		const note = crypto.randomUUID();
 		return this.sql.begin(async (tx) => {
-			if (!(await this.#insert(tx, note, {}))) throw new DuplicateRequest();
 			await checkSource(tx);
+			const fields = taskBrief(task.title, task.description);
+			if (!(await this.#insert(tx, note, fields))) throw new DuplicateRequest();
 			await this.#record(
 				tx,
 				requestId,
@@ -142,16 +143,13 @@ export class PocketStore {
 		});
 	}
 
-	/** TaskLedger.create calls its guard after inserting exactly one task but before commit.
-	 * The callback receives the transaction, not the generated ID. Read only that transaction's
-	 * new ID, never guess by title, time or sequence. Fail closed if the contract changes. */
-	async recordCreated(tx: TransactionSQL, requestId: string, note: string) {
-		const { team, owner } = this.scope;
-		const rows: { id: string }[] =
-			await tx`SELECT id FROM ledger_tasks WHERE team_id=${team} AND owner_id=${owner}
-			AND xmin=pg_current_xact_id()::xid AND version=1 LIMIT 2`;
-		const task = rows[0]?.id;
-		if (!task || rows.length !== 1) throw missing();
+	async recordCreated(
+		tx: TransactionSQL,
+		requestId: string,
+		note: string,
+		task?: string,
+	) {
+		if (!task) throw missing();
 		await this.#record(tx, requestId, { note, task, fromTask: false }, 1);
 		return true;
 	}

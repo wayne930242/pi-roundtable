@@ -103,10 +103,10 @@ export class PocketApi {
 		if (method === "POST" && key === "from-task" && !action) {
 			const body = await input(request, "requestId", "taskId");
 			await access.recheck();
-			const note = await tasks.fromTask(
-				uuid(body.requestId),
-				uuid(body.taskId),
-			);
+			const note = await tasks.fromTask({
+				requestId: uuid(body.requestId),
+				taskId: uuid(body.taskId),
+			});
 			this.sync.changed(access.scope, [note.id]);
 			return json(note);
 		}

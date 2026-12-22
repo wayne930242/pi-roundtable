@@ -26,12 +26,12 @@ describeDb("private task links", () => {
 			return {
 				...book,
 				async create(fields, record) {
-					await book.create(fields, async (tx) => {
+					await book.create(fields, async (tx, taskId) => {
 						if (crash === "before link") {
 							reached = crash;
 							throw new Error("interrupted between insert and link");
 						}
-						return record ? record(tx) : true;
+						return record ? record(tx, taskId) : true;
 					});
 					reached = crash;
 					throw new Error("connection lost after commit");
@@ -78,7 +78,7 @@ describeDb("private task links", () => {
 	test("only the submitted description reaches the task, once, up to 64 KiB of UTF-8", async () => {
 		const id = crypto.randomUUID();
 		const note = await app.put(id, { body: "unshared draft" });
-		const description = "📝".repeat(16383) + "\r\n  ";
+		const description = `${"📝".repeat(16383)}\r\n  `;
 		const input = {
 			requestId: crypto.randomUUID(),
 			title: "Deliver this",
@@ -106,7 +106,7 @@ describeDb("private task links", () => {
 	});
 
 	test("a note starts from the task brief once; clipping a title cannot split a UTF-8 character", async () => {
-		const prefix = "a".repeat(508) + "中";
+		const prefix = `${"a".repeat(508)}中`;
 		const task = await app.book.create({
 			title: `${prefix}📝x`,
 			description: "  # Start\r\n- [ ] next  \n",

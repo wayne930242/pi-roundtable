@@ -1,7 +1,10 @@
-import { bad } from "../app/api-http.ts";
+import { bad, MAX_BODY_BYTES } from "../app/api-http.ts";
 import { revision } from "../app/task-http.ts";
 import { readLimited } from "../request-body.ts";
-import type { PocketNote } from "./types.ts";
+import type { PocketNote, PocketTaskInput } from "./types.ts";
+
+const TITLE_BYTES = 512;
+const NOTE_BYTES = 64 * 1024;
 
 export type Fields = Partial<
 	Pick<PocketNote, "title" | "body" | "color" | "pinned">
@@ -63,8 +66,10 @@ export async function saveInput(request: Request): Promise<Save> {
 		...(patch ? ["version"] : []),
 	);
 	const fields: Fields = {};
-	if (body.title !== undefined) fields.title = text(body.title, "title", 512);
-	if (body.body !== undefined) fields.body = text(body.body, "body", 65536);
+	if (body.title !== undefined)
+		fields.title = text(body.title, "title", TITLE_BYTES);
+	if (body.body !== undefined)
+		fields.body = text(body.body, "body", NOTE_BYTES);
 	if (body.pinned !== undefined) {
 		if (typeof body.pinned !== "boolean")
 			throw bad("pinned must be a boolean.");
@@ -87,13 +92,38 @@ export async function saveInput(request: Request): Promise<Save> {
 	return { kind: "edit", version: revision(body.version), fields };
 }
 
-export async function taskInput(request: Request) {
-	const body = await input(request, "requestId", "title", "assignee");
-	const title = text(body.title, "title", 512);
+export function taskBrief(title: string, description: string) {
+	// encodeInto stops before a partial UTF-8 sequence and reports UTF-16 code units read.
+	const { read } = new TextEncoder().encodeInto(
+		title,
+		new Uint8Array(TITLE_BYTES),
+	);
+	return {
+		title: title.slice(0, read),
+		body: text(description, "description", NOTE_BYTES),
+	};
+}
+
+export async function taskInput(request: Request): Promise<PocketTaskInput> {
+	const body = await input(
+		request,
+		"requestId",
+		"title",
+		"assignee",
+		"description",
+	);
+	const title = text(body.title, "title", TITLE_BYTES);
 	if (!title.trim()) throw bad("Give the task a title.");
 	const assignee =
 		body.assignee === null ? null : text(body.assignee, "assignee", 256);
-	return { requestId: uuid(body.requestId), title, assignee };
+	return {
+		requestId: uuid(body.requestId),
+		title,
+		assignee,
+		...(body.description !== undefined && {
+			description: text(body.description, "description", MAX_BODY_BYTES),
+		}),
+	};
 }
 
 function cursor(raw: string) {
