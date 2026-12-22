@@ -8,7 +8,7 @@ import type {
 	StoredAttachment,
 } from "../domain/attachment.ts";
 import { PluginError } from "../kernel/errors.ts";
-import { untilAborted } from "../shared/until-aborted.ts";
+import { untilAborted } from "../kernel/until-aborted.ts";
 import { plainText } from "./attachment-name.ts";
 
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;

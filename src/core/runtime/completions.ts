@@ -1,8 +1,8 @@
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { AgentRunError } from "../domain/errors.ts";
+import { untilAborted } from "../kernel/until-aborted.ts";
 import type { Completions } from "../plugin-api/services.ts";
 import { lastAssistant, textOf } from "../shared/session-messages.ts";
-import { untilAborted } from "../shared/until-aborted.ts";
 import { hostModel } from "./worker-task.ts";
 
 /** The `COMPLETIONS` service: a request goes to the model as it is, outside every Pi session. */
