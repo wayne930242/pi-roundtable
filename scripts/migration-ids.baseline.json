@@ -14,6 +14,7 @@
 		"schedule-store/schedules-precheck-tools",
 		"schedule-store/schedules-time-limit",
 		"schedule-store/schedule-occurrences-v1",
+		"schedule-store/schedules-paused",
 		"prompts/prompt-overrides",
 		"prompts/prompt-history",
 		"discord/discord-inbound-journal",

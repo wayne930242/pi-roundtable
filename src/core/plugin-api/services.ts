@@ -337,7 +337,10 @@ export interface ScheduleStore {
 	/** All schedules in next-run order, without prompts or scripts. `createdAt` is ISO UTC
 	 * with six fractional digits, to compare against a reused room's exact birth. */
 	summaries?(): Promise<
-		(Pick<Schedule, "id" | "channel" | "title" | "recurrence" | "nextRun"> & {
+		(Pick<
+			Schedule,
+			"id" | "channel" | "title" | "recurrence" | "nextRun" | "paused"
+		> & {
 			createdAt: string;
 		})[]
 	>;

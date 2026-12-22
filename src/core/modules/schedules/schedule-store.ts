@@ -6,9 +6,10 @@ import { ScheduleError } from "../../domain/errors.ts";
 import type { Tier } from "../../identity/speakers.ts";
 import type { ScheduleStore } from "../../plugin-api/services.ts";
 import type { PrecheckTool } from "./precheck-tools.ts";
-import type { Recurrence } from "./recurrence.ts";
+import { nextRun, type Recurrence } from "./recurrence.ts";
 import {
 	occurrenceMigration,
+	pauseMigration,
 	revisionOf,
 	ScheduleVersions,
 	versioned,
@@ -16,6 +17,8 @@ import {
 import type { SchedulePlan } from "./schedule-tools.ts";
 
 export interface Schedule {
+	/** While paused, nextRun is the stored time, not a pending firing. */
+	paused?: boolean;
 	id: number;
 	channel: ChannelKey;
 	/** The name of the background target whose conversation runs it; stored in the `mode` column. */
@@ -65,6 +68,7 @@ export interface NewSchedule {
 }
 
 export interface ScheduleChange {
+	paused?: boolean;
 	title?: string;
 	prompt?: string;
 	recurrence?: Recurrence;
@@ -80,6 +84,7 @@ export interface ScheduleChange {
 }
 
 interface Row {
+	paused: boolean;
 	definition_id: string;
 	id: string | number;
 	channel_key: ChannelKey;
@@ -111,6 +116,7 @@ function toSchedule(row: Row): Schedule {
 		{
 			id: Number(row.id),
 			channel: row.channel_key,
+			...(row.paused && { paused: true }),
 			target: row.mode,
 			title: row.title,
 			prompt: row.prompt,
@@ -137,7 +143,7 @@ function toSchedule(row: Row): Schedule {
 }
 
 /** Refuses a schedule the table could not run: a precheck and a script both, or a script without its tools. */
-function checked(schedule: NewSchedule): void {
+function checked(schedule: NewSchedule | ScheduleChange): void {
 	if (schedule.precheck && schedule.precheckScript)
 		throw new ScheduleError(
 			"a schedule has a precheck or a precheck script, not both",
@@ -212,7 +218,6 @@ export class PgScheduleStore implements ScheduleStore {
 		},
 	};
 
-	/** The table, then the precheck each schedule may name or carry; schedules made before prechecks have none. */
 	static migrations(): Migration[] {
 		return [
 			PgScheduleStore.migration,
@@ -243,6 +248,7 @@ export class PgScheduleStore implements ScheduleStore {
 				},
 			},
 			occurrenceMigration,
+			pauseMigration,
 		];
 	}
 
@@ -298,11 +304,11 @@ export class PgScheduleStore implements ScheduleStore {
 	async summaries() {
 		const rows: (Pick<
 			Row,
-			"id" | "channel_key" | "title" | "recurrence" | "next_run"
+			"id" | "channel_key" | "title" | "recurrence" | "next_run" | "paused"
 		> & {
 			born: string;
 		})[] = await this.#sql`
-			SELECT id, channel_key, title, recurrence, next_run,
+			SELECT id, channel_key, title, recurrence, next_run, paused,
 				to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS born
 			FROM schedules ORDER BY next_run`;
 		return rows.map((row) => ({
@@ -312,6 +318,7 @@ export class PgScheduleStore implements ScheduleStore {
 			recurrence: recurrenceOf(row),
 			nextRun: row.next_run,
 			createdAt: row.born,
+			...(row.paused && { paused: true }),
 		}));
 	}
 
@@ -321,6 +328,13 @@ export class PgScheduleStore implements ScheduleStore {
 		id: number,
 		change: ScheduleChange,
 	): Promise<Schedule | undefined> {
+		// Serialize with take before reading the clock or the advanced firing time.
+		if (change.paused !== undefined)
+			return this.#sql.begin(async (tx) => {
+				const [row]: Row[] =
+					await tx`SELECT * FROM schedules WHERE id=${id} AND channel_key=${channel} FOR UPDATE`;
+				if (row) return this.#update(tx, toSchedule(row), change);
+			});
 		const current = await this.get(id);
 		if (!current || current.channel !== channel) return undefined;
 		const updated = await this.#update(this.#sql, current, change);
@@ -349,7 +363,7 @@ export class PgScheduleStore implements ScheduleStore {
 			if (plan.kind === "update") {
 				const { schedule } = plan;
 				const [row] =
-					await tx`SELECT id FROM schedules WHERE id=${schedule.id} AND definition_id=${revisionOf(schedule)} AND date_trunc('milliseconds',next_run)=${schedule.nextRun} FOR UPDATE`;
+					await tx`SELECT id FROM schedules WHERE id=${schedule.id} AND definition_id=${revisionOf(schedule)} AND paused=${!!schedule.paused} AND date_trunc('milliseconds',next_run)=${schedule.nextRun} FOR UPDATE`;
 				if (!row || !(await verify())) throw changed();
 				return this.#update(tx, schedule, plan.change);
 			}
@@ -372,10 +386,7 @@ export class PgScheduleStore implements ScheduleStore {
 
 	async #update(sql: SQL, current: Schedule, change: ScheduleChange) {
 		const { channel, id } = current;
-		if (change.precheck && change.precheckScript)
-			throw new ScheduleError(
-				"a schedule has a precheck or a precheck script, not both",
-			);
+		checked(change);
 		// Setting one removes the other, so the scheduler never has to pick.
 		const precheck = change.precheckScript
 			? null
@@ -387,10 +398,6 @@ export class PgScheduleStore implements ScheduleStore {
 			: change.precheckScript === undefined
 				? (current.precheckScript ?? null)
 				: change.precheckScript;
-		if (change.precheckScript && !change.precheckTools)
-			throw new ScheduleError(
-				"a precheck script is saved with the tools it may call",
-			);
 		// A new script brings its own tools; one kept keeps its tools; no script, no tools.
 		const precheckTools = !precheckScript
 			? null
@@ -403,17 +410,26 @@ export class PgScheduleStore implements ScheduleStore {
 			change.timeLimitMinutes === undefined
 				? (current.timeLimitMinutes ?? null)
 				: change.timeLimitMinutes;
+		let next = change.nextRun;
+		if (current.paused && change.paused === false) {
+			next = nextRun(change.recurrence ?? current.recurrence, new Date());
+			if (!next)
+				throw new ScheduleError(
+					"That time has passed. Set a new time before resuming.",
+				);
+		}
 		const rows: Row[] = await sql`
 			UPDATE schedules SET
+				paused = ${change.paused ?? !!current.paused},
 				title = ${change.title ?? current.title},
 				prompt = ${change.prompt ?? current.prompt},
 				recurrence = ${JSON.stringify(change.recurrence ?? current.recurrence)},
-				next_run = COALESCE(${change.nextRun ?? null},next_run),
+				next_run = COALESCE(${next ?? null},next_run),
 				precheck = ${precheck},
 				precheck_script = ${precheckScript},
 				precheck_tools = ${precheckTools},
 				time_limit_minutes = ${timeLimit}
-			WHERE id = ${id} AND channel_key = ${channel} AND definition_id = ${revisionOf(current)} AND date_trunc('milliseconds',next_run) = ${current.nextRun}
+			WHERE id = ${id} AND channel_key = ${channel} AND definition_id = ${revisionOf(current)} AND paused = ${!!current.paused} AND date_trunc('milliseconds',next_run) = ${current.nextRun}
 			RETURNING *`;
 		if (rows[0] && rows[0].definition_id !== revisionOf(current))
 			this.versions.changed(id);
@@ -435,7 +451,7 @@ export class PgScheduleStore implements ScheduleStore {
 
 	async due(now: Date): Promise<Schedule[]> {
 		const rows: Row[] = await this.#sql`
-			SELECT * FROM schedules WHERE next_run <= ${now} ORDER BY next_run`;
+			SELECT * FROM schedules WHERE NOT paused AND next_run <= ${now} ORDER BY next_run`;
 		return rows.map(toSchedule);
 	}
 
@@ -462,6 +478,7 @@ export class PgScheduleStore implements ScheduleStore {
 				await tx`SELECT * FROM schedules WHERE id=${schedule.id} FOR UPDATE`;
 			if (
 				!row ||
+				row.paused ||
 				(revisionOf(schedule) && revisionOf(schedule) !== row.definition_id)
 			)
 				return;

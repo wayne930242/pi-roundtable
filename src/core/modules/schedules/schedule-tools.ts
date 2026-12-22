@@ -184,7 +184,7 @@ function line(schedule: Schedule, where?: ChannelKey): string {
 		? `; last run ${zonedStamp(schedule.lastRun)} (${schedule.lastStatus ?? "?"})`
 		: "";
 	const fires = where ? `; fires in ${where}` : "";
-	return `- #${schedule.id} ${schedule.title}: ${describeRecurrence(schedule.recurrence)}, next ${zonedStamp(schedule.nextRun)}${fires}; set by ${schedule.createdByName}${precheck}${limit}${last}\n  ${prompt.replace(/\n/g, " ")}`;
+	return `- #${schedule.id} ${schedule.title}: ${describeRecurrence(schedule.recurrence)}, ${schedule.paused ? "paused" : `next ${zonedStamp(schedule.nextRun)}`}${fires}; set by ${schedule.createdByName}${precheck}${limit}${last}\n  ${prompt.replace(/\n/g, " ")}`;
 }
 
 /** The principal who created a schedule. */
@@ -355,6 +355,11 @@ export async function prepareScheduleSave(
 	notTheHost(ctx, "change no schedules; ask the owner to change it");
 	const schedule = changeable(ctx, await own(ctx, input));
 	const change: Parameters<ScheduleToolContext["store"]["update"]>[2] = {};
+	if (input.paused !== undefined) {
+		if (typeof input.paused !== "boolean")
+			throw new ScheduleError("paused must be true or false");
+		change.paused = input.paused;
+	}
 	if (input.title !== undefined)
 		change.title = text(input, "title", TITLE_CHARS);
 	if (input.prompt !== undefined)
@@ -391,7 +396,7 @@ export async function prepareScheduleSave(
 	if (change.precheckScript) change.precheck = null;
 	if (Object.keys(change).length === 0)
 		throw new ScheduleError(
-			"give a title, prompt, timing, precheck, precheck_script, or time_limit_minutes to change",
+			"give a title, prompt, timing, precheck, precheck_script, paused, or time_limit_minutes to change",
 		);
 	return { kind: "update", schedule, change };
 }
@@ -459,6 +464,8 @@ export async function callScheduleTool(
 					: "";
 			if (plan.kind === "create")
 				return `Scheduled #${updated.id} "${updated.title}": ${describeRecurrence(updated.recurrence)}, first run ${zonedStamp(updated.nextRun)} ${messages().zoneTime(timeZone())}${checked}${timeLimitText(updated.timeLimitMinutes)}.`;
+			if (updated.paused)
+				return `Updated #${updated.id} "${updated.title}": ${describeRecurrence(updated.recurrence)}, paused.`;
 			return `Updated #${updated.id} "${updated.title}": ${describeRecurrence(updated.recurrence)}, next run ${zonedStamp(updated.nextRun)}${checked}${timeLimitText(updated.timeLimitMinutes)}.`;
 		}
 		case "schedule_cancel": {

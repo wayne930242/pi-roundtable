@@ -29,6 +29,24 @@ export const occurrenceMigration: Migration = {
 	},
 };
 
+/** Pausing affects future claims only. Keep the definition witnessed by already claimed runs. */
+export const pauseMigration: Migration = {
+	name: "schedules-paused",
+	async up(sql) {
+		await sql`ALTER TABLE schedules ADD COLUMN IF NOT EXISTS paused boolean NOT NULL DEFAULT false`;
+		await sql`CREATE OR REPLACE FUNCTION schedule_definition_changed() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN
+ IF (to_jsonb(OLD) - ARRAY['next_run','last_run','last_status','paused']) IS DISTINCT FROM
+ (to_jsonb(NEW) - ARRAY['next_run','last_run','last_status','paused'])
+ OR (NEW.next_run IS DISTINCT FROM OLD.next_run AND NEW.last_run IS NOT DISTINCT FROM OLD.last_run
+ AND NOT (OLD.paused AND NOT NEW.paused)) THEN
+ NEW.definition_id := gen_random_uuid();
+ END IF;
+ RETURN NEW;
+ END $$`;
+	},
+};
+
 const versions = new WeakMap<Schedule, string>();
 export function versioned(schedule: Schedule, version: string) {
 	versions.set(schedule, version);
