@@ -39,14 +39,18 @@ export interface View {
 export interface Entry {
 	held: Held;
 	kept: boolean;
+	/** The last try did not bring it to the server. */
 	failed: boolean;
+	/** The server will not take these words, so they are not sent again by themselves. */
+	refused?: boolean;
 	composing: boolean;
 	/** What arrived while a word was being composed. */
 	later?: PocketNote | undefined;
 	/** It is to be sent now, not when the typing rests. */
 	due: boolean;
 	timer?: ReturnType<typeof setTimeout> | undefined;
-	running?: Promise<void> | undefined;
+	/** What is on its way: false in the end when the server was out of reach. */
+	running?: Promise<boolean> | undefined;
 	paper?: Paper | undefined;
 	/** The suggestions answered here: a page of notes read before the server knew brings none of them back. */
 	answered: Set<string>;

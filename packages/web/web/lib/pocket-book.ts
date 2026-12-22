@@ -26,7 +26,12 @@ import {
 	stamp,
 	type View,
 } from "./pocket-paper.ts";
-import { type Answer, OutOfReach, PocketServer } from "./pocket-server.ts";
+import {
+	type Answer,
+	answered,
+	OutOfReach,
+	PocketServer,
+} from "./pocket-server.ts";
 import { PocketWalls } from "./pocket-walls.ts";
 
 // The notebook of one login: what the page shows is what the person wrote, at once, and the server
@@ -226,8 +231,11 @@ export class PocketBook {
 		const answer = this.server.change(`${id}/${path}`, method, body?.(base));
 		await this.#run(one, () =>
 			answer.then(
-				({ note }) => this.#answered(one, note),
-				() => undefined,
+				({ note }) => {
+					this.#answered(one, note);
+					return true;
+				},
+				() => true,
 			),
 		);
 		return answer;
@@ -271,13 +279,11 @@ export class PocketBook {
 		if (this.#waking) return;
 		this.#waking = true;
 		const waiting = [...this.#entries.values()]
-			.filter((one) => pending(one.held) && !one.timer)
+			.filter((one) => pending(one.held) && !one.timer && !one.refused)
 			.sort((a, b) => (a.held.at < b.held.at ? -1 : 1));
 		(async () => {
-			for (const one of waiting) {
-				const reached = await this.#now(one);
-				if (!reached) break;
-			}
+			// One that is refused, or waits for a choice, holds back none of the others.
+			for (const one of waiting) if (!(await this.#now(one))) break;
 		})().finally(() => {
 			this.#waking = false;
 		});
@@ -285,6 +291,7 @@ export class PocketBook {
 
 	/** Reads again what is known here, and sends what waits: the connection was away. */
 	again(): void {
+		for (const one of this.#entries.values()) one.refused = false;
 		this.wake();
 		if (this.#entries.size) this.refresh().catch(() => undefined);
 		this.#walls.again();
@@ -350,6 +357,7 @@ export class PocketBook {
 	/** Something was written here. */
 	#touched(one: Entry, now: boolean) {
 		this.#keep(one);
+		one.refused = false;
 		clearTimeout(one.timer);
 		one.timer = undefined;
 		if (now) this.#now(one);
@@ -398,15 +406,14 @@ export class PocketBook {
 	}
 
 	/** Sends the note until the server has all of it; false when the server was out of reach. */
-	async #now(one: Entry): Promise<boolean> {
+	#now(one: Entry): Promise<boolean> {
 		clearTimeout(one.timer);
 		one.timer = undefined;
 		one.due = true;
-		await (one.running ?? this.#run(one, () => this.#send(one)));
-		return !one.failed;
+		return one.running ?? this.#run(one, () => this.#send(one));
 	}
 	/** One request about a note at a time; what arrived or was asked for meanwhile comes after it. */
-	#run(one: Entry, job: () => Promise<void>): Promise<void> {
+	#run(one: Entry, job: () => Promise<boolean>): Promise<boolean> {
 		one.running = job().finally(() => {
 			one.running = undefined;
 			if (one.composing || this.#closed) return;
@@ -417,7 +424,8 @@ export class PocketBook {
 		});
 		return one.running;
 	}
-	async #send(one: Entry): Promise<void> {
+	async #send(one: Entry): Promise<boolean> {
+		one.refused = false;
 		while (one.due && !this.#closed && !(one.composing && one.later)) {
 			one.due = false;
 			for (;;) {
@@ -433,13 +441,13 @@ export class PocketBook {
 				try {
 					this.#answered(one, await this.server.send(held.id, step));
 				} catch (error) {
-					if (this.#closed) return;
-					this.#failed(one, error);
-					return;
+					if (!this.#closed) this.#failed(one, error);
+					return answered(error);
 				}
 				if (one.composing && one.later) break;
 			}
 		}
+		return true;
 	}
 	#answered(one: Entry, note: PocketNote) {
 		if (this.#closed) return;
@@ -451,10 +459,11 @@ export class PocketBook {
 	#failed(one: Entry, error: unknown) {
 		const status = error instanceof ApiFailure ? error.status : undefined;
 		// Refused for what it says: the same words would be refused again.
-		if (status === 400 || status === 413) one.held.sent = undefined;
+		one.refused = status === 400 || status === 413;
+		if (one.refused) one.held.sent = undefined;
 		one.failed = true;
 		this.#changed(one);
-		this.#later();
+		if (!one.refused) this.#later();
 	}
 	/** Tries again by itself, more slowly each time the server stays out of reach. */
 	#later() {

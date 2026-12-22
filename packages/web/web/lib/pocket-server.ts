@@ -8,6 +8,14 @@ const PATIENCE = 20_000;
 /** The server could not be asked, so nothing came of what was pressed. */
 export class OutOfReach extends Error {}
 
+/** What a proxy answers for a server that is away, and a server that will hear nothing for now. */
+const AWAY = new Set([408, 429, 502, 503, 504]);
+/** Whether the server itself answered: what else is asked of it can still succeed. */
+export const answered = (failure: unknown): boolean =>
+	failure instanceof ApiFailure &&
+	failure.status !== undefined &&
+	!AWAY.has(failure.status);
+
 /** The note as the server has it now. */
 export interface Answer {
 	note: PocketNote;
