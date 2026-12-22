@@ -17,6 +17,7 @@ export async function startTask(
 	owner: string,
 	id: string,
 	failed: () => void,
+	wait = 3000,
 ): Promise<void> {
 	const post = <T>(path: string, body: object) =>
 		taskRequest<T>(owner, path, {

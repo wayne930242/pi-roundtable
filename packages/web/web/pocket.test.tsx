@@ -529,10 +529,16 @@ test("the editor pins, colours and archives, and a search finds a paper the wall
 	await f.shown(".toast button", "Undo");
 });
 
-for (const how of ["kept for later", "started", "made but not started"]) {
+for (const how of [
+	"kept for later",
+	"started",
+	"made but not started",
+	"made and turned away",
+]) {
 	test(`a paper becomes a task that is ${how}, and shows it`, async () => {
 		const start = how !== "kept for later";
 		const refused = how === "made but not started";
+		const turned = how === "made and turned away";
 		const made: { path: string; body: unknown }[] = [];
 		const id = uuid(900);
 		const session = {
@@ -550,6 +556,8 @@ for (const how of ["kept for later", "started", "made but not started"]) {
 					return { ...task, id, title: "Weekly letter", sessions: [] };
 				made.push({ path, body: JSON.parse(String(init.body)) });
 				if (refused) return Response.json({ error: "Busy" }, { status: 503 });
+				if (turned && path.endsWith("/start"))
+					return Response.json({ error: "Changed" }, { status: 409 });
 				return path.endsWith("/sessions")
 					? { version: 2, session }
 					: { version: 2, session, status: "answered" };
@@ -581,6 +589,8 @@ for (const how of ["kept for later", "started", "made but not started"]) {
 		await until(() => !document.querySelector("dialog[open]"), "sheet closed");
 		const told = { kept: "Kept with", started: "Handed to", made: "could not" };
 		await f.shown(".toast", told[how.split(" ")[0] as keyof typeof told]);
+		if (turned) await f.page.act(() => Bun.sleep(900));
+		expect(document.querySelectorAll(".toast")).toHaveLength(1);
 		const sent = server.writes().find((call) => call.path.endsWith("/task"));
 		expect(sent?.body).toMatchObject({
 			title: "Weekly letter",

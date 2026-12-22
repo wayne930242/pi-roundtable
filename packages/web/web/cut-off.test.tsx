@@ -188,24 +188,32 @@ test("a second new task waits for the first to be made, and nothing is said of i
 	expect(host.posted("api/tasks")).toHaveLength(1);
 });
 
-test("a turn that outlasts the proxy and then fails says so on its campaign's own page", async () => {
+/** Sends into the running campaign of "Weekly" from the campaign's own page. */
+async function intoCampaign(end: "524" | "failed" | "refused") {
 	const [first] = standingTask("Weekly").sessions;
 	if (!first) throw new Error("no campaign");
 	const link = { ...first, conversationId: "talk-1" };
-	const task = { ...standingTask("Weekly"), sessions: [link] };
 	const at = { conversationId: link.conversationId };
 	const lines = [said("a", "assistant", "Did it")];
 	const board: TaskBoard = {
-		tasks: [task],
+		tasks: [{ ...standingTask("Weekly"), sessions: [link] }],
 		said: { "talk-1": lines },
+	};
+	const fail = () => {
+		board.cards = [{ ...card("Weekly", "blocked"), ...at, revision: 2 }];
 	};
 	board.write = (path, body) => {
 		if (!path.endsWith("/send")) return;
+		if (end === "refused") return lost(500);
 		board.said = {
 			"talk-1": [...lines, said("new", "user", String(body.text))],
 		};
-		board.cards = [{ ...card("Weekly", "running"), ...at }];
-		return lost(524);
+		if (end === "524") {
+			board.cards = [{ ...card("Weekly", "running"), ...at }];
+			return lost(524);
+		}
+		fail();
+		return { version: 1, session: link, status: "failed" };
 	};
 	const record = {
 		...link,
@@ -215,23 +223,43 @@ test("a turn that outlasts the proxy and then fails says so on its campaign's ow
 		closed: false,
 		preview: "",
 	};
-	await boot(board, {
+	const host = await boot(board, {
 		answer: (path) =>
 			path === "api/tasks/Weekly/campaign-history/talk-1" ? record : undefined,
 	});
 	await f.go("tasks", campaignKey("Weekly", "talk-1"));
-	const box = `${PAGE} .task-composer textarea`;
 	await f.shown(`${PAGE} .campaign-message`, "Did it");
-	await f.type(box, "Skip the north");
+	await f.type(FIELD, "Skip the north");
 	await press(`${PAGE} .task-composer [type="submit"]`);
+	await until(() => host.posted("/send").length, "sent");
+	await settle();
+	return { fail };
+}
+const FIELD = `${PAGE} .task-composer textarea`;
+const ENDED = "ended with an error";
+
+test("a turn that outlasts the proxy and then fails says so on its campaign's own page", async () => {
+	const { fail } = await intoCampaign("524");
 	await f.shown(`${PAGE} .campaign-message`, "Skip the north");
+	expect(notes()).toEqual([]);
+	fail();
+	await changed();
+	await f.shown(`${PAGE} .campaign-thread [role="alert"]`, ENDED);
+	expect(await words(FIELD)).toBe("");
+});
+
+test("a turn that fails at once on a campaign's own page, which cannot try it again, gives the words back", async () => {
+	await intoCampaign("failed");
+	await changed();
+	await f.shown(`${PAGE} .campaign-thread [role="alert"]`, ENDED);
+	expect(await words(FIELD)).toBe("Skip the north");
+});
+
+test("words that are back on a campaign's own page have one note, until they are changed", async () => {
+	await intoCampaign("refused");
+	expect(await words(FIELD)).toBe("Skip the north");
+	expect(notes()).toHaveLength(1);
+	await f.type(FIELD, "Skip the north, please");
 	await settle();
 	expect(notes()).toEqual([]);
-	board.cards = [{ ...card("Weekly", "blocked"), ...at, revision: 2 }];
-	await changed();
-	await f.shown(
-		`${PAGE} .campaign-thread [role="alert"]`,
-		"ended with an error",
-	);
-	expect(await words(box)).toBe("");
 });
