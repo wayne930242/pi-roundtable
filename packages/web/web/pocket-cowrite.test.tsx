@@ -436,6 +436,17 @@ test("a suggestion that arrives leaves the caret, a selection and a composed wor
 	await until(() => note()?.body === "One\nTwo\nT\u4f60hree", "saved");
 });
 
+test("the caret stays on its own line among lines that read the same", async () => {
+	await open({ body: "Again\nAgain\nAgain", knight: "scribe" });
+	const node = field(0);
+	await stand(node, 8);
+	server.beside(uuid(1), { suggestions: [suggest(0, "Again", "Again, then")] });
+	await tell(uuid(1));
+	expect(sheet()).toEqual(["Again", "<, then>", "Again\nAgain"]);
+	expect(document.activeElement).toBe(node);
+	expect([node.value, node.selectionStart]).toEqual(["Again\nAgain", 2]);
+});
+
 test("while words wait to be saved a suggestion follows its paragraph, and goes when that one is edited", async () => {
 	await open({
 		body: "One\nTwo\nThree",
