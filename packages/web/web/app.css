@@ -1024,6 +1024,11 @@ button.room-picture:hover:not(:disabled) {
 	color: inherit;
 }
 
+/* Its ground is a shade over the bubble, which cannot cover anything. */
+.message[data-mine] .code-copy {
+	background: none;
+}
+
 .message:not([data-mine]) .bubble {
 	border-bottom-left-radius: var(--radius-sm);
 }

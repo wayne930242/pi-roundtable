@@ -1520,6 +1520,7 @@ a.menu-item:focus-visible,
 }
 
 .code-block {
+	--code-ground: var(--surface-2);
 	position: relative;
 }
 
@@ -1529,7 +1530,7 @@ a.menu-item:focus-visible,
 	overflow-x: auto;
 	border: 1px solid var(--border);
 	border-radius: var(--radius);
-	background: var(--surface-2);
+	background: var(--code-ground);
 	font-size: var(--text-sm);
 }
 
@@ -1547,18 +1548,23 @@ a.menu-item:focus-visible,
 	min-width: 2rem;
 	height: 2rem;
 	min-height: 2rem;
-	/* Faint until the block is pointed at, so it is found without crowding the code. */
+	/* A long line runs on under it, so it covers what it stands on. */
+	background: var(--code-ground);
+}
+
+/* Faint until the block is pointed at, so it is found without crowding the code. */
+.code-copy svg {
 	opacity: 0.45;
 	transition: opacity var(--dur) var(--ease-out);
 }
 
-.code-block:hover .code-copy,
-.code-copy:focus-visible {
+.code-block:hover .code-copy svg,
+.code-copy:focus-visible svg {
 	opacity: 1;
 }
 
 @media (hover: none) {
-	.code-copy {
+	.code-copy svg {
 		opacity: 1;
 	}
 }
