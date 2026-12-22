@@ -4,6 +4,7 @@ import { store, useSelector } from "./app-store.ts";
 import { useShown } from "./pane.ts";
 import type { PocketBook } from "./pocket-book.ts";
 import type { Paper } from "./pocket-paper.ts";
+import { tell } from "./pocket-tell.ts";
 
 // An invited knight reads a note only while a page has it open, so the page tells the server when
 // that is so and when there are new words to read. The server decides whether anything is read.
@@ -61,22 +62,18 @@ export function useLooking(book: PocketBook, paper: Paper): void {
 		}
 		typed.current.words = words;
 	}
-	/** One word at a time, so the last one stands. */
-	const said = useRef<Promise<unknown>>(Promise.resolve());
 	const say = useRef((_open: boolean, _page: string) => {});
 	say.current = (open, page) => {
 		if (open && state === "saved") fresh.current = false;
-		said.current = said.current.then(() =>
-			book.server
-				.ask(`pocket/${id}/look`, {
-					method: "POST",
-					body: { version, open, page },
-				})
-				// One that fails is made up for by the next.
-				.catch(() => {
-					fresh.current ||= open;
-				}),
-		);
+		tell(book.server, id, {
+			open,
+			page,
+			version,
+			// An opening that fails is made up for by the next.
+			missed: () => {
+				fresh.current ||= open;
+			},
+		});
 	};
 
 	useEffect(() => {

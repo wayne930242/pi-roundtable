@@ -4,15 +4,15 @@ import type { PocketNote } from "../api-types.ts";
 import { until } from "../testing/app-fixture.ts";
 import { ofType } from "../testing/e-host.ts";
 import { FakeModel, type ModelCall } from "../testing/fake-completions.ts";
+import {
+	type Desk,
+	fix,
+	openDesk,
+	readingDesk,
+	says,
+} from "../testing/pocket-desk.ts";
 import { pocketHost } from "../testing/pocket-host.ts";
 import { READING } from "./limits.ts";
-
-const says = (...suggestions: object[]) => JSON.stringify({ suggestions });
-const fix = (at: number, after: string, reason = "clearer") => ({
-	at,
-	after,
-	reason,
-});
 
 describeDb("writing a note with one invited knight", () => {
 	const model = new FakeModel();
@@ -27,55 +27,9 @@ describeDb("writing a note with one invited knight", () => {
 		await app?.stop();
 	});
 
-	/** An open page and one note of its own, with what a page does to it. */
-	async function desk(body: string, title = "Draft") {
-		const id = crypto.randomUUID();
-		await app.put(id, { title, body });
-		const client = await app.ready();
-		const { page } = client.frames.find(ofType("ready")) as { page?: string };
-		const send = (method: string, path: string, input?: object) =>
-			app.request(`/${id}${path}`, method, input);
-		const get = () => app.put(id);
-		return {
-			id,
-			client,
-			page,
-			send,
-			get,
-			look: async (open = true, from = page) =>
-				app.post(`${id}/look`, {
-					version: (await get()).version,
-					open,
-					page: from,
-				}),
-			invite: (agent = "scout") => send("PUT", "/knight", { agent }),
-			edit: async (fields: object) => {
-				const { version } = await get();
-				const response = await send("PATCH", "", { version, ...fields });
-				expect(response.status).toBe(200);
-				return (await response.json()) as PocketNote;
-			},
-			/** Waits until the note reads as `check` wants. */
-			sees: (check: (note: PocketNote) => boolean) =>
-				until(async () => {
-					const note = await get();
-					return check(note) ? note : undefined;
-				}),
-			async close() {
-				client.close();
-				await until(async () => (client.closed ? true : undefined));
-			},
-		};
-	}
-	type Desk = Awaited<ReturnType<typeof desk>>;
-
-	/** A desk whose invited knight is reading now. */
-	async function reading(body: string, title?: string) {
-		const it = await desk(body, title);
-		expect((await it.invite()).status).toBe(200);
-		await it.look();
-		return { ...it, call: await model.next() };
-	}
+	const desk = (body: string, title?: string) => openDesk(app, body, title);
+	const reading = (body: string, title?: string) =>
+		readingDesk(app, model, body, title);
 	/** A desk whose knight has proposed `suggestions`. */
 	async function proposed(body: string, ...suggestions: object[]) {
 		const it = await reading(body);

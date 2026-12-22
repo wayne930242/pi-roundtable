@@ -224,6 +224,8 @@ export const ZH_TW_SETTINGS: Readonly<Record<string, string>> = {
 	"This pane is not served.": "沒有提供這個頁面。",
 	"The schedule id is a number.": "排程 ID 必須是數字。",
 	"There is no such schedule.": "找不到這個排程。",
+	"This host cannot pause schedules. The schedule still runs.":
+		"這台主機不能暫停排程，這個排程仍會執行。",
 	"character must be an object.": "character 必須是物件。",
 	"The upload has no length.": "上傳內容沒有長度。",
 	"The file is too large.": "檔案太大。",

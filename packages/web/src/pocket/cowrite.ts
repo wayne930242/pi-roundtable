@@ -73,14 +73,18 @@ export class Cowriting {
 			id,
 			guest,
 			suggestions,
-		}: Paper): Pick<PocketNote, "knight" | "looking" | "suggestions"> =>
+		}: Paper): Pick<
+			PocketNote,
+			"knight" | "looking" | "unable" | "suggestions"
+		> =>
 			guest && births.get(guest.agent) === guest.born
 				? {
 						knight: guest.agent,
 						looking: this.reader.looking(access.scope, id),
+						unable: this.reader.unable(access.scope, id, guest),
 						suggestions,
 					}
-				: { knight: null, looking: false, suggestions: [] };
+				: { knight: null, looking: false, unable: false, suggestions: [] };
 	}
 
 	/** Resolves to `stale: true` when another knight is in the way. */

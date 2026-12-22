@@ -20,7 +20,7 @@ export interface Scope {
 	owner: string;
 }
 export interface Paper
-	extends Omit<PocketNote, "tasks" | "knight" | "looking"> {
+	extends Omit<PocketNote, "tasks" | "knight" | "looking" | "unable"> {
 	links: string[];
 	guest: Guest | null;
 }
@@ -55,7 +55,10 @@ export class PocketStore {
 		private readonly check: Check,
 	) {}
 
-	/** Notes named by ID or by a linked task come wherever they are filed. */
+	/**
+	 * Notes named by ID or by a linked task come wherever they are filed. The order names the column n.id:
+	 * a bare "id" is the text that is selected, which the wall's index does not hold.
+	 */
 	async page(asked: ReturnType<typeof query>) {
 		const { archived, ids, task, q, limit, after } = asked;
 		const {
@@ -65,7 +68,7 @@ export class PocketStore {
 		const rows: Paper[] =
 			await sql`SELECT ${columns(sql)} FROM web_pocket_notes n
 			WHERE team_id=${team} AND owner_id=${owner}
-			${ids || task ? sql`` : sql`AND (archived_at IS NOT NULL)=${archived}`}
+			${ids || task ? sql`` : archived ? sql`AND archived_at IS NOT NULL` : sql`AND archived_at IS NULL`}
 			${ids ? sql`AND id=ANY(${sql.array(ids, "UUID")})` : sql``}
 			${
 				task
@@ -75,7 +78,7 @@ export class PocketStore {
 			}
 			${q ? sql`AND (strpos(lower(title), lower(${q}))>0 OR strpos(lower(body), lower(${q}))>0)` : sql``}
 			${after ? sql`AND (pinned, updated_at, id)<(${after.pinned}, ${after.stamp}::timestamptz, ${after.id}::uuid)` : sql``}
-			ORDER BY pinned DESC, updated_at DESC, id DESC LIMIT ${limit + 1}`;
+			ORDER BY pinned DESC, updated_at DESC, n.id DESC LIMIT ${limit + 1}`;
 		const last = rows.length > limit ? rows[limit - 1] : undefined;
 		return {
 			rows: rows.slice(0, limit),

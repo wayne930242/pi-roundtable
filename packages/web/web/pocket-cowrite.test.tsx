@@ -303,6 +303,15 @@ test("a look that fails is silent, and each connection tells of the open note an
 	]);
 });
 
+test("a note that was closed is said to be closed until the server has heard it", async () => {
+	await open({ body: "One", knight: "scribe" });
+	await until(() => looks().length === 1, "the note opened");
+	server.refuse = { ask: "look", status: 500 };
+	await f.go("tasks");
+	await until(() => looks().length === 3, "said again");
+	expect(looks().join()).toBe("true,page-1,false,page-1,false,page-1");
+});
+
 test("nobody looks at a note that is out of sight", async () => {
 	await open({ body: "One", knight: "scribe" });
 	await until(() => looks().length === 1, "the note opened");
@@ -349,9 +358,12 @@ test("a quiet word in the header says that the knight is thinking", async () => 
 	await tell(uuid(1));
 	const rests = () => state() === "Blue pencil can see this note too";
 	await until(rests, "it goes back by itself");
+	server.beside(uuid(1), { unable: true });
+	await tell(uuid(1));
+	expect(state()).toBe("Blue pencil cannot read this note now");
 
 	// The reading stops with the connection, and nobody is there to tell the page.
-	server.beside(uuid(1), { looking: true });
+	server.beside(uuid(1), { looking: true, unable: false });
 	await tell(uuid(1));
 	expect(rests()).toBe(false);
 	await f.page.act(() =>
@@ -661,6 +673,9 @@ test("in zh-TW the whole exchange is worded by the catalog", async () => {
 	const label = async () => (await guest()).getAttribute("aria-label");
 	expect(await label()).toBe(said("{name} is writing along"));
 	expect(state()).toBe(said("{name} can see this note too"));
+	server.beside(uuid(1), { unable: true });
+	await tell(uuid(1));
+	expect(state()).toBe(said("{name} cannot read this note now"));
 	const card = await f.shown(".pocket-suggestion", said("{name} suggests"));
 	expect(
 		[...card.querySelectorAll("button")].map((one) => one.textContent),

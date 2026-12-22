@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
 	AGENTS,
 	IDENTITY,
+	type Logger,
 	type RoundtablePlugin,
 	TASK_LEDGER,
 	taskLedger,
@@ -28,24 +29,55 @@ export async function pocketHost(
 	pocket = true,
 	legacyNavigation = false,
 	plugins: RoundtablePlugin[] = [],
+	{
+		team = crypto.randomUUID(),
+		formerIds = [],
+		model,
+	}: {
+		/** The team's id, a new one unless given, and the ids it had before. */
+		team?: string;
+		formerIds?: string[];
+		/** What the knights' models are, on a host whose own `COMPLETIONS` is asked. */
+		model?: string;
+	} = {},
 ) {
 	const dataDir = mkdtempSync(join(tmpdir(), "pocket-"));
 	const socket = join(dataDir, "app.sock");
 	const assetDir = join(dataDir, "assets");
 	mkdirSync(assetDir);
 	writeFileSync(join(assetDir, "index.html"), "<html>app</html>");
-	const team = crypto.randomUUID();
 	const state = {
 		gated: false,
 		refused: false,
 		expires: undefined as Date | undefined,
 		turns: 0,
+		/** Set, a check of the gate waits for it. */
+		hold: undefined as (() => Promise<void>) | undefined,
 	};
+	const web = webConsole({
+		dataDir,
+		assetDir,
+		origin: ORIGIN,
+		admission: "access",
+		panes: { owner: ["rooms", "profile"], member: ["profile"] },
+		appearance: { openCoordinator: true, pocket, legacyNavigation },
+		verifier(request) {
+			const name = request.headers.get("x-actor");
+			if (!name || state.refused) return refuse("no assertion");
+			return admitAs(
+				{ provider: "pocket", subject: name, name },
+				state.expires,
+			);
+		},
+	});
+	/** The web plugin's own logger: the host gives each plugin one. */
+	let logger: Logger | undefined;
 	const host = await testHost({
 		discord: false,
 		config: {
 			dataDir,
-			team: { id: team },
+			team: { id: team, formerIds },
+			...(model && { model }),
 			http: { publicUrl: ORIGIN, socketPath: socket },
 			access: {
 				owners: ["owner", "other"].map((name) => ({
@@ -66,22 +98,13 @@ export async function pocketHost(
 		},
 		plugins: [
 			taskLedger(),
-			webConsole({
-				dataDir,
-				assetDir,
-				origin: ORIGIN,
-				admission: "access",
-				panes: { owner: ["rooms", "profile"], member: ["profile"] },
-				appearance: { openCoordinator: true, pocket, legacyNavigation },
-				verifier(request) {
-					const name = request.headers.get("x-actor");
-					if (!name || state.refused) return refuse("no assertion");
-					return admitAs(
-						{ provider: "pocket", subject: name, name },
-						state.expires,
-					);
+			{
+				...web,
+				setup(context) {
+					logger = context.logger;
+					return web.setup(context);
 				},
-			}),
+			},
 			{
 				name: "pocket-probe",
 				requires: [WEB_APP],
@@ -91,7 +114,10 @@ export async function pocketHost(
 						label: "Ready",
 						required: true,
 						open: { page: "ready" },
-						done: async () => !state.gated,
+						done: async () => {
+							await state.hold?.();
+							return !state.gated;
+						},
 					});
 					return {
 						events: {
@@ -105,6 +131,7 @@ export async function pocketHost(
 			...plugins,
 		],
 	});
+	if (!logger) throw new Error("the web plugin was not set up");
 	const { services } = host.context;
 	await until(async () => services.get(AGENTS).directory.agent("fixed"));
 	// A room key names no team, so a knight of the same name that another file's host left in the
@@ -143,6 +170,7 @@ export async function pocketHost(
 		book,
 		agents: services.get(AGENTS),
 		sql,
+		logger,
 		request,
 		config: async (who = "owner") =>
 			(await read<ConfigView>(rest({ socket }, "config", { who }))).app,

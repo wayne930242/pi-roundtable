@@ -425,7 +425,7 @@ An owner can invite one knight to write a note with them, from the button at the
 The model gets no tools, other notes, linked tasks, conversations or memory, and the call appears in no room and is not stored as a conversation.
 It reads only while a page has the note open, and only text it has not read: at most once every 15 seconds for one note, one note at a time for each owner, and for at most 60 seconds.
 It cannot change the note. It proposes a change to one paragraph with a short reason, at most three at a time, and the note changes only when the owner takes one. The suggestion stands under its paragraph while the note is written.
-Closing the note, losing the connection, archiving the note or the knight, or sending the knight away stops a reading in progress and drops its answer.
+Closing the note, leaving its page out of view for a few seconds, losing the connection, archiving the note or the knight, or sending the knight away stops a reading in progress and drops its answer.
 The invitation stays until the owner sends the knight away, so opening the note again resumes the reading.
 Active knights and fixed entries can be invited; temp knights cannot.
 A note's text goes nowhere until its owner invites a knight.
@@ -440,13 +440,13 @@ The notes API accepts these two requests under `<mount>/api/`. Use a fresh UUID 
 
 Both requests return `400` if the description exceeds 64 KiB in UTF-8.
 
-Each note also carries `knight` (a name or `null`), `looking` (whether the model has the note now) and `suggestions`, a list of `{ id, at, before, after, reason }`.
+Each note also carries `knight` (a name or `null`), `looking` (whether the model has the note now), `unable` (whether the last reading found that the host has no such model as the knight's) and `suggestions`, a list of `{ id, at, before, after, reason }`.
 `at` is the index of the paragraph when the body is split on `\n`, and `before` is that paragraph exactly.
 These requests return the note. None but `take` changes its `version`.
 
 - `PUT pocket/:id/knight` takes `{ agent }`. It returns `409 { current }` when another knight is there and `400` for a knight that cannot be invited.
 - `DELETE pocket/:id/knight` ends the invitation and drops the waiting suggestions.
-- `POST pocket/:id/look` takes `{ version, open, page }`. Send it with `open: true` when the page opens the note, about 1.2 seconds after typing stops, and after a reconnect; send `open: false` when the note closes. `page` is the `page` of the socket's `ready` frame, and the note counts as open until that socket closes. Without `page`, the note counts as open until any of the login's current sockets closes. An older `version` is not refused; the answer is the current note.
+- `POST pocket/:id/look` takes `{ version, open, page }`. Send it with `open: true` when the page opens the note, about 1.2 seconds after typing stops, and after a reconnect; send `open: false` when the note closes. `page` is the `page` of the socket's `ready` frame, and the note counts as open until that socket closes. It counts as closed while the page has said for five seconds on that socket that it is out of view, and as open again once the page is back. Send an `open: false` that failed again. Without `page`, the note counts as open until any of the login's current sockets closes. An older `version` is not refused; the answer is the current note.
 - `POST pocket/:id/suggestions/:sid/take` takes `{ version }` and saves the change like an edit. It returns `409 { current }` for an old version or a suggestion that no longer waits.
 - `POST pocket/:id/suggestions/:sid/skip` declines a suggestion. The same change of the same text is not proposed again.
 

@@ -457,6 +457,12 @@ export async function callScheduleTool(
 							);
 			if (!updated)
 				throw new ScheduleError(`schedule #${String(input.id)} is gone`);
+			// A store of the host's own may know no pause and pass the word over.
+			const paused = plan.kind === "update" ? plan.change.paused : undefined;
+			if (paused !== undefined && paused !== !!updated.paused)
+				throw new ScheduleError(
+					`this host's schedule store does not ${paused ? "pause" : "resume"} schedules: #${updated.id} "${updated.title}" ${paused ? "still runs" : "is still paused"}. Anything else you asked to change is saved`,
+				);
 			const checked = updated.precheck
 				? `; precheck ${updated.precheck} runs first`
 				: updated.precheckScript

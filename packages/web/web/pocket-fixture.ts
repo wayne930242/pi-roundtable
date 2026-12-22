@@ -45,6 +45,7 @@ export function pocketServer(seed: Fields[] = []) {
 			tasks: [],
 			knight: null,
 			looking: false,
+			unable: false,
 			suggestions: [],
 			...fields,
 		};
@@ -65,7 +66,7 @@ export function pocketServer(seed: Fields[] = []) {
 	};
 	const beside = (
 		id: string,
-		fields: Pick<Fields, "knight" | "looking" | "suggestions">,
+		fields: Pick<Fields, "knight" | "looking" | "unable" | "suggestions">,
 	): PocketNote => {
 		const old = notes.get(id);
 		if (!old) throw new Error(`no note ${id}`);
@@ -139,7 +140,12 @@ export function pocketServer(seed: Fields[] = []) {
 		if (action === "knight") {
 			if (method === "DELETE")
 				return Response.json(
-					beside(id, { knight: null, looking: false, suggestions: [] }),
+					beside(id, {
+						knight: null,
+						looking: false,
+						unable: false,
+						suggestions: [],
+					}),
 				);
 			return knight && knight !== agent
 				? Response.json({ current: note }, { status: 409 })

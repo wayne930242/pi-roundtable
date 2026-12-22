@@ -7,6 +7,7 @@ import { AppApi } from "./app/routes.ts";
 import type { AssetBundle } from "./assets.ts";
 import { createAuthenticator } from "./auth/authenticator.ts";
 import { ConsoleServer } from "./console-server.ts";
+import { ZH_TW } from "./i18n/zh-tw.ts";
 import { ORIGIN } from "./testing/fixtures.ts";
 import { admit } from "./verifier.ts";
 import type { Visitor } from "./visitors.ts";
@@ -34,6 +35,8 @@ let who: { id: string; tier: Tier };
 let stored: ReturnType<typeof row>[];
 let removed: number[];
 let switched: object[];
+/** The host's own store knows no pause: it answers with the schedule as it was. */
+let older: boolean;
 
 function setup(modeSwitches = true, inherited = false) {
 	const recorder = recordingLogger();
@@ -106,7 +109,7 @@ function setup(modeSwitches = true, inherited = false) {
 					throw new ScheduleError(
 						"That time has passed. Set a new time before resuming.",
 					);
-				return Object.assign(current, change);
+				return older ? current : Object.assign(current, change);
 			},
 			remove: async (id: number) => {
 				removed.push(id);
@@ -164,6 +167,7 @@ beforeEach(() => {
 	];
 	removed = [];
 	switched = [];
+	older = false;
 	who = { id: "ada", tier: "member" };
 });
 
@@ -200,6 +204,18 @@ describe("schedules for a member", () => {
 		expect((await patch(2, true)).status).toBe(200);
 		expect((await patch(2, false)).status).toBe(200);
 		expect(removed).toEqual([]);
+	});
+	test("a pause that the host's store passes over is not reported as done", async () => {
+		older = true;
+		const answer = await call(setup(), "PATCH", "schedules/1", {
+			paused: true,
+		});
+		expect(answer.status).toBe(501);
+		const { error } = (await answer.json()) as { error: string };
+		expect(error).toBe(
+			"This host cannot pause schedules. The schedule still runs.",
+		);
+		expect(ZH_TW[error]).toBeString();
 	});
 	test("the list holds the member's own, 0.8 ones included, and names no room", async () => {
 		const answer = await call(setup(), "GET", "schedules");

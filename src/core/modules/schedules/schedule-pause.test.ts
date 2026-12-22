@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { silentLogger } from "../../kernel/log.ts";
+import type { ScheduleStore } from "../../plugin-api/services.ts";
 import { runsAsCreator } from "../../testing/background.ts";
 import {
 	describeDb,
@@ -8,7 +9,11 @@ import {
 } from "../../testing/database.ts";
 import { nextRun, parseRecurrence } from "./recurrence.ts";
 import { revisionOf } from "./schedule-occurrences.ts";
-import { PgScheduleStore, scheduleDatabase } from "./schedule-store.ts";
+import {
+	PgScheduleStore,
+	type ScheduleChange,
+	scheduleDatabase,
+} from "./schedule-store.ts";
 import {
 	callScheduleTool,
 	type ScheduleToolContext,
@@ -145,6 +150,29 @@ describeDb("pause schedules", () => {
 		await toggle(id, false);
 		expect((await store.get(id))?.nextRun).toEqual(edited?.nextRun);
 		expect(await store.due(new Date("2100-01-01"))).toHaveLength(1);
+	});
+	test("a store that knows no pause is not reported as having paused", async () => {
+		const { id } = await store.create(base);
+		// A host's own store from before schedules could be paused: it passes the word over.
+		const older = {
+			get: (number: number) => store.get(number),
+			forChannel: (key: typeof channel) => store.forChannel(key),
+			update: (
+				key: typeof channel,
+				number: number,
+				{ paused, ...change }: ScheduleChange,
+			) => store.update(key, number, change),
+		} as unknown as ScheduleStore;
+		const change = (input: object) =>
+			callScheduleTool({ ...ctx(), store: older }, "schedule_update", {
+				id,
+				...input,
+			});
+		await expect(change({ paused: true })).rejects.toThrow(
+			/does not pause schedules.*still runs/,
+		);
+		expect(await change({ title: "Renamed" })).toContain("next run");
+		expect(await change({ paused: false })).toContain("next run");
 	});
 	test("a lower tier cannot pause an owner's schedule", async () => {
 		const { id } = await store.create(base);

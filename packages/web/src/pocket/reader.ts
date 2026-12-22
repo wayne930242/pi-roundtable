@@ -1,9 +1,14 @@
-import type { Completions, ThinkingLevel } from "pi-roundtable";
+import {
+	type Completions,
+	ConfigError,
+	type ThinkingLevel,
+} from "pi-roundtable";
 import type { OwnerAppOptions } from "../app/app-options.ts";
 import type { AppSocket, Sockets } from "../app/sockets.ts";
 import type { PocketAccess } from "./access.ts";
+import { errorKind } from "./error-kind.ts";
 import type { Guests } from "./guests.ts";
-import { KnightStore } from "./knight-store.ts";
+import { type Guest, KnightStore } from "./knight-store.ts";
 import { READING } from "./limits.ts";
 import { proposals, question } from "./reading.ts";
 import type { Scope } from "./store.ts";
@@ -18,9 +23,16 @@ interface Opening {
 	login(): PocketAccess;
 }
 
+/** Out of view for more than a glance. The browser may have stopped such a page before it could close its notes. */
+const away = ({ hiddenAt }: AppSocket) =>
+	hiddenAt !== undefined && Date.now() - hiddenAt >= READING.awayMs;
+const inView = ({ pages }: Opening) => [...pages].some((page) => !away(page));
+
 /** A note some page has open, or that was read a moment ago. */
 interface Sheet {
 	openings: Set<Opening>;
+	/** The knight whose model this host turned out not to have. */
+	unable?: Guest | undefined;
 	/** When there may be something new to read. */
 	due?: number;
 	/** When the last model call started. */
@@ -61,7 +73,14 @@ export class KnightReader {
 		sockets.onLeft((connection) => {
 			const person = this.#people.get(connection.principal.id);
 			for (const id of person?.sheets.keys() ?? [])
-				this.#close(person, id, (pages) => pages.has(connection));
+				this.#close(person, id, ({ pages }) => pages.has(connection));
+		});
+		sockets.onShown((connection, ms) => {
+			const person = this.#people.get(connection.principal.id);
+			if (!person || ms < READING.awayMs) return;
+			for (const [id, { openings }] of person.sheets)
+				if ([...openings].some(({ pages }) => pages.has(connection)))
+					this.wake(person.scope, id);
 		});
 		host.agents.team.onChange(() => {
 			for (const { run } of this.#people.values())
@@ -117,19 +136,19 @@ export class KnightReader {
 		this.#close(
 			this.#people.get(access.scope.owner),
 			id,
-			(pages) => !pages.isDisjointFrom(left),
+			({ pages }) => !pages.isDisjointFrom(left),
 		);
 	}
 
 	#close(
 		person: Person | undefined,
 		id: string,
-		gone: (pages: Set<AppSocket>) => boolean,
+		gone: (opening: Opening) => boolean,
 	) {
 		const sheet = person?.sheets.get(id);
 		if (!person || !sheet) return;
 		for (const opening of sheet.openings)
-			if (gone(opening.pages)) sheet.openings.delete(opening);
+			if (gone(opening)) sheet.openings.delete(opening);
 		if (person.run?.id === id && !sheet.openings.has(person.run.opening)) {
 			// Another page may still have the note open; it gets a run of its own.
 			sheet.due = Date.now();
@@ -177,6 +196,12 @@ export class KnightReader {
 		return run?.id === id && !!run.knight && !run.stop.signal.aborted;
 	}
 
+	/** Whether the note's knight has no model to read it with, as its last reading found. */
+	unable({ owner }: Scope, id: string, { agent, born }: Guest) {
+		const one = this.#people.get(owner)?.sheets.get(id)?.unable;
+		return one?.agent === agent && one.born === born;
+	}
+
 	stop() {
 		this.#stopped = true;
 		for (const { run, timer } of this.#people.values()) {
@@ -190,7 +215,8 @@ export class KnightReader {
 		run.stop.abort(new Error(why));
 	}
 
-	/** Starts the open note that has waited longest, or waits for its time; one run for a person. */
+	/** Starts the open note that has waited longest, or waits for its time; one run for a person. A note
+	 * no page has in view keeps what it waits for until one does. */
 	#next(person: Person) {
 		clearTimeout(person.timer);
 		if (person.run || this.#stopped) return;
@@ -201,7 +227,7 @@ export class KnightReader {
 			if (!sheet.openings.size) {
 				sheet.due = undefined;
 				if (free <= now) person.sheets.delete(id);
-			} else if (sheet.due !== undefined) {
+			} else if (sheet.due !== undefined && [...sheet.openings].some(inView)) {
 				const at = Math.max(sheet.due, free);
 				if (!next || at < next.at) next = { id, sheet, at };
 			}
@@ -214,7 +240,7 @@ export class KnightReader {
 	}
 
 	#start(person: Person, id: string, sheet: Sheet) {
-		const [opening] = sheet.openings;
+		const opening = [...sheet.openings].find(inView);
 		if (!opening) return;
 		sheet.due = undefined;
 		const run: Run = {
@@ -228,7 +254,7 @@ export class KnightReader {
 				// Never the error's text: a provider may quote the note in it.
 				if (!run.stop.signal.aborted)
 					this.host.logger.warn(
-						{ error: error instanceof Error ? error.name : "unknown" },
+						errorKind(error),
 						"an invited knight did not read a note",
 					);
 			})
@@ -242,22 +268,26 @@ export class KnightReader {
 	async #read(person: Person, sheet: Sheet, run: Run) {
 		const { id, opening } = run;
 		const { signal } = run.stop;
+		let over = false;
+		const lost = () => {
+			// A check that ends after the run says nothing: the run gave up its hold on the login.
+			if (!over) this.#close(person, id, (one) => one === opening);
+		};
 		let access: PocketAccess;
 		try {
 			access = opening.login();
 		} catch (error) {
-			sheet.openings.delete(opening);
+			lost();
 			throw error;
 		}
-		const lost = () => {
-			sheet.openings.delete(opening);
-			this.#abort(run, "the login no longer stands");
-		};
 		const stands = () => !access.veto() && [...opening.pages].every(active);
 		let asking = false;
 		const watch = setInterval(() => {
 			if (!stands()) lost();
-			else if (!asking) {
+			else if (!inView(opening)) {
+				sheet.due = Date.now();
+				this.#abort(run, "the note is out of view");
+			} else if (!asking) {
 				asking = true;
 				access
 					.recheck()
@@ -297,12 +327,22 @@ export class KnightReader {
 			sheet.read = Date.now();
 			run.knight = read.agent;
 			this.changed(person.scope, [id]);
-			const answer = await this.completions.complete({
-				...asked,
-				model,
-				thinking: thinking === "auto" ? AUTO_LEVEL : thinking,
-				signal,
-			});
+			let answer: string;
+			try {
+				answer = await this.completions.complete({
+					...asked,
+					model,
+					thinking: thinking === "auto" ? AUTO_LEVEL : thinking,
+					signal,
+				});
+				sheet.unable = undefined;
+			} catch (error) {
+				const { agent, born } = read;
+				if (!signal.aborted)
+					sheet.unable =
+						error instanceof ConfigError ? { agent, born } : undefined;
+				throw error;
+			}
 			const { kept, dropped } = proposals(answer, read.body);
 			if (dropped)
 				this.host.logger.info(
@@ -317,6 +357,7 @@ export class KnightReader {
 				if (!stands()) throw new Error("the login no longer stands");
 			});
 		} finally {
+			over = true;
 			clearInterval(watch);
 			clearTimeout(limit);
 			access.close();

@@ -1,5 +1,8 @@
 import type { Migration } from "pi-roundtable";
 
+// A host moves a team's tables one at a time in one transaction, so a reference between a team's rows
+// is checked when that commits.
+
 /** The invitation, and what the invited knight proposed. Neither is a change of the note, so its version stays. */
 export const pocketKnightsMigration: Migration = {
 	name: "web-pocket-knights",
@@ -12,6 +15,7 @@ export const pocketKnightsMigration: Migration = {
 			invited_at timestamptz NOT NULL DEFAULT clock_timestamp(),
 			PRIMARY KEY (team_id, owner_id, note_id),
 			FOREIGN KEY (team_id, owner_id, note_id) REFERENCES web_pocket_notes (team_id, owner_id, id)
+				DEFERRABLE INITIALLY DEFERRED
 		)`;
 		await sql`CREATE TABLE IF NOT EXISTS web_pocket_suggestions (
 			team_id text NOT NULL, owner_id text NOT NULL, id uuid NOT NULL,
@@ -22,6 +26,7 @@ export const pocketKnightsMigration: Migration = {
 			created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
 			PRIMARY KEY (team_id, owner_id, id),
 			FOREIGN KEY (team_id, owner_id, note_id) REFERENCES web_pocket_notes (team_id, owner_id, id)
+				DEFERRABLE INITIALLY DEFERRED
 		)`;
 		await sql`CREATE INDEX IF NOT EXISTS web_pocket_suggested ON web_pocket_suggestions (team_id, owner_id, note_id, state)`;
 	},
@@ -42,8 +47,12 @@ export const pocketMigration: Migration = {
 			updated_at timestamptz NOT NULL DEFAULT statement_timestamp(),
 			PRIMARY KEY (team_id, owner_id, id)
 		)`;
-		await sql`CREATE INDEX IF NOT EXISTS web_pocket_page ON web_pocket_notes
-			(team_id, owner_id, (archived_at IS NOT NULL), pinned DESC, updated_at DESC, id DESC)`;
+		// One for each wall. PostgreSQL turns "is archived = false" into "archived_at IS NULL", which no
+		// index over that expression serves.
+		await sql`CREATE INDEX IF NOT EXISTS web_pocket_wall ON web_pocket_notes
+			(team_id, owner_id, pinned DESC, updated_at DESC, id DESC) WHERE archived_at IS NULL`;
+		await sql`CREATE INDEX IF NOT EXISTS web_pocket_archive ON web_pocket_notes
+			(team_id, owner_id, pinned DESC, updated_at DESC, id DESC) WHERE archived_at IS NOT NULL`;
 		// The link doubles as the immutable request receipt. No task fields or note content cross the boundary.
 		await sql`CREATE TABLE IF NOT EXISTS web_pocket_links (
 			team_id text NOT NULL, owner_id text NOT NULL, request_id uuid NOT NULL,
@@ -51,6 +60,7 @@ export const pocketMigration: Migration = {
 			from_task boolean NOT NULL, linked_at timestamptz NOT NULL DEFAULT clock_timestamp(),
 			PRIMARY KEY (team_id, owner_id, request_id),
 			FOREIGN KEY (team_id, owner_id, note_id) REFERENCES web_pocket_notes (team_id, owner_id, id)
+				DEFERRABLE INITIALLY DEFERRED
 		)`;
 		await sql`CREATE INDEX IF NOT EXISTS web_pocket_by_note ON web_pocket_links (team_id, owner_id, note_id)`;
 		await sql`CREATE INDEX IF NOT EXISTS web_pocket_by_task ON web_pocket_links (team_id, owner_id, task_id)`;

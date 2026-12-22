@@ -2,6 +2,7 @@ import type { OwnerAppOptions } from "../app/app-options.ts";
 import type { AppSocket, Sockets } from "../app/sockets.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
 import { pocketAccess, teamOf } from "./access.ts";
+import { errorKind } from "./error-kind.ts";
 import type { Scope } from "./store.ts";
 
 interface Revision {
@@ -50,7 +51,12 @@ export class PocketSync {
 			if (this.#busy) return;
 			this.#busy = true;
 			this.#refresh()
-				.catch(() => this.host.logger.warn("pocket revision lookup failed"))
+				.catch((error: unknown) =>
+					this.host.logger.warn(
+						errorKind(error),
+						"pocket revision lookup failed",
+					),
+				)
 				.finally(() => {
 					this.#busy = false;
 				});

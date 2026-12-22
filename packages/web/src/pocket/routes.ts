@@ -13,6 +13,7 @@ import type { Authenticated } from "../auth/authenticator.ts";
 import { json } from "../http.ts";
 import { type PocketAccess, pocketAccess } from "./access.ts";
 import { besideAction, Cowriting } from "./cowrite.ts";
+import { errorKind } from "./error-kind.ts";
 import {
 	input,
 	query,
@@ -31,6 +32,8 @@ export const pocketOptions = (
 	{ pocket }: { pocket?: true },
 	services: PluginContext["services"],
 ) => (pocket ? { pocket, completions: services.get(COMPLETIONS) } : {});
+
+const unavailable = () => new HttpError(500, "The notebook is unavailable.");
 
 export function hiddenPocket() {
 	return json({ error: missing().message }, 404);
@@ -81,8 +84,9 @@ export class PocketApi {
 			if (error instanceof HttpError && error.status !== 404)
 				return json({ error: error.message }, error.status);
 			if (!(error instanceof HttpError || error instanceof TaskLedgerError)) {
-				this.app.host.logger.warn("pocket request failed");
-				return json({ error: "The notebook is unavailable." }, 500);
+				this.app.host.logger.warn(errorKind(error), "pocket request failed");
+				const { message, status } = unavailable();
+				return json({ error: message }, status);
 			}
 			return hiddenPocket();
 		} finally {
