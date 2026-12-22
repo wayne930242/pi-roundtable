@@ -106,7 +106,7 @@ describeDb("task campaign reads", () => {
 	let app: App;
 	let forOwner: TaskLedger["forOwner"];
 	beforeAll(async () => {
-		app = await bootHandoff({ campaigns: true });
+		app = await bootHandoff({ campaigns: true, ownDatabase: true });
 		forOwner = app.ledger.forOwner;
 	}, 30000);
 	afterAll(async () => app?.stop());

@@ -54,7 +54,7 @@ describeDb("ledger task pages over HTTP", () => {
 	let app: Awaited<ReturnType<typeof bootHandoff>>;
 	let forOwner: TaskLedger["forOwner"];
 	beforeAll(async () => {
-		app = await bootHandoff();
+		app = await bootHandoff({ ownDatabase: true });
 		forOwner = app.ledger.forOwner;
 	}, 30_000);
 	afterAll(async () => app?.stop());

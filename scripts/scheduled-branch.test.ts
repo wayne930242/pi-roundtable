@@ -138,7 +138,7 @@ describeDb("scheduled branch after archived helper removal", () => {
 			},
 		);
 		try {
-			app = await bootHandoff({ campaigns: true });
+			app = await bootHandoff({ campaigns: true, ownDatabase: true });
 		} finally {
 			start.mockRestore();
 		}

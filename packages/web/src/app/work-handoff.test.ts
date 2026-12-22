@@ -73,7 +73,7 @@ async function denied(res: Response, statuses = [403, 404]) {
 describeDb("confirmed work through the owner's web API", () => {
 	let app: Awaited<ReturnType<typeof bootHandoff>>;
 	beforeAll(async () => {
-		app = await bootHandoff();
+		app = await bootHandoff({ ownDatabase: true });
 	}, 30_000);
 	afterEach(() => {
 		delete app.controls.hide;

@@ -2,6 +2,7 @@ import { expect } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SQL } from "bun";
 import {
 	AGENTS,
 	IDENTITY,
@@ -10,7 +11,12 @@ import {
 	type TurnResult,
 	taskLedger,
 } from "pi-roundtable";
-import { partial, type TestHost, testHost } from "pi-roundtable/testing";
+import {
+	partial,
+	type TestHost,
+	testDatabaseUrl,
+	testHost,
+} from "pi-roundtable/testing";
 import { RoomLog } from "../app/room-log.ts";
 import { WebThreads } from "../app/threads.ts";
 import {
@@ -142,7 +148,29 @@ export async function bootLogin(campaigns = false) {
 	}).finally(() => server.stop(true));
 }
 
+async function emptyDatabase() {
+	const name = `handoff_${crypto.randomUUID().replaceAll("-", "")}`;
+	const url = new URL(testDatabaseUrl);
+	url.pathname = `/${name}`;
+	async function admin(statement: string) {
+		const sql = new SQL(testDatabaseUrl, { max: 1 });
+		try {
+			await sql.unsafe(statement);
+		} finally {
+			await sql.close();
+		}
+	}
+	await admin(`CREATE DATABASE ${name}`);
+	return {
+		url: url.href,
+		drop: () => admin(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`),
+	};
+}
+
 export async function bootHandoff(options?: {
+	/** For a suite that links work to a seeded agent's room: the same agent name in
+	 * another team's rows, which other suites leave behind, denies that source. */
+	ownDatabase?: boolean;
 	fixedEntry?: string;
 	timeZone?: string;
 	campaigns?: boolean;
@@ -154,6 +182,7 @@ export async function bootHandoff(options?: {
 	const assetDir = join(root, "assets");
 	mkdirSync(assetDir);
 	writeFileSync(join(assetDir, "index.html"), "<html></html>");
+	const database = options?.ownDatabase ? await emptyDatabase() : undefined;
 	const id = crypto.randomUUID();
 	const surface = `work-${id.slice(0, 8)}`;
 	const principal = (name: string) => `${surface}-${name}`;
@@ -180,6 +209,7 @@ export async function bootHandoff(options?: {
 		isolatedTodos: options?.campaigns ?? false,
 		config: {
 			dataDir: root,
+			...(database && { database: { url: database.url } }),
 			timeZone: options?.timeZone ?? "UTC",
 			team: { id },
 			http: { publicUrl: ORIGIN, socketPath: socket },
@@ -311,6 +341,7 @@ export async function bootHandoff(options?: {
 			for (const finish of pending.values())
 				finish({ ok: true, text: "cleanup" });
 			await host.stop();
+			await database?.drop();
 			rmSync(root, { recursive: true, force: true });
 		},
 	};

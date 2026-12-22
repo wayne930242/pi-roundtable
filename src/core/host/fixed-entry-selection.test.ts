@@ -23,9 +23,9 @@ import { Roundtable } from "./host.ts";
 
 const room = (name: string) => agentRoomKey("app", name);
 const own = (name: string) => ({ name, session: room(name), home: room(name) });
-const profile = (tools: readonly string[]) =>
-	tools.filter((tool) => tool.startsWith("profile_")).sort();
-const defaults = ["profile_default", "profile_legacy"];
+const presetTools = (tools: readonly string[]) =>
+	tools.filter((tool) => tool.startsWith("preset_")).sort();
+const defaults = ["preset_default", "preset_legacy"];
 
 function probe(mixed: boolean) {
 	const ready = Promise.withResolvers<PluginContext>();
@@ -41,23 +41,21 @@ function probe(mixed: boolean) {
 		if (observed.length === 2) both.resolve();
 		if (mixed) return both.promise;
 	};
-	const profiles: RoundtablePlugin = {
-		name: "profiles",
+	const selectors: RoundtablePlugin = {
+		name: "selectors",
 		setup: (context) => ({
 			events: {
 				serviceStarted(event) {
 					if (event.service === AGENT_TEAM_SERVICE) ready.resolve(context);
 				},
 			},
-			agentSelection: () => ({ tools: ["profile_default"], groups: [] }),
+			agentSelection: () => ({ tools: ["preset_default"], groups: [] }),
 			piPackages: ["pi-self-compact"],
 			fixedEntrySelection(...args: [string]): ToolSelection {
 				scopedCalls.push(args);
 				const [name] = args;
 				return {
-					tools: [
-						`profile_${name}${revised && name === "guide" ? "_new" : ""}`,
-					],
+					tools: [`preset_${name}${revised && name === "guide" ? "_new" : ""}`],
 					groups: [`group-${name}`],
 				};
 			},
@@ -72,8 +70,8 @@ function probe(mixed: boolean) {
 				"legacy",
 			].map((key) =>
 				defineTool({
-					name: `profile_${key}`,
-					description: `Profile tool ${key}`,
+					name: `preset_${key}`,
+					description: `Preset tool ${key}`,
 					parameters: Type.Object({}),
 					minTier: "owner",
 					agent: false,
@@ -82,16 +80,16 @@ function probe(mixed: boolean) {
 			),
 			sessionTools: [
 				{
-					name: "profile-groups",
+					name: "preset-groups",
 					phase: "tools",
 					snapshot: () => ({
 						revision: 0,
 						groups: [
 							{
 								name: "group-guide",
-								tools: [revised ? "profile_c" : "profile_a"],
+								tools: [revised ? "preset_c" : "preset_a"],
 							},
-							{ name: "group-scribe", tools: ["profile_b"] },
+							{ name: "group-scribe", tools: ["preset_b"] },
 						],
 						factory: ({ agent: scope }) => {
 							if (!scope) return null;
@@ -110,7 +108,7 @@ function probe(mixed: boolean) {
 		setup: () => ({
 			agentSelection(...args: unknown[]) {
 				legacyCalls.push(args);
-				return { tools: ["profile_legacy"], groups: [] };
+				return { tools: ["preset_legacy"], groups: [] };
 			},
 		}),
 	};
@@ -120,7 +118,7 @@ function probe(mixed: boolean) {
 		builds,
 		legacyCalls,
 		scopedCalls,
-		plugins: [legacy, profiles],
+		plugins: [legacy, selectors],
 		revise: () => {
 			revised = true;
 		},
@@ -176,32 +174,32 @@ async function exercise(mixed: boolean) {
 				const result = await team.answerOwner(
 					room(name),
 					speaker,
-					"profile_guide",
-					"profile_guide",
+					"preset_guide",
+					"preset_guide",
 					NO_ATTACHMENTS,
 				);
 				expect(result).toMatchObject({ ok: true });
 			});
 		const active = (name: string) =>
 			observed.findLast(({ scope }) => scope.name === name)?.tools ?? [];
-		expect(profile(sessions().agentSelection().tools)).toEqual(defaults);
-		expect(profile(team.selection().tools)).toEqual(defaults);
+		expect(presetTools(sessions().agentSelection().tools)).toEqual(defaults);
+		expect(presetTools(team.selection().tools)).toEqual(defaults);
 		if (!mixed) {
 			await capture(() => direct("guide"));
-			expect(profile(active("guide"))).toEqual(defaults);
+			expect(presetTools(active("guide"))).toEqual(defaults);
 			expect(active("guide")).toContain("task_assign");
 			expect(scopedCalls).toEqual([]);
 		} else {
 			await capture(() => Promise.all([direct("guide"), direct("scribe")]));
-			expect(profile(active("guide"))).toEqual([
-				"profile_a",
-				"profile_guide",
-				"profile_legacy",
+			expect(presetTools(active("guide"))).toEqual([
+				"preset_a",
+				"preset_guide",
+				"preset_legacy",
 			]);
-			expect(profile(active("scribe"))).toEqual([
-				"profile_b",
-				"profile_legacy",
-				"profile_scribe",
+			expect(presetTools(active("scribe"))).toEqual([
+				"preset_b",
+				"preset_legacy",
+				"preset_scribe",
 			]);
 			expect(active("guide")).toContain("task_assign");
 			expect(active("scribe")).toContain("task_create");
@@ -209,19 +207,19 @@ async function exercise(mixed: boolean) {
 			revise();
 			await capture(() => direct("guide"));
 			expect(builds.filter((key) => key === room("guide"))).toHaveLength(1);
-			expect(profile(active("guide"))).toEqual([
-				"profile_c",
-				"profile_guide_new",
-				"profile_legacy",
+			expect(presetTools(active("guide"))).toEqual([
+				"preset_c",
+				"preset_guide_new",
+				"preset_legacy",
 			]);
 			await capture(() => direct("scribe", { ...ada, tier: "member" }));
-			expect(profile(active("scribe"))).toEqual([]);
+			expect(presetTools(active("scribe"))).toEqual([]);
 			expect(active("scribe")).not.toContain("task_create");
 			expect(scopedCalls.slice(0, 2).sort()).toEqual([["guide"], ["scribe"]]);
 			expect(scopedCalls.slice(2)).toEqual([["guide"], ["scribe"]]);
 			scopedCalls.length = 0;
 			await capture(() => direct("other"));
-			expect(profile(active("other"))).toEqual(defaults);
+			expect(presetTools(active("other"))).toEqual(defaults);
 			await directory.createAgent({
 				name: "temp",
 				displayName: "Temp",
@@ -230,7 +228,7 @@ async function exercise(mixed: boolean) {
 				origin: room("guide"),
 			});
 			await capture(() => direct("temp"));
-			expect(profile(active("temp"))).toEqual(defaults);
+			expect(presetTools(active("temp"))).toEqual(defaults);
 			expect(active("temp")).not.toContain("helper_create");
 			await team.createGroup({
 				name: "crew",
@@ -253,7 +251,8 @@ async function exercise(mixed: boolean) {
 			);
 			const seats = observed.filter(({ scope }) => scope.group === "crew");
 			expect(seats.length).toBeGreaterThan(0);
-			for (const seat of seats) expect(profile(seat.tools)).toEqual(defaults);
+			for (const seat of seats)
+				expect(presetTools(seat.tools)).toEqual(defaults);
 			const book = services.get(TASK_LEDGER).forOwner(ada);
 			const task = await book.change(await book.create({ assignee: "other" }), {
 				kind: "newSession",
@@ -267,7 +266,7 @@ async function exercise(mixed: boolean) {
 			);
 			await capture(() => handle.handoff("guide"));
 			expect(active("other")).toContain("task_current");
-			expect(profile(active("other"))).toEqual(defaults);
+			expect(presetTools(active("other"))).toEqual(defaults);
 			for (const scope of [
 				{ ...own("scribe"), name: "guide" },
 				{ ...own("guide"), session: room("scribe") },
@@ -277,15 +276,17 @@ async function exercise(mixed: boolean) {
 					task: { taskId: task.id, conversationId: link.conversationId },
 				},
 			])
-				expect(profile(team.selection(scope).tools)).toEqual(defaults);
+				expect(presetTools(team.selection(scope).tools)).toEqual(defaults);
 			const child = taskHelperChannel();
 			expect(
-				profile(
+				presetTools(
 					team.selection({ name: "guide", home: child, session: child }).tools,
 				),
 			).toEqual([]);
 			await directory.archiveAgent("scribe");
-			expect(profile(team.selection(own("scribe")).tools)).toEqual(defaults);
+			expect(presetTools(team.selection(own("scribe")).tools)).toEqual(
+				defaults,
+			);
 			expect(scopedCalls).toEqual([]);
 		}
 		expect(legacyCalls.length).toBeGreaterThan(0);
