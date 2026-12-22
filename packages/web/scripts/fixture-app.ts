@@ -4,8 +4,9 @@
 //   ROUNDTABLE_TEST_DATABASE_URL  a PostgreSQL URL whose server may create a database; the fixture
 //                                 makes `fixture_<time>` there and drops it when it stops
 //   PORT                          the app (default 4180); PORT + 1 is the control port below
-//   LOOK                          the host's look, `modern` (default) or `camelot`
+//   LOOK                          the host's look, `modern` (default), `camelot` or `vellum`
 //   HOME_CHATS                   `1` opens the app on the chat list (`appearance.home: "chats"`)
+//   FIXTURE_TASKS                `1` makes it a task workspace: a coordinator, a second fixed entry, tasks in every section and schedules
 //   LOCALE                       the presentation locale, for example `zh-TW` (default: none, English)
 //   FIXTURE_SKILLS               `registry` lists the host's real skill registry (the built-in skills, plus
 //                                 two written ones made at start) so the skill editor works; default: the fake catalog below
@@ -50,6 +51,7 @@ import { seedArchive, seedWorkspaces } from "./fixture-bulk.ts";
 import { fixtureConnectorFeatures } from "./fixture-connectors.ts";
 import { SAMPLE } from "./fixture-samples.ts";
 
+import { fixtureAppearance, seedTasks, taskPlugins } from "./fixture-tasks.ts";
 import { seedWorkspace } from "./fixture-workspace.ts";
 
 // The host serves the built page and stops at start-up without one: build it here when it is missing.
@@ -305,19 +307,9 @@ host = await testHost({
 				},
 				...fixtureConnectorFeatures(),
 			}),
-			...(process.env.LOOK === "camelot" || process.env.HOME_CHATS === "1"
-				? {
-						appearance: {
-							...(process.env.LOOK === "camelot"
-								? { look: "camelot" as const }
-								: {}),
-							...(process.env.HOME_CHATS === "1"
-								? { home: "chats" as const }
-								: {}),
-						},
-					}
-				: {}),
+			...fixtureAppearance(),
 		}),
+		...(await taskPlugins()),
 		...(process.env.FIXTURE_HOST === "1" ? [hostFixture] : []),
 		...(process.env.FIXTURE_COMMANDS === "1" ? [commandFixture] : []),
 	],
@@ -388,6 +380,8 @@ await services.get(SCHEDULES).create({
 	createdByName: "Ada",
 	createdTier: "owner",
 });
+
+await seedTasks(host, "100000000000000001");
 
 /** Sends a message to a room as the owner, over the app's own socket. */
 async function say(room: string, text: string): Promise<void> {
