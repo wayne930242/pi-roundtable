@@ -86,7 +86,8 @@
 }
 
 .pocket-scroll {
-	padding: 2px 14px 96px;
+	/* Room above for the ring of the open paper. */
+	padding: 5px 14px 96px;
 }
 
 /* Rows of one pixel: each paper spans as many as it is tall (lib/paper-wall.ts). */
@@ -428,34 +429,32 @@
 	color: var(--gold, var(--accent));
 }
 
+/* The fold stays at the corner of the paper while the text scrolls inside it. */
 .pocket-paper {
 	position: relative;
 	display: flex;
 	flex: 1;
-	flex-direction: column;
 	min-height: 0;
 	margin: 4px 14px 12px;
+	border-radius: 6px;
+}
+
+.pocket-text {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
 	padding: 20px;
 	overflow-y: auto;
 	overscroll-behavior: contain;
-	border-radius: 6px;
 	font-size: 1rem;
 	line-height: 1.7;
 	overflow-wrap: anywhere;
 	scroll-padding: 24px;
 }
 
-.pocket-paper > * {
+.pocket-text > * {
 	flex: none;
-}
-
-/* The fold stays at the corner of the sheet while the text scrolls under it. */
-.pocket-paper::after {
-	position: sticky;
-	bottom: -20px;
-	flex: none;
-	align-self: flex-end;
-	margin: auto -20px -20px 0;
 }
 
 .pocket-title {
@@ -483,7 +482,7 @@
 }
 
 /* The box is small and what a finger hits is not. */
-.pocket-block .pocket-tick {
+.pocket-body .pocket-block .pocket-tick {
 	position: relative;
 	width: 20px;
 	min-width: 20px;
@@ -496,17 +495,17 @@
 	color: inherit;
 }
 
-.pocket-block .pocket-tick:hover:not(:disabled) {
+.pocket-body .pocket-block .pocket-tick:hover:not(:disabled) {
 	background: var(--surface-2);
 }
 
-.pocket-block[data-done] .pocket-tick,
-.pocket-block[data-done] .pocket-tick:hover:not(:disabled) {
+.pocket-body .pocket-block[data-done] .pocket-tick,
+.pocket-body .pocket-block[data-done] .pocket-tick:hover:not(:disabled) {
 	background: var(--text);
 	color: var(--paper);
 }
 
-.pocket-block .pocket-tick::after {
+.pocket-body .pocket-block .pocket-tick::after {
 	content: "";
 	position: absolute;
 	inset: -8px -10px -8px -14px;
@@ -528,8 +527,41 @@
 	cursor: pointer;
 }
 
+/* Drawn as the written view draws its boxes: the browser would gray them out. */
 .pocket-read li input[type="checkbox"] {
+	appearance: none;
+	width: 18px;
+	min-width: 18px;
+	height: 18px;
+	min-height: 18px;
+	padding: 0;
+	border: 0;
+	margin: 0 8px 0 0;
+	border-radius: 4px;
+	box-shadow: inset 0 0 0 1.5px var(--control-border);
+	opacity: 1;
 	pointer-events: none;
+	vertical-align: -3px;
+}
+
+.pocket-read li input[type="checkbox"]:checked {
+	background: var(--text);
+	box-shadow: none;
+}
+
+.pocket-read li input[type="checkbox"]:checked::before {
+	content: "";
+	display: block;
+	width: 5px;
+	height: 9px;
+	margin: 2px 0 0 6px;
+	border: solid var(--paper);
+	border-width: 0 1.5px 1.5px 0;
+	transform: rotate(45deg);
+}
+
+.pocket-read .contains-task-list {
+	padding-left: 0;
 }
 
 .pocket-links,
@@ -660,7 +692,7 @@
 	display: flex;
 	flex-wrap: wrap;
 	gap: 8px;
-	margin: 0 0 12px;
+	margin: 12px 0;
 }
 
 .pocket-from {
@@ -674,17 +706,21 @@
 	text-decoration: none;
 }
 
-.pocket-make > label {
+.pocket-make > :is(label, span) {
 	display: grid;
 	gap: 6px;
 	color: var(--muted);
 	font-size: var(--text-sm);
 }
 
+.pocket-make > span {
+	margin-top: 14px;
+}
+
 .pocket-knights {
 	display: flex;
 	gap: 7px;
-	margin: 14px -4px 0;
+	margin: 2px -4px 0;
 	padding: 4px 4px 8px;
 	overflow-x: auto;
 	scrollbar-width: none;

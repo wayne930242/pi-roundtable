@@ -413,6 +413,8 @@ A direct Files bookmark returns to the configured list, while Files opened from 
 
 Set `appearance.pocket: true` to give each owner a private notebook in the task workspace with legacy navigation off.
 The notebook is separate from the memory notes that knights use.
+It opens from the bottom bar on a phone, from the rail on a wide screen, and as a panel beside a conversation.
+What the owner writes stays on the device until the server has saved it, so it survives a lost connection and a reload. The page deletes these copies when the login changes or ends.
 Creating a task from a note shares the text the page submits as the task description. It does not give the knight access to the note or start a turn.
 Creating a note from a task copies its title and description once. Later edits to either copy leave the other alone.
 The note shows the task's current status only while the owner can read the task.

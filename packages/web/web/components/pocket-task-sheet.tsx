@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type RefObject, useState } from "react";
+import { type KeyboardEvent, type RefObject, useId, useState } from "react";
 import { messageOf } from "../lib/api.ts";
 import { useSelector } from "../lib/app-store.ts";
 import { translate as t } from "../lib/messages.ts";
@@ -53,6 +53,7 @@ export function PocketTaskSheet({
 	const [open, setOpen] = useState(true);
 	// Pressed again after a lost answer, the same request makes no second task.
 	const [requestId] = useState(() => crypto.randomUUID());
+	const who = useId();
 	const fixed = useSelector(conversationEntries).map((view) => view.name);
 	const knights = useKnights().filter((one) => !fixed.includes(one.name));
 	const host = useSelector(listedCoordinatorName) ?? "";
@@ -140,10 +141,11 @@ export function PocketTaskSheet({
 						onChange={(event) => setTitle(event.currentTarget.value)}
 					/>
 				</label>
+				<span id={who}>{t("Who takes it")}</span>
 				<div
 					className="pocket-knights"
 					role="radiogroup"
-					aria-label={t("Who takes it")}
+					aria-labelledby={who}
 					onKeyDown={onKeyDown}
 				>
 					{choices.map(({ name, label }) => (

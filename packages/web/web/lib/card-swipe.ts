@@ -37,6 +37,7 @@ export function useCardSwipe(away: (() => void) | undefined) {
 		drag.current = undefined;
 		if (!last?.taken) return;
 		card.style.opacity = "";
+		card.style.zIndex = "";
 		settleBack(card, travelled(last));
 	};
 	return {
@@ -70,6 +71,8 @@ export function useCardSwipe(away: (() => void) | undefined) {
 				held.taken = true;
 				pulled.current = true;
 				card.setPointerCapture?.(event.pointerId);
+				// Over the papers it passes.
+				card.style.zIndex = "1";
 			}
 			held.trail = [
 				...held.trail.filter((one) => event.timeStamp - one.at <= SPEED_MS),

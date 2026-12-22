@@ -345,6 +345,17 @@ test("pinned notes come first, then the newest, page after page, and a search as
 	expect(book.more()).toBe(false);
 });
 
+test("a wall that could not be read is read again by itself", async () => {
+	server.put({ body: "Kept elsewhere" });
+	server.down = true;
+	const book = open();
+	await book.load();
+	expect(book.listing()).toBe("failed");
+	server.down = false;
+	await until(() => book.listing() === "ready", "the wall is read");
+	expect(only(book).body).toBe("Kept elsewhere");
+});
+
 test("a merge keeps every line either side wrote, and takes an untouched side as it is", () => {
 	expect(mergeText("a\nb\nc", "a\nB\nc", "a\nb\nc\nd")).toBe("a\nB\nc\nd");
 	// Next to each other is not on top of each other.

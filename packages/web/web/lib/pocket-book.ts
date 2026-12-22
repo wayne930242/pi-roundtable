@@ -59,6 +59,7 @@ interface Entry {
 	paper?: Paper | undefined;
 }
 interface Listing {
+	view: View;
 	state: "loading" | "ready" | "failed";
 	next: string | null;
 	running?: Promise<void> | undefined;
@@ -154,7 +155,11 @@ export class PocketBook {
 		if (old?.running) return old.running;
 		const cursor = next ? old?.next : undefined;
 		if (next && !cursor) return Promise.resolve();
-		const listing: Listing = { state: "loading", next: old?.next ?? null };
+		const listing: Listing = {
+			view,
+			state: "loading",
+			next: old?.next ?? null,
+		};
 		const query = new URLSearchParams({
 			...(view.archived && { archived: "1" }),
 			...(view.q?.trim() && { q: view.q.trim() }),
@@ -168,9 +173,11 @@ export class PocketBook {
 					listing.next = page.next;
 				for (const note of page.notes) this.#take(note);
 				listing.state = "ready";
+				this.#delay = this.#retry;
 			})
 			.catch(() => {
 				listing.state = "failed";
+				this.#later();
 			})
 			.finally(() => {
 				listing.running = undefined;
@@ -266,11 +273,15 @@ export class PocketBook {
 				this.#now(one);
 	}
 
-	/** Sends what waits, oldest first, so the notes keep the order they were written in. */
+	/** Reads the walls that could not be read, and sends what waits, oldest first, so the notes keep
+	 * the order they were written in. */
 	wake(): void {
-		if (this.#waking || this.#closed) return;
+		if (this.#closed) return;
 		clearTimeout(this.#again);
 		this.#again = undefined;
+		for (const { state, view } of this.#listings.values())
+			if (state === "failed" && !view.q) this.load(view);
+		if (this.#waking) return;
 		this.#waking = true;
 		const waiting = [...this.#entries.values()]
 			.filter((one) => pending(one.held) && !one.timer)
@@ -459,10 +470,12 @@ export class PocketBook {
 		if (status === 400 || status === 413) one.held.sent = undefined;
 		one.failed = true;
 		this.#changed(one);
-		this.#again ??= setTimeout(() => {
-			this.#again = undefined;
-			this.wake();
-		}, this.#delay);
+		this.#later();
+	}
+	/** Tries again by itself, more slowly each time the server stays out of reach. */
+	#later() {
+		if (this.#closed || this.#again) return;
+		this.#again = setTimeout(() => this.wake(), this.#delay);
 		this.#delay = Math.min(this.#delay * 2, SLOWEST_RETRY);
 	}
 

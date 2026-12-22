@@ -37,7 +37,7 @@ function Preview({ paper }: { paper: Paper }) {
 				return (
 					// biome-ignore lint/suspicious/noArrayIndexKey: a row is its place in the text, and holds no state
 					<p key={at} className="pocket-faint">
-						<Icon name="table" size={14} />
+						<Icon name="overview" size={14} />
 						{t("Drawing or code")}
 					</p>
 				);

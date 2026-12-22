@@ -165,50 +165,57 @@ function Open({
 				</button>
 			</header>
 			<div className="pocket-paper" ref={sheet}>
-				{state === "clash" && paper.theirs ? (
-					<Clash book={book} id={id} theirs={paper.theirs} />
-				) : null}
-				<Title
-					book={book}
-					id={id}
-					title={title}
-					done={() => {
-						if (drawn) setDrawn(false);
-						else writer.current?.focusStart();
-					}}
-				/>
-				{drawn ? (
-					<Drawn
-						body={body}
-						tick={(line) => book.edit(id, { body: tick(body, line) })}
+				<div className="pocket-text">
+					{state === "clash" && paper.theirs ? (
+						<Clash book={book} id={id} theirs={paper.theirs} />
+					) : null}
+					<Title
+						book={book}
+						id={id}
+						title={title}
+						done={() => {
+							if (drawn) setDrawn(false);
+							else writer.current?.focusStart();
+						}}
 					/>
-				) : (
-					<PocketBody book={book} id={id} body={body} handle={writer} />
-				)}
-				{links.length ? (
-					<p className="pocket-links">
-						{links.map((url) => (
-							<a key={url} href={url} target="_blank" rel="noreferrer noopener">
-								<Icon name="openForm" size={14} />
-								{hostOf(url)}
-							</a>
-						))}
-					</p>
-				) : null}
-				{tasks.length ? (
-					<p className="pocket-tasks">
-						{tasks.map((one) => (
-							<TaskChip key={one.id} task={one} link />
-						))}
-					</p>
-				) : null}
-				{drawn ? null : (
-					// biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: the paper under the text is a larger target for the last field, which the keyboard reaches itself
-					<div
-						className="pocket-rest"
-						onClick={() => writer.current?.focusEnd()}
-					/>
-				)}
+					{drawn ? (
+						<Drawn
+							body={body}
+							tick={(line) => book.edit(id, { body: tick(body, line) })}
+						/>
+					) : (
+						<PocketBody book={book} id={id} body={body} handle={writer} />
+					)}
+					{links.length ? (
+						<p className="pocket-links">
+							{links.map((url) => (
+								<a
+									key={url}
+									href={url}
+									target="_blank"
+									rel="noreferrer noopener"
+								>
+									<Icon name="openForm" size={14} />
+									{hostOf(url)}
+								</a>
+							))}
+						</p>
+					) : null}
+					{tasks.length ? (
+						<p className="pocket-tasks">
+							{tasks.map((one) => (
+								<TaskChip key={one.id} task={one} link />
+							))}
+						</p>
+					) : null}
+					{drawn ? null : (
+						// biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: the paper under the text is a larger target for the last field, which the keyboard reaches itself
+						<div
+							className="pocket-rest"
+							onClick={() => writer.current?.focusEnd()}
+						/>
+					)}
+				</div>
 			</div>
 			<footer className="pocket-tools">
 				{PAPERS.map((one) => (

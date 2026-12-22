@@ -138,6 +138,24 @@
 		.steady-pane[data-place="main"] {
 		right: var(--steady-panel);
 	}
+
+	/* In the narrower head the names of who is spoken with stay; the schedules shrink first, so far
+	 * ahead that no part of a pixel comes off a name and cuts it. */
+	.steady-stage[data-panel] .entry-switch {
+		flex-basis: auto;
+	}
+
+	.steady-stage[data-panel] .entry-schedules {
+		flex-shrink: 99999;
+		min-width: var(--touch);
+		overflow: hidden;
+	}
+
+	.steady-stage[data-panel] .entry-schedules span {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 }
 
 @media (max-width: 1279px) {
