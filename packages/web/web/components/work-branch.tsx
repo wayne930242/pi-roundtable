@@ -77,7 +77,8 @@ interface BranchSource {
 	title: string;
 	draftKey: string;
 	forget?(): void;
-	messages: readonly Message[];
+	/** None while they are not read: then nothing is known to be gone. */
+	messages: readonly Message[] | undefined;
 	/** Older messages than these are not read yet, so a passage missing here is not known to be gone. */
 	partial?: boolean;
 }
@@ -94,25 +95,25 @@ export function useBranch({
 	const ctx = useHandoff();
 	const board = useWorkVisit()?.memory.board;
 	const [open, setOpen] = useState<Branch>();
+	const own = open?.key === draftKey ? open : undefined;
 	const cached = board?.handoffs.get(draftKey);
-	const selection = cached?.selection ?? open?.selection;
+	const quoted = (cached ? cached.selection : own?.selection)?.message;
 	const lost =
-		!!selection &&
-		!messages.some((m) =>
-			m.id === selection.message ? m.text.includes(selection.text) : false,
-		) &&
-		!(partial && !messages.some((m) => m.id === selection.message));
+		quoted !== undefined &&
+		!!messages &&
+		!partial &&
+		!messages.some((m) => m.id === quoted);
 	useLayoutEffect(() => {
 		if (!lost) return;
 		board?.handoffs.delete(draftKey);
-		setOpen(undefined);
+		setOpen((held) => (held?.key === draftKey ? undefined : held));
 	}, [lost, draftKey, board]);
 	if (!ctx || !board) return;
 	/** The person gives the draft up; a page that only goes out of view does not come here. */
 	const close = () => {
 		if (ctx.writes.busy.has("create")) return;
 		board.handoffs.delete(draftKey);
-		setOpen(undefined);
+		setOpen((held) => (held?.key === draftKey ? undefined : held));
 	};
 	return {
 		open: (picked: Branch["selection"]) =>
@@ -124,9 +125,9 @@ export function useBranch({
 				selection: cached ? cached.selection : picked,
 			}),
 		// The one of another conversation waits until that one is open again.
-		form: open?.key === draftKey && !lost && (
+		form: own && !lost && (
 			<Sheet title={t("Create branch task")} open holdsWords onClose={close}>
-				<HandoffEditor branch={open} onClose={close} />
+				<HandoffEditor branch={own} onClose={close} />
 			</Sheet>
 		),
 	};
@@ -137,12 +138,12 @@ export function BranchTools({
 	toggle,
 	labeled,
 	...branch
-}: Omit<BranchSource, "partial"> & {
+}: BranchSource & {
 	labeled?: boolean;
 	raw: boolean;
 	toggle(): void;
 }) {
-	const { messages } = branch;
+	const { messages = [] } = branch;
 	const captured = useRef<Branch["selection"]>(undefined);
 	const form = useBranch(branch);
 	if (!form) return null;

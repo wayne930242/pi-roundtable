@@ -145,6 +145,7 @@ export function WorkDetail({
 						draftKey={segmentKey(link)}
 						forget={forget}
 						messages={page.messages}
+						partial={page.more || page.newer}
 						raw={raw}
 						toggle={() => setRaw(!raw)}
 					/>

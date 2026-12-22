@@ -12,7 +12,11 @@ export function useTaskLocks(
 		grant,
 		refresh,
 		recheck,
-	}: Pick<ReturnType<typeof useTaskBook>, "grant" | "refresh" | "recheck">,
+		failed,
+	}: Pick<
+		ReturnType<typeof useTaskBook>,
+		"grant" | "refresh" | "recheck" | "failed"
+	>,
 	current: () => boolean,
 	/** The page in view, if it is one of the board's. */
 	here: Place | undefined,
@@ -21,7 +25,13 @@ export function useTaskLocks(
 ) {
 	const locks = useRef(new Set<string>());
 	const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-	const { trouble, say: tell, clear, move } = useTrouble(here);
+	const {
+		trouble,
+		say: tell,
+		begin,
+		settle,
+		move,
+	} = useTrouble(here, grant.connected && !failed);
 	async function once<T extends TaskSendResult>(
 		key: string,
 		write: () => Promise<T>,
@@ -32,7 +42,7 @@ export function useTaskLocks(
 		setBusy(new Set(locks.current));
 		const say = (text: string, made = false) =>
 			tell({ text, at: key, made, place: place() });
-		clear();
+		begin();
 		try {
 			const ok = await write();
 			if (!ok && grant.active()) say(t("Check the task before trying again."));
@@ -69,7 +79,8 @@ export function useTaskLocks(
 		errorAt: trouble?.at,
 		/** What `error` says where the task of an earlier request stands in the way. */
 		madeBefore: trouble?.made ? trouble.text : undefined,
-		clearError: clear,
+		clearError: begin,
+		settleError: settle,
 		moveError: move,
 	};
 }

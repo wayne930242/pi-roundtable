@@ -67,12 +67,15 @@ export function askWords(ask: Ask): string {
 export function standingWords(
 	{
 		nextRun,
+		nextRunZone,
 		standingSummary: held,
-	}: Pick<TaskSummaryView, "nextRun" | "standingSummary">,
+	}: Pick<TaskSummaryView, "nextRun" | "nextRunZone" | "standingSummary">,
 	zone: string,
 ): string {
 	return nextRun
-		? t("next {when}", { when: when(nextRun, held?.timeZone ?? zone) })
+		? t("next {when}", {
+				when: when(nextRun, held?.timeZone ?? nextRunZone ?? zone),
+			})
 		: nextRun === null
 			? t("No next run")
 			: t("Standing task");
@@ -80,7 +83,7 @@ export function standingWords(
 
 /** The same of what the host tells of a task on its card and on a note: only a standing one has `nextRun`. */
 export const nextWords = (
-	task: Pick<TaskSummaryView, "nextRun">,
+	task: Pick<TaskSummaryView, "nextRun" | "nextRunZone">,
 	zone: string,
 ): string | undefined =>
 	task.nextRun === undefined ? undefined : standingWords(task, zone);

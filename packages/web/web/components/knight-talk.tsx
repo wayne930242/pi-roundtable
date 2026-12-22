@@ -153,7 +153,7 @@ export function KnightTalk({
 		title,
 		draftKey: segmentKey(link),
 		forget: history.forget,
-		messages,
+		messages: page?.messages,
 		partial: page?.more || page?.newer,
 	});
 	const run = (then: () => void) => () => {

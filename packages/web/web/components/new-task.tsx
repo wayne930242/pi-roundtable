@@ -98,10 +98,10 @@ export function NewTaskSheet({
 		data.book?.rules.filter((rule) => !entries.includes(rule.name)) ?? [];
 	const chosen = rules.find((rule) => rule.name === who);
 	const hold = (next: Partial<NewWords>) => {
-		const held = { requestId, title, assignee: who, ...next };
-		if (memory)
-			memory.board.newTask =
-				held.title || held.assignee !== null ? held : undefined;
+		// An answer that came meanwhile can have ended the request these words began with.
+		const id = memory?.board.newTask?.requestId ?? requestId;
+		const held = { requestId: id, title, assignee: who, ...next };
+		if (memory) memory.board.newTask = held;
 		return held;
 	};
 	const edit = (next: { title?: string; assignee?: string | null }) => {
@@ -110,17 +110,25 @@ export function NewTaskSheet({
 		setWho(held.assignee);
 		report(undefined);
 	};
-	const saved = () => {
-		if (memory) memory.board.newTask = undefined;
+	/** Ends the words that were sent. Others, typed for the next task since, stay and are a request of their own. */
+	const saved = (sent: NewWords) => {
+		const held = memory?.board.newTask;
+		if (!memory || held?.requestId !== sent.requestId) return;
+		const same = held.title === sent.title && held.assignee === sent.assignee;
+		memory.board.newTask = same
+			? undefined
+			: { ...held, requestId: crypto.randomUUID() };
 	};
 	const words = title.trim();
 	/** What was typed stays, for a task of its own where an earlier request had made one of other words. */
-	const failed = (before: MadeBefore | undefined) => {
+	const failed = (sent: NewWords, before: MadeBefore | undefined) => {
 		setBusy(false);
 		if (before) {
 			const next = crypto.randomUUID();
 			renew(next);
-			hold({ requestId: next });
+			const held = memory?.board.newTask;
+			if (memory && held?.requestId === sent.requestId)
+				memory.board.newTask = { ...held, requestId: next };
 			return report(before);
 		}
 		report(
@@ -132,10 +140,10 @@ export function NewTaskSheet({
 	async function keep() {
 		if (busy) return;
 		setBusy(true);
-		const assignee = chosen?.name ?? null;
-		const made = await writes.keep({ requestId, title: words, assignee });
-		if (!made || made instanceof MadeBefore) return failed(made);
-		saved();
+		const sent = hold({ assignee: chosen?.name ?? null });
+		const made = await writes.keep({ ...sent, title: words });
+		if (!made || made instanceof MadeBefore) return failed(sent, made);
+		saved(sent);
 		close();
 		toast(t("Kept for later"));
 	}
@@ -143,16 +151,17 @@ export function NewTaskSheet({
 		if (busy) return;
 		if (!chosen) return report(t("Choose a knight to start with."));
 		if (!words) {
-			saved();
+			saved(hold({}));
 			return show({ kind: "direct", assignee: chosen.name });
 		}
 		setBusy(true);
 		// Once the task is there the sheet goes, also from under a person who went to another page.
+		const sent = hold({ assignee: chosen.name });
 		const made = await writes.begin(
-			{ requestId, title: words, assignee: chosen.name },
-			{ made: saved, opened: close },
+			{ ...sent, title: words },
+			{ made: () => saved(sent), opened: close },
 		);
-		if (!made || made instanceof MadeBefore) failed(made);
+		if (!made || made instanceof MadeBefore) failed(sent, made);
 	}
 	return (
 		<Sheet

@@ -10,6 +10,7 @@ export type PocketTask = Pick<
 	| "standingPending"
 	| "standingDecision"
 	| "nextRun"
+	| "nextRunZone"
 >;
 
 export interface PocketNote {

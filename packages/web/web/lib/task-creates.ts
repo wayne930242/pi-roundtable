@@ -5,7 +5,6 @@ import type {
 } from "../../src/api-types.ts";
 import { MadeBefore } from "./made-before.ts";
 import type { TaskGrant } from "./task-grant.ts";
-import { keyForTask } from "./task-view.ts";
 import type {
 	TaskSendResult,
 	TaskTarget,
@@ -35,7 +34,7 @@ interface Actions {
 	authorized(key: string): boolean;
 	once(key: string, write: () => Promise<boolean>): Promise<boolean>;
 	save(task: TaskSummaryView): boolean;
-	select(key: string): void;
+	select(to: { taskId: string }): void;
 	allocate(
 		kind: "start" | "first",
 		first: First,
@@ -81,7 +80,7 @@ export function taskCreates({
 		return made;
 	}
 	const create = async (input: TaskCreateInput) =>
-		!!(await make(input, ({ id }) => select(keyForTask({ taskId: id }))));
+		!!(await make(input, ({ id }) => select({ taskId: id })));
 	/** Undefined where it is not known that the task was made. */
 	async function keep(input: NewWords) {
 		const made = await make(input);
@@ -105,7 +104,7 @@ export function taskCreates({
 		const started =
 			untouched(task) && (await allocate("start", { opened }, task));
 		// Not started, it is a task like any other, and its page says what went wrong.
-		if (!started) select(keyForTask({ taskId: task.id }));
+		if (!started) select({ taskId: task.id });
 		opened();
 		return task;
 	}
@@ -160,7 +159,7 @@ export function taskCreates({
 					taskId: created.id,
 					assignmentVersion: created.assignmentVersion,
 				});
-				select(keyForTask({ taskId: created.id }));
+				select({ taskId: created.id });
 			}
 			return result;
 		};

@@ -151,9 +151,11 @@ function Editor({
 				assignee: form.assignee,
 				start,
 			},
-			(next) => {
+			(next, left) => {
 				clear(made?.held);
 				setReview(next);
+				// The page of what was made closes the form by opening; nobody is taken there who left.
+				if (left && !original) onClose();
 			},
 		);
 		if (!ok) setFailed(true);

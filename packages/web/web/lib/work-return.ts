@@ -22,6 +22,7 @@ import { fixedRoom } from "./primary-chat.ts";
 import { hrefFor, type Route } from "./router.ts";
 import { signal } from "./signal.ts";
 import type { StandingWrite } from "./standing-proposal.ts";
+import type { FormWords, TaskForm } from "./task-forms.ts";
 import type { Unread } from "./task-sent.ts";
 import { targetKey } from "./task-view.ts";
 import type { TaskTarget } from "./task-workspace.ts";
@@ -105,6 +106,8 @@ export function taskMemory() {
 		// Closing is irreversible. Keep only that fact, never a receipt or a grant.
 		closedCampaigns: new Map<string, { agent: string; connects: number }>(),
 		handoffs: new Map<string, HandoffFields>(),
+		/** What was typed in the forms of a task, by its id. */
+		forms: new Map<string, { [form in TaskForm]?: FormWords | undefined }>(),
 		// New-task flows only. Never enumerate a source-bound draft in the chooser.
 		newTasks: new Map<string, string | null>(),
 		changed: signal(),
@@ -186,6 +189,7 @@ export function setAvailability(board: Board, key: string, available: boolean) {
 			for (const [marker, card] of board.homeCards)
 				if (card.taskId === id) board.homeCards.delete(marker);
 			board.choices.delete(id);
+			board.forms.delete(id);
 			board.standingWrites.delete(id);
 			board.standingRetries.delete(key);
 			for (const [key, draft] of board.standingDrafts)

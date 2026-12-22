@@ -21,6 +21,7 @@ export interface TaskRow {
 	standing_review?: string | null;
 	admitted_branch?: boolean;
 	next_run?: Date | null;
+	next_run_zone?: string | null;
 	assignee: string | null;
 	assignee_generation: string | null;
 	assignment_version: number;
@@ -136,6 +137,9 @@ function summary(
 			t.standing_review && { standingReview: t.standing_review }),
 		...(actor.agent === null &&
 			t.standing_request_id && { nextRun: t.next_run ?? null }),
+		...(actor.agent === null &&
+			t.next_run &&
+			t.next_run_zone && { nextRunZone: t.next_run_zone }),
 		title: pinned?.title ?? (receiving ? "" : t.title),
 		description:
 			pinned?.description ?? (receiving ? initial.document : t.description),
@@ -189,6 +193,7 @@ export async function detail(
 		const [next] = await tx`SELECT ${standingFields(tx)} FROM ledger_tasks t
 			WHERE t.team_id=${actor.team} AND t.owner_id=${actor.owner} AND t.id=${task.id}`;
 		task.next_run = next?.next_run;
+		task.next_run_zone = next?.next_run_zone;
 		task.standing_review = next?.standing_review;
 		task.admitted_branch = next?.admitted_branch;
 	} else if (actor.agent === null && task.status === "open") {
@@ -235,7 +240,8 @@ export function admittedBranch(tx: TransactionSQL) {
 
 function standingFields(tx: TransactionSQL) {
 	return tx`${standingReview(tx)}, ${admittedBranch(tx)} AS admitted_branch, (SELECT min(next_run) FROM ledger_standing_schedules
-		WHERE request_id=t.standing_request_id AND assignment_version=t.assignment_version AND t.status='open') AS next_run`;
+		WHERE request_id=t.standing_request_id AND assignment_version=t.assignment_version AND t.status='open') AS next_run,
+		(SELECT settings->>'timeZone' FROM ledger_standing_decisions WHERE request_id=t.standing_request_id) AS next_run_zone`;
 }
 
 export interface TaskPosition {

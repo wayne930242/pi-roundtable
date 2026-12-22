@@ -19,7 +19,7 @@ interface Trouble {
 	seen?: Place | undefined;
 }
 
-/** The tabs of a task are one page; another conversation of it is another one. */
+/** The tabs of a task are one page, whatever its address; another conversation of it is another one. */
 function stands({ place, seen }: Trouble, here: Place | undefined): boolean {
 	if (!here) return false;
 	if (here.key === place.key) return true;
@@ -33,60 +33,82 @@ function stands({ place, seen }: Trouble, here: Place | undefined): boolean {
 	);
 }
 
+/** What it says is seen at `here` now. The same one where that is known already. */
+function shownAt(trouble: Trouble, here: Place): Trouble {
+	const { place, seen } = trouble;
+	// A page can be in view before its task is read.
+	const next: Place = {
+		key: place.key,
+		task: seen?.task ?? place.task ?? here.task,
+		conversation: seen?.conversation ?? place.conversation ?? here.conversation,
+	};
+	return seen &&
+		seen.task === next.task &&
+		seen.conversation === next.conversation
+		? trouble
+		: { ...trouble, seen: next };
+}
+
 /**
- * What the last write that went wrong says, on the page it belongs to. It is gone for good once the
- * person has seen it and goes elsewhere. `here` is the page in view, if it is one of the board's.
+ * What the writes that went wrong say, each on the page it belongs to, which says one of them at a
+ * time. It waits there until the person has seen it, and is gone for good once they go elsewhere.
+ * `here` is the page in view, if it is one of the board's; `heard` is false while that page has
+ * something else to say first, as during a reconnect.
  */
-export function useTrouble(here: Place | undefined) {
-	const [trouble, setTrouble] = useState<Trouble>();
+export function useTrouble(here: Place | undefined, heard: boolean) {
+	const [troubles, setTroubles] = useState<readonly Trouble[]>([]);
 	const key = here?.key;
 	const task = here?.task;
 	const conversation = here?.conversation;
 	const away = !here;
 	useLayoutEffect(() => {
-		if (!trouble) return;
-		if (!stands(trouble, away ? undefined : { key, task, conversation })) {
-			if (trouble.seen) setTrouble(undefined);
-			return;
-		}
-		// A page can be in view before its task is read.
-		const { seen } = trouble;
-		const next: Place = {
-			key: trouble.place.key,
-			task: seen?.task ?? task,
-			conversation: seen?.conversation ?? conversation,
-		};
+		if (!heard) return;
+		const now = away ? undefined : { key, task, conversation };
+		const next = troubles.flatMap((one) =>
+			now && stands(one, now) ? shownAt(one, now) : one.seen ? [] : one,
+		);
 		if (
-			!seen ||
-			seen.task !== next.task ||
-			seen.conversation !== next.conversation
+			next.length !== troubles.length ||
+			next.some((one, at) => one !== troubles[at])
 		)
-			setTrouble({ ...trouble, seen: next });
-	}, [trouble, away, key, task, conversation]);
+			setTroubles(next);
+	}, [troubles, heard, away, key, task, conversation]);
 	const say = useCallback(
-		(what: Omit<Trouble, "seen">) => setTrouble(what),
+		(what: Omit<Trouble, "seen">) =>
+			setTroubles((held) => [
+				...held.filter((one) => !stands(one, what.place)),
+				what,
+			]),
 		[],
 	);
-	/** Clears it all, or only what went wrong under one lock. */
-	const clear = useCallback(
-		(at?: string) =>
-			setTrouble((held) =>
-				at === undefined || held?.at === at ? undefined : held,
-			),
+	/** A new write ends what the person has seen; what nobody has seen yet waits on its page. */
+	const begin = useCallback(
+		() => setTroubles((held) => held.filter((one) => !one.seen)),
+		[],
+	);
+	/** What went wrong under one lock came right after all. */
+	const settle = useCallback(
+		(at: string) => setTroubles((held) => held.filter((one) => one.at !== at)),
 		[],
 	);
 	/** The write itself opens another page, which takes along what it has to say. */
 	const move = useCallback(
 		(from: Place, place: Place) =>
-			setTrouble((held) =>
-				held?.place === from ? { ...held, place, seen: undefined } : held,
-			),
+			setTroubles((held) => {
+				const own = held.filter((one) => one.place === from);
+				if (!own.length) return held;
+				return [
+					...held.filter((one) => one.place !== from && !stands(one, place)),
+					...own.map((one) => ({ ...one, place, seen: undefined })),
+				];
+			}),
 		[],
 	);
 	return {
-		trouble: trouble && stands(trouble, here) ? trouble : undefined,
+		trouble: troubles.findLast((one) => stands(one, here)),
 		say,
-		clear,
+		begin,
+		settle,
 		move,
 	};
 }

@@ -202,6 +202,8 @@ export interface TaskSummaryView {
 	standingReview?: string;
 	/** Standing tasks only. Null when no schedule remains due. */
 	nextRun?: string | null;
+	/** The task's own time zone, to tell `nextRun` in. */
+	nextRunZone?: string;
 	/** Authorized open standing rows only; absent on hosts without aggregate reads. */
 	standingSummary?: {
 		timeZone: string;
