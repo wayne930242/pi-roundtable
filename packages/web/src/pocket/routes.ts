@@ -102,13 +102,14 @@ export class PocketApi {
 	) {
 		const {
 			actor,
-			visitor: { speakerId, principal },
+			visitor: { speakerId, principal, tier },
 		} = admission;
+		// `pocketAccess` let nobody but the owner through.
 		const book = this.ledger.forOwner({
 			id: speakerId,
 			principalId: access.scope.owner,
 			name: principal.displayName,
-			tier: "owner",
+			tier,
 			...(actor && {
 				identity: { provider: actor.provider, subject: actor.subject },
 			}),

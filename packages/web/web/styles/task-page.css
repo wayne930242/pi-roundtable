@@ -159,6 +159,11 @@
 	text-overflow: ellipsis;
 }
 
+.task-workspace .page-switch:hover {
+	background: none;
+	color: var(--text);
+}
+
 .page-switch svg {
 	margin-left: 4px;
 	vertical-align: -2px;
