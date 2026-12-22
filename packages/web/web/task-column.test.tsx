@@ -182,6 +182,55 @@ test("a row says who and how it stands, in one line, with its time and what is u
 	);
 });
 
+test("a card of a fixed entry waits behind a button, for the entry has no row", async () => {
+	await boot(full());
+	await f.shown(".task-row", "Quill");
+	await ask(desk.key);
+	const waiting = await f.shown(`${SECTIONS} .waiting-button`);
+	expect(text(waiting)).toContain("1 card to approve");
+	expect(outline()[0]).toEqual(["Needs you", "Pick a store", "Weekly digest"]);
+	expect(rows(SECTIONS)).not.toContain("Desk");
+	await f.page.click(waiting);
+	await f.page.act(() => Bun.sleep(20));
+	expect(window.location.pathname).toBe("/app/room/app%3Aagent.desk");
+});
+
+test("a link to a conversation of a finished task opens it, though the column reads open tasks only", async () => {
+	await boot(
+		{
+			...full(),
+			page: 3,
+		},
+		{ path: "/app/tasks/chat%3AOld%20notes" },
+	);
+	expect(text(await f.shown(".task-heading"))).toContain("Old notes");
+});
+
+test("a list that cannot be read says so and keeps the rows it had", async () => {
+	const board = full();
+	const answer = answering(board);
+	let broken = false;
+	await f.boot({
+		path: "/app/tasks",
+		width: 390,
+		rooms: [guide, desk],
+		answer: (path, query) =>
+			broken && path === "api/tasks/sources"
+				? Response.json({}, { status: 500 })
+				: answer(path, query),
+	});
+	await f.shown(".task-row", "Quill");
+	const before = rows(SECTIONS);
+	broken = true;
+	await changed();
+	const alert = await f.shown(".task-column [role=alert]");
+	expect(rows(SECTIONS)).toEqual(before);
+	broken = false;
+	await f.page.click(alert.querySelector("button"));
+	await until(() => !f.find(".task-column [role=alert]"), "the alert goes");
+	expect(rows(SECTIONS)).toEqual(before);
+});
+
 test("without anything to list there is a short line and a way to a new task", async () => {
 	await boot({ sources: [talk("cook", "Cook", 31)] });
 	const empty = await f.shown(".column-empty");

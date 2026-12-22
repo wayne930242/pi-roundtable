@@ -33,7 +33,7 @@ export type ColumnRow = {
 	at: string;
 	pin?: number;
 	ask?: Ask;
-	/** Its knight works on it now. */
+	/** Its knight works on it now, and does not wait on the person. */
 	running: boolean;
 } & (
 	| {
@@ -197,6 +197,7 @@ export function columnRows(
 	context: ColumnContext,
 ): ColumnRow[] {
 	const rows = new Map<string, ColumnRow>();
+	const works = (room: string) => context.typing.has(room);
 	// A list authorizes its own rows only, and not one refused since it was asked.
 	const readable = (kind: keyof ColumnData["asked"], key: string) =>
 		data.asked[kind]?.get(key) === context.refusals?.get(key);
@@ -224,7 +225,7 @@ export function columnRows(
 			entry,
 			section,
 			at: entry.at,
-			running: entry.current && context.typing.has(entry.room),
+			running: section !== "waiting" && entry.current && works(entry.room),
 			...(entry.pin !== undefined && { pin: entry.pin }),
 			...(section === "waiting" && ask && { ask }),
 		});
@@ -256,7 +257,7 @@ export function columnRows(
 			entry,
 			section: ask ? "waiting" : "standing",
 			at: "",
-			running: context.typing.has(entry.room),
+			running: !ask && works(entry.room),
 			...(ask && { ask }),
 		});
 	}

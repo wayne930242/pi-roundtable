@@ -77,11 +77,13 @@ function roomLine(row: Exclude<Row, TaskRow>, query: string, zone: string) {
 		return row.ask ? asks(row.ask) : scheduleSummary(row.entry.schedules, zone);
 	const said = excerpt(row.entry.preview, query);
 	const state = () => {
-		if (row.ask) return [asks(row.ask), query && said];
+		// What a search found is the line, where the state would push it past the cut.
+		if (row.section && holds(said, query)) return [said];
+		if (row.ask) return [asks(row.ask)];
 		if (row.kind === "archive") return [t("Archived"), said];
 		const { entry } = row;
 		if (row.section === "standing")
-			return [scheduleSummary(entry.schedules, zone), query && said];
+			return [scheduleSummary(entry.schedules, zone)];
 		if (entry.dismissed) return [t("Dismissed"), said];
 		if (!entry.current) return [t("Earlier conversation"), said];
 		return [entry.hidden && t("Hidden"), said];

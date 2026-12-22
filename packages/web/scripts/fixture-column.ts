@@ -40,8 +40,8 @@ const TALKS: Talk[] = [
 	{ name: "smith", author: "Smith", text: "The hinges are done.", days: 47 },
 ];
 
-/** Ages the seeded tasks and writes the conversations. `sql` addresses the fixture's own database. */
-async function seedTalks(database: string): Promise<void> {
+/** Ages the seeded tasks and knights, writes the conversations, and leaves two of them unread. */
+async function seedTalks(database: string, owner: string): Promise<void> {
 	const sql = new SQL(database);
 	try {
 		await sql`
@@ -49,6 +49,8 @@ async function seedTalks(database: string): Promise<void> {
 			FROM (SELECT id, row_number() OVER (ORDER BY created_at DESC) AS place
 				FROM ledger_tasks WHERE status <> 'open') old
 			WHERE old.id = t.id`;
+		// Nothing said before a knight was made belongs to it.
+		await sql`UPDATE agents SET created_at = now() - interval '120 days'`;
 		const write = (
 			room: string,
 			kind: "agent" | "system",
@@ -67,6 +69,15 @@ async function seedTalks(database: string): Promise<void> {
 			}
 			await write(room, "agent", talk, talk.text, talk.days);
 		}
+		for (const [room, seen] of [
+			["app:agent.mason", 1],
+			["app:agent.scout", 1],
+		] as const)
+			await sql`
+				INSERT INTO web_room_reads (principal_id, room, last_read_id)
+				SELECT ${owner}, room, max(id) - ${seen} FROM web_room_messages
+				WHERE room = ${room} GROUP BY room
+				ON CONFLICT (room, principal_id) DO UPDATE SET last_read_id = EXCLUDED.last_read_id`;
 	} finally {
 		await sql.close();
 	}
@@ -92,7 +103,7 @@ export async function seedColumn(
 		createdByName: "Ada",
 		createdTier: "owner",
 	});
-	await seedTalks(database);
+	await seedTalks(database, owner);
 	await startTasks(host, owner);
 }
 

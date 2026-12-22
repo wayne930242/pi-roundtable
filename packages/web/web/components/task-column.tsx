@@ -57,6 +57,9 @@ const heading = (section: Section) =>
 		recent: t("Recent conversations"),
 	})[section];
 
+/** What stands in for the sections before the first answer. */
+const FIRST = [{ head: false, rows: 6 }];
+
 /** The places of rows that may not be read now, or are not here yet. */
 const places = (count: number) =>
 	Array.from({ length: count }, (_, at) => (
@@ -205,7 +208,7 @@ export function TaskColumn(props: Props) {
 	);
 
 	// While access is checked again nothing of the last answer is drawn, only the places of its rows.
-	const shape = useRef([{ head: false, rows: 6 }]);
+	const shape = useRef<{ head: boolean; rows: number }[]>(undefined);
 	if (sections)
 		shape.current = sections.map(({ id, rows }) => ({
 			head: true,
@@ -279,27 +282,31 @@ export function TaskColumn(props: Props) {
 							</div>
 						)}
 						{!sections &&
-							shape.current.map(({ head, rows }, at) => (
+							(shape.current ?? FIRST).map(({ head, rows }, at) => (
 								// biome-ignore lint/suspicious/noArrayIndexKey: the places of the sections that were there
 								<div key={at}>
 									{head && <div className="head-hold" />}
 									{places(rows)}
 								</div>
 							))}
-						<button
-							type="button"
-							className="column-past-row"
-							onClick={() => {
-								setPast({ place });
-								requestAnimationFrame(() => focus(".column-past .task-return"));
-							}}
-						>
-							<span className="row-face">
-								<Icon name="archive" size={20} />
-							</span>
-							<span>{t("Past and archived")}</span>
-							<Icon name="chevron" size={18} />
-						</button>
+						{shape.current && (
+							<button
+								type="button"
+								className="column-past-row"
+								onClick={() => {
+									setPast({ place });
+									requestAnimationFrame(() =>
+										focus(".column-past .task-return"),
+									);
+								}}
+							>
+								<span className="row-face">
+									<Icon name="archive" size={20} />
+								</span>
+								<span>{t("Past and archived")}</span>
+								<Icon name="chevron" size={18} />
+							</button>
+						)}
 					</div>
 					{query && paged("found")}
 				</div>

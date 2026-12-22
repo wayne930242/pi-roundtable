@@ -7,8 +7,10 @@ import { plural, translate as t } from "../lib/messages.ts";
 import { usePane } from "../lib/pane.ts";
 import { useReadReporting } from "../lib/read-reporting.ts";
 import { hrefFor, navigate } from "../lib/router.ts";
+import { taskDirectory } from "../lib/task-board-model.ts";
 import type { TaskGrant } from "../lib/task-board-reads.ts";
 import { openTeamSheet } from "../lib/team-sheet.ts";
+import { useHandoff } from "../lib/work-handoff.ts";
 import { useWorkHistory } from "../lib/work-history.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import {
@@ -110,7 +112,8 @@ export function WorkDetail({
 		send,
 	} = useWorkHistory(grant, link);
 	// Another shell counts nothing unread beside this page, so only a kept one reports it.
-	const reports = !!usePane() && page && "current" in page && page.current;
+	const steady = !!usePane();
+	const reports = steady && page && "current" in page && page.current;
 	const [menu, setMenu] = useState(false);
 	const [raw, setRaw] = useState(false);
 	const { kind, room, generation, segment } = link;
@@ -122,6 +125,13 @@ export function WorkDetail({
 	const live = page && "current" in page ? page : undefined;
 	const title =
 		live?.displayName || board?.titles.get(segmentKey(link)) || t("Archived");
+	// The column beside this page draws the knight's own character.
+	const book = useHandoff();
+	const name = live?.name ?? title;
+	const spec =
+		steady && book
+			? taskDirectory(book).find((rule) => rule.name === name)?.character
+			: undefined;
 	const schedules = page ? schedulesOf(page) : [];
 	const hint = t("Continue “{title}”…", { title });
 	const status =
@@ -189,10 +199,7 @@ export function WorkDetail({
 					{reports && <Reading room={link.room} scroller={root} />}
 					<div ref={root} className="task-content">
 						<div className="task-heading">
-							<TaskPortrait
-								agent={{ name: live?.name ?? title }}
-								size={phone ? 36 : 64}
-							/>
+							<TaskPortrait agent={{ name, spec }} size={phone ? 36 : 64} />
 							<div>
 								{!phone && <h2>{title}</h2>}
 								<span>
