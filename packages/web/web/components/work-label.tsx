@@ -1,6 +1,6 @@
 import type { StandingRequestView, WorkSchedule } from "../../src/api-types.ts";
 import { useConfig } from "../lib/config.ts";
-import { clock, dayKey, dayLabel, today, when } from "../lib/format.ts";
+import { stamp, when } from "../lib/format.ts";
 import { listPreview } from "../lib/list-preview.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 import { stateLabel } from "../lib/task-view.ts";
@@ -155,10 +155,7 @@ export function rowLabel(
 							: live.helper
 								? t("Temp knight")
 								: t("Conversation");
-	const date =
-		dayKey(row.at, zone) === today(zone)
-			? clock(row.at, zone)
-			: dayLabel(row.at, Date.now(), zone);
+	const date = stamp(row.at, zone);
 	const note = [
 		live?.folder?.name,
 		live?.hidden && t("Hidden"),

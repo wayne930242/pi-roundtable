@@ -10,6 +10,7 @@ import { standingReview } from "../components/standing-proposal.tsx";
 import { Loading } from "../components/states.tsx";
 import { SwitcherDrawer, useSwitcher } from "../components/switcher.tsx";
 import { TaskActions } from "../components/task-actions.tsx";
+import { boardPlace, TaskColumn } from "../components/task-column.tsx";
 import { TaskRuleSheet } from "../components/task-rule-sheet.tsx";
 import { WorkDetail } from "../components/work-detail.tsx";
 import { WorkIndex } from "../components/work-index.tsx";
@@ -17,6 +18,7 @@ import { NewTask } from "../components/work-new.tsx";
 import { WorkRail } from "../components/work-rail.tsx";
 import { useSelector } from "../lib/app-store.ts";
 import { campaignLink } from "../lib/campaign-link.ts";
+import { openListing } from "../lib/column-pages.ts";
 import { useConfig } from "../lib/config.ts";
 import { installStyle } from "../lib/lazy-style.ts";
 import { useMedia } from "../lib/media.ts";
@@ -55,6 +57,8 @@ interface BoardProps {
 		open: boolean;
 		/** The room that is open beside the list. */
 		room: string | undefined;
+		/** Names the page the address shows. */
+		place: string;
 		/** A new task's form stands in the detail's place. */
 		forming(open: boolean): void;
 	};
@@ -103,9 +107,10 @@ function OwnerBoard({
 				: (visit?.routeKey ?? routeKey),
 		!!rail,
 		campaign,
+		steady && openListing,
 	);
 	const { book, task, history, selection, denied, grant, cause } = data;
-	const pages = useWorkPages(data);
+	const pages = useWorkPages(data, !!steady);
 	const supported = useTaskReturn(
 		data,
 		campaign,
@@ -223,7 +228,20 @@ function OwnerBoard({
 		);
 	}
 	const error = data.failed ? t("Could not load tasks.") : writes.error;
-	const index = book && (
+	const selected = segment
+		? segmentKey(segment)
+		: task
+			? `task:${task.id}`
+			: undefined;
+	const create = () => {
+		if (!rail && steady?.open !== false)
+			return go(() => action({ kind: "blank" }));
+		go(() => {
+			if (memory) memory.board.create = true;
+			navigate("tasks");
+		});
+	};
+	const index = book && !steady && (
 		<WorkIndex
 			pages={pages}
 			leave={go}
@@ -236,17 +254,8 @@ function OwnerBoard({
 				writes.busy,
 			).map((task) => taskView(task, "manager"))}
 			phone={phone}
-			steady={!!steady}
-			currentRoom={rail?.current ?? steady?.room}
-			selected={
-				steady?.open === false
-					? ""
-					: segment
-						? segmentKey(segment)
-						: task
-							? `task:${task.id}`
-							: steady && ""
-			}
+			currentRoom={rail?.current}
+			selected={selected}
 			mainLabel={mainLabel}
 			open={open}
 			home={home}
@@ -254,14 +263,7 @@ function OwnerBoard({
 				pages.refresh();
 				data.refresh();
 			}}
-			create={() => {
-				if (!rail && steady?.open !== false)
-					return go(() => action({ kind: "blank" }));
-				go(() => {
-					if (memory) memory.board.create = true;
-					navigate("tasks");
-				});
-			}}
+			create={create}
 		/>
 	);
 	if (rail)
@@ -307,6 +309,7 @@ function OwnerBoard({
 			config.timeZone,
 			writes.busy,
 			history,
+			!!steady,
 		);
 	const supportsStanding = !!book?.standing;
 	const common = task && { task, grant, cause, action, supportsStanding };
@@ -393,7 +396,7 @@ function OwnerBoard({
 					) : (
 						<HandoffContext.Provider value={handoff}>
 							<TaskWorkspace
-								index={steady ? undefined : index}
+								index={index || undefined}
 								alone={!!steady}
 								tabs={overview && <OverviewTabs {...overview} />}
 								closedFooter={closed && <ClosedChoice {...closed} />}
@@ -472,16 +475,16 @@ function OwnerBoard({
 			phone={phone}
 			list={
 				<>
-					<WorkRail
-						phone={phone}
-						error={error}
-						refresh={data.refresh}
-						leave={go}
-						steady
-					>
-						{/* What another connection was allowed to read is not this one's until it is asked. */}
-						{!data.checking && index}
-					</WorkRail>
+					<TaskColumn
+						data={data}
+						running={writes.busy}
+						place={steady.open ? boardPlace(routeKey) : steady.place}
+						selected={steady.open ? selected : undefined}
+						room={steady.room}
+						open={open}
+						create={create}
+						retry={data.refresh}
+					/>
 					{handoff && (
 						<HandoffContext.Provider value={handoff}>
 							{overlay && chooser}

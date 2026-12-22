@@ -24,6 +24,7 @@ export function useConsoleKeys(
 					const input = onScreen(".work-index input");
 					if (input) return input.focus();
 					work.memory.board.search = true;
+					work.memory.board.changed.emit();
 					return navigate("tasks");
 				}
 				toggle.current();

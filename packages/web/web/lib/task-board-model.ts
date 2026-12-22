@@ -8,7 +8,7 @@ import type {
 	TaskSummaryView,
 	TasksView,
 } from "../../src/api-types.ts";
-import { clock, dayKey, dayLabel, today, when } from "./format.ts";
+import { stamp, when } from "./format.ts";
 import { listPreview } from "./list-preview.ts";
 import { translate as t } from "./messages.ts";
 import { matchesTarget, targetKey, targetOf } from "./task-view.ts";
@@ -154,13 +154,18 @@ function state(
 	}
 }
 
+/** Who a task that has not started is for. The steady shell calls them what every other place does. */
+export const assigned = (name: string, knight: boolean) =>
+	knight ? t("Knight: {name}", { name }) : t("Rule: {name}", { name });
+
 function eventText(
 	{ change }: TaskEventView,
 	rules: Map<string, TaskRuleView>,
+	knights: boolean,
 ) {
 	const rule = (agent: string | null) =>
 		agent
-			? t("Rule: {name}", { name: rules.get(agent)?.displayName || agent })
+			? assigned(rules.get(agent)?.displayName || agent, knights)
 			: t("Unassigned");
 	switch (change.kind) {
 		case "create":
@@ -221,6 +226,8 @@ export function workspaceTasks(
 	timeZone: string,
 	running: ReadonlySet<string>,
 	history?: TaskHistory,
+	/** Its events say "knight", not "rule". */
+	knights = false,
 ): WorkspaceTask[] {
 	const byName = new Map(taskDirectory(book).map((rule) => [rule.name, rule]));
 	const byId = new Map(cards.map((card) => [card.conversationId, card]));
@@ -228,7 +235,6 @@ export function workspaceTasks(
 		name: byName.get(name)?.displayName || name,
 		spec: byName.get(name)?.character,
 	});
-	const day = today(timeZone);
 	return book.tasks.map((task) => {
 		const conversations = task.sessions
 			.map((session, index): TaskConversation => {
@@ -291,10 +297,7 @@ export function workspaceTasks(
 			progress: task.progress,
 			source: task.work?.source,
 			work: task.work,
-			updated:
-				dayKey(task.updatedAt, timeZone) === day
-					? clock(task.updatedAt, timeZone)
-					: dayLabel(task.updatedAt, Date.now(), timeZone),
+			updated: stamp(task.updatedAt, timeZone),
 			assignee: task.assignee ? agent(task.assignee) : null,
 			fixedAssignee: fixedAssignee(book, task.assignee),
 			conversations,
@@ -304,7 +307,7 @@ export function workspaceTasks(
 							version: event.version,
 							at: when(event.at, timeZone),
 							by: event.agent ? agent(event.agent).name : t("You"),
-							text: eventText(event, byName),
+							text: eventText(event, byName, knights),
 						}))
 					: undefined,
 		};

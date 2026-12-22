@@ -423,6 +423,7 @@ export function SteadyShell(
 												detail: shown(BOARD),
 												open: boardOpen,
 												room: route.pane === "room" ? route.key : undefined,
+												place: page ?? "",
 												forming: setForming,
 											}}
 										/>

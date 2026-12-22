@@ -399,7 +399,7 @@ export function recoveryCases(fixture: () => BoardFixture) {
 		setBook([]);
 		await boot();
 		setRead((url) => {
-			if (url === "api/tasks?previews=1&limit=25")
+			if (url === "api/tasks?previews=1&limit=100&status=open")
 				return ++lists === 1 ? stale.promise : fresh.promise;
 		});
 		setPost(() => {

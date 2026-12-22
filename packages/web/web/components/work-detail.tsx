@@ -1,9 +1,11 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { MAX_MESSAGE_CHARS, type RoomMessage } from "../../src/api-types.ts";
 import { useConfig } from "../lib/config.ts";
 import { when } from "../lib/format.ts";
 import { composingKey } from "../lib/ime.ts";
 import { plural, translate as t } from "../lib/messages.ts";
+import { usePane } from "../lib/pane.ts";
+import { useReadReporting } from "../lib/read-reporting.ts";
 import { hrefFor, navigate } from "../lib/router.ts";
 import type { TaskGrant } from "../lib/task-board-reads.ts";
 import { openTeamSheet } from "../lib/team-sheet.ts";
@@ -74,6 +76,15 @@ function Message({
 	);
 }
 
+/** Tells the host how far the person has read, for as long as the room's newest part is on show. */
+function Reading(props: {
+	room: string;
+	scroller: RefObject<HTMLElement | null>;
+}) {
+	useReadReporting(props.room, props.scroller);
+	return null;
+}
+
 export function WorkDetail({
 	grant,
 	link,
@@ -98,6 +109,8 @@ export function WorkDetail({
 		edit,
 		send,
 	} = useWorkHistory(grant, link);
+	// Another shell counts nothing unread beside this page, so only a kept one reports it.
+	const reports = !!usePane() && page && "current" in page && page.current;
 	const [menu, setMenu] = useState(false);
 	const [raw, setRaw] = useState(false);
 	const { kind, room, generation, segment } = link;
@@ -173,6 +186,7 @@ export function WorkDetail({
 			{!page && !error && !denied && <p role="status">{t("Loading…")}</p>}
 			{page && (
 				<>
+					{reports && <Reading room={link.room} scroller={root} />}
 					<div ref={root} className="task-content">
 						<div className="task-heading">
 							<TaskPortrait

@@ -196,7 +196,7 @@ async function boot(path: string, hash = false, width = 390) {
 			reads.push(url);
 			if (url === "api/tasks?previews=1")
 				return Response.json({ tasks: [book], rules: [writer] });
-			if (url.startsWith("api/tasks?previews=1&limit=25"))
+			if (/^api\/tasks\?previews=1&limit=(25|100&status=open)/.test(url))
 				return Response.json(
 					nextPage && !url.includes("cursor=")
 						? { tasks: [], rules: [writer], more: true, cursor: "next" }

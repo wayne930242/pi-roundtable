@@ -7,6 +7,8 @@ import {
 } from "react";
 import { ConfigContext } from "../lib/config.ts";
 import { plural, translate as t } from "../lib/messages.ts";
+import { usePane } from "../lib/pane.ts";
+import { assigned } from "../lib/task-board-model.ts";
 import {
 	canStart,
 	conversationCount,
@@ -166,14 +168,11 @@ function TaskMessages({
 	);
 }
 
-function heading(view: TaskView, quick: boolean) {
+function heading(view: TaskView, quick: boolean, steady: boolean) {
 	const { task, current, state, group } = view;
 	const name = task.assignee?.name;
 	return [
-		name &&
-			(view.invoked
-				? t("Knight: {name}", { name })
-				: t("Rule: {name}", { name })),
+		name && assigned(name, view.invoked || steady),
 		group === "deferred" && (!quick || !view.invoked) && groupLabel(group),
 		current.length > 0 && conversationCount(current.length),
 		state === "paused" && current.length > 1
@@ -206,6 +205,7 @@ export function TaskDetail(props: DetailProps) {
 	const context = useHandoff();
 	const legacy = useContext(ConfigContext)?.app?.legacyNavigation;
 	const quick = !!context && !legacy;
+	const steady = !!usePane();
 	const [raw, setRaw] = useState(false);
 	if (!view)
 		return (
@@ -354,7 +354,7 @@ export function TaskDetail(props: DetailProps) {
 					<TaskPortrait agent={task.assignee} size={phone ? 44 : 64} />
 					<div>
 						<h2>{view.title}</h2>
-						<span>{heading(view, quick)}</span>
+						<span>{heading(view, quick, steady)}</span>
 					</div>
 					{quick && viewer === "manager" && (
 						<div className="task-next">

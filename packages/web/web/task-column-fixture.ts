@@ -197,7 +197,9 @@ export function answering(board: Board): Answer {
 			return paged("entries", (board.receivers ?? []) as { at?: string }[]);
 		if (path === "api/archive/history")
 			return paged("entries", board.archive ?? []);
-		const task = board.tasks?.find((one) => path === `api/tasks/${one.id}`);
+		const task = board.tasks?.find(
+			(one) => path === `api/tasks/${encodeURIComponent(one.id)}`,
+		);
 		return task && { ...task, history: [] };
 	};
 }

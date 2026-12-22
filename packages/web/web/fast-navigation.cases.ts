@@ -378,9 +378,11 @@ export function fastNavCases(fixture: () => WorkFixture) {
 			expect(row.querySelector("[aria-current]")?.textContent).toContain(
 				guide.displayName,
 			);
-			expect(find(".task-index")?.textContent).not.toContain(
-				source.displayName,
-			);
+			// The column beside them lists the other conversations, and never an entry.
+			const column = find(".task-index")?.textContent;
+			expect(column).toContain(source.displayName);
+			for (const { displayName } of entries)
+				expect(column).not.toContain(displayName);
 			if (count <= 3) {
 				expect(!!find(".work-overflow")).toBe(false);
 				await page.click(row.querySelector("button:last-child"));

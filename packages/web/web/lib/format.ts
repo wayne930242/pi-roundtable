@@ -116,6 +116,12 @@ export function dayLabel(iso: string, now: number, timeZone: string): string {
 	}).format(new Date(iso));
 }
 
+/** When a row of a list last moved: the time of day for today, else the day. */
+export const stamp = (iso: string, timeZone: string): string =>
+	dayKey(iso, timeZone) === today(timeZone)
+		? clock(iso, timeZone)
+		: dayLabel(iso, Date.now(), timeZone);
+
 /** The calendar day of a time in the host's zone, to tell whether two messages share one. */
 export function dayKey(iso: string, timeZone: string): string {
 	return new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date(iso));

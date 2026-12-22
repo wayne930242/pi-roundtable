@@ -233,6 +233,8 @@ export function useTaskBook(
 	routeKey: string | undefined,
 	rail = false,
 	campaign?: CampaignLink,
+	/** The list it reads. One of the open tasks alone does not hold every task a link can name. */
+	path = listing,
 ) {
 	const { grant, denied } = useGrant(owner);
 	const board = useWorkVisit()?.memory.board;
@@ -283,9 +285,9 @@ export function useTaskBook(
 			at: writes.current,
 			revocations: board?.revocations,
 			observe: begin(board?.revocations),
-			value: await grant.access<TasksView>(listing, signal),
+			value: await grant.access<TasksView>(path, signal),
 		}),
-		[grant, board, begin],
+		[grant, board, begin, path],
 	);
 	const receive = useCallback(
 		({ at, value, revocations, observe }: Awaited<ReturnType<typeof list>>) => {
@@ -312,8 +314,11 @@ export function useTaskBook(
 		: (first?.taskId ?? (routeKey && board?.bindings.get(routeKey)));
 	// Old bookmarks identify a conversation, not a page. Finish one walk under
 	// this grant; a miss or failure can then try the newest first page once.
+	const partial = path !== listing;
 	const key =
-		!denied && !id && current?.more && current.cursor ? routeKey : undefined;
+		!denied && !id && current && (partial || (current.more && current.cursor))
+			? routeKey
+			: undefined;
 	const latest = useRef(current);
 	useLayoutEffect(() => {
 		latest.current = current;
@@ -329,20 +334,28 @@ export function useTaskBook(
 		let ownerId: string | undefined;
 		return async (signal: AbortSignal) => {
 			const seen = new Set<string>();
-			let next = latest.current?.cursor;
-			while (next && !ownerId) {
-				if (seen.has(next)) throw new ApiFailure(t("Task unavailable."));
-				seen.add(next);
+			const read = async (cursor?: string) => {
+				if (cursor) {
+					if (seen.has(cursor)) throw new ApiFailure(t("Task unavailable."));
+					seen.add(cursor);
+				}
 				const page: TasksView = await grant.access(
-					`${listing}&cursor=${encodeURIComponent(next)}`,
+					listing + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""),
 					signal,
 				);
 				ownerId = selectTask(page.tasks, key)?.taskId;
-				next = page.more ? page.cursor : undefined;
-			}
+				return page.more ? page.cursor : undefined;
+			};
+			// The newest first page was already searched, unless it was one of another list.
+			let next = partial
+				? ownerId
+					? undefined
+					: await read()
+				: latest.current?.cursor;
+			while (next && !ownerId) next = await read(next);
 			return { key, grant, id: ownerId };
 		};
-	}, [key, grant]);
+	}, [key, grant, partial]);
 	const locateFailed = useRead(grant, current ?? cause, locate, setResolved);
 	const selectedId =
 		id ??
