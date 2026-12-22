@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useContext, useState, useSyncExternalStore } from "react";
 import { composingKey } from "../lib/ime.ts";
 import { translate as t } from "../lib/messages.ts";
 import { targetKey, targetOf } from "../lib/task-view.ts";
@@ -15,6 +15,7 @@ import {
 } from "../lib/work-return.ts";
 import { TextArea } from "./fields.tsx";
 import { Icon } from "./icons.tsx";
+import { SendNote, SendNotes } from "./send-note.tsx";
 
 /** Keep pending sends here, above both panes: switching or navigating back doesn't cancel an acknowledgement. */
 export function useTaskDrafts(
@@ -173,6 +174,9 @@ export function TaskComposer({
 	draft: ReturnType<typeof useTaskDrafts>;
 }) {
 	const { subscribe, read, edit, send } = draft(chat, reopen);
+	const tell = useContext(SendNotes);
+	const lock =
+		"conversationId" in chat ? targetKey(chat) : `prepare:${chat.taskId}`;
 	const { text, status } = useSyncExternalStore(subscribe, read, read) ?? {
 		text: "",
 		status: "editing",
@@ -187,11 +191,7 @@ export function TaskComposer({
 	return (
 		<footer className="task-footer">
 			{status === "failed" ? (
-				<p role="alert">
-					{t(
-						"Check the conversation before trying again. If the message was not sent, you can use this draft.",
-					)}
-				</p>
+				<SendNote lock={lock} />
 			) : campaignNumber ? (
 				<p>
 					<Icon name="conversations" size={17} />
@@ -224,7 +224,10 @@ export function TaskComposer({
 					aria-label={label}
 					placeholder={label}
 					readOnly={status === "sending" || disabled}
-					onChange={(event) => edit(event.currentTarget.value)}
+					onChange={(event) => {
+						if (status === "failed") tell?.(undefined, lock);
+						edit(event.currentTarget.value);
+					}}
 					onKeyDown={(event) => {
 						if (
 							event.key !== "Enter" ||

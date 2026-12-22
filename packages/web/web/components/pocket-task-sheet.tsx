@@ -76,12 +76,15 @@ export function PocketTaskSheet({
 				label: t("See the task"),
 				run: () => navigate("tasks", `task:${task.id}`),
 			};
-			const idle = () =>
+			let told = false;
+			const idle = () => {
+				told = true;
 				toast(
 					t("The knight could not start. Open the task to try again."),
 					"danger",
 					see,
 				);
+			};
 			const begun =
 				!start ||
 				(task.assignee === knight &&
@@ -100,6 +103,7 @@ export function PocketTaskSheet({
 					paper?.current ?? onScreen(`[data-note="${id}"] .pocket-card`),
 					[...host][0]?.toUpperCase() ?? "✓",
 					() =>
+						!told &&
 						toast(
 							start && name
 								? t("Handed to {name}", { name })

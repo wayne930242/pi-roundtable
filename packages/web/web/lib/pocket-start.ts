@@ -5,6 +5,7 @@ import type {
 	TaskTurnView,
 } from "../../src/api-types.ts";
 import { taskRequest, turnedAway } from "./api.ts";
+import { store } from "./app-store.ts";
 import { translate as t } from "./messages.ts";
 import { chatPath, prepared, taskPath } from "./task-board-model.ts";
 
@@ -37,13 +38,32 @@ export async function startTask(
 		assignmentVersion: next.assignmentVersion,
 		requestId: crypto.randomUUID(),
 	}).catch(async (failure) => {
-		// A turn can outlast a proxy, or the phone's connection: its conversation tells whether it began.
-		const read = turnedAway(failure)
-			? undefined
-			: await taskRequest<TaskHistoryView>(
-					owner,
-					`${chatPath(receipt.session)}/history?limit=25&latest=1`,
-				).catch(() => undefined);
-		if (!read?.messages.some(({ role }) => role === "handoff")) failed();
+		if (!(await begun(owner, receipt, failure, wait)) && signedIn(owner))
+			failed();
 	});
+}
+
+const signedIn = (owner: string) => store.getState().principal?.id === owner;
+
+/** A turn can outlast a proxy, or the phone's connection: its conversation tells whether it began. */
+async function begun(
+	owner: string,
+	{ session }: TaskSessionReceipt,
+	failure: unknown,
+	wait: number,
+): Promise<boolean> {
+	if (turnedAway(failure)) return false;
+	// A phone that wakes is not back on the network at once.
+	for (let left = 3; left > 0 && signedIn(owner); left--) {
+		try {
+			const { messages } = await taskRequest<TaskHistoryView>(
+				owner,
+				`${chatPath(session)}/history?limit=25&latest=1`,
+			);
+			return messages.some(({ role }) => role === "handoff");
+		} catch {
+			if (left > 1) await new Promise((done) => setTimeout(done, wait));
+		}
+	}
+	return false;
 }

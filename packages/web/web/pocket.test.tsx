@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { PocketNote } from "../src/api-types.ts";
-import { ZH_TW } from "../src/i18n/zh-tw.ts";
 import { previewRows } from "../src/pocket/preview.ts";
 import { store } from "./lib/app-store.ts";
 import { frameListeners } from "./lib/frame-taps.ts";
@@ -590,7 +589,10 @@ for (const how of [
 		const told = { kept: "Kept with", started: "Handed to", made: "could not" };
 		await f.shown(".toast", told[how.split(" ")[0] as keyof typeof told]);
 		if (turned) await f.page.act(() => Bun.sleep(900));
-		expect(document.querySelectorAll(".toast")).toHaveLength(1);
+		// What was said last; notices of the tests before can still be there.
+		expect(
+			[...document.querySelectorAll(".toast")].at(-1)?.textContent,
+		).toContain(told[how.split(" ")[0] as keyof typeof told]);
 		const sent = server.writes().find((call) => call.path.endsWith("/task"));
 		expect(sent?.body).toMatchObject({
 			title: "Weekly letter",
