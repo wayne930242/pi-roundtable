@@ -401,6 +401,13 @@ Set `appearance.legacyNavigation: true` to start at the configured list instead.
 The list links to the board, and existing task and conversation links still work.
 A direct Files bookmark returns to the configured list, while Files opened from the board returns to the board.
 
+Set `appearance.pocket: true` to give each owner a private notebook in the task workspace with legacy navigation off.
+The notebook is separate from the memory notes that knights use.
+Creating a task from a note sends only the task title and optional assignee to the ledger, never the note body, and starts no turn.
+Creating a note from a task leaves the note blank and links it to the task.
+The note shows the task's current status only while the owner can read the task.
+Archiving or restoring one does not change the other.
+
 **New task** offers two ways to begin.
 Choose a knight under **Start a conversation** and send the first message, or use **Write a handoff first** to save a draft without starting a turn.
 Assigning a knight does not dispatch the task.
@@ -825,6 +832,7 @@ Every option is checked when the plugin is created, so a bad setting stops the h
 | `uploads` | `{ keepDays: 30 }` | `uploads.keepDays`: how many days a stored file of the app's agent rooms is kept, a whole number from 1 to 3650. A host kind's own `retention.fileDays` decides for its rooms. |
 | `push` | on, with an `https` origin | Web Push; its keys are in the table below, and [Notifications](#notifications) describes the whole. |
 | `icons` | the package's own | `{ dir }`: a directory of the five install icons, see [Install on a device](#install-on-a-device). |
+| `appearance.pocket` | `false` | Enable private Markdown notes for each owner in the [task workspace](#the-task-board) with legacy navigation off. Titles can use up to 512 UTF-8 bytes and bodies up to 64 KiB. |
 | `appearance.legacyNavigation` | `false` | On a host with the [task workspace](#the-task-board), show the configured room or chat list at the app root instead of opening the coordinator's chat. The list links to the task board. |
 | `appearance` | `{ look: "modern", home: "rooms", openCoordinator: false }` | `appearance.look` sets the default look and manifest splash colors (`modern` or `camelot`); the owner can switch looks in the app. `appearance.home` chooses the `rooms` or `chats` list. With `appearance.openCoordinator` on, the app root opens the coordinator’s chat if listed, otherwise the chosen list (see [The chat home](#the-chat-home)). |
 | `title` | `Roundtable` | The page's heading, `<title>` (set in the served HTML, so a tab and a search result have it before the script runs), `og:title` and the installed app's name. |
@@ -1036,6 +1044,8 @@ Reading neither restores an agent nor marks messages as read, and files keep the
 ## App protocol
 
 The `rooms` pane's page and any client of your own talk to the host in this protocol. A page opens one WebSocket at `<mount>/api/socket` with the subprotocol `roundtable.app.v1`. The upgrade passes the same authenticator as every request and must come from the console's own origin; the socket closes with `4401` when the credential lapses.
+When `config.app.pocket` is true, offer `roundtable.pocket.v1` alongside `roundtable.app.v1` to receive `{ type: "pocket", ids: string[] }` when notes or linked tasks change.
+The server still selects `roundtable.app.v1` and sends no notebook frames to older clients.
 
 - Page to server: `hello {visible, focus?}`, `visibility`, `focus {room?}`, `send {id, room, text, uploads?}`, `stop {room}`, `approval {prompt, approved}`, `answer {prompt, answer}`, `answers {prompt, answers, note?}`, `cancel {prompt}`; for a host room also `subscribe {room}`, `unsubscribe {room}`, `act {id, room, action, card?, input?}` and `read {room, upTo}`.
 - Server to page: `ready {protocol, principal, name, uploads: {perMessage, maxBytes}}` (then every open card), `accepted`, `refused {id?, prompt?, code}` (`id` names a refused `send`, `prompt` a refused answer to a card), `message`, `progress` (only for the focused room), `activity {room, typing, stoppable, phase?, agent?, outcome?}` (`phase` is `working` during a tool call and `thinking` otherwise; `agent` names the member speaking in a group round; `outcome` is `done` or `failed` and comes only on the frame where `typing` turns false), `presence {agents: {<name>: {busy}}}` (after `ready` and when it changes; `busy` includes work in Discord channels), `edited` (a stored message changed its text, such as a thread's start line once the thread exists), `prompt`, `prompt_closed {prompt, outcome, note?, by?, answer?, closedAt?}`, `mode`, `auto_approved`, `changed`.
