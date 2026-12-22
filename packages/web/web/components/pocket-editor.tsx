@@ -8,6 +8,7 @@ import {
 	useState,
 } from "react";
 import { BLOCK_HINT } from "../lib/block-hint.ts";
+import { composingKey } from "../lib/ime.ts";
 import { translate as t } from "../lib/messages.ts";
 import { useInView } from "../lib/pane.ts";
 import { PAPERS, paperName, putAway, save } from "../lib/pocket-actions.ts";
@@ -313,7 +314,7 @@ function Title({
 					composing.end(() => typed(currentTarget))
 				}
 				onKeyDown={(event) => {
-					if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+					if (event.key !== "Enter" || composingKey(event.nativeEvent)) return;
 					event.preventDefault();
 					done();
 				}}

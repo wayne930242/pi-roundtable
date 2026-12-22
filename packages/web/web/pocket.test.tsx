@@ -306,6 +306,10 @@ test("a paper opens to be written in, saves by itself, and says where it stands"
 		".pocket-title textarea",
 	)) as HTMLTextAreaElement;
 	expect(title.value).toBe("Trip");
+	// The Enter that commits a composed word stays in the title, as Safari reports it too.
+	await f.page.act(() => title.focus());
+	await key(title, "Enter", { keyCode: 229 });
+	expect(document.activeElement).toBe(title);
 	expect(fields()).toEqual(["Pack\nLeave"]);
 	const { promise, resolve } = Promise.withResolvers<void>();
 	server.hold = promise;
@@ -525,8 +529,10 @@ test("the editor pins, colours and archives, and a search finds a paper the wall
 	await f.shown(".toast button", "Undo");
 });
 
-for (const start of [false, true]) {
-	test(`a paper becomes a task that is ${start ? "started" : "kept for later"}, and shows it`, async () => {
+for (const how of ["kept for later", "started", "made but not started"]) {
+	test(`a paper becomes a task that is ${how}, and shows it`, async () => {
+		const start = how !== "kept for later";
+		const refused = how === "made but not started";
 		const made: { path: string; body: unknown }[] = [];
 		const id = uuid(900);
 		const session = {
@@ -543,6 +549,7 @@ for (const start of [false, true]) {
 				if (init?.method !== "POST")
 					return { ...task, id, title: "Weekly letter", sessions: [] };
 				made.push({ path, body: JSON.parse(String(init.body)) });
+				if (refused) return Response.json({ error: "Busy" }, { status: 503 });
 				return path.endsWith("/sessions")
 					? { version: 2, session }
 					: { version: 2, session, status: "answered" };
@@ -570,7 +577,10 @@ for (const start of [false, true]) {
 		await f.page.click(
 			await button("dialog[open]", start ? "Start" : "Keep for later"),
 		);
-		await f.shown(".toast button", "See the task");
+		// The task is there either way: a second press here could only start it for the wrong knight.
+		await until(() => !document.querySelector("dialog[open]"), "sheet closed");
+		const told = { kept: "Kept with", started: "Handed to", made: "could not" };
+		await f.shown(".toast", told[how.split(" ")[0] as keyof typeof told]);
 		const sent = server.writes().find((call) => call.path.endsWith("/task"));
 		expect(sent?.body).toMatchObject({
 			title: "Weekly letter",
@@ -578,9 +588,10 @@ for (const start of [false, true]) {
 			description: "Always one picture",
 		});
 		expect(made.map((one) => one.path)).toEqual(
-			start
-				? [`api/tasks/${id}/sessions`, `api/tasks/${id}/sessions/new-one/start`]
-				: [],
+			[
+				`api/tasks/${id}/sessions`,
+				`api/tasks/${id}/sessions/new-one/start`,
+			].slice(0, refused ? 1 : start ? 2 : 0),
 		);
 		expect(note(1)?.body).toBe("Always one picture");
 		await f.shown(".pocket-editor .pocket-chip");
