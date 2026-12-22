@@ -1,30 +1,26 @@
 import { lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
 import type { NavItem } from "../app-chrome.tsx";
-import { PageCharacter } from "../components/character.tsx";
 import { Composer } from "../components/composer.tsx";
-import { HeaderPicture } from "../components/header-picture.tsx";
 import { Icon } from "../components/icons.tsx";
 import { ModeBanner } from "../components/mode-banner.tsx";
 import { RoomChat } from "../components/room-chat.tsx";
+import { RoomLead } from "../components/room-lead.tsx";
 import { Empty, Loading } from "../components/states.tsx";
 import { RoomSwitcher, useSwitcher } from "../components/switcher.tsx";
 import { WaitingButton } from "../components/waiting-button.tsx";
 import { useEntryWebhook } from "../components/webhook-button.tsx";
 import { WorkLinks } from "../components/work-menu.tsx";
-import { openAgentSheet } from "../lib/agent-sheet.ts";
-import { api } from "../lib/api.ts";
-import { store, useSelector } from "../lib/app-store.ts";
-import { useAccentStyle, useRoomState } from "../lib/characters.ts";
+import { useSelector } from "../lib/app-store.ts";
+import { useAccentStyle } from "../lib/characters.ts";
 import { useConfig } from "../lib/config.ts";
-import { keepDraft } from "../lib/drafts.ts";
 import { chatsHome } from "../lib/home-mode.ts";
 import { useMedia } from "../lib/media.ts";
 import { withoutLeadingAiMention } from "../lib/mention.ts";
 import { translate as t } from "../lib/messages.ts";
 import { installPrimaryStyle } from "../lib/primary-style.ts";
+import { useRoomAccess } from "../lib/room-access.ts";
 import { useRoomCommands } from "../lib/room-commands.ts";
 import { askRoomConfirm } from "../lib/room-confirm.ts";
-import { beginRoomListing } from "../lib/rooms-sync.ts";
 import { hrefFor, navigate } from "../lib/router.ts";
 import { useConnection } from "../lib/socket.ts";
 import { PrimaryStatus } from "../lib/task-status.ts";
@@ -71,11 +67,9 @@ export function RoomPage({
 	const tasks = useContext(PrimaryStatus);
 	if (primary) installPrimaryStyle();
 	const room = useSelector((state) => state.rooms[roomKey]);
-	const listed = useSelector((state) => state.listed);
 	const open = useSelector((state) => state.connection === "open");
 	const limits = useSelector((state) => state.limits);
 	const rooms = useSelector((state) => state.rooms);
-	const state = useRoomState(roomKey);
 	const view = room?.view;
 	const commands = useRoomCommands(
 		roomKey,
@@ -113,62 +107,9 @@ export function RoomPage({
 		return () => connection.focus(undefined);
 	}, [connection, roomKey]);
 
-	// A thread's link can arrive before the room list does; ask for the list once before giving up.
-	const connects = useSelector((state) => state.connects);
-	const [checked, setChecked] = useState<number>();
-	const rechecked = checked === connects;
 	const visit = useWorkVisit();
 	const work = !!visit;
-	const inList = useSelector((state) => state.order.includes(roomKey), roomKey);
-	const [direct, setDirect] = useState<number>();
-	const unknown = listed && (!view || (work && !inList && direct !== connects));
-	useEffect(() => {
-		if (!unknown || rechecked) return;
-		let current = true;
-		const accept = beginRoomListing(connects);
-		const recheck = async () => {
-			try {
-				const listing = await api.rooms();
-				if (!current || store.getState().connects !== connects) return;
-				if (accept())
-					store.dispatch({
-						type: "rooms_loaded",
-						rooms: listing.rooms,
-						pins: listing.pins,
-						hidden: chatsHome() ? listing.hidden : [],
-						folders: listing.folders,
-					});
-				// A thread dismissed from the list is not in it and still opens by its address.
-				if (
-					work
-						? !store.getState().order.includes(roomKey)
-						: !store.getState().rooms[roomKey]?.view
-				) {
-					const { room: view } = await api.room(roomKey);
-					const state = store.getState();
-					if (
-						current &&
-						state.connects === connects &&
-						view.key === roomKey &&
-						(work
-							? !state.order.includes(roomKey)
-							: !state.rooms[roomKey]?.view)
-					) {
-						store.dispatch({ type: "room_viewed", view });
-						setDirect(connects);
-					}
-				}
-			} catch {
-				if (work && current && store.getState().connects === connects)
-					keepDraft(roomKey, "");
-			}
-			if (current) setChecked(connects);
-		};
-		recheck();
-		return () => {
-			current = false;
-		};
-	}, [unknown, rechecked, roomKey, connects, work]);
+	const { connects, unknown, rechecked, listed } = useRoomAccess(roomKey);
 
 	const back = hrefFor(work ? "tasks" : "rooms");
 	const label = work ? t("Back to task board") : t("Back to rooms");
@@ -193,86 +134,11 @@ export function RoomPage({
 	const toggled = view?.notes === true;
 	const mentioned = toggled && addressed;
 	const note = toggled && noting === roomKey && !mentioned;
-	const lead = (
-		<>
-			{primary ? null : (
-				<a className="icon-button room-back" href={back} aria-label={label}>
-					<Icon name="back" />
-				</a>
-			)}
-			<HeaderPicture open={switcher.enabled ? switcher.show : undefined}>
-				<PageCharacter
-					spec={character}
-					name={parentView?.name ?? view?.name ?? name}
-					size={primary ? 36 : 44}
-					state={state}
-					label={name}
-				/>
-			</HeaderPicture>
-			<div className="room-title">
-				<h1>
-					{agentName ? (
-						<button
-							type="button"
-							className="room-name"
-							aria-haspopup="dialog"
-							title={t("Edit knight")}
-							onClick={() => openAgentSheet(agentName)}
-						>
-							{name}
-						</button>
-					) : (
-						name
-					)}
-					{view?.muted ? (
-						<Icon
-							name="bell-off"
-							size={14}
-							className="room-muted"
-							role="img"
-							aria-hidden={false}
-							aria-label={t("Notifications are off")}
-						/>
-					) : null}
-				</h1>
-				<span
-					className="room-status"
-					data-entry={(workspace && view?.fixedEntry) || undefined}
-					data-working={room?.typing || undefined}
-				>
-					{workspace && view?.fixedEntry && `${t("Fixed entry")} · `}
-					{view?.helper ? (
-						<>
-							{t("Temp knight")} ·{" "}
-							<a href={hrefFor("room", view.helper.parent)}>
-								{t("Made by {name}", { name: view.helper.parentName })}
-							</a>
-						</>
-					) : view?.kind === "thread" ? (
-						view.closed ? (
-							t("Thread · finished")
-						) : room?.typing ? (
-							t("Working…")
-						) : (
-							t("Thread · read-only")
-						)
-					) : view?.readOnly ? (
-						t("Read-only")
-					) : room?.typing ? (
-						t("Working…")
-					) : view?.home && !workspace ? (
-						t("Home")
-					) : (
-						t("Idle")
-					)}
-				</span>
-			</div>
-		</>
-	);
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: dropping files on the room attaches them; the paperclip is the keyboard path
 		<section
 			className="room"
+			data-room={roomKey}
 			data-primary={primary ? "" : undefined}
 			style={accent}
 			{...switcher.surface}
@@ -298,7 +164,18 @@ export function RoomPage({
 			) : (
 				<>
 					<header className="room-head">
-						{lead}
+						<RoomLead
+							roomKey={roomKey}
+							name={name}
+							view={view}
+							parent={parentView}
+							character={character}
+							typing={room?.typing === true}
+							primary={!!primary}
+							workspace={workspace}
+							back={{ href: back, label }}
+							openDrawer={switcher.enabled ? switcher.show : undefined}
+						/>
 						{workspace && switcher.enabled && <WaitingButton work="phone" />}
 						{workspace &&
 							!switcher.enabled &&

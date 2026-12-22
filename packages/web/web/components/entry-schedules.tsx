@@ -5,7 +5,7 @@ import { translate as t } from "../lib/messages.ts";
 import { useFetched } from "../lib/use-fetched.ts";
 import { Icon } from "./icons.tsx";
 import { Sheet } from "./sheet.tsx";
-import { ScheduleList, scheduleSummary } from "./work-index.tsx";
+import { ScheduleList, scheduleSummary } from "./work-label.tsx";
 
 /** Use the same authorized destination as All schedules, never an agent label or a partial search page. */
 export default function EntrySchedules({ room }: { room: string }) {
