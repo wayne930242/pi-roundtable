@@ -1,5 +1,6 @@
 import { lazy } from "react";
 import { hostUi } from "./lib/frame-taps.ts";
+import { warmPage } from "./lib/warm-page.ts";
 
 // The older panes are read less often than the rooms, so they load when first opened.
 // The menus' drawing loads once the page has: a long press is never the first thing a person does.
@@ -33,7 +34,7 @@ export const AgentPage = lazy(() =>
 export const RoomPage = lazy(() =>
 	import("./pages/room.tsx").then((m) => ({ default: m.RoomPage })),
 );
-export const TaskBoardPage = lazy(() => import("./pages/task-board.tsx"));
+export const TaskBoardPage = warmPage(() => import("./pages/task-board.tsx"));
 // A host's rooms load when the first one opens.
 export const HostRoomPage = lazy(() =>
 	hostUi().then((ui) => ({ default: ui.HostRoomPage })),
@@ -45,7 +46,7 @@ export const ArrangePage = lazy(() =>
 		default: m.ArrangedRoomsPage,
 	})),
 );
-export const SchedulesPage = lazy(() =>
+export const SchedulesPage = warmPage(() =>
 	import("./pages/schedules.tsx").then((m) => ({ default: m.SchedulesPage })),
 );
 export const PromptsPage = lazy(() =>
@@ -76,7 +77,7 @@ export const WorkspacePage = lazy(() =>
 	import("./pages/workspace.tsx").then((m) => ({ default: m.WorkspacePage })),
 );
 // Settings is not where a visit starts, so its page loads when it first opens.
-export const SettingsPage = lazy(() =>
+export const SettingsPage = warmPage(() =>
 	import("./pages/settings.tsx").then((m) => ({ default: m.SettingsPage })),
 );
 // The table's page is light, and the scene it mounts is a chunk of its own that waits for the view to open.

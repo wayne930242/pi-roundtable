@@ -241,6 +241,7 @@ host = await testHost({
 		],
 	} as never,
 	plugins: [
+		...(await taskPlugins()),
 		webConsole({
 			...(asMember
 				? {
@@ -309,7 +310,6 @@ host = await testHost({
 			}),
 			...fixtureAppearance(),
 		}),
-		...(await taskPlugins()),
 		...(process.env.FIXTURE_HOST === "1" ? [hostFixture] : []),
 		...(process.env.FIXTURE_COMMANDS === "1" ? [commandFixture] : []),
 	],

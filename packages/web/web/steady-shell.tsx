@@ -1,5 +1,4 @@
 import {
-	lazy,
 	type ReactNode,
 	Suspense,
 	useEffect,
@@ -9,7 +8,13 @@ import {
 	useState,
 } from "react";
 import { barTitle } from "./app-chrome.tsx";
-import { HostRoomPage, RoomPage, TaskBoardPage } from "./app-pages.ts";
+import {
+	HostRoomPage,
+	RoomPage,
+	SchedulesPage,
+	SettingsPage,
+	TaskBoardPage,
+} from "./app-pages.ts";
 import { ErrorBoundary } from "./components/boundary.tsx";
 import { Failure, Loading } from "./components/states.tsx";
 import { type NavRoot, SteadyNav } from "./components/steady-nav.tsx";
@@ -51,12 +56,14 @@ import {
 	visited,
 } from "./lib/steady-pages.ts";
 import { PrimaryStatus, useTaskStatus } from "./lib/task-status.ts";
+import { warmPage } from "./lib/warm-page.ts";
 import { WorkContext, type WorkVisit } from "./lib/work-return.ts";
 import type { ShellProps } from "./page-shell.tsx";
 import { PaneBody } from "./pane-body.tsx";
 import css from "./styles/steady-shell.css" with { type: "text" };
+import workCss from "./styles/work-index.css" with { type: "text" };
 
-const MorePage = lazy(() => import("./pages/steady-more.tsx"));
+const MorePage = warmPage(() => import("./pages/steady-more.tsx"));
 
 /** A place the bar or the rail switches to. */
 interface Root extends NavRoot {
@@ -177,6 +184,8 @@ function PageBody({
 export function SteadyShell(
 	shell: ShellProps & { work: NonNullable<ShellProps["work"]> },
 ) {
+	// The switch in the header is dressed by the list's styles, which else come with the list.
+	installStyle("work-index", workCss);
 	installStyle("steady-shell", css);
 	const { config, live, items, work, listing } = shell;
 	const wide = useMedia("(min-width: 1024px)");
@@ -321,10 +330,8 @@ export function SteadyShell(
 	// The bar's pages wait for nothing the first time they are opened.
 	useEffect(() => {
 		const idle = setTimeout(() => {
-			void import("./pages/task-board.tsx");
-			void import("./pages/steady-more.tsx");
-			void import("./pages/settings.tsx");
-			void import("./pages/schedules.tsx");
+			for (const page of [TaskBoardPage, MorePage, SettingsPage, SchedulesPage])
+				page.warm();
 		}, 1500);
 		return () => clearTimeout(idle);
 	}, []);

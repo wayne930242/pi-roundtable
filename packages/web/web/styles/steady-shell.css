@@ -314,6 +314,11 @@
 	backdrop-filter: none;
 }
 
+/* A page that says its own name says it once. */
+.steady-pane:has(> .steady-body .page h1) > .topbar h1 {
+	display: none;
+}
+
 .entry-switch {
 	flex: 1;
 	min-width: 0;
@@ -363,6 +368,7 @@
 	justify-content: flex-start;
 	gap: 9px;
 	min-height: 32px;
+	margin-top: -4px;
 	padding: 0 20px;
 	border: 0;
 	border-radius: 0;
@@ -470,6 +476,19 @@
 	background-color: var(--surface);
 }
 
+[data-steady] .steady-pane .task-index .work-fold {
+	display: flex;
+	justify-content: space-between;
+	width: 100%;
+	min-height: var(--touch);
+	margin: 6px 0 0;
+	padding: 0 20px;
+}
+
+[data-steady] .steady-pane .task-index .work-filter {
+	margin: 6px 16px;
+}
+
 [data-steady] .steady-pane .task-index .work-scroll {
 	padding-bottom: 20px;
 }
@@ -518,6 +537,7 @@
 	background: var(--surface-2);
 }
 
-.steady-more .work-menu > * + * {
+.steady-more .work-menu > * + .menu-item,
+.steady-more .work-menu > * + details {
 	border-top: 1px solid var(--border);
 }

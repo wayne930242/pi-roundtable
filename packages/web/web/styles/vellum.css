@@ -113,6 +113,14 @@
 	outline: none;
 }
 
-[data-look="vellum"] .message[data-mine]:not([data-pending="failed"]) .bubble {
+/* The coordinator's own styles load with its page, so these say the page they are on too. */
+:root[data-look="vellum"]
+	.app
+	.message[data-mine]:not([data-pending="failed"])
+	.bubble {
 	border-radius: 18px 18px 5px 18px;
+}
+
+:root[data-look="vellum"] .app .room {
+	background: var(--bg);
 }

@@ -23,7 +23,7 @@ export const ZH_TW_APP: Readonly<Record<string, string>> = {
 	Settings: "設定",
 	More: "更多",
 	Tasks: "任務",
-	On: "開啟中",
+	On: "已開啟",
 	"Modes of this conversation": "這段對話的模式",
 	"Turn on": "開啟",
 	"Held actions are approved without asking.":

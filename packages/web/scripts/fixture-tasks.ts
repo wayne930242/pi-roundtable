@@ -57,6 +57,17 @@ export async function seedTasks(
 		.get(TASK_LEDGER)
 		.forOwner(await services.get(IDENTITY).speakerFor(owner));
 
+	// Enough of the past to fill its section, which stays folded until it is opened.
+	for (let issue = 1; issue <= 24; issue += 1) {
+		const task = await book.create({
+			title: `Meeting notes ${issue}`,
+			description: "Clean up the notes and send them round.",
+			assignee: "archivist",
+		});
+		const done = await book.change(task, { kind: "complete" });
+		if (issue % 3 === 0) await book.change(done, { kind: "archive" });
+	}
+
 	for (const [title, description] of [
 		["Launch page copy", "Three versions of the headline, each with a reason."],
 		["Venue comparison", "Three halls, their price and their dates."],
@@ -64,6 +75,17 @@ export async function seedTasks(
 		const task = await book.create({ title, description, assignee: "scout" });
 		await book.change(task, { kind: "newSession" });
 	}
+	const guide = await book.create({
+		title: "Reading group outline",
+		description: "Outline the second chapter for the reading group.",
+		assignee: "scout",
+		work: {},
+	});
+	await book.startDraft(guide, {
+		requestId: crypto.randomUUID(),
+		recheck: async () => undefined,
+		veto: () => false,
+	});
 	await book.create({
 		title: "Newsletter archive",
 		description: "Sort last year's issues by topic.",
@@ -90,15 +112,4 @@ export async function seedTasks(
 			document: watch.description,
 			schedules: [{ kind: "weekly", time: "09:00", weekdays: ["mon"] }],
 		});
-
-	// Enough of the past to fill its section, which stays folded until it is opened.
-	for (let issue = 1; issue <= 24; issue += 1) {
-		const task = await book.create({
-			title: `Meeting notes ${issue}`,
-			description: "Clean up the notes and send them round.",
-			assignee: "archivist",
-		});
-		const done = await book.change(task, { kind: "complete" });
-		if (issue % 3 === 0) await book.change(done, { kind: "archive" });
-	}
 }
