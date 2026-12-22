@@ -2,12 +2,13 @@ import { useLayoutEffect } from "react";
 import type { TaskSessionView, TaskSummaryView } from "../../src/api-types.ts";
 import { currentAssignment } from "./task-board-model.ts";
 import type { useTaskBook } from "./task-board-reads.ts";
+import type { TaskTarget } from "./task-workspace.ts";
 
 export interface Opening {
 	grant: ReturnType<typeof useTaskBook>["grant"];
 	requestId: string;
 	source: TaskSummaryView;
-	select: (key: string) => void;
+	select: (link: TaskTarget) => void;
 }
 
 /** A scheduled outing can already be selected when the first manual turn starts. */
@@ -28,7 +29,7 @@ export function useOpeningTarget(
 			: undefined;
 	useLayoutEffect(() => {
 		if (opening && target && session?.conversationId !== target.conversationId)
-			opening.select(target.conversationId);
+			opening.select(target);
 	}, [opening, target, session]);
 	return target &&
 		session?.conversationId === target.conversationId &&

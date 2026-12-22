@@ -3,7 +3,10 @@ import { toast } from "../lib/toast.ts";
 import { TextField } from "./fields.tsx";
 import { Sheet } from "./sheet.tsx";
 
-/** A secret URL, shown this once with a copy button: what it is for and that it is not shown again is `note`. */
+/**
+ * A secret URL, shown this once with a copy button: what it is for and that it is not shown again is `note`.
+ * It comes back with its page, for as long as the page is kept, and is held nowhere else.
+ */
 export function SecretUrlDialog(props: {
 	shown?: { title: string; note: string; label: string; url: string };
 	immediate?: boolean;
@@ -15,6 +18,7 @@ export function SecretUrlDialog(props: {
 			immediate={props.immediate}
 			open={shown !== undefined}
 			title={shown?.title ?? ""}
+			holdsWords
 			onClose={props.onClose}
 		>
 			<div className="stack">

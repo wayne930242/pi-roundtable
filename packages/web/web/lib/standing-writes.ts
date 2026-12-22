@@ -10,6 +10,7 @@ import { campaignKey } from "./campaign-link.ts";
 import { prepared, taskPath } from "./task-board-model.ts";
 import type { useTaskBook } from "./task-board-reads.ts";
 import { targetKey } from "./task-view.ts";
+import type { TaskTarget } from "./task-workspace.ts";
 
 interface Actions {
 	current(): boolean;
@@ -18,7 +19,7 @@ interface Actions {
 	save(task: TaskSummaryView): boolean;
 	/** The host has the handoff of a turn that failed, and the page's card says that it did. */
 	kept(link: TaskSessionView): Promise<boolean>;
-	select(key: string): void;
+	select(link: TaskTarget, key?: string): void;
 }
 
 /** Use the board's locks across route changes. Only a receipt can name the new
@@ -81,9 +82,8 @@ export function standingWrites(
 					result.status === "failed" && (await kept(result.session));
 				if ((result.status === "answered" || failed) && visible() && valid())
 					select(
-						steady
-							? result.session.conversationId
-							: campaignKey(id, result.session.conversationId),
+						result.session,
+						steady ? undefined : campaignKey(id, result.session.conversationId),
 					);
 				return (
 					failed || result.status === "answered" || result.status === "stopped"

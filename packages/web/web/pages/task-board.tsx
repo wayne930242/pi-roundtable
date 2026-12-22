@@ -333,6 +333,7 @@ function OwnerBoard({
 								key={sheet.original.id}
 								task={task ?? sheet.original}
 								suspended={suspended}
+								saving={writes.busy.has(`task:${sheet.original.id}`)}
 								mainLabel={mainLabel}
 								mode={sheet.mode}
 								promoted={sheet.promoted}

@@ -7,7 +7,7 @@ import {
 import { readCharacter } from "pi-roundtable/characters";
 import type { TaskStatusCardView, TaskStatusView } from "../api-types.ts";
 import { json } from "../http.ts";
-import type { TaskGuard } from "./task-http.ts";
+import { nextRunOf, type TaskGuard } from "./task-http.ts";
 import { needsSource, type WorkHandoff } from "./work-handoff.ts";
 
 /** Read the cards first: every task referenced by them already exists when we look up its title. */
@@ -28,7 +28,7 @@ export async function taskStatus(
 		tasks.map(({ id, standingPending, standingDecision, ...task }) => [
 			id,
 			{
-				...(task.standing && { nextRun: task.nextRun?.toISOString() ?? null }),
+				...nextRunOf(task),
 				...(standingPending && { standingPending }),
 				...(standingDecision && { standingDecision }),
 			},

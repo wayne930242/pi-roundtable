@@ -25,6 +25,8 @@ export interface TaskSummary {
 	admittedBranch?: true;
 	/** Owner only, for standing tasks. Null when no timing remains due. */
 	nextRun?: Date | null;
+	/** The time zone its schedules are kept in, beside a next run. */
+	nextRunZone?: string;
 	assignee: string | null;
 	/** The version that began this assignment, even when the agent name repeats. */
 	assignmentVersion: number;

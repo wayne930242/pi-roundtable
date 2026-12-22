@@ -23,20 +23,25 @@ const summary = (id: string, over: Partial<TaskSummary>): TaskSummary => ({
 	...over,
 });
 const tasks = [
-	summary("weekly", { standing: true, nextRun: next }),
+	summary("weekly", {
+		standing: true,
+		nextRun: next,
+		nextRunZone: "Asia/Tokyo",
+	}),
 	summary("paused", { standing: true, nextRun: null }),
 	summary("plain", {}),
 ];
 /** Null where no schedule is due, and nothing at all for a task that is no standing one. */
 const expected = [
-	["weekly", next.toISOString()],
-	["paused", null],
-	["plain", undefined],
+	["weekly", next.toISOString(), "Asia/Tokyo"],
+	["paused", null, undefined],
+	["plain", undefined, undefined],
 ];
-const told = (rows: { id: string; nextRun?: string | null }[]) =>
-	rows.map(({ id, nextRun }) => [id, nextRun]);
+const told = (
+	rows: { id: string; nextRun?: string | null; nextRunZone?: string }[],
+) => rows.map(({ id, nextRun, nextRunZone }) => [id, nextRun, nextRunZone]);
 
-test("a standing task's cards say when it goes out next", async () => {
+test("a standing task's cards say when it goes out next, and in which time zone", async () => {
 	const response = await taskStatus(
 		partial({
 			statusCards: async () =>
@@ -64,11 +69,11 @@ test("a standing task's cards say when it goes out next", async () => {
 	);
 	const { cards } = (await response.json()) as TaskStatusView;
 	expect(
-		told(cards.map(({ taskId, nextRun }) => ({ id: taskId, nextRun }))),
+		told(cards.map(({ taskId, ...card }) => ({ ...card, id: taskId }))),
 	).toEqual(expected);
 });
 
-test("a note's standing task says when it goes out next", async () => {
+test("a note's standing task says when it goes out next, and in which time zone", async () => {
 	type Parts = ConstructorParameters<typeof PocketTasks>;
 	const notes = new PocketTasks(
 		partial({}) as Parts[0],

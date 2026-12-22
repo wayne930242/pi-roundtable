@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type {
 	TaskRuleView,
 	TaskSummaryView,
@@ -7,6 +7,7 @@ import type {
 import { useConfig } from "../lib/config.ts";
 import { translate as t } from "../lib/messages.ts";
 import { hrefFor } from "../lib/router.ts";
+import { type FormWords, useTaskForm } from "../lib/task-forms.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import { Dialog } from "./dialog.tsx";
 import { TextArea, TextField } from "./fields.tsx";
@@ -17,6 +18,8 @@ interface TaskActionsProps {
 	mode: "menu" | "assign" | "edit" | "progress";
 	promoted?: "complete" | "reopen" | "assign";
 	suspended?: boolean;
+	/** A change of this task is on its way, perhaps from a form that was left since. */
+	saving?: boolean;
 	task: TaskSummaryView;
 	mainLabel: string;
 	rules: TaskRuleView[];
@@ -24,11 +27,15 @@ interface TaskActionsProps {
 	onClose(): void;
 }
 
-/** The form keeps the revision the owner saw. A new assignment must never inherit an open form. */
+/**
+ * The form keeps the revision the owner saw, and its words outlast it until they are saved or it is
+ * dismissed. A new assignment must never inherit an open form.
+ */
 export function TaskActions({
 	mode,
 	promoted,
 	suspended,
+	saving,
 	task,
 	mainLabel,
 	rules,
@@ -43,11 +50,16 @@ export function TaskActions({
 	const [view, setView] = useState<"menu" | "assign" | "edit" | "progress">(
 		mode,
 	);
-	const [title, setTitle] = useState(task.title);
-	const [description, setDescription] = useState(task.description);
-	const [progress, setProgress] = useState(task.progress);
-	const [version, setVersion] = useState(task.version);
-	const [busy, setBusy] = useState(false);
+	const [first] = useState(task);
+	const { held, keep, drop, saved } = useTaskForm(
+		task.id,
+		view === "menu" ? undefined : view,
+	);
+	const { title, description, progress } = { ...first, ...held };
+	const [seen, setSeen] = useState(task.version);
+	const version = held?.version ?? seen;
+	const [sending, setSending] = useState(false);
+	const busy = sending || !!saving;
 	const [failed, setFailed] = useState(false);
 	const stale = version !== task.version;
 	const problem = stale
@@ -57,18 +69,33 @@ export function TaskActions({
 					"Check the task list before trying again. Your changes may already be saved.",
 				)
 			: undefined;
+	const edit = (words: Partial<FormWords>) =>
+		keep({ ...held, ...words, version });
+	const dismiss = () => {
+		drop();
+		onClose();
+	};
+	// The answer to a form that was left can come once it is open again, and its words are saved.
+	const written = useRef(false);
+	useLayoutEffect(() => {
+		if (written.current && !held) onClose();
+		written.current = !!held;
+	}, [held, onClose]);
 	async function submit(update: TaskUpdateInput["change"]) {
 		if (busy) return false;
 		if (stale && !failed) {
-			setVersion(task.version);
+			setSeen(task.version);
+			if (held) keep({ ...held, version: task.version });
 			setFailed(true);
 			return false;
 		}
-		setBusy(true);
+		setSending(true);
 		const accepted = await change({ change: update, version: task.version });
-		setBusy(false);
-		if (accepted) onClose();
-		else setFailed(true);
+		setSending(false);
+		if (accepted) {
+			saved(held);
+			onClose();
+		} else setFailed(true);
 		return accepted;
 	}
 	if (view === "assign")
@@ -78,7 +105,10 @@ export function TaskActions({
 				suspended={suspended}
 				mainLabel={mainLabel}
 				rules={rules}
-				onCancel={onClose}
+				busy={saving}
+				draft={held && { text: held.handoff ?? "", agent: held.agent }}
+				onEdit={({ text, agent }) => edit({ handoff: text, agent })}
+				onCancel={dismiss}
 				requireChoice={!!task.assignee}
 				warning={problem}
 				onSubmit={({ agent, handoff }) =>
@@ -87,17 +117,21 @@ export function TaskActions({
 			/>
 		);
 	if (suspended) return null;
-	const edit = view === "edit";
+	const editing = view === "edit";
 	const menu = view === "menu";
 	return (
 		<Dialog
 			open
 			title={
-				menu ? t("Task actions") : edit ? t("Edit task") : t("Update progress")
+				menu
+					? t("Task actions")
+					: editing
+						? t("Edit task")
+						: t("Update progress")
 			}
 			holdsWords={!menu}
 			onClose={() => {
-				if (!busy) onClose();
+				if (!busy) dismiss();
 			}}
 		>
 			<form
@@ -111,7 +145,7 @@ export function TaskActions({
 					)
 						return;
 					void submit(
-						edit
+						editing
 							? { kind: "edit", title, description }
 							: { kind: "progress", text: progress },
 					);
@@ -190,13 +224,15 @@ export function TaskActions({
 						</>
 					) : (
 						<>
-							{edit ? (
+							{editing ? (
 								<>
 									<label>
 										{t("Task title")}
 										<TextField
 											value={title}
-											onChange={(event) => setTitle(event.currentTarget.value)}
+											onChange={(event) =>
+												edit({ title: event.currentTarget.value })
+											}
 										/>
 									</label>
 									<label>
@@ -205,7 +241,7 @@ export function TaskActions({
 											rows={4}
 											value={description}
 											onChange={(event) =>
-												setDescription(event.currentTarget.value)
+												edit({ description: event.currentTarget.value })
 											}
 										/>
 									</label>
@@ -216,7 +252,9 @@ export function TaskActions({
 									<TextArea
 										rows={4}
 										value={progress}
-										onChange={(event) => setProgress(event.currentTarget.value)}
+										onChange={(event) =>
+											edit({ progress: event.currentTarget.value })
+										}
 									/>
 								</label>
 							)}

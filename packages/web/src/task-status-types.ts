@@ -36,6 +36,8 @@ export interface TaskStatusCardView {
 	standingDecision?: true;
 	/** Standing tasks only: when the task goes out next, null when no schedule remains due. */
 	nextRun?: string | null;
+	/** The task's own time zone, to tell `nextRun` in. */
+	nextRunZone?: string;
 	detail?: string;
 	character?: CharacterSpec;
 }

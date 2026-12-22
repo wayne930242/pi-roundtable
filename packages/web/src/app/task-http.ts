@@ -14,6 +14,17 @@ export const invalid = () => bad("Invalid task request.");
 export const conflict = () =>
 	new HttpError(409, "This task has changed. Reload it and try again.");
 
+/** When a standing task goes out next, null where no schedule is due, and in which time zone it is kept. */
+export const nextRunOf = ({
+	standing,
+	nextRun,
+	nextRunZone,
+}: Pick<TaskSummary, "standing" | "nextRun" | "nextRunZone">) =>
+	standing && {
+		nextRun: nextRun?.toISOString() ?? null,
+		...(nextRun && nextRunZone && { nextRunZone }),
+	};
+
 export function only(body: object, ...fields: string[]) {
 	if (Object.keys(body).some((key) => !fields.includes(key))) throw invalid();
 }

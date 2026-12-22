@@ -231,7 +231,7 @@ export function TaskPage({
 		},
 		title: state?.view.title ?? "",
 		draftKey: chat ? targetKey(chat) : "",
-		messages,
+		messages: state?.said?.messages,
 		partial: data.talk?.earlier,
 	});
 	if (!state)

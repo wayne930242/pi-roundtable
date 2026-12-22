@@ -35,6 +35,7 @@ import {
 	targetKey,
 } from "./task-view.ts";
 import type {
+	TaskSelection,
 	TaskSendResult,
 	TaskTarget,
 	TaskWorkspaceProps,
@@ -91,22 +92,30 @@ export function useTaskWrites(
 	// What a write begun here goes wrong with belongs to this page, or to the one it opens itself.
 	const origin: Place = place ?? { key: routeKey };
 	let own = origin;
-	const { once, busy, clearError, moveError, ...said } = useTaskLocks(
+	const { once, busy, settleError, moveError, ...said } = useTaskLocks(
 		book,
 		current,
 		place,
 		() => own,
 	);
-	function select(key: string) {
+	/** Opens it, unless the person has gone elsewhere; its page is where the write belongs from now on. */
+	function select(
+		to: NonNullable<TaskSelection>,
+		key: string = keyForTask(to),
+	) {
 		const open = current();
 		if (open || own === origin) {
-			const next = { key };
+			const next: Place = {
+				key,
+				task: to.taskId,
+				conversation: "conversationId" in to ? to.conversationId : undefined,
+			};
 			moveError(own, next);
 			own = next;
 		}
 		if (open) navigate("tasks", key);
 	}
-	const { before, kept } = useTaskSent(book, clearError);
+	const { before, kept } = useTaskSent(book, settleError);
 	function change(input: TaskUpdateInput) {
 		if (!task || input.version !== task.version) return Promise.resolve(false);
 		return once(`task:${task.id}`, async () => {
@@ -121,8 +130,7 @@ export function useTaskWrites(
 				!save(result)
 			)
 				return false;
-			if (input.change.kind === "assign")
-				select(keyForTask({ taskId: task.id }));
+			if (input.change.kind === "assign") select({ taskId: task.id });
 			return true;
 		});
 	}
@@ -202,7 +210,7 @@ export function useTaskWrites(
 				return false;
 			if (source.standing && kind === "start" && !current()) return false;
 			first?.attach?.(receipt.session);
-			select(receipt.session.conversationId);
+			select(receipt.session);
 			first?.opened?.();
 			if (requestId)
 				started = turn(next, receipt.session, first?.text, requestId, EMPTY);
@@ -214,11 +222,11 @@ export function useTaskWrites(
 	function confirm(source: TaskSummaryView, confirmStandingOnce?: string) {
 		const requestId = crypto.randomUUID();
 		let followed = false;
-		function follow(key: string) {
+		function follow(link: TaskTarget) {
 			if (followed || (!book.standingOverview && !source.sessions.length))
 				return;
 			followed = true;
-			if (authorized(`task:${source.id}`)) select(key);
+			if (authorized(`task:${source.id}`)) select(link);
 		}
 		void once(
 			`opening:${source.id}`,
@@ -246,7 +254,7 @@ export function useTaskWrites(
 						result.version !== source.version + 1
 					)
 						return false;
-					follow(result.session.conversationId);
+					follow(result.session);
 					if (result.status === "failed")
 						return await kept(result.session, undefined, EMPTY);
 					return result.status === "answered" || result.status === "stopped";
@@ -271,23 +279,30 @@ export function useTaskWrites(
 		)
 			confirm(task, review);
 	}
-	function handoff(input: DocumentWrite, accepted: (review?: string) => void) {
+	/** `accepted` hears that it is saved, and whether the person has gone elsewhere since: then nothing is opened. */
+	function handoff(
+		input: DocumentWrite,
+		accepted: (review: string | undefined, left: boolean) => void,
+	) {
 		const resource = input.original
 			? `task:${input.original.id}`
 			: input.branch?.key;
 		const resources = resource ? [resource] : [];
 		if (input.work.source?.kind === "task")
 			resources.push(`task:${input.work.source.taskId}`);
-		const valid = () => current() && resources.every(authorized);
+		const valid = () => grant.active() && resources.every(authorized);
 		return once(
 			input.original ? `task:${input.original.id}` : "create",
 			async () => {
 				const saved = await persistDocument(grant, input, valid);
 				if (!valid() || !save(saved)) return false;
-				accepted(input.start ? saved.standingReview : undefined);
-				if (input.start && !saved.standingReview && valid()) confirm(saved);
-				if (!input.original) select(keyForTask({ taskId: saved.id }));
-				return true;
+				const left = !current();
+				const starts = input.start && !saved.standingReview;
+				accepted(input.start ? saved.standingReview : undefined, left);
+				if (starts && !left) confirm(saved);
+				if (!input.original) select({ taskId: saved.id });
+				// A start is given up with the page, and the task's own page then says to look.
+				return !(starts && left);
 			},
 			() => {
 				if (input.branch?.forget) input.branch.forget();
@@ -364,8 +379,9 @@ export function useTaskWrites(
 						(result.status === "answered" || (failed && valid()))
 					)
 						select(
+							result.session,
 							book.talk
-								? result.session.conversationId
+								? undefined
 								: campaignKey(task.id, result.session.conversationId),
 						);
 					return (
@@ -417,6 +433,5 @@ export function useTaskWrites(
 		}),
 		busy: live && session ? new Set(busy).add(targetKey(session)) : busy,
 		...said,
-		clearError,
 	};
 }

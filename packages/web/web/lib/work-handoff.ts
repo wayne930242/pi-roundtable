@@ -143,14 +143,16 @@ function check(ok: boolean) {
 }
 
 /** Every step continues only from its own receipt. A partial save or stale form
- * must not pick up a new revision (or its recipient) from a background read. */
+ * must not pick up a new revision (or its recipient) from a background read. What
+ * the person pressed is saved to its end while they may still write it, also after
+ * they went to another page. */
 export async function persistDocument(
 	grant: TaskGrant,
 	input: DocumentWrite,
-	current: () => boolean,
+	allowed: () => boolean,
 ) {
 	const { original, work, title, description, assignee } = input;
-	check(current() && (!input.start || (!!assignee && !!description.trim())));
+	check(allowed() && (!input.start || (!!assignee && !!description.trim())));
 	let saved: TaskSummaryView;
 	if (!original) {
 		saved = await grant.access<TaskDetailView>("tasks", undefined, {
@@ -179,7 +181,7 @@ export async function persistDocument(
 		);
 		saved = original;
 		async function update(change: TaskUpdateInput["change"]) {
-			check(current());
+			check(allowed());
 			const next = await grant.access<TaskDetailView>(
 				taskPath(saved.id),
 				undefined,
@@ -207,7 +209,7 @@ export async function persistDocument(
 			saved = await update({ kind: "assign", agent: assignee });
 	}
 	check(
-		current() &&
+		allowed() &&
 			saved.title === title &&
 			saved.description === description &&
 			saved.assignee === assignee &&

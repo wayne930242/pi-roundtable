@@ -15,6 +15,11 @@ export interface TaskRuleSubmission {
 	handoff?: string;
 }
 
+interface RuleDraft {
+	text: string;
+	agent: string | null | undefined;
+}
+
 export interface TaskRuleSheetProps {
 	mode: "create" | "assign";
 	/** Keep unsaved fields off the page until the same owner is reauthorized. */
@@ -27,6 +32,11 @@ export interface TaskRuleSheetProps {
 		displayName: string;
 		character?: CharacterSpec;
 	}[];
+	/** A change of the task is on its way already. */
+	busy?: boolean | undefined;
+	/** What was typed and chosen before the sheet went with its page. */
+	draft?: RuleDraft | undefined;
+	onEdit?(draft: RuleDraft): void;
 	onCancel(): void;
 	onSubmit(draft: TaskRuleSubmission): Promise<boolean>;
 }
@@ -61,6 +71,9 @@ function RuleForm({
 	warning,
 	mainLabel,
 	rules,
+	busy: saving,
+	draft: held,
+	onEdit,
 	onCancel,
 	onSubmit,
 }: TaskRuleSheetProps) {
@@ -72,14 +85,18 @@ function RuleForm({
 			? t("Assign knight")
 			: t("Assign rule");
 	const kit = useKit();
-	const [text, setText] = useState("");
-	const [agent, setAgent] = useState<string | null | undefined>(
-		requireChoice ? undefined : null,
+	const [draft, setDraft] = useState<RuleDraft>(
+		held ?? { text: "", agent: requireChoice ? undefined : null },
 	);
+	const { text, agent } = draft;
+	const edit = (next: Partial<RuleDraft>) => {
+		setDraft({ ...draft, ...next });
+		onEdit?.({ ...draft, ...next });
+	};
 	const [status, setStatus] = useState<
 		"editing" | "saving" | "failed" | "accepted"
 	>("editing");
-	const busy = status === "saving";
+	const busy = !!saving || status === "saving";
 	const missing =
 		typeof agent === "string" && !rules.some((rule) => rule.name === agent);
 	if (suspended || status === "accepted") return null;
@@ -159,7 +176,7 @@ function RuleForm({
 						autoComplete="off"
 						value={text}
 						readOnly={busy}
-						onChange={(event) => setText(event.currentTarget.value)}
+						onChange={(event) => edit({ text: event.currentTarget.value })}
 						placeholder={
 							create
 								? t("For example: Draft the year-end survey questions")
@@ -178,7 +195,7 @@ function RuleForm({
 						<Radio
 							name="task-rule"
 							checked={agent === null}
-							onChange={() => setAgent(null)}
+							onChange={() => edit({ agent: null })}
 						/>
 						<TaskPortrait
 							agent={{
@@ -195,7 +212,7 @@ function RuleForm({
 							<Radio
 								name="task-rule"
 								checked={agent === rule.name}
-								onChange={() => setAgent(rule.name)}
+								onChange={() => edit({ agent: rule.name })}
 							/>
 							<TaskPortrait
 								agent={{ name: rule.name, spec: rule.character }}

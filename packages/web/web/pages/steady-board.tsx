@@ -273,6 +273,7 @@ export function SteadyBoard({
 							key={`${sheet.original.id}:${sheet.mode}`}
 							task={task ?? sheet.original}
 							suspended={board.suspended}
+							saving={writes.busy.has(`task:${sheet.original.id}`)}
 							mainLabel={board.mainLabel}
 							mode={sheet.mode}
 							promoted={sheet.promoted}

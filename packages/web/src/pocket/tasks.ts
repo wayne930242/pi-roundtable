@@ -4,7 +4,7 @@ import {
 	type TaskSummary,
 } from "pi-roundtable";
 import { HttpError } from "../app/api-http.ts";
-import { missing } from "../app/task-http.ts";
+import { missing, nextRunOf } from "../app/task-http.ts";
 import { needsSource, type WorkHandoff } from "../app/work-handoff.ts";
 import type { PocketAccess } from "./access.ts";
 import type { Cowriting } from "./cowrite.ts";
@@ -70,7 +70,7 @@ export class PocketTasks {
 				progress,
 				...(standingPending && { standingPending }),
 				...(standingDecision && { standingDecision }),
-				...(task.standing && { nextRun: task.nextRun?.toISOString() ?? null }),
+				...nextRunOf(task),
 			});
 		}
 		const beside = await this.beside.view(this.access, rows);

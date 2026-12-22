@@ -31,6 +31,7 @@ import {
 	conflict,
 	invalid,
 	missing,
+	nextRunOf,
 	only,
 	sessionView,
 	taskUpdate,
@@ -70,8 +71,8 @@ function summary(task: TaskSummary, work?: TaskWorkView): TaskSummaryView {
 		...(task.standing && {
 			standing: true as const,
 			...(task.standingReview && { standingReview: task.standingReview }),
-			nextRun: task.nextRun?.toISOString() ?? null,
 		}),
+		...nextRunOf(task),
 		assignee: task.assignee,
 		assignmentVersion: task.assignmentVersion,
 		handoff: task.handoff,
