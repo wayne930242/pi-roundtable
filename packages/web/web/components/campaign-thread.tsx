@@ -22,6 +22,7 @@ import { type CampaignProps, Closing, useKnight } from "./campaign-history.tsx";
 import { TextArea } from "./fields.tsx";
 import { Icon } from "./icons.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
+import { SendNote } from "./send-note.tsx";
 import { StandingProposal, visibleRequests } from "./standing-proposal.tsx";
 import { TaskComposer, useTaskDrafts } from "./task-composer.tsx";
 import { TaskPortrait } from "./task-index.tsx";
@@ -137,11 +138,13 @@ function CampaignComposer({
 				</div>
 			)}
 			{(draft?.status === "failed" || ordinary?.status === "failed") && (
-				<p role="alert">
-					{t(
-						"Check the conversation before trying again. If the message was not sent, you can use this draft.",
-					)}
-				</p>
+				<SendNote
+					lock={
+						draft?.status === "failed" && mode === "again"
+							? `repeat:${key}`
+							: key
+					}
+				/>
 			)}
 			{mode && (
 				<form

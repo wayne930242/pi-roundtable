@@ -2,6 +2,7 @@ import type {
 	StandingScheduleInput,
 	StandingScheduleReceipt,
 	TaskDraftStartInput,
+	TaskSessionView,
 	TaskSummaryView,
 	TaskTurnView,
 } from "../../src/api-types.ts";
@@ -15,6 +16,8 @@ interface Actions {
 	authorized(key: string): boolean;
 	once(key: string, write: () => Promise<boolean>): Promise<boolean>;
 	save(task: TaskSummaryView): boolean;
+	/** The host has the handoff of a turn that failed, and the page's card says that it did. */
+	kept(link: TaskSessionView): Promise<boolean>;
 	select(key: string): void;
 }
 
@@ -28,7 +31,7 @@ export function standingWrites(
 		steady,
 		failed,
 	}: ReturnType<typeof useTaskBook>,
-	{ current, authorized, once, save, select }: Actions,
+	{ current, authorized, once, save, select, kept }: Actions,
 ) {
 	if (
 		!(standingOverview || steady) ||
@@ -74,13 +77,17 @@ export function standingWrites(
 				const next = prepared(task, result);
 				if (!next || !authorized(targetKey(result.session)) || !save(next))
 					return false;
-				if (result.status === "answered" && visible() && valid())
+				const failed =
+					result.status === "failed" && (await kept(result.session));
+				if ((result.status === "answered" || failed) && visible() && valid())
 					select(
 						steady
 							? result.session.conversationId
 							: campaignKey(id, result.session.conversationId),
 					);
-				return result.status === "answered" || result.status === "stopped";
+				return (
+					failed || result.status === "answered" || result.status === "stopped"
+				);
 			});
 		},
 	};

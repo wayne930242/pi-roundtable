@@ -10,9 +10,7 @@ import type {
 	TaskTurnView,
 	TaskUpdateInput,
 } from "../../src/api-types.ts";
-import { ApiFailure } from "./api.ts";
 import { type CampaignMode, campaignKey } from "./campaign-link.ts";
-import { translate as t } from "./messages.ts";
 import { currentRoute, navigate } from "./router.ts";
 import { standingWrites } from "./standing-writes.ts";
 import {
@@ -24,7 +22,9 @@ import {
 } from "./task-board-model.ts";
 import type { useTaskBook } from "./task-board-reads.ts";
 import { knownClosed } from "./task-closings.ts";
+import { useTaskLocks } from "./task-locks.ts";
 import { type Opening, useOpeningTarget } from "./task-opening.ts";
+import { EMPTY, useTaskSent } from "./task-sent.ts";
 import { taskStops } from "./task-stops.ts";
 import {
 	canStart,
@@ -53,7 +53,7 @@ export function useTaskWrites(
 	routeKey: string | undefined,
 	sheet: object | undefined,
 ) {
-	const { grant, task, session, save: record, refresh, recheck } = book;
+	const { grant, task, session, save: record } = book;
 	const board = useWorkVisit()?.memory.board;
 	// Bind every receipt to the authorization of the initiating action. A
 	// later list or direct regrant cannot authorize this write's next step.
@@ -73,12 +73,9 @@ export function useTaskWrites(
 	useLayoutEffect(() => {
 		activeSheet.current = sheet;
 	}, [sheet]);
-	const locks = useRef(new Set<string>());
-	const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
 	const [pending, setPending] = useState<ReadonlyMap<string, string>>(
 		new Map(),
 	);
-	const [error, setError] = useState<string>();
 	function current() {
 		const route = currentRoute();
 		return (
@@ -91,41 +88,11 @@ export function useTaskWrites(
 	function select(key: string) {
 		if (current()) navigate("tasks", key);
 	}
-	async function once<T extends TaskSendResult>(
-		key: string,
-		write: () => Promise<T>,
-		onMissing?: () => void,
-	) {
-		if (!grant.active() || locks.current.has(key)) return false;
-		locks.current.add(key);
-		setBusy(new Set(locks.current));
-		setError(undefined);
-		try {
-			const ok = await write();
-			if (!ok && grant.active())
-				setError(t("Check the task before trying again."));
-			return ok;
-		} catch (failure) {
-			if (
-				grant.active() &&
-				failure instanceof ApiFailure &&
-				failure.status === 404
-			)
-				onMissing?.();
-			if (onMissing && current() && key !== "create") recheck();
-			if (grant.active())
-				setError(
-					failure instanceof ApiFailure && failure.status === 409
-						? t("This task changed. Check it before trying again.")
-						: t("Check the task before trying again."),
-				);
-			return false;
-		} finally {
-			locks.current.delete(key);
-			setBusy(new Set(locks.current));
-			if (grant.active()) refresh();
-		}
-	}
+	const { once, busy, error, errorAt, clearError } = useTaskLocks(
+		book,
+		current,
+	);
+	const { before, kept } = useTaskSent(book, clearError);
 	/** Without `then` nothing is opened: the task only stands in the list. */
 	async function make(
 		input: TaskCreateInput,
@@ -186,6 +153,7 @@ export function useTaskWrites(
 		link: TaskSessionView,
 		text?: string,
 		requestId = crypto.randomUUID(),
+		held = text === undefined ? EMPTY : before(link),
 	) {
 		const start = text === undefined;
 		if (
@@ -215,6 +183,7 @@ export function useTaskWrites(
 				if (!sameLink(link, result.session)) return false;
 				if (!start && result.status === "stopped" && result.unsaved === true)
 					return "unsaved";
+				if (result.status === "failed") return await kept(link, text, held);
 				return result.status === "answered" || result.status === "stopped";
 			} finally {
 				setPending((held) => {
@@ -257,7 +226,7 @@ export function useTaskWrites(
 			first?.attach(receipt.session);
 			select(receipt.session.conversationId);
 			if (requestId)
-				started = turn(next, receipt.session, first?.text, requestId);
+				started = turn(next, receipt.session, first?.text, requestId, EMPTY);
 			return true;
 		});
 		return started ?? linked;
@@ -348,6 +317,8 @@ export function useTaskWrites(
 					)
 						return false;
 					follow(result.session.conversationId);
+					if (result.status === "failed")
+						return await kept(result.session, undefined, EMPTY);
 					return result.status === "answered" || result.status === "stopped";
 				} finally {
 					setOpenings((held) => {
@@ -430,6 +401,7 @@ export function useTaskWrites(
 		const key = targetKey(session);
 		const valid = () => authorized(`task:${task.id}`) && authorized(key);
 		if (!valid()) return Promise.resolve(false);
+		const held = mode === "again" ? EMPTY : before(session);
 		return once(
 			mode === "again" ? `repeat:${key}` : key,
 			async () => {
@@ -453,14 +425,21 @@ export function useTaskWrites(
 						const next = prepared(task, result);
 						if (!next || !authorized(targetKey(result.session)) || !save(next))
 							return false;
-						if (result.status === "answered")
-							select(
-								book.talk
-									? result.session.conversationId
-									: campaignKey(task.id, result.session.conversationId),
-							);
 					}
+					const failed =
+						result.status === "failed" &&
+						(await kept(result.session, text, held));
+					if (
+						mode === "again" &&
+						(result.status === "answered" || (failed && valid()))
+					)
+						select(
+							book.talk
+								? result.session.conversationId
+								: campaignKey(task.id, result.session.conversationId),
+						);
 					return (
+						failed ||
 						result.status === "answered" ||
 						(mode === "followup" && result.status === "stopped")
 					);
@@ -492,9 +471,18 @@ export function useTaskWrites(
 		onFirst,
 		onSend,
 		...taskStops(book, pending, live, once),
-		standing: standingWrites(book, { current, authorized, once, save, select }),
+		standing: standingWrites(book, {
+			current,
+			authorized,
+			once,
+			save,
+			select,
+			kept: (link) => kept(link, undefined, EMPTY),
+		}),
 		busy: live && session ? new Set(busy).add(targetKey(session)) : busy,
 		error,
-		clearError: () => setError(undefined),
+		/** The lock of the write that `error` is about. */
+		errorAt,
+		clearError,
 	};
 }

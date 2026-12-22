@@ -245,6 +245,7 @@ function Conversation({ board, state, draft, raw, goOn }: TalkProps) {
 					draft={written}
 					edit={box.edit}
 					send={() => void box.send()}
+					lock={chat ? targetKey(chat) : `prepare:${task.id}`}
 					hold={hold}
 				>
 					{!editable && (

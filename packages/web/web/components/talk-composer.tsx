@@ -5,6 +5,7 @@ import { translate as t } from "../lib/messages.ts";
 import type { TaskDraft } from "../lib/work-return.ts";
 import { BareTextArea } from "./bare-fields.tsx";
 import { Icon } from "./icons.tsx";
+import { SendNote } from "./send-note.tsx";
 
 /** The tallest the box grows; the stylesheet's `max-height` matches it. */
 const MAX_HEIGHT = 200;
@@ -15,6 +16,8 @@ export function TalkComposer(props: {
 	draft: TaskDraft | undefined;
 	edit(text: string): void;
 	send(): void;
+	/** What its send is locked by. */
+	lock?: string | undefined;
 	/** Text can be written and kept, and not sent now. */
 	hold?: boolean | undefined;
 	maxLength?: number;
@@ -36,13 +39,7 @@ export function TalkComposer(props: {
 				if (ready) props.send();
 			}}
 		>
-			{draft?.status === "failed" && (
-				<p role="alert">
-					{t(
-						"Check the conversation before trying again. If the message was not sent, you can use this draft.",
-					)}
-				</p>
-			)}
+			{draft?.status === "failed" && <SendNote lock={props.lock} />}
 			{props.children}
 			<div className="composer-row">
 				<BareTextArea

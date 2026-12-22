@@ -73,6 +73,7 @@ export function NewTalk({
 				draft={written}
 				edit={draft.edit}
 				send={() => void draft.send()}
+				lock="create"
 				hold={!rule || context?.writes.busy.has("create")}
 			/>
 		</section>
