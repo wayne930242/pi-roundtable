@@ -18,6 +18,20 @@ bun run deploy --env staging
 
 Ask me for a *demo* with \`approve\`, \`ask\`, \`quiz\`, \`timeout\`, \`late\` or \`stream\`.`;
 
+/** A reply with everything that is wider than a phone: a table, a code line, a long word and an address. */
+export const WIDE_REPLY = `The nine prices side by side, and the command that made them.
+
+| Supplier | January | February | March | April | May | June | July | August |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| North harbour | 1,204 | 1,180 | 1,233 | 1,240 | 1,251 | 1,260 | 1,190 | 1,177 |
+| Lakeside | 980 | 1,004 | 996 | 1,010 | 1,022 | 1,018 | 1,030 | 1,041 |
+
+\`\`\`bash
+bun run prices --from 2026-01-01 --to 2026-08-31 --suppliers north-harbour,lakeside --format table --output /srv/app/reports/prices.md
+\`\`\`
+
+https://example.com/${"an-address-without-a-break-".repeat(5)}`;
+
 /** A reply with a block of every kind the app draws, between lines of Markdown. */
 export const BLOCKS_REPLY = `Here is the release status. Everything is on track except one step.
 
