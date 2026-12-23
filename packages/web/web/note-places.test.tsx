@@ -94,6 +94,9 @@ const say = (
 	minute: number,
 	turnId: string,
 ) => said(id, role, `Says ${id}`, { at: at(minute), turnId });
+/** What the host keeps as the answer of a run that had nothing to say. */
+const nothing = (id: string, minute: number, turnId: string) =>
+	said(id, "assistant", "", { at: at(minute), turnId });
 let board: TaskBoard;
 async function openTask(over: Partial<TaskBoard> = {}, pocket = true) {
 	board = { tasks: [started("Outline", 1)], ...over };
@@ -129,6 +132,7 @@ test("in a task's conversation the card stands below the answer of its own turn,
 				say("q2", "user", 6, "t2"),
 				say("a2", "assistant", 8, "t2"),
 				say("q3", "handoff", 19, "t3"),
+				nothing("a3", 21, "t3"),
 			],
 		},
 	});
@@ -153,10 +157,32 @@ test("two quiet turns of a task are two lines, however close, and one turn is on
 	did(4, 2, "B2", { ...quiet, turnId: "t2" });
 	did(30, 3, "C2", { ...quiet, turnId: "t2" });
 	await openTask({
-		said: { "chat:Outline": [say("q1", "handoff", 1, "t1")] },
+		said: {
+			"chat:Outline": [
+				say("q1", "handoff", 1, "t1"),
+				nothing("a1", 5, "t1"),
+				nothing("a2", 31, "t2"),
+			],
+		},
 	});
 	await until(() => rows().length === 3, "both lines");
 	expect(rows()).toEqual(["q1", "alone:1", "alone:2"]);
+});
+
+test("an answer that is only a file is an answer, and has the card below it", async () => {
+	server = pocketServer([{ body: "One" }]);
+	did(2, 1, "Two", { ...inTask, turnId: "t1" });
+	const file = { id: "f1", name: "stock.csv", size: 12 };
+	await openTask({
+		said: {
+			"chat:Outline": [
+				say("q1", "user", 1, "t1"),
+				{ ...nothing("a1", 5, "t1"), files: [file] },
+			],
+		},
+	});
+	await until(() => rows().length === 3, "the card");
+	expect(rows()).toEqual(["q1", "a1", "card:1"]);
 });
 
 test("while the knight works in the task its card waits, and it comes in below the answer once that is there", async () => {
