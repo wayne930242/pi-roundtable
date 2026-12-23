@@ -3,6 +3,7 @@ import { Type } from "typebox";
 import type { BackgroundTarget } from "../../contract/channels.ts";
 import type { ChannelKey } from "../../domain/conversation.ts";
 import { ScheduleError } from "../../domain/errors.ts";
+import { isTaskChannel } from "../../domain/task-channel.ts";
 import { activeLocale } from "../../i18n/index.ts";
 import type { Speaker } from "../../identity/speakers.ts";
 import { timeZone } from "../../kernel/time.ts";
@@ -119,13 +120,15 @@ export function schedulesExtension(
 					throw new ScheduleError(
 						"schedules are kept only in a turn someone is named for, whose schedules they are",
 					);
-				const peer =
+				const other =
 					spec.name === "schedule_list" &&
 					agents &&
 					typeof input.agent === "string" &&
-					input.agent
-						? agents(input.agent, channel)
-						: undefined;
+					input.agent;
+				// A knight that lost its task reaches nothing from there, another agent's list included.
+				if (other && isTaskChannel(channel))
+					await schedules.channelFor(channel, author.principalId, spec.name);
+				const peer = other ? agents(other, channel) : undefined;
 				const context = await scheduleContext(
 					schedules,
 					spec.name,

@@ -80,17 +80,21 @@ describeDb("which schedules a task conversation reaches", () => {
 		const { task, id } = await h.begin();
 		const room = must(h.server.team.roomsOf("scout")[0]);
 		await h.store(room, { title: "Room numbers" });
+		const list = (agent: string) => ["schedule_list", { agent }] as const;
 		let answers: PromiseSettledResult<string>[] = [];
 		h.runtime.during = async (request) => {
 			h.runtime.during = undefined;
 			const use = await h.session(request);
 			expect(await use("schedule_list")).toContain("Room numbers");
+			expect(await use(...list("scout"))).toContain("Room numbers");
 			await h.book.change(must(await h.book.get(task.id)), {
 				kind: "assign",
 				agent: "guide",
 			});
 			answers = await Promise.allSettled([
 				use("schedule_list"),
+				use(...list("scout")),
+				use(...list("nobody")),
 				use("schedule_create", {
 					title: "Late",
 					prompt: "Too late.",
@@ -100,7 +104,7 @@ describeDb("which schedules a task conversation reaches", () => {
 			]);
 		};
 		await (await h.open(id)).run("go").catch(() => undefined);
-		expect(answers).toHaveLength(3);
+		expect(answers).toHaveLength(5);
 		for (const answer of answers)
 			expect(said(answer)).toContain("the task was reassigned");
 		expect((await h.schedules.all()).map((s) => s.title)).toEqual([
