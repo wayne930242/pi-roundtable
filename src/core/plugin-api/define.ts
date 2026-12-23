@@ -5,6 +5,7 @@ import type {
 } from "../attachments/tool-attachment.ts";
 import type { ClientPort } from "../domain/client.ts";
 import type { ReplyFile } from "../domain/conversation.ts";
+import { markPrivateTool, type PrivateSeal } from "../domain/private-tools.ts";
 import type {
 	AgentTurnScope,
 	ChannelKey,
@@ -25,7 +26,7 @@ import { type HoldDescription, type HoldRule, isPromise } from "./holds.ts";
 import type { ManagedTool } from "./managed-approvals.ts";
 import { takeEffect } from "./managed-effect.ts";
 import { type RoundtablePlugin, refuseRemovedFields } from "./plugin.ts";
-import { ToolRefusal, toolTurn } from "./tool-turn.ts";
+import { privateRun, ToolRefusal, toolTurn } from "./tool-turn.ts";
 
 export { ToolRefusal };
 
@@ -102,6 +103,13 @@ export interface ToolTurn {
 		scratchDir?: string;
 		files?: WorkspaceFiles;
 	};
+	/**
+	 * In the `run` of a tool defined with `private: true`: names the principal whose data this call
+	 * reads or changes, before the first await, so that a call that fails says so too. Without it
+	 * the call is private to the speaker. Throws a PluginError for a second principal, and in a tool
+	 * that is not private.
+	 */
+	keepPrivate(principalId: string): void;
 	/** Queues a file for this turn's successful reply; throws ReplyFileError when refused. */
 	attachFile(file: ReplyFile): void;
 	/**
@@ -128,6 +136,13 @@ export interface ToolSpec<Schema extends TObject> {
 	parameters: Schema;
 	/** The lowest tier of speaker whose turns may call the tool; the operator's settings may change it. */
 	minTier: Tier;
+	/**
+	 * Keeps every call of the tool, its arguments and whatever it ended with, to one person: the
+	 * speaker, or whom `run` names with `turn.keepPrivate`. The core hides both from other people's
+	 * turns, the summary of a long conversation, the live progress line and stored transcripts, also
+	 * once the plugin is gone. What the agent writes in its reply or into another tool is not hidden.
+	 */
+	private?: true;
 	/** Optional tool-owned proof for a managed hold. Does not enable a source. */
 	managed?: ManagedTool;
 	/** Whether agents carry the tool in their turns; default true. */
@@ -256,6 +271,8 @@ export function defineTool<Schema extends TObject>(
 		throw new PluginError(
 			`tool ${name}: run is missing. Give the function the tool runs.`,
 		);
+	const isPrivate = Boolean(spec.private);
+	if (isPrivate) markPrivateTool(name);
 	const session: SessionTool = {
 		name: `tool:${name}`,
 		phase: "tools",
@@ -274,15 +291,25 @@ export function defineTool<Schema extends TObject>(
 					prepareArguments: (args) =>
 						decodeJsonArguments(spec.parameters, args) as never,
 					execute: async (toolCallId, params, signal) => {
+						let seal: (() => PrivateSeal) | undefined;
 						try {
 							const turn = toolTurn(context, signal, toolCallId);
+							if (isPrivate) seal = privateRun(turn);
 							const proof = takeEffect(params, name, toolCallId);
 							if (proof)
 								Object.defineProperty(turn, "managed", { value: proof });
-							return toolOutput(await spec.run(params as Static<Schema>, turn));
+							const output = await toolOutput(
+								await spec.run(params as Static<Schema>, turn),
+							);
+							return seal ? { ...output, details: seal() } : output;
 						} catch (error) {
-							if (error instanceof ToolRefusal) return toolError(error.message);
-							throw error;
+							const refused = error instanceof ToolRefusal;
+							if (!refused && !seal) throw error;
+							// Pi's own result for a thrown error could not say whose data it quotes.
+							const failed = toolError(
+								error instanceof Error ? error.message : String(error),
+							);
+							return seal ? { ...failed, details: seal() } : failed;
 						}
 					},
 				});

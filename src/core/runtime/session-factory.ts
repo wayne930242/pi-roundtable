@@ -41,8 +41,8 @@ import {
 import { personaPromptExtension } from "./extensions/persona-prompt.ts";
 import {
 	MemoryDraws,
-	privateCompaction,
 	privateMemoryExtension,
+	privateSummary,
 } from "./extensions/private-memory.ts";
 import { selfCompactGuardExtension } from "./extensions/self-compact-guard.ts";
 import { surfaceFormattingExtension } from "./extensions/surface-formatting.ts";
@@ -62,10 +62,10 @@ import {
 	skillsKey,
 } from "./runtime-types.ts";
 import {
-	memoryReader,
 	sessionAddressee,
 	sessionMemory,
 	turnAddressee,
+	turnReaders,
 } from "./session-conversation.ts";
 import type { SessionFactoryDeps } from "./session-factory-deps.ts";
 import { awaitTools, imageTools, scratchBash } from "./session-helpers.ts";
@@ -290,7 +290,7 @@ export class SessionFactory {
 			get memory(): SessionContext["memory"] {
 				return deps.withholdsMemory(turnKey) ? "none" : memory;
 			},
-			draws: new MemoryDraws(),
+			draws: new MemoryDraws(worker?.draws),
 			...(runner ? { runner } : {}),
 		};
 		const awaited = planOrder(this.plan).flatMap(
@@ -314,7 +314,7 @@ export class SessionFactory {
 			homeChannel: channel,
 			turnChannel: agent && agents ? agents.turnChannel(agent) : channel,
 			compaction: {
-				// A shared conversation's compactor summarizes no one's private memory.
+				// A compactor summarizes no one's private data but a private conversation's person's.
 				wrap: (compactor) =>
 					tiers.wrapCompactor(
 						compactor,
@@ -323,15 +323,7 @@ export class SessionFactory {
 								{ channel, ...bypass, ceiling: HARD_COMPACT_TOKENS },
 								"compaction skips the extension for Pi's summary",
 							),
-						conversation.visibility === "shared"
-							? (event) =>
-									privateCompaction(
-										event.preparation,
-										event.branchEntries.flatMap((entry) =>
-											entry.type === "message" ? [entry.message] : [],
-										),
-									)
-							: undefined,
+						(event) => privateSummary(event, readers.person),
 					),
 			},
 			conversation,
@@ -356,6 +348,9 @@ export class SessionFactory {
 				this.#deps.runTask({ turn: turnKey, home: channel }, task),
 		};
 		if (agent) context.agent = agent;
+		const readers = turnReaders(conversation, context.speaker, () =>
+			deps.withholdsMemory(turnKey),
+		);
 		const ports = this.#options.managed;
 		const who = context.speaker;
 		const claims = reservationsFor(ports, this.plan, turnKey, who, gate);
@@ -419,11 +414,9 @@ export class SessionFactory {
 					// Each request carries no one's memory but the running turn's reader's.
 					privateMemory: privateMemoryExtension(
 						conversation.visibility === "shared",
-						() =>
-							deps.withholdsMemory(turnKey)
-								? undefined
-								: memoryReader(conversation, current()?.speaker),
+						readers.memory,
 						state.draws,
+						readers.turn,
 					),
 					surfaceFormatting: surfaceFormattingExtension(() =>
 						// A worker writes a report for the turn, not a reply on its surface.

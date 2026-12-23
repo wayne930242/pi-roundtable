@@ -168,6 +168,7 @@ function hidesBridgeHistory(
 		return guardHidesPrivateExchange(history.messages, {
 			...view,
 			legacyOwner: primary,
+			hostOwner: primary,
 		});
 	return bridgeHistoryHidesMemoryFor(branch, reader, primary);
 }

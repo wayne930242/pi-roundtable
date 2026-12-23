@@ -12,6 +12,7 @@ import {
 	SYSTEM_PRINCIPAL,
 } from "../identity/principal-store.ts";
 import { addressee, type Speaker, THE_SPEAKER } from "../identity/speakers.ts";
+import type { PrivateTurn } from "./extensions/private-seals.ts";
 import type { PiAgentRuntimeOptions, WorkerScope } from "./runtime-types.ts";
 
 /** A one-call helper reports into shared history. Its extensions must not load personal memory. */
@@ -143,6 +144,42 @@ export function memoryReader(
 	if (conversation.visibility === "private") return conversation.principalId;
 	if (!speaker || speaker.principalId === SYSTEM_PRINCIPAL) return undefined;
 	return speaker.principalId;
+}
+
+/**
+ * What a session's running turn reads of people's own: `memory`, whose memory its requests carry,
+ * and `turn`, whose private tool results, which a turn kept out of memory reads all the same.
+ * `person` is a private conversation's, for whom its summaries are written.
+ */
+export function turnReaders(
+	conversation: SessionConversation,
+	speaker: () => Speaker | undefined,
+	withheld: () => boolean,
+): {
+	person: string | undefined;
+	memory(): string | undefined;
+	turn(): PrivateTurn;
+} {
+	return {
+		person:
+			conversation.visibility === "private"
+				? conversation.principalId
+				: undefined,
+		memory: () =>
+			withheld() ? undefined : memoryReader(conversation, speaker()),
+		turn: () => {
+			const who = speaker();
+			const own = memoryReader(conversation, who);
+			const privateTo = own ?? who?.principalId;
+			return {
+				own,
+				seal: {
+					...(privateTo === undefined ? {} : { privateTo }),
+					sealed: true,
+				},
+			};
+		},
+	};
 }
 
 /**

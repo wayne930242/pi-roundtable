@@ -2,8 +2,8 @@ import type {
 	AgentSession,
 	AgentSessionEvent,
 } from "@earendil-works/pi-coding-agent";
+import { isPrivateTool } from "../domain/private-tools.ts";
 import type { HoldRefusal, TurnProgress } from "../domain/progress.ts";
-import { isLedgerTool } from "../domain/task-tool-names.ts";
 import type { interimPoster } from "./interim-text.ts";
 import type { PromptSlot } from "./prompt-slot.ts";
 import { carriesMemory } from "./reader-history.ts";
@@ -149,7 +149,7 @@ export function progressReporter(
 		toolStart(id, tool, args) {
 			if (closed) return;
 			flush();
-			const preview = isLedgerTool(tool) ? undefined : toolPreview(args);
+			const preview = isPrivateTool(tool) ? undefined : toolPreview(args);
 			send({
 				type: "tool_start",
 				id,

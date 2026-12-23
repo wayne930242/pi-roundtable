@@ -2,6 +2,7 @@ import type {
 	HeldCall,
 	PendingConfirmation,
 } from "../../domain/conversation.ts";
+import { isMarkedPrivate } from "../../domain/private-tools.ts";
 import type { OwnerIdentity } from "../../identity/owner-identity.ts";
 import type { Speaker } from "../../identity/speakers.ts";
 import type { ApprovedBy } from "../../interactions/prompts.ts";
@@ -61,6 +62,16 @@ function byCodeUnit(a: string, b: string): number {
 	return a > b ? 1 : 0;
 }
 
+/**
+ * The input as the text of an approving turn repeats it. Everyone who reads the conversation reads
+ * that text, so a private tool's is left out: the turn that made the call still has it.
+ */
+export function repeatedInput(call: Pick<HeldCall, "tool" | "input">): string {
+	return isMarkedPrivate(call.tool)
+		? "(private: the same input you gave this call before)"
+		: call.input;
+}
+
 /** The owner's approving message, preceded by the held calls it releases, so the model makes them again. */
 export function confirmedTurnText(
 	pending: PendingConfirmation,
@@ -68,7 +79,7 @@ export function confirmedTurnText(
 	owner: OwnerIdentity,
 ): string {
 	const calls = pending.calls
-		.map((call) => `- ${call.action}: ${call.tool} ${call.input}`)
+		.map((call) => `- ${call.action}: ${call.tool} ${repeatedInput(call)}`)
 		.join("\n");
 	return `(${owner.name} approved the held actions below with this message. Make each call now with exactly this input.)\n${calls}\n\n${text}`;
 }

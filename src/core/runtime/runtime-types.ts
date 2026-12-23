@@ -276,6 +276,8 @@ export function sessionExtensions(
 export interface WorkerScope {
 	turn: ChannelKey;
 	memory: SessionContext["memory"];
+	/** The conversation's, whose running call holds what the worker's private tools read. */
+	draws: MemoryDraws;
 	runner?: RunnerBinding;
 }
 

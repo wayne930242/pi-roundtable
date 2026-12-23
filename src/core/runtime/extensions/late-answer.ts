@@ -1,6 +1,7 @@
 import type { HeldCall } from "../../domain/conversation.ts";
 import type { LateAnswer } from "../../interactions/prompts.ts";
 import { notifyDeclined, type Release } from "./gate-refusals.ts";
+import { repeatedInput } from "./held-calls.ts";
 import { acceptsCard } from "./original-speaker.ts";
 import type { Watch } from "./withdrawals.ts";
 
@@ -31,7 +32,7 @@ export function lateOutcome(
 		};
 	}
 	return {
-		text: `(${late.by} approved on its card the action you were waiting on: it would ${call.action}. Make this call now with exactly this input, and it runs once; then report its result.)\n- ${call.tool} ${call.input}`,
+		text: `(${late.by} approved on its card the action you were waiting on: it would ${call.action}. Make this call now with exactly this input, and it runs once; then report its result.)\n- ${call.tool} ${repeatedInput(call)}`,
 		release: {
 			call,
 			requester,

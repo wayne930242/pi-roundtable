@@ -360,7 +360,7 @@ export class PiAgentRuntime implements AgentRuntime {
 				: undefined;
 		// A worker uses the agent's home for files, but the starting seat's gate for approvals.
 		const parent = await this.#sessions.session(scope.turn);
-		const { conversation, memory, runner } = parent;
+		const { conversation, memory, draws, runner } = parent;
 		const worker = await this.#factory.create(
 			scope.home,
 			SessionManager.inMemory(this.#factory.workDir()),
@@ -370,7 +370,7 @@ export class PiAgentRuntime implements AgentRuntime {
 			undefined,
 			"owner",
 			conversation,
-			{ turn: scope.turn, memory, ...(runner ? { runner } : {}) },
+			{ turn: scope.turn, memory, draws, ...(runner ? { runner } : {}) },
 		);
 		const { session } = worker;
 		const toolCalls: string[] = [];
@@ -394,7 +394,7 @@ export class PiAgentRuntime implements AgentRuntime {
 			const registered = new Set(session.getAllTools().map((t) => t.name));
 			// A worker that loaded the reader's memory: its starting call and the calls within it report as the reader's.
 			if (memoryReader(conversation, turn.speaker) && loadsMemory(registered)) {
-				parent.draws.drawn(runningCalls());
+				draws.drawn(runningCalls());
 				this.#memoryTurns.get(scope.turn)?.();
 			}
 			const { tier } = turn;

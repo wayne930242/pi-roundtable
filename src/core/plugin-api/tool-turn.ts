@@ -4,7 +4,9 @@ import {
 	openAttachment,
 } from "../attachments/tool-attachment.ts";
 import type { ClientPort } from "../domain/client.ts";
+import type { PrivateSeal } from "../domain/private-tools.ts";
 import type { SessionContext } from "../domain/sessions.ts";
+import { PluginError } from "../kernel/errors.ts";
 import { attachReplyFile } from "../shared/reply-files.ts";
 import type { ToolTurn } from "./define.ts";
 
@@ -71,6 +73,11 @@ export function toolTurn(
 		...(approvedPrompt === undefined ? {} : { approvedPrompt }),
 		...(client === undefined ? {} : { client: clientIn(client, signal) }),
 		...(context.workspace ? { workspace: context.workspace } : {}),
+		keepPrivate: () => {
+			throw new PluginError(
+				"turn.keepPrivate works only in the run of a tool defined with private: true. Set it on the tool, or leave the call out.",
+			);
+		},
 		attachFile: attachReplyFile,
 		attachments: async () =>
 			context.attachmentDir === undefined
@@ -91,4 +98,29 @@ export function toolTurn(
 	const { homeChannel, agent, conversation } = context;
 	homes.set(turn, { homeChannel, agent, conversation });
 	return turn;
+}
+
+/**
+ * Lets a private tool's `run` name whose data its call holds. The answer gives what the call's
+ * result records: that principal, or the speaker the turn started with when `run` named none.
+ */
+export function privateRun(turn: ToolTurn): () => PrivateSeal {
+	let privateTo = turn.speaker?.principalId;
+	let named = false;
+	turn.keepPrivate = (principalId) => {
+		if (typeof principalId !== "string" || principalId === "")
+			throw new PluginError(
+				"turn.keepPrivate needs the principal id whose data the call holds.",
+			);
+		if (named && principalId !== privateTo)
+			throw new PluginError(
+				"turn.keepPrivate already named another principal: one call holds one person's data.",
+			);
+		privateTo = principalId;
+		named = true;
+	};
+	return () => ({
+		...(privateTo === undefined ? {} : { privateTo }),
+		sealed: true,
+	});
 }

@@ -2,6 +2,11 @@ import type {
 	ContextWithSystemEvent,
 	SessionManager,
 } from "@earendil-works/pi-coding-agent";
+import {
+	callSeal,
+	isMarkedPrivate,
+	readSeal,
+} from "../domain/private-tools.ts";
 import { SYSTEM_PRINCIPAL } from "../identity/principal-store.ts";
 import { MEMORY_TOOLS } from "../modules/memory/owner-memory.ts";
 import { guardHidesPrivateExchange } from "./extensions/private-memory.ts";
@@ -15,6 +20,7 @@ interface ReaderRecord {
 }
 type Messages = ContextWithSystemEvent["messages"];
 const MEMORY = new Set<string>(MEMORY_TOOLS);
+const carries = (tool: string) => MEMORY.has(tool) || isMarkedPrivate(tool);
 
 /** Persist before prompting; the returned marker records later memory exchanges or memory-loaded workers. */
 export function recordMemoryTurn(
@@ -45,11 +51,14 @@ export function carriesMemory(
 ): boolean {
 	if (message.role === "assistant")
 		return message.content.some(
-			(part) => part.type === "toolCall" && MEMORY.has(part.name),
+			(part) =>
+				part.type === "toolCall" &&
+				(carries(part.name) || callSeal(part) !== undefined),
 		);
 	if (message.role !== "toolResult") return false;
 	return (
-		MEMORY.has(message.toolName) ||
+		carries(message.toolName) ||
+		readSeal(message.details) !== undefined ||
 		(typeof message.details === "object" &&
 			message.details !== null &&
 			"privateTo" in message.details)
@@ -107,6 +116,7 @@ export function bridgeHistoryHidesMemoryFor(
 			reader: current,
 			legacyOwner: record ? whose : legacy ? primaryOwner : undefined,
 			turnReader: whose,
+			hostOwner: primaryOwner,
 		});
 	};
 	for (const entry of branch) {

@@ -4,9 +4,20 @@ import type {
 	ExtensionFactory,
 	SessionBeforeCompactEvent,
 } from "@earendil-works/pi-coding-agent";
-import { LEDGER_TOOLS } from "../../domain/task-tool-names.ts";
+import {
+	callSeal,
+	isPrivateTool,
+	type PrivateSeal,
+	readSeal,
+} from "../../domain/private-tools.ts";
+import { SYSTEM_PRINCIPAL } from "../../identity/principal-store.ts";
 import { MEMORY_TOOLS } from "../../modules/memory/owner-memory.ts";
 import type { MemoryDraws } from "./memory-draws.ts";
+import {
+	type PrivateTurn,
+	readerTurn,
+	sealPrivateCalls,
+} from "./private-seals.ts";
 
 export { MemoryDraws } from "./memory-draws.ts";
 
@@ -18,8 +29,9 @@ export const HIDDEN_MEMORY = "(another person's private memory, hidden)";
 export const HIDDEN_UNRECORDED_MEMORY =
 	"(a private memory result that does not say whose it is, hidden)";
 
+const MEMORY = new Set<string>(MEMORY_TOOLS);
 // Validation errors and interrupted calls can precede the tool's privateTo tag.
-const PRIVATE_CALLS = new Set<string>([...MEMORY_TOOLS, ...LEDGER_TOOLS]);
+const isPrivateCall = (name: string) => MEMORY.has(name) || isPrivateTool(name);
 
 /** Whether a session with these tools registered loaded someone's memory: its memory tools, and its prompt's section with them. */
 export function loadsMemory(registered: ReadonlySet<string>): boolean {
@@ -38,6 +50,11 @@ export interface MemoryView {
 	shared: boolean;
 	/** The principal whose memory the running turn reads; undefined for no one's. */
 	reader: string | undefined;
+	/**
+	 * The principal whose results of plugins' private tools the turn reads, when that is not
+	 * `reader`: a speaker kept out of memory still reads what their own calls found.
+	 */
+	own?: string | undefined;
 }
 
 interface GuardView extends MemoryView {
@@ -45,6 +62,8 @@ interface GuardView extends MemoryView {
 	legacyOwner?: string;
 	/** The recorded reader owns even unanswered built-in memory calls of this turn. */
 	turnReader?: string;
+	/** Whom the host's own turns count as, so what they sealed is that principal's. */
+	hostOwner?: string;
 }
 
 /** Internal bridge check, including attribution of malformed or unanswered calls to their turn. */
@@ -154,11 +173,15 @@ export function hidesPrivateExchange(
 	messages: ContextWithSystemEvent["messages"],
 	view: MemoryView,
 ): boolean {
-	return (
-		hiddenExchanges(messages, { shared: view.shared, reader: view.reader })
-			.size > 0
-	);
+	return hiddenExchanges(messages, publicView(view)).size > 0;
 }
+
+/** The view without what only the bridge guard may set. */
+const publicView = ({ shared, reader, own }: MemoryView): MemoryView => ({
+	shared,
+	reader,
+	own,
+});
 
 /**
  * The request's messages as the view allows, or undefined when they need no change. A private
@@ -174,10 +197,7 @@ export function memoryProjection(
 	const running = view.shared
 		? messages.findLastIndex((message) => message.role === "user")
 		: -1;
-	const hidden = hiddenExchanges(messages, {
-		shared: view.shared,
-		reader: view.reader,
-	});
+	const hidden = hiddenExchanges(messages, publicView(view));
 	const unpaired = unpairedCalls(messages, running);
 	let changed = false;
 	const shown = messages.map((message, index) => {
@@ -199,13 +219,24 @@ export function memoryProjection(
 
 type ToolResult = Extract<Messages[number], { role: "toolResult" }>;
 
+/** Whether the view may show what a private tool's seal closes. */
+function opens(seal: PrivateSeal, view: GuardView): boolean {
+	const whose =
+		seal.privateTo === SYSTEM_PRINCIPAL
+			? (view.hostOwner ?? seal.privateTo)
+			: seal.privateTo;
+	return whose !== undefined && whose === (view.own ?? view.reader);
+}
+
 /** What a result reads as in the view when it holds memory the view may not show; undefined when it shows. */
 function hiddenResult(result: ToolResult, view: GuardView): string | undefined {
+	const seal = readSeal(result.details);
+	if (seal) return opens(seal, view) ? undefined : HIDDEN_MEMORY;
 	const whose = privateTo(result.details);
 	if (whose !== undefined)
 		return whose === view.reader ? undefined : HIDDEN_MEMORY;
 	// A failed exchange too: its call's arguments are what the model wrote from someone's memory.
-	if (!view.shared || !PRIVATE_CALLS.has(result.toolName)) return undefined;
+	if (!view.shared || !isPrivateCall(result.toolName)) return undefined;
 	if (view.legacyOwner !== undefined && view.reader === view.legacyOwner)
 		return undefined;
 	return HIDDEN_UNRECORDED_MEMORY;
@@ -214,7 +245,8 @@ function hiddenResult(result: ToolResult, view: GuardView): string | undefined {
 /**
  * The exchanges the view hides, by their call's id, and what each reads as: those whose result
  * holds memory it may not show, and, in a shared conversation, a memory call no result answers,
- * such as one a stopped turn left, which says nothing of whose memory it wrote.
+ * such as one a stopped turn left, which says nothing of whose memory it wrote. A plugin's private
+ * call left so carries the seal of the turn that wrote it, in any conversation.
  */
 function hiddenExchanges(
 	messages: Messages,
@@ -228,17 +260,18 @@ function hiddenExchanges(
 		const text = hiddenResult(message, view);
 		if (text) hidden.set(message.toolCallId, text);
 	}
-	if (!view.shared) return hidden;
+	const ownTurn =
+		view.turnReader !== undefined && view.turnReader === view.reader;
 	for (const message of messages) {
 		if (message.role !== "assistant") continue;
-		for (const part of message.content)
-			if (
-				part.type === "toolCall" &&
-				PRIVATE_CALLS.has(part.name) &&
-				!answered.has(part.id) &&
-				!(view.turnReader !== undefined && view.turnReader === view.reader)
-			)
+		for (const part of message.content) {
+			if (part.type !== "toolCall" || answered.has(part.id)) continue;
+			const seal = callSeal(part);
+			if (seal) {
+				if (!opens(seal, view)) hidden.set(part.id, HIDDEN_MEMORY);
+			} else if (view.shared && isPrivateCall(part.name) && !ownTurn)
 				hidden.set(part.id, HIDDEN_UNRECORDED_MEMORY);
+		}
 	}
 	return hidden;
 }
@@ -314,27 +347,31 @@ function projectedMessage(
  * What a shared conversation's compaction may summarize of its history: as no one's turn reads it,
  * without the prompt states, whose memory sections are someone's, and without reasoning, which may
  * restate the memory its turn read. A summary outlives the turns it covers and every later speaker
- * reads it, so it is written from no one's memory.
+ * reads it, so it is written from no one's memory. A conversation private to `person` keeps its
+ * prompt states and reasoning, and hides only what is someone else's.
  */
 export function summaryProjection(
 	messages: ContextWithSystemEvent["messages"],
 	/** Full exchange history when calls/results straddle a compaction boundary. */
 	history: ContextWithSystemEvent["messages"] = messages,
+	person?: string,
 ): ContextWithSystemEvent["messages"] {
+	const shared = person === undefined;
 	const projection: Projection = {
-		hidden: hiddenExchanges(history, { shared: true, reader: undefined }),
-		unpaired: unpairedCalls(history, history.length),
-		earlier: true,
+		hidden: hiddenExchanges(history, { shared, reader: person }),
+		unpaired: unpairedCalls(history, shared ? history.length : 0),
+		earlier: shared,
 	};
 	return messages.flatMap((message) =>
-		message.role === "system"
+		shared && message.role === "system"
 			? []
 			: [projectedMessage(message, projection) ?? message],
 	);
 }
 
 /**
- * Has a shared conversation's compaction summarize its history as `summaryProjection` gives it.
+ * Has a conversation's compaction summarize its history as `summaryProjection` gives it: a shared
+ * one's, or one private to `person`.
  * Pi hands every `session_before_compact` handler, and its own summary after them, the same
  * preparation, so each that reads it later reads the projection.
  */
@@ -342,6 +379,7 @@ export function privateCompaction(
 	preparation: SessionBeforeCompactEvent["preparation"],
 	/** Messages also handed to a custom compactor, such as the kept tail. */
 	additionalMessages: ContextWithSystemEvent["messages"] = [],
+	person?: string,
 ): void {
 	const history = [
 		...preparation.messagesToSummarize,
@@ -351,11 +389,24 @@ export function privateCompaction(
 	preparation.messagesToSummarize = summaryProjection(
 		preparation.messagesToSummarize,
 		history,
+		person,
 	);
 	preparation.turnPrefixMessages = summaryProjection(
 		preparation.turnPrefixMessages,
 		history,
+		person,
 	);
+}
+
+/** The same for Pi's own event, whose branch pairs the calls and results the compaction splits. */
+export function privateSummary(
+	event: Pick<SessionBeforeCompactEvent, "preparation" | "branchEntries">,
+	person: string | undefined,
+): void {
+	const branch = event.branchEntries.flatMap((entry) =>
+		entry.type === "message" ? [entry.message] : [],
+	);
+	privateCompaction(event.preparation, branch, person);
 }
 
 /**
@@ -377,38 +428,21 @@ export function privateMemoryExtension(
 	shared: boolean,
 	reader: () => string | undefined,
 	draws: MemoryDraws,
+	/** The running turn as private tools' calls see it; by default its reader's. */
+	turn: () => PrivateTurn = () => readerTurn(reader()),
 ): ExtensionFactory {
 	return (pi) => {
-		pi.on("tool_execution_start", (event) => {
-			draws.start(event.toolCallId, event.parentToolCallId);
-		});
-		pi.on("tool_result", (event) => {
-			if (!draws.end(event.toolCallId)) return undefined;
-			const whose = reader();
-			if (whose === undefined) return undefined;
-			const details = "details" in event ? event.details : undefined;
-			return {
-				details: {
-					...(typeof details === "object" && details !== null ? details : {}),
-					privateTo: whose,
-				},
-			};
-		});
+		sealPrivateCalls(pi, turn, draws, reader);
 		// The compaction extension placed through the core's wrapper got the projection already; Pi's
 		// own summary, which runs when no extension answers, reads it from here.
-		if (shared)
-			pi.on("session_before_compact", (event) => {
-				privateCompaction(
-					event.preparation,
-					event.branchEntries.flatMap((entry) =>
-						entry.type === "message" ? [entry.message] : [],
-					),
-				);
-			});
+		pi.on("session_before_compact", (event) => {
+			privateSummary(event, shared ? undefined : turn().own);
+		});
 		pi.on("context_with_system", (event) => {
 			const messages = memoryProjection(event.messages, {
 				shared,
 				reader: reader(),
+				own: turn().own,
 			});
 			return messages ? { messages } : undefined;
 		});
