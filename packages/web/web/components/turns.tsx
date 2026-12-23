@@ -1,11 +1,4 @@
-import {
-	Fragment,
-	lazy,
-	memo,
-	type ReactNode,
-	Suspense,
-	useMemo,
-} from "react";
+import { Fragment, lazy, memo, type ReactNode, Suspense, useMemo } from "react";
 import { useSelector } from "../lib/app-store.ts";
 import { useConfig } from "../lib/config.ts";
 import { clock, dayKey, dayLabel } from "../lib/format.ts";
