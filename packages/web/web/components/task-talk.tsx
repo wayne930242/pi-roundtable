@@ -77,7 +77,16 @@ function Conversation({ board, state, draft, raw, goOn }: TalkProps) {
 		said?.messages[0]?.from !== "handoff"
 			? task.work.initial.document
 			: undefined;
-	const messages = said?.messages ?? NONE;
+	// A run that had nothing to say leaves an empty answer in the history, which is none here.
+	const heard = useMemo(
+		() =>
+			said?.messages.filter(
+				({ from, text, files }) =>
+					from !== "knight" || text.trim() || files?.length,
+			),
+		[said?.messages],
+	);
+	const messages = heard ?? NONE;
 	const agent = chat?.agent;
 	// Every read brings the agent as a new object, and only its name and its face are drawn.
 	const face = JSON.stringify(agent);
@@ -161,7 +170,7 @@ function Conversation({ board, state, draft, raw, goOn }: TalkProps) {
 	const { timeZone } = useConfig();
 	const notes = useTaskNotes(
 		chat?.conversationId,
-		said?.messages,
+		heard,
 		{ more: !!talk?.earlier, typing: running || !sure },
 		timeZone,
 	);

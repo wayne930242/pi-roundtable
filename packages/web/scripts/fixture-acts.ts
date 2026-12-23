@@ -202,9 +202,16 @@ async function seedTaskActs(
 		{ body: "- [x] Shelf A\n- [x] Shelf B\n- [ ] Order more lamps" },
 		by({ ...there, turnId: answer.turnId }),
 	);
+	const turnId = crypto.randomUUID();
+	// As the ledger keeps a run with nothing to say: the request, and an empty answer.
+	const say = (role: string, body: string) =>
+		sql`INSERT INTO ledger_messages (id, conversation_id, turn_id, open_version, role, body)
+			SELECT ${crypto.randomUUID()}, conversation_id, ${turnId}, open_version, ${role}, ${body}
+			FROM ledger_messages WHERE id = ${answer.id}`;
+	await say("user", "Put the next count in the notebook.");
 	const quiet = by({
 		...there,
-		turnId: crypto.randomUUID(),
+		turnId,
 		cause: "schedule",
 		caller: "First of the month",
 	});
@@ -214,6 +221,7 @@ async function seedTaskActs(
 		{ body: "February" },
 		quiet,
 	);
+	await say("assistant", "");
 	await endActs(sql, scope, [quiet.id], null);
 }
 
