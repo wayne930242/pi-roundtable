@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-12-23
+
+- Release in lockstep with pi-roundtable 0.64.0 (schedules and delegation in task conversations); no package-specific behavior changes.
+
 ## [0.63.0] - 2026-12-23
 
 - Release in lockstep with pi-roundtable 0.63.0 (A steadier web app with a pocket notebook); no package-specific behavior changes.
