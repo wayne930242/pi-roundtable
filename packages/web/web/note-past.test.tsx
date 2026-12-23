@@ -121,7 +121,11 @@ test("a change opens to what it changed and is undone in the note as it reads no
 	await f.shown(".note-past .note-change");
 	expect(row.querySelector(".note-change")?.textContent).toBe("Two2");
 	await write("One, mine\n2\nThree\nFour");
-	await f.page.click(row.querySelector("[data-undo]") as HTMLElement);
+	const undo = row.querySelector<HTMLElement>("[data-undo]");
+	if (!undo) throw new Error("no way back");
+	// A real press takes the keyboard out of the text.
+	undo.focus();
+	await f.page.click(undo);
 	await until(() => body() === "One, mine\nTwo\nThree\nFour", "undone");
 	expect(act.settled).toBe("undone");
 	expect(row.textContent).toContain("Undone");
