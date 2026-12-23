@@ -1,6 +1,6 @@
 // One change of a text taken back while the person went on with it: certain, or not at all.
 import { expect, test } from "bun:test";
-import { turnText } from "./lib/pocket-rows.ts";
+import { newWork, turnText } from "./lib/pocket-rows.ts";
 
 /** `A|B` is two lines. The knight made `after` of `before`, and the person made `now` of that. */
 const lines = (rows: string) => rows.replaceAll("|", "\n");
@@ -90,4 +90,35 @@ test("only the lines that clash are offered, with the blank lines between them",
 	expect(undo("A||B||C||D", "A||D", "A||mine||D")).toEqual({
 		earlier: "B||C",
 	});
+});
+
+test("one press has a bound on its work, and past it there is no answer", () => {
+	const many = (count: number, row: (n: number) => string) =>
+		Array.from({ length: count }, (_, n) => row(n));
+	const same = many(32_000, () => "a");
+	const words = many(4000, (n) => `w${n} x${n}`);
+	const bound = newWork().left;
+	const cases: [string[], string[], string[]][] = [
+		[same, same.slice(16_000), ["b", ...same.slice(16_001), "c"]],
+		[same.with(5, "k"), same, same.with(0, "b").with(-1, "c")],
+		[words, [], ["mine"]],
+		[[...words, "A"], ["A"], ["A", ...many(4000, (n) => `y${n} z${n}`)]],
+		[many(3200, (n) => `o${n}`), words, words.with(9, "mine")],
+	];
+	for (const [before, after, now] of cases) {
+		const work = { left: bound };
+		const texts = [after, now, before].map((all) => all.join("\n"));
+		const [base = "", is = "", goal = ""] = texts;
+		expect(turnText(base, is, goal, work).body).toBeUndefined();
+		expect(work.left).toBeGreaterThanOrEqual(0);
+		expect(work.left).toBeLessThanOrEqual(bound);
+	}
+	// With little left an answer that is plain otherwise is none.
+	expect(
+		turnText("A\nK\nC", "A\nK\nD", "A\nB\nC", { left: 0 }).body,
+	).toBeUndefined();
+	const work = { left: bound };
+	const now = "A\nK\nD";
+	expect(turnText("A\nK\nC", now, "A\nB\nC", work).body).toBe("A\nB\nD");
+	expect(work.left).toBeLessThan(bound);
 });

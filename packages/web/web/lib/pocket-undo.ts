@@ -10,7 +10,7 @@ import type { PocketBook } from "./pocket-book.ts";
 import { sameWords, wordsOf } from "./pocket-held.ts";
 import { mergeWords, type Words } from "./pocket-merge.ts";
 import type { Paper } from "./pocket-paper.ts";
-import { turnText, unticked } from "./pocket-rows.ts";
+import { newWork, turnText, unticked, type Work } from "./pocket-rows.ts";
 import { OutOfReach } from "./pocket-server.ts";
 
 export { unticked };
@@ -106,14 +106,25 @@ export function heard(book: PocketBook, acts: readonly PocketAct[]): void {
 	}
 }
 
-/** Whether what was done stands in the note as it is now: nobody has turned it round again. */
-function stands({ was, left }: Done, now: Note): boolean {
+/**
+ * Whether what was done stands in the note as it is now: nobody has turned it round again. Where the
+ * text does not say, what `left` has there.
+ */
+function stands(
+	{ was, left }: Done,
+	now: Note,
+	work: Work,
+): boolean | { earlier: Earlier } {
 	const kept = (["title", "color", "pinned", "archived"] as const).every(
 		(field) => was[field] === left[field] || now[field] !== was[field],
 	);
 	if (!kept || was.body === left.body || now.body === left.body) return kept;
-	const { body = now.body } = turnText(was.body, now.body, left.body);
-	return body === now.body;
+	// What can be turned round from here was done, and what can be done again was not.
+	const back = turnText(left.body, now.body, was.body, work);
+	if (back.body !== undefined) return back.body !== now.body;
+	const { body, earlier } = turnText(was.body, now.body, left.body, work);
+	if (body !== undefined) return body === now.body;
+	return { earlier: earlier ? { body: earlier } : {} };
 }
 
 /** Keeps the person's word on some acts; the acts as they are after it. */
@@ -152,10 +163,19 @@ async function turn(
 	// Another page may have turned it round since; reading the note also sends what still waits here.
 	if (all.some(({ id }) => done.has(id))) await asked(book.refresh([note]));
 	const here = book.paper(note);
-	const acts = all.filter(({ id }) => {
-		const before = done.get(id);
-		return !(here && before?.way === way && stands(before, here));
-	});
+	const work = newWork();
+	const acts: PocketAct[] = [];
+	const known = new Map<Done, ReturnType<typeof stands>>();
+	for (const act of all) {
+		const before = done.get(act.id);
+		let stood: ReturnType<typeof stands> = false;
+		if (here && before?.way === way) {
+			stood = known.get(before) ?? stands(before, here, work);
+			known.set(before, stood);
+		}
+		if (typeof stood === "object") return { kind: "clash", ...stood };
+		if (!stood) acts.push(act);
+	}
 	if (!acts.length) return { kind: "done" };
 	// A note the knight made goes and comes as a whole, with what was done to it in the same turn.
 	const made = all.some(({ kind }) => kind === "create");
@@ -174,7 +194,7 @@ async function turn(
 		const [from, to] = way === "undo" ? [after, before] : [before, after];
 		const base = { ...wordsOf(now), ...from };
 		const goal = { ...wordsOf(now), ...to };
-		const { body, earlier } = turnText(base.body, now.body, goal.body);
+		const { body, earlier } = turnText(base.body, now.body, goal.body, work);
 		const rest = mergeWords(
 			{ ...base, body: "" },
 			{ ...now, body: "" },
