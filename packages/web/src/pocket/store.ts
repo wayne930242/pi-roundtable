@@ -4,7 +4,7 @@ import {
 	bodyField,
 	cursorOf,
 	type Fields,
-	type query,
+	type PageAsked,
 	type Save,
 	taskBrief,
 } from "./input.ts";
@@ -30,6 +30,15 @@ export interface Receipt {
 	note: string;
 	task: string;
 	fromTask: boolean;
+}
+/** What came of a save, and the note as it is now. */
+export interface Saved {
+	row: Paper;
+	changed: boolean;
+	/** Its title or body reads otherwise. */
+	reworded: boolean;
+	/** It was refused, for the note is another by now. */
+	stale: boolean;
 }
 export class DuplicateRequest extends Error {}
 
@@ -61,12 +70,9 @@ export class PocketStore {
 	 * Notes named by ID or by a linked task come wherever they are filed. The order names the column n.id:
 	 * a bare "id" is the text that is selected, which the wall's index does not hold.
 	 */
-	async page(asked: ReturnType<typeof query>) {
+	async page(asked: PageAsked, sql: SQL | TransactionSQL = this.sql) {
 		const { archived, ids, task, q, limit, order, after } = asked;
-		const {
-			sql,
-			scope: { team, owner },
-		} = this;
+		const { team, owner } = this.scope;
 		const { column, key } = {
 			edited: { column: sql`updated_at`, key: "updatedAt" as const },
 			created: { column: sql`created_at`, key: "createdAt" as const },
@@ -121,7 +127,7 @@ export class PocketStore {
 		return rows.length === 1;
 	}
 
-	async save(id: string, command: Save) {
+	async save(id: string, command: Save): Promise<Saved> {
 		const { team, owner } = this.scope;
 		return this.sql.begin(async (tx) => {
 			let changed: boolean;

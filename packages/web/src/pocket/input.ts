@@ -76,16 +76,8 @@ export async function lookInput(request: Request): Promise<PocketLookInput> {
 	};
 }
 
-export async function saveInput(request: Request): Promise<Save> {
-	const patch = request.method === "PATCH";
-	const body = await input(
-		request,
-		"title",
-		"body",
-		"color",
-		"pinned",
-		...(patch ? ["version"] : []),
-	);
+/** What `body` says of a note's own fields, each checked; one it leaves out stays out. */
+export function fieldsOf(body: Record<string, unknown>): Fields {
 	const fields: Fields = {};
 	if (body.title !== undefined)
 		fields.title = text(body.title, "title", TITLE_BYTES);
@@ -107,6 +99,20 @@ export async function saveInput(request: Request): Promise<Save> {
 			throw bad("Invalid paper color.");
 		fields.color = color;
 	}
+	return fields;
+}
+
+export async function saveInput(request: Request): Promise<Save> {
+	const patch = request.method === "PATCH";
+	const body = await input(
+		request,
+		"title",
+		"body",
+		"color",
+		"pinned",
+		...(patch ? ["version"] : []),
+	);
+	const fields = fieldsOf(body);
 	if (!patch) return { kind: "create", fields };
 	if (!Object.keys(fields).length) throw bad("Give a field to save.");
 	return { kind: "edit", version: revision(body.version), fields };
@@ -177,26 +183,50 @@ function cursor(raw: string, order: PocketOrder): Place {
 	return { pinned: match[1] === "1", key, id: uuid(match[3]) };
 }
 
-export function query(url: string) {
-	const params = new URL(url).searchParams;
-	const archived = params.get("archived") ?? "0";
-	const limit = params.get("limit") ?? "30";
-	const after = params.get("cursor");
-	const ids = params.get("ids")?.split(",");
-	const task = params.get("task");
-	if (!/^(?:[1-9]\d?|100)$/.test(limit) || !/^[01]$/.test(archived))
-		throw bad("Use archived=0 or 1 and a limit from 1 to 100.");
+/** Which notes a page of a wall holds. */
+export interface PageInput {
+	archived?: boolean;
+	ids?: string[] | undefined;
+	task?: string | undefined;
+	q?: string;
+	limit?: number;
+	order?: string;
+	cursor?: string | undefined;
+}
+
+export function pageOf(input: PageInput) {
+	const { archived = false, limit = 30, order: wanted = "edited" } = input;
+	const { ids, task, q = "", cursor: after } = input;
+	if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+		throw bad("Use a limit from 1 to 100.");
 	if (ids && ids.length > 100) throw bad("Name at most 100 notes.");
-	const wanted = params.get("order") ?? "edited";
 	const order = POCKET_ORDERS.find((one) => one === wanted);
 	if (!order) throw bad("Use order=edited, created or title.");
 	return {
-		archived: archived === "1",
+		archived,
 		ids: ids?.map(uuid),
-		task: task === null ? undefined : uuid(task),
-		q: text(params.get("q") ?? "", "q", 1024),
-		limit: Number(limit),
+		task: task === undefined ? undefined : uuid(task),
+		q: text(q, "q", 1024),
+		limit,
 		order,
 		after: after ? cursor(after, order) : undefined,
 	};
+}
+export type PageAsked = ReturnType<typeof pageOf>;
+
+export function query(url: string): PageAsked {
+	const params = new URL(url).searchParams;
+	const archived = params.get("archived") ?? "0";
+	const limit = params.get("limit") ?? "30";
+	if (!/^(?:[1-9]\d?|100)$/.test(limit) || !/^[01]$/.test(archived))
+		throw bad("Use archived=0 or 1 and a limit from 1 to 100.");
+	return pageOf({
+		archived: archived === "1",
+		ids: params.get("ids")?.split(","),
+		task: params.get("task") ?? undefined,
+		q: params.get("q") ?? "",
+		limit: Number(limit),
+		order: params.get("order") ?? "edited",
+		cursor: params.get("cursor") ?? undefined,
+	});
 }

@@ -22,6 +22,7 @@ import {
 	taskInput,
 	uuid,
 } from "./input.ts";
+import { Notebook } from "./notebook.ts";
 import { type Paper, PocketStore } from "./store.ts";
 import { PocketSync } from "./sync.ts";
 import { PocketTasks } from "./tasks.ts";
@@ -41,6 +42,7 @@ export function hiddenPocket() {
 
 export class PocketApi {
 	readonly sync: PocketSync;
+	readonly notebook: Notebook;
 	readonly #beside: Cowriting;
 	constructor(
 		private readonly app: HandoffHost,
@@ -51,6 +53,11 @@ export class PocketApi {
 		this.sync = new PocketSync(app.host, sockets);
 		this.#beside = new Cowriting(app, completions, sockets, (scope, ids) =>
 			this.sync.changed(scope, ids),
+		);
+		this.notebook = new Notebook(
+			app.host.database,
+			this.#beside.reader,
+			this.sync,
 		);
 	}
 
@@ -186,11 +193,12 @@ export class PocketApi {
 		}
 		if (!command) throw missing();
 		await access.recheck();
-		const { row, changed, stale, reworded } = await store.save(id, command);
-		const { reader } = this.#beside;
-		if (command.kind === "archive") reader.shut(access.scope, id);
-		else if (reworded) reader.reworded(access.scope, id);
-		if (changed) this.sync.changed(access.scope, [id]);
+		const { row, stale } = await this.notebook.save(
+			access.scope,
+			access.check,
+			id,
+			command,
+		);
 		return answer(row, stale);
 	}
 }
