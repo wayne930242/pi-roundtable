@@ -247,6 +247,7 @@ export async function notebookHost(
 			);
 			return {
 				place: `agenttask:${conversationId}`,
+				said: async () => need(await book.history(conversationId)).messages,
 				handoff: () =>
 					talk.handoff("Go on.", undefined, undefined, crypto.randomUUID()),
 			};

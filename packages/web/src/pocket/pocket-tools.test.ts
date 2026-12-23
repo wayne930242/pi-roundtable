@@ -264,6 +264,11 @@ describeDb("the notebook tools on a host with one owner", () => {
 			]);
 			// Null would say that it ran without an answer.
 			expect(acts[0]).not.toHaveProperty("reply");
+			// Its answer is found in the task's history, by the turn.
+			const answer = (await task.said()).findLast(
+				({ role }) => role === "assistant",
+			);
+			expect(answer).toMatchObject({ text: "Done.", turnId: acts[0]?.turnId });
 		},
 		TURN_MS,
 	);

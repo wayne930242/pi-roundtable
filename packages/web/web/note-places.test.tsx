@@ -1,0 +1,289 @@
+// The cards of the notes away from the knight's own room: below the answers of a task's conversation,
+// and, for a turn on Discord, on a line of their own in the coordinator's.
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import type { PocketActChange, RoomMessage } from "../src/api-types.ts";
+import { frameListeners, tapFrame } from "./lib/frame-taps.ts";
+import { type PocketServer, pocketServer, uuid } from "./pocket-fixture.ts";
+import {
+	desk,
+	guide,
+	type SteadyFixture,
+	scribe,
+	steadyFixture,
+} from "./steady-fixture.tsx";
+import { card, started } from "./task-column-fixture.ts";
+import {
+	said,
+	settings,
+	type TaskBoard,
+	taskHost,
+} from "./task-page-fixture.ts";
+
+let f: SteadyFixture;
+let server: PocketServer;
+const day = new Date().toISOString().slice(0, 10);
+const at = (minute: number) =>
+	`${day}T00:${String(minute).padStart(2, "0")}:00.000Z`;
+
+/** Closes the page. The store outlives it, so another login takes the messages out of it. */
+const leave = async () => {
+	await f.reset();
+	await f.ready("nobody");
+};
+beforeAll(async () => {
+	f = await steadyFixture();
+	await Promise.all([
+		import("./pages/pocket.tsx"),
+		import("./components/note-turn.tsx"),
+	]);
+});
+afterEach(async () => {
+	await leave();
+	localStorage.clear();
+});
+afterAll(() => f.close());
+
+const until = async (done: () => boolean, what: string) => {
+	const end = Date.now() + 2500;
+	while (!done()) {
+		if (Date.now() > end)
+			throw new Error(`never: ${what}: ${JSON.stringify(rows())}`);
+		await f.page.act(() => Bun.sleep(5));
+	}
+};
+const settled = () => f.page.act(() => Bun.sleep(60));
+const tell = async (...ids: string[]) => {
+	await f.page.act(() => {
+		for (const listen of [...frameListeners])
+			listen({ type: "pocket", ids, acts: true });
+	});
+	await f.page.act(() => Bun.sleep(220));
+};
+/** What the conversation shows, in order: the messages by their ids, and the cards by how many. */
+const rows = () =>
+	[
+		...f.page.container.querySelectorAll<HTMLElement>(
+			".steady-pane:not([inert]) .messages > :is(.message, .note-turn)",
+		),
+	].map((row) =>
+		row.dataset.notes
+			? `${row.dataset.alone ? "alone" : "card"}:${row.querySelectorAll(".note-slot").length}`
+			: row.dataset.mid,
+	);
+const reads = (what: string) => f.reads.filter((path) => path.includes(what));
+/** What a knight does during a turn, at a minute. */
+const did = (
+	minute: number,
+	n: number,
+	body: string,
+	more: Partial<PocketActChange>,
+) =>
+	Object.assign(server.knight("edit", uuid(n), { body }, more), more, {
+		at: at(minute),
+	});
+const on = { ...settings, app: settings.app && { ...settings.app } };
+if (on.app) on.app.pocket = true;
+
+// ── A task's conversation ──
+
+const TASK = "agenttask:chat:Outline";
+const inTask = { agent: "scribe", place: TASK };
+const say = (
+	id: string,
+	role: Parameters<typeof said>[1],
+	minute: number,
+	turnId: string,
+) => said(id, role, `Says ${id}`, { at: at(minute), turnId });
+let board: TaskBoard;
+async function openTask(over: Partial<TaskBoard> = {}, pocket = true) {
+	board = { tasks: [started("Outline", 1)], ...over };
+	const host = taskHost(board);
+	await f.boot({
+		path: "/app/tasks/chat%3AOutline",
+		rooms: [guide, desk, scribe],
+		settings: pocket ? on : settings,
+		answer: async (path, query, init) =>
+			(await server.answer(path, query, init)) ??
+			host.answer(path, query, init),
+	});
+	await f.shown(".turns .message");
+}
+const changed = () => f.page.act(() => tapFrame({ type: "changed" }));
+
+test("in a task's conversation the card stands below the answer of its own turn, also under a later one, and a quiet run is a line", async () => {
+	server = pocketServer([{ title: "Plan", body: "One" }, { body: "Tea" }]);
+	// Kept after the next turn had answered: only the turn says where it belongs.
+	did(9, 1, "Two", { ...inTask, turnId: "t1" });
+	did(20, 2, "Green tea", {
+		...inTask,
+		turnId: "t3",
+		reply: null,
+		cause: "schedule",
+		caller: "Morning",
+	});
+	await openTask({
+		said: {
+			"chat:Outline": [
+				say("q1", "user", 1, "t1"),
+				say("a1", "assistant", 5, "t1"),
+				say("q2", "user", 6, "t2"),
+				say("a2", "assistant", 8, "t2"),
+				say("q3", "handoff", 19, "t3"),
+			],
+		},
+	});
+	await until(() => rows().length === 7, "both cards");
+	expect(rows()).toEqual(["q1", "a1", "card:1", "q2", "a2", "q3", "alone:1"]);
+	const alone = (await f.shown("[data-alone]")).textContent;
+	expect(alone).toContain("Schedule “Morning”");
+	expect(alone).toContain("00:20");
+	expect(reads(`place=${encodeURIComponent(TASK)}`)).not.toEqual([]);
+
+	const first = await f.shown(".note-turn .note-pen");
+	expect(first.closest(".note-turn")?.textContent).toContain("Two");
+	await f.page.click(await f.shown(".note-turn [data-undo]"));
+	await until(() => server.notes.get(uuid(1))?.body === "One", "undone");
+	expect(rows()).toHaveLength(7);
+});
+
+test("two quiet turns of a task are two lines, however close, and one turn is one line, however long", async () => {
+	server = pocketServer([{ body: "A" }, { body: "B" }, { body: "C" }]);
+	const quiet = { ...inTask, reply: null };
+	did(3, 1, "A2", { ...quiet, turnId: "t1" });
+	did(4, 2, "B2", { ...quiet, turnId: "t2" });
+	did(30, 3, "C2", { ...quiet, turnId: "t2" });
+	await openTask({
+		said: { "chat:Outline": [say("q1", "handoff", 1, "t1")] },
+	});
+	await until(() => rows().length === 3, "both lines");
+	expect(rows()).toEqual(["q1", "alone:1", "alone:2"]);
+});
+
+test("while the knight works in the task its card waits, and it comes in below the answer once that is there", async () => {
+	server = pocketServer([{ body: "One" }]);
+	const talk = [say("q1", "user", 1, "t1")];
+	await openTask({
+		cards: [card("Outline", "running")],
+		said: { "chat:Outline": talk },
+	});
+	did(2, 1, "Two", { ...inTask, turnId: "t1" });
+	await tell(uuid(1));
+	expect(rows()).toEqual(["q1"]);
+	talk.push(say("a1", "assistant", 5, "t1"));
+	board.cards = [card("Outline", "idle")];
+	await changed();
+	await until(() => rows().length === 3, "the card");
+	expect(rows()).toEqual(["q1", "a1", "card:1"]);
+});
+
+test("a card whose turn is further back comes with the older messages of the task", async () => {
+	server = pocketServer([{ body: "One" }]);
+	did(1, 1, "Two", { ...inTask, turnId: "t0" });
+	const talk = Array.from({ length: 40 }, (_, n) =>
+		say(`m${n}`, n % 2 ? "assistant" : "user", n, `t${Math.floor(n / 2)}`),
+	);
+	await openTask({ said: { "chat:Outline": talk } });
+	await settled();
+	expect(f.find(".turns .note-turn")).toBeNull();
+	await f.page.click(await f.shown(".turns .older"));
+	await until(() => rows().includes("card:1"), "the older card");
+	expect(rows().slice(0, 4)).toEqual(["m0", "m1", "card:1", "m2"]);
+});
+
+test("another login and a host without the notebook have no card in a task's conversation", async () => {
+	server = pocketServer([{ body: "Private" }]);
+	did(2, 1, "Private too", { ...inTask, turnId: "t1" });
+	const talk = {
+		"chat:Outline": [
+			say("q1", "user", 1, "t1"),
+			say("a1", "assistant", 5, "t1"),
+		],
+	};
+	await openTask({ said: talk }, false);
+	await settled();
+	expect(rows()).toEqual(["q1", "a1"]);
+	expect(reads("api/pocket")).toEqual([]);
+	await leave();
+	await openTask({ said: talk });
+	await until(() => rows().length === 3, "his own");
+	server.down = true;
+	await f.ready("someone else");
+	await settled();
+	expect(f.page.container.textContent).not.toContain("Private");
+	expect(f.find(".note-turn")).toBeNull();
+});
+
+// ── Discord ──
+
+const post = (
+	id: number,
+	kind: "owner" | "agent",
+	room = guide,
+): RoomMessage => ({
+	id,
+	room: room.key,
+	kind,
+	...(kind === "agent" && { agent: room.name }),
+	author: kind === "agent" ? room.displayName : "owner",
+	text: `Says ${id}`,
+	files: [],
+	at: at(id),
+});
+const away = { agent: "guide", place: null };
+async function openRoom({ room = guide, more = false, first = 1 } = {}) {
+	await f.boot({
+		path:
+			room === guide ? "/app/" : `/app/room/${encodeURIComponent(room.key)}`,
+		settings: on,
+		answer: (path, query, init) =>
+			path === `api/rooms/${encodeURIComponent(room.key)}/messages`
+				? query.has("before")
+					? { messages: [post(1, "owner")], more: false, cards: [] }
+					: {
+							messages: [post(first, "owner", room), post(9, "agent", room)],
+							more,
+							cards: [],
+						}
+				: server.answer(path, query, init),
+	});
+	await f.shown(".message", "Says 9");
+}
+
+test("a turn on Discord is a line of its own in the coordinator's conversation, never below an answer there", async () => {
+	server = pocketServer([{ title: "Plan", body: "One" }, { body: "Tea" }]);
+	did(4, 1, "Two", { ...away, surface: "discord" });
+	did(20, 2, "Green tea", { ...away, surface: "discord", reply: null });
+	await openRoom();
+	await until(() => rows().length === 4, "both lines");
+	expect(rows()).toEqual(["1", "alone:1", "9", "alone:1"]);
+	const line = await f.shown("[data-alone] .note-by");
+	expect(line.textContent).toBe("The guideDiscord00:04");
+	expect(line.querySelector(".av-host")).toBeTruthy();
+	expect((await f.shown("[data-alone]")).textContent).toContain("Two");
+});
+
+test("a turn elsewhere, which the web does not show, has the same line without a cause", async () => {
+	server = pocketServer([{ body: "One" }]);
+	did(4, 1, "Two", { ...away, agent: "scribe", surface: "agenttask" });
+	await openRoom();
+	const line = await f.shown("[data-alone] .note-by");
+	expect(line.textContent).toBe("Blue pencil00:04");
+	expect(rows()).toEqual(["1", "alone:1", "9"]);
+});
+
+test("only the coordinator's conversation asks for what was done elsewhere, and what is older than its messages waits for them", async () => {
+	server = pocketServer([{ body: "One" }]);
+	did(4, 1, "Two", { ...away, surface: "discord" });
+	await openRoom({ room: scribe });
+	await settled();
+	expect(reads("place=main")).toEqual([]);
+	expect(rows()).toEqual(["1", "9"]);
+	await leave();
+	await openRoom({ more: true, first: 7 });
+	await until(() => reads("place=main").length > 0, "asked");
+	await settled();
+	expect(rows()).toEqual(["7", "9"]);
+	await f.page.click(await f.shown("button.older"));
+	await until(() => rows().length === 4, "the older line");
+	expect(rows()).toEqual(["1", "alone:1", "7", "9"]);
+});

@@ -188,6 +188,26 @@ describeDb("whose notebook a turn reaches, and what it leaves there", () => {
 		for (const act of others) expect(act).not.toHaveProperty("reply");
 	});
 
+	test("an act says on which surface a turn ran that the web shows nowhere, and which turn of a task's conversation it was", async () => {
+		const id = await note("where");
+		const conversation = `agenttask:${crypto.randomUUID()}` as const;
+		const handle = { turnId: "turn-1", onEnd: () => undefined };
+		for (const where of [
+			{ channel: "discord:1000" },
+			{ channel: conversation, handle },
+			{},
+		] as const)
+			await calls.update({ id, append: "x" }, turnOf(where).turn);
+		const [room, task, away] = await acts(id);
+		expect(away).toMatchObject({ place: null, surface: "discord" });
+		expect(away).not.toHaveProperty("turnId");
+		expect(task).toMatchObject({ place: conversation, turnId: "turn-1" });
+		expect(task).not.toHaveProperty("surface");
+		expect(room).toMatchObject({ place: ROOM });
+		for (const name of ["surface", "turnId"])
+			expect(room).not.toHaveProperty(name);
+	});
+
 	test("the host's own turn reaches its one owner's notebook, and marks what it reads for the host's turns while that is so", async () => {
 		const cause = { kind: "hook", name: "CI failures" } as const;
 		owners.push({ id: "gone", displayName: "Gone", disabled: true });

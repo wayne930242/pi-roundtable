@@ -58,6 +58,13 @@ export interface PocketAct {
 	cause?: "schedule" | "hook" | "report" | null;
 	/** Where the turn ran: a web room's key, or `agenttask:` and a task's conversation. Null when the web shows no such place, as for a turn on Discord. */
 	place: string | null;
+	/** The chat surface a turn without a `place` ran on, such as `discord`. */
+	surface?: string;
+	/**
+	 * For a turn in a task's conversation, the `turnId` its history keeps the turn's messages under:
+	 * the knight's message of that turn is the answer the act belongs to.
+	 */
+	turnId?: string;
 	at: string;
 	/** The note's versions before and after it: 0 before a `create`, and twice the same for a `show`. */
 	fromVersion: number;
