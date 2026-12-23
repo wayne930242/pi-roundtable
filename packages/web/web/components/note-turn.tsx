@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { useConfig } from "../lib/config.ts";
 import { clock, dayKey } from "../lib/format.ts";
 import { useMedia } from "../lib/media.ts";
@@ -114,7 +114,7 @@ function Pile({
 	desk: NoteDesk;
 	turn: NoteSet;
 	open: boolean;
-	children: React.ReactNode;
+	children: ReactNode;
 }) {
 	const pile = pileOf(turn);
 	const slot = useFocus(desk, pile);
