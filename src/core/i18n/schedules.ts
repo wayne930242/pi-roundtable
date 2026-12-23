@@ -67,6 +67,11 @@ export function schedulesEn(ctx: CatalogContext) {
 			tier: string,
 		) =>
 			`Save this precheck for ${destination}. ${when}. It runs for ${creator} at most as ${tier}. Each scheduled run can use the listed tools without asking again.`,
+		/** Where a task's schedule runs; without the task, for a reader who may not know it. */
+		scheduleTask: (task?: { title: string; knight: string }) =>
+			task
+				? `the task "${task.title}" (${task.knight})`
+				: "a task conversation",
 		precheckScopeRefused: (id: number) =>
 			`Schedule #${id} skipped this run because the precheck could not verify its approval. To expand its scope, save the script again for approval.`,
 		precheckComputed:
@@ -135,6 +140,8 @@ export function schedulesZhTW(
 			tier: string,
 		) =>
 			`將預檢儲存到 ${destination}。${when}。排程以 ${creator} 的身分執行，權限最高為 ${tier}。每次預檢都能使用下列工具，不會再詢問。`,
+		scheduleTask: (task?: { title: string; knight: string }) =>
+			task ? `任務「${task.title}」（騎士 ${task.knight}）` : "任務對話",
 		precheckScopeRefused: (id: number) =>
 			`排程 #${id} 無法確認預檢操作是否在核准範圍內，已略過這次執行。如要擴大範圍，請重新儲存腳本並取得核准。`,
 		precheckComputed:

@@ -5,6 +5,8 @@ import type {
 	SessionContext,
 	SessionTool,
 } from "../../domain/sessions.ts";
+import type { TaskName } from "../../domain/task-background.ts";
+import { isTaskChannel } from "../../domain/task-channel.ts";
 import { messages } from "../../i18n/index.ts";
 import { timeZone } from "../../kernel/time.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
@@ -29,7 +31,14 @@ import type { OwnerSchedules } from "./schedules.ts";
 
 export type SaveScope = (
 	session: Pick<SessionContext, "homeChannel" | "agent" | "conversation">,
-) => OwnerSchedules & { conversations?: () => readonly ChannelKey[] };
+) => OwnerSchedules & {
+	conversations?: () => readonly ChannelKey[];
+	/** What to call the task of a task conversation to its owner, who alone reads its cards. */
+	taskOf?: (
+		channel: ChannelKey,
+		principalId: string,
+	) => Promise<TaskName | undefined>;
+};
 
 /** Synchronous registration pin. The async version (including the actual database row and
  * provider generation) is sealed separately by the same relay, not inferred from this pin. */
@@ -210,7 +219,12 @@ export async function describeSave(
 		typeof input.in_minutes === "number"
 			? msg.precheckRelative(input.in_minutes)
 			: `${describeRecurrence(write.recurrence ?? schedule.recurrence)} (${timeZone()})`;
-	const destination = `${schedule.channel} / ${schedule.target}${plan.kind === "update" ? ` #${plan.schedule.id}` : ""}`;
+	const place = isTaskChannel(schedule.channel)
+		? msg.scheduleTask(
+				await schedules.taskOf?.(schedule.channel, turn.speaker.principalId),
+			)
+		: `${schedule.channel} / ${schedule.target}`;
+	const destination = `${place}${plan.kind === "update" ? ` #${plan.schedule.id}` : ""}`;
 	const tools = calls.map(
 		(c) =>
 			`${c.server}/${c.tool} (${c.name}) — ${c.literal ? `${msg.precheckLiteral} ${JSON.stringify(c.input)}` : msg.precheckComputed}${c.held ? `: ${c.held}` : ""}`,

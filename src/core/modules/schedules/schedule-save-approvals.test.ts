@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
-import type { SessionTool } from "../../domain/sessions.ts";
+import type { ChannelKey, SessionTool } from "../../domain/sessions.ts";
 import type { Tier } from "../../identity/speakers.ts";
 import { type HoldRule, holdChain } from "../../plugin-api/holds.ts";
 import { approvalOperationsMigration } from "../../runtime/approval-migration.ts";
@@ -37,7 +37,8 @@ async function setup(update = false, code = script) {
 		named: ["ada", "sam"] as string[] | undefined,
 		extra: ["ada"] as string[] | undefined,
 		rule: "mail.send",
-		channel: undefined as `desk:${string}` | undefined,
+		channel: undefined as ChannelKey | undefined,
+		task: undefined as { title: string; knight: string } | undefined,
 		delayed: false,
 		run: async () => {},
 	};
@@ -64,7 +65,7 @@ async function setup(update = false, code = script) {
 		holds: () => holds,
 		tiers: () =>
 			toolTiers({ "desk-send": state.otherTier, "archive-read": "member" }),
-		saves: () => schedules,
+		saves: () => ({ ...schedules, taskOf: async () => state.task }),
 	};
 	const rule = precheckScriptHoldRule(options);
 	const rules: HoldRule[] = [
@@ -299,6 +300,19 @@ describeDb("the saved precheck is not a one-call release", () => {
 			createdById: "ada",
 		});
 	});
+	for (const task of [{ title: "Numbers", knight: "Scout" }, undefined])
+		test(`a task's save names ${task ? "the task" : "a task conversation"}, never its key`, async () => {
+			const f = await setup();
+			const id = crypto.randomUUID();
+			f.settings.channel = `agenttask:${id}`;
+			f.settings.task = task;
+			const card = required((await f.issue())[0]);
+			expect(card.message).toContain(
+				task ? 'the task "Numbers" (Scout)' : "a task conversation",
+			);
+			expect(card.message).not.toContain(id);
+			expect(card.message).not.toContain("agenttask");
+		});
 	test("automatic save rechecks its provider after all original hooks", async () => {
 		const f = await setup(false, literal);
 		f.state.yolo = true;

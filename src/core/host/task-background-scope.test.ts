@@ -1,4 +1,5 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { taskPlaces } from "../domain/task-background.ts";
 import { describeDb } from "../testing/database.ts";
 import {
 	must,
@@ -52,6 +53,20 @@ describeDb("which schedules a task conversation reaches", () => {
 			await h.during(id, "schedule_cancel", { id: far }).catch(() => undefined);
 			expect(await h.schedules.get(far)).toBeDefined();
 		}
+	});
+
+	test("a task has a name for its owner alone", async () => {
+		const h = await boot();
+		const { channel } = await h.begin("scout", " Morning\n numbers ");
+		const places = must(taskPlaces(h.ledger));
+		const { principalId } = h.speaker;
+		expect(await places.named(channel, principalId)).toEqual({
+			title: "Morning numbers",
+			knight: "scout",
+		});
+		expect(await places.named(channel, "someone-else")).toBeUndefined();
+		const untitled = await h.begin("scout", "");
+		expect(await places.named(untitled.channel, principalId)).toBeUndefined();
 	});
 
 	test("a room of the knight does not reach a task's schedule", async () => {

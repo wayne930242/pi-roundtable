@@ -284,6 +284,8 @@ export function modulesPlugin(options: ModulesOptions): RoundtablePlugin {
 				visibility: visibility(session),
 				principalOf,
 				target: personal,
+				taskOf: async (channel, principalId) =>
+					places()?.named(channel, principalId),
 				conversations: session.agent
 					? () => ownConversations(session.agent?.name ?? "")
 					: undefined,

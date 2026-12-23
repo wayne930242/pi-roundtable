@@ -8,6 +8,12 @@ export type TaskWorkUse =
 	| "change"
 	| "read";
 
+/** A task as a person reads it: its title and the display name of its knight. */
+export interface TaskName {
+	title: string;
+	knight: string;
+}
+
 /** Which task conversations take work that comes back to them, as the ledger knows it now. */
 export interface TaskPlaces {
 	/** Whether the scope is a permanent knight's in its own open and still assigned task. */
@@ -18,6 +24,12 @@ export interface TaskPlaces {
 		principalId: string,
 		use: TaskWorkUse,
 	): Promise<string | undefined>;
+	/** What to call the task to the principal whose it is; undefined for anyone else, for a task
+	 * without a title, and where no turn may run now. */
+	named(
+		channel: ChannelKey,
+		principalId: string,
+	): Promise<TaskName | undefined>;
 }
 
 // As with task turn guards, the host may load a different copy of the package.

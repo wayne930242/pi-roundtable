@@ -3,6 +3,7 @@ import type {
 	ChatInputCommandInteraction,
 	SlashCommandSubcommandGroupBuilder,
 } from "discord.js";
+import { isTaskChannel } from "../domain/task-channel.ts";
 import { messages } from "../i18n/index.ts";
 import { describeRecurrence } from "../modules/schedules/recurrence.ts";
 import type { Schedule } from "../modules/schedules/schedule-store.ts";
@@ -43,6 +44,8 @@ function scheduleGroup(group: SlashCommandSubcommandGroupBuilder) {
 }
 
 function channelMention(schedule: Schedule): string {
+	// A task is one owner's, and any owner may read this list.
+	if (isTaskChannel(schedule.channel)) return messages().scheduleTask();
 	const [surface, id] = schedule.channel.split(":");
 	return surface === "discord" && id ? `<#${id}>` : plain(schedule.channel);
 }

@@ -49,6 +49,18 @@ async function listed(...schedules: Schedule[]): Promise<string[]> {
 	});
 }
 
+for (const [locale, place] of [
+	["en", "a task conversation"],
+	["zh-TW", "\u4efb\u52d9\u5c0d\u8a71"],
+] as const)
+	test(`a task's schedule shows no channel key, in ${locale}`, async () => {
+		useTestLocale({ locale });
+		const channel = `agenttask:${crypto.randomUUID()}` as const;
+		const [text] = await listed({ ...schedule(1), channel });
+		expect(text).toContain(place);
+		expect(text).not.toContain("agenttask");
+	});
+
 for (const [locale, says, next] of [
 	["en", "paused", "next run"],
 	["zh-TW", "\u5df2\u66ab\u505c", "\u4e0b\u6b21"],

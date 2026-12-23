@@ -11,6 +11,7 @@ export interface TaskPlace extends Target {
 	assignmentVersion: number;
 	version: number;
 	agent: string;
+	title: string;
 	closed: boolean;
 	started: boolean;
 }
@@ -44,7 +45,7 @@ export async function findPlace(
 	const [found]: Found[] =
 		await tx`SELECT e.team_id AS team, e.owner_id AS owner, e.task_id AS "taskId",
 			e.conversation_id AS "conversationId", e.assignment_version AS "assignmentVersion", e.session_agent AS agent,
-			e.campaign_enabled AS campaign, t.version, t.status, t.assignee, t.assignee_generation AS birth,
+			e.campaign_enabled AS campaign, t.version, t.title, t.status, t.assignee, t.assignee_generation AS birth,
 			t.assignment_version AS current,
 			EXISTS (SELECT 1 FROM ledger_campaign_closings x WHERE x.conversation_id=e.conversation_id) AS closed,
 			CASE WHEN e.campaign_enabled THEN EXISTS (SELECT 1 FROM ledger_campaigns c WHERE c.conversation_id=e.conversation_id)
@@ -76,7 +77,7 @@ export async function findPlace(
 	)
 		return "the task must be assigned to another knight";
 	const { team: book, owner, taskId, assignmentVersion } = found;
-	const { version, agent, closed, started } = found;
+	const { version, agent, title, closed, started } = found;
 	return {
 		team: book,
 		owner,
@@ -85,6 +86,7 @@ export async function findPlace(
 		assignmentVersion,
 		version,
 		agent,
+		title,
 		closed,
 		started,
 	};
@@ -122,6 +124,16 @@ export function ledgerPlaces(sql: SQL, host: LedgerHost): TaskPlaces {
 				if (post)
 					return "a turn that a Webhook started sets up, changes and cancels nothing; ask the owner to";
 				return use === "start" ? placeRefusal(place) : undefined;
+			}),
+		named: (channel, principalId) =>
+			sql.begin(async (tx) => {
+				const place = await findPlace(tx, host, channel, principalId);
+				if (typeof place === "string") return undefined;
+				// One line of a card's text: a title cannot add lines of its own to it.
+				const title = place.title.replace(/\s+/g, " ").trim();
+				if (!title) return undefined;
+				const knight = host.server.directory.agent(place.agent)?.displayName;
+				return { title, knight: knight ?? place.agent };
 			}),
 	};
 }
