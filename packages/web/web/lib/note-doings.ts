@@ -1,10 +1,11 @@
 import { translate as t } from "./messages.ts";
 import type { ActDesk } from "./note-acts.ts";
-import { cardOf, pileOf } from "./note-desk.ts";
+import { cardOf, type NoteDesk, pileOf } from "./note-desk.ts";
 import { nameOf } from "./note-rows.ts";
 import {
 	didOf,
 	hasPaper,
+	isSettled,
 	type NoteDeed,
 	type NoteSet,
 	undoable,
@@ -76,6 +77,34 @@ export const redoCard = (desk: ActDesk, deed: NoteDeed): Promise<void> => {
 		const told = desk.settle(idsOf(acts), "kept");
 		desk.set(card, { open, said: t("The change is back") }, "[data-undo]");
 		await told;
+	});
+};
+
+/**
+ * Opens a card that is one line, once the texts it needs are here; a note of a pile shows what
+ * changed. When they cannot be read it opens as the note is, and says so.
+ */
+export const unfoldCard = (
+	desk: NoteDesk,
+	deed: NoteDeed,
+	piled: boolean,
+): Promise<void> => {
+	const { acts } = deed;
+	const card = cardOf(deed);
+	return once(desk, card, async () => {
+		const diff = piled && didOf(acts, false) === "edit" && !isSettled(acts);
+		const texts = diff
+			? idsOf(acts.filter(({ kind }) => kind === "edit"))
+			: desk.untold(deed);
+		try {
+			if (texts.length) await desk.texts(texts);
+		} finally {
+			desk.set(
+				card,
+				{ open: true, diff: diff && desk.changesOf(acts).length > 0 },
+				".note-pen, [data-undo], [data-again]",
+			);
+		}
 	});
 };
 

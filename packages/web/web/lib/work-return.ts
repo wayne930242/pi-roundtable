@@ -19,6 +19,7 @@ import {
 import { clearDrafts } from "./drafts.ts";
 import { tabKey } from "./page-tab.ts";
 import { fixedRoom } from "./primary-chat.ts";
+import type { Place } from "./reading-place.ts";
 import { hrefFor, type Route } from "./router.ts";
 import { signal } from "./signal.ts";
 import type { StandingWrite } from "./standing-proposal.ts";
@@ -149,7 +150,7 @@ export function taskMemory() {
 		index: 0,
 		position: new Map<string, number>(),
 		/** Where a conversation that is not at its end was left: the first row in view, and how far from the top. */
-		places: new Map<string, { id: string; offset: number }>(),
+		places: new Map<string, Place>(),
 		/** What a new task's sheet holds until the task is there. */
 		newTask: undefined as NewTaskWords | undefined,
 	};
