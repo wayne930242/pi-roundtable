@@ -320,7 +320,6 @@ async function table(
 	fine: (
 		rows: { old: string[]; put: string[]; now: string[] },
 		word: string,
-		at: number,
 	) => string[][],
 ) {
 	const wrong: string[] = [];
@@ -336,7 +335,7 @@ async function table(
 					if (now !== text(put)) server.change(N, { body: now });
 					await read(book);
 					const { kind } = await (way === "undo" ? undo : redo)(book, [act]);
-					const all = fine({ old, put, now: his.out }, word, at).map(text);
+					const all = fine({ old, put, now: his.out }, word).map(text);
 					const beside = [
 						...placesOf(put, word),
 						...placesOf(his.out, word),
@@ -362,18 +361,26 @@ test("whatever row a knight put in and whatever the person changed, undo takes t
 		const places = placesOf(now, word);
 		return [
 			...places.map((at) => now.toSpliced(at, 1)),
-			// He took it away himself.
-			...(places.length <= placesOf(old, word).length ? [now] : []),
+			// The person took it away already.
+			...(places.length <= placesOf(old, word).length && !now.includes("Mine")
+				? [now]
+				: []),
 		];
 	});
 	expect(wrong).toEqual([]);
 });
 
 test("whatever the person changed since the undo, taking it back puts the knight's row where it was or says why not", async () => {
-	const wrong = await table("redo", ({ old, now }, word, at) => {
-		const [above, below] = [old[at - 1], old[at]];
+	const wrong = await table("redo", ({ old, put, now }, word) => {
+		// Beside a row that reads the same, nobody can tell which of the two is the knight's.
+		const rows = placesOf(put, word).filter(
+			(at) => `${put.toSpliced(at, 1)}` === `${old}`,
+		);
 		const all = [...now, ""].flatMap((_, to) =>
-			(to ? now[to - 1] === above : above === undefined) || now[to] === below
+			rows.some(
+				(at) =>
+					(to ? now[to - 1] === old[at - 1] : at === 0) || now[to] === old[at],
+			)
 				? [now.toSpliced(to, 0, word)]
 				: [],
 		);
