@@ -373,37 +373,6 @@ export {
 	type TaskTurnLease,
 	type Weekday,
 } from "./core/modules/index.ts";
-export {
-	definePlugin,
-	defineTool,
-	type ToolContribution,
-	type ToolOutput,
-	ToolRefusal,
-	type ToolSpec,
-	type ToolTurn,
-} from "./core/plugin-api/define.ts";
-export type {
-	ClassedHold,
-	HoldCheck,
-	HoldContext,
-	HoldDescription,
-	HoldRule,
-} from "./core/plugin-api/holds.ts";
-export type {
-	ManagedAccess,
-	ManagedAdmission,
-	ManagedApprovals,
-	ManagedBinding,
-	ManagedCall,
-	ManagedCard,
-	ManagedCheck,
-	ManagedGrace,
-	ManagedOccasion,
-	ManagedOrigin,
-	ManagedRef,
-	ManagedSource,
-	ManagedTool,
-} from "./core/plugin-api/managed-approvals.ts";
 export type {
 	ActionEvent,
 	AgentTools,
@@ -467,6 +436,33 @@ export {
 	type WorkerSessionRequest,
 	type WorkerSessions,
 } from "./core/plugin-api/services.ts";
+export {
+	type ClassedHold,
+	definePlugin,
+	defineTool,
+	type HoldCheck,
+	type HoldContext,
+	type HoldDescription,
+	type HoldRule,
+	type ManagedAccess,
+	type ManagedAdmission,
+	type ManagedApprovals,
+	type ManagedBinding,
+	type ManagedCall,
+	type ManagedCard,
+	type ManagedCheck,
+	type ManagedGrace,
+	type ManagedOccasion,
+	type ManagedOrigin,
+	type ManagedRef,
+	type ManagedSource,
+	type ManagedTool,
+	type ToolContribution,
+	type ToolOutput,
+	ToolRefusal,
+	type ToolSpec,
+	type ToolTurn,
+} from "./core/plugin-api/tool-entry.ts";
 export type {
 	DirectChannelProvider,
 	DirectChannels,
