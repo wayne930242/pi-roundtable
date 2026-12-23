@@ -895,7 +895,8 @@ A call is private to the speaker unless `run` names another principal with `turn
 
 The host's own turns, such as the one a Webhook post starts, have `SYSTEM_PRINCIPAL` as their speaker and read no one's private results, not even those of their own calls.
 `turn.keepPrivate(principalId, { host: true })` lets them read this one.
-Every later turn of the host in the conversation reads it too, so pass it only where those turns all serve that person, as on a host with one owner.
+Every later turn of the host in the conversation reads it too, so pass it only where those turns all serve that person.
+Where they do so because the person is the host's one owner, pass `{ host: "sole-owner" }`: each turn of the host asks again who the owners are, and reads the result only while that person is the only one.
 
 `private` does not hide what the agent writes: its reply, the files it attaches, and what it copies into another tool's arguments reach everyone in the room.
 Where others can read the conversation, the reply to a turn that held a private tool's call or a memory result comes without its thinking line, because the thinking may repeat what was read.
@@ -903,6 +904,7 @@ The line stays in a private conversation with the person whose data it is, and i
 A call that waits for approval shows its arguments on its card, and the approving turn repeats what `hold` says of it to everyone in the room, so keep private words out of that description.
 A `claude-bridge` model replays the stored history unfiltered, so there the core refuses another person's turn once the history holds a private call.
 On such a model the host's own turns count as the primary owner's, as they do for memory, and read that owner's private results also without `host: true`.
+A result kept with `host: "sole-owner"` is the exception: once the host has a second owner, the core refuses the host's own turns in that conversation too.
 
 If your plugin shows progress or transcripts to other people, leave out the calls and results of the tools `isPrivateTool(name)` names, the results whose `details.sealed` is `true`, and the calls whose `seal` is set.
 
@@ -915,8 +917,9 @@ If your plugin shows progress or transcripts to other people, leave out the call
   It is absent when a person's message started it all.
   It is a label and grants nothing: whom the turn acts for is its `speaker`.
 - `handle.onEnd(listener)` calls the listener once, when the turn has ended and its answer is posted, also when the turn had nothing to say, failed or was stopped.
-  `ending.reply` (`TurnEnding`) is the id of the last message the answer became, `null` when the turn posted none, and absent when the surface does not say its messages' ids.
-  The conversation's next turn waits for the listener, so it must not wait for one.
+  `ending.reply` (`TurnEnding`) is the id of the last message the answer became, `null` when the turn posted none, and absent when it is not known: the surface does not say its messages' ids, or the turn ran in a task's conversation, whose answer is no surface's message.
+  The conversation's next turn waits for the listener, for a few seconds at most: one that takes longer is logged and goes on by itself.
+  It must not wait for a turn of the conversation.
   A host that is gone before the turn ends calls none.
 
 `turn.handle` is undefined for a turn that a plugin runs on the runtime itself.
