@@ -9,6 +9,7 @@ import type { ApprovalIndex } from "../lib/approval-index.ts";
 import { noReads, useHost } from "../lib/host-state.ts";
 import { installHostStyle } from "../lib/host-style.ts";
 import { translate as t } from "../lib/messages.ts";
+import type { Notes } from "../lib/note-live.ts";
 import { useReadReporting } from "../lib/read-reporting.ts";
 import { HostMessageRow } from "./host-message.tsx";
 import { HostPicture } from "./host-picture.tsx";
@@ -57,6 +58,7 @@ export default function ReadLog(props: {
 	quotable: boolean;
 	tasks?: readonly TaskStatusCardView[] | undefined;
 	approvals?: ApprovalIndex | undefined;
+	notes?: Notes | undefined;
 	scroller: RefObject<HTMLElement | null>;
 	/** A host room: its messages are drawn by author kind. */
 	host?: boolean;
@@ -142,6 +144,7 @@ export default function ReadLog(props: {
 			quotable={props.quotable}
 			tasks={props.tasks}
 			approvals={props.approvals}
+			notes={props.notes}
 			decor={decor}
 		/>
 	);

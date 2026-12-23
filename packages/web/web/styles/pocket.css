@@ -25,6 +25,7 @@
 
 .pocket-card,
 .pocket-paper,
+.note-paper,
 .pocket-from {
 	--text: #23221c;
 	--muted: #4a4739;
@@ -124,7 +125,8 @@
 }
 
 .pocket-card,
-.pocket-paper {
+.pocket-paper,
+.note-paper {
 	clip-path: polygon(
 		0 0,
 		100% 0,
@@ -135,7 +137,8 @@
 }
 
 .pocket-card::after,
-.pocket-paper::after {
+.pocket-paper::after,
+.note-paper::after {
 	content: "";
 	position: absolute;
 	right: 0;

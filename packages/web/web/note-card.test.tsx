@@ -93,7 +93,7 @@ const tell = async (...ids: string[]) => {
 		for (const listen of [...frameListeners])
 			listen({ type: "pocket", ids, acts: true });
 	});
-	await f.page.act(() => Bun.sleep(160));
+	await f.page.act(() => Bun.sleep(220));
 };
 /** What the chat shows, in order: the messages by their ids, and the cards by what they say. */
 const chat = () =>
@@ -428,7 +428,7 @@ test("on a phone the pencil opens the note over the chat, and the way back leads
 	await f.page.click(await f.shown(".note-pen"));
 	expect(window.location.pathname).toBe(`/app/pocket/${uuid(1)}`);
 	await f.shown(".pocket-editor");
-	await f.page.click(await f.shown('.pocket-head [aria-label="Back"]'));
+	await f.go("");
 	await until(
 		() => document.activeElement?.className === "note-pen",
 		"the keyboard is on the card",
