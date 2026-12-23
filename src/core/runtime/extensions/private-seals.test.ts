@@ -91,7 +91,11 @@ test("a result another extension stripped of whose it is reaches no one", () => 
 	const emit = handlers();
 	emit("tool_execution_start", { toolCallId: "c" });
 	expect(
-		emit("tool_result", { toolCallId: "c", toolName: "diary_read", details: 1 }),
+		emit("tool_result", {
+			toolCallId: "c",
+			toolName: "diary_read",
+			details: 1,
+		}),
 	).toEqual({ details: { sealed: true } });
 });
 

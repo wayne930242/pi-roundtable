@@ -570,10 +570,10 @@ describe("the host's own turns", () => {
 
 	for (const how of ["answer", "nonsense"])
 		test(`leave a replayed history (${how}) to the host and its owner, and to no one else`, async () => {
-			const h = await host(
-				[reading(how), ...looking([], 3)],
-				{ provider: "claude-bridge", ...shared },
-			);
+			const h = await host([reading(how), ...looking([], 3)], {
+				provider: "claude-bridge",
+				...shared,
+			});
 			const quiz = { kind: "quiz" };
 			try {
 				for (const reader of [SYSTEM, SYSTEM, RILEY])

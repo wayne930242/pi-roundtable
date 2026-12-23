@@ -8,7 +8,12 @@ import { isPrivateTool } from "../domain/private-tools.ts";
 import type { SessionContext } from "../domain/sessions.ts";
 import type { Speaker } from "../identity/speakers.ts";
 import { PluginError } from "../kernel/errors.ts";
-import { defineTool, ToolRefusal, type ToolTurn } from "./define.ts";
+import {
+	defineTool,
+	type PrivateToolTurn,
+	ToolRefusal,
+	type ToolSpec,
+} from "./define.ts";
 
 const ANN: Speaker = {
 	id: "ann-1",
@@ -19,17 +24,24 @@ const ANN: Speaker = {
 
 /** What a session gets back from one call of a tool that runs `run`. */
 async function called(
-	run: (turn: ToolTurn) => string | Promise<string>,
+	run: (turn: PrivateToolTurn) => string | Promise<string>,
 	options: { name?: string; private?: true; speaker?: Speaker | null } = {},
 ) {
-	const tool = defineTool({
+	const spec = {
 		name: options.name ?? "diary_read",
 		description: "Read the diary.",
 		parameters: Type.Object({}),
 		minTier: "member",
-		...(options.private ? { private: true } : {}),
-		run: (_args, turn) => run(turn),
-	});
+	} as const;
+	const tool = defineTool(
+		options.private
+			? { ...spec, private: true, run: (_args, turn) => run(turn) }
+			: // A plugin in JavaScript reaches keepPrivate where the type has none.
+				({
+					...spec,
+					run: (_args: object, turn: PrivateToolTurn) => run(turn),
+				} as ToolSpec<typeof spec.parameters>),
+	);
 	const context = {
 		speaker: () =>
 			options.speaker === null ? undefined : (options.speaker ?? ANN),
@@ -113,6 +125,21 @@ describe("what a private tool's call records of whose data it holds", () => {
 			expect(JSON.stringify(result.content)).toContain(problem);
 		}
 	});
+});
+
+test("only a private tool's turn has keepPrivate, so forgetting private: true does not compile", () => {
+	const tool = defineTool({
+		name: "diary_open",
+		description: "Open the diary.",
+		parameters: Type.Object({}),
+		minTier: "member",
+		run: (_args, turn) => {
+			// @ts-expect-error — the tool is not private
+			turn.keepPrivate("ann");
+			return "Monday";
+		},
+	});
+	expect(isPrivateTool(tool.name)).toBe(false);
 });
 
 test("a tool that is not private answers as before, and cannot keep a call private", async () => {

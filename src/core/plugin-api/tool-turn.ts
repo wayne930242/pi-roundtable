@@ -8,7 +8,7 @@ import type { PrivateSeal } from "../domain/private-tools.ts";
 import type { SessionContext } from "../domain/sessions.ts";
 import { PluginError } from "../kernel/errors.ts";
 import { attachReplyFile } from "../shared/reply-files.ts";
-import type { ToolTurn } from "./define.ts";
+import type { PrivateToolTurn, ToolTurn } from "./define.ts";
 
 /**
  * Thrown by a tool's `run` for a call the model should correct: the message becomes the tool's
@@ -54,7 +54,7 @@ export function toolTurn(
 	context: SessionContext,
 	signal: AbortSignal | undefined,
 	toolCallId?: string,
-): ToolTurn {
+): PrivateToolTurn {
 	const origin = context.origin?.();
 	const provenance = context.provenance?.();
 	const approvedBy =
@@ -62,7 +62,7 @@ export function toolTurn(
 	const approvedPrompt =
 		toolCallId === undefined ? undefined : context.approvedPrompt?.(toolCallId);
 	const client = context.client?.();
-	const turn: ToolTurn = {
+	const turn: PrivateToolTurn = {
 		speaker: context.speaker(),
 		...(provenance ? { provenance } : {}),
 		channel: context.turnChannel,
@@ -73,6 +73,7 @@ export function toolTurn(
 		...(approvedPrompt === undefined ? {} : { approvedPrompt }),
 		...(client === undefined ? {} : { client: clientIn(client, signal) }),
 		...(context.workspace ? { workspace: context.workspace } : {}),
+		// The type gives it to private tools alone; `privateRun` makes it work for their run.
 		keepPrivate: () => {
 			throw new PluginError(
 				"turn.keepPrivate works only in the run of a tool defined with private: true. Set it on the tool, or leave the call out.",
@@ -104,7 +105,7 @@ export function toolTurn(
  * Lets a private tool's `run` name whose data its call holds. The answer gives what the call's
  * result records: that principal, or the speaker the turn started with when `run` named none.
  */
-export function privateRun(turn: ToolTurn): () => PrivateSeal {
+export function privateRun(turn: PrivateToolTurn): () => PrivateSeal {
 	let privateTo = turn.speaker?.principalId;
 	let named = false;
 	let host = false;

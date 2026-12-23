@@ -103,16 +103,6 @@ export interface ToolTurn {
 		scratchDir?: string;
 		files?: WorkspaceFiles;
 	};
-	/**
-	 * In the `run` of a tool defined with `private: true`: names the principal whose data this call
-	 * reads or changes, before the first await, so that a call that fails says so too. Without it
-	 * the call is private to the speaker. `host: true` lets the host's own turns read the result too,
-	 * such as the turn of a Webhook post, whose speaker is `SYSTEM_PRINCIPAL`; without it such a turn
-	 * does not read even what it called for. Every such turn of the conversation then reads it, so
-	 * set it only where they all serve that principal, as on a host with one owner. Throws a
-	 * PluginError for a second principal, and in a tool that is not private.
-	 */
-	keepPrivate(principalId: string, options?: { host?: boolean }): void;
 	/** Queues a file for this turn's successful reply; throws ReplyFileError when refused. */
 	attachFile(file: ReplyFile): void;
 	/**
@@ -130,6 +120,19 @@ export interface ToolTurn {
 	attachments?(): Promise<readonly ToolAttachmentInfo[]>;
 }
 
+/** The turn the `run` of a tool defined with `private: true` gets. */
+export interface PrivateToolTurn extends ToolTurn {
+	/**
+	 * Names the principal whose data this call reads or changes, before the first await, so that a
+	 * call that fails says so too. Without it the call is private to the speaker. `host: true` lets
+	 * the host's own turns read the result too, such as the turn of a Webhook post, whose speaker is
+	 * `SYSTEM_PRINCIPAL`; without it such a turn does not read even what it called for. Every such
+	 * turn of the conversation then reads it, so set it only where they all serve that principal, as
+	 * on a host with one owner. Throws a PluginError for a second principal.
+	 */
+	keepPrivate(principalId: string, options?: { host?: boolean }): void;
+}
+
 export interface ToolSpec<Schema extends TObject> {
 	/** Lowercase words joined by underscores; unique across every plugin. */
 	name: string;
@@ -139,13 +142,8 @@ export interface ToolSpec<Schema extends TObject> {
 	parameters: Schema;
 	/** The lowest tier of speaker whose turns may call the tool; the operator's settings may change it. */
 	minTier: Tier;
-	/**
-	 * Keeps every call of the tool, its arguments and whatever it ended with, to one person: the
-	 * speaker, or whom `run` names with `turn.keepPrivate`. The core hides both from other people's
-	 * turns, the summary of a long conversation, the live progress line and stored transcripts, also
-	 * once the plugin is gone. What the agent writes in its reply or into another tool is not hidden.
-	 */
-	private?: true;
+	/** A tool whose calls are one person's sets it to true: see `PrivateToolSpec`. */
+	private?: undefined;
 	/** Optional tool-owned proof for a managed hold. Does not enable a source. */
 	managed?: ManagedTool;
 	/** Whether agents carry the tool in their turns; default true. */
@@ -200,12 +198,27 @@ export interface ToolSpec<Schema extends TObject> {
 	run(args: Static<Schema>, turn: ToolTurn): Promise<ToolOutput> | ToolOutput;
 }
 
+/**
+ * A tool that keeps every call, its arguments and whatever it ended with, to one person: the
+ * speaker, or whom `run` names with `turn.keepPrivate`. The core hides both from other people's
+ * turns, the summary of a long conversation, the live progress line and stored transcripts, also
+ * once the plugin is gone. What the agent writes in its reply or into another tool is not hidden.
+ */
+export interface PrivateToolSpec<Schema extends TObject>
+	extends Omit<ToolSpec<Schema>, "private" | "run"> {
+	private: true;
+	run(
+		args: Static<Schema>,
+		turn: PrivateToolTurn,
+	): Promise<ToolOutput> | ToolOutput;
+}
+
 export type { ToolAttachmentInfo, ToolOutput };
 
 /** Pi sees a stable execute wrapper. Its underlying callbacks must stay the ones
  * that were registered too, even if a plugin mutates the original spec. */
 function managedDefinition<Schema extends TObject>(
-	spec: ToolSpec<Schema>,
+	spec: ToolSpec<Schema> | PrivateToolSpec<Schema>,
 	owner: ManagedTool,
 ): ManagedTool {
 	const { run, parameters } = spec;
@@ -251,7 +264,7 @@ export interface ToolContribution {
  * refused here with the tool's name, before anything starts.
  */
 export function defineTool<Schema extends TObject>(
-	spec: ToolSpec<Schema>,
+	spec: ToolSpec<Schema> | PrivateToolSpec<Schema>,
 ): ToolContribution {
 	const { name } = spec;
 	if (typeof name !== "string" || !TOOL_NAME.test(name))
