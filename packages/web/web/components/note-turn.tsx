@@ -1,4 +1,5 @@
 import { type ReactNode, useLayoutEffect, useRef } from "react";
+import type { PocketAct } from "../../src/api-types.ts";
 import { useConfig } from "../lib/config.ts";
 import { clock, dayKey } from "../lib/format.ts";
 import { useMedia } from "../lib/media.ts";
@@ -87,6 +88,20 @@ function By({
 		<div className="note-by">
 			<Face name={agent} size={30} />
 			<strong>{name}</strong>
+			<Cause caller={caller} cause={cause} surface={surface} />
+			<time dateTime={at}>{clock(at, timeZone)}</time>
+		</div>
+	);
+}
+
+/** What began a turn that no message here did, and that it was on Discord. */
+export function Cause({
+	caller,
+	cause,
+	surface,
+}: Pick<PocketAct, "caller" | "cause" | "surface">) {
+	return (
+		<>
 			{caller ? (
 				<span>
 					{cause === "schedule" ? (
@@ -100,8 +115,7 @@ function By({
 				</span>
 			) : null}
 			{surface === "discord" ? <span>Discord</span> : null}
-			<time dateTime={at}>{clock(at, timeZone)}</time>
-		</div>
+		</>
 	);
 }
 

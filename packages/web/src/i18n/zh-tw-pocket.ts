@@ -30,6 +30,7 @@ export const ZH_TW_POCKET: Readonly<Record<string, string>> = {
 		"這則筆記在另一台裝置上也改過。",
 	"This note was also changed on another page of this device.":
 		"這則筆記在這台裝置的另一個頁面上也改過。",
+	"{name} also changed this note.": "{name}也改了這則筆記。",
 	"Keep both": "兩份都留",
 	"Keep what is written below": "留下面這份",
 	"Take the other one": "換成另一份",
@@ -128,6 +129,21 @@ export const ZH_TW_POCKET: Readonly<Record<string, string>> = {
 	"Titles and text": "標題和內文",
 	"Only the titles": "只動到標題",
 	"Only the text": "只動到內文",
+	// What knights did with it, in the open note
+	"Changed by knights": "騎士改過的",
+	"Show earlier ones": "看更早的",
+	"Made this note": "新增了這則",
+	"Changed the title": "改了標題",
+	"Changed the text": "改了內文",
+	"Changed the title and the text": "改了標題和內文",
+	"Pinned it": "釘選了這則",
+	"Unpinned it": "取消釘選了這則",
+	"Gave it another paper": "換了紙色",
+	"Archived it": "封存了這則",
+	"Brought it back": "放回了這則",
+	"Found it": "找出了這則",
+	"This paragraph was changed again since, so it was left as it is.":
+		"這一段後來又改過，所以沒有動它。",
 	// Logging out with notes that wait
 	"Sending your notes first…": "先把筆記送出…",
 	"Some notes are not sent yet": "有筆記還沒送出",

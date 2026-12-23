@@ -26,9 +26,10 @@ export interface Paper extends Words {
 	unable: boolean;
 	/** What waits for an answer, each at the line of `body` its paragraph stands at. */
 	suggestions: readonly PocketSuggestion[];
-	/** The other text of a `clash`, and whether it was written on this device, on another page. */
+	/** The other text of a `clash`, whether it was written on this device, on another page, and else the knight who wrote it. */
 	theirs?: Words;
 	here?: boolean;
+	by?: string;
 }
 export interface View {
 	archived?: boolean;
@@ -123,6 +124,7 @@ export function paperOf(one: Entry): Paper {
 		unable: note?.unable ?? false,
 		suggestions: placed(one),
 		...(other && { theirs: wordsOf(other), here: !held.theirs }),
+		...(held.theirs?.changedBy && { by: held.theirs.changedBy }),
 	};
 	return one.paper;
 }

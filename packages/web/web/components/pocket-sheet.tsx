@@ -3,6 +3,7 @@ import { composingKey } from "../lib/ime.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { PocketBook } from "../lib/pocket-book.ts";
 import { putText } from "../lib/pocket-fields.ts";
+import { useKnightName } from "../lib/pocket-knight.ts";
 import { blocksOf, itemLine } from "../lib/pocket-text.ts";
 import { BareTextArea } from "./bare-fields.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
@@ -104,18 +105,24 @@ export function Clash({
 	id,
 	theirs,
 	here,
+	by,
 }: {
 	book: PocketBook;
 	id: string;
 	theirs: { title: string; body: string };
 	here: boolean | undefined;
+	/** The knight who wrote the other one. */
+	by: string | undefined;
 }) {
+	const knight = useKnightName(by ?? null);
 	return (
 		<section className="pocket-clash" role="alert">
 			<strong>
-				{here
-					? t("This note was also changed on another page of this device.")
-					: t("This note was also changed on another device.")}
+				{by
+					? t("{name} also changed this note.", { name: knight })
+					: here
+						? t("This note was also changed on another page of this device.")
+						: t("This note was also changed on another device.")}
 			</strong>
 			<div className="pocket-theirs">
 				{theirs.title ? <b>{theirs.title}</b> : null}

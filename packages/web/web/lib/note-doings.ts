@@ -1,5 +1,6 @@
 import { translate as t } from "./messages.ts";
-import { cardOf, type NoteDesk, pileOf } from "./note-desk.ts";
+import type { ActDesk } from "./note-acts.ts";
+import { cardOf, pileOf } from "./note-desk.ts";
 import { nameOf } from "./note-rows.ts";
 import {
 	didOf,
@@ -22,7 +23,7 @@ const failed = (error: unknown) =>
 	toast(problemOf(error), error instanceof OutOfReach ? "info" : "danger");
 
 /** One press at a time on a card; what could not be done says why and may be pressed again. */
-async function once(desk: NoteDesk, card: string, job: () => Promise<void>) {
+async function once(desk: ActDesk, card: string, job: () => Promise<void>) {
 	if (desk.view(card).busy) return;
 	desk.set(card, { busy: true });
 	try {
@@ -34,7 +35,7 @@ async function once(desk: NoteDesk, card: string, job: () => Promise<void>) {
 	}
 }
 
-export const undoCard = (desk: NoteDesk, deed: NoteDeed): Promise<void> => {
+export const undoCard = (desk: ActDesk, deed: NoteDeed): Promise<void> => {
 	const card = cardOf(deed);
 	return once(desk, card, async () => {
 		const acts = undoable(deed.acts);
@@ -63,17 +64,14 @@ export const undoCard = (desk: NoteDesk, deed: NoteDeed): Promise<void> => {
 	});
 };
 
-export const redoCard = (desk: NoteDesk, deed: NoteDeed): Promise<void> => {
+export const redoCard = (desk: ActDesk, deed: NoteDeed): Promise<void> => {
 	const card = cardOf(deed);
 	return once(desk, card, async () => {
 		const acts = undoneOf(deed.acts);
 		const outcome = await redo(desk.book, acts);
 		if (outcome.kind === "choose")
 			return desk.set(card, { open: true }, "button");
-		if (outcome.kind === "clash")
-			return toast(
-				t("You have rewritten this paragraph since, so it was left alone."),
-			);
+		if (outcome.kind === "clash") return toast(desk.rewritten);
 		const open = hasPaper(didOf(deed.acts, false));
 		const told = desk.settle(idsOf(acts), "kept");
 		desk.set(card, { open, said: t("The change is back") }, "[data-undo]");
@@ -82,7 +80,7 @@ export const redoCard = (desk: NoteDesk, deed: NoteDeed): Promise<void> => {
 };
 
 /** Folds a card, which is all that is asked of the person; it folds on their other devices too. */
-export function foldCard(desk: NoteDesk, deed: NoteDeed): void {
+export function foldCard(desk: ActDesk, deed: NoteDeed): void {
 	desk.set(
 		cardOf(deed),
 		{ open: false, diff: false, earlier: undefined },
@@ -90,14 +88,23 @@ export function foldCard(desk: NoteDesk, deed: NoteDeed): void {
 	);
 	keep(desk, deed.acts);
 }
-function keep(desk: NoteDesk, acts: NoteDeed["acts"]) {
+function keep(desk: ActDesk, acts: NoteDeed["acts"]) {
 	const open = acts.filter(({ settled }) => settled === null);
 	// Out of reach it is folded here all the same.
 	desk.settle(idsOf(open), "kept").catch(() => undefined);
 }
 
+/** Opens one of the changes in the open note's list, once what it changed is here. */
+export const unfoldDeed = (desk: ActDesk, deed: NoteDeed): Promise<void> => {
+	const card = cardOf(deed);
+	return once(desk, card, async () => {
+		await desk.texts(idsOf(deed.acts));
+		desk.set(card, { open: true }, ".note-open");
+	});
+};
+
 /** Turns between the note as it is and what changed of it. */
-export const turnOver = (desk: NoteDesk, deed: NoteDeed): Promise<void> => {
+export const turnOver = (desk: ActDesk, deed: NoteDeed): Promise<void> => {
 	const card = cardOf(deed);
 	return once(desk, card, async () => {
 		const diff = !desk.view(card).diff;
@@ -108,7 +115,7 @@ export const turnOver = (desk: NoteDesk, deed: NoteDeed): Promise<void> => {
 };
 
 /** Makes a note of its own of the words that could not be put back. */
-export function keepEarlier(desk: NoteDesk, deed: NoteDeed): void {
+export function keepEarlier(desk: ActDesk, deed: NoteDeed): void {
 	const { earlier } = desk.view(cardOf(deed));
 	const paper = desk.book.paper(deed.note);
 	if (!earlier || !paper) return;
@@ -125,7 +132,7 @@ export function keepEarlier(desk: NoteDesk, deed: NoteDeed): void {
 
 // ── The notes of one turn as a pile ──
 
-export function foldPile(desk: NoteDesk, turn: NoteSet): void {
+export function foldPile(desk: ActDesk, turn: NoteSet): void {
 	desk.set(pileOf(turn), { open: false, list: false }, ".note-open");
 	keep(
 		desk,
@@ -134,7 +141,7 @@ export function foldPile(desk: NoteDesk, turn: NoteSet): void {
 }
 
 /** Undoes what can be undone, and says how many the person has written on since. */
-export const undoPile = (desk: NoteDesk, turn: NoteSet): Promise<void> => {
+export const undoPile = (desk: ActDesk, turn: NoteSet): Promise<void> => {
 	const pile = pileOf(turn);
 	return once(desk, pile, async () => {
 		const left = turn.cards.filter(({ acts }) => undoable(acts).length > 0);
@@ -177,7 +184,7 @@ export const leftAlone = (done: number, stuck: number): string =>
 		{ done, stuck },
 	);
 
-export const redoPile = (desk: NoteDesk, turn: NoteSet): Promise<void> => {
+export const redoPile = (desk: ActDesk, turn: NoteSet): Promise<void> => {
 	const pile = pileOf(turn);
 	return once(desk, pile, async () => {
 		const back: string[] = [];
@@ -202,10 +209,7 @@ export const redoPile = (desk: NoteDesk, turn: NoteSet): Promise<void> => {
 			".note-pile",
 		);
 		await told;
-		if (stuck)
-			toast(
-				t("You have rewritten this paragraph since, so it was left alone."),
-			);
+		if (stuck) toast(desk.rewritten);
 		if (problem) throw problem.error;
 	});
 };

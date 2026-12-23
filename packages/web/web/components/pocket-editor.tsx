@@ -22,6 +22,7 @@ import { navigate } from "../lib/router.ts";
 import { PAPER, underRoute } from "../lib/steady-pages.ts";
 import { useWorkVisit, workHref } from "../lib/work-return.ts";
 import { Icon } from "./icons.tsx";
+import { NotePast } from "./note-past.tsx";
 import { type BodyHandle, PocketBody } from "./pocket-body.tsx";
 import { KnightWords, TaskChip } from "./pocket-chip.tsx";
 import { KnightButton, Standing } from "./pocket-knight.tsx";
@@ -168,6 +169,7 @@ function Open({
 							id={id}
 							theirs={paper.theirs}
 							here={paper.here}
+							by={paper.by}
 						/>
 					) : null}
 					<Title
@@ -243,6 +245,7 @@ function Open({
 							onClick={() => writer.current?.focusEnd()}
 						/>
 					)}
+					<NotePast key={id} book={book} paper={paper} />
 				</div>
 			</div>
 			<footer className="pocket-tools">

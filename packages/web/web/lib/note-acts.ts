@@ -8,6 +8,7 @@ import type {
 import { turnedAway } from "./api.ts";
 import { store } from "./app-store.ts";
 import { frameListeners } from "./frame-taps.ts";
+import { translate as t } from "./messages.ts";
 import type { PocketBook } from "./pocket-book.ts";
 import { changeOf, type Earlier, heard, settle } from "./pocket-undo.ts";
 
@@ -76,6 +77,14 @@ export abstract class ActDesk {
 	}
 	/** The notebook changed. */
 	protected noticed(): void {}
+	/** Whether what was done with these notes is shown here. */
+	protected concerns(_notes: readonly string[]): boolean {
+		return true;
+	}
+	/** Why something was not undone, or not put back. */
+	get rewritten(): string {
+		return t("You have rewritten this paragraph since, so it was left alone.");
+	}
 
 	readonly subscribe = (listener: () => void): (() => void) => {
 		this.#listeners.add(listener);
@@ -91,7 +100,8 @@ export abstract class ActDesk {
 		this.isOpen = true;
 		const off = this.book.subscribe(() => this.noticed());
 		const onFrame = (frame: ServerFrame) => {
-			if (frame.type === "pocket" && frame.acts) this.#soon(GATHER_MS);
+			if (frame.type === "pocket" && frame.acts && this.concerns(frame.ids))
+				this.#soon(GATHER_MS);
 		};
 		frameListeners.add(onFrame);
 		let { connects } = store.getState();

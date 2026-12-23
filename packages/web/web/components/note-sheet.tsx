@@ -47,6 +47,7 @@ export function NoteSheet({ desk, deed }: { desk: NoteDesk; deed: NoteDeed }) {
 						id={note}
 						theirs={paper.theirs}
 						here={paper.here}
+						by={paper.by}
 					/>
 				) : null}
 				<Title

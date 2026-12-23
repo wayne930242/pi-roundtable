@@ -456,6 +456,132 @@
 	}
 }
 
+/* ── What knights did, at the foot of the open note ───────────────────────────────────────────── */
+
+.note-past {
+	margin-top: 20px;
+	color: var(--muted);
+	font-size: 0.875rem;
+	line-height: 1.5;
+}
+
+.note-past button,
+.note-past button:hover:not(:disabled) {
+	border: 0;
+	border-radius: 10px;
+	background: none;
+	color: inherit;
+	font-weight: inherit;
+}
+
+.note-past > button {
+	gap: 6px;
+	min-height: 44px;
+	margin-left: -10px;
+	padding: 0 10px;
+}
+
+.note-past > button svg {
+	transition: transform 0.2s var(--ease-out);
+}
+
+.note-past > button[aria-expanded="true"] svg {
+	transform: rotate(90deg);
+}
+
+.note-past ol {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.note-past .note-line {
+	max-width: none;
+	margin: 0 -10px;
+	font-size: inherit;
+}
+
+.note-past .note-line button,
+.note-past .note-acts button {
+	flex: none;
+	min-height: 44px;
+	padding: 0 10px;
+	white-space: nowrap;
+}
+
+.note-past .note-line .note-open {
+	display: flex;
+	flex: 1;
+	gap: 10px;
+	align-items: center;
+	justify-content: flex-start;
+	min-width: 0;
+	min-height: 48px;
+	padding: 4px 10px;
+	text-align: left;
+	white-space: normal;
+}
+
+.note-past .note-open b {
+	color: var(--text);
+	font-weight: inherit;
+}
+
+.note-past .note-open span > small {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 5px;
+	padding: 0;
+}
+
+.note-past .note-open small > * + *::before {
+	content: "·";
+	margin-right: 5px;
+}
+
+.note-past .note-open small svg {
+	margin-right: 4px;
+	vertical-align: -2px;
+}
+
+.note-past :is([data-undo], [data-again]) {
+	color: var(--text);
+}
+
+.note-past .note-change {
+	margin: 0 0 6px;
+	padding: 9px 12px;
+	border-radius: 9px;
+	background: #fffdf6;
+	color: var(--text);
+}
+
+.note-past .note-change ins {
+	background: #cfe3c4;
+}
+
+.note-past .note-earlier {
+	margin: 0 0 8px;
+	background: var(--surface-2);
+	color: var(--text);
+}
+
+.note-past .note-earlier q {
+	background: var(--surface);
+}
+
+@media (hover: hover) {
+	.note-past button:hover:not(:disabled) {
+		background: var(--surface-2);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.note-past > button svg {
+		transition: none;
+	}
+}
+
 /* ── Writing in it ─────────────────────────────────────────────────────────────────────────────── */
 
 .note-card[data-wide] .note-paper {

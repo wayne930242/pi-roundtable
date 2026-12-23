@@ -1,5 +1,5 @@
 import { type ReactNode, useLayoutEffect, useRef } from "react";
-import type { NoteDesk } from "../lib/note-desk.ts";
+import type { ActDesk } from "../lib/note-acts.ts";
 import { reveal } from "../lib/note-glide.ts";
 
 // What the cards of the notes in a conversation share: their quiet buttons, and where the keyboard goes.
@@ -31,7 +31,7 @@ export function Quiet({
 }
 
 /** Puts the keyboard where the last press said, unless the person is somewhere else by now. */
-export function useFocus(desk: NoteDesk, card: string) {
+export function useFocus(desk: ActDesk, card: string) {
 	const slot = useRef<HTMLDivElement>(null);
 	useLayoutEffect(() => {
 		const node = slot.current;

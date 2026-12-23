@@ -7,6 +7,7 @@ import {
 } from "react";
 import { composingKey } from "../lib/ime.ts";
 import { translate as t } from "../lib/messages.ts";
+import type { ActDesk } from "../lib/note-acts.ts";
 import { cardOf, type NoteDesk, type Spot } from "../lib/note-desk.ts";
 import {
 	foldCard,
@@ -141,7 +142,11 @@ export function NoteCard(props: CardProps) {
 }
 
 /** How the knight left the pin; until its act is read, as the note has it. */
-function pinLeft(desk: NoteDesk, { acts }: NoteDeed, paper: Paper): boolean {
+export function pinLeft(
+	desk: ActDesk,
+	{ acts }: NoteDeed,
+	paper: Paper,
+): boolean {
 	const told = desk
 		.changesOf(acts)
 		.findLast(({ after }) => after?.pinned !== undefined)?.after?.pinned;
@@ -261,6 +266,7 @@ function Whole(props: CardProps & { paper: Paper }) {
 						id={deed.note}
 						theirs={torn}
 						here={paper.here}
+						by={paper.by}
 					/>
 				) : null}
 				{diff ? (
@@ -379,12 +385,12 @@ function Diff({
 }
 
 /** What stood where the person has written since: nothing was put over their words. */
-function Beside({
+export function Beside({
 	desk,
 	deed,
 	earlier: { title, body },
 }: {
-	desk: NoteDesk;
+	desk: ActDesk;
 	deed: NoteDeed;
 	earlier: { title?: string; body?: string };
 }) {
@@ -395,7 +401,7 @@ function Beside({
 		.join("\n");
 	return (
 		<div className="note-earlier" tabIndex={-1}>
-			{t("You have rewritten this paragraph since, so it was left alone.")}
+			{desk.rewritten}
 			<br />
 			{text.trim() ? (
 				<>
