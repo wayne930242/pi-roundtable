@@ -47,7 +47,7 @@ export function scheduledTurnText(
 	finding?: PrecheckFinding,
 ): string {
 	return [
-		`## Scheduled task #${schedule.id}: ${schedule.title}`,
+		`## Scheduled task #${schedule.id}: ${schedule.title.replace(/\s+/g, " ")}`,
 		`${schedule.createdByName} set this schedule (${describeRecurrence(schedule.recurrence)}). It is due now, ${zonedStamp(firedAt)} ${messages().zoneTime(timeZone())}. Nobody wrote a new message: carry out the task below and write what you would post in this channel. If the task keeps a record for later runs, update it with schedule_update on #${schedule.id}.`,
 		"",
 		schedule.prompt,

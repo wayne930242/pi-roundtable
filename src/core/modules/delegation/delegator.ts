@@ -206,7 +206,7 @@ export function delegatedTurnText(
 	localTime: string,
 ): string {
 	const head = [
-		`## Delegated task #${job.id}: ${job.title}`,
+		`## Delegated task #${job.id}: ${job.title.replace(/\s+/g, " ")}`,
 		...(job.thread
 			? [
 					`Its task and report are in the thread ${job.thread.mention}, now archived; link it when useful.`,

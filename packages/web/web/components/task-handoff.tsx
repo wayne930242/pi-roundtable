@@ -36,10 +36,31 @@ function records(text: string) {
 
 // What the host writes over a due schedule and a finished delegated task, for the agent alone to
 // follow (`scheduledTurnText`, `delegatedTurnText`). A failed one matches neither and stays as it is.
-const scheduled =
-	/^## Scheduled task #\d+: ([^\n]+)\n[^\n]+ Nobody wrote a new message: carry out the task below [^\n]+\n\n(\S[\s\S]*)$/;
-const reported =
-	/^## Delegated task #\d+: ([^\n]+)\n(?:Its task and report are in [^\n]+\n)?[^\n]+ has reported back\. Nobody wrote a new message: [^\n]+\n\n### Task\n[\s\S]*$/;
+// Read line by line: one pattern over the whole text would freeze the page on a long, repetitive one.
+function envelope(text: string) {
+	const gap = text.indexOf("\n\n");
+	if (gap < 0) return;
+	const lines = text.slice(0, gap).split("\n");
+	const body = text.slice(gap + 2);
+	const [, what, title] =
+		/^## (Scheduled|Delegated) task #\d+: ([^\n]+)$/.exec(lines[0] ?? "") ?? [];
+	const last = lines.at(-1) ?? "";
+	if (what === "Scheduled")
+		return lines.length === 2 &&
+			last.includes(" Nobody wrote a new message: carry out the task below ") &&
+			/^\S/.test(body)
+			? { kind: t("Scheduled run"), title, body }
+			: undefined;
+	if (what === "Delegated")
+		return (lines.length === 2 ||
+			(lines.length === 3 &&
+				lines[1]?.startsWith("Its task and report are in "))) &&
+			last.includes(" has reported back. Nobody wrote a new message: ") &&
+			body.startsWith("### Task\n")
+			? { kind: t("Delegated report"), title }
+			: undefined;
+	return;
+}
 
 function Envelope({
 	kind,
@@ -67,21 +88,8 @@ function Envelope({
 }
 
 export function TaskHandoff({ text }: { text: string }) {
-	const due = scheduled.exec(text);
-	if (due)
-		return (
-			<Envelope
-				kind={t("Scheduled run")}
-				title={due[1]}
-				body={due[2]}
-				text={text}
-			/>
-		);
-	const report = reported.exec(text);
-	if (report)
-		return (
-			<Envelope kind={t("Delegated report")} title={report[1]} text={text} />
-		);
+	const told = envelope(text);
+	if (told) return <Envelope {...told} text={text} />;
 	const entries = records(text);
 	if (!entries) return <div className="work-text">{text}</div>;
 	return (

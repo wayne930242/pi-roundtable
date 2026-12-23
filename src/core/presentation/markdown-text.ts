@@ -15,7 +15,7 @@ export function plainLine(text: string): string {
 	return inlineText(text)
 		.replaceAll("&", "\\&")
 		.replaceAll("://", ":\u200b//")
-		.replace(/\bwww(?=\.)/gi, "$&\u200b");
+		.replace(/www(?=\.)/gi, "$&\u200b");
 }
 
 /** `text` within `max` characters as a person counts them, so an emoji is never split; a cut ends in `…`. */

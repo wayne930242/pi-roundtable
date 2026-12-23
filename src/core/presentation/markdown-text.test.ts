@@ -24,6 +24,7 @@ test("nothing in a line of plain text formats, links or mentions", () => {
 	expect(plainLine("see https://a.example or WWW.a.example")).toBe(
 		"see https:\u200b//a.example or WWW\u200b.a.example",
 	);
+	expect(plainLine("_www.a.example")).toBe("\\_www\u200b.a.example");
 	expect(plainLine("@everyone\nnow")).toBe("@\u200beveryone now");
 	expect(plainLine("Numbers, Q3 (draft)")).toBe("Numbers, Q3 (draft)");
 });

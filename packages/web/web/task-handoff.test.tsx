@@ -71,3 +71,17 @@ test("a failed task and anything else stay as they were written", async () => {
 		expect(page.container.querySelector("details")).toBeNull();
 	}
 });
+
+test("a long text that repeats the host's words is read at once", async () => {
+	const words = " Nobody wrote a new message: carry out the task below ";
+	const told = " has reported back. Nobody wrote a new message: ";
+	for (const text of [
+		`## Scheduled task #4: Tide check\n${words.repeat(18_000)}\n\n `,
+		`## Delegated task #2: Ferry prices\n${told.repeat(20_000)}\n\n `,
+	]) {
+		const start = performance.now();
+		await show(text);
+		expect(performance.now() - start).toBeLessThan(1000);
+		expect(page.container.querySelector("details")).toBeNull();
+	}
+});

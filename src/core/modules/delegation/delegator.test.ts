@@ -264,6 +264,14 @@ describe("DefaultDelegator", () => {
 		expect(text).toContain("## Delegated task #5: t");
 		expect(text).toContain("### Task\nfind it");
 		expect(text).toContain("### Report\nR");
+		// The title stays on the heading's line, whatever an agent asked for.
+		expect(
+			delegatedTurnText(
+				{ ...job, title: "Ferry\nprices" },
+				{ ok: false, error: "boom" },
+				"x",
+			),
+		).toStartWith(`## Delegated task #${job.id}: Ferry prices\n`);
 		expect(delegatedTurnText(job, { ok: false, error: "boom" }, "x")).toContain(
 			"failed: boom",
 		);

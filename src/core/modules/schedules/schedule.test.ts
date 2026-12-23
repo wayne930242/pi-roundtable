@@ -296,6 +296,13 @@ describeDb("PostgreSQL", () => {
 			expect(text).toContain(`#${schedule.id}: drink water`);
 			expect(text).toContain("2026-09-27 09:00");
 			expect(text.endsWith("remind Sam to drink water")).toBe(true);
+			// Its title stays on the heading's line, whatever an agent saved.
+			expect(
+				scheduledTurnText(
+					{ ...schedule, title: "drink\n\nwater" },
+					taipei("2026-09-27 09:00"),
+				),
+			).toBe(text);
 		});
 	});
 
