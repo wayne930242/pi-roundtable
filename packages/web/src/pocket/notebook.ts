@@ -1,6 +1,6 @@
 import type { SQL } from "bun";
 import type { Act } from "./acts.ts";
-import type { PageAsked, Save } from "./input.ts";
+import { type PageAsked, type Save, uuid } from "./input.ts";
 import type { KnightReader } from "./reader.ts";
 import { type Check, PocketStore, type Saved, type Scope } from "./store.ts";
 import type { PocketSync } from "./sync.ts";
@@ -8,6 +8,7 @@ import type { PocketSync } from "./sync.ts";
 /**
  * The notebooks as the host's own code uses them, a person's page and a knight's tool alike. `scope`
  * is whose notebook it is; `check` runs in the transaction, after it read or wrote, and throws to undo it.
+ * Every note's id is checked here, and written as the notebook writes it.
  */
 export class Notebook {
 	constructor(
@@ -28,7 +29,8 @@ export class Notebook {
 		});
 	}
 
-	read(scope: Scope, check: Check, id: string) {
+	async read(scope: Scope, check: Check, named: string) {
+		const id = uuid(named);
 		return this.sql.begin(async (tx) => {
 			const note = await new PocketStore(this.sql, scope, check).get(id, tx);
 			await check(tx);
@@ -38,20 +40,21 @@ export class Notebook {
 
 	/**
 	 * Changes a note, and tells the knight that reads along and the open pages of it. A knight's change
-	 * comes with its `act`, which is written with it or not at all; a person's own has none.
+	 * comes with its `act`, which is written with it or not at all; a person's own is null, for it has none.
 	 */
 	async save(
 		scope: Scope,
 		check: Check,
-		id: string,
+		named: string,
 		command: Save,
-		act?: Act,
+		act: Act | null,
 	): Promise<Saved> {
+		const id = uuid(named);
 		const store = new PocketStore(this.sql, scope, check);
 		const saved = await store.save(id, command, act);
 		if (command.kind === "archive") this.reader.shut(scope, id);
 		else if (saved.reworded) this.reader.reworded(scope, id);
-		if (saved.changed) this.sync.changed(scope, [id], act !== undefined);
+		if (saved.changed) this.sync.changed(scope, [id], act !== null);
 		return saved;
 	}
 
@@ -62,7 +65,10 @@ export class Notebook {
 		ids: readonly string[],
 		by: Omit<Act, "id">,
 	) {
-		const rows = await new PocketStore(this.sql, scope, check).show(ids, by);
+		const rows = await new PocketStore(this.sql, scope, check).show(
+			ids.map(uuid),
+			by,
+		);
 		this.sync.changed(
 			scope,
 			rows.map((row) => row.id),

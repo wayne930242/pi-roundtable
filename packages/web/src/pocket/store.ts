@@ -133,7 +133,7 @@ export class PocketStore {
 	}
 
 	/** Makes a change and, for a knight, writes its act: both or neither. One that changes nothing writes no act. */
-	async save(id: string, command: Save, act?: Act): Promise<Saved> {
+	async save(id: string, command: Save, act: Act | null): Promise<Saved> {
 		return this.sql.begin(async (tx) => {
 			const outcome =
 				command.kind === "create"
@@ -145,7 +145,12 @@ export class PocketStore {
 		});
 	}
 
-	async #create(tx: TransactionSQL, id: string, fields: Fields, act?: Act) {
+	async #create(
+		tx: TransactionSQL,
+		id: string,
+		fields: Fields,
+		act: Act | null,
+	) {
 		const changed = await this.#insert(tx, id, fields);
 		if (changed && act)
 			await recordAct(tx, this.scope, act, {
@@ -161,7 +166,7 @@ export class PocketStore {
 		tx: TransactionSQL,
 		id: string,
 		command: Exclude<Save, { kind: "create" }>,
-		act?: Act,
+		act: Act | null,
 	) {
 		const { team, owner } = this.scope;
 		const old = await lockNote(tx, this.scope, id);

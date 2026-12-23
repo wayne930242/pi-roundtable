@@ -224,6 +224,7 @@ export class PocketApi {
 			access.check,
 			id,
 			command,
+			null,
 		);
 		return answer(row, stale);
 	}
