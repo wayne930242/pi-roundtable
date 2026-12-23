@@ -66,8 +66,10 @@ function byCodeUnit(a: string, b: string): number {
  * The input as the text of an approving turn repeats it. Everyone who reads the conversation reads
  * that text, so a private tool's is left out: the turn that made the call still has it.
  */
-export function repeatedInput(call: Pick<HeldCall, "tool" | "input">): string {
-	return isMarkedPrivate(call.tool)
+export function repeatedInput(
+	call: Pick<HeldCall, "tool" | "input" | "private">,
+): string {
+	return call.private || isMarkedPrivate(call.tool)
 		? "(private: the same input you gave this call before)"
 		: call.input;
 }

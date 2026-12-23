@@ -1,4 +1,5 @@
 import type { HeldCall } from "../../domain/conversation.ts";
+import { isMarkedPrivate } from "../../domain/private-tools.ts";
 import { messages } from "../../i18n/index.ts";
 import type { ApprovalDetails } from "../../interactions/prompts.ts";
 import type { ToolTurn } from "../../plugin-api/define.ts";
@@ -230,6 +231,7 @@ export function heldCall(
 		tool,
 		input: canonicalJson(input),
 		action: judged.action,
+		...(isMarkedPrivate(tool) ? { private: true } : {}),
 		// Explicit false distinguishes an ordinary runner call from an ambiguous old one.
 		...(judged.speakerOnly || runnerHold(judged.classes)
 			? { speakerOnly: judged.speakerOnly === true }

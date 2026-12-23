@@ -55,6 +55,26 @@ export function callSeal(call: object): PrivateSeal | undefined {
 	return "seal" in call ? readSeal(call.seal) : undefined;
 }
 
+/** Whether the message makes a sealed call, or is the sealed result of one. */
+export function holdsSeal(message: {
+	role: string;
+	content?: unknown;
+	details?: unknown;
+}): boolean {
+	if (message.role === "toolResult")
+		return readSeal(message.details) !== undefined;
+	return (
+		message.role === "assistant" &&
+		Array.isArray(message.content) &&
+		message.content.some(
+			(part: unknown) =>
+				typeof part === "object" &&
+				part !== null &&
+				callSeal(part) !== undefined,
+		)
+	);
+}
+
 /** The seal of what holds the data of both: only who may read each may read it. */
 export function joinedSeal(a: PrivateSeal, b: PrivateSeal): PrivateSeal {
 	return {

@@ -42,11 +42,13 @@ function sealedDetails(details: unknown, seals: readonly PrivateSeal[]) {
 		typeof details === "object" && details !== null
 			? (details as Record<string, unknown>)
 			: {};
-	const { privateTo, sealed, ...rest } = held;
+	// What the details said of who may read them counts only as part of the joined seal.
+	const { privateTo, host: _host, sealed: _sealed, ...rest } = held;
 	const before =
-		sealed === true || typeof privateTo === "string"
+		readSeal(held) ??
+		(typeof privateTo === "string"
 			? readSeal({ privateTo, sealed: true })
-			: undefined;
+			: undefined);
 	return {
 		...rest,
 		...[...(before ? [before] : []), ...seals].reduce(joinedSeal),

@@ -250,32 +250,35 @@ function hiddenResult(result: ToolResult, view: GuardView): string | undefined {
  * The exchanges the view hides, by their call's id, and what each reads as: those whose result
  * holds memory it may not show, and, in a shared conversation, a memory call no result answers,
  * such as one a stopped turn left, which says nothing of whose memory it wrote. A plugin's private
- * call left so carries the seal of the turn that wrote it, in any conversation.
+ * call left so carries the seal of the turn that wrote it, in any conversation. Some providers use
+ * an id again or give none, so only a result before the next answer answers a call.
  */
 function hiddenExchanges(
 	messages: Messages,
 	view: GuardView,
 ): Map<string, string> {
 	const hidden = new Map<string, string>();
-	const answered = new Set<string>();
 	for (const message of messages) {
 		if (message.role !== "toolResult") continue;
-		answered.add(message.toolCallId);
 		const text = hiddenResult(message, view);
 		if (text) hidden.set(message.toolCallId, text);
 	}
 	const ownTurn =
 		view.turnReader !== undefined && view.turnReader === view.reader;
-	for (const message of messages) {
+	let answered = new Set<string>();
+	for (const message of messages.toReversed()) {
+		if (message.role === "toolResult") answered.add(message.toolCallId);
 		if (message.role !== "assistant") continue;
 		for (const part of message.content) {
 			if (part.type !== "toolCall" || answered.has(part.id)) continue;
+			if (hidden.has(part.id)) continue;
 			const seal = callSeal(part);
 			if (seal) {
 				if (!opens(seal, view)) hidden.set(part.id, HIDDEN_MEMORY);
 			} else if (view.shared && isPrivateCall(part.name) && !ownTurn)
 				hidden.set(part.id, HIDDEN_UNRECORDED_MEMORY);
 		}
+		answered = new Set();
 	}
 	return hidden;
 }

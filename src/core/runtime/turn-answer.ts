@@ -1,5 +1,6 @@
 import type { TranscriptEntry, TurnResult } from "../domain/conversation.ts";
 import { AgentRunError } from "../domain/errors.ts";
+import { holdsSeal } from "../domain/private-tools.ts";
 import { hasReplyFiles } from "../shared/reply-files.ts";
 import { lastAssistant, textOf } from "../shared/session-messages.ts";
 import { TRANSCRIPT_ENTRY_CHARS } from "./runtime-types.ts";
@@ -84,6 +85,8 @@ export function thinkingOf(messages: readonly Message[]): string {
  * the steer arrived, so every final answer of it is kept. A turn nobody waits on (`attended`
  * false: a schedule's, an agent's message) may end with nothing to say, such as "send nothing if
  * there is no progress"; that is an empty answer, not a failure. For an attended turn it is one.
+ * The thinking is posted where everyone reads it, so a turn that made a private tool's call gives
+ * none: it may restate what the call read.
  */
 export function turnAnswer(
 	messages: readonly Message[],
@@ -110,6 +113,6 @@ export function turnAnswer(
 			ok: false,
 			error: new AgentRunError("the final assistant message has no text"),
 		};
-	const thinking = thinkingOf(messages);
+	const thinking = messages.some(holdsSeal) ? "" : thinkingOf(messages);
 	return { ok: true, text, ...(thinking ? { thinking } : {}) };
 }

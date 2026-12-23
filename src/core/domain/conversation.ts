@@ -43,6 +43,8 @@ export interface HeldCall {
 	personalHold?: { heldAt: number; selectionId: string; speakerId?: string };
 	/** This personal call awaits its actual card answer, not a message. Never proof of a press. */
 	awaitingCard?: true;
+	/** Its tool is private: no text everyone reads repeats `input`, also once the plugin is gone. */
+	private?: true;
 }
 
 export interface PendingConfirmation {
