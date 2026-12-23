@@ -34,12 +34,12 @@ let server: PocketServer;
 let restoreLayout: () => void;
 const tops = new WeakMap<Element, number>();
 const rowsOf = (box: Element) =>
-	[
-		...box.querySelectorAll<HTMLElement>(TALL.map(([what]) => what).join()),
-	].map((node) => ({
-		node,
-		tall: TALL.find(([what]) => node.matches(what))?.[1] ?? 0,
-	}));
+	[...box.querySelectorAll<HTMLElement>(TALL.map(([what]) => what).join())].map(
+		(node) => ({
+			node,
+			tall: TALL.find(([what]) => node.matches(what))?.[1] ?? 0,
+		}),
+	);
 const heightOf = (box: Element) =>
 	rowsOf(box).reduce((sum, { tall }) => sum + tall, 0);
 const topIn = (box: Element) =>
