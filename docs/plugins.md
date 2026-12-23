@@ -898,7 +898,8 @@ The host's own turns, such as the one a Webhook post starts, have `SYSTEM_PRINCI
 Every later turn of the host in the conversation reads it too, so pass it only where those turns all serve that person, as on a host with one owner.
 
 `private` does not hide what the agent writes: its reply, the files it attaches, and what it copies into another tool's arguments reach everyone in the room.
-The reply to a turn that called a private tool comes without the agent's thinking, which may repeat what the call read; a later turn of the same person posts its thinking as usual.
+Where others can read the conversation, the reply to a turn that held a private tool's call or a memory result comes without its thinking line, because the thinking may repeat what was read.
+The line stays in a private conversation with the person whose data it is, and in a later turn that calls no such tool.
 A call that waits for approval shows its arguments on its card, and the approving turn repeats what `hold` says of it to everyone in the room, so keep private words out of that description.
 A `claude-bridge` model replays the stored history unfiltered, so there the core refuses another person's turn once the history holds a private call.
 On such a model the host's own turns count as the primary owner's, as they do for memory, and read that owner's private results also without `host: true`.
@@ -3550,7 +3551,7 @@ The agent server claims `discord:` keys, and, only on a surface that declares `a
 |---|---|---|
 | `surface` | The key prefix | (required) |
 | `start(deliver)` | Connects, and calls `deliver(message)` for every incoming message; the host passes its conversation router | (required) |
-| `sendReply(channel, reply)` | Posts an `OutboundReply`: a thinking line, a card, text chunks, then files; a reply with `intercom` is a message between agents, which a surface may draw as a small card in place of its chunks | (required) |
+| `sendReply(channel, reply)` | Posts an `OutboundReply`: a thinking line when it has one, a card, text chunks, then files; a reply with `intercom` is a message between agents, which a surface may draw as a small card in place of its chunks | (required) |
 | `stop()` | Disconnects when the host stops | nothing to stop |
 | `agentRooms` | `true` makes the surface host [agent rooms](#agent-rooms-on-any-surface): a conversation with each agent and group of the team, as `<surface>:agent.<name>` and `<surface>:group.<name>` | no rooms; the agent team answers only in Discord |
 | `agentRoomsOwnersOnly` | `true` says only the owners enter the surface's agent and group rooms: it serves them, their messages and their cards to owners alone and refuses anyone else. On a host with a [`runner`](#runner-a-container-for-the-shell-and-files-of-conversations-with-other-people), an agent's own room there then keeps the host's shell | others may be in the rooms, and the runner serves them |
@@ -4215,7 +4216,7 @@ On a surface that gives `interim`, and in the agent server's channels through th
 - **Secondary** text, short narration between tool calls, goes to one progress message per run of tool-calling messages, in Discord's small text (`-# ` per line): each text as a line, then the tools called in the run, such as `-# bash ×3 · read · web_search` (names only). It is edited in place at most every 1.5 seconds, its last state always lands, and it stays inside 2000 characters by dropping its oldest lines behind `-# …`. A primary post or a card starts a new progress message. Posts that set `InterimPosts.tools` to `false`, as the web app's rooms do because their progress pane shows the tools, get the narration without the tool line, and a run that wrote no narration posts nothing; Discord keeps the line.
 
 Before any card, an `ask_user` question or an approval, the host posts the pending text and brings the progress message up to date, so what the model wrote before the card shows above it.
-The final reply is posted at the end as before, with its thinking line; an intermediate message is never the final one, so nothing is posted twice, and a steered run keeps its final text.
+The final reply is posted at the end as before, with its thinking line (left out when the turn [held one person's data](#keep-a-tools-calls-to-one-person-private) where others read along); an intermediate message is never the final one, so nothing is posted twice, and a steered run keeps its final text.
 A failed interim post or edit is logged and never fails the turn.
 Turns with nowhere to post, such as transient tasks and turns of a claim that passes its own `reply` to `context.turns.run`, post only their final reply.
 A coding worker posts the same way into its dispatch thread, under the name its report uses, when the thread's surface can edit its posts (`SurfaceThreads.send`, which the Discord surface has; a `DispatchThread` then carries `interim`): its approval cards come after the text it wrote before them, and its report is posted once, at the end.
