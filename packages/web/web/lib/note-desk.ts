@@ -3,6 +3,7 @@ import { ActDesk, type Loaded } from "./note-acts.ts";
 import { type TaskRead, TurnEnds } from "./note-ends.ts";
 import { MOST, paperRows } from "./note-rows.ts";
 import {
+	APART,
 	didOf,
 	hasPaper,
 	isSettled,
@@ -126,7 +127,7 @@ export class NoteDesk extends ActDesk {
 	}
 
 	/** The cards that stand in the conversation now. A turn waits until all of it can be drawn. */
-	show(talk: Said, day: string): Shown {
+	show(talk: Said, day: string, dayOf: DayOf): Shown {
 		const { revision } = this;
 		const old = this.#shown;
 		if (
@@ -150,7 +151,7 @@ export class NoteDesk extends ActDesk {
 			.map((turn) =>
 				editing && written(turn) ? { ...turn, key: editing.turn } : turn,
 			)
-			.filter((turn) => this.#ready(turn))
+			.filter((turn) => this.#ready(turn, day, dayOf))
 			.map((turn) => ({
 				...turn,
 				cards: turn.cards.filter(({ note }) => this.#papers.get(note)),
@@ -161,9 +162,12 @@ export class NoteDesk extends ActDesk {
 		this.#shown = { talk, day, revision, now };
 		return now;
 	}
-	#ready({ key, cards }: NoteSet): boolean {
+	#ready(turn: NoteSet, day: string, dayOf: DayOf): boolean {
 		let ready = true;
-		for (const { note, acts } of cards) {
+		const cards = turn.cards.filter(({ note }) => this.book.paper(note));
+		const piled = this.isPile({ ...turn, cards });
+		for (const deed of turn.cards) {
+			const { note, acts } = deed;
 			const paper = this.book.paper(note);
 			this.#papers.set(note, paper);
 			if (!paper) {
@@ -172,25 +176,40 @@ export class NoteDesk extends ActDesk {
 				ready = false;
 				continue;
 			}
-			for (const { id } of this.#telling(acts, paper))
+			const open = this.stands(turn, deed, { piled, day, dayOf });
+			for (const { id } of this.#telling(acts, paper, open))
 				if (!this.changes.has(id) || this.changes.get(id) === "asked") {
 					this.#wanted.changes.push(id);
 					ready = false;
 				}
 		}
-		return ready || this.#drawn.has(key);
+		return ready || this.#drawn.has(turn.key);
 	}
-	/** The acts whose texts a card needs before it is drawn: how a pin was left, and which lines of a long note changed. */
-	#telling(acts: readonly PocketAct[], paper: Paper): PocketAct[] {
+	/**
+	 * The acts whose texts a card needs before it is drawn: how a pin was left, and, where it stands
+	 * open, which lines of a long note changed and whether the words are another's by now.
+	 */
+	#telling(
+		acts: readonly PocketAct[],
+		paper: Paper,
+		open: boolean,
+	): PocketAct[] {
 		const edits = acts.filter(({ kind }) => kind === "edit");
 		const did = didOf(acts, paper.pinned);
 		if (did === "pin" || did === "unpin") return edits;
 		const moved = paper.version > Math.max(...acts.map((act) => act.toVersion));
-		return did === "edit" &&
+		return open &&
+			did === "edit" &&
 			!isSettled(acts) &&
 			(moved || paperRows(paper.body).length > MOST)
 			? edits
 			: [];
+	}
+
+	/** The acts whose texts a folded card needs before it is unfolded. */
+	untold({ note, acts }: NoteDeed): string[] {
+		const paper = this.book.paper(note);
+		return paper ? this.#telling(acts, paper, true).map(({ id }) => id) : [];
 	}
 
 	/** Asks for what the cards wait for, the messages by `reread`; called after they were drawn. */
@@ -218,6 +237,13 @@ export class NoteDesk extends ActDesk {
 	/** Whether undoing its pile left this note as it is. */
 	leftAlone(note: string): boolean {
 		return [...this.views.values()].some(({ stuck }) => stuck?.has(note));
+	}
+	/** Whether the notes of a turn are one thing to look at, and not cards of their own. */
+	isPile({ cards }: NoteSet): boolean {
+		const { editing } = this;
+		return cards.some((deed) => cardOf(deed) === editing?.card)
+			? editing?.piled === true
+			: cards.length > APART;
 	}
 	/** Whether a pile stands open, and is not one line. */
 	lies(turn: NoteSet, day: string, dayOf: DayOf): boolean {

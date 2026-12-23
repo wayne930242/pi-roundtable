@@ -46,9 +46,7 @@ export function NoteTurn({
 				260,
 			);
 	}, []);
-	const { editing } = desk;
-	const here = turn.cards.some((one) => cardOf(one) === editing?.card);
-	const piled = here ? editing?.piled === true : turn.cards.length > APART;
+	const piled = desk.isPile(turn);
 	const cards = turn.cards.map((deed) => (
 		<NoteCard
 			key={cardOf(deed)}
