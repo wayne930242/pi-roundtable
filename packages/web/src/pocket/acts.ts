@@ -65,15 +65,7 @@ export function changeOf(old: PocketWords, next: Fields) {
 export async function recordAct(
 	tx: TransactionSQL,
 	{ team, owner }: Scope,
-	{
-		id,
-		agent,
-		cause = null,
-		caller,
-		place,
-		surface = null,
-		turnId = null,
-	}: Act,
+	{ id, agent, cause = null, caller, place, surface, turnId }: Act,
 	deed: Deed,
 ) {
 	const { note, kind, fromVersion, toVersion } = deed;
@@ -81,7 +73,7 @@ export async function recordAct(
 		deed.kind === "edit" ? JSON.stringify(deed[side]) : null;
 	await tx`INSERT INTO web_pocket_acts
 		(team_id, owner_id, id, note_id, kind, agent, cause, caller, place, surface, turn_id, from_version, to_version, before, after)
-		VALUES (${team},${owner},${id},${note},${kind},${agent},${cause},${caller},${place},${surface},${turnId},${fromVersion},${toVersion},
+		VALUES (${team},${owner},${id},${note},${kind},${agent},${cause},${caller},${place},${surface ?? null},${turnId ?? null},${fromVersion},${toVersion},
 			${json("before")}::text::jsonb,${json("after")}::text::jsonb)`;
 }
 
