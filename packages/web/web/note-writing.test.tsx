@@ -304,8 +304,10 @@ test("a conversation that cannot be read after a reconnect takes no composed wor
 	broken = false;
 	await connect();
 	await f.shown(".note-paper", COMPOSED);
-	expect(all(".note-paper textarea")).toHaveLength(0);
-	expect(document.activeElement?.closest(".note-paper")).toBeFalsy();
+	expect({
+		fields: all(".note-paper textarea").length,
+		takesKeyboard: !!document.activeElement?.closest(".note-paper"),
+	}).toEqual({ fields: 0, takesKeyboard: false });
 });
 
 test("a sheet whose message is no longer loaded closes for good, and leaves the keyboard where the person writes", async () => {
@@ -328,8 +330,10 @@ test("a sheet whose message is no longer loaded closes for good, and leaves the 
 		}),
 	);
 	await f.shown(".note-paper", COMPOSED);
-	expect(all(".note-paper textarea")).toHaveLength(0);
-	expect(document.activeElement === box && box !== undefined).toBe(true);
+	expect({
+		fields: all(".note-paper textarea").length,
+		keyboardStays: document.activeElement === box && box !== undefined,
+	}).toEqual({ fields: 0, keyboardStays: true });
 });
 
 test("a sheet stays under the person's hands when more of its turn becomes known", async () => {

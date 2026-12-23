@@ -2,6 +2,7 @@
 // and, for a turn on Discord, on a line of their own in the coordinator's.
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { PocketActChange, RoomMessage } from "../src/api-types.ts";
+import { campaignKey } from "./lib/campaign-link.ts";
 import { frameListeners, tapFrame } from "./lib/frame-taps.ts";
 import { type PocketServer, pocketServer, uuid } from "./pocket-fixture.ts";
 import {
@@ -11,10 +12,11 @@ import {
 	scribe,
 	steadyFixture,
 } from "./steady-fixture.tsx";
-import { card, started } from "./task-column-fixture.ts";
+import { card, daysAgo, started } from "./task-column-fixture.ts";
 import {
 	said,
 	settings,
+	standingTask,
 	type TaskBoard,
 	taskHost,
 } from "./task-page-fixture.ts";
@@ -98,18 +100,44 @@ const say = (
 const nothing = (id: string, minute: number, turnId: string) =>
 	said(id, "assistant", "", { at: at(minute), turnId });
 let board: TaskBoard;
-async function openTask(over: Partial<TaskBoard> = {}, pocket = true) {
+/** While set, a reading of the messages is under way: it says what stood when it was asked for. */
+let reading: Promise<void> | undefined;
+/** The messages cannot be read. */
+let broken: boolean;
+interface Opening {
+	/** The host has the notebook. */
+	pocket?: boolean;
+	/** What the address names. */
+	key?: string;
+	/** What the host says of the campaign it names. */
+	record?: object;
+}
+async function openTask(
+	over: Partial<TaskBoard> = {},
+	{ pocket = true, key = "chat:Outline", record }: Opening = {},
+) {
 	board = { tasks: [started("Outline", 1)], ...over };
+	reading = undefined;
+	broken = false;
 	const host = taskHost(board);
 	await f.boot({
-		path: "/app/tasks/chat%3AOutline",
+		path: `/app/tasks/${encodeURIComponent(key)}`,
 		rooms: [guide, desk, scribe],
 		settings: pocket ? on : settings,
-		answer: async (path, query, init) =>
-			(await server.answer(path, query, init)) ??
-			host.answer(path, query, init),
+		answer: async (path, query, init) => {
+			if (record && path.includes("/campaign-history/")) return record;
+			const note = await server.answer(path, query, init);
+			if (note) return note;
+			const wait = path.endsWith("/history") ? reading : undefined;
+			const answer =
+				broken && path.endsWith("/history")
+					? Response.json({ error: "Bad gateway" }, { status: 502 })
+					: await host.answer(path, query, init);
+			await wait;
+			return answer;
+		},
 	});
-	await f.shown(".turns .message");
+	await f.shown(":is(.turns .message, .campaign-message)");
 }
 const changed = () => f.page.act(() => tapFrame({ type: "changed" }));
 
@@ -202,6 +230,115 @@ test("while the knight works in the task its card waits, and it comes in below t
 	expect(rows()).toEqual(["q1", "a1", "card:1"]);
 });
 
+/** The messages are read slowly, until the function it returns is called. */
+const readSlowly = () => {
+	const gate = Promise.withResolvers<void>();
+	reading = gate.promise;
+	return () => {
+		reading = undefined;
+		gate.resolve();
+	};
+};
+
+for (const [how, status] of [
+	["gave an answer", "idle"],
+	["failed", "blocked"],
+	["was stopped", "idle"],
+	["ended while the messages cannot be read", "idle"],
+] as const)
+	test(`a turn of a task that ${how} is no line before that is known, and what it is then it stays`, async () => {
+		server = pocketServer([{ body: "One" }]);
+		const talk = [say("q1", "user", 1, "t1")];
+		await openTask({
+			cards: [card("Outline", "running")],
+			said: { "chat:Outline": talk },
+		});
+		did(2, 1, "Two", { ...inTask, turnId: "t1" });
+		await tell(uuid(1));
+		const arrive = readSlowly();
+		const answered = how === "gave an answer";
+		if (answered) talk.push(say("a1", "assistant", 5, "t1"));
+		broken = how.includes("cannot");
+		board.cards = [card("Outline", status)];
+		await changed();
+		await settled();
+		expect(rows()).toEqual(["q1"]);
+		arrive();
+		const after = answered ? ["q1", "a1", "card:1"] : ["q1", "alone:1"];
+		await until(() => rows().length === after.length, "what it was");
+		expect(rows()).toEqual(after);
+		await changed();
+		await settled();
+		expect(rows()).toEqual(after);
+	});
+
+test("a turn of a task that the page did not see run has its messages read before its card is drawn", async () => {
+	server = pocketServer([{ body: "One" }]);
+	const talk = [say("q1", "user", 1, "t1")];
+	await openTask({ said: { "chat:Outline": talk } });
+	const arrive = readSlowly();
+	talk.push(say("a1", "assistant", 5, "t1"));
+	did(2, 1, "Two", { ...inTask, turnId: "t1" });
+	await tell(uuid(1));
+	expect(rows()).toEqual(["q1"]);
+	arrive();
+	await until(() => rows().length === 3, "the card");
+	expect(rows()).toEqual(["q1", "a1", "card:1"]);
+});
+
+test("a campaign's own page has the cards as the task's conversation has them, and no empty answer", async () => {
+	server = pocketServer([{ title: "Plan", body: "One" }, { body: "Tea" }]);
+	const there = { agent: "scribe", place: "agenttask:talk-1" };
+	did(3, 1, "Two", { ...there, turnId: "t1" });
+	did(20, 2, "Green tea", { ...there, turnId: "t2", reply: null });
+	const weekly = standingTask("Weekly");
+	const sessions = weekly.sessions.map((one) => ({
+		...one,
+		conversationId: "talk-1",
+	}));
+	await openTask(
+		{
+			tasks: [{ ...weekly, sessions }],
+			said: {
+				"talk-1": [
+					say("q1", "user", 1, "t1"),
+					say("a1", "assistant", 5, "t1"),
+					say("q2", "handoff", 19, "t2"),
+					nothing("a2", 21, "t2"),
+				],
+			},
+		},
+		{
+			key: campaignKey("Weekly", "talk-1"),
+			record: {
+				...sessions[0],
+				startedAt: daysAgo(2),
+				number: 1,
+				total: 1,
+				closed: false,
+				preview: "",
+			},
+		},
+	);
+	const drawn = () =>
+		[
+			...f.page.container.querySelectorAll<HTMLElement>(
+				".campaign-thread :is(.campaign-message, .note-turn)",
+			),
+		].map((row) =>
+			row.dataset.notes
+				? row.dataset.alone
+					? "alone"
+					: "card"
+				: (row.textContent.match(/Says (\w+)/)?.[1] ?? "empty"),
+		);
+	await f.page.act(() => Bun.sleep(300));
+	expect(drawn()).toEqual(["q1", "a1", "card", "q2", "alone"]);
+	await f.page.click(await f.shown(".campaign-thread [data-undo]"));
+	await until(() => server.notes.get(uuid(1))?.body === "One", "undone");
+	expect(drawn()).toHaveLength(5);
+});
+
 test("a card whose turn is further back comes with the older messages of the task", async () => {
 	server = pocketServer([{ body: "One" }]);
 	did(1, 1, "Two", { ...inTask, turnId: "t0" });
@@ -225,7 +362,7 @@ test("another login and a host without the notebook have no card in a task's con
 			say("a1", "assistant", 5, "t1"),
 		],
 	};
-	await openTask({ said: talk }, false);
+	await openTask({ said: talk }, { pocket: false });
 	await settled();
 	expect(rows()).toEqual(["q1", "a1"]);
 	expect(reads("api/pocket")).toEqual([]);
