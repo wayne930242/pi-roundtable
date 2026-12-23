@@ -82,7 +82,16 @@ export async function notebookHost(
 	const app = await managedWeb(false, {
 		pocket,
 		provider,
-		plugins: [taskLedger()],
+		plugins: [
+			taskLedger(),
+			{
+				name: "research",
+				// A host names the built-in tools its knights have.
+				setup: () => ({
+					agentSelection: () => ({ tools: ["delegate_task"], groups: [] }),
+				}),
+			},
+		],
 		...(alone && { access: ONE_OWNER }),
 	});
 	const { core, context, sql, surface } = app;
