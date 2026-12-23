@@ -159,8 +159,10 @@ describeDb("what knights do with the notebook", () => {
 		note = await it.now(id);
 		expect(note.changedBy).toBe("scout");
 		expect((await type(note, { title: "T" })).status).toBe(200);
-		expect(await it.now(id)).toMatchObject({ version: 6, changedBy: null });
 		expect(await it.actsOf(id)).toHaveLength(1);
+		const { id: _id, ...shown } = by();
+		await it.notebook.show(it.scope, allowed, [id], shown);
+		expect(await it.now(id)).toMatchObject({ version: 6, changedBy: null });
 	});
 
 	test("a change and its act are kept together or not at all", async () => {
@@ -245,7 +247,7 @@ describeDb("what knights do with the notebook", () => {
 			[{ append: "é".repeat(32_768) }, "65536"],
 			[{ append: "\0" }, "null"],
 			[{ version: 2, body: "a", append: "b" }, "body"],
-			[{ version: 2, body: "a", ...edits(["bread", "x"]) }, "body"],
+			[{ body: "a", ...edits(["bread", "x"]) }, "body"],
 			[{ body: "no version" }, "version"],
 			[{ title: "no version" }, "version"],
 			[{ edits: [{ old: "bread", new: "x" }] }, "version"],

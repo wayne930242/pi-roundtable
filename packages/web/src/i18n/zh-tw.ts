@@ -31,6 +31,12 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"pinned must be a boolean.": "pinned 必須是 true 或 false。",
 	"Invalid paper color.": "沒有這種紙色。",
 	"Give a field to save.": "請給要儲存的欄位。",
+	"Give the version of the note that was read.": "請給讀到的筆記版本。",
+	"Give a whole body, or edits and a paragraph to add.":
+		"請給整份內文，或只給要改的地方和要加的段落。",
+	"Name a place or a note.": "請指定對話或筆記。",
+	"Give the ids, and as=kept, undone or null.":
+		"請給 ids，as 請用 kept、undone 或 null。",
 	"Give the task a title.": "請給任務標題。",
 	"Invalid pocket cursor.": "筆記的分頁位置無效。",
 	"Use archived=0 or 1 and a limit from 1 to 100.":

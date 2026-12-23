@@ -67,3 +67,30 @@ export const pocketMigration: Migration = {
 		await sql`CREATE INDEX IF NOT EXISTS web_pocket_by_task ON web_pocket_links (team_id, owner_id, task_id)`;
 	},
 };
+
+/** What knights did with the notes. A row is written with the change it tells of. */
+export const pocketActsMigration: Migration = {
+	name: "web-pocket-acts",
+	async up(sql) {
+		await sql`CREATE TABLE IF NOT EXISTS web_pocket_acts (
+			team_id text NOT NULL, owner_id text NOT NULL, id uuid NOT NULL,
+			note_id uuid NOT NULL,
+			kind text NOT NULL CHECK (kind IN ('create','edit','archive','restore','show')),
+			agent text NOT NULL,
+			caller text, -- what started a turn that no person did
+			place text, -- the conversation of the turn, where the web shows it
+			at timestamptz NOT NULL DEFAULT clock_timestamp(),
+			from_version integer NOT NULL, to_version integer NOT NULL,
+			before jsonb, after jsonb, -- the fields an edit changed, and only those
+			settled text CHECK (settled IN ('kept','undone')),
+			PRIMARY KEY (team_id, owner_id, id),
+			CHECK (num_nonnulls(before, after) = CASE kind WHEN 'edit' THEN 2 ELSE 0 END),
+			FOREIGN KEY (team_id, owner_id, note_id) REFERENCES web_pocket_notes (team_id, owner_id, id)
+				DEFERRABLE INITIALLY DEFERRED
+		)`;
+		await sql`CREATE INDEX IF NOT EXISTS web_pocket_acts_by_place ON web_pocket_acts
+			(team_id, owner_id, place, at DESC, id DESC)`;
+		await sql`CREATE INDEX IF NOT EXISTS web_pocket_acts_by_note ON web_pocket_acts
+			(team_id, owner_id, note_id, at DESC, id DESC)`;
+	},
+};

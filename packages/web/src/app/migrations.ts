@@ -3,6 +3,7 @@ import { HostCardLog } from "../host/cards.ts";
 import { RoomReads } from "../host/reads.ts";
 import { NOTICE_MIGRATIONS } from "../notices/mount.ts";
 import {
+	pocketActsMigration,
 	pocketKnightsMigration,
 	pocketMigration,
 } from "../pocket/migration.ts";
@@ -45,4 +46,5 @@ export const APP_MIGRATIONS: readonly Migration[] = [
 	pocketMigration,
 	pocketKnightsMigration,
 	taskRequestsMigration,
+	pocketActsMigration,
 ];

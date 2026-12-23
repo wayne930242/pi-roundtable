@@ -1,20 +1,32 @@
 import { bad, MAX_BODY_BYTES } from "../app/api-http.ts";
 import { revision } from "../app/task-http.ts";
 import { readLimited } from "../request-body.ts";
+import { appended, edited, type PocketEdit } from "./edits.ts";
 import { type Place, POCKET_ORDERS, type PocketOrder } from "./order.ts";
-import type { PocketLookInput, PocketNote, PocketTaskInput } from "./types.ts";
+import type {
+	PocketLookInput,
+	PocketSettleInput,
+	PocketTaskInput,
+	PocketWords,
+} from "./types.ts";
 
 const TITLE_BYTES = 512;
 const NOTE_BYTES = 64 * 1024;
 
-export type Fields = Partial<
-	Pick<PocketNote, "title" | "body" | "color" | "pinned">
->;
+export type Fields = Partial<PocketWords>;
+/** A change made of the note as it is when its turn comes. `apply` throws to refuse it; with a `version` it is stale on any other. */
+export interface Revise {
+	kind: "revise";
+	version?: number | undefined;
+	apply(old: PocketWords): Fields;
+}
 export type Save =
 	| { kind: "create"; fields: Fields }
 	| { kind: "edit"; version: number; fields: Fields }
 	| { kind: "take"; version: number; suggestion: string }
-	| { kind: "archive" | "restore" };
+	| Revise
+	| { kind: "archive" }
+	| { kind: "restore" };
 
 export function uuid(id: unknown) {
 	if (
@@ -116,6 +128,48 @@ export async function saveInput(request: Request): Promise<Save> {
 	if (!patch) return { kind: "create", fields };
 	if (!Object.keys(fields).length) throw bad("Give a field to save.");
 	return { kind: "edit", version: revision(body.version), fields };
+}
+
+/** A knight's change of a note. */
+export interface ReviseInput extends Fields {
+	/** The version that was read: `title`, `body` and `edits` need it. */
+	version?: number;
+	edits?: readonly PocketEdit[];
+	/** Paragraphs to add after the last one. */
+	append?: string;
+}
+
+/**
+ * A title or a body takes the place of the whole field, so it is stale on any version but the one
+ * that was read. Edits take away only what they quote and an added paragraph takes nothing, so both
+ * also apply to a newer version.
+ */
+export function reviseInput(asked: ReviseInput): Revise {
+	const { version, append } = asked;
+	const fields = fieldsOf({ ...asked });
+	const edits = asked.edits?.length ? asked.edits : undefined;
+	const whole = fields.title !== undefined || fields.body !== undefined;
+	if (fields.body !== undefined && (edits || append))
+		throw bad("Give a whole body, or edits and a paragraph to add.");
+	if (!edits && !append && !Object.keys(fields).length)
+		throw bad("Give a field to save.");
+	if (version !== undefined) revision(version);
+	else if (whole || edits)
+		throw bad("Give the version of the note that was read.");
+	for (const edit of edits ?? []) text(edit.new, "new", NOTE_BYTES);
+	if (append) text(append, "append", NOTE_BYTES);
+	return {
+		kind: "revise",
+		version: whole ? version : undefined,
+		apply({ body: old }) {
+			if (!edits && !append) return fields;
+			const body = edits ? edited(old, edits) : old;
+			return {
+				...fields,
+				...bodyField(append ? appended(body, append) : body),
+			};
+		},
+	};
 }
 
 export function taskBrief(title: string, description: string) {
@@ -229,4 +283,46 @@ export function query(url: string): PageAsked {
 		order: params.get("order") ?? "edited",
 		cursor: params.get("cursor") ?? undefined,
 	});
+}
+
+/** The `place` that stands for the acts without one: the page shows them in the coordinator's conversation. */
+const NO_PLACE = "main";
+
+export function actsQuery(url: string) {
+	const params = new URL(url).searchParams;
+	const place = params.get("place");
+	const note = params.get("note");
+	const limit = params.get("limit") ?? "30";
+	const after = params.get("cursor");
+	if (!place && !note) throw bad("Name a place or a note.");
+	if (!/^(?:[1-9]\d?|100)$/.test(limit))
+		throw bad("Use a limit from 1 to 100.");
+	return {
+		/** Null for the acts without a place, undefined for those of any. */
+		place: place
+			? place === NO_PLACE
+				? null
+				: text(place, "place", 1024)
+			: undefined,
+		note: note ? uuid(note) : undefined,
+		limit: Number(limit),
+		after: after ? stampCursor(after) : undefined,
+	};
+}
+export type ActsAsked = ReturnType<typeof actsQuery>;
+
+function stampCursor(raw: string) {
+	const [, stamp = "", id] = /^(.*)\.([^.]+)$/.exec(raw) ?? [];
+	const at = stampKey(stamp);
+	if (at === undefined) throw bad("Invalid pocket cursor.");
+	return { at, id: uuid(id) };
+}
+
+export async function settleInput(
+	request: Request,
+): Promise<PocketSettleInput> {
+	const { ids, as } = await input(request, "ids", "as");
+	if (!Array.isArray(ids) || (as !== "kept" && as !== "undone" && as !== null))
+		throw bad("Give the ids, and as=kept, undone or null.");
+	return { ids: ids.map(uuid), as };
 }

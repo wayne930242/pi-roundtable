@@ -107,7 +107,7 @@ export function pocketServer(seed: Fields[] = []) {
 							...(kind === "archive" && { archivedAt: stamp() }),
 							...(kind === "restore" && { archivedAt: null }),
 						});
-		const names = (["title", "body", "color", "pinned"] as const).filter(
+		const names = (["body", "color", "pinned", "title"] as const).filter(
 			(name) => kind === "edit" && old?.[name] !== note[name],
 		);
 		const texts = (from: PocketNote | undefined) =>

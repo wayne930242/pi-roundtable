@@ -4,6 +4,7 @@ import { missing } from "../app/task-http.ts";
 import { follow, replaced } from "./paragraphs.ts";
 import { MAX_WAITING, type Proposal } from "./reading.ts";
 import type { Check, Scope } from "./store.ts";
+import type { PocketWords } from "./types.ts";
 
 /** How many decided suggestions of a note are remembered, newest first. */
 const MAX_DECIDED = 100;
@@ -27,16 +28,16 @@ const hash = (title: string, body: string) =>
 		.update(JSON.stringify([title, body]))
 		.digest("hex");
 
+export interface LockedNote extends PocketWords {
+	version: number;
+	archived: boolean;
+}
+
 /** Lock the note first in every writer, so a save and a run's answer take turns. */
 export async function lockNote(tx: TransactionSQL, scope: Scope, id: string) {
 	const { team, owner } = scope;
-	const [note]: {
-		version: number;
-		title: string;
-		body: string;
-		archived: boolean;
-	}[] =
-		await tx`SELECT version, title, body, archived_at IS NOT NULL AS archived FROM web_pocket_notes
+	const [note]: LockedNote[] =
+		await tx`SELECT version, title, body, color, pinned, archived_at IS NOT NULL AS archived FROM web_pocket_notes
 		WHERE team_id=${team} AND owner_id=${owner} AND id=${id} FOR UPDATE`;
 	if (!note) throw missing();
 	return note;

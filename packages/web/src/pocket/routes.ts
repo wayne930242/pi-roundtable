@@ -12,13 +12,16 @@ import { type HandoffHost, WorkHandoff } from "../app/work-handoff.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
 import { json } from "../http.ts";
 import { type PocketAccess, pocketAccess } from "./access.ts";
+import { ActStore } from "./acts.ts";
 import { besideAction, Cowriting } from "./cowrite.ts";
 import { errorKind } from "./error-kind.ts";
 import {
+	actsQuery,
 	input,
 	query,
 	type Save,
 	saveInput,
+	settleInput,
 	taskInput,
 	uuid,
 } from "./input.ts";
@@ -26,7 +29,7 @@ import { Notebook } from "./notebook.ts";
 import { type Paper, PocketStore } from "./store.ts";
 import { PocketSync } from "./sync.ts";
 import { PocketTasks } from "./tasks.ts";
-import type { PocketPage } from "./types.ts";
+import type { PocketPage, PocketSettled } from "./types.ts";
 
 /** What the app needs of the host to serve the notebook; nothing where it is off. */
 export const pocketOptions = (
@@ -101,6 +104,28 @@ export class PocketApi {
 		}
 	}
 
+	/** What knights did with this person's notes. */
+	async #acts(
+		request: Request,
+		[id, ...rest]: readonly string[],
+		{ scope, check, recheck }: PocketAccess,
+	) {
+		const store = new ActStore(this.app.host.database, scope, check);
+		if (rest.length) throw missing();
+		if (request.method === "GET")
+			return json(
+				id === undefined
+					? await store.page(actsQuery(request.url))
+					: await store.get(uuid(id)),
+			);
+		if (request.method !== "POST" || id !== "settle") throw missing();
+		const asked = await settleInput(request);
+		await recheck();
+		const { acts, notes } = await store.settle(asked);
+		if (notes.length) this.sync.changed(scope, notes, true);
+		return json({ acts } satisfies PocketSettled);
+	}
+
 	async #route(
 		request: Request,
 		parts: readonly string[],
@@ -143,6 +168,7 @@ export class PocketApi {
 				next,
 			} satisfies PocketPage);
 		}
+		if (key === "acts") return this.#acts(request, rest, access);
 		if (!key || (parts.length > 2 && action !== "suggestions")) throw missing();
 		if (method === "POST" && key === "from-task" && !action) {
 			const body = await input(request, "requestId", "taskId");

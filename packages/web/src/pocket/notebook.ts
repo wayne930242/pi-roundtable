@@ -1,4 +1,5 @@
 import type { SQL } from "bun";
+import type { Act } from "./acts.ts";
 import type { PageAsked, Save } from "./input.ts";
 import type { KnightReader } from "./reader.ts";
 import { type Check, PocketStore, type Saved, type Scope } from "./store.ts";
@@ -35,18 +36,38 @@ export class Notebook {
 		});
 	}
 
-	/** Changes a note, and tells the knight that reads along and the open pages of it. */
+	/**
+	 * Changes a note, and tells the knight that reads along and the open pages of it. A knight's change
+	 * comes with its `act`, which is written with it or not at all; a person's own has none.
+	 */
 	async save(
 		scope: Scope,
 		check: Check,
 		id: string,
 		command: Save,
+		act?: Act,
 	): Promise<Saved> {
 		const store = new PocketStore(this.sql, scope, check);
-		const saved = await store.save(id, command);
+		const saved = await store.save(id, command, act);
 		if (command.kind === "archive") this.reader.shut(scope, id);
 		else if (saved.reworded) this.reader.reworded(scope, id);
-		if (saved.changed) this.sync.changed(scope, [id]);
+		if (saved.changed) this.sync.changed(scope, [id], act !== undefined);
 		return saved;
+	}
+
+	/** Puts notes before the person, all of them or none. */
+	async show(
+		scope: Scope,
+		check: Check,
+		ids: readonly string[],
+		by: Omit<Act, "id">,
+	) {
+		const rows = await new PocketStore(this.sql, scope, check).show(ids, by);
+		this.sync.changed(
+			scope,
+			rows.map((row) => row.id),
+			true,
+		);
+		return rows;
 	}
 }

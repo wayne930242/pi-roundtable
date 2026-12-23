@@ -188,6 +188,9 @@ export function pocketPath(rest: string) {
 
 const POCKET_RULES = [
 	row(["GET"], "api/pocket", "O", true),
+	row(["GET"], "api/pocket/acts", "O", true),
+	row(["GET"], "api/pocket/acts/:act", "O", true),
+	row(["POST"], "api/pocket/acts/settle", "O", true),
 	row(["PUT", "PATCH"], "api/pocket/:id", "O", true),
 	row(["POST"], "api/pocket/from-task", "O", true),
 	row(["POST"], "api/pocket/:id/archive", "O", true),
