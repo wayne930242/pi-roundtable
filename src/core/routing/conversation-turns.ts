@@ -277,16 +277,20 @@ export function conversationTurns(
 				);
 			else
 				await own.answer(async (told) => {
-					if (input.reply) return input.reply(result);
+					if (input.reply) {
+						await input.reply(result);
+						return true;
+					}
 					const support = supportOf(
 						surfaces.of(channel),
 						channel,
 						surfaces.lang,
 					);
-					return surfaces.sendReply(channel, {
+					await surfaces.sendReply(channel, {
 						...replyBody(result, support),
 						...told,
 					});
+					return true;
 				});
 		} catch (error) {
 			logger.error({ channel, kind, err: error }, "reply not posted");

@@ -94,7 +94,8 @@ export class TeamTurns {
 			chains: this.#chains,
 			turn: (agent, scope, postTo, text, chain, extra) =>
 				this.#turn(agent, scope, postTo, text, chain, extra),
-			post: (channel, as, body) => this.#posts.post(channel, as, body),
+			post: async (channel, as, body) =>
+				void (await this.#posts.post(channel, as, body)),
 			current: (agent) => this.#current(agent),
 			forApproval: (speaker, pending) => this.#forApproval(speaker, pending),
 			turnChannel: (scope) => this.turnChannel(scope),
@@ -380,7 +381,7 @@ export class TeamTurns {
 			...turn,
 			result: endOf(result),
 		});
-		if (scope.task) return result;
+		if (scope.task) return own.handOver(result);
 		try {
 			if (!result.ok && !result.stopped) {
 				logger.error(

@@ -79,7 +79,8 @@ export class TeamPosts {
 
 	/**
 	 * Posts under the agent's name through the place's provider. A channel no agent or group owns
-	 * any more, archived while a turn ran, gets nothing, so its webhook is not made again.
+	 * any more, archived while a turn ran, gets nothing, so its webhook is not made again; the
+	 * answer is then false.
 	 */
 	async post(
 		channel: ChannelKey,
@@ -94,20 +95,20 @@ export class TeamPosts {
 			intercom?: IntercomCard;
 			posted?: OutboundReply["posted"];
 		},
-	): Promise<void> {
+	): Promise<boolean> {
 		const { places, logger } = this.#options;
 		if (!places.ownerKind(channel)) {
 			logger.info(
 				{ channel, agent: as.name },
 				"post to an archived channel dropped",
 			);
-			return;
+			return false;
 		}
 		const provider = places.providerOf(channel);
 		if (!provider)
 			throw new AgentError(`no surface serves the place ${channel}`);
 		const { threadId, thinking, chunks, files, failed, intercom } = body;
-		return provider.post(channel, {
+		await provider.post(channel, {
 			author: this.author(as),
 			...(thinking ? { thinking } : {}),
 			chunks,
@@ -120,6 +121,7 @@ export class TeamPosts {
 			...(intercom ? { intercom } : {}),
 			...(body.posted ? { posted: body.posted } : {}),
 		});
+		return true;
 	}
 
 	/** Who speaks for the agent: its name and look. */

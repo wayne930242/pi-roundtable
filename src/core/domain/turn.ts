@@ -10,7 +10,8 @@ export interface TurnCause {
 export interface TurnEnding {
 	/**
 	 * The last message its answer was posted as, by the surface's own id (`InboundMessage.messageId`);
-	 * null when the turn posted none. Absent when that is not known: the surface does not say.
+	 * null when the turn posted none. Absent when that is not known: the surface does not say, or the
+	 * answer is one of a task's conversation, which is no surface's message.
 	 */
 	reply?: string | null;
 }
@@ -26,8 +27,8 @@ export interface TurnHandle {
 	/**
 	 * Calls `listener` once, when the turn has ended and its answer is posted, however it ended: with
 	 * an answer, with nothing to say, with an error, or stopped. The conversation's next turn waits for
-	 * it, so it must not wait for one. A listener added after the end is called at once. A host that
-	 * is gone before the turn ends calls none.
+	 * it, for a few seconds at most, so it must not wait for one. A listener added after the end is
+	 * called at once. A host that is gone before the turn ends calls none.
 	 */
 	onEnd(listener: (ending: TurnEnding) => void | Promise<void>): void;
 }
