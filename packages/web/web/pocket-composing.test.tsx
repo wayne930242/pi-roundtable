@@ -1,5 +1,5 @@
-// A word being composed in a field of a note: it holds the note for as long as it is written, and is
-// kept when its field leaves the page first.
+// What several places of a page write on one note: a word being composed holds the note for as long as
+// it is written and is kept when its field leaves the page first, and no place undoes another's words.
 import {
 	afterAll,
 	afterEach,
@@ -11,10 +11,17 @@ import {
 } from "bun:test";
 import { openPage, releaseDom, type TestPage } from "./dom.ts";
 import { PocketBook } from "./lib/pocket-book.ts";
-import { deviceStorage, pocketServer, uuid } from "./pocket-fixture.ts";
+import { tickItem, writeBody } from "./lib/pocket-write.ts";
+import {
+	deviceStorage,
+	type PocketServer,
+	pocketServer,
+	uuid,
+} from "./pocket-fixture.ts";
 
 let page: TestPage;
 let book: PocketBook;
+let server: PocketServer;
 let fetcher: { mockRestore(): void };
 let parts: Awaited<ReturnType<typeof load>>;
 const N = uuid(1);
@@ -28,7 +35,7 @@ beforeAll(async () => {
 	parts = await load();
 });
 beforeEach(async () => {
-	const server = pocketServer([{ title: "Plan", body: "One" }]);
+	server = pocketServer([{ title: "Plan", body: "One" }]);
 	fetcher = spyOn(globalThis, "fetch").mockImplementation((async (
 		input,
 		init,
@@ -118,4 +125,33 @@ test("a word that is composed when its field leaves the page is kept, in the tex
 		title: "Plan \u4f60",
 		body: "One \u4f60",
 	});
+});
+
+// ── What a place changes of the text it drew, once the note reads otherwise ──
+
+test("words typed on one paragraph at two places are both kept, the earlier ones as a note of their own", async () => {
+	book.edit(N, { body: "One, there\nTwo" });
+	writeBody(book, N, "One", "One, here");
+	expect(book.paper(N)?.body).toBe("One, here");
+	book.flush();
+	const end = Date.now() + 1500;
+	while (server.notes.size < 2 && Date.now() < end) await Bun.sleep(5);
+	expect([...server.notes.values()].at(-1)).toMatchObject({
+		title: "Plan",
+		body: "One, there\nTwo",
+	});
+});
+
+test("a box is ticked where its item stands now, and one that is gone or ticked already is left alone", () => {
+	const drawn = "- [ ] Tea\n- [ ] Milk";
+	const press = (now: string, line: number) => {
+		book.edit(N, { body: now });
+		tickItem(book, N, drawn, line);
+		return book.paper(N)?.body;
+	};
+	expect(press("Buy\n- [ ] Tea\n- [ ] Milk", 1)).toBe(
+		"Buy\n- [ ] Tea\n- [x] Milk",
+	);
+	expect(press("- [ ] Tea\n- [x] Milk", 1)).toBe("- [ ] Tea\n- [x] Milk");
+	expect(press("- [ ] Tea", 1)).toBe("- [ ] Tea");
 });
