@@ -9,6 +9,7 @@ import {
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { SQL } from "bun";
 import {
+	type AccessConfig,
 	AGENTS,
 	type ChannelKey,
 	defineRoundtable,
@@ -62,6 +63,8 @@ interface Extras {
 	push?: typeof fetch;
 	plugins?: RoundtablePlugin[];
 	discord?: (plugin: RoundtablePlugin) => RoundtablePlugin;
+	/** Who the host serves; without it, Ada and Bob as its owners. */
+	access?: AccessConfig;
 }
 /** A distinct database for each host, including the scheduler and its actual ledger. */
 export async function managedWeb(enabled = true, extras: Extras = {}) {
@@ -215,7 +218,7 @@ async function boot(
 			effortPolicy: () => ({ fixed: "off" }),
 			agentServer: { tools: "chat-only" },
 			skills: false,
-			access: {
+			access: extras.access ?? {
 				owners: [
 					{
 						name: "Ada",
@@ -460,6 +463,7 @@ async function boot(
 			return { schedule, schedules };
 		}
 		return {
+			core,
 			socketPath: join(dataDir, "app.sock"),
 			startScheduler: () => need(start)(),
 			fire,
