@@ -16,6 +16,7 @@ import { useFocusBack, useSheetAt } from "../lib/sheet-at.ts";
 import { targetKey, targetOf } from "../lib/task-view.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
 import { CompletedCount } from "./campaign-history.tsx";
+import type { SchedulesEntry } from "./entry-schedules.tsx";
 import type { Branch } from "./handoff-editor.tsx";
 import { Icon } from "./icons.tsx";
 import { PageLead } from "./page-lead.tsx";
@@ -220,6 +221,7 @@ export function TaskPage({
 	const draft = useTaskDrafts(writes.onSend, writes.onFirst);
 	// The page stays drawn under the list on the way back, and its menu does not.
 	const [menu, setMenu] = useSheetAt(board.address);
+	const [schedules, setSchedules] = useState<SchedulesEntry>();
 	const [raw, setRaw] = useState(false);
 	const [handoff, setHandoff] = useState(false);
 	const page = useRef<HTMLElement>(null);
@@ -277,9 +279,14 @@ export function TaskPage({
 					open: () => setMenu(true),
 				}}
 			>
-				{!phone && panes.includes("schedules") && (
+				{panes.includes("schedules") && (
 					<Suspense fallback={null}>
-						<EntrySchedules key={connects} task={view.task.id} />
+						<EntrySchedules
+							key={connects}
+							task={view.task.id}
+							address={board.address}
+							offer={phone ? setSchedules : undefined}
+						/>
 					</Suspense>
 				)}
 				<ActButton
@@ -323,6 +330,7 @@ export function TaskPage({
 					close={() => setMenu(false)}
 					handoff={() => setHandoff(true)}
 					webhooks={webhooks}
+					schedules={schedules}
 					raw={
 						tab === "talk" && messages.length
 							? { on: raw, toggle: () => setRaw(!raw) }

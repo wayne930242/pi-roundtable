@@ -36,7 +36,9 @@ async function boot(path: string, width = 1440) {
 		schedule(2, { task: { ...outline, taskId: "other", title: "Other" } }),
 		schedule(3, { task: null }),
 	];
-	const host = taskHost({ tasks: [started("Outline", 1)] });
+	const host = taskHost({
+		tasks: [started("Outline", 1), started("Proofs", 2)],
+	});
 	const writes: unknown[] = [];
 	await f.boot({
 		path,
@@ -99,4 +101,52 @@ test("a phone keeps the head of a task's page as it was, as it does a room's", a
 	await boot(`/app/tasks/${encodeURIComponent("chat:Outline")}`, 390);
 	await f.shown(".task-page .page-lead", "Outline");
 	expect(f.find(".task-page .entry-schedules")).toBeNull();
+});
+
+const menu = async () => {
+	await f.page.click(
+		await f.shown('.task-page .page-lead [aria-label="Task actions"]'),
+	);
+	return f.shown("dialog[open] .page-menu");
+};
+
+test("a phone's task menu has one row for the schedules, which opens the same sheet", async () => {
+	const writes = await boot(
+		`/app/tasks/${encodeURIComponent("chat:Outline")}`,
+		390,
+	);
+	await f.shown(".task-page .page-lead", "Outline");
+	await menu();
+	const row = await f.shown("dialog[open] .page-menu button", "1 schedule");
+	expect(row.textContent).toContain("next ");
+	await f.page.click(row);
+	const pause = await f.shown("dialog[open] .work-reports button", "Pause");
+	expect(f.find("dialog[open] .page-menu")).toBeNull();
+	expect(pause.closest(".work-reports")?.textContent).toContain("Schedule 1");
+	await f.page.click(pause);
+	expect(writes).toEqual([true]);
+	await f.shown("dialog[open] .work-reports button", "Resume");
+	await f.page.click(await f.shown("dialog[open] .sheet-head button"));
+	await menu();
+	await f.shown("dialog[open] .page-menu button", "Paused");
+});
+
+test("a phone's task menu says nothing of schedules when the task has none", async () => {
+	await boot(`/app/tasks/${encodeURIComponent("chat:Proofs")}`, 390);
+	await f.shown(".task-page .page-lead", "Proofs");
+	const read = Date.now() + 1500;
+	while (!f.reads.includes("api/schedules")) {
+		if (Date.now() > read) throw new Error("the schedules were never read");
+		await f.page.act(() => Bun.sleep(10));
+	}
+	await f.page.act(() => Bun.sleep(20));
+	const shown = await menu();
+	expect(shown.textContent).toContain("Archive");
+	expect(shown.textContent).not.toContain("schedule");
+});
+
+test("a desktop's task menu leaves the schedules to the head", async () => {
+	await boot(`/app/tasks/${encodeURIComponent("chat:Outline")}`);
+	await f.shown(".task-page .entry-schedules", "1 schedule");
+	expect((await menu()).textContent).not.toContain("1 schedule");
 });

@@ -5,6 +5,7 @@ import { useConfig } from "../lib/config.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { PageState } from "../lib/page-state.ts";
 import { hrefFor } from "../lib/router.ts";
+import type { SchedulesEntry } from "./entry-schedules.tsx";
 import { MenuGroup, MenuLink, MenuRow, PageMenu } from "./page-menu.tsx";
 import { NoteFromTask } from "./task-notes.tsx";
 import { useWebhooksOffered, WebhookCount } from "./webhook-button.tsx";
@@ -17,6 +18,7 @@ export function TaskMenu({
 	branch,
 	handoff,
 	webhooks,
+	schedules,
 	close,
 }: {
 	board: ReturnType<typeof useBoard>;
@@ -27,6 +29,8 @@ export function TaskMenu({
 	/** Opens the handoff that was never sent, on the overview. */
 	handoff(): void;
 	webhooks: RefObject<(() => void) | null>;
+	/** The task's schedules, where the head has no room for them; undefined when it has none. */
+	schedules: SchedulesEntry | undefined;
 	close(): void;
 }) {
 	const { panes } = useConfig();
@@ -136,6 +140,11 @@ export function TaskMenu({
 								</MenuRow>
 							)}
 						</>
+					)}
+					{schedules && (
+						<MenuRow icon="schedules" run={run(schedules.open)}>
+							{schedules.summary}
+						</MenuRow>
 					)}
 					<NoteFromTask task={summary.id} done={close} icon />
 				</MenuGroup>

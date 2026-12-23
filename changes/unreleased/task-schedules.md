@@ -8,6 +8,6 @@ A task's schedule runs only while the task is open, its assignment and agent are
 
 Cancelling, pausing or changing a recurring schedule now also stops a run of it that is still waiting, in every room as in a task conversation; before, a due run waited behind a running turn and then ran anyway. `last_status` says that the schedule was paused or changed while the run waited. A run that already started is not stopped.
 
-The schedules pane names a task's schedule by the task's title and its agent and links its conversation, and the task's page shows the task's schedules with the next run. The schedule of a finished or reassigned task stays listed there, so you can cancel it. An approval card that saves a precheck script for a task names the task and its agent, and Discord's schedule list says `a task conversation`; neither shows the channel key.
+The schedules pane names a task's schedule by the task's title and its agent and links its conversation, and the task's page shows the task's schedules with the next run, on a phone as a row of its task menu. The schedule of a finished or reassigned task stays listed there, so you can cancel it. An approval card that saves a precheck script for a task names the task and its agent, and Discord's schedule list says `a task conversation`; neither shows the channel key.
 
 For plugins: `taskConversationOf` returns the conversation ID of a task conversation's channel. `ChannelClaim.backgroundRefusal` may return a promise, and a claim that queues its own background turns sets `queuesBackground: true`.
