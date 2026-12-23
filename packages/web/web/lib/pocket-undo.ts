@@ -13,6 +13,7 @@ import {
 	clashing,
 	linesAfter,
 	mergeWords,
+	touched,
 	type Words,
 } from "./pocket-merge.ts";
 import { OutOfReach } from "./pocket-server.ts";
@@ -55,20 +56,34 @@ export function changeOf(
 	return change;
 }
 
+type Way = "undo" | "redo";
+/**
+ * The acts that were undone or put back here while the server has not kept the person's word on it.
+ * The same press again finds it done: by the text alone, a line the person wrote where the knight's
+ * was taken away reads like the knight's line written anew.
+ */
+const unkept = new WeakMap<PocketBook, Map<string, Way>>();
+function unkeptOf(book: PocketBook): Map<string, Way> {
+	const found = unkept.get(book) ?? new Map<string, Way>();
+	unkept.set(book, found);
+	return found;
+}
+
 /** Keeps the person's word on some acts; the acts as they are after it. */
-export const settle = async (
+export async function settle(
 	book: PocketBook,
 	ids: string[],
 	as: PocketSettleInput["as"],
-): Promise<PocketAct[]> =>
-	(
-		await asked(
-			book.server.ask<PocketSettled>("pocket/acts/settle", {
-				method: "POST",
-				body: { ids, as } satisfies PocketSettleInput,
-			}),
-		)
-	).acts;
+): Promise<PocketAct[]> {
+	const { acts } = await asked(
+		book.server.ask<PocketSettled>("pocket/acts/settle", {
+			method: "POST",
+			body: { ids, as } satisfies PocketSettleInput,
+		}),
+	);
+	for (const id of ids) unkeptOf(book).delete(id);
+	return acts;
+}
 
 /** Takes back what the acts did with their note, the oldest act first. Nothing changes unless all of it can. */
 export const undo = (book: PocketBook, acts: readonly PocketAct[]) =>
@@ -79,14 +94,16 @@ export const redo = (book: PocketBook, acts: readonly PocketAct[]) =>
 
 async function turn(
 	book: PocketBook,
-	acts: readonly PocketAct[],
-	way: "undo" | "redo",
+	all: readonly PocketAct[],
+	way: Way,
 ): Promise<Outcome> {
+	const done = unkeptOf(book);
+	const acts = all.filter(({ id }) => done.get(id) !== way);
 	const [one] = acts;
 	if (!one) return { kind: "done" };
 	const { note } = one;
 	// A note the knight made goes as a whole, with what was done to it in the same turn.
-	const made = way === "undo" && acts.some(({ kind }) => kind === "create");
+	const made = way === "undo" && all.some(({ kind }) => kind === "create");
 	const edits = await Promise.all(
 		acts
 			.filter(({ kind }) => kind === "edit" && !made)
@@ -100,8 +117,11 @@ async function turn(
 	let now: Words = paper;
 	for (const { before, after } of way === "undo" ? edits.reverse() : edits) {
 		const [from, to] = way === "undo" ? [after, before] : [before, after];
-		const base = { ...wordsOf(now), ...from };
-		const goal = { ...wordsOf(now), ...to };
+		const stands =
+			to?.body !== undefined && isBack(now.body, to.body, from?.body);
+		const body = stands && { body: now.body };
+		const base = { ...wordsOf(now), ...from, ...body };
+		const goal = { ...wordsOf(now), ...to, ...body };
 		const next = mergeTicked(base, now, goal);
 		if (!next) return { kind: "clash", earlier: lost(base, now, goal) };
 		now = next;
@@ -112,14 +132,18 @@ async function turn(
 	if (archived !== undefined && archived !== paper.archived)
 		if (archived) book.archive(note);
 		else book.restore(note);
+	for (const { id } of acts) done.set(id, way);
 	return { kind: "done" };
 }
 
+/** Whether the lines that `from` changed read as `to` has them already, whatever stands beside them. */
+function isBack(now: string, to: string, from = to): boolean {
+	const [goal, other] = [unticked(to), unticked(from)];
+	return goal !== other && !touched(goal, unticked(now), other);
+}
+
 /** Where the note goes; nothing when the acts filed it nowhere. */
-function filing(
-	acts: readonly PocketAct[],
-	way: "undo" | "redo",
-): boolean | undefined {
+function filing(acts: readonly PocketAct[], way: Way): boolean | undefined {
 	const filed = acts.filter(({ kind }) => kind !== "edit" && kind !== "show");
 	const act = way === "undo" ? filed[0] : filed.at(-1);
 	if (!act) return undefined;

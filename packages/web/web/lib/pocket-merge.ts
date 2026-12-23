@@ -122,6 +122,25 @@ export function clashing(base: string, ours: string, theirs: string): number[] {
 	});
 }
 
+/**
+ * Whether anything of what `other` changed of `base` may stand in `one`. Beside lines that were put
+ * in, any change may hold them; beside others, one that has a line of theirs does.
+ */
+export function touched(base: string, one: string, other: string): boolean {
+	const lines = base.split("\n");
+	const mine = hunks(lines, one.split("\n"));
+	return hunks(lines, other.split("\n")).some((theirs) =>
+		mine.some((hunk) => {
+			if (hunk.from > theirs.to || theirs.from > hunk.to) return false;
+			return (
+				put(theirs) ||
+				overlap(hunk, theirs) ||
+				hunk.lines.some((line) => theirs.lines.includes(line))
+			);
+		}),
+	);
+}
+
 /** Two edits of one text as one, or nothing where both changed the same paragraph. */
 export function mergeText(
 	base: string,
