@@ -36,18 +36,39 @@ import {
 	type Caret,
 	type Edit,
 	joinUp,
-	tick,
 	toggleItem,
 	typeInto,
 } from "../lib/pocket-text.ts";
+import { tickItem, writeBody } from "../lib/pocket-write.ts";
 import { BareTextArea } from "./bare-fields.tsx";
 import { Icon } from "./icons.tsx";
 import { SuggestionCard } from "./pocket-suggestion.tsx";
 
-/** A word being composed holds the note: nothing that arrives may change the field under it. */
-export function useComposing(book: PocketBook, id: string) {
+/**
+ * A word being composed holds the note: nothing that arrives may change the field under it. `keep`
+ * writes into the note what its field says: when the word is done, or its field leaves the page.
+ */
+export function useComposing(
+	book: PocketBook,
+	id: string,
+	keep: (node: HTMLTextAreaElement) => void,
+) {
 	const field = useRef<HTMLTextAreaElement>(undefined);
-	useEffect(() => () => book.release(id), [book, id]);
+	const last = useRef({ id, keep });
+	useLayoutEffect(() => {
+		last.current = { id, keep };
+	});
+	useEffect(
+		() => () => {
+			const node = field.current;
+			// Another place where the note is open may hold it.
+			if (!node) return;
+			field.current = undefined;
+			if (last.current.id === id) last.current.keep(node);
+			book.release(id);
+		},
+		[book, id],
+	);
 	return {
 		in: (node: HTMLTextAreaElement) => field.current === node,
 		now: () => field.current !== undefined,
@@ -55,10 +76,10 @@ export function useComposing(book: PocketBook, id: string) {
 			field.current = node;
 			book.hold(id);
 		},
-		/** `keep` takes what was written before anything else comes in. */
-		end(keep: () => void) {
+		end(node: HTMLTextAreaElement) {
 			field.current = undefined;
-			keep();
+			// What was written is taken before anything else comes in.
+			keep(node);
 			book.release(id);
 		},
 	};
@@ -71,6 +92,8 @@ export interface BodyHandle {
 	/** Goes on writing where the text ends. */
 	focusEnd(): void;
 	focusStart(): void;
+	/** Puts the caret at a place of the text. */
+	focusAt(caret: Caret): void;
 }
 
 /**
@@ -97,9 +120,15 @@ export function PocketBody({
 }) {
 	const root = useRef<HTMLDivElement>(null);
 	const nodes = useRef(new Map<number, HTMLTextAreaElement>());
+	/** What each field was made with. Safari writes a field anew when its default changes, also under a word being composed. */
+	const first = useRef(new Map<number, string>());
 	const writing = useRef<number>(undefined);
 	const caret = useRef<Caret>(undefined);
-	const composing = useComposing(book, id);
+	/** The name of the field a word is composed in. */
+	const composed = useRef<number>(undefined);
+	const composing = useComposing(book, id, (node) =>
+		typed(fields.names.indexOf(composed.current ?? -1), node),
+	);
 	const held = useRef<Fields>(undefined);
 	/** The suggestion a key answered: the focus goes to its paragraph when it leaves. */
 	const answered = useRef<string>(undefined);
@@ -168,7 +197,7 @@ export function PocketBody({
 
 	const apply = (edit: Edit) => {
 		caret.current = edit.caret;
-		if (edit.body !== body) book.edit(id, { body: edit.body });
+		if (edit.body !== body) writeBody(book, id, body, edit.body);
 		else if (edit.caret) {
 			// Only the caret moves, to the field above.
 			const place = placeOf(fields, edit.caret);
@@ -227,6 +256,11 @@ export function PocketBody({
 			const node = nodes.current.get(fields.names[0] ?? -1);
 			if (node) putCaret(node, 0);
 		},
+		focusAt(caret) {
+			const place = placeOf(fields, caret);
+			const node = place && nodes.current.get(place.name);
+			if (node) putCaret(node, place.at);
+		},
 	};
 
 	const answer =
@@ -243,6 +277,8 @@ export function PocketBody({
 		<div className="pocket-body" ref={root}>
 			{blocks.flatMap((block, n) => {
 				const name = fields.names[n] ?? n;
+				const made = first.current.get(name) ?? block.text;
+				first.current.set(name, made);
 				return [
 					<div
 						key={name}
@@ -260,7 +296,7 @@ export function PocketBody({
 								aria-label={block.text.trim() || t("Checklist item")}
 								// The field keeps the focus, and a phone its keyboard.
 								onMouseDown={(event) => event.preventDefault()}
-								onClick={() => book.edit(id, { body: tick(body, block.from) })}
+								onClick={() => tickItem(book, id, body, block.from)}
 							>
 								{block.done ? <Icon name="check" size={14} /> : null}
 							</button>
@@ -277,7 +313,7 @@ export function PocketBody({
 								block.kind === "check" ? t("Checklist item") : t("Note")
 							}
 							placeholder={body ? undefined : t("Write…")}
-							defaultValue={block.text}
+							defaultValue={made}
 							onFocus={() => {
 								writing.current = name;
 							}}
@@ -285,11 +321,12 @@ export function PocketBody({
 								grow(currentTarget);
 								if (!composing.in(currentTarget)) typed(n, currentTarget);
 							}}
-							onCompositionStart={({ currentTarget }) =>
-								composing.start(currentTarget)
-							}
+							onCompositionStart={({ currentTarget }) => {
+								composed.current = name;
+								composing.start(currentTarget);
+							}}
 							onCompositionEnd={({ currentTarget }) =>
-								composing.end(() => typed(n, currentTarget))
+								composing.end(currentTarget)
 							}
 							onKeyDown={(event) => onKeyDown(event, n)}
 						/>

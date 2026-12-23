@@ -86,6 +86,61 @@ const starts = (long: readonly string[], short: readonly string[]) =>
 const both = (a: Hunk, b: Hunk) =>
 	starts(b.lines, a.lines) ? b.lines : [...b.lines, ...a.lines];
 
+const alike = (a: Hunk, b: Hunk) =>
+	a.from === b.from &&
+	a.to === b.to &&
+	a.lines.join("\n") === b.lines.join("\n");
+/** Both changed the same lines, and not alike. Lines both put in at one place stand one after the other: neither took anything away. */
+const torn = (a: Hunk, b: Hunk) =>
+	overlap(a, b) && !alike(a, b) && !(put(a) && put(b));
+
+/** What changed between two texts: the lines that went and those that came, which stand at line `at` of the new one. */
+export function changesBetween(
+	base: string,
+	next: string,
+): { at: number; cut: string[]; put: string[] }[] {
+	const lines = base.split("\n");
+	let shift = 0;
+	return hunks(lines, next.split("\n")).map(({ from, to, lines: now }) => {
+		const at = from + shift;
+		shift += now.length - (to - from);
+		return { at, cut: lines.slice(from, to), put: now };
+	});
+}
+
+/** The lines of `theirs` that stand where `ours` changed the same ones of `base`. */
+export function clashing(base: string, ours: string, theirs: string): number[] {
+	const lines = base.split("\n");
+	const mine = hunks(lines, ours.split("\n"));
+	let shift = 0;
+	return hunks(lines, theirs.split("\n")).flatMap((hunk) => {
+		const at = hunk.from + shift;
+		shift += hunk.lines.length - (hunk.to - hunk.from);
+		return mine.some((one) => torn(one, hunk))
+			? hunk.lines.map((_line, n) => at + n)
+			: [];
+	});
+}
+
+/**
+ * Whether anything of what `other` changed of `base` may stand in `one`. Beside lines that were put
+ * in, any change may hold them; beside others, one that has a line of theirs does.
+ */
+export function touched(base: string, one: string, other: string): boolean {
+	const lines = base.split("\n");
+	const mine = hunks(lines, one.split("\n"));
+	return hunks(lines, other.split("\n")).some((theirs) =>
+		mine.some((hunk) => {
+			if (hunk.from > theirs.to || theirs.from > hunk.to) return false;
+			return (
+				put(theirs) ||
+				overlap(hunk, theirs) ||
+				hunk.lines.some((line) => theirs.lines.includes(line))
+			);
+		}),
+	);
+}
+
 /** Two edits of one text as one, or nothing where both changed the same paragraph. */
 export function mergeText(
 	base: string,
@@ -104,13 +159,11 @@ export function mergeText(
 		const [b] = other;
 		let next: Hunk;
 		if (a && b && overlap(a, b)) {
-			const same =
-				a.from === b.from &&
-				a.to === b.to &&
-				a.lines.join("\n") === b.lines.join("\n");
-			// Lines both put in at one place stand one after the other: neither took anything away.
-			if (!same && !(put(a) && put(b))) return undefined;
-			next = same || starts(a.lines, b.lines) ? a : { ...a, lines: both(a, b) };
+			if (torn(a, b)) return undefined;
+			next =
+				alike(a, b) || starts(a.lines, b.lines)
+					? a
+					: { ...a, lines: both(a, b) };
 			mine.shift();
 			other.shift();
 		} else if (

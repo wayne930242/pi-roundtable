@@ -15,6 +15,7 @@ import { waitingIndex } from "../lib/approval-index.ts";
 import { useConfig } from "../lib/config.ts";
 import { hostUi } from "../lib/frame-taps.ts";
 import { translate as t } from "../lib/messages.ts";
+import { useNotes } from "../lib/note-live.ts";
 import { coordinatorHome, listedCoordinator } from "../lib/primary-chat.ts";
 import { timeline } from "../lib/rooms.ts";
 import { useStickToEnd } from "../lib/stick-to-end.ts";
@@ -96,6 +97,7 @@ export function RoomChat(props: {
 	const content = useRef<HTMLDivElement>(null);
 	const { away, onScroll, onGrow, toEnd, adjust, restore } =
 		useStickToEnd(scroller);
+	const notes = useNotes(roomKey, room, loaded && !error, config.timeZone);
 	const checking = !!useWorkVisit() && (!loaded || !!error);
 	const mountedLast = useRef<number | undefined>(undefined);
 	const prepend = useRef<number | undefined>(undefined);
@@ -143,7 +145,7 @@ export function RoomChat(props: {
 		if (!first || loadingOlder) return;
 		setLoadingOlder(true);
 		// The primary chat anchors the actual reading row even when a status changes during the fetch.
-		if (!props.tasks && !approvals)
+		if (!props.tasks && !approvals && !notes)
 			prepend.current = scroller.current?.scrollHeight;
 		const done = await loadOlderMessages(roomKey);
 		if (!done) prepend.current = undefined;
@@ -154,6 +156,7 @@ export function RoomChat(props: {
 		roomKey,
 		tasks: props.tasks,
 		approvals,
+		notes,
 		enterAfter: mountedLast.current,
 		quotable: !room?.view?.readOnly,
 	};
@@ -185,6 +188,7 @@ export function RoomChat(props: {
 					items.length === 0 &&
 					!props.tasks?.length &&
 					!approvals?.inline.size &&
+					!notes?.shown.turns.length &&
 					!requests.length ? (
 						<Empty>{t("No messages yet. Say hello.")}</Empty>
 					) : null}
@@ -193,6 +197,7 @@ export function RoomChat(props: {
 							scroller={scroller}
 							cards={props.tasks}
 							approvals={approvals}
+							notes={notes?.shown}
 							first={room?.messages[0]?.id}
 							away={away}
 							adjust={adjust}

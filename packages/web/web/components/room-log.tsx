@@ -8,6 +8,7 @@ import { useCharacters } from "../lib/characters.ts";
 import { useConfig } from "../lib/config.ts";
 import { dayKey, dayLabel } from "../lib/format.ts";
 import { useLive } from "../lib/live.ts";
+import type { Notes } from "../lib/note-live.ts";
 import { ROOM_PAGE, timeline } from "../lib/rooms.ts";
 import { withTaskStatus } from "../lib/task-status.ts";
 import { toast } from "../lib/toast.ts";
@@ -126,6 +127,15 @@ function useRows(items: PrimaryItem[], timeZone: string, now: number): Row[] {
 				before = undefined;
 				return { item, header: true, day: starts };
 			}
+			if (item.kind === "notes" && item.turn.alone) {
+				const { at } = item.turn;
+				const day = dayKey(at, timeZone);
+				const starts =
+					day !== lastDay ? dayLabel(at, now, timeZone) : undefined;
+				lastDay = day;
+				before = undefined;
+				return { item, header: true, day: starts };
+			}
 			if (item.kind === "approval") before = undefined;
 			if (item.kind !== "message")
 				return { item, header: true, day: undefined };
@@ -168,6 +178,8 @@ export function RoomLog(props: {
 	quotable: boolean;
 	tasks?: readonly TaskStatusCardView[] | undefined;
 	approvals?: ApprovalIndex | undefined;
+	/** What knights did with this login's notes here. */
+	notes?: Notes | undefined;
 	decor?: RowDecor;
 }) {
 	const config = useConfig();
@@ -182,14 +194,14 @@ export function RoomLog(props: {
 	const answerable = useSelector(
 		(state) => state.rooms[props.roomKey]?.view?.readOnly === false,
 	);
-	const items = useMemo(
-		() =>
-			withApprovals(
-				withTaskStatus(timeline(parts, props.roomKey), props.tasks ?? []),
-				props.approvals,
-			),
-		[parts, props.roomKey, props.tasks, props.approvals],
-	);
+	const { notes } = props;
+	const items = useMemo(() => {
+		const all = withApprovals(
+			withTaskStatus(timeline(parts, props.roomKey), props.tasks ?? []),
+			props.approvals,
+		);
+		return notes?.among(all) ?? all;
+	}, [parts, props.roomKey, props.tasks, props.approvals, notes]);
 	const rows = useRows(items, config.timeZone, now);
 	return (
 		<ol className="messages">
@@ -209,6 +221,12 @@ export function RoomLog(props: {
 									timeZone={config.timeZone}
 								/>
 							</li>
+						);
+					case "notes":
+						return (
+							<RowFragment key={`notes:${row.item.turn.key}`} day={row.day}>
+								{notes?.draw(row.item.turn)}
+							</RowFragment>
 						);
 					case "task":
 						return (
