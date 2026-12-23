@@ -292,8 +292,7 @@ export class NoteDesk extends ActDesk {
 			this.#sheets -= 1;
 			// The same drawing may put it back.
 			queueMicrotask(() => {
-				const { editing } = this;
-				if (!this.#sheets && editing) this.book.flush(editing.note);
+				if (!this.#sheets) this.done();
 			});
 		};
 	};
