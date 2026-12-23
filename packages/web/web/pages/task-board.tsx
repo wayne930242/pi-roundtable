@@ -213,6 +213,7 @@ function OwnerBoard({
 			campaigns={(supported && campaigns) || undefined}
 			standing={standing}
 			history={history}
+			read={data.read}
 			retry={data.refresh}
 			tasks={tasks}
 			missing={data.failed || !book?.campaigns || !!data.detail}

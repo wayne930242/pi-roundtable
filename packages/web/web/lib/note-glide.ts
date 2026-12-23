@@ -66,7 +66,7 @@ export function appear(node: HTMLElement | null, from: Keyframe, ms: number) {
 
 /** Brings what the keyboard went to into view: a card that grew past the end, or folded above the start. */
 export function reveal(node: HTMLElement): void {
-	const box = node.closest(".room-scroll");
+	const box = node.closest(".room-scroll, .task-content");
 	const slot = node.closest(CARDS);
 	if (!box || !slot) return;
 	const view = box.getBoundingClientRect();

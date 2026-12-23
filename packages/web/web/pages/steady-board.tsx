@@ -139,6 +139,7 @@ export function SteadyBoard({
 			}
 			standing={standing}
 			history={history}
+			read={data.read}
 			retry={data.refresh}
 			tasks={
 				book &&

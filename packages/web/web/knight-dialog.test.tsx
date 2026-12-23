@@ -639,6 +639,7 @@ function Campaign() {
 				messageCount: 0,
 			}}
 			history={{ ...latest, messages: [] }}
+			read={0}
 		/>
 	);
 }

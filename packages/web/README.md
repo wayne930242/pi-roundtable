@@ -424,7 +424,7 @@ Archiving or restoring one does not change the other.
 What it reads goes to its model. A change takes effect at once, without a confirmation, and a knight can archive a note but not delete one.
 A turn reaches the notebook of the owner whose message, task or schedule it acts for. The turn of a Webhook post reaches the notebook of the host's one owner, and none on a host with several. The turns of admins and members have none of the tools.
 What the tools read and write is hidden from other people's turns in the same conversation. What the knight says in its reply is not.
-Each change keeps what the note said before. The owner alone sees it as a card below the knight's answer, in its room or in the task's conversation, and can undo it there.
+Each change keeps what the note said before. The owner alone sees it as a card below the knight's answer, in its room or in the task's conversation, also on a campaign's own page, and can undo it there.
 A run that posted nothing, and a turn on Discord, which stands in the coordinator's conversation, are lines of their own with the knight and the time.
 The open note lists all of it under **Changed by knights**.
 Undo keeps what the owner wrote since. Where that is the same paragraph, the note stays as it is and the earlier text is offered beside it.

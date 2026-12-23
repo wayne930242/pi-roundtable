@@ -205,6 +205,19 @@
 	padding: var(--space-3) var(--space-4);
 	border-radius: 1.3rem;
 }
+.messages.campaign-said {
+	display: block;
+}
+.task-content > .campaign-said:first-child > :first-child {
+	margin-top: 0;
+}
+/* A card of a note stands below its answer as a part of it, under the words and not the portrait. */
+.campaign-message:has(+ .note-turn) {
+	margin-bottom: 0;
+}
+.campaign-thread .campaign-said .note-turn {
+	--beside: calc(28px + var(--space-2));
+}
 .campaign-message p {
 	margin: 0;
 }

@@ -14,6 +14,7 @@ import { translate as t } from "../lib/messages.ts";
 import { navigate } from "../lib/router.ts";
 import { useCampaignRepeat } from "../lib/standing-overview.ts";
 import type { useStandingProposal } from "../lib/standing-proposal.ts";
+import { useStickToEnd } from "../lib/stick-to-end.ts";
 import { matchesTarget, targetKey, targetOf } from "../lib/task-view.ts";
 import type { TaskConversation, TaskHistory } from "../lib/task-workspace.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
@@ -25,9 +26,9 @@ import {
 import { CampaignMenu } from "./campaign-head.tsx";
 import { CampaignHint } from "./campaign-hint.tsx";
 import { type CampaignProps, Closing, useKnight } from "./campaign-history.tsx";
+import { CampaignSaid } from "./campaign-said.tsx";
 import { TextArea } from "./fields.tsx";
 import { Icon } from "./icons.tsx";
-import { MessageMarkdown } from "./message-markdown.tsx";
 import { SendNote, SendNotes } from "./send-note.tsx";
 import { StandingProposal, visibleRequests } from "./standing-proposal.tsx";
 import { TaskComposer, useTaskDrafts } from "./task-composer.tsx";
@@ -208,6 +209,8 @@ interface ThreadProps extends CampaignProps {
 	cid: string;
 	chat?: TaskConversation;
 	history?: TaskHistory;
+	/** When the last reading of the history began. */
+	read: number;
 	retry(): void;
 }
 
@@ -259,6 +262,7 @@ export function CampaignThread({
 	cid,
 	chat,
 	history,
+	read,
 	task,
 	grant,
 	cause,
@@ -275,6 +279,7 @@ export function CampaignThread({
 	);
 	const back = () => navigate("tasks", campaignKey(task.id));
 	const scroll = useRef<HTMLDivElement>(null);
+	const { away, onScroll, adjust, restore } = useStickToEnd(scroll);
 	const board = useWorkVisit()?.memory.board;
 	const key = campaignKey(task.id, cid);
 	const ready = !!record && !!history && "messages" in history;
@@ -285,8 +290,7 @@ export function CampaignThread({
 	useLayoutEffect(() => {
 		const box = scroll.current;
 		if (!ready || !board || !box) return;
-		box.scrollTop =
-			board.position.get(key) ?? (proposals ? 0 : box.scrollHeight);
+		restore(board.position.get(key) ?? (proposals ? 0 : box.scrollHeight));
 		const initial = box.scrollTop;
 		return () => {
 			// The inbox can arrive after history. Its provisional bottom is not a
@@ -294,7 +298,7 @@ export function CampaignThread({
 			if (proposals !== undefined || box.scrollTop !== initial)
 				board.position.set(key, box.scrollTop);
 		};
-	}, [ready, board, key, proposals]);
+	}, [ready, board, key, proposals, restore]);
 	if (
 		denied ||
 		!chat ||
@@ -369,44 +373,22 @@ export function CampaignThread({
 					writable={writable}
 				/>
 			)}
-			<div className="task-content" ref={scroll}>
+			<div className="task-content" ref={scroll} onScroll={onScroll}>
 				{standing && (
 					<StandingProposal model={standing} cid={cid} closed={closed} />
 				)}
 				{record.closing && <Closing closing={record.closing} />}
-				{history.messages.map((message) => (
-					<div
-						className="campaign-message"
-						key={message.id}
-						data-from={message.from}
-					>
-						{message.from === "knight" && (
-							<TaskPortrait agent={knight} size={28} />
-						)}
-						<div>
-							{message.from !== "you" && (
-								<small>
-									{message.from === "knight" ? knight.name : t("Handoff")}
-								</small>
-							)}
-							{message.from === "handoff" ? (
-								<div className="work-text">{message.text}</div>
-							) : (
-								<MessageMarkdown source={message.text} />
-							)}
-							{message.files?.map((file) => (
-								<a
-									key={file.href}
-									className="task-file"
-									href={file.href}
-									download={file.name}
-								>
-									{file.name}
-								</a>
-							))}
-						</div>
-					</div>
-				))}
+				<CampaignSaid
+					cid={cid}
+					knight={knight}
+					messages={history.messages}
+					typing={chat.state === "working"}
+					read={read}
+					reread={retry}
+					scroller={scroll}
+					away={away}
+					adjust={adjust}
+				/>
 				{chat.state === "failed" && (
 					<p role="alert">
 						{t(

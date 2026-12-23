@@ -16,6 +16,7 @@ export function CampaignPane(props: {
 	campaigns: ComponentProps<typeof CampaignHistory> | undefined;
 	standing: Thread["standing"];
 	history: Thread["history"];
+	read: Thread["read"];
 	retry(): void;
 	tasks: readonly WorkspaceTask[] | undefined;
 	/** The read is over and there is nothing here, rather than still under way. */
@@ -45,6 +46,7 @@ export function CampaignPane(props: {
 			cid={link.conversationId}
 			{...campaigns}
 			history={props.history}
+			read={props.read}
 			retry={props.retry}
 			chat={props.tasks
 				?.find((item) => item.id === link.taskId)
