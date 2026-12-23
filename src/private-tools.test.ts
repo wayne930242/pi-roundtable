@@ -624,6 +624,41 @@ describe("the host's own turns", () => {
 		}
 	});
 
+	test("read why a later call of a turn that read it was refused, and no later turn does once there are two owners", async () => {
+		let owner: string | undefined = OWNER.id;
+		// The second call finds a second owner, so its tool can name none, as after a failed look-up.
+		const left: NonNullable<Parameters<typeof vault>[0]> = {
+			whose: OWNER.id,
+			host: "sole-owner",
+			onRun: () => {
+				if (left.host === true) owner = undefined;
+				else Object.assign(left, { whose: SYSTEM.principalId, host: true });
+			},
+		};
+		const seen: TranscriptContext[] = [];
+		const again = ["QUOTED_ONCE", "QUOTED_TWICE"];
+		const ask = (note: string) => call("vault_read", { how: "refuse", note });
+		const h = await host(
+			[reading("answer"), ...again.map(ask), ...looking(seen, 3)],
+			{ tools: [vault(left)], soleOwner: async () => owner },
+		);
+		try {
+			expect((await h.run(SYSTEM, ROOM)).ok).toBe(true);
+			for (const sent of asSent(only(seen))) {
+				for (const note of again) expect(sent).toContain(`REFUSED ${note}`);
+				expect(sent).not.toContain(NOTE);
+			}
+			expect((await h.run(SYSTEM, ROOM)).ok).toBe(true);
+			for (const sent of asSent(only(seen)))
+				for (const note of again) expect(sent).not.toContain(note);
+			owner = OWNER.id;
+			expect((await h.run(SYSTEM, ROOM)).ok).toBe(true);
+			expectShown(only(seen), ...SECRETS, ...again);
+		} finally {
+			await h.stop();
+		}
+	});
+
 	test("run on a replayed history left to the host's one owner only while there is one", async () => {
 		let owner: string | undefined = OWNER.id;
 		const h = await host([reading("answer"), ...looking([], 3)], {
