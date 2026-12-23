@@ -251,8 +251,14 @@ describeDb("schedules and delegated work in a task conversation", () => {
 			await h.sql`INSERT INTO ledger_task_mains (team_id,owner_id,task_id,lease,runner_scope,runner_pid)
 				SELECT team_id, owner_id, id, ${lease}, NULL, 1 FROM ledger_tasks WHERE id=${task.id}`;
 			const before = h.runtime.turns.length;
+			const submit = spyOn(
+				must(h.server.team.taskConversation),
+				"withSubmission",
+			);
 			await h.fire();
 			await Bun.sleep(2500);
+			// It looks and waits; it does not use up its attempts on a task that is taken.
+			expect(submit).not.toHaveBeenCalled();
 			expect(h.runtime.turns).toHaveLength(before);
 			await pool`SELECT pg_advisory_unlock(hashtextextended(${lease}, 560))`;
 			await h.clock.idle();
@@ -261,6 +267,27 @@ describeDb("schedules and delegated work in a task conversation", () => {
 		} finally {
 			await pool.close();
 		}
+	});
+
+	test("a run whose turn was dispatched is never sent again, whatever fails after it", async () => {
+		const h = await boot();
+		const { channel } = await h.begin();
+		const { id } = await h.store(channel);
+		const before = h.runtime.turns.length;
+		const conversations = must(h.server.team.taskConversation);
+		const submit = must(conversations.withSubmission);
+		spyOn(conversations, "withSubmission").mockImplementation(
+			async (...args) => {
+				await submit(...args);
+				throw new Error("the connection was lost");
+			},
+		);
+		await h.fire();
+		await h.clock.idle();
+		expect(h.runtime.turns).toHaveLength(before + 1);
+		expect(await h.status(id)).toBe(
+			"failed: the turn did not end as it should (the connection was lost)",
+		);
 	});
 
 	test("two schedulers and a restart run one occurrence once", async () => {

@@ -1,6 +1,5 @@
 import type { TransactionSQL } from "bun";
 import { lockOwner } from "../../identity/owner-lock.ts";
-import { checkUnclosed } from "./campaigns.ts";
 import type { Target } from "./inbox-hooks.ts";
 import { TaskLedgerError } from "./ledger-error.ts";
 import type { LiveLink } from "./reads.ts";
@@ -17,9 +16,9 @@ export interface Errand extends Target {
 	spent: boolean;
 }
 
-/** The caller holds the task lock and has already found the task open, the link's assignment
- * current and the knight's definition the assigned one. An edit or a progress note while the
- * errand waited is no reason to drop it; another assignment or a closing is. */
+/** The caller holds the task lock and has already found the task open, the conversation not closed,
+ * the link's assignment current and the knight's definition the assigned one. An edit or a progress note while the
+ * errand waited is no reason to drop it; another assignment is. */
 export async function checkErrand(
 	tx: TransactionSQL,
 	errand: Errand,
@@ -33,7 +32,6 @@ export async function checkErrand(
 		row.assignment_version !== errand.assignmentVersion
 	)
 		throw new TaskLedgerError("conflict");
-	await checkUnclosed(tx, errand.conversationId);
 	// A cached tier can outlive the role; the row does not.
 	if (!(await lockOwner(tx, errand.owner))) throw new TaskLedgerError("denied");
 	if (lease) errand.spent = true;
