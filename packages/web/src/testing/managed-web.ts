@@ -65,6 +65,8 @@ interface Extras {
 	discord?: (plugin: RoundtablePlugin) => RoundtablePlugin;
 	/** Who the host serves; without it, Ada and Bob as its owners. */
 	access?: AccessConfig;
+	/** The name of the model's provider. */
+	provider?: string;
 }
 /** A distinct database for each host, including the scheduler and its actual ledger. */
 export async function managedWeb(enabled = true, extras: Extras = {}) {
@@ -123,7 +125,8 @@ async function boot(
 		allowModelNetwork: false,
 		refreshOnCreate: false,
 	});
-	const core = createFauxCore({ provider: "faux", models: [{ id: "faux-1" }] });
+	const { provider = "faux" } = extras;
+	const core = createFauxCore({ provider, models: [{ id: "faux-1" }] });
 	const state = {
 		models: 0,
 		declines: 0,
@@ -138,7 +141,7 @@ async function boot(
 		before: async () => {},
 		effect: async (_turn: ToolTurn) => {},
 	};
-	modelRuntime.registerProvider("faux", {
+	modelRuntime.registerProvider(provider, {
 		api: core.api,
 		apiKey: "test",
 		baseUrl: "http://faux.invalid",
@@ -214,7 +217,7 @@ async function boot(
 				discord: { token: "inert" },
 			}),
 			http: { publicUrl: ORIGIN, socketPath: join(dataDir, "app.sock") },
-			model: "faux/faux-1",
+			model: `${provider}/faux-1`,
 			effortPolicy: () => ({ fixed: "off" }),
 			agentServer: { tools: "chat-only" },
 			skills: false,

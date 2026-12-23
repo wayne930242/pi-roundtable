@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { describeDb } from "pi-roundtable/testing";
+import { SQL } from "bun";
+import { describeDb, testDatabaseUrl } from "pi-roundtable/testing";
 import type { PocketActsPage } from "../api-types.ts";
+import { until } from "../testing/app-fixture.ts";
+import { barrier } from "../testing/managed-web.ts";
 import { pocketHost } from "../testing/pocket-host.ts";
+import { endActs } from "./acts.ts";
 import { Notebook } from "./notebook.ts";
 import type { Check } from "./store.ts";
 
@@ -126,6 +130,44 @@ describeDb("the notebook as the host's own code uses it", () => {
 		await notebook.ended(scope(), [act.id], 7);
 		expect(await acts(id)).toMatchObject([{ reply: 6 }]);
 		expect(told).toEqual([["changed", [id], true]]);
+	});
+
+	test("a turn's end takes its acts in the order the person's word on them does, so neither waits for the other", async () => {
+		const [low, high] = [by(), by()].toSorted((a, b) => (a.id < b.id ? -1 : 1));
+		if (!low || !high) throw new Error("two acts");
+		const one = await note("one");
+		const ids = [one, await note("two")];
+		// Stored the higher first, which is how a scan of the table meets them.
+		const act = (id: string) => (id === one ? high : low);
+		await notebook.show(scope(), allowed, ids, act);
+		const line = new SQL(testDatabaseUrl, { max: 1 });
+		const row = barrier();
+		const held = app.sql.begin(async (tx) => {
+			await tx`SELECT 1 FROM web_pocket_acts WHERE id=${low.id} FOR UPDATE`;
+			await row.wait();
+		});
+		try {
+			for (const scan of ["indexscan", "indexonlyscan", "bitmapscan"])
+				await line.unsafe(`SET enable_${scan}=off`);
+			const [self] = await line`SELECT pg_backend_pid() AS pid`;
+			await row.reached;
+			const ended = endActs(line, scope(), [high.id, low.id], 9);
+			await until(async () => {
+				const [seen] = await app.sql`SELECT wait_event_type AS waits
+					FROM pg_stat_activity WHERE pid=${self.pid}`;
+				return seen.waits === "Lock" || undefined;
+			});
+			const free = await app.sql`SELECT 1 FROM web_pocket_acts
+				WHERE id=${high.id} FOR UPDATE SKIP LOCKED`;
+			expect(free).toHaveLength(1);
+			row.release();
+			await held;
+			expect((await ended).toSorted()).toEqual(ids.toSorted());
+		} finally {
+			row.release();
+			await held;
+			await line.close();
+		}
 	});
 
 	test("a call that comes again under its own ids changes nothing more", async () => {

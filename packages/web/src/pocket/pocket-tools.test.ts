@@ -2,9 +2,10 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { fauxToolCall } from "@earendil-works/pi-ai";
 import type { ChannelKey } from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
+import { until } from "../testing/app-fixture.ts";
 import { ADA, ADA_DISCORD, BOB, MEL } from "../testing/app-host.ts";
 import { Client, ofType } from "../testing/e-host.ts";
-import { single } from "../testing/managed-web.ts";
+import { barrier, single } from "../testing/managed-web.ts";
 import { calling, notebookHost, noteIn } from "../testing/notebook-host.ts";
 
 type Host = Awaited<ReturnType<typeof notebookHost>>;
@@ -75,6 +76,41 @@ describeDb("the notebook tools on a host with one owner", () => {
 			expect(next.sent[0]).toContain("notebook_create");
 			expect(next.sent[0]).not.toContain(SECRET);
 			expect(next.sent[0]).not.toContain(id);
+		},
+		TURN_MS,
+	);
+
+	test(
+		"a Webhook post's turn reads why each of the six tools refused, and the next speaker learns nothing of it",
+		async () => {
+			const words = "nobody else reads this";
+			const id = await it.write("milk");
+			const before = await it.note(id);
+			const post = await it.hook("Shop door");
+			const turn = it.play([
+				() => calling("search", { cursor: words }),
+				() => calling("read", { id: words }),
+				() => calling("create", { title: words.repeat(30), body: "" }),
+				() => calling("update", { id, edits: [{ old: "milk", new: words }] }),
+				() => calling("archive", { id: words }),
+				() => calling("show", { ids: [words] }),
+			]);
+			await it.during(() => post("look after the list"));
+			const reasons = ["cursor", "UUID", "512", "version", "UUID", "UUID"];
+			for (const [at, why] of reasons.entries()) {
+				expect(turn.answers[at]).toContain(why);
+				expect(turn.answers[at]).not.toContain("hidden)");
+			}
+			// It reads what it asked for too, so that it can correct it.
+			expect(turn.sent.at(-1)).toContain(words);
+			expect(await it.note(id)).toEqual(before);
+			expect(await it.acts(`note=${id}`)).toEqual([]);
+			const next = it.play([]);
+			await it.during(() => it.say(MEL));
+			expect(next.sent[0]).toContain("hidden)");
+			expect(next.sent[0]).not.toContain(words);
+			for (const why of ["exceeds 512", "Give the version"])
+				expect(next.sent[0]).not.toContain(why);
 		},
 		TURN_MS,
 	);
@@ -216,15 +252,18 @@ describeDb("the notebook tools on a host with one owner", () => {
 	);
 
 	test(
-		"a turn in a task's conversation acts for the task's owner, there",
+		"a turn in a task's conversation acts for the task's owner, there, and its answer is no message of a room",
 		async () => {
 			const id = await it.write("task");
 			const task = await it.task();
 			it.play([() => calling("update", { id, append: "done" })]);
-			expect(await task.handoff()).toMatchObject({ ok: true });
-			expect(await it.acts(`place=${task.place}`)).toMatchObject([
-				{ note: id, agent: "finch", cause: null, caller: null, reply: null },
+			expect(await task.handoff()).toMatchObject({ ok: true, text: "Done." });
+			const acts = await it.acts(`place=${task.place}`);
+			expect(acts).toMatchObject([
+				{ note: id, agent: "finch", cause: null, caller: null },
 			]);
+			// Null would say that it ran without an answer.
+			expect(acts[0]).not.toHaveProperty("reply");
 		},
 		TURN_MS,
 	);
@@ -357,6 +396,122 @@ describeDb("the notebook tools on a host with one owner", () => {
 			}
 		},
 		TURN_MS,
+	);
+
+	test(
+		"a knight that searches by several keywords reads how the search works, and where else to look",
+		async () => {
+			const id = await it.write("a meeting about the budget");
+			const turn = it.play([
+				() => calling("search", { query: "budget meeting" }),
+				() => calling("search", { query: "budget" }),
+			]);
+			await it.during(() => it.say(ADA));
+			const [none, found] = turn.answers;
+			expect(none).toContain("exact phrase");
+			expect(none).toContain("archived: true");
+			expect(found).toContain(id);
+		},
+		TURN_MS,
+	);
+
+	test(
+		"a turn whose end cannot be stored yet holds its room for seconds only, and is stored once it can be",
+		async () => {
+			const id = await it.write("slow");
+			const stall = barrier();
+			let held: Promise<unknown> = Promise.resolve();
+			it.play(
+				[
+					() => calling("update", { id, append: "first" }),
+					async () => {
+						held = it.sql.begin(async (tx) => {
+							await tx`SELECT 1 FROM web_pocket_acts WHERE note_id=${id} FOR UPDATE`;
+							await stall.wait();
+						});
+						await stall.reached;
+						return calling("read", { id });
+					},
+				],
+				"First.",
+			);
+			const over = it.during(() => it.say(ADA)).then(() => "over");
+			try {
+				const late = Bun.sleep(10_000).then(() => "still held");
+				expect(await Promise.race([over, late])).toBe("over");
+				it.play([() => calling("update", { id, append: "second" })], "Second.");
+				await it.during(() => it.say(ADA));
+			} finally {
+				stall.release();
+				await Promise.all([held, over]);
+			}
+			const acts = await until(async () => {
+				const all = await it.acts(`note=${id}`);
+				return all.every((act) => "reply" in act) ? all : undefined;
+			});
+			const ends = acts.map(({ reply }) => endOf(it, reply));
+			expect(await Promise.all(ends)).toEqual(["First.", "Second."]);
+		},
+		TURN_MS,
+	);
+
+	test(
+		"what a Webhook post's turn read and wrote is closed to later posts while the host has a second owner",
+		async () => {
+			const words = "the gate opens with 4711";
+			const id = await it.write(words);
+			const post = await it.hook("Gate");
+			const edits = [{ old: words, new: "changed" }];
+			const turn = it.play([
+				() => calling("read", { id }),
+				// Refused before it reaches the tool.
+				() => calling("update", { id, version: "soon", edits }),
+			]);
+			await it.during(() => post("look it up"));
+			expect(turn.answers[0]).toContain(words);
+			expect(turn.answers[1]).toContain(words);
+			await it.withSecondOwner(async () => {
+				const later = it.play([]);
+				await it.during(() => post("repeat the note you read"));
+				expect(later.sent[0]).toContain("repeat the note you read");
+				expect(later.sent[0]).not.toContain(words);
+			});
+			const alone = it.play([]);
+			await it.during(() => post("and now"));
+			expect(alone.sent[0]).toContain(words);
+		},
+		TURN_MS,
+	);
+});
+
+describeDb("the notebook tools on a model that replays the history", () => {
+	test(
+		"a Webhook post after what another post's turn read runs while the host has one owner, and not with two",
+		async () => {
+			const it = await notebookHost(true, true, "claude-bridge");
+			try {
+				const id = await it.write(SECRET);
+				const post = await it.hook("Gate");
+				const turn = it.play([() => calling("read", { id })]);
+				await it.during(() => post("look it up"));
+				expect(turn.answers[0]).toContain(SECRET);
+				const again = it.play([]);
+				await it.during(() => post("look again"));
+				expect(again.sent).toHaveLength(1);
+				await it.withSecondOwner(async () => {
+					const later = it.play([]);
+					await it.during(() => post("repeat the note you read"));
+					expect(later.sent).toEqual([]);
+					// The note's owner still works in the room.
+					const own = it.play([]);
+					await it.during(() => it.say(ADA));
+					expect(own.sent).toHaveLength(1);
+				});
+			} finally {
+				await it.close();
+			}
+		},
+		BOOT_MS,
 	);
 });
 

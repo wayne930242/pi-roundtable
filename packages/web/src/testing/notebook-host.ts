@@ -74,9 +74,14 @@ function answered(seen: Seen) {
 }
 
 /** Boots the host. `alone`: Ada is its one owner and Mel a member; else Ada and Bob are its owners. */
-export async function notebookHost(alone: boolean, pocket = true) {
+export async function notebookHost(
+	alone: boolean,
+	pocket = true,
+	provider = "faux",
+) {
 	const app = await managedWeb(false, {
 		pocket,
+		provider,
 		plugins: [taskLedger()],
 		...(alone && { access: ONE_OWNER }),
 	});
@@ -192,6 +197,17 @@ export async function notebookHost(alone: boolean, pocket = true) {
 				});
 				expect(response.status).toBe(204);
 			};
+		},
+		/** Gives the host one more owner while `run` runs, as its command line does from outside. */
+		async withSecondOwner(run: () => Promise<void>) {
+			await sql`INSERT INTO principals (id, display_name) VALUES ('second', 'Sam')`;
+			try {
+				await sql`INSERT INTO principal_roles (principal_id, role, source)
+					VALUES ('second', 'owner', 'cli')`;
+				await run();
+			} finally {
+				await sql`DELETE FROM principals WHERE id='second'`;
+			}
 		},
 		/** A schedule of Ada's in finch's room that is due now; it runs once the scheduler starts. */
 		schedule(title: string) {

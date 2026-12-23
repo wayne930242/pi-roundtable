@@ -229,6 +229,21 @@ describeDb("whose notebook a turn reaches, and what it leaves there", () => {
 		expect(await acts(id)).toEqual([]);
 	});
 
+	test("the host's own turn may read each refusal it gets, whatever it lacks", async () => {
+		const id = await note("kept");
+		const low = host.speaker && { ...host.speaker, tier: "admin" as const };
+		for (const [lacking, why] of [
+			[{ agent: undefined }, "knight"],
+			[{ speaker: low }, "owner"],
+		] as const) {
+			const { turn, kept } = turnOf({ ...host, ...lacking });
+			const refused = calls.update({ id, append: "x" }, turn);
+			await expect(refused).rejects.toThrow(why);
+			// Without it the model reads that the refusal is another person's.
+			expect(kept).toEqual([[expect.any(String), { host: expect.anything() }]]);
+		}
+	});
+
 	test("a cause without a name names no one", async () => {
 		const id = await note("untitled");
 		const { turn } = turnOf({}, { kind: "schedule", name: "" });
