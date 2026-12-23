@@ -1,4 +1,4 @@
-import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { taskPlaces } from "../domain/task-background.ts";
 import { describeDb } from "../testing/database.ts";
 import {
@@ -65,6 +65,25 @@ describeDb("which schedules a task conversation reaches", () => {
 			knight: "scout",
 		});
 		expect(await places.named(channel, "someone-else")).toBeUndefined();
+		const formatted = await h.begin(
+			"scout",
+			`**[Pay](https://a.example)** ${"👨‍👩‍👧".repeat(90)}`,
+		);
+		const { title } = must(await places.named(formatted.channel, principalId));
+		expect(title).toStartWith(
+			"\\*\\*\\[Pay\\](https:\u200b//a.example)\\*\\* 👨‍👩‍👧",
+		);
+		expect(title).toEndWith("👨‍👩‍👧…");
+		expect(title.length).toBeLessThan(600);
+		const renamed = {
+			...must(h.server.directory.agent("scout")),
+			displayName: "Blue *pencil*",
+		};
+		const agent = spyOn(h.server.directory, "agent").mockReturnValue(renamed);
+		expect((await places.named(channel, principalId))?.knight).toBe(
+			"Blue \\*pencil\\*",
+		);
+		agent.mockRestore();
 		const untitled = await h.begin("scout", "");
 		expect(await places.named(untitled.channel, principalId)).toBeUndefined();
 	});

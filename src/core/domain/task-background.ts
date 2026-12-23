@@ -8,7 +8,8 @@ export type TaskWorkUse =
 	| "change"
 	| "read";
 
-/** A task as a person reads it: its title and the display name of its knight. */
+/** A task as a line of a card names it, in Markdown that reads as plain text: its title, cut when it
+ * is long, and the display name of its knight. */
 export interface TaskName {
 	title: string;
 	knight: string;

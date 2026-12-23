@@ -2,6 +2,7 @@ import type { SQL, TransactionSQL } from "bun";
 import type { ChannelKey } from "../../domain/sessions.ts";
 import type { TaskPlaces } from "../../domain/task-background.ts";
 import { taskConversationOf } from "../../domain/task-channel.ts";
+import { plainLine, shorten } from "../../presentation/markdown-text.ts";
 import { generation, type LedgerHost, requiresReassignment } from "./access.ts";
 import type { Target } from "./inbox-hooks.ts";
 
@@ -92,6 +93,9 @@ export async function findPlace(
 	};
 }
 
+/** How much of a title a card shows. */
+const TITLE_CHARS = 80;
+
 /** Why the place takes no new turn, beyond what `findPlace` says. */
 export function placeRefusal({ closed, started }: TaskPlace) {
 	if (closed) return "the conversation is closed";
@@ -129,11 +133,13 @@ export function ledgerPlaces(sql: SQL, host: LedgerHost): TaskPlaces {
 			sql.begin(async (tx) => {
 				const place = await findPlace(tx, host, channel, principalId);
 				if (typeof place === "string") return undefined;
-				// One line of a card's text: a title cannot add lines of its own to it.
 				const title = place.title.replace(/\s+/g, " ").trim();
 				if (!title) return undefined;
 				const knight = host.server.directory.agent(place.agent)?.displayName;
-				return { title, knight: knight ?? place.agent };
+				return {
+					title: plainLine(shorten(title, TITLE_CHARS)),
+					knight: plainLine(knight ?? place.agent),
+				};
 			}),
 	};
 }

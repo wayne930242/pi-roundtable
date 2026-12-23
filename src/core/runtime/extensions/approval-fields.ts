@@ -1,4 +1,5 @@
 import { messages } from "../../i18n/index.ts";
+import { inlineText } from "../../presentation/markdown-text.ts";
 import { countPoints, firstPoints } from "./card-text.ts";
 import { isPlainObject } from "./held-calls.ts";
 
@@ -160,7 +161,7 @@ function labelText(field: CardField): string {
 	const label = firstPoints(lines(field.label), LABEL_CHARS);
 	if (field.extra)
 		return `\`${label.replace(/\s*\n\s*/g, " ").replaceAll("`", "'")}\``;
-	return inline(label);
+	return inlineText(label);
 }
 
 const labelOf = (field: CardField): string => `**${labelText(field)}**`;
@@ -184,7 +185,7 @@ function fieldLines(field: CardField, limit: number): string {
 			: `${label}:\n${fenced(`${shown}${note}`, "json")}`;
 	return shown.includes("\n") || points > INLINE_CHARS
 		? `${label}:\n${fenced(`${shown}${note}`)}`
-		: `${label}: ${inline(shown)}${note}`;
+		: `${label}: ${inlineText(shown)}${note}`;
 }
 
 function isScalarArray(field: CardField): boolean {
@@ -194,15 +195,4 @@ function isScalarArray(field: CardField): boolean {
 /** `text` in a fenced block, which keeps its line breaks and in which nothing is markdown. */
 function fenced(text: string, language = ""): string {
 	return `\`\`\`${language}\n${text.replaceAll("```", "`\u200b``")}\n\`\`\``;
-}
-
-/**
- * `text` made safe to put inside a line of Discord markdown: nothing in it formats, links or
- * mentions anyone, and a line break becomes a space. An `@` stays, so an address reads as written.
- */
-function inline(text: string): string {
-	return text
-		.replace(/\s*\n\s*/g, " ")
-		.replace(/[\\*_~`|[\]<>]/g, "\\$&")
-		.replace(/@(?=everyone|here)/g, "@\u200b");
 }
