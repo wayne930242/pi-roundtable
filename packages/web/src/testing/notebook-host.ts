@@ -272,7 +272,8 @@ export async function notebookHost(alone: boolean, pocket = true) {
 			});
 			await row.reached;
 			const blocked = async () => {
-				const [found] = await sql`SELECT count(*)::int AS n FROM pg_stat_activity
+				const [found] =
+					await sql`SELECT count(*)::int AS n FROM pg_stat_activity
 					WHERE datname=current_database() AND wait_event_type='Lock'`;
 				return found.n as number;
 			};

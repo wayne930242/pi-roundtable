@@ -5,7 +5,7 @@ import { describeDb } from "pi-roundtable/testing";
 import { ADA, ADA_DISCORD, BOB, MEL } from "../testing/app-host.ts";
 import { Client, ofType } from "../testing/e-host.ts";
 import { single } from "../testing/managed-web.ts";
-import { calling, noteIn, notebookHost } from "../testing/notebook-host.ts";
+import { calling, notebookHost, noteIn } from "../testing/notebook-host.ts";
 
 type Host = Awaited<ReturnType<typeof notebookHost>>;
 
@@ -343,7 +343,11 @@ describeDb("the notebook tools on a host with one owner", () => {
 					},
 				]);
 				await it.during(() => it.say(ADA));
-				const told = { type: "pocket", ids: [id], acts: true } as const;
+				const told = {
+					type: "pocket" as const,
+					ids: [id],
+					acts: true as const,
+				};
 				expect(await page.take(ofType("pocket"))).toEqual(told);
 				expect(await page.take(ofType("pocket"))).toEqual(told);
 				expect(running).toMatchObject({ kind: "edit" });
