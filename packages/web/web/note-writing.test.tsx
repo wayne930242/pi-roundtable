@@ -350,17 +350,17 @@ test("Escape closes the sheet, and then folds the card", async () => {
 	server = pocketServer([{ title: "Plan", body: "One" }]);
 	const act = did(2, uuid(1), { body: "Two" }, { reply: 5 });
 	await boot();
-	const escape = (node: Element | null) =>
+	const leaveBy = (node: Element | null) =>
 		f.page.act(
 			() =>
 				void node?.dispatchEvent(
 					new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
 				),
 		);
-	await escape(await pen());
+	await leaveBy(await pen());
 	expect(all(".note-paper textarea")).toHaveLength(0);
 	expect(document.activeElement?.className).toBe("note-pen");
-	await escape(document.activeElement);
+	await leaveBy(document.activeElement);
 	await f.shown(".note-line");
 	expect(document.activeElement?.className).toBe("note-open");
 	await until(() => act.settled === "kept", "kept");
