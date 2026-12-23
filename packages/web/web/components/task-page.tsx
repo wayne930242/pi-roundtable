@@ -1,4 +1,5 @@
 import { lazy, type ReactNode, Suspense, useRef, useState } from "react";
+import { useSelector } from "../lib/app-store.ts";
 import type { useBoard } from "../lib/board-state.ts";
 import { useCampaignStart } from "../lib/campaign-start.ts";
 import { useConfig } from "../lib/config.ts";
@@ -213,6 +214,7 @@ export function TaskPage({
 }) {
 	const { data, writes, phone } = board;
 	const { panes } = useConfig();
+	const connects = useSelector((app) => app.connects);
 	const state = usePageState(board);
 	const back = usePageBack();
 	const draft = useTaskDrafts(writes.onSend, writes.onFirst);
@@ -277,7 +279,7 @@ export function TaskPage({
 			>
 				{!phone && panes.includes("schedules") && (
 					<Suspense fallback={null}>
-						<EntrySchedules task={view.task.id} />
+						<EntrySchedules key={connects} task={view.task.id} />
 					</Suspense>
 				)}
 				<ActButton

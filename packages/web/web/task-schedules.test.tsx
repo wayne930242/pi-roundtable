@@ -85,6 +85,16 @@ test("the task's page shows its own schedules with the next run, and pauses one"
 	await f.shown(".task-page .entry-schedules", "Paused");
 });
 
+test("the task's page reads its schedules again after a new connection, as a room's head does", async () => {
+	await boot(`/app/tasks/${encodeURIComponent("chat:Outline")}`);
+	await f.shown(".task-page .entry-schedules", "1 schedule");
+	const reads = () => f.reads.filter((path) => path === "api/schedules");
+	const before = reads().length;
+	await f.ready();
+	await f.shown(".task-page .entry-schedules", "1 schedule");
+	expect(reads()).toHaveLength(before + 1);
+});
+
 test("a phone keeps the head of a task's page as it was, as it does a room's", async () => {
 	await boot(`/app/tasks/${encodeURIComponent("chat:Outline")}`, 390);
 	await f.shown(".task-page .page-lead", "Outline");
