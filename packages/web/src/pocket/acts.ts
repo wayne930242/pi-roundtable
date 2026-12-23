@@ -65,7 +65,15 @@ export function changeOf(old: PocketWords, next: Fields) {
 export async function recordAct(
 	tx: TransactionSQL,
 	{ team, owner }: Scope,
-	{ id, agent, cause = null, caller, place, surface = null, turnId = null }: Act,
+	{
+		id,
+		agent,
+		cause = null,
+		caller,
+		place,
+		surface = null,
+		turnId = null,
+	}: Act,
 	deed: Deed,
 ) {
 	const { note, kind, fromVersion, toVersion } = deed;
