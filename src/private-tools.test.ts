@@ -5,6 +5,8 @@ import {
 	type AssistantMessage,
 	type FauxResponseStep,
 	fauxAssistantMessage,
+	fauxText,
+	fauxThinking,
 	fauxToolCall,
 	type TranscriptContext,
 } from "@earendil-works/pi-ai";
@@ -356,6 +358,25 @@ describe("what else reads a private tool's call", () => {
 			} finally {
 				await own.stop();
 				await placed.stop();
+			}
+		});
+
+	for (const [name, step, thinking] of [
+		["its result", () => reading("answer"), undefined],
+		["a call that never ran", () => reading("nonsense"), undefined],
+		["only another tool's", () => call("deploy", { site: "x" }), "It says so."],
+	] as const)
+		test(`the thinking posted with the reply is ${thinking ? "kept" : "left out"} when the turn holds ${name}`, async () => {
+			const h = await host([
+				step(),
+				fauxAssistantMessage([fauxThinking("It says so."), fauxText("Done.")]),
+			]);
+			try {
+				const result = await h.run(ANN, ROOM);
+				expect(result).toMatchObject({ ok: true, text: "Done." });
+				expect(result.ok && result.thinking).toBe(thinking);
+			} finally {
+				await h.stop();
 			}
 		});
 

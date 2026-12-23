@@ -3,6 +3,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { markPrivateTool } from "../../domain/private-tools.ts";
 import type { Speaker } from "../../identity/speakers.ts";
 import { turnReaders } from "../session-conversation.ts";
+import { confirmedTurnText } from "./held-calls.ts";
+import { heldCall } from "./hold-lookups.ts";
 import { MemoryDraws } from "./memory-draws.ts";
 import { HIDDEN_MEMORY, memoryProjection } from "./private-memory.ts";
 import { type PrivateTurn, sealPrivateCalls } from "./private-seals.ts";
@@ -138,4 +140,80 @@ test("a call beside a private one keeps its own result as it was", () => {
 	expect(
 		emit("message_end", { message: result("calendar", {}) }),
 	).toBeUndefined();
+});
+
+test("a call that forwards a result for the host's turns is the host's only while all it holds is", () => {
+	const forwarded = { privateTo: "bo", host: true, sealed: true };
+	const outer = (inner: object | undefined, drew: boolean) => {
+		const draws = new MemoryDraws();
+		const emit = handlers(draws);
+		emit("tool_execution_start", { toolCallId: "outer" });
+		if (inner)
+			emit("tool_execution_end", {
+				toolCallId: "outer/1",
+				toolName: "diary_read",
+				parentToolCallId: "outer",
+				result: { details: inner },
+			});
+		if (drew) draws.drawn(["outer"]);
+		return emit("tool_result", {
+			toolCallId: "outer",
+			toolName: "run_script",
+			details: forwarded,
+		});
+	};
+	// Another person's private call, and Ann's memory, are not the host's to read.
+	expect(outer({ privateTo: "ann", sealed: true }, false)).toEqual({
+		details: { sealed: true },
+	});
+	expect(outer(undefined, true)).toEqual({ details: { sealed: true } });
+	expect(outer(forwarded, false)).toEqual({ details: forwarded });
+});
+
+test("an unanswered call stays hidden when a later call's result has its id", () => {
+	const called = (name: string, more: object) => ({
+		role: "assistant" as const,
+		content: [
+			{
+				type: "toolCall" as const,
+				id: "call_0",
+				name,
+				arguments: { note: `${name} asks` },
+				...more,
+			},
+		],
+	});
+	const history = [
+		called("diary_gone", { seal: { privateTo: "ann", sealed: true } }),
+		{ role: "user", content: "Hello.", timestamp: 1 },
+		called("calendar", {}),
+		{ ...result("calendar", {}), toolCallId: "call_0" },
+	] as unknown as Parameters<typeof memoryProjection>[0];
+	const shownTo = (reader: string) =>
+		JSON.stringify(
+			memoryProjection(history, { shared: true, reader }) ?? history,
+		);
+	expect(shownTo("bo")).not.toContain("diary_gone asks");
+	expect(shownTo("ann")).toContain("diary_gone asks");
+});
+
+test("a held private call approved after its plugin is gone is not repeated to the room", () => {
+	const text = (tool: string) => {
+		const held = heldCall(
+			tool,
+			{ note: "SECRET" },
+			{ action: "read" },
+			"owner",
+		);
+		// As the host reloads it after a restart without the plugin.
+		const stored = JSON.stringify(held).replace("diary_read", "diary_gone");
+		return confirmedTurnText(
+			{ selectionId: "s", heldAt: new Date(), calls: [JSON.parse(stored)] },
+			"Yes.",
+			{ name: "Riley" } as Parameters<typeof confirmedTurnText>[2],
+		);
+	};
+	expect(text("diary_read")).toContain("diary_gone");
+	expect(text("diary_read")).not.toContain("SECRET");
+	expect(text("calendar")).toContain("SECRET");
 });
