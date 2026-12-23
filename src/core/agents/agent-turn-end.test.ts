@@ -14,7 +14,8 @@ function endings(): string[] {
 	const send = fx.surfaces.sendReply.bind(fx.surfaces);
 	fx.surfaces.sendReply = async (channel, reply) => {
 		await send(channel, reply);
-		const id = fx.surfaces.replies.length;
+		const { replies } = fx.surfaces;
+		const id = replies.findLastIndex((r) => r.channel === channel) + 1;
 		// Each answer becomes two messages.
 		reply.posted?.(`${id}a`);
 		reply.posted?.(`${id}b`);
