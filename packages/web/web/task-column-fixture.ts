@@ -11,8 +11,10 @@ import type {
 import { guide, scribe } from "./steady-fixture.tsx";
 
 const DAY = 86_400_000;
+/** One time for all rows, so that two of the same day never change places. */
+const NOW = Date.now();
 export const daysAgo = (days: number) =>
-	new Date(Date.now() - days * DAY).toISOString();
+	new Date(NOW - days * DAY).toISOString();
 
 export function aTask(
 	id: string,
