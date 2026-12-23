@@ -906,6 +906,22 @@ On such a model the host's own turns count as the primary owner's, as they do fo
 
 If your plugin shows progress or transcripts to other people, leave out the calls and results of the tools `isPrivateTool(name)` names, the results whose `details.sealed` is `true`, and the calls whose `seal` is set.
 
+#### Learn what started a turn, and how it ended: `turn.handle`
+
+`turn.handle` (`TurnHandle`) is the turn as a whole: the same object for each of its calls, and another one for any other turn, so it can be the key of what a plugin keeps for a turn.
+
+- `handle.cause` (`TurnCause`) says what started a turn that no person's message started: `kind` is `"schedule"`, `"hook"` (a post from outside, such as a webhook's) or `"report"` (of work done elsewhere), and `name` is the schedule's title, the webhook's name or the report's.
+  An agent that such a turn asks for something gets the same cause.
+  It is absent when a person's message started it all.
+  It is a label and grants nothing: whom the turn acts for is its `speaker`.
+- `handle.onEnd(listener)` calls the listener once, when the turn has ended and its answer is posted, also when the turn had nothing to say, failed or was stopped.
+  `ending.reply` (`TurnEnding`) is the id of the last message the answer became, `null` when the turn posted none, and absent when the surface does not say its messages' ids.
+  The conversation's next turn waits for the listener, so it must not wait for one.
+  A host that is gone before the turn ends calls none.
+
+`turn.handle` is undefined for a turn that a plugin runs on the runtime itself.
+A claim of your own that answers a `BackgroundTurn` passes `turn.cause` to `context.turns.run` as `cause`.
+
 #### Attach files to the agent's reply
 
 Call `turn.attachFile(file)` from a tool's `run` to queue a file for the turn's reply, and still return the text the model reads.
@@ -3551,7 +3567,7 @@ The agent server claims `discord:` keys, and, only on a surface that declares `a
 |---|---|---|
 | `surface` | The key prefix | (required) |
 | `start(deliver)` | Connects, and calls `deliver(message)` for every incoming message; the host passes its conversation router | (required) |
-| `sendReply(channel, reply)` | Posts an `OutboundReply`: a thinking line when it has one, a card, text chunks, then files; a reply with `intercom` is a message between agents, which a surface may draw as a small card in place of its chunks | (required) |
+| `sendReply(channel, reply)` | Posts an `OutboundReply`: a thinking line when it has one, a card, text chunks, then files; a reply with `intercom` is a message between agents, which a surface may draw as a small card in place of its chunks. When the reply has `posted`, call it with the id of each message it became, in order, so that a tool can learn [which message a turn ended with](#learn-what-started-a-turn-and-how-it-ended-turnhandle) | (required) |
 | `stop()` | Disconnects when the host stops | nothing to stop |
 | `agentRooms` | `true` makes the surface host [agent rooms](#agent-rooms-on-any-surface): a conversation with each agent and group of the team, as `<surface>:agent.<name>` and `<surface>:group.<name>` | no rooms; the agent team answers only in Discord |
 | `agentRoomsOwnersOnly` | `true` says only the owners enter the surface's agent and group rooms: it serves them, their messages and their cards to owners alone and refuses anyone else. On a host with a [`runner`](#runner-a-container-for-the-shell-and-files-of-conversations-with-other-people), an agent's own room there then keeps the host's shell | others may be in the rooms, and the runner serves them |
@@ -5742,8 +5758,11 @@ Import from the entries listed below; source area files are internal.
 | `TurnApproval` | `pi-roundtable` | type |
 | `TurnAttachmentOptions` | `pi-roundtable` | type |
 | `TurnAttachments` | `pi-roundtable` | type |
+| `TurnCause` | `pi-roundtable` | type |
 | `TurnConversation` | `pi-roundtable` | type |
 | `TurnEndEvent` | `pi-roundtable` | type |
+| `TurnEnding` | `pi-roundtable` | type |
+| `TurnHandle` | `pi-roundtable` | type |
 | `TurnProgress` | `pi-roundtable` | type |
 | `TurnProgressEvent` | `pi-roundtable` | type |
 | `TurnEvent` | `pi-roundtable` | type |
