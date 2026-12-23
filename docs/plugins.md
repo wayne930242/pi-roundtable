@@ -897,6 +897,7 @@ The host's own turns, such as the one a Webhook post starts, have `SYSTEM_PRINCI
 `turn.keepPrivate(principalId, { host: true })` lets them read this one.
 Every later turn of the host in the conversation reads it too, so pass it only where those turns all serve that person.
 Where they do so because the person is the host's one owner, pass `{ host: "sole-owner" }`: each turn of the host asks again who the owners are, and reads the result only while that person is the only one.
+Once a turn of the host has read such a result, what its later calls keep with `{ host: true }` follows the same rule.
 
 `private` does not hide what the agent writes: its reply, the files it attaches, and what it copies into another tool's arguments reach everyone in the room.
 Where others can read the conversation, the reply to a turn that held a private tool's call or a memory result comes without its thinking line, because the thinking may repeat what was read.
