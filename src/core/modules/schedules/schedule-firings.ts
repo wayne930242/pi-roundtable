@@ -15,6 +15,7 @@ import type {
 	ManagedCall,
 } from "../../plugin-api/managed-approvals.ts";
 import { pinSchedule, speakerOf } from "../../routing/background-speaker.ts";
+import { keepWithdrawal } from "../../routing/withdrawal.ts";
 import { CONFIRMATION_TTL_MS } from "../../runtime/extensions/held-calls.ts";
 import { PERSONAL_TARGET } from "../../shared/personal-target.ts";
 import type { PrecheckFinding } from "./prechecks.ts";
@@ -218,11 +219,11 @@ export class ScheduleFirings {
 				);
 			},
 			run: async (finding) => {
-				const delivery = {
+				const delivery = keepWithdrawal(schedule, {
 					...scheduledTurn(schedule, now, principal, finding),
 					turnId,
 					approval,
-				};
+				});
 				// The unique insert also fences a second dispatch.
 				const recorded = JSON.stringify(origin);
 				const snapshot = digest(schedule);

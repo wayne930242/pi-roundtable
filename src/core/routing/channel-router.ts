@@ -36,6 +36,7 @@ import {
 } from "./queued-messages.ts";
 import { tellStopping } from "./stopping-notice.ts";
 import { RunningTurns, underRecord } from "./turn-records.ts";
+import { keepWithdrawal } from "./withdrawal.ts";
 
 export interface ChannelRouterOptions {
 	/** Claims in registration order; the router orders them by priority. */
@@ -388,7 +389,10 @@ export class ChannelRouter implements ConversationPort {
 		// Not part of a message's turn, even when work that turn started asks for it.
 		// Pin a supplied binding across the queue. Unbound system turns carry object identity.
 		const { approval } = turn;
-		const queued = approval === undefined ? turn : { ...turn, approval };
+		const queued =
+			approval === undefined
+				? turn
+				: keepWithdrawal(turn, { ...turn, approval });
 		return underRecord(undefined, () =>
 			runBackground(queued, this.#options, () => this.#owner(turn.channel)),
 		);

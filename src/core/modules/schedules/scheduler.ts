@@ -18,6 +18,7 @@ import { type FiringOptions, ScheduleFirings } from "./schedule-firings.ts";
 import { revisionOf } from "./schedule-occurrences.ts";
 import { SchedulePrechecks } from "./schedule-prechecks.ts";
 import type { Schedule } from "./schedule-store.ts";
+import { watchSchedule } from "./schedule-withdrawal.ts";
 import type { StandingTiming } from "./standing.ts";
 
 export type { ScheduledOutcome };
@@ -182,6 +183,7 @@ export class Scheduler {
 					);
 					continue;
 				}
+				watchSchedule(schedule, next, store);
 				this.#track(
 					this.#fire(
 						schedule,

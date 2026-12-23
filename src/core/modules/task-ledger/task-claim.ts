@@ -14,6 +14,7 @@ import type { Speaker } from "../../identity/speakers.ts";
 import { HostStoppingError } from "../../kernel/errors.ts";
 import type { Service } from "../../plugin-api/plugin.ts";
 import { outcome } from "../../routing/settle-turn.ts";
+import { keepWithdrawal, withdrawn } from "../../routing/withdrawal.ts";
 import { PERSONAL_TARGET } from "../../shared/personal-target.ts";
 import type { LedgerHost } from "./access.ts";
 import type { Errand } from "./errands.ts";
@@ -96,6 +97,7 @@ export function taskClaim(
 		{ principalId, tier }: Speaker,
 		{ taskId, conversationId, version, owner }: TaskPlace,
 		errand: Errand,
+		gone: () => Promise<string | undefined>,
 	): Promise<TurnResult> {
 		const open = host.server.team.taskConversation;
 		const speaker = await host.identity.speakerFor(principalId, tier);
@@ -108,7 +110,8 @@ export function taskClaim(
 		const book = manager(speaker, errand);
 		const requestId = crypto.randomUUID();
 		const recheck = async () => {
-			if (stopping()) throw new TaskLedgerError("denied");
+			if (stopping() || (await gone()) !== undefined)
+				throw new TaskLedgerError("denied");
 		};
 		return open.withSubmission(
 			speaker,
@@ -139,11 +142,15 @@ export function taskClaim(
 		turn: BackgroundTurn & { speaker: Speaker },
 	): Promise<ScheduledOutcome> {
 		const late = performance.now() + WAIT_MS;
+		// Its schedule can be cancelled, paused or changed for as long as the run waits.
+		const gone = () => withdrawn(turn);
 		// The ledger stores neither; a report quotes what a page or a tool gave it.
 		const message = turn.text.toWellFormed().replaceAll("\0", "");
 		let failures = 0;
 		for (;;) {
 			if (stopping()) return stopped();
+			const reason = await gone();
+			if (reason !== undefined) return skipped(reason);
 			const found = await look(turn, true);
 			if (typeof found === "string") return skipped(found);
 			const { place, busy } = found;
@@ -167,7 +174,7 @@ export function taskClaim(
 				spent: false,
 			};
 			try {
-				return outcome(await submit(turn.speaker, place, errand));
+				return outcome(await submit(turn.speaker, place, errand, gone));
 			} catch (error) {
 				if (errand.spent)
 					return {
@@ -213,7 +220,7 @@ export function taskClaim(
 					);
 				const reason = refused(turn);
 				return reason === undefined
-					? run({ ...turn, speaker })
+					? run(keepWithdrawal(turn, { ...turn, speaker }))
 					: skipped(reason);
 			},
 		},

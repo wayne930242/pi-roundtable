@@ -4,11 +4,12 @@ import type {
 	ScheduledOutcome,
 } from "../contract/channels.ts";
 import type { Speaker } from "../identity/speakers.ts";
+import { keepWithdrawal } from "./withdrawal.ts";
 
 /** Neither a caller's reader nor one copied from another turn belongs to this admission. */
 export function checkedTurn(turn: BackgroundTurn, speaker: Speaker) {
 	const { delegatedAnswer: _discard, ...request } = turn;
-	return { ...request, speaker };
+	return keepWithdrawal(turn, { ...request, speaker });
 }
 
 /** A successful research handoff carries the answer privately up to its first queue entry. */

@@ -8,6 +8,7 @@ import { checkBackground, deliverScheduled } from "./background-speaker.ts";
 import { recoverFresh } from "./channel-restart.ts";
 import type { ChannelRouterOptions } from "./channel-router.ts";
 import { checkedTurn, DelegatedReport } from "./delegated-report.ts";
+import { withdrawn } from "./withdrawal.ts";
 
 type Options = Pick<
 	ChannelRouterOptions,
@@ -45,8 +46,14 @@ export async function runBackground(
 				reason: "no conversation takes background turns here",
 			};
 		const runs = await checkBackground(turn, principals, owner, claim);
-		if ("skipped" in runs) return { status: "skipped", reason: runs.skipped };
+		if ("skipped" in runs)
+			return {
+				status: "skipped",
+				reason: (await withdrawn(turn)) ?? runs.skipped,
+			};
 		await recoverFresh(options, turn.channel, claim);
+		const gone = await withdrawn(turn);
+		if (gone !== undefined) return { status: "skipped", reason: gone };
 		const { speaker } = runs;
 		if (turn.approval !== undefined)
 			return deliverScheduled(turn, speaker, principals, owner, claim);

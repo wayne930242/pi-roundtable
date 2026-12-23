@@ -561,7 +561,7 @@ describeDb("a decision for one actual scheduled occurrence", () => {
 			await store.remove(row.id);
 		}
 	});
-	for (const mode of ["dm", "stop", "remap", "edit"])
+	for (const mode of ["dm", "stop", "remap", "edit", "pause"])
 		test(`dispatch waiting for a busy channel rejects a late ${mode}`, async () => {
 			const h = harness();
 			h.state.direct = true;
@@ -569,6 +569,7 @@ describeDb("a decision for one actual scheduled occurrence", () => {
 			const blocked = Promise.withResolvers<void>();
 			const started = Promise.withResolvers<void>();
 			const wait = h.queue.run(row.channel, () => blocked.promise);
+			let status: string | undefined;
 			h.state.atCheck = () => started.resolve();
 			try {
 				await h.scheduler.tick();
@@ -578,15 +579,23 @@ describeDb("a decision for one actual scheduled occurrence", () => {
 				if (mode === "remap") h.state.principal = "moved";
 				if (mode === "edit")
 					await store.update(row.channel, row.id, { title: "replacement" });
+				if (mode === "pause")
+					await store.update(row.channel, row.id, { paused: true });
 			} finally {
 				blocked.resolve();
 				await wait;
 				await h.scheduler.idle();
+				status = (await store.get(row.id))?.lastStatus;
 				await store.remove(row.id);
 			}
 			expect(h.work).toHaveLength(1);
 			expect(h.origins).toHaveLength(1);
 			expect([...h.entries, ...h.plain]).toEqual([]);
+			const how = { edit: "changed", pause: "paused" }[mode];
+			if (how)
+				expect(status).toEndWith(
+					`skipped: it was ${how} while this run waited`,
+				);
 		});
 	for (const loss of ["none", "destination", "definition", "principal"]) {
 		test(`managed precheck refusal rechecks the original route before a direct notice: ${loss}`, async () => {

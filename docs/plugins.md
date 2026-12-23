@@ -1522,6 +1522,7 @@ Agents create schedules with the built-in `schedule_create` tool, and the built-
 A scheduled turn is an ordinary agent turn that can call your tools, so schedules need no separate plugin part.
 Nobody waits on a scheduled turn, so it ends quietly when it has nothing to say: an empty final answer posts nothing and fails nothing (the log says `unattended turn had nothing to say; nothing posted`), which lets a schedule say "send nothing if there is no progress". A turn someone waits on (an owner's message, a report turn, a remote caller's turn) still fails on an empty answer. A turn is unattended only when its caller says so: `TurnRequest.unattended`, or `unattended` on the `context.turns.run` input, which the agent server sets for schedules, agent messages and opening tasks; a custom claim's `background` hook sets it for its schedule turns, and a turn that leaves it out is attended. When such a turn ends empty, `context.turns.run` resolves `{ ok: true, text: "" }`, posts nothing and does not call `reply`.
 A schedule may carry its own time limit, `time_limit_minutes` on `schedule_create` and `schedule_update` (1 to 240, the four hours of `MAX_SCHEDULE_TIME_LIMIT_MINUTES`; `null` on update returns to the default; stored in the additive column `schedules.time_limit_minutes`, migration `schedules-time-limit`). It replaces the 10-minute default for that schedule's turns, and the runtime never lets it pass `autonomy.longRunning.maxSeconds`. A custom claim's `background` hook reads it as `BackgroundTurn.timeLimitMs` and passes it on as `ConversationTurnInput.timeLimitMs` (`TurnRequest.timeLimitMs`).
+A run that waits for its conversation, in a room as in a task, asks for its schedule once more before it starts. If the schedule was cancelled, paused or changed in the meantime, the run is skipped: `last_status` reads `skipped: it was paused while this run waited` or `skipped: it was changed while this run waited`, and the log says so for a cancelled one, which has no row left. A run that already started goes on, and so does one whose one-time schedule was removed by its own firing. A schedule store without `get` is not asked, and one that keeps no revisions cannot tell a change.
 For a timer of your own, write a service like this one.
 
 <!-- example: examples/services.ts -->
@@ -2485,6 +2486,7 @@ A claim that answers another target too writes its own `background` and calls th
 
 `backgroundRefusal` may answer with a promise, for a claim that has to look its conversation up.
 The router runs `background` inside the channel's queue; a claim whose `background` waits in that queue itself sets `queuesBackground: true`, and is then called outside it.
+The router asks whether a due run's schedule still stands just before it calls `background`; it does not tell such a claim what happens to the schedule while the claim waits.
 
 ### Conversation retention: `conversations.keepDays`
 

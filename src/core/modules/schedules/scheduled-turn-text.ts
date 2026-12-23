@@ -1,6 +1,7 @@
 import type { BackgroundTurn } from "../../contract/channels.ts";
 import { messages } from "../../i18n/index.ts";
 import { timeZone, zonedStamp } from "../../kernel/time.ts";
+import { keepWithdrawal } from "../../routing/withdrawal.ts";
 import type { PrecheckFinding } from "./prechecks.ts";
 import { describeRecurrence } from "./recurrence.ts";
 import type { Schedule } from "./schedule-store.ts";
@@ -11,7 +12,7 @@ export function scheduledTurn(
 	principalId: string,
 	finding?: PrecheckFinding,
 ): BackgroundTurn {
-	return {
+	return keepWithdrawal(schedule, {
 		channel: schedule.channel,
 		target: schedule.target,
 		author: {
@@ -25,7 +26,7 @@ export function scheduledTurn(
 		...(schedule.timeLimitMinutes
 			? { timeLimitMs: schedule.timeLimitMinutes * 60_000 }
 			: {}),
-	};
+	});
 }
 
 /** What the schedule's precheck found, or how it failed, under its own heading after the task. */
