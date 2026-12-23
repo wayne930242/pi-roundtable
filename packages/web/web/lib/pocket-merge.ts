@@ -4,7 +4,7 @@ import type { PocketNote } from "../../src/api-types.ts";
 export type Words = Pick<PocketNote, "title" | "body" | "color" | "pinned">;
 
 /** `base[from, to)` became `lines`. */
-interface Hunk {
+export interface Hunk {
 	from: number;
 	to: number;
 	lines: string[];
@@ -13,7 +13,11 @@ interface Hunk {
 /** Above this many pairs of lines the changed middle counts as one change. */
 const MOST = 1_000_000;
 
-function hunks(base: readonly string[], next: readonly string[]): Hunk[] {
+/** What changed between two texts of these lines. */
+export function runsOf(
+	base: readonly string[],
+	next: readonly string[],
+): Hunk[] {
 	const shorter = Math.min(base.length, next.length);
 	let head = 0;
 	while (head < shorter && base[head] === next[head]) head += 1;
@@ -24,8 +28,7 @@ function hunks(base: readonly string[], next: readonly string[]): Hunk[] {
 	const b = next.slice(head, next.length - tail);
 	const whole = { from: head, to: base.length - tail, lines: b };
 	if (!a.length && !b.length) return [];
-	if (!a.length || !b.length || a.length * b.length > MOST)
-		return paired(whole);
+	if (!a.length || !b.length || a.length * b.length > MOST) return [whole];
 	// The longest run of lines both have, counted from the end.
 	const width = b.length + 1;
 	const common = new Uint32Array((a.length + 1) * width);
@@ -59,7 +62,7 @@ function hunks(base: readonly string[], next: readonly string[]): Hunk[] {
 			open.to = head + i;
 		}
 	}
-	return found.flatMap(paired);
+	return found;
 }
 
 /** As many lines for as many: each paragraph was changed on its own. */
@@ -71,6 +74,8 @@ const paired = (hunk: Hunk): Hunk[] =>
 				lines: [line],
 			}))
 		: [hunk];
+const hunks = (base: readonly string[], next: readonly string[]) =>
+	runsOf(base, next).flatMap(paired);
 
 const put = (hunk: Hunk) => hunk.from === hunk.to;
 const inside = (at: number, hunk: Hunk) => hunk.from < at && at < hunk.to;
@@ -106,39 +111,6 @@ export function changesBetween(
 		shift += now.length - (to - from);
 		return { at, cut: lines.slice(from, to), put: now };
 	});
-}
-
-/** The lines of `theirs` that stand where `ours` changed the same ones of `base`. */
-export function clashing(base: string, ours: string, theirs: string): number[] {
-	const lines = base.split("\n");
-	const mine = hunks(lines, ours.split("\n"));
-	let shift = 0;
-	return hunks(lines, theirs.split("\n")).flatMap((hunk) => {
-		const at = hunk.from + shift;
-		shift += hunk.lines.length - (hunk.to - hunk.from);
-		return mine.some((one) => torn(one, hunk))
-			? hunk.lines.map((_line, n) => at + n)
-			: [];
-	});
-}
-
-/**
- * Whether anything of what `other` changed of `base` may stand in `one`. Beside lines that were put
- * in, any change may hold them; beside others, one that has a line of theirs does.
- */
-export function touched(base: string, one: string, other: string): boolean {
-	const lines = base.split("\n");
-	const mine = hunks(lines, one.split("\n"));
-	return hunks(lines, other.split("\n")).some((theirs) =>
-		mine.some((hunk) => {
-			if (hunk.from > theirs.to || theirs.from > hunk.to) return false;
-			return (
-				put(theirs) ||
-				overlap(hunk, theirs) ||
-				hunk.lines.some((line) => theirs.lines.includes(line))
-			);
-		}),
-	);
 }
 
 /** Two edits of one text as one, or nothing where both changed the same paragraph. */
