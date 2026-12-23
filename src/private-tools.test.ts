@@ -11,6 +11,15 @@ import {
 import { parseToolCallArguments } from "@earendil-works/pi-ai/utils/json-parse";
 import type { ContextWithSystemEvent } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { NO_ATTACHMENTS } from "./core/domain/attachment.ts";
+import type { TurnProgress } from "./core/domain/progress.ts";
+import type { SessionTool } from "./core/domain/sessions.ts";
+import type { Speaker } from "./core/identity/speakers.ts";
+import { defineTool, ToolRefusal } from "./core/plugin-api/define.ts";
+import {
+	memoryProjection,
+	summaryProjection,
+} from "./core/runtime/extensions/private-memory.ts";
 import {
 	ANN,
 	asSent,
@@ -23,13 +32,7 @@ import {
 	OWNER,
 	privateTo,
 	SYSTEM,
-} from "../../../fixtures/memory-isolation.ts";
-import { NO_ATTACHMENTS } from "../../domain/attachment.ts";
-import type { TurnProgress } from "../../domain/progress.ts";
-import type { SessionTool } from "../../domain/sessions.ts";
-import type { Speaker } from "../../identity/speakers.ts";
-import { defineTool, ToolRefusal } from "../../plugin-api/define.ts";
-import { memoryProjection, summaryProjection } from "./private-memory.ts";
+} from "./fixtures/memory-isolation.ts";
 
 // Whose private tool results a model request may carry, end to end over the real Pi runtime: what
 // one person's call wrote and read reaches no one else, however the call ended.
