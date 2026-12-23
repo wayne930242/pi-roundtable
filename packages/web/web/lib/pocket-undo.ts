@@ -99,9 +99,14 @@ async function turn(
 ): Promise<Outcome> {
 	const done = unkeptOf(book);
 	const acts = all.filter(({ id }) => done.get(id) !== way);
-	const [one] = acts;
+	const [one] = all;
 	if (!one) return { kind: "done" };
 	const { note } = one;
+	if (!acts.length) {
+		// What was done may still wait here to be sent.
+		book.flush(note);
+		return { kind: "done" };
+	}
 	// A note the knight made goes as a whole, with what was done to it in the same turn.
 	const made = way === "undo" && all.some(({ kind }) => kind === "create");
 	const edits = await Promise.all(
