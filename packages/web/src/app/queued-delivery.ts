@@ -7,6 +7,12 @@ const MESSAGE_ID = /^app-(\d+)$/;
 /** The id the app gives the core for a stored message of a room (`say`'s `messageId`). */
 export const coreMessageId = (id: number): string => `app-${id}`;
 
+/** The stored message a `coreMessageId` names; undefined for the id of another surface's. */
+export function storedMessageId(id: string): number | undefined {
+	const [, stored] = MESSAGE_ID.exec(id) ?? [];
+	return stored === undefined ? undefined : Number(stored);
+}
+
 export interface QueuedDeliveryOptions {
 	log: Pick<RoomLog, "get" | "setDelivery" | "reopenAnswer">;
 	/** Whether the room is a host's, whose messages the core does not mark. */

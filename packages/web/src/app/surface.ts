@@ -19,7 +19,7 @@ import type { RoomFile, RoomMessage, RoundView } from "../api-types.ts";
 import { APP_FORMATTING, HOST_FORMATTING } from "./app-formatting.ts";
 import { typeByName } from "./files.ts";
 import type { WebApprovals } from "./managed-source.ts";
-import { QueuedDelivery } from "./queued-delivery.ts";
+import { coreMessageId, QueuedDelivery } from "./queued-delivery.ts";
 import type { NewRoomMessage } from "./room-log.ts";
 import { RoomRestarts } from "./room-resets.ts";
 import type { AppSocket } from "./sockets.ts";
@@ -373,7 +373,7 @@ export class AppSurface implements ChatSurface {
 					: undefined,
 			),
 		);
-		await this.publish({
+		const { id } = await this.publish({
 			room: channel,
 			kind: "agent",
 			...(reply.author?.agent ? { agent: reply.author.agent } : {}),
@@ -381,6 +381,7 @@ export class AppSurface implements ChatSurface {
 			text: reply.chunks.join("\n"),
 			files,
 		});
+		reply.posted?.(coreMessageId(id));
 		if ((this.#asked.get(channel) ?? 0) === 0) {
 			try {
 				this.#options.unprompted?.(
