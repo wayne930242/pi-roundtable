@@ -916,6 +916,7 @@ If your plugin shows progress or transcripts to other people, leave out the call
   An agent that such a turn asks for something gets the same cause.
   It is absent when a person's message started it all.
   It is a label and grants nothing: whom the turn acts for is its `speaker`.
+- `handle.turnId` is there for a turn in a task's conversation: the `turnId` of its messages in the task's history (`TaskHistoryPage`), known before the turn runs.
 - `handle.onEnd(listener)` calls the listener once, when the turn has ended and its answer is posted, also when the turn had nothing to say, failed or was stopped.
   `ending.reply` (`TurnEnding`) is the id of the last message the answer became, `null` when the turn posted none, and absent when it is not known: the surface does not say its messages' ids, or the turn ran in a task's conversation, whose answer is no surface's message.
   The conversation's next turn waits for the listener, for a few seconds at most: one that takes longer is logged and goes on by itself.

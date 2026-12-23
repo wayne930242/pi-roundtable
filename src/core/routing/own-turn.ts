@@ -19,10 +19,16 @@ export class OwnTurn {
 	#last: string | undefined;
 	#ending: TurnEnding | undefined;
 
-	constructor(cause: TurnCause | undefined, logger: Pick<Logger, "warn">) {
+	/** `task`: the task whose conversation it runs in. Only there is it kept under an id. */
+	constructor(
+		{ cause, turnId }: { cause?: TurnCause; turnId?: string },
+		logger: Pick<Logger, "warn">,
+		task?: object,
+	) {
 		this.#logger = logger;
 		this.handle = {
 			...(cause ? { cause } : {}),
+			...(task && turnId ? { turnId } : {}),
 			onEnd: (listener) => {
 				if (this.#ending) void this.#tell(listener, this.#ending);
 				else this.#listeners.push(listener);

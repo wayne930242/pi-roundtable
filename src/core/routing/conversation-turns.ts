@@ -204,7 +204,7 @@ export function conversationTurns(
 		events.turnStarted(turn);
 		// A claim that posts its own reply formats its own text, so only the default reply posts as it goes.
 		const interim = input.reply ? undefined : surfaces.interim(channel);
-		const own = new OwnTurn(input.cause, logger);
+		const own = new OwnTurn({ cause: input.cause }, logger);
 		// What the runtime reports as it goes reaches the surface and the handlers until the turn ends.
 		let live = true;
 		const progress = (event: TurnProgress) => {

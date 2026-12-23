@@ -288,7 +288,7 @@ export class TeamTurns {
 	 * agent's name, then tells the turn's tools how it ended. Never rejects.
 	 */
 	async #turn(...turn: Turn): Promise<TurnResult> {
-		const own = new OwnTurn(turn[4].cause, this.#options.logger);
+		const own = new OwnTurn(turn[4], this.#options.logger, turn[1].task);
 		try {
 			return await this.#run(own, ...turn);
 		} finally {

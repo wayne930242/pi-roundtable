@@ -46,6 +46,8 @@ export interface Chain {
 	provenance?: "handoff";
 	/** What started the run when no person's message did; every agent it wakes acts because of it. */
 	cause?: TurnCause;
+	/** The id a task's history keeps the turn under; an agent it wakes elsewhere has none. */
+	turnId?: string;
 	/** Only this task session gets the closing question instruction, not agents it wakes. */
 	followupSession?: ChannelKey;
 }
