@@ -220,15 +220,13 @@ test("a request that fails takes no word away, and the same press later still wo
 	await read(book);
 	book.edit(N, { body: "One\n2\nmine" });
 	server.down = true;
-	expect(undo(book, [act])).rejects.toThrow();
-	await Bun.sleep(5);
+	await expect(undo(book, [act])).rejects.toThrow();
 	expect(body(book)).toBe("One\n2\nmine");
 	server.down = false;
 	expect(await undo(book, [act])).toEqual({ kind: "done" });
 	// The undo itself is kept here while the server is away; only the word on the act is missing.
 	server.down = true;
-	expect(settle(book, [act.id], "undone")).rejects.toThrow();
-	await Bun.sleep(5);
+	await expect(settle(book, [act.id], "undone")).rejects.toThrow();
 	expect(body(book)).toBe("One\nTwo\nmine");
 	server.down = false;
 	expect(await undo(book, [act])).toEqual({ kind: "done" });
@@ -238,10 +236,49 @@ test("a request that fails takes no word away, and the same press later still wo
 	expect((await saved(book))?.body).toBe("One\nTwo\nmine");
 });
 
+test("what was undone while the word on it got lost is not undone again, also where the person wrote in its place", async () => {
+	const book = await open("One");
+	const act = server.knight("edit", N, { body: "One\nadded" });
+	await read(book);
+	expect(await undo(book, [act])).toEqual({ kind: "done" });
+	server.down = true;
+	await expect(settle(book, [act.id], "undone")).rejects.toThrow();
+	server.down = false;
+	// By the text alone this could be the knight's line, written anew.
+	book.edit(N, { body: "One\nmine" });
+	expect(await undo(book, [act])).toEqual({ kind: "done" });
+	expect(body(book)).toBe("One\nmine");
+	await settle(book, [act.id], "undone");
+
+	// Once the word is kept, the act can be put back and undone as before.
+	book.edit(N, { body: "One" });
+	expect(await redo(book, [act])).toEqual({ kind: "done" });
+	expect(body(book)).toBe("One\nadded");
+	await settle(book, [act.id], "kept");
+	expect(await undo(book, [act])).toEqual({ kind: "done" });
+	expect(body(book)).toBe("One");
+});
+
+test("a page opened later finds words that are back already, and an undo of a tick still takes the tick", async () => {
+	const book = await open("One\nTwo");
+	const act = server.knight("edit", N, { body: "One\n2" });
+	server.change(N, { body: "One\nTwo\nmine" });
+	await read(book);
+	expect(await undo(book, [act])).toEqual({ kind: "done" });
+	expect(body(book)).toBe("One\nTwo\nmine");
+
+	const list = await open("- [ ] Tea");
+	const tick = server.knight("edit", N, { body: "- [x] Tea" });
+	await read(list);
+	expect(await undo(list, [tick])).toEqual({ kind: "done" });
+	expect(body(list)).toBe("- [ ] Tea");
+});
+
 // ── Where the cards stand ──
 
+/** A time by its minutes, also half ones, which `Date.UTC` would cut off. */
 const minute = (n: number) =>
-	new Date(Date.UTC(2026, 9, 12, 1, n)).toISOString();
+	new Date(Date.UTC(2026, 9, 12, 1) + n * 60_000).toISOString();
 const said = (
 	id: number,
 	kind: "owner" | "agent" | "integration",
