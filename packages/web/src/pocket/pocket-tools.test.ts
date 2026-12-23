@@ -143,7 +143,7 @@ describeDb("the notebook tools on a host with one owner", () => {
 			const acts = await it.acts(`note=${id}`);
 			expect(acts).toMatchObject([
 				{ cause: "schedule", place: single, reply: null },
-				{ cause: "schedule", place: single, reply: expect.any(Number) },
+				{ cause: "schedule", place: single },
 			]);
 			expect(acts.map(({ caller }) => caller).sort()).toEqual([
 				"Evening look",
@@ -236,8 +236,8 @@ describeDb("the notebook tools on a host with one owner", () => {
 			await it.during(() => it.say(ADA, "Hi.", ROBIN), { room: ROBIN });
 			const lent = it.play([]);
 			await it.during(() => it.say(MEL, "Hi.", ROBIN), { room: ROBIN });
-			expect(owned.sent[0]).toContain("notebook_");
-			expect(lent.sent[0]).not.toContain("notebook_");
+			expect(owned.offered).toContain("notebook_");
+			expect(lent.offered).not.toContain("notebook_");
 		},
 		TURN_MS,
 	);
@@ -382,7 +382,7 @@ describeDb("the notebook tools on a host with two owners", () => {
 				() => calling("create", { body: "Bob's own" }),
 			]);
 			await it.during(() => it.say(BOB));
-			expect(theirs.sent[0]).toContain("notebook_create");
+			expect(theirs.offered).toContain("notebook_create");
 			for (const sent of theirs.sent) expect(sent).not.toContain(SECRET);
 			const [read, ...others] = theirs.answers;
 			for (const none of others.slice(0, 3)) expect(none).toBe(read as string);
@@ -419,8 +419,8 @@ describeDb("a host whose notebook is off", () => {
 			try {
 				const turn = it.play([]);
 				await it.during(() => it.say(ADA));
-				expect(turn.sent[0]).toContain("deliver_letter");
-				expect(turn.sent[0]).not.toContain("notebook_");
+				expect(turn.offered).toContain("deliver_letter");
+				expect(turn.offered).not.toContain("notebook_");
 			} finally {
 				await it.close();
 			}

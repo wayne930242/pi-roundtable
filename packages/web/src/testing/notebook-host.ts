@@ -94,12 +94,21 @@ export async function notebookHost(alone: boolean, pocket = true) {
 
 	/** Scripts a turn: its calls, each from what the ones before came to, then its last words. */
 	function play(steps: Step[], end = "Done.") {
-		const turn = { answers: [] as string[], sent: [] as string[] };
+		const turn = {
+			answers: [] as string[],
+			sent: [] as string[],
+			/** The prompt and the tools it began with, apart from what was said before. */
+			offered: "",
+		};
 		const step =
 			(make: Step | undefined): FauxResponseFactory =>
 			async (seen) => {
 				const answer = answered(seen);
 				if (turn.sent.length) turn.answers.push(answer);
+				else
+					turn.offered = JSON.stringify(
+						seen.messages.filter(({ role }) => role === "system"),
+					);
 				turn.sent.push(JSON.stringify(seen.messages));
 				return make
 					? fauxAssistantMessage([await make(answer)].flat(), {
@@ -128,7 +137,7 @@ export async function notebookHost(alone: boolean, pocket = true) {
 		core.appendResponses(Array.from({ length: requests }, () => answer));
 	}
 
-	/** Runs `start`, and waits until as many turns as it starts in the room have ended. */
+	/** Runs `start`, and waits until as many turns as it starts in the room have ended. What a stopped one left unsaid goes. */
 	async function during(
 		start: () => unknown,
 		{ room = single as ChannelKey, turns = 1 } = {},
@@ -140,6 +149,7 @@ export async function notebookHost(alone: boolean, pocket = true) {
 			15_000,
 		);
 		await context.queue.run(room, async () => {});
+		core.setResponses([]);
 	}
 
 	return {
