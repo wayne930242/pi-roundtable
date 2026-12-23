@@ -16,7 +16,8 @@ import { usePocket } from "../lib/pocket-live.ts";
 import { useLooking } from "../lib/pocket-look.ts";
 import type { Paper } from "../lib/pocket-paper.ts";
 import { installPocketStyle } from "../lib/pocket-style.ts";
-import { linksOf, tick } from "../lib/pocket-text.ts";
+import { linksOf } from "../lib/pocket-text.ts";
+import { tickItem } from "../lib/pocket-write.ts";
 import { navigate } from "../lib/router.ts";
 import { PAPER, underRoute } from "../lib/steady-pages.ts";
 import { useWorkVisit, workHref } from "../lib/work-return.ts";
@@ -181,7 +182,7 @@ function Open({
 					{drawn ? (
 						<Drawn
 							body={body}
-							tick={(line) => book.edit(id, { body: tick(body, line) })}
+							tick={(line) => tickItem(book, id, body, line)}
 						/>
 					) : (
 						<PocketBody

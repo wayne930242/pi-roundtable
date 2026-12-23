@@ -1,4 +1,10 @@
-import { type KeyboardEvent, useLayoutEffect, useMemo, useRef } from "react";
+import {
+	type KeyboardEvent,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useSyncExternalStore,
+} from "react";
 import { composingKey } from "../lib/ime.ts";
 import { translate as t } from "../lib/messages.ts";
 import { cardOf, type NoteDesk, type Spot } from "../lib/note-desk.ts";
@@ -30,7 +36,8 @@ import {
 	undoable,
 } from "../lib/pocket-acts.ts";
 import type { Paper } from "../lib/pocket-paper.ts";
-import { itemLead, tick } from "../lib/pocket-text.ts";
+import { itemLead } from "../lib/pocket-text.ts";
+import { tickItem } from "../lib/pocket-write.ts";
 import { navigate } from "../lib/router.ts";
 import { Icon } from "./icons.tsx";
 import { Changes, Rows, spotOf } from "./note-paper.tsx";
@@ -83,9 +90,15 @@ function lineOf(did: Did, off: boolean, name: string): string {
 /** One note of a turn: a line, its paper with what can be done about it, or a sheet to write on. */
 export function NoteCard(props: CardProps) {
 	const { desk, deed, piled, open } = props;
+	const { book } = desk;
 	const card = cardOf(deed);
 	const slot = useFocus(desk, card);
-	const paper = desk.book.paper(deed.note);
+	// The conversation is not drawn at every letter, but each card of the note that is written in is.
+	const paper = useSyncExternalStore(
+		book.subscribe,
+		() => book.paper(deed.note),
+		() => undefined,
+	);
 	const { said, diff } = desk.view(card);
 	const writing = desk.editing?.card === card;
 	const side = writing ? "sheet" : !open ? "line" : diff ? "diff" : "paper";
@@ -272,8 +285,7 @@ function Whole(props: CardProps & { paper: Paper }) {
 							tick={
 								archived
 									? undefined
-									: (line) =>
-											desk.book.edit(deed.note, { body: tick(body, line) })
+									: (line) => tickItem(desk.book, deed.note, body, line)
 							}
 						/>
 					</>

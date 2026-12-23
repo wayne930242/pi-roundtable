@@ -25,15 +25,15 @@ export function Title({
 	const field = useRef<HTMLTextAreaElement>(null);
 	// Safari writes a field anew when its default changes, also under a word being composed.
 	const [made] = useState(title);
-	const composing = useComposing(book, id);
-	useLayoutEffect(() => {
-		const node = field.current;
-		if (node && !composing.in(node)) putText(node, title);
-	});
 	const typed = (node: HTMLTextAreaElement) => {
 		const text = node.value.replace(/[\r\n]+/g, " ");
 		if (text !== title) book.edit(id, { title: text });
 	};
+	const composing = useComposing(book, id, typed);
+	useLayoutEffect(() => {
+		const node = field.current;
+		if (node && !composing.in(node)) putText(node, title);
+	});
 	return (
 		<div className="pocket-title">
 			<BareTextArea
@@ -50,9 +50,7 @@ export function Title({
 				onCompositionStart={({ currentTarget }) =>
 					composing.start(currentTarget)
 				}
-				onCompositionEnd={({ currentTarget }) =>
-					composing.end(() => typed(currentTarget))
-				}
+				onCompositionEnd={({ currentTarget }) => composing.end(currentTarget)}
 				onKeyDown={(event) => {
 					if (event.key !== "Enter" || composingKey(event.nativeEvent)) return;
 					event.preventDefault();
