@@ -121,7 +121,8 @@ const day = new Date().toISOString().slice(0, 10);
 const at = (minute: number) =>
 	`${day}T00:${String(minute).padStart(2, "0")}:00.000Z`;
 const TASK = "Weekly";
-const TALK = `chat:${TASK}`;
+// An address takes no colon in a conversation's id.
+const TALK = "talk-1";
 const here = campaignKey(TASK, TALK);
 /** While set, an answer about the acts or the requests is on the way. */
 let acts: Promise<void> | undefined;
@@ -148,7 +149,11 @@ const did = (n: number, turn: number) =>
 
 async function open(waiting: StandingRequestView[] = []) {
 	acts = undefined;
-	const task = started(TASK, 1);
+	const made = started(TASK, 1);
+	const task = {
+		...made,
+		sessions: made.sessions.map((one) => ({ ...one, conversationId: TALK })),
+	};
 	const host = taskHost({
 		tasks: [task],
 		said: { [TALK]: talk },
@@ -225,7 +230,7 @@ test("a campaign with a request that waits opens at it, also when a card came in
 	did(1, 5);
 	const inbox = Promise.withResolvers<void>();
 	requests = inbox.promise;
-	await open([standingRequest(TASK)]);
+	await open([{ ...standingRequest(TASK), conversationId: TALK }]);
 	await cards(1);
 	expect(fromEnd()).toBe(0);
 	await f.page.act(() => inbox.resolve());

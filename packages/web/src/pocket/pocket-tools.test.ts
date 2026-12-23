@@ -278,6 +278,9 @@ describeDb("the notebook tools on a host with one owner", () => {
 		async () => {
 			const id = await it.write("oats");
 			const task = await it.task();
+			// Only a conversation that has begun takes work that comes back to it.
+			it.play([]);
+			expect(await task.handoff()).toMatchObject({ ok: true });
 			it.react(5, (sent) => {
 				if (sent.includes("### Report"))
 					return calling("update", { id, append: "42 a sack" });
@@ -288,7 +291,9 @@ describeDb("the notebook tools on a host with one owner", () => {
 						title: "Price of oats",
 						task: "Find what a sack costs.",
 					});
-				return "A sack costs 42.";
+				return sent.includes("what a sack costs")
+					? "A sack costs 42."
+					: `Not expected: ${sent}`;
 			});
 			const said = async (text: string) =>
 				(await task.said()).findLast((one) => one.text === text);
