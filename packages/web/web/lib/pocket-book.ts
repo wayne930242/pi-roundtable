@@ -203,6 +203,9 @@ export class PocketBook {
 		const found = this.#entries.get(id);
 		if (found) found.composing = true;
 	}
+	composing(id: string): boolean {
+		return this.#entries.get(id)?.composing === true;
+	}
 	release(id: string): void {
 		const found = this.#entries.get(id);
 		if (!found?.composing || this.#closed) return;
