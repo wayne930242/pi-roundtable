@@ -202,8 +202,8 @@ function cases(told: readonly Told[], text: (rows: string[]) => string) {
 			add(now.rows, right(one, now));
 	for (const { goal } of told) {
 		add(goal.rows, { clash: false, texts: [goal.rows] });
+		// Rows that both moved also read as two moves of the person with the knight's still there.
 		for (const { rows, moved } of changes(goal.rows, his))
-			// Rows that both moved also read as two moves of the person with the knight's still there.
 			add(rows, { clash: true, texts: [rows], order: !!(goal.moved && moved) });
 	}
 	const written = (rows: readonly Row[]) => text(rows.map((row) => row.text));
