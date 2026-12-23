@@ -135,15 +135,20 @@ export async function seedActs(database: string, owner: string) {
 			if (ask) await say("owner", ask);
 			for (const { old, next, since } of notes) {
 				const id = crypto.randomUUID();
-				await store.save(id, { kind: "create", fields: old });
+				await store.save(id, { kind: "create", fields: old }, null);
 				await store.save(
 					id,
 					{ kind: "edit", version: 1, fields: next },
 					{ id: crypto.randomUUID(), agent: AGENT, caller, place: ROOM },
 				);
-				if (since === "archived") await store.save(id, { kind: "archive" });
+				if (since === "archived")
+					await store.save(id, { kind: "archive" }, null);
 				else if (since)
-					await store.save(id, { kind: "edit", version: 2, fields: since });
+					await store.save(
+						id,
+						{ kind: "edit", version: 2, fields: since },
+						null,
+					);
 			}
 			await Bun.sleep(STEP_MS);
 			if (reply) await say("agent", reply);
