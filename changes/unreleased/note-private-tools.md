@@ -2,7 +2,7 @@
 type: Added
 packages: [core, web]
 ---
-For plugins: a tool defined with `private: true` keeps each call to one person. The arguments and whatever the call ended with (a result, a refusal, an error, a stop) are hidden from other people's turns, the summary of a long conversation, the live progress line and stored transcripts, also after the plugin is removed. What the agent writes in its reply is not hidden. Tools that do not set it work as before.
+For plugins: a tool defined with `private: true` keeps each call to one person. The arguments and whatever the call ended with (a result, a refusal, an error, a stop) are hidden from other people's turns, the summary of a long conversation, the live progress line and stored transcripts, also after the plugin is removed. The reply to such a turn comes without the agent's thinking. What the agent writes in its reply is not hidden. Tools that do not set it work as before.
 
 For plugins: the call of a private tool belongs to the person speaking, or to the one its `run` names with `turn.keepPrivate(principalId)`. The host's own turns, such as the one a Webhook post starts, read such a result only when the tool passes `{ host: true }`. The types are `PrivateToolSpec` for the tool and `PrivateToolTurn` for the turn its `run` gets; no other tool's turn has `keepPrivate`.
 

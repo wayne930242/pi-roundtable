@@ -897,9 +897,11 @@ The host's own turns, such as the one a Webhook post starts, have `SYSTEM_PRINCI
 `turn.keepPrivate(principalId, { host: true })` lets them read this one.
 Every later turn of the host in the conversation reads it too, so pass it only where those turns all serve that person, as on a host with one owner.
 
-`private` does not hide what the agent writes: its reply, and what it copies into another tool's arguments, reach everyone in the room.
+`private` does not hide what the agent writes: its reply, the files it attaches, and what it copies into another tool's arguments reach everyone in the room.
+The reply to a turn that called a private tool comes without the agent's thinking, which may repeat what the call read; a later turn of the same person posts its thinking as usual.
 A call that waits for approval shows its arguments on its card, and the approving turn repeats what `hold` says of it to everyone in the room, so keep private words out of that description.
 A `claude-bridge` model replays the stored history unfiltered, so there the core refuses another person's turn once the history holds a private call.
+On such a model the host's own turns count as the primary owner's, as they do for memory, and read that owner's private results also without `host: true`.
 
 If your plugin shows progress or transcripts to other people, leave out the calls and results of the tools `isPrivateTool(name)` names, the results whose `details.sealed` is `true`, and the calls whose `seal` is set.
 
