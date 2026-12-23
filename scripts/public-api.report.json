@@ -1245,7 +1245,7 @@
 		"src/core/domain/turn-timeout.d.ts#TurnTimeoutError": "declare class TurnTimeoutError extends AgentRunError {\n    readonly timeout: TurnTimeout;\n    name: string;\n    constructor(timeout: TurnTimeout, message: string);\n}",
 		"src/core/domain/turn.d.ts#TurnCause": "interface TurnCause {\n    \n    kind: \"schedule\" | \"hook\" | \"report\";\n    \n    name: string;\n}",
 		"src/core/domain/turn.d.ts#TurnEnding": "interface TurnEnding {\n    \n    reply?: string | null;\n}",
-		"src/core/domain/turn.d.ts#TurnHandle": "interface TurnHandle {\n    \n    readonly cause?: TurnCause;\n    \n    onEnd(listener: (ending: TurnEnding) => void | Promise<void>): void;\n}",
+		"src/core/domain/turn.d.ts#TurnHandle": "interface TurnHandle {\n    \n    readonly cause?: TurnCause;\n    \n    readonly turnId?: string;\n    \n    onEnd(listener: (ending: TurnEnding) => void | Promise<void>): void;\n}",
 		"src/core/host/define-roundtable.d.ts#DefinedRoundtable": "interface DefinedRoundtable {\n    options: RoundtableOptions;\n    plugins: RoundtablePlugin[];\n}",
 		"src/core/host/define-roundtable.d.ts#DefineOverrides": "interface DefineOverrides {\n    \n    scheduleApprovals?: {\n        firings?: true;\n        saves?: true;\n    };\n    \n    delegationHandoff?: true;\n    \n    modelRuntime?: ModelRuntime;\n    \n    logger?: Logger;\n    \n    errorSink?: (entry: LogEntry) => void;\n    \n    listeners?: readonly ListenerConfig[];\n    \n    aborted?: (left: string[]) => Promise<void>;\n}",
 		"src/core/host/define-roundtable.d.ts#defineRoundtable": "declare function defineRoundtable(input: RoundtableConfig, overrides?: DefineOverrides): Promise<DefinedRoundtable>;",

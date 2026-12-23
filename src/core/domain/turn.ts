@@ -25,6 +25,11 @@ export interface TurnHandle {
 	 */
 	readonly cause?: TurnCause;
 	/**
+	 * In a task's conversation, the id its history keeps the turn's messages under
+	 * (`TaskHistoryPage`), known before the turn runs. Absent for any other turn.
+	 */
+	readonly turnId?: string;
+	/**
 	 * Calls `listener` once, when the turn has ended and its answer is posted, however it ended: with
 	 * an answer, with nothing to say, with an error, or stopped. The conversation's next turn waits for
 	 * it, for a few seconds at most, so it must not wait for one. A listener added after the end is

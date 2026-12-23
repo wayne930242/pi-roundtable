@@ -72,6 +72,24 @@ describeDb("how an agent's turn ended", () => {
 		expect(fx.surfaces.replies).toEqual([]);
 	});
 
+	test("each turn of a task's conversation has an id of its own, known while it runs, and no other turn has one", async () => {
+		const seen: (string | undefined)[] = [];
+		fx.runtime.during = (request) => void seen.push(request.handle?.turnId);
+		identity.current = { speakerFor: async () => OWNER_SPEAKER };
+		const conversationId = crypto.randomUUID() as string;
+		const session = { conversationId, taskId: "work-1", agent: "infra" };
+		const task = await fx.team.taskConversation(
+			OWNER_SPEAKER,
+			{ resolveSession: async () => session },
+			conversationId,
+		);
+		await task.run("one");
+		await task.run("two");
+		await ask("infra");
+		expect(seen).toEqual([expect.any(String), expect.any(String), undefined]);
+		expect(seen[0]).not.toBe(seen[1]);
+	});
+
 	test("a turn whose place was archived while it ran ends with no message", async () => {
 		const heard = endings();
 		fx.runtime.during = async (request) => {
