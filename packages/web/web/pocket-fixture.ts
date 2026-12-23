@@ -1,7 +1,10 @@
 // The notebook's server in memory, behind the routes the page calls, for the tests of the notebook.
 // It can be out of reach, or take a save and lose the answer, as a bad connection does.
 import type {
+	PocketAct,
+	PocketActChange,
 	PocketNote,
+	PocketSettleInput,
 	PocketSuggestion,
 	PocketTask,
 } from "../src/api-types.ts";
@@ -24,6 +27,8 @@ export function pocketServer(seed: Fields[] = []) {
 	const receipts = new Map<string, { note: string; task: PocketTask }>();
 	/** The note each page ended with, as it was then, by its cursor. */
 	const ends = new Map<string, { order: string; last: PocketNote }>();
+	/** What knights did, the oldest first. */
+	const acts: PocketActChange[] = [];
 	const calls: PocketCall[] = [];
 	let clock = Date.parse("2026-10-12T01:00:00Z");
 	let made = 0;
@@ -60,6 +65,7 @@ export function pocketServer(seed: Fields[] = []) {
 		if (!old) throw new Error(`no note ${id}`);
 		const next = {
 			...old,
+			changedBy: null,
 			...fields,
 			version: old.version + 1,
 			updatedAt: stamp(),
@@ -76,6 +82,55 @@ export function pocketServer(seed: Fields[] = []) {
 		const next = { ...old, ...fields };
 		notes.set(id, next);
 		return next;
+	};
+	/** What a knight does with a note, with the record of it: a `create` without an id makes a new one. */
+	const knight = (
+		kind: PocketAct["kind"],
+		id = "",
+		fields: Pick<Fields, PocketAct["fields"][number]> = {},
+		{
+			agent = "scout",
+			caller = null,
+			place = "web:agent.scout",
+		}: Partial<Pick<PocketAct, "agent" | "caller" | "place">> = {},
+	): PocketActChange => {
+		const old = notes.get(id);
+		const by = { changedBy: agent };
+		const note =
+			kind === "create"
+				? put({ ...fields, ...(id && { id }), ...by })
+				: kind === "show" && old
+					? old
+					: change(id, {
+							...fields,
+							...by,
+							...(kind === "archive" && { archivedAt: stamp() }),
+							...(kind === "restore" && { archivedAt: null }),
+						});
+		const names = (["title", "body", "color", "pinned"] as const).filter(
+			(name) => kind === "edit" && old?.[name] !== note[name],
+		);
+		const texts = (from: PocketNote | undefined) =>
+			kind === "edit" && from
+				? Object.fromEntries(names.map((name) => [name, from[name]]))
+				: null;
+		const act: PocketActChange = {
+			id: uuid(5001 + acts.length),
+			note: note.id,
+			kind,
+			fields: names,
+			agent,
+			caller,
+			place,
+			at: kind === "show" ? stamp() : note.updatedAt,
+			fromVersion: old?.version ?? 0,
+			toVersion: note.version,
+			settled: null,
+			before: texts(old),
+			after: texts(note),
+		};
+		acts.push(act);
+		return act;
 	};
 	for (const fields of seed) put(fields);
 
@@ -95,6 +150,8 @@ export function pocketServer(seed: Fields[] = []) {
 			| undefined,
 		/** What another device saves. */
 		change,
+		acts,
+		knight,
 		/** What the knight does beside a note: it moves without a new version of it. */
 		beside,
 		writes: () => calls.filter((call) => call.method !== "GET"),
@@ -166,6 +223,47 @@ export function pocketServer(seed: Fields[] = []) {
 		return Response.json(beside(id, { suggestions: rest }));
 	}
 
+	const listed = ({ before: _b, after: _a, ...act }: PocketActChange) => act;
+
+	/** What knights did: a page of it, one with its texts, or the person's word on some. */
+	function deeds(
+		method: string,
+		id: string | undefined,
+		query: URLSearchParams,
+		body: Record<string, unknown>,
+	): Response {
+		const none = () => Response.json({ error: "Not found." }, { status: 404 });
+		if (method === "POST") {
+			const { ids, as } = body as unknown as PocketSettleInput;
+			const named = acts.filter((one) => ids.includes(one.id));
+			if (named.length < new Set(ids).size) return none();
+			for (const one of named)
+				if (as || one.settled === "undone") one.settled = as;
+			return Response.json({ acts: named.map(listed) });
+		}
+		if (id) {
+			const act = acts.find((one) => one.id === id);
+			return act ? Response.json(act) : none();
+		}
+		const place = query.get("place");
+		const note = query.get("note");
+		if (!place && !note)
+			return Response.json({ error: "Name a place." }, { status: 400 });
+		const limit = Number(query.get("limit") ?? 30);
+		const cursor = query.get("cursor");
+		const all = acts
+			.filter(
+				(one) =>
+					(!note || one.note === note) &&
+					(!place || (one.place ?? "main") === place) &&
+					(!cursor || one.id < cursor),
+			)
+			.reverse();
+		const rows = all.slice(0, limit);
+		const last = all.length > limit ? rows.at(-1) : undefined;
+		return Response.json({ acts: rows.map(listed), next: last?.id ?? null });
+	}
+
 	function page(query: URLSearchParams): Response {
 		const ids = query.get("ids")?.split(",");
 		const task = query.get("task");
@@ -213,6 +311,7 @@ export function pocketServer(seed: Fields[] = []) {
 		query: URLSearchParams,
 		body: Record<string, unknown>,
 	): Response {
+		if (id === "acts") return deeds(method, action, query, body);
 		if (method === "GET") return page(query);
 		const note = notes.get(id);
 		if (["knight", "look", "suggestions"].includes(action ?? "")) {
