@@ -14,6 +14,7 @@ import { SYSTEM_PRINCIPAL } from "../../identity/principal-store.ts";
 import { MEMORY_TOOLS } from "../../modules/memory/owner-memory.ts";
 import type { MemoryDraws } from "./memory-draws.ts";
 import {
+	asksSoleOwner,
 	type PrivateTurn,
 	readerTurn,
 	sealPrivateCalls,
@@ -203,10 +204,9 @@ export function memoryProjection(
 	view: MemoryView,
 ): ContextWithSystemEvent["messages"] | undefined {
 	// The running turn starts at the last message someone wrote; its own reasoning stays its own.
-	const running = view.shared
-		? messages.findLastIndex((message) => message.role === "user")
-		: -1;
-	const hidden = hiddenExchanges(messages, publicView(view));
+	const asked = messages.findLastIndex((message) => message.role === "user");
+	const running = view.shared ? asked : -1;
+	const hidden = hiddenExchanges(messages, publicView(view), asked);
 	const unpaired = unpairedCalls(messages, running);
 	let changed = false;
 	const shown = messages.map((message, index) => {
@@ -227,19 +227,6 @@ export function memoryProjection(
 }
 
 type ToolResult = Extract<Messages[number], { role: "toolResult" }>;
-
-/** Whether the message holds something the host's turn reads for the host's one owner alone. */
-function asksSoleOwner(message: Messages[number]): boolean {
-	if (message.role === "toolResult")
-		return readSeal(message.details)?.soleOwner !== undefined;
-	return (
-		message.role === "assistant" &&
-		message.content.some(
-			(part) =>
-				part.type === "toolCall" && callSeal(part)?.soleOwner !== undefined,
-		)
-	);
-}
 
 /** Whether the view may show what a private tool's seal closes. */
 function opens(seal: PrivateSeal, view: GuardView): boolean {
@@ -274,15 +261,20 @@ function hiddenResult(result: ToolResult, view: GuardView): string | undefined {
  * holds memory it may not show, and, in a shared conversation, a memory call no result answers,
  * such as one a stopped turn left, which says nothing of whose memory it wrote. A plugin's private
  * call left so carries the seal of the turn that wrote it, in any conversation. Some providers use
- * an id again or give none, so only a result before the next answer answers a call.
+ * an id again or give none, so only a result before the next answer answers a call. What the host's
+ * own turn, running since `asked`, was told of calls that hold no person's data it reads on.
  */
 function hiddenExchanges(
 	messages: Messages,
 	view: GuardView,
+	asked = messages.length,
 ): Map<string, string> {
 	const hidden = new Map<string, string>();
-	for (const message of messages) {
+	for (const [index, message] of messages.entries()) {
 		if (message.role !== "toolResult") continue;
+		const seal = index > asked ? readSeal(message.details) : undefined;
+		if (view.host && seal?.host && seal.privateTo === SYSTEM_PRINCIPAL)
+			continue;
 		const text = hiddenResult(message, view);
 		if (text) hidden.set(message.toolCallId, text);
 	}
@@ -464,15 +456,18 @@ export function privateMemoryExtension(
 	soleOwner: () => Promise<string | undefined> = async () => undefined,
 ): ExtensionFactory {
 	return (pi) => {
-		/** Whose results the last request of a host's turn showed because they are the one owner. */
+		/** Whose results a request of the running turn, the host's, showed because they are the one owner. */
 		let shownFor: string | undefined;
-		// A call that ends before its tool was written from that request, so it stays as closed.
+		// Whatever the turn writes after that may hold them, so it stays as closed.
 		const writing = (): PrivateTurn => {
 			const running = turn();
 			return running.host && shownFor !== undefined
 				? { ...running, seal: { ...running.seal, soleOwner: shownFor } }
 				: running;
 		};
+		pi.on("before_agent_start", () => {
+			shownFor = undefined;
+		});
 		sealPrivateCalls(pi, writing, draws, reader);
 		// The compaction extension placed through the core's wrapper got the projection already; Pi's
 		// own summary, which runs when no extension answers, reads it from here.
@@ -483,16 +478,17 @@ export function privateMemoryExtension(
 			const { own, host } = turn();
 			const memory = reader();
 			// Asked at each request, for the roles may have changed since the result was sealed.
-			shownFor =
+			const one =
 				host && event.messages.some(asksSoleOwner)
 					? await soleOwner()
 					: undefined;
+			shownFor ??= one;
 			const messages = memoryProjection(event.messages, {
 				shared,
 				reader: memory,
 				own,
 				host,
-				soleOwner: shownFor,
+				soleOwner: one,
 			});
 			return messages ? { messages } : undefined;
 		});

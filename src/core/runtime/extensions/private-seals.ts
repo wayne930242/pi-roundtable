@@ -35,6 +35,19 @@ export function readerTurn(reader: string | undefined): PrivateTurn {
 	};
 }
 
+/** Whether the message holds something the host's turn reads for the host's one owner alone. */
+export function asksSoleOwner(message: Message): boolean {
+	if (message.role === "toolResult")
+		return readSeal(message.details)?.soleOwner !== undefined;
+	return (
+		message.role === "assistant" &&
+		message.content.some(
+			(part) =>
+				part.type === "toolCall" && callSeal(part)?.soleOwner !== undefined,
+		)
+	);
+}
+
 /** A result's details with the seals on them, beside what they said of whose they are. */
 // pi-lens-ignore: no-unknown-parameters — a tool result's details are whatever its tool returned
 function sealedDetails(details: unknown, seals: readonly PrivateSeal[]) {
@@ -111,10 +124,16 @@ export function sealPrivateCalls(
 		const whose = draws.end(event.toolCallId) ? reader() : undefined;
 		const details = "details" in event ? event.details : undefined;
 		const seals = inner ? [inner] : [];
+		// A turn of the host that has read its one owner's data may quote it in any call, so what a tool
+		// left to the host's turns is theirs only while that owner is the one.
+		const held = readSeal(details);
+		const { soleOwner } = turn().seal;
+		if (held?.host && soleOwner !== undefined)
+			seals.push({ ...held, soleOwner });
 		// The tool ran, but another extension dropped whose data it read: no one's to read.
-		if (isMarkedPrivate(event.toolName) && !readSeal(details))
+		if (isMarkedPrivate(event.toolName) && !held)
 			seals.push({ sealed: true });
-		if (seals.length === 0 && !readSeal(details))
+		if (seals.length === 0 && !held)
 			return whose === undefined
 				? undefined
 				: {
