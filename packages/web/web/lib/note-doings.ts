@@ -72,7 +72,7 @@ export const redoCard = (desk: NoteDesk, deed: NoteDeed): Promise<void> => {
 			return desk.set(card, { open: true }, "button");
 		if (outcome.kind === "clash")
 			return toast(
-				t("You have rewritten this paragraph since, so it was left alone."),
+				t("The note was changed again since, so this was left alone."),
 			);
 		const open = hasPaper(didOf(deed.acts, false));
 		const told = desk.settle(idsOf(acts), "kept");
@@ -203,9 +203,7 @@ export const redoPile = (desk: NoteDesk, turn: NoteSet): Promise<void> => {
 		);
 		await told;
 		if (stuck)
-			toast(
-				t("You have rewritten this paragraph since, so it was left alone."),
-			);
+			toast(t("The note was changed again since, so this was left alone."));
 		if (problem) throw problem.error;
 	});
 };

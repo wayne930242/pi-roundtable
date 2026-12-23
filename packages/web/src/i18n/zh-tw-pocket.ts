@@ -101,8 +101,8 @@ export const ZH_TW_POCKET: Readonly<Record<string, string>> = {
 	"{count} lines above": "前面還有 {count} 行",
 	"This note is in the archive": "這則在封存裡",
 	"Changed again since. This is how it is now.": "後來又改過，這是現在的樣子",
-	"You have rewritten this paragraph since, so it was left alone.":
-		"你後來改寫過這一段，所以沒有動它。",
+	"The note was changed again since, so this was left alone.":
+		"這則筆記後來又改過，所以沒有動它。",
 	"It said:": "原本是：",
 	"This paragraph was not there before.": "原本沒有這一段。",
 	"Keep that as a note of its own": "把原本的另存一則",

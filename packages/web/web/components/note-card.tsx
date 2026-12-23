@@ -395,7 +395,7 @@ function Beside({
 		.join("\n");
 	return (
 		<div className="note-earlier" tabIndex={-1}>
-			{t("You have rewritten this paragraph since, so it was left alone.")}
+			{t("The note was changed again since, so this was left alone.")}
 			<br />
 			{text.trim() ? (
 				<>
