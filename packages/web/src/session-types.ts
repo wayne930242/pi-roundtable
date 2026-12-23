@@ -133,7 +133,6 @@ export interface OnboardingView {
 	push: { devices: number; lastReceiptAt?: string; waived: boolean };
 }
 
-/** A schedule, labelled by the room it belongs to or else its channel. */
 /** The task conversation a schedule runs in. */
 export interface ScheduleTaskView {
 	taskId: string;
@@ -143,6 +142,7 @@ export interface ScheduleTaskView {
 	knight: string;
 }
 
+/** A schedule, labelled by the room it belongs to or else its channel. */
 export interface ScheduleView {
 	id: number;
 	/** The room it runs in, when it belongs to one of the app's. */
