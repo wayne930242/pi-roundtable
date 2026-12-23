@@ -15,7 +15,6 @@ import {
 	redoCard,
 	turnOver,
 	undoCard,
-	unfoldCard,
 } from "../lib/note-doings.ts";
 import { appear } from "../lib/note-glide.ts";
 import {
@@ -167,13 +166,22 @@ function Line({ desk, deed, piled, paper }: CardProps & { paper: Paper }) {
 			: did === "archive" || did === "restore"
 				? "archive"
 				: undefined;
+	const unfold = async () => {
+		const diff = piled && did === "edit" && !isSettled(acts);
+		if (diff) await desk.texts(edits(acts)).catch(() => undefined);
+		desk.set(
+			card,
+			{ open: true, diff: diff && desk.changesOf(acts).length > 0 },
+			".note-pen, [data-undo], [data-again]",
+		);
+	};
 	return (
 		<div className="note-line">
 			<button
 				type="button"
 				className="note-open"
 				aria-expanded={false}
-				onClick={() => unfoldCard(desk, deed, piled)}
+				onClick={unfold}
 			>
 				{mark ? (
 					<Icon name={mark} size={15} />
@@ -208,6 +216,9 @@ function Fate({
 	if (off) return <small>{t("Undone")}</small>;
 	return desk.leftAlone(deed.note) ? <small>{t("Left alone")}</small> : null;
 }
+
+const edits = (acts: NoteDeed["acts"]) =>
+	acts.filter(({ kind }) => kind === "edit").map(({ id }) => id);
 
 function Whole(props: CardProps & { paper: Paper }) {
 	const { desk, turn, deed, piled, wide, paper } = props;

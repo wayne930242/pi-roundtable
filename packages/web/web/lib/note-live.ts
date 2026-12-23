@@ -192,10 +192,9 @@ function useDrawn(
 	useEffect(() => {
 		if (floor !== undefined) desk?.reach(floor);
 	}, [desk, floor]);
-	const dayOf = (iso: string) => dayKey(iso, timeZone);
 	const shown =
 		kit && desk && talk
-			? desk.show(talk, dayOf(new Date().toISOString()), dayOf)
+			? desk.show(talk, dayKey(new Date().toISOString(), timeZone))
 			: undefined;
 	useEffect(() => desk?.fetch(reread));
 	useInView(

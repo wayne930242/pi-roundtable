@@ -1,4 +1,10 @@
-import { useContext, useState, useSyncExternalStore } from "react";
+import {
+	useContext,
+	useLayoutEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import type { CampaignRecord } from "../../src/api-types.ts";
 import { canAsk, useCampaignRecord } from "../lib/campaign-history.ts";
 import { installCampaignHistoryStyle } from "../lib/campaign-history-style.ts";
@@ -8,6 +14,7 @@ import { translate as t } from "../lib/messages.ts";
 import { navigate } from "../lib/router.ts";
 import { useCampaignRepeat } from "../lib/standing-overview.ts";
 import type { useStandingProposal } from "../lib/standing-proposal.ts";
+import { useStickToEnd } from "../lib/stick-to-end.ts";
 import { matchesTarget, targetKey, targetOf } from "../lib/task-view.ts";
 import type { TaskConversation, TaskHistory } from "../lib/task-workspace.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
@@ -271,10 +278,27 @@ export function CampaignThread({
 		context?.writes.onFirst,
 	);
 	const back = () => navigate("tasks", campaignKey(task.id));
-	const requests =
+	const scroll = useRef<HTMLDivElement>(null);
+	const { away, onScroll, adjust, restore } = useStickToEnd(scroll);
+	const board = useWorkVisit()?.memory.board;
+	const key = campaignKey(task.id, cid);
+	const ready = !!record && !!history && "messages" in history;
+	const proposals =
 		standing && !standing.failed
 			? visibleRequests(standing.rows, cid)?.length
 			: 0;
+	useLayoutEffect(() => {
+		const box = scroll.current;
+		if (!ready || !board || !box) return;
+		restore(board.position.get(key) ?? (proposals ? 0 : box.scrollHeight));
+		const initial = box.scrollTop;
+		return () => {
+			// The inbox can arrive after history. Its provisional bottom is not a
+			// reader's position, but a saved or manually chosen position still wins.
+			if (proposals !== undefined || box.scrollTop !== initial)
+				board.position.set(key, box.scrollTop);
+		};
+	}, [ready, board, key, proposals, restore]);
 	if (
 		denied ||
 		!chat ||
@@ -349,25 +373,22 @@ export function CampaignThread({
 					writable={writable}
 				/>
 			)}
-			<CampaignSaid
-				key={campaignKey(task.id, cid)}
-				place={campaignKey(task.id, cid)}
-				requests={requests}
-				cid={cid}
-				knight={knight}
-				messages={history.messages}
-				typing={chat.state === "working"}
-				read={read}
-				reread={retry}
-				before={
-					<>
-						{standing && (
-							<StandingProposal model={standing} cid={cid} closed={closed} />
-						)}
-						{record.closing && <Closing closing={record.closing} />}
-					</>
-				}
-			>
+			<div className="task-content" ref={scroll} onScroll={onScroll}>
+				{standing && (
+					<StandingProposal model={standing} cid={cid} closed={closed} />
+				)}
+				{record.closing && <Closing closing={record.closing} />}
+				<CampaignSaid
+					cid={cid}
+					knight={knight}
+					messages={history.messages}
+					typing={chat.state === "working"}
+					read={read}
+					reread={retry}
+					scroller={scroll}
+					away={away}
+					adjust={adjust}
+				/>
 				{chat.state === "failed" && (
 					<p role="alert">
 						{t(
@@ -375,7 +396,7 @@ export function CampaignThread({
 						)}
 					</p>
 				)}
-			</CampaignSaid>
+			</div>
 			{!writable ? (
 				<p>{t("Read-only")}</p>
 			) : stop ? (
