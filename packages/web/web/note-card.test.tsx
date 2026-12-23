@@ -20,6 +20,11 @@ const day = new Date().toISOString().slice(0, 10);
 const at = (minute: number, on = day) =>
 	`${on}T00:${String(minute).padStart(2, "0")}:00.000Z`;
 
+/** Closes the page. The store outlives it, so another login takes the messages out of it. */
+const leave = async () => {
+	await f.reset();
+	await f.ready("nobody");
+};
 beforeAll(async () => {
 	f = await steadyFixture();
 	await Promise.all([
@@ -28,7 +33,7 @@ beforeAll(async () => {
 	]);
 });
 afterEach(async () => {
-	await f.reset();
+	await leave();
 	localStorage.clear();
 });
 afterAll(() => f.close());
@@ -169,7 +174,7 @@ test("another login, a host without the notebook and a logout show no card and a
 	await settled();
 	expect(chat()).toEqual([1, 5]);
 	expect(f.reads.filter((path) => path.includes("pocket"))).toEqual([]);
-	await f.reset();
+	await leave();
 	await boot();
 	await until(() => chat().length === 3, "his own");
 	server.down = true;
@@ -190,7 +195,7 @@ test("a card of an earlier day is one line, and so is an older card of the same 
 	expect(paper()).toContain("Two");
 	expect(document.activeElement?.className).toBe("note-pen");
 
-	await f.reset();
+	await leave();
 	server = pocketServer([{ title: "Plan", body: "One" }]);
 	did(2, "edit", uuid(1), { body: "Two" }, { reply: 5 });
 	did(6, "edit", uuid(1), { body: "Three" }, { reply: null });
@@ -266,7 +271,7 @@ test("“Got it” folds the card here and, once the server says so, everywhere"
 	await press("Got it");
 	expect(focused()).toContain("Changed “Plan”");
 	await until(() => act.settled === "kept", "kept");
-	await f.reset();
+	await leave();
 	act.settled = null;
 	await boot();
 	await until(() => f.find(".note-paper") !== null, "open");
