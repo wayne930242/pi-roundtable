@@ -3,7 +3,7 @@ import { NO_ATTACHMENTS } from "../domain/attachment.ts";
 import type { TurnRequest } from "../domain/ports.ts";
 import { describeDb } from "../testing/database.ts";
 import { OWNER_SPEAKER } from "../testing/owner.ts";
-import { fx, settle, useTeamFixture } from "./agent-team-fixture.ts";
+import { fx, identity, settle, useTeamFixture } from "./agent-team-fixture.ts";
 import { agentRoomKey } from "./team-keys.ts";
 
 const room = (name: string) => agentRoomKey("app", name);
@@ -51,6 +51,36 @@ describeDb("how an agent's turn ended", () => {
 		fx.runtime.stopNext = true;
 		await ask("infra");
 		expect(heard).toEqual(["infra 1b"]);
+	});
+
+	test("an answered task run says nothing of a message, and a quiet one that there is none", async () => {
+		const heard = endings();
+		identity.current = { speakerFor: async () => OWNER_SPEAKER };
+		const conversationId = crypto.randomUUID() as string;
+		const session = { conversationId, taskId: "work-1", agent: "infra" };
+		const task = await fx.team.taskConversation(
+			OWNER_SPEAKER,
+			{ resolveSession: async () => session },
+			conversationId,
+		);
+		// The task's own page shows this answer, so null would deny it.
+		expect(await task.run("go")).toMatchObject({ ok: true, text: "infra ok" });
+		expect(heard).toEqual(["infra undefined"]);
+		fx.runtime.reply = () => "";
+		expect(await task.run("go")).toMatchObject({ ok: true, text: "" });
+		expect(heard).toEqual(["infra undefined", "infra null"]);
+		expect(fx.surfaces.replies).toEqual([]);
+	});
+
+	test("a turn whose place was archived while it ran ends with no message", async () => {
+		const heard = endings();
+		fx.runtime.during = async (request) => {
+			listen(request, heard);
+			await fx.store.archiveAgent("infra");
+		};
+		expect(await ask("infra")).toMatchObject({ ok: true });
+		expect(fx.surfaces.replies).toEqual([]);
+		expect(heard).toEqual(["infra null"]);
 	});
 
 	test("two agents at work at once each end with their own message", async () => {

@@ -7,6 +7,7 @@ import type { TurnEnding } from "../domain/turn.ts";
 import { silentLogger } from "../kernel/log.ts";
 import { useTestLocale } from "../testing/locale.ts";
 import { OWNER_SPEAKER } from "../testing/owner.ts";
+import { recordingLogger } from "../testing/recording-logger.ts";
 import {
 	type ConversationTurnInput,
 	conversationTurns,
@@ -25,6 +26,7 @@ const input: ConversationTurnInput = {
 function setup(
 	during: (request: TurnRequest) => TurnResult | Promise<TurnResult>,
 	send: (reply: OutboundReply, channel: string) => Promise<void>,
+	logger = silentLogger(),
 ) {
 	const surfaces: Partial<SurfacePort> = {
 		of: () => undefined,
@@ -49,7 +51,7 @@ function setup(
 			changed: () => undefined,
 		},
 		selection: () => ({ tools: [], groups: [] }),
-		logger: silentLogger(),
+		logger,
 	});
 }
 
@@ -153,6 +155,32 @@ describe("how a turn ended", () => {
 		expect(await turns.run(input)).toEqual({ ok: true, text: "Hi" });
 		expect(heard).toEqual([{ reply: "m-1" }]);
 	});
+
+	test("a listener that never settles holds the conversation for seconds only, and is warned of without a word of the turn", async () => {
+		const { logger, lines } = recordingLogger();
+		const warned = () => lines.filter(({ level }) => level === "warn");
+		const late = Promise.withResolvers<void>();
+		const heard: TurnEnding[] = [];
+		const answer = { ok: true, text: "the secret words" } as const;
+		const turns = setup(
+			(request) => {
+				request.handle?.onEnd(() => late.promise);
+				request.handle?.onEnd((ending) => void heard.push(ending));
+				return answer;
+			},
+			posts("m-1"),
+			logger,
+		);
+		const held = Bun.sleep(8_000).then(() => "still held");
+		expect(await Promise.race([turns.run(input), held])).toEqual(answer);
+		expect(heard).toEqual([{ reply: "m-1" }]);
+		expect(warned()).toHaveLength(1);
+		expect(JSON.stringify(warned())).not.toContain("secret");
+		// What becomes of it later is told too, and breaks nothing.
+		late.reject(new Error("too late"));
+		await Bun.sleep(0);
+		expect(warned()).toHaveLength(2);
+	}, 12_000);
 
 	test("what started the turn is on its handle, and absent for a person's message", async () => {
 		const causes: unknown[] = [];
