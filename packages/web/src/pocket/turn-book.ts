@@ -1,9 +1,9 @@
 import {
 	type PrivateToolTurn,
 	SYSTEM_PRINCIPAL,
-	taskConversationOf,
 	ToolRefusal,
 	type TurnHandle,
+	taskConversationOf,
 } from "pi-roundtable";
 import { HttpError } from "../app/api-http.ts";
 import type { OwnerAppOptions } from "../app/app-options.ts";
@@ -94,12 +94,10 @@ export class TurnBook {
 		// The host's own turn, such as a Webhook post's, says of no one that it is theirs.
 		const keepFor = (principal: string) =>
 			turn.keepPrivate(principal, { host: true });
-		const owners = await this.host.identity
-			.owners()
-			.catch((error: unknown) => {
-				keepFor(SYSTEM_PRINCIPAL);
-				throw error;
-			});
+		const owners = await this.host.identity.owners().catch((error: unknown) => {
+			keepFor(SYSTEM_PRINCIPAL);
+			throw error;
+		});
 		const [owner, ...others] = owners.filter((one) => !one.disabled);
 		if (!owner || others.length) {
 			keepFor(SYSTEM_PRINCIPAL);

@@ -30,13 +30,7 @@ const listen = (request: TurnRequest, heard: string[]) =>
 	);
 
 const ask = (name: string) =>
-	fx.team.answerOwner(
-		room(name),
-		OWNER_SPEAKER,
-		"go",
-		"go",
-		NO_ATTACHMENTS,
-	);
+	fx.team.answerOwner(room(name), OWNER_SPEAKER, "go", "go", NO_ATTACHMENTS);
 
 // Runs against a real PostgreSQL, only when ROUNDTABLE_TEST_DATABASE_URL is set.
 describeDb("how an agent's turn ended", () => {

@@ -149,8 +149,8 @@ describeDb("the notebook as the host's own code uses it", () => {
 		const id = await note("same");
 		const fields = { title: "New", body: "same", pinned: true };
 		const edit = { kind: "edit", version: 1, fields } as const;
-		expect(
-			await notebook.save(scope(), allowed, id, edit, by()),
-		).toMatchObject({ changed: true, fields: ["title", "pinned"] });
+		expect(await notebook.save(scope(), allowed, id, edit, by())).toMatchObject(
+			{ changed: true, fields: ["title", "pinned"] },
+		);
 	});
 });

@@ -97,9 +97,9 @@ describe("how a turn ended", () => {
 	test("a failed and a stopped turn end with their notice", async () => {
 		const failed = { ok: false, error: new Error("boom") } as const;
 		expect(await endingsOf(failed, posts("m-1"))).toEqual([{ reply: "m-1" }]);
-		expect(
-			await endingsOf({ ...failed, stopped: true }, posts("m-2")),
-		).toEqual([{ reply: "m-2" }]);
+		expect(await endingsOf({ ...failed, stopped: true }, posts("m-2"))).toEqual(
+			[{ reply: "m-2" }],
+		);
 	});
 
 	test("a surface that does not say its messages, and a claim that posts its own reply, leave it unknown", async () => {
@@ -143,16 +143,13 @@ describe("how a turn ended", () => {
 
 	test("a listener that fails neither breaks the turn nor keeps the others from hearing", async () => {
 		const heard: TurnEnding[] = [];
-		const turns = setup(
-			(request) => {
-				request.handle?.onEnd(() => {
-					throw new Error("broken");
-				});
-				request.handle?.onEnd((ending) => void heard.push(ending));
-				return { ok: true, text: "Hi" };
-			},
-			posts("m-1"),
-		);
+		const turns = setup((request) => {
+			request.handle?.onEnd(() => {
+				throw new Error("broken");
+			});
+			request.handle?.onEnd((ending) => void heard.push(ending));
+			return { ok: true, text: "Hi" };
+		}, posts("m-1"));
 		expect(await turns.run(input)).toEqual({ ok: true, text: "Hi" });
 		expect(heard).toEqual([{ reply: "m-1" }]);
 	});
