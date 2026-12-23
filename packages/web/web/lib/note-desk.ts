@@ -75,9 +75,10 @@ export class NoteDesk extends ActDesk {
 
 	protected override noticed(): void {
 		const { editing } = this;
-		for (const [id, paper] of this.#papers)
-			if (id !== editing?.note && this.book.paper(id) !== paper)
-				return this.changed();
+		const other = [...this.#papers].some(
+			([id, paper]) => id !== editing?.note && this.book.paper(id) !== paper,
+		);
+		if (other) this.changed();
 	}
 
 	/** The conversation is loaded back to this time, so the acts are read as far. */
