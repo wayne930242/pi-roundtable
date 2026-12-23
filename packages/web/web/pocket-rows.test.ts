@@ -20,9 +20,10 @@ test("a line the person put back himself is not put in twice, alone or beside an
 		earlier: "Tea|Tea",
 	});
 	expect(undo("A|B|C", "A|C", "A|B, later|C")).toEqual({ earlier: "B" });
-	expect(undo("甲|買兩瓶牛奶|乙", "甲|乙", "甲|乙|買兩瓶鮮牛奶")).toEqual({
-		earlier: "買兩瓶牛奶",
-	});
+	// "Buy two bottles of milk", and the same with "fresh" in it: words without spaces.
+	const milk = "\u8cb7\u5169\u74f6\u725b\u5976";
+	const fresh = "\u8cb7\u5169\u74f6\u9bae\u725b\u5976";
+	expect(undo(`A|${milk}|B`, "A|B", `A|B|${fresh}`)).toEqual({ earlier: milk });
 });
 
 test("a line whose place is no longer plain does not come back", () => {
