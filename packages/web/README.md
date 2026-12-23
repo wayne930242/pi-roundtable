@@ -427,7 +427,7 @@ What the tools read and write is hidden from other people's turns in the same co
 Each change keeps what the note said before. The owner alone sees it as a card below the knight's answer, in its room or in the task's conversation, also on a campaign's own page, and can undo it there.
 A run that posted nothing, and a turn on Discord, which stands in the coordinator's conversation, are lines of their own with the knight and the time.
 The open note lists all of it under **Changed by knights**.
-Undo keeps what the owner wrote since. Where that is the same paragraph, the note stays as it is and the earlier text is offered beside it.
+Undo keeps what was written since. Where the same paragraph was changed again, or it is not certain where the change belongs, the note stays as it is and the earlier text is offered beside it.
 
 An owner can also invite one knight to write a note with them, from the button at the top of the open note.
 **The note's title and text then go to that knight's model by themselves**, with the knight's own prompt and the changes the owner declined.
