@@ -189,10 +189,10 @@ test("undo waits for the word being composed, and then keeps it", async () => {
 	const undone = undo(book, [act]);
 	await Bun.sleep(20);
 	expect(body(book)).toBe("One\n2");
-	book.edit(N, { body: "One 你好\n2" });
+	book.edit(N, { body: "One \u4f60\u597d\n2" });
 	book.release(N);
 	expect(await undone).toEqual({ kind: "done" });
-	expect(body(book)).toBe("One 你好\nTwo");
+	expect(body(book)).toBe("One \u4f60\u597d\nTwo");
 });
 
 test("undo reads the knight's change first when the page has not seen it, and leaves a note that waits for a choice alone", async () => {

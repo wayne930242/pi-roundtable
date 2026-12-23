@@ -398,15 +398,15 @@ test("the card is written in where it stands, and keeps its field while it finds
 	expect(document.activeElement).toBe(node);
 	expect(node.value).toBe("Two, and ㄋㄧ");
 	expect(node.defaultValue).toBe(made);
-	await write(node, "Two, and 你");
+	await write(node, "Two, and \u4f60");
 	await compose(node, "compositionend");
-	await until(() => note()?.body === "Zero\nTwo, and 你", "both");
+	await until(() => note()?.body === "Zero\nTwo, and \u4f60", "both");
 	expect(await field()).toBe(node);
 
 	await press("Fold");
 	expect(document.activeElement?.className).toBe("note-pen");
 	expect(chat()).toEqual([1, 5, 8, "card:1"]);
-	expect(paper()).toContain("Two, and 你");
+	expect(paper()).toContain("Two, and \u4f60");
 });
 
 test("a field keeps the text it was made with, whatever becomes of the note", async () => {
