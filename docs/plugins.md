@@ -868,6 +868,41 @@ export const notes = definePlugin({
 
 The tool names `bash`, `read`, `edit`, and `write` belong to the agents already.
 
+#### Keep a tool's calls to one person: `private`
+
+A room's history is shared: the next speaker's turn reads what a tool answered the last one.
+Set `private: true` on a tool that reads or changes one person's data:
+
+```ts
+defineTool({
+	name: "diary_read",
+	description: "Read the diary of the person speaking.",
+	parameters: Type.Object({ day: Type.String() }),
+	minTier: "member",
+	private: true,
+	run: async ({ day }, turn) => {
+		const owner = diaryOwner(turn);
+		// Before the first await, so that a read that fails is private to the same person.
+		turn.keepPrivate(owner);
+		return diary.read(owner, day);
+	},
+});
+```
+
+The core hides the call's arguments and whatever it ended with (a result, a refusal, an error, a stop) from other people's turns, the summary of a long conversation, the live progress line and stored transcripts.
+They stay hidden after the plugin is removed.
+A call is private to the speaker unless `run` names another principal with `turn.keepPrivate(principalId)`.
+
+The host's own turns, such as the one a Webhook post starts, have `SYSTEM_PRINCIPAL` as their speaker and read no one's private results, not even those of their own calls.
+`turn.keepPrivate(principalId, { host: true })` lets them read this one.
+Every later turn of the host in the conversation reads it too, so pass it only where those turns all serve that person, as on a host with one owner.
+
+`private` does not hide what the agent writes: its reply, and what it copies into another tool's arguments, reach everyone in the room.
+A call that waits for approval shows its arguments on its card, and the approving turn repeats what `hold` says of it to everyone in the room, so keep private words out of that description.
+A `claude-bridge` model replays the stored history unfiltered, so there the core refuses another person's turn once the history holds a private call.
+
+If your plugin shows progress or transcripts to other people, leave out the calls and results of the tools `isPrivateTool(name)` names, the results whose `details.sealed` is `true`, and the calls whose `seal` is set.
+
 #### Attach files to the agent's reply
 
 Call `turn.attachFile(file)` from a tool's `run` to queue a file for the turn's reply, and still return the text the model reads.
@@ -2791,7 +2826,7 @@ The runtime reads `prompt()` when it creates the conversation's session, so mess
   The Pi runtime refuses when it makes the session; a runtime of your own does the same, as the example's does.
 - With the memory addon on, the conversation decides whose memory the system prompt carries and the memory tools change, by principal and never by tier: a private conversation's person's, whoever speaks in it; in a shared conversation, each turn's speaker's (`speaker.principalId`), so a second owner reads their own and not the primary owner's; and no one's in the host's own turns (`SYSTEM_PRINCIPAL`) in a shared conversation.
   The primary owner's memory keeps its 0.8 heading and rows: their principal is 0.8's owner id.
-- A shared conversation's history never hands one person's memory to another. Each memory tool's result records whose memory it holds (`details: { privateTo: <principalId> }`), and before every model request the Pi runtime shows a result of someone other than the turn's reader, the host's own turns included, as `(another person's private memory, hidden)`, and a memory result that does not say whose as a placeholder too, one recorded before results said whose or a failed call's, such as one whose arguments were refused (a memory tool whose store fails still records whose memory the call was for, so its person reads their own failed exchange); the call that result answers, matched by its id, keeps its id and name but reads its arguments as `{ hidden: <the same placeholder> }`, so what the model copied from that memory into the call is not sent either; the prompt states Pi recorded in the history collapse into the current prompt alone, so an earlier speaker's memory section is not sent either, and the answers of earlier turns go without their reasoning (thinking, encrypted reasoning, tool calls' thought signatures, and the thought signature Gemini puts on an answer's text; OpenAI's signature of an answer's message, which names its id and phase, is no reasoning, but the message and call item ids OpenAI's Responses paired with the removed reasoning go with it, while each call keeps the id its result answers and each message its phase), which may restate the memory their turn read; the running turn keeps its own. What people wrote, and the assistant's replies, stay shared. A tool of your own whose result holds someone's private data returns the same `details.privateTo` principal id, including an error that repeats private input: both its arguments and result are hidden, regardless of the tool name.
+- A shared conversation's history never hands one person's memory to another. Each memory tool's result records whose memory it holds (`details: { privateTo: <principalId> }`), and before every model request the Pi runtime shows a result of someone other than the turn's reader, the host's own turns included, as `(another person's private memory, hidden)`, and a memory result that does not say whose as a placeholder too, one recorded before results said whose or a failed call's, such as one whose arguments were refused (a memory tool whose store fails still records whose memory the call was for, so its person reads their own failed exchange); the call that result answers, matched by its id, keeps its id and name but reads its arguments as `{ hidden: <the same placeholder> }`, so what the model copied from that memory into the call is not sent either; the prompt states Pi recorded in the history collapse into the current prompt alone, so an earlier speaker's memory section is not sent either, and the answers of earlier turns go without their reasoning (thinking, encrypted reasoning, tool calls' thought signatures, and the thought signature Gemini puts on an answer's text; OpenAI's signature of an answer's message, which names its id and phase, is no reasoning, but the message and call item ids OpenAI's Responses paired with the removed reasoning go with it, while each call keeps the id its result answers and each message its phase), which may restate the memory their turn read; the running turn keeps its own. What people wrote, and the assistant's replies, stay shared. A tool of your own that reads someone's private data sets [`private: true`](#keep-a-tools-calls-to-one-person-private); a raw session tool returns the same `details.privateTo` principal id, including an error that repeats private input: both its arguments and result are hidden, regardless of the tool name.
   A hidden result also drops private payload in its `details` and nested-call records, retaining only its ownership marker.
   A host building an independent shared Pi session applies `memoryProjection` on `context_with_system` and `privateCompaction` before summarizing; the optional surrounding-history arguments of `summaryProjection` and `privateCompaction` preserve redaction across split exchanges. In the opt-in sandbox Pi protocol, return `PiToolResponse.privateTo` and pass the admitted `author.principalId`; the worker records `details.privateTo` and applies those projections itself. The runtime does it for you when the tool's `session.runTask` worker loaded the reader's memory: that call's result, and those of the calls it runs within (the outer call of a nested call, the call whose worker's task started it), record the reader as whose it is, while a call merely running beside it keeps its result public. The runtime knows which call started a task from the call its session tools' `execute` runs within; a task started from outside every tool call, such as an event handler's, cannot say, so every call running then records the reader. The guarantee, then, covers memory exchanges: a memory tool's call and result, and a call whose worker loaded the reader's memory and its result, each pair hidden from every other speaker and from compaction summaries, and the reasoning of earlier turns. Anything else the model writes, into another tool's arguments or into its reply, is public, and whatever it repeats there of someone's memory reaches everyone in the conversation. This holds for the requests the core sends; a provider that replays history of its own bypasses it. Each turn records its actual reader and whether its request carried private prompt memory, a memory exchange, or a memory-loaded worker. Before any provider call and on agent model switches too, claude-bridge checks the raw branch, including compacted reader records, and refuses a turn whose history carried another reader's private memory or an inaccessible explicit exchange. This refuses reasoning replay across readers even without memory tool calls. A recorded turn without private memory never blocks another reader merely for speaking; malformed, truncated and unanswered memory calls belong to their recorded turn reader, so its own reader can continue. For this core check only SYSTEM counts as primary owner, including modern exchanges/reasoning; SYSTEM can read that raw owner memory and repeat it publicly, despite per-request projection loading no personal memory for SYSTEM. Pre-0.9 untagged memory results before the first scope record retain owner attribution; later unowned exchanges without reader records fail closed. Disabling future memory does not bypass recorded private history. In Pi sandbox mode, party-wide prompt blocks must explicitly set `memory.visibility: "shared"` (default private), and the worker capability handshake fails private turns closed on an old image. Admission of other principals warns at startup and in doctor rather than failing boot. Public replies, untagged custom tools and old summaries remain possible disclosure paths: see the [bridge guard](migration-0.9.md#claude-bridge-guard).
 - A conversation 0.8 recorded through `context.turns` without `conversation` stays shared: whether such a room was one person's cannot be told, and adopting it for someone would refuse everyone else's turns. Its memory is each speaker's, as before, and its tools name the speaker. A plugin whose 0.8 conversations were one person's adopts them with `CONVERSATIONS.adopt`, as remote-mcp does.
@@ -3567,7 +3602,7 @@ These lookups do not replace the surface's checks for reading a conversation or 
 
 Register `taskLedger()` before the plugins that read `TASK_LEDGER` on a host with the built-in agent server and PostgreSQL.
 Each owner has a separate ledger on each team.
-If your plugin shows progress or transcripts to other people, use `isLedgerTool(name)` to omit ledger arguments and results, even when a call failed or never finished.
+If your plugin shows progress or transcripts to other people, use `isPrivateTool(name)` to omit the arguments and results of the ledger's tools and of plugins' [private tools](#keep-a-tools-calls-to-one-person-private), even when a call failed or never finished; `isLedgerTool(name)` names the ledger's alone.
 By default, only a manager can archive a task.
 With `taskLedger({ autoArchive: true })`, the host checks at startup and once an hour.
 It archives completed tasks after seven days and unstarted or paused tasks after thirty days without activity.
@@ -5159,6 +5194,8 @@ These are the messages as the code writes them, with `<...>` where your names go
 | `tool <name>: minTier must be one of member, admin, owner; got <value>. Set the lowest tier that may use it.` | Give `minTier`; leaving it out is also a type error in TypeScript |
 | `tool <name>: the description is empty. Tell the model when to call the tool.` | Write the description; the model reads it to decide when to call the tool |
 | `tool <name>: run is missing. Give the function the tool runs.` | Add `run` |
+| `turn.keepPrivate works only in the run of a tool defined with private: true. Set it on the tool, or leave the call out.` | Set `private: true` on the tool |
+| `turn.keepPrivate already named another principal: one call holds one person's data.` | Read one person's data in each call |
 
 ### Clashes
 
@@ -5658,6 +5695,7 @@ Import from the entries listed below; source area files are internal.
 | `TASK_LEDGER` | `pi-roundtable` | value |
 | `taskLedger` | `pi-roundtable` | value |
 | `isLedgerTool` | `pi-roundtable` | value |
+| `isPrivateTool` | `pi-roundtable` | value |
 | `taskConversationOf` | `pi-roundtable` | value |
 | `OpenTaskConversation` | `pi-roundtable` | type |
 | `TaskApprovalLocation` | `pi-roundtable` | type |
@@ -5694,6 +5732,8 @@ Import from the entries listed below; source area files are internal.
 | `ToolTierTable` | `pi-roundtable` | type |
 | `ToolTiers` | `pi-roundtable` | type |
 | `ToolTurn` | `pi-roundtable` | type |
+| `PrivateToolSpec` | `pi-roundtable` | type |
+| `PrivateToolTurn` | `pi-roundtable` | type |
 | `TranscriptEntry` | `pi-roundtable` | type |
 | `TransientTask` | `pi-roundtable` | type |
 | `TurnApproval` | `pi-roundtable` | type |

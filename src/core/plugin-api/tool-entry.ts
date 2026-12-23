@@ -1,7 +1,10 @@
 /** What the main entry publishes of plugins' tools, how they are held and how a host manages that. */
+export { isPrivateTool } from "../domain/private-tools.ts";
 export {
 	definePlugin,
 	defineTool,
+	type PrivateToolSpec,
+	type PrivateToolTurn,
 	type ToolContribution,
 	type ToolOutput,
 	ToolRefusal,

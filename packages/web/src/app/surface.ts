@@ -6,7 +6,7 @@ import {
 	type ChatSurface,
 	type InboundMessage,
 	type InterimPosts,
-	isLedgerTool,
+	isPrivateTool,
 	type OutboundReply,
 	PluginError,
 	type PostAuthor,
@@ -467,7 +467,7 @@ export class AppSurface implements ChatSurface {
 		this.#toolEvent(channel, event);
 		// A custom runtime can supply its own preview. Room focus does not identify the caller.
 		const shown: TurnProgress =
-			event.type === "tool_start" && isLedgerTool(event.tool)
+			event.type === "tool_start" && isPrivateTool(event.tool)
 				? { type: "tool_start", id: event.id, tool: event.tool }
 				: event;
 		// Only the sockets showing the room get its progress, and only those that may have the room.

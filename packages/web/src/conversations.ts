@@ -12,7 +12,7 @@ import { join } from "node:path";
 import {
 	type ChannelKey,
 	type ConversationRecord,
-	isLedgerTool,
+	isPrivateTool,
 	parseChannelKey,
 } from "pi-roundtable";
 import { channelSegment, textOf } from "pi-roundtable/kit";
@@ -128,7 +128,9 @@ interface SessionLine {
 	message?: {
 		role?: unknown;
 		content?: unknown;
+		toolCallId?: unknown;
 		toolName?: unknown;
+		details?: unknown;
 		isError?: unknown;
 	};
 }
@@ -340,10 +342,22 @@ function callPreview(args: unknown): string {
 	}
 }
 
+/** Whether the core sealed what a private tool's call holds; the seal outlives the tool. */
+function isSealed(seal: unknown): boolean {
+	return (
+		typeof seal === "object" &&
+		seal !== null &&
+		"sealed" in seal &&
+		seal.sealed === true
+	);
+}
+
 /** One session line as a transcript entry; undefined for lines the console does not show. */
 function entryOf(
 	line: SessionLine,
 	relayNotes: readonly string[],
+	/** The ids of the calls whose results are sealed. */
+	sealed: ReadonlySet<unknown>,
 ): TranscriptEntry | undefined {
 	const at = typeof line.timestamp === "string" ? line.timestamp : undefined;
 	const base = at ? { at } : {};
@@ -367,7 +381,9 @@ function entryOf(
 			? content.flatMap((part) =>
 					part?.type === "toolCall" &&
 					typeof part.name === "string" &&
-					!isLedgerTool(part.name)
+					!isPrivateTool(part.name) &&
+					!isSealed(part.seal) &&
+					!sealed.has(part.id)
 						? [{ name: part.name, preview: callPreview(part.arguments) }]
 						: [],
 				)
@@ -382,8 +398,11 @@ function entryOf(
 	}
 	if (role === "toolResult") {
 		// A tail read may start after the call, and a failed result may have no owner tag.
-		const { toolName } = line.message;
-		if (typeof toolName === "string" && isLedgerTool(toolName))
+		const { toolName, details } = line.message;
+		if (
+			isSealed(details) ||
+			(typeof toolName === "string" && isPrivateTool(toolName))
+		)
 			return undefined;
 		return {
 			role: "tool",
@@ -410,6 +429,8 @@ export function readTranscript(
 	let budget = MAX_TRANSCRIPT_BYTES;
 	let truncated = false;
 	const chunks: TranscriptEntry[][] = [];
+	// A result follows its call, so the files read before, the newer ones, name it already.
+	const sealed = new Set<unknown>();
 	for (const file of files) {
 		if (budget <= 0) {
 			truncated = true;
@@ -418,20 +439,21 @@ export function readTranscript(
 		const { text, cut, read } = readTail(join(folder, file), budget);
 		budget -= read;
 		if (cut) truncated = true;
-		const entries: TranscriptEntry[] = [];
+		const lines: SessionLine[] = [];
 		for (const raw of text.split("\n")) {
 			if (!raw.trim()) continue;
-			let line: SessionLine;
 			try {
-				line = JSON.parse(raw);
+				lines.push(JSON.parse(raw));
 			} catch {
 				// A line cut off mid-write has no entry.
-				continue;
 			}
-			const entry = entryOf(line, relayNotes);
-			if (entry) entries.push(entry);
 		}
-		chunks.push(entries);
+		for (const { message } of lines)
+			if (message?.toolCallId !== undefined && isSealed(message.details))
+				sealed.add(message.toolCallId);
+		chunks.push(
+			lines.flatMap((line) => entryOf(line, relayNotes, sealed) ?? []),
+		);
 	}
 	const all = chunks.reverse().flat();
 	if (all.length > MAX_ENTRIES) truncated = true;
