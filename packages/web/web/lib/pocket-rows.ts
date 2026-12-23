@@ -110,20 +110,29 @@ function marks(hunks: readonly Slide[]) {
 	return { rows, gaps };
 }
 
+type Marks = ReturnType<typeof marks>;
+
 /** Whether a change can be made: nobody touched its rows, and one side of them still tells the place. */
-function free(
-	{ low, high }: Slide,
-	{ rows, gaps }: ReturnType<typeof marks>,
-	size: number,
-): boolean {
+function free({ low, high }: Slide, { rows, gaps }: Marks, size: number) {
 	for (let at = low; at < high; at += 1) if (rows.has(at)) return false;
 	const [first, last] = low === high ? [low, high] : [low + 1, high - 1];
 	for (let at = first; at <= last; at += 1) if (gaps.has(at)) return false;
-	return (
-		!(low > 0 ? rows.has(low - 1) : gaps.has(0)) ||
-		!(high < size ? rows.has(high) : gaps.has(size))
-	);
+	// Whatever came beyond them, the first row and the last are known by their own words.
+	return low === 0 || high === size || !(rows.has(low - 1) && rows.has(high));
 }
+
+/** The rows that stay while both sides of them changed: another that reads the same may be the one. */
+const loose = (text: Text, { rows, gaps }: Marks): Set<string> =>
+	new Set(
+		raws(text)
+			.filter(
+				(_, at) =>
+					!rows.has(at) &&
+					(rows.has(at - 1) || gaps.has(at)) &&
+					(rows.has(at + 1) || gaps.has(at + 1)),
+			)
+			.map((raw) => saidBy(raw).text),
+	);
 
 const same = (a: Hunk, b: Hunk) =>
 	a.from === b.from &&
@@ -188,15 +197,17 @@ export function turnText(
 	const goals = placesOf(was, its);
 	const over = slides(was, his ?? []);
 	const touched = marks(over);
+	const unsure = loose(was, touched);
 	const others = over.map((hunk) => ({
 		hunk,
 		old: raws(was, hunk.from, hunk.to).map(saidBy),
 		made: hunk.lines.map(saidBy),
 	}));
 
-	/** Whether a row that the person put in or took out may be one that the knight changed. */
+	/** Whether a row the person put in, took out or changed all around may be one the knight changed. */
 	const doubted = (hunk: Hunk): boolean => {
 		const rows = [...raws(was, hunk.from, hunk.to), ...hunk.lines].map(saidBy);
+		if (rows.some(({ text }) => unsure.has(text))) return true;
 		return others.some((other) => {
 			if (same(other.hunk, hunk)) return false;
 			const { old, made } = other;
@@ -220,6 +231,8 @@ export function turnText(
 	}
 	const list = [...items];
 	const torn = new Set<number>();
+	const lost = new Set<string>();
+	const came = new Map<number, string>();
 	let clash = false;
 	// From the last to the first, so that the places of the others stay.
 	let shift = will.rows.length - was.rows.length;
@@ -227,11 +240,13 @@ export function turnText(
 		const { from, to, lines } = hunk;
 		shift -= lines.length - (to - from);
 		const start = from + shift;
+		for (const [n, line] of lines.entries()) came.set(start + n, line);
 		const stands = over.some((one) => same(one, hunk));
 		const can = his && (stands || free(hunk, touched, was.rows.length));
 		if (!can || doubted(hunk)) {
 			clash = true;
 			for (const n of lines.keys()) torn.add(start + n);
+			for (const raw of raws(was, from, to)) lost.add(raw);
 			continue;
 		}
 		if (stands) continue;
@@ -246,6 +261,8 @@ export function turnText(
 		});
 		list.splice(at, to - from, ...made);
 	}
+	// A row that is only to move is in doubt at both its places.
+	for (const [at, raw] of came) if (lost.has(raw)) torn.add(at);
 	if (clash) return { earlier: some(will, torn) };
 
 	const rows = list.map(

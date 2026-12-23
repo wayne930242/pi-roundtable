@@ -19,6 +19,10 @@ test("a line the person put back himself is not put in twice, alone or beside an
 	expect(undo("A|Tea|Tea|B", "A|K|B", "A2|Tea|B")).toEqual({
 		earlier: "Tea|Tea",
 	});
+	// Of two that read the same, the one that stands may be either.
+	expect(undo("Tea|Milk|Tea", "Tea|Milk", "Mine|Milk|Tea")).toEqual({
+		earlier: "Tea",
+	});
 	expect(undo("A|B|C", "A|C", "A|B, later|C")).toEqual({ earlier: "B" });
 	// "Buy two bottles of milk", and the same with "fresh" in it: words without spaces.
 	const milk = "\u8cb7\u5169\u74f6\u725b\u5976";
@@ -43,6 +47,9 @@ test("a line of the knight's that was moved and written on is not taken as gone"
 	expect(undo("A|B|C", "A|---|His|B|C", "A|B|---|C")).toEqual({ earlier: "" });
 	// The knight only moved it, and the person took it out.
 	expect(undo("A|K|B|C", "A|B|C|K", "A|B|C")).toEqual({ earlier: "K" });
+	expect(undo("A|K|B|C", "A|B|C|K", "A|B|C|K, later")).toEqual({
+		earlier: "K",
+	});
 });
 
 test("a tick on an item the knight had reworded is not dropped", () => {

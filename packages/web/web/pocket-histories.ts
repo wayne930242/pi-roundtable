@@ -19,6 +19,8 @@ interface Told {
 interface Right {
 	clash: boolean;
 	texts: Row[][];
+	/** Any order of these rows may come out as well. */
+	order?: boolean;
 }
 
 const EMPTY = "- [ ] ";
@@ -85,6 +87,8 @@ const said = (which: ReadonlySet<number>, ...texts: (readonly Row[])[]) =>
 			.filter(({ id }) => which.has(id))
 			.map(({ text }) => words(text)),
 	);
+
+const sorted = (body: string) => body.split("\n").sort().join("\n");
 
 /** The rows of the goal that are to come to a place, and those they stand between there. */
 function coming({ base, goal }: Told) {
@@ -198,8 +202,9 @@ function cases(told: readonly Told[], text: (rows: string[]) => string) {
 			add(now.rows, right(one, now));
 	for (const { goal } of told) {
 		add(goal.rows, { clash: false, texts: [goal.rows] });
-		for (const { rows } of changes(goal.rows, his))
-			add(rows, { clash: true, texts: [rows] });
+		for (const { rows, moved } of changes(goal.rows, his))
+			// Rows that both moved also read as two moves of the person with the knight's still there.
+			add(rows, { clash: true, texts: [rows], order: !!(goal.moved && moved) });
 	}
 	const written = (rows: readonly Row[]) => text(rows.map((row) => row.text));
 	/** The words of the goal that the knight had changed. */
@@ -215,8 +220,12 @@ function cases(told: readonly Told[], text: (rows: string[]) => string) {
 			elsewhere: !clash,
 			judge({ body, earlier = "" }) {
 				if (body !== undefined)
-					return all.some(({ texts }) =>
-						texts.some((rows) => written(rows) === body),
+					return all.some(({ texts, order }) =>
+						texts.some(
+							(rows) =>
+								written(rows) === body ||
+								(order && sorted(written(rows)) === sorted(body)),
+						),
 					);
 				const offered = earlier.split("\n").filter(Boolean);
 				return (
