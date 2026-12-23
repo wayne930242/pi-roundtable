@@ -15,13 +15,18 @@ import { MEMORY_TIERS, memorySessionTool } from "../core/builtin/stores.ts";
 import type { HeldActionStore } from "../core/contract/runtime.ts";
 import type { ChannelKey } from "../core/domain/conversation.ts";
 import type { TurnConversation } from "../core/domain/ports.ts";
+import type { TurnProgress } from "../core/domain/progress.ts";
 import type { SessionTool } from "../core/domain/sessions.ts";
-import type { Speaker } from "../core/identity/speakers.ts";
+import type { Speaker, Tier } from "../core/identity/speakers.ts";
 import type {
 	Memory,
 	MemoryKind,
 } from "../core/modules/memory/owner-memory-store.ts";
-import { definePlugin, defineTool } from "../core/plugin-api/define.ts";
+import {
+	definePlugin,
+	defineTool,
+	type ToolContribution,
+} from "../core/plugin-api/define.ts";
 import type {
 	MemoryStore,
 	SpeakerMemory,
@@ -182,6 +187,13 @@ export async function isolationHost(
 		/** Receives what a compaction extension, placed through the core's wrapper, would summarize. */
 		compactor?: (summarized: string) => void;
 		provider?: string;
+		/** More tools of the plugin, which every turn selects. */
+		tools?: readonly ToolContribution[];
+		/** More raw session tools, and the tiers of the tools they register, which every turn selects. */
+		sessionTools?: readonly SessionTool[];
+		tiers?: Record<string, Tier>;
+		/** How long a stopped turn may ignore its abort before its session is disposed of. */
+		graceMs?: number;
 	} = {},
 ) {
 	const recorded = options.recorded ?? new Map<ChannelKey, TurnConversation>();
@@ -242,6 +254,9 @@ export async function isolationHost(
 						logger: deps.logger,
 						confirmations: options.held ?? deps.confirmations,
 						toolTiers: deps.toolTiers,
+						...(options.graceMs === undefined
+							? {}
+							: { turnAbortGraceMs: options.graceMs }),
 					}),
 			},
 			setup: () => ({
@@ -257,6 +272,7 @@ export async function isolationHost(
 							return "deployed";
 						},
 					}),
+					...(options.tools ?? []),
 				],
 				personas: [
 					{ kind: "study", prompt: () => "You are a tutor." },
@@ -265,6 +281,7 @@ export async function isolationHost(
 				sessionTools: [
 					memorySessionTool(store, OWNER),
 					...(options.compactor ? [compactorTool(options.compactor)] : []),
+					...(options.sessionTools ?? []),
 					{
 						name: "probe",
 						phase: "tools",
@@ -323,6 +340,7 @@ export async function isolationHost(
 					...MEMORY_TIERS,
 					probe_task: "member",
 					public_wait: "member",
+					...options.tiers,
 				},
 			}),
 		}),
@@ -353,18 +371,21 @@ export async function isolationHost(
 		run: (
 			speaker: Speaker,
 			channel: ChannelKey,
-			options: {
+			turn: {
 				conversation?: TurnConversation;
 				kind?: string;
 				text?: string;
 				/** The turn approves what is held for the conversation. */
 				confirmed?: boolean;
+				/** The turn takes further messages while it runs. */
+				steerable?: boolean;
+				progress?: (event: TurnProgress) => void;
 			} = {},
 		) =>
 			runtime.runTurn({
 				channel,
-				kind: options.kind ?? "study",
-				text: options.text ?? "Hello.",
+				kind: turn.kind ?? "study",
+				text: turn.text ?? "Hello.",
 				speaker,
 				selection: {
 					id: "study",
@@ -375,11 +396,15 @@ export async function isolationHost(
 						"probe_task",
 						"public_wait",
 						"deploy",
+						...(options.tools ?? []).map((tool) => tool.name),
+						...Object.keys(options.tiers ?? {}),
 					],
 					groups: [],
 				},
-				...(options.conversation ? { conversation: options.conversation } : {}),
-				...(options.confirmed ? { confirmed: true } : {}),
+				...(turn.conversation ? { conversation: turn.conversation } : {}),
+				...(turn.confirmed ? { confirmed: true } : {}),
+				...(turn.steerable ? { steerable: true } : {}),
+				...(turn.progress ? { progress: turn.progress } : {}),
 			}),
 		stop: () => harness.stop(),
 	};
