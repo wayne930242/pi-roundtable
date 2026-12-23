@@ -399,6 +399,8 @@ test("the card is written in where it stands, and keeps its field while it finds
 	act.reply = 8;
 	server.change(uuid(1), { body: "Zero\nTwo, and" });
 	await tell(uuid(1));
+	// Its answer is known now, but a field that moves loses its caret in a browser.
+	expect(chat()).toEqual([1, 5, "alone:1", 8]);
 	expect(await field()).toBe(node);
 	expect(document.activeElement).toBe(node);
 	expect(node.value).toBe("Two, and ㄋㄧ");
