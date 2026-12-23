@@ -327,6 +327,29 @@ test("a change below the sixth row is what the card shows, and a tick there is t
 	expect(f.find(".note-after")).toBeNull();
 });
 
+test("what changed shows the box of an item only where the knight ticked it", async () => {
+	server = pocketServer([{ body: "- [ ] Tea\n- [ ] Milk\nEnd" }]);
+	did(
+		2,
+		"edit",
+		uuid(1),
+		{ body: "- [x] Tea\n- [ ] Oat milk\nEnd" },
+		{ reply: 5 },
+	);
+	await boot();
+	await press("See what changed");
+	await f.shown(".note-change");
+	const changes = [...f.page.container.querySelectorAll(".note-change")];
+	expect(changes.map((one) => one.textContent?.includes("Tea"))).toEqual([
+		true,
+		false,
+	]);
+	expect(
+		changes.map((one) => one.querySelectorAll(".note-box[data-done]").length),
+	).toEqual([1, 0]);
+	expect(changes[1]?.querySelector(".note-box")).toBeNull();
+});
+
 // ── Writing in it ──
 
 const compose = (node: HTMLTextAreaElement, type: string) =>

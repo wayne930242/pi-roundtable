@@ -101,7 +101,9 @@ const item = (line = "") => {
 
 /** A paragraph as it was and as it became, in one. */
 function Change({ pair: [from = "", to = ""] }: { pair: Pair }) {
-	const boxed = item(to) ?? item(from);
+	const [was, is] = [item(from), item(to)];
+	// The box is drawn only where it is what changed: the words then read the same.
+	const boxed = was && is && was.done !== is.done ? is : undefined;
 	const words = (line: string) =>
 		item(line) ? line.slice(itemLead(line).length) : line;
 	return (
