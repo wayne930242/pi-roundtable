@@ -1,4 +1,4 @@
-import { bad } from "../app/api-http.ts";
+import { ToolRefusal } from "pi-roundtable";
 import type { Paper, Saved } from "./store.ts";
 
 /** Stands above whatever a tool gives of a note's words. */
@@ -79,11 +79,11 @@ export function readText(note: Paper, from = 1, offset = 0) {
 	const paragraphs = note.body.split("\n");
 	const first = paragraphs[from - 1];
 	if (first === undefined)
-		throw bad(
+		throw new ToolRefusal(
 			`The note has no paragraph ${from}: they are numbered 1 to ${paragraphs.length}.`,
 		);
 	if (!Number.isInteger(offset) || offset < 0)
-		throw bad("offset counts whole characters from 0.");
+		throw new ToolRefusal("offset counts whole characters from 0.");
 	// The paragraph may be shorter by now than when it was read.
 	const begin = edge(first, Math.min(offset, first.length));
 	const lines: string[] = [];
