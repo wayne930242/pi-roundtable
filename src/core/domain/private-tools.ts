@@ -35,17 +35,23 @@ export interface PrivateSeal {
 	privateTo?: string;
 	/** The host's own turns, such as a Webhook post's, may read them too. */
 	host?: true;
+	/** The host's own turns may read them only while this principal is the host's one owner. */
+	soleOwner?: string;
 	sealed: true;
 }
 
 // pi-lens-ignore: no-unknown-parameters — a session's stored JSON; this is where it is read
 export function readSeal(value: unknown): PrivateSeal | undefined {
 	if (typeof value !== "object" || value === null) return undefined;
-	const { sealed, privateTo, host } = value as Record<string, unknown>;
+	const { sealed, privateTo, host, soleOwner } = value as Record<
+		string,
+		unknown
+	>;
 	if (sealed !== true) return undefined;
 	return {
 		...(typeof privateTo === "string" ? { privateTo } : {}),
 		...(host === true ? { host } : {}),
+		...(typeof soleOwner === "string" ? { soleOwner } : {}),
 		sealed: true,
 	};
 }
@@ -57,11 +63,15 @@ export function callSeal(call: object): PrivateSeal | undefined {
 
 /** The seal of what holds the data of both: only who may read each may read it. */
 export function joinedSeal(a: PrivateSeal, b: PrivateSeal): PrivateSeal {
+	const soleOwner = a.soleOwner ?? b.soleOwner;
+	// A host has one owner at a time, so what needs two of them to be the only one is not the host's.
+	const host = a.host && b.host && soleOwner === (b.soleOwner ?? soleOwner);
 	return {
 		...(a.privateTo !== undefined && a.privateTo === b.privateTo
 			? { privateTo: a.privateTo }
 			: {}),
-		...(a.host && b.host ? { host: true } : {}),
+		...(host ? { host } : {}),
+		...(soleOwner === undefined ? {} : { soleOwner }),
 		sealed: true,
 	};
 }

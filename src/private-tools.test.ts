@@ -63,7 +63,11 @@ afterEach(() => {
 
 /** A plugin's private tool that ends as `how` says; `whose` names whose data it reads. */
 function vault(
-	options: { whose?: string; host?: boolean; onRun?: () => void } = {},
+	options: {
+		whose?: string;
+		host?: boolean | "sole-owner";
+		onRun?: () => void;
+	} = {},
 ) {
 	return defineTool({
 		name: "vault_read",
@@ -81,7 +85,7 @@ function vault(
 		hold: ({ how }) => (how === "held" ? `read ${TEXT}` : undefined),
 		run: async ({ how, note }, turn) => {
 			if (options.whose !== undefined)
-				turn.keepPrivate(options.whose, { host: options.host === true });
+				turn.keepPrivate(options.whose, { host: options.host ?? false });
 			options.onRun?.();
 			if (how === "refuse") throw new ToolRefusal(`REFUSED ${note} ${TEXT}`);
 			if (how === "fail") throw new Error(`FAILED ${note} ${TEXT}`);
@@ -587,6 +591,56 @@ describe("the host's own turns", () => {
 			expectShown(only(seen), `Found ${TEXT}`);
 			expect((await h.run(ANN, ROOM, quiz)).ok).toBe(true);
 			for (const sent of asSent(only(seen))) expect(sent).not.toContain(TEXT);
+		} finally {
+			await h.stop();
+		}
+	});
+
+	const lent = { tools: [vault({ whose: OWNER.id, host: "sole-owner" })] };
+
+	test("read what a tool left them for the host's one owner only while there is one", async () => {
+		let owner: string | undefined = OWNER.id;
+		const seen: TranscriptContext[] = [];
+		const h = await host(
+			[reading("answer"), reading("nonsense"), ...looking(seen, 4)],
+			{ ...lent, soleOwner: async () => owner },
+		);
+		try {
+			expect((await h.run(SYSTEM, ROOM)).ok).toBe(true);
+			expectShown(only(seen), TEXT, "Validation");
+			// The call the schema refused was written by a turn that had read the other's result.
+			for (const now of [undefined, ANN.principalId]) {
+				owner = now;
+				expect((await h.run(SYSTEM, ROOM)).ok).toBe(true);
+				expectHidden(only(seen));
+			}
+			const text = JSON.stringify(summaryProjection(orphaned(h)));
+			for (const secret of SECRETS) expect(text).not.toContain(secret);
+			owner = OWNER.id;
+			expect((await h.run(SYSTEM, ROOM)).ok).toBe(true);
+			expectShown(only(seen), TEXT, "Validation");
+		} finally {
+			await h.stop();
+		}
+	});
+
+	test("run on a replayed history left to the host's one owner only while there is one", async () => {
+		let owner: string | undefined = OWNER.id;
+		const h = await host([reading("answer"), ...looking([], 3)], {
+			provider: "claude-bridge",
+			...lent,
+			soleOwner: async () => owner,
+		});
+		const quiz = { kind: "quiz" };
+		try {
+			expect((await h.run(SYSTEM, ROOM, quiz)).ok).toBe(true);
+			owner = undefined;
+			expect((await h.run(SYSTEM, ROOM, quiz)).ok).toBe(false);
+			// The owner whose data it is still works there.
+			expect((await h.run(RILEY, ROOM, quiz)).ok).toBe(true);
+			owner = OWNER.id;
+			expect((await h.run(SYSTEM, ROOM, quiz)).ok).toBe(true);
+			expect(h.pending()).toBe(0);
 		} finally {
 			await h.stop();
 		}

@@ -94,12 +94,14 @@ export function bridgeHistoryHidesMemory(
 /**
  * The core's own check, which public `bridgeHistoryHidesMemory` leaves its attribution knob out
  * of: untagged memory before the first scope record keeps the primary-owner legacy attribution,
- * and SYSTEM counts as primary owner when `primaryOwner` is supplied.
+ * and SYSTEM counts as primary owner when `primaryOwner` is supplied, though it reads what a tool
+ * left to the host of one owner only while `soleOwner` is that owner.
  */
 export function bridgeHistoryHidesMemoryFor(
 	branch: ReturnType<SessionManager["getBranch"]>,
 	reader: string | undefined,
 	primaryOwner?: string,
+	soleOwner?: string,
 ): boolean {
 	const normalized = (who: string | undefined) =>
 		who === SYSTEM_PRINCIPAL && primaryOwner !== undefined ? primaryOwner : who;
@@ -116,6 +118,7 @@ export function bridgeHistoryHidesMemoryFor(
 			shared: true,
 			reader: current,
 			host,
+			soleOwner,
 			legacyOwner: record ? whose : legacy ? primaryOwner : undefined,
 			turnReader: whose,
 			hostOwner: primaryOwner,

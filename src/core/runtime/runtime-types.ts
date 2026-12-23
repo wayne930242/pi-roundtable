@@ -73,6 +73,8 @@ export interface PiAgentRuntimeOptions {
 	conversationOf?: (key: ChannelKey) => Promise<TurnConversation | undefined>;
 	/** A principal's name and pronouns, which a private conversation's tool descriptions use. */
 	principalOf?: (id: string) => Promise<Principal | undefined>;
+	/** The host's one owner as its roles are now, undefined with none or several; never rejects. */
+	soleOwner?: () => Promise<string | undefined>;
 	agentDir: string;
 	/** Shared by the host's sessions, so logins refresh in one place. */
 	modelRuntime: ModelRuntime;

@@ -194,6 +194,8 @@ export async function isolationHost(
 		tiers?: Record<string, Tier>;
 		/** How long a stopped turn may ignore its abort before its session is disposed of. */
 		graceMs?: number;
+		/** The host's one owner, asked as the history is read. */
+		soleOwner?: () => Promise<string | undefined>;
 	} = {},
 ) {
 	const recorded = options.recorded ?? new Map<ChannelKey, TurnConversation>();
@@ -257,6 +259,7 @@ export async function isolationHost(
 						...(options.graceMs === undefined
 							? {}
 							: { turnAbortGraceMs: options.graceMs }),
+						...(options.soleOwner ? { soleOwner: options.soleOwner } : {}),
 					}),
 			},
 			setup: () => ({

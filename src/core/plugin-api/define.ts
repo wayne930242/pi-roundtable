@@ -134,10 +134,15 @@ export interface PrivateToolTurn extends ToolTurn {
 	 * call that fails says so too. Without it the call is private to the speaker. `host: true` lets
 	 * the host's own turns read the result too, such as the turn of a Webhook post, whose speaker is
 	 * `SYSTEM_PRINCIPAL`; without it such a turn does not read even what it called for. Every such
-	 * turn of the conversation then reads it, so set it only where they all serve that principal, as
-	 * on a host with one owner. Throws a PluginError for a second principal.
+	 * turn of the conversation then reads it, so set it only where they all serve that principal.
+	 * `host: "sole-owner"` lets them read it only while that principal is the host's one owner, asked
+	 * anew by each turn: once a second owner is there, no turn of the host reads it. Throws a
+	 * PluginError for a second principal.
 	 */
-	keepPrivate(principalId: string, options?: { host?: boolean }): void;
+	keepPrivate(
+		principalId: string,
+		options?: { host?: boolean | "sole-owner" },
+	): void;
 }
 
 export interface ToolSpec<Schema extends TObject> {

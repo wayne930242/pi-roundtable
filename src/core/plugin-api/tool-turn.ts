@@ -111,6 +111,7 @@ export function privateRun(turn: PrivateToolTurn): () => PrivateSeal {
 	let privateTo = turn.speaker?.principalId;
 	let named = false;
 	let host = false;
+	let soleOwner: string | undefined;
 	turn.keepPrivate = (principalId, options) => {
 		if (typeof principalId !== "string" || principalId === "")
 			throw new PluginError(
@@ -122,11 +123,13 @@ export function privateRun(turn: PrivateToolTurn): () => PrivateSeal {
 			);
 		privateTo = principalId;
 		named = true;
-		host = options?.host === true;
+		soleOwner = options?.host === "sole-owner" ? principalId : undefined;
+		host = options?.host === true || soleOwner !== undefined;
 	};
 	return () => ({
 		...(privateTo === undefined ? {} : { privateTo }),
 		...(host ? { host } : {}),
+		...(soleOwner === undefined ? {} : { soleOwner }),
 		sealed: true,
 	});
 }

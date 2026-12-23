@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { markPrivateTool } from "../../domain/private-tools.ts";
+import {
+	joinedSeal,
+	markPrivateTool,
+	type PrivateSeal,
+} from "../../domain/private-tools.ts";
 import type { Speaker } from "../../identity/speakers.ts";
 import { turnReaders } from "../session-conversation.ts";
 import { confirmedTurnText } from "./held-calls.ts";
@@ -143,7 +147,7 @@ test("a call beside a private one keeps its own result as it was", () => {
 });
 
 test("a call that forwards a result for the host's turns is the host's only while all it holds is", () => {
-	const forwarded = { privateTo: "bo", host: true, sealed: true };
+	const forwarded: PrivateSeal = { privateTo: "bo", host: true, sealed: true };
 	const outer = (inner: object | undefined, drew: boolean) => {
 		const draws = new MemoryDraws();
 		const emit = handlers(draws);
@@ -168,6 +172,19 @@ test("a call that forwards a result for the host's turns is the host's only whil
 	});
 	expect(outer(undefined, true)).toEqual({ details: { sealed: true } });
 	expect(outer(forwarded, false)).toEqual({ details: forwarded });
+	// What is the host's for its one owner alone makes the whole so, and two such owners leave none.
+	const lent = { ...forwarded, soleOwner: "bo" };
+	expect(outer(lent, false)).toEqual({ details: lent });
+	const others = { ...forwarded, soleOwner: "cy" };
+	const both = memoryProjection(
+		[
+			result("diary_read", lent),
+			result("run_script", joinedSeal(lent, others)),
+		],
+		{ shared: true, reader: undefined, host: true, soleOwner: "bo" },
+	);
+	expect(JSON.stringify(both)).toContain("diary_read says");
+	expect(JSON.stringify(both)).not.toContain("run_script says");
 });
 
 test("an unanswered call stays hidden when a later call's result has its id", () => {

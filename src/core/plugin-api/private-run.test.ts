@@ -98,6 +98,19 @@ describe("what a private tool's call records of whose data it holds", () => {
 			host: true,
 			sealed: true,
 		});
+		const lent = await called(
+			(turn) => {
+				turn.keepPrivate("bo", { host: "sole-owner" });
+				return "Dear diary";
+			},
+			{ private: true },
+		);
+		expect(lent.details).toEqual({
+			privateTo: "bo",
+			host: true,
+			soleOwner: "bo",
+			sealed: true,
+		});
 	});
 
 	test("is no one in a turn without a speaker", async () => {

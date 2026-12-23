@@ -418,6 +418,7 @@ export class SessionFactory {
 						readers.memory,
 						state.draws,
 						readers.turn,
+						this.#options.soleOwner,
 					),
 					surfaceFormatting: surfaceFormattingExtension(() =>
 						// A worker writes a report for the turn, not a reply on its surface.

@@ -18,6 +18,7 @@ import { SYSTEM_PRINCIPAL } from "../identity/principal-store.ts";
 import type { RoundtablePlugin } from "../plugin-api/plugin.ts";
 import { guardHidesPrivateExchange } from "./extensions/private-memory.ts";
 import { bridgeHistoryHidesMemoryFor } from "./reader-history.ts";
+import type { PiAgentRuntimeOptions } from "./runtime-types.ts";
 
 /**
  * The Pi provider pi-claude-bridge registers. Its sessions resume the history Claude Code stored
@@ -157,12 +158,18 @@ interface BridgeHistory {
 }
 
 /** Only results recorded before the first 0.9 scope marker inherit legacy owner attribution. */
-function hidesBridgeHistory(history: BridgeHistory, primary: string): boolean {
+async function hidesBridgeHistory(
+	history: BridgeHistory,
+	primary: string,
+	soleOwner: PiAgentRuntimeOptions["soleOwner"],
+): Promise<boolean> {
 	const host = history.reader === SYSTEM_PRINCIPAL;
+	const one = host ? await soleOwner?.() : undefined;
 	const view = {
 		shared: true,
 		reader: host ? primary : history.reader,
 		host,
+		soleOwner: one,
 	};
 	const branch = history.sessionManager?.getBranch();
 	if (!branch)
@@ -171,7 +178,7 @@ function hidesBridgeHistory(history: BridgeHistory, primary: string): boolean {
 			legacyOwner: primary,
 			hostOwner: primary,
 		});
-	return bridgeHistoryHidesMemoryFor(branch, history.reader, primary);
+	return bridgeHistoryHidesMemoryFor(branch, history.reader, primary, one);
 }
 
 /**
@@ -185,6 +192,7 @@ export async function bridgeTurnRefusal(
 		agents?: Pick<AgentSessions, "modelOf"> | undefined;
 		memory?: boolean;
 		owner: { id: string };
+		soleOwner?: PiAgentRuntimeOptions["soleOwner"];
 	},
 	history: BridgeHistory,
 	chosen?: AgentModelSettings,
@@ -196,7 +204,9 @@ export async function bridgeTurnRefusal(
 					chosen?.model ?? options.agents?.modelOf(agent).model ?? "",
 				);
 	if (!model || !onClaudeBridge(model)) return undefined;
-	if (!hidesBridgeHistory(history, options.owner.id)) return undefined;
+	const { owner, soleOwner } = options;
+	if (!(await hidesBridgeHistory(history, owner.id, soleOwner)))
+		return undefined;
 	const why =
 		"this conversation's raw history holds another reader's private memory or a private exchange the current reader may not see";
 	const message = bridgeMemoryError(formatModelRef(model), why).message;

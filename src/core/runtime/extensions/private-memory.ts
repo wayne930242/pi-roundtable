@@ -57,6 +57,11 @@ export interface MemoryView {
 	own?: string;
 	/** Whether the turn is the host's own: it reads the private results a tool marked `host`. */
 	host?: boolean;
+	/**
+	 * The host's one owner, undefined while it has none or several. The host's own turn reads the
+	 * results marked `host: "sole-owner"` only while they are this principal's.
+	 */
+	soleOwner?: string;
 }
 
 interface GuardView extends MemoryView {
@@ -179,12 +184,13 @@ export function hidesPrivateExchange(
 }
 
 /** The view without what only the bridge guard may set. */
-const publicView = ({ shared, reader, own, host }: MemoryView): MemoryView => ({
+const publicView = ({
 	shared,
 	reader,
 	own,
 	host,
-});
+	soleOwner,
+}: MemoryView): MemoryView => ({ shared, reader, own, host, soleOwner });
 
 /**
  * The request's messages as the view allows, or undefined when they need no change. A private
@@ -222,9 +228,26 @@ export function memoryProjection(
 
 type ToolResult = Extract<Messages[number], { role: "toolResult" }>;
 
+/** Whether the message holds something the host's turn reads for the host's one owner alone. */
+function asksSoleOwner(message: Messages[number]): boolean {
+	if (message.role === "toolResult")
+		return readSeal(message.details)?.soleOwner !== undefined;
+	return (
+		message.role === "assistant" &&
+		message.content.some(
+			(part) =>
+				part.type === "toolCall" && callSeal(part)?.soleOwner !== undefined,
+		)
+	);
+}
+
 /** Whether the view may show what a private tool's seal closes. */
 function opens(seal: PrivateSeal, view: GuardView): boolean {
-	if (seal.host && view.host) return true;
+	const lent =
+		seal.soleOwner === undefined || seal.soleOwner === view.soleOwner;
+	if (seal.host && view.host && lent) return true;
+	// A replayed history counts the host's turn as the primary owner, who may be one of several now.
+	if (view.host && view.shared && !lent) return false;
 	const whose =
 		seal.privateTo === SYSTEM_PRINCIPAL
 			? (view.hostOwner ?? seal.privateTo)
@@ -437,21 +460,39 @@ export function privateMemoryExtension(
 	draws: MemoryDraws,
 	/** The running turn as private tools' calls see it; by default its reader's. */
 	turn: () => PrivateTurn = () => readerTurn(reader()),
+	/** The host's one owner as its roles are now, undefined with none or several; never rejects. */
+	soleOwner: () => Promise<string | undefined> = async () => undefined,
 ): ExtensionFactory {
 	return (pi) => {
-		sealPrivateCalls(pi, turn, draws, reader);
+		/** Whose results the last request of a host's turn showed because they are the one owner. */
+		let shownFor: string | undefined;
+		// A call that ends before its tool was written from that request, so it stays as closed.
+		const writing = (): PrivateTurn => {
+			const running = turn();
+			return running.host && shownFor !== undefined
+				? { ...running, seal: { ...running.seal, soleOwner: shownFor } }
+				: running;
+		};
+		sealPrivateCalls(pi, writing, draws, reader);
 		// The compaction extension placed through the core's wrapper got the projection already; Pi's
 		// own summary, which runs when no extension answers, reads it from here.
 		pi.on("session_before_compact", (event) => {
 			privateSummary(event, shared ? undefined : turn().own);
 		});
-		pi.on("context_with_system", (event) => {
+		pi.on("context_with_system", async (event) => {
 			const { own, host } = turn();
+			const memory = reader();
+			// Asked at each request, for the roles may have changed since the result was sealed.
+			shownFor =
+				host && event.messages.some(asksSoleOwner)
+					? await soleOwner()
+					: undefined;
 			const messages = memoryProjection(event.messages, {
 				shared,
-				reader: reader(),
+				reader: memory,
 				own,
 				host,
+				soleOwner: shownFor,
 			});
 			return messages ? { messages } : undefined;
 		});

@@ -43,6 +43,7 @@ import {
 import { PendingConfirmationStore } from "./pending-confirmation-store.ts";
 import { PiAgentRuntime } from "./pi-agent-runtime.ts";
 import type { PiAgentRuntimeOptions } from "./runtime-types.ts";
+import { soleOwner } from "./sole-owner.ts";
 
 const NO_MODES = { yolo: false, longRunning: false } as const;
 
@@ -223,6 +224,7 @@ export function runtimePlugin(
 								: { visibility: "shared" };
 						},
 						principalOf: async (id) => services.find(IDENTITY)?.principal(id),
+						soleOwner: () => soleOwner(services.find(IDENTITY), logger),
 						memory: options.memory === true,
 						// Read at every turn, after every plugin set up; a host without the modes has none on.
 						modes: {
