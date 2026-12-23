@@ -10,6 +10,7 @@ import {
 	pocketServer,
 	uuid,
 } from "./pocket-fixture.ts";
+import { tables } from "./pocket-histories.ts";
 
 let server: PocketServer;
 let fetcher: { mockRestore(): void };
@@ -35,6 +36,10 @@ const N = uuid(1);
 /** A notebook that has read its notes; what is typed in it waits until it is told to go. */
 const open = async (body: string, words: object = {}) => {
 	server = pocketServer([{ body, ...words }]);
+	return another();
+};
+/** Another page of the same login. */
+const another = async (ids = [N]) => {
 	const book = new PocketBook({
 		owner: "owner",
 		storage: deviceStorage(),
@@ -42,7 +47,7 @@ const open = async (body: string, words: object = {}) => {
 		retry: 60_000,
 	});
 	books.push(book);
-	await book.refresh([N]);
+	await book.refresh(ids);
 	return book;
 };
 const read = (book: PocketBook) => book.refresh([N]);
@@ -282,114 +287,119 @@ test("a page opened later finds words that are back already, and an undo of a ti
 	expect(body(list)).toBe("- [ ] Tea");
 });
 
-/** Every single change of some rows: one written anew, put in, taken out or moved. */
-const changesOf = (rows: string[], word: string) => [
-	...rows.map((_, at) => ({ at, to: at, out: rows.with(at, word) })),
-	...[...rows, ""].map((_, at) => ({
-		at,
-		to: at,
-		out: rows.toSpliced(at, 0, word),
-	})),
-	...rows.map((_, at) => ({ at, to: at, out: rows.toSpliced(at, 1) })),
-	...rows.flatMap((row, at) =>
-		rows.flatMap((_, to) =>
-			to === at
-				? []
-				: [{ at, to, out: rows.toSpliced(at, 1).toSpliced(to, 0, row) }],
-		),
-	),
-];
-const placesOf = (rows: string[], row: string) =>
-	rows.flatMap((one, at) => (one === row ? [at] : []));
-const SHAPES = {
-	paragraphs: (rows: string[]) => rows.join("\n\n"),
-	"paragraphs and a last line break": (rows: string[]) =>
-		`${rows.join("\n\n")}\n`,
-	lines: (rows: string[]) => rows.join("\n"),
-};
-/** Rows, and the one the knight puts among them. */
-const NOTES: [string[], string][] = [
-	[["A", "B", "C", "D"], "K"],
-	[["- [ ] Milk", "- [ ] Milk"], "- [ ] Milk"],
-	[["Tea", "Milk", "Tea"], "Tea"],
-];
-
-/** Plays each row a knight can put in a note against each change of the person; what went wrong. */
-async function table(
-	way: "undo" | "redo",
-	fine: (
-		rows: { old: string[]; put: string[]; now: string[] },
-		word: string,
-	) => string[][],
-) {
+/** Plays each change a knight can make of a note against each change of the person; what went wrong. */
+async function table(way: "undo" | "redo") {
 	const wrong: string[] = [];
-	for (const [shape, text] of Object.entries(SHAPES))
-		for (const [old, word] of NOTES)
-			for (let at = 0; at <= old.length; at += 1) {
-				const put = old.toSpliced(at, 0, word);
-				for (const his of changesOf(way === "undo" ? put : old, "Mine")) {
-					const now = text(his.out);
-					const book = await open(text(old));
-					const act = server.knight("edit", N, { body: text(put) });
-					if (way === "redo") act.settled = "undone";
-					if (now !== text(put)) server.change(N, { body: now });
-					await read(book);
-					const { kind } = await (way === "undo" ? undo : redo)(book, [act]);
-					const all = fine({ old, put, now: his.out }, word).map(text);
-					const beside = [
-						...placesOf(put, word),
-						...placesOf(his.out, word),
-					].some(
-						(one) => Math.abs(one - his.at) < 2 || Math.abs(one - his.to) < 2,
-					);
-					const right =
-						kind === "done"
-							? all.includes(body(book) ?? "")
-							: kind === "clash" && beside && body(book) === now;
-					if (!right)
-						wrong.push(
-							`${shape}: ${JSON.stringify([text(old), text(put), now])} ${kind} ${JSON.stringify(body(book))}`,
-						);
-					book.close();
-				}
-			}
+	let played = 0;
+	for (const { before, after, all } of tables(way)) {
+		server = pocketServer(all.map(() => ({ body: before })));
+		const ids = [...server.notes.keys()];
+		const acts = ids.map((id, at) => {
+			const act = server.knight("edit", id, { body: after });
+			if (way === "redo") act.settled = "undone";
+			server.change(id, { body: all[at]?.now });
+			return act;
+		});
+		const book = await another(ids);
+		for (const [at, act] of acts.entries()) {
+			const { kind } = await (way === "undo" ? undo : redo)(book, [act]);
+			const is = book.paper(act.note)?.body ?? "";
+			played += 1;
+			if (!all[at]?.judge(kind, is))
+				wrong.push(
+					JSON.stringify([before, after, all[at]?.now, kind, is]).slice(1, -1),
+				);
+		}
+		book.close();
+	}
+	expect(played).toBeGreaterThan(3000);
 	return wrong;
 }
 
-test("whatever row a knight put in and whatever the person changed, undo takes the row away or says why not", async () => {
-	const wrong = await table("undo", ({ old, now }, word) => {
-		const places = placesOf(now, word);
-		return [
-			...places.map((at) => now.toSpliced(at, 1)),
-			// The person took it away already.
-			...(places.length <= placesOf(old, word).length && !now.includes("Mine")
-				? [now]
-				: []),
-		];
-	});
-	expect(wrong).toEqual([]);
+test("whatever a knight did with a row and whatever the person changed, undo takes it back or says why not", async () => {
+	expect(await table("undo")).toEqual([]);
+}, 60_000);
+
+test("whatever the person changed since the undo, taking it back does the knight's change again or says why not", async () => {
+	expect(await table("redo")).toEqual([]);
+}, 60_000);
+
+test("an undo pressed over words that stand again already puts none of them in twice", async () => {
+	const book = await open("A\nB\nC");
+	const act = server.knight("edit", N, { body: "A\nC" });
+	server.change(N, { body: "A2\nB\nC" });
+	await read(book);
+	expect(await undo(book, [act])).toEqual({ kind: "done" });
+	expect(body(book)).toBe("A2\nB\nC");
+
+	const again = await open("A\nC");
+	const put = server.knight("edit", N, { body: "A\nB\nC" });
+	put.settled = "undone";
+	server.change(N, { body: "A2\nB\nC" });
+	await read(again);
+	expect(await redo(again, [put])).toEqual({ kind: "done" });
+	expect(body(again)).toBe("A2\nB\nC");
+
+	// Of two that he took out, one was written on since it stands again.
+	const two = await open("A\nB\nC\nD");
+	const both = server.knight("edit", N, { body: "A\nD" });
+	server.change(N, { body: "A\nB, later\nC\nD" });
+	await read(two);
+	expect(await undo(two, [both])).toEqual({ kind: "done" });
+	expect(body(two)?.split("\n").sort().join("|")).toBe("A|B|B, later|C|D");
 });
 
-test("whatever the person changed since the undo, taking it back puts the knight's row where it was or says why not", async () => {
-	const wrong = await table("redo", ({ old, put, now }, word) => {
-		// Beside a row that reads the same, nobody can tell which of the two is the knight's.
-		const rows = placesOf(put, word).filter(
-			(at) => `${put.toSpliced(at, 1)}` === `${old}`,
-		);
-		const all = [...now, ""].flatMap((_, to) =>
-			rows.some(
-				(at) =>
-					(to ? now[to - 1] === old[at - 1] : at === 0) || now[to] === old[at],
-			)
-				? [now.toSpliced(to, 0, word)]
-				: [],
-		);
-		// Neither of the rows it stood between is where it was.
-		return all.length
-			? all
-			: [...now, ""].map((_, to) => now.toSpliced(to, 0, word));
+test("of two items that read the same, undo leaves the one whose box the person ticked", async () => {
+	const book = await open("- [ ] Milk");
+	const act = server.knight("edit", N, { body: "- [ ] Milk\n- [ ] Milk" });
+	for (const now of ["- [ ] Milk\n- [x] Milk", "- [x] Milk\n- [ ] Milk"]) {
+		server.change(N, { body: now });
+		await read(book);
+		expect(await undo(book, [act])).toEqual({ kind: "done" });
+		expect(body(book)).toBe("- [x] Milk");
+		await saved(book);
+		await settle(book, [act.id], "undone");
+	}
+});
+
+test("a paragraph the person took out beside the knight's is not one he rewrote", async () => {
+	const book = await open("A\n\nB\n\nC");
+	const act = server.knight("edit", N, { body: "A\n\nB\n\nK\n\nC" });
+	server.change(N, { body: "A\n\nB\n\nK" });
+	await read(book);
+	expect(await undo(book, [act])).toEqual({ kind: "done" });
+	expect(body(book)).toBe("A\n\nB");
+});
+
+test("undo takes no fence or rule of the person's for the knight's, and finds the knight's block where it was moved to", async () => {
+	const block = (word: string) => `\`\`\`\n${word}\n\`\`\``;
+	const book = await open("A\n\nB\n\nC");
+	const act = server.knight("edit", N, {
+		body: `A\n\n${block("his")}\n\nB\n\nC`,
 	});
-	expect(wrong).toEqual([]);
+	const mine = `A\n\nB\n\nC\n\n${block("mine")}`;
+	server.change(N, { body: mine });
+	await read(book);
+	await undo(book, [act]);
+	expect(body(book)).toBe(mine);
+
+	const other = await open("A\n\nB\n\nC");
+	const moved = server.knight("edit", N, {
+		body: `A\n\n${block("his")}\n\nB\n\nC`,
+	});
+	server.change(N, { body: `A\n\nB\n\n${block("his")}\n\nC, later` });
+	await read(other);
+	expect(await undo(other, [moved])).toEqual({ kind: "done" });
+	expect(body(other)).toBe("A\n\nB\n\nC, later");
+});
+
+test("blank lines the knight took out come back, also beside what the person wrote since", async () => {
+	const book = await open("A\n\nB\n\nC\n");
+	const act = server.knight("edit", N, { body: "A\nB\nC" });
+	server.change(N, { body: "A\nB, later\nC\n\nD" });
+	await read(book);
+	expect(await undo(book, [act])).toEqual({ kind: "done" });
+	expect(body(book)).toBe("A\n\nB, later\n\nC\n\nD\n");
 });
 
 test("a box the knight ticked on an item the person has reworded is left alone, and the card says so", async () => {
@@ -402,6 +412,17 @@ test("a box the knight ticked on an item the person has reworded is left alone, 
 		earlier: { body: "- [ ] Tea" },
 	});
 	expect(body(book)).toBe("- [x] Green tea\nEnd");
+
+	// Nor is the rest of what was done with it undone alone.
+	const more = await open("- [ ] Tea\nEnd");
+	const both = server.knight("edit", N, { body: "- [x] Tea\nEnd\nadded" });
+	server.change(N, { body: "- [x] Green tea\nEnd\nadded" });
+	await read(more);
+	expect(await undo(more, [both])).toEqual({
+		kind: "clash",
+		earlier: { body: "- [ ] Tea" },
+	});
+	expect(body(more)).toBe("- [x] Green tea\nEnd\nadded");
 });
 
 test("a note the knight made and went on with comes back with the person's words on it", async () => {
@@ -436,18 +457,6 @@ test("acts are put back in the order they were done in", async () => {
 
 // ── What the page remembers of an undo whose word got lost ──
 
-/** Another page of the same login. */
-const another = async () => {
-	const book = new PocketBook({
-		owner: "owner",
-		storage: deviceStorage(),
-		quiet: 60_000,
-		retry: 60_000,
-	});
-	books.push(book);
-	await read(book);
-	return book;
-};
 const lose = async (book: PocketBook, act: PocketAct) => {
 	server.down = true;
 	await expect(settle(book, [act.id], "undone")).rejects.toThrow();
@@ -485,6 +494,25 @@ test("an undo that another page took back is made again, also before this one ha
 		kind: "done",
 	});
 	expect((await saved(book))?.body).toBe("One\nTwo");
+});
+
+test("an undo that another page took back and wrote on is not taken as done, though the word on it reads as before", async () => {
+	const book = await open("One");
+	const act = server.knight("edit", N, { body: "One\nadded" });
+	act.settled = "kept";
+	await read(book);
+	await undo(book, [act]);
+	await lose(book, act);
+	await saved(book);
+	const other = await another();
+	await undo(other, [act]);
+	await redo(other, [act]);
+	await settle(other, [act.id], "kept");
+	other.edit(N, { body: "One\nadded, and more" });
+	other.flush(N);
+	await saved(other);
+	expect(await undo(book, [act])).toEqual({ kind: "clash", earlier: {} });
+	expect(body(book)).toBe("One\nadded, and more");
 });
 
 test("an undo is made again where the person wrote the knight's line anew", async () => {
