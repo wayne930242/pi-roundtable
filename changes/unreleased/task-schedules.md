@@ -8,4 +8,4 @@ A task's schedule runs only while the task is open, its assignment and agent are
 
 The schedules pane names a task's schedule by the task's title and its agent and links its conversation, and the task's page shows the task's schedules with the next run. The schedule of a finished or reassigned task stays listed there, so you can cancel it.
 
-For plugins: `taskConversationOf(channel)` returns the conversation ID of a task conversation's channel. `ChannelClaim.backgroundRefusal` may return a promise, and a claim that queues its own background turns sets `queuesBackground: true`.
+For plugins: `taskConversationOf` returns the conversation ID of a task conversation's channel. `ChannelClaim.backgroundRefusal` may return a promise, and a claim that queues its own background turns sets `queuesBackground: true`.
