@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { describeDb } from "pi-roundtable/testing";
+import type { PocketActsPage } from "../api-types.ts";
 import { pocketHost } from "../testing/pocket-host.ts";
 import { Notebook } from "./notebook.ts";
 import type { Check } from "./store.ts";
@@ -64,26 +65,92 @@ describeDb("the notebook as the host's own code uses it", () => {
 			["shut", id],
 			["changed", [id], true],
 		]);
-		const { id: _id, ...shown } = by();
 		// Named twice, it is shown once.
-		expect(
-			await notebook.show(scope(), allowed, [loud, id], shown),
-		).toHaveLength(1);
+		expect(await notebook.show(scope(), allowed, [loud, id], by)).toHaveLength(
+			1,
+		);
 	});
 
 	test("what is no id is refused before the database reads it", async () => {
-		const { id: _id, ...shown } = by();
 		const restore = { kind: "restore" } as const;
 		for (const id of ["", "scout", "1; DROP", crypto.randomUUID().slice(1)])
 			for (const call of [
 				() => notebook.read(scope(), allowed, id),
 				() => notebook.save(scope(), allowed, id, restore, by()),
-				() => notebook.show(scope(), allowed, [id], shown),
+				() => notebook.show(scope(), allowed, [id], by),
 			])
 				await expect((async () => call())()).rejects.toMatchObject({
 					status: 400,
 					message: "Expected a UUID.",
 				});
 		expect(told).toEqual([]);
+	});
+
+	async function acts(note: string) {
+		const response = await app.request(`/acts?note=${note}`);
+		expect(response.status).toBe(200);
+		return ((await response.json()) as PocketActsPage).acts;
+	}
+
+	test("an act says what started its turn, and once the turn has ended, which message it ended with", async () => {
+		const [one, two] = [await note("one"), await note("two")];
+		const archive = { kind: "archive" } as const;
+		const due = { ...by(), cause: "schedule", caller: "Morning" } as const;
+		const asked = by();
+		await notebook.save(scope(), allowed, one, archive, due);
+		await notebook.save(scope(), allowed, two, archive, asked);
+		const [first] = await acts(one);
+		expect(first).toMatchObject({ cause: "schedule", caller: "Morning" });
+		expect(first).not.toHaveProperty("reply");
+		expect(await acts(two)).toMatchObject([{ cause: null, caller: null }]);
+
+		told = [];
+		await notebook.ended(scope(), [due.id], 71);
+		expect(told).toEqual([["changed", [one], true]]);
+		expect(await acts(one)).toMatchObject([{ id: due.id, reply: 71 }]);
+		// Another turn's act still waits for its own end, which posts nothing.
+		expect((await acts(two))[0]).not.toHaveProperty("reply");
+		await notebook.ended(scope(), [asked.id], null);
+		expect(await acts(two)).toMatchObject([{ id: asked.id, reply: null }]);
+	});
+
+	test("a turn's end is kept with its owner's acts alone, and with the first word of it", async () => {
+		const id = await note("mine");
+		const act = by();
+		await notebook.save(scope(), allowed, id, { kind: "archive" }, act);
+		told = [];
+		const other = { ...scope(), owner: "pocket-other" };
+		await notebook.ended(other, [act.id], 5);
+		expect((await acts(id))[0]).not.toHaveProperty("reply");
+		await notebook.ended(scope(), [act.id], 6);
+		await notebook.ended(scope(), [act.id], 7);
+		expect(await acts(id)).toMatchObject([{ reply: 6 }]);
+		expect(told).toEqual([["changed", [id], true]]);
+	});
+
+	test("a call that comes again under its own ids changes nothing more", async () => {
+		const made = crypto.randomUUID() as string;
+		const making = by();
+		const create = { kind: "create", fields: { body: "once" } } as const;
+		for (const changed of [true, false])
+			expect(
+				await notebook.save(scope(), allowed, made, create, making),
+			).toMatchObject({ changed, row: { id: made, body: "once" } });
+		const showing = by();
+		for (let time = 0; time < 2; time++)
+			await notebook.show(scope(), allowed, [made], () => showing);
+		expect((await acts(made)).map(({ kind }) => kind)).toEqual([
+			"show",
+			"create",
+		]);
+	});
+
+	test("a save names the fields it changed", async () => {
+		const id = await note("same");
+		const fields = { title: "New", body: "same", pinned: true };
+		const edit = { kind: "edit", version: 1, fields } as const;
+		expect(
+			await notebook.save(scope(), allowed, id, edit, by()),
+		).toMatchObject({ changed: true, fields: ["title", "pinned"] });
 	});
 });

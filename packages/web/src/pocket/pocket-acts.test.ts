@@ -107,13 +107,18 @@ describeDb("what knights do with the notebook", () => {
 		);
 		for (const kind of ["archive", "restore"] as const)
 			await notebook.save(scope, allowed, id, { kind }, by(place));
-		const { id: _id, ...shown } = by(place);
-		expect(await notebook.show(scope, allowed, [id], shown)).toMatchObject([
-			{ id, version: 4 },
-		]);
+		expect(
+			await notebook.show(scope, allowed, [id], () => by(place)),
+		).toMatchObject([{ id, version: 4 }]);
 
 		const listed = await it.acts(`place=${place}`);
-		const common = { note: id, agent: "scout", place, settled: null };
+		const common = {
+			note: id,
+			agent: "scout",
+			cause: null,
+			place,
+			settled: null,
+		};
 		const act = (kind: string, from: number, to: number, more = {}) => ({
 			...common,
 			kind,
@@ -160,8 +165,7 @@ describeDb("what knights do with the notebook", () => {
 		expect(note.changedBy).toBe("scout");
 		expect((await type(note, { title: "T" })).status).toBe(200);
 		expect(await it.actsOf(id)).toHaveLength(1);
-		const { id: _id, ...shown } = by();
-		await it.notebook.show(it.scope, allowed, [id], shown);
+		await it.notebook.show(it.scope, allowed, [id], () => by());
 		expect(await it.now(id)).toMatchObject({ version: 6, changedBy: null });
 	});
 
@@ -187,10 +191,9 @@ describeDb("what knights do with the notebook", () => {
 			await expect(
 				notebook.save(scope, refuse, note, command, by()),
 			).rejects.toThrow("stopped");
-		const { id: _id, ...shown } = by();
-		await expect(notebook.show(scope, refuse, [id], shown)).rejects.toThrow(
-			"stopped",
-		);
+		await expect(
+			notebook.show(scope, refuse, [id], () => by()),
+		).rejects.toThrow("stopped");
 		expect(seen).toEqual([1, 1, 1, 1]);
 		// The act cannot be written, for another note has it: then neither is the change.
 		const act = by();
@@ -407,7 +410,6 @@ describeDb("what knights do with the notebook", () => {
 		const other = deskOf(app, "other");
 		const nobody = crypto.randomUUID();
 		const { notebook, scope } = other;
-		const { id: _id, ...shown } = by(place);
 		for (const note of [id, nobody]) {
 			const none = { status: 404 };
 			await expect(other.revise(note, { append: "x" })).rejects.toMatchObject(
@@ -422,7 +424,7 @@ describeDb("what knights do with the notebook", () => {
 			);
 			const mine = await other.note("mine");
 			await expect(
-				notebook.show(scope, allowed, [mine, note], shown),
+				notebook.show(scope, allowed, [mine, note], () => by(place)),
 			).rejects.toMatchObject(none);
 			expect(await other.actsOf(mine)).toEqual([]);
 			expect(await other.page(`note=${note}`)).toEqual({
