@@ -51,6 +51,7 @@ export function useTaskTalk(
 	grant: TaskGrant,
 	cause: object,
 	session: TaskSessionView | undefined,
+	ended?: (began: number) => void,
 ): TaskTalk {
 	const board = useWorkVisit()?.memory.board;
 	const kept = useRef(new Map<string, Held>());
@@ -184,7 +185,7 @@ export function useTaskTalk(
 	const reject = useCallback(() => {
 		if (target) invalidateRequest(grant, target);
 	}, [grant, target]);
-	const failed = useRead(grant, cause, load, receive, reject);
+	const failed = useRead(grant, cause, load, receive, reject, ended);
 	const closed = useKnownClosing(board, session, grant.connects);
 	const reading = useRef(new Set<string>());
 	const older = useCallback(async () => {

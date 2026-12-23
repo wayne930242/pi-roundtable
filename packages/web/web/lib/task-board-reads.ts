@@ -312,11 +312,14 @@ export function useTaskBook(
 	const standingOverview =
 		!talk && !!(overview && book?.standing && task?.standing);
 	const chat = standingOverview || (steady && !campaign) ? undefined : session;
-	const forward = useHistory(grant, cause, chat);
+	// Only one of the two reads.
+	const [read, setRead] = useState(Number.NEGATIVE_INFINITY);
+	const forward = useHistory(grant, cause, chat, setRead);
 	const said = useTaskTalk(
 		grant,
 		cause,
 		talk ? (session ?? present) : undefined,
+		setRead,
 	);
 	const history = talk ? said.history : forward;
 	// A scheduled campaign can own a conversation before the first manual start.
@@ -342,6 +345,8 @@ export function useTaskBook(
 		standingOverview,
 		draftOverview,
 		history,
+		/** When the last reading of the open conversation began, also one that failed. */
+		read,
 		glance,
 		/** The conversation that is open, before the task itself is read too. */
 		present,

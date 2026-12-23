@@ -8,7 +8,7 @@ import {
 import type { useBoard } from "../lib/board-state.ts";
 import { useConfig } from "../lib/config.ts";
 import { translate as t } from "../lib/messages.ts";
-import { useTaskNotes } from "../lib/note-live.ts";
+import { useHeard, useTaskNotes } from "../lib/note-live.ts";
 import type { PageState } from "../lib/page-state.ts";
 import { requiresWorkStart, targetKey, targetOf } from "../lib/task-view.ts";
 import type { TaskMessage } from "../lib/task-workspace.ts";
@@ -77,15 +77,7 @@ function Conversation({ board, state, draft, raw, goOn }: TalkProps) {
 		said?.messages[0]?.from !== "handoff"
 			? task.work.initial.document
 			: undefined;
-	// A run that had nothing to say leaves an empty answer in the history, which is none here.
-	const heard = useMemo(
-		() =>
-			said?.messages.filter(
-				({ from, text, files }) =>
-					from !== "knight" || text.trim() || files?.length,
-			),
-		[said?.messages],
-	);
+	const heard = useHeard(said?.messages);
 	const messages = heard ?? NONE;
 	const agent = chat?.agent;
 	// Every read brings the agent as a new object, and only its name and its face are drawn.
@@ -171,7 +163,8 @@ function Conversation({ board, state, draft, raw, goOn }: TalkProps) {
 	const notes = useTaskNotes(
 		chat?.conversationId,
 		heard,
-		{ more: !!talk?.earlier, typing: running || !sure },
+		{ more: !!talk?.earlier, typing: running || !sure, read: data.read },
+		data.refresh,
 		timeZone,
 	);
 	const rows = useMemo(() => notes?.among(all) ?? all, [notes, all]);

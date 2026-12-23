@@ -11,11 +11,13 @@ import { isStartOver } from "../../src/api-types.ts";
 import type { Turn } from "../components/turns.tsx";
 import type { PrimaryItem } from "./approval-timeline.ts";
 import { dayKey } from "./format.ts";
-import type { Shown } from "./note-desk.ts";
+import type { Said, Shown } from "./note-desk.ts";
+import type { TaskRead } from "./note-ends.ts";
 import { useInView } from "./pane.ts";
-import type { NoteSet, Talk, TaskSaid } from "./pocket-acts.ts";
+import type { NoteSet, TaskSaid } from "./pocket-acts.ts";
 import { PocketContext } from "./pocket-live.ts";
 import type { RoomState } from "./rooms.ts";
+import type { TaskMessage } from "./task-workspace.ts";
 
 // The way from a conversation to the cards of the notes in it. Without a notebook nothing of them
 // is loaded or asked for.
@@ -43,6 +45,7 @@ export interface TaskNotes extends Pick<Drawn, "shown"> {
 }
 
 const never = () => () => undefined;
+const nothing = () => undefined;
 
 /** The place that stands for the acts without one (`actsQuery`). */
 const ELSEWHERE = "main";
@@ -71,6 +74,7 @@ export function useNotes(
 				}
 			: undefined,
 		first && (room?.more || isStartOver(first)) ? first.at : undefined,
+		nothing,
 		timeZone,
 	);
 	return useMemo(
@@ -84,18 +88,37 @@ export function useNotes(
 	);
 }
 
-/** The same in a task's conversation; `messages` are none until they were read. */
+/** What was said in a task's conversation: the empty answer that a run with nothing to say leaves is none. */
+export function useHeard(
+	messages: readonly TaskMessage[] | undefined,
+): TaskMessage[] | undefined {
+	return useMemo(
+		() =>
+			messages?.filter(
+				({ from, text, files }) =>
+					from !== "knight" || text.trim() || files?.length,
+			),
+		[messages],
+	);
+}
+
+/**
+ * What they did in a task's conversation; `messages` are none until they were read, and `reread` has
+ * them read again.
+ */
 export function useTaskNotes(
 	conversation: string | undefined,
 	messages: readonly TaskSaid[] | undefined,
-	{ more, typing }: { more: boolean; typing: boolean },
+	{ more, typing, read }: Pick<TaskRead, "more" | "typing" | "read">,
+	reread: () => void,
 	timeZone: string,
 ): TaskNotes | undefined {
 	const found = useDrawn(
 		conversation === undefined ? undefined : `agenttask:${conversation}`,
 		false,
-		messages && { task: true, messages, more, typing },
+		messages && { task: true, messages, more, typing, read },
 		more ? messages?.[0]?.at : undefined,
+		reread,
 		timeZone,
 	);
 	return useMemo(
@@ -125,8 +148,9 @@ export function useTaskNotes(
 function useDrawn(
 	key: string | undefined,
 	elsewhere: boolean,
-	talk: Talk | undefined,
+	talk: Said | undefined,
 	since: string | undefined,
+	reread: () => void,
 	timeZone: string,
 ): Drawn | undefined {
 	const book = useContext(PocketContext);
@@ -172,7 +196,7 @@ function useDrawn(
 		kit && desk && talk
 			? desk.show(talk, dayKey(new Date().toISOString(), timeZone))
 			: undefined;
-	useEffect(() => desk?.fetch());
+	useEffect(() => desk?.fetch(reread));
 	useInView(
 		() => {
 			desk?.returned();

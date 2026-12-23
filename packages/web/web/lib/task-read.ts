@@ -8,6 +8,8 @@ export function useRead<T>(
 	load: ((signal: AbortSignal) => Promise<T>) | undefined,
 	accept: (value: T) => void,
 	reject?: () => void,
+	/** Told when a reading that is over began, by `performance.now()`, whether it came or failed. */
+	ended?: (began: number) => void,
 ) {
 	const [error, setError] = useState(false);
 	const invalidate = useRef<() => void>(undefined);
@@ -28,6 +30,7 @@ export function useRead<T>(
 			pending = true;
 			do {
 				queued = false;
+				const began = performance.now();
 				try {
 					const value = await load(controller.signal);
 					if (!live()) return;
@@ -38,6 +41,7 @@ export function useRead<T>(
 					reject?.();
 					setError(true);
 				}
+				ended?.(began);
 			} while (queued);
 			pending = false;
 		};
@@ -46,10 +50,10 @@ export function useRead<T>(
 			invalidate.current = undefined;
 			controller.abort();
 		};
-	}, [grant, load, accept, reject]);
+	}, [grant, load, accept, reject, ended]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: start on a new resource and notify on every invalidation
 	useEffect(() => {
 		invalidate.current?.();
-	}, [grant, load, accept, reject, cause]);
+	}, [grant, load, accept, reject, ended, cause]);
 	return error;
 }

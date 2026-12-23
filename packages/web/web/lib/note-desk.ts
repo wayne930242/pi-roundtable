@@ -1,5 +1,6 @@
 import type { PocketAct, PocketActsPage } from "../../src/api-types.ts";
 import { ActDesk, type Loaded } from "./note-acts.ts";
+import { type TaskRead, TurnEnds } from "./note-ends.ts";
 import { MOST, paperRows } from "./note-rows.ts";
 import {
 	didOf,
@@ -8,8 +9,8 @@ import {
 	type NoteDeed,
 	type NoteSet,
 	noteSets,
+	type RoomTalk,
 	type Stand,
-	type Talk,
 } from "./pocket-acts.ts";
 import type { PocketBook } from "./pocket-book.ts";
 import type { Paper } from "./pocket-paper.ts";
@@ -23,6 +24,10 @@ const PAGE = 100;
 
 /** Where the caret goes in a card that is opened to be written in. */
 export type Spot = { title: number } | Caret;
+
+/** What the page knows of the conversation. */
+export type Said = RoomTalk | TaskRead;
+const readOf = (talk: Said) => (talk.task ? talk.read : undefined);
 
 export interface Editing {
 	card: string;
@@ -58,8 +63,9 @@ export class NoteDesk extends ActDesk {
 	/** The papers the cards were drawn with. */
 	#papers = new Map<string, Paper | undefined>();
 	#wanted: { notes: string[]; changes: string[] } = { notes: [], changes: [] };
-	#shown: { talk: Talk; day: string; revision: number; now: Shown } | undefined;
+	#shown: { talk: Said; day: string; revision: number; now: Shown } | undefined;
 	editing: Editing | undefined;
+	readonly #ends = new TurnEnds();
 	/** How many sheets are on the page. */
 	#sheets = 0;
 	/** The turns that were drawn: they never wait again. */
@@ -120,7 +126,7 @@ export class NoteDesk extends ActDesk {
 	}
 
 	/** The cards that stand in the conversation now. A turn waits until all of it can be drawn. */
-	show(talk: Talk, day: string): Shown {
+	show(talk: Said, day: string): Shown {
 		const { revision } = this;
 		const old = this.#shown;
 		if (
@@ -128,15 +134,19 @@ export class NoteDesk extends ActDesk {
 			old.day === day &&
 			old.talk.messages === talk.messages &&
 			old.talk.more === talk.more &&
-			old.talk.typing === talk.typing
+			old.talk.typing === talk.typing &&
+			readOf(old.talk) === readOf(talk)
 		)
 			return old.now;
 		this.#wanted = { notes: [], changes: [] };
 		this.#papers = new Map();
 		const { editing } = this;
+		const { ended } = this.#ends;
+		if (talk.task) this.#ends.look(this.acts.values(), talk);
+		const said = talk.task ? { ...talk, ended } : talk;
 		const written = ({ cards }: NoteSet) =>
 			cards.some((deed) => cardOf(deed) === editing?.card);
-		const turns = noteSets([...this.acts.values()], talk, editing?.held)
+		const turns = noteSets([...this.acts.values()], said, editing?.held)
 			.map((turn) =>
 				editing && written(turn) ? { ...turn, key: editing.turn } : turn,
 			)
@@ -183,8 +193,9 @@ export class NoteDesk extends ActDesk {
 			: [];
 	}
 
-	/** Asks for what the cards wait for; called after they were drawn. */
-	fetch(): void {
+	/** Asks for what the cards wait for, the messages by `reread`; called after they were drawn. */
+	fetch(reread: () => void): void {
+		if (this.#ends.due()) reread();
 		const notes = this.#wanted.notes.filter((id) => !this.#notes.has(id));
 		if (notes.length) {
 			for (const id of notes) this.#notes.set(id, "asked");

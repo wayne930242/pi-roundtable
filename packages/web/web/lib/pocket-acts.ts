@@ -46,9 +46,13 @@ interface Said<Message> {
 	typing: boolean;
 }
 export type TaskSaid = Pick<TaskMessage, "id" | "from" | "at" | "turnId">;
-export type Talk =
-	| (Said<RoomMessage> & { task?: undefined })
-	| (Said<TaskSaid> & { task: true });
+export type RoomTalk = Said<RoomMessage> & { task?: undefined };
+export interface TaskTalk extends Omit<Said<TaskSaid>, "typing"> {
+	task: true;
+	/** The acts whose turn is over and has its answer among the messages, or none. */
+	ended: ReadonlySet<string>;
+}
+export type Talk = RoomTalk | TaskTalk;
 
 export type Stand = Pick<NoteSet, "after" | "alone">;
 
@@ -87,22 +91,29 @@ export function standOf(act: PocketAct, talk: Talk): Stand | undefined {
 }
 
 /** Where an act stands in a task's conversation, whose messages say which turn they are of. */
-function standInTask(
-	{ turnId, reply, at }: PocketAct,
-	{ messages, more, typing }: Said<TaskSaid>,
-): Stand | undefined {
+function standInTask(act: PocketAct, talk: TaskTalk): Stand | undefined {
+	const { turnId, at } = act;
+	const { messages, more } = talk;
 	const own = messages.filter((one) => turnId && one.turnId === turnId);
 	const answer = own.findLast(({ from }) => from === "knight");
 	if (answer) return { after: answer.id, alone: false };
 	const [first] = messages;
 	if (more && !own.length && (!first?.at || time(at) < time(first.at)))
 		return undefined;
-	// Only the last turn can be the one that runs, and its answer is still to come.
-	const passed = messages.some(
-		(one) => one.turnId !== turnId && one.at && time(one.at) > time(at),
+	return waitsForAnswer(act, talk) ? undefined : { after: 0, alone: true };
+}
+
+/** Whether an answer of the act's turn may still come: only of the last turn, for one follows the other. */
+export function waitsForAnswer(
+	{ id, turnId, reply, at }: PocketAct,
+	{ messages, ended }: Pick<TaskTalk, "messages" | "ended">,
+): boolean {
+	if (reply !== undefined || ended.has(id)) return false;
+	return !messages.some((one) =>
+		one.turnId === turnId
+			? one.from === "knight"
+			: one.at && time(one.at) > time(at),
 	);
-	if (reply === undefined && typing && !passed) return undefined;
-	return { after: 0, alone: true };
 }
 
 /**

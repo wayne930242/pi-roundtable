@@ -27,6 +27,7 @@ export function useHistory(
 	grant: TaskGrant,
 	cause: object,
 	session: TaskSessionView | undefined,
+	ended?: (began: number) => void,
 ) {
 	const board = useWorkVisit()?.memory.board;
 	const [history, setHistory] = useState<LoadedHistory>();
@@ -117,7 +118,7 @@ export function useHistory(
 				agent,
 			});
 	}, [grant, conversationId, taskId, assignmentVersion, agent]);
-	const error = useRead(grant, cause, load, receive, reject);
+	const error = useRead(grant, cause, load, receive, reject, ended);
 	const closed = useKnownClosing(board, session, grant.connects);
 	if (!session) return;
 	if (error || board?.unavailable.has(targetKey(session)))
