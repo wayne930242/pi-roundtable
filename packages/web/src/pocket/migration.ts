@@ -77,13 +77,17 @@ export const pocketActsMigration: Migration = {
 			note_id uuid NOT NULL,
 			kind text NOT NULL CHECK (kind IN ('create','edit','archive','restore','show')),
 			agent text NOT NULL,
-			caller text, -- what started a turn that no person did
+			cause text CHECK (cause IN ('schedule','hook','report')), -- what started a turn that no person did
+			caller text, -- its name
 			place text, -- the conversation of the turn, where the web shows it
 			at timestamptz NOT NULL DEFAULT clock_timestamp(),
 			from_version integer NOT NULL, to_version integer NOT NULL,
 			before jsonb, after jsonb, -- the fields an edit changed, and only those
 			settled text CHECK (settled IN ('kept','undone')),
+			ended boolean NOT NULL DEFAULT false, -- the turn has ended, and reply says how
+			reply bigint, -- the room message it ended with; null when it posted nothing
 			PRIMARY KEY (team_id, owner_id, id),
+			CHECK (ended OR reply IS NULL),
 			CHECK (num_nonnulls(before, after) = CASE kind WHEN 'edit' THEN 2 ELSE 0 END),
 			FOREIGN KEY (team_id, owner_id, note_id) REFERENCES web_pocket_notes (team_id, owner_id, id)
 				DEFERRABLE INITIALLY DEFERRED

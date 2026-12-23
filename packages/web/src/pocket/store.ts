@@ -41,8 +41,10 @@ export interface Saved {
 	reworded: boolean;
 	/** It was refused, for the note is another by now. */
 	stale: boolean;
+	/** The words it changed of a note that was there. */
+	fields: (keyof Fields)[];
 }
-const UNCHANGED = { changed: false, reworded: false, stale: false };
+const UNCHANGED = { changed: false, reworded: false, stale: false, fields: [] };
 export class DuplicateRequest extends Error {}
 
 export type Check = (tx: TransactionSQL) => Promise<void>;
@@ -180,8 +182,8 @@ export class PocketStore {
 			fields = await this.#fields(tx, id, command, old);
 			if (!fields) return { ...UNCHANGED, stale: true };
 		}
-		const { count, before, after } = changeOf(old, fields);
-		if (command.kind === "revise" && !count) return UNCHANGED;
+		const { fields: named, before, after } = changeOf(old, fields);
+		if (command.kind === "revise" && !named.length) return UNCHANGED;
 		const { title, body, color, pinned } = { ...old, ...after };
 		await tx`UPDATE web_pocket_notes SET version=version+1, updated_at=clock_timestamp(),
 			title=${title}, body=${body}, title_key=${titleKey({ title, body })}, color=${color}, pinned=${pinned},
@@ -201,6 +203,7 @@ export class PocketStore {
 			changed: true,
 			reworded: title !== old.title || body !== old.body,
 			stale: false,
+			fields: named,
 		};
 	}
 
@@ -225,19 +228,23 @@ export class PocketStore {
 		return body === undefined ? undefined : bodyField(body);
 	}
 
-	/** Puts notes before the person: an act for each, and no change. */
-	async show(ids: readonly string[], by: Omit<Act, "id">): Promise<Paper[]> {
+	/** Puts notes before the person: an act for each, as `by` names it, and no change. */
+	async show(
+		ids: readonly string[],
+		by: (note: string) => Act,
+	): Promise<Paper[]> {
 		return this.sql.begin(async (tx) => {
 			const rows: Paper[] = [];
 			for (const id of new Set(ids)) {
 				const row = await this.get(id, tx);
-				const act = { ...by, id: crypto.randomUUID() };
-				await recordAct(tx, this.scope, act, {
-					kind: "show",
-					note: id,
-					fromVersion: row.version,
-					toVersion: row.version,
-				});
+				const act = by(id);
+				if (!(await isMade(tx, this.scope, act, id)))
+					await recordAct(tx, this.scope, act, {
+						kind: "show",
+						note: id,
+						fromVersion: row.version,
+						toVersion: row.version,
+					});
 				rows.push(row);
 			}
 			await this.check(tx);

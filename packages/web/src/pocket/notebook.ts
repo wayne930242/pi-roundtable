@@ -1,5 +1,5 @@
 import type { SQL } from "bun";
-import type { Act } from "./acts.ts";
+import { type Act, endActs } from "./acts.ts";
 import { type PageAsked, type Save, uuid } from "./input.ts";
 import type { KnightReader } from "./reader.ts";
 import { type Check, PocketStore, type Saved, type Scope } from "./store.ts";
@@ -58,12 +58,12 @@ export class Notebook {
 		return saved;
 	}
 
-	/** Puts notes before the person, all of them or none. */
+	/** Puts notes before the person, all of them or none; `by` gives the act for each. */
 	async show(
 		scope: Scope,
 		check: Check,
 		ids: readonly string[],
-		by: Omit<Act, "id">,
+		by: (note: string) => Act,
 	) {
 		const rows = await new PocketStore(this.sql, scope, check).show(
 			ids.map(uuid),
@@ -75,5 +75,11 @@ export class Notebook {
 			true,
 		);
 		return rows;
+	}
+
+	/** Keeps that the turn of these acts has ended, and with which room message, null for none; tells the open pages. */
+	async ended(scope: Scope, acts: readonly string[], reply: number | null) {
+		const notes = await endActs(this.sql, scope, acts, reply);
+		if (notes.length) this.sync.changed(scope, notes, true);
 	}
 }
