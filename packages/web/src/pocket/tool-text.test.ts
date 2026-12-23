@@ -52,7 +52,11 @@ function bodyIn(answers: string[]) {
 }
 
 test("a note reads as its numbered paragraphs, under the line that calls it data", () => {
-	const note = paper({ title: "Shopping", body: "milk\n\nbread", pinned: true });
+	const note = paper({
+		title: "Shopping",
+		body: "milk\n\nbread",
+		pinned: true,
+	});
 	expect(readText(note)).toBe(
 		[
 			`${note.id}, version 3, pinned, edited 2026-05-02 09:30 UTC, 11 characters`,
