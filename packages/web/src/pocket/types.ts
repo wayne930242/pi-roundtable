@@ -52,14 +52,21 @@ export interface PocketAct {
 	fields: (keyof PocketWords)[];
 	/** The knight's name. */
 	agent: string;
-	/** What started the turn when no person did, such as a webhook's name. */
+	/** What started the turn when no person did: a schedule's title, or a webhook's or report's name. */
 	caller: string | null;
+	/** What `caller` names; null when a person's message started the turn. */
+	cause?: "schedule" | "hook" | "report" | null;
 	/** Where the turn ran: a web room's key, or `agenttask:` and a task's conversation. Null when the web shows no such place, as for a turn on Discord. */
 	place: string | null;
 	at: string;
 	/** The note's versions before and after it: 0 before a `create`, and twice the same for a `show`. */
 	fromVersion: number;
 	toVersion: number;
+	/**
+	 * The id of the room message the act's turn ended with; null when the turn ended and posted
+	 * nothing. Absent while the turn runs, and where it is not known.
+	 */
+	reply?: number | null;
 	settled: PocketSettleInput["as"];
 }
 
