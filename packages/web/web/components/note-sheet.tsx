@@ -18,6 +18,7 @@ export function NoteSheet({ desk, deed }: { desk: NoteDesk; deed: NoteDeed }) {
 	const { note } = deed;
 	const root = useRef<HTMLDivElement>(null);
 	const writer = useRef<BodyHandle>(undefined);
+	useLayoutEffect(() => desk.sheet(), [desk]);
 	useLayoutEffect(() => {
 		const spot = desk.editing?.spot;
 		if (!spot) writer.current?.focusEnd();

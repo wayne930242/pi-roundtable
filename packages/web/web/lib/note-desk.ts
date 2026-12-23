@@ -23,7 +23,7 @@ import {
 import type { PocketBook } from "./pocket-book.ts";
 import type { Paper } from "./pocket-paper.ts";
 import type { Caret } from "./pocket-text.ts";
-import { changeOf, type Earlier, settle } from "./pocket-undo.ts";
+import { changeOf, type Earlier, heard, settle } from "./pocket-undo.ts";
 
 // What knights did with the notes, for one conversation: it reads the acts and the notes they are
 // of, says which cards can be drawn, and keeps how each stands on this page. A login has a notebook
@@ -58,6 +58,8 @@ export type Spot = { title: number } | Caret;
 export interface Editing {
 	card: string;
 	note: string;
+	/** The key of its turn, kept when an earlier act of the turn becomes known: another would draw the field anew. */
+	turn: string;
 	spot: Spot | undefined;
 	/** Its turn was a pile, and stays one or none while the field is open. */
 	piled: boolean;
@@ -95,6 +97,8 @@ export class NoteDesk {
 	#wanted: { notes: string[]; changes: string[] } = { notes: [], changes: [] };
 	#shown: { talk: Talk; day: string; revision: number; now: Shown } | undefined;
 	editing: Editing | undefined;
+	/** How many sheets are on the page. */
+	#sheets = 0;
 	/** The turns that were drawn: they never wait again. */
 	readonly #drawn = new Set<string>();
 	#moves = 0;
@@ -209,6 +213,7 @@ export class NoteDesk {
 			this.#covered = next ? last : Number.NEGATIVE_INFINITY;
 			this.#began ??= Date.parse(acts[0]?.at ?? "") || 0;
 			this.#acts = new Map(acts.map((act) => [act.id, act]));
+			heard(this.book, acts);
 			this.#changed();
 		}
 	}
@@ -233,7 +238,13 @@ export class NoteDesk {
 			return old.now;
 		this.#wanted = { notes: [], changes: [] };
 		this.#papers = new Map();
-		const turns = noteSets([...this.#acts.values()], talk, this.editing?.held)
+		const { editing } = this;
+		const written = ({ cards }: NoteSet) =>
+			cards.some((deed) => cardOf(deed) === editing?.card);
+		const turns = noteSets([...this.#acts.values()], talk, editing?.held)
+			.map((turn) =>
+				editing && written(turn) ? { ...turn, key: editing.turn } : turn,
+			)
 			.filter((turn) => this.#ready(turn))
 			.map((turn) => ({
 				...turn,
@@ -392,6 +403,7 @@ export class NoteDesk {
 		this.editing = {
 			card: cardOf(deed),
 			note: deed.note,
+			turn: turn.key,
 			spot,
 			piled,
 			held: new Map(
@@ -410,6 +422,21 @@ export class NoteDesk {
 		this.book.flush(editing.note);
 		this.set(editing.card, {}, to);
 	}
+
+	/**
+	 * A sheet is on the page until the function it returns is called. One that leaves with its message
+	 * is closed for good: it would open again by itself, under a person who writes elsewhere by then.
+	 */
+	readonly sheet = (): (() => void) => {
+		this.#sheets += 1;
+		return () => {
+			this.#sheets -= 1;
+			// The same drawing may put it back.
+			queueMicrotask(() => {
+				if (!this.#sheets) this.done();
+			});
+		};
+	};
 
 	/** Keeps the person's word on some acts: at once here, and taken back when it cannot be kept. */
 	async settle(ids: string[], as: PocketSettleInput["as"]): Promise<void> {

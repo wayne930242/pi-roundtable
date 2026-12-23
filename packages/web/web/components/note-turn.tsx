@@ -155,7 +155,9 @@ function Pile({
 						type="button"
 						className="note-pile"
 						aria-expanded={list}
-						onClick={() => desk.set(pile, { open: true, list: !list })}
+						onClick={() =>
+							desk.set(pile, { open: true, list: !list }, ".note-pile")
+						}
 					>
 						<span className="note-fan" aria-hidden="true">
 							{cards.slice(0, APART).map(({ note }) => (
