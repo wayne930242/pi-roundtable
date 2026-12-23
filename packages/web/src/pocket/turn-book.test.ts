@@ -188,7 +188,7 @@ describeDb("whose notebook a turn reaches, and what it leaves there", () => {
 		for (const act of others) expect(act).not.toHaveProperty("reply");
 	});
 
-	test("the host's own turn reaches its one owner's notebook, and marks what it reads for the host's turns", async () => {
+	test("the host's own turn reaches its one owner's notebook, and marks what it reads for the host's turns while that is so", async () => {
 		const cause = { kind: "hook", name: "CI failures" } as const;
 		owners.push({ id: "gone", displayName: "Gone", disabled: true });
 		const { turn, kept } = turnOf(host, cause);
@@ -196,7 +196,7 @@ describeDb("whose notebook a turn reaches, and what it leaves there", () => {
 		expect(await calls.read({ id }, turn)).toContain("shared");
 		await calls.archive({ id }, turn);
 		expect(new Set(kept.map((args) => JSON.stringify(args)))).toEqual(
-			new Set([JSON.stringify([OWNER, { host: true }])]),
+			new Set([JSON.stringify([OWNER, { host: "sole-owner" }])]),
 		);
 		expect(await acts(id)).toMatchObject([
 			{ kind: "archive", cause: "hook", caller: "CI failures" },

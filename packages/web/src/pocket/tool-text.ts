@@ -43,13 +43,23 @@ function around(text: string, query: string) {
 	return `${from > 0 ? "…" : ""}${words}${to < text.length ? "…" : ""}`;
 }
 
+/** Said when a search finds nothing, so that the model looks again before it says there is no such note. */
+const nothing = (query: string) =>
+	[
+		"No note was found.",
+		...(query
+			? ["The query is matched as one exact phrase: try one shorter word."]
+			: []),
+		"Archived notes are looked through apart, with archived: true.",
+	].join(" ");
+
 /** What a search found: a line for each note, its title or first words, and the words around the match. */
 export function foundText(
 	rows: readonly Paper[],
 	query: string,
 	next: string | null,
 ) {
-	if (!rows.length) return "No note was found.";
+	if (!rows.length) return nothing(query);
 	const lines = rows.flatMap((note) => {
 		// The first words may stand after many empty lines.
 		const words = oneLine(note.title) || oneLine(note.body);
@@ -67,14 +77,21 @@ export function foundText(
 /** A note from a paragraph on, or from a character of it, as far as one answer goes. */
 export function readText(note: Paper, from = 1, offset = 0) {
 	const paragraphs = note.body.split("\n");
-	if (from > paragraphs.length)
-		throw bad(`The note has only ${paragraphs.length} paragraphs.`);
+	const first = paragraphs[from - 1];
+	if (first === undefined)
+		throw bad(
+			`The note has no paragraph ${from}: they are numbered 1 to ${paragraphs.length}.`,
+		);
+	if (!Number.isInteger(offset) || offset < 0)
+		throw bad("offset counts whole characters from 0.");
+	// The paragraph may be shorter by now than when it was read.
+	const begin = edge(first, Math.min(offset, first.length));
 	const lines: string[] = [];
 	let left = READ_CHARS;
 	let rest: string | undefined;
 	for (let at = from; at <= paragraphs.length; at++) {
 		const text = paragraphs[at - 1] ?? "";
-		const start = at === from ? edge(text, offset) : 0;
+		const start = at === from ? begin : 0;
 		const mark = start ? `${at}+${start}| ` : `${at}| `;
 		const room = left - mark.length - 1;
 		if (text.length - start > room) {

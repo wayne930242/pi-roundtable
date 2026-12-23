@@ -64,7 +64,8 @@ export interface PocketAct {
 	toVersion: number;
 	/**
 	 * The id of the room message the act's turn ended with; null when the turn ended and posted
-	 * nothing. Absent while the turn runs, and where it is not known.
+	 * nothing. Absent while the turn runs, and where it is not known, as for an answer in a task's
+	 * conversation, which is no message of a room.
 	 */
 	reply?: number | null;
 	settled: PocketSettleInput["as"];

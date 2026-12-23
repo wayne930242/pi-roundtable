@@ -65,7 +65,10 @@ export class TurnBook {
 		private readonly notebook: Pick<Notebook, "ended">,
 	) {}
 
-	/** The notebook of the person the turn acts for. */
+	/**
+	 * The notebook of the person the turn acts for. A tool calls it before it checks what it was
+	 * asked, for only then does a turn of the host itself read why it was refused.
+	 */
 	async open(turn: PrivateToolTurn): Promise<Opened> {
 		const owner = await this.#ownerOf(turn);
 		const team = teamOf(this.host);
@@ -87,23 +90,31 @@ export class TurnBook {
 		};
 	}
 
+	/** Whom the turn acts for. Before any refusal it lets the host's own turn read what the call comes to. */
 	async #ownerOf(turn: PrivateToolTurn) {
 		const { speaker } = turn;
-		if (speaker?.tier !== "owner") throw new ToolRefusal(NO_OWNER);
-		if (speaker.principalId !== SYSTEM_PRINCIPAL) return speaker.principalId;
+		if (speaker?.principalId !== SYSTEM_PRINCIPAL) {
+			if (speaker?.tier !== "owner") throw new ToolRefusal(NO_OWNER);
+			return speaker.principalId;
+		}
 		// The host's own turn, such as a Webhook post's, says of no one that it is theirs.
-		const keepFor = (principal: string) =>
-			turn.keepPrivate(principal, { host: true });
+		const keepForHost = () =>
+			turn.keepPrivate(SYSTEM_PRINCIPAL, { host: true });
+		if (speaker.tier !== "owner") {
+			keepForHost();
+			throw new ToolRefusal(NO_OWNER);
+		}
 		const owners = await this.host.identity.owners().catch((error: unknown) => {
-			keepFor(SYSTEM_PRINCIPAL);
+			keepForHost();
 			throw error;
 		});
 		const [owner, ...others] = owners.filter((one) => !one.disabled);
 		if (!owner || others.length) {
-			keepFor(SYSTEM_PRINCIPAL);
+			keepForHost();
 			throw new ToolRefusal(NOT_ONE_OWNER);
 		}
-		keepFor(owner.id);
+		// Another owner may come later: from then on no turn of the host reads this one's notes.
+		turn.keepPrivate(owner.id, { host: "sole-owner" });
 		return owner.id;
 	}
 
@@ -116,10 +127,10 @@ export class TurnBook {
 		asked: string,
 		run: (opened: Opened, hand: Hand) => Promise<T>,
 	): Promise<T> {
+		const opened = await this.open(turn);
 		const agent = turn.agent?.name;
 		if (!agent)
 			throw new ToolRefusal("Only a knight writes in the notebook for a turn.");
-		const opened = await this.open(turn);
 		const doing = this.#doing(turn.handle, opened.scope);
 		const ids = doing.lost.get(asked)?.pop() ?? new CallIds();
 		const cause = turn.handle?.cause;

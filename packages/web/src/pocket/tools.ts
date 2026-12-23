@@ -49,7 +49,10 @@ type Search = Pick<PageInput, "archived" | "cursor" | "limit" | "order"> & {
 };
 type Create = Partial<PocketWords>;
 
-/** What the tools do, apart from their schemas. Every refusal is a sentence the model can act on. */
+/**
+ * What the tools do, apart from their schemas. Every refusal is a sentence the model can act on, and
+ * comes after the notebook was opened: `TurnBook.open` says who may read it.
+ */
 export function notebookCalls(desk: NotebookDesk) {
 	const { notebook, turns, linkOf, logger } = desk;
 
@@ -69,9 +72,9 @@ export function notebookCalls(desk: NotebookDesk) {
 	return {
 		search: (args: Search, turn: PrivateToolTurn) =>
 			told(async () => {
+				const { scope, check } = await turns.open(turn);
 				const { query = "", limit = SEARCH_LIMIT, ...rest } = args;
 				const asked = pageOf({ ...rest, limit, q: query });
-				const { scope, check } = await turns.open(turn);
 				const { rows, next } = await notebook.search(scope, check, asked);
 				return foundText(rows, query, next);
 			}, UNREAD),
@@ -88,9 +91,9 @@ export function notebookCalls(desk: NotebookDesk) {
 
 		create: (args: Create, turn: PrivateToolTurn) =>
 			told(() => {
-				const fields = fieldsOf({ ...args });
 				const call = JSON.stringify(["create", args]);
 				return turns.write(turn, call, async ({ scope, check }, hand) => {
+					const fields = fieldsOf({ ...args });
 					const id = hand.note;
 					const { row } = await notebook.save(
 						scope,
@@ -105,11 +108,11 @@ export function notebookCalls(desk: NotebookDesk) {
 
 		update: (args: ReviseInput & { id: string }, turn: PrivateToolTurn) =>
 			told(() => {
-				const { id: named, ...asked } = args;
-				const id = uuid(named);
-				const command = reviseInput(asked);
 				const call = JSON.stringify(["update", args]);
 				return turns.write(turn, call, async ({ scope, check }, hand) => {
+					const { id: named, ...asked } = args;
+					const id = uuid(named);
+					const command = reviseInput(asked);
 					const act = hand.act(id);
 					const saved = await notebook.save(scope, check, id, command, act);
 					if (saved.stale) throw new ToolRefusal(staleText(saved.row));
@@ -122,10 +125,10 @@ export function notebookCalls(desk: NotebookDesk) {
 			turn: PrivateToolTurn,
 		) =>
 			told(() => {
-				const id = uuid(args.id);
 				const kind = args.archived === false ? "restore" : "archive";
-				const call = JSON.stringify([kind, id]);
+				const call = JSON.stringify([kind, args.id]);
 				return turns.write(turn, call, async ({ scope, check }, hand) => {
+					const id = uuid(args.id);
 					const act = hand.act(id);
 					const saved = await notebook.save(scope, check, id, { kind }, act);
 					return savedText(saved, linkOf(id));
@@ -134,9 +137,9 @@ export function notebookCalls(desk: NotebookDesk) {
 
 		show: (args: { ids: string[] }, turn: PrivateToolTurn) =>
 			told(() => {
-				const ids = args.ids.map(uuid);
-				const call = JSON.stringify(["show", ids]);
+				const call = JSON.stringify(["show", args.ids]);
 				return turns.write(turn, call, async ({ scope, check }, hand) => {
+					const ids = args.ids.map(uuid);
 					const rows = await notebook.show(scope, check, ids, hand.act);
 					return shownText(rows.map((row) => linkOf(row.id)));
 				});
@@ -163,9 +166,14 @@ export function notebookTools(desk: NotebookDesk): ToolContribution[] {
 	return [
 		defineTool({
 			name: "notebook_search",
-			description: `Finds notes in the person's notebook by their words, or lists them without a query: id, version, first words, and the words around the match. ${RULE}`,
+			description: `Finds the notes of the person's notebook that say an exact phrase, or lists them without a query: id, version, first words, and the words around the match. ${RULE}`,
 			parameters: Type.Object({
-				query: Type.Optional(Type.String()),
+				query: Type.Optional(
+					Type.String({
+						description:
+							"One word, or an exact phrase as the note has it; not a list of keywords. Capitals do not matter",
+					}),
+				),
 				archived: Type.Optional(
 					Type.Boolean({ description: "The archived notes instead" }),
 				),

@@ -84,17 +84,23 @@ export async function isMade(
 	return rows.length > 0;
 }
 
-/** Keeps which message the turn of some acts ended with, null for none, and names their notes. What was kept first stays. */
+/**
+ * Keeps which message the turn of some acts ended with, null for none, and names their notes. What
+ * was kept first stays. It holds the rows in the order `settle` does, so neither waits for the other.
+ */
 export async function endActs(
 	sql: SQL,
 	{ team, owner }: Scope,
 	ids: readonly string[],
 	reply: number | null,
 ): Promise<string[]> {
-	const rows: { note: string }[] =
-		await sql`UPDATE web_pocket_acts SET ended=true, reply=${reply}::bigint
-		WHERE team_id=${team} AND owner_id=${owner} AND id=ANY(${sql.array([...ids], "UUID")}) AND NOT ended
-		RETURNING note_id::text AS note`;
+	const rows: { note: string }[] = await sql.begin(async (tx) => {
+		const named = () =>
+			tx`team_id=${team} AND owner_id=${owner} AND id=ANY(${tx.array([...ids], "UUID")}) AND NOT ended`;
+		await tx`SELECT 1 FROM web_pocket_acts WHERE ${named()} ORDER BY id FOR UPDATE`;
+		return tx`UPDATE web_pocket_acts SET ended=true, reply=${reply}::bigint
+			WHERE ${named()} RETURNING note_id::text AS note`;
+	});
 	return [...new Set(rows.map((row) => row.note))];
 }
 
