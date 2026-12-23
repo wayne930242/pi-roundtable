@@ -31,6 +31,61 @@ export interface PocketNote {
 	/** This host has no such model as the knight's, so it cannot read the note now. */
 	unable: boolean;
 	suggestions: PocketSuggestion[];
+	/** The knight whose change made this version; null when the person made it. */
+	changedBy: string | null;
+}
+
+/** What a person writes on a note, and what a knight may change of it. */
+export type PocketWords = Pick<
+	PocketNote,
+	"title" | "body" | "color" | "pinned"
+>;
+
+/** Something a knight did with a note. It holds no text of the note. */
+export interface PocketAct {
+	id: string;
+	/** The note's id. */
+	note: string;
+	/** `show` put the note before the person and changed nothing. */
+	kind: "create" | "edit" | "archive" | "restore" | "show";
+	/** What an `edit` changed; empty for the other kinds. */
+	fields: (keyof PocketWords)[];
+	/** The knight's name. */
+	agent: string;
+	/** What started the turn when no person did, such as a webhook's name. */
+	caller: string | null;
+	/** Where the turn ran: a web room's key, or `agenttask:` and a task's conversation. Null when the web shows no such place, as for a turn on Discord. */
+	place: string | null;
+	at: string;
+	/** The note's versions before and after it: 0 before a `create`, and twice the same for a `show`. */
+	fromVersion: number;
+	toVersion: number;
+	settled: PocketSettleInput["as"];
+}
+
+/**
+ * GET pocket/acts, the newest first. `place=<key>` asks for those of a conversation, `place=main`
+ * for those without a place, and `note=<id>` for those of a note; `limit` and `cursor` page them.
+ */
+export interface PocketActsPage {
+	acts: PocketAct[];
+	next: string | null;
+}
+
+/** GET pocket/acts/:id. What an `edit` changed, as it was and as the knight left it; null for the other kinds. */
+export interface PocketActChange extends PocketAct {
+	before: Partial<PocketWords> | null;
+	after: Partial<PocketWords> | null;
+}
+
+/** POST pocket/acts/settle. `kept` and `undone` say what the person did about them; null only takes an `undone` back. */
+export interface PocketSettleInput {
+	ids: string[];
+	as: "kept" | "undone" | null;
+}
+/** The named acts as they are now. */
+export interface PocketSettled {
+	acts: PocketAct[];
 }
 
 /** A change the knight proposes; the note stays as it is until the person takes it. */

@@ -1,15 +1,17 @@
 import type { SQL, TransactionSQL } from "bun";
 import { missing } from "../app/task-http.ts";
+import { type Act, changeOf, isMade, recordAct } from "./acts.ts";
 import {
 	bodyField,
 	cursorOf,
 	type Fields,
-	type query,
+	type PageAsked,
 	type Save,
 	taskBrief,
 } from "./input.ts";
 import {
 	type Guest,
+	type LockedNote,
 	lockNote,
 	moveSuggestions,
 	takeSuggestion,
@@ -31,6 +33,16 @@ export interface Receipt {
 	task: string;
 	fromTask: boolean;
 }
+/** What came of a save, and the note as it is now. */
+export interface Saved {
+	row: Paper;
+	changed: boolean;
+	/** Its title or body reads otherwise. */
+	reworded: boolean;
+	/** It was refused, for the note is another by now. */
+	stale: boolean;
+}
+const UNCHANGED = { changed: false, reworded: false, stale: false };
 export class DuplicateRequest extends Error {}
 
 export type Check = (tx: TransactionSQL) => Promise<void>;
@@ -44,6 +56,8 @@ function columns(sql: SQL | TransactionSQL) {
 			AND l.note_id=n.id ORDER BY linked_at, request_id) AS links,
 		(SELECT json_build_object('agent', agent, 'born', born) FROM web_pocket_knights k
 			WHERE k.team_id=n.team_id AND k.owner_id=n.owner_id AND k.note_id=n.id) AS guest,
+		(SELECT agent FROM web_pocket_acts a WHERE a.team_id=n.team_id AND a.owner_id=n.owner_id
+			AND a.note_id=n.id AND a.to_version=n.version AND kind<>'show' LIMIT 1) AS "changedBy",
 		(SELECT coalesce(json_agg(json_build_object('id', id, 'at', place, 'before', old_text, 'after', new_text, 'reason', reason)
 			ORDER BY place), '[]') FROM web_pocket_suggestions s
 			WHERE s.team_id=n.team_id AND s.owner_id=n.owner_id AND s.note_id=n.id AND state='waiting') AS suggestions`;
@@ -61,12 +75,9 @@ export class PocketStore {
 	 * Notes named by ID or by a linked task come wherever they are filed. The order names the column n.id:
 	 * a bare "id" is the text that is selected, which the wall's index does not hold.
 	 */
-	async page(asked: ReturnType<typeof query>) {
+	async page(asked: PageAsked, sql: SQL | TransactionSQL = this.sql) {
 		const { archived, ids, task, q, limit, order, after } = asked;
-		const {
-			sql,
-			scope: { team, owner },
-		} = this;
+		const { team, owner } = this.scope;
 		const { column, key } = {
 			edited: { column: sql`updated_at`, key: "updatedAt" as const },
 			created: { column: sql`created_at`, key: "createdAt" as const },
@@ -121,62 +132,112 @@ export class PocketStore {
 		return rows.length === 1;
 	}
 
-	async save(id: string, command: Save) {
-		const { team, owner } = this.scope;
+	/** Makes a change and, for a knight, writes its act: both or neither. One that changes nothing writes no act. */
+	async save(id: string, command: Save, act?: Act): Promise<Saved> {
 		return this.sql.begin(async (tx) => {
-			let changed: boolean;
-			let reworded = false;
-			if (command.kind === "create")
-				changed = await this.#insert(tx, id, command.fields);
-			else {
-				const old = await lockNote(tx, this.scope, id);
-				const edit =
-					command.kind === "take"
-						? await this.#taken(tx, id, command, old)
-						: command.kind === "edit"
-							? command
-							: undefined;
-				const fields = edit?.fields;
-				const { title = old.title, body = old.body } = fields ?? {};
-				const archive = command.kind === "archive";
-				const rows =
-					await tx`UPDATE web_pocket_notes SET version=version+1, updated_at=clock_timestamp(),
-					title=${title}, body=${body}, title_key=${titleKey({ title, body })},
-					color=coalesce(${fields?.color ?? null}, color), pinned=coalesce(${fields?.pinned ?? null}, pinned),
-					archived_at=${edit ? tx`archived_at` : archive ? tx`clock_timestamp()` : tx`NULL`}
-					WHERE team_id=${team} AND owner_id=${owner} AND id=${id}
-					AND ${edit ? tx`version=${edit.version}` : tx`(archived_at IS NULL)=${archive}`} RETURNING id`;
-				changed = rows.length === 1;
-				if (changed && fields) {
-					reworded = title !== old.title || body !== old.body;
-					await moveSuggestions(tx, this.scope, id, old.body, body);
-				}
-			}
+			const outcome =
+				command.kind === "create"
+					? await this.#create(tx, id, command.fields, act)
+					: await this.#change(tx, id, command, act);
 			const row = await this.get(id, tx);
 			await this.check(tx);
-			return {
-				row,
-				changed,
-				reworded,
-				stale: !changed && (command.kind === "edit" || command.kind === "take"),
-			};
+			return { row, ...outcome };
 		});
 	}
 
-	/** A taken suggestion is an edit of the body. One that no longer waits on this text is a stale edit. */
-	async #taken(
+	async #create(tx: TransactionSQL, id: string, fields: Fields, act?: Act) {
+		const changed = await this.#insert(tx, id, fields);
+		if (changed && act)
+			await recordAct(tx, this.scope, act, {
+				kind: "create",
+				note: id,
+				fromVersion: 0,
+				toVersion: 1,
+			});
+		return { ...UNCHANGED, changed };
+	}
+
+	async #change(
 		tx: TransactionSQL,
 		id: string,
-		{ version, suggestion }: Extract<Save, { kind: "take" }>,
-		old: { version: number; body: string },
-	): Promise<{ version: number; fields: Fields }> {
-		const body =
-			version === old.version
-				? await takeSuggestion(tx, this.scope, id, suggestion, old.body)
-				: undefined;
-		return body === undefined
-			? { version: 0, fields: {} } // no note has version 0
-			: { version, fields: bodyField(body) };
+		command: Exclude<Save, { kind: "create" }>,
+		act?: Act,
+	) {
+		const { team, owner } = this.scope;
+		const old = await lockNote(tx, this.scope, id);
+		if (act && (await isMade(tx, this.scope, act, id))) return UNCHANGED;
+		let fields: Fields | undefined = {};
+		let { archived } = old;
+		if (command.kind === "archive" || command.kind === "restore") {
+			archived = command.kind === "archive";
+			if (archived === old.archived) return UNCHANGED;
+		} else {
+			fields = await this.#fields(tx, id, command, old);
+			if (!fields) return { ...UNCHANGED, stale: true };
+		}
+		const { count, before, after } = changeOf(old, fields);
+		if (command.kind === "revise" && !count) return UNCHANGED;
+		const { title, body, color, pinned } = { ...old, ...after };
+		await tx`UPDATE web_pocket_notes SET version=version+1, updated_at=clock_timestamp(),
+			title=${title}, body=${body}, title_key=${titleKey({ title, body })}, color=${color}, pinned=${pinned},
+			archived_at=${archived === old.archived ? tx`archived_at` : archived ? tx`clock_timestamp()` : tx`NULL`}
+			WHERE team_id=${team} AND owner_id=${owner} AND id=${id}`;
+		await moveSuggestions(tx, this.scope, id, old.body, body);
+		if (act)
+			await recordAct(tx, this.scope, act, {
+				...(command.kind === "archive" || command.kind === "restore"
+					? { kind: command.kind }
+					: { kind: "edit", before, after }),
+				note: id,
+				fromVersion: old.version,
+				toVersion: old.version + 1,
+			});
+		return {
+			changed: true,
+			reworded: title !== old.title || body !== old.body,
+			stale: false,
+		};
+	}
+
+	/** What an edit asks of the locked note; undefined when it was made for another version. A taken suggestion is an edit of the body. */
+	async #fields(
+		tx: TransactionSQL,
+		id: string,
+		command: Extract<Save, { kind: "edit" | "take" | "revise" }>,
+		old: LockedNote,
+	): Promise<Fields | undefined> {
+		const { version = old.version } = command;
+		if (version !== old.version) return undefined;
+		if (command.kind === "revise") return command.apply(old);
+		if (command.kind === "edit") return command.fields;
+		const body = await takeSuggestion(
+			tx,
+			this.scope,
+			id,
+			command.suggestion,
+			old.body,
+		);
+		return body === undefined ? undefined : bodyField(body);
+	}
+
+	/** Puts notes before the person: an act for each, and no change. */
+	async show(ids: readonly string[], by: Omit<Act, "id">): Promise<Paper[]> {
+		return this.sql.begin(async (tx) => {
+			const rows: Paper[] = [];
+			for (const id of new Set(ids)) {
+				const row = await this.get(id, tx);
+				const act = { ...by, id: crypto.randomUUID() };
+				await recordAct(tx, this.scope, act, {
+					kind: "show",
+					note: id,
+					fromVersion: row.version,
+					toVersion: row.version,
+				});
+				rows.push(row);
+			}
+			await this.check(tx);
+			return rows;
+		});
 	}
 
 	async receipt(requestId: string): Promise<Receipt | undefined> {

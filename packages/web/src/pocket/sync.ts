@@ -97,18 +97,24 @@ export class PocketSync {
 		for (const [owner, ids] of changed) this.changed({ team, owner }, [...ids]);
 	}
 
-	changed(scope: Scope, ids: string[]) {
+	/** `acts`: what changed is also what knights did with the notes, or the person's word on it. */
+	changed(scope: Scope, ids: string[], acts = false) {
 		this.sockets.each(
 			(c) => c.principal.id === scope.owner && active(c),
 			(c) => {
-				this.#deliver(c, scope, ids).catch(() => {
+				this.#deliver(c, scope, ids, acts).catch(() => {
 					/* A failed login or gate check withholds even the IDs. */
 				});
 			},
 		);
 	}
 
-	async #deliver(c: AppSocket, { owner, team }: Scope, ids: string[]) {
+	async #deliver(
+		c: AppSocket,
+		{ owner, team }: Scope,
+		ids: string[],
+		acts: boolean,
+	) {
 		const access = c.pocketAccess?.();
 		if (!access) return;
 		try {
@@ -123,7 +129,11 @@ export class PocketSync {
 				return;
 			for (let at = 0; at < ids.length; at += 500)
 				this.sockets.deliver(
-					{ type: "pocket", ids: ids.slice(at, at + 500) },
+					{
+						type: "pocket",
+						ids: ids.slice(at, at + 500),
+						...(acts && { acts }),
+					},
 					{ connection: c, audience: { principal: owner } },
 				);
 		} finally {

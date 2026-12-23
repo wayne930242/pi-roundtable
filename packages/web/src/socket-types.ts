@@ -179,8 +179,8 @@ export type ServerFrame =
 	| { type: "changed"; connectorSources?: true }
 	/** Owner only: refresh the task status snapshot, not the room list. */
 	| { type: "task_status_changed" }
-	/** Refetch these notes and their current linked task summaries. */
-	| { type: "pocket"; ids: string[] }
+	/** Refetch these notes and their current linked task summaries; with `acts`, also what knights did with them. */
+	| { type: "pocket"; ids: string[]; acts?: true }
 	/** A host room's message, edit or removal, and its cards; sent to the sockets subscribed to the room. */
 	| { type: "host_message"; room: string; message: RoomMessage }
 	| { type: "host_edited"; room: string; message: RoomMessage }
