@@ -5,189 +5,228 @@ interface Row {
 	id: number;
 	text: string;
 }
-/** One change of some rows, and the row that only changed its place. */
+/** One change of some rows, and the rows that only changed their place. */
 interface Change {
 	rows: Row[];
-	moved?: number;
+	moved?: number[];
 }
-/** What is right after one history: some texts, or none and a word why not. */
-interface Right {
-	clash: boolean;
-	texts: Row[][];
-}
-
-const rowsOf = (texts: readonly string[]): Row[] =>
-	texts.map((text, id) => ({ id, text }));
-const EMPTY = "- [ ] ";
-const TICKED = "- [x] ";
-const words = ({ text }: Row) => text.replace(TICKED, EMPTY);
-const read = (rows: readonly Row[]) => JSON.stringify(rows.map((r) => r.text));
-const ticks = (rows: readonly Row[]) =>
-	rows.filter(({ text }) => text.startsWith(TICKED)).length;
-
-let ids = 1000;
-/** Every single change: a row written anew, put in, taken out, moved, or its box ticked. */
-function changes(
-	rows: readonly Row[],
-	{ anew, put = anew }: { anew: string; put?: string },
-	ticking = true,
-): Change[] {
-	ids += 1;
-	const fresh = { id: ids, text: put };
-	return [
-		...rows.map(({ id }, at) => ({ rows: rows.with(at, { id, text: anew }) })),
-		...[...rows, fresh].map((_, at) => ({
-			rows: rows.toSpliced(at, 0, fresh),
-		})),
-		...rows.map((_, at) => ({ rows: rows.toSpliced(at, 1) })),
-		...rows.flatMap((row, at) =>
-			rows.flatMap((_, to) =>
-				to === at
-					? []
-					: [
-							{
-								rows: rows.toSpliced(at, 1).toSpliced(to, 0, row),
-								moved: row.id,
-							},
-						],
-			),
-		),
-		...rows.flatMap(({ id, text }, at) =>
-			ticking && text.startsWith(EMPTY)
-				? [{ rows: rows.with(at, { id, text: text.replace(EMPTY, TICKED) }) }]
-				: [],
-		),
-	];
-}
-
-/** `row` put in `rows` beside one of those it stands between in `goal`; anywhere when both are gone. */
-function placed(rows: readonly Row[], row: Row, goal: readonly Row[]): Row[][] {
-	const at = goal.findIndex(({ id }) => id === row.id);
-	const [above, below] = [goal[at - 1]?.id, goal[at + 1]?.id];
-	const all = [...rows, row].map((_, to) => ({
-		rows: rows.toSpliced(to, 0, row),
-		beside: rows[to - 1]?.id === above || rows[to]?.id === below,
-	}));
-	const near = all.filter(({ beside }) => beside);
-	return (near.length ? near : all).map((one) => one.rows);
-}
-
-/** What is right where `base` is to become `goal` again and the person has changed `base` to `now`. */
-function right(
-	base: readonly Row[],
-	goal: Change,
-	now: readonly Row[],
-	his: ReadonlySet<number | undefined>,
-): Right {
-	const same = { clash: false, texts: [[...now]] };
-	const rest = (one: number) => now.filter(({ id }) => id !== one);
-	const mine = (one: number) => now.find(({ id }) => id === one);
-	const goes = base.find(({ id }) => goal.rows.every((row) => row.id !== id));
-	const comes = goal.rows.find(({ id }) => base.every((row) => row.id !== id));
-	const anew = goal.rows.find(({ id, text }) =>
-		base.some((row) => row.id === id && row.text !== text),
-	);
-	const changed = goes ?? anew;
-	if (changed) {
-		const row = mine(changed.id);
-		const was = base.find(({ id }) => id === changed.id);
-		if (!row && goes) return same;
-		// He wrote on the paragraph the knight changed, or took it out.
-		if (!row || !was || words(row) !== words(was))
-			return { clash: true, texts: [] };
-		return {
-			clash: false,
-			texts: [
-				goes ? rest(goes.id) : now.map((one) => (one === row ? changed : one)),
-			],
-		};
-	}
-	if (comes) return { clash: false, texts: placed(now, comes, goal.rows) };
-	const row = goal.moved === undefined ? undefined : mine(goal.moved);
-	if (!row) return same;
-	const back = placed(rest(row.id), row, goal.rows);
-	// Where he put it himself it may stay.
-	return { clash: false, texts: his.has(row.id) ? [...back, [...now]] : back };
-}
-
 /** What the knight did: the text he turns, and what it is to become. */
 interface Told {
 	base: Row[];
 	goal: Change;
 }
+/** What is right after one history: the texts that may come out, and whether a clash is right. */
+interface Right {
+	clash: boolean;
+	texts: Row[][];
+}
+
+const EMPTY = "- [ ] ";
+const TICKED = "- [x] ";
+const flipped = (text: string) =>
+	text.startsWith(EMPTY)
+		? text.replace(EMPTY, TICKED)
+		: text.replace(TICKED, EMPTY);
+const words = (text: string) => text.replace(TICKED, EMPTY);
+const read = (rows: readonly Row[]) => JSON.stringify(rows.map((r) => r.text));
+const has = (rows: readonly Row[], one: number | undefined) =>
+	rows.some(({ id }) => id === one);
+
+let ids = 1000;
+/**
+ * Every single change: a row written anew, a box ticked or emptied; and one row or two that stand
+ * together put in, taken out or moved.
+ */
+function changes(
+	rows: readonly Row[],
+	{ anew, put }: { anew: string; put: readonly string[] },
+): Change[] {
+	const fresh = put.map((text) => {
+		ids += 1;
+		return { id: ids, text };
+	});
+	const all: Change[] = rows.flatMap((row, at) =>
+		[anew, flipped(row.text)]
+			.filter((text) => text !== row.text)
+			.map((text) => ({ rows: rows.with(at, { id: row.id, text }) })),
+	);
+	for (const size of [1, 2]) {
+		for (let at = 0; at <= rows.length; at += 1)
+			all.push({ rows: rows.toSpliced(at, 0, ...fresh.slice(0, size)) });
+		for (let at = 0; at + size <= rows.length; at += 1) {
+			const some = rows.slice(at, at + size);
+			const rest = rows.toSpliced(at, size);
+			all.push({ rows: rest });
+			for (let to = 0; to <= rest.length; to += 1)
+				if (to !== at)
+					all.push({
+						rows: rest.toSpliced(to, 0, ...some),
+						moved: some.map(({ id }) => id),
+					});
+		}
+	}
+	return all;
+}
+
+/** The names of the rows that a change put in, took out, wrote anew or moved. */
+function touched(from: readonly Row[], { rows, moved = [] }: Change) {
+	const text = new Map(from.map((row) => [row.id, row.text]));
+	return new Set([
+		...moved,
+		...from.filter(({ id }) => !has(rows, id)).map(({ id }) => id),
+		...rows.filter((row) => text.get(row.id) !== row.text).map(({ id }) => id),
+	]);
+}
+/** What some rows say in any of these texts, their boxes aside. */
+const said = (which: ReadonlySet<number>, ...texts: (readonly Row[])[]) =>
+	new Set(
+		texts
+			.flat()
+			.filter(({ id }) => which.has(id))
+			.map(({ text }) => words(text)),
+	);
+
+/** The rows of the goal that are to come to a place, and those they stand between there. */
+function coming({ base, goal }: Told) {
+	const block = goal.rows.filter(
+		({ id }) => !has(base, id) || goal.moved?.includes(id),
+	);
+	const at = goal.rows.findIndex(({ id }) => id === block[0]?.id);
+	return {
+		block,
+		above: goal.rows[at - 1]?.id,
+		below: goal.rows[at + block.length]?.id,
+	};
+}
+
+/**
+ * Whether the person touched what the knight changed: his row, a row that reads the same, or the place
+ * of either. One of two neighbours still tells a place, unless another row came between them.
+ */
+function near(told: Told, now: Change): boolean {
+	const { base, goal } = told;
+	const its = touched(base, goal);
+	const his = touched(base, now);
+	const knight = said(its, base, goal.rows);
+	const person = said(his, base, now.rows);
+	if ([...his].some((id) => its.has(id))) return true;
+	if ([...person].some((text) => knight.has(text))) return true;
+	const came = (id: number) => !has(base, id) || now.moved?.includes(id);
+	const old = now.rows.filter(({ id }) => !came(id));
+	// Among the knight's rows, or those that read the same.
+	const among = now.rows.some(({ id }, at) => {
+		if (!came(id)) return false;
+		const is = (row: Row | undefined) => row && knight.has(words(row.text));
+		return (
+			is(now.rows.slice(0, at).findLast((row) => old.includes(row))) &&
+			is(now.rows.slice(at).find((row) => old.includes(row)))
+		);
+	});
+	const { block, above, below } = coming(told);
+	if (among || !block.length) return among;
+	const lost = (id: number | undefined) => {
+		const row = base.find((one) => one.id === id);
+		return row !== undefined && person.has(words(row.text));
+	};
+	if (lost(above) && lost(below)) return true;
+	const place = (id: number | undefined) =>
+		now.rows.findIndex((row) => row.id === id);
+	const top = place(above);
+	const bottom = below === undefined ? now.rows.length : place(below);
+	return now.rows.some(
+		({ id }, at) =>
+			came(id) &&
+			(lost(above) ? at === bottom - 1 : at > top) &&
+			(lost(below) ? at === top + 1 : at < bottom),
+	);
+}
+
+/** What is right where `base` is to become the goal again and the person has changed it to `now`. */
+function right(told: Told, now: Change): Right {
+	const { base, goal } = told;
+	const clash = near(told, now);
+	const is = (rows: readonly Row[], one: number) =>
+		rows.find(({ id }) => id === one);
+	const its = [...touched(base, goal)].filter((id) => has(base, id));
+	const gone = its.filter((id) => !has(now.rows, id));
+	const anew = its.filter(
+		(id) => has(goal.rows, id) && !goal.moved?.includes(id),
+	);
+	// Words that both changed are nobody's to choose between.
+	const both = its.some((id) => {
+		const row = is(now.rows, id);
+		return row !== undefined && row.text !== is(base, id)?.text;
+	});
+	if (both || anew.some((id) => gone.includes(id))) return { clash, texts: [] };
+	const { block, above, below } = coming(told);
+	const comes = block.filter(({ id }) => !gone.includes(id));
+	const rest = now.rows
+		.filter(({ id }) => anew.includes(id) || !its.includes(id))
+		.map((row) => (anew.includes(row.id) && is(goal.rows, row.id)) || row);
+	if (!comes.length) return { clash, texts: [rest] };
+	const texts = [...rest, undefined].flatMap((_, to) =>
+		rest[to - 1]?.id === above || rest[to]?.id === below
+			? [rest.toSpliced(to, 0, ...comes)]
+			: [],
+	);
+	// Where he put it himself it may stay.
+	if (now.moved?.some((id) => goal.moved?.includes(id))) texts.push(now.rows);
+	return { clash, texts };
+}
+
 interface Case {
 	now: string;
-	/** Whether an answer to it is right. */
-	judge(kind: string, body: string): boolean;
+	/** The person changed nothing near what the knight changed, so there is an answer. */
+	elsewhere: boolean;
+	/** Whether an answer to it is right: the text that came out, or the words offered at a clash. */
+	judge(answer: { body?: string; earlier?: string }): boolean;
 }
 
 /**
  * Every text the person can have made of the knight's by one change, with the judge of the answer.
- * The page has only the texts, and some read as more than one history. Then what is right after any
- * of them is right, which allows two answers in these cases:
- * - Rows that read the same: nobody can tell which one the knight put there or the person changed.
- * - Two rows that changed places: either is the one that was moved.
- * - A row in the place of the knight's: his was written anew, or it had been taken back already, the
- *   word on that got lost, and the person then put in a row of his own.
- * - Once it had been taken back, one change more can read as two changes of the knight's text, such as
- *   his row and the one beside it made into one. Two count only where one does not explain the text.
- * Of answers that are right otherwise, one that keeps more of the ticks is.
+ * The page has only the texts, and some read as more than one history: rows that read the same, two
+ * rows that changed places, or a change already taken back beside one more change of the person. Then
+ * what is right after any of them is right.
  */
-function cases(
-	told: readonly Told[],
-	text: (rows: string[]) => string,
-): Case[] {
-	const his = { anew: "Mine" };
-	const once = told.map(({ base, goal }) => ({
-		base,
-		goal,
-		all: [{ rows: base } as Change, ...changes(base, his)],
-	}));
+function cases(told: readonly Told[], text: (rows: string[]) => string) {
+	const his = { anew: "Mine", put: ["Mine", "Ours"] };
 	const found = new Map<string, Right[]>();
 	const add = (rows: readonly Row[], one: Right) =>
 		found.set(read(rows), [...(found.get(read(rows)) ?? []), one]);
-	for (const { base, goal, all } of once)
-		for (const { rows, moved } of all)
-			add(rows, right(base, goal, rows, new Set([moved])));
-	const direct = new Set(found.keys());
-	for (const { goal } of told)
-		for (const { rows } of [goal, ...changes(goal.rows, his)])
-			add(rows, { clash: false, texts: [rows] });
-
-	/** What two changes of the knight's text explain; most answers never ask. */
-	let twice: Map<string, Right[]> | undefined;
-	const byTwo = () => {
-		const all = new Map<string, Right[]>();
-		for (const { base, goal, all: ones } of once)
-			for (const one of ones)
-				for (const two of changes(one.rows, his)) {
-					const name = read(two.rows);
-					if (direct.has(name) || !found.has(name)) continue;
-					const moved = new Set([one.moved, two.moved]);
-					all.set(name, [
-						...(all.get(name) ?? []),
-						right(base, goal, two.rows, moved),
-					]);
-				}
-		return all;
-	};
-	const allows = (all: readonly Right[], kind: string, body: string) => {
-		if (kind === "clash") return all.some(({ clash }) => clash);
-		const texts = all.flatMap((one) => one.texts);
-		const most = Math.max(...texts.map(ticks));
-		return texts
-			.filter((rows) => ticks(rows) === most)
-			.some((rows) => text(rows.map((row) => row.text)) === body);
-	};
-	return [...found].map(([name, all]) => {
-		const now = text(JSON.parse(name));
+	for (const one of told)
+		for (const now of [{ rows: one.base }, ...changes(one.base, his)])
+			add(now.rows, right(one, now));
+	for (const { goal } of told) {
+		add(goal.rows, { clash: false, texts: [goal.rows] });
+		for (const { rows } of changes(goal.rows, his))
+			add(rows, { clash: true, texts: [rows] });
+	}
+	const written = (rows: readonly Row[]) => text(rows.map((row) => row.text));
+	/** The words of the goal that the knight had changed. */
+	const old = told.map(({ base, goal }) => {
+		const its = touched(base, goal);
+		return goal.rows.filter(({ id }) => its.has(id)).map((row) => row.text);
+	});
+	const goals = new Set(told.map(({ goal }) => read(goal.rows)));
+	return [...found].map(([name, all]): Case => {
+		const clash = !goals.has(name) && all.some((one) => one.clash);
 		return {
-			now,
-			judge(kind, body) {
-				if (kind === "clash" ? body !== now : kind !== "done") return false;
-				if (allows(all, kind, body)) return true;
-				twice ??= byTwo();
-				return allows(twice.get(name) ?? [], kind, body);
+			now: text(JSON.parse(name)),
+			elsewhere: !clash,
+			judge({ body, earlier = "" }) {
+				if (body !== undefined)
+					return all.some(({ texts }) =>
+						texts.some((rows) => written(rows) === body),
+					);
+				const offered = earlier.split("\n").filter(Boolean);
+				return (
+					clash &&
+					old.some(
+						(lines) =>
+							!offered.length === !lines.length &&
+							offered.every((line) => lines.includes(line)),
+					)
+				);
 			},
 		};
 	});
@@ -197,10 +236,10 @@ function cases(
 function deeds(
 	way: "undo" | "redo",
 	old: readonly Row[],
-	put: string,
+	knight: { anew: string; put: string[] },
 ): Told[][] {
 	const all = new Map<string, Told[]>();
-	for (const change of changes(old, { anew: "K", put }, false)) {
+	for (const change of changes(old, knight)) {
 		const name = read(change.rows);
 		if (name === read(old)) continue;
 		const told: Told =
@@ -218,24 +257,44 @@ const SHAPES = {
 		`${rows.join("\n\n")}\n`,
 	lines: (rows: string[]) => rows.join("\n"),
 };
-/** Rows, and the one the knight puts among them. */
-const NOTES: [string[], string][] = [
-	[["A", "B", "C", "D"], "K"],
-	[["- [ ] Milk", "- [ ] Milk"], "- [ ] Milk"],
-	[["Tea", "Milk", "Tea"], "Tea"],
+/** Rows, and the ones the knight puts among them. */
+const NOTES: [string[], string[]][] = [
+	[
+		["A", "B", "C", "D"],
+		["K", "L"],
+	],
+	[
+		["- [ ] Milk", "- [ ] Milk"],
+		["- [ ] Milk", "- [ ] Milk"],
+	],
+	[
+		["Tea", "Milk", "Tea"],
+		["Tea", "K"],
+	],
+	[
+		["- [ ] Egg", "---", "- [x] Ink"],
+		["---", "K"],
+	],
+	[
+		["A", "```", "code", "```"],
+		["K", "```"],
+	],
 ];
 
 /** Each change a knight can make of a note, with what the person can have made of it since. */
 export function tables(way: "undo" | "redo") {
 	return Object.values(SHAPES).flatMap((text) =>
-		NOTES.flatMap(([rows, word]) =>
-			deeds(way, rowsOf(rows), word).flatMap((told) =>
+		NOTES.flatMap(([rows, put]) =>
+			deeds(
+				way,
+				rows.map((one, id) => ({ id, text: one })),
+				{ anew: "New", put },
+			).flatMap((told) =>
 				told.slice(0, 1).map(({ base, goal }) => {
-					const [from, to] = [base, goal.rows].map((all) =>
+					const [from = "", to = ""] = [base, goal.rows].map((all) =>
 						text(all.map((row) => row.text)),
 					);
-					const [before, after] = way === "undo" ? [to, from] : [from, to];
-					return { before, after, all: cases(told, text) };
+					return { base: from, goal: to, all: cases(told, text) };
 				}),
 			),
 		),

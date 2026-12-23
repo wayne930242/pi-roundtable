@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import type { PocketAct, RoomMessage } from "../src/api-types.ts";
 import { noteSets } from "./lib/pocket-acts.ts";
 import { PocketBook } from "./lib/pocket-book.ts";
+import { turnText } from "./lib/pocket-rows.ts";
 import { changeOf, redo, settle, undo } from "./lib/pocket-undo.ts";
 import {
 	deviceStorage,
@@ -290,41 +291,33 @@ test("a page opened later finds words that are back already, and an undo of a ti
 	expect(body(list)).toBe("- [ ] Tea");
 });
 
-/** Plays each change a knight can make of a note against each change of the person; what went wrong. */
-async function table(way: "undo" | "redo") {
+/**
+ * Plays each change a knight can make of a note against each change of the person. What went wrong, and
+ * the clashes where the person changed nothing near it.
+ */
+function table(way: "undo" | "redo") {
 	const wrong: string[] = [];
-	let played = 0;
-	for (const { before, after, all } of tables(way)) {
-		server = pocketServer(all.map(() => ({ body: before })));
-		const ids = [...server.notes.keys()];
-		const acts = ids.map((id, at) => {
-			const act = server.knight("edit", id, { body: after });
-			if (way === "redo") act.settled = "undone";
-			server.change(id, { body: all[at]?.now });
-			return act;
-		});
-		const book = await another(ids);
-		for (const [at, act] of acts.entries()) {
-			const { kind } = await (way === "undo" ? undo : redo)(book, [act]);
-			const is = book.paper(act.note)?.body ?? "";
+	let [played, elsewhere, clashes] = [0, 0, 0];
+	for (const { base, goal, all } of tables(way))
+		for (const one of all) {
+			const answer = turnText(base, one.now, goal);
 			played += 1;
-			if (!all[at]?.judge(kind, is))
-				wrong.push(
-					JSON.stringify([before, after, all[at]?.now, kind, is]).slice(1, -1),
-				);
+			if (one.elsewhere) elsewhere += 1;
+			if (one.elsewhere && answer.body === undefined) clashes += 1;
+			if (!one.judge(answer))
+				wrong.push(JSON.stringify([base, one.now, goal, answer]).slice(1, -1));
 		}
-		book.close();
-	}
-	expect(played).toBeGreaterThan(3000);
-	return wrong;
+	expect(played).toBeGreaterThan(10_000);
+	expect(elsewhere).toBeGreaterThan(played / 5);
+	return { wrong, clashes };
 }
 
-test("whatever a knight did with a row and whatever the person changed, undo takes it back or says why not", async () => {
-	expect(await table("undo")).toEqual([]);
+test("whatever a knight did with a row and whatever the person changed, undo takes it back or says why not", () => {
+	expect(table("undo")).toEqual({ wrong: [], clashes: 0 });
 }, 60_000);
 
-test("whatever the person changed since the undo, taking it back does the knight's change again or says why not", async () => {
-	expect(await table("redo")).toEqual([]);
+test("whatever the person changed since the undo, taking it back does the knight's change again or says why not", () => {
+	expect(table("redo")).toEqual({ wrong: [], clashes: 0 });
 }, 60_000);
 
 test("an undo pressed over words that stand again already puts none of them in twice", async () => {

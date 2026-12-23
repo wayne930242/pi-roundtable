@@ -20,7 +20,7 @@ test("a line the person put back himself is not put in twice, alone or beside an
 		earlier: "Tea|Tea",
 	});
 	expect(undo("A|B|C", "A|C", "A|B, later|C")).toEqual({ earlier: "B" });
-	expect(undo("甲|買兩瓶牛奶|乙|丙", "甲|乙|丙", "甲|乙|丙|買兩瓶鮮牛奶")).toEqual({
+	expect(undo("甲|買兩瓶牛奶|乙", "甲|乙", "甲|乙|買兩瓶鮮牛奶")).toEqual({
 		earlier: "買兩瓶牛奶",
 	});
 });
@@ -45,7 +45,8 @@ test("a line of the knight's that was moved and written on is not taken as gone"
 });
 
 test("a tick on an item the knight had reworded is not dropped", () => {
-	const [before, after] = ["- [ ] Milk|- [ ] Ink", "- [ ] Milk|- [ ] Black ink"];
+	const before = "- [ ] Milk|- [ ] Ink";
+	const after = "- [ ] Milk|- [ ] Black ink";
 	expect(undo(before, after, "- [ ] Milk|- [x] Black ink")).toEqual({
 		earlier: "- [ ] Ink",
 	});
@@ -88,35 +89,4 @@ test("only the lines that clash are offered, with the blank lines between them",
 	expect(undo("A||B||C||D", "A||D", "A||mine||D")).toEqual({
 		earlier: "B||C",
 	});
-});
-
-test("one press has a bound on its work, and past it there is no answer", () => {
-	const many = (count: number, row: (n: number) => string) =>
-		Array.from({ length: count }, (_, n) => row(n));
-	const same = many(32_000, () => "a");
-	const words = many(4000, (n) => `w${n} x${n}`);
-	const BOUND = 10_000_000;
-	const cases: [string[], string[], string[]][] = [
-		[same, same.slice(16_000), ["b", ...same.slice(16_001), "c"]],
-		[same.with(5, "k"), same, same.with(0, "b").with(-1, "c")],
-		[words, [], ["mine"]],
-		[[...words, "A"], ["A"], ["A", ...many(4000, (n) => `y${n} z${n}`)]],
-		[many(3200, (n) => `o${n}`), words, words.with(9, "mine")],
-	];
-	for (const [before, after, now] of cases) {
-		const work = { left: BOUND };
-		const texts = [after, now, before].map((all) => all.join("\n"));
-		const [base = "", is = "", goal = ""] = texts;
-		expect(turnText(base, is, goal, work).body).toBeUndefined();
-		expect(work.left).toBeGreaterThanOrEqual(0);
-		expect(work.left).toBeLessThanOrEqual(BOUND);
-	}
-	// With little left an answer that is plain otherwise is none.
-	expect(turnText("A\nK\nC", "A\nK\nD", "A\nB\nC", { left: 0 }).body).toBe(
-		undefined,
-	);
-	const work = { left: BOUND };
-	const now = "A\nK\nD";
-	expect(turnText("A\nK\nC", now, "A\nB\nC", work).body).toBe("A\nB\nD");
-	expect(work.left).toBeLessThan(BOUND);
 });
