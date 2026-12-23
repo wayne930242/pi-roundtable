@@ -1,4 +1,5 @@
 import type { TransactionSQL } from "bun";
+import type { TurnCause } from "../../domain/turn.ts";
 import { lockOwner } from "../../identity/owner-lock.ts";
 import {
 	type Actor,
@@ -26,6 +27,7 @@ export interface Delivery extends Target {
 	ordinals: string[];
 	message: string;
 	version: number;
+	cause: TurnCause;
 }
 
 function unread(tx: TransactionSQL, { team, owner, taskId }: Target) {
@@ -179,11 +181,13 @@ export async function prepareDelivery(
 			JSON.stringify({ webhook: name, payload }),
 		),
 	].join("\n");
+	const hooks = new Set(entries.map((entry) => entry.name));
 	return {
 		...target,
 		conversationId,
 		version,
 		ordinals,
 		message,
+		cause: { kind: "hook", name: [...hooks].join(", ") },
 	} satisfies Delivery;
 }

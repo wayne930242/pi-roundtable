@@ -219,6 +219,7 @@ export type {
 	TurnSelection,
 } from "./core/domain/sessions.ts";
 export { isLedgerTool, taskConversationOf } from "./core/domain/task-entry.ts";
+export type { TurnCause, TurnEnding, TurnHandle } from "./core/domain/turn.ts";
 export {
 	type TurnLimit,
 	type TurnTimeout,

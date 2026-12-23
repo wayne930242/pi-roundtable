@@ -92,6 +92,7 @@ export class TeamPosts {
 			threadId?: string;
 			failed?: true;
 			intercom?: IntercomCard;
+			posted?: OutboundReply["posted"];
 		},
 	): Promise<void> {
 		const { places, logger } = this.#options;
@@ -117,6 +118,7 @@ export class TeamPosts {
 			...(threadId === undefined ? {} : { thread: threadId }),
 			...(failed ? { failed } : {}),
 			...(intercom ? { intercom } : {}),
+			...(body.posted ? { posted: body.posted } : {}),
 		});
 	}
 

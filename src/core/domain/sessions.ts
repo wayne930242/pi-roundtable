@@ -7,6 +7,7 @@ import { PluginError } from "../kernel/errors.ts";
 import type { ManagedTool } from "../plugin-api/managed-approvals.ts";
 import type { WorkspaceFiles } from "../shared/workspace-files.ts";
 import type { ClientPort } from "./client.ts";
+import type { TurnHandle } from "./turn.ts";
 
 /** `<surface>:<channel id>`, for example `discord:1234`. A DM is one channel. */
 export type ChannelKey = `${string}:${string}`;
@@ -108,6 +109,8 @@ export interface SessionContext {
 	speaker(): Speaker | undefined;
 	/** A running handoff and work it starts must not use the receiving room's yolo mode. */
 	provenance?(): "handoff" | undefined;
+	/** The running turn as a whole, as `TurnRequest.handle` gives it; undefined between turns and for a turn without one. */
+	handle?(): TurnHandle | undefined;
 	/** Direct speech here, not TurnRequest.byMessage's late approval eligibility. False between turns. */
 	byMessage?(): boolean;
 	/** The current message's source label, when its producer supplied one. */

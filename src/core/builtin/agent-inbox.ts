@@ -100,7 +100,12 @@ function inboxTurn(
 		`From: ${message.from}`,
 		report ? `Report body:\n${message.text}` : message.text,
 	].join("\n\n");
-	const turn = { channel, turnId: `inbox-${crypto.randomUUID()}`, text };
+	const turn = {
+		channel,
+		turnId: `inbox-${crypto.randomUUID()}`,
+		text,
+		cause: { kind: "report" as const, name: message.from },
+	};
 	if (report)
 		return systemReportTurn({ id: "assistant", name: assistant }, turn);
 	const { id, name, principalId, tier } = message.speaker;

@@ -24,9 +24,10 @@ import { scheduledTurn } from "../schedules/scheduled-turn-text.ts";
 /** Logged errors and untrusted reports are the host's own turns, never the sender's. */
 export function systemReportTurn(
 	author: { id: string; name: string },
-	request: Pick<BackgroundTurn, "channel" | "text" | "turnId">,
+	request: Pick<BackgroundTurn, "channel" | "text" | "turnId" | "cause">,
 ): BackgroundTurn {
 	return systemTurn({
+		cause: { kind: "report", name: author.name },
 		...request,
 		target: PERSONAL_TARGET.name,
 		author,
@@ -108,6 +109,7 @@ export class ConversationBackgroundTurns implements BackgroundTurns {
 			text: delegatedTurnText(job, result, zonedStamp(job.startedAt)),
 			...(handoff && { provenance: "handoff" }),
 			report: true,
+			cause: { kind: "report", name: job.title },
 		};
 		const outcome = await this.#options.conversations.background(
 			handoff && result.ok ? DelegatedReport.create(turn, result.report) : turn,

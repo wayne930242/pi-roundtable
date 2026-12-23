@@ -57,6 +57,7 @@ export function toolTurn(
 ): PrivateToolTurn {
 	const origin = context.origin?.();
 	const provenance = context.provenance?.();
+	const handle = context.handle?.();
 	const approvedBy =
 		toolCallId === undefined ? undefined : context.approvedBy?.(toolCallId);
 	const approvedPrompt =
@@ -65,6 +66,7 @@ export function toolTurn(
 	const turn: PrivateToolTurn = {
 		speaker: context.speaker(),
 		...(provenance ? { provenance } : {}),
+		...(handle ? { handle } : {}),
 		channel: context.turnChannel,
 		agent: context.agent,
 		signal,

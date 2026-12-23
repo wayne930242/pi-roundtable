@@ -3,6 +3,7 @@ import type { TransactionSQL } from "bun";
 import type { IdentityRef } from "../identity/principal-types.ts";
 import type { ManagedOrigin } from "../plugin-api/managed-approvals.ts";
 import type { TaskTurnLease } from "../plugin-api/task-conversation.ts";
+import type { TurnCause } from "./turn.ts";
 
 /** A public request id can only narrow Stop. Publication and dispatch require this private
  * reservation, issued by the original authenticated ledger view, never a copied resolver. */
@@ -67,6 +68,8 @@ export interface TaskTurnGuard {
 	readonly unattended?: boolean;
 	/** How long an unattended turn may work, in ms: its schedule's own limit. */
 	readonly timeLimitMs?: number;
+	/** What started an unattended turn. */
+	readonly cause?: TurnCause;
 	readonly identity?: IdentityRef;
 	reserve(
 		principal: string,

@@ -10,6 +10,8 @@ export interface ScheduledOpening {
 	slot: number;
 	due: Date;
 	document: string;
+	/** The task's. */
+	title: string;
 	observedVersion: number;
 }
 
@@ -44,12 +46,13 @@ async function claimTiming(
 	next: Date | undefined,
 ) {
 	const { request, slot, owner, taskId, nextRun: due } = row;
-	const [claimed]: { document: string; eligible: boolean }[] = await sql`
+	const [claimed]: { document: string; title: string; eligible: boolean }[] =
+		await sql`
 		UPDATE ledger_standing_schedules s SET next_run=${next ?? null}
 		FROM ledger_tasks t JOIN ledger_standing_decisions d ON d.request_id=t.standing_request_id
 		WHERE s.request_id=${request} AND s.slot=${slot} AND s.next_run=${due}
 		AND t.standing_request_id=s.request_id AND t.team_id=${team} AND t.owner_id=${owner} AND t.id=${taskId}
-		RETURNING d.settings->>'document' AS document, t.status='open' AND t.assignee=d.settings->>'assignee'
+		RETURNING d.settings->>'document' AS document, t.title, t.status='open' AND t.assignee=d.settings->>'assignee'
 		AND t.assignment_version=s.assignment_version AS eligible`;
 	if (claimed?.eligible)
 		return {
@@ -57,6 +60,7 @@ async function claimTiming(
 			slot,
 			due,
 			document: claimed.document,
+			title: claimed.title,
 			observedVersion: row.version,
 		};
 }

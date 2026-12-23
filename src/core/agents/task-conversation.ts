@@ -209,6 +209,7 @@ export async function openTaskConversation(
 											messages: 0,
 											speaker: live.speaker,
 											provenance,
+											cause: binding.guard?.cause,
 											...(mode === "followup" && { followupSession: channel }),
 										},
 										text,

@@ -11,6 +11,7 @@ import type {
 	ChannelKey,
 	SessionTool,
 } from "../domain/sessions.ts";
+import type { TurnHandle } from "../domain/turn.ts";
 import { messages } from "../i18n/index.ts";
 import { type Speaker, TIERS, type Tier } from "../identity/speakers.ts";
 import type { ApprovedBy } from "../interactions/prompts.ts";
@@ -43,6 +44,12 @@ export interface ToolTurn {
 	speaker: Speaker | undefined;
 	/** Work started by a handoff cannot use the room's yolo mode, even for an owner. */
 	provenance?: "handoff";
+	/**
+	 * The turn as a whole, the same object for each of its calls: what started it when no person's
+	 * message did, and its end, with the message it ended with. Undefined for a turn that a plugin
+	 * runs on the runtime itself.
+	 */
+	handle?: TurnHandle;
 	/** The channel the turn runs in. */
 	channel: ChannelKey;
 	/** The agent whose turn it is. */

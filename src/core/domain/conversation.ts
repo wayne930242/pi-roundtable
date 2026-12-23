@@ -122,4 +122,10 @@ export interface OutboundReply {
 	 * which carry the same as a short line and the text for a surface that shows none.
 	 */
 	intercom?: IntercomCard;
+	/**
+	 * Called by a surface that knows its messages' ids, with the id of each message the reply becomes,
+	 * once it is posted, in posting order. The host sets it when something waits to know which message
+	 * a turn ended with; a surface that never calls it leaves that unknown.
+	 */
+	posted?(messageId: string): void;
 }

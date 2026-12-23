@@ -6,6 +6,7 @@ import type { ChannelKey, HeldCall } from "./conversation.ts";
 import type { InterimPosts } from "./interim.ts";
 import type { TurnProgress } from "./progress.ts";
 import type { AgentTurnScope, TurnSelection } from "./sessions.ts";
+import type { TurnHandle } from "./turn.ts";
 
 export type { AgentTurnScope };
 
@@ -65,6 +66,11 @@ export interface TurnRequest {
 	kind?: string;
 	/** A request handed to an agent, not speech or confirmation here. Never uses the room's yolo mode. */
 	provenance?: "handoff";
+	/**
+	 * The turn as a whole, made by the pipeline that runs it, which also tells its end; a tool reads
+	 * it as `ToolTurn.handle`.
+	 */
+	handle?: TurnHandle;
 	/** The owner's own chat turn, which their next messages may steer. */
 	steerable?: boolean;
 	/**

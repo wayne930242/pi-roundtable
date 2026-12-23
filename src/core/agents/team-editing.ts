@@ -5,6 +5,7 @@ import {
 import { parseChannelKey } from "../contract/surface.ts";
 import { AgentError } from "../domain/errors.ts";
 import type { AgentTurnScope } from "../domain/ports.ts";
+import type { TurnCause } from "../domain/turn.ts";
 import { SYSTEM_PRINCIPAL } from "../identity/principal-store.ts";
 import { addressee, type Speaker } from "../identity/speakers.ts";
 import type { ConversationModes } from "../modes/conversation-modes.ts";
@@ -149,6 +150,7 @@ export class TeamEditing {
 				by: caller.name,
 				creator: this.#ctx.options.store.agent(caller.name),
 				openIn: parseChannelKey(working).surface,
+				cause: this.#ctx.turns.causeOf(caller),
 			},
 			{
 				name,
@@ -271,6 +273,8 @@ export class TeamEditing {
 			/** The conversation a temp knight is made from: it lives in a thread of the parent's place on that surface, and in its rooms alone where no thread is made. */
 			origin?: string | undefined;
 			preset?: string | undefined;
+			/** What started the run it is made in, when no person's message did. */
+			cause?: TurnCause | undefined;
 		},
 		input: {
 			name: string;
@@ -409,6 +413,11 @@ export class TeamEditing {
 						task,
 						addressee(who.speaker, this.#ctx.options.owner),
 					),
+					false,
+					undefined,
+					undefined,
+					undefined,
+					who.cause,
 				),
 			),
 		).catch((error: unknown) =>

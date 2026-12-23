@@ -10,6 +10,7 @@ export interface RunningTurn {
 	tier: Tier;
 	speaker: Speaker;
 	provenance?: "handoff";
+	handle?: TurnRequest["handle"];
 	/** True for a message without a label, false for a turn nobody wrote here. */
 	messageSource: boolean | { label: string };
 	/** Where the turn's request came from, as `TurnRequest.origin` says. */
@@ -43,6 +44,7 @@ export function runningTurn(
 		tier,
 		speaker: request.speaker,
 		...(request.provenance ? { provenance: request.provenance } : {}),
+		...(request.handle ? { handle: request.handle } : {}),
 		messageSource: request.messageSource ?? request.byMessage === true,
 		...(request.origin === undefined ? {} : { origin: request.origin }),
 		...(request.client === undefined ? {} : { client: request.client }),

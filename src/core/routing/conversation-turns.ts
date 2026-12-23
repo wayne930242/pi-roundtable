@@ -16,6 +16,7 @@ import type {
 	TurnSelection,
 } from "../domain/sessions.ts";
 import { isTaskChannel } from "../domain/task-channel.ts";
+import type { TurnCause } from "../domain/turn.ts";
 import { SYSTEM_PRINCIPAL } from "../identity/principal-store.ts";
 import type { Speaker } from "../identity/speakers.ts";
 import { HostStoppingError, PluginError } from "../kernel/errors.ts";
@@ -23,6 +24,7 @@ import type { Logger } from "../kernel/log.ts";
 import type { EventSink } from "../plugin-api/plugin.ts";
 import { isQuiet, replyBody } from "../presentation/reply-body.ts";
 import { withReplyFiles } from "../shared/reply-files.ts";
+import { OwnTurn } from "./own-turn.ts";
 import { endOf, settleTurnIn } from "./settle-turn.ts";
 import { currentRecord } from "./turn-records.ts";
 
@@ -52,6 +54,8 @@ export interface ConversationTurnInput {
 	selection?: TurnSelection;
 	/** Forward a background handoff's provenance so the runtime excludes the room's yolo mode. */
 	provenance?: "handoff";
+	/** What started a turn no person's message did, such as `BackgroundTurn.cause`; tools read it as `ToolTurn.handle.cause`. */
+	cause?: TurnCause;
 	/** The owner's own chat turn, which their next messages may steer. */
 	steerable?: boolean;
 	/** The speaker's message started the turn (not a schedule or report): it may spend a late approval. */
@@ -200,6 +204,7 @@ export function conversationTurns(
 		events.turnStarted(turn);
 		// A claim that posts its own reply formats its own text, so only the default reply posts as it goes.
 		const interim = input.reply ? undefined : surfaces.interim(channel);
+		const own = new OwnTurn(input.cause, logger);
 		// What the runtime reports as it goes reaches the surface and the handlers until the turn ends.
 		let live = true;
 		const progress = (event: TurnProgress) => {
@@ -239,6 +244,7 @@ export function conversationTurns(
 							...(input.steerable ? { steerable: true } : {}),
 							...(input.byMessage ? { byMessage: true } : {}),
 							...(input.provenance ? { provenance: input.provenance } : {}),
+							handle: own.handle,
 							...(input.messageSource === undefined
 								? {}
 								: { messageSource: input.messageSource }),
@@ -269,20 +275,25 @@ export function conversationTurns(
 					{ channel, kind },
 					"unattended turn had nothing to say; nothing posted",
 				);
-			else if (input.reply) await input.reply(result);
 			else
-				await surfaces.sendReply(
-					channel,
-					replyBody(
-						result,
-						supportOf(surfaces.of(channel), channel, surfaces.lang),
-					),
-				);
+				await own.answer(async (told) => {
+					if (input.reply) return input.reply(result);
+					const support = supportOf(
+						surfaces.of(channel),
+						channel,
+						surfaces.lang,
+					);
+					return surfaces.sendReply(channel, {
+						...replyBody(result, support),
+						...told,
+					});
+				});
 		} catch (error) {
 			logger.error({ channel, kind, err: error }, "reply not posted");
 		} finally {
 			stopTyping();
 		}
+		await own.end();
 		return result;
 	};
 	return {

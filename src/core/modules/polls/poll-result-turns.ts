@@ -112,6 +112,7 @@ export function pollResultTurns(
 				selection: answer.selection,
 				...(answer.origin === undefined ? {} : { origin: answer.origin }),
 				unattended: true,
+				...(turn.cause ? { cause: turn.cause } : {}),
 				...(turn.timeLimitMs === undefined
 					? {}
 					: { timeLimitMs: turn.timeLimitMs }),

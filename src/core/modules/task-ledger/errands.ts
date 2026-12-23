@@ -1,4 +1,5 @@
 import type { TransactionSQL } from "bun";
+import type { TurnCause } from "../../domain/turn.ts";
 import { lockOwner } from "../../identity/owner-lock.ts";
 import type { Target } from "./inbox-hooks.ts";
 import { TaskLedgerError } from "./ledger-error.ts";
@@ -12,6 +13,7 @@ export interface Errand extends Target {
 	message: string;
 	/** A schedule's own limit. */
 	timeLimitMs?: number;
+	cause?: TurnCause;
 	/** The locked dispatch took it. Whatever happens after that, it is never sent again. */
 	spent: boolean;
 }

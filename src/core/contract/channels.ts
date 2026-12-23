@@ -1,4 +1,5 @@
 import type { ChannelKey } from "../domain/sessions.ts";
+import type { TurnCause } from "../domain/turn.ts";
 import type { Locale } from "../i18n/index.ts";
 import type { ActorFacts } from "../identity/actor-facts.ts";
 import type { Speaker, Tier } from "../identity/speakers.ts";
@@ -233,6 +234,11 @@ export interface BackgroundTurn {
 	text: string;
 	/** A handed-off request or its delegated report. Forward to the runtime: the room's yolo mode does not apply. */
 	provenance?: "handoff";
+	/**
+	 * What started it, by its name; the claim passes it on to the turn it runs, whose tools read it
+	 * as `ToolTurn.handle.cause`. A label only: it changes nothing of whom the turn runs as.
+	 */
+	cause?: TurnCause;
 	/**
 	 * The worker's exact, untrusted answer on a successful built-in research handoff only.
 	 * Call on this turn during the claim's `background`, with the intended recipient and

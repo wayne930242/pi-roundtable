@@ -32,8 +32,8 @@ import {
 } from "./team-turn-types.ts";
 
 /** The same chain fields travel with a kept request and its reply, in both directions. */
-function savedChain({ messages, speaker, provenance }: Chain): Chain {
-	return { messages, speaker, provenance };
+function savedChain({ messages, speaker, provenance, cause }: Chain): Chain {
+	return { messages, speaker, provenance, cause };
 }
 
 /** Messages between agents: each runs the target's turn, then wakes the sender with the answer. */

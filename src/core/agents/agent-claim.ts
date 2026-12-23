@@ -152,6 +152,7 @@ export function agentClaim(options: AgentClaimOptions): ChannelClaim {
 				turnId: `webhook-${message.messageId}`,
 				text: `Webhook "${message.authorName}" posted in ${where}:\n${text}`,
 				report: true,
+				cause: { kind: "hook", name: message.authorName },
 			}),
 			unanswered: (result) =>
 				logger.warn(
@@ -265,6 +266,8 @@ export function agentClaim(options: AgentClaimOptions): ChannelClaim {
 				turn.approval
 					? { turnId: turn.turnId, binding: turn.approval }
 					: undefined,
+				// A plugin's turn that does not say is a report of its author's.
+				turn.cause ?? { kind: "report", name: turn.author.name },
 			),
 		);
 	};

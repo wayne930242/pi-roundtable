@@ -7,10 +7,12 @@ import type {
 } from "../domain/conversation.ts";
 import { AgentError } from "../domain/errors.ts";
 import type { AgentTurnScope } from "../domain/ports.ts";
+import type { TurnCause } from "../domain/turn.ts";
 import { attributed, type Speaker } from "../identity/speakers.ts";
 import type { ManagedOrigin } from "../plugin-api/managed-approvals.ts";
 import { isQuiet, replyBody } from "../presentation/reply-body.ts";
 import type { GuardedDelivery } from "../routing/guarded-message.ts";
+import { OwnTurn } from "../routing/own-turn.ts";
 import { endOf, settleTurnIn } from "../routing/settle-turn.ts";
 import { confirmationForSpeaker } from "../runtime/extensions/held-batch.ts";
 import { toolTiers } from "../runtime/tool-tiers.ts";
@@ -45,6 +47,8 @@ import {
 } from "./team-turn-types.ts";
 
 export { MAX_CHAIN_MESSAGES, type TeamTurnsOptions };
+
+type Turn = Parameters<TurnHost["turn"]>;
 
 /**
  * The agent team's turns: owner messages, background turns, group rounds, and messages between
@@ -111,6 +115,11 @@ export class TeamTurns {
 	/** Whoever started the run the agent's session is in; undefined outside a turn. */
 	speakerOf(scope: AgentTurnScope): Speaker | undefined {
 		return this.#chains.get(scope.session)?.speaker;
+	}
+
+	/** What started that run, when no person's message did. */
+	causeOf(scope: AgentTurnScope): TurnCause | undefined {
+		return this.#chains.get(scope.session)?.cause;
 	}
 
 	isFollowup(scope: AgentTurnScope): boolean {
@@ -236,6 +245,7 @@ export class TeamTurns {
 		timeLimitMs?: number,
 		provenance?: Chain["provenance"],
 		approval?: ScheduledApproval,
+		cause?: TurnCause,
 	): Promise<TurnResult> {
 		const agent = this.#agentOf(channel);
 		return this.#turn(
@@ -243,7 +253,7 @@ export class TeamTurns {
 			this.#options.places.scopeOf(agent, channel),
 			channel,
 			text,
-			{ messages: 0, speaker, provenance },
+			{ messages: 0, speaker, provenance, cause },
 			{
 				approval: approval && { kind: "schedule", ...approval },
 				...(interactive ? { interactive: true } : { unattended: true }),
@@ -274,15 +284,20 @@ export class TeamTurns {
 
 	/**
 	 * Runs one agent turn and posts its reply, or a failure notice, in `postTo` under the
-	 * agent's name. Never rejects.
+	 * agent's name, then tells the turn's tools how it ended. Never rejects.
 	 */
-	async #turn(
-		agent: Agent,
-		scope: AgentTurnScope,
-		postTo: ChannelKey,
-		text: string,
-		chain: Chain,
-		extra: TurnExtra = {},
+	async #turn(...turn: Turn): Promise<TurnResult> {
+		const own = new OwnTurn(turn[4].cause, this.#options.logger);
+		try {
+			return await this.#run(own, ...turn);
+		} finally {
+			await own.end();
+		}
+	}
+
+	async #run(
+		own: OwnTurn,
+		...[agent, scope, postTo, text, chain, extra = {}]: Turn
 	): Promise<TurnResult> {
 		const { logger, startTyping, showStop } = this.#options;
 		const stopTyping = scope.task ? undefined : startTyping(postTo);
@@ -337,6 +352,7 @@ export class TeamTurns {
 							agent: scope,
 							speaker: chain.speaker,
 							...(chain.provenance ? { provenance: chain.provenance } : {}),
+							handle: own.handle,
 							...(interim ? { interim } : {}),
 							...(progress ? { progress } : {}),
 						};
@@ -382,10 +398,13 @@ export class TeamTurns {
 				const reply = publication?.uncertain
 					? uncertainReply(result, support.lang)
 					: result;
-				await this.#posts.post(postTo, this.#current(agent), {
-					...replyBody(reply, support),
-					scheduledApprovals: publication?.scheduledApprovals,
-				});
+				await own.answer((told) =>
+					this.#posts.post(postTo, this.#current(agent), {
+						...replyBody(reply, support),
+						scheduledApprovals: publication?.scheduledApprovals,
+						...told,
+					}),
+				);
 			}
 		} catch (error) {
 			logger.error({ agent: agent.name, err: error }, "agent reply not posted");

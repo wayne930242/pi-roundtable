@@ -34,6 +34,8 @@ export interface PlacePost {
 	thread?: string;
 	intercom?: IntercomCard;
 	failed?: true;
+	/** For a turn's answer. See OutboundReply.posted. */
+	posted?: OutboundReply["posted"];
 }
 
 /** What `ensure` makes or brings back a place for. */

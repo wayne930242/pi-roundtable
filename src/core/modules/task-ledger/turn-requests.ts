@@ -134,6 +134,9 @@ export function turnGuard(
 		identity,
 		unattended: !!opening?.scheduled || !!arrival,
 		timeLimitMs: isErrand(arrival) ? arrival.timeLimitMs : undefined,
+		cause: opening?.scheduled
+			? { kind: "schedule", name: opening.scheduled.title }
+			: arrival?.cause,
 		async reserve(principal, taskId, id, requestId, admission) {
 			const lease = opening?.lease ?? crypto.randomUUID();
 			const decision = admission?.decision;

@@ -95,6 +95,7 @@ export function webChatClaim(chat: ChatInternals): ChannelClaim {
 				speaker,
 				interactive: turn.report === true,
 				unattended: turn.report !== true,
+				...(turn.cause ? { cause: turn.cause } : {}),
 				...(turn.timeLimitMs === undefined
 					? {}
 					: { timeLimitMs: turn.timeLimitMs }),

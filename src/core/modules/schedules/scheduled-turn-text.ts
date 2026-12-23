@@ -23,6 +23,7 @@ export function scheduledTurn(
 		tier: schedule.createdTier,
 		turnId: `schedule-${schedule.id}-${firedAt.getTime()}`,
 		text: scheduledTurnText(schedule, firedAt, finding),
+		cause: { kind: "schedule", name: schedule.title },
 		...(schedule.timeLimitMinutes
 			? { timeLimitMs: schedule.timeLimitMinutes * 60_000 }
 			: {}),

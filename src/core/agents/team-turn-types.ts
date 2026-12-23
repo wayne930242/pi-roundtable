@@ -9,6 +9,7 @@ import type {
 } from "../domain/conversation.ts";
 import type { AgentTurnScope, TurnRequest } from "../domain/ports.ts";
 import type { TurnSelection } from "../domain/sessions.ts";
+import type { TurnCause } from "../domain/turn.ts";
 import type { IdentityService } from "../identity/identity-port.ts";
 import type { OwnerIdentity } from "../identity/owner-identity.ts";
 import type { Speaker } from "../identity/speakers.ts";
@@ -43,6 +44,8 @@ export interface Chain {
 	speaker: Speaker;
 	/** The initial request and every agent it wakes share the handoff's approval rules. */
 	provenance?: "handoff";
+	/** What started the run when no person's message did; every agent it wakes acts because of it. */
+	cause?: TurnCause;
 	/** Only this task session gets the closing question instruction, not agents it wakes. */
 	followupSession?: ChannelKey;
 }

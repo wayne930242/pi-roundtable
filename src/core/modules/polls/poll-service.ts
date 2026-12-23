@@ -356,6 +356,7 @@ export class PollService {
 			tier: poll.starter.tier,
 			turnId: `poll-${poll.id}`,
 			text: pollTurnText(poll),
+			cause: { kind: "report", name: "Poll" },
 		};
 	}
 

@@ -49,6 +49,7 @@ export function derivedPlaces(
 						: {}),
 					...(post.failed ? { failed: post.failed } : {}),
 					...(post.intercom ? { intercom: post.intercom } : {}),
+					...(post.posted ? { posted: post.posted } : {}),
 				},
 			),
 		interim: (key, author) => surfaces.interim(key, asPostAuthor(author)),

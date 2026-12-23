@@ -175,6 +175,7 @@ export function taskClaim(
 				assignmentVersion,
 				message,
 				timeLimitMs: turn.timeLimitMs,
+				cause: turn.cause,
 				spent: false,
 			};
 			try {

@@ -1,6 +1,7 @@
 import type { SQL } from "bun";
 import type { Migration } from "../db/migrations.ts";
 import type { ChannelKey } from "../domain/conversation.ts";
+import type { TurnCause } from "../domain/turn.ts";
 import type { Speaker } from "../identity/speakers.ts";
 
 /**
@@ -23,6 +24,8 @@ export interface OutboxEntry {
 	speaker: Speaker;
 	/** A handoff remains one after a restart. Older entries have no provenance. */
 	provenance?: "handoff";
+	/** What started the chain when no person did. Older entries have none. */
+	cause?: TurnCause;
 	/** The messages the chain had sent when the entry was stored. */
 	messages: number;
 }
