@@ -83,6 +83,7 @@
 			"roomOf",
 			"serviceKey",
 			"shapeFor",
+			"taskConversationOf",
 			"taskLedger",
 			"validateQuestionnaire",
 			"withReplyFiles",
