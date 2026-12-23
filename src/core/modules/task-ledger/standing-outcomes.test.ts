@@ -10,9 +10,10 @@ describeDb("one-off standing attendance", () => {
 		const h = await draftHost(crypto.randomUUID(), { campaigns: true });
 		try {
 			const { book } = h;
-			const task = await book.change(await book.create({ assignee: "scout" }), {
-				kind: "newSession",
-			});
+			const task = await book.change(
+				await book.create({ title: "Monthly tables", assignee: "scout" }),
+				{ kind: "newSession" },
+			);
 			const source = task.sessions[0]?.conversationId;
 			if (!source) throw new Error("missing source");
 			expect((await (await h.open(source)).run("first")).ok).toBe(true);
@@ -59,6 +60,12 @@ describeDb("one-off standing attendance", () => {
 			expect(await book.campaign?.(stopped)).toBeUndefined();
 			await (await start.claim(undefined))?.(() => false);
 			expect((await (await h.open(stopped)).run("manual")).ok).toBe(true);
+			// The due run says what started it; the owner's own two do not.
+			expect(h.runtime.turns.map((turn) => turn.handle?.cause)).toEqual([
+				undefined,
+				{ kind: "schedule", name: "Monthly tables" },
+				undefined,
+			]);
 			const page = await book.listCampaignsPage?.({ taskId, limit: 10 });
 			expect(page?.total).toBe(3);
 			expect(

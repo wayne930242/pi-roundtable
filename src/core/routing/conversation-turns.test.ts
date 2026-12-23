@@ -119,6 +119,7 @@ describe("conversation turns", () => {
 				selection: { id: "turns", tools: ["note_add"], groups: ["mail"] },
 				text: "hello",
 				speaker: OWNER_SPEAKER,
+				handle: { onEnd: expect.any(Function) },
 				progress: expect.any(Function),
 			},
 		]);
@@ -415,6 +416,7 @@ describe("conversation turns", () => {
 			confirmed: true,
 		});
 		expect(requests[0]).toEqual({
+			handle: { onEnd: expect.any(Function) },
 			progress: expect.any(Function),
 			channel: "fake:room",
 			kind: "study",

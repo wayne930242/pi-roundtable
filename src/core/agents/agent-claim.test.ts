@@ -409,6 +409,7 @@ test("an embed-only webhook post, as the Discord surface reads it, starts the re
 		turn: {
 			report: true,
 			channel: "discord:10",
+			cause: { kind: "hook", name: "Alertmanager" },
 			text: 'Webhook "Alertmanager" posted in your channel:\n[FIRING:1] DiskFull\n/var is at 97%\nhost: db-1',
 		},
 	});

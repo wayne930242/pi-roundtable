@@ -88,6 +88,7 @@ function editing(speaker: Speaker, modes: boolean) {
 		},
 		turns: {
 			speakerOf: () => speaker,
+			causeOf: () => undefined,
 			answerBackground: async (channel: string) => {
 				order.push("opening task");
 				opened.push(channel);

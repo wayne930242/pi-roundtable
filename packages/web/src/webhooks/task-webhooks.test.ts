@@ -156,6 +156,10 @@ describeDb("task-target webhooks on the owner's HTTP listener", () => {
 		expect(turns[0]?.text).toContain("Review before starting");
 		expect(turns[1]?.text).toContain("start without approval");
 		expect(turns[1]?.provenance).toBe("handoff");
+		expect(turns.map((turn) => turn.handle?.cause)).toEqual([
+			undefined,
+			{ kind: "hook", name: "Build reports" },
+		]);
 		expect(turns[1]?.channel).toBe(turns[0]?.channel);
 	});
 

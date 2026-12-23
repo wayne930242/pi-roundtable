@@ -62,7 +62,8 @@ describeDb("agent messages that survive a stop", () => {
 	useTeamFixture();
 
 	for (const kind of ["message", "reply"] as const) {
-		test(`a handoff keeps its provenance across a queued ${kind} and restart`, async () => {
+		test(`a handoff keeps its provenance and its cause across a queued ${kind} and restart`, async () => {
+			const cause = { kind: "report", name: "Errand" } as const;
 			fx.runtime.during = async (request) => {
 				if (request.agent?.name === "coordinator") {
 					if (kind === "message") {
@@ -78,12 +79,14 @@ describeDb("agent messages that survive a stop", () => {
 				true,
 				undefined,
 				"handoff",
+				undefined,
+				cause,
 			);
 			await keptCount(1);
 			const before = fx.runtime.turns;
 			const [kept] = await fx.store.outbox.pending();
 			await restart();
-			expect(kept).toMatchObject({ kind, provenance: "handoff" });
+			expect(kept).toMatchObject({ kind, provenance: "handoff", cause });
 			const chain = [...before, ...fx.runtime.turns];
 			expect(chain.map((turn) => turn.agent?.name)).toEqual([
 				"coordinator",
@@ -94,6 +97,7 @@ describeDb("agent messages that survive a stop", () => {
 				expect(turn).toMatchObject({
 					speaker: OWNER_SPEAKER,
 					provenance: "handoff",
+					handle: { cause },
 				});
 		});
 	}

@@ -177,6 +177,7 @@ function context(
 		},
 		turns: {
 			speakerOf: () => ({ id: "1", name: "Riley", tier: "owner" as const }),
+			causeOf: () => undefined,
 			answerBackground: async () => undefined,
 			turnChannel: (scope: AgentTurnScope) => scope.home,
 		},

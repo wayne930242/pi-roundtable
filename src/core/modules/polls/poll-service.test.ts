@@ -249,6 +249,7 @@ describeDb("polls", () => {
 			tier: "member",
 			turnId: `poll-${poll.id}`,
 			text: expect.any(String),
+			cause: { kind: "report", name: "Poll" },
 		});
 		const text = turn?.text ?? "";
 		expect(text).toContain("its deadline");

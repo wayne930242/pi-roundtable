@@ -142,6 +142,7 @@ describeDb("schedules and delegated work in a task conversation", () => {
 			provenance: "handoff",
 			unattended: true,
 			timeLimitMs: 45 * 60_000,
+			handle: { cause: { kind: "schedule", name: "Morning numbers" } },
 		});
 		for (const flag of [turn.byMessage, turn.interactive, turn.confirmed])
 			expect(flag).not.toBe(true);
@@ -187,6 +188,7 @@ describeDb("schedules and delegated work in a task conversation", () => {
 				provenance: "handoff",
 				unattended: true,
 				text: expect.stringContaining("The source says 42."),
+				handle: { cause: { kind: "report", name: "Look it up" } },
 			});
 			expect((await h.history(id)).at(-2)).toMatchObject({
 				role: "handoff",

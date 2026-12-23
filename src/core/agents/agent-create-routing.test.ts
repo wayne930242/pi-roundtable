@@ -81,6 +81,7 @@ function editing(working: ChannelKey, routing?: ResolvedRouting) {
 		},
 		turns: {
 			speakerOf: () => OWNER,
+			causeOf: () => undefined,
 			answerBackground: async (channel: string) => {
 				opened.push(channel);
 				records.push(currentRecord());
