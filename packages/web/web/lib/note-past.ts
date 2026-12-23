@@ -1,5 +1,4 @@
 import type { PocketAct, PocketActsPage } from "../../src/api-types.ts";
-import { translate as t } from "./messages.ts";
 import { ActDesk, type Loaded } from "./note-acts.ts";
 import { didOf, type NoteDeed } from "./pocket-acts.ts";
 import type { PocketBook } from "./pocket-book.ts";
@@ -33,12 +32,6 @@ export class PastDesk extends ActDesk {
 	/** Earlier ones are on their way. */
 	get reading(): boolean {
 		return this.more && this.acts.size < this.#wanted;
-	}
-	/** Another knight may have written there since, and not the person. */
-	override get rewritten(): string {
-		return t(
-			"This paragraph was changed again since, so it was left as it is.",
-		);
 	}
 
 	older(): void {

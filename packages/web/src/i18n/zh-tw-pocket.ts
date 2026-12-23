@@ -101,8 +101,8 @@ export const ZH_TW_POCKET: Readonly<Record<string, string>> = {
 	"{count} lines above": "前面還有 {count} 行",
 	"This note is in the archive": "這則在封存裡",
 	"Changed again since. This is how it is now.": "後來又改過，這是現在的樣子",
-	"You have rewritten this paragraph since, so it was left alone.":
-		"你後來改寫過這一段，所以沒有動它。",
+	"The note was changed again since, so this was left alone.":
+		"這則筆記後來又改過，所以沒有動它。",
 	"It said:": "原本是：",
 	"This paragraph was not there before.": "原本沒有這一段。",
 	"Keep that as a note of its own": "把原本的另存一則",
@@ -111,8 +111,8 @@ export const ZH_TW_POCKET: Readonly<Record<string, string>> = {
 	"What stood there is a note now": "原本的那段另存好了",
 	"Schedule “{name}”": "排程「{name}」",
 	"Started by “{name}”": "由「{name}」啟動",
-	"Undone: {done}. Left alone, for you have written on them since: {stuck}.":
-		"{done} 則復原了。{stuck} 則你後來自己改過，沒有動。",
+	"Undone: {done}. Left alone, for they were changed again since: {stuck}.":
+		"{done} 則復原了。{stuck} 則後來又改過，沒有動。",
 	"Added {count} note": "新增了 {count} 則筆記",
 	"Added {count} notes": "新增了 {count} 則筆記",
 	"Changed {count} note": "改了 {count} 則筆記",
@@ -141,8 +141,6 @@ export const ZH_TW_POCKET: Readonly<Record<string, string>> = {
 	"Archived it": "封存了這則",
 	"Brought it back": "放回了這則",
 	"Found it": "找出了這則",
-	"This paragraph was changed again since, so it was left as it is.":
-		"這一段後來又改過，所以沒有動它。",
 	// Logging out with notes that wait
 	"Sending your notes first…": "先把筆記送出…",
 	"Some notes are not sent yet": "有筆記還沒送出",

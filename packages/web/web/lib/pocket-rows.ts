@@ -1,18 +1,22 @@
 import { CHECK, fenced } from "../../src/pocket/preview.ts";
 import { type Hunk, runsOf } from "./pocket-merge.ts";
 
-// One change of a text, turned round while the person went on with the text. `mergeText` compares
-// places; here every row is followed to where it stands now, so that the change is taken from the rows
-// it was made of, and all else stays as the person has it. A blank line is no row: it belongs to the
-// two rows it stands between.
+// One change of a text, turned round while the person went on with the text. It is written only where
+// each of its rows and the place of each is known without doubt; anything else is a clash, which
+// writes nothing. A blank line is no row: it belongs to the two rows it stands between.
+
+/** A body with every box empty, but for those in a fenced block, which are words like any other. */
+export function unticked(body: string): string {
+	const lines = body.split("\n");
+	const inFence = fenced(lines);
+	return lines
+		.map((line, at) => (inFence[at] ? line : line.replace(CHECK, "$1[ ]$3")))
+		.join("\n");
+}
 
 /** A line that says something. */
 interface Row {
 	raw: string;
-	/** The line with an empty box, for a tick is no change of its words. */
-	line: string;
-	/** What stands in its box; nothing for a line without one. */
-	mark: string | undefined;
 	/** The blank lines above it, each with its line break. */
 	above: string;
 }
@@ -22,161 +26,146 @@ interface Text {
 	end: string;
 }
 
-const box = (line: string, mark: string) =>
-	line.replace(CHECK, (_all, lead, _mark, gap) =>
-		[lead, `[${mark}]`, gap].join(""),
-	);
-
-function ticked(body: string): Omit<Row, "above">[] {
-	const lines = body.split("\n");
-	const inFence = fenced(lines);
-	return lines.map((raw, at) => {
-		const mark = inFence[at] ? undefined : CHECK.exec(raw)?.[2];
-		return { raw, mark, line: mark === undefined ? raw : box(raw, " ") };
-	});
-}
-
-/** A body with every box empty. */
-export const unticked = (body: string): string =>
-	ticked(body)
-		.map(({ line }) => line)
-		.join("\n");
-
 function textOf(body: string): Text {
 	const rows: Row[] = [];
-	let blank: string[] = [];
-	for (const line of ticked(body)) {
-		if (line.raw.trim()) {
-			rows.push({ ...line, above: blank.map((one) => `${one}\n`).join("") });
-			blank = [];
-		} else blank.push(line.raw);
-	}
-	return {
-		rows,
-		end: rows.length ? blank.map((one) => `\n${one}`).join("") : body,
-	};
+	let above = "";
+	for (const raw of body.split("\n"))
+		if (raw.trim()) {
+			rows.push({ raw, above });
+			above = "";
+		} else above += `${raw}\n`;
+	// The last line has no break after it.
+	const end = rows.length ? above && `\n${above.slice(0, -1)}` : body;
+	return { rows, end };
 }
 
-/**
- * What became of a row in another text: it stands among the same rows, it stands elsewhere, it was
- * written anew, or it is gone. `lost`: the text does not say which of the last two.
- */
-interface Fate {
-	how: "kept" | "moved" | "reworded" | "gone" | "lost";
-	/** Where it stands there. */
-	at?: number;
-	/** The rows that may be what became of a lost one. */
-	among?: number[];
+/** The steps that one press may still take; past them there is no answer. */
+export interface Work {
+	left: number;
 }
-/** The rows from `from` to `to` that are gone or written anew, and those that came in their place. */
-interface Run {
-	from: number;
-	to: number;
-	old: number[];
-	made: number[];
-}
-interface Fit {
-	fates: Fate[];
-	/** The rows of the other text that are none of this one's. */
-	fresh: Set<number>;
-	runs: Run[];
+export const newWork = (): Work => ({ left: 10_000_000 });
+/** `runsOf` compares no more pairs of lines than this, and takes more for one change. */
+const MOST = 1_000_000;
+
+function spend(work: Work, steps: number): boolean {
+	if (steps > work.left) return false;
+	work.left -= steps;
+	return true;
 }
 
-/** A line of marks alone, such as a fence or a rule. Two of them are not known as one that was moved. */
-const BARE = /^[\s`~*_=|:+>#[\]-]*$/;
-const span = (from: number, to: number) =>
-	Array.from({ length: to - from }, (_, n) => from + n);
-const linesOf = ({ rows }: Text) => rows.map(({ line }) => line);
+const raws = ({ rows }: Text, from = 0, to = rows.length) =>
+	rows.slice(from, to).map(({ raw }) => raw);
 
-function fit(a: string[], b: string[], hunks: Hunk[] = runsOf(a, b)): Fit {
-	const fates: Fate[] = a.map(() => ({ how: "gone" }));
-	const fresh = new Set(b.keys());
-	const stands = (how: "kept" | "moved", at: number, to: number) => {
-		fates[at] = { how, at: to };
-		fresh.delete(to);
-	};
-	let next = 0;
-	let shift = 0;
-	const places = hunks.map(({ from, to, lines }) => {
-		for (; next < from; next += 1) stands("kept", next, next + shift);
-		next = to;
-		const start = from + shift;
-		shift += lines.length - (to - from);
-		return { from, to, start, end: start + lines.length };
+/** What changed between two texts, row for row where as many came as went; nothing for too long a text. */
+function changed(a: Text, b: Text, work: Work): Hunk[] | undefined {
+	const runs = runsOf(raws(a), raws(b));
+	const old = (runs.at(-1)?.to ?? 0) - (runs[0]?.from ?? 0);
+	const made = old + b.rows.length - a.rows.length;
+	if (old * made > MOST) return undefined;
+	if (!spend(work, a.rows.length + b.rows.length + old * made))
+		return undefined;
+	return runs.flatMap((run) =>
+		run.lines.length === run.to - run.from
+			? run.lines.map((line, n) => ({
+					from: run.from + n,
+					to: run.from + n + 1,
+					lines: [line],
+				}))
+			: [run],
+	);
+}
+
+/** A change, with the rows it may as well be laid over: beside rows that read the same nobody can tell. */
+interface Slide extends Hunk {
+	low: number;
+	high: number;
+}
+
+function slides(text: Text, hunks: readonly Hunk[]): Slide[] {
+	return hunks.map((hunk, n) => {
+		const { from, to, lines } = hunk;
+		let [low, high] = [from, to];
+		if (from < to && lines.length) return { ...hunk, low, high };
+		const run = lines.length ? lines : raws(text, from, to);
+		const top = hunks[n - 1]?.to ?? 0;
+		const bottom = hunks[n + 1]?.from ?? text.rows.length;
+		const row = (at: number, step: number) =>
+			run[((step % run.length) + run.length) % run.length] ===
+			text.rows[at]?.raw;
+		while (low > top && row(low - 1, low - 1 - from)) low -= 1;
+		while (high < bottom && row(high, high - to)) high += 1;
+		return { ...hunk, low, high };
 	});
-	for (; next < a.length; next += 1) stands("kept", next, next + shift);
-
-	const gone = (at: number) => fates[at]?.how === "gone";
-	const same = new Map<string, number[]>();
-	for (const at of fresh) {
-		const line = b[at] ?? "";
-		const all = same.get(line);
-		if (all) all.push(at);
-		else same.set(line, [at]);
-	}
-	for (const at of a.keys()) {
-		if (!gone(at)) continue;
-		let best = 0;
-		let to = 0;
-		for (const one of same.get(a[at] ?? "") ?? []) {
-			let long = 0;
-			while (
-				gone(at + long) &&
-				fresh.has(one + long) &&
-				a[at + long] === b[one + long]
-			)
-				long += 1;
-			if (long > best) [best, to] = [long, one];
-		}
-		const bare = a.slice(at, at + best).every((line) => BARE.test(line));
-		for (let n = 0; n < best; n += 1)
-			if (bare) fates[at + n] = { how: "lost" };
-			else stands("moved", at + n, to + n);
-	}
-
-	const runs = places.map(({ from, to, start, end }) => {
-		const old = span(from, to).filter((at) => fates[at]?.at === undefined);
-		const made = span(start, end).filter((at) => fresh.has(at));
-		for (const [n, at] of old.entries())
-			if (old.length === made.length)
-				fates[at] = { how: "reworded", at: made[n] };
-			else if (made.length) fates[at] = { how: "lost", among: made };
-		return { from, to, old, made };
-	});
-	return { fates, fresh, runs };
 }
 
-/**
- * Beside rows that read the same, one that was put in can be any of them. Each hunk that only takes
- * rows out is laid where that costs the person least.
- */
-function slid(
-	hunks: readonly Hunk[],
-	lines: readonly string[],
-	cost: (at: number) => number,
-): Hunk[] {
-	const all: Hunk[] = [];
-	for (const [n, hunk] of hunks.entries()) {
-		const size = hunk.to - hunk.from;
-		const price = (from: number) =>
-			span(from, from + size).reduce((sum, at) => sum + cost(at), 0);
-		let { from } = hunk;
-		if (!hunk.lines.length) {
-			let low = from;
-			let high = from;
-			const [top, bottom] = [all.at(-1)?.to ?? 0, hunks[n + 1]?.from];
-			while (low > top && lines[low - 1] === lines[low - 1 + size]) low -= 1;
-			while (
-				high + size < (bottom ?? lines.length) &&
-				lines[high] === lines[high + size]
-			)
-				high += 1;
-			for (const at of span(low, high + 1))
-				if (price(at) < price(from)) from = at;
-		}
-		all.push({ ...hunk, from, to: from + size });
+/** Where the person changed something: which rows, and between which he put others in, by the lower one. */
+function marks(hunks: readonly Slide[]) {
+	const rows = new Set<number>();
+	const gaps = new Set<number>();
+	for (const { from, to, low, high, lines } of hunks) {
+		for (let at = low; at < high; at += 1) rows.add(at);
+		if (lines.length && lines.length !== to - from)
+			for (let at = low; at <= high; at += 1) gaps.add(at);
 	}
-	return all;
+	return { rows, gaps };
+}
+
+type Marks = ReturnType<typeof marks>;
+
+/** Whether a change can be made: nobody touched its rows, and one side of them still tells the place. */
+function free({ low, high }: Slide, { rows, gaps }: Marks, size: number) {
+	for (let at = low; at < high; at += 1) if (rows.has(at)) return false;
+	const [first, last] = low === high ? [low, high] : [low + 1, high - 1];
+	for (let at = first; at <= last; at += 1) if (gaps.has(at)) return false;
+	// Whatever came beyond them, the first row and the last are known by their own words.
+	return low === 0 || high === size || !(rows.has(low - 1) && rows.has(high));
+}
+
+/** The rows that stay while both sides of them changed: another that reads the same may be the one. */
+const loose = (text: Text, { rows, gaps }: Marks): Set<string> =>
+	new Set(
+		raws(text)
+			.filter(
+				(_, at) =>
+					!rows.has(at) &&
+					(rows.has(at - 1) || gaps.has(at)) &&
+					(rows.has(at + 1) || gaps.has(at + 1)),
+			)
+			.map((raw) => saidBy(raw).text),
+	);
+
+const same = (a: Hunk, b: Hunk) =>
+	a.from === b.from &&
+	a.to === b.to &&
+	a.lines.length === b.lines.length &&
+	a.lines.every((line, at) => line === b.lines[at]);
+
+/** What a row says, its box and spaces aside. */
+interface Said {
+	text: string;
+	words: Set<string>;
+}
+const HAN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+/gu;
+
+function saidBy(line: string): Said {
+	const plain = line.replace(CHECK, "$1$3").toLowerCase();
+	const words = new Set(plain.replace(HAN, " ").match(/[\p{L}\p{M}\p{N}]+/gu));
+	// These are written without spaces, so two signs that follow each other stand for a word.
+	for (const run of plain.match(HAN) ?? []) {
+		const signs = [...run];
+		if (signs.length === 1) words.add(run);
+		for (let at = 1; at < signs.length; at += 1)
+			words.add(`${signs[at - 1]}${signs[at]}`);
+	}
+	return { text: line.replace(CHECK, "$1$3").replace(/\s+/g, ""), words };
+}
+
+/** Whether most words of one of them are in the other. */
+function alike({ words: a }: Said, { words: b }: Said): boolean {
+	const [few, many] = a.size < b.size ? [a, b] : [b, a];
+	let both = 0;
+	for (const word of few) if (many.has(word)) both += 1;
+	return both * 2 > few.size;
 }
 
 /** A row of the text that comes out, and which one it is in each of the three. */
@@ -185,184 +174,96 @@ interface Item {
 	now?: number;
 	base?: number;
 	goal?: number;
-	/** The person moved it, so it does not say where another belongs. */
-	loose?: boolean;
 }
 
 /**
  * `now`, which the person made of `base`, with the change from `base` to `goal` in it. Without a
- * `body` he wrote on a paragraph that is to change, and `earlier` is what `goal` has there.
- *
- * A row that is to go is taken out where it stands now, and is no matter once it is gone. One that is
- * to come is put beside its neighbours, unless he put it there again himself. One that is to read
- * otherwise has to stand as it was. One that is to move stays where he moved it since.
+ * `body` that is not known to be right, and `earlier` is what `goal` has where it is in doubt.
  */
 export function turnText(
 	base: string,
 	now: string,
 	goal: string,
+	work = newWork(),
 ): { body?: string; earlier?: string } {
+	if (now === goal || now === base) return { body: goal };
 	const [was, is, will] = [textOf(base), textOf(now), textOf(goal)];
-	const lines = linesOf(was);
-	const his = fit(lines, linesOf(is));
-	const items = is.rows.map(({ raw }, at): Item => ({ raw, now: at }));
-	const list = [...items];
-	/** The item that each row of the goal is, once it has its place. */
-	const placed: (Item | undefined)[] = [];
-	const waiting = new Map<number, Item>();
-	/** The rows of the goal that cannot take the place of what he wrote. */
-	const torn = new Set<number>();
-	let refused = false;
+	const its = changed(was, will, work);
+	const his = changed(was, is, work);
+	if (!its) return { earlier: some(will, new Set(will.rows.keys())) };
 
-	const itemOf = (at: number): Item | undefined =>
-		items[his.fates[at]?.at ?? -1];
-	/** The item of a row that still reads as it did. */
-	const standing = (at: number) =>
-		his.fates[at]?.how === "reworded" ? undefined : itemOf(at);
-	const boxed = (at: number) =>
-		is.rows[his.fates[at]?.at ?? -1]?.mark !== was.rows[at]?.mark;
-	for (const [at, { how }] of his.fates.entries()) {
-		const item = itemOf(at);
-		if (item) Object.assign(item, { base: at, loose: how === "moved" });
-	}
-	const its = fit(
-		lines,
-		linesOf(will),
-		slid(runsOf(lines, linesOf(will)), lines, (at) =>
-			standing(at) ? (boxed(at) ? 2 : 1) : 0,
-		),
-	);
+	// Each row of the person's text and of the goal, by the row of the base that it is.
+	const nows = placesOf(was, his ?? []);
+	const goals = placesOf(was, its);
+	const over = slides(was, his ?? []);
+	const touched = marks(over);
+	const unsure = loose(was, touched);
+	const others = over.map((hunk) => ({
+		hunk,
+		old: raws(was, hunk.from, hunk.to).map(saidBy),
+		made: hunk.lines.map(saidBy),
+	}));
 
-	// The rows both texts have, with their ticks.
-	for (const [at, { how, at: to }] of its.fates.entries()) {
-		if (to === undefined || how === "reworded") continue;
-		const fate = his.fates[at];
-		const item = itemOf(at);
-		const [mark, other] = [was.rows[at]?.mark, will.rows[to]?.mark];
-		if (mark !== undefined && other !== undefined && mark !== other) {
-			const left = (one: number) => is.rows[one]?.mark === mark;
-			if (item && standing(at)) {
-				if (!boxed(at)) item.raw = box(item.raw, other);
-			} else if (
-				(fate?.at === undefined ? (fate?.among ?? []) : [fate.at]).some(left)
-			)
-				torn.add(to);
-		}
-		if (!item) continue;
-		item.goal = to;
-		if (how === "moved" && !item.loose) waiting.set(to, item);
-		else placed[to] = item;
-	}
-
-	// The rows that go, and those that come.
-	const used = new Set<number>();
-	const reads = (at: number, to: number) =>
-		his.fresh.has(at) &&
-		!used.has(at) &&
-		is.rows[at]?.line === will.rows[to]?.line;
-	const back = fit(linesOf(will), linesOf(is)).fates;
-	/** The rows he put in again himself: in their place, or all of them together elsewhere. */
-	const again = ({ from, to, old, made }: Run, gone: boolean) => {
-		const kept = ({ how }: Fate) => how === "kept";
-		let at = (his.fates.slice(0, from).findLast(kept)?.at ?? -1) + 1;
-		const end = his.fates.slice(to).find(kept)?.at ?? is.rows.length;
-		const here = made.map((one) => {
-			const found = span(at, end).find((row) => reads(row, one));
-			if (found !== undefined) at = found + 1;
-			// With the knight's row gone, one that stands as it did in the goal is not another moved there.
-			const instead = gone && old.length > 0 && back[one]?.how === "kept";
-			return found ?? (instead ? back[one]?.at : undefined);
+	/** Whether a row the person put in, took out or changed all around may be one the knight changed. */
+	const doubted = (hunk: Hunk): boolean => {
+		const rows = [...raws(was, hunk.from, hunk.to), ...hunk.lines].map(saidBy);
+		if (rows.some(({ text }) => unsure.has(text))) return true;
+		return others.some((other) => {
+			if (same(other.hunk, hunk)) return false;
+			const { old, made } = other;
+			// One row for one is known to be that row, written on.
+			const own = old.length === made.length ? old[0] : undefined;
+			return rows.some((row) => {
+				if (!spend(work, (old.length + made.length) * (row.words.size + 1)))
+					return true;
+				return (
+					[...old, ...made].some(({ text }) => text === row.text) ||
+					made.some((one) => alike(one, row) && !(own && alike(one, own)))
+				);
+			});
 		});
-		const bare = made.every((one) => BARE.test(will.rows[one]?.raw ?? ""));
-		if (!gone || bare || !here.includes(undefined)) return here;
-		const start = is.rows.findIndex((_, row) =>
-			made.every((one, n) => reads(row + n, one)),
-		);
-		if (start < 0) return here;
-		for (const n of made.keys())
-			Object.assign(items[start + n] ?? {}, { loose: true });
-		return made.map((_, n) => start + n);
 	};
-	const alone = (run: Run): Run[] =>
-		run.old.length === run.made.length
-			? run.old.map((at, n) => ({
-					...run,
-					old: [at],
-					made: run.made.slice(n, n + 1),
-				}))
-			: [run];
-	for (const run of its.runs.flatMap(alone)) {
-		const { old, made } = run;
-		const out = old.flatMap((at) => standing(at) ?? []);
-		const there = again(run, !out.length);
-		const kept = made.length
-			? out.length === old.length || !there.includes(undefined)
-			: !old.some((at) => /reworded|lost/.test(his.fates[at]?.how ?? ""));
-		if (!kept) {
-			refused = true;
-			for (const to of made) torn.add(to);
+
+	const items = is.rows.map(({ raw }, at): Item => ({ raw, now: at }));
+	for (const [at, to] of nows) {
+		const item = items[to];
+		if (item) Object.assign(item, { base: at, goal: goals.get(at) });
+	}
+	const list = [...items];
+	const torn = new Set<number>();
+	const lost = new Set<string>();
+	const came = new Map<number, string>();
+	let clash = false;
+	// From the last to the first, so that the places of the others stay.
+	let shift = will.rows.length - was.rows.length;
+	for (const hunk of slides(was, its).reverse()) {
+		const { from, to, lines } = hunk;
+		shift -= lines.length - (to - from);
+		const start = from + shift;
+		for (const [n, line] of lines.entries()) came.set(start + n, line);
+		const stands = over.some((one) => same(one, hunk));
+		const can = his && (stands || free(hunk, touched, was.rows.length));
+		if (!can || doubted(hunk)) {
+			clash = true;
+			for (const n of lines.keys()) torn.add(start + n);
+			for (const raw of raws(was, from, to)) lost.add(raw);
 			continue;
 		}
-		const [first] = out;
-		for (const [n, to] of made.entries()) {
-			const found = there[n];
-			const mine = found === undefined ? undefined : items[found];
-			if (found !== undefined) used.add(found);
-			const raw = will.rows[to]?.raw ?? "";
-			if (mine) {
-				mine.goal ??= to;
-				placed[to] = mine;
-			} else if (first) {
-				// One for one, it also has the place of the other among the blank lines.
-				const { now, base, loose } = first;
-				const place = old.length === made.length ? { now, base } : {};
-				const item: Item = { ...place, loose, raw, goal: to };
-				list.splice(list.indexOf(first), 0, item);
-				placed[to] = item;
-			} else waiting.set(to, { raw, goal: to });
-		}
-		// Once his words are there again, a row that reads the same as one that is gone is not the knight's.
-		const others = (line: string | undefined) =>
-			made.length > 0 &&
-			!there.includes(undefined) &&
-			lines.some((one, at) => one === line && !standing(at));
-		for (const item of out)
-			if (!others(lines[item.base ?? -1])) list.splice(list.indexOf(item), 1);
+		if (stands) continue;
+		// Under the row above, unless it is that one the person changed.
+		const above = touched.rows.has(from - 1) ? undefined : nows.get(from - 1);
+		let at = nows.get(from) ?? list.length;
+		if (from === to && above !== undefined) at = above + 1;
+		else if (to === 0) at = 0;
+		const made = lines.map((raw, n): Item => {
+			const old = lines.length === to - from ? items[at + n] : undefined;
+			return { ...old, raw, goal: start + n };
+		});
+		list.splice(at, to - from, ...made);
 	}
-	if (refused || torn.size) return { earlier: some(will, torn) };
-
-	/** The nearest row above or below in the goal that says where one belongs. */
-	const beside = (to: number, step: 1 | -1) => {
-		for (let at = to + step; at >= 0 && at < will.rows.length; at += step) {
-			const item = placed[at];
-			if (item && !item.loose) return { item, far: Math.abs(at - to) };
-		}
-		return undefined;
-	};
-	for (const [to, item] of [...waiting].sort(([a], [b]) => a - b)) {
-		const [above, below] = [beside(to, -1), beside(to, 1)];
-		const at = list.indexOf(item);
-		const next = (step: 1 | -1) => {
-			const there = placed[to + step];
-			return there !== undefined && list[at + step] === there;
-		};
-		const top = above ? list.indexOf(above.item) : -1;
-		const bottom = below ? list.indexOf(below.item) : list.length;
-		placed[to] = item;
-		if (at >= 0 && (next(-1) || next(1))) continue;
-		if (at > top && at < bottom) continue;
-		if (at >= 0) list.splice(at, 1);
-		const under = above && !(below && below.far < above.far);
-		list.splice(
-			under
-				? list.indexOf(above.item) + 1
-				: below
-					? list.indexOf(below.item)
-					: list.length,
-			0,
-			item,
-		);
-	}
+	// A row that is only to move is in doubt at both its places.
+	for (const [at, raw] of came) if (lost.has(raw)) torn.add(at);
+	if (clash) return { earlier: some(will, torn) };
 
 	const rows = list.map(
 		(item, n) => gap(list[n - 1] ?? START, item, { was, is, will }) + item.raw,
@@ -370,6 +271,21 @@ export function turnText(
 	return {
 		body: rows.join("\n") + (is.end === was.end ? will.end : is.end),
 	};
+}
+
+/** Where the rows of a text stand once it is changed; none for a row that is gone. */
+function placesOf({ rows }: Text, hunks: readonly Hunk[]) {
+	const places = new Map<number, number>();
+	let next = 0;
+	let shift = 0;
+	for (const { from, to, lines } of hunks) {
+		for (; next < from; next += 1) places.set(next, next + shift);
+		if (lines.length === to - from) places.set(from, from + shift);
+		next = to;
+		shift += lines.length - (to - from);
+	}
+	for (; next < rows.length; next += 1) places.set(next, next + shift);
+	return places;
 }
 
 /** Some rows of a text, with the blank lines between those that stand together. */

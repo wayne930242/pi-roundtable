@@ -83,7 +83,7 @@ export abstract class ActDesk {
 	}
 	/** Why something was not undone, or not put back. */
 	get rewritten(): string {
-		return t("You have rewritten this paragraph since, so it was left alone.");
+		return t("The note was changed again since, so this was left alone.");
 	}
 
 	readonly subscribe = (listener: () => void): (() => void) => {

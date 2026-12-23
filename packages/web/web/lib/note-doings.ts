@@ -208,10 +208,10 @@ export const undoPile = (desk: ActDesk, turn: NoteSet): Promise<void> => {
 	});
 };
 export const leftAlone = (done: number, stuck: number): string =>
-	t(
-		"Undone: {done}. Left alone, for you have written on them since: {stuck}.",
-		{ done, stuck },
-	);
+	t("Undone: {done}. Left alone, for they were changed again since: {stuck}.", {
+		done,
+		stuck,
+	});
 
 export const redoPile = (desk: ActDesk, turn: NoteSet): Promise<void> => {
 	const pile = pileOf(turn);
