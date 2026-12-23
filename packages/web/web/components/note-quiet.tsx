@@ -42,7 +42,7 @@ export function useFocus(desk: NoteDesk, card: string) {
 		if (
 			now &&
 			now !== document.body &&
-			!now.isConnected &&
+			!node.contains(now) &&
 			// The page the person comes back from.
 			!now.closest("[inert]")
 		)

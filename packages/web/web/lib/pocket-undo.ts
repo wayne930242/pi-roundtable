@@ -81,6 +81,7 @@ export async function settle(
 			body: { ids, as } satisfies PocketSettleInput,
 		}),
 	);
+	for (const id of ids) unkeptOf(book).delete(id);
 	return acts;
 }
 
@@ -101,7 +102,11 @@ async function turn(
 	const [one] = all;
 	if (!one) return { kind: "done" };
 	const { note } = one;
-	if (!acts.length) return { kind: "done" };
+	if (!acts.length) {
+		// What was done may still wait here to be sent.
+		book.flush(note);
+		return { kind: "done" };
+	}
 	// A note the knight made goes as a whole, with what was done to it in the same turn.
 	const made = way === "undo" && all.some(({ kind }) => kind === "create");
 	const edits = await Promise.all(
@@ -115,7 +120,7 @@ async function turn(
 	if (!paper) throw new Error(t("The note is not here."));
 	if (paper.state === "clash") return { kind: "choose" };
 	let now: Words = paper;
-	for (const { before, after } of edits.reverse()) {
+	for (const { before, after } of way === "undo" ? edits.reverse() : edits) {
 		const [from, to] = way === "undo" ? [after, before] : [before, after];
 		const stands =
 			to?.body !== undefined && isBack(now.body, to.body, from?.body);
