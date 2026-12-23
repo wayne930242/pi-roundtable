@@ -232,7 +232,7 @@ Web Push 會在 owner 沒有任何頁面開著、看得到的時候喚醒裝置�
 | `uploads` | `{ keepDays: 30 }` | `uploads.keepDays`：app 騎士房間裡已儲存檔案的保留天數，1 到 3650。宿主房間種類自己的 `retention.fileDays` 管它自己的房間。 |
 | `push` | https origin 時開啟 | Web Push；金鑰見下表。 |
 | `icons` | 內建圖示 | `{ dir }`：放五個安裝圖示的目錄。 |
-| `appearance.pocket` | `false` | 啟用任務工作區並關閉舊版導覽後，設為 `true` 可讓每位擁有者使用自己的私人 Markdown 筆記本。從筆記建立任務時，頁面會把送出的文字交給騎士當作任務說明，但不會讓騎士立刻開始工作。從任務建立筆記時，會複製任務標題和說明。擁有者也可以邀請一位騎士共筆：筆記開著的時候，標題和內文會送給那位騎士使用的模型。騎士只能針對單一段落提出建議，不能直接改筆記。 |
+| `appearance.pocket` | `false` | 啟用任務工作區並關閉舊版導覽後，設為 `true` 可讓每位擁有者使用自己的私人 Markdown 筆記本。從筆記建立任務時，頁面會把送出的文字交給騎士當作任務說明，但不會讓騎士立刻開始工作。從任務建立筆記時，會複製任務標題和說明。每位騎士替擁有者工作時，都能讀取、新增、修改和封存這位擁有者的筆記，改動立刻生效，不會先詢問。擁有者會在對話和筆記裡看到每次改動，也能復原。擁有者還可以邀請一位騎士共筆：筆記開著的時候，標題和內文會送給那位騎士使用的模型。共筆時，騎士只看這一則，並針對單一段落提出建議。 |
 | `appearance.legacyNavigation` | `false` | 同時啟用 `appearance.openCoordinator` 和任務帳本時，設為 `true` 可讓 owner 在首頁看到原本的列表和任務板連結，不再直接開啟協調者的聊天室。 |
 | `appearance` | `{ look: "modern", home: "rooms", openCoordinator: false }` | `appearance.look` 可選 `modern` 或 `camelot`。`appearance.home` 可選 `rooms`（整理過的房間列表）或 `chats`（聊天列表）。啟用 `appearance.openCoordinator` 後，若列表中有協調者的聊天室，首頁會直接開啟該聊天室，否則顯示所選的列表。 |
 | `title` | `Roundtable` | 頁面標題（直接寫在送出的 HTML 裡，也是 `og:title`），也是安裝後 app 的名稱。 |

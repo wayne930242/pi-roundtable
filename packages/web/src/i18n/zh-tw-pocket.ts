@@ -49,16 +49,15 @@ export const ZH_TW_POCKET: Readonly<Record<string, string>> = {
 	// A knight beside the note
 	"Invite a knight to write along": "邀請騎士共筆",
 	"{name} is writing along": "{name}正在共筆",
-	"Of your notes, the knight can read only this one. It only makes suggestions and never changes the text itself. A note has one knight at a time.":
-		"你的筆記裡，它只讀得到這一則。它只提建議，不會自己改內容。一則筆記一次請一位。",
-	"Of your notes, it can read only this one. Each time you open it, the knight reads on and suggests what comes to mind. Nothing changes until you press “Use this”.":
-		"你的筆記裡，它只讀得到這一則。每次你打開，它會接著看，有想法就提建議，你按「採用」才會改。",
+	"While it writes along, the knight reads only this note and only makes suggestions. In a conversation, every knight can read and change all your notes. A note has one knight at a time.":
+		"共筆時，它只看這一則，也只提建議。在對話裡，每位騎士都能讀寫你所有的筆記。一則筆記一次請一位。",
+	"Each time you open this note, the knight reads on and suggests what comes to mind. A suggestion changes nothing until you press “Use this”. Once you close the note, it stops.":
+		"每次你打開這則，它會接著看，有想法就提建議，你按「採用」才會改。關上筆記，它就停下來。",
 	"{name} is here already. A note has one knight at a time.":
 		"已經請了{name}，一則筆記一次請一位。",
 	"Ask it to leave": "請它離開",
 	"Keep writing together": "繼續共筆",
-	"{name} left and can no longer read this note":
-		"{name}已離開，讀不到這則筆記了",
+	"{name} left and no longer reads along": "{name}已離開，不再共筆",
 	"Writing along": "共筆中",
 	"{count} suggestion": "{count} 則建議",
 	"{count} suggestions": "{count} 則建議",

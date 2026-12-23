@@ -167,7 +167,7 @@ test("a knight is invited from the note's header, reads this note only while it 
 	await f.page.click(door);
 	const invitation = await f.shown("dialog[open]", "Invite a knight");
 	expect(invitation.textContent).toContain(
-		"Of your notes, the knight can read only this one.",
+		"In a conversation, every knight can read and change all your notes.",
 	);
 	const names = [...invitation.querySelectorAll(".pocket-knights button")].map(
 		(one) => one.textContent,
@@ -684,7 +684,7 @@ test("in zh-TW the whole exchange is worded by the catalog", async () => {
 	await f.shown("dialog[open]", said("{name} is writing along"));
 	await button("dialog[open]", said("Keep writing together"));
 	await f.page.click(await button("dialog[open]", said("Ask it to leave")));
-	await f.shown(".toast", said("{name} left and can no longer read this note"));
+	await f.shown(".toast", said("{name} left and no longer reads along"));
 	await until(
 		() => !document.querySelector("dialog[open]"),
 		"the sheet closed",

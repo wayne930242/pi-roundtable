@@ -274,6 +274,8 @@ describe("choosing the catalog by locale", () => {
 			"Keep writing together": "繼續共筆",
 			"Writing along": "共筆中",
 			"{count} suggestions": "{count} 則建議",
+			"Changed by knights": "騎士改過的",
+			"{name} also changed this note.": "{name}也改了這則筆記。",
 			"{name} suggests": "{name}建議改成",
 			"Use this": "採用",
 			"No thanks": "不用",

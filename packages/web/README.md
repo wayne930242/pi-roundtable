@@ -415,20 +415,29 @@ Set `appearance.pocket: true` to give each owner a private notebook in the task 
 The notebook is separate from the memory notes that knights use.
 It opens from the bottom bar on a phone, from the rail on a wide screen, and as a panel beside a conversation.
 What the owner writes stays on the device until the server has saved it, so it survives a lost connection and a reload. The page deletes these copies when the login changes or ends. A logout first sends the notes that wait, and asks before it drops any that could not be sent.
-Creating a task from a note shares the text the page submits as the task description. It does not give the knight access to the note or start a turn.
+Creating a task from a note shares the text the page submits as the task description. The task's knight gets that text and nothing else of the note with it, and no turn starts.
 Creating a note from a task copies its title and description once. Later edits to either copy leave the other alone.
 The note shows the task's current status only while the owner can read the task.
 Archiving or restoring one does not change the other.
 
-An owner can invite one knight to write a note with them, from the button at the top of the open note.
-**The note's title and text then go to that knight's model**, with the knight's own prompt and the changes the owner declined.
-The model gets no tools, other notes, linked tasks, conversations or memory, and the call appears in no room and is not stored as a conversation.
+**Every knight can read and change all notes of the owner it works for**, with the tools `notebook_search`, `notebook_read`, `notebook_create`, `notebook_update`, `notebook_archive` and `notebook_show`.
+What it reads goes to its model. A change takes effect at once, without a confirmation, and a knight can archive a note but not delete one.
+A turn reaches the notebook of the owner whose message, task or schedule it acts for. The turn of a Webhook post reaches the notebook of the host's one owner, and none on a host with several. The turns of admins and members have none of the tools.
+What the tools read and write is hidden from other people's turns in the same conversation. What the knight says in its reply is not.
+Each change keeps what the note said before. The owner alone sees it as a card below the knight's answer, in its room or in the task's conversation, and can undo it there.
+A run that posted nothing, and a turn on Discord, which stands in the coordinator's conversation, are lines of their own with the knight and the time.
+The open note lists all of it under **Changed by knights**.
+Undo keeps what the owner wrote since. Where that is the same paragraph, the note stays as it is and the earlier text is offered beside it.
+
+An owner can also invite one knight to write a note with them, from the button at the top of the open note.
+**The note's title and text then go to that knight's model by themselves**, with the knight's own prompt and the changes the owner declined.
+For this reading the model gets no tools, other notes, linked tasks, conversations or memory, and the call appears in no room and is not stored as a conversation.
 It reads only while a page has the note open, and only text it has not read: at most once every 15 seconds for one note, one note at a time for each owner, and for at most 60 seconds.
-It cannot change the note. It proposes a change to one paragraph with a short reason, at most three at a time, and the note changes only when the owner takes one. The suggestion stands under its paragraph while the note is written.
+This reading cannot change the note. It proposes a change to one paragraph with a short reason, at most three at a time, and the note changes only when the owner takes one. The suggestion stands under its paragraph while the note is written.
 Closing the note, leaving its page out of view for a few seconds, losing the connection, archiving the note or the knight, or sending the knight away stops a reading in progress and drops its answer.
 The invitation stays until the owner sends the knight away, so opening the note again resumes the reading.
 Active knights and fixed entries can be invited; temp knights cannot.
-A note's text goes nowhere until its owner invites a knight.
+Without an invitation, a note's text goes to a model only when a knight reads it with its notebook tools.
 
 `GET pocket` under `<mount>/api/` lists the notes, pinned and newest first, with `q`, `archived=1`, `limit` and the `cursor` of the page before.
 `order=created` lists the newest created first and `order=title` goes by title, or by the first words of a note without one, regardless of case; `order=edited` is the default. Pinned notes come first in each. A `cursor` works only with the order it came from, and any other returns `400`.
@@ -450,6 +459,12 @@ These requests return the note. None but `take` changes its `version`.
 - `POST pocket/:id/look` takes `{ version, open, page }`. Send it with `open: true` when the page opens the note, about 1.2 seconds after typing stops, and after a reconnect; send `open: false` when the note closes. `page` is the `page` of the socket's `ready` frame, and the note counts as open until that socket closes. It counts as closed while the page has said for five seconds on that socket that it is out of view, and as open again once the page is back. Send an `open: false` that failed again. Without `page`, the note counts as open until any of the login's current sockets closes. An older `version` is not refused; the answer is the current note.
 - `POST pocket/:id/suggestions/:sid/take` takes `{ version }` and saves the change like an edit. It returns `409 { current }` for an old version or a suggestion that no longer waits.
 - `POST pocket/:id/suggestions/:sid/skip` declines a suggestion. The same change of the same text is not proposed again.
+
+Each note's `changedBy` is the knight whose change made the present version, or `null`. What knights did is read and answered here:
+
+- `GET pocket/acts` lists it, the newest first, with `limit` and `cursor`. Name a `place`, the key of a room or `agenttask:` and a task's conversation, or a `note`. `place=main` lists what was done where the web shows no conversation, such as on Discord. An act holds no text of the note.
+- `GET pocket/acts/:id` adds `before` and `after`: the fields an edit changed, as they were and as the knight left them.
+- `POST pocket/acts/settle` takes `{ ids, as }`, where `as` is `kept` or `undone`, or `null` to take an `undone` back. It keeps the owner's word on them and does not change the note.
 
 An edit of a paragraph removes its suggestion. An edit elsewhere keeps the suggestion and updates `at`.
 An archived knight and its suggestions are hidden until the knight is restored.
@@ -878,7 +893,7 @@ Every option is checked when the plugin is created, so a bad setting stops the h
 | `uploads` | `{ keepDays: 30 }` | `uploads.keepDays`: how many days a stored file of the app's agent rooms is kept, a whole number from 1 to 3650. A host kind's own `retention.fileDays` decides for its rooms. |
 | `push` | on, with an `https` origin | Web Push; its keys are in the table below, and [Notifications](#notifications) describes the whole. |
 | `icons` | the package's own | `{ dir }`: a directory of the five install icons, see [Install on a device](#install-on-a-device). |
-| `appearance.pocket` | `false` | Enable private Markdown notes for each owner in the [task workspace](#the-task-board) with legacy navigation off. An owner can invite a knight to a note, whose text then goes to that knight's model. Titles can use up to 512 UTF-8 bytes and bodies up to 64 KiB. |
+| `appearance.pocket` | `false` | Enable private Markdown notes for each owner in the [task workspace](#the-task-board) with legacy navigation off. Every knight can read and change the notes of the owner it works for, and an owner can invite one to write along in an open note. Titles can use up to 512 UTF-8 bytes and bodies up to 64 KiB. |
 | `appearance.legacyNavigation` | `false` | On a host with the [task workspace](#the-task-board), show the configured room or chat list at the app root instead of opening the coordinator's chat. The list links to the task board. |
 | `appearance` | `{ look: "modern", home: "rooms", openCoordinator: false }` | `appearance.look` sets the default look and manifest splash colors (`modern`, `camelot` or `vellum`); the owner can switch looks in the app. `appearance.home` chooses the `rooms` or `chats` list. With `appearance.openCoordinator` on, the app root opens the coordinator’s chat if listed, otherwise the chosen list (see [The chat home](#the-chat-home)). |
 | `title` | `Roundtable` | The page's heading, `<title>` (set in the served HTML, so a tab and a search result have it before the script runs), `og:title` and the installed app's name. |

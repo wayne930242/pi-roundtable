@@ -64,10 +64,10 @@ export function PocketKnightSheet({
 				<p>
 					{knight === null
 						? t(
-								"Of your notes, the knight can read only this one. It only makes suggestions and never changes the text itself. A note has one knight at a time.",
+								"While it writes along, the knight reads only this note and only makes suggestions. In a conversation, every knight can read and change all your notes. A note has one knight at a time.",
 							)
 						: t(
-								"Of your notes, it can read only this one. Each time you open it, the knight reads on and suggests what comes to mind. Nothing changes until you press “Use this”.",
+								"Each time you open this note, the knight reads on and suggests what comes to mind. A suggestion changes nothing until you press “Use this”. Once you close the note, it stops.",
 							)}
 				</p>
 				{late && knight !== null ? (
@@ -101,9 +101,7 @@ export function PocketKnightSheet({
 							onClick={() =>
 								ask(async () => {
 									await book.sendAway(id);
-									toast(
-										t("{name} left and can no longer read this note", { name }),
-									);
+									toast(t("{name} left and no longer reads along", { name }));
 									return true;
 								})
 							}

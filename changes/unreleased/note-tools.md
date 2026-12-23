@@ -1,9 +1,11 @@
 ---
 type: Added
-packages: [core, web]
+packages: [web]
 ---
-Every knight works with the owner's notebook on a console with `appearance.pocket: true`: it lists, searches, reads, writes, changes, archives, restores, pins and shows notes, at once and without asking. A turn reaches the notebook of the owner it acts for; a schedule's turn that of its maker; a Webhook post's turn that of the host's one owner, and none on a host with several. Admins and members have none of these tools, and what a knight reads or writes there is hidden from other people's turns.
+A host with `appearance.pocket: true` gets this with the upgrade: every knight works with the owner's notebook. It lists, searches, reads, writes, changes, archives, restores, pins and shows notes, at once and without asking. A turn reaches the notebook of the owner it acts for; a schedule's turn that of its maker; a Webhook post's turn that of the host's one owner, and none on a host with several. Admins and members have none of these tools, and what a knight reads or writes there is hidden from other people's turns.
 
-Each change of a knight in the notebook is recorded with what the note said before, the knight, the conversation, what started the turn (a schedule, a Webhook post or a report, by its name) and the room message the turn ended with. A change the owner types at the same time is not lost, and nothing is deleted: a knight can only archive a note.
+The notes a knight worked on stand in the conversation as cards that only their owner sees, below the answer of that turn: in a knight's room and in a task's conversation. A run that posted nothing is one line with the knight, what started it and the time. What a knight did for its owner on Discord stands on such a line in the coordinator's conversation. A card shows the note as it is now, or what changed in it; it can be undone, put back and, on a wide screen, written in where it stands. Undo keeps what the owner wrote since, and where that is the same paragraph it changes nothing and offers the earlier text.
 
-For plugins: `ToolTurn.handle` is the running turn as a whole. `handle.cause` says which schedule, Webhook post or report started a turn that no person's message started, and `handle.onEnd` tells when the turn has ended and with which message. A surface that knows its messages' ids reports them through `OutboundReply.posted`; one that does not works as before. The types are `TurnHandle`, `TurnCause` and `TurnEnding`.
+An open note lists what knights did with it under **Changed by knights**, the newest first, and each change can be looked at and undone there too. When a knight and the owner changed the same words, both texts stay until the owner chooses, and the note says which knight wrote the other one.
+
+Each change of a knight in the notebook is recorded with what the note said before, the knight, the conversation and what started the turn. Nothing is deleted: a knight can only archive a note.
