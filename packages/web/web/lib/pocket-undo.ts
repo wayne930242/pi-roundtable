@@ -4,20 +4,16 @@ import type {
 	PocketSettled,
 	PocketSettleInput,
 } from "../../src/api-types.ts";
-import { CHECK, fenced } from "../../src/pocket/preview.ts";
 import { ApiFailure } from "./api.ts";
 import { translate as t } from "./messages.ts";
 import type { PocketBook } from "./pocket-book.ts";
 import { sameWords, wordsOf } from "./pocket-held.ts";
-import {
-	clashing,
-	linesAfter,
-	mergeWords,
-	touched,
-	type Words,
-} from "./pocket-merge.ts";
+import { mergeWords, type Words } from "./pocket-merge.ts";
 import type { Paper } from "./pocket-paper.ts";
+import { turnText, unticked } from "./pocket-rows.ts";
 import { OutOfReach } from "./pocket-server.ts";
+
+export { unticked };
 
 // Taking back what a knight did with a note, and putting it there again. Both are edits of the
 // person, made through the notebook like any other, so they go by the words that stand in it now,
@@ -83,12 +79,21 @@ function unkeptOf(book: PocketBook): Map<string, Done> {
 function remember(book: PocketBook, note: string, done: Done): void {
 	const all = unkeptOf(book);
 	for (const id of done.settled.keys()) all.set(id, done);
+	let last = book.paper(note);
+	let saved = last?.state === "saved";
 	const stop = book.subscribe(() => {
 		const held = [...done.settled.keys()].filter((id) => all.get(id) === done);
-		// Of two texts the person may choose the one it was not done in.
-		const torn = book.paper(note)?.state === "clash";
-		if (torn) for (const id of held) all.delete(id);
-		if (torn || !held.length) stop();
+		const now = book.paper(note);
+		const newer = now?.version !== last?.version;
+		const other = now?.body !== last?.body;
+		// Of two texts the person may choose the one it was not done in, and once the server has what was
+		// done, a version of it with another text is of a page that may have turned it round.
+		const over = now?.state === "clash" || (saved && newer && other);
+		// What was written here comes back from the server as it is.
+		if (newer && !other) saved = true;
+		last = now;
+		if (over) for (const id of held) all.delete(id);
+		if (over || !held.length) stop();
 	});
 }
 
@@ -106,13 +111,9 @@ function stands({ was, left }: Done, now: Note): boolean {
 	const kept = (["title", "color", "pinned", "archived"] as const).every(
 		(field) => was[field] === left[field] || now[field] !== was[field],
 	);
-	const shifts = shiftsOf(was.body, left.body);
-	return (
-		kept &&
-		(was.body === left.body ||
-			now.body === left.body ||
-			(shifts.length > 0 && turned(shifts, now.body, now.body)))
-	);
+	if (!kept || was.body === left.body || now.body === left.body) return kept;
+	const { body = now.body } = turnText(was.body, now.body, left.body);
+	return body === now.body;
 }
 
 /** Keeps the person's word on some acts; the acts as they are after it. */
@@ -171,26 +172,23 @@ async function turn(
 	let now: Words = paper;
 	for (const { before, after } of way === "undo" ? edits.reverse() : edits) {
 		const [from, to] = way === "undo" ? [after, before] : [before, after];
-		let base = { ...wordsOf(now), ...from };
-		let goal = { ...wordsOf(now), ...to };
-		const { body } = now;
-		const shifts = shiftsOf(base.body, goal.body);
-		const reworded = boxLeft(base.body, goal.body, body);
-		let next = mergeTicked(base, now, goal);
-		if (
-			!next &&
-			isBack(body, goal.body, base.body) &&
-			turned(shifts, body, body)
-		) {
-			base = { ...base, body };
-			goal = { ...goal, body };
-			next = mergeTicked(base, now, goal);
-		}
-		if (!next || !turned(shifts, body, next.body))
-			return { kind: "clash", earlier: lost(base, now, goal) };
-		if (next.body === body && reworded !== undefined)
-			return { kind: "clash", earlier: { body: reworded } };
-		now = next;
+		const base = { ...wordsOf(now), ...from };
+		const goal = { ...wordsOf(now), ...to };
+		const { body, earlier } = turnText(base.body, now.body, goal.body);
+		const rest = mergeWords(
+			{ ...base, body: "" },
+			{ ...now, body: "" },
+			{ ...goal, body: "" },
+		);
+		if (!rest || body === undefined)
+			return {
+				kind: "clash",
+				earlier: {
+					...(!rest && { title: goal.title }),
+					...(earlier && { body: earlier }),
+				},
+			};
+		now = { ...rest, body };
 	}
 	const archived = filing(acts, way);
 	if (!sameWords(now, paper)) book.edit(note, wordsOf(now));
@@ -205,46 +203,6 @@ async function turn(
 		left: { ...wordsOf(now), archived: archived ?? paper.archived },
 	});
 	return { kind: "done" };
-}
-
-/** Counts the lines of a text. */
-function counted(text: string): (line: string) => number {
-	const all = new Map<string, number>();
-	for (const line of text.split("\n")) all.set(line, (all.get(line) ?? 0) + 1);
-	return (line) => all.get(line) ?? 0;
-}
-
-/** A line of which one text has `by` more than another, and `to` in all. */
-interface Shift {
-	line: string;
-	by: number;
-	to: number;
-}
-/** The lines that come and go from one text to another, whatever stands in their boxes. */
-function shiftsOf(from: string, to: string): Shift[] {
-	const [a, b] = [unticked(from), unticked(to)];
-	const [was, is] = [counted(a), counted(b)];
-	return [...new Set(`${a}\n${b}`.split("\n"))]
-		.filter((line) => line.trim() && was(line) !== is(line))
-		.map((line) => ({ line, by: is(line) - was(line), to: is(line) }));
-}
-/**
- * Whether the lines have come and gone in `next`, as far as they had not in `now`. Two changes can be
- * merged where one of them comes to nothing: a line of the knight's that the person moved stays.
- */
-function turned(shifts: readonly Shift[], now: string, next: string): boolean {
-	const [was, is] = [counted(unticked(now)), counted(unticked(next))];
-	return shifts.every(({ line, by, to }) =>
-		by < 0
-			? is(line) <= Math.max(was(line) + by, to)
-			: is(line) >= Math.min(was(line) + by, to),
-	);
-}
-
-/** Whether the lines that `from` changed read as `to` has them already, whatever stands beside them. */
-function isBack(now: string, to: string, from: string): boolean {
-	const [goal, other] = [unticked(to), unticked(from)];
-	return goal !== other && !touched(goal, unticked(now), other);
 }
 
 /** Where the note goes; nothing when the acts filed it nowhere. */
@@ -275,115 +233,3 @@ const changed = (book: PocketBook) =>
 			resolve();
 		});
 	});
-
-// ── Ticks ──
-
-const box = (line: string, mark: string) =>
-	line.replace(CHECK, (_all, lead, _mark, gap) =>
-		[lead, `[${mark}]`, gap].join(""),
-	);
-
-interface Ticked {
-	/** The text with every box empty. */
-	flat: string;
-	lines: string[];
-	/** What stands in the box of each line; nothing for a line without one. */
-	marks: (string | undefined)[];
-}
-
-function ticked(body: string): Ticked {
-	const raw = body.split("\n");
-	const inFence = fenced(raw);
-	const marks = raw.map((line, at) =>
-		inFence[at] ? undefined : CHECK.exec(line)?.[2],
-	);
-	const lines = raw.map((line, at) =>
-		marks[at] === undefined ? line : box(line, " "),
-	);
-	return { flat: lines.join("\n"), lines, marks };
-}
-
-/** A body with every box empty, for a tick is no change of its words. */
-export const unticked = (body: string): string => ticked(body).flat;
-
-/** The line of `old` that each line of `next` was, where its words are the same. */
-function origins(old: Ticked, next: Ticked): (number | undefined)[] {
-	const from: (number | undefined)[] = [];
-	const to = linesAfter(old.flat, next.flat);
-	old.lines.forEach((line, at) => {
-		const place = to[at];
-		if (place !== undefined && next.lines[place] === line) from[place] = at;
-	});
-	return from;
-}
-
-/** The line of `to` whose box stands in `now` as `from` has it, on an item the person has reworded. */
-function boxLeft(from: string, to: string, now: string): string | undefined {
-	const [a, b, n] = [ticked(from), ticked(to), ticked(now)];
-	const goal = linesAfter(a.flat, b.flat);
-	const here = linesAfter(a.flat, n.flat);
-	const at = a.lines.findIndex((line, one) => {
-		const i = goal[one] ?? -1;
-		const j = here[one] ?? n.lines.indexOf(line);
-		return (
-			a.marks[one] !== undefined &&
-			b.lines[i] === line &&
-			b.marks[i] !== a.marks[one] &&
-			n.marks[j] === a.marks[one]
-		);
-	});
-	const place = goal[at];
-	return place === undefined ? undefined : to.split("\n")[place];
-}
-
-/**
- * `mergeWords`, for which a box that was ticked is no change of its line: each line that stays has
- * the person's tick, and else the one `theirs` gives it.
- */
-export function mergeTicked(
-	base: Words,
-	ours: Words,
-	theirs: Words,
-): Words | undefined {
-	const b = ticked(base.body);
-	const o = ticked(ours.body);
-	const their = ticked(theirs.body);
-	const merged = mergeWords(
-		{ ...base, body: b.flat },
-		{ ...ours, body: o.flat },
-		{ ...theirs, body: their.flat },
-	);
-	if (!merged) return undefined;
-	const m = ticked(merged.body);
-	const mine = origins(o, m);
-	const other = origins(their, m);
-	const before = origins(b, o);
-	const body = m.lines
-		.map((line, at) => {
-			if (m.marks[at] === undefined) return line;
-			const [i, j] = [mine[at], other[at]];
-			const own = i === undefined ? undefined : o.marks[i];
-			const given = j === undefined ? undefined : their.marks[j];
-			const was = i === undefined ? undefined : before[i];
-			const kept = was !== undefined && b.marks[was] === own;
-			return box(line, (kept ? given : own) ?? own ?? given ?? " ");
-		})
-		.join("\n");
-	return { ...merged, body };
-}
-
-/** The words of `theirs` that cannot take the place of what the person wrote there. */
-function lost(base: Words, ours: Words, theirs: Words): Earlier {
-	const lines = theirs.body.split("\n");
-	const torn = clashing(
-		unticked(base.body),
-		unticked(ours.body),
-		unticked(theirs.body),
-	);
-	return {
-		...(ours.title !== base.title &&
-			theirs.title !== base.title &&
-			ours.title !== theirs.title && { title: theirs.title }),
-		...(torn.length && { body: torn.map((at) => lines[at]).join("\n") }),
-	};
-}
