@@ -47,7 +47,13 @@ import { SuggestionCard } from "./pocket-suggestion.tsx";
 /** A word being composed holds the note: nothing that arrives may change the field under it. */
 export function useComposing(book: PocketBook, id: string) {
 	const field = useRef<HTMLTextAreaElement>(undefined);
-	useEffect(() => () => book.release(id), [book, id]);
+	useEffect(
+		() => () => {
+			// Another place where the note is open may hold it.
+			if (field.current) book.release(id);
+		},
+		[book, id],
+	);
 	return {
 		in: (node: HTMLTextAreaElement) => field.current === node,
 		now: () => field.current !== undefined,
@@ -71,6 +77,8 @@ export interface BodyHandle {
 	/** Goes on writing where the text ends. */
 	focusEnd(): void;
 	focusStart(): void;
+	/** Puts the caret at a place of the text. */
+	focusAt(caret: Caret): void;
 }
 
 /**
@@ -97,6 +105,8 @@ export function PocketBody({
 }) {
 	const root = useRef<HTMLDivElement>(null);
 	const nodes = useRef(new Map<number, HTMLTextAreaElement>());
+	/** What each field was made with. Safari writes a field anew when its default changes, also under a word being composed. */
+	const first = useRef(new Map<number, string>());
 	const writing = useRef<number>(undefined);
 	const caret = useRef<Caret>(undefined);
 	const composing = useComposing(book, id);
@@ -227,6 +237,11 @@ export function PocketBody({
 			const node = nodes.current.get(fields.names[0] ?? -1);
 			if (node) putCaret(node, 0);
 		},
+		focusAt(caret) {
+			const place = placeOf(fields, caret);
+			const node = place && nodes.current.get(place.name);
+			if (node) putCaret(node, place.at);
+		},
 	};
 
 	const answer =
@@ -243,6 +258,8 @@ export function PocketBody({
 		<div className="pocket-body" ref={root}>
 			{blocks.flatMap((block, n) => {
 				const name = fields.names[n] ?? n;
+				const made = first.current.get(name) ?? block.text;
+				first.current.set(name, made);
 				return [
 					<div
 						key={name}
@@ -277,7 +294,7 @@ export function PocketBody({
 								block.kind === "check" ? t("Checklist item") : t("Note")
 							}
 							placeholder={body ? undefined : t("Write…")}
-							defaultValue={block.text}
+							defaultValue={made}
 							onFocus={() => {
 								writing.current = name;
 							}}

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { composingKey } from "../lib/ime.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { PocketBook } from "../lib/pocket-book.ts";
@@ -23,6 +23,8 @@ export function Title({
 	done(): void;
 }) {
 	const field = useRef<HTMLTextAreaElement>(null);
+	// Safari writes a field anew when its default changes, also under a word being composed.
+	const [made] = useState(title);
 	const composing = useComposing(book, id);
 	useLayoutEffect(() => {
 		const node = field.current;
@@ -40,7 +42,7 @@ export function Title({
 				className="pocket-field"
 				aria-label={t("Title")}
 				placeholder={t("Title")}
-				defaultValue={title}
+				defaultValue={made}
 				enterKeyHint="next"
 				onInput={({ currentTarget }) => {
 					if (!composing.in(currentTarget)) typed(currentTarget);
