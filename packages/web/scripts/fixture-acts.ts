@@ -1,10 +1,13 @@
 // What the guide did with the notes (FIXTURE_TASKS=1), for its cards in the guide's conversation: one
 // of yesterday, a changed list, a change far down a long one, a pin, one paragraph that the person
 // rewrote since, one of a note the person archived since, a pile of twelve and, last, a run that
-// posted nothing.
+// posted nothing. Then one on Discord, a note with more changes than its list shows at once, and in the
+// conversation of the task "Monthly stock count" a card below the answer and a run that posted nothing.
 import { SQL } from "bun";
+import type { testHost } from "pi-roundtable/testing";
+import { type Act, endActs } from "../src/pocket/acts.ts";
 import type { Fields } from "../src/pocket/input.ts";
-import { PocketStore } from "../src/pocket/store.ts";
+import { PocketStore, type Scope } from "../src/pocket/store.ts";
 
 const ROOM = "app:agent.guide";
 const AGENT = "guide";
@@ -117,8 +120,109 @@ const TURNS: Turn[] = [
 	},
 ];
 
+const by = (more: Partial<Act> = {}): Act => ({
+	id: crypto.randomUUID(),
+	agent: AGENT,
+	caller: null,
+	place: ROOM,
+	...more,
+});
+
+/** Writes a note as the person, and what a knight then made of it. */
+async function change(store: PocketStore, old: Fields, next: Fields, act: Act) {
+	const id = crypto.randomUUID();
+	await store.save(id, { kind: "create", fields: old }, null);
+	await store.save(id, { kind: "edit", version: 1, fields: next }, act);
+	await Bun.sleep(STEP_MS);
+	return id;
+}
+
+/** What the guide did where the web shows no conversation, and a note it changed many times. */
+async function seedElsewhere(store: PocketStore) {
+	await change(
+		store,
+		{ title: "Train to the coast", body: "Leaves at 9:12." },
+		{ body: "Leaves at 9:12 from platform 4." },
+		by({ place: null, surface: "discord" }),
+	);
+	const id = await change(
+		store,
+		{ title: "Reading diary", body: "Chapter 1" },
+		{ body: "Chapter 1\nChapter 2" },
+		by({ place: null, surface: "discord" }),
+	);
+	for (let version = 2; version <= 26; version += 1)
+		await store.save(
+			id,
+			{
+				kind: "edit",
+				version,
+				fields: {
+					body: Array.from(
+						{ length: version + 1 },
+						(_, at) => `Chapter ${at + 1}`,
+					).join("\n"),
+				},
+			},
+			by({
+				place: null,
+				surface: "discord",
+				...(version % 5 === 0 && {
+					cause: "schedule",
+					caller: "Evening reading",
+				}),
+			}),
+		);
+}
+
+/** What the archivist did in a task's conversation: in the turn that answered, and in one that did not. */
+async function seedTaskActs(
+	host: Awaited<ReturnType<typeof testHost>>,
+	{ sql, scope, store }: { sql: SQL; scope: Scope; store: PocketStore },
+	owner: string,
+) {
+	const { IDENTITY, TASK_LEDGER } = await import("pi-roundtable");
+	const { services } = host.context;
+	const speaker = await services.get(IDENTITY).speakerFor(owner);
+	const book = services.get(TASK_LEDGER).forOwner(speaker);
+	const named = (await book.list({})).find(
+		({ title }) => title === "Monthly stock count",
+	);
+	const link = named && (await book.get(named.id))?.sessions.at(-1);
+	const talk = link && (await book.history(link.conversationId));
+	const answer = talk?.messages.findLast(({ role }) => role === "assistant");
+	if (!link || !answer) throw new Error("the fixture's task has no answer");
+	const there = {
+		agent: link.agent,
+		place: `agenttask:${link.conversationId}`,
+	};
+	await change(
+		store,
+		{ title: "Stock", body: "- [ ] Shelf A\n- [ ] Shelf B" },
+		{ body: "- [x] Shelf A\n- [x] Shelf B\n- [ ] Order more lamps" },
+		by({ ...there, turnId: answer.turnId }),
+	);
+	const quiet = by({
+		...there,
+		turnId: crypto.randomUUID(),
+		cause: "schedule",
+		caller: "First of the month",
+	});
+	await change(
+		store,
+		{ title: "Next count", body: "January" },
+		{ body: "February" },
+		quiet,
+	);
+	await endActs(sql, scope, [quiet.id], null);
+}
+
 /** Plays the turns one after the other, after what the conversation holds already. */
-export async function seedActs(database: string, owner: string) {
+export async function seedActs(
+	host: Awaited<ReturnType<typeof testHost>>,
+	database: string,
+	owner: string,
+) {
 	const sql = new SQL(database);
 	try {
 		const [scope] = await sql`
@@ -139,7 +243,7 @@ export async function seedActs(database: string, owner: string) {
 				await store.save(
 					id,
 					{ kind: "edit", version: 1, fields: next },
-					{ id: crypto.randomUUID(), agent: AGENT, caller, place: ROOM },
+					by({ caller }),
 				);
 				if (since === "archived")
 					await store.save(id, { kind: "archive" }, null);
@@ -156,6 +260,8 @@ export async function seedActs(database: string, owner: string) {
 			await sql`UPDATE web_room_messages SET created_at = created_at - interval '1 day' WHERE room = ${ROOM}`;
 			await sql`UPDATE web_pocket_acts SET at = at - interval '1 day' WHERE place = ${ROOM}`;
 		}
+		await seedElsewhere(store);
+		await seedTaskActs(host, { sql, scope, store }, owner);
 	} finally {
 		await sql.close();
 	}

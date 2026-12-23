@@ -103,7 +103,7 @@ export async function seedColumn(
 	await seedTalks(database, owner);
 	await startTasks(host, owner);
 	await seedTaskTalks(host, database, owner);
-	await seedActs(database, owner);
+	await seedActs(host, database, owner);
 }
 
 /** One task that waits for an answer and one its knight works on. Their turns end with the fixture. */
