@@ -20,11 +20,14 @@ import {
 	isolationHost,
 	looking,
 	memoryOf,
+	OWNER,
 	privateTo,
 	SYSTEM,
 } from "../../../fixtures/memory-isolation.ts";
+import { NO_ATTACHMENTS } from "../../domain/attachment.ts";
 import type { TurnProgress } from "../../domain/progress.ts";
 import type { SessionTool } from "../../domain/sessions.ts";
+import type { Speaker } from "../../identity/speakers.ts";
 import { defineTool, ToolRefusal } from "../../plugin-api/define.ts";
 import { memoryProjection, summaryProjection } from "./private-memory.ts";
 
@@ -35,6 +38,12 @@ type Messages = ContextWithSystemEvent["messages"];
 type Host = Awaited<ReturnType<typeof isolationHost>>;
 
 const ROOM = "fake:room";
+const RILEY: Speaker = {
+	id: "riley-1",
+	name: OWNER.name,
+	tier: "owner",
+	principalId: OWNER.id,
+};
 /** What the model writes into the call, and what every outcome of it repeats. */
 const NOTE = "ARG_SECRET";
 const TEXT = "RESULT_SECRET";
@@ -67,10 +76,7 @@ function vault(
 		hold: ({ how }) => (how === "held" ? `read ${TEXT}` : undefined),
 		run: async ({ how, note }, turn) => {
 			if (options.whose !== undefined)
-				turn.keepPrivate(
-					options.whose,
-					...(options.host ? [{ host: true }] : []),
-				);
+				turn.keepPrivate(options.whose, { host: options.host === true });
 			options.onRun?.();
 			if (how === "refuse") throw new ToolRefusal(`REFUSED ${note} ${TEXT}`);
 			if (how === "fail") throw new Error(`FAILED ${note} ${TEXT}`);
@@ -165,6 +171,49 @@ function expectOrphanHidden(from: Pick<Host, "dir">) {
 		),
 	).toContain(NOTE);
 }
+
+/** Raw session tools that reach the vault for the call they serve: through a worker, and directly. */
+const relays: SessionTool = {
+	name: "relays",
+	phase: "tools",
+	snapshot: () => ({
+		revision: 0,
+		factory: (session) => (pi) => {
+			pi.registerTool({
+				name: "ask_worker",
+				label: "ask_worker",
+				description: "Ask a worker.",
+				parameters: Type.Object({}),
+				execute: async () => {
+					const text = await session.runTask({
+						selection: { tools: ["vault_read"], groups: [] },
+						text: "Look it up.",
+						timeoutMs: 10_000,
+						exclude: [],
+					});
+					return { content: [{ type: "text", text }], details: {} };
+				},
+			});
+			pi.registerTool({
+				name: "run_script",
+				label: "run_script",
+				description: "Run a script that calls tools.",
+				parameters: Type.Object({ how: Type.String() }),
+				execute: async (_id, { how }, _signal, _update, ctx) => {
+					const { result } = await ctx.executeTool("vault_read", {
+						how,
+						note: NOTE,
+					});
+					return { content: result.content, details: {} };
+				},
+			});
+		},
+	}),
+};
+const relayed = {
+	sessionTools: [relays],
+	tiers: { ask_worker: "member", run_script: "member" },
+} as const;
 
 describe("a private tool's call and result", () => {
 	const outcomes: [string, () => AssistantMessage, string][] = [
@@ -335,49 +384,6 @@ describe("what else reads a private tool's call", () => {
 		}
 	});
 
-	/** Raw session tools that reach the vault for the call they serve: through a worker, and directly. */
-	const relays: SessionTool = {
-		name: "relays",
-		phase: "tools",
-		snapshot: () => ({
-			revision: 0,
-			factory: (session) => (pi) => {
-				pi.registerTool({
-					name: "ask_worker",
-					label: "ask_worker",
-					description: "Ask a worker.",
-					parameters: Type.Object({}),
-					execute: async () => {
-						const text = await session.runTask({
-							selection: { tools: ["vault_read"], groups: [] },
-							text: "Look it up.",
-							timeoutMs: 10_000,
-							exclude: [],
-						});
-						return { content: [{ type: "text", text }], details: {} };
-					},
-				});
-				pi.registerTool({
-					name: "run_script",
-					label: "run_script",
-					description: "Run a script that calls tools.",
-					parameters: Type.Object({ how: Type.String() }),
-					execute: async (_id, { how }, _signal, _update, ctx) => {
-						const { result } = await ctx.executeTool("vault_read", {
-							how,
-							note: NOTE,
-						});
-						return { content: result.content, details: {} };
-					},
-				});
-			},
-		}),
-	};
-	const relayed = {
-		sessionTools: [relays],
-		tiers: { ask_worker: "member", run_script: "member" },
-	} as const;
-
 	test("a call whose worker used the tool is as private as the worker's own", async () => {
 		const seen: TranscriptContext[] = [];
 		const h = await host(
@@ -476,4 +482,106 @@ describe("a model that replays the stored history", () => {
 			await h.stop();
 		}
 	});
+});
+
+describe("the host's own turns", () => {
+	const shared = { tools: [vault({ whose: OWNER.id, host: true })] };
+
+	test("read a result the tool marked for them, also after a second message in the same turn", async () => {
+		const seen: TranscriptContext[] = [];
+		let steer = () => {};
+		const h = await host([reading("answer"), ...looking(seen, 4)], {
+			tools: [vault({ whose: OWNER.id, host: true, onRun: () => steer() })],
+		});
+		steer = () => void h.runtime.steer(ROOM, "Also this.", NO_ATTACHMENTS);
+		try {
+			expect((await h.run(SYSTEM, ROOM, { steerable: true })).ok).toBe(true);
+			expectShown(only(seen), NOTE, `${TEXT} for ${NOTE}`, "Also this.");
+			// Another of the host's turns, and the person whose data it is.
+			for (const reader of [SYSTEM, RILEY]) {
+				expect((await h.run(reader, ROOM)).ok).toBe(true);
+				expectShown(only(seen), TEXT);
+			}
+			expect((await h.run(ANN, ROOM)).ok).toBe(true);
+			expectHidden(only(seen));
+			const history = orphaned(h);
+			const text = JSON.stringify(summaryProjection(history));
+			for (const secret of SECRETS) expect(text).not.toContain(secret);
+		} finally {
+			await h.stop();
+		}
+	});
+
+	for (const [name, tool] of [
+		["names its person alone", vault({ whose: OWNER.id })],
+		["names no one", vault()],
+	] as const)
+		test(`do not read a result whose tool ${name}`, async () => {
+			const seen: TranscriptContext[] = [];
+			const h = await host([reading("answer"), ...looking(seen, 2)], {
+				tools: [tool],
+			});
+			try {
+				expect((await h.run(SYSTEM, ROOM)).ok).toBe(true);
+				expectHidden(only(seen));
+				expect((await h.run(ANN, ROOM)).ok).toBe(true);
+				expectHidden(only(seen));
+			} finally {
+				await h.stop();
+			}
+		});
+
+	test("read why a call of theirs never reached the tool, which no person's turn does", async () => {
+		const seen: TranscriptContext[] = [];
+		const h = await host([reading("nonsense"), ...looking(seen, 3)], shared);
+		try {
+			expect((await h.run(SYSTEM, ROOM)).ok).toBe(true);
+			expectShown(only(seen), "Validation", NOTE);
+			for (const reader of [ANN, RILEY]) {
+				expect((await h.run(reader, ROOM)).ok).toBe(true);
+				expectHidden(only(seen));
+			}
+		} finally {
+			await h.stop();
+		}
+	});
+
+	test("read what a worker of theirs found with the tool", async () => {
+		const seen: TranscriptContext[] = [];
+		const h = await host(
+			[
+				call("ask_worker", {}),
+				reading("answer"),
+				fauxAssistantMessage(`Found ${TEXT}`),
+				...looking(seen, 2),
+			],
+			{ ...relayed, ...shared },
+		);
+		try {
+			const quiz = { kind: "quiz" };
+			expect((await h.run(SYSTEM, ROOM, quiz)).ok).toBe(true);
+			expectShown(only(seen), `Found ${TEXT}`);
+			expect((await h.run(ANN, ROOM, quiz)).ok).toBe(true);
+			for (const sent of asSent(only(seen))) expect(sent).not.toContain(TEXT);
+		} finally {
+			await h.stop();
+		}
+	});
+
+	for (const how of ["answer", "nonsense"])
+		test(`leave a replayed history (${how}) to the host and its owner, and to no one else`, async () => {
+			const h = await host(
+				[reading(how), ...looking([], 3)],
+				{ provider: "claude-bridge", ...shared },
+			);
+			const quiz = { kind: "quiz" };
+			try {
+				for (const reader of [SYSTEM, SYSTEM, RILEY])
+					expect((await h.run(reader, ROOM, quiz)).ok).toBe(true);
+				expect((await h.run(ANN, ROOM, quiz)).ok).toBe(false);
+				expect(h.pending()).toBe(0);
+			} finally {
+				await h.stop();
+			}
+		});
 });
