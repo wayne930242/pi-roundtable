@@ -274,6 +274,52 @@ describeDb("the notebook tools on a host with one owner", () => {
 	);
 
 	test(
+		"the report of a delegated task acts for who gave it, in the same conversation, as a turn of its own",
+		async () => {
+			const id = await it.write("oats");
+			const task = await it.task();
+			it.react(5, (sent) => {
+				if (sent.includes("### Report"))
+					return calling("update", { id, append: "42 a sack" });
+				if (sent.includes("changed body")) return "Noted the price.";
+				if (sent.includes("comes back here")) return "I have it looked up.";
+				if (sent.includes("Go on."))
+					return fauxToolCall("delegate_task", {
+						title: "Price of oats",
+						task: "Find what a sack costs.",
+					});
+				return "A sack costs 42.";
+			});
+			const said = async (text: string) =>
+				(await task.said()).findLast((one) => one.text === text);
+			try {
+				expect(await task.handoff()).toMatchObject({
+					ok: true,
+					text: "I have it looked up.",
+				});
+				const answer = await until(() => said("Noted the price."), 15_000);
+				const [act, ...more] = await it.acts(`note=${id}`);
+				expect(more).toEqual([]);
+				expect(act).toMatchObject({
+					kind: "edit",
+					agent: "finch",
+					place: task.place,
+					cause: "report",
+					caller: "Price of oats",
+				});
+				expect(act?.turnId).toBeTruthy();
+				expect(act?.turnId).toBe(answer.turnId);
+				const first = await said("I have it looked up.");
+				expect(act?.turnId).not.toBe(first?.turnId);
+				expect((await it.note(id)).body).toBe("oats\n42 a sack");
+			} finally {
+				it.core.setResponses([]);
+			}
+		},
+		TURN_MS,
+	);
+
+	test(
 		"a member's turn has none of the tools",
 		async () => {
 			const owned = it.play([]);
