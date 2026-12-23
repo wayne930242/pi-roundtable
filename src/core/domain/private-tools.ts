@@ -33,16 +33,19 @@ export function isPrivateTool(name: string): boolean {
 export interface PrivateSeal {
 	/** The principal who may read them; absent for no one. */
 	privateTo?: string;
+	/** The host's own turns, such as a Webhook post's, may read them too. */
+	host?: true;
 	sealed: true;
 }
 
 // pi-lens-ignore: no-unknown-parameters — a session's stored JSON; this is where it is read
 export function readSeal(value: unknown): PrivateSeal | undefined {
 	if (typeof value !== "object" || value === null) return undefined;
-	const { sealed, privateTo } = value as Record<string, unknown>;
+	const { sealed, privateTo, host } = value as Record<string, unknown>;
 	if (sealed !== true) return undefined;
 	return {
 		...(typeof privateTo === "string" ? { privateTo } : {}),
+		...(host === true ? { host } : {}),
 		sealed: true,
 	};
 }
@@ -52,12 +55,13 @@ export function callSeal(call: object): PrivateSeal | undefined {
 	return "seal" in call ? readSeal(call.seal) : undefined;
 }
 
-/** The seal of what holds the data of both. */
+/** The seal of what holds the data of both: only who may read each may read it. */
 export function joinedSeal(a: PrivateSeal, b: PrivateSeal): PrivateSeal {
 	return {
 		...(a.privateTo !== undefined && a.privateTo === b.privateTo
 			? { privateTo: a.privateTo }
 			: {}),
+		...(a.host && b.host ? { host: true } : {}),
 		sealed: true,
 	};
 }

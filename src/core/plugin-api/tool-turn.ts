@@ -107,7 +107,8 @@ export function toolTurn(
 export function privateRun(turn: ToolTurn): () => PrivateSeal {
 	let privateTo = turn.speaker?.principalId;
 	let named = false;
-	turn.keepPrivate = (principalId) => {
+	let host = false;
+	turn.keepPrivate = (principalId, options) => {
 		if (typeof principalId !== "string" || principalId === "")
 			throw new PluginError(
 				"turn.keepPrivate needs the principal id whose data the call holds.",
@@ -118,9 +119,11 @@ export function privateRun(turn: ToolTurn): () => PrivateSeal {
 			);
 		privateTo = principalId;
 		named = true;
+		host = options?.host === true;
 	};
 	return () => ({
 		...(privateTo === undefined ? {} : { privateTo }),
+		...(host ? { host } : {}),
 		sealed: true,
 	});
 }

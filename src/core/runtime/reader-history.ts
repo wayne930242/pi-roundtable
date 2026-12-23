@@ -104,6 +104,7 @@ export function bridgeHistoryHidesMemoryFor(
 	const normalized = (who: string | undefined) =>
 		who === SYSTEM_PRINCIPAL && primaryOwner !== undefined ? primaryOwner : who;
 	const current = normalized(reader);
+	const host = reader === SYSTEM_PRINCIPAL;
 	let record: ReaderRecord | undefined;
 	let messages: Messages = [];
 	let legacy = true;
@@ -114,6 +115,7 @@ export function bridgeHistoryHidesMemoryFor(
 		return guardHidesPrivateExchange(messages, {
 			shared: true,
 			reader: current,
+			host,
 			legacyOwner: record ? whose : legacy ? primaryOwner : undefined,
 			turnReader: whose,
 			hostOwner: primaryOwner,

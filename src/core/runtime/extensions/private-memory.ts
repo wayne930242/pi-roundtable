@@ -54,7 +54,9 @@ export interface MemoryView {
 	 * The principal whose results of plugins' private tools the turn reads, when that is not
 	 * `reader`: a speaker kept out of memory still reads what their own calls found.
 	 */
-	own?: string | undefined;
+	own?: string;
+	/** Whether the turn is the host's own: it reads the private results a tool marked `host`. */
+	host?: boolean;
 }
 
 interface GuardView extends MemoryView {
@@ -177,10 +179,11 @@ export function hidesPrivateExchange(
 }
 
 /** The view without what only the bridge guard may set. */
-const publicView = ({ shared, reader, own }: MemoryView): MemoryView => ({
+const publicView = ({ shared, reader, own, host }: MemoryView): MemoryView => ({
 	shared,
 	reader,
 	own,
+	host,
 });
 
 /**
@@ -221,6 +224,7 @@ type ToolResult = Extract<Messages[number], { role: "toolResult" }>;
 
 /** Whether the view may show what a private tool's seal closes. */
 function opens(seal: PrivateSeal, view: GuardView): boolean {
+	if (seal.host && view.host) return true;
 	const whose =
 		seal.privateTo === SYSTEM_PRINCIPAL
 			? (view.hostOwner ?? seal.privateTo)
@@ -439,10 +443,12 @@ export function privateMemoryExtension(
 			privateSummary(event, shared ? undefined : turn().own);
 		});
 		pi.on("context_with_system", (event) => {
+			const { own, host } = turn();
 			const messages = memoryProjection(event.messages, {
 				shared,
 				reader: reader(),
-				own: turn().own,
+				own,
+				host,
 			});
 			return messages ? { messages } : undefined;
 		});

@@ -106,10 +106,13 @@ export interface ToolTurn {
 	/**
 	 * In the `run` of a tool defined with `private: true`: names the principal whose data this call
 	 * reads or changes, before the first await, so that a call that fails says so too. Without it
-	 * the call is private to the speaker. Throws a PluginError for a second principal, and in a tool
-	 * that is not private.
+	 * the call is private to the speaker. `host: true` lets the host's own turns read the result too,
+	 * such as the turn of a Webhook post, whose speaker is `SYSTEM_PRINCIPAL`; without it such a turn
+	 * does not read even what it called for. Every such turn of the conversation then reads it, so
+	 * set it only where they all serve that principal, as on a host with one owner. Throws a
+	 * PluginError for a second principal, and in a tool that is not private.
 	 */
-	keepPrivate(principalId: string): void;
+	keepPrivate(principalId: string, options?: { host?: boolean }): void;
 	/** Queues a file for this turn's successful reply; throws ReplyFileError when refused. */
 	attachFile(file: ReplyFile): void;
 	/**

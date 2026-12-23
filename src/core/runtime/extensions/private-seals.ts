@@ -17,6 +17,8 @@ type Message = ContextWithSystemEvent["messages"][number];
 export interface PrivateTurn {
 	/** The principal whose private results the turn reads; undefined for no one's. */
 	own: string | undefined;
+	/** Whether the turn is the host's own, which reads the results marked for it. */
+	host: boolean;
 	/** What a call records that ended before its tool could: it holds only what the turn wrote. */
 	seal: PrivateSeal;
 }
@@ -25,6 +27,7 @@ export interface PrivateTurn {
 export function readerTurn(reader: string | undefined): PrivateTurn {
 	return {
 		own: reader,
+		host: false,
 		seal: {
 			...(reader === undefined ? {} : { privateTo: reader }),
 			sealed: true,

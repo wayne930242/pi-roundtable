@@ -157,12 +157,13 @@ interface BridgeHistory {
 }
 
 /** Only results recorded before the first 0.9 scope marker inherit legacy owner attribution. */
-function hidesBridgeHistory(
-	history: BridgeHistory,
-	reader: string | undefined,
-	primary: string,
-): boolean {
-	const view = { shared: true, reader };
+function hidesBridgeHistory(history: BridgeHistory, primary: string): boolean {
+	const host = history.reader === SYSTEM_PRINCIPAL;
+	const view = {
+		shared: true,
+		reader: host ? primary : history.reader,
+		host,
+	};
 	const branch = history.sessionManager?.getBranch();
 	if (!branch)
 		return guardHidesPrivateExchange(history.messages, {
@@ -170,7 +171,7 @@ function hidesBridgeHistory(
 			legacyOwner: primary,
 			hostOwner: primary,
 		});
-	return bridgeHistoryHidesMemoryFor(branch, reader, primary);
+	return bridgeHistoryHidesMemoryFor(branch, history.reader, primary);
 }
 
 /**
@@ -195,9 +196,7 @@ export async function bridgeTurnRefusal(
 					chosen?.model ?? options.agents?.modelOf(agent).model ?? "",
 				);
 	if (!model || !onClaudeBridge(model)) return undefined;
-	const reader =
-		history.reader === SYSTEM_PRINCIPAL ? options.owner.id : history.reader;
-	if (!hidesBridgeHistory(history, reader, options.owner.id)) return undefined;
+	if (!hidesBridgeHistory(history, options.owner.id)) return undefined;
 	const why =
 		"this conversation's raw history holds another reader's private memory or a private exchange the current reader may not see";
 	const message = bridgeMemoryError(formatModelRef(model), why).message;

@@ -170,11 +170,15 @@ export function turnReaders(
 		turn: () => {
 			const who = speaker();
 			const own = memoryReader(conversation, who);
+			const host = who?.principalId === SYSTEM_PRINCIPAL;
 			const privateTo = own ?? who?.principalId;
 			return {
 				own,
+				host,
 				seal: {
 					...(privateTo === undefined ? {} : { privateTo }),
+					// The host's turn wrote it from what the host's turns read, so they may read it.
+					...(host ? { host } : {}),
 					sealed: true,
 				},
 			};
