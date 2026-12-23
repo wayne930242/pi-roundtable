@@ -54,6 +54,8 @@ export interface TaskMessage {
 	files?: readonly { name: string; href: string; size?: number }[];
 	text: string;
 	at?: string;
+	/** The turn it is of: its request and its answer have the same one. */
+	turnId?: string;
 }
 
 /** Pass the target the response belongs to, not the target selected when it arrives. */

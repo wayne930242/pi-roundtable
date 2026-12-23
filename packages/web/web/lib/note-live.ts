@@ -8,11 +8,12 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { isStartOver } from "../../src/api-types.ts";
+import type { Turn } from "../components/turns.tsx";
 import type { PrimaryItem } from "./approval-timeline.ts";
 import { dayKey } from "./format.ts";
 import type { Shown } from "./note-desk.ts";
 import { useInView } from "./pane.ts";
-import type { NoteSet } from "./pocket-acts.ts";
+import type { NoteSet, Talk, TaskSaid } from "./pocket-acts.ts";
 import { PocketContext } from "./pocket-live.ts";
 import type { RoomState } from "./rooms.ts";
 
@@ -27,22 +28,107 @@ const load = () =>
 	]).then(([desk, acts, turn]) => ({ ...desk, ...acts, ...turn }));
 let ready: Awaited<ReturnType<typeof load>> | undefined;
 
-export interface Notes {
+interface Drawn {
+	kit: NonNullable<typeof ready>;
 	shown: Shown;
+	draw(turn: NoteSet): ReactNode;
+}
+export interface Notes extends Omit<Drawn, "kit"> {
 	/** The conversation with the cards in their places. */
 	among(items: PrimaryItem[]): PrimaryItem[];
-	draw(turn: NoteSet): ReactNode;
+}
+export interface TaskNotes extends Pick<Drawn, "shown"> {
+	/** The messages of a task's conversation with the cards in their places. */
+	among(turns: Turn[]): Turn[];
 }
 
 const never = () => () => undefined;
 
-/** What knights did with the notes of this login in a room, once its messages are here. */
+/** The place that stands for the acts without one (`actsQuery`). */
+const ELSEWHERE = "main";
+const NONE: readonly never[] = [];
+
+/**
+ * What knights did with the notes of this login in a room, once its messages are here. `elsewhere`:
+ * also what they did where the web does not show it.
+ */
 export function useNotes(
 	key: string,
+	elsewhere: boolean,
 	room: Pick<RoomState, "messages" | "more" | "typing"> | undefined,
 	loaded: boolean,
 	timeZone: string,
 ): Notes | undefined {
+	const first = room?.messages[0];
+	const found = useDrawn(
+		key,
+		elsewhere,
+		loaded
+			? {
+					messages: room?.messages ?? NONE,
+					more: room?.more ?? false,
+					typing: room?.typing ?? false,
+				}
+			: undefined,
+		first && (room?.more || isStartOver(first)) ? first.at : undefined,
+		timeZone,
+	);
+	return useMemo(
+		() =>
+			found && {
+				shown: found.shown,
+				draw: found.draw,
+				among: (items) => found.kit.withNotes(items, found.shown.turns),
+			},
+		[found],
+	);
+}
+
+/** The same in a task's conversation; `messages` are none until they were read. */
+export function useTaskNotes(
+	conversation: string | undefined,
+	messages: readonly TaskSaid[] | undefined,
+	{ more, typing }: { more: boolean; typing: boolean },
+	timeZone: string,
+): TaskNotes | undefined {
+	const found = useDrawn(
+		conversation === undefined ? undefined : `agenttask:${conversation}`,
+		false,
+		messages && { task: true, messages, more, typing },
+		more ? messages?.[0]?.at : undefined,
+		timeZone,
+	);
+	return useMemo(
+		() =>
+			found && {
+				shown: found.shown,
+				among: (turns) =>
+					found.kit.amongRows(turns, found.shown.turns, {
+						at: ({ at, pending }) =>
+							pending ? Number.POSITIVE_INFINITY : Date.parse(at ?? ""),
+						id: ({ id }) => id,
+						put: (turn): Turn => ({
+							id: `notes:${turn.key}`,
+							kind: "notes",
+							author: "",
+							// Below an answer it is a part of it, and begins no day.
+							...(turn.alone && { at: turn.at }),
+							body: found.draw(turn),
+						}),
+					}),
+			},
+		[found],
+	);
+}
+
+/** The cards of the conversation `key`, whose messages are loaded back to `since`, or all of them. */
+function useDrawn(
+	key: string | undefined,
+	elsewhere: boolean,
+	talk: Talk | undefined,
+	since: string | undefined,
+	timeZone: string,
+): Drawn | undefined {
 	const book = useContext(PocketContext);
 	const [kit, setKit] = useState(ready);
 	const wanted = book !== undefined && !kit;
@@ -62,8 +148,11 @@ export function useNotes(
 		};
 	}, [wanted]);
 	const desk = useMemo(
-		() => (kit && book ? new kit.NoteDesk(book, key) : undefined),
-		[kit, book, key],
+		() =>
+			kit && book && key !== undefined
+				? new kit.NoteDesk(book, elsewhere ? [key, ELSEWHERE] : [key])
+				: undefined,
+		[kit, book, key, elsewhere],
 	);
 	useEffect(() => desk?.open(), [desk]);
 	useSyncExternalStore(
@@ -71,18 +160,17 @@ export function useNotes(
 		() => desk?.revision ?? 0,
 		() => 0,
 	);
-	const first = room?.messages[0];
-	const floor = !loaded
+	const floor = !talk
 		? undefined
-		: first && (room?.more || isStartOver(first))
-			? Date.parse(first.at)
-			: Number.NEGATIVE_INFINITY;
+		: since === undefined
+			? Number.NEGATIVE_INFINITY
+			: Date.parse(since);
 	useEffect(() => {
 		if (floor !== undefined) desk?.reach(floor);
 	}, [desk, floor]);
 	const shown =
-		kit && desk && loaded
-			? desk.show(kit.talkOf(room), dayKey(new Date().toISOString(), timeZone))
+		kit && desk && talk
+			? desk.show(talk, dayKey(new Date().toISOString(), timeZone))
 			: undefined;
 	useEffect(() => desk?.fetch());
 	useInView(
@@ -96,8 +184,8 @@ export function useNotes(
 		() =>
 			kit && desk && shown
 				? {
+						kit,
 						shown,
-						among: (items) => kit.withNotes(items, shown.turns),
 						draw: (turn) =>
 							createElement(kit.NoteTurn, { desk, turn, shown, key: turn.key }),
 					}

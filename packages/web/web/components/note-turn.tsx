@@ -74,9 +74,9 @@ export function NoteTurn({
 	);
 }
 
-/** Whose turn it was, what began it, and when: all there is to say of one that posted nothing. */
+/** Whose turn it was, what began it or where, and when: what no message here says of it. */
 function By({
-	turn: { agent, caller, cause, at },
+	turn: { agent, caller, cause, surface, at },
 	timeZone,
 }: {
 	turn: NoteSet;
@@ -99,6 +99,7 @@ function By({
 						: t("Started by “{name}”", { name: caller })}
 				</span>
 			) : null}
+			{surface === "discord" ? <span>Discord</span> : null}
 			<time dateTime={at}>{clock(at, timeZone)}</time>
 		</div>
 	);

@@ -4,6 +4,7 @@ import {
 	type RoomMessage,
 } from "../../src/api-types.ts";
 import type { PrimaryItem } from "./approval-timeline.ts";
+import type { TaskMessage } from "./task-workspace.ts";
 
 // What knights did with the notes, as a conversation shows it: a set of cards for each turn, below
 // the message the turn ended with. Nothing of it is in the messages; it is placed among them here.
@@ -24,22 +25,30 @@ export interface NoteSet {
 	agent: string;
 	caller: string | null;
 	cause: PocketAct["cause"];
+	place: string | null;
+	surface: string | undefined;
+	/** The turn of a task's conversation it was. */
+	turnId: string | undefined;
 	at: string;
 	/** The id of the message it stands below; 0 before the first one. */
-	after: number;
+	after: number | string;
 	/** The turn posted nothing, so its cards themselves say whose they are, and when. */
 	alone: boolean;
 	cards: NoteDeed[];
 }
 
-/** What is known of the conversation the cards are placed in. */
-export interface Talk {
-	messages: readonly RoomMessage[];
+/** What is known of the conversation the cards are placed in: a room's, or a task's. */
+interface Said<Message> {
+	messages: readonly Message[];
 	/** Older messages than the first one here exist. */
 	more: boolean;
 	/** A turn runs in it now. */
 	typing: boolean;
 }
+export type TaskSaid = Pick<TaskMessage, "id" | "from" | "at" | "turnId">;
+export type Talk =
+	| (Said<RoomMessage> & { task?: undefined })
+	| (Said<TaskSaid> & { task: true });
 
 export type Stand = Pick<NoteSet, "after" | "alone">;
 
@@ -53,10 +62,18 @@ const time = (iso: string) => Date.parse(iso);
 
 /** Where an act stands; nothing while that is to be waited for. */
 export function standOf(act: PocketAct, talk: Talk): Stand | undefined {
+	if (talk.task) return standInTask(act, talk);
 	const { messages, more } = talk;
 	const [first] = messages;
 	const last = messages.at(-1);
 	const { reply } = act;
+	if (act.place === null) {
+		// It was elsewhere, so no message here is its answer; it goes and comes with those of its time.
+		const early = first && time(act.at) < time(first.at);
+		return early && (more || isStartOver(first))
+			? undefined
+			: { after: 0, alone: true };
+	}
 	if (reply && messages.some(({ id }) => id === reply))
 		return { after: reply, alone: false };
 	if (reply && (!last || reply > last.id)) return undefined;
@@ -69,6 +86,25 @@ export function standOf(act: PocketAct, talk: Talk): Stand | undefined {
 	return { after: before?.id ?? 0, alone: true };
 }
 
+/** Where an act stands in a task's conversation, whose messages say which turn they are of. */
+function standInTask(
+	{ turnId, reply, at }: PocketAct,
+	{ messages, more, typing }: Said<TaskSaid>,
+): Stand | undefined {
+	const own = messages.filter((one) => turnId && one.turnId === turnId);
+	const answer = own.findLast(({ from }) => from === "knight");
+	if (answer) return { after: answer.id, alone: false };
+	const [first] = messages;
+	if (more && !own.length && (!first?.at || time(at) < time(first.at)))
+		return undefined;
+	// Only the last turn can be the one that runs, and its answer is still to come.
+	const passed = messages.some(
+		(one) => one.turnId !== turnId && one.at && time(one.at) > time(at),
+	);
+	if (reply === undefined && typing && !passed) return undefined;
+	return { after: 0, alone: true };
+}
+
 /**
  * The message an act's turn ended with, for an act that does not say: the knight's next one. After a
  * run that posted nothing, that is the answer of a later run when nothing in the conversation began
@@ -76,7 +112,7 @@ export function standOf(act: PocketAct, talk: Talk): Stand | undefined {
  */
 function answerOf(
 	act: PocketAct,
-	{ messages, typing }: Talk,
+	{ messages, typing }: Said<RoomMessage>,
 ): number | "waits" | undefined {
 	for (const message of messages) {
 		if (time(message.at) < time(act.at) || message.intercom) continue;
@@ -107,17 +143,21 @@ export function noteSets(
 	for (const act of ordered) {
 		const stand = held?.get(act.id) ?? standOf(act, talk);
 		if (!stand) continue;
-		const { agent, caller, cause, at, note } = act;
+		const { agent, caller, cause, place, surface, turnId, at, note } = act;
 		const same = turns.findLast(
 			(one) =>
 				one.after === stand.after &&
 				one.alone === stand.alone &&
 				one.agent === agent &&
+				one.place === place &&
+				one.surface === surface &&
+				one.turnId === turnId &&
 				(!stand.alone ||
+					turnId !== undefined ||
 					(one.caller === caller && time(at) - ended(one) < PAUSE_MS)),
 		);
 		const turn: NoteSet = same ?? {
-			...{ key: act.id, agent, caller, cause, at },
+			...{ key: act.id, agent, caller, cause, place, surface, turnId, at },
 			...stand,
 			cards: [],
 		};
@@ -151,34 +191,55 @@ const timeOf = (item: PrimaryItem): number => {
 	}
 };
 
-/** The conversation with what knights did: below the message of the turn, or at its own time where there is none. */
-export function withNotes(
-	items: PrimaryItem[],
-	turns: readonly NoteSet[] | undefined,
-): PrimaryItem[] {
-	if (!turns?.length) return items;
+/** The rows of a conversation with what knights did: below the message of the turn, or at its own time where there is none. */
+export function amongRows<Row>(
+	rows: Row[],
+	turns: readonly NoteSet[],
+	{
+		at,
+		id,
+		put,
+	}: {
+		/** When a row was; `NaN` where it says nothing of that. */
+		at(row: Row): number;
+		/** The id of the message a row is. */
+		id(row: Row): NoteSet["after"] | undefined;
+		put(turn: NoteSet): Row;
+	},
+): Row[] {
+	if (!turns.length) return rows;
 	const below = Map.groupBy(
 		turns.filter(({ alone }) => !alone),
 		({ after }) => after,
 	);
 	const alone = turns.filter((turn) => turn.alone);
-	const all: PrimaryItem[] = [];
-	const before = (at: number) => {
-		for (let [next] = alone; next && time(next.at) < at; [next] = alone) {
-			all.push({ kind: "notes", turn: next });
+	const all: Row[] = [];
+	const before = (end: number) => {
+		for (let [next] = alone; next && time(next.at) < end; [next] = alone) {
+			all.push(put(next));
 			alone.shift();
 		}
 	};
-	for (const item of items) {
-		before(timeOf(item));
-		all.push(item);
-		if (item.kind === "message")
-			for (const turn of below.get(item.message.id) ?? [])
-				all.push({ kind: "notes", turn });
+	for (const row of rows) {
+		before(at(row));
+		all.push(row);
+		const name = id(row);
+		if (name !== undefined) all.push(...(below.get(name) ?? []).map(put));
 	}
 	before(Number.POSITIVE_INFINITY);
 	return all;
 }
+
+/** The conversation of a room with what knights did. */
+export const withNotes = (
+	items: PrimaryItem[],
+	turns: readonly NoteSet[],
+): PrimaryItem[] =>
+	amongRows(items, turns, {
+		at: timeOf,
+		id: (item) => (item.kind === "message" ? item.message.id : undefined),
+		put: (turn) => ({ kind: "notes", turn }),
+	});
 
 // ── What a card says was done ──
 

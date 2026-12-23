@@ -9,8 +9,8 @@ interface PositionProps {
 	approvals?: ApprovalIndex | undefined;
 	notes?: Shown | undefined;
 	scroller: RefObject<HTMLDivElement | null>;
-	cards: readonly TaskStatusCardView[] | undefined;
-	first: number | undefined;
+	cards?: readonly TaskStatusCardView[] | undefined;
+	first?: number | undefined;
 	away: boolean;
 	adjust(delta: number): void;
 	children: ReactNode;

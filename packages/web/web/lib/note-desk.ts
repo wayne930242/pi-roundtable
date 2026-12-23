@@ -1,8 +1,4 @@
-import type {
-	PocketAct,
-	PocketActsPage,
-	RoomMessage,
-} from "../../src/api-types.ts";
+import type { PocketAct, PocketActsPage } from "../../src/api-types.ts";
 import { ActDesk, type Loaded } from "./note-acts.ts";
 import { MOST, paperRows } from "./note-rows.ts";
 import {
@@ -52,7 +48,7 @@ export const cardOf = ({ acts }: NoteDeed): string => acts[0]?.id ?? "";
 export const pileOf = ({ key }: NoteSet): string => `${key}:pile`;
 
 export class NoteDesk extends ActDesk {
-	readonly #place: string;
+	readonly #places: readonly string[];
 	/** How far back they were read. */
 	#covered = Number.POSITIVE_INFINITY;
 	#floor = Number.POSITIVE_INFINITY;
@@ -68,9 +64,10 @@ export class NoteDesk extends ActDesk {
 	#sheets = 0;
 	/** The turns that were drawn: they never wait again. */
 	readonly #drawn = new Set<string>();
-	constructor(book: PocketBook, place: string) {
+	/** `places` are the conversation, and what else its acts are kept under. */
+	constructor(book: PocketBook, places: readonly string[]) {
 		super(book);
-		this.#place = place;
+		this.#places = places;
 	}
 
 	protected override noticed(): void {
@@ -91,12 +88,26 @@ export class NoteDesk extends ActDesk {
 		return this.#floor !== Number.POSITIVE_INFINITY;
 	}
 	protected async load(): Promise<Loaded> {
+		const read = await Promise.all(
+			this.#places.map((place) => this.#actsOf(place)),
+		);
+		return {
+			acts: read.flatMap(({ acts }) => acts),
+			keep: () => {
+				this.#covered = Math.max(...read.map(({ covered }) => covered));
+				this.#began ??= Math.max(
+					...read.map(({ acts }) => Date.parse(acts[0]?.at ?? "") || 0),
+				);
+			},
+		};
+	}
+	async #actsOf(place: string) {
 		const acts: PocketAct[] = [];
 		let next: string | null = null;
 		let last = Number.POSITIVE_INFINITY;
 		do {
 			const page: PocketActsPage = await this.page({
-				place: this.#place,
+				place,
 				limit: String(PAGE),
 				...(next && { cursor: next }),
 			});
@@ -104,13 +115,7 @@ export class NoteDesk extends ActDesk {
 			next = page.next;
 			last = Date.parse(acts.at(-1)?.at ?? "");
 		} while (next && last >= this.#floor && this.isOpen);
-		return {
-			acts,
-			keep: () => {
-				this.#covered = next ? last : Number.NEGATIVE_INFINITY;
-				this.#began ??= Date.parse(acts[0]?.at ?? "") || 0;
-			},
-		};
+		return { acts, covered: next ? last : Number.NEGATIVE_INFINITY };
 	}
 
 	/** The cards that stand in the conversation now. A turn waits until all of it can be drawn. */
@@ -294,14 +299,3 @@ export class NoteDesk extends ActDesk {
 
 /** The day of a time where the host is. */
 export type DayOf = (iso: string) => string;
-
-export const talkOf = (
-	room:
-		| { messages: readonly RoomMessage[]; more: boolean; typing: boolean }
-		| undefined,
-): Talk => ({
-	messages: room?.messages ?? NONE,
-	more: room?.more ?? false,
-	typing: room?.typing ?? false,
-});
-const NONE: readonly RoomMessage[] = [];

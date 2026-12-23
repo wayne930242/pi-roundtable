@@ -314,6 +314,7 @@ export function taskMessage(
 ): TaskMessage {
 	return {
 		id: message.id,
+		turnId: message.turnId,
 		text: message.text,
 		at: message.at,
 		from:

@@ -7,9 +7,11 @@ import {
 	useState,
 } from "react";
 import { translate as t } from "../lib/messages.ts";
+import type { Shown } from "../lib/note-desk.ts";
 import { useStickToEnd } from "../lib/stick-to-end.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import { Icon } from "./icons.tsx";
+import { ReadingPosition } from "./reading-position.tsx";
 import { type Turn, Turns } from "./turns.tsx";
 
 /** How near its start a conversation is when it reads on by itself. */
@@ -55,6 +57,8 @@ export function Talk(props: {
 	place: string;
 	/** None until the first read; nothing is said about the conversation before that. */
 	turns: readonly Turn[] | undefined;
+	/** The cards among them of what knights did with the notes. */
+	notes?: Shown | undefined;
 	earlier: boolean;
 	older(): Promise<void>;
 	/** What stands above the first message of all. */
@@ -152,7 +156,16 @@ export function Talk(props: {
 						</button>
 					)}
 					{turns && !earlier && props.origin}
-					{turns && <Turns turns={turns} />}
+					{turns && (
+						<ReadingPosition
+							scroller={scroller}
+							notes={props.notes}
+							away={away}
+							adjust={adjust}
+						>
+							<Turns turns={turns} />
+						</ReadingPosition>
+					)}
 					{props.children}
 				</div>
 			</div>

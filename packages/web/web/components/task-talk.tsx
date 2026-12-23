@@ -6,7 +6,9 @@ import {
 	useSyncExternalStore,
 } from "react";
 import type { useBoard } from "../lib/board-state.ts";
+import { useConfig } from "../lib/config.ts";
 import { translate as t } from "../lib/messages.ts";
+import { useTaskNotes } from "../lib/note-live.ts";
 import type { PageState } from "../lib/page-state.ts";
 import { requiresWorkStart, targetKey, targetOf } from "../lib/task-view.ts";
 import type { TaskMessage } from "../lib/task-workspace.ts";
@@ -156,6 +158,15 @@ function Conversation({ board, state, draft, raw, goOn }: TalkProps) {
 		[turns, sent],
 	);
 
+	const { timeZone } = useConfig();
+	const notes = useTaskNotes(
+		chat?.conversationId,
+		said?.messages,
+		{ more: !!talk?.earlier, typing: running || !sure },
+		timeZone,
+	);
+	const rows = useMemo(() => notes?.among(all) ?? all, [notes, all]);
+
 	const closed = said?.campaignClosed === true;
 	const usable = !!chat && !past && !chat.readOnly && !stranded;
 	const open = chat
@@ -180,7 +191,8 @@ function Conversation({ board, state, draft, raw, goOn }: TalkProps) {
 				// Only the list belongs to one conversation: the box keeps its caret when the first message makes one.
 				key={chat?.conversationId ?? ""}
 				place={chat ? targetKey(chat) : `task:${task.id}`}
-				turns={chat && !said ? undefined : all}
+				turns={chat && !said ? undefined : rows}
+				notes={notes?.shown}
 				earlier={!!talk?.earlier}
 				older={talk?.older ?? (async () => undefined)}
 				origin={<TaskNotes task={task.id} made={summary.createdAt} />}

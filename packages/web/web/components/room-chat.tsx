@@ -97,7 +97,17 @@ export function RoomChat(props: {
 	const content = useRef<HTMLDivElement>(null);
 	const { away, onScroll, onGrow, toEnd, adjust, restore } =
 		useStickToEnd(scroller);
-	const notes = useNotes(roomKey, room, loaded && !error, config.timeZone);
+	const main = useSelector(
+		(state) => listedCoordinator(state) === roomKey,
+		roomKey,
+	);
+	const notes = useNotes(
+		roomKey,
+		main,
+		room,
+		loaded && !error,
+		config.timeZone,
+	);
 	const checking = !!useWorkVisit() && (!loaded || !!error);
 	const mountedLast = useRef<number | undefined>(undefined);
 	const prepend = useRef<number | undefined>(undefined);

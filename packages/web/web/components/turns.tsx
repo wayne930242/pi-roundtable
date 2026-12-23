@@ -1,4 +1,11 @@
-import { lazy, memo, type ReactNode, Suspense, useMemo } from "react";
+import {
+	Fragment,
+	lazy,
+	memo,
+	type ReactNode,
+	Suspense,
+	useMemo,
+} from "react";
 import { useSelector } from "../lib/app-store.ts";
 import { useConfig } from "../lib/config.ts";
 import { clock, dayKey, dayLabel } from "../lib/format.ts";
@@ -17,8 +24,11 @@ const PAUSE_MS = 5 * 60_000;
 /** One message of a conversation opened from the task column, whichever list it came from. */
 export interface Turn {
 	id: string;
-	/** `mine` stands at the right; a `line` is the host's own and has no author. */
-	kind: "mine" | "other" | "line";
+	/**
+	 * `mine` stands at the right; a `line` is the host's own and has no author; `notes` is what a
+	 * knight did with the notebook, whose `body` is a row of its own.
+	 */
+	kind: "mine" | "other" | "line" | "notes";
 	author: string;
 	/** Whose portrait stands beside it. */
 	agent?: TaskAgent;
@@ -91,6 +101,8 @@ export function Turns({ turns }: { turns: readonly Turn[] }) {
 		let before: Turn | undefined;
 		let last: string | undefined;
 		return turns.map((turn) => {
+			if (turn.kind === "notes" && !turn.at)
+				return { turn, header: false, day: undefined };
 			const day = turn.at ? dayKey(turn.at, timeZone) : last;
 			const starts = turn.at && day !== last;
 			const pause =
@@ -119,7 +131,11 @@ export function Turns({ turns }: { turns: readonly Turn[] }) {
 						<span>{day}</span>
 					</li>
 				),
-				<Row key={turn.id} turn={turn} header={header} zone={timeZone} />,
+				turn.kind === "notes" ? (
+					<Fragment key={turn.id}>{turn.body}</Fragment>
+				) : (
+					<Row key={turn.id} turn={turn} header={header} zone={timeZone} />
+				),
 			])}
 		</ol>
 	);
