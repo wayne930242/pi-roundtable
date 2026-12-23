@@ -293,10 +293,10 @@ export class PiAgentRuntime implements AgentRuntime {
 
 		if (running.stopped)
 			return { ok: false, error: new AgentRunError(STOPPED), stopped: true };
-		return (
-			limits.failure() ??
-			turnAnswer(turnMessages, running.steered, request.unattended !== true)
-		);
+		const failed = limits.failure();
+		if (failed) return failed;
+		const attended = request.unattended !== true;
+		return turnAnswer(turnMessages, running.steered, attended, conversation);
 	}
 
 	async steer(

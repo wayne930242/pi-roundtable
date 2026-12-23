@@ -2,7 +2,11 @@ import type {
 	ContextWithSystemEvent,
 	SessionManager,
 } from "@earendil-works/pi-coding-agent";
-import { holdsSeal, isMarkedPrivate } from "../domain/private-tools.ts";
+import {
+	callSeal,
+	isMarkedPrivate,
+	readSeal,
+} from "../domain/private-tools.ts";
 import { SYSTEM_PRINCIPAL } from "../identity/principal-store.ts";
 import { MEMORY_TOOLS } from "../modules/memory/owner-memory.ts";
 import { guardHidesPrivateExchange } from "./extensions/private-memory.ts";
@@ -45,14 +49,16 @@ export function recordMemoryTurn(
 export function carriesMemory(
 	message: ContextWithSystemEvent["messages"][number],
 ): boolean {
-	if (holdsSeal(message)) return true;
 	if (message.role === "assistant")
 		return message.content.some(
-			(part) => part.type === "toolCall" && carries(part.name),
+			(part) =>
+				part.type === "toolCall" &&
+				(carries(part.name) || callSeal(part) !== undefined),
 		);
 	if (message.role !== "toolResult") return false;
 	return (
 		carries(message.toolName) ||
+		readSeal(message.details) !== undefined ||
 		(typeof message.details === "object" &&
 			message.details !== null &&
 			"privateTo" in message.details)

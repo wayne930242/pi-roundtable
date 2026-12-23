@@ -1,8 +1,9 @@
 import type { TranscriptEntry, TurnResult } from "../domain/conversation.ts";
 import { AgentRunError } from "../domain/errors.ts";
-import { holdsSeal } from "../domain/private-tools.ts";
+import type { SessionConversation } from "../domain/sessions.ts";
 import { hasReplyFiles } from "../shared/reply-files.ts";
 import { lastAssistant, textOf } from "../shared/session-messages.ts";
+import { hidesPrivateExchange } from "./extensions/private-memory.ts";
 import { TRANSCRIPT_ENTRY_CHARS } from "./runtime-types.ts";
 
 interface MessagePart {
@@ -81,17 +82,38 @@ export function thinkingOf(messages: readonly Message[]): string {
 }
 
 /**
+ * Whether the messages hold memory or a private tool's data that someone who reads the
+ * conversation may not: in a shared one anyone's, in a private one all but its person's. A
+ * conversation nobody named counts as shared.
+ */
+function holdsPrivateData(
+	messages: readonly Message[],
+	conversation: SessionConversation | undefined,
+): boolean {
+	const person =
+		conversation?.visibility === "private"
+			? conversation.principalId
+			: undefined;
+	const held = messages as Parameters<typeof hidesPrivateExchange>[0];
+	return hidesPrivateExchange(held, {
+		shared: person === undefined,
+		reader: person,
+	});
+}
+
+/**
  * A finished turn's result from the messages it added. A steered run may have answered before
  * the steer arrived, so every final answer of it is kept. A turn nobody waits on (`attended`
  * false: a schedule's, an agent's message) may end with nothing to say, such as "send nothing if
  * there is no progress"; that is an empty answer, not a failure. For an attended turn it is one.
- * The thinking is posted where everyone reads it, so a turn that made a private tool's call gives
- * none: it may restate what the call read.
+ * The thinking is posted with the reply and may restate what the turn read, so a turn that held
+ * data some reader of the conversation may not have gives none.
  */
 export function turnAnswer(
 	messages: readonly Message[],
 	steered: boolean,
 	attended: boolean,
+	conversation?: SessionConversation,
 ): TurnResult {
 	const last = lastAssistant(messages);
 	if (!last.ok) return { ok: false, error: new AgentRunError(last.error) };
@@ -113,6 +135,8 @@ export function turnAnswer(
 			ok: false,
 			error: new AgentRunError("the final assistant message has no text"),
 		};
-	const thinking = messages.some(holdsSeal) ? "" : thinkingOf(messages);
+	const thinking = holdsPrivateData(messages, conversation)
+		? ""
+		: thinkingOf(messages);
 	return { ok: true, text, ...(thinking ? { thinking } : {}) };
 }
