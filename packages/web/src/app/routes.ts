@@ -71,7 +71,7 @@ export class AppApi {
 			this.#owner(admission),
 		);
 		this.#files = new FileApi(options);
-		this.#scheduleApi = new ScheduleApi(options);
+		this.#scheduleApi = new ScheduleApi(options, (a) => this.#owner(a));
 		this.#workspaceApi = new WorkspaceApi(options.workspace, (admission) =>
 			this.#owner(admission),
 		);

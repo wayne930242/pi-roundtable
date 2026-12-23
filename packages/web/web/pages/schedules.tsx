@@ -100,8 +100,25 @@ export function ScheduleToggle({
 	);
 }
 
-const knight = ({ room, label }: ScheduleView) =>
-	room ? <a href={hrefFor("room", room)}>{label}</a> : label;
+/** Where it runs: a knight's room, or a task's conversation with its title and knight. */
+function Place({ schedule }: { schedule: ScheduleView }) {
+	const { room, task, label } = schedule;
+	const opens = taskWorkspace(useConfig());
+	if (task === null) return t("Task unavailable.");
+	if (!task) return room ? <a href={hrefFor("room", room)}>{label}</a> : label;
+	const title = task.title || t("Untitled task");
+	return (
+		<>
+			{opens ? (
+				<a href={hrefFor("tasks", task.conversationId)}>{title}</a>
+			) : (
+				title
+			)}
+			{" · "}
+			{task.knight}
+		</>
+	);
+}
 
 /** What is scheduled to run by itself, with a way to cancel each. */
 export function SchedulesPage() {
@@ -140,14 +157,22 @@ export function SchedulesPage() {
 							</div>
 							<p className="meta">
 								{describeRecurrence(schedule.recurrence)} ·{" "}
-								{steady && <>{knight(schedule)} · </>}
+								{steady && (
+									<>
+										<Place schedule={schedule} /> ·{" "}
+									</>
+								)}
 								{schedule.nextRun && !schedule.paused
 									? t("next {when}", { when: when(schedule.nextRun, timeZone) })
 									: t("Paused")}
 							</p>
 							<p className="schedule-prompt">{schedule.prompt}</p>
 							<p className="meta">
-								{!steady && <>{knight(schedule)} · </>}
+								{!steady && (
+									<>
+										<Place schedule={schedule} /> ·{" "}
+									</>
+								)}
 								{t("set by {name}", { name: schedule.createdBy })}
 							</p>
 						</div>

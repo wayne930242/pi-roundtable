@@ -218,6 +218,7 @@ export type {
 	TransientTask,
 	TurnSelection,
 } from "./core/domain/sessions.ts";
+export { taskConversationOf } from "./core/domain/task-channel.ts";
 export { isLedgerTool } from "./core/domain/task-tool-names.ts";
 export {
 	type TurnLimit,

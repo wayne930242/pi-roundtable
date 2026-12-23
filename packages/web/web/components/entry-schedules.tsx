@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { ScheduleView } from "../../src/api-types.ts";
 import { api } from "../lib/api.ts";
 import { useConfig } from "../lib/config.ts";
 import { translate as t } from "../lib/messages.ts";
@@ -8,16 +9,18 @@ import { Sheet } from "./sheet.tsx";
 import { ScheduleList, scheduleSummary } from "./work-label.tsx";
 
 /** Use the same authorized destination as All schedules, never an agent label or a partial search page. */
-export default function EntrySchedules({ room }: { room: string }) {
+export default function EntrySchedules({
+	room,
+	task,
+}: { room: string; task?: never } | { task: string; room?: never }) {
+	const here = (one: ScheduleView) =>
+		task === undefined ? one.room === room : one.task?.taskId === task;
 	const { timeZone } = useConfig();
 	const [open, setOpen] = useState(false);
 	const [revision, setRevision] = useState(0);
 	const { data, error } = useFetched(
-		async () =>
-			(await api.schedules()).schedules.filter(
-				(schedule) => schedule.room === room,
-			),
-		`${room}:${revision}`,
+		async () => (await api.schedules()).schedules.filter(here),
+		`${task === undefined ? room : `task:${task}`}:${revision}`,
 	);
 	if (error || !data?.length) return null;
 	return (

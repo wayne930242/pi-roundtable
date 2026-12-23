@@ -174,6 +174,8 @@ export async function bootHandoff(options?: {
 	fixedEntry?: string;
 	timeZone?: string;
 	campaigns?: boolean;
+	/** Also serve the schedules pane. */
+	schedules?: boolean;
 	auth?: WebAuthOptions;
 	provider?: string;
 }) {
@@ -278,7 +280,14 @@ export async function bootHandoff(options?: {
 				origin: ORIGIN,
 				surface,
 				admission: "access",
-				panes: { owner: ["rooms", "profile"], member: ["profile"] },
+				panes: {
+					owner: [
+						"rooms",
+						"profile",
+						...(options?.schedules ? (["schedules"] as const) : []),
+					],
+					member: ["profile"],
+				},
 				appearance: { openCoordinator: true },
 				archivedHistoryOwnerId: owner,
 				exclude: (room, record) =>

@@ -2483,6 +2483,9 @@ Each result turn runs as the poll's starter, as the router checked them, in the 
 It skips every other target, a turn the router did not run as the starter, a channel `answer` returns undefined for, a conversation that is gone or now private to someone else, and every turn on a host that records no conversations (`PollResultTurnsOptions.conversations` returns undefined), since whose conversation it is cannot be checked there.
 A claim that answers another target too writes its own `background` and calls these for `POLL_TARGET`.
 
+`backgroundRefusal` may answer with a promise, for a claim that has to look its conversation up.
+The router runs `background` inside the channel's queue; a claim whose `background` waits in that queue itself sets `queuesBackground: true`, and is then called outside it.
+
 ### Conversation retention: `conversations.keepDays`
 
 The conversations run through `context.turns` are recorded (`CONVERSATIONS`).
@@ -3689,6 +3692,22 @@ Managers can inspect that snapshot with `book.campaign(conversationId)`.
 A live campaign worker can call `book.closeCampaign({ result, evidence, unfinished })` to record the outcome without completing the task.
 Workers can search or read earlier closings on the same task with `book.listClosingsPage` and `book.closing`, including those of predecessors.
 The closing's conversation ID locates the campaign; it grants no access to predecessor messages, files or handoff text.
+
+#### Schedules and delegated work in a task conversation
+
+An agent can schedule and delegate in its own task conversation with the tools it has in its room.
+The work belongs to the channel `agenttask:<conversationId>`, and a due schedule or a delegated report comes back as a new turn there, for the owner who set it up.
+The ledger's own claim runs these turns, one at a time per task and across the processes that share the database; no other claim can own such a channel.
+Each turn is recorded as a handoff, so its text never approves a held action.
+
+A run is skipped, with the reason in the schedule's `last_status`, when the task is not open, was reassigned, or belongs to someone else, when the conversation is closed or never started, when the agent was archived or replaced, or when the creator is no longer an owner.
+Its precheck does not run then either.
+The ledger checks again when it dispatches the turn, so a change made while the run waited counts.
+A precheck's note has no room to be posted in, and stays in `last_status`.
+
+From a task conversation the agent reaches that conversation's schedules and those of its own rooms; from a room it does not reach a task's.
+A turn that a post to the task's Webhook started can list schedules, and nothing more.
+`taskConversationOf(channel)` returns the conversation ID of such a channel, and undefined for any other key.
 
 #### Show the status of a task conversation
 
@@ -5637,6 +5656,7 @@ Import from the entries listed below; source area files are internal.
 | `TASK_LEDGER` | `pi-roundtable` | value |
 | `taskLedger` | `pi-roundtable` | value |
 | `isLedgerTool` | `pi-roundtable` | value |
+| `taskConversationOf` | `pi-roundtable` | value |
 | `OpenTaskConversation` | `pi-roundtable` | type |
 | `TaskApprovalLocation` | `pi-roundtable` | type |
 | `TaskApprovalPolicy` | `pi-roundtable` | type |

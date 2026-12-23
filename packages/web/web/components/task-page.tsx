@@ -1,6 +1,7 @@
-import { type ReactNode, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useRef, useState } from "react";
 import type { useBoard } from "../lib/board-state.ts";
 import { useCampaignStart } from "../lib/campaign-start.ts";
+import { useConfig } from "../lib/config.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 import { usePageBack } from "../lib/page-back.ts";
 import {
@@ -25,6 +26,8 @@ import { TaskMenu } from "./task-menu.tsx";
 import { TaskTalk } from "./task-talk.tsx";
 import { WebhookButton } from "./webhook-button.tsx";
 import { picked, useBranch } from "./work-branch.tsx";
+
+const EntrySchedules = lazy(() => import("./entry-schedules.tsx"));
 
 type Board = ReturnType<typeof useBoard>;
 
@@ -209,6 +212,7 @@ export function TaskPage({
 	children?: ReactNode;
 }) {
 	const { data, writes, phone } = board;
+	const { panes } = useConfig();
 	const state = usePageState(board);
 	const back = usePageBack();
 	const draft = useTaskDrafts(writes.onSend, writes.onFirst);
@@ -271,6 +275,11 @@ export function TaskPage({
 					open: () => setMenu(true),
 				}}
 			>
+				{!phone && panes.includes("schedules") && (
+					<Suspense fallback={null}>
+						<EntrySchedules task={view.task.id} />
+					</Suspense>
+				)}
 				<ActButton
 					board={board}
 					state={state}

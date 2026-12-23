@@ -1,0 +1,9 @@
+---
+type: Fixed
+packages: [core, web]
+---
+An agent has `schedule_create`, `schedule_list`, `schedule_update`, `schedule_cancel` and `delegate_task` in its task conversations, as in its own room; before, the host logged `selected tools missing` and ran the turn without them. A due schedule and a delegated report start a new turn in that same task conversation, for the owner who set them up, after any running turn of the task. The turn is shown as a handoff, never as something the owner wrote, and it approves nothing.
+
+A task's schedule runs only while the task is open, its assignment and agent are unchanged, its conversation is started and not closed, and its creator is still an owner; otherwise the run is skipped, `last_status` says why, and its precheck does not run. A recurring schedule runs again once a completed task is reopened under the same assignment. In a turn that a task's Webhook post started, the agent can list schedules but not create, change or cancel them, nor delegate.
+
+The schedules pane names a task's schedule by the task's title and its agent and links its conversation, and the task's page shows the task's schedules with the next run. The schedule of a finished or reassigned task stays listed there, so you can cancel it.

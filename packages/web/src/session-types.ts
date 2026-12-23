@@ -134,10 +134,21 @@ export interface OnboardingView {
 }
 
 /** A schedule, labelled by the room it belongs to or else its channel. */
+/** The task conversation a schedule runs in. */
+export interface ScheduleTaskView {
+	taskId: string;
+	conversationId: string;
+	title: string;
+	/** The display name of the knight whose conversation it is. */
+	knight: string;
+}
+
 export interface ScheduleView {
 	id: number;
 	/** The room it runs in, when it belongs to one of the app's. */
 	room?: string;
+	/** The task it runs in; null for a task that this person cannot open. */
+	task?: ScheduleTaskView | null;
 	/** The channel key it runs in. */
 	channel: string;
 	/** What to call that place: the room's name or the channel key. */

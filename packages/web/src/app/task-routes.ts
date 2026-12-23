@@ -24,6 +24,7 @@ import { bodyOf, HttpError, optionalText } from "./api-http.ts";
 import { CampaignHistory, supportsHistory } from "./campaign-history.ts";
 import { CampaignPages } from "./campaign-pages.ts";
 import { sessionCheck } from "./owner-task.ts";
+import { schedulePlaces } from "./schedule-places.ts";
 import { standingList } from "./standing-list.ts";
 import { StandingRoutes, supportsStanding } from "./standing-routes.ts";
 import type { TaskConversations } from "./task-conversations.ts";
@@ -192,6 +193,32 @@ export class TaskApi {
 				login?.close();
 			},
 		};
+	}
+
+	/** The tasks of these conversations, under the same login checks as the task list. */
+	async schedulePlaces(
+		request: Request,
+		admission: Authenticated,
+		owner: Speaker,
+		conversationIds: readonly string[],
+	) {
+		const { principalId } = owner;
+		const { recheck, close, watchWork } = this.#watch(
+			request,
+			admission,
+			principalId,
+			undefined,
+		);
+		try {
+			// Verify the login itself again too, as the status read does.
+			watchWork(false);
+			const book = this.ledger.forOwner(owner);
+			return await recheck(() =>
+				schedulePlaces(book, this.directory, conversationIds),
+			);
+		} finally {
+			close();
+		}
 	}
 
 	async handle(

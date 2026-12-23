@@ -1,4 +1,4 @@
-import { ScheduleError } from "pi-roundtable";
+import { ScheduleError, type Speaker, taskConversationOf } from "pi-roundtable";
 import type { SchedulesView, ScheduleView } from "../api-types.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
 import { json } from "../http.ts";
@@ -10,16 +10,19 @@ import type { AppApiOptions } from "./routes-options.ts";
 export class ScheduleApi {
 	readonly #options: Pick<
 		AppApiOptions,
-		"schedules" | "rooms" | "identity" | "changed"
+		"schedules" | "rooms" | "identity" | "changed" | "tasks"
 	>;
+	readonly #owner: (admission: Authenticated) => Promise<Speaker>;
 
 	constructor(
 		options: Pick<
 			AppApiOptions,
-			"schedules" | "rooms" | "identity" | "changed"
+			"schedules" | "rooms" | "identity" | "changed" | "tasks"
 		>,
+		owner: (admission: Authenticated) => Promise<Speaker>,
 	) {
 		this.#options = options;
+		this.#owner = owner;
 	}
 
 	/** Whether a schedule is the visitor's own: its creator id names their principal. */
@@ -48,6 +51,18 @@ export class ScheduleApi {
 		const owner = tier === "owner";
 		if (method === "GET" && !id) {
 			const all = await schedules.all();
+			const conversations = all.flatMap(
+				({ channel }) => taskConversationOf(channel) ?? [],
+			);
+			const tasks =
+				owner && conversations.length
+					? await this.#options.tasks?.schedulePlaces(
+							request,
+							admission,
+							await this.#owner(admission),
+							conversations,
+						)
+					: undefined;
 			const views: ScheduleView[] = [];
 			for (const schedule of all) {
 				// The owners see every schedule; anyone else sees their own, and no room of the owners.
@@ -56,12 +71,18 @@ export class ScheduleApi {
 					!(await this.#ownSchedule(schedule.createdById, principal.id))
 				)
 					continue;
+				const conversation = taskConversationOf(schedule.channel);
+				const task =
+					conversation === undefined
+						? undefined
+						: (tasks?.get(conversation) ?? null);
 				const room = owner ? await rooms.resolve(schedule.channel) : undefined;
 				views.push({
 					id: schedule.id,
 					...(room ? { room: room.key } : {}),
+					...(task !== undefined && { task }),
 					channel: schedule.channel,
-					label: room?.displayName ?? schedule.channel,
+					label: room?.displayName ?? (task?.title || schedule.channel),
 					title: schedule.title,
 					prompt: schedule.prompt,
 					recurrence: schedule.recurrence,
