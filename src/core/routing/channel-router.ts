@@ -20,11 +20,11 @@ import type { IdentityService } from "../identity/identity-service.ts";
 import { HostStoppingError, PluginError } from "../kernel/errors.ts";
 import type { Logger } from "../kernel/log.ts";
 import { admitMessage } from "./admit-message.ts";
-import { checkBackground, deliverScheduled } from "./background-speaker.ts";
+import { runBackground } from "./background-run.ts";
+import { checkBackground } from "./background-speaker.ts";
 import type { ChannelQueue } from "./channel-queue.ts";
 import { recoverFresh, restartChannel } from "./channel-restart.ts";
 import { tellDeleted, tellEdited } from "./claim-events.ts";
-import { checkedTurn, DelegatedReport } from "./delegated-report.ts";
 import { ForwardJoin } from "./forward-join.ts";
 import { guardedMessage } from "./guarded-message.ts";
 import type { MessageObservers } from "./message-observers.ts";
@@ -76,12 +76,6 @@ export function orderClaims(
 	}
 	return claims.toSorted((a, b) => b.priority - a.priority);
 }
-
-/** The outcome of a background turn the host did not start because it is shutting down. */
-const stopping = (): ScheduledOutcome => ({
-	status: "skipped",
-	reason: new HostStoppingError().message,
-});
 
 /**
  * Routes every conversation operation to the claim that owns its channel, each inside the
@@ -395,43 +389,9 @@ export class ChannelRouter implements ConversationPort {
 		// Pin a supplied binding across the queue. Unbound system turns carry object identity.
 		const { approval } = turn;
 		const queued = approval === undefined ? turn : { ...turn, approval };
-		return underRecord(undefined, () => this.#background(queued));
-	}
-
-	async #background(turn: BackgroundTurn): Promise<ScheduledOutcome> {
-		const report = DelegatedReport.take(turn);
-		if (this.#options.queue.closed) return stopping();
-		if (!this.#options.targets(turn.target))
-			return {
-				status: "skipped",
-				reason: `no plugin contributes the background target "${turn.target}"`,
-			};
-		try {
-			const { queue, principals } = this.#options;
-			const owner = () => this.#owner(turn.channel);
-			return await queue.run(turn.channel, async () => {
-				const claim = owner();
-				if (!claim?.background)
-					return {
-						status: "skipped",
-						reason: "no conversation takes background turns here",
-					};
-				const runs = await checkBackground(turn, principals, owner, claim);
-				if ("skipped" in runs)
-					return { status: "skipped", reason: runs.skipped };
-				await recoverFresh(this.#options, turn.channel, claim);
-				const { speaker } = runs;
-				if (turn.approval !== undefined)
-					return deliverScheduled(turn, speaker, principals, owner, claim);
-				const admitted = checkedTurn(turn, speaker);
-				if (!report) return claim.background(admitted);
-				const deliver = claim.background.bind(claim);
-				return report(admitted, deliver, () => owner() === claim);
-			});
-		} catch (error) {
-			if (error instanceof HostStoppingError) return stopping();
-			return { status: "failed", error: String(error) };
-		}
+		return underRecord(undefined, () =>
+			runBackground(queued, this.#options, () => this.#owner(turn.channel)),
+		);
 	}
 
 	runsAs(turn: BackgroundTurn): Promise<BackgroundRunsAs> {
