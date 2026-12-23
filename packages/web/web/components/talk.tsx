@@ -8,6 +8,7 @@ import {
 } from "react";
 import { translate as t } from "../lib/messages.ts";
 import type { Shown } from "../lib/note-desk.ts";
+import { driftOf, type Place, placeIn } from "../lib/reading-place.ts";
 import { useStickToEnd } from "../lib/stick-to-end.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import { Icon } from "./icons.tsx";
@@ -18,34 +19,6 @@ import { type Turn, Turns } from "./turns.tsx";
 const NEAR_START = 400;
 /** How close to the end still counts as resting at it. */
 const AT_END = 2;
-
-interface Place {
-	id: string;
-	offset: number;
-}
-
-/** The first row in view, and how far it stands from the top of the view. */
-function placeIn(box: HTMLElement): Place | undefined {
-	const top = box.getBoundingClientRect().top;
-	for (const row of box.querySelectorAll<HTMLElement>("[data-mid]")) {
-		const rect = row.getBoundingClientRect();
-		if (rect.bottom > top && row.dataset.mid)
-			return { id: row.dataset.mid, offset: rect.top - top };
-	}
-}
-
-/** How far the view has to move to have the row back where it was. */
-function driftOf(box: HTMLElement, place: Place): number | undefined {
-	const row = [...box.querySelectorAll<HTMLElement>("[data-mid]")].find(
-		(one) => one.dataset.mid === place.id,
-	);
-	return (
-		row &&
-		row.getBoundingClientRect().top -
-			box.getBoundingClientRect().top -
-			place.offset
-	);
-}
 
 /**
  * The messages of a conversation opened from the task column. It opens at its end or where it was
