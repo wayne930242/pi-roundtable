@@ -423,6 +423,7 @@ for (const row of [reviewed, owner])
 		if (!box) throw new Error("No campaign");
 		expect(box.scrollTop).toBe(0);
 		box.scrollTop = 234;
+		await page.act(() => void box.dispatchEvent(new Event("scroll")));
 		proposal = row;
 		override = () => undefined;
 		await page.act(() => navigate("tasks", thread("first")));

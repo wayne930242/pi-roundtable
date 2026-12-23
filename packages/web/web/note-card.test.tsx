@@ -15,6 +15,8 @@ let f: SteadyFixture;
 let server: PocketServer;
 let messages: RoomMessage[];
 let more: boolean;
+/** Answers a request for the texts of an act in the test's own way. */
+let texts: (() => Promise<Response | undefined>) | undefined;
 const day = new Date().toISOString().slice(0, 10);
 /** A time of today, or of an earlier day. */
 const at = (minute: number, on = day) =>
@@ -70,6 +72,7 @@ const did = (
 const boot = async ({ width = 1440, pocket = true, on = day } = {}) => {
 	messages = [said(1, "owner", "Please", on), said(5, "agent", "Done.", on)];
 	more = false;
+	texts = undefined;
 	await f.boot({
 		width,
 		settings: {
@@ -78,10 +81,12 @@ const boot = async ({ width = 1440, pocket = true, on = day } = {}) => {
 				app: { ...config.app, ...(pocket && { pocket: true as const }) },
 			}),
 		},
-		answer: (path, query, init) =>
-			path === `api/rooms/${encodeURIComponent(guide.key)}/messages`
-				? { messages, more, cards: [] }
-				: server.answer(path, query, init),
+		answer: async (path, query, init) => {
+			if (path === `api/rooms/${encodeURIComponent(guide.key)}/messages`)
+				return { messages, more, cards: [] };
+			const own = path.startsWith("api/pocket/acts/") && (await texts?.());
+			return own || server.answer(path, query, init);
+		},
 	});
 	await f.shown(".message", "Done.");
 };
@@ -206,6 +211,63 @@ test("a card of an earlier day is one line, and so is an older card of the same 
 			slot.querySelector(".note-paper") ? "paper" : "line",
 		),
 	).toEqual(["line", "paper"]);
+});
+
+/** A note that was changed on each of ten days, the last one today. */
+const daily = async () => {
+	server = pocketServer([{ title: "Plan", body: "Day 0" }]);
+	const days = Array.from({ length: 10 }, (_, n) =>
+		new Date(Date.now() - (9 - n) * 86_400_000).toISOString().slice(0, 10),
+	);
+	for (const [n, on] of days.entries())
+		did(
+			6,
+			"edit",
+			uuid(1),
+			{ body: `Day ${n + 1}` },
+			{ reply: null },
+			n === 9 ? day : on,
+		);
+	await boot({ on: days[0] ?? day });
+	await until(() => chat().length === 12, "all ten");
+	await settled();
+};
+const textReads = () =>
+	f.reads.filter((path) => path.startsWith("api/pocket/acts/"));
+const oldest = async () => {
+	const slot = (await f.shown(".note-turn .note-slot")) as HTMLElement;
+	expect(slot.querySelector(".note-paper")).toBeNull();
+	return slot;
+};
+
+test("a conversation reads no texts for the changes that are one line, and those of one when it is unfolded", async () => {
+	await daily();
+	expect(f.page.container.querySelectorAll(".note-paper")).toHaveLength(1);
+	expect(textReads()).toEqual([]);
+	const slot = await oldest();
+	const gate = Promise.withResolvers<undefined>();
+	texts = () => gate.promise;
+	await f.page.click(slot.querySelector(".note-open"));
+	await settled();
+	// It opens as it stays: nothing in it changes once the texts are here.
+	expect(slot.querySelector(".note-paper")).toBeNull();
+	expect(textReads()).toHaveLength(1);
+	await f.page.act(() => gate.resolve(undefined));
+	await until(() => slot.querySelector(".note-paper") !== null, "open");
+	expect(slot.querySelector(".note-after")?.textContent).toContain(
+		"Changed again since",
+	);
+	expect(textReads()).toHaveLength(1);
+});
+
+test("a card whose texts cannot be read opens as the note is, and says so", async () => {
+	await daily();
+	const slot = await oldest();
+	texts = async () => Response.json({ error: "Not now." }, { status: 500 });
+	await f.page.click(slot.querySelector(".note-open"));
+	await until(() => slot.querySelector(".note-paper") !== null, "open");
+	expect(slot.querySelector(".note-paper")?.textContent).toContain("Day 10");
+	expect((await f.shown(".toast")).textContent).toContain("Not now.");
 });
 
 // ── What it does ──
