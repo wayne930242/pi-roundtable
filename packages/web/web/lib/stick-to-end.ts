@@ -32,13 +32,10 @@ export function useStickToEnd(scroller: RefObject<HTMLDivElement | null>) {
 	const stuck = useRef(true);
 	const height = useRef(0);
 	const top = useRef(0);
-	/** The person has moved the view, by any way of scrolling. */
-	const moved = useRef(false);
 	const [away, setAway] = useState(false);
 
 	/** The person moved toward the start: stop following the end, whatever the distance. */
 	const leave = useCallback(() => {
-		moved.current = true;
 		const element = scroller.current;
 		if (!element || !stuck.current) return;
 		stuck.current = false;
@@ -88,7 +85,6 @@ export function useStickToEnd(scroller: RefObject<HTMLDivElement | null>) {
 		}
 		// A compensation for a moved row is not a scroll back toward the end.
 		if (element.scrollTop === previous) return;
-		moved.current = true;
 		const left = distance(element);
 		if (element.scrollTop < previous) stuck.current = left <= AT_END;
 		else if (left < CATCH) stuck.current = true;
@@ -150,5 +146,5 @@ export function useStickToEnd(scroller: RefObject<HTMLDivElement | null>) {
 		[scroller],
 	);
 
-	return { away, onScroll, onGrow, toEnd, adjust, restore, moved };
+	return { away, onScroll, onGrow, toEnd, adjust, restore };
 }
