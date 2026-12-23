@@ -256,21 +256,22 @@ export function turnText(
 
 	// The rows that go, and those that come.
 	const used = new Set<number>();
-	const reads = (at: number, to: number, moved = false) =>
-		(his.fresh.has(at) || (moved && items[at]?.loose === true)) &&
+	const reads = (at: number, to: number) =>
+		his.fresh.has(at) &&
 		!used.has(at) &&
 		is.rows[at]?.line === will.rows[to]?.line;
+	const back = fit(linesOf(will), linesOf(is)).fates;
 	/** The rows he put in again himself: in their place, or all of them together elsewhere. */
 	const again = ({ from, to, old, made }: Run, gone: boolean) => {
-		// Where the knight's row is gone, one that reads as before is no other row that was moved there.
-		const instead = gone && old.length > 0;
 		const kept = ({ how }: Fate) => how === "kept";
 		let at = (his.fates.slice(0, from).findLast(kept)?.at ?? -1) + 1;
 		const end = his.fates.slice(to).find(kept)?.at ?? is.rows.length;
 		const here = made.map((one) => {
-			const found = span(at, end).find((row) => reads(row, one, instead));
+			const found = span(at, end).find((row) => reads(row, one));
 			if (found !== undefined) at = found + 1;
-			return found;
+			// With the knight's row gone, one that stands as it did in the goal is not another moved there.
+			const instead = gone && old.length > 0 && back[one]?.how === "kept";
+			return found ?? (instead ? back[one]?.at : undefined);
 		});
 		const bare = made.every((one) => BARE.test(will.rows[one]?.raw ?? ""));
 		if (!gone || bare || !here.includes(undefined)) return here;
@@ -293,9 +294,9 @@ export function turnText(
 	for (const run of its.runs.flatMap(alone)) {
 		const { old, made } = run;
 		const out = old.flatMap((at) => standing(at) ?? []);
-		const back = again(run, !out.length);
+		const there = again(run, !out.length);
 		const kept = made.length
-			? out.length === old.length || !back.includes(undefined)
+			? out.length === old.length || !there.includes(undefined)
 			: !old.some((at) => /reworded|lost/.test(his.fates[at]?.how ?? ""));
 		if (!kept) {
 			refused = true;
@@ -304,13 +305,13 @@ export function turnText(
 		}
 		const [first] = out;
 		for (const [n, to] of made.entries()) {
-			const found = back[n];
-			const there = found === undefined ? undefined : items[found];
+			const found = there[n];
+			const mine = found === undefined ? undefined : items[found];
 			if (found !== undefined) used.add(found);
 			const raw = will.rows[to]?.raw ?? "";
-			if (there) {
-				there.goal ??= to;
-				placed[to] = there;
+			if (mine) {
+				mine.goal ??= to;
+				placed[to] = mine;
 			} else if (first) {
 				// One for one, it also has the place of the other among the blank lines.
 				const { now, base, loose } = first;
@@ -323,7 +324,7 @@ export function turnText(
 		// Once his words are there again, a row that reads the same as one that is gone is not the knight's.
 		const others = (line: string | undefined) =>
 			made.length > 0 &&
-			!back.includes(undefined) &&
+			!there.includes(undefined) &&
 			lines.some((one, at) => one === line && !standing(at));
 		for (const item of out)
 			if (!others(lines[item.base ?? -1])) list.splice(list.indexOf(item), 1);
