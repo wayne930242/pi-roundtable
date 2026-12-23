@@ -267,6 +267,14 @@ test("a page opened later finds words that are back already, and an undo of a ti
 	expect(await undo(book, [act])).toEqual({ kind: "done" });
 	expect(body(book)).toBe("One\nTwo\nmine");
 
+	// Not when the knight's line only stands beside one the person changed.
+	const near = await open("One\nTwo");
+	const added = server.knight("edit", N, { body: "One\nadded\nTwo" });
+	server.change(N, { body: "One\nadded\nTwo, later" });
+	await read(near);
+	expect(await undo(near, [added])).toEqual({ kind: "done" });
+	expect(body(near)).toBe("One\nTwo, later");
+
 	const list = await open("- [ ] Tea");
 	const tick = server.knight("edit", N, { body: "- [x] Tea" });
 	await read(list);
