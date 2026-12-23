@@ -17,7 +17,7 @@ import type {
  */
 export type Act = Pick<
 	PocketAct,
-	"id" | "agent" | "cause" | "caller" | "place"
+	"id" | "agent" | "cause" | "caller" | "place" | "surface" | "turnId"
 >;
 
 /** What an act did to its note. */
@@ -35,15 +35,20 @@ interface Settled {
 
 const WORDS = ["title", "body", "color", "pinned"] as const;
 
-/** An act as its row has it: `reply` says nothing before the turn has ended. */
+/** An act as its row has it: what may be absent is null, and `reply` says nothing before the turn has ended. */
 type ActRow<Kind extends PocketAct = PocketAct> = Kind & {
 	ended: boolean;
 	reply: number | null;
 };
 
 function actOf<Kind extends PocketAct>(row: ActRow<Kind>) {
-	const { ended, reply, ...act } = row;
-	return ended ? { ...act, reply } : act;
+	const { ended, reply, surface, turnId, ...act } = row;
+	return {
+		...act,
+		...(surface && { surface }),
+		...(turnId && { turnId }),
+		...(ended && { reply }),
+	};
 }
 
 /** What `next` changes of a note: those fields only, as they were and as they become. */
@@ -60,15 +65,15 @@ export function changeOf(old: PocketWords, next: Fields) {
 export async function recordAct(
 	tx: TransactionSQL,
 	{ team, owner }: Scope,
-	{ id, agent, cause = null, caller, place }: Act,
+	{ id, agent, cause = null, caller, place, surface = null, turnId = null }: Act,
 	deed: Deed,
 ) {
 	const { note, kind, fromVersion, toVersion } = deed;
 	const json = (side: "before" | "after") =>
 		deed.kind === "edit" ? JSON.stringify(deed[side]) : null;
 	await tx`INSERT INTO web_pocket_acts
-		(team_id, owner_id, id, note_id, kind, agent, cause, caller, place, from_version, to_version, before, after)
-		VALUES (${team},${owner},${id},${note},${kind},${agent},${cause},${caller},${place},${fromVersion},${toVersion},
+		(team_id, owner_id, id, note_id, kind, agent, cause, caller, place, surface, turn_id, from_version, to_version, before, after)
+		VALUES (${team},${owner},${id},${note},${kind},${agent},${cause},${caller},${place},${surface},${turnId},${fromVersion},${toVersion},
 			${json("before")}::text::jsonb,${json("after")}::text::jsonb)`;
 }
 
@@ -107,7 +112,7 @@ export async function endActs(
 /** An act without a word of its note. Its table is `a`: a bare "at" or "id" in an order would be the text selected here. */
 const columns = (sql: SQL | TransactionSQL) =>
 	sql`a.id::text, note_id::text AS note, kind,
-		ARRAY(SELECT jsonb_object_keys(after) ORDER BY 1) AS fields, agent, cause, caller, place,
+		ARRAY(SELECT jsonb_object_keys(after) ORDER BY 1) AS fields, agent, cause, caller, place, surface, turn_id AS "turnId",
 		to_char(a.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
 		from_version AS "fromVersion", to_version AS "toVersion", settled, ended, reply::float8 AS reply`;
 

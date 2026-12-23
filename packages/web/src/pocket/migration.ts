@@ -80,6 +80,8 @@ export const pocketActsMigration: Migration = {
 			cause text CHECK (cause IN ('schedule','hook','report')), -- what started a turn that no person did
 			caller text, -- its name
 			place text, -- the conversation of the turn, where the web shows it
+			surface text, -- the chat surface of a turn without a place
+			turn_id text, -- the turn's id in the history of a task's conversation
 			at timestamptz NOT NULL DEFAULT clock_timestamp(),
 			from_version integer NOT NULL, to_version integer NOT NULL,
 			before jsonb, after jsonb, -- the fields an edit changed, and only those

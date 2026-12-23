@@ -1,5 +1,6 @@
 import {
 	type PrivateToolTurn,
+	parseChannelKey,
 	SYSTEM_PRINCIPAL,
 	ToolRefusal,
 	type TurnHandle,
@@ -138,7 +139,7 @@ export class TurnBook {
 			agent,
 			cause: cause?.kind ?? null,
 			caller: cause?.name || null,
-			place: this.#placeOf(turn),
+			...this.#whereOf(turn),
 		};
 		try {
 			return await run(opened, {
@@ -159,12 +160,20 @@ export class TurnBook {
 		}
 	}
 
-	/** The conversation the turn runs in, where the web shows it. */
-	#placeOf({ channel }: PrivateToolTurn) {
-		const shown =
-			channel.startsWith(`${this.host.surface}:`) ||
-			taskConversationOf(channel) !== undefined;
-		return shown ? channel : null;
+	/** The conversation the turn runs in, where the web shows it, and else what surface that is on. */
+	#whereOf({
+		channel,
+		handle,
+	}: PrivateToolTurn): Pick<Act, "place" | "surface" | "turnId"> {
+		if (taskConversationOf(channel) !== undefined)
+			return {
+				place: channel,
+				...(handle?.turnId && { turnId: handle.turnId }),
+			};
+		const { surface } = parseChannelKey(channel);
+		return surface === this.host.surface
+			? { place: channel }
+			: { place: null, surface };
 	}
 
 	#doing(handle: TurnHandle | undefined, scope: Scope): Doing {
