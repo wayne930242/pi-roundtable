@@ -8,8 +8,9 @@ import { Gate } from "../gate.ts";
 import type { LoginWatch, Visitor } from "../visitors.ts";
 import { viewerOf } from "../web-app.ts";
 
-export const teamOf = ({ agents: { team } }: OwnerAppOptions) =>
-	team.teamId ?? team.guildId;
+export const teamOf = ({
+	agents: { team },
+}: Pick<OwnerAppOptions, "agents">) => team.teamId ?? team.guildId;
 
 /** Pin the original book and login, not just a tier. Gate and login changes veto
  * pending commits and deliveries, including a stale edit's private receipt. */

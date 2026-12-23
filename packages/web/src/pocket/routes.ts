@@ -29,6 +29,8 @@ import { Notebook } from "./notebook.ts";
 import { type Paper, PocketStore } from "./store.ts";
 import { PocketSync } from "./sync.ts";
 import { PocketTasks } from "./tasks.ts";
+import { notebookTools } from "./tools.ts";
+import { TurnBook } from "./turn-book.ts";
 import type { PocketPage, PocketSettled } from "./types.ts";
 
 /** What the app needs of the host to serve the notebook; nothing where it is off. */
@@ -62,6 +64,18 @@ export class PocketApi {
 			this.#beside.reader,
 			this.sync,
 		);
+	}
+
+	/** What knights work in the notebooks with. */
+	tools() {
+		const { host } = this.app;
+		const pages = `${host.origin}${host.mount}/${host.extras.routing === "path" ? "" : "#/"}pocket/`;
+		return notebookTools({
+			notebook: this.notebook,
+			turns: new TurnBook(host, this.notebook),
+			linkOf: (id) => pages + id,
+			logger: host.logger,
+		});
 	}
 
 	stop() {

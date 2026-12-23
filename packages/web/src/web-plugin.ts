@@ -456,7 +456,7 @@ async function build(
 		logger,
 	});
 	return {
-		...(rooms ? { tools: webTools(slots) } : {}),
+		...(rooms ? { tools: webTools(slots, app) } : {}),
 		services: [
 			{
 				name: "web-console",
