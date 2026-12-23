@@ -131,8 +131,7 @@ export function sealPrivateCalls(
 		if (held?.host && soleOwner !== undefined)
 			seals.push({ ...held, soleOwner });
 		// The tool ran, but another extension dropped whose data it read: no one's to read.
-		if (isMarkedPrivate(event.toolName) && !held)
-			seals.push({ sealed: true });
+		if (isMarkedPrivate(event.toolName) && !held) seals.push({ sealed: true });
 		if (seals.length === 0 && !held)
 			return whose === undefined
 				? undefined
