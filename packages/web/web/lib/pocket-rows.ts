@@ -256,17 +256,19 @@ export function turnText(
 
 	// The rows that go, and those that come.
 	const used = new Set<number>();
-	const reads = (at: number, to: number | undefined) =>
-		his.fresh.has(at) &&
+	const reads = (at: number, to: number, moved = false) =>
+		(his.fresh.has(at) || (moved && items[at]?.loose === true)) &&
 		!used.has(at) &&
-		is.rows[at]?.line === will.rows[to ?? -1]?.line;
+		is.rows[at]?.line === will.rows[to]?.line;
 	/** The rows he put in again himself: in their place, or all of them together elsewhere. */
-	const again = ({ from, to, made }: Run, gone: boolean) => {
+	const again = ({ from, to, old, made }: Run, gone: boolean) => {
+		// Where the knight's row is gone, one that reads as before is no other row that was moved there.
+		const instead = gone && old.length > 0;
 		const kept = ({ how }: Fate) => how === "kept";
 		let at = (his.fates.slice(0, from).findLast(kept)?.at ?? -1) + 1;
 		const end = his.fates.slice(to).find(kept)?.at ?? is.rows.length;
 		const here = made.map((one) => {
-			const found = span(at, end).find((row) => reads(row, one));
+			const found = span(at, end).find((row) => reads(row, one, instead));
 			if (found !== undefined) at = found + 1;
 			return found;
 		});
@@ -318,7 +320,13 @@ export function turnText(
 				placed[to] = item;
 			} else waiting.set(to, { raw, goal: to });
 		}
-		for (const item of out) list.splice(list.indexOf(item), 1);
+		// Once his words are there again, a row that reads the same as one that is gone is not the knight's.
+		const others = (line: string | undefined) =>
+			made.length > 0 &&
+			!back.includes(undefined) &&
+			lines.some((one, at) => one === line && !standing(at));
+		for (const item of out)
+			if (!others(lines[item.base ?? -1])) list.splice(list.indexOf(item), 1);
 	}
 	if (refused || torn.size) return { earlier: some(will, torn) };
 
@@ -333,9 +341,14 @@ export function turnText(
 	for (const [to, item] of [...waiting].sort(([a], [b]) => a - b)) {
 		const [above, below] = [beside(to, -1), beside(to, 1)];
 		const at = list.indexOf(item);
+		const next = (step: 1 | -1) => {
+			const there = placed[to + step];
+			return there !== undefined && list[at + step] === there;
+		};
 		const top = above ? list.indexOf(above.item) : -1;
 		const bottom = below ? list.indexOf(below.item) : list.length;
 		placed[to] = item;
+		if (at >= 0 && (next(-1) || next(1))) continue;
 		if (at > top && at < bottom) continue;
 		if (at >= 0) list.splice(at, 1);
 		const under = above && !(below && below.far < above.far);
