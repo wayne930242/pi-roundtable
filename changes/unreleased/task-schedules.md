@@ -10,4 +10,6 @@ Cancelling, pausing or changing a recurring schedule now also stops a run of it 
 
 The schedules pane names a task's schedule by the task's title and its agent and links its conversation, and the task's page shows the task's schedules with the next run, on a phone as a row of its task menu. The schedule of a finished or reassigned task stays listed there, so you can cancel it. An approval card that saves a precheck script for a task names the task and its agent, and Discord's schedule list says `a task conversation`; neither shows the channel key.
 
+A task conversation shows a due schedule by its title and task, and a delegated report by its title, with the full text the agent received one tap away.
+
 For plugins: `taskConversationOf` returns the conversation ID of a task conversation's channel. `ChannelClaim.backgroundRefusal` may return a promise, and a claim that queues its own background turns sets `queuesBackground: true`.

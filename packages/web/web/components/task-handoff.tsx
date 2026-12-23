@@ -34,7 +34,54 @@ function records(text: string) {
 	return rows;
 }
 
+// What the host writes over a due schedule and a finished delegated task, for the agent alone to
+// follow (`scheduledTurnText`, `delegatedTurnText`). A failed one matches neither and stays as it is.
+const scheduled =
+	/^## Scheduled task #\d+: ([^\n]+)\n[^\n]+ Nobody wrote a new message: carry out the task below [^\n]+\n\n(\S[\s\S]*)$/;
+const reported =
+	/^## Delegated task #\d+: ([^\n]+)\n(?:Its task and report are in [^\n]+\n)?[^\n]+ has reported back\. Nobody wrote a new message: [^\n]+\n\n### Task\n[\s\S]*$/;
+
+function Envelope({
+	kind,
+	title,
+	body,
+	text,
+}: {
+	kind: string;
+	title: string | undefined;
+	body?: string;
+	text: string;
+}) {
+	return (
+		<div className="work-text">
+			<div className="hook-record">
+				{kind} · <bdi>{title}</bdi>
+			</div>
+			{body}
+			<details>
+				<summary>{t("Show original handoff")}</summary>
+				<pre className="branch-raw">{text}</pre>
+			</details>
+		</div>
+	);
+}
+
 export function TaskHandoff({ text }: { text: string }) {
+	const due = scheduled.exec(text);
+	if (due)
+		return (
+			<Envelope
+				kind={t("Scheduled run")}
+				title={due[1]}
+				body={due[2]}
+				text={text}
+			/>
+		);
+	const report = reported.exec(text);
+	if (report)
+		return (
+			<Envelope kind={t("Delegated report")} title={report[1]} text={text} />
+		);
 	const entries = records(text);
 	if (!entries) return <div className="work-text">{text}</div>;
 	return (
