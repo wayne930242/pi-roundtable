@@ -1,7 +1,9 @@
-import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { SQL } from "bun";
 import type { ChannelKey } from "../domain/sessions.ts";
+import { HostStoppingError } from "../kernel/errors.ts";
 import type { ScheduleChange } from "../modules/schedules/schedule-store.ts";
+import type { ChannelQueue } from "../routing/channel-queue.ts";
 import { describeDb, requireDatabase } from "../testing/database.ts";
 import {
 	must,
@@ -156,4 +158,62 @@ describeDb("a run that waits for another process", () => {
 			await pool.close();
 		}
 	});
+});
+
+describeDb("a run refused after its task shows it as running", () => {
+	const PAUSED = "skipped: it was paused while this run waited";
+	const REFUSALS: [
+		string,
+		string | undefined,
+		"stopped" | "blocked",
+		Withdraw,
+	][] = [
+		["its schedule is paused", PAUSED, "stopped", change({ paused: true })],
+		[
+			"its schedule is cancelled",
+			undefined,
+			"stopped",
+			(h, channel, id) => h.schedules.remove(id, channel),
+		],
+		[
+			"the host stops",
+			`skipped: ${new HostStoppingError().message}`,
+			"stopped",
+			(h) => (h.queue as ChannelQueue).close(),
+		],
+		[
+			"the check itself fails",
+			"failed: the turn could not start (no database)",
+			"blocked",
+			() => {
+				throw new Error("no database");
+			},
+		],
+	];
+	for (const [name, status, left, refuse] of REFUSALS)
+		test(`leaves the task ${left} when ${name}`, async () => {
+			const h = await boot();
+			const { id, channel } = await h.begin();
+			const { id: schedule } = await h.store(channel);
+			const card = async () =>
+				must((await h.book.statusCards()).find((c) => c.conversationId === id))
+					.status;
+			const before = h.runtime.turns.length;
+			const read = h.schedules.get.bind(h.schedules);
+			let seen = 0;
+			// The last look before the dispatch comes after the task's card was published.
+			const get = spyOn(h.schedules, "get").mockImplementation(async (one) => {
+				if ((await card()) === "running") {
+					seen += 1;
+					await refuse(h, channel, schedule);
+				}
+				return read(one);
+			});
+			await h.tick();
+			get.mockRestore();
+			expect(seen).toBeGreaterThan(0);
+			expect(h.runtime.turns).toHaveLength(before);
+			expect(await h.status(schedule)).toBe(status);
+			expect(await card()).toBe(left);
+		});
 });

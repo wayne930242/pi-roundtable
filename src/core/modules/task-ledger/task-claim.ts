@@ -9,6 +9,10 @@ import type {
 import type { TurnResult } from "../../domain/conversation.ts";
 import { IdentityError } from "../../domain/errors.ts";
 import { taskConversationOf } from "../../domain/task-channel.ts";
+import {
+	isTurnNotStarted,
+	TurnNotStartedError,
+} from "../../domain/task-turn-guard.ts";
 import { lockOwner } from "../../identity/owner-lock.ts";
 import type { Speaker } from "../../identity/speakers.ts";
 import { HostStoppingError } from "../../kernel/errors.ts";
@@ -111,7 +115,12 @@ export function taskClaim(
 		const requestId = crypto.randomUUID();
 		const recheck = async () => {
 			if (stopping() || (await gone()) !== undefined)
-				throw new TaskLedgerError("denied");
+				throw new TurnNotStartedError();
+		};
+		// Thrown rather than answered, so that the task's card tells it from a failure.
+		const veto = () => {
+			if (stopping()) throw new TurnNotStartedError();
+			return false;
 		};
 		return open.withSubmission(
 			speaker,
@@ -124,16 +133,11 @@ export function taskClaim(
 				resume: false,
 				requireUnclosed: true,
 				recheck,
-				veto: stopping,
+				veto,
 			},
 			async () => {
 				const conversation = await open(speaker, book, conversationId);
-				return conversation.handoff(
-					errand.message,
-					recheck,
-					stopping,
-					requestId,
-				);
+				return conversation.handoff(errand.message, recheck, veto, requestId);
 			},
 		);
 	}
@@ -176,7 +180,8 @@ export function taskClaim(
 			try {
 				return outcome(await submit(turn.speaker, place, errand, gone));
 			} catch (error) {
-				if (errand.spent)
+				// A veto rolls back the transaction that spent it.
+				if (errand.spent && !isTurnNotStarted(error))
 					return {
 						status: "failed",
 						error: `the turn did not end as it should (${words(error)})`,

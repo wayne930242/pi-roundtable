@@ -1,6 +1,7 @@
 import type { TurnResult } from "../domain/conversation.ts";
 import type { TurnProgress } from "../domain/progress.ts";
 import type { CommitTaskReply } from "../domain/task-history.ts";
+import { isTurnNotStarted } from "../domain/task-turn-guard.ts";
 import { TurnTimeoutError } from "../domain/turn-timeout.ts";
 import type { Logger } from "../kernel/log.ts";
 import type { TaskTurnLease } from "../plugin-api/task-conversation.ts";
@@ -65,7 +66,10 @@ export async function withTaskRunStatus(
 	} catch (error) {
 		closed = true;
 		// A rejected history transaction leaves its lease open unless it was superseded.
-		await lease.finish(++sequence, "blocked", failureOf(error));
+		// A turn taken back before its dispatch did not fail, and leaves nothing to look into.
+		await (isTurnNotStarted(error)
+			? lease.finish(++sequence, "stopped")
+			: lease.finish(++sequence, "blocked", failureOf(error)));
 		throw error;
 	}
 	const ended = failure

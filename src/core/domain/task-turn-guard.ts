@@ -47,6 +47,20 @@ export interface TaskAdmission {
 	veto(): boolean;
 }
 
+/**
+ * Refuses a background turn that its sender took back before it was dispatched: nothing went wrong
+ * and nothing ran. Told by its name, as the host may load another copy of this module.
+ */
+export class TurnNotStartedError extends Error {
+	override name = "TurnNotStartedError";
+	constructor() {
+		super("the turn was taken back before it started");
+	}
+}
+
+export const isTurnNotStarted = (error: unknown): boolean =>
+	error instanceof Error && error.name === "TurnNotStartedError";
+
 export interface TaskTurnGuard {
 	readonly ledger: object;
 	/** A private scheduled opening, not an owner's message or manual handoff. */
