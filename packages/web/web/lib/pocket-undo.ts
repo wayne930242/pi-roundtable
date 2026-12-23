@@ -16,6 +16,7 @@ import {
 	touched,
 	type Words,
 } from "./pocket-merge.ts";
+import type { Paper } from "./pocket-paper.ts";
 import { OutOfReach } from "./pocket-server.ts";
 
 // Taking back what a knight did with a note, and putting it there again. Both are edits of the
@@ -57,16 +58,61 @@ export function changeOf(
 }
 
 type Way = "undo" | "redo";
+type Note = Words & Pick<Paper, "archived">;
+/** What was done here with some acts of a note. */
+interface Done {
+	way: Way;
+	/** What the person had said of each act before. */
+	settled: ReadonlyMap<string, PocketAct["settled"]>;
+	/** The note before it and after it. */
+	was: Note;
+	left: Note;
+}
 /**
  * The acts that were undone or put back here while the server has not kept the person's word on it.
  * The same press again finds it done: by the text alone, a line the person wrote where the knight's
  * was taken away reads like the knight's line written anew.
  */
-const unkept = new WeakMap<PocketBook, Map<string, Way>>();
-function unkeptOf(book: PocketBook): Map<string, Way> {
-	const found = unkept.get(book) ?? new Map<string, Way>();
+const unkept = new WeakMap<PocketBook, Map<string, Done>>();
+function unkeptOf(book: PocketBook): Map<string, Done> {
+	const found = unkept.get(book) ?? new Map<string, Done>();
 	unkept.set(book, found);
 	return found;
+}
+
+function remember(book: PocketBook, note: string, done: Done): void {
+	const all = unkeptOf(book);
+	for (const id of done.settled.keys()) all.set(id, done);
+	const stop = book.subscribe(() => {
+		const held = [...done.settled.keys()].filter((id) => all.get(id) === done);
+		// Of two texts the person may choose the one it was not done in.
+		const torn = book.paper(note)?.state === "clash";
+		if (torn) for (const id of held) all.delete(id);
+		if (torn || !held.length) stop();
+	});
+}
+
+/** Forgets what was done here with acts that the server has another word on by now, such as another page's. */
+export function heard(book: PocketBook, acts: readonly PocketAct[]): void {
+	const all = unkeptOf(book);
+	for (const { id, settled } of acts) {
+		const done = all.get(id);
+		if (done && done.settled.get(id) !== settled) all.delete(id);
+	}
+}
+
+/** Whether what was done stands in the note as it is now: nobody has turned it round again. */
+function stands({ was, left }: Done, now: Note): boolean {
+	const kept = (["title", "color", "pinned", "archived"] as const).every(
+		(field) => was[field] === left[field] || now[field] !== was[field],
+	);
+	const shifts = shiftsOf(was.body, left.body);
+	return (
+		kept &&
+		(was.body === left.body ||
+			now.body === left.body ||
+			(shifts.length > 0 && turned(shifts, now.body, now.body)))
+	);
 }
 
 /** Keeps the person's word on some acts; the acts as they are after it. */
@@ -97,18 +143,21 @@ async function turn(
 	all: readonly PocketAct[],
 	way: Way,
 ): Promise<Outcome> {
-	const done = unkeptOf(book);
-	const acts = all.filter(({ id }) => done.get(id) !== way);
 	const [one] = all;
 	if (!one) return { kind: "done" };
 	const { note } = one;
-	if (!acts.length) {
-		// What was done may still wait here to be sent.
-		book.flush(note);
-		return { kind: "done" };
-	}
-	// A note the knight made goes as a whole, with what was done to it in the same turn.
-	const made = way === "undo" && all.some(({ kind }) => kind === "create");
+	const done = unkeptOf(book);
+	heard(book, all);
+	// Another page may have turned it round since; reading the note also sends what still waits here.
+	if (all.some(({ id }) => done.has(id))) await asked(book.refresh([note]));
+	const here = book.paper(note);
+	const acts = all.filter(({ id }) => {
+		const before = done.get(id);
+		return !(here && before?.way === way && stands(before, here));
+	});
+	if (!acts.length) return { kind: "done" };
+	// A note the knight made goes and comes as a whole, with what was done to it in the same turn.
+	const made = all.some(({ kind }) => kind === "create");
 	const edits = await Promise.all(
 		acts
 			.filter(({ kind }) => kind === "edit" && !made)
@@ -122,13 +171,25 @@ async function turn(
 	let now: Words = paper;
 	for (const { before, after } of way === "undo" ? edits.reverse() : edits) {
 		const [from, to] = way === "undo" ? [after, before] : [before, after];
-		const stands =
-			to?.body !== undefined && isBack(now.body, to.body, from?.body);
-		const body = stands && { body: now.body };
-		const base = { ...wordsOf(now), ...from, ...body };
-		const goal = { ...wordsOf(now), ...to, ...body };
-		const next = mergeTicked(base, now, goal);
-		if (!next) return { kind: "clash", earlier: lost(base, now, goal) };
+		let base = { ...wordsOf(now), ...from };
+		let goal = { ...wordsOf(now), ...to };
+		const { body } = now;
+		const shifts = shiftsOf(base.body, goal.body);
+		const reworded = boxLeft(base.body, goal.body, body);
+		let next = mergeTicked(base, now, goal);
+		if (
+			!next &&
+			isBack(body, goal.body, base.body) &&
+			turned(shifts, body, body)
+		) {
+			base = { ...base, body };
+			goal = { ...goal, body };
+			next = mergeTicked(base, now, goal);
+		}
+		if (!next || !turned(shifts, body, next.body))
+			return { kind: "clash", earlier: lost(base, now, goal) };
+		if (next.body === body && reworded !== undefined)
+			return { kind: "clash", earlier: { body: reworded } };
 		now = next;
 	}
 	const archived = filing(acts, way);
@@ -137,12 +198,51 @@ async function turn(
 	if (archived !== undefined && archived !== paper.archived)
 		if (archived) book.archive(note);
 		else book.restore(note);
-	for (const { id } of acts) done.set(id, way);
+	remember(book, note, {
+		way,
+		settled: new Map(acts.map(({ id, settled }) => [id, settled])),
+		was: { ...wordsOf(paper), archived: paper.archived },
+		left: { ...wordsOf(now), archived: archived ?? paper.archived },
+	});
 	return { kind: "done" };
 }
 
+/** Counts the lines of a text. */
+function counted(text: string): (line: string) => number {
+	const all = new Map<string, number>();
+	for (const line of text.split("\n")) all.set(line, (all.get(line) ?? 0) + 1);
+	return (line) => all.get(line) ?? 0;
+}
+
+/** A line of which one text has `by` more than another, and `to` in all. */
+interface Shift {
+	line: string;
+	by: number;
+	to: number;
+}
+/** The lines that come and go from one text to another, whatever stands in their boxes. */
+function shiftsOf(from: string, to: string): Shift[] {
+	const [a, b] = [unticked(from), unticked(to)];
+	const [was, is] = [counted(a), counted(b)];
+	return [...new Set(`${a}\n${b}`.split("\n"))]
+		.filter((line) => line.trim() && was(line) !== is(line))
+		.map((line) => ({ line, by: is(line) - was(line), to: is(line) }));
+}
+/**
+ * Whether the lines have come and gone in `next`, as far as they had not in `now`. Two changes can be
+ * merged where one of them comes to nothing: a line of the knight's that the person moved stays.
+ */
+function turned(shifts: readonly Shift[], now: string, next: string): boolean {
+	const [was, is] = [counted(unticked(now)), counted(unticked(next))];
+	return shifts.every(({ line, by, to }) =>
+		by < 0
+			? is(line) <= Math.max(was(line) + by, to)
+			: is(line) >= Math.min(was(line) + by, to),
+	);
+}
+
 /** Whether the lines that `from` changed read as `to` has them already, whatever stands beside them. */
-function isBack(now: string, to: string, from = to): boolean {
+function isBack(now: string, to: string, from: string): boolean {
 	const [goal, other] = [unticked(to), unticked(from)];
 	return goal !== other && !touched(goal, unticked(now), other);
 }
@@ -215,6 +315,25 @@ function origins(old: Ticked, next: Ticked): (number | undefined)[] {
 		if (place !== undefined && next.lines[place] === line) from[place] = at;
 	});
 	return from;
+}
+
+/** The line of `to` whose box stands in `now` as `from` has it, on an item the person has reworded. */
+function boxLeft(from: string, to: string, now: string): string | undefined {
+	const [a, b, n] = [ticked(from), ticked(to), ticked(now)];
+	const goal = linesAfter(a.flat, b.flat);
+	const here = linesAfter(a.flat, n.flat);
+	const at = a.lines.findIndex((line, one) => {
+		const i = goal[one] ?? -1;
+		const j = here[one] ?? n.lines.indexOf(line);
+		return (
+			a.marks[one] !== undefined &&
+			b.lines[i] === line &&
+			b.marks[i] !== a.marks[one] &&
+			n.marks[j] === a.marks[one]
+		);
+	});
+	const place = goal[at];
+	return place === undefined ? undefined : to.split("\n")[place];
 }
 
 /**
