@@ -98,7 +98,7 @@ test("a ticked box is no rewrite: undo keeps the ticks on the lines that stay, e
 		body: "- [ ] Milk\n- [ ] Milk\n- [ ] Black ink\n- [ ] Lamp",
 	});
 	server.change(N, {
-		body: "- [ ] Milk\n- [x] Milk\n- [x] Black ink\n- [ ] Lamp",
+		body: "- [ ] Milk\n- [x] Milk\n- [ ] Black ink\n- [ ] Lamp",
 	});
 	await read(book);
 	expect(await undo(book, [act])).toEqual({ kind: "done" });
@@ -249,9 +249,12 @@ test("what was undone while the word on it got lost is not undone again, also wh
 	server.down = true;
 	await expect(settle(book, [act.id], "undone")).rejects.toThrow();
 	server.down = false;
-	// By the text alone this could be the knight's line, written anew.
-	book.edit(N, { body: "One\nmine" });
+	book.edit(N, { body: "One, later" });
 	expect(await undo(book, [act])).toEqual({ kind: "done" });
+	expect(body(book)).toBe("One, later");
+	// This could be the knight's line, written anew.
+	book.edit(N, { body: "One\nmine" });
+	expect(await undo(book, [act])).toEqual({ kind: "clash", earlier: {} });
 	expect(body(book)).toBe("One\nmine");
 	await settle(book, [act.id], "undone");
 
@@ -267,10 +270,10 @@ test("what was undone while the word on it got lost is not undone again, also wh
 test("a page opened later finds words that are back already, and an undo of a tick still takes the tick", async () => {
 	const book = await open("One\nTwo");
 	const act = server.knight("edit", N, { body: "One\n2" });
-	server.change(N, { body: "One\nTwo\nmine" });
+	server.change(N, { body: "One, later\nTwo" });
 	await read(book);
 	expect(await undo(book, [act])).toEqual({ kind: "done" });
-	expect(body(book)).toBe("One\nTwo\nmine");
+	expect(body(book)).toBe("One, later\nTwo");
 
 	// Not when the knight's line only stands beside one the person changed.
 	const near = await open("One\nTwo");
@@ -327,38 +330,33 @@ test("whatever the person changed since the undo, taking it back does the knight
 test("an undo pressed over words that stand again already puts none of them in twice", async () => {
 	const book = await open("A\nB\nC");
 	const act = server.knight("edit", N, { body: "A\nC" });
-	server.change(N, { body: "A2\nB\nC" });
+	server.change(N, { body: "A\nB\nC\nD" });
 	await read(book);
 	expect(await undo(book, [act])).toEqual({ kind: "done" });
-	expect(body(book)).toBe("A2\nB\nC");
+	expect(body(book)).toBe("A\nB\nC\nD");
 
-	const again = await open("A\nC");
-	const put = server.knight("edit", N, { body: "A\nB\nC" });
-	put.settled = "undone";
-	server.change(N, { body: "A2\nB\nC" });
-	await read(again);
-	expect(await redo(again, [put])).toEqual({ kind: "done" });
-	expect(body(again)).toBe("A2\nB\nC");
-
-	// Of two that he took out, one was written on since it stands again.
-	const two = await open("A\nB\nC\nD");
-	const both = server.knight("edit", N, { body: "A\nD" });
-	server.change(N, { body: "A\nB, later\nC\nD" });
-	await read(two);
-	expect(await undo(two, [both])).toEqual({ kind: "done" });
-	expect(body(two)?.split("\n").sort().join("|")).toBe("A|B|B, later|C|D");
+	// Of what the page did itself the word got lost, and the person went on with the line.
+	const lost = await open("A\nB\nC");
+	const out = server.knight("edit", N, { body: "A\nC" });
+	await read(lost);
+	expect(await undo(lost, [out])).toEqual({ kind: "done" });
+	await lose(lost, out);
+	lost.edit(N, { body: "A\nB, later\nC" });
+	expect(await undo(lost, [out])).toEqual({
+		kind: "clash",
+		earlier: { body: "B" },
+	});
+	expect(body(lost)).toBe("A\nB, later\nC");
 });
 
-test("of two items that read the same, undo leaves the one whose box the person ticked", async () => {
+test("of two items that read the same, undo unticks none", async () => {
 	const book = await open("- [ ] Milk");
 	const act = server.knight("edit", N, { body: "- [ ] Milk\n- [ ] Milk" });
 	for (const now of ["- [ ] Milk\n- [x] Milk", "- [x] Milk\n- [ ] Milk"]) {
 		server.change(N, { body: now });
 		await read(book);
-		expect(await undo(book, [act])).toEqual({ kind: "done" });
-		expect(body(book)).toBe("- [x] Milk");
-		await saved(book);
-		await settle(book, [act.id], "undone");
+		expect(await undo(book, [act])).toEqual({ kind: "clash", earlier: {} });
+		expect(body(book)).toBe(now);
 	}
 });
 
