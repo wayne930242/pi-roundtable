@@ -50,7 +50,7 @@ export function useComposing(book: PocketBook, id: string) {
 	useEffect(
 		() => () => {
 			// Another place where the note is open may hold it.
-			if (field.current) book.release(id);
+			book.release(id);
 		},
 		[book, id],
 	);

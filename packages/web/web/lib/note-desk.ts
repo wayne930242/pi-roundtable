@@ -141,7 +141,6 @@ export class NoteDesk {
 			const now = store.getState().connects;
 			if (now === connects) return;
 			connects = now;
-			this.#read();
 		});
 		if (this.#due) this.#read();
 		return () => {
@@ -201,7 +200,7 @@ export class NoteDesk {
 				return;
 			}
 			if (!this.#open) return;
-			if (settles !== this.#settles) {
+			if (settles < 0) {
 				this.#due = true;
 				continue;
 			}
@@ -233,7 +232,7 @@ export class NoteDesk {
 			return old.now;
 		this.#wanted = { notes: [], changes: [] };
 		this.#papers = new Map();
-		const turns = noteSets([...this.#acts.values()], talk, this.editing?.held)
+		const turns = noteSets([...this.#acts.values()], talk)
 			.filter((turn) => this.#ready(turn))
 			.map((turn) => ({
 				...turn,

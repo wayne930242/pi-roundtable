@@ -104,7 +104,7 @@ export function NoteCard(props: CardProps) {
 			data-note={deed.note}
 			ref={slot}
 			onKeyDown={(event: KeyboardEvent) => {
-				if (event.key !== "Escape" || composingKey(event.nativeEvent)) return;
+				if (event.key !== "Esc" || composingKey(event.nativeEvent)) return;
 				if (!writing && !open) return;
 				event.stopPropagation();
 				if (writing) desk.done(".note-pen");
