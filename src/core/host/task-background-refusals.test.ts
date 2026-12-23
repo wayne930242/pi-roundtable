@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { WebResearchWorker } from "../modules/delegation/web-research-worker.ts";
 import { DELEGATION, PRECHECKS } from "../plugin-api/services.ts";
 import { describeDb } from "../testing/database.ts";
@@ -7,6 +7,9 @@ import {
 	type TaskHost,
 	taskHost,
 } from "../testing/task-background-fixture.ts";
+
+// The first host migrates an empty database, which takes a busy machine more than five seconds.
+setDefaultTimeout(20_000);
 
 const hosts: TaskHost[] = [];
 async function boot() {

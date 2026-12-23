@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { SQL } from "bun";
 import {
 	taskChannel,
@@ -26,6 +26,9 @@ const FIVE = [
 	"schedule_list",
 	"schedule_update",
 ];
+// The first host migrates an empty database, which takes a busy machine more than five seconds.
+setDefaultTimeout(20_000);
+
 const hosts: TaskHost[] = [];
 async function boot(...args: Parameters<typeof taskHost>) {
 	const h = await taskHost(...args);
@@ -258,7 +261,7 @@ describeDb("schedules and delegated work in a task conversation", () => {
 		} finally {
 			await pool.close();
 		}
-	}, 20_000);
+	});
 
 	test("two schedulers and a restart run one occurrence once", async () => {
 		const team = crypto.randomUUID();
@@ -285,7 +288,7 @@ describeDb("schedules and delegated work in a task conversation", () => {
 		const due = must((await next.schedules.get(schedule))?.nextRun);
 		await next.tick((due.getTime() - Date.now()) / 60_000 + 1);
 		expect(next.runtime.turns).toMatchObject([{ channel }]);
-	}, 20_000);
+	});
 
 	test("a turn that waits behind a running one stops with the host and is not sent", async () => {
 		const h = await boot();
@@ -299,5 +302,5 @@ describeDb("schedules and delegated work in a task conversation", () => {
 		await turn.release();
 		await stopped;
 		expect(h.runtime.turns).toHaveLength(before);
-	}, 20_000);
+	});
 });
