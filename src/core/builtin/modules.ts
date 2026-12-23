@@ -12,6 +12,8 @@ import {
 } from "../domain/errors.ts";
 import type { ModelRef, ThinkingLevel } from "../domain/models.ts";
 import type { SessionContext } from "../domain/sessions.ts";
+import { type TaskWorkUse, taskPlaces } from "../domain/task-background.ts";
+import { isTaskChannel } from "../domain/task-channel.ts";
 import { messages } from "../i18n/index.ts";
 import { legacyPrincipalsOf } from "../identity/identity-view.ts";
 import type { OwnerIdentity } from "../identity/owner-identity.ts";
@@ -52,10 +54,14 @@ import {
 	type PerPrincipalLimits,
 	personalTarget,
 } from "../shared/personal-target.ts";
-import { SCHEDULE_TOOLS } from "../shared/schedule-tools.ts";
+import {
+	SCHEDULE_TOOLS,
+	type ScheduleToolName,
+} from "../shared/schedule-tools.ts";
 import { DISCORD } from "./discord.ts";
 import { fixed } from "./session-tool.ts";
 import { TASK_LEDGER } from "./task-ledger.ts";
+import { offeredInTask, taskRunChannel } from "./task-offers.ts";
 
 export interface ModulesOptions {
 	managedSaves?: true;
@@ -100,12 +106,19 @@ const MODULE_TIERS: Readonly<Record<string, Tier>> = {
 	get_search_content: "member",
 };
 
+const SCHEDULE_USES: Readonly<Record<ScheduleToolName, TaskWorkUse>> = {
+	schedule_create: "start",
+	schedule_list: "read",
+	schedule_update: "change",
+	schedule_cancel: "change",
+};
+
 /**
  * The modules: notifications, schedules, and delegated tasks, each a session tool, and the turns
  * nobody wrote. The delegator's running jobs join the shutdown drain. `notify` sends through the
  * plugins' direct channels, so with none there is no notify. A conversation no chat surface carries
  * schedules and delegates only when recorded private, into its creator's reachable,
- * background-capable direct channel. It
+ * background-capable direct channel, or when it is a task's, into itself. It
  * contributes `PERSONAL_TARGET`, with the per-person limits given, whose turns the schedules and
  * delegated reports are, and a session whose conversation's claim takes no background turns gets
  * neither tool.
@@ -144,28 +157,48 @@ export function modulesPlugin(options: ModulesOptions): RoundtablePlugin {
 			// All of an agent's conversations, for its own schedules; asked when a tool runs.
 			const ownConversations = (agent: string) =>
 				services.get(AGENTS).team.roomsOf(agent);
+			// The ledger's plugin sets up later, and a host can go without it.
+			const places = () => taskPlaces(services.find(TASK_LEDGER));
 			// A conversation no chat surface carries keeps its runs in the creator's direct messages, where
 			// a claim must take them; anyone's elsewhere would run in a conversation that is not theirs.
 			// The delivery router picks those messages with the conversation as the origin.
+			// A task conversation keeps its own, as long as the ledger says so when the tool runs.
 			const channelFor = (
 				channel: ChannelKey,
 				principalId: string,
+				use: TaskWorkUse,
 				refused: (message: string) => Error,
 			) =>
-				runChannelFor(
-					{
-						surfaces,
-						directChannels,
-						takesBackground: (key) => conversations.takesBackground(key),
-					},
+				isTaskChannel(channel)
+					? taskRunChannel(places(), channel, principalId, use, refused)
+					: runChannelFor(
+							{
+								surfaces,
+								directChannels,
+								takesBackground: (key) => conversations.takesBackground(key),
+							},
+							channel,
+							principalId,
+							refused,
+						);
+			const scheduleChannelFor = (
+				channel: ChannelKey,
+				principalId: string,
+				tool: ScheduleToolName,
+			) =>
+				channelFor(
 					channel,
 					principalId,
-					refused,
+					SCHEDULE_USES[tool],
+					(m) => new ScheduleError(m),
 				);
-			const scheduleChannelFor = (channel: ChannelKey, principalId: string) =>
-				channelFor(channel, principalId, (m) => new ScheduleError(m));
 			const delegateChannelFor = (channel: ChannelKey, principalId: string) =>
-				channelFor(channel, principalId, (m) => new DelegationError(m));
+				channelFor(
+					channel,
+					principalId,
+					"start",
+					(m) => new DelegationError(m),
+				);
 			const identity = services.find(IDENTITY);
 			const background = new ConversationBackgroundTurns({
 				conversations,
@@ -203,6 +236,12 @@ export function modulesPlugin(options: ModulesOptions): RoundtablePlugin {
 				extension: () => ExtensionFactory,
 			): ExtensionFactory | null => {
 				const home = session.homeChannel;
+				if (isTaskChannel(home))
+					return offeredInTask(
+						{ places, conversations, logger },
+						session,
+						extension,
+					);
 				if (surfaces.of(home))
 					return conversations.takesBackground(home) ? extension() : null;
 				if (directChannels.providers().length === 0) return null;
@@ -415,9 +454,11 @@ export function schedulerPlugin(managedFirings?: true): RoundtablePlugin {
 				...(prechecks ? { prechecks } : {}),
 				holds: () => sessions().holds,
 				draining: () => queue.closed,
-				// The bot's own message: the surface drops it, so it starts no turn.
-				notify: (schedule, note) =>
-					surfaces.sendReply(schedule.channel, {
+				// The bot's own message: the surface drops it, so it starts no turn. A task conversation
+				// has no surface to post on: its note stays in the schedule's status.
+				notify: async (schedule, note) => {
+					if (isTaskChannel(schedule.channel)) return;
+					await surfaces.sendReply(schedule.channel, {
 						chunks: [
 							messages().schedulePrecheckNote(
 								schedule.id,
@@ -425,7 +466,8 @@ export function schedulerPlugin(managedFirings?: true): RoundtablePlugin {
 								note,
 							),
 						],
-					}),
+					});
+				},
 				logger,
 			});
 			// Without Discord there are no schedule commands; the scheduler still fires.

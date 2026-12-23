@@ -1,4 +1,6 @@
 import type { SQL, TransactionSQL } from "bun";
+import type { QueuePort } from "../../contract/channels.ts";
+import { bindTaskPlaces } from "../../domain/task-background.ts";
 import { bindTaskHistory } from "../../domain/task-history.ts";
 import {
 	bindTaskTurnGuard,
@@ -18,6 +20,7 @@ import {
 	type LedgerHost,
 } from "./access.ts";
 import { reconcileApprovals } from "./approval-status.ts";
+import type { Arrival } from "./arrivals.ts";
 import { campaignAccess } from "./campaign-access.ts";
 import { closingOperations } from "./campaign-closings.ts";
 import { type CampaignView, campaignReader } from "./campaign-context.ts";
@@ -40,7 +43,6 @@ import { archiveSweep } from "./heartbeat.ts";
 import { history, historyFile } from "./history-reads.ts";
 import { historyWriter } from "./history-writes.ts";
 import { taskInbox } from "./inbox.ts";
-import type { Delivery } from "./inbox-delivery.ts";
 import { type OwnerWebhookView, ownerWebhooks } from "./inbox-hooks.ts";
 import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
 import type { TaskLedger } from "./ledger-port.ts";
@@ -61,6 +63,8 @@ import { standingOperations } from "./standing-requests.ts";
 import { standingRows } from "./standing-rows.ts";
 import type { CardEvent } from "./status-flow.ts";
 import { project, projectAvailability, statusCards } from "./status-store.ts";
+import { taskClaim } from "./task-claim.ts";
+import { ledgerPlaces } from "./task-places.ts";
 import { ownerBoard, todoAccess } from "./todo-access.ts";
 import { boardAssignments } from "./todo-assignments.ts";
 import { todoDispatch } from "./todo-dispatch.ts";
@@ -85,7 +89,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 	const publish = (book: Book) =>
 		Promise.allSettled([...listeners].map((notify) => notify(book)));
 	const recovery = runnerRecovery(sql, host, publish);
-	const unattended = (speaker: Speaker, source: Opening | Delivery) =>
+	const unattended = (speaker: Speaker, source: Opening | Arrival) =>
 		view(bindActor(host, speaker), speaker.id, speaker, source);
 	const inbox = taskInbox(sql, host, publish, recovery.start, unattended);
 	async function availability(tx: TransactionSQL, team: string, name: string) {
@@ -98,11 +102,11 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		authorize: ReturnType<typeof bindActor>,
 		speakerId: string | undefined,
 		owner?: Speaker & { identity?: IdentityRef },
-		source?: Opening | Delivery,
+		source?: Opening | Arrival,
 		campaignOnly?: Pick<ToolTurn, "signal">,
 		turn?: Parameters<TaskLedger["forTurn"]>[0],
 	): CampaignView & OwnerWebhookView {
-		const delivery = source && "ordinals" in source ? source : undefined;
+		const arrival = source && "message" in source ? source : undefined;
 		const opening = source && "lease" in source ? source : undefined;
 		const itemTurn = turn && dispatch.bind(turn);
 		const identity = owner?.identity;
@@ -419,7 +423,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		};
 		bindTaskHistory(
 			scoped,
-			historyWriter(host, write, leases, opening, identity, delivery),
+			historyWriter(host, write, leases, opening, identity, arrival),
 		);
 		bindTaskTurnGuard(
 			scoped,
@@ -433,7 +437,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				inbox.main,
 				identity,
 				opening,
-				delivery,
+				arrival,
 			),
 		);
 		return scoped;
@@ -460,6 +464,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				turn,
 			),
 	};
+	bindTaskPlaces(ledger, ledgerPlaces(sql, host));
 	if (host.campaigns)
 		bindStandingSchedules(ledger, standingDispatch(sql, host, unattended));
 	// Campaign tools require a live campaign for ordinary task reads and progress too.
@@ -484,6 +489,8 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		itemChannel: dispatch.itemChannel,
 		availability,
 		inbox: inbox.service,
+		background: (queue: Pick<QueuePort, "closed">) =>
+			taskClaim(sql, host, queue, unattended, recovery.start),
 		recover: recovery.start,
 		sweep: archiveSweep(sql, host, publish),
 	};

@@ -13,6 +13,7 @@ import {
 	textToolsExtension,
 } from "../../runtime/text-tools.ts";
 import {
+	type ScheduleToolName,
 	type ScheduleToolSpec,
 	scheduleToolSpecs,
 } from "../../shared/schedule-tools.ts";
@@ -27,7 +28,12 @@ export interface OwnerSchedules {
 	 * surface carries, where a run could not be posted, the asker's direct messages; asked with the
 	 * asker's principal, and throws ScheduleError when their runs could go nowhere.
 	 */
-	channelFor: (channel: ChannelKey, principalId: string) => Promise<ChannelKey>;
+	channelFor: (
+		channel: ChannelKey,
+		principalId: string,
+		/** The tool that asks: a task conversation can let schedules be read and take no new one. */
+		tool: ScheduleToolName,
+	) => Promise<ChannelKey>;
 	/** The host's prechecks a schedule may name, and the runner of scripts it may carry; without them, none can be attached. */
 	prechecks?: Pick<PrecheckRegistry, "get" | "list"> &
 		Partial<Pick<PrecheckRegistry, "scriptRunner">>;
@@ -122,6 +128,7 @@ export function schedulesExtension(
 						: undefined;
 				const context = await scheduleContext(
 					schedules,
+					spec.name,
 					channel,
 					author,
 					conversations,

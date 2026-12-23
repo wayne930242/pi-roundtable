@@ -15,6 +15,13 @@ export function taskChannel(conversationId: string): ChannelKey {
 	return `${PREFIX}${conversationId}`;
 }
 
+/** The conversation of a key `taskChannel` made; a helper's, a to-do's or a room's has none. */
+export function taskConversationOf(channel: ChannelKey): string | undefined {
+	if (!channel.startsWith(PREFIX)) return undefined;
+	const id = channel.slice(PREFIX.length);
+	return UUID.test(id) ? id : undefined;
+}
+
 export function taskHelperChannel(): ChannelKey {
 	return `${HELPER_PREFIX}${crypto.randomUUID()}`;
 }

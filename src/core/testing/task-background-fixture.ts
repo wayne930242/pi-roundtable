@@ -64,28 +64,34 @@ export async function taskHost(
 		return { task, id, channel, scope };
 	}
 
-	/** What a tool call of the running turn answers, as its session registered the tool. */
-	async function call(
-		request: Parameters<typeof runtime.runTurn>[0],
-		name: string,
-		args: Record<string, unknown>,
-	) {
+	type Request = Omit<Parameters<typeof runtime.runTurn>[0], "selection">;
+
+	/** The tools a session of the running turn registers now, to call later. */
+	async function session(request: Request) {
 		const { agent, speaker, provenance, byMessage } = request;
-		const session = {
+		const context = {
 			...host.sessionContext(agent),
 			speaker: () => speaker,
 			provenance: () => provenance,
 			byMessage: () => byMessage === true,
 		};
-		const tools = [];
+		const tools: Awaited<ReturnType<typeof registeredTools>> = [];
 		for (const extension of sessionExtensions(
 			host.context.sessions().plan,
-			session,
+			context,
 			CORE,
 		))
 			tools.push(...(await registeredTools(extension.factory)));
-		return (await callRegisteredTool(toolNamed(tools, name), args, false)).text;
+		return async (name: string, args: Record<string, unknown> = {}) =>
+			(await callRegisteredTool(toolNamed(tools, name), args, false)).text;
 	}
+
+	/** What a tool call of the running turn answers, as its session registered the tool. */
+	const call = async (
+		request: Request,
+		name: string,
+		args: Record<string, unknown>,
+	) => (await session(request))(name, args);
 
 	/** Calls a tool in one turn that the owner's message starts in the conversation. */
 	async function during(
@@ -146,6 +152,25 @@ export async function taskHost(
 		}
 	}
 
+	/** Keeps a turn the owner starts there running until `release`. */
+	async function occupy(id: string) {
+		const started = Promise.withResolvers<void>();
+		const gate = Promise.withResolvers<void>();
+		runtime.during = async () => {
+			runtime.during = undefined;
+			started.resolve();
+			await gate.promise;
+		};
+		const answer = (await h.open(id)).run("take your time");
+		await started.promise;
+		return {
+			async release() {
+				gate.resolve();
+				return answer;
+			},
+		};
+	}
+
 	const status = async (id: number) => (await schedules.get(id))?.lastStatus;
 	const history = async (id: string) =>
 		must(await book.history(id)).messages.map(({ role, text }) => ({
@@ -157,8 +182,10 @@ export async function taskHost(
 		clock: must(clock),
 		schedules,
 		begin,
+		session,
 		call,
 		during,
+		occupy,
 		store,
 		tick,
 		fire,

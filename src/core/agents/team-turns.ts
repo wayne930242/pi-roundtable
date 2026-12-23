@@ -193,11 +193,13 @@ export class TeamTurns {
 			confirmed,
 			taskFiles,
 			unattended,
+			timeLimitMs,
 			approvalOrigin,
 		}: {
 			confirmed: PendingConfirmation | undefined;
 			taskFiles: boolean;
 			unattended?: boolean;
+			timeLimitMs?: number;
 			approvalOrigin?: ManagedOrigin;
 		},
 		taskProgress?: TurnExtra["taskProgress"],
@@ -219,6 +221,7 @@ export class TeamTurns {
 				approval: approvalOrigin && { kind: "task", origin: approvalOrigin },
 				taskProgress,
 				unattended,
+				timeLimitMs,
 				...(!chain.provenance && { byMessage: true, confirmed }),
 			},
 		);

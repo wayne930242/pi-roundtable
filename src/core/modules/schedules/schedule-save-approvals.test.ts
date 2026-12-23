@@ -99,7 +99,7 @@ async function setup(update = false, code = script) {
 						...schedules,
 						channelFor: async (c, id) => {
 							if (state.delayed) await state.run();
-							return schedules.channelFor(c, id);
+							return schedules.channelFor(c, id, name);
 						},
 					},
 					ctx.homeChannel,

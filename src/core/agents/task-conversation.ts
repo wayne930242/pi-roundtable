@@ -219,6 +219,7 @@ export async function openTaskConversation(
 													: undefined,
 											taskFiles: finish !== undefined,
 											unattended: binding.guard?.unattended,
+											timeLimitMs: binding.guard?.timeLimitMs,
 											approvalOrigin: turn.origin,
 										},
 										progress,

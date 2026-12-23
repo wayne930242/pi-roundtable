@@ -98,7 +98,7 @@ export async function checkBackground(
 		return {
 			skipped: "no matching conversation handles scheduled approvals here",
 		};
-	const refusal = claim?.backgroundRefusal?.({
+	const refusal = await claim?.backgroundRefusal?.({
 		...checkedTurn(turn, runs.speaker),
 		...(approval !== undefined && { approval }),
 	});

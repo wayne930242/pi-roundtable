@@ -82,6 +82,20 @@ export async function occupied(tx: TransactionSQL, target: Target) {
 	return false;
 }
 
+/** The caller holds the task lock. Whether another process's turn has the task, or one from a host
+ * that records no main. This process's own turns are waited for in its queue instead. */
+export async function occupiedElsewhere(tx: TransactionSQL, target: Target) {
+	const { team, owner, taskId } = target;
+	const [main] = await tx`SELECT lease FROM ledger_task_mains
+		WHERE team_id=${team} AND owner_id=${owner} AND task_id=${taskId}`;
+	if (main && local.has(main.lease)) return false;
+	if (main && (await occupied(tx, target))) return true;
+	const [running] =
+		await tx`SELECT 1 FROM ledger_events e JOIN ledger_status_cards c USING(conversation_id)
+		WHERE e.team_id=${team} AND e.owner_id=${owner} AND e.task_id=${taskId} AND c.lease IS NOT NULL LIMIT 1`;
+	return !!running;
+}
+
 export function mainTurn(sql: SQL, wake: (target: Target) => void) {
 	return function bind(target: Target, lease: string, inbox: boolean) {
 		const { team, owner, taskId } = target;

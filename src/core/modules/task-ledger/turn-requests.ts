@@ -9,6 +9,12 @@ import type { IdentityRef } from "../../identity/principal-types.ts";
 import { type Actor, type LedgerHost, requiresReassignment } from "./access.ts";
 import { startOrigin } from "./approval-origins.ts";
 import {
+	type Arrival,
+	checkArrival,
+	isErrand,
+	stopArrival,
+} from "./arrivals.ts";
+import {
 	admitCampaign,
 	checkCampaignRequest,
 	checkPreparedLink,
@@ -20,8 +26,7 @@ import {
 	type Opening,
 	protectRequest,
 } from "./draft-admission.ts";
-import { appendDelivery } from "./history-writes.ts";
-import { checkDelivery, type Delivery } from "./inbox-delivery.ts";
+import { appendArrival } from "./history-writes.ts";
 import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
 import type { mainTurn } from "./main-turn.ts";
 import { type LiveLink, managerSession } from "./reads.ts";
@@ -122,12 +127,13 @@ export function turnGuard(
 	main: ReturnType<typeof mainTurn>,
 	identity?: IdentityRef,
 	opening?: Opening,
-	delivery?: Delivery,
+	arrival?: Arrival,
 ): TaskTurnGuard {
 	return {
 		ledger,
 		identity,
-		unattended: !!opening?.scheduled || !!delivery,
+		unattended: !!opening?.scheduled || !!arrival,
+		timeLimitMs: isErrand(arrival) ? arrival.timeLimitMs : undefined,
 		async reserve(principal, taskId, id, requestId, admission) {
 			const lease = opening?.lease ?? crypto.randomUUID();
 			const decision = admission?.decision;
@@ -246,7 +252,7 @@ export function turnGuard(
 			return {
 				version,
 				draft,
-				withinMain: main(target, lease, !!delivery),
+				withinMain: main(target, lease, !!arrival && !isErrand(arrival)),
 				pending: () =>
 					run(async (tx, actor) => {
 						if (!(await lock(tx, actor))) return false;
@@ -313,9 +319,11 @@ export function turnGuard(
 							throw new TaskLedgerError("denied");
 						// Conversion can win after a generic handoff was saved. The
 						// history check then predates the new brief, even on a legacy link.
+						// An errand carries no brief, only work this conversation set up.
 						if (
 							handle &&
 							!opening &&
+							!isErrand(arrival) &&
 							row.work &&
 							row.standing_request_id &&
 							row.version !== version &&
@@ -333,11 +341,11 @@ export function turnGuard(
 						)
 							throw new TaskLedgerError("conflict");
 						let staged = false;
-						if (delivery && handle && !dispatch?.cancelled()) {
+						if (arrival && handle && !dispatch?.cancelled()) {
 							if (!dispatch) throw new TaskLedgerError("denied");
 							await checkUnclosed(tx, id);
-							await checkDelivery(tx, delivery, row, lease);
-							await appendDelivery(tx, delivery, dispatch.turnId);
+							await checkArrival(tx, arrival, row, lease);
+							await appendArrival(tx, arrival, dispatch.turnId);
 							staged = true;
 						}
 						if (handle && row.campaign_enabled) {
@@ -402,10 +410,7 @@ export function turnGuard(
 							if (staged) throw new TaskLedgerError("denied");
 							return false;
 						}
-						// An explicit Stop after publication can win just before model
-						// dispatch. Do not automatically wake that batch again.
-						if (delivery && !handle)
-							await tx`UPDATE ledger_task_inbox SET stopped_by=${lease} WHERE ordinal IN ${tx(delivery.ordinals)} AND preferred=${id} AND dispatched IS NULL AND stopped_by IS NULL`;
+						if (arrival && !handle) await stopArrival(tx, arrival, lease);
 						if ((!handle && current.pending) || (opening && handle))
 							await tx`UPDATE ledger_turn_requests SET pending = false, opening_until = NULL WHERE lease = ${lease}`;
 						return true;

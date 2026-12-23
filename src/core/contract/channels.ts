@@ -303,7 +303,8 @@ export type Admission =
  * One plugin's channels. The router asks the claims by descending priority, then registration
  * order, and the first that owns a channel decides everything there: a message it does not
  * admit is dropped, never passed to a lower claim. Each operation runs inside the channel's
- * queue, so none of them queues itself.
+ * queue, so none of them queues itself, except the background turns of a claim that says so
+ * (`queuesBackground`).
  */
 export interface ChannelClaim {
 	name: string;
@@ -320,6 +321,11 @@ export interface ChannelClaim {
 	): Admission | undefined;
 	/** A background turn in an owned channel; a claim without one skips them. */
 	background?(turn: BackgroundTurn): Promise<ScheduledOutcome>;
+	/**
+	 * The claim's `background` waits its turn in the channel's queue itself, so the router calls it
+	 * outside: a queue task that waited for another of the same channel would never end.
+	 */
+	queuesBackground?: true;
 	/** Explicit opt-in alongside `background`. Preserve the scheduler's turn ID, source and
 	 * occasion through execution. Without this hook the router skips bound turns even at
 	 * precheck; it never passes one to `background` instead. */
@@ -333,11 +339,12 @@ export interface ChannelClaim {
 	 * Why `background` would skip the turn for its checked speaker, without running it; undefined
 	 * when it would not. The router asks it in `runsAs`, so work that must not happen for a turn
 	 * the claim will skip, such as a schedule's precheck, does not start. It decides from the turn
-	 * and its speaker alone, and its reasons are the ones `background` skips with.
+	 * and its speaker, or from what the claim keeps about the conversation, and its reasons are the
+	 * ones `background` skips with.
 	 */
 	backgroundRefusal?(
 		turn: BackgroundTurn & { speaker: Speaker },
-	): string | undefined;
+	): string | undefined | Promise<string | undefined>;
 	/**
 	 * A message in an owned channel was deleted, as its surface reports it (Discord does; a
 	 * surface that cannot tell never does). It carries only the id, and also arrives for the

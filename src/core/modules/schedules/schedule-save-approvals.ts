@@ -148,6 +148,7 @@ export async function describeSave(
 	const schedules = saves(home);
 	const ctx = await scheduleContext(
 		schedules,
+		tool,
 		home.homeChannel,
 		turn.speaker,
 		schedules.conversations,

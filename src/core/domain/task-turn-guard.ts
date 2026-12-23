@@ -51,6 +51,8 @@ export interface TaskTurnGuard {
 	readonly ledger: object;
 	/** A private scheduled opening, not an owner's message or manual handoff. */
 	readonly unattended?: boolean;
+	/** How long an unattended turn may work, in ms: its schedule's own limit. */
+	readonly timeLimitMs?: number;
 	readonly identity?: IdentityRef;
 	reserve(
 		principal: string,

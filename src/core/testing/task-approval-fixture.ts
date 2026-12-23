@@ -8,7 +8,7 @@ import type {
 	ManagedAdmission,
 	ManagedCard,
 } from "../plugin-api/managed-approvals.ts";
-import { AGENTS, IDENTITY } from "../plugin-api/services.ts";
+import { AGENTS, BACKGROUND_TURNS, IDENTITY } from "../plugin-api/services.ts";
 import { ada, managedFixture, required } from "./managed-fixture.ts";
 import { appRooms } from "./prompt-capture-rooms.ts";
 import { testHost } from "./test-host.ts";
@@ -190,6 +190,7 @@ export function taskApprovalFixture() {
 			prepare,
 			script,
 			queue,
+			background: services.get(BACKGROUND_TURNS),
 			list,
 			wait,
 		};

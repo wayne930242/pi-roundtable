@@ -8,10 +8,10 @@ import { lockOwner } from "../../identity/owner-lock.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import { copyReplyFiles, ReplyFileError } from "../../shared/reply-files.ts";
 import type { Actor, LedgerHost } from "./access.ts";
+import { type Arrival, checkArrival } from "./arrivals.ts";
 import { checkUnclosed } from "./campaigns.ts";
 import { text } from "./commands.ts";
 import type { Opening } from "./draft-admission.ts";
-import { checkDelivery, type Delivery } from "./inbox-delivery.ts";
 import { TaskLedgerError } from "./ledger.ts";
 import { managerSession } from "./reads.ts";
 import { project } from "./status-store.ts";
@@ -98,16 +98,16 @@ async function append(
 	}
 }
 
-/** An inbox input is already durable. Add its visible handoff only in the
+/** An inbox input is already durable, and an errand its caller's. Add its visible handoff only in the
  * transaction that spends it, never on an abandoned attempt before dispatch. */
-export function appendDelivery(
+export function appendArrival(
 	tx: TransactionSQL,
-	delivery: Delivery,
+	arrival: Arrival,
 	turnId: string,
 ) {
-	return append(tx, delivery.conversationId, turnId, {
+	return append(tx, arrival.conversationId, turnId, {
 		role: "handoff",
-		body: delivery.message,
+		body: arrival.message,
 		files: [],
 	});
 }
@@ -125,7 +125,7 @@ export function historyWriter(
 	leases: WeakMap<object, string>,
 	opening?: Opening,
 	identity?: IdentityRef,
-	delivery?: Delivery,
+	arrival?: Arrival,
 ) {
 	return async ({
 		principalId,
@@ -182,10 +182,10 @@ export function historyWriter(
 				// A cancelled first request may have no message. An empty history is never
 				// permission to replay that confirmation through a legacy handoff route.
 				const initial = row.work?.initial;
-				if (delivery && message.role !== "assistant") {
-					if (message.role !== "handoff" || message.body !== delivery.message)
+				if (arrival && message.role !== "assistant") {
+					if (message.role !== "handoff" || message.body !== arrival.message)
 						throw new TaskLedgerError("denied");
-					await checkDelivery(tx, delivery, row);
+					await checkArrival(tx, arrival, row);
 				} else if (
 					message.role === "handoff" &&
 					((row.work && row.standing_request_id) ||
@@ -228,7 +228,7 @@ export function historyWriter(
 							FROM ledger_status_cards c WHERE c.conversation_id=${conversationId}
 							AND o.conversation_id=c.conversation_id AND o.turn_id=${turnId}`;
 				}
-				if (!delivery || message.role === "assistant")
+				if (!arrival || message.role === "assistant")
 					await append(tx, conversationId, turnId, message);
 				if (message.role !== "assistant") validate?.(row.version);
 				return { result: undefined, changed };

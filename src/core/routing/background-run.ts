@@ -21,8 +21,8 @@ const stopping = (): ScheduledOutcome => ({
 });
 
 /**
- * Runs a turn nobody wrote through the claim that owns its channel, inside the channel's queue;
- * never rejects.
+ * Runs a turn nobody wrote through the claim that owns its channel, inside the channel's queue
+ * unless that claim queues its own; never rejects.
  */
 export async function runBackground(
 	turn: BackgroundTurn,
@@ -56,7 +56,9 @@ export async function runBackground(
 		return report(admitted, deliver, () => owner() === claim);
 	};
 	try {
-		return await queue.run(turn.channel, run);
+		return await (owner()?.queuesBackground
+			? run()
+			: queue.run(turn.channel, run));
 	} catch (error) {
 		if (error instanceof HostStoppingError) return stopping();
 		return { status: "failed", error: String(error) };

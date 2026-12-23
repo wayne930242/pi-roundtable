@@ -112,6 +112,7 @@ export function taskLedger({
 				itemChannel,
 				availability,
 				inbox,
+				background,
 				recover,
 				sweep,
 			} = ledgerService(sql, host);
@@ -136,10 +137,13 @@ export function taskLedger({
 			const monitors = approvals
 				? [recovery, approvalStatus(sql, host, publish, context.logger)]
 				: [recovery];
-			monitors.push(inbox(context.logger));
-			if (!autoArchive) return { ...tools, services: monitors };
+			const { claim, service } = background(context.queue);
+			monitors.push(inbox(context.logger), service);
+			const channels = [claim];
+			if (!autoArchive) return { ...tools, channels, services: monitors };
 			return {
 				...tools,
+				channels,
 				services: [
 					...monitors,
 					archiveHeartbeat(
