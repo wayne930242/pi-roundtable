@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { SessionConversation } from "../domain/sessions.ts";
 import {
 	lastReply,
 	thinkingOf,
@@ -33,6 +34,32 @@ describe("turnAnswer", () => {
 				true,
 			),
 		).toEqual({ ok: true, text: "done", thinking: "plan" });
+	});
+
+	test("gives its thinking only where all who read it may read what the turn held", () => {
+		// A worker's report, or the outer call of a nested one, records whose memory it holds.
+		const report = {
+			role: "toolResult",
+			toolCallId: "1",
+			toolName: "ask_worker",
+			details: { privateTo: "ann" },
+		};
+		const thinkingIn = (where?: SessionConversation) => {
+			const answer = turnAnswer(
+				[user, report, assistant("done", "stop", { thinking: "plan" })],
+				false,
+				true,
+				where,
+			);
+			return answer.ok ? answer.thinking : answer.error;
+		};
+		const privateTo = (principalId: string) =>
+			thinkingIn({ visibility: "private", principalId });
+		expect(privateTo("ann")).toBe("plan");
+		expect(privateTo("bo")).toBeUndefined();
+		expect(thinkingIn({ visibility: "shared" })).toBeUndefined();
+		// Unknown who reads it.
+		expect(thinkingIn()).toBeUndefined();
 	});
 
 	test("keeps every final answer of a steered run", () => {
