@@ -38,7 +38,7 @@ test("the policy leaves the frame no address, no origin and no feature", () => {
 	const { headers } = frameDocument(code());
 	const policy = headers["content-security-policy"] ?? "";
 	expect(policy.replace(/'sha256-[^']+'/, "HASH")).toBe(
-		"sandbox allow-scripts; default-src 'none'; script-src HASH; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; require-trusted-types-for 'script'; trusted-types space-part; webrtc 'block'",
+		"sandbox allow-scripts; default-src 'none'; script-src HASH; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; require-trusted-types-for 'script'; trusted-types space-part",
 	);
 	expect(headers["permissions-policy"]).toMatch(
 		/^([a-z-]+=\(\), )+[a-z-]+=\(\)$/,

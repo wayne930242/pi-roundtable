@@ -20,7 +20,10 @@ function boot(part) {
 	const post = MessagePort.prototype.postMessage;
 	/** The getter or setter of a prototype, as a plain function of the object. */
 	const getter = (type, name) => {
-		const { get } = describe(type.prototype, name);
+		let from = type.prototype;
+		// Browsers differ in which of its ancestors holds a property.
+		while (from && !describe(from, name)) from = Object.getPrototypeOf(from);
+		const { get } = describe(from, name);
 		return (object) => apply(get, object, []);
 	};
 
@@ -267,6 +270,8 @@ function boot(part) {
 			return {};
 		};
 		const complain = (text, error, line) => {
+			// Not a fault: the browser puts off a measurement until its next picture.
+			if (`${text}`.startsWith("ResizeObserver loop")) return;
 			errors += 1;
 			if (errors > 5) return;
 			send({
