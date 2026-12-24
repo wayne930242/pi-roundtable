@@ -90,7 +90,7 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 						title: "Daily recovery",
 						nextRun: "2026-02-01T09:30:00Z",
 						lastRun: "2026-01-31T09:30:00Z",
-						lastStatus: "ok",
+						lastStatus: "ran",
 					},
 				},
 				knights: { health: "Nurse" },

@@ -25,7 +25,7 @@ afterAll(() => f.close());
 
 const settings: ConfigView = {
 	...config,
-	panes: ["schedules"],
+	panes: ["rooms", "schedules"],
 	app: config.app && { ...config.app, pocket: true, spaces: true },
 };
 const boot = (path: string, width: number, over = spaceServer([{}, {}])) => {

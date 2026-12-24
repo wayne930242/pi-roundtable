@@ -1,0 +1,94 @@
+import type {
+	ComponentRegistry,
+	ComponentRenderProps,
+} from "@json-render/react";
+import type { ComponentType, JSX, ReactNode } from "react";
+import type { Id, PartProps, PartType } from "../../../src/space/types.ts";
+import { translate as t } from "../../lib/messages.ts";
+import { ButtonPart } from "./button.tsx";
+import { ChartPart } from "./chart.tsx";
+import { EntryPart } from "./entry.tsx";
+import { ListPart } from "./list.tsx";
+import { NumbersPart } from "./numbers.tsx";
+import { PartBoundary } from "./part-boundary.tsx";
+import { SchedulePart } from "./schedule.tsx";
+import { TablePart } from "./table.tsx";
+import { TextPart } from "./text.tsx";
+
+/** What a part is drawn from: its props with every bound value read, the element it is, and its press. */
+export type PartView<T extends PartType> = PartProps[T] & {
+	el: Id;
+	press(): void;
+};
+
+/** Puts a part in its frame: what breaks inside it stays inside it. `panel`: it stands on a surface of its own. */
+function framed<T extends PartType>(
+	type: T,
+	Draw: ComponentType<PartView<T>>,
+	panel = false,
+) {
+	return function Part({
+		element: { props },
+		emit,
+	}: ComponentRenderProps<PartProps[T] & { el: Id }>) {
+		const view = {
+			...props,
+			press: () => emit("press"),
+		} as JSX.IntrinsicAttributes & PartView<T>;
+		return (
+			<section
+				className="space-part"
+				data-el={props.el}
+				data-part={type}
+				data-panel={panel || undefined}
+			>
+				<PartBoundary>
+					<Draw {...view} />
+				</PartBoundary>
+			</section>
+		);
+	};
+}
+
+/** `main` and `side` of a page, beside each other where there is room. */
+function Page({ slots }: ComponentRenderProps) {
+	const { main, side } = (slots ?? {}) as Record<string, ReactNode[]>;
+	return (
+		<div
+			className="space-cols"
+			data-one={!main?.length || !side?.length || undefined}
+		>
+			{main?.length ? <div className="space-main">{main}</div> : null}
+			{side?.length ? <div className="space-side">{side}</div> : null}
+		</div>
+	);
+}
+
+export const PARTS: ComponentRegistry = {
+	Page,
+	Text: framed("Text", TextPart),
+	Numbers: framed("Numbers", NumbersPart),
+	Chart: framed("Chart", ChartPart),
+	Table: framed("Table", TablePart),
+	Entry: framed("Entry", EntryPart, true),
+	List: framed("List", ListPart),
+	Button: framed("Button", ButtonPart, true),
+	Schedule: framed("Schedule", SchedulePart, true),
+};
+
+/** A part this page has no drawing for: what it holds stands without it, and one that holds nothing says so. */
+export function LaterPart({ element, children }: ComponentRenderProps) {
+	const { type, props } = element;
+	const { el, title, label } = props;
+	const name = [title, label].find((one) => typeof one === "string");
+	return (
+		<div className="space-later" data-el={el as Id} data-part={type}>
+			{typeof name === "string" ? <h2>{name}</h2> : null}
+			{element.children?.length ? (
+				children
+			) : (
+				<p className="space-small">{t("This part cannot be shown yet.")}</p>
+			)}
+		</div>
+	);
+}

@@ -1,0 +1,53 @@
+import type { ServerFrame } from "../../src/api-types.ts";
+import { store } from "../lib/app-store.ts";
+import { frameListeners } from "../lib/frame-taps.ts";
+import { forgetNotes, onMark } from "../lib/pocket-device.ts";
+import { SpacesBook } from "./book.ts";
+
+export interface KeptBook {
+	book: SpacesBook;
+	stop(): void;
+}
+
+/** Opens the Spaces of a login, told what changed elsewhere for as long as its shell stands. */
+export function keepSpaces(owner: string): KeptBook {
+	const book = new SpacesBook({ owner });
+	const onFrame = (frame: ServerFrame) => {
+		if (frame.type === "spaces") book.changed(frame.ids);
+	};
+	let { connects } = store.getState();
+	const onStore = () => {
+		const now = store.getState().connects;
+		if (now === connects) return;
+		connects = now;
+		book.again();
+	};
+	const onOnline = () => book.again();
+	// A phone takes the socket away while the page is out of sight, and the day may be another one.
+	const onVisible = () => {
+		if (document.visibilityState === "visible") book.again();
+	};
+	frameListeners.add(onFrame);
+	const off = store.subscribe(onStore);
+	const unmark = onMark((marked) => {
+		if (marked === owner) book.device.renew();
+	});
+	window.addEventListener("online", onOnline);
+	document.addEventListener("visibilitychange", onVisible);
+	void book.load();
+	return {
+		book,
+		stop() {
+			frameListeners.delete(onFrame);
+			off();
+			unmark();
+			window.removeEventListener("online", onOnline);
+			document.removeEventListener("visibilitychange", onVisible);
+			book.close();
+			// The login ended, or is another person's: what was typed here since goes too.
+			const { forbidden, principal } = store.getState();
+			if (forbidden) forgetNotes();
+			else if (principal) forgetNotes(principal.id);
+		},
+	};
+}

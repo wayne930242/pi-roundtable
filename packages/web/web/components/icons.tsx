@@ -3,6 +3,7 @@ import type { HomeIconName } from "../lib/home-icons.ts";
 import type { HostGlyphName } from "../lib/host-icons.ts";
 import type { LayoutIconName } from "../lib/layout-icons.ts";
 import type { PocketIconName } from "../lib/pocket-icons.ts";
+import type { SpaceIconName } from "../lib/space-icons.ts";
 
 // A small set of line icons on a 24px grid, drawn here so the page loads nothing else.
 const PATHS = {
@@ -67,7 +68,8 @@ export type IconName =
 	| LayoutIconName
 	| HomeIconName
 	| HostGlyphName
-	| PocketIconName;
+	| PocketIconName
+	| SpaceIconName;
 
 /** Icons that modules loaded later bring with them, so the first load carries only what it draws. */
 const added: Record<string, string> = {};

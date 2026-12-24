@@ -1,0 +1,166 @@
+import type { RecordAdd, SpaceRecord } from "../../src/api-types.ts";
+import type { Id } from "../../src/space/types.ts";
+import { signal } from "../lib/signal.ts";
+import type { OpenSpace } from "./open-space.ts";
+import { readTyped, type Typed } from "./typed.ts";
+import { faultsOf, refusalText } from "./wording.ts";
+import { newId, type Outcome } from "./writes.ts";
+
+interface Kept {
+	kind?: Id;
+	typed?: Record<Id, Typed>;
+	/** The request whose answer is not known, as it was sent. */
+	doubt?: RecordAdd;
+}
+
+/**
+ * What a person types into one part of a Space to make a record. It stands by itself, so it goes on
+ * while the page shows something else, and on the device until it is saved or thrown away.
+ */
+export class Words {
+	readonly #changed = signal();
+	readonly subscribe = this.#changed.subscribe;
+	revision = 0;
+	#kept: Kept;
+	/** A request is on its way. */
+	busy = false;
+	/** It is the first one with these words, so nothing about it is in doubt yet. */
+	sending = false;
+	/** What is wrong, by field, and with the whole. */
+	faults: Readonly<Record<Id, string>> = {};
+	said: string | undefined;
+
+	constructor(
+		private readonly space: OpenSpace,
+		readonly el: Id,
+		private readonly name: string,
+	) {
+		const kept = space.device.get(name);
+		this.#kept = typeof kept === "object" && kept !== null ? kept : {};
+	}
+
+	/** The kind he records here, once he chose one. */
+	get kind(): Id | undefined {
+		return this.#kept.doubt?.kind ?? this.#kept.kind;
+	}
+	get doubt(): RecordAdd | undefined {
+		return this.#kept.doubt;
+	}
+	/** Nothing can be typed while a request is out: one entry never has two contents. */
+	get locked(): boolean {
+		return this.busy || this.doubt !== undefined;
+	}
+	typed(kind: Id): Typed {
+		return this.#kept.typed?.[kind] ?? {};
+	}
+	kinds(): Id[] {
+		return Object.keys(this.#kept.typed ?? {});
+	}
+
+	choose(kind: Id): void {
+		if (this.locked) return;
+		this.#tell({ faults: {}, said: undefined });
+		this.#keep({ ...this.#kept, kind });
+	}
+	write(kind: Id, field: Id, value: string | boolean): void {
+		if (this.locked) return;
+		const { [field]: _fault, ...faults } = this.faults;
+		this.#tell({ faults, said: undefined });
+		const typed = { ...this.typed(kind), [field]: value };
+		this.#keep({
+			...this.#kept,
+			typed: { ...this.#kept.typed, [kind]: typed },
+		});
+	}
+	/** Throws words away: one field, or all of a kind. */
+	drop(kind: Id, field?: Id): void {
+		const { [kind]: words = {}, ...others } = this.#kept.typed ?? {};
+		const { [field ?? ""]: _word, ...rest } = words;
+		const left = field !== undefined && Object.keys(rest).length > 0;
+		this.#keep({
+			...this.#kept,
+			typed: { ...others, ...(left && { [kind]: rest }) },
+		});
+	}
+
+	/** Sends the words as a new record. Without one: nothing was sent, it was refused, or no answer came. */
+	async save(id: Id): Promise<SpaceRecord | undefined> {
+		if (this.locked) return undefined;
+		const kind = this.space.kind(id);
+		if (!kind) return undefined;
+		const read = readTyped(kind, this.typed(id));
+		if ("fields" in read) {
+			this.#tell({ faults: faultsOf(kind, read.fields), said: undefined });
+			return undefined;
+		}
+		this.sending = true;
+		return this.#send({
+			requestId: newId(),
+			kind: id,
+			// The time he pressed, also when the request arrives only later.
+			at: new Date().toISOString(),
+			vals: read.vals,
+		});
+	}
+	/** Asks for the same record again, under the same id. */
+	async askAgain(): Promise<SpaceRecord | undefined> {
+		return this.doubt && !this.busy ? this.#send(this.doubt) : undefined;
+	}
+
+	async #send(add: RecordAdd): Promise<SpaceRecord | undefined> {
+		this.busy = true;
+		this.#tell({ faults: {}, said: undefined });
+		// Kept before it is sent: a page that closes meanwhile does not know the answer either.
+		this.#keep({ ...this.#kept, doubt: add });
+		const outcome = await this.space.send({
+			method: "POST",
+			path: `spaces/${this.space.id}/records`,
+			body: add,
+		});
+		this.busy = false;
+		this.sending = false;
+		this.#settle(add, outcome);
+		return outcome.is === "saved" ? outcome.record : undefined;
+	}
+	#settle(add: RecordAdd, outcome: Outcome): void {
+		if (outcome.is === "lost") {
+			this.#keep(this.#kept);
+			return;
+		}
+		const { doubt: _doubt, ...kept } = this.#kept;
+		this.#kept = kept;
+		if (outcome.is === "saved") {
+			this.drop(add.kind);
+			return;
+		}
+		const kind = this.space.kind(add.kind);
+		this.#tell({
+			faults: kind ? faultsOf(kind, outcome.fields ?? {}) : {},
+			said: refusalText(outcome),
+		});
+		this.#keep(kept);
+	}
+
+	#tell({
+		faults,
+		said,
+	}: Pick<Words, "faults"> & { said: string | undefined }) {
+		this.faults = faults;
+		this.said = said;
+		this.#emit();
+	}
+	#keep(kept: Kept): void {
+		this.#kept = kept;
+		const empty =
+			!kept.doubt &&
+			!Object.values(kept.typed ?? {}).some((typed) =>
+				Object.values(typed).some((value) => value !== "" && value !== false),
+			);
+		this.space.device.put(this.name, empty ? undefined : kept);
+		this.#emit();
+	}
+	#emit(): void {
+		this.revision += 1;
+		this.#changed.emit();
+	}
+}

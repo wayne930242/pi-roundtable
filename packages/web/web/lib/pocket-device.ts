@@ -3,8 +3,10 @@
 // the copies are written and read is `pocket-copies.ts`.
 
 const PREFIX = "rt-pocket:";
-export const keyOf = (owner: string, name = ""): string =>
-	`${PREFIX}${encodeURIComponent(owner)}:${name}`;
+/** What the Spaces keep, under the same rules. */
+export const SPACES = "rt-space:";
+export const keyOf = (owner: string, name = "", prefix = PREFIX): string =>
+	`${prefix}${encodeURIComponent(owner)}:${name}`;
 
 /** The page's storage, where it has one: it can be off, or full. */
 export const local = (): Storage | undefined => {
@@ -91,12 +93,15 @@ export function forgetNotes(except?: string, storage = local()): void {
 		clearTimeout(settling);
 	}
 	if (!storage) return;
-	const own = except === undefined ? undefined : keyOf(except);
 	const current = except === undefined ? undefined : loginKey(except);
 	// Close the other pages' way back to the device before clearing what they left.
 	for (const key of keysOf(storage))
 		if (key.startsWith(LOGIN) && key !== current) storage.removeItem(key);
-	for (const key of keysOf(storage))
-		if (key.startsWith(PREFIX) && !(own && key.startsWith(own)))
-			storage.removeItem(key);
+	for (const prefix of [PREFIX, SPACES])
+		for (const key of keysOf(storage))
+			if (
+				key.startsWith(prefix) &&
+				!(except !== undefined && key.startsWith(keyOf(except, "", prefix)))
+			)
+				storage.removeItem(key);
 }

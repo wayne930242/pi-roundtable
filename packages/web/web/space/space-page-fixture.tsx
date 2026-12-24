@@ -68,6 +68,7 @@ export async function spacePage() {
 			book?.close();
 			signInForNotes(owner);
 			book = new SpacesBook({ owner });
+			await book.load();
 			await page.render(null);
 		},
 		async show(id: string | null = uuid(1)) {
