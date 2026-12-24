@@ -92,6 +92,29 @@ const answer = await context.services.get(COMPLETIONS).complete({
 The model reads `system` and `text` and nothing else: the host adds no prompt, tool, history or memory, stores nothing, and shows the call in no room.
 `thinking` defaults to `off`.
 `complete` rejects with an `AgentRunError` when the model fails or answers nothing, with a `ConfigError` when the host has no such model, and with the signal's reason as soon as `signal` aborts.
+
+With `images`, the model also reads one or two pictures, each a `CompletionImage`: `mimeType` is `image/png` or `image/jpeg`, and `data` holds the bytes of the file.
+The answer is then a `CompletionWithImages`, `{ text, sawImages }`:
+
+```ts
+const answer = await context.services.get(COMPLETIONS).complete({
+	system: "Say what is cut off in this screenshot.",
+	text: "The page at 390 pixels.",
+	model,
+	images: [{ mimeType: "image/png", data: screenshot }],
+	signal: AbortSignal.timeout(60_000),
+});
+if (typeof answer === "string" || !answer.sawImages)
+	throw new Error("this model reads no pictures");
+```
+
+A model that takes no pictures gets the text alone, and `sawImages` is false.
+`sawImages` is about the model that answered: a routing model may have chosen another one, and a provider may have let a fallback model answer.
+When a routing model chooses one that takes no pictures, Pi writes `(image omitted: model does not support images)` where the pictures were.
+More than two pictures, more than 2 MiB together, another type, or bytes that are not of the given type reject with a `RangeError`, and no model is called.
+No error repeats the bytes of a picture, even when the provider quotes the request.
+A `COMPLETIONS` provider of your own may know no pictures: it answers a request with `images` with a plain string, as any other, and its model read the text alone.
+
 A model that a Pi package brings (`piPackages`) can be asked from the start of the host's services on, before any conversation has run: Pi's runtime loads the packages in its preflight.
 A host whose `runtime` provider is another one does not have those models.
 The answer is what the model wrote, so check it before you act on it.
@@ -283,6 +306,7 @@ The built-in plugins provide these, from the main entry:
 | `PROMPTS` | `PromptDocuments` | `prompts` | The prompt texts the owner edits in the app, each with a file version, an override and a history: `register`, `text`, `list`, `get`, `set`, `revert`, `history`. Always on; read it with `get`. See [`PROMPTS`: prompt texts the owner edits](#prompts-prompt-texts-the-owner-edits) |
 | `SKILLS` | `SkillRegistry` | `skills` (an addon) | What agents carry: `carried`, `carriedNames`, `describeCarried`, `catalog`, `list`, `linkedFrom`, `checkRegistered`, `link`, `attach`, and the owner's whole-SKILL.md edits `document`, `saveDocument`, `createDocument`, `documentHistory`, and the groups `groups`, `setGroup`, `deleteGroup` |
 | `SCHEDULES` | `ScheduleStore` | `schedule-store` | The stored schedules: `create`, `createWithin`, `get`, `forChannel`, `all`, `update`, `remove`, `due`, `claim`, `recordStatus` |
+| `SCHEDULE_RUNS` | `ScheduleRuns` | `schedule-runs` | [Runs a schedule once, now](#run-a-schedule-once-now): `request(schedule, { requestId, by })` and `find(requestId)` |
 | `PRECHECKS` | `PrecheckRegistry` | `prechecks` | The host's named [prechecks](#prechecks-wake-a-schedule-only-when-it-has-work): `register`, `get`, `list`; and the runner of agents' precheck scripts: `useScriptRunner`, `scriptRunner` |
 | `MEMORY` | `MemoryStore` | `memory` (an addon) | `forSpeaker(principalId)` gives that principal's `SpeakerMemory`: `list`, `forPrompt`, `add`, `search`, `update`, `removeById`, `remove`; `MEMORY_KINDS` is `core`, `note`, `event` |
 | `AGENT_INBOX` | `AgentInbox` | `agent-inbox` | [Hand a request or report to an agent](#hand-a-request-or-report-to-an-agent) |
@@ -302,7 +326,7 @@ The built-in plugins provide these, from the main entry:
 | `CHANNEL_CONTEXT` | `ChannelContexts` | `channel-context` | `read(message, options?)` gives the context of one addressed message, from the surface whose key prefix its channel carries: the messages posted there since the assistant last posted, or `undefined` for a surface without `channelContext`, a channel that is not shared, and when nothing new was said. See [Channel context](#channel-context-what-was-said-around-an-addressed-message) |
 | `ROOM_LAYOUT` | `RoomLayoutService` | `web-console` (pi-roundtable-web, with its rooms pane) | The groups of the app's room list by agent and group names: `view()` (the groups in order with their active rooms, and the pinned rooms), `place(name, group)` (into a group, last, made when missing; `null` for none), `arrange(entries)` (the listed groups and rooms first in order, the rest where they were). A change runs under the layout's lock, a wrong name refuses it whole, and every open page updates. The agent tools' `group` and `room_arrange` read it; absent on a host without the app, read it with `find` |
 | `WORKER_SESSIONS` | `WorkerSessions` | `worker-sessions` | Fresh Pi sessions for a plugin's own workers, on the host's model login: `delegation` is the host's delegation `model` and `thinking`, and `run({ task, signal, prompt, extensions, toolNames, model?, thinking?, aborted? })` runs the task in a session that has only the tools `extensions` register and `toolNames` names (no built-in tool, skill, context file, memory or agent tool) and returns the worker's final answer; see [Workers of your own](#workers-of-your-own) |
-| `COMPLETIONS` | `Completions` | `completions` | One model call outside every conversation: `complete({ system, text, model, thinking?, signal })` sends the two texts as they are, with no tool, history or memory, and resolves to the model's text; see [One model call](#one-model-call) |
+| `COMPLETIONS` | `Completions` | `completions` | One model call outside every conversation: `complete({ system, text, model, thinking?, signal })` sends the two texts as they are, with no tool, history or memory, and resolves to the model's text; with `images`, up to two pictures go along; see [One model call](#one-model-call) |
 
 The data types the ports use (`Schedule`, `NewSchedule`, `Agent`, `AgentGroup`, `TeamStatus`, `Memory`, `SkillSet`, `DelegationJob`, and so on) are in the main entry too.
 Your plugins run after the built-ins, so they can read every key above.
@@ -432,6 +456,7 @@ definePlugin({
 
 `update` answers with the schedule as it is stored after the change, `paused` included, and a paused schedule is never `due` and never claimed.
 A store that does not keep `paused` leaves it out of the answer; the host then tells the person that the schedule still runs.
+`claim` may get the schedule's own next run as `next`, for a run asked for through `SCHEDULE_RUNS`: the next run then stays as it is.
 
 The host checks replacements before setup:
 
@@ -1694,6 +1719,53 @@ The runner's `toolName(server, tool)` gives the name the hold rules know each to
 If any call is held, saving the script is itself a held action, approved or refused through the confirmation gate like any other, so it is approved once, by someone who may approve each of those calls, and the scheduled runs do not ask again.
 The schedule keeps the tools it may call as `precheckTools` (`PrecheckTool`, its held ones marked), the runner gets them as the context's `tools` and must refuse every other call, and `schedule_list` shows them.
 A script saved before 0.7.13 has no recorded tools: its first run reads them, runs it if none is held, and otherwise wakes the agent to save it again for approval.
+
+#### Run a schedule once, now
+
+`SCHEDULE_RUNS` runs a recurring schedule once without moving its next run:
+
+```ts
+const runs = context.services.get(SCHEDULE_RUNS);
+const answer = await runs.request(schedule.id, { requestId, by: speaker.principalId });
+if (!answer.ok) return answer.refused; // such as "paused"
+const run = await runs.find(requestId);
+```
+
+**The service does not check whether the person may do this.**
+Before you call it, check that they may change the schedule, as for pausing or cancelling it.
+`by` only records who asked: the run has the rights of the schedule's creator, never those of `by`.
+
+The scheduler starts the run at its next check, within 30 seconds, as it starts a due one: the precheck runs first, held calls wait for approval, and `lastRun` and `lastStatus` change.
+Pausing, changing or cancelling the schedule stops the run for as long as it waits behind another turn.
+
+`requestId` is yours to make, a UUID for example, once for each press of a button: 1 to 128 letters, digits, dots, dashes and underscores.
+Asking again with it, for the same schedule and person, gives the first answer and starts nothing, also after a restart.
+
+A refused request has one of these codes in `refused`, a `ScheduleRunRefusal`:
+
+| Code | Why |
+|---|---|
+| `gone` | There is no such schedule; archiving an agent cancels its schedules |
+| `once` | The schedule runs one time only |
+| `paused` | The schedule is paused |
+| `closed` | Its task conversation takes no run, for example because the task is archived or completed |
+| `running` | A run of the schedule is going, a due one or one asked for |
+| `asked` | Another request for the schedule waits |
+| `reused` | The `requestId` was used for another schedule or by another person |
+
+`find` gives the `ScheduleRunRequest`, with its `state`, and `why` as below:
+
+| `state` | `why` |
+|---|---|
+| `waiting`, `running` | |
+| `ended` | The run's `lastStatus`, or `lost` when the host went away during the run |
+| `refused` | The code |
+| `dropped` | `paused`, `gone` or `once` when the schedule changed before the run could start, or `late` when no check could start it within 10 minutes |
+
+A dropped or lost run is not started again.
+Only one host starts a request, and never while another run of the schedule is going.
+A due run waits in the same way while a run asked for is going, and follows it.
+After a crash, the interrupted run counts as going for up to 2 minutes.
 
 
 ### `migrations` and `context.database()`: tables of your own
@@ -5137,7 +5209,7 @@ The host's `run()` handles startup:
    The runtime plugin builds the runtime later, in its own setup: from the `runtime` slot when a plugin fills it, else the Pi runtime.
 2. The database is opened and every plugin's migrations run, in plugin order.
 3. Every plugin's `setup` runs, in plugin order.
-   The order is the built-ins (`identity`, `memory`, `schedule-store`, `prechecks`, `discord`, `modules`, `worker-sessions`, `completions`, `discord-admin`, `skills`, `conversations`, `runtime`, `agent-server`, `seeds`; an addon that is switched off is not there, and without Discord neither are `discord` or `discord-admin`, nor, without `agents`, `skills`, `agent-server` or `seeds`), then yours in the order of `plugins` in `roundtable.config.ts`, then the built-in `schedules`, so a due schedule fires only once everything it can reach is running.
+   The order is the built-ins (`identity`, `memory`, `schedule-store`, `schedule-runs`, `prechecks`, `discord`, `modules`, `worker-sessions`, `completions`, `discord-admin`, `skills`, `conversations`, `runtime`, `agent-server`, `seeds`; an addon that is switched off is not there, and without Discord neither are `discord` or `discord-admin`, nor, without `agents`, `skills`, `agent-server` or `seeds`), then yours in the order of `plugins` in `roundtable.config.ts`, then the built-in `schedules`, so a due schedule fires only once everything it can reach is running.
 4. The contributions are linked: tool tiers, hold rules, the session plan, the channel router, and the events.
    From here `sessions()`, `conversations`, `surfaces`, `turns`, and `dashboard()` work.
 5. Every plugin's `preflight` runs, in plugin order.
@@ -5245,7 +5317,7 @@ These are the messages as the code writes them, with `<...>` where your names go
 | `no runtime provider is configured: the runtime plugin builds the Pi runtime when no plugin fills the runtime slot; read the running one from services.get(RUNTIME)` | Only a plugin that calls `providers.runtime` without `providers.filled.has("runtime")` sees it; read `services.get(RUNTIME)` instead |
 | `session tool <name> takes a core extension name. Rename it.` | Pick a name other than the core's |
 | `plugin <name>: setup failed: the database was queried during setup…` (from `Roundtable.check()`, `roundtable doctor` or `start`) | A plugin's `setup` ran a query. Take `database()` in setup and query from a service's `start` or from a handler |
-| `two plugins are named <name>.` (from `roundtable doctor`) | Rename yours; the built-in plugins are `identity`, `memory`, `schedule-store`, `prechecks`, `discord`, `modules`, `worker-sessions`, `completions`, `discord-admin`, `skills`, `conversations`, `runtime`, `agent-server`, `seeds`, and `schedules` |
+| `two plugins are named <name>.` (from `roundtable doctor`) | Rename yours; the built-in plugins are `identity`, `memory`, `schedule-store`, `schedule-runs`, `prechecks`, `discord`, `modules`, `worker-sessions`, `completions`, `discord-admin`, `skills`, `conversations`, `runtime`, `agent-server`, `seeds`, and `schedules` |
 | `migration <plugin>/<name> is declared twice` | A plugin declares two migrations with one name: rename one (the same name in two plugins is fine) |
 | `/<root> <name> is added twice`, `/<name> is registered twice` | Give each slash command and subcommand its own name |
 | `route <name> is registered twice`, `routes <a> and <b> overlap on listener <id>` | Give each route its own name and a path no other route can take |
@@ -5649,6 +5721,7 @@ Import from the entries listed below; source area files are internal.
 | `RunnerSettings` | `pi-roundtable` | type |
 | `RuntimeDeps` | `pi-roundtable` | type |
 | `RuntimeFactory` | `pi-roundtable` | type |
+| `SCHEDULE_RUNS` | `pi-roundtable` | value |
 | `SCHEDULES` | `pi-roundtable` | value |
 | `PRECHECKS` | `pi-roundtable` | value |
 | `PROFILES` | `pi-roundtable` | value |
@@ -5673,6 +5746,10 @@ Import from the entries listed below; source area files are internal.
 | `Schedule` | `pi-roundtable` | type |
 | `ScheduleChange` | `pi-roundtable` | type |
 | `ScheduleError` | `pi-roundtable` | value |
+| `ScheduleRunAnswer` | `pi-roundtable` | type |
+| `ScheduleRunRefusal` | `pi-roundtable` | type |
+| `ScheduleRunRequest` | `pi-roundtable` | type |
+| `ScheduleRuns` | `pi-roundtable` | type |
 | `ScheduleStore` | `pi-roundtable` | type |
 | `ScheduledOutcome` | `pi-roundtable` | type |
 | `SelfLinkRules` | `pi-roundtable` | type |
@@ -5693,6 +5770,9 @@ Import from the entries listed below; source area files are internal.
 | `WorkerSessionRequest` | `pi-roundtable` | type |
 | `WORKER_SESSIONS` | `pi-roundtable` | value |
 | `COMPLETIONS` | `pi-roundtable` | value |
+| `CompletionImage` | `pi-roundtable` | type |
+| `CompletionRequest` | `pi-roundtable` | type |
+| `CompletionWithImages` | `pi-roundtable` | type |
 | `Completions` | `pi-roundtable` | type |
 | `SkillSet` | `pi-roundtable` | type |
 | `SkillSource` | `pi-roundtable` | type |

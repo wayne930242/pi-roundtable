@@ -42,6 +42,12 @@ export type {
 	Weekday,
 } from "./schedules/recurrence.ts";
 export type {
+	ScheduleRunAnswer,
+	ScheduleRunRefusal,
+	ScheduleRunRequest,
+	ScheduleRuns,
+} from "./schedules/schedule-run-now.ts";
+export type {
 	NewSchedule,
 	Schedule,
 	ScheduleChange,
