@@ -29,6 +29,8 @@ const columns = (sql: Db, whole: boolean) =>
 	sql`id::text, space_id::text AS space, seq::text, at, kind, state, base, step, why,
 		${whole ? sql`body` : sql`body #- '{plan,def}' AS body`},
 		(SELECT cur FROM web_spaces s WHERE s.team_id = web_space_turns.team_id AND s.id = space_id) AS cur`;
+/** What is left of a row's body when its run ends: nothing of the login that it went on under. */
+const ended = (sql: Db) => sql`(body - 'run' - 'login')`;
 const epoch = (sql: Db) => sql`extract(epoch from clock_timestamp())::float8`;
 const leaseTo = (sql: Db) => sql`${epoch(sql)} + ${BUILDER.leaseMs / 1000}`;
 
@@ -139,7 +141,7 @@ export async function settle(
 	id: string,
 	{ state, why = null }: { state: PlanState; why?: PlanFault | null },
 ): Promise<void> {
-	await sql`UPDATE web_space_turns SET state = ${state}, why = ${why}, body = body - 'run'
+	await sql`UPDATE web_space_turns SET state = ${state}, why = ${why}, body = ${ended(sql)}
 		WHERE ${here(sql, scope)} AND id = ${id}`;
 }
 
@@ -202,7 +204,7 @@ export class HeldTurn {
 	/** Whether it was still this run's to fail. */
 	async fail(sql: Db, why: PlanFault): Promise<boolean> {
 		const rows =
-			await sql`UPDATE web_space_turns SET state = 'failed', why = ${why}, body = body - 'run'
+			await sql`UPDATE web_space_turns SET state = 'failed', why = ${why}, body = ${ended(sql)}
 			WHERE ${this.#mine(sql)} RETURNING 1`;
 		return rows.length > 0;
 	}
@@ -222,7 +224,7 @@ export class HeldTurn {
 	): Promise<void> {
 		this.#hit(
 			await tx`UPDATE web_space_turns SET state = ${state}, why = NULL,
-				base = ${base === undefined ? tx`base` : base}, body = (body - 'run') || ${json(tx, more)}
+				base = ${base === undefined ? tx`base` : base}, body = ${ended(tx)} || ${json(tx, more)}
 				WHERE ${this.#mine(tx)} RETURNING 1`,
 		);
 	}
@@ -250,7 +252,7 @@ export async function takeCut(
 	const told = () =>
 		sql`team_id AS team, owner_id AS owner, id::text, space_id::text AS space`;
 	const failed: Taken[] =
-		await sql`UPDATE web_space_turns SET state = 'failed', why = 'cut', body = body - 'run'
+		await sql`UPDATE web_space_turns SET state = 'failed', why = 'cut', body = ${ended(sql)}
 		WHERE ${over()} AND ${cuts()} > 0 RETURNING ${told()}, '' AS by`;
 	const taken: Taken[] = await sql`UPDATE web_space_turns
 		SET body = jsonb_set(body, '{run}', jsonb_build_object(

@@ -55,7 +55,8 @@ export interface Planned {
 	from: number | null;
 }
 export interface PlanBody {
-	login: HeldLogin;
+	/** Only as long as a run goes on: its end takes both away. */
+	login?: HeldLogin;
 	run?: Lease;
 	/** When it was let think again, in seconds since 1970. */
 	again?: number[];
