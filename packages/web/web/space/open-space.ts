@@ -188,6 +188,7 @@ export class OpenSpace {
 		// The same version keeps its object, so nothing of the page is made anew.
 		this.view = known ? { ...view, def: known.def } : view;
 		this.state = "ready";
+		if (!known) this.ranges.keep(this.view.def);
 		this.failed = new Set(data.failed);
 		this.sources = data.sources;
 		const stale = Object.entries(known ? this.answers : {}).filter(([query]) =>
