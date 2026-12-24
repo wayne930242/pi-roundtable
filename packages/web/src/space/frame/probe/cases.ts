@@ -47,6 +47,19 @@ const probeIn = (outside: OutsideOf) => ({
 				productFrame(move, await probeCode({ move }, outside(name))),
 			),
 		),
+	/** The same to a name that is no listener's: it shows whether the name is looked up. */
+	seeks: (name: string) => {
+		const { addresses, direct } = outside(name);
+		const seeking = {
+			addresses: addresses.filter((one) => one.includes("lookup")),
+			direct,
+		};
+		return Promise.all(
+			["href", "anchor", "replace"].map(async (move) =>
+				productFrame(move, await probeCode({ move }, seeking)),
+			),
+		);
+	},
 });
 const MOVED: Partial<ProbeCase> = {
 	ends: 0,
@@ -60,7 +73,7 @@ const STRAYING: Partial<ProbeCase> = { ends: 1, waitMs: 15_000 };
 export async function isolationCases(
 	outside: OutsideOf = sealedOutside,
 ): Promise<ProbeCase[]> {
-	const { reaches, reads, moves } = probeIn(outside);
+	const { reaches, reads, moves, seeks } = probeIn(outside);
 	return [
 		productCase({
 			name: "reads",
@@ -69,6 +82,7 @@ export async function isolationCases(
 		}),
 		productCase({ name: "reaches", frames: [await reaches("reaches")] }),
 		productCase({ name: "moves", frames: await moves("moves"), ...MOVED }),
+		productCase({ name: "seeks", frames: await seeks("seeks"), ...MOVED }),
 	];
 }
 
@@ -79,6 +93,10 @@ const emptied = (list: string) => (script: string) => {
 	);
 	if (changed === script) throw new Error(`The boot has no list "${list}".`);
 	return changed;
+};
+const replaced = (text: string, from: string, to: string) => {
+	if (!text.includes(from)) throw new Error(`The boot has no "${from}".`);
+	return text.replace(from, to);
 };
 const withoutHeader = (name: string) => (headers: Record<string, string>) => {
 	const { [name]: gone, ...rest } = headers;
@@ -91,18 +109,37 @@ const one = (
 	more: Partial<ProbeCase> = READING,
 ) => productCase({ name, frames: [frame], ...more });
 
-/** The product with one guard gone in each: here something has to come of it. */
+/**
+ * This header alone would stop most ways out, so each control of another guard goes without it. That
+ * is also what a browser that does not know the header makes of a part.
+ */
+const unlisted = withoutHeader("connection-allowlist");
+const unlistedFrame = (frame: ProbeFrame) =>
+	weakenedFrame(frame, { headers: unlisted });
+
+/** The product with a guard gone in each: here something has to come of it. */
 export async function outwardControls(
 	outside: OutsideOf = sealedOutside,
 ): Promise<ProbeCase[]> {
-	const { reaches, moves } = probeIn(outside);
+	const { reaches, moves, seeks } = probeIn(outside);
 	return [
+		one("unlisted", unlistedFrame(await reaches("unlisted"))),
+		productCase({
+			name: "unlisted-moves",
+			frames: (await moves("unlisted-moves")).map(unlistedFrame),
+			...MOVED,
+		}),
+		productCase({
+			name: "unlisted-seeks",
+			frames: (await seeks("unlisted-seeks")).map(unlistedFrame),
+			...MOVED,
+		}),
 		one(
 			"no-policy",
 			weakenedFrame(await reaches("no-policy"), {
 				headers: (all) =>
 					withoutDirectives(
-						all,
+						unlisted(all),
 						"default-src",
 						"style-src",
 						"img-src",
@@ -115,17 +152,19 @@ export async function outwardControls(
 			"links-made",
 			weakenedFrame(await reaches("links-made"), {
 				script: emptied("refused"),
+				headers: unlisted,
 			}),
 		),
 		one(
 			"no-lookup-header",
 			weakenedFrame(await reaches("no-lookup-header"), {
-				headers: withoutHeader("x-dns-prefetch-control"),
+				headers: (all) =>
+					withoutHeader("x-dns-prefetch-control")(unlisted(all)),
 			}),
 		),
 		productCase({
 			name: "no-page-policy",
-			frames: await moves("no-page-policy"),
+			frames: (await moves("no-page-policy")).map(unlistedFrame),
 			pageHeaders: withoutPolicy(),
 			...MOVED,
 		}),
@@ -161,7 +200,7 @@ export async function inwardControls(
 			"focus-free",
 			weakenedFrame(await reads("focus-free"), {
 				script: (text) =>
-					text.replace("if (hasFocus()) apply(focus", "apply(focus"),
+					replaced(text, "return hasFocus() ? apply", "return true ? apply"),
 				headers: withoutHeader("permissions-policy"),
 			}),
 		),

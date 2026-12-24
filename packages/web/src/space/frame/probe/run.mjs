@@ -24,8 +24,9 @@ let now;
 const browser = await launch({
 	profile: "/tmp/profile",
 	args: [
-		// Every name in the world is the listener, except those that show whether one is looked up.
-		`--host-resolver-rules=MAP * 127.0.0.1:${OUTSIDE_PORT}, EXCLUDE 127.0.0.1, EXCLUDE *.lookup.example`,
+		// The probe's names are the listener, except those that show whether one is looked up.
+		// Every other name is one Chromium asks for by itself, and is nowhere.
+		`--host-resolver-rules=MAP *.out.example 127.0.0.1:${OUTSIDE_PORT}, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE *.lookup.example`,
 		`--log-net-log=${NET_LOG}`,
 	],
 	listen(method, params, sessionId) {

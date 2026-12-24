@@ -28,8 +28,9 @@ words.focus();
 window.addEventListener("blur", () =>
 	setTimeout(() => {
 		const { activeElement } = document;
-		if (activeElement?.tagName === "IFRAME")
-			note("focus taken", { frame: activeElement.id });
+		if (activeElement?.tagName !== "IFRAME") return;
+		note("focus taken", { frame: activeElement.id });
+		if (!navigator.userActivation?.isActive) words.focus();
 	}, 0),
 );
 

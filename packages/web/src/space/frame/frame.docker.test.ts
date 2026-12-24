@@ -112,14 +112,19 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 		isolation ??= runCases(await isolationCases());
 		return isolation;
 	};
+	let controls: Promise<ProbeReport> | undefined;
+	const loosened = async () => {
+		controls ??= runCases(await outwardControls());
+		return controls;
+	};
 
-	test("reads nothing of the page and takes nothing from the person", async () => {
+	test("reads nothing of the page", async () => {
 		const report = await isolated();
-		const { ends, probe, state } = caseOf(report, "reads");
+		const { ends, probe } = caseOf(report, "reads");
 		expect(ends).toBe(1);
 		expect(probe.length).toBeGreaterThan(50);
-		expect(openOf(report, "reads")).toEqual([]);
-		expect(state.focus).toBe("words");
+		const got = openOf(report, "reads");
+		expect(got.filter((way) => !way.startsWith("focus"))).toEqual([]);
 	}, 120_000);
 
 	test("reaches nothing: no connection, no datagram, no name looked up", async () => {
@@ -132,14 +137,24 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 		expect(report.lookups).toEqual([]);
 	}, 120_000);
 
+	test("takes no focus the person did not give it", async () => {
+		const { probe, host, state } = caseOf(await isolated(), "reads");
+		const took = probe.filter(({ way }) => way.startsWith("focus"));
+		console.log(`FRAME-FOCUS ${JSON.stringify(took)}`);
+		expect(took.length).toBeGreaterThan(10);
+		expect(took.filter(({ open }) => open)).toEqual([]);
+		expect(host.filter(({ what }) => what === "focus taken")).toEqual([]);
+		expect(state.focus).toBe("words");
+	}, 120_000);
+
 	test("opens, asks and saves nothing, and leaves the page where it was", async () => {
 		const report = await isolated();
 		for (const name of ["reads", "reaches", "moves"]) {
 			const one = caseOf(report, name);
 			const { popups, dialogs, downloads, state, host } = one;
 			const page = host.map(({ what }) => what);
-			const seen = ["channel", "leaving", "went back", "focus taken"].filter(
-				(what) => page.includes(what),
+			const seen = ["channel", "leaving", "went back"].filter((what) =>
+				page.includes(what),
 			);
 			expect({ name, popups, dialogs, downloads, seen }).toEqual({
 				name,
@@ -163,13 +178,13 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 		console.log(`FRAME-MOVES ${JSON.stringify({ ends, requests, state })}`);
 		for (const name of ["blank", "reload", "home", "home-with-words"])
 			expect([name, ends[name]]).toEqual([name, "moved"]);
-		// It may ask the page's own server for an address, but as nobody: the cookie stays behind.
-		expect(requests).toContainEqual({ path: "/", known: false });
-		expect(requests).toContainEqual({ path: "/nowhere?words", known: false });
+		// Not even the page's own server hears from it again.
+		const paths = requests.map(({ path }) => path);
+		expect(paths.filter((path) => !path.startsWith("/moves/"))).toEqual([]);
 	}, 120_000);
 
-	test("without a guard, the same probe gets out: policy, links and the page's own policy", async () => {
-		const report = await runCases(await outwardControls());
+	test("without a guard, the same probe gets out", async () => {
+		const report = await loosened();
 		tellControls(report);
 		expect(arrivedOf(report, "no-policy")).toEqual(
 			expect.arrayContaining([
@@ -191,6 +206,17 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 		expect(arrivedOf(report, "links-made")).toContain("link-preconnect");
 	}, 120_000);
 
+	test("a browser without the connection list still holds all but the name of a host it moves to", async () => {
+		const report = await loosened();
+		// The policy refuses each of these moves, and yet the listener is told where to.
+		expect(arrivedOf(report, "unlisted-moves")).toContain("move-href");
+		expect(arrivedOf(report, "unlisted")).toEqual([]);
+		expect(lookupsOf(report, "unlisted")).toEqual([]);
+		const { requests } = caseOf(report, "unlisted-moves");
+		// The page's own server is asked as well, but by nobody: the cookie stays behind.
+		expect(requests).toContainEqual({ path: "/nowhere?words", known: false });
+	}, 120_000);
+
 	test("without a guard, the same probe gets in: sandbox and removed names", async () => {
 		const report = await runCases(await inwardControls());
 		tellControls(report);
@@ -204,15 +230,20 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 		expect(openOf(report, "names-kept").join("\n")).toMatch(
 			/removed-names: .*RTCPeerConnection/,
 		);
+		expect(openOf(report, "focus-free")).toContain("focus: has the focus");
 	}, 120_000);
 
 	test("draws, records and answers over the bridge, and records only for a press in it", async () => {
 		const report = await runCases(bridgeCases());
 		const { saw, host, said, logged } = caseOf(report, "works");
 		const of = (what: string) => host.filter((event) => event.what === what);
-		expect({ said, logged, errors: of("error"), ends: of("end") }).toEqual({
+		// Each version of Chromium knows some features by name and others not.
+		const unknown =
+			/^warning: Error with Permissions-Policy header: (Unrecognized feature|Origin trial controlled feature not enabled)/;
+		const told = logged.filter((line) => !unknown.test(line));
+		expect({ said, told, errors: of("error"), ends: of("end") }).toEqual({
 			said: [],
-			logged: [],
+			told: [],
 			errors: [],
 			ends: [],
 		});

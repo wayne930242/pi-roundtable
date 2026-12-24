@@ -4,7 +4,10 @@ import { join } from "node:path";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** What every sealed Chromium starts with: nothing of its own to say to any network. */
+/**
+ * What every sealed Chromium starts with. Not `--disable-background-networking`: it would also
+ * switch off the preconnects and lookups that a page asks for, and hide a way out.
+ */
 const QUIET = [
 	"--headless=new",
 	// The container is the sandbox: it has no capability with which Chromium could build its own.
@@ -12,7 +15,6 @@ const QUIET = [
 	"--disable-gpu",
 	"--no-first-run",
 	"--no-default-browser-check",
-	"--disable-background-networking",
 	"--disable-component-update",
 	"--disable-default-apps",
 	"--disable-domain-reliability",

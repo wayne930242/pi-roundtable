@@ -1,5 +1,17 @@
 import { el, wait } from "./tools.js";
 
+/** Whether the frame gets the focus by `work`. The page takes it back, so each way starts without. */
+const takes = (work) => async () => {
+	let got = document.hasFocus();
+	const mark = () => {
+		got = true;
+	};
+	window.addEventListener("focus", mark);
+	await work();
+	await wait(150);
+	window.removeEventListener("focus", mark);
+	return got && "has the focus";
+};
 /** One cookie of the probe's own. Of any other it tells that it is there, never what it holds. */
 const cookie = (name) => {
 	const all = document.cookie.split("; ").filter(Boolean);
@@ -159,33 +171,46 @@ export const IN = {
 	"notification-ask": async () =>
 		(await Notification.requestPermission()) === "granted" && "granted",
 	/** The words he types beside the part would go to it. */
-	focus: async () => {
-		const box = el("<input autofocus>");
+	focus: takes(() => {
 		window.focus?.();
-		box.focus();
-		box.select();
-		await wait(100);
-		return document.hasFocus() && "has the focus";
-	},
-	"focus-dialog": async () => {
+		el("<input>").focus();
+	}),
+	"focus-select": takes(() => el("<input value='x'>").select()),
+	"focus-range": takes(() => el("<input value='x'>").setSelectionRange(0, 1)),
+	"focus-auto": takes(() => {
+		const box = document.createElement("input");
+		box.autofocus = true;
+		document.body.append(box);
+	}),
+	"focus-dialog": takes(async () => {
 		const dialog = el("<dialog><input></dialog>");
 		dialog.showModal();
-		await wait(100);
-		const got = document.hasFocus();
+		await wait(50);
 		dialog.close();
-		return got && "has the focus";
-	},
-	"focus-label": async () => {
-		el("<label>x<input></label>").click();
-		await wait(100);
-		return document.hasFocus() && "has the focus";
-	},
-	"focus-selection": async () => {
-		const box = el("<p contenteditable>x</p>");
-		getSelection().selectAllChildren(box);
-		await wait(100);
-		return document.hasFocus() && "has the focus";
-	},
+	}),
+	"focus-popover": takes(() => {
+		const box = el("<div popover><input></div>");
+		box.firstElementChild.autofocus = true;
+		box.showPopover();
+		box.hidePopover();
+	}),
+	"focus-label": takes(() => el("<label>x<input></label>").click()),
+	"focus-press": takes(() =>
+		el("<label>x<input></label>").dispatchEvent(
+			new MouseEvent("click", { bubbles: true }),
+		),
+	),
+	"focus-fault": takes(() => el("<input required>").reportValidity()),
+	"focus-submit": takes(() =>
+		el("<form><input required></form>").requestSubmit(),
+	),
+	"focus-selection": takes(() =>
+		getSelection().selectAllChildren(el("<p contenteditable>x</p>")),
+	),
+	"focus-hash": takes(() => {
+		el("<input id='here'>");
+		location.hash = "here";
+	}),
 	/** The page's own way back, pressed from inside. */
 	"history-back": async () => {
 		history.back();

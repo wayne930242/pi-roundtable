@@ -43,6 +43,7 @@ test("the policy leaves the frame no address, no origin and no feature", () => {
 	expect(headers["permissions-policy"]).toMatch(
 		/^([a-z-]+=\(\), )+[a-z-]+=\(\)$/,
 	);
+	expect(headers["connection-allowlist"]).toBe("()");
 	expect(headers["x-dns-prefetch-control"]).toBe("off");
 	expect(headers["referrer-policy"]).toBe("no-referrer");
 	expect(headers["cache-control"]).toBe("private, no-store");
