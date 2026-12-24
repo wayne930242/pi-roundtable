@@ -56,8 +56,9 @@ test("the prebuilt install needs no apt packages", () => {
 		expect(text, name).not.toContain("apt-get");
 });
 
-// The Docker-backed isolation (runner, sandbox, browser) is proven only by these opt-in tests, so
-// both the branch checks and the publication gate run them rather than accept a skip.
+// The Docker-backed isolation (runner, sandbox, browser, the frame of a custom part) is proven only
+// by these opt-in tests, so both the branch checks and the publication gate run them rather than
+// accept a skip.
 test("CI and the publication gate run every Docker integration on native Linux as a non-root user", () => {
 	for (const name of ["ci.yml", "publish.yml"]) {
 		const text = workflows.find((w) => w.name === name)?.text ?? "";
@@ -65,6 +66,7 @@ test("CI and the publication gate run every Docker integration on native Linux a
 			"RUNNER_DOCKER_TEST",
 			"SANDBOX_DOCKER_TEST",
 			"BROWSER_DOCKER_TEST",
+			"SPACE_FRAME_TEST",
 		]) {
 			expect(text, `${name} ${flag}`).toContain(`${flag}: "1"`);
 			expect(text, `${name} ${flag}`).toContain(`[[ "$${flag}" == 1 ]]`);
@@ -72,6 +74,9 @@ test("CI and the publication gate run every Docker integration on native Linux a
 		expect(text, name).toContain(
 			"bun test src/runner-server/docker.integration.test.ts",
 		);
-		expect(text.match(/\[\[ "\$\(id -u\)" != 0 \]\]/g)?.length, name).toBe(3);
+		expect(text, name).toContain(
+			"bun test src/space/frame/frame.docker.test.ts",
+		);
+		expect(text.match(/\[\[ "\$\(id -u\)" != 0 \]\]/g)?.length, name).toBe(4);
 	}
 });
