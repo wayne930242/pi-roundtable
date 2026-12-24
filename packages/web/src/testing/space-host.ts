@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { taskLedger } from "pi-roundtable";
+import { type RoundtablePlugin, taskLedger } from "pi-roundtable";
 import { testHost } from "pi-roundtable/testing";
 import { APP_PROTOCOL, type ConfigView, SPACE_PROTOCOL } from "../api-types.ts";
 import type { SpaceOptions } from "../options-types.ts";
@@ -37,6 +37,9 @@ interface Options {
 	openCoordinator?: boolean;
 	ledger?: boolean;
 	timeZone?: string;
+	/** The team of a host that ran before, whose rows this one goes on with. */
+	team?: string;
+	plugins?: RoundtablePlugin[];
 }
 
 /** A real host of two owners and a member, each with a login of their own. */
@@ -45,13 +48,14 @@ export async function spaceHost({
 	legacyNavigation = false,
 	openCoordinator = true,
 	ledger = true,
+	team = crypto.randomUUID(),
+	plugins = [],
 }: Options = {}) {
 	const dataDir = mkdtempSync(join(tmpdir(), "space-"));
 	const socket = join(dataDir, "app.sock");
 	const assetDir = join(dataDir, "assets");
 	mkdirSync(assetDir);
 	writeFileSync(join(assetDir, "index.html"), "<html>app</html>");
-	const team = crypto.randomUUID() as string;
 	const state = { gated: false, refused: false };
 	const host = await testHost({
 		discord: false,
@@ -107,6 +111,7 @@ export async function spaceHost({
 					return {};
 				},
 			},
+			...plugins,
 		],
 	});
 	const { services } = host.context;
