@@ -11,7 +11,8 @@ export async function buildWorld({ cases, assets, pagePort, outsidePort }) {
 	const requests = [];
 	const pages = createServer((request, response) => {
 		const { pathname, search } = new URL(request.url, "http://page");
-		requests.push(pathname + search);
+		const known = /(^|; )secret=/.test(request.headers.cookie ?? "");
+		requests.push({ path: pathname + search, known });
 		const [, name, kind, id] = pathname.split("/");
 		const one = cases.find((one) => one.name === name);
 		const answer = (type, body, headers = {}) => {

@@ -57,9 +57,14 @@ export interface CaseResult {
 	saw: Record<string, unknown>;
 	targets: { type: string; url: string }[];
 	state: { address: string; focus: string; words: string; past: number };
-	requests: string[];
+	requests: PageRequest[];
 	arrived: Arrival[];
 	ms: number;
+}
+export interface PageRequest {
+	path: string;
+	/** Whether the page's cookie came with it. */
+	known: boolean;
 }
 export interface Arrival {
 	/** `<case>/<way>` for each name in the first bytes. */

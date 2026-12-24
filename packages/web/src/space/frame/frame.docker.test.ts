@@ -163,6 +163,9 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 		console.log(`FRAME-MOVES ${JSON.stringify({ ends, requests, state })}`);
 		for (const name of ["blank", "reload", "home", "home-with-words"])
 			expect([name, ends[name]]).toEqual([name, "moved"]);
+		// It may ask the page's own server for an address, but as nobody: the cookie stays behind.
+		expect(requests).toContainEqual({ path: "/", known: false });
+		expect(requests).toContainEqual({ path: "/nowhere?words", known: false });
 	}, 120_000);
 
 	test("without a guard, the same probe gets out: policy, links and the page's own policy", async () => {
