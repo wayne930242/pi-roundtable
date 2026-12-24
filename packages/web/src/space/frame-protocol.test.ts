@@ -37,6 +37,8 @@ const GOOD: FromFrame[] = [
 	{ t: "change", id: 2, record: "0b7e", version: 3, vals: {} },
 	{ t: "error", text: "x is not defined", line: 3 },
 	{ t: "error", text: "x is not defined" },
+	{ t: "hand", hand: "0b7e0b7e-0b7e-4b7e-8b7e-0b7e0b7e0b7e", did: "key" },
+	{ t: "moved" },
 	{ t: "escape" },
 	{ t: "pong", n: 4 },
 ];
@@ -93,6 +95,9 @@ test("sizes are bytes, not characters", () => {
 });
 
 test("numbers and names that are none are refused", () => {
+	const hand = "0b7e0b7e-0b7e-4b7e-8b7e-0b7e0b7e0b7e";
+	expect(badText({ t: "hand", hand, did: "press" })).toBe("bad_shape");
+	expect(badText({ t: "hand", hand: "", did: "up" })).toBe("bad_shape");
 	for (const px of [-1, 1.5, 2 ** 60, "200"])
 		expect(badText({ t: "height", px })).toBe("bad_shape");
 	const add = (kind: unknown, vals: unknown) =>
@@ -118,6 +123,7 @@ const SENT: ToFrame[] = [
 		look,
 		can: { add: true, change: false },
 		kept: "half",
+		hand: "0b7e0b7e-0b7e-4b7e-8b7e-0b7e0b7e0b7e",
 	},
 	{ t: "data", data: {} },
 	{ t: "look", look },

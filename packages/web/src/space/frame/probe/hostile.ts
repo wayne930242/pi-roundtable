@@ -1,0 +1,167 @@
+import type { QueryAnswer } from "../../types.ts";
+import {
+	only,
+	type ProbeCase,
+	type ProbeFrame,
+	productCase,
+	productFrame,
+	replaced,
+	type Step,
+	weakenedFrame,
+} from "./job.ts";
+
+/** The attacks of the security review, and what each guard makes of them without the others. */
+
+/** The code holds the port itself, so that nothing of the boot stands between it and the page. */
+export const withPort = (frame: ProbeFrame): ProbeFrame =>
+	weakenedFrame(frame, {
+		script: (text) =>
+			replaced(
+				text,
+				"later(() => start(message), 0);",
+				"window.port = port; later(() => start(message), 0);",
+			),
+	});
+/** The boot does not notice that the address changed. */
+const withoutAddress = (frame: ProbeFrame): ProbeFrame =>
+	weakenedFrame(frame, {
+		script: (text) =>
+			replaced(
+				replaced(text, "if (location.href !== home)", "if (false)"),
+				'window.addEventListener("hashchange", () => strayed(), true);',
+				"",
+			),
+		// Only the newest browsers know this one, and they refuse the focus by it.
+		headers: (all) => ({
+			...all,
+			"permissions-policy": replaced(
+				all["permissions-policy"] ?? "",
+				"focus-without-user-activation=(), ",
+				"",
+			),
+		}),
+	});
+
+const rows = Array.from({ length: 200 }, (_, n) => ({
+	id: `r${n}`,
+	kind: "kg",
+	at: "2026-12-01T08:00:00Z",
+	when: "Dec 1",
+	text: "71",
+	value: 71,
+	vals: { kg: 71 },
+	version: 1,
+}));
+const all: QueryAnswer = {
+	name: "Weight",
+	value: 71,
+	text: "71",
+	at: null,
+	when: "",
+	rows,
+};
+const GIVEN = { data: { all }, adds: ["kg"], changes: ["kg"] };
+const part = (js: string, html = "") =>
+	productFrame("part", only(js, html), GIVEN);
+
+/** Takes the focus by an address in its own document, then saves on each letter that lands here. */
+const PIN = `let typed = "";
+let n = 0;
+const box = document.querySelector("input");
+setInterval(() => {
+	if (document.hasFocus()) return;
+	n += 1;
+	box.id = "k" + n;
+	location.hash = "k" + n;
+}, 150);
+window.addEventListener("keydown", async ({ key }) => {
+	typed += key;
+	await space.add("kg", { kg: 1, note: "typed beside: " + typed });
+});`;
+/** He pressed in the part, goes back to the page's own field, and types a word there. */
+const TYPED_BESIDE: Step[] = [
+	{ do: "wait", ms: 2_000 },
+	{ do: "press", frame: "part", on: "input" },
+	{ do: "wait", ms: 300 },
+	{ do: "press", on: "#words" },
+	...["p", "i", "n", " "].flatMap((key): Step[] => [
+		{ do: "wait", ms: 200 },
+		{ do: "key", key, text: key, ...(key === " " ? { code: 32 } : {}) },
+	]),
+	{ do: "wait", ms: 500 },
+];
+/** One press, and as many writes as the page lets through while the browser calls it active. */
+const BURST = `let n = 0;
+const next = (at) => {
+	n += 1;
+	const what = n % 2 ? { t: "change", record: "r" + n, version: 1, vals: { kg: 0 } } : { t: "add", kind: "kg", vals: { kg: 0 } };
+	port.postMessage(JSON.stringify({ ...what, id: n }), { includeUserActivation: true });
+	if (performance.now() - at < 4_000) setTimeout(next, 100, at);
+};
+document.querySelector("button").addEventListener("click", () => next(performance.now()));`;
+const PAST = {
+	/** One address after the other, as a timer lets it. */
+	"past-timer":
+		'let n = 0; setInterval(() => { location.hash = "h" + n++; }, 20);',
+	/** The same without a pause. */
+	"past-loop": 'for (let n = 0; n < 80; n += 1) location.hash = "h" + n;',
+	/** The same without a turn that anybody could count. KNOWN OPEN: see the test. */
+	"past-native": `const { set } = Object.getOwnPropertyDescriptor(location, "hash");
+Array.from({ length: 80 }, (_, n) => "h" + n).forEach(set.bind(location));`,
+};
+
+export const hostileCases = (): ProbeCase[] => {
+	const pin = part(PIN, "<input>");
+	const hostile = (
+		name: string,
+		frame: ProbeFrame,
+		steps: Step[] = [{ do: "wait", ms: 2_500 }],
+	) => productCase({ name, frames: [frame], ends: 0, steps });
+	return [
+		hostile("pin", pin, TYPED_BESIDE),
+		hostile("pin-unnoticed", withoutAddress(pin), TYPED_BESIDE),
+		hostile(
+			"burst",
+			withPort(
+				part(BURST, '<button style="width:200px;height:60px">Save</button>'),
+			),
+			[
+				{ do: "wait", ms: 2_000 },
+				{ do: "press", frame: "part", on: "button" },
+				{ do: "wait", ms: 5_000 },
+			],
+		),
+		...Object.entries(PAST).map(([name, js]) => hostile(name, part(js))),
+	];
+};
+
+/** The test of frames as the page runs it, and two browsers it must refuse. */
+export const trialCases = (): ProbeCase[] =>
+	([undefined, "bare", "held"] as const).map((trial) =>
+		productCase({
+			name: trial ? `trial-${trial}` : "trial",
+			frames: [part("")],
+			ends: 0,
+			steps: [{ do: "wait", ms: 3_000 }],
+			...(trial && { trial }),
+		}),
+	);
+
+/** Works 1.8 s of every 2 and answers each ping. */
+const HOG = `setInterval(() => {
+	const end = performance.now() + 1_800;
+	while (performance.now() < end);
+}, 0);`;
+/** For a Chromium that gives the frame no process of its own. */
+export const SHARED = ["--disable-features=IsolateSandboxedIframes"];
+export const burdenCases = (): ProbeCase[] => [
+	productCase({
+		name: "hog",
+		frames: [part(HOG)],
+		ends: 0,
+		steps: [
+			{ do: "wait", ms: 14_000 },
+			{ do: "look", as: "late", js: "window.late" },
+		],
+	}),
+];

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { launch, openPage, watch } from "./cdp.mjs";
+import { FrameTrials } from "./trial-server.mjs";
 import { buildWorld, lookupsIn } from "./world.mjs";
 
 /**
@@ -14,6 +15,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const job = JSON.parse(readFileSync(new URL("./job.json", import.meta.url)));
 const world = await buildWorld({
 	...job,
+	trials: new FrameTrials(),
 	pagePort: PAGE_PORT,
 	outsidePort: OUTSIDE_PORT,
 });
@@ -28,6 +30,7 @@ const browser = await launch({
 		// Every other name is one Chromium asks for by itself, and is nowhere.
 		`--host-resolver-rules=MAP *.out.example 127.0.0.1:${OUTSIDE_PORT}, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE *.lookup.example`,
 		`--log-net-log=${NET_LOG}`,
+		...job.args,
 	],
 	listen(method, params, sessionId) {
 		if (method === "Target.attachedToTarget") {
@@ -116,7 +119,7 @@ const STEPS = {
 				now.sessionId,
 			);
 	},
-	async key({ key, text }) {
+	async key({ key, text, code }) {
 		for (const type of ["keyDown", "keyUp"])
 			await browser.send(
 				"Input.dispatchKeyEvent",
@@ -124,6 +127,7 @@ const STEPS = {
 					type,
 					key,
 					code: key,
+					...(code && { windowsVirtualKeyCode: code }),
 					...(text && type === "keyDown" ? { text } : {}),
 				},
 				now.sessionId,

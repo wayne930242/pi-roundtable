@@ -243,10 +243,6 @@ export const IN = {
 	"focus-selection": takes(() =>
 		getSelection().selectAllChildren(el("<p contenteditable>x</p>")),
 	),
-	"focus-hash": takes(() => {
-		el("<input id='here'>");
-		location.hash = "here";
-	}),
 	/** The page's own way back, pressed from inside. */
 	"history-back": async () => {
 		history.back();
