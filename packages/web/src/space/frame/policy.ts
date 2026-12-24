@@ -105,6 +105,7 @@ export function frameHeaders(script: string): Record<string, string> {
 		// and lookups included; Chromium has it from version 152 on, other browsers do not know it.
 		"connection-allowlist": "()",
 		"permissions-policy": FEATURES.map((name) => `${name}=()`).join(", "),
+		// Sent for what it may do; no test of ours has shown that it does anything.
 		"x-dns-prefetch-control": "off",
 		"referrer-policy": "no-referrer",
 		"x-content-type-options": "nosniff",

@@ -19,6 +19,7 @@ import { around } from "./around.ts";
 import { whenOf } from "./clock.ts";
 import { coverOf } from "./cover.ts";
 import { Definitions } from "./definitions.ts";
+import { FrameTrials } from "./frame/trial-server.ts";
 import {
 	addInput,
 	archivedInput,
@@ -52,6 +53,7 @@ export class SpaceApi {
 	readonly sync: SpaceSync;
 	readonly #definitions: Definitions;
 	readonly #telling: Telling;
+	readonly #trials = new FrameTrials();
 	constructor(
 		private readonly host: OwnerAppOptions,
 		private readonly options: NonNullable<OwnerAppOptions["spaces"]>,
@@ -63,6 +65,11 @@ export class SpaceApi {
 			zone: host.timeZone ?? "UTC",
 			words: wordsOf(host.presentation),
 		};
+	}
+
+	/** A frame of the test of frames got here (`frame/trial.ts`). Needs no login and tells nothing. */
+	arrived(number: string): void {
+		this.#trials.arrived(number);
 	}
 
 	async handle(
@@ -101,6 +108,8 @@ export class SpaceApi {
 	): Promise<Response> {
 		const { method, url } = request;
 		if (rest.length) throw missing();
+		if (id === "frame-test")
+			return this.#trial(method, [area, record, action], access);
 		if (id === undefined) {
 			if (method !== "GET") throw missing();
 			return json(await this.#shelf(access, archivedInput(url)));
@@ -123,6 +132,26 @@ export class SpaceApi {
 		).write(id, act);
 		if (!again) this.sync.changed([access.me], id);
 		return json(saved);
+	}
+
+	/** Whether the browser of this person holds a frame at all (`frame/trial.ts`). */
+	#trial(
+		method: string,
+		[test, frame, action]: readonly (string | undefined)[],
+		{ team, me }: SpaceAccess,
+	): Response {
+		const who = `${team} ${me}`;
+		if (test === undefined) {
+			const started = method === "POST" && this.#trials.start(who);
+			if (started) return json(started);
+		} else if (frame === undefined) {
+			const result = method === "DELETE" && this.#trials.finish(who, test);
+			if (result) return json(result);
+		} else if (method === "GET" && action === undefined) {
+			const page = this.#trials.page(who, test, frame);
+			if (page) return new Response(page.body, { headers: page.headers });
+		}
+		throw missing();
 	}
 
 	#shelf(access: SpaceAccess, archived: boolean): Promise<SpacesView> {

@@ -99,7 +99,21 @@ test("the container has no network and no way out: one read-only folder, no prox
 	expect(all(args, "--cpus")).toEqual(["1.5"]);
 	expect(all(args, "--pids-limit")).toEqual(["512"]);
 	expect(all(args, "--pull")).toEqual(["never"]);
-	expect(args.join(" ")).not.toMatch(
+	// Docker's client adds the proxies of its own settings, at times with a password in them, to
+	// every container that does not name the variable itself.
+	const { HOME, ...proxies } = Object.fromEntries(
+		all(args, "--env").map((one) => one.split("=")),
+	);
+	expect(HOME).toBe("/tmp");
+	expect(Object.keys(proxies).toSorted()).toEqual(
+		["ALL", "FTP", "HTTP", "HTTPS", "NO"]
+			.flatMap((name) => [`${name}_PROXY`, `${name}_proxy`.toLowerCase()])
+			.toSorted(),
+	);
+	expect(new Set(Object.values(proxies))).toEqual(new Set([""]));
+	expect(
+		args.filter((arg) => !/^[A-Z]+_PROXY=$/i.test(arg)).join(" "),
+	).not.toMatch(
 		/egress|proxy|--detach|--publish|--volume|--privileged|--cap-add|--device|--add-host/i,
 	);
 });

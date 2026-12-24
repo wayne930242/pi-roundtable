@@ -22,19 +22,30 @@ export interface ProbeFrame extends FrameDocument {
 	adds?: string[];
 	changes?: string[];
 	kept?: string;
+	/** What the person answers when the page asks about a change; default yes. */
+	confirm?: boolean;
+	/** The page only tells that the part is over, and leaves the frame for the probe to go on. */
+	stay?: true;
 }
 
 /** What is done with the page once it stands. A `frame` names one; without it the page is meant. */
 export type Step =
 	| { do: "wait"; ms: number }
 	| { do: "press"; frame?: string; on: string }
-	| { do: "key"; key: string; text?: string }
+	/** `modifiers` as the browser's own protocol counts them: Alt is 1. */
+	| { do: "key"; key: string; text?: string; code?: number; modifiers?: number }
 	/** Answers with the value of `js` as `saw[as]`. */
 	| { do: "look"; frame?: string; js: string; as: string };
 
 export interface ProbeCase {
 	name: string;
 	pageHeaders: Record<string, string>;
+	/**
+	 * The server's side of the test of frames. `bare` leaves the header out where it matters, as if
+	 * the browser did not know it; `held` puts it on both, so that nobody arrives. `told` says of any
+	 * browser that it held, for a person who looks at the rest of the probe in it.
+	 */
+	trial?: "bare" | "held" | "told";
 	frames: ProbeFrame[];
 	/** How many frames say that they are through, and how long to wait for that. */
 	ends: number;
@@ -92,6 +103,8 @@ export const pageAssets = async () => ({
 /** The files of one sealed run: its script, what the script imports, and `job.json`. */
 export async function jobFiles(
 	cases: readonly ProbeCase[],
+	/** More arguments for Chromium. */
+	args: readonly string[] = [],
 ): Promise<Record<string, string>> {
 	const scripts = ["run.mjs", "cdp.mjs", "world.mjs"].map((name) => [
 		name,
@@ -99,15 +112,20 @@ export async function jobFiles(
 	]);
 	return {
 		...Object.fromEntries(scripts),
-		"job.json": JSON.stringify({ cases, assets: await pageAssets() }),
+		"trial-server.mjs": await bundle("../trial-server.ts", "esm", "node"),
+		"job.json": JSON.stringify({ cases, args, assets: await pageAssets() }),
 	};
 }
 
-async function bundle(name: string, format: "esm" | "iife"): Promise<string> {
+async function bundle(
+	name: string,
+	format: "esm" | "iife",
+	target: "browser" | "node" = "browser",
+): Promise<string> {
 	const built = await Bun.build({
 		entrypoints: [Bun.fileURLToPath(here(name))],
 		format,
-		target: "browser",
+		target,
 	});
 	const [output] = built.outputs;
 	if (!built.success || !output)
@@ -159,6 +177,16 @@ export async function probeCode(
 	};
 }
 
+export const only = (js: string, html = "", css = ""): FrameCode => ({
+	html,
+	css,
+	js,
+});
+export const replaced = (text: string, from: string, to: string) => {
+	if (!text.includes(from)) throw new Error(`The boot has no "${from}".`);
+	return text.replace(from, to);
+};
+
 /** A frame as the product makes it. */
 export const productFrame = (
 	id: string,
@@ -171,7 +199,14 @@ export const productFrame = (
 	...more,
 });
 
-/** The same frame with one of its guards taken away, and a hash that fits. */
+const hashOf = (script: string) =>
+	/'sha256-[^']+'/.exec(
+		frameHeaders(script)["content-security-policy"] ?? "",
+	)?.[0] ?? "";
+/**
+ * The same frame with one of its guards taken away, and a hash that fits. What was taken from it
+ * before stays away.
+ */
 export function weakenedFrame(
 	frame: ProbeFrame,
 	{
@@ -186,10 +221,14 @@ export function weakenedFrame(
 		/^(.*?<script>)(.*)(<\/script>)$/s.exec(frame.body) ?? [];
 	if (text === undefined) throw new Error("This document has no script.");
 	const changed = script(text);
+	const { "content-security-policy": policy, ...rest } = frame.headers;
+	const fitting = policy && {
+		"content-security-policy": policy.replace(hashOf(text), hashOf(changed)),
+	};
 	return {
 		...frame,
 		body: `${before}${changed}${after}`,
-		headers: headers(frameHeaders(changed)),
+		headers: headers({ ...rest, ...fitting }),
 	};
 }
 

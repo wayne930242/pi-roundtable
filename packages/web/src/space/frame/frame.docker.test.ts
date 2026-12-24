@@ -13,6 +13,12 @@ import {
 	readsCode,
 } from "./probe/cases.ts";
 import {
+	burdenCases,
+	hostileCases,
+	SHARED,
+	trialCases,
+} from "./probe/hostile.ts";
+import {
 	jobFiles,
 	type ProbeCase,
 	type ProbeFrame,
@@ -51,10 +57,13 @@ afterAll(() => {
 	for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
 
-async function runCases(cases: readonly ProbeCase[]): Promise<ProbeReport> {
+async function runCases(
+	cases: readonly ProbeCase[],
+	args: readonly string[] = [],
+): Promise<ProbeReport> {
 	const dir = mkdtempSync(join(tmpdir(), "space-frame-"));
 	dirs.push(dir);
-	for (const [name, text] of Object.entries(await jobFiles(cases)))
+	for (const [name, text] of Object.entries(await jobFiles(cases, args)))
 		writeFileSync(join(dir, name), text);
 	const bytes = await browser.run({
 		dir,
@@ -86,6 +95,14 @@ const arrivedOf = (report: ProbeReport, name: string) => [
 			.map((way) => way.slice(name.length + 1)),
 	),
 ];
+/** Which frames the page ended, and why. */
+const endsOf = (report: ProbeReport, name: string) =>
+	caseOf(report, name)
+		.host.filter(({ what }) => what === "end")
+		.map(({ id, reason }) => [id, reason])
+		.sort();
+const toldOf = (report: ProbeReport, name: string, what: string) =>
+	caseOf(report, name).host.filter((event) => event.what === what);
 const lookupsOf = (report: ProbeReport, name: string) =>
 	report.lookups.filter((host) => host.includes(`.${name}.`));
 const openOf = (report: ProbeReport, name: string) =>
@@ -138,17 +155,14 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 	}, 120_000);
 
 	test("takes no focus the person did not give it", async () => {
-		const { probe, host, state } = caseOf(await isolated(), "reads");
+		const report = await isolated();
+		const { probe, state } = caseOf(report, "reads");
 		const took = probe.filter(({ way }) => way.startsWith("focus"));
 		console.log(`FRAME-FOCUS ${JSON.stringify(took)}`);
 		expect(took.length).toBeGreaterThan(10);
-		// KNOWN OPEN in Chromium 156: an address within the document focuses what it names, and no
-		// script can stand before `location`. The newest browsers refuse it by the header. It lets
-		// nothing be written: see "stolen" below.
-		const known = took.filter(({ way, open }) => open && way === "focus-hash");
-		expect(took.filter((one) => one.open && !known.includes(one))).toEqual([]);
-		const times = host.filter(({ what }) => what === "focus taken").length;
-		expect(times).toBe(known.length);
+		// An address within the document takes it all the same, which ends the part: see "pin".
+		expect(took.filter(({ open }) => open)).toEqual([]);
+		expect(toldOf(report, "reads", "focus taken")).toEqual([]);
 		expect(state.focus).toBe("words");
 	}, 120_000);
 
@@ -181,7 +195,7 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 			]),
 		);
 		console.log(`FRAME-MOVES ${JSON.stringify({ ends, requests, state })}`);
-		for (const name of ["blank", "reload", "home", "home-with-words"])
+		for (const name of ["blank", "reload", "home", "home-with-words", "hash"])
 			expect([name, ends[name]]).toEqual([name, "moved"]);
 		// Not even the page's own server hears from it again.
 		const paths = requests.map(({ path }) => path);
@@ -206,13 +220,14 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 			]),
 		);
 		expect(arrivedOf(report, "no-page-policy")).toEqual(
-			expect.arrayContaining(["move-href", "move-anchor", "move-replace"]),
+			expect.arrayContaining(["move-href", "move-assign", "move-replace"]),
 		);
 		expect(arrivedOf(report, "links-made")).toContain("link-preconnect");
 	}, 120_000);
 
-	test("a browser without the connection list still holds all but the name of a host it moves to", async () => {
+	test("Chromium without the connection list still holds all but the name of a host it moves to", async () => {
 		const report = await loosened();
+		// WebKit holds less, and is given nothing: the gate is what says so, not this test.
 		// The policy refuses each of these moves, and yet the listener is told where to.
 		expect(arrivedOf(report, "unlisted-moves")).toContain("move-href");
 		expect(arrivedOf(report, "unlisted")).toEqual([]);
@@ -235,6 +250,7 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 		expect(openOf(report, "names-kept").join("\n")).toMatch(
 			/removed-names: .*RTCPeerConnection/,
 		);
+		expect(openOf(report, "names-kept").join("\n")).toMatch(/links: /);
 		expect(openOf(report, "focus-free")).toContain("focus: has the focus");
 	}, 120_000);
 
@@ -245,29 +261,61 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 		// Each version of Chromium knows some features by name and others not.
 		const unknown =
 			/^warning: Error with Permissions-Policy header: (Unrecognized feature|Origin trial controlled feature not enabled)/;
-		const told = logged.filter((line) => !unknown.test(line));
+		// The test of frames: its two are of our own origin, and where they arrive nothing is served.
+		const sandbox = /^warning: An iframe which has both allow-scripts and/;
+		const nothing = /^error: Failed to load resource: .* 404 /;
+		expect(logged.filter((line) => nothing.test(line)).length).toBeLessThan(4);
+		const told = logged.filter(
+			(line) => ![unknown, sandbox, nothing].some((one) => one.test(line)),
+		);
+		console.log(`FRAME-WORKS ${JSON.stringify({ saw, host })}`);
 		expect({ said, told, errors: of("error"), ends: of("end") }).toEqual({
 			said: [],
 			told: [],
 			errors: [],
 			ends: [],
 		});
-		const { focused, guessed, ...rest } = saw;
-		// Whether the page alone would have taken the stolen focus for a press in the part.
-		console.log(`FRAME-STOLEN ${JSON.stringify({ focused, guessed })}`);
-		expect(rest).toEqual({
+		expect(saw).toEqual({
 			shown: "Weight 71.2",
 			table: "a b",
 			colour: "rgb(253, 250, 243)",
 			unasked: "refused",
 			elsewhere: "refused",
-			stolen: "refused",
 			pressed: "Written down.",
+			twice: "refused",
+			changed: "Changed.",
+			letter: "refused",
+			space: "refused",
+			"twice more": "refused",
+			// By a key that no listener hears before the press: so a reader of the screen presses.
+			cleared: "",
+			reader: "Written down.",
+			"reader again": "refused",
 			night: ["rgb(27, 24, 22)", "true"],
 			later: "Weight 72",
+			// Neither the first event nor a later one was in the code's reach.
+			caught: "undefined,undefined",
 		});
+		const save = { do: "add", kind: "kg", vals: { kg: 71.5 } };
 		expect(of("write").map(({ write }) => write)).toEqual([
-			{ do: "add", kind: "kg", vals: { kg: 71.5 } },
+			save,
+			{ do: "change", record: "r1", version: 1, vals: { kg: 0 } },
+			// By Enter, by Space, and by the browser itself.
+			save,
+			save,
+			save,
+		]);
+		expect(of("added")).toHaveLength(4);
+		expect(of("confirm").map(({ change }) => change)).toEqual([
+			{
+				kind: "kg",
+				record: "r1",
+				at: "2026-12-01T08:00:00Z",
+				when: "Dec 1",
+				text: "71.2",
+				before: { kg: 71.2 },
+				after: { kg: 0 },
+			},
 		]);
 		expect(of("keep").at(-1)?.text).toBe("typed words");
 		expect(of("height").length).toBeGreaterThan(0);
@@ -285,19 +333,106 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 				["starves", 2],
 			]),
 		);
-		const ended = (name: string) =>
-			caseOf(report, name)
-				.host.filter(({ what }) => what === "end")
-				.map(({ id, reason }) => [id, reason])
-				.sort();
-		expect(ended("wrong")).toEqual([
+		expect(endsOf(report, "wrong")).toEqual([
 			["floods", "flood"],
 			["forges", "message"],
 			["says-ready", "message"],
 			["speaks", "message"],
 		]);
 		expect(wrong.host.filter(({ what }) => what === "write")).toEqual([]);
-		expect(ended("hangs")).toEqual([["hangs", "stuck"]]);
+		expect(endsOf(report, "hangs")).toEqual([["hangs", "stuck"]]);
+	}, 120_000);
+
+	let attacks: Promise<ProbeReport> | undefined;
+	const attacked = async () => {
+		attacks ??= runCases([...trialCases(), ...hostileCases()]);
+		return attacks;
+	};
+
+	test("gives a part nothing before this browser has shown that it holds a frame", async () => {
+		const report = await attacked();
+		/** Whether the login came along, for each frame that arrived. */
+		const cameTo = (name: string) =>
+			caseOf(report, name)
+				.requests.filter(({ path }) => path.endsWith("/arrived"))
+				.map(({ known }) => known);
+		const told: Record<string, unknown> = Object.fromEntries(
+			["trial", "trial-bare", "trial-held"].map((name) => {
+				const [{ what: _what, ...trial } = { what: "" }] = toldOf(
+					report,
+					name,
+					"trial",
+				);
+				return [name, { ...trial, came: cameTo(name) }];
+			}),
+		);
+		console.log(`FRAME-TRIAL ${JSON.stringify(told)}`);
+		const { came, ...bare } = told["trial-bare"] as { came: boolean[] };
+		// It is over with the first guarded frame that arrives, so not all six need to come.
+		expect(came.length).toBeGreaterThan(0);
+		expect(came.every(Boolean)).toBe(true);
+		const others: Record<string, unknown> = { ...told, "trial-bare": bare };
+		expect(others).toEqual({
+			trial: { ok: true, came: [true, true, true] },
+			"trial-bare": { ok: false, why: "open" },
+			"trial-held": { ok: false, why: "unsure", came: [] },
+		});
+		expect(toldOf(report, "trial", "ready")).toHaveLength(1);
+		for (const name of ["trial-bare", "trial-held"]) {
+			expect(toldOf(report, name, "ready")).toEqual([]);
+			// The part's own document was not even asked for.
+			const paths = caseOf(report, name).requests.map(({ path }) => path);
+			expect(paths.filter((path) => path.includes("/frame/"))).toEqual([]);
+		}
+	}, 120_000);
+
+	test("a word typed beside the part saves nothing, and the part that took the keys is over", async () => {
+		const report = await attacked();
+		for (const [name, ends] of [
+			["pin", [["part", "moved"]]],
+			["pin-unnoticed", [["part", "focus"]]],
+			["pin-quiet", []],
+		] as [string, string[][]][]) {
+			const { state, saw } = caseOf(report, name);
+			console.log(`FRAME-PIN ${name} ${JSON.stringify({ ...state, ...saw })}`);
+			expect([name, toldOf(report, name, "write")]).toEqual([name, []]);
+			expect([name, endsOf(report, name)]).toEqual([name, ends]);
+		}
+		// Else it took nothing, and the case shows nothing.
+		expect(caseOf(report, "pin-quiet").saw.focus).toBe("IFRAME");
+	}, 120_000);
+
+	test("one press saves once, whatever the code asks for and however long it asks", async () => {
+		const report = await attacked();
+		expect(toldOf(report, "burst", "confirm")).toHaveLength(1);
+		expect(toldOf(report, "burst", "write")).toHaveLength(1);
+		expect(endsOf(report, "burst")).toEqual([]);
+	}, 120_000);
+
+	test("a part that writes into the tab's history is over at its first step", async () => {
+		const report = await attacked();
+		const steps = (name: string) => {
+			const [stands] = toldOf(report, name, "page stands");
+			return caseOf(report, name).state.past - Number(stands?.past);
+		};
+		const names = ["past-timer", "past-loop", "past-native"];
+		const all = Object.fromEntries(names.map((name) => [name, steps(name)]));
+		console.log(`FRAME-PAST ${JSON.stringify(all)}`);
+		for (const name of names)
+			expect([name, endsOf(report, name)]).toEqual([name, [["part", "moved"]]]);
+		// KNOWN OPEN: `past-native` hands the setter to the browser's own loop, which nobody can
+		// stop: the part is over only after it, and the steps stay in the history.
+		expect(all["past-timer"]).toBeLessThanOrEqual(2);
+		expect(all["past-loop"]).toBeLessThanOrEqual(2);
+	}, 120_000);
+
+	test("a part that keeps the page waiting is over, where the two share a thread", async () => {
+		const report = await runCases(burdenCases(), SHARED);
+		const { saw, targets, host } = caseOf(report, "hog");
+		console.log(`FRAME-HOG ${JSON.stringify({ ...saw, targets, host })}`);
+		// Else they shared none, and the case shows nothing.
+		expect((saw.late as { all: number }).all).toBeGreaterThan(3_000);
+		expect(endsOf(report, "hog")).toEqual([["part", "heavy"]]);
 	}, 120_000);
 });
 

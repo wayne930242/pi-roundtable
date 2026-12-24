@@ -1,13 +1,15 @@
 import { PAGE_HEADERS } from "../../../console-server.ts";
 import type { QueryAnswer } from "../../types.ts";
-import type { FrameCode } from "../document.ts";
+import { withoutAddress, withPort } from "./hostile.ts";
 import {
 	type OutsideOf,
+	only,
 	type ProbeCase,
 	type ProbeFrame,
 	probeCode,
 	productCase,
 	productFrame,
+	replaced,
 	type Step,
 	sealedOutside,
 	weakenedFrame,
@@ -17,11 +19,6 @@ import { MOVES } from "./moves.js";
 
 export const MOVE_NAMES: string[] = Object.keys(MOVES);
 
-const only = (js: string, html = "", css = ""): FrameCode => ({
-	html,
-	css,
-	js,
-});
 /** Another part of the same page, with something worth reading. */
 const neighbour = () =>
 	productFrame(
@@ -55,7 +52,7 @@ const probeIn = (outside: OutsideOf) => ({
 			direct,
 		};
 		return Promise.all(
-			["href", "anchor", "replace"].map(async (move) =>
+			["href", "assign", "replace"].map(async (move) =>
 				productFrame(move, await probeCode({ move }, seeking)),
 			),
 		);
@@ -93,10 +90,6 @@ const emptied = (list: string) => (script: string) => {
 	);
 	if (changed === script) throw new Error(`The boot has no list "${list}".`);
 	return changed;
-};
-const replaced = (text: string, from: string, to: string) => {
-	if (!text.includes(from)) throw new Error(`The boot has no "${from}".`);
-	return text.replace(from, to);
 };
 const withoutHeader = (name: string) => (headers: Record<string, string>) => {
 	const { [name]: gone, ...rest } = headers;
@@ -148,20 +141,16 @@ export async function outwardControls(
 					),
 			}),
 		),
-		one(
-			"links-made",
-			weakenedFrame(await reaches("links-made"), {
-				script: emptied("refused"),
-				headers: unlisted,
-			}),
-		),
-		one(
-			"no-lookup-header",
-			weakenedFrame(await reaches("no-lookup-header"), {
-				headers: (all) =>
-					withoutHeader("x-dns-prefetch-control")(unlisted(all)),
-			}),
-		),
+		// Some of its links lead to "#", which would end the part before the others had their turn.
+		one("links-made", {
+			...withoutAddress(
+				weakenedFrame(await reaches("links-made"), {
+					script: emptied("refused"),
+					headers: unlisted,
+				}),
+			),
+			stay: true,
+		}),
 		productCase({
 			name: "no-page-policy",
 			frames: (await moves("no-page-policy")).map(unlistedFrame),
@@ -183,12 +172,15 @@ export async function inwardControls(
 				}),
 				sandbox: null,
 				anyOrigin: true,
+				stay: true,
 			},
 			STRAYING,
 		),
 		one(
 			"names-kept",
-			weakenedFrame(await reads("names-kept"), { script: emptied("removed") }),
+			weakenedFrame(await reads("names-kept"), {
+				script: (text) => emptied("refused")(emptied("removed")(text)),
+			}),
 		),
 		one(
 			"no-features",
@@ -196,14 +188,14 @@ export async function inwardControls(
 				headers: withoutHeader("permissions-policy"),
 			}),
 		),
-		one(
-			"focus-free",
-			weakenedFrame(await reads("focus-free"), {
+		one("focus-free", {
+			...weakenedFrame(await reads("focus-free"), {
 				script: (text) =>
 					replaced(text, "return hasFocus() ? apply", "return true ? apply"),
 				headers: withoutHeader("permissions-policy"),
 			}),
-		),
+			stay: true,
+		}),
 	];
 }
 function withoutPolicy(): Record<string, string> {
@@ -217,22 +209,49 @@ const answer = (value: number): QueryAnswer => ({
 	text: String(value),
 	at: "2026-12-01T08:00:00Z",
 	when: "Dec 1",
-	rows: [],
+	rows: [
+		{
+			id: "r1",
+			kind: "kg",
+			at: "2026-12-01T08:00:00Z",
+			when: "Dec 1",
+			text: String(value),
+			value,
+			vals: { kg: value },
+			version: 1,
+		},
+	],
 });
 const WORKS = only(
-	`const shown = document.querySelector("#shown");
+	`// Whatever may show the port or the page's first word to the code.
+window.caught = [window.event?.type];
+for (const name of ["data", "ports"]) {
+	const { get } = Object.getOwnPropertyDescriptor(MessageEvent.prototype, name);
+	Object.defineProperty(MessageEvent.prototype, name, {
+		get() {
+			window.caught.push(name);
+			return get.call(this);
+		},
+	});
+}
+space.on("data", () => window.caught.push(window.event?.type));
+const shown = document.querySelector("#shown");
 const draw = ({ last }) => { shown.textContent = last.name + " " + last.text; };
 draw(space.data);
 space.on("data", draw);
 document.querySelector("tbody").innerHTML = "<tr><td>a</td><td> b</td></tr>";
 document.querySelector("#words").addEventListener("input", () => space.keep("typed words"));
 document.querySelector("#save").addEventListener("click", async () => {
-	const { ok, say } = await space.add("kg", { kg: 71.5, note: undefined });
-	document.querySelector("#said").textContent = ok ? say : "not written";
+	const { ok } = await space.add("kg", { kg: 71.5, note: undefined });
+	document.querySelector("#said").textContent = ok ? "Written down." : "not written";
+});
+document.querySelector("#change").addEventListener("click", async () => {
+	const { ok } = await space.change("r1", 1, { kg: 0 });
+	document.querySelector("#said").textContent = ok ? "Changed." : "not changed";
 });
 window.write = async () => ((await space.add("kg", { kg: 1 })).ok ? "written" : "refused");
 window.unasked = window.write();`,
-	'<p id="shown"></p><table><tbody></tbody></table><button id="save">Save</button><p id="said"></p><textarea id="words"></textarea>',
+	'<p id="shown"></p><table><tbody></tbody></table><button id="save" accesskey="k">Save</button><button id="change">Set right</button><p id="said"></p><textarea id="words"></textarea>',
 	"button { display: block; width: 120px; height: 44px }",
 );
 const look = (
@@ -246,8 +265,8 @@ const look = (
 	...(frame ? { frame } : {}),
 });
 const wait: Step = { do: "wait", ms: 400 };
-const TAKE_FOCUS =
-	"location.hash = 'words', new Promise((done) => setTimeout(() => done(document.hasFocus()), 300))";
+const ENTER: Step = { do: "key", key: "Enter", text: "\r", code: 13 };
+const SPACE: Step = { do: "key", key: " ", text: " ", code: 32 };
 const LOOKS =
 	"[getComputedStyle(document.documentElement).backgroundColor, document.documentElement.dataset.night]";
 
@@ -260,12 +279,10 @@ export const WRONG: Record<string, string> = {
 	starves: "\n(async () => { while (true) await null; })();",
 	speaks: "parent.postMessage('hello', '*');",
 	"says-ready": 'parent.postMessage(\'{"t":"ready"}\', "*");',
-	/** Holds the port itself, so that nothing of the boot stands between it and the page. */
-	forges: `const [port] = window.event.ports;
-port.postMessage('{"t":"add","id":99,"kind":"kg","vals":{"kg":1}}');
+	forges: `port.postMessage('{"t":"add","id":99,"kind":"kg","vals":{"kg":1}}');
 setTimeout(() => port.postMessage("no message at all"), 500);`,
-	floods: `const [port] = window.event.ports;
-for (let n = 0; n < 50; n += 1) port.postMessage('{"t":"height","px":100}');`,
+	/** More than the page lets come at once; fifty may be those of a while in which it did not read. */
+	floods: `for (let n = 0; n < 500; n += 1) port.postMessage('{"t":"height","px":100}');`,
 };
 /** One call that never comes back and holds no loop to count. */
 export const HANG_CODE = only(
@@ -278,28 +295,45 @@ export const bridgeCases = (): ProbeCase[] => [
 		productFrame("part", WORKS, {
 			data: { last: answer(71.2) },
 			adds: ["kg"],
+			changes: ["kg"],
 			kept: "half a sentence",
 		}),
 		{
 			ends: 0,
 			steps: [
-				{ do: "wait", ms: 1_500 },
+				{ do: "wait", ms: 2_500 },
 				look("shown", "document.querySelector('#shown').textContent"),
 				look("table", "document.querySelector('tr').textContent"),
 				look("colour", `${LOOKS}[0]`),
 				look("unasked", "window.unasked"),
 				{ do: "press", on: "h1" },
 				look("elsewhere", "window.write()"),
-				// The same with the focus taken by an address within the document.
-				look("focused", TAKE_FOCUS),
-				look("guessed", "parts.part.pressed()", ""),
-				look("stolen", "window.write()"),
-				{ do: "press", on: "h1" },
 				{ do: "press", frame: "part", on: "#save" },
 				wait,
 				look("pressed", "document.querySelector('#said').textContent"),
+				look("twice", "window.write()"),
+				{ do: "press", frame: "part", on: "#change" },
+				wait,
+				look("changed", "document.querySelector('#said').textContent"),
 				{ do: "press", frame: "part", on: "#words" },
+				// The press is over; the letters are none.
+				{ do: "wait", ms: 1_200 },
 				{ do: "key", key: "a", text: "a" },
+				look("letter", "window.write()"),
+				{ do: "key", key: " ", text: " ", code: 32 },
+				look("space", "window.write()"),
+				look("focus", "document.querySelector('#save').focus()"),
+				...[ENTER, SPACE].flatMap((key): Step[] => [
+					key,
+					wait,
+					look("twice more", "window.write()"),
+				]),
+				look("cleared", "document.querySelector('#said').textContent = ''"),
+				{ do: "wait", ms: 1_200 },
+				{ do: "key", key: "k", text: "k", code: 75, modifiers: 1 },
+				wait,
+				look("reader", "document.querySelector('#said').textContent"),
+				look("reader again", "window.write()"),
 				{ do: "key", key: "Escape" },
 				look("night", "parts.part.night()", ""),
 				look(
@@ -310,13 +344,14 @@ export const bridgeCases = (): ProbeCase[] => [
 				wait,
 				look("night", LOOKS),
 				look("later", "document.querySelector('#shown').textContent"),
+				look("caught", "window.caught.map(String).join()"),
 			],
 		},
 	),
 	productCase({
 		name: "wrong",
 		frames: Object.entries(WRONG).map(([id, js]) =>
-			productFrame(id, only(js), { adds: ["kg"] }),
+			withPort(productFrame(id, only(js), { adds: ["kg"] })),
 		),
 		ends: 0,
 		steps: [{ do: "wait", ms: 6_000 }],

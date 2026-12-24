@@ -191,7 +191,24 @@ export function spacesPath(rest: string) {
 	return parts?.[0] === "api" && parts[1] === "spaces";
 }
 
+/** What the page shows in a frame: a PDF of the files pane, a custom part, and the test of frames. */
+const FRAMED = [
+	"api/workspace/:place/raw",
+	"api/spaces/:id/frame/:hash",
+	"api/spaces/frame-test/:test/:frame",
+	"api/spaces/frame-test/:test/:frame/arrived",
+];
+/** Whether a path below the mount is meant for a frame. */
+export function mayBeFramed(rest: string): boolean {
+	const parts = partsOf(rest);
+	return !!parts && FRAMED.some((path) => matches(path, parts));
+}
+
 const SPACE_RULES = [
+	row(["POST"], "api/spaces/frame-test", "O", true),
+	row(["DELETE"], "api/spaces/frame-test/:test", "O", true),
+	row(["GET"], "api/spaces/frame-test/:test/:frame", "O", true),
+	row(["GET"], "api/spaces/frame-test/:test/:frame/arrived", "O", true),
 	row(["GET"], "api/spaces", "O", true),
 	row(["GET"], "api/spaces/:id", "O", true),
 	row(["GET"], "api/spaces/:id/data", "O", true),

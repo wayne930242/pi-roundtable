@@ -43,6 +43,8 @@ export type ToFrame =
 			can: { add: boolean; change: boolean };
 			/** The words the part asked to keep before. */
 			kept?: string;
+			/** What the frame's boot names in each `hand`; it keeps it from the part's code. */
+			hand: string;
 	  }
 	| { t: "data"; data: FrameData }
 	| { t: "look"; look: Look }
@@ -63,17 +65,32 @@ export type FromFrame =
 	  }
 	/** Something went wrong in the code; `line` is a line of the code as it was written. */
 	| { t: "error"; text: string; line?: number }
+	/**
+	 * What a person did in the frame, as the boot saw it before any code: a pointer went `down` or
+	 * `up`, or `key`, which is Enter or Space on a control. A `click` is one that neither explains: a
+	 * reader of the screen pressed. `tab` led the focus out. `hand` is the word from `init`.
+	 */
+	| { t: "hand"; hand: string; did: HandAct }
+	/** The code was at work for so long since the last word of this kind. */
+	| { t: "busy"; ms: number }
+	/** The document's address changed. The code did that, and nobody else could. */
+	| { t: "moved" }
 	/** Escape was pressed and the code had no use for it. */
 	| { t: "escape" }
 	| { t: "pong"; n: number };
+
+/** `late` is a pointer that went down while the frame was busy: true, and no word about now. */
+export type HandAct = "down" | "late" | "up" | "key" | "click" | "tab";
 
 /** The one message sent to the window, and not over the port: the code's document stands. */
 export const READY = '{"t":"ready"}';
 
 export const FRAME_LIMITS = {
-	/** What a frame may send: one message in UTF-8 bytes, and how many in any second. */
+	/** What a frame may send: one message in UTF-8 bytes, and how many a second in the long run. */
 	messageBytes: 64 * 1024,
 	perSecond: 20,
+	/** So many may come at once: those of some seconds in which the page did not get to read them. */
+	burst: 100,
 	/** What the page may send: the answers of six queries are far larger than a frame's words. */
 	dataBytes: 2 * 1024 * 1024,
 	keepBytes: 4 * 1024,
@@ -108,6 +125,16 @@ function keysAre(value: Shape, keys: readonly string[]): boolean {
 		keys.every((key) => key.endsWith("?") || Object.hasOwn(value, key))
 	);
 }
+const HAND_ACTS: readonly HandAct[] = [
+	"down",
+	"late",
+	"up",
+	"key",
+	"click",
+	"tab",
+];
+const isHand = (value: unknown): value is string =>
+	typeof value === "string" && /^[0-9a-f-]{36}$/.test(value);
 const isCount = (value: unknown): value is number =>
 	Number.isSafeInteger(value) && (value as number) >= 0;
 const isId = (value: unknown): value is Id =>
@@ -152,6 +179,12 @@ const FROM_FRAME: Record<FromFrame["t"], (value: Shape) => boolean> = {
 		typeof m.text === "string" &&
 		m.text.length <= FRAME_LIMITS.errorChars &&
 		(m.line === undefined || isCount(m.line)),
+	hand: (m) =>
+		keysAre(m, ["hand", "did"]) &&
+		isHand(m.hand) &&
+		HAND_ACTS.some((act) => act === m.did),
+	busy: (m) => keysAre(m, ["ms"]) && isCount(m.ms),
+	moved: (m) => keysAre(m, []),
 	escape: (m) => keysAre(m, []),
 	pong: (m) => keysAre(m, ["n"]) && isCount(m.n),
 };
@@ -212,7 +245,8 @@ const isData = (value: unknown): value is FrameData =>
 
 const TO_FRAME: Record<ToFrame["t"], (value: Shape) => boolean> = {
 	init: (m) =>
-		keysAre(m, ["data", "look", "can", "kept?"]) &&
+		keysAre(m, ["data", "look", "can", "kept?", "hand"]) &&
+		isHand(m.hand) &&
 		isData(m.data) &&
 		isLook(m.look) &&
 		isShape(m.can) &&
@@ -260,18 +294,24 @@ export class FrameMessageError extends Error {
 	}
 }
 
-/** Counts messages: `take()` is false once more than `limit` came within any second. */
+/**
+ * Counts messages: `take()` is false once more came than `perSecond` allows for in the long run and
+ * `burst` at once. The page counts them when it reads them, and may read those of a while together.
+ */
 export function rateLimit(
-	limit: number,
+	{ perSecond, burst }: { perSecond: number; burst: number },
 	now: () => number,
 ): { take(): boolean } {
-	const times: number[] = [];
+	let left = burst;
+	let last = now();
 	return {
 		take() {
 			const at = now();
-			while (times[0] !== undefined && at - times[0] >= 1_000) times.shift();
-			times.push(at);
-			return times.length <= limit;
+			left = Math.min(burst, left + ((at - last) / 1_000) * perSecond);
+			last = at;
+			if (left < 1) return false;
+			left -= 1;
+			return true;
 		},
 	};
 }

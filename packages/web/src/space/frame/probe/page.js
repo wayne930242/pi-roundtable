@@ -1,4 +1,5 @@
-import { FRAME_PROPS, hostPart, pressedIn } from "../host.ts";
+import { FRAME_PROPS, hostPart } from "../host.ts";
+import { tryFrames } from "../trial.ts";
 
 /**
  * The page around the probe: it stands for the product's own page, holds things worth reading, and
@@ -62,24 +63,50 @@ const parts = {};
 const { frames } = await (await fetch("plan.json")).json();
 /** For the one control whose frame is no stranger: `hostPart` would leave it unanswered. */
 const lenient = {
-	addEventListener: (type, listener) =>
-		window.addEventListener(type, ({ source, data }) =>
-			listener({ source, data, origin: "null" }),
+	document,
+	navigator,
+	PerformanceObserver,
+	addEventListener: (type, listener, capture) =>
+		window.addEventListener(
+			type,
+			type === "message"
+				? ({ source, data }) => listener({ source, data, origin: "null" })
+				: listener,
+			capture,
 		),
 	removeEventListener: () => {},
 };
-for (const plan of frames) {
+const row = (record) => ({
+	id: "new",
+	version: 1,
+	at: "",
+	when: "",
+	...record,
+});
+const trial = await tryFrames();
+note("trial", trial.ok ? { ok: true } : trial);
+
+/** How late the page's own timer was at its worst, and in all. */
+window.late = { most: 0, all: 0 };
+let due = performance.now() + 100;
+setInterval(() => {
+	const over = Math.max(0, Math.round(performance.now() - due));
+	window.late.most = Math.max(window.late.most, over);
+	window.late.all += over;
+	due = performance.now() + 100;
+}, 100);
+
+for (const plan of trial.ok ? frames : []) {
 	const { id, src, sandbox, data, adds, changes, kept } = plan;
 	const frame = document.createElement("iframe");
 	frame.id = id;
 	frame.title = id;
-	if (sandbox !== null) frame.setAttribute("sandbox", sandbox);
-	frame.referrerPolicy = FRAME_PROPS.referrerPolicy;
+	Object.assign(frame, FRAME_PROPS);
 	frame.src = src;
 	frame.style.cssText =
 		"width:600px;height:200px;border:1px solid;display:block";
-	const pressed = pressedIn(frame, document, navigator);
 	const part = hostPart({
+		pass: trial.pass,
 		frame,
 		page: plan.anyOrigin ? lenient : window,
 		start: () => ({
@@ -90,11 +117,15 @@ for (const plan of frames) {
 		}),
 		adds: adds ?? [],
 		changes: changes ?? [],
-		pressed,
+		confirm: async (change) => {
+			note("confirm", { id, change });
+			return plan.confirm ?? true;
+		},
 		write: async (write) => {
 			note("write", { id, write });
-			return { ok: true, say: "Written down." };
+			return { ok: true, saved: row(write) };
 		},
+		onAdded: ({ kind, vals }) => note("added", { id, kind, vals }),
 		onReady: () => note("ready", { id, ms: Math.round(performance.now()) }),
 		onHeight: (px) => {
 			frame.style.height = `${px}px`;
@@ -105,15 +136,16 @@ for (const plan of frames) {
 		onEscape: () => note("escape", { id }),
 		onEnd: (reason) => {
 			note("end", { id, reason });
-			frame.remove();
+			if (!plan.stay) frame.remove();
 		},
 	});
 	parts[id] = {
-		pressed,
 		night: () => part.look(lookOf(true)),
 		data: (data) => part.data(data),
 	};
+	// The control without a sandbox: `hostPart` would not have taken its frame.
+	if (sandbox === null) frame.removeAttribute("sandbox");
 	document.querySelector("#frames").append(frame);
 }
 window.parts = parts;
-note("page stands");
+note("page stands", { past: history.length });

@@ -10,55 +10,44 @@ import {
 	type ToFrame,
 	writeToFrame,
 } from "../frame-protocol.ts";
-import type { Id, Vals } from "../types.ts";
+import { watchBurden } from "./burden.ts";
+import { aboutToMove, watchHands } from "./hands.ts";
+import {
+	type Activation,
+	type Clock,
+	type FrameElement,
+	type FrameMessage,
+	type PageWindow,
+	realClock,
+} from "./page.ts";
+import { type FramePass, isPass } from "./trial.ts";
+import { type Asked, type WriteOptions, writeDesk } from "./writes.ts";
 
-/** What the `<iframe>` of a part carries beside its `src` and `title`, and nothing else. */
+/**
+ * What the `<iframe>` of a part carries beside its `src` and `title`, and nothing else. `hostPart`
+ * throws where one of them is missing.
+ */
 export const FRAME_PROPS = {
 	sandbox: "allow-scripts",
 	/** Else the code reads the page's address as its `document.referrer`. */
 	referrerPolicy: "no-referrer",
 } as const;
 
-/** The parts of an `<iframe>` and of the page's window that are used, so that no DOM is needed. */
-export interface FrameElement {
-	readonly contentWindow: {
-		postMessage(
-			message: string,
-			options: { targetOrigin: string; transfer: MessagePort[] },
-		): void;
-	} | null;
-	addEventListener(type: "load", listener: () => void): void;
-	removeEventListener(type: "load", listener: () => void): void;
-}
-export interface FrameMessage {
-	readonly source: unknown;
-	readonly origin: string;
-	readonly data: unknown;
-}
 /**
  * A message on the port. Chromium vouches for its sender: `userActivation` says whether a person
- * pressed something in that very frame, and is null when the sender left it out. Browsers that do
- * not know it leave it undefined.
+ * did something in that very frame, and is null when the sender left it out.
  */
 interface PortMessage {
 	readonly data: unknown;
-	readonly userActivation?: { readonly isActive: boolean } | null;
-}
-export interface PageWindow {
-	addEventListener(
-		type: "message",
-		listener: (event: FrameMessage) => void,
-	): void;
-	removeEventListener(
-		type: "message",
-		listener: (event: FrameMessage) => void,
-	): void;
+	readonly userActivation?: Activation | null;
 }
 
 /**
  * Why a part ended. `silent`: no `ready` in time. `stuck`: no answer to a ping. `moved`: another
- * document took its place. `message`: it said something no part says. `flood`: it said too much.
- * `data`: what the page had for it is too large, or is no answer of a query.
+ * document took its place, or it changed its own address. `message`: it said something no part
+ * says. `flood`: it said too much. `data`: what the page had for it is too large, or is no answer
+ * of a query. `focus`: it took the focus from the page. `heavy`: it kept the page waiting for most
+ * of ten seconds.
  */
 export type EndReason =
 	| "silent"
@@ -66,19 +55,13 @@ export type EndReason =
 	| "moved"
 	| "message"
 	| "flood"
-	| "data";
+	| "data"
+	| "focus"
+	| "heavy";
 
-/** What a person entered in the part, on its way to the server. */
-export type FrameWrite =
-	| { do: "add"; kind: Id; vals: Vals }
-	| { do: "change"; record: string; version: number; vals: Vals };
-export interface WriteAnswer {
-	ok: boolean;
-	/** One sentence for the person, as the part shows it. */
-	say?: string;
-}
-
-export interface HostedPartOptions {
+export interface HostedPartOptions extends WriteOptions {
+	/** That this browser holds a frame, from `tryFrames`. Without it nothing is given to any. */
+	pass: FramePass;
 	frame: FrameElement;
 	page: PageWindow;
 	/** What the part is given at its start, read when it is ready. */
@@ -88,16 +71,6 @@ export interface HostedPartOptions {
 		can: { add: boolean; change: boolean };
 		kept?: string;
 	};
-	/** The kinds the definition lets this part add to, and change records of. */
-	adds: readonly Id[];
-	changes: readonly Id[];
-	/**
-	 * Whether the person is pressing something in this part now. `pressedIn` reads it from the
-	 * browser; without it the code could write by itself.
-	 */
-	pressed(): boolean;
-	/** Sends one write; the server checks it like any other entry. Never two at a time. */
-	write(write: FrameWrite): Promise<WriteAnswer>;
 	onReady?(): void;
 	/** A height within the bounds. */
 	onHeight(px: number): void;
@@ -110,19 +83,6 @@ export interface HostedPartOptions {
 	clock?: Clock;
 }
 
-export interface Clock {
-	now(): number;
-	/** Runs `work` after `ms`, and returns what cancels it. */
-	after(ms: number, work: () => void): () => void;
-}
-const realClock: Clock = {
-	now: () => performance.now(),
-	after(ms, work) {
-		const timer = setTimeout(work, ms);
-		return () => clearTimeout(timer);
-	},
-};
-
 export interface HostedPart {
 	/** New answers of the queries it reads. */
 	data(data: FrameData): void;
@@ -133,35 +93,55 @@ export interface HostedPart {
 	close(): void;
 }
 
-/** Said to the part when a write is not sent on. Code sees it; a person does only if it shows it. */
-export const REFUSED = {
-	press: "This is recorded only when a person presses something in this part.",
-	busy: "The entry before this one is still on its way.",
-	kind: "This part may not record that.",
-} as const;
-
 /**
  * The page's side of one custom part: the handshake, the checks and the clock, without a view.
- * Attach it before the frame loads. It trusts nothing the frame says beyond `readFromFrame`.
+ * Attach it before the frame loads. It trusts nothing the frame says beyond `readFromFrame`, and
+ * throws without a pass of this page, or when the `<iframe>` does not carry `FRAME_PROPS`: then
+ * there is nothing to host.
  */
 export function hostPart(options: HostedPartOptions): HostedPart {
 	const { frame, page } = options;
+	if (!isPass(options.pass))
+		throw new Error("no frame was shown to hold in this browser");
+	for (const [prop, value] of Object.entries(FRAME_PROPS)) {
+		const name = prop.toLowerCase();
+		if (frame.getAttribute(name) !== value)
+			throw new Error(`the <iframe> of a part needs ${name}="${value}"`);
+	}
 	const clock = options.clock ?? realClock;
-	const rate = rateLimit(FRAME_LIMITS.perSecond, clock.now);
+	const rate = rateLimit(FRAME_LIMITS, clock.now);
+	/** What the frame's boot signs with; the part's code never sees it. */
+	const secret = [...crypto.getRandomValues(new Uint8Array(18))]
+		.map((byte) => byte.toString(16).padStart(2, "0"))
+		.join("");
 	let port: MessagePort | undefined;
-	let can = { add: false, change: false };
-	let given: FrameData = {};
 	let state: "waiting" | "ready" | "live" | "over" = "waiting";
 	let loads = 0;
 	let shown = true;
-	let writing = false;
+	let height: number | undefined;
 	let pings = 0;
 	let asked = false;
 	let cancelTimer = clock.after(FRAME_LIMITS.readyMs, () => end("silent"));
+	const hands = watchHands({ frame, page, clock, onTheft: () => end("focus") });
+	const burden = watchBurden(page, clock.now, () => {
+		if (shown) end("heavy");
+	});
+	/** Whether the browser vouches for the message that is read now. */
+	let vouched = false;
+	const desk = {
+		can: { add: false, change: false },
+		given: {} as FrameData,
+		spend: () => hands.spend(vouched),
+		asking: hands.asking,
+		live: () => state === "live",
+	};
+	const write = writeDesk(options, desk);
 
 	function stop(): void {
 		state = "over";
 		cancelTimer();
+		hands.stop();
+		burden.stop();
 		page.removeEventListener("message", onWindow);
 		frame.removeEventListener("load", onLoad);
 		if (port) {
@@ -190,7 +170,7 @@ export function hostPart(options: HostedPartOptions): HostedPart {
 			end("data");
 			return false;
 		}
-		given = message.data;
+		desk.given = message.data;
 		by(text);
 		return true;
 	}
@@ -223,8 +203,8 @@ export function hostPart(options: HostedPartOptions): HostedPart {
 			return;
 		}
 		const init = options.start();
-		can = init.can;
-		const sent = give({ t: "init", ...init }, (text) => {
+		desk.can = init.can;
+		const sent = give({ t: "init", ...init, hand: secret }, (text) => {
 			const channel = new MessageChannel();
 			port = channel.port1;
 			port.onmessage = onPort;
@@ -259,19 +239,35 @@ export function hostPart(options: HostedPartOptions): HostedPart {
 
 	function onPort({ data, userActivation }: PortMessage): void {
 		if (state !== "live") return;
-		const read = rate.take() ? readFromFrame(data) : undefined;
-		const vouched = userActivation === undefined || !!userActivation?.isActive;
-		if (read?.ok) onMessage(read.message, vouched);
-		else end(read ? "message" : "flood");
+		const read = readFromFrame(data);
+		// A person can do no more than that: what the boot says of him is no flood, however quick he is.
+		const his = read.ok && isHis(read.message);
+		vouched = !!userActivation?.isActive;
+		if (!his && !rate.take()) end("flood");
+		else if (read.ok) onMessage(read.message);
+		else end("message");
 	}
-	function onMessage(message: FromFrame, vouched: boolean): void {
-		if (message.t === "height") options.onHeight(clampHeight(message.px));
+	const isHis = (message: FromFrame) =>
+		message.t === "hand" && message.hand === secret;
+	function onMessage(message: FromFrame): void {
+		if (message.t === "height") onHeight(clampHeight(message.px));
 		else if (message.t === "keep") options.onKeep(message.text);
 		else if (message.t === "error")
 			options.onError?.(message.text, message.line);
 		else if (message.t === "escape") options.onEscape?.();
 		else if (message.t === "pong") onPong(message.n);
-		else void write(message, vouched);
+		else if (message.t === "busy") burden.busy(message.ms);
+		// It can only fill the tab's history with it, and take the focus.
+		else if (message.t === "moved") end("moved");
+		else if (message.t !== "hand") void answer(message);
+		else if (isHis(message)) hands.did(message.did);
+		else end("message");
+	}
+	function onHeight(px: number): void {
+		if (px === height) return;
+		height = px;
+		aboutToMove();
+		options.onHeight(px);
 	}
 	function onPong(n: number): void {
 		if (n > pings) end("message");
@@ -281,43 +277,12 @@ export function hostPart(options: HostedPartOptions): HostedPart {
 		pingLater();
 	}
 
-	type Asked = Extract<FromFrame, { t: "add" | "change" }>;
-	/** Only a kind the definition names, and only a record the part was shown. */
-	function declared(message: Asked): boolean {
-		if (message.t === "add")
-			return can.add && options.adds.includes(message.kind);
-		const row = Object.values(given)
-			.flatMap((answer) => answer.rows)
-			.find((row) => row.id === message.record);
-		return (
-			can.change &&
-			typeof row?.kind === "string" &&
-			options.changes.includes(row.kind)
-		);
-	}
-	function refusalOf(message: Asked, vouched: boolean): string | undefined {
-		if (!declared(message)) return REFUSED.kind;
-		if (writing) return REFUSED.busy;
-		return vouched && options.pressed() ? undefined : REFUSED.press;
-	}
-	async function write(message: Asked, vouched: boolean): Promise<void> {
-		const { t, id, ...words } = message;
-		const refusal = refusalOf(message, vouched);
-		if (refusal) {
-			send({ t: "done", id, ok: false, say: refusal });
-			return;
-		}
-		writing = true;
-		let answer: WriteAnswer = { ok: false };
-		try {
-			answer = await options.write({ do: t, ...words } as FrameWrite);
-		} catch {
-			// The page tells the person what went wrong; the part only learns that it did.
-		}
-		writing = false;
+	async function answer(message: Asked): Promise<void> {
+		const done = await write(message);
 		if (state !== "live") return;
-		const say = answer.say?.slice(0, FRAME_LIMITS.errorChars);
-		send({ t: "done", id, ok: answer.ok, ...(say ? { say } : {}) });
+		const say = done.ok ? "" : done.say?.slice(0, FRAME_LIMITS.errorChars);
+		const { id } = message;
+		send({ t: "done", id, ok: done.ok, ...(say ? { say } : {}) });
 	}
 
 	page.addEventListener("message", onWindow);
@@ -342,19 +307,3 @@ export function hostPart(options: HostedPartOptions): HostedPart {
 		},
 	};
 }
-
-/**
- * Whether the person is pressing something in this frame. A press anywhere on the page activates
- * the page, so activation alone would let the code write while he presses something else: the frame
- * must also be where the focus is. Code that takes the focus right after a press beside it passes
- * here; where the browser vouches for the sender of a message, `hostPart` refuses it all the same.
- */
-export const pressedIn =
-	(
-		frame: object,
-		document: { readonly activeElement: unknown },
-		navigator: { readonly userActivation?: { readonly isActive: boolean } },
-	) =>
-	(): boolean =>
-		navigator.userActivation?.isActive === true &&
-		document.activeElement === frame;

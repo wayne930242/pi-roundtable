@@ -7,20 +7,64 @@ import { createServer as createListener } from "node:net";
  * Everything the browser can reach: the page's own origin, and one listener that stands for the
  * whole rest of the world. Both write down who came.
  */
-export async function buildWorld({ cases, assets, pagePort, outsidePort }) {
+export async function buildWorld({
+	cases,
+	assets,
+	trials,
+	pagePort,
+	outsidePort,
+}) {
 	const requests = [];
+	/** The numbers of the frames of a test that have the header of a part. */
+	const guarded = new Set();
+	const page = (test, number, mode) => {
+		const made = trials.page("probe", test, number);
+		if (!made) return undefined;
+		if (made.headers["connection-allowlist"]) guarded.add(number);
+		if (mode === "bare") delete made.headers["connection-allowlist"];
+		if (mode === "held") made.headers["connection-allowlist"] = "()";
+		return made;
+	};
+	/** The server's side of the test of frames, and what a case makes of it. */
+	const trial = (known, [test, number, action], mode) => {
+		if (action) {
+			trials.arrived(number);
+			// A document the page may not read, as if the frame had not moved.
+			return mode === "told" && guarded.has(number)
+				? { body: "-", headers: { "content-security-policy": "sandbox" } }
+				: undefined;
+		}
+		if (!known) return undefined;
+		if (!test) return trials.start("probe");
+		if (number) return page(test, number, mode);
+		const seen = trials.finish("probe", test);
+		for (const round of mode === "told" ? (seen?.rounds ?? []) : [])
+			round.guarded = false;
+		return seen;
+	};
 	const pages = createServer((request, response) => {
 		const { pathname, search } = new URL(request.url, "http://page");
 		const known = /(^|; )secret=/.test(request.headers.cookie ?? "");
 		requests.push({ path: pathname + search, known });
-		const [, name, kind, id] = pathname.split("/");
+		const [, name, kind, id, ...rest] = pathname.split("/");
 		const one = cases.find((one) => one.name === name);
 		const answer = (type, body, headers = {}) => {
 			response.writeHead(200, { "content-type": type, ...headers });
 			response.end(body);
 		};
 		const frame = one?.frames.find((frame) => frame.id === id);
-		if (pathname === "/arrived") answer("text/plain", tellArrived(arrived));
+		if (one && kind === "api" && id === "spaces") {
+			const said = trial(known, rest.slice(1), one.trial);
+			// As the real route: no word without the login, and the same for all that is not there.
+			if (!said) {
+				response.writeHead(404, { "content-type": "application/json" });
+				response.end('{"error":"There is no such thing."}');
+			} else if (said.body) {
+				response.writeHead(200, said.headers);
+				response.end(said.body);
+			} else answer("application/json", JSON.stringify(said));
+		} else if (pathname === "/arrived")
+			answer("text/plain", tellArrived(arrived));
 		else if (one && kind === "")
 			answer("text/html;charset=utf-8", assets["page.html"], {
 				...one.pageHeaders,
