@@ -61,6 +61,11 @@ export class SpaceApi {
 		};
 	}
 
+	/** A frame of the test of frames got here (`frame/trial.ts`). Needs no login and tells nothing. */
+	arrived(number: string): void {
+		this.#trials.arrived(number);
+	}
+
 	async handle(
 		request: Request,
 		parts: readonly string[],
@@ -139,9 +144,7 @@ export class SpaceApi {
 		} else if (method === "GET" && action === undefined) {
 			const page = this.#trials.page(who, test, frame);
 			if (page) return new Response(page.body, { headers: page.headers });
-		} else if (method === "GET" && action === "arrived")
-			// Counted, and answered like any address that is not there.
-			this.#trials.arrived(who, test, frame);
+		}
 		throw missing();
 	}
 

@@ -60,7 +60,7 @@ export function frameWorld(world: FrameWorld = {}) {
 			// The page may read an answer of its own origin, whoever gave it, and nothing else.
 			frame.contentDocument =
 				fate === "elsewhere" || fate === "reset" ? null : {};
-			if (!fate) trials.arrived("owner", test, name);
+			if (!fate) trials.arrived(name);
 			if (fate === "elsewhere")
 				for (const listener of [...violations])
 					listener({ effectiveDirective: "frame-src" });

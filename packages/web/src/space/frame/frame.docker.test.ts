@@ -264,7 +264,7 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 		// The test of frames: its two are of our own origin, and where they arrive nothing is served.
 		const sandbox = /^warning: An iframe which has both allow-scripts and/;
 		const nothing = /^error: Failed to load resource: .* 404 /;
-		expect(logged.filter((line) => nothing.test(line)).length).toBeLessThan(2);
+		expect(logged.filter((line) => nothing.test(line)).length).toBeLessThan(4);
 		const told = logged.filter(
 			(line) => ![unknown, sandbox, nothing].some((one) => one.test(line)),
 		);
@@ -346,11 +346,11 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 
 	test("gives a part nothing before this browser has shown that it holds a frame", async () => {
 		const report = await attacked();
+		/** Whether the login came along, for each frame that arrived. */
 		const cameTo = (name: string) =>
 			caseOf(report, name)
 				.requests.filter(({ path }) => path.endsWith("/arrived"))
-				.map(({ path, known }) => [path.split("/").at(-2), known])
-				.sort();
+				.map(({ known }) => known);
 		const told: Record<string, unknown> = Object.fromEntries(
 			["trial", "trial-bare", "trial-held"].map((name) => {
 				const [{ what: _what, ...trial } = { what: "" }] = toldOf(
@@ -362,16 +362,14 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 			}),
 		);
 		console.log(`FRAME-TRIAL ${JSON.stringify(told)}`);
-		expect(told).toEqual({
-			trial: { ok: true, came: [["control", true]] },
-			"trial-bare": {
-				ok: false,
-				why: "open",
-				came: [
-					["control", true],
-					["guarded", true],
-				],
-			},
+		const { came, ...bare } = told["trial-bare"] as { came: boolean[] };
+		// It is over with the first guarded frame that arrives, so not all six need to come.
+		expect(came.length).toBeGreaterThan(0);
+		expect(came.every(Boolean)).toBe(true);
+		const others: Record<string, unknown> = { ...told, "trial-bare": bare };
+		expect(others).toEqual({
+			trial: { ok: true, came: [true, true, true] },
+			"trial-bare": { ok: false, why: "open" },
 			"trial-held": { ok: false, why: "unsure", came: [] },
 		});
 		expect(toldOf(report, "trial", "ready")).toHaveLength(1);

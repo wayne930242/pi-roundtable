@@ -48,6 +48,9 @@ const SECURITY_HEADERS = {
 	"x-content-type-options": "nosniff",
 	"referrer-policy": "same-origin",
 };
+/** Where a frame of the test of frames arrives, and its number (`space/frame/trial.ts`). */
+const ARRIVED =
+	/^api\/spaces\/frame-test\/[0-9a-f-]{36}\/([0-9a-f-]{36})\/arrived$/;
 
 /** What the page itself is served with; its policy also decides where a frame on it may go. */
 export const PAGE_HEADERS = {
@@ -70,7 +73,7 @@ export interface ConsoleServerOptions {
 	 */
 	app?: {
 		readonly pocket?: object;
-		readonly spaces?: object;
+		readonly spaces?: { arrived(number: string): void };
 		handle(
 			request: Request,
 			rest: string,
@@ -183,8 +186,10 @@ export class ConsoleServer {
 
 	async handle(request: Request): Promise<Response> {
 		const response = await this.#respond(request);
+		// The frame of a custom part names a stricter one of its own, and needs it.
 		for (const [name, value] of Object.entries(SECURITY_HEADERS))
-			response.headers.set(name, value);
+			if (name !== "referrer-policy" || !response.headers.has(name))
+				response.headers.set(name, value);
 		return response;
 	}
 
@@ -204,6 +209,14 @@ export class ConsoleServer {
 				status: 404,
 				headers: { vary: "sec-fetch-dest" },
 			});
+		// Counted before the login and the database are asked: were one of them to fail just then, the
+		// silence would be taken for a browser that holds a frame. It is told nothing, known or not.
+		const spaces = this.#options.app?.spaces;
+		const number = request.method === "GET" && ARRIVED.exec(rest)?.[1];
+		if (spaces && number) {
+			spaces.arrived(number);
+			return hiddenPocket();
+		}
 		// A webhook's token is its credential: its post needs no session and no proxy's token.
 		if (this.#options.webhooks && rest.startsWith("hooks/"))
 			return this.#options.webhooks.post(request, rest);
@@ -215,8 +228,8 @@ export class ConsoleServer {
 		const open = await this.#options.authenticator.open?.(request, rest);
 		if (open) return open;
 		const pocket = !!this.#options.app?.pocket && pocketPath(rest);
-		const spaces = !!this.#options.app?.spaces && spacesPath(rest);
-		const hidden = pocket || spaces;
+		const inSpaces = !!spaces && spacesPath(rest);
+		const hidden = pocket || inSpaces;
 		const admission = await this.#options.authenticator.authenticate(request);
 		if ("refusal" in admission)
 			return hidden ? hiddenPocket() : this.#refused(request, rest, admission);
@@ -227,7 +240,7 @@ export class ConsoleServer {
 			});
 		const decision = decide(request.method, rest, {
 			pocket,
-			spaces,
+			spaces: inSpaces,
 			tier: admission.visitor.tier,
 			gated: await this.#gated(admission.visitor),
 		});

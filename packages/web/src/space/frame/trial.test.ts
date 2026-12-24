@@ -1,5 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
-import { type Fate, type FrameWorld, frameWorld } from "../../testing/frame-world.ts";
+import {
+	type Fate,
+	type FrameWorld,
+	frameWorld,
+} from "../../testing/frame-world.ts";
 import { frameHeaders } from "./policy.ts";
 import type * as Trial from "./trial.ts";
 import { FrameTrials, TRIAL_LIMITS } from "./trial-server.ts";
