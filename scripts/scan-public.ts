@@ -201,6 +201,7 @@ const CJK_FILES = [
 	// A whole Space as its owner would have it, with invented contents; the checks and screens are tried on it.
 	"packages/web/src/space/example/health.ts",
 	"packages/web/scripts/fixture-trip.ts",
+	"packages/web/scripts/fixture-trip-records.ts",
 	"packages/web/web/space/pages.test.tsx",
 	"packages/web/web/space/entry.test.tsx",
 	"site/astro.config.mjs",

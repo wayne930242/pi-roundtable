@@ -9,7 +9,8 @@ import {
 	seedSources,
 	seedSpace,
 } from "../src/testing/space-seed.ts";
-import { trip, tripName, tripRecords } from "./fixture-trip.ts";
+import { trip, tripName } from "./fixture-trip.ts";
+import { tripRecords } from "./fixture-trip-records.ts";
 
 // The Spaces of the fixture (FIXTURE_TASKS=1 FIXTURE_SPACES=1): the health example over two months
 // of invented records and numbers, one with every part there is and nothing in it, and a trip of

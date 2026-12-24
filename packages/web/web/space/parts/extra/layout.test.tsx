@@ -1,7 +1,8 @@
 // The parts that hold others or mark something: what stands in them, once or once for each row, and
 // what a reader of the page is told by them.
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
-import { trip, tripRecords } from "../../../../scripts/fixture-trip.ts";
+import { trip } from "../../../../scripts/fixture-trip.ts";
+import { tripRecords } from "../../../../scripts/fixture-trip-records.ts";
 import { checkDef } from "../../../../src/space/definition.ts";
 import { reading } from "../../../../src/space/fixtures/defs/every-part.ts";
 import type { El, Id } from "../../../../src/space/types.ts";
