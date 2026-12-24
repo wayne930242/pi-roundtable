@@ -25,9 +25,13 @@ function tellHands(
 	const NEVER = Number.NEGATIVE_INFINITY;
 	/** An event older than this waited for the code to pause, and says nothing of now. */
 	const FRESH_MS = 500;
+	const listOf = (...names) => {
+		const list = Object.create(null);
+		for (const name of names) list[name] = true;
+		return list;
+	};
 	/** The kinds of `<input>` that Space presses; in all others it is a letter. */
-	const pressed = Object.create(null);
-	for (const type of [
+	const pressed = listOf(
 		"button",
 		"checkbox",
 		"color",
@@ -36,8 +40,9 @@ function tellHands(
 		"radio",
 		"reset",
 		"submit",
-	])
-		pressed[type] = true;
+	);
+	/** Where the browser itself makes a `click`, of a choice he took by a key. */
+	const chosen = listOf("select", "option");
 
 	let hand = "";
 	/** `late` is said instead of `act` when the event is old; without it nothing is. */
@@ -115,9 +120,17 @@ function tellHands(
 			return now() - lifted < FRESH_MS;
 		}
 	};
+	const isChoice = (event) => {
+		try {
+			return !!chosen[nameOf(apply(composedPath, event, [])[0])];
+		} catch {
+			return false;
+		}
+	};
 	listen("click", (event) => {
 		if (!event.isTrusted) return;
-		const alone = causes === 0 && !madeByCode() && !byPointer(event);
+		const alone =
+			causes === 0 && !madeByCode() && !byPointer(event) && !isChoice(event);
 		explains();
 		if (alone) did(event, "click");
 	});

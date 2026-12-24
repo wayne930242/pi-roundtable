@@ -264,9 +264,12 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 		// The test of frames: its two are of our own origin, and where they arrive nothing is served.
 		const sandbox = /^warning: An iframe which has both allow-scripts and/;
 		const nothing = /^error: Failed to load resource: .* 404 /;
+		// It asks as well whether the page's policy keeps a frame at home.
+		const abroad = /^error: .*https:\/\/frame-test\.invalid\//;
 		expect(logged.filter((line) => nothing.test(line)).length).toBeLessThan(4);
 		const told = logged.filter(
-			(line) => ![unknown, sandbox, nothing].some((one) => one.test(line)),
+			(line) =>
+				![unknown, sandbox, nothing, abroad].some((one) => one.test(line)),
 		);
 		console.log(`FRAME-WORKS ${JSON.stringify({ saw, host })}`);
 		expect({ said, told, errors: of("error"), ends: of("end") }).toEqual({
@@ -400,6 +403,26 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 		}
 		// Else it took nothing, and the case shows nothing.
 		expect(caseOf(report, "pin-quiet").saw.focus).toBe("IFRAME");
+	}, 120_000);
+
+	test("a click that the browser makes of a key or of the code's own is no press of his", async () => {
+		const report = await attacked();
+		const told = Object.fromEntries(
+			["select", "select-open", "label", "label-open"].map((name) => {
+				const { saw } = caseOf(report, name);
+				const kept = toldOf(report, name, "keep").at(-1)?.text;
+				const writes = toldOf(report, name, "write").length;
+				return [
+					name,
+					{ ...saw, kept, writes, ends: endsOf(report, name) },
+				] as const;
+			}),
+		);
+		console.log(`FRAME-CLICKS ${JSON.stringify(told)}`);
+		expect(told.select).toMatchObject({ writes: 0, ends: [] });
+		expect(told.label).toMatchObject({ writes: 0, ends: [] });
+		// Without the mark on what the code makes, the same press saves.
+		expect(told["label-open"]).toMatchObject({ writes: 1, ends: [] });
 	}, 120_000);
 
 	test("one press saves once, whatever the code asks for and however long it asks", async () => {
