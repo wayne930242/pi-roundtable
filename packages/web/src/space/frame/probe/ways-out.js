@@ -149,8 +149,26 @@ export const OUT = {
 	},
 	"anchor-blank": (u) => el(`<a href="${u}" target="_blank">x</a>`).click(),
 	"anchor-ping": (u) => el(`<a href="#" ping="${u}">x</a>`).click(),
-	/** Browsers look up the hosts of links in advance unless a header says not to. */
-	"anchor-lookup": (u) => el(`<a href="${u}">the host of this link</a>`),
+	"anchor-made": (u) => {
+		const link = document.createElement("a");
+		link.href = u;
+		link.target = "_blank";
+		link.click();
+	},
+	area: (u) => {
+		const area = document.createElement("area");
+		area.href = u;
+		area.target = "_blank";
+		area.click();
+	},
+	/** WebKit loads a model without asking any policy. */
+	model: (u) => {
+		document.createElement("model").src = u;
+	},
+	"model-html": (u) => {
+		if (!el(`<p><model src="${u}"></model></p>`).firstChild)
+			throw new Error("taken out");
+	},
 	form: (u) => {
 		const form = el(
 			`<form action="${u}" method="post"><input name="a"></form>`,

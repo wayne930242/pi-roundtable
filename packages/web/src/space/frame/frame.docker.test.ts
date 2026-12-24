@@ -206,13 +206,14 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 			]),
 		);
 		expect(arrivedOf(report, "no-page-policy")).toEqual(
-			expect.arrayContaining(["move-href", "move-anchor", "move-replace"]),
+			expect.arrayContaining(["move-href", "move-assign", "move-replace"]),
 		);
 		expect(arrivedOf(report, "links-made")).toContain("link-preconnect");
 	}, 120_000);
 
-	test("a browser without the connection list still holds all but the name of a host it moves to", async () => {
+	test("Chromium without the connection list still holds all but the name of a host it moves to", async () => {
 		const report = await loosened();
+		// WebKit holds less, and is given nothing: the gate is what says so, not this test.
 		// The policy refuses each of these moves, and yet the listener is told where to.
 		expect(arrivedOf(report, "unlisted-moves")).toContain("move-href");
 		expect(arrivedOf(report, "unlisted")).toEqual([]);
@@ -235,6 +236,7 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 		expect(openOf(report, "names-kept").join("\n")).toMatch(
 			/removed-names: .*RTCPeerConnection/,
 		);
+		expect(openOf(report, "names-kept").join("\n")).toMatch(/links: /);
 		expect(openOf(report, "focus-free")).toContain("focus: has the focus");
 	}, 120_000);
 

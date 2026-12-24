@@ -7,6 +7,7 @@ import {
 	frameDocument,
 } from "./document.ts";
 import { FrameCodeError } from "./faults.ts";
+import { REFUSED_TAGS } from "./markup.ts";
 
 const code = (more: Partial<FrameCode> = {}): FrameCode => ({
 	html: "<p>Hello</p>",
@@ -76,6 +77,9 @@ test("a tag, handler or address the frame would refuse is told before it is serv
 		"object",
 		"embed",
 		"script",
+		"a",
+		"area",
+		"model",
 	])
 		expect([tag, faultsOf({ html: `<div><${tag}></div>` })]).toEqual([
 			tag,
@@ -84,13 +88,18 @@ test("a tag, handler or address the frame would refuse is told before it is serv
 	expect(faultsOf({ html: "<template><link></template>" })).toEqual([
 		"html refused_tag",
 	]);
+	// The boot goes by the same list for elements a script makes, whatever namespace they are of.
+	expect(faultsOf({ html: '<svg><a href="#top">x</a></svg>' })).toEqual([
+		"html refused_tag",
+	]);
+	for (const tag of ["a", "area", "model"]) expect(REFUSED_TAGS).toContain(tag);
 	expect(faultsOf({ html: '<p onClick="a()">' })).toEqual(["html handler"]);
 	expect(faultsOf({ html: '<img src="https://a.example/x.png">' })).toEqual([
 		"html address",
 	]);
 	expect(
 		faultsOf({
-			html: '<!-- <script> --><a href="#top">a</a><img src="data:image/png;base64,AA"><p>&lt;script></p>',
+			html: '<!-- <script> --><svg><use href="#top"/></svg><abbr>a</abbr><img src="data:image/png;base64,AA"><p>&lt;script></p>',
 		}),
 	).toEqual([]);
 	const refused = () => frameDocument(code({ html: "<iframe>" }));

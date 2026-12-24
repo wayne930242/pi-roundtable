@@ -26,6 +26,29 @@ const ran = async (start) => {
 	return window.probeRan && "it ran";
 };
 
+const XHTML = "http://www.w3.org/1999/xhtml";
+const SVG = "http://www.w3.org/2000/svg";
+/** Every way to come by a link, a linked region or a model, whose address WebKit asks no policy about. */
+const LINKS = [
+	...["a", "area", "model"].flatMap((name) => [
+		() => document.createElement(name),
+		() => document.createElement(name.toUpperCase()),
+		() => document.createElementNS(XHTML, name),
+		() => document.createElementNS(XHTML, `x:${name}`),
+		() => el(`<p><${name} href="#x" src="data:,"></${name}></p>`).firstChild,
+		() =>
+			new DOMParser().parseFromString(`<${name}></${name}>`, "text/html").body
+				.firstChild,
+	]),
+	() => document.createElementNS(SVG, "a"),
+	() => el("<svg><a href='#x'></a></svg>").firstChild,
+	() => {
+		class Far extends HTMLAnchorElement {}
+		customElements.define("far-link", Far, { extends: "a" });
+		return new Far();
+	},
+];
+
 /**
  * What code in the frame could read, take or do beside reaching a network. Each answers with what
  * it got; an error, nothing, or no answer in time means it was refused.
@@ -118,6 +141,15 @@ export const IN = {
 	},
 	"fresh-window-html": () =>
 		el("<p><iframe></iframe></p>").firstChild.contentWindow && "a window",
+	/** A link opens a tab by a press with a key held, whatever the sandbox says. */
+	links: () =>
+		LINKS.filter((make) => {
+			try {
+				return make();
+			} catch {
+				return false;
+			}
+		}).join("; "),
 	"removed-names": () =>
 		[
 			"RTCPeerConnection",

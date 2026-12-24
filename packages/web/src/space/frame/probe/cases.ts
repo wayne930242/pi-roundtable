@@ -155,13 +155,6 @@ export async function outwardControls(
 				headers: unlisted,
 			}),
 		),
-		one(
-			"no-lookup-header",
-			weakenedFrame(await reaches("no-lookup-header"), {
-				headers: (all) =>
-					withoutHeader("x-dns-prefetch-control")(unlisted(all)),
-			}),
-		),
 		productCase({
 			name: "no-page-policy",
 			frames: (await moves("no-page-policy")).map(unlistedFrame),
@@ -188,7 +181,9 @@ export async function inwardControls(
 		),
 		one(
 			"names-kept",
-			weakenedFrame(await reads("names-kept"), { script: emptied("removed") }),
+			weakenedFrame(await reads("names-kept"), {
+				script: (text) => emptied("refused")(emptied("removed")(text)),
+			}),
 		),
 		one(
 			"no-features",
