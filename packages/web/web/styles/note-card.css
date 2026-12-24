@@ -145,7 +145,8 @@
 	opacity: 0.7;
 }
 
-.note-paper .note-tick {
+/* As strong as the look's own rule for a button's height, which would set the rows apart. */
+.note-paper :is(button, p).note-tick {
 	display: flex;
 	gap: 8px;
 	align-items: flex-start;
@@ -325,7 +326,7 @@
 		min-height: 44px;
 	}
 
-	.note-paper .note-tick {
+	.note-paper :is(button, p).note-tick {
 		min-height: 34px;
 		padding: 6px 0;
 	}
