@@ -12,6 +12,7 @@ function boot(part, { guardFocus, tellHands, countTurns }) {
 	const { apply, deleteProperty, defineProperty, ownKeys } = Reflect;
 	const describe = Object.getOwnPropertyDescriptor;
 	const { parse, stringify } = JSON;
+	const { ceil } = Math;
 	const { create, entries, freeze } = Object;
 	const page = window.parent;
 	const lower = String.prototype.toLowerCase;
@@ -223,7 +224,13 @@ function boot(part, { guardFocus, tellHands, countTurns }) {
 
 	/** Tells the page that the address is another; there is somebody to tell once there is a port. */
 	let strayed = () => {};
-	const tick = countTurns({ apply, now, post }, part.loopMs, () => strayed());
+	let worked = () => {};
+	const tick = countTurns(
+		{ apply, now, post },
+		part.loopMs,
+		() => strayed(),
+		(ms) => worked(ms),
+	);
 
 	return (code) => {
 		const listeners = { data: [], look: [] };
@@ -240,6 +247,7 @@ function boot(part, { guardFocus, tellHands, countTurns }) {
 			sendText('{"t":"moved"}');
 		};
 		window.addEventListener("hashchange", () => strayed(), true);
+		worked = (ms) => sendText(`{"t":"busy","ms":${ceil(ms)}}`);
 
 		const sign = tellHands({ apply, getter, isElement, nameOf, now }, sendText);
 

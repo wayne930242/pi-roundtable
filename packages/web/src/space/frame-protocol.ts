@@ -70,6 +70,8 @@ export type FromFrame =
 	 * `up`, or `key`, which is Enter or Space on a control. `hand` is the word from `init`.
 	 */
 	| { t: "hand"; hand: string; did: HandAct }
+	/** The code was at work for so long since the last word of this kind. */
+	| { t: "busy"; ms: number }
 	/** The document's address changed. The code did that, and nobody else could. */
 	| { t: "moved" }
 	/** Escape was pressed and the code had no use for it. */
@@ -171,6 +173,7 @@ const FROM_FRAME: Record<FromFrame["t"], (value: Shape) => boolean> = {
 		keysAre(m, ["hand", "did"]) &&
 		isHand(m.hand) &&
 		HAND_ACTS.some((act) => act === m.did),
+	busy: (m) => keysAre(m, ["ms"]) && isCount(m.ms),
 	moved: (m) => keysAre(m, []),
 	escape: (m) => keysAre(m, []),
 	pong: (m) => keysAre(m, ["n"]) && isCount(m.n),

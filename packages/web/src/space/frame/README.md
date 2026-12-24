@@ -88,4 +88,7 @@ Never call `focus()` on the frame: the page cannot be told from a thief then. Af
 The page's side trusts one word from the frame: that a person pressed something in it. The boot signs it with a name the code never sees.
 The browser's own word that somebody is active, the focus, and the place of the frame have to agree with it.
 
-Known to be open: code that hands the setter of `location.hash` to one of the browser's own loops fills the tab's history before the part is ended. Nothing leaves by it, and it can be done once.
+Known to be open:
+
+- Code that hands the setter of `location.hash` to one of the browser's own loops fills the tab's history before the part is ended. Nothing leaves by it, and it can be done once.
+- Where the frame shares the page's thread, work that the browser does for the code after a turn, such as drawing thousands of shapes, slows the page and is not counted against the part.

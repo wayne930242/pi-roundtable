@@ -6,8 +6,6 @@ export interface FrameElement {
 			options: { targetOrigin: string; transfer: MessagePort[] },
 		): void;
 	} | null;
-	/** Set by the host, so that the browser can tell the page which frame kept it waiting. */
-	name: string;
 	getBoundingClientRect(): { readonly top: number };
 	addEventListener(type: "load", listener: () => void): void;
 	removeEventListener(type: "load", listener: () => void): void;
@@ -27,9 +25,11 @@ interface PageEvents {
 export interface PageWindow {
 	readonly document: { readonly activeElement: unknown };
 	readonly navigator: { readonly userActivation?: Activation };
-	/** Chromium's, which names the frame a long piece of work was done in. */
+	/** Chromium tells of each long piece of work by it. */
 	readonly PerformanceObserver?: new (
-		told: (list: { getEntries(): readonly unknown[] }) => void,
+		told: (list: {
+			getEntries(): readonly { readonly duration: number }[];
+		}) => void,
 	) => { observe(options: { type: string }): void; disconnect(): void };
 	addEventListener<K extends keyof PageEvents>(
 		type: K,

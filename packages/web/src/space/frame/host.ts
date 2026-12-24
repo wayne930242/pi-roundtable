@@ -114,7 +114,7 @@ export function hostPart(options: HostedPartOptions): HostedPart {
 	let asked = false;
 	let cancelTimer = clock.after(FRAME_LIMITS.readyMs, () => end("silent"));
 	const hands = watchHands({ frame, page, clock, onTheft: () => end("focus") });
-	const relieve = watchBurden(frame, page, clock.now, () => {
+	const burden = watchBurden(page, clock.now, () => {
 		if (shown) end("heavy");
 	});
 	/** Whether the browser vouches for the message that is read now. */
@@ -132,7 +132,7 @@ export function hostPart(options: HostedPartOptions): HostedPart {
 		state = "over";
 		cancelTimer();
 		hands.stop();
-		relieve();
+		burden.stop();
 		page.removeEventListener("message", onWindow);
 		frame.removeEventListener("load", onLoad);
 		if (port) {
@@ -242,6 +242,7 @@ export function hostPart(options: HostedPartOptions): HostedPart {
 			options.onError?.(message.text, message.line);
 		else if (message.t === "escape") options.onEscape?.();
 		else if (message.t === "pong") onPong(message.n);
+		else if (message.t === "busy") burden.busy(message.ms);
 		// It can only fill the tab's history with it, and take the focus.
 		else if (message.t === "moved") end("moved");
 		else if (message.t !== "hand") void answer(message);
