@@ -10,7 +10,13 @@ import type { PocketBook } from "./pocket-book.ts";
 import { sameWords, wordsOf } from "./pocket-held.ts";
 import { mergeWords, type Words } from "./pocket-merge.ts";
 import type { Paper } from "./pocket-paper.ts";
-import { newWork, turnText, unticked, type Work } from "./pocket-rows.ts";
+import {
+	newWork,
+	rowsBefore,
+	turnText,
+	unticked,
+	type Work,
+} from "./pocket-rows.ts";
 import { OutOfReach } from "./pocket-server.ts";
 
 export { unticked };
@@ -24,7 +30,7 @@ export type Outcome =
 	| { kind: "done" }
 	| { kind: "choose" }
 	| { kind: "clash"; earlier: Earlier };
-/** What stood where the person wrote something else since; none of it for a paragraph the knight added. */
+/** What the knight had changed, as it was before; no body where he only added paragraphs. */
 export interface Earlier {
 	title?: string;
 	body?: string;
@@ -107,24 +113,23 @@ export function heard(book: PocketBook, acts: readonly PocketAct[]): void {
 }
 
 /**
- * Whether what was done stands in the note as it is now: nobody has turned it round again. Where the
- * text does not say, what `left` has there.
+ * Whether what was done stands in the note as it is now: nobody has turned it round again. Nothing
+ * where the text does not say.
  */
 function stands(
 	{ was, left }: Done,
 	now: Note,
 	work: Work,
-): boolean | { earlier: Earlier } {
+): boolean | undefined {
 	const kept = (["title", "color", "pinned", "archived"] as const).every(
 		(field) => was[field] === left[field] || now[field] !== was[field],
 	);
 	if (!kept || was.body === left.body || now.body === left.body) return kept;
 	// What can be turned round from here was done, and what can be done again was not.
 	const back = turnText(left.body, now.body, was.body, work);
-	if (back.body !== undefined) return back.body !== now.body;
-	const { body, earlier } = turnText(was.body, now.body, left.body, work);
-	if (body !== undefined) return body === now.body;
-	return { earlier: earlier ? { body: earlier } : {} };
+	if (back !== undefined) return back !== now.body;
+	const again = turnText(was.body, now.body, left.body, work);
+	return again === undefined ? undefined : again === now.body;
 }
 
 /** Keeps the person's word on some acts; the acts as they are after it. */
@@ -142,6 +147,40 @@ export async function settle(
 	for (const id of ids) unkeptOf(book).delete(id);
 	return acts;
 }
+
+/**
+ * A clash: of all that the acts changed, the oldest first, nothing was written, so all the rows of it are
+ * offered as they were before; the title where it is what stands in the way.
+ */
+async function clash(
+	book: PocketBook,
+	acts: readonly PocketAct[],
+	titled = false,
+): Promise<Outcome> {
+	const all = await editsOf(book, acts);
+	const title = all.find(({ before }) => before?.title !== undefined)?.before
+		?.title;
+	const body = rowsBefore(
+		all.flatMap(({ before, after }) =>
+			before?.body === undefined || after?.body === undefined
+				? []
+				: [{ before: before.body, after: after.body }],
+		),
+	);
+	return {
+		kind: "clash",
+		earlier: {
+			...(titled && title !== undefined && { title }),
+			...(body && { body }),
+		},
+	};
+}
+const editsOf = (book: PocketBook, acts: readonly PocketAct[]) =>
+	Promise.all(
+		acts
+			.filter(({ kind }) => kind === "edit")
+			.map(({ id }) => changeOf(book, id)),
+	);
 
 /** Takes back what the acts did with their note, the oldest act first. Nothing changes unless all of it can. */
 export const undo = (book: PocketBook, acts: readonly PocketAct[]) =>
@@ -173,41 +212,30 @@ async function turn(
 			stood = known.get(before) ?? stands(before, here, work);
 			known.set(before, stood);
 		}
-		if (typeof stood === "object") return { kind: "clash", ...stood };
+		if (stood === undefined) return clash(book, all);
 		if (!stood) acts.push(act);
 	}
 	if (!acts.length) return { kind: "done" };
 	// A note the knight made goes and comes as a whole, with what was done to it in the same turn.
 	const made = all.some(({ kind }) => kind === "create");
-	const edits = await Promise.all(
-		acts
-			.filter(({ kind }) => kind === "edit" && !made)
-			.map(({ id }) => changeOf(book, id)),
-	);
+	const edits = made ? [] : await editsOf(book, acts);
 	await seen(book, note, Math.max(...acts.map((act) => act.toVersion)));
 
 	const paper = book.paper(note);
 	if (!paper) throw new Error(t("The note is not here."));
 	if (paper.state === "clash") return { kind: "choose" };
 	let now: Words = paper;
-	for (const { before, after } of way === "undo" ? edits.reverse() : edits) {
+	for (const { before, after } of way === "undo" ? edits.toReversed() : edits) {
 		const [from, to] = way === "undo" ? [after, before] : [before, after];
 		const base = { ...wordsOf(now), ...from };
 		const goal = { ...wordsOf(now), ...to };
-		const { body, earlier } = turnText(base.body, now.body, goal.body, work);
+		const body = turnText(base.body, now.body, goal.body, work);
 		const rest = mergeWords(
 			{ ...base, body: "" },
 			{ ...now, body: "" },
 			{ ...goal, body: "" },
 		);
-		if (!rest || body === undefined)
-			return {
-				kind: "clash",
-				earlier: {
-					...(!rest && { title: goal.title }),
-					...(earlier && { body: earlier }),
-				},
-			};
+		if (!rest || body === undefined) return clash(book, all, !rest);
 		now = { ...rest, body };
 	}
 	const archived = filing(acts, way);

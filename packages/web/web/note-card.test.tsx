@@ -308,20 +308,20 @@ test("an undo the server did not hear of takes nothing away, and its button is t
 	await until(() => note()?.body === "One\nTwo", "undone");
 });
 
-test("a paragraph the person has rewritten stays, and its earlier text can be kept beside it", async () => {
-	server = pocketServer([{ title: "Plan", body: "One\nTwo" }]);
-	did(2, "edit", uuid(1), { body: "One\n2" }, { reply: 5 });
-	server.change(uuid(1), { body: "One\nMine" });
+test("a paragraph the person has rewritten stays, and all the knight had changed can be kept as it was beside it", async () => {
+	server = pocketServer([{ title: "Plan", body: "One\nTwo\nThree" }]);
+	did(2, "edit", uuid(1), { body: "One\n2\n3" }, { reply: 5 });
+	server.change(uuid(1), { body: "One\nMine\n3" });
 	await boot();
 	await press("Undo");
-	expect((await f.shown(".note-earlier q")).textContent).toBe("Two");
+	expect((await f.shown(".note-earlier q")).textContent).toBe("Two\nThree");
 	expect(document.activeElement?.className).toBe("note-earlier");
-	expect(note()?.body).toBe("One\nMine");
+	expect(note()?.body).toBe("One\nMine\n3");
 	await press("Keep that as a note of its own");
 	await until(() => server.notes.size === 2, "kept");
 	expect([...server.notes.values()].at(-1)).toMatchObject({
 		title: "Plan (as it was)",
-		body: "Two",
+		body: "Two\nThree",
 	});
 	expect(f.find(".note-earlier")).toBeNull();
 });
