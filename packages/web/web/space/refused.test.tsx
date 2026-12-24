@@ -58,7 +58,8 @@ test("a page that was refused asks again by itself", async () => {
 	const waits: number[] = [];
 	globalThis.setTimeout = ((run: () => void, ms = 0, ...more: []) => {
 		waits.push(ms);
-		return real(run, ms >= 4000 && ms < 5000 ? 5 : ms, ...more);
+		// Each time it is refused it waits longer, and it can be refused more than once here.
+		return real(run, ms >= 4000 ? 5 : ms, ...more);
 	}) as typeof setTimeout;
 	try {
 		server.bar = 404;
