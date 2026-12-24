@@ -703,6 +703,7 @@ button.space-danger {
 }
 
 .space-act + .space-prose,
+[data-part="Button"] > .space-copy,
 [data-part="Button"] > .space-doubt,
 [data-part="Button"] > .space-said {
 	margin: 0 0 12px;

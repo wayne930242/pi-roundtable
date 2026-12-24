@@ -3,8 +3,9 @@ import type { Id } from "../../../src/space/types.ts";
 import { translate as t } from "../../lib/messages.ts";
 import { useSpace } from "../space-context.ts";
 import { Figure, unread } from "./bits.tsx";
-import { Dots, PressNote } from "./press-note.tsx";
+import { PressNote } from "./press-note.tsx";
 import type { PartView } from "./registry.tsx";
+import { CopyLine } from "./source-copy.tsx";
 
 /** Beyond so many characters four numbers do not stand in one row of a phone. */
 const LONG = 8;
@@ -57,51 +58,25 @@ export function NumbersPart({ el, lead, rest, refresh }: PartView<"Numbers">) {
 	);
 }
 
-/** How old the host's copy of a source is, and the way to fetch it again. */
+/** How old the numbers of a source are, and the way to fetch them again. */
 function Copy({ el, source }: { el: Id; source: Id }) {
 	const space = useSpace();
-	const copy = space.sources[source];
-	const name = copy?.name ?? source;
 	const state = space.presses.of(el);
-	const busy = state?.is === "busy" || copy?.busy === true;
-	const failed = !busy && copy?.failed === true;
-	const off = Boolean(space.view?.archivedAt);
 	return (
 		<>
-			<div
-				className="space-copy"
-				data-failed={failed || undefined}
-				role={failed ? "alert" : "status"}
-			>
-				<span>{busy ? t("Asking {name} for numbers", { name }) : aged()}</span>
-				{busy ? (
-					<Dots />
-				) : space.owner && state?.is !== "lost" ? (
+			<CopyLine source={source} busy={state?.is === "busy"}>
+				{space.owner && state?.is !== "lost" ? (
 					<button
 						type="button"
 						className="secondary"
-						disabled={off}
+						disabled={Boolean(space.view?.archivedAt)}
 						onClick={() => void space.presses.press(el)}
 					>
-						{failed ? t("Try again") : t("Fetch again")}
+						{space.sources[source]?.failed ? t("Try again") : t("Fetch again")}
 					</button>
 				) : null}
-			</div>
+			</CopyLine>
 			<PressNote el={el} />
 		</>
 	);
-
-	function aged(): string {
-		if (!copy?.at)
-			return failed
-				? t("{name} could not be reached.", { name })
-				: t("Nothing from {name} yet", { name });
-		const { when } = copy;
-		return failed
-			? t(
-					"{name} could not be reached. These are still the numbers of {when}.",
-					{ name, when },
-				)
-			: t("{name}: as of {when}", { name, when });
-	}
 }

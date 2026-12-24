@@ -11,6 +11,7 @@ import { coordinatorRoom } from "../press.ts";
 import { useSpace } from "../space-context.ts";
 import { Dots, PressNote } from "./press-note.tsx";
 import type { PartView } from "./registry.tsx";
+import { CopyLine } from "./source-copy.tsx";
 
 /** Presses the page does by itself, for anyone who reads it. */
 const HERE: ReadonlySet<Press["do"]> = new Set(["set", "page"]);
@@ -40,6 +41,9 @@ export function ButtonPart(part: PartView<"Button">) {
 	return (
 		<>
 			<About icon="rooms" text={about} busy={busy} />
+			{refresh !== undefined && !busy && space.sources[refresh]?.failed ? (
+				<CopyLine source={refresh} />
+			) : null}
 			<PressNote el={el} />
 			{state?.is === "lost" ? null : (
 				<button
