@@ -40,7 +40,10 @@ const REMOVED = [
 const BASE_CSS =
 	":root{background:var(--bg);color:var(--text);font-family:var(--font)}body{margin:0;display:flow-root}*,::before,::after{box-sizing:border-box}";
 
-const BOOT = readFileSync(new URL("./boot.js", import.meta.url), "utf8").trim();
+const textOf = (name: string) =>
+	readFileSync(new URL(name, import.meta.url), "utf8").trim();
+const BOOT = `(part)=>{${textOf("./focus.js")}
+return(${textOf("./boot.js")})(part,guardFocus)}`;
 const HEAD = '<!doctype html><meta charset="utf-8"><script>';
 const TAIL = "</script>";
 /** The code has a scope of its own, in which it may give any name a new meaning. */
