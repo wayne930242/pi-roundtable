@@ -108,6 +108,138 @@ describeDb("a schedule in a Space", () => {
 		expect(await refused(single, act("run"))).toMatchObject({ code: "once" });
 	});
 
+	/** Does what is asked and then fails, as when the host goes away before it has written that down. */
+	async function lost(space: string, body: object) {
+		const runs = host.services.get(SCHEDULE_RUNS);
+		const { update } = store;
+		const { request } = runs;
+		const gone = new Error("the host stopped");
+		store.update = async (...args) => {
+			await update.apply(store, args);
+			throw gone;
+		};
+		runs.request = async (...args) => {
+			await request.apply(runs, args);
+			throw gone;
+		};
+		try {
+			expect(await refused(space, body)).toMatchObject({ status: 500 });
+		} finally {
+			store.update = update;
+			runs.request = request;
+		}
+	}
+	/** Another version of the Space is live, with something else about it. */
+	const renewed = (space: string) =>
+		host.sql.begin(async (tx) => {
+			await tx`INSERT INTO web_space_versions (team_id, owner_id, space_id, n, def, say)
+				SELECT team_id, owner_id, space_id, 2, def, 'Newer' FROM web_space_versions
+				WHERE space_id = ${space} AND n = 1`;
+			await tx`UPDATE web_spaces SET cur = 2 WHERE id = ${space}`;
+		});
+
+	test("a run that was asked for has its first answer, whatever version is live by then", async () => {
+		const id = await scheduled();
+		const space = await showing(id);
+		const body = act("run");
+		await lost(space, body);
+		await renewed(space);
+		expect(await refused(space, act("run"))).toMatchObject({ code: "changed" });
+		expect(await refused(space, { ...body, act: "pause" })).toMatchObject({
+			code: "reused",
+		});
+		expect(await host.press(space, body)).toEqual({});
+		expect(await shown(space, id)).toMatchObject({ asked: "waiting" });
+		expect(await host.press(space, body)).toEqual({});
+		const waiting = () =>
+			host.sql`SELECT request_id FROM schedule_runs WHERE schedule_id = ${id}`;
+		expect(await waiting()).toHaveLength(1);
+
+		// A refusal is an answer too, and one that was never asked for is no run.
+		const second = act("run", { version: 2 });
+		await lost(space, second);
+		await host.sql`UPDATE schedule_runs SET state = 'ended' WHERE schedule_id = ${id} AND state = 'waiting'`;
+		expect(await refused(space, second)).toMatchObject({ code: "asked" });
+		const third = act("run", { version: 2 });
+		const { request } = host.services.get(SCHEDULE_RUNS);
+		host.services.get(SCHEDULE_RUNS).request = () =>
+			Promise.reject(new Error("the host stopped"));
+		try {
+			expect(await refused(space, third)).toMatchObject({ status: 500 });
+		} finally {
+			host.services.get(SCHEDULE_RUNS).request = request;
+		}
+		expect(await host.press(space, third)).toEqual({});
+		expect(await waiting()).toHaveLength(3);
+	});
+
+	test("a late answer about an older run does not hide the one asked for since", async () => {
+		const id = await scheduled();
+		const space = await showing(id);
+		const first = act("run");
+		await lost(space, first);
+		await host.sql`UPDATE schedule_runs SET state = 'ended' WHERE schedule_id = ${id}`;
+		await host.press(space, act("run"));
+		expect(await shown(space, id)).toMatchObject({ asked: "waiting" });
+		expect(await host.press(space, first)).toEqual({});
+		expect(await shown(space, id)).toMatchObject({ asked: "waiting" });
+	});
+
+	test("a pause or resume that is asked again does not undo what was changed since", async () => {
+		const id = await scheduled();
+		const space = await showing(id);
+		const pause = act("pause");
+		await lost(space, pause);
+		expect(await store.get(id)).toMatchObject({ paused: true });
+		// Nothing was changed since: it is done, and told so.
+		expect(await host.press(space, pause)).toEqual({});
+
+		const resume = act("resume");
+		await lost(space, resume);
+		await host.press(space, act("pause"));
+		await host.sql`UPDATE web_space_asked_acts SET at = at - interval '1 minute'`;
+		expect(await refused(space, resume)).toMatchObject({ code: "changed" });
+		expect(await store.get(id)).toMatchObject({ paused: true });
+
+		const again = act("pause");
+		await host.press(space, act("resume"));
+		await lost(space, again);
+		await host.press(space, act("resume"));
+		await host.sql`UPDATE web_space_asked_acts SET at = at - interval '1 minute'`;
+		await renewed(space);
+		expect(await refused(space, again)).toMatchObject({ code: "changed" });
+		expect((await store.get(id))?.paused).toBeFalsy();
+	});
+
+	test("the same pause twice at once is one, and one that was refused can be asked again", async () => {
+		const id = await scheduled();
+		const space = await showing(id);
+		const { update } = store;
+		store.update = async (...args) => {
+			await Bun.sleep(150);
+			return update.apply(store, args);
+		};
+		const pause = act("pause");
+		try {
+			expect(
+				await Promise.all([host.press(space, pause), host.press(space, pause)]),
+			).toEqual([{}, {}]);
+		} finally {
+			store.update = update;
+		}
+		expect(await store.get(id)).toMatchObject({ paused: true });
+
+		const resume = act("resume");
+		store.update = async () => undefined;
+		try {
+			expect(await refused(space, resume)).toMatchObject({ code: "gone" });
+		} finally {
+			store.update = update;
+		}
+		expect(await host.press(space, resume)).toEqual({});
+		expect((await store.get(id))?.paused).toBeFalsy();
+	});
+
 	test("one whose only time has passed does not go on", async () => {
 		const id = await scheduled({
 			nextRun: new Date("2026-01-01T07:00:00Z"),

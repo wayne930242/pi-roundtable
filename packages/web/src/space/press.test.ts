@@ -15,6 +15,7 @@ import {
 } from "../testing/space-seed.ts";
 import type { SpaceRun } from "./api-types.ts";
 import { health } from "./example/health.ts";
+import { markOf } from "./receipts.ts";
 import type { SpaceDef } from "./types.ts";
 
 /** The words of the example's button. */
@@ -281,6 +282,45 @@ describeDb("a button that starts a task", () => {
 		const again = await host.press(space, pressing("ask_health"));
 		expect(again.task).not.toBe(task);
 		expect(await reaches(space, "stopped")).toMatchObject({ task: again.task });
+	});
+
+	test("the same press on another host of the team has the first answer, also while the task runs", async () => {
+		const space = await seeded();
+		let finish = () => {};
+		answer = () =>
+			new Promise((resolve) => {
+				finish = () => resolve({ ok: true, text: "Done." });
+			});
+		const running = await seeded();
+		const { task } = await host.press(running, pressing("ask_health"));
+		await reaches(running, "running");
+		const body = pressing("ask_health");
+		const mark = markOf(space, "press", 1, "ask_health", null);
+		let second: Promise<Response> | undefined;
+		// The second one has found no receipt when the first is done.
+		await host.sql.begin(async (tx) => {
+			await tx`LOCK TABLE web_space_runs IN ACCESS EXCLUSIVE MODE`;
+			second = host.request(`/${space}/press`, "POST", body);
+			await until(async () => {
+				const [waits] = await host.sql`SELECT 1 FROM pg_locks
+					WHERE NOT granted AND relation = 'web_space_runs'::regclass`;
+				return waits;
+			});
+			await tx`INSERT INTO web_space_runs (team_id, owner_id, space_id, el, task_id)
+				VALUES (${host.team}, ${OWNER}, ${space}, 'ask_health', ${task})`;
+			await tx`INSERT INTO web_space_receipts (team_id, person_id, request_id, asked, result)
+				VALUES (${host.team}, ${OWNER}, ${body.requestId}, ${mark}, ${{ task }}::jsonb)`;
+		});
+		const response = await second;
+		expect([response?.status, await response?.json()]).toEqual([200, { task }]);
+		// Another one is refused as before.
+		expect(
+			await host.refused(
+				host.request(`/${space}/press`, "POST", pressing("ask_health")),
+			),
+		).toMatchObject({ status: 409, code: "running" });
+		finish();
+		await reaches(running, "done");
 	});
 
 	test("two presses at once from two devices start one task", async () => {
