@@ -10,6 +10,7 @@ import {
 	type ToFrame,
 	writeToFrame,
 } from "../frame-protocol.ts";
+import { watchBurden } from "./burden.ts";
 import { aboutToMove, watchHands } from "./hands.ts";
 import {
 	type Activation,
@@ -52,7 +53,8 @@ export type EndReason =
 	| "message"
 	| "flood"
 	| "data"
-	| "focus";
+	| "focus"
+	| "heavy";
 
 export interface HostedPartOptions extends WriteOptions {
 	/** That this browser holds a frame, from `tryFrames`. Without it nothing is given to any. */
@@ -112,6 +114,9 @@ export function hostPart(options: HostedPartOptions): HostedPart {
 	let asked = false;
 	let cancelTimer = clock.after(FRAME_LIMITS.readyMs, () => end("silent"));
 	const hands = watchHands({ frame, page, clock, onTheft: () => end("focus") });
+	const relieve = watchBurden(frame, page, clock.now, () => {
+		if (shown) end("heavy");
+	});
 	const desk = {
 		can: { add: false, change: false },
 		given: {} as FrameData,
@@ -126,6 +131,7 @@ export function hostPart(options: HostedPartOptions): HostedPart {
 		state = "over";
 		cancelTimer();
 		hands.stop();
+		relieve();
 		page.removeEventListener("message", onWindow);
 		frame.removeEventListener("load", onLoad);
 		if (port) {
