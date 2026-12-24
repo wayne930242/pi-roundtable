@@ -90,10 +90,13 @@ test("what the person changed elsewhere stays, also where it is much like his li
 	expect(undo("A|B|C", "A|K|L|C", "Mine|A|K|L|C2")).toBe("Mine|A|B|C2");
 });
 
-test("only the lines that clash are offered, with the blank lines between them", () => {
+test("all the lines the knight changed are offered, with the blank lines between them", () => {
 	expect(undo("A|B|C|D|E", "A|b1|C|D|e1", "A|mine|C|D|e1")).toEqual({
-		earlier: "B",
+		earlier: "B|E",
 	});
+	expect(
+		undo("B|A dog|D", "New one|B|A wolf|D", "New one, mine|B|A wolf|D"),
+	).toEqual({ earlier: "A dog" });
 	expect(undo("A||B||C||D", "A||D", "A||mine||D")).toEqual({
 		earlier: "B||C",
 	});
@@ -128,4 +131,102 @@ test("one press has a bound on its work, and past it there is no answer", () => 
 	const now = "A\nK\nD";
 	expect(turnText("A\nK\nC", now, "A\nB\nC", work).body).toBe("A\nB\nD");
 	expect(work.left).toBeLessThan(bound);
+});
+
+test("a line whose words the person wrote into another row does not come back beside them, nor is it gone", () => {
+	const three = "- [ ] Milk|- [ ] Eggs|- [ ] Tea";
+	expect(
+		undo(three, "- [ ] Milk|- [ ] Tea", "- [ ] Milk, eggs|- [ ] Tea"),
+	).toEqual({ earlier: "- [ ] Eggs" });
+	// Milk, eggs and tea, and then "milk, eggs" in one row.
+	const [milk, eggs, tea] = ["\u725b\u5976", "\u96de\u86cb", "\u8336\u8449"];
+	expect(
+		undo(
+			`${milk}|${eggs}|${tea}`,
+			`${milk}|${tea}`,
+			`${milk}\u3001${eggs}|${tea}`,
+		),
+	).toEqual({ earlier: eggs });
+	const after = "Tea|Rice|Salt|Olive oil|End";
+	expect(
+		undo("Tea|Rice|Salt|End", after, "Tea and olive oil|Rice|Salt|End"),
+	).toEqual({ earlier: "" });
+});
+
+test("a line does not come back into another section where the person moved its own", () => {
+	const [food, tools] = ["# Food|- Milk", "# Tools|- Nails"];
+	expect(
+		undo(`${food}|${tools}|- Glue`, `${food}|${tools}`, `${tools}|${food}`),
+	).toEqual({ earlier: "- Glue" });
+	const left = `${tools}|- Glue`;
+	expect(
+		undo(`${food}|- Eggs|${left}`, `${food}|${left}`, `${left}|${food}`),
+	).toEqual({ earlier: "- Eggs" });
+	// Another section may go where it likes.
+	const books = "# Books|- Atlas";
+	expect(
+		undo(
+			`${food}|- Eggs|${tools}|${books}`,
+			`${food}|${tools}|${books}`,
+			`${books}|${food}|${tools}`,
+		),
+	).toBe(`${books}|${food}|- Eggs|${tools}`);
+});
+
+test("ticks and a line put below stand in the way of no undo, however many", () => {
+	const row = (text: string, on: unknown) => `- [${on ? "x" : " "}] ${text}`;
+	const items = ["Flour", "Yeast", "Leeks", "Soap"];
+	for (const at of [0, 1, 2, 3, 4]) {
+		const goals = [items.toSpliced(at, 0, "Rice"), items.with(at % 4, "Rice")];
+		for (const after of [...goals, items.toSpliced(at % 4, 1)])
+			for (let ticks = 0; ticks < 2 ** after.length; ticks += 1)
+				for (const more of [[], ["- [ ] Honey"]]) {
+					const ticked = after.filter((_, n) => ticks & (2 ** n));
+					// What the knight wrote, once ticked, is the person's as well.
+					if (ticked.includes("Rice")) continue;
+					const all = (list: string[]) =>
+						list.map((text) => row(text, ticked.includes(text)));
+					const answer = undo(
+						items.map((text) => row(text, false)).join("|"),
+						after.map((text) => row(text, false)).join("|"),
+						[...all(after), ...more].join("|"),
+					);
+					// Which of the two comes first at the end nobody can tell.
+					if (after.length < 4 && at % 4 === 3 && more.length)
+						expect(answer).toEqual({ earlier: "- [ ] Soap" });
+					else expect(answer).toBe([...all(items), ...more].join("|"));
+				}
+	}
+});
+
+test("a new line of the same pattern elsewhere is not taken for the knight's, which still stands", () => {
+	const cases = [
+		["- [ ] Pay the rent|End", "- [ ] Call the bank", "- [ ] Call the shop"],
+		// "Call mum" and "call dad"; then two lines of a diary, a meeting and the dentist.
+		[
+			"A|B",
+			"- [ ] \u6253\u96fb\u8a71\u7d66\u5abd\u5abd",
+			"- [ ] \u6253\u96fb\u8a71\u7d66\u7238\u7238",
+		],
+		["A|B", "12/24 10:00 \u958b\u6703", "12/24 14:00 \u770b\u7259\u91ab"],
+	];
+	for (const [before = "", added, mine] of cases) {
+		const after = `${added}|${before}`;
+		expect(undo(before, after, `${after}|${mine}`)).toBe(`${before}|${mine}`);
+	}
+	// Nor for the one he worded otherwise.
+	expect(
+		undo(
+			"Call mum|A|B",
+			"Call the bank|A|B",
+			"Call the bank|A|B|Call the shop",
+		),
+	).toBe("Call mum|A|B|Call the shop");
+});
+
+test("a line the person took out stays out, also where the knight had moved and reworded it", () => {
+	const before = "Call the shop|Mum|Rent";
+	expect(undo(before, "Mum|Rent|Call the shop now", "Mum|Rent")).toEqual({
+		earlier: "Call the shop",
+	});
 });
