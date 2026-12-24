@@ -170,6 +170,16 @@ describe("a bad definition is refused with a code and a place", () => {
 		expect(faultsOf(kindless)).toEqual([["bad_id", "/kinds/0/id"]]);
 	});
 
+	test("a column is a name of a field in use, not something that reads like one", () => {
+		for (const column of [["title"], "shelf", "author", 1]) {
+			const def: Loose = structuredClone(reading);
+			def.pages[0].els.table.props.columns = ["when", column];
+			expect(faultsOf(def)).toEqual([
+				["unknown_field", "/pages/0/els/table/props/columns/1"],
+			]);
+		}
+	});
+
 	test("every fault is told at once", () => {
 		const def: Loose = structuredClone(reading);
 		def.kinds[0].name = "";

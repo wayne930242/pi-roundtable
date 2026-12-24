@@ -196,14 +196,18 @@ export function readProp(
 			if ((COLUMNS as readonly unknown[]).includes(value)) return value;
 			const { targets } = place;
 			if (
-				targets.length === 0 ||
-				targets.some((target) => target.kind && target.fields.has(`${value}`))
+				typeof value === "string" &&
+				(targets.length === 0 ||
+					targets.some(({ kind, fields, partial }) => {
+						const field = kind && fields.get(value);
+						return partial || (field && !field.retired);
+					}))
 			)
 				return value;
 			return r.add(
 				"unknown_field",
 				path,
-				`a column is ${COLUMNS.join(", ")} or a field of the table's kinds`,
+				`a column is ${COLUMNS.join(", ")} or a field in use of the table's kinds`,
 			);
 		}
 		case "page":
