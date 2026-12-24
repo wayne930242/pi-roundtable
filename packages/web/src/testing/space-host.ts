@@ -6,6 +6,7 @@ import {
 	AGENTS,
 	IDENTITY,
 	TASK_LEDGER,
+	type TaskLedgerView,
 	type TurnRequest,
 	type TurnResult,
 	taskLedger,
@@ -186,6 +187,30 @@ export async function spaceHost({
 			services
 				.get(TASK_LEDGER)
 				.forOwner(await services.get(IDENTITY).speakerFor(who)),
+		/** While `run` goes, a call of the owner's book passes through `through`, which may stop or wait. */
+		async ledgerThrough<K extends keyof TaskLedgerView>(
+			key: K,
+			through: (
+				call: NonNullable<TaskLedgerView[K]>,
+			) => NonNullable<TaskLedgerView[K]>,
+			run: () => Promise<void>,
+		) {
+			const ledger = services.get(TASK_LEDGER);
+			const { forOwner } = ledger;
+			ledger.forOwner = (speaker) =>
+				new Proxy(forOwner(speaker), {
+					get(from, name) {
+						const value = Reflect.get(from, name);
+						const call = typeof value === "function" ? value.bind(from) : value;
+						return name === key ? through(call) : call;
+					},
+				});
+			try {
+				await run();
+			} finally {
+				ledger.forOwner = forOwner;
+			}
+		},
 		/** Asks for a refusal and gives its status and code. */
 		async refused(asked: Promise<Response>) {
 			const response = await asked;

@@ -1,10 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import {
-	AGENTS,
-	TASK_LEDGER,
-	type TurnRequest,
-	type TurnResult,
-} from "pi-roundtable";
+import { AGENTS, type TurnRequest, type TurnResult } from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
 import { until } from "../testing/app-fixture.ts";
 import {
@@ -218,26 +213,12 @@ describeDb("a button that starts a task", () => {
 	});
 
 	test("a host that stops between making the task and calling its knight starts that same task later", async () => {
-		const ledger = host.services.get(TASK_LEDGER);
-		const { forOwner } = ledger;
-		const crashing = async (run: () => Promise<void>) => {
-			ledger.forOwner = (speaker) => {
-				const book = forOwner(speaker);
-				return new Proxy(book, {
-					get(from, key) {
-						if (key === "startDraft")
-							return () => Promise.reject(new Error("the host stopped"));
-						const value = Reflect.get(from, key);
-						return typeof value === "function" ? value.bind(from) : value;
-					},
-				});
-			};
-			try {
-				await run();
-			} finally {
-				ledger.forOwner = forOwner;
-			}
-		};
+		const crashing = (run: () => Promise<void>) =>
+			host.ledgerThrough(
+				"startDraft",
+				() => () => Promise.reject(new Error("the host stopped")),
+				run,
+			);
 		for (const again of ["the same press", "another press"] as const) {
 			const space = await seeded();
 			const before = await left();
