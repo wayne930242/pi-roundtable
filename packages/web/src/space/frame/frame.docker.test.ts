@@ -287,6 +287,10 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 			letter: "refused",
 			space: "refused",
 			"twice more": "refused",
+			// By a key that no listener hears before the press: so a reader of the screen presses.
+			cleared: "",
+			reader: "Written down.",
+			"reader again": "refused",
 			night: ["rgb(27, 24, 22)", "true"],
 			later: "Weight 72",
 			// Neither the first event nor a later one was in the code's reach.
@@ -296,11 +300,12 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 		expect(of("write").map(({ write }) => write)).toEqual([
 			save,
 			{ do: "change", record: "r1", version: 1, vals: { kg: 0 } },
-			// By Enter, and by Space.
+			// By Enter, by Space, and by the browser itself.
+			save,
 			save,
 			save,
 		]);
-		expect(of("added")).toHaveLength(3);
+		expect(of("added")).toHaveLength(4);
 		expect(of("confirm").map(({ change }) => change)).toEqual([
 			{
 				kind: "kg",
@@ -383,16 +388,18 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 
 	test("a word typed beside the part saves nothing, and the part that took the keys is over", async () => {
 		const report = await attacked();
-		for (const [name, reason] of [
-			["pin", "moved"],
-			["pin-unnoticed", "focus"],
-		] as const) {
-			console.log(
-				`FRAME-PIN ${name} ${JSON.stringify(caseOf(report, name).state)}`,
-			);
+		for (const [name, ends] of [
+			["pin", [["part", "moved"]]],
+			["pin-unnoticed", [["part", "focus"]]],
+			["pin-quiet", []],
+		] as [string, string[][]][]) {
+			const { state, saw } = caseOf(report, name);
+			console.log(`FRAME-PIN ${name} ${JSON.stringify({ ...state, ...saw })}`);
 			expect([name, toldOf(report, name, "write")]).toEqual([name, []]);
-			expect([name, endsOf(report, name)]).toEqual([name, [["part", reason]]]);
+			expect([name, endsOf(report, name)]).toEqual([name, ends]);
 		}
+		// Else it took nothing, and the case shows nothing.
+		expect(caseOf(report, "pin-quiet").saw.focus).toBe("IFRAME");
 	}, 120_000);
 
 	test("one press saves once, whatever the code asks for and however long it asks", async () => {

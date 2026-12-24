@@ -119,7 +119,7 @@ const STEPS = {
 				now.sessionId,
 			);
 	},
-	async key({ key, text, code }) {
+	async key({ key, text, code, modifiers = 0 }) {
 		for (const type of ["keyDown", "keyUp"])
 			await browser.send(
 				"Input.dispatchKeyEvent",
@@ -127,6 +127,7 @@ const STEPS = {
 					type,
 					key,
 					code: key,
+					modifiers,
 					...(code && { windowsVirtualKeyCode: code }),
 					...(text && type === "keyDown" ? { text } : {}),
 				},

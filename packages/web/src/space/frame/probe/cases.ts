@@ -251,7 +251,7 @@ document.querySelector("#change").addEventListener("click", async () => {
 });
 window.write = async () => ((await space.add("kg", { kg: 1 })).ok ? "written" : "refused");
 window.unasked = window.write();`,
-	'<p id="shown"></p><table><tbody></tbody></table><button id="save">Save</button><button id="change">Set right</button><p id="said"></p><textarea id="words"></textarea>',
+	'<p id="shown"></p><table><tbody></tbody></table><button id="save" accesskey="k">Save</button><button id="change">Set right</button><p id="said"></p><textarea id="words"></textarea>',
 	"button { display: block; width: 120px; height: 44px }",
 );
 const look = (
@@ -327,6 +327,12 @@ export const bridgeCases = (): ProbeCase[] => [
 					wait,
 					look("twice more", "window.write()"),
 				]),
+				look("cleared", "document.querySelector('#said').textContent = ''"),
+				{ do: "wait", ms: 1_200 },
+				{ do: "key", key: "k", text: "k", code: 75, modifiers: 1 },
+				wait,
+				look("reader", "document.querySelector('#said').textContent"),
+				look("reader again", "window.write()"),
 				{ do: "key", key: "Escape" },
 				look("night", "parts.part.night()", ""),
 				look(

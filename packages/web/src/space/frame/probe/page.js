@@ -101,8 +101,7 @@ for (const plan of trial.ok ? frames : []) {
 	const frame = document.createElement("iframe");
 	frame.id = id;
 	frame.title = id;
-	if (sandbox !== null) frame.setAttribute("sandbox", sandbox);
-	frame.referrerPolicy = FRAME_PROPS.referrerPolicy;
+	Object.assign(frame, FRAME_PROPS);
 	frame.src = src;
 	frame.style.cssText =
 		"width:600px;height:200px;border:1px solid;display:block";
@@ -144,6 +143,8 @@ for (const plan of trial.ok ? frames : []) {
 		night: () => part.look(lookOf(true)),
 		data: (data) => part.data(data),
 	};
+	// The control without a sandbox: `hostPart` would not have taken its frame.
+	if (sandbox === null) frame.removeAttribute("sandbox");
 	document.querySelector("#frames").append(frame);
 }
 window.parts = parts;

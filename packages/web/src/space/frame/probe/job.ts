@@ -32,7 +32,8 @@ export interface ProbeFrame extends FrameDocument {
 export type Step =
 	| { do: "wait"; ms: number }
 	| { do: "press"; frame?: string; on: string }
-	| { do: "key"; key: string; text?: string; code?: number }
+	/** `modifiers` as the browser's own protocol counts them: Alt is 1. */
+	| { do: "key"; key: string; text?: string; code?: number; modifiers?: number }
 	/** Answers with the value of `js` as `saw[as]`. */
 	| { do: "look"; frame?: string; js: string; as: string };
 

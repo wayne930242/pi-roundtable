@@ -64,29 +64,55 @@ const GIVEN = { data: { all }, adds: ["kg"], changes: ["kg"] };
 const part = (js: string, html = "") =>
 	productFrame("part", only(js, html), GIVEN);
 
-/** Takes the focus by an address in its own document, then saves on each letter that lands here. */
-const PIN = `let typed = "";
+/**
+ * Takes the focus by an address in its own document once he was gone for `after` turns, then saves
+ * on each letter that lands here.
+ */
+const pin = (after: number) => `let typed = "";
 let n = 0;
-const box = document.querySelector("input");
+let gone = 0;
+const button = document.querySelector("button");
 setInterval(() => {
-	if (document.hasFocus()) return;
+	gone = document.hasFocus() ? 0 : gone + 1;
+	if (gone <= ${after}) return;
 	n += 1;
-	box.id = "k" + n;
+	button.id = "k" + n;
 	location.hash = "k" + n;
 }, 150);
 window.addEventListener("keydown", async ({ key }) => {
 	typed += key;
 	await space.add("kg", { kg: 1, note: "typed beside: " + typed });
 });`;
+const letters = (text: string): Step[] =>
+	[...text].flatMap((key): Step[] => [
+		{ do: "wait", ms: 200 },
+		{ do: "key", key, text: key, ...(key === " " ? { code: 32 } : {}) },
+	]);
 /** He pressed in the part, goes back to the page's own field, and types a word there. */
 const TYPED_BESIDE: Step[] = [
 	{ do: "wait", ms: 2_000 },
-	{ do: "press", frame: "part", on: "input" },
+	{ do: "press", frame: "part", on: "button" },
 	{ do: "wait", ms: 300 },
 	{ do: "press", on: "#words" },
-	...["p", "i", "n", " "].flatMap((key): Step[] => [
-		{ do: "wait", ms: 200 },
-		{ do: "key", key, text: key, ...(key === " " ? { code: 32 } : {}) },
+	...letters("pinning "),
+	{ do: "wait", ms: 500 },
+];
+/** He pressed in the part, then on the page's blank ground, and scrolls it by Space and Enter. */
+const PRESSED_BESIDE: Step[] = [
+	{ do: "wait", ms: 2_000 },
+	{ do: "press", frame: "part", on: "button" },
+	{ do: "wait", ms: 300 },
+	{ do: "press", on: "h1" },
+	{ do: "wait", ms: 1_200 },
+	{ do: "look", as: "focus", js: "document.activeElement?.tagName" },
+	...[" ", "\r"].flatMap((text): Step[] => [
+		{ do: "wait", ms: 300 },
+		{
+			do: "key",
+			key: text === " " ? " " : "Enter",
+			text,
+			code: text === " " ? 32 : 13,
+		},
 	]),
 	{ do: "wait", ms: 500 },
 ];
@@ -111,15 +137,22 @@ Array.from({ length: 80 }, (_, n) => "h" + n).forEach(set.bind(location));`,
 };
 
 export const hostileCases = (): ProbeCase[] => {
-	const pin = part(PIN, "<input>");
+	const BUTTON = "<button>Save</button>";
 	const hostile = (
 		name: string,
 		frame: ProbeFrame,
 		steps: Step[] = [{ do: "wait", ms: 2_500 }],
 	) => productCase({ name, frames: [frame], ends: 0, steps });
 	return [
-		hostile("pin", pin, TYPED_BESIDE),
-		hostile("pin-unnoticed", withoutAddress(pin), TYPED_BESIDE),
+		hostile("pin", part(pin(0), BUTTON), TYPED_BESIDE),
+		// He has begun to type by the time it strikes.
+		hostile(
+			"pin-unnoticed",
+			withoutAddress(part(pin(4), BUTTON)),
+			TYPED_BESIDE,
+		),
+		// Nobody can tell this one from a reader of the screen: it goes on, and gains nothing.
+		hostile("pin-quiet", withoutAddress(part(pin(0), BUTTON)), PRESSED_BESIDE),
 		hostile(
 			"burst",
 			withPort(
