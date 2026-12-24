@@ -12,6 +12,11 @@ export const REFUSED_TAGS = [
 	"object",
 	"embed",
 	"script",
+	// A press with a key held opens a link in a tab of its own, which no sandbox stops; WebKit asks
+	// no policy about a model's address, and connects for a link it then refuses to open.
+	"a",
+	"area",
+	"model",
 ];
 const ADDRESSES = new Set([
 	"src",
