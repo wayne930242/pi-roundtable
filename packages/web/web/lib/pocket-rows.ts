@@ -144,17 +144,19 @@ function marks(text: Text, hunks: readonly Slide[]) {
 	const gaps = new Set<number>();
 	/** The rows without those that only had their box changed, which still tell a place. */
 	const words = new Set<number>();
-	/** Those of them that stand somewhere else now. */
+	/** Those of them that stand somewhere else now, with what went together with them. */
 	const moved = new Set<number>();
 	const made = new Set(hunks.flatMap(({ lines }) => lines.map(textIn)));
 	for (const { from, to, low, high, lines } of hunks) {
 		const even = lines.length === to - from;
+		const old = raws(text, low, high).map(textIn);
+		const box = even && old.every((one, at) => one === textIn(lines[at] ?? ""));
+		const away = old.some((one) => made.has(one));
 		for (let at = low; at < high; at += 1) {
-			const old = textIn(text.rows[at]?.raw ?? "");
 			rows.add(at);
-			if (even && textIn(lines[at - low] ?? "") === old) continue;
+			if (box) continue;
 			words.add(at);
-			if (made.has(old)) moved.add(at);
+			if (away) moved.add(at);
 		}
 		if (lines.length && !even)
 			for (let at = low; at <= high; at += 1) gaps.add(at);
@@ -166,14 +168,14 @@ type Marks = ReturnType<typeof marks>;
 
 /** Whether a change can be made: nobody touched its rows, and one side of them still tells the place. */
 function free(
-	{ from, to, low, high }: Slide,
+	{ low, high }: Slide,
 	{ rows, gaps, words, moved }: Marks,
 ): boolean {
 	for (let at = low; at < high; at += 1) if (rows.has(at)) return false;
 	const [first, last] = low === high ? [low, high] : [low + 1, high - 1];
 	for (let at = first; at <= last; at += 1) if (gaps.has(at)) return false;
 	// Rows that come back may have had their place with a row beside them that stands elsewhere now.
-	if (from === to && (moved.has(low - 1) || moved.has(high))) return false;
+	if (low === high && (moved.has(low - 1) || moved.has(high))) return false;
 	return !(words.has(low - 1) && words.has(high));
 }
 
