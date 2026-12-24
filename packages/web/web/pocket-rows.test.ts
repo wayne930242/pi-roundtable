@@ -1,14 +1,14 @@
 // One change of a text taken back while the person went on with it: certain, or not at all.
 import { expect, test } from "bun:test";
-import { newWork, turnText } from "./lib/pocket-rows.ts";
+import { newWork, rowsBefore, turnText } from "./lib/pocket-rows.ts";
 
 /** `A|B` is two lines. The knight made `after` of `before`, and the person made `now` of that. */
 const lines = (rows: string) => rows.replaceAll("|", "\n");
 const undo = (before: string, after: string, now: string) => {
-	const { body, earlier } = turnText(lines(after), lines(now), lines(before));
-	return body === undefined
-		? { earlier: earlier?.replaceAll("\n", "|") }
-		: body.replaceAll("\n", "|");
+	const body = turnText(lines(after), lines(now), lines(before));
+	if (body !== undefined) return body.replaceAll("\n", "|");
+	const change = { before: lines(before), after: lines(after) };
+	return { earlier: rowsBefore([change]).replaceAll("\n", "|") };
 };
 
 test("a line the person put back himself is not put in twice, alone or beside another", () => {
@@ -119,17 +119,17 @@ test("one press has a bound on its work, and past it there is no answer", () => 
 		const work = { left: bound };
 		const texts = [after, now, before].map((all) => all.join("\n"));
 		const [base = "", is = "", goal = ""] = texts;
-		expect(turnText(base, is, goal, work).body).toBeUndefined();
+		expect(turnText(base, is, goal, work)).toBeUndefined();
 		expect(work.left).toBeGreaterThanOrEqual(0);
 		expect(work.left).toBeLessThanOrEqual(bound);
 	}
 	// With little left an answer that is plain otherwise is none.
 	expect(
-		turnText("A\nK\nC", "A\nK\nD", "A\nB\nC", { left: 0 }).body,
+		turnText("A\nK\nC", "A\nK\nD", "A\nB\nC", { left: 0 }),
 	).toBeUndefined();
 	const work = { left: bound };
 	const now = "A\nK\nD";
-	expect(turnText("A\nK\nC", now, "A\nB\nC", work).body).toBe("A\nB\nD");
+	expect(turnText("A\nK\nC", now, "A\nB\nC", work)).toBe("A\nB\nD");
 	expect(work.left).toBeLessThan(bound);
 });
 

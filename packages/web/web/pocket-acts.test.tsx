@@ -2,7 +2,7 @@
 import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import type { PocketAct } from "../src/api-types.ts";
 import { PocketBook } from "./lib/pocket-book.ts";
-import { turnText } from "./lib/pocket-rows.ts";
+import { rowsBefore, turnText } from "./lib/pocket-rows.ts";
 import { changeOf, redo, settle, undo } from "./lib/pocket-undo.ts";
 import {
 	deviceStorage,
@@ -340,10 +340,14 @@ function table(way: "undo" | "redo") {
 	let [played, elsewhere, clashes] = [0, 0, 0];
 	for (const { base, goal, all } of tables(way))
 		for (const one of all) {
-			const answer = turnText(base, one.now, goal);
+			const body = turnText(base, one.now, goal);
+			const answer =
+				body === undefined
+					? { earlier: rowsBefore([{ before: goal, after: base }]) }
+					: { body };
 			played += 1;
 			if (one.elsewhere) elsewhere += 1;
-			if (one.elsewhere && answer.body === undefined) clashes += 1;
+			if (one.elsewhere && body === undefined) clashes += 1;
 			if (!one.judge(answer))
 				wrong.push(JSON.stringify([base, one.now, goal, answer]).slice(1, -1));
 		}
