@@ -15,7 +15,7 @@ import { seedSpace } from "../../testing/space-seed.ts";
 import type { PlanTurn } from "../api-types.ts";
 import { health } from "../example/health.ts";
 import { BUILDER } from "./limits.ts";
-import { addAsked, settle, takeCut } from "./turns.ts";
+import { addAsked, settle, takeCut, turnsOf } from "./turns.ts";
 
 describeDb("a run of the Builder that does not come to its end", () => {
 	const team = uuid();
@@ -270,6 +270,26 @@ describeDb("a run of the Builder that does not come to its end", () => {
 		await over();
 		expect(await look()).toEqual({ taken: [], failed: [plan] });
 		expect(await look()).toEqual({ taken: [], failed: [] });
+	});
+
+	test("the rows of a talk stand in the order they were written, also from the ninth to the tenth", async () => {
+		const talk = { team: uuid(), owner: OWNER, space: null };
+		const ids = new Map([8, 9, 10, 11, 99, 100].map((n) => [n, uuid()]));
+		for (const [n, id] of ids)
+			await host.sql`INSERT INTO web_space_turns (team_id, owner_id, id, seq, kind, body)
+				OVERRIDING SYSTEM VALUE VALUES (${talk.team}, ${OWNER}, ${id}, ${n}, 'me', '{"text":"x"}')`;
+		const read = async (limit: number, before?: number) => {
+			const from = before === undefined ? undefined : ids.get(before);
+			const rows = await turnsOf(host.sql, talk, {
+				limit,
+				...(from !== undefined && { before: from }),
+			});
+			return rows.map(({ id }) => [...ids].find(([, one]) => one === id)?.[0]);
+		};
+		expect(await read(9)).toEqual([100, 99, 11, 10, 9, 8]);
+		expect(await read(2)).toEqual([100, 99]);
+		expect(await read(1, 100)).toEqual([99]);
+		expect(await read(2, 11)).toEqual([10, 9]);
 	});
 
 	test("a build that was stopped through another host process does not go live", async () => {
