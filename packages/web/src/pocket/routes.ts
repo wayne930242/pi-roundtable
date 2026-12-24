@@ -33,11 +33,14 @@ import { notebookTools } from "./tools.ts";
 import { TurnBook } from "./turn-book.ts";
 import type { PocketPage, PocketSettled } from "./types.ts";
 
-/** What the app needs of the host to serve the notebook; nothing where it is off. */
+/** What the app needs of the host to serve the notebook, and the model calls that Spaces need too. */
 export const pocketOptions = (
-	{ pocket }: { pocket?: true },
+	{ pocket, spaces }: { pocket?: true; spaces?: object },
 	services: PluginContext["services"],
-) => (pocket ? { pocket, completions: services.get(COMPLETIONS) } : {});
+) => ({
+	...(pocket && { pocket }),
+	...((pocket || spaces) && { completions: services.get(COMPLETIONS) }),
+});
 
 const unavailable = () => new HttpError(500, "The notebook is unavailable.");
 

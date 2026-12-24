@@ -22,7 +22,7 @@ export const isUuid = (value: unknown): value is string =>
 	typeof value === "string" && UUID.test(value);
 
 /** The body as an object with these keys and no others. */
-async function read(request: Request, ...keys: string[]) {
+export async function read(request: Request, ...keys: string[]) {
 	let body: Record<string, unknown>;
 	try {
 		body = await bodyOf(request, MAX_BODY_BYTES);
@@ -34,11 +34,11 @@ async function read(request: Request, ...keys: string[]) {
 	return body;
 }
 
-function requestId(value: unknown): string {
+export function requestId(value: unknown): string {
 	if (!isUuid(value)) throw badRequest();
 	return value;
 }
-function versionOf(value: unknown): number {
+export function versionOf(value: unknown): number {
 	if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1)
 		throw badRequest();
 	return value;

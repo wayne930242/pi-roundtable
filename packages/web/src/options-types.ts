@@ -158,6 +158,8 @@ export interface TierPanes {
 export interface SpaceOptions {
 	/** Daily numbers a Space may show, such as those of a watch. */
 	sources?: readonly SpaceSource[];
+	/** `model`: `<provider>/<id>` of the model that plans a Space; default the coordinator's. */
+	builder?: { model?: string };
 }
 
 export interface WebConsoleOptions {
@@ -442,7 +444,10 @@ export interface ResolvedOptions {
 	home: "rooms" | "chats";
 	openCoordinator: boolean;
 	pocket?: true;
-	spaces?: { sources: Readonly<Record<string, SpaceSource>> };
+	spaces?: {
+		sources: Readonly<Record<string, SpaceSource>>;
+		builder?: { model: string };
+	};
 	legacyNavigation: boolean;
 	relayNotes: readonly string[];
 	exclude:

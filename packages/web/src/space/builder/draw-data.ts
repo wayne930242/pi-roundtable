@@ -1,0 +1,198 @@
+import { valueText } from "../answers.ts";
+import { numbersOf } from "../rules/kinds.ts";
+import type { PartProps, QueryRow } from "../types.ts";
+import {
+	box,
+	button,
+	type Drawn,
+	field,
+	type Pen,
+	pills,
+	small,
+	titled,
+	usual,
+} from "./draw-kit.ts";
+import { dot, line, path, rect } from "./svg.ts";
+
+/** The parts of a drawing that show records, or take one. */
+
+const H = 54;
+export function chart(
+	{ props }: { props: PartProps["Chart"] },
+	{ def, state, say }: Pen,
+	x: number,
+	y: number,
+	w: number,
+): Drawn {
+	const head = titled(props.title ?? state.data[props.query]?.name, x, y, w);
+	const { ranges = [] } = props;
+	const choice = ranges.length
+		? pills(
+				ranges.map((days) => say("{count} days").replace("{count}", `${days}`)),
+				x,
+				y + head.h + 2,
+				w,
+			)
+		: { svg: "", h: 0 };
+	const top = y + head.h + choice.h + 2;
+	const rows = state.data[props.query]?.rows ?? [];
+	const kind = def.kinds.find(
+		({ id }) => id === def.queries[props.query]?.from,
+	);
+	const pair = kind
+		? numbersOf({
+				kind,
+				fields: new Map(kind.fields.map((one) => [one.id, one])),
+			}).slice(0, 2)
+		: [];
+	/** One line of the chart, or for `pair` two, the oldest first. */
+	const series =
+		props.form === "pair"
+			? pair.map(({ id }) => rows.map(({ vals }) => Number(vals[id])))
+			: [rows.map(({ value }) => Number(value))];
+	const shown = series.map((one, index) =>
+		mostlyUnder(usualRange(one.filter(Number.isFinite)), props.limit?.[index]),
+	);
+	const marks = [
+		...(props.goal === undefined ? [] : [props.goal]),
+		...(props.limit ?? []),
+	];
+	const all = [...shown.flat(), ...marks];
+	const low = props.form === "bars" ? Math.min(0, ...all) : Math.min(...all);
+	const span = Math.max(...all, low + 1) - low;
+	const up = (value: number) => top + H - ((value - low) / span) * (H - 4) - 2;
+	let svg = head.svg + choice.svg;
+	for (const [index, values] of shown.entries()) {
+		const each = w / Math.max(values.length, 1);
+		const over = props.limit?.[index];
+		if (props.form === "bars")
+			svg += values
+				.map((value, i) =>
+					rect(
+						x + i * each + each * 0.14,
+						up(value),
+						each * 0.72,
+						top + H - up(value),
+						value >= (props.goal ?? 0) ? "gold" : "fill",
+						1,
+					),
+				)
+				.join("");
+		else {
+			const points = values.map(
+				(value, i) => [x + (i + 0.5) * each, up(value)] as const,
+			);
+			svg += path(points, "ln");
+			if (over !== undefined)
+				svg += points
+					.filter((_, i) => (values[i] ?? 0) > over)
+					.map(([px, py]) => dot(px, py, 3, "red"))
+					.join("");
+		}
+	}
+	svg += marks
+		.map((mark) => line(x, up(mark), x + w, up(mark), "dash"))
+		.join("");
+	return { svg, h: head.h + choice.h + H + 6 };
+}
+/** Moves samples so that one of them is over the limit: that is what the line is for, and no finding. */
+function mostlyUnder(values: number[], limit: number | undefined): number[] {
+	const second = values.toSorted((a, b) => b - a)[1];
+	return limit === undefined || second === undefined
+		? values
+		: values.map((value) => value + limit - second);
+}
+/** Samples hold both limits of a field, which would flatten the rest: a drawing leaves them out. */
+function usualRange(values: number[]): number[] {
+	if (values.length < 6) return values;
+	const sorted = values.toSorted((a, b) => a - b);
+	const [least, most] = [sorted[1] ?? 0, sorted.at(-2) ?? 0];
+	return values.filter((value) => value >= least && value <= most);
+}
+
+export function table(
+	{ props }: { props: PartProps["Table"] },
+	{ def, state, say }: Pen,
+	x: number,
+	y: number,
+	w: number,
+): Drawn {
+	const [first = ""] = props.queries;
+	const head = titled(props.title, x, y, w);
+	const filter =
+		props.queries.length > 1
+			? pills(
+					props.queries.map((id) => state.data[id]?.name ?? id),
+					x,
+					y + head.h,
+					w,
+				)
+			: { svg: "", h: 0 };
+	const kind = def.kinds.find(({ id }) => id === def.queries[first]?.from);
+	const rows = usual(state.data[first]?.rows ?? [], 3, kind?.fields);
+	const each = w / props.columns.length;
+	const cell = (row: QueryRow, column: string): string => {
+		if (column === "when") return row.when.split(" ")[0] ?? "";
+		if (column === "text") return row.text;
+		if (column === "kind") return kind?.name ?? "";
+		const field = kind?.fields.find(({ id }) => id === column);
+		return field ? valueText(field, row.vals[column]) : "";
+	};
+	const top = y + head.h + filter.h;
+	const body = rows.map((row, i) => {
+		const at = top + i * 19;
+		return (
+			props.columns
+				.map((column, j) =>
+					small(x + j * each, at + 14, cell(row, column), each - 4),
+				)
+				.join("") + line(x, at + 19, x + w, at + 19, "hair")
+		);
+	});
+	return {
+		svg:
+			head.svg +
+			filter.svg +
+			(body.join("") ||
+				small(x, top + 14, say("Nothing recorded yet"), w, "dim")),
+		h: head.h + filter.h + Math.max(rows.length, 1) * 19 + 1,
+	};
+}
+
+export function entry(
+	{ props }: { props: PartProps["Entry"] },
+	{ def, say }: Pen,
+	x: number,
+	y: number,
+	w: number,
+): Drawn {
+	const kinds = props.kinds.flatMap(
+		(id) => def.kinds.find((kind) => kind.id === id) ?? [],
+	);
+	const choice =
+		kinds.length > 1
+			? pills(
+					kinds.map(({ name }) => name),
+					x + 3,
+					y + 25,
+					w - 6,
+				)
+			: { svg: "", h: 0 };
+	const fields = (kinds[0]?.fields ?? []).filter(({ retired }) => !retired);
+	const top = y + 27 + choice.h;
+	const rows = fields.slice(0, 4);
+	const h = 27 + choice.h + rows.length * 24 + 28;
+	return {
+		svg:
+			box(x, y, w, h) +
+			small(x + 3, y + 17, props.title, w - 6, "b") +
+			choice.svg +
+			rows
+				.map(({ name, unit }, i) =>
+					field(name, x + 3, top + i * 24, w - 6, unit),
+				)
+				.join("") +
+			button(say("Save it"), x + w - 1, top + rows.length * 24),
+		h,
+	};
+}

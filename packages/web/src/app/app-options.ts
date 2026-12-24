@@ -122,7 +122,7 @@ export interface OwnerAppOptions {
 	pocket?: true;
 	/** Present where the host has Spaces: what it lets them read. */
 	spaces?: ResolvedOptions["spaces"];
-	/** The one-off model call an invited knight reads a note with; present with `pocket`. */
+	/** The one-off model calls of an invited knight and of the Builder; present with `pocket` or `spaces`. */
 	completions?: Completions;
 	conversations: ConversationPort;
 	/** Called after a change the other pages should refetch. */

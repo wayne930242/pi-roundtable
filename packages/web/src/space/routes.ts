@@ -1,4 +1,5 @@
 import type { SQL, TransactionSQL } from "bun";
+import type { Completions } from "pi-roundtable";
 import { HttpError } from "../app/api-http.ts";
 import type { OwnerAppOptions } from "../app/app-options.ts";
 import type { Sockets } from "../app/sockets.ts";
@@ -16,6 +17,7 @@ import type {
 	SpaceView,
 } from "./api-types.ts";
 import { around } from "./around.ts";
+import { BuilderApi } from "./builder/routes.ts";
 import { whenOf } from "./clock.ts";
 import { coverOf } from "./cover.ts";
 import { Definitions } from "./definitions.ts";
@@ -51,16 +53,26 @@ type Ask = <T>(query: (part: SQL) => Promise<T>) => Promise<T>;
 /** `api/spaces` and everything below it. */
 export class SpaceApi {
 	readonly sync: SpaceSync;
+	/** Its runs go on without a request: the app starts and stops them. */
+	readonly builder: BuilderApi;
 	readonly #definitions: Definitions;
 	readonly #telling: Telling;
 	readonly #trials = new FrameTrials();
 	constructor(
 		private readonly host: OwnerAppOptions,
 		private readonly options: NonNullable<OwnerAppOptions["spaces"]>,
+		completions: Completions,
 		sockets: Sockets,
 	) {
 		this.sync = new SpaceSync(host, sockets);
 		this.#definitions = new Definitions(() => teamOf(host), host.logger);
+		this.builder = new BuilderApi({
+			app: host,
+			options,
+			completions,
+			definitions: this.#definitions,
+			sync: this.sync,
+		});
 		this.#telling = {
 			zone: host.timeZone ?? "UTC",
 			words: wordsOf(host.presentation),
@@ -81,7 +93,9 @@ export class SpaceApi {
 		try {
 			access = spaceAccess(this.host, admission, request);
 			await access.recheck();
-			const result = await this.#route(request, parts, access);
+			const result =
+				(await this.builder.route(request, parts, access, admission)) ??
+				(await this.#route(request, parts, access));
 			await access.recheck();
 			return result;
 		} catch (error) {
