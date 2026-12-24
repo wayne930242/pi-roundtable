@@ -42,6 +42,12 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"Nothing recorded yet. The first one will show here.":
 		"還沒有紀錄。記下第一筆，就會出現在這裡。",
 	"Which ones": "看哪一種",
+	"{count} entry": "{count} 筆",
+	"{count} entries": "{count} 筆",
+	"{shown} of {count} shown": "{count} 筆裡的 {shown} 筆",
+	"Clear the filters": "條件全部拿掉",
+	"{count} less": "少 {count}",
+	"{count} more": "多 {count}",
 	Time: "時間",
 	Value: "數值",
 	"{done} of {count}": "{done}/{count}",

@@ -8,6 +8,7 @@ import { useFollow, useSpace } from "../space-context.ts";
 import { PartHead, unread, useShownRows } from "./bits.tsx";
 import { Doubt } from "./doubt.tsx";
 import { record } from "./entry.tsx";
+import { NoneLeft, RowCount } from "./extra/narrowed.tsx";
 import type { PartView } from "./registry.tsx";
 
 export function ListPart(props: PartView<"List">) {
@@ -35,6 +36,7 @@ export function ListPart(props: PartView<"List">) {
 					</p>
 				) : null}
 			</PartHead>
+			<RowCount space={space} where={where} rows={rows} all={all} />
 			{rows.length ? (
 				<ul className="space-ticks">
 					{rows.map((row) => (
@@ -52,10 +54,10 @@ export function ListPart(props: PartView<"List">) {
 						</li>
 					))}
 				</ul>
-			) : missing ? null : (
-				<p className="space-nothing">
-					{all.length ? t("Nothing matches.") : t("Nothing here yet.")}
-				</p>
+			) : missing ? null : all.length ? (
+				<NoneLeft space={space} where={where} />
+			) : (
+				<p className="space-nothing">{t("Nothing here yet.")}</p>
 			)}
 			{note}
 			{add && may ? <AddLine {...props} /> : null}
