@@ -19,22 +19,22 @@ export function unticked(body: string): string {
 }
 
 /** The text of a row, its box and spaces aside. */
-const textIn = (line: string) =>
+export const textIn = (line: string) =>
 	line.replace(CHECK, "$1$3").replace(/\s+/g, "");
 
 /** A line that says something. */
-interface Row {
+export interface Row {
 	raw: string;
 	/** The blank lines above it, each with its line break. */
 	above: string;
 }
-interface Text {
+export interface Text {
 	rows: Row[];
 	/** The blank lines below the last row, or all of a text without rows. */
 	end: string;
 }
 
-function textOf(body: string): Text {
+export function textOf(body: string): Text {
 	const rows: Row[] = [];
 	let above = "";
 	for (const raw of body.split("\n"))
@@ -65,7 +65,7 @@ const raws = ({ rows }: Text, from = 0, to = rows.length) =>
 	rows.slice(from, to).map(({ raw }) => raw);
 
 /** What changed between two texts, row for row where as many came as went; nothing for too long a text. */
-function changed(a: Text, b: Text, work: Work): Hunk[] | undefined {
+export function changed(a: Text, b: Text, work: Work): Hunk[] | undefined {
 	const runs = runsOf(raws(a), raws(b));
 	const old = (runs.at(-1)?.to ?? 0) - (runs[0]?.from ?? 0);
 	const made = old + b.rows.length - a.rows.length;
@@ -350,51 +350,8 @@ export function turnText(
 	return rows.join("\n") + (is.end === was.end ? will.end : is.end);
 }
 
-/**
- * The rows of a text that these changes, one after the other, took away or changed, as they were
- * before the first; none where they only put rows in. Between two changes others may have written.
- */
-export function rowsBefore(
-	changes: readonly { before: string; after: string }[],
-): string {
-	const first = textOf(changes[0]?.before ?? "");
-	const work = newWork();
-	const cut = new Set<number>();
-	/** The rows of the first text that are left, by where they stand. */
-	let left = new Map(first.rows.map((_, at) => [at, at]));
-	let last = first;
-	for (const { before, after } of changes) {
-		const [from, to] = [textOf(before), textOf(after)];
-		const since = changed(last, from, work);
-		const its = changed(from, to, work);
-		// All of a text that is too long to tell.
-		if (!since || !its) return some(first, new Set(first.rows.keys()));
-		left = moveTo(placesOf(last, since), left);
-		for (const hunk of its)
-			for (let at = hunk.from; at < hunk.to; at += 1) {
-				const one = left.get(at);
-				if (one !== undefined) cut.add(one);
-			}
-		left = moveTo(placesOf(from, its), left);
-		last = to;
-	}
-	return some(first, cut);
-}
-
-/** What is held by a row, by where that row went; dropped with a row that is gone. */
-const moveTo = (
-	places: ReadonlyMap<number, number>,
-	held: ReadonlyMap<number, number>,
-) =>
-	new Map(
-		[...held].flatMap(([at, one]): [number, number][] => {
-			const to = places.get(at);
-			return to === undefined ? [] : [[to, one]];
-		}),
-	);
-
 /** Where the rows of a text stand once it is changed; none for a row that is gone. */
-function placesOf({ rows }: Text, hunks: readonly Hunk[]) {
+export function placesOf({ rows }: Text, hunks: readonly Hunk[]) {
 	const places = new Map<number, number>();
 	let next = 0;
 	let shift = 0;
@@ -407,16 +364,6 @@ function placesOf({ rows }: Text, hunks: readonly Hunk[]) {
 	for (; next < rows.length; next += 1) places.set(next, next + shift);
 	return places;
 }
-
-/** Some rows of a text, with the blank lines between those that stand together. */
-const some = ({ rows }: Text, which: ReadonlySet<number>): string =>
-	[...which]
-		.sort((a, b) => a - b)
-		.map((at, n) => {
-			const { above = "", raw = "" } = rows[at] ?? {};
-			return n && which.has(at - 1) ? above + raw : raw;
-		})
-		.join("\n");
 
 /** What stands above the first row. */
 const START: Item = { raw: "", now: -1, base: -1, goal: -1 };

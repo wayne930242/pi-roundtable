@@ -6,17 +6,12 @@ import type {
 } from "../../src/api-types.ts";
 import { ApiFailure } from "./api.ts";
 import { translate as t } from "./messages.ts";
+import { rowsBefore } from "./pocket-before.ts";
 import type { PocketBook } from "./pocket-book.ts";
 import { sameWords, wordsOf } from "./pocket-held.ts";
 import { mergeWords, type Words } from "./pocket-merge.ts";
 import type { Paper } from "./pocket-paper.ts";
-import {
-	newWork,
-	rowsBefore,
-	turnText,
-	unticked,
-	type Work,
-} from "./pocket-rows.ts";
+import { newWork, turnText, unticked, type Work } from "./pocket-rows.ts";
 import { OutOfReach } from "./pocket-server.ts";
 
 export { unticked };

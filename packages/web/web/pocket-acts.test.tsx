@@ -1,8 +1,9 @@
 // What knights did with the notes, as the chat shows it: undoing it takes no word of the person away.
 import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import type { PocketAct } from "../src/api-types.ts";
+import { rowsBefore } from "./lib/pocket-before.ts";
 import { PocketBook } from "./lib/pocket-book.ts";
-import { rowsBefore, turnText } from "./lib/pocket-rows.ts";
+import { turnText } from "./lib/pocket-rows.ts";
 import { changeOf, redo, settle, undo } from "./lib/pocket-undo.ts";
 import {
 	deviceStorage,

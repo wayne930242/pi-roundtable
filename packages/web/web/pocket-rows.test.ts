@@ -1,6 +1,7 @@
 // One change of a text taken back while the person went on with it: certain, or not at all.
 import { expect, test } from "bun:test";
-import { newWork, rowsBefore, turnText } from "./lib/pocket-rows.ts";
+import { rowsBefore } from "./lib/pocket-before.ts";
+import { newWork, turnText } from "./lib/pocket-rows.ts";
 
 /** `A|B` is two lines. The knight made `after` of `before`, and the person made `now` of that. */
 const lines = (rows: string) => rows.replaceAll("|", "\n");
