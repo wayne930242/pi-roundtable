@@ -331,14 +331,16 @@ export class OpenSpace {
 		);
 	}
 	/** An act whose only place is its notice: what became of it, and the same again when nobody knows. */
-	async settle(ask: Ask, done: string): Promise<void> {
+	async settle(ask: Ask, done: string): Promise<Outcome> {
 		const outcome = await this.send(ask);
-		if (outcome.is === "saved") return this.done(done);
-		if (outcome.is === "refused") return this.say(refusalText(outcome));
-		this.unsure(
-			t("Not sure whether that went through."),
-			() => void this.settle(ask, done),
-		);
+		if (outcome.is === "saved") this.done(done);
+		else if (outcome.is === "refused") this.say(refusalText(outcome));
+		else
+			this.unsure(
+				t("Not sure whether that went through."),
+				() => void this.settle(ask, done),
+			);
+		return outcome;
 	}
 	/** Nobody knows what became of an act: a notice, with the way to ask for the same again. */
 	unsure(text: string, again: () => void): void {
@@ -387,16 +389,15 @@ export class OpenSpace {
 				{ id: row.id, version: tick.version },
 				{ [field]: sent },
 			);
-			const outcome = await this.send(ask);
-			if (outcome.is === "saved") {
-				tick.version = outcome.record.version;
-				continue;
-			}
+			let outcome = await this.send(ask);
 			if (outcome.is === "refused") this.say(refusalText(outcome));
-			else void this.settle(ask, t("It was saved, and only once."));
-			break;
+			else if (outcome.is === "lost")
+				outcome = await this.settle(ask, t("It was saved, and only once."));
+			if (outcome.is !== "saved") break;
+			tick.version = outcome.record.version;
+			// Reading takes a while as well, and he may press again during it.
+			if (tick.on === sent) await this.load();
 		} while (tick.on !== sent);
-		await this.load();
 		this.#ticks.delete(row.id);
 		this.#emit();
 	}
