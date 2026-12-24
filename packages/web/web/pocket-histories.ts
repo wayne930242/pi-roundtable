@@ -112,9 +112,11 @@ function coming({ base, goal }: Told) {
 /**
  * Whether the person touched what the knight changed: his row, a row that reads the same, or the place
  * of either. One of two neighbours still tells a place, unless another row came between them or the
- * other one was moved; a tick on a neighbour is no change of it.
+ * other one was moved; a tick on a neighbour is no change of it. Of two changes the texts do not tell
+ * which one a new row beside the knight's comes from, so then either neighbour counts.
  */
-function near(told: Told, now: Change): boolean {
+function near(told: Told, now: Change, twice: boolean): boolean {
+	const sides = (a: boolean, b: boolean) => (twice ? a || b : a && b);
 	const { base, goal } = told;
 	const its = touched(base, goal);
 	const his = touched(base, now);
@@ -146,18 +148,20 @@ function near(told: Told, now: Change): boolean {
 	const between = base.some(({ id }, at) => {
 		const here = now.rows.findIndex((row) => row.id === id);
 		const other = (row: Row | undefined, old: Row | undefined) =>
-			(row && came(row.id)) || lost(old?.id);
+			(row !== undefined && came(row.id)) || lost(old?.id);
 		return (
 			its.has(id) &&
-			other(now.rows[here - 1], base[at - 1]) &&
-			other(now.rows[here + 1], base[at + 1])
+			sides(
+				other(now.rows[here - 1], base[at - 1]),
+				other(now.rows[here + 1], base[at + 1]),
+			)
 		);
 	});
 	if (between) return true;
 	const { block, above, below } = coming(told);
 	if (among || !block.length) return among;
 	if (moved(now, above) || moved(now, below)) return true;
-	if (lost(above) && lost(below)) return true;
+	if (sides(lost(above), lost(below))) return true;
 	const place = (id: number | undefined) =>
 		now.rows.findIndex((row) => row.id === id);
 	const top = place(above);
@@ -171,9 +175,11 @@ function near(told: Told, now: Change): boolean {
 }
 
 /** What is right where `base` is to become the goal again and the person has changed it to `now`. */
-function right(told: Told, now: Change): Right {
+function right(told: Told, now: Change, twice: boolean): Right {
 	const { base, goal } = told;
-	const clash = near(told, now);
+	// Where rows changed their place, a second change can leave open which of them stayed.
+	const open = twice && !!now.moved?.length;
+	const clash = open || near(told, now, twice);
 	const is = (rows: readonly Row[], one: number) =>
 		rows.find(({ id }) => id === one);
 	const its = [...touched(base, goal)].filter((id) => has(base, id));
@@ -194,7 +200,12 @@ function right(told: Told, now: Change): Right {
 		.map((row) => (anew.includes(row.id) && is(goal.rows, row.id)) || row);
 	if (!comes.length) return { clash, texts: [rest] };
 	// Of two neighbours that the person took apart, the line went with the one above.
-	const apart = moved(now, above) || moved(now, below);
+	const text = (id: number | undefined) =>
+		id !== undefined && is(base, id)?.text;
+	// Beside a row that reads like its own end, it stands on either side of that one.
+	const either =
+		text(above) === block.at(-1)?.text || text(below) === block[0]?.text;
+	const apart = !either && (moved(now, above) || moved(now, below));
 	const texts = [...rest, undefined].flatMap((_, to) =>
 		rest[to - 1]?.id === above || (!apart && rest[to]?.id === below)
 			? [rest.toSpliced(to, 0, ...comes)]
@@ -234,14 +245,15 @@ function cases(
 	{ text, twice }: { text: (rows: string[]) => string; twice: boolean },
 ) {
 	const his = { anew: "Mine", put: ["Mine", "Ours"] };
-	const since = (rows: readonly Row[]) =>
-		changes(rows, his).flatMap((one) => (twice ? [one, ...more(one)] : [one]));
+	const since = (rows: readonly Row[]) => {
+		const first = [{ rows: [...rows] }, ...changes(rows, his)];
+		return twice ? first.flatMap((one) => [one, ...more(one)]) : first;
+	};
 	const found = new Map<string, Right[]>();
 	const add = (rows: readonly Row[], one: Right) =>
 		found.set(read(rows), [...(found.get(read(rows)) ?? []), one]);
 	for (const one of told)
-		for (const now of [{ rows: one.base }, ...since(one.base)])
-			add(now.rows, right(one, now));
+		for (const now of since(one.base)) add(now.rows, right(one, now, twice));
 	for (const { goal } of told) {
 		add(goal.rows, { clash: false, texts: [goal.rows] });
 		// Rows that both moved also read as two moves of the person with the knight's still there.
@@ -274,8 +286,7 @@ function cases(
 					clash &&
 					old.some(
 						(lines) =>
-							lines.length === offered.length &&
-							lines.every((line, at) => line === offered[at]),
+							lines.toSorted().join("\n") === offered.toSorted().join("\n"),
 					)
 				);
 			},

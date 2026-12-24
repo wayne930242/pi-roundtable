@@ -162,6 +162,10 @@ test("a line does not come back into another section where the person moved its 
 	expect(
 		undo(`${food}|- Eggs|${left}`, `${food}|${left}`, `${left}|${food}`),
 	).toEqual({ earlier: "- Eggs" });
+	const written = `${tools}|# Food|- Oat milk`;
+	expect(undo(`${food}|- Eggs|${tools}`, `${food}|${tools}`, written)).toEqual({
+		earlier: "- Eggs",
+	});
 	// Another section may go where it likes.
 	const books = "# Books|- Atlas";
 	expect(

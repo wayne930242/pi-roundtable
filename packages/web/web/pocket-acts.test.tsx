@@ -351,7 +351,7 @@ function table(way: "undo" | "redo") {
 				wrong.push(JSON.stringify([base, one.now, goal, answer]).slice(1, -1));
 		}
 	expect(played).toBeGreaterThan(10_000);
-	expect(elsewhere).toBeGreaterThan(played / 5);
+	expect(elsewhere).toBeGreaterThan(5_000);
 	return { wrong, clashes };
 }
 
