@@ -2,13 +2,21 @@ import { expect } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { taskLedger } from "pi-roundtable";
+import {
+	AGENTS,
+	IDENTITY,
+	TASK_LEDGER,
+	type TurnRequest,
+	type TurnResult,
+	taskLedger,
+} from "pi-roundtable";
 import { testHost } from "pi-roundtable/testing";
 import { APP_PROTOCOL, type ConfigView, SPACE_PROTOCOL } from "../api-types.ts";
 import type { SpaceOptions } from "../options-types.ts";
 import type {
 	RecordSaved,
 	SpaceData,
+	SpacePressed,
 	SpaceRefusal,
 	SpacesView,
 	SpaceView,
@@ -18,9 +26,10 @@ import type { SpaceSource } from "../space/types.ts";
 import { admitAs, refuse } from "../verifier.ts";
 import { WEB_APP } from "../web-app.ts";
 import { webConsole } from "../web-plugin.ts";
+import { until } from "./app-fixture.ts";
 import { Client, ORIGIN, ofType, rest } from "./e-host.ts";
 
-/** The example's watch. Nothing in this slice asks it. */
+/** The example's watch, which has nothing to tell. */
 export const watch: SpaceSource = {
 	id: "watch",
 	name: healthHost.sources?.watch?.name ?? "Watch",
@@ -37,6 +46,8 @@ interface Options {
 	openCoordinator?: boolean;
 	ledger?: boolean;
 	timeZone?: string;
+	/** What a knight does with a turn; it answers at once unless given. */
+	runTurn?(turn: TurnRequest): Promise<TurnResult>;
 }
 
 /** A real host of two owners and a member, each with a login of their own. */
@@ -45,6 +56,7 @@ export async function spaceHost({
 	legacyNavigation = false,
 	openCoordinator = true,
 	ledger = true,
+	runTurn = async () => ({ ok: true, text: "Done." }),
 }: Options = {}) {
 	const dataDir = mkdtempSync(join(tmpdir(), "space-"));
 	const socket = join(dataDir, "app.sock");
@@ -53,8 +65,22 @@ export async function spaceHost({
 	writeFileSync(join(assetDir, "index.html"), "<html>app</html>");
 	const team = crypto.randomUUID() as string;
 	const state = { gated: false, refused: false };
+	const turns: TurnRequest[] = [];
 	const host = await testHost({
 		discord: false,
+		runtime: {
+			runTurn(turn) {
+				turns.push(turn);
+				return runTurn(turn);
+			},
+			steer: async () => false,
+			stop: () => false,
+			startFresh: async () => undefined,
+			deleteConversation: async () => undefined,
+			pendingConfirmation: () => undefined,
+			heldActions: async () => undefined,
+			recentTranscript: async () => [],
+		},
 		config: {
 			dataDir,
 			team: { id: team },
@@ -110,6 +136,9 @@ export async function spaceHost({
 		],
 	});
 	const { services } = host.context;
+	// A knight can take a task once the team has written it down.
+	const { directory } = services.get(AGENTS);
+	await until(async () => directory.agent("health"));
 	const clients = new Set<Client>();
 	const request = (
 		path = "",
@@ -137,6 +166,8 @@ export async function spaceHost({
 		team,
 		state,
 		services,
+		/** Every turn a knight was called for. */
+		turns,
 		sql: host.context.database(),
 		request,
 		config: async (who = "owner") =>
@@ -148,6 +179,13 @@ export async function spaceHost({
 			ok<SpaceData>(request(`/${id}/data${query}`)),
 		add: (id: string, body: object) =>
 			ok<RecordSaved>(request(`/${id}/records`, "POST", body)),
+		press: (id: string, body: object) =>
+			ok<SpacePressed>(request(`/${id}/press`, "POST", body)),
+		/** The owner's tasks, as his own board has them. */
+		book: async (who = OWNER) =>
+			services
+				.get(TASK_LEDGER)
+				.forOwner(await services.get(IDENTITY).speakerFor(who)),
 		/** Asks for a refusal and gives its status and code. */
 		async refused(asked: Promise<Response>) {
 			const response = await asked;
@@ -179,5 +217,13 @@ export const entry = (vals: object, kind = "bp", more: object = {}) => ({
 	requestId: crypto.randomUUID() as string,
 	kind,
 	vals,
+	...more,
+});
+
+/** The body of a press with an id of its own. */
+export const pressing = (el: string, more: object = {}) => ({
+	requestId: crypto.randomUUID() as string,
+	version: 1,
+	el,
 	...more,
 });

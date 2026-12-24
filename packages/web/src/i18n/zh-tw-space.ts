@@ -53,6 +53,16 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"Last run {when}: {result}": "上次 {when}：{result}",
 	"It has not run yet.": "還沒跑過。",
 	"Run now": "現在跑一次",
+	// Presses
+	"What this needs is not there any more.": "這裡要用的東西不在了。",
+	"It is running already.": "已經在跑了。",
+	"It is in line already, and starts soon.": "已經排進去了，馬上開始。",
+	"It is paused, so it cannot run now.": "它停著，現在不能跑。",
+	"It runs a single time, at its own time.": "它只跑一次，時間到了才跑。",
+	"The task it belongs to is over.": "它的任務已經結束了。",
+	"That time has passed. Ask a knight to set a new one.":
+		"那個時間已經過了，請騎士改個新時間。",
+	"This host cannot pause it. It still runs.": "這裡停不了它，它還會照時間跑。",
 	// Records
 	"What to record": "記什麼",
 	"{name}, optional": "{name}，可以不寫",

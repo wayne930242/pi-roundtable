@@ -14,6 +14,14 @@ const SAID: Record<SpaceRefusalCode, [status: number, error: string]> = {
 	reused: [409, "That request ID has already done something else."],
 	full: [409, "This Space holds as many records as it can."],
 	archived: [409, "This Space is archived."],
+	gone: [409, "What this part names is not there any more."],
+	running: [409, "It is running already."],
+	asked: [409, "A run of this schedule is asked for already."],
+	paused: [409, "This schedule is paused."],
+	once: [409, "This schedule runs a single time, at its own time."],
+	closed: [409, "The task of this schedule is over."],
+	passed: [409, "That time has passed. The schedule needs a new one."],
+	no_pause: [409, "This host cannot pause schedules."],
 	unavailable: [500, "This Space is unavailable."],
 };
 

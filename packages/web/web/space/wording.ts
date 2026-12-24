@@ -20,6 +20,22 @@ export function refusalText({ code }: Pick<Refused, "code">): string {
 			return t("This Space holds as many records as it can.");
 		case "archived":
 			return t("This Space is archived. It takes no entry.");
+		case "gone":
+			return t("What this needs is not there any more.");
+		case "running":
+			return t("It is running already.");
+		case "asked":
+			return t("It is in line already, and starts soon.");
+		case "paused":
+			return t("It is paused, so it cannot run now.");
+		case "once":
+			return t("It runs a single time, at its own time.");
+		case "closed":
+			return t("The task it belongs to is over.");
+		case "passed":
+			return t("That time has passed. Ask a knight to set a new one.");
+		case "no_pause":
+			return t("This host cannot pause it. It still runs.");
 		case "bad_request":
 			return t("That could not be saved.");
 	}

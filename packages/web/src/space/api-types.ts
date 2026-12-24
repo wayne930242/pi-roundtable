@@ -15,6 +15,7 @@ import type { Id, Literal, QueryAnswer, QueryRow, SpaceDef } from "./types.ts";
  * | `PATCH spaces/:id/records/:record` `RecordChange` | `RecordSaved`, or `RecordStale` |
  * | `DELETE spaces/:id/records/:record` `RecordTouch` | `RecordSaved`, or `RecordStale` |
  * | `POST spaces/:id/records/:record/restore` `RecordTouch` | `RecordSaved`, or `RecordStale` |
+ * | `POST spaces/:id/press` `SpacePress` | `SpacePressed` |
  *
  * A Space that is not there and one that is not for this person answer the same 404, `{ error }`.
  * Any other refusal is a `SpaceRefusal`; `error` is English, so the page words it by `code`.
@@ -68,7 +69,7 @@ export interface SpaceView {
 	by: string | null;
 	people: string[];
 	archivedAt: string | null;
-	/** Which version `def` is. Send nothing back: a write is checked against the live one. */
+	/** Which version `def` is. A press sends it back; any other write is checked against the live one. */
 	version: number;
 	/** `def` is an earlier version, since the newest one no longer opens on this host. */
 	older?: true;
@@ -79,6 +80,27 @@ export interface SpaceView {
 	schedules: Record<string, SpaceSchedule | null>;
 	/** The names of the knights that `Button` parts start a task with; null for one that is gone. */
 	knights: Record<string, string | null>;
+	/** The last task each `Button` started, by the id of its element; an element that started none is not in it. */
+	runs?: Record<Id, SpaceRun>;
+}
+/** A task that a button started, as it is now. */
+export interface SpaceRun {
+	/** Its address is `tasks/<task>`. */
+	task: string;
+	/**
+	 * - `starting`: it is made, and its knight is being called.
+	 * - `running`: the knight is at it.
+	 * - `waiting`: the knight waits for the owner, for an answer or an approval.
+	 * - `stopped`: it ended without an answer.
+	 * - `done`: the knight has answered.
+	 * - `unstarted`: its knight was never called. Another press starts this same task.
+	 */
+	state: "starting" | "running" | "waiting" | "stopped" | "done" | "unstarted";
+	/** When it was pressed. */
+	at: string;
+	when: string;
+	/** What the knight last reported on it, at most 600 characters. */
+	progress?: string;
 }
 export interface SpaceSchedule {
 	title: string;
@@ -88,6 +110,11 @@ export interface SpaceSchedule {
 	lastRun?: string;
 	/** What the host keeps of how the last run ended. */
 	lastStatus?: string;
+	/**
+	 * The run last asked for here: it waits for the scheduler, goes on, or did not start after all.
+	 * Absent once it ended, which `lastRun` and `lastStatus` tell.
+	 */
+	asked?: "waiting" | "running" | "dropped";
 }
 
 export interface SpaceData {
@@ -102,9 +129,13 @@ export interface SpaceData {
 }
 export interface SourceCopy {
 	name: string;
-	/** When the newest number of the copy was fetched; null before the first. */
+	/** When the source last answered; null before the first time. */
 	at: string | null;
 	when: string;
+	/** It is being asked now. A `spaces` frame tells when that is over. */
+	busy?: true;
+	/** It gave no answer the last time, so the numbers are still those of `at`. */
+	failed?: true;
 }
 
 /**
@@ -130,6 +161,24 @@ export interface RecordTouch extends OnceInput {
 export interface RecordChange extends RecordTouch {
 	at?: string;
 	vals?: Record<Id, Literal | null>;
+}
+
+/**
+ * A press names its element and nothing of what it does: that the server reads from the live
+ * definition. Anything else in the body is ignored.
+ */
+export interface SpacePress extends OnceInput {
+	/** The `version` of the `SpaceView` it was pressed on. */
+	version: number;
+	el: Id;
+	/** For a `Schedule`, and for nothing else. */
+	act?: ScheduleAct;
+}
+export type ScheduleAct = "pause" | "resume" | "run";
+/** It was done, or is under way: `SpaceView` and `SpaceData` tell how it goes. */
+export interface SpacePressed {
+	/** The task a button started. */
+	task?: string;
 }
 
 /** A record on its own: `value` is the first number of its kind. */
@@ -170,8 +219,24 @@ export type SpaceRefusalCode =
 	| "reused"
 	/** 409: the Space holds as many records as it can. */
 	| "full"
-	/** 409: an archived Space takes no entry. */
+	/** 409: an archived Space takes no entry and no press. */
 	| "archived"
+	/** 409, as all below: nothing came of the press, for the knight or the schedule it names is not there. */
+	| "gone"
+	/** The task of this button, or this schedule, runs at the moment. */
+	| "running"
+	/** A run of this schedule is asked for already and starts soon. */
+	| "asked"
+	/** The schedule is paused, so it does not run now. */
+	| "paused"
+	/** The schedule runs a single time, at its own time. */
+	| "once"
+	/** The task the schedule belongs to is over. */
+	| "closed"
+	/** The time of the schedule has passed, so it needs a new one before it can go on. */
+	| "passed"
+	/** This host's schedules cannot be paused. */
+	| "no_pause"
 	/** 500 */
 	| "unavailable";
 export type ValueFault =
