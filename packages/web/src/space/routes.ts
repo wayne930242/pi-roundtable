@@ -84,6 +84,7 @@ export class SpaceApi {
 			schedules: new SpaceSchedules(host),
 			named: options.sources,
 			presentation: host.presentation,
+			agents: host.agents,
 		};
 	}
 

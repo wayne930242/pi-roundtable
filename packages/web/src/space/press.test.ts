@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { TASK_LEDGER, type TurnRequest, type TurnResult } from "pi-roundtable";
+import {
+	AGENTS,
+	TASK_LEDGER,
+	type TurnRequest,
+	type TurnResult,
+} from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
 import { until } from "../testing/app-fixture.ts";
 import {
@@ -182,26 +187,31 @@ describeDb("a button that starts a task", () => {
 
 	test("an archived Space and a knight that is gone start nothing", async () => {
 		const space = await seeded();
-		// The coordinator takes no task: it is spoken to.
-		const without = await Promise.all(
-			["nobody", "guide"].map((agent) => seeded([reworded({ agent })])),
-		);
+		const without = await seeded([reworded({ agent: "nobody" })]);
+		const other = await seeded();
 		const body = pressing("ask_health");
 		const first = await host.press(space, body);
 		await reaches(space, "done");
 		await host.sql`UPDATE web_spaces SET archived_at = now() WHERE id = ${space}`;
 		const before = await left();
-		expect(
-			await host.refused(
-				host.request(`/${space}/press`, "POST", pressing("ask_health")),
-			),
-		).toMatchObject({ status: 409, code: "archived" });
-		for (const id of without)
-			expect(
-				await host.refused(
-					host.request(`/${id}/press`, "POST", pressing("ask_health")),
-				),
-			).toMatchObject({ status: 409, code: "gone" });
+		const refused = (id: string) =>
+			host.refused(
+				host.request(`/${id}/press`, "POST", pressing("ask_health")),
+			);
+		expect(await refused(space)).toMatchObject({
+			status: 409,
+			code: "archived",
+		});
+		expect(await refused(without)).toMatchObject({ status: 409, code: "gone" });
+		// Nor does one that only takes people in: it would never start.
+		const { directory } = host.services.get(AGENTS);
+		const { isFixedEntry } = directory;
+		directory.isFixedEntry = (name) => name === "health";
+		try {
+			expect(await refused(other)).toMatchObject({ status: 409, code: "gone" });
+		} finally {
+			if (isFixedEntry) directory.isFixedEntry = isFixedEntry;
+		}
 		// What was done before is told all the same.
 		expect(await host.press(space, body)).toEqual(first);
 		expect(await left()).toEqual(before);

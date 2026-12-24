@@ -7,6 +7,7 @@ import {
 	entry,
 	OTHER,
 	OWNER,
+	pressing,
 	type SpaceHost,
 	spaceHost,
 	watch,
@@ -304,6 +305,13 @@ describeDb("the routes of a Space", () => {
 				"POST",
 				{ requestId: uuid(), version: 1 },
 			],
+			...["ask_health", "nums", "recovery", "nothing"].map(
+				(el): [string, string, object] => [
+					`/${space}/press`,
+					"POST",
+					pressing(el),
+				],
+			),
 		];
 		const said = async (asked: Promise<Response>) => {
 			const response = await asked;
@@ -349,9 +357,15 @@ describeDb("the routes of a Space", () => {
 		expect((await host.data(id, "?q=bp_count")).answers.bp_count?.value).toBe(
 			1,
 		);
+		// None of their presses did a thing.
+		expect(host.turns).toEqual([]);
+		expect(
+			await host.sql`SELECT 1 FROM web_space_runs WHERE space_id = ${id}`,
+		).toHaveLength(0);
 		for (const [path, method] of [
 			[`/${id}/versions`, "GET"],
-			[`/${id}/press`, "POST"],
+			[`/${id}/press`, "GET"],
+			[`/${id}/press/more`, "POST"],
 			[`/${id}`, "DELETE"],
 			[`/${id}/data/more`, "GET"],
 		] as const)

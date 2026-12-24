@@ -1,5 +1,6 @@
 import type { SQL, TransactionSQL } from "bun";
 import { TaskLedgerError } from "pi-roundtable";
+import type { OwnerAppOptions } from "../app/app-options.ts";
 import { missing } from "../app/task-http.ts";
 import { createOnce } from "../app/task-requests.ts";
 import { type ConsolePresentation, message } from "../features.ts";
@@ -45,6 +46,7 @@ export interface PressDesk {
 	/** What the host's sources are called. */
 	named: Readonly<Record<Id, SourceInfo>>;
 	presentation: ConsolePresentation | undefined;
+	agents: OwnerAppOptions["agents"];
 }
 
 /**
@@ -149,8 +151,11 @@ export class Presses {
 		ask: SpacePress,
 		asked: string,
 	): Promise<SpacePressed> {
-		const { runs } = this.desk;
+		const { runs, agents } = this.desk;
 		const { book } = this.pressing;
+		// One that only takes people in is no choice for a task on the board either, and never starts it.
+		if (agents.directory.isFixedEntry?.(press.agent))
+			throw new SpaceError("gone");
 		const last = await runs.last(this.#whose, space.id, ask.el, book);
 		const state = last.followed?.run.state;
 		if (state === "starting" || state === "running" || state === "waiting")
@@ -220,9 +225,8 @@ export class Presses {
 		} catch (error) {
 			if (error instanceof Answered) return error.pressed;
 			if (!(error instanceof TaskLedgerError)) throw error;
-			// The ledger takes no task for a knight that is not there, or that takes none.
-			if (error.code === "invalid" || error.code === "conflict")
-				throw new SpaceError("gone");
+			// The ledger takes no task for a knight that is not there.
+			if (error.code === "invalid") throw new SpaceError("gone");
 			throw missing();
 		}
 	}
