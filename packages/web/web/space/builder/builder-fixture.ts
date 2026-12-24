@@ -89,7 +89,7 @@ export function builderServer(
 		kind: "plan",
 		state: "thinking",
 		drops: [],
-		also: { pages: [], kinds: [], added: [] },
+		also: { pages: [], kinds: [], added: [], here: [] },
 		seenBy: { people: [], entry: false },
 		steps: [],
 		step: null,

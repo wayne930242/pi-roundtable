@@ -43,7 +43,7 @@ describeDb("a plan that changes more than its drawing shows", () => {
 		const space = await seeded();
 		const weight = await host.drawn("A page for weight", onePageMore(), space);
 		expect(weight).toMatchObject({
-			also: { pages: [], added: [], kinds: [] },
+			also: { pages: [], added: [], kinds: [], here: [] },
 			drawing: { page: "Weight" },
 		});
 		// A page sent back word for word is as good as kept.
@@ -53,7 +53,12 @@ describeDb("a plan that changes more than its drawing shows", () => {
 			onePageMore({ pages: [health.pages[0], ...pages.slice(1)] }),
 			space,
 		);
-		expect(repeated.also).toEqual({ pages: [], added: [], kinds: [] });
+		expect(repeated.also).toEqual({
+			pages: [],
+			added: [],
+			kinds: [],
+			here: [],
+		});
 		const fresh = await host.drawn("Log my weight", answerFor());
 		// Of a new Space he sees one page, and is told the names of the others.
 		expect(fresh).toMatchObject({
@@ -61,6 +66,11 @@ describeDb("a plan that changes more than its drawing shows", () => {
 				pages: [],
 				added: ["trend", "bp", "log"].map(nameOf),
 				kinds: [],
+				// On whichever page they stand: what a press would send or start.
+				here: [
+					expect.stringMatching(/^Pressing “.+” starts a task for .+: ./),
+					expect.stringMatching(/^Pressing “.+” asks .+: ./),
+				],
 			},
 			drawing: { page: nameOf("today") },
 		});
@@ -81,6 +91,7 @@ describeDb("a plan that changes more than its drawing shows", () => {
 			pages: [nameOf("today"), nameOf("log")],
 			added: ["Weight"],
 			kinds: [bp.name],
+			here: [],
 		});
 		expect(open.drawing?.page).toBe(nameOf("bp"));
 		await host.press("build", open.id);
@@ -103,7 +114,15 @@ describeDb("a plan that changes more than its drawing shows", () => {
 			space,
 		);
 		expect(open.drawing?.page).toBe(nameOf("today"));
-		expect(open.also).toEqual({ pages: [], added: ["Weight"], kinds: [] });
+		const here = [
+			expect.stringMatching(/^This goes from the page: “.+”, “.+”$/),
+		];
+		expect(open.also).toEqual({
+			pages: [],
+			added: ["Weight"],
+			kinds: [],
+			here,
+		} as never);
 
 		// A smaller change is named beside the drawing.
 		const [, trend] = health.pages as [Page, Page];
@@ -124,7 +143,8 @@ describeDb("a plan that changes more than its drawing shows", () => {
 			pages: [trend.name],
 			added: ["Weight"],
 			kinds: [],
-		});
+			here,
+		} as never);
 	});
 
 	test("an answer that shows a page it leaves alone goes back", async () => {
@@ -144,7 +164,7 @@ describeDb("a plan that changes more than its drawing shows", () => {
 		again.answer(JSON.stringify({ ...answer, show: "today" }));
 		const open = await host.settled(asked.turn.id, "open");
 		expect(open).toMatchObject({
-			also: { pages: [], added: [], kinds: [] },
+			also: { pages: [], added: [], kinds: [], here: [expect.any(String)] },
 			drawing: { page: nameOf("today") },
 		});
 	});
@@ -171,7 +191,12 @@ describeDb("a plan that changes more than its drawing shows", () => {
 		);
 		// The forms of both pages have one more field. The table of the last page reads as before.
 		expect(open).toMatchObject({
-			also: { pages: [nameOf("today")], added: [], kinds: [bp.name] },
+			also: {
+				pages: [nameOf("today")],
+				added: [],
+				kinds: [bp.name],
+				here: [],
+			},
 			drawing: { page: nameOf("bp") },
 		});
 		const [today] = health.pages as [Page];
@@ -189,8 +214,37 @@ describeDb("a plan that changes more than its drawing shows", () => {
 			space,
 		);
 		expect(asked).toMatchObject({
-			also: { pages: [], added: [], kinds: [] },
+			also: {
+				pages: [],
+				added: [],
+				kinds: [],
+				here: [`“${today.els.sleep_week?.props.title}” now covers 14 days`],
+			},
 			drawing: { page: today.name },
 		});
+	});
+
+	test("a plan that changes nothing goes back, and one that insists is no plan to press", async () => {
+		const space = await seeded();
+		const nothing = JSON.stringify({
+			will: "Only above 250 is high now.",
+			did: "Marks above 250",
+			pages: kept("today", "trend", "bp", "log"),
+			show: "bp",
+			notes: [],
+		});
+		const asked = await host.ask("Mark above 250", space);
+		(await host.model.next()).answer(nothing);
+		const again = await host.model.next();
+		expect(JSON.parse(again.text).wrong.join()).toContain(
+			"nothing would change",
+		);
+		again.answer(nothing);
+		await host.settledAs(asked.turn.id, "say");
+		expect(await host.turn(asked.turn.id)).toMatchObject({
+			text: "Nothing would change by that, so I drew nothing. What should be different?",
+		});
+		expect(await host.model.quiet()).toBe(true);
+		expect((await host.versions(space)).versions).toHaveLength(1);
 	});
 });

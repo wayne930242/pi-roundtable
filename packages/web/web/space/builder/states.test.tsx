@@ -95,7 +95,7 @@ test("the pages that go and who else sees it stand on the drawing before he pres
 
 test("the other pages that come or change, and the kinds of record that do, stand on the drawing before he presses; none says nothing", async () => {
 	const also = (change: object = {}) => ({
-		also: { pages: [], kinds: [], added: [], ...change },
+		also: { pages: [], kinds: [], added: [], here: [], ...change },
 	});
 	const told = () =>
 		[...(f.find(".space-helper")?.querySelectorAll(".space-also") ?? [])].map(
@@ -120,6 +120,47 @@ test("the other pages that come or change, and the kinds of record that do, stan
 	b.draw(also());
 	await f.told();
 	expect(told()).toEqual([]);
+});
+
+test("what the drawing cannot show stands under it, before the button; more than five is behind one press that opens it in place", async () => {
+	const also = (...here: string[]) => ({
+		also: { pages: [], kinds: [], added: [], here },
+	});
+	const list = () => f.find(".space-helper .space-here");
+	const seen = () =>
+		[...(list()?.querySelectorAll("li") ?? [])]
+			.filter((one) => !one.closest("details:not([open])"))
+			.map((one) => one.textContent);
+	const all = ["One", "Two", "Three", "Four", "Five", "Six", "Seven"];
+	await drawn(also(...all.slice(0, 5)));
+	expect(seen()).toEqual(all.slice(0, 5));
+	expect(list()?.querySelector("details")).toBeNull();
+	const at = (one: Element | null | undefined) =>
+		f.find("button.space-drawing")?.compareDocumentPosition(one as Node);
+	expect(at(list())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+	expect(list()?.compareDocumentPosition(f.find(".space-yes") as Node)).toBe(
+		Node.DOCUMENT_POSITION_FOLLOWING,
+	);
+	// Who hears the drawing hears the list with it.
+	const told = f.find("button.space-drawing")?.getAttribute("aria-describedby");
+	expect(told).toBeTruthy();
+	expect(list()?.id).toBe(told as string);
+	b.draw(also(...all));
+	await f.told();
+	expect(seen()).toEqual(all.slice(0, 5));
+	const more = list()?.querySelector("summary");
+	expect(more?.textContent).toBe("2 more changes");
+	await f.page.click(more as HTMLElement);
+	expect(seen()).toEqual(all);
+	b.draw(also(...all.slice(0, 6)));
+	await f.told();
+	expect(list()?.querySelector("summary")?.textContent).toBe("1 more change");
+	b.draw(also());
+	await f.told();
+	expect(list()).toBeNull();
+	expect(f.find("button.space-drawing")?.hasAttribute("aria-describedby")).toBe(
+		false,
+	);
 });
 
 test("a question of the Helper takes the place of its thinking, and he answers it like any other words", async () => {

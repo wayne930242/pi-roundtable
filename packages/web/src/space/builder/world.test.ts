@@ -14,6 +14,7 @@ test("a Space may name the active knights he can talk to, and no other", async (
 		{
 			surface: "app",
 			agents: {
+				team: { coordinator: () => "guide" },
 				directory: {
 					agents: () => [
 						agent("guide"),
@@ -34,5 +35,6 @@ test("a Space may name the active knights he can talk to, and no other", async (
 		sources: {},
 		knights: [{ id: "guide", name: "GUIDE" }],
 		schedules: [],
+		coordinator: "GUIDE",
 	});
 });
