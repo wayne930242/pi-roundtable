@@ -91,25 +91,194 @@ export const FRAME_LIMITS = {
 export type BadMessage = "not_text" | "too_large" | "bad_json" | "bad_shape";
 export type Read<T> = { ok: true; message: T } | { ok: false; bad: BadMessage };
 
+const encoder = new TextEncoder();
+const bytes = (text: string) => encoder.encode(text).byteLength;
+/** Longer than the limit in UTF-16 units is longer in UTF-8 too, and needs no encoding. */
+const over = (text: string, limit: number) =>
+	text.length > limit || bytes(text) > limit;
+
+type Shape = Record<string, unknown>;
+const isShape = (value: unknown): value is Shape =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+/** Exactly these keys, besides `t`; those with `?` may be missing. */
+function keysAre(value: Shape, keys: readonly string[]): boolean {
+	const allowed = new Set(["t", ...keys.map((key) => key.replace("?", ""))]);
+	return (
+		Object.keys(value).every((key) => allowed.has(key)) &&
+		keys.every((key) => key.endsWith("?") || Object.hasOwn(value, key))
+	);
+}
+const isCount = (value: unknown): value is number =>
+	Number.isSafeInteger(value) && (value as number) >= 0;
+const isId = (value: unknown): value is Id =>
+	typeof value === "string" && /^[a-z][a-z0-9_]{0,31}$/.test(value);
+
+function isVals(value: unknown): value is Vals {
+	if (!isShape(value)) return false;
+	const entries = Object.entries(value);
+	return (
+		entries.length <= FRAME_LIMITS.vals &&
+		entries.every(
+			([key, one]) =>
+				isId(key) &&
+				(typeof one === "string" ||
+					typeof one === "boolean" ||
+					(typeof one === "number" && Number.isFinite(one))),
+		) &&
+		!over(JSON.stringify(value), FRAME_LIMITS.valsBytes)
+	);
+}
+
+const FROM_FRAME: Record<FromFrame["t"], (value: Shape) => boolean> = {
+	height: (m) => keysAre(m, ["px"]) && isCount(m.px),
+	keep: (m) =>
+		keysAre(m, ["text"]) &&
+		typeof m.text === "string" &&
+		!over(m.text, FRAME_LIMITS.keepBytes),
+	add: (m) =>
+		keysAre(m, ["id", "kind", "vals"]) &&
+		isCount(m.id) &&
+		isId(m.kind) &&
+		isVals(m.vals),
+	change: (m) =>
+		keysAre(m, ["id", "record", "version", "vals"]) &&
+		isCount(m.id) &&
+		typeof m.record === "string" &&
+		/^[0-9a-zA-Z-]{1,64}$/.test(m.record) &&
+		isCount(m.version) &&
+		isVals(m.vals),
+	error: (m) =>
+		keysAre(m, ["text", "line?"]) &&
+		typeof m.text === "string" &&
+		m.text.length <= FRAME_LIMITS.errorChars &&
+		(m.line === undefined || isCount(m.line)),
+	escape: (m) => keysAre(m, []),
+	pong: (m) => keysAre(m, ["n"]) && isCount(m.n),
+};
+
+function parse(text: unknown, limit: number): Read<Shape> {
+	if (typeof text !== "string") return { ok: false, bad: "not_text" };
+	if (over(text, limit)) return { ok: false, bad: "too_large" };
+	try {
+		const message: unknown = JSON.parse(text);
+		return isShape(message)
+			? { ok: true, message }
+			: { ok: false, bad: "bad_shape" };
+	} catch {
+		return { ok: false, bad: "bad_json" };
+	}
+}
+
 /** Reads what arrived on the port from the frame. */
-export const readFromFrame = (text: unknown): Read<FromFrame> => ({
-	ok: true,
-	message: (typeof text === "string" ? JSON.parse(text) : text) as FromFrame,
-});
-/** Reads what the page sent. */
-export const readToFrame = (text: unknown): Read<ToFrame> => ({
-	ok: true,
-	message: JSON.parse(text as string) as ToFrame,
-});
-/** The page's words as they go out. */
-export const writeToFrame = (message: ToFrame): string =>
-	JSON.stringify(message);
+export function readFromFrame(text: unknown): Read<FromFrame> {
+	const read = parse(text, FRAME_LIMITS.messageBytes);
+	if (!read.ok) return read;
+	const { t } = read.message;
+	return typeof t === "string" &&
+		Object.hasOwn(FROM_FRAME, t) &&
+		FROM_FRAME[t as FromFrame["t"]](read.message)
+		? { ok: true, message: read.message as unknown as FromFrame }
+		: { ok: false, bad: "bad_shape" };
+}
+
+const isText = (value: unknown, limit: number): value is string =>
+	typeof value === "string" && value.length <= limit;
+
+/** A token ends up in a style sheet: no value may load an address or leave its declaration. */
+const isTokenValue = (value: unknown) =>
+	isText(value, 300) && !/[;{}<>\\]|url|image|\/\*/i.test(value);
+
+const isLook = (value: unknown): value is Look =>
+	isShape(value) &&
+	keysAre({ ...value, t: 0 }, ["night", "width", "lang", "tokens"]) &&
+	typeof value.night === "boolean" &&
+	isCount(value.width) &&
+	isText(value.lang, 35) &&
+	isShape(value.tokens) &&
+	Object.entries(value.tokens).every(
+		([name, token]) =>
+			(LOOK_TOKENS as readonly string[]).includes(name) && isTokenValue(token),
+	);
+
+const isData = (value: unknown): value is FrameData =>
+	isShape(value) &&
+	Object.entries(value).every(
+		([id, answer]) =>
+			isId(id) &&
+			isShape(answer) &&
+			typeof answer.text === "string" &&
+			Array.isArray(answer.rows),
+	);
+
+const TO_FRAME: Record<ToFrame["t"], (value: Shape) => boolean> = {
+	init: (m) =>
+		keysAre(m, ["data", "look", "can", "kept?"]) &&
+		isData(m.data) &&
+		isLook(m.look) &&
+		isShape(m.can) &&
+		typeof m.can.add === "boolean" &&
+		typeof m.can.change === "boolean" &&
+		(m.kept === undefined ||
+			(typeof m.kept === "string" && !over(m.kept, FRAME_LIMITS.keepBytes))),
+	data: (m) => keysAre(m, ["data"]) && isData(m.data),
+	look: (m) => keysAre(m, ["look"]) && isLook(m.look),
+	done: (m) =>
+		keysAre(m, ["id", "ok", "say?"]) &&
+		isCount(m.id) &&
+		typeof m.ok === "boolean" &&
+		(m.say === undefined || isText(m.say, FRAME_LIMITS.errorChars)),
+	ping: (m) => keysAre(m, ["n"]) && isCount(m.n),
+};
+
+/** Reads what the page sent; the tests of both sides and the check runner go by it. */
+export function readToFrame(text: unknown): Read<ToFrame> {
+	const read = parse(text, FRAME_LIMITS.dataBytes);
+	if (!read.ok) return read;
+	const { t } = read.message;
+	return typeof t === "string" &&
+		Object.hasOwn(TO_FRAME, t) &&
+		TO_FRAME[t as ToFrame["t"]](read.message)
+		? { ok: true, message: read.message as unknown as ToFrame }
+		: { ok: false, bad: "bad_shape" };
+}
+
+/** The page's words as they go out. Throws on a message the frame would not take. */
+export function writeToFrame(message: ToFrame): string {
+	const text = JSON.stringify(message);
+	const read = readToFrame(text);
+	if (!read.ok) throw new FrameMessageError(read.bad, message.t);
+	return text;
+}
+
+export class FrameMessageError extends Error {
+	override readonly name = "FrameMessageError";
+	constructor(
+		readonly bad: BadMessage,
+		kind: string,
+	) {
+		super(`the page made a "${kind}" message a frame would not take: ${bad}`);
+	}
+}
 
 /** Counts messages: `take()` is false once more than `limit` came within any second. */
-export const rateLimit = (
-	_limit: number,
-	_now: () => number,
-): { take(): boolean } => ({ take: () => true });
+export function rateLimit(
+	limit: number,
+	now: () => number,
+): { take(): boolean } {
+	const times: number[] = [];
+	return {
+		take() {
+			const at = now();
+			while (times[0] !== undefined && at - times[0] >= 1_000) times.shift();
+			times.push(at);
+			return times.length <= limit;
+		},
+	};
+}
 
-/** The height the page gives a part, whatever the frame asks for. */
-export const clampHeight = (px: number): number => px;
+/** The height the page gives a part, whatever the frame asks for; the rest scrolls inside. */
+export const clampHeight = (px: number): number =>
+	Math.min(
+		FRAME_LIMITS.height.max,
+		Math.max(FRAME_LIMITS.height.min, Math.ceil(px)),
+	);

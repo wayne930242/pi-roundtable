@@ -1,0 +1,60 @@
+import type { CodeFault } from "./faults.ts";
+
+/** Elements a part has no use for, and through which it could load, move or frame something. */
+export const REFUSED_TAGS = [
+	"link",
+	"meta",
+	"base",
+	"iframe",
+	"frame",
+	"frameset",
+	"fencedframe",
+	"object",
+	"embed",
+	"script",
+];
+const ADDRESSES = new Set([
+	"src",
+	"srcset",
+	"href",
+	"xlink:href",
+	"poster",
+	"data",
+	"action",
+	"formaction",
+	"background",
+	"ping",
+]);
+
+/**
+ * Tells the Builder early what the frame would refuse. The frame's boot refuses the same tags in
+ * the browser's own reading of the markup, which is the one that counts.
+ */
+export function checkMarkup(html: string): CodeFault[] {
+	const faults = new Map<string, CodeFault>();
+	const add = (code: CodeFault["code"], say: string) =>
+		faults.set(say, { code, where: "html", say });
+	new HTMLRewriter()
+		.on("*", {
+			element({ tagName, attributes }) {
+				const tag = tagName.toLowerCase();
+				if (REFUSED_TAGS.includes(tag))
+					add("refused_tag", `<${tag}> is not available in a part.`);
+				for (const [written, value] of attributes) {
+					const name = written.toLowerCase();
+					if (name.startsWith("on"))
+						add(
+							"handler",
+							`"${name}" does nothing in a part; use addEventListener in the script.`,
+						);
+					else if (ADDRESSES.has(name) && !/^\s*(#|data:|$)/i.test(value))
+						add(
+							"address",
+							`A part loads nothing and leads nowhere, so "${name}" may hold only "#…" or "data:…".`,
+						);
+				}
+			},
+		})
+		.transform(html);
+	return [...faults.values()];
+}
