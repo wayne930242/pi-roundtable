@@ -310,4 +310,7 @@ test("what the person wrote between two of the knight's changes is offered where
 	expect(offered(added, ["A|Mine|B|K", "A|Mine|b1|K"])).toBe("B");
 	expect(offered(added, ["K|A|B", "A|B"])).toBe("");
 	expect(offered(["A", "A|- [ ] K"], ["Mine|- [x] K|A", "Mine|A"])).toBe("");
+	expect(offered(["A|B", "K|B"], ["A|- [x] K|B", "A|B"])).toBe("A");
+	// Nor is one line offered twice, where the knight's stood in its place.
+	expect(offered(["A", "- [ ] K"], ["- [x] K|A", "- [x] K|L"])).toBe("A");
 });
