@@ -298,6 +298,21 @@ export function turnText(
 		});
 	};
 
+	/**
+	 * Whether a row that the person changed may stand elsewhere in other words, or one that went with it:
+	 * it is like a row he put there, and like none in its own place.
+	 */
+	const strayed = (at: number): boolean =>
+		others.some((one) => {
+			if (at < one.hunk.low || at >= one.hunk.high) return false;
+			return one.old.some((row) => {
+				const like = ({ made }: { made: readonly Said[] }) =>
+					made.some((other) => alike(other, row));
+				if (!spend(work, is.rows.length * (row.words.size + 1))) return true;
+				return !like(one) && others.some(like);
+			});
+		});
+
 	const items = is.rows.map(({ raw }, at): Item => ({ raw, now: at }));
 	for (const [at, to] of nows) {
 		const item = items[to];
@@ -314,6 +329,9 @@ export function turnText(
 		if (!(stands || free(hunk, touched)) || doubted(hunk, stands))
 			return undefined;
 		if (stands) continue;
+		// Rows that come back may have had their place with a row beside them that stands elsewhere now.
+		if (hunk.low === hunk.high && (strayed(from - 1) || strayed(from)))
+			return undefined;
 		// Under the row above, unless it is that one the person changed.
 		const above = touched.words.has(from - 1) ? undefined : nows.get(from - 1);
 		let at = nows.get(from) ?? list.length;
