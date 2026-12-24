@@ -17,3 +17,10 @@ A new migration needs its id recorded: `bun scripts/migration-ids.ts --record` (
 - A `bun test` run starts its own throwaway PostgreSQL (`scripts/test-preload.ts`, wired by `bunfig.toml` at the root and in each package with database tests), so database suites run locally without `ROUNDTABLE_TEST_DATABASE_URL`; it needs `initdb` and `postgres` on PATH or in `PG_BIN`, and costs about 2 s per run. A new package with a database test needs the same `bunfig.toml` (`scripts/test-preload.test.ts` checks). Set `ROUNDTABLE_TEST_DATABASE_URL` to your own server for a faster loop; CI does.
 - A run killed with SIGKILL leaves its server and temp directory behind; `bun scripts/test-db-sweep.ts` stops and removes them.
 - A gate script that runs several checks ends with an explicit `GATE-OK` or `GATE-FAILED` line. Printing only the tail once hid a lint failure that was then pushed.
+- Test a new plugin with `testPlugin()` from `pi-roundtable/testing` (no PostgreSQL needed), not by calling `plugin.setup` directly: only the host's checks refuse a plugin whose setup returns no part ("adds nothing"). A helper that only keeps the `PluginContext` contributes something too, for example a service.
+- Before changing a user-facing message, search the tests for each identifier the old text named, not only for its prose. When a built-in plugin's preflight changes, run `src/core/host/*.test.ts`, the tests that build a host.
+
+## Before handing over
+
+- Run `bun scripts/scan-public.ts .` with the other checks: the repository is public, so code, tests, comments and docs name neither its owner nor the hosts that use it. Report done only when CI is green on the pushed head.
+- Work in a checkout outside hidden directories: below one, biome skips the `web/**` override of `packages/web/biome.json`, so lint passes locally and fails in CI.
