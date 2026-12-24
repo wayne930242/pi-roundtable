@@ -345,7 +345,7 @@ test("a line that may stand already, or in no plain place, is offered beside the
 				`# Food|- Milk|${tools}|${atlas}`,
 				`${atlas}|${tools}|# Food|- Milk, two`,
 			],
-			"Eggs",
+			"- Eggs",
 		],
 		["A|B", ["A|B|K", "A|Mine|B|K", "A|B|K", "A|B|K, later"], "Mine"],
 	];
