@@ -168,8 +168,8 @@ describe("the drawing", () => {
 });
 
 test("a remark is as wide as eight Chinese characters or about sixteen letters", () => {
-	expect(fits("最近七天的平均值", 8)).toBe(true);
-	expect(fits("最近七天的平均值喔", 8)).toBe(false);
+	expect(fits("\u5b57".repeat(8), 8)).toBe(true);
+	expect(fits("\u5b57".repeat(9), 8)).toBe(false);
 	expect(fits("average of a week", 8)).toBe(true);
 	expect(fits("the average of one whole week", 8)).toBe(false);
 });
