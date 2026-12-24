@@ -75,7 +75,11 @@ export function changesOf(
 	base: SpaceDef | undefined,
 	asked: Id,
 ): Changes {
-	if (!base) return { show: asked, pages: [], also: { pages: [], kinds: [] } };
+	const named = (pages: readonly Page[]) => pages.map(({ name }) => name);
+	if (!base) {
+		const added = named(def.pages.filter(({ id }) => id !== asked));
+		return { show: asked, pages: [], also: { pages: [], added, kinds: [] } };
+	}
 	const changed = def.pages.flatMap((page) => {
 		const live = base.pages.find(({ id }) => id === page.id);
 		const fresh = freshOn(page, def, base).length;
@@ -84,22 +88,22 @@ export function changesOf(
 		).length;
 		return live && !fresh && same(page, live)
 			? []
-			: [{ id: page.id, live, size: fresh + gone }];
+			: [{ page, id: page.id, live, size: fresh + gone }];
 	});
-	const named = changed.find(({ id }) => id === asked);
-	const most = named && Math.max(...changed.map(({ size }) => size));
+	const wanted = changed.find(({ id }) => id === asked);
+	const most = wanted && Math.max(...changed.map(({ size }) => size));
 	const show = !changed.length
 		? asked
-		: named?.size === most
-			? named?.id
+		: wanted?.size === most
+			? wanted?.id
 			: changed.find(({ size }) => size === most)?.id;
+	const besides = changed.filter(({ id }) => id !== show);
 	return {
 		show,
 		pages: changed.map(({ id }) => id),
 		also: {
-			pages: changed.flatMap(({ id, live }) =>
-				live && id !== show ? live.name : [],
-			),
+			pages: named(besides.flatMap(({ live }) => live ?? [])),
+			added: named(besides.flatMap(({ live, page }) => (live ? [] : page))),
 			kinds: base.kinds.flatMap((kind) =>
 				same(
 					kind,

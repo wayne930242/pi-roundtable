@@ -127,7 +127,7 @@ export function toldTurn(
 			...(state !== "replaced" && { drawing: plan.drawing }),
 		}),
 		drops: plan?.drops ?? [],
-		also: plan?.also ?? { pages: [], kinds: [] },
+		also: plan?.also ?? { pages: [], added: [], kinds: [] },
 		seenBy: plan
 			? { people: [...people], entry: plan.entry }
 			: { people: [], entry: false },
