@@ -48,6 +48,8 @@ export const PUBLIC_NAME_ALLOWLIST: NameAllowlist = {
 		spell("context", "forge"),
 	],
 	"bun.lock": [spell("type", "safe"), spell("j", "ev")],
+	// json-render reads a field of this name in a model provider's answer. Our own sources are scanned without it.
+	"packages/web/dist/": [spell("type", "safe")],
 	".github/PACKAGE-RELEASES.md": [OWNER_HANDLE],
 	// The migration baseline builds the connectors plugin, whose one required option names the gateway.
 	"scripts/migration-ids.ts": [spell("context", "forge")],
