@@ -251,7 +251,7 @@ test("a part that keeps the page waiting is over; another's work does not count"
 	for (const whose of ["", other.frame.name]) work(BURDEN.mostMs * 2, whose);
 	page.state.told?.({ getEntries: () => [{ duration: BURDEN.mostMs * 2 }] });
 	// A phone that is slow at the start, and then has long pauses.
-	expect(FRAME_LIMITS.pingMs).toBe(BURDEN.windowMs / 2);
+	expect<number>(FRAME_LIMITS.pingMs).toBe(BURDEN.windowMs / 2);
 	for (let n = 1; n < 7; n += 1) {
 		work(BURDEN.mostMs / 2);
 		page.clock.pass(FRAME_LIMITS.pingMs);

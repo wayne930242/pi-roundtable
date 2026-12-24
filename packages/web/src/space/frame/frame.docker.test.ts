@@ -344,7 +344,7 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 				.requests.filter(({ path }) => path.endsWith("/arrived"))
 				.map(({ path, known }) => [path.split("/").at(-2), known])
 				.sort();
-		const told = Object.fromEntries(
+		const told: Record<string, unknown> = Object.fromEntries(
 			["trial", "trial-bare", "trial-held"].map((name) => {
 				const [{ what: _what, ...trial } = { what: "" }] = toldOf(
 					report,

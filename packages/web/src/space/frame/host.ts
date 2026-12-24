@@ -117,11 +117,12 @@ export function hostPart(options: HostedPartOptions): HostedPart {
 	const relieve = watchBurden(frame, page, clock.now, () => {
 		if (shown) end("heavy");
 	});
+	/** Whether the browser vouches for the message that is read now. */
+	let vouched = false;
 	const desk = {
 		can: { add: false, change: false },
 		given: {} as FrameData,
-		vouched: false,
-		spend: () => hands.spend(desk.vouched),
+		spend: () => hands.spend(vouched),
 		asking: hands.asking,
 		live: () => state === "live",
 	};
@@ -230,10 +231,11 @@ export function hostPart(options: HostedPartOptions): HostedPart {
 	function onPort({ data, userActivation }: PortMessage): void {
 		if (state !== "live") return;
 		const read = rate.take() ? readFromFrame(data) : undefined;
-		if (read?.ok) onMessage(read.message, !!userActivation?.isActive);
+		vouched = !!userActivation?.isActive;
+		if (read?.ok) onMessage(read.message);
 		else end(read ? "message" : "flood");
 	}
-	function onMessage(message: FromFrame, vouched: boolean): void {
+	function onMessage(message: FromFrame): void {
 		if (message.t === "height") onHeight(clampHeight(message.px));
 		else if (message.t === "keep") options.onKeep(message.text);
 		else if (message.t === "error")
@@ -242,7 +244,7 @@ export function hostPart(options: HostedPartOptions): HostedPart {
 		else if (message.t === "pong") onPong(message.n);
 		// It can only fill the tab's history with it, and take the focus.
 		else if (message.t === "moved") end("moved");
-		else if (message.t !== "hand") void answer(message, vouched);
+		else if (message.t !== "hand") void answer(message);
 		else if (message.hand === secret) hands.did(message.did);
 		else end("message");
 	}
@@ -260,8 +262,7 @@ export function hostPart(options: HostedPartOptions): HostedPart {
 		pingLater();
 	}
 
-	async function answer(message: Asked, vouched: boolean): Promise<void> {
-		desk.vouched = vouched;
+	async function answer(message: Asked): Promise<void> {
 		const done = await write(message);
 		if (state !== "live") return;
 		const say = done.ok ? "" : done.say?.slice(0, FRAME_LIMITS.errorChars);
