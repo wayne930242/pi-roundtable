@@ -79,6 +79,17 @@ const PIDS = 512;
 const LINGER_SECONDS = 5;
 const LABEL = "pi-roundtable.sealed";
 
+/**
+ * Docker's client gives a container the proxies of its own settings, at times with a password in
+ * the address, unless the variable is named here.
+ */
+const NO_PROXIES = ["HTTP", "HTTPS", "FTP", "ALL", "NO"]
+	.map((name) => `${name}_PROXY`)
+	.flatMap((name): [string, string][] => [
+		["--env", `${name}=`],
+		["--env", `${name.toLowerCase()}=`],
+	]);
+
 export interface SealedContainerSpec {
 	name: string;
 	image: string;
@@ -133,6 +144,7 @@ export function sealedContainerArgs(spec: SealedContainerSpec): string[] {
 			`type=bind,src=${spec.dir},dst=/job,readonly,bind-propagation=rprivate`,
 		],
 		["--env", "HOME=/tmp"],
+		...NO_PROXIES,
 		["--workdir", "/tmp"],
 		// Not the image's own entrypoint: that one waits for the worker's proxy socket.
 		["--entrypoint", "timeout"],
