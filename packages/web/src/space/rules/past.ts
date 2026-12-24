@@ -1,0 +1,119 @@
+import type { Field, Id, Kind, SpaceDef } from "../types.ts";
+import { type Reader, step } from "./reader.ts";
+
+const typesOf = (field: Field) =>
+	`${field.type}${field.as === "minutes" ? " in minutes" : ""}`;
+
+/** Whether every value `before` took is still taken, and what is in the way. */
+function narrowed(before: Field, now: Field): string | undefined {
+	if (
+		now.min !== undefined &&
+		!(before.min !== undefined && now.min <= before.min)
+	)
+		return "`min` may only go down or away";
+	if (
+		now.max !== undefined &&
+		!(before.max !== undefined && now.max >= before.max)
+	)
+		return "`max` may only go up or away";
+	if (now.step !== undefined) {
+		const times = (before.step ?? 0) / now.step;
+		if (times < 1 || Math.abs(times - Math.round(times)) > 1e-9)
+			return "`step` may only become finer or go away";
+	}
+	const gone = before.choices?.filter((one) => !now.choices?.includes(one));
+	return gone?.length ? `choices still in use: ${gone.join(", ")}` : undefined;
+}
+
+function checkField(r: Reader, before: Field, now: Field, path: string): void {
+	if (now.type !== before.type) {
+		r.add(
+			"field_type",
+			step(path, "type"),
+			`was a ${before.type}; add a new field instead`,
+		);
+		return;
+	}
+	if (
+		(before.unit !== undefined && now.unit !== before.unit) ||
+		(now.as ?? "plain") !== (before.as ?? "plain")
+	)
+		r.add(
+			"field_unit",
+			path,
+			"old numbers would mean something else; add a new field instead",
+		);
+	if (before.optional && !now.optional)
+		r.add(
+			"field_required",
+			step(path, "optional"),
+			"old records may lack it, so it stays optional",
+		);
+	const why = narrowed(before, now);
+	if (why) r.add("field_narrowed", path, why);
+}
+
+/**
+ * A record is never rewritten, so whatever an older definition let in has to read under the new
+ * one. No record is looked at.
+ */
+export function checkPast(
+	r: Reader,
+	kinds: readonly Kind[],
+	previous: SpaceDef | undefined,
+	past: readonly SpaceDef[],
+): void {
+	const at = (id: Id) => `/kinds/${kinds.findIndex((kind) => kind.id === id)}`;
+	const now = new Map(kinds.map((kind) => [kind.id, kind]));
+	const known = new Set<string>();
+	for (const before of previous?.kinds ?? []) {
+		const kind = now.get(before.id);
+		if (!kind) {
+			r.add(
+				"kind_gone",
+				"/kinds",
+				`\`${before.id}\` is missing; keep it, with \`retired: true\` if it is no longer wanted`,
+			);
+			continue;
+		}
+		const path = at(kind.id);
+		const old = new Map(before.fields.map((field) => [field.id, field]));
+		for (const id of old.keys()) {
+			known.add(`${kind.id}.${id}`);
+			if (!kind.fields.some((field) => field.id === id))
+				r.add(
+					"field_gone",
+					`${path}/fields`,
+					`\`${id}\` is missing; keep it, with \`retired: true\` if it is no longer wanted`,
+				);
+		}
+		for (const [index, field] of kind.fields.entries()) {
+			const was = old.get(field.id);
+			if (was) checkField(r, was, field, `${path}/fields/${index}`);
+			else if (!field.optional)
+				r.add(
+					"field_required",
+					`${path}/fields/${index}`,
+					"old records lack a new field, so it needs `optional: true`",
+				);
+		}
+	}
+	// An id left behind by going back to an older version still has records under it.
+	const told = new Set<string>();
+	for (const before of past)
+		for (const { id, fields } of before.kinds)
+			for (const was of fields) {
+				const name = `${id}.${was.id}`;
+				const index =
+					now.get(id)?.fields.findIndex((field) => field.id === was.id) ?? -1;
+				const field = now.get(id)?.fields[index];
+				if (!field || known.has(name) || told.has(name)) continue;
+				if (typesOf(field) === typesOf(was)) continue;
+				told.add(name);
+				r.add(
+					"id_reused",
+					`${at(id)}/fields/${index}`,
+					`an earlier version used \`${name}\` for a ${typesOf(was)}; pick another id`,
+				);
+			}
+}
