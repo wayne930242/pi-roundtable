@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { health } from "../../src/space/example/health.ts";
 import { reading } from "../../src/space/fixtures/defs/every-part.ts";
 import type { SpaceDef } from "../../src/space/types.ts";
+import { locale } from "../lib/messages.ts";
 import { spaceServer, uuid } from "./space-fixture.ts";
 import { type SpacePageFixture, spacePage } from "./space-page-fixture.tsx";
 
@@ -69,6 +70,116 @@ test("a chart is read with the arrow keys, and tells what lies over its limit in
 	await f.key(plot, "ArrowLeft");
 	expect(plot?.getAttribute("aria-valuetext")).toContain("over the limit");
 	expect(words("bp_chart")).toContain("135/85");
+});
+
+test("a week names its weekdays, and today by its name", async () => {
+	const server = spaceServer();
+	const now = new Date();
+	server.until = now;
+	await f.open(server);
+	await f.show();
+	const under = (el: string) =>
+		[...(part(el)?.querySelectorAll(".space-days span") ?? [])].map(
+			(label) => label.textContent,
+		);
+	const weekday = new Intl.DateTimeFormat(locale(), {
+		weekday: "short",
+		timeZone: "UTC",
+	});
+	expect(under("sleep_week")).toEqual([
+		...[6, 5, 4, 3, 2, 1].map((back) =>
+			weekday.format(now.getTime() - back * 86_400_000),
+		),
+		"Today",
+	]);
+	expect(part("sleep_week")?.querySelector("header p")?.textContent).toMatch(
+		/^Today /,
+	);
+	await f.page.click(f.button("趨勢"));
+	const [first, , last] = under("sleep");
+	expect(first).toMatch(/^(\d+\/)?\d+\/\d+$/);
+	expect(last).toBe("Today");
+});
+
+test("a week of long ago keeps its dates", async () => {
+	const server = spaceServer();
+	server.until = new Date("2025-11-20T08:00:00Z");
+	await f.open(server);
+	await f.show();
+	expect(words("sleep_week")).toContain("11/14");
+	expect(words("sleep_week")).not.toContain("Today");
+});
+
+test("the day looked at stays the same day in another range, and is let go where it is not shown", async () => {
+	await f.open(spaceServer());
+	await f.show();
+	await f.page.click(f.button("趨勢"));
+	const plot = () => part("hrv")?.querySelector('[role="slider"]') ?? null;
+	const told = () => plot()?.getAttribute("aria-valuetext") ?? "";
+	const days = async (at: number, count: number) => {
+		await f.page.click(part("hrv")?.querySelectorAll("input")[at] ?? null);
+		await f.until(
+			() => plot()?.getAttribute("aria-valuemax") === `${count}`,
+			"the days",
+		);
+	};
+	await f.key(plot(), "ArrowLeft");
+	await f.key(plot(), "ArrowLeft");
+	const day = told();
+	expect(day).toContain("1/29");
+	await days(1, 30);
+	expect(told()).toBe(day);
+	expect(part("hrv")?.querySelector(".space-cursor")).not.toBeNull();
+	await f.key(plot(), "Home");
+	expect(told()).toContain("1/2 ");
+	await days(0, 14);
+	expect(told()).toContain("1/31");
+	expect(part("hrv")?.querySelector(".space-cursor")).toBeNull();
+});
+
+test("two numbers of one unit that are told as a pair are asked for as one", async () => {
+	await f.open(spaceServer());
+	await f.show();
+	const pair = part("entry")?.querySelector(".space-figures");
+	const [one, two] = pair?.querySelectorAll("label") ?? [];
+	expect(one?.textContent).toBe("收縮壓");
+	expect(two?.textContent).toBe("舒張壓");
+	expect(pair?.textContent).toBe("收縮壓/舒張壓毫米汞柱");
+	for (const input of pair?.querySelectorAll("input") ?? []) {
+		const [unit] = input.getAttribute("aria-describedby")?.split(" ") ?? [];
+		expect(f.find(`[id="${unit}"]`)?.textContent).toBe("毫米汞柱");
+	}
+	// Another kind keeps its unit at its name.
+	await f.page.click(part("entry")?.querySelectorAll("input")[1] ?? null);
+	expect(part("entry")?.querySelector(".space-field label")?.textContent).toBe(
+		"體重 公斤",
+	);
+});
+
+test("a cell of numbers is marked as one that never wraps, and one of words is not", async () => {
+	await f.open(spaceServer());
+	await f.show();
+	await f.page.click(f.button("紀錄"));
+	const row = part("all")?.querySelector("tbody tr");
+	expect(
+		[...(row?.children ?? [])].map((cell) => [
+			cell.getAttribute("data-column"),
+			cell.hasAttribute("data-whole"),
+		]),
+	).toEqual([
+		["when", true],
+		["kind", false],
+		["text", true],
+		["note", false],
+	]);
+	await f.reset();
+	await f.open(spaceServer([{ def: reading }]));
+	await f.show();
+	expect(
+		part("table")
+			?.querySelector('tbody [data-column="title"]')
+			?.hasAttribute("data-whole"),
+	).toBe(false);
 });
 
 test("another number of days answers the tap at once, and the old bars stay until the new ones are here", async () => {

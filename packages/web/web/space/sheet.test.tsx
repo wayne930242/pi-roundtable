@@ -6,6 +6,9 @@ import { mayLeave } from "./leave.ts";
 import { type SpaceServer, spaceServer, uuid } from "./space-fixture.ts";
 import { type SpacePageFixture, spacePage } from "./space-page-fixture.tsx";
 
+/** The page with the table of all records. */
+const LOG = health.pages.find(({ id }) => id === "log")?.name ?? "";
+
 let f: SpacePageFixture;
 let server: SpaceServer;
 beforeAll(async () => {
@@ -36,7 +39,7 @@ const start = async (over = spaceServer(), owner = "owner") => {
 	server = over;
 	await f.open(over, owner);
 	await f.show();
-	await f.page.click(f.button("紀錄"));
+	await f.page.click(f.button(LOG));
 };
 const shut = () => f.until(() => !sheet(), "closed");
 /** Every answer waits until what it gives is called. */

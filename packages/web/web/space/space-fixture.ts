@@ -128,7 +128,12 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 		count = 14,
 	): Record<string, QueryAnswer> => {
 		const sources = healthHost.sources ?? {};
-		const samples = sampleAnswers(def, { sources, empty, count });
+		const samples = sampleAnswers(def, {
+			sources,
+			empty,
+			count,
+			...(server.until && { until: server.until }),
+		});
 		return Object.fromEntries(
 			Object.entries(def.queries).map(([id, query]) => {
 				const kind = def.kinds.find((one) => one.id === query.from);
@@ -195,6 +200,8 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 		down: false,
 		/** How many of the next writes are taken while their answer is lost. */
 		lose: 0,
+		/** The last day the samples of a source have, when it is not the usual one. */
+		until: undefined as Date | undefined,
 		/** While set, every request is answered with this status and does nothing, as for a login that cannot be checked. */
 		bar: undefined as number | undefined,
 		/** The next write is done, and answered with this status all the same. */
