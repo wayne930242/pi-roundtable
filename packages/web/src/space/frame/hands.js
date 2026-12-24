@@ -16,6 +16,7 @@ function tellHands(
 ) {
 	const { composedPath } = Event.prototype;
 	const stampOf = getter(Event, "timeStamp");
+	const isPrevented = getter(Event, "defaultPrevented");
 	const keyOf = getter(KeyboardEvent, "key");
 	const repeats = getter(KeyboardEvent, "repeat");
 	const isComposing = getter(KeyboardEvent, "isComposing");
@@ -25,8 +26,8 @@ function tellHands(
 	const NEVER = Number.NEGATIVE_INFINITY;
 	/** An event older than this waited for the code to pause, and says nothing of now. */
 	const FRESH_MS = 500;
-	/** As long after a press or a letter here, he still means the next one for this part. */
-	const BUSY_MS = 2_000;
+	/** As long after a letter here, or a press on a text, he means the next one for this part. */
+	const WRITING_MS = 2_000;
 	const listOf = (...names) => {
 		const list = Object.create(null);
 		for (const name of names) list[name] = true;
@@ -81,13 +82,23 @@ function tellHands(
 			return true;
 		}
 	};
+	const takesText = (event) => {
+		try {
+			const target = apply(composedPath, event, [])[0];
+			const name = nameOf(target);
+			if (name === "input") return !pressed[typeOf(target)];
+			return name === "textarea" || isEditable(target);
+		} catch {
+			return false;
+		}
+	};
 	const listen = (type, listener) =>
 		window.addEventListener(type, listener, true);
 	let lifted = NEVER;
-	/** When he last pressed or typed here. */
-	let busy = NEVER;
+	/** When he last typed here, or pressed where he could. */
+	let writing = NEVER;
 	listen("pointerdown", (event) => {
-		if (event.isTrusted) busy = now();
+		if (event.isTrusted && takesText(event)) writing = now();
 		did(event, "down", "late");
 	});
 	listen("pointerup", (event) => {
@@ -109,12 +120,16 @@ function tellHands(
 	};
 	let spaced = false;
 	let tabbed = NEVER;
+	let tab;
 	listen("keydown", (event) => {
 		if (!event.isTrusted) return;
 		explains();
 		const key = keyOf(event);
-		if (key === "Tab") tabbed = now();
-		if (!silent[key]) busy = now();
+		if (key === "Tab") {
+			tabbed = now();
+			tab = event;
+		}
+		if (!silent[key]) writing = now();
 		if (repeats(event) || isComposing(event)) return;
 		spaced = key === " " && presses(key, event);
 		if (key === "Enter" && presses(key, event)) did(event, "key");
@@ -155,10 +170,11 @@ function tellHands(
 	// The window's own: the focus has left the part.
 	listen("blur", (event) => {
 		if (apply(composedPath, event, [])[0] !== window) return;
-		if (now() - tabbed < FRESH_MS) did(event, "tab");
-		else if (now() - busy < BUSY_MS) did(event, "lost");
+		// The code may have kept the Tab for itself, and then it led nowhere.
+		if (now() - tabbed < FRESH_MS && !isPrevented(tab)) did(event, "tab");
+		else if (now() - writing < WRITING_MS) did(event, "lost");
 		tabbed = NEVER;
-		busy = NEVER;
+		writing = NEVER;
 	});
 	return (secret) => {
 		hand = secret;

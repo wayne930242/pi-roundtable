@@ -88,7 +88,7 @@ const isGround = (target: unknown) =>
  *    keys count.
  * 5. The focus that comes in is theft, and ends the part, only if neither a Tab nor a press in the
  *    part explains it, and just before he typed on the page, pressed something that gave a field
- *    the focus, or was at work in another part, whose boot tells that it lost him. Without that, a
+ *    the focus, or wrote in another part, whose boot tells that it lost him. Without that, a
  *    reader may have moved it; by 4 the part gains nothing by it.
  */
 export function watchHands({

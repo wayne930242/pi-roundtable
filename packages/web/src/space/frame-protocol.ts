@@ -69,7 +69,7 @@ export type FromFrame =
 	 * What a person did in the frame, as the boot saw it before any code: a pointer went `down` or
 	 * `up`, or `key`, which is Enter or Space on a control. A `click` is one that neither explains: a
 	 * reader of the screen pressed. `tab` led the focus out. `lost`: the focus left without one while
-	 * he typed there, or had just pressed. `hand` is the word from `init`.
+	 * he typed there, or had just pressed on a text. `hand` is the word from `init`.
 	 */
 	| { t: "hand"; hand: string; did: HandAct }
 	/** The code was at work for so long since the last word of this kind. */
