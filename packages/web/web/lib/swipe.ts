@@ -176,9 +176,11 @@ export function blocksSwipe(
 
 /**
  * Whether a touch at `target` is on a dialog or sheet drawn over the page, or on something React
- * delivered here from outside `stop` (a portal): what those show is theirs, not the room's.
+ * delivered here from outside `stop` (a portal): what those show is theirs, not the room's. A dialog
+ * that is itself `stop` is its own page.
  */
 export function overPage(target: EventTarget | null, stop: Element): boolean {
 	if (!(target instanceof Element) || !stop.contains(target)) return true;
-	return target.closest('[aria-modal="true"], dialog') !== null;
+	const over = target.closest('[aria-modal="true"], dialog');
+	return over !== null && over !== stop;
 }

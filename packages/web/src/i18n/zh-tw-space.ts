@@ -1,5 +1,8 @@
+import { ZH_TW_HELPER } from "./zh-tw-helper.ts";
+
 /** The built-in zh-TW wording of the Spaces: part of `ZH_TW`. */
 export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
+	...ZH_TW_HELPER,
 	Spaces: "空間",
 	"Your Spaces could not be read.": "讀不到你的空間。",
 	"No Spaces yet": "還沒有空間",

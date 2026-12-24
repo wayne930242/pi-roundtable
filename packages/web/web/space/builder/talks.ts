@@ -1,0 +1,323 @@
+import type {
+	PlanTurn,
+	TalkTurn,
+	VersionUsed,
+} from "../../../src/api-types.ts";
+import { translate as t } from "../../lib/messages.ts";
+import { currentRoute, navigate } from "../../lib/router.ts";
+import { signal } from "../../lib/signal.ts";
+import { toast } from "../../lib/toast.ts";
+import type { SpacesBook } from "../book.ts";
+import { newId } from "../writes.ts";
+import { askOnce } from "./asks.ts";
+import { Talk, type TalkHost } from "./talk.ts";
+import { faultText, unheard, versionRefused, wentBackOne } from "./wording.ts";
+
+/** How often a talk at work is read while the server cannot tell of a change. */
+const POLL_MS = 4000;
+const NEW = "new";
+
+/** How a talk that stands open is seen: beside the page, or over it on a phone. */
+export type Seen = "beside" | "over";
+export interface OpenTalk {
+	talk: Talk;
+	/** Where it stands: at this Space, or at the shelf. */
+	at: string | null;
+}
+
+/** He is writing on the page, which is then not turned under his hands. */
+const typing = (): boolean => {
+	const field = document.activeElement;
+	return (
+		(field instanceof HTMLInputElement ||
+			field instanceof HTMLTextAreaElement) &&
+		!field.closest(".space-helper") &&
+		field.value !== ""
+	);
+};
+
+/** The talks of one login with the Builder, which of them stands open, and what becomes of its plans. */
+export class Talks implements TalkHost {
+	readonly #changed = signal();
+	readonly subscribe = this.#changed.subscribe;
+	revision = 0;
+	/** The server has a Builder for this person. */
+	on = false;
+	open: OpenTalk | undefined;
+	/** The last change of the open talk, for a screen reader. */
+	news = "";
+	readonly #all = new Map<string, Talk>();
+	#seen: { how: Seen } | undefined;
+	#away = false;
+	#poll: ReturnType<typeof setTimeout> | undefined;
+
+	constructor(private readonly book: SpacesBook) {
+		book.ended.addEventListener("abort", () => clearTimeout(this.#poll));
+	}
+	get server() {
+		return this.book.server;
+	}
+	get device() {
+		return this.book.device;
+	}
+	get ended() {
+		return this.book.ended;
+	}
+
+	/** The talk about a Space, or the one not made yet; read when it is first asked for. */
+	of(space: string | null): Talk {
+		const name = space ?? NEW;
+		let talk = this.#all.get(name);
+		if (!talk) {
+			talk = new Talk(space, this);
+			this.#all.set(name, talk);
+			void talk.load();
+		}
+		return talk;
+	}
+	/** What the Space of a talk is called; none while it is not made. */
+	nameOf({ space }: Talk): string | undefined {
+		if (space === null) return undefined;
+		const card = this.book.cards?.find(({ id }) => id === space);
+		return card?.name ?? this.book.space(space).view?.name ?? "";
+	}
+	/** Opens the talk about a Space in it, or the one about a new Space at the shelf. */
+	show(space: string | null): void {
+		this.news = "";
+		this.open = { talk: this.of(space), at: space };
+		this.#emit();
+	}
+	hide(): void {
+		if (!this.open) return;
+		this.open = undefined;
+		this.#emit();
+	}
+	/** The open talk is in view, until what this returns is called. */
+	watch(how: Seen): () => void {
+		const seen = { how };
+		this.#seen = seen;
+		return () => {
+			if (this.#seen === seen) this.#seen = undefined;
+		};
+	}
+
+	// ── What the server tells ──
+
+	/** These talks changed, by the names a frame gives them. */
+	changed(names: readonly string[]): void {
+		for (const name of names) void this.#all.get(name)?.load();
+	}
+	again(): void {
+		for (const talk of this.#all.values()) void talk.load();
+	}
+	/** Whether the server cannot tell of changes: then what is at work is asked after. */
+	set away(away: boolean) {
+		this.#away = away;
+		this.#follow();
+	}
+	#follow(): void {
+		if (!this.#away || this.#poll !== undefined || this.ended.aborted) return;
+		const busy = [...this.#all.values()].filter((talk) => talk.working);
+		if (!busy.length) return;
+		this.#poll = setTimeout(async () => {
+			await Promise.all(busy.map((talk) => talk.load()));
+			this.#poll = undefined;
+			this.#follow();
+		}, POLL_MS);
+	}
+
+	/** Where words stand that nobody has taken. */
+	held(): string[] {
+		return [...this.#all.values()].flatMap((talk) => talk.held ?? []);
+	}
+	follow(): void {
+		for (const talk of this.#all.values()) talk.follow();
+	}
+
+	// ── What a talk tells ──
+
+	told(talk: Talk): void {
+		if (talk.state === "ready") this.on = true;
+		else if (talk.state === "gone" && talk.space === null) this.on = false;
+		this.#follow();
+		this.#emit();
+	}
+	made(talk: Talk, { live }: PlanTurn): void {
+		if (!live) return;
+		const other = this.#all.get(live.space);
+		this.#all.delete(NEW);
+		this.#all.set(live.space, talk);
+		talk.moveTo(live.space, other);
+		if (other && this.open?.talk === other) this.open = { ...this.open, talk };
+		void this.book.load();
+		this.#emit();
+	}
+	turned(talk: Talk, turn: TalkTurn, was: PlanTurn): void {
+		const seen = this.open?.talk === talk ? this.#seen?.how : undefined;
+		if (turn.kind === "plan" && turn.live && turn.state === "live") {
+			this.#live(talk, turn, seen);
+			return;
+		}
+		const news = newsOf(turn, was);
+		if (!news) return;
+		if (seen) this.#tell(news.text);
+		else if (news.calls)
+			toast(
+				news.text,
+				turn.kind === "plan" && turn.why ? "danger" : "info",
+				{ label: t("Show"), run: () => this.#visit(talk) },
+				this.ended,
+			);
+	}
+	#tell(news: string): void {
+		this.news = news;
+		this.#emit();
+	}
+	/** Goes to where a talk is held, and opens it. */
+	#visit(talk: Talk): void {
+		const { space } = talk;
+		const route = currentRoute();
+		if (route.pane !== "space" || (route.key ?? null) !== space)
+			navigate("space", space ?? undefined);
+		this.show(space);
+	}
+
+	// ── What went live ──
+
+	#live(talk: Talk, turn: PlanTurn, seen: Seen | undefined): void {
+		const fresh = turn.live?.before === null;
+		// A new Space opens on a page of its own, which would take the box from under his words.
+		if (seen === "beside" && !typing() && !(fresh && talk.text)) {
+			void this.look(turn, true);
+			return;
+		}
+		if (turn.live) void this.book.space(turn.live.space).load();
+		const text = t("Done. The new look is up.");
+		if (seen) this.#tell(text);
+		else
+			toast(
+				text,
+				"info",
+				{ label: t("Have a look"), run: () => void this.look(turn, true) },
+				this.ended,
+			);
+	}
+	/** Shows the page a plan made and what is new on it. `tell`: with a notice that takes it back. */
+	async look({ live }: PlanTurn, tell = false): Promise<void> {
+		if (!live) return;
+		const over = this.#seen?.how === "over";
+		if (over) this.hide();
+		else if (this.open && this.open.at !== live.space)
+			this.open = { ...this.open, at: live.space };
+		const route = currentRoute();
+		if (route.pane !== "space" || route.key !== live.space)
+			navigate("space", live.space);
+		this.#emit();
+		const space = this.book.space(live.space);
+		await space.load();
+		if (this.ended.aborted || space.view?.version !== live.version) return;
+		space.point(live.page, live.fresh);
+		if (!tell && !over) return;
+		const { before, version } = live;
+		toast(
+			before === null
+				? t("{name} is ready", { name: space.view.name })
+				: t("Done. The new look is up."),
+			"info",
+			before === null
+				? undefined
+				: {
+						label: t("Undo"),
+						run: () =>
+							void this.back(live.space, before, version, wentBackOne()),
+					},
+			this.ended,
+		);
+	}
+
+	/** Makes an earlier version live again; `from` is the one he saw. The notice of it takes it back. */
+	async back(id: string, n: number, from: number, said: string): Promise<void> {
+		const body = { requestId: newId(), from };
+		const ask = async (): Promise<void> => {
+			const outcome = await askOnce<VersionUsed>(
+				this.server,
+				`spaces/${id}/versions/${n}/use`,
+				body,
+			);
+			if (this.ended.aborted) return;
+			const danger = (text: string, action?: Parameters<typeof toast>[2]) =>
+				toast(text, "danger", action, this.ended);
+			if (outcome.is === "lost") {
+				danger(
+					outcome.signedOut
+						? unheard(outcome)
+						: t("Not sure whether that went through."),
+					{ label: t("Ask again"), run: () => void ask() },
+				);
+				return;
+			}
+			void this.book.load();
+			await this.book.space(id).load();
+			if (this.ended.aborted) return;
+			if (outcome.is === "refused") {
+				danger(versionRefused(outcome.code));
+				return;
+			}
+			const { version, before } = outcome.answer;
+			if (this.#seen?.how === "over") this.hide();
+			toast(
+				said,
+				"info",
+				{
+					label: t("Undo"),
+					run: () =>
+						void this.back(
+							id,
+							before,
+							version,
+							t("Taken back. It is as before."),
+						),
+				},
+				this.ended,
+			);
+		};
+		await ask();
+	}
+
+	#emit(): void {
+		this.revision += 1;
+		this.#changed.emit();
+	}
+}
+
+/** What a change of a plan says in a few words. `calls`: he hears of it wherever he is. */
+function newsOf(
+	turn: TalkTurn,
+	was: PlanTurn,
+): { text: string; calls: boolean } | undefined {
+	if (turn.kind !== "plan")
+		return { text: t("The Helper has a question"), calls: true };
+	switch (turn.state) {
+		case "open":
+			return { text: t("The drawing is ready"), calls: true };
+		case "building":
+			return { text: t("It is being built"), calls: false };
+		case "stopped":
+			return { text: t("Stopped. Nothing was put up."), calls: false };
+		case "failed":
+			return {
+				text:
+					was.state === "building"
+						? t("It did not work out. Nothing was put up.")
+						: turn.why
+							? faultText(turn.why)
+							: t("It did not work out. Nothing was put up."),
+				calls: true,
+			};
+		case "replaced":
+			return turn.why ? { text: faultText(turn.why), calls: true } : undefined;
+		case "thinking":
+		case "live":
+			return undefined;
+	}
+}
