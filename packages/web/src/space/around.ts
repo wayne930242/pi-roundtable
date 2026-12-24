@@ -3,6 +3,14 @@ import type { SpaceSchedule, SpaceView } from "./api-types.ts";
 import { partsOf } from "./parts.ts";
 import type { SpaceDef } from "./types.ts";
 
+/** Whether a schedule is this owner's own. An old one names its creator by a user id that became a principal's. */
+export const ownSchedule = async (
+	identity: Pick<OwnerAppOptions["identity"], "principal">,
+	{ createdById: by }: { createdById: string },
+	owner: string,
+): Promise<boolean> =>
+	by === owner || (await identity.principal(by))?.id === owner;
+
 /** What a Space names of the host around it, as it is now. */
 export async function around(
 	{
@@ -17,11 +25,7 @@ export async function around(
 	async function schedule(name: string): Promise<SpaceSchedule | null> {
 		if (!/^\d{1,9}$/.test(name)) return null;
 		const found = await schedules?.get(Number(name));
-		if (!found) return null;
-		const { createdById: by } = found;
-		// An old schedule names its creator by a user id that became a principal's.
-		if (by !== owner && (await identity.principal(by))?.id !== owner)
-			return null;
+		if (!found || !(await ownSchedule(identity, found, owner))) return null;
 		return {
 			title: found.title,
 			nextRun: found.paused ? null : found.nextRun.toISOString(),

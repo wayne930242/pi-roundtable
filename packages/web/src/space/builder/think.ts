@@ -1,0 +1,185 @@
+import type { SQL } from "bun";
+import {
+	type Completions,
+	ConfigError,
+	type ThinkingLevel,
+} from "pi-roundtable";
+import { type ConsolePresentation, message } from "../../features.ts";
+import { errorKind } from "../../pocket/error-kind.ts";
+import type { SpaceAccess } from "../access.ts";
+import type { Cloth } from "../api-types.ts";
+import type { Definitions } from "../definitions.ts";
+import { placed } from "../parts.ts";
+import type { SpaceDef } from "../types.ts";
+import { draw } from "./draw.ts";
+import { fitting, runQueries } from "./fitness.ts";
+import { INSTRUCTIONS } from "./instructions.ts";
+import { BUILDER } from "./limits.ts";
+import { PlanError, type Planned } from "./plan.ts";
+import { type Asked, messageOf, type Retry } from "./prompt.ts";
+import { type Plan, readReply } from "./reply.ts";
+import { drawnIn, saidBefore, type Talk, wordsBefore } from "./turns.ts";
+import type { World } from "./world.ts";
+
+const THINKING: ThinkingLevel = "medium";
+/** The cover of a new Space whose plan names none. */
+const CLOTH: Cloth = "pine";
+
+/** The Space a plan starts from, as it was at one moment. */
+export interface Base {
+	/** Its live version, and the one that is shown, which is older when the live one does not open. */
+	cur: number;
+	from: number;
+	name: string;
+	cloth: Cloth;
+	def: SpaceDef;
+	past: SpaceDef[];
+}
+export async function baseOf(
+	sql: SQL,
+	access: SpaceAccess,
+	definitions: Definitions,
+	id: string | null,
+): Promise<Base | undefined> {
+	if (id === null) return undefined;
+	const space = await access.open(sql, id);
+	if (space.archivedAt) throw new PlanError("archived");
+	const { version, def } = await definitions.live(sql, space);
+	// Only the kinds of an older version bind a new one.
+	const past: SpaceDef[] = (
+		await sql`SELECT def->'kinds' AS kinds FROM web_space_versions
+			WHERE team_id = ${access.team} AND owner_id = ${space.owner} AND space_id = ${id} AND n <> ${version}`
+	).map(({ kinds }: Pick<SpaceDef, "kinds">) => ({
+		v: 1,
+		kinds,
+		queries: {},
+		pages: [],
+	}));
+	const { cur, name, cloth } = space;
+	return { cur, from: version, name, cloth, def, past };
+}
+
+/** What the model is asked. Everything a prompt may hold is read here, and nothing else of him. */
+export async function askedOf(
+	sql: SQL,
+	talk: Talk,
+	id: string,
+	base: Base | undefined,
+	world: World,
+): Promise<Asked> {
+	const me = await wordsBefore(sql, talk, id);
+	const drawn = await drawnIn(sql, talk);
+	return {
+		request: me.text,
+		talk: await saidBefore(sql, talk, me.id),
+		...(base && { space: base }),
+		...(drawn && { drawn }),
+		world,
+	};
+}
+
+export type Thought = { say: string } | { plan: Planned };
+interface Thinking {
+	sql: SQL;
+	completions: Completions;
+	model: string;
+	presentation: ConsolePresentation | undefined;
+	signal: AbortSignal;
+	/** A call ended without an answer: what kind of error it was. */
+	failed(kind: ReturnType<typeof errorKind>): void;
+}
+
+/** Asks until an answer is a question, or a plan that passes the checks and can be drawn. */
+export async function think(
+	asked: Asked,
+	base: Base | undefined,
+	host: Thinking,
+): Promise<Thought> {
+	let retry: Retry | undefined;
+	let left = { shape: BUILDER.reshapes, repair: BUILDER.repairs };
+	for (;;) {
+		const answer = await complete(messageOf(asked, retry), host);
+		const read = readReply(answer, base?.def);
+		if (read.is === "say") return { say: read.say };
+		if (read.is === "wrong") {
+			if (!left.shape) throw new PlanError("no_idea");
+			left = { ...left, shape: left.shape - 1 };
+			retry = { answer, wrong: read.wrong };
+			continue;
+		}
+		const checked = fitting(read.plan.def, {
+			...(base && { base: base.def }),
+			past: base?.past ?? [],
+			world: asked.world,
+		});
+		if (checked.ok) {
+			await runQueries(host.sql, checked.def, {
+				sources: asked.world.sources,
+				ms: BUILDER.queryMs,
+				signal: host.signal,
+			});
+			return { plan: planned(read.plan, checked.def, asked, base, host) };
+		}
+		if (!left.repair) throw new PlanError("no_idea");
+		left = { ...left, repair: left.repair - 1 };
+		retry = {
+			answer,
+			wrong: checked.faults.map(({ path, say }) => `${path}: ${say}`),
+		};
+	}
+}
+
+async function complete(
+	text: string,
+	{ completions, model, signal, failed }: Thinking,
+): Promise<string> {
+	const late = AbortSignal.timeout(BUILDER.callMs);
+	try {
+		return await completions.complete({
+			system: INSTRUCTIONS,
+			text,
+			model,
+			thinking: THINKING,
+			signal: AbortSignal.any([signal, late]),
+		});
+	} catch (error) {
+		signal.throwIfAborted();
+		failed(errorKind(error));
+		throw new PlanError(
+			error instanceof ConfigError ? "no_model" : "no_answer",
+		);
+	}
+}
+
+function planned(
+	{ will, did, name, cloth, show, notes, drops }: Plan,
+	def: SpaceDef,
+	{ world }: Asked,
+	base: Base | undefined,
+	{ presentation }: Thinking,
+): Planned {
+	const called = name ?? base?.name ?? "";
+	const { fresh, ...drawing } = draw({
+		name: called,
+		def,
+		show,
+		notes,
+		...(base && { base: base.def }),
+		world,
+		say: (words) => message(presentation, words),
+	});
+	const page = def.pages.find(({ id }) => id === show);
+	return {
+		will,
+		did,
+		name: called,
+		cloth: cloth ?? base?.cloth ?? CLOTH,
+		def,
+		show,
+		fresh,
+		drawing,
+		drops,
+		entry: !!page && placed(page).some(({ type }) => type === "Entry"),
+		from: base?.from ?? null,
+	};
+}

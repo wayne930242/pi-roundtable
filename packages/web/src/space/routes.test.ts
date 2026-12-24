@@ -39,6 +39,10 @@ describe("the host option", () => {
 			watch.name,
 		);
 		expect(options(undefined)).not.toHaveProperty("spaces");
+		expect(
+			options({ builder: { model: "acme/planner-1" } }).spaces?.builder,
+		).toEqual({ model: "acme/planner-1" });
+		expect(options({}).spaces).not.toHaveProperty("builder");
 		for (const [spaces, said] of [
 			[true, "spaces must be an object"],
 			[{ sources: watch }, "spaces.sources must be a list"],
@@ -51,6 +55,8 @@ describe("the host option", () => {
 				"spaces.sources[0].series.a",
 			],
 			[{ sources: [{ ...watch, read: null }] }, "spaces.sources[0].read"],
+			[{ builder: "acme/planner-1" }, "spaces.builder must be an object"],
+			[{ builder: { model: "planner-1" } }, "spaces.builder.model"],
 		] as const)
 			expect(() => options(spaces)).toThrow(said);
 	});
@@ -304,6 +310,10 @@ describeDb("the routes of a Space", () => {
 				"POST",
 				{ requestId: uuid(), version: 1 },
 			],
+			[`/talk?space=${space}`, "GET"],
+			["/talk", "POST", { requestId: uuid(), space, text: "x" }],
+			[`/${space}/versions`, "GET"],
+			[`/${space}/versions/1/use`, "POST", { requestId: uuid(), from: 1 }],
 		];
 		const said = async (asked: Promise<Response>) => {
 			const response = await asked;
@@ -350,7 +360,8 @@ describeDb("the routes of a Space", () => {
 			1,
 		);
 		for (const [path, method] of [
-			[`/${id}/versions`, "GET"],
+			[`/${id}/versions`, "DELETE"],
+			[`/${id}/versions/0/use`, "POST"],
 			[`/${id}/press`, "POST"],
 			[`/${id}`, "DELETE"],
 			[`/${id}/data/more`, "GET"],

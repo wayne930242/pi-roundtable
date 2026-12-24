@@ -56,6 +56,8 @@ export function spaceAccess(
 		...person,
 		team,
 		me,
+		/** Whether this person has Spaces of their own, and so a Builder. */
+		owns: !none,
 		name: admission.visitor.principal.displayName,
 		/** Those on the shelf, or the archived ones. */
 		async all(
