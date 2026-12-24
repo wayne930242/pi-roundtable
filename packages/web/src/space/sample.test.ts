@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { digitsOf, holds, numberText, recordText } from "./answers.ts";
 import { reading } from "./fixtures/defs/every-part.ts";
 import { sampleAnswers, sampleOf } from "./sample.ts";
-import type { Kind, SpaceDef } from "./types.ts";
+import type { Cond, Kind, SpaceDef, Vals } from "./types.ts";
 
 const book = reading.kinds[0] as Kind;
 
@@ -133,5 +133,43 @@ describe("answers", () => {
 			},
 		};
 		expect(sampleAnswers(def).few?.value).toBe(1);
+	});
+
+	test("`onDays` keeps the days on which the sample of the other one holds", () => {
+		const from = { from: "source:counter.pages", pick: "rows" } as const;
+		const on = (all: Cond[]) =>
+			sampleAnswers({
+				...reading,
+				queries: { some: { ...from, onDays: { from: "book", all } } },
+			}).some?.rows.map((row) => row.id);
+		const days = (test: (vals: Vals) => boolean) =>
+			sampleOf(book)
+				.filter(({ vals }) => test(vals))
+				.map(({ at }) => at.slice(0, 10));
+		expect(on([{ f: "pages", op: "lt", v: 2 }])).toEqual(
+			days(({ pages }) => pages === 1),
+		);
+		expect(on([{ f: "title", op: "ne", v: "none" }])).toHaveLength(14);
+		expect(on([{ f: "title", op: "eq", v: "none" }])).toEqual([]);
+	});
+
+	test("a number of days is counted back from the newest one, whatever is left out of them", () => {
+		const books = sampleOf(book);
+		const some = (days: number) =>
+			sampleAnswers({
+				...reading,
+				queries: {
+					some: {
+						from: "book",
+						all: [{ f: "title", op: "ne", v: `${books[0]?.vals.title}` }],
+						days,
+						pick: "rows",
+					},
+				},
+			}).some?.rows.map((row) => row.id);
+		expect(some(1)).toEqual([]);
+		expect(
+			some(3)?.every((id) => books.slice(1, 3).some((b) => b.id === id)),
+		).toBe(true);
 	});
 });

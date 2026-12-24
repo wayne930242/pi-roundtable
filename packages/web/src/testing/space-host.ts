@@ -1,0 +1,183 @@
+import { expect } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { taskLedger } from "pi-roundtable";
+import { testHost } from "pi-roundtable/testing";
+import { APP_PROTOCOL, type ConfigView, SPACE_PROTOCOL } from "../api-types.ts";
+import type { SpaceOptions } from "../options-types.ts";
+import type {
+	RecordSaved,
+	SpaceData,
+	SpaceRefusal,
+	SpacesView,
+	SpaceView,
+} from "../space/api-types.ts";
+import { healthHost } from "../space/example/health.ts";
+import type { SpaceSource } from "../space/types.ts";
+import { admitAs, refuse } from "../verifier.ts";
+import { WEB_APP } from "../web-app.ts";
+import { webConsole } from "../web-plugin.ts";
+import { Client, ORIGIN, ofType, rest } from "./e-host.ts";
+
+/** The example's watch. Nothing in this slice asks it. */
+export const watch: SpaceSource = {
+	id: "watch",
+	name: "手錶",
+	series: healthHost.sources?.watch?.series ?? {},
+	read: async () => ({}),
+};
+
+export const OWNER = "space-owner";
+export const OTHER = "space-other";
+
+interface Options {
+	spaces?: SpaceOptions | null;
+	legacyNavigation?: boolean;
+	openCoordinator?: boolean;
+	ledger?: boolean;
+	timeZone?: string;
+}
+
+/** A real host of two owners and a member, each with a login of their own. */
+export async function spaceHost({
+	spaces = { sources: [watch] },
+	legacyNavigation = false,
+	openCoordinator = true,
+	ledger = true,
+}: Options = {}) {
+	const dataDir = mkdtempSync(join(tmpdir(), "space-"));
+	const socket = join(dataDir, "app.sock");
+	const assetDir = join(dataDir, "assets");
+	mkdirSync(assetDir);
+	writeFileSync(join(assetDir, "index.html"), "<html>app</html>");
+	const team = crypto.randomUUID() as string;
+	const state = { gated: false, refused: false };
+	const host = await testHost({
+		discord: false,
+		config: {
+			dataDir,
+			team: { id: team },
+			http: { publicUrl: ORIGIN, socketPath: socket },
+			access: {
+				owners: ["owner", "other"].map((name) => ({
+					name,
+					principal: `space-${name}`,
+					identities: [`space:${name}`],
+				})),
+				members: { identities: ["space:member"] },
+				provisioning: { app: "admitted" },
+			},
+			agents: [
+				{ name: "guide", displayName: "Guide", prompt: "You guide." },
+				{ name: "health", displayName: "Nurse", prompt: "You advise." },
+			],
+			coordinator: "guide",
+		},
+		plugins: [
+			...(ledger ? [taskLedger()] : []),
+			webConsole({
+				dataDir,
+				assetDir,
+				origin: ORIGIN,
+				admission: "access",
+				panes: {
+					owner: ["rooms", "schedules", "profile"],
+					member: ["profile"],
+				},
+				appearance: { openCoordinator, legacyNavigation },
+				...(spaces && { spaces }),
+				verifier(request) {
+					const name = request.headers.get("x-actor");
+					if (!name || state.refused) return refuse("no assertion");
+					return admitAs({ provider: "space", subject: name, name });
+				},
+			}),
+			{
+				name: "space-probe",
+				requires: [WEB_APP],
+				setup({ services }) {
+					services.get(WEB_APP).registerStep({
+						id: "ready",
+						label: "Ready",
+						required: true,
+						open: { page: "ready" },
+						done: async () => !state.gated,
+					});
+					return {};
+				},
+			},
+		],
+	});
+	const { services } = host.context;
+	const clients = new Set<Client>();
+	const request = (
+		path = "",
+		method = "GET",
+		body?: object,
+		who = "owner",
+		headers?: Record<string, string>,
+	) =>
+		rest({ socket }, `spaces${path}`, {
+			method,
+			who,
+			...(headers && { headers }),
+			...(body && { body: JSON.stringify(body) }),
+		});
+	async function ok<T>(asked: Promise<Response>): Promise<T> {
+		const response = await asked;
+		const text = await response.text();
+		expect([response.status, response.status === 200 ? "" : text]).toEqual([
+			200,
+			"",
+		]);
+		return JSON.parse(text) as T;
+	}
+	return {
+		team,
+		state,
+		services,
+		sql: host.context.database(),
+		request,
+		config: async (who = "owner") =>
+			(await ok<ConfigView>(rest({ socket }, "config", { who }))).app,
+		shelf: (query = "", who = "owner") =>
+			ok<SpacesView>(request(query, "GET", undefined, who)),
+		view: (id: string) => ok<SpaceView>(request(`/${id}`)),
+		data: (id: string, query = "") =>
+			ok<SpaceData>(request(`/${id}/data${query}`)),
+		add: (id: string, body: object) =>
+			ok<RecordSaved>(request(`/${id}/records`, "POST", body)),
+		/** Asks for a refusal and gives its status and code. */
+		async refused(asked: Promise<Response>) {
+			const response = await asked;
+			const body = (await response.json()) as SpaceRefusal;
+			return { status: response.status, ...body };
+		},
+		async page(who = "owner", protocols = [APP_PROTOCOL, SPACE_PROTOCOL]) {
+			const client = await Client.open({ socket }, who, protocols);
+			if (!client) throw new Error("socket not admitted");
+			clients.add(client);
+			await client.take(ofType("ready"));
+			return client;
+		},
+		gate(value: boolean) {
+			state.gated = value;
+			services.get(WEB_APP).onboarding.changed(OWNER);
+		},
+		async stop() {
+			for (const client of clients) client.close();
+			await host.stop();
+			rmSync(dataDir, { recursive: true, force: true });
+		},
+	};
+}
+export type SpaceHost = Awaited<ReturnType<typeof spaceHost>>;
+
+/** The body of a new entry with an id of its own. */
+export const entry = (vals: object, kind = "bp", more: object = {}) => ({
+	requestId: crypto.randomUUID() as string,
+	kind,
+	vals,
+	...more,
+});
