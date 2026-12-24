@@ -16,7 +16,7 @@ import {
 } from "./app-pages.ts";
 import { ErrorBoundary } from "./components/boundary.tsx";
 import { Failure } from "./components/states.tsx";
-import { type NavRoot, SteadyNav } from "./components/steady-nav.tsx";
+import { SteadyNav } from "./components/steady-nav.tsx";
 import {
 	type Slide,
 	SlideContext,
@@ -32,11 +32,7 @@ import { knownPane } from "./lib/page-routes.ts";
 import "./lib/pocket-icons.ts";
 import { PocketContext, usePocketKeeper } from "./lib/pocket-live.ts";
 import { usePocketPanel } from "./lib/pocket-panel.ts";
-import {
-	fixedRoom,
-	listedCoordinator,
-	listedCoordinatorName,
-} from "./lib/primary-chat.ts";
+import { fixedRoom, listedCoordinator } from "./lib/primary-chat.ts";
 import { navigate, type Route } from "./lib/router.ts";
 import {
 	fadeIn,
@@ -58,6 +54,12 @@ import {
 	visited,
 	WALL,
 } from "./lib/steady-pages.ts";
+import {
+	MorePage,
+	PocketPage,
+	type Root,
+	useRoots,
+} from "./lib/steady-roots.ts";
 import { PrimaryStatus, useTaskStatus } from "./lib/task-status.ts";
 import { warmPage } from "./lib/warm-page.ts";
 import { WorkContext, type WorkVisit } from "./lib/work-return.ts";
@@ -67,69 +69,9 @@ import { PageBody, waitingPage } from "./steady-page.tsx";
 import moreCss from "./styles/steady-more.css" with { type: "text" };
 import css from "./styles/steady-shell.css" with { type: "text" };
 
-const MorePage = warmPage(() => import("./pages/steady-more.tsx"));
-const PocketPage = warmPage(() => import("./pages/pocket.tsx"));
 const PocketEditor = warmPage(() => import("./components/pocket-editor.tsx"));
 const PocketPanel = lazy(() => import("./components/pocket-panel.tsx"));
 const PocketLeave = lazy(() => import("./components/pocket-leave.tsx"));
-
-/** A place the bar or the rail switches to. */
-interface Root extends NavRoot {
-	/** Where its page stands on a wide screen. */
-	place: "column" | "main" | "full";
-	/** Its page, for a root that is one page; the conversation and the tasks draw their own. */
-	body?: ReactNode;
-}
-
-/** The roots in the order the bar shows them. A root of one page needs its row here and its pane among `ROOT_PANES`. */
-function useRoots(
-	entry: string | undefined,
-	waiting: number,
-	wide: boolean,
-	pocket: boolean,
-) {
-	const name = useSelector(listedCoordinatorName);
-	const coordinator = useSelector(listedCoordinator);
-	return useMemo((): Root[] => {
-		return [
-			{
-				pane: "",
-				key: entry === coordinator ? undefined : entry,
-				label: name || t("Conversation"),
-				icon: "rooms",
-				place: "main",
-				count: wide ? waiting : 0,
-			},
-			{
-				pane: "tasks",
-				label: t("Tasks"),
-				icon: "list",
-				place: "column",
-				phoneOnly: true,
-				count: waiting,
-			},
-			...(pocket
-				? [
-						{
-							pane: WALL,
-							label: t("Notebook"),
-							icon: "paper",
-							place: "full",
-							body: <PocketPage />,
-						} as const,
-					]
-				: []),
-			{
-				pane: "more",
-				label: t("More"),
-				icon: "settings",
-				place: "column",
-				end: true,
-				body: <MorePage />,
-			},
-		];
-	}, [entry, coordinator, name, waiting, wide, pocket]);
-}
 
 /**
  * The shell of a task workspace. Each root and each page opened from one stays mounted once it was
