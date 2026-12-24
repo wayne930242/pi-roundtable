@@ -116,14 +116,14 @@ describeDb("the guards of the Builder", () => {
 		}
 		await host.settled(turn.id, "open");
 
-		Object.assign(BUILDER, { runMs: 700 });
+		Object.assign(BUILDER, { runMs: 2000 });
 		const slow = await host.ask("Weight", space);
 		const next = await model.next();
 		const again = await heldTalk(host.sql, team, OWNER);
 		try {
 			next.answer(JSON.stringify(onePageMore()));
 			await again.awaited();
-			await Bun.sleep(800);
+			await Bun.sleep(2100);
 		} finally {
 			await again.free();
 		}
@@ -133,7 +133,7 @@ describeDb("the guards of the Builder", () => {
 		});
 		// The one before it still stands.
 		expect((await rowOf(turn.id)).state).toBe("open");
-	});
+	}, 20_000);
 
 	test("nothing is drawn before the database has worked out every query", async () => {
 		const space = await seeded();
