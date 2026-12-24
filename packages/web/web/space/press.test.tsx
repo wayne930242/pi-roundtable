@@ -178,6 +178,38 @@ test("a source is asked again, and one that cannot be reached leaves the numbers
 	expect(server.pressed.map(({ el }) => el)).toEqual(["nums", "nums"]);
 });
 
+test("a button that fetches numbers says in place that the source cannot be reached, as the numbers do", async () => {
+	const def = structuredClone(health);
+	const [page] = def.pages;
+	if (!page?.els.ask_health || !page.els.nums) throw new Error("no such part");
+	page.els.ask_health.on = { press: { do: "refresh", source: "watch" } };
+	delete page.els.nums.props.refresh;
+	const FAILED =
+		"Watch could not be reached. These are still the numbers of 1/31 07:12.";
+	await start(spaceServer([{ def }]));
+	expect(f.text()).not.toContain("could not be reached");
+	server.watch = { busy: true };
+	await press(LABEL, TASK);
+	await f.until(() => f.button(LABEL, TASK).disabled, "it is asked");
+	expect(f.find(`${TASK} [role="alert"]`)).toBeNull();
+	server.watch = { failed: true };
+	await becomes({});
+	await says(TASK, FAILED);
+	expect(f.find(`${TASK} [role="alert"]`)?.textContent).toBe(FAILED);
+	expect(f.button(LABEL, TASK).disabled).toBe(false);
+	server.watch = { failed: true, at: null, when: "" };
+	await becomes({});
+	await f.until(
+		() =>
+			f.find(`${TASK} [role="alert"]`)?.textContent ===
+			"Watch could not be reached.",
+		"there are no numbers",
+	);
+	server.watch = {};
+	await becomes({});
+	await f.until(() => !f.find(`${TASK} [role="alert"]`), "it is reached again");
+});
+
 test("a schedule is paused, resumed and run once, and says how that goes", async () => {
 	await start();
 	const toggle = () => f.find(`${SCHEDULE} [role="switch"]`);
