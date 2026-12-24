@@ -150,6 +150,30 @@
 	margin: 0;
 }
 
+/* Its two ways on stand in one row under what it says. */
+.space-doubt p {
+	flex-basis: 100%;
+}
+
+/* What the record says now, for the words that would replace it. */
+.space-said dl {
+	display: grid;
+	gap: 6px;
+	margin: 8px 0;
+	color: var(--text);
+}
+
+.space-said dt {
+	color: var(--muted);
+	font-size: 0.8125rem;
+}
+
+.space-said dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
 /* ── Numbers ───────────────────────────────────────────────────────────────────────────────────── */
 
 .space-lead p {
@@ -498,6 +522,23 @@
 	background: none;
 }
 
+/* A name, its box and what is said under it are three rows, so boxes beside each other stand in one line. */
+.space-figures:not([data-pair]) {
+	row-gap: 0;
+	margin-bottom: -10px;
+}
+
+.space-figures > .space-field {
+	display: grid;
+	grid-row: span 3;
+	grid-template-rows: subgrid;
+	padding-bottom: 10px;
+}
+
+.space-figures > .space-field > label {
+	align-self: end;
+}
+
 /* Two numbers of one unit stand as they are told, `[ ] / [ ] unit`, whatever is said under either. */
 .space-figures[data-pair] {
 	grid-template-rows: repeat(3, auto);
@@ -506,9 +547,8 @@
 }
 
 .space-figures[data-pair] > .space-field {
-	display: grid;
 	grid-row: 1 / -1;
-	grid-template-rows: subgrid;
+	padding-bottom: 0;
 }
 
 .space-figures[data-pair] > :is(i, span) {
@@ -733,6 +773,7 @@ button.space-danger {
 .space-table td button {
 	min-width: var(--touch);
 	min-height: var(--touch);
+	justify-content: flex-start;
 	margin-left: -6px;
 	padding: 0 6px;
 	border: 0;

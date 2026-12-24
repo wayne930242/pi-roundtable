@@ -93,15 +93,11 @@ function OneField({
 	const unit = unitId
 		? undefined
 		: (field.unit ?? (field.as === "minutes" ? t("minutes") : undefined));
-	const name = field.optional
-		? t("{name}, optional", { name: field.name })
-		: field.name;
+	const named = unit ? `${field.name} ${unit}` : field.name;
+	const name = field.optional ? t("{name}, optional", { name: named }) : named;
 	const around = (control: ReactNode) => (
 		<div className="space-field" data-type={field.type}>
-			<label htmlFor={id}>
-				{name}
-				{unit ? <small> {unit}</small> : null}
-			</label>
+			<label htmlFor={id}>{name}</label>
 			{control}
 			<Fault id={id} fault={fault} />
 		</div>
