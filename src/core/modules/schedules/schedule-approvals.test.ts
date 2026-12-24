@@ -20,6 +20,7 @@ import { useTestLocale } from "../../testing/locale.ts";
 import { required } from "../../testing/managed-fixture.ts";
 import { fakePrechecks, fakeScriptRunner } from "../../testing/prechecks.ts";
 import { ConversationBackgroundTurns } from "../background/background-turns.ts";
+import { PgScheduleRuns, scheduleRunsMigration } from "./schedule-run-now.ts";
 import { type NewSchedule, PgScheduleStore } from "./schedule-store.ts";
 import { Scheduler } from "./scheduler.ts";
 
@@ -183,7 +184,9 @@ function harness(unsupported = false) {
 		prechecks,
 		now: () => state.now,
 	};
-	const scheduler = new Scheduler(options);
+	const { sql } = db;
+	const runs = new PgScheduleRuns({ sql, store, logger });
+	const scheduler = new Scheduler({ ...options, runs });
 	let witness: Awaited<ReturnType<Verify>>;
 	return {
 		conversations,
@@ -200,6 +203,7 @@ function harness(unsupported = false) {
 		plain,
 		producer,
 		runner,
+		runs,
 		scheduler,
 		async tick() {
 			await scheduler.tick();
@@ -240,7 +244,10 @@ describeDb("a decision for one actual scheduled occurrence", () => {
 	beforeAll(async () => {
 		useTestLocale({ timeZone: "UTC" });
 		db = await scratchDatabase();
-		for (const migration of PgScheduleStore.migrations())
+		for (const migration of [
+			...PgScheduleStore.migrations(),
+			scheduleRunsMigration,
+		])
 			await migration.up(db.sql);
 		store = await PgScheduleStore.attach(db.sql);
 	});
@@ -297,6 +304,24 @@ describeDb("a decision for one actual scheduled occurrence", () => {
 		expect(await h.verify(0, "stop")).toBe(true);
 		expect(h.work).toHaveLength(1);
 		expect(h.origins).toHaveLength(1);
+	});
+	test("a run asked for is bound to its approvals like a due one, and its next run stays", async () => {
+		const h = harness();
+		const nextRun = new Date(+h.state.now + day);
+		const row = await store.create({ ...data(false), nextRun });
+		const ask = { requestId: crypto.randomUUID(), by: "ada" };
+		expect(await h.runs.request(row.id, ask)).toEqual({ ok: true });
+		await h.tick();
+		await h.tick();
+		expect(h.work).toEqual([[h.state.now.toISOString(), "owner"]]);
+		expect([h.entries.length, h.plain.length]).toEqual([1, 0]);
+		expect(h.entries[0]?.approval?.occasion.kind).toBe("schedule");
+		expect(await h.verify(0, "decide")).toBe(true);
+		expect((await store.get(row.id))?.nextRun).toEqual(nextRun);
+		// An edit takes the approval back, as for a due run.
+		await store.update(row.channel, row.id, { prompt: "changed" });
+		expect(await h.verify(0, "decide")).toBe(false);
+		await store.remove(row.id);
 	});
 	test("each original reply keeps its own registration across later ticks, not edits", async () => {
 		const h = harness();

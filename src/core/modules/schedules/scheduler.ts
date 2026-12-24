@@ -17,6 +17,7 @@ import { nextRun, nextStandingRun } from "./recurrence.ts";
 import { type FiringOptions, ScheduleFirings } from "./schedule-firings.ts";
 import { revisionOf } from "./schedule-occurrences.ts";
 import { SchedulePrechecks } from "./schedule-prechecks.ts";
+import type { PgScheduleRuns, StartedRun } from "./schedule-run-now.ts";
 import type { Schedule } from "./schedule-store.ts";
 import { watchSchedule } from "./schedule-withdrawal.ts";
 import type { StandingTiming } from "./standing.ts";
@@ -50,6 +51,8 @@ export interface SchedulerOptions {
 	directChannels?: Pick<DirectChannels, "notify">;
 	runner: ScheduledRunner;
 	approvals?: FiringOptions;
+	/** Runs asked for by hand: started after the due ones, never beside another run of their schedule. */
+	runs?: Pick<PgScheduleRuns, "begin" | "waiting" | "take">;
 	standing?: (now: Date) => Promise<StandingTiming[]>;
 	/** The host's prechecks and script runner; without them, a schedule that has one runs with that as its error. */
 	prechecks?: Pick<PrecheckRegistry, "get"> &
@@ -154,50 +157,19 @@ export class Scheduler {
 		if (this.#ticking || this.#stopping.signal.aborted || this.#draining())
 			return;
 		this.#ticking = true;
-		const { store, logger } = this.#options;
+		const { store, runs, logger } = this.#options;
 		try {
 			const now = this.#options.now?.() ?? new Date();
+			const started = new Set<number>();
 			for (const due of await store.due(now)) {
 				if (this.#stopping.signal.aborted || this.#draining()) break;
-				const next = nextRun(due.recurrence, now);
-				const claimed = this.#firings
-					? await this.#firings.claim(due, next, now)
-					: await store.claim(due, next, now);
-				if (!claimed) continue;
-				const schedule = claimed === true ? due : claimed.schedule;
-				if (this.#stopping.signal.aborted) {
-					await this.#record(
-						schedule,
-						"skipped: the host stopped before its run",
-					);
-					break;
-				}
-				if (now.getTime() - schedule.nextRun.getTime() > LATE_LIMIT_MS) {
-					logger.warn(
-						{ schedule: schedule.id, due: schedule.nextRun },
-						"schedule missed its run",
-					);
-					await store.recordStatus(
-						schedule.id,
-						"skipped: missed while offline",
-					);
-					continue;
-				}
-				watchSchedule(schedule, next, store);
-				this.#track(
-					this.#fire(
-						schedule,
-						now,
-						claimed === true ? undefined : claimed.prepare,
-					).catch(async (err: unknown) => {
-						logger.warn({ schedule: schedule.id, err }, "schedule failed");
-						await this.#record(
-							schedule,
-							"failed: schedule could not be dispatched",
-						);
-					}),
-				);
+				const run = await runs?.begin(due.id);
+				// A run someone asked for still goes: this one stays due and follows it.
+				if (runs && !run) continue;
+				started.add(due.id);
+				await this.#start(due, nextRun(due.recurrence, now), now, run);
 			}
+			await this.#requested(now, started);
 			await this.#standing(now);
 			if (this.#firings && !this.#stopping.signal.aborted && !this.#draining())
 				await this.#firings.retention.sweep(now);
@@ -205,6 +177,85 @@ export class Scheduler {
 			logger.error({ err: error }, "schedule check failed");
 		} finally {
 			this.#ticking = false;
+		}
+	}
+
+	/** Starts the runs asked for, but for the schedules whose due run this check has just started. */
+	async #requested(now: Date, started: ReadonlySet<number>): Promise<void> {
+		const { runs, logger } = this.#options;
+		if (!runs) return;
+		try {
+			for (const { requestId, schedule: id } of await runs.waiting()) {
+				if (this.#stopping.signal.aborted || this.#draining()) break;
+				if (started.has(id)) continue;
+				const taken = await runs.take(requestId, id);
+				if (!taken) continue;
+				const { schedule, run } = taken;
+				await this.#start(schedule, schedule.nextRun, now, run, true);
+			}
+		} catch (err) {
+			logger.error({ err }, "runs asked for not started");
+		}
+	}
+
+	/**
+	 * Claims a schedule, moving it to `next`, and starts its run. One asked for keeps its next run,
+	 * so it is claimed with the one it has, and cannot be late.
+	 */
+	async #start(
+		due: Schedule,
+		next: Date | undefined,
+		now: Date,
+		run?: StartedRun,
+		asked = false,
+	): Promise<void> {
+		const { store, logger } = this.#options;
+		let going = false;
+		let status: string | undefined;
+		try {
+			const claimed = this.#firings
+				? await this.#firings.claim(due, next, now)
+				: await store.claim(due, next, now);
+			if (!claimed) return;
+			const schedule = claimed === true ? due : claimed.schedule;
+			if (this.#stopping.signal.aborted) {
+				status = await this.#record(
+					schedule,
+					"skipped: the host stopped before its run",
+				);
+				return;
+			}
+			if (
+				!asked &&
+				now.getTime() - schedule.nextRun.getTime() > LATE_LIMIT_MS
+			) {
+				logger.warn(
+					{ schedule: schedule.id, due: schedule.nextRun },
+					"schedule missed its run",
+				);
+				status = "skipped: missed while offline";
+				await store.recordStatus(schedule.id, status);
+				return;
+			}
+			watchSchedule(schedule, next, store);
+			going = true;
+			this.#track(
+				this.#fire(
+					schedule,
+					now,
+					claimed === true ? undefined : claimed.prepare,
+				)
+					.catch((err: unknown) => {
+						logger.warn({ schedule: schedule.id, err }, "schedule failed");
+						return this.#record(
+							schedule,
+							"failed: schedule could not be dispatched",
+						);
+					})
+					.then((ended) => run?.end(ended)),
+			);
+		} finally {
+			if (!going) await run?.end(status);
 		}
 	}
 
@@ -247,7 +298,7 @@ export class Scheduler {
 		prepare?: NonNullable<
 			Awaited<ReturnType<ScheduleFirings["claim"]>>
 		>["prepare"],
-	): Promise<void> {
+	): Promise<string> {
 		const { runner, logger } = this.#options;
 		const bound = prepare ? await prepare() : undefined;
 		if (bound && "skipped" in bound)
@@ -261,20 +312,17 @@ export class Scheduler {
 		if (name) {
 			// A creator who may not run the turn now, such as one disabled, runs no precheck either.
 			const runs = bound ?? (await this.#runsAs(schedule));
-			if (this.#stopping.signal.aborted) {
-				await this.#record(
+			if (this.#stopping.signal.aborted)
+				return this.#record(
 					schedule,
 					"skipped: the host stopped before its run",
 				);
-				return;
-			}
 			if ("skipped" in runs) {
 				logger.info(
 					{ schedule: schedule.id, reason: runs.skipped },
 					"schedule skipped before its precheck",
 				);
-				await this.#record(schedule, `skipped: ${runs.skipped}`);
-				return;
+				return this.#record(schedule, `skipped: ${runs.skipped}`);
 			}
 			const { id, principalId, tier } = runs.speaker;
 			const current = async () => {
@@ -316,13 +364,11 @@ export class Scheduler {
 				tier,
 				verify,
 			);
-			if (this.#stopping.signal.aborted) {
-				await this.#record(
+			if (this.#stopping.signal.aborted)
+				return this.#record(
 					schedule,
 					"skipped: the host stopped during its precheck",
 				);
-				return;
-			}
 			if (decision.kind === "refused") {
 				const { directChannels } = this.#options;
 				try {
@@ -343,10 +389,7 @@ export class Scheduler {
 					"skipped: precheck approval scope not verified",
 				);
 			}
-			if (decision.kind === "skip") {
-				await this.#skip(schedule, decision.note);
-				return;
-			}
+			if (decision.kind === "skip") return this.#skip(schedule, decision.note);
 			finding =
 				decision.kind === "wake"
 					? { precheck: name, context: decision.context }
@@ -364,7 +407,7 @@ export class Scheduler {
 			? await bound.run(finding)
 			: await runner.runScheduled(schedule, firedAt, finding);
 		logger.info({ schedule: schedule.id, outcome }, "schedule finished");
-		await this.#record(
+		return this.#record(
 			schedule,
 			`${precheckPrefix(finding)}${statusText(outcome)}`,
 		);
@@ -382,7 +425,7 @@ export class Scheduler {
 	}
 
 	/** Records a run the precheck skipped and posts its note; a note that cannot be posted is logged. */
-	async #skip(schedule: Schedule, note: string | undefined): Promise<void> {
+	async #skip(schedule: Schedule, note: string | undefined): Promise<string> {
 		const { notify, logger } = this.#options;
 		if (note && notify)
 			await notify(schedule, note).catch((error: unknown) =>
@@ -391,21 +434,24 @@ export class Scheduler {
 					"precheck note not posted",
 				),
 			);
-		await this.#record(
+		return this.#record(
 			schedule,
 			note ? `skipped by precheck (${note})` : "skipped by precheck",
 		);
 	}
 
-	async #record(schedule: Schedule, status: string): Promise<void> {
+	/** Records how a run ended, and answers with the status as the schedule keeps it. */
+	async #record(schedule: Schedule, status: string): Promise<string> {
 		const { store, logger } = this.#options;
+		const kept = status.slice(0, STATUS_CHARS);
 		await store
-			.recordStatus(schedule.id, status.slice(0, STATUS_CHARS))
+			.recordStatus(schedule.id, kept)
 			.catch((error: unknown) =>
 				logger.error(
 					{ schedule: schedule.id, err: error },
 					"schedule status not saved",
 				),
 			);
+		return kept;
 	}
 }

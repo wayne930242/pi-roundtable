@@ -4,12 +4,18 @@ import type { Tier } from "../identity/speakers.ts";
 import { ownerMemoryExtension } from "../modules/memory/owner-memory.ts";
 import { PgMemoryStore } from "../modules/memory/owner-memory-store.ts";
 import { memoryPrecheckRegistry } from "../modules/schedules/prechecks.ts";
+import {
+	PgScheduleRuns,
+	scheduleRunsMigration,
+} from "../modules/schedules/schedule-run-now.ts";
 import { PgScheduleStore } from "../modules/schedules/schedule-store.ts";
 import type { RoundtablePlugin } from "../plugin-api/plugin.ts";
 import {
+	BACKGROUND_TURNS,
 	MEMORY,
 	type MemoryStore,
 	PRECHECKS,
+	SCHEDULE_RUNS,
 	SCHEDULES,
 } from "../plugin-api/services.ts";
 import { memoryReader } from "../runtime/session-conversation.ts";
@@ -100,6 +106,32 @@ export function scheduleStorePlugin(): RoundtablePlugin {
 		provides: [SCHEDULES],
 		setup: async ({ database, services }) => {
 			services.provide(SCHEDULES, await PgScheduleStore.attach(database()));
+			return {};
+		},
+	};
+}
+
+/**
+ * Runs of a stored schedule asked for by hand, provided as `SCHEDULE_RUNS`; the scheduler starts
+ * them. Apart from the store, so a plugin that replaces the store need not provide it.
+ */
+export function scheduleRunsPlugin(): RoundtablePlugin {
+	return {
+		name: "schedule-runs",
+		migrations: [scheduleRunsMigration],
+		requires: [SCHEDULES],
+		provides: [SCHEDULE_RUNS],
+		setup: ({ database, services, logger }) => {
+			const background = services.lazy(BACKGROUND_TURNS);
+			services.provide(
+				SCHEDULE_RUNS,
+				new PgScheduleRuns({
+					sql: database(),
+					store: services.get(SCHEDULES),
+					runsAs: async (schedule) => background().runsAs(schedule),
+					logger,
+				}),
+			);
 			return {};
 		},
 	};

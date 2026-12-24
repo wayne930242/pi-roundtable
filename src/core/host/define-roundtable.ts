@@ -18,6 +18,7 @@ import { skillsPlugin } from "../builtin/skills.ts";
 import {
 	memoryPlugin,
 	precheckPlugin,
+	scheduleRunsPlugin,
 	scheduleStorePlugin,
 } from "../builtin/stores.ts";
 import { threadsPlugin } from "../builtin/threads.ts";
@@ -387,6 +388,7 @@ export async function defineRoundtable(
 			}),
 			...(config.memory ? [memoryPlugin({ owner })] : []),
 			scheduleStorePlugin(),
+			scheduleRunsPlugin(),
 			precheckPlugin(),
 			// Before the agent server and the operator's plugins, which register the texts the owner edits.
 			promptsPlugin({ guildId: teamIdOf(config) }),

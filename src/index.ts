@@ -51,31 +51,28 @@ export type {
 	AccessConfig,
 	AccessOwnerConfig,
 	AccessTierConfig,
-} from "./core/config/access.ts";
-export type { AttachmentsConfig } from "./core/config/attachments.ts";
-export type {
 	AdapterConfig,
+	AgentRoutes,
+	AttachmentsConfig,
 	BackgroundConfig,
+	ConversationsConfig,
 	DiscordConfig,
-	Pronouns,
-	RoundtableConfig,
-	TierConfig,
-} from "./core/config/config.ts";
-export type { ConversationsConfig } from "./core/config/conversations.ts";
-export type { HelpersConfig } from "./core/config/helpers.ts";
-export type { LimitsConfig } from "./core/config/limits.ts";
-export type {
+	HelpersConfig,
+	LimitsConfig,
 	PeerBotEntry,
 	PeerBotsConfig,
-} from "./core/config/peer-bots.ts";
-export type { ProfilesConfig } from "./core/config/profiles.ts";
-export type {
-	AgentRoutes,
 	PlaceTarget,
+	Pronouns,
+	RoundtableConfig,
 	RoutingConfig,
+	RunnerConfig,
+	RunnerDriverConfig,
+	RunnerSettings,
+	SkillsConfig,
 	SurfaceRouting,
-} from "./core/config/routing.ts";
-export type { SkillsConfig } from "./core/config/skills-config.ts";
+	TierConfig,
+} from "./core/config/config-entry.ts";
+export type { ProfilesConfig } from "./core/config/profiles.ts";
 export {
 	type Admission,
 	type AgentRuntime,
@@ -351,6 +348,10 @@ export {
 	type ResolvedSkill,
 	type Schedule,
 	type ScheduleChange,
+	type ScheduleRunAnswer,
+	type ScheduleRunRefusal,
+	type ScheduleRunRequest,
+	type ScheduleRuns,
 	type SkillCatalogEntry,
 	SkillConflictError,
 	type SkillDocument,
@@ -411,7 +412,10 @@ export {
 	CHANNEL_CONTEXT,
 	COMPLETIONS,
 	CONVERSATIONS,
+	type CompletionImage,
+	type CompletionRequest,
 	type Completions,
+	type CompletionWithImages,
 	DELEGATION,
 	type DelegationRequest,
 	type Delegator,
@@ -427,6 +431,7 @@ export {
 	PROFILES,
 	PROMPTS,
 	RUNTIME,
+	SCHEDULE_RUNS,
 	SCHEDULES,
 	type ScheduleStore,
 	SKILLS,
@@ -476,11 +481,6 @@ export type {
 	ConversationTurnInput,
 	ConversationTurns,
 } from "./core/routing/conversation-turns.ts";
-export type {
-	RunnerConfig,
-	RunnerDriverConfig,
-	RunnerSettings,
-} from "./core/runner/settings.ts";
 export type { ToolTiers, ToolTierTable } from "./core/runtime/tool-tiers.ts";
 export type { ShellEnv, ShellEnvConfig } from "./core/shared/child-env.ts";
 export {

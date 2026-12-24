@@ -75,17 +75,23 @@ function markedText(value: unknown, seen = new Set<unknown>()): string[] {
 // Other suites read the text through the catalog; leave it as the tests expect.
 afterEach(() => useTestLocale());
 
+/** The built-in plugins between the memory and the first channel. */
+const STORES = [
+	"schedule-store",
+	"schedule-runs",
+	"prechecks",
+	"prompts",
+	"threads",
+	"channel-context",
+];
+
 describe("defineRoundtable", () => {
 	test("returns the built-in plugins in their fixed order, the operator's, then the scheduler and the polls", async () => {
 		const { plugins } = await defineRoundtable({ ...config, plugins: [mine] });
 		expect(plugins.map((plugin) => plugin.name)).toEqual([
 			"identity",
 			"memory",
-			"schedule-store",
-			"prechecks",
-			"prompts",
-			"threads",
-			"channel-context",
+			...STORES,
 			"discord",
 			"modules",
 			"worker-sessions",
@@ -135,11 +141,7 @@ describe("defineRoundtable", () => {
 		expect(plugins.map((plugin) => plugin.name)).toEqual([
 			"identity",
 			"memory",
-			"schedule-store",
-			"prechecks",
-			"prompts",
-			"threads",
-			"channel-context",
+			...STORES,
 			"modules",
 			"worker-sessions",
 			"completions",
@@ -214,11 +216,7 @@ describe("defineRoundtable", () => {
 		});
 		expect(plugins.map((plugin) => plugin.name)).toEqual([
 			"identity",
-			"schedule-store",
-			"prechecks",
-			"prompts",
-			"threads",
-			"channel-context",
+			...STORES,
 			"discord",
 			"modules",
 			"worker-sessions",
@@ -286,6 +284,7 @@ describe("defineRoundtable", () => {
 			"roundtable.profiles": "identity",
 			"roundtable.memory": "memory",
 			"roundtable.schedules": "schedule-store",
+			"roundtable.schedule-runs": "schedule-runs",
 			"roundtable.prechecks": "prechecks",
 			"roundtable.prompts": "prompts",
 			"roundtable.threads": "threads",
@@ -317,6 +316,7 @@ describe("defineRoundtable", () => {
 			"identity",
 			"memory",
 			"my-schedules",
+			"schedule-runs",
 			"prechecks",
 			"prompts",
 			"threads",

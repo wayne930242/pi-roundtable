@@ -25,7 +25,7 @@ export class FakeModel {
 		replaces: [COMPLETIONS],
 		setup: ({ services }) => {
 			services.provide(COMPLETIONS, {
-				complete: (request) => {
+				complete: (request: Request) => {
 					const { promise, resolve, reject } = Promise.withResolvers<string>();
 					request.signal.addEventListener("abort", () =>
 						reject(request.signal.reason),
