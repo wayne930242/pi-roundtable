@@ -362,10 +362,31 @@
 }
 .work-schedules {
 	border: 1px solid var(--border);
+	padding-block: 0;
+}
+.work-schedules[open] {
+	padding-bottom: var(--space-3);
 }
 .work-schedules summary {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	min-height: var(--touch);
 	cursor: pointer;
-	line-height: var(--touch);
+}
+.work-schedules summary::-webkit-details-marker {
+	display: none;
+}
+.work-schedules summary svg {
+	flex: none;
+}
+.work-schedules summary svg:last-child {
+	margin-inline-start: auto;
+	color: var(--muted);
+	transition: transform 0.2s var(--ease-out);
+}
+.work-schedules[open] summary svg:last-child {
+	transform: rotate(90deg);
 }
 .work-reports {
 	list-style: none;
