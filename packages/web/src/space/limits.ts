@@ -36,6 +36,10 @@ export const LIMITS = {
 		height: { min: 80, max: 900 },
 		reads: 6,
 	},
+	/** Spaces of one owner that are not archived. */
+	spaces: 30,
+	/** What an owner says to the Builder at once. */
+	talk: 2000,
 	/** Faults one check reports. */
 	faults: 100,
 } as const;
