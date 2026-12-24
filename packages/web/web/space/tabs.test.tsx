@@ -87,6 +87,8 @@ test("words typed in the other page stay there, whatever becomes of the first on
 	await tell();
 	expect(book.unsaved()).toBe(1);
 	expect(entry.typed("bp")).toMatchObject({ note: "typed here" });
+	// A reload of that page would find nothing else.
+	expect(JSON.stringify({ ...localStorage })).toContain("typed here");
 });
 
 test("a change of a record goes the same way", async () => {

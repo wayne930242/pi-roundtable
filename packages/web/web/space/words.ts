@@ -83,10 +83,14 @@ export class Words {
 		);
 	}
 
-	/** Another page of this login saved these words, or let them go: a copy nobody touched here goes too. */
+	/**
+	 * Another page of this login saved these words, or let them go: a copy nobody touched here goes too.
+	 * What he typed here himself is kept on the device again.
+	 */
 	follow(): void {
-		if (this.#own || this.busy || !this.held) return;
-		if (!this.space.device.gone(this.name)) return;
+		if (!this.held || !this.space.device.gone(this.name)) return;
+		if (this.#own) this.space.device.put(this.name, this.#kept);
+		if (this.#own || this.busy) return;
 		this.#kept = {};
 		this.#tell({ faults: {}, said: undefined });
 	}
