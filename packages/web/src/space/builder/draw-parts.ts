@@ -256,10 +256,9 @@ export function titleOf(
 ): string | undefined {
 	for (const key of ["title", "label", "about"])
 		if (typeof props[key] === "string") return props[key];
-	if (typeof props.lead === "string")
-		return state.data[props.lead]?.name ?? props.lead;
 	if (typeof props.schedule === "string") return schedule(props.schedule);
-	return typeof props.query === "string"
-		? state.data[props.query]?.name
-		: undefined;
+	const [first] = Array.isArray(props.queries) ? props.queries : [];
+	for (const query of [props.lead, props.query, first])
+		if (typeof query === "string") return state.data[query]?.name ?? query;
+	return undefined;
 }

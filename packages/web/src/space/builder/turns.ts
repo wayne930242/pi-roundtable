@@ -149,7 +149,7 @@ export async function replaceOthers(
 	talk: Talk,
 	id: string,
 ): Promise<void> {
-	await tx`UPDATE web_space_turns SET state = 'replaced'
+	await tx`UPDATE web_space_turns SET state = 'replaced', why = NULL
 		WHERE ${inTalk(tx, talk)} AND id <> ${id} AND state IN ('open','failed','stopped')`;
 }
 
