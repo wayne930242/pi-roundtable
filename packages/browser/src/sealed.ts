@@ -67,9 +67,9 @@ export class SealedBrowserError extends Error {
 }
 
 /**
- * The longest a run may take. Measured on CI's Linux with Chromium 156: four pages one after the
- * other took 26 s, and a page with twenty frames, each a process of its own, held 361 MB and 213
- * processes and threads at its peak. The limits leave each at least twice that.
+ * The longest a run may take. Measured on CI's Linux with Chromium 156: runs of three to seven
+ * pages, up to twenty frames in one, each a process of its own, took at most 26 s and held at most
+ * 496 MB and 215 processes and threads. Each limit is at least twice that.
  */
 export const SEALED_WALL_MS = 90_000;
 const MEMORY_MB = 1024;
