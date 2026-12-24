@@ -588,7 +588,9 @@ describeDb("PostgreSQL", () => {
 				});
 			// A new channel is an indexed value, so PostgreSQL moves the row behind the others.
 			await store.updateAgent("coordinator", { channelId: "101" });
-			await store.updateGroup("zulu", { channelId: "201" });
+			const admin = new SQL(testDatabaseUrl);
+			await admin`UPDATE agent_groups SET channel_id = '201' WHERE name = 'zulu'`;
+			await admin.close();
 			const reopened = await openTestStore(PgAgentStore, TEST_GUILD);
 			const names = (rows: { name: string }[]) => rows.map(({ name }) => name);
 			expect(names(reopened.agents())).toEqual([
