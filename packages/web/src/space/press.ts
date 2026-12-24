@@ -9,7 +9,7 @@ import type { OpenSpace, SpaceAccess } from "./access.ts";
 import { answerHead } from "./answers.ts";
 import type { ScheduleAct, SpacePress, SpacePressed } from "./api-types.ts";
 import type { Definitions, Live } from "./definitions.ts";
-import { isPart } from "./parts.ts";
+import { isPart, refreshOf } from "./parts.ts";
 import { leaveReceipt, markOf, receiptOf } from "./receipts.ts";
 import { badRequest, SpaceError } from "./refusal.ts";
 import type { Pressing, SpaceRuns } from "./runs.ts";
@@ -367,10 +367,9 @@ function effectOf(def: SpaceDef, { el: id, act }: SpacePress): Effect {
 		return { do: act, schedule: el.props.schedule };
 	}
 	if (act) throw badRequest();
-	if (isPart("Numbers")(el) && el.props.refresh)
-		return { do: "refresh", source: el.props.refresh };
+	const source = refreshOf(el);
+	if (source) return { do: "refresh", source };
 	const press = el.on?.press;
-	if (press?.do === "refresh") return { do: "refresh", source: press.source };
 	if (press?.do === "task") return { do: "task", press, page: page.name };
 	throw new SpaceError("changed");
 }

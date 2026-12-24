@@ -282,8 +282,11 @@ export interface SourceInfo {
 export interface SpaceSource extends SourceInfo {
 	id: Id;
 	/**
-	 * One number a day. Read-only; called for the owner alone, never with a page's words. A day that
-	 * has no number is left out, and is asked for again a day later.
+	 * One number a day. Read-only; called for the owner alone, never with a page's words.
+	 *
+	 * A day left out means that it has no number; it is asked for again a day later. The same goes for
+	 * a series left out. When a series cannot be read, throw, also if the others could be: the page then
+	 * says that the source was not reached, and keeps the numbers it has.
 	 *
 	 * It must heed `signal`: when that is aborted, after 20 seconds or as the host stops, it ends its
 	 * own work and settles. Nobody waits for its answer any more, and until it settles the source is

@@ -5,7 +5,7 @@ import type {
 	SpacePressed,
 	SpaceView,
 } from "../../src/api-types.ts";
-import { isPart } from "../../src/space/parts.ts";
+import { isPart, refreshOf } from "../../src/space/parts.ts";
 import type { El, Id } from "../../src/space/types.ts";
 import { store } from "../lib/app-store.ts";
 import type { PocketServer } from "../lib/pocket-server.ts";
@@ -117,10 +117,7 @@ export function shownBy(
 ): string {
 	const part = elementOf(view, el);
 	const press = part?.on?.press;
-	const source =
-		part && isPart("Numbers")(part)
-			? part.props.refresh
-			: press?.do === "refresh" && press.source;
+	const source = part && refreshOf(part);
 	const { state, task } = view?.runs?.[el] ?? {};
 	return JSON.stringify([
 		view?.archivedAt,

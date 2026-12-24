@@ -240,6 +240,13 @@
 	font: 400 0.78125rem var(--font);
 }
 
+/* The day of a number that is not of today. */
+.space-part .space-when {
+	color: var(--muted);
+	font: 400 0.8125rem / 1.35 var(--font);
+	font-variant-numeric: tabular-nums;
+}
+
 /* Long ones stand two in a row where four would not fit. */
 @container (max-width: 560px) {
 	.space-numbers[data-long] {

@@ -8,6 +8,7 @@ import { translate as t } from "../../lib/messages.ts";
 import { ButtonPart } from "./button.tsx";
 import { ChartPart } from "./chart.tsx";
 import { EntryPart } from "./entry.tsx";
+import { FailedCopies } from "./failed-copies.tsx";
 import { KeptFocus } from "./kept-focus.tsx";
 import { ListPart } from "./list.tsx";
 import { NumbersPart } from "./numbers.tsx";
@@ -55,6 +56,7 @@ function framed<T extends PartType>(
 				<PartBoundary>
 					<Draw {...view} />
 				</PartBoundary>
+				<FailedCopies el={props.el} />
 				{PRESSED.has(type) ? <KeptFocus part={frame} /> : null}
 			</section>
 		);
@@ -100,6 +102,7 @@ export function LaterPart({ element, children }: ComponentRenderProps) {
 			) : (
 				<p className="space-small">{t("This part cannot be shown yet.")}</p>
 			)}
+			<FailedCopies el={el as Id} />
 		</div>
 	);
 }

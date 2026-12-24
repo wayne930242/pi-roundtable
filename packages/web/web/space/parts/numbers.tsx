@@ -1,5 +1,8 @@
 import type { CSSProperties } from "react";
+import { dayOf, whenOf } from "../../../src/space/clock.ts";
 import type { Id } from "../../../src/space/types.ts";
+import { useConfig } from "../../lib/config.ts";
+import { today } from "../../lib/format.ts";
 import { translate as t } from "../../lib/messages.ts";
 import { useSpace } from "../space-context.ts";
 import { Figure, unread } from "./bits.tsx";
@@ -12,11 +15,20 @@ const LONG = 8;
 
 export function NumbersPart({ el, lead, rest, refresh }: PartView<"Numbers">) {
 	const space = useSpace();
+	const { timeZone } = useConfig();
 	const { note } = unread(space, [lead, ...rest]);
+	/** The day of a last number that is not of today: it may be the newest there is, or not. */
+	const dayTold = (id: Id) => {
+		const at = space.answers[id]?.at;
+		if (!at || space.view?.def.queries[id]?.pick !== "last") return null;
+		const day = dayOf(at, timeZone);
+		return day === today(timeZone) ? null : whenOf(day, timeZone);
+	};
+	const leadDay = dayTold(lead);
 	const first = space.answers[lead];
 	const others = rest.flatMap((id) => {
 		const answer = space.answers[id];
-		return answer ? [{ id, answer }] : [];
+		return answer ? [{ id, answer, day: dayTold(id) }] : [];
 	});
 	return (
 		<>
@@ -29,6 +41,7 @@ export function NumbersPart({ el, lead, rest, refresh }: PartView<"Numbers">) {
 							unit={first.value === null ? undefined : first.unit}
 						/>
 					</strong>
+					{leadDay ? <p className="space-when">{leadDay}</p> : null}
 				</div>
 			) : null}
 			{others.length ? (
@@ -42,12 +55,13 @@ export function NumbersPart({ el, lead, rest, refresh }: PartView<"Numbers">) {
 						) || undefined
 					}
 				>
-					{others.map(({ id, answer: { name, text, unit, value } }) => (
+					{others.map(({ id, day, answer: { name, text, unit, value } }) => (
 						<div key={id}>
 							<dt>{name}</dt>
 							<dd>
 								<Figure text={text} unit={value === null ? undefined : unit} />
 							</dd>
+							{day ? <dd className="space-when">{day}</dd> : null}
 						</div>
 					))}
 				</dl>
