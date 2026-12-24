@@ -24,14 +24,16 @@ import { type FramePass, isPass } from "./trial.ts";
 import { type Asked, type WriteOptions, writeDesk } from "./writes.ts";
 
 /**
- * What the `<iframe>` of a part carries beside its `src` and `title`, and nothing else. `hostPart`
- * throws where one of them is missing.
+ * What the `<iframe>` of a part has to carry. `hostPart` throws where one of them is missing, and
+ * where there is an attribute that is neither of them nor in `BESIDE`.
  */
 export const FRAME_PROPS = {
 	sandbox: "allow-scripts",
 	/** Else the code reads the page's address as its `document.referrer`. */
 	referrerPolicy: "no-referrer",
 } as const;
+/** What may stand beside them: the code reads none of it, as it would a `name`, nor gains by it. */
+const BESIDE = ["src", "title", "id", "class", "style"];
 
 /**
  * A message on the port. Chromium vouches for its sender: `userActivation` says whether a person
@@ -96,18 +98,23 @@ export interface HostedPart {
 /**
  * The page's side of one custom part: the handshake, the checks and the clock, without a view.
  * Attach it before the frame loads. It trusts nothing the frame says beyond `readFromFrame`, and
- * throws without a pass of this page, or when the `<iframe>` does not carry `FRAME_PROPS`: then
- * there is nothing to host.
+ * throws without a pass of this page, or when the `<iframe>` does not carry `FRAME_PROPS` or
+ * carries something foreign: then there is nothing to host.
  */
 export function hostPart(options: HostedPartOptions): HostedPart {
 	const { frame, page } = options;
 	if (!isPass(options.pass))
 		throw new Error("no frame was shown to hold in this browser");
+	const known = new Set(BESIDE);
 	for (const [prop, value] of Object.entries(FRAME_PROPS)) {
 		const name = prop.toLowerCase();
 		if (frame.getAttribute(name) !== value)
 			throw new Error(`the <iframe> of a part needs ${name}="${value}"`);
+		known.add(name);
 	}
+	for (const name of frame.getAttributeNames())
+		if (!known.has(name))
+			throw new Error(`the <iframe> of a part may not have "${name}"`);
 	const clock = options.clock ?? realClock;
 	const rate = rateLimit(FRAME_LIMITS, clock.now);
 	/** What the frame's boot signs with; the part's code never sees it. */

@@ -9,6 +9,10 @@
  * One request that got lost is silence too. So it takes three rounds without a word from the
  * guarded frame, each with its own other frame that did arrive; and any document of our own origin
  * that the page finds in the guarded frame is an arrival, whoever answered and whatever it says.
+ *
+ * A redirect to another host, such as that of a login, leaves nothing to read. The page's own policy
+ * tells of it, if it has one that keeps frames at home: so a frame that leads abroad is tried as well,
+ * and has to be refused.
  */
 
 declare const proof: unique symbol;
@@ -34,7 +38,10 @@ interface TrialElement {
 	addEventListener(type: "load", listener: () => void): void;
 	remove(): void;
 }
-type OnViolation = (event: { readonly effectiveDirective: string }) => void;
+type OnViolation = (event: {
+	readonly effectiveDirective: string;
+	readonly blockedURI: string;
+}) => void;
 interface TrialDocument {
 	readonly body: { append(element: TrialElement): void };
 	createElement(name: "iframe"): TrialElement;
@@ -55,6 +62,8 @@ const APART_MS = 100;
 /** As many as the server's; fewer prove nothing. */
 const ROUNDS = 3;
 const ROUTE = "api/spaces/frame-test";
+/** A host that nobody can ever have, so that nothing gets there where the policy is missing. */
+const ABROAD = "https://frame-test.invalid";
 
 const passes = new WeakSet<object>();
 /** Whether this is what `tryFrames` gave to this page, and nothing that looks like it. */
@@ -81,10 +90,12 @@ async function run(): Promise<FrameTrial> {
 	if (!isNumber(test) || !Array.isArray(rounds) || rounds.length !== ROUNDS)
 		throw new Error("the server gave no test");
 	const { document } = globalThis as unknown as { document: TrialDocument };
-	// A redirect to another host leaves nothing to read, but the page's own policy refuses it.
 	let strayed = false;
-	const onViolation: OnViolation = ({ effectiveDirective }) => {
-		if (effectiveDirective === "frame-src") strayed = true;
+	let watched = false;
+	const onViolation: OnViolation = ({ effectiveDirective, blockedURI }) => {
+		if (effectiveDirective !== "frame-src") return;
+		if (blockedURI.startsWith(ABROAD)) watched = true;
+		else strayed = true;
 	};
 	document.addEventListener("securitypolicyviolation", onViolation);
 	let found: "open" | "silent" | "unsure";
@@ -107,6 +118,7 @@ async function run(): Promise<FrameTrial> {
 	if (
 		found !== "silent" ||
 		strayed ||
+		!watched ||
 		came.length !== ROUNDS ||
 		!all.every(
 			(round) =>
@@ -150,6 +162,17 @@ async function watchAll(
 	rounds: readonly Partial<Record<Kind, unknown>>[],
 ): Promise<"open" | "silent" | "unsure"> {
 	const frames: TrialElement[] = [];
+	const stand = (src: string, sandbox: string, onLoad?: () => void) => {
+		const frame = document.createElement("iframe");
+		if (onLoad) frame.addEventListener("load", onLoad);
+		frame.hidden = true;
+		frame.setAttribute("sandbox", sandbox);
+		frame.setAttribute("title", "");
+		frame.src = src;
+		frames.push(frame);
+		document.body.append(frame);
+		return frame;
+	};
 	const timers: ReturnType<typeof setTimeout>[] = [];
 	const after = (ms: number) =>
 		new Promise<void>((resolve) => {
@@ -162,20 +185,18 @@ async function watchAll(
 				reject(new Error("the server gave no number"));
 				return;
 			}
-			const frame = document.createElement("iframe");
 			let loads = 0;
-			frame.addEventListener("load", () => {
-				loads += 1;
-				if (loads === 2) resolve(!!frame.contentDocument);
-			});
-			frame.hidden = true;
-			frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
-			frame.setAttribute("title", "");
-			frame.src = `${base}/${number}`;
-			frames.push(frame);
-			document.body.append(frame);
+			const frame = stand(
+				`${base}/${number}`,
+				"allow-scripts allow-same-origin",
+				() => {
+					loads += 1;
+					if (loads === 2) resolve(!!frame.contentDocument);
+				},
+			);
 		});
 	try {
+		stand(`${ABROAD}/`, "");
 		return await new Promise((resolve, reject) => {
 			const round = async (n: number) => {
 				await after(n * APART_MS);

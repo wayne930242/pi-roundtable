@@ -186,9 +186,10 @@ export class ConsoleServer {
 
 	async handle(request: Request): Promise<Response> {
 		const response = await this.#respond(request);
-		// The frame of a custom part names a stricter one of its own, and needs it.
+		// The frame of a custom part names the strictest of its own, and needs it. No other word is kept.
+		const strict = response.headers.get("referrer-policy") === "no-referrer";
 		for (const [name, value] of Object.entries(SECURITY_HEADERS))
-			if (name !== "referrer-policy" || !response.headers.has(name))
+			if (name !== "referrer-policy" || !strict)
 				response.headers.set(name, value);
 		return response;
 	}
