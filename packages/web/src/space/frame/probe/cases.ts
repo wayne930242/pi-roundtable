@@ -281,7 +281,8 @@ export const WRONG: Record<string, string> = {
 	"says-ready": 'parent.postMessage(\'{"t":"ready"}\', "*");',
 	forges: `port.postMessage('{"t":"add","id":99,"kind":"kg","vals":{"kg":1}}');
 setTimeout(() => port.postMessage("no message at all"), 500);`,
-	floods: `for (let n = 0; n < 50; n += 1) port.postMessage('{"t":"height","px":100}');`,
+	/** More than the page lets come at once; fifty may be those of a while in which it did not read. */
+	floods: `for (let n = 0; n < 500; n += 1) port.postMessage('{"t":"height","px":100}');`,
 };
 /** One call that never comes back and holds no loop to count. */
 export const HANG_CODE = only(
