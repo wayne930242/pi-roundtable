@@ -35,6 +35,15 @@ export interface FrameMessage {
 	readonly origin: string;
 	readonly data: unknown;
 }
+/**
+ * A message on the port. Chromium vouches for its sender: `userActivation` says whether a person
+ * pressed something in that very frame, and is null when the sender left it out. Browsers that do
+ * not know it leave it undefined.
+ */
+interface PortMessage {
+	readonly data: unknown;
+	readonly userActivation?: { readonly isActive: boolean } | null;
+}
 export interface PageWindow {
 	addEventListener(
 		type: "message",
@@ -218,7 +227,7 @@ export function hostPart(options: HostedPartOptions): HostedPart {
 		const sent = give({ t: "init", ...init }, (text) => {
 			const channel = new MessageChannel();
 			port = channel.port1;
-			port.onmessage = (event: { data: unknown }) => onPort(event.data);
+			port.onmessage = onPort;
 			state = "live";
 			// An opaque origin has no name to address, so "*"; `onWindow` made sure whose window it is.
 			target.postMessage(text, {
@@ -248,20 +257,21 @@ export function hostPart(options: HostedPartOptions): HostedPart {
 		});
 	}
 
-	function onPort(data: unknown): void {
+	function onPort({ data, userActivation }: PortMessage): void {
 		if (state !== "live") return;
 		const read = rate.take() ? readFromFrame(data) : undefined;
-		if (read?.ok) onMessage(read.message);
+		const vouched = userActivation === undefined || !!userActivation?.isActive;
+		if (read?.ok) onMessage(read.message, vouched);
 		else end(read ? "message" : "flood");
 	}
-	function onMessage(message: FromFrame): void {
+	function onMessage(message: FromFrame, vouched: boolean): void {
 		if (message.t === "height") options.onHeight(clampHeight(message.px));
 		else if (message.t === "keep") options.onKeep(message.text);
 		else if (message.t === "error")
 			options.onError?.(message.text, message.line);
 		else if (message.t === "escape") options.onEscape?.();
 		else if (message.t === "pong") onPong(message.n);
-		else void write(message);
+		else void write(message, vouched);
 	}
 	function onPong(n: number): void {
 		if (n > pings) end("message");
@@ -285,14 +295,14 @@ export function hostPart(options: HostedPartOptions): HostedPart {
 			options.changes.includes(row.kind)
 		);
 	}
-	function refusalOf(message: Asked): string | undefined {
+	function refusalOf(message: Asked, vouched: boolean): string | undefined {
 		if (!declared(message)) return REFUSED.kind;
 		if (writing) return REFUSED.busy;
-		return options.pressed() ? undefined : REFUSED.press;
+		return vouched && options.pressed() ? undefined : REFUSED.press;
 	}
-	async function write(message: Asked): Promise<void> {
+	async function write(message: Asked, vouched: boolean): Promise<void> {
 		const { t, id, ...words } = message;
-		const refusal = refusalOf(message);
+		const refusal = refusalOf(message, vouched);
 		if (refusal) {
 			send({ t: "done", id, ok: false, say: refusal });
 			return;
@@ -336,7 +346,8 @@ export function hostPart(options: HostedPartOptions): HostedPart {
 /**
  * Whether the person is pressing something in this frame. A press anywhere on the page activates
  * the page, so activation alone would let the code write while he presses something else: the frame
- * must also be where the focus is.
+ * must also be where the focus is. Code that takes the focus right after a press beside it passes
+ * here; where the browser vouches for the sender of a message, `hostPart` refuses it all the same.
  */
 export const pressedIn =
 	(
