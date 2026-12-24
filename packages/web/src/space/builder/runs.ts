@@ -14,7 +14,7 @@ import { BUILDER } from "./limits.ts";
 import { reopened } from "./login.ts";
 import { PlanError, RowGone, STEPS, type Step, type TurnRow } from "./plan.ts";
 import { askedOf, type Base, baseOf, think } from "./think.ts";
-import { HeldTurn, replaceOthers, takeCut } from "./turns.ts";
+import { HeldTurn, lockTalk, replaceOthers, takeCut } from "./turns.ts";
 import { worldOf } from "./world.ts";
 
 export interface BuilderHost {
@@ -203,6 +203,7 @@ export class BuilderRuns {
 		});
 		await access.recheck();
 		await this.#sql.begin(async (tx) => {
+			await lockTalk(tx, access, row.space);
 			if ("say" in thought) await turn.say(tx, thought.say);
 			else {
 				await turn.reach(tx, "open", thought, base?.cur ?? null);

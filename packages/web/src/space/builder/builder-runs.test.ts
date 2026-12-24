@@ -15,6 +15,7 @@ import { seedSpace } from "../../testing/space-seed.ts";
 import type { PlanTurn } from "../api-types.ts";
 import { health } from "../example/health.ts";
 import { BUILDER } from "./limits.ts";
+import { addAsked, settle, takeCut } from "./turns.ts";
 
 /** Nobody reads a record until `free`: a build waits at the step that runs its queries. */
 async function heldRecords(sql: SQL) {
@@ -180,43 +181,75 @@ describeDb("a run of the Builder that does not come to its end", () => {
 		]);
 	});
 
-	test("two host processes never run the same row", async () => {
-		// Both ask the one model, so that a call of either is seen.
-		const beside = await builderHost({ team }, model);
+	test("however many host processes look for work, one gets a row", async () => {
+		// Another team, so that this host leaves the row alone.
+		const other = { team: uuid(), owner: OWNER, space: null };
+		const { plan } = await host.sql.begin((tx) =>
+			addAsked(tx, other, { text: "Weight", login: {}, by: uuid() }),
+		);
+		const look = async () => {
+			const found = await Promise.all(
+				Array.from({ length: 6 }, () => takeCut(host.sql, other.team)),
+			);
+			return {
+				taken: found.flatMap(({ taken }) => taken.map(({ id }) => id)),
+				failed: found.flatMap(({ failed }) => failed.map(({ id }) => id)),
+			};
+		};
+		const over = () =>
+			host.sql`UPDATE web_space_turns SET body = jsonb_set(body, '{run,until}', '1') WHERE id = ${plan}`;
+		expect(await look()).toEqual({ taken: [], failed: [] });
+		await over();
+		expect(await look()).toEqual({ taken: [plan], failed: [] });
+		expect(await look()).toEqual({ taken: [], failed: [] });
+		await over();
+		expect(await look()).toEqual({ taken: [], failed: [plan] });
+		expect(await look()).toEqual({ taken: [], failed: [] });
+	});
+
+	test("a build that was stopped through another host process does not go live", async () => {
+		const space = await seeded();
+		const open = await host.drawn("Weight", onePageMore(), space);
+		const free = await heldRecords(host.sql);
 		try {
-			const space = await seeded();
-			const asked = await host.ask("Weight", space);
-			const call = await model.next();
-			expect(await model.quiet(400)).toBe(true);
-			call.answer(JSON.stringify(onePageMore()));
-			await host.settled(asked.turn.id, "open");
-
-			// The other process may be the one he reaches to stop a build of this one.
-			const free = await heldRecords(host.sql);
-			try {
-				await host.press("build", asked.turn.id);
-				await beside.press("stop", asked.turn.id);
-			} finally {
-				await free();
-			}
-			await Bun.sleep(300);
-			expect((await host.view(space)).version).toBe(1);
-
-			// A process that was held up for longer than its lease has lost the row.
-			Object.assign(BUILDER, { leaseMs: 200, beatMs: 60_000 });
-			const slow = await host.ask("Again", space);
-			const first = await model.next(8000);
-			const next = await model.next(8000);
-			first.answer(JSON.stringify(onePageMore({ will: "From the first." })));
-			await Bun.sleep(100);
-			next.answer(JSON.stringify(onePageMore({ will: "From the second." })));
-			expect(
-				await host.settled(slow.turn.id, "open", "failed"),
-			).not.toMatchObject({ will: "From the first." });
+			await host.press("build", open.id);
+			// That one changes the row, and cannot reach the run in this process.
+			await settle(host.sql, { team, owner: OWNER }, open.id, {
+				state: "stopped",
+			});
 		} finally {
-			await beside.stop();
+			await free();
 		}
-	}, 60_000);
+		await Bun.sleep(300);
+		expect(((await host.turn(open.id)) as PlanTurn).state).toBe("stopped");
+		expect((await host.view(space)).version).toBe(1);
+	});
+
+	test("a run that was held up for longer than its lease has lost its row", async () => {
+		const space = await seeded();
+		Object.assign(BUILDER, { leaseMs: 300, beatMs: 60_000 });
+		const slow = await host.ask("Weight", space);
+		const first = await model.next(8000);
+		const next = await model.next(8000);
+		Object.assign(BUILDER, { leaseMs: real.leaseMs });
+		first.answer(JSON.stringify(onePageMore({ will: "From the first." })));
+		await Bun.sleep(100);
+		next.answer(JSON.stringify(onePageMore({ will: "From the second." })));
+		expect(await host.settled(slow.turn.id, "open", "failed")).toMatchObject({
+			state: "open",
+			will: "From the second.",
+		});
+	});
+
+	test("a run gives signs of life, and so keeps its row", async () => {
+		const space = await seeded();
+		Object.assign(BUILDER, { leaseMs: 400, beatMs: 50 });
+		const asked = await host.ask("Weight", space);
+		const call = await model.next();
+		expect(await model.quiet(1000)).toBe(true);
+		call.answer(JSON.stringify(onePageMore()));
+		await host.settled(asked.turn.id, "open");
+	});
 
 	test("a model that fails, is not there, or takes too long says so", async () => {
 		const space = await seeded();

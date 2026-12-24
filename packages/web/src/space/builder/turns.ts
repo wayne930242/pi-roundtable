@@ -50,10 +50,11 @@ export async function turnOf(
 	sql: Db,
 	scope: Scope,
 	id: string,
-	whole = false,
+	/** Nothing else changes the row until the transaction ends. */
+	lock = false,
 ): Promise<TurnRow | undefined> {
-	const [row]: TurnRow[] = await sql`SELECT ${columns(sql, whole)}
-		FROM web_space_turns WHERE ${here(sql, scope)} AND id = ${id}`;
+	const [row]: TurnRow[] = await sql`SELECT ${columns(sql, false)}
+		FROM web_space_turns WHERE ${here(sql, scope)} AND id = ${id} ${lock ? sql`FOR UPDATE` : sql``}`;
 	return row;
 }
 

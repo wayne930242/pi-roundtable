@@ -197,7 +197,7 @@ export class BuilderApi {
 			if (!before) {
 				if (act === "build" && open?.archivedAt)
 					throw new SpaceError("archived");
-				const row = await turnOf(tx, scope, id);
+				const row = await turnOf(tx, scope, id, true);
 				// Its Space was made in the meantime, or its question came.
 				if (row?.kind !== "plan" || row.space !== seen.space)
 					throw new SpaceError("changed");

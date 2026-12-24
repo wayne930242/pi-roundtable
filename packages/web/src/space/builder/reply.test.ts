@@ -15,10 +15,10 @@ const planOf = (read: Read) => {
 	if (read.is !== "plan") throw new Error("no plan");
 	return read.plan;
 };
-const wrongOf = (answer: unknown, base: SpaceDef | undefined = health) => {
+const wrongOf = (answer: unknown, base: SpaceDef | null = health) => {
 	const read = readReply(
 		typeof answer === "string" ? answer : JSON.stringify(answer),
-		base,
+		base ?? undefined,
 	);
 	expect(read.is).toBe("wrong");
 	return read.is === "wrong" ? read.wrong.join("\n") : "";
@@ -168,9 +168,9 @@ describe("an answer", () => {
 			],
 		] as [unknown, string][])
 			expect(wrongOf(answer)).toContain(said);
-		expect(
-			wrongOf(answerFor(health, { name: undefined }), undefined),
-		).toContain("`name`");
+		expect(wrongOf(answerFor(health, { name: undefined }), null)).toContain(
+			"`name`",
+		);
 	});
 
 	test("loses a remark that does not fit its place, and nothing else", () => {

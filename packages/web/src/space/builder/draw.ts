@@ -57,7 +57,8 @@ export function draw({
 		page,
 		state: sampleState(def, { sources: world.sources }),
 		schedule: (id) =>
-			world.schedules.find((one) => one.id === id)?.title ?? say("Schedule"),
+			world.schedules.find((one) => one.id === id)?.title ??
+			say("This schedule is gone."),
 		say,
 		draw(id, x, y, w) {
 			const el = page.els[id];
