@@ -4,6 +4,7 @@ import { recordingLogger } from "pi-roundtable/testing";
 import type { AssetBundle } from "./assets.ts";
 import { createAuthenticator } from "./auth/authenticator.ts";
 import { ConsoleServer, type ConsoleServerOptions } from "./console-server.ts";
+import { frameDocument } from "./space/frame/document.ts";
 import { ORIGIN } from "./testing/fixtures.ts";
 import { admit, admitAs, type RequestVerifier, refuse } from "./verifier.ts";
 import type { Identified, Visitor } from "./visitors.ts";
@@ -242,6 +243,79 @@ describe("ConsoleServer", () => {
 		expect(apiPaths).toEqual(["workspace/agents/raw"]);
 		for (const dest of ["document", "empty", "image", "script"])
 			expect(await framed("/console/", dest)).toBe(200);
+	});
+
+	/** The owner app of a host with Spaces, which answers whatever is asked with `answer`. */
+	const withSpaces = (
+		verifier: RequestVerifier,
+		answer: () => Response = () => new Response("the app's"),
+	) => {
+		const arrived: string[] = [];
+		const made = setup(verifier, undefined, undefined, {
+			app: {
+				spaces: { arrived: (number: string) => arrived.push(number) },
+				handle: async () => answer(),
+				websocket: {} as NonNullable<ConsoleServerOptions["app"]>["websocket"],
+			},
+		});
+		return { ...made, arrived };
+	};
+
+	test("a frame of the test of frames is counted before any login, and learns nothing", async () => {
+		let asked = 0;
+		const { server, arrived, recorder } = withSpaces(() => {
+			asked += 1;
+			return refuse("no assertion");
+		});
+		const test = crypto.randomUUID();
+		const number = crypto.randomUUID();
+		const path = `/console/api/spaces/frame-test/${test}/${number}/arrived`;
+		const told = async (path: string, init?: RequestInit) => {
+			const response = await get(server, path, init);
+			return [
+				response.status,
+				Object.fromEntries(response.headers),
+				await response.text(),
+			];
+		};
+		const nowhere = await told("/console/api/spaces/nowhere");
+		expect(asked).toBe(1);
+		const iframe = { headers: { "sec-fetch-dest": "iframe" } };
+		expect(await told(path, iframe)).toEqual(nowhere);
+		expect(await told(path)).toEqual(nowhere);
+		expect(arrived).toEqual([number, number]);
+		expect(asked).toBe(1);
+		for (const [other, method] of [
+			[path, "POST"],
+			[path, "HEAD"],
+			[`${path}/x`, "GET"],
+			[`${path}/`, "GET"],
+			[path.replace("/arrived", ""), "GET"],
+			[path.replace(number, "guarded"), "GET"],
+			[path.replace("frame-test", "x"), "GET"],
+		] as const)
+			expect((await get(server, other, { method })).status).toBe(404);
+		expect(arrived).toHaveLength(2);
+		expect(asked).toBe(8);
+		expect(JSON.stringify(recorder.lines)).not.toContain(number);
+
+		// A host without Spaces has no such place, and says of it what it says of any other.
+		const without = setup(() => refuse("no assertion")).server;
+		expect((await get(without, path)).status).toBe(403);
+	});
+
+	test("a custom part is served with its own headers, and with no other", async () => {
+		const { body, headers } = frameDocument({ html: "<p>1", css: "", js: "" });
+		const { server } = withSpaces(
+			() => admit(),
+			() => new Response(body, { headers }),
+		);
+		// The one place of a frame that the table of routes knows today; every other goes the same way.
+		const path = "/console/api/spaces/frame-test/x/y";
+		const iframe = { headers: { "sec-fetch-dest": "iframe" } };
+		const response = await get(server, path, iframe);
+		expect(await response.text()).toHaveLength(body.length);
+		expect(Object.fromEntries(response.headers)).toEqual(headers);
 	});
 
 	test("a request that changes data must come from the console's own origin", async () => {

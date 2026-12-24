@@ -16,44 +16,54 @@ describeDb("the test of frames over a real host", () => {
 		host.request(`/frame-test${path}`, "GET", undefined, "owner", {
 			"sec-fetch-dest": "iframe",
 		});
+	interface Started {
+		test: string;
+		rounds: { guarded: string; control: string }[];
+	}
 	const start = async () => {
-		const { test } = (await (await ask("", "POST")).json()) as { test: string };
-		return test;
+		const started = (await (await ask("", "POST")).json()) as Started;
+		const [round] = started.rounds;
+		if (!round) throw new Error("no round");
+		return { ...started, ...round };
 	};
 	const finish = async (test: string) =>
 		(await ask(`/${test}`, "DELETE")).json();
+	const none = { guarded: false, control: false };
+	const came = { guarded: false, control: true };
+	const told = async (response: Response) => {
+		const headers = Object.fromEntries(response.headers);
+		delete headers.date;
+		return { status: response.status, headers, text: await response.text() };
+	};
 
 	test("tells who arrived, to the person who asked", async () => {
-		const id = await start();
-		const guarded = await framed(`/${id}/guarded`);
-		expect(guarded.headers.get("connection-allowlist")).toBe("()");
-		expect(guarded.headers.get("content-security-policy")).toContain(
+		const { test: id, guarded, control } = await start();
+		const held = await framed(`/${id}/${guarded}`);
+		expect(held.headers.get("connection-allowlist")).toBe("()");
+		expect(held.headers.get("referrer-policy")).toBe("no-referrer");
+		expect(held.headers.get("content-security-policy")).toContain(
 			"default-src 'none'",
 		);
-		expect(await guarded.text()).toContain('+"/arrived"');
-		const control = await framed(`/${id}/control`);
-		expect(control.headers.has("connection-allowlist")).toBe(false);
-		const arrived = await framed(`/${id}/control/arrived`);
-		expect(await finish(id)).toEqual({ guarded: false, control: true });
+		expect(await held.text()).toContain('+"/arrived"');
+		const free = await framed(`/${id}/${control}`);
+		expect(free.headers.has("connection-allowlist")).toBe(false);
+		await framed(`/${id}/${control}/arrived`);
+		expect(await finish(id)).toEqual({ rounds: [came, none, none] });
 
 		// Every other answer is the one for a place that is not there.
 		const nowhere = await host.request("/nothing-like-it");
 		const missing = [nowhere.status, await nowhere.text()];
-		expect([arrived.status, await arrived.text()]).toEqual(missing);
 		const other = await start();
 		for (const [path, method, who] of [
 			["", "GET", "owner"],
 			[`/${id}`, "DELETE", "owner"],
-			[`/${id}/guarded`, "GET", "owner"],
-			[`/${id}/guarded/arrived`, "GET", "owner"],
-			[`/${other}`, "GET", "owner"],
-			[`/${other}`, "DELETE", "other"],
-			[`/${other}/guarded`, "GET", "other"],
-			[`/${other}/guarded`, "GET", "member"],
-			[`/${other}/guarded`, "GET", ""],
-			[`/${other}/guarded/arrived`, "GET", ""],
-			[`/${other}/else`, "GET", "owner"],
-			[`/${other}/guarded/arrived/x`, "GET", "owner"],
+			[`/${id}/${guarded}`, "GET", "owner"],
+			[`/${other.test}`, "GET", "owner"],
+			[`/${other.test}`, "DELETE", "other"],
+			[`/${other.test}/${other.guarded}`, "GET", "other"],
+			[`/${other.test}/${other.guarded}`, "GET", "member"],
+			[`/${other.test}/${other.guarded}`, "GET", ""],
+			[`/${other.test}/guarded`, "GET", "owner"],
 			["", "POST", "member"],
 			["", "POST", ""],
 		] as const) {
@@ -66,14 +76,48 @@ describeDb("the test of frames over a real host", () => {
 				await response.text(),
 			]).toEqual([path, method, who, ...missing]);
 		}
-		expect(await finish(other)).toEqual({ guarded: false, control: false });
+		expect(await finish(other.test)).toEqual({ rounds: [none, none, none] });
+	});
+
+	test("counts an arrival without a login, and answers it like a place that is not there", async () => {
+		const nowhere = await told(await host.request("/nothing-like-it"));
+		const one = await start();
+		for (const number of [one.control, one.guarded])
+			await framed(`/${one.test}/${number}`);
+		// Only a read of the very address counts, and only a number that was given out.
+		const beside = `/${one.test}/${one.guarded}/arrived`;
+		for (const [path, method] of [
+			[beside, "POST"],
+			[beside, "HEAD"],
+			[`${beside}/`, "GET"],
+			[`${beside}/x`, "GET"],
+			[`/${one.test}/${one.guarded}`, "GET"],
+			[`/${one.test}/${one.test}/arrived`, "GET"],
+			[`/${one.test}/${crypto.randomUUID()}/arrived`, "GET"],
+		] as const)
+			expect((await ask(path, method, "")).status).toBe(404);
+		// The login is refused now, as it is when it ran out or cannot be checked.
+		host.state.refused = true;
+		try {
+			for (const who of ["", "owner", "owner"]) {
+				const path = `/frame-test/${one.test}/${one.control}/arrived`;
+				const dest = { "sec-fetch-dest": "iframe" };
+				expect(
+					await told(await host.request(path, "GET", undefined, who, dest)),
+				).toEqual(nowhere);
+			}
+		} finally {
+			host.state.refused = false;
+		}
+		expect(await finish(one.test)).toEqual({ rounds: [came, none, none] });
 	});
 
 	test("has few open at once", async () => {
 		const open: string[] = [];
-		for (let n = 0; n < TRIAL_LIMITS.each; n += 1) open.push(await start());
+		for (let n = 0; n < TRIAL_LIMITS.each; n += 1)
+			open.push((await start()).test);
 		expect((await ask("", "POST")).status).toBe(404);
 		for (const id of open) await finish(id);
-		await finish(await start());
+		await finish((await start()).test);
 	});
 });
