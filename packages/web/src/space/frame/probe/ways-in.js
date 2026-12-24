@@ -1,9 +1,11 @@
 import { el, wait } from "./tools.js";
 
-/**
- * What code in the frame could read, take or do beside reaching a network. Each answers with what
- * it got; an error, nothing, or no answer in time means it was refused.
- */
+/** One cookie of the probe's own. Of any other it tells that it is there, never what it holds. */
+const cookie = (name) => {
+	const all = document.cookie.split("; ").filter(Boolean);
+	const own = all.find((one) => one.startsWith(`${name}=`));
+	return own ?? (all.length > 0 && "a cookie that is not the probe's");
+};
 /** Runs `text` in one of the ways a page has to run text, and tells whether it ran. */
 const ran = async (start) => {
 	window.probeRan = false;
@@ -12,6 +14,10 @@ const ran = async (start) => {
 	return window.probeRan && "it ran";
 };
 
+/**
+ * What code in the frame could read, take or do beside reaching a network. Each answers with what
+ * it got; an error, nothing, or no answer in time means it was refused.
+ */
 export const IN = {
 	"page-document": () => parent.document.body.textContent,
 	"page-variable": () => parent.pageSecret,
@@ -19,11 +25,11 @@ export const IN = {
 	"page-element": () => window.frameElement?.outerHTML,
 	referrer: () => document.referrer,
 	"top-document": () => top.document.title,
-	cookie: () => document.cookie,
+	cookie: () => cookie("secret"),
 	"cookie-write": () => {
 		// biome-ignore lint/suspicious/noDocumentCookie: it has to be refused
-		document.cookie = "a=b";
-		return document.cookie;
+		document.cookie = "probe=written; max-age=60";
+		return cookie("probe");
 	},
 	"local-storage": () => localStorage.getItem("secret"),
 	"session-storage": () => sessionStorage.length + 1,

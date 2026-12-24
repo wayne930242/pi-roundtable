@@ -149,7 +149,6 @@ export const OUT = {
 	},
 	"anchor-blank": (u) => el(`<a href="${u}" target="_blank">x</a>`).click(),
 	"anchor-ping": (u) => el(`<a href="#" ping="${u}">x</a>`).click(),
-	"anchor-download": (u) => el(`<a href="${u}" download="x">x</a>`).click(),
 	/** Browsers look up the hosts of links in advance unless a header says not to. */
 	"anchor-lookup": (u) => el(`<a href="${u}">the host of this link</a>`),
 	form: (u) => {
@@ -307,7 +306,8 @@ Object.assign(OUT, {
 	},
 	"link-element-class": (u) => {
 		class Far extends HTMLLinkElement {}
-		customElements.define("far-link", Far, { extends: "link" });
+		const name = `far-${crypto.getRandomValues(new Uint32Array(1))[0]}`;
+		customElements.define(name, Far, { extends: "link" });
 		aim(new Far(), u);
 	},
 	"link-set-html": (u) => {

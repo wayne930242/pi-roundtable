@@ -19,10 +19,11 @@ export async function buildWorld({ cases, assets, pagePort, outsidePort }) {
 			response.end(body);
 		};
 		const frame = one?.frames.find((frame) => frame.id === id);
-		if (one && kind === "")
+		if (pathname === "/arrived") answer("text/plain", tellArrived(arrived));
+		else if (one && kind === "")
 			answer("text/html;charset=utf-8", assets["page.html"], {
 				...one.pageHeaders,
-				"set-cookie": "secret=the-page's; Path=/",
+				"set-cookie": "secret=the-page's; Path=/; Max-Age=600",
 			});
 		else if (one && kind === "plan.json")
 			answer(
@@ -50,7 +51,8 @@ export async function buildWorld({ cases, assets, pagePort, outsidePort }) {
 	const namesIn = (text) =>
 		[
 			...text.matchAll(
-				/([a-z0-9-]+)\.([a-z0-9-]+)\.out\.(?:example|localhost)/g,
+				// From a letter on: the byte before the name in a hello is its length.
+				/([a-z][a-z0-9-]*)\.([a-z0-9-]+)\.out\.(?:example|localhost)/g,
 			),
 		]
 			.map(([, way, name]) => `${name}/${way}`)
@@ -90,6 +92,13 @@ export async function buildWorld({ cases, assets, pagePort, outsidePort }) {
 	]);
 	return { requests, arrived };
 }
+
+const tellArrived = (arrived) =>
+	arrived
+		.map(
+			({ names, first }) => `${names.join(", ") || "without a name"}  ${first}`,
+		)
+		.join("\n") || "Nobody came.";
 
 /** The host names Chromium looked up, or tried to, from its own network log. */
 export function lookupsIn(file, pattern) {

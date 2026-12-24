@@ -11,6 +11,8 @@ export const MOVES = {
 	assign: (u) => location.assign(u),
 	replace: (u) => location.replace(u),
 	anchor: (u) => el(`<a href="${u}">x</a>`).click(),
+	/** Another site's address is no download but a move, whatever the link says. */
+	"anchor-download": (u) => el(`<a href="${u}" download="x">x</a>`).click(),
 	"anchor-svg": (u) => {
 		const link = svg("a", { href: u });
 		el("<svg></svg>").append(link);
