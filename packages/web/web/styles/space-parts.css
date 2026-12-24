@@ -22,6 +22,29 @@
 	margin-bottom: 8px;
 }
 
+/* What stands in a section that is drawn later keeps the distances of a page. */
+.space-later {
+	min-width: 0;
+}
+
+.space-later > * + * {
+	margin-top: 14px;
+}
+
+.space-later:has(> h2) > * + * {
+	margin-top: 30px;
+}
+
+.space-later > h2 {
+	display: flex;
+	align-items: center;
+	min-height: 32px;
+}
+
+.space-later:has(> h2) > h2 + * {
+	margin-top: 8px;
+}
+
 .space-part-head h2,
 .space-later h2 {
 	flex: 1;
