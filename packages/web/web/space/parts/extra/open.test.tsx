@@ -108,7 +108,7 @@ test("a fold opens and closes at its heading, and tells which it is", async () =
 	expect(opened("shut")).toBe("true");
 	expect(body("shut")?.hidden).toBe(false);
 	expect(body("shut")?.textContent).toBe("two seats");
-	expect(fold("shut")?.closest("h2")).not.toBeNull();
+	expect(fold("shut")?.closest("h2")?.tagName).toBe("H2");
 	await f.page.click(fold("wide"));
 	expect(body("wide")?.hidden).toBe(true);
 });
@@ -124,7 +124,7 @@ test("an answer that arrives leaves tabs, folds, the sheet and the focus as they
 	await arrive();
 	expect(panel()?.textContent).toBe("second day");
 	expect(opened("shut")).toBe("true");
-	expect(sheet()).not.toBeNull();
+	expect(sheet() !== null).toBe(true);
 	expect(typed() === field).toBe(true);
 	expect(field?.value).toBe("half a na");
 	expect(document.activeElement === field).toBe(true);
@@ -190,7 +190,7 @@ test("words typed in the entry of a dialog outlast its closing and a reload, unt
 	await openSheet();
 	expect(typed()?.value).toBe("Botanical garden");
 	await f.start(f.server);
-	expect(sheet()).toBeNull();
+	expect(sheet() === null).toBe(true);
 	await openSheet();
 	expect(typed()?.value).toBe("Botanical garden");
 	await f.page.click(f.button("Save it", "dialog[open]"));

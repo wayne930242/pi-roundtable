@@ -43,19 +43,19 @@ for (const empty of [true, false])
 		await f.start(server);
 		for (const { id, name } of trip.pages) {
 			if (id !== "plan") await f.page.click(f.button(name));
-			expect(f.find("[data-broken]")).toBeNull();
+			expect(f.all("[data-broken]").length).toBe(0);
 			expect(f.text()).not.toContain("cannot be shown yet");
 			expect(f.text()).not.toMatch(/undefined|NaN|null|\$\{|\[object/);
 		}
 	});
 
 test("of every part there is, only the custom one has no drawing of its own here", async () => {
+	// Names, not elements: a failure that prints an element prints the whole page and never ends.
+	const later = () => f.all(".space-later").map((one) => one.dataset.part);
 	await f.start(spaceServer([{ def: reading }]));
-	expect(f.all(".space-later")).toEqual([]);
+	expect(later()).toEqual([]);
 	await f.page.click(f.button("More"));
-	expect(f.all(".space-later").map((one) => one.dataset.part)).toEqual([
-		"Custom",
-	]);
+	expect(later()).toEqual(["Custom"]);
 });
 
 test("a stack, a grid and a section hold their children in the order they are given", async () => {
@@ -128,7 +128,7 @@ test("a line for each row keeps its places, also where one of them is not shown"
 		"minmax(40%, 1fr) auto auto",
 	);
 	// Nothing filters it, so it has no count.
-	expect(f.in("lines", '[role="status"]')).toBeNull();
+	expect(f.in("lines", '[role="status"]') === null).toBe(true);
 });
 
 test("without any row a repeated part says so, and one that could not be read asks to try again", async () => {
@@ -207,7 +207,7 @@ test("a badge is its words in its tone, and nothing without words", async () => 
 	);
 	expect(f.words("good")).toBe("booked");
 	expect(f.in("good", "[data-tone]")?.dataset.tone).toBe("good");
-	expect(f.part("bare")?.childNodes).toHaveLength(0);
+	expect(f.part("bare")?.childNodes.length).toBe(0);
 });
 
 test("a notice has its title, its words and its tone, and a divider is a rule", async () => {
@@ -226,7 +226,7 @@ test("a notice has its title, its words and its tone, and a divider is a rule", 
 	expect(note?.querySelector("b")?.textContent).toBe("Book first");
 	expect(note?.textContent).toBe("Book firstTwo are open");
 	expect(f.words("bare")).toBe("Just this");
-	expect(f.in("line", "hr")).not.toBeNull();
+	expect(f.in("line", "hr") !== null).toBe(true);
 });
 
 test("what a definition says is shown as text, never as markup", async () => {
@@ -272,8 +272,8 @@ test("what a definition says is shown as text, never as markup", async () => {
 	);
 	await f.page.click(f.in("dialog", "button"));
 	await f.until(() => f.find("dialog[open]"), "the dialog");
-	expect(f.all("img")).toEqual([]);
-	expect(f.all("b").filter((one) => one.textContent === "bold")).toEqual([]);
+	expect(f.all("img").length).toBe(0);
+	expect(f.all("b").map((one) => one.textContent)).not.toContain("bold");
 	for (const el of ["section", "notice", "tabs", "fold", "dialog", "toggle"])
 		expect(f.words(el)).toContain(evil);
 });

@@ -205,7 +205,7 @@ test("many choices, or long ones, are a drop-down with its name", async () => {
 	const select = f.in<HTMLSelectElement>("many", "select");
 	expect(f.part("many")?.querySelector("label")?.htmlFor).toBe(select?.id);
 	expect(select?.textContent).toContain("four");
-	expect(f.in("long", "select")).not.toBeNull();
+	expect(f.in("long", "select") !== null).toBe(true);
 	await f.page.act(() => {
 		if (!select) throw new Error("no drop-down");
 		select.value = "three";
