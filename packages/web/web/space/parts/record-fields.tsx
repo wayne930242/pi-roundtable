@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import type { Field, Id, Kind } from "../../../src/space/types.ts";
 import {
 	Checkbox,
@@ -29,9 +29,21 @@ export function RecordFields(props: FieldsProps) {
 	const fields = liveFields(props.kind);
 	const numbers = fields.filter(({ type }) => type === "number");
 	const others = fields.filter(({ type }) => type !== "number");
+	const unit = pairUnit(props.kind, numbers);
+	const unitId = `${props.prefix}-unit`;
 	return (
 		<div className="space-fields">
-			{numbers.length ? (
+			{unit ? (
+				<div className="space-figures" data-pair="">
+					{numbers.map((field, index) => (
+						<Fragment key={field.id}>
+							{index ? <i aria-hidden="true">/</i> : null}
+							<OneField {...props} field={field} unitId={unitId} />
+						</Fragment>
+					))}
+					<span id={unitId}>{unit}</span>
+				</div>
+			) : numbers.length ? (
 				<div className="space-figures">
 					{numbers.map((field) => (
 						<OneField key={field.id} {...props} field={field} />
@@ -45,24 +57,42 @@ export function RecordFields(props: FieldsProps) {
 	);
 }
 
+/** The one unit of two numbers that are told as `{a}/{b}`, such as a blood pressure. */
+function pairUnit({ show }: Kind, numbers: readonly Field[]) {
+	const [a, b, more] = numbers;
+	if (!a || !b || more || a.as || b.as) return undefined;
+	if (!show.includes(`{${a.id}}/{${b.id}}`)) return undefined;
+	const units = new Set([a.unit, b.unit].filter((unit) => unit !== undefined));
+	return units.size === 1 ? [...units][0] : undefined;
+}
+
 function OneField({
 	field,
+	unitId,
 	prefix,
 	typed,
 	faults,
 	locked,
 	write,
-}: FieldsProps & { field: Field }) {
+}: FieldsProps & {
+	field: Field;
+	/** The element that tells its unit, when that stands apart from it. */
+	unitId?: string;
+}) {
 	const id = `${prefix}-${field.id}`;
 	const fault = faults[field.id];
 	const value = typed[field.id];
 	const words = typeof value === "string" ? value : "";
 	const told = {
 		"aria-invalid": fault !== undefined || undefined,
-		"aria-describedby": fault === undefined ? undefined : `${id}-note`,
+		"aria-describedby":
+			[unitId, fault === undefined ? undefined : `${id}-note`]
+				.filter(Boolean)
+				.join(" ") || undefined,
 	};
-	const unit =
-		field.unit ?? (field.as === "minutes" ? t("minutes") : undefined);
+	const unit = unitId
+		? undefined
+		: (field.unit ?? (field.as === "minutes" ? t("minutes") : undefined));
 	const name = field.optional
 		? t("{name}, optional", { name: field.name })
 		: field.name;
