@@ -326,6 +326,43 @@ test("a paragraph the person has rewritten stays, and all the knight had changed
 	expect(f.find(".note-earlier")).toBeNull();
 });
 
+test("a line that may stand already, or in no plain place, is offered beside the note, as is one written between two changes", async () => {
+	const lines = (rows: string) => rows.replaceAll("|", "\n");
+	const [tools, atlas] = ["# Tools|- Nails", "# Books|- Atlas"];
+	// The note, what is done with it by turns, the knight first, and what the card offers.
+	const cases: [string, string[], string][] = [
+		[
+			"- [ ] Milk|- [ ] Eggs|- [ ] Tea",
+			[
+				"- [ ] Milk|- [ ] Bread|- [ ] Tea",
+				"- [ ] Milk|- [ ] Bread|- [ ] Tea|- [ ] Eggs, 12",
+			],
+			"Eggs",
+		],
+		[
+			`# Food|- Milk|- Eggs|${tools}|${atlas}`,
+			[
+				`# Food|- Milk|${tools}|${atlas}`,
+				`${atlas}|${tools}|# Food|- Milk, two`,
+			],
+			"Eggs",
+		],
+		["A|B", ["A|B|K", "A|Mine|B|K", "A|B|K", "A|B|K, later"], "Mine"],
+	];
+	for (const [body, turns, offer] of cases) {
+		server = pocketServer([{ title: "Plan", body: lines(body) }]);
+		for (const [n, text] of turns.entries())
+			if (n % 2) server.change(uuid(1), { body: lines(text) });
+			else did(2 + n, "edit", uuid(1), { body: lines(text) }, { reply: 5 });
+		await boot();
+		await press("Undo");
+		expect((await f.shown(".note-earlier q")).textContent).toBe(offer);
+		expect(note()?.body).toBe(lines(turns.at(-1) ?? ""));
+		await leave();
+		localStorage.clear();
+	}
+});
+
 test("“Got it” folds the card here and, once the server says so, everywhere", async () => {
 	server = pocketServer([{ title: "Plan", body: "One" }]);
 	const act = did(2, "edit", uuid(1), { body: "Two" }, { reply: 5 });

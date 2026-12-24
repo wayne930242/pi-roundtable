@@ -234,3 +234,73 @@ test("a line the person took out stays out, also where the knight had moved and 
 		earlier: "Call the shop",
 	});
 });
+
+test("a line the knight put another in place of does not come back beside what the person made of it since", () => {
+	// Milk, eggs, bread and tea, and then "ten eggs".
+	const words = [
+		["Milk", "Eggs", "Bread", "Tea", "Eggs, 12"],
+		["牛奶", "雞蛋", "麵包", "茶葉", "雞蛋十顆"],
+	].map((all) => all.map((word) => `- [ ] ${word}`));
+	for (const [milk, eggs, bread, tea, more] of words) {
+		const after = `${milk}|${bread}|${tea}`;
+		const before = `${milk}|${eggs}|${tea}`;
+		expect(undo(before, after, `${after}|${more}`)).toEqual({ earlier: eggs });
+		expect(undo(before, after, `${after}|- [ ] Honey`)).toBe(
+			`${before}|- [ ] Honey`,
+		);
+	}
+});
+
+test("a line does not come back into another section where the person moved its own and wrote on it", () => {
+	const [food, tools, books] = ["# Food|- Milk", "# Tools|- Nails", "# Books"];
+	expect(
+		undo(
+			`${food}|- Eggs|${tools}|${books}|- Atlas`,
+			`${food}|${tools}|${books}|- Atlas`,
+			`${books}|- Atlas|${tools}|${food}, two`,
+		),
+	).toEqual({ earlier: "- Eggs" });
+	// The heading alone stands below, written on.
+	expect(
+		undo(
+			`${food}|${tools}|${books}`,
+			`${food}|# Tools|${books}`,
+			`${food}|${books}|# Tools, two`,
+		),
+	).toEqual({ earlier: "- Nails" });
+	// Written on where it stands it still tells the place, also with a line like it elsewhere.
+	expect(
+		undo(
+			`${food}|- Eggs|${tools}`,
+			`${food}|${tools}`,
+			`${food}, two|${tools}|- Milk jug`,
+		),
+	).toBe(`${food}, two|- Eggs|${tools}|- Milk jug`);
+});
+
+/** What is offered after some acts, each `[before, after]`. */
+const offered = (...acts: [string, string][]) =>
+	rowsBefore(
+		acts.map(([before, after]) => ({
+			before: lines(before),
+			after: lines(after),
+		})),
+	).replaceAll("\n", "|");
+
+test("what the person wrote between two of the knight's changes is offered where the second took it", () => {
+	const added: [string, string] = ["A|B", "A|B|K"];
+	expect(offered(added, ["A|Mine|B|K", "A|B|K"])).toBe("Mine");
+	expect(offered(added, ["A|Mine||Two|B|K", "A|K"])).toBe("Mine||Two|B");
+	expect(offered(added, ["Mine|A|B|K", "Yours|A|B|K"])).toBe("Mine");
+	// Written on, or moved: as it stood when the knight came to it.
+	expect(offered(added, ["A|B, later|K", "A|K"])).toBe("B, later");
+	expect(offered(added, ["B|A|K", "A|K"])).toBe("B");
+	expect(offered(["A|B", "A|b1"], ["A|b1, mine", "A|b2"])).toBe("B|b1, mine");
+	// Put back by the person, and taken out once more: it is one line.
+	expect(offered(["A|B|C", "A|C"], ["A|B|C", "A|C"])).toBe("B");
+	expect(offered(["A|B|C", "A|b1|C"], ["A|B|C", "A|C"])).toBe("B");
+	// What still stands is not offered, nor is a line of the knight's, moved or ticked.
+	expect(offered(added, ["A|Mine|B|K", "A|Mine|b1|K"])).toBe("B");
+	expect(offered(added, ["K|A|B", "A|B"])).toBe("");
+	expect(offered(["A", "A|- [ ] K"], ["Mine|- [x] K|A", "Mine|A"])).toBe("");
+});
