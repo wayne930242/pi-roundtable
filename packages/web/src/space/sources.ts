@@ -10,11 +10,15 @@ import type { Id, SpaceSource } from "./types.ts";
 /** How long a source has for its answer, and how long nobody else asks it meanwhile. */
 const READ_MS = 20_000;
 const LEASE_S = 30;
+/** A source that goes on after its time is asked again when it is done, or after so long at most. */
+const HOLD_MS = 120_000;
 /** An older copy is fetched again when its Space is opened, but not right after a try that failed. */
 const STALE_MS = 3_600_000;
 const AGAIN_S = 300;
-/** The newest days of a copy may still have been going on when it was made. */
+/** Today's number and those of the two days before may still change. */
 const OPEN_DAYS = 2;
+/** A day without a number is asked for again after this: that a day has none is nothing unusual. */
+const DAY_AGAIN_H = 24;
 
 /** One number of a source that can be kept. */
 interface DayNumber {
@@ -43,6 +47,8 @@ interface CopyRow {
  */
 export class SpaceSources {
 	readonly #stopped = new AbortController();
+	/** The last call of each source that has not ended, and until when the next one waits for it. */
+	readonly #going = new Map<Id, { ended: Promise<void>; until: number }>();
 	constructor(
 		private readonly host: Pick<
 			OwnerAppOptions,
@@ -52,6 +58,7 @@ export class SpaceSources {
 		/** An answer came, or none. */
 		private readonly told: (whose: Scope, source: Id) => void,
 		private readonly readMs = READ_MS,
+		private readonly holdMs = HOLD_MS,
 	) {}
 
 	/** How old the copy of each is. */
@@ -116,7 +123,8 @@ export class SpaceSources {
 
 	/**
 	 * Takes the right to ask a source, which nobody else has until this one is done. Undefined when
-	 * it is asked for this owner already, or need not be; `busy` when it is asked for another one.
+	 * it is asked for this owner already, or need not be; `busy` when it is asked for another one. It
+	 * lasts for the call and for the wait before it, where this process has one that has not ended.
 	 */
 	async lease(
 		tx: TransactionSQL,
@@ -132,11 +140,11 @@ export class SpaceSources {
 			AND until > clock_timestamp()`;
 		if (others.length) return "busy";
 		const lease = crypto.randomUUID() as string;
-		const [row]: { through: string | null; series: string[] | null }[] =
-			await tx`INSERT INTO web_space_sources AS known
+		const seconds = LEASE_S + this.#wait(id) / 1000;
+		const mine = await tx`INSERT INTO web_space_sources AS known
 				(team_id, owner_id, source, lease, until, asked_at)
 			VALUES (${team}, ${owner}, ${id}, ${lease},
-				clock_timestamp() + make_interval(secs => ${LEASE_S}), clock_timestamp())
+				clock_timestamp() + make_interval(secs => ${seconds}), clock_timestamp())
 			ON CONFLICT (team_id, owner_id, source) DO UPDATE
 				SET lease = excluded.lease, until = excluded.until, asked_at = excluded.asked_at
 				WHERE coalesce(known.until <= clock_timestamp(), true) ${
@@ -144,39 +152,56 @@ export class SpaceSources {
 						? tx``
 						: tx`AND known.asked_at <= clock_timestamp() - make_interval(secs => ${AGAIN_S})`
 				}
-			RETURNING through::text, series`;
-		if (!row) return undefined;
-		const newest: { series: string; day: string }[] =
-			await tx`SELECT series, max(day)::text AS day FROM web_space_series
-			WHERE team_id = ${team} AND owner_id = ${owner} AND source = ${id} GROUP BY series`;
-		const days = this.#days(source, row, newest);
-		return { id: lease, team, owner, source, ...days };
+			RETURNING 1`;
+		if (!mine.length) return undefined;
+		const to = dayOf(new Date().toISOString(), this.#zone);
+		const open = daysBefore(to, OPEN_DAYS);
+		const from =
+			(await this.#missing(tx, { team, owner }, source, open)) ?? open;
+		return { id: lease, team, owner, source, from, to };
 	}
 
 	/**
-	 * The days to ask for: those missing after the newest one of each series, and the last three
-	 * before them, which can still have changed. A series that had none so far is asked for from the
-	 * last answer on; all days a query can look back on, when one was never asked for.
+	 * The first day before `open` on which a series has no number and may have one by now: nobody has
+	 * asked for it in the last 24 hours. It goes back as far as a query can look.
 	 */
-	#days(
-		{ series }: SpaceSource,
-		known: { through: string | null; series: string[] | null },
-		newest: readonly { series: string; day: string }[],
-	): Pick<Lease, "from" | "to"> {
-		const to = dayOf(new Date().toISOString(), this.#zone);
-		const first = daysBefore(to, LIMITS.days - 1);
-		const { through } = known;
-		const ids = Object.keys(series);
-		if (through === null || !ids.every((id) => known.series?.includes(id)))
-			return { from: first, to };
-		const [oldest = to] = [
-			to,
-			...ids.map(
-				(id) => newest.find((one) => one.series === id)?.day ?? through,
-			),
-		].toSorted();
-		const from = daysBefore(oldest, OPEN_DAYS);
-		return { from: from > first ? from : first, to };
+	async #missing(
+		tx: TransactionSQL,
+		{ team, owner }: Scope,
+		{ id, series }: SpaceSource,
+		open: string,
+	): Promise<string | null> {
+		const back = LIMITS.days - 1 - OPEN_DAYS;
+		const [row]: { day: string | null }[] =
+			await tx`SELECT min(days.day)::text AS day
+			FROM (SELECT ${open}::text::date - n AS day FROM generate_series(1, ${back}::int) AS n) AS days
+			CROSS JOIN unnest(${tx.array(Object.keys(series), "TEXT")}) AS wanted (series)
+			WHERE NOT EXISTS (SELECT 1 FROM web_space_series AS known
+				WHERE known.team_id = ${team} AND known.owner_id = ${owner} AND known.source = ${id}
+				AND known.series = wanted.series AND known.day = days.day)
+			AND NOT EXISTS (SELECT 1 FROM web_space_source_asks AS asked
+				WHERE asked.team_id = ${team} AND asked.owner_id = ${owner} AND asked.source = ${id}
+				AND wanted.series = ANY (asked.series)
+				AND days.day BETWEEN asked.first_day AND asked.last_day
+				AND asked.at > clock_timestamp() - make_interval(hours => ${DAY_AGAIN_H}))`;
+		return row?.day ?? null;
+	}
+
+	/** How long the next call of a source waits at most for the end of the last one. */
+	#wait(source: Id): number {
+		const { until = 0 } = this.#going.get(source) ?? {};
+		return Math.max(0, until - Date.now());
+	}
+
+	/** Lets the last call of a source end first, one that heeds no signal as well. */
+	async #turn(source: Id): Promise<void> {
+		const going = this.#going.get(source);
+		if (!going) return;
+		const over = AbortSignal.any([
+			this.#stopped.signal,
+			AbortSignal.timeout(this.#wait(source)),
+		]);
+		await inTime(going.ended, over).catch(() => undefined);
 	}
 
 	/** Asks the source in the background, keeps what it answers and tells that it is over. */
@@ -188,21 +213,24 @@ export class SpaceSources {
 		const { source, owner, from, to } = lease;
 		const place = { source: source.id };
 		try {
+			await this.#turn(source.id);
 			const signal = AbortSignal.any([
 				this.#stopped.signal,
 				AbortSignal.timeout(this.readMs),
 			]);
-			const answer = await inTime(
-				() =>
-					source.read({
-						ownerId: owner,
-						series: Object.keys(source.series),
-						from,
-						to,
-						signal,
-					}),
-				signal,
+			signal.throwIfAborted();
+			// One that is no promise, or throws at once, is a refusal like any other.
+			const read = Promise.resolve().then(() =>
+				source.read({
+					ownerId: owner,
+					series: Object.keys(source.series),
+					from,
+					to,
+					signal,
+				}),
 			);
+			this.#follow(source.id, read);
+			const answer = await inTime(read, signal);
 			const { numbers, dropped } = numbersOf(answer, lease);
 			if (dropped)
 				this.host.logger.warn(
@@ -221,15 +249,34 @@ export class SpaceSources {
 		}
 	}
 
-	#keep({ id, team, owner, source, to }: Lease, numbers: DayNumber[]) {
+	#follow(source: Id, read: Promise<unknown>): void {
+		const ended = read.then(
+			() => undefined,
+			() => undefined,
+		);
+		const going = { ended, until: Date.now() + this.holdMs };
+		this.#going.set(source, going);
+		void ended.then(() => {
+			if (this.#going.get(source) === going) this.#going.delete(source);
+		});
+	}
+
+	#keep({ id, team, owner, source, from, to }: Lease, numbers: DayNumber[]) {
 		return this.host.database.begin(async (tx) => {
 			const mine = await tx`UPDATE web_space_sources
-				SET until = NULL, answered_at = clock_timestamp(), through = ${to}::text::date,
-					series = ${tx.array(Object.keys(source.series), "TEXT")}
+				SET until = NULL, answered_at = clock_timestamp()
 				WHERE team_id = ${team} AND owner_id = ${owner} AND source = ${source.id}
 				AND lease = ${id} RETURNING 1`;
 			// It took so long that another one asks by now.
-			if (!mine.length || !numbers.length) return;
+			if (!mine.length) return;
+			await tx`DELETE FROM web_space_source_asks
+				WHERE team_id = ${team} AND owner_id = ${owner} AND source = ${source.id}
+				AND at <= clock_timestamp() - make_interval(hours => ${DAY_AGAIN_H})`;
+			await tx`INSERT INTO web_space_source_asks
+				(team_id, owner_id, source, lease, first_day, last_day, series)
+				VALUES (${team}, ${owner}, ${source.id}, ${id}, ${from}::text::date, ${to}::text::date,
+					${tx.array(Object.keys(source.series), "TEXT")})`;
+			if (!numbers.length) return;
 			await tx`INSERT INTO web_space_series (team_id, owner_id, source, series, day, value)
 				SELECT ${team}, ${owner}, ${source.id}, series, day, value
 				FROM jsonb_to_recordset(${JSON.stringify(numbers)}::text::jsonb)
@@ -257,14 +304,13 @@ export class SpaceSources {
 	}
 }
 
-/** The answer, or a refusal once the time is over, whether the source heeds the signal or not. */
-function inTime<T>(read: () => Promise<T>, signal: AbortSignal): Promise<T> {
+/** What comes of it, or a refusal once the time is over, whether it heeds the signal or not. */
+function inTime<T>(read: Promise<T>, signal: AbortSignal): Promise<T> {
 	return new Promise((resolve, reject) => {
 		const over = () => reject(new Error("the source took too long"));
-		if (signal.aborted) return over();
+		if (signal.aborted) over();
 		signal.addEventListener("abort", over, { once: true });
-		Promise.resolve()
-			.then(read)
+		read
 			.then(resolve, reject)
 			.finally(() => signal.removeEventListener("abort", over));
 	});

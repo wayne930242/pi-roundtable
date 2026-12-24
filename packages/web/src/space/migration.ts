@@ -112,7 +112,6 @@ export const spaceActsMigration: Migration = {
 			lease uuid, until timestamptz, -- whoever asks it now, and how long that may take
 			asked_at timestamptz NOT NULL,
 			answered_at timestamptz,
-			through date, series text[], -- the last day it was asked for when it answered, and of which series
 			PRIMARY KEY (team_id, owner_id, source)
 		)`;
 		// Which days a source was asked for and answered, whether it had a number or not. Kept for a day.

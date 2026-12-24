@@ -281,7 +281,14 @@ export interface SourceInfo {
 /** Daily numbers the host reads elsewhere, such as from a watch. */
 export interface SpaceSource extends SourceInfo {
 	id: Id;
-	/** One number a day. Read-only; called for the owner alone, never with a page's words. */
+	/**
+	 * One number a day. Read-only; called for the owner alone, never with a page's words. A day that
+	 * has no number is left out, and is asked for again a day later.
+	 *
+	 * It must heed `signal`: when that is aborted, after 20 seconds or as the host stops, it ends its
+	 * own work and settles. Nobody waits for its answer any more, and until it settles the source is
+	 * not asked again, for two minutes at most.
+	 */
 	read(ask: {
 		ownerId: string;
 		series: Id[];
