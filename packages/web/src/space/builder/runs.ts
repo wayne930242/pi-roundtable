@@ -234,10 +234,13 @@ export class BuilderRuns {
 				made = live.space;
 			},
 		};
+		// One that was cut off begins at its first step again, whichever it had come to.
+		let { step: told } = row;
 		for (const step of STEPS) {
 			signal.throwIfAborted();
-			if (step !== row.step) {
+			if (step !== told) {
 				await turn.step(this.#sql, step);
+				told = step;
 				this.host.sync.talked(turn.scope.owner, row.space);
 			}
 			await take[step]();
