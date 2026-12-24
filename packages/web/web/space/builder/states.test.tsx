@@ -93,24 +93,33 @@ test("the pages that go and who else sees it stand on the drawing before he pres
 	expect(f.said()).not.toContain("can record here");
 });
 
-test("other pages and kinds of record that would change stand on the drawing before he presses; none says nothing", async () => {
-	await drawn({
-		also: { pages: ["Today", "Trend"], kinds: ["Blood pressure"] },
+test("the other pages that come or change, and the kinds of record that do, stand on the drawing before he presses; none says nothing", async () => {
+	const also = (change: object = {}) => ({
+		also: { pages: [], kinds: [], added: [], ...change },
 	});
-	expect(f.said()).toContain("These pages change too: Today and Trend");
-	expect(f.said()).toContain(
-		"What a record looks like changes too: Blood pressure",
+	const told = () =>
+		[...(f.find(".space-helper")?.querySelectorAll(".space-also") ?? [])].map(
+			(one) => one.textContent,
+		);
+	await drawn(
+		also({
+			pages: ["Today", "Trend"],
+			kinds: ["Blood pressure"],
+			added: ["Sleep"],
+		}),
 	);
+	expect(told()).toEqual([
+		"These pages come with it: Sleep",
+		"These pages change too: Today and Trend",
+		"What a record looks like changes too: Blood pressure",
+	]);
 	expect(buttons()).toContain("Build it like this");
-	b.draw({ also: { pages: [], kinds: ["Weight"] } });
+	b.draw(also({ kinds: ["Weight"] }));
 	await f.told();
-	expect(f.said()).not.toContain("These pages change too");
-	expect(f.said()).toContain("What a record looks like changes too: Weight");
-	b.draw({ also: { pages: [], kinds: [] } });
+	expect(told()).toEqual(["What a record looks like changes too: Weight"]);
+	b.draw(also());
 	await f.told();
-	expect(f.said()).not.toContain("change too");
-	expect(f.said()).not.toContain("changes too");
-	expect(f.find(".space-also")).toBeNull();
+	expect(told()).toEqual([]);
 });
 
 test("a question of the Helper takes the place of its thinking, and he answers it like any other words", async () => {
