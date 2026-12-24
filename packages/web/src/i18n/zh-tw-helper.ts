@@ -57,6 +57,7 @@ export const ZH_TW_HELPER: Readonly<Record<string, string>> = {
 	"Drawing of {space}, page {page}.": "「{space}」的「{page}」這一頁的設計圖。",
 	"This takes away: {pages}. What was recorded there stays.":
 		"會拿掉這些頁面：{pages}。記過的東西都還在。",
+	"These pages come with it: {pages}": "也會多這幾頁：{pages}",
 	"These pages change too: {pages}": "這些頁面也會變：{pages}",
 	"What a record looks like changes too: {kinds}": "紀錄的樣子也會變：{kinds}",
 	"{names} will see this page too": "{names}也看得到這一頁",

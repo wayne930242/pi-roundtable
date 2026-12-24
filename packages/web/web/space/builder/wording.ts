@@ -162,8 +162,11 @@ export const dropsText = (drops: readonly string[]): string =>
 	t("This takes away: {pages}. What was recorded there stays.", {
 		pages: listed(drops),
 	});
-/** What else would look or act differently, by name. */
+/** What else would come, look or act differently, by name. */
 export const alsoTexts = ({ also }: PlanAlso): string[] => [
+	...(also?.added.length
+		? [t("These pages come with it: {pages}", { pages: listed(also.added) })]
+		: []),
 	...(also?.pages.length
 		? [t("These pages change too: {pages}", { pages: listed(also.pages) })]
 		: []),
