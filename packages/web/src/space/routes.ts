@@ -47,6 +47,7 @@ import { type Pressing, SpaceRuns } from "./runs.ts";
 import { SpaceSchedules } from "./schedules.ts";
 import { SpaceSources } from "./sources.ts";
 import { SpaceSync } from "./sync.ts";
+import { spaceTools } from "./tools.ts";
 import type { Id, Query, QueryAnswer, SpaceDef } from "./types.ts";
 import { wordsOf } from "./words.ts";
 
@@ -84,6 +85,20 @@ export class SpaceApi {
 			named: options.sources,
 			presentation: host.presentation,
 		};
+	}
+
+	/** What knights work in the Spaces with. */
+	tools() {
+		const { host } = this;
+		const pages = `${host.origin}${host.mount}/${host.extras.routing === "path" ? "" : "#/"}space/`;
+		return spaceTools({
+			host,
+			definitions: this.#definitions,
+			telling: this.#telling,
+			sources: this.options.sources,
+			linkOf: (id) => pages + id,
+			changed: (owner, space) => this.sync.changed([owner], space),
+		});
 	}
 
 	stop(): void {

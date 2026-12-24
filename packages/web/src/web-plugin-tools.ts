@@ -9,11 +9,12 @@ export interface ToolSlots {
 
 export const toolSlots = (): ToolSlots => ({ webhooks: {} });
 
-/** The tools of a console that serves the rooms; the notebook's only where the app has one. */
+/** The tools of a console that serves the rooms; those of the notebook and the Spaces only where the app has them. */
 export const webTools = (
 	{ webhooks }: ToolSlots,
-	app: Pick<OwnerApp, "pocket"> | undefined,
+	app: Pick<OwnerApp, "pocket" | "spaces"> | undefined,
 ): ToolContribution[] => [
 	...webhookTools(webhooks),
 	...(app?.pocket?.tools() ?? []),
+	...(app?.spaces?.tools() ?? []),
 ];
