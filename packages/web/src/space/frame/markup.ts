@@ -31,6 +31,10 @@ const ADDRESSES = new Set([
 	"ping",
 ]);
 
+/** Harmless, so the frame lets a script make one; but whoever writes one waits for its `submit`. */
+const NO_FORM =
+	'A <form> never submits in a part, and no "submit" event comes. Use a <div>, and listen for the click of a <button>.';
+
 /**
  * Tells the Builder early what the frame would refuse. The frame's boot refuses the same tags in
  * the browser's own reading of the markup, which is the one that counts.
@@ -45,6 +49,7 @@ export function checkMarkup(html: string): CodeFault[] {
 				const tag = tagName.toLowerCase();
 				if (REFUSED_TAGS.includes(tag))
 					add("refused_tag", `<${tag}> is not available in a part.`);
+				else if (tag === "form") add("refused_tag", NO_FORM);
 				for (const [written, value] of attributes) {
 					const name = written.toLowerCase();
 					if (name.startsWith("on"))

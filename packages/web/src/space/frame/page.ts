@@ -6,6 +6,7 @@ export interface FrameElement {
 			options: { targetOrigin: string; transfer: MessagePort[] },
 		): void;
 	} | null;
+	getAttribute(name: string): string | null;
 	getBoundingClientRect(): { readonly top: number };
 	addEventListener(type: "load", listener: () => void): void;
 	removeEventListener(type: "load", listener: () => void): void;

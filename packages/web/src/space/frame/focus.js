@@ -2,6 +2,9 @@
  * A part takes the focus only while the person is in it: else words typed beside it would land
  * there. A header says the same, but only the newest browsers know it. `document.ts` puts this
  * text beside `boot.js`, which calls it before any of the part's own code.
+ *
+ * Answers with what tells whether the code itself is making an event just now: a press it makes on
+ * a label becomes one of the browser's own on the field, and no person made that one either.
  */
 // biome-ignore lint/correctness/noUnusedVariables: boot.js calls it, as text
 function guardFocus({ apply, describe, fix, getter, isElement }) {
@@ -50,10 +53,19 @@ function guardFocus({ apply, describe, fix, getter, isElement }) {
 			return false;
 		}
 	};
+	let making = 0;
+	const make = (method, target, args) => {
+		making += 1;
+		try {
+			return apply(method, target, args);
+		} finally {
+			making -= 1;
+		}
+	};
 	const { click } = HTMLElement.prototype;
 	fix(HTMLElement.prototype, "click", {
 		value() {
-			if (hasFocus() || !handsOn(this)) apply(click, this, []);
+			if (hasFocus() || !handsOn(this)) make(click, this, []);
 		},
 	});
 	const { dispatchEvent } = EventTarget.prototype;
@@ -61,7 +73,7 @@ function guardFocus({ apply, describe, fix, getter, isElement }) {
 		value(event) {
 			if (!hasFocus() && handsOn(this) && typeOf(event) === "click")
 				return true;
-			return apply(dispatchEvent, this, [event]);
+			return make(dispatchEvent, this, [event]);
 		},
 	});
 	for (const name of ["showPopover", "togglePopover"]) {
@@ -79,4 +91,5 @@ function guardFocus({ apply, describe, fix, getter, isElement }) {
 				},
 			});
 	}
+	return () => making > 0;
 }

@@ -23,7 +23,10 @@ import {
 import { type FramePass, isPass } from "./trial.ts";
 import { type Asked, type WriteOptions, writeDesk } from "./writes.ts";
 
-/** What the `<iframe>` of a part carries beside its `src` and `title`, and nothing else. */
+/**
+ * What the `<iframe>` of a part carries beside its `src` and `title`, and nothing else. `hostPart`
+ * throws where one of them is missing.
+ */
 export const FRAME_PROPS = {
 	sandbox: "allow-scripts",
 	/** Else the code reads the page's address as its `document.referrer`. */
@@ -93,14 +96,20 @@ export interface HostedPart {
 /**
  * The page's side of one custom part: the handshake, the checks and the clock, without a view.
  * Attach it before the frame loads. It trusts nothing the frame says beyond `readFromFrame`, and
- * throws without a pass of this page: then there is nothing to host.
+ * throws without a pass of this page, or when the `<iframe>` does not carry `FRAME_PROPS`: then
+ * there is nothing to host.
  */
 export function hostPart(options: HostedPartOptions): HostedPart {
 	const { frame, page } = options;
 	if (!isPass(options.pass))
 		throw new Error("no frame was shown to hold in this browser");
+	for (const [prop, value] of Object.entries(FRAME_PROPS)) {
+		const name = prop.toLowerCase();
+		if (frame.getAttribute(name) !== value)
+			throw new Error(`the <iframe> of a part needs ${name}="${value}"`);
+	}
 	const clock = options.clock ?? realClock;
-	const rate = rateLimit(FRAME_LIMITS.perSecond, clock.now);
+	const rate = rateLimit(FRAME_LIMITS, clock.now);
 	/** What the frame's boot signs with; the part's code never sees it. */
 	const secret = [...crypto.getRandomValues(new Uint8Array(18))]
 		.map((byte) => byte.toString(16).padStart(2, "0"))
@@ -230,11 +239,16 @@ export function hostPart(options: HostedPartOptions): HostedPart {
 
 	function onPort({ data, userActivation }: PortMessage): void {
 		if (state !== "live") return;
-		const read = rate.take() ? readFromFrame(data) : undefined;
+		const read = readFromFrame(data);
+		// A person can do no more than that: what the boot says of him is no flood, however quick he is.
+		const his = read.ok && isHis(read.message);
 		vouched = !!userActivation?.isActive;
-		if (read?.ok) onMessage(read.message);
-		else end(read ? "message" : "flood");
+		if (!his && !rate.take()) end("flood");
+		else if (read.ok) onMessage(read.message);
+		else end("message");
 	}
+	const isHis = (message: FromFrame) =>
+		message.t === "hand" && message.hand === secret;
 	function onMessage(message: FromFrame): void {
 		if (message.t === "height") onHeight(clampHeight(message.px));
 		else if (message.t === "keep") options.onKeep(message.text);
@@ -246,7 +260,7 @@ export function hostPart(options: HostedPartOptions): HostedPart {
 		// It can only fill the tab's history with it, and take the focus.
 		else if (message.t === "moved") end("moved");
 		else if (message.t !== "hand") void answer(message);
-		else if (message.hand === secret) hands.did(message.did);
+		else if (isHis(message)) hands.did(message.did);
 		else end("message");
 	}
 	function onHeight(px: number): void {

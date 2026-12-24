@@ -88,7 +88,7 @@ export function watchHands({
 	/** Whether he is in the part. */
 	let inside = false;
 	/** Set while a Tab is on its way, and it is not known where to. */
-	let tabbing: { cancel(): void } | undefined;
+	let tabbing: (() => void) | undefined;
 	let press: { at: number; moved: boolean; aimed: boolean } | undefined;
 	/** Set while it is not known who led the focus into the frame. */
 	let doubt: (() => void) | undefined;
@@ -111,27 +111,16 @@ export function watchHands({
 		inside = false;
 		touched = NEVER;
 		press = undefined;
-		tabbing?.cancel();
+		tabbing?.();
 		tabbing = undefined;
 	}
 	/** The next step of the focus may lead into the frame; soon it is known whether it did. */
 	function lead(): void {
-		tabbing?.cancel();
-		const timers = [
-			// A Tab on the page has done its work by now: in another part, it is that one's.
-			clock.after(0, () => {
-				if (!focused() && isFrame(page.document.activeElement)) away();
-			}),
-			clock.after(HAND_LIMITS.lateMs, () => {
-				tabbing = undefined;
-				if (focused()) inside = true;
-			}),
-		];
-		tabbing = {
-			cancel: () => {
-				for (const cancel of timers) cancel();
-			},
-		};
+		tabbing?.();
+		tabbing = clock.after(HAND_LIMITS.lateMs, () => {
+			tabbing = undefined;
+			if (focused()) inside = true;
+		});
 	}
 	const here: Standing = {
 		mark() {
@@ -147,8 +136,13 @@ export function watchHands({
 
 	const onKey = ({ key }: { readonly key: string }) => {
 		away();
-		if (key === "Tab") lead();
-		else if (!SILENT.includes(key)) typed = clock.now();
+		if (key === "Tab") {
+			lead();
+			// The browser has moved the focus by then: what stands in another part is not on its way here.
+			clock.after(0, () => {
+				if (!focused() && isFrame(page.document.activeElement)) away();
+			});
+		} else if (!SILENT.includes(key)) typed = clock.now();
 	};
 	/** Something on the page lost the focus. Where it went is known only later. */
 	const onLeave = ({ target }: { readonly target: unknown }) => {
@@ -213,12 +207,14 @@ export function watchHands({
 		asking(open) {
 			asked = open;
 			away();
+			// What he typed there was no word for the page.
+			typed = NEVER;
 			if (!open) lead();
 		},
 		stop() {
 			doubt?.();
 			doubt = undefined;
-			tabbing?.cancel();
+			tabbing?.();
 			tabbing = undefined;
 			standing.delete(here);
 			page.removeEventListener("keydown", onKey, true);

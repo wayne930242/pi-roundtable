@@ -160,16 +160,19 @@ test("a colour that could load something, or a name that is no token, does not g
 		).toThrow(/bad_shape/);
 });
 
-test("more than the limit within any second is too much, and a quiet second forgives", () => {
+test("so many may come at once, and so many a second after that", () => {
 	let at = 0;
-	const rate = rateLimit(3, () => at);
-	const take = (count: number) =>
-		Array.from({ length: count }, () => rate.take());
-	expect(take(3)).toEqual([true, true, true]);
-	at = 999;
-	expect(take(1)).toEqual([false]);
-	at = 1_999;
-	expect(take(4)).toEqual([true, true, true, false]);
+	const rate = rateLimit({ perSecond: 2, burst: 5 }, () => at);
+	const taken = (count: number) =>
+		Array.from({ length: count }, () => rate.take()).filter(Boolean).length;
+	expect(taken(7)).toBe(5);
+	at = 499;
+	expect(taken(1)).toBe(0);
+	at = 1_000;
+	expect(taken(7)).toBe(2);
+	// A long silence saves up no more than one burst.
+	at = 60_000;
+	expect(taken(7)).toBe(5);
 });
 
 test("the page keeps a height within its bounds", () => {

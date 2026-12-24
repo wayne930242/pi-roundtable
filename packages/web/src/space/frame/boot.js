@@ -219,7 +219,7 @@ function boot(part, { guardFocus, tellHands, countTurns }) {
 			)
 				throw new Error(`${name} could not be removed`);
 
-	guardFocus({ apply, describe, fix, getter, isElement });
+	const madeByCode = guardFocus({ apply, describe, fix, getter, isElement });
 	deleteProperty(window, "focus");
 
 	/** Tells the page that the address is another; there is somebody to tell once there is a port. */
@@ -249,7 +249,10 @@ function boot(part, { guardFocus, tellHands, countTurns }) {
 		window.addEventListener("hashchange", () => strayed(), true);
 		worked = (ms) => sendText(`{"t":"busy","ms":${ceil(ms)}}`);
 
-		const sign = tellHands({ apply, getter, isElement, nameOf, now }, sendText);
+		const sign = tellHands(
+			{ apply, getter, isElement, later, madeByCode, nameOf, now },
+			sendText,
+		);
 
 		let errors = 0;
 		/** The line of the code an error came through; the counter itself throws from up here. */

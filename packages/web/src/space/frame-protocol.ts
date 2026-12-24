@@ -86,7 +86,7 @@ export type HandAct = "down" | "late" | "up" | "key" | "click" | "tab";
 export const READY = '{"t":"ready"}';
 
 export const FRAME_LIMITS = {
-	/** What a frame may send: one message in UTF-8 bytes, and how many in any second. */
+	/** What a frame may send: one message in UTF-8 bytes, and how many a second in the long run. */
 	messageBytes: 64 * 1024,
 	perSecond: 20,
 	/** So many may come at once: those of some seconds in which the page did not get to read them. */
@@ -294,18 +294,24 @@ export class FrameMessageError extends Error {
 	}
 }
 
-/** Counts messages: `take()` is false once more than `limit` came within any second. */
+/**
+ * Counts messages: `take()` is false once more came than `perSecond` allows for in the long run and
+ * `burst` at once. The page counts them when it reads them, and may read those of a while together.
+ */
 export function rateLimit(
-	limit: number,
+	{ perSecond, burst }: { perSecond: number; burst: number },
 	now: () => number,
 ): { take(): boolean } {
-	const times: number[] = [];
+	let left = burst;
+	let last = now();
 	return {
 		take() {
 			const at = now();
-			while (times[0] !== undefined && at - times[0] >= 1_000) times.shift();
-			times.push(at);
-			return times.length <= limit;
+			left = Math.min(burst, left + ((at - last) / 1_000) * perSecond);
+			last = at;
+			if (left < 1) return false;
+			left -= 1;
+			return true;
 		},
 	};
 }
