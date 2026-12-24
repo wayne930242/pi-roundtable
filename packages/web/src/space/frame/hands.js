@@ -22,6 +22,7 @@ function tellHands(
 	const typeOf = getter(HTMLInputElement, "type");
 	const pointerOf = getter(PointerEvent, "pointerType");
 	const isEditable = getter(HTMLElement, "isContentEditable");
+	const NEVER = Number.NEGATIVE_INFINITY;
 	/** An event older than this waited for the code to pause, and says nothing of now. */
 	const FRESH_MS = 500;
 	/** The kinds of `<input>` that Space presses; in all others it is a letter. */
@@ -65,7 +66,7 @@ function tellHands(
 	};
 	const listen = (type, listener) =>
 		window.addEventListener(type, listener, true);
-	let lifted = Number.NEGATIVE_INFINITY;
+	let lifted = NEVER;
 	listen("pointerdown", (event) => did(event, "down", "late"));
 	listen("pointerup", (event) => {
 		if (event.isTrusted) lifted = now();
@@ -85,7 +86,7 @@ function tellHands(
 		}, 0);
 	};
 	let spaced = false;
-	let tabbed = Number.NEGATIVE_INFINITY;
+	let tabbed = NEVER;
 	listen("keydown", (event) => {
 		if (!event.isTrusted) return;
 		explains();
@@ -124,7 +125,7 @@ function tellHands(
 	listen("blur", (event) => {
 		if (apply(composedPath, event, [])[0] !== window) return;
 		if (now() - tabbed < FRESH_MS) did(event, "tab");
-		tabbed = Number.NEGATIVE_INFINITY;
+		tabbed = NEVER;
 	});
 	return (secret) => {
 		hand = secret;

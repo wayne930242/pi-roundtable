@@ -23,12 +23,12 @@ function countTurns({ apply, now, post }, loopMs, onStray, onBusy) {
 		onBusy(busy);
 		busy = 0;
 	};
-	const lane = new MessageChannel();
+	const { port1, port2 } = new MessageChannel();
 	let since = 0;
 	let last = 0;
 	let left = 1;
 	let step = 1;
-	lane.port1.onmessage = () => {
+	port1.onmessage = () => {
 		since = 0;
 	};
 	return () => {
@@ -46,7 +46,7 @@ function countTurns({ apply, now, post }, loopMs, onStray, onBusy) {
 		}
 		if (since === 0) {
 			since = at;
-			apply(post, lane.port2, [0]);
+			apply(post, port2, [0]);
 		}
 		// The clock is read often only while the turns are slow.
 		step = at - last < 1 && step < 128 ? step * 2 : 1;
