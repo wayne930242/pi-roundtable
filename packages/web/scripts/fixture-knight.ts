@@ -3,6 +3,7 @@ import {
 	POCKET_PROTOCOL,
 	type PocketNote,
 } from "../src/api-types.ts";
+import { builderAnswer, forBuilder } from "./fixture-builder.ts";
 
 // The knight beside a note, in the fixture: a model that answers at once with changes of its own,
 // so an invitation can be walked through with no login. It reads what a real one is given.
@@ -15,7 +16,7 @@ interface Question {
 	declined: { before: string; after: string }[];
 }
 
-const HAN = /\p{Script=Han}/u;
+export const HAN = /\p{Script=Han}/u;
 /** "First settle the time and whom to ask", and "Without a time and a person it is easily forgotten". */
 const SETTLE = "\u5148\u78ba\u8a8d\u6642\u9593\u548c\u8981\u627e\u7684\u4eba";
 const FORGOTTEN =
@@ -38,7 +39,7 @@ function idea(text: string): { after: string; reason: string } | undefined {
 			};
 }
 
-/** Takes the place of the host's model logins, for the notebook is the only one that asks here. */
+/** Takes the place of the host's model logins: here only the notebook and the Builder of the Spaces ask. */
 export async function knightPlugin() {
 	const { COMPLETIONS, definePlugin } = await import("pi-roundtable");
 	return definePlugin({
@@ -50,7 +51,9 @@ export async function knightPlugin() {
 				async complete({ text, signal }) {
 					await Bun.sleep(THINKS_MS);
 					signal.throwIfAborted();
-					const { paragraphs, declined }: Question = JSON.parse(text);
+					const asked: Question | object = JSON.parse(text);
+					if (forBuilder(asked)) return builderAnswer(asked);
+					const { paragraphs, declined } = asked as Question;
 					const suggestions = paragraphs
 						.toReversed()
 						.flatMap(({ at, text }) => {

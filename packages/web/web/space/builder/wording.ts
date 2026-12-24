@@ -6,6 +6,7 @@ import type {
 } from "../../../src/api-types.ts";
 import { LIMITS } from "../../../src/space/limits.ts";
 import { locale, translate as t } from "../../lib/messages.ts";
+import type { PlanAlso } from "./also.ts";
 import type { RefusedCode } from "./asks.ts";
 
 // What the Builder's states, steps and refusals say to the person. The server's own words are
@@ -161,6 +162,19 @@ export const dropsText = (drops: readonly string[]): string =>
 	t("This takes away: {pages}. What was recorded there stays.", {
 		pages: listed(drops),
 	});
+/** What else would look or act differently, by name. */
+export const alsoTexts = ({ also }: PlanAlso): string[] => [
+	...(also?.pages.length
+		? [t("These pages change too: {pages}", { pages: listed(also.pages) })]
+		: []),
+	...(also?.kinds.length
+		? [
+				t("What a record looks like changes too: {kinds}", {
+					kinds: listed(also.kinds),
+				}),
+			]
+		: []),
+];
 
 /** The drawing in words, for who does not see it. */
 export const drawingText = ({

@@ -7,6 +7,7 @@ import { useFollow } from "../space-context.ts";
 import { Drawing } from "./drawing.tsx";
 import type { Talk } from "./talk.ts";
 import {
+	alsoTexts,
 	dropsText,
 	faultText,
 	seenText,
@@ -99,6 +100,12 @@ export function PlanView({ book, talk, turn, onWords }: PlanProps) {
 					{dropsText(turn.drops)}
 				</p>
 			) : null}
+			{alsoTexts(turn).map((text) => (
+				<p key={text} className="space-also">
+					<Icon name="tool" size={16} />
+					{text}
+				</p>
+			))}
 			{turn.seenBy.people.length ? (
 				<p className="space-also">
 					<Icon name="people" size={16} />

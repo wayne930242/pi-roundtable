@@ -136,6 +136,11 @@ export class Talks implements TalkHost {
 
 	// ── What a talk tells ──
 
+	/** The next change is news again, also when it reads like the last one. */
+	began(): void {
+		this.news = "";
+		this.#emit();
+	}
 	told(talk: Talk): void {
 		if (talk.state === "ready") this.on = true;
 		else if (talk.state === "gone" && talk.space === null) this.on = false;
@@ -207,7 +212,7 @@ export class Talks implements TalkHost {
 		if (!live) return;
 		const over = this.#seen?.how === "over";
 		if (over) this.hide();
-		else if (this.open && this.open.at !== live.space)
+		else if (this.open?.talk.space === live.space)
 			this.open = { ...this.open, at: live.space };
 		const route = currentRoute();
 		if (route.pane !== "space" || route.key !== live.space)

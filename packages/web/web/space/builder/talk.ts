@@ -25,6 +25,8 @@ export interface TalkHost {
 	made(talk: Talk, plan: PlanTurn): void;
 	/** A plan is not at what it was at. */
 	turned(talk: Talk, turn: TalkTurn, was: PlanTurn): void;
+	/** He sends or presses something. */
+	began(): void;
 	/** It was read or written, or the server has no such talk for this person. */
 	told(talk: Talk): void;
 }
@@ -51,6 +53,9 @@ function beyond(text: string, sent: string): string {
 	const from = text.trimStart();
 	return from.startsWith(sent) ? from.slice(sent.length).trimStart() : text;
 }
+
+const joined = (...texts: string[]): string =>
+	texts.filter((one) => one.trim()).join("\n");
 
 let serial = 0;
 
@@ -87,6 +92,8 @@ export class Talk {
 	#composing = false;
 	/** Taken while a word was being composed: it leaves the box after that. */
 	#taken: string[] = [];
+	/** Words from elsewhere that join the box after that. */
+	#joining = "";
 	/** Presses nobody answered, by plan and act. */
 	readonly #lost = new Map<string, OnceInput>();
 	#reading: Promise<void> | undefined;
@@ -292,8 +299,10 @@ export class Talk {
 	/** While a word is being composed nothing that arrives touches the box. */
 	compose(on: boolean): void {
 		this.#composing = on;
-		if (on || !this.#taken.length) return;
-		const text = this.#taken.splice(0).reduce(beyond, this.text);
+		if (on || !(this.#taken.length || this.#joining)) return;
+		const left = this.#taken.splice(0).reduce(beyond, this.text);
+		const text = joined(left, this.#joining);
+		this.#joining = "";
 		this.#keep({ ...this.#kept, text });
 	}
 	/** Another page of this login sent these words, or let them go: a copy nobody touched here goes too. */
@@ -315,6 +324,7 @@ export class Talk {
 		if (this.sending || !this.text.trim()) return;
 		this.sending = true;
 		this.said = undefined;
+		this.host.began();
 		this.#emit();
 		const body = await this.#toSend();
 		const outcome =
@@ -416,8 +426,11 @@ export class Talk {
 		device.put(this.#name, undefined);
 		this.space = space;
 		const there = other?.text ?? this.#read().text ?? "";
-		const text = [this.text, there].filter((one) => one.trim()).join("\n");
-		this.#keep(this.#composing ? this.#kept : { ...this.#kept, text });
+		if (this.#composing) this.#joining = there;
+		this.#keep({
+			...this.#kept,
+			text: this.#composing ? this.text : joined(this.text, there),
+		});
 	}
 	#keep(kept: Kept): void {
 		const had = this.held;
@@ -438,6 +451,7 @@ export class Talk {
 		const body = this.#lost.get(key) ?? { requestId: newId() };
 		this.pressing = { plan, act };
 		this.note = undefined;
+		this.host.began();
 		this.#emit();
 		const outcome = await askOnce<PlanTurn>(
 			this.host.server,

@@ -89,6 +89,12 @@ aside.space-helper .space-helper-head {
 	color: var(--on-accent);
 }
 
+/* Every look has room for a finger here. */
+:is(.space-helper, .space-versions, .space-first, .space-head)
+button:not(.icon-button) {
+	min-height: var(--touch);
+}
+
 /* ── What was said ─────────────────────────────────────────────────────────────────────────────── */
 
 .space-log {
