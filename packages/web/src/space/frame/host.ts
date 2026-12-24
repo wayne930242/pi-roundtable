@@ -234,6 +234,8 @@ export function hostPart(options: HostedPartOptions): HostedPart {
 			options.onError?.(message.text, message.line);
 		else if (message.t === "escape") options.onEscape?.();
 		else if (message.t === "pong") onPong(message.n);
+		// It can only fill the tab's history with it, and take the focus.
+		else if (message.t === "moved") end("moved");
 		else if (message.t !== "hand") void answer(message, vouched);
 		else if (message.hand === secret) hands.did(message.did);
 		else end("message");

@@ -4,7 +4,8 @@
  * gets a turn. `document.ts` puts this text beside `boot.js`, which calls it before the code.
  */
 // biome-ignore lint/correctness/noUnusedVariables: boot.js calls it, as text
-function countTurns({ apply, now, post }, loopMs) {
+function countTurns({ apply, now, post }, loopMs, onStray) {
+	const home = location.href;
 	const lane = new MessageChannel();
 	let since = 0;
 	let last = 0;
@@ -14,6 +15,11 @@ function countTurns({ apply, now, post }, loopMs) {
 		since = 0;
 	};
 	return () => {
+		// Each `location.hash = …` is one more step of the tab's history: a loop ends at its second.
+		if (location.href !== home) {
+			onStray();
+			throw new Error("A part stays at its own address.");
+		}
 		left -= 1;
 		if (left > 0) return;
 		const at = now();

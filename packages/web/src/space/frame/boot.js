@@ -221,7 +221,9 @@ function boot(part, { guardFocus, tellHands, countTurns }) {
 	guardFocus({ apply, describe, fix, getter, isElement });
 	deleteProperty(window, "focus");
 
-	const tick = countTurns({ apply, now, post }, part.loopMs);
+	/** Tells the page that the address is another; there is somebody to tell once there is a port. */
+	let strayed = () => {};
+	const tick = countTurns({ apply, now, post }, part.loopMs, () => strayed());
 
 	return (code) => {
 		const listeners = { data: [], look: [] };
@@ -232,6 +234,12 @@ function boot(part, { guardFocus, tellHands, countTurns }) {
 			if (port) apply(post, port, [text, { includeUserActivation: true }]);
 		};
 		const send = (message) => sendText(stringify(message));
+
+		strayed = () => {
+			strayed = () => {};
+			sendText('{"t":"moved"}');
+		};
+		window.addEventListener("hashchange", () => strayed(), true);
 
 		const sign = tellHands({ apply, getter, isElement, nameOf, now }, sendText);
 
