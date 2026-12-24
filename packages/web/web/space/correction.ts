@@ -172,7 +172,7 @@ export class Correction {
 		this.#clear();
 		this.#keep(undefined);
 		if (record.gone) this.space.removed(record);
-		else if (again) this.space.done(t("It was saved, and only once."));
+		else if (again) this.space.done(t("It was saved after all."));
 		return true;
 	}
 

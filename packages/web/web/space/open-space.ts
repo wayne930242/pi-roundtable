@@ -392,7 +392,7 @@ export class OpenSpace {
 			let outcome = await this.send(ask);
 			if (outcome.is === "refused") this.say(refusalText(outcome));
 			else if (outcome.is === "lost")
-				outcome = await this.settle(ask, t("It was saved, and only once."));
+				outcome = await this.settle(ask, t("It was saved after all."));
 			if (outcome.is !== "saved") break;
 			tick.version = outcome.record.version;
 			// Reading takes a while as well, and he may press again during it.

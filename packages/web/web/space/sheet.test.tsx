@@ -195,7 +195,7 @@ test("closed while it saves, the outcome is told in a notice, and refused words 
 	go();
 	await f.until(() => f.text().includes("Not sure whether"), "the doubt");
 	await f.page.click(f.button("Ask again"));
-	await f.until(() => f.text().includes("only once"), "the answer");
+	await f.until(() => f.text().includes("saved after all"), "the answer");
 	expect(held().version).toBe(2);
 	expect(f.book.unsaved()).toBe(0);
 });

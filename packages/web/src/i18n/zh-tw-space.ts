@@ -77,6 +77,7 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"Ask again": "再問一次",
 	"Asking whether it was saved": "正在問有沒有存進去",
 	"It was saved, and only once.": "有存進去，只記了一筆",
+	"It was saved after all.": "有存進去",
 	"Not sure whether that went through.": "不確定有沒有做到。",
 	"Something you typed in a Space is not saved yet": "空間裡有寫了還沒存的字",
 	"It will be gone if you log out now.": "現在登出，這些字就沒有了。",
