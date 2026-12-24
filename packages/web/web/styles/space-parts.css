@@ -282,21 +282,25 @@
 	opacity: 0.4;
 }
 
+/* Points are smaller where they stand closer to each other than their size. */
 .space-dot {
+	--room: calc(100% / var(--n) - 2px);
 	position: absolute;
-	width: 6px;
-	height: 6px;
-	margin: 0 0 -3px -3px;
+	width: clamp(3px, var(--room), 6px);
+	aspect-ratio: 1;
 	border-radius: 50%;
 	background: var(--text);
+	transform: translate(-50%, 50%);
 }
 
 .space-dot[data-over] {
-	width: 12px;
-	height: 12px;
-	margin: 0 0 -6px -6px;
+	width: clamp(5px, var(--room), 12px);
 	background: var(--danger);
 	box-shadow: 0 0 0 2.5px var(--bg);
+}
+
+[data-close] > .space-area .space-dot[data-over] {
+	box-shadow: 0 0 0 1px var(--bg);
 }
 
 .space-cursor {

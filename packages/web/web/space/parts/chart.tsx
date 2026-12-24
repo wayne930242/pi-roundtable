@@ -1,11 +1,31 @@
 import { type CSSProperties, type PointerEvent, useState } from "react";
 import type { Kind, QueryAnswer } from "../../../src/space/types.ts";
 import { Segmented } from "../../components/segmented.tsx";
-import { plural, translate as t } from "../../lib/messages.ts";
+import { useConfig } from "../../lib/config.ts";
+import { today } from "../../lib/format.ts";
+import { locale, plural, translate as t } from "../../lib/messages.ts";
 import { useSpace } from "../space-context.ts";
 import { PartHead, time, unread } from "./bits.tsx";
-import { axisText, labelsOf, type Scale, scaleOf } from "./chart-scale.ts";
+import {
+	axisText,
+	type Days,
+	labelsOf,
+	type Scale,
+	scaleOf,
+	whenTold,
+} from "./chart-scale.ts";
 import type { PartView } from "./registry.tsx";
+
+const daysIn = (zone: string): Days => ({
+	zone,
+	today: today(zone),
+	todayName: t("Today"),
+	weekday: (day) =>
+		new Intl.DateTimeFormat(locale(), {
+			weekday: "short",
+			timeZone: "UTC",
+		}).format(new Date(`${day}T00:00:00Z`)),
+});
 
 const percent = (share: number) => `${(share * 100).toFixed(2)}%`;
 
@@ -17,15 +37,18 @@ export function ChartPart(props: PartView<"Chart">) {
 	const own = space.view?.def.queries[query];
 	const kind = space.view?.def.kinds.find((one) => one.id === own?.from);
 	const scale = answer && scaleOf({ form, goal, limit }, answer, kind);
-	const [looked, look] = useState<number>();
-	const count = scale?.points.length ?? 0;
-	const at = Math.min(looked ?? count - 1, count - 1);
+	const told = daysIn(useConfig().timeZone);
+	// The row he looks at, and not its place: another range has the same day elsewhere, or not at all.
+	const [looked, look] = useState<string>();
+	const points = scale?.points ?? [];
+	const found = points.findIndex(({ row }) => row.id === looked);
+	const at = found < 0 ? points.length - 1 : found;
 	const days = space.ranges.chosen(el) ?? own?.days;
 	return (
 		<>
 			<PartHead title={title}>
 				{answer && scale ? (
-					<Read answer={answer} scale={scale} at={at} />
+					<Read answer={answer} scale={scale} at={at} days={told} />
 				) : null}
 			</PartHead>
 			{ranges ? (
@@ -47,8 +70,11 @@ export function ChartPart(props: PartView<"Chart">) {
 					scale={scale}
 					kind={kind}
 					at={at}
-					looking={looked !== undefined}
-					look={look}
+					looking={found >= 0}
+					look={(index) =>
+						look(index === undefined ? undefined : points[index]?.row.id)
+					}
+					days={told}
 					waits={space.ranges.waits(el)}
 				/>
 			) : missing ? null : (
@@ -61,22 +87,32 @@ export function ChartPart(props: PartView<"Chart">) {
 	);
 }
 
+/** From so many points on, the ring around a marked one would cover its neighbours on a phone. */
+const CLOSE = 18;
+
 /** What the chart says at the day looked at: the newest unless he points at another. */
-function told({ unit }: QueryAnswer, { points }: Scale, at: number) {
+function told(
+	{ unit }: QueryAnswer,
+	{ points }: Scale,
+	at: number,
+	days: Days,
+) {
 	const point = points[at];
 	const value = point ? `${point.row.text}${unit ? ` ${unit}` : ""}` : "";
-	return { when: point?.row.when ?? "", value, point };
+	return { when: point ? whenTold(point.row, days) : "", value, point };
 }
 function Read({
 	answer,
 	scale,
 	at,
+	days,
 }: {
 	answer: QueryAnswer;
 	scale: Scale;
 	at: number;
+	days: Days;
 }) {
-	const { when, value } = told(answer, scale, at);
+	const { when, value } = told(answer, scale, at, days);
 	return (
 		<p className="space-read">
 			{when} <b>{value}</b>
@@ -92,14 +128,16 @@ interface PlotProps extends PartView<"Chart"> {
 	/** He points at a day, or has gone to one with the keys. */
 	looking: boolean;
 	look(at: number | undefined): void;
+	days: Days;
 	/** What he chose is still on its way. */
 	waits: boolean;
 }
 
 function Plot(props: PlotProps) {
-	const { title, form, answer, scale, goal, limit, at, looking, look } = props;
+	const { title, form, answer, scale, goal, limit, at, looking, look, days } =
+		props;
 	const { points } = scale;
-	const { when, value, point } = told(answer, scale, at);
+	const { when, value, point } = told(answer, scale, at, days);
 	const over = point?.over.some(Boolean);
 	const toPointer = (event: PointerEvent<HTMLElement>) => {
 		const box = event.currentTarget.getBoundingClientRect();
@@ -121,6 +159,8 @@ function Plot(props: PlotProps) {
 			<div
 				className="space-plot"
 				data-form={form}
+				data-close={points.length > CLOSE || undefined}
+				style={{ "--n": points.length } as CSSProperties}
 				data-swipe-ignore=""
 				aria-busy={props.waits || undefined}
 			>
@@ -178,7 +218,7 @@ function Plot(props: PlotProps) {
 				))}
 			</div>
 			<p className="space-days" data-each={points.length <= 7 || undefined}>
-				{labelsOf(points).map((label, index) => (
+				{labelsOf(points, days).map((label, index) => (
 					// biome-ignore lint/suspicious/noArrayIndexKey: two records can be of one day
 					<span key={index}>{label}</span>
 				))}
