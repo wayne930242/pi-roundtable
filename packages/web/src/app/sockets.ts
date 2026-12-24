@@ -7,6 +7,7 @@ import {
 } from "../api-types.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
 import type { PocketAccess } from "../pocket/access.ts";
+import type { SpaceAccess } from "../space/access.ts";
 import type { Viewer } from "../web-app.ts";
 import type { ApprovalStream } from "./approval-stream.ts";
 import { dropRoom, followsRoom, roomDelivery } from "./room-delivery.ts";
@@ -56,6 +57,8 @@ export interface AppSocket {
 	approvalEvents?: true;
 	/** A fresh check of this upgrade's login, only on pages that offered the notebook protocol. */
 	pocketAccess?: () => PocketAccess;
+	/** The same for Spaces, only on pages that offered their protocol. */
+	spaceAccess?: () => SpaceAccess;
 	/** Names this connection to its own page, which says by it what notes it has open. */
 	page?: string;
 	approvals?: ApprovalStream;

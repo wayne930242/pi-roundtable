@@ -186,6 +186,20 @@ export function pocketPath(rest: string) {
 	return parts?.[0] === "api" && parts[1] === "pocket";
 }
 
+export function spacesPath(rest: string) {
+	const parts = partsOf(rest);
+	return parts?.[0] === "api" && parts[1] === "spaces";
+}
+
+const SPACE_RULES = [
+	row(["GET"], "api/spaces", "O", true),
+	row(["GET"], "api/spaces/:id", "O", true),
+	row(["GET"], "api/spaces/:id/data", "O", true),
+	row(["POST"], "api/spaces/:id/records", "O", true),
+	row(["PATCH", "DELETE"], "api/spaces/:id/records/:record", "O", true),
+	row(["POST"], "api/spaces/:id/records/:record/restore", "O", true),
+];
+
 const POCKET_RULES = [
 	row(["GET"], "api/pocket", "O", true),
 	row(["GET"], "api/pocket/acts", "O", true),
@@ -203,7 +217,9 @@ const POCKET_RULES = [
 ];
 
 export interface Subject {
+	/** The request is for the notebook, or for Spaces, and the host has them. */
 	pocket?: boolean;
+	spaces?: boolean;
 	tier: Tier;
 	/** A required onboarding step stands undone. */
 	gated: boolean;
@@ -227,7 +243,12 @@ export function decide(
 	const parts = partsOf(rest);
 	if (!parts) return { allow: false, status: 404, reason: "undecodable path" };
 	if (!governed(parts)) return { allow: true };
-	const rules = subject.pocket && parts[1] === "pocket" ? POCKET_RULES : ROUTES;
+	const rules =
+		subject.pocket && parts[1] === "pocket"
+			? POCKET_RULES
+			: subject.spaces && parts[1] === "spaces"
+				? SPACE_RULES
+				: ROUTES;
 	const found = rules.filter((rule) => matches(rule.path, parts));
 	if (found.length === 0)
 		return { allow: false, status: 404, reason: "not in the table" };

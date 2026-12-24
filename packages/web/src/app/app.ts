@@ -14,6 +14,7 @@ import type { NoticesMount } from "../notices/mount.ts";
 import { PocketApi } from "../pocket/routes.ts";
 import type { PushApi } from "../push/api.ts";
 import { webPushChannel } from "../push/channel.ts";
+import { SpaceApi } from "../space/routes.ts";
 import type { OwnerAppOptions } from "./app-options.ts";
 import { appPush } from "./app-push.ts";
 import { sweepApp } from "./app-sweep.ts";
@@ -59,6 +60,7 @@ const SWEEP_EVERY_MS = 3_600_000;
 export class OwnerApp {
 	readonly surface: AppSurface;
 	readonly pocket?: PocketApi;
+	readonly spaces?: SpaceApi;
 	readonly websocket: WebSocketRoute<AppSocket>;
 	/** Reaches an owner through the app: a line in the home room, and a push to their devices. */
 	readonly directChannel: DirectChannelProvider;
@@ -242,6 +244,8 @@ export class OwnerApp {
 				options.completions,
 				sockets,
 			);
+		if (options.spaces && options.taskLedger)
+			this.spaces = new SpaceApi(options, options.spaces, sockets);
 		const sources = { rooms, threads, access: hostApp.access, sockets };
 		this.#host = hostApp;
 		route = new SocketRoute({
@@ -250,6 +254,7 @@ export class OwnerApp {
 			authenticator: options.authenticator,
 			...(options.taskLedger && { taskLedger: options.taskLedger }),
 			...(this.pocket && { pocket: this.pocket.sync }),
+			...(this.spaces && { spaces: this.spaces.sync }),
 			...(options.socketLifeMs === undefined
 				? {}
 				: { maxLifeMs: options.socketLifeMs }),
@@ -394,6 +399,8 @@ export class OwnerApp {
 		const parts = partsOf(rest);
 		if (this.pocket && parts?.[0] === "api" && parts[1] === "pocket")
 			return this.pocket.handle(request, parts.slice(2), admission);
+		if (this.spaces && parts?.[0] === "api" && parts[1] === "spaces")
+			return this.spaces.handle(request, parts.slice(2), admission);
 		if (parts?.[0] === "api" && parts[1] === "approvals")
 			return approvalRoute(this.#options, this.#desk, request, rest, admission);
 		const pushed = parts

@@ -232,6 +232,26 @@ describe("the authorization table", () => {
 				);
 	});
 
+	test("Spaces are their owner's, and there only on a host that has them", () => {
+		for (const [method, path] of [
+			["GET", "api/spaces"],
+			["GET", "api/spaces/x"],
+			["GET", "api/spaces/x/data"],
+			["POST", "api/spaces/x/records"],
+			["PATCH", "api/spaces/x/records/y"],
+			["DELETE", "api/spaces/x/records/y"],
+			["POST", "api/spaces/x/records/y/restore"],
+		] as const)
+			for (const [who, subject] of Object.entries(SUBJECTS)) {
+				expect(outcome(method, path, subject)).toBe(404);
+				expect({
+					path,
+					who,
+					got: outcome(method, path, { ...subject, spaces: true }),
+				}).toEqual({ path, who, got: HIDDEN[who] as Outcome });
+			}
+	});
+
 	test("a path that does not decode is not routed", () => {
 		expect(
 			outcome("GET", "api/rooms/%E0%A4%A", SUBJECTS.owner as Subject),

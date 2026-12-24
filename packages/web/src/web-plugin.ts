@@ -132,7 +132,7 @@ async function build(
 	created: (app: OwnerApp | undefined) => void,
 ) {
 	const { services, queue, logger, env } = context;
-	const { presentation, legacyNavigation } = settings;
+	const { presentation, legacyNavigation, spaces } = settings;
 	const pocket = pocketOptions(settings, services);
 	// What the other plugins register their rooms, pages and steps in: sealed when the web service starts.
 	const webApp = new WebAppRegistry(settings.surface);
@@ -247,7 +247,7 @@ async function build(
 		panes,
 		tierPanes,
 		...(access ? { access } : {}),
-		...(taskLedger && { taskGate: gate, legacyNavigation, ...pocket }),
+		...(taskLedger && { taskGate: gate, legacyNavigation, ...pocket, spaces }),
 		hosted,
 		sessionsDir: settings.sessionsDir,
 		...(team ? { team } : {}),
@@ -404,7 +404,7 @@ async function build(
 					...(workspace ? { workspace } : {}),
 					modes: services.get(MODES),
 					identity,
-					...(taskLedger && { taskLedger, ...pocket }),
+					...(taskLedger && { taskLedger, ...pocket, spaces }),
 					...(schedules && { schedules: services.get(SCHEDULES) }),
 					conversations: context.conversations,
 					changed,

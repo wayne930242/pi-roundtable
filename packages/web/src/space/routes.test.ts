@@ -91,7 +91,7 @@ describeDb("the routes of a Space", () => {
 	beforeAll(async () => {
 		host = await spaceHost();
 		const whose = { team: host.team, owner: OWNER };
-		space = await seeded([health], { name: "健康紀錄" });
+		space = await seeded([health], { name: "Health" });
 		await seedRecords(host.sql, { ...whose, space }, sampleRecords(health));
 		await seedSources(host.sql, whose, healthHost.sources ?? {});
 	}, 30_000);
@@ -104,12 +104,12 @@ describeDb("the routes of a Space", () => {
 		expect(archived).toBe(0);
 		const card = spaces.find(({ id }) => id === space);
 		expect(card).toMatchObject({
-			name: "健康紀錄",
+			name: "Health",
 			cloth: "pine",
 			by: null,
 			people: [],
 			archivedAt: null,
-			cover: { lead: { name: "昨晚睡了" }, list: null },
+			cover: { lead: { name: health.queries.sleep_last?.name }, list: null },
 		});
 		expect(card?.cover?.bars).toHaveLength(7);
 
@@ -208,7 +208,10 @@ describeDb("the routes of a Space", () => {
 
 	test("a record is changed, removed and put back, each once, and a stale version changes nothing", async () => {
 		const id = await seeded();
-		const { record } = await host.add(id, entry({ ...reading, note: "晨間" }));
+		const { record } = await host.add(
+			id,
+			entry({ ...reading, note: "At dawn" }),
+		);
 		const path = `/${id}/records/${record.id}`;
 		const put = async (
 			method: string,
@@ -217,7 +220,7 @@ describeDb("the routes of a Space", () => {
 		): Promise<RecordSaved> => {
 			const response = await host.request(at, method, body);
 			expect(response.status).toBe(200);
-			return response.json();
+			return (await response.json()) as RecordSaved;
 		};
 		const change = {
 			requestId: uuid(),

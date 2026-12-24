@@ -23,7 +23,7 @@ import { Client, ORIGIN, ofType, rest } from "./e-host.ts";
 /** The example's watch. Nothing in this slice asks it. */
 export const watch: SpaceSource = {
 	id: "watch",
-	name: "手錶",
+	name: healthHost.sources?.watch?.name ?? "Watch",
 	series: healthHost.sources?.watch?.series ?? {},
 	read: async () => ({}),
 };

@@ -3,6 +3,7 @@ import {
 	APP_PROTOCOL,
 	APPROVAL_PROTOCOL,
 	POCKET_PROTOCOL,
+	SPACE_PROTOCOL,
 } from "../api-types.ts";
 import type { SocketRouteOptions } from "./socket-options.ts";
 import type { AppSocket } from "./sockets.ts";
@@ -46,6 +47,10 @@ export async function acceptSocket(
 				offered.includes(POCKET_PROTOCOL) && {
 					pocketAccess: options.pocket.login(request, admission),
 					page: crypto.randomUUID(),
+				}),
+			...(options.spaces &&
+				offered.includes(SPACE_PROTOCOL) && {
+					spaceAccess: options.spaces.login(request, admission),
 				}),
 			...(options.desk.managed &&
 				offered.includes(APPROVAL_PROTOCOL) && {

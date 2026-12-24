@@ -9,6 +9,7 @@ import { APP_CLOSE_EXPIRED, APP_CLOSE_FORBIDDEN } from "../api-types.ts";
 import type { Authenticator } from "../auth/authenticator.ts";
 import type { Gate } from "../gate.ts";
 import type { PocketSync } from "../pocket/sync.ts";
+import type { SpaceSync } from "../space/sync.ts";
 import type { Viewer, WebAppRegistry } from "../web-app.ts";
 import type { BlockAnswering } from "./block-answering.ts";
 import { sameRoles } from "./card-viewer.ts";
@@ -37,6 +38,7 @@ export interface SocketRouteOptions {
 	authenticator: Pick<Authenticator, "authenticate" | "recheck">;
 	taskLedger?: TaskLedger;
 	pocket?: Pick<PocketSync, "login">;
+	spaces?: Pick<SpaceSync, "login">;
 	sockets: Sockets;
 	surface: AppSurface;
 	desk: OwnerDesk;

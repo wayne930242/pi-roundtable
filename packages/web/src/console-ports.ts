@@ -43,6 +43,8 @@ export interface ConsolePorts {
 	taskGate?: Pick<Gate, "required">;
 	legacyNavigation?: boolean;
 	pocket?: true;
+	/** Present where the host has Spaces. */
+	spaces?: object;
 	/**
 	 * The pages and kinds of room the host registered, as far as this visitor may see them. The
 	 * config carries them whatever the admission, but only when there are any, so a host that

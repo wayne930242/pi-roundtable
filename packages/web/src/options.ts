@@ -10,6 +10,7 @@ import {
 	checkUploadMax,
 	checkUploads,
 } from "./options-push.ts";
+import { checkSpaces } from "./options-spaces.ts";
 import {
 	DEFAULT_CARD_GRACE_SECONDS,
 	DEFAULT_RELAY_NOTE,
@@ -210,6 +211,7 @@ export function resolveOptions(options: WebConsoleOptions): ResolvedOptions {
 		fail("appearance.legacyNavigation must be a boolean");
 	if (typeof openCoordinator !== "boolean")
 		fail("appearance.openCoordinator must be a boolean");
+	const spaces = checkSpaces(options.spaces);
 	const home = options.appearance?.home ?? "rooms";
 	if (home !== "rooms" && home !== "chats")
 		fail("appearance.home must be rooms or chats");
@@ -260,6 +262,7 @@ export function resolveOptions(options: WebConsoleOptions): ResolvedOptions {
 		...(pocket &&
 			openCoordinator &&
 			!legacyNavigation && { pocket: true as const }),
+		...(spaces && openCoordinator && !legacyNavigation && { spaces }),
 		relayNotes: options.relayNotes ?? [DEFAULT_RELAY_NOTE],
 		exclude: options.exclude,
 		assetDir: options.assetDir,

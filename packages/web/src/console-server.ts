@@ -7,7 +7,7 @@ import type {
 	Unauthenticated,
 } from "./auth/authenticator.ts";
 import { allowedNext, nextOfPath } from "./auth/next.ts";
-import { type Decision, decide, pocketPath } from "./authz.ts";
+import { type Decision, decide, pocketPath, spacesPath } from "./authz.ts";
 import type { ConsoleApi } from "./console-api.ts";
 import { DiagramService } from "./diagram-route.ts";
 import { type ConsolePresentation, message } from "./features.ts";
@@ -61,6 +61,7 @@ export interface ConsoleServerOptions {
 	 */
 	app?: {
 		readonly pocket?: object;
+		readonly spaces?: object;
 		handle(
 			request: Request,
 			rest: string,
@@ -195,9 +196,11 @@ export class ConsoleServer {
 		const open = await this.#options.authenticator.open?.(request, rest);
 		if (open) return open;
 		const pocket = !!this.#options.app?.pocket && pocketPath(rest);
+		const spaces = !!this.#options.app?.spaces && spacesPath(rest);
+		const hidden = pocket || spaces;
 		const admission = await this.#options.authenticator.authenticate(request);
 		if ("refusal" in admission)
-			return pocket ? hiddenPocket() : this.#refused(request, rest, admission);
+			return hidden ? hiddenPocket() : this.#refused(request, rest, admission);
 		if (path === this.#options.mount)
 			return new Response(null, {
 				status: 302,
@@ -205,11 +208,12 @@ export class ConsoleServer {
 			});
 		const decision = decide(request.method, rest, {
 			pocket,
+			spaces,
 			tier: admission.visitor.tier,
 			gated: await this.#gated(admission.visitor),
 		});
 		if (!decision.allow)
-			return pocket ? hiddenPocket() : this.#denied(decision);
+			return hidden ? hiddenPocket() : this.#denied(decision);
 		if (rest === "api/events" && request.method === "GET")
 			return this.#events();
 		if (rest === "api/diagram")

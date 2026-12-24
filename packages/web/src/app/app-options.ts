@@ -120,6 +120,8 @@ export interface OwnerAppOptions {
 	/** Only when the coordinator entry and the task ledger are both enabled. */
 	taskLedger?: TaskLedger;
 	pocket?: true;
+	/** Present where the host has Spaces: what it lets them read. */
+	spaces?: ResolvedOptions["spaces"];
 	/** The one-off model call an invited knight reads a note with; present with `pocket`. */
 	completions?: Completions;
 	conversations: ConversationPort;

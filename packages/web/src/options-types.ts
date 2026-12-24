@@ -9,6 +9,7 @@ import type { WorkspaceRoot } from "./app/workspace-files.ts";
 import type { ConsoleFeatures, ConsolePresentation } from "./features.ts";
 import type { PageLook } from "./page-colors.ts";
 import type { QuietWindow } from "./push/quiet-hours.ts";
+import type { SpaceSource } from "./space/types.ts";
 import type { RequestVerifier } from "./verifier.ts";
 /**
  * The note pi-roundtable-mcp puts before a relayed message by default. A conversation opened over
@@ -152,6 +153,11 @@ export interface TierPanes {
 	/** Default: the member's list. */
 	admin?: readonly PaneName[];
 	member: readonly PaneName[];
+}
+
+export interface SpaceOptions {
+	/** Daily numbers a Space may show, such as those of a watch. */
+	sources?: readonly SpaceSource[];
 }
 
 export interface WebConsoleOptions {
@@ -360,6 +366,11 @@ export interface WebConsoleOptions {
 		/** On an enabled task workspace, show the old home list with a link to the board. */
 		legacyNavigation?: boolean;
 	};
+	/**
+	 * Give each owner Spaces: small tools of their own, made of parts, whose records the host keeps.
+	 * Needs what `appearance.pocket` needs. Leave it out for a host without them.
+	 */
+	spaces?: SpaceOptions;
 	/** Text a relayed message begins with, taken off the owner's words; default the remote MCP note. */
 	relayNotes?: readonly string[];
 	/**
@@ -431,6 +442,7 @@ export interface ResolvedOptions {
 	home: "rooms" | "chats";
 	openCoordinator: boolean;
 	pocket?: true;
+	spaces?: { sources: Readonly<Record<string, SpaceSource>> };
 	legacyNavigation: boolean;
 	relayNotes: readonly string[];
 	exclude:
