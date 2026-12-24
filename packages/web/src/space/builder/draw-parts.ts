@@ -1,3 +1,4 @@
+import { LIMITS } from "../limits.ts";
 import type { El, PartType } from "../types.ts";
 import { chart, entry, table } from "./draw-data.ts";
 import {
@@ -8,6 +9,7 @@ import {
 	down,
 	field,
 	held,
+	inside,
 	type Pen,
 	paragraph,
 	pills,
@@ -18,6 +20,7 @@ import {
 	usual,
 	wordsOf,
 } from "./draw-kit.ts";
+import { namesIn } from "./reply.ts";
 import { line, path, rect, text } from "./svg.ts";
 import { cut, widthOf } from "./widths.ts";
 
@@ -116,7 +119,7 @@ export const DRAW: { readonly [T in PartType]: Draw<T> } = {
 				el.props.dir === "across"
 					? across(
 							el.children ?? [],
-							Math.min(el.children?.length ?? 1, 4),
+							Math.min(Math.max(pen.here(el.children ?? []).length, 1), 4),
 							pen,
 							x,
 							y,
@@ -146,14 +149,11 @@ export const DRAW: { readonly [T in PartType]: Draw<T> } = {
 		),
 	Tabs(el, pen, x, y, w) {
 		const names = pills(el.props.names, x, y, w);
-		const body = down(
-			(el.children ?? []).slice(0, 1),
-			pen,
-			x,
-			y + names.h + 4,
-			w,
-		);
-		return { svg: names.svg + body.svg, h: names.h + 4 + body.h };
+		const [first, ...later] = el.children ?? [];
+		const body = down(first ? [first] : [], pen, x, y + names.h + 4, w);
+		const h = names.h + 4 + body.h;
+		const rest = pen.aged(later, inside(later, pen, x, y + h + 4, w));
+		return { svg: names.svg + body.svg + rest.svg, h: h + 4 + rest.h };
 	},
 	Fold(el, pen, x, y, w) {
 		const { title, open } = el.props;
@@ -174,18 +174,23 @@ export const DRAW: { readonly [T in PartType]: Draw<T> } = {
 				"lead",
 			) +
 			line(x, y + 21, x + w, y + 21, "hair");
-		if (!open) return { svg: head, h: 22 };
+		if (!open) {
+			const rest = inside(el.children ?? [], pen, x + 3, y + 23, w - 3);
+			return { svg: head + rest.svg, h: 23 + rest.h };
+		}
 		const body = down(el.children ?? [], pen, x, y + 28, w);
 		return { svg: head + body.svg, h: 28 + body.h };
 	},
-	Dialog({ props }, _pen, x, y) {
+	Dialog({ props, children = [] }, pen, x, y, w) {
+		const rest = inside(children, pen, x, y + 24, w);
 		const words = cut(props.label, 12);
 		const wide = widthOf(words) * SIZE + 16;
 		return {
 			svg:
 				rect(x, y, wide, 22, "field", 7) +
-				text(x + wide / 2, y + 15, words, "", "middle"),
-			h: 23,
+				text(x + wide / 2, y + 15, words, "", "middle") +
+				rest.svg,
+			h: 24 + rest.h,
 		};
 	},
 	Divider: (_el, _pen, x, y, w) => ({
@@ -249,10 +254,10 @@ export const DRAW: { readonly [T in PartType]: Draw<T> } = {
 	}),
 };
 
-/** What a part is called on its page, for those who hear the drawing; none for what only arranges. */
+/** What a part is called, by its title or else by its words or what it reads; none for what only arranges. */
 export function titleOf(
-	{ props }: El,
-	{ state, schedule }: Pen,
+	{ type, props, children }: El,
+	{ state, schedule }: Pick<Pen, "state" | "schedule">,
 ): string | undefined {
 	for (const key of ["title", "label", "about"])
 		if (typeof props[key] === "string") return props[key];
@@ -260,5 +265,9 @@ export function titleOf(
 	const [first] = Array.isArray(props.queries) ? props.queries : [];
 	for (const query of [props.lead, props.query, first])
 		if (typeof query === "string") return state.data[query]?.name ?? query;
-	return undefined;
+	if (children || type === "Divider") return undefined;
+	const words = wordsOf(props.text);
+	if (/[\p{L}\p{N}]/u.test(words)) return cut(words, LIMITS.name);
+	const bound = [...namesIn(props)].find((id) => Object.hasOwn(state.data, id));
+	return bound === undefined ? "\u2026" : state.data[bound]?.name;
 }

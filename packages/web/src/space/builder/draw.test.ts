@@ -240,8 +240,12 @@ describe("the drawing", () => {
 		for (const seen of ["MINE", "MANY", "OPEN", "FIRST", "FOLD", "INSIDE"])
 			expect(words).toContain(seen);
 		expect(words.filter((one) => one === "LONG")).toHaveLength(3);
+		const drawnParts = words.slice(
+			0,
+			words.findIndex((one) => one.startsWith("Not always")),
+		);
 		for (const hidden of ["GHOST", "NONE", "UNSET", "SECRET", "NEVER"])
-			expect(words).not.toContain(hidden);
+			expect(drawnParts).not.toContain(hidden);
 		const said = words.join(" ");
 		expect(said).toContain("Also inside: FORM, EVERY RUN");
 		expect(said).toContain("Also inside: SECOND, THIRD");

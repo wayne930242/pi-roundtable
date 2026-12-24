@@ -47,6 +47,10 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"{done} of {count}": "{done}/{count}",
 	"This knight is gone.": "這位騎士不在了",
 	"This schedule is gone.": "這個排程不在了",
+	// The drawing of the Builder
+	"Also inside: {parts}": "裡面還有：{parts}",
+	"Not always there: {parts}": "不一定會出現：{parts}",
+	"{first}, {next}": "{first}、{next}",
 	"{title} runs on time": "{title}照時間跑",
 	"Next run": "下次",
 	"Paused. It does not run by itself.": "停著，不會自己跑。",

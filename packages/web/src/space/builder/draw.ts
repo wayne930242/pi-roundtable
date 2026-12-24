@@ -1,9 +1,10 @@
 import type { PlanDrawing } from "../api-types.ts";
-import { placed } from "../parts.ts";
 import { sampleState } from "../sample.ts";
 import type { El, Id, Page, SpaceDef } from "../types.ts";
 import { freshOn } from "./changes.ts";
+import { MOST_NAMES, paragraph } from "./draw-kit.ts";
 import { DRAW, type Drawn, type Pen, titleOf } from "./draw-parts.ts";
+import { idsIn, isFolded, isSeen, seenOn } from "./draw-seen.ts";
 import type { Note } from "./reply.ts";
 import { rect, text } from "./svg.ts";
 import { cut, widthOf } from "./widths.ts";
@@ -52,10 +53,27 @@ export function draw({
 	const fresh = freshOn(page, def, base);
 	const inked = new Set(fresh.length ? fresh : Object.keys(page.els));
 	const at = new Map<Id, { y: number; h: number }>();
+	const state = sampleState(def, { sources: world.sources });
+	const seen = seenOn(page, state);
+	const titles = (ids: readonly Id[]) =>
+		ids.flatMap((id) => {
+			const el = page.els[id];
+			return (el && titleOf(el, pen)) ?? [];
+		});
+	const listed = (names: readonly string[]) =>
+		[...new Set(names)].reduce(
+			(first, next) =>
+				first
+					? say("{first}, {next}").replace(/\{(first|next)\}/g, (_, which) =>
+							which === "first" ? first : next,
+						)
+					: next,
+			"",
+		);
 	const pen: Pen = {
 		def,
 		page,
-		state: sampleState(def, { sources: world.sources }),
+		state,
 		schedule: (id) =>
 			world.schedules.find((one) => one.id === id)?.title ??
 			say("This schedule is gone."),
@@ -72,14 +90,29 @@ export function draw({
 			);
 			at.set(id, { y, h: drawn.h });
 			// What holds others is as old or new as they are.
-			return el.children || inked.has(id)
-				? drawn
-				: { ...drawn, svg: `<g class="old">${drawn.svg}</g>` };
+			return el.children && !isFolded(el) ? drawn : pen.aged([id], drawn);
 		},
+		here: (ids) =>
+			ids.filter((id) => {
+				const el = page.els[id];
+				return el && isSeen(el, state, pen.row);
+			}),
+		aged: (ids, drawn) =>
+			!drawn.svg || idsIn(page, ids).some((id) => inked.has(id))
+				? drawn
+				: { ...drawn, svg: `<g class="old">${drawn.svg}</g>` },
+		names: (ids) =>
+			listed(titles(idsIn(page, ids).filter((id) => seen.has(id)))),
 	};
 	let y = 90;
 	let inside = heading(name, def, page);
-	for (const id of [...page.main, ...page.side]) {
+	const all = idsIn(page, [...page.main, ...page.side]);
+	const unseen = all.filter((id) => !seen.has(id));
+	const missing = listed(titles(unseen));
+	const absent =
+		missing &&
+		say("Not always there: {parts}").replace("{parts}", () => missing);
+	for (const id of pen.here([...page.main, ...page.side])) {
 		if (y > TALLEST) {
 			inside += text(IN_X, y + 8, "…", "dim");
 			y += 20;
@@ -89,6 +122,12 @@ export function draw({
 		inside += svg;
 		y += h + GAP;
 	}
+	const last = pen.aged(
+		unseen,
+		paragraph(absent, IN_X, y, IN_W, MOST_NAMES, "dim"),
+	);
+	inside += last.svg;
+	y += last.h && last.h + 6;
 	const beside = callouts(notes, at);
 	const height = Math.ceil(Math.max(y + 16, beside.bottom + 14));
 	return {
@@ -97,7 +136,10 @@ export function draw({
 		height,
 		space: name,
 		page: page.name,
-		parts: placed(page).flatMap((el) => titleOf(el, pen) ?? []),
+		parts: [
+			...titles(all.filter((id) => seen.has(id))),
+			...(absent ? [absent] : []),
+		],
 		fresh,
 	};
 }

@@ -9,6 +9,7 @@ import type {
 	SpaceDef,
 	SpaceState,
 } from "../types.ts";
+import { rowsOf } from "./draw-seen.ts";
 import { rect, text } from "./svg.ts";
 import { cut, widthOf } from "./widths.ts";
 
@@ -28,6 +29,14 @@ export interface Pen {
 	/** A word of the page's own, in the host's language. */
 	say(words: string): string;
 	draw(id: Id, x: number, y: number, w: number): Drawn;
+	/** The row that is drawn, inside what repeats. */
+	row?: QueryRow | undefined;
+	/** Those of them that no condition keeps off the page, in this row. */
+	here(ids: readonly Id[]): Id[];
+	/** Pale, unless one of these elements or what is in them is new. */
+	aged(ids: readonly Id[], drawn: Drawn): Drawn;
+	/** What these elements and those in them are called, one after another; empty for none. */
+	names(ids: readonly Id[]): string;
 }
 export type Draw<T extends PartType> = (
 	el: El & { props: PartProps[T] },
@@ -131,7 +140,7 @@ export function down(
 ): Drawn {
 	let svg = "";
 	let h = 0;
-	for (const id of ids) {
+	for (const id of pen.here(ids)) {
 		const one = pen.draw(id, x, y + h, w);
 		svg += one.svg;
 		h += one.h + 8;
@@ -148,10 +157,11 @@ export function across(
 	w: number,
 ): Drawn {
 	const each = (w - (cols - 1) * 8) / cols;
+	const here = pen.here(ids);
 	let svg = "";
 	let h = 0;
-	for (let from = 0; from < ids.length; from += cols) {
-		const row = ids
+	for (let from = 0; from < here.length; from += cols) {
+		const row = here
 			.slice(from, from + cols)
 			.map((id, i) => pen.draw(id, x + i * (each + 8), y + h, each));
 		svg += row.map((one) => one.svg).join("");
@@ -166,18 +176,41 @@ export function held(
 	pen: Pen,
 	y: number,
 ): Drawn {
-	const rows = el.repeat
-		? Math.min(pen.state.data[el.repeat.query]?.rows.length ?? 0, 3)
-		: 1;
+	const { row } = pen;
 	let svg = "";
 	let h = 0;
-	for (let row = 0; row < Math.max(rows, 1); row++) {
+	for (const each of rowsOf(el, pen.state, row)) {
+		pen.row = each;
 		const one = body(y + h);
 		svg += one.svg;
 		h += one.h + 8;
 	}
+	pen.row = row;
 	return { svg, h: h - 8 };
 }
+/** What stands behind a press, by name: he says yes to that too. */
+export function inside(
+	ids: readonly Id[],
+	pen: Pen,
+	x: number,
+	y: number,
+	w: number,
+): Drawn {
+	const { say } = pen;
+	const names = pen.names(ids);
+	return names
+		? paragraph(
+				say("Also inside: {parts}").replace("{parts}", () => names),
+				x,
+				y,
+				w,
+				MOST_NAMES,
+				"dim",
+			)
+		: { svg: "", h: 0 };
+}
+/** The lines that names may take; a picture of more would be nothing but names. */
+export const MOST_NAMES = 8;
 export const box = (x: number, y: number, w: number, h: number) =>
 	rect(x - 5, y, w + 10, h, "box", 7);
 export const pills = (
