@@ -164,6 +164,32 @@ function hands(host: SpaceHost, model: FakeModel) {
 	};
 }
 
+/** Holds what an owner's asks, presses, drawings and swaps wait for, each in its turn. */
+export async function heldTalk(sql: SQL, team: string, owner: string) {
+	const held = Promise.withResolvers<void>();
+	const ready = Promise.withResolvers<number>();
+	const lock = sql.begin(async (tx) => {
+		await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`web-space ${team} ${owner}`}, 0))`;
+		const [{ pid }] = await tx`SELECT pg_backend_pid() AS pid`;
+		ready.resolve(pid);
+		await held.promise;
+	});
+	const pid = await ready.promise;
+	return {
+		/** Someone waits for it by now. */
+		awaited: () =>
+			until(async () => {
+				const [row] = await sql`SELECT 1 FROM pg_stat_activity
+					WHERE ${pid} = ANY(pg_blocking_pids(pid))`;
+				return row;
+			}),
+		async free() {
+			held.resolve();
+			await lock;
+		},
+	};
+}
+
 /** Nobody reads a record until `free`: a build waits at the step that runs its queries. */
 export async function heldRecords(sql: SQL) {
 	const held = Promise.withResolvers<void>();
