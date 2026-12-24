@@ -30,6 +30,8 @@ import {
 
 /** How long a new or changed row is marked. */
 const MARK_MS = 1900;
+/** How long the parts that a new version brought are marked. */
+const FRESH_MS = 2200;
 const AGAIN_MS = 4000;
 const AGAIN_MOST_MS = 60_000;
 
@@ -64,6 +66,8 @@ export class OpenSpace {
 	failed: ReadonlySet<Id> = new Set();
 	/** The record that has just been written, which its row shows for a moment. */
 	newest: string | undefined;
+	/** The parts that a new version brought, for a moment. */
+	fresh: readonly Id[] = [];
 	/** What he chose in a part that no filter of the page holds, such as a table's kind. */
 	readonly #choices = new Map<Id, string>();
 	readonly #words = new Map<Id, Words>();
@@ -120,6 +124,17 @@ export class OpenSpace {
 		this.#page = page;
 		this.device.put(`${this.id}/page`, page);
 		this.#emit();
+	}
+	/** Turns to a page, and marks these parts of it for a moment. */
+	point(page: Id, fresh: readonly Id[]): void {
+		this.turn(page);
+		this.fresh = fresh;
+		this.#emit();
+		setTimeout(() => {
+			if (this.fresh !== fresh) return;
+			this.fresh = [];
+			this.#emit();
+		}, FRESH_MS);
 	}
 	/** A kind that records are still made of. */
 	kind(id: Id | null): Kind | undefined {

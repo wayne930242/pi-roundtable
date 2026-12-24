@@ -1,12 +1,17 @@
 import type { SpaceCard } from "../../src/api-types.ts";
 import { Icon } from "../components/icons.tsx";
 import { Failure } from "../components/states.tsx";
-import { plural, translate as t } from "../lib/messages.ts";
+import { translate as t } from "../lib/messages.ts";
 import { useInView } from "../lib/pane.ts";
 import { hrefFor, navigate } from "../lib/router.ts";
 import { useSpaces } from "../lib/space-live.ts";
 import type { SpacesBook } from "./book.ts";
-import { FirstSpacePlace, NewSpacePlace } from "./builder-places.tsx";
+import { WithHelper } from "./builder/panel.tsx";
+import {
+	ArchivedPlace,
+	FirstSpacePlace,
+	NewSpacePlace,
+} from "./builder-places.tsx";
 import { Cover, seenBy } from "./cover.tsx";
 import { installSpaceStyle } from "./style.ts";
 
@@ -24,32 +29,34 @@ export function SpaceShelf() {
 		return undefined;
 	}, `${ready}`);
 	return (
-		<div className="space-shelf">
-			<header className="steady-head">
-				<h1>{t("Spaces")}</h1>
-			</header>
-			<div className="steady-body">
-				{ready && !book.only ? (
-					<Books book={book} cards={book.cards ?? []} />
-				) : book?.failed ? (
-					<div className="space-alone">
-						<Failure message={t("Your Spaces could not be read.")} />
-						<button
-							type="button"
-							className="secondary"
-							onClick={() => void book.load()}
-						>
-							{t("Try again")}
-						</button>
-					</div>
-				) : (
-					<div className="space-books" aria-busy="true">
-						<span className="space-cloth space-bone" />
-						<span className="space-cloth space-bone" />
-					</div>
-				)}
+		<WithHelper at={null}>
+			<div className="space-shelf">
+				<header className="steady-head">
+					<h1>{t("Spaces")}</h1>
+				</header>
+				<div className="steady-body">
+					{ready && !book.only ? (
+						<Books book={book} cards={book.cards ?? []} />
+					) : book?.failed ? (
+						<div className="space-alone">
+							<Failure message={t("Your Spaces could not be read.")} />
+							<button
+								type="button"
+								className="secondary"
+								onClick={() => void book.load()}
+							>
+								{t("Try again")}
+							</button>
+						</div>
+					) : (
+						<div className="space-books" aria-busy="true">
+							<span className="space-cloth space-bone" />
+							<span className="space-cloth space-bone" />
+						</div>
+					)}
+				</div>
 			</div>
-		</div>
+		</WithHelper>
 	);
 }
 
@@ -63,13 +70,14 @@ function Books({
 	if (!cards.length && !book.archived)
 		return (
 			<div className="space-first">
-				<h2>{t("No Spaces yet")}</h2>
-				<p>
-					{t(
-						"A Space is a small tool of your own, to record your blood pressure or plan what to read.",
-					)}
-				</p>
-				<FirstSpacePlace />
+				<FirstSpacePlace>
+					<h2>{t("No Spaces yet")}</h2>
+					<p>
+						{t(
+							"A Space is a small tool of your own, to record your blood pressure or plan what to read.",
+						)}
+					</p>
+				</FirstSpacePlace>
 			</div>
 		);
 	return (
@@ -95,12 +103,7 @@ function Books({
 				))}
 				<NewSpacePlace />
 			</div>
-			{book.archived ? (
-				<p className="space-archived">
-					<Icon name="archive" size={18} />
-					{plural(book.archived, "{count} archived", "{count} archived")}
-				</p>
-			) : null}
+			{book.archived ? <ArchivedPlace book={book} /> : null}
 		</>
 	);
 }

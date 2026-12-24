@@ -1,0 +1,582 @@
+/*
+ * The Helper of the Spaces: a panel beside the page on a wide screen and a layer over it on a phone,
+ * what was said in it, the drawing with its steps, and the lists of versions and archived Spaces.
+ */
+
+.space-stand {
+	position: relative;
+	display: flex;
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	overflow: clip;
+}
+
+.space-stand > :is(.space-shelf, .space-room) {
+	min-width: 0;
+}
+
+.space-helper {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	min-height: 0;
+	color: var(--text);
+}
+
+aside.space-helper {
+	width: 400px;
+	background: var(--steady-ground, var(--surface-2));
+}
+
+aside.space-helper[data-leaving] {
+	position: absolute;
+	inset: 0 0 0 auto;
+}
+
+dialog.space-helper {
+	width: 100%;
+	max-width: none;
+	height: 100dvh;
+	max-height: none;
+	margin: 0;
+	overflow: clip;
+	border: 0;
+	border-radius: 0;
+	background: var(--bg);
+	box-shadow: -24px 0 60px var(--scrim);
+	touch-action: pan-y pinch-zoom;
+}
+
+/* A closed dialog is not there; the display above would keep it. */
+dialog.space-helper:not([open]) {
+	display: none;
+}
+
+dialog.space-helper::backdrop {
+	background: none;
+}
+
+dialog.space-helper .space-log {
+	touch-action: pan-y pinch-zoom;
+}
+
+.space-helper-head {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+	min-height: 62px;
+	padding: calc(10px + var(--safe-top)) 10px 6px;
+}
+
+aside.space-helper .space-helper-head {
+	padding: calc(14px + var(--safe-top)) 14px 6px 14px;
+}
+
+.space-helper-head h2 {
+	margin: 0;
+	font-size: 1.0625rem;
+	line-height: 1.3;
+}
+
+.space-mark {
+	display: grid;
+	flex: none;
+	place-items: center;
+	border-radius: 9px;
+	background: var(--accent);
+	color: var(--on-accent);
+}
+
+/* Every look has room for a finger here. */
+:is(.space-helper, .space-versions, .space-first, .space-head)
+button:not(.icon-button) {
+	min-height: var(--touch);
+}
+
+/* ── What was said ─────────────────────────────────────────────────────────────────────────────── */
+
+.space-log {
+	padding: 8px 20px 22px;
+}
+
+.space-log > button {
+	width: 100%;
+	margin-bottom: 20px;
+}
+
+.space-turns {
+	display: flex;
+	flex-direction: column;
+	gap: 20px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.space-turns > * {
+	min-width: 0;
+}
+
+.space-turns p {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.space-turns li[data-kind="me"] {
+	align-self: flex-end;
+	max-width: 86%;
+}
+
+.space-turns .space-me {
+	padding: 10px 15px;
+	border-radius: 18px 18px 5px 18px;
+	background: var(--accent-soft);
+	white-space: pre-wrap;
+}
+
+.space-turns .space-by {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 7px;
+	color: var(--muted);
+	font-size: 0.8125rem;
+}
+
+.space-will {
+	font: 600 1.125rem / 1.6 var(--font-heading, inherit);
+	text-wrap: pretty;
+}
+
+.space-thinking {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	color: var(--muted);
+}
+
+.space-thinking .typing i {
+	background: var(--accent);
+}
+
+.space-plan:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 6px;
+	border-radius: 6px;
+}
+
+.space-turns .space-also {
+	display: flex;
+	gap: 7px;
+	margin-top: 6px;
+	color: var(--muted);
+	font-size: 0.875rem;
+}
+
+.space-also svg {
+	flex: none;
+	margin-top: 3px;
+}
+
+.space-also[data-warn] svg {
+	color: var(--warn);
+}
+
+/* The drawing is ink on its own paper, by day and by night. */
+.space-drawing,
+.space-drawing:hover:not(:disabled) {
+	display: block;
+	width: 100%;
+	margin-top: 12px;
+	padding: 4px;
+	border: 0;
+	border-radius: 6px;
+	background: light-dark(#efe3c2, #e3d8b9);
+}
+
+button.space-drawing {
+	cursor: zoom-in;
+}
+
+.space-drawing img {
+	display: block;
+	width: 100%;
+	height: auto;
+	color: #23221c;
+}
+
+.space-drawing[data-large] {
+	margin-top: 0;
+}
+
+.space-yes {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 12px;
+}
+
+.space-yes button {
+	flex: 1;
+	min-width: fit-content;
+}
+
+aside.space-helper .space-yes button.secondary {
+	background: var(--surface);
+}
+
+.space-end {
+	margin-top: 16px;
+}
+
+.space-end p + p {
+	margin-top: 4px;
+}
+
+.space-steps {
+	display: grid;
+	gap: 2px;
+	margin: 12px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.space-steps li {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 32px;
+	color: var(--muted);
+}
+
+.space-steps i {
+	display: grid;
+	flex: none;
+	place-items: center;
+	width: 18px;
+	height: 18px;
+}
+
+.space-steps i:empty::after {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--border-strong);
+	content: "";
+}
+
+.space-steps [data-is="done"] svg {
+	color: var(--success);
+}
+
+.space-steps [data-is="failed"] svg {
+	color: var(--danger);
+}
+
+.space-steps :is([data-is="now"], [data-is="failed"]) {
+	color: var(--text);
+	font-weight: 600;
+}
+
+.space-spin {
+	flex: none;
+	width: 16px;
+	height: 16px;
+	border: 2px solid var(--accent);
+	border-right-color: transparent;
+	border-radius: 50%;
+	animation: spin 0.8s linear infinite;
+}
+
+.space-stop {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin-top: 12px;
+	color: var(--muted);
+	font-size: 0.875rem;
+}
+
+.space-stop p {
+	flex: 1;
+	min-width: 10em;
+}
+
+.space-examples {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	width: 100%;
+}
+
+.space-examples button,
+.space-examples button:hover:not(:disabled) {
+	justify-content: flex-start;
+	min-height: var(--touch);
+	padding: 9px 15px;
+	border: 0;
+	border-radius: 14px;
+	background: var(--surface);
+	color: var(--text);
+	font-weight: 400;
+	line-height: 1.4;
+	text-align: left;
+}
+
+.space-examples button:hover:not(:disabled) {
+	background: var(--surface-2);
+}
+
+/* ── His words ─────────────────────────────────────────────────────────────────────────────────── */
+
+.space-tell {
+	flex: none;
+	width: 100%;
+	padding: 6px 14px calc(12px + var(--safe-bottom));
+}
+
+.space-first .space-tell {
+	padding: 6px 0 4px;
+}
+
+.space-tell-row {
+	display: flex;
+	align-items: flex-end;
+	gap: 4px;
+	padding: 3px;
+	border: 1px solid var(--border);
+	border-radius: 25px;
+	background: var(--surface);
+}
+
+.space-tell-row:focus-within {
+	border-color: var(--accent);
+}
+
+.space-tell textarea {
+	flex: 1;
+	min-width: 0;
+	min-height: var(--touch);
+	max-height: 160px;
+	padding: 0.65rem 14px;
+	border: 0;
+	background: transparent;
+	resize: none;
+	/* 16px keeps a phone from zooming the page when the box takes focus. */
+	font-size: 1rem;
+}
+
+.space-tell textarea:focus-visible {
+	outline: none;
+}
+
+.space-send.icon-button {
+	flex: none;
+	border-radius: 50%;
+}
+
+.space-send.icon-button:not(:disabled) {
+	background: var(--accent);
+	color: var(--on-accent);
+}
+
+p.space-told {
+	margin: 0;
+	padding: 0 8px 8px;
+	color: var(--text);
+	font-size: 0.875rem;
+}
+
+.space-plan > p.space-told {
+	padding: 8px 0 0;
+}
+
+p.space-told:empty {
+	padding: 0;
+}
+
+/* ── The ways in ───────────────────────────────────────────────────────────────────────────────── */
+
+.space-head .space-adjust {
+	flex: none;
+	min-width: 88px;
+	padding: 0 14px 0 11px;
+	border-radius: 12px;
+	white-space: nowrap;
+}
+
+.space-head .space-adjust:not([aria-expanded="true"], :hover) {
+	background: var(--surface);
+}
+
+.space-adjust svg {
+	color: var(--accent);
+}
+
+button.space-new,
+button.space-new:hover:not(:disabled) {
+	align-self: start;
+	width: 100%;
+	padding: 0;
+	border: 0;
+	background: none;
+}
+
+.space-new .space-cloth {
+	display: grid;
+	place-content: center;
+	justify-items: center;
+	gap: 8px;
+	width: 100%;
+	background: none;
+	box-shadow: inset 0 0 0 1.5px var(--border-strong);
+	color: var(--muted);
+	font-weight: 400;
+}
+
+/* The cover's own rule lays its drawing along the lower edge; this is a sign in the middle. */
+.space-new .space-cloth > svg {
+	position: static;
+	width: 24px;
+	height: 24px;
+}
+
+.space-new:hover .space-cloth {
+	color: var(--text);
+}
+
+button.space-archived.link-button {
+	align-self: flex-start;
+	padding: 0 4px;
+	color: var(--muted);
+	font-weight: 400;
+}
+
+/* ── The parts a new version brought ───────────────────────────────────────────────────────────── */
+
+[data-el][data-fresh] {
+	border-radius: 10px;
+	background-color: color-mix(in srgb, var(--accent) 20%, var(--bg));
+	box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent) 20%, var(--bg));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	[data-el][data-fresh] {
+		animation: space-fresh 2.2s ease-out both;
+	}
+}
+
+@keyframes space-fresh {
+	45% {
+		background-color: color-mix(in srgb, var(--accent) 20%, var(--bg));
+		box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent) 20%, var(--bg));
+	}
+	100% {
+		background-color: transparent;
+		box-shadow: 0 0 0 10px transparent;
+	}
+}
+
+/* ── Versions, and what is archived ────────────────────────────────────────────────────────────── */
+
+.space-versions,
+.space-put-away {
+	margin: 10px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.space-versions li {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 62px;
+	padding: 9px 0 9px 26px;
+}
+
+.space-versions li::before {
+	position: absolute;
+	z-index: 1;
+	top: 50%;
+	left: 4px;
+	width: 9px;
+	height: 9px;
+	margin-top: -5px;
+	border-radius: 50%;
+	background: var(--border-strong);
+	content: "";
+}
+
+.space-versions li::after {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 8px;
+	width: 1px;
+	background: var(--border-strong);
+	content: "";
+}
+
+.space-versions li:first-child::after {
+	top: 50%;
+}
+
+.space-versions li:last-child::after {
+	bottom: 50%;
+}
+
+.space-versions li[aria-current]::before {
+	background: var(--accent);
+	box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+.space-versions li > span {
+	flex: 1;
+	min-width: 0;
+	line-height: 1.45;
+	overflow-wrap: anywhere;
+}
+
+.space-versions small {
+	color: var(--muted);
+	font-size: 0.8125rem;
+}
+
+.space-versions span > small {
+	display: block;
+}
+
+.space-versions b {
+	padding-right: 13px;
+	color: var(--accent);
+	font-size: 0.875rem;
+}
+
+.space-versions button {
+	flex: none;
+}
+
+.space-put-away a {
+	display: flex;
+	align-items: center;
+	gap: 13px;
+	min-height: 52px;
+	padding: 4px 10px;
+	border-radius: 12px;
+	color: inherit;
+	text-decoration: none;
+}
+
+.space-put-away a:hover {
+	background: var(--surface-2);
+}
+
+.space-put-away span {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
