@@ -578,6 +578,28 @@ describeDb("PostgreSQL", () => {
 			await reopened.close();
 		});
 
+		test("a reopened store lists agents and groups in the order they were made, also after an edit", async () => {
+			for (const name of ["zulu", "ops"])
+				await store.createGroup({
+					name,
+					displayName: name,
+					members: ["infra", "doctor"],
+					host: "infra",
+				});
+			// A new channel is an indexed value, so PostgreSQL moves the row behind the others.
+			await store.updateAgent("coordinator", { channelId: "101" });
+			await store.updateGroup("zulu", { channelId: "201" });
+			const reopened = await openTestStore(PgAgentStore, TEST_GUILD);
+			const names = (rows: { name: string }[]) => rows.map(({ name }) => name);
+			expect(names(reopened.agents())).toEqual([
+				"coordinator",
+				"infra",
+				"doctor",
+			]);
+			expect(names(reopened.groups())).toEqual(["zulu", "ops"]);
+			await reopened.close();
+		});
+
 		test("an archived agent does not return to a group updated meanwhile", async () => {
 			await store.seed([seed("fourth")]);
 			await store.createGroup({

@@ -21,6 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Agents and groups are listed in the order they were made, also after a restart. An edit could move one to the end of the list, on the page and in the agents' own directory.
 - In a conversation other people can read, the reply no longer shows the agent's thinking when the agent looked something up in one person's memory, in their task ledger or with a private tool, because the thinking could repeat what it found. The answer itself is unchanged, and in a private conversation with that person the thinking still shows.
 
 ## [0.64.0] - 2026-12-23

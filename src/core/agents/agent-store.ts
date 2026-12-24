@@ -125,10 +125,11 @@ export class PgAgentStore extends AgentGroupStore implements AgentDirectory {
 	}
 
 	async #reload(): Promise<void> {
+		// Without an order an edited row can move behind the others, and lists change with a restart.
 		const agents: AgentRow[] = await this
-			.sql`SELECT * FROM agents WHERE guild_id = ${this.teamId}`;
+			.sql`SELECT * FROM agents WHERE guild_id = ${this.teamId} ORDER BY created_at, name`;
 		const groups: GroupRow[] = await this
-			.sql`SELECT * FROM agent_groups WHERE guild_id = ${this.teamId}`;
+			.sql`SELECT * FROM agent_groups WHERE guild_id = ${this.teamId} ORDER BY created_at, name`;
 		this.agentMap.clear();
 		this.groupMap.clear();
 		this.dressed.clear();
