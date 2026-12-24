@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { evaluateStaticSpec, type ResolvedNode } from "@json-render/core";
+import { PARTS, PRESSES } from "./catalog.ts";
 import { checkDef } from "./definition.ts";
 import { health, healthHost } from "./example/health.ts";
 import { type Bad, type Loose, refused, wrong } from "./fixtures/bad.ts";
@@ -10,7 +11,7 @@ import { LIMITS } from "./limits.ts";
 import { RENDER_LIMITS, spaceCatalog, toRender } from "./render-spec.ts";
 import { renderFaults } from "./rules/render.ts";
 import { sampleState } from "./sample.ts";
-import type { CheckOptions, SpaceDef } from "./types.ts";
+import type { CheckOptions, PartType, Press, SpaceDef } from "./types.ts";
 
 const check = (
 	input: unknown,
@@ -110,6 +111,18 @@ describe("a good definition", () => {
 			},
 		});
 	});
+});
+
+test("the stored definitions hold every part and every press", () => {
+	const els = Object.values(defs).flatMap(({ def }) =>
+		def.pages.flatMap((page) => Object.values(page.els)),
+	);
+	expect(new Set(els.map((el) => el.type))).toEqual(
+		new Set(Object.keys(PARTS) as PartType[]),
+	);
+	expect(new Set(els.flatMap((el) => el.on?.press?.do ?? []))).toEqual(
+		new Set(Object.keys(PRESSES) as Press["do"][]),
+	);
 });
 
 describe("a bad definition is refused with a code and a place", () => {

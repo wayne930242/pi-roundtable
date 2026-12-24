@@ -24,3 +24,25 @@ test("what the first load may name brings no library along", async () => {
 	const inputs = await inputsOf("types.ts", "limits.ts", "catalog.ts");
 	expect(inputs.filter((file) => file.includes("node_modules"))).toEqual([]);
 });
+
+/** Loads the renderer's schemas in a process of its own and counts every `new Function`. */
+const compiled = (page: boolean) => {
+	const file = new URL("render-spec.ts", import.meta.url).href;
+	const { stdout, stderr } = Bun.spawnSync([
+		process.execPath,
+		"-e",
+		`let tried = 0;
+		globalThis.Function = new Proxy(Function, {
+			construct: (target, args) => (tried++, Reflect.construct(target, args)),
+		});
+		if (${page}) globalThis.document = {};
+		await import(${JSON.stringify(file)});
+		console.log(tried);`,
+	]);
+	return stdout.toString().trim() || stderr.toString();
+};
+
+test("on a page no schema tries to compile code, which its policy would report", () => {
+	expect(compiled(true)).toBe("0");
+	expect(compiled(false)).not.toBe("0");
+});
