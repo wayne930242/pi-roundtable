@@ -7,7 +7,13 @@ import type {
 	Unauthenticated,
 } from "./auth/authenticator.ts";
 import { allowedNext, nextOfPath } from "./auth/next.ts";
-import { type Decision, decide, pocketPath, spacesPath } from "./authz.ts";
+import {
+	type Decision,
+	decide,
+	mayBeFramed,
+	pocketPath,
+	spacesPath,
+} from "./authz.ts";
 import type { ConsoleApi } from "./console-api.ts";
 import { DiagramService } from "./diagram-route.ts";
 import { type ConsolePresentation, message } from "./features.ts";
@@ -35,6 +41,8 @@ const PING_MS = 30_000;
 /** Open event streams; one more is refused, so a client cannot hold every connection. */
 const MAX_STREAMS = 32;
 const READ_METHODS = new Set(["GET", "HEAD"]);
+/** `sec-fetch-dest` of a request whose answer would stand inside another document. */
+const INSIDE = new Set(["iframe", "frame", "embed", "object"]);
 
 const SECURITY_HEADERS = {
 	"x-content-type-options": "nosniff",
@@ -186,6 +194,16 @@ export class ConsoleServer {
 		if (path !== this.#options.mount && !path.startsWith(this.#base))
 			return new Response("Not found", { status: 404 });
 		const rest = path.slice(this.#base.length);
+		// A custom part that moves its own frame here may bring the session with it, and words of its
+		// own in the address: it is answered before anything is done or written down for it.
+		if (
+			INSIDE.has(request.headers.get("sec-fetch-dest") ?? "") &&
+			!mayBeFramed(rest)
+		)
+			return new Response("Not found", {
+				status: 404,
+				headers: { vary: "sec-fetch-dest" },
+			});
 		// A webhook's token is its credential: its post needs no session and no proxy's token.
 		if (this.#options.webhooks && rest.startsWith("hooks/"))
 			return this.#options.webhooks.post(request, rest);
