@@ -9,7 +9,7 @@ import { answerHead } from "./answers.ts";
 import type { ScheduleAct, SpacePress, SpacePressed } from "./api-types.ts";
 import type { Definitions, Live } from "./definitions.ts";
 import { isPart } from "./parts.ts";
-import { keepReceipt, type Marked, markOf, receiptOf } from "./receipts.ts";
+import { leaveReceipt, markOf, receiptOf } from "./receipts.ts";
 import { badRequest, SpaceError } from "./refusal.ts";
 import type { Pressing, SpaceRuns } from "./runs.ts";
 import type { SpaceSchedules } from "./schedules.ts";
@@ -64,16 +64,14 @@ export class Presses {
 	}
 
 	async press(id: string, ask: SpacePress): Promise<SpacePressed> {
-		const asked: Marked = {
-			requestId: ask.requestId,
-			mark: markOf([id, "press", ask.version, ask.el, ask.act ?? null]),
-		};
+		const { requestId, version, el, act = null } = ask;
+		const asked = markOf(id, "press", version, el, act);
 		let lease: Lease | undefined;
 		const found = await this.desk.sql.begin(async (tx) => {
 			const found = await this.#find(tx, id, ask, asked);
 			if (!found.before && found.effect.do === "refresh") {
 				lease = await this.#lease(tx, found.effect.source);
-				await this.#keep(tx, asked, {});
+				await leaveReceipt(tx, this.access, requestId, asked, {});
 			}
 			await this.access.check(tx);
 			return found;
@@ -81,7 +79,7 @@ export class Presses {
 		if (lease) this.desk.sources.fetch(lease);
 		if (found.before) {
 			// It may be that only the making of its task was kept.
-			if (found.before.task) await this.#call(id, ask.el, found.before.task);
+			if (found.before.task) await this.#call(id, el, found.before.task);
 			return found.before;
 		}
 		const { effect, space, live } = found;
@@ -93,17 +91,20 @@ export class Presses {
 			this.access.me,
 			effect.schedule,
 			effect.do,
-			ask.requestId,
+			requestId,
 		);
 		await this.desk.sql.begin(async (tx) => {
+			await this.access.lock(tx, id);
 			if (effect.do === "run")
 				await this.desk.schedules.remember(
 					tx,
 					this.#whose,
 					schedule,
-					ask.requestId,
+					requestId,
 				);
-			await this.#keep(tx, asked, {});
+			// The very same request at the same time did the same, and may have been first.
+			if (!(await receiptOf(tx, this.access, requestId, asked)))
+				await leaveReceipt(tx, this.access, requestId, asked, {});
 			await this.access.check(tx);
 		});
 		return {};
@@ -114,26 +115,21 @@ export class Presses {
 		tx: TransactionSQL,
 		id: string,
 		ask: SpacePress,
-		asked: Marked,
+		asked: string,
 	): Promise<Found> {
 		const space = await this.access.lock(tx, id);
 		if (space.right !== "owner") throw missing();
-		const before = await receiptOf<SpacePressed>(tx, this.access, asked);
+		const before = await receiptOf<SpacePressed>(
+			tx,
+			this.access,
+			ask.requestId,
+			asked,
+		);
 		if (before) return { before, space };
 		if (space.archivedAt) throw new SpaceError("archived");
 		const live = await this.desk.definitions.live(tx, space);
 		if (live.version !== ask.version) throw new SpaceError("changed");
 		return { space, live, effect: effectOf(live.def, ask) };
-	}
-
-	/** Keeps the answer. The very same request at the same time comes to the same, so it may have been first. */
-	async #keep(
-		tx: TransactionSQL,
-		asked: Marked,
-		pressed: SpacePressed,
-	): Promise<void> {
-		if (await keepReceipt(tx, this.access, asked, pressed)) return;
-		await receiptOf(tx, this.access, asked);
 	}
 
 	async #lease(tx: TransactionSQL, source: Id): Promise<Lease | undefined> {
@@ -151,7 +147,7 @@ export class Presses {
 		def: SpaceDef,
 		{ press, page }: Extract<Effect, { do: "task" }>,
 		ask: SpacePress,
-		asked: Marked,
+		asked: string,
 	): Promise<SpacePressed> {
 		const { runs } = this.desk;
 		const { book } = this.pressing;
@@ -182,12 +178,13 @@ export class Presses {
 	#again(
 		space: string,
 		ask: SpacePress,
-		asked: Marked,
+		asked: string,
 		task: string,
 	): Promise<SpacePressed> {
 		return this.desk.sql.begin(async (tx) => {
 			const { before } = await this.#find(tx, space, ask, asked);
-			if (!before) await this.#keep(tx, asked, { task });
+			if (!before)
+				await leaveReceipt(tx, this.access, ask.requestId, asked, { task });
 			await this.access.check(tx);
 			return before ?? { task };
 		});
@@ -197,7 +194,7 @@ export class Presses {
 	async #make(
 		space: string,
 		ask: SpacePress,
-		asked: Marked,
+		asked: string,
 		brief: { title: string; description: string; assignee: string },
 		after: string | undefined,
 	): Promise<SpacePressed> {
@@ -212,7 +209,7 @@ export class Presses {
 				const place = { space, el: ask.el, task };
 				if (!(await this.desk.runs.keep(tx, this.#whose, place, after)))
 					throw new SpaceError("running");
-				await this.#keep(tx, asked, { task });
+				await leaveReceipt(tx, this.access, ask.requestId, asked, { task });
 				await this.access.check(tx);
 				made = task;
 				return true;

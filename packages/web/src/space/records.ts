@@ -7,7 +7,7 @@ import { whenOf } from "./clock.ts";
 import type { Definitions } from "./definitions.ts";
 import type { RecordAct } from "./input.ts";
 import { LIMITS } from "./limits.ts";
-import { keepReceipt, markOf, receiptOf } from "./receipts.ts";
+import { leaveReceipt, markOf, receiptOf } from "./receipts.ts";
 import { SpaceError } from "./refusal.ts";
 import type { Kind, SpaceDef, Vals } from "./types.ts";
 import { type Given, valuesOf } from "./values.ts";
@@ -36,7 +36,7 @@ export interface Writer {
 }
 
 const askedOf = (space: string, act: RecordAct): string =>
-	markOf([
+	markOf(
 		space,
 		act.do,
 		"kind" in act ? act.kind : act.record,
@@ -45,7 +45,7 @@ const askedOf = (space: string, act: RecordAct): string =>
 		"vals" in act
 			? Object.entries(act.vals).toSorted(([a], [b]) => (a < b ? -1 : 1))
 			: null,
-	]);
+	);
 
 /**
  * The only writer of records. A write locks the Space, asks the right again, does what was asked,
@@ -67,14 +67,21 @@ export class RecordStore {
 	): Promise<{ saved: RecordSaved; again: boolean }> {
 		return this.sql.begin(async (tx) => {
 			const space = await this.access.lock(tx, id);
-			const asked = { requestId: act.requestId, mark: askedOf(id, act) };
-			const before = await receiptOf<RecordSaved>(tx, this.access, asked);
-			const saved = before ?? (await this.#act(tx, space, act));
-			// Another Space took the id in the meantime: this one's change goes with the transaction.
-			if (!before && !(await keepReceipt(tx, this.access, asked, saved)))
-				throw new SpaceError("reused");
+			const asked = askedOf(id, act);
+			const before = await receiptOf<RecordSaved>(
+				tx,
+				this.access,
+				act.requestId,
+				asked,
+			);
+			if (!before) {
+				const saved = await this.#act(tx, space, act);
+				await leaveReceipt(tx, this.access, act.requestId, asked, saved);
+				await this.access.check(tx);
+				return { saved, again: false };
+			}
 			await this.access.check(tx);
-			return { saved, again: before !== undefined };
+			return { saved: before, again: true };
 		});
 	}
 
