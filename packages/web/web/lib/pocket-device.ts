@@ -21,16 +21,16 @@ export const keysOf = (storage: Storage): string[] =>
 	Array.from({ length: storage.length }, (_, at) => storage.key(at) ?? "");
 
 type Leave = () => Promise<boolean>;
-let leave: Leave | undefined;
-/** What the open notebook does before a logout drops its copies: false keeps the person here. */
+const leaves = new Set<Leave>();
+/** What the open notebook, or the Spaces, do before a logout drops their copies: false keeps the person here. */
 export function onLogout(next: Leave): () => void {
-	leave = next;
-	return () => {
-		if (leave === next) leave = undefined;
-	};
+	leaves.add(next);
+	return () => void leaves.delete(next);
 }
-export const notesMayGo = async (): Promise<boolean> =>
-	(await leave?.()) ?? true;
+export async function notesMayGo(): Promise<boolean> {
+	for (const leave of [...leaves]) if (!(await leave())) return false;
+	return true;
+}
 
 const LOGIN = "rt-pocket-login:";
 const loginKey = (owner: string) => `${LOGIN}${encodeURIComponent(owner)}`;

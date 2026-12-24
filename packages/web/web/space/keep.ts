@@ -1,8 +1,9 @@
 import type { ServerFrame } from "../../src/api-types.ts";
 import { store } from "../lib/app-store.ts";
 import { frameListeners } from "../lib/frame-taps.ts";
-import { forgetNotes, onMark } from "../lib/pocket-device.ts";
+import { forgetNotes, onLogout, onMark } from "../lib/pocket-device.ts";
 import { SpacesBook } from "./book.ts";
+import { dropQuestion, mayLeave } from "./leave.ts";
 
 export interface KeptBook {
 	book: SpacesBook;
@@ -34,10 +35,13 @@ export function keepSpaces(owner: string): KeptBook {
 	});
 	window.addEventListener("online", onOnline);
 	document.addEventListener("visibilitychange", onVisible);
+	const stay = onLogout(() => mayLeave(book));
 	void book.load();
 	return {
 		book,
 		stop() {
+			stay();
+			dropQuestion();
 			frameListeners.delete(onFrame);
 			off();
 			unmark();

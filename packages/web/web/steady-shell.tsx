@@ -35,7 +35,12 @@ import { PocketContext, usePocketKeeper } from "./lib/pocket-live.ts";
 import { usePocketPanel } from "./lib/pocket-panel.ts";
 import { fixedRoom, listedCoordinator } from "./lib/primary-chat.ts";
 import { navigate, type Route } from "./lib/router.ts";
-import { SpacePage, SpacesContext, useSpacesKeeper } from "./lib/space-live.ts";
+import {
+	SpaceLeave,
+	SpacePage,
+	SpacesContext,
+	useSpacesKeeper,
+} from "./lib/space-live.ts";
 import {
 	fadeIn,
 	slideIn,
@@ -440,6 +445,11 @@ export function SteadyShell(
 								{pocket ? (
 									<Suspense fallback={null}>
 										<PocketLeave />
+									</Suspense>
+								) : null}
+								{spaces ? (
+									<Suspense fallback={null}>
+										<SpaceLeave />
 									</Suspense>
 								) : null}
 							</SpacesContext.Provider>

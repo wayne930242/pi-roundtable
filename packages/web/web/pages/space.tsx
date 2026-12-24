@@ -5,4 +5,5 @@ import "../../src/space/jitless.ts";
 export { SpacesBook } from "../space/book.ts";
 export { keepSpaces } from "../space/keep.ts";
 export { SpaceShelf } from "../space/shelf.tsx";
+export { SpaceLeave } from "../space/space-leave.tsx";
 export { SpaceView } from "../space/space-view.tsx";

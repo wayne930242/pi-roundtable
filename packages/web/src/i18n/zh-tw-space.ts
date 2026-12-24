@@ -78,6 +78,8 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"Asking…": "正在問…",
 	"It was saved, and only once.": "存進去了，只有一筆。",
 	"Not sure whether that went through.": "不確定有沒有做到。",
+	"Something you typed in a Space is not saved yet": "空間裡有寫了還沒存的字",
+	"It will be gone if you log out now.": "現在登出，這些字就沒有了。",
 	// What a request or a value was refused for
 	"Some of this does not fit its field.": "有些內容不符合欄位。",
 	"That is too long to keep.": "內容太長，存不下。",

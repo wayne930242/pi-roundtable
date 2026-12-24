@@ -20,6 +20,11 @@ export const SpacePage = warmPage(() =>
 	load().then((m) => ({ default: m.SpaceView })),
 );
 
+/** Asks before a logout; there is nothing to ask before the Spaces are loaded. */
+export const SpaceLeave = warmPage(() =>
+	load().then((m) => ({ default: m.SpaceLeave })),
+);
+
 export const SpacesContext = createContext<SpacesBook | undefined>(undefined);
 
 const never = () => () => undefined;
@@ -61,6 +66,7 @@ export function useSpacesKeeper(
 				if (over) return;
 				ShelfPage.warm();
 				SpacePage.warm();
+				SpaceLeave.warm();
 				const kept = module.keepSpaces(owner);
 				stop = kept.stop;
 				setBook(kept.book);

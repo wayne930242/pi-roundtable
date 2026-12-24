@@ -77,6 +77,12 @@ export class SpacesBook {
 		this.#emit();
 	}
 
+	/** In how many places words stand that are not saved, or not known to be. */
+	unsaved(): number {
+		return this.device.names("").filter((name) => name.includes("/words/"))
+			.length;
+	}
+
 	/** The server told of a change of these. */
 	changed(ids: readonly string[]): void {
 		for (const id of ids) this.#told.add(id);

@@ -45,7 +45,7 @@ export class Device {
 		}
 	}
 
-	/** The names something is kept under that begin so. */
+	/** The names something is kept under that begin so; all of them for an empty start. */
 	names(start: string): string[] {
 		if (!this.storage || !this.#active()) return [];
 		const own = this.#key("");

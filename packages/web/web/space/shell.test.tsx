@@ -1,6 +1,6 @@
 // The place of Spaces in the shell: the fifth beside the notebook, on a phone and on a desktop, and
 // how it goes from the shelf to a Space and back.
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import type { ConfigView } from "../../src/api-types.ts";
 import {
 	config,
@@ -37,7 +37,9 @@ const boot = (path: string, width: number, over = spaceServer([{}, {}])) => {
 		answer: (at, query, init) =>
 			at.startsWith("api/pocket")
 				? { notes: [], next: null, acts: [] }
-				: server.answer(at, query, init),
+				: at === "api/session"
+					? { auth: "password", principal: { id: "owner", name: "owner" } }
+					: server.answer(at, query, init),
 	});
 };
 const places = () =>
@@ -129,4 +131,33 @@ test("the conversation goes back to the entry it was left at", async () => {
 	await tap("conversation");
 	await f.shown(`.room[data-room="${desk.key}"] [data-mid]`);
 	expect(here()).toBe("conversation");
+});
+
+test("a logout asks before words that were not saved go, and leaves nothing of them once it may", async () => {
+	const submit = spyOn(HTMLFormElement.prototype, "submit").mockImplementation(
+		() => undefined,
+	);
+	const answer = async (text: string) => {
+		await f.page.click(await f.shown("dialog[open] button", text));
+		await until(() => !document.querySelector("dialog[open]"), "answered");
+	};
+	const logOut = async () =>
+		f.page.click(await f.shown("form[action='auth/logout'] button", "Log out"));
+	const kept = () => JSON.stringify({ ...localStorage });
+	try {
+		await boot(`/app/space/${uuid(1)}`, 390);
+		await f.shown('[data-el="entry"] [name="note"]');
+		await f.type('[data-el="entry"] [name="note"]', "half a thought");
+		await f.go("settings");
+		await logOut();
+		await answer("Stay signed in");
+		expect(submit).not.toHaveBeenCalled();
+		expect(kept()).toContain("half a thought");
+		await logOut();
+		await answer("Log out anyway");
+		await until(() => submit.mock.calls.length > 0, "logged out");
+		expect(kept()).not.toContain("half a thought");
+	} finally {
+		submit.mockRestore();
+	}
 });
