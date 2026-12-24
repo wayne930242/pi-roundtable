@@ -73,6 +73,16 @@ jobs:
           [[ "$(uname -s)" == Linux ]]
           [[ "$(id -u)" != 0 ]]
           bun test src/docker.integration.test.ts
+      # Builds the same image from the layers the step before left.
+      - name: Run the opt-in escape test of a custom part's frame on native Linux
+        working-directory: packages/web
+        env:
+          SPACE_FRAME_TEST: "1"
+        run: |
+          [[ "$SPACE_FRAME_TEST" == 1 ]]
+          [[ "$(uname -s)" == Linux ]]
+          [[ "$(id -u)" != 0 ]]
+          bun test src/space/frame/frame.docker.test.ts
       - name: Pack every workspace and require its manual first npm publication
         run: bun scripts/preflight-release.ts "$GITHUB_REF_NAME"
       - name: Scan all packages for private content

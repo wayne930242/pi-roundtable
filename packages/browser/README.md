@@ -132,6 +132,30 @@ browserAgent({ driver });
 The package counts every tool call against `limits.maxSteps`, cuts text at `limits.maxOutputChars`, scrubs unexpected errors before the worker reads them, aborts `signal` on cancellation, time-out and shutdown, and enforces the screenshot count and size when a tool calls `keepScreenshot(image)`.
 A driver is responsible for keeping its browser away from what the host should not expose; the package cannot check that for it.
 
+## A sealed browser
+
+`sealedBrowser(options)` runs one script of yours in the same image, for a page nobody should trust: Chromium without any network, without an agent, a model or the proxy.
+
+```ts
+import { sealedBrowser } from "pi-roundtable-browser";
+
+const browser = sealedBrowser(); // image, binary, user, memoryMb (1024), cpus (1.5), pids (512)
+await browser.check(); // a PluginError that names the fix when Docker or the image is missing
+const answer = await browser.run({
+  dir: "/private/folder", // mounted read-only at /job, and all the container sees of the host
+  script: "run.mjs",      // Node runs /job/run.mjs; what it writes to its output is the answer
+  signal,
+  timeoutMs: 60_000,      // at most 90 seconds
+  maxBytes: 1_000_000,
+});
+```
+
+The script starts `/usr/bin/chromium --headless=new --no-sandbox` itself and drives it through its debugging port.
+One run goes at a time; the next waits.
+The container is removed however a run ends, and ends by itself soon after its limit when the host is gone.
+A failed run rejects with a `SealedBrowserError`, whose `reason` tells a failure of the script (`script`, `timeout`, `output`) from one of the host (`docker`, `image`).
+No socket is shared with the host, so it needs no proxy.
+
 ## Testing
 
 `bun test` runs offline: the tool flow with a fake driver and scripted worker sessions, the limits, cancellation and cleanup, the egress proxy with a stand-in network, the command policy, and the driver against a fake `docker` binary.
