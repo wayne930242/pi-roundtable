@@ -261,7 +261,14 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 		// Each version of Chromium knows some features by name and others not.
 		const unknown =
 			/^warning: Error with Permissions-Policy header: (Unrecognized feature|Origin trial controlled feature not enabled)/;
-		const told = logged.filter((line) => !unknown.test(line));
+		// The test of frames: its two are of our own origin, and where they arrive nothing is served.
+		const sandbox = /^warning: An iframe which has both allow-scripts and/;
+		const nothing = /^error: Failed to load resource: .* 404 /;
+		expect(logged.filter((line) => nothing.test(line)).length).toBeLessThan(2);
+		const told = logged.filter(
+			(line) => ![unknown, sandbox, nothing].some((one) => one.test(line)),
+		);
+		console.log(`FRAME-WORKS ${JSON.stringify({ saw, host })}`);
 		expect({ said, told, errors: of("error"), ends: of("end") }).toEqual({
 			said: [],
 			told: [],
@@ -416,8 +423,8 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 
 	test("a part that keeps the page waiting is over, where the two share a thread", async () => {
 		const report = await runCases(burdenCases(), SHARED);
-		const { saw } = caseOf(report, "hog");
-		console.log(`FRAME-HOG ${JSON.stringify(saw.late)}`);
+		const { saw, targets, host } = caseOf(report, "hog");
+		console.log(`FRAME-HOG ${JSON.stringify({ ...saw, targets, host })}`);
 		// Else they shared none, and the case shows nothing.
 		expect((saw.late as { all: number }).all).toBeGreaterThan(3_000);
 		expect(endsOf(report, "hog")).toEqual([["part", "heavy"]]);

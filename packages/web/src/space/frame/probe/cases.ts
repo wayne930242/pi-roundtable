@@ -1,6 +1,6 @@
 import { PAGE_HEADERS } from "../../../console-server.ts";
 import type { QueryAnswer } from "../../types.ts";
-import { withPort } from "./hostile.ts";
+import { withoutAddress, withPort } from "./hostile.ts";
 import {
 	type OutsideOf,
 	only,
@@ -141,13 +141,16 @@ export async function outwardControls(
 					),
 			}),
 		),
-		one(
-			"links-made",
-			weakenedFrame(await reaches("links-made"), {
-				script: emptied("refused"),
-				headers: unlisted,
-			}),
-		),
+		// Some of its links lead to "#", which would end the part before the others had their turn.
+		one("links-made", {
+			...withoutAddress(
+				weakenedFrame(await reaches("links-made"), {
+					script: emptied("refused"),
+					headers: unlisted,
+				}),
+			),
+			stay: true,
+		}),
 		productCase({
 			name: "no-page-policy",
 			frames: (await moves("no-page-policy")).map(unlistedFrame),

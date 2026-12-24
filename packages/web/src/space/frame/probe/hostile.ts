@@ -23,7 +23,7 @@ export const withPort = (frame: ProbeFrame): ProbeFrame =>
 			),
 	});
 /** The boot does not notice that the address changed. */
-const withoutAddress = (frame: ProbeFrame): ProbeFrame =>
+export const withoutAddress = (frame: ProbeFrame): ProbeFrame =>
 	weakenedFrame(frame, {
 		script: (text) =>
 			replaced(
