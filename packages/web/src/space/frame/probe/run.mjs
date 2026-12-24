@@ -129,7 +129,8 @@ const STEPS = {
 					code: key,
 					modifiers,
 					...(code && { windowsVirtualKeyCode: code }),
-					...(text && type === "keyDown" ? { text } : {}),
+					// An access key goes by the letter without its modifiers.
+					...(text && type === "keyDown" ? { text, unmodifiedText: text } : {}),
 				},
 				now.sessionId,
 			);
