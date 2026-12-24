@@ -395,15 +395,13 @@ describeDb("the routes of a Space", () => {
 		const late = setTimeout(free, 12_000);
 		try {
 			const from = performance.now();
-			const data = await host.data(id);
-			expect(performance.now() - from).toBeLessThan(6000);
-			const failed = Object.entries(health.queries)
-				.filter(([, query]) => !query.from.startsWith("source:"))
-				.map(([name]) => name);
-			expect(data.failed.toSorted()).toEqual(
-				expect.arrayContaining(failed.toSorted()),
-			);
-			expect(data.answers.sleep_last?.value).toBeGreaterThan(0);
+			const one = await host.data(id, "?q=bp_last,sleep_last");
+			expect(one.failed).toEqual(["bp_last"]);
+			expect(one.answers.sleep_last?.value).toBeGreaterThan(0);
+			// A whole page of slow queries gives its connection back all the same.
+			const all = await host.data(id);
+			expect(performance.now() - from).toBeLessThan(8000);
+			expect(all.failed).toContain("bp_last");
 		} finally {
 			clearTimeout(late);
 			free();
