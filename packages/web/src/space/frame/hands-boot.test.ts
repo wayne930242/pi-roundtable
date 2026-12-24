@@ -5,6 +5,7 @@ type Shape = Record<string, unknown>;
 type Listener = (event: Shape) => void;
 const text = readFileSync(new URL("./hands.js", import.meta.url), "utf8");
 const button = { nodeType: 1, name: "button" };
+const words = { nodeType: 1, name: "textarea" };
 
 /** What the boot hears of a person, with events, a clock and turns that a test makes. */
 function hands() {
@@ -53,6 +54,7 @@ function hands() {
 			timeStamp: state.at,
 			repeat: false,
 			isComposing: false,
+			defaultPrevented: false,
 			isContentEditable: false,
 			pointerType: "",
 			...more,
@@ -151,7 +153,7 @@ test("a Tab that leaves the part is told, and nothing else that takes the focus"
 	expect(said()).toEqual([]);
 });
 
-test("a focus that leaves while he types or has just pressed is told, and none after a pause", () => {
+test("a focus that leaves while he types, or is about to, is told, and none after a pause", () => {
 	const { fire, said, state, window } = hands();
 	const leaves = () => fire("blur", { on: window });
 	fire("keydown", { key: "a" });
@@ -159,9 +161,13 @@ test("a focus that leaves while he types or has just pressed is told, and none a
 	expect(said()).toEqual(["lost"]);
 	leaves();
 	expect(said()).toEqual([]);
-	fire("pointerdown");
+	fire("pointerdown", { on: words });
 	leaves();
 	expect(said()).toEqual(["down", "lost"]);
+	// From a button he may go anywhere next.
+	fire("pointerdown");
+	leaves();
+	expect(said()).toEqual(["down"]);
 	// By a Tab he went himself.
 	fire("keydown", { key: "a" });
 	fire("keydown", { key: "Tab" });
@@ -208,6 +214,7 @@ test("only the browser's own events are a person's, and only while they are fres
 	state.at += 2_000;
 	// Nor do those that the code makes explain anything the browser does.
 	fire("keydown", { ...made, key: "Tab" });
+	fire("pointerdown", { ...made, on: words });
 	fire("blur", { on: window });
 	fire("pointerup", made);
 	fire("keypress", made);
@@ -233,4 +240,15 @@ test("a key that a word is still being made of presses nothing", () => {
 	expect(said()).toEqual([]);
 	fire("keydown", { key: "Enter" });
 	expect(said()).toEqual(["key"]);
+});
+
+test("a Tab that the code keeps for itself has led the focus nowhere", () => {
+	const { fire, said, window } = hands();
+	fire("keydown", { key: "Tab", defaultPrevented: true });
+	fire("blur", { on: window });
+	expect(said()).toEqual([]);
+	fire("keydown", { key: "a" });
+	fire("keydown", { key: "Tab", defaultPrevented: true });
+	fire("blur", { on: window });
+	expect(said()).toEqual(["lost"]);
 });

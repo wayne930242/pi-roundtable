@@ -86,7 +86,9 @@ window.turn = () => {};`);
 });
 
 test("a popover he did not open loses its autofocus, however the code walks a list", async () => {
-	const page = await part("");
+	const page = await part(
+		"NodeList.prototype[Symbol.iterator] = function* () {};",
+	);
 	const inner = new page.HTMLElement("input");
 	const box = new page.HTMLElement("div", { inside: [inner] });
 	page.state.focused = false;
@@ -103,6 +105,8 @@ test("a press the code makes on a label is no press of his, though the browser p
 	const page = await part("");
 	const label = new page.HTMLElement("label", { control: page.button });
 	(label.click as () => void)();
+	// In a turn of its own: else the first press would explain the second.
+	await Bun.sleep(1);
 	const event = new (page.window.Event as new (type: string) => object)(
 		"click",
 	);
