@@ -126,6 +126,15 @@
 	font: 400 1.0625rem var(--font);
 }
 
+/* A unit stands close to its number, and a little apart from the next one. */
+.space-part :is(strong, dd) small i {
+	font-size: 0.45em;
+}
+
+.space-part :is(strong, dd) small:not(:last-child) {
+	margin-right: 0.16em;
+}
+
 .space-numbers {
 	display: grid;
 	grid-template-columns: repeat(var(--n), minmax(0, 1fr));
@@ -159,7 +168,6 @@
 }
 
 .space-numbers small {
-	margin-left: 0.12em;
 	color: var(--muted);
 	font: 400 0.78125rem var(--font);
 }

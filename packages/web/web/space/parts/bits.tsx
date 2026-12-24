@@ -29,19 +29,29 @@ export function Figure({
 	text: string;
 	unit?: string | undefined;
 }) {
-	const pieces = text.split(/([^\d.,:/\-+—\s]+)/);
 	// A word alone, such as a book's title, is no number with a unit.
 	if (!/\d/.test(text)) return text;
+	// The spaces go with the small words: at the size of the digits they would be far too wide.
+	const pieces = text.split(/(\s*[^\d.,:/\-+—\s]+\s*)/);
 	return (
 		<>
 			{pieces.map((piece, index) =>
 				// biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one text keep their places
-				index % 2 ? <small key={index}>{piece}</small> : piece,
+				index % 2 ? <Small key={index} text={piece} /> : piece,
 			)}
-			{unit ? <small> {unit}</small> : null}
+			{unit ? <Small text={` ${unit}`} /> : null}
 		</>
 	);
 }
+
+/** A small word with its spaces, which are kept as text and drawn narrow. */
+const Small = ({ text }: { text: string }) => (
+	<small>
+		{text.startsWith(" ") ? <i> </i> : null}
+		{text.trim()}
+		{text.endsWith(" ") ? <i> </i> : null}
+	</small>
+);
 
 /** Which of these queries have no answer at all, and which only an old one. */
 export function unread(space: OpenSpace, queries: readonly Id[]) {
