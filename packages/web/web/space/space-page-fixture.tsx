@@ -1,6 +1,7 @@
 // One Space on a page of its own, over the server of `space-fixture.ts`.
 import { spyOn } from "bun:test";
 import type { ConfigView } from "../../src/api-types.ts";
+import { ActionMenuHost } from "../components/action-menu.tsx";
 import { Toaster } from "../components/toaster.tsx";
 import { openPage, releaseDom } from "../dom.ts";
 import { ConfigContext } from "../lib/config.ts";
@@ -77,6 +78,7 @@ export async function spacePage() {
 					<SpacesContext.Provider value={book}>
 						{id ? <SpaceView id={id} /> : <SpaceShelf />}
 						<Toaster />
+						<ActionMenuHost />
 					</SpacesContext.Provider>
 				</ConfigContext.Provider>,
 			);
