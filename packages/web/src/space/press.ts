@@ -13,7 +13,7 @@ import { isPart } from "./parts.ts";
 import { leaveReceipt, markOf, receiptOf } from "./receipts.ts";
 import { badRequest, SpaceError } from "./refusal.ts";
 import type { Pressing, SpaceRuns } from "./runs.ts";
-import type { SpaceSchedules } from "./schedules.ts";
+import type { Acted, NotedAct, SpaceSchedules } from "./schedules.ts";
 import type { Lease, SpaceSources } from "./sources.ts";
 import type { Id, Press, SourceInfo, SpaceDef } from "./types.ts";
 
@@ -22,12 +22,23 @@ type TaskPress = Extract<Press, { do: "task" }>;
 type Effect =
 	| { do: "refresh"; source: Id }
 	| { do: "task"; press: TaskPress; page: string }
-	| { do: ScheduleAct; schedule: string };
+	| ScheduleEffect;
+type ScheduleEffect = { do: ScheduleAct; schedule: string };
 
-/** What a press finds: its first answer, or what is to be done now. */
+/** What a press finds: its first answer, an act it was about to do before, or what is to be done now. */
 type Found =
-	| { before: SpacePressed; space: OpenSpace }
-	| { before?: undefined; space: OpenSpace; live: Live; effect: Effect };
+	| { before: SpacePressed }
+	| { before?: undefined; noted: NotedAct }
+	| {
+			before?: undefined;
+			noted?: undefined;
+			space: OpenSpace;
+			live: Live;
+			effect: Effect;
+	  };
+
+/** How often the same press looks for the end of its first. */
+const AGAIN_MS = 100;
 
 /** Undoes the making of a task for a request that was answered meanwhile. */
 class Answered extends Error {
@@ -52,8 +63,8 @@ export interface PressDesk {
 /**
  * One person's presses. A press names an element and the version it stood in; what it does is read
  * from the live definition here, and only the owner of a Space gets this far. Its receipt is kept
- * together with what it did, or, where another store did it, after an act that comes to the same
- * when it is done again under the same id.
+ * together with what it did. Where another store does it, it is noted before and has its receipt
+ * after, so that the same press finds out what became of it and does nothing twice.
  */
 export class Presses {
 	readonly #whose: Scope;
@@ -65,15 +76,27 @@ export class Presses {
 		this.#whose = { team: access.team, owner: access.me };
 	}
 
-	async press(id: string, ask: SpacePress): Promise<SpacePressed> {
+	/** `anew`: what was noted of this press is known not to have been done. */
+	async press(
+		id: string,
+		ask: SpacePress,
+		anew = false,
+	): Promise<SpacePressed> {
 		const { requestId, version, el, act = null } = ask;
 		const asked = markOf(id, "press", version, el, act);
 		let lease: Lease | undefined;
 		const found = await this.desk.sql.begin(async (tx) => {
-			const found = await this.#find(tx, id, ask, asked);
-			if (!found.before && found.effect.do === "refresh") {
-				lease = await this.#lease(tx, found.effect.source);
-				await leaveReceipt(tx, this.access, requestId, asked, {});
+			const found = await this.#find(tx, id, ask, asked, anew);
+			if (!found.before && !found.noted) {
+				const { effect } = found;
+				if (effect.do === "refresh") {
+					lease = await this.#lease(tx, effect.source);
+					await leaveReceipt(tx, this.access, requestId, asked, {});
+				} else if (effect.do !== "task")
+					await this.desk.schedules.note(tx, this.access, requestId, asked, {
+						schedule: effect.schedule,
+						act: effect.do,
+					});
 			}
 			await this.access.check(tx);
 			return found;
@@ -84,32 +107,72 @@ export class Presses {
 			if (found.before.task) await this.#call(id, el, found.before.task);
 			return found.before;
 		}
+		if (found.noted) {
+			await this.access.recheck();
+			return this.#goOn(id, ask, asked, found.noted);
+		}
 		const { effect, space, live } = found;
 		if (effect.do === "refresh") return {};
 		await this.access.recheck();
-		if (effect.do === "task")
-			return this.#task(space, live.def, effect, ask, asked);
-		const schedule = await this.desk.schedules.act(
-			this.access.me,
-			effect.schedule,
-			effect.do,
-			requestId,
-		);
-		await this.desk.sql.begin(async (tx) => {
+		return effect.do === "task"
+			? this.#task(space, live.def, effect, ask, asked)
+			: this.#act(id, effect, requestId, asked);
+	}
+
+	// ── Schedules ──
+
+	async #act(
+		id: string,
+		{ schedule, do: act }: ScheduleEffect,
+		requestId: string,
+		asked: string,
+	): Promise<SpacePressed> {
+		const { schedules } = this.desk;
+		let acted: Acted;
+		try {
+			acted = await schedules.act(this.access.me, schedule, act, requestId);
+		} catch (error) {
+			// A run keeps its refusal under the id, and any other act is as if it had not been asked for.
+			if (error instanceof SpaceError && act !== "run")
+				await schedules.forget(this.access, requestId);
+			throw error;
+		}
+		return this.#acted(id, acted, requestId, asked);
+	}
+
+	#acted(
+		id: string,
+		acted: Acted,
+		requestId: string,
+		asked: string,
+	): Promise<SpacePressed> {
+		return this.desk.sql.begin(async (tx) => {
 			await this.access.lock(tx, id);
-			if (effect.do === "run")
-				await this.desk.schedules.remember(
-					tx,
-					this.#whose,
-					schedule,
-					requestId,
-				);
+			await this.desk.schedules.remember(tx, this.#whose, acted, requestId);
 			// The very same request at the same time did the same, and may have been first.
 			if (!(await receiptOf(tx, this.access, requestId, asked)))
 				await leaveReceipt(tx, this.access, requestId, asked, {});
 			await this.access.check(tx);
+			return {};
 		});
-		return {};
+	}
+
+	/** The same press once more, of which only is known what it was about to do. */
+	async #goOn(
+		id: string,
+		ask: SpacePress,
+		asked: string,
+		noted: NotedAct,
+	): Promise<SpacePressed> {
+		const { requestId } = ask;
+		const { me } = this.access;
+		const acted = await this.desk.schedules.became(me, noted, requestId);
+		if (acted) return this.#acted(id, acted, requestId, asked);
+		if (noted.act === "run") return this.press(id, ask, true);
+		// It was never done, or somebody has undone it since: he sees how it stands, and may press anew.
+		if (!noted.fresh) throw new SpaceError("changed");
+		await Bun.sleep(AGAIN_MS);
+		return this.press(id, ask);
 	}
 
 	/** Locks the Space and finds what the press comes to; the right is asked first, and then the receipt. */
@@ -118,6 +181,7 @@ export class Presses {
 		id: string,
 		ask: SpacePress,
 		asked: string,
+		anew = false,
 	): Promise<Found> {
 		const space = await this.access.lock(tx, id);
 		if (space.right !== "owner") throw missing();
@@ -127,7 +191,14 @@ export class Presses {
 			ask.requestId,
 			asked,
 		);
-		if (before) return { before, space };
+		if (before) return { before };
+		const noted = await this.desk.schedules.noted(
+			tx,
+			this.access,
+			ask.requestId,
+			asked,
+		);
+		if (noted && !anew) return { noted };
 		if (space.archivedAt) throw new SpaceError("archived");
 		const live = await this.desk.definitions.live(tx, space);
 		if (live.version !== ask.version) throw new SpaceError("changed");
@@ -158,8 +229,14 @@ export class Presses {
 			throw new SpaceError("gone");
 		const last = await runs.last(this.#whose, space.id, ask.el, book);
 		const state = last.followed?.run.state;
-		if (state === "starting" || state === "running" || state === "waiting")
+		if (state === "starting" || state === "running" || state === "waiting") {
+			// It may be the task of this very press, which came to another host as well.
+			const first = await this.desk.sql.begin((tx) =>
+				receiptOf<SpacePressed>(tx, this.access, ask.requestId, asked),
+			);
+			if (first) return first;
 			throw new SpaceError("running");
+		}
 		const brief = {
 			title: press.title,
 			description: this.#brief(space, def, press, page),

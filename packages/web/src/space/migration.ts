@@ -119,7 +119,17 @@ export const spaceActsMigration: Migration = {
 		await sql`CREATE TABLE IF NOT EXISTS web_space_asked_runs (
 			team_id text NOT NULL, owner_id text NOT NULL, schedule_id bigint NOT NULL,
 			request_id uuid NOT NULL,
+			at timestamptz NOT NULL, -- when it was asked for: an older one never takes its place
 			PRIMARY KEY (team_id, owner_id, schedule_id)
+		)`;
+		// What a request was about to do to a schedule, noted before it was done: the schedules are not
+		// kept here, so a host that stops in between leaves this and no receipt.
+		await sql`CREATE TABLE IF NOT EXISTS web_space_asked_acts (
+			team_id text NOT NULL, person_id text NOT NULL, request_id uuid NOT NULL,
+			asked text NOT NULL, -- as in web_space_receipts
+			schedule text NOT NULL, act text NOT NULL CHECK (act IN ('pause','resume','run')),
+			at timestamptz NOT NULL DEFAULT clock_timestamp(),
+			PRIMARY KEY (team_id, person_id, request_id)
 		)`;
 	},
 };

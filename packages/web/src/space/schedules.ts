@@ -1,13 +1,34 @@
 import type { TransactionSQL } from "bun";
-import { type Schedule, ScheduleError } from "pi-roundtable";
+import {
+	type Schedule,
+	ScheduleError,
+	type ScheduleRunRefusal,
+} from "pi-roundtable";
 import type { OwnerAppOptions } from "../app/app-options.ts";
 import { teamOf } from "../pocket/access.ts";
 import type { Scope } from "../pocket/store.ts";
 import type { ScheduleAct, SpaceSchedule } from "./api-types.ts";
+import type { Asker } from "./receipts.ts";
 import { SpaceError } from "./refusal.ts";
 
 /** What the store of the host says when a paused schedule's only time is over. */
 const PASSED = "That time has passed. Set a new time before resuming.";
+
+/** How long the end of the very same act is waited for, when it was asked for twice at once. */
+const DOING_S = 5;
+
+/** What a request was about to do to a schedule. */
+export interface NotedAct {
+	schedule: string;
+	act: ScheduleAct;
+	/** So short a time ago that it may be under way. */
+	fresh: boolean;
+}
+/** The schedule that was acted on, and for a run when it was asked for. */
+export interface Acted {
+	schedule: number;
+	run?: Date;
+}
 
 /** The schedules a Space names. One of another person is as good as gone, for reading and for a press. */
 export class SpaceSchedules {
@@ -67,28 +88,93 @@ export class SpaceSchedules {
 			: undefined;
 	}
 
-	/**
-	 * Pauses or resumes a schedule, or asks for a run of it now. Done twice under one id it is done
-	 * once: a pause is what it is, and a run is known by the id.
-	 */
+	/** Pauses or resumes a schedule, or asks for a run of it now, which the request id makes one run. */
 	async act(
 		owner: string,
 		name: string,
 		act: ScheduleAct,
 		requestId: string,
-	): Promise<number> {
+	): Promise<Acted> {
 		const found = await this.#own(owner, name);
 		if (!found) throw new SpaceError("gone");
-		if (act === "run") {
-			const answer = await this.host.scheduleRuns?.request(found.id, {
-				requestId,
-				by: owner,
-			});
-			if (!answer) throw new SpaceError("gone");
-			if (!answer.ok) throw new SpaceError(answer.refused);
-		} else await this.#pause(found, act === "pause");
+		if (act !== "run") {
+			await this.#pause(found, act === "pause");
+			this.host.changed();
+			return { schedule: found.id };
+		}
+		const answer = await this.host.scheduleRuns?.request(found.id, {
+			requestId,
+			by: owner,
+		});
+		if (!answer) throw new SpaceError("gone");
+		if (!answer.ok) throw new SpaceError(answer.refused);
 		this.host.changed();
-		return found.id;
+		return (
+			(await this.#run(owner, requestId)) ?? {
+				schedule: found.id,
+				run: new Date(),
+			}
+		);
+	}
+
+	/** The run this request asked for, or why it was refused then. */
+	async #run(owner: string, requestId: string): Promise<Acted | undefined> {
+		const run = await this.host.scheduleRuns?.find(requestId);
+		if (run?.by !== owner) return undefined;
+		if (run.state === "refused")
+			throw new SpaceError((run.why ?? "gone") as ScheduleRunRefusal);
+		return { schedule: run.schedule, run: run.askedAt };
+	}
+
+	/**
+	 * What became of an act that was noted and has no receipt: undefined when it was not done, or when
+	 * the schedule is another by now, so that nobody can tell.
+	 */
+	async became(
+		owner: string,
+		{ schedule, act }: NotedAct,
+		requestId: string,
+	): Promise<Acted | undefined> {
+		if (act === "run") return this.#run(owner, requestId);
+		const found = await this.#own(owner, schedule);
+		if (!found) throw new SpaceError("gone");
+		return Boolean(found.paused) === (act === "pause")
+			? { schedule: found.id }
+			: undefined;
+	}
+
+	/** Notes what this request is about to do. */
+	async note(
+		tx: TransactionSQL,
+		{ team, me }: Asker,
+		requestId: string,
+		asked: string,
+		{ schedule, act }: Pick<NotedAct, "schedule" | "act">,
+	): Promise<void> {
+		await tx`INSERT INTO web_space_asked_acts (team_id, person_id, request_id, asked, schedule, act)
+			VALUES (${team}, ${me}, ${requestId}, ${asked}, ${schedule}, ${act}) ON CONFLICT DO NOTHING`;
+	}
+
+	/** What this very request was about to do before. */
+	async noted(
+		tx: TransactionSQL,
+		{ team, me }: Asker,
+		requestId: string,
+		asked: string,
+	): Promise<NotedAct | undefined> {
+		const [row]: (NotedAct & { asked: string })[] =
+			await tx`SELECT asked, schedule, act,
+				at > clock_timestamp() - make_interval(secs => ${DOING_S}) AS fresh
+			FROM web_space_asked_acts
+			WHERE team_id = ${team} AND person_id = ${me} AND request_id = ${requestId}`;
+		if (row && row.asked !== asked) throw new SpaceError("reused");
+		return row;
+	}
+
+	/** It was refused, so nothing was done. */
+	async forget({ team, me }: Asker, requestId: string): Promise<void> {
+		await this.host.database`DELETE FROM web_space_asked_acts
+			WHERE team_id = ${team} AND person_id = ${me} AND request_id = ${requestId}`;
 	}
 
 	async #pause({ id, channel }: Schedule, paused: boolean): Promise<void> {
@@ -105,15 +191,17 @@ export class SpaceSchedules {
 			throw new SpaceError(paused ? "no_pause" : "changed");
 	}
 
-	/** Remembers which run was asked for here, so that the Space can tell how it goes. */
+	/** Remembers which run was asked for here last, so that the Space can tell how it goes. */
 	async remember(
 		tx: TransactionSQL,
 		{ team, owner }: Scope,
-		schedule: number,
+		{ schedule, run }: Acted,
 		requestId: string,
 	): Promise<void> {
-		await tx`INSERT INTO web_space_asked_runs (team_id, owner_id, schedule_id, request_id)
-			VALUES (${team}, ${owner}, ${schedule}, ${requestId})
-			ON CONFLICT (team_id, owner_id, schedule_id) DO UPDATE SET request_id = excluded.request_id`;
+		if (!run) return;
+		await tx`INSERT INTO web_space_asked_runs AS known (team_id, owner_id, schedule_id, request_id, at)
+			VALUES (${team}, ${owner}, ${schedule}, ${requestId}, ${run})
+			ON CONFLICT (team_id, owner_id, schedule_id) DO UPDATE
+			SET request_id = excluded.request_id, at = excluded.at WHERE known.at <= excluded.at`;
 	}
 }
