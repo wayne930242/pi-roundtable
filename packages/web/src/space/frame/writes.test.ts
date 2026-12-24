@@ -321,6 +321,20 @@ test("he goes into the part by Tab, by a press, from another part, or from the p
 	await pointer.did("down");
 	expect(settle(pointer)).toEqual([]);
 
+	// The part was busy when he pressed in it. That explains the focus, and saves nothing.
+	const slow = await setup();
+	takeFocus(slow)();
+	await slow.did("late", "up");
+	await slow.send(add(1));
+	await slow.did("key");
+	await slow.send(add(2));
+	expect(settle(slow)).toEqual([]);
+	expect(slow.refused(REFUSED.press)).toEqual([1, 2]);
+	await slow.press();
+	await slow.did("key");
+	await slow.send(add(3));
+	expect(slow.seen.writes).toHaveLength(1);
+
 	const across = await setup();
 	takeFocus(across)({ tagName: "IFRAME" });
 	expect(settle(across)).toEqual([]);

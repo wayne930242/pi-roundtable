@@ -34,9 +34,11 @@ function tellHands({ apply, getter, isElement, nameOf, now }, sendText) {
 		pressed[type] = true;
 
 	let hand = "";
-	const did = (event, act) => {
-		if (hand && event.isTrusted && now() - stampOf(event) < FRESH_MS)
-			sendText(`{"t":"hand","hand":"${hand}","did":"${act}"}`);
+	/** `late` is said instead of `act` when the event is old; without it nothing is. */
+	const did = (event, act, late) => {
+		const word = now() - stampOf(event) < FRESH_MS ? act : late;
+		if (hand && event.isTrusted && word)
+			sendText(`{"t":"hand","hand":"${hand}","did":"${word}"}`);
 	};
 	/** Whether this key presses something, and is no letter or line on its way into a text. */
 	const presses = (key, event) => {
@@ -58,7 +60,7 @@ function tellHands({ apply, getter, isElement, nameOf, now }, sendText) {
 	};
 	const listen = (type, listener) =>
 		window.addEventListener(type, listener, true);
-	listen("pointerdown", (event) => did(event, "down"));
+	listen("pointerdown", (event) => did(event, "down", "late"));
 	listen("pointerup", (event) => did(event, "up"));
 	let spaced = false;
 	listen("keydown", (event) => {

@@ -57,6 +57,8 @@ export function watchHands({
 	/** Set while it is not known who led the focus into the frame. */
 	let doubt: (() => void) | undefined;
 	let asked = false;
+	/** The focus may have followed an old press: no key counts until a new one. */
+	let late = false;
 	let landed: { moved: boolean } | undefined;
 	let places: { until: number; top: number }[] = [];
 
@@ -84,6 +86,7 @@ export function watchHands({
 		const left = clock.now();
 		const led = asked || left - tabbed < HAND_LIMITS.pressMs;
 		tabbed = Number.NEGATIVE_INFINITY;
+		if (led) late = false;
 		// From one frame to the next: the page sees neither the key nor the press.
 		if (led || (target as { tagName?: string } | null)?.tagName === "IFRAME")
 			return;
@@ -112,12 +115,14 @@ export function watchHands({
 			const at = clock.now();
 			if (act === "key") {
 				// Else a key meant for the page would do.
-				if (!doubt || at - touched < HAND_LIMITS.pressMs)
+				if (!late && (!doubt || at - touched < HAND_LIMITS.pressMs))
 					press = { at, moved: false };
 				return;
 			}
 			touched = at;
-			if (act === "down") landed = { moved: moved() };
+			if (act !== "up") late = act === "late";
+			if (late) landed = undefined;
+			else if (act === "down") landed = { moved: moved() };
 			else {
 				press = { at, moved: landed?.moved ?? true };
 				landed = undefined;

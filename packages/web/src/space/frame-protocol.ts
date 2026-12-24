@@ -76,7 +76,8 @@ export type FromFrame =
 	| { t: "escape" }
 	| { t: "pong"; n: number };
 
-export type HandAct = "down" | "up" | "key";
+/** `late` is a pointer that went down while the frame was busy: true, and no word about now. */
+export type HandAct = "down" | "late" | "up" | "key";
 
 /** The one message sent to the window, and not over the port: the code's document stands. */
 export const READY = '{"t":"ready"}';
@@ -119,6 +120,7 @@ function keysAre(value: Shape, keys: readonly string[]): boolean {
 		keys.every((key) => key.endsWith("?") || Object.hasOwn(value, key))
 	);
 }
+const HAND_ACTS: readonly HandAct[] = ["down", "late", "up", "key"];
 const isHand = (value: unknown): value is string =>
 	typeof value === "string" && /^[0-9a-f-]{36}$/.test(value);
 const isCount = (value: unknown): value is number =>
@@ -168,7 +170,7 @@ const FROM_FRAME: Record<FromFrame["t"], (value: Shape) => boolean> = {
 	hand: (m) =>
 		keysAre(m, ["hand", "did"]) &&
 		isHand(m.hand) &&
-		(m.did === "down" || m.did === "up" || m.did === "key"),
+		HAND_ACTS.some((act) => act === m.did),
 	moved: (m) => keysAre(m, []),
 	escape: (m) => keysAre(m, []),
 	pong: (m) => keysAre(m, ["n"]) && isCount(m.n),
