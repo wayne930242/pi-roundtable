@@ -19,6 +19,7 @@ import {
 } from "../../src/space/answers.ts";
 import { whenOf } from "../../src/space/clock.ts";
 import { health, healthHost } from "../../src/space/example/health.ts";
+import { offersDays } from "../../src/space/parts.ts";
 import { sampleAnswers, sampleOf } from "../../src/space/sample.ts";
 import type {
 	QueryAnswer,
@@ -120,15 +121,17 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 	};
 
 	/** What the queries answer: those over records from the records, those of a source from the samples. */
-	const answers = (kept: Kept): Record<string, QueryAnswer> => {
-		const { def } = kept.view;
+	const answers = (
+		{ view: { def }, empty, records }: Kept,
+		count = 14,
+	): Record<string, QueryAnswer> => {
 		const sources = healthHost.sources ?? {};
-		const samples = sampleAnswers(def, { sources, empty: kept.empty });
+		const samples = sampleAnswers(def, { sources, empty, count });
 		return Object.fromEntries(
 			Object.entries(def.queries).map(([id, query]) => {
 				const kind = def.kinds.find((one) => one.id === query.from);
 				if (!kind) return [id, samples[id] as QueryAnswer];
-				const rows: QueryRow[] = kept.records
+				const rows: QueryRow[] = records
 					.filter((one) => one.kind === kind.id && !one.gone)
 					.sort((a, b) => (a.at < b.at ? 1 : -1))
 					.map((one) =>
@@ -255,7 +258,27 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 		if (!kept) return Response.json({ error: "Not found." }, { status: 404 });
 		if (!what) return Response.json(kept.view);
 		const asked = query.get("q")?.split(",");
-		const all = answers(kept);
+		const days = Number(query.get("days") ?? 0);
+		const { def } = kept.view;
+		const [one = ""] = asked ?? [];
+		const own = def.queries[one];
+		if (days && days !== own?.days && !offersDays(def, one, days))
+			return refusal(409, "changed");
+		const all = answers(
+			days && own
+				? {
+						...kept,
+						view: {
+							...kept.view,
+							def: {
+								...def,
+								queries: { ...def.queries, [one]: { ...own, days } },
+							},
+						},
+					}
+				: kept,
+			days || undefined,
+		);
 		const data: SpaceData = {
 			version: kept.view.version,
 			rev: kept.view.rev,

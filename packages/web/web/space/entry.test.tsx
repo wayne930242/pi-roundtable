@@ -254,6 +254,80 @@ test("a tick stands at once, and goes back when the server refuses it", async ()
 	await f.until(() => words("list").includes("A new book"), "listed");
 });
 
+test("a tick taken back while the page reads again goes to the server too", async () => {
+	server = spaceServer([{ def: reading }]);
+	await f.open(server);
+	await f.show();
+	const tick = () =>
+		f.find<HTMLInputElement>('[data-el="list"] input[type="checkbox"]');
+	const was = tick()?.checked;
+	const real = server.answer;
+	server.answer = async (path, query, init) => {
+		const answer = await real(path, query, init);
+		if ((init?.method ?? "GET") === "GET") await Bun.sleep(60);
+		return answer;
+	};
+	await f.page.click(tick());
+	await f.until(() => server.writes().length === 1, "sent");
+	await f.settle(20);
+	await f.page.click(tick());
+	expect(tick()?.checked).toBe(was);
+	await f.until(() => server.writes().length === 2, "taken back");
+	await f.settle(200);
+	expect(tick()?.checked).toBe(was);
+});
+
+test("words a full device has no room for are asked about before a logout all the same", async () => {
+	const real = globalThis.localStorage;
+	const full = new Proxy(real, {
+		get: (storage, name) =>
+			name === "setItem"
+				? (key: string, value: string) => {
+						if (key.startsWith("rt-space:")) throw new Error("full");
+						storage.setItem(key, value);
+					}
+				: typeof Reflect.get(storage, name) === "function"
+					? Reflect.get(storage, name).bind(storage)
+					: Reflect.get(storage, name),
+	});
+	const put = (value: Storage) =>
+		Object.defineProperty(globalThis, "localStorage", {
+			configurable: true,
+			value,
+		});
+	put(full);
+	try {
+		await start();
+		await f.type(field("note"), "half a thought");
+		expect(JSON.stringify({ ...real })).not.toContain("half a thought");
+		expect(f.book.unsaved()).toBe(1);
+		await f.type(field("note"), "");
+		expect(f.book.unsaved()).toBe(0);
+	} finally {
+		put(real);
+	}
+});
+
+test("a choice of a drop-down goes out as it is written, spaces and all", async () => {
+	const def = structuredClone(health);
+	const choices = ["far  apart", "b", "c", "d", "e"];
+	def.kinds[0]?.fields.push({
+		id: "where",
+		name: "Where",
+		type: "choice",
+		choices,
+		optional: true,
+	});
+	await start(spaceServer([{ def }]));
+	const options = [
+		...(f.find(field("where"))?.querySelectorAll("option") ?? []),
+	];
+	expect(options.map((one) => one.getAttribute("value"))).toEqual([
+		"",
+		...choices,
+	]);
+});
+
 test("words whose field a new version dropped are kept in view, to copy or to throw away", async () => {
 	await start();
 	await f.type(field("note"), "a thought to keep");

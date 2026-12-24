@@ -96,6 +96,28 @@ test("another number of days answers the tap at once, and the old bars stay unti
 	);
 });
 
+test("a chart goes back to the page's own numbers when a new version offers no other days", async () => {
+	const server = spaceServer();
+	await f.open(server);
+	await f.show();
+	await f.page.click(f.button("趨勢"));
+	const bars = () => part("sleep")?.querySelectorAll(".space-bars i").length;
+	const month = part("sleep")?.querySelectorAll("input")[1];
+	await f.page.click(month ?? null);
+	await f.until(() => bars() === 30, "a month");
+	const kept = server.space();
+	const def = structuredClone(health);
+	const chart = def.pages.find(({ id }) => id === "trend")?.els.sleep;
+	delete chart?.props.ranges;
+	kept.view = { ...kept.view, version: 2, rev: 5, def };
+	await f.page.act(() => f.book.changed([uuid(1)]));
+	await f.until(
+		() => !part("sleep")?.querySelector("input"),
+		"the new version",
+	);
+	await f.until(() => bars() === 14, "the page's own days");
+});
+
 test("several queries of a table give a filter, and all of them stand together first", async () => {
 	await f.open(spaceServer());
 	await f.show();
