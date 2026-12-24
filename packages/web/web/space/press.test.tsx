@@ -286,7 +286,10 @@ test("after a press the focus stays in the part, and goes nowhere when he is els
 	await says(SCHEDULE, "Not sure whether that went through.");
 	server.down = false;
 	await keyed(f.button("Ask again", SCHEDULE));
-	await says(SCHEDULE, "Next run");
+	await f.until(
+		() => toggle?.getAttribute("aria-checked") === "true",
+		"it goes on",
+	);
 	expect(inside(SCHEDULE)).toBe(true);
 
 	// He went on to another part: nothing calls him back.
