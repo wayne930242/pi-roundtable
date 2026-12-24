@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import {
 	AGENTS,
+	isPrivateTool,
 	type PrivateToolTurn,
 	SYSTEM_PRINCIPAL,
 	type TurnHandle,
@@ -111,18 +112,14 @@ describeDb("what knights do in the Spaces of their owner", () => {
 	afterAll(async () => host?.stop());
 
 	test("every tool is the owner's and seals its calls", () => {
-		const tools = spaceTools(desk) as {
-			name: string;
-			private?: true;
-			minTier: string;
-		}[];
-		expect(tools.map(({ name }) => name)).toEqual([
-			"space_list",
-			"space_read",
-			"space_add",
+		const tools = spaceTools(desk) as { name: string; minTier: string }[];
+		expect(
+			tools.map(({ name, minTier }) => [name, minTier, isPrivateTool(name)]),
+		).toEqual([
+			["space_list", "owner", true],
+			["space_read", "owner", true],
+			["space_add", "owner", true],
 		]);
-		for (const tool of tools)
-			expect(tool).toMatchObject({ private: true, minTier: "owner" });
 	});
 
 	test("the list tells what each Space of the owner holds, and no record or other person's Space", async () => {
