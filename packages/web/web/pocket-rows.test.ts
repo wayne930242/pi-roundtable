@@ -239,7 +239,13 @@ test("a line the knight put another in place of does not come back beside what t
 	// Milk, eggs, bread and tea, and then "ten eggs".
 	const words = [
 		["Milk", "Eggs", "Bread", "Tea", "Eggs, 12"],
-		["牛奶", "雞蛋", "麵包", "茶葉", "雞蛋十顆"],
+		[
+			"\u725b\u5976",
+			"\u96de\u86cb",
+			"\u9eb5\u5305",
+			"\u8336\u8449",
+			"\u96de\u86cb\u5341\u9846",
+		],
 	].map((all) => all.map((word) => `- [ ] ${word}`));
 	for (const [milk = "", eggs = "", bread, tea, more] of words) {
 		const after = `${milk}|${bread}|${tea}`;
