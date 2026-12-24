@@ -4,8 +4,10 @@
 import type {
 	RecordAdd,
 	RecordChange,
+	SourceCopy,
 	SpaceCard,
 	SpaceData,
+	SpacePress,
 	SpaceRecord,
 	SpaceView,
 } from "../../src/api-types.ts";
@@ -212,6 +214,10 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 		failed: [] as string[],
 		/** The next write is refused so. */
 		refuse: undefined as Response | undefined,
+		/** How the copy of the watch stands, beside its age. */
+		watch: {} as Partial<SourceCopy>,
+		/** What the presses did, each once. */
+		pressed: [] as SpacePress[],
 		space(id = uuid(1)): Kept {
 			const kept = spaces.get(id);
 			if (!kept) throw new Error(`no Space ${id}`);
@@ -303,6 +309,7 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 					name: "Watch",
 					at: kept.empty ? null : "2026-01-31T07:12:00Z",
 					when: kept.empty ? "" : "1/31 07:12",
+					...server.watch,
 				},
 			},
 		};
@@ -311,7 +318,7 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 
 	function write(
 		method: string,
-		[id = "", , rid, restore]: string[],
+		[id = "", what, rid, restore]: string[],
 		body: Record<string, unknown>,
 	): Response {
 		const kept = spaces.get(id);
@@ -327,6 +334,12 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 			const { refuse } = server;
 			server.refuse = undefined;
 			return refuse;
+		}
+		if (what === "press") {
+			const answer = press(kept, body as unknown as SpacePress);
+			if (answer instanceof Response) return answer;
+			receipts.set(requestId, { body: text, answer });
+			return Response.json(answer);
 		}
 		const done = (held: Held) => {
 			kept.view = { ...kept.view, rev: kept.view.rev + 1 };
@@ -367,6 +380,43 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 		} else held.gone = !restore;
 		held.version += 1;
 		return done(held);
+	}
+	/** Carries a press out as the host does, as far as the page is told of it. */
+	function press(kept: Kept, ask: SpacePress): Response | object {
+		const { view } = kept;
+		const el = view.def.pages.find(({ els }) => ask.el in els)?.els[ask.el];
+		if (!el || ask.version !== view.version) return refusal(409, "changed");
+		server.pressed.push(ask);
+		if (ask.act) {
+			const [name = "", schedule] = Object.entries(view.schedules)[0] ?? [];
+			if (!schedule) return refusal(409, "gone");
+			const { paused: _, asked: __, ...rest } = schedule;
+			kept.view = {
+				...view,
+				schedules: {
+					[name]: {
+						...rest,
+						...(ask.act === "pause" && {
+							paused: true as const,
+							nextRun: null,
+						}),
+						...(ask.act === "run" && { asked: "waiting" as const }),
+					},
+				},
+			};
+			return {};
+		}
+		if (el.type === "Numbers") {
+			server.watch = { busy: true };
+			return {};
+		}
+		made += 1;
+		const run = { task: uuid(made), state: "starting" as const };
+		kept.view = {
+			...view,
+			runs: { [ask.el]: { ...run, at: NOW.toISOString(), when: "2/1 00:00" } },
+		};
+		return { task: run.task };
 	}
 	return server;
 }
