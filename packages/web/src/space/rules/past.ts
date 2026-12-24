@@ -1,8 +1,13 @@
 import type { Field, Id, Kind, SpaceDef } from "../types.ts";
 import { type Reader, step } from "./reader.ts";
 
-const typesOf = (field: Field) =>
-	`${field.type}${field.as === "minutes" ? " in minutes" : ""}`;
+const typesOf = ({ type, as, unit }: Field) =>
+	`${type}${as === "minutes" ? " in minutes" : unit === undefined ? "" : ` in ${unit}`}`;
+
+/** Whether an old number would mean something else now. A number without a unit may be given one. */
+const otherUnit = (before: Field, now: Field): boolean =>
+	(before.unit !== undefined && now.unit !== before.unit) ||
+	(now.as ?? "plain") !== (before.as ?? "plain");
 
 /** Whether every value `before` took is still taken, and what is in the way. */
 function narrowed(before: Field, now: Field): string | undefined {
@@ -20,6 +25,10 @@ function narrowed(before: Field, now: Field): string | undefined {
 		const times = (before.step ?? 0) / now.step;
 		if (times < 1 || Math.abs(times - Math.round(times)) > 1e-9)
 			return "`step` may only become finer or go away";
+		// Steps are counted from `min`, and from nothing without one.
+		const moved = ((before.min ?? 0) - (now.min ?? 0)) / now.step;
+		if (Math.abs(moved - Math.round(moved)) > 1e-6)
+			return "`min` may only move by whole steps, or old values fall between them";
 	}
 	const gone = before.choices?.filter((one) => !now.choices?.includes(one));
 	return gone?.length ? `choices still in use: ${gone.join(", ")}` : undefined;
@@ -34,10 +43,7 @@ function checkField(r: Reader, before: Field, now: Field, path: string): void {
 		);
 		return;
 	}
-	if (
-		(before.unit !== undefined && now.unit !== before.unit) ||
-		(now.as ?? "plain") !== (before.as ?? "plain")
-	)
+	if (otherUnit(before, now))
 		r.add(
 			"field_unit",
 			path,
@@ -108,7 +114,7 @@ export function checkPast(
 					now.get(id)?.fields.findIndex((field) => field.id === was.id) ?? -1;
 				const field = now.get(id)?.fields[index];
 				if (!field || known.has(name) || told.has(name)) continue;
-				if (typesOf(field) === typesOf(was)) continue;
+				if (field.type === was.type && !otherUnit(was, field)) continue;
 				told.add(name);
 				r.add(
 					"id_reused",
