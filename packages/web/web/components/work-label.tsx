@@ -7,6 +7,7 @@ import { stateLabel } from "../lib/task-view.ts";
 import { schedulesOf } from "../lib/work-segment.ts";
 import type { WorkRow } from "../lib/work-tree.ts";
 import { describeRecurrence, ScheduleToggle } from "../pages/schedules.tsx";
+import { Icon } from "./icons.tsx";
 
 export function scheduleSummary(schedules: WorkSchedule[], zone: string) {
 	const next = schedules
@@ -45,6 +46,27 @@ export function ScheduleList({
 				</li>
 			))}
 		</ul>
+	);
+}
+
+/** The schedules of a conversation as one line that opens on their list. */
+export function ScheduleFold({
+	schedules,
+	open,
+}: {
+	schedules: WorkSchedule[];
+	open?: boolean;
+}) {
+	const { timeZone } = useConfig();
+	return (
+		<details className="work-schedules" open={open}>
+			<summary>
+				<Icon name="schedules" size={18} />
+				<span>{scheduleSummary(schedules, timeZone)}</span>
+				<Icon name="chevron" size={16} />
+			</summary>
+			<ScheduleList schedules={schedules} />
+		</details>
 	);
 }
 

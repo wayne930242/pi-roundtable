@@ -35,7 +35,7 @@ import { TalkComposer } from "./talk-composer.tsx";
 import { type Turn, Turns } from "./turns.tsx";
 import { BranchText, picked, useBranch } from "./work-branch.tsx";
 import { workAuthor } from "./work-detail.tsx";
-import { ScheduleList, scheduleSummary } from "./work-label.tsx";
+import { ScheduleFold } from "./work-label.tsx";
 
 /** How near its start or its end the conversation reads on by itself. */
 const NEAR = 400;
@@ -86,7 +86,7 @@ export function KnightTalk({
 	/** None while the list lies over it. */
 	address: string | undefined;
 }) {
-	const { timeZone, panes } = useConfig();
+	const { panes } = useConfig();
 	const board = useWorkVisit()?.memory.board;
 	const history = useWorkHistory(grant, link);
 	const { root, page, denied, error, refresh, moving, extend, draft } = history;
@@ -182,15 +182,7 @@ export function KnightTalk({
 					},
 				})}
 			/>
-			{!!schedules.length && (
-				<details className="work-schedules">
-					<summary>
-						<Icon name="schedules" size={18} />{" "}
-						{scheduleSummary(schedules, timeZone)}
-					</summary>
-					<ScheduleList schedules={schedules} />
-				</details>
-			)}
+			{!!schedules.length && <ScheduleFold schedules={schedules} />}
 			{(error || denied) && (
 				<p role="alert">
 					{denied
