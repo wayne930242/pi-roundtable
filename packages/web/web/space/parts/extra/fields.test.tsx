@@ -193,7 +193,7 @@ test("a choice without one for all is given the way back", async () => {
 });
 
 test("many choices, or long ones, are a drop-down with its name", async () => {
-	const choices = ["one", "two", "three", "four", "five", "six"];
+	const choices = ["one", "two", "three", "four", "five", "six", "seven"];
 	const long = ["a rather long word", "another rather long one"];
 	const at = "/ui/any";
 	await f.start(

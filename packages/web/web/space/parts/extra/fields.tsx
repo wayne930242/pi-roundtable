@@ -164,12 +164,12 @@ export function NumberFieldPart({
 	);
 }
 
-/** Whether names stand beside each other in the width of a phone; about 14 px for a Chinese character, and less for a letter. */
+/** Whether names stand beside each other on a phone: 14 px for a Chinese character, 8 for a letter, and room for a finger. */
 function fits(names: readonly string[]): boolean {
 	const widths = names.map((name) =>
-		[...name].reduce((sum, one) => sum + (one > "⺀" ? 14 : 8), 8),
+		[...name].reduce((sum, one) => sum + (one > "\u2e80" ? 14 : 8), 8),
 	);
-	return names.length * Math.max(...widths) <= 300;
+	return names.length * Math.max(44, ...widths) <= 300;
 }
 
 export function ChoicePart({ el, label, at, choices }: PartView<"Choice">) {
