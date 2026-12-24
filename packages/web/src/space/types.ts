@@ -65,7 +65,7 @@ export type QueryPick =
 	| "max";
 
 export interface Query {
-	/** What its answer is called on the page, such as 「這個月平均」. Without it: the name of its series, field or kind. */
+	/** What its answer is called on the page, such as "Average this month". Without it: the name of its series, field or kind. */
 	name?: string;
 	from: Id | SourceRef;
 	all?: Cond[];
@@ -221,7 +221,7 @@ export interface QueryAnswer {
 	as?: NumberLook;
 	/** Null when there is nothing to work out. */
 	value: number | null;
-	/** Ready to stand in a sentence, without the unit; 「—」 when there is nothing. */
+	/** Ready to stand in a sentence, without the unit; a dash when there is nothing. */
 	text: string;
 	/** The time of the newest record it rests on. */
 	at: string | null;
