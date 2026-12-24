@@ -156,6 +156,21 @@ test("two numbers of one unit that are told as a pair are asked for as one", asy
 	);
 });
 
+test("a field that may stay empty is named with its unit first", async () => {
+	const def = structuredClone(reading);
+	def.kinds[0]?.fields.splice(0, 1);
+	const [now] = def.pages;
+	if (!now) throw new Error("no page");
+	now.side = ["left"];
+	now.els.left = { type: "Entry", props: { kinds: ["book"] } };
+	await f.open(spaceServer([{ def }]));
+	await f.show();
+	const labels = [...(part("left")?.querySelectorAll("label") ?? [])];
+	expect(labels.map((label) => label.textContent)).toContain(
+		"Time spent minutes, optional",
+	);
+});
+
 test("a cell of numbers is marked as one that never wraps, and one of words is not", async () => {
 	await f.open(spaceServer());
 	await f.show();

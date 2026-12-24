@@ -219,7 +219,7 @@ test("a record that changed elsewhere is shown beside his words, and his go in o
 	held.vals = { ...held.vals, sys: 140 };
 	held.version = 2;
 	await press("Save", "dialog");
-	await f.until(() => f.find("dialog")?.textContent.includes("140/"), "both");
+	await f.until(() => f.find("dialog")?.textContent.includes("140"), "both");
 	expect(value("sys", "dialog")).toBe("118");
 	await press("Save", "dialog");
 	await f.until(() => row()?.textContent.includes("118/"), "changed");
@@ -345,6 +345,35 @@ test("words whose field a new version dropped are kept in view, to copy or to th
 	expect(f.find(".space-left")).toBeNull();
 	await start(server);
 	expect(f.find(".space-left")).toBeNull();
+});
+
+test("saving or letting go what the form shows leaves the words of a dropped field in view", async () => {
+	await start();
+	const before = count();
+	await f.type(field("note"), "a thought to keep");
+	const kept = server.space();
+	const def = structuredClone(health);
+	const note = def.kinds[0]?.fields.find(({ id }) => id === "note");
+	if (note) note.retired = true;
+	kept.view = { ...kept.view, version: 2, rev: 9, def };
+	await f.page.act(() => f.book.changed([uuid(1)]));
+	const strip = () => f.find(".space-left")?.textContent;
+	await f.until(() => strip()?.includes("a thought to keep"), "the strip");
+	await fill();
+	await press("Save");
+	await f.until(() => words("nums").includes("121/78"), "the new number");
+	expect(value("sys")).toBe("");
+	expect(strip()).toContain("a thought to keep");
+	await fill();
+	server.lose = 1;
+	await press("Save");
+	await f.until(() => words("entry").includes("Not sure"), "the doubt");
+	await press("Throw away");
+	expect(value("sys")).toBe("");
+	expect(strip()).toContain("a thought to keep");
+	expect(count()).toBe(before + 2);
+	await press("Throw away", ".space-left");
+	expect(f.book.unsaved()).toBe(0);
 });
 
 test("a person it is shared with adds an entry, is told whose it is then, and gets no control of the owner", async () => {

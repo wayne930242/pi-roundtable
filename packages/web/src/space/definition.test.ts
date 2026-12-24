@@ -260,6 +260,35 @@ describe("old records under a new definition", () => {
 		expect(faultsOf(weight("kg"), host, reading)).toEqual([]);
 	});
 
+	test("what every older version let in counts, also after going back to an older one", () => {
+		const pages = (more: object) =>
+			changed((def) => {
+				Object.assign(def.kinds[0].fields[2], more);
+			}) as SpaceDef;
+		const host = (more: object) => ({ ...readingHost, past: [pages(more)] });
+		const at = "/kinds/0/fields/2";
+		// Without a unit, then in sheets, then back to no unit.
+		const sheets = host({ unit: "sheets" });
+		expect(faultsOf(pages({ unit: "leaves" }), sheets, reading)).toEqual([
+			["field_unit", at],
+		]);
+		expect(faultsOf(pages({ unit: "sheets" }), sheets, reading)).toEqual([]);
+		// The wider limit is gone again, and its records are still there.
+		const wide = host({ max: 9000 });
+		expect(faultsOf(pages({ max: 5000 }), wide, reading)).toEqual([
+			["field_narrowed", at],
+		]);
+		expect(faultsOf(pages({ max: 9000 }), wide, reading)).toEqual([]);
+		// One fault is told once, however many versions it is one for.
+		expect(
+			faultsOf(
+				pages({ max: 2000 }),
+				{ ...readingHost, past: [reading, pages({ max: 9000 }), reading] },
+				reading,
+			),
+		).toEqual([["field_narrowed", at]]);
+	});
+
 	test("a lower limit may not move the steps off the values already taken", () => {
 		const minutes = (more: object) =>
 			changed((def) => {

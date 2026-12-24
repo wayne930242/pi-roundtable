@@ -150,6 +150,32 @@ test("a person can always let an entry in doubt go, also where nothing shows its
 	expect(f.book.unsaved()).toBe(0);
 });
 
+test("an entry in doubt without a word in it can be let go when its form is gone", async () => {
+	const def = structuredClone(health);
+	def.kinds.push({
+		id: "pill",
+		name: "Pill",
+		show: "{took}",
+		fields: [{ id: "took", name: "Took it", type: "check", optional: true }],
+	});
+	const [today] = def.pages;
+	const part = today?.els.entry;
+	if (part?.type !== "Entry") throw new Error("no entry");
+	part.props = { ...part.props, kinds: ["pill"] };
+	await start(spaceServer([{ def }]));
+	server.lose = 1;
+	await press("Save");
+	await f.until(() => words("entry").includes("Not sure"), "the doubt");
+	const kept = server.space();
+	kept.view = { ...kept.view, version: 2, rev: 9, def: health };
+	await again();
+	await f.until(() => f.find(".space-left"), "the strip");
+	expect(f.find(".space-left")?.textContent).toContain("Not sure");
+	await press("Throw away", ".space-left");
+	expect(f.find(".space-left")).toBeNull();
+	expect(f.book.unsaved()).toBe(0);
+});
+
 test("a tick, and an undo, that got no answer ask again under their own id", async () => {
 	await start(spaceServer([{ def: reading }]));
 	const tick = () =>
