@@ -26,7 +26,7 @@ const inTalk = (sql: Db, talk: Talk) =>
 	sql`${here(sql, talk)} AND space_id IS NOT DISTINCT FROM ${talk.space}::uuid`;
 /** The definition of a plan is large, and only its build reads it. */
 const columns = (sql: Db, whole: boolean) =>
-	sql`id::text, space_id::text AS space, seq::text, at, kind, state, base, step, why,
+	sql`id::text, space_id::text AS space, at, kind, state, base, step, why,
 		${whole ? sql`body` : sql`body #- '{plan,def}' AS body`},
 		(SELECT cur FROM web_spaces s WHERE s.team_id = web_space_turns.team_id AND s.id = space_id) AS cur`;
 /** What is left of a row's body when its run ends: nothing of the login that it went on under. */

@@ -68,7 +68,6 @@ export interface PlanBody {
 export interface TurnRow {
 	id: string;
 	space: string | null;
-	seq: string;
 	at: Date;
 	kind: "me" | "say" | "plan";
 	state: PlanState | null;
