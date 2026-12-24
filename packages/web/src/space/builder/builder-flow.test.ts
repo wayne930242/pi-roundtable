@@ -547,4 +547,32 @@ describeDb("a Space through its Builder", () => {
 		// The server says who sees it, since the model cannot know.
 		expect(open.seenBy.people).toHaveLength(1);
 	});
+
+	test("the log tells of plans, times and reasons, and nothing of what was said", async () => {
+		const space = await seeded();
+		host.log.length = 0;
+		const { id } = await host.made(
+			"MARK-ASKED",
+			onePageMore({ will: "MARK-WILL", did: "MARK-DID", name: "MARK-NAME" }),
+			space,
+		);
+		const failing = await host.ask("MARK-AGAIN", space);
+		(await host.model.next()).fail(new Error("MARK-PROVIDER"));
+		await host.settled(failing.turn.id, "failed");
+		const shapeless = await host.ask("MARK-MORE", space);
+		for (let n = 0; n < 3; n++) (await host.model.next()).answer("MARK-ANSWER");
+		await host.settled(shapeless.turn.id, "failed");
+		const ms = expect.any(Number);
+		expect(
+			host.log.flatMap(({ message, fields }) =>
+				message === "a run of the Builder ended" ? [fields] : [],
+			),
+		).toEqual([
+			{ plan: id, state: "open", ms },
+			{ plan: id, state: "live", ms },
+			{ plan: failing.turn.id, state: "failed", why: "no_answer", ms },
+			{ plan: shapeless.turn.id, state: "failed", why: "no_idea", ms },
+		] as never);
+		expect(JSON.stringify(host.log)).not.toContain("MARK");
+	});
 });

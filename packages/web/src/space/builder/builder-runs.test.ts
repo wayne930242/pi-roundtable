@@ -1,11 +1,11 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
-import type { SQL } from "bun";
 import { ConfigError } from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
 import {
 	answerFor,
 	type BuilderHost,
 	builderHost,
+	heldRecords,
 	onePageMore,
 	uuid,
 } from "../../testing/builder-host.ts";
@@ -16,22 +16,6 @@ import type { PlanTurn } from "../api-types.ts";
 import { health } from "../example/health.ts";
 import { BUILDER } from "./limits.ts";
 import { addAsked, settle, takeCut } from "./turns.ts";
-
-/** Nobody reads a record until `free`: a build waits at the step that runs its queries. */
-async function heldRecords(sql: SQL) {
-	const held = Promise.withResolvers<void>();
-	const ready = Promise.withResolvers<void>();
-	const lock = sql.begin(async (tx) => {
-		await tx`LOCK TABLE web_space_records IN ACCESS EXCLUSIVE MODE`;
-		ready.resolve();
-		await held.promise;
-	});
-	await ready.promise;
-	return async () => {
-		held.resolve();
-		await lock;
-	};
-}
 
 describeDb("a run of the Builder that does not come to its end", () => {
 	const team = uuid();

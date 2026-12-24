@@ -1,4 +1,5 @@
 import { expect } from "bun:test";
+import type { SQL } from "bun";
 import type {
 	BuilderRefusal,
 	PlanState,
@@ -160,5 +161,21 @@ function hands(host: SpaceHost, model: FakeModel) {
 			const { code } = (await response.json()) as BuilderRefusal;
 			return [response.status, code];
 		},
+	};
+}
+
+/** Nobody reads a record until `free`: a build waits at the step that runs its queries. */
+export async function heldRecords(sql: SQL) {
+	const held = Promise.withResolvers<void>();
+	const ready = Promise.withResolvers<void>();
+	const lock = sql.begin(async (tx) => {
+		await tx`LOCK TABLE web_space_records IN ACCESS EXCLUSIVE MODE`;
+		ready.resolve();
+		await held.promise;
+	});
+	await ready.promise;
+	return async () => {
+		held.resolve();
+		await lock;
 	};
 }

@@ -3,9 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type RoundtablePlugin, taskLedger } from "pi-roundtable";
-import { testHost } from "pi-roundtable/testing";
+import { recordingLogger, testHost } from "pi-roundtable/testing";
 import { APP_PROTOCOL, type ConfigView, SPACE_PROTOCOL } from "../api-types.ts";
-import type { SpaceOptions } from "../options-types.ts";
+import type { SpaceOptions, WebAuthOptions } from "../options-types.ts";
 import type {
 	RecordSaved,
 	SpaceData,
@@ -40,6 +40,8 @@ interface Options {
 	/** The team of a host that ran before, whose rows this one goes on with. */
 	team?: string;
 	plugins?: RoundtablePlugin[];
+	/** Signs people in by a session of the app instead, whose people come from this provider. */
+	oidc?: { auth: WebAuthOptions; provider: string };
 }
 
 /** A real host of two owners and a member, each with a login of their own. */
@@ -50,13 +52,38 @@ export async function spaceHost({
 	ledger = true,
 	team = crypto.randomUUID(),
 	plugins = [],
+	oidc,
 }: Options = {}) {
+	const provider = oidc?.provider ?? "space";
 	const dataDir = mkdtempSync(join(tmpdir(), "space-"));
 	const socket = join(dataDir, "app.sock");
 	const assetDir = join(dataDir, "assets");
 	mkdirSync(assetDir);
 	writeFileSync(join(assetDir, "index.html"), "<html>app</html>");
 	const state = { gated: false, refused: false };
+	const web = webConsole({
+		dataDir,
+		assetDir,
+		origin: ORIGIN,
+		admission: "access",
+		panes: {
+			owner: ["rooms", "schedules", "profile"],
+			member: ["profile"],
+		},
+		appearance: { openCoordinator, legacyNavigation },
+		...(spaces && { spaces }),
+		...(oidc
+			? { auth: oidc.auth }
+			: {
+					verifier(request: Request) {
+						const name = request.headers.get("x-actor");
+						if (!name || state.refused) return refuse("no assertion");
+						return admitAs({ provider, subject: name, name });
+					},
+				}),
+	});
+	/** What the web plugin logs. */
+	const log = recordingLogger();
 	const host = await testHost({
 		discord: false,
 		config: {
@@ -67,7 +94,7 @@ export async function spaceHost({
 				owners: ["owner", "other"].map((name) => ({
 					name,
 					principal: `space-${name}`,
-					identities: [`space:${name}`],
+					identities: [`${provider}:${name}`],
 				})),
 				members: { identities: ["space:member"] },
 				provisioning: { app: "admitted" },
@@ -80,23 +107,11 @@ export async function spaceHost({
 		},
 		plugins: [
 			...(ledger ? [taskLedger()] : []),
-			webConsole({
-				dataDir,
-				assetDir,
-				origin: ORIGIN,
-				admission: "access",
-				panes: {
-					owner: ["rooms", "schedules", "profile"],
-					member: ["profile"],
-				},
-				appearance: { openCoordinator, legacyNavigation },
-				...(spaces && { spaces }),
-				verifier(request) {
-					const name = request.headers.get("x-actor");
-					if (!name || state.refused) return refuse("no assertion");
-					return admitAs({ provider: "space", subject: name, name });
-				},
-			}),
+			{
+				...web,
+				setup: (context) =>
+					web.setup(Object.create(context, { logger: { value: log.logger } })),
+			},
 			{
 				name: "space-probe",
 				requires: [WEB_APP],
@@ -141,6 +156,7 @@ export async function spaceHost({
 	return {
 		team,
 		state,
+		log: log.lines,
 		services,
 		sql: host.context.database(),
 		request,
