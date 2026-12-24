@@ -66,8 +66,15 @@ export class SealedBrowserError extends Error {
 	}
 }
 
-/** The longest a run may take. */
+/**
+ * The longest a run may take. Measured on CI's Linux with Chromium 156: four pages one after the
+ * other took 26 s, and a page with twenty frames, each a process of its own, held 361 MB and 213
+ * processes and threads at its peak. The limits leave each about three times that.
+ */
 export const SEALED_WALL_MS = 90_000;
+const MEMORY_MB = 1024;
+const CPUS = 1.5;
+const PIDS = 512;
 /** The container ends by itself this long after its limit, for a host that died before it could. */
 const LINGER_SECONDS = 5;
 const LABEL = "pi-roundtable.sealed";
@@ -168,9 +175,9 @@ export function sealedBrowser(
 			dir,
 			script: job.script,
 			...user,
-			memoryMb: options.memoryMb ?? 1024,
-			cpus: options.cpus ?? 1.5,
-			pids: options.pids ?? 512,
+			memoryMb: options.memoryMb ?? MEMORY_MB,
+			cpus: options.cpus ?? CPUS,
+			pids: options.pids ?? PIDS,
 			lifetimeSeconds: Math.ceil(wall / 1000) + LINGER_SECONDS,
 		});
 
