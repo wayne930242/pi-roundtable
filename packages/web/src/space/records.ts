@@ -28,7 +28,7 @@ export interface Telling {
 	words: NumberWords;
 }
 
-/** What a request asked, so that its id cannot stand for another one. No value of it is kept. */
+/** A mark of what a request asked, so that its id cannot stand for another one. */
 const askedOf = (space: string, act: RecordAct): string =>
 	createHash("sha256")
 		.update(
