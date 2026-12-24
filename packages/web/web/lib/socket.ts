@@ -281,6 +281,9 @@ export function setConnection(next: AppConnection | undefined): void {
 	connection = next;
 }
 
+/** The same for what is no component, such as what a press does; none before `startConnection`. */
+export const openedConnection = (): AppConnection | undefined => connection;
+
 /** The connection the page opened; throws before `startConnection`. */
 export function useConnection(): AppConnection {
 	if (!connection) throw new Error("the owner app is not connected");

@@ -11,7 +11,7 @@ import { type RenderActions, toRender } from "../../src/space/render-spec.ts";
 import type { Id, SpaceDef } from "../../src/space/types.ts";
 import type { OpenSpace } from "./open-space.ts";
 import { LaterPart, PARTS } from "./parts/registry.tsx";
-import { press } from "./press.ts";
+import { ask } from "./press.ts";
 
 /** The renderer keeps the handlers it was first given, so each stands for as long as the Space does. */
 const handlersOf = (space: OpenSpace) => {
@@ -19,9 +19,9 @@ const handlersOf = (space: OpenSpace) => {
 		[A in keyof RenderActions]: (params: RenderActions[A]) => unknown;
 	} = {
 		page: ({ page }) => space.turn(page),
-		ask: ({ text }) => press(space, { kind: "ask", text }),
-		refresh: ({ el }) => press(space, { kind: "refresh", el }),
-		task: ({ el }) => press(space, { kind: "task", el }),
+		ask: ({ text }) => ask(text),
+		refresh: ({ el }) => space.presses.press(el),
+		task: ({ el }) => space.presses.press(el),
 	};
 	// SAFETY: `toRender` alone writes the presses, with the params `RenderActions` names.
 	return handlers as unknown as Record<

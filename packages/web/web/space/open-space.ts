@@ -16,6 +16,7 @@ import { Correction } from "./correction.ts";
 import type { Device } from "./device.ts";
 import { type LeftWords, leftIn, leftOf, reachable } from "./left-words.ts";
 import { PageStore } from "./page-store.ts";
+import { Presses } from "./press.ts";
 import { Ranges } from "./ranges.ts";
 import { refusalText } from "./wording.ts";
 import { Words } from "./words.ts";
@@ -32,6 +33,10 @@ import {
 const MARK_MS = 1900;
 const AGAIN_MS = 4000;
 const AGAIN_MOST_MS = 60_000;
+/** How often what goes on is looked at, should the server's word of its end be missed. */
+const LOOK_MS = 10_000;
+/** What is older than this is read again when he comes back. */
+const VISIT_MS = 60_000;
 
 /** What a Space needs of the login it is open for. */
 export interface Login {
@@ -53,6 +58,7 @@ export class OpenSpace {
 	revision = 0;
 	readonly store = new PageStore();
 	readonly ranges: Ranges;
+	readonly presses: Presses;
 	view: SpaceView | undefined;
 	/** `waiting` until the first answer; `gone` when it is not there, or not for this person. */
 	state: "waiting" | "ready" | "failed" | "gone" = "waiting";
@@ -84,6 +90,16 @@ export class OpenSpace {
 		private readonly login: Login,
 	) {
 		this.ranges = new Ranges(id, login.server, () => this.#emit());
+		this.presses = new Presses(
+			{
+				id,
+				version: () => this.view?.version,
+				load: () => this.load(),
+				changed: () => this.#emit(),
+				ended: login.ended,
+			},
+			login.server,
+		);
 		const page = login.device.get(`${id}/page`);
 		if (typeof page === "string") this.#page = page;
 		login.ended.addEventListener("abort", () => clearTimeout(this.#again));
@@ -167,11 +183,26 @@ export class OpenSpace {
 			if (ended.aborted) return;
 			this.#take(view, data);
 			this.ranges.again();
+			this.#look();
 		} catch (failure) {
 			if (ended.aborted) return;
 			this.#missed(failure);
 		}
 		this.#emit();
+	}
+	/** He is at it again: what nobody told of meanwhile, such as a run of a schedule, is read now. */
+	visit(): void {
+		if (this.readAt && Date.now() - Date.parse(this.readAt) > VISIT_MS)
+			void this.load();
+	}
+	/** Reads again after a while, for as long as something of it goes on. */
+	#look(): void {
+		clearTimeout(this.#again);
+		if (!goesOn(this.view, this.sources)) return;
+		this.#again = setTimeout(() => {
+			if (document.visibilityState === "hidden") this.#look();
+			else void this.load();
+		}, LOOK_MS);
 	}
 	#take(view: SpaceView, data: SpaceData): void {
 		this.away = false;
@@ -414,6 +445,19 @@ export class OpenSpace {
 		this.#changed.emit();
 	}
 }
+
+/** Whether a source is asked, a schedule runs or a knight is at work for the Space. */
+const goesOn = (
+	view: SpaceView | undefined,
+	sources: SpaceData["sources"],
+): boolean =>
+	Object.values(sources).some(({ busy }) => busy) ||
+	Object.values(view?.schedules ?? {}).some(
+		(one) => one?.asked === "waiting" || one?.asked === "running",
+	) ||
+	Object.values(view?.runs ?? {}).some(
+		({ state }) => state === "starting" || state === "running",
+	);
 
 const NONE = { v: 1 as const, kinds: [], queries: {}, pages: [] };
 /** Refusals that say the page is not what the server has. */

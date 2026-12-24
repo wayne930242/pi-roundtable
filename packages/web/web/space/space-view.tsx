@@ -72,6 +72,7 @@ function Opened({ book, space }: { book: SpacesBook; space: OpenSpace }) {
 	useFollow(space);
 	useInView(() => {
 		book.arrive(space.id);
+		space.visit();
 		return undefined;
 	}, space.id);
 	const card = book.cards?.find((one) => one.id === space.id);

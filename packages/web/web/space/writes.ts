@@ -46,7 +46,7 @@ export async function send(server: PocketServer, ask: Ask): Promise<Outcome> {
 	}
 }
 
-function refusalOf(failure: unknown): Refused | Lost {
+export function refusalOf(failure: unknown): Refused | Lost {
 	if (!(failure instanceof ApiFailure) || !answered(failure))
 		return { is: "lost" };
 	// The right is asked again after a write: by then the record can be there.

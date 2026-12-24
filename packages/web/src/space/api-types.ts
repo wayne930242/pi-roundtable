@@ -85,7 +85,7 @@ export interface SpaceView {
 }
 /** A task that a button started, as it is now. */
 export interface SpaceRun {
-	/** Its address is `tasks/<task>`. */
+	/** The page shows it at `tasks/task:<task>`. */
 	task: string;
 	/**
 	 * - `starting`: it is made, and its knight is being called.

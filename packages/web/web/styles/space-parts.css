@@ -277,6 +277,22 @@
 	font-size: 0.84375rem;
 }
 
+.space-copy > span:first-child {
+	min-width: 0;
+}
+
+.space-copy[data-failed] {
+	flex-wrap: nowrap;
+	padding: 6px 6px 6px 12px;
+	border-radius: 12px;
+	background: var(--danger-soft);
+	color: var(--text);
+}
+
+.space-copy[data-failed] > span:first-child {
+	flex: 1;
+}
+
 /* ── Charts ────────────────────────────────────────────────────────────────────────────────────── */
 
 .space-plot {
@@ -684,6 +700,34 @@ button.space-danger {
 [data-part="Schedule"] > button {
 	width: 100%;
 	min-height: var(--touch);
+}
+
+.space-act + .space-prose,
+[data-part="Button"] > .space-doubt,
+[data-part="Button"] > .space-said {
+	margin: 0 0 12px;
+}
+
+/* The task he can look at, and the same press once more. */
+.space-two {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.space-two button {
+	flex: 1 1 8em;
+	min-height: var(--touch);
+}
+
+.space-going {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: var(--touch);
+	margin: 12px 0 0;
+	color: var(--muted);
+	font-size: 0.875rem;
 }
 
 .space-next {

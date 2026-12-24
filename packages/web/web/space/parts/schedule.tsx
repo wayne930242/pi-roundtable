@@ -1,12 +1,13 @@
+import type { ScheduleAct } from "../../../src/api-types.ts";
 import { whenOf } from "../../../src/space/clock.ts";
 import { Icon } from "../../components/icons.tsx";
 import { Switch } from "../../components/switch.tsx";
 import { useConfig } from "../../lib/config.ts";
 import { translate as t } from "../../lib/messages.ts";
 import { scheduleStatus } from "../../lib/schedule-status.ts";
-import { canPress, press } from "../press.ts";
 import { useSpace } from "../space-context.ts";
 import { PartHead } from "./bits.tsx";
+import { Dots, PressNote } from "./press-note.tsx";
 import type { PartView } from "./registry.tsx";
 
 export function SchedulePart({ el, schedule }: PartView<"Schedule">) {
@@ -15,11 +16,23 @@ export function SchedulePart({ el, schedule }: PartView<"Schedule">) {
 	const found = space.view?.schedules[schedule];
 	if (!found)
 		return <p className="space-small">{t("This schedule is gone.")}</p>;
-	const { title, nextRun, lastRun, lastStatus } = found;
-	const paused = found.paused === true;
-	const off = !canPress("schedule") || Boolean(space.view?.archivedAt);
-	const act = (what: "pause" | "resume" | "run") =>
-		void press(space, { kind: "schedule", el, act: what });
+	const { title, nextRun, lastRun, lastStatus, asked } = found;
+	const state = space.presses.of(el);
+	const doing = state?.is === "busy" ? state.act : undefined;
+	// The switch stands where he put it while the server is asked.
+	const paused =
+		doing === "pause" || (doing !== "resume" && found.paused === true);
+	const off =
+		Boolean(space.view?.archivedAt) ||
+		state?.is === "busy" ||
+		state?.is === "lost";
+	const act = (what: ScheduleAct) => void space.presses.press(el, what);
+	const going =
+		asked === "running"
+			? t("This run goes on now")
+			: asked === "waiting" || doing === "run"
+				? t("It is in line, and starts soon")
+				: undefined;
 	return (
 		<>
 			<PartHead title={title}>
@@ -53,14 +66,29 @@ export function SchedulePart({ el, schedule }: PartView<"Schedule">) {
 					: t("It has not run yet.")}
 			</p>
 			{space.owner ? (
-				<button
-					type="button"
-					className="secondary"
-					disabled={off || paused}
-					onClick={() => act("run")}
-				>
-					{t("Run now")}
-				</button>
+				<>
+					{asked === "dropped" ? (
+						<p className="space-small">
+							{t("The run you asked for did not start.")}
+						</p>
+					) : null}
+					<PressNote el={el} />
+					{going ? (
+						<p className="space-going" role="status">
+							{going}
+							<Dots />
+						</p>
+					) : state?.is === "lost" ? null : (
+						<button
+							type="button"
+							className="secondary"
+							disabled={off || paused}
+							onClick={() => act("run")}
+						>
+							{t("Run now")}
+						</button>
+					)}
+				</>
 			) : null}
 		</>
 	);
