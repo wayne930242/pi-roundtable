@@ -4,7 +4,7 @@
  * text beside `boot.js`, which calls it before any of the part's own code.
  *
  * Answers with what tells whether the code itself is making an event just now: a press it makes on
- * a label becomes one of the browser's own on the field, and no person made that one either.
+ * a label becomes another on the field, and not every browser need say that no person made that one.
  */
 // biome-ignore lint/correctness/noUnusedVariables: boot.js calls it, as text
 function guardFocus({ apply, describe, fix, getter, isElement }) {

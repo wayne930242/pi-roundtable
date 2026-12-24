@@ -160,15 +160,20 @@ const CHOSEN_BESIDE: Step[] = [
 	},
 ];
 /**
- * Presses a label by itself while the browser still calls him active, but long after his own press.
- * The browser makes a `click` of its own on the field by it.
+ * Presses a label by itself, in both ways, while the browser still calls him active, but long after
+ * his own press. The browser passes each on to the field as another `click`.
  */
-const LABEL = `const box = document.querySelector("input");
-box.addEventListener("click", async ({ isTrusted }) => {
+const LABEL = `const label = document.querySelector("label");
+const seen = [];
+document.querySelector("input").addEventListener("click", async ({ isTrusted }) => {
 	const { ok } = await space.add("kg", { kg: 1 });
-	space.keep(JSON.stringify([isTrusted, ok]));
+	seen.push([isTrusted, ok]);
+	space.keep(JSON.stringify(seen));
 });
-document.addEventListener("pointerup", () => setTimeout(() => document.querySelector("label").click(), 1_500), { once: true });`;
+document.addEventListener("pointerup", () => {
+	setTimeout(() => label.click(), 1_500);
+	setTimeout(() => label.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })), 1_800);
+}, { once: true });`;
 /** One press, and as many writes as the page lets through while the browser calls it active. */
 const BURST = `let n = 0;
 const next = (at) => {
@@ -231,7 +236,7 @@ export const hostileCases = (): ProbeCase[] => {
 				[
 					{ do: "wait", ms: 2_000 },
 					{ do: "press", frame: "part", on: "p" },
-					{ do: "wait", ms: 2_500 },
+					{ do: "wait", ms: 2_800 },
 				],
 			),
 		),

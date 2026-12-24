@@ -419,10 +419,23 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 			}),
 		);
 		console.log(`FRAME-CLICKS ${JSON.stringify(told)}`);
-		expect(told.select).toMatchObject({ writes: 0, ends: [] });
-		expect(told.label).toMatchObject({ writes: 0, ends: [] });
-		// Without the mark on what the code makes, the same press saves.
-		expect(told["label-open"]).toMatchObject({ writes: 1, ends: [] });
+		// A choice taken by a key: Chromium calls the click its own, and names no pointer for it.
+		const select = { focus: "IFRAME", chosen: "b", ends: [] };
+		expect(told.select).toEqual({
+			...select,
+			...{ kept: '[[true,"",false]]', writes: 0 },
+		});
+		// Without its guard, a key that was meant for the page saves.
+		expect(told["select-open"]).toEqual({
+			...select,
+			...{ kept: '[[true,"",true]]', writes: 1 },
+		});
+		// Chromium says itself that the code made these. The mark is for a browser that does not, and
+		// `boot.test.ts` holds it; should Chromium change, the second line here tells.
+		for (const name of ["label", "label-open"]) {
+			expect(told[name]).toMatchObject({ writes: 0, ends: [] });
+			expect(told[name]?.kept).toMatch(/^\[(\[false,false\],?)+\]$/);
+		}
 	}, 120_000);
 
 	test("one press saves once, whatever the code asks for and however long it asks", async () => {
