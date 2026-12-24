@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -31,12 +31,6 @@ const QUIET = [
  * event with the session it came from.
  */
 export async function launch({ profile, args = [], listen }) {
-	// As a person's own browser has it: connects ahead where a page asks for it. An image may not.
-	mkdirSync(join(profile, "Default"), { recursive: true });
-	writeFileSync(
-		join(profile, "Default/Preferences"),
-		JSON.stringify({ net: { network_prediction_options: 0 } }),
-	);
 	const child = spawn(
 		"/usr/bin/chromium",
 		[...QUIET, `--user-data-dir=${profile}`, ...args, "about:blank"],
@@ -94,14 +88,15 @@ export async function launch({ profile, args = [], listen }) {
 	};
 }
 
-/** Attaches to a page and to every frame it gets, those with a process of their own included. */
+/**
+ * Attaches to a page and to every frame it gets, those with a process of their own included. The
+ * page stands in the browser's ordinary profile: a context of its own would be off the record,
+ * where Chromium neither connects ahead nor looks names up, and that would hide a way out.
+ */
 export async function openPage(browser, url, attached) {
-	const { browserContextId } = await browser.send(
-		"Target.createBrowserContext",
-	);
 	const { targetId } = await browser.send("Target.createTarget", {
 		url: "about:blank",
-		browserContextId,
+		newWindow: true,
 		width: 1280,
 		height: 900,
 	});
@@ -115,8 +110,7 @@ export async function openPage(browser, url, attached) {
 	return {
 		sessionId,
 		targetId,
-		close: () =>
-			browser.send("Target.disposeBrowserContext", { browserContextId }),
+		close: () => browser.send("Target.closeTarget", { targetId }),
 	};
 }
 
