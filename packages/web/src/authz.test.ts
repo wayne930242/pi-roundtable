@@ -235,6 +235,10 @@ describe("the authorization table", () => {
 	test("Spaces are their owner's, and there only on a host that has them", () => {
 		for (const [method, path] of [
 			["GET", "api/spaces"],
+			["POST", "api/spaces/frame-test"],
+			["DELETE", "api/spaces/frame-test/x"],
+			["GET", "api/spaces/frame-test/x/guarded"],
+			["GET", "api/spaces/frame-test/x/guarded/arrived"],
 			["GET", "api/spaces/x"],
 			["GET", "api/spaces/x/data"],
 			["POST", "api/spaces/x/records"],
