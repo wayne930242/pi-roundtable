@@ -43,7 +43,7 @@ describeDb("a plan that changes more than its drawing shows", () => {
 		const space = await seeded();
 		const weight = await host.drawn("A page for weight", onePageMore(), space);
 		expect(weight).toMatchObject({
-			also: { pages: [], kinds: [] },
+			also: { pages: [], added: [], kinds: [] },
 			drawing: { page: "Weight" },
 		});
 		// A page sent back word for word is as good as kept.
@@ -53,10 +53,15 @@ describeDb("a plan that changes more than its drawing shows", () => {
 			onePageMore({ pages: [health.pages[0], ...pages.slice(1)] }),
 			space,
 		);
-		expect(repeated.also).toEqual({ pages: [], kinds: [] });
+		expect(repeated.also).toEqual({ pages: [], added: [], kinds: [] });
 		const fresh = await host.drawn("Log my weight", answerFor());
+		// Of a new Space he sees one page, and is told the names of the others.
 		expect(fresh).toMatchObject({
-			also: { pages: [], kinds: [] },
+			also: {
+				pages: [],
+				added: ["trend", "bp", "log"].map(nameOf),
+				kinds: [],
+			},
 			drawing: { page: nameOf("today") },
 		});
 	});
@@ -74,6 +79,7 @@ describeDb("a plan that changes more than its drawing shows", () => {
 		);
 		expect(open.also).toEqual({
 			pages: [nameOf("today"), nameOf("log")],
+			added: ["Weight"],
 			kinds: [bp.name],
 		});
 		expect(open.drawing?.page).toBe(nameOf("bp"));
@@ -97,7 +103,7 @@ describeDb("a plan that changes more than its drawing shows", () => {
 			space,
 		);
 		expect(open.drawing?.page).toBe(nameOf("today"));
-		expect(open.also).toEqual({ pages: [], kinds: [] });
+		expect(open.also).toEqual({ pages: [], added: ["Weight"], kinds: [] });
 
 		// A smaller change is named beside the drawing.
 		const [, trend] = health.pages as [Page, Page];
@@ -114,7 +120,11 @@ describeDb("a plan that changes more than its drawing shows", () => {
 			space,
 		);
 		expect(more.drawing?.page).toBe(nameOf("today"));
-		expect(more.also).toEqual({ pages: [trend.name], kinds: [] });
+		expect(more.also).toEqual({
+			pages: [trend.name],
+			added: ["Weight"],
+			kinds: [],
+		});
 	});
 
 	test("an answer that shows a page it leaves alone goes back", async () => {
@@ -134,7 +144,7 @@ describeDb("a plan that changes more than its drawing shows", () => {
 		again.answer(JSON.stringify({ ...answer, show: "today" }));
 		const open = await host.settled(asked.turn.id, "open");
 		expect(open).toMatchObject({
-			also: { pages: [], kinds: [] },
+			also: { pages: [], added: [], kinds: [] },
 			drawing: { page: nameOf("today") },
 		});
 	});
@@ -161,7 +171,7 @@ describeDb("a plan that changes more than its drawing shows", () => {
 		);
 		// The forms of both pages have one more field. The table of the last page reads as before.
 		expect(open).toMatchObject({
-			also: { pages: [nameOf("today")], kinds: [bp.name] },
+			also: { pages: [nameOf("today")], added: [], kinds: [bp.name] },
 			drawing: { page: nameOf("bp") },
 		});
 		const [today] = health.pages as [Page];
@@ -179,7 +189,7 @@ describeDb("a plan that changes more than its drawing shows", () => {
 			space,
 		);
 		expect(asked).toMatchObject({
-			also: { pages: [], kinds: [] },
+			also: { pages: [], added: [], kinds: [] },
 			drawing: { page: today.name },
 		});
 	});

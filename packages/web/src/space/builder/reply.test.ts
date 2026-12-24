@@ -123,6 +123,35 @@ describe("an answer", () => {
 		);
 	});
 
+	test("may repeat a live query word for word, also one that a kept page uses", () => {
+		const { all_kg } = health.queries;
+		// The keys of an answer come in any order.
+		const again = Object.fromEntries(Object.entries(all_kg ?? {}).toReversed());
+		const { def } = planOf(
+			readReply(
+				JSON.stringify(
+					onePageMore({
+						queries: { kg_all: { from: "kg", pick: "rows" }, all_kg: again },
+					}),
+				),
+				health,
+			),
+		);
+		expect((def.queries as SpaceDef["queries"]).all_kg).toEqual(
+			all_kg as never,
+		);
+	});
+
+	test("in a fence with any number of empty lines is read at once", () => {
+		const lines = "\n".repeat(100_000);
+		const began = performance.now();
+		expect(readReply(`\`\`\`json${lines}x`, health).is).toBe("wrong");
+		expect(
+			readReply(`\`\`\`json \t${lines}{"say":"Which one?"}\n\`\`\``, health),
+		).toEqual({ is: "say", say: "Which one?" });
+		expect(performance.now() - began).toBeLessThan(1000);
+	});
+
 	test("may be a question, and nothing beside it", () => {
 		expect(readReply('{"say": " Which one? "}', health)).toEqual({
 			is: "say",

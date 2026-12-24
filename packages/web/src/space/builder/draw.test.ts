@@ -135,6 +135,183 @@ describe("the drawing", () => {
 		);
 	});
 
+	test("a form whose kind has other fields is in ink, a table that reads as before is not", () => {
+		const def = structuredClone(health);
+		const [bp] = def.kinds;
+		bp?.fields.push({
+			id: "pulse",
+			name: "PULSE",
+			type: "number",
+			optional: true,
+		});
+		const { fresh, svg } = drawn(def, "bp", { base: health });
+		expect(fresh).toEqual(["bp_entry"]);
+		const pale = [...svg.matchAll(/<g class="old">(.*?)<\/g>/g)].join();
+		expect(svg).toContain("PULSE");
+		expect(pale).not.toContain("PULSE");
+		expect(drawn(def, "log", { base: health }).fresh).toEqual([]);
+	});
+
+	test("a part he would not see is not drawn, and what is folded away is named", () => {
+		const text = (words: string, more: object = {}) => ({
+			type: "Text" as const,
+			props: { text: words },
+			...more,
+		});
+		const els: Page["els"] = {
+			ghost: {
+				type: "Notice",
+				props: { text: "GHOST" },
+				visible: { $state: "/me/owner", eq: false },
+			},
+			mine: text("MINE", { visible: { $state: "/me/owner", eq: true } }),
+			many: text("MANY", { visible: { $state: "/data/count/value", gt: 0 } }),
+			none: text("NONE", { visible: { $state: "/data/count/value", lt: 1 } }),
+			unset: text("UNSET", { visible: { $state: "/ui/all", eq: true } }),
+			sheet: {
+				type: "Dialog",
+				props: { label: "OPEN", title: "SHEET" },
+				children: ["box"],
+			},
+			box: { type: "Stack", props: {}, children: ["form", "plain"] },
+			form: { type: "Entry", props: { title: "FORM", kinds: ["run"] } },
+			plain: { type: "Table", props: { queries: ["runs"], columns: ["when"] } },
+			tabs: {
+				type: "Tabs",
+				props: { names: ["One", "Two", "Three"] },
+				children: ["one", "two", "three"],
+			},
+			one: text("FIRST"),
+			two: text("SECOND"),
+			three: { type: "Badge", props: { text: "THIRD" } },
+			fold: {
+				type: "Fold",
+				props: { title: "FOLD" },
+				children: ["bar", "secret"],
+			},
+			bar: {
+				type: "Progress",
+				props: { value: { $state: "/data/count/value" } },
+			},
+			secret: text("SECRET", { visible: { $state: "/me/owner", eq: false } }),
+			unfolded: {
+				type: "Fold",
+				props: { title: "WIDE", open: true },
+				children: ["inside"],
+			},
+			inside: text("INSIDE"),
+			rows: {
+				type: "Stack",
+				props: {},
+				repeat: { query: "runs" },
+				children: ["long", "never"],
+			},
+			long: text("LONG", { visible: { $state: "/data/runs/row/km", gt: 1 } }),
+			never: text("NEVER", {
+				visible: { $state: "/data/runs/row/km", gt: 5000 },
+			}),
+		};
+		const def: SpaceDef = {
+			v: 1,
+			kinds: [
+				{
+					id: "run",
+					name: "Run",
+					show: "{km}",
+					fields: [{ id: "km", name: "Km", type: "number", min: 2, max: 300 }],
+				},
+			],
+			queries: {
+				count: { name: "HOW MANY", from: "run", pick: "count" },
+				runs: { name: "EVERY RUN", from: "run", pick: "rows", limit: 5 },
+			},
+			pages: [
+				{
+					id: "p",
+					name: "P",
+					main: ["ghost", "mine", "many", "none", "unset", "sheet"],
+					side: ["tabs", "fold", "unfolded", "rows"],
+					els,
+				},
+			],
+		};
+		const { svg, parts } = drawn(def, "p");
+		const words = wordsIn(svg);
+		for (const seen of ["MINE", "MANY", "OPEN", "FIRST", "FOLD", "INSIDE"])
+			expect(words).toContain(seen);
+		expect(words.filter((one) => one === "LONG")).toHaveLength(3);
+		for (const hidden of ["GHOST", "NONE", "UNSET", "SECRET", "NEVER"])
+			expect(words).not.toContain(hidden);
+		const said = words.join(" ");
+		expect(said).toContain("Also inside: FORM, EVERY RUN");
+		expect(said).toContain("Also inside: SECOND, THIRD");
+		expect(said).toContain("Also inside: HOW MANY");
+		expect(said).toMatch(
+			/Not always there: GHOST, NONE, UNSET, ?SECRET, ?NEVER/,
+		);
+		// Those who hear the drawing are told of the same parts, titled or not.
+		expect(parts).toEqual([
+			"MINE",
+			"MANY",
+			"SHEET",
+			"FORM",
+			"EVERY RUN",
+			"FIRST",
+			"SECOND",
+			"THIRD",
+			"FOLD",
+			"HOW MANY",
+			"WIDE",
+			"INSIDE",
+			"LONG",
+			"Not always there: GHOST, NONE, UNSET, SECRET, NEVER",
+		]);
+	});
+
+	test("a sheet, a fold or a later tab with something new in it is in ink", () => {
+		const page = (words: string): SpaceDef => ({
+			v: 1,
+			kinds: [],
+			queries: {},
+			pages: [
+				{
+					id: "p",
+					name: "P",
+					main: ["sheet", "tabs", "last"],
+					side: [],
+					els: {
+						sheet: {
+							type: "Dialog",
+							props: { label: "OPEN", title: "SHEET" },
+							children: ["in_sheet"],
+						},
+						in_sheet: { type: "Text", props: { text: words } },
+						tabs: {
+							type: "Tabs",
+							props: { names: ["One", "Two"] },
+							children: ["one", "two"],
+						},
+						one: { type: "Text", props: { text: "FIRST" } },
+						two: { type: "Text", props: { text: "SECOND" } },
+						last: { type: "Text", props: { text: "LAST" } },
+					},
+				},
+			],
+		});
+		const paleIn = (def: SpaceDef, base: SpaceDef) =>
+			[
+				...drawn(def, "p", { base }).svg.matchAll(/<g class="old">(.*?)<\/g>/g),
+			].join();
+		const changed = paleIn(page("NEW"), page("OLD"));
+		expect(changed).not.toContain("NEW");
+		expect(changed).not.toContain("OPEN");
+		expect(changed).toContain("SECOND");
+		const other = page("OLD");
+		const last = other.pages[0]?.els.last;
+		if (last) last.props.text = "ANOTHER";
+		expect(paleIn(other, page("OLD"))).toContain("OPEN");
+	});
+
 	test("remarks stand beside their part and never over each other", () => {
 		const [today] = health.pages as [Page];
 		const { svg, height } = drawn(health, today.id, {

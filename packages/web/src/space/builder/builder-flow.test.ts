@@ -45,6 +45,7 @@ describeDb("a Space through its Builder", () => {
 			kind: "plan",
 			state: "thinking",
 			drops: [],
+			also: { pages: [], added: [], kinds: [] },
 			seenBy: { people: [], entry: false },
 			steps: [],
 			step: null,
@@ -171,6 +172,36 @@ describeDb("a Space through its Builder", () => {
 		const [first] =
 			await host.sql`SELECT def FROM web_space_versions WHERE space_id = ${space} AND n = 1`;
 		expect(first.def).toEqual(health);
+	});
+
+	test("going back brings the name and the cover of that version too, unless he named it himself since", async () => {
+		const space = await seeded();
+		const named = async () => {
+			const { version, name, cloth } = await host.view(space);
+			return [version, name, cloth];
+		};
+		await host.made(
+			"Another name",
+			onePageMore({ name: "Renamed", cloth: "bark" }),
+			space,
+		);
+		expect(await named()).toEqual([2, "Renamed", "bark"]);
+		await host.use(space, 1, 2);
+		expect(await named()).toEqual([1, "Health", "pine"]);
+		await host.use(space, 2, 1);
+		expect(await named()).toEqual([2, "Renamed", "bark"]);
+
+		// As a rename by hand leaves it: the name, and behind which version it was given.
+		await host.sql`UPDATE web_spaces SET name = 'By hand',
+			named = '{"name":"By hand","after":2}' WHERE id = ${space}`;
+		await host.use(space, 1, 2);
+		expect(await named()).toEqual([1, "By hand", "pine"]);
+		await host.made("A third", onePageMore({ name: "Third" }), space);
+		expect(await named()).toEqual([3, "Third", "pine"]);
+		await host.use(space, 2, 3);
+		expect(await named()).toEqual([2, "By hand", "bark"]);
+		await host.use(space, 3, 2);
+		expect(await named()).toEqual([3, "Third", "pine"]);
 	});
 
 	test("a drawing says which pages would go, and only a page that is named goes", async () => {

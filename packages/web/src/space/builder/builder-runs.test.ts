@@ -141,11 +141,17 @@ describeDb("a run of the Builder that does not come to its end", () => {
 
 	test("a killed build is taken up when its lease is over, and swaps once", async () => {
 		const space = await seeded();
-		const open = await host.drawn("Weight", onePageMore(), space);
+		const { turn } = await host.ask("Weight", space);
+		const call = await model.next();
+		const [{ login }] =
+			await host.sql`SELECT body->'login' AS login FROM web_space_turns WHERE id = ${turn.id}`;
+		call.answer(JSON.stringify(onePageMore()));
+		const open = await host.settled(turn.id, "open");
 		// As a process leaves it that dies in the middle of a build.
 		const dead = async (until: number, cuts: number) => {
 			await host.sql`UPDATE web_space_turns SET state = 'building', step = 'swap',
-				body = body || jsonb_build_object('steps', '["join","swap"]'::jsonb, 'run',
+				body = body || jsonb_build_object('steps', '["join","swap"]'::jsonb,
+					'login', ${JSON.stringify(login)}::text::jsonb, 'run',
 					jsonb_build_object('by', ${uuid()}::text, 'until', extract(epoch from clock_timestamp()) + ${until}::float8,
 						'cuts', ${cuts}::int))
 				WHERE id = ${open.id}`;
@@ -159,10 +165,85 @@ describeDb("a run of the Builder that does not come to its end", () => {
 			may: "build",
 		});
 		await dead(-1, 0);
-		await host.settled(open.id, "live");
+		// It was at the swap when it was cut off, and is there again at its end.
+		expect((await host.settled(open.id, "live")).step).toBe("swap");
 		expect((await host.versions(space)).versions.map(({ n }) => n)).toEqual([
 			2, 1,
 		]);
+	});
+
+	test("a row holds the login only as long as a run of it goes on", async () => {
+		const space = await seeded();
+		const held = async (id: string) => {
+			const [row] =
+				await host.sql`SELECT state, body ? 'login' AS login, body ? 'run' AS run
+				FROM web_space_turns WHERE id = ${id}`;
+			return [row.state, row.login, row.run];
+		};
+		const first = await host.ask("Weight", space);
+		const call = await model.next();
+		expect(await held(first.turn.id)).toEqual(["thinking", true, true]);
+		call.answer(JSON.stringify(onePageMore()));
+		await host.settled(first.turn.id, "open");
+		expect(await held(first.turn.id)).toEqual(["open", false, false]);
+		const { id } = await host.drawn("Weight, again", onePageMore(), space);
+		expect(await held(first.turn.id)).toEqual(["replaced", false, false]);
+		const free = await heldRecords(host.sql);
+		try {
+			await host.press("build", id);
+			expect(await held(id)).toEqual(["building", true, true]);
+			await host.press("stop", id);
+			expect(await held(id)).toEqual(["stopped", false, false]);
+		} finally {
+			await free();
+		}
+		await host.press("build", id);
+		await host.settled(id, "live");
+		expect(await held(id)).toEqual(["live", false, false]);
+
+		const failing = await host.ask("Other", space);
+		(await model.next()).fail(new Error("away"));
+		await host.settled(failing.turn.id, "failed");
+		expect(await held(failing.turn.id)).toEqual(["failed", false, false]);
+		const cut = await host.ask("Other", space);
+		await model.next();
+		await host.sql`UPDATE web_space_turns SET body =
+			jsonb_set(jsonb_set(body, '{run,until}', '0'), '{run,cuts}', '1') WHERE id = ${cut.turn.id}`;
+		expect(await host.settled(cut.turn.id, "failed")).toMatchObject({
+			why: "cut",
+		});
+		expect(await held(cut.turn.id)).toEqual(["failed", false, false]);
+	});
+
+	test("an older version that this host cannot read is no hindrance, and one that it can still binds", async () => {
+		const odd = [
+			{ parts: [] },
+			{ kinds: { bp: {} } },
+			{ kinds: [{ id: "bp" }] },
+		];
+		const mood = (type: string) => ({
+			id: "mood",
+			name: "Mood",
+			show: "{how}",
+			fields: [{ id: "how", name: "How", type }],
+		});
+		const space = await seedSpace(host.sql, {
+			team,
+			owner: OWNER,
+			defs: [
+				...odd.map((def) => ({ v: 9, ...def }) as never),
+				{ ...health, kinds: [...health.kinds, mood("number")] } as never,
+				health,
+			],
+		});
+		await host.drawn("Weight", onePageMore(), space);
+		await host.ask("My mood", space);
+		(await model.next()).answer(
+			JSON.stringify(onePageMore({ kinds: [mood("text")] })),
+		);
+		const again = await model.next();
+		expect(JSON.parse(again.text).wrong.join()).toContain("mood.how");
+		again.answer(JSON.stringify({ say: "Which one?" }));
 	});
 
 	test("however many host processes look for work, one gets a row", async () => {
