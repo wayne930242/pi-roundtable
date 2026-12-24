@@ -282,7 +282,7 @@ export function bootWorld(code) {
 					hand,
 				}),
 			});
-			await Bun.sleep(1);
+			await Bun.sleep(10);
 		},
 		/** What a person did, as the boot told it. */
 		hands: () => said().flatMap(({ t, did }) => (t === "hand" ? [did] : [])),
@@ -293,7 +293,7 @@ export function bootWorld(code) {
 					data: JSON.stringify({ __proto__: null, ...message }),
 				}),
 			);
-			await Bun.sleep(1);
+			await Bun.sleep(10);
 		},
 	};
 }

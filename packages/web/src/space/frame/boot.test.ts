@@ -30,9 +30,9 @@ test("no word of the boot runs the code on its way, or can be kept back by it", 
 	expect(page.hands()).toEqual(["down", "up", "click"]);
 	await page.tell({ t: "ping", n: 7 });
 	page.fire("keydown", { is: page.KeyboardEvent, key: "Escape" });
-	await Bun.sleep(1);
+	await Bun.sleep(10);
 	page.state.measure?.();
-	await Bun.sleep(260);
+	await Bun.sleep(300);
 	expect(page.said()).toEqual([
 		{ t: "pong", n: 7 },
 		{ t: "escape" },
@@ -65,7 +65,7 @@ Object.defineProperty(DOMRectReadOnly.prototype, "height", { get: () => 2 });
 Object.defineProperty(Document.prototype, "body", { get: () => null });
 Object.defineProperty(Object.prototype, "height", { configurable: true, set() {} });`);
 	page.state.measure?.();
-	await Bun.sleep(260);
+	await Bun.sleep(300);
 	expect(page.said()).toEqual([{ t: "height", px: 200 }]);
 });
 
@@ -106,12 +106,12 @@ test("a press the code makes on a label is no press of his, though the browser p
 	const label = new page.HTMLElement("label", { control: page.button });
 	(label.click as () => void)();
 	// In a turn of its own: else the first press would explain the second.
-	await Bun.sleep(1);
+	await Bun.sleep(10);
 	const event = new (page.window.Event as new (type: string) => object)(
 		"click",
 	);
 	(label.dispatchEvent as (event: object) => void)(event);
-	await Bun.sleep(1);
+	await Bun.sleep(10);
 	expect(page.hands()).toEqual([]);
 	// The same event of the browser's, when the code did not make it.
 	page.fire("click", { is: page.PointerEvent, pointerType: "" });

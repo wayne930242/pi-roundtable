@@ -145,9 +145,15 @@ test("without a policy of its own that keeps a frame at home, the page gets no p
 });
 
 test("the pairs stand apart, and which of two comes first is not to be known", async () => {
-	const page = await pageIn({});
 	const { random } = Math;
+	const { setTimeout } = globalThis;
 	const orders: string[] = [];
+	let waits: number[] = [];
+	// What it asks for, not how long it took: a machine at work wakes it late.
+	globalThis.setTimeout = ((work: () => void, ms: number) => {
+		if (ms < 1_000) waits.push(ms);
+		return setTimeout(work, ms);
+	}) as typeof setTimeout;
 	try {
 		for (const chance of [0.1, 0.9]) {
 			const { tryFrames, seen, trials, leave } = await pageIn({});
@@ -158,28 +164,20 @@ test("the pairs stand apart, and which of two comes first is not to be known", a
 				guarded = made?.rounds.map((round) => round.guarded) ?? [];
 				return made;
 			};
-			const stood: number[] = [];
-			const push = seen.frames.push.bind(seen.frames);
-			seen.frames.push = (...more) => {
-				stood.push(performance.now());
-				return push(...more);
-			};
+			waits = [];
 			Math.random = () => chance;
 			expect((await tryFrames()).ok).toBe(true);
+			expect(waits).toEqual([0, 100, 200]);
+			const isGuarded = (src: string) =>
+				guarded.some((one) => src.endsWith(one));
 			orders.push(
-				seen.frames
-					.map(({ src }) =>
-						guarded.some((one) => src.endsWith(one)) ? "g" : "c",
-					)
-					.join(""),
+				seen.frames.map(({ src }) => (isGuarded(src) ? "g" : "c")).join(""),
 			);
-			for (const n of [2, 4])
-				expect((stood[n] ?? 0) - (stood[n - 1] ?? 0)).toBeGreaterThan(50);
 			leave();
 		}
 	} finally {
 		Math.random = random;
-		page.leave();
+		globalThis.setTimeout = setTimeout;
 	}
 	expect(orders.toSorted()).toEqual(["cgcgcg", "gcgcgc"]);
 });
