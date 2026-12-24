@@ -100,6 +100,10 @@ export function frameHeaders(script: string): Record<string, string> {
 			"require-trusted-types-for 'script'",
 			`trusted-types ${POLICY_NAME}`,
 		].join("; "),
+		// A policy refuses to show another site, and Chromium still connects to it first: the name of
+		// the host would carry words out. This header ends every connection of the document, moves
+		// and lookups included; Chromium has it from version 152 on, other browsers do not know it.
+		"connection-allowlist": "()",
 		"permissions-policy": FEATURES.map((name) => `${name}=()`).join(", "),
 		"x-dns-prefetch-control": "off",
 		"referrer-policy": "no-referrer",

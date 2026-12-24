@@ -210,17 +210,54 @@ function boot(part) {
 			)
 				throw new Error(`${name} could not be removed`);
 
-	// A part takes the focus only while the person is in it.
+	// A part takes the focus only while the person is in it: else words typed beside it would land
+	// here. A header says the same, but only the newest browsers know it.
 	const hasFocus = Document.prototype.hasFocus.bind(document);
-	for (const type of ["HTMLElement", "SVGElement", "MathMLElement"]) {
-		const focus = window[type]?.prototype.focus;
-		if (focus && describe(window[type].prototype, "focus"))
-			fix(window[type].prototype, "focus", {
-				value(options) {
-					if (hasFocus()) apply(focus, this, [options]);
-				},
-			});
+	const { checkValidity } = HTMLFormElement.prototype;
+	const { closest, setAttribute } = Element.prototype;
+	const { composedPath, preventDefault } = Event.prototype;
+	/** Leaves a method as it is while the person is here, and does `instead` while not. */
+	const onlyInside = (type, name, instead = () => undefined) => {
+		const object = window[type]?.prototype;
+		const method = object && describe(object, name)?.value;
+		if (!method) return;
+		fix(object, name, {
+			value(...args) {
+				return hasFocus() ? apply(method, this, args) : instead(this);
+			},
+		});
+	};
+	for (const type of ["HTMLElement", "SVGElement", "MathMLElement"])
+		onlyInside(type, "focus");
+	for (const type of ["HTMLInputElement", "HTMLTextAreaElement"])
+		onlyInside(type, "select");
+	const open = (dialog) => apply(setAttribute, dialog, ["open", ""]);
+	onlyInside("HTMLDialogElement", "show", open);
+	onlyInside("HTMLDialogElement", "showModal", open);
+	onlyInside("HTMLFormElement", "requestSubmit");
+	onlyInside("HTMLFormElement", "reportValidity", (form) =>
+		apply(checkValidity, form, []),
+	);
+	for (const type of [
+		"HTMLInputElement",
+		"HTMLSelectElement",
+		"HTMLTextAreaElement",
+		"ElementInternals",
+	]) {
+		const check = window[type]?.prototype.checkValidity;
+		onlyInside(type, "reportValidity", (field) => apply(check, field, []));
 	}
+	// A press on a label that nobody made.
+	window.addEventListener(
+		"click",
+		(event) => {
+			if (event.isTrusted || hasFocus()) return;
+			const [target] = apply(composedPath, event, []);
+			if (target === window || !isElement(target)) return;
+			if (apply(closest, target, ["label"])) apply(preventDefault, event, []);
+		},
+		true,
+	);
 	deleteProperty(window, "focus");
 
 	/**
