@@ -51,31 +51,28 @@ export type {
 	AccessConfig,
 	AccessOwnerConfig,
 	AccessTierConfig,
-} from "./core/config/access.ts";
-export type { AttachmentsConfig } from "./core/config/attachments.ts";
-export type {
 	AdapterConfig,
+	AgentRoutes,
+	AttachmentsConfig,
 	BackgroundConfig,
+	ConversationsConfig,
 	DiscordConfig,
-	Pronouns,
-	RoundtableConfig,
-	TierConfig,
-} from "./core/config/config.ts";
-export type { ConversationsConfig } from "./core/config/conversations.ts";
-export type { HelpersConfig } from "./core/config/helpers.ts";
-export type { LimitsConfig } from "./core/config/limits.ts";
-export type {
+	HelpersConfig,
+	LimitsConfig,
 	PeerBotEntry,
 	PeerBotsConfig,
-} from "./core/config/peer-bots.ts";
-export type { ProfilesConfig } from "./core/config/profiles.ts";
-export type {
-	AgentRoutes,
 	PlaceTarget,
+	ProfilesConfig,
+	Pronouns,
+	RoundtableConfig,
 	RoutingConfig,
+	RunnerConfig,
+	RunnerDriverConfig,
+	RunnerSettings,
+	SkillsConfig,
 	SurfaceRouting,
-} from "./core/config/routing.ts";
-export type { SkillsConfig } from "./core/config/skills-config.ts";
+	TierConfig,
+} from "./core/config/config-entry.ts";
 export {
 	type Admission,
 	type AgentRuntime,
@@ -476,11 +473,6 @@ export type {
 	ConversationTurnInput,
 	ConversationTurns,
 } from "./core/routing/conversation-turns.ts";
-export type {
-	RunnerConfig,
-	RunnerDriverConfig,
-	RunnerSettings,
-} from "./core/runner/settings.ts";
 export type { ToolTiers, ToolTierTable } from "./core/runtime/tool-tiers.ts";
 export type { ShellEnv, ShellEnvConfig } from "./core/shared/child-env.ts";
 export {
