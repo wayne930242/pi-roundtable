@@ -318,6 +318,27 @@ describe("ConsoleServer", () => {
 		expect(Object.fromEntries(response.headers)).toEqual(headers);
 	});
 
+	test("an answer keeps no other `referrer-policy` than the strictest, and says nothing of its type", async () => {
+		const policyOf = async (own: string) => {
+			const headers = { "referrer-policy": own, "x-content-type-options": "-" };
+			const { server } = withSpaces(
+				() => admit(),
+				() => new Response("x", { headers }),
+			);
+			const answer = await get(server, "/console/api/spaces/frame-test/x/y");
+			expect(answer.headers.get("x-content-type-options")).toBe("nosniff");
+			return answer.headers.get("referrer-policy");
+		};
+		expect(await policyOf("no-referrer")).toBe("no-referrer");
+		for (const weaker of [
+			"unsafe-url",
+			"origin",
+			"",
+			"no-referrer, unsafe-url",
+		])
+			expect([weaker, await policyOf(weaker)]).toEqual([weaker, "same-origin"]);
+	});
+
 	test("a request that changes data must come from the console's own origin", async () => {
 		const { server, apiPaths } = setup();
 		const write = (origin: string | undefined, method = "POST") =>

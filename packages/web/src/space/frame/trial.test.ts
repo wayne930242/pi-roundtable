@@ -97,7 +97,7 @@ test("any doubt gives none: the other frame did not arrive, or nobody knows", as
 });
 
 test("a request that was only lost on its way is no frame that was held", async () => {
-	const fates: Fate[] = ["404", "502", "elsewhere", "reset"];
+	const fates: Fate[] = ["404", "502", "elsewhere", "reset", "unanswered"];
 	const told: Record<string, string> = {};
 	for (const fate of fates)
 		for (const times of [1, 2, 3]) {
@@ -126,7 +126,62 @@ test("a request that was only lost on its way is no frame that was held", async 
 		// KNOWN OPEN: three connections broke, and none of the three beside them. A browser that
 		// holds looks the same from here.
 		"reset, 3 of 3": "ok",
+		// The server counted them, whatever the page saw.
+		"unanswered, 1 of 3": "open",
+		"unanswered, 2 of 3": "open",
+		"unanswered, 3 of 3": "open",
 	});
+});
+
+test("without a policy of its own that keeps a frame at home, the page gets no pass", async () => {
+	// Else a redirect to another host would look like a frame that was held.
+	const page = await pageIn({ lawless: true });
+	expect(await page.tryFrames()).toEqual({ ok: false, why: "unsure" });
+	expect(page.seen.abroad.map(({ src }) => new URL(src).hostname)).toEqual([
+		"frame-test.invalid",
+	]);
+	expect(page.seen.abroad.some(({ there }) => there)).toBe(false);
+	expect(page.listening()).toBe(0);
+});
+
+test("the pairs stand apart, and which of two comes first is not to be known", async () => {
+	const page = await pageIn({});
+	const { random } = Math;
+	const orders: string[] = [];
+	try {
+		for (const chance of [0.1, 0.9]) {
+			const { tryFrames, seen, trials, leave } = await pageIn({});
+			const start = trials.start.bind(trials);
+			let guarded: string[] = [];
+			trials.start = (who) => {
+				const made = start(who);
+				guarded = made?.rounds.map((round) => round.guarded) ?? [];
+				return made;
+			};
+			const stood: number[] = [];
+			const push = seen.frames.push.bind(seen.frames);
+			seen.frames.push = (...more) => {
+				stood.push(performance.now());
+				return push(...more);
+			};
+			Math.random = () => chance;
+			expect((await tryFrames()).ok).toBe(true);
+			orders.push(
+				seen.frames
+					.map(({ src }) =>
+						guarded.some((one) => src.endsWith(one)) ? "g" : "c",
+					)
+					.join(""),
+			);
+			for (const n of [2, 4])
+				expect((stood[n] ?? 0) - (stood[n - 1] ?? 0)).toBeGreaterThan(50);
+			leave();
+		}
+	} finally {
+		Math.random = random;
+		page.leave();
+	}
+	expect(orders.toSorted()).toEqual(["cgcgcg", "gcgcgc"]);
 });
 
 test("a frame that never says it moved is a doubt too, and the next try starts anew", async () => {

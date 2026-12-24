@@ -4,13 +4,16 @@ import { FrameTrials } from "../space/frame/trial-server.ts";
 export type FrameKind = "guarded" | "control";
 /**
  * What becomes of a request that never reaches the count: somebody in between answers for the
- * server, sends the browser to another host, or breaks the connection.
+ * server, sends the browser to another host, or breaks the connection. `unanswered` is counted, and
+ * the connection breaks before the answer is there.
  */
-export type Fate = "404" | "502" | "elsewhere" | "reset";
+export type Fate = "404" | "502" | "elsewhere" | "reset" | "unanswered";
 /** How the browser of a made-up world treats a frame that wants to move. */
 export interface FrameWorld {
 	/** Whether it ends the connections of a document with the header. */
 	honours?: boolean;
+	/** The page has no policy that says where a frame on it may go. */
+	lawless?: boolean;
 	/** Which frames never get anywhere, header or not. */
 	stuck?: readonly FrameKind[];
 	/** What becomes of the nth request of such a frame, from 0; nothing when it arrives. */
@@ -28,6 +31,7 @@ interface Frame {
 }
 interface Violation {
 	readonly effectiveDirective: string;
+	readonly blockedURI: string;
 }
 
 /**
@@ -36,7 +40,18 @@ interface Violation {
  */
 export function frameWorld(world: FrameWorld = {}) {
 	const trials = new FrameTrials();
-	const seen = { frames: [] as Frame[], asked: [] as string[] };
+	const seen = {
+		/** Those of the test, and those that lead to another host. */
+		frames: [] as Frame[],
+		abroad: [] as Frame[],
+		asked: [] as string[],
+	};
+	/** A frame would leave our own host. What the event names is where it was told to go at first. */
+	const abroad = (blockedURI: string) => {
+		if (world.lawless) return;
+		for (const listener of [...violations])
+			listener({ effectiveDirective: "frame-src", blockedURI });
+	};
 	const load = (frame: Frame) => {
 		if (frame.there) for (const listener of [...frame.loads]) listener();
 	};
@@ -45,6 +60,13 @@ export function frameWorld(world: FrameWorld = {}) {
 	const parts = (path: string) => path.split("/").slice(3);
 
 	async function stand(frame: Frame) {
+		if (frame.src.startsWith("https:")) {
+			seen.abroad.push(frame);
+			await Bun.sleep(1);
+			abroad(frame.src);
+			return;
+		}
+		seen.frames.push(frame);
 		const [test = "", name = ""] = parts(frame.src);
 		await Bun.sleep(1);
 		const page = trials.page("owner", test, name);
@@ -59,11 +81,9 @@ export function frameWorld(world: FrameWorld = {}) {
 			const fate = world.lost?.(kind, moved[kind]++);
 			// The page may read an answer of its own origin, whoever gave it, and nothing else.
 			frame.contentDocument =
-				fate === "elsewhere" || fate === "reset" ? null : {};
-			if (!fate) trials.arrived(name);
-			if (fate === "elsewhere")
-				for (const listener of [...violations])
-					listener({ effectiveDirective: "frame-src" });
+				!fate || fate === "404" || fate === "502" ? {} : null;
+			if (!fate || fate === "unanswered") trials.arrived(name);
+			if (fate === "elsewhere") abroad(frame.src);
 		}
 		load(frame);
 	}
@@ -102,7 +122,6 @@ export function frameWorld(world: FrameWorld = {}) {
 						frame.there = false;
 					},
 				};
-				seen.frames.push(frame);
 				return frame;
 			},
 		},
