@@ -249,17 +249,48 @@ test("a refusal goes once what its part shows has changed, and not before", asyn
 	expect(words(SCHEDULE)).not.toContain("in line already");
 });
 
+/** Presses as the keyboard does: what is pressed has the focus. */
+const keyed = async (node: HTMLElement | null) => {
+	node?.focus();
+	expect(document.activeElement).toBe(node);
+	await f.page.click(node);
+};
+const inside = (part: string) =>
+	f.find(part)?.contains(document.activeElement) &&
+	document.activeElement?.matches(":disabled") === false;
+
+test("the focus stays in the part also in a browser that tells of its loss before it takes the control away", async () => {
+	await start();
+	const { removeChild } = Node.prototype;
+	Node.prototype.removeChild = function <T extends Node>(child: T): T {
+		const { activeElement: at } = document;
+		if (at && at !== document.body && child.contains(at))
+			at.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+		return removeChild.call(this, child) as T;
+	};
+	try {
+		await keyed(f.button(LABEL, TASK));
+		await says(TASK, "At work on it");
+		expect(inside(TASK)).toBe(true);
+		await keyed(f.button("Fetch again", NUMBERS));
+		await says(NUMBERS, "Asking Watch for numbers");
+		expect(inside(NUMBERS)).toBe(true);
+
+		// He leaves this one himself before it goes, so the focus is not his part's to keep.
+		const run = f.button("Run now", SCHEDULE);
+		run.focus();
+		run.blur();
+		expect(document.activeElement).toBe(document.body);
+		await f.page.act(() => run.click());
+		await says(SCHEDULE, "It is in line, and starts soon");
+		expect(document.activeElement).toBe(document.body);
+	} finally {
+		Node.prototype.removeChild = removeChild;
+	}
+});
+
 test("after a press the focus stays in the part, and goes nowhere when he is elsewhere", async () => {
 	await start();
-	/** Presses as the keyboard does: what is pressed has the focus. */
-	const keyed = async (node: HTMLElement | null) => {
-		node?.focus();
-		expect(document.activeElement).toBe(node);
-		await f.page.click(node);
-	};
-	const inside = (part: string) =>
-		f.find(part)?.contains(document.activeElement) &&
-		document.activeElement?.matches(":disabled") === false;
 	await keyed(f.button(LABEL, TASK));
 	await says(TASK, "At work on it");
 	expect(inside(TASK)).toBe(true);
@@ -276,6 +307,10 @@ test("after a press the focus stays in the part, and goes nowhere when he is els
 	await keyed(toggle);
 	await f.until(() => toggle?.disabled, "it is asked");
 	expect(inside(SCHEDULE)).toBe(true);
+	// Some browsers tell only now that the control lost it.
+	await f.page.act(() => {
+		toggle?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+	});
 	go();
 	server.hold = undefined;
 	await f.until(() => toggle?.disabled === false, "it is paused");

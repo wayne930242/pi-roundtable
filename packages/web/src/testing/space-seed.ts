@@ -32,6 +32,21 @@ export async function seedSpace(
 	return id;
 }
 
+/** One more version of a Space, which is live from then on. */
+export async function addVersion(
+	sql: SQL,
+	space: string,
+	def: SpaceDef,
+): Promise<void> {
+	await sql.begin(async (tx) => {
+		const [row]: { n: number }[] =
+			await tx`UPDATE web_spaces SET cur = cur + 1, rev = rev + 1 WHERE id = ${space} RETURNING cur AS n`;
+		await tx`INSERT INTO web_space_versions (team_id, owner_id, space_id, n, def, say)
+			SELECT team_id, owner_id, id, ${row?.n ?? 0}, ${JSON.stringify(def)}::text::jsonb, 'Seeded'
+			FROM web_spaces WHERE id = ${space}`;
+	});
+}
+
 export interface SeedRecord {
 	id?: string;
 	kind: Id;

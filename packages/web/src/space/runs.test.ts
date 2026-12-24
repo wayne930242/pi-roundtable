@@ -14,7 +14,7 @@ import {
 	type SpaceHost,
 	spaceHost,
 } from "../testing/space-host.ts";
-import { seedSpace } from "../testing/space-seed.ts";
+import { addVersion, seedSpace } from "../testing/space-seed.ts";
 import type { SpaceAccess } from "./access.ts";
 import type { SpaceRun } from "./api-types.ts";
 import { callKnight } from "./call-knight.ts";
@@ -71,6 +71,23 @@ describeDb("a task whose knight never came", () => {
 		return book.change(await taskOf(id), { kind: "newSession" });
 	}
 
+	/** The host goes away once the turn of this press is reserved; `minutes` go by after it. */
+	async function neverCame(
+		space: string,
+		{ body = pressing(EL), minutes = 0 } = {},
+	): Promise<string> {
+		let task = "";
+		await host.ledgerThrough("startDraft", stoppingAt(2), async () => {
+			task = (await host.press(space, body)).task ?? "";
+			await until(async () =>
+				(await taskOf(task)).work?.initial ? true : undefined,
+			);
+			await Bun.sleep(50);
+		});
+		if (minutes) await age(task, minutes);
+		return task;
+	}
+
 	beforeAll(async () => {
 		host = await spaceHost({ runTurn: (turn) => answer(turn) });
 	}, 30_000);
@@ -124,14 +141,7 @@ describeDb("a task whose knight never came", () => {
 		const space = await seeded();
 		const body = pressing(EL);
 		const turns = host.turns.length;
-		let task = "";
-		await host.ledgerThrough("startDraft", stoppingAt(2), async () => {
-			task = (await host.press(space, body)).task ?? "";
-			await until(async () =>
-				(await taskOf(task)).work?.initial ? true : undefined,
-			);
-			await Bun.sleep(50);
-		});
+		const task = await neverCame(space, { body });
 		expect(await host.press(space, body)).toEqual({ task });
 		await Bun.sleep(100);
 		expect(host.turns).toHaveLength(turns);
@@ -203,21 +213,71 @@ describeDb("a task whose knight never came", () => {
 
 	test("one that he gave to another knight stays with that one", async () => {
 		const space = await seeded();
-		let task = "";
-		await host.ledgerThrough("startDraft", stoppingAt(2), async () => {
-			task = await press(space);
-			await until(async () =>
-				(await taskOf(task)).work?.initial ? true : undefined,
-			);
-			await Bun.sleep(50);
-		});
+		const body = pressing(EL);
+		const task = await neverCame(space, { body });
 		await handOn(task, "guide");
 		await age(task, 2);
 		expect(await runOf(space)).toMatchObject({ state: "stopped" });
+		// The lost press calls nobody either: that knight is his to start.
+		const turns = host.turns.length;
+		expect(await host.press(space, body)).toEqual({ task });
+		await Bun.sleep(100);
+		expect(host.turns).toHaveLength(turns);
 		expect(await press(space)).not.toBe(task);
 		await reaches(space, "done");
 		expect(host.turns.at(-1)?.agent?.name).toBe("health");
 		expect((await taskOf(task)).assignee).toBe("guide");
+	});
+
+	test("a button that says something else by now starts a task of its own, and the lost press none beside it", async () => {
+		const space = await seeded();
+		const body = pressing(EL);
+		const old = await neverCame(space, { body, minutes: 2 });
+		const newer = structuredClone(health);
+		const does = newer.pages[0]?.els[EL]?.on?.press;
+		if (does?.do !== "task") throw new Error("no such press");
+		does.title = "Another look";
+		await addVersion(host.sql, space, newer);
+
+		let go = () => {};
+		const held = new Promise<void>((resolve) => {
+			go = resolve;
+		});
+		answer = async () => {
+			await held;
+			return { ok: true, text: "Looks fine." };
+		};
+		const turns = host.turns.length;
+		try {
+			const next = pressing(EL, { version: 2 });
+			const { task = "" } = await host.press(space, next);
+			expect(task).not.toBe(old);
+			expect((await taskOf(task)).title).toBe("Another look");
+			await reaches(space, "running");
+			expect(await host.press(space, body)).toEqual({ task: old });
+			await Bun.sleep(100);
+			expect(host.turns).toHaveLength(turns + 1);
+		} finally {
+			go();
+		}
+		await reaches(space, "done");
+	});
+
+	test("a lost press of a Space that is archived by now calls nobody", async () => {
+		const space = await seeded();
+		const body = pressing(EL);
+		const task = await neverCame(space, { body, minutes: 2 });
+		const archived = (at: Date | null) =>
+			host.sql`UPDATE web_spaces SET archived_at = ${at} WHERE id = ${space}`;
+		await archived(new Date());
+		const turns = host.turns.length;
+		expect(await host.press(space, body)).toEqual({ task });
+		await Bun.sleep(100);
+		expect(host.turns).toHaveLength(turns);
+		await archived(null);
+		expect(await host.press(space, body)).toEqual({ task });
+		await reaches(space, "done");
+		expect(host.turns).toHaveLength(turns + 1);
 	});
 
 	test("two hosts that call for the same task at once start one turn, and none beside one that has begun", async () => {
@@ -231,20 +291,9 @@ describeDb("a task whose knight never came", () => {
 		} as unknown as SpaceAccess;
 		const call = (id: string, book: TaskLedgerView) =>
 			callKnight(id, { book, speaker }, login, team);
-		const reserved = async () => {
-			let task = "";
-			await host.ledgerThrough("startDraft", stoppingAt(2), async () => {
-				task = await press(await seeded());
-				await until(async () =>
-					(await taskOf(task)).work?.initial ? true : undefined,
-				);
-				await Bun.sleep(50);
-			});
-			return task;
-		};
 		const turns = host.turns.length;
 		const book = await host.book();
-		const task = await reserved();
+		const task = await neverCame(await seeded());
 		// It was reserved just now: whoever did that may be on the way.
 		await call(task, book);
 		expect(host.turns).toHaveLength(turns);
@@ -252,9 +301,11 @@ describeDb("a task whose knight never came", () => {
 		await Promise.allSettled([call(task, book), call(task, book)]);
 		expect(host.turns).toHaveLength(turns + 1);
 
-		const late = await reserved();
-		await age(late, 2);
-		const { conversationId = "" } = (await taskOf(late)).sessions[0] ?? {};
+		// The first host begins after the second one looked, and right before it gives the task anew.
+		const space = await seeded();
+		const late = await neverCame(space, { minutes: 2 });
+		const before = await taskOf(late);
+		const { conversationId = "" } = before.sessions[0] ?? {};
 		const begun: TaskLedgerView = {
 			...book,
 			async change(...args) {
@@ -264,5 +315,12 @@ describeDb("a task whose knight never came", () => {
 		};
 		await call(late, begun);
 		expect(host.turns).toHaveLength(turns + 1);
+		// Its turn goes on as it was, and is told as such.
+		expect(await taskOf(late)).toMatchObject({
+			version: before.version,
+			sessions: before.sessions,
+		});
+		expect(await runOf(space)).toMatchObject({ task: late, state: "running" });
+		expect(await refused(space)).toMatchObject({ code: "running" });
 	});
 });

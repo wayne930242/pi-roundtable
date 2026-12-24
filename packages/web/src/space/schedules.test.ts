@@ -242,6 +242,22 @@ describeDb("a schedule in a Space", () => {
 		expect((await store.get(id))?.paused).toBeFalsy();
 	});
 
+	test("an act whose end nobody knows says nothing of a schedule that is another person's by now", async () => {
+		const id = await scheduled();
+		const space = await showing(id);
+		const pause = act("pause");
+		await lost(space, pause);
+		const given = (to: string) =>
+			host.sql`UPDATE schedules SET created_by_id = ${to} WHERE id = ${id}`;
+		await given(OTHER);
+		expect(await refused(space, pause)).toMatchObject({
+			status: 409,
+			code: "gone",
+		});
+		await given(OWNER);
+		expect(await host.press(space, pause)).toEqual({});
+	});
+
 	test("one whose only time has passed does not go on", async () => {
 		const id = await scheduled({
 			nextRun: new Date("2026-01-01T07:00:00Z"),
