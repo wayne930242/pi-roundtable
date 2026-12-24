@@ -22,17 +22,9 @@
 	margin-bottom: 8px;
 }
 
-/* What stands in a section that is drawn later keeps the distances of a page. */
+/* The place of a part that has no drawing yet. */
 .space-later {
 	min-width: 0;
-}
-
-.space-later > * + * {
-	margin-top: 14px;
-}
-
-.space-later:has(> h2) > * + * {
-	margin-top: 30px;
 }
 
 .space-later > h2 {
@@ -825,4 +817,485 @@ button.space-danger {
 	50% {
 		background: var(--accent-soft);
 	}
+}
+
+/* ── Parts that hold others ────────────────────────────────────────────────────────────────────── */
+
+.space-held {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 14px;
+	min-width: 0;
+}
+
+.space-held[hidden] {
+	display: none;
+}
+
+/* Beside each other while there is room, else below each other. */
+.space-held[data-dir="across"] {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+}
+
+.space-cell {
+	flex: 1 1 200px;
+	min-width: 0;
+}
+
+/* What has no width of its own to fill is as wide as its words. */
+.space-cell:has(> :is([data-part="Badge"], [data-part="Dialog"])) {
+	flex: none;
+	max-width: 100%;
+}
+
+.space-held[data-dir="across"]
+	> .space-cell:not(:has(> .space-part:not(:empty))) {
+	display: none;
+}
+
+/* Its equal columns while each has 200 px, else fewer; one on a phone. */
+.space-held[data-dir="grid"] {
+	--least: calc((100% - (var(--n) - 1) * 40px) / var(--n) - 1px);
+	grid-template-columns: repeat(
+			auto-fill,
+			minmax(max(min(100%, 200px), var(--least)), 1fr)
+		);
+	gap: 30px 40px;
+}
+
+/* A remark and what can be done about it stand on one ground. */
+.space-held[data-dir="across"]:has(> .space-cell > [data-part="Notice"]) {
+	position: relative;
+	isolation: isolate;
+	gap: 0 14px;
+	padding-right: 10px;
+}
+
+.space-cell > [data-part="Notice"] > .space-notice {
+	background: none;
+}
+
+.space-cell > [data-part="Notice"] > .space-notice::before {
+	position: absolute;
+	z-index: -1;
+	inset: 0;
+	border-radius: 14px;
+	background: var(--ground);
+	content: "";
+}
+
+@container (max-width: 560px) {
+	.space-held:has(> .space-cell > [data-part="Notice"])
+		> .space-cell:has(> [data-part="Dialog"]) {
+		flex: 1 1 100%;
+		margin-right: -10px;
+		padding: 0 10px 10px;
+	}
+
+	.space-cell > [data-part="Dialog"] > button {
+		width: 100%;
+	}
+}
+
+/* Fields alone in one part stand on a surface together. */
+.space-held[data-fields] {
+	align-items: end;
+	gap: 14px 24px;
+	padding: 15px 16px 16px;
+	border-radius: 16px;
+	background: var(--surface);
+}
+
+.space-held[data-fields][data-dir="grid"] {
+	--least: calc((100% - (var(--n) - 1) * 24px) / var(--n) - 1px);
+}
+
+.space-held[data-fields] .segmented {
+	background: var(--bg);
+}
+
+[data-part="Choice"] > .segmented {
+	margin-bottom: 0;
+}
+
+/* A line for each row. */
+.space-held[data-lines] {
+	gap: 0;
+}
+
+.space-held[data-lines] > .space-part {
+	padding: 12px 0;
+}
+
+.space-held[data-lines] > .space-part + .space-part,
+.space-count + .space-held[data-lines] > .space-part {
+	border-top: 1px solid var(--border);
+}
+
+/* The lines share their columns, so the same thing stands in one place in each of them. */
+.space-held[data-cols] {
+	grid-template-columns: var(--cols);
+	column-gap: 14px;
+}
+
+.space-held[data-cols] > .space-part,
+.space-held[data-cols] > .space-part > .space-held {
+	display: grid;
+	grid-column: 1 / -1;
+	grid-template-columns: subgrid;
+	align-items: center;
+}
+
+.space-held[data-cols] > .space-part:has(> * > * > [data-part="Stack"]) > * {
+	align-items: start;
+}
+
+/* One that is not shown leaves its place empty, so the others keep theirs. */
+.space-held[data-cols] > .space-part > .space-held > .space-cell {
+	display: block;
+}
+
+.space-held[data-cols] .space-held {
+	row-gap: 2px;
+}
+
+.space-held[data-cols] .space-prose {
+	color: var(--muted);
+	font-size: 0.875rem;
+	font-variant-numeric: tabular-nums;
+	line-height: 1.5;
+}
+
+/* What a line is about stands out; what is told beside it is quiet. */
+.space-held[data-cols] [data-wide] > [data-part="Text"] > .space-prose,
+.space-held[data-cols]
+	[data-wide]
+	> [data-part="Stack"]
+	> .space-held
+	> [data-part="Text"]:first-child
+	> .space-prose {
+	color: var(--text);
+	font-size: inherit;
+	font-weight: 600;
+}
+
+.space-held[data-cols] [data-wide] ~ .space-cell .space-prose {
+	text-align: right;
+}
+
+.space-count:empty {
+	display: none;
+}
+
+.space-count {
+	margin-bottom: 8px;
+}
+
+.space-nothing + button {
+	min-height: var(--touch);
+}
+
+.space-part:focus {
+	outline: none;
+}
+
+.space-part:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 4px;
+}
+
+/* On a sheet, which is a surface already, a part needs none of its own. */
+.sheet .space-part[data-panel],
+.sheet .space-held[data-fields] {
+	padding: 0;
+	background: none;
+}
+
+/* ── Parts that open ───────────────────────────────────────────────────────────────────────────── */
+
+/* Underlined, so they are told from the pages of the Space, which are filled. */
+.space-names.tabs {
+	display: flex;
+	flex-wrap: nowrap;
+	gap: 0 24px;
+	margin: 0 0 4px;
+	padding: 0;
+	overflow-x: auto;
+	border: 0;
+	border-bottom: 1px solid var(--border);
+	border-radius: 0;
+	background: none;
+	scrollbar-width: none;
+	touch-action: pan-x pan-y;
+}
+
+.space-names.tabs button {
+	flex: none;
+	min-width: var(--touch);
+	min-height: 48px;
+	padding: 0 2px;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	box-shadow: inset 0 -2.5px transparent;
+	color: var(--muted);
+	font: 400 1rem var(--font-heading, inherit);
+	font-variant-numeric: lining-nums;
+	white-space: nowrap;
+}
+
+.space-names.tabs button:hover:not(:disabled) {
+	background: none;
+	color: var(--text);
+}
+
+.space-names.tabs button:focus-visible {
+	outline-offset: -2px;
+}
+
+.space-names.tabs button[aria-selected="true"] {
+	box-shadow: inset 0 -2.5px var(--accent);
+	color: var(--text);
+	font-weight: 600;
+}
+
+/* Folds that follow each other stand as one list between thin lines. */
+[data-part="Fold"] {
+	border-top: 1px solid var(--border);
+}
+
+[data-part="Fold"]:not(:has(+ [data-part="Fold"])) {
+	border-bottom: 1px solid var(--border);
+}
+
+:is(.space-side, .space-held) > [data-part="Fold"] + [data-part="Fold"] {
+	margin-top: -14px;
+}
+
+.space-main > [data-part="Fold"] + [data-part="Fold"] {
+	margin-top: -30px;
+}
+
+.space-fold {
+	margin: 0;
+	font: inherit;
+}
+
+.space-part .space-fold button {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+	width: 100%;
+	min-height: 50px;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	color: var(--text);
+	font: 560 1em var(--font);
+	text-align: left;
+}
+
+.space-fold button:active:not(:disabled) {
+	transform: none;
+}
+
+.space-fold span {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.space-fold svg {
+	flex: none;
+	color: var(--muted);
+	transition: transform var(--dur) var(--ease-out);
+}
+
+.space-fold [aria-expanded="true"] svg {
+	transform: rotate(90deg);
+}
+
+.space-fold + .space-held {
+	padding-bottom: 14px;
+}
+
+[data-part="Dialog"] > button {
+	min-height: var(--touch);
+	max-width: 100%;
+	white-space: normal;
+}
+
+/* ── Marks ─────────────────────────────────────────────────────────────────────────────────────── */
+
+.space-line {
+	height: 1px;
+	margin: 0;
+	border: 0;
+	background: var(--border);
+}
+
+.space-share {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+	margin: 0 0 7px;
+	font-size: 0.875rem;
+	font-variant-numeric: tabular-nums;
+}
+
+.space-share span {
+	min-width: 0;
+	color: var(--muted);
+	overflow-wrap: anywhere;
+}
+
+.space-share b {
+	margin-left: auto;
+	font-weight: 600;
+}
+
+.space-meter {
+	height: 7px;
+	overflow: hidden;
+	border-radius: 4px;
+	background: var(--surface-2);
+}
+
+.space-meter i {
+	display: block;
+	height: 100%;
+	border-radius: 4px;
+	background: var(--space-fill);
+	transition: width var(--dur) var(--ease-out);
+}
+
+[data-part="Badge"] {
+	line-height: 1;
+}
+
+.space-badge {
+	display: inline-block;
+	padding: 5px 8px;
+	border-radius: 7px;
+	background: var(--surface-2);
+	color: var(--muted);
+	font-size: 0.78125rem;
+	line-height: 1.1;
+	overflow-wrap: anywhere;
+}
+
+.space-badge[data-tone="good"] {
+	background: var(--success-soft);
+	color: var(--success);
+}
+
+.space-badge[data-tone="warn"] {
+	background: var(--warn-soft);
+	color: var(--warn);
+	font-weight: 600;
+}
+
+.space-badge[data-tone="bad"] {
+	background: var(--danger-soft);
+	color: var(--danger);
+	font-weight: 600;
+}
+
+.space-notice {
+	--tone: var(--muted);
+	--ground: var(--surface-2);
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 10px 14px;
+	border-radius: 14px;
+	background: var(--ground);
+	font-size: 0.90625rem;
+}
+
+.space-notice[data-tone="good"] {
+	--tone: var(--success);
+	--ground: var(--success-soft);
+}
+
+.space-notice[data-tone="warn"] {
+	--tone: var(--warn);
+	--ground: var(--warn-soft);
+}
+
+.space-notice[data-tone="bad"] {
+	--tone: var(--danger);
+	--ground: var(--danger-soft);
+}
+
+.space-notice svg {
+	flex: none;
+	color: var(--tone);
+}
+
+.space-notice p {
+	flex: 1;
+	min-width: 0;
+	margin: 0;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.space-notice b {
+	display: block;
+	font-weight: 600;
+}
+
+/* ── Fields that filter ────────────────────────────────────────────────────────────────────────── */
+
+.space-steps {
+	display: flex;
+	gap: 6px;
+}
+
+.space-steps input {
+	flex: 1;
+	min-width: 0;
+	text-align: center;
+}
+
+.space-steps button {
+	flex: none;
+	width: var(--touch);
+	min-height: var(--touch);
+	padding: 0;
+	font-size: 1.1875rem;
+}
+
+.space-steps button[aria-disabled] {
+	opacity: 0.5;
+	cursor: default;
+}
+
+/* The whole line turns the switch, and the switch itself is as tall as the line for a finger. */
+.space-toggle {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	min-height: var(--touch);
+}
+
+.space-toggle label {
+	display: flex;
+	flex: 1;
+	flex-direction: row;
+	align-items: center;
+	min-width: 0;
+	min-height: var(--touch);
+	color: var(--text);
+	font-size: inherit;
+}
+
+.space-toggle .switch::after {
+	position: absolute;
+	inset: -10px -4px;
+	content: "";
 }
