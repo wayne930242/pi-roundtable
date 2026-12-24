@@ -353,6 +353,7 @@ export function RoomPage({
 				<Suspense fallback={null}>
 					<RoomMenu
 						primary={primary}
+						anchor={primary || pane ? () => menuButton.current : undefined}
 						open={menu}
 						room={roomKey}
 						mode={mine}

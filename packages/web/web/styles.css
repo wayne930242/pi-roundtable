@@ -1284,6 +1284,20 @@ dialog.sheet[data-dragging] {
 	}
 }
 
+/* A menu with a button of its own hangs from it, its end edge on the button's. */
+@media (min-width: 720px) {
+	dialog.sheet[data-hangs] {
+		inset: var(--hang-top) var(--hang-end) auto auto;
+		width: 22rem;
+		max-height: calc(100dvh - var(--hang-top) - var(--space-4));
+		margin: 0;
+	}
+
+	dialog.sheet[data-hangs]:not([data-state="open"]) {
+		transform: translate3d(0, -8px, 0);
+	}
+}
+
 /* A prompt is written at length: the editor takes the whole window. */
 dialog.sheet.full {
 	width: 100vw;

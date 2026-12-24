@@ -18,6 +18,20 @@ const CLOSE_MS = 220;
 const compact = () =>
 	typeof matchMedia === "function" && matchMedia("(max-width: 719px)").matches;
 
+/** The least room between a hanging menu and the window's edge. */
+const EDGE = 8;
+
+/** Says where the sheet's button stands; the style sheet hangs it there on a wide screen alone. */
+function hang(dialog: HTMLElement, button: HTMLElement | null | undefined) {
+	const box = button?.getBoundingClientRect();
+	delete dialog.dataset.hangs;
+	if (!box?.width) return;
+	dialog.dataset.hangs = "";
+	const end = Math.max(EDGE, window.innerWidth - box.right);
+	dialog.style.setProperty("--hang-top", `${box.bottom + EDGE}px`);
+	dialog.style.setProperty("--hang-end", `${end}px`);
+}
+
 /**
  * A modal that rises from the bottom edge on a phone, where it can be dragged down to dismiss, and
  * sits in the middle of the screen elsewhere. It is the browser's own `<dialog>`, so focus stays
@@ -45,6 +59,8 @@ export function Sheet(props: {
 	variant?: "sheet" | "palette" | "features";
 	/** `wide` is a reading width, for a document; `full` fills the window, for writing at length. */
 	size?: "default" | "wide" | "full";
+	/** The button a menu hangs from: under it on a wide screen, where the button can be seen. */
+	anchor?(): HTMLElement | null;
 	/** Where focus goes once the sheet is gone, when the browser's own return would land on nothing. */
 	restoreFocus?(): HTMLElement | null;
 }) {
@@ -56,6 +72,8 @@ export function Sheet(props: {
 	const pane = usePane();
 	const restoreFocus = useRef(props.restoreFocus);
 	restoreFocus.current = props.restoreFocus;
+	const anchor = useRef(props.anchor);
+	anchor.current = props.anchor;
 	const closing = useRef(false);
 	/** The parent closed it already, so its closing reports nothing back. */
 	const quiet = useRef(false);
@@ -98,6 +116,7 @@ export function Sheet(props: {
 		if (!dialog) return;
 		const show = () => {
 			if (dialog.open || pane?.shown === false) return;
+			hang(dialog, anchor.current?.());
 			dialog.dataset.state = "opening";
 			dialog.showModal();
 			// The next frame lets the opening state paint, so the change to `open` animates.
