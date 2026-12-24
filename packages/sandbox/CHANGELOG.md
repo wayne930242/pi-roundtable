@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-24
+
+- Release in lockstep with pi-roundtable 0.65.0 (Knights work with the owner's notes, and a note card in the chat); no package-specific behavior changes.
+
 ## [0.64.0] - 2026-12-23
 
 - Release in lockstep with pi-roundtable 0.64.0 (schedules and delegation in task conversations); no package-specific behavior changes.

@@ -5,6 +5,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-24
+
+### Added
+
+- For plugins: a tool defined with `private: true` keeps each call to one person. The arguments and whatever the call ended with (a result, a refusal, an error, a stop) are hidden from other people's turns, the summary of a long conversation, the live progress line and stored transcripts, also after the plugin is removed. What the agent writes in its reply is not hidden. Tools that do not set it work as before.
+- For plugins: the call of a private tool belongs to the person speaking, or to the one its `run` names with `turn.keepPrivate(principalId)`. The host's own turns, such as the one a Webhook post starts, read such a result only when the tool passes `{ host: true }`, or `{ host: "sole-owner" }` to end that once the host has a second owner. The types are `PrivateToolSpec` for the tool and `PrivateToolTurn` for the turn its `run` gets; no other tool's turn has `keepPrivate`.
+- For plugins: `isPrivateTool` says of a tool's name whether the tool is private or one of the task ledger's, so a plugin that shows progress or transcripts to other people can leave those calls out.
+- On a `claude-bridge` model, which replays the stored history as it is, the core refuses another person's turn once the conversation holds a private call.
+- For plugins: `ToolTurn.handle` is the running turn as a whole. `handle.cause` says which schedule, Webhook post or report started a turn that no person's message started. `handle.turnId` is there for a turn in a task's conversation, and is the `turnId` of its messages in the task's history. `handle.onEnd` tells when the turn has ended and with which message. A surface that knows its messages' ids reports them through `OutboundReply.posted`; one that does not works as before. The types are `TurnHandle`, `TurnCause` and `TurnEnding`.
+- pi-roundtable-web: A host with `appearance.pocket: true` gets this with the upgrade: every knight works with the owner's notebook. It lists, searches, reads, writes, changes, archives, restores, pins and shows notes, at once and without asking. A turn reaches the notebook of the owner it acts for; a schedule's turn that of its maker; a Webhook post's turn that of the host's one owner, and none on a host with several. Admins and members have none of these tools, and what a knight reads or writes there is hidden from other people's turns.
+- pi-roundtable-web: The notes a knight worked on stand in the conversation as cards that only their owner sees, below the answer of that turn: in a knight's room and in a task's conversation, also on a campaign's own page. A run that posted nothing is one line with the knight, what started it and the time. What a knight did for its owner on Discord stands on such a line in the coordinator's conversation. A card shows the note as it is now, or what changed in it; it can be undone, put back and, on a wide screen, written in where it stands. Undo keeps what was written since. Where the same paragraph was changed again, or it is not certain where the change belongs, the note stays as it is and the earlier text is offered.
+- pi-roundtable-web: An open note lists what knights did with it under **Changed by knights**, the newest first, and each change can be looked at and undone there too. When a knight and the owner changed the same words, both texts stay until the owner chooses, and the note says which knight wrote the other one.
+- pi-roundtable-web: Each change of a knight in the notebook is recorded with what the note said before, the knight, the conversation and what started the turn. Nothing is deleted: a knight can only archive a note.
+
+### Fixed
+
+- In a conversation other people can read, the reply no longer shows the agent's thinking when the agent looked something up in one person's memory, in their task ledger or with a private tool, because the thinking could repeat what it found. The answer itself is unchanged, and in a private conversation with that person the thinking still shows.
+
 ## [0.64.0] - 2026-12-23
 
 ### Fixed
