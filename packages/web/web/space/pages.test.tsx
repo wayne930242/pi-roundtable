@@ -263,12 +263,9 @@ test("several queries of a table give a filter, and all of them stand together f
 	expect(words("all")).not.toContain("偏高");
 });
 
-test("what no one can press yet is off, and never says it worked", async () => {
+test("a button names its knight, and a schedule its next run", async () => {
 	await f.open(spaceServer());
 	await f.show();
-	for (const el of ["ask_health", "recovery"])
-		for (const one of part(el)?.querySelectorAll("button") ?? [])
-			expect({ el, off: one.disabled }).toEqual({ el, off: true });
 	expect(words("ask_health")).toContain("Nurse");
 	expect(words("recovery")).toContain("Daily recovery");
 	expect(words("recovery")).toContain("2/1 09:30");
@@ -290,6 +287,7 @@ test("a schedule and a knight that are gone are told in their own place", async 
 	await f.show();
 	expect(words("recovery")).toContain("This schedule is gone");
 	expect(words("ask_health")).toContain("This knight is gone");
+	expect(part("ask_health")?.querySelector("button")?.disabled).toBe(true);
 	expect(words("nums")).toMatch(/\d h/);
 });
 

@@ -9,13 +9,7 @@ import type { PartView } from "./registry.tsx";
 /** Beyond so many characters four numbers do not stand in one row of a phone. */
 const LONG = 8;
 
-export function NumbersPart({
-	el,
-	lead,
-	rest,
-	refresh,
-	press,
-}: PartView<"Numbers">) {
+export function NumbersPart({ el, lead, rest, refresh }: PartView<"Numbers">) {
 	const space = useSpace();
 	const { note } = unread(space, [lead, ...rest]);
 	const first = space.answers[lead];
@@ -58,13 +52,13 @@ export function NumbersPart({
 				</dl>
 			) : null}
 			{note}
-			{refresh ? <Copy el={el} source={refresh} press={press} /> : null}
+			{refresh ? <Copy el={el} source={refresh} /> : null}
 		</>
 	);
 }
 
 /** How old the host's copy of a source is, and the way to fetch it again. */
-function Copy({ el, source, press }: { el: Id; source: Id; press(): void }) {
+function Copy({ el, source }: { el: Id; source: Id }) {
 	const space = useSpace();
 	const copy = space.sources[source];
 	const name = copy?.name ?? source;
@@ -87,7 +81,7 @@ function Copy({ el, source, press }: { el: Id; source: Id; press(): void }) {
 						type="button"
 						className="secondary"
 						disabled={off}
-						onClick={press}
+						onClick={() => void space.presses.press(el)}
 					>
 						{failed ? t("Try again") : t("Fetch again")}
 					</button>
