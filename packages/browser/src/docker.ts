@@ -107,8 +107,14 @@ export function firstLine(text: string): string {
 	return (text.trim().split("\n")[0] ?? "").slice(0, 300);
 }
 
-/** Throws a PluginError naming the fix unless a Docker daemon answers. */
-export async function requireDocker(binary: string): Promise<void> {
+/** Throws a PluginError naming the fix unless a Docker daemon answers. `option` is where the CLI's path goes. */
+export async function requireDocker(
+	binary: string,
+	{ what, option } = {
+		what: "the browser worker",
+		option: "docker: { binary }",
+	},
+): Promise<void> {
 	let result: ExecResult | undefined;
 	let failure = "";
 	try {
@@ -122,10 +128,10 @@ export async function requireDocker(binary: string): Promise<void> {
 	}
 	if (result?.code !== 0)
 		throw new PluginError(
-			`the browser worker needs Docker, and ${
+			`${what} needs Docker, and ${
 				result
 					? `the daemon did not answer (${firstLine(result.stderr)})`
 					: `\`${binary}\` could not run (${firstLine(failure)})`
-			}. Install Docker and start its daemon (\`${binary} info\` must work), or pass docker: { binary } with the path of its CLI.`,
+			}. Install Docker and start its daemon (\`${binary} info\` must work), or pass ${option} with the path of its CLI.`,
 		);
 }

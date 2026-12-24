@@ -22,3 +22,12 @@ export {
 	DEFAULT_BROWSER_LIMITS,
 } from "./driver.ts";
 export { type BrowserAgentOptions, browserAgent } from "./plugin.ts";
+export {
+	SEALED_WALL_MS,
+	type SealedBrowser,
+	SealedBrowserError,
+	type SealedBrowserOptions,
+	type SealedFailure,
+	type SealedJob,
+	sealedBrowser,
+} from "./sealed.ts";
