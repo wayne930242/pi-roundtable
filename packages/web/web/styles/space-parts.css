@@ -167,7 +167,6 @@
 }
 
 .space-lead small {
-	margin-inline: 0.12em 0.28em;
 	font: 400 1.0625rem var(--font);
 }
 
@@ -707,7 +706,24 @@ button.space-danger {
 }
 
 .space-table [data-column="kind"] {
-	width: 4.5em;
+	width: 5em;
+	overflow-wrap: break-word;
+}
+
+@container (max-width: 560px) {
+	.space-table [data-column="when"] {
+		width: 6.6em;
+		font-size: 0.84375rem;
+	}
+
+	.space-table [data-column="kind"] {
+		width: 3.4em;
+	}
+}
+
+/* Many whole columns can be wider than a phone. */
+[data-part="Table"] {
+	overflow-x: auto;
 }
 
 .space-table [data-column="text"] {
