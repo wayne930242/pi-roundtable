@@ -43,6 +43,8 @@ export type ToFrame =
 			can: { add: boolean; change: boolean };
 			/** The words the part asked to keep before. */
 			kept?: string;
+			/** What the frame's boot names in each `hand`; it keeps it from the part's code. */
+			hand: string;
 	  }
 	| { t: "data"; data: FrameData }
 	| { t: "look"; look: Look }
@@ -63,9 +65,16 @@ export type FromFrame =
 	  }
 	/** Something went wrong in the code; `line` is a line of the code as it was written. */
 	| { t: "error"; text: string; line?: number }
+	/**
+	 * What a person did in the frame, as the boot saw it before any code: a pointer went `down` or
+	 * `up`, or `key`, which is Enter or Space on a control. `hand` is the word from `init`.
+	 */
+	| { t: "hand"; hand: string; did: HandAct }
 	/** Escape was pressed and the code had no use for it. */
 	| { t: "escape" }
 	| { t: "pong"; n: number };
+
+export type HandAct = "down" | "up" | "key";
 
 /** The one message sent to the window, and not over the port: the code's document stands. */
 export const READY = '{"t":"ready"}';
@@ -108,6 +117,8 @@ function keysAre(value: Shape, keys: readonly string[]): boolean {
 		keys.every((key) => key.endsWith("?") || Object.hasOwn(value, key))
 	);
 }
+const isHand = (value: unknown): value is string =>
+	typeof value === "string" && /^[0-9a-f-]{36}$/.test(value);
 const isCount = (value: unknown): value is number =>
 	Number.isSafeInteger(value) && (value as number) >= 0;
 const isId = (value: unknown): value is Id =>
@@ -152,6 +163,10 @@ const FROM_FRAME: Record<FromFrame["t"], (value: Shape) => boolean> = {
 		typeof m.text === "string" &&
 		m.text.length <= FRAME_LIMITS.errorChars &&
 		(m.line === undefined || isCount(m.line)),
+	hand: (m) =>
+		keysAre(m, ["hand", "did"]) &&
+		isHand(m.hand) &&
+		(m.did === "down" || m.did === "up" || m.did === "key"),
 	escape: (m) => keysAre(m, []),
 	pong: (m) => keysAre(m, ["n"]) && isCount(m.n),
 };
@@ -212,7 +227,8 @@ const isData = (value: unknown): value is FrameData =>
 
 const TO_FRAME: Record<ToFrame["t"], (value: Shape) => boolean> = {
 	init: (m) =>
-		keysAre(m, ["data", "look", "can", "kept?"]) &&
+		keysAre(m, ["data", "look", "can", "kept?", "hand"]) &&
+		isHand(m.hand) &&
 		isData(m.data) &&
 		isLook(m.look) &&
 		isShape(m.can) &&

@@ -42,8 +42,9 @@ const BASE_CSS =
 
 const textOf = (name: string) =>
 	readFileSync(new URL(name, import.meta.url), "utf8").trim();
-const BOOT = `(part)=>{${textOf("./focus.js")}
-return(${textOf("./boot.js")})(part,guardFocus)}`;
+const HELPERS = ["guardFocus", "tellHands", "countTurns"];
+const BOOT = `(part)=>{${["./focus.js", "./hands.js", "./counter.js"].map(textOf).join("\n")}
+return(${textOf("./boot.js")})(part,{${HELPERS}})}`;
 const HEAD = '<!doctype html><meta charset="utf-8"><script>';
 const TAIL = "</script>";
 /** The code has a scope of its own, in which it may give any name a new meaning. */

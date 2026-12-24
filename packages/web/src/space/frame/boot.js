@@ -8,7 +8,7 @@
  * started uses only what was taken from the window here at the top.
  */
 // biome-ignore lint/correctness/noUnusedVariables: document.ts calls it, as text
-function boot(part, guardFocus) {
+function boot(part, { guardFocus, tellHands, countTurns }) {
 	const { apply, deleteProperty, defineProperty, ownKeys } = Reflect;
 	const describe = Object.getOwnPropertyDescriptor;
 	const { parse, stringify } = JSON;
@@ -45,6 +45,8 @@ function boot(part, guardFocus) {
 	const { createElement, createElementNS, createDocumentFragment } =
 		Document.prototype;
 	const setInner = describe(Element.prototype, "innerHTML").set;
+	const { attachShadow } = Element.prototype;
+	const dataOf = getter(MessageEvent, "data");
 
 	const refused = create(null);
 	for (const name of part.refused) refused[name] = true;
@@ -183,6 +185,12 @@ function boot(part, guardFocus) {
 			return allowed(apply(createElementNS, this, [space, name]));
 		},
 	});
+	fix(Element.prototype, "attachShadow", {
+		// Only an open root shows `hands.js` what a key was typed into.
+		value(options) {
+			return apply(attachShadow, this, [{ ...options, mode: "open" }]);
+		},
+	});
 	const { define } = CustomElementRegistry.prototype;
 	fix(CustomElementRegistry.prototype, "define", {
 		// Without the options: `extends: "link"` would make a link by its constructor.
@@ -213,46 +221,19 @@ function boot(part, guardFocus) {
 	guardFocus({ apply, describe, fix, getter, isElement });
 	deleteProperty(window, "focus");
 
-	/**
-	 * Called at every turn of a loop and at the start of every function. Two seconds without a
-	 * pause, and each loop it is called from ends, until the browser gets a turn.
-	 */
-	const lane = new MessageChannel();
-	let since = 0;
-	let last = 0;
-	let left = 1;
-	let step = 1;
-	lane.port1.onmessage = () => {
-		since = 0;
-	};
-	const tick = () => {
-		left -= 1;
-		if (left > 0) return;
-		const at = now();
-		if (since === 0) {
-			since = at;
-			apply(post, lane.port2, [0]);
-		}
-		// The clock is read often only while the turns are slow.
-		step = at - last < 1 && step < 128 ? step * 2 : 1;
-		left = step;
-		last = at;
-		if (at - since > part.loopMs)
-			throw new Error("This ran for two seconds without a pause.");
-	};
+	const tick = countTurns({ apply, now, post }, part.loopMs);
 
 	return (code) => {
 		const listeners = { data: [], look: [] };
 		let port;
 		let state;
-		const send = (message) => {
-			// Chromium tells the page by this whether the person pressed something in here.
-			if (port)
-				apply(post, port, [
-					stringify(message),
-					{ includeUserActivation: true },
-				]);
+		const sendText = (text) => {
+			// Chromium tells the page by this whether the person did something in here.
+			if (port) apply(post, port, [text, { includeUserActivation: true }]);
 		};
+		const send = (message) => sendText(stringify(message));
+
+		const sign = tellHands({ apply, getter, isElement, nameOf, now }, sendText);
 
 		let errors = 0;
 		/** The line of the code an error came through; the counter itself throws from up here. */
@@ -460,21 +441,27 @@ function boot(part, guardFocus) {
 				reportError(error);
 			}
 		};
-		// The code may well get hold of this port. It gains nothing by it: the page checks what comes.
+		// Were the code to get hold of this port, it would gain little: the page checks what comes.
 		window.addEventListener("message", (event) => {
 			if (event.source === window) return;
 			// Another part's frame may post here too; only the page has something to say, and once.
 			event.stopImmediatePropagation();
 			if (event.source !== page || event.origin !== location.origin || port)
 				return;
-			const message = parse(event.data);
+			const { hand: secret, ...message } = parse(event.data);
 			if (message.t !== "init" || event.ports.length !== 1) return;
 			[port] = event.ports;
-			port.onmessage = ({ data }) => {
-				const message = parse(data);
-				take[message.t]?.(message);
+			sign(secret);
+			// The code runs in no event of the page's: it would find the port and the secret in
+			// `window.event`, and could then speak past this boot.
+			port.onmessage = (event) => {
+				const text = dataOf(event);
+				later(() => {
+					const message = parse(text);
+					take[message.t]?.(message);
+				}, 0);
 			};
-			start(message);
+			later(() => start(message), 0);
 		});
 		// Nothing of the first document stays within the code's reach: a `<meta>` could still move the frame.
 		window.addEventListener("load", () => {
