@@ -23,6 +23,7 @@ import type {
 	SpaceDef,
 	Vals,
 } from "./types.ts";
+import { wordsOf } from "./words.ts";
 
 const until = new Date("2026-01-31T07:20:00.000Z");
 const owner = "query-owner";
@@ -308,17 +309,15 @@ describeDb("the answers of a Space", () => {
 		await seedSeries(sql, { team, owner }, "source:watch.sleep", [
 			{ day: "2026-01-31", value: 408 },
 		]);
-		const time = (hours: number, minutes: number) => `${hours}:${minutes}`;
+		const last = { from: "source:watch.sleep", pick: "last" } as const;
+		expect((await ask(last)).text).toBe("6 h 48 min");
 		expect(
-			await ask(
-				{ from: "source:watch.sleep", pick: "last" },
-				{ words: { time } },
-			),
+			await ask(last, { words: wordsOf({ locale: "zh-TW" }) }),
 		).toMatchObject({
 			name: "Sleep",
 			as: "minutes",
 			value: 408,
-			text: "6:48",
+			text: "6 \u5c0f\u6642 48 \u5206",
 			at: "2026-01-31",
 			when: "1/31",
 		});

@@ -26,7 +26,7 @@ const whole = { km: 3.2, way: "hill", with: "Ada" };
 const add = (given: Given) => valuesOf(kind, given);
 const faults = (given: Given, before?: Vals) => {
 	const read = valuesOf(kind, given, before);
-	return "fields" in read ? read.fields : read;
+	return typeof read === "object" && "fields" in read ? read.fields : read;
 };
 
 describe("the values of a new record", () => {

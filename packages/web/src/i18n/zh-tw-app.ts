@@ -350,6 +350,9 @@ export const ZH_TW_APP: Readonly<Record<string, string>> = {
 	"{count} d ago": "{count} 天前",
 	"{count} h ago": "{count} 小時前",
 	"{count} min ago": "{count} 分鐘前",
+	// A length of time, such as "6 h 48 min"
+	"{count} h": "{count} 小時",
+	"{count} min": "{count} 分",
 	"channel name unavailable": "無法取得頻道名稱",
 	"channel no longer exists": "頻道已不存在",
 	"Conversation {key}": "對話 {key}",

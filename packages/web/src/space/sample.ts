@@ -1,14 +1,17 @@
 import {
 	answerHead,
+	answerOf,
 	digitsOf,
 	holds,
-	NOTHING,
 	type NumberWords,
 	numberField,
-	numberText,
 	rowOf,
+	rowsAnswer,
+	seriesRow,
 } from "./answers.ts";
+import { daysBefore, whenOf } from "./clock.ts";
 import { shownOf } from "./filter.ts";
+import { LIMITS } from "./limits.ts";
 import { sourceOf } from "./rules/queries.ts";
 import type {
 	Field,
@@ -163,10 +166,7 @@ interface AnswerOptions extends SampleOptions, NumberWords {
 	empty?: boolean;
 }
 
-/**
- * What the state could hold at `/data` for this definition. `onDays` is passed over: a sample has
- * the shape of an answer, not the truth of one.
- */
+/** What the state could hold at `/data` for this definition, worked out as a real answer is. */
 export function sampleAnswers(
 	def: SpaceDef,
 	options: AnswerOptions = {},
@@ -179,6 +179,8 @@ export function sampleAnswers(
 	);
 }
 
+const dayOf = (row: QueryRow) => row.at.slice(0, 10);
+
 function sampleAnswer(
 	def: SpaceDef,
 	query: Query,
@@ -186,69 +188,64 @@ function sampleAnswer(
 ): QueryAnswer {
 	const head = answerHead(def, query, options.sources);
 	const kind = def.kinds.find((kind) => kind.id === query.from);
-	const all = options.empty ? [] : sampleRows(query, kind, head, options);
-	const newest = all
-		.filter(
-			({ vals }) =>
-				(query.all ?? []).every((cond) => holds(cond, vals)) &&
-				(!query.any || query.any.some((cond) => holds(cond, vals))),
-		)
-		.slice(0, query.days);
-	const last = newest[0];
-	const time = { at: last?.at ?? null, when: last?.when ?? "" };
-	if (query.pick === "rows") {
-		const rows = newest.slice(0, query.limit);
-		if (query.order === "old") rows.reverse();
-		return { ...head, value: null, text: NOTHING, ...time, rows };
-	}
-	const value = pickOf(query, newest);
-	const field = kind && numberField(query, kind);
-	const text =
-		query.pick === "last"
-			? (last?.text ?? NOTHING)
-			: value === null
-				? NOTHING
-				: numberText(value, {
-						as: head.as,
-						digits: digitsOf(field),
-						time: options.time,
-					});
-	return { ...head, value, text, ...time, rows: [] };
+	const { all = [], any, onDays, days } = query;
+	const other =
+		onDays &&
+		new Set(
+			sampleRows(def, onDays.from, options)
+				.filter(({ vals }) => onDays.all.every((cond) => holds(cond, vals)))
+				.map(dayOf),
+		);
+	const today = (options.until ?? FIXED).toISOString().slice(0, 10);
+	const first = days && daysBefore(today, days - 1);
+	const newest = sampleRows(def, query.from, options, query).filter(
+		(row) =>
+			(!first || dayOf(row) >= first) &&
+			(!other || other.has(dayOf(row))) &&
+			all.every((cond) => holds(cond, row.vals)) &&
+			(!any || any.some((cond) => holds(cond, row.vals))),
+	);
+	if (query.pick === "rows")
+		return rowsAnswer(head, query, newest.slice(0, query.limit ?? LIMITS.rows));
+	const [last] = newest;
+	return answerOf(
+		head,
+		query,
+		kind && numberField(query, kind),
+		{
+			value: pickOf(query, newest),
+			at: last?.at ?? null,
+			when: last?.when ?? "",
+			...(last && { text: last.text }),
+		},
+		options,
+	);
 }
 
+/** The sample of a kind or a series, newest first; `query` says which number of a kind is read. */
 function sampleRows(
-	query: Query,
-	kind: Kind | undefined,
-	head: Pick<QueryAnswer, "as">,
+	def: SpaceDef,
+	from: Query["from"],
 	options: AnswerOptions,
+	query: Query = { from, pick: "rows" },
 ): QueryRow[] {
+	if (options.empty) return [];
+	const kind = def.kinds.find((kind) => kind.id === from);
 	if (kind)
 		return sampleOf(kind, options).map((record) =>
 			rowOf(
 				kind,
 				query,
-				{ ...record, when: whenOf(record.at), version: 1 },
+				{ ...record, when: whenOf(record.at, "UTC"), version: 1 },
 				options,
 			),
 		);
-	const ref = sourceOf(query.from);
+	const ref = sourceOf(from);
 	const as = ref && options.sources?.[ref.source]?.series[ref.series]?.as;
-	return sampleSeries(query.from, { ...options, as }).map(
-		({ day, value }): QueryRow => ({
-			id: day,
-			kind: null,
-			at: day,
-			when: whenOf(day),
-			text: numberText(value, { as: head.as, time: options.time }),
-			value,
-			vals: { value },
-			version: null,
-		}),
+	return sampleSeries(from, { ...options, as }).map(({ day, value }) =>
+		seriesRow({ day, value, when: whenOf(day, "UTC") }, as, options),
 	);
 }
-/** `2026-01-31T07:20…` as `1/31 07:20`, a day alone as `1/31`. */
-const whenOf = (at: string) =>
-	`${Number(at.slice(5, 7))}/${Number(at.slice(8, 10))}${at.length > 10 ? ` ${at.slice(11, 16)}` : ""}`;
 
 function pickOf(query: Query, rows: QueryRow[]): number | null {
 	const values = rows.flatMap((row) => row.value ?? []);

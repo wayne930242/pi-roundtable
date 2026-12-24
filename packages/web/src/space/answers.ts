@@ -97,7 +97,7 @@ export function holds({ f, op, v }: Cond, vals: Vals): boolean {
 export const isFlagged = (kind: Kind, vals: Vals): boolean =>
 	kind.flag?.any.some((cond) => holds(cond, vals)) ?? false;
 
-/** One record as a page gets it. */
+/** One record as a page gets it: a value of a field no longer in use stays behind. */
 export function rowOf(
 	kind: Kind,
 	query: Query,
@@ -120,7 +120,11 @@ export function rowOf(
 		when: record.when,
 		text: recordText(kind, record.vals, words),
 		value: typeof value === "number" ? value : null,
-		vals: record.vals,
+		vals: Object.fromEntries(
+			Object.entries(record.vals).filter(([id]) =>
+				kind.fields.some((field) => field.id === id && !field.retired),
+			),
+		),
 		...(isFlagged(kind, record.vals) && { flag: true as const }),
 		...(record.by !== undefined && { by: record.by }),
 		version: record.version,
@@ -158,3 +162,60 @@ export function answerHead(
 		...(look?.as && { as: look.as }),
 	};
 }
+
+/** The record behind an answer that is not `rows`: its number, and the newest record it rests on. */
+export interface Worked {
+	value: number | null;
+	/** Of the newest record; for `last` it is that record. */
+	at: string | null;
+	when: string;
+	text?: string;
+}
+
+/** An answer in words, from what was worked out. */
+export function answerOf(
+	head: Pick<QueryAnswer, "name" | "unit" | "as">,
+	query: Query,
+	field: Field | undefined,
+	{ value, at, when, text }: Worked,
+	words: NumberWords = {},
+): QueryAnswer {
+	const told =
+		query.pick === "last"
+			? text
+			: value === null
+				? undefined
+				: numberText(value, { as: head.as, digits: digitsOf(field), ...words });
+	return { ...head, value, text: told ?? NOTHING, at, when, rows: [] };
+}
+/** The answer that is `rows`, given newest first. */
+export function rowsAnswer(
+	head: Pick<QueryAnswer, "name" | "unit" | "as">,
+	query: Query,
+	rows: QueryRow[],
+): QueryAnswer {
+	const [newest] = rows;
+	return {
+		...head,
+		value: null,
+		text: NOTHING,
+		at: newest?.at ?? null,
+		when: newest?.when ?? "",
+		rows: query.order === "old" ? rows.toReversed() : rows,
+	};
+}
+/** One day's number of a source as a page gets it. */
+export const seriesRow = (
+	{ day, value, when }: { day: string; value: number; when: string },
+	as: NumberLook | undefined,
+	words: NumberWords = {},
+): QueryRow => ({
+	id: day,
+	kind: null,
+	at: day,
+	when,
+	text: numberText(value, { as, ...words }),
+	value,
+	vals: { value },
+	version: null,
+});
