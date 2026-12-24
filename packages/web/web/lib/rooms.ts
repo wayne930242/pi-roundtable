@@ -321,6 +321,7 @@ export function reduce(state: RoomsState, action: Action): RoomsState {
 		case "approvals_changed":
 		case "task_status_changed":
 		case "pocket":
+		case "spaces":
 		case "block_refused":
 		case "host_card":
 		case "room_changed":

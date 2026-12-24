@@ -19,6 +19,7 @@ import type {
 	RoomMode,
 	RoundView,
 } from "./room-types.ts";
+import type { SpacesFrame } from "./space/api-types.ts";
 
 /** Why the server refused a frame. */
 export type RefusalCode =
@@ -181,6 +182,8 @@ export type ServerFrame =
 	| { type: "task_status_changed" }
 	/** Refetch these notes and their current linked task summaries; with `acts`, also what knights did with them. */
 	| { type: "pocket"; ids: string[]; acts?: true }
+	/** Only to a page that offered `SPACE_PROTOCOL`. */
+	| SpacesFrame
 	/** A host room's message, edit or removal, and its cards; sent to the sockets subscribed to the room. */
 	| { type: "host_message"; room: string; message: RoomMessage }
 	| { type: "host_edited"; room: string; message: RoomMessage }
