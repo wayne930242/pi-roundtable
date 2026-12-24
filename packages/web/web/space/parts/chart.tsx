@@ -137,7 +137,10 @@ function Plot(props: PlotProps) {
 						.join(", ")}
 					onPointerDown={toPointer}
 					onPointerMove={toPointer}
-					onPointerLeave={() => look(undefined)}
+					onPointerLeave={(event) => {
+						// A finger that lifts leaves its day in view, to be read; a tap elsewhere ends it.
+						if (event.pointerType === "mouse") look(undefined);
+					}}
 					onBlur={() => look(undefined)}
 					onKeyDown={(event) => {
 						const next = {
