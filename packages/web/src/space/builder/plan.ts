@@ -48,6 +48,7 @@ export interface Planned {
 	fresh: Id[];
 	drawing: PlanDrawing;
 	drops: string[];
+	also: PlanTurn["also"];
 	/** Someone it is shared with can add an entry on the page of the drawing. */
 	entry: boolean;
 	/** The version that was shown when it was drawn. */
@@ -126,6 +127,7 @@ export function toldTurn(
 			...(state !== "replaced" && { drawing: plan.drawing }),
 		}),
 		drops: plan?.drops ?? [],
+		also: plan?.also ?? { pages: [], kinds: [] },
 		seenBy: plan
 			? { people: [...people], entry: plan.entry }
 			: { people: [], entry: false },

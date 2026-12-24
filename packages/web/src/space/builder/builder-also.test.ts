@@ -79,10 +79,13 @@ describeDb("a plan that changes more than its drawing shows", () => {
 		expect(open.drawing?.page).toBe(nameOf("bp"));
 		await host.press("build", open.id);
 		const { live } = await host.settled(open.id, "live");
-		expect(live).toMatchObject({
-			page: "bp",
-			fresh: ["bp_nums", "bp_chart", "bp_entry", "bp_high"],
-		});
+		expect(live?.page).toBe("bp");
+		expect(live?.fresh.toSorted()).toEqual([
+			"bp_chart",
+			"bp_entry",
+			"bp_high",
+			"bp_nums",
+		]);
 	});
 
 	test("a page that is emptied beside the one he asked for is the one he is shown", async () => {

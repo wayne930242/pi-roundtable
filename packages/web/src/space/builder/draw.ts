@@ -2,8 +2,8 @@ import type { PlanDrawing } from "../api-types.ts";
 import { placed } from "../parts.ts";
 import { sampleState } from "../sample.ts";
 import type { El, Id, Page, SpaceDef } from "../types.ts";
+import { freshOn } from "./changes.ts";
 import { DRAW, type Drawn, type Pen, titleOf } from "./draw-parts.ts";
-import { elementsOf, same } from "./fitness.ts";
 import type { Note } from "./reply.ts";
 import { rect, text } from "./svg.ts";
 import { cut, widthOf } from "./widths.ts";
@@ -100,25 +100,6 @@ export function draw({
 		parts: placed(page).flatMap((el) => titleOf(el, pen) ?? []),
 		fresh,
 	};
-}
-
-/** The elements of a page that are new or read otherwise than live, in the order they stand. */
-function freshOn(page: Page, def: SpaceDef, base: SpaceDef | undefined): Id[] {
-	const before = elementsOf(base ?? { pages: [] });
-	const whole = (id: Id, el: El | undefined, { queries }: SpaceDef) => {
-		const words = JSON.stringify(el ?? null);
-		return [
-			el,
-			Object.entries(queries).filter(
-				([query]) =>
-					words.includes(`"${query}"`) || words.includes(`/data/${query}/`),
-			),
-			id,
-		];
-	};
-	return Object.entries(page.els).flatMap(([id, el]) =>
-		base && same(whole(id, el, def), whole(id, before.get(id), base)) ? [] : id,
-	);
 }
 
 /** The Space's name, and its pages with the one drawn marked. */

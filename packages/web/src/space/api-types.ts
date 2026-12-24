@@ -291,12 +291,19 @@ export interface PlanTurn extends TurnHead {
 	may?: "build" | "stop";
 	/** One sentence: what will be true. Absent as long as there is no drawing, and when none came. */
 	will?: string;
-	/** Absent with `will`, and once it is `replaced`. */
+	/** Of the page that changes most. Absent with `will`, and once it is `replaced`. */
 	drawing?: PlanDrawing;
 	/** What it did, as the list of versions says it. */
 	did?: string;
 	/** Pages that are there now and would be gone, by name. Their records stay. */
 	drops: string[];
+	/**
+	 * What else would change, by the names it has now, to be told before the press. `pages`: live
+	 * ones besides the one that is drawn that would look or act differently, also when only what
+	 * they read changes. `kinds`: live ones that change. The server compares the two definitions;
+	 * the model has no say in it. Both are empty for a new Space, and for a plan without a drawing.
+	 */
+	also: { pages: string[]; kinds: string[] };
 	/** Who else sees the page of the drawing, by name, and whether they can add an entry on it. */
 	seenBy: { people: string[]; entry: boolean };
 	/** Empty until it is built the first time. */

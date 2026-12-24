@@ -11,6 +11,7 @@ import type { Cloth } from "../api-types.ts";
 import type { Definitions } from "../definitions.ts";
 import { placed } from "../parts.ts";
 import type { SpaceDef } from "../types.ts";
+import { type Changes, changesOf } from "./changes.ts";
 import { draw } from "./draw.ts";
 import { fitting, runQueries } from "./fitness.ts";
 import { INSTRUCTIONS } from "./instructions.ts";
@@ -99,12 +100,15 @@ export async function think(
 	let left = { shape: BUILDER.reshapes, repair: BUILDER.repairs };
 	for (;;) {
 		const answer = await complete(messageOf(asked, retry), host);
+		const again = (wrong: string[]): Retry => {
+			if (!left.shape) throw new PlanError("no_idea");
+			left = { ...left, shape: left.shape - 1 };
+			return { answer, wrong };
+		};
 		const read = readReply(answer, base?.def);
 		if (read.is === "say") return { say: read.say };
 		if (read.is === "wrong") {
-			if (!left.shape) throw new PlanError("no_idea");
-			left = { ...left, shape: left.shape - 1 };
-			retry = { answer, wrong: read.wrong };
+			retry = again(read.wrong);
 			continue;
 		}
 		const checked = fitting(read.plan.def, {
@@ -113,12 +117,24 @@ export async function think(
 			world: asked.world,
 		});
 		if (checked.ok) {
+			const { show, pages, also } = changesOf(
+				checked.def,
+				base?.def,
+				read.plan.show,
+			);
+			if (show === undefined) {
+				retry = again([
+					`\`show\` is \`${read.plan.show}\`, which stays as it is, while these change: ${pages.map((id) => `\`${id}\``).join(", ")}. Leave them as they are, or show the one that changes most`,
+				]);
+				continue;
+			}
 			await runQueries(host.sql, checked.def, {
 				sources: asked.world.sources,
 				ms: BUILDER.queryMs,
 				signal: host.signal,
 			});
-			return { plan: planned(read.plan, checked.def, asked, base, host) };
+			const plan = { ...read.plan, show, also };
+			return { plan: planned(plan, checked.def, asked, base, host) };
 		}
 		if (!left.repair) throw new PlanError("no_idea");
 		left = { ...left, repair: left.repair - 1 };
@@ -152,7 +168,16 @@ async function complete(
 }
 
 function planned(
-	{ will, did, name, cloth, show, notes, drops }: Plan,
+	{
+		will,
+		did,
+		name,
+		cloth,
+		show,
+		notes,
+		drops,
+		also,
+	}: Plan & Pick<Changes, "also">,
 	def: SpaceDef,
 	{ world }: Asked,
 	base: Base | undefined,
@@ -179,6 +204,7 @@ function planned(
 		fresh,
 		drawing,
 		drops,
+		also,
 		entry: !!page && placed(page).some(({ type }) => type === "Entry"),
 		from: base?.from ?? null,
 	};
