@@ -16,6 +16,7 @@ test("a Space may name the active knights he can talk to, and no other", async (
 			agents: {
 				team: { coordinator: () => "guide" },
 				directory: {
+					agent: (name: string) => agent(name),
 					agents: () => [
 						agent("guide"),
 						agent("gone", { status: "archived" }),

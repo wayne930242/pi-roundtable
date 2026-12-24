@@ -9,6 +9,7 @@ import { singleChanges } from "../../testing/single-changes.ts";
 import { health } from "../example/health.ts";
 import { reading } from "../fixtures/defs/every-part.ts";
 import type { Id, SpaceDef } from "../types.ts";
+import { same } from "./fitness.ts";
 
 /**
  * Whatever changes is told. Beside one honest change stands each other single change that the check
@@ -31,20 +32,18 @@ const told = async (def: SpaceDef, live: SpaceDef, page: Id) => {
 	const answer = wholeAnswer(def, page, { base: live });
 	const made = await thought({ answers: [answer], base: baseOf(live) });
 	return made.thought && "plan" in made.thought
-		? { plan: toldBy(made.thought.plan) }
+		? { plan: toldBy(made.thought.plan), def: made.thought.plan.def }
 		: { wrong: made.wrong.join() };
 };
 
 for (const [name, live, least] of [
-	["health", health, 700],
-	["reading", reading, 700],
+	["health", health, 350],
+	["reading", reading, 380],
 ] as const)
 	test(`${name}: no single change goes live untold`, async () => {
-		const alone = new Map<Id, string>();
-		for (const { id } of live.pages) {
-			const { plan } = await told(honest(live, id), live, id);
-			alone.set(id, plan ?? "");
-		}
+		const alone = new Map<Id, Awaited<ReturnType<typeof told>>>();
+		for (const { id } of live.pages)
+			alone.set(id, await told(honest(live, id), live, id));
 		const [first] = live.pages;
 		const silent: string[] = [];
 		let made = 0;
@@ -54,9 +53,11 @@ for (const [name, live, least] of [
 				const next = honest(live, page);
 				way(next);
 				const seen = await told(next, live, page);
-				if (seen.plan === undefined) continue;
+				const without = alone.get(page);
+				// What is kept of the live one anyway, such as a kind left out, is no change.
+				if (!seen.def || same(seen.def, without?.def)) continue;
 				made++;
-				if (seen.plan === alone.get(page)) silent.push(change.name);
+				if (seen.plan === without?.plan) silent.push(change.name);
 				break;
 			}
 		}

@@ -218,7 +218,9 @@ describeDb("a plan that changes more than its drawing shows", () => {
 				pages: [],
 				added: [],
 				kinds: [],
-				here: [`“${today.els.sleep_week?.props.title}” now covers 14 days`],
+				here: [
+					`Days that “${today.els.sleep_week?.props.title}” covers now: 14`,
+				],
 			},
 			drawing: { page: today.name },
 		});

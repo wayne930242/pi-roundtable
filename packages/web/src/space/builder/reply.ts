@@ -195,7 +195,7 @@ function kindsOf(r: Words, raw: Raw, base: SpaceDef | undefined): unknown[] {
 	return [...kept, ...given];
 }
 
-/** The live queries and those of the answer; a live one that nothing on a page names any more goes. */
+/** The live queries and those of the answer, save what nothing on a page names. */
 function queriesOf(
 	r: Words,
 	raw: Raw,
@@ -224,9 +224,7 @@ function queriesOf(
 				);
 	const named = namesIn(pages);
 	return Object.fromEntries(
-		Object.entries({ ...live, ...given }).filter(
-			([id]) => Object.hasOwn(given, id) || named.has(id),
-		),
+		Object.entries({ ...live, ...given }).filter(([id]) => named.has(id)),
 	);
 }
 /** Every text in a value that could be an id, and every query that a path in it goes through. */

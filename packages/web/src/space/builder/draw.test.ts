@@ -11,7 +11,7 @@ const drawn = (def: SpaceDef, show: string, more: Partial<Drawing> = {}) =>
 		def,
 		show,
 		notes: [],
-		world: { sources: healthHost.sources ?? {}, knights: [], schedules: [] },
+		world: { sources: healthHost.sources ?? {}, schedules: [] },
 		say: (words) => words,
 		...more,
 	});

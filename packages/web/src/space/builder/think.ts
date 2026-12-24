@@ -12,10 +12,12 @@ import type { Definitions } from "../definitions.ts";
 import { placed } from "../parts.ts";
 import { readKinds } from "../rules/kinds.ts";
 import { Reader } from "../rules/reader.ts";
+import { sampleState } from "../sample.ts";
 import type { SpaceDef } from "../types.ts";
-import { type Changes, changesOf } from "./changes.ts";
+import { changesOf } from "./changes.ts";
 import { draw } from "./draw.ts";
-import { fitting, runQueries } from "./fitness.ts";
+import { fitting, runQueries, same } from "./fitness.ts";
+import { bothIn, hereOf } from "./here.ts";
 import { INSTRUCTIONS } from "./instructions.ts";
 import { BUILDER } from "./limits.ts";
 import { PlanError, type Planned } from "./plan.ts";
@@ -101,6 +103,7 @@ export async function think(
 ): Promise<Thought> {
 	let retry: Retry | undefined;
 	let left = { shape: BUILDER.reshapes, repair: BUILDER.repairs };
+	let empty = false;
 	for (;;) {
 		const answer = await complete(messageOf(asked, retry), host);
 		const again = (wrong: string[]): Retry => {
@@ -120,6 +123,21 @@ export async function think(
 			world: asked.world,
 		});
 		if (checked.ok) {
+			if (base && changesNothing(read.plan, checked.def, base)) {
+				// Once more, and then he hears of it: a press on it would do nothing either.
+				if (empty || !left.shape)
+					return {
+						say: message(
+							host.presentation,
+							"Nothing would change by that, so I drew nothing. What should be different?",
+						),
+					};
+				empty = true;
+				retry = again([
+					"nothing would change: this is what is live already. Change what was asked for, or say with `say` why it cannot be",
+				]);
+				continue;
+			}
 			const { show, pages, also } = changesOf(
 				checked.def,
 				base?.def,
@@ -148,6 +166,15 @@ export async function think(
 	}
 }
 
+const changesNothing = (
+	{ name, cloth }: Plan,
+	def: SpaceDef,
+	base: Base,
+): boolean =>
+	(name ?? base.name) === base.name &&
+	(cloth ?? base.cloth) === base.cloth &&
+	same(def, base.def);
+
 async function complete(
 	text: string,
 	{ completions, model, signal, failed }: Thinking,
@@ -174,40 +201,56 @@ function planned(
 	{
 		will,
 		did,
-		name,
-		cloth,
 		show,
 		notes,
 		drops,
 		also,
-	}: Plan & Pick<Changes, "also">,
+		...named
+	}: Plan & Pick<ReturnType<typeof changesOf>, "also">,
 	def: SpaceDef,
 	{ world }: Asked,
 	base: Base | undefined,
 	{ presentation }: Thinking,
 ): Planned {
-	const called = name ?? base?.name ?? "";
+	const { name = base?.name ?? "", cloth = base?.cloth ?? CLOTH } = named;
+	const say = (words: string) => message(presentation, words);
+	const state = sampleState(bothIn(def, base?.def), {
+		sources: world.sources,
+	});
 	const { fresh, ...drawing } = draw({
-		name: called,
+		name,
 		def,
 		show,
 		notes,
-		...(base && { base: base.def }),
+		...(base && { base: base.def, renamed: name !== base.name }),
 		world,
-		say: (words) => message(presentation, words),
+		state,
+		say,
 	});
 	const page = def.pages.find(({ id }) => id === show);
 	return {
 		will,
 		did,
-		name: called,
-		cloth: cloth ?? base?.cloth ?? CLOTH,
+		name,
+		cloth,
 		def,
 		show,
 		fresh,
 		drawing,
 		drops,
-		also,
+		also: {
+			...also,
+			here: hereOf({
+				def,
+				name,
+				cloth,
+				show,
+				...(base && { base }),
+				state,
+				world,
+				say,
+			}),
+		},
 		entry: !!page && placed(page).some(({ type }) => type === "Entry"),
 		from: base?.from ?? null,
 	};

@@ -91,7 +91,7 @@ describe("a request that is answered with what was asked", () => {
 					elOf(def, "sleep_week").props.query = "sleep_30";
 				},
 			],
-			[`${named("sleep_week")} now covers 30 days`],
+			[`Days that ${named("sleep_week")} covers now: 30`],
 		],
 		"a page of a new kind": [
 			"mood",

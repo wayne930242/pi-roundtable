@@ -142,7 +142,10 @@ export const DRAW: { readonly [T in PartType]: Draw<T> } = {
 			(y) => {
 				const head = titled(el.props.title, x, y, w);
 				const body = down(el.children ?? [], pen, x, y + head.h + 4, w);
-				return { svg: head.svg + body.svg, h: head.h + 4 + body.h };
+				return {
+					svg: pen.own(el, head.svg) + body.svg,
+					h: head.h + 4 + body.h,
+				};
 			},
 			pen,
 			y,
@@ -153,7 +156,10 @@ export const DRAW: { readonly [T in PartType]: Draw<T> } = {
 		const body = down(first ? [first] : [], pen, x, y + names.h + 4, w);
 		const h = names.h + 4 + body.h;
 		const rest = pen.aged(later, inside(later, pen, x, y + h + 4, w));
-		return { svg: names.svg + body.svg + rest.svg, h: h + 4 + rest.h };
+		return {
+			svg: pen.own(el, names.svg) + body.svg + rest.svg,
+			h: h + 4 + rest.h,
+		};
 	},
 	Fold(el, pen, x, y, w) {
 		const { title, open } = el.props;
@@ -179,7 +185,7 @@ export const DRAW: { readonly [T in PartType]: Draw<T> } = {
 			return { svg: head + rest.svg, h: 23 + rest.h };
 		}
 		const body = down(el.children ?? [], pen, x, y + 28, w);
-		return { svg: head + body.svg, h: 28 + body.h };
+		return { svg: pen.own(el, head) + body.svg, h: 28 + body.h };
 	},
 	Dialog({ props, children = [] }, pen, x, y, w) {
 		const rest = inside(children, pen, x, y + 24, w);

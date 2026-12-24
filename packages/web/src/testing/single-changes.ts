@@ -154,18 +154,19 @@ function* onPage(def: SpaceDef, index: number): Generator<Change> {
 			"gone",
 			on((page) => takeOff(page, id)),
 		);
-		// Elsewhere: first or last in each other list, and another id for the same part.
-		for (const [at, list] of lists(page).entries())
-			if (!list.includes(id))
-				yield change(
-					`moved to ${at}`,
-					on((page) => {
-						const all = lists(page);
-						for (const one of all)
-							if (one.includes(id)) one.splice(one.indexOf(id), 1);
-						all[at]?.push(id);
-					}),
-				);
+		yield change(
+			"moved",
+			...lists(page).flatMap((list, at) =>
+				list.includes(id)
+					? []
+					: on((page) => {
+							const all = lists(page);
+							for (const one of all)
+								if (one.includes(id)) one.splice(one.indexOf(id), 1);
+							all[at]?.push(id);
+						}),
+			),
+		);
 		yield change(
 			"another id",
 			on((page) => {

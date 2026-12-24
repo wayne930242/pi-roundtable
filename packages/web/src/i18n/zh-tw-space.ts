@@ -60,6 +60,51 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"Also inside: {parts}": "裡面還有：{parts}",
 	"Not always there: {parts}": "不一定會出現：{parts}",
 	"{first}, {next}": "{first}、{next}",
+	// What the drawing of the Builder does not show
+	"“{name}”": "「{name}」",
+	"a line": "一條線",
+	"a part without a name": "沒有名字的一塊",
+	"Pressing “{button}” asks {knight}: {words}":
+		"按「{button}」會請 {knight}：{words}",
+	"Pressing “{button}” sends in your name: {words}":
+		"按「{button}」會用你的名義送出：{words}",
+	"Pressing “{button}” starts a task for {knight}: {words}":
+		"按「{button}」會交給 {knight} 一個任務：{words}",
+	"Pressing “{button}” opens the page “{page}”":
+		"按「{button}」會打開「{page}」這一頁",
+	"Pressing “{button}” fetches the newest numbers: {source}":
+		"按「{button}」會抓最新的數字：{source}",
+	"Pressing “{button}” changes what this page shows":
+		"按「{button}」會換掉這一頁顯示的內容",
+	"On “{page}” the schedule “{schedule}” can be paused or run":
+		"在「{page}」可以暫停或執行排程「{schedule}」",
+	"This goes from the page: {parts}": "這一頁不再有{parts}",
+	"“{form}” does not record what it does now, but: {kinds}":
+		"「{form}」記的東西換了，改記{kinds}",
+	"Only there at times: {parts}": "{parts}只在某些時候出現",
+	"There at other times than now: {parts}": "{parts}出現的時機跟現在不同",
+	"Always there from then on: {parts}": "{parts}以後會一直在",
+	"Seen by you alone: {parts}": "{parts}只有你看得到",
+	"Seen by others and not by you: {parts}": "{parts}別人看得到，你看不到",
+	"Days that “{part}” covers now: {count}": "「{part}」改成看 {count} 天",
+	"Going by other records or numbers than now: {parts}":
+		"{parts}看的紀錄或算法跟現在不同",
+	"There too, though the drawing does not show it: {parts}":
+		"還有{parts}，設計圖上沒畫出來",
+	"In another place on the page: {parts}": "{parts}換了位置",
+	"Changed as well: {parts}": "{parts}有改動",
+	"The Space will be called “{name}”": "空間會改名叫「{name}」",
+	"The page “{before}” will be called “{name}”":
+		"「{before}」這一頁會改名叫「{name}」",
+	"The cover gets another colour: {colour}": "封面會換成{colour}",
+	"pine green": "松綠色",
+	"wine red": "酒紅色",
+	"ink blue": "墨藍色",
+	"bark brown": "樹皮棕",
+	"The pages stand in this order: {pages}": "頁面的順序會變成{pages}",
+	"A new kind of record: {parts}": "會多一種紀錄：{parts}",
+	"Nothing would change by that, so I drew nothing. What should be different?":
+		"這樣做不會有任何改變，所以沒有畫圖。想要哪裡不一樣？",
 	"{title} runs on time": "{title}照時間跑",
 	"Next run": "下次",
 	"Paused. It does not run by itself.": "停著，不會自己跑。",
