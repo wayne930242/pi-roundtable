@@ -1,7 +1,7 @@
 import type { TaskLedger } from "pi-roundtable";
 import { HttpError } from "../app/api-http.ts";
 import type { OwnerAppOptions } from "../app/app-options.ts";
-import { ownerBook } from "../app/owner-task.ts";
+import { ownerBook, ownerSpeaker } from "../app/owner-task.ts";
 import type { Sockets } from "../app/sockets.ts";
 import { missing } from "../app/task-http.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
@@ -134,6 +134,7 @@ export class SpaceApi {
 			await access.recheck();
 			const result = await this.#route(request, parts, access, {
 				book: ownerBook(this.ledger, admission),
+				speaker: ownerSpeaker(admission),
 				login: this.sync.login(request, admission),
 			});
 			await access.recheck();

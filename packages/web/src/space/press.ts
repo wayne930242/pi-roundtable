@@ -80,7 +80,7 @@ export class Presses {
 		});
 		if (lease) this.desk.sources.fetch(lease);
 		if (found.before) {
-			// It may be that only the making of its task was kept.
+			// It may be that only the making of its task was kept, or that its knight never came.
 			if (found.before.task) await this.#call(id, el, found.before.task);
 			return found.before;
 		}
@@ -165,8 +165,8 @@ export class Presses {
 			description: this.#brief(space, def, press, page),
 			assignee: press.agent,
 		};
-		// One that was made and never started is this one, unless the button says something else by now.
-		const waiting = state === "unstarted" ? last.followed?.task : undefined;
+		// One that nobody came for yet is this one, unless the button says something else by now.
+		const waiting = last.followed?.untouched ? last.followed.task : undefined;
 		const same =
 			waiting?.title === brief.title &&
 			waiting.description === brief.description &&
@@ -231,11 +231,11 @@ export class Presses {
 		}
 	}
 
-	/** Calls the knight, if nobody has yet. */
+	/** Calls the knight, if nobody came for the task and nobody is on the way. */
 	async #call(space: string, el: Id, task: string): Promise<void> {
-		const found = await this.pressing.book.get(task).catch(() => undefined);
-		if (found?.status === "open" && found.work && !found.work.initial)
-			this.desk.runs.start(this.#whose, { space, el, task }, this.pressing);
+		const { runs } = this.desk;
+		if (await runs.waits(task, this.pressing.book).catch(() => false))
+			runs.start(this.#whose, { space, el, task }, this.pressing);
 	}
 
 	/** What the knight is told: names, and the way to the numbers, but none of them. */

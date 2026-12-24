@@ -180,11 +180,8 @@ describeDb("a task whose knight never came", () => {
 		// The other knight is at work in it while he opens one more.
 		const book = await host.book();
 		const lease = await book.startRun(sessions.at(-1)?.conversationId ?? "");
-		await book.change(await taskOf(task), { kind: "newSession" }).then(
-			() => age(task, 2),
-			// This ledger has one conversation for an assignment: then nothing can hide it.
-			() => undefined,
-		);
+		await book.change(await taskOf(task), { kind: "newSession" });
+		await age(task, 2);
 		expect(await runOf(space)).toMatchObject({ task, state: "running" });
 		expect(await refused(space)).toMatchObject({ code: "running" });
 		await lease.finish(1, "idle");

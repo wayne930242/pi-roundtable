@@ -10,6 +10,7 @@ import { errorKind } from "../pocket/error-kind.ts";
 import type { Scope } from "../pocket/store.ts";
 import type { SpaceAccess } from "./access.ts";
 import type { SpaceRun } from "./api-types.ts";
+import { type Caller, callKnight, neverHad, onTheWay } from "./call-knight.ts";
 import { whenOf } from "./clock.ts";
 import type { Id } from "./types.ts";
 
@@ -19,8 +20,7 @@ const PROGRESS = 600;
 const LOOK_MS = 300;
 
 /** The one who is there: his tasks, and a watch of his login for work that outlasts his request. */
-export interface Pressing {
-	book: TaskLedgerView;
+export interface Pressing extends Caller {
 	login(): SpaceAccess;
 }
 interface RunRow {
@@ -38,6 +38,8 @@ export interface Started {
 export interface Followed {
 	run: SpaceRun;
 	task: LedgerTask;
+	/** Nobody came for it, and nobody is on the way: its knight can be called. */
+	untouched: boolean;
 }
 
 const STATES: Record<TaskStatusCard["status"], SpaceRun["state"]> = {
@@ -60,7 +62,7 @@ export class SpaceRuns {
 	constructor(
 		private readonly host: Pick<
 			OwnerAppOptions,
-			"database" | "logger" | "timeZone"
+			"database" | "logger" | "timeZone" | "agents"
 		>,
 		/** A run began or ended. */
 		private readonly told: (owner: string, space: string) => void,
@@ -82,7 +84,9 @@ export class SpaceRuns {
 			rows.map(async (row) => {
 				const task = await taskOf(book, row.task);
 				if (!task || task.status === "archived") return [];
-				return [[row.el, { task, run: this.#told(row, task, cards) }] as const];
+				const run = this.#told(row, task, cards);
+				const untouched = this.#untouched(task, cards);
+				return [[row.el, { task, run, untouched }] as const];
 			}),
 		);
 		return new Map(found.flat());
@@ -108,11 +112,32 @@ export class SpaceRuns {
 		cards: readonly TaskStatusCard[],
 	): SpaceRun["state"] {
 		if (status === "completed") return "done";
-		if (!work?.initial && !sessions.length)
-			return this.#starting.has(id) ? "starting" : "unstarted";
-		const last = sessions.at(-1)?.conversationId;
-		const card = cards.find((one) => one.conversationId === last);
-		return card ? STATES[card.status] : "starting";
+		const last = sessions.at(-1);
+		const own = cards
+			.filter(({ taskId }) => taskId === id)
+			.map((card) => ({ card, state: STATES[card.status] }));
+		// He may have opened another conversation of it while a knight is at work in one.
+		const told =
+			own.find(({ state }) => state === "running") ??
+			own.find(({ card }) => card.conversationId === last?.conversationId);
+		if (told) return told.state;
+		if (this.#starting.has(id)) return "starting";
+		if (!last && !work?.initial) return "unstarted";
+		if (own.some(({ state }) => state === "waiting")) return "waiting";
+		return onTheWay({ sessions }) ? "starting" : "stopped";
+	}
+
+	#untouched(task: LedgerTask, cards: readonly TaskStatusCard[]): boolean {
+		const state = this.#stateOf(task, cards);
+		return (
+			state === "unstarted" || (state === "stopped" && neverHad(task, cards))
+		);
+	}
+
+	/** Whether the knight of a task can be called: nobody came for it, and nobody is on the way. */
+	async waits(id: string, book: TaskLedgerView): Promise<boolean> {
+		const task = await book.get(id);
+		return !!task && this.#untouched(task, await book.statusCards());
 	}
 
 	/** The last task an element started, whatever became of it, and how it goes if it still stands. */
@@ -147,13 +172,13 @@ export class SpaceRuns {
 	start(
 		whose: Scope,
 		{ space, el, task: id }: Started,
-		{ book, login }: Pressing,
+		{ book, speaker, login }: Pressing,
 	): void {
 		if (this.#starting.has(id)) return;
 		const access = login();
 		this.#starting.add(id);
 		const watch = this.#watch(whose, space, el, book);
-		void this.#start(id, book, access)
+		void callKnight(id, { book, speaker }, access, this.host.agents.team)
 			.catch((error: unknown) =>
 				this.host.logger.warn(
 					{
@@ -210,27 +235,6 @@ export class SpaceRuns {
 				off?.();
 			},
 		};
-	}
-
-	async #start(
-		id: string,
-		book: TaskLedgerView,
-		access: SpaceAccess,
-	): Promise<void> {
-		await access.recheck();
-		const task = await book.get(id);
-		// Its owner may have started it on the board, or put it away.
-		if (!task?.work || task.work.initial || task.status !== "open") return;
-		await book.startDraft(task, {
-			// The ledger starts a draft once, whatever the id; the page's own names the press.
-			requestId: crypto.randomUUID(),
-			recheck: () => access.recheck(),
-			veto: access.veto,
-			checkSession: async (tx) => {
-				await access.check(tx);
-				return true;
-			},
-		});
 	}
 }
 

@@ -88,10 +88,12 @@ export interface SpaceRun {
 	/** The page shows it at `tasks/task:<task>`. */
 	task: string;
 	/**
-	 * - `starting`: it is made, and its knight is being called.
+	 * - `starting`: it is made, and its knight is being called, which takes two minutes at most
+	 *   unless this very host still waits for it.
 	 * - `running`: the knight is at it.
 	 * - `waiting`: the knight waits for the owner, for an answer or an approval.
-	 * - `stopped`: it ended without an answer.
+	 * - `stopped`: it ended without an answer, or its knight never came. Then another press calls it
+	 *   for this same task.
 	 * - `done`: the knight has answered.
 	 * - `unstarted`: its knight was never called. Another press starts this same task.
 	 */

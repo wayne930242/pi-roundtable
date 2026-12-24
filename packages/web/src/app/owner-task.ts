@@ -54,21 +54,25 @@ export function ownerTask(
 	return { drafts, deliver, guard: { taskId, recheck, veto, checkSession } };
 }
 
+type OwnerSpeaker = NonNullable<Parameters<TaskLedger["forOwner"]>[0]>;
+
+/** The owner who signed in, as the very login he came with. */
+export const ownerSpeaker = ({
+	actor,
+	visitor: { speakerId, principal, tier },
+}: Authenticated): OwnerSpeaker => ({
+	id: speakerId,
+	principalId: principal.id,
+	name: principal.displayName,
+	tier,
+	...(actor && {
+		identity: { provider: actor.provider, subject: actor.subject },
+	}),
+});
+
 /** The tasks of the owner who signed in, for the very login he came with. */
-export function ownerBook(
-	ledger: TaskLedger,
-	{ actor, visitor: { speakerId, principal, tier } }: Authenticated,
-) {
-	return ledger.forOwner({
-		id: speakerId,
-		principalId: principal.id,
-		name: principal.displayName,
-		tier,
-		...(actor && {
-			identity: { provider: actor.provider, subject: actor.subject },
-		}),
-	});
-}
+export const ownerBook = (ledger: TaskLedger, admission: Authenticated) =>
+	ledger.forOwner(ownerSpeaker(admission));
 
 /** Serialize a cross-host logout with the ledger operation after the task lock. */
 export function sessionCheck({ session, actor, visitor }: Authenticated) {
