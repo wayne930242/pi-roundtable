@@ -26,8 +26,8 @@ export async function seedSpace(
 		await tx`INSERT INTO web_spaces (team_id, owner_id, id, name, cloth, cur)
 			VALUES (${team}, ${owner}, ${id}, ${name}, ${cloth}, ${cur ?? defs.length})`;
 		for (const [index, def] of defs.entries())
-			await tx`INSERT INTO web_space_versions (team_id, owner_id, space_id, n, def, say)
-				VALUES (${team}, ${owner}, ${id}, ${index + 1}, ${JSON.stringify(def)}::text::jsonb, 'Seeded')`;
+			await tx`INSERT INTO web_space_versions (team_id, owner_id, space_id, n, name, cloth, def, say)
+				VALUES (${team}, ${owner}, ${id}, ${index + 1}, ${name}, ${cloth}, ${JSON.stringify(def)}::text::jsonb, 'Seeded')`;
 	});
 	return id;
 }

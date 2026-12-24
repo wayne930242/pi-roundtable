@@ -95,8 +95,8 @@ export class SpaceStore {
 	) {
 		const { team, me } = this.access;
 		const [{ n }]: [{ n: number }] = await tx`INSERT INTO web_space_versions
-			(team_id, owner_id, space_id, n, def, say, plan_id)
-			SELECT ${team}, ${me}, ${id}, max(n) + 1, ${JSON.stringify(def)}::text::jsonb, ${did}, ${plan}
+			(team_id, owner_id, space_id, n, name, cloth, def, say, plan_id)
+			SELECT ${team}, ${me}, ${id}, max(n) + 1, ${name}, ${cloth}, ${JSON.stringify(def)}::text::jsonb, ${did}, ${plan}
 			FROM web_space_versions WHERE team_id = ${team} AND owner_id = ${me} AND space_id = ${id}
 			RETURNING n`;
 		await tx`UPDATE web_spaces SET cur = ${n}, name = ${name}, cloth = ${cloth},
@@ -114,8 +114,8 @@ export class SpaceStore {
 		const id = crypto.randomUUID() as string;
 		await tx`INSERT INTO web_spaces (team_id, owner_id, id, name, cloth, cur)
 			VALUES (${team}, ${me}, ${id}, ${name}, ${cloth}, 1)`;
-		await tx`INSERT INTO web_space_versions (team_id, owner_id, space_id, n, def, say, plan_id)
-			VALUES (${team}, ${me}, ${id}, 1, ${JSON.stringify(def)}::text::jsonb, ${did}, ${plan})`;
+		await tx`INSERT INTO web_space_versions (team_id, owner_id, space_id, n, name, cloth, def, say, plan_id)
+			VALUES (${team}, ${me}, ${id}, 1, ${name}, ${cloth}, ${JSON.stringify(def)}::text::jsonb, ${did}, ${plan})`;
 		await moveTalk(tx, this.access.scope, id);
 		return { space: id, version: 1 };
 	}
@@ -140,10 +140,15 @@ export class SpaceStore {
 		if (def === null) throw new SpaceError("shut");
 		const { version } = await this.definitions.live(tx, space);
 		if (version !== from || version === n) throw new SpaceError("changed");
+		// The name he gave it by hand counts for every version that was there by then.
 		const [{ rev }]: [{ rev: string }] =
-			await tx`UPDATE web_spaces SET cur = ${n}, rev = rev + 1, updated_at = clock_timestamp()
-			WHERE team_id = ${this.access.team} AND owner_id = ${space.owner} AND id = ${space.id}
-			RETURNING rev::text`;
+			await tx`UPDATE web_spaces s SET cur = v.n, cloth = v.cloth,
+				name = CASE WHEN (s.named->>'after')::int >= v.n THEN s.named->>'name' ELSE v.name END,
+				rev = s.rev + 1, updated_at = clock_timestamp()
+			FROM web_space_versions v
+			WHERE s.team_id = ${this.access.team} AND s.owner_id = ${space.owner} AND s.id = ${space.id}
+				AND v.team_id = s.team_id AND v.owner_id = s.owner_id AND v.space_id = s.id AND v.n = ${n}
+			RETURNING s.rev::text`;
 		const used = { version: n, before: from, rev: Number(rev) };
 		await leaveReceipt(tx, this.access, requestId, asked, used);
 		return { ...used, again: false };

@@ -382,6 +382,10 @@ export interface VersionUse extends OnceInput {
 	/** The version that was live on the page. */
 	from: number;
 }
+/**
+ * The name and the cover the Space had with that version come back with it. A name he gave the
+ * Space by hand stays with every version that was there by then. Read the Space again for both.
+ */
 export interface VersionUsed {
 	version: number;
 	/** The one live before: use it to take this back. */
