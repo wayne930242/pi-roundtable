@@ -11,6 +11,9 @@ The one with the headers of a part must not arrive, the other must.
 A lost request looks like a frame that was held, so it takes three rounds in which the first is silent and the second arrives.
 Any document of our own origin that the page can read in the first frame is an arrival too, an error page included.
 The frames are told apart by random numbers, so nothing between the browser and the server can treat one of them differently.
+A redirect to another host, such as that of a login, leaves nothing to read, and only the page's own policy tells of it.
+So the page needs a `Content-Security-Policy` whose `frame-src`, or else `default-src`, is `'self'` and names no other host; that of `ConsoleServer` is.
+The test tries a frame that leads to `https://frame-test.invalid/` as well. Where nothing refuses it, the answer is `unsure` for good. It cannot see a policy that names one other host.
 `hostPart` takes the pass it gives and throws without one; a boolean or a copied object is no pass.
 A pass and an `open` are kept until the page is loaded again.
 
@@ -47,14 +50,17 @@ For the Builder's instructions.
 
 ## What the page around it has to do
 
-Conditions for whoever joins a part to real data. `hostPart` cannot see to these.
+Conditions for whoever joins a part to real data.
+Forgetting one of these ends in an error or in no part: the pass, the page's policy, the attributes of the `<iframe>`.
+Nothing sees to the others: `visible()`, `close()`, the modal sheet with its half second, and where the focus goes after it. A test of the page has to.
 
 **Before the part.**
 Call `tryFrames()` first, and make the `<iframe>` only with a pass: without one the code is not even loaded.
 In place of the part stands "Open this in Chrome on a computer.", at the height the definition gives, and the rest of the page works.
-The `<iframe>` carries `FRAME_PROPS`, a `src` and a `title`, and no other attribute. `hostPart` throws when one of `FRAME_PROPS` is missing or different; it looks once, so do not change them later.
+The `<iframe>` carries `FRAME_PROPS`, a `src` and a `title`, and of all others only `id`, `class` and `style`. The code can read a `name`, and an `allow` gives it rights.
+`hostPart` throws when one of `FRAME_PROPS` is missing or different, or when there is a foreign attribute. It looks once, so change and add none later.
 Call `hostPart` as soon as the element exists and before its document loads. In React that is the effect that follows the first render.
-Serve the document of `frameDocument` with exactly its headers. `ConsoleServer` leaves a `referrer-policy` alone that an answer brings, and a test holds that; a proxy that adds or replaces headers would undo it.
+Serve the document of `frameDocument` with exactly its headers. `ConsoleServer` leaves the `referrer-policy` of an answer alone when it is `no-referrer`, and overwrites any other; a proxy that adds or replaces headers would undo it.
 Serve it only at `api/spaces/:id/frame/:hash`: a request for a frame anywhere else is answered 404.
 
 **While it stands.**
@@ -71,7 +77,8 @@ Offer it after a freeze. Note in `sessionStorage` when parts are about to load, 
 
 - The page draws it as a `<dialog>` opened by `showModal()`, above everything, the part included. That makes the rest of the page inert, frames too, so the code can neither be pressed nor take the focus meanwhile. A box that only lies on top does not do that.
 - While it is open, no key or press of the part counts, and the focus is not checked for theft. The dialog alone has to keep it.
-- Close it before `confirm` answers. The browser then gives the focus back to the part, and within 300 ms the page takes that for his return. Later than that, he has to press once in the part before its keys count again.
+- Close it before `confirm` answers. The browser then gives the focus back to the part or to nothing, and if it is in the part within 300 ms, the page takes that for his return. Later than that, he has to press once in the part before its keys count again.
+- Move the focus to no field of the page after it. Where one has it when `confirm` answers, he is there and not in the part, and no key counts in the part until he presses in it.
 - It takes no press and no key in its first half second: the finger may still be on its way to a button of the part.
 - Its words come from the definition: the kind's name, the names of the fields, and how they are written. `before` and the row's `when` and `text` are the page's own. `after` is what the part asks for: show it as values, never as a sentence, and refuse a field the kind does not have.
 - A long text is shown whole or cut with a mark that says so, old and new alike.
@@ -104,11 +111,16 @@ Never call `focus()` on the frame: the page cannot be told from a thief then. Af
 
 The page's side trusts one word from the frame: that a person pressed something in it. The boot signs it with a name the code never sees.
 The browser's own word that somebody is active, the focus, and the place of the frame have to agree with it.
+The code shares the window with the boot. So no object that the boot hands to the browser has a prototype, and what tells of a person, answers a ping or ends a part uses only what was taken from the window before the code ran.
 Whose key counts, what a screen reader may do, and when the focus was stolen is one rule. It stands above `watchHands` in `hands.ts`.
 
 Known to be open:
 
-- A browser that holds nothing passes the test if the connections of all three guarded frames break and those of the three others do not. From the page this looks the same as a frame that was held.
+- A browser that holds nothing passes the test if all three guarded frames get an answer that the page cannot read, and the three others arrive. From the page this looks the same as a frame that was held. Such answers are a connection that breaks, one that ends without a word, an error without a body, and an error page that may not be framed (`X-Frame-Options: DENY`). Of the last, WebKit may even say `load`.
 - Code that steps through addresses without a loop or a function of its own fills the tab's history before the part is ended: it hands the setter of `location.hash` to one of the browser's own loops, or writes the assignment fifty times in a row. The setter cannot be replaced, and hiding it would not stop the second way. Nothing leaves by it, and a part can do it once each time it is loaded.
 - Where the frame shares the page's thread, two kinds of work slow the page and are not counted against the part: what the browser does for the code after a turn, such as drawing thousands of shapes, and a timer that calls one of the browser's own functions directly.
-- A theft of the focus while he is not typing is not told from a screen reader that moved it. The part goes on; it can save nothing by it, but it sees the letters he types until he notices.
+- A theft of the focus is told from a screen reader that moved it only within two seconds after he typed, pressed on a field of the page, or pressed or typed in another part. After a longer pause, or when he came to the field by a Tab, the part goes on; it can save nothing by it, but it sees the letters he types until he notices.
+- The word that he typed in another part comes from that part's boot. While its code keeps the boot from its turn for half a second, or its frame hangs, nobody tells.
+- A part can move the focus to another part, by `parent.frames[n].focus()`, just after he typed. The other one is then ended in its place. This is read, not tried; a browser that knows the header about the focus may refuse it. Nothing leaves by it, and nothing is saved.
+- Who comes into a part by Tab from the browser's own bar has pressed no key that the page sees. Enter and Space save nothing there until he presses once in the part, or comes in by Tab from the page.
+- A choice in a `<select>` is no press, and neither is a screen reader's press on one: the browser makes the same `click` of both.
