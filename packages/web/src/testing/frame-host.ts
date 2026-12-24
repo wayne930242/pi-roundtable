@@ -136,7 +136,7 @@ export function passOfPage(): Promise<FramePass> {
 }
 
 interface Told {
-	getEntries(): readonly unknown[];
+	getEntries(): readonly { readonly duration: number }[];
 }
 export interface HostSetup {
 	write?: (write: FrameWrite) => Promise<WriteAnswer>;
@@ -180,7 +180,6 @@ export async function hostSetup({ write, confirm }: HostSetup = {}) {
 	};
 	const frame = {
 		contentWindow,
-		name: "",
 		tagName: "IFRAME",
 		getBoundingClientRect: () => ({ top: state.top }),
 		addEventListener: (_type: "load", listener: () => void) =>

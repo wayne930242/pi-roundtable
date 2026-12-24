@@ -87,19 +87,7 @@ const trial = await tryFrames();
 note("trial", trial.ok ? { ok: true } : trial);
 
 /** How late the page's own timer was at its worst, and in all. */
-window.late = { most: 0, all: 0, blamed: [] };
-/** Whom the browser names for each long piece of work. */
-new PerformanceObserver((list) => {
-	for (const { duration, attribution } of list.getEntries())
-		window.late.blamed.push([
-			Math.round(duration),
-			...attribution.flatMap((one) => [
-				one.name,
-				one.containerType,
-				one.containerName,
-			]),
-		]);
-}).observe({ type: "longtask" });
+window.late = { most: 0, all: 0 };
 let due = performance.now() + 100;
 setInterval(() => {
 	const over = Math.max(0, Math.round(performance.now() - due));

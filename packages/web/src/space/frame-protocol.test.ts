@@ -38,6 +38,7 @@ const GOOD: FromFrame[] = [
 	{ t: "error", text: "x is not defined", line: 3 },
 	{ t: "error", text: "x is not defined" },
 	{ t: "hand", hand: "0b7e0b7e-0b7e-4b7e-8b7e-0b7e0b7e0b7e", did: "key" },
+	{ t: "busy", ms: 1_800 },
 	{ t: "moved" },
 	{ t: "escape" },
 	{ t: "pong", n: 4 },

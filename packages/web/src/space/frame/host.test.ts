@@ -238,35 +238,55 @@ test("a part that touches its own address is over", async () => {
 	expect(page.seen.ends).toEqual(["moved"]);
 });
 
-test("a part that keeps the page waiting is over; another's work does not count", async () => {
-	const page = await setup();
-	const frame = page.open();
-	const { name } = page.frame;
-	const work = (duration: number, containerName = name) =>
-		page.state.told?.({
-			getEntries: () => [{ duration, attribution: [{ containerName }] }],
-		});
-	const other = await setup();
-	expect(other.frame.name).not.toBe(name);
-	// A slow page, a neighbour, and a piece of work that belongs to nobody.
-	for (const whose of ["", other.frame.name]) work(BURDEN.mostMs * 2, whose);
-	page.state.told?.({ getEntries: () => [{ duration: BURDEN.mostMs * 2 }] });
-	// A phone that is slow at the start, and then has long pauses.
-	expect<number>(FRAME_LIMITS.pingMs).toBe(BURDEN.windowMs / 2);
+test("a part that keeps the page waiting is over; a slow page and a process of its own are none", async () => {
+	const { mostMs, windowMs } = BURDEN;
+	const world = async () => {
+		const page = await setup();
+		const frame = page.open();
+		return {
+			...page,
+			waited: (duration: number) =>
+				page.state.told?.({ getEntries: () => [{ duration }] }),
+			busy: (ms: number) => frame.send({ t: "busy", ms }),
+			pong: (n: number) => frame.send({ t: "pong", n }),
+		};
+	};
+	// The page was slow by itself, or for a neighbour.
+	const slow = await world();
+	slow.waited(mostMs * 2);
+	await slow.busy(mostMs / 2);
+	expect(slow.seen.ends).toEqual([]);
+	// The part has a process of its own: nobody waits for it.
+	const apart = await world();
+	await apart.busy(mostMs * 2);
+	apart.waited(mostMs / 2);
+	expect(apart.seen.ends).toEqual([]);
+	// Both, but with pauses.
+	const paused = await world();
+	expect<number>(FRAME_LIMITS.pingMs).toBe(windowMs / 2);
 	for (let n = 1; n < 7; n += 1) {
-		work(BURDEN.mostMs / 2);
-		page.clock.pass(FRAME_LIMITS.pingMs);
-		await frame.send({ t: "pong", n });
+		paused.waited(mostMs / 2);
+		await paused.busy(mostMs / 2);
+		paused.clock.pass(FRAME_LIMITS.pingMs);
+		await paused.pong(n);
 	}
-	expect(page.seen.ends).toEqual([]);
-	const busy = await setup();
-	busy.open();
-	for (let n = 0; n < 4; n += 1)
-		busy.state.told?.({
-			getEntries: () => [
-				{ duration: 1_800, attribution: [{ containerName: busy.frame.name }] },
-			],
-		});
-	expect(busy.seen.ends).toEqual(["heavy"]);
-	expect(busy.state.told).toBeUndefined();
+	expect(paused.seen.ends).toEqual([]);
+
+	const heavy = await world();
+	for (let n = 0; n < 3; n += 1) {
+		heavy.waited(1_800);
+		await heavy.busy(1_800);
+	}
+	expect(heavy.seen.ends).toEqual([]);
+	heavy.waited(1_800);
+	await heavy.busy(1_800);
+	expect(heavy.seen.ends).toEqual(["heavy"]);
+	expect(heavy.state.told).toBeUndefined();
+
+	// Out of sight it is nobody's burden.
+	const hidden = await world();
+	hidden.part.visible(false);
+	hidden.waited(mostMs * 2);
+	await hidden.busy(mostMs * 2);
+	expect(hidden.seen.ends).toEqual([]);
 });

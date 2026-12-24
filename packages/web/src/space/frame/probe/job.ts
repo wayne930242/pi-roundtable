@@ -198,7 +198,14 @@ export const productFrame = (
 	...more,
 });
 
-/** The same frame with one of its guards taken away, and a hash that fits. */
+const hashOf = (script: string) =>
+	/'sha256-[^']+'/.exec(
+		frameHeaders(script)["content-security-policy"] ?? "",
+	)?.[0] ?? "";
+/**
+ * The same frame with one of its guards taken away, and a hash that fits. What was taken from it
+ * before stays away.
+ */
 export function weakenedFrame(
 	frame: ProbeFrame,
 	{
@@ -213,10 +220,14 @@ export function weakenedFrame(
 		/^(.*?<script>)(.*)(<\/script>)$/s.exec(frame.body) ?? [];
 	if (text === undefined) throw new Error("This document has no script.");
 	const changed = script(text);
+	const { "content-security-policy": policy, ...rest } = frame.headers;
+	const fitting = policy && {
+		"content-security-policy": policy.replace(hashOf(text), hashOf(changed)),
+	};
 	return {
 		...frame,
 		body: `${before}${changed}${after}`,
-		headers: headers(frameHeaders(changed)),
+		headers: headers({ ...rest, ...fitting }),
 	};
 }
 
