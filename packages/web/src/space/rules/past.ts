@@ -1,4 +1,4 @@
-import type { Field, Id, Kind, SpaceDef } from "../types.ts";
+import type { FaultCode, Field, Id, Kind, SpaceDef } from "../types.ts";
 import { type Reader, step } from "./reader.ts";
 
 const typesOf = ({ type, as, unit }: Field) =>
@@ -34,34 +34,34 @@ function narrowed(before: Field, now: Field): string | undefined {
 	return gone?.length ? `choices still in use: ${gone.join(", ")}` : undefined;
 }
 
-function checkField(r: Reader, before: Field, now: Field, path: string): void {
+/** What is wrong with a field for the records an older version of it let in. The one list of these rules. */
+function* faultsFor(
+	before: Field,
+	now: Field,
+): Generator<[code: FaultCode, why: string, at?: string]> {
+	const old = typesOf(before);
 	if (now.type !== before.type) {
-		r.add(
-			"field_type",
-			step(path, "type"),
-			`was a ${before.type}; add a new field instead`,
-		);
+		yield ["field_type", `was a ${old}; add a new field instead`, "type"];
 		return;
 	}
 	if (otherUnit(before, now))
-		r.add(
+		yield [
 			"field_unit",
-			path,
-			"old numbers would mean something else; add a new field instead",
-		);
+			`old values were a ${old} and would mean something else; keep that, or add a new field instead`,
+		];
 	if (before.optional && !now.optional)
-		r.add(
+		yield [
 			"field_required",
-			step(path, "optional"),
 			"old records may lack it, so it stays optional",
-		);
+			"optional",
+		];
 	const why = narrowed(before, now);
-	if (why) r.add("field_narrowed", path, why);
+	if (why) yield ["field_narrowed", why];
 }
 
 /**
  * A record is never rewritten, so whatever an older definition let in has to read under the new
- * one. No record is looked at.
+ * one, also after going back to one before it. No record is looked at.
  */
 export function checkPast(
 	r: Reader,
@@ -72,6 +72,8 @@ export function checkPast(
 	const at = (id: Id) => `/kinds/${kinds.findIndex((kind) => kind.id === id)}`;
 	const now = new Map(kinds.map((kind) => [kind.id, kind]));
 	const known = new Set<string>();
+	/** Each fault of a field is told once, however many versions it is one for. */
+	const told = new Set<string>();
 	for (const before of previous?.kinds ?? []) {
 		const kind = now.get(before.id);
 		if (!kind) {
@@ -83,8 +85,7 @@ export function checkPast(
 			continue;
 		}
 		const path = at(kind.id);
-		const old = new Map(before.fields.map((field) => [field.id, field]));
-		for (const id of old.keys()) {
+		for (const { id } of before.fields) {
 			known.add(`${kind.id}.${id}`);
 			if (!kind.fields.some((field) => field.id === id))
 				r.add(
@@ -93,33 +94,40 @@ export function checkPast(
 					`\`${id}\` is missing; keep it, with \`retired: true\` if it is no longer wanted`,
 				);
 		}
-		for (const [index, field] of kind.fields.entries()) {
-			const was = old.get(field.id);
-			if (was) checkField(r, was, field, `${path}/fields/${index}`);
-			else if (!field.optional)
+		for (const [index, field] of kind.fields.entries())
+			if (!known.has(`${kind.id}.${field.id}`) && !field.optional) {
+				told.add(`${kind.id}.${field.id} field_required`);
 				r.add(
 					"field_required",
 					`${path}/fields/${index}`,
 					"old records lack a new field, so it needs `optional: true`",
 				);
-		}
+			}
 	}
-	// An id left behind by going back to an older version still has records under it.
-	const told = new Set<string>();
-	for (const before of past)
+	for (const before of [...(previous ? [previous] : []), ...past])
 		for (const { id, fields } of before.kinds)
 			for (const was of fields) {
 				const name = `${id}.${was.id}`;
 				const index =
 					now.get(id)?.fields.findIndex((field) => field.id === was.id) ?? -1;
 				const field = now.get(id)?.fields[index];
-				if (!field || known.has(name) || told.has(name)) continue;
-				if (field.type === was.type && !otherUnit(was, field)) continue;
-				told.add(name);
-				r.add(
-					"id_reused",
-					`${at(id)}/fields/${index}`,
-					`an earlier version used \`${name}\` for a ${typesOf(was)}; pick another id`,
-				);
+				if (!field) continue;
+				const path = `${at(id)}/fields/${index}`;
+				for (const [code, why, part] of faultsFor(was, field)) {
+					// An id left behind by going back to an older version still has records under it.
+					const reused =
+						!known.has(name) &&
+						(code === "field_type" || code === "field_unit");
+					const [as, where, text] = reused
+						? ([
+								"id_reused",
+								path,
+								`an earlier version used \`${name}\` for a ${typesOf(was)}; pick another id`,
+							] as const)
+						: [code, part ? step(path, part) : path, why];
+					if (told.has(`${name} ${as}`)) continue;
+					told.add(`${name} ${as}`);
+					r.add(as, where, text);
+				}
 			}
 }
