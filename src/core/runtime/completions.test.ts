@@ -252,7 +252,7 @@ test("pictures outside the limits are refused before any model is called", async
 
 test("no error carries a picture's bytes, whatever the provider quotes", async () => {
 	const sent = base64(PNG);
-	const quoted = `400 req_0123456789abcdef0123: {"url":"data:image/png;base64,${sent}"} near ${sent.slice(20, 60)}`;
+	const quoted = `400 req_0123456789abcdef0123: {"url":"data:image/png;base64,${sent}"} near ${sent.slice(20, 60)}cut`;
 	const { complete } = await service([
 		fauxAssistantMessage("", { stopReason: "error", errorMessage: quoted }),
 		() => {

@@ -45,6 +45,7 @@ import type { SkillRegistry } from "../modules/skills/skill-contract.ts";
 import type { DispatchThreads } from "../threads/dispatch-threads.ts";
 import type { AgentInbox } from "./agent-inbox.ts";
 import type { AgentServer } from "./agent-server.ts";
+import type { Completions } from "./completions.ts";
 import type { OpenTaskConversation } from "./task-conversation.ts";
 
 // The services the built-in plugins provide, and the ports they keep to. Each port is an
@@ -140,7 +141,7 @@ export const DELEGATION: ServiceKey<Delegator> = serviceKey<Delegator>(
 export const WORKER_SESSIONS: ServiceKey<WorkerSessions> =
 	serviceKey<WorkerSessions>("roundtable.worker-sessions");
 /**
- * Single model calls that see only the text they are given. Provided by the `completions` plugin.
+ * Single model calls that see only the text and pictures they are given. Provided by the `completions` plugin.
  */
 export const COMPLETIONS: ServiceKey<Completions> = serviceKey<Completions>(
 	"roundtable.completions",
@@ -445,30 +446,6 @@ export interface WorkerSessions {
 	run(request: WorkerSessionRequest): Promise<string>;
 }
 
-/**
- * Asks a model of the host once, outside every conversation: no tools, no history, no memory, and
- * nothing added to the request. The call is stored nowhere and shows in no room.
- */
-export interface Completions {
-	/**
-	 * The model's text. Rejects with an `AgentRunError` for a failed or empty answer, and with a `ConfigError`
-	 * when the host has no such model. Pi's runtime loads the models of the plugins' `piPackages` in its
-	 * preflight, before the host's services start; a host with another `runtime` provider does not have them.
-	 */
-	complete(request: {
-		/** The whole system prompt. */
-		system: string;
-		/** The one user message. */
-		text: string;
-		/** `<provider>/<id>`, such as an agent's from `AgentTeam.modelOf`. */
-		model: string;
-		/** Default "off". */
-		thinking?: ThinkingLevel;
-		/** Aborting it ends the call; `complete` then rejects with the signal's reason, whatever the provider does. */
-		signal: AbortSignal;
-	}): Promise<string>;
-}
-
 /** Remembered facts, each speaker's own; every agent shares the memory of whoever is speaking. */
 export interface MemoryStore {
 	/** One speaker's memory; it never reads or changes another's. */
@@ -498,3 +475,9 @@ export type { SkillRegistry } from "../modules/skills/skill-contract.ts";
 export type { AgentWorkspace, AvatarStudio } from "./agent-assets.ts";
 export type { AgentDirectory } from "./agent-directory.ts";
 export type { AgentInbox, InboxMessage, InboxReceipt } from "./agent-inbox.ts";
+export type {
+	CompletionImage,
+	CompletionRequest,
+	Completions,
+	CompletionWithImages,
+} from "./completions.ts";
