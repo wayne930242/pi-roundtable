@@ -355,6 +355,38 @@ describeDb("the numbers a host reads elsewhere", () => {
 		});
 	});
 
+	test("an answer that comes after another one took over is not kept, and a host that stops ends its reads", async () => {
+		const whose = { team: host.team, owner: OWNER };
+		const [one, two] = [1, 2].map(
+			() =>
+				new SpaceSources(
+					{ database: host.sql, logger: silentLogger() },
+					{ watch: source },
+					() => undefined,
+				),
+		) as [SpaceSources, SpaceSources];
+		const take = (by: SpaceSources) =>
+			host.sql.begin((tx) => by.lease(tx, whose, "watch", "now"));
+		const first = await take(one);
+		await host.sql`UPDATE web_space_sources SET until = clock_timestamp() - interval '1 second'
+			WHERE team_id = ${host.team}`;
+		const second = await take(two);
+		one.fetch(first as Lease);
+		await until(async () => asked[0]);
+		await Bun.sleep(50);
+		expect(await kept()).toEqual([]);
+		expect(await one.copies(host.sql, whose, ["watch"])).toMatchObject({
+			watch: { at: null, busy: true },
+		});
+
+		answer = () => new Promise(() => undefined);
+		two.fetch(second as Lease);
+		const { signal } = await until(async () => asked[1]);
+		expect(signal.aborted).toBe(false);
+		two.stop();
+		expect(signal.aborted).toBe(true);
+	});
+
 	test("a source that heeds no signal is not asked again beside itself, for two minutes at most", async () => {
 		const ends: (() => void)[] = [];
 		answer = () =>

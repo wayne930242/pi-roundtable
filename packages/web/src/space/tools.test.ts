@@ -58,6 +58,8 @@ describeDb("what knights do in the Spaces of their owner", () => {
 	let host: SpaceHost;
 	let desk: SpaceDesk;
 	let calls: ReturnType<typeof spaceCalls>;
+	/** What the owner of the turn is by now. */
+	let tier: "owner" | "member";
 	let owners: { id: string; displayName: string; disabled: boolean }[];
 	let told: string[][];
 	/** Runs once an entry is kept, before the tool answers. */
@@ -88,6 +90,7 @@ describeDb("what knights do in the Spaces of their owner", () => {
 	}, 30_000);
 	beforeEach(() => {
 		owners = [{ id: OWNER, displayName: "Ada", disabled: false }];
+		tier = "owner";
 		told = [];
 		afterCommit = () => undefined;
 		desk = {
@@ -95,7 +98,7 @@ describeDb("what knights do in the Spaces of their owner", () => {
 			host: {
 				agents: host.services.get(AGENTS),
 				database: host.sql,
-				identity: { owners: async () => owners, tierOf: async () => "owner" },
+				identity: { owners: async () => owners, tierOf: async () => tier },
 				logger: silentLogger(),
 			} as unknown as SpaceDesk["host"],
 			definitions: new Definitions(() => host.team, silentLogger()),
@@ -343,6 +346,22 @@ describeDb("what knights do in the Spaces of their owner", () => {
 		const nobody = turnOf({ agent: undefined }).turn;
 		expect(await said(calls.add(bp(space), nobody))).toContain("knight");
 		expect(await rows(space)).toEqual([]);
+	});
+
+	test("an owner who is none any more by the end of the call has neither an answer nor an entry", async () => {
+		const space = await seeded();
+		await calls.add(bp(space), turnOf().turn);
+		tier = "member";
+		const { turn } = turnOf();
+		for (const call of [
+			() => calls.list({}, turn),
+			() => calls.read({ space }, turn),
+			() => calls.read({ space, kind: "bp" }, turn),
+			() => calls.add(bp(space, 122), turn),
+		])
+			expect(await said(call())).toContain("acts for no owner");
+		tier = "owner";
+		expect(await rows(space)).toHaveLength(1);
 	});
 
 	test("a Space that does not open here is named and holds nothing else", async () => {

@@ -197,14 +197,15 @@ export async function spaceHost({
 		) {
 			const ledger = services.get(TASK_LEDGER);
 			const { forOwner } = ledger;
-			ledger.forOwner = (speaker) =>
-				new Proxy(forOwner(speaker), {
-					get(from, name) {
-						const value = Reflect.get(from, name);
-						const call = typeof value === "function" ? value.bind(from) : value;
-						return name === key ? through(call) : call;
-					},
-				});
+			// The book itself, and no other object in its place: the core knows a book's turns by it.
+			ledger.forOwner = (speaker) => {
+				const book = forOwner(speaker);
+				const call = book[key];
+				if (typeof call !== "function") throw new Error(`no ${key}`);
+				const bound = call.bind(book) as NonNullable<TaskLedgerView[K]>;
+				book[key] = through(bound) as (typeof book)[K];
+				return book;
+			};
 			try {
 				await run();
 			} finally {

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import {
+	AGENTS,
 	type NewSchedule,
 	SCHEDULE_RUNS,
 	SCHEDULES,
@@ -15,6 +16,7 @@ import {
 } from "../testing/space-host.ts";
 import { seedSpace } from "../testing/space-seed.ts";
 import { health } from "./example/health.ts";
+import { SpaceSchedules } from "./schedules.ts";
 
 describeDb("a schedule in a Space", () => {
 	let host: SpaceHost;
@@ -274,6 +276,44 @@ describeDb("a schedule in a Space", () => {
 		}
 		for (const id of [his, strangers])
 			expect((await store.get(id))?.paused).toBeFalsy();
+	});
+
+	test("one whose creator the host's identities know as him by another id is his as well", async () => {
+		const id = String(await scheduled({ createdById: "4711" }));
+		const known = (is: string) =>
+			// SAFETY: a schedule asks only these of the host.
+			new SpaceSchedules({
+				schedules: store,
+				identity: { principal: async () => ({ id: is }) },
+				agents: host.services.get(AGENTS),
+				database: host.sql,
+				changed: () => undefined,
+			} as unknown as ConstructorParameters<typeof SpaceSchedules>[0]);
+		const press = (is: string) =>
+			known(is).act(OWNER, id, "pause", crypto.randomUUID());
+		expect(await known(OTHER).view(OWNER, id)).toBeNull();
+		await expect(press(OTHER)).rejects.toMatchObject({ code: "gone" });
+		expect(await known(OWNER).view(OWNER, id)).toMatchObject({
+			title: "Morning look",
+		});
+		expect(await press(OWNER)).toEqual({ schedule: Number(id) });
+		expect(await store.get(Number(id))).toMatchObject({ paused: true });
+	});
+
+	test("one that is still paused after all is not told as going on", async () => {
+		const id = await scheduled();
+		const space = await showing(id);
+		await host.press(space, act("pause"));
+		const { update } = store;
+		store.update = async () => store.get(id);
+		try {
+			expect(await refused(space, act("resume"))).toMatchObject({
+				status: 409,
+				code: "changed",
+			});
+		} finally {
+			store.update = update;
+		}
 	});
 
 	test("a store that knows no pause says so, and an archived Space presses nothing", async () => {

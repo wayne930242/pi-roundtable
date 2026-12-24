@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import type { TaskLedgerView, TurnRequest, TurnResult } from "pi-roundtable";
+import {
+	AGENTS,
+	IDENTITY,
+	type TaskLedgerView,
+	type TurnRequest,
+	type TurnResult,
+} from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
 import { until } from "../testing/app-fixture.ts";
 import {
@@ -9,7 +15,9 @@ import {
 	spaceHost,
 } from "../testing/space-host.ts";
 import { seedSpace } from "../testing/space-seed.ts";
+import type { SpaceAccess } from "./access.ts";
 import type { SpaceRun } from "./api-types.ts";
+import { callKnight } from "./call-knight.ts";
 import { health } from "./example/health.ts";
 
 const EL = "ask_health";
@@ -210,5 +218,51 @@ describeDb("a task whose knight never came", () => {
 		await reaches(space, "done");
 		expect(host.turns.at(-1)?.agent?.name).toBe("health");
 		expect((await taskOf(task)).assignee).toBe("guide");
+	});
+
+	test("two hosts that call for the same task at once start one turn, and none beside one that has begun", async () => {
+		const speaker = await host.services.get(IDENTITY).speakerFor(OWNER);
+		const { team } = host.services.get(AGENTS);
+		// SAFETY: a call asks only these of a login.
+		const login = {
+			recheck: async () => undefined,
+			check: async () => undefined,
+			veto: () => false,
+		} as unknown as SpaceAccess;
+		const call = (id: string, book: TaskLedgerView) =>
+			callKnight(id, { book, speaker }, login, team);
+		const reserved = async () => {
+			let task = "";
+			await host.ledgerThrough("startDraft", stoppingAt(2), async () => {
+				task = await press(await seeded());
+				await until(async () =>
+					(await taskOf(task)).work?.initial ? true : undefined,
+				);
+				await Bun.sleep(50);
+			});
+			return task;
+		};
+		const turns = host.turns.length;
+		const book = await host.book();
+		const task = await reserved();
+		// It was reserved just now: whoever did that may be on the way.
+		await call(task, book);
+		expect(host.turns).toHaveLength(turns);
+		await age(task, 2);
+		await Promise.allSettled([call(task, book), call(task, book)]);
+		expect(host.turns).toHaveLength(turns + 1);
+
+		const late = await reserved();
+		await age(late, 2);
+		const { conversationId = "" } = (await taskOf(late)).sessions[0] ?? {};
+		const begun: TaskLedgerView = {
+			...book,
+			async change(...args) {
+				if (args[1].kind === "assign") await book.startRun(conversationId);
+				return book.change(...args);
+			},
+		};
+		await call(late, begun);
+		expect(host.turns).toHaveLength(turns + 1);
 	});
 });
