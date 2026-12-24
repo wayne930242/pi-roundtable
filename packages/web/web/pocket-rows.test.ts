@@ -241,7 +241,7 @@ test("a line the knight put another in place of does not come back beside what t
 		["Milk", "Eggs", "Bread", "Tea", "Eggs, 12"],
 		["牛奶", "雞蛋", "麵包", "茶葉", "雞蛋十顆"],
 	].map((all) => all.map((word) => `- [ ] ${word}`));
-	for (const [milk, eggs, bread, tea, more] of words) {
+	for (const [milk = "", eggs = "", bread, tea, more] of words) {
 		const after = `${milk}|${bread}|${tea}`;
 		const before = `${milk}|${eggs}|${tea}`;
 		expect(undo(before, after, `${after}|${more}`)).toEqual({ earlier: eggs });
