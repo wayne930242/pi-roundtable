@@ -205,6 +205,10 @@ export function mayBeFramed(rest: string): boolean {
 }
 
 const SPACE_RULES = [
+	row(["POST"], "api/spaces/frame-test", "O", true),
+	row(["DELETE"], "api/spaces/frame-test/:test", "O", true),
+	row(["GET"], "api/spaces/frame-test/:test/:frame", "O", true),
+	row(["GET"], "api/spaces/frame-test/:test/:frame/arrived", "O", true),
 	row(["GET"], "api/spaces", "O", true),
 	row(["GET"], "api/spaces/:id", "O", true),
 	row(["GET"], "api/spaces/:id/data", "O", true),
