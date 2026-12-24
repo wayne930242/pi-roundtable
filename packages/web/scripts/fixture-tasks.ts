@@ -1,20 +1,25 @@
 import type { testHost } from "pi-roundtable/testing";
 import type { WebConsoleOptions } from "../src/options-types.ts";
 import { knightPlugin } from "./fixture-knight.ts";
+import { fixtureSpaces, seedSpaces } from "./fixture-spaces.ts";
 
 // The task workspace of the fixture (FIXTURE_TASKS=1): a coordinator, a second fixed entry, and
 // tasks in every section of the list. `fixture-column.ts` adds the conversations beside them.
 
 export const tasksOn = process.env.FIXTURE_TASKS === "1";
 
-/** The host's look and home, from LOOK, HOME_CHATS and FIXTURE_TASKS. */
-export function fixtureAppearance(): Pick<WebConsoleOptions, "appearance"> {
+/** The host's look, home and Spaces, from LOOK, HOME_CHATS, FIXTURE_TASKS and FIXTURE_SPACES. */
+export function fixtureAppearance(): Pick<
+	WebConsoleOptions,
+	"appearance" | "spaces"
+> {
 	const look = (["camelot", "vellum"] as const).find(
 		(one) => one === process.env.LOOK,
 	);
 	const chats = tasksOn || process.env.HOME_CHATS === "1";
 	if (!look && !chats) return {};
 	return {
+		...fixtureSpaces(),
 		appearance: {
 			...(look && { look }),
 			...(chats && { home: "chats" as const }),
@@ -55,6 +60,7 @@ export async function seedTasks(
 	// Nothing said before a knight was made belongs to it, and a task knows its knight by that time.
 	await host.context.database()`UPDATE agents SET created_at = now() - interval '120 days'`;
 	if (!tasksOn) return;
+	await seedSpaces(host, owner);
 	const { IDENTITY, TASK_LEDGER } = await import("pi-roundtable");
 	const { services } = host.context;
 	const book = services

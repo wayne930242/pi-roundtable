@@ -235,6 +235,7 @@ Web Push 會在 owner 沒有任何頁面開著、看得到的時候喚醒裝置�
 | `appearance.pocket` | `false` | 啟用任務工作區並關閉舊版導覽後，設為 `true` 可讓每位擁有者使用自己的私人 Markdown 筆記本。從筆記建立任務時，頁面會把送出的文字交給騎士當作任務說明，但不會讓騎士立刻開始工作。從任務建立筆記時，會複製任務標題和說明。每位騎士替擁有者工作時，都能讀取、新增、修改和封存這位擁有者的筆記，改動立刻生效，不會先詢問。擁有者會在對話和筆記裡看到每次改動，也能復原。擁有者還可以邀請一位騎士共筆：筆記開著的時候，標題和內文會送給那位騎士使用的模型。共筆時，騎士只看這一則，並針對單一段落提出建議。 |
 | `appearance.legacyNavigation` | `false` | 同時啟用 `appearance.openCoordinator` 和任務帳本時，設為 `true` 可讓 owner 在首頁看到原本的列表和任務板連結，不再直接開啟協調者的聊天室。 |
 | `appearance` | `{ look: "modern", home: "rooms", openCoordinator: false }` | `appearance.look` 可選 `modern` 或 `camelot`。`appearance.home` 可選 `rooms`（整理過的房間列表）或 `chats`（聊天列表）。啟用 `appearance.openCoordinator` 後，若列表中有協調者的聊天室，首頁會直接開啟該聊天室，否則顯示所選的列表。 |
+| `spaces`、`spaces.sources` | 關閉 | 替每位擁有者保存空間：由各種元件組成的小工具，紀錄存在主機上。需要任務工作區、開啟 `appearance.openCoordinator`，並關閉舊版導覽。這一版只有資料表和路由，還沒有頁面顯示空間。`sources` 列出空間可以顯示的每日數字，每一項是 `{ id, name, series, read }`；目前還不會呼叫 `read`。 |
 | `title` | `Roundtable` | 頁面標題（直接寫在送出的 HTML 裡，也是 `og:title`），也是安裝後 app 的名稱。 |
 | `description` | 由 `title` 推得 | `<meta name="description">` 與 `og:description`，給搜尋結果與連結預覽用。 |
 | `presentation` | 英文 | `{ locale, messages }` 設定語言、日期格式與在地化文字；dictionary key 是英文原文。`zh-TW` 會使用內建的繁體中文（臺灣）文字，`messages` 可逐個 key 覆寫。 |
