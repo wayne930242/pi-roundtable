@@ -190,6 +190,10 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 		down: false,
 		/** How many of the next writes are taken while their answer is lost. */
 		lose: 0,
+		/** While set, every request is answered with this status and does nothing, as for a login that cannot be checked. */
+		bar: undefined as number | undefined,
+		/** The next write is done, and answered with this status all the same. */
+		barAfter: undefined as number | undefined,
 		/** While set, every answer waits for it. */
 		hold: undefined as Promise<void> | undefined,
 		/** Queries that cannot be read. */
@@ -217,6 +221,9 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 				path: path.slice("api/".length) + (query.size ? `?${query}` : ""),
 				body,
 			});
+			const barred = (status: number) =>
+				Response.json({ error: "Not found." }, { status });
+			if (server.bar) return barred(server.bar);
 			const response =
 				method === "GET"
 					? read(path.split("/").slice(2), query)
@@ -225,6 +232,11 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 			if (method !== "GET" && server.lose > 0) {
 				server.lose -= 1;
 				throw new TypeError("the answer was lost");
+			}
+			if (method !== "GET" && server.barAfter) {
+				const status = server.barAfter;
+				server.barAfter = undefined;
+				return barred(status);
 			}
 			return response;
 		},
@@ -310,7 +322,7 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 		}
 		const held = kept.records.find((one) => one.id === rid);
 		if (!held) return Response.json({ error: "Not found." }, { status: 404 });
-		if (body.version !== held.version)
+		if (body.version !== held.version || (held.gone ?? false) !== !!restore)
 			return refusal(409, "stale", { current: record(kept, held) });
 		if (method === "PATCH") {
 			const kind = kept.view.def.kinds.find((one) => one.id === held.kind);
