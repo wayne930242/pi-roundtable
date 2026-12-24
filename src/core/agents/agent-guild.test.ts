@@ -63,7 +63,8 @@ describeDb("guild scoping", () => {
 			);
 		}
 		const store = await PgAgentStore.attach(sql, TEST_GUILD);
-		expect(store.agents().map((a) => a.name)).toEqual(["infra", "doctor"]);
+		// One statement made both, at the same time: the name decides.
+		expect(store.agents().map((a) => a.name)).toEqual(["doctor", "infra"]);
 		expect(store.group("ops")?.members).toEqual(["infra", "doctor"]);
 		expect(
 			(await store.recentGroupMessages("ops", 5)).map((m) => m.text),
