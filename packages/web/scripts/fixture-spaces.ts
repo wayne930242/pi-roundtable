@@ -9,9 +9,11 @@ import {
 	seedSources,
 	seedSpace,
 } from "../src/testing/space-seed.ts";
+import { trip, tripName, tripRecords } from "./fixture-trip.ts";
 
-// Two Spaces of the fixture (FIXTURE_TASKS=1 FIXTURE_SPACES=1): the health example over two months
-// of invented records and numbers, and one with every part there is and nothing in it.
+// The Spaces of the fixture (FIXTURE_TASKS=1 FIXTURE_SPACES=1): the health example over two months
+// of invented records and numbers, one with every part there is and nothing in it, and a trip of
+// three days with tabs, folds, a dialog and filters in use.
 
 const spacesOn = process.env.FIXTURE_SPACES === "1";
 const known = { ...healthHost.sources, ...readingHost.sources };
@@ -39,6 +41,13 @@ export async function seedSpaces(
 		name: "Reading",
 		cloth: "wine",
 	});
+	const away = await seedSpace(sql, {
+		...whose,
+		defs: [trip],
+		name: tripName,
+		cloth: "bark",
+	});
+	await seedRecords(sql, { ...whose, space: away }, tripRecords());
 	const space = await seedSpace(sql, {
 		...whose,
 		defs: [health],
