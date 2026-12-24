@@ -272,8 +272,10 @@ export class OpenSpace {
 	held(): string[] {
 		const { words, corrections } = this.#kept();
 		return [
-			...words.flatMap((one) => (one.held ? `words/${one.el}` : [])),
-			...corrections.flatMap((one) => (one.held ? `changes/${one.id}` : [])),
+			...words.flatMap((one) => (one.held ? `${this.id}/words/${one.el}` : [])),
+			...corrections.flatMap((one) =>
+				one.held ? `${this.id}/changes/${one.id}` : [],
+			),
 		];
 	}
 	letAllGo(): void {
