@@ -267,11 +267,17 @@ export function turnText(
 	/** Whether a row the person put in, took out or changed all around may be one the knight changed. */
 	const doubted = (hunk: Hunk, stands: boolean): boolean => {
 		const { from, to, lines } = hunk;
+		const knights = raws(was, from, to).map(saidBy);
 		const back = lines.map(saidBy);
-		const rows = [...raws(was, from, to).map(saidBy), ...back];
+		const rows = [...knights, ...back];
 		if (rows.some(({ text }) => unsure.has(text))) return true;
-		// A row that stands untouched is that row; one that is not here may be another in other words.
-		const alone = lines.length === to - from ? [] : back;
+		// A row that stands untouched is that row; one that is not here may be another in other words. The
+		// row it comes back for is here, and is it as well where they are alike.
+		const even = lines.length === to - from;
+		const alone = back.filter((row, n) => {
+			const here = even ? knights[n] : undefined;
+			return !here || !alike(here, row);
+		});
 		const away = new Set(stands ? rows : alone);
 		return others.some((other) => {
 			if (same(other.hunk, hunk)) return false;
