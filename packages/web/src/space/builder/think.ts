@@ -10,6 +10,8 @@ import type { SpaceAccess } from "../access.ts";
 import type { Cloth } from "../api-types.ts";
 import type { Definitions } from "../definitions.ts";
 import { placed } from "../parts.ts";
+import { readKinds } from "../rules/kinds.ts";
+import { Reader } from "../rules/reader.ts";
 import type { SpaceDef } from "../types.ts";
 import { type Changes, changesOf } from "./changes.ts";
 import { draw } from "./draw.ts";
@@ -46,16 +48,17 @@ export async function baseOf(
 	const space = await access.open(sql, id);
 	if (space.archivedAt) throw new PlanError("archived");
 	const { version, def } = await definitions.live(sql, space);
-	// Only the kinds of an older version bind a new one.
+	// Only the kinds of an older version bind a new one, and none that this host cannot read.
 	const past: SpaceDef[] = (
 		await sql`SELECT def->'kinds' AS kinds FROM web_space_versions
 			WHERE team_id = ${access.team} AND owner_id = ${space.owner} AND space_id = ${id} AND n <> ${version}`
-	).map(({ kinds }: Pick<SpaceDef, "kinds">) => ({
-		v: 1,
-		kinds,
-		queries: {},
-		pages: [],
-	}));
+	).flatMap(({ kinds }: { kinds: unknown }): SpaceDef[] => {
+		const r = new Reader();
+		const read = readKinds(r, { kinds });
+		return r.faults.length
+			? []
+			: [{ v: 1, kinds: read, queries: {}, pages: [] }];
+	});
 	const { cur, name, cloth } = space;
 	return { cur, from: version, name, cloth, def, past };
 }
