@@ -160,8 +160,7 @@ test("at a clash the words before the first of the knight's changes are offered,
 	server.change(N, words);
 	await read(book);
 	const body = "The captain waits.\nThe lamp";
-	const offered = { kind: "clash", earlier: { body } };
-	expect(await undo(book, acts)).toEqual(offered);
+	expect(await undo(book, acts)).toEqual({ kind: "clash", earlier: { body } });
 	expect(book.paper(N)).toMatchObject(words);
 	server.change(N, { title: "Mine" });
 	await read(book);
