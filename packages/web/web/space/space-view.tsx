@@ -13,7 +13,7 @@ import { useSpaces } from "../lib/space-live.ts";
 import type { SpacesBook } from "./book.ts";
 import { AdjustPlace } from "./builder-places.tsx";
 import { seenBy } from "./cover.tsx";
-import { LeftStrip } from "./left-strip.tsx";
+import { HeldStrip, LeftStrip } from "./left-strip.tsx";
 import type { OpenSpace } from "./open-space.ts";
 import { PageBody } from "./page-body.tsx";
 import { OpenSpaceContext, useFollow } from "./space-context.ts";
@@ -87,6 +87,7 @@ function Opened({ book, space }: { book: SpacesBook; space: OpenSpace }) {
 							? t("This Space is not shared with you now.")
 							: t("This Space is not here any more.")}
 					</h2>
+					<HeldStrip space={space} />
 					<a href={hrefFor("space")}>{t("Back to all Spaces")}</a>
 				</div>
 			</>

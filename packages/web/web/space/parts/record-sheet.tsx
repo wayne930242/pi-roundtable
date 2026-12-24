@@ -33,6 +33,7 @@ export function RecordSheet({
 	const [said, setSaid] = useState<string>();
 	const [busy, setBusy] = useState(false);
 	const [doubt, setDoubt] = useState<Ask>();
+	const [signedOut, setSignedOut] = useState(false);
 	const kind = space.view?.def.kinds.find(({ id }) => id === row.kind);
 	if (!kind) return null;
 	const now = current ?? row;
@@ -51,6 +52,7 @@ export function RecordSheet({
 		const outcome = await space.send(ask);
 		setBusy(false);
 		setDoubt(outcome.is === "lost" ? ask : undefined);
+		setSignedOut(outcome.is === "lost" && outcome.signedOut === true);
 		if (outcome.is === "saved") {
 			close();
 			if (outcome.record.gone) space.removed(outcome.record);
@@ -110,7 +112,12 @@ export function RecordSheet({
 					</p>
 				) : null}
 				{doubt ? (
-					<Doubt busy={busy} again={() => void run(doubt)} />
+					<Doubt
+						busy={busy}
+						signedOut={signedOut}
+						again={() => void run(doubt)}
+						letGo={close}
+					/>
 				) : (
 					<div className="space-ends">
 						<button

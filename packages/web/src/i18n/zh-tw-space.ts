@@ -19,7 +19,7 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"The newest version does not open here, so this is the one before.":
 		"最新的樣子在這裡打不開，先顯示前一個。",
 	"This Space is archived. It takes no entry.": "這個空間已經封存，不能再記。",
-	"What you were writing is still here.": "你剛才寫的還在。",
+	"What you were writing is still here": "你剛才寫的還在",
 	"Throw away": "丟掉",
 	// Parts
 	"This part cannot be shown yet.": "這一塊還不能顯示。",
@@ -75,7 +75,7 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"Not sure whether it was saved.": "不確定有沒有存進去。",
 	"Asking again never records it twice.": "再問一次，不會記成兩筆。",
 	"Ask again": "再問一次",
-	"Asking…": "正在問…",
+	"Asking whether it was saved": "正在問有沒有存進去",
 	"It was saved, and only once.": "存進去了，只有一筆。",
 	"Not sure whether that went through.": "不確定有沒有做到。",
 	"Something you typed in a Space is not saved yet": "空間裡有寫了還沒存的字",
@@ -87,7 +87,6 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"It was changed elsewhere meanwhile.": "這一筆剛才在別處改過。",
 	"That did not go through. Press again.": "沒有存成，再按一次。",
 	"This Space holds as many records as it can.": "這個空間的紀錄已經滿了。",
-	"It is not there any more.": "已經不在了。",
 	"The sign-in has ended. Reload the page to sign in again.":
 		"登入已經結束。重新載入頁面再登入。",
 	"That could not be saved.": "這個存不進去。",

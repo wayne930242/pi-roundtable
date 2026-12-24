@@ -226,17 +226,40 @@ export class OpenSpace {
 	/** Typed words that no field of this version can show. */
 	left(): LeftWords[] {
 		if (!this.view || this.state !== "ready") return [];
-		const start = `${this.id}/words/`;
-		const els = new Set([
-			...this.#words.keys(),
-			...this.device.names(start).map((name) => name.slice(start.length)),
-		]);
-		return [...els].flatMap((el) =>
-			leftIn(this.words(el), this.view?.def ?? NONE),
+		const { def, archivedAt } = this.view;
+		const may = this.owner && !archivedAt;
+		return this.#wordsHere().flatMap((words) =>
+			leftIn(
+				words,
+				def,
+				may,
+				() =>
+					void words
+						.askAgain()
+						.then(
+							(saved) =>
+								saved && this.added(saved, t("It was saved, and only once.")),
+						),
+			),
 		);
 	}
-	letGo({ el, kind, field }: LeftWords): void {
-		this.words(el).drop(kind, field);
+	/** All words of this Space: those typed since the page loaded, and those the device kept. */
+	#wordsHere(): Words[] {
+		const start = `${this.id}/words/`;
+		for (const name of this.device.names(start))
+			this.words(name.slice(start.length));
+		return [...this.#words.values()];
+	}
+	/** Where something stands that is not saved, or not known to be; whether the device has room for it or not. */
+	held(): string[] {
+		return this.#wordsHere().flatMap((words) => (words.held ? words.el : []));
+	}
+	letAllGo(): void {
+		for (const words of this.#wordsHere()) words.clear();
+		this.#emit();
+	}
+	/** Something of it changed that its parts do not hear of by themselves. */
+	told(): void {
 		this.#emit();
 	}
 
@@ -351,9 +374,4 @@ export class OpenSpace {
 
 const NONE = { v: 1 as const, kinds: [], queries: {}, pages: [] };
 /** Refusals that say the page is not what the server has. */
-const RELOADS: ReadonlySet<string> = new Set([
-	"changed",
-	"stale",
-	"gone",
-	"archived",
-]);
+const RELOADS: ReadonlySet<string> = new Set(["changed", "stale", "archived"]);

@@ -120,7 +120,12 @@ function AddLine({ el, query, text }: PartView<"List">) {
 				</p>
 			) : null}
 			{words.doubt && !words.sending ? (
-				<Doubt busy={words.busy} again={() => void record(space, words)} />
+				<Doubt
+					busy={words.busy}
+					signedOut={words.signedOut}
+					again={() => void record(space, words)}
+					letGo={() => words.letGo()}
+				/>
 			) : null}
 		</form>
 	);
