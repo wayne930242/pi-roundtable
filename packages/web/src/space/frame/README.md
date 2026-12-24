@@ -14,17 +14,17 @@ The answer is kept until the page is loaded again.
 | Answer | Means | Shown |
 |---|---|---|
 | `{ ok: true, pass }` | the frame holds | the part |
-| `{ ok: false, why: "open" }` | it got out: Safari, every browser on an iPhone, Firefox, an old Chromium | the sentence below |
+| `{ ok: false, why: "open" }` | it got out, as is to be expected of Safari, every browser on an iPhone and an old Chromium | the sentence below |
 | `{ ok: false, why: "unsure" }` | the server was silent, or a frame did not arrive in time | the same sentence; the next call tries again |
 
-What was measured, and where:
+What to expect, and how far it is known:
 
 | Browser | Answer |
 |---|---|
 | Chromium with `Connection-Allowlist` (from 152 on) | holds; CI asks one with every push |
 | Chromium without it | refused: a move that the policy forbids still tells the name of the host |
-| WebKit | refused: it does not know the header |
-| Firefox | never tried; its documentation lists no such header, so the test refuses it |
+| WebKit | must be refused: in a probe its frames moved to our server, header or not. The test of frames itself has not been run in it |
+| Firefox | not tried. The test decides |
 
 ## What the code of a part may be
 
