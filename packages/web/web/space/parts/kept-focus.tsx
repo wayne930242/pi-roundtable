@@ -20,7 +20,14 @@ export function KeptFocus({
 			if (target !== node) held.current = target as Element;
 		};
 		const leave = ({ target }: FocusEvent) => {
-			if (target === node || usable(target as Element)) held.current = null;
+			if (target === node) held.current = null;
+			// Some browsers tell of it before they take the control away, others not at all: only once
+			// that is over does it show whether he left the control, or it went.
+			else
+				queueMicrotask(() => {
+					if (held.current === target && usable(target as Element))
+						held.current = null;
+				});
 		};
 		node?.addEventListener("focusin", take);
 		node?.addEventListener("focusout", leave);
