@@ -231,6 +231,10 @@ aside.space-helper .space-yes button.secondary {
 	margin-top: 16px;
 }
 
+.space-end p + p {
+	margin-top: 4px;
+}
+
 .space-steps {
 	display: grid;
 	gap: 2px;
