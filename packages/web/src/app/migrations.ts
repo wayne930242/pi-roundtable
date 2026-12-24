@@ -10,6 +10,7 @@ import {
 import { PersonCharacters } from "../profile/characters.ts";
 import { PushMutes } from "../push/mutes.ts";
 import { PushSubscriptions } from "../push/subscriptions.ts";
+import { spacesMigration } from "../space/migration.ts";
 import { CardLog } from "./card-log.ts";
 import { RoomLayout } from "./layout.ts";
 import { RoomLog } from "./room-log.ts";
@@ -47,4 +48,5 @@ export const APP_MIGRATIONS: readonly Migration[] = [
 	pocketKnightsMigration,
 	taskRequestsMigration,
 	pocketActsMigration,
+	spacesMigration,
 ];

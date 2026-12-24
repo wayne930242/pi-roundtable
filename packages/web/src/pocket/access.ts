@@ -11,12 +11,21 @@ import { viewerOf } from "../web-app.ts";
 export const teamOf = ({ agents: { team } }: Pick<OwnerAppOptions, "agents">) =>
 	team.teamId ?? team.guildId;
 
-/** Pin the original book and login, not just a tier. Gate and login changes veto
- * pending commits and deliveries, including a stale edit's private receipt. */
-export function pocketAccess(
+/** The notebook is an owner's own. */
+export const pocketAccess = (
 	host: OwnerAppOptions,
 	admission: Authenticated,
 	request?: Request,
+) => personAccess(host, admission, request, ({ tier }) => tier === "owner");
+
+/** Pin the original book and login, not just a tier. Gate and login changes veto
+ * pending commits and deliveries, including a stale edit's private receipt.
+ * `admits` is asked of the person as each check finds them. */
+export function personAccess(
+	host: OwnerAppOptions,
+	admission: Authenticated,
+	request: Request | undefined,
+	admits: (visitor: Visitor) => boolean,
 ) {
 	const { visitor, actor, session, expiresAt } = admission;
 	const { provider, subject } = actor ?? {};
@@ -25,7 +34,7 @@ export function pocketAccess(
 	const team = teamOf(host);
 	const expected = request?.headers.get("x-task-principal");
 	const valid = (v: Visitor) =>
-		v.tier === "owner" &&
+		admits(v) &&
 		!v.principal.disabled &&
 		v.principal.id === owner &&
 		v.speakerId === speaker;

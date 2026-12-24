@@ -7,6 +7,7 @@ import {
 	spaceHost,
 } from "../testing/space-host.ts";
 import { seedSpace } from "../testing/space-seed.ts";
+import type { RecordSaved } from "./api-types.ts";
 import { health } from "./example/health.ts";
 import { LIMITS } from "./limits.ts";
 import type { SpaceDef } from "./types.ts";
@@ -52,7 +53,7 @@ describeDb("what a Space takes", () => {
 		const id = await seeded();
 		const room =
 			LIMITS.recordBytes - JSON.stringify({ ...reading, note: "" }).length;
-		const letters = "字".repeat(Math.floor(room / 3));
+		const letters = "\u5b57".repeat(Math.floor(room / 3));
 		const note = letters + "a".repeat(room - 3 * letters.length);
 		const { record } = await host.add(id, entry({ ...reading, note }));
 		expect(record.vals.note).toBe(note);
@@ -216,7 +217,10 @@ describeDb("what a Space takes", () => {
 			"PATCH",
 			{ requestId: uuid(), version: 1, vals: { sys: 119 } },
 		);
-		expect((await changed.json()).record.vals).toEqual({ sys: 119, dia: 78 });
+		expect(((await changed.json()) as RecordSaved).record.vals).toEqual({
+			sys: 119,
+			dia: 78,
+		});
 		// Going back finds everything as it was left.
 		await host.sql`UPDATE web_spaces SET cur = 1 WHERE id = ${id}`;
 		const { answers } = await host.data(id, "?q=all_bp,all_kg");
