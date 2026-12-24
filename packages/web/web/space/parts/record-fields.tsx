@@ -125,7 +125,9 @@ function OneField({
 							{field.optional ? t("None") : t("Choose…")}
 						</option>
 						{(field.choices ?? []).map((one) => (
-							<option key={one}>{one}</option>
+							<option key={one} value={one}>
+								{one}
+							</option>
 						))}
 					</Select>,
 				)
