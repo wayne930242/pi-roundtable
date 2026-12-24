@@ -1,23 +1,31 @@
 // The page's own reader and writer of Spaces against the real routes and a real database, so what
 // `space-fixture.ts` answers is not the only thing they were ever tried on.
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { describeDb } from "pi-roundtable/testing";
-import { health, healthHost } from "../../src/space/example/health.ts";
 import {
-	OWNER,
-	type SpaceHost,
-	spaceHost,
-} from "../../src/testing/space-host.ts";
-import {
-	sampleRecords,
-	seedRecords,
-	seedSources,
-	seedSpace,
-} from "../../src/testing/space-seed.ts";
+	afterAll,
+	beforeAll,
+	type describe,
+	expect,
+	spyOn,
+	test,
+} from "bun:test";
+import { health } from "../../src/space/example/health.ts";
 import { SpacesBook } from "./book.ts";
 
+interface RealHost {
+	id: string;
+	owner: string;
+	answer(path: string, init?: RequestInit): Promise<Response>;
+	stop(): Promise<void>;
+}
+// By name and not as an import the types follow: the server's sources are not checked as a browser's.
+const SERVER: string = "../../src/testing/space-page-host.ts";
+const { describeDb, spacePageHost } = (await import(SERVER)) as {
+	describeDb: typeof describe;
+	spacePageHost(): Promise<RealHost>;
+};
+
 describeDb("the page's book over a real host", () => {
-	let host: SpaceHost;
+	let host: RealHost;
 	let id: string;
 	let book: SpacesBook;
 	let fetcher: { mockRestore(): void };
@@ -25,11 +33,8 @@ describeDb("the page's book over a real host", () => {
 	let lose = 0;
 
 	beforeAll(async () => {
-		host = await spaceHost();
-		const whose = { team: host.team, owner: OWNER };
-		id = await seedSpace(host.sql, { ...whose, defs: [health] });
-		await seedRecords(host.sql, { ...whose, space: id }, sampleRecords(health));
-		await seedSources(host.sql, whose, healthHost.sources ?? {});
+		host = await spacePageHost();
+		id = host.id;
 		const real = globalThis.fetch;
 		fetcher = spyOn(globalThis, "fetch").mockImplementation((async (
 			input: RequestInfo | URL,
@@ -37,20 +42,14 @@ describeDb("the page's book over a real host", () => {
 		) => {
 			// The host's own client asks through the same `fetch`, by its whole address.
 			if (!String(input).startsWith("api/")) return real(input, init);
-			const response = await host.request(
-				String(input).slice("api/spaces".length),
-				init?.method,
-				init?.body ? JSON.parse(String(init.body)) : undefined,
-				"owner",
-				init?.headers as Record<string, string>,
-			);
+			const response = await host.answer(String(input), init);
 			if (init?.method !== "GET" && lose > 0) {
 				lose -= 1;
 				throw new TypeError("the answer was lost");
 			}
 			return response;
 		}) as typeof fetch);
-		book = new SpacesBook({ owner: OWNER });
+		book = new SpacesBook({ owner: host.owner });
 	}, 30_000);
 	afterAll(async () => {
 		book?.close();
