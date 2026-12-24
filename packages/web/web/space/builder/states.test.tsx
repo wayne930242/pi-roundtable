@@ -29,7 +29,7 @@ const steps = () =>
 			.find(".space-helper")
 			?.querySelectorAll<HTMLElement>(".space-steps li") ?? []),
 	].map((one) => one.dataset.is);
-const drawn = async (change = {}) => {
+const drawn = async (change: Parameters<BuilderServer["draw"]>[0] = {}) => {
 	await open();
 	await f.tell("A page for my walks");
 	b.draw(change);
@@ -91,6 +91,26 @@ test("the pages that go and who else sees it stand on the drawing before he pres
 	await f.told();
 	expect(f.said()).toContain("Ann and Ben will see this page too");
 	expect(f.said()).not.toContain("can record here");
+});
+
+test("other pages and kinds of record that would change stand on the drawing before he presses; none says nothing", async () => {
+	await drawn({
+		also: { pages: ["Today", "Trend"], kinds: ["Blood pressure"] },
+	});
+	expect(f.said()).toContain("These pages change too: Today and Trend");
+	expect(f.said()).toContain(
+		"What a record looks like changes too: Blood pressure",
+	);
+	expect(buttons()).toContain("Build it like this");
+	b.draw({ also: { pages: [], kinds: ["Weight"] } });
+	await f.told();
+	expect(f.said()).not.toContain("These pages change too");
+	expect(f.said()).toContain("What a record looks like changes too: Weight");
+	b.draw({ also: { pages: [], kinds: [] } });
+	await f.told();
+	expect(f.said()).not.toContain("change too");
+	expect(f.said()).not.toContain("changes too");
+	expect(f.find(".space-also")).toBeNull();
 });
 
 test("a question of the Helper takes the place of its thinking, and he answers it like any other words", async () => {
@@ -290,6 +310,12 @@ test("a change of state is told once, politely, and nothing that arrives takes t
 	]);
 	expect(document.activeElement).toBe(f.box());
 	expect(log.scrollTop).toBe(40);
+	// The same again is news again, and what he does himself is none.
+	await f.press("Try again");
+	await f.settle(5);
+	expect(news().map((one) => one.textContent)).not.toContain(
+		"It did not work out. Nothing was put up.",
+	);
 });
 
 test("earlier words are read a page at a time", async () => {

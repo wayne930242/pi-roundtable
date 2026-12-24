@@ -1,4 +1,5 @@
 // The pages of the Spaces with the Helper, over the server of `builder-fixture.ts`.
+import { ActionMenuHost } from "../../components/action-menu.tsx";
 import { uuid } from "../space-fixture.ts";
 import { spacePage } from "../space-page-fixture.tsx";
 import { type BuilderServer, builderServer } from "./builder-fixture.ts";
@@ -17,10 +18,10 @@ export async function helperPage() {
 		f.page.click(f.button(name, scope));
 	const read = (space: string | null) =>
 		f.page.act(() => f.book.talks.of(space).load());
-	const { page, find, settle, until, button, type, key, show, reset, close } =
-		f;
+	const { page, find, settle, until, button, type, key, reset, close } = f;
+	const show = (at: string | null) => f.show(at, <ActionMenuHost />);
 	return {
-		...{ page, find, settle, until, button, type, key, show, reset, close },
+		...{ page, find, settle, until, button, type, key, reset, close, show },
 		text: f.text,
 		box,
 		said: text,
@@ -46,7 +47,7 @@ export async function helperPage() {
 			});
 			await f.open(over.server, owner);
 			f.book.talks.of(null);
-			await f.show(at);
+			await show(at);
 			await f.settle(20);
 		},
 		/** Opens the talk about the Space shown. */

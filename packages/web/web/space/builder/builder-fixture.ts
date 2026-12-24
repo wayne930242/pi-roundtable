@@ -12,6 +12,7 @@ import type {
 import { health } from "../../../src/space/example/health.ts";
 import type { SpaceDef } from "../../../src/space/types.ts";
 import { type SpaceServer, spaceServer, uuid } from "../space-fixture.ts";
+import type { PlanAlso } from "./also.ts";
 
 /** What a plan of these tests makes of a Space: one page more, with one part. */
 export const withWalks = (def: SpaceDef): SpaceDef => ({
@@ -147,7 +148,7 @@ export function builderServer(
 			return plan;
 		},
 		put,
-		draw(change: Partial<PlanTurn> = {}, space = uuid(1)): PlanTurn {
+		draw(change: Partial<PlanAlso> = {}, space = uuid(1)): PlanTurn {
 			const { id } = b.plan(space);
 			for (const turn of rows(space))
 				if (

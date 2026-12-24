@@ -130,6 +130,23 @@ test("the talk goes back a version for as long as that one is live", async () =>
 	expect(f.said()).not.toContain("Have a look");
 });
 
+test("a notice about one Space leaves the talk about another where it is", async () => {
+	b = builderServer([{ name: "Health" }, { name: "Reading" }]);
+	b.ask("A page for my walks", uuid(2));
+	b.draw({}, uuid(2));
+	b.put(b.plan(uuid(2)).id, { state: "building", step: "swap" });
+	await f.start({ over: b });
+	await f.enter();
+	await f.told(uuid(2));
+	b.live(uuid(2));
+	await f.told(uuid(2));
+	await f.page.click(f.button("Have a look", ".toaster"));
+	await f.settle(10);
+	expect(window.location.hash).toBe(`#/space/${uuid(2)}`);
+	expect(f.book.talks.open).toMatchObject({ at: uuid(1) });
+	expect(f.book.talks.open?.talk.space).toBe(uuid(1));
+});
+
 const versions = async () => {
 	await f.page.click(f.button("More", ".space-head"));
 	await f.settle(5);

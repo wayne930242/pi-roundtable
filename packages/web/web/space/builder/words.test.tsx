@@ -5,6 +5,9 @@ import { uuid } from "../space-fixture.ts";
 import { type BuilderServer, builderServer } from "./builder-fixture.ts";
 import { type HelperPage, helperPage } from "./panel-fixture.tsx";
 
+/** "Walk", composed as one writes it in Chinese. */
+const WALK = "\u6563\u6b65";
+
 let f: HelperPage;
 let b: BuilderServer;
 beforeAll(async () => {
@@ -169,14 +172,14 @@ test("a word being composed is left alone by what arrives, and Enter in it sends
 			new CompositionEvent("compositionstart", { bubbles: true }),
 		);
 	});
-	await f.type(".space-helper textarea", "散步");
+	await f.type(".space-helper textarea", WALK);
 	await f.key(area, "Enter", { isComposing: true });
 	expect(b.asks()).toEqual([]);
 	b.ask("From another page");
 	b.draw();
 	await f.told();
 	expect(f.box() === area).toBe(true);
-	expect(box()).toBe("散步");
+	expect(box()).toBe(WALK);
 	await f.page.act(() => {
 		area?.dispatchEvent(
 			new CompositionEvent("compositionend", { bubbles: true }),
@@ -186,7 +189,7 @@ test("a word being composed is left alone by what arrives, and Enter in it sends
 	expect(b.asks()).toEqual([]);
 	await f.key(area, "Enter");
 	await f.settle(5);
-	expect(b.asks().map(({ text }) => text)).toEqual(["散步"]);
+	expect(b.asks().map(({ text }) => text)).toEqual([WALK]);
 });
 
 test("an example goes into the box, where he can change it, and is sent by him", async () => {
@@ -202,4 +205,22 @@ test("an example goes into the box, where he can change it, and is sent by him",
 		{ text: "Plan what I read, and tick off each chapter" },
 	]);
 	expect(b.asks()[0]).not.toHaveProperty("space");
+});
+
+test("words written about a Space elsewhere join those that come with the talk it is made in", async () => {
+	b = builderServer();
+	await f.start({ over: b, at: null });
+	await f.enter(".space-new");
+	await f.tell("Something for my walks");
+	b.draw({}, "new");
+	const made = b.live("new");
+	// Another page of this login was faster, and he wrote there.
+	f.book.device.put(`${made}/talk`, { text: "from the other page" });
+	await f.type(".space-helper textarea", "half a thought");
+	await f.told(null);
+	expect(f.book.talks.of(made).text).toBe(
+		"half a thought\nfrom the other page",
+	);
+	expect(f.book.device.get("new/talk")).toBeNull();
+	expect(f.book.unsaved()).toBe(1);
 });
