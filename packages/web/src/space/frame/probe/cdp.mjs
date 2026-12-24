@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -31,6 +31,12 @@ const QUIET = [
  * event with the session it came from.
  */
 export async function launch({ profile, args = [], listen }) {
+	// As a person's own browser has it: connects ahead where a page asks for it. An image may not.
+	mkdirSync(join(profile, "Default"), { recursive: true });
+	writeFileSync(
+		join(profile, "Default/Preferences"),
+		JSON.stringify({ net: { network_prediction_options: 0 } }),
+	);
 	const child = spawn(
 		"/usr/bin/chromium",
 		[...QUIET, `--user-data-dir=${profile}`, ...args, "about:blank"],

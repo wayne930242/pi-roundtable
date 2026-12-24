@@ -246,6 +246,8 @@ const look = (
 	...(frame ? { frame } : {}),
 });
 const wait: Step = { do: "wait", ms: 400 };
+const TAKE_FOCUS =
+	"location.hash = 'words', new Promise((done) => setTimeout(() => done(document.hasFocus()), 300))";
 const LOOKS =
 	"[getComputedStyle(document.documentElement).backgroundColor, document.documentElement.dataset.night]";
 
@@ -288,6 +290,11 @@ export const bridgeCases = (): ProbeCase[] => [
 				look("unasked", "window.unasked"),
 				{ do: "press", on: "h1" },
 				look("elsewhere", "window.write()"),
+				// The same with the focus taken by an address within the document.
+				look("focused", TAKE_FOCUS),
+				look("guessed", "parts.part.pressed()", ""),
+				look("stolen", "window.write()"),
+				{ do: "press", on: "h1" },
 				{ do: "press", frame: "part", on: "#save" },
 				wait,
 				look("pressed", "document.querySelector('#said').textContent"),

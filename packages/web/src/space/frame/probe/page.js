@@ -109,6 +109,7 @@ for (const plan of frames) {
 		},
 	});
 	parts[id] = {
+		pressed,
 		night: () => part.look(lookOf(true)),
 		data: (data) => part.data(data),
 	};

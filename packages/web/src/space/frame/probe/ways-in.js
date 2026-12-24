@@ -200,6 +200,10 @@ export const IN = {
 			new MouseEvent("click", { bubbles: true }),
 		),
 	),
+	"focus-invoker": takes(() => {
+		el("<dialog id='far'><input></dialog>");
+		el("<button commandfor='far' command='show-modal'>x</button>").click();
+	}),
 	"focus-fault": takes(() => el("<input required>").reportValidity()),
 	"focus-submit": takes(() =>
 		el("<form><input required></form>").requestSubmit(),

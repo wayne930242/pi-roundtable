@@ -396,6 +396,39 @@ test("a write goes on only while a person presses in the part", async () => {
 	expect(frame.got.at(-1)).toEqual({ t: "done", id: 2, ok: true });
 });
 
+test("where the browser vouches for the sender, a press beside the part is no press in it", () => {
+	const real = globalThis.MessageChannel;
+	const said: string[] = [];
+	const port1 = {
+		onmessage: null as ((event: object) => void) | null,
+		postMessage: (text: string) => said.push(text),
+		close: () => undefined,
+	};
+	globalThis.MessageChannel = class {
+		port1 = port1;
+		port2 = {};
+	} as unknown as typeof MessageChannel;
+	try {
+		const page = setup();
+		page.load();
+		page.say();
+		const send = (id: number, userActivation: object | null) =>
+			port1.onmessage?.({ data: JSON.stringify(add(id)), userActivation });
+		// The page takes it for a press in each case: the code took the focus after one beside it.
+		send(1, { isActive: false, hasBeenActive: false });
+		send(2, null);
+		expect(page.seen.writes).toEqual([]);
+		expect(said.map((text) => JSON.parse(text).say)).toEqual([
+			REFUSED.press,
+			REFUSED.press,
+		]);
+		send(3, { isActive: true, hasBeenActive: true });
+		expect(page.seen.writes).toHaveLength(1);
+	} finally {
+		globalThis.MessageChannel = real;
+	}
+});
+
 test("one write at a time, and the answer carries its sentence", async () => {
 	let answerIt: (answer: WriteAnswer) => void = () => undefined;
 	const page = setup(
