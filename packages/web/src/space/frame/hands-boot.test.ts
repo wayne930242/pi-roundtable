@@ -150,3 +150,87 @@ test("a Tab that leaves the part is told, and nothing else that takes the focus"
 	fire("blur", { on: window });
 	expect(said()).toEqual([]);
 });
+
+test("a focus that leaves while he types or has just pressed is told, and none after a pause", () => {
+	const { fire, said, state, window } = hands();
+	const leaves = () => fire("blur", { on: window });
+	fire("keydown", { key: "a" });
+	leaves();
+	expect(said()).toEqual(["lost"]);
+	leaves();
+	expect(said()).toEqual([]);
+	fire("pointerdown");
+	leaves();
+	expect(said()).toEqual(["down", "lost"]);
+	// By a Tab he went himself.
+	fire("keydown", { key: "a" });
+	fire("keydown", { key: "Tab" });
+	leaves();
+	leaves();
+	expect(said()).toEqual(["tab"]);
+	fire("keydown", { key: "a" });
+	state.at += 2_000;
+	leaves();
+	// The keys that command a reader are no words of his, and the code types none.
+	for (const key of ["Control", "Alt", "Shift", "Meta", "CapsLock"])
+		fire("keydown", { key });
+	fire("keydown", { key: "a", isTrusted: false });
+	leaves();
+	expect(said()).toEqual([]);
+});
+
+test("a click on a select is no press by itself: the browser makes one for a choice by key", () => {
+	const { fire, said, turn } = hands();
+	for (const name of ["select", "option"]) {
+		fire("click", { on: { nodeType: 1, name } });
+		turn();
+	}
+	expect(said()).toEqual([]);
+	fire("click");
+	expect(said()).toEqual(["click"]);
+});
+
+test("only the browser's own events are a person's, and only while they are fresh", () => {
+	const { fire, said, state, turn, window } = hands();
+	const made = { isTrusted: false };
+	fire("pointerdown", made);
+	fire("pointerup", made);
+	fire("keydown", { ...made, key: "Enter" });
+	fire("keydown", { ...made, key: " " });
+	fire("keyup", { key: " " });
+	turn();
+	fire("keydown", { key: " " });
+	fire("keyup", { ...made, key: " " });
+	expect(said()).toEqual([]);
+	fire("keyup", { key: " " });
+	expect(said()).toEqual(["key"]);
+	turn();
+	state.at += 2_000;
+	// Nor do those that the code makes explain anything the browser does.
+	fire("keydown", { ...made, key: "Tab" });
+	fire("blur", { on: window });
+	fire("pointerup", made);
+	fire("keypress", made);
+	fire("click", { pointerType: null });
+	expect(said()).toEqual(["click"]);
+	turn();
+	// They waited while the code was at work.
+	const timeStamp = state.at - 500;
+	fire("pointerdown", { timeStamp });
+	fire("pointerup", { timeStamp });
+	fire("keydown", { key: "Enter", timeStamp });
+	turn();
+	fire("click", { timeStamp });
+	expect(said()).toEqual(["late"]);
+});
+
+test("a key that a word is still being made of presses nothing", () => {
+	const { fire, said, turn } = hands();
+	fire("keydown", { key: "Enter", isComposing: true });
+	fire("keydown", { key: " ", isComposing: true });
+	fire("keyup", { key: " " });
+	turn();
+	expect(said()).toEqual([]);
+	fire("keydown", { key: "Enter" });
+	expect(said()).toEqual(["key"]);
+});
