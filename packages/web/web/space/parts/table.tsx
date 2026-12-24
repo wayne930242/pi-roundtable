@@ -71,7 +71,11 @@ export function TablePart(props: PartView<"Table">) {
 								data-new={space.newest === row.id || undefined}
 							>
 								{columns.map((column) => (
-									<td key={column} data-column={column}>
+									<td
+										key={column}
+										data-column={column}
+										data-whole={whole(space, row, column) || undefined}
+									>
 										{column === press &&
 										may &&
 										owned(row) &&
@@ -126,6 +130,17 @@ export function TablePart(props: PartView<"Table">) {
 
 const owned = (row: QueryRow): row is OwnRow =>
 	row.kind !== null && row.version !== null;
+
+/** A cell that never wraps: a time, a number, or a value made of numbers alone. */
+function whole(space: OpenSpace, row: QueryRow, column: string): boolean {
+	if (column === "when") return true;
+	const kind = kindOf(space, row);
+	if (column === "text")
+		return !kind?.fields.some(
+			({ id, type }) => type !== "number" && kind.show.includes(`{${id}}`),
+		);
+	return kind?.fields.find(({ id }) => id === column)?.type === "number";
+}
 
 /** The rows of one query as it tells them; of several, the newest first and none twice. */
 function rowsOf(space: OpenSpace, queries: readonly string[]): QueryRow[] {

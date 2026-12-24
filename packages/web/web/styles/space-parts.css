@@ -612,11 +612,15 @@ button.space-danger {
 	vertical-align: middle;
 }
 
+/* A value stands whole, with its mark beside it; what was written freely wraps in what is left. */
+.space-table [data-whole] {
+	white-space: nowrap;
+}
+
 .space-table [data-column="when"] {
-	width: 7em;
+	width: 7.4em;
 	color: var(--muted);
 	font-size: 0.875rem;
-	white-space: nowrap;
 }
 
 .space-table [data-column="kind"] {
