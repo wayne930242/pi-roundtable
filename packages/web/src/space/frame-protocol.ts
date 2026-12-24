@@ -67,7 +67,8 @@ export type FromFrame =
 	| { t: "error"; text: string; line?: number }
 	/**
 	 * What a person did in the frame, as the boot saw it before any code: a pointer went `down` or
-	 * `up`, or `key`, which is Enter or Space on a control. `hand` is the word from `init`.
+	 * `up`, or `key`, which is Enter or Space on a control. A `click` is one that neither explains: a
+	 * reader of the screen pressed. `tab` led the focus out. `hand` is the word from `init`.
 	 */
 	| { t: "hand"; hand: string; did: HandAct }
 	/** The code was at work for so long since the last word of this kind. */
@@ -79,7 +80,7 @@ export type FromFrame =
 	| { t: "pong"; n: number };
 
 /** `late` is a pointer that went down while the frame was busy: true, and no word about now. */
-export type HandAct = "down" | "late" | "up" | "key";
+export type HandAct = "down" | "late" | "up" | "key" | "click" | "tab";
 
 /** The one message sent to the window, and not over the port: the code's document stands. */
 export const READY = '{"t":"ready"}';
@@ -88,6 +89,8 @@ export const FRAME_LIMITS = {
 	/** What a frame may send: one message in UTF-8 bytes, and how many in any second. */
 	messageBytes: 64 * 1024,
 	perSecond: 20,
+	/** So many may come at once: those of some seconds in which the page did not get to read them. */
+	burst: 100,
 	/** What the page may send: the answers of six queries are far larger than a frame's words. */
 	dataBytes: 2 * 1024 * 1024,
 	keepBytes: 4 * 1024,
@@ -122,7 +125,14 @@ function keysAre(value: Shape, keys: readonly string[]): boolean {
 		keys.every((key) => key.endsWith("?") || Object.hasOwn(value, key))
 	);
 }
-const HAND_ACTS: readonly HandAct[] = ["down", "late", "up", "key"];
+const HAND_ACTS: readonly HandAct[] = [
+	"down",
+	"late",
+	"up",
+	"key",
+	"click",
+	"tab",
+];
 const isHand = (value: unknown): value is string =>
 	typeof value === "string" && /^[0-9a-f-]{36}$/.test(value);
 const isCount = (value: unknown): value is number =>

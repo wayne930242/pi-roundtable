@@ -182,22 +182,64 @@ test("a message no part sends, one too large and one that is no text end the par
 	expect(page.seen.ends).toEqual(["message"]);
 });
 
-test("more than twenty messages in a second end the part", async () => {
+const { perSecond, burst } = FRAME_LIMITS;
+/** Each height another one than before: the page hears of none twice. */
+const heights = (count: number) =>
+	Array.from({ length: count }, (_, n) => ({ t: "height", px: 100 + (n % 2) }));
+
+test("what an honest part sends is no flood: a page that stalled, and quick taps", async () => {
+	const stalled = await setup();
+	// Twelve seconds of a part that keeps its words and grows, read all at once.
+	await stalled.open().send(...heights(12 * 8));
+	expect(stalled.seen.ends).toEqual([]);
+
+	const tapped = await setup();
+	const frame = tapped.open();
+	tapped.part.visible(false);
+	for (let n = 0; n < 100; n += 1) {
+		await frame.press();
+		await frame.send(
+			{ t: "keep", text: `n${n}` },
+			{ t: "height", px: 100 + n },
+		);
+		tapped.clock.pass(100);
+	}
+	expect(tapped.seen.ends).toEqual([]);
+	expect(tapped.seen.kept).toHaveLength(100);
+});
+
+test("a flood ends the part, all at once or drop by drop", async () => {
 	const page = await setup();
 	const frame = page.open();
-	// Each another one than before: the page hears of no height twice.
-	const heights = Array.from({ length: FRAME_LIMITS.perSecond }, (_, n) => ({
-		t: "height",
-		px: 100 + (n % 2),
-	}));
-	await frame.send(...heights);
+	await frame.send(...heights(burst));
 	expect(page.seen.ends).toEqual([]);
-	page.clock.pass(1_000);
-	await frame.send(...heights);
-	expect(page.seen.ends).toEqual([]);
-	await frame.send({ t: "height", px: 100 });
+	await frame.send(...heights(1));
 	expect(page.seen.ends).toEqual(["flood"]);
-	expect(page.seen.heights).toHaveLength(2 * FRAME_LIMITS.perSecond);
+	expect(page.seen.heights).toHaveLength(burst);
+
+	const steady = await setup();
+	const drops = steady.open();
+	steady.part.visible(false);
+	let seconds = 0;
+	while (steady.seen.ends.length === 0 && seconds < 60) {
+		await drops.send(...heights(perSecond * 2));
+		steady.clock.pass(1_000);
+		seconds += 1;
+	}
+	expect(steady.seen.ends).toEqual(["flood"]);
+	expect(seconds).toBeLessThanOrEqual(burst / perSecond + 1);
+});
+
+test("an `<iframe>` without its two attributes, or with another word in them, hosts nothing", async () => {
+	const right = { sandbox: "allow-scripts", referrerpolicy: "no-referrer" };
+	for (const [wrong, name] of [
+		[{ ...right, sandbox: "allow-scripts allow-same-origin" }, "sandbox"],
+		[{ ...right, sandbox: "" }, "sandbox"],
+		[{ referrerpolicy: "no-referrer" }, "sandbox"],
+		[{ sandbox: "allow-scripts" }, "referrerpolicy"],
+		[{ ...right, referrerpolicy: "origin" }, "referrerpolicy"],
+	] as const)
+		await expect(hostSetup({ attributes: wrong })).rejects.toThrow(name);
 });
 
 test("new data and a new look go out while it lives; too much data ends it", async () => {

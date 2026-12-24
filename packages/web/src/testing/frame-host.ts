@@ -141,9 +141,16 @@ interface Told {
 export interface HostSetup {
 	write?: (write: FrameWrite) => Promise<WriteAnswer>;
 	confirm?: (change: FrameChange) => Promise<boolean>;
+	/** What the `<iframe>` carries. */
+	attributes?: Record<string, string>;
 }
+const ATTRIBUTES = { sandbox: "allow-scripts", referrerpolicy: "no-referrer" };
 /** One hosted part between a made-up frame and a made-up page. */
-export async function hostSetup({ write, confirm }: HostSetup = {}) {
+export async function hostSetup({
+	write,
+	confirm,
+	attributes = ATTRIBUTES,
+}: HostSetup = {}) {
 	const clock = handClock();
 	const loads = new Set<() => void>();
 	const listeners = new Map<string, Set<(event: never) => void>>();
@@ -181,6 +188,7 @@ export async function hostSetup({ write, confirm }: HostSetup = {}) {
 	const frame = {
 		contentWindow,
 		tagName: "IFRAME",
+		getAttribute: (name: string) => attributes[name] ?? null,
 		getBoundingClientRect: () => ({ top: state.top }),
 		addEventListener: (_type: "load", listener: () => void) =>
 			loads.add(listener),

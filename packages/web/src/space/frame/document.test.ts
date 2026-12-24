@@ -94,6 +94,14 @@ test("a tag, handler or address the frame would refuse is told before it is serv
 	]);
 	for (const tag of ["a", "area", "model"]) expect(REFUSED_TAGS).toContain(tag);
 	expect(faultsOf({ html: '<p onClick="a()">' })).toEqual(["html handler"]);
+	// The sandbox stops a form before its `submit` event, so the listener anybody writes never runs.
+	expect(checkCode(code({ html: "<form><button>x</button></form>" }))).toEqual([
+		{
+			code: "refused_tag",
+			where: "html",
+			say: 'A <form> never submits in a part, and no "submit" event comes. Use a <div>, and listen for the click of a <button>.',
+		},
+	]);
 	expect(faultsOf({ html: '<img src="https://a.example/x.png">' })).toEqual([
 		"html address",
 	]);
