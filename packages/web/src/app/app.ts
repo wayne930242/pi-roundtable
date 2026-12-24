@@ -43,7 +43,7 @@ import { WebThreads } from "./threads.ts";
 import { Uploads } from "./uploads.ts";
 import { WorkSources } from "./work-sources.ts";
 
-export { pocketOptions } from "../pocket/routes.ts";
+export { ownOptions } from "../pocket/routes.ts";
 export { APP_MIGRATIONS } from "./migrations.ts";
 
 /** Changes closer together than this reach the sockets as one `changed` frame. */
@@ -245,7 +245,12 @@ export class OwnerApp {
 				sockets,
 			);
 		if (options.spaces && options.taskLedger)
-			this.spaces = new SpaceApi(options, options.spaces, sockets);
+			this.spaces = new SpaceApi(
+				options,
+				options.spaces,
+				options.taskLedger,
+				sockets,
+			);
 		const sources = { rooms, threads, access: hostApp.access, sockets };
 		this.#host = hostApp;
 		route = new SocketRoute({
@@ -444,6 +449,7 @@ export class OwnerApp {
 		this.#pending = undefined;
 		for (const unsubscribe of this.#unsubscribe.splice(0)) unsubscribe();
 		this.pocket?.stop();
+		this.spaces?.stop();
 		this.#host.stop();
 		this.#mounted.stop().catch(() => undefined);
 		this.#desk.stop();

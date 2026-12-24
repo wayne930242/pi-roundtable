@@ -2,15 +2,19 @@ import {
 	COMPLETIONS,
 	type Completions,
 	type PluginContext,
+	SCHEDULE_RUNS,
 	type TaskLedger,
 	TaskLedgerError,
 } from "pi-roundtable";
 import { HttpError } from "../app/api-http.ts";
+import type { OwnerAppOptions } from "../app/app-options.ts";
+import { ownerBook } from "../app/owner-task.ts";
 import type { Sockets } from "../app/sockets.ts";
 import { invalid, missing, revision } from "../app/task-http.ts";
 import { type HandoffHost, WorkHandoff } from "../app/work-handoff.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
 import { json } from "../http.ts";
+import type { ResolvedOptions } from "../options.ts";
 import { type PocketAccess, pocketAccess } from "./access.ts";
 import { ActStore } from "./acts.ts";
 import { besideAction, Cowriting } from "./cowrite.ts";
@@ -33,11 +37,21 @@ import { notebookTools } from "./tools.ts";
 import { TurnBook } from "./turn-book.ts";
 import type { PocketPage, PocketSettled } from "./types.ts";
 
-/** What the app needs of the host to serve the notebook; nothing where it is off. */
-export const pocketOptions = (
-	{ pocket }: { pocket?: true },
+/** What the app needs of the host to serve the notebook and the Spaces; nothing of one that is off. */
+export const ownOptions = (
+	{ pocket, spaces }: Pick<ResolvedOptions, "pocket" | "spaces">,
 	services: PluginContext["services"],
-) => (pocket ? { pocket, completions: services.get(COMPLETIONS) } : {});
+): Pick<
+	OwnerAppOptions,
+	"pocket" | "completions" | "spaces" | "scheduleRuns"
+> => {
+	const runs = spaces && services.find(SCHEDULE_RUNS);
+	return {
+		...(pocket && { pocket, completions: services.get(COMPLETIONS) }),
+		...(spaces && { spaces }),
+		...(runs && { scheduleRuns: runs }),
+	};
+};
 
 const unavailable = () => new HttpError(500, "The notebook is unavailable.");
 
@@ -146,20 +160,8 @@ export class PocketApi {
 		admission: Authenticated,
 		access: PocketAccess,
 	) {
-		const {
-			actor,
-			visitor: { speakerId, principal, tier },
-		} = admission;
 		// `pocketAccess` let nobody but the owner through.
-		const book = this.ledger.forOwner({
-			id: speakerId,
-			principalId: access.scope.owner,
-			name: principal.displayName,
-			tier,
-			...(actor && {
-				identity: { provider: actor.provider, subject: actor.subject },
-			}),
-		});
+		const book = ownerBook(this.ledger, admission);
 		const store = new PocketStore(
 			this.app.host.database,
 			access.scope,

@@ -3,6 +3,7 @@ import type { OwnerAppOptions } from "../app/app-options.ts";
 import { missing } from "../app/task-http.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
 import { personAccess } from "../pocket/access.ts";
+import type { Check } from "../pocket/store.ts";
 import type { Cloth } from "./api-types.ts";
 import { isUuid } from "./input.ts";
 
@@ -28,35 +29,17 @@ interface Row extends Omit<OpenSpace, "right" | "rev"> {
 const columns = (sql: SQL | TransactionSQL) =>
 	sql`id::text, owner_id AS owner, name, cloth, cur, rev::text, archived_at AS "archivedAt"`;
 
-/**
- * One login's way to the Spaces it may see. Every request asks anew, and a write asks inside its
- * transaction, with the Space's row locked: what was taken away since stops it there.
- */
-export function spaceAccess(
-	host: OwnerAppOptions,
-	admission: Authenticated,
-	request?: Request,
-) {
-	const { tier } = admission.visitor;
-	// A person whose tier changed asks as someone else.
-	const person = personAccess(
-		host,
-		admission,
-		request,
-		(visitor) => visitor.tier === tier,
-	);
-	const { team, owner: me } = person.scope;
-	const opened = (row: Row): OpenSpace => ({
-		...row,
-		rev: Number(row.rev),
-		right: "owner",
-	});
-	const none = tier !== "owner";
+const opened = (row: Row): OpenSpace => ({
+	...row,
+	rev: Number(row.rev),
+	right: "owner",
+});
+
+/** The Spaces of one person, whoever comes for them; with `none`, of someone who has no right to any. */
+export function spacesOf(team: string, me: string, none = false) {
 	return {
-		...person,
 		team,
 		me,
-		name: admission.visitor.principal.displayName,
 		/** Those on the shelf, or the archived ones. */
 		async all(
 			sql: SQL | TransactionSQL,
@@ -88,5 +71,32 @@ export function spaceAccess(
 		if (!row) throw missing();
 		return opened(row);
 	}
+}
+/** The Spaces, and what must still hold when a change of one is kept: `check` throws to undo it. */
+export type SpaceReach = ReturnType<typeof spacesOf> & { check: Check };
+
+/**
+ * One login's way to the Spaces it may see. Every request asks anew, and a write asks inside its
+ * transaction, with the Space's row locked: what was taken away since stops it there.
+ */
+export function spaceAccess(
+	host: OwnerAppOptions,
+	admission: Authenticated,
+	request?: Request,
+) {
+	const { tier } = admission.visitor;
+	// A person whose tier changed asks as someone else.
+	const person = personAccess(
+		host,
+		admission,
+		request,
+		(visitor) => visitor.tier === tier,
+	);
+	const { team, owner } = person.scope;
+	return {
+		...person,
+		...spacesOf(team, owner, tier !== "owner"),
+		name: admission.visitor.principal.displayName,
+	};
 }
 export type SpaceAccess = ReturnType<typeof spaceAccess>;

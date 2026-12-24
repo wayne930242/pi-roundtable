@@ -1,4 +1,5 @@
 import { bodyOf, HttpError, MAX_BODY_BYTES } from "../app/api-http.ts";
+import type { ScheduleAct, SpacePress } from "./api-types.ts";
 import { badRequest, SpaceError } from "./refusal.ts";
 import type { Id } from "./types.ts";
 import type { Given } from "./values.ts";
@@ -21,15 +22,17 @@ const UUID =
 export const isUuid = (value: unknown): value is string =>
 	typeof value === "string" && UUID.test(value);
 
-/** The body as an object with these keys and no others. */
-async function read(request: Request, ...keys: string[]) {
-	let body: Record<string, unknown>;
+async function bodyIn(request: Request): Promise<Record<string, unknown>> {
 	try {
-		body = await bodyOf(request, MAX_BODY_BYTES);
+		return await bodyOf(request, MAX_BODY_BYTES);
 	} catch (error) {
 		if (!(error instanceof HttpError)) throw error;
 		throw error.status === 413 ? new SpaceError("too_long") : badRequest();
 	}
+}
+/** The body as an object with these keys and no others. */
+async function read(request: Request, ...keys: string[]) {
+	const body = await bodyIn(request);
 	if (Object.keys(body).some((key) => !keys.includes(key))) throw badRequest();
 	return body;
 }
@@ -65,8 +68,11 @@ function valsOf(value: unknown): Given {
 	return value as Given;
 }
 
-export async function addInput(request: Request): Promise<RecordAct> {
-	const body = await read(request, "requestId", "kind", "at", "vals");
+export const addInput = async (request: Request): Promise<RecordAct> =>
+	addOf(await read(request, "requestId", "kind", "at", "vals"));
+
+/** A new record, as a page or a knight's tool sends it. */
+export function addOf(body: Readonly<Record<string, unknown>>): RecordAct {
 	if (typeof body.kind !== "string") throw badRequest();
 	return {
 		do: "add",
@@ -106,6 +112,26 @@ export async function touchInput(
 		requestId: requestId(body.requestId),
 		record,
 		version: versionOf(body.version),
+	};
+}
+
+const ACTS: readonly unknown[] = [
+	"pause",
+	"resume",
+	"run",
+] satisfies ScheduleAct[];
+const isAct = (value: unknown): value is ScheduleAct => ACTS.includes(value);
+
+/** A press as far as the page has a say in it: whatever else it sends is not even looked at. */
+export async function pressInput(request: Request): Promise<SpacePress> {
+	const { requestId: id, version, el, act } = await bodyIn(request);
+	if (typeof el !== "string" || (act !== undefined && !isAct(act)))
+		throw badRequest();
+	return {
+		requestId: requestId(id),
+		version: versionOf(version),
+		el,
+		...(act !== undefined && { act }),
 	};
 }
 

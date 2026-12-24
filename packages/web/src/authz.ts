@@ -212,6 +212,7 @@ const SPACE_RULES = [
 	row(["GET"], "api/spaces", "O", true),
 	row(["GET"], "api/spaces/:id", "O", true),
 	row(["GET"], "api/spaces/:id/data", "O", true),
+	row(["POST"], "api/spaces/:id/press", "O", true),
 	row(["POST"], "api/spaces/:id/records", "O", true),
 	row(["PATCH", "DELETE"], "api/spaces/:id/records/:record", "O", true),
 	row(["POST"], "api/spaces/:id/records/:record/restore", "O", true),

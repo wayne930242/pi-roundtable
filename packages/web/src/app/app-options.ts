@@ -8,6 +8,7 @@ import type {
 	EventSink,
 	IdentityService,
 	Logger,
+	ScheduleRuns,
 	ScheduleStore,
 	TaskLedger,
 } from "pi-roundtable";
@@ -115,6 +116,8 @@ export interface OwnerAppOptions {
 	identity: IdentityService;
 	/** Present when the schedules pane is served. */
 	schedules?: ScheduleStore;
+	/** Runs a schedule once now; present with `spaces`, where the host can. */
+	scheduleRuns?: ScheduleRuns;
 	/** The coordinator entry and the managed connectors pane are both enabled. */
 	connectorCards?: Pick<ConnectorAddRequestStore, "pending">;
 	/** Only when the coordinator entry and the task ledger are both enabled. */

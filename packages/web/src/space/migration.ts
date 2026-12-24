@@ -101,3 +101,25 @@ export const spacesMigration: Migration = {
 		)`;
 	},
 };
+
+/** What the host asked elsewhere for an owner's Spaces: its sources, and runs of his schedules. */
+export const spaceActsMigration: Migration = {
+	name: "web-space-acts",
+	async up(sql) {
+		// It is being asked while `until` is to come; an ask that was never answered has no `answered_at` after it.
+		await sql`CREATE TABLE IF NOT EXISTS web_space_sources (
+			team_id text NOT NULL, owner_id text NOT NULL, source text NOT NULL,
+			lease uuid, until timestamptz, -- whoever asks it now, and how long that may take
+			asked_at timestamptz NOT NULL,
+			answered_at timestamptz,
+			through date, series text[], -- the last day it was asked for when it answered, and of which series
+			PRIMARY KEY (team_id, owner_id, source)
+		)`;
+		// The last run of a schedule that was asked for in a Space.
+		await sql`CREATE TABLE IF NOT EXISTS web_space_asked_runs (
+			team_id text NOT NULL, owner_id text NOT NULL, schedule_id bigint NOT NULL,
+			request_id uuid NOT NULL,
+			PRIMARY KEY (team_id, owner_id, schedule_id)
+		)`;
+	},
+};

@@ -16,7 +16,7 @@ import {
 } from "pi-roundtable";
 import { DISCORD } from "pi-roundtable/discord";
 import { APPROVAL_PROTOCOL, type PaneName } from "./api-types.ts";
-import { APP_MIGRATIONS, OwnerApp, pocketOptions } from "./app/app.ts";
+import { APP_MIGRATIONS, OwnerApp, ownOptions } from "./app/app.ts";
 import { sourceOptions } from "./app/archived-history.ts";
 import { APP_PROTOCOL } from "./app/protocol.ts";
 import { UPLOAD_FRAMING_BYTES } from "./app/uploads.ts";
@@ -132,8 +132,8 @@ async function build(
 	created: (app: OwnerApp | undefined) => void,
 ) {
 	const { services, queue, logger, env } = context;
-	const { presentation, legacyNavigation, spaces } = settings;
-	const pocket = pocketOptions(settings, services);
+	const { presentation, legacyNavigation } = settings;
+	const own = ownOptions(settings, services);
 	// What the other plugins register their rooms, pages and steps in: sealed when the web service starts.
 	const webApp = new WebAppRegistry(settings.surface);
 	services.provide(WEB_APP, webApp);
@@ -247,7 +247,7 @@ async function build(
 		panes,
 		tierPanes,
 		...(access ? { access } : {}),
-		...(taskLedger && { taskGate: gate, legacyNavigation, ...pocket, spaces }),
+		...(taskLedger && { taskGate: gate, legacyNavigation, ...own }),
 		hosted,
 		sessionsDir: settings.sessionsDir,
 		...(team ? { team } : {}),
@@ -404,7 +404,7 @@ async function build(
 					...(workspace ? { workspace } : {}),
 					modes: services.get(MODES),
 					identity,
-					...(taskLedger && { taskLedger, ...pocket, spaces }),
+					...(taskLedger && { taskLedger, ...own }),
 					...(schedules && { schedules: services.get(SCHEDULES) }),
 					conversations: context.conversations,
 					changed,

@@ -1,13 +1,13 @@
-import { createHash } from "node:crypto";
 import type { SQL, TransactionSQL } from "bun";
 import { missing } from "../app/task-http.ts";
-import type { OpenSpace, SpaceAccess } from "./access.ts";
+import type { OpenSpace, SpaceReach } from "./access.ts";
 import { type NumberWords, rowOf } from "./answers.ts";
 import type { RecordSaved, SpaceRecord } from "./api-types.ts";
 import { whenOf } from "./clock.ts";
 import type { Definitions } from "./definitions.ts";
 import type { RecordAct } from "./input.ts";
 import { LIMITS } from "./limits.ts";
+import { keepReceipt, markOf, receiptOf } from "./receipts.ts";
 import { SpaceError } from "./refusal.ts";
 import type { Kind, SpaceDef, Vals } from "./types.ts";
 import { type Given, valuesOf } from "./values.ts";
@@ -28,22 +28,24 @@ export interface Telling {
 	words: NumberWords;
 }
 
-/** A mark of what a request asked, so that its id cannot stand for another one. */
+/** Whose name stands on a new record: a person's, or a knight's. */
+export interface Writer {
+	id: string;
+	name: string;
+	via: "page" | "knight";
+}
+
 const askedOf = (space: string, act: RecordAct): string =>
-	createHash("sha256")
-		.update(
-			JSON.stringify([
-				space,
-				act.do,
-				"kind" in act ? act.kind : act.record,
-				"version" in act ? act.version : null,
-				"at" in act ? (act.at ?? null) : null,
-				"vals" in act
-					? Object.entries(act.vals).toSorted(([a], [b]) => (a < b ? -1 : 1))
-					: null,
-			]),
-		)
-		.digest("hex");
+	markOf([
+		space,
+		act.do,
+		"kind" in act ? act.kind : act.record,
+		"version" in act ? act.version : null,
+		"at" in act ? (act.at ?? null) : null,
+		"vals" in act
+			? Object.entries(act.vals).toSorted(([a], [b]) => (a < b ? -1 : 1))
+			: null,
+	]);
 
 /**
  * The only writer of records. A write locks the Space, asks the right again, does what was asked,
@@ -52,7 +54,8 @@ const askedOf = (space: string, act: RecordAct): string =>
 export class RecordStore {
 	constructor(
 		private readonly sql: SQL,
-		private readonly access: SpaceAccess,
+		private readonly access: SpaceReach,
+		private readonly writer: Writer,
 		private readonly definitions: Definitions,
 		private readonly telling: Telling,
 	) {}
@@ -64,41 +67,15 @@ export class RecordStore {
 	): Promise<{ saved: RecordSaved; again: boolean }> {
 		return this.sql.begin(async (tx) => {
 			const space = await this.access.lock(tx, id);
-			const asked = askedOf(id, act);
-			const before = await this.#receipt(tx, act.requestId, asked);
-			if (!before) {
-				const saved = await this.#act(tx, space, act);
-				await this.#record(tx, act.requestId, asked, saved);
-				await this.access.check(tx);
-				return { saved, again: false };
-			}
+			const asked = { requestId: act.requestId, mark: askedOf(id, act) };
+			const before = await receiptOf<RecordSaved>(tx, this.access, asked);
+			const saved = before ?? (await this.#act(tx, space, act));
+			// Another Space took the id in the meantime: this one's change goes with the transaction.
+			if (!before && !(await keepReceipt(tx, this.access, asked, saved)))
+				throw new SpaceError("reused");
 			await this.access.check(tx);
-			return { saved: before, again: true };
+			return { saved, again: before !== undefined };
 		});
-	}
-
-	async #receipt(tx: TransactionSQL, requestId: string, asked: string) {
-		const { team, me } = this.access;
-		const [row]: { asked: string; result: RecordSaved }[] =
-			await tx`SELECT asked, result FROM web_space_receipts
-			WHERE team_id = ${team} AND person_id = ${me} AND request_id = ${requestId}`;
-		if (row && row.asked !== asked) throw new SpaceError("reused");
-		return row?.result;
-	}
-
-	async #record(
-		tx: TransactionSQL,
-		requestId: string,
-		asked: string,
-		saved: RecordSaved,
-	) {
-		const { team, me } = this.access;
-		const rows =
-			await tx`INSERT INTO web_space_receipts (team_id, person_id, request_id, asked, result)
-			VALUES (${team}, ${me}, ${requestId}, ${asked}, ${JSON.stringify(saved)}::text::jsonb)
-			ON CONFLICT DO NOTHING RETURNING 1`;
-		// Another Space took the id in the meantime: this one's change goes with the transaction.
-		if (!rows.length) throw new SpaceError("reused");
 	}
 
 	async #act(
@@ -106,7 +83,12 @@ export class RecordStore {
 		space: OpenSpace,
 		act: RecordAct,
 	): Promise<RecordSaved> {
-		if (act.do !== "add" && space.right !== "owner") throw missing();
+		// A knight adds, and changes nothing that is there.
+		if (
+			act.do !== "add" &&
+			(space.right !== "owner" || this.writer.via === "knight")
+		)
+			throw missing();
 		if (space.archivedAt) throw new SpaceError("archived");
 		const { def } = await this.definitions.live(tx, space);
 		const row =
@@ -128,7 +110,8 @@ export class RecordStore {
 		def: SpaceDef,
 		act: Extract<RecordAct, { do: "add" }>,
 	): Promise<Stored> {
-		const { team, me, name } = this.access;
+		const { team } = this.access;
+		const { id: by, name, via } = this.writer;
 		const vals = fitting(kindOf(def, act.kind), act.vals);
 		const [{ n }]: [{ n: number }] =
 			await tx`SELECT count(*)::int AS n FROM web_space_records
@@ -138,7 +121,7 @@ export class RecordStore {
 			(team_id, owner_id, space_id, id, kind, at, vals, by_id, by_name, via)
 			VALUES (${team}, ${owner}, ${id}, ${crypto.randomUUID()}, ${act.kind},
 				${act.at ? tx`${act.at}::text::timestamptz` : tx`date_trunc('milliseconds', clock_timestamp())`},
-				${JSON.stringify(vals)}::text::jsonb, ${me}, ${name}, 'page')
+				${JSON.stringify(vals)}::text::jsonb, ${by}, ${name}, ${via})
 			RETURNING ${stored(tx)}`;
 		if (!row) throw missing();
 		return row;

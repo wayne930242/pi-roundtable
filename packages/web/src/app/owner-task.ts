@@ -1,5 +1,5 @@
 import type { TransactionSQL } from "bun";
-import { TaskLedgerError } from "pi-roundtable";
+import { type TaskLedger, TaskLedgerError } from "pi-roundtable";
 import type { Authenticated } from "../auth/authenticator.ts";
 import { json } from "../http.ts";
 import { HttpError } from "./api-http.ts";
@@ -52,6 +52,22 @@ export function ownerTask(
 		return json(result);
 	};
 	return { drafts, deliver, guard: { taskId, recheck, veto, checkSession } };
+}
+
+/** The tasks of the owner who signed in, for the very login he came with. */
+export function ownerBook(
+	ledger: TaskLedger,
+	{ actor, visitor: { speakerId, principal, tier } }: Authenticated,
+) {
+	return ledger.forOwner({
+		id: speakerId,
+		principalId: principal.id,
+		name: principal.displayName,
+		tier,
+		...(actor && {
+			identity: { provider: actor.provider, subject: actor.subject },
+		}),
+	});
 }
 
 /** Serialize a cross-host logout with the ledger operation after the task lock. */

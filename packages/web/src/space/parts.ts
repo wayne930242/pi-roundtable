@@ -1,3 +1,4 @@
+import { sourceOf } from "./rules/queries.ts";
 import type { El, Id, Page, PartProps, PartType, SpaceDef } from "./types.ts";
 
 /** An element of one part, with the props its catalog entry gives it. A checked definition is meant. */
@@ -31,6 +32,20 @@ export const partsOf = <T extends PartType>(
 	{ pages }: Pick<SpaceDef, "pages">,
 	type: T,
 ): Placed<T>[] => pages.flatMap(placed).filter(isPart(type));
+
+/** The host's sources a Space shows numbers of, or asks again on a press. */
+export const sourcesOf = (def: SpaceDef): Set<Id> =>
+	new Set([
+		...Object.values(def.queries).flatMap(({ from, onDays }) =>
+			[from, onDays?.from ?? ""].flatMap(
+				(from) => sourceOf(from)?.source ?? [],
+			),
+		),
+		...partsOf(def, "Numbers").flatMap(({ props }) => props.refresh ?? []),
+		...partsOf(def, "Button").flatMap(({ on }) =>
+			on?.press?.do === "refresh" ? on.press.source : [],
+		),
+	]);
 
 /** Whether a chart of the Space offers this query over so many days. */
 export const offersDays = (def: SpaceDef, query: Id, days: number): boolean =>
