@@ -2,12 +2,13 @@ import type {
 	ComponentRegistry,
 	ComponentRenderProps,
 } from "@json-render/react";
-import type { ComponentType, JSX, ReactNode } from "react";
+import { type ComponentType, type JSX, type ReactNode, useRef } from "react";
 import type { Id, PartProps, PartType } from "../../../src/space/types.ts";
 import { translate as t } from "../../lib/messages.ts";
 import { ButtonPart } from "./button.tsx";
 import { ChartPart } from "./chart.tsx";
 import { EntryPart } from "./entry.tsx";
+import { KeptFocus } from "./kept-focus.tsx";
 import { ListPart } from "./list.tsx";
 import { NumbersPart } from "./numbers.tsx";
 import { PartBoundary } from "./part-boundary.tsx";
@@ -21,6 +22,13 @@ export type PartView<T extends PartType> = PartProps[T] & {
 	press(): void;
 };
 
+/** Parts whose controls the server carries out. */
+const PRESSED: ReadonlySet<PartType> = new Set([
+	"Button",
+	"Numbers",
+	"Schedule",
+]);
+
 /** Puts a part in its frame: what breaks inside it stays inside it. `panel`: it stands on a surface of its own. */
 function framed<T extends PartType>(
 	type: T,
@@ -31,12 +39,14 @@ function framed<T extends PartType>(
 		element: { props },
 		emit,
 	}: ComponentRenderProps<PartProps[T] & { el: Id }>) {
+		const frame = useRef<HTMLElement>(null);
 		const view = {
 			...props,
 			press: () => emit("press"),
 		} as JSX.IntrinsicAttributes & PartView<T>;
 		return (
 			<section
+				ref={frame}
 				className="space-part"
 				data-el={props.el}
 				data-part={type}
@@ -45,6 +55,7 @@ function framed<T extends PartType>(
 				<PartBoundary>
 					<Draw {...view} />
 				</PartBoundary>
+				{PRESSED.has(type) ? <KeptFocus part={frame} /> : null}
 			</section>
 		);
 	};
