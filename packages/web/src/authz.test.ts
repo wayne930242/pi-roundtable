@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Tier } from "pi-roundtable";
-import { decide, ROUTES, type Subject } from "./authz.ts";
+import { decide, mayBeFramed, ROUTES, type Subject } from "./authz.ts";
 
 type Outcome = "allow" | 403 | 404 | "gate";
 
@@ -250,6 +250,20 @@ describe("the authorization table", () => {
 					got: outcome(method, path, { ...subject, spaces: true }),
 				}).toEqual({ path, who, got: HIDDEN[who] as Outcome });
 			}
+	});
+
+	test("a frame may ask for a file of the workspace and for what a Space frames, and for nothing else", () => {
+		for (const path of [
+			"api/workspace/agents/raw",
+			"api/spaces/x/frame/y",
+			"api/spaces/frame-test/x/guarded",
+			"api/spaces/frame-test/x/guarded/arrived",
+		])
+			expect([path, mayBeFramed(path)]).toEqual([path, true]);
+		for (const { path } of ROUTES)
+			expect([path, mayBeFramed(path)]).toEqual([path, false]);
+		for (const path of ["", "index.html", "api/spaces/x", "api/%E0%A4%A"])
+			expect([path, mayBeFramed(path)]).toEqual([path, false]);
 	});
 
 	test("a path that does not decode is not routed", () => {

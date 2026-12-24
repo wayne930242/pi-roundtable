@@ -212,6 +212,38 @@ describe("ConsoleServer", () => {
 		expect((await get(server, "/console/index.html")).status).toBe(200);
 	});
 
+	test("a frame gets nothing from here but what is meant for one", async () => {
+		const { server, apiPaths } = setup();
+		const framed = async (path: string, dest: string) =>
+			(await get(server, path, { headers: { "sec-fetch-dest": dest } })).status;
+		for (const dest of ["iframe", "frame", "embed", "object"])
+			for (const path of [
+				"/console",
+				"/console/",
+				"/console/nowhere?words",
+				"/console/chunk-abc.js",
+				"/console/api/config",
+				"/console/api/workspace/agents/file",
+				"/console/api/workspace/a/b/raw",
+				"/console/api/spaces/x/frame",
+				"/console/api/spaces/x/data",
+				"/console/api/%E0%A4%A",
+			])
+				expect([dest, path, await framed(path, dest)]).toEqual([
+					dest,
+					path,
+					404,
+				]);
+		expect(apiPaths).toEqual([]);
+		// The files pane shows a PDF in a frame; `x/frame/y` is a custom part's own document.
+		expect(await framed("/console/api/workspace/agents/raw", "iframe")).toBe(
+			200,
+		);
+		expect(apiPaths).toEqual(["workspace/agents/raw"]);
+		for (const dest of ["document", "empty", "image", "script"])
+			expect(await framed("/console/", dest)).toBe(200);
+	});
+
 	test("a request that changes data must come from the console's own origin", async () => {
 		const { server, apiPaths } = setup();
 		const write = (origin: string | undefined, method = "POST") =>
