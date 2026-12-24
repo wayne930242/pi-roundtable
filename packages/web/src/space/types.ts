@@ -1,0 +1,359 @@
+/**
+ * What a Space is made of. This file and `limits.ts` import nothing, so the server, the page and
+ * the frame of a custom part share them freely. `definition.ts` decides which values are valid.
+ */
+
+/** `^[a-z][a-z0-9_]{0,31}$`, except the names in `RESERVED_IDS`. */
+export type Id = string;
+export type Literal = string | number | boolean;
+
+export interface SpaceDef {
+	v: 1;
+	kinds: Kind[];
+	queries: Record<Id, Query>;
+	pages: Page[];
+}
+
+/** A type of record. */
+export interface Kind {
+	id: Id;
+	name: string;
+	fields: Field[];
+	/** How one record reads, such as `{systolic}/{diastolic}`; field ids only. */
+	show: string;
+	/** Marks the records of which any condition holds. */
+	flag?: { label: string; any: Cond[] };
+	/** Its records are kept and no longer seen. */
+	retired?: true;
+}
+
+export type FieldType = "number" | "text" | "choice" | "check";
+/** `minutes` shows a number of minutes as hours and minutes. */
+export type NumberLook = "plain" | "minutes";
+
+export interface Field {
+	id: Id;
+	name: string;
+	type: FieldType;
+	/** `unit`, `as`, `min`, `max` and `step` belong to a number, `choices` to a choice. */
+	unit?: string;
+	as?: NumberLook;
+	min?: number;
+	max?: number;
+	step?: number;
+	choices?: string[];
+	optional?: true;
+	retired?: true;
+}
+
+export type CondOp = "eq" | "ne" | "gt" | "gte" | "lt" | "lte";
+/** `f` is a field; the one field of a source's series is `value`. Order is for numbers alone. */
+export interface Cond {
+	f: Id;
+	op: CondOp;
+	v: Literal;
+}
+
+export type SourceRef = `source:${string}.${string}`;
+export type QueryPick =
+	| "rows"
+	| "last"
+	| "count"
+	| "sum"
+	| "avg"
+	| "min"
+	| "max";
+
+export interface Query {
+	/** What its answer is called on the page, such as 「這個月平均」. Without it: the name of its series, field or kind. */
+	name?: string;
+	from: Id | SourceRef;
+	all?: Cond[];
+	any?: Cond[];
+	/** Counts only the days on which the other one holds. */
+	onDays?: { from: Id | SourceRef; all: Cond[] };
+	/** Counted back from today in the host's zone. */
+	days?: number;
+	pick: QueryPick;
+	/** The number read: required for `sum`, `avg`, `min` and `max`; for `rows` and `last` the first number of the kind unless named. */
+	of?: Id;
+	/** `order` and `limit` are for `rows`; the newest come first unless told. */
+	order?: "new" | "old";
+	limit?: number;
+}
+
+export interface Page {
+	id: Id;
+	name: string;
+	/** Beside each other on a wide screen, `side` below `main` on a phone. */
+	main: Id[];
+	side: Id[];
+	/** An element's id is its own in the whole Space, not in the page alone: a press names nothing else. */
+	els: Record<Id, El>;
+}
+
+export interface El {
+	type: PartType;
+	/** `PartProps[type]`, where a prop that may be bound takes a `Bound` in place of its value. */
+	props: Record<string, unknown>;
+	children?: Id[];
+	visible?: VisibleWhen;
+	/** Draws the children once for each row. Not nested. */
+	repeat?: { query: Id };
+	on?: { press?: Press };
+}
+
+/**
+ * Where a value on the page is read:
+ * `/data/<query>/value|text|when`, `/ui/<name>`, and inside a `repeat` over that query
+ * `/data/<query>/row/value|text|when|<field>`.
+ */
+export type StatePath = `/${string}`;
+/** `$template` holds paths as `${/data/<query>/text}`. */
+export type Bound = { $state: StatePath } | { $template: string };
+
+/** One comparison. Besides the paths above, `/me/owner` is true for the owner and false for a person it is shared with. */
+export type VisibleWhen = { $state: StatePath } & (
+	| { eq: Literal }
+	| { ne: Literal }
+	| { gt: number }
+	| { gte: number }
+	| { lt: number }
+	| { lte: number }
+);
+
+export type Press =
+	| { do: "set"; at: UiPath; to: Literal }
+	| { do: "page"; page: Id }
+	| { do: "refresh"; source: Id }
+	| { do: "ask"; text: string }
+	| { do: "task"; agent: string; title: string; text: string; reads: Id[] };
+
+export type UiPath = `/ui/${string}`;
+export type Tone = "plain" | "good" | "warn" | "bad";
+
+/** The props of each part as its component gets them, with every bound value read. A bound value may be missing. */
+export interface PartProps {
+	Text: { title?: string; text?: string | null };
+	Numbers: { lead: Id; rest: Id[]; refresh?: Id };
+	/** `ranges` offers other day counts; the query's own `days` is one of them and is shown first. */
+	Chart: {
+		title?: string;
+		form: "bars" | "line" | "pair";
+		query: Id;
+		ranges?: number[];
+		goal?: number;
+		/** One line across, or for `pair` one for each of the two numbers. */
+		limit?: number[];
+	};
+	/** A column is `when`, `kind`, `text` or a field. More than one query gives a filter. */
+	Table: { title?: string; queries: Id[]; columns: string[] };
+	Entry: { title: string; kinds: Id[] };
+	/** `text` and `check` are fields of the query's kind; `add` offers a line for a new one. */
+	List: { title?: string; query: Id; text: Id; check: Id; add?: boolean };
+	Button: { about: string; label: string };
+	Schedule: { schedule: string };
+	Custom: {
+		title: string;
+		/** The sha256 of its code. */
+		code: string;
+		height: number;
+		reads: Id[];
+		adds?: Id[];
+		changes?: Id[];
+	};
+	Stack: { dir?: "down" | "across" };
+	Grid: { cols: 2 | 3 };
+	Section: { title: string };
+	/** The first child is shown under the first name, and so on. */
+	Tabs: { names: string[] };
+	Fold: { title: string; open?: boolean };
+	/** Draws a button with `label`; pressing it opens the children under `title`. */
+	Dialog: { label: string; title: string };
+	Divider: Record<never, never>;
+	Progress: { label?: string; value?: number | null; max?: number | null };
+	Badge: { text?: string | null; tone?: Tone };
+	Notice: { title?: string; text?: string | null; tone?: Tone };
+	/** The fields hold a filter or a view of the page, never a record. */
+	TextField: { label: string; at: UiPath; hint?: string };
+	NumberField: {
+		label: string;
+		at: UiPath;
+		min?: number;
+		max?: number;
+		step?: number;
+		unit?: string;
+	};
+	Choice: { label: string; at: UiPath; choices: string[] };
+	Toggle: { label: string; at: UiPath };
+}
+export type PartType = keyof PartProps;
+
+/** The typed values of one record. A missing one was never written. */
+export type Vals = Record<Id, Literal>;
+
+export interface QueryRow {
+	/** A record's id, or the day of a source's number. */
+	id: string;
+	/** Null for a source. */
+	kind: Id | null;
+	/** ISO time; for a source its day, `YYYY-MM-DD`. */
+	at: string;
+	/** `at` in words, in the host's zone. */
+	when: string;
+	/** The record as its kind's `show` writes it, or the number as it reads; no unit. */
+	text: string;
+	/** The number `Query.of` names. */
+	value: number | null;
+	vals: Vals;
+	/** The kind's flag holds. */
+	flag?: true;
+	/** Who wrote it, when that was not the owner. */
+	by?: string;
+	/** Null for a source, which nobody changes here. */
+	version: number | null;
+}
+
+/** What the state holds at `/data/<query>`. */
+export interface QueryAnswer {
+	name: string;
+	unit?: string;
+	as?: NumberLook;
+	/** Null when there is nothing to work out. */
+	value: number | null;
+	/** Ready to stand in a sentence, without the unit; 「—」 when there is nothing. */
+	text: string;
+	/** The time of the newest record it rests on. */
+	at: string | null;
+	/** `at` in words; empty without one. */
+	when: string;
+	/** Empty unless `pick` is `rows`. */
+	rows: QueryRow[];
+}
+
+/** The state a page is drawn from. Only `/ui` may be written by the page. */
+export interface SpaceState {
+	data: Record<Id, QueryAnswer>;
+	me: { owner: boolean };
+	ui: Record<Id, Literal>;
+}
+
+export interface SeriesInfo {
+	name: string;
+	unit?: string;
+	as?: NumberLook;
+}
+export interface SourceInfo {
+	name: string;
+	series: Record<Id, SeriesInfo>;
+}
+
+/** Daily numbers the host reads elsewhere, such as from a watch. */
+export interface SpaceSource extends SourceInfo {
+	id: Id;
+	/** One number a day. Read-only; called for the owner alone, never with a page's words. */
+	read(ask: {
+		ownerId: string;
+		series: Id[];
+		/** Days, `YYYY-MM-DD`, both included. */
+		from: string;
+		to: string;
+		signal: AbortSignal;
+	}): Promise<Record<Id, { day: string; value: number }[]>>;
+}
+
+export interface CheckOptions {
+	/** The host has an isolated browser to test custom parts in. Without one only parts already live pass. */
+	runner: boolean;
+	/** What the host has. A name outside a given list is a fault; without the list it is not looked up. */
+	sources?: Record<Id, SourceInfo>;
+	agents?: readonly string[];
+	schedules?: readonly string[];
+	/** Every older version, so that an id from one of them does not come back with another type. */
+	past?: readonly SpaceDef[];
+}
+
+export interface Fault {
+	code: FaultCode;
+	/** A JSON pointer into the definition, such as `/pages/0/els/bp/props/lead`. */
+	path: string;
+	/** One English sentence: what is wrong and what would be right. */
+	say: string;
+}
+export type Checked =
+	| { ok: true; def: SpaceDef }
+	| { ok: false; faults: Fault[] };
+
+/** Stable: the Builder's repairs and the tests go by them. */
+export type FaultCode =
+	// The value as a whole
+	| "not_a_definition"
+	| "too_large"
+	| "nested_too_deep"
+	| "bad_version"
+	// Any place
+	| "missing"
+	| "unknown_key"
+	| "wrong_type"
+	| "too_few"
+	| "too_many"
+	| "too_long"
+	| "empty"
+	| "bad_text"
+	| "out_of_range"
+	| "bad_id"
+	| "reserved_id"
+	| "duplicate"
+	// Kinds and queries
+	| "bad_show"
+	| "field_key"
+	| "bad_condition"
+	| "unknown_kind"
+	| "unknown_field"
+	| "unknown_source"
+	| "retired"
+	| "needs_number"
+	| "rows_only"
+	// Pages and parts
+	| "unknown_part"
+	| "unknown_page"
+	| "unknown_element"
+	| "unknown_query"
+	| "unknown_agent"
+	| "unknown_schedule"
+	| "unknown_path"
+	| "unknown_press"
+	| "wrong_query"
+	| "placed_twice"
+	| "not_placed"
+	| "cycle"
+	| "too_deep"
+	| "no_children"
+	| "no_press"
+	| "bad_repeat"
+	| "tab_count"
+	| "bad_chart"
+	| "bad_path"
+	| "path_type"
+	| "not_bindable"
+	| "read_only"
+	| "custom_off"
+	// What the renderer could do and a Space may not
+	| "loop"
+	| "address"
+	| "pattern"
+	| "style"
+	| "computed"
+	| "directive"
+	| "two_way"
+	| "unknown_expression"
+	// Old records under a new definition
+	| "kind_gone"
+	| "field_gone"
+	| "field_type"
+	| "field_required"
+	| "field_narrowed"
+	| "field_unit"
+	| "id_reused"
+	// The renderer refused what the check let through
+	| "render";
