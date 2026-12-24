@@ -1,4 +1,6 @@
-import type { Id, SpaceDef } from "../../src/space/types.ts";
+import { partsOf } from "../../src/space/parts.ts";
+import type { Id, SpaceDef, SpaceState } from "../../src/space/types.ts";
+import type { Correction } from "./correction.ts";
 import { liveFields, type Typed } from "./typed.ts";
 import type { Words } from "./words.ts";
 
@@ -71,3 +73,44 @@ export const leftIn = (
 				: [],
 		);
 	});
+
+/** The records a table of this version opens for him; none while that is not known. */
+export function reachable(
+	def: SpaceDef,
+	answers: SpaceState["data"],
+	may: boolean,
+): ReadonlySet<string> | undefined {
+	const queries = partsOf(def, "Table").flatMap(({ props }) => props.queries);
+	if (!may) return new Set();
+	if (queries.some((query) => !answers[query])) return undefined;
+	return new Set(
+		queries.flatMap((query) => answers[query]?.rows.map(({ id }) => id) ?? []),
+	);
+}
+
+/** What is left of a change of one record: all of it, or the words for fields its sheet has no more. */
+export function leftOf(
+	words: Correction,
+	reach: ReadonlySet<string> | undefined,
+	ask: () => void,
+): LeftWords[] {
+	const { id, typed, doubt } = words;
+	if (!reach || !words.held || words.shown || words.busy) return [];
+	if (!reach.has(id))
+		return [
+			{
+				key: id,
+				text: textOf(typed),
+				...(doubt && { ask }),
+				letGo: () => words.leave(),
+			},
+		];
+	const live = new Set(
+		words.kind && liveFields(words.kind).map(({ id }) => id),
+	);
+	return Object.entries(typed).flatMap(([field, value]) =>
+		typeof value === "string" && value.trim() && !doubt && !live.has(field)
+			? [{ key: `${id}/${field}`, text: value, letGo: () => words.drop(field) }]
+			: [],
+	);
+}

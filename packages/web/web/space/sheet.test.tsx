@@ -24,7 +24,7 @@ const device = () => JSON.stringify({ ...localStorage });
 const held = () => {
 	const [found] = server
 		.space()
-		.records.toSorted((a, b) => (a.at < b.at ? 1 : -1));
+		.records.toSorted((a, b) => b.at.localeCompare(a.at));
 	if (!found) throw new Error("no record");
 	return found;
 };

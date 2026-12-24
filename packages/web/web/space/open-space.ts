@@ -12,8 +12,9 @@ import { translate as t } from "../lib/messages.ts";
 import type { PocketServer } from "../lib/pocket-server.ts";
 import { signal } from "../lib/signal.ts";
 import { toast } from "../lib/toast.ts";
+import { Correction } from "./correction.ts";
 import type { Device } from "./device.ts";
-import { type LeftWords, leftIn } from "./left-words.ts";
+import { type LeftWords, leftIn, leftOf, reachable } from "./left-words.ts";
 import { PageStore } from "./page-store.ts";
 import { Ranges } from "./ranges.ts";
 import { refusalText } from "./wording.ts";
@@ -66,6 +67,7 @@ export class OpenSpace {
 	/** What he chose in a part that no filter of the page holds, such as a table's kind. */
 	readonly #choices = new Map<Id, string>();
 	readonly #words = new Map<Id, Words>();
+	readonly #corrections = new Map<string, Correction>();
 	readonly #ticks = new Map<
 		string,
 		{ on: boolean; version: number; busy: boolean }
@@ -223,39 +225,60 @@ export class OpenSpace {
 		}
 		return words;
 	}
+	/** What he does to one record. */
+	correction(record: string): Correction {
+		let words = this.#corrections.get(record);
+		if (!words) {
+			words = new Correction(this, record, `${this.id}/changes/${record}`);
+			this.#corrections.set(record, words);
+		}
+		return words;
+	}
 	/** Typed words that no field of this version can show. */
 	left(): LeftWords[] {
 		if (!this.view || this.state !== "ready") return [];
 		const { def, archivedAt } = this.view;
 		const may = this.owner && !archivedAt;
-		return this.#wordsHere().flatMap((words) =>
-			leftIn(
-				words,
-				def,
-				may,
-				() =>
-					void words
-						.askAgain()
-						.then(
-							(saved) =>
-								saved && this.added(saved, t("It was saved, and only once.")),
-						),
+		const reach = reachable(def, this.answers, may);
+		const { words, corrections } = this.#kept();
+		return [
+			...words.flatMap((one) =>
+				leftIn(one, def, may, () => void this.#askAgain(one)),
 			),
-		);
+			...corrections.flatMap((one) =>
+				leftOf(one, reach, () => void one.askAgain()),
+			),
+		];
+	}
+	async #askAgain(words: Words): Promise<void> {
+		const saved = await words.askAgain();
+		if (saved) this.added(saved, t("It was saved, and only once."));
 	}
 	/** All words of this Space: those typed since the page loaded, and those the device kept. */
-	#wordsHere(): Words[] {
-		const start = `${this.id}/words/`;
-		for (const name of this.device.names(start))
-			this.words(name.slice(start.length));
-		return [...this.#words.values()];
+	#kept() {
+		const named = (part: string) => {
+			const start = `${this.id}/${part}/`;
+			return this.device.names(start).map((name) => name.slice(start.length));
+		};
+		for (const el of named("words")) this.words(el);
+		for (const record of named("changes")) this.correction(record);
+		return {
+			words: [...this.#words.values()],
+			corrections: [...this.#corrections.values()],
+		};
 	}
 	/** Where something stands that is not saved, or not known to be; whether the device has room for it or not. */
 	held(): string[] {
-		return this.#wordsHere().flatMap((words) => (words.held ? words.el : []));
+		const { words, corrections } = this.#kept();
+		return [
+			...words.flatMap((one) => (one.held ? `words/${one.el}` : [])),
+			...corrections.flatMap((one) => (one.held ? `changes/${one.id}` : [])),
+		];
 	}
 	letAllGo(): void {
-		for (const words of this.#wordsHere()) words.clear();
+		const { words, corrections } = this.#kept();
+		for (const one of words) one.clear();
+		for (const one of corrections) one.leave();
 		this.#emit();
 	}
 	/** Something of it changed that its parts do not hear of by themselves. */
@@ -307,15 +330,24 @@ export class OpenSpace {
 	/** An act whose only place is its notice: what became of it, and the same again when nobody knows. */
 	async settle(ask: Ask, done: string): Promise<void> {
 		const outcome = await this.send(ask);
-		if (outcome.is === "saved") return this.#say(done);
+		if (outcome.is === "saved") return this.done(done);
 		if (outcome.is === "refused") return this.say(refusalText(outcome));
-		if (this.login.ended.aborted) return;
-		toast(
+		this.unsure(
 			t("Not sure whether that went through."),
+			() => void this.settle(ask, done),
+		);
+	}
+	/** Nobody knows what became of an act: a notice, with the way to ask for the same again. */
+	unsure(text: string, again: () => void): void {
+		toast(
+			text,
 			"danger",
-			{ label: t("Ask again"), run: () => void this.settle(ask, done) },
+			{ label: t("Ask again"), run: again },
 			this.login.ended,
 		);
+	}
+	done(text: string): void {
+		this.#say(text);
 	}
 	say(text: string): void {
 		toast(text, "danger", undefined, this.login.ended);

@@ -3,10 +3,11 @@ import { valueText } from "../../../src/space/answers.ts";
 import type { QueryRow } from "../../../src/space/types.ts";
 import { Segmented } from "../../components/segmented.tsx";
 import { translate as t } from "../../lib/messages.ts";
+import type { OwnRow } from "../correction.ts";
 import type { OpenSpace } from "../open-space.ts";
 import { useSpace } from "../space-context.ts";
 import { PartHead, time, unread, useShownRows } from "./bits.tsx";
-import { type OwnRow, RecordSheet } from "./record-sheet.tsx";
+import { RecordSheet } from "./record-sheet.tsx";
 import type { PartView } from "./registry.tsx";
 
 const kindOf = (space: OpenSpace, row: QueryRow) =>

@@ -79,8 +79,9 @@ export class SpacesBook {
 
 	/** In how many places words stand that are not saved, or not known to be. */
 	unsaved(): number {
-		return this.device.names("").filter((name) => name.includes("/words/"))
-			.length;
+		return this.device
+			.names("")
+			.filter((name) => /\/(words|changes)\//.test(name)).length;
 	}
 
 	/** The server told of a change of these. */

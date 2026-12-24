@@ -68,6 +68,7 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"Taken back": "收回了",
 	"Deleted {text}": "刪掉了 {text}",
 	"Put back": "放回來了",
+	"Put it back": "放回來",
 	"Change this record": "改這一筆",
 	"Change {text}, {when}": "改 {when} 的 {text}",
 	"It says {text} now. Save again to keep yours.":
@@ -85,6 +86,7 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"That is too long to keep.": "內容太長，存不下。",
 	"This page has just changed. Press again.": "這一頁剛換過，再按一次。",
 	"It was changed elsewhere meanwhile.": "這一筆剛才在別處改過。",
+	"It was deleted elsewhere meanwhile.": "這一筆剛才在別處刪掉了。",
 	"That did not go through. Press again.": "沒有存成，再按一次。",
 	"This Space holds as many records as it can.": "這個空間的紀錄已經滿了。",
 	"The sign-in has ended. Reload the page to sign in again.":

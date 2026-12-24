@@ -1,4 +1,5 @@
 import { createContext, useContext, useSyncExternalStore } from "react";
+import type { Correction } from "./correction.ts";
 import type { OpenSpace } from "./open-space.ts";
 import type { Words } from "./words.ts";
 
@@ -12,7 +13,9 @@ export function useSpace(): OpenSpace {
 }
 
 /** Draws again whenever this changes. */
-export function useFollow<T extends OpenSpace | Words>(what: T): T {
+export function useFollow<T extends OpenSpace | Words | Correction>(
+	what: T,
+): T {
 	useSyncExternalStore(
 		what.subscribe,
 		() => what.revision,
