@@ -1,31 +1,35 @@
 import { translate as t } from "../lib/messages.ts";
 import { toast } from "../lib/toast.ts";
-import type { LeftWords } from "./left-words.ts";
 import type { OpenSpace } from "./open-space.ts";
 
 /** Words whose field a new version took away. They stay in view until he has done something with them. */
 export function LeftStrip({ space }: { space: OpenSpace }) {
-	return space.left().map((left) => (
-		<div
-			key={`${left.el}/${left.kind}/${left.field}`}
-			className="space-strip space-left"
-			role="status"
-		>
+	return space.left().map(({ key, text, ask, letGo }) => (
+		<div key={key} className="space-strip space-left" role="status">
 			<p>
-				<b>{t("What you were writing is still here.")}</b>
-				<span>{left.text}</span>
+				<b>{t("What you were writing is still here")}</b>
+				<span>{text}</span>
+				{ask ? t("Not sure whether it was saved.") : null}
 			</p>
+			{ask ? (
+				<button type="button" className="secondary" onClick={ask}>
+					{t("Ask again")}
+				</button>
+			) : null}
 			<button
 				type="button"
 				className="secondary"
-				onClick={() => void copy(left)}
+				onClick={() => void copy(text)}
 			>
 				{t("Copy")}
 			</button>
 			<button
 				type="button"
 				className="secondary"
-				onClick={() => space.letGo(left)}
+				onClick={() => {
+					letGo();
+					space.told();
+				}}
 			>
 				{t("Throw away")}
 			</button>
@@ -33,7 +37,25 @@ export function LeftStrip({ space }: { space: OpenSpace }) {
 	));
 }
 
-async function copy({ text }: LeftWords): Promise<void> {
+/** For a Space that is not shown now: that he wrote something in it, without telling what. */
+export function HeldStrip({ space }: { space: OpenSpace }) {
+	return space.held().length ? (
+		<div className="space-strip" role="status">
+			<p>
+				<b>{t("What you were writing is still here")}</b>
+			</p>
+			<button
+				type="button"
+				className="secondary"
+				onClick={() => space.letAllGo()}
+			>
+				{t("Throw away")}
+			</button>
+		</div>
+	) : null;
+}
+
+async function copy(text: string): Promise<void> {
 	try {
 		await navigator.clipboard.writeText(text);
 		toast(t("Copied"));

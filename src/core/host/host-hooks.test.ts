@@ -186,7 +186,8 @@ describe("the host's lifecycle hooks", () => {
 			);
 			// `run` resolves while a1's background start is still held.
 			await roundtable.run();
-			await Bun.sleep(10);
+			const deadline = Date.now() + 3000;
+			while (log.length < 3 && Date.now() < deadline) await Bun.sleep(5);
 			release();
 			expect(log).toEqual(["start a1", "start b1", "background a1: pong"]);
 			await roundtable.shutdown("SIGTERM");

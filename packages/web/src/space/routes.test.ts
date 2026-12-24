@@ -375,6 +375,41 @@ describeDb("the routes of a Space", () => {
 		expect(spaces.find((card) => card.id === none)?.cover).toBeNull();
 	});
 
+	test("what the database takes too long for is told as failed, and the rest is answered", async () => {
+		const id = await seeded();
+		let free = () => {};
+		const held = new Promise<void>((resolve) => {
+			free = resolve;
+		});
+		let locked = () => {};
+		const ready = new Promise<void>((resolve) => {
+			locked = resolve;
+		});
+		// Whoever reads the records waits for as long as this goes on.
+		const lock = host.sql.begin(async (tx) => {
+			await tx`LOCK TABLE web_space_records IN ACCESS EXCLUSIVE MODE`;
+			locked();
+			await held;
+		});
+		await ready;
+		const late = setTimeout(free, 12_000);
+		try {
+			const from = performance.now();
+			const one = await host.data(id, "?q=bp_last,sleep_last");
+			expect(one.failed).toEqual(["bp_last"]);
+			expect(one.answers.sleep_last?.value).toBeGreaterThan(0);
+			// A whole page of slow queries gives its connection back all the same.
+			const all = await host.data(id);
+			expect(performance.now() - from).toBeLessThan(8000);
+			expect(all.failed).toContain("bp_last");
+		} finally {
+			clearTimeout(late);
+			free();
+			await lock;
+		}
+		expect((await host.data(id)).failed).toEqual([]);
+	}, 20_000);
+
 	test("an archived Space can be read and takes no entry", async () => {
 		const id = await seeded();
 		const body = entry(reading);

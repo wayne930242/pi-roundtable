@@ -230,20 +230,21 @@ function sampleRows(
 	query: Query = { from, pick: "rows" },
 ): QueryRow[] {
 	if (options.empty) return [];
+	const now = options.until ?? FIXED;
 	const kind = def.kinds.find((kind) => kind.id === from);
 	if (kind)
 		return sampleOf(kind, options).map((record) =>
 			rowOf(
 				kind,
 				query,
-				{ ...record, when: whenOf(record.at, "UTC"), version: 1 },
+				{ ...record, when: whenOf(record.at, "UTC", now), version: 1 },
 				options,
 			),
 		);
 	const ref = sourceOf(from);
 	const as = ref && options.sources?.[ref.source]?.series[ref.series]?.as;
 	return sampleSeries(from, { ...options, as }).map(({ day, value }) =>
-		seriesRow({ day, value, when: whenOf(day, "UTC") }, as, options),
+		seriesRow({ day, value, when: whenOf(day, "UTC", now) }, as, options),
 	);
 }
 

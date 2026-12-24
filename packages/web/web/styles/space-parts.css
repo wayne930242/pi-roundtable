@@ -22,6 +22,29 @@
 	margin-bottom: 8px;
 }
 
+/* What stands in a section that is drawn later keeps the distances of a page. */
+.space-later {
+	min-width: 0;
+}
+
+.space-later > * + * {
+	margin-top: 14px;
+}
+
+.space-later:has(> h2) > * + * {
+	margin-top: 30px;
+}
+
+.space-later > h2 {
+	display: flex;
+	align-items: center;
+	min-height: 32px;
+}
+
+.space-later:has(> h2) > h2 + * {
+	margin-top: 8px;
+}
+
 .space-part-head h2,
 .space-later h2 {
 	flex: 1;
@@ -34,6 +57,28 @@
 .space-part > .segmented,
 .space-part > .space-locks {
 	margin-bottom: 10px;
+}
+
+/* On the page the track is a card and the chosen one stands out of it; on a card the track is the page's ground. */
+.space-part .segmented {
+	border: 0;
+	border-radius: 12px;
+	background: var(--surface);
+}
+
+.space-part[data-panel] .segmented,
+.space-sheet .segmented {
+	background: var(--bg);
+}
+
+.space-part .segmented label {
+	border-radius: 9px;
+}
+
+.space-part .segmented label[data-checked="true"] {
+	background: var(--surface-2);
+	box-shadow: none;
+	font-weight: 600;
 }
 
 .space-locks {
@@ -122,8 +167,16 @@
 }
 
 .space-lead small {
-	margin-inline: 0.12em 0.28em;
 	font: 400 1.0625rem var(--font);
+}
+
+/* A unit stands close to its number, and a little apart from the next one. */
+.space-part :is(strong, dd) small i {
+	font-size: 0.45em;
+}
+
+.space-part :is(strong, dd) small:not(:last-child) {
+	margin-right: 0.16em;
 }
 
 .space-numbers {
@@ -159,7 +212,6 @@
 }
 
 .space-numbers small {
-	margin-left: 0.12em;
 	color: var(--muted);
 	font: 400 0.78125rem var(--font);
 }
@@ -274,21 +326,25 @@
 	opacity: 0.4;
 }
 
+/* Points are smaller where they stand closer to each other than their size. */
 .space-dot {
+	--room: calc(100% / var(--n) - 2px);
 	position: absolute;
-	width: 6px;
-	height: 6px;
-	margin: 0 0 -3px -3px;
+	width: clamp(3px, var(--room), 6px);
+	aspect-ratio: 1;
 	border-radius: 50%;
 	background: var(--text);
+	transform: translate(-50%, 50%);
 }
 
 .space-dot[data-over] {
-	width: 12px;
-	height: 12px;
-	margin: 0 0 -6px -6px;
+	width: clamp(5px, var(--room), 12px);
 	background: var(--danger);
 	box-shadow: 0 0 0 2.5px var(--bg);
+}
+
+[data-close] > .space-area .space-dot[data-over] {
+	box-shadow: 0 0 0 1px var(--bg);
 }
 
 .space-cursor {
@@ -440,6 +496,32 @@
 
 .space-field input[readonly] {
 	background: none;
+}
+
+/* Two numbers of one unit stand as they are told, `[ ] / [ ] unit`, whatever is said under either. */
+.space-figures[data-pair] {
+	grid-template-rows: repeat(3, auto);
+	grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+	gap: 0 8px;
+}
+
+.space-figures[data-pair] > .space-field {
+	display: grid;
+	grid-row: 1 / -1;
+	grid-template-rows: subgrid;
+}
+
+.space-figures[data-pair] > :is(i, span) {
+	grid-row: 2;
+	align-self: center;
+	color: var(--muted);
+	font-size: 0.8125rem;
+	font-style: normal;
+	white-space: nowrap;
+}
+
+.space-figures[data-pair] > i {
+	font-size: 1.375rem;
 }
 
 .space-go,
@@ -612,15 +694,36 @@ button.space-danger {
 	vertical-align: middle;
 }
 
-.space-table [data-column="when"] {
-	width: 7em;
-	color: var(--muted);
-	font-size: 0.875rem;
+/* A value stands whole, with its mark beside it; what was written freely wraps in what is left. */
+.space-table [data-whole] {
 	white-space: nowrap;
 }
 
+.space-table [data-column="when"] {
+	width: 7.4em;
+	color: var(--muted);
+	font-size: 0.875rem;
+}
+
 .space-table [data-column="kind"] {
-	width: 4.5em;
+	width: 5em;
+	overflow-wrap: break-word;
+}
+
+@container (max-width: 560px) {
+	.space-table [data-column="when"] {
+		width: 6.6em;
+		font-size: 0.84375rem;
+	}
+
+	.space-table [data-column="kind"] {
+		width: 3.4em;
+	}
+}
+
+/* Many whole columns can be wider than a phone. */
+[data-part="Table"] {
+	overflow-x: auto;
 }
 
 .space-table [data-column="text"] {

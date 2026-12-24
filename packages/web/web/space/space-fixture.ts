@@ -19,6 +19,7 @@ import {
 } from "../../src/space/answers.ts";
 import { whenOf } from "../../src/space/clock.ts";
 import { health, healthHost } from "../../src/space/example/health.ts";
+import { offersDays } from "../../src/space/parts.ts";
 import { sampleAnswers, sampleOf } from "../../src/space/sample.ts";
 import type {
 	QueryAnswer,
@@ -57,6 +58,8 @@ export interface SpaceCall {
 	body: Record<string, unknown>;
 }
 
+/** The samples are of its January. */
+const NOW = new Date("2026-02-01T00:00:00Z");
 const refusal = (status: number, code: string, more: object = {}) =>
 	Response.json({ error: "Refused.", code, ...more }, { status });
 
@@ -110,7 +113,7 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 				{ from: kind.id, pick: "rows" },
 				{
 					...held,
-					when: whenOf(held.at, "UTC"),
+					when: whenOf(held.at, "UTC", NOW),
 				},
 			),
 			kind: kind.id,
@@ -120,19 +123,26 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 	};
 
 	/** What the queries answer: those over records from the records, those of a source from the samples. */
-	const answers = (kept: Kept): Record<string, QueryAnswer> => {
-		const { def } = kept.view;
+	const answers = (
+		{ view: { def }, empty, records }: Kept,
+		count = 14,
+	): Record<string, QueryAnswer> => {
 		const sources = healthHost.sources ?? {};
-		const samples = sampleAnswers(def, { sources, empty: kept.empty });
+		const samples = sampleAnswers(def, {
+			sources,
+			empty,
+			count,
+			...(server.until && { until: server.until }),
+		});
 		return Object.fromEntries(
 			Object.entries(def.queries).map(([id, query]) => {
 				const kind = def.kinds.find((one) => one.id === query.from);
 				if (!kind) return [id, samples[id] as QueryAnswer];
-				const rows: QueryRow[] = kept.records
+				const rows: QueryRow[] = records
 					.filter((one) => one.kind === kind.id && !one.gone)
 					.sort((a, b) => (a.at < b.at ? 1 : -1))
 					.map((one) =>
-						rowOf(kind, query, { ...one, when: whenOf(one.at, "UTC") }),
+						rowOf(kind, query, { ...one, when: whenOf(one.at, "UTC", NOW) }),
 					)
 					.filter(
 						({ vals }) =>
@@ -190,6 +200,12 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 		down: false,
 		/** How many of the next writes are taken while their answer is lost. */
 		lose: 0,
+		/** The last day the samples of a source have, when it is not the usual one. */
+		until: undefined as Date | undefined,
+		/** While set, every request is answered with this status and does nothing, as for a login that cannot be checked. */
+		bar: undefined as number | undefined,
+		/** The next write is done, and answered with this status all the same. */
+		barAfter: undefined as number | undefined,
 		/** While set, every answer waits for it. */
 		hold: undefined as Promise<void> | undefined,
 		/** Queries that cannot be read. */
@@ -217,6 +233,9 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 				path: path.slice("api/".length) + (query.size ? `?${query}` : ""),
 				body,
 			});
+			const barred = (status: number) =>
+				Response.json({ error: "Not found." }, { status });
+			if (server.bar) return barred(server.bar);
 			const response =
 				method === "GET"
 					? read(path.split("/").slice(2), query)
@@ -225,6 +244,11 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 			if (method !== "GET" && server.lose > 0) {
 				server.lose -= 1;
 				throw new TypeError("the answer was lost");
+			}
+			if (method !== "GET" && server.barAfter) {
+				const status = server.barAfter;
+				server.barAfter = undefined;
+				return barred(status);
 			}
 			return response;
 		},
@@ -243,7 +267,27 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 		if (!kept) return Response.json({ error: "Not found." }, { status: 404 });
 		if (!what) return Response.json(kept.view);
 		const asked = query.get("q")?.split(",");
-		const all = answers(kept);
+		const days = Number(query.get("days") ?? 0);
+		const { def } = kept.view;
+		const [one = ""] = asked ?? [];
+		const own = def.queries[one];
+		if (days && days !== own?.days && !offersDays(def, one, days))
+			return refusal(409, "changed");
+		const all = answers(
+			days && own
+				? {
+						...kept,
+						view: {
+							...kept.view,
+							def: {
+								...def,
+								queries: { ...def.queries, [one]: { ...own, days } },
+							},
+						},
+					}
+				: kept,
+			days || undefined,
+		);
 		const data: SpaceData = {
 			version: kept.view.version,
 			rev: kept.view.rev,
@@ -310,7 +354,7 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 		}
 		const held = kept.records.find((one) => one.id === rid);
 		if (!held) return Response.json({ error: "Not found." }, { status: 404 });
-		if (body.version !== held.version)
+		if (body.version !== held.version || (held.gone ?? false) !== !!restore)
 			return refusal(409, "stale", { current: record(kept, held) });
 		if (method === "PATCH") {
 			const kind = kept.view.def.kinds.find((one) => one.id === held.kind);

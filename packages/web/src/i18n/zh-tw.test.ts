@@ -267,6 +267,27 @@ describe("choosing the catalog by locale", () => {
 			expect({ key, wording: ZH_TW[key] }).toEqual({ key, wording });
 	});
 
+	test("a Space is worded as the design words it", () => {
+		for (const [key, wording] of Object.entries({
+			"This Space is not shared with you now.": "這個空間現在沒有分享給你",
+			"Out of reach. This is how it was at {time}.":
+				"連不上，這是 {time} 的樣子",
+			"The newest version does not open here, so this is the one before.":
+				"新的樣子打不開，先用前一版",
+			"This part could not be read.": "這一塊讀不到資料",
+			"This knight is gone.": "這位騎士不在了",
+			"This schedule is gone.": "這個排程不在了",
+			"What you were writing is still here": "你剛才寫的還在",
+			"Not sure whether it was saved.": "不確定有沒有存進去。",
+			"Asking again never records it twice.": "再問一次，不會記成兩筆。",
+			"It was saved, and only once.": "有存進去，只記了一筆",
+			"This page has just changed. Press again.": "這一頁剛換過，再按一次。",
+			"It has not run yet.": "還沒跑過。",
+			"Back to all Spaces": "回到所有空間",
+		}))
+			expect({ key, wording: ZH_TW[key] }).toEqual({ key, wording });
+	});
+
 	test("writing a note with a knight is worded as the design words it", () => {
 		for (const [key, wording] of Object.entries({
 			"Invite a knight to write along": "邀請騎士共筆",

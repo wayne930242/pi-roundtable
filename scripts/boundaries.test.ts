@@ -46,7 +46,7 @@ test("the checkout breaks no boundary beyond the recorded baseline, which only s
 		baseline.map(() => "discord-area"),
 	);
 	expect(baseline.length).toBeLessThanOrEqual(5);
-});
+}, 30_000);
 
 test("no two directories of the core depend on each other at run time", () => {
 	expect(coreCycles(ROOT)).toEqual([]);

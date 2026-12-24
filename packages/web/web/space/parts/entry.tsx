@@ -86,7 +86,12 @@ export function EntryPart({ el, title, kinds }: PartView<"Entry">) {
 						</p>
 					) : null}
 					{doubt ? (
-						<Doubt busy={words.busy} again={() => void record(space, words)} />
+						<Doubt
+							busy={words.busy}
+							signedOut={words.signedOut}
+							again={() => void record(space, words)}
+							letGo={() => words.letGo()}
+						/>
 					) : (
 						<div className="space-go">
 							{space.view?.by ? (

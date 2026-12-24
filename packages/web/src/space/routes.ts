@@ -1,4 +1,4 @@
-import type { TransactionSQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
 import { HttpError } from "../app/api-http.ts";
 import type { OwnerAppOptions } from "../app/app-options.ts";
 import type { Sockets } from "../app/sockets.ts";
@@ -41,6 +41,12 @@ import { wordsOf } from "./words.ts";
 
 /** One moment of the database for a whole answer, so that its numbers agree with each other. */
 const SNAPSHOT = "isolation level repeatable read, read only";
+/** How long one statement of a reading may take, and how long a reading goes on to ask another one. */
+const STATEMENT_MS = 1000;
+const READING_MS = 3000;
+
+/** Asks one more thing of the database, which may fail alone. */
+type Ask = <T>(query: (part: SQL) => Promise<T>) => Promise<T>;
 
 /** `api/spaces` and everything below it. */
 export class SpaceApi {
@@ -146,7 +152,7 @@ export class SpaceApi {
 	}
 
 	#shelf(access: SpaceAccess, archived: boolean): Promise<SpacesView> {
-		return this.host.database.begin(SNAPSHOT, async (tx) => {
+		return this.#read(async (tx, ask) => {
 			const [shown, others] = [
 				await access.all(tx, archived),
 				await access.all(tx, !archived),
@@ -160,19 +166,37 @@ export class SpaceApi {
 					by: null,
 					people: [],
 					archivedAt: space.archivedAt?.toISOString() ?? null,
-					cover: await this.#cover(tx, access, space),
+					cover: await this.#cover(ask, access, space),
 				});
 			return { spaces, archived: (archived ? shown : others).length };
 		});
 	}
 
+	/**
+	 * Reads what the page asks for in one go. What a definition asks of the database can take long, and
+	 * the connection is one of a few: a query over its time is refused, and the others are answered.
+	 */
+	#read<T>(
+		what: (tx: TransactionSQL, ask: Ask) => Promise<T>,
+	): Promise<SQL.ContextCallbackResult<T>> {
+		return this.host.database.begin(SNAPSHOT, async (tx) => {
+			const end = performance.now() + READING_MS;
+			await tx`SELECT set_config('statement_timeout', ${`${STATEMENT_MS}`}, true)`;
+			return what(tx, (query) => {
+				if (performance.now() > end)
+					throw new Error("the reading took too long");
+				return tx.savepoint(query);
+			});
+		});
+	}
+
 	async #cover(
-		tx: TransactionSQL,
+		ask: Ask,
 		access: SpaceAccess,
 		space: OpenSpace,
 	): Promise<SpaceCard["cover"]> {
 		try {
-			return await tx.savepoint(async (part) => {
+			return await ask(async (part) => {
 				const { def } = await this.#definitions.live(part, space);
 				const at = this.#reading(access, space);
 				return coverOf(def, (query) => answerQuery(part, at, def, query));
@@ -187,13 +211,10 @@ export class SpaceApi {
 	}
 
 	async #view(access: SpaceAccess, id: string): Promise<SpaceView> {
-		const { space, live } = await this.host.database.begin(
-			SNAPSHOT,
-			async (tx) => {
-				const space = await access.open(tx, id);
-				return { space, live: await this.#definitions.live(tx, space) };
-			},
-		);
+		const { space, live } = await this.#read(async (tx) => {
+			const space = await access.open(tx, id);
+			return { space, live: await this.#definitions.live(tx, space) };
+		});
 		return {
 			id: space.id,
 			name: space.name,
@@ -210,7 +231,7 @@ export class SpaceApi {
 	}
 
 	#data(access: SpaceAccess, id: string, asked: DataAsked): Promise<SpaceData> {
-		return this.host.database.begin(SNAPSHOT, async (tx) => {
+		return this.#read(async (tx, ask) => {
 			const space = await access.open(tx, id);
 			const { version, def } = await this.#definitions.live(tx, space);
 			const at = this.#reading(access, space);
@@ -218,7 +239,7 @@ export class SpaceApi {
 			const failed: Id[] = [];
 			for (const [query, wanted] of queriesOf(def, asked))
 				try {
-					const answer = await tx.savepoint((part) =>
+					const answer = await ask((part) =>
 						answerQuery(part, at, def, wanted),
 					);
 					answers.push([query, answer]);

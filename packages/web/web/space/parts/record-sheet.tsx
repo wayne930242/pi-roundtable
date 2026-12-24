@@ -1,18 +1,12 @@
-import { type FormEvent, useState } from "react";
-import type { SpaceRecord } from "../../../src/api-types.ts";
-import type { Id, QueryRow } from "../../../src/space/types.ts";
+import { type FormEvent, useEffect, useState } from "react";
 import { Dialog } from "../../components/dialog.tsx";
 import { composingKey } from "../../lib/ime.ts";
 import { translate as t } from "../../lib/messages.ts";
-import { useSpace } from "../space-context.ts";
-import { liveFields, readTyped, type Typed, typedValue } from "../typed.ts";
-import { faultsOf, refusalText } from "../wording.ts";
-import type { Ask } from "../writes.ts";
+import type { OwnRow } from "../correction.ts";
+import { useFollow, useSpace } from "../space-context.ts";
+import { liveFields, type Typed, typedValue } from "../typed.ts";
 import { Doubt } from "./doubt.tsx";
 import { RecordFields } from "./record-fields.tsx";
-
-/** A row that is a record, and not a day of a source. */
-export type OwnRow = QueryRow & { kind: Id; version: number };
 
 /** One record in a sheet: what it holds can be changed, or the whole of it removed. */
 export function RecordSheet({
@@ -25,60 +19,43 @@ export function RecordSheet({
 	close(): void;
 }) {
 	const space = useSpace();
-	/** What it is now, once it turned out not to be what was opened. */
-	const [current, setCurrent] = useState<SpaceRecord>();
-	/** The fields he touched, and no other: only those are sent. */
-	const [touched, setTouched] = useState<Typed>({});
-	const [faults, setFaults] = useState<Readonly<Record<Id, string>>>({});
-	const [said, setSaid] = useState<string>();
-	const [busy, setBusy] = useState(false);
-	const [doubt, setDoubt] = useState<Ask>();
-	const kind = space.view?.def.kinds.find(({ id }) => id === row.kind);
+	const [found] = useState(() => space.correction(row.id).open(row));
+	const words = useFollow(found);
+	useEffect(() => {
+		words.show(open);
+		return () => words.show(false);
+	}, [words, open]);
+	const { kind, current, said, busy } = words;
 	if (!kind) return null;
-	const now = current ?? row;
-	const locked = busy || doubt !== undefined;
+	const { vals } = current ?? row;
 	const typed: Typed = {
 		...Object.fromEntries(
-			liveFields(kind).map(({ id }) => [id, typedValue(now.vals[id])]),
+			liveFields(kind).map(({ id }) => [id, typedValue(vals[id])]),
 		),
-		...touched,
+		...words.typed,
 	};
-
-	async function run(ask: Ask) {
-		setBusy(true);
-		setSaid(undefined);
-		setFaults({});
-		const outcome = await space.send(ask);
-		setBusy(false);
-		setDoubt(outcome.is === "lost" ? ask : undefined);
-		if (outcome.is === "saved") {
-			close();
-			if (outcome.record.gone) space.removed(outcome.record);
-		} else if (outcome.is === "refused") {
-			if (outcome.current) setCurrent(outcome.current);
-			if (kind) setFaults(faultsOf(kind, outcome.fields ?? {}));
-			setSaid(refusalText(outcome));
-		}
-	}
-	function save(event: FormEvent) {
-		event.preventDefault();
-		if (locked || !kind) return;
-		const read = readTyped(kind, touched, now.vals);
-		if ("fields" in read) return setFaults(faultsOf(kind, read.fields));
-		if (!Object.keys(read.given).length) return close();
-		void run(space.change(now, read.given));
-	}
+	const leave = () => {
+		words.leave();
+		close();
+	};
+	/** He can have closed it, and opened another, before the answer is here. */
+	const run = async (over: Promise<boolean>) => {
+		if ((await over) && words.shown) close();
+	};
 	return (
 		<Dialog
 			open={open}
 			title={t("Change this record")}
-			holdsWords={doubt !== undefined || Object.keys(touched).length > 0}
-			onClose={close}
+			holdsWords={busy || words.held}
+			onClose={leave}
 		>
 			<form
 				className="space-sheet"
 				noValidate
-				onSubmit={save}
+				onSubmit={(event: FormEvent) => {
+					event.preventDefault();
+					if (!current?.gone) void run(words.save());
+				}}
 				onKeyDown={(event) => {
 					if (event.key === "Enter" && composingKey(event.nativeEvent))
 						event.preventDefault();
@@ -92,12 +69,9 @@ export function RecordSheet({
 					kind={kind}
 					prefix={`${space.id}-${row.id}`}
 					typed={typed}
-					faults={faults}
-					locked={locked}
-					write={(field, value) => {
-						setTouched((was) => ({ ...was, [field]: value }));
-						setFaults(({ [field]: _fault, ...others }) => others);
-					}}
+					faults={words.faults}
+					locked={words.locked}
+					write={(field, value) => words.write(field, value)}
 				/>
 				{said ? (
 					<p className="space-said" role="alert">
@@ -109,15 +83,31 @@ export function RecordSheet({
 							: null}
 					</p>
 				) : null}
-				{doubt ? (
-					<Doubt busy={busy} again={() => void run(doubt)} />
+				{words.doubt && (!busy || words.asking) ? (
+					<Doubt
+						busy={busy}
+						signedOut={words.signedOut}
+						again={() => void run(words.askAgain())}
+						letGo={leave}
+					/>
+				) : current?.gone ? (
+					<div className="space-ends">
+						<button
+							type="button"
+							disabled={busy}
+							aria-busy={busy || undefined}
+							onClick={() => void run(words.touch("restore"))}
+						>
+							{t("Put it back")}
+						</button>
+					</div>
 				) : (
 					<div className="space-ends">
 						<button
 							type="button"
 							className="secondary space-danger"
 							disabled={busy}
-							onClick={() => void run(space.touch("remove", now))}
+							onClick={() => void run(words.touch("remove"))}
 						>
 							{t("Delete")}
 						</button>

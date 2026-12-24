@@ -163,7 +163,7 @@ export async function answerQuery(
 		{
 			value: row?.value ?? null,
 			at: newest,
-			when: newest === null ? "" : whenOf(newest, at.zone),
+			when: newest === null ? "" : whenOf(newest, at.zone, at.now),
 		},
 		at.words,
 	);
@@ -171,14 +171,14 @@ export async function answerQuery(
 
 function rowOfFound(
 	{ id, day, stamp, vals, version, by_id, by_name }: Found,
-	{ owner, zone, words }: Reading,
+	{ owner, zone, now, words }: Reading,
 	kind: Kind | undefined,
 	query: Query,
 	as: SourceInfo["series"][string]["as"],
 ): QueryRow {
 	if (!kind)
 		return seriesRow(
-			{ day, value: Number(vals[SERIES_FIELD]), when: whenOf(day, zone) },
+			{ day, value: Number(vals[SERIES_FIELD]), when: whenOf(day, zone, now) },
 			as,
 			words,
 		);
@@ -189,7 +189,7 @@ function rowOfFound(
 		{
 			id,
 			at,
-			when: whenOf(at, zone),
+			when: whenOf(at, zone, now),
 			vals,
 			version: version ?? 0,
 			...(by_id !== owner && by_name !== null && { by: by_name }),

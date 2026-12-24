@@ -20,10 +20,6 @@ export function refusalText({ code }: Pick<Refused, "code">): string {
 			return t("This Space holds as many records as it can.");
 		case "archived":
 			return t("This Space is archived. It takes no entry.");
-		case "gone":
-			return t("It is not there any more.");
-		case "signed_out":
-			return t("The sign-in has ended. Reload the page to sign in again.");
 		case "bad_request":
 			return t("That could not be saved.");
 	}

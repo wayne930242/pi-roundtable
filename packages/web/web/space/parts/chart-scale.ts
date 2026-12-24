@@ -1,4 +1,5 @@
 import { numberText } from "../../../src/space/answers.ts";
+import { dayOf, daysBefore } from "../../../src/space/clock.ts";
 import type {
 	Kind,
 	PartProps,
@@ -90,12 +91,39 @@ export const axisText = (
 	time: (hours: number, minutes: number) => string,
 ): string => numberText(value, { ...(as && { as }), digits: 1, time });
 
+/** How the days of a chart are told: the host's zone, its day now, and two words of the page. */
+export interface Days {
+	zone: string;
+	/** `YYYY-MM-DD`. */
+	today: string;
+	todayName: string;
+	/** The name of the weekday of a `YYYY-MM-DD`. */
+	weekday(day: string): string;
+}
+
+/** When a row is, as the host tells it, with today by its name. */
+export const whenTold = (
+	{ at, when }: Pick<QueryRow, "at" | "when">,
+	{ zone, today, todayName }: Days,
+): string =>
+	dayOf(at, zone) === today
+		? [todayName, ...when.split(" ").slice(1)].join(" ")
+		: when;
+
 const DAY_LABELS = 7;
 /** What stands under a chart: every day of a week, else the first, the middle and the last. */
-export function labelsOf(points: readonly Point[]): string[] {
-	const day = (point: Point | undefined) => point?.row.when.split(" ")[0] ?? "";
-	if (points.length <= DAY_LABELS) return points.map(day);
-	return [points[0], points[Math.floor(points.length / 2)], points.at(-1)].map(
-		day,
+export function labelsOf(points: readonly Point[], days: Days): string[] {
+	const label = ({ row }: Point) => whenTold(row, days).split(" ")[0] ?? "";
+	if (points.length > DAY_LABELS)
+		return [0, Math.floor(points.length / 2), points.length - 1]
+			.flatMap((index) => points[index] ?? [])
+			.map(label);
+	// A weekday alone tells which day it is only within the week that ends today.
+	const from = daysBefore(days.today, DAY_LABELS - 1);
+	const dates = points.map(({ row }) => dayOf(row.at, days.zone));
+	if (dates.some((day) => day < from || day > days.today))
+		return points.map(label);
+	return dates.map((day) =>
+		day === days.today ? days.todayName : days.weekday(day),
 	);
 }

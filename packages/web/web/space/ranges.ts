@@ -1,5 +1,7 @@
 import type { SpaceData } from "../../src/api-types.ts";
-import type { Id, QueryAnswer } from "../../src/space/types.ts";
+import { isPart } from "../../src/space/parts.ts";
+import type { Id, QueryAnswer, SpaceDef } from "../../src/space/types.ts";
+import { ApiFailure } from "../lib/api.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { PocketServer } from "../lib/pocket-server.ts";
 import { toast } from "../lib/toast.ts";
@@ -53,6 +55,20 @@ export class Ranges {
 			if (look.days !== undefined) void this.#read(el, look, look);
 	}
 
+	/** Lets go of what this version offers no more: its charts are back at the page's own numbers. */
+	keep(def: SpaceDef): void {
+		const els = new Map(def.pages.flatMap((page) => Object.entries(page.els)));
+		for (const [el, { query, days }] of this.#looks) {
+			const chart = els.get(el);
+			const { props } = chart && isPart("Chart")(chart) ? chart : {};
+			if (
+				props?.query !== query ||
+				(days !== undefined && !props.ranges?.includes(days))
+			)
+				this.#looks.delete(el);
+		}
+	}
+
 	async #read(el: Id, look: Look, before: Look | undefined): Promise<void> {
 		const { query, days } = look;
 		if (days === undefined) return;
@@ -65,12 +81,15 @@ export class Ranges {
 			// He chose something else meanwhile.
 			if (this.#looks.get(el) !== look) return;
 			look.drawn = { days, answer };
-		} catch {
+		} catch (failure) {
+			if (this.#looks.get(el) !== look) return;
+			// 409: the live version does not offer these days, whatever this page has.
+			const changed = failure instanceof ApiFailure && failure.status === 409;
 			// What was drawn stays drawn when it is only read again.
-			if (this.#looks.get(el) !== look || before === look) return;
-			if (before) this.#looks.set(el, before);
+			if (before === look && !changed) return;
+			if (before && !changed) this.#looks.set(el, before);
 			else this.#looks.delete(el);
-			toast(t("Those days could not be read."), "danger");
+			if (before !== look) toast(t("Those days could not be read."), "danger");
 		}
 		this.changed();
 	}

@@ -17,17 +17,21 @@ export interface Ask {
 
 export type Refused = {
 	is: "refused";
-	/** `gone`: the Space or the record is not there, or not this person's. `signed_out`: the sign-in refused it. */
-	code: Exclude<SpaceRefusalCode, "unavailable"> | "gone" | "signed_out";
+	code: Exclude<SpaceRefusalCode, "unavailable">;
 	fields?: Record<Id, ValueFault>;
 	/** With `stale`: the record as it is now. */
 	current?: SpaceRecord;
 };
+/** No answer came, or none that tells whether it was done. */
+export type Lost = {
+	is: "lost";
+	/** The sign-in refused it. */
+	signedOut?: true;
+};
 export type Outcome =
 	| { is: "saved"; record: SpaceRecord; rev: number }
 	| Refused
-	/** No answer came, or none that tells whether it was done. */
-	| { is: "lost" };
+	| Lost;
 
 export async function send(server: PocketServer, ask: Ask): Promise<Outcome> {
 	try {
@@ -37,20 +41,22 @@ export async function send(server: PocketServer, ask: Ask): Promise<Outcome> {
 		}>(ask.path, ask);
 		return { is: "saved", record, rev };
 	} catch (failure) {
-		return refusalOf(failure) ?? { is: "lost" };
+		return refusalOf(failure);
 	}
 }
 
-function refusalOf(failure: unknown): Refused | undefined {
-	if (!(failure instanceof ApiFailure) || !answered(failure)) return undefined;
+function refusalOf(failure: unknown): Refused | Lost {
+	if (!(failure instanceof ApiFailure) || !answered(failure))
+		return { is: "lost" };
+	// The right is asked again after a write: by then the record can be there.
 	if (failure.status === 401 || failure.status === 403)
-		return { is: "refused", code: "signed_out" };
-	if (failure.status === 404) return { is: "refused", code: "gone" };
+		return { is: "lost", signedOut: true };
+	if (failure.status === 404) return { is: "lost" };
 	const body = (failure.body ?? {}) as Partial<
 		SpaceRefusal & { current: SpaceRecord }
 	>;
 	// The server fell over: whether it had written by then is not known.
-	if (!body.code || body.code === "unavailable") return undefined;
+	if (!body.code || body.code === "unavailable") return { is: "lost" };
 	return {
 		is: "refused",
 		code: body.code,

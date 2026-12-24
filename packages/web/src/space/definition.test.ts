@@ -239,6 +239,47 @@ describe("old records under a new definition", () => {
 		expect(faultsOf(next, readingHost, reading)).toEqual([]);
 	});
 
+	test("a number that comes back after an older version keeps its unit", () => {
+		const weight = (unit?: string) =>
+			changed((def) => {
+				def.kinds[0].fields.push({
+					id: "weight",
+					name: "Weight",
+					type: "number",
+					optional: true,
+					...(unit && { unit }),
+				});
+			});
+		const host = { ...readingHost, past: [weight("kg") as SpaceDef] };
+		expect(faultsOf(weight("lb"), host, reading)).toEqual([
+			["id_reused", "/kinds/0/fields/6"],
+		]);
+		expect(faultsOf(weight(), host, reading)).toEqual([
+			["id_reused", "/kinds/0/fields/6"],
+		]);
+		expect(faultsOf(weight("kg"), host, reading)).toEqual([]);
+	});
+
+	test("a lower limit may not move the steps off the values already taken", () => {
+		const minutes = (more: object) =>
+			changed((def) => {
+				Object.assign(def.kinds[0].fields[3], more);
+			});
+		for (const min of [-1, -2.5, -12])
+			expect(faultsOf(minutes({ min }), readingHost, reading)).toEqual([
+				["field_narrowed", "/kinds/0/fields/3"],
+			]);
+		expect(faultsOf(minutes({ min: -10 }), readingHost, reading)).toEqual([]);
+		expect(
+			faultsOf(minutes({ min: -1, step: 1 }), readingHost, reading),
+		).toEqual([]);
+		// Without a `min` the steps are counted from nothing.
+		const before = minutes({ min: 2 }) as SpaceDef;
+		expect(faultsOf(minutes({ min: undefined }), readingHost, before)).toEqual([
+			["field_narrowed", "/kinds/0/fields/3"],
+		]);
+	});
+
 	test("retired fields do not use up the room for new ones", () => {
 		const next = changed((def) => {
 			for (let index = 0; index < 20; index++)

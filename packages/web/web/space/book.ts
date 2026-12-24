@@ -79,8 +79,13 @@ export class SpacesBook {
 
 	/** In how many places words stand that are not saved, or not known to be. */
 	unsaved(): number {
-		return this.device.names("").filter((name) => name.includes("/words/"))
-			.length;
+		const names = new Set(
+			this.device.names("").filter((name) => /\/(words|changes)\//.test(name)),
+		);
+		// What the device had no room for stands on the page alone.
+		for (const space of this.#open.values())
+			for (const name of space.held()) names.add(name);
+		return names.size;
 	}
 
 	/** The server told of a change of these. */

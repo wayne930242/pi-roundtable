@@ -29,6 +29,8 @@ export class Words {
 	/** What is wrong, by field, and with the whole. */
 	faults: Readonly<Record<Id, string>> = {};
 	said: string | undefined;
+	/** The answer in doubt was the sign-in's. */
+	signedOut = false;
 
 	constructor(
 		private readonly space: OpenSpace,
@@ -55,6 +57,15 @@ export class Words {
 	}
 	kinds(): Id[] {
 		return Object.keys(this.#kept.typed ?? {});
+	}
+	/** Whether something stands here that is not saved, or not known to be. */
+	get held(): boolean {
+		return (
+			this.doubt !== undefined ||
+			Object.values(this.#kept.typed ?? {}).some((typed) =>
+				Object.values(typed).some((value) => value !== "" && value !== false),
+			)
+		);
 	}
 
 	choose(kind: Id): void {
@@ -83,6 +94,18 @@ export class Words {
 		});
 	}
 
+	/** Lets the entry in doubt go, words and all; what became of it is for the records to show. */
+	letGo(): void {
+		const { doubt, ...kept } = this.#kept;
+		if (this.busy || !doubt) return;
+		this.#kept = kept;
+		this.drop(doubt.kind);
+	}
+	/** Throws away all that stands here. */
+	clear(): void {
+		if (!this.busy) this.#keep({});
+	}
+
 	/** Sends the words as a new record. Without one: nothing was sent, it was refused, or no answer came. */
 	async save(id: Id): Promise<SpaceRecord | undefined> {
 		if (this.locked) return undefined;
@@ -109,6 +132,7 @@ export class Words {
 
 	async #send(add: RecordAdd): Promise<SpaceRecord | undefined> {
 		this.busy = true;
+		this.signedOut = false;
 		this.#tell({ faults: {}, said: undefined });
 		// Kept before it is sent: a page that closes meanwhile does not know the answer either.
 		this.#keep({ ...this.#kept, doubt: add });
@@ -124,6 +148,7 @@ export class Words {
 	}
 	#settle(add: RecordAdd, outcome: Outcome): void {
 		if (outcome.is === "lost") {
+			this.signedOut = outcome.signedOut === true;
 			this.#keep(this.#kept);
 			return;
 		}
@@ -151,12 +176,7 @@ export class Words {
 	}
 	#keep(kept: Kept): void {
 		this.#kept = kept;
-		const empty =
-			!kept.doubt &&
-			!Object.values(kept.typed ?? {}).some((typed) =>
-				Object.values(typed).some((value) => value !== "" && value !== false),
-			);
-		this.space.device.put(this.name, empty ? undefined : kept);
+		this.space.device.put(this.name, this.held ? kept : undefined);
 		this.#emit();
 	}
 	#emit(): void {

@@ -12,8 +12,9 @@ import { translate as t } from "../lib/messages.ts";
 import type { PocketServer } from "../lib/pocket-server.ts";
 import { signal } from "../lib/signal.ts";
 import { toast } from "../lib/toast.ts";
+import { Correction } from "./correction.ts";
 import type { Device } from "./device.ts";
-import { type LeftWords, leftIn } from "./left-words.ts";
+import { type LeftWords, leftIn, leftOf, reachable } from "./left-words.ts";
 import { PageStore } from "./page-store.ts";
 import { Ranges } from "./ranges.ts";
 import { refusalText } from "./wording.ts";
@@ -66,6 +67,7 @@ export class OpenSpace {
 	/** What he chose in a part that no filter of the page holds, such as a table's kind. */
 	readonly #choices = new Map<Id, string>();
 	readonly #words = new Map<Id, Words>();
+	readonly #corrections = new Map<string, Correction>();
 	readonly #ticks = new Map<
 		string,
 		{ on: boolean; version: number; busy: boolean }
@@ -178,10 +180,15 @@ export class OpenSpace {
 		// An answer from before what is known already.
 		if (Math.min(view.rev, data.rev) < this.#rev) return;
 		this.#rev = Math.max(view.rev, data.rev);
-		const known = this.view?.version === view.version ? this.view : undefined;
+		// What a refusal took off the page is taken anew, also of the same version.
+		const known =
+			this.state === "ready" && this.view?.version === view.version
+				? this.view
+				: undefined;
 		// The same version keeps its object, so nothing of the page is made anew.
 		this.view = known ? { ...view, def: known.def } : view;
 		this.state = "ready";
+		if (!known) this.ranges.keep(this.view.def);
 		this.failed = new Set(data.failed);
 		this.sources = data.sources;
 		const stale = Object.entries(known ? this.answers : {}).filter(([query]) =>
@@ -198,10 +205,12 @@ export class OpenSpace {
 			this.state = "gone";
 			this.view = this.view && { ...this.view, def: NONE };
 			this.store.take(NONE, {}, false);
-			return;
+			this.away = false;
+		} else {
+			this.away = true;
+			if (!this.view) this.state = "failed";
 		}
-		this.away = true;
-		if (!this.view) this.state = "failed";
+		// A server that cannot check a login for a moment answers as if the Space were not there.
 		this.#again = setTimeout(() => void this.load(), this.#wait);
 		this.#wait = Math.min(this.#wait * 2, AGAIN_MOST_MS);
 	}
@@ -217,20 +226,66 @@ export class OpenSpace {
 		}
 		return words;
 	}
+	/** What he does to one record. */
+	correction(record: string): Correction {
+		let words = this.#corrections.get(record);
+		if (!words) {
+			words = new Correction(this, record, `${this.id}/changes/${record}`);
+			this.#corrections.set(record, words);
+		}
+		return words;
+	}
 	/** Typed words that no field of this version can show. */
 	left(): LeftWords[] {
 		if (!this.view || this.state !== "ready") return [];
-		const start = `${this.id}/words/`;
-		const els = new Set([
-			...this.#words.keys(),
-			...this.device.names(start).map((name) => name.slice(start.length)),
-		]);
-		return [...els].flatMap((el) =>
-			leftIn(this.words(el), this.view?.def ?? NONE),
-		);
+		const { def, archivedAt } = this.view;
+		const may = this.owner && !archivedAt;
+		const reach = reachable(def, this.answers, may);
+		const { words, corrections } = this.#kept();
+		return [
+			...words.flatMap((one) =>
+				leftIn(one, def, may, () => void this.#askAgain(one)),
+			),
+			...corrections.flatMap((one) =>
+				leftOf(one, reach, () => void one.askAgain()),
+			),
+		];
 	}
-	letGo({ el, kind, field }: LeftWords): void {
-		this.words(el).drop(kind, field);
+	async #askAgain(words: Words): Promise<void> {
+		const saved = await words.askAgain();
+		if (saved) this.added(saved, t("It was saved, and only once."));
+	}
+	/** All words of this Space: those typed since the page loaded, and those the device kept. */
+	#kept() {
+		const named = (part: string) => {
+			const start = `${this.id}/${part}/`;
+			return this.device.names(start).map((name) => name.slice(start.length));
+		};
+		for (const el of named("words")) this.words(el);
+		for (const record of named("changes")) this.correction(record);
+		return {
+			words: [...this.#words.values()],
+			corrections: [...this.#corrections.values()],
+		};
+	}
+	/** Where something stands that is not saved, or not known to be; whether the device has room for it or not. */
+	held(): string[] {
+		const { words, corrections } = this.#kept();
+		return [
+			...words.flatMap((one) => (one.held ? `${this.id}/words/${one.el}` : [])),
+			...corrections.flatMap((one) =>
+				one.held ? `${this.id}/changes/${one.id}` : [],
+			),
+		];
+	}
+	letAllGo(): void {
+		const { words, corrections } = this.#kept();
+		for (const one of words) one.clear();
+		for (const one of corrections) one.leave();
+		this.#emit();
+	}
+	/** Something of it changed that its parts do not hear of by themselves. */
+	told(): void {
 		this.#emit();
 	}
 
@@ -276,17 +331,28 @@ export class OpenSpace {
 		);
 	}
 	/** An act whose only place is its notice: what became of it, and the same again when nobody knows. */
-	async settle(ask: Ask, done: string): Promise<void> {
+	async settle(ask: Ask, done: string): Promise<Outcome> {
 		const outcome = await this.send(ask);
-		if (outcome.is === "saved") return this.#say(done);
-		if (outcome.is === "refused") return this.say(refusalText(outcome));
-		if (this.login.ended.aborted) return;
+		if (outcome.is === "saved") this.done(done);
+		else if (outcome.is === "refused") this.say(refusalText(outcome));
+		else
+			this.unsure(
+				t("Not sure whether that went through."),
+				() => void this.settle(ask, done),
+			);
+		return outcome;
+	}
+	/** Nobody knows what became of an act: a notice, with the way to ask for the same again. */
+	unsure(text: string, again: () => void): void {
 		toast(
-			t("Not sure whether that went through."),
+			text,
 			"danger",
-			{ label: t("Ask again"), run: () => void this.settle(ask, done) },
+			{ label: t("Ask again"), run: again },
 			this.login.ended,
 		);
+	}
+	done(text: string): void {
+		this.#say(text);
 	}
 	say(text: string): void {
 		toast(text, "danger", undefined, this.login.ended);
@@ -323,16 +389,15 @@ export class OpenSpace {
 				{ id: row.id, version: tick.version },
 				{ [field]: sent },
 			);
-			const outcome = await this.send(ask);
-			if (outcome.is === "saved") {
-				tick.version = outcome.record.version;
-				continue;
-			}
+			let outcome = await this.send(ask);
 			if (outcome.is === "refused") this.say(refusalText(outcome));
-			else void this.settle(ask, t("It was saved, and only once."));
-			break;
+			else if (outcome.is === "lost")
+				outcome = await this.settle(ask, t("It was saved after all."));
+			if (outcome.is !== "saved") break;
+			tick.version = outcome.record.version;
+			// Reading takes a while as well, and he may press again during it.
+			if (tick.on === sent) await this.load();
 		} while (tick.on !== sent);
-		await this.load();
 		this.#ticks.delete(row.id);
 		this.#emit();
 	}
@@ -345,9 +410,4 @@ export class OpenSpace {
 
 const NONE = { v: 1 as const, kinds: [], queries: {}, pages: [] };
 /** Refusals that say the page is not what the server has. */
-const RELOADS: ReadonlySet<string> = new Set([
-	"changed",
-	"stale",
-	"gone",
-	"archived",
-]);
+const RELOADS: ReadonlySet<string> = new Set(["changed", "stale", "archived"]);
