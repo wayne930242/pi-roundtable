@@ -1763,6 +1763,7 @@ A refused request has one of these codes in `refused`, a `ScheduleRunRefusal`:
 | `dropped` | `paused`, `gone` or `once` when the schedule changed before the run could start, or `late` when no check could start it within 10 minutes |
 
 A dropped or lost run is not started again.
+The scheduler starts only the requests of the built-in `schedule-runs` plugin: a plugin of yours that replaces `SCHEDULE_RUNS` starts its runs itself.
 Only one host starts a request, and never while another run of the schedule is going.
 A due run waits in the same way while a run asked for is going, and follows it.
 After a crash, the interrupted run counts as going for up to 2 minutes.
