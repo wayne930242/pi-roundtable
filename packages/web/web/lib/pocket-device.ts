@@ -3,8 +3,10 @@
 // the copies are written and read is `pocket-copies.ts`.
 
 const PREFIX = "rt-pocket:";
-export const keyOf = (owner: string, name = ""): string =>
-	`${PREFIX}${encodeURIComponent(owner)}:${name}`;
+/** What the Spaces keep, under the same rules. */
+export const SPACES = "rt-space:";
+export const keyOf = (owner: string, name = "", prefix = PREFIX): string =>
+	`${prefix}${encodeURIComponent(owner)}:${name}`;
 
 /** The page's storage, where it has one: it can be off, or full. */
 export const local = (): Storage | undefined => {
@@ -19,16 +21,16 @@ export const keysOf = (storage: Storage): string[] =>
 	Array.from({ length: storage.length }, (_, at) => storage.key(at) ?? "");
 
 type Leave = () => Promise<boolean>;
-let leave: Leave | undefined;
-/** What the open notebook does before a logout drops its copies: false keeps the person here. */
+const leaves = new Set<Leave>();
+/** What the open notebook, or the Spaces, do before a logout drops their copies: false keeps the person here. */
 export function onLogout(next: Leave): () => void {
-	leave = next;
-	return () => {
-		if (leave === next) leave = undefined;
-	};
+	leaves.add(next);
+	return () => void leaves.delete(next);
 }
-export const notesMayGo = async (): Promise<boolean> =>
-	(await leave?.()) ?? true;
+export async function notesMayGo(): Promise<boolean> {
+	for (const leave of [...leaves]) if (!(await leave())) return false;
+	return true;
+}
 
 const LOGIN = "rt-pocket-login:";
 const loginKey = (owner: string) => `${LOGIN}${encodeURIComponent(owner)}`;
@@ -91,12 +93,15 @@ export function forgetNotes(except?: string, storage = local()): void {
 		clearTimeout(settling);
 	}
 	if (!storage) return;
-	const own = except === undefined ? undefined : keyOf(except);
 	const current = except === undefined ? undefined : loginKey(except);
 	// Close the other pages' way back to the device before clearing what they left.
 	for (const key of keysOf(storage))
 		if (key.startsWith(LOGIN) && key !== current) storage.removeItem(key);
-	for (const key of keysOf(storage))
-		if (key.startsWith(PREFIX) && !(own && key.startsWith(own)))
-			storage.removeItem(key);
+	for (const prefix of [PREFIX, SPACES])
+		for (const key of keysOf(storage))
+			if (
+				key.startsWith(prefix) &&
+				!(except !== undefined && key.startsWith(keyOf(except, "", prefix)))
+			)
+				storage.removeItem(key);
 }

@@ -1,0 +1,316 @@
+import { type CSSProperties, type PointerEvent, useState } from "react";
+import type { Kind, QueryAnswer } from "../../../src/space/types.ts";
+import { Segmented } from "../../components/segmented.tsx";
+import { plural, translate as t } from "../../lib/messages.ts";
+import { useSpace } from "../space-context.ts";
+import { PartHead, time, unread } from "./bits.tsx";
+import { axisText, labelsOf, type Scale, scaleOf } from "./chart-scale.ts";
+import type { PartView } from "./registry.tsx";
+
+const percent = (share: number) => `${(share * 100).toFixed(2)}%`;
+
+export function ChartPart(props: PartView<"Chart">) {
+	const { el, title, form, query, ranges, goal, limit } = props;
+	const space = useSpace();
+	const answer = space.answerFor(el, query);
+	const { missing, note } = unread(space, [query]);
+	const own = space.view?.def.queries[query];
+	const kind = space.view?.def.kinds.find((one) => one.id === own?.from);
+	const scale = answer && scaleOf({ form, goal, limit }, answer, kind);
+	const [looked, look] = useState<number>();
+	const count = scale?.points.length ?? 0;
+	const at = Math.min(looked ?? count - 1, count - 1);
+	const days = space.ranges.chosen(el) ?? own?.days;
+	return (
+		<>
+			<PartHead title={title}>
+				{answer && scale ? (
+					<Read answer={answer} scale={scale} at={at} />
+				) : null}
+			</PartHead>
+			{ranges ? (
+				<Segmented
+					legend={t("How many days")}
+					name={`${space.id}-${el}-days`}
+					value={days === undefined ? undefined : `${days}`}
+					options={ranges.map((one) => ({
+						value: `${one}`,
+						label: plural(one, "{count} day", "{count} days"),
+					}))}
+					onChange={(value) => void space.look(el, query, Number(value))}
+				/>
+			) : null}
+			{answer && scale ? (
+				<Plot
+					{...props}
+					answer={answer}
+					scale={scale}
+					kind={kind}
+					at={at}
+					looking={looked !== undefined}
+					look={look}
+					waits={space.ranges.waits(el)}
+				/>
+			) : missing ? null : (
+				<p className="space-plot-none">
+					{t("Nothing recorded yet. The chart starts with the first one.")}
+				</p>
+			)}
+			{note}
+		</>
+	);
+}
+
+/** What the chart says at the day looked at: the newest unless he points at another. */
+function told({ unit }: QueryAnswer, { points }: Scale, at: number) {
+	const point = points[at];
+	const value = point ? `${point.row.text}${unit ? ` ${unit}` : ""}` : "";
+	return { when: point?.row.when ?? "", value, point };
+}
+function Read({
+	answer,
+	scale,
+	at,
+}: {
+	answer: QueryAnswer;
+	scale: Scale;
+	at: number;
+}) {
+	const { when, value } = told(answer, scale, at);
+	return (
+		<p className="space-read">
+			{when} <b>{value}</b>
+		</p>
+	);
+}
+
+interface PlotProps extends PartView<"Chart"> {
+	answer: QueryAnswer;
+	scale: Scale;
+	kind: Kind | undefined;
+	at: number;
+	/** He points at a day, or has gone to one with the keys. */
+	looking: boolean;
+	look(at: number | undefined): void;
+	/** What he chose is still on its way. */
+	waits: boolean;
+}
+
+function Plot(props: PlotProps) {
+	const { title, form, answer, scale, goal, limit, at, looking, look } = props;
+	const { points } = scale;
+	const { when, value, point } = told(answer, scale, at);
+	const over = point?.over.some(Boolean);
+	const toPointer = (event: PointerEvent<HTMLElement>) => {
+		const box = event.currentTarget.getBoundingClientRect();
+		const share = (event.clientX - box.x) / (box.width || 1);
+		look(
+			Math.max(
+				0,
+				Math.min(points.length - 1, Math.floor(share * points.length)),
+			),
+		);
+	};
+	const state = point?.reached
+		? t("goal reached")
+		: over
+			? t("over the limit")
+			: undefined;
+	return (
+		<>
+			<div
+				className="space-plot"
+				data-form={form}
+				data-swipe-ignore=""
+				aria-busy={props.waits || undefined}
+			>
+				<div
+					className="space-area"
+					role="slider"
+					tabIndex={0}
+					aria-label={title ?? answer.name}
+					aria-valuemin={1}
+					aria-valuemax={points.length}
+					aria-valuenow={at + 1}
+					aria-valuetext={[`${when} ${value}`, state]
+						.filter(Boolean)
+						.join(", ")}
+					onPointerDown={toPointer}
+					onPointerMove={toPointer}
+					onPointerLeave={(event) => {
+						// A finger that lifts leaves its day in view, to be read; a tap elsewhere ends it.
+						if (event.pointerType === "mouse") look(undefined);
+					}}
+					onBlur={() => look(undefined)}
+					onKeyDown={(event) => {
+						const next = {
+							ArrowLeft: at - 1,
+							ArrowDown: at - 1,
+							ArrowRight: at + 1,
+							ArrowUp: at + 1,
+							Home: 0,
+							End: points.length - 1,
+						}[event.key];
+						if (next === undefined) return;
+						event.preventDefault();
+						look(Math.max(0, Math.min(points.length - 1, next)));
+					}}
+				>
+					{form === "bars" ? (
+						<Bars scale={scale} at={looking ? at : undefined} />
+					) : (
+						<Lines scale={scale} />
+					)}
+					{looking && point && form !== "bars" ? (
+						<span className="space-cursor" style={{ left: percent(point.x) }} />
+					) : null}
+				</div>
+				{guides(props).map((line, index) => (
+					<span
+						// biome-ignore lint/suspicious/noArrayIndexKey: a line is its place in the list
+						key={index}
+						className="space-guide"
+						data-soft={line.soft || undefined}
+						style={{ bottom: percent(scale.y(line.value)) }}
+					>
+						<span>{axisText(line.value, answer, time)}</span>
+					</span>
+				))}
+			</div>
+			<p className="space-days" data-each={points.length <= 7 || undefined}>
+				{labelsOf(points).map((label, index) => (
+					// biome-ignore lint/suspicious/noArrayIndexKey: two records can be of one day
+					<span key={index}>{label}</span>
+				))}
+			</p>
+			<Key
+				goal={goal}
+				limit={limit}
+				answer={answer}
+				kind={props.kind}
+				form={form}
+			/>
+		</>
+	);
+}
+
+/** The lines across: the goal or the limits, else the lowest and the highest of a line's own numbers. */
+function guides({ form, goal, limit, scale }: PlotProps) {
+	if (goal !== undefined) return [{ value: goal, soft: false }];
+	if (limit?.length) return limit.map((value) => ({ value, soft: false }));
+	const all = scale.points.flatMap(({ values }) => values);
+	const ends =
+		form === "bars" ? [Math.max(...all)] : [Math.max(...all), Math.min(...all)];
+	return [...new Set(ends)].map((value) => ({ value, soft: true }));
+}
+
+const Bars = ({
+	scale: { points, y },
+	at,
+}: {
+	scale: Scale;
+	at: number | undefined;
+}) => (
+	<div
+		className="space-bars"
+		style={
+			{
+				"--gap":
+					points.length <= 7
+						? "6%"
+						: points.length <= 14
+							? "2.4%"
+							: points.length <= 30
+								? "0.9%"
+								: "0.2%",
+			} as CSSProperties
+		}
+	>
+		{points.map(({ row, values: [value = 0], reached }, index) => (
+			<i
+				key={row.id}
+				data-short={reached === false || undefined}
+				data-at={at === undefined ? undefined : at === index ? "on" : "off"}
+				style={{ height: percent(Math.max(0, y(value))) }}
+			/>
+		))}
+	</div>
+);
+
+function Lines({ scale: { points, y } }: { scale: Scale }) {
+	const lines = points[0]?.values.map((_, line) =>
+		points
+			.map(
+				({ x, values }) =>
+					`${(x * 100).toFixed(2)},${((1 - y(values[line] ?? 0)) * 100).toFixed(2)}`,
+			)
+			.join(" "),
+	);
+	return (
+		<>
+			<svg
+				viewBox="0 0 100 100"
+				preserveAspectRatio="none"
+				aria-hidden="true"
+				focusable="false"
+			>
+				{lines?.map((line, index) => (
+					// biome-ignore lint/suspicious/noArrayIndexKey: the first and the second number
+					<polyline key={index} points={line} />
+				))}
+			</svg>
+			{points.flatMap(({ row, x, values, over }) =>
+				values.map((value, line) => (
+					<i
+						key={`${row.id}-${line === 0 ? "a" : "b"}`}
+						className="space-dot"
+						data-over={over[line] || undefined}
+						style={{ left: percent(x), bottom: percent(y(value)) }}
+					/>
+				)),
+			)}
+		</>
+	);
+}
+
+/** What the marks of a chart mean, in words. */
+function Key({
+	goal,
+	limit,
+	answer,
+	kind,
+	form,
+}: Pick<PlotProps, "goal" | "limit" | "answer" | "kind" | "form">) {
+	if (goal !== undefined)
+		return (
+			<p className="space-key">
+				<i data-mark="reached" />
+				{t("{goal} or more", { goal: axisText(goal, answer, time) })}
+			</p>
+		);
+	const names =
+		form === "pair"
+			? (kind?.fields ?? [])
+					.filter(({ type, retired }) => type === "number" && !retired)
+					.slice(0, 2)
+			: [];
+	if (!limit?.length && !names.length) return null;
+	return (
+		<p className="space-key">
+			{names.map(({ id, name }, index) => (
+				<span key={id}>
+					<i data-mark={index ? "second" : "first"} />
+					{name}
+				</span>
+			))}
+			{limit?.length ? (
+				<span>
+					<i data-mark="over" />
+					{t("over {limit}", {
+						limit: limit.map((one) => axisText(one, answer, time)).join("/"),
+					})}
+				</span>
+			) : null}
+		</p>
+	);
+}

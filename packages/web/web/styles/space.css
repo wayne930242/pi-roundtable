@@ -1,0 +1,373 @@
+/*
+ * The Spaces: a shelf of books bound in cloth, each with its own numbers on the cover, and the one
+ * that is open, with its name, its pages and the columns they are laid out in. What stands in the
+ * columns is dressed by `space-parts.css`.
+ */
+
+:is(.space-shelf, .space-room) {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+	--cloth: #2f4f47;
+	--space-fill: light-dark(#a87412, #e8bf5c);
+}
+
+/* ── The shelf ─────────────────────────────────────────────────────────────────────────────────── */
+
+.space-books {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	align-content: start;
+	gap: 24px 18px;
+	padding: 10px 20px 32px;
+}
+
+[data-steady="wide"] .space-books {
+	grid-template-columns: repeat(auto-fill, 196px);
+	gap: 30px 28px;
+	padding: 14px 28px 40px;
+}
+
+[data-steady="wide"] .space-shelf .steady-head {
+	padding-inline: 28px 20px;
+}
+
+.space-book {
+	display: block;
+	min-width: 0;
+	border-radius: 4px;
+	color: inherit;
+	text-decoration: none;
+}
+
+.space-cloth {
+	position: relative;
+	display: block;
+	aspect-ratio: 4 / 5;
+	overflow: hidden;
+	border-radius: 4px 9px 9px 4px;
+	/* The spine: an edge, the light on it, and the groove the cover turns on. */
+	background:
+		linear-gradient(
+			90deg,
+			rgb(0 0 0 / 0.27) 0 3px,
+			rgb(255 255 255 / 0.13) 3px 4px,
+			transparent 4px 13px,
+			rgb(0 0 0 / 0.2) 13px 14px,
+			transparent 14px
+		),
+		var(--cloth);
+	box-shadow: 0 6px 16px var(--scrim);
+	color: #f1ecdc;
+	transition: transform 180ms var(--ease-out);
+}
+
+[data-cloth="wine"] {
+	--cloth: #5e323d;
+}
+
+[data-cloth="ink"] {
+	--cloth: #33497a;
+}
+
+[data-cloth="bark"] {
+	--cloth: #604a2b;
+}
+
+.space-book:active .space-cloth {
+	transform: scale(0.97);
+}
+
+@media (hover: hover) {
+	.space-book:hover .space-cloth {
+		transform: translateY(-4px);
+	}
+}
+
+.space-cloth b {
+	display: -webkit-box;
+	margin: 18px 14px 0 28px;
+	overflow: hidden;
+	font: 600 1.3125rem / 1.25 var(--font-heading, inherit);
+	letter-spacing: 0.04em;
+	overflow-wrap: anywhere;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	line-clamp: 2;
+}
+
+.space-cloth small {
+	display: block;
+	margin: 6px 14px 0 28px;
+	font-size: 0.8125rem;
+	line-height: 1.4;
+}
+
+.space-cloth > svg {
+	position: absolute;
+	inset: auto 16px 18px 28px;
+	width: calc(100% - 44px);
+	height: 42%;
+	overflow: visible;
+}
+
+.space-see {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 30px;
+	padding: 9px 0 0 2px;
+	color: var(--muted);
+	font-size: 0.8125rem;
+}
+
+.space-see svg {
+	flex: none;
+}
+
+.space-archived {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: var(--touch);
+	margin: 0 24px 28px;
+	color: var(--muted);
+	font-size: 0.875rem;
+}
+
+[data-steady="wide"] .space-archived {
+	margin-inline: 32px;
+}
+
+.space-first,
+.space-alone {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 12px;
+	max-width: 560px;
+	margin: 0 auto;
+	padding: 18vh 24px 60px;
+}
+
+.space-first h2,
+.space-alone h2 {
+	margin: 0;
+	font-size: 1.6875rem;
+	line-height: 1.35;
+}
+
+.space-first p {
+	max-width: 34em;
+	margin: 0;
+	color: var(--muted);
+}
+
+/* ── One Space ─────────────────────────────────────────────────────────────────────────────────── */
+
+.space-head {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+	min-height: 62px;
+	padding: calc(10px + var(--safe-top)) 10px 6px;
+}
+
+[data-steady="wide"] .space-head {
+	padding: calc(14px + var(--safe-top)) 20px 6px 14px;
+}
+
+.space-head .icon-button {
+	flex: none;
+	width: var(--touch);
+	height: var(--touch);
+	border: 0;
+	border-radius: 12px;
+	background: transparent;
+	color: var(--muted);
+}
+
+.space-head .icon-button:hover {
+	background: var(--surface-2);
+	color: var(--text);
+}
+
+.space-name {
+	flex: 1;
+	min-width: 0;
+	min-height: var(--touch);
+	padding: 2px 8px;
+}
+
+.space-name h1 {
+	margin: 0;
+	overflow: hidden;
+	font-size: 1.3125rem;
+	line-height: 1.25;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.space-name p {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	margin: 0;
+	color: var(--muted);
+	font-size: 0.8125rem;
+	white-space: nowrap;
+}
+
+.space-name svg {
+	flex: none;
+}
+
+.space-name p span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.space-tabs.tabs {
+	display: flex;
+	flex: none;
+	flex-wrap: nowrap;
+	gap: 4px;
+	margin: 0;
+	padding: 2px 14px 8px;
+	overflow-x: auto;
+	border: 0;
+	background: none;
+	scrollbar-width: none;
+	touch-action: pan-x;
+}
+
+[data-steady="wide"] .space-tabs.tabs {
+	padding-left: 22px;
+}
+
+.space-tabs.tabs button {
+	flex: none;
+	min-height: var(--touch);
+	padding: 0 17px;
+	border: 0;
+	border-radius: 14px;
+	background: transparent;
+	color: var(--muted);
+	font-size: 0.96875rem;
+	font-weight: 400;
+	white-space: nowrap;
+}
+
+.space-tabs.tabs button[aria-selected="true"] {
+	background: var(--surface-2);
+	color: var(--text);
+	font-weight: 600;
+}
+
+.space-strip {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	margin: 0 14px 8px;
+	padding: 10px 14px;
+	border-radius: 12px;
+	background: var(--surface-2);
+	color: var(--text);
+	font-size: 0.875rem;
+}
+
+.space-strip p {
+	flex: 1;
+	min-width: 0;
+	margin: 0;
+}
+
+.space-strip p span {
+	display: block;
+	max-height: 4.5em;
+	overflow: auto;
+	color: var(--muted);
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.space-strip button {
+	flex: none;
+}
+
+.space-scroll {
+	flex: 1;
+	min-height: 0;
+	overflow-x: hidden;
+	container-type: inline-size;
+}
+
+.space-cols {
+	display: grid;
+	gap: 30px;
+	max-width: 1130px;
+	padding: 10px 20px 40px;
+}
+
+[data-steady="wide"] .space-cols {
+	padding: 12px 30px 48px;
+}
+
+.space-cols[data-one] {
+	max-width: 880px;
+}
+
+.space-main,
+.space-side {
+	display: grid;
+	align-content: start;
+	gap: 30px;
+	min-width: 0;
+}
+
+.space-side {
+	gap: 14px;
+}
+
+@container (min-width: 880px) {
+	.space-cols:not([data-one]) {
+		grid-template-columns: minmax(0, 1fr) 336px;
+		gap: 44px;
+	}
+}
+
+/* ── While it loads ────────────────────────────────────────────────────────────────────────────── */
+
+.space-bone {
+	display: block;
+	min-height: 131px;
+	border-radius: 16px;
+	background: var(--surface-2);
+	box-shadow: none;
+	opacity: 0.6;
+}
+
+.space-bone[data-tall] {
+	min-height: 232px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.space-bone {
+		animation: space-bone 1s infinite alternate ease-in-out;
+	}
+}
+
+@keyframes space-bone {
+	to {
+		opacity: 0.3;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.space-cloth {
+		transition: none;
+	}
+}

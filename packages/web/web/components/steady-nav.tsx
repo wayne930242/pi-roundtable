@@ -71,7 +71,7 @@ export function SteadyNav(props: {
 			{roots.map((root) => (
 				<a
 					key={root.pane}
-					href={hrefFor(root.pane && root.key ? "room" : root.pane, root.key)}
+					href={hrefFor(!root.pane && root.key ? "room" : root.pane, root.key)}
 					data-root={root.pane || "conversation"}
 					data-end={root.end || undefined}
 					aria-current={root.pane === current ? "page" : undefined}

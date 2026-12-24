@@ -1,0 +1,8 @@
+import { installStyle } from "../lib/lazy-style.ts";
+import css from "../styles/space.css" with { type: "text" };
+import partsCss from "../styles/space-parts.css" with { type: "text" };
+
+export const installSpaceStyle = (): void => {
+	installStyle("space", css);
+	installStyle("space-parts", partsCss);
+};

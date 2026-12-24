@@ -1,0 +1,216 @@
+import { useLayoutEffect, useRef } from "react";
+import { Icon } from "../components/icons.tsx";
+import { Failure } from "../components/states.tsx";
+import { panelId, Tabs, tabId } from "../components/tabs.tsx";
+import { EASE_OUT } from "../lib/back-swipe.ts";
+import { useConfig } from "../lib/config.ts";
+import { clock } from "../lib/format.ts";
+import { translate as t } from "../lib/messages.ts";
+import { reducedMotion } from "../lib/motion.ts";
+import { useInView } from "../lib/pane.ts";
+import { hrefFor } from "../lib/router.ts";
+import { useSpaces } from "../lib/space-live.ts";
+import type { SpacesBook } from "./book.ts";
+import { AdjustPlace } from "./builder-places.tsx";
+import { seenBy } from "./cover.tsx";
+import { LeftStrip } from "./left-strip.tsx";
+import type { OpenSpace } from "./open-space.ts";
+import { PageBody } from "./page-body.tsx";
+import { OpenSpaceContext, useFollow } from "./space-context.ts";
+import { installSpaceStyle } from "./style.ts";
+
+/** One Space: its name, who sees it, its pages, and the page he is at. */
+export function SpaceView({ id }: { id: string }) {
+	installSpaceStyle();
+	const book = useSpaces();
+	return (
+		<div className="space-room">
+			{book ? (
+				<Opened key={id} book={book} space={book.space(id)} />
+			) : (
+				<Head name="" />
+			)}
+		</div>
+	);
+}
+
+function Head({
+	name,
+	space,
+}: {
+	name: string;
+	space?: OpenSpace | undefined;
+}) {
+	const view = space?.view;
+	return (
+		<header className="space-head">
+			<a
+				className="icon-button"
+				href={hrefFor("space")}
+				aria-label={t("Back to all Spaces")}
+			>
+				<Icon name="back" />
+			</a>
+			<div className="space-name">
+				<h1>{name}</h1>
+				{view ? (
+					<p>
+						<Icon
+							name={view.by || view.people.length ? "people" : "lock"}
+							size={14}
+						/>
+						<span>{seenBy(view)}</span>
+					</p>
+				) : null}
+			</div>
+			{space?.owner ? <AdjustPlace space={space.id} /> : null}
+		</header>
+	);
+}
+
+function Opened({ book, space }: { book: SpacesBook; space: OpenSpace }) {
+	useFollow(space);
+	useInView(() => {
+		book.arrive(space.id);
+		return undefined;
+	}, space.id);
+	const card = book.cards?.find((one) => one.id === space.id);
+	const { view, state } = space;
+	const name = view?.name ?? card?.name ?? "";
+	if (state === "gone")
+		return (
+			<>
+				<Head name="" />
+				<div className="space-alone">
+					<h2>
+						{view?.by
+							? t("This Space is not shared with you now.")
+							: t("This Space is not here any more.")}
+					</h2>
+					<a href={hrefFor("space")}>{t("Back to all Spaces")}</a>
+				</div>
+			</>
+		);
+	if (!view)
+		return (
+			<>
+				<Head name={name} />
+				{state === "failed" ? (
+					<div className="space-alone">
+						<Failure message={t("This Space could not be read.")} />
+						<button
+							type="button"
+							className="secondary"
+							onClick={() => void space.load()}
+						>
+							{t("Try again")}
+						</button>
+					</div>
+				) : (
+					<Bones />
+				)}
+			</>
+		);
+	return (
+		<OpenSpaceContext.Provider value={space}>
+			<Head name={name} space={space} />
+			<Pages space={space} />
+		</OpenSpaceContext.Provider>
+	);
+}
+
+const SHIFT = 28;
+
+function Pages({ space }: { space: OpenSpace }) {
+	const { page, view } = space;
+	const scroll = useRef<HTMLDivElement>(null);
+	const pages = view?.def.pages ?? [];
+	const at = pages.findIndex((one) => one.id === page?.id);
+	const before = useRef({ id: page?.id, at });
+	useLayoutEffect(() => {
+		const was = before.current;
+		before.current = { id: page?.id, at };
+		const box = scroll.current;
+		if (!box || was.id === page?.id) return;
+		box.scrollTop = 0;
+		const drawn = box.firstElementChild;
+		if (reducedMotion() || typeof drawn?.animate !== "function") return;
+		const side = at < was.at ? -SHIFT : SHIFT;
+		drawn.animate(
+			[
+				{ transform: `translate3d(${side}px, 0, 0)`, opacity: 0 },
+				{ transform: "none", opacity: 1 },
+			],
+			{ duration: 190, easing: EASE_OUT },
+		);
+	});
+	if (!view || !page) return null;
+	const prefix = `space-${space.id}`;
+	return (
+		<>
+			<Tabs
+				className="space-tabs"
+				label={t("Pages")}
+				prefix={prefix}
+				value={page.id}
+				tabs={pages.map(({ id, name }) => ({ value: id, label: name }))}
+				onChange={(id) => space.turn(id)}
+			/>
+			<Notices space={space} />
+			<div
+				ref={scroll}
+				className="steady-body space-scroll"
+				role="tabpanel"
+				id={panelId(prefix, page.id)}
+				aria-labelledby={tabId(prefix, page.id)}
+			>
+				<PageBody key={page.id} space={space} def={view.def} page={page.id} />
+			</div>
+		</>
+	);
+}
+
+function Notices({ space }: { space: OpenSpace }) {
+	const { timeZone } = useConfig();
+	const { view, away, readAt } = space;
+	return (
+		<>
+			{away && readAt ? (
+				<p className="space-strip" role="status">
+					{t("Out of reach. This is how it was at {time}.", {
+						time: clock(readAt, timeZone),
+					})}
+				</p>
+			) : null}
+			{view?.older ? (
+				<p className="space-strip">
+					{t(
+						"The newest version does not open here, so this is the one before.",
+					)}
+				</p>
+			) : null}
+			{view?.archivedAt ? (
+				<p className="space-strip">
+					{t("This Space is archived. It takes no entry.")}
+				</p>
+			) : null}
+			<LeftStrip space={space} />
+		</>
+	);
+}
+
+/** Each part has its place before its numbers are here, so nothing moves when they come. */
+const Bones = () => (
+	<div className="space-scroll" aria-busy="true">
+		<div className="space-cols">
+			<div className="space-main">
+				<span className="space-bone" data-tall="" />
+				<span className="space-bone" data-tall="" />
+			</div>
+			<div className="space-side">
+				<span className="space-bone" data-tall="" />
+				<span className="space-bone" />
+			</div>
+		</div>
+	</div>
+);

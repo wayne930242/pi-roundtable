@@ -55,13 +55,17 @@
 	min-height: 0;
 }
 
-.app[data-steady="phone"] .steady-pane:not([data-detail]) {
+.app[data-steady="phone"] .steady-pane:is(:not([data-detail]), [data-bar]) {
 	bottom: calc(var(--steady-bar) + 14px + var(--safe-bottom));
 }
 
 .app[data-steady="phone"] .steady-pane[data-detail] {
 	z-index: 8;
 	box-shadow: -24px 0 60px var(--scrim);
+}
+
+.app[data-steady="phone"] .steady-pane[data-bar]:not([data-moving]) {
+	box-shadow: none;
 }
 
 .app[data-steady="phone"] .steady-pane[data-detail][data-under] {
@@ -293,7 +297,7 @@
 			visibility: hidden;
 		}
 
-		& .steady-pane:not([data-detail]) {
+		& .steady-pane:is(:not([data-detail]), [data-bar]) {
 			bottom: 0;
 		}
 	}

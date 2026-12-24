@@ -48,6 +48,8 @@ export const PUBLIC_NAME_ALLOWLIST: NameAllowlist = {
 		spell("context", "forge"),
 	],
 	"bun.lock": [spell("type", "safe"), spell("j", "ev")],
+	// json-render reads a field of this name in a model provider's answer. Our own sources are scanned without it.
+	"packages/web/dist/": [spell("type", "safe")],
 	".github/PACKAGE-RELEASES.md": [OWNER_HANDLE],
 	// The migration baseline builds the connectors plugin, whose one required option names the gateway.
 	"scripts/migration-ids.ts": [spell("context", "forge")],
@@ -191,12 +193,15 @@ const CJK_FILES = [
 	"packages/web/src/i18n/zh-tw-pages.ts",
 	"packages/web/src/i18n/zh-tw-pocket.ts",
 	"packages/web/src/i18n/zh-tw-settings.ts",
+	"packages/web/src/i18n/zh-tw-space.ts",
 	"packages/web/src/i18n/zh-tw-rows.ts",
 	"packages/web/src/i18n/zh-tw-webhooks.ts",
 	"packages/web/src/i18n/zh-tw-connectors.ts",
 	"packages/web/src/i18n/zh-tw.test.ts",
 	// A whole Space as its owner would have it, with invented contents; the checks and screens are tried on it.
 	"packages/web/src/space/example/health.ts",
+	"packages/web/web/space/pages.test.tsx",
+	"packages/web/web/space/entry.test.tsx",
 	"site/astro.config.mjs",
 	"src/characters/classes-a.ts",
 	"src/characters/classes-b.ts",

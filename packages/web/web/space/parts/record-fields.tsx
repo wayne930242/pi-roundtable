@@ -1,0 +1,158 @@
+import type { ReactNode } from "react";
+import type { Field, Id, Kind } from "../../../src/space/types.ts";
+import {
+	Checkbox,
+	FieldNote,
+	Select,
+	TextField,
+} from "../../components/fields.tsx";
+import { Segmented } from "../../components/segmented.tsx";
+import { translate as t } from "../../lib/messages.ts";
+import { liveFields, type Typed } from "../typed.ts";
+
+/** So many choices stand beside each other; more go into a drop-down. */
+const BESIDE = 4;
+
+interface FieldsProps {
+	kind: Kind;
+	/** Begins the ids and names of the controls, which are the page's alone. */
+	prefix: string;
+	typed: Typed;
+	faults: Readonly<Record<Id, string>>;
+	/** The words stand and cannot change: a request with them is out. */
+	locked: boolean;
+	write(field: Id, value: string | boolean): void;
+}
+
+/** The fields of one record: numbers beside each other, everything else in a row of its own. */
+export function RecordFields(props: FieldsProps) {
+	const fields = liveFields(props.kind);
+	const numbers = fields.filter(({ type }) => type === "number");
+	const others = fields.filter(({ type }) => type !== "number");
+	return (
+		<div className="space-fields">
+			{numbers.length ? (
+				<div className="space-figures">
+					{numbers.map((field) => (
+						<OneField key={field.id} {...props} field={field} />
+					))}
+				</div>
+			) : null}
+			{others.map((field) => (
+				<OneField key={field.id} {...props} field={field} />
+			))}
+		</div>
+	);
+}
+
+function OneField({
+	field,
+	prefix,
+	typed,
+	faults,
+	locked,
+	write,
+}: FieldsProps & { field: Field }) {
+	const id = `${prefix}-${field.id}`;
+	const fault = faults[field.id];
+	const value = typed[field.id];
+	const words = typeof value === "string" ? value : "";
+	const told = {
+		"aria-invalid": fault !== undefined || undefined,
+		"aria-describedby": fault === undefined ? undefined : `${id}-note`,
+	};
+	const unit =
+		field.unit ?? (field.as === "minutes" ? t("minutes") : undefined);
+	const name = field.optional
+		? t("{name}, optional", { name: field.name })
+		: field.name;
+	const around = (control: ReactNode) => (
+		<div className="space-field" data-type={field.type}>
+			<label htmlFor={id}>
+				{name}
+				{unit ? <small> {unit}</small> : null}
+			</label>
+			{control}
+			<Fault id={id} fault={fault} />
+		</div>
+	);
+	switch (field.type) {
+		case "check":
+			return (
+				<label className="space-tick">
+					<Checkbox
+						name={field.id}
+						checked={value === true}
+						disabled={locked}
+						onChange={(event) => write(field.id, event.target.checked)}
+					/>
+					{name}
+				</label>
+			);
+		case "choice":
+			return (field.choices ?? []).length <= BESIDE ? (
+				<div className="space-field" data-type="choice">
+					<span aria-hidden="true">{name}</span>
+					<fieldset className="space-locks" disabled={locked}>
+						<Segmented
+							wide
+							legend={name}
+							name={id}
+							value={value === undefined && !field.optional ? undefined : words}
+							options={[
+								...(field.choices ?? []).map((one) => ({
+									value: one,
+									label: one,
+								})),
+								...(field.optional ? [{ value: "", label: t("None") }] : []),
+							]}
+							onChange={(one) => write(field.id, one)}
+						/>
+					</fieldset>
+					<Fault id={id} fault={fault} />
+				</div>
+			) : (
+				around(
+					<Select
+						id={id}
+						name={field.id}
+						value={words}
+						disabled={locked}
+						{...told}
+						onChange={(event) => write(field.id, event.target.value)}
+					>
+						<option value="">
+							{field.optional ? t("None") : t("Choose…")}
+						</option>
+						{(field.choices ?? []).map((one) => (
+							<option key={one}>{one}</option>
+						))}
+					</Select>,
+				)
+			);
+		default:
+			return around(
+				<TextField
+					id={id}
+					name={field.id}
+					value={words}
+					readOnly={locked}
+					autoComplete="off"
+					inputMode={
+						field.type === "number" && (field.min ?? 0) >= 0
+							? "decimal"
+							: undefined
+					}
+					{...told}
+					onChange={(event) => write(field.id, event.target.value)}
+				/>,
+			);
+	}
+}
+
+const Fault = ({ id, fault }: { id: string; fault: string | undefined }) =>
+	fault === undefined ? null : (
+		<FieldNote id={`${id}-note`} tone="danger">
+			{fault}
+		</FieldNote>
+	);

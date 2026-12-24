@@ -1,0 +1,112 @@
+import type { SpaceCard, SpacesView } from "../../src/api-types.ts";
+import { PocketServer } from "../lib/pocket-server.ts";
+import { signal } from "../lib/signal.ts";
+import { Device } from "./device.ts";
+import { OpenSpace } from "./open-space.ts";
+
+/** Several changes at once are read together. */
+const GATHER_MS = 120;
+
+/** The Spaces of one login: the shelf, and each Space that was opened. */
+export class SpacesBook {
+	readonly owner: string;
+	readonly #changed = signal();
+	readonly subscribe = this.#changed.subscribe;
+	revision = 0;
+	readonly server: PocketServer;
+	readonly device: Device;
+	readonly #ended = new AbortController();
+	readonly ended = this.#ended.signal;
+	/** The live Spaces, the one changed last first; none before the first answer. */
+	cards: SpaceCard[] | undefined;
+	archived = 0;
+	/** The shelf could not be read last time. */
+	failed = false;
+	/** He has been at the shelf or in a Space since the page loaded. */
+	came = false;
+	/** The Space he was in last; none when he left from the shelf. */
+	last: string | undefined;
+	readonly #open = new Map<string, OpenSpace>();
+	readonly #told = new Set<string>();
+	#timer: ReturnType<typeof setTimeout> | undefined;
+	#serial = 0;
+
+	constructor({ owner }: { owner: string }) {
+		this.owner = owner;
+		this.server = new PocketServer(owner);
+		this.device = new Device(owner);
+	}
+
+	async load(): Promise<void> {
+		this.#serial += 1;
+		const serial = this.#serial;
+		try {
+			const { spaces, archived } = await this.server.ask<SpacesView>("spaces");
+			if (this.ended.aborted || serial !== this.#serial) return;
+			this.cards = spaces;
+			this.archived = archived;
+			this.failed = false;
+		} catch {
+			if (this.ended.aborted || serial !== this.#serial) return;
+			this.failed = true;
+		}
+		this.#emit();
+	}
+
+	/** A Space, read when it is first asked for. */
+	space(id: string): OpenSpace {
+		let space = this.#open.get(id);
+		if (!space) {
+			space = new OpenSpace(id, this);
+			this.#open.set(id, space);
+			void space.load();
+		}
+		return space;
+	}
+	/** The only Space he has, if he has not been here yet: it opens without its shelf. */
+	get only(): string | undefined {
+		return !this.came && this.cards?.length === 1
+			? this.cards[0]?.id
+			: undefined;
+	}
+	/** He stands in this Space, or without one at the shelf. */
+	arrive(space?: string): void {
+		if (this.came && this.last === space) return;
+		this.came = true;
+		this.last = space;
+		this.#emit();
+	}
+
+	/** In how many places words stand that are not saved, or not known to be. */
+	unsaved(): number {
+		return this.device.names("").filter((name) => name.includes("/words/"))
+			.length;
+	}
+
+	/** The server told of a change of these. */
+	changed(ids: readonly string[]): void {
+		for (const id of ids) this.#told.add(id);
+		this.#timer ??= setTimeout(() => {
+			this.#timer = undefined;
+			const told = [...this.#told];
+			this.#told.clear();
+			void this.load();
+			for (const id of told) void this.#open.get(id)?.load();
+		}, GATHER_MS);
+	}
+	/** Reads all of it again: what changed while the server was away was not told. */
+	again(): void {
+		void this.load();
+		for (const space of this.#open.values()) void space.load();
+	}
+
+	close(): void {
+		clearTimeout(this.#timer);
+		this.#ended.abort();
+	}
+
+	#emit(): void {
+		this.revision += 1;
+		this.#changed.emit();
+	}
+}

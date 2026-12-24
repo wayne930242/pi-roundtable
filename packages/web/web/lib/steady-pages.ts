@@ -11,6 +11,12 @@ export const FILES = "page:workspace";
 /** The notebook's wall is a root; the note open from it, or from a task or the panel, is one page that changes note. */
 export const WALL = "pocket";
 export const PAPER = "page:pocket";
+/** The shelf of all Spaces is a root; each Space opened from it is a page of its own. */
+export const SHELF = "space";
+const SPACE = "page:space/";
+/** The Space a page shows, if it is one. */
+export const spaceOf = (page: string | undefined): string | undefined =>
+	page?.startsWith(SPACE) ? page.slice(SPACE.length) : undefined;
 
 export const entryPage = (room: string): string => ENTRY + room;
 /** The fixed entry's room a page shows, if it is one. */

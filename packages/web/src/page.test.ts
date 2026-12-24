@@ -214,6 +214,28 @@ test("the round table ships as two lazy chunks: the WebGL scene stays small enou
 		).toBe(name === entry);
 });
 
+test("the Spaces are a lazy chunk with json-render in it, which a host without them never fetches", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "web-console-space-"));
+	await buildPage(dir);
+	const scripts = readdirSync(dir).filter((name) => name.endsWith(".js"));
+	const text = (name: string) => readFileSync(join(dir, name), "utf8");
+	const page = scripts.filter((name) => name.startsWith("chunk-space-"));
+	expect(page).toHaveLength(1);
+	const carriers = scripts.filter((name) =>
+		text(name).includes("must be used within a VisibilityProvider"),
+	);
+	expect(carriers).toEqual(page);
+	const [space = ""] = page;
+	const precached = /\["index\.html"[^\]]*\]/.exec(text("sw.js"))?.[0] ?? "";
+	expect(precached).toContain("chunk-workspace-");
+	expect(precached).not.toContain(space);
+	expect(readFileSync(join(dir, "index.html"), "utf8")).not.toContain(space);
+	// It was 74 KB when the first eight parts were drawn, json-render and zod being most of it.
+	expect(
+		gzipSync(readFileSync(join(dir, space)), { level: 9 }).length,
+	).toBeLessThanOrEqual(80 * 1024);
+});
+
 test("the files pane's editor is a lazy chunk of its own, each language another, and no file the page loads first carries CodeMirror", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "web-console-editor-"));
 	await buildPage(dir);
