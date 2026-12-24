@@ -1,9 +1,12 @@
 import type {
 	ScheduleAct,
+	SpaceData,
 	SpacePress,
 	SpacePressed,
+	SpaceView,
 } from "../../src/api-types.ts";
-import type { Id } from "../../src/space/types.ts";
+import { isPart } from "../../src/space/parts.ts";
+import type { El, Id } from "../../src/space/types.ts";
 import { store } from "../lib/app-store.ts";
 import type { PocketServer } from "../lib/pocket-server.ts";
 import { listedCoordinator } from "../lib/primary-chat.ts";
@@ -26,6 +29,8 @@ interface Pressed {
 	version(): number | undefined;
 	/** Reads the Space again: it tells how what was pressed goes on. */
 	load(): Promise<void>;
+	/** What the part of this element shows, the same words for as long as it is the same. */
+	shows(el: Id): string;
 	changed(): void;
 	readonly ended: AbortSignal;
 }
@@ -40,6 +45,8 @@ const TAP_MS = 1000;
 export class Presses {
 	readonly #asks = new Map<Id, SpacePress>();
 	readonly #states = new Map<Id, PressState>();
+	/** What a part showed when its press was refused. */
+	readonly #refusedAt = new Map<Id, string>();
 	constructor(
 		private readonly space: Pressed,
 		private readonly server: PocketServer,
@@ -68,9 +75,19 @@ export class Presses {
 		void this.space.load();
 	}
 
+	/** The Space was read: a refusal goes once its part shows something else, for its reason may be over. */
+	read(): void {
+		for (const [el, shown] of this.#refusedAt) {
+			if (this.space.shows(el) === shown) continue;
+			this.#refusedAt.delete(el);
+			if (this.#states.get(el)?.is === "refused") this.#states.delete(el);
+		}
+	}
+
 	async #send(ask: SpacePress): Promise<void> {
 		const { el, act } = ask;
 		this.#asks.set(el, ask);
+		this.#refusedAt.delete(el);
 		this.#states.set(el, { is: "busy", act });
 		this.space.changed();
 		let end: Refused | Lost | undefined;
@@ -87,8 +104,37 @@ export class Presses {
 		if (end?.is !== "lost") await this.space.load();
 		if (end) this.#states.set(el, { ...end, act });
 		else this.#states.delete(el);
+		if (end?.is === "refused") this.#refusedAt.set(el, this.space.shows(el));
 		this.space.changed();
 	}
+}
+
+/** What a part shows of the world, of all that a press of it can be refused for. */
+export function shownBy(
+	el: Id,
+	view: SpaceView | undefined,
+	sources: SpaceData["sources"],
+): string {
+	const part = elementOf(view, el);
+	const press = part?.on?.press;
+	const source =
+		part && isPart("Numbers")(part)
+			? part.props.refresh
+			: press?.do === "refresh" && press.source;
+	const { state, task } = view?.runs?.[el] ?? {};
+	return JSON.stringify([
+		view?.archivedAt,
+		part,
+		[task, state],
+		press?.do === "task" && view?.knights[press.agent],
+		part && isPart("Schedule")(part) && view?.schedules[part.props.schedule],
+		source && sources[source],
+	]);
+}
+
+/** An element of the version he sees. */
+export function elementOf(view: SpaceView | undefined, el: Id): El | undefined {
+	return view?.def.pages.find(({ els }) => Object.hasOwn(els, el))?.els[el];
 }
 
 /** The coordinator's room, where a question of a page goes; none that takes no message. */

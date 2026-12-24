@@ -6,8 +6,7 @@ import { useConfig } from "../../lib/config.ts";
 import { translate as t } from "../../lib/messages.ts";
 import { coordinatorEnabled } from "../../lib/primary-chat.ts";
 import { navigate } from "../../lib/router.ts";
-import type { OpenSpace } from "../open-space.ts";
-import { coordinatorRoom } from "../press.ts";
+import { coordinatorRoom, elementOf } from "../press.ts";
 import { useSpace } from "../space-context.ts";
 import { Dots, PressNote } from "./press-note.tsx";
 import type { PartView } from "./registry.tsx";
@@ -16,18 +15,10 @@ import { CopyLine } from "./source-copy.tsx";
 /** Presses the page does by itself, for anyone who reads it. */
 const HERE: ReadonlySet<Press["do"]> = new Set(["set", "page"]);
 
-function pressOf(space: OpenSpace, el: string): Press | undefined {
-	for (const page of space.view?.def.pages ?? []) {
-		const found = page.els[el]?.on?.press;
-		if (found) return found;
-	}
-	return undefined;
-}
-
 export function ButtonPart(part: PartView<"Button">) {
 	const { el, about, label, press } = part;
 	const space = useSpace();
-	const does = pressOf(space, el);
+	const does = elementOf(space.view, el)?.on?.press;
 	const here = does !== undefined && HERE.has(does.do);
 	// A person it is shared with presses nothing that acts for the owner.
 	if (!here && !space.owner) return null;

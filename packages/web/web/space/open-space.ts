@@ -16,7 +16,7 @@ import { Correction } from "./correction.ts";
 import type { Device } from "./device.ts";
 import { type LeftWords, leftIn, leftOf, reachable } from "./left-words.ts";
 import { PageStore } from "./page-store.ts";
-import { Presses } from "./press.ts";
+import { Presses, shownBy } from "./press.ts";
 import { Ranges } from "./ranges.ts";
 import { refusalText } from "./wording.ts";
 import { Words } from "./words.ts";
@@ -95,6 +95,7 @@ export class OpenSpace {
 				id,
 				version: () => this.view?.version,
 				load: () => this.load(),
+				shows: (el) => shownBy(el, this.view, this.sources),
 				changed: () => this.#emit(),
 				ended: login.ended,
 			},
@@ -230,6 +231,7 @@ export class OpenSpace {
 			{ ...Object.fromEntries(stale), ...data.answers },
 			view.by === null,
 		);
+		this.presses.read();
 	}
 	#missed(failure: unknown): void {
 		if (failure instanceof ApiFailure && failure.status === 404) {
