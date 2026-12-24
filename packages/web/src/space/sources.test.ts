@@ -82,14 +82,33 @@ describeDb("the numbers a host reads elsewhere", () => {
 			day: string;
 			value: number;
 		}[];
-	/** Makes the copy so many minutes older, last asked for as far as `through`. */
-	async function age(minutes: number, through = today()) {
+	/** Makes the copy so many minutes older. */
+	async function age(minutes: number) {
 		const whose = host.sql`team_id = ${host.team} AND owner_id = ${OWNER}`;
-		await host.sql`UPDATE web_space_sources SET through = ${through}::text::date,
+		await host.sql`UPDATE web_space_sources SET
 			asked_at = asked_at - make_interval(mins => ${minutes}),
 			answered_at = answered_at - make_interval(mins => ${minutes}) WHERE ${whose}`;
-		await host.sql`UPDATE web_space_series SET at = at - make_interval(mins => ${minutes})
-			WHERE ${whose}`;
+		for (const table of ["web_space_series", "web_space_source_asks"])
+			await host.sql`UPDATE ${host.sql(table)} SET at = at - make_interval(mins => ${minutes})
+				WHERE ${whose}`;
+	}
+	/** Every series has a number for each day it was asked for, but for these days back from today. */
+	const without =
+		(...none: number[]) =>
+		async ({ from, series }: Asked): Promise<Numbers> => {
+			const days: { day: string; value: number }[] = [];
+			for (let back = 0; daysBefore(today(), back) >= from; back += 1)
+				if (!none.includes(back))
+					days.push({ day: daysBefore(today(), back), value: 400 });
+			return Object.fromEntries(series.map((id) => [id, days]));
+		};
+	/** Fetches again, and tells how many days back it was asked for. */
+	async function pressed(space: string) {
+		await host.press(space, pressing("nums"));
+		await settled(space);
+		const { from = "", to } = asked.at(-1) ?? {};
+		expect(to).toBe(today());
+		return (Date.parse(today()) - Date.parse(from)) / 86_400_000;
 	}
 
 	beforeAll(async () => {
@@ -100,6 +119,7 @@ describeDb("the numbers a host reads elsewhere", () => {
 		answer = async () => ({ sleep: [{ day: today(), value: 410 }] });
 		await host.sql`DELETE FROM web_space_sources WHERE team_id = ${host.team}`;
 		await host.sql`DELETE FROM web_space_series WHERE team_id = ${host.team}`;
+		await host.sql`DELETE FROM web_space_source_asks WHERE team_id = ${host.team}`;
 	});
 	afterAll(async () => host?.stop());
 
@@ -144,20 +164,19 @@ describeDb("the numbers a host reads elsewhere", () => {
 		expect(asked).toHaveLength(1);
 	});
 
-	test("a copy is asked for again after an hour, from the last three days it has on", async () => {
+	test("a copy is asked for again after an hour, for the last three days", async () => {
 		const space = await seeded();
 		await copyOf(space);
 		await settled(space);
 		await age(59);
 		expect(await copyOf(space)).not.toHaveProperty("busy");
 		expect(asked).toHaveLength(1);
-		const through = daysBefore(today(), 5);
-		await age(2, through);
+		await age(2);
 		expect(await copyOf(space)).toMatchObject({ busy: true });
 		await settled(space);
 		expect(asked).toHaveLength(2);
 		expect(asked[1]).toMatchObject({
-			from: daysBefore(through, 2),
+			from: daysBefore(today(), 2),
 			to: today(),
 			series: ALL,
 		});
@@ -189,15 +208,57 @@ describeDb("the numbers a host reads elsewhere", () => {
 		expect(asked).toHaveLength(2);
 	});
 
-	test("days that a source had not yet when it answered are asked for until they come", async () => {
+	test("a day without a number is asked for again, wherever it is, but not twice in 24 hours", async () => {
 		const space = await seeded();
-		const late = daysBefore(today(), 6);
-		answer = async () => ({ sleep: [{ day: late, value: 400 }] });
+		answer = without(40, 90);
 		await copyOf(space);
 		await settled(space);
-		await host.press(space, pressing("nums"));
+		expect(await pressed(space)).toBe(2);
+		await age(23 * 60 + 50);
+		expect(await pressed(space)).toBe(2);
+		await age(15);
+		expect(await pressed(space)).toBe(90);
+		expect(await pressed(space)).toBe(2);
+		// The older one has come meanwhile, and only the other one is still missing.
+		answer = without(40);
+		await age(24 * 60);
+		expect(await pressed(space)).toBe(90);
+		await age(24 * 60);
+		expect(await pressed(space)).toBe(40);
+		answer = without();
+		await age(24 * 60);
+		expect(await pressed(space)).toBe(40);
+		await age(24 * 60);
+		expect(await pressed(space)).toBe(2);
+	});
+
+	test("the days that a late source has not yet come in a day, and a failure does not put them off", async () => {
+		const space = await seeded();
+		answer = without(0, 1, 2, 3, 4, 5);
+		await copyOf(space);
 		await settled(space);
-		expect(asked[1]).toMatchObject({ from: daysBefore(late, 2), to: today() });
+		expect(await pressed(space)).toBe(2);
+		await age(24 * 60);
+		answer = async () => Promise.reject(new Error("no route to the watch"));
+		expect(await pressed(space)).toBe(5);
+		expect(await pressed(space)).toBe(5);
+		answer = without();
+		expect(await pressed(space)).toBe(5);
+		expect(
+			(await kept()).filter(({ series }) => series === "sleep"),
+		).toHaveLength(LIMITS.days);
+	});
+
+	test("a series that the source did not have before is asked for from the first day on", async () => {
+		const space = await seeded();
+		answer = without();
+		await copyOf(space);
+		await settled(space);
+		await host.sql`DELETE FROM web_space_series WHERE team_id = ${host.team} AND series = 'hrv'`;
+		expect(await pressed(space)).toBe(2);
+		await host.sql`UPDATE web_space_source_asks SET series = array_remove(series, 'hrv')
+			WHERE team_id = ${host.team}`;
+		expect(await pressed(space)).toBe(LIMITS.days - 1);
 	});
 
 	test("a source that fails leaves the last good copy, says since when, and is not asked at every look", async () => {
@@ -292,6 +353,73 @@ describeDb("the numbers a host reads elsewhere", () => {
 		expect(await sources.copies(host.sql, whose, ["watch"])).toMatchObject({
 			watch: { at: null, failed: true },
 		});
+	});
+
+	test("a source that heeds no signal is not asked again beside itself, for two minutes at most", async () => {
+		const ends: (() => void)[] = [];
+		answer = () =>
+			new Promise((resolve) => {
+				ends.push(() => resolve({ sleep: [{ day: today(), value: 1 }] }));
+			});
+		const whose = { team: host.team, owner: OWNER };
+		let told = 0;
+		const HOLD = 600;
+		const sources = new SpaceSources(
+			{ database: host.sql, logger: silentLogger() },
+			{ watch: source },
+			() => {
+				told += 1;
+			},
+			40,
+			HOLD,
+		);
+		const fetch = async () => {
+			const lease = await host.sql.begin((tx) =>
+				sources.lease(tx, whose, "watch", "now"),
+			);
+			expect(lease).toBeObject();
+			sources.fetch(lease as Lease);
+		};
+		const copy = async () =>
+			(await sources.copies(host.sql, whose, ["watch"])).watch;
+		const over = (times: number) =>
+			until(async () => (told === times ? true : undefined));
+		await fetch();
+		await over(1);
+		expect(await copy()).toMatchObject({ failed: true });
+
+		// The second one waits for the end of the first, and is under way for the page meanwhile.
+		await fetch();
+		await Bun.sleep(100);
+		expect(asked).toHaveLength(1);
+		expect(await copy()).toMatchObject({ busy: true });
+		ends[0]?.();
+		await until(async () => (asked.length === 2 ? true : undefined));
+		// What the first one said in the end is not kept, and the second one has its own time.
+		expect(await kept()).toEqual([]);
+		ends[1]?.();
+		await over(2);
+		expect(await kept()).toHaveLength(1);
+
+		// One that never ends does not stop it for good.
+		await fetch();
+		await over(3);
+		const since = performance.now();
+		await fetch();
+		await until(async () => (asked.length === 4 ? true : undefined));
+		expect(performance.now() - since).toBeGreaterThan(HOLD / 3);
+		expect(performance.now() - since).toBeLessThan(HOLD * 2);
+
+		// Another process sees for how long this one may wait before it asks.
+		await over(4);
+		await fetch();
+		const [row] =
+			await host.sql`SELECT extract(epoch FROM until - clock_timestamp()) AS s
+			FROM web_space_sources WHERE team_id = ${host.team}`;
+		expect(Number(row.s)).toBeGreaterThan(30);
+		sources.stop();
+		await over(5);
+		expect(asked).toHaveLength(4);
 	});
 
 	test("only the owner of a Space has a source asked, for himself, and not for one that is archived", async () => {

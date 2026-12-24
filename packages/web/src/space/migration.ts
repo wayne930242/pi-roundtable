@@ -115,6 +115,13 @@ export const spaceActsMigration: Migration = {
 			through date, series text[], -- the last day it was asked for when it answered, and of which series
 			PRIMARY KEY (team_id, owner_id, source)
 		)`;
+		// Which days a source was asked for and answered, whether it had a number or not. Kept for a day.
+		await sql`CREATE TABLE IF NOT EXISTS web_space_source_asks (
+			team_id text NOT NULL, owner_id text NOT NULL, source text NOT NULL, lease uuid NOT NULL,
+			first_day date NOT NULL, last_day date NOT NULL, series text[] NOT NULL,
+			at timestamptz NOT NULL DEFAULT clock_timestamp(),
+			PRIMARY KEY (team_id, owner_id, source, lease)
+		)`;
 		// The last run of a schedule that was asked for in a Space.
 		await sql`CREATE TABLE IF NOT EXISTS web_space_asked_runs (
 			team_id text NOT NULL, owner_id text NOT NULL, schedule_id bigint NOT NULL,
