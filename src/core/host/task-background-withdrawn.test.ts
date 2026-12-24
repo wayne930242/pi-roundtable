@@ -112,6 +112,8 @@ for (const [place, at] of PLACES)
 			const before = h.runtime.turns.length;
 			await h.fire();
 			expect((await h.schedules.all()).map((s) => s.id)).toEqual([id]);
+			// Until both runs stand behind the one that has the place, a look may fall into the pause.
+			while (h.queue.size(channel) < 3) await Bun.sleep(5);
 			// Paused and resumed, it is the same schedule, as when nobody touched it.
 			await change({ paused: true }, { paused: false })(h, channel, id);
 			await release();
