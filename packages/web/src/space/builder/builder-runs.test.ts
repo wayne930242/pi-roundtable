@@ -274,4 +274,90 @@ describeDb("a run of the Builder that does not come to its end", () => {
 		});
 		expect((await host.view(space)).version).toBe(1);
 	});
+
+	test("a build over its time, of an archived Space, or of one Space too many changes nothing", async () => {
+		const space = await seeded();
+		const open = await host.drawn("Weight", onePageMore(), space);
+		Object.assign(BUILDER, { runMs: 100 });
+		const free = await heldRecords(host.sql);
+		try {
+			await host.press("build", open.id);
+			await Bun.sleep(200);
+		} finally {
+			await free();
+		}
+		expect(await host.settled(open.id, "failed")).toMatchObject({
+			why: "too_slow",
+			step: "join",
+			may: "build",
+		});
+		Object.assign(BUILDER, { runMs: real.runMs });
+		const held = await heldRecords(host.sql);
+		try {
+			await host.press("build", open.id);
+			await Bun.sleep(100);
+			await host.sql`UPDATE web_spaces SET archived_at = now() WHERE id = ${space}`;
+		} finally {
+			await held();
+		}
+		expect(await host.settled(open.id, "failed")).toMatchObject({
+			why: "archived",
+			step: "swap",
+		});
+		const [{ cur }] =
+			await host.sql`SELECT cur FROM web_spaces WHERE id = ${space}`;
+		expect(cur).toBe(1);
+
+		const fresh = await host.drawn("Log my weight", answerFor());
+		const more = await Promise.all(Array.from({ length: 30 }, seeded));
+		try {
+			await host.press("build", fresh.id);
+			expect(await host.settled(fresh.id, "failed")).toMatchObject({
+				why: "too_many",
+				step: "swap",
+			});
+		} finally {
+			await host.sql`UPDATE web_spaces SET archived_at = now() WHERE id = ANY(${host.sql.array(more, "UUID")})`;
+		}
+	});
+
+	test("thinking again counts among the requests of an hour", async () => {
+		const space = await seeded();
+		const { turn } = await host.ask("Weight", space);
+		(await model.next()).fail(new Error("away"));
+		await host.settled(turn.id, "failed");
+		await host.press("build", turn.id);
+		(await model.next()).fail(new Error("away"));
+		await host.settled(turn.id, "failed");
+		// Two so far. The next one is one too many.
+		Object.assign(BUILDER, { hourly: 2 });
+		await host.sql`UPDATE web_space_turns SET body = body - 'again'
+			WHERE team_id = ${team} AND id <> ${turn.id}`;
+		expect(
+			await host.refusal(
+				host.request(`/plans/${turn.id}/build`, "POST", { requestId: uuid() }),
+			),
+		).toEqual([429, "too_often"]);
+	});
+
+	test("a version that does not open on this host is listed as such, and is not used", async () => {
+		const space = await seedSpace(host.sql, {
+			team,
+			owner: OWNER,
+			defs: [{ ...health, v: 9 } as never, health],
+		});
+		const { versions } = await host.versions(space);
+		expect(versions).toMatchObject([{ n: 2 }, { n: 1, shut: true }]);
+		expect(versions[0]).not.toHaveProperty("shut");
+		const use = (n: number) =>
+			host.refusal(
+				host.request(`/${space}/versions/${n}/use`, "POST", {
+					requestId: uuid(),
+					from: 2,
+				}),
+			);
+		expect(await use(1)).toEqual([409, "shut"]);
+		expect(await use(2)).toEqual([409, "changed"]);
+		expect((await use(3))[0]).toBe(404);
+	});
 });
