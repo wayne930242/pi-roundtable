@@ -223,8 +223,9 @@ export class Presses {
 		} catch (error) {
 			if (error instanceof Answered) return error.pressed;
 			if (!(error instanceof TaskLedgerError)) throw error;
-			// The ledger takes no task for a knight that is not there.
-			if (error.code === "invalid") throw new SpaceError("gone");
+			// The ledger takes no task for a knight that is not there, or that takes none.
+			if (error.code === "invalid" || error.code === "conflict")
+				throw new SpaceError("gone");
 			throw missing();
 		}
 	}
@@ -244,32 +245,37 @@ export class Presses {
 		page: string,
 	): string {
 		const { presentation, named } = this.desk;
-		const say = (source: string, words: Record<string, string>) =>
-			message(presentation, source).replace(
-				/\{(\w+)\}/g,
-				(whole, word: string) => words[word] ?? whole,
-			);
 		const queries = reads.flatMap((query) => {
 			const asked = def.queries[query];
 			return asked ? `${query} (${answerHead(def, asked, named).name})` : [];
 		});
 		return [
 			text,
-			say("Asked for in the Space “{name}” ({id}), on its page “{page}”.", {
-				name,
-				id,
-				page,
-			}),
+			filled(
+				message(
+					presentation,
+					"Asked for in the Space “{name}” ({id}), on its page “{page}”.",
+				),
+				{ name, id, page },
+			),
 			...(queries.length
 				? [
-						say("Read its numbers with space_read. Its queries: {queries}.", {
-							queries: queries.join(", "),
-						}),
+						filled(
+							message(
+								presentation,
+								"Read its numbers with space_read. Its queries: {queries}.",
+							),
+							{ queries: queries.join(", ") },
+						),
 					]
 				: []),
 		].join("\n\n");
 	}
 }
+
+/** Puts the words in their places, each as it is. */
+const filled = (text: string, words: Readonly<Record<string, string>>) =>
+	text.replace(/\{(\w+)\}/g, (whole, word: string) => words[word] ?? whole);
 
 /** What the element does; the page has no say in it but for which control of a schedule he pressed. */
 function effectOf(def: SpaceDef, { el: id, act }: SpacePress): Effect {

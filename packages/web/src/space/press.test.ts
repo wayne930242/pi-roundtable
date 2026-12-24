@@ -182,7 +182,10 @@ describeDb("a button that starts a task", () => {
 
 	test("an archived Space and a knight that is gone start nothing", async () => {
 		const space = await seeded();
-		const without = await seeded([reworded({ agent: "nobody" })]);
+		// The coordinator takes no task: it is spoken to.
+		const without = await Promise.all(
+			["nobody", "guide"].map((agent) => seeded([reworded({ agent })])),
+		);
 		const body = pressing("ask_health");
 		const first = await host.press(space, body);
 		await reaches(space, "done");
@@ -193,11 +196,12 @@ describeDb("a button that starts a task", () => {
 				host.request(`/${space}/press`, "POST", pressing("ask_health")),
 			),
 		).toMatchObject({ status: 409, code: "archived" });
-		expect(
-			await host.refused(
-				host.request(`/${without}/press`, "POST", pressing("ask_health")),
-			),
-		).toMatchObject({ status: 409, code: "gone" });
+		for (const id of without)
+			expect(
+				await host.refused(
+					host.request(`/${id}/press`, "POST", pressing("ask_health")),
+				),
+			).toMatchObject({ status: 409, code: "gone" });
 		// What was done before is told all the same.
 		expect(await host.press(space, body)).toEqual(first);
 		expect(await left()).toEqual(before);

@@ -183,8 +183,8 @@ export function spaceCalls(desk: SpaceDesk) {
 				try {
 					const { kind, vals, at } = args;
 					const act = addOf({ requestId, kind, vals, at });
-					const { saved, again } = await store.write(args.space, act);
 					const { name } = await reach.open(host.database, args.space);
+					const { saved, again } = await store.write(args.space, act);
 					if (!again) desk.changed(scope.owner, args.space);
 					return addedText(saved.record, name, again, desk.linkOf(args.space));
 				} catch (error) {

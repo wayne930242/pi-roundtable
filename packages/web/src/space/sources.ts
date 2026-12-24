@@ -146,22 +146,36 @@ export class SpaceSources {
 				}
 			RETURNING through::text, series`;
 		if (!row) return undefined;
-		return { id: lease, team, owner, source, ...this.#days(source, row) };
+		const newest: { series: string; day: string }[] =
+			await tx`SELECT series, max(day)::text AS day FROM web_space_series
+			WHERE team_id = ${team} AND owner_id = ${owner} AND source = ${id} GROUP BY series`;
+		const days = this.#days(source, row, newest);
+		return { id: lease, team, owner, source, ...days };
 	}
 
 	/**
-	 * The days to ask for: those since the last answer, and the last three of the copy, which can
-	 * still have changed. All that a query can look back on when there is no copy of every series yet.
+	 * The days to ask for: those missing after the newest one of each series, and the last three
+	 * before them, which can still have changed. A series that had none so far is asked for from the
+	 * last answer on; all days a query can look back on, when one was never asked for.
 	 */
 	#days(
 		{ series }: SpaceSource,
 		known: { through: string | null; series: string[] | null },
+		newest: readonly { series: string; day: string }[],
 	): Pick<Lease, "from" | "to"> {
 		const to = dayOf(new Date().toISOString(), this.#zone);
 		const first = daysBefore(to, LIMITS.days - 1);
-		const whole = Object.keys(series).every((id) => known.series?.includes(id));
-		if (!whole || known.through === null) return { from: first, to };
-		const from = daysBefore(known.through < to ? known.through : to, OPEN_DAYS);
+		const { through } = known;
+		const ids = Object.keys(series);
+		if (through === null || !ids.every((id) => known.series?.includes(id)))
+			return { from: first, to };
+		const [oldest = to] = [
+			to,
+			...ids.map(
+				(id) => newest.find((one) => one.series === id)?.day ?? through,
+			),
+		].toSorted();
+		const from = daysBefore(oldest, OPEN_DAYS);
 		return { from: from > first ? from : first, to };
 	}
 

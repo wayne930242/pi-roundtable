@@ -180,20 +180,19 @@ export class SpaceRuns {
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		let shown = "";
 		const look = async () => {
-			const runs = await this.follow({ team, owner }, space, book);
+			// A hint that comes from here on is about what this look may not see any more.
 			timer = undefined;
+			const runs = await this.follow({ team, owner }, space, book);
 			const now = JSON.stringify(runs.get(el)?.run);
 			if (stopped || now === shown) return;
 			shown = now;
 			this.told(owner, space);
 		};
-		const failed = (error: unknown) => {
-			timer = undefined;
+		const failed = (error: unknown) =>
 			this.host.logger.warn(
 				{ ...errorKind(error), space },
 				"a task of a Space was not followed",
 			);
-		};
 		book
 			.onStatusChange(() => {
 				if (!stopped)

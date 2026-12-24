@@ -189,6 +189,17 @@ describeDb("the numbers a host reads elsewhere", () => {
 		expect(asked).toHaveLength(2);
 	});
 
+	test("days that a source had not yet when it answered are asked for until they come", async () => {
+		const space = await seeded();
+		const late = daysBefore(today(), 6);
+		answer = async () => ({ sleep: [{ day: late, value: 400 }] });
+		await copyOf(space);
+		await settled(space);
+		await host.press(space, pressing("nums"));
+		await settled(space);
+		expect(asked[1]).toMatchObject({ from: daysBefore(late, 2), to: today() });
+	});
+
 	test("a source that fails leaves the last good copy, says since when, and is not asked at every look", async () => {
 		const space = await seeded();
 		await copyOf(space);

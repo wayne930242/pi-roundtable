@@ -54,6 +54,10 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"It has not run yet.": "還沒跑過。",
 	"Run now": "現在跑一次",
 	// Presses
+	"Asked for in the Space “{name}” ({id}), on its page “{page}”.":
+		"從空間「{name}」（{id}）的「{page}」頁請你做的。",
+	"Read its numbers with space_read. Its queries: {queries}.":
+		"用 space_read 讀它的數字。查詢：{queries}。",
 	"At work on it": "正在看",
 	"It waits for you.": "它在等你。",
 	"It stopped. Look at the task.": "它停下來了，去看任務。",
