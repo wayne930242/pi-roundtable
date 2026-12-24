@@ -14,7 +14,8 @@ import { checkPart, targetsOf } from "./parts.ts";
 import { type PathType, typeOfLiteral } from "./paths.ts";
 import { readProps, type World } from "./props.ts";
 import { own, type Raw, type Reader, step } from "./reader.ts";
-import { type Placed, placeAll } from "./tree.ts";
+import { type Els, type Placed, placeAll } from "./tree.ts";
+import { readWhere } from "./where.ts";
 
 const COMPARE = ["eq", "ne", "gt", "gte", "lt", "lte"] as const;
 /** Parts other sets have, which would carry an address. */
@@ -135,26 +136,7 @@ function readElement(
 		r.add("too_few", step(path, "children"), `${type} needs a child`);
 	if (!part.holds && Object.hasOwn(raw, "children"))
 		r.add("no_children", step(path, "children"), `${type} holds no others`);
-	const inner = r.may(raw, path, "repeat", (v, path) => {
-		const raw = r.object(v, path);
-		if (!raw) return;
-		r.only(raw, path, ["query"]);
-		return r.need(raw, path, "query", (id, path) => {
-			const known = w.queries.get(id as Id);
-			if (!w.queries.has(id as Id))
-				return r.add("unknown_query", path, "there is no such query");
-			if (!known) return;
-			if (known.query.pick !== "rows")
-				return r.add("wrong_query", path, 'needs a query with `pick: "rows"`');
-			if ((known.query.limit ?? LIMITS.rows) > LIMITS.repeat)
-				return r.add(
-					"bad_repeat",
-					path,
-					`the query needs a \`limit\` of at most ${LIMITS.repeat}`,
-				);
-			return { query: id as Id };
-		});
-	});
+	const inner = r.may(raw, path, "repeat", (v, path) => readRepeat(w, v, path));
 	if (Object.hasOwn(raw, "repeat") && !(part.holds && part.repeats))
 		r.add("bad_repeat", step(path, "repeat"), `${type} cannot repeat`);
 	if (repeat && !part.repeats)
@@ -183,6 +165,32 @@ function readElement(
 		...(inner && { repeat: inner }),
 		...(press && { on: { press } }),
 	};
+}
+
+function readRepeat(w: World, value: unknown, path: string): El["repeat"] {
+	const { r } = w;
+	const raw = r.object(value, path);
+	if (!raw) return;
+	r.only(raw, path, ["query", "where"]);
+	const query = r.need(raw, path, "query", (id, path) => {
+		const known = w.queries.get(id as Id);
+		if (!w.queries.has(id as Id))
+			return r.add("unknown_query", path, "there is no such query");
+		if (!known) return;
+		if (known.query.pick !== "rows")
+			return r.add("wrong_query", path, 'needs a query with `pick: "rows"`');
+		if ((known.query.limit ?? LIMITS.rows) > LIMITS.repeat)
+			return r.add(
+				"bad_repeat",
+				path,
+				`the query needs a \`limit\` of at most ${LIMITS.repeat}`,
+			);
+		return id as Id;
+	});
+	const where = r.may(raw, path, "where", (v, path) =>
+		readWhere(w, v, path, targetsOf(w, raw)),
+	);
+	return query === undefined ? undefined : { query, ...(where && { where }) };
 }
 
 function readOn(
@@ -288,12 +296,16 @@ export function readPages(
 					side,
 					els: {},
 				};
-				for (const [id, { raw, path }] of els ?? []) {
+				if (!els) w.paths.incomplete = true;
+				for (const [id, found] of els ?? []) {
 					const at = placed.get(id);
-					const el = at && readElement(w, raw, path, at);
-					if (!el) continue;
+					const el = found && at && readElement(w, found.raw, found.path, at);
+					if (!el) {
+						w.paths.incomplete = true;
+						continue;
+					}
 					page.els[id] = el;
-					if (el.type === "Custom") custom.push({ el, id, path });
+					if (el.type === "Custom") custom.push({ el, id, path: found.path });
 				}
 				return id === undefined ? undefined : page;
 			},
@@ -309,8 +321,8 @@ function readEls(
 	raw: Raw,
 	path: string,
 	used: Map<string, string>,
-): Map<Id, { raw: Raw; path: string }> | undefined {
-	const els = new Map<Id, { raw: Raw; path: string }>();
+): Els | undefined {
+	const els = new Map<string, { raw: Raw; path: string } | undefined>();
 	return r.need(raw, path, "els", (v, path) => {
 		const all = r.object(v, path);
 		if (!all) return;
@@ -325,6 +337,7 @@ function readEls(
 			const at = step(path, key);
 			const id = r.id(key, at);
 			const raw = r.object(value, at);
+			els.set(key, id && raw ? { raw, path: at } : undefined);
 			if (!id || !raw) continue;
 			const first = used.get(id);
 			if (first)
@@ -334,7 +347,6 @@ function readEls(
 					`${first} has this id; an element's id is its own in the whole Space`,
 				);
 			else used.set(id, at);
-			els.set(id, { raw, path: at });
 		}
 		return els;
 	});

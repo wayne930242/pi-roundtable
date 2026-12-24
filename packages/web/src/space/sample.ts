@@ -8,6 +8,7 @@ import {
 	numberText,
 	rowOf,
 } from "./answers.ts";
+import { shownOf } from "./filter.ts";
 import { sourceOf } from "./rules/queries.ts";
 import type {
 	Field,
@@ -274,8 +275,12 @@ function pickOf(query: Query, rows: QueryRow[]): number | null {
 export const sampleState = (
 	def: SpaceDef,
 	options: AnswerOptions = {},
-): SpaceState => ({
-	data: sampleAnswers(def, options),
-	me: { owner: true },
-	ui: {},
-});
+): SpaceState => {
+	const data = sampleAnswers(def, options);
+	return {
+		data,
+		me: { owner: true },
+		ui: {},
+		shown: shownOf(def, { data, ui: {} }),
+	};
+};

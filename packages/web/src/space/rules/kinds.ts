@@ -7,6 +7,8 @@ import { FIELD_RESERVED, type Raw, type Reader, step } from "./reader.ts";
 export interface Target {
 	kind?: Kind;
 	fields: ReadonlyMap<Id, Field>;
+	/** Some of its fields could not be read. */
+	partial?: boolean;
 }
 
 export const SERIES: Target = {
@@ -17,8 +19,9 @@ export const SERIES: Target = {
 		],
 	]),
 };
-export const targetOf = (kind: Kind): Target => ({
+export const targetOf = (kind: Kind, r: Reader): Target => ({
 	kind,
+	partial: r.halfRead.has(kind.id),
 	fields: new Map(kind.fields.map((field) => [field.id, field])),
 });
 
@@ -55,6 +58,7 @@ export function liveField(
 	path: string,
 ): Field | undefined {
 	const field = typeof id === "string" ? target.fields.get(id) : undefined;
+	if (!field && target.partial) return;
 	if (!field)
 		return r.add(
 			"unknown_field",
@@ -220,7 +224,10 @@ function readKind(r: Reader, value: unknown, path: string): Kind | undefined {
 			return list;
 		}) ?? [];
 	const kind: Kind = { id: id ?? "", name: name ?? "", fields, show: "" };
-	const target = targetOf(kind);
+	if (!Array.isArray(raw.fields) || fields.length < raw.fields.length)
+		r.halfRead.add(kind.id);
+	if (id === undefined) r.lostKind = true;
+	const target = targetOf(kind, r);
 	kind.show =
 		r.need(raw, path, "show", (v, path) => {
 			const show = r.text(v, path, LIMITS.text);

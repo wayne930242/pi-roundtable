@@ -51,6 +51,10 @@ export const own = <T>(map: Readonly<Record<string, T>>, key: string) =>
 /** Reads single values and collects what is wrong with them. Each read gives the value or, with a fault noted, undefined. */
 export class Reader {
 	readonly faults: Fault[] = [];
+	/** Kinds with a field that could not be read: a name not found among the others is no second fault. */
+	readonly halfRead = new Set<Id>();
+	/** A kind as a whole could not be read. */
+	lostKind = false;
 
 	add(code: FaultCode, path: string, say: string): undefined {
 		if (this.faults.length < LIMITS.faults)

@@ -22,6 +22,15 @@ const HOW =
 export const isUiPath = (path: unknown): path is `/ui/${string}` =>
 	typeof path === "string" && UI.test(path) && path !== "/ui/constructor";
 
+/** Takes the type of a place, and for one under `/ui` the only values it can hold, when they are known. */
+type Use = (type: PathType, offers?: readonly Literal[]) => void;
+interface Written {
+	type: PathType;
+	/** Where the first writer stands. */
+	path: string;
+	offers?: readonly Literal[];
+}
+
 /** A path below `/data/<query>/row/`, as the renderer reads it from one row. */
 export function inRow(path: string): { query: Id; item: string } | undefined {
 	const [, query, key] = ROW.exec(path) ?? [];
@@ -39,23 +48,25 @@ const ROW_VALUES: ReadonlyMap<string, PathType> = new Map([
  * was read, so its uses are kept until `settle`.
  */
 export class Paths {
-	readonly #writes = new Map<string, { type: PathType; path: string }>();
-	readonly #reads: {
-		ui: string;
-		path: string;
-		use: (type: PathType) => void;
-	}[] = [];
+	readonly #writes = new Map<string, Written>();
+	readonly #reads: { ui: string; path: string; use: Use }[] = [];
+	/** An element or prop that may write a place could not be read; a missing writer is then no news. */
+	incomplete = false;
 
 	constructor(
 		private readonly r: Reader,
 		private readonly queries: KnownQueries,
 	) {}
 
-	/** A field or a press that writes `ui`, or undefined when that place cannot be written. */
+	/**
+	 * A field or a press that writes `ui`, or undefined when that place cannot be written. `offers`
+	 * are the only values it writes; without them it writes anything of its type.
+	 */
 	write(
 		ui: unknown,
 		type: PathType,
 		path: string,
+		offers?: readonly Literal[],
 	): `/ui/${string}` | undefined {
 		if (!isUiPath(ui))
 			return this.r.add(
@@ -70,7 +81,13 @@ export class Paths {
 				path,
 				`${ui} already holds a ${first.type} (${first.path})`,
 			);
-		if (!first) this.#writes.set(ui, { type, path });
+		this.#writes.set(ui, {
+			type,
+			path: first?.path ?? path,
+			offers:
+				offers &&
+				(first ? first.offers && [...first.offers, ...offers] : offers),
+		});
 		return ui;
 	}
 
@@ -82,28 +99,28 @@ export class Paths {
 		value: unknown,
 		path: string,
 		repeat: Id | undefined,
-		use: (type: PathType) => void,
+		use: Use,
 	): value is `/${string}` {
 		const { r } = this;
-		const bad = (...fault: Parameters<Reader["add"]>) => {
+		const fault = (...fault: Parameters<Reader["add"]>) => {
 			r.add(...fault);
 			return false;
 		};
 		if (typeof value !== "string" || value.endsWith("/constructor"))
-			return bad("bad_path", path, `write ${HOW}`);
+			return fault("bad_path", path, `write ${HOW}`);
 		if (UI.test(value)) {
 			this.#reads.push({ ui: value, path, use });
 			return true;
 		}
 		const row = ROW.exec(value);
 		const [, id, key] = row ?? DATA.exec(value) ?? [];
-		if (!id || !key) return bad("bad_path", path, `write ${HOW}`);
+		if (!id || !key) return fault("bad_path", path, `write ${HOW}`);
 		if (!this.queries.has(id))
-			return bad("unknown_query", path, `there is no query \`${id}\``);
+			return fault("unknown_query", path, `there is no query \`${id}\``);
 		const known = this.queries.get(id);
 		if (row) {
 			if (repeat !== id)
-				return bad(
+				return fault(
 					"unknown_path",
 					path,
 					`rows are read only inside an element that repeats over \`${id}\``,
@@ -118,7 +135,7 @@ export class Paths {
 			return true;
 		}
 		if (known?.query.pick === "rows")
-			return bad(
+			return fault(
 				"wrong_query",
 				path,
 				`\`${id}\` answers rows, not one value; add a query for the number`,
@@ -130,8 +147,8 @@ export class Paths {
 	settle(): void {
 		for (const { ui, path, use } of this.#reads) {
 			const write = this.#writes.get(ui);
-			if (write) use(write.type);
-			else
+			if (write) use(write.type, write.offers);
+			else if (!this.incomplete)
 				this.r.add(
 					"unknown_path",
 					path,

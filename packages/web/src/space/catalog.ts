@@ -30,6 +30,8 @@ type PropShape =
 	/** A place under `/ui` that this part or press writes, and the type it writes. */
 	| { is: "ui"; holds: "text" | "number" | "check" | "same as `to`" }
 	| { is: "hash" }
+	/** Conditions on the rows of the part's own `query` or `queries`. */
+	| { is: "where" }
 	| { is: "list"; of: PropShape; min: number; max: number };
 
 export interface Part<P = Record<string, unknown>> {
@@ -56,6 +58,13 @@ const choices = {
 	of: name,
 	min: LIMITS.choices.min,
 	max: LIMITS.choices.max,
+} as const;
+
+const where = {
+	is: "where",
+	optional: true,
+	about:
+		"Leaves out rows by what a field of this page holds: { f, op: eq|lte|gte|has, at: /ui/<name>, any? }. `any` is the choice that means all.",
 } as const;
 
 export const PARTS: { readonly [T in PartType]: Part<PartProps[T]> } = {
@@ -125,6 +134,7 @@ export const PARTS: { readonly [T in PartType]: Part<PartProps[T]> } = {
 				max: 3,
 			},
 			columns: { is: "list", of: { is: "column" }, min: 1, max: 4 },
+			where,
 		},
 	},
 	Entry: {
@@ -147,6 +157,7 @@ export const PARTS: { readonly [T in PartType]: Part<PartProps[T]> } = {
 				optional: true,
 				about: "A line at the end for a new one.",
 			},
+			where,
 		},
 	},
 	Button: {

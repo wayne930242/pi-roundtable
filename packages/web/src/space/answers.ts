@@ -81,9 +81,9 @@ export function recordText(
 const own = (vals: Vals, id: string) =>
 	Object.hasOwn(vals, id) ? vals[id] : undefined;
 
-/** Whether one record meets a condition. A value that was never written meets none. */
+/** Whether one record meets a condition, as `Cond` says. */
 export function holds({ f, op, v }: Cond, vals: Vals): boolean {
-	const value = own(vals, f);
+	const value = own(vals, f) ?? (typeof v === "boolean" ? false : undefined);
 	if (value === undefined) return false;
 	if (op === "eq") return value === v;
 	if (op === "ne") return value !== v;

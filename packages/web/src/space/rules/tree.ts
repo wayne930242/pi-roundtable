@@ -7,7 +7,8 @@ export interface Placed {
 	children: Id[];
 	repeat?: Id;
 }
-type Els = ReadonlyMap<Id, { raw: Raw; path: string }>;
+/** By id as written; undefined for one that could not be read, so that naming it is no second fault. */
+export type Els = ReadonlyMap<string, { raw: Raw; path: string } | undefined>;
 
 /**
  * Follows `main`, `side` and every `children` once. Each element stands in exactly one place, so
@@ -28,7 +29,8 @@ export function placeAll(
 	const names = (raw: Raw, path: string, key: string, min: number) =>
 		r.need(raw, path, key, (v, path) =>
 			r.list(v, path, { min, max: LIMITS.elements }, (id, path) => {
-				if (typeof id === "string" && els.has(id)) return { id, path };
+				if (typeof id === "string" && els.has(id))
+					return els.get(id) && { id, path };
 				return r.add(
 					"unknown_element",
 					path,
@@ -78,17 +80,20 @@ export function placeAll(
 	for (const root of [...main, ...side]) walk(root, 1, undefined);
 
 	const named = new Set(
-		[...els.values()].flatMap(({ raw }) =>
-			Array.isArray(raw.children) ? raw.children : [],
+		[...els.values()].flatMap((el) =>
+			Array.isArray(el?.raw.children) ? el.raw.children : [],
 		),
 	);
-	const left = () => [...els].filter(([id]) => !placed.has(id));
-	for (const [id, { path }] of left().filter(([id]) => !named.has(id))) {
+	const left = () =>
+		[...els].flatMap(([id, el]) =>
+			el && !placed.has(id) ? { id, path: el.path } : [],
+		);
+	for (const { id, path } of left().filter(({ id }) => !named.has(id))) {
 		r.add("not_placed", path, "stands in no `main`, `side` or `children`");
 		walk({ id, path }, 1, undefined);
 	}
 	// What is still left is named only by itself, over one or more steps.
-	for (const [id, { path }] of left())
+	for (const { id, path } of left())
 		if (!placed.has(id)) walk({ id, path }, 1, undefined);
 	return {
 		main: main.map(({ id }) => id),

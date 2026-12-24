@@ -93,7 +93,7 @@ export const reading: SpaceDef = {
 			id: "now",
 			name: "Now",
 			main: ["top", "tabs", "fold"],
-			side: ["filters", "sheet", "about"],
+			side: ["left", "filters", "sheet", "about"],
 			els: {
 				top: {
 					type: "Section",
@@ -116,7 +116,14 @@ export const reading: SpaceDef = {
 				grid: {
 					type: "Grid",
 					props: { cols: 2 },
-					repeat: { query: "books" },
+					repeat: {
+						query: "books",
+						where: [
+							{ f: "title", op: "has", at: "/ui/word" },
+							{ f: "pages", op: "gte", at: "/ui/least" },
+							{ f: "mood", op: "eq", at: "/ui/mood", any: "any" },
+						],
+					},
 					children: ["card"],
 				},
 				card: {
@@ -160,11 +167,16 @@ export const reading: SpaceDef = {
 						text: "title",
 						check: "done",
 						add: true,
+						where: [{ f: "pages", op: "lte", at: "/ui/least" }],
 					},
 				},
 				table: {
 					type: "Table",
-					props: { queries: ["books", "liked"], columns: ["when", "title"] },
+					props: {
+						queries: ["books", "liked"],
+						columns: ["when", "title"],
+						where: [{ f: "done", op: "eq", at: "/ui/read", any: false }],
+					},
 				},
 				fold: {
 					type: "Fold",
@@ -178,7 +190,7 @@ export const reading: SpaceDef = {
 				filters: {
 					type: "Stack",
 					props: {},
-					children: ["word", "least", "mood", "only_long"],
+					children: ["word", "least", "mood", "only_long", "only_read"],
 				},
 				word: {
 					type: "TextField",
@@ -202,12 +214,24 @@ export const reading: SpaceDef = {
 					type: "Toggle",
 					props: { label: "Long ones only", at: "/ui/long" },
 				},
+				only_read: {
+					type: "Toggle",
+					props: { label: "Read ones only", at: "/ui/read" },
+				},
 				sheet: {
 					type: "Dialog",
 					props: { label: "What is this?", title: "About this page" },
 					children: ["echo"],
 				},
 				echo: { type: "Text", props: { text: { $state: "/ui/word" } } },
+				left: {
+					type: "Notice",
+					props: {
+						// biome-ignore lint/suspicious/noTemplateCurlyInString: filled in when the page is drawn
+						text: { $template: "${/data/unread/text} still to read" },
+					},
+					visible: { $state: "/data/unread/value", gt: 0 },
+				},
 				about: {
 					type: "Notice",
 					props: { title: "Yours", text: "Only you may change this." },

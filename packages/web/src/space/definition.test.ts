@@ -96,6 +96,13 @@ describe("a good definition", () => {
 		expect(draw(reading, "now", true).has("card_name")).toBe(false);
 	});
 
+	test("a notice counts records and goes away with them", () => {
+		expect(draw(reading, "now", false).get("left")?.[0]?.text).toMatch(
+			/^[1-9]\d* still to read$/,
+		);
+		expect(draw(reading, "now", true).has("left")).toBe(false);
+	});
+
 	test("a press the server runs names its element and nothing else", () => {
 		const { elements } = toRender(reading, "more");
 		expect(elements.start?.on).toEqual({
@@ -141,6 +148,26 @@ describe("a bad definition is refused with a code and a place", () => {
 		);
 		expect(codes.length).toBeGreaterThan(30);
 		expect(new Set(codes).size).toBe(codes.length);
+	});
+
+	test("what could not be read is one fault, not one more wherever it is named", () => {
+		const def: Loose = structuredClone(reading);
+		def.pages[0].els.word.type = "Textfield";
+		def.queries.Turned = def.queries.turned;
+		delete def.queries.turned;
+		def.pages[0].els.nums.props.lead = "Turned";
+		def.pages[0].els.way.props.value = 1;
+		def.pages[0].els.Line = def.pages[0].els.line;
+		delete def.pages[0].els.line;
+		def.pages[0].els.top.children[2] = "Line";
+		expect(faultsOf(def)).toEqual([
+			["bad_id", "/queries/Turned"],
+			["bad_id", "/pages/0/els/Line"],
+			["unknown_part", "/pages/0/els/word/type"],
+		]);
+		const kindless: Loose = structuredClone(reading);
+		kindless.kinds[0].id = "Book";
+		expect(faultsOf(kindless)).toEqual([["bad_id", "/kinds/0/id"]]);
 	});
 
 	test("every fault is told at once", () => {
@@ -197,6 +224,7 @@ describe("old records under a new definition", () => {
 			// The retired field was on a list and in a count.
 			def.queries.unread = { from: "book", pick: "count" };
 			def.pages[0].els.list = { type: "Divider", props: {} };
+			delete def.pages[0].els.table.props.where;
 		});
 		expect(faultsOf(next, readingHost, reading)).toEqual([]);
 	});
@@ -317,9 +345,8 @@ describe("hostile input", () => {
 				},
 			],
 		};
-		expect(new Set(codes(def))).toEqual(
-			new Set(["cycle", "too_deep", "placed_twice"]),
-		);
+		// The first hundred faults, all of them about the first way down.
+		expect(new Set(codes(def))).toEqual(new Set(["cycle", "too_deep"]));
 	});
 
 	/** Any place in a definition, replaced, removed or copied elsewhere. */

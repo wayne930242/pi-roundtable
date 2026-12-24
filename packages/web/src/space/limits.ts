@@ -9,6 +9,7 @@ export const LIMITS = {
 	fields: 8,
 	choices: { min: 2, max: 12 },
 	queries: 40,
+	/** Conditions of a query, and of a `where`. */
 	conds: 6,
 	/** `Query.days`, counted back from today. */
 	days: 366,

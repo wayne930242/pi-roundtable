@@ -28,6 +28,15 @@ function schemaOf(prop: Prop): z.ZodType {
 				return z.union([z.string(), z.number(), z.boolean()]);
 			case "pick":
 				return z.union(prop.of.map((value) => z.literal(value)));
+			case "where":
+				return z.array(
+					z.strictObject({
+						f: z.string(),
+						op: z.string(),
+						at: z.string(),
+						any: z.union([z.string(), z.boolean()]).optional(),
+					}),
+				);
 			case "list":
 				return z.array(schemaOf(prop.of));
 			default:
@@ -131,7 +140,12 @@ function elementOf(id: Id, el: El): UIElement {
 		children: el.children ?? [],
 		...(el.visible && { visible: visibleOf(el.visible) }),
 		...(el.repeat && {
-			repeat: { statePath: `/data/${el.repeat.query}/rows`, key: "id" },
+			repeat: {
+				statePath: el.repeat.where
+					? `/shown/${id}`
+					: `/data/${el.repeat.query}/rows`,
+				key: "id",
+			},
 		}),
 		...(el.on?.press && { on: { press: pressOf(id, el.on.press) } }),
 	};

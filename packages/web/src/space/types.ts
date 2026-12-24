@@ -47,7 +47,10 @@ export interface Field {
 }
 
 export type CondOp = "eq" | "ne" | "gt" | "gte" | "lt" | "lte";
-/** `f` is a field; the one field of a source's series is `value`. Order is for numbers alone. */
+/**
+ * `f` is a field; the one field of a source's series is `value`. Order is for numbers alone. A
+ * value that was never written meets no condition, except that a check never ticked is false.
+ */
 export interface Cond {
 	f: Id;
 	op: CondOp;
@@ -99,7 +102,7 @@ export interface El {
 	children?: Id[];
 	visible?: VisibleWhen;
 	/** Draws the children once for each row. Not nested. */
-	repeat?: { query: Id };
+	repeat?: { query: Id; where?: Where[] };
 	on?: { press?: Press };
 }
 
@@ -111,6 +114,19 @@ export interface El {
 export type StatePath = `/${string}`;
 /** `$template` holds paths as `${/data/<query>/text}`. */
 export type Bound = { $state: StatePath } | { $template: string };
+
+/**
+ * Leaves out rows the page already has, by what the person typed or chose; nothing is sent. The
+ * field `f` has to stand in `op` to the value at `at`. `has`: the words are part of the text, in
+ * any case. An empty, unset or `any` value leaves nothing out, so `any` names the choice for
+ * "all", or for a Toggle the side on which it does not filter.
+ */
+export interface Where {
+	f: Id;
+	op: "eq" | "lte" | "gte" | "has";
+	at: UiPath;
+	any?: string | boolean;
+}
 
 /** One comparison. Besides the paths above, `/me/owner` is true for the owner and false for a person it is shared with. */
 export type VisibleWhen = { $state: StatePath } & (
@@ -147,10 +163,22 @@ export interface PartProps {
 		limit?: number[];
 	};
 	/** A column is `when`, `kind`, `text` or a field. More than one query gives a filter. */
-	Table: { title?: string; queries: Id[]; columns: string[] };
+	Table: {
+		title?: string;
+		queries: Id[];
+		columns: string[];
+		where?: Where[];
+	};
 	Entry: { title: string; kinds: Id[] };
 	/** `text` and `check` are fields of the query's kind; `add` offers a line for a new one. */
-	List: { title?: string; query: Id; text: Id; check: Id; add?: boolean };
+	List: {
+		title?: string;
+		query: Id;
+		text: Id;
+		check: Id;
+		add?: boolean;
+		where?: Where[];
+	};
 	Button: { about: string; label: string };
 	Schedule: { schedule: string };
 	Custom: {
@@ -236,6 +264,8 @@ export interface SpaceState {
 	data: Record<Id, QueryAnswer>;
 	me: { owner: boolean };
 	ui: Record<Id, Literal>;
+	/** The rows left of each element whose `repeat` has a `where`, by the element's id: `shownOf` in `filter.ts`. */
+	shown: Record<Id, QueryRow[]>;
 }
 
 export interface SeriesInfo {

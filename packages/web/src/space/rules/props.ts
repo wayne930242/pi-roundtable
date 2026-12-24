@@ -12,6 +12,7 @@ import { liveField, type Target } from "./kinds.ts";
 import { type Paths, type PathType, typeOfLiteral } from "./paths.ts";
 import { type KnownQueries, knownSource, liveKind } from "./queries.ts";
 import { type Raw, type Reader, step } from "./reader.ts";
+import { readWhere } from "./where.ts";
 
 /** What the elements of a definition may refer to. */
 export interface World {
@@ -228,12 +229,16 @@ export function readProp(
 					: ["string", "number", "boolean"].includes(typeof to)
 						? typeOfLiteral(to as Literal)
 						: undefined;
-			return type && w.paths.write(value, type, path);
+			return (
+				type && w.paths.write(value, type, path, offered(place.beside, type))
+			);
 		}
 		case "hash":
 			if (typeof value === "string" && /^[0-9a-f]{64}$/.test(value))
 				return value;
 			return r.add("wrong_type", path, "must be the sha256 of the part's code");
+		case "where":
+			return readWhere(w, value, path, place.targets);
 		case "list": {
 			const { of } = prop;
 			return r.list(
@@ -245,6 +250,15 @@ export function readProp(
 			);
 		}
 	}
+}
+/** The values a Choice, a Toggle or a `set` press can write; undefined for a field that takes anything. */
+function offered(
+	{ choices, to }: Raw,
+	type: PathType,
+): readonly Literal[] | undefined {
+	if (Array.isArray(choices)) return choices;
+	if (to !== undefined) return [to as Literal];
+	return type === "check" ? [true, false] : undefined;
 }
 const COLUMNS = [...ROW_KEYS.filter((key) => key !== "value"), "kind"];
 
@@ -289,6 +303,7 @@ export function readProps(
 			(value: unknown, path: string) => readProp(w, prop, value, path, at),
 		);
 		if (value !== undefined) out[key] = value;
+		else if (prop.is === "ui") w.paths.incomplete = true;
 	}
 	return out;
 }

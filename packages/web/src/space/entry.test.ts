@@ -21,7 +21,12 @@ test("the server's check loads json-render and no React", async () => {
 });
 
 test("what the first load may name brings no library along", async () => {
-	const inputs = await inputsOf("types.ts", "limits.ts", "catalog.ts");
+	const inputs = await inputsOf(
+		"types.ts",
+		"limits.ts",
+		"catalog.ts",
+		"filter.ts",
+	);
 	expect(inputs.filter((file) => file.includes("node_modules"))).toEqual([]);
 });
 

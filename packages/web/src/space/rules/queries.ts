@@ -84,7 +84,7 @@ function readFrom(
 		return { from: value, target: SERIES };
 	}
 	const kind = liveKind(r, value, path, kinds);
-	return kind && { from: kind.id, target: targetOf(kind) };
+	return kind && { from: kind.id, target: targetOf(kind, r) };
 }
 
 export function liveKind(
@@ -94,6 +94,7 @@ export function liveKind(
 	kinds: ReadonlyMap<Id, Kind>,
 ): Kind | undefined {
 	const kind = typeof id === "string" ? kinds.get(id) : undefined;
+	if (!kind && r.lostKind) return;
 	if (!kind)
 		return r.add(
 			"unknown_kind",
@@ -223,7 +224,7 @@ export function readQueries(
 			const at = step(path, key);
 			const id = r.id(key, at);
 			const query = readQuery(r, value, at, kinds, options);
-			if (id) known.set(id, query);
+			known.set(key, id ? query : undefined);
 		}
 		return true;
 	});
