@@ -33,6 +33,8 @@ export function SteadyPane(props: {
 	place: "column" | "main" | "full" | "aside";
 	/** On a phone a detail lies over its root and the bottom bar. */
 	detail?: boolean;
+	/** A detail that leaves the bar in view, for another place can be pressed from it. */
+	bar?: boolean;
 	shown: boolean;
 	/**
 	 * Out of view it still takes what its shell draws: its parent, and not the page, is told when
@@ -63,6 +65,7 @@ export function SteadyPane(props: {
 			data-pane={props.id}
 			data-place={props.place}
 			data-detail={props.detail || undefined}
+			data-bar={props.bar || undefined}
 			data-shown={shown || undefined}
 			inert={!shown}
 			{...swipe}

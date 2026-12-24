@@ -13,6 +13,12 @@ export function ConnectionGate(props: {
 	children: ReactNode;
 }) {
 	const app = useContext(ConfigContext)?.app;
-	startConnection(props.protocol, props.make, app?.approvals, app?.pocket);
+	startConnection(
+		props.protocol,
+		props.make,
+		app?.approvals,
+		app?.pocket,
+		app?.spaces,
+	);
 	return props.children;
 }

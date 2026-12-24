@@ -2,7 +2,7 @@ import { useSelector } from "./app-store.ts";
 import { translate as t } from "./messages.ts";
 import { fixedRoom, listedCoordinatorName } from "./primary-chat.ts";
 import { navigate } from "./router.ts";
-import { WALL } from "./steady-pages.ts";
+import { SHELF, WALL } from "./steady-pages.ts";
 import { useWorkVisit } from "./work-return.ts";
 
 /** Where the way back of a page of the task board goes, and what that place is called. */
@@ -20,9 +20,11 @@ export function usePageBack(): { name: string; go(): void } {
 		name ??
 		(from?.pane === WALL
 			? t("Notebook")
-			: from?.pane === "more"
-				? t("More")
-				: undefined);
+			: from?.pane === SHELF
+				? t("Spaces")
+				: from?.pane === "more"
+					? t("More")
+					: undefined);
 	return place && from
 		? { name: place, go: () => navigate(from.pane, from.key) }
 		: { name: t("Tasks"), go: () => navigate("tasks") };

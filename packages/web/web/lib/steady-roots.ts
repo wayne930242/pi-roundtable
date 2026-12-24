@@ -3,7 +3,8 @@ import type { NavRoot } from "../components/steady-nav.tsx";
 import { useSelector } from "./app-store.ts";
 import { translate as t } from "./messages.ts";
 import { listedCoordinator, listedCoordinatorName } from "./primary-chat.ts";
-import { WALL } from "./steady-pages.ts";
+import { ShelfPage } from "./space-live.ts";
+import { SHELF, WALL } from "./steady-pages.ts";
 import { warmPage } from "./warm-page.ts";
 
 export const MorePage = warmPage(() => import("../pages/steady-more.tsx"));
@@ -23,9 +24,13 @@ export function useRoots(
 	waiting: number,
 	wide: boolean,
 	pocket: boolean,
+	/** The Spaces, and the one the place leads to when that is not the shelf; false on a host without them. */
+	spaces: false | { open: string | undefined },
 ): Root[] {
 	const name = useSelector(listedCoordinatorName);
 	const coordinator = useSelector(listedCoordinator);
+	const shelf = spaces !== false;
+	const space = spaces ? spaces.open : undefined;
 	return useMemo((): Root[] => {
 		return [
 			{
@@ -55,6 +60,18 @@ export function useRoots(
 						} as const,
 					]
 				: []),
+			...(shelf
+				? [
+						{
+							pane: SHELF,
+							key: space,
+							label: t("Spaces"),
+							icon: "space",
+							place: "full",
+							body: createElement(ShelfPage),
+						} as const,
+					]
+				: []),
 			{
 				pane: "more",
 				label: t("More"),
@@ -64,5 +81,5 @@ export function useRoots(
 				body: createElement(MorePage),
 			},
 		];
-	}, [entry, coordinator, name, waiting, wide, pocket]);
+	}, [entry, coordinator, name, waiting, wide, pocket, shelf, space]);
 }

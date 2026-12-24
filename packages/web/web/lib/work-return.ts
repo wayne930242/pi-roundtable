@@ -34,7 +34,7 @@ import type { HandoffFields } from "./work-handoff.ts";
 import { type SegmentLink, segmentKey } from "./work-segment.ts";
 
 /** The roots that are one page of their own: another page can be opened from them and goes back there. */
-const ROOT_PANES = ["", "pocket", "more"] as const;
+const ROOT_PANES = ["", "pocket", "space", "more"] as const;
 export type RootPane = (typeof ROOT_PANES)[number];
 
 /** Only identifiers from an open work surface. Never interpret a URL as a return destination. */
@@ -269,7 +269,9 @@ function opensTasks(route: Route, { source }: WorkVisit): Route | undefined {
 		return key && fixedRoom(store.getState(), key) ? route : undefined;
 	if (!ROOT_PANES.some((root) => root === pane)) return;
 	const loops = source.pane === "tasks" || source.pane === "segment";
-	return key === undefined || (pane === "pocket" && !loops) ? route : undefined;
+	return key === undefined || pane === "space" || (pane === "pocket" && !loops)
+		? route
+		: undefined;
 }
 
 function openVisit(memory: WorkMemory, route: Route): WorkVisit {

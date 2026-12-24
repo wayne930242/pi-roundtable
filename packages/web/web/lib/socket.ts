@@ -8,6 +8,7 @@ import {
 	APP_CLOSE_FORBIDDEN,
 	APPROVAL_PROTOCOL,
 	POCKET_PROTOCOL,
+	SPACE_PROTOCOL,
 } from "../../src/api-types.ts";
 import { store } from "./app-store.ts";
 import { tapFrame } from "./frame-taps.ts";
@@ -51,6 +52,7 @@ export class AppConnection {
 		base: string = document.baseURI,
 		approvals?: string,
 		pocket?: boolean,
+		spaces?: boolean,
 	) {
 		const url = new URL("api/socket", base);
 		url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
@@ -59,6 +61,7 @@ export class AppConnection {
 		if (approvals === APPROVAL_PROTOCOL)
 			this.#protocols.push(APPROVAL_PROTOCOL);
 		if (pocket) this.#protocols.push(POCKET_PROTOCOL);
+		if (spaces) this.#protocols.push(SPACE_PROTOCOL);
 	}
 
 	start(): void {
@@ -199,6 +202,8 @@ export class AppConnection {
 		if (!isServerFrame(frame)) return;
 		if (frame.type === "pocket" && !this.#protocols.includes(POCKET_PROTOCOL))
 			return;
+		if (frame.type === "spaces" && !this.#protocols.includes(SPACE_PROTOCOL))
+			return;
 		if (frame.type === "approvals_changed") {
 			if (this.#protocols.includes(APPROVAL_PROTOCOL)) store.dispatch(frame);
 			return;
@@ -260,11 +265,12 @@ export function startConnection(
 	make?: (protocol: string) => AppConnection,
 	approvals?: string,
 	pocket?: boolean,
+	spaces?: boolean,
 ): AppConnection {
 	if (!connection) {
 		connection = make
 			? make(protocol)
-			: new AppConnection(protocol, undefined, approvals, pocket);
+			: new AppConnection(protocol, undefined, approvals, pocket, spaces);
 		connection.start();
 	}
 	return connection;
