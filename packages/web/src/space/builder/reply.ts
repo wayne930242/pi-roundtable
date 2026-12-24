@@ -1,6 +1,7 @@
 import { CLOTHS, type Cloth } from "../api-types.ts";
 import { LIMITS } from "../limits.ts";
 import type { Id, SpaceDef } from "../types.ts";
+import { same } from "./fitness.ts";
 import { fits } from "./widths.ts";
 
 /** How long the words of an answer may be. The instructions read these numbers from here. */
@@ -57,7 +58,7 @@ const KEYS = [
 /** The one JSON object of an answer, bare or in a fence; undefined for anything else. */
 export function objectOf(answer: string): Raw | undefined {
 	const text = answer.trim();
-	const fenced = /^```(?:json)?\s*\n([\s\S]*)\n```$/.exec(text);
+	const fenced = /^```(?:json)?[^\S\n]*\n([\s\S]*)\n```$/.exec(text);
 	try {
 		const value: unknown = JSON.parse(fenced?.[1] ?? text);
 		return isObject(value) ? value : undefined;
@@ -206,18 +207,24 @@ function queriesOf(
 		r.say("`queries` is an object: a query by its id");
 		return {};
 	}
+	const live = base?.queries ?? {};
 	const kept = (base?.pages ?? []).filter((page) =>
 		pages.includes(page as unknown as Raw),
 	);
+	// One that is repeated word for word is no other query.
+	const other = (id: string) =>
+		Object.hasOwn(given, id) &&
+		Object.hasOwn(live, id) &&
+		!same(given[id], live[id]);
 	for (const page of kept)
 		for (const id of namesIn(page))
-			if (Object.hasOwn(given, id) && Object.hasOwn(base?.queries ?? {}, id))
+			if (other(id))
 				r.say(
 					`the query \`${id}\` is used on \`${page.id}\`, which is kept as it is: leave it, and give yours another id`,
 				);
 	const named = namesIn(pages);
 	return Object.fromEntries(
-		Object.entries({ ...base?.queries, ...given }).filter(
+		Object.entries({ ...live, ...given }).filter(
 			([id]) => Object.hasOwn(given, id) || named.has(id),
 		),
 	);
