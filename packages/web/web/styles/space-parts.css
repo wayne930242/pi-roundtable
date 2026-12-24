@@ -36,6 +36,28 @@
 	margin-bottom: 10px;
 }
 
+/* On the page the track is a card and the chosen one stands out of it; on a card the track is the page's ground. */
+.space-part .segmented {
+	border: 0;
+	border-radius: 12px;
+	background: var(--surface);
+}
+
+.space-part[data-panel] .segmented,
+.space-sheet .segmented {
+	background: var(--bg);
+}
+
+.space-part .segmented label {
+	border-radius: 9px;
+}
+
+.space-part .segmented label[data-checked="true"] {
+	background: var(--surface-2);
+	box-shadow: none;
+	font-weight: 600;
+}
+
 .space-locks {
 	min-width: 0;
 	margin: 0;
