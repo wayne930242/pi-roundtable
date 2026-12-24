@@ -36,6 +36,7 @@ import type {
 	PrecheckFinding,
 	PrecheckRegistry,
 } from "../modules/schedules/prechecks.ts";
+import type { ScheduleRuns } from "../modules/schedules/schedule-run-now.ts";
 import type {
 	NewSchedule,
 	Schedule,
@@ -119,6 +120,10 @@ export const AGENT_INBOX: ServiceKey<AgentInbox> = serviceKey<AgentInbox>(
 /** Scheduled turns, stored. Provided by the `schedule-store` plugin. */
 export const SCHEDULES: ServiceKey<ScheduleStore> = serviceKey<ScheduleStore>(
 	"roundtable.schedules",
+);
+/** Runs a stored schedule once, now, at the scheduler's next check. Provided by the `schedule-runs` plugin. */
+export const SCHEDULE_RUNS: ServiceKey<ScheduleRuns> = serviceKey<ScheduleRuns>(
+	"roundtable.schedule-runs",
 );
 /**
  * The host's named prechecks, which a schedule may run before its turn to decide whether the
@@ -364,7 +369,10 @@ export interface ScheduleStore {
 	remove(id: number, channel?: ChannelKey): Promise<Schedule | undefined>;
 	/** The schedules whose next run has come. A paused one is never due, and `claim` never takes it. */
 	due(now: Date): Promise<Schedule[]>;
-	/** Takes a due schedule before it runs: moves it to its next run, or deletes it when there is none; false when another claim won. */
+	/**
+	 * Takes a due schedule before it runs: moves it to its next run, or deletes it when there is none; false when
+	 * another claim won. A run asked for by hand is claimed with the next run it has, which stays.
+	 */
 	claim(
 		schedule: Schedule,
 		next: Date | undefined,

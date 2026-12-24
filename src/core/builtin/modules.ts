@@ -28,6 +28,7 @@ import {
 import { WebResearchWorker } from "../modules/delegation/web-research-worker.ts";
 import { sessionNotify } from "../modules/notify/session-notify.ts";
 import { precheckScriptHoldRule } from "../modules/schedules/precheck-tools.ts";
+import { PgScheduleRuns } from "../modules/schedules/schedule-run-now.ts";
 import {
 	type SaveScope,
 	withScheduleSaves,
@@ -45,6 +46,7 @@ import {
 	IDENTITY,
 	PRECHECKS,
 	RUNTIME,
+	SCHEDULE_RUNS,
 	SCHEDULES,
 	THREADS,
 } from "../plugin-api/services.ts";
@@ -423,6 +425,7 @@ export function schedulerPlugin(managedFirings?: true): RoundtablePlugin {
 		}) => {
 			const schedules = services.get(SCHEDULES);
 			const prechecks = services.find(PRECHECKS);
+			const runs = services.find(SCHEDULE_RUNS);
 			const approvals = () => {
 				const principals = services.find(IDENTITY);
 				const api = services.find(RUNTIME)?.managedApprovals;
@@ -451,6 +454,7 @@ export function schedulerPlugin(managedFirings?: true): RoundtablePlugin {
 				store: schedules,
 				directChannels,
 				approvals: managedFirings ? approvals() : undefined,
+				...(runs instanceof PgScheduleRuns && { runs }),
 				standing: standingSchedules(services.find(TASK_LEDGER)),
 				runner: services.get(BACKGROUND_TURNS),
 				...(prechecks ? { prechecks } : {}),

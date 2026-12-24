@@ -281,7 +281,8 @@ describeDb("a schedule run once, now", () => {
 		const saved = await make();
 		const ask = (from: typeof h) =>
 			from.runs.request(saved.id, { requestId: id(), by: "ada" });
-		const refused = (code: string) => ({ ok: false, refused: code });
+		const refused = (code: "asked" | "running") =>
+			({ ok: false, refused: code }) as const;
 		expect(await ask(h)).toEqual({ ok: true });
 		expect(await ask(h)).toEqual(refused("asked"));
 		expect(await ask(peer)).toEqual(refused("asked"));
