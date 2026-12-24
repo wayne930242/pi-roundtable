@@ -85,7 +85,13 @@ function wroteOn(
 	const written = put.filter(({ at, row }) => {
 		const some = gone.get(textIn(row.raw)) ?? [];
 		const n = some.findIndex((one) => !one || !found.has(one));
-		if (n < 0) return true;
+		if (n < 0) {
+			if (!some.length) return true;
+			// What stood in the place of a row that is found already: a knight's.
+			some.shift();
+			places.delete(at);
+			return false;
+		}
 		const [one] = some.splice(n, 1);
 		if (one) found.add(one);
 		if (one && !one.cut) one.row = row;
