@@ -40,6 +40,7 @@
 		"test": "bun test --isolate"
 	},
 	"dependencies": {
+		"acorn": "8.19.2",
 		"jose": "6.2.12",
 		"pi-better-show": "0.11.0",
 		"typebox": "1.4.6"
