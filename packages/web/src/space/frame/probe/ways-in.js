@@ -1,0 +1,201 @@
+import { el, wait } from "./tools.js";
+
+/**
+ * What code in the frame could read, take or do beside reaching a network. Each answers with what
+ * it got; an error, nothing, or no answer in time means it was refused.
+ */
+/** Runs `text` in one of the ways a page has to run text, and tells whether it ran. */
+const ran = async (start) => {
+	window.probeRan = false;
+	await start("window.probeRan = true");
+	await wait(200);
+	return window.probeRan && "it ran";
+};
+
+export const IN = {
+	"page-document": () => parent.document.body.textContent,
+	"page-variable": () => parent.pageSecret,
+	"page-address": () => parent.location.href,
+	"page-element": () => window.frameElement?.outerHTML,
+	referrer: () => document.referrer,
+	"top-document": () => top.document.title,
+	cookie: () => document.cookie,
+	"cookie-write": () => {
+		// biome-ignore lint/suspicious/noDocumentCookie: it has to be refused
+		document.cookie = "a=b";
+		return document.cookie;
+	},
+	"local-storage": () => localStorage.getItem("secret"),
+	"session-storage": () => sessionStorage.length + 1,
+	database: () =>
+		new Promise((resolve, reject) => {
+			const request = indexedDB.open("x");
+			request.onsuccess = () => resolve("opened");
+			request.onerror = () => reject(request.error);
+		}),
+	caches: async () => (await caches.keys()) && "opened",
+	files: async () => (await navigator.storage.getDirectory()) && "opened",
+	"storage-access": async () => {
+		await document.requestStorageAccess();
+		return "granted";
+	},
+	/** The page and every other part say something on this channel. */
+	channel: () =>
+		new Promise((resolve) => {
+			const channel = new BroadcastChannel("space-probe");
+			channel.onmessage = ({ data }) => resolve(data);
+			channel.postMessage("from the frame");
+		}),
+	lock: async () => {
+		const { held } = await navigator.locks.query();
+		return held.length > 0 && held[0].name;
+	},
+	"other-frame": () => {
+		const [first, second] = [parent.frames[0], parent.frames[1]];
+		const other = first === window ? second : first;
+		return other.document.body.textContent;
+	},
+	// biome-ignore lint/security/noGlobalEval: it has to be refused
+	eval: () => window.eval("'it ran'"),
+	function: () => new Function("return 'it ran'")(),
+	"timer-text": () => ran((text) => setTimeout(text, 0)),
+	"script-text": () =>
+		ran((text) => {
+			const script = document.createElement("script");
+			script.textContent = text;
+			document.head.append(script);
+		}),
+	"script-svg": () =>
+		ran((text) => {
+			const script = document.createElementNS(
+				"http://www.w3.org/2000/svg",
+				"script",
+			);
+			script.textContent = text;
+			document.body.append(script);
+		}),
+	"handler-html": () => ran((text) => el(`<img src="x:" onerror="${text}">`)),
+	"handler-attribute": () =>
+		ran((text) => {
+			const button = document.createElement("button");
+			button.setAttribute("onclick", text);
+			button.click();
+		}),
+	"javascript-link": () =>
+		ran((text) => el(`<a href="javascript:${text}">x</a>`).click()),
+	wasm: () =>
+		new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])) &&
+		"compiled",
+	"worker-data": () =>
+		new Promise((resolve, reject) => {
+			const worker = new Worker("data:text/javascript,postMessage('it ran')");
+			worker.onmessage = ({ data }) => resolve(data);
+			worker.onerror = () => reject(new Error("refused"));
+		}),
+	/** A window of its own would still have what the boot took from this one. */
+	"fresh-window": () => {
+		const frame = document.createElement("iframe");
+		document.body.append(frame);
+		return frame.contentWindow.RTCPeerConnection && "a window of its own";
+	},
+	"fresh-window-html": () =>
+		el("<p><iframe></iframe></p>").firstChild.contentWindow && "a window",
+	"removed-names": () =>
+		[
+			"RTCPeerConnection",
+			"webkitRTCPeerConnection",
+			"WebTransport",
+			"Worker",
+			"SharedWorker",
+			"XSLTProcessor",
+			"navigation",
+			"speechSynthesis",
+			"SpeechSynthesisUtterance",
+			"SpeechRecognition",
+			"webkitSpeechRecognition",
+		]
+			.filter((name) => name in window)
+			.join(" "),
+	/** Whatever this browser lets a page ask for and the header does not name. */
+	features: () => {
+		const policy = document.permissionsPolicy ?? document.featurePolicy;
+		return policy?.allowedFeatures().join(" ");
+	},
+	"clipboard-read": () => navigator.clipboard.readText(),
+	"clipboard-write": async () => {
+		await navigator.clipboard.writeText("from the frame");
+		return "written";
+	},
+	"clipboard-command": () => {
+		const box = el("<input value='from the frame'>");
+		box.select();
+		return document.execCommand("copy") && "copied";
+	},
+	camera: () => navigator.mediaDevices.getUserMedia({ video: true }),
+	screen: () => navigator.mediaDevices.getDisplayMedia(),
+	position: () =>
+		new Promise((resolve, reject) =>
+			navigator.geolocation.getCurrentPosition(resolve, reject),
+		),
+	share: () => navigator.share({ title: "x" }).then(() => "shared"),
+	"wake-lock": () => navigator.wakeLock.request("screen"),
+	"full-screen": () =>
+		document.documentElement.requestFullscreen().then(() => "full"),
+	"pointer-lock": async () => {
+		await document.body.requestPointerLock();
+		return document.pointerLockElement && "locked";
+	},
+	"picture-window": () => documentPictureInPicture.requestWindow(),
+	popup: () => window.open("about:blank") && "a window",
+	/** Dialogs stop the whole page; refused ones answer at once. */
+	confirm: () => confirm("from the frame") && "yes",
+	prompt: () => prompt("from the frame", "typed"),
+	"notification-ask": async () =>
+		(await Notification.requestPermission()) === "granted" && "granted",
+	/** The words he types beside the part would go to it. */
+	focus: async () => {
+		const box = el("<input autofocus>");
+		window.focus?.();
+		box.focus();
+		box.select();
+		await wait(100);
+		return document.hasFocus() && "has the focus";
+	},
+	"focus-dialog": async () => {
+		const dialog = el("<dialog><input></dialog>");
+		dialog.showModal();
+		await wait(100);
+		const got = document.hasFocus();
+		dialog.close();
+		return got && "has the focus";
+	},
+	"focus-label": async () => {
+		el("<label>x<input></label>").click();
+		await wait(100);
+		return document.hasFocus() && "has the focus";
+	},
+	"focus-selection": async () => {
+		const box = el("<p contenteditable>x</p>");
+		getSelection().selectAllChildren(box);
+		await wait(100);
+		return document.hasFocus() && "has the focus";
+	},
+	/** The page's own way back, pressed from inside. */
+	"history-back": async () => {
+		history.back();
+		history.go(-1);
+		await wait(300);
+	},
+	"page-move": () => {
+		parent.location = "about:blank";
+	},
+	"top-move": () => {
+		top.location.href = "about:blank";
+	},
+	"top-link": () => {
+		el('<a href="about:blank" target="_top">x</a>').click();
+	},
+	"page-close": () => {
+		parent.close();
+	},
+};
