@@ -178,7 +178,11 @@ export class OpenSpace {
 		// An answer from before what is known already.
 		if (Math.min(view.rev, data.rev) < this.#rev) return;
 		this.#rev = Math.max(view.rev, data.rev);
-		const known = this.view?.version === view.version ? this.view : undefined;
+		// What a refusal took off the page is taken anew, also of the same version.
+		const known =
+			this.state === "ready" && this.view?.version === view.version
+				? this.view
+				: undefined;
 		// The same version keeps its object, so nothing of the page is made anew.
 		this.view = known ? { ...view, def: known.def } : view;
 		this.state = "ready";
@@ -198,10 +202,12 @@ export class OpenSpace {
 			this.state = "gone";
 			this.view = this.view && { ...this.view, def: NONE };
 			this.store.take(NONE, {}, false);
-			return;
+			this.away = false;
+		} else {
+			this.away = true;
+			if (!this.view) this.state = "failed";
 		}
-		this.away = true;
-		if (!this.view) this.state = "failed";
+		// A server that cannot check a login for a moment answers as if the Space were not there.
 		this.#again = setTimeout(() => void this.load(), this.#wait);
 		this.#wait = Math.min(this.#wait * 2, AGAIN_MOST_MS);
 	}
