@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { SQL, TransactionSQL } from "bun";
 import { missing } from "../app/task-http.ts";
 import type { OpenSpace, SpaceAccess } from "./access.ts";
@@ -8,6 +7,7 @@ import { whenOf } from "./clock.ts";
 import type { Definitions } from "./definitions.ts";
 import type { RecordAct } from "./input.ts";
 import { LIMITS } from "./limits.ts";
+import { leaveReceipt, markOf, receiptOf } from "./receipts.ts";
 import { SpaceError } from "./refusal.ts";
 import type { Kind, SpaceDef, Vals } from "./types.ts";
 import { type Given, valuesOf } from "./values.ts";
@@ -28,22 +28,17 @@ export interface Telling {
 	words: NumberWords;
 }
 
-/** A mark of what a request asked, so that its id cannot stand for another one. */
 const askedOf = (space: string, act: RecordAct): string =>
-	createHash("sha256")
-		.update(
-			JSON.stringify([
-				space,
-				act.do,
-				"kind" in act ? act.kind : act.record,
-				"version" in act ? act.version : null,
-				"at" in act ? (act.at ?? null) : null,
-				"vals" in act
-					? Object.entries(act.vals).toSorted(([a], [b]) => (a < b ? -1 : 1))
-					: null,
-			]),
-		)
-		.digest("hex");
+	markOf(
+		space,
+		act.do,
+		"kind" in act ? act.kind : act.record,
+		"version" in act ? act.version : null,
+		"at" in act ? (act.at ?? null) : null,
+		"vals" in act
+			? Object.entries(act.vals).toSorted(([a], [b]) => (a < b ? -1 : 1))
+			: null,
+	);
 
 /**
  * The only writer of records. A write locks the Space, asks the right again, does what was asked,
@@ -65,40 +60,21 @@ export class RecordStore {
 		return this.sql.begin(async (tx) => {
 			const space = await this.access.lock(tx, id);
 			const asked = askedOf(id, act);
-			const before = await this.#receipt(tx, act.requestId, asked);
+			const before = await receiptOf<RecordSaved>(
+				tx,
+				this.access,
+				act.requestId,
+				asked,
+			);
 			if (!before) {
 				const saved = await this.#act(tx, space, act);
-				await this.#record(tx, act.requestId, asked, saved);
+				await leaveReceipt(tx, this.access, act.requestId, asked, saved);
 				await this.access.check(tx);
 				return { saved, again: false };
 			}
 			await this.access.check(tx);
 			return { saved: before, again: true };
 		});
-	}
-
-	async #receipt(tx: TransactionSQL, requestId: string, asked: string) {
-		const { team, me } = this.access;
-		const [row]: { asked: string; result: RecordSaved }[] =
-			await tx`SELECT asked, result FROM web_space_receipts
-			WHERE team_id = ${team} AND person_id = ${me} AND request_id = ${requestId}`;
-		if (row && row.asked !== asked) throw new SpaceError("reused");
-		return row?.result;
-	}
-
-	async #record(
-		tx: TransactionSQL,
-		requestId: string,
-		asked: string,
-		saved: RecordSaved,
-	) {
-		const { team, me } = this.access;
-		const rows =
-			await tx`INSERT INTO web_space_receipts (team_id, person_id, request_id, asked, result)
-			VALUES (${team}, ${me}, ${requestId}, ${asked}, ${JSON.stringify(saved)}::text::jsonb)
-			ON CONFLICT DO NOTHING RETURNING 1`;
-		// Another Space took the id in the meantime: this one's change goes with the transaction.
-		if (!rows.length) throw new SpaceError("reused");
 	}
 
 	async #act(

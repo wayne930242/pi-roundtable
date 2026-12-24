@@ -228,9 +228,9 @@ export interface SayTurn extends TurnHead {
  * | `open` | `building` | build |
  * | `building` | `live`, `failed` | itself |
  * | `building` | `stopped` | stop |
- * | `failed` | `building`, or `thinking` when it has no drawing | build: try again |
+ * | `failed` | `thinking` when it has no drawing; else as `stopped` | build: try again |
  * | `stopped` | `building`, or `replaced` when another version is live by now | build |
- * | `open`, `failed`, `stopped` | `replaced` | a later plan of the talk that opened or went live |
+ * | `open`, `failed`, `stopped` | `replaced` | another plan of the talk that opened or went live |
  */
 export type PlanState =
 	| "thinking"
@@ -251,7 +251,7 @@ export const BUILD_STEPS = ["write", "join", "try", "swap"] as const;
  */
 export type BuildStep = (typeof BUILD_STEPS)[number];
 
-/** Why a plan `failed`, or was `replaced` without a later one (`moved`). Nothing was changed by it. */
+/** Why a plan `failed`, or was `replaced` without another one (`moved`). Nothing was changed by it. */
 export type PlanFault =
 	/** No drawing came of it. Trying again seldom helps: other words do. */
 	| "no_idea"

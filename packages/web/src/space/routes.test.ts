@@ -39,6 +39,10 @@ describe("the host option", () => {
 			watch.name,
 		);
 		expect(options(undefined)).not.toHaveProperty("spaces");
+		expect(
+			options({ builder: { model: "acme/planner-1" } }).spaces?.builder,
+		).toEqual({ model: "acme/planner-1" });
+		expect(options({}).spaces).not.toHaveProperty("builder");
 		for (const [spaces, said] of [
 			[true, "spaces must be an object"],
 			[{ sources: watch }, "spaces.sources must be a list"],
@@ -51,6 +55,8 @@ describe("the host option", () => {
 				"spaces.sources[0].series.a",
 			],
 			[{ sources: [{ ...watch, read: null }] }, "spaces.sources[0].read"],
+			[{ builder: "acme/planner-1" }, "spaces.builder must be an object"],
+			[{ builder: { model: "planner-1" } }, "spaces.builder.model"],
 		] as const)
 			expect(() => options(spaces)).toThrow(said);
 	});

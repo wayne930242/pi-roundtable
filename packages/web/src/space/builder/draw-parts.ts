@@ -1,0 +1,265 @@
+import type { El, PartType } from "../types.ts";
+import { chart, entry, table } from "./draw-data.ts";
+import {
+	across,
+	box,
+	button,
+	type Draw,
+	down,
+	field,
+	held,
+	type Pen,
+	paragraph,
+	pills,
+	room,
+	SIZE,
+	small,
+	titled,
+	usual,
+	wordsOf,
+} from "./draw-kit.ts";
+import { line, path, rect, text } from "./svg.ts";
+import { cut, widthOf } from "./widths.ts";
+
+export type { Drawn, Pen } from "./draw-kit.ts";
+
+/** How each part of the catalog looks on the drawing. */
+export const DRAW: { readonly [T in PartType]: Draw<T> } = {
+	Text({ props }, _pen, x, y, w) {
+		const head = titled(props.title, x, y, w);
+		const body = paragraph(wordsOf(props.text), x, y + head.h, w, 4);
+		return { svg: head.svg + body.svg, h: head.h + body.h };
+	},
+	// The numbers themselves are bars: the Builder does not know them, and says so by drawing none.
+	Numbers({ props }, { state }, x, y, w) {
+		const { lead, rest } = props;
+		const each = w / Math.max(rest.length, 1);
+		return {
+			svg:
+				small(x, y + 11, state.data[lead]?.name ?? lead, w) +
+				rect(x, y + 18, 82, 17, "ink", 4) +
+				rest
+					.map(
+						(id, i) =>
+							small(
+								x + i * each,
+								y + 53,
+								state.data[id]?.name ?? id,
+								each - 4,
+							) + rect(x + i * each, y + 59, 24, 7, "ink", 2),
+					)
+					.join(""),
+			h: rest.length ? 68 : 37,
+		};
+	},
+	Chart: chart,
+	Table: table,
+	Entry: entry,
+	List({ props }, { state }, x, y, w) {
+		const head = titled(props.title, x, y, w);
+		const rows = usual(state.data[props.query]?.rows ?? [], 3);
+		const count = rows.length + (props.add ? 1 : 0);
+		return {
+			svg:
+				head.svg +
+				rows
+					.map((row, i) => {
+						const at = y + head.h + i * 20;
+						return (
+							rect(
+								x,
+								at + 3,
+								12,
+								12,
+								row.vals[props.check] ? "gold" : "field",
+								2,
+							) +
+							small(x + 19, at + 14, String(row.vals[props.text] ?? ""), w - 19)
+						);
+					})
+					.join("") +
+				(props.add
+					? rect(x, y + head.h + rows.length * 20 + 2, w, 18, "field")
+					: ""),
+			h: head.h + count * 20 + 2,
+		};
+	},
+	Button({ props }, _pen, x, y, w) {
+		const body = paragraph(props.about, x + 3, y + 6, w - 6, 2);
+		return {
+			svg:
+				box(x, y, w, body.h + 36) +
+				body.svg +
+				button(props.label, x + w - 1, y + body.h + 9),
+			h: body.h + 36,
+		};
+	},
+	Schedule: ({ props }, { schedule }, x, y, w) => ({
+		svg:
+			box(x, y, w, 30) +
+			small(x + 3, y + 19, schedule(props.schedule), w - 36) +
+			rect(x + w - 25, y + 9, 22, 12, "gold", 6),
+		h: 30,
+	}),
+	// Slice C1 draws what is inside. Until then none is on a new page.
+	Custom: ({ props }, _pen, x, y, w) => ({
+		svg:
+			box(x, y, w, 90) +
+			small(x + 3, y + 18, props.title, w - 6, "b") +
+			rect(x + 2, y + 27, w - 4, 55, "rough", 6),
+		h: 90,
+	}),
+	Stack: (el, pen, x, y, w) =>
+		held(
+			el,
+			(y) =>
+				el.props.dir === "across"
+					? across(
+							el.children ?? [],
+							Math.min(el.children?.length ?? 1, 4),
+							pen,
+							x,
+							y,
+							w,
+						)
+					: down(el.children ?? [], pen, x, y, w),
+			pen,
+			y,
+		),
+	Grid: (el, pen, x, y, w) =>
+		held(
+			el,
+			(y) => across(el.children ?? [], el.props.cols, pen, x, y, w),
+			pen,
+			y,
+		),
+	Section: (el, pen, x, y, w) =>
+		held(
+			el,
+			(y) => {
+				const head = titled(el.props.title, x, y, w);
+				const body = down(el.children ?? [], pen, x, y + head.h + 4, w);
+				return { svg: head.svg + body.svg, h: head.h + 4 + body.h };
+			},
+			pen,
+			y,
+		),
+	Tabs(el, pen, x, y, w) {
+		const names = pills(el.props.names, x, y, w);
+		const body = down(
+			(el.children ?? []).slice(0, 1),
+			pen,
+			x,
+			y + names.h + 4,
+			w,
+		);
+		return { svg: names.svg + body.svg, h: names.h + 4 + body.h };
+	},
+	Fold(el, pen, x, y, w) {
+		const { title, open } = el.props;
+		const head =
+			small(x, y + 14, title, w - 16) +
+			path(
+				open
+					? [
+							[x + w - 11, y + 8],
+							[x + w - 7, y + 12],
+							[x + w - 3, y + 8],
+						]
+					: [
+							[x + w - 8, y + 6],
+							[x + w - 4, y + 10],
+							[x + w - 8, y + 14],
+						],
+				"lead",
+			) +
+			line(x, y + 21, x + w, y + 21, "hair");
+		if (!open) return { svg: head, h: 22 };
+		const body = down(el.children ?? [], pen, x, y + 28, w);
+		return { svg: head + body.svg, h: 28 + body.h };
+	},
+	Dialog({ props }, _pen, x, y) {
+		const words = cut(props.label, 12);
+		const wide = widthOf(words) * SIZE + 16;
+		return {
+			svg:
+				rect(x, y, wide, 22, "field", 7) +
+				text(x + wide / 2, y + 15, words, "", "middle"),
+			h: 23,
+		};
+	},
+	Divider: (_el, _pen, x, y, w) => ({
+		svg: line(x, y + 3, x + w, y + 3, "hair"),
+		h: 6,
+	}),
+	Progress({ props }, _pen, x, y, w) {
+		const head = props.label
+			? { svg: small(x, y + 11, props.label, w), h: 17 }
+			: { svg: "", h: 0 };
+		return {
+			svg:
+				head.svg +
+				rect(x, y + head.h, w, 6, "fill") +
+				rect(x, y + head.h, w * 0.6, 6, "gold"),
+			h: head.h + 8,
+		};
+	},
+	Badge({ props }, _pen, x, y, w) {
+		const words = cut(wordsOf(props.text), Math.min(room(w) - 1, 12));
+		const wide = widthOf(words) * SIZE + 10;
+		return {
+			svg:
+				rect(x, y, wide, 18, "fill", 6) +
+				text(x + wide / 2, y + 13, words, "b", "middle"),
+			h: 19,
+		};
+	},
+	Notice({ props }, _pen, x, y, w) {
+		const head = titled(props.title, x + 3, y + 5, w - 6);
+		const body = paragraph(
+			wordsOf(props.text),
+			x + 3,
+			y + 5 + head.h,
+			w - 6,
+			3,
+		);
+		const h = head.h + body.h + 11;
+		return { svg: box(x, y, w, h) + head.svg + body.svg, h };
+	},
+	TextField: ({ props }, _pen, x, y, w) => ({
+		svg: field(props.label, x, y, w, props.hint),
+		h: 22,
+	}),
+	NumberField: ({ props }, _pen, x, y, w) => ({
+		svg: field(props.label, x, y, w, props.unit),
+		h: 22,
+	}),
+	Choice({ props }, _pen, x, y, w) {
+		const row = pills(props.choices, x, y + 17, w);
+		return {
+			svg: small(x, y + 11, props.label, w, "dim") + row.svg,
+			h: 17 + row.h,
+		};
+	},
+	Toggle: ({ props }, _pen, x, y, w) => ({
+		svg:
+			small(x, y + 14, props.label, w - 30) +
+			rect(x + w - 22, y + 4, 22, 12, "fill", 6),
+		h: 20,
+	}),
+};
+
+/** What a part is called on its page, for those who hear the drawing; none for what only arranges. */
+export function titleOf(
+	{ props }: El,
+	{ state, schedule }: Pen,
+): string | undefined {
+	for (const key of ["title", "label", "about"])
+		if (typeof props[key] === "string") return props[key];
+	if (typeof props.lead === "string")
+		return state.data[props.lead]?.name ?? props.lead;
+	if (typeof props.schedule === "string") return schedule(props.schedule);
+	return typeof props.query === "string"
+		? state.data[props.query]?.name
+		: undefined;
+}

@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { SQL } from "bun";
+import { ConfigError } from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
 import {
 	answerFor,
@@ -161,7 +162,7 @@ describeDb("a run of the Builder that does not come to its end", () => {
 			await host.sql`UPDATE web_space_turns SET state = 'building', step = 'swap',
 				body = body || jsonb_build_object('steps', '["join","swap"]'::jsonb, 'run',
 					jsonb_build_object('by', ${uuid()}::text, 'until', extract(epoch from clock_timestamp()) + ${until}::float8,
-						'cuts', ${cuts}::int, 'login', body #> '{login}'))
+						'cuts', ${cuts}::int))
 				WHERE id = ${open.id}`;
 		};
 		await dead(60, 0);
@@ -180,12 +181,13 @@ describeDb("a run of the Builder that does not come to its end", () => {
 	});
 
 	test("two host processes never run the same row", async () => {
-		const beside = await builderHost({ team }, new FakeModel());
+		// Both ask the one model, so that a call of either is seen.
+		const beside = await builderHost({ team }, model);
 		try {
 			const space = await seeded();
 			const asked = await host.ask("Weight", space);
 			const call = await model.next();
-			expect(await beside.model.quiet(400)).toBe(true);
+			expect(await model.quiet(400)).toBe(true);
 			call.answer(JSON.stringify(onePageMore()));
 			await host.settled(asked.turn.id, "open");
 
@@ -203,14 +205,8 @@ describeDb("a run of the Builder that does not come to its end", () => {
 			// A process that was held up for longer than its lease has lost the row.
 			Object.assign(BUILDER, { leaseMs: 200, beatMs: 60_000 });
 			const slow = await host.ask("Again", space);
-			const first = await Promise.race([
-				model.next(8000),
-				beside.model.next(8000),
-			]);
-			const next = await Promise.race([
-				model.next(8000),
-				beside.model.next(8000),
-			]);
+			const first = await model.next(8000);
+			const next = await model.next(8000);
 			first.answer(JSON.stringify(onePageMore({ will: "From the first." })));
 			await Bun.sleep(100);
 			next.answer(JSON.stringify(onePageMore({ will: "From the second." })));
@@ -230,7 +226,6 @@ describeDb("a run of the Builder that does not come to its end", () => {
 			why: "no_answer",
 			may: "build",
 		});
-		const { ConfigError } = await import("pi-roundtable");
 		const without = await host.ask("Weight", space);
 		(await model.next()).fail(new ConfigError("no such model"));
 		expect(await host.settled(without.turn.id, "failed")).toMatchObject({

@@ -244,8 +244,13 @@ export class OwnerApp {
 				options.completions,
 				sockets,
 			);
-		if (options.spaces && options.taskLedger)
-			this.spaces = new SpaceApi(options, options.spaces, sockets);
+		if (options.spaces && options.taskLedger && options.completions)
+			this.spaces = new SpaceApi(
+				options,
+				options.spaces,
+				options.completions,
+				sockets,
+			);
 		const sources = { rooms, threads, access: hostApp.access, sockets };
 		this.#host = hostApp;
 		route = new SocketRoute({
@@ -431,13 +436,14 @@ export class OwnerApp {
 		this.#uploads.adopt();
 		this.#host.start();
 		this.pocket?.sync.start();
+		this.spaces?.builder.runs.start();
 		this.#mounted.start();
 		this.#sweep();
 		this.#sweeper = setInterval(() => this.#sweep(), SWEEP_EVERY_MS);
 	}
 
 	/** Closes the sockets and the cards, and stops the sweeping; the host has stopped its turns by now. */
-	stop(): void {
+	async stop(): Promise<void> {
 		clearInterval(this.#sweeper);
 		this.#sweeper = undefined;
 		clearTimeout(this.#pending);
@@ -449,6 +455,8 @@ export class OwnerApp {
 		this.#desk.stop();
 		this.#presence.stop();
 		this.#sockets.closeAll(1001, "stopping");
+		// Its rows go to the next process, which needs the database for a moment more.
+		await this.spaces?.builder.runs.stop();
 	}
 
 	#sweep(): void {
