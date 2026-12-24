@@ -210,6 +210,93 @@ test("a button that fetches numbers says in place that the source cannot be reac
 	await f.until(() => !f.find(`${TASK} [role="alert"]`), "it is reached again");
 });
 
+test("a refusal goes once what its part shows has changed, and not before", async () => {
+	await start();
+	const refuse = (code: string) => {
+		server.refuse = Response.json({ error: "Refused.", code }, { status: 409 });
+	};
+	const RUNS = "It is running already.";
+	refuse("running");
+	server.space().view = { ...server.space().view, ...run({}) };
+	await press(LABEL, TASK);
+	await says(TASK, RUNS);
+	// Something else of the page, or the same once more, leaves it.
+	await becomes({ rev: 2, ...run({}) });
+	server.watch = { failed: true };
+	await becomes({});
+	await says(NUMBERS, "could not be reached");
+	expect(words(TASK)).toContain(RUNS);
+	await becomes(run({ state: "done" }));
+	await says(TASK, "Done. You asked on 2/1 00:00.");
+	expect(words(TASK)).not.toContain(RUNS);
+
+	refuse("running");
+	await press("Try again", NUMBERS);
+	await says(NUMBERS, RUNS);
+	server.watch = { at: "2026-02-01T08:00:00Z", when: "2/1 08:00" };
+	await becomes({});
+	await says(NUMBERS, "as of 2/1 08:00");
+	expect(words(NUMBERS)).not.toContain(RUNS);
+
+	refuse("asked");
+	await press("Run now", SCHEDULE);
+	await says(SCHEDULE, "It is in line already, and starts soon.");
+	const [name = "", schedule] =
+		Object.entries(server.space().view.schedules)[0] ?? [];
+	if (!schedule) throw new Error("no schedule");
+	await becomes({ schedules: { [name]: { ...schedule, asked: "running" } } });
+	await says(SCHEDULE, "This run goes on now");
+	expect(words(SCHEDULE)).not.toContain("in line already");
+});
+
+test("after a press the focus stays in the part, and goes nowhere when he is elsewhere", async () => {
+	await start();
+	/** Presses as the keyboard does: what is pressed has the focus. */
+	const keyed = async (node: HTMLElement | null) => {
+		node?.focus();
+		expect(document.activeElement).toBe(node);
+		await f.page.click(node);
+	};
+	const inside = (part: string) =>
+		f.find(part)?.contains(document.activeElement) &&
+		document.activeElement?.matches(":disabled") === false;
+	await keyed(f.button(LABEL, TASK));
+	await says(TASK, "At work on it");
+	expect(inside(TASK)).toBe(true);
+	await keyed(f.button("Fetch again", NUMBERS));
+	await says(NUMBERS, "Asking Watch for numbers");
+	expect(inside(NUMBERS)).toBe(true);
+
+	// A control that is only off meanwhile has the focus back.
+	let go = () => {};
+	server.hold = new Promise((resolve) => {
+		go = resolve;
+	});
+	const toggle = f.find<HTMLButtonElement>(`${SCHEDULE} [role="switch"]`);
+	await keyed(toggle);
+	await f.until(() => toggle?.disabled, "it is asked");
+	expect(inside(SCHEDULE)).toBe(true);
+	go();
+	server.hold = undefined;
+	await f.until(() => toggle?.disabled === false, "it is paused");
+	expect(document.activeElement).toBe(toggle);
+
+	server.down = true;
+	await keyed(toggle);
+	await says(SCHEDULE, "Not sure whether that went through.");
+	server.down = false;
+	await keyed(f.button("Ask again", SCHEDULE));
+	await says(SCHEDULE, "Next run");
+	expect(inside(SCHEDULE)).toBe(true);
+
+	// He went on to another part: nothing calls him back.
+	await keyed(f.button("Run now", SCHEDULE));
+	const other = f.button("Look at the task", TASK);
+	other.focus();
+	await says(SCHEDULE, "It is in line, and starts soon");
+	expect(document.activeElement).toBe(other);
+});
+
 test("a schedule is paused, resumed and run once, and says how that goes", async () => {
 	await start();
 	const toggle = () => f.find(`${SCHEDULE} [role="switch"]`);
