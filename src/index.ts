@@ -62,7 +62,6 @@ export type {
 	PeerBotEntry,
 	PeerBotsConfig,
 	PlaceTarget,
-	ProfilesConfig,
 	Pronouns,
 	RoundtableConfig,
 	RoutingConfig,
@@ -73,6 +72,7 @@ export type {
 	SurfaceRouting,
 	TierConfig,
 } from "./core/config/config-entry.ts";
+export type { ProfilesConfig } from "./core/config/profiles.ts";
 export {
 	type Admission,
 	type AgentRuntime,

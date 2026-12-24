@@ -22,7 +22,6 @@ export type { ConversationsConfig } from "./conversations.ts";
 export type { HelpersConfig } from "./helpers.ts";
 export type { LimitsConfig } from "./limits.ts";
 export type { PeerBotEntry, PeerBotsConfig } from "./peer-bots.ts";
-export type { ProfilesConfig } from "./profiles.ts";
 export type {
 	AgentRoutes,
 	PlaceTarget,
