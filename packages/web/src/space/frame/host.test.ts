@@ -185,9 +185,10 @@ test("a message no part sends, one too large and one that is no text end the par
 test("more than twenty messages in a second end the part", async () => {
 	const page = await setup();
 	const frame = page.open();
-	const heights = Array.from({ length: FRAME_LIMITS.perSecond }, () => ({
+	// Each another one than before: the page hears of no height twice.
+	const heights = Array.from({ length: FRAME_LIMITS.perSecond }, (_, n) => ({
 		t: "height",
-		px: 100,
+		px: 100 + (n % 2),
 	}));
 	await frame.send(...heights);
 	expect(page.seen.ends).toEqual([]);
