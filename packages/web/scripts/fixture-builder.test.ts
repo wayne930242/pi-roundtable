@@ -54,6 +54,12 @@ for (const [name, base] of [
 test("it can ask back, take a page away, and come to nothing", () => {
 	expect(answer("Can it do walks?").is).toBe("say");
 	expect(answer("Do the impossible").is).toBe("wrong");
+	const much = answer("Change a lot", health);
+	if (much.is !== "plan") throw new Error(JSON.stringify(much));
+	expect(much.plan.def.pages).toHaveLength(health.pages.length);
+	expect(fitting(much.plan.def, { base: health, past: [], world }).ok).toBe(
+		true,
+	);
 	const less = answer("Take away the last page", health);
 	expect(less.is === "plan" && less.plan.drops).toEqual([
 		health.pages.at(-1)?.name ?? "",

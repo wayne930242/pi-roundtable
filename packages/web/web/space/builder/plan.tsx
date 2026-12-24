@@ -112,7 +112,7 @@ export function PlanView({ book, talk, turn, onWords }: PlanProps) {
 					{seenText(turn.seenBy)}
 				</p>
 			) : null}
-			{drawing ? <Drawing drawing={drawing} /> : null}
+			{drawing ? <Drawing drawing={drawing} here={turn.also.here} /> : null}
 			{state === "open" ? (
 				<Yes>
 					{build(t("Build it like this"))}
