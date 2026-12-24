@@ -1,6 +1,13 @@
 import { type ReactNode, useSyncExternalStore } from "react";
+import { valueText } from "../../../src/space/answers.ts";
 import { rowsShown } from "../../../src/space/filter.ts";
-import type { Id, QueryRow, Where } from "../../../src/space/types.ts";
+import type {
+	Field,
+	Id,
+	Literal,
+	QueryRow,
+	Where,
+} from "../../../src/space/types.ts";
 import { translate as t } from "../../lib/messages.ts";
 import type { OpenSpace } from "../open-space.ts";
 
@@ -19,6 +26,13 @@ export function PartHead({
 			{children}
 		</header>
 	);
+}
+
+/** A field's value as a page tells it, with its unit; nothing for what was never written. */
+export function toldValue(field: Field, value: Literal | undefined): string {
+	if (value === undefined) return "";
+	const text = valueText(field, value, { time });
+	return field.unit ? `${text} ${field.unit}` : text;
 }
 
 /** A number as the host wrote it: its digits large, and what stands between them, or after them, small. */

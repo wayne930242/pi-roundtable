@@ -12,7 +12,8 @@ import { answered, type PocketServer } from "../lib/pocket-server.ts";
 export interface Ask {
 	method: "POST" | "PATCH" | "DELETE";
 	path: string;
-	body: { requestId: string };
+	/** `vals`: the values a change sends, and no other. */
+	body: { requestId: string; vals?: Readonly<Record<Id, Literal | null>> };
 }
 
 export type Refused = {
@@ -81,6 +82,7 @@ export const putBack = (space: string, record: Seen): Ask => ({
 	path: `${recordPath(space, record)}/restore`,
 	body: { requestId: newId(), version: record.version } as Ask["body"],
 });
+export const isPutBack = ({ path }: Ask): boolean => path.endsWith("/restore");
 export const change = (
 	space: string,
 	record: Seen,

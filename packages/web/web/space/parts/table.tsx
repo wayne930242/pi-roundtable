@@ -1,12 +1,11 @@
 import { useState } from "react";
-import { valueText } from "../../../src/space/answers.ts";
 import type { QueryRow } from "../../../src/space/types.ts";
 import { Segmented } from "../../components/segmented.tsx";
 import { translate as t } from "../../lib/messages.ts";
 import type { OwnRow } from "../correction.ts";
 import type { OpenSpace } from "../open-space.ts";
 import { useSpace } from "../space-context.ts";
-import { PartHead, time, unread, useShownRows } from "./bits.tsx";
+import { PartHead, toldValue, unread, useShownRows } from "./bits.tsx";
 import { RecordSheet } from "./record-sheet.tsx";
 import type { PartView } from "./registry.tsx";
 
@@ -175,9 +174,5 @@ function cellOf(space: OpenSpace, row: QueryRow, column: string) {
 	if (column === "kind") return kind?.name ?? "";
 	const field = kind?.fields.find(({ id }) => id === column);
 	const value = row.vals[column];
-	// What was never written leaves its cell empty.
-	if (value === undefined) return "";
-	if (!field) return `${value}`;
-	const text = valueText(field, value, { time });
-	return field.unit ? `${text} ${field.unit}` : text;
+	return field ? toldValue(field, value) : `${value ?? ""}`;
 }

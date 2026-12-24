@@ -1,7 +1,7 @@
 import { partsOf } from "../../src/space/parts.ts";
-import type { Id, SpaceDef, SpaceState } from "../../src/space/types.ts";
+import type { Id, Kind, SpaceDef, SpaceState } from "../../src/space/types.ts";
 import type { Correction } from "./correction.ts";
-import { liveFields, type Typed } from "./typed.ts";
+import { beyond, liveFields, type Typed } from "./typed.ts";
 import type { Words } from "./words.ts";
 
 /** Words of his that no field on the page shows any more, and what he can do with them. */
@@ -41,10 +41,9 @@ function offered(
 	return new Set();
 }
 
-export const textOf = (typed: Typed): string =>
-	Object.values(typed)
-		.filter((value) => typeof value === "string" && value.trim())
-		.join("\n");
+/** All of the words; of an entry or a change without any, what kind of record it is. */
+const textOf = (typed: Typed, kind: Kind | undefined): string =>
+	Object.values(beyond(typed, [])).join("\n") || (kind?.name ?? "");
 
 /** What is left of one part's words. `may`: the lines for a new one are there for him. */
 export const leftIn = (
@@ -60,18 +59,22 @@ export const leftIn = (
 		if (words.doubt?.kind === kind)
 			return fields.size || words.sending
 				? []
-				: [{ key, text: textOf(typed), ask, letGo: () => words.letGo() }];
-		return Object.entries(typed).flatMap(([field, value]) =>
-			typeof value === "string" && value.trim() && !fields.has(field)
-				? [
+				: [
 						{
-							key: `${key}/${field}`,
-							text: value,
-							letGo: () => words.drop(kind, field),
+							key,
+							text: textOf(
+								typed,
+								def.kinds.find(({ id }) => id === kind),
+							),
+							ask,
+							letGo: () => words.letGo(true),
 						},
-					]
-				: [],
-		);
+					];
+		return Object.entries(beyond(typed, fields)).map(([field, value]) => ({
+			key: `${key}/${field}`,
+			text: `${value}`,
+			letGo: () => words.drop(kind, field),
+		}));
 	});
 
 /** The records a table of this version opens for him; none while that is not known. */
@@ -100,17 +103,16 @@ export function leftOf(
 		return [
 			{
 				key: id,
-				text: textOf(typed),
+				text: textOf(typed, words.kind),
 				...(doubt && { ask }),
-				letGo: () => words.leave(),
+				letGo: () => words.clear(),
 			},
 		];
-	const live = new Set(
-		words.kind && liveFields(words.kind).map(({ id }) => id),
-	);
-	return Object.entries(typed).flatMap(([field, value]) =>
-		typeof value === "string" && value.trim() && !doubt && !live.has(field)
-			? [{ key: `${id}/${field}`, text: value, letGo: () => words.drop(field) }]
-			: [],
-	);
+	if (doubt) return [];
+	const live = words.kind ? liveFields(words.kind).map(({ id }) => id) : [];
+	return Object.entries(beyond(typed, live)).map(([field, value]) => ({
+		key: `${id}/${field}`,
+		text: `${value}`,
+		letGo: () => words.drop(field),
+	}));
 }

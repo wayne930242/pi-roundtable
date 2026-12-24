@@ -45,6 +45,11 @@ export class Device {
 		}
 	}
 
+	/** Nothing is kept under this name any more. While its login cannot be told, that is not known. */
+	gone(name: string): boolean {
+		return this.#active() && this.storage?.getItem(this.#key(name)) === null;
+	}
+
 	/** The names something is kept under that begin so; all of them for an empty start. */
 	names(start: string): string[] {
 		if (!this.storage || !this.#active()) return [];

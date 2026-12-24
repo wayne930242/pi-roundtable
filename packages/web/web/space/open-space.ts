@@ -278,10 +278,17 @@ export class OpenSpace {
 			),
 		];
 	}
+	/** Lets go of copies whose words another page of this login saved or let go. */
+	follow(): void {
+		const held = this.held().length;
+		for (const one of this.#words.values()) one.follow();
+		for (const one of this.#corrections.values()) one.follow();
+		if (this.held().length !== held) this.#emit();
+	}
 	letAllGo(): void {
 		const { words, corrections } = this.#kept();
 		for (const one of words) one.clear();
-		for (const one of corrections) one.leave();
+		for (const one of corrections) one.clear();
 		this.#emit();
 	}
 	/** Something of it changed that its parts do not hear of by themselves. */

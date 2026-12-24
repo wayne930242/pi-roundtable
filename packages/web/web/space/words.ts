@@ -2,7 +2,7 @@ import type { RecordAdd, SpaceRecord } from "../../src/api-types.ts";
 import type { Id } from "../../src/space/types.ts";
 import { signal } from "../lib/signal.ts";
 import type { OpenSpace } from "./open-space.ts";
-import { readTyped, type Typed } from "./typed.ts";
+import { beyond, readTyped, type Typed } from "./typed.ts";
 import { faultsOf, refusalText } from "./wording.ts";
 import { newId, type Outcome } from "./writes.ts";
 
@@ -11,6 +11,15 @@ interface Kept {
 	typed?: Record<Id, Typed>;
 	/** The request whose answer is not known, as it was sent. */
 	doubt?: RecordAdd;
+}
+
+/** What is left once an entry was made of the words, or let go: those it did not hold. */
+function without({ kind, vals }: RecordAdd, kept: Kept): Kept {
+	const { doubt: _doubt, typed = {}, ...more } = kept;
+	const { [kind]: words = {}, ...others } = typed;
+	const rest = beyond(words, Object.keys(vals));
+	const left = Object.keys(rest).length > 0;
+	return { ...more, typed: { ...others, ...(left && { [kind]: rest }) } };
 }
 
 /**
@@ -22,6 +31,8 @@ export class Words {
 	readonly subscribe = this.#changed.subscribe;
 	revision = 0;
 	#kept: Kept;
+	/** He typed or sent something here since the page loaded. If not, this is a copy of what the device has. */
+	#own = false;
 	/** A request is on its way. */
 	busy = false;
 	/** It is the first one with these words, so nothing about it is in doubt yet. */
@@ -55,8 +66,12 @@ export class Words {
 	typed(kind: Id): Typed {
 		return this.#kept.typed?.[kind] ?? {};
 	}
+	/** The kinds something stands here for, words or an entry in doubt. */
 	kinds(): Id[] {
-		return Object.keys(this.#kept.typed ?? {});
+		const { typed = {}, doubt } = this.#kept;
+		return [
+			...new Set([...Object.keys(typed), ...(doubt ? [doubt.kind] : [])]),
+		];
 	}
 	/** Whether something stands here that is not saved, or not known to be. */
 	get held(): boolean {
@@ -68,12 +83,21 @@ export class Words {
 		);
 	}
 
+	/** Another page of this login saved these words, or let them go: a copy nobody touched here goes too. */
+	follow(): void {
+		if (this.#own || this.busy || !this.held) return;
+		if (!this.space.device.gone(this.name)) return;
+		this.#kept = {};
+		this.#tell({ faults: {}, said: undefined });
+	}
 	choose(kind: Id): void {
+		this.follow();
 		if (this.locked) return;
 		this.#tell({ faults: {}, said: undefined });
-		this.#keep({ ...this.#kept, kind });
+		this.#keep({ ...this.#kept, kind }, this.#own);
 	}
 	write(kind: Id, field: Id, value: string | boolean): void {
+		this.follow();
 		if (this.locked) return;
 		const { [field]: _fault, ...faults } = this.faults;
 		this.#tell({ faults, said: undefined });
@@ -94,12 +118,16 @@ export class Words {
 		});
 	}
 
-	/** Lets the entry in doubt go, words and all; what became of it is for the records to show. */
-	letGo(): void {
-		const { doubt, ...kept } = this.#kept;
+	/**
+	 * Lets the entry in doubt go with its words; what became of it is for the records to show. `all`:
+	 * also the words its form does not show.
+	 */
+	letGo(all = false): void {
+		const { doubt } = this;
 		if (this.busy || !doubt) return;
-		this.#kept = kept;
-		this.drop(doubt.kind);
+		this.#keep(without(doubt, this.#kept));
+		if (all) this.drop(doubt.kind);
+		this.space.told();
 	}
 	/** Throws away all that stands here. */
 	clear(): void {
@@ -108,6 +136,7 @@ export class Words {
 
 	/** Sends the words as a new record. Without one: nothing was sent, it was refused, or no answer came. */
 	async save(id: Id): Promise<SpaceRecord | undefined> {
+		this.follow();
 		if (this.locked) return undefined;
 		const kind = this.space.kind(id);
 		if (!kind) return undefined;
@@ -152,18 +181,17 @@ export class Words {
 			this.#keep(this.#kept);
 			return;
 		}
-		const { doubt: _doubt, ...kept } = this.#kept;
-		this.#kept = kept;
 		if (outcome.is === "saved") {
-			this.drop(add.kind);
+			this.#keep(without(add, this.#kept));
 			return;
 		}
+		const { doubt: _doubt, ...kept } = this.#kept;
+		this.#keep(kept);
 		const kind = this.space.kind(add.kind);
 		this.#tell({
 			faults: kind ? faultsOf(kind, outcome.fields ?? {}) : {},
 			said: refusalText(outcome),
 		});
-		this.#keep(kept);
 	}
 
 	#tell({
@@ -174,9 +202,13 @@ export class Words {
 		this.said = said;
 		this.#emit();
 	}
-	#keep(kept: Kept): void {
+	#keep(kept: Kept, own = true): void {
+		const had = this.held;
 		this.#kept = kept;
-		this.space.device.put(this.name, this.held ? kept : undefined);
+		this.#own = own && this.held;
+		// With nothing before and after, what another page has kept under this name is not this one's to drop.
+		if (had || this.held)
+			this.space.device.put(this.name, this.held ? kept : undefined);
 		this.#emit();
 	}
 	#emit(): void {

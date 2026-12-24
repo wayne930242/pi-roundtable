@@ -77,8 +77,13 @@ export class SpacesBook {
 		this.#emit();
 	}
 
+	/** What another page of this login let go is let go here too. */
+	follow(): void {
+		for (const space of this.#open.values()) space.follow();
+	}
 	/** In how many places words stand that are not saved, or not known to be. */
 	unsaved(): number {
+		this.follow();
 		const names = new Set(
 			this.device.names("").filter((name) => /\/(words|changes)\//.test(name)),
 		);

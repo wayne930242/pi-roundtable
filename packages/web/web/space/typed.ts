@@ -11,6 +11,20 @@ export const liveFields = (kind: Kind): Field[] =>
 export const typedValue = (value: Literal | undefined): string | boolean =>
 	typeof value === "boolean" ? value : value === undefined ? "" : `${value}`;
 
+/**
+ * The words that none of the `shown` fields holds, such as those for a field a new version retired.
+ * They are for him to copy or to throw away; a tick without its field tells nothing, and goes.
+ */
+export const beyond = (typed: Typed, shown: Iterable<Id>): Typed => {
+	const seen = new Set(shown);
+	return Object.fromEntries(
+		Object.entries(typed).filter(
+			([id, value]) =>
+				!seen.has(id) && typeof value === "string" && value.trim() !== "",
+		),
+	);
+};
+
 /** A number as people type it: digits of any width, and a comma between thousands. */
 function numberOf(text: string): number {
 	const plain = text

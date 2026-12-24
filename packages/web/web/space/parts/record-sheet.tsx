@@ -5,6 +5,7 @@ import { translate as t } from "../../lib/messages.ts";
 import type { OwnRow } from "../correction.ts";
 import { useFollow, useSpace } from "../space-context.ts";
 import { liveFields, type Typed, typedValue } from "../typed.ts";
+import { toldValue } from "./bits.tsx";
 import { Doubt } from "./doubt.tsx";
 import { RecordFields } from "./record-fields.tsx";
 
@@ -25,9 +26,8 @@ export function RecordSheet({
 		words.show(open);
 		return () => words.show(false);
 	}, [words, open]);
-	const { kind, current, said, busy } = words;
+	const { kind, current, said, busy, newer, vals = row.vals } = words;
 	if (!kind) return null;
-	const { vals } = current ?? row;
 	const typed: Typed = {
 		...Object.fromEntries(
 			liveFields(kind).map(({ id }) => [id, typedValue(vals[id])]),
@@ -73,15 +73,25 @@ export function RecordSheet({
 					locked={words.locked}
 					write={(field, value) => words.write(field, value)}
 				/>
-				{said ? (
-					<p className="space-said" role="alert">
-						{said}{" "}
-						{current && !current.gone
-							? t("It says {text} now. Save again to keep yours.", {
-									text: current.text,
-								})
+				{said || newer.length ? (
+					<div className="space-said" role="alert">
+						{said}
+						{newer.length ? (
+							<dl>
+								{newer.map((field) => (
+									<div key={field.id}>
+										<dt>{t("{name} says now", { name: field.name })}</dt>
+										<dd>{toldValue(field, vals[field.id]) || t("None")}</dd>
+									</div>
+								))}
+							</dl>
+						) : (
+							" "
+						)}
+						{newer.length || (current && !current.gone && words.held)
+							? t("Save again to keep yours.")
 							: null}
-					</p>
+					</div>
 				) : null}
 				{words.doubt && (!busy || words.asking) ? (
 					<Doubt

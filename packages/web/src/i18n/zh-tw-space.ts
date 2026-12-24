@@ -70,8 +70,8 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"Put it back": "放回來",
 	"Change this record": "改這一筆",
 	"Change {text}, {when}": "改 {when} 的 {text}",
-	"It says {text} now. Save again to keep yours.":
-		"現在是 {text}。再按一次儲存，就用你寫的。",
+	"{name} says now": "{name}現在是",
+	"Save again to keep yours.": "再按一次儲存，就用你寫的。",
 	"Not sure whether it was saved.": "不確定有沒有存進去。",
 	"Asking again never records it twice.": "再問一次，不會記成兩筆。",
 	"Ask again": "再問一次",

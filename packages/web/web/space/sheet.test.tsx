@@ -318,6 +318,16 @@ test("closed while it saves, the outcome is told in a notice, and refused words 
 	expect(f.book.unsaved()).toBe(0);
 });
 
+test("a record deleted from its sheet leaves nothing to be saved", async () => {
+	await start();
+	await openRow();
+	await press("Delete");
+	await shut();
+	expect(held().gone).toBe(true);
+	expect(f.book.unsaved()).toBe(0);
+	expect(device()).not.toContain(`rt-space:owner:${uuid(1)}/changes`);
+});
+
 test("a record deleted elsewhere is named so, can be put back, and then takes his words", async () => {
 	await start();
 	await openRow();

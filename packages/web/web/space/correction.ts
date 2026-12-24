@@ -1,21 +1,36 @@
 import type { SpaceRecord } from "../../src/api-types.ts";
-import type { Id, Kind, QueryRow } from "../../src/space/types.ts";
+import type {
+	Field,
+	Id,
+	Kind,
+	Literal,
+	QueryRow,
+	Vals,
+} from "../../src/space/types.ts";
 import { translate as t } from "../lib/messages.ts";
 import { signal } from "../lib/signal.ts";
 import type { OpenSpace } from "./open-space.ts";
-import { readTyped, type Typed } from "./typed.ts";
+import {
+	beyond,
+	liveFields,
+	readTyped,
+	type Typed,
+	typedValue,
+} from "./typed.ts";
 import { faultsOf, refusalText } from "./wording.ts";
-import type { Ask } from "./writes.ts";
+import { type Ask, isPutBack } from "./writes.ts";
 
 /** A row that is a record, and not a day of a source. */
 export type OwnRow = QueryRow & { kind: Id; version: number };
 
 interface Kept {
 	kind: Id;
-	/** The version he saw when he began, or was shown since. */
+	/** The version he saw when he began, or was shown since: no change he has not seen is overwritten. */
 	version: number;
 	/** The fields he touched, and no other: only those are sent. */
 	typed: Typed;
+	/** What each of them said before he touched it; null for nothing. */
+	was?: Readonly<Record<Id, Literal | null>>;
 	/** The request whose answer is not known, as it was sent. */
 	doubt?: Ask;
 }
@@ -29,6 +44,8 @@ export class Correction {
 	readonly subscribe = this.#changed.subscribe;
 	revision = 0;
 	#kept: Kept | undefined;
+	/** He typed or sent something here since the page loaded. If not, this is a copy of what the device has. */
+	#own = false;
 	#row: OwnRow | undefined;
 	/** What the record is now, once it turned out not to be what was opened. */
 	current: SpaceRecord | undefined;
@@ -70,41 +87,95 @@ export class Correction {
 		return this.doubt !== undefined || Object.keys(this.typed).length > 0;
 	}
 
+	/** What the record holds now, as far as this page knows. */
+	get vals(): Vals | undefined {
+		return (this.current ?? this.#row)?.vals;
+	}
+	/** The fields he touched that say something else now than before he did: his words would replace that. */
+	get newer(): Field[] {
+		const { kind, vals, typed } = this;
+		const was = this.#kept?.was ?? {};
+		if (!kind || !vals || this.doubt || this.current?.gone) return [];
+		return liveFields(kind).filter(
+			({ id }) =>
+				Object.hasOwn(typed, id) &&
+				Object.hasOwn(was, id) &&
+				(vals[id] ?? null) !== was[id] &&
+				typedValue(vals[id]) !== typed[id],
+		);
+	}
+
 	/** Its sheet opens on this row. */
 	open(row: OwnRow): this {
 		this.#row = row;
-		if (!this.busy) this.#clear();
+		if (this.busy) return this;
+		// A refusal can have told of a version that the table has not read yet.
+		const { current } = this;
+		this.#clear();
+		if (current && current.version > row.version) this.current = current;
 		return this;
 	}
 	/** Its sheet stands on the page, or was taken off it: then the page may have to show the words itself. */
 	show(on: boolean): void {
 		this.shown = on;
-		if (!on && this.held) this.space.told();
+		if (!on) {
+			if (this.held) this.space.told();
+			return;
+		}
+		this.follow();
+		if (this.locked) return;
+		if (this.#kept) this.#keep(this.#seenNow(this.#kept), this.#own);
+		this.said ??= this.#news();
+		this.#emit();
 	}
-	/** He closed the sheet. What is on its way goes on, and its words with it. */
+	/** Another page of this login saved these words, or let them go: a copy nobody touched here goes too. */
+	follow(): void {
+		if (this.#own || this.busy || !this.held) return;
+		if (!this.space.device.gone(this.name)) return;
+		this.#kept = undefined;
+		this.said = undefined;
+		this.faults = {};
+		this.#emit();
+	}
+	/** He closed the sheet: the words in it go. What is on its way goes on, and its words with it. */
 	leave(): void {
 		this.shown = false;
+		if (this.busy) return;
+		this.#clear();
+		this.#rest(this.#live());
+	}
+	/** Throws away all that stands here. */
+	clear(): void {
 		if (this.busy) return;
 		this.#clear();
 		this.#keep(undefined);
 	}
 	write(field: Id, value: string | boolean): void {
+		this.follow();
 		if (this.locked) return;
 		const { [field]: _fault, ...faults } = this.faults;
 		this.faults = faults;
-		this.#keep({ ...this.#now(), typed: { ...this.typed, [field]: value } });
+		const now = this.#now();
+		this.#keep({
+			...now,
+			typed: { ...now.typed, [field]: value },
+			was: { [field]: this.vals?.[field] ?? null, ...now.was },
+		});
 	}
 	drop(field: Id): void {
-		const { [field]: _word, ...typed } = this.typed;
-		this.#keep({ ...this.#now(), typed });
+		const { typed, was, ...now } = this.#now();
+		const { [field]: _word, ...left } = typed;
+		const { [field]: _was, ...others } = was ?? {};
+		this.#keep({ ...now, typed: left, was: others });
 	}
 
 	// Each of these answers whether the sheet has nothing more to show.
 
 	async save(): Promise<boolean> {
+		this.follow();
 		const { kind } = this;
 		if (this.locked || !kind) return false;
-		const read = readTyped(kind, this.typed, (this.current ?? this.#row)?.vals);
+		const read = readTyped(kind, this.typed, this.vals);
 		if ("fields" in read) {
 			this.faults = faultsOf(kind, read.fields);
 			this.#emit();
@@ -147,35 +218,52 @@ export class Correction {
 			return false;
 		}
 		const { doubt: _doubt, ...kept } = this.#now();
-		if (outcome.is === "saved") return this.#saved(kept, outcome.record, again);
+		if (outcome.is === "saved")
+			return this.#saved(ask, kept, outcome.record, again);
 		const { current, fields = {} } = outcome;
-		if (current) {
-			this.current = current;
-			kept.version = current.version;
-		}
+		if (current) this.current = current;
 		this.faults = this.kind ? faultsOf(this.kind, fields) : {};
-		this.said = current?.gone
-			? t("It was deleted elsewhere meanwhile.")
-			: refusalText(outcome);
-		this.#keep(kept);
+		this.said = current?.gone ? DELETED() : refusalText(outcome);
+		this.#keep(this.#seenNow(kept));
 		if (!this.shown) this.space.say(this.said);
 		return false;
 	}
-	#saved(kept: Kept, record: SpaceRecord, again: boolean): boolean {
+	#saved(ask: Ask, kept: Kept, record: SpaceRecord, again: boolean): boolean {
 		// It was put back for the words he has for it: they are saved next.
-		if (this.current?.gone && !record.gone) {
+		if (isPutBack(ask)) {
 			this.current = record;
-			this.#keep({ ...kept, version: record.version });
+			this.#keep(this.#seenNow(kept));
+			this.said = this.#news();
+			this.#emit();
 			this.space.done(t("Put back"));
-			return !this.held;
+			return !this.#live().some((id) => Object.hasOwn(this.typed, id));
 		}
 		this.#clear();
-		this.#keep(undefined);
+		const { vals } = ask.body;
+		this.#rest(vals ? Object.keys(vals) : this.#live());
 		if (record.gone) this.space.removed(record);
 		else if (again) this.space.done(t("It was saved after all."));
 		return true;
 	}
 
+	/** The words that go with these fields go; what the sheet did not show stays, for the page to show. */
+	#rest(fields: readonly Id[]): void {
+		const { doubt: _doubt, ...now } = this.#now();
+		this.#keep({ ...now, typed: beyond(now.typed, fields) });
+	}
+	#live(): Id[] {
+		return this.kind ? liveFields(this.kind).map(({ id }) => id) : [];
+	}
+	/** While its sheet is open he sees what the record says now, so his words are about that from here on. */
+	#seenNow(kept: Kept): Kept {
+		const { version = 0 } = this.current ?? this.#row ?? {};
+		return this.shown && version > kept.version ? { ...kept, version } : kept;
+	}
+	/** What there is to tell when the sheet opens, or the record is back. */
+	#news(): string | undefined {
+		if (this.current?.gone) return DELETED();
+		return this.newer.length ? refusalText({ code: "stale" }) : undefined;
+	}
 	/** The record as he saw it, which is what a request is about. */
 	#seen() {
 		return { id: this.id, version: this.#now().version };
@@ -194,10 +282,13 @@ export class Correction {
 		this.said = undefined;
 		this.faults = {};
 	}
-	#keep(kept: Kept | undefined): void {
+	#keep(kept: Kept | undefined, own = true): void {
+		const had = this.held;
 		this.#kept = kept;
 		if (!this.held) this.#kept = undefined;
-		this.space.device.put(this.name, this.#kept);
+		this.#own = own && this.held;
+		// With nothing before and after, what another page has kept under this name is not this one's to drop.
+		if (had || this.held) this.space.device.put(this.name, this.#kept);
 		this.#emit();
 	}
 	#emit(): void {
@@ -205,3 +296,5 @@ export class Correction {
 		this.#changed.emit();
 	}
 }
+
+const DELETED = () => t("It was deleted elsewhere meanwhile.");

@@ -23,6 +23,10 @@ export function keepSpaces(owner: string): KeptBook {
 		connects = now;
 		book.again();
 	};
+	// Only another page of this browser tells so.
+	const onStorage = ({ newValue }: StorageEvent) => {
+		if (newValue === null) book.follow();
+	};
 	const onOnline = () => book.again();
 	// A phone takes the socket away while the page is out of sight, and the day may be another one.
 	const onVisible = () => {
@@ -33,6 +37,7 @@ export function keepSpaces(owner: string): KeptBook {
 	const unmark = onMark((marked) => {
 		if (marked === owner) book.device.renew();
 	});
+	window.addEventListener("storage", onStorage);
 	window.addEventListener("online", onOnline);
 	document.addEventListener("visibilitychange", onVisible);
 	const stay = onLogout(() => mayLeave(book));
@@ -45,6 +50,7 @@ export function keepSpaces(owner: string): KeptBook {
 			frameListeners.delete(onFrame);
 			off();
 			unmark();
+			window.removeEventListener("storage", onStorage);
 			window.removeEventListener("online", onOnline);
 			document.removeEventListener("visibilitychange", onVisible);
 			book.close();
