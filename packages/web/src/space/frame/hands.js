@@ -1,7 +1,7 @@
 /**
  * Tells the page what a person did in the frame, which the page cannot see: a pointer that went
  * down or up, Enter or Space on a control, a press of a reader of the screen, which is a `click`
- * alone, and a Tab that left. A letter activates a frame like a press does, so the browser's own
+ * alone, a Tab that left, and a focus that left while he typed. A letter activates a frame like a press does, so the browser's own
  * word for it is not enough. `document.ts` puts this text beside `boot.js`, which
  * calls it before any of the part's own code, so its listeners are the first to hear of an event.
  *
@@ -25,6 +25,8 @@ function tellHands(
 	const NEVER = Number.NEGATIVE_INFINITY;
 	/** An event older than this waited for the code to pause, and says nothing of now. */
 	const FRESH_MS = 500;
+	/** As long after a press or a letter here, he still means the next one for this part. */
+	const BUSY_MS = 2_000;
 	const listOf = (...names) => {
 		const list = Object.create(null);
 		for (const name of names) list[name] = true;
@@ -40,6 +42,16 @@ function tellHands(
 		"radio",
 		"reset",
 		"submit",
+	);
+	/** Keys that write nothing by themselves; a reader of the screen is commanded by them. */
+	const silent = listOf(
+		"Shift",
+		"Control",
+		"Alt",
+		"AltGraph",
+		"Meta",
+		"CapsLock",
+		"Tab",
 	);
 	/** Where the browser itself makes a `click`, of a choice he took by a key. */
 	const chosen = listOf("select", "option");
@@ -72,7 +84,12 @@ function tellHands(
 	const listen = (type, listener) =>
 		window.addEventListener(type, listener, true);
 	let lifted = NEVER;
-	listen("pointerdown", (event) => did(event, "down", "late"));
+	/** When he last pressed or typed here. */
+	let busy = NEVER;
+	listen("pointerdown", (event) => {
+		if (event.isTrusted) busy = now();
+		did(event, "down", "late");
+	});
 	listen("pointerup", (event) => {
 		if (event.isTrusted) lifted = now();
 		did(event, "up");
@@ -97,6 +114,7 @@ function tellHands(
 		explains();
 		const key = keyOf(event);
 		if (key === "Tab") tabbed = now();
+		if (!silent[key]) busy = now();
 		if (repeats(event) || isComposing(event)) return;
 		spaced = key === " " && presses(key, event);
 		if (key === "Enter" && presses(key, event)) did(event, "key");
@@ -138,7 +156,9 @@ function tellHands(
 	listen("blur", (event) => {
 		if (apply(composedPath, event, [])[0] !== window) return;
 		if (now() - tabbed < FRESH_MS) did(event, "tab");
+		else if (now() - busy < BUSY_MS) did(event, "lost");
 		tabbed = NEVER;
+		busy = NEVER;
 	});
 	return (secret) => {
 		hand = secret;

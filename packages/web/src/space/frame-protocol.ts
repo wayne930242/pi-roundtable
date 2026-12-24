@@ -68,7 +68,8 @@ export type FromFrame =
 	/**
 	 * What a person did in the frame, as the boot saw it before any code: a pointer went `down` or
 	 * `up`, or `key`, which is Enter or Space on a control. A `click` is one that neither explains: a
-	 * reader of the screen pressed. `tab` led the focus out. `hand` is the word from `init`.
+	 * reader of the screen pressed. `tab` led the focus out. `lost`: the focus left without one while
+	 * he typed there, or had just pressed. `hand` is the word from `init`.
 	 */
 	| { t: "hand"; hand: string; did: HandAct }
 	/** The code was at work for so long since the last word of this kind. */
@@ -80,7 +81,7 @@ export type FromFrame =
 	| { t: "pong"; n: number };
 
 /** `late` is a pointer that went down while the frame was busy: true, and no word about now. */
-export type HandAct = "down" | "late" | "up" | "key" | "click" | "tab";
+export type HandAct = "down" | "late" | "up" | "key" | "click" | "tab" | "lost";
 
 /** The one message sent to the window, and not over the port: the code's document stands. */
 export const READY = '{"t":"ready"}';
@@ -132,6 +133,7 @@ const HAND_ACTS: readonly HandAct[] = [
 	"key",
 	"click",
 	"tab",
+	"lost",
 ];
 const isHand = (value: unknown): value is string =>
 	typeof value === "string" && /^[0-9a-f-]{36}$/.test(value);
