@@ -195,6 +195,8 @@ const CJK_FILES = [
 	"packages/web/src/i18n/zh-tw-webhooks.ts",
 	"packages/web/src/i18n/zh-tw-connectors.ts",
 	"packages/web/src/i18n/zh-tw.test.ts",
+	// A whole Space as its owner would have it, with invented contents; the checks and screens are tried on it.
+	"packages/web/src/space/example/health.ts",
 	"site/astro.config.mjs",
 	"src/characters/classes-a.ts",
 	"src/characters/classes-b.ts",
