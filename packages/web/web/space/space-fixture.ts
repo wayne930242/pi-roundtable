@@ -58,6 +58,8 @@ export interface SpaceCall {
 	body: Record<string, unknown>;
 }
 
+/** The samples are of its January. */
+const NOW = new Date("2026-02-01T00:00:00Z");
 const refusal = (status: number, code: string, more: object = {}) =>
 	Response.json({ error: "Refused.", code, ...more }, { status });
 
@@ -111,7 +113,7 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 				{ from: kind.id, pick: "rows" },
 				{
 					...held,
-					when: whenOf(held.at, "UTC"),
+					when: whenOf(held.at, "UTC", NOW),
 				},
 			),
 			kind: kind.id,
@@ -135,7 +137,7 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 					.filter((one) => one.kind === kind.id && !one.gone)
 					.sort((a, b) => (a.at < b.at ? 1 : -1))
 					.map((one) =>
-						rowOf(kind, query, { ...one, when: whenOf(one.at, "UTC") }),
+						rowOf(kind, query, { ...one, when: whenOf(one.at, "UTC", NOW) }),
 					)
 					.filter(
 						({ vals }) =>
