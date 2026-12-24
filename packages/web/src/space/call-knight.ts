@@ -38,6 +38,14 @@ export const neverHad = (
 	work.initial.agent === assignee &&
 	!cards.some(({ taskId }) => taskId === id);
 
+/** Whether anybody ever had a turn of this task, as it is in this transaction. */
+async function hasBegun(tx: TransactionSQL, task: string): Promise<boolean> {
+	const [row]: { begun: boolean }[] = await tx`SELECT EXISTS (
+		SELECT 1 FROM ledger_status_cards JOIN ledger_events USING (conversation_id)
+		WHERE task_id = ${task}) AS begun`;
+	return row?.begun !== false;
+}
+
 /** Calls the knight of a task that nobody has come for, with the login asked again until its turn starts. */
 export async function callKnight(
 	id: string,
@@ -71,13 +79,25 @@ export async function callKnight(
 	// may still be about to begin in the old one, also in another process, is refused there.
 	const held = { lock: guard.checkSession, veto: guard.veto };
 	const { assignee: agent, handoff, description } = task;
-	const given = await book.change(
-		task,
-		{ kind: "assign", agent, handoff },
-		held,
-	);
-	// One that began at the last moment had its turn after all.
-	if (!neverHad(given, await book.statusCards())) return;
+	let begun = false;
+	const given = await book
+		.change(
+			task,
+			{ kind: "assign", agent, handoff },
+			{
+				...held,
+				// The task is locked here, and a turn begins under the same lock: one that began at the
+				// last moment has it, and nothing of the task changes.
+				async lock(tx) {
+					begun = await hasBegun(tx, id);
+					return !begun && guard.checkSession(tx);
+				},
+			},
+		)
+		.catch((error: unknown) => {
+			if (!begun) throw error;
+		});
+	if (!given) return;
 	const { sessions, version } = await book.change(
 		given,
 		{ kind: "newSession" },

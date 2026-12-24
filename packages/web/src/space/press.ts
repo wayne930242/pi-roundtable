@@ -308,11 +308,13 @@ export class Presses {
 		}
 	}
 
-	/** Calls the knight, if nobody came for the task and nobody is on the way. */
+	/** Calls the knight, if the task still waits for one. */
 	async #call(space: string, el: Id, task: string): Promise<void> {
 		const { runs } = this.desk;
-		if (await runs.waits(task, this.pressing.book).catch(() => false))
-			runs.start(this.#whose, { space, el, task }, this.pressing);
+		const started = { space, el, task };
+		const { book } = this.pressing;
+		if (await runs.waits(this.#whose, started, book).catch(() => false))
+			runs.start(this.#whose, started, this.pressing);
 	}
 
 	/** What the knight is told: names, and the way to the numbers, but none of them. */

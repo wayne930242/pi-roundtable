@@ -134,8 +134,21 @@ export class SpaceRuns {
 		);
 	}
 
-	/** Whether the knight of a task can be called: nobody came for it, and nobody is on the way. */
-	async waits(id: string, book: TaskLedgerView): Promise<boolean> {
+	/**
+	 * Whether the knight of a task can be called: nobody came for it, nobody is on the way, and it is
+	 * still the last one of its element, in a Space that is not archived.
+	 */
+	async waits(
+		whose: Scope,
+		{ space, el, task: id }: Started,
+		book: TaskLedgerView,
+	): Promise<boolean> {
+		const { database } = this.host;
+		const [live] = await database`SELECT 1 FROM web_spaces
+			WHERE team_id = ${whose.team} AND owner_id = ${whose.owner} AND id = ${space}
+			AND archived_at IS NULL`;
+		if (!live || (await lastOf(database, whose, space, el)) !== id)
+			return false;
 		const task = await book.get(id);
 		return !!task && this.#untouched(task, await book.statusCards());
 	}
