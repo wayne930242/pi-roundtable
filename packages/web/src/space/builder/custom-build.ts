@@ -149,6 +149,7 @@ export class CustomBuild {
 					brief,
 					def: plan.def,
 					sources: world.sources,
+					locale: host.locale,
 					live: known?.code,
 				},
 				retry,
