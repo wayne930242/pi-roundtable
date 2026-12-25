@@ -232,12 +232,14 @@ test("the Spaces are a lazy chunk with json-render in it, which a host without t
 	expect(readFileSync(join(dir, "index.html"), "utf8")).not.toContain(space);
 	// It was 77.3 KB with every part and its filters, json-render and zod being most of it. The Helper
 	// (its panel, drawing, steps, words and versions) made that 88.5 KB, and what the presses say in
-	// their parts, with how old the numbers of a source are, 91.7 KB. Sharing, archiving, the name and the
-	// view of whom it is shared with are 3.3 KB of the page's own code, wording and style: no library came
-	// in with them, and what draws a person's picture stays in its own chunk.
+	// their parts, with how old the numbers of a source are, 91.7 KB. That no typed word is lost
+	// between two pages, that a press carries what he saw, and that he knows how much is told made it
+	// 93.7 KB. Sharing, archiving, the name and the view of whom it is shared with are 3.3 KB more. All
+	// of it is code, wording and style of the Spaces: no library came in with it, and what draws a
+	// person's picture stays in its own chunk.
 	expect(
 		gzipSync(readFileSync(join(dir, space)), { level: 9 }).length,
-	).toBeLessThanOrEqual(96 * 1024);
+	).toBeLessThanOrEqual(100 * 1024);
 });
 
 test("the files pane's editor is a lazy chunk of its own, each language another, and no file the page loads first carries CodeMirror", async () => {

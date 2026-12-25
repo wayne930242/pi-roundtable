@@ -6,6 +6,7 @@ import {
 	type BuilderHost,
 	builderHost,
 	onePageMore,
+	seenOf,
 	starter,
 	uuid,
 } from "../../testing/builder-host.ts";
@@ -307,7 +308,10 @@ describeDb("a Space through its Builder", () => {
 		expect(replaced).not.toHaveProperty("may");
 		expect(
 			await host.refusal(
-				host.request(`/plans/${open.id}/build`, "POST", { requestId: uuid() }),
+				host.request(`/plans/${open.id}/build`, "POST", {
+					requestId: uuid(),
+					state: "replaced",
+				}),
 			),
 		).toEqual([409, "changed"]);
 		await host.press("build", later.id);
@@ -357,7 +361,7 @@ describeDb("a Space through its Builder", () => {
 		call.answer(JSON.stringify(onePageMore()));
 		const { turns } = await host.talk(space);
 		const plan = await host.settled(turns.at(-1)?.id ?? "", "open");
-		const build = { requestId: uuid() };
+		const build = { requestId: uuid(), ...seenOf(plan) };
 		await host.post(`/plans/${plan.id}/build`, build);
 		await host.settled(plan.id, "live");
 		expect(await host.post(`/plans/${plan.id}/build`, build)).toMatchObject({

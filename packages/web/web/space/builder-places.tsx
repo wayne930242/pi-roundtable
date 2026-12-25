@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import { Icon } from "../components/icons.tsx";
 import { useMedia } from "../lib/media.ts";
 import { plural, translate as t } from "../lib/messages.ts";
+import { onScreen } from "../lib/pane.ts";
 import { useSpaces } from "../lib/space-live.ts";
 import type { SpacesBook } from "./book.ts";
 import { TalkBox } from "./builder/box.tsx";
@@ -122,7 +123,10 @@ function First({ book, children }: { book: SpacesBook; children: ReactNode }) {
 			) : open ? null : (
 				<>
 					<TalkBox talk={talk} onSend={send} />
-					<Examples talk={talk} />
+					<Examples
+						talk={talk}
+						onWords={() => onScreen(".space-tell textarea")?.focus()}
+					/>
 				</>
 			)}
 		</>

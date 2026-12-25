@@ -25,6 +25,17 @@ export const beyond = (typed: Typed, shown: Iterable<Id>): Typed => {
 	);
 };
 
+/** The words as one text. An empty field and one never touched say the same. */
+export const wordsOf = (typed: Typed): string =>
+	JSON.stringify(
+		Object.entries(typed)
+			.filter(([, value]) => value !== "" && value !== false)
+			.sort(([left], [right]) => (left < right ? -1 : 1)),
+	);
+/** Whether two pages hold the very same words. */
+export const sameWords = (one: Typed, other: Typed): boolean =>
+	wordsOf(one) === wordsOf(other);
+
 /** A number as people type it: digits of any width, and a comma between thousands. */
 function numberOf(text: string): number {
 	const plain = text

@@ -7,6 +7,7 @@ import {
 	heldRecords,
 	heldTalk,
 	onePageMore,
+	seenOf,
 	uuid,
 } from "../../testing/builder-host.ts";
 import { FakeModel } from "../../testing/fake-completions.ts";
@@ -29,8 +30,11 @@ describeDb("the guards of the Builder", () => {
 			FROM web_space_turns WHERE id = ${id}`;
 		return row;
 	};
-	const build = (id: string) =>
-		host.request(`/plans/${id}/build`, "POST", { requestId: uuid() });
+	const build = async (id: string) =>
+		host.request(`/plans/${id}/build`, "POST", {
+			requestId: uuid(),
+			...seenOf(await host.turn(id)),
+		});
 	/** As a host process leaves a row that dies while it has it. */
 	const cutOff = (id: string, login: object) =>
 		host.sql`UPDATE web_space_turns SET body = jsonb_set(body, '{run,until}', '0')
@@ -83,8 +87,16 @@ describeDb("the guards of the Builder", () => {
 		const space = await seeded();
 		const open = await host.drawn("Weight", onePageMore(), space);
 		for (const [path, body] of [
-			["/talk", { requestId: uuid(), text: "More", space }],
-			[`/plans/${open.id}/build`, { requestId: uuid() }],
+			[
+				"/talk",
+				{
+					requestId: uuid(),
+					text: "More",
+					space,
+					saw: { plan: open.id, ...seenOf(open) },
+				},
+			],
+			[`/plans/${open.id}/build`, { requestId: uuid(), ...seenOf(open) }],
 		] as const) {
 			const talk = await heldTalk(host.sql, team, OWNER);
 			const asked = host.request(path, "POST", body);
@@ -188,7 +200,10 @@ describeDb("the guards of the Builder", () => {
 				jsonb_build_object('by', ${uuid()}::text, 'cuts', 0, 'until', 1e12)) WHERE id = ${open.id}`;
 		expect(
 			await host.refusal(
-				host.request(`/plans/${open.id}/stop`, "POST", { requestId: uuid() }),
+				host.request(`/plans/${open.id}/stop`, "POST", {
+					requestId: uuid(),
+					...seenOf({ ...open, state: "building" }),
+				}),
 			),
 		).toEqual([409, "changed"]);
 		expect((await rowOf(open.id)).state).toBe("building");
@@ -222,7 +237,10 @@ describeDb("the guards of the Builder", () => {
 		await host.settled(id, "open");
 		const free = await heldRecords(host.sql);
 		try {
-			await tell(`/plans/${id}/build`, "POST", { requestId: uuid() });
+			await tell(`/plans/${id}/build`, "POST", {
+				requestId: uuid(),
+				...seenOf(await host.turn(id)),
+			});
 			await tell(`/plans/${id}`);
 			await tell(`/talk?space=${space}`);
 			expect((await rowOf(id)).login.actor.subject).toBe("owner");

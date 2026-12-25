@@ -75,6 +75,17 @@ export function turnsOf(
 		ORDER BY seq DESC LIMIT ${limit}`;
 }
 
+/** The last plan of a talk, whatever became of it. */
+export async function lastPlan(
+	sql: Db,
+	talk: Talk,
+): Promise<TurnRow | undefined> {
+	const [row]: TurnRow[] = await sql`SELECT ${columns(sql, false)}
+		FROM web_space_turns WHERE ${inTalk(sql, talk)} AND kind = 'plan'
+		ORDER BY seq DESC LIMIT 1`;
+	return row;
+}
+
 export async function busyIn(sql: Db, talk: Talk): Promise<boolean> {
 	const rows = await sql`SELECT 1 FROM web_space_turns
 		WHERE ${inTalk(sql, talk)} AND state IN ('thinking','building') LIMIT 1`;

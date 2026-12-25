@@ -1,5 +1,6 @@
 // The Helper's box: no typed word is lost, whatever becomes of the request, the page or the login.
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { type KeptBook, keepSpaces } from "../keep.ts";
 import { mayLeave } from "../leave.ts";
 import { uuid } from "../space-fixture.ts";
 import { type BuilderServer, builderServer } from "./builder-fixture.ts";
@@ -13,7 +14,12 @@ let b: BuilderServer;
 beforeAll(async () => {
 	f = await helperPage();
 });
-afterEach(() => f.reset());
+let other: KeptBook | undefined;
+afterEach(async () => {
+	other?.stop();
+	other = undefined;
+	await f.reset();
+});
 afterAll(() => f.close());
 
 const open = async (over = builderServer()) => {
@@ -215,12 +221,82 @@ test("words written about a Space elsewhere join those that come with the talk i
 	b.draw({}, "new");
 	const made = b.live("new");
 	// Another page of this login was faster, and he wrote there.
-	f.book.device.put(`${made}/talk`, { text: "from the other page" });
+	other = keepSpaces("owner");
+	other.book.talks.of(made).write("from the other page");
 	await f.type(".space-helper textarea", "half a thought");
 	await f.told(null);
 	expect(f.book.talks.of(made).text).toBe(
 		"half a thought\nfrom the other page",
 	);
-	expect(f.book.device.get("new/talk")).toBeNull();
+	expect(f.book.device.names("new/")).toEqual([]);
 	expect(f.book.unsaved()).toBe(1);
+});
+
+/** Another page of this login, with the same Space open. */
+const second = async () => {
+	other = keepSpaces("owner");
+	const talk = other.book.talks.of(uuid(1));
+	await f.settle(20);
+	return talk;
+};
+const reload = async () => {
+	await f.start({ over: b });
+	await f.enter();
+};
+const lines = () => box()?.split("\n").toSorted();
+
+test("two pages with other words lose neither: after a reload both stand in the box, and the same ones once", async () => {
+	await open();
+	const talk = await second();
+	await f.type(".space-helper textarea", "A long wish");
+	talk.write("Something else");
+	await reload();
+	expect(lines()).toEqual(["A long wish", "Something else"]);
+	expect(f.book.unsaved()).toBe(1);
+	// The other page is still there, and what it types now is its own again.
+	talk.write("Something else, quite");
+	await f.type(".space-helper textarea", "Something else, quite");
+	await reload();
+	expect(lines()).toEqual(["Something else, quite"]);
+});
+
+test("words that were read on another page and changed there are still his on the first", async () => {
+	await open();
+	const talk = await second();
+	talk.write("A long wish");
+	await reload();
+	expect(box()).toBe("A long wish");
+	await f.type(".space-helper textarea", "x");
+	// The browser tells the page that wrote them first.
+	await f.page.act(() => {
+		window.dispatchEvent(
+			Object.assign(new Event("storage"), {
+				key: "rt-space:owner:x",
+				newValue: "{}",
+			}),
+		);
+	});
+	await reload();
+	expect(lines()).toEqual(["A long wish", "x"]);
+});
+
+test("sent on one page, the words of the other stay; those that arrived are not asked twice", async () => {
+	await open();
+	const talk = await second();
+	await f.type(".space-helper textarea", "The long wish");
+	talk.write("short");
+	b.server.lose = 1;
+	b.server.bar = 404;
+	await talk.send();
+	b.server.bar = undefined;
+	expect(talk.doubt).toBe(true);
+	await reload();
+	expect(lines()).toEqual(["The long wish", "short"]);
+	await talk.send();
+	await f.settle(20);
+	expect(b.asks().map(({ text }) => text)).toContain("short");
+	await reload();
+	expect(box()).toBe("The long wish");
+	expect(f.said()).toContain("short");
+	expect(ids()).toBe(1);
 });

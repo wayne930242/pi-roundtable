@@ -52,7 +52,7 @@ export function TalkBox({ talk, onSend }: { talk: Talk; onSend(): void }) {
 						)
 							return;
 						event.preventDefault();
-						onSend();
+						if (!event.repeat) onSend();
 					}}
 				/>
 				<button

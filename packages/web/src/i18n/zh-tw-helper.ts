@@ -47,6 +47,14 @@ export const ZH_TW_HELPER: Readonly<Record<string, string>> = {
 	"It was too late to stop it.": "來不及停了。",
 	"This has just changed. Look again before you press.":
 		"這裡剛換過，看一下再按。",
+	"Words were sent from another page just now. Look at it before you send.":
+		"剛才從另一個分頁送出去了。先看一下再送。",
+	"This was changed on another page. Look at it, then send it.":
+		"這裡的字在另一個分頁改過了。先看一下再送。",
+	"Part of this had arrived before. Look at what is left, then send it.":
+		"前面的字之前就送到了。先看剩下的再送。",
+	"This has just changed. Look at it, then send your words.":
+		"這裡剛換過，看一下再送出。",
 	// The drawing
 	"Thinking of a way": "正在想怎麼做",
 	"Once it is done": "做好以後",
@@ -62,6 +70,9 @@ export const ZH_TW_HELPER: Readonly<Record<string, string>> = {
 	"What a record looks like changes too: {kinds}": "紀錄的樣子也會變：{kinds}",
 	"{count} more change": "還有 {count} 項改動",
 	"{count} more changes": "還有 {count} 項改動",
+	"{count} more change is told above": "上面還有 {count} 項改動",
+	"{count} more changes are told above": "上面還有 {count} 項改動",
+	"Show all": "全部",
 	"{names} will see this page too": "{names}也看得到這一頁",
 	"{names} will see this page too, and can record here":
 		"{names}也看得到這一頁，也能在這裡記",

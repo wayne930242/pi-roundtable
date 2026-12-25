@@ -7,6 +7,7 @@ import {
 	builderHost,
 	heldRecords,
 	onePageMore,
+	seenOf,
 	uuid,
 } from "../../testing/builder-host.ts";
 import { FakeModel } from "../../testing/fake-completions.ts";
@@ -75,8 +76,11 @@ describeDb("a run goes on under the session that asked for it", () => {
 		return {
 			ask: (text: string, space: string) =>
 				asked<TalkAsked>("/talk", "POST", { requestId: uuid(), text, space }),
-			build: (id: string) =>
-				asked<PlanTurn>(`/plans/${id}/build`, "POST", { requestId: uuid() }),
+			build: async (id: string) =>
+				asked<PlanTurn>(`/plans/${id}/build`, "POST", {
+					requestId: uuid(),
+					...seenOf(await asked<PlanTurn>(`/plans/${id}`)),
+				}),
 			settled: (id: string, state: PlanState) =>
 				until(async () => {
 					const now = await asked<PlanTurn>(`/plans/${id}`);

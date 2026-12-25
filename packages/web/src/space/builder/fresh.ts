@@ -1,4 +1,6 @@
 import type { El, Id, Kind, Page, SpaceDef } from "../types.ts";
+import { renumbered } from "./compare.ts";
+import { unsaid } from "./defaults.ts";
 import { same } from "./fitness.ts";
 import { namesIn } from "./reply.ts";
 
@@ -43,11 +45,15 @@ function whole(el: El, def: SpaceDef, live: SpaceDef): unknown {
 
 /** The elements of a page that are new on it or look or act otherwise than live. */
 export function freshOn(
-	page: Page,
-	def: SpaceDef,
-	base: SpaceDef | undefined,
+	{ id: on }: Page,
+	planned: SpaceDef,
+	was: SpaceDef | undefined,
 ): Id[] {
-	const live = base?.pages.find(({ id }) => id === page.id)?.els ?? {};
+	const [def, base] = [unsaid(planned), was && unsaid(was)];
+	const page = def.pages.find(({ id }) => id === on);
+	if (!page) return [];
+	const before = base?.pages.find(({ id }) => id === on);
+	const live = before ? renumbered(before, page).els : {};
 	return Object.entries(page.els).flatMap(([id, el]) => {
 		const before = Object.hasOwn(live, id) ? live[id] : undefined;
 		return base &&

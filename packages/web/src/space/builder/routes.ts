@@ -19,16 +19,24 @@ import { nameOf, sharedWith } from "../people.ts";
 import { leaveReceipt, markOf, receiptOf } from "../receipts.ts";
 import { SpaceError } from "../refusal.ts";
 import { countSpaces, SpaceStore } from "../store.ts";
-import { askInput, onceInput, talkInput, versionInput } from "./input.ts";
+import { askInput, pressInput, talkInput, versionInput } from "./input.ts";
 import { BUILDER } from "./limits.ts";
 import { heldOf } from "./login.ts";
-import { outdated, STEPS, type TurnRow, toldTurn } from "./plan.ts";
+import {
+	isAs,
+	outdated,
+	STEPS,
+	seenOf,
+	type TurnRow,
+	toldTurn,
+} from "./plan.ts";
 import { type BuilderHost, BuilderRuns } from "./runs.ts";
 import {
 	addAsked,
 	busyIn,
 	countHour,
 	HeldTurn,
+	lastPlan,
 	lockTalk,
 	settle,
 	startRun,
@@ -90,14 +98,17 @@ export class BuilderApi {
 			...(before !== undefined && { before }),
 			limit: BUILDER.turns + 1,
 		});
+		const shown = rows.slice(0, BUILDER.turns);
+		// Read once if it can be: what is told of it is then what its row shows.
+		const last =
+			(before === undefined && shown.find(({ kind }) => kind === "plan")) ||
+			(await lastPlan(database, talk));
 		return {
 			space,
-			turns: await this.#told(
-				access,
-				rows.slice(0, BUILDER.turns).toReversed(),
-			),
+			turns: await this.#told(access, shown.toReversed()),
 			earlier: rows.length > BUILDER.turns,
 			busy: await busyIn(database, talk),
+			...(last && { last: { plan: last.id, ...seenOf(last) } }),
 		};
 	}
 
@@ -130,13 +141,13 @@ export class BuilderApi {
 		const { space, act } = await askInput(request);
 		// The right comes before the form, as everywhere below a Space.
 		if (space !== null) await access.open(database, space);
-		const { requestId, text } = act();
+		const { requestId, text, saw } = act();
 		await access.recheck();
 		const by = crypto.randomUUID();
 		const { ids, again } = await database.begin(async (tx) => {
 			const talk = { ...access.scope, space };
 			const open = await lockTalk(tx, access, space);
-			const asked = markOf(space, "ask", text);
+			const asked = markOf(space, "ask", text, saw);
 			const before = await receiptOf<{ me: string; plan: string }>(
 				tx,
 				access,
@@ -146,6 +157,10 @@ export class BuilderApi {
 			if (!before) {
 				if (open?.archivedAt) throw new SpaceError("archived");
 				if (await busyIn(tx, talk)) throw new SpaceError("busy");
+				// Words are about the plan they were said to, and he may not have seen this one.
+				const last = await lastPlan(tx, talk);
+				if (last?.id !== saw?.plan || (last && saw && !isAs(last, saw)))
+					throw new SpaceError("changed");
 				await this.#room(tx, access, space);
 				await countHour(tx, talk);
 			}
@@ -183,20 +198,20 @@ export class BuilderApi {
 		const { scope } = access;
 		const seen = await turnOf(database, scope, id);
 		if (seen?.kind !== "plan") throw missing();
-		const requestId = await onceInput(request);
+		const { requestId, saw } = await pressInput(request);
 		await access.recheck();
 		const by = crypto.randomUUID();
 		const done = await database.begin(async (tx) => {
 			const open = await lockTalk(tx, access, seen.space);
-			const asked = markOf(id, act);
+			const asked = markOf(id, act, saw);
 			const before = await receiptOf(tx, access, requestId, asked);
 			let done: "again" | "begun" | "halted" | "replaced" = "again";
 			if (!before) {
 				if (act === "build" && open?.archivedAt)
 					throw new SpaceError("archived");
 				const row = await turnOf(tx, scope, id, true);
-				// Its Space was made in the meantime, or its question came.
-				if (row?.kind !== "plan" || row.space !== seen.space)
+				// Its Space was made in the meantime, its question came, or it is not what he saw.
+				if (row?.kind !== "plan" || row.space !== seen.space || !isAs(row, saw))
 					throw new SpaceError("changed");
 				done =
 					act === "stop"

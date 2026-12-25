@@ -9,13 +9,16 @@ import type {
 } from "../../src/space/types.ts";
 import { translate as t } from "../lib/messages.ts";
 import { signal } from "../lib/signal.ts";
+import { KeptWords, type SentWords } from "./device.ts";
 import type { OpenSpace } from "./open-space.ts";
 import {
 	beyond,
 	liveFields,
 	readTyped,
+	sameWords,
 	type Typed,
 	typedValue,
+	wordsOf,
 } from "./typed.ts";
 import { faultsOf, refusalText } from "./wording.ts";
 import { type Ask, isPutBack } from "./writes.ts";
@@ -33,6 +36,39 @@ interface Kept {
 	was?: Readonly<Record<Id, Literal | null>>;
 	/** The request whose answer is not known, as it was sent. */
 	doubt?: Ask;
+	/** What he typed for this record on other pages. */
+	beside?: Kept[];
+}
+
+const isHeld = (kept: Kept | undefined): boolean =>
+	kept !== undefined && (isBegun(kept) || kept.beside !== undefined);
+const isBegun = ({ typed, doubt }: Kept): boolean =>
+	doubt !== undefined || Object.keys(typed).length > 0;
+const isSame = (one: Kept, other: Kept): boolean =>
+	one.doubt?.body.requestId === other.doubt?.body.requestId &&
+	sameWords(one.typed, other.typed);
+const withBeside = ({ beside: _, ...kept }: Kept, beside: Kept[]): Kept => ({
+	...kept,
+	...(beside.length && { beside }),
+});
+/** The copies of several pages: the sheet shows the first, and the others stand beside it. */
+function join(copies: readonly Kept[]): Kept | undefined {
+	const all = copies
+		.flatMap((copy) => [withBeside(copy, []), ...(copy.beside ?? [])])
+		.filter(isBegun);
+	const [first, ...others] = all.filter(
+		(one, at) => !all.slice(0, at).some((other) => isSame(one, other)),
+	);
+	return first && withBeside(first, others);
+}
+
+/** What stands here without the changes that another page saved. */
+function unsaved(kept: Kept, sent: SentWords): Kept {
+	const isSent = ({ typed, doubt }: Kept) =>
+		sent.took(doubt?.body.requestId) || (!doubt && sent.has(wordsOf(typed)));
+	const left = (kept.beside ?? []).filter((one) => !isSent(one));
+	const { doubt: _doubt, ...rest } = kept;
+	return withBeside(isSent(kept) ? { ...rest, typed: {} } : kept, left);
 }
 
 /**
@@ -43,9 +79,8 @@ export class Correction {
 	readonly #changed = signal();
 	readonly subscribe = this.#changed.subscribe;
 	revision = 0;
-	#kept: Kept | undefined;
-	/** He typed or sent something here since the page loaded. If not, this is a copy of what the device has. */
-	#own = false;
+	readonly #words: KeptWords<Kept | undefined>;
+	readonly #asking = new Set<string>();
 	#row: OwnRow | undefined;
 	/** What the record is now, once it turned out not to be what was opened. */
 	current: SpaceRecord | undefined;
@@ -62,10 +97,16 @@ export class Correction {
 	constructor(
 		private readonly space: OpenSpace,
 		readonly id: string,
-		private readonly name: string,
+		name: string,
 	) {
-		const kept = space.device.get(name);
-		if (typeof kept === "object" && kept !== null) this.#kept = kept as Kept;
+		this.#words = new KeptWords<Kept | undefined>(space.device, name, {
+			join,
+			held: isHeld,
+			without: unsaved,
+		});
+	}
+	get #kept(): Kept | undefined {
+		return this.#words.now;
 	}
 
 	get kind(): Kind | undefined {
@@ -84,7 +125,15 @@ export class Correction {
 	}
 	/** Whether something stands here that is not saved, or not known to be. */
 	get held(): boolean {
-		return this.doubt !== undefined || Object.keys(this.typed).length > 0;
+		return isHeld(this.#kept);
+	}
+	/** Whether some of it stands in the sheet. */
+	get begun(): boolean {
+		return this.#kept !== undefined && isBegun(this.#kept);
+	}
+	/** Other words for this record: he typed them on another page. */
+	get beside(): readonly Kept[] {
+		return this.#kept?.beside ?? [];
 	}
 
 	/** What the record holds now, as far as this page knows. */
@@ -124,22 +173,24 @@ export class Correction {
 		}
 		this.follow();
 		if (this.locked) return;
-		if (this.#kept) this.#keep(this.#seenNow(this.#kept), this.#own);
+		if (this.#kept) this.#words.turn(this.#seenNow(this.#kept));
 		this.said ??= this.#news();
 		this.#emit();
 	}
 	/**
-	 * Another page of this login saved these words, or let them go: a copy nobody touched here goes too.
-	 * What he typed here himself is kept on the device again.
+	 * Another page of this login wrote on, or let words go: a copy nobody touched here follows, and what
+	 * he typed here himself is kept on the device again. What was saved there goes here too. True when
+	 * he has something to see.
 	 */
-	follow(): void {
-		if (!this.held || !this.space.device.gone(this.name)) return;
-		if (this.#own) this.space.device.put(this.name, this.#kept);
-		if (this.#own || this.busy) return;
-		this.#kept = undefined;
-		this.said = undefined;
+	follow(): boolean {
+		const { held } = this;
+		const followed = this.#words.follow();
+		if (!followed) return false;
+		this.said =
+			followed === "sent" && held && !this.busy ? changed() : undefined;
 		this.faults = {};
 		this.#emit();
+		return true;
 	}
 	/** He closed the sheet: the words in it go. What is on its way goes on, and its words with it. */
 	leave(): void {
@@ -154,8 +205,49 @@ export class Correction {
 		this.#clear();
 		this.#keep(undefined);
 	}
+	/** Throws away what the sheet would show, and nothing beside it. */
+	letGo(): void {
+		if (this.busy) return;
+		this.#clear();
+		const { doubt: _doubt, ...now } = this.#now();
+		this.#keep({ ...now, typed: {} });
+	}
+	dropBeside(one: Kept): void {
+		this.#putBeside(one);
+	}
+	/** Asks for the change in doubt of these words again; the sheet stays as it is. */
+	async askBeside(one: Kept): Promise<void> {
+		const { doubt, ...kept } = one;
+		if (!doubt || this.#asking.has(doubt.body.requestId)) return;
+		this.#asking.add(doubt.body.requestId);
+		const outcome = await this.space.send(doubt);
+		this.#asking.delete(doubt.body.requestId);
+		if (outcome.is === "lost") return;
+		const saved = outcome.is === "saved" && !isPutBack(doubt);
+		const { vals } = doubt.body;
+		if (saved && vals)
+			this.#words.sent(doubt.body.requestId, wordsOf(kept.typed));
+		const typed = saved
+			? beyond(kept.typed, vals ? Object.keys(vals) : this.#live())
+			: kept.typed;
+		const next = { ...kept, typed };
+		this.#putBeside(one, isBegun(next) ? next : undefined);
+		if (outcome.is === "refused") this.space.say(refusalText(outcome));
+		else if (outcome.record.gone) this.space.removed(outcome.record);
+		else this.space.done(t("It was saved after all."));
+	}
+	#putBeside(one: Kept, next?: Kept): void {
+		this.#keep(
+			withBeside(
+				this.#now(),
+				this.beside.flatMap((other) =>
+					isSame(other, one) ? (next ?? []) : other,
+				),
+			),
+		);
+	}
+	/** They hold what he sees and types, also when another page has other words by now. */
 	write(field: Id, value: string | boolean): void {
-		this.follow();
 		if (this.locked) return;
 		const { [field]: _fault, ...faults } = this.faults;
 		this.faults = faults;
@@ -176,7 +268,13 @@ export class Correction {
 	// Each of these answers whether the sheet has nothing more to show.
 
 	async save(): Promise<boolean> {
-		this.follow();
+		if (this.busy) return false;
+		// He sees what is saved: when it is not that any more, he is shown what it is.
+		if (this.follow()) {
+			this.said ??= changed();
+			this.#emit();
+			return false;
+		}
 		const { kind } = this;
 		if (this.locked || !kind) return false;
 		const read = readTyped(kind, this.typed, this.vals);
@@ -243,7 +341,8 @@ export class Correction {
 			return !this.#live().some((id) => Object.hasOwn(this.typed, id));
 		}
 		this.#clear();
-		const { vals } = ask.body;
+		const { requestId, vals } = ask.body;
+		if (vals) this.#words.sent(requestId, wordsOf(kept.typed));
 		this.#rest(vals ? Object.keys(vals) : this.#live());
 		if (record.gone) this.space.removed(record);
 		else if (again) this.space.done(t("It was saved after all."));
@@ -273,26 +372,22 @@ export class Correction {
 		return { id: this.id, version: this.#now().version };
 	}
 	#now(): Kept {
-		return (
-			this.#kept ?? {
-				kind: this.#row?.kind ?? "",
-				version: (this.current ?? this.#row)?.version ?? 0,
-				typed: {},
-			}
-		);
+		const kept = this.#kept;
+		if (kept && isBegun(kept)) return kept;
+		const now = {
+			kind: this.#row?.kind ?? kept?.kind ?? "",
+			version: (this.current ?? this.#row)?.version ?? 0,
+			typed: {},
+		};
+		return withBeside(now, kept?.beside ?? []);
 	}
 	#clear(): void {
 		this.current = undefined;
 		this.said = undefined;
 		this.faults = {};
 	}
-	#keep(kept: Kept | undefined, own = true): void {
-		const had = this.held;
-		this.#kept = kept;
-		if (!this.held) this.#kept = undefined;
-		this.#own = own && this.held;
-		// With nothing before and after, what another page has kept under this name is not this one's to drop.
-		if (had || this.held) this.space.device.put(this.name, this.#kept);
+	#keep(kept: Kept | undefined): void {
+		this.#words.take(isHeld(kept) ? kept : undefined);
 		this.#emit();
 	}
 	#emit(): void {
@@ -301,4 +396,5 @@ export class Correction {
 	}
 }
 
+const changed = () => refusalText({ code: "stale" });
 const DELETED = () => t("It was deleted elsewhere meanwhile.");

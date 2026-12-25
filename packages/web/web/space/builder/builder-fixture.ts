@@ -4,6 +4,7 @@ import type {
 	BuilderRefusalCode,
 	BuildStep,
 	PlanFault,
+	PlanSeen,
 	PlanTurn,
 	SpaceVersion,
 	TalkAsk,
@@ -12,6 +13,7 @@ import type {
 import { health } from "../../../src/space/example/health.ts";
 import type { SpaceDef } from "../../../src/space/types.ts";
 import { type SpaceServer, spaceServer, uuid } from "../space-fixture.ts";
+import { seenOf } from "./plan-state.ts";
 
 /** What a plan of these tests makes of a Space: one page more, with one part. */
 export const withWalks = (def: SpaceDef): SpaceDef => ({
@@ -119,6 +121,10 @@ export function builderServer(
 				(turn.state === "thinking" || turn.state === "building"),
 		);
 
+	/** The plan is what stood on the page that was pressed or spoken at. */
+	const isAs = (turn: PlanTurn, { state, mark }: Partial<PlanSeen>) =>
+		turn.state === state && turn.mark === mark;
+
 	const b = {
 		server,
 		/** How many rows a page of the talk has. */
@@ -156,7 +162,11 @@ export function builderServer(
 					turn.id !== id &&
 					["open", "failed", "stopped"].includes(turn.state)
 				) {
-					const { drawing: _drawing, ...old } = put(turn.id, {
+					const {
+						drawing: _drawing,
+						mark: _mark,
+						...old
+					} = put(turn.id, {
 						state: "replaced",
 					});
 					const [turns, at] = place(turn.id);
@@ -167,6 +177,7 @@ export function builderServer(
 				may: "build",
 				will: "There will be a page for your walks.",
 				did: "Has a page for walks now",
+				mark: `drawing ${++made}`,
 				drawing: {
 					svg: SVG,
 					width: 340,
@@ -255,15 +266,21 @@ export function builderServer(
 					? all.findIndex(({ id }) => id === before)
 					: all.length;
 				const from = Math.max(0, end - b.page);
+				const last = all.findLast((turn) => turn.kind === "plan");
 				return Response.json({
 					space: space === NEW ? null : space,
 					turns: all.slice(from, end),
 					earlier: from > 0,
 					busy: atWork(space),
+					...(last && { last: { plan: last.id, ...seenOf(last) } }),
 				});
 			}
 			return once(body, () => {
 				if (atWork(space)) return refuse("busy");
+				const last = rows(space).findLast((turn) => turn.kind === "plan");
+				const saw = body.saw as TalkAsk["saw"];
+				if (last?.id !== saw?.plan || (last && saw && !isAs(last, saw)))
+					return refuse("changed");
 				const turn = b.ask(String(body.text), space);
 				return { me: rows(space).at(-2), turn };
 			});
@@ -279,7 +296,8 @@ export function builderServer(
 			const turn = turns[at] as PlanTurn;
 			if (method === "GET") return Response.json(turn);
 			return once(body, () => {
-				if (turn.kind !== "plan" || turn.may !== act) return refuse("changed");
+				if (turn.kind !== "plan" || !isAs(turn, body) || turn.may !== act)
+					return refuse("changed");
 				if (act === "stop")
 					return put(turn.id, { state: "stopped", may: "build" });
 				if (atWork(space)) return refuse("busy");

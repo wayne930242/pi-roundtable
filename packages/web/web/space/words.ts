@@ -1,9 +1,15 @@
 import type { RecordAdd, SpaceRecord } from "../../src/api-types.ts";
 import type { Id } from "../../src/space/types.ts";
 import { signal } from "../lib/signal.ts";
+import { KeptWords, type SentWords } from "./device.ts";
 import type { OpenSpace } from "./open-space.ts";
-import { beyond, readTyped, type Typed } from "./typed.ts";
-import { faultsOf, refusalText } from "./wording.ts";
+import { beyond, readTyped, sameWords, type Typed, wordsOf } from "./typed.ts";
+import {
+	faultsOf,
+	refusalText,
+	savedElsewhere,
+	typedElsewhere,
+} from "./wording.ts";
 import { newId, type Outcome } from "./writes.ts";
 
 interface Kept {
@@ -11,7 +17,70 @@ interface Kept {
 	typed?: Record<Id, Typed>;
 	/** The request whose answer is not known, as it was sent. */
 	doubt?: RecordAdd;
+	/** What he typed for the same kind on other pages. One record never gets the words of two of them. */
+	beside?: Aside[];
 }
+export interface Aside {
+	kind: Id;
+	typed: Typed;
+	doubt?: RecordAdd;
+}
+
+const isFilled = (typed: Typed) => !sameWords(typed, {});
+
+/** The copies of several pages: the first words for a kind stand in the form, any others beside it. */
+function join(copies: readonly Kept[]): Kept {
+	const all = copies.flatMap(({ typed = {}, doubt, beside = [] }) => [
+		...[
+			...new Set([...Object.keys(typed), ...(doubt ? [doubt.kind] : [])]),
+		].map(
+			(kind): Aside => ({
+				kind,
+				typed: typed[kind] ?? {},
+				...(doubt?.kind === kind && { doubt }),
+			}),
+		),
+		...beside,
+	]);
+	const kind = copies.find((copy) => copy.kind)?.kind;
+	const words: Record<Id, Typed> = {};
+	const beside: Aside[] = [];
+	let doubt: RecordAdd | undefined;
+	for (const [at, one] of all.entries()) {
+		if (!one.doubt && !isFilled(one.typed)) continue;
+		const known = all
+			.slice(0, at)
+			.some(
+				(other) =>
+					other.kind === one.kind &&
+					other.doubt?.requestId === one.doubt?.requestId &&
+					sameWords(other.typed, one.typed),
+			);
+		// The same words that went out from another page: they are asked for there, and never twice.
+		const out =
+			!one.doubt &&
+			all.some(
+				(other) =>
+					other.doubt?.kind === one.kind && sameWords(other.typed, one.typed),
+			);
+		if (known || out) continue;
+		if (words[one.kind] || (one.doubt && doubt)) beside.push(one);
+		else {
+			words[one.kind] = one.typed;
+			doubt ??= one.doubt;
+		}
+	}
+	return {
+		...(kind !== undefined && { kind }),
+		typed: words,
+		...(doubt && { doubt }),
+		...(beside.length && { beside }),
+	};
+}
+const isHeld = ({ typed = {}, doubt, beside = [] }: Kept): boolean =>
+	doubt !== undefined ||
+	beside.length > 0 ||
+	Object.values(typed).some(isFilled);
 
 /** What is left once an entry was made of the words, or let go: those it did not hold. */
 function without({ kind, vals }: RecordAdd, kept: Kept): Kept {
@@ -22,6 +91,27 @@ function without({ kind, vals }: RecordAdd, kept: Kept): Kept {
 	return { ...more, typed: { ...others, ...(left && { [kind]: rest }) } };
 }
 
+const asText = (kind: Id, typed: Typed) => `${kind} ${wordsOf(typed)}`;
+/** What stands here without the entries that another page saved. */
+function unsaved(kept: Kept, sent: SentWords): Kept {
+	const { typed = {}, doubt, beside = [], ...more } = kept;
+	const isSent = (one: Aside) =>
+		sent.took(one.doubt?.requestId) ||
+		(!one.doubt && sent.has(asText(one.kind, one.typed)));
+	const isDone = sent.took(doubt?.requestId);
+	const words = Object.entries(typed).filter(
+		([kind, typed]) =>
+			!isSent({ kind, typed, ...(doubt?.kind === kind && { doubt }) }),
+	);
+	const left = beside.filter((one) => !isSent(one));
+	return {
+		...more,
+		typed: Object.fromEntries(words),
+		...(doubt && !isDone && { doubt }),
+		...(left.length && { beside: left }),
+	};
+}
+
 /**
  * What a person types into one part of a Space to make a record. It stands by itself, so it goes on
  * while the page shows something else, and on the device until it is saved or thrown away.
@@ -30,9 +120,9 @@ export class Words {
 	readonly #changed = signal();
 	readonly subscribe = this.#changed.subscribe;
 	revision = 0;
-	#kept: Kept;
-	/** He typed or sent something here since the page loaded. If not, this is a copy of what the device has. */
-	#own = false;
+	readonly #words: KeptWords<Kept>;
+	/** The requests of words that stand beside, on their way. */
+	readonly #asking = new Set<string>();
 	/** A request is on its way. */
 	busy = false;
 	/** It is the first one with these words, so nothing about it is in doubt yet. */
@@ -46,10 +136,16 @@ export class Words {
 	constructor(
 		private readonly space: OpenSpace,
 		readonly el: Id,
-		private readonly name: string,
+		name: string,
 	) {
-		const kept = space.device.get(name);
-		this.#kept = typeof kept === "object" && kept !== null ? kept : {};
+		this.#words = new KeptWords(space.device, name, {
+			join,
+			held: isHeld,
+			without: unsaved,
+		});
+	}
+	get #kept(): Kept {
+		return this.#words.now;
 	}
 
 	/** The kind he records here, once he chose one. */
@@ -75,33 +171,36 @@ export class Words {
 	}
 	/** Whether something stands here that is not saved, or not known to be. */
 	get held(): boolean {
-		return (
-			this.doubt !== undefined ||
-			Object.values(this.#kept.typed ?? {}).some((typed) =>
-				Object.values(typed).some((value) => value !== "" && value !== false),
-			)
-		);
+		return isHeld(this.#kept);
+	}
+	/** Other words for a kind that has some in the form: he typed them on another page. */
+	get beside(): readonly Aside[] {
+		return this.#kept.beside ?? [];
 	}
 
 	/**
-	 * Another page of this login saved these words, or let them go: a copy nobody touched here goes too.
-	 * What he typed here himself is kept on the device again.
+	 * Another page of this login wrote on, or let words go: a copy nobody touched here follows, and what
+	 * he typed here himself is kept on the device again. What was saved there goes here too. True when
+	 * he has something to see.
 	 */
-	follow(): void {
-		if (!this.held || !this.space.device.gone(this.name)) return;
-		if (this.#own) this.space.device.put(this.name, this.#kept);
-		if (this.#own || this.busy) return;
-		this.#kept = {};
-		this.#tell({ faults: {}, said: undefined });
+	follow(): boolean {
+		const { held } = this;
+		const followed = this.#words.follow();
+		if (!followed) return false;
+		const said =
+			followed === "sent" && held && !this.busy ? savedElsewhere() : undefined;
+		this.#tell({ faults: {}, said });
+		return true;
 	}
 	choose(kind: Id): void {
 		this.follow();
 		if (this.locked) return;
 		this.#tell({ faults: {}, said: undefined });
-		this.#keep({ ...this.#kept, kind }, this.#own);
+		this.#words.turn({ ...this.#kept, kind });
+		this.#emit();
 	}
+	/** They hold what he sees and types, also when another page has other words by now. */
 	write(kind: Id, field: Id, value: string | boolean): void {
-		this.follow();
 		if (this.locked) return;
 		const { [field]: _fault, ...faults } = this.faults;
 		this.#tell({ faults, said: undefined });
@@ -137,10 +236,56 @@ export class Words {
 	clear(): void {
 		if (!this.busy) this.#keep({});
 	}
+	dropBeside(one: Aside): void {
+		this.#putBeside(one);
+	}
+	/** Asks for the entry in doubt of these words again; the form stays as it is. */
+	async askBeside(one: Aside): Promise<SpaceRecord | undefined> {
+		const { doubt } = one;
+		if (!doubt || this.#asking.has(doubt.requestId)) return undefined;
+		this.#asking.add(doubt.requestId);
+		const outcome = await this.space.send(this.#asked(doubt));
+		this.#asking.delete(doubt.requestId);
+		if (outcome.is === "lost") return undefined;
+		const saved = outcome.is === "saved";
+		if (saved) this.#words.sent(doubt.requestId, asText(one.kind, one.typed));
+		const typed = saved
+			? beyond(one.typed, Object.keys(doubt.vals))
+			: one.typed;
+		this.#putBeside(
+			one,
+			isFilled(typed) ? { kind: one.kind, typed } : undefined,
+		);
+		if (saved) return outcome.record;
+		this.space.say(refusalText(outcome));
+		return undefined;
+	}
+	#putBeside(one: Aside, next?: Aside): void {
+		const { beside = [], ...kept } = this.#kept;
+		const left = beside.flatMap((other) =>
+			other.doubt?.requestId === one.doubt?.requestId &&
+			sameWords(other.typed, one.typed)
+				? (next ?? [])
+				: other,
+		);
+		this.#keep({ ...kept, ...(left.length && { beside: left }) });
+	}
+	#asked(body: RecordAdd) {
+		return {
+			method: "POST" as const,
+			path: `spaces/${this.space.id}/records`,
+			body,
+		};
+	}
 
 	/** Sends the words as a new record. Without one: nothing was sent, it was refused, or no answer came. */
 	async save(id: Id): Promise<SpaceRecord | undefined> {
-		this.follow();
+		if (this.busy) return undefined;
+		// He sees what is saved: when it is not that any more, he is shown what it is.
+		if (this.follow()) {
+			this.#tell({ faults: {}, said: this.said ?? typedElsewhere() });
+			return undefined;
+		}
 		if (this.locked) return undefined;
 		const kind = this.space.kind(id);
 		if (!kind) return undefined;
@@ -150,6 +295,8 @@ export class Words {
 			return undefined;
 		}
 		this.sending = true;
+		const out = this.#outAs(id);
+		if (out) return this.#send(out);
 		return this.#send({
 			requestId: newId(),
 			kind: id,
@@ -157,6 +304,18 @@ export class Words {
 			at: new Date().toISOString(),
 			vals: read.vals,
 		});
+	}
+	/** The entry with the same words that went out from another page, and whose answer is not known. */
+	#outAs(kind: Id): RecordAdd | undefined {
+		const typed = this.typed(kind);
+		return this.#words
+			.others()
+			.flatMap(({ typed: theirs = {}, doubt, beside = [] }) => [
+				...(doubt ? [{ typed: theirs[doubt.kind] ?? {}, doubt }] : []),
+				...beside,
+			])
+			.find((one) => one.doubt?.kind === kind && sameWords(one.typed, typed))
+			?.doubt;
 	}
 	/** Asks for the same record again, under the same id. */
 	async askAgain(): Promise<SpaceRecord | undefined> {
@@ -169,11 +328,7 @@ export class Words {
 		this.#tell({ faults: {}, said: undefined });
 		// Kept before it is sent: a page that closes meanwhile does not know the answer either.
 		this.#keep({ ...this.#kept, doubt: add });
-		const outcome = await this.space.send({
-			method: "POST",
-			path: `spaces/${this.space.id}/records`,
-			body: add,
-		});
+		const outcome = await this.space.send(this.#asked(add));
 		this.busy = false;
 		this.sending = false;
 		this.#settle(add, outcome);
@@ -186,6 +341,8 @@ export class Words {
 			return;
 		}
 		if (outcome.is === "saved") {
+			const typed = asText(add.kind, this.typed(add.kind));
+			this.#words.sent(add.requestId, typed);
 			this.#keep(without(add, this.#kept));
 			return;
 		}
@@ -206,13 +363,8 @@ export class Words {
 		this.said = said;
 		this.#emit();
 	}
-	#keep(kept: Kept, own = true): void {
-		const had = this.held;
-		this.#kept = kept;
-		this.#own = own && this.held;
-		// With nothing before and after, what another page has kept under this name is not this one's to drop.
-		if (had || this.held)
-			this.space.device.put(this.name, this.held ? kept : undefined);
+	#keep(kept: Kept): void {
+		this.#words.take(kept);
 		this.#emit();
 	}
 	#emit(): void {

@@ -69,6 +69,14 @@ export const onePageMore = (more: object = {}) => ({
 	...more,
 });
 
+/** What a page that shows this plan says it saw when he presses. */
+export const seenOf = (turn: TalkTurn): object =>
+	turn.kind === "plan"
+		? { state: turn.state, ...(turn.mark && { mark: turn.mark }) }
+		: {};
+export const lastPlan = ({ turns }: TalkView): PlanTurn | undefined =>
+	turns.findLast((turn): turn is PlanTurn => turn.kind === "plan");
+
 /** A host whose Builder asks a model that waits for the test. */
 export async function builderHost(
 	options: Parameters<typeof spaceHost>[0] = {},
@@ -106,14 +114,27 @@ function hands(host: SpaceHost, model: FakeModel) {
 		);
 	const turn = (id: string, who = "owner") =>
 		ok<TalkTurn>(host.request(`/plans/${id}`, "GET", undefined, who));
-	const ask = (text: string, space?: string, who = "owner") =>
-		post<TalkAsked>(
+	/** Says something as a page does that shows the talk as it is now. */
+	const ask = async (text: string, space?: string, who = "owner") => {
+		const plan = lastPlan(await talk(space, who));
+		return post<TalkAsked>(
 			"/talk",
-			{ requestId: uuid(), text, ...(space && { space }) },
+			{
+				requestId: uuid(),
+				text,
+				...(space && { space }),
+				...(plan && { saw: { plan: plan.id, ...seenOf(plan) } }),
+			},
 			who,
 		);
-	const press = (act: "build" | "stop", id: string, who = "owner") =>
-		post<PlanTurn>(`/plans/${id}/${act}`, { requestId: uuid() }, who);
+	};
+	/** Presses on a plan as it is now. */
+	const press = async (act: "build" | "stop", id: string, who = "owner") =>
+		post<PlanTurn>(
+			`/plans/${id}/${act}`,
+			{ requestId: uuid(), ...seenOf(await turn(id, who)) },
+			who,
+		);
 	/** The plan once it is in one of these states. */
 	const settled = (id: string, ...states: PlanState[]) =>
 		until(async () => {

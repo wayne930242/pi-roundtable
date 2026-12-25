@@ -17,6 +17,14 @@ export const unheard = ({ signedOut = false } = {}): string =>
 		? t("The sign-in has ended. Reload the page to sign in again.")
 		: t("No answer came. Press again: it is never done twice.");
 
+/** Why nothing was sent: the box is not what he pressed at any more. */
+export const sentElsewhere = (): string =>
+	t("Words were sent from another page just now. Look at it before you send.");
+export const changedElsewhere = (): string =>
+	t("This was changed on another page. Look at it, then send it.");
+export const arrivedInPart = (): string =>
+	t("Part of this had arrived before. Look at what is left, then send it.");
+
 /** Why his words were not taken. They are still in the box. */
 export function askRefused(code: RefusedCode): string {
 	switch (code) {
@@ -35,6 +43,7 @@ export function askRefused(code: RefusedCode): string {
 		case "bad_request":
 			return t("That could not be read. Say it in other words.");
 		case "changed":
+			return t("This has just changed. Look at it, then send your words.");
 		case "shut":
 		case "reused":
 			return t("That did not arrive. Send it again.");
@@ -42,7 +51,7 @@ export function askRefused(code: RefusedCode): string {
 }
 
 /** Why a press on a drawing did nothing. */
-export function pressRefused(act: "build" | "stop", code: RefusedCode): string {
+export function pressRefused(code: RefusedCode): string {
 	switch (code) {
 		case "busy":
 			return t("It is still at something else here. Press again after that.");
@@ -53,13 +62,13 @@ export function pressRefused(act: "build" | "stop", code: RefusedCode): string {
 		case "archived":
 			return t("This Space is archived, so it cannot be changed.");
 		case "changed":
-			return act === "stop"
-				? t("It was too late to stop it.")
-				: t("This has just changed. Look again before you press.");
+			return t("This has just changed. Look again before you press.");
 		default:
 			return t("That did not arrive. Press again.");
 	}
 }
+
+export const tooLate = (): string => t("It was too late to stop it.");
 
 /** Why the Space does not go back to a version. */
 export function versionRefused(code: RefusedCode): string {
@@ -149,6 +158,18 @@ export function stepText(step: BuildStep): string {
 const listed = (names: readonly string[]): string =>
 	new Intl.ListFormat(locale(), { type: "conjunction" }).format(names);
 
+/** The most names in one sentence. */
+const AT_ONCE = 5;
+const shortly = (names: readonly string[]): string =>
+	names.length > AT_ONCE
+		? t("{names} and {count} more", {
+				names: names
+					.slice(0, AT_ONCE)
+					.reduce((first, next) => t("{first}, {next}", { first, next })),
+				count: names.length - AT_ONCE,
+			})
+		: listed(names);
+
 /** Who else will see it. */
 export function seenText({ people, entry }: PlanTurn["seenBy"]): string {
 	const names = listed(people);
@@ -164,15 +185,15 @@ export const dropsText = (drops: readonly string[]): string =>
 /** What else would come, look or act differently, by name. */
 export const alsoTexts = ({ also }: PlanTurn): string[] => [
 	...(also.added.length
-		? [t("These pages come with it: {pages}", { pages: listed(also.added) })]
+		? [t("These pages come with it: {pages}", { pages: shortly(also.added) })]
 		: []),
 	...(also.pages.length
-		? [t("These pages change too: {pages}", { pages: listed(also.pages) })]
+		? [t("These pages change too: {pages}", { pages: shortly(also.pages) })]
 		: []),
 	...(also.kinds.length
 		? [
 				t("What a record looks like changes too: {kinds}", {
-					kinds: listed(also.kinds),
+					kinds: shortly(also.kinds),
 				}),
 			]
 		: []),

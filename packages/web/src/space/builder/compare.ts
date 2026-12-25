@@ -1,7 +1,8 @@
+import { PARTS, type Prop } from "../catalog.ts";
 import type { El, Id, Page, SpaceDef } from "../types.ts";
 import { same } from "./fitness.ts";
 
-/** How two definitions differ, place by place. It knows no part of the catalog by name. */
+/** How two definitions differ, place by place. */
 
 export type Place = readonly (string | number)[];
 type Held = Readonly<Record<string | number, unknown>>;
@@ -71,30 +72,6 @@ export function outOfOrder(was: readonly Id[], now: readonly Id[]): Id[] {
 	return kept.filter((id) => !still.includes(id));
 }
 
-/** The lists that elements of a page stand in, by what holds them. */
-const listsOf = ({ main, side, els }: Page): Map<string, readonly Id[]> =>
-	new Map([
-		["/main", main],
-		["/side", side],
-		...Object.entries(els).flatMap(
-			([id, { children }]): [string, readonly Id[]][] =>
-				children ? [[id, children]] : [],
-		),
-	]);
-
-/** The elements that are on both pages and stand elsewhere now. */
-export function movedOn(page: Page, live: Page): Id[] {
-	const before = listsOf(live);
-	const there = (id: Id) => Object.hasOwn(live.els, id);
-	return [...listsOf(page)].flatMap(([holder, ids]) => {
-		const was = before.get(holder) ?? [];
-		return [
-			...ids.filter((id) => there(id) && !was.includes(id)),
-			...outOfOrder(was, ids),
-		];
-	});
-}
-
 /** The page without an element and what is in it. */
 export function without(page: Page, id: Id): Page {
 	const left = (ids: readonly Id[]) => ids.filter((one) => one !== id);
@@ -112,13 +89,11 @@ export function without(page: Page, id: Id): Page {
 }
 
 /** The live page with the ids that the new one gives to the very same parts. */
-export function renumbered(
-	live: Page,
-	page: Page,
-): { live: Page; renumbered: Id[] } {
+export function renumbered(live: Page, page: Page): Page {
 	const gone = Object.keys(live.els).filter(
 		(id) => !Object.hasOwn(page.els, id),
 	);
+	if (!gone.length) return live;
 	const alone = ({ children, ...el }: El) => ({ el, holds: !!children });
 	const now = new Map<Id, Id>();
 	for (const [id, el] of Object.entries(page.els)) {
@@ -131,36 +106,72 @@ export function renumbered(
 	const called = (id: Id) => now.get(id) ?? id;
 	const all = (ids: readonly Id[]) => ids.map(called);
 	return {
-		renumbered: [...now.values()],
-		live: {
-			...live,
-			main: all(live.main),
-			side: all(live.side),
-			els: Object.fromEntries(
-				Object.entries(live.els).map(([id, el]) => [
-					called(id),
-					el.children ? { ...el, children: all(el.children) } : el,
-				]),
-			),
-		},
+		...live,
+		main: all(live.main),
+		side: all(live.side),
+		els: Object.fromEntries(
+			Object.entries(live.els).map(([id, el]) => [
+				called(id),
+				el.children ? { ...el, children: all(el.children) } : el,
+			]),
+		),
 	};
 }
 
-/** The queries that an element goes by, each at the place where it names it. */
+/** The queries whose answers a part shows or hands on, each at the place where it names it. */
 export function readsOf(
-	el: unknown,
+	{ type, props, on }: El,
 	{ queries }: Pick<SpaceDef, "queries">,
 ): Map<string, Id> {
 	const reads = new Map<string, Id>();
+	const add = (at: Place, id: unknown) => {
+		if (typeof id === "string" && Object.hasOwn(queries, id))
+			reads.set(at.join("/"), id);
+	};
+	const known: Readonly<Record<string, Prop>> = PARTS[type].props;
+	for (const [key, value] of Object.entries(props)) {
+		const prop = known[key];
+		if (prop?.is === "query") add(["props", key], value);
+		if (prop?.is === "list" && prop.of.is === "query")
+			for (const [n, id] of (value as Id[]).entries())
+				add(["props", key, n], id);
+	}
+	const press = on?.press;
+	if (press?.do === "task")
+		for (const [n, id] of press.reads.entries())
+			add(["on", "press", "reads", n], id);
+	// What is bound names its query in a path.
 	const walk = (value: unknown, at: Place) => {
 		if (typeof value === "string") {
-			if (Object.hasOwn(queries, value)) reads.set(at.join("/"), value);
 			let n = 0;
-			for (const [, id = ""] of value.matchAll(/\/data\/([a-z][a-z0-9_]*)\//g))
-				if (Object.hasOwn(queries, id)) reads.set(`${at.join("/")}#${n++}`, id);
+			for (const [, id] of value.matchAll(/\/data\/([a-z][a-z0-9_]*)\//g))
+				add([...at.slice(0, -1), `${at.at(-1)}#${n++}`], id);
 		} else if (isHeld(value))
 			for (const key of Object.keys(value)) walk(value[key], [...at, key]);
 	};
-	walk(el, []);
+	walk({ props }, []);
 	return reads;
+}
+
+/**
+ * The queries that an element goes by now in place of those it went by, each with the other. In a
+ * list that is only longer, shorter or in another order, none took the place of another.
+ */
+export function swapsOf(
+	before: ReadonlyMap<string, Id>,
+	now: ReadonlyMap<string, Id>,
+): { place: string; now: Id; was: Id }[] {
+	const list = (place: string) => place.replace(/[/#]\d+$/, "");
+	const inList = (reads: ReadonlyMap<string, Id>, place: string) =>
+		[...reads].flatMap(([one, id]) => (list(one) === list(place) ? id : []));
+	return [...now].flatMap(([place, id]) => {
+		const [had, has] = [inList(before, place), inList(now, place)];
+		const then = before.get(place);
+		const was = had.includes(id)
+			? id
+			: then !== undefined && !has.includes(then)
+				? then
+				: undefined;
+		return was === undefined ? [] : [{ place, now: id, was }];
+	});
 }

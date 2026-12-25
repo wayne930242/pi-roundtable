@@ -1,5 +1,5 @@
 import type {
-	OnceInput,
+	PlanPress,
 	PlanTurn,
 	TalkAsk,
 	TalkAsked,
@@ -13,7 +13,18 @@ import { signal } from "../../lib/signal.ts";
 import type { Device } from "../device.ts";
 import { newId } from "../writes.ts";
 import { type Answer, askOnce } from "./asks.ts";
-import { askRefused, pressRefused, unheard } from "./wording.ts";
+import { beyond } from "./box-words.ts";
+import { atSwap, atWork, isAs, isPlan, seenOf } from "./plan-state.ts";
+import { TalkWords } from "./talk-words.ts";
+import {
+	arrivedInPart,
+	askRefused,
+	changedElsewhere,
+	pressRefused,
+	sentElsewhere,
+	tooLate,
+	unheard,
+} from "./wording.ts";
 
 export type Act = "build" | "stop";
 /** What a talk tells the login it belongs to. */
@@ -31,31 +42,8 @@ export interface TalkHost {
 	told(talk: Talk): void;
 }
 
-/** A request whose answer is not known, and the row that was the last one before it. */
-interface Doubt {
-	body: TalkAsk;
-	after: string | null;
-}
-interface Kept {
-	text?: string;
-	doubt?: Doubt;
-}
-
 const AGAIN_MS = 4000;
 const AGAIN_MOST_MS = 60_000;
-
-export const atWork = (turn: TalkTurn | undefined): boolean =>
-	turn?.kind === "plan" &&
-	(turn.state === "thinking" || turn.state === "building");
-
-/** What is left of the box once `sent` was taken: what he typed on after it, or all of it if he changed it. */
-function beyond(text: string, sent: string): string {
-	const from = text.trimStart();
-	return from.startsWith(sent) ? from.slice(sent.length).trimStart() : text;
-}
-
-const joined = (...texts: string[]): string =>
-	texts.filter((one) => one.trim()).join("\n");
 
 let serial = 0;
 
@@ -74,6 +62,8 @@ export class Talk {
 	turns: readonly TalkTurn[] = [];
 	/** There are older ones on the server. */
 	earlier = false;
+	/** The last plan of the talk, wherever it stands. */
+	#last: TalkView["last"];
 	/** `gone`: the server has no such talk, or not for this person. */
 	state: "waiting" | "ready" | "failed" | "gone" = "waiting";
 	/** The words are on their way. */
@@ -86,16 +76,9 @@ export class Talk {
 	note: { plan: string; text: string } | undefined;
 	/** How often something he did here was taken: then the newest rows come into view. */
 	acted = 0;
-	#kept: Kept;
-	/** He typed something here since the page loaded. If not, this is a copy of what the device has. */
-	#own = false;
-	#composing = false;
-	/** Taken while a word was being composed: it leaves the box after that. */
-	#taken: string[] = [];
-	/** Words from elsewhere that join the box after that. */
-	#joining = "";
+	readonly #words: TalkWords;
 	/** Presses nobody answered, by plan and act. */
-	readonly #lost = new Map<string, OnceInput>();
+	readonly #lost = new Map<string, PlanPress>();
 	#reading: Promise<void> | undefined;
 	#more = false;
 	/** Counts what was written, for an answer from before one tells nothing new. */
@@ -112,16 +95,8 @@ export class Talk {
 	) {
 		serial += 1;
 		this.key = `${serial}`;
-		this.#kept = this.#read();
+		this.#words = new TalkWords(host.device, space, () => this.#emit());
 		host.ended.addEventListener("abort", () => clearTimeout(this.#again));
-	}
-
-	get #name(): string {
-		return `${this.space ?? "new"}/talk`;
-	}
-	#read(): Kept {
-		const kept = this.host.device.get(this.#name);
-		return typeof kept === "object" && kept !== null ? kept : {};
 	}
 
 	/** The plan still at work, for which the talk takes no other words. */
@@ -201,13 +176,19 @@ export class Talk {
 	}
 	#take(view: TalkView): void {
 		const from = this.turns.findIndex(({ id }) => id === view.turns[0]?.id);
-		const older = from > 0 ? this.turns.slice(0, from) : [];
+		this.#last = view.last;
+		// Older rows are not read again. If the last plan is among them and not what it was, they go.
+		const isOld = (turn: TalkTurn) =>
+			isPlan(turn) && turn.id === view.last?.plan && !isAs(turn, view.last);
+		const before = from > 0 ? this.turns.slice(0, from) : [];
+		const older = before.some(isOld) ? [] : before;
 		if (!older.length) this.earlier = view.earlier;
-		const before = this.state === "ready" ? this.turns : [];
+		const known = this.state === "ready";
+		const were = known ? this.turns : [];
 		this.state = "ready";
 		this.turns = [...older, ...view.turns];
-		this.#settleDoubt();
-		this.#compare(before);
+		this.#settleDoubts();
+		this.#compare(were, known);
 	}
 	#missed(failure: unknown): void {
 		this.#reached = false;
@@ -233,14 +214,26 @@ export class Talk {
 		];
 		this.#compare(before);
 	}
-	#compare(before: readonly TalkTurn[]): void {
+	/** `known`: the rows were read before, so what is not among them is new. */
+	#compare(before: readonly TalkTurn[], known = true): void {
 		const turned = this.turns.flatMap((turn): [TalkTurn, PlanTurn][] => {
 			const was = before.find(({ id }) => id === turn.id);
 			return was?.kind === "plan" &&
-				(turn.kind !== "plan" || turn.state !== was.state)
+				(turn.kind !== "plan" ||
+					turn.state !== was.state ||
+					turn.mark !== was.mark)
 				? [[turn, was]]
 				: [];
 		});
+		// One from another device can come together with the words it was asked for with.
+		const last = this.turns.at(-1);
+		if (
+			known &&
+			last?.kind === "plan" &&
+			last.state === "open" &&
+			!before.some(({ id }) => id === last.id)
+		)
+			turned.push([last, { ...last, state: "thinking" }]);
 		for (const [{ id }] of turned) {
 			// The next press on it is another act.
 			for (const act of ["build", "stop"]) this.#lost.delete(`${id} ${act}`);
@@ -276,54 +269,60 @@ export class Talk {
 	// ── His words ──
 
 	get text(): string {
-		return this.#kept.text ?? "";
+		return this.#words.text;
 	}
 	/** Words were sent and nobody knows whether they arrived. */
 	get doubt(): boolean {
-		return this.#kept.doubt !== undefined && !this.sending;
+		return this.#words.doubts.length > 0 && !this.sending;
 	}
 	/** Words of his stand here that nobody has taken. */
 	get held(): string | undefined {
-		return this.text.trim() ? this.#name : undefined;
+		return this.#words.held;
 	}
+	/** It holds what he sees and types, also when another page has other words by now. */
 	write(text: string): void {
-		this.follow();
 		this.said = undefined;
-		const { doubt } = this.#kept;
-		this.#keep({
-			...(text && { text }),
-			// Without words there is nothing to send again.
-			...(doubt && (text.trim() || this.sending) && { doubt }),
-		});
+		this.#words.write(text, this.sending);
 	}
 	/** While a word is being composed nothing that arrives touches the box. */
 	compose(on: boolean): void {
-		this.#composing = on;
-		if (on || !(this.#taken.length || this.#joining)) return;
-		const left = this.#taken.splice(0).reduce(beyond, this.text);
-		const text = joined(left, this.#joining);
-		this.#joining = "";
-		this.#keep({ ...this.#kept, text });
+		this.#words.compose(on);
 	}
-	/** Another page of this login sent these words, or let them go: a copy nobody touched here goes too. */
-	follow(): void {
-		if (!this.held || !this.host.device.gone(this.#name)) return;
-		if (this.#own) this.host.device.put(this.#name, this.#kept);
-		if (this.#own || this.sending) return;
-		this.#kept = {};
+	/**
+	 * Another page of this login wrote on, or let words go: a copy nobody touched here follows, and what
+	 * he typed here himself is kept on the device again. What was sent there goes here too. True when
+	 * he has something to see.
+	 */
+	follow(): boolean {
+		const { held } = this;
+		const followed = this.#words.follow();
+		if (!followed) return false;
+		if (followed === "sent" && held && !this.sending)
+			this.said = sentElsewhere();
 		this.#emit();
+		return true;
+	}
+	/** Whether the box is not what he pressed at any more: then he is shown what it is, and nothing goes out. */
+	#isOther(): boolean {
+		const { held } = this;
+		if (!this.follow()) return false;
+		if (held) this.said ??= changedElsewhere();
+		return true;
 	}
 	/** Throws his words away. */
 	clear(): void {
-		if (!this.sending) this.#keep({});
+		if (!this.sending) this.#words.clear();
 	}
 
 	/** Sends what is in the box, which keeps it until the server has taken it. */
 	async send(): Promise<void> {
-		this.follow();
-		if (this.sending || !this.text.trim()) return;
-		this.sending = true;
+		if (this.sending) return;
 		this.said = undefined;
+		if (this.#isOther() || !this.text.trim()) {
+			this.#emit();
+			return;
+		}
+		this.sending = true;
 		this.host.began();
 		this.#emit();
 		const body = await this.#toSend();
@@ -337,21 +336,27 @@ export class Talk {
 	/** The request that goes out, kept before it does; none when it must not, and `said` tells why. */
 	async #toSend(): Promise<TalkAsk | undefined> {
 		const space = this.space ?? undefined;
-		const { doubt } = this.#kept;
-		if (doubt?.body.text === this.text.trim() && doubt.body.space === space)
-			return doubt.body;
+		const text = this.text.trim();
+		const before = this.#words.outAs(text);
+		if (before) return before;
 		// The last row here says later whether it arrived; and before other words go out, the rows say
 		// whether the first ones did.
-		if (doubt || this.state !== "ready") {
+		if (this.#words.doubts.length || this.state !== "ready") {
 			await this.load();
 			if (this.host.ended.aborted) return undefined;
 			if (!this.#reached) {
 				this.said = unheard();
 				return undefined;
 			}
+			// Meanwhile it can have gone out from another page, or turn out to have arrived.
+			if (this.#isOther()) return undefined;
+			const out = this.#words.outAs(text);
+			if (out) return out;
+			if (beyond(this.text, text) === this.text) {
+				if (this.text.trim()) this.said = arrivedInPart();
+				return undefined;
+			}
 		}
-		const { doubt: _settled, ...kept } = this.#kept;
-		const text = this.text.trim();
 		const no =
 			[...text].length > LIMITS.talk
 				? "too_long"
@@ -360,20 +365,19 @@ export class Talk {
 					: undefined;
 		if (no) this.said = askRefused(no);
 		if (no === "busy") void this.load();
-		if (no || !text) {
-			this.#keep(kept);
+		if (no) {
+			this.#words.out();
 			return undefined;
 		}
+		const shown = this.turns.findLast(isPlan);
+		const last = shown ? { plan: shown.id, ...seenOf(shown) } : this.#last;
 		const body: TalkAsk = {
 			requestId: newId(),
 			...(space !== undefined && { space }),
 			text,
+			...(last && { saw: last }),
 		};
-		// A page that closes before the answer does not know it either.
-		this.#keep({
-			...kept,
-			doubt: { body, after: this.turns.at(-1)?.id ?? null },
-		});
+		this.#words.out(body, this.turns.at(-1)?.id ?? null);
 		return body;
 	}
 	#asked(body: TalkAsk, outcome: Answer<TalkAsked>): void {
@@ -384,71 +388,46 @@ export class Talk {
 			return;
 		}
 		if (outcome.is === "refused") {
-			const { doubt: _doubt, ...kept } = this.#kept;
-			this.#keep(kept);
+			this.#words.refused(body);
 			this.said = askRefused(outcome.code);
 			this.#emit();
 			void this.load();
 			return;
 		}
-		this.#sent(body);
+		this.#words.sent(body);
 		this.acted += 1;
 		const { me, turn } = outcome.answer;
 		this.#put([me, turn]);
 		void this.load();
 	}
 	/** The rows show whether words in doubt arrived. */
-	#settleDoubt(): void {
-		const { doubt } = this.#kept;
-		if (!doubt) return;
-		const at = this.turns.findIndex(({ id }) => id === doubt.after);
-		const { text } = doubt.body;
-		if (
-			this.turns
+	#settleDoubts(): void {
+		for (const { body, after } of this.#words.doubts) {
+			const at = this.turns.findIndex(({ id }) => id === after);
+			const arrived = this.turns
 				.slice(at + 1)
-				.some((turn) => turn.kind === "me" && turn.text === text)
-		) {
+				.some((turn) => turn.kind === "me" && turn.text === body.text);
+			if (!arrived) continue;
 			this.said = undefined;
-			this.#sent(doubt.body);
+			this.#words.sent(body);
 		}
-	}
-	/** The server has these words: they leave the box, and what he typed on after them stays. */
-	#sent({ requestId, text }: TalkAsk): void {
-		const { doubt, ...kept } = this.#kept;
-		if (doubt?.body.requestId !== requestId) return;
-		if (this.#composing) this.#taken.push(text);
-		else kept.text = beyond(this.text, text);
-		this.#keep(kept);
 	}
 	/** Goes on as the talk of this Space, with the words of either. */
 	moveTo(space: string, other?: Talk): void {
-		const { device } = this.host;
-		device.put(this.#name, undefined);
 		this.space = space;
-		const there = other?.text ?? this.#read().text ?? "";
-		if (this.#composing) this.#joining = there;
-		this.#keep({
-			...this.#kept,
-			text: this.#composing ? this.text : joined(this.text, there),
-		});
-	}
-	#keep(kept: Kept): void {
-		const had = this.held;
-		this.#kept = kept;
-		this.#own = this.held !== undefined;
-		// With nothing before and after, what another page has kept under this name is not this one's to drop.
-		if (had || this.held)
-			this.host.device.put(this.#name, this.held ? kept : undefined);
-		this.#emit();
+		this.#words.moveTo(space, other ? other.#words : undefined);
 	}
 
 	// ── His presses ──
 
 	/** Builds a plan, or stops it. Pressed again after no answer came, it is the same press. */
 	async press(plan: string, act: Act): Promise<void> {
-		if (this.pressing) return;
+		const planNow = () =>
+			this.turns.filter(isPlan).find(({ id }) => id === plan);
+		const seen = planNow();
+		if (this.pressing || !seen) return;
 		const key = `${plan} ${act}`;
-		const body = this.#lost.get(key) ?? { requestId: newId() };
+		const body = this.#lost.get(key) ?? { requestId: newId(), ...seenOf(seen) };
 		this.pressing = { plan, act };
 		this.note = undefined;
 		this.host.began();
@@ -458,6 +437,9 @@ export class Talk {
 			`spaces/plans/${plan}/${act}`,
 			body,
 		);
+		// It is not what he saw: he is shown what it is before he can press again.
+		if (outcome.is === "refused" && outcome.code === "changed")
+			await this.load();
 		this.pressing = undefined;
 		if (this.host.ended.aborted) return;
 		if (outcome.is === "done") {
@@ -472,7 +454,9 @@ export class Talk {
 				text:
 					outcome.is === "lost"
 						? unheard(outcome)
-						: pressRefused(act, outcome.code),
+						: act === "stop" && atSwap(planNow())
+							? tooLate()
+							: pressRefused(outcome.code),
 			};
 			this.#emit();
 		}

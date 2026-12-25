@@ -12,6 +12,18 @@ export const fill = (
 		Object.hasOwn(values, key) ? `${values[key]}` : place,
 	);
 
+/** The most names in one sentence. */
+const AT_ONCE = 5;
+
+/** The first names, and how many more there are. */
+export function shortly(names: readonly string[], say: Say): string {
+	const more = names.length - AT_ONCE;
+	const first = listed(names.slice(0, AT_ONCE), say);
+	return more > 0
+		? fill(say("{names} and {count} more"), { names: first, count: more })
+		: first;
+}
+
 /** Names one after another; empty for none. */
 export const listed = (names: readonly string[], say: Say): string =>
 	names.reduce(

@@ -176,6 +176,7 @@ function Panel({ book, talk, wide, shown, leaving, onGone }: PanelProps) {
 	);
 	const props = {
 		className: "space-helper",
+		onKeyDownCapture: heldKey,
 		"aria-label": t("Helper"),
 		"data-leaving": leaving || undefined,
 		inert: leaving,
@@ -216,6 +217,16 @@ const mine = (event: KeyboardEvent<HTMLElement>) =>
 	!event.defaultPrevented &&
 	!composingKey(event.nativeEvent) &&
 	!(event.target as Element).closest("dialog");
+
+/** A key that is held down presses once. The next button would come under it before he saw what it is. */
+const heldKey = (event: KeyboardEvent<HTMLElement>) => {
+	if (
+		event.repeat &&
+		(event.key === "Enter" || event.key === " ") &&
+		(event.target as Element).closest("button, summary")
+	)
+		event.preventDefault();
+};
 
 /** He is in a field of the page. */
 const writing = () =>

@@ -1,11 +1,12 @@
 import type { SQL } from "bun";
 import type { Completions } from "pi-roundtable";
+import { alike, inkOf } from "../space/builder/look.ts";
 import type { Planned } from "../space/builder/plan.ts";
 import { type Base, type Thought, think } from "../space/builder/think.ts";
 import type { World } from "../space/builder/world.ts";
-import { healthHost } from "../space/example/health.ts";
+import { health, healthHost } from "../space/example/health.ts";
 import { readingHost } from "../space/fixtures/defs/every-part.ts";
-import type { SpaceDef } from "../space/types.ts";
+import type { El, Id, Page, Press, SpaceDef } from "../space/types.ts";
 
 /** What the example Spaces name, and one more of each for a change to name instead. */
 export const world: World = {
@@ -108,9 +109,75 @@ export async function planOf(answer: object, base?: Base): Promise<Planned> {
 	return made.plan;
 }
 
-/** The picture without telling ink from pale: only what is truly drawn. */
-export const drawnOnly = (svg: string): string =>
-	svg.replaceAll('<g class="old">', "").replaceAll("</g>", "");
-/** Everything a person sees of a plan before the press, save the model's own sentence. */
-export const toldBy = ({ drops, also, drawing }: Planned): string =>
-	JSON.stringify([drops, also, drawnOnly(drawing.svg)]);
+/** Everything a person sees of a plan before the press, save the model's own sentence: words, and ink. */
+export const toldBy = ({ drops, also, drawing }: Planned) => ({
+	words: JSON.stringify([drops, also]),
+	ink: inkOf(drawing.svg),
+});
+export const sameTold = (
+	one: ReturnType<typeof toldBy>,
+	other: ReturnType<typeof toldBy>,
+): boolean => one.words === other.words && alike(one.ink, other.ink);
+
+// ── Changes to a live Space, by hand ──
+
+export type Change = (def: SpaceDef) => void;
+export const changed = (def: SpaceDef, ...changes: Change[]): SpaceDef => {
+	const next = structuredClone(def);
+	for (const change of changes) change(next);
+	return next;
+};
+export const pageOf = (def: SpaceDef, id: Id): Page => {
+	const page = def.pages.find((page) => page.id === id);
+	if (!page) throw new Error(`no page ${id}`);
+	return page;
+};
+export const elOf = (def: SpaceDef, id: Id): El => {
+	const el = def.pages.flatMap(({ els }) => els[id] ?? [])[0];
+	if (!el) throw new Error(`no element ${id}`);
+	return el;
+};
+export const text = (words: string): El => ({
+	type: "Text",
+	props: { text: words },
+});
+/** The one thing he asked for. */
+export const hello =
+	(page: Id, first = false): Change =>
+	(def) => {
+		const { main, els } = pageOf(def, page);
+		els.hello = text("Sit down first.");
+		if (first) main.unshift("hello");
+		else main.push("hello");
+	};
+export const take =
+	(page: Id, ...ids: Id[]): Change =>
+	(def) => {
+		const on = pageOf(def, page);
+		for (const id of ids) delete on.els[id];
+		on.main = on.main.filter((id) => !ids.includes(id));
+		on.side = on.side.filter((id) => !ids.includes(id));
+	};
+export const press =
+	(id: Id, press: Press): Change =>
+	(def) => {
+		elOf(def, id).on = { press };
+	};
+
+/** The plan that comes of these changes to a live Space. */
+export const plan = (
+	live: SpaceDef,
+	show: Id,
+	changes: Change[],
+	more: { name?: string; cloth?: string } = {},
+) =>
+	planOf(
+		wholeAnswer(changed(live, ...changes), show, { base: live, ...more }),
+		baseOf(live),
+	);
+export const hereOf = async (...asked: Parameters<typeof plan>) =>
+	(await plan(...asked)).also.here;
+export const named = (id: Id, def = health) => {
+	const { title, label } = elOf(def, id).props;
+	return `“${title ?? label}”`;
+};
