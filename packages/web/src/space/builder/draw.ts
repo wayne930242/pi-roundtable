@@ -66,6 +66,7 @@ export function draw({
 		page,
 		state,
 		schedule: scheduleIn(world, say),
+		first: !base,
 		say,
 		...(custom && { outlines: custom }),
 		// Of a page that is live, what is not new is pale, also when that is all of it.

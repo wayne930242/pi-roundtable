@@ -52,7 +52,10 @@ export function chart(
 			? pair.map(({ id }) => rows.map(({ vals }) => Number(vals[id])))
 			: [rows.map(({ value }) => Number(value))];
 	const shown = series.map((one, index) =>
-		mostlyUnder(usualRange(one.filter(Number.isFinite)), props.limit?.[index]),
+		crossing(
+			usualRange(one.filter(Number.isFinite)),
+			props.limit?.[index] ?? props.goal,
+		),
 	);
 	const marks = [
 		...(props.goal === undefined ? [] : [props.goal]),
@@ -96,12 +99,17 @@ export function chart(
 		.join("");
 	return { svg, h: head.h + choice.h + H + 6 };
 }
-/** Moves samples so that one of them is over the limit: that is what the line is for, and no finding. */
-function mostlyUnder(values: number[], limit: number | undefined): number[] {
-	const second = values.toSorted((a, b) => b - a)[1];
-	return limit === undefined || second === undefined
-		? values
-		: values.map((value) => value + limit - second);
+/** Keep the table's samples if they already cross the line. A short selection or
+ * a flat series can miss it: give one peak enough clearance to see the crossing. */
+function crossing(values: number[], mark: number | undefined): number[] {
+	if (mark === undefined || !values.length) return values;
+	const peak = Math.max(...values);
+	if (peak > mark && Math.min(...values) <= mark) return values;
+	const rise = Math.max(1, Math.abs(mark) * 0.1);
+	const at = values.indexOf(peak);
+	return values.map((value, i) =>
+		i === at ? mark + rise : Math.min(value, mark),
+	);
 }
 /** Clamp extreme test samples without dropping their days from the drawing. */
 function usualRange(values: number[]): number[] {
