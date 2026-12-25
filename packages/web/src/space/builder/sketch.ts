@@ -2,6 +2,7 @@ import type { El, Id, Page, SpaceDef, SpaceState } from "../types.ts";
 import { MOST_NAMES, paragraph } from "./draw-kit.ts";
 import { DRAW, type Drawn, type Pen, titleOf } from "./draw-parts.ts";
 import { idsIn, isFolded, isSeen, seenOn } from "./draw-seen.ts";
+import type { Brief } from "./reply.ts";
 import { fill, listed, type Say } from "./say.ts";
 import { text } from "./svg.ts";
 
@@ -21,6 +22,8 @@ export interface Sketched {
 	/** The title of a schedule. */
 	schedule(id: string): string;
 	say: Say;
+	/** What the custom parts will roughly look like, by their ids. */
+	outlines?: Readonly<Record<Id, Brief>>;
 	/** The elements in ink, and the rest pale; without it all are. */
 	inked?: ReadonlySet<Id>;
 }
@@ -46,6 +49,7 @@ export function sketch({
 	state,
 	schedule,
 	say,
+	outlines = {},
 	inked,
 }: Sketched): Sketch {
 	const at = new Map<Id, { y: number; h: number }>();
@@ -76,6 +80,10 @@ export function sketch({
 			at.set(id, { y, h: drawn.h });
 			// What holds others is as old or new as they are, save its own heading.
 			return el.children && !isFolded(el) ? drawn : pen.aged([id], drawn);
+		},
+		outline: (el) => {
+			const id = ids.get(el) ?? "";
+			return (Object.hasOwn(outlines, id) && outlines[id]?.outline) || [];
 		},
 		here: (ids) =>
 			ids.filter((id) => {

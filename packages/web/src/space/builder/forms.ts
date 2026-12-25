@@ -37,6 +37,40 @@ export function formTexts(
 	];
 }
 
+/** What a custom part is given to read, or what more and less than it was: its drawing tells none of it. */
+export function readTexts(
+	part: string,
+	now: Part,
+	was: Part | undefined,
+	names: { now(query: Id): string; was(query: Id): string },
+	say: Say,
+): string[] {
+	const [reads, before] = [readBy(now), was ? readBy(was) : []];
+	const told = (words: string, queries: readonly string[]) =>
+		queries.length
+			? [
+					fill(words, {
+						form: part,
+						queries: Names.quoted([...new Set(queries)], say),
+					}),
+				]
+			: [];
+	return [
+		...told(
+			was
+				? say("“{form}” reads this too: {queries}")
+				: say("“{form}” reads: {queries}"),
+			reads.filter((id) => !before.includes(id)).map(names.now),
+		),
+		...told(
+			say("“{form}” does not read any more: {queries}"),
+			before.filter((id) => !reads.includes(id)).map(names.was),
+		),
+	];
+}
+const readBy = ({ el: { type, props } }: Part): Id[] =>
+	type === "Custom" ? (props.reads as Id[]) : [];
+
 /** The kinds that a part makes or changes records of. */
 function writtenBy({ el: { type, props }, def: { queries } }: Part): Id[] {
 	const { kinds, adds, changes, add, query } = props as {

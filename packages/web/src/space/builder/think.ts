@@ -7,7 +7,7 @@ import { placed } from "../parts.ts";
 import { readKinds } from "../rules/kinds.ts";
 import { Reader } from "../rules/reader.ts";
 import { sampleState } from "../sample.ts";
-import type { SpaceDef } from "../types.ts";
+import type { Id, SpaceDef } from "../types.ts";
 import { askModel, type ModelHost } from "./ask-model.ts";
 import { asLive, changesOf } from "./changes.ts";
 import { draw } from "./draw.ts";
@@ -20,6 +20,7 @@ import { PlanError, type Planned } from "./plan.ts";
 import { type Asked, messageOf, type Retry } from "./prompt.ts";
 import { type Plan, readReply } from "./reply.ts";
 import { drawnIn, saidBefore, type Talk, wordsBefore } from "./turns.ts";
+import { customIn, untried } from "./untried.ts";
 import type { World } from "./world.ts";
 
 /** The cover of a new Space whose plan names none. */
@@ -194,6 +195,7 @@ function planned(
 		def,
 		show,
 		notes,
+		custom,
 		...(base && { base: base.def, renamed: name !== base.name }),
 		world,
 		state,
@@ -210,6 +212,7 @@ function planned(
 		show,
 		fresh,
 		drawing,
+		...sketchedIn(def, show, base?.def),
 		mark: crypto.randomUUID(),
 		drops,
 		...(Object.keys(custom).length && { custom }),
@@ -229,4 +232,15 @@ function planned(
 		entry: !!page && placed(page).some(({ type }) => type === "Entry"),
 		from: base?.from ?? null,
 	};
+}
+
+/** Which custom parts he has to know of before he presses; nothing for a plan without one. */
+function sketchedIn(
+	def: SpaceDef,
+	show: Id,
+	live: SpaceDef | undefined,
+): Pick<Planned, "sketched"> {
+	const drawn = customIn(def).some(({ page }) => page === show);
+	const parts = untried(def, live).map(({ props }) => props.title);
+	return drawn || parts.length ? { sketched: { drawn, parts } } : {};
 }

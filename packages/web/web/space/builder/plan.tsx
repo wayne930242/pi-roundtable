@@ -9,6 +9,7 @@ import type { Talk } from "./talk.ts";
 import {
 	alsoTexts,
 	dropsText,
+	elsewhereText,
 	faultText,
 	seenText,
 	stepText,
@@ -29,7 +30,7 @@ interface PlanProps {
 /** One request and what comes of it: the drawing, his yes, the steps, and how it ended. */
 export function PlanView({ book, talk, turn, onWords, onPress }: PlanProps) {
 	const { state, will, drawing, why, live } = turn;
-	const more = useId();
+	const [more, only] = [useId(), useId()];
 	const press = (act: "build" | "stop") => {
 		onPress();
 		void talk.press(turn.id, act);
@@ -37,6 +38,8 @@ export function PlanView({ book, talk, turn, onWords, onPress }: PlanProps) {
 	const busy = talk.pressing?.plan === turn.id;
 	const buildable = turn.may === "build" && !talk.working;
 	const folded = buildable && drawing ? foldedOf(turn.also.here) : 0;
+	const parts = (buildable && turn.custom?.parts) || [];
+	const about = [folded && more, parts.length && only].filter(Boolean);
 	const note = talk.note?.plan === turn.id ? talk.note.text : "";
 	const build = (label: string, main = true) =>
 		buildable ? (
@@ -45,22 +48,31 @@ export function PlanView({ book, talk, turn, onWords, onPress }: PlanProps) {
 				className={main ? undefined : "secondary"}
 				disabled={busy}
 				aria-busy={busy || undefined}
-				aria-describedby={folded ? more : undefined}
+				aria-describedby={about.join(" ") || undefined}
 				onClick={() => press("build")}
 			>
 				{label}
 			</button>
 		) : null;
 	// Not all that is told is in view, and he knows it before he presses.
-	const above = folded ? (
-		<p id={more} className="space-more">
-			{plural(
-				folded,
-				"{count} more change is told above",
-				"{count} more changes are told above",
-			)}
-		</p>
-	) : null;
+	const above = (
+		<>
+			{folded ? (
+				<p id={more} className="space-more">
+					{plural(
+						folded,
+						"{count} more change is told above",
+						"{count} more changes are told above",
+					)}
+				</p>
+			) : null}
+			{parts.length ? (
+				<p id={only} className="space-more">
+					{elsewhereText(parts)}
+				</p>
+			) : null}
+		</>
+	);
 	const otherwise = (label: string) => (
 		<button type="button" className="secondary" onClick={onWords}>
 			{label}
@@ -116,6 +128,11 @@ export function PlanView({ book, talk, turn, onWords, onPress }: PlanProps) {
 				</p>
 			) : null}
 			{drawing ? <Drawing drawing={drawing} here={turn.also.here} /> : null}
+			{drawing && turn.custom?.drawn ? (
+				<p className="space-small">
+					{t("The dashed part is only a rough sketch.")}
+				</p>
+			) : null}
 			{state === "open" ? (
 				<Yes>
 					{above}

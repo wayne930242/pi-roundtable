@@ -199,6 +199,13 @@ export const alsoTexts = ({ also }: PlanTurn): string[] => [
 		: []),
 ];
 
+/** What does not show everywhere, before he presses for it. */
+export const elsewhereText = (parts: readonly string[]): string =>
+	t(
+		"{parts}: not shown on an iPhone. There it says to open it in Chrome on a computer.",
+		{ parts: shortly(parts) },
+	);
+
 /** The drawing in words, for who does not see it. */
 export const drawingText = ({
 	space,

@@ -76,6 +76,9 @@ export const ZH_TW_HELPER: Readonly<Record<string, string>> = {
 	"{names} will see this page too": "{names}也看得到這一頁",
 	"{names} will see this page too, and can record here":
 		"{names}也看得到這一頁，也能在這裡記",
+	"The dashed part is only a rough sketch.": "虛線那一塊只畫大概。",
+	"{parts}: not shown on an iPhone. There it says to open it in Chrome on a computer.":
+		"{parts}：在 iPhone 上不會顯示，那裡會請你用電腦版 Chrome 開。",
 	"Build it like this": "照這樣做",
 	"Change something": "想改一下",
 	"This drawing has been changed. See the one below.":
