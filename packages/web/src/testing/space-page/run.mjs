@@ -166,8 +166,16 @@ const saw = {};
 		one.part('document.querySelector("#chosen")?.textContent'),
 	);
 	const before = await one.rows();
+	await one.page(`(() => { const L = globalThis.L = []; const now = () => Math.round(performance.now()); const root = document.querySelector(".space-scroll");
+		const box = document.querySelector(".space-custom");
+		L.push([now(), "start", root.hasAttribute("data-aim"), box.style.height]);
+		new MutationObserver((all) => { for (const one of all) L.push([now(), one.attributeName, root.hasAttribute("data-aim"), box.style.height]); }).observe(root, { attributes: true, subtree: true, attributeFilter: ["data-aim", "style"] });
+		for (const type of ["pointerdown", "mousedown", "click", "focusin"]) window.addEventListener(type, (e) => L.push([now(), type, e.target.tagName + "." + e.target.className, e.detail]), true);
+		new MutationObserver(() => L.push([now(), "toasts", [...document.querySelectorAll(".toast")].map((x) => x.innerText).join("|")])).observe(document.querySelector(".toaster") ?? document.body, { childList: true, subtree: true }); })()`);
+	await one.part(`(() => { const L = globalThis.L = []; for (const type of ["pointerdown", "pointerup", "click"]) window.addEventListener(type, (e) => L.push([Math.round(performance.now()), type, e.target.id]), true); })()`);
 	await one.press("#add");
-	const notice = await one.until("the notice", one.notice);
+	const notice = await one.until("the notice", one.notice).catch(async (error) => { throw new Error("TRACE page " + await one.page("JSON.stringify(L)") + " part " + await one.part("JSON.stringify(L)") + " " + String(error).slice(0, 60)); });
+	console.error("TRACE-OK " + await one.page("JSON.stringify(L)") + " part " + await one.part("JSON.stringify(L)"));
 	await sleep(1_000);
 	const added = await one.rows();
 	await one.until("the new row in the part", async () =>
