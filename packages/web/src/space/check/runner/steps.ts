@@ -61,7 +61,7 @@ export async function runSteps(
 		);
 		if (found) return "";
 		return wanted
-			? `it is not there; the part reads: ${(await part.words()).slice(0, 160)}`
+			? `it is not there; the part reads: ${plain(await part.ask("text")).slice(0, 160)}`
 			: "it is still there";
 	}
 
