@@ -46,6 +46,27 @@ test("kept words outlast the page, count as not saved, and go once the part lets
 	expect((await f.ready()).kept).toBeUndefined();
 });
 
+for (const change of ["reads", "query", "fields"])
+	test(`different ${change} under the same id leaves the words above the page`, async () => {
+		await start();
+		await keep("draft before the change");
+		const next = mapped(change === "reads" ? { reads: [] } : {});
+		if (change === "query") next.queries.places!.limit = 1;
+		if (change === "fields")
+			next.kinds.find((k) => k.id === "place")!.fields[0]!.name = "Other";
+		await reload(next);
+		await f.until(() => f.hosted.length === 2, "part");
+		expect((await f.ready()).kept).toBeUndefined();
+		expect(f.find(".space-left")?.textContent).toContain(
+			"draft before the change",
+		);
+		await keep("another draft");
+		await reload();
+		await f.until(() => f.hosted.length === 3, "old version");
+		expect((await f.ready()).kept).toBe("draft before the change");
+		expect(f.find(".space-left")?.textContent).toContain("another draft");
+	});
+
 test("words of a part that a new version took away stand above the page until he lets them go", async () => {
 	await start();
 	await keep("half a sentence");

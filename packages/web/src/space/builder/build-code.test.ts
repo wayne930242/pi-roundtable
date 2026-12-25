@@ -285,6 +285,79 @@ describeDb("a build with a custom part", () => {
 		],
 		show: "more",
 	};
+	test("logs identify a failed page and part by position only", async () => {
+		const { id } = await pressed();
+		checker.answers.push(failedAt("private words"));
+		(await model.next()).answer(written());
+		(await model.next()).answer(written());
+		await host.settled(id, "live");
+		const line = host.log.find(
+			({ fields }) => fields?.plan === id && fields?.failed,
+		);
+		expect(line?.fields).toMatchObject({ page: 1, parts: [1] });
+		expect(JSON.stringify(line)).not.toMatch(
+			/pots|private words|"part":"plan"/,
+		);
+	});
+
+	test("time alone skips a ready page, not a new part or another failure", async () => {
+		checker.answers.push(
+			failedAt("busy", { check: "slow", page: "more", part: "words" }),
+		);
+		const { id } = await pressed(answerFor(balcony, wordsMore), await seeded());
+		expect((await host.settled(id, "live", "failed")).state).toBe("live");
+		expect(
+			host.log.some(
+				({ fields }) => fields?.plan === id && fields?.skipped === "slow",
+			),
+		).toBe(true);
+		const second = await pressed();
+		checker.answers.push(failedAt("busy", { check: "slow" }));
+		(await model.next()).answer(written());
+		(await model.next()).answer(written());
+		await host.settled(second.id, "live");
+	});
+
+	test("kept steps cannot cover a wider declaration", async () => {
+		const space = await seeded();
+		const tests = balconySteps.slice(0, 5);
+		await host.sql`UPDATE web_space_code SET tests = ${JSON.stringify(tests)}::text::jsonb WHERE team_id = ${team} AND hash = ${hashOfCode(balconyCode)}`;
+		const { id } = await pressed(
+			planned({ title: "More" }, { custom: undefined }),
+			space,
+		);
+		expect((await host.settled(id, "live", "failed")).state).toBe("failed");
+		expect(checker.jobs).toHaveLength(0);
+	});
+
+	test("the checker queue pauses work time but still has a deadline", async () => {
+		const original = checker.run.bind(checker);
+		let owner: string | undefined;
+		checker.run = async (job) => {
+			owner = job.owner;
+			job.onQueue?.(true);
+			await Bun.sleep(550);
+			job.onQueue?.(false);
+			return original(job);
+		};
+		try {
+			const next = async () => {
+				const { id } = await pressed(
+					answerFor(balcony, wordsMore),
+					await seeded(),
+				);
+				return host.settled(id, "live", "failed");
+			};
+			Object.assign(BUILDER, { runMs: 350, wallMs: 2000 });
+			expect((await next()).state).toBe("live");
+			expect(owner).toBeTruthy();
+			Object.assign(BUILDER, { wallMs: 450 });
+			expect((await next()).why).toBe("queue_timeout");
+		} finally {
+			checker.run = original;
+		}
+	});
+
 	test("a page of ready parts is tried too, and a broken check does not hold it up", async () => {
 		const space = await seeded();
 		const answer = answerFor(balcony, wordsMore);

@@ -58,6 +58,43 @@ test("an add is saved once, the page tells what was really saved, and takes it b
 	expect(f.server.writes()[1]?.method).toBe("DELETE");
 });
 
+test("long values expand without losing undo and numbers are not rounded", async () => {
+	await start();
+	const name = "a".repeat(80) + "behind";
+	expect(
+		(await done(f.ask(adding({ ...place, name, far: 12.000000000001 })))).ok,
+	).toBe(true);
+	const notice = () => notices().at(-1);
+	expect(notice()).toContain("12.000000000001");
+	expect(notice()).toContain("6 more");
+	expect(notice()).not.toContain("behind");
+	await f.page.click(f.button("Show all", ".toast"));
+	expect(notice()).toContain(name);
+	expect(notice()).toContain("Undo");
+});
+
+test("invisible text never reaches storage, emoji sequences do", async () => {
+	await start();
+	for (const mark of [
+		"\u0001",
+		"\u202e",
+		"\u200b",
+		"\u2060",
+		"\u200d",
+		"\ufe0f",
+		"\u{e0041}",
+		"\u034f",
+	]) {
+		const answer = await done(f.ask(adding({ ...place, name: `A${mark}B` })));
+		expect(answer.ok).toBe(false);
+		if (!answer.ok) expect(answer.say).toBeTruthy();
+	}
+	expect(f.server.writes()).toHaveLength(0);
+	expect((await done(f.ask(adding({ ...place, name: "👩‍💻 ❤️ 🏳️‍🌈" })))).ok).toBe(
+		true,
+	);
+});
+
 test("the notice comes also when the part is over by then", async () => {
 	await start();
 	let go = () => {};
