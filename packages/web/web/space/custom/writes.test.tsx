@@ -95,6 +95,24 @@ test("invisible text never reaches storage, emoji sequences do", async () => {
 	);
 });
 
+test("joiners between letters in Persian, Hindi and Sinhala stay intact but not alone, at an edge or repeated", async () => {
+	await start();
+	for (const name of [
+		"\u200c",
+		"م\u200c",
+		"\u200dش",
+		"م\u200c\u200cش",
+		"م\u200d\u200cش",
+		"a\u200cb",
+		"م\u200c\nش",
+		"क्\u200d",
+	])
+		expect((await done(f.ask(adding({ ...place, name })))).ok).toBe(false);
+	const name = "می\u200cخواهم क्\u200dष श्\u200cर ශ්\u200dරී ලංකා";
+	expect((await done(f.ask(adding({ ...place, name })))).ok).toBe(true);
+	expect(f.server.writes()[0]?.body).toMatchObject({ vals: { name } });
+});
+
 test("ordinary lines, accents, scripts and emoji survive unchanged", async () => {
 	await start();
 	const name =

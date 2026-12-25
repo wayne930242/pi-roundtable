@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import { spaceOf } from "../parts/extra/parts-fixture.tsx";
 import { uuid } from "../space-fixture.ts";
 import { type CustomPage, custom, customPage } from "./custom-fixture.tsx";
+import { partMoved } from "./held-press.ts";
 
 let f: CustomPage;
 beforeAll(async () => {
@@ -70,6 +71,41 @@ test("three held presses leave one notice and the undo of the saved record", asy
 	}
 	expect(held()).toHaveLength(1);
 	expect(undo()).toBe(true);
+});
+
+test("a part ending after six height requests still holds the next press", async () => {
+	await start();
+	let at = performance.now();
+	const clock = spyOn(performance, "now").mockImplementation(() => at);
+	try {
+		for (let i = 0; i < 6; i++) {
+			await resize(200 + i);
+			at += 510;
+		}
+		await f.end("stuck");
+		await press("pointerdown");
+		await press("click");
+		expect(f.book.space(uuid(1)).page?.id).toBe("one");
+		expect(held()).toHaveLength(1);
+	} finally {
+		clock.mockRestore();
+	}
+});
+test("the window moving for three seconds does not spend the height budget", async () => {
+	await start();
+	const box = document.querySelector(".space-custom")!;
+	let at = performance.now();
+	const clock = spyOn(performance, "now").mockImplementation(() => at);
+	try {
+		for (let i = 0; i < 200; i++) {
+			partMoved(box);
+			at += 16;
+		}
+		await resize(350);
+		expect(f.height()).toContain("350px");
+	} finally {
+		clock.mockRestore();
+	}
 });
 
 test("pauses of 510 ms spend the same three seconds of holds, then freeze for this visit", async () => {

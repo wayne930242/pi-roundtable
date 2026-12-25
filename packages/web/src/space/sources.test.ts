@@ -423,6 +423,8 @@ describeDb("the numbers a host reads elsewhere", () => {
 		await over(1);
 		expect(await copy()).toMatchObject({ failed: true });
 
+		// Simulate a database round trip taking longer than the test's hold.
+		await Bun.sleep(HOLD + 50);
 		// The second one waits for the end of the first, and is under way for the page meanwhile.
 		// Answer the second as soon as it starts: a database round trip can outlast its 40 ms.
 		answer = async () => ({ sleep: [{ day: today(), value: 2 }] });
