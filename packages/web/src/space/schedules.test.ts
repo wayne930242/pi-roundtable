@@ -54,7 +54,13 @@ describeDb("a schedule in a Space", () => {
 		host = await spaceHost();
 		store = host.services.get(SCHEDULES);
 	}, 30_000);
-	afterAll(async () => host?.stop());
+	afterAll(async () => {
+		// A run that was asked for here is done by the next host that starts over this database.
+		if (!host) return;
+		await host.sql`DELETE FROM schedules`;
+		await host.sql`DELETE FROM schedule_runs`;
+		await host.stop();
+	});
 
 	test("its creator pauses and resumes it, and nothing else of it changes", async () => {
 		const id = await scheduled();
