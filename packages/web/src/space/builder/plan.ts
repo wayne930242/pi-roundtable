@@ -173,7 +173,7 @@ export function toldTurn(
 			added: [],
 			kinds: [],
 			...plan?.also,
-			here: [...(first ? [first] : []), ...(plan?.also.here ?? [])],
+			here: [...(first ? [first] : []), ...(plan?.also?.here ?? [])],
 		},
 		seenBy: plan
 			? { people: first && !plan.entry ? [] : [...people], entry: plan.entry }

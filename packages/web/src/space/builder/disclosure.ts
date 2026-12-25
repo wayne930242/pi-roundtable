@@ -124,7 +124,10 @@ export function readings(
 			if (mode === "removed") return a.pick === q.pick;
 			// OnPage already gives the new number of days for a change of days alone.
 			const was =
-				q.days && old === id && def.queries[id] === q && live?.queries[id] === a
+				q.days &&
+				(old === id || !now.some((one) => one.id === old)) &&
+				def.queries[id] === q &&
+				live?.queries[old] === a
 					? { ...a, days: q.days }
 					: a;
 			return covers(was, q) && covers(q, was);
