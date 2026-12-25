@@ -13,6 +13,7 @@ import {
 	balconySteps,
 	POTS,
 } from "../../../scripts/fixture-balcony.ts";
+import { until } from "../../testing/app-fixture.ts";
 import {
 	answerFor,
 	type BuilderHost,
@@ -21,6 +22,7 @@ import {
 } from "../../testing/builder-host.ts";
 import { FakeChecker, failedAt } from "../../testing/fake-checker.ts";
 import { FakeModel } from "../../testing/fake-completions.ts";
+import { personOf, shareWith } from "../../testing/shared-space.ts";
 import { OWNER } from "../../testing/space-host.ts";
 import { seedCode, seedSpace } from "../../testing/space-seed.ts";
 import { hashOfCode } from "../code.ts";
@@ -93,6 +95,63 @@ describeDb("a build with a custom part", () => {
 		const { def, version } = await host.view(space);
 		return { version, part: def.pages[0]?.els.plan as El };
 	};
+
+	test("a plan names only current readers of a custom part and tells when they can add", async () => {
+		const space = await seeded();
+		const guest = await personOf(host, "guest");
+		for (const person of [guest, await personOf(host, "member")])
+			await shareWith(host.sql, { team, space, person });
+		const plan = await host.drawn(
+			"Read the total too",
+			planned({ reads: ["waters", "week"] }),
+			space,
+		);
+		expect(plan.also.here.join(" ")).toContain(balcony.queries.week!.name!);
+		expect(plan.seenBy.people.toSorted()).toEqual(["guest", "member"]);
+		await host.sql`UPDATE principals SET disabled_at=now() WHERE id=${guest}`;
+		try {
+			expect(await host.turn(plan.id)).toMatchObject({
+				seenBy: { people: ["member"], entry: true },
+			});
+		} finally {
+			await host.sql`UPDATE principals SET disabled_at=NULL WHERE id=${guest}`;
+		}
+	});
+
+	test("an archived Space or a login that ends in the checker queue cannot get a new version", async () => {
+		const run = checker.run.bind(checker);
+		for (const why of ["archived", "signed_out"]) {
+			const space = await seeded();
+			checker.run = async (job) => {
+				job.onQueue?.(true);
+				if (why === "archived")
+					await host.sql`UPDATE web_spaces SET archived_at=now() WHERE id=${space}`;
+				else host.gate(true);
+				job.onQueue?.(false);
+				return run(job);
+			};
+			try {
+				const { id } = await pressed(
+					planned({ title: "Another" }, { custom: undefined }),
+					space,
+				);
+				await until(async () => {
+					const [row] =
+						await host.sql`SELECT state FROM web_space_turns WHERE id=${id} AND state IN ('live','failed')`;
+					return row;
+				});
+				host.gate(false);
+				expect(await host.settled(id, "failed", "live")).toMatchObject({
+					state: "failed",
+					why,
+				});
+				expect((await host.view(space)).version).toBe(1);
+			} finally {
+				host.gate(false);
+				checker.run = run;
+			}
+		}
+	});
 
 	test("writes the code, tries it, and puts it up", async () => {
 		const { id, building } = await pressed();

@@ -396,6 +396,42 @@ describe("what would go live beside it", () => {
 		).toEqual([]);
 	});
 
+	test("a new page names a private form once, and another id is not another form", async () => {
+		const extra: Change = (def) => {
+			def.pages.push({
+				id: "private",
+				name: "Private",
+				main: ["private_form"],
+				side: [],
+				els: {
+					private_form: {
+						type: "Entry",
+						props: { title: "For me", kinds: ["kg"] },
+						visible: { $state: "/me/owner", eq: true },
+					},
+				},
+			});
+		};
+		const def = changed(health, extra);
+		const fresh = await planOf(wholeAnswer(def, "today"));
+		const mine = (here: string[]) =>
+			here.filter(
+				(line) => line.includes("Seen by you alone") && line.includes("For me"),
+			);
+		expect(mine(fresh.also.here)).toEqual([
+			"On “Private”: Seen by you alone: “For me”",
+		]);
+		const rename: Change = (next) => {
+			const page = pageOf(next, "private");
+			page.main = ["mine"];
+			page.els.mine = elOf(next, "private_form");
+			delete page.els.private_form;
+		};
+		expect(mine(await hereOf(def, "today", [hello("today"), rename]))).toEqual(
+			[],
+		);
+	});
+
 	test("nobody else is said to add an entry with a form that only he can open", async () => {
 		const only = (visible?: El["visible"]) =>
 			plan(health, "trend", [
