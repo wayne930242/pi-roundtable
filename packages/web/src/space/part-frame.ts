@@ -1,6 +1,6 @@
 import type { SQL } from "bun";
 import { missing } from "../app/task-http.ts";
-import type { SpaceAccess } from "./access.ts";
+import type { SpaceReader } from "./access.ts";
 import type { Definitions } from "./definitions.ts";
 import { type FrameCode, frameDocument } from "./frame/document.ts";
 import { partsOf } from "./parts.ts";
@@ -14,7 +14,7 @@ import { sharedView } from "./shared-view.ts";
 export async function partFrame(
 	sql: SQL,
 	definitions: Definitions,
-	access: SpaceAccess,
+	access: SpaceReader,
 	{ id, hash }: { id: string; hash: string },
 ): Promise<Response> {
 	const space = await access.see(sql, id);

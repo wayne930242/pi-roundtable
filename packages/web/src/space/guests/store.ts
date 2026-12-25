@@ -147,10 +147,13 @@ export async function bindGuest(
 	const who = account(excluded, claims);
 	if (!who) return;
 	const { canonical, sub, proven, address } = who;
-	const [owner] =
-		await tx`SELECT 1 FROM principal_identities i JOIN principal_roles r USING(principal_id)
+	const linkedOwner = async () => {
+		const [owner] =
+			await tx`SELECT 1 FROM principal_identities i JOIN principal_roles r USING(principal_id)
 		WHERE i.provider=${GOOGLE} AND i.subject=${sub} AND r.role='owner'`;
-	if (owner) return;
+		return !!owner;
+	};
+	if (await linkedOwner()) return;
 	await lockList(tx, team);
 	const find = async (
 		lock: boolean,
@@ -170,7 +173,7 @@ export async function bindGuest(
 	const bound = rows.find((row) => row.bound);
 	const waiting = rows.find((row) => !row.bound);
 	const guest = bound ?? waiting;
-	if (!guest) return;
+	if (!guest || (await linkedOwner())) return;
 	if (bound && waiting && bound.owner === waiting.owner) {
 		const grants: Grant[] =
 			await tx`SELECT owner_id AS owner,space_id::text AS space FROM web_space_shares
@@ -190,7 +193,9 @@ export async function bindGuest(
 		WHERE team_id=${team} AND id=${guest.id} AND ended_at IS NULL AND (bound_at IS NOT NULL OR lapses_at>clock_timestamp()) RETURNING 1`;
 	if (!updated) return;
 	const changed: Grant[] =
-		await tx`SELECT owner_id AS owner,space_id::text AS space FROM web_space_shares
+		bound && !waiting && name === guest.name
+			? []
+			: await tx`SELECT owner_id AS owner,space_id::text AS space FROM web_space_shares
 		WHERE team_id=${team} AND person_id=${guest.id}`;
 	return { id: guest.id, name, address, changed };
 }

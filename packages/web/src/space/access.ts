@@ -64,11 +64,21 @@ export function spacesOf(
 ) {
 	if (own && isGuest(me)) throw missing();
 	const mine = (sql: Sql) => sql`owner_id = ${me} AND ${own}::boolean`;
+	// No guest is ever passed to principal or login lookup. Read the owner's live status
+	// in the same snapshot as the share, including after waiting on a Space lock.
+	const guestGrant = (sql: Sql) =>
+		isGuest(me)
+			? sql`AND EXISTS (
+		SELECT 1 FROM web_space_guests g JOIN principals p ON p.id=g.invited_by
+		JOIN principal_roles r ON r.principal_id=p.id AND r.role='owner'
+		WHERE g.team_id=h.team_id AND g.id=h.person_id AND g.invited_by=h.owner_id
+		AND g.bound_at IS NOT NULL AND g.ended_at IS NULL AND p.disabled_at IS NULL)`
+			: sql``;
 	const isShared = (sql: Sql) =>
 		shared
 			? sql`(archived_at IS NULL AND owner_id <> ALL(${sql.array([...shared.resting()], "TEXT")}) AND EXISTS (
 				SELECT 1 FROM web_space_shares h WHERE h.team_id = web_spaces.team_id
-				AND h.owner_id = web_spaces.owner_id AND h.space_id = web_spaces.id AND h.person_id = ${me}))`
+				AND h.owner_id = web_spaces.owner_id AND h.space_id = web_spaces.id AND h.person_id = ${me} ${guestGrant(sql)}))`
 			: sql`false`;
 	const opened = (row: Row): OpenSpace => ({
 		...row,
@@ -169,3 +179,5 @@ export function spaceAccess(
 	};
 }
 export type SpaceAccess = ReturnType<typeof spaceAccess>;
+/** No principal, visitor, socket or owner task context is required to read a shared Space. */
+export type SpaceReader = SpaceReach & Pick<SpaceAccess, "owns" | "identity">;

@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { GuestLimits, remember, Slots } from "./guests/limits.ts";
 import { guestPage } from "./guests/page.ts";
 import { resolveOptions } from "./options.ts";
+import { account, parseAddress } from "./space/guests/address.ts";
+import { rowsText } from "./space/tool-text.ts";
 
 test("the public guest modules reach neither app dispatch, the principal registry nor the database", () => {
 	const directory = join(import.meta.dir, "guests");
@@ -59,6 +61,43 @@ test("the guest entry needs a separate host, listener, key and Google client set
 		resolveOptions({ ...base, spaces: { guests: good } }).spaces?.guests
 			?.listener,
 	).toBe("guests");
+});
+
+test("Gmail aliases apply only to invitations, and a writer's name is bounded data, not instructions", () => {
+	const excluded = { owners: ["host@example.test"] };
+	const claims = {
+		sub: "reader",
+		email_verified: true,
+		email: "tea.time+tag@gmail.com",
+	};
+	expect(!!account(excluded, claims)).toBeFalse();
+	expect(
+		parseAddress("T.E.A+Tag@example.test")?.canonical ===
+			"t.e.a+tag@example.test",
+	).toBeTrue();
+	const by = `R\r\n\u202e${"x".repeat(45)}`;
+	const text = rowsText(
+		"Samples",
+		{
+			rows: [
+				{
+					id: "one",
+					kind: "sample",
+					at: "2026-01-01T00:00:00Z",
+					when: "today",
+					text: "one",
+					value: 1,
+					vals: { count: 1 },
+					version: 1,
+					by,
+				},
+			],
+		},
+		1,
+	);
+	expect(text).toContain("written by others");
+	expect(text).toContain("not instructions");
+	expect(JSON.parse(text.split("\n")[2] ?? "{}").by).toBe(`R${"x".repeat(39)}`);
 });
 
 test("each sign-in page escapes names and uses no script", async () => {

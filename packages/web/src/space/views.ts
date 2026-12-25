@@ -2,7 +2,7 @@ import type { SQL } from "bun";
 import type { OwnerAppOptions } from "../app/app-options.ts";
 import { missing } from "../app/task-http.ts";
 import { errorKind } from "../pocket/error-kind.ts";
-import { type OpenSpace, revFor, type SpaceAccess } from "./access.ts";
+import { type OpenSpace, revFor, type SpaceReader } from "./access.ts";
 import type {
 	SpaceCard,
 	SpaceData,
@@ -11,6 +11,7 @@ import type {
 } from "./api-types.ts";
 import { around } from "./around.ts";
 import { coverOf } from "./cover.ts";
+import { isGuest } from "./guests/store.ts";
 import type { DataAsked } from "./input.ts";
 import { offersDays, sourcesOf } from "./parts.ts";
 import { grantsOf, nameOf, sharedWith } from "./people.ts";
@@ -36,7 +37,7 @@ export class SpaceViews {
 	) {}
 
 	/** His own, and those of others that he may see; refused where there is none for one without any of his own. */
-	async shelf(access: SpaceAccess, archived: boolean): Promise<SpacesView> {
+	async shelf(access: SpaceReader, archived: boolean): Promise<SpacesView> {
 		const { team, me } = access;
 		const found = await readAtOnce(this.host.database, async (tx, ask) => {
 			const [shown, others] = [
@@ -44,9 +45,10 @@ export class SpaceViews {
 				await access.all(tx, !archived),
 			];
 			const shared = await access.shared(tx);
-			if (!access.owns && !shared.length) throw missing();
-			const seen: { space: string; person: string }[] =
-				await tx`SELECT space_id::text AS space, person_id AS person FROM web_space_shares
+			if (!access.owns && !shared.length && !isGuest(me)) throw missing();
+			const seen: { space: string; person: string }[] = !access.owns
+				? []
+				: await tx`SELECT space_id::text AS space, person_id AS person FROM web_space_shares
 				WHERE team_id = ${team} AND owner_id = ${me}
 				AND (person_id LIKE 'guest:%' OR EXISTS (SELECT 1 FROM principals p WHERE p.id=person_id AND p.disabled_at IS NULL))
 				ORDER BY since, person_id`;
@@ -81,7 +83,10 @@ export class SpaceViews {
 		const theirs = shared.map(
 			async (space): Promise<SpaceCard> => ({
 				...cardOf(space),
-				by: await nameOf(this.host, space.owner),
+				by:
+					isGuest(me) && this.options.guests
+						? this.options.guests.ownerName
+						: await nameOf(this.host, space.owner),
 			}),
 		);
 		return {
@@ -94,7 +99,7 @@ export class SpaceViews {
 
 	async #cover(
 		ask: Ask,
-		access: SpaceAccess,
+		access: SpaceReader,
 		space: OpenSpace,
 	): Promise<SpaceCard["cover"]> {
 		try {
@@ -115,7 +120,7 @@ export class SpaceViews {
 	/** `seen`: its owner looks at it as someone it is shared with. */
 	async #find(
 		sql: SQL,
-		access: SpaceAccess,
+		access: SpaceReader,
 		id: string,
 		seen: boolean,
 	): Promise<OpenSpace> {
@@ -124,9 +129,9 @@ export class SpaceViews {
 	}
 
 	async view(
-		access: SpaceAccess,
+		access: SpaceReader,
 		id: string,
-		{ book }: Pressing,
+		pressing: Pressing | undefined,
 		seen = false,
 	): Promise<SpaceView> {
 		const { definitions, schedules, runs } = this.desk;
@@ -142,10 +147,19 @@ export class SpaceViews {
 		const { cover: _, ...told } = head;
 		if (space.right === "shared") {
 			const { def } = sharedView(live.def);
-			const named = await around(this.host, schedules, space.owner, def);
+			const named = await around(
+				this.host,
+				schedules,
+				space.owner,
+				def,
+				isGuest(access.me),
+			);
 			return {
 				...told,
-				by: await nameOf(this.host, space.owner),
+				by:
+					(seen || isGuest(access.me)) && this.options.guests
+						? this.options.guests.ownerName
+						: await nameOf(this.host, space.owner),
 				def,
 				knights: named.knights,
 				schedules: Object.fromEntries(
@@ -156,6 +170,8 @@ export class SpaceViews {
 				),
 			};
 		}
+		if (!pressing) throw missing();
+		const { book } = pressing;
 		const whose = { team: access.team, owner: space.owner };
 		const people = await sharedWith(
 			this.host,
@@ -179,7 +195,7 @@ export class SpaceViews {
 	}
 
 	async data(
-		access: SpaceAccess,
+		access: SpaceReader,
 		id: string,
 		asked: DataAsked,
 		seen = false,
@@ -225,7 +241,7 @@ export class SpaceViews {
 			: data;
 	}
 
-	#reading(access: SpaceAccess, { id, owner }: OpenSpace): Reading {
+	#reading(access: SpaceReader, { id, owner }: OpenSpace): Reading {
 		return {
 			...this.telling,
 			team: access.team,
