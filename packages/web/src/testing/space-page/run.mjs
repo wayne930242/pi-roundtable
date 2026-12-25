@@ -57,6 +57,8 @@ const browser = await launch({
 const { product } = await browser.send("Browser.getVersion");
 
 /** A Space as this person has it open, in the page itself. */
+const middle = (selector) =>
+	`(() => { const box = ${selector}?.getBoundingClientRect(); return box && [box.x + box.width / 2, box.y + box.height / 2, box.width]; })()`;
 async function open(actor, space) {
 	contexts = [];
 	await browser.send("Storage.setCookies", {
@@ -118,6 +120,7 @@ async function open(actor, space) {
 	}
 	return {
 		page: inPage,
+		session: page.sessionId,
 		part: inPart,
 		until,
 		/** Presses a button in the part, by a pointer on the page. */
@@ -166,16 +169,34 @@ const saw = {};
 		one.part('document.querySelector("#chosen")?.textContent'),
 	);
 	const before = await one.rows();
-	await one.page(`(() => { const L = globalThis.L = []; const now = () => Math.round(performance.now()); const root = document.querySelector(".space-scroll");
-		const box = document.querySelector(".space-custom");
-		L.push([now(), "start", root.hasAttribute("data-aim"), box.style.height]);
-		new MutationObserver((all) => { for (const one of all) L.push([now(), one.attributeName, root.hasAttribute("data-aim"), box.style.height]); }).observe(root, { attributes: true, subtree: true, attributeFilter: ["data-aim", "style"] });
-		for (const type of ["pointerdown", "mousedown", "click", "focusin"]) window.addEventListener(type, (e) => L.push([now(), type, e.target.tagName + "." + e.target.className, e.detail]), true);
-		new MutationObserver(() => L.push([now(), "toasts", [...document.querySelectorAll(".toast")].map((x) => x.innerText).join("|")])).observe(document.querySelector(".toaster") ?? document.body, { childList: true, subtree: true }); })()`);
-	await one.part(`(() => { const L = globalThis.L = []; for (const type of ["pointerdown", "pointerup", "click"]) window.addEventListener(type, (e) => L.push([Math.round(performance.now()), type, e.target.id]), true); })()`);
+	await sleep(2_500);
+	await one.page('document.querySelector("iframe").scrollIntoView({ block: "center" })');
+	await sleep(1_000);
+	const out = [];
+	const raw = (type, x, y) => browser.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, one.session);
+	await one.page(`(() => { globalThis.L = []; globalThis.N = []; new MutationObserver((all) => { for (const { addedNodes } of all) for (const x of addedNodes) if (x.matches?.(".toast")) N.push(x.innerText.slice(0, 30)); }).observe(document.body, { childList: true, subtree: true }); for (const type of ["pointerdown", "pointerup", "click"]) window.addEventListener(type, (e) => L.push([type, e.target.tagName]), true); })()`);
+	for (const [name, afterStart, long] of [["across", 440, 120], ["at once", "gone", 2], ["within", 200, 80], ["after", 900, 80]])
+		for (let n = 0; n < 3; n++) {
+			const had = (await one.rows()).length;
+			await one.page("L.length = 0; N.length = 0; 0");
+			const [left, top] = await one.page('(() => { const box = document.querySelector("iframe").getBoundingClientRect(); return [box.x, box.y]; })()');
+			const [x, y] = await one.part(middle('document.querySelector("#add")'));
+			await raw("mouseMoved", left + x, top + y);
+			await one.page(`new Promise((done) => { const box = document.querySelector(".space-custom"), root = document.querySelector(".space-scroll"); box.style.marginTop = ${n % 2 ? '"0px"' : '"3px"'}; const go = () => root.hasAttribute("data-aim") ? done(1) : requestAnimationFrame(go); go(); })`);
+			if (afterStart === "gone") await one.page('new Promise((done) => { const root = document.querySelector(".space-scroll"); const go = () => root.hasAttribute("data-aim") ? setTimeout(go, 1) : done(1); go(); })');
+			else await sleep(afterStart);
+			await raw("mousePressed", left + x, top + y);
+			await sleep(long);
+			await raw("mouseReleased", left + x, top + y);
+			await sleep(350);
+			const toasts = await one.page('N.join("|")');
+			await sleep(1_200);
+			out.push([name, "saved", (await one.rows()).length - had, "page saw", await one.page("JSON.stringify(L)"), "toasts", toasts]);
+			await sleep(300);
+		}
+	throw new Error("TRACE " + out.map((x) => x.join(" ")).join("\nTRACE "));
 	await one.press("#add");
-	const notice = await one.until("the notice", one.notice).catch(async (error) => { throw new Error("TRACE page " + await one.page("JSON.stringify(L)") + " part " + await one.part("JSON.stringify(L)") + " " + String(error).slice(0, 60)); });
-	console.error("TRACE-OK " + await one.page("JSON.stringify(L)") + " part " + await one.part("JSON.stringify(L)"));
+	const notice = await one.until("the notice", one.notice);
 	await sleep(1_000);
 	const added = await one.rows();
 	await one.until("the new row in the part", async () =>

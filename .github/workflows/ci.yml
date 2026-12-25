@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [ffe3b1a856f4bd04ead1e27c7fb6a368fe82aaa3, 7df3e803ec85c99ea2c382d9869fb2f226f5bd49, feat/space-code-quick]
+        ref: [7df3e803ec85c99ea2c382d9869fb2f226f5bd49, feat/space-code-quick]
     services:
       postgres:
         image: postgres:16
@@ -37,16 +37,17 @@ jobs:
       - uses: ./.github/actions/install
         with:
           cache: true
-      - name: page three times
+      - name: page
+        if: matrix.ref == 'feat/space-code-quick'
         working-directory: packages/web
         env:
           SPACE_FRAME_TEST: "1"
         run: |
           bad=0
-          for n in 1 2 3; do bun test src/space/custom-page.docker.test.ts || bad=1; done
+          bun test src/space/custom-page.docker.test.ts || bad=1
           exit $bad
       - name: the build and the check
-        if: matrix.ref == 'feat/space-code-quick'
+        if: matrix.ref != 'feat/space-code-quick'
         working-directory: packages/web
         env:
           SPACE_FRAME_TEST: "1"
