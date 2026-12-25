@@ -12,12 +12,16 @@ export class Findings {
 	readonly all: CheckFailure[] = [];
 	picture: string | undefined;
 	readonly #known = new Set<string>();
-	constructor(private readonly page: Id) {}
+	constructor(
+		private readonly page: Id,
+		private readonly beside: readonly Id[] = [],
+	) {}
 
 	get full(): boolean {
 		return this.all.length >= REPORT.failures;
 	}
 	async add(tab: Tab, { check, said, part, line }: Found): Promise<void> {
+		if (part && this.beside.includes(part)) return;
 		const known = JSON.stringify([check, part, said, line]);
 		if (this.full || this.#known.has(known)) return;
 		this.#known.add(known);

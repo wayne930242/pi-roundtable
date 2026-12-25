@@ -49,6 +49,11 @@ export interface CheckJob {
 	space: CheckSpace;
 	/** The custom parts on the page that are tried, each with its test. */
 	parts: { el: Id; steps: CheckStep[] }[];
+	/**
+	 * Custom parts on the page that are live and stay as they are. The plan has no share in what they
+	 * do: what goes wrong in one is no finding, and cuts nothing of the check short.
+	 */
+	beside: Id[];
 	/** The document of every custom part on the page, by the hash of its code. */
 	frames: Record<string, FrameDocument>;
 	/** What the page itself is served with. */
