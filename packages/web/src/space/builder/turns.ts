@@ -24,13 +24,14 @@ const here = (sql: Db, { team, owner }: Scope) =>
 	sql`team_id = ${team} AND owner_id = ${owner}`;
 const inTalk = (sql: Db, talk: Talk) =>
 	sql`${here(sql, talk)} AND space_id IS NOT DISTINCT FROM ${talk.space}::uuid`;
-/** The definition of a plan is large, and only its build reads it. */
+/** Only a run and a drawing that can still be built need its definition.
+ * A finished check is private to the run that takes it up. */
 const columns = (sql: Db, whole: boolean) =>
 	sql`id::text, space_id::text AS space, at, kind, state, base, step, why,
-		${whole ? sql`body` : sql`body #- '{plan,def}' AS body`},
+		${whole ? sql`body` : sql`CASE WHEN state IN ('open','failed','stopped','building') THEN body - 'ready' ELSE body #- '{plan,def}' - 'ready' END AS body`},
 		(SELECT cur FROM web_spaces s WHERE s.team_id = web_space_turns.team_id AND s.id = space_id) AS cur`;
 /** What is left of a row's body when its run ends: nothing of the login that it went on under. */
-const ended = (sql: Db) => sql`(body - 'run' - 'login')`;
+const ended = (sql: Db) => sql`(body - 'run' - 'login' - 'pressed')`;
 const epoch = (sql: Db) => sql`extract(epoch from clock_timestamp())::float8`;
 const leaseTo = (sql: Db) => sql`${epoch(sql)} + ${BUILDER.leaseMs / 1000}`;
 
@@ -55,7 +56,7 @@ export async function turnOf(
 	/** Nothing else changes the row until the transaction ends. */
 	lock = false,
 ): Promise<TurnRow | undefined> {
-	const [row]: TurnRow[] = await sql`SELECT ${columns(sql, false)}
+	const [row]: TurnRow[] = await sql`SELECT ${columns(sql, lock)}
 		FROM web_space_turns WHERE ${here(sql, scope)} AND id = ${id} ${lock ? sql`FOR UPDATE` : sql``}`;
 	return row;
 }
@@ -130,7 +131,7 @@ export async function startRun(
 	id: string,
 	run: { by: string; login: HeldLogin } & (
 		| { state: "thinking" }
-		| { state: "building"; steps: readonly BuildStep[] }
+		| { state: "building"; steps: readonly BuildStep[]; pressed: string }
 	),
 ): Promise<void> {
 	const { state, by, login } = run;
@@ -138,7 +139,7 @@ export async function startRun(
 	await tx`UPDATE web_space_turns SET state = ${state}, why = NULL, step = ${step},
 		body = body || ${held(tx, by)} || ${
 			state === "building"
-				? json(tx, { login, steps: run.steps })
+				? json(tx, { login, steps: run.steps, pressed: run.pressed })
 				: tx`${json(tx, { login })} || jsonb_build_object('again',
 					coalesce(body->'again', '[]') || to_jsonb(${epoch(tx)}))`
 		}
@@ -162,7 +163,7 @@ export async function replaceOthers(
 	talk: Talk,
 	id: string,
 ): Promise<void> {
-	await tx`UPDATE web_space_turns SET state = 'replaced', why = NULL
+	await tx`UPDATE web_space_turns SET state = 'replaced', why = NULL, body = body - 'ready'
 		WHERE ${inTalk(tx, talk)} AND id <> ${id} AND state IN ('open','failed','stopped')`;
 }
 
@@ -226,6 +227,17 @@ export class HeldTurn {
 				WHERE ${this.#mine(tx)} RETURNING 1`,
 		);
 	}
+	/** Finished work awaiting the owner's renewed press. */
+	async pause(
+		tx: TransactionSQL,
+		ready: NonNullable<PlanBody["ready"]>,
+	): Promise<void> {
+		this.#hit(
+			await tx`UPDATE web_space_turns SET state='open', why='changed', step=NULL,
+			body = (${ended(tx)} - 'steps') || ${json(tx, { ready })}
+			WHERE ${this.#mine(tx)} RETURNING 1`,
+		);
+	}
 	/** It is drawn (`open`) or made (`live`), and holds this from now on. */
 	async reach(
 		tx: TransactionSQL,
@@ -235,7 +247,7 @@ export class HeldTurn {
 	): Promise<void> {
 		this.#hit(
 			await tx`UPDATE web_space_turns SET state = ${state}, why = NULL,
-				base = ${base === undefined ? tx`base` : base}, body = ${ended(tx)} || ${json(tx, more)}
+				base = ${base === undefined ? tx`base` : base}, body = (${ended(tx)} - 'ready') || ${json(tx, more)}
 				WHERE ${this.#mine(tx)} RETURNING 1`,
 		);
 	}

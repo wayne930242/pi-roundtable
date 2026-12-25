@@ -60,6 +60,8 @@ export type BuildStep = (typeof BUILD_STEPS)[number];
 
 /** Why a plan `failed`, or was `replaced` without another one (`moved`). Nothing was changed by it. */
 export type PlanFault =
+	/** Checked, but the owner needs to see the new readers or readings first. */
+	| "changed"
 	/** No drawing came of it, or no code for a part of it. Trying again seldom helps: other words do. */
 	| "no_idea"
 	/** The model gave no answer, or not in time. */
@@ -98,7 +100,7 @@ export interface PlanTurn extends TurnHead {
 	state: PlanState;
 	/** What `POST plans/:plan/…` it takes now; none is left out. */
 	may?: "build" | "stop";
-	/** Which drawing this is: opaque, and another one with each drawing. Absent without a drawing. */
+	/** Opaque: which drawing and what was disclosed. Absent without a drawing. */
 	mark?: string;
 	/** One sentence: what will be true. Absent as long as there is no drawing, and when none came. */
 	will?: string;
@@ -160,6 +162,7 @@ export interface PlanDrawing {
 	parts: string[];
 }
 export interface PlanLive {
+	undoMark?: string;
 	/** Additional shared readings if he undoes this build. */
 	undoDisclosure?: string[];
 	space: string;
@@ -215,6 +218,8 @@ export interface VersionsView {
 	versions: SpaceVersion[];
 }
 export interface SpaceVersion {
+	/** Echo this opaque mark when returning to this version. */
+	mark?: string;
 	/** Additional shared readings if he returns to this version. */
 	disclosure?: string[];
 	n: number;
@@ -226,6 +231,7 @@ export interface SpaceVersion {
 	shut?: true;
 }
 export interface VersionUse extends OnceInput {
+	mark?: string;
 	/** The version that was live on the page. */
 	from: number;
 }
@@ -234,6 +240,7 @@ export interface VersionUse extends OnceInput {
  * Space by hand stays with every version that was there by then. Read the Space again for both.
  */
 export interface VersionUsed {
+	undoMark?: string;
 	/** Additional shared readings if he takes the return back. */
 	undoDisclosure?: string[];
 	version: number;

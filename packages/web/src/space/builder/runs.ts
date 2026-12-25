@@ -191,7 +191,7 @@ export class BuilderRuns {
 			if (row.state === "thinking") log(await this.#think(work));
 			else {
 				made = await this.#build(work);
-				log("live");
+				log(made ? "live" : "open");
 			}
 		} catch (error) {
 			const reason: unknown = stop.signal.aborted ? stop.signal.reason : error;
@@ -260,8 +260,8 @@ export class BuilderRuns {
 		return team.modelOf(name).model;
 	}
 
-	/** The id of the Space that has it now. */
-	async #build(work: Work): Promise<string> {
+	/** The id of the Space that has it now; absent if the owner must press again. */
+	async #build(work: Work): Promise<string | undefined> {
 		const { turn, row, access, signal } = work;
 		const { plan, steps } = row.body;
 		if (!plan) throw new Error("there is no plan to build");
@@ -274,18 +274,24 @@ export class BuilderRuns {
 			told = step;
 			this.host.sync.talked(turn.scope.owner, row.space);
 		};
-		const custom = await this.#custom(work, plan, at);
-		let made = "";
+		const custom = row.body.ready
+			? undefined
+			: await this.#custom(work, plan, at);
+		let made: string | undefined;
 		const take: Record<BuildStep, () => Promise<void>> = {
 			write: async () => custom?.write(),
 			join: () => this.#join(work, plan),
 			try: async () => custom?.try(),
 			swap: async () => {
 				await access.recheck();
-				const store = new SpaceStore(this.#sql, access, this.host.definitions);
+				const store = new SpaceStore(
+					this.host.app,
+					access,
+					this.host.definitions,
+				);
 				const tried = custom?.tried ?? [];
 				const live = await store.save(row.space, { do: "swap", turn, tried });
-				made = live.space;
+				made = live?.space;
 			},
 		};
 		for (const step of steps ?? stepsOf(plan, !!custom)) {

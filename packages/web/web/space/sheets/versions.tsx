@@ -23,7 +23,11 @@ export function VersionsSheet({
 		book,
 		`spaces/${space.id}/versions`,
 		open,
-		JSON.stringify([space.view?.version, space.view?.people]),
+		JSON.stringify([
+			space.view?.version,
+			space.view?.people,
+			book.talks.stamps.get(space.id),
+		]),
 	);
 	return (
 		<Sheet open={open} title={t("How it looked before")} onClose={onClose}>
@@ -63,6 +67,7 @@ export function VersionsSheet({
 												n,
 												answer.version,
 												wentBack(one),
+												one.mark,
 											);
 										}}
 									>

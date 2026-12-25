@@ -119,6 +119,7 @@ export function readings(
 	sources: Sources,
 	say: Say,
 	mode: "shared" | "part" | "removed" = "shared",
+	opened?: (fact: unknown, rows?: Query) => void,
 ): string[] {
 	const name = (from: Id) => origin(def, from, sources, say, live);
 	const fields = (from: Id, ids: Id[]) =>
@@ -178,6 +179,21 @@ export function readings(
 			].filter(Boolean);
 		};
 		const conditions = by(q);
+		if (opened) {
+			// A sentence can be the same for two different filters or fields.
+			// Only a row limit and a dated row window can shrink independently.
+			const rows = q.pick === "rows";
+			const source = [
+				q.from,
+				name(q.from),
+				q.pick,
+				filters(q),
+				conditions,
+				rows ? !!q.days : q.days,
+			];
+			for (const [key, ids] of added)
+				opened([source, key, fields(q.from, ids)], rows ? q : undefined);
+		}
 		if (conditions.length)
 			parts.push(
 				fill(say("filtered by {fields}"), { fields: listed(conditions, say) }),
@@ -237,13 +253,28 @@ export function comparedWith(
 		};
 	};
 	const old = project(live);
-	return (def: SpaceDef): Disclosure | undefined => {
+	return (
+		def: SpaceDef,
+		opened?: (fact: unknown, rows?: Query) => void,
+	): Disclosure | undefined => {
 		const next = project(def);
-		const what = readings(next.facts, old.facts, def, live, world.sources, say);
+		const what = readings(
+			next.facts,
+			old.facts,
+			def,
+			live,
+			world.sources,
+			say,
+			"shared",
+			opened,
+		);
 		for (const id of next.schedules) {
 			if (old.schedules.has(id)) continue;
 			const title = world.schedules.find((one) => one.id === id)?.title;
-			if (title) what.push(fill(say("Schedule: {title}"), { title }));
+			if (title) {
+				what.push(fill(say("Schedule: {title}"), { title }));
+				opened?.(["schedule", id, title]);
+			}
 		}
 		return what.length
 			? { what, words: say("{names} will also see: {what}"), locale }

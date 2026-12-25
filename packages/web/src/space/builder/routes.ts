@@ -1,7 +1,6 @@
 import type { TransactionSQL } from "bun";
 import { missing } from "../../app/task-http.ts";
 import type { Authenticated } from "../../auth/authenticator.ts";
-import { message } from "../../features.ts";
 import { json } from "../../http.ts";
 import type { SpaceAccess } from "../access.ts";
 import type {
@@ -16,12 +15,16 @@ import type {
 import { whenOf } from "../clock.ts";
 import { isUuid } from "../input.ts";
 import { LIMITS } from "../limits.ts";
-import { grantsOf, nameOf, sharedWith } from "../people.ts";
 import { leaveReceipt, markOf, receiptOf } from "../receipts.ts";
 import { SpaceError } from "../refusal.ts";
 import { countSpaces, SpaceStore } from "../store.ts";
-import type { SpaceDef } from "../types.ts";
-import { addressed, comparedWith } from "./disclosure.ts";
+import {
+	type Audience,
+	audience,
+	covered,
+	transition,
+	withAudience,
+} from "./audience.ts";
 import { askInput, pressInput, talkInput, versionInput } from "./input.ts";
 import { BUILDER } from "./limits.ts";
 import { heldOf } from "./login.ts";
@@ -46,7 +49,6 @@ import {
 	turnOf,
 	turnsOf,
 } from "./turns.ts";
-import { worldOf } from "./world.ts";
 
 /** The talk with the Builder, its plans, and the versions they made: an owner's own, all of it. */
 export class BuilderApi {
@@ -107,12 +109,23 @@ export class BuilderApi {
 		const last =
 			(before === undefined && shown.find(({ kind }) => kind === "plan")) ||
 			(await lastPlan(database, talk));
+		const turns = await this.#told(access, shown.toReversed());
+		const latest =
+			last &&
+			(turns.find((one) => one.id === last.id) ??
+				(await this.#told(access, [last]))[0]);
 		return {
 			space,
-			turns: await this.#told(access, shown.toReversed()),
+			turns,
 			earlier: rows.length > BUILDER.turns,
 			busy: await busyIn(database, talk),
-			...(last && { last: { plan: last.id, ...seenOf(last) } }),
+			...(last && {
+				last: {
+					plan: last.id,
+					...seenOf(last),
+					...(latest?.kind === "plan" && latest.mark && { mark: latest.mark }),
+				},
+			}),
 		};
 	}
 
@@ -123,10 +136,30 @@ export class BuilderApi {
 	): Promise<TalkTurn[]> {
 		const { app } = this.host;
 		const space = rows.find((row) => row.space !== null)?.space;
-		const people = space ? await this.#people(access, space) : [];
+		const readers = await audience(app, access, space ?? null);
+		const people = readers.names;
 		const zone = app.timeZone ?? "UTC";
 		return Promise.all(
 			rows.map(async (row) => {
+				const plan = row.body.plan;
+				if (space && row.cur && plan?.def && people.length) {
+					const live = await this.host.definitions.live(app.database, {
+						id: space,
+						owner: access.me,
+						cur: row.cur,
+					});
+					const { info, mark } = readers.compare(live.def)(
+						plan.def,
+						plan.mark,
+						true,
+					);
+					const { disclosure: _, ...drawn } = plan;
+					row.body.plan = {
+						...drawn,
+						mark: mark ?? plan.mark,
+						...(info && { disclosure: info }),
+					};
+				}
 				const turn = toldTurn(row, { zone, people });
 				if (
 					turn.kind === "plan" &&
@@ -137,7 +170,12 @@ export class BuilderApi {
 					const { space: id, version, before } = turn.live;
 					Object.assign(
 						turn.live,
-						await this.#undo({ id, owner: access.me }, version, before, people),
+						await this.#undo(
+							{ id, owner: access.me },
+							version,
+							before,
+							readers,
+						),
 					);
 				}
 				return turn;
@@ -221,27 +259,56 @@ export class BuilderApi {
 		const { requestId, saw } = await pressInput(request);
 		await access.recheck();
 		const by = crypto.randomUUID();
-		const done = await database.begin(async (tx) => {
-			const open = await lockTalk(tx, access, seen.space);
-			const asked = markOf(id, act, saw);
-			const before = await receiptOf(tx, access, requestId, asked);
-			let done: "again" | "begun" | "halted" | "replaced" = "again";
-			if (!before) {
-				if (act === "build" && open?.archivedAt)
-					throw new SpaceError("archived");
-				const row = await turnOf(tx, scope, id, true);
-				// Its Space was made in the meantime, its question came, or it is not what he saw.
-				if (row?.kind !== "plan" || row.space !== seen.space || !isAs(row, saw))
-					throw new SpaceError("changed");
-				done =
-					act === "stop"
-						? await this.#stop(tx, access, row)
-						: await this.#build(tx, access, row, heldOf(admission), by);
-				await leaveReceipt(tx, access, requestId, asked, { plan: id });
-			}
-			await access.check(tx);
-			return done;
-		});
+		const done = await withAudience(
+			this.host.app,
+			access,
+			act === "build" ? seen.space : null,
+			async (tx, check) => {
+				const open = await lockTalk(tx, access, seen.space);
+				const asked = markOf(id, act, saw);
+				const before = await receiptOf(tx, access, requestId, asked);
+				let done: "again" | "begun" | "halted" | "replaced" = "again";
+				if (!before) {
+					if (act === "build" && open?.archivedAt)
+						throw new SpaceError("archived");
+					const row = await turnOf(tx, scope, id, true);
+					// Its Space was made in the meantime, its question came, or it is not what he saw.
+					if (
+						row?.kind !== "plan" ||
+						row.space !== seen.space ||
+						!isAs(row, saw)
+					)
+						throw new SpaceError("changed");
+					const { plan } = row.body;
+					if (act === "build" && open && plan && !outdated(row)) {
+						const readers = await check();
+						if (!readers) throw new SpaceError("changed");
+						const live = await this.host.definitions.live(tx, open);
+						if (
+							!covered(
+								saw.mark,
+								readers.compare(live.def)(plan.def, plan.mark, true).mark,
+							)
+						)
+							throw new SpaceError("changed");
+					}
+					done =
+						act === "stop"
+							? await this.#stop(tx, access, row)
+							: await this.#build(
+									tx,
+									access,
+									row,
+									heldOf(admission),
+									by,
+									saw.mark,
+								);
+					await leaveReceipt(tx, access, requestId, asked, { plan: id });
+				}
+				await access.check(tx);
+				return done;
+			},
+		);
 		if (done === "begun") this.#begin(access, id, by, seen.space);
 		else if (done !== "again") {
 			if (done === "halted") this.runs.halt(id);
@@ -269,6 +336,7 @@ export class BuilderApi {
 		row: TurnRow,
 		login: ReturnType<typeof heldOf>,
 		by: string,
+		mark: string | undefined,
 	): Promise<"begun" | "replaced"> {
 		const { scope } = access;
 		const { id, state, space, body } = row;
@@ -287,53 +355,31 @@ export class BuilderApi {
 		}
 		await startRun(tx, scope, id, {
 			state: "building",
-			steps: stepsOf(body.plan, !!this.host.options.check),
+			steps: body.ready
+				? ["swap"]
+				: stepsOf(body.plan, !!this.host.options.check),
+			pressed: mark ?? body.plan.mark,
 			login,
 			by,
 		});
 		return "begun";
 	}
 
-	async #people(access: SpaceAccess, space: string) {
-		const { app } = this.host;
-		const grants = await grantsOf(app.database, access.team, space);
-		const shared = await sharedWith(app, access, grants);
-		return Promise.all(shared.map((id) => nameOf(app, id)));
-	}
-
-	async #compare(owner: string, live: SpaceDef, people: string[]) {
-		const { app } = this.host;
-		const compare = comparedWith(
-			live,
-			await worldOf(app, owner),
-			(words) => message(app.presentation, words),
-			app.presentation?.locale,
-		);
-		const seen = new Map<SpaceDef, string[]>();
-		return (def: SpaceDef) => {
-			let lines = seen.get(def);
-			if (!lines) {
-				lines = addressed(compare(def), people);
-				seen.set(def, lines);
-			}
-			return lines;
-		};
-	}
-
 	async #undo(
 		space: { id: string; owner: string },
 		version: number,
 		before: number,
-		people: string[],
+		readers: Audience,
 	) {
 		const { app, definitions } = this.host;
 		const current = await definitions.at(app.database, space, version);
 		const old = await definitions.at(app.database, space, before);
 		if (!current || !old) return {};
-		const undoDisclosure = (await this.#compare(space.owner, current, people))(
+		const { lines: undoDisclosure, mark: undoMark } = readers.compare(current)(
 			old,
+			transition(space.id, version, before),
 		);
-		return undoDisclosure.length ? { undoDisclosure } : {};
+		return undoMark ? { undoDisclosure, undoMark } : {};
 	}
 
 	async #versions(access: SpaceAccess, id: string): Promise<VersionsView> {
@@ -341,10 +387,8 @@ export class BuilderApi {
 		const space = await access.open(app.database, id);
 		const live = await definitions.live(app.database, space);
 		const { version } = live;
-		const people = await this.#people(access, id);
-		const compare = people.length
-			? await this.#compare(space.owner, live.def, people)
-			: undefined;
+		const readers = await audience(app, access, id);
+		const compare = readers.compare(live.def);
 		const rows = await definitions.recent(
 			app.database,
 			space,
@@ -354,14 +398,15 @@ export class BuilderApi {
 		const versions: SpaceVersion[] = [];
 		for (const { n, say, at, def: opens } of rows) {
 			const time = at.toISOString();
-			const disclosure = opens && n !== version && compare?.(opens);
+			const told =
+				opens && n !== version && compare(opens, transition(id, version, n));
 			versions.push({
 				n,
 				say,
 				at: time,
 				when: whenOf(time, app.timeZone ?? "UTC"),
 				...(!opens && { shut: true as const }),
-				...(disclosure && disclosure.length && { disclosure }),
+				...(told && told.mark && { disclosure: told.lines, mark: told.mark }),
 			});
 		}
 		return { version, versions };
@@ -377,14 +422,14 @@ export class BuilderApi {
 		const space = await access.open(app.database, id);
 		const act = await versionInput(request, n);
 		await access.recheck();
-		const store = new SpaceStore(app.database, access, definitions);
+		const store = new SpaceStore(app, access, definitions);
 		const { again, ...used } = await store.save(id, { do: "use", ...act });
-		if (!again) sync.changed([access.me], id);
-		const people = await this.#people(access, id);
-		return people.length
+		if (!again) sync.talked(access.me, id, id);
+		const readers = await audience(app, access, id);
+		return readers.names.length
 			? {
 					...used,
-					...(await this.#undo(space, used.version, used.before, people)),
+					...(await this.#undo(space, used.version, used.before, readers)),
 				}
 			: used;
 	}

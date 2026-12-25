@@ -1,7 +1,7 @@
 import type { Id, Page, PartProps, SpaceDef } from "./types.ts";
 
 /** The database does not keep the keys of an object in their original order. */
-const stable = (value: unknown): string =>
+export const stable = (value: unknown): string =>
 	JSON.stringify(value, (_, one: unknown) =>
 		one && typeof one === "object" && !Array.isArray(one)
 			? Object.fromEntries(

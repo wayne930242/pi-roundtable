@@ -45,6 +45,9 @@ export class Talks implements TalkHost {
 	/** The server has a Builder for this person. */
 	on = false;
 	open: OpenTalk | undefined;
+	/** An overtaken return needs the current sheet, not an automatic retry. */
+	versions: string | undefined;
+	readonly stamps = new Map<string, number>();
 	/** The last change of the open talk, for a screen reader. */
 	news = "";
 	readonly #all = new Map<string, Talk>();
@@ -106,7 +109,11 @@ export class Talks implements TalkHost {
 
 	/** These talks changed, by the names a frame gives them. */
 	changed(names: readonly string[]): void {
-		for (const name of names) void this.#all.get(name)?.load();
+		for (const name of names) {
+			this.stamps.set(name, (this.stamps.get(name) ?? 0) + 1);
+			void this.#all.get(name)?.load();
+		}
+		this.#emit();
 	}
 	again(): void {
 		for (const talk of this.#all.values()) void talk.load();
@@ -231,14 +238,27 @@ export class Talks implements TalkHost {
 				: withUndo(t("Done. The new look is up."), live.undoDisclosure),
 			before === null
 				? undefined
-				: () => void this.back(live.space, before, version, wentBackOne()),
+				: () =>
+						void this.back(
+							live.space,
+							before,
+							version,
+							wentBackOne(),
+							live.undoMark,
+						),
 			this.ended,
 		);
 	}
 
 	/** Makes an earlier version live again; `from` is the one he saw. The notice of it takes it back. */
-	async back(id: string, n: number, from: number, said: string): Promise<void> {
-		const body = { requestId: newId(), from };
+	async back(
+		id: string,
+		n: number,
+		from: number,
+		said: string,
+		mark?: string,
+	): Promise<void> {
+		const body = { requestId: newId(), from, ...(mark && { mark }) };
 		const ask = async (): Promise<void> => {
 			const outcome = await askOnce<VersionUsed>(
 				this.server,
@@ -261,6 +281,10 @@ export class Talks implements TalkHost {
 			await this.book.space(id).load();
 			if (this.ended.aborted) return;
 			if (outcome.is === "refused") {
+				if (outcome.code === "changed") {
+					this.versions = id;
+					this.changed([id]);
+				}
 				danger(versionRefused(outcome.code));
 				return;
 			}
@@ -274,6 +298,7 @@ export class Talks implements TalkHost {
 						before,
 						version,
 						t("Taken back. It is as before."),
+						outcome.answer.undoMark,
 					),
 				this.ended,
 			);

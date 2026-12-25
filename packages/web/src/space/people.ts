@@ -32,6 +32,33 @@ export async function grantsOf(
 	return rows.map(({ id }) => id);
 }
 
+/** Inputs that can put a share to rest or wake it up. Only the identity service
+ * decides who signs in; these stamps invalidate a previous reading of it. */
+export function readerStates(
+	sql: SQL | TransactionSQL,
+	team: string,
+	space: string | null,
+	lock = false,
+): Promise<
+	{
+		owner: string;
+		space: string;
+		person: string;
+		enabled: boolean;
+		stamp: string;
+	}[]
+> {
+	return sql`SELECT s.owner_id AS owner, s.space_id::text AS space, s.person_id AS person,
+		p.disabled_at IS NULL AS enabled,
+		jsonb_build_array(p.disabled_at, p.display_name, p.last_tier,
+			${space ? sql`p.xmin::text, s.xmin::text,` : sql``}
+			(SELECT jsonb_agg(i.xmin::text ORDER BY i.provider,i.subject) FROM principal_identities i WHERE i.principal_id=p.id),
+			(SELECT jsonb_agg(r.xmin::text ORDER BY r.role) FROM principal_roles r WHERE r.principal_id=p.id))::text AS stamp
+		FROM web_space_shares s JOIN principals p ON p.id=s.person_id
+		WHERE s.team_id=${team} AND ${space ? sql`s.space_id=${space}` : sql`true`}
+		ORDER BY p.id, s.space_id ${lock ? sql`FOR SHARE OF p` : sql``}`;
+}
+
 type Login = Pick<SpaceAccess, "identity">;
 
 /** An existing reader may now be an owner. That does not take the share away. */

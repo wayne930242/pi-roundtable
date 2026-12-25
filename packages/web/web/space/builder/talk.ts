@@ -435,10 +435,11 @@ export class Talk {
 	// ── His presses ──
 
 	/** Builds a plan, or stops it. Pressed again after no answer came, it is the same press. */
-	async press(plan: string, act: Act): Promise<void> {
+	async press(plan: string, act: Act, shown?: PlanTurn): Promise<void> {
 		const planNow = () =>
 			this.turns.filter(isPlan).find(({ id }) => id === plan);
-		const seen = planNow();
+		// A socket update may already be in memory but not painted yet.
+		const seen = shown ?? planNow();
 		if (this.pressing || !seen) return;
 		const key = `${plan} ${act}`;
 		const body = this.#lost.get(key) ?? { requestId: newId(), ...seenOf(seen) };

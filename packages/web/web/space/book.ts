@@ -73,6 +73,16 @@ export class SpacesBook {
 		if (!space) {
 			space = new OpenSpace(id, this);
 			this.#open.set(id, space);
+			// A local share or return can arrive before (or without) a socket frame.
+			let previous: string | undefined;
+			space.subscribe(() => {
+				const view = space.view;
+				if (!view || view.by !== null) return;
+				const stamp = JSON.stringify([view.version, view.people]);
+				const changed = previous !== undefined && stamp !== previous;
+				previous = stamp;
+				if (changed) this.talks.changed([id]);
+			});
 			void space.load();
 		}
 		return space;

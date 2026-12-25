@@ -33,7 +33,7 @@ export function PlanView({ book, talk, turn, onWords, onPress }: PlanProps) {
 	const [more, only] = [useId(), useId()];
 	const press = (act: "build" | "stop") => {
 		onPress();
-		void talk.press(turn.id, act);
+		void talk.press(turn.id, act, turn);
 	};
 	const busy = talk.pressing?.plan === turn.id;
 	const buildable = turn.may === "build" && !talk.working;
@@ -142,6 +142,7 @@ export function PlanView({ book, talk, turn, onWords, onPress }: PlanProps) {
 			) : null}
 			{state === "open" ? (
 				<Yes>
+					{why === "changed" ? <p>{faultText(why)}</p> : null}
 					{above}
 					{build(t("Build it like this"))}
 					{otherwise(t("Change something"))}
@@ -313,6 +314,7 @@ function Live({
 									before,
 									version,
 									wentBackOne(),
+									live.undoMark,
 								);
 							}}
 						>

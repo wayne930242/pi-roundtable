@@ -70,6 +70,7 @@ export async function pressInput(
 
 export interface VersionAct {
 	requestId: string;
+	mark?: string;
 	/** The version to use, and the one that was live on the page. */
 	n: number;
 	from: number;
@@ -78,9 +79,12 @@ export async function versionInput(
 	request: Request,
 	n: number,
 ): Promise<VersionAct> {
-	const body = await read(request, "requestId", "from");
+	const body = await read(request, "requestId", "from", "mark");
+	if (body.mark !== undefined && typeof body.mark !== "string")
+		throw badRequest();
 	return {
 		requestId: requestId(body.requestId),
+		...(body.mark !== undefined && { mark: body.mark }),
 		n,
 		from: versionOf(body.from),
 	};

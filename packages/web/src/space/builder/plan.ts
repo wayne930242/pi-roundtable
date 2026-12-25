@@ -12,6 +12,7 @@ import type {
 } from "../api-types.ts";
 import { whenOf } from "../clock.ts";
 import type { Id, SpaceDef } from "../types.ts";
+import type { TriedPart } from "./custom-build.ts";
 import { addressed, type Disclosure } from "./disclosure.ts";
 import type { Brief } from "./reply.ts";
 
@@ -73,6 +74,10 @@ export interface PlanBody {
 	/** When it was let think again, in seconds since 1970. */
 	again?: number[];
 	steps?: BuildStep[];
+	/** The mark seen when this build began, across a restart too. */
+	pressed?: string;
+	/** Only a swap that verified every part can leave this. */
+	ready?: { stamp: string; tried: readonly TriedPart[] };
 	plan?: Planned;
 	live?: PlanLive;
 }
@@ -119,7 +124,9 @@ export function seenOf({ state, body: { plan } }: TurnRow): PlanSeen {
 /** Whether a plan still is what stood on the page. */
 export function isAs(row: TurnRow, saw: PlanSeen): boolean {
 	const { state, mark } = seenOf(row);
-	return state === saw.state && mark === saw.mark;
+	// Asking and stopping care only about the drawing. Building also checks
+	// its reader and disclosure tokens under the Space lock.
+	return state === saw.state && mark === saw.mark?.split(".", 1)[0];
 }
 
 function mayOf(row: TurnRow): PlanTurn["may"] {

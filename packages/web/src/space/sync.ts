@@ -5,7 +5,8 @@ import { teamOf } from "../pocket/access.ts";
 import { errorKind } from "../pocket/error-kind.ts";
 import { spaceAccess } from "./access.ts";
 import type { SpacesFrame } from "./api-types.ts";
-import { grantsOf, restingOwners } from "./people.ts";
+import { grantsOf, readerStates, restingOwners } from "./people.ts";
+import { markOf } from "./receipts.ts";
 
 type Told = Pick<SpacesFrame, "ids" | "talk">;
 
@@ -20,6 +21,7 @@ const active = (c: AppSocket) =>
 export class SpaceSync {
 	/** Owners whose shares rested at the last check. */
 	#resting: ReadonlySet<string> = new Set();
+	#readers = new Map<string, string>();
 	constructor(
 		private readonly host: OwnerAppOptions,
 		private readonly sockets: Sockets,
@@ -50,17 +52,24 @@ export class SpaceSync {
 	 * Tell readers when the owner loses or regains the role or the account is disabled or enabled.
 	 */
 	async rests(team: string): Promise<void> {
-		const shares: { owner: string; space: string; person: string }[] =
-			await this.host
-				.database`SELECT owner_id AS owner, space_id::text AS space, person_id AS person
-			FROM web_space_shares WHERE team_id = ${team}`;
+		const shares = await readerStates(this.host.database, team, null);
 		const owners = new Set(shares.map(({ owner }) => owner));
 		const resting = new Set(await restingOwners(this.host, owners));
 		const before = this.#resting;
 		this.#resting = resting;
-		for (const { owner, space, person } of shares)
+		const readers = new Map<string, string>();
+		const changed = new Map<string, string>();
+		for (const { owner, space, person, stamp } of shares) {
 			if (resting.has(owner) !== before.has(owner))
 				this.stopped([person], space);
+			const key = markOf(space, person);
+			const now = markOf(stamp);
+			readers.set(key, now);
+			if (this.#readers.get(key) !== now) changed.set(space, owner);
+		}
+		this.#readers = readers;
+		for (const [space, owner] of changed)
+			this.#tell([owner], { ids: [space], talk: [space] });
 	}
 
 	/** A talk with the Builder has another row, or a row another state; `made`: a new version came of it. */

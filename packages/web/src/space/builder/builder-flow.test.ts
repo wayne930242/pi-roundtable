@@ -208,11 +208,17 @@ describeDb("a Space through its Builder", () => {
 			"undoDisclosure",
 		);
 		await share();
-		await host.use(space, 1, 2);
+		await host.post(`/${space}/versions/1/use`, {
+			from: 2,
+			requestId: uuid(),
+			mark: (await earlier())?.mark,
+		});
 		expect(await earlier()).not.toHaveProperty("disclosure");
 		expect(
 			await host.post(`/${space}/versions/2/use`, {
 				from: 1,
+				mark: (await host.versions(space)).versions.find((v) => v.n === 2)
+					?.mark,
 				requestId: uuid(),
 			}),
 		).toMatchObject({ undoDisclosure: warning });

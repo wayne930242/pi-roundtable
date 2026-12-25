@@ -115,7 +115,7 @@ export class OwnerRoutes {
 		const { again, ended, ...now } = await store.set(id, { person, sees }, act);
 		// One who never saw it hears nothing, not even that there is such a Space.
 		if (ended) this.desk.sync.stopped([person], id);
-		if (!again) this.desk.sync.changed([access.me], id);
+		if (!again) this.desk.sync.talked(access.me, id, id);
 		const people = await sharedWith(this.desk.host, access, now.people);
 		const told: SpaceShared = {
 			...(await this.#named({ ...now, people })),
@@ -169,7 +169,7 @@ export class OwnerRoutes {
 		const { host, definitions, sync } = this.desk;
 		const act = await nameInput(request);
 		await access.recheck();
-		const store = new SpaceStore(host.database, access, definitions);
+		const store = new SpaceStore(host, access, definitions);
 		const { again, ...done } = await store.save(id, { do: "name", ...act });
 		if (!again) {
 			sync.changed([access.me], id);
@@ -192,7 +192,7 @@ export class OwnerRoutes {
 			sync.changed([access.me], id);
 		});
 		// By now its schedules stand as they are told of.
-		sync.changed([access.me], id);
+		sync.talked(access.me, id, id);
 		return json(await this.#standing(access, now));
 	}
 
@@ -209,7 +209,7 @@ export class OwnerRoutes {
 		};
 		await access.recheck();
 		const now = await shelving.restore(access, id, act);
-		sync.changed([access.me], id);
+		sync.talked(access.me, id, id);
 		return json(await this.#standing(access, now));
 	}
 }

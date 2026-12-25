@@ -1,7 +1,14 @@
 import type { SQL, TransactionSQL } from "bun";
+import type { OwnerAppOptions } from "../app/app-options.ts";
 import { missing } from "../app/task-http.ts";
 import type { OpenSpace, SpaceAccess } from "./access.ts";
 import type { PlanLive, VersionUsed } from "./api-types.ts";
+import {
+	type Audience,
+	covered,
+	transition,
+	withAudience,
+} from "./builder/audience.ts";
 import { type TriedPart, wasTried, withCode } from "./builder/custom-build.ts";
 import type { VersionAct } from "./builder/input.ts";
 import { PlanError, type Planned } from "./builder/plan.ts";
@@ -14,6 +21,7 @@ import {
 import { untried } from "./builder/untried.ts";
 import type { Definitions } from "./definitions.ts";
 import { LIMITS } from "./limits.ts";
+import { stable } from "./part-input.ts";
 import { leaveReceipt, markOf, receiptOf } from "./receipts.ts";
 import { SpaceError } from "./refusal.ts";
 import type { NameAsk, SpaceChanged } from "./share-types.ts";
@@ -34,7 +42,7 @@ export type SpaceCommand =
 	| ({ do: "use" } & VersionAct)
 	| ({ do: "name" } & NameAsk);
 export interface SpaceDone {
-	swap: PlanLive;
+	swap: PlanLive | null;
 	use: VersionUsed & { again: boolean };
 	name: SpaceChanged & { again: boolean };
 }
@@ -46,7 +54,7 @@ export interface SpaceDone {
  */
 export class SpaceStore {
 	constructor(
-		private readonly sql: SQL,
+		private readonly app: OwnerAppOptions,
 		private readonly access: SpaceAccess,
 		private readonly definitions: Definitions,
 	) {}
@@ -56,29 +64,30 @@ export class SpaceStore {
 		id: string | null,
 		command: C,
 	): Promise<SpaceDone[C["do"]]> {
-		return this.sql.begin(async (tx) => {
-			const space = await lockTalk(tx, this.access, id);
-			const done = await this.#do(tx, space, command);
-			await this.access.check(tx);
-			return done as SpaceDone[C["do"]];
-		}) as Promise<SpaceDone[C["do"]]>;
-	}
-	#do(
-		tx: TransactionSQL,
-		space: OpenSpace | undefined,
-		command: SpaceCommand,
-	): Promise<SpaceDone[SpaceCommand["do"]]> {
-		if (command.do === "swap") return this.#swap(tx, space, command);
-		return command.do === "use"
-			? this.#use(tx, space, command)
-			: this.#name(tx, space, command);
+		return withAudience(
+			this.app,
+			this.access,
+			command.do === "name" ? null : id,
+			async (tx, check) => {
+				const space = await lockTalk(tx, this.access, id);
+				const done =
+					command.do === "swap"
+						? await this.#swap(tx, space, command, check)
+						: command.do === "use"
+							? await this.#use(tx, space, command, check)
+							: await this.#name(tx, space, command);
+				await this.access.check(tx);
+				return done as SpaceDone[C["do"]];
+			},
+		);
 	}
 
 	async #swap(
 		tx: TransactionSQL,
 		space: OpenSpace | undefined,
-		{ turn, tried = [] }: Extract<SpaceCommand, { do: "swap" }>,
-	): Promise<PlanLive> {
+		{ turn, tried: fresh = [] }: Extract<SpaceCommand, { do: "swap" }>,
+		check: () => Promise<Audience | undefined>,
+	): Promise<PlanLive | null> {
 		const { base, body } = await turn.read(tx, true);
 		const drawn = body.plan;
 		if (!drawn) throw new Error("a plan without a drawing cannot go live");
@@ -89,15 +98,30 @@ export class SpaceStore {
 		const live = space && (await this.definitions.live(tx, space)).def;
 		// The one place where a version goes live, so whatever else went wrong ends here.
 		const required = untried(drawn.def, live);
+		const tried = body.ready?.tried ?? fresh;
+		// Only this transaction, after wasTried, can save a completed check.
+		// Bind it to this exact plan and code, including across a restart.
+		const stamp = markOf(turn.id, base, drawn.mark, stable([drawn.def, tried]));
 		if (
+			(body.ready && body.ready.stamp !== stamp) ||
 			tried.length !== required.length ||
 			!required.every(({ el }) =>
-				tried.some((one) => one.el === el && wasTried(one, drawn.def)),
+				tried.some(
+					(one) => one.el === el && (body.ready || wasTried(one, drawn.def)),
+				),
 			)
 		)
 			throw new PlanError("no_tester");
-		await this.#keepCode(tx, tried);
 		const plan = { ...drawn, def: withCode(drawn.def, tried) };
+		if (live) {
+			const readers = await check();
+			const needed = readers?.compare(live)(plan.def, drawn.mark, true);
+			if (!needed || !covered(body.pressed ?? drawn.mark, needed.mark)) {
+				await turn.pause(tx, { stamp, tried });
+				return null;
+			}
+		}
+		await this.#keepCode(tx, tried);
 		const made = space
 			? await this.#append(tx, space, plan, turn.id)
 			: await this.#create(tx, plan, turn.id);
@@ -158,10 +182,11 @@ export class SpaceStore {
 	async #use(
 		tx: TransactionSQL,
 		space: OpenSpace | undefined,
-		{ requestId, n, from }: VersionAct,
+		{ requestId, n, from, mark }: VersionAct,
+		check: () => Promise<Audience | undefined>,
 	): Promise<VersionUsed & { again: boolean }> {
 		if (!space) throw missing();
-		const asked = markOf(space.id, "use", n, from);
+		const asked = markOf(space.id, "use", n, from, mark);
 		const before = await receiptOf<VersionUsed>(
 			tx,
 			this.access,
@@ -173,8 +198,13 @@ export class SpaceStore {
 		if (def === undefined) throw missing();
 		if (space.archivedAt) throw new SpaceError("archived");
 		if (def === null) throw new SpaceError("shut");
-		const { version } = await this.definitions.live(tx, space);
+		const { version, def: live } = await this.definitions.live(tx, space);
 		if (version !== from || version === n) throw new SpaceError("changed");
+		const needed = (await check())?.compare(live)(
+			def,
+			transition(space.id, from, n),
+		);
+		if (!needed || !covered(mark, needed.mark)) throw new SpaceError("changed");
 		// The name he gave it by hand counts for every version that was there by then.
 		const [{ rev }]: [{ rev: string }] =
 			await tx`UPDATE web_spaces s SET cur = v.n, cloth = v.cloth,
