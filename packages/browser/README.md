@@ -151,7 +151,11 @@ const answer = await browser.run({
 ```
 
 The script starts `/usr/bin/chromium --headless=new --no-sandbox` itself and drives it through its debugging port.
-One run goes at a time; the next waits.
+By default, the browser runs one job at a time.
+Pass an opaque `owner` key to `run` to let two owners run jobs at once, one job each.
+Owners take turns, and jobs without a key share one queue as a single owner.
+If a job has to wait, the browser calls its optional `onQueue(true)`, then `onQueue(false)` just before it starts.
+The wait does not count against `timeoutMs`.
 The container is removed however a run ends, and ends by itself soon after its limit when the host is gone.
 A failed run rejects with a `SealedBrowserError`, whose `reason` tells a failure of the script (`script`, `timeout`, `output`) from one of the host (`docker`, `image`).
 No socket is shared with the host, so it needs no proxy.

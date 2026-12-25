@@ -6,6 +6,8 @@ export const BUILDER = {
 	callMs: 120_000,
 	/** The longest a plan thinks, or is built. */
 	runMs: 600_000,
+	/** Including the time in the queue for a browser. */
+	wallMs: 30 * 60_000,
 	/** How often an answer that is no plan, or no code of a part, is asked for again. */
 	reshapes: 2,
 	/** How often a plan that fails the checks is sent back. */

@@ -53,6 +53,7 @@ interface Work {
 	row: TurnRow;
 	access: SpaceAccess;
 	signal: AbortSignal;
+	onQueue(waiting: boolean): void;
 }
 
 /**
@@ -147,10 +148,27 @@ export class BuilderRuns {
 				if (error instanceof RowGone) stop.abort(error);
 			});
 		}, BUILDER.beatMs);
-		const limit = setTimeout(
-			() => stop.abort(new PlanError("too_slow")),
-			BUILDER.runMs,
+		const wall = setTimeout(
+			() => stop.abort(new PlanError("queue_timeout")),
+			BUILDER.wallMs,
 		);
+		let left = BUILDER.runMs;
+		let since = began;
+		const arm = () =>
+			setTimeout(() => stop.abort(new PlanError("too_slow")), left);
+		let limit: ReturnType<typeof setTimeout> | undefined = arm();
+		const onQueue = (waiting: boolean) => {
+			if (stop.signal.aborted) return;
+			if (waiting && limit !== undefined) {
+				clearTimeout(limit);
+				limit = undefined;
+				left -= performance.now() - since;
+				if (left <= 0) stop.abort(new PlanError("too_slow"));
+			} else if (!waiting && limit === undefined) {
+				since = performance.now();
+				limit = arm();
+			}
+		};
 		let space: string | null = null;
 		let made: string | undefined;
 		let access: SpaceAccess | undefined;
@@ -169,7 +187,7 @@ export class BuilderRuns {
 			space = row.space;
 			access = await reopened(this.host.app, turn.scope, row.body.login);
 			await access.recheck();
-			const work = { turn, row, access, signal: stop.signal };
+			const work = { turn, row, access, signal: stop.signal, onQueue };
 			if (row.state === "thinking") log(await this.#think(work));
 			else {
 				made = await this.#build(work);
@@ -190,6 +208,7 @@ export class BuilderRuns {
 			if (!own) return;
 		} finally {
 			clearInterval(beat);
+			clearTimeout(wall);
 			clearTimeout(limit);
 			access?.close();
 		}
@@ -277,7 +296,7 @@ export class BuilderRuns {
 	}
 	/** Undefined where the host has no browser to try a plan in. */
 	async #custom(
-		{ turn, row, access, signal }: Work,
+		{ turn, row, access, signal, onQueue }: Work,
 		plan: Planned,
 		at: (step: BuildStep) => Promise<void>,
 	): Promise<CustomBuild | undefined> {
@@ -297,6 +316,7 @@ export class BuilderRuns {
 			completions,
 			model: builder?.model ?? this.#model(),
 			signal,
+			onQueue,
 			check,
 			locale: app.presentation?.locale,
 			at,

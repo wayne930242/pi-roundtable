@@ -7,6 +7,7 @@ import {
 	DEFAULT_BROWSER_IMAGE,
 } from "./agent-browser-driver.ts";
 import { docker, firstLine, requireDocker } from "./docker.ts";
+import { sealedQueue } from "./sealed-queue.ts";
 
 export interface SealedBrowserOptions {
 	/** The image to run; default `DEFAULT_BROWSER_IMAGE`, the one the browser worker uses. */
@@ -24,6 +25,10 @@ export interface SealedBrowserOptions {
 }
 
 export interface SealedJob {
+	/** Opaque queue key. Jobs without one share a single line. Never sent into the container. */
+	owner?: string;
+	/** Called when the job has to wait, then with false just before it runs. */
+	onQueue?(waiting: boolean): void;
 	/** A private folder, the only thing of the host the container sees: read-only, at `/job`. */
 	dir: string;
 	/** The file in `dir` that Node runs. Always the host's own code, never a model's. */
@@ -37,7 +42,7 @@ export interface SealedJob {
 
 /**
  * Chromium in a container without any network, for pages nobody should trust: no agent, no model,
- * no proxy, no way out. One run at a time; a run removes its container however it ends.
+ * no proxy, no way out. Two runs at most, one per owner; each removes its container however it ends.
  */
 export interface SealedBrowser {
 	/** Throws a `PluginError` that names the fix when Docker or the image is missing. */
@@ -178,7 +183,6 @@ export function sealedBrowser(
 		gid: process.getgid?.() ?? 0,
 	};
 	const notBuilt = `the browser image ${image} is not built on this machine. Build it once with: ${browserImageBuildCommand(image)}`;
-	let last: Promise<unknown> = Promise.resolve();
 
 	const argsOf = (name: string, dir: string, job: SealedJob, wall: number) =>
 		sealedContainerArgs({
@@ -292,30 +296,6 @@ export function sealedBrowser(
 			if (found.code !== 0) throw new PluginError(notBuilt);
 		},
 
-		run(job) {
-			const before = last;
-			const work = (async () => {
-				await waitFor(before, job.signal);
-				return start(job);
-			})();
-			// The next run waits for this one's end and for all before it, not for its success.
-			last = Promise.allSettled([before, work]);
-			return work;
-		},
+		run: sealedQueue(start),
 	};
-}
-
-/** Waits for the run before, or rejects as soon as the signal aborts. */
-async function waitFor(before: Promise<unknown>, signal: AbortSignal) {
-	signal.throwIfAborted();
-	let forward = () => {};
-	const aborted = new Promise<never>((_resolve, reject) => {
-		forward = () => reject(signal.reason);
-		signal.addEventListener("abort", forward, { once: true });
-	});
-	try {
-		await Promise.race([before, aborted]);
-	} finally {
-		signal.removeEventListener("abort", forward);
-	}
 }

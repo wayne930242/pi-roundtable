@@ -57,6 +57,7 @@ export function withCode(
 interface CodeHost extends ModelHost {
 	sql: SQL;
 	scope: Scope;
+	onQueue(waiting: boolean): void;
 	check: { browser: SpaceChecker; built: string; look: PageLook };
 	locale: string | undefined;
 	/** Says which step it is at, once it is at another one. */
@@ -280,7 +281,13 @@ export class CustomBuild {
 					})),
 					codes,
 				},
-				{ checker: check.browser, built: check.built, signal },
+				{
+					checker: check.browser,
+					built: check.built,
+					signal,
+					owner: JSON.stringify([host.scope.team, host.scope.owner]),
+					onQueue: host.onQueue,
+				},
 			);
 			const { failures, loads, ms } = report;
 			if (

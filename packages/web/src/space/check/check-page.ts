@@ -26,6 +26,8 @@ export interface PageCheck {
 	codes: ReadonlyMap<string, FrameCode>;
 }
 interface CheckHost {
+	owner?: string;
+	onQueue?(waiting: boolean): void;
 	checker: SpaceChecker;
 	/** Where `scripts/build-check.ts` left the page of the check and its runner. */
 	built: string;
@@ -86,7 +88,7 @@ type Attempt =
 
 async function attempt(
 	{ space, parts, codes }: PageCheck,
-	{ checker, built, signal }: CheckHost,
+	{ checker, built, signal, owner, onQueue }: CheckHost,
 ): Promise<Attempt> {
 	const job: CheckJob = {
 		space,
@@ -104,6 +106,8 @@ async function attempt(
 			await copyFile(join(built, name), join(dir, name));
 		await writeFile(join(dir, "job.json"), JSON.stringify(job));
 		const bytes = await checker.run({
+			...(owner && { owner }),
+			...(onQueue && { onQueue }),
 			dir,
 			script: "run.mjs",
 			signal,
@@ -119,6 +123,7 @@ async function attempt(
 			late: (error as { reason?: unknown } | null)?.reason === "timeout",
 		};
 	} finally {
+		onQueue?.(false);
 		await rm(dir, { recursive: true, force: true });
 	}
 }

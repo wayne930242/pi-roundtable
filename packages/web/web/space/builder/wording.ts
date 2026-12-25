@@ -103,6 +103,10 @@ export function faultText(why: PlanFault): string {
 			);
 		case "cut":
 			return t("It was cut off halfway. Try again.");
+		case "queue_timeout":
+			return t(
+				"It has been 30 minutes, including the wait for checks. Nothing changed. Try again later.",
+			);
 		case "too_slow":
 			return t("It took too long. Try again, or ask for a little less.");
 		case "moved":
