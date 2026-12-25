@@ -14,6 +14,12 @@ export type AssetBundle = ReadonlyMap<string, Asset>;
 /** Where `bun run build` leaves the page; the published package ships it ready-made. */
 const BUILT_PAGE_DIR = fileURLToPath(new URL("../dist/", import.meta.url));
 
+/** Beside the page, and no part of it: what a sealed browser tries a plan with (`scripts/build-check.ts`). */
+const CHECK = "check";
+/** Where that is, for a page that was built into this folder. */
+export const checkDirOf = (dir: string = BUILT_PAGE_DIR): string =>
+	join(dir, CHECK);
+
 /**
  * Reads the built page into memory. A missing page throws, so a checkout that was never built
  * stops the host at startup instead of serving a blank page.
@@ -28,7 +34,8 @@ export function loadAssets(dir: string = BUILT_PAGE_DIR): AssetBundle {
 		);
 	}
 	const assets = new Map<string, Asset>();
-	for (const path of entries)
+	const check = checkDirOf(dir) + sep;
+	for (const path of entries.filter((path) => !path.startsWith(check)))
 		assets.set(relative(dir, path).split(sep).join("/"), {
 			body: readFileSync(path),
 			type: Bun.file(path).type,

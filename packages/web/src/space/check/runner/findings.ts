@@ -1,0 +1,53 @@
+import type { Id } from "../../types.ts";
+import { type CheckFailure, REPORT } from "../types.ts";
+import { Frozen, type Tab } from "./tab.ts";
+
+type Found = Pick<CheckFailure, "check" | "said"> & {
+	part?: Id | undefined;
+	line?: number | undefined;
+};
+
+/** What went wrong so far. The same in another size or look is told once, with a picture of the first. */
+export class Findings {
+	readonly all: CheckFailure[] = [];
+	picture: string | undefined;
+	readonly #known = new Set<string>();
+	constructor(private readonly page: Id) {}
+
+	get full(): boolean {
+		return this.all.length >= REPORT.failures;
+	}
+	async add(tab: Tab, { check, said, part, line }: Found): Promise<void> {
+		const known = JSON.stringify([check, part, said, line]);
+		if (this.full || this.#known.has(known)) return;
+		this.#known.add(known);
+		this.all.push({
+			check,
+			page: this.page,
+			...(part && { part }),
+			...tab.view,
+			said: said.slice(0, REPORT.said),
+			...(line !== undefined && { line }),
+		});
+		if (this.all.length > 1) return;
+		const picture = await tab.picture().catch(() => "");
+		if (picture && picture.length <= REPORT.picture) this.picture = picture;
+	}
+	/** Whatever the page itself noted since it was opened. */
+	async take(tab: Tab): Promise<void> {
+		for (const fault of await tab.ask("faults")) await this.add(tab, fault);
+	}
+	/** Does something on the page; that it froze is a finding, and any other error is the check's own. */
+	async during(
+		tab: Tab,
+		part: Id | undefined,
+		work: () => Promise<void>,
+	): Promise<void> {
+		try {
+			await work();
+		} catch (error) {
+			if (!(error instanceof Frozen)) throw error;
+			await this.add(tab, { check: "slow", part, said: error.message });
+		}
+	}
+}

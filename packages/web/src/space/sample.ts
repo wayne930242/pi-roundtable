@@ -36,6 +36,8 @@ export interface SampleRecord {
 	kind: Id;
 	at: string;
 	vals: Vals;
+	/** 1 unless it was changed. */
+	version?: number;
 }
 interface SampleOptions {
 	/** How many records; at least the five that `sampleOf` always has. */
@@ -164,6 +166,8 @@ interface AnswerOptions extends SampleOptions, NumberWords {
 	sources?: Readonly<Record<Id, SourceInfo>>;
 	/** No record at all. */
 	empty?: boolean;
+	/** The records of a kind in place of the invented ones, newest first. */
+	records?: (kind: Kind) => readonly SampleRecord[];
 }
 
 /** What the state could hold at `/data` for this definition, worked out as a real answer is. */
@@ -232,15 +236,17 @@ function sampleRows(
 	if (options.empty) return [];
 	const now = options.until ?? FIXED;
 	const kind = def.kinds.find((kind) => kind.id === from);
-	if (kind)
-		return sampleOf(kind, options).map((record) =>
+	if (kind) {
+		const records = options.records?.(kind) ?? sampleOf(kind, options);
+		return records.map((record) =>
 			rowOf(
 				kind,
 				query,
-				{ ...record, when: whenOf(record.at, "UTC", now), version: 1 },
+				{ version: 1, ...record, when: whenOf(record.at, "UTC", now) },
 				options,
 			),
 		);
+	}
 	const ref = sourceOf(from);
 	const as = ref && options.sources?.[ref.source]?.series[ref.series]?.as;
 	return sampleSeries(from, { ...options, as }).map(({ day, value }) =>
