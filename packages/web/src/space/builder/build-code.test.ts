@@ -142,6 +142,41 @@ describeDb("a build with a custom part", () => {
 		}
 	});
 
+	test("a share during the build holds the checked result for another press without another build", async () => {
+		const space = await seeded();
+		const guest = await personOf(host, "guest");
+		const { id } = await pressed(
+			planned(
+				{ reads: ["waters", "week"] },
+				{
+					queries: {
+						...balcony.queries,
+						waters: { ...balcony.queries.waters, limit: 100 },
+					},
+				},
+			),
+			space,
+		);
+		const call = await model.next();
+		await shareWith(host.sql, { team, space, person: guest });
+		call.answer(written(mended));
+		const held = await host.settled(id, "open", "failed", "live");
+		expect([held.state, held.why, held.may]).toEqual([
+			"open",
+			"changed",
+			"build",
+		]);
+		expect(held.also.here[0]).toMatch(/guest.*100/);
+		expect((await partOf(space)).version).toBe(1);
+		const jobs = checker.jobs.length;
+		expect(jobs).toBeGreaterThan(0);
+		await host.press("build", id);
+		const live = await host.settled(id, "live", "failed");
+		expect(live.live?.version).toBe(2);
+		expect((await partOf(space)).part.props.code).toBe(hashOfCode(mended));
+		expect(checker.jobs).toHaveLength(jobs);
+	});
+
 	test("an archive or a disabled owner in the checker queue prevents the swap", async () => {
 		const run = checker.run.bind(checker);
 		for (const why of ["archived", "signed_out"]) {
