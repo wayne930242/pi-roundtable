@@ -27,6 +27,32 @@ export async function sharedWith(
 	return rows.map(({ id }) => id);
 }
 
+/** Which of these are disabled. */
+export async function disabledOf(
+	{ identity }: Pick<Host, "identity">,
+	people: Iterable<string>,
+): Promise<string[]> {
+	const found = await Promise.all(
+		[...people].map(async (id) =>
+			(await identity.principal(id))?.disabled ? id : [],
+		),
+	);
+	return found.flat();
+}
+/** The owners who share something with this person and are disabled: what they share rests meanwhile. */
+export async function restingFor(
+	host: Pick<OwnerAppOptions, "database" | "identity">,
+	{ team, me }: { team: string; me: string },
+): Promise<string[]> {
+	const rows: { owner: string }[] =
+		await host.database`SELECT DISTINCT owner_id AS owner FROM web_space_shares
+		WHERE team_id = ${team} AND person_id = ${me}`;
+	return disabledOf(
+		host,
+		rows.map(({ owner }) => owner),
+	);
+}
+
 /**
  * The people an owner can share with: no owner, not disabled, and known by a login of the kind this
  * page's sign-in brings, which is the kind he is here with himself.

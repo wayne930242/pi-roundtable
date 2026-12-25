@@ -27,6 +27,7 @@ import {
 import { SWEEP } from "./limits.ts";
 import { OwnerRoutes } from "./owner-routes.ts";
 import { sourcesOf } from "./parts.ts";
+import { restingFor } from "./people.ts";
 import { type PressDesk, Presses } from "./press.ts";
 import { RecordStore, type Telling } from "./records.ts";
 import { SpaceError } from "./refusal.ts";
@@ -107,8 +108,10 @@ export class SpaceApi {
 
 	/** Whether someone shares a Space with this person. */
 	async seenBy(person: string): Promise<boolean> {
-		const reach = { own: false, shared: true };
-		const spaces = spacesOf(teamOf(this.host) ?? "", person, reach);
+		const team = teamOf(this.host) ?? "";
+		const resting = await restingFor(this.host, { team, me: person });
+		const reach = { own: false, shared: { resting: () => resting } };
+		const spaces = spacesOf(team, person, reach);
 		return (await spaces.shared(this.host.database)).length > 0;
 	}
 
@@ -137,19 +140,23 @@ export class SpaceApi {
 		this.#desk.sources.stop();
 		await Promise.all([this.#sweeping, this.builder.runs.stop()]);
 	}
-	/** Sees to what a request left undone; one look at a time. */
+	/** Sees to what a request left undone, and to what nobody tells of; one look at a time. */
 	#sweep(): void {
-		this.#sweeping ??= this.#desk.shelving
-			.finishAll(teamOf(this.host) ?? "")
-			.catch((error: unknown) =>
-				this.host.logger.warn(
-					errorKind(error),
-					"archived Spaces were not seen to",
+		if (this.#sweeping) return;
+		const team = teamOf(this.host) ?? "";
+		const looks = [this.#desk.shelving.finishAll(team), this.sync.rests(team)];
+		this.#sweeping = Promise.all(
+			looks.map((look) =>
+				look.catch((error: unknown) =>
+					this.host.logger.warn(
+						errorKind(error),
+						"a look at the Spaces failed",
+					),
 				),
-			)
-			.finally(() => {
-				this.#sweeping = undefined;
-			});
+			),
+		).then(() => {
+			this.#sweeping = undefined;
+		});
 	}
 
 	/** Tells every Space of this person that shows numbers of the source. */

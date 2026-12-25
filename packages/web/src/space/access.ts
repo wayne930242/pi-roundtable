@@ -6,6 +6,7 @@ import { personAccess } from "../pocket/access.ts";
 import type { Check } from "../pocket/store.ts";
 import type { Cloth } from "./api-types.ts";
 import { isUuid } from "./input.ts";
+import { restingFor } from "./people.ts";
 
 /**
  * What a person may do in a Space. `shared`: its owner lets him see every page and add an entry
@@ -33,10 +34,13 @@ type Sql = SQL | TransactionSQL;
 const columns = (sql: Sql) =>
 	sql`id::text, owner_id AS owner, name, cloth, cur, rev::text, archived_at AS "archivedAt"`;
 
-/** Which Spaces are looked for: his own, and those that others share with him. */
+/**
+ * Which Spaces are looked for: his own, and those that others share with him, but for these owners,
+ * who are disabled.
+ */
 interface Reach {
 	own: boolean;
-	shared: boolean;
+	shared: false | { resting(): readonly string[] };
 }
 /** A knight or the Builder at work for an owner comes to his own ones alone. */
 const OWN: Reach = { own: true, shared: false };
@@ -52,9 +56,12 @@ export function spacesOf(
 	{ own, shared }: Reach = OWN,
 ) {
 	const mine = (sql: Sql) => sql`owner_id = ${me} AND ${own}::boolean`;
-	const isShared = (sql: Sql) => sql`(${shared}::boolean AND EXISTS (
-		SELECT 1 FROM web_space_shares h WHERE h.team_id = web_spaces.team_id
-		AND h.owner_id = web_spaces.owner_id AND h.space_id = web_spaces.id AND h.person_id = ${me}))`;
+	const isShared = (sql: Sql) =>
+		shared
+			? sql`(owner_id <> ALL(${sql.array([...shared.resting()], "TEXT")}) AND EXISTS (
+				SELECT 1 FROM web_space_shares h WHERE h.team_id = web_spaces.team_id
+				AND h.owner_id = web_spaces.owner_id AND h.space_id = web_spaces.id AND h.person_id = ${me}))`
+			: sql`false`;
 	const opened = (row: Row): OpenSpace => ({
 		...row,
 		rev: Number(row.rev),
@@ -128,9 +135,25 @@ export function spaceAccess(
 		(visitor) => visitor.tier === tier,
 	);
 	const { team, owner } = person.scope;
+	let resting: readonly string[] | undefined;
+	const reach = {
+		own: tier === "owner",
+		shared: {
+			resting() {
+				if (!resting) throw new Error("the login was not checked yet");
+				return resting;
+			},
+		},
+	};
+	const recheck = async (read?: () => Promise<unknown>) => {
+		// Never inside a transaction, which has a connection of its own.
+		resting = await restingFor(host, { team, me: owner });
+		return read ? person.recheck(read) : person.recheck();
+	};
 	return {
 		...person,
-		...spacesOf(team, owner, { own: tier === "owner", shared: true }),
+		recheck: recheck as typeof person.recheck,
+		...spacesOf(team, owner, reach),
 		/** Whether this person has Spaces of their own, and so a Builder. */
 		owns: tier === "owner",
 		name: admission.visitor.principal.displayName,
