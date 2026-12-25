@@ -5,6 +5,7 @@ import type { Authenticated } from "../auth/authenticator.ts";
 import { personAccess } from "../pocket/access.ts";
 import type { Check } from "../pocket/store.ts";
 import type { Cloth } from "./api-types.ts";
+import { isGuest } from "./guests/store.ts";
 import { isUuid } from "./input.ts";
 import { restingFor } from "./people.ts";
 
@@ -61,10 +62,11 @@ export function spacesOf(
 	me: string,
 	{ own, shared }: Reach = OWN,
 ) {
+	if (own && isGuest(me)) throw missing();
 	const mine = (sql: Sql) => sql`owner_id = ${me} AND ${own}::boolean`;
 	const isShared = (sql: Sql) =>
 		shared
-			? sql`(owner_id <> ALL(${sql.array([...shared.resting()], "TEXT")}) AND EXISTS (
+			? sql`(archived_at IS NULL AND owner_id <> ALL(${sql.array([...shared.resting()], "TEXT")}) AND EXISTS (
 				SELECT 1 FROM web_space_shares h WHERE h.team_id = web_spaces.team_id
 				AND h.owner_id = web_spaces.owner_id AND h.space_id = web_spaces.id AND h.person_id = ${me}))`
 			: sql`false`;
@@ -133,6 +135,7 @@ export function spaceAccess(
 	request?: Request,
 ) {
 	const { tier } = admission.visitor;
+	if (isGuest(admission.visitor.principal.id)) throw missing();
 	// A person whose tier changed asks as someone else.
 	const person = personAccess(
 		host,

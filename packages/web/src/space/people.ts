@@ -2,19 +2,38 @@ import type { SQL, TransactionSQL } from "bun";
 import { IdentityError, type Principal, SYSTEM_PRINCIPAL } from "pi-roundtable";
 import type { OwnerAppOptions } from "../app/app-options.ts";
 import type { SpaceAccess } from "./access.ts";
+import { isGuest } from "./guests/store.ts";
 import type { SharePerson } from "./share-types.ts";
 
 type Host = Pick<
 	OwnerAppOptions,
-	"identity" | "nameOf" | "admission" | "surface"
+	| "identity"
+	| "nameOf"
+	| "admission"
+	| "surface"
+	| "database"
+	| "agents"
+	| "spaces"
 >;
 
 /** What a person is called here. */
 export const nameOf = async (
-	{ nameOf, identity }: Pick<Host, "nameOf" | "identity">,
+	{
+		nameOf,
+		identity,
+		database,
+		agents,
+	}: Pick<Host, "nameOf" | "identity" | "database" | "agents">,
 	id: string,
-): Promise<string> =>
-	nameOf?.(id) ?? (await identity.principal(id))?.displayName ?? "";
+): Promise<string> => {
+	if (isGuest(id)) {
+		const team = agents.team.teamId ?? agents.team.guildId ?? "";
+		const [guest] =
+			await database`SELECT name FROM web_space_guests WHERE team_id=${team} AND id=${id}`;
+		return guest?.name ?? "";
+	}
+	return nameOf?.(id) ?? (await identity.principal(id))?.displayName ?? "";
+};
 
 /** The grants in a database snapshot, longest first. Only the revocation sheet
  * also needs disabled accounts. Login checks run outside the transaction. */
@@ -27,12 +46,12 @@ export async function grantsOf(
 	const rows: { id: string }[] =
 		await sql`SELECT person_id AS id FROM web_space_shares
 		WHERE team_id = ${team} AND space_id = ${space}
-		AND (${purpose === "revoke"}::boolean OR EXISTS (SELECT 1 FROM principals p WHERE p.id=person_id AND p.disabled_at IS NULL))
+		AND (${purpose === "revoke"}::boolean OR person_id LIKE 'guest:%' OR EXISTS (SELECT 1 FROM principals p WHERE p.id=person_id AND p.disabled_at IS NULL))
 		ORDER BY since, person_id`;
 	return rows.map(({ id }) => id);
 }
 
-type Login = Pick<SpaceAccess, "identity">;
+type Login = Pick<SpaceAccess, "identity" | "team" | "me">;
 
 /** An existing reader may now be an owner. That does not take the share away. */
 export async function restingShare(
@@ -55,11 +74,19 @@ export async function sharedWith(
 	access: Login,
 	grants: readonly string[],
 ): Promise<string[]> {
+	const bound: { id: string }[] =
+		host.spaces?.guests && grants.some(isGuest)
+			? await host.database`SELECT id FROM web_space_guests WHERE team_id=${access.team} AND bound_at IS NOT NULL AND ended_at IS NULL`
+			: [];
 	const active = await Promise.all(
 		grants.map(async (id) =>
-			(await restingShare(host, access, await host.identity.principal(id)))
-				? []
-				: [id],
+			isGuest(id)
+				? bound.some((one) => one.id === id)
+					? [id]
+					: []
+				: (await restingShare(host, access, await host.identity.principal(id)))
+					? []
+					: [id],
 		),
 	);
 	return active.flat();
@@ -95,21 +122,25 @@ export async function restingFor(
  */
 export async function whoSignsIn(
 	host: Host,
-	{ identity: login }: Login,
+	{ identity: login, team, me }: Login,
 	all?: readonly Principal[],
-): Promise<Principal[]> {
-	if (host.admission !== "access" || !login) return [];
+): Promise<{ id: string }[]> {
+	const guests: { id: string }[] = host.spaces?.guests
+		? await host.database`SELECT id FROM web_space_guests
+		WHERE team_id=${team} AND invited_by=${me} AND ended_at IS NULL AND (bound_at IS NOT NULL OR lapses_at>clock_timestamp())`
+		: [];
+	if (host.admission !== "access" || !login) return guests;
 	const owners = new Set((await host.identity.owners()).map(({ id }) => id));
 	const people = (all ?? (await host.identity.list())).filter(
 		({ id, disabled }) =>
-			!disabled && id !== SYSTEM_PRINCIPAL && !owners.has(id),
+			!disabled && !isGuest(id) && id !== SYSTEM_PRINCIPAL && !owners.has(id),
 	);
 	const known = await Promise.all(
 		people.map(async (person) =>
 			(await signsIn(host, person, login.provider)) ? person : [],
 		),
 	);
-	return known.flat();
+	return [...guests, ...known.flat()];
 }
 
 async function signsIn(

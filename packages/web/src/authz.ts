@@ -220,6 +220,8 @@ export const SPACE_RULES: readonly Rule[] = [
 	row(["POST"], "api/spaces/:id/versions/:n/use", "O", true),
 	row(["GET"], "api/spaces/:id/seen", "O", true),
 	row(["GET"], "api/spaces/:id/seen/data", "O", true),
+	row(["POST"], "api/spaces/:id/guests", "O", true),
+	row(["DELETE"], "api/spaces/guests/:guest", "O", true),
 	row(["GET"], "api/spaces/:id/shares", "O", true),
 	row(["PUT", "DELETE"], "api/spaces/:id/shares/:person", "O", true),
 	row(["POST"], "api/spaces/:id/archive", "O", true),

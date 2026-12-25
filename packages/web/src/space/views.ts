@@ -48,7 +48,7 @@ export class SpaceViews {
 			const seen: { space: string; person: string }[] =
 				await tx`SELECT space_id::text AS space, person_id AS person FROM web_space_shares
 				WHERE team_id = ${team} AND owner_id = ${me}
-				AND EXISTS (SELECT 1 FROM principals p WHERE p.id=person_id AND p.disabled_at IS NULL)
+				AND (person_id LIKE 'guest:%' OR EXISTS (SELECT 1 FROM principals p WHERE p.id=person_id AND p.disabled_at IS NULL))
 				ORDER BY since, person_id`;
 			const covers: SpaceCard["cover"][] = [];
 			for (const space of shown)
