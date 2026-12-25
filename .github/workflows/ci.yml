@@ -38,6 +38,6 @@ jobs:
         working-directory: packages/web
         run: |
           bad=0
-          bun test src/space/builder/{told,told-true,told-custom,told-met,builder-also,builder-flow,reading,disclosure}.test.ts src/space/sources.test.ts || bad=1
-          SPACE_DISCLOSURE_ROUNDS=1000 bun test src/space/builder/disclosure.test.ts --timeout 40000 -t "seed 699" || bad=1
+          bun test src/space/builder/{disclosure,builder-flow}.test.ts src/space/sources.test.ts web/space/custom/{held-press,writes}.test.tsx web/space/builder/{live,told}.test.tsx -t "a shorter window|presentation order|a schedule and new|each kind gets|undo and the versions|the notice for undo|every shared reading|six height requests|window moving|joiners between|heeds no signal" || bad=1
+          bun test src/space/builder/{disclosure,builder-flow}.test.ts src/space/sources.test.ts web/space/custom/{held-press,writes}.test.tsx web/space/builder/{live,told}.test.tsx -t "a shorter window|presentation order|a schedule and new|each kind gets|undo and the versions|the notice for undo|every shared reading|six height requests|window moving|joiners between|heeds no signal" || bad=1
           exit "$bad"

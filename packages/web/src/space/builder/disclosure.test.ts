@@ -29,7 +29,7 @@ const draw = (live: SpaceDef, next: SpaceDef) => {
 	delete copy.pages[0]!.els.plan!.props.code;
 	return planOf(wholeAnswer(copy, "pots", { base: live }), baseOf(live), true);
 };
-const lines = (plan: Planned, people = ["Ann", "Ben"]) => {
+const told = (plan: Planned, people = ["Ann", "Ben"]) => {
 	const turn = toldTurn(
 		{
 			id: "p",
@@ -46,8 +46,10 @@ const lines = (plan: Planned, people = ["Ann", "Ben"]) => {
 		{ zone: "UTC", people },
 	);
 	if (turn.kind !== "plan") throw new Error("not a plan");
-	return turn.also.here;
+	return turn;
 };
+const lines = (plan: Planned, people?: string[]) =>
+	told(plan, people).also.here;
 const added = (def: SpaceDef, query: Query) => {
 	def.queries.extra = { name: "Watering days", ...query };
 	def.pages[0]!.els.plan!.props.reads = ["waters", "entries", "extra"];
@@ -207,6 +209,83 @@ test("a longer range offered by a chart widens the same query for a custom part"
 	const first = lines(await draw(live, next))[0];
 	for (const word of ["Ann", "Diary", "90", "Words"])
 		expect(first).toContain(word);
+});
+
+for (const pick of [
+	"avg",
+	"sum",
+	"count",
+	"min",
+	"max",
+	"last",
+	"rows",
+] as const)
+	test(`a shorter window can send a different ${pick} on the page not drawn`, async () => {
+		const live = before();
+		live.queries.other = {
+			from: "diary",
+			pick,
+			...(pick !== "count" && { of: "score" }),
+			...(pick !== "last" && pick !== "rows" && { days: 366 }),
+		};
+		live.pages.push({
+			id: "other",
+			name: "Other",
+			main: ["measure"],
+			side: [],
+			els: {
+				measure:
+					pick === "rows"
+						? {
+								type: "Table",
+								props: { queries: ["other"], columns: ["when", "score"] },
+							}
+						: { type: "Numbers", props: { lead: "other", rest: ["entries"] } },
+			},
+		});
+		const next = structuredClone(live);
+		next.queries.other!.days = 1;
+		next.pages[0]!.els.hello = { type: "Text", props: { text: "Hi" } };
+		next.pages[0]!.main.push("hello");
+		const first = lines(await draw(live, next))[0] ?? "";
+		expect(first).toMatch(/Ann.*Diary/);
+		if (pick !== "count") expect(first).toContain("Score");
+	});
+
+test("presentation order alone sends the same rows even with a limit", async () => {
+	const live = before(),
+		next = before();
+	for (const def of [live, next])
+		added(def, { from: "diary", pick: "rows", limit: 5 });
+	next.queries.extra!.order = "old";
+	const plan = await draw(live, next);
+	expect(lines(plan)).toEqual(lines(plan, []));
+});
+
+test("a schedule and new readings both reach the named readers", async () => {
+	const live = before(),
+		next = before();
+	next.pages[0]!.els.work = { type: "Schedule", props: { schedule: "weekly" } };
+	next.pages[0]!.main.push("work");
+	next.queries.waters!.limit = 100;
+	const turn = told(await draw(live, next));
+	expect(turn.seenBy.people).toEqual(["Ann", "Ben"]);
+	expect(turn.also.here.join()).toContain("Every week");
+});
+test("each kind gets a separate disclosure, with all its readings", async () => {
+	const live = before(),
+		next = before();
+	next.queries.waters!.limit = 100;
+	added(next, { from: "diary", pick: "rows" });
+	next.queries.entries!.days = 1;
+	const turn = told(await draw(live, next));
+	expect(turn.also).toMatchObject({ disclosures: 2 });
+	const first = turn.also.here.slice(0, 2);
+	expect(first.every((line) => line.includes("Ann"))).toBe(true);
+	const diary = first.filter((line) => line.includes("Diary"));
+	expect(diary).toHaveLength(1);
+	expect(diary[0]).toContain("count");
+	expect(diary[0]).toContain("Words");
 });
 
 test("seed 699: every newly sent record or value has its kind in the first sentence", async () => {
